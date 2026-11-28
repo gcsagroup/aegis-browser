@@ -752,7 +752,7 @@ for failure in (None, "census", "identity"):
          patch.object(os, "killpg", lambda pid, signum: calls.append((signum, now))), \
          patch.object(os, "getpgid", lambda pid: pid), patch.object(os, "waitpid", waitpid):
         try:
-            assert supervisor.stop_and_reap(101, signal_worker) == 0
+            assert supervisor.stop_and_reap(101, signal_worker, lambda: 0.0) == 0
         except OSError as error:
             assert failure and "could not confirm" in str(error), error
             if failure == "identity":
@@ -762,6 +762,7 @@ for failure in (None, "census", "identity"):
     assert calls[:3] == [(signal.SIGTERM, 0), ("census", 0), (signal.SIGKILL, supervisor.TERM_GRACE)], calls[:3]
     if failure is None:
         assert signaled and sum(event == "census" for event, _ in calls) == 4, calls
+    assert now <= supervisor.TERM_GRACE + supervisor.STOP_CONFIRM_TIMEOUT
     waitpid.assert_called_once_with(101, os.WNOHANG)
 `, supervisorScript], {encoding: 'utf8'});
 });
@@ -785,7 +786,7 @@ def sleep(seconds):
 def snapshot(*args, timeout, **kwargs):
     # The startup scan is slower than the old two-second deadline. An active
     # session needs one scan to find the helper and two to confirm its exit.
-    duration = 2.5 if now == 0 else 1.5
+    duration = 2.5 if now == 0 else 3.25
     sleep(min(duration, timeout))
     if timeout < duration:
         raise subprocess.TimeoutExpired("ps", timeout)
@@ -807,7 +808,7 @@ with patch.object(subprocess, "check_output", snapshot), patch.object(supervisor
     assert supervisor.process_states() == [(202, "S")]
     start = now
     assert supervisor.stop_and_reap(101, signal_worker) == 0
-    assert empty_scans == 2 and now - start < 7.5
+    assert empty_scans == 2 and 7.5 < now - start < supervisor.NORMAL_CONFIRM_TIMEOUT + supervisor.TERM_GRACE
     primary.assert_any_call(101, signal.SIGKILL)
     reap.assert_called_once_with(101, os.WNOHANG)
 `, supervisorScript], {encoding: 'utf8'});
