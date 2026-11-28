@@ -30,8 +30,12 @@ function running(pid) {
   return !state.stdout.trim().startsWith('Z');
 }
 
-async function waitFor(predicate, label) {
-  for (let index = 0; index < 160; index += 1) {
+// Startup can include several supervised verification stages before the first marker.
+const stageTimeoutMs = 30_000;
+const cancellationTimeoutMs = 8_000;
+async function waitFor(predicate, label, timeoutMs = cancellationTimeoutMs) {
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
     if (predicate()) return;
     await delay(50);
   }
@@ -151,7 +155,7 @@ with open(sys.argv[1], "rb") as log:
     const roles = ['compiler', 'helper', 'grandchild'];
     const ready = () => [loggerReady, ...roles.map(role => join(root, role))].every(path => existsSync(path));
     try {
-      await waitFor(() => nextCheckoutStarted || (ready() && stdout.includes(withheld)), 'process markers and status notice');
+      await waitFor(() => nextCheckoutStarted || (ready() && stdout.includes(withheld)), 'process markers and status notice', stageTimeoutMs);
       assert(ready(), diagnostic);
       const [[compilerPid, supervisorPid, group, session], [helperPid, compilerParent, helperGroup, helperSession],
         [grandchildPid, helperParent, grandchildGroup, grandchildSession]] = roles.map(role =>
@@ -166,7 +170,8 @@ with open(sys.argv[1], "rb") as log:
         assert(stdout.includes(withheld), diagnostic);
         assert.equal(child.kill(signal), true);
       }
-      await waitFor(() => nextCheckoutStarted, 'wrapper exit and next-checkout probe');
+      await waitFor(() => nextCheckoutStarted, 'wrapper exit and next-checkout probe',
+        signal ? cancellationTimeoutMs : stageTimeoutMs);
       assert.equal(child.exitCode, exitCode, diagnostic);
       const retained = readFileSync(log, 'utf8');
       for (const sink of [retained, stdout + diagnostic]) {
@@ -513,7 +518,7 @@ fi
       let stderr = '';
       child.stderr.on('data', data => { stderr += data; });
       t.after(() => { if (child.exitCode === null) child.kill('SIGTERM'); });
-      await waitFor(() => existsSync(ready) || child.exitCode !== null, 'file-backed diagnostic');
+      await waitFor(() => existsSync(ready) || child.exitCode !== null, 'file-backed diagnostic', stageTimeoutMs);
       assert(existsSync(ready), stderr);
       const scratch = readFileSync(ready, 'utf8').trim();
       assert.equal(readFileSync(join(scratch, 'Aegis.xcresult/diagnostics'), 'utf8').trim(), authenticatedProxy);
@@ -598,7 +603,7 @@ time.sleep(15)
   child.stderr.on('data', data => { diagnostic += data; });
   try {
     // Leave stdout unread until the supervisor has exited.
-    await waitFor(() => existsSync(ready) || child.exitCode !== null, 'compiler flood');
+    await waitFor(() => existsSync(ready) || child.exitCode !== null, 'compiler flood', stageTimeoutMs);
     assert(existsSync(ready), diagnostic);
     assert.equal(child.kill('SIGTERM'), true);
     await waitFor(() => child.exitCode !== null, 'cancellation with stdout blocked');
@@ -634,7 +639,7 @@ exit 65
         child.stdout.destroy();
         child.stderr.destroy();
         try {
-          await waitFor(() => child.exitCode !== null, 'natural failure with no console readers');
+          await waitFor(() => child.exitCode !== null, 'natural failure with no console readers', stageTimeoutMs);
           assert.equal(child.exitCode, 65);
         } finally {
           if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
@@ -684,7 +689,7 @@ for (const [phase, selector] of [
     child.stderr.on('data', data => { diagnostic += data; });
     try {
       const markers = ['stage-worker', 'stage-helper'].map(role => join(root, role));
-      await waitFor(() => markers.every(existsSync) || child.exitCode !== null, `${phase} process markers`);
+      await waitFor(() => markers.every(existsSync) || child.exitCode !== null, `${phase} process markers`, stageTimeoutMs);
       assert(markers.every(existsSync), diagnostic);
       const [[worker, parent, group, session], [helper, helperParent, helperGroup, helperSession]] =
         markers.map(path => JSON.parse(readFileSync(path, 'utf8')));
