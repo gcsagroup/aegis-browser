@@ -111,6 +111,13 @@ def require_private_beta_upload():
         raise ValueError('Private Beta requires a first-attempt manual Package and upload to TestFlight')
 
 
+def protected_beta_audience_matches(details):
+    if os.environ.get('AEGIS_IOS_EXTERNAL_BETA') == 'true':
+        return details.get('externalBetaNodes') is True and details.get('testFlightInternalTestingOnly') is False
+    return (not details.get('externalBetaNodes') and details.get('privateBetaQuota') is True
+            and details.get('testFlightInternalTestingOnly') is True)
+
+
 def private_beta_manifest(digest, root=None):
     root = directory() if root is None else root
     sha, tree = source()
@@ -121,8 +128,7 @@ def private_beta_manifest(digest, root=None):
             or manifest.get('repository') != durable.REPOSITORY or manifest.get('platform') != 'ios'
             or any(manifest.get(k) != os.environ['RELEASE_'+k.upper()] for k in ('profile', 'version', 'build'))
             or manifest['details'].get('privateBetaTestNode') is not True
-            or manifest['details'].get('privateBetaQuota') is not True
-            or manifest['details'].get('testFlightInternalTestingOnly') is not True):
+            or not protected_beta_audience_matches(manifest['details'])):
         raise ValueError('Private Beta manifest identity differs')
     return manifest
 
@@ -276,7 +282,8 @@ def private_beta_preflight():
         raise ValueError('Private Beta can only run the Apple upload stage')
     ipa = next(asset['name'] for asset in manifest['assets'] if asset['name'].endswith('.ipa'))
     catalogue = ['--require-catalogue'] if manifest['details'].get('privateBetaTestCatalogue') is True else []
-    run(sys.executable, Path(__file__).with_name('private-beta-inputs.py'), 'verify-live',
+    operation = 'verify-external' if manifest['details'].get('externalBetaNodes') else 'verify-live'
+    run(sys.executable, Path(__file__).with_name('private-beta-inputs.py'), operation,
         '--ipa', directory() / ipa, *catalogue, environment={})
     output('manifest_sha256', digest)
 
@@ -449,8 +456,69 @@ def check_new_upload_runs():
             raise ValueError('Cannot prove complete new-package upload inventory')
 
 
+def private_beta_stopped_before_upload(record, job, attempt):
+    """Reconcile a failed canonical store job against its receipt and immutable journal."""
+    if (record.get('repository', {}).get('id') != durable.REPOSITORY_ID
+            or record.get('head_repository', {}).get('id') != durable.REPOSITORY_ID
+            or record.get('event') != 'workflow_dispatch' or record.get('head_branch') != 'main'
+            or record.get('path') != '.github/workflows/ios-delivery.yml'
+            or job.get('name') != 'private-beta-store' or job.get('status') != 'completed'
+            or job.get('conclusion') != 'failure'):
+        return False
+    steps = {step.get('name'): step.get('conclusion') for step in job.get('steps', [])}
+    if (steps.get('Read permanent upload state for private Beta') != 'success'
+            or steps.get('Preserve private Beta upload receipt') != 'success'):
+        return False
+    run_id = record['id']
+    version, build = os.environ['RELEASE_VERSION'], os.environ['RELEASE_BUILD']
+    with tempfile.TemporaryDirectory() as tmp:
+        run('gh', 'run', 'download', str(run_id), '--repo', durable.REPOSITORY,
+            '--name', f'ios-private-beta-receipt-{run_id}-{attempt}', '--dir', tmp)
+        path = Path(tmp) / f'aegis-private-beta-{run_id}-{attempt}.json'
+        if not path.is_file() or path.is_symlink() or path.stat().st_size > 4096:
+            return False
+        receipt = json.loads(path.read_bytes())
+    if (receipt.get('uploadState') != 'not_started' or receipt.get('profile') != 'beta'
+            or receipt.get('version') != version or receipt.get('build') != build
+            or receipt.get('runId') != run_id or receipt.get('attempt') != attempt
+            or receipt.get('source', {}).get('sha') != record['head_sha']
+            or receipt.get('source', {}).get('dirty') is not False
+            or not re.fullmatch(r'[0-9a-f]{64}', str(receipt.get('manifestSha256')))):
+        return False
+    store = durable.records()
+    allocation = durable.key(version, build)
+    return all(store.read(kind, allocation) is None for kind in ('upload-start', 'upload-result'))
+
+
+def external_beta_export_start():
+    require_private_beta_upload()
+    if os.environ.get('AEGIS_IOS_EXTERNAL_BETA') != 'true':
+        raise ValueError('External Beta export is not enabled')
+    store = durable.records()
+    key = durable.key(os.environ['RELEASE_VERSION'], os.environ['RELEASE_BUILD'])
+    payload = dict(source=durable.source(), profile='beta', run_id=os.environ['GITHUB_RUN_ID'], attempt='1')
+    original = store.read('export-start', key)
+    if original is not None:
+        prior_id = int(original['run_id'])
+        record = api(f'actions/runs/{prior_id}')
+        if (prior_id == int(payload['run_id']) or original['profile'] != 'beta' or original['attempt'] != '1'
+                or record['id'] != prior_id or record['status'] != 'completed' or record['run_attempt'] != 1
+                or record['head_sha'] != original['source']['sha'] or store.read('package', key) is not None):
+            raise ValueError('Original export allocation cannot be reused')
+        jobs = durable.jobs(store.api, prior_id, 1)
+        matching = [job for job in jobs if job['name'] == 'private-beta-store' and job['run_id'] == prior_id
+                    and job['head_sha'] == record['head_sha'] and job['run_attempt'] == 1]
+        if len(matching) != 1 or not private_beta_stopped_before_upload(record, matching[0], 1):
+            raise ValueError('Prior private Beta export has no confirmed pre-upload failure')
+        check_new_upload_runs()
+        payload['originalExport'] = original
+        # Exactly one atomic replacement reservation per original allocation, across runs and source changes.
+        key = hashlib.sha256(('external-beta-replacement:' + key).encode()).hexdigest()
+    store.create('export-start', key, payload)
+
+
 def unstarted_store_run(row):
-    """All attempts must conclusively lack any executed store job, not just the last."""
+    """Require proof that Apple transport never started in any prior attempt."""
     record = api(f'actions/runs/{row["id"]}')
     attempts = record.get('run_attempt')
     if (record.get('id') != row['id'] or record.get('path') not in {'.github/workflows/ios-delivery.yml', '.github/workflows/ios-delivery-full.yml'} or
@@ -468,6 +536,8 @@ def unstarted_store_run(row):
             name = str(job.get('name', '')).rsplit(' / ', 1)[-1]
             if name in {'store', 'upload-new', 'private-beta-store', 'private-alpha',
                         'private-alpha-package', 'private-alpha-store'}:
+                if name == 'private-beta-store' and private_beta_stopped_before_upload(record, job, attempt):
+                    continue
                 cancelled_upload = name in {'store', 'upload-new'} and job.get('conclusion') == 'cancelled'
                 if job.get('status') != 'completed' or job.get('steps') != [] or not (job.get('conclusion') == 'skipped' or cancelled_upload):
                     return False
@@ -594,7 +664,7 @@ def stage():
 if __name__ == '__main__':
     {'package': package, 'export': export, 'import': import_package, 'stage': stage, 'receipt': receipt,
      'check-new-upload': check_new_upload_runs, 'private-beta-upload': private_beta_upload,
-     'private-beta-preflight': private_beta_preflight,
+     'external-beta-export-start': external_beta_export_start, 'private-beta-preflight': private_beta_preflight,
      'require-private-beta-preflight': require_private_beta_preflight,
      'cleanup-private-beta-restore': cleanup_private_beta_restore,
      'private-beta-evidence': private_beta_evidence, 'cleanup-private-beta': cleanup_private_beta,
