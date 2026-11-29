@@ -192,12 +192,12 @@ async function choose(kind) {
   return decision(el("decision"));
 }
 async function requestLegacy() {
-  try {
+  return (async () => {
     await decision(el("legacy"));
     return el("oldPass").value;
-  } finally {
+  })().finally(() => {
     el("oldPass").value = "";
-  }
+  });
 }
 el("sync").onchange = (event) => {
   if (!user || !kinds.includes(event.target.id)) return;

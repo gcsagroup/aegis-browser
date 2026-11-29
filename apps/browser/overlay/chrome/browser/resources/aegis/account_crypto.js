@@ -32,11 +32,8 @@ async function legacyKey(password, salt) {
 export async function importAccountKey(encoded) {
   const raw = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
   if (raw.length !== 32) throw new Error("invalid");
-  try {
-    return await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
-  } finally {
-    raw.fill(0);
-  }
+  const importKey = async () => crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey"]);
+  return importKey().finally(() => { raw.fill(0); });
 }
 
 function collectionKey(master, salt, binding) {
