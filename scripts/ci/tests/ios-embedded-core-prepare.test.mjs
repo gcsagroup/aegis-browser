@@ -349,7 +349,7 @@ function fixture(t, scenario) {
 const bash = ['-e', '-o', 'pipefail', '-c', prepare.run];
 // The full fixture starts several interpreters and writes a synthetic XCFramework.
 // Give slow macOS runners time for that work while retaining a finite hang limit.
-const fullPreparationTimeoutMs = 45_000;
+const fullPreparationTimeoutMs = 90_000;
 
 function assertPrivate({job, trace, foreignTemp, globalPair, globalToolBytes}, stdout, stderr) {
   const sinks = [];
