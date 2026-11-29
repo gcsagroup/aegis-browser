@@ -765,21 +765,27 @@ final class AccessGeoSiteCache {
     func requestOverseasPreview() throws {
         guard let snapshot = current, status == .ready, !selectionUnsaved, !readClock().rollback
         else { throw Failure.ineligible }
-        guard !requestedOverseasPreview,
-              snapshot.ledger.remotePolicy?.rules.overseasPaused != true,
+        guard (!requestedOverseasPreview || snapshot.ledger.refresh.failureCount > 0),
+              overseasFlight == nil, snapshot.ledger.remotePolicy?.rules.overseasPaused != true,
               offeredOverseas(snapshot, at: readClock().date)?.reference == nil else { return }
-        if snapshot.ledger.refresh.failureCount == 0,
-           snapshot.ledger.refresh.nextAttempt != nil || snapshot.ledger.refresh.checkedAt != nil {
-            // A prior successful refresh may have only legacy rules or an
-            // overseas offer that is no longer recoverable.
+        let wasRequested = requestedOverseasPreview
+        requestedOverseasPreview = true
+        if snapshot.ledger.refresh.nextAttempt != nil || snapshot.ledger.refresh.checkedAt != nil {
+            // An explicit request retries immediately. Keep the failure count
+            // so an unsuccessful retry still backs off in the background.
             var next = snapshot
             next.ledger.refresh.nextAttempt = nil
             next.ledger.refresh.checkedAt = nil
-            try commit(next, status: .ready)
+            do {
+                try commit(next, status: .ready)
+            } catch {
+                requestedOverseasPreview = wasRequested
+                throw error
+            }
+        } else if !wasRequested {
+            revision &+= 1
+            display(status)
         }
-        requestedOverseasPreview = true
-        revision &+= 1
-        display(status)
     }
 
     func cancelOverseasPreview() {
