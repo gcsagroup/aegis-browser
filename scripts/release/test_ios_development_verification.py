@@ -95,6 +95,7 @@ class DevelopmentVerificationTests(unittest.TestCase):
             verification.clean_scratch(job, supervisor, native, root)
             self.assertEqual(native.run.call_args.args, (str(scratch / 'GoToolchain/go/bin/go'), 'clean', '-modcache'))
             self.assertEqual(native.run.call_args.kwargs['env']['GOMODCACHE'], str(modules))
+            self.assertFalse(native.run.call_args.kwargs['cancel_on_signal'])
             job.clean.assert_called_once_with()
             supervisor.directory_identity.return_value = (1, 3)
             with self.assertRaisesRegex(ValueError, 'scratch identity changed'):

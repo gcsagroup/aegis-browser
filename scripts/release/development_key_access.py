@@ -144,6 +144,13 @@ def activation(evidence, native, directory, *, configuration_directory=None, req
                     raise ValueError('Verification must start with a locked Development keychain')
                 if native.keychain_has_distribution(str(keychain)):
                     raise ValueError('Unlocked Development keychain contains a Distribution identity')
+                if require_locked:
+                    available = native.run('/usr/bin/security', 'find-identity', '-v', '-p', 'codesigning',
+                                           str(keychain)).decode()
+                    identities = re.findall(r'^\s*\d+\) ([0-9A-F]{40}) "([^"]+)"', available, re.M)
+                    if (len(identities) != 1 or identities[0][0] != evidence['certificateSha1']
+                            or not identities[0][1].startswith('Apple Development:')):
+                        raise ValueError('Verification keychain does not contain only the pinned Development identity')
                 result.update(status='unlocked_in_runner', initiallyUnlocked=initially_unlocked)
                 # Publishing failure is also an activation failure, while the native ref is alive.
                 record_attempted = True

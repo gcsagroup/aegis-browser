@@ -26,6 +26,29 @@ class DevelopmentRuntimeTests(unittest.TestCase):
             signal.signal(signal.SIGINT, previous)
         self.assertEqual(events, ['keychain restored and locked', 'cancelled'])
 
+    def test_bounded_cleanup_finishes_before_relaying_cancellation(self):
+        events = []
+        previous = signal.signal(signal.SIGINT, lambda *_: events.append('cancelled'))
+
+        def wait(_pid, should_stop):
+            signal.raise_signal(signal.SIGINT)
+            self.assertFalse(should_stop())
+            events.append('go cache cleaned')
+
+        supervisor = SimpleNamespace(worker_signaler=Mock(), process_states=Mock(), wait_until_exit=wait,
+                                     stop_and_reap=Mock(return_value=0))
+        native = SimpleNamespace(ROOT=Path.cwd(), run=Mock())
+        try:
+            with tempfile.TemporaryDirectory() as directory, patch.object(
+                    runtime.subprocess, 'Popen', return_value=SimpleNamespace(pid=100)):
+                with runtime.defer_signals():
+                    runtime.supervised_runner(native, supervisor, {'safe_to_clean': True})(
+                        'cleanup', log=Path(directory) / 'cleanup.log', cancel_on_signal=False)
+                    events.append('scratch removed')
+        finally:
+            signal.signal(signal.SIGINT, previous)
+        self.assertEqual(events, ['go cache cleaned', 'scratch removed', 'cancelled'])
+
     def test_unconfirmed_session_marks_scratch_for_retention(self):
         supervisor = SimpleNamespace(
             worker_signaler=Mock(), process_states=Mock(), wait_until_exit=Mock(),

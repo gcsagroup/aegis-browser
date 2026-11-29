@@ -32,7 +32,7 @@ def supervised_runner(native, supervisor, status):
     old_run = native.run
     signal_worker = supervisor.worker_signaler()
 
-    def run(*args, env=None, log=None, timeout=120):
+    def run(*args, env=None, log=None, timeout=120, cancel_on_signal=True):
         if log is None:
             return old_run(*args, env=env, timeout=timeout)
         deadline = time.monotonic() + timeout
@@ -47,12 +47,13 @@ def supervised_runner(native, supervisor, status):
                 child = subprocess.Popen(args, cwd=native.ROOT, env=env, stdout=output,  # nosec B603
                                          stderr=subprocess.STDOUT, start_new_session=True)
                 try:
-                    supervisor.wait_until_exit(child.pid, lambda: request or time.monotonic() >= deadline)
+                    supervisor.wait_until_exit(child.pid, lambda: (cancel_on_signal and request)
+                                               or time.monotonic() >= deadline)
                     timed_out = time.monotonic() >= deadline
                 finally:
                     try:
                         raw_status = supervisor.stop_and_reap(
-                            child.pid, signal_worker, lambda: request[0][1] if request else None)
+                            child.pid, signal_worker, lambda: request[0][1] if cancel_on_signal and request else None)
                         child.returncode = os.waitstatus_to_exitcode(raw_status)
                     except BaseException:
                         status['safe_to_clean'] = False

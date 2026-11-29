@@ -92,7 +92,7 @@ def clean_scratch(scratch, supervisor, native, root):
         go = scratch.path / 'GoToolchain/go/bin/go'
         native.run(str(go), 'clean', '-modcache',
                    env={'GOMODCACHE': str(module_cache), 'GOENV': 'off', 'GOTOOLCHAIN': 'local', 'GOWORK': 'off'},
-                   log=root / 'go-cache-cleanup.log', timeout=120)
+                   log=root / 'go-cache-cleanup.log', timeout=120, cancel_on_signal=False)
     if not scratch.clean():
         raise ValueError('Could not remove the confirmed inactive verification scratch')
 

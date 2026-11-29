@@ -123,6 +123,18 @@ class DevelopmentKeyAccessTests(unittest.TestCase):
                 self.fail('verification did not reject the invalid activation')
         self.unlock.assert_not_called()
 
+    def test_verification_rejects_any_second_development_identity_before_probe(self):
+        self.native.run = Mock(side_effect=[
+            ('SHA-1 hash: ' + 'A' * 40).encode(),
+            ('1) ' + 'A' * 40 + ' "Apple Development: Pinned"\n'
+             '2) ' + 'B' * 40 + ' "Apple Development: Other"\n').encode(),
+        ])
+        with self.assertRaisesRegex(ValueError, 'only the pinned Development identity'):
+            with access.activation(self.evidence, self.native, self.output,
+                                   configuration_directory=self.configuration, require_locked=True):
+                self.fail('activation exposed an unexpected signing identity')
+        self.rollback.assert_called_once_with(self.keychain)
+
     def test_automatic_selection_never_inspects_development_password_material(self):
         self.evidence = {'style': 'automatic'}
         self.password.chmod(0o644)
