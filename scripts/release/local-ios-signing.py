@@ -2,7 +2,7 @@
 import argparse
 import base64
 import ctypes
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import importlib.util
 import json
@@ -147,7 +147,8 @@ def signing_keychain(fingerprint):
 
 
 @contextmanager
-def activated_keychain_from_fd(path, descriptor, *, maximum_file_bytes=1024):
+def activated_keychain_from_fd(path, descriptor, *, maximum_file_bytes=1024, lock_on_exit=False,
+                               cleanup_context=nullcontext):
     """Keep success unlocked; restore a changed lock state if activation/body fails."""
     password = bytearray(maximum_file_bytes + 1)
     security = core = None

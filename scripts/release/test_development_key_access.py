@@ -48,7 +48,7 @@ class DevelopmentKeyAccessTests(unittest.TestCase):
         self.rollback = Mock()
         self.initially_unlocked = False
         @contextmanager
-        def activated(path, descriptor):
+        def activated(path, descriptor, **_options):
             self.password_inode = os.fstat(descriptor).st_ino
             self.unlock(path, descriptor)
             try:
@@ -104,6 +104,24 @@ class DevelopmentKeyAccessTests(unittest.TestCase):
         self.assertIsNone(self.prepare())
         self.unlock.assert_not_called()
         self.assertEqual(self.commands, [])
+
+    def test_verification_rejects_a_preunlocked_keychain_and_a_missing_unlock_file(self):
+        self.initially_unlocked = True
+        with self.assertRaisesRegex(ValueError, 'must start with a locked Development keychain'):
+            with access.activation(self.evidence, self.native, self.output,
+                                   configuration_directory=self.configuration, require_locked=True):
+                self.fail('verification did not reject the invalid activation')
+        receipt = self.output / 'development-keychain-activation.json'
+        self.assertEqual(json.loads(receipt.read_bytes())['status'], 'failed')
+        self.rollback.assert_not_called()
+        receipt.unlink()
+        self.password.unlink()
+        self.unlock.reset_mock()
+        with self.assertRaisesRegex(ValueError, 'requires the private Development unlock file'):
+            with access.activation(self.evidence, self.native, self.output,
+                                   configuration_directory=self.configuration, require_locked=True):
+                self.fail('verification did not reject the invalid activation')
+        self.unlock.assert_not_called()
 
     def test_automatic_selection_never_inspects_development_password_material(self):
         self.evidence = {'style': 'automatic'}
