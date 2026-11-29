@@ -24,7 +24,7 @@ META = "/repos/XTLS/Xray-rules-dat/releases/latest"
 ASSET_NAMES = ("geosite.dat", "geosite.dat.sha256sum")
 CASES = {"base", "expand", "narrow", "removed", "missing-metadata", "bad-group", "bad-checksum", "bad-body",
          "partial", "compressed", "compressed-valid", "over-limit", "wrong-length", "chunked", "slow", "redirect-twice", "wrong-origin", "metadata-redirect",
-         "stale-304", "etag-conflict", "rate-limit", "frozen-official", "empty-group", "equivocate"}
+         "stale-304", "etag-conflict", "rate-limit", "frozen-official", "empty-group", "equivocate", "overseas"}
 
 def proto_varint(value):
     result = bytearray()
@@ -113,6 +113,10 @@ class State:
             del groups["DOUBAN"]
         elif self.case == "empty-group":
             groups["DOUBAN"] = []
+        elif self.case == "overseas":
+            groups["GFWLIST-CN"] = ["youtube.com", "google.com"]
+            groups["GFWLIST-CN-EXCLUDE"] = ["example.cn"]
+            groups["YOUTUBE"] = ["youtube.com"]
         data = catalogue(groups, self.case == "bad-group")
         pair_hash = "0" * 64 if self.case == "bad-checksum" else digest(data)
         pair = (pair_hash+"  geosite.dat\n").encode()
