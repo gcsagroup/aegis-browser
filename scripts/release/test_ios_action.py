@@ -222,7 +222,7 @@ with ExitStack() as stack:
     def test_private_upload_requires_a_credential_free_quota_preflight_for_the_same_manifest(self):
         digest = 'c' * 64
         env = dict(RELEASE_MANIFEST_SHA256=digest, RELEASE_STAGE='upload')
-        manifest = dict(assets=[dict(name='fixture.ipa')])
+        manifest = dict(assets=[dict(name='fixture.ipa')], details={})
         with (patch.dict(os.environ, env, clear=True), patch.object(action, 'require_private_beta_upload'),
               patch.object(action, 'private_beta_manifest', return_value=manifest),
               patch.object(action, 'source', return_value=('a'*40, 'b'*40)),
@@ -239,10 +239,17 @@ with ExitStack() as stack:
             with patch.object(action, 'run', side_effect=ValueError('quota unavailable')), self.assertRaises(ValueError):
                 action.private_beta_preflight()
             output.assert_not_called()
-            action.private_beta_preflight()
-            self.assertIn('verify-live', run.call_args.args)
-            self.assertEqual(run.call_args.kwargs, {'environment': {}})
-            output.assert_called_once_with('manifest_sha256', digest)
+            for has_catalogue in (False, True):
+                with self.subTest(has_catalogue=has_catalogue):
+                    if has_catalogue:
+                        manifest['details']['privateBetaTestCatalogue'] = True
+                    run.reset_mock()
+                    output.reset_mock()
+                    action.private_beta_preflight()
+                    self.assertIn('verify-live', run.call_args.args)
+                    self.assertEqual('--require-catalogue' in run.call_args.args, has_catalogue)
+                    self.assertEqual(run.call_args.kwargs, {'environment': {}})
+                    output.assert_called_once_with('manifest_sha256', digest)
             with patch.dict(os.environ, {'AEGIS_PRIVATE_BETA_VERIFIED_MANIFEST_SHA256': 'd'*64}), self.assertRaises(ValueError):
                 action.private_beta_upload()
             with patch.dict(os.environ, {'AEGIS_PRIVATE_BETA_VERIFIED_MANIFEST_SHA256': digest}):
@@ -472,6 +479,65 @@ with ExitStack() as stack:
         self.assertEqual(command[command.index('--tag')+1], env['RELEASE_TAG'])
         self.assertEqual(command[command.index('--repository')+1], 'owner/repo')
         self.assertNotIn('upload', command)
+
+    def test_private_beta_retry_requires_matching_no_start_receipt_and_absent_permanent_records(self):
+        record = dict(id=10, repository={'id': action.durable.REPOSITORY_ID},
+                      head_repository={'id': action.durable.REPOSITORY_ID}, event='workflow_dispatch',
+                      head_branch='main', path='.github/workflows/ios-delivery.yml', head_sha='a'*40)
+        job = dict(name='private-beta-store', status='completed', conclusion='failure', steps=[
+            dict(name=name, conclusion='success') for name in (
+                'Read permanent upload state for private Beta', 'Preserve private Beta upload receipt')])
+        receipt = dict(profile='beta', version='1.1.0', build='30', runId=10, attempt=1,
+                       source=dict(sha='a'*40, dirty=False), manifestSha256='b'*64, uploadState='not_started')
+
+        def download(*args):
+            (Path(args[-1]) / 'aegis-private-beta-10-1.json').write_text(json.dumps(receipt))
+
+        with patch.dict(os.environ, RELEASE_VERSION='1.1.0', RELEASE_BUILD='30'), \
+                patch.object(action, 'run', side_effect=download), patch.object(action.durable, 'records') as records:
+            store = records.return_value
+            store.read.return_value = None
+            self.assertTrue(action.private_beta_stopped_before_upload(record, job, 1))
+            for key, value in [('runId', 11), ('build', '29'), ('attempt', 2),
+                               ('uploadState', 'unknown_reconcile_with_apple')]:
+                with self.subTest(key=key), patch.dict(receipt, {key: value}):
+                    self.assertFalse(action.private_beta_stopped_before_upload(record, job, 1))
+            for intent in ['upload-start', 'upload-result']:
+                store.read.side_effect = lambda kind, key: {} if kind == intent else None
+                self.assertFalse(action.private_beta_stopped_before_upload(record, job, 1))
+
+    def test_external_beta_replaces_one_existing_export_after_proven_no_start(self):
+        env = dict(AEGIS_IOS_EXTERNAL_BETA='true', GITHUB_REPOSITORY=action.durable.REPOSITORY,
+                   GITHUB_RUN_ID='12', GITHUB_RUN_ATTEMPT='1', RELEASE_RUN_ID='ios-gh-12-1',
+                   RELEASE_OPERATION='package-upload', RELEASE_DESTINATION='testflight',
+                   RELEASE_PROFILE='beta', RELEASE_SIGNING_MODE='manual', RELEASE_VERSION='1.1.0', RELEASE_BUILD='30')
+        key = action.durable.key('1.1.0', '30')
+        original = dict(source={'sha': 'a'*40, 'tree': 'b'*40}, profile='beta', run_id='10', attempt='1')
+        entries = {('export-start', key): original}
+        record = dict(id=10, status='completed', run_attempt=1, head_sha='a'*40)
+        job = dict(run_id=10, run_attempt=1, head_sha='a'*40, name='private-beta-store')
+
+        def create(kind, coordinate, payload):
+            if (kind, coordinate) in entries:
+                raise ValueError('Already allocated')
+            entries[kind, coordinate] = payload
+
+        with patch.dict(os.environ, env, clear=True), patch.object(action, 'api', return_value=record), \
+                patch.object(action.durable, 'source', return_value={'sha': 'c'*40, 'tree': 'd'*40}), \
+                patch.object(action.durable, 'jobs', return_value=[job]), patch.object(action.durable, 'records') as factory, \
+                patch.object(action, 'private_beta_stopped_before_upload', return_value=False) as proof, \
+                patch.object(action, 'check_new_upload_runs') as inventory:
+            factory.return_value.read.side_effect = lambda kind, coordinate: entries.get((kind, coordinate))
+            factory.return_value.create.side_effect = create
+            with self.assertRaises(ValueError):
+                action.external_beta_export_start()
+            proof.return_value = True
+            action.external_beta_export_start()
+            inventory.assert_called_once()
+            self.assertEqual(entries['export-start', key], original)
+            self.assertEqual(len(entries), 2)
+            with self.assertRaises(ValueError), patch.dict(os.environ, GITHUB_RUN_ID='13', RELEASE_RUN_ID='ios-gh-13-1'):
+                action.external_beta_export_start()
 
     def test_cancelled_upload_with_no_steps_is_unstarted(self):
         row = dict(id=10, run_attempt=1, head_sha='b'*40, path='.github/workflows/ios-delivery.yml', status='completed', conclusion='cancelled')

@@ -1,6 +1,6 @@
-From a5c73ffe4047669d87d992d4f0567b3db4a80c20 Mon Sep 17 00:00:00 2001
+From 0a663b804f660d27840f337d57566ef2a4e89db1 Mon Sep 17 00:00:00 2001
 From: Aegis Browser <dev@localhost>
-Date: Sat, 28 Nov 2026 16:58:15 +0800
+Date: Sat, 28 Nov 2026 19:26:50 +0800
 Subject: [PATCH] Use the installer app icon on the desktop account page
 
 ---
@@ -11,7 +11,7 @@ Subject: [PATCH] Use the installer app icon on the desktop account page
  create mode 100644 chrome/browser/resources/aegis/account_icon.grdp
 
 diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
-index c9219d80a8181c96c26701948732a9bd65f06e5b..007cf9c82af83bc62f6b19317e13570ee4db6630 100644
+index 32a2cf2d254c809a6c6a39f8a8d79f03e8ac16bd..7eccd34fb80e22d18d915b168913c1a28b43dc24 100644
 --- a/chrome/browser/resources/aegis/BUILD.gn
 +++ b/chrome/browser/resources/aegis/BUILD.gn
 @@ -71,6 +71,7 @@ build_webui("build") {

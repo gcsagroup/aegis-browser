@@ -1,5 +1,11 @@
+From 48ec3112d88d70f0d9b3d79a3c79c07e2da1ac0c Mon Sep 17 00:00:00 2001
 From: Aegis Browser <dev@localhost>
+Date: Sat, 28 Nov 2026 19:26:50 +0800
 Subject: [PATCH] Use the dedicated account sign-in window
+
+---
+ chrome/browser/ui/webui/aegis/link_browser_login.cc | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
 index adaf5ac50fd445982f67b550f06dd6dd441bf9b9..03f2f8a001bd2dceb9e773c034258e89fcc2676a 100644

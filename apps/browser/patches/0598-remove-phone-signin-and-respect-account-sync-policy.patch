@@ -1,5 +1,16 @@
+From 8f16d17b67daff1fcedb19bd2d3abda1ca8574da Mon Sep 17 00:00:00 2001
 From: Aegis Browser <dev@localhost>
+Date: Sat, 28 Nov 2026 15:51:29 +0800
 Subject: [PATCH] Remove phone sign-in and honor portal sync preferences
+
+---
+ chrome/browser/resources/aegis/account.html   |  5 +--
+ chrome/browser/resources/aegis/account.js     | 30 +++++++------
+ .../ui/views/profiles/profile_menu_view.cc    |  5 ---
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  1 -
+ .../ui/webui/aegis/link_account_handler.cc    | 45 +++++++------------
+ chrome/common/aegis/link_account.h            |  1 -
+ 6 files changed, 34 insertions(+), 53 deletions(-)
 
 diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
 index 4325f2ef60ea8f5af885bd3ecfba3a6089bfbb00..355c8701561750f05245a92964dfa6ffa56fd857 100644

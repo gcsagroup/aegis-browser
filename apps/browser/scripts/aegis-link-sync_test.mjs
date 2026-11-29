@@ -120,7 +120,7 @@ test("账号页顶部展示随浏览器打包的应用图标", async () => {
 
 test("欢迎页、工具栏、菜单和同步资料在原生补丁中交付", async () => {
   const patch = await readFile(
-    resolve(dirname(fileURLToPath(import.meta.url)), "../patches/0562-aegis-link-desktop-sync.patch"),
+    resolve(dirname(fileURLToPath(import.meta.url)), "../patches/0595-aegis-link-desktop-sync.patch"),
     "utf8",
   );
   for (const path of [

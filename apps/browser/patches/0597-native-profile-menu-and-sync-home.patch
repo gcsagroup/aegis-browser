@@ -1,5 +1,20 @@
+From 28517949492252c5ef599e0e7b6b57390c2f2a5a Mon Sep 17 00:00:00 2001
 From: Aegis Browser <dev@localhost>
-Subject: [PATCH] Integrate signed-in profile actions and start sync from the homepage
+Date: Sat, 28 Nov 2026 14:49:35 +0800
+Subject: [PATCH] Integrate signed-in profile actions and start sync from the
+ homepage
+
+---
+ chrome/browser/aegis/aegis_prefs.cc           |  1 +
+ chrome/browser/resources/aegis/account.html   |  8 ++
+ chrome/browser/resources/aegis/account.js     | 93 +++++++++++++++----
+ .../ui/views/profiles/profile_menu_view.cc    | 73 +++++++++++++--
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  1 +
+ .../ui/webui/aegis/link_account_handler.cc    | 59 +++++++++++-
+ .../ui/webui/aegis/link_background_sync.cc    | 21 +++++
+ .../ui/webui/aegis/link_background_sync.h     |  2 +
+ chrome/common/aegis/link_account.h            |  7 ++
+ 9 files changed, 236 insertions(+), 29 deletions(-)
 
 diff --git a/chrome/browser/aegis/aegis_prefs.cc b/chrome/browser/aegis/aegis_prefs.cc
 index 990d5bdc0da6541df6cf0a48cd0f347ca209f808..d355fa8b1eec9e6f2faf87e885b76140e081863b 100644

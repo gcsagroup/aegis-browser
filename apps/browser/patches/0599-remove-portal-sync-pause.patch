@@ -1,5 +1,13 @@
+From 672109bdde48b8e44235223f73ff7a17c579f0c1 Mon Sep 17 00:00:00 2001
 From: Aegis Browser <dev@localhost>
+Date: Sat, 28 Nov 2026 15:59:50 +0800
 Subject: [PATCH] Remove portal pause controls from desktop sync
+
+---
+ chrome/browser/resources/aegis/account.html   |  1 -
+ chrome/browser/resources/aegis/account.js     | 15 ++-----------
+ .../ui/webui/aegis/link_account_handler.cc    | 21 ++-----------------
+ 3 files changed, 4 insertions(+), 33 deletions(-)
 
 diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
 index 355c8701561750f05245a92964dfa6ffa56fd857..f395ae30bcce37d60f3a803565fa6298b37565c4 100644

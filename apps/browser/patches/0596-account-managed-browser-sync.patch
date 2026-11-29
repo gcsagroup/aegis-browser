@@ -1,5 +1,31 @@
+From 17a7021bdaa94a481aed7b7289d4d8e54e511076 Mon Sep 17 00:00:00 2001
 From: Aegis Browser <dev@localhost>
-Subject: [PATCH] Sync signed-in desktop profiles with account-managed encryption
+Date: Sat, 28 Nov 2026 12:56:50 +0800
+Subject: [PATCH] Sync signed-in desktop profiles with account-managed
+ encryption
+
+---
+ chrome/browser/password_manager/BUILD.gn      |   1 +
+ .../chrome_password_manager_client.cc         |  11 ++
+ chrome/browser/resources/aegis/account.css    |   4 +-
+ chrome/browser/resources/aegis/account.html   |  26 ++--
+ chrome/browser/resources/aegis/account.js     | 133 +++++++++++-------
+ .../browser/resources/aegis/account_crypto.js |  76 ++++++----
+ .../browser/resources/aegis/account_sync.js   |  31 ++--
+ chrome/browser/ui/startup/BUILD.gn            |   1 +
+ .../ui/startup/startup_browser_creator.cc     |   3 +
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  32 +++++
+ .../ui/webui/aegis/link_account_handler.cc    |  95 +++++--------
+ .../ui/webui/aegis/link_background_sync.cc    |  92 ++++++++++++
+ .../ui/webui/aegis/link_background_sync.h     |  14 ++
+ .../ui/webui/aegis/link_browser_login.cc      | 103 ++++++++++++++
+ .../ui/webui/aegis/link_browser_login.h       |  14 ++
+ chrome/common/aegis/link_account.h            |   1 +
+ 16 files changed, 473 insertions(+), 164 deletions(-)
+ create mode 100644 chrome/browser/ui/webui/aegis/link_background_sync.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/link_background_sync.h
+ create mode 100644 chrome/browser/ui/webui/aegis/link_browser_login.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/link_browser_login.h
 
 diff --git a/chrome/browser/password_manager/BUILD.gn b/chrome/browser/password_manager/BUILD.gn
 index 6fc67c5e55d4ce6bc33c9e67d7092e93423a30b4..a484b8cefc67b86fad68d8bf7261fd55f0e5e7a0 100644
