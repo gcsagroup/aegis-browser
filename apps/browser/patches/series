@@ -596,3 +596,4 @@
 0596-access-isolate-xray-config-budget-regression.patch
 0597-access-check-all-shared-vless-profile-vectors.patch
 0598-access-verify-dev-share-cap.patch
+0599-access-reject-oversize-share-before-preview.patch
