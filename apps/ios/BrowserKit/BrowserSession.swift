@@ -492,6 +492,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     private var loadGeneration = UUID()
 
     var onNavigation: ((BrowserTab) -> Void)?
+    var onSameDocumentAddressChange: ((BrowserTab) -> Void)?
     var onNewWindow: ((WKWebViewConfiguration, URLRequest, Bool) -> BrowserNewWindowResult)?
     private(set) var javaScriptDialog: BrowserJavaScriptDialog?
     var inheritedHardenedSecurity = false
@@ -1373,6 +1374,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         finishDocumentDisposalIfReady()
         hostCoordinator = nil
         onNavigation = nil
+        onSameDocumentAddressChange = nil
     }
 
     private var hasProxyBoundWebView: Bool {
@@ -2521,6 +2523,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         url = address
         canGoBack = view.canGoBack
         canGoForward = view.canGoForward
+        onSameDocumentAddressChange?(self)
     }
 
     private func refreshState() {
@@ -3134,6 +3137,10 @@ public final class BrowserSession: ObservableObject {
             if self.activeTabID == tab.id { self.refreshBookmarkState() }
             if !tab.profile.isPrivate { self.persistSession() }
         }
+        tab.onSameDocumentAddressChange = { [weak self] tab in
+            guard let self, self.activeTab === tab else { return }
+            self.refreshBookmarkState(for: tab.url)
+        }
         tab.onMarkdown = { [weak self, weak tab] document in
             guard let self, let tab, self.activeTabID == tab.id else { return }
             self.pendingMarkdown = document
@@ -3201,7 +3208,11 @@ public final class BrowserSession: ObservableObject {
 
     private func refreshBookmarkState() {
         updateActiveTab()
-        guard let url = activeTab?.url else {
+        refreshBookmarkState(for: activeTab?.url)
+    }
+
+    private func refreshBookmarkState(for url: URL?) {
+        guard let url else {
             bookmarkIsActive = false
             return
         }

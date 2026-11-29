@@ -27,6 +27,8 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
         tab.load(home)
         try await waitUntil({ tab.committedMainFrameURL == home && !tab.isLoading }, message: "Home must commit")
         let sequence = try XCTUnwrap(tab.liveCommittedDocumentSequence)
+        browser.toggleBookmark()
+        XCTAssertTrue(browser.bookmarkIsActive)
 
         _ = try await view.evaluateJavaScript("location.hash = 'searching'")
         try await waitUntil({ tab.addressBarURL?.fragment == "searching" && view.url?.fragment == "searching" },
@@ -34,8 +36,13 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
         _ = try await view.evaluateJavaScript("history.replaceState({}, '', '/results?search_query=nasa')")
         let results = try XCTUnwrap(URL(string: "/results?search_query=nasa", relativeTo: home)?.absoluteURL)
         try await waitUntil({ tab.addressBarURL == results }, message: "Show the results path and query")
+        XCTAssertFalse(browser.bookmarkIsActive, "The new URL has no bookmark")
+        browser.toggleBookmark()
+        XCTAssertTrue(browser.bookmarkIsActive)
         _ = try await view.evaluateJavaScript("history.pushState({}, '', '/@NASA')")
         try await waitUntil({ tab.addressBarURL?.path == "/@NASA" }, message: "Show the channel URL")
+        XCTAssertFalse(browser.bookmarkIsActive)
+        XCTAssertEqual(Set(browser.dataStore.bookmarks.map(\.url)), [home.absoluteString, results.absoluteString])
         XCTAssertEqual(tab.requestedURL, tab.addressBarURL)
         XCTAssertEqual(tab.committedMainFrameURL, home)
         XCTAssertEqual(tab.liveCommittedDocumentSequence, sequence)
