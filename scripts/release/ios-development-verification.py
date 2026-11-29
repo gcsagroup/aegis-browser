@@ -82,6 +82,21 @@ def require_context(environment):
         raise ValueError('Expected an exact first dispatch on the canonical macOS release workflow')
 
 
+def clean_scratch(scratch, supervisor, native, root):
+    if supervisor.directory_identity(scratch.path, private=True) != scratch.identity:
+        raise ValueError('Verification scratch identity changed')
+    module_cache = scratch.path / 'GoModuleCache'
+    if module_cache.exists() or module_cache.is_symlink():
+        if not module_cache.is_dir() or module_cache.is_symlink():
+            raise ValueError('Verification module cache is not a physical directory')
+        go = scratch.path / 'GoToolchain/go/bin/go'
+        native.run(str(go), 'clean', '-modcache',
+                   env={'GOMODCACHE': str(module_cache), 'GOENV': 'off', 'GOTOOLCHAIN': 'local', 'GOWORK': 'off'},
+                   log=root / 'go-cache-cleanup.log', timeout=120)
+    if not scratch.clean():
+        raise ValueError('Could not remove the confirmed inactive verification scratch')
+
+
 def verify(root, environment, *, config_dir=CONFIG):
     source = root / 'Source'
     archive = load_module(source / 'scripts/release/cloud-archive.py')
@@ -117,6 +132,7 @@ def verify(root, environment, *, config_dir=CONFIG):
         build_environment.update(TMPDIR=str(temporary), GOTMPDIR=str(temporary), GIT_TERMINAL_PROMPT='0',
                                  GOPATH=str(scratch.path / 'Go'),
                                  GOCACHE=str(scratch.path / 'GoCache'),
+                                 GOMODCACHE=str(scratch.path / 'GoModuleCache'),
                                  CLANG_MODULE_CACHE_PATH=str(scratch.path / 'ModuleCache'),
                                  AEGIS_IOS_FIREBASE_DEV_PLIST_BASE64=base64.b64encode(firebase).decode('ascii'))
         with native.native_session():
@@ -134,8 +150,8 @@ def verify(root, environment, *, config_dir=CONFIG):
     finally:
         sys.path.remove(release_scripts)
         with runtime.defer_signals():
-            if status['safe_to_clean'] and not scratch.clean():
-                raise ValueError('Could not remove the confirmed inactive verification scratch')
+            if status['safe_to_clean']:
+                clean_scratch(scratch, supervisor, native, root)
 
 
 def open_diagnostics(run_id):

@@ -56,8 +56,9 @@ class DevelopmentVerificationTests(unittest.TestCase):
             scratch.mkdir()
             for name in ('SourcePackages', 'PackageCache', 'ModuleCache'):
                 (root / name).mkdir()
-            job = SimpleNamespace(path=scratch, clean=Mock(return_value=True))
-            supervisor = SimpleNamespace(JobScratch=Mock(return_value=job))
+            job = SimpleNamespace(path=scratch, identity=(1, 2), clean=Mock(return_value=True))
+            supervisor = SimpleNamespace(JobScratch=Mock(return_value=job),
+                                         directory_identity=Mock(return_value=job.identity))
             runtime = SimpleNamespace(supervised_runner=lambda *_: native.run, defer_signals=nullcontext)
             with patch.object(verification, 'load_module', side_effect=[archive, signing, supervisor, runtime, archive, signing]):
                 verification.verify(root, env, config_dir=root)
@@ -67,6 +68,7 @@ class DevelopmentVerificationTests(unittest.TestCase):
                 self.assertEqual(args[5], dict(PATH=str(scratch / 'GoToolchain/go/bin') + ':/test/bin',
                                               TMPDIR=str(scratch / 'tmp'), GOTMPDIR=str(scratch / 'tmp'), GIT_TERMINAL_PROMPT='0',
                                               GOPATH=str(scratch / 'Go'), GOCACHE=str(scratch / 'GoCache'),
+                                              GOMODCACHE=str(scratch / 'GoModuleCache'),
                                               CLANG_MODULE_CACHE_PATH=str(scratch / 'ModuleCache'), RUNNER_TRACKING_ID='job',
                                               https_proxy='https://private-proxy.invalid',
                                               AEGIS_IOS_FIREBASE_DEV_PLIST_BASE64='ZmlyZWJhc2U='))
@@ -79,6 +81,25 @@ class DevelopmentVerificationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'configuration does not match'):
                     verification.verify(root, dict(env, VERIFICATION_CONFIGURATION_SHA256='b' * 64), config_dir=root)
                 self.assertEqual(archive.create.call_count, 1)
+
+    def test_cleanup_targets_only_the_verified_job_module_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scratch = root / 'scratch'
+            scratch.mkdir()
+            modules = scratch / 'GoModuleCache'
+            modules.mkdir()
+            job = SimpleNamespace(path=scratch, identity=(1, 2), clean=Mock(return_value=True))
+            supervisor = SimpleNamespace(directory_identity=Mock(return_value=job.identity))
+            native = SimpleNamespace(run=Mock())
+            verification.clean_scratch(job, supervisor, native, root)
+            self.assertEqual(native.run.call_args.args, (str(scratch / 'GoToolchain/go/bin/go'), 'clean', '-modcache'))
+            self.assertEqual(native.run.call_args.kwargs['env']['GOMODCACHE'], str(modules))
+            job.clean.assert_called_once_with()
+            supervisor.directory_identity.return_value = (1, 3)
+            with self.assertRaisesRegex(ValueError, 'scratch identity changed'):
+                verification.clean_scratch(job, supervisor, native, root)
+            job.clean.assert_called_once_with()
 
     def test_bootstrap_subprocess_and_preallocation_failure_details_stay_local(self):
         with tempfile.TemporaryDirectory() as directory:
