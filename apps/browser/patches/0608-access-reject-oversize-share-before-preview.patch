@@ -1,0 +1,62 @@
+From bb7ad01ad556a9a58886408fe325aec900c41e9d Mon Sep 17 00:00:00 2001
+From: Aegis desktop verification <aegis@gcsa.local>
+Date: Mon, 30 Nov 2026 04:14:32 +0800
+Subject: [PATCH] fix(access): reject oversized share text before preview
+
+---
+ chrome/browser/resources/aegis/access_options.html |  2 +-
+ chrome/browser/resources/aegis/access_options.ts   | 14 +++++++++++++-
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/access_options.html b/chrome/browser/resources/aegis/access_options.html
+index e5b52ea0bd2709f173b396f4ef9c9cd355e00f12..065b2cc542fb15147828d08b0c4f9535ccf366cd 100644
+--- a/chrome/browser/resources/aegis/access_options.html
++++ b/chrome/browser/resources/aegis/access_options.html
+@@ -31,7 +31,7 @@
+           <section class="form-section" aria-labelledby="node-heading">
+             <h3 id="node-heading">Import node</h3>
+             <label id="share-label" for="node-share">3X-UI share link</label>
+-            <input id="node-share" type="password" maxlength="4096"
++            <input id="node-share" type="password"
+                    spellcheck="false" autocapitalize="off" autocomplete="off"
+                    placeholder="Click here and press ⌘V"
+                    aria-describedby="share-hint node-status">
+diff --git a/chrome/browser/resources/aegis/access_options.ts b/chrome/browser/resources/aegis/access_options.ts
+index 03f621f09a157264113f8def5802a3fc8addfdf6..fde860f5c85a2d9184d40c541801c0ef25b12112 100644
+--- a/chrome/browser/resources/aegis/access_options.ts
++++ b/chrome/browser/resources/aegis/access_options.ts
+@@ -35,6 +35,8 @@ function requiredElement<T extends Element>(selector: string, root: ParentNode =
+ }
+ 
+ const maxImageBytes = 16 * 1024 * 1024;
++const maxLegacyShareBytes = 4096;
++const maxExtendedShareBytes = 8192;
+ const form = requiredElement<HTMLFormElement>('#test-node-form');
+ const fields = requiredElement<HTMLFieldSetElement>('#test-node-fields');
+ const link = requiredElement<HTMLInputElement>('#node-share');
+@@ -243,6 +245,17 @@ form.addEventListener('submit', event => {
+   nodeDraft = true;
+   discard.disabled = false;
+   draftState.textContent = 'Unsaved draft';
++  const maxShareBytes =
++      canImportExtendedVless ? maxExtendedShareBytes : maxLegacyShareBytes;
++  if (input.length > maxShareBytes ||
++      new TextEncoder().encode(input).length > maxShareBytes) {
++    status.dataset['error'] = 'true';
++    status.textContent = canImportExtendedVless ?
++        (extendedImportMessages['invalidShare'] ?? messages.invalidShare) :
++        messages.invalidShare;
++    syncActions();
++    return;
++  }
+   status.textContent = 'Checking node link…';
+   void preview('text', input, generation);
+ });
+@@ -556,7 +569,6 @@ void sendWithPromise<{
+   canActivateAutomatically = canActivate && result.testAutoProtocol === true;
+   canImportExtendedVless = result.testExtendedVless === true;
+   if (canImportExtendedVless) {
+-    link.maxLength = 8192;
+     requiredElement('#share-label').textContent = 'Node share link';
+     requiredElement('#share-hint').textContent =
+         'Paste one VLESS link or choose its QR image. Supported modes are ' +
