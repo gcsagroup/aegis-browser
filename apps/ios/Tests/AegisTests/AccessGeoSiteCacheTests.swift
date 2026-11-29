@@ -106,6 +106,31 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(recovered.match(domestic), .original)
     }
 
+    func testExplicitRuleRetryClearsBackoffAndKeepsFailureCount() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore()
+        try cache.requestOverseasPreview()
+        let context = try XCTUnwrap(cache.updateContext())
+        let now = cache.effectiveTime
+        try cache.setRefreshState(.init(failureCount: 4, nextAttempt: now.addingTimeInterval(21_600),
+                                       lastRequest: now), using: context)
+        XCTAssertTrue(cache.view.overseas.refreshFailed)
+        XCTAssertGreaterThan(try XCTUnwrap(cache.refreshState.nextAttempt), now)
+
+        let flight = try XCTUnwrap(cache.beginOverseasRefresh(using: context))
+        try cache.requestOverseasPreview()
+        XCTAssertNotNil(cache.refreshState.nextAttempt)
+        cache.endOverseasRefresh(flight)
+
+        try cache.requestOverseasPreview()
+        XCTAssertNil(cache.refreshState.nextAttempt)
+        XCTAssertEqual(cache.refreshState.failureCount, 4)
+        XCTAssertTrue(cache.view.overseas.previewRequested)
+        XCTAssertEqual(cache.updateContext()?.owner, context.owner)
+    }
+
     func testOldBundledConsentDoesNotIncludeNewDebianHost() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }

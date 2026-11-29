@@ -225,6 +225,38 @@ extension GeoSiteHTTPSFixture {
 
 @MainActor
 final class AccessGeoSiteEligibilityTests: XCTestCase {
+    func testRegionalReviewRetriesFailedOfficialDownloadBeforeConfirming() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init())
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+
+        try await fixture.select("rate-limit", reset: true)
+        try coordinator.requestOverseasPreview(for: tab)
+        try await install.wait { cache.refreshState.failureCount == 1 && !coordinator.isRefreshingGeoSite }
+        XCTAssertGreaterThan(try XCTUnwrap(cache.refreshState.nextAttempt), install.now)
+        XCTAssertNil(cache.overseasPreview)
+
+        try await fixture.select("overseas", version: 1)
+        let selection = AccessGeoSiteCache.Selection(mode: .smart, categories: [.douban], region: .outsideMainland,
+                                                     automaticScope: .categories)
+        let overseas = AccessOverseasSelection(enabled: true, mode: .categories, categories: [.video])
+        let offer = try await coordinator.regionalConfirmation(selection, overseas: overseas, for: browser)
+        XCTAssertEqual(cache.highWater?.releaseID, 1001)
+        XCTAssertEqual(offer.overseasVersion, cache.highWater?.tag)
+        XCTAssertNotNil(offer.overseasVersion)
+        try await coordinator.confirmRegional(offer, for: browser) { true }
+        XCTAssertEqual(cache.selection, selection)
+        XCTAssertEqual(cache.view.overseas.selection, overseas)
+        XCTAssertEqual(cache.refreshState.failureCount, 0)
+    }
+
     func testWeak304KeepsOriginalExpiryAndSurvivesOfflineColdRestart() async throws {
         let fixture = try GeoSiteHTTPSFixture()
         try await fixture.select("base", reset: true)
