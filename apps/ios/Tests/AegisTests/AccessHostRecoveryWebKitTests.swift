@@ -58,6 +58,35 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
         XCTAssertGreaterThan(try XCTUnwrap(tab.liveCommittedDocumentSequence), sequence)
     }
 
+    func testFragmentOnEarlierPathStillLoadsNewDocumentAfterEarlyReplaceState() async throws {
+        let resource = OriginReceipt(port: 0, responseDelay: 6)
+        try await resource.start()
+        defer { resource.stop() }
+        let page = OriginReceipt(port: 0, body: "<title>Home</title><img src='http://127.0.0.1:\(resource.port)/slow'>")
+        try await page.start()
+        defer { page.stop() }
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        defer { browser.closeWindow() }
+        let tab = try XCTUnwrap(browser.activeTab)
+        let view = tab.webView
+        let window = show(view)
+        defer { window.isHidden = true }
+        let home = try XCTUnwrap(URL(string: "http://127.0.0.1:\(page.port)/home"))
+        let next = try XCTUnwrap(URL(string: "/home#next", relativeTo: home)?.absoluteURL)
+        tab.load(home)
+        try await waitUntil({ tab.committedMainFrameURL == home && tab.isLoading },
+                            message: "The page must commit before its slow resource finishes")
+        let sequence = try XCTUnwrap(tab.liveCommittedDocumentSequence)
+
+        _ = try await view.evaluateJavaScript("history.replaceState({}, '', '/changed')")
+        try await waitUntil({ view.url?.path == "/changed" && tab.isLoading },
+                            message: "WebKit must expose the new path during the original load")
+        _ = try await view.evaluateJavaScript("location.assign('/home#next')")
+        try await waitUntil({ tab.committedMainFrameURL == next },
+                            message: "Returning to the old path with a fragment must commit a new document")
+        XCTAssertGreaterThan(try XCTUnwrap(tab.liveCommittedDocumentSequence), sequence)
+    }
+
     func testExplicitOriginalPendingNavigationOffersNoProxyAction() async throws {
         let original = AnsweringOpener()
         let managed = AnsweringOpener()

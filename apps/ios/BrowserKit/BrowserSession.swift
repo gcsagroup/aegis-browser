@@ -1877,7 +1877,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 || lastPolicyIntervention?.effectiveURL != requestURL.absoluteString {
                 lastPolicyIntervention = nil
             }
-            if isPageFragmentNavigation(navigationAction, to: requestURL) {
+            if isPageFragmentNavigation(navigationAction, in: webView, to: requestURL) {
                 // WebKit applies this fragment to the live document without a
                 // provisional load. Keep its request and route authorization.
                 finish(.allow)
@@ -1939,14 +1939,15 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         }
     }
 
-    private func isPageFragmentNavigation(_ action: WKNavigationAction, to target: URL) -> Bool {
+    private func isPageFragmentNavigation(_ action: WKNavigationAction, in view: WKWebView, to target: URL) -> Bool {
         guard action.navigationType == .other || action.navigationType == .linkActivated,
               action.sourceFrame.isMainFrame, (action.request.httpMethod ?? "GET") == "GET",
               Self.canReplayForRoute(action.request), Self.safeProxyURL(target),
               navigationState.programmaticPolicyNavigationID == nil, pendingAddressNavigation == nil,
               let committed = liveCommittedRequest, isLatestAttempt(committed),
-              committedDocument?.epoch == navigationEpoch, committed.url != target,
-              var source = URLComponents(url: committed.url, resolvingAgainstBaseURL: false),
+              committedDocument?.epoch == navigationEpoch, let liveAddress = view.url,
+              let origin = BrowserPreferences.origin(committed.url), BrowserPreferences.origin(liveAddress) == origin,
+              var source = URLComponents(url: liveAddress, resolvingAgainstBaseURL: false),
               var destination = URLComponents(url: target, resolvingAgainstBaseURL: false),
               let fragment = destination.percentEncodedFragment, fragment != source.percentEncodedFragment else { return false }
         source.fragment = nil
