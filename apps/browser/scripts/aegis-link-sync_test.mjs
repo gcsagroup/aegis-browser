@@ -119,9 +119,9 @@ test("旧口令迁移成功一次后，其他设备仅凭账号即可读回同�
 });
 
 test("账号页顶部展示随浏览器打包的应用图标", async () => {
-  const resources = new URL("../overlay/chrome/browser/resources/aegis/", import.meta.url);
-  const html = await readFile(new URL("account.html", resources), "utf8");
-  const manifest = await readFile(new URL("account_icon.grdp", resources), "utf8");
+  const resources = resolve(dirname(fileURLToPath(import.meta.url)), "../overlay/chrome/browser/resources/aegis");
+  const html = await readFile(resolve(resources, "account.html"), "utf8");
+  const manifest = await readFile(resolve(resources, "account_icon.grdp"), "utf8");
   // 两份图都可以成功加载，须验证页面实际展示的是安装图标对应的资源。
   const icon = manifest.match(/<include name="IDR_AEGIS_ACCOUNT_ICON" resource_path="([^"]+)"/u);
   assert.ok(icon, "应用图标必须注册本地 WebUI 路径");
