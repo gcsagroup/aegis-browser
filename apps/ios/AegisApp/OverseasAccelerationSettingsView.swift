@@ -107,9 +107,17 @@ struct RegionalAccelerationSettingsView: View {
                     }
                 }
                 Section {
-                    Button("检查并应用", action: prepare)
-                        .disabled(region == nil || operation != nil || scenePhase != .active)
-                        .accessibilityIdentifier("regional-review-choice")
+                    Button(action: prepare) {
+                        HStack {
+                            Text("检查并应用")
+                            if operation != nil && confirmation == nil {
+                                Spacer()
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .disabled(region == nil || operation != nil || scenePhase != .active)
+                    .accessibilityIdentifier("regional-review-choice")
                     if let message { Text(message).foregroundStyle(.secondary) }
                 }
             }
@@ -166,12 +174,14 @@ struct RegionalAccelerationSettingsView: View {
             if hostStores.canFetchOverseasPreview {
                 if hostStores.overseasSettings.previewRequested {
                     Button("取消") { hostStores.cancelOverseasPreview(for: tab) }
-                    Text(hostStores.overseasSettings.refreshFailed ? "下载失败" : "正在更新规则…")
-                } else {
-                    Button("获取官方规则") {
-                        do { try hostStores.requestOverseasPreview(for: tab) }
-                        catch { message = "连接暂不可用" }
+                    if hostStores.overseasSettings.refreshFailed && !hostStores.isRefreshingGeoSite {
+                        Text("下载失败")
+                        Button("重试", action: fetchOfficialRules)
+                    } else {
+                        Text("正在更新规则…")
                     }
+                } else if hostStores.overseasPreview?.bundled != false {
+                    Button("获取官方规则", action: fetchOfficialRules)
                 }
             }
         }
@@ -208,6 +218,15 @@ struct RegionalAccelerationSettingsView: View {
         mainland = selection.regionalCategoryDraft
     }
 
+    private func fetchOfficialRules() {
+        do {
+            try hostStores.requestOverseasPreview(for: tab)
+            message = nil
+        } catch {
+            message = "暂不可用"
+        }
+    }
+
     private func prepare() {
         guard let region, canEdit, operation == nil, scenePhase == .active else { return }
         let website = AccessGeoSiteCache.Selection(mode: .smart, categories: mainland, region: region,
@@ -227,6 +246,8 @@ struct RegionalAccelerationSettingsView: View {
                 return
             } catch AccessGeoSiteCache.Failure.expansionTooLarge {
                 message = "新增范围过大，无法批准。"
+            } catch AccessHostStoreCoordinator.RegionalConfirmationFailure.rulesUnavailable {
+                message = hostStores.overseasSettings.refreshFailed ? "下载失败" : "暂不可用"
             } catch {
                 message = "连接暂不可用"
             }

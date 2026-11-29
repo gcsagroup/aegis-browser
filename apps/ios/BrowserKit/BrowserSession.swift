@@ -380,6 +380,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     public private(set) var isDisposed = false
     private var closedPlaceholder: BrowserContentWebView?
     private var titleObservation: NSKeyValueObservation?
+    private var addressObservation: NSKeyValueObservation?
     /// 只有显式加载或访问当前页面时才创建 WebView；标签列表不得通过此属性读取状态。
     public var webView: WKWebView {
         if isDisposed {
@@ -419,6 +420,12 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             Task { @MainActor [weak self, weak view] in
                 guard let self, let view, view === self.loadedWebView else { return }
                 self.updateTitle(view.title, url: view.url)
+            }
+        }
+        addressObservation = view.observe(\.url, options: [.new]) { [weak self, weak view] _, _ in
+            Task { @MainActor [weak self, weak view] in
+                guard let self, let view else { return }
+                self.updateSameDocumentAddress(in: view)
             }
         }
         return view
@@ -485,6 +492,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     private var loadGeneration = UUID()
 
     var onNavigation: ((BrowserTab) -> Void)?
+    var onSameDocumentAddressChange: ((BrowserTab) -> Void)?
     var onNewWindow: ((WKWebViewConfiguration, URLRequest, Bool) -> BrowserNewWindowResult)?
     private(set) var javaScriptDialog: BrowserJavaScriptDialog?
     var inheritedHardenedSecurity = false
@@ -1366,6 +1374,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         finishDocumentDisposalIfReady()
         hostCoordinator = nil
         onNavigation = nil
+        onSameDocumentAddressChange = nil
     }
 
     private var hasProxyBoundWebView: Bool {
@@ -1394,6 +1403,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         if !keepTerminalDelegate { loadedWebView?.uiDelegate = nil }
         loadedWebView?.removeFromSuperview()
         titleObservation = nil
+        addressObservation = nil
         loadedWebView = nil; pendingNavigation = nil
         isLoading = false; isSuspended = true
         canGoBack = false; canGoForward = false
@@ -1867,6 +1877,12 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 || lastPolicyIntervention?.effectiveURL != requestURL.absoluteString {
                 lastPolicyIntervention = nil
             }
+            if isPageFragmentNavigation(navigationAction, in: webView, to: requestURL) {
+                // WebKit applies this fragment to the live document without a
+                // provisional load. Keep its request and route authorization.
+                finish(.allow)
+                return
+            }
             let method = navigationAction.request.httpMethod ?? "GET"
             // Server redirects update identity in `didReceiveServerRedirect`.
             // `.other` also covers script-driven jumps, which must mint a fresh attempt.
@@ -1921,6 +1937,22 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             finish(.cancel)
             issueDocumentLoad(cleanedRequest)
         }
+    }
+
+    private func isPageFragmentNavigation(_ action: WKNavigationAction, in view: WKWebView, to target: URL) -> Bool {
+        guard action.navigationType == .other || action.navigationType == .linkActivated,
+              action.sourceFrame.isMainFrame, (action.request.httpMethod ?? "GET") == "GET",
+              Self.canReplayForRoute(action.request), Self.safeProxyURL(target),
+              navigationState.programmaticPolicyNavigationID == nil, pendingAddressNavigation == nil,
+              let committed = liveCommittedRequest, isLatestAttempt(committed),
+              committedDocument?.epoch == navigationEpoch, let liveAddress = view.url,
+              let origin = BrowserPreferences.origin(committed.url), BrowserPreferences.origin(liveAddress) == origin,
+              var source = URLComponents(url: liveAddress, resolvingAgainstBaseURL: false),
+              var destination = URLComponents(url: target, resolvingAgainstBaseURL: false),
+              let fragment = destination.percentEncodedFragment, fragment != source.percentEncodedFragment else { return false }
+        source.fragment = nil
+        destination.fragment = nil
+        return source == destination
     }
 
     /// Link / form / history / script / `.other` activations mint a distinct attempt.
@@ -2476,6 +2508,23 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 "language": snapshot.family.rawValue,
             ], in: nil, contentWorld: .defaultClient)
         }
+    }
+
+    private func updateSameDocumentAddress(in view: WKWebView) {
+        // WebKit can change the visible URL with the History API without a navigation
+        // callback. Keep the original document and route authorization intact.
+        guard view === loadedWebView, !isLoading, !view.isLoading, pendingAddressNavigation == nil,
+              loadingErrorPresentation == nil, lastMainFrameFailure == nil, protectionIncident == nil,
+              let committed = liveCommittedRequest, isLatestAttempt(committed),
+              let address = view.url, address != url, Self.safeProxyURL(address),
+              let origin = BrowserPreferences.origin(committed.url),
+              BrowserPreferences.origin(address) == origin else { return }
+        requestedURL = address
+        committedRequest?.url = address
+        url = address
+        canGoBack = view.canGoBack
+        canGoForward = view.canGoForward
+        onSameDocumentAddressChange?(self)
     }
 
     private func refreshState() {
@@ -3089,6 +3138,10 @@ public final class BrowserSession: ObservableObject {
             if self.activeTabID == tab.id { self.refreshBookmarkState() }
             if !tab.profile.isPrivate { self.persistSession() }
         }
+        tab.onSameDocumentAddressChange = { [weak self] tab in
+            guard let self, self.activeTab === tab else { return }
+            self.refreshBookmarkState(for: tab.url)
+        }
         tab.onMarkdown = { [weak self, weak tab] document in
             guard let self, let tab, self.activeTabID == tab.id else { return }
             self.pendingMarkdown = document
@@ -3156,7 +3209,11 @@ public final class BrowserSession: ObservableObject {
 
     private func refreshBookmarkState() {
         updateActiveTab()
-        guard let url = activeTab?.url else {
+        refreshBookmarkState(for: activeTab?.url)
+    }
+
+    private func refreshBookmarkState(for url: URL?) {
+        guard let url else {
             bookmarkIsActive = false
             return
         }

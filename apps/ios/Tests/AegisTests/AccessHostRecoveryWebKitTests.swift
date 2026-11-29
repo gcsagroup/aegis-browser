@@ -13,6 +13,80 @@ import XCTest
 /// Failed page reloads through the app HTTP CONNECT listener, not a test-only proxy socket.
 @MainActor
 final class AccessHostRecoveryWebKitTests: XCTestCase {
+    func testSameDocumentHistoryUpdatesVisibleAddressWithoutReauthorizingRoute() async throws {
+        let server = OriginReceipt(port: 18_291, body: "<html><title>History</title><p>Home</p></html>")
+        try await server.start()
+        defer { server.stop() }
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        defer { browser.closeWindow() }
+        let tab = try XCTUnwrap(browser.activeTab)
+        let view = tab.webView
+        let window = show(view)
+        defer { window.isHidden = true }
+        let home = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/"))
+        tab.load(home)
+        try await waitUntil({ tab.committedMainFrameURL == home && !tab.isLoading }, message: "Home must commit")
+        let sequence = try XCTUnwrap(tab.liveCommittedDocumentSequence)
+        browser.toggleBookmark()
+        XCTAssertTrue(browser.bookmarkIsActive)
+
+        _ = try await view.evaluateJavaScript("location.hash = 'searching'")
+        try await waitUntil({ tab.addressBarURL?.fragment == "searching" && view.url?.fragment == "searching" },
+                            message: "Show the search state")
+        _ = try await view.evaluateJavaScript("history.replaceState({}, '', '/results?search_query=nasa')")
+        let results = try XCTUnwrap(URL(string: "/results?search_query=nasa", relativeTo: home)?.absoluteURL)
+        try await waitUntil({ tab.addressBarURL == results }, message: "Show the results path and query")
+        XCTAssertFalse(browser.bookmarkIsActive, "The new URL has no bookmark")
+        browser.toggleBookmark()
+        XCTAssertTrue(browser.bookmarkIsActive)
+        _ = try await view.evaluateJavaScript("history.pushState({}, '', '/@NASA')")
+        try await waitUntil({ tab.addressBarURL?.path == "/@NASA" }, message: "Show the channel URL")
+        XCTAssertFalse(browser.bookmarkIsActive)
+        XCTAssertEqual(Set(browser.dataStore.bookmarks.map(\.url)), [home.absoluteString, results.absoluteString])
+        XCTAssertEqual(tab.requestedURL, tab.addressBarURL)
+        XCTAssertEqual(tab.committedMainFrameURL, home)
+        XCTAssertEqual(tab.liveCommittedDocumentSequence, sequence)
+        XCTAssertFalse(tab.isLoading)
+        XCTAssertTrue(tab.canGoBack)
+        XCTAssertFalse(server.transcript.contains("GET /results"))
+        XCTAssertFalse(server.transcript.contains("GET /@NASA"))
+
+        let nextDocument = home.appendingPathComponent("next-document")
+        tab.load(nextDocument)
+        try await waitUntil({ tab.committedMainFrameURL == nextDocument && !tab.isLoading },
+                            message: "The next real document load must still commit")
+        XCTAssertGreaterThan(try XCTUnwrap(tab.liveCommittedDocumentSequence), sequence)
+    }
+
+    func testFragmentOnEarlierPathStillLoadsNewDocumentAfterEarlyReplaceState() async throws {
+        let resource = OriginReceipt(port: 0, responseDelay: 6)
+        try await resource.start()
+        defer { resource.stop() }
+        let page = OriginReceipt(port: 0, body: "<title>Home</title><img src='http://127.0.0.1:\(resource.port)/slow'>")
+        try await page.start()
+        defer { page.stop() }
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        defer { browser.closeWindow() }
+        let tab = try XCTUnwrap(browser.activeTab)
+        let view = tab.webView
+        let window = show(view)
+        defer { window.isHidden = true }
+        let home = try XCTUnwrap(URL(string: "http://127.0.0.1:\(page.port)/home"))
+        let next = try XCTUnwrap(URL(string: "/home#next", relativeTo: home)?.absoluteURL)
+        tab.load(home)
+        try await waitUntil({ tab.committedMainFrameURL == home && tab.isLoading },
+                            message: "The page must commit before its slow resource finishes")
+        let sequence = try XCTUnwrap(tab.liveCommittedDocumentSequence)
+
+        _ = try await view.evaluateJavaScript("history.replaceState({}, '', '/changed')")
+        try await waitUntil({ view.url?.path == "/changed" && tab.isLoading },
+                            message: "WebKit must expose the new path during the original load")
+        _ = try await view.evaluateJavaScript("location.assign('/home#next')")
+        try await waitUntil({ tab.committedMainFrameURL == next },
+                            message: "Returning to the old path with a fragment must commit a new document")
+        XCTAssertGreaterThan(try XCTUnwrap(tab.liveCommittedDocumentSequence), sequence)
+    }
+
     func testExplicitOriginalPendingNavigationOffersNoProxyAction() async throws {
         let original = AnsweringOpener()
         let managed = AnsweringOpener()

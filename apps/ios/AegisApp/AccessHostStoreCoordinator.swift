@@ -36,6 +36,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     private let geoSiteTransport: AccessGeoSiteUpdateTransport?
     private var geoSiteForegroundWindows: [UUID: UUID] = [:]
     private var geoSiteRefresh: (context: AccessGeoSiteCache.Context, task: Task<Void, Never>)?
+    @Published private(set) var isRefreshingGeoSite = false
     private var geoSiteRemoteTask: Task<Void, Never>?
     private var geoSiteRemoteRetryAfter: Date?
     private let geoSiteRemoteSource: AccessGeoSiteRemoteSource?
@@ -240,6 +241,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             await self.refreshGeoSite(cache, transport: transport, context: context)
         }
         geoSiteRefresh = (context, task)
+        isRefreshingGeoSite = true
     }
 
     private func refreshGeoSite(_ cache: AccessGeoSiteCache, transport: AccessGeoSiteUpdateTransport,
@@ -249,6 +251,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             if cache.updateContext() != context || Task.isCancelled {
                 reconcileGeoSiteRefresh(using: transport)
             }
+            if geoSiteRefresh == nil { isRefreshingGeoSite = false }
         }
         guard canPublishGeoSiteRefresh(context) else { return }
         let now = cache.effectiveTime
@@ -414,24 +417,52 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
         fileprivate let tabID: UUID
     }
 
+    enum RegionalConfirmationFailure: Error { case rulesUnavailable }
+
     func regionalConfirmation(_ website: AccessGeoSiteCache.Selection, overseas: AccessOverseasSelection,
                               for browser: BrowserSession) async throws -> RegionalConfirmation {
         guard let tab = browser.activeTab, offersWebsiteAcceleration(for: tab), let cache = geoSiteCache,
               let epoch = geoSiteForegroundWindows[browser.standardProfileID], website.isValid,
               website.mode == .smart, website.automaticScope == overseas.mode else { throw AccessGeoSiteCache.Failure.ineligible }
         let tabRevision = browser.tabSelectionRevision
+        let previousWebsite = cache.selection
+        let saved = overseasSettings
+        func stillEditing() -> Bool {
+            !Task.isCancelled && browser.activeTab === tab && browser.tabSelectionRevision == tabRevision
+                && geoSiteForegroundWindows[browser.standardProfileID] == epoch
+                && cache.selection == previousWebsite && overseasSettings.selection == saved.selection
+        }
+        func waitForRules() async throws {
+            while let refresh = geoSiteRefresh {
+                await refresh.task.value
+                try Task.checkCancellation()
+                guard stillEditing() else { throw AccessGeoSiteCache.Failure.stale }
+            }
+        }
+        let needsApproval = overseas.enabled && (!saved.selection.enabled || saved.selection.scope != overseas.scope)
+        if needsApproval {
+            // A running refresh owns the overseas journal. Use its verified
+            // result before asking for a new approval.
+            let wasFetchingOverseas = geoSiteRefresh != nil && cache.wantsOverseasRules
+            try await waitForRules()
+            if cache.overseasPreview == nil, !wasFetchingOverseas, let transport = geoSiteTransport {
+                try cache.requestOverseasPreview()
+                reconcileGeoSiteRefresh(using: transport)
+                try await waitForRules()
+            }
+            guard stillEditing() else { throw AccessGeoSiteCache.Failure.stale }
+            guard cache.overseasPreview != nil else { throw RegionalConfirmationFailure.rulesUnavailable }
+        }
         let revision = cache.revision
         let versions = website.selectedMainlandCategories.reduce(into: [AccessGeoSiteCategory: String]()) { versions, category in
             if case .available(_, let version) = cache.view.groups[category] {
                 versions[category] = version?.release.tag ?? AccessGeoSiteCatalogue.bundled.tag
             }
         }
-        let saved = overseasSettings
-        let needsApproval = overseas.enabled && (!saved.selection.enabled || saved.selection.scope != overseas.scope)
         var offer: AccessGeoSiteCache.OverseasConfirmation?
         if needsApproval {
             offer = try await cache.overseasConfirmation(for: overseas)
-        } else if overseas.enabled && saved.awaitingExpansion && cache.overseasPreview != nil {
+        } else if overseas.enabled && overseasSettings.awaitingExpansion && cache.overseasPreview != nil {
             // A withheld expansion must not prevent keeping the existing approval
             // when the user changes their region.
             do {
@@ -440,8 +471,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                 offer = nil
             }
         }
-        guard !Task.isCancelled, browser.activeTab === tab, browser.tabSelectionRevision == tabRevision,
-              geoSiteForegroundWindows[browser.standardProfileID] == epoch, cache.revision == revision
+        guard stillEditing(), cache.revision == revision
         else { throw AccessGeoSiteCache.Failure.stale }
         return .init(website: website, overseas: overseas, offer: offer, domesticVersions: versions,
                      overseasVersion: offer?.release ?? overseasSettings.activeTag, revision: revision,
