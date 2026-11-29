@@ -1,4 +1,4 @@
-From 7de947b5637a168750549d20b167bacd76ca1edd Mon Sep 17 00:00:00 2001
+From 6d32a7053ab12f153943c63fb9f50a33ad3d40a1 Mon Sep 17 00:00:00 2001
 From: Aegis desktop verification <aegis@gcsa.local>
 Date: Fri, 27 Nov 2026 13:05:58 +0800
 Subject: [PATCH] fix(access): admit DEV nodes only when their core

@@ -1,4 +1,4 @@
-From 647d2c47baab35ea7af6f3fdfb5a620e8cea0792 Mon Sep 17 00:00:00 2001
+From 16dc5aab44eac6df387aa8ea09cda5f1acb79a3f Mon Sep 17 00:00:00 2001
 From: Aegis desktop verification <aegis@gcsa.local>
 Date: Fri, 27 Nov 2026 13:20:29 +0800
 Subject: [PATCH] test(access): isolate the Xray stdin limit from the Vault

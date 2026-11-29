@@ -1,4 +1,4 @@
-From 27932f404d25a0b8493e8b799c34f289f8180653 Mon Sep 17 00:00:00 2001
+From bb7ad01ad556a9a58886408fe325aec900c41e9d Mon Sep 17 00:00:00 2001
 From: Aegis desktop verification <aegis@gcsa.local>
 Date: Mon, 30 Nov 2026 04:14:32 +0800
 Subject: [PATCH] fix(access): reject oversized share text before preview

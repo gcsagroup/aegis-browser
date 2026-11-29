@@ -1,4 +1,4 @@
-From 1738f1ecc2bc21b8206aaeb66fab96702916f145 Mon Sep 17 00:00:00 2001
+From cf9e764bdbafb6edf0979bccb887933e88179d44 Mon Sep 17 00:00:00 2001
 From: Aegis desktop verification <aegis@gcsa.local>
 Date: Fri, 27 Nov 2026 12:55:04 +0800
 Subject: [PATCH] test(access): verify macOS share imports with common fixtures
