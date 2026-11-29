@@ -1,5 +1,6 @@
 // 验证原生账号页的加密协议和原生资源随锁定的 Chromium 补丁交付。
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -13,8 +14,7 @@ import {
 import { synchronize } from "../overlay/chrome/browser/resources/aegis/account_sync.js";
 
 const never = () => assert.fail("不应要求用户交互");
-const newKey = () =>
-  importAccountKey(crypto.getRandomValues(new Uint8Array(32)).toBase64());
+const newKey = () => importAccountKey(randomBytes(32).toString("base64"));
 
 test("账号密钥无需口令，密文绑定账号和类别，损坏或错误密钥不能解密", async () => {
   const data = [{ title: "Guide", url: "https://example.test/guide" }];
@@ -43,6 +43,17 @@ test("账号密钥无需口令，密文绑定账号和类别，损坏或错误�
 
 // 固定向量来自已交付的 v1 格式。取消、错误口令均不得覆盖旧云端资料。
 test("旧口令迁移成功一次后，其他设备仅凭账号即可读回同一份资料", async (t) => {
+  // Node 22 没有 Web Locks。此用例串行运行各设备，校验同步使用的集合锁名。
+  if (!navigator.locks) {
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: { request(name, action) {
+        assert.equal(name, '["aegis-link-v1","https://portal.example.test","one","bookmarks"]');
+        return action();
+      } },
+    });
+    t.after(() => { delete navigator.locks; });
+  }
   const memory = new Map();
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
