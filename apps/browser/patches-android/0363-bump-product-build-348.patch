@@ -1,0 +1,29 @@
+From 68fd9c449dfacd24b951417ea2bf139f393b4124 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 21:29:05 +0800
+Subject: [PATCH] =?UTF-8?q?build(browser):=20=E9=80=92=E5=A2=9E=E7=A7=BB?=
+ =?UTF-8?q?=E5=8A=A8=E7=AB=AF=E5=85=B1=E4=BA=AB=E4=BA=A7=E5=93=81=E6=9E=84?=
+ =?UTF-8?q?=E5=BB=BA=E5=8F=B7=E8=87=B3348?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/ui/webui/help/aegis_github_update.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 8c7c7c547c9b2c9c4611d8a1541381d8d46894b9..f3f9eec42fa63b923ca2b4cdb4daba92df50cf8b 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "7.5.0.347";
+-inline constexpr char kProductVersionLabel[] = "Ver 7.5 (347)";
++inline constexpr char kProductVersion[] = "7.5.0.348";
++inline constexpr char kProductVersionLabel[] = "Ver 7.5 (348)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
