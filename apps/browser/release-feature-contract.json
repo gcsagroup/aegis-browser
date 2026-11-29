@@ -578,20 +578,37 @@
     },
     {
       "id": "mac-access-options",
-      "name": "Mac内部Access Options准入、配置隔离和迁移恢复",
+      "name": "Mac内部Access Options、测试节点与监听生命周期隔离",
       "platforms": [
         "mac-arm64"
       ],
       "testFilters": [
         "AccessOptionsStoreTest.*",
         "AccessOptionsServiceTest.*",
-        "AccessOptionsBrowserTest.*"
+        "AccessOptionsBrowserTest.*",
+        "AccessInternalCoreManagerMacTest.*",
+        "AccessInternalTestCoreMacTest.*",
+        "AccessOwnedListenerMacTest.*",
+        "AccessTestNodeNativeConfigTest.*",
+        "AccessTestNodeVaultMacTest.*"
       ],
       "sourceRegressionTests": [
         "apps/browser/overlay/chrome/browser/aegis/access/prepare_alpha_access_resources_test.py",
-        "apps/browser/overlay/chrome/browser/aegis/access/verify_access_build_identity_test.py"
+        "apps/browser/overlay/chrome/browser/aegis/access/verify_access_build_identity_test.py",
+        "apps/browser/scripts/access-options-ui_test.mjs",
+        "apps/browser/scripts/test-aegis-access-native.sh"
       ],
-      "additionalChecks": "真实App验证内部渠道允许、公开渠道拒绝、直接导航和消息同样受原生准入控制；验证不同资料与隐私会话隔离、旧配置迁移、写入中断恢复和私有资源暂存。不能为发行测试打开内部准入。"
+      "additionalChecks": "真实App验证内部渠道允许、公开渠道拒绝、直接导航和消息同样受原生准入控制；验证不同资料与隐私会话隔离、旧配置迁移、写入中断恢复和私有资源暂存。不能为发行测试打开内部准入。 测试节点配置导入、二维码、Keychain归属与恢复、保存版本冲突、激活前撤销、子进程回收、监听实例退役、Network Service断开与重建均须在本次Mac产物验证；覆盖不同资料和同CDN异组并发，确认受保护请求失败时不直连、迟到回执不重新放行。真实节点与受控出口条件不具备时明确记为未验收，DEV夹具不得冒充正式配置。",
+      "nativeTargets": [
+        "access_options_store_unittests",
+        "access_options_service_unittests",
+        "access_local_core_manager_unittests",
+        "access_internal_test_core_mac_unittests",
+        "access_owned_listener_mac_unittests",
+        "access_test_node_native_config_unittests",
+        "access_test_node_vault_mac_unittests",
+        "browser_tests"
+      ]
     },
     {
       "id": "desktop-omnibox-permission-focus",
