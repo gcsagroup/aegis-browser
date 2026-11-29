@@ -39,7 +39,7 @@ def supervised_runner(native, supervisor, status):
         supervisor.process_states()
         with open(log, 'xb', opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
             with defer_signals() as request:
-                if request:
+                if cancel_on_signal and request:
                     return
                 # Hold the child identity without reaping its leader until its
                 # entire session is confirmed stopped by the CI supervisor.

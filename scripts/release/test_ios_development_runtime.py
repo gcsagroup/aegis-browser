@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import errno
 import importlib.util
 import os
@@ -48,6 +49,31 @@ class DevelopmentRuntimeTests(unittest.TestCase):
         finally:
             signal.signal(signal.SIGINT, previous)
         self.assertEqual(events, ['go cache cleaned', 'scratch removed', 'cancelled'])
+
+    def test_cleanup_starts_when_cancellation_arrives_before_spawn(self):
+        previous = signal.signal(signal.SIGINT, lambda *_: None)
+        original_defer = runtime.defer_signals
+
+        @contextmanager
+        def cancel_on_entry():
+            with original_defer() as request:
+                signal.raise_signal(signal.SIGINT)
+                self.assertTrue(request)
+                yield request
+
+        supervisor = SimpleNamespace(worker_signaler=Mock(), process_states=Mock(),
+                                     wait_until_exit=Mock(), stop_and_reap=Mock(return_value=0))
+        native = SimpleNamespace(ROOT=Path.cwd(), run=Mock())
+        try:
+            with tempfile.TemporaryDirectory() as directory, patch.object(
+                    runtime, 'defer_signals', cancel_on_entry), patch.object(
+                    runtime.subprocess, 'Popen', return_value=SimpleNamespace(pid=100)) as spawn:
+                runtime.supervised_runner(native, supervisor, {'safe_to_clean': True})(
+                    'cleanup', log=Path(directory) / 'cleanup.log', cancel_on_signal=False)
+                spawn.assert_called_once()
+                supervisor.stop_and_reap.assert_called_once()
+        finally:
+            signal.signal(signal.SIGINT, previous)
 
     def test_unconfirmed_session_marks_scratch_for_retention(self):
         supervisor = SimpleNamespace(
