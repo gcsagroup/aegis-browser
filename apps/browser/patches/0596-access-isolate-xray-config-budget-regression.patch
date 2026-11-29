@@ -1,4 +1,4 @@
-From 822fa2d786259cd99733e067259f8bd97943113f Mon Sep 17 00:00:00 2001
+From 647d2c47baab35ea7af6f3fdfb5a620e8cea0792 Mon Sep 17 00:00:00 2001
 From: Aegis desktop verification <aegis@gcsa.local>
 Date: Fri, 27 Nov 2026 13:20:29 +0800
 Subject: [PATCH] test(access): isolate the Xray stdin limit from the Vault
@@ -23,6 +23,3 @@ index 393975f8ee8373e7a72673b7b00167ca8eeefb83..11fd6d905215c81f00d4de0abc2e3649
    base::test::TestFuture<TestNodePreviewResult> oversized;
    options->PreviewTestNodeText(*editor, share, oversized.GetCallback());
    EXPECT_EQ(oversized.Get().status, TestNodePreviewStatus::kInvalidShare);
--- 
-2.54.0 (Apple Git-157)
-

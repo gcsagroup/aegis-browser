@@ -1,4 +1,4 @@
-From de70fe9697b99d35043fea6acc4ed05b0cad7171 Mon Sep 17 00:00:00 2001
+From 1738f1ecc2bc21b8206aaeb66fab96702916f145 Mon Sep 17 00:00:00 2001
 From: Aegis desktop verification <aegis@gcsa.local>
 Date: Fri, 27 Nov 2026 12:55:04 +0800
 Subject: [PATCH] test(access): verify macOS share imports with common fixtures
@@ -58,16 +58,16 @@ index 23c4fad30b76f6ae06cf9c1ec3c12431bd78495f..6e446d954acd9e545c331dbd657f81ed
                                kSyntheticWebSocketTlsShare,
                                kSyntheticWebSocketTlsQueryShare,
 diff --git a/chrome/browser/resources/aegis/access_options.ts b/chrome/browser/resources/aegis/access_options.ts
-index 5ae45d60cc7679ebcc569a4b32c2b966be80b3ca..37cf116e981d4452b08ae8df0a6f861217c2bdc5 100644
+index ba115212ab17afd99cdc0c4a55fda7b2fe49c7df..03f621f09a157264113f8def5802a3fc8addfdf6 100644
 --- a/chrome/browser/resources/aegis/access_options.ts
 +++ b/chrome/browser/resources/aegis/access_options.ts
-@@ -535,6 +535,7 @@ void sendWithPromise<{
+@@ -556,6 +556,7 @@ void sendWithPromise<{
    canActivateAutomatically = canActivate && result.testAutoProtocol === true;
    canImportExtendedVless = result.testExtendedVless === true;
    if (canImportExtendedVless) {
 +    link.maxLength = 8192;
-     document.querySelector('#share-label')!.textContent = 'Node share link';
-     document.querySelector('#share-hint')!.textContent =
+     requiredElement('#share-label').textContent = 'Node share link';
+     requiredElement('#share-hint').textContent =
          'Paste one VLESS link or choose its QR image. Supported modes are ' +
 diff --git a/components/aegis_access/access_test_node.cc b/components/aegis_access/access_test_node.cc
 index 8c67793f67743fd97e9ef8f77553fe20a6fde05c..beb08c2cc5ca5ed5ab7288cbd8b4d3f9d1e71406 100644
@@ -162,6 +162,3 @@ index 062990c1ed4eec266d630417f5c8cfd8b3af8237..c88957c11a8247b3a2574962dbc9239a
    const std::string reconstructed =
        ReplaceIn(at_share_limit, "?flow=", "?type=tcp&flow=");
    assert(ParseAccessTestNodeShare(reconstructed, kExtended).error == kInvalid);
--- 
-2.54.0 (Apple Git-157)
-

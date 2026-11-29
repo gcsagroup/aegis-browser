@@ -1,4 +1,4 @@
-From b1b421ead05835aa3938f630d3746ac40d6ba4b5 Mon Sep 17 00:00:00 2001
+From 7de947b5637a168750549d20b167bacd76ca1edd Mon Sep 17 00:00:00 2001
 From: Aegis desktop verification <aegis@gcsa.local>
 Date: Fri, 27 Nov 2026 13:05:58 +0800
 Subject: [PATCH] fix(access): admit DEV nodes only when their core
@@ -170,6 +170,3 @@ index 6f2dc95dfaaa301680cde542abfcc05d3bd07b2f..d8bd3f201d372f0fae4612b1a2d6c7ba
    auto id = base::Uuid::GenerateRandomV4().AsLowercaseString();
    const auto status = backend_->Add(service_, id, *encoded);
    if (status != Status::kOk) return {status, std::nullopt};
--- 
-2.54.0 (Apple Git-157)
-
