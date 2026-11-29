@@ -600,3 +600,9 @@
 0600-dedicated-browser-login.patch
 0601-share-installer-icon-with-account-page.patch
 0602-preserve-account-cleanup-through-promise-settlement.patch
+0603-access-validate-shares-with-common-fixtures.patch
+0604-access-check-dev-config-before-staging.patch
+0605-access-isolate-xray-config-budget-regression.patch
+0606-access-check-all-shared-vless-profile-vectors.patch
+0607-access-verify-dev-share-cap.patch
+0608-access-reject-oversize-share-before-preview.patch
