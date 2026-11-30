@@ -24,7 +24,7 @@ META = "/repos/XTLS/Xray-rules-dat/releases/latest"
 ASSET_NAMES = ("geosite.dat", "geosite.dat.sha256sum")
 CASES = {"base", "expand", "narrow", "removed", "missing-metadata", "bad-group", "bad-checksum", "bad-body",
          "partial", "compressed", "compressed-valid", "over-limit", "wrong-length", "chunked", "slow", "redirect-twice", "wrong-origin", "metadata-redirect",
-         "stale-304", "etag-conflict", "rate-limit", "frozen-official", "empty-group", "equivocate", "overseas"}
+         "stale-304", "etag-conflict", "rate-limit", "frozen-official", "empty-group", "equivocate", "overseas", "resume-cut", "resume", "resume-ignore", "resume-416", "resume-mismatch"}
 
 def proto_varint(value):
     result = bytearray()
@@ -113,11 +113,14 @@ class State:
             del groups["DOUBAN"]
         elif self.case == "empty-group":
             groups["DOUBAN"] = []
-        elif self.case == "overseas":
+        elif self.case == "overseas" or self.case.startswith("resume"):
             groups["GFWLIST-CN"] = ["youtube.com", "google.com"]
             groups["GFWLIST-CN-EXCLUDE"] = ["example.cn"]
             groups["YOUTUBE"] = ["youtube.com"]
         data = catalogue(groups, self.case == "bad-group")
+        if self.case.startswith("resume"):
+            # A legal unknown field exercises streamed checkpoints beyond one receive buffer.
+            data += field(15, bytes(768 * 1024))
         pair_hash = "0" * 64 if self.case == "bad-checksum" else digest(data)
         pair = (pair_hash+"  geosite.dat\n").encode()
         payloads = dict(zip(ASSET_NAMES,(data,pair)))
@@ -173,7 +176,8 @@ class Handler(BaseHTTPRequestHandler):
             case=state.case;tag,payloads,meta=state.snapshot()
             state.events.append({"role":role,"path":self.path,"ifNoneMatch":self.headers.get("If-None-Match"),
                                  "cookieSupplied":"Cookie" in self.headers,"authSupplied":"Authorization" in self.headers,
-                                 "refererSupplied":"Referer" in self.headers})
+                                 "refererSupplied":"Referer" in self.headers,
+                                 "range":self.headers.get("Range"),"ifRange":self.headers.get("If-Range")})
         etag='W/"'+digest(json.dumps(meta,sort_keys=True,separators=(",",":")).encode())+'"'
         if role=="metadata" and self.path==META:
             if case=="metadata-redirect": self.send_bytes(302,headers={"Location":state.hosts["cdn"]+"/meta"});return
@@ -190,6 +194,33 @@ class Handler(BaseHTTPRequestHandler):
         if role!="cdn" or self.path!="/blobs/"+name: self.send_bytes(404);return
         body=payloads[name]
         if name=="geosite.dat":
+            if case.startswith("resume"):
+                asset_etag = '"' + digest(body) + '"'
+                requested_range = self.headers.get("Range")
+                if case == "resume-cut":
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("ETag", asset_etag)
+                    self.end_headers()
+                    self.wfile.write(body[:len(body)*2//5])
+                    self.wfile.flush()
+                    # Let CFNetwork deliver the prefix before the socket closes.
+                    time.sleep(0.5)
+                    self.close_connection = True
+                    return
+                if requested_range and case != "resume-ignore":
+                    if case == "resume-416":
+                        self.send_bytes(416, headers={"Content-Range": f"bytes */{len(body)}"})
+                        return
+                    offset = int(requested_range.removeprefix("bytes=").removesuffix("-"))
+                    if self.headers.get("If-Range") == asset_etag and 0 < offset < len(body):
+                        first = offset - (case == "resume-mismatch")
+                        self.send_bytes(206, body[offset:], {
+                            "ETag": asset_etag, "Content-Range": f"bytes {first}-{len(body)-1}/{len(body)}"
+                        })
+                        return
+                self.send_bytes(200, body, {"ETag": asset_etag})
+                return
             if case=="redirect-twice": self.send_bytes(302,headers={"Location":state.hosts["cdn"]+"/unexpected"});return
             if case=="bad-body": body=body[:-1]+bytes([body[-1]^1])
             if case=="partial": self.send_bytes(206,body[:8]);return

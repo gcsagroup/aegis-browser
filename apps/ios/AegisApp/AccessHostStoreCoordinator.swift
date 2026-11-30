@@ -36,7 +36,24 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     private let geoSiteTransport: AccessGeoSiteUpdateTransport?
     private var geoSiteForegroundWindows: [UUID: UUID] = [:]
     private var geoSiteRefresh: (context: AccessGeoSiteCache.Context, task: Task<Void, Never>)?
-    @Published private(set) var isRefreshingGeoSite = false
+    enum RuleUpdateState: Equatable {
+        case idle, checking, downloading(Int, Int), verifying
+        case interrupted(Int), failed, current, updated
+
+        var isInterrupted: Bool {
+            if case .interrupted = self { return true }
+            return false
+        }
+    }
+
+    @Published private(set) var ruleUpdateState: RuleUpdateState = .idle
+    var isRefreshingGeoSite: Bool { geoSiteRefresh != nil }
+    @Published private var manualRuleUpdateRequested = false
+    private var ruleReviewWaiters = 0
+    private var ruleUpdateIncludesOverseas = false
+    private var ruleDownloadCleanup: Task<Void, Never>?
+    private var ruleDownloadGeneration = UUID()
+    private var lastRuleDownload: AccessGeoSiteDownload?
     private var geoSiteRemoteTask: Task<Void, Never>?
     private var geoSiteRemoteRetryAfter: Date?
     private let geoSiteRemoteSource: AccessGeoSiteRemoteSource?
@@ -230,18 +247,23 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func reconcileGeoSiteRefresh(using transport: AccessGeoSiteUpdateTransport) {
         guard let cache = geoSiteCache else { return }
-        let context = geoSiteForegroundWindows.isEmpty ? nil : cache.updateContext()
+        let demand = cache.updateContext()
+        let context = geoSiteForegroundWindows.isEmpty ? nil : demand
         if let running = geoSiteRefresh {
             if context != running.context { running.task.cancel() }
             return
         }
-        guard let context, cache.refreshState.nextAttempt.map({ $0 <= cache.effectiveTime }) != false else { return }
+        if demand == nil, cache.ruleDownload == nil { discardRuleDownload() }
+        guard ruleDownloadCleanup == nil, let context,
+              cache.refreshState.nextAttempt.map({ $0 <= cache.effectiveTime }) != false else { return }
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.refreshGeoSite(cache, transport: transport, context: context)
         }
         geoSiteRefresh = (context, task)
-        isRefreshingGeoSite = true
+        ruleDownloadGeneration = UUID()
+        ruleUpdateIncludesOverseas = cache.wantsOverseasRules
+        ruleUpdateState = .checking
     }
 
     private func refreshGeoSite(_ cache: AccessGeoSiteCache, transport: AccessGeoSiteUpdateTransport,
@@ -251,46 +273,122 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             if cache.updateContext() != context || Task.isCancelled {
                 reconcileGeoSiteRefresh(using: transport)
             }
-            if geoSiteRefresh == nil { isRefreshingGeoSite = false }
         }
-        guard canPublishGeoSiteRefresh(context) else { return }
         let now = cache.effectiveTime
         let prior = cache.refreshState
+        let download = cache.ruleDownload
+        lastRuleDownload = download
+        let includesOverseas = ruleUpdateIncludesOverseas
+        let admission = cache.downloadAdmission()
         var attempting = prior
         attempting.lastRequest = now
         attempting.checkedAt = nil
         attempting.nextAttempt = now.addingTimeInterval(Self.geoSiteRetry[min(prior.failureCount, 3)])
-        do { try cache.setRefreshState(attempting, using: context) }
-        catch { return }
 
+        let (events, progress) = AsyncStream<AccessGeoSiteUpdateTransport.Progress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let reporter = Task { @MainActor in
+            for await event in events where self.canPublishGeoSiteRefresh(context) {
+                switch event {
+                case .checking: self.ruleUpdateState = .checking
+                case .downloading(let bytes, let total): self.ruleUpdateState = .downloading(bytes, total)
+                case .verifying: self.ruleUpdateState = .verifying
+                }
+            }
+        }
         do {
+            guard canPublishGeoSiteRefresh(context) else { throw CancellationError() }
+            try cache.setRefreshState(attempting, using: context)
             let conditional = await cache.conditionalReceipt(using: context)
-            guard canPublishGeoSiteRefresh(context) else { return }
+            guard canPublishGeoSiteRefresh(context) else { throw CancellationError() }
             let overseasFlight = try cache.beginOverseasRefresh(using: context)
             defer { cache.endOverseasRefresh(overseasFlight) }
             let result = try await transport.load(etag: conditional?.etag, highWater: cache.highWater, now: now,
-                                                  includeOverseas: cache.wantsOverseasRules) { admitted in
+                                                  includeOverseas: includesOverseas, download: download,
+                                                  allowsReceipt: admission, progress: { progress.yield($0) }) { admitted in
                 try? await cache.apply(admitted, using: context) { false }
             }
+            progress.finish()
+            await reporter.value
             var refreshed = AccessGeoSiteCache.RefreshState(lastRequest: now, checkedAt: cache.effectiveTime)
+            let completed: RuleUpdateState
             switch result {
             case .candidate(let candidate, let etag):
                 refreshed.etag = etag
                 try await cache.apply(candidate, using: context, refreshed: refreshed) {
                     self.canPublishGeoSiteRefresh(context)
                 }
+                completed = includesOverseas && candidate.overseas == nil ? .failed : .updated
             case .notModified(let responseETag):
                 guard let conditional, responseETag == nil || responseETag == conditional.etag,
                       await cache.conditionalReceipt(using: context) == conditional,
                       canPublishGeoSiteRefresh(context) else { throw AccessGeoSiteCache.Failure.stale }
                 refreshed.etag = conditional.etag
                 try cache.setRefreshState(refreshed, using: context)
+                completed = .current
             }
+            await Task.detached(priority: .utility) { try? download?.discard() }.value
+            lastRuleDownload = nil
+            if includesOverseas { manualRuleUpdateRequested = false }
+            ruleUpdateState = completed
         } catch {
-            guard canPublishGeoSiteRefresh(context) else { return }
-            let failures = min(prior.failureCount + 1, Self.geoSiteRetry.count)
-            let next = cache.effectiveTime.addingTimeInterval(Self.geoSiteRetry[failures - 1])
-            try? cache.setRefreshState(.init(failureCount: failures, nextAttempt: next, lastRequest: now), using: context)
+            progress.finish()
+            await reporter.value
+            let stillEligible = cache.updateContext() != nil
+            let valid = canPublishGeoSiteRefresh(context)
+            if valid {
+                let failures = min(prior.failureCount + 1, Self.geoSiteRetry.count)
+                let next = cache.effectiveTime.addingTimeInterval(Self.geoSiteRetry[failures - 1])
+                try? cache.setRefreshState(.init(failureCount: failures, nextAttempt: next, lastRequest: now), using: context)
+            }
+            let now = cache.effectiveTime
+            let allowed = cache.downloadAdmission()
+            let paused = await Task.detached(priority: .utility) { () -> Int? in
+                let saved = download?.checkpoint(now: now)
+                if let saved, stillEligible, allowed(saved.receipt) { return saved.count }
+                try? download?.discard()
+                return nil
+            }.value
+            if let paused, cache.updateContext() != nil {
+                ruleUpdateState = .interrupted(paused)
+            } else {
+                if paused != nil {
+                    await Task.detached(priority: .utility) { try? download?.discard() }.value
+                }
+                lastRuleDownload = nil
+                ruleUpdateState = valid && canPublishGeoSiteRefresh(context) ? .failed : .idle
+            }
+        }
+    }
+
+    func restoreRuleDownloadStatus() async {
+        guard geoSiteRefresh == nil, ruleDownloadCleanup == nil, let cache = geoSiteCache,
+              let download = cache.ruleDownload, !overseasSettings.remotelyPaused else { return }
+        switch ruleUpdateState {
+        case .idle, .interrupted, .failed: break
+        default: return
+        }
+        let generation = ruleDownloadGeneration
+        let now = cache.effectiveTime
+        let checkpoint = await Task.detached(priority: .utility) { download.checkpoint(now: now) }.value
+        guard !Task.isCancelled, ruleDownloadGeneration == generation, geoSiteRefresh == nil,
+              cache.ruleDownload?.owner == download.owner, !overseasSettings.remotelyPaused else { return }
+        if let checkpoint, cache.downloadAdmission()(checkpoint.receipt) {
+            lastRuleDownload = download
+            ruleUpdateState = .interrupted(checkpoint.count)
+        } else if case .interrupted = ruleUpdateState {
+            ruleUpdateState = .idle
+        }
+    }
+
+    private func discardRuleDownload() {
+        guard geoSiteRefresh == nil, ruleDownloadCleanup == nil, let download = lastRuleDownload else { return }
+        lastRuleDownload = nil
+        ruleDownloadGeneration = UUID()
+        ruleDownloadCleanup = Task { @MainActor [weak self] in
+            await Task.detached(priority: .utility) { try? download.discard() }.value
+            guard let self else { return }
+            self.ruleDownloadCleanup = nil
+            if let transport = self.geoSiteTransport { self.reconcileGeoSiteRefresh(using: transport) }
         }
     }
 
@@ -341,6 +439,9 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func applyGeoSiteView(_ view: AccessGeoSiteCache.View) {
         let selection = view.selection
+        let revokedRules = (geoSiteView?.selection?.mode == .smart && selection?.mode == .manual)
+            || (geoSiteView?.overseas.selection.enabled == true && !view.overseas.selection.enabled)
+            || (geoSiteView?.overseas.remotelyPaused != true && view.overseas.remotelyPaused)
         let modeChanged = selection?.mode != geoSiteView?.selection?.mode
             || selection?.region != geoSiteView?.selection?.region
             || selection?.automaticScope != geoSiteView?.selection?.automaticScope
@@ -352,6 +453,14 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                 selectedWebsiteCategories = selection.categories
             }
             categorySelectionRevision &+= 1
+        }
+        if revokedRules, let cache = geoSiteCache {
+            manualRuleUpdateRequested = false
+            cache.cancelOverseasPreview()
+            if !cache.hasAutomaticRefreshDemand {
+                discardRuleDownload()
+                ruleUpdateState = .idle
+            }
         }
         if let geoSiteTransport { reconcileGeoSiteRefresh(using: geoSiteTransport) }
     }
@@ -441,6 +550,11 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
         }
         let needsApproval = overseas.enabled && (!saved.selection.enabled || saved.selection.scope != overseas.scope)
         if needsApproval {
+            ruleReviewWaiters += 1
+            defer {
+                ruleReviewWaiters -= 1
+                if ruleReviewWaiters == 0, !manualRuleUpdateRequested { cache.cancelOverseasPreview() }
+            }
             // A running refresh owns the overseas journal. Use its verified
             // result before asking for a new approval.
             let wasFetchingOverseas = geoSiteRefresh != nil && cache.wantsOverseasRules
@@ -507,17 +621,40 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     }
     var overseasPreview: AccessGeoSiteCache.OverseasPreview? { geoSiteCache?.overseasPreview }
     var canFetchOverseasPreview: Bool { geoSiteTransport != nil && geoSiteStatus == .ready }
+    var canCancelRuleUpdate: Bool {
+        manualRuleUpdateRequested || (ruleUpdateState.isInterrupted && geoSiteCache?.hasAutomaticRefreshDemand == false)
+    }
 
     func requestOverseasPreview(for tab: BrowserTab) throws {
-        guard offersWebsiteAcceleration(for: tab), let cache = geoSiteCache, let transport = geoSiteTransport
+        guard offersWebsiteAcceleration(for: tab), !geoSiteForegroundWindows.isEmpty,
+              !overseasSettings.remotelyPaused, let cache = geoSiteCache, let transport = geoSiteTransport
         else { throw AccessGeoSiteCache.Failure.ineligible }
-        try cache.requestOverseasPreview()
+        let joinsRefresh = geoSiteRefresh != nil && ruleUpdateIncludesOverseas
+        manualRuleUpdateRequested = true
+        if !joinsRefresh {
+            do {
+                try cache.requestOverseasPreview(resuming: ruleUpdateState.isInterrupted || ruleUpdateState == .failed)
+            } catch {
+                manualRuleUpdateRequested = false
+                throw error
+            }
+        }
         reconcileGeoSiteRefresh(using: transport)
+        if geoSiteRefresh == nil && ruleDownloadCleanup == nil {
+            manualRuleUpdateRequested = false
+        }
     }
 
     func cancelOverseasPreview(for tab: BrowserTab) {
-        guard offersWebsiteAcceleration(for: tab) else { return }
-        geoSiteCache?.cancelOverseasPreview()
+        guard offersWebsiteAcceleration(for: tab), let cache = geoSiteCache, canCancelRuleUpdate else { return }
+        manualRuleUpdateRequested = false
+        if ruleReviewWaiters == 0 { cache.cancelOverseasPreview() }
+        if !cache.hasAutomaticRefreshDemand && ruleReviewWaiters == 0 {
+            geoSiteRefresh?.task.cancel()
+            discardRuleDownload()
+            ruleUpdateState = .idle
+        }
+        if let geoSiteTransport { reconcileGeoSiteRefresh(using: geoSiteTransport) }
     }
 
     struct OverseasSettingsConfirmation: Identifiable {

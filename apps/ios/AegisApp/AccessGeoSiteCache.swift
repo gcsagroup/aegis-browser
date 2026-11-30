@@ -641,8 +641,12 @@ final class AccessGeoSiteCache {
     }
     var effectiveTime: Date { readClock().date }
     var wantsOverseasRules: Bool {
-        if requestedOverseasPreview { return true }
-        guard current?.ledger.selection.usesOverseasRules == true, let selection = current?.ledger.overseasSelection, selection.enabled else { return false }
+        requestedOverseasPreview || wantsAutomaticOverseasRules
+    }
+
+    private var wantsAutomaticOverseasRules: Bool {
+        guard current?.ledger.selection.usesOverseasRules == true,
+              let selection = current?.ledger.overseasSelection, selection.enabled else { return false }
         return selection.mode == .all || !selection.categories.isEmpty
     }
 
@@ -726,11 +730,34 @@ final class AccessGeoSiteCache {
         }
     }
 
+    var hasAutomaticRefreshDemand: Bool {
+        guard let selection = current?.ledger.selection else { return false }
+        return (selection.mode == .smart && !selection.activeCategories.isEmpty) || wantsAutomaticOverseasRules
+    }
+
+    var ruleDownload: AccessGeoSiteDownload? {
+        guard status == .ready, !readClock().rollback, let owner = current?.ledger.owner else { return nil }
+        let directory = storage.directory == AccessGeoSiteStorage.product().directory
+            ? URL.cachesDirectory.appendingPathComponent("GeoSiteDownload", isDirectory: true)
+            : storage.directory.appendingPathComponent("GeoSiteDownload", isDirectory: true)
+        return AccessGeoSiteDownload(directory: directory, owner: owner)
+    }
+
+    func downloadAdmission() -> @Sendable (AccessGeoSiteAdmission.Receipt) -> Bool {
+        let record = current?.ledger
+        let policy = record?.remotePolicy?.rules
+        let floors = [record?.highWater, record?.overseasReceiptFloor, current?.overseasWithdrawal?.receipt, observedReceipt]
+        let usesBundle = useProductBaseline
+        return { receipt in
+            policy?.blocks(receipt.tag) != true
+                && (!usesBundle || receipt.tag >= AccessGeoSiteCatalogue.bundled.tag)
+                && floors.allSatisfy { (try? receipt.validateSuccessor(of: $0)) != nil }
+        }
+    }
+
     func updateContext() -> Context? {
-        // The enabled cross-region source or an explicit preview can request updates.
         guard !selectionUnsaved, let record = current?.ledger, status == .ready, !readClock().rollback,
-              (record.selection.mode == .smart && !record.selection.activeCategories.isEmpty) || wantsOverseasRules
-        else { return nil }
+              hasAutomaticRefreshDemand || requestedOverseasPreview else { return nil }
         return Context(owner: record.owner, revision: revision, session: session)
     }
 
@@ -762,12 +789,12 @@ final class AccessGeoSiteCache {
         try commit(next, status: .ready, at: clock.date, invalidate: changed)
     }
 
-    func requestOverseasPreview() throws {
+    func requestOverseasPreview(resuming: Bool = false) throws {
         guard let snapshot = current, status == .ready, !selectionUnsaved, !readClock().rollback
         else { throw Failure.ineligible }
-        guard (!requestedOverseasPreview || snapshot.ledger.refresh.failureCount > 0),
-              overseasFlight == nil, snapshot.ledger.remotePolicy?.rules.overseasPaused != true,
-              offeredOverseas(snapshot, at: readClock().date)?.reference == nil else { return }
+        guard snapshot.ledger.remotePolicy?.rules.overseasPaused != true else { throw Failure.ineligible }
+        guard overseasFlight == nil,
+              resuming || offeredOverseas(snapshot, at: readClock().date)?.reference == nil else { return }
         let wasRequested = requestedOverseasPreview
         requestedOverseasPreview = true
         if snapshot.ledger.refresh.nextAttempt != nil || snapshot.ledger.refresh.checkedAt != nil {
@@ -791,7 +818,7 @@ final class AccessGeoSiteCache {
     func cancelOverseasPreview() {
         guard requestedOverseasPreview else { return }
         requestedOverseasPreview = false
-        revision &+= 1
+        if !wantsAutomaticOverseasRules { revision &+= 1 }
         display(status)
     }
 

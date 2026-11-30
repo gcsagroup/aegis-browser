@@ -158,18 +158,23 @@ public enum AccessGeoSiteAdmission {
         return candidate
     }
 
+    public static func validateChecksum(_ checksum: Data, receipt: Receipt) throws {
+        guard checksum.count == receipt.checksum.byteCount, sha256(checksum) == receipt.checksum.sha256,
+              let pair = String(data: checksum, encoding: .ascii) else { throw Failure.invalidAsset }
+        let line = pair.hasSuffix("\r\n") ? String(pair.dropLast()) : (pair.hasSuffix("\n") ? String(pair.dropLast()) : pair)
+        let digest = receipt.database.sha256
+        guard line == digest + "  geosite.dat" || line == digest + " *geosite.dat" else { throw Failure.invalidAsset }
+    }
+
     public static func admit(receipt: Receipt, database: Data, checksum: Data, now: Date,
                              highWater: Receipt? = nil, includeOverseas: Bool = false,
                              allowDomesticFallback: Bool = false) throws -> Candidate {
         try Task.checkCancellation()
         let expiry = try receipt.expiry(at: now)
         try receipt.validateSuccessor(of: highWater)
-        guard database.count == receipt.database.byteCount, checksum.count == receipt.checksum.byteCount,
-              sha256(database) == receipt.database.sha256, sha256(checksum) == receipt.checksum.sha256,
-              let pair = String(data: checksum, encoding: .ascii) else { throw Failure.invalidAsset }
-        let digest = receipt.database.sha256
-        let line = pair.hasSuffix("\r\n") ? String(pair.dropLast()) : (pair.hasSuffix("\n") ? String(pair.dropLast()) : pair)
-        guard line == digest + "  geosite.dat" || line == digest + " *geosite.dat" else { throw Failure.invalidAsset }
+        guard database.count == receipt.database.byteCount, sha256(database) == receipt.database.sha256
+        else { throw Failure.invalidAsset }
+        try validateChecksum(checksum, receipt: receipt)
         guard let suffixSHA = RegisteredDomain.verifiedGeoSiteSuffixListSHA256 else { throw Failure.suffixListUnavailable }
 
         let (groups, groupCount, overseas) = try database.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
@@ -181,7 +186,7 @@ public enum AccessGeoSiteAdmission {
             }
         }
         return Candidate(receipt: receipt, catalogue: AccessGeoSiteCatalogue(tag: receipt.tag,
-            publishedAt: receipt.publishedAt, rawSHA256: digest, groups: groups), categoryCount: groupCount,
+            publishedAt: receipt.publishedAt, rawSHA256: receipt.database.sha256, groups: groups), categoryCount: groupCount,
             expiresAt: expiry, suffixListSHA256: suffixSHA, overseas: overseas,
             overseasSource: overseas.map { _ in OverseasSource(database: database, checksum: checksum) },
             overseasRejected: includeOverseas && overseas == nil)

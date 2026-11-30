@@ -61,6 +61,7 @@ struct AccessRegionSettingsView: View {
 
 struct RegionalAccelerationSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
@@ -123,7 +124,15 @@ struct RegionalAccelerationSettingsView: View {
             }
         }
         .localizedNavigationTitle(openedFromRegion ? "当前上网地区" : "自动")
+        .task(id: canEdit && hostStores.canFetchOverseasPreview) {
+            if canEdit && hostStores.canFetchOverseasPreview {
+                await hostStores.restoreRuleDownloadStatus()
+            }
+        }
         .onChange(of: hostStores.websiteSelection, initial: true) { _, selection in populate(selection) }
+        .onChange(of: ruleUpdateAnnouncement) { _, announcement in
+            if canEdit, let announcement { AccessibilityNotification.Announcement(announcement).post() }
+        }
         .onChange(of: hostStores.overseasSettings.selection) { _, _ in populate(hostStores.websiteSelection) }
         .onChange(of: browser.tabSelectionRevision) { _, _ in invalidateConfirmation() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { invalidateConfirmation() } }
@@ -171,20 +180,77 @@ struct RegionalAccelerationSettingsView: View {
                         .localizedNavigationTitle("分类范围")
                 }
             }
-            if hostStores.canFetchOverseasPreview {
-                if hostStores.overseasSettings.previewRequested {
-                    Button("取消") { hostStores.cancelOverseasPreview(for: tab) }
-                    if hostStores.overseasSettings.refreshFailed && !hostStores.isRefreshingGeoSite {
-                        Text("下载失败")
-                        Button("重试", action: fetchOfficialRules)
-                    } else {
-                        Text("正在更新规则…")
-                    }
-                } else if hostStores.overseasPreview?.bundled != false {
-                    Button("获取官方规则", action: fetchOfficialRules)
-                }
+            if hostStores.canFetchOverseasPreview, !hostStores.overseasSettings.remotelyPaused {
+                ruleUpdateRow
             }
         }
+    }
+
+    @ViewBuilder
+    private var ruleUpdateRow: some View {
+        switch hostStores.ruleUpdateState {
+        case .idle:
+            if hostStores.overseasPreview?.bundled != false {
+                Button("检查规则更新", action: fetchOfficialRules)
+                    .accessibilityIdentifier("geosite-check-update")
+            }
+        case .checking:
+            ruleActivity("正在检查更新…")
+        case .downloading(let received, let total):
+            ProgressView(value: Double(received), total: Double(total)) {
+                Text("正在下载规则…")
+            } currentValueLabel: {
+                Text(verbatim: "\(megabytesLabel(received)) / \(megabytesLabel(total)) MB")
+            }
+            .accessibilityIdentifier("geosite-download-progress")
+        case .verifying:
+            ruleActivity("正在校验规则…")
+        case .interrupted(let saved):
+            Text("下载已中断")
+            Text("已保存 \(megabytesLabel(saved)) MB").foregroundStyle(.secondary)
+            Button("继续下载", action: fetchOfficialRules)
+                .accessibilityIdentifier("geosite-continue-update")
+        case .failed:
+            Text("规则更新失败")
+            Button("重试", action: fetchOfficialRules)
+                .accessibilityIdentifier("geosite-retry-update")
+        case .current:
+            Text("已是最新版本").foregroundStyle(.secondary)
+        case .updated:
+            if !hostStores.overseasSettings.awaitingExpansion {
+                Text("规则已更新").foregroundStyle(.secondary)
+            }
+        }
+        if hostStores.canCancelRuleUpdate {
+            Button("取消") { hostStores.cancelOverseasPreview(for: tab) }
+                .accessibilityIdentifier("geosite-cancel-update")
+        }
+    }
+
+    private var ruleUpdateAnnouncement: String? {
+        switch hostStores.ruleUpdateState {
+        case .checking: String(localized: "正在检查更新…")
+        case .downloading: String(localized: "正在下载规则…")
+        case .verifying: String(localized: "正在校验规则…")
+        case .interrupted: String(localized: "下载已中断")
+        case .failed: String(localized: "规则更新失败")
+        case .current: String(localized: "已是最新版本")
+        case .updated:
+            hostStores.overseasSettings.awaitingExpansion ? String(localized: "等待确认") : String(localized: "规则已更新")
+        case .idle: nil
+        }
+    }
+
+    private func megabytesLabel(_ bytes: Int) -> String {
+        (Double(bytes) / 1_000_000).formatted(.number.precision(.fractionLength(1)).locale(locale))
+    }
+
+    private func ruleActivity(_ title: LocalizedStringKey) -> some View {
+        HStack {
+            ProgressView().accessibilityHidden(true)
+            Text(title)
+        }
+        .accessibilityIdentifier("geosite-update-activity")
     }
 
     private var mainlandSection: some View {
@@ -247,7 +313,8 @@ struct RegionalAccelerationSettingsView: View {
             } catch AccessGeoSiteCache.Failure.expansionTooLarge {
                 message = "新增范围过大，无法批准。"
             } catch AccessHostStoreCoordinator.RegionalConfirmationFailure.rulesUnavailable {
-                message = hostStores.overseasSettings.refreshFailed ? "下载失败" : "暂不可用"
+                message = hostStores.ruleUpdateState.isInterrupted ? "下载已中断"
+                    : hostStores.overseasSettings.refreshFailed ? "规则更新失败" : "暂不可用"
             } catch {
                 message = "连接暂不可用"
             }
