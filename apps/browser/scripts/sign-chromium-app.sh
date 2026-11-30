@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# 固定使用用户指定的 GCSA 证书，避免每轮临时签名改变钥匙串认可的身份。
-# 此证书用于本机构建；不表示已完成 Developer ID 发行签名或公证。
+# 默认构建沿用固定 GCSA 证书。正式打包使用构建入口核验过的 Developer ID。
 set -euo pipefail
 
 CS="${CODESIGN:-/usr/bin/codesign}"
@@ -22,12 +21,32 @@ case "$LOCAL_ACCEPTANCE" in
     ;;
   *) echo "AEGIS_MACOS_LOCAL_ACCEPTANCE 仅支持 0 或 1" >&2; exit 1 ;;
 esac
+signing_keychain=""
+distribution_fingerprint="${3:-}"
+if [[ "${AEGIS_MACOS_PACKAGE_AFTER_BUILD:-0}" == 1 && "${MACOS_SIGNING_MODE:-}" == developer-id ]]; then
+  team_suffix=' \(([A-Z0-9]{10})\)$'
+  if [[ "$LOCAL_ACCEPTANCE" != 0 || ! "$distribution_fingerprint" =~ ^[0-9A-Fa-f]{40}$ ||
+        "${AEGIS_MACOS_DEVELOPER_ID:-}" != 'Developer ID Application: '* || ! "$AEGIS_MACOS_DEVELOPER_ID" =~ $team_suffix ]]; then
+    echo "Developer ID 构建签名参数不匹配" >&2
+    exit 2
+  fi
+  SIGNING_TEAM="${BASH_REMATCH[1]}"
+  SIGNING_IDENTITY="$distribution_fingerprint"
+  signing_keychain="${AEGIS_MACOS_SIGNING_KEYCHAIN:?需要发行作业钥匙串}"
+  SIGNING_LABEL="Developer ID 构建证书"
+elif [[ -n "$distribution_fingerprint" ]]; then
+  echo "仅正式打包可指定 Developer ID 指纹" >&2
+  exit 2
+fi
 SIGNING_REQUIREMENT="=anchor apple generic and certificate leaf = H\"$SIGNING_IDENTITY\" and certificate leaf[subject.OU] = \"$SIGNING_TEAM\""
+if [[ -n "$signing_keychain" ]]; then
+  SIGNING_REQUIREMENT+=' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+fi
 APP="${1:-}"
 OUT_DIR="${2:-}"
 
 if [[ -z "$APP" || ! -d "$APP" ]]; then
-  echo "Usage: $0 /path/to/browser.app [/optional/parent/for/Helper*.app]"
+  echo "用法：$0 App路径 [Helper所在目录 [已核验的Developer ID指纹]]"
   exit 1
 fi
 
@@ -56,12 +75,12 @@ SIBLING_HELPER_PREFIX="$APP_EXECUTABLE_NAME Helper"
 
 verify_package() {
   "$CS" --verify --deep --strict --test-requirement "$SIGNING_REQUIREMENT" \
-    "$APP" >/dev/null 2>&1 || return 1
+    "$APP" || return 1
   shopt -s nullglob
   local helper
   for helper in "$PARENT"/"$SIBLING_HELPER_PREFIX"*.app; do
     if ! "$CS" --verify --deep --strict --test-requirement "$SIGNING_REQUIREMENT" \
-      "$helper" >/dev/null 2>&1; then
+      "$helper"; then
       shopt -u nullglob
       return 1
     fi
@@ -72,16 +91,21 @@ verify_package() {
 sign_one() {
   local path="$1"
   # 证书缺失、私钥不可访问或签名失败时直接停止，不回退到临时签名。
-  "$CS" --force --sign "$SIGNING_IDENTITY" --timestamp=none "$path"
+  shift
+  local args=(--force "$@" --sign "$SIGNING_IDENTITY")
+  if [[ -n "$signing_keychain" ]]; then
+    args+=(--keychain "$signing_keychain")
+  fi
+  "$CS" "${args[@]}" --timestamp=none "$path"
 }
 
 echo "使用${SIGNING_LABEL}签名 $APP …"
 
 # 只有整包 strict/deep 验证通过时才允许跳过。Chromium 的 linker-signed
 # 顶层经常能通过浅层 verify，但资源封装仍然无效。
-if verify_package; then
+if verify_package >/dev/null 2>&1; then
   echo "整包及固定证书验证通过，保留现有签名。"
-  if [[ "$LOCAL_ACCEPTANCE" == 0 ]] && command -v xattr >/dev/null 2>&1; then
+  if [[ "$LOCAL_ACCEPTANCE" == 0 && -z "$signing_keychain" ]] && command -v xattr >/dev/null 2>&1; then
     xattr -cr "$APP" 2>/dev/null || true
   fi
   exit 0
@@ -112,17 +136,17 @@ for h in "$PARENT"/"$SIBLING_HELPER_PREFIX"*.app; do
 done
 shopt -u nullglob
 
-"$CS" --force --deep --sign "$SIGNING_IDENTITY" --timestamp=none "$APP"
+sign_one "$APP" --deep
 
 if ! verify_package; then
-  echo "固定证书签名后校验失败：$APP" >&2
+  echo "${SIGNING_LABEL}签名后校验失败：$APP" >&2
   exit 1
 fi
 "$CS" --verify --deep --strict --test-requirement "$SIGNING_REQUIREMENT" \
   --verbose=2 "$APP"
 
 # Drop quarantine so Finder double-click works for local builds.
-if [[ "$LOCAL_ACCEPTANCE" == 0 ]] && command -v xattr >/dev/null 2>&1; then
+if [[ "$LOCAL_ACCEPTANCE" == 0 && -z "$signing_keychain" ]] && command -v xattr >/dev/null 2>&1; then
   xattr -cr "$APP" 2>/dev/null || true
   shopt -s nullglob
   for h in "$PARENT"/"$SIBLING_HELPER_PREFIX"*.app; do
@@ -132,4 +156,4 @@ if [[ "$LOCAL_ACCEPTANCE" == 0 ]] && command -v xattr >/dev/null 2>&1; then
 fi
 
 echo "${SIGNING_LABEL}签名通过（${SIGNING_TEAM}，严格整包校验）。"
-echo "此结果不代表 Developer ID 签名或公证。"
+echo "构建产物已验签。发行包的签名和公证在打包流程中验证。"

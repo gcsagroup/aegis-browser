@@ -165,6 +165,8 @@ jobs:
     if: ${{ needs.admission.outputs.package_kind == 'host-signed' }}
     runs-on: ${{ fromJSON(needs.admission.outputs.runner) }}
     timeout-minutes: 360
+    env:
+      AEGIS_MACOS_RELEASE_KEYCHAIN: ${{ vars.AEGIS_MACOS_RELEASE_KEYCHAIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -172,10 +174,10 @@ jobs:
       - name: Bind job-local DMG output
         run: printf 'MACOS_OUTPUT_DIR=%s/macos-dmg\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - id: identity
-        name: Import Developer ID into a job-local keychain
+        name: Select the release Developer ID
         env:
-          AEGIS_MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_BASE64 }}
-          AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD }}
+          AEGIS_MACOS_DEVELOPER_ID_P12_BASE64: ${{ vars.AEGIS_MACOS_RELEASE_KEYCHAIN == '' && secrets.AEGIS_MACOS_DEVELOPER_ID_P12_BASE64 || '' }}
+          AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ vars.AEGIS_MACOS_RELEASE_KEYCHAIN == '' && secrets.AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD || '' }}
           AEGIS_APPLE_TEAM_ID: ${{ vars.AEGIS_APPLE_TEAM_ID }}
           AEGIS_MACOS_SIGNING_KEYCHAIN_TIMEOUT_SECONDS: '21600'
         run: python3 scripts/release/macos-developer-id.py setup
@@ -184,6 +186,7 @@ jobs:
           MACOS_SIGNING_MODE: developer-id
           AEGIS_MACOS_DEVELOPER_ID: ${{ steps.identity.outputs.identity }}
           AEGIS_MACOS_SIGNING_KEYCHAIN: ${{ steps.identity.outputs.keychain }}
+          AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT: ${{ steps.identity.outputs.fingerprint }}
         run: |
           bash scripts/release/macos-rebuild-dmg.sh "${{ needs.admission.outputs.version }}" arm64
           python3 scripts/release/macos-dmg-delivery.py seal \
@@ -221,6 +224,8 @@ jobs:
     if: ${{ needs.admission.outputs.package_kind == 'notarized' }}
     runs-on: ${{ fromJSON(needs.admission.outputs.runner) }}
     timeout-minutes: 400
+    env:
+      AEGIS_MACOS_RELEASE_KEYCHAIN: ${{ vars.AEGIS_MACOS_RELEASE_KEYCHAIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -228,10 +233,10 @@ jobs:
       - name: Bind job-local DMG output
         run: printf 'MACOS_OUTPUT_DIR=%s/macos-dmg\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - id: identity
-        name: Import Developer ID into a job-local keychain
+        name: Select the release Developer ID
         env:
-          AEGIS_MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_BASE64 }}
-          AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD }}
+          AEGIS_MACOS_DEVELOPER_ID_P12_BASE64: ${{ vars.AEGIS_MACOS_RELEASE_KEYCHAIN == '' && secrets.AEGIS_MACOS_DEVELOPER_ID_P12_BASE64 || '' }}
+          AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ vars.AEGIS_MACOS_RELEASE_KEYCHAIN == '' && secrets.AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD || '' }}
           AEGIS_APPLE_TEAM_ID: ${{ vars.AEGIS_APPLE_TEAM_ID }}
           AEGIS_MACOS_SIGNING_KEYCHAIN_TIMEOUT_SECONDS: '24000'
         run: python3 scripts/release/macos-developer-id.py setup
@@ -241,19 +246,27 @@ jobs:
           MACOS_NOTARIZATION_SIGNING: '1'
           AEGIS_MACOS_DEVELOPER_ID: ${{ steps.identity.outputs.identity }}
           AEGIS_MACOS_SIGNING_KEYCHAIN: ${{ steps.identity.outputs.keychain }}
+          AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT: ${{ steps.identity.outputs.fingerprint }}
         run: bash scripts/release/macos-rebuild-dmg.sh "${{ needs.admission.outputs.version }}" arm64
       - name: Notarize and staple the DMG, then seal it
         env:
-          AEGIS_MACOS_NOTARY_APPLE_ID: ${{ secrets.AEGIS_MACOS_NOTARY_APPLE_ID }}
-          AEGIS_MACOS_NOTARY_PASSWORD: ${{ secrets.AEGIS_MACOS_NOTARY_PASSWORD }}
+          AEGIS_MACOS_NOTARY_PROFILE: ${{ vars.AEGIS_MACOS_NOTARY_PROFILE }}
+          AEGIS_MACOS_NOTARY_APPLE_ID: ${{ vars.AEGIS_MACOS_NOTARY_PROFILE == '' && secrets.AEGIS_MACOS_NOTARY_APPLE_ID || '' }}
+          AEGIS_MACOS_NOTARY_PASSWORD: ${{ vars.AEGIS_MACOS_NOTARY_PROFILE == '' && secrets.AEGIS_MACOS_NOTARY_PASSWORD || '' }}
           AEGIS_APPLE_TEAM_ID: ${{ vars.AEGIS_APPLE_TEAM_ID }}
         run: |
           dmg="$MACOS_OUTPUT_DIR/GCSA-aegis-${{ needs.admission.outputs.version }}-mac-arm64.dmg"
-          xcrun notarytool submit "$dmg" \
-            --apple-id "$AEGIS_MACOS_NOTARY_APPLE_ID" \
-            --team-id "$AEGIS_APPLE_TEAM_ID" \
-            --password "$AEGIS_MACOS_NOTARY_PASSWORD" \
-            --wait
+          if [[ -n "$AEGIS_MACOS_NOTARY_PROFILE" ]]; then
+            auth=(--keychain-profile "$AEGIS_MACOS_NOTARY_PROFILE")
+            if [[ -n "$AEGIS_MACOS_RELEASE_KEYCHAIN" ]]; then
+              auth+=(--keychain "$AEGIS_MACOS_RELEASE_KEYCHAIN")
+            fi
+          else
+            auth=(--apple-id "${AEGIS_MACOS_NOTARY_APPLE_ID:?需要公证 Apple ID}"
+                  --team-id "${AEGIS_APPLE_TEAM_ID:?需要发行团队 ID}"
+                  --password "${AEGIS_MACOS_NOTARY_PASSWORD:?需要公证认证}")
+          fi
+          xcrun notarytool submit "$dmg" "${auth[@]}" --wait
           xcrun stapler staple "$dmg"
           xcrun stapler validate "$dmg"
           python3 scripts/release/macos-dmg-delivery.py seal \
