@@ -2778,6 +2778,19 @@ extension AccessHostRecoveryWebKitTests {
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) },
                             message: "A restored foreground page must trigger detection without another navigation")
         XCTAssertEqual(cache.updateContext(), refresh)
+
+        detected.withLock { $0 = .outsideMainland }
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) })
+        try await visit("www.youtube.com", region: .outsideMainland, mode: "before-path-loss", category: "VIDEO", service: false)
+        let originalPage = tab.liveCommittedDocumentURL
+        fixture.fault.withLock { $0 = .writeLedger }
+        XCTAssertThrowsError(try cache.disableOverseas())
+        XCTAssertEqual(tab.liveCommittedDocumentURL, originalPage, "The held rule does not apply on the current network")
+        resolver.networkChanged(connected: false)
+        XCTAssertNil(tab.liveCommittedDocumentURL, "A new rule hold must retire the original document when the region is lost")
+        fixture.fault.withLock { $0 = nil }
     }
 
 #if targetEnvironment(simulator)

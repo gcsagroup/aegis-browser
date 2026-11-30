@@ -391,12 +391,13 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             let changedRegion = cache.automaticRegion != region
             let reconcileRegionalRoutes = cache.runtimeStatus == .ready && websiteSelection?.mode == .smart
                 && websiteSelection?.automaticScope != nil
-            if changedRegion || reconcileRegionalRoutes {
+            if reconcileRegionalRoutes {
                 let scope: WebsitePolicyChange = changedRegion ? .mode : .catalogue
-                changeWebsitePolicy(scope, recheckOriginalRoutes: reconcileRegionalRoutes && region != nil) {
+                changeWebsitePolicy(scope, recheckOriginalRoutes: true) {
                     cache.automaticRegion = region
                 }
             } else {
+                // An explicit retry in manual website mode owns its own authorization.
                 cache.automaticRegion = region
                 revision &+= 1
             }
