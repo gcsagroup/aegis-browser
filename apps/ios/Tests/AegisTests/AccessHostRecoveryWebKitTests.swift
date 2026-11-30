@@ -2754,13 +2754,29 @@ extension AccessHostRecoveryWebKitTests {
         resolver.networkChanged(connected: false)
         XCTAssertFalse(tab.isLoading)
         XCTAssertTrue(tab.showsStopControl, "The toolbar can cancel a paused page's lookup")
+        let pausedWebsite = try XCTUnwrap(tab.websiteRouteControlURL)
         tab.stopOrReload()
         XCTAssertFalse(tab.showsStopControl)
+        XCTAssertEqual(tab.websiteRouteControlURL, pausedWebsite, "Stopping detection keeps the paused site's controls")
         resolver.networkChanged(connected: true)
         XCTAssertEqual(resolver.state, .idle, "Toolbar Stop ends the paused page's lookup demand")
         coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
         try await visit("www.youtube.com", region: .mainland, mode: "after-toolbar-stop", category: "VIDEO", service: true)
+        coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        resolver.networkChanged(connected: false)
+        XCTAssertTrue(tab.showsStopControl)
+        detected.withLock { $0 = nil }
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { tab.pausedRegionLookupURL == nil })
+        XCTAssertEqual(coordinator.networkRegionState, .unavailable)
+        XCTAssertFalse(tab.showsStopControl, "A replacement lookup that times out restores Reload")
+
+        detected.withLock { $0 = .mainland }
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        resolver.retry()
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        try await visit("www.youtube.com", region: .mainland, mode: "after-toolbar-lookup-failure", category: "VIDEO", service: true)
         let managedPage = tab.liveCommittedDocumentURL
         let managedStore = tab.websiteDataStore
         detected.withLock { $0 = nil }

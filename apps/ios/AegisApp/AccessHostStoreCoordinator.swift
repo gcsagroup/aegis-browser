@@ -186,7 +186,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             }
         }
         if let cache = self.geoSiteCache {
-            self.networkRegion?.onChange = { [weak self] changed in self?.networkRegionChanged(reconcile: changed) }
+            self.networkRegion?.onChange = { [weak self] change in self?.networkRegionChanged(change) }
             cache.onChange = { [weak self] view in self?.applyGeoSiteView(view) }
             restoreGeoSiteCache(cache)
         }
@@ -364,7 +364,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             }
             categorySelectionRevision &+= 1
         }
-        if selection.map({ $0.usesAutomaticRegion && hasRegionDependentScopes($0) }) != true {
+        if geoSiteCache?.runtimeStatus != .ready || selection.map({ $0.usesAutomaticRegion && hasRegionDependentScopes($0) }) != true {
             clearPausedRegionLookups()
         }
         if let geoSiteTransport { reconcileGeoSiteRefresh(using: geoSiteTransport) }
@@ -388,8 +388,10 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     var networkRegionState: AccessNetworkRegionResolver.State { networkRegion?.currentState ?? .idle }
 
-    private func networkRegionChanged(reconcile: Bool) {
-        if reconcile, websiteSelection?.usesAutomaticRegion == true, let cache = geoSiteCache {
+    private func networkRegionChanged(_ event: AccessNetworkRegionResolver.Change) {
+        if event == .resolved || event == .lookupFailed { clearPausedRegionLookups() }
+        if event == .resolved || event == .invalidated,
+           websiteSelection?.usesAutomaticRegion == true, let cache = geoSiteCache {
             let region = networkRegion?.appliedRegion
             let changedRegion = cache.automaticRegion != region
             let reconcileRegionalRoutes = websiteSelection?.mode == .smart && websiteSelection?.automaticScope != nil
@@ -403,7 +405,6 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                 cache.automaticRegion = region
                 revision &+= 1
             }
-            if region != nil { clearPausedRegionLookups() }
         } else {
             revision &+= 1
         }
@@ -433,7 +434,8 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             && geoSiteForegroundWindows.keys.contains { window in
                 guard let tab = BrowserSession.foregroundStandardTab(in: window), offersWebsiteAcceleration(for: tab),
                       (origin == nil || origin === tab), !tab.hasCommittedLocationProtection else { return false }
-                let destinations = [tab.mainFrameRouteTargetURL, tab.activeMainFrameNavigationURL, tab.liveCommittedDocumentURL]
+                let destinations = [tab.mainFrameRouteTargetURL, tab.activeMainFrameNavigationURL,
+                                    tab.liveCommittedDocumentURL, tab.pausedRegionLookupURL]
                 guard destinations.contains(where: { $0.flatMap(AccessWebsiteRoutePolicy.websiteHost) != nil }) else { return false }
                 return !(destinations + [tab.addressBarURL])
                     .compactMap { $0.flatMap(Self.httpHost) }
@@ -933,6 +935,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                 }
             }
             guard mustDetach || interrupted || retireOriginal else { continue }
+            let keepLookup = regionUpdate == .invalidated && needsNetworkRegionLookup(from: tab)
             if mustDetach, let bound = tab.boundHostName.flatMap({ try? AccessSiteHost($0) }) {
                 let key = AccessHostStoreKey(scopeID: tab.browsingScopeID, host: bound, isPrivate: false)
                 let release = registry.retainRetiringDocument(scopeID: key.scopeID, host: bound, isPrivate: false)
@@ -952,7 +955,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             if retireOriginal, !interrupted, let pending = tab.pendingAddressNavigation,
                tab.retireOriginalDocumentDuringProxyHold(pending) { continue }
             tab.pauseAfterWebsiteRouteChange(detachStore: mustDetach, retireOriginalDocument: retireOriginal,
-                                             keepRegionLookupTarget: regionUpdate == .invalidated)
+                                             keepRegionLookupTarget: keepLookup)
         }
         revision &+= 1
     }

@@ -116,6 +116,7 @@ enum AccessNetworkRegionLookup {
 final class AccessNetworkRegionResolver {
     typealias Lookup = @Sendable () async throws -> AccessGeoSiteCache.Region
     enum State: Equatable { case idle, checking, resolved(AccessGeoSiteCache.Region), unavailable }
+    enum Change: Equatable { case state, invalidated, resolved, lookupFailed }
 
     private let lookup: Lookup
     private let uptime: () -> TimeInterval
@@ -131,7 +132,7 @@ final class AccessNetworkRegionResolver {
     private var expiryTask: Task<Void, Never>?
     private(set) var appliedRegion: AccessGeoSiteCache.Region?
     private(set) var state: State = .idle
-    var onChange: ((Bool) -> Void)?
+    var onChange: ((Change) -> Void)?
 
     var currentRegion: AccessGeoSiteCache.Region? { uptime() < expires ? appliedRegion : nil }
     var currentState: State {
@@ -172,7 +173,8 @@ final class AccessNetworkRegionResolver {
         cancel()
         invalidateExpiry()
         nextAttempt = 0
-        publish(nil, state: demand() && !connected ? .unavailable : .idle, reconcile: appliedRegion != nil)
+        publish(nil, state: demand() && !connected ? .unavailable : .idle,
+                change: appliedRegion == nil ? .state : .invalidated)
         start()
     }
 
@@ -180,7 +182,7 @@ final class AccessNetworkRegionResolver {
         demand = needed
         if !demand(), task != nil {
             cancel()
-            publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle, reconcile: false)
+            publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle)
         } else if startIfNeeded { start() }
     }
 
@@ -189,14 +191,14 @@ final class AccessNetworkRegionResolver {
         cancel()
         invalidateExpiry()
         nextAttempt = 0
-        publish(nil, state: .idle, reconcile: false)
+        publish(nil, state: .idle)
     }
 
     func retry() { start(force: true) }
 
     private func start(force: Bool = false) {
         guard task == nil, demand() else { return }
-        guard connected else { publish(nil, state: .unavailable, reconcile: false); return }
+        guard connected else { publish(nil, state: .unavailable); return }
         let now = uptime()
         guard now >= rateLimit, force || (currentRegion == nil && now >= nextAttempt) else { return }
         invalidateExpiry()
@@ -215,7 +217,7 @@ final class AccessNetworkRegionResolver {
             guard !Task.isCancelled else { return }
             self?.complete(result, request: id)
         }
-        publish(appliedRegion, state: .checking, reconcile: false)
+        publish(appliedRegion, state: .checking)
     }
 
     private func complete(_ result: Result<AccessGeoSiteCache.Region, Error>, request id: UUID) {
@@ -223,7 +225,7 @@ final class AccessNetworkRegionResolver {
         task = nil
         request = nil
         guard demand() else {
-            publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle, reconcile: false)
+            publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle)
             return
         }
         let now = uptime()
@@ -233,9 +235,9 @@ final class AccessNetworkRegionResolver {
             expiryTask = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(180)) } catch { return }
                 guard let self, self.currentRegion == nil, case .resolved = self.state else { return }
-                self.publish(self.appliedRegion, state: .idle, reconcile: false)
+                self.publish(self.appliedRegion, state: .idle)
             }
-            publish(value, state: .resolved(value), reconcile: true)
+            publish(value, state: .resolved(value), change: .resolved)
         case .failure(let error):
             nextAttempt = now + 30
             if case AccessNetworkRegionLookup.Failure.rateLimited(let delay) = error {
@@ -243,7 +245,7 @@ final class AccessNetworkRegionResolver {
             }
             // A same-path failure makes new routes unknown. Keep the last
             // applied policy for comparing already committed documents.
-            publish(appliedRegion, state: .unavailable, reconcile: false)
+            publish(appliedRegion, state: .unavailable, change: .lookupFailed)
         }
     }
 
@@ -259,10 +261,10 @@ final class AccessNetworkRegionResolver {
         expires = 0
     }
 
-    private func publish(_ region: AccessGeoSiteCache.Region?, state: State, reconcile: Bool) {
+    private func publish(_ region: AccessGeoSiteCache.Region?, state: State, change: Change = .state) {
         guard self.state != state || appliedRegion != region else { return }
         appliedRegion = region
         self.state = state
-        onChange?(reconcile)
+        onChange?(change)
     }
 }

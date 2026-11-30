@@ -217,9 +217,9 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     }
     private var approvedMainFrameNavigationID: String?
     /// The latest main-frame route target, including requests held before WebKit can send them.
-    @Published public private(set) var mainFrameRouteTargetURL: URL?
-    public var showsStopControl: Bool { isLoading || hasPausedRegionLookup }
-    private var hasPausedRegionLookup: Bool { websiteRoutePause != nil && mainFrameRouteTargetURL != nil }
+    public private(set) var mainFrameRouteTargetURL: URL?
+    @Published public private(set) var pausedRegionLookupURL: URL?
+    public var showsStopControl: Bool { isLoading || pausedRegionLookupURL != nil }
     /// The address the user is navigating or recovering, even when WebKit still
     /// displays an older document or its internal HTTPS warning page.
     public var addressBarURL: URL? {
@@ -584,6 +584,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         proxyRecoveryCommitted = false
         lastMainFrameFailure = nil
         mainFrameRouteTargetURL = nil
+        if pausedRegionLookupURL != nil { pausedRegionLookupURL = nil }
         navigationState.begin(url: url, method: method, unsafeReplay: hasReplayableBody, policyType: policyType)
     }
 
@@ -1109,7 +1110,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         websiteRoutePause = (attempt.navigationID, navigationEpoch, editableAddress)
         if let lookupTarget, Self.safeProxyURL(lookupTarget) {
             // A network change can retire the document before its replacement lookup starts.
-            mainFrameRouteTargetURL = lookupTarget
+            pausedRegionLookupURL = lookupTarget
         }
         if !keepsTerminalFailure {
             loadingErrorPresentation = .resource("网站连接方式已更改，请重新打开此页面。")
@@ -1682,12 +1683,15 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     }
 
     public func stopOrReload() {
-        if showsStopControl { stop() }
+        if isLoading { stop() }
+        else if pausedRegionLookupURL != nil { clearPausedRegionLookup() }
         else { reload() }
     }
 
     public func clearPausedRegionLookup() {
-        if hasPausedRegionLookup { updateMainFrameRouteTarget(nil) }
+        guard pausedRegionLookupURL != nil else { return }
+        pausedRegionLookupURL = nil
+        hostCoordinator?.foregroundNavigationChanged(tab: nil)
     }
 
     private func configureTrackingProtection(for url: URL) {
