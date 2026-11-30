@@ -26,10 +26,13 @@ def git(directory, *args, data=None):
     if not path:
         raise ValueError("未找到 Git")
     executable = str(Path(path).resolve(strict=True))
-    # 参数来自本脚本的固定子命令，名称和版本在生成前检查。
+    if not args or args[0] not in {"am", "init", "rev-parse", "add", "commit", "format-patch", "diff", "apply"}:
+        raise ValueError("版本工具只允许自身使用的 Git 子命令")
+    # 可执行文件取自构建机，版本已检查；保持独立参数，禁止 shell、Git 钩子及全局配置。
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
     return subprocess.run([executable, "-C", str(directory), "-c", "core.hooksPath=/dev/null",  # nosec B603
                            "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
-                          input=data, stdout=subprocess.PIPE, check=True, shell=False,
+                          input=data, stdout=subprocess.PIPE, check=True, shell=False, timeout=90,
                           env={**env, **GIT_ENV, "GIT_CONFIG_NOSYSTEM": "1",
                                "GIT_CONFIG_GLOBAL": os.devnull}).stdout
 
