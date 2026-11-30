@@ -459,12 +459,10 @@ private struct BrowserPane: View {
                 }
                 if !addressFocused { locationPrivacyButton }
                 if !isCollapsed && !addressFocused {
-                    Button {
-                        if tab.isLoading { tab.stop() } else { tab.reload() }
-                    } label: {
-                        Image(systemName: tab.isLoading ? "xmark" : "arrow.clockwise").frame(width: 44, height: 44)
+                    Button(action: tab.stopOrReload) {
+                        Image(systemName: tab.showsStopControl ? "xmark" : "arrow.clockwise").frame(width: 44, height: 44)
                     }
-                    .accessibilityLabel(tab.isLoading ? "停止加载" : "刷新")
+                    .accessibilityLabel(tab.showsStopControl ? "停止加载" : "刷新")
                 }
             }
             .frame(maxWidth: isCollapsed ? 240 : .infinity, minHeight: 44)
