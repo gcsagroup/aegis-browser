@@ -2738,9 +2738,12 @@ extension AccessHostRecoveryWebKitTests {
                             message: "The new network must resolve to mainland")
         try await visit("www.youtube.com", region: .mainland, mode: "lookup-resolved", category: "VIDEO", service: true)
         coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        browser.setWindowForeground(false)
         detected.withLock { $0 = .outsideMainland }
         resolver.networkChanged(connected: true)
         XCTAssertNil(tab.liveCommittedDocumentURL, "The former regional connection is retired immediately")
+        XCTAssertEqual(resolver.state, .idle, "A background window must not start the replacement lookup")
+        browser.setWindowForeground(true)
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) },
                             message: "The selected page still needs the replacement network's result")
         XCTAssertFalse(tab.showsStopControl, "A completed lookup restores the Reload action")

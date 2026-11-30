@@ -432,15 +432,18 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
         if origin == nil, regionSettingsWindows.contains(where: { geoSiteForegroundWindows[$0] != nil }) { return true }
         return status == .ready && hasRegionDependentScopes(selection)
             && geoSiteForegroundWindows.keys.contains { window in
-                guard let tab = BrowserSession.foregroundStandardTab(in: window), offersWebsiteAcceleration(for: tab),
-                      (origin == nil || origin === tab), !tab.hasCommittedLocationProtection else { return false }
-                let destinations = [tab.mainFrameRouteTargetURL, tab.activeMainFrameNavigationURL,
-                                    tab.liveCommittedDocumentURL, tab.pausedRegionLookupURL]
-                guard destinations.contains(where: { $0.flatMap(AccessWebsiteRoutePolicy.websiteHost) != nil }) else { return false }
-                return !(destinations + [tab.addressBarURL])
-                    .compactMap { $0.flatMap(Self.httpHost) }
-                    .contains { requiresLocationPrivacy(tab: tab, host: $0.rawValue) }
+                guard let tab = BrowserSession.foregroundStandardTab(in: window), origin == nil || origin === tab else { return false }
+                return canLookupRegion(for: tab)
             }
+    }
+
+    private func canLookupRegion(for tab: BrowserTab) -> Bool {
+        guard offersWebsiteAcceleration(for: tab), !tab.hasCommittedLocationProtection else { return false }
+        let destinations = [tab.mainFrameRouteTargetURL, tab.activeMainFrameNavigationURL,
+                            tab.liveCommittedDocumentURL, tab.pausedRegionLookupURL]
+        guard destinations.contains(where: { $0.flatMap(AccessWebsiteRoutePolicy.websiteHost) != nil }) else { return false }
+        return !(destinations + [tab.addressBarURL]).compactMap { $0.flatMap(Self.httpHost) }
+            .contains { requiresLocationPrivacy(tab: tab, host: $0.rawValue) }
     }
 
     func setRegionSettingsVisible(_ visible: Bool, window: UUID) {
@@ -867,6 +870,8 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
         websitePolicySnapshot = .init(view: geoSiteCache?.runtimeView(),
                                       boundRegion: boundRegion,
                                       currentRegion: currentRegion)
+        let preserveLookupTargets = regionUpdate == .invalidated && websitePolicySnapshot?.view?.status == .ready
+            && websiteSelection.map(hasRegionDependentScopes) == true
         // Keep equivalent preparations live on catalogue changes, including
         // a host still protected by another category or an independent grant.
         if scope == .mode { policyEpoch &+= 1 }
@@ -935,7 +940,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                 }
             }
             guard mustDetach || interrupted || retireOriginal else { continue }
-            let keepLookup = regionUpdate == .invalidated && needsNetworkRegionLookup(from: tab)
+            let keepLookup = preserveLookupTargets && canLookupRegion(for: tab)
             if mustDetach, let bound = tab.boundHostName.flatMap({ try? AccessSiteHost($0) }) {
                 let key = AccessHostStoreKey(scopeID: tab.browsingScopeID, host: bound, isPrivate: false)
                 let release = registry.retainRetiringDocument(scopeID: key.scopeID, host: bound, isPrivate: false)
