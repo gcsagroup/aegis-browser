@@ -30,6 +30,11 @@ TAG = 'v' + VERSION
 DMG = 'GCSA-aegis-7.6.0.349-mac-arm64.dmg'
 
 
+def acceptance_record():
+    return {'schema': 'aegis-macos-stable-acceptance-v1', 'source': SOURCE, 'version': VERSION,
+            'dmgSha256': hashlib.sha256(b'dmg').hexdigest(), 'nativeSha256': '1' * 64, 'smokeSha256': '2' * 64}
+
+
 class Repository:
     def __init__(self):
         self.ref = None
@@ -100,7 +105,8 @@ class Repository:
 
 
 class StableChannelTests(unittest.TestCase):
-    def test_publish_then_resume_interrupted_channel_without_resigning(self):
+    @patch.object(pub, 'accepted_metadata', side_effect=lambda *_: acceptance_record())
+    def test_publish_then_resume_interrupted_channel_without_resigning(self, accepted):
         state = Repository()
         signature = base64.b64encode(bytes(range(64))).decode()
         feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, signature)
@@ -111,6 +117,8 @@ class StableChannelTests(unittest.TestCase):
             pub.upload_files(VERSION, SOURCE, path)
             self.assertEqual(state.latest['tag_name'], TAG)
             self.assertFalse(state.latest['draft'])
+            accepted.assert_called_once_with(path, VERSION, SOURCE)
+            self.assertEqual(json.loads(state.latest['body'].split('\n\n')[1])['acceptance'], acceptance_record())
             state.fail_channel_once = True
             with self.assertRaisesRegex(ValueError, '模拟写入中断'):
                 pub.sync_published(VERSION, SOURCE)
@@ -121,7 +129,7 @@ class StableChannelTests(unittest.TestCase):
             pub.sync_published(VERSION, SOURCE)
             self.assertEqual(state.writes, count)
             (path / DMG).write_bytes(b'bad')
-            with self.assertRaisesRegex(ValueError, '其他产物'):
+            with self.assertRaisesRegex(ValueError, '正式验收资料'):
                 pub.upload_files(VERSION, SOURCE, path)
             with self.assertRaisesRegex(ValueError, '其他源码'):
                 pub.sync_published(VERSION, 'b' * 40)
@@ -130,7 +138,8 @@ class StableChannelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '回读'):
                 pub.inventory(broken, json.loads(broken['body'].split('\n\n')[1])['assets'], True)
 
-    def test_partial_draft_recovers_only_an_empty_interrupted_upload(self):
+    @patch.object(pub, 'accepted_metadata', side_effect=lambda *_: acceptance_record())
+    def test_partial_draft_recovers_only_an_empty_interrupted_upload(self, accepted):
         state = Repository()
         feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
 
@@ -155,10 +164,44 @@ class StableChannelTests(unittest.TestCase):
                 pub.upload_files(VERSION, SOURCE, path)
                 self.assertEqual(state.latest['tag_name'], TAG)
 
-    def test_retry_finds_only_the_original_successful_hosted_signing_job(self):
+    def test_failed_acceptance_writes_nothing_and_unqualified_release_cannot_restore_latest(self):
+        state = Repository()
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+            path = Path(temporary)
+            (path / DMG).write_bytes(b'dmg')
+            (path / 'appcast.xml').write_bytes(feed)
+            with patch.object(pub, 'accepted_metadata', side_effect=ValueError('缺少 smoke.json')):
+                with self.assertRaisesRegex(ValueError, 'smoke'):
+                    pub.upload_files(VERSION, SOURCE, path)
+            self.assertEqual(state.writes, 0)
+            with patch.object(pub, 'accepted_metadata', return_value=acceptance_record()):
+                pub.upload_files(VERSION, SOURCE, path)
+            baseline = json.loads(state.release['body'].split('\n\n', 1)[1])
+            state.latest = {'id': 99, 'tag_name': 'ios/other'}
+            for wrong in (None, {'dmgSha256': 'f' * 64}, {'schema': 'legacy'},
+                          {'source': 'c' * 40}, {'version': '7.6.0.351'}, {'smokeSha256': ''}, {'nativeSha256': ''}):
+                with self.subTest(wrong=wrong):
+                    meta = copy.deepcopy(baseline)
+                    if wrong is None:
+                        del meta['acceptance']
+                    else:
+                        meta['acceptance'].update(wrong)
+                    state.release['body'] = 'GCSA Aegis macOS arm64\n\n' + json.dumps(meta)
+                    before = state.writes
+                    with self.assertRaisesRegex(ValueError, '正式验收资料'):
+                        pub.plan_release(VERSION, SOURCE)
+                    with self.assertRaisesRegex(ValueError, '正式验收资料'):
+                        pub.sync_published(VERSION, SOURCE)
+                    self.assertEqual(state.writes, before)
+                    self.assertEqual(state.latest['id'], 99)
+
+    def test_retry_finds_only_the_hosted_acceptance_job_and_its_validated_archive(self):
         head = 'b' * 40
-        signed_job = {'name': 'package', 'head_sha': SOURCE, 'conclusion': 'success', 'labels': ['macos-15']}
-        artifact = {'id': 85, 'name': 'macos-stable-19-1', 'digest': 'sha256:' + SOURCE + '0' * 24, 'expired': False}
+        signed_job = {'name': 'acceptance', 'head_sha': SOURCE, 'conclusion': 'success', 'labels': ['macos-15'],
+                      'started_at': '2026-11-30T01:00:00Z', 'completed_at': '2026-11-30T01:10:00Z'}
+        artifact = {'id': 85, 'name': 'macos-validated-stable-19-1', 'digest': 'sha256:' + SOURCE + '0' * 24,
+                    'expired': False, 'created_at': '2026-11-30T01:08:00Z'}
         run = {'id': 19, 'head_sha': SOURCE, 'head_branch': 'main', 'path': '.github/workflows/macos-stable.yml',
                'event': 'push', 'head_repository': {'full_name': pub.REPO}}
 
@@ -179,6 +222,18 @@ class StableChannelTests(unittest.TestCase):
         with patch.object(pub, 'api', api), patch.object(pub, 'tagged_release', return_value=None):
             planned = pub.plan_release(VERSION, head)
             self.assertEqual(planned, {'mode': 'reuse', 'source': SOURCE, 'signed_run': 19, 'signed_artifact': 85})
+            artifact['created_at'] = '2026-11-30T00:50:00Z'
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
+            artifact['created_at'] = '2026-11-30T01:08:00Z'
+            signed_job['name'] = 'package'
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
+            signed_job['name'] = 'acceptance'
+            artifact['name'] = 'macos-stable-19-1'
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
+            artifact['name'] = 'macos-validated-stable-19-1'
             signed_job['labels'] = ['self-hosted']
             with self.assertRaisesRegex(ValueError, '缺少可核实'):
                 pub.plan_release(VERSION, head)

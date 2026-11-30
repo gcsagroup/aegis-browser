@@ -6,7 +6,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from datetime import datetime
 import re
+import runpy
 import subprocess
 import time
 import urllib.request
@@ -155,6 +157,36 @@ def clear_interrupted_uploads(release, files):
     return release
 
 
+def accepted_metadata(directory, version, source):
+    acceptance = runpy.run_path(str(Path(__file__).with_name('macos-stable-acceptance.py')))
+    return acceptance['accepted_metadata'](directory, version, source)
+
+
+def verify_acceptance(record, version, source, dmg_sha):
+    require(isinstance(record, dict) and record.get('schema') == 'aegis-macos-stable-acceptance-v1' and
+            record.get('source') == source and record.get('version') == version and
+            record.get('dmgSha256') == dmg_sha and
+            all(isinstance(record.get(key), str) and re.fullmatch('[a-f0-9]{64}', record[key])
+                for key in ('dmgSha256', 'nativeSha256', 'smokeSha256')),
+            '正式验收资料缺失，或与源码、版本、磁盘映像摘要不符')
+
+
+def release_files(release, version, source):
+    prefix = 'GCSA Aegis macOS arm64\n\n'
+    body = release.get('body')
+    require(isinstance(body, str) and body.startswith(prefix), '缺少正式发行记录')
+    meta = json.loads(body[len(prefix):])
+    require(isinstance(meta, dict) and meta.get('source') == source, '已发布版本来源不一致')
+    filename = f'GCSA-aegis-{version}-mac-arm64.dmg'
+    files = meta.get('assets')
+    require(isinstance(files, dict) and set(files) == {'appcast.xml', filename}, '发行资产清单不完整')
+    for row in files.values():
+        require(isinstance(row, list) and len(row) == 2 and type(row[0]) is int and 0 < row[0] <= MAX_BYTES and
+                isinstance(row[1], str) and re.fullmatch('[a-f0-9]{64}', row[1]), '发行资产大小或摘要无效')
+    verify_acceptance(meta.get('acceptance'), version, source, files[filename][1])
+    return files
+
+
 def upload_files(version, sha, directory):
     tag = 'v' + version
     feed_file = directory / 'appcast.xml'
@@ -163,8 +195,10 @@ def upload_files(version, sha, directory):
     dmg = directory / filename
     require(actual == version and dmg.stat().st_size == size, '安装包与清单不匹配')
     files = {file.name: [file.stat().st_size, digest_file(file)] for file in (dmg, feed_file)}
+    acceptance = accepted_metadata(directory, version, sha)
+    verify_acceptance(acceptance, version, sha, files[filename][1])
     # 元数据在创建草稿时就绑定原始签名产物，失败重跑复用同一 Actions artifact。
-    body = 'GCSA Aegis macOS arm64\n\n' + json.dumps({'source': sha, 'assets': files}, sort_keys=True)
+    body = 'GCSA Aegis macOS arm64\n\n' + json.dumps({'source': sha, 'assets': files, 'acceptance': acceptance}, sort_keys=True)
     guard_versions(version)
     check_ref(tag, sha, create=True)
     release = tagged_release(tag)
@@ -194,10 +228,7 @@ def sync_published(version, sha):
     release = tagged_release(tag)
     require(release and release['draft'] is False and release['prerelease'] is False and
             release['tag_name'] == tag, '缺少正式发行')
-    meta = json.loads(release['body'].split('\n\n', 1)[1])
-    require(meta['source'] == sha, '已发布版本来源不一致')
-    files = meta['assets']
-    require(set(files) == {'appcast.xml', f'GCSA-aegis-{version}-mac-arm64.dmg'}, '发行资产清单不完整')
+    files = release_files(release, version, sha)
     inventory(release, files, True)
     asset = next(a for a in release['assets'] if a['name'] == 'appcast.xml')
     feed = command('api', '-H', 'Accept: application/octet-stream', f'repos/{REPO}/releases/assets/{asset["id"]}')
@@ -265,7 +296,7 @@ def original_source(version, head):
 
 
 def reusable_artifact(source):
-    # 仅接受本仓同一源码、受保护 main、固定 workflow 中已成功的临时 Mac 签名作业。
+    # 只复用同次 attempt 中通过原生测试和最终 DMG 启动验收的官方归档。
     result = api(f'actions/workflows/macos-stable.yml/runs?branch=main&head_sha={source}&per_page=100')
     for run in sorted(result['workflow_runs'], key=lambda row: row['id']):
         if (run.get('head_sha') != source or run.get('head_branch') != 'main' or
@@ -276,16 +307,22 @@ def reusable_artifact(source):
         run_id = run['id']
         rows = api(f'actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
         for artifact in rows:
-            name = re.fullmatch(f'macos-stable-{run_id}-([1-9][0-9]*)', artifact.get('name', ''))
+            name = re.fullmatch(f'macos-validated-stable-{run_id}-([1-9][0-9]*)', artifact.get('name', ''))
             if not name or artifact.get('expired') is not False or not re.fullmatch(r'sha256:[a-f0-9]{64}', artifact.get('digest') or ''):
                 continue
             attempt = int(name[1])
             jobs = api(f'actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100')['jobs']
-            signed = [j for j in jobs if j.get('name') == 'package' and j.get('head_sha') == source and
-                      j.get('conclusion') == 'success' and j.get('labels') == ['macos-15']]
-            if len(signed) == 1:
-                return run_id, artifact['id']
-    raise ValueError('已分配此版本但缺少可核实的原始签名资产，请重跑原工作流的失败作业')
+            accepted = [j for j in jobs if j.get('name') == 'acceptance' and j.get('head_sha') == source and
+                        j.get('conclusion') == 'success' and j.get('labels') == ['macos-15']]
+            if len(accepted) == 1:
+                job = accepted[0]
+                # GitHub 的 artifact API 提供 run 身份和生成时间，核对同一次验收的执行窗口。
+                recorded = [artifact.get('created_at'), job.get('started_at'), job.get('completed_at')]
+                if all(isinstance(value, str) for value in recorded):
+                    created, start, end = [datetime.fromisoformat(value.replace('Z', '+00:00')) for value in recorded]
+                    if start <= created <= end:
+                        return run_id, artifact['id']
+    raise ValueError('已分配此版本但缺少可核实的原始验收资产，请重跑原工作流的失败作业')
 
 
 def plan_release(version, head):
@@ -293,11 +330,13 @@ def plan_release(version, head):
     tag = 'v' + version
     release = tagged_release(tag)
     ref = check_ref(tag, source)
-    if release and not release['draft']:
-        require(ref, '已发布版本缺少源码标签')
-        return {'mode': 'recover', 'source': source}
-    if ref or release:
-        require(ref, '已有草稿缺少源码标签')
+    if release:
+        require(ref, '已有发行缺少源码标签')
+        files = release_files(release, version, source)
+        if not release['draft']:
+            inventory(release, files, True)
+            return {'mode': 'recover', 'source': source}
+    if ref:
         run_id, artifact_id = reusable_artifact(source)
         return {'mode': 'reuse', 'source': source, 'signed_run': run_id, 'signed_artifact': artifact_id}
     return {'mode': 'build', 'source': source}
