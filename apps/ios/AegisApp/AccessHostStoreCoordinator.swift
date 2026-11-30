@@ -33,7 +33,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     private var geoSiteView: AccessGeoSiteCache.View?
     private let networkRegion: AccessNetworkRegionResolver?
     private var regionSettingsWindows: Set<UUID> = []
-    private var comparingWebsitePolicy = false
+    private var websitePolicySnapshot: WebsitePolicySnapshot?
     private var geoSiteRestoreTask: Task<Void, Never>?
     private let geoSiteTransport: AccessGeoSiteUpdateTransport?
     private var geoSiteForegroundWindows: [UUID: UUID] = [:]
@@ -392,7 +392,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             let reconcileRegionalRoutes = websiteSelection?.mode == .smart && websiteSelection?.automaticScope != nil
             if reconcileRegionalRoutes {
                 let scope: WebsitePolicyChange = changedRegion ? .mode : .catalogue
-                changeWebsitePolicy(scope, recheckOriginalRoutes: true, useRuntimeAfterChange: true) {
+                changeWebsitePolicy(scope, recheckOriginalRoutes: true) {
                     cache.automaticRegion = region
                 }
             } else {
@@ -801,16 +801,23 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
         case catalogue
     }
 
+    private struct WebsitePolicySnapshot {
+        let view: AccessGeoSiteCache.View?
+        let boundRegion: AccessGeoSiteCache.Region?
+        let currentRegion: AccessGeoSiteCache.Region?
+    }
+
     private func boundWebsiteRouteURL(for tab: BrowserTab) -> URL? {
         guard let boundHost = tab.boundHostName else { return nil }
         return [tab.liveCommittedDocumentURL, tab.addressBarURL, tab.requestedURL].compactMap { $0 }
             .first { Self.httpHost($0)?.rawValue == boundHost } ?? URL(string: "https://\(boundHost)/")
     }
 
-    private func changeWebsitePolicy(_ scope: WebsitePolicyChange, recheckOriginalRoutes: Bool = false,
-                                     useRuntimeAfterChange: Bool = false, _ change: () -> Void) {
-        comparingWebsitePolicy = true
-        defer { comparingWebsitePolicy = false }
+    private func changeWebsitePolicy(_ scope: WebsitePolicyChange, recheckOriginalRoutes: Bool = false, _ change: () -> Void) {
+        let priorSnapshot = websitePolicySnapshot
+        defer { websitePolicySnapshot = priorSnapshot }
+        websitePolicySnapshot = .init(view: geoSiteView, boundRegion: geoSiteCache?.automaticRegion,
+                                      currentRegion: networkRegion?.currentRegion)
         let tabs = BrowserSession.openTabs().filter { offersWebsiteAcceleration(for: $0) }
         let wasRequired = Set<UUID>(tabs.compactMap { tab in
             tab.addressBarURL.map { precludesOriginal(tab: tab, url: $0) } == true ? tab.instanceID : nil
@@ -836,8 +843,12 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             }
         }
         change()
-        // Region transitions compare committed bindings against the send-time rules, including live clock rollback.
-        if useRuntimeAfterChange { comparingWebsitePolicy = false }
+        // Capture the send-time rule view once. A catalogue update can keep a
+        // committed route using the last region on this network; a new grant needs a current result.
+        let currentRegion = networkRegion?.currentRegion
+        websitePolicySnapshot = .init(view: geoSiteCache?.runtimeView(),
+                                      boundRegion: catalogueChange ? geoSiteCache?.automaticRegion : currentRegion,
+                                      currentRegion: currentRegion)
         // Keep equivalent preparations live on catalogue changes, including
         // a host still protected by another category or an independent grant.
         if scope == .mode { policyEpoch &+= 1 }
@@ -1144,7 +1155,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     private func overseasRoute(_ url: URL, useCurrentRegion: Bool = false)
         -> (match: AccessGeoSiteCache.Match, grant: AccessGeoSiteCache.OverseasView.Grant?) {
         if let geoSiteCache {
-            let view = comparingWebsitePolicy ? geoSiteView : geoSiteCache.runtimeView()
+            let view = websitePolicyView(using: geoSiteCache)
             return view?.overseasRoute(url, automaticRegion: routingRegion(useCurrent: useCurrentRegion)) ?? (.indeterminate, nil)
         }
         guard overseasAccelerationEnabled, let host = AccessWebsiteRoutePolicy.websiteHost(url),
@@ -1163,7 +1174,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func smartMatch(_ url: URL, useCurrentRegion: Bool = false) -> AccessGeoSiteCache.Match {
         if let geoSiteCache {
-            let view = comparingWebsitePolicy ? geoSiteView : geoSiteCache.runtimeView()
+            let view = websitePolicyView(using: geoSiteCache)
             return view?.match(url, automaticRegion: routingRegion(useCurrent: useCurrentRegion)) ?? .indeterminate
         }
         return websiteAccelerationMode == .smart && websiteRoutePolicy.matches(url, categories: selectedWebsiteCategories)
@@ -1171,7 +1182,13 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     }
 
     private func routingRegion(useCurrent: Bool) -> AccessGeoSiteCache.Region? {
-        comparingWebsitePolicy && !useCurrent ? geoSiteCache?.automaticRegion : networkRegion?.currentRegion
+        guard let snapshot = websitePolicySnapshot else { return networkRegion?.currentRegion }
+        return useCurrent ? snapshot.currentRegion : snapshot.boundRegion
+    }
+
+    private func websitePolicyView(using cache: AccessGeoSiteCache) -> AccessGeoSiteCache.View? {
+        if let snapshot = websitePolicySnapshot { return snapshot.view }
+        return cache.runtimeView()
     }
 
     private func landingRoute(tab: BrowserTab, url: URL, destination: AccessHostStoreKey) -> LandingRoute? {

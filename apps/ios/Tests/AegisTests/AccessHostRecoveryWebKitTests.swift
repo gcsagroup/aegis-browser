@@ -2803,7 +2803,22 @@ extension AccessHostRecoveryWebKitTests {
         resolver.networkChanged(connected: false)
         XCTAssertNil(tab.liveCommittedDocumentURL)
 
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        try await visit("www.douban.com", region: .mainland, mode: "before-site-choice", category: "DOUBAN", service: false)
+        let douban = try AccessSiteHost("www.douban.com")
+        coordinator.setWebsiteRouteChoice(.service, for: tab, displayedHost: douban)
+        try await visit(douban.rawValue, region: .mainland, mode: "explicit-site-choice", category: "DOUBAN", service: true)
+        let explicitPage = tab.liveCommittedDocumentURL
+        fixture.clock.setWall(savedTime.addingTimeInterval(-301))
         detected.withLock { $0 = .outsideMainland }
+        resolver.retry()
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) })
+        XCTAssertEqual(tab.liveCommittedDocumentURL, explicitPage, "An explicit route remains independently authorized")
+        coordinator.setWebsiteRouteChoice(nil, for: tab, displayedHost: douban)
+        XCTAssertNil(tab.liveCommittedDocumentURL, "Removing the explicit choice must use the live clock hold")
+        fixture.clock.setWall(savedTime)
+
         resolver.networkChanged(connected: true)
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) })
         try await visit("www.youtube.com", region: .outsideMainland, mode: "before-path-loss", category: "VIDEO", service: false)
