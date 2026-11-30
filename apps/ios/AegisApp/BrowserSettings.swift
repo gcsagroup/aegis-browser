@@ -70,15 +70,11 @@ struct BrowserSettingsView: View {
                 Section("网络加速") {
                     if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
                         NavigationLink {
-                            if hostStores.automaticSelected {
-                                RegionalAccelerationSettingsView(tab: tab, openedFromRegion: true)
-                            } else {
-                                AccessRegionSettingsView(tab: tab)
-                            }
+                            AccessRegionSettingsView(tab: tab)
                         } label: {
                             LabeledContent("当前上网地区") {
-                                if let region = hostStores.websiteSelection?.region { Text(region.localizedTitle) }
-                                else { Text("未选择") }
+                                AccessRegionSummary(selection: hostStores.websiteSelection,
+                                                    state: hostStores.networkRegionState)
                             }
                         }
                         .accessibilityIdentifier("access-region-link")

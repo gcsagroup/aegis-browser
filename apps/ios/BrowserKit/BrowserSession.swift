@@ -115,11 +115,13 @@ public protocol BrowserHostStoreCoordinating: AnyObject {
     func ordinaryHostStores() -> [WKWebsiteDataStore]
     func endPrivateSession(scopeID: String)
     func setGeoSiteForeground(window: UUID, eligible: Bool)
+    func activeBrowserTabChanged(window: UUID)
 }
 
 public extension BrowserHostStoreCoordinating {
     func requiresLocationPrivacy(tab: BrowserTab, host: String) -> Bool { false }
     func setGeoSiteForeground(window: UUID, eligible: Bool) {}
+    func activeBrowserTabChanged(window: UUID) {}
     func requiresProxy(tab: BrowserTab, url: URL) -> Bool { false }
     func requiresProxyPreparation(tab: BrowserTab, url: URL) -> Bool { false }
     func isMainFrameRouteIndeterminate(tab: BrowserTab, url: URL) -> Bool { false }
@@ -2551,6 +2553,12 @@ public final class BrowserSession: ObservableObject {
         sessions.compactMap(\.value).filter { !$0.isWindowClosed }
             .flatMap { $0.standardTabs + $0.privateTabs }
     }
+
+    public static func foregroundStandardWindow(for tab: BrowserTab) -> UUID? {
+        sessions.compactMap(\.value).first {
+            !$0.isWindowClosed && $0.windowInForeground && $0.profile == .standard && $0.activeTab === tab
+        }?.standardProfileID
+    }
     @Published public private(set) var standardTabs: [BrowserTab] = []
     @Published public private(set) var privateTabs: [BrowserTab] = []
     /// Bumps when a private `WKWebsiteDataStore` is retired and waiting to be released.
@@ -2563,7 +2571,11 @@ public final class BrowserSession: ObservableObject {
     private var disposalWaiters: [(ids: Set<UUID>, finish: @MainActor () -> Void)] = []
     public private(set) var tabSelectionRevision: UInt64 = 0
     @Published public var activeTabID: UUID? {
-        didSet { if oldValue != activeTabID { tabSelectionRevision &+= 1 } }
+        didSet {
+            guard oldValue != activeTabID else { return }
+            tabSelectionRevision &+= 1
+            hostCoordinator?.activeBrowserTabChanged(window: standardProfileID)
+        }
     }
     @Published public var profile: BrowserProfile = .standard {
         didSet { if oldValue != profile { publishGeoSiteForeground() } }

@@ -2524,7 +2524,14 @@ extension AccessHostRecoveryWebKitTests {
         try await direct.start()
         defer { try? direct.stop() }
         let publisher = readyPublisher(port: managedPort)
-        let coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .dev, geoSiteCache: cache)
+        let detected = OSAllocatedUnfairLock<AccessGeoSiteCache.Region?>(initialState: nil)
+        let resolver = AccessNetworkRegionResolver(lookup: {
+            guard let region = detected.withLock({ $0 }) else { throw URLError(.timedOut) }
+            return region
+        }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .dev, geoSiteCache: cache,
+                                                     networkRegion: resolver)
         let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
         defer { browser.closeWindow() }
         browser.setWindowForeground(true)
@@ -2592,6 +2599,25 @@ extension AccessHostRecoveryWebKitTests {
                 }
             }
         }
+        try coordinator.selectRegionSource(.automatic, for: tab)
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .unavailable },
+                            message: "The simulated region service must time out")
+        try await visit("www.youtube.com", region: .mainland, mode: "lookup-unavailable", category: "VIDEO", service: false)
+
+        detected.withLock { $0 = .mainland }
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) },
+                            message: "The new network must resolve to mainland")
+        try await visit("www.youtube.com", region: .mainland, mode: "lookup-resolved", category: "VIDEO", service: true)
+        try await visit("www.google.com", region: .mainland, mode: "lookup-resolved", category: "WEB", service: false)
+
+        detected.withLock { $0 = .outsideMainland }
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) },
+                            message: "The replacement network must resolve outside mainland")
+        try await visit("www.douban.com", region: .outsideMainland, mode: "lookup-resolved", category: "DOUBAN", service: true)
+        try await visit("www.youtube.com", region: .outsideMainland, mode: "lookup-resolved", category: "VIDEO", service: false)
     }
 
 #if targetEnvironment(simulator)
@@ -2608,8 +2634,16 @@ extension AccessHostRecoveryWebKitTests {
         }
         try await exercisePublicRegionalSites(usesBetaCatalogue: true)
     }
+#endif
 
-    private func exercisePublicRegionalSites(usesBetaCatalogue: Bool) async throws {
+    func testPrivateBetaDefaultNodeKeepsOriginalNetworkRegion() async throws {
+        guard ProcessInfo.processInfo.environment["AEGIS_VERIFY_PRIVATE_BETA_REGION"] == "1" else {
+            throw XCTSkip("Requires a real iPhone and the default private Beta node")
+        }
+        try await exercisePublicRegionalSites(usesBetaCatalogue: true, checksRegion: true)
+    }
+
+    private func exercisePublicRegionalSites(usesBetaCatalogue: Bool, checksRegion: Bool = false) async throws {
         let fixture = AccessGeoSiteCacheTests.Fixture()
         defer { fixture.clean() }
         let cache = fixture.cache(useProductBaseline: true)
@@ -2648,7 +2682,10 @@ extension AccessHostRecoveryWebKitTests {
                 else { finish() }
             }
             coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .beta,
-                                                     privateBetaWebsiteAcceleration: true, geoSiteCache: cache)
+                                                     privateBetaWebsiteAcceleration: true, geoSiteCache: cache,
+                                                     networkRegion: checksRegion ? AccessNetworkRegionResolver(lookup: {
+                try await AccessNetworkRegionLookup.resolve(channel: .beta)
+            }) : nil)
             owner = coordinator
         } else {
             coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache)
@@ -2672,6 +2709,47 @@ extension AccessHostRecoveryWebKitTests {
         try await waitUntil(seconds: 15, {
             tab.liveCommittedDocumentURL?.absoluteString == "aegis://start" && !tab.isLoading
         }, message: "The initial browser document must settle before public navigation")
+        if checksRegion {
+            let observer = URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!
+            let host = try AccessSiteHost("www.cloudflare.com")
+            func observe(managed: Bool) async throws -> String {
+                let target = try XCTUnwrap(URL(string: observer.absoluteString + "?sample=" + UUID().uuidString))
+                tab.loadFromAddressBar(target)
+                try await waitUntil(seconds: 40, {
+                    attach(tab.webView, to: window)
+                    return tab.liveCommittedDocumentURL == target && !tab.isLoading
+                        && (tab.websiteDataStore !== tab.originalWebsiteDataStore) == managed
+                }, message: "The expected exit must render the HTTPS observer")
+                let body = try await tab.webView.evaluateJavaScript("document.body.innerText") as? String
+                return try XCTUnwrap(body?.split(whereSeparator: \.isNewline)
+                    .first { $0.hasPrefix("loc=") }.map { String($0.dropFirst(4)) })
+            }
+            let original = try await observe(managed: false)
+            coordinator.setSiteProxyEnabled(true, for: tab, displayedHost: host)
+            let node = try await observe(managed: true)
+            coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+            try coordinator.selectRegionSource(.automatic, for: tab)
+            try await waitUntil(seconds: 10, {
+                let state = coordinator.networkRegionState
+                return state != .idle && state != .checking
+            }, message: "The real GCSA lookup must reach a terminal state")
+            let automatic = coordinator.networkRegionState
+            let evidence = XCTAttachment(string:
+                "Default index 0. Cloudflare original=\(original), node=\(node). GCSA automatic=\(automatic).")
+            evidence.name = "Original network region on physical iPhone"
+            evidence.lifetime = .keepAlways
+            add(evidence)
+            XCTAssertEqual(original, "CN")
+            XCTAssertEqual(node, "CA")
+            XCTAssertEqual(automatic, .resolved(.mainland))
+            try coordinator.selectRegionSource(.manual, for: tab)
+            try coordinator.chooseRegion(.outsideMainland, for: tab)
+            XCTAssertEqual(coordinator.websiteSelection?.region, .outsideMainland)
+            XCTAssertEqual(coordinator.networkRegionState, .idle)
+            browser.closeWindow()
+            if let core { _ = await core.stopAndConfirm() }
+            return
+        }
         var receipts = ["mode\trequested site\tcommitted host\ttitle\tvisible text characters\tstill loading\tconnected via\tattempt\tresult"]
         defer {
             let attachment = XCTAttachment(string: receipts.joined(separator: "\n"))
@@ -2758,8 +2836,6 @@ extension AccessHostRecoveryWebKitTests {
         browser.closeWindow()
         if let core { _ = await core.stopAndConfirm() }
     }
-#endif
-
     func testLocationPrivacyRetiresAlreadyManagedRealmAndDeniesWebGeolocation() async throws {
         guard BrowserTab.supportsSiteLocationPrivacy else { throw XCTSkip("Requires the public WebKit geolocation delegate") }
         let (tls, certificate) = try fixtureTLSIdentity()
