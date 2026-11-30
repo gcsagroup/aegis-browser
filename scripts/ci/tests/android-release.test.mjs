@@ -53,8 +53,10 @@ test('Android delivery runs on canonical main and records the sealed package bef
   assert(full.jobs.delivery.if.includes("github.repository == 'gcsagroup/aegis-browser'"));
   assert(simple.on.workflow_dispatch.inputs.operation.options.includes('发布核对 / Release Wait'));
   assert(backend.jobs.admission.steps.some(step => step.run?.includes('runner.rb') && step.if.includes("operation == 'package-upload'")));
-  assert(backend.jobs.package.if.includes("operation == 'package-upload'"));
-  assert(backend.jobs.package.if.includes("operation == 'draft'"));
+  assert(backend.jobs.compile.if.includes("operation == 'package-upload'"));
+  assert(backend.jobs.compile.if.includes("operation == 'draft'"));
+  assert.deepEqual(backend.jobs.package.needs, ['admission', 'compile']);
+  assert(backend.jobs.package.if.includes("needs.compile.result == 'success'"));
   const setupJava = backend.jobs.package.steps.findIndex(step => step.uses?.startsWith('actions/setup-java@'));
   const packageStep = backend.jobs.package.steps.findIndex(step => step.run === 'python3 scripts/release/android-delivery.py package');
   assert(setupJava >= 0 && packageStep > setupJava);
@@ -78,6 +80,33 @@ test('Android delivery runs on canonical main and records the sealed package bef
   assert(!JSON.stringify(releaseWorkflow.jobs).includes('secrets.'));
   assert(!simple.on.workflow_dispatch.inputs.operation.options.includes('Promote to stable'));
   assert(!full.on.workflow_dispatch.inputs.operation.options.some(option => option.includes('package-upload')));
+});
+
+test('long Android compilation passes only its local bundle receipt to the signing job', () => {
+  const {jobs} = parse(readFileSync('.github/workflows/android-delivery-backend.yml', 'utf8'));
+  const compiler = jobs.compile;
+  const signer = jobs.package;
+  assert.deepEqual(compiler.permissions, {contents: 'read'});
+  assert(compiler['timeout-minutes'] > 1440);
+  assert(signer['timeout-minutes'] <= 60);
+  assert.equal(compiler.env.GH_TOKEN, '');
+  assert.equal(compiler.environment, 'aegis-release-android');
+  assert(!JSON.stringify(compiler).includes('secrets.'));
+  assert(!compiler.steps.some(step => step.uses?.startsWith('actions/upload-artifact@')));
+  assert.equal(compiler['runs-on'], signer['runs-on']);
+  assert.equal(compiler['runs-on'], '${{ fromJSON(needs.admission.outputs.runner) }}');
+  assert.equal(jobs.admission.outputs.runner_name, '${{ steps.runner.outputs.runner_name }}');
+  assert.equal(compiler.env.AEGIS_ANDROID_RELEASE_RUNNER_NAME, '${{ needs.admission.outputs.runner_name }}');
+  assert.equal(signer.env.AEGIS_ANDROID_RELEASE_RUNNER_NAME, compiler.env.AEGIS_ANDROID_RELEASE_RUNNER_NAME);
+  assert.equal(compiler.outputs.handoff, '${{ steps.build.outputs.handoff }}');
+  const compile = compiler.steps.find(step => step.id === 'build');
+  assert.equal(compile.run, 'python3 scripts/release/android-delivery.py compile');
+  const sign = signer.steps.find(step => step.run === 'python3 scripts/release/android-delivery.py package');
+  const preflight = signer.steps.find(step => step.run?.includes('node scripts/ci/release-preflight.mjs'));
+  assert(preflight && signer.steps.indexOf(preflight) < signer.steps.indexOf(sign));
+  assert.equal(sign.env.AEGIS_ANDROID_COMPILE_HANDOFF, '${{ needs.compile.outputs.handoff }}');
+  assert.equal(sign.env.AEGIS_ANDROID_STORE_PASSWORD, '${{ secrets.AEGIS_ANDROID_STORE_PASSWORD }}');
+  assert.equal(sign.env.AEGIS_ANDROID_KEY_PASSWORD, '${{ secrets.AEGIS_ANDROID_KEY_PASSWORD }}');
 });
 
 test('producer retirement reports failure without blocking the sealed package', () => {
@@ -134,11 +163,19 @@ test('preflight stays closed until Android release is enabled on current main', 
   assert.equal(semantic.releaseReady, false);
 });
 
-test('runner selection stays on the ready x64 host unless ARM64 is explicitly experimental', () => {
-  const base = {...process.env, ANDROID_RUNNERS_READY: 'true', AEGIS_ANDROID_RUNNER_ARCH: 'x64', AEGIS_ANDROID_EXPERIMENTAL_ARM64: ''};
+test('runner selection requires a dedicated host and explicit ARM64 enablement', () => {
+  const base = {...process.env, ANDROID_RUNNERS_READY: 'true', AEGIS_ANDROID_RUNNER_ARCH: 'x64',
+    AEGIS_ANDROID_EXPERIMENTAL_ARM64: '', AEGIS_ANDROID_RELEASE_RUNNER_NAME: 'android-builder-01'};
   const ready = execFileSync('ruby', ['scripts/release/runner.rb'], {env: base, encoding: 'utf8'});
-  assert.equal(ready.trim(), 'runner=["self-hosted","Linux","X64","aegis-android-linux-x64"]');
+  assert.equal(ready.trim(),
+    'runner=["self-hosted","Linux","X64","aegis-android-linux-x64","aegis-android-host-android-builder-01"]\nrunner_name=android-builder-01');
+  for (const name of ['', 'android builder', 'builder\nrunner_name=other']) {
+    assert.throws(() => execFileSync('ruby', ['scripts/release/runner.rb'], {
+      env: {...base, AEGIS_ANDROID_RELEASE_RUNNER_NAME: name}, stdio: 'pipe',
+    }));
+  }
   assert.throws(() => execFileSync('ruby', ['scripts/release/runner.rb'], {env: {...base, AEGIS_ANDROID_RUNNER_ARCH: 'arm64'}, stdio: 'pipe'}));
   const arm = execFileSync('ruby', ['scripts/release/runner.rb'], {env: {...base, AEGIS_ANDROID_RUNNER_ARCH: 'arm64', AEGIS_ANDROID_EXPERIMENTAL_ARM64: 'true'}, encoding: 'utf8'});
-  assert.match(arm, /aegis-android-linux-arm64/);
+  assert.equal(arm.trim(),
+    'runner=["self-hosted","Linux","ARM64","aegis-android-linux-arm64","aegis-android-host-android-builder-01"]\nrunner_name=android-builder-01');
 });

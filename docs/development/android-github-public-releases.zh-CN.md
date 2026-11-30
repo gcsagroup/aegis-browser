@@ -35,6 +35,7 @@ Android 交付与公开发布实现经 fork 分支 PR 进入 `gcsagroup/aegis-br
 3. 将 `AEGIS_ANDROID_GITHUB_RELEASE_ADMIN_IDS` 设为晋升审核人的逗号分隔数字 ID。当前 Environment 审核人与批准人都必须仍是仓库 Admin，且在该列表中。发起的 Admin 可以是批准人。
 4. 设置 `AEGIS_ANDROID_DELIVERY_BOT` 为固定 App `{actorId, appId, slug}`，以及 `AEGIS_ANDROID_BOT_INSTALLATION_ID` 和密钥 `AEGIS_ANDROID_BOT_PRIVATE_KEY`。安装令牌仅限 Actions write 与 contents read。为控制器创建 Environment `aegis-android-bot`。不要把 GitHub App 权限扩到 dispatch 以外。
 5. 保留既有 Play 相关 Environment：打包用 `aegis-release-android`，draft 上传与状态用 `aegis-play`，以及 `aegis-android-distribute`、`aegis-android-submit`，candidate-tag draft 用 `aegis-android-draft`。在 `AEGIS_ANDROID_RELEASE_RUNNERS_READY` 恰好为 `true` 之前，runner 保持关闭。
+6. 将仓库变量 `AEGIS_ANDROID_RELEASE_RUNNER_NAME` 设为专用 runner 的注册名称。名称由小写字母、数字和连字符组成，以字母或数字开头，最多 64 个字符。在现有架构标签之外，仅为该 runner 添加自定义标签 `aegis-android-host-<runner-name>`，让编译与签名作业都使用同一台 runner 的本地输出。
 
 晋升审批作业使用受保护 Environment，且没有仓库写 token。只有该作业成功后，发布者才进入队列 `android-public-release-<repository>`。prerelease 发布跳过审批作业，直接进入同一队列。Environment 审批评论必须恰好是晋升预览摘要里的 `publish <plan SHA-256>`。批准后会重算 plan，摘要必须一致。
 
