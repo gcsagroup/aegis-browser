@@ -648,6 +648,7 @@ final class AccessGeoSiteCache {
     var automaticRegion: Region?
 
     var status: Status { view.status }
+    var runtimeStatus: Status { statusConsideringRollback(readClock().rollback) }
     var selection: Selection? { view.selection }
     var highWater: AccessGeoSiteAdmission.Receipt? { current?.ledger.highWater }
     var activeFileSHA256: String? { current?.ledger.activeFile }
@@ -1375,8 +1376,11 @@ final class AccessGeoSiteCache {
     /// foreground or timer checkpoint has persisted the time observation.
     func runtimeView() -> View {
         let clock = readClock()
-        let status: Status = status == .ready && clock.rollback ? .clockRollback : self.status
-        return makeView(status, at: clock.date, includeStaged: false)
+        return makeView(statusConsideringRollback(clock.rollback), at: clock.date, includeStaged: false)
+    }
+
+    private func statusConsideringRollback(_ rollback: Bool) -> Status {
+        status == .ready && rollback ? .clockRollback : status
     }
 
     private func publish(_ snapshot: Snapshot, context: Context, expiresAt: Date, suffixSHA: String,

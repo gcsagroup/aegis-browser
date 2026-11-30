@@ -2509,7 +2509,8 @@ extension AccessHostRecoveryWebKitTests {
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(["protected.example.invalid": "privacy"], forKey: "browser.websiteAcceleration.siteChoices.v1")
+        defaults.set(["protected.example.invalid": "privacy", "service.example.invalid": "service"],
+                     forKey: "browser.websiteAcceleration.siteChoices.v1")
         let calls = OSAllocatedUnfairLock(initialState: 0)
         let resolver = AccessNetworkRegionResolver(lookup: {
             calls.withLock { $0 += 1 }
@@ -2541,6 +2542,12 @@ extension AccessHostRecoveryWebKitTests {
         selection.categories = [.douban]
         try cache.setSelection(selection)
         try await waitUntil({ calls.withLock { $0 } == 1 }, message: "An enabled scope starts one lookup")
+        tab.stop()
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "Stopping an approved load on the start page ends its demand")
+        tab.adoptPolicyMainFrameNavigationForTests(url: ordinary)
+        coordinator.mainFrameRouteApproved(tab: tab, url: ordinary, sequence: 0)
+        try await waitUntil({ calls.withLock { $0 } == 2 })
 
         let protected = URL(string: "https://protected.example.invalid./")!
         tab.loadFromAddressBar(protected)
@@ -2552,10 +2559,10 @@ extension AccessHostRecoveryWebKitTests {
         XCTAssertEqual(resolver.state, .idle)
         resolver.networkChanged(connected: true)
         XCTAssertEqual(resolver.state, .idle, "A pending protected target cannot trigger a lookup after a path change")
-        XCTAssertEqual(calls.withLock { $0 }, 1)
+        XCTAssertEqual(calls.withLock { $0 }, 2)
 
         coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
-        try await waitUntil({ calls.withLock { $0 } == 2 }, message: "Explicit region settings can request a lookup")
+        try await waitUntil({ calls.withLock { $0 } == 3 }, message: "Explicit region settings can request a lookup")
         fixture.fault.withLock { $0 = .writeLedger }
         XCTAssertThrowsError(try coordinator.selectRegionSource(.manual, for: tab))
         XCTAssertEqual(cache.status, .unsaved)
@@ -2563,11 +2570,21 @@ extension AccessHostRecoveryWebKitTests {
         XCTAssertEqual(resolver.state, .idle)
         resolver.networkChanged(connected: true)
         XCTAssertEqual(resolver.state, .idle, "A failed opt-out save cancels detection until the setting can be saved")
-        XCTAssertEqual(calls.withLock { $0 }, 2)
+        XCTAssertEqual(calls.withLock { $0 }, 3)
 
         fixture.fault.withLock { $0 = nil }
         try coordinator.selectRegionSource(.manual, for: tab)
         XCTAssertEqual(cache.selection?.regionSource, .manual)
+        coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        tab.stop()
+        try coordinator.selectRegionSource(.automatic, for: tab)
+        let service = URL(string: "https://service.example.invalid/")!
+        tab.loadFromAddressBar(service)
+        XCTAssertEqual(tab.pendingAddressNavigation?.url, service)
+        gate.finish()
+        try await waitUntil({ tab.lastMainFrameFailure?.url == service && tab.pendingAddressNavigation == nil })
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "A failed preparation is no longer a pending route")
     }
 
     func testExplicitRegionDetectionDoesNotUnlockRulesDuringClockRollback() async throws {
@@ -2576,9 +2593,6 @@ extension AccessHostRecoveryWebKitTests {
         let cache = fixture.cache()
         await cache.restore(migrating: .init(mode: .smart, categories: [.douban], automaticScope: .categories,
                                              regionSource: .automatic))
-        fixture.clock.setWall(cache.effectiveTime.addingTimeInterval(-301))
-        try cache.checkpointClock()
-        XCTAssertEqual(cache.status, .clockRollback)
         let resolver = AccessNetworkRegionResolver(lookup: { .mainland }, monitorNetwork: false)
         resolver.networkChanged(connected: true)
         let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
@@ -2588,6 +2602,8 @@ extension AccessHostRecoveryWebKitTests {
         let tab = try XCTUnwrap(browser.activeTab)
         let target = URL(string: "https://www.douban.com/")!
 
+        fixture.clock.setWall(cache.effectiveTime.addingTimeInterval(-301))
+        XCTAssertEqual(cache.status, .ready, "The published view has not reached its next clock checkpoint")
         tab.loadFromAddressBar(target)
         XCTAssertTrue(coordinator.isMainFrameRouteIndeterminate(tab: tab, url: target))
         XCTAssertEqual(resolver.state, .idle)

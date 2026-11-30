@@ -110,21 +110,21 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         }
 
         resolver.networkChanged(connected: true)
-        resolver.setDemand(true)
+        resolver.setDemand { true }
         try await waitFor { await calls.count == 1 }
         resolver.networkChanged(connected: true)
         try await waitFor { await calls.count == 2 }
         await calls.finish(1, with: .success(.mainland))
         try await waitFor { resolver.currentRegion == .mainland }
         await calls.finish(0, with: .success(.outsideMainland))
-        resolver.setDemand(true)
+        resolver.setDemand { true }
         let cachedCount = await calls.count
         XCTAssertEqual(cachedCount, 2)
         XCTAssertEqual(resolver.currentRegion, .mainland)
 
         now += 181
         XCTAssertNil(resolver.currentRegion)
-        resolver.setDemand(true)
+        resolver.setDemand { true }
         try await waitFor { await calls.count == 3 }
         await calls.finish(2, with: .failure(AccessNetworkRegionLookup.Failure.rateLimited(120)))
         try await waitFor { resolver.state == .unavailable }
@@ -133,7 +133,7 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(limitedCount, 3)
 
         now += 120
-        resolver.setDemand(true)
+        resolver.setDemand { true }
         try await waitFor { await calls.count == 4 }
         resolver.reset()
         await calls.finish(3, with: .success(.mainland))

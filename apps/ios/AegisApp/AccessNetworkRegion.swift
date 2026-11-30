@@ -113,7 +113,7 @@ final class AccessNetworkRegionResolver {
     private let monitor: NWPathMonitor?
     private var path: NWPath?
     private var connected = false
-    private var demand = false
+    private var demand: () -> Bool = { false }
     private var nextAttempt: TimeInterval = 0
     private var rateLimit: TimeInterval = 0
     private var expires: TimeInterval = 0
@@ -156,13 +156,13 @@ final class AccessNetworkRegionResolver {
         cancel()
         nextAttempt = 0
         expires = 0
-        publish(nil, state: demand && !connected ? .unavailable : .idle, reconcile: appliedRegion != nil)
+        publish(nil, state: demand() && !connected ? .unavailable : .idle, reconcile: appliedRegion != nil)
         start()
     }
 
-    func setDemand(_ needed: Bool) {
+    func setDemand(_ needed: @escaping () -> Bool) {
         demand = needed
-        if needed { start() }
+        if demand() { start() }
         else if task != nil {
             cancel()
             publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle, reconcile: false)
@@ -170,7 +170,7 @@ final class AccessNetworkRegionResolver {
     }
 
     func reset() {
-        demand = false
+        demand = { false }
         cancel()
         nextAttempt = 0
         expires = 0
@@ -180,7 +180,7 @@ final class AccessNetworkRegionResolver {
     func retry() { start(force: true) }
 
     private func start(force: Bool = false) {
-        guard demand, task == nil else { return }
+        guard task == nil, demand() else { return }
         guard connected else { publish(nil, state: .unavailable, reconcile: false); return }
         let now = uptime()
         guard now >= rateLimit, force || (currentRegion == nil && now >= nextAttempt) else { return }
@@ -199,9 +199,13 @@ final class AccessNetworkRegionResolver {
     }
 
     private func complete(_ result: Result<AccessGeoSiteCache.Region, Error>, request id: UUID) {
-        guard request == id, demand else { return }
+        guard request == id else { return }
         task = nil
         request = nil
+        guard demand() else {
+            publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle, reconcile: false)
+            return
+        }
         let now = uptime()
         switch result {
         case .success(let value):

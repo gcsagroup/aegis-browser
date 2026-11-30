@@ -581,6 +581,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         loadingErrorAllowsProxyRetry = false
         proxyRecoveryCommitted = false
         lastMainFrameFailure = nil
+        mainFrameRouteTargetURL = nil
         navigationState.begin(url: url, method: method, unsafeReplay: hasReplayableBody, policyType: policyType)
     }
 
@@ -709,7 +710,8 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     }
 
     private func updateMainFrameRouteTarget(_ url: URL?) {
-        guard mainFrameRouteTargetURL != url else { return }
+        // A terminal event can end an already-approved navigation with no held target.
+        guard url == nil || mainFrameRouteTargetURL != url else { return }
         mainFrameRouteTargetURL = url
         hostCoordinator?.foregroundNavigationChanged()
     }
@@ -726,7 +728,6 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             }
             return
         }
-        updateMainFrameRouteTarget(url)
         if !continuesAttempt {
             // Supersede deferred allows from an earlier load (commonly `aegis://start`
             // from `setActive`). Policy-adopted competing allows still stack via
@@ -736,6 +737,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         } else {
             navigationState.continueLoad(url: url, method: method, unsafeReplay: unsafeReplay)
         }
+        updateMainFrameRouteTarget(url)
         deferredDocumentNavigationID = attempt.navigationID
         if deferUntilRoutePolicyLoads(request) { return }
         if hostCoordinator?.prepareProxyNavigation(tab: self, request: request) == true { return }
@@ -755,6 +757,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 retireUnboundAttempt(navigationID: attempt.navigationID)
                 isLoading = false
                 explainUnreplayableRequest()
+                updateMainFrameRouteTarget(nil)
                 return
             }
             resumeAfterContentRules(request)
@@ -912,6 +915,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 isLoading = false
                 loadingErrorAllowsProxyRetry = false
                 loadingErrorPresentation = .resource("网站连接方式已更改，请重新打开此页面。")
+                updateMainFrameRouteTarget(nil)
                 return
             }
         }
@@ -1049,6 +1053,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         lastMainFrameFailure = BrowserMainFrameFailure(failureID: UUID(), navigationID: attempt.navigationID,
             url: attempt.url, method: attempt.method)
         loadingErrorAllowsProxyRetry = true
+        updateMainFrameRouteTarget(nil)
     }
 
     /// Reuse the held request, including its headers, for the same navigation.
@@ -1454,6 +1459,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             blockNavigation(decision)
             lastPolicyIntervention = decision
             isLoading = false
+            updateMainFrameRouteTarget(nil)
             return
         }
         if preferences.values.phishingProtection, decision.phishingScore >= 55, !hasTemporaryPermission(url) {
@@ -1499,6 +1505,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                     isLoading = false
                     loadingErrorAllowsProxyRetry = false
                     loadingErrorPresentation = .resource("跟踪保护初始化失败，请重试。")
+                    updateMainFrameRouteTarget(nil)
                 }
             }
         } else {
@@ -1550,6 +1557,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 self.isLoading = false
                 self.loadingErrorAllowsProxyRetry = false
                 self.loadingErrorPresentation = .resource("跟踪保护初始化失败，请重试。")
+                self.updateMainFrameRouteTarget(nil)
             }
         }
     }
@@ -1914,7 +1922,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 policyType: navigationAction.navigationType
             )
             approvedMainFrameNavigationID = attempt.navigationID
-            updateMainFrameRouteTarget(nil)
+            mainFrameRouteTargetURL = nil
             hostCoordinator?.mainFrameRouteApproved(tab: self, url: requestURL, sequence: attempt.allowSequence)
             finish(.allow)
         case .blocked:
@@ -2144,6 +2152,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
             loadingErrorAllowsProxyRetry = false
             refreshState()
+            updateMainFrameRouteTarget(nil)
             return
         }
         let method = recorded.method.uppercased()
@@ -2172,6 +2181,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             && ["http", "https"].contains(scheme)
             && (method == "GET" || method == "HEAD")
             && !recorded.hasReplayableBody
+        updateMainFrameRouteTarget(nil)
         hostCoordinator?.mainFrameFailed(tab: self, failure: failure, error: nsError)
         refreshState()
     }
@@ -2182,6 +2192,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         if let pendingNavigation, navigation == nil || navigation !== pendingNavigation, isLoading {
             return
         }
+        defer { updateMainFrameRouteTarget(nil) }
         pendingNavigation = nil
         isLoading = false
         loadingErrorPresentation = .error(error)
