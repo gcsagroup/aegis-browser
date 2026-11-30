@@ -148,6 +148,16 @@ def local_identity(root):
     result = {"pinnedVersion": pinned,
               "pinnedCommit": (browser / "CHROMIUM_COMMIT").read_text().strip(),
               "sourcePath": str(source) if source else None, "artifacts": []}
+    platform_pins = {}
+    for name in PLATFORMS:
+        override = browser / "ci-pins" / (name.lower() + ".json")
+        pin = json.loads(override.read_text()) if override.exists() else {
+            "version": pinned, "commit": result["pinnedCommit"]}
+        version_key(pin["version"])
+        if not re.fullmatch(r"[0-9a-f]{40}", pin["commit"]):
+            raise ValueError(f"{name} 固定提交无效")
+        platform_pins[name] = {key: pin[key] for key in ("version", "commit")}
+    result["platformPins"] = platform_pins
     candidates = [Path.home() / "Applications/GCSA Aegis Test.app"]
     if source:
         candidates.insert(0, source / "out/AegisRelease/Aegis Browser.app")
@@ -235,7 +245,12 @@ def collect_candidates(report, payloads, posts):
                                          payloads[platform + "History"], posts)
             evidence = verified_tag(candidate["version"], candidate["commit"], tag_cache)
             candidate["tagUrl"] = evidence["url"]
-            candidate["behind"] = version_key(report["local"]["pinnedVersion"]) < version_key(candidate["version"])
+            local = report["local"]
+            pin = local.get("platformPins", {}).get(platform, {
+                "version": local["pinnedVersion"], "commit": local.get("pinnedCommit")})
+            if pin["version"] == candidate["version"] and pin["commit"] and pin["commit"] != candidate["commit"]:
+                raise ValueError(f"{platform} 同版本的固定提交与官方标签不一致")
+            candidate["behind"] = version_key(pin["version"]) < version_key(candidate["version"])
             report["candidates"][platform] = candidate
             report["sources"][platform + "Tag"] = evidence
         except Exception as exc:
@@ -317,6 +332,16 @@ def check(root, out):
     return report
 
 
+def mac_report(report):
+    # Windows/Android 的单独网络故障不阻断已独立核实的 Mac；共享公告、Mac
+    # 官方源、源码身份和其他未知错误仍使 Mac 检查失败。
+    unrelated = {"Windows", "WindowsDash", "WindowsHistory", "Android", "AndroidDash", "AndroidHistory"}
+    errors = [error for error in report["errors"] if error["source"] not in unrelated]
+    candidates = {name: pin for name, pin in report["candidates"].items() if name == "Mac"}
+    return {"checkedAt": report["checkedAt"], "local": report["local"], "candidates": candidates,
+            "errors": errors, "status": "checked" if candidates and not errors else "incomplete"}
+
+
 def try_lock(lock):
     if os.name == "nt":
         import msvcrt
@@ -342,6 +367,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--mac-output", type=Path, help="保存本轮独立 Mac 核查结果")
     args = parser.parse_args()
     out = args.output or args.root / ".artifacts/chromium-upstream/monitor"
     out.mkdir(parents=True, exist_ok=True)
@@ -350,6 +376,9 @@ def main():
             print(json.dumps({"status": "already-running", "notification": {"notify": False}}))
             return 0
         report = check(args.root, out)
+        if args.mac_output:
+            args.mac_output.parent.mkdir(parents=True, exist_ok=True)
+            atomic_json(args.mac_output, mac_report(report))
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 2 if report["errors"] else 0
 

@@ -82,7 +82,7 @@ DMG 生成后执行 `notarytool submit --apple-id --team-id --password --wait`�
 
 控制器不能仅凭整个工作流的绿色状态报告完成：必须验证同一次 attempt 的 admission 和所选 package 作业成功；候选操作还要求 candidate 作业成功。它核验完整产物清单，并下载大小受限的 `macos-dmg-evidence-<run>-<attempt>`，校验归档摘要、manifest、包装回执、源码和包坐标。主 DMG 归档也必须存在；候选 Release 上的 DMG 摘要和大小必须匹配。跳过作业、缺失或过期产物、来源不符均保持失败，不再次调度。
 
-稳定发布只在上游，还要 Environment `aegis-macos-dmg-stable`。Promote 先检查候选 Release 上已上传 DMG 的身份和摘要，再创建指向候选源码的稳定 tag，并将同一 Release 改为稳定版及 Latest，保留同一 DMG asset ID。原 annotated candidate tag 保留为来源证据；不会创建没有 DMG 的新 Release，也不会重新上传二进制。稳定 tag 已存在或写入结果不明时须先核对，不重复发布。fork 矩阵未同步前不要 Promote。
+稳定发布只在上游，还要 Environment `aegis-macos-dmg-stable`。Promote 先检查候选 Release 上已上传 DMG 的身份和摘要，再创建指向候选源码的稳定 tag，并将同一 Release 改为稳定版，保留同一 DMG asset ID。原 annotated candidate tag 保留为来源证据；不会创建没有 DMG 的新 Release，也不会重新上传二进制。稳定 tag 已存在或写入结果不明时须先核对，不重复发布。四段版本的自动发布流程独占 Latest，详见[桌面稳定渠道](macos-stable.zh-CN.md)。
 
 人类直接跑原来的 `macos-delivery.yml` 时，把 Bot 的四个字段留空。那条旧工作流仍然不做公证。
 

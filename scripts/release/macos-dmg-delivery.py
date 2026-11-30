@@ -478,7 +478,7 @@ def promote_candidate(api, candidate_tag, actor_login, approved, repository=UPST
         'body': 'Promoted from ' + candidate_tag + ' by ' + actor_login + '.\n\n' + message,
         'draft': False,
         'prerelease': False,
-        'make_latest': 'true',
+        'make_latest': 'false',  # 四段版本的桌面正式渠道独占 latest。
     })
     require(isinstance(release, dict) and release.get('id') == candidate['id'] and
             release.get('tag_name') == stable and release.get('prerelease') is False and

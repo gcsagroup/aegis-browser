@@ -22,7 +22,7 @@ GCSA-aegis Browser 将隐私与安全能力直接集成到 Chromium 浏览器及
 
 | 文件 | 含义 |
 |---|---|
-| [CHROMIUM_VERSION](./CHROMIUM_VERSION) | 本分支桌面基线 `158.0.8127.89`，尚未正式发布 |
+| [CHROMIUM_VERSION](./CHROMIUM_VERSION) | 当前桌面源码使用的 Chromium 版本 |
 | [CHROMIUM_COMMIT](./CHROMIUM_COMMIT) | 补丁所基于的精确 Chromium commit |
 
 该版本是固定快照，不会自动跟随更新的 Stable 版本。
@@ -153,7 +153,7 @@ Windows 界面验收使用共享的 [验收脚本](./scripts/windows-agent-ui-ac
 
 ## Android
 
-Android 与桌面共享固定 Chromium 基线，并从干净的 x86-64 Linux checkout 构建。只有完成 APK 精确身份和真机运行记录后才可接受该构建；macOS 和 Windows 不能作为 Chromium Android 构建主机。
+Android 使用[独立的 Chromium 版本和提交](./ci-pins/android.json)，并从干净的 x86-64 Linux checkout 构建。只有完成 APK 精确身份和真机运行记录后才可接受该构建；macOS 和 Windows 不能作为 Chromium Android 构建主机。
 
 参见 [Android 构建与验收状态](./docs/android.zh-CN.md) 和 [Play Store 准备草案](./docs/play-store.zh-CN.md)。以下是构建入口，本身不构成验收证据：
 

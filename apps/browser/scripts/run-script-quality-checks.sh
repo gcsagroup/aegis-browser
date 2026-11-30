@@ -58,6 +58,9 @@ run_check 'iOS Access phase-1 evidence pack' node --test ./scripts/ios-access-ph
 run_check 'Access GN wiring' bash ./scripts/aegis-access-gn-wiring_test.sh
 run_check 'macOS Access phase-1 evidence pack' node --test ./scripts/macos-access-phase1-evidence_test.mjs
 run_check 'macOS delivery contracts' python3 -B ../../scripts/release/test_macos_dmg.py
+run_covered_python 'macOS 产品构建号与补丁' ./scripts/bump-mac-product_test.py
+run_covered_python 'macOS 后台更新与渠道隔离' ./scripts/macos_sparkle_test.py
+run_check 'macOS 稳定发布与失败恢复' python3 -B ../../scripts/release/test_macos_stable.py
 run_check 'self-hosted job admission' python3 -B ../../scripts/ci/self_host_job_started_test.py
 run_check 'iOS simulator input evidence' node --test ../ios/scripts/test-simulator-input-evidence.mjs
 run_check 'iOS Access phase-1 evidence pack' node --test ./scripts/ios-access-phase1-evidence_test.mjs

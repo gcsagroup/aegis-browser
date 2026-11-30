@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import {execFileSync} from 'node:child_process';
 import {
   existsSync,
   readFileSync,
@@ -160,31 +161,23 @@ function checkPinnedVersion() {
   if (!/^[0-9a-f]{40}$/u.test(commit)) {
     fail(`Chromium commit 格式无效：${commit}`);
   }
-  for (const path of [
-    join(browserRoot, 'README.md'),
-    join(browserRoot, 'docs/android.md'),
+  for (const [document, pin] of [
+    ['README.md', './CHROMIUM_VERSION'],
+    ['docs/android.md', '../ci-pins/android.json'],
   ]) {
-    if (!read(path).includes(version)) {
-      fail(`${relative(repoRoot, path)} 未引用当前 Chromium 版本 ${version}`);
+    if (!read(join(browserRoot, document)).includes(`](${pin})`)) {
+      fail(`${document} 缺少指向当前平台 Chromium 版本的链接`);
     }
   }
 }
 
-// 在耗时构建前拒绝桌面产品号与 Android 安装版本漂移。
+// 两条补丁序列可独立发版。Android 安装参数必须匹配真正编入其浏览器的版本头。
 function checkProductVersionParity() {
-  const header = read(join(browserRoot,
-    'overlay/chrome/browser/ui/webui/help/aegis_github_update.h'));
-  const args = read(join(browserRoot, 'args/aegis-android.gn'));
-  const label = /kProductVersionLabel\[\] = "([^"]+)"/u.exec(header)?.[1];
-  const version = /kProductVersion\[\] = "([^"]+)"/u.exec(header)?.[1];
-  const androidLabel = /android_override_version_name = "([^"]+)"/u.exec(args)?.[1];
-  const androidCode = /android_override_version_code = "(\d+)"/u.exec(args)?.[1];
-  if (!label || label !== androidLabel) {
-    fail('Android 安装版本名称必须与产品版本标签一致');
-  }
-  // 现有内部包编码末五位用于递增构建号。
-  if (!androidCode || Number(androidCode) % 100000 !== Number(version?.split('.')[3])) {
-    fail('Android 安装版本码的构建号必须与产品版本一致');
+  try {
+    const python = process.platform === 'win32' ? 'python' : 'python3';
+    execFileSync(python, ['-B', join(browserRoot, 'scripts/release-contract.py')], {timeout: 60000});
+  } catch (error) {
+    fail(`产品与各平台安装版本校验失败：${error.message}`);
   }
 }
 

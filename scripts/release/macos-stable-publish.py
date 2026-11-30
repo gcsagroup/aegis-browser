@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""在正式发行回读通过后，原子更新 macOS 渠道的 appcast.xml。"""
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+from datetime import datetime
+import re
+import runpy
+import subprocess
+import time
+import urllib.request
+from xml.etree import ElementTree as ET
+
+REPO = 'gcsagroup/aegis-browser'
+BRANCH = 'macos-stable'
+NS = '{http://www.andymatuschak.org/xml-namespaces/sparkle}'
+VERSION = re.compile(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}')
+MAX_BYTES = 2 * 1024**3
+
+
+def require(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+def command(*args, data=None, optional=False):
+    proc = subprocess.run(['gh', *args], input=data, capture_output=True)
+    if proc.returncode and optional and 'HTTP 404' in proc.stderr.decode(errors='replace'):
+        return None
+    require(proc.returncode == 0, 'GitHub 操作失败：' + proc.stderr.decode(errors='replace')[:240])
+    return proc.stdout
+
+
+def api(endpoint, method='GET', body=None, optional=False):
+    args = ['api', '--method', method, f'repos/{REPO}/{endpoint}']
+    if body is not None:
+        args += ['--input', '-']
+    raw = command(*args, data=json.dumps(body).encode() if body is not None else None, optional=optional)
+    return json.loads(raw) if raw else None
+
+
+def version_parts(text):
+    require(VERSION.fullmatch(text), '无效的四段产品版本')
+    return tuple(map(int, text.split('.')))
+
+
+def digest_file(path):
+    with path.open('rb') as stream:
+        sha = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            sha.update(block)
+        return sha.hexdigest()
+
+
+def parse_feed(data):
+    require(len(data) < 65536, 'appcast 大小异常')
+    items = ET.fromstring(data).findall('./channel/item')
+    require(len(items) == 1, '稳定清单应恰好有一个更新版本')
+    version = items[0].findtext(NS + 'shortVersionString', '')
+    parts = version_parts(version)
+    build = parts[-1]
+    bundle = f'{9000 + build // 10000}.{build // 100 % 100}.{build % 100}'
+    require(items[0].findtext(NS + 'version') == bundle, '清单与安装包构建号不匹配')
+    enc = items[0].findall('enclosure')
+    filename = f'GCSA-aegis-{version}-mac-arm64.dmg'
+    url = f'https://github.com/{REPO}/releases/download/v{version}/{filename}'
+    require(len(enc) == 1 and enc[0].get('url') == url and
+            len(base64.b64decode(enc[0].get(NS + 'edSignature', ''), validate=True)) == 64,
+            '清单中的安装地址或签名无效')
+    size = int(enc[0].get('length', '0'))
+    require(0 < size <= MAX_BYTES, '安装包大小不受支持')
+    return version, filename, size
+
+
+def tagged_release(tag):
+    # 按 tag 查询特定草稿在部分 GitHub API 上会返回 404，再从有权访问的发行列表定位。
+    release = api('releases/tags/' + tag, optional=True)
+    if release is not None:
+        return release
+    pages = json.loads(command('api', f'repos/{REPO}/releases?per_page=100', '--paginate', '--slurp'))
+    matches = [r for page in pages for r in page if r['tag_name'] == tag]
+    require(len(matches) <= 1, '同一个标签存在多个发行')
+    return matches[0] if matches else None
+
+
+def ensure_forward(version, current):
+    if current:
+        prev = version_parts(current)
+        new = version_parts(version)
+        require(new == prev or (new > prev and new[-1] > prev[-1]), '拒绝回退产品或 Sparkle 构建号')
+
+
+def read_channel():
+    response = api('contents/appcast.xml?ref=' + BRANCH, optional=True)
+    if response is None:
+        return None, None
+    require(response.get('type') == 'file' and response.get('encoding') == 'base64', '渠道清单不是普通文件')
+    return response['sha'], base64.b64decode(response['content'])
+
+
+def guard_versions(version):
+    old_sha, old_feed = read_channel()
+    if old_feed:
+        ensure_forward(version, parse_feed(old_feed)[0])
+    latest = api('releases/latest', optional=True)
+    if latest and latest['tag_name'].startswith('v') and VERSION.fullmatch(latest['tag_name'][1:]):
+        ensure_forward(version, latest['tag_name'][1:])
+    return old_sha, old_feed
+
+
+def check_ref(tag, sha, create=False):
+    ref = api('git/ref/tags/' + tag, optional=True)
+    if ref is None and create:
+        api('git/refs', 'POST', {'ref': 'refs/tags/' + tag, 'sha': sha})
+        ref = api('git/ref/tags/' + tag)
+    if ref:
+        require(ref['object'].get('type') == 'commit' and ref['object'].get('sha') == sha, '标签指向其他源码')
+    return ref
+
+
+def inventory(release, files, complete):
+    assets = release.get('assets')
+    require(isinstance(assets, list) and all(isinstance(asset, dict) for asset in assets), '发行资产清单格式不符')
+    seen = set()
+    for asset in assets:
+        name = asset.get('name')
+        require(name in files and name not in seen, '发行资产名称不匹配')
+        size, digest = files[name]
+        url = f'https://github.com/{REPO}/releases/download/{release["tag_name"]}/{name}'
+        require(asset.get('size') == size and asset.get('digest') == 'sha256:' + digest and
+                asset.get('state') == 'uploaded' and asset.get('browser_download_url') == url, '发行资产未通过回读')
+        seen.add(name)
+    require(not complete or seen == files.keys(), '发行缺少资产')
+    return seen
+
+
+def clear_interrupted_uploads(release, files):
+    # GitHub 在 502 或连接中断后可能保留空 starter；CLI 重传会因重名返回 422。
+    if not release['draft']:
+        return release
+    endpoint = 'releases/' + str(release['id'])
+    for entry in release['assets']:
+        if entry.get('state') != 'starter':
+            continue
+        fresh = api(endpoint)
+        require(fresh['draft'] is True and fresh['id'] == release['id'] and fresh['body'] == release['body'] and
+                fresh['tag_name'] == release['tag_name'], '草稿身份发生变化')
+        same = [a for a in fresh['assets'] if a.get('name') == entry.get('name')]
+        require(len(same) == 1 and entry['name'] in files and same[0] == entry and
+                type(entry.get('id')) is int and entry['id'] > 0 and entry.get('size') == 0 and not entry.get('digest'),
+                '未完成的上传不符合可恢复条件')
+        api('releases/assets/' + str(entry['id']), 'DELETE')
+        release = api(endpoint)
+    return release
+
+
+def accepted_metadata(directory, version, source):
+    acceptance = runpy.run_path(str(Path(__file__).with_name('macos-stable-acceptance.py')))
+    return acceptance['accepted_metadata'](directory, version, source)
+
+
+def verify_acceptance(record, version, source, dmg_sha):
+    require(isinstance(record, dict) and record.get('schema') == 'aegis-macos-stable-acceptance-v1' and
+            record.get('source') == source and record.get('version') == version and
+            record.get('dmgSha256') == dmg_sha and
+            all(isinstance(record.get(key), str) and re.fullmatch('[a-f0-9]{64}', record[key])
+                for key in ('dmgSha256', 'nativeSha256', 'smokeSha256')),
+            '正式验收资料缺失，或与源码、版本、磁盘映像摘要不符')
+
+
+def release_files(release, version, source):
+    prefix = 'GCSA Aegis macOS arm64\n\n'
+    body = release.get('body')
+    require(isinstance(body, str) and body.startswith(prefix), '缺少正式发行记录')
+    meta = json.loads(body[len(prefix):])
+    require(isinstance(meta, dict) and meta.get('source') == source, '已发布版本来源不一致')
+    filename = f'GCSA-aegis-{version}-mac-arm64.dmg'
+    files = meta.get('assets')
+    require(isinstance(files, dict) and set(files) == {'appcast.xml', filename}, '发行资产清单不完整')
+    for row in files.values():
+        require(isinstance(row, list) and len(row) == 2 and type(row[0]) is int and 0 < row[0] <= MAX_BYTES and
+                isinstance(row[1], str) and re.fullmatch('[a-f0-9]{64}', row[1]), '发行资产大小或摘要无效')
+    verify_acceptance(meta.get('acceptance'), version, source, files[filename][1])
+    return files
+
+
+def upload_files(version, sha, directory):
+    tag = 'v' + version
+    feed_file = directory / 'appcast.xml'
+    feed = feed_file.read_bytes()
+    actual, filename, size = parse_feed(feed)
+    dmg = directory / filename
+    require(actual == version and dmg.stat().st_size == size, '安装包与清单不匹配')
+    files = {file.name: [file.stat().st_size, digest_file(file)] for file in (dmg, feed_file)}
+    acceptance = accepted_metadata(directory, version, sha)
+    verify_acceptance(acceptance, version, sha, files[filename][1])
+    # 元数据在创建草稿时就绑定原始签名产物，失败重跑复用同一 Actions artifact。
+    body = 'GCSA Aegis macOS arm64\n\n' + json.dumps({'source': sha, 'assets': files, 'acceptance': acceptance}, sort_keys=True)
+    guard_versions(version)
+    check_ref(tag, sha, create=True)
+    release = tagged_release(tag)
+    if not release:
+        release = api('releases', 'POST', {'tag_name': tag, 'target_commitish': sha, 'name': 'GCSA Aegis ' + version,
+                      'body': body, 'draft': True, 'prerelease': False, 'make_latest': 'false'})
+    endpoint = 'releases/' + str(release['id'])
+    require(release['body'] == body and release['tag_name'] == tag and release['prerelease'] is False,
+            '发行已被其他产物占用；请重跑原工作流失败的发布任务')
+    release = clear_interrupted_uploads(release, files)
+    seen = inventory(release, files, not release['draft'])
+    if release['draft']:
+        for name in files.keys() - seen:
+            command('release', 'upload', tag, str(directory / name), '--repo', REPO)
+        release = api(endpoint)
+        require(release['draft'] and release['body'] == body, '签名发行草稿发生变化')
+        inventory(release, files, True)
+        guard_versions(version)
+        require(check_ref(tag, sha), '提交发行前源码标签消失')
+        api(endpoint, 'PATCH', {'draft': False, 'prerelease': False, 'make_latest': 'true'})
+    inventory(api(endpoint), files, True)
+
+
+def sync_published(version, sha):
+    tag = 'v' + version
+    require(check_ref(tag, sha), '缺少正式源码标签')
+    release = tagged_release(tag)
+    require(release and release['draft'] is False and release['prerelease'] is False and
+            release['tag_name'] == tag, '缺少正式发行')
+    files = release_files(release, version, sha)
+    inventory(release, files, True)
+    asset = next(a for a in release['assets'] if a['name'] == 'appcast.xml')
+    feed = command('api', '-H', 'Accept: application/octet-stream', f'repos/{REPO}/releases/assets/{asset["id"]}')
+    actual, filename, size = parse_feed(feed)
+    require(actual == version and size == files[filename][0] and hashlib.sha256(feed).hexdigest() == files['appcast.xml'][1],
+            '公开清单与发行资产不符')
+    old_sha, old_feed = guard_versions(version)
+    latest = api('releases/latest', optional=True)
+    if latest is None or latest['id'] != release['id']:
+        api('releases/' + str(release['id']), 'PATCH', {'make_latest': 'true'})
+    require(api('releases/latest')['id'] == release['id'], '旧版客户端的 latest 回读失败')
+    if old_feed != feed:
+        if old_feed is not None:
+            require(parse_feed(old_feed)[0] != version, '拒绝覆盖同版本但内容不同的更新清单')
+        if not api('git/ref/heads/' + BRANCH, optional=True):
+            api('git/refs', 'POST', {'ref': 'refs/heads/' + BRANCH, 'sha': sha})
+        payload = {'message': '发布 macOS ' + version, 'branch': BRANCH,
+                   'content': base64.b64encode(feed).decode()}
+        if old_sha:
+            payload['sha'] = old_sha
+        api('contents/appcast.xml', 'PUT', payload)
+    require(read_channel()[1] == feed, 'macOS 更新源回读失败')
+    return feed, files
+
+
+def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=time.sleep):
+    # 验证旧客户端和新版 Sparkle 的实际匿名入口；原始内容 CDN 可以短暂保留旧缓存。
+    feed_url = f'https://raw.githubusercontent.com/{REPO}/{BRANCH}/appcast.xml'
+    latest_url = f'https://api.github.com/repos/{REPO}/releases/latest'
+    version, _, _ = parse_feed(expected)
+    for attempt in range(16):
+        try:
+            with read(feed_url, timeout=20) as response:
+                body = response.read(65536)
+            with read(latest_url, timeout=20) as response:
+                latest = json.loads(response.read(2 * 1024 * 1024))
+            require(body == expected, '匿名渠道清单仍与签名副本不同')
+            require(isinstance(latest, dict) and latest.get('tag_name') == 'v' + version and
+                    latest.get('draft') is False and latest.get('prerelease') is False, '匿名 latest 版本不符')
+            # 与签名产物的完整清单对照。348 在下载前还要求安装包有精确的固定 URL。
+            inventory(latest, files, True)
+            return
+        except (OSError, ValueError) as error:
+            if attempt == 15:
+                raise ValueError('公开更新源仍未返回本次正式资产，请重试原发布任务') from error
+            pause(25)
+
+
+def original_source(version, head):
+    ref = api('git/ref/tags/v' + version, optional=True)
+    if ref is None:
+        return head
+    obj = ref.get('object', {})
+    source = obj.get('sha', '')
+    require(obj.get('type') == 'commit' and re.fullmatch('[0-9a-f]{40}', source), '正式源码标签异常')
+    if source == head:
+        return head
+    comparison = api(f'compare/{source}...{head}')
+    require(comparison.get('status') == 'ahead' and comparison.get('merge_base_commit', {}).get('sha') == source,
+            '原始发行提交不在当前主线')
+    path = 'apps/browser/overlay/chrome/browser/ui/webui/help/aegis_github_update.h'
+    header = base64.b64decode(api(f'contents/{path}?ref={source}')['content']).decode()
+    require(re.search(r'kProductVersion\[\] = "' + re.escape(version) + '";', header), '原始发行提交产品版本不匹配')
+    return source
+
+
+def reusable_artifact(source):
+    # 只复用同次 attempt 中通过原生测试和最终 DMG 启动验收的官方归档。
+    result = api(f'actions/workflows/macos-stable.yml/runs?branch=main&head_sha={source}&per_page=100')
+    for run in sorted(result['workflow_runs'], key=lambda row: row['id']):
+        if (run.get('head_sha') != source or run.get('head_branch') != 'main' or
+                run.get('path') != '.github/workflows/macos-stable.yml' or
+                run.get('event') not in ('push', 'workflow_dispatch') or
+                run.get('head_repository', {}).get('full_name') != REPO):
+            continue
+        run_id = run['id']
+        rows = api(f'actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
+        for artifact in rows:
+            name = re.fullmatch(f'macos-validated-stable-{run_id}-([1-9][0-9]*)', artifact.get('name', ''))
+            if not name or artifact.get('expired') is not False or not re.fullmatch(r'sha256:[a-f0-9]{64}', artifact.get('digest') or ''):
+                continue
+            attempt = int(name[1])
+            jobs = api(f'actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100')['jobs']
+            accepted = [j for j in jobs if j.get('name') == 'acceptance' and j.get('head_sha') == source and
+                        j.get('conclusion') == 'success' and j.get('labels') == ['macos-15']]
+            if len(accepted) == 1:
+                job = accepted[0]
+                # GitHub 的 artifact API 提供 run 身份和生成时间，核对同一次验收的执行窗口。
+                recorded = [artifact.get('created_at'), job.get('started_at'), job.get('completed_at')]
+                if all(isinstance(value, str) for value in recorded):
+                    created, start, end = [datetime.fromisoformat(value.replace('Z', '+00:00')) for value in recorded]
+                    if start <= created <= end:
+                        return run_id, artifact['id']
+    raise ValueError('已分配此版本但缺少可核实的原始验收资产，请重跑原工作流的失败作业')
+
+
+def plan_release(version, head):
+    source = original_source(version, head)
+    tag = 'v' + version
+    release = tagged_release(tag)
+    ref = check_ref(tag, source)
+    if release:
+        require(ref, '已有发行缺少源码标签')
+        files = release_files(release, version, source)
+        if not release['draft']:
+            inventory(release, files, True)
+            return {'mode': 'recover', 'source': source}
+    if ref:
+        run_id, artifact_id = reusable_artifact(source)
+        return {'mode': 'reuse', 'source': source, 'signed_run': run_id, 'signed_artifact': artifact_id}
+    return {'mode': 'build', 'source': source}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('operation', choices=['plan', 'publish', 'recover'])
+    parser.add_argument('--version', required=True)
+    parser.add_argument('--directory', type=Path)
+    parser.add_argument('--expected-source')
+    args = parser.parse_args()
+    version = args.version
+    require(version_parts(version) > (7, 5, 0, 348) and version_parts(version)[-1] > 348, '无法更新旧客户端')
+    sha = os.environ['GITHUB_SHA']
+    require(re.fullmatch('[0-9a-f]{40}', sha) and os.environ.get('GITHUB_REPOSITORY') == REPO and
+            os.environ.get('GITHUB_REF') == 'refs/heads/main' and os.environ.get('GITHUB_REF_PROTECTED') == 'true',
+            '稳定发布只允许受保护的上游 main')
+    guard_versions(version)
+    if args.operation == 'plan':
+        values = plan_release(version, sha)
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+            for key, value in values.items():
+                stream.write(f'{key}={value}\n')
+        return
+    sha = original_source(version, sha)
+    require(sha == args.expected_source, '计划后源码标签身份发生变化')
+    if args.operation == 'publish':
+        upload_files(version, sha, args.directory)
+    verify_public_channel(*sync_published(version, sha))
+
+
+if __name__ == '__main__':
+    main()

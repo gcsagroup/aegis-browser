@@ -1,0 +1,622 @@
+From 1224b7539ec9070208b9b9659af3f82a7822c8c3 Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Mon, 30 Nov 2026 14:15:39 +0800
+Subject: [PATCH] Enable process-owned signed macOS updates and About checks
+
+---
+ chrome/browser/BUILD.gn                       |   1 +
+ chrome/browser/chrome_browser_main_mac.mm     |   7 +
+ chrome/browser/mac/aegis_update/BUILD.gn      |   9 +
+ .../browser/mac/aegis_update/sparkle_status.h |  17 ++
+ .../mac/aegis_update/sparkle_updater.h        |  30 +++
+ .../mac/aegis_update/sparkle_updater.mm       | 216 ++++++++++++++++++
+ .../settings/about_page/about_page.html.ts    |   2 +
+ .../settings/about_page/about_page.ts         |   2 +-
+ .../about_page/about_page_browser_proxy.ts    |   6 +-
+ chrome/browser/ui/safety_hub/BUILD.gn         |   4 +
+ .../browser/ui/safety_hub/safety_hub_util.cc  |  14 +-
+ chrome/browser/ui/webui/help/BUILD.gn         |  10 +-
+ .../browser/ui/webui/help/version_updater.h   |   1 +
+ .../webui/help/version_updater_aegis_mac.mm   |  54 +++++
+ .../ui/webui/settings/about_handler.cc        |   3 +
+ .../data/webui/settings/about_page_test.ts    |   2 +-
+ .../settings/test_about_page_browser_proxy.ts |   4 +-
+ 17 files changed, 366 insertions(+), 16 deletions(-)
+ create mode 100644 chrome/browser/mac/aegis_update/BUILD.gn
+ create mode 100644 chrome/browser/mac/aegis_update/sparkle_status.h
+ create mode 100644 chrome/browser/mac/aegis_update/sparkle_updater.h
+ create mode 100644 chrome/browser/mac/aegis_update/sparkle_updater.mm
+ create mode 100644 chrome/browser/ui/webui/help/version_updater_aegis_mac.mm
+
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index be8972340554d207e9c6a0c99d1dbe20823a3936..bafdbd07e84df7c6c2eaab7b74ea92765165d30d 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1806,6 +1806,7 @@ source_set("core") {
+   }
+ 
+   if (is_mac) {
++    deps += [ "//chrome/browser/mac/aegis_update" ]
+     sources += [
+       "app_controller_mac.mm",
+       "browser_process_platform_part_mac.mm",
+diff --git a/chrome/browser/chrome_browser_main_mac.mm b/chrome/browser/chrome_browser_main_mac.mm
+index b269f1610a55d31aa58beab694fa7cbb214b58d1..d65027bcf75ea2bd81a2e274e3402ce1a3a0f6a1 100644
+--- a/chrome/browser/chrome_browser_main_mac.mm
++++ b/chrome/browser/chrome_browser_main_mac.mm
+@@ -28,6 +28,7 @@
+ #include "chrome/browser/buildflags.h"
+ #import "chrome/browser/chrome_browser_application_mac.h"
+ #include "chrome/browser/first_run/first_run.h"
++#import "chrome/browser/mac/aegis_update/sparkle_updater.h"
+ #include "chrome/browser/mac/install_from_dmg.h"
+ #include "chrome/browser/mac/metrics.h"
+ #include "chrome/browser/ui/cocoa/main_menu_builder.h"
+@@ -179,6 +180,12 @@ void ChromeBrowserMainPartsMac::PreProfileInit() {
+ void ChromeBrowserMainPartsMac::PostProfileInit(Profile* profile,
+                                                 bool is_initial_profile) {
+   ChromeBrowserMainPartsPosix::PostProfileInit(profile, is_initial_profile);
++#if !BUILDFLAG(GOOGLE_CHROME_BRANDING) && !BUILDFLAG(CHROME_FOR_TESTING)
++  if (is_initial_profile && !base::CommandLine::ForCurrentProcess()->HasSwitch(
++                                switches::kDisableBackgroundNetworking)) {
++    [AegisMacUpdater.shared start];
++  }
++#endif
+ }
+ 
+ void ChromeBrowserMainPartsMac::DidEndMainMessageLoop() {
+diff --git a/chrome/browser/mac/aegis_update/BUILD.gn b/chrome/browser/mac/aegis_update/BUILD.gn
+new file mode 100644
+index 0000000000000000000000000000000000000000..4ab54341ccd3bd4ef6253e0ecd605213ba991e1d
+--- /dev/null
++++ b/chrome/browser/mac/aegis_update/BUILD.gn
+@@ -0,0 +1,9 @@
++# Copyright 2026 GCSA
++source_set("aegis_update") {
++  sources = [
++    "sparkle_status.h",
++    "sparkle_updater.h",
++    "sparkle_updater.mm",
++  ]
++  frameworks = [ "Foundation.framework" ]
++}
+diff --git a/chrome/browser/mac/aegis_update/sparkle_status.h b/chrome/browser/mac/aegis_update/sparkle_status.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..29132f25777c9aaa08732326c6c68ed521cc1456
+--- /dev/null
++++ b/chrome/browser/mac/aegis_update/sparkle_status.h
+@@ -0,0 +1,17 @@
++// Copyright 2026 GCSA
++#ifndef CHROME_BROWSER_MAC_AEGIS_UPDATE_SPARKLE_STATUS_H_
++#define CHROME_BROWSER_MAC_AEGIS_UPDATE_SPARKLE_STATUS_H_
++
++#include <string>
++#include <string_view>
++
++namespace aegis {
++struct MacUpdateSummary {
++  std::string message;
++  bool current;
++};
++// 关于页与安全检查读取同一次检查结果。调用本函数不会触发网络请求。
++MacUpdateSummary GetMacUpdateSummary(std::string_view locale);
++}  // namespace aegis
++
++#endif  // CHROME_BROWSER_MAC_AEGIS_UPDATE_SPARKLE_STATUS_H_
+diff --git a/chrome/browser/mac/aegis_update/sparkle_updater.h b/chrome/browser/mac/aegis_update/sparkle_updater.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..34b167d886c4302661227545168f19e2e0ba7799
+--- /dev/null
++++ b/chrome/browser/mac/aegis_update/sparkle_updater.h
+@@ -0,0 +1,30 @@
++// Copyright 2026 GCSA
++#ifndef CHROME_BROWSER_MAC_AEGIS_UPDATE_SPARKLE_UPDATER_H_
++#define CHROME_BROWSER_MAC_AEGIS_UPDATE_SPARKLE_UPDATER_H_
++
++#import <Foundation/Foundation.h>
++
++FOUNDATION_EXPORT NSNotificationName const AegisMacUpdateChanged;
++
++typedef NS_ENUM(NSInteger, AegisMacUpdateState) {
++  AegisMacUpdateUnavailable,
++  AegisMacUpdateReadOnly,
++  AegisMacUpdateScheduled,
++  AegisMacUpdateChecking,
++  AegisMacUpdateCurrent,
++  AegisMacUpdateAvailable,
++  AegisMacUpdateDownloading,
++  AegisMacUpdateDownloaded,
++  AegisMacUpdateFailed,
++};
++
++// 整个浏览器共用一个实例，关闭关于页不会中断检查或安装。
++@interface AegisMacUpdater : NSObject
++@property(class, readonly) AegisMacUpdater* shared;
++@property(nonatomic, readonly) AegisMacUpdateState state;
++@property(nonatomic, readonly, copy) NSString* failure;
++- (void)start;
++- (void)checkFromUser;
++@end
++
++#endif  // CHROME_BROWSER_MAC_AEGIS_UPDATE_SPARKLE_UPDATER_H_
+diff --git a/chrome/browser/mac/aegis_update/sparkle_updater.mm b/chrome/browser/mac/aegis_update/sparkle_updater.mm
+new file mode 100644
+index 0000000000000000000000000000000000000000..dae5b3e1ab298f78ec9cad52825ab390ad392ac0
+--- /dev/null
++++ b/chrome/browser/mac/aegis_update/sparkle_updater.mm
+@@ -0,0 +1,216 @@
++// Copyright 2026 GCSA
++#import "chrome/browser/mac/aegis_update/sparkle_updater.h"
++
++#include "chrome/browser/mac/aegis_update/sparkle_status.h"
++
++NSNotificationName const AegisMacUpdateChanged = @"AegisMacUpdateChanged";
++
++// 框架随正式安装包签名并嵌入。开发构建可不携带框架，无需更改 Chromium 工具链。
++@protocol AegisSparkleEngine <NSObject>
++- (BOOL)startUpdater:(NSError* __autoreleasing*)error;
++@end
++
++@protocol AegisSparkleItem <NSObject>
++@property(nonatomic, readonly) NSString* displayVersionString;
++@end
++
++@protocol AegisSparkleController <NSObject>
++- (instancetype)initWithStartingUpdater:(BOOL)start
++                        updaterDelegate:(id)updaterDelegate
++                     userDriverDelegate:(id)userDriverDelegate;
++@property(nonatomic, readonly) id<AegisSparkleEngine> updater;
++- (void)checkForUpdates:(id)sender;
++@end
++
++@interface AegisMacUpdater ()
++@property(nonatomic) AegisMacUpdateState state;
++@property(nonatomic, copy) NSString* failure;
++@property(nonatomic, strong) id<AegisSparkleController> controller;
++@end
++
++@implementation AegisMacUpdater
++
++@synthesize state = _state;
++@synthesize failure = _failure;
++@synthesize controller = _controller;
++
+++ (AegisMacUpdater*)shared {
++  static AegisMacUpdater* instance;
++  static dispatch_once_t once;
++  dispatch_once(&once, ^{
++    instance = [[AegisMacUpdater alloc] init];
++  });
++  return instance;
++}
++
++- (void)setState:(AegisMacUpdateState)state {
++  _state = state;
++  [NSNotificationCenter.defaultCenter postNotificationName:AegisMacUpdateChanged
++                                                    object:self];
++}
++
++- (void)failed:(NSString*)reason {
++  self.failure = reason ?: @"";
++  self.state = AegisMacUpdateFailed;
++}
++
++- (void)start {
++  if (self.controller) {
++    return;
++  }
++  NSBundle* app = NSBundle.mainBundle;
++  if (![app objectForInfoDictionaryKey:@"SUPublicEDKey"]) {
++    self.state = AegisMacUpdateUnavailable;
++    return;
++  }
++  NSNumber* readOnly = nil;
++  [app.bundleURL getResourceValue:&readOnly
++                           forKey:NSURLVolumeIsReadOnlyKey
++                            error:nil];
++  if (readOnly.boolValue) {
++    self.state = AegisMacUpdateReadOnly;
++    return;
++  }
++  NSURL* url = [app.privateFrameworksURL
++      URLByAppendingPathComponent:@"Sparkle.framework"];
++  NSBundle* framework = [NSBundle bundleWithURL:url];
++  NSError* error = nil;
++  if (![framework loadAndReturnError:&error]) {
++    [self failed:error.localizedDescription];
++    return;
++  }
++  Class type = [framework classNamed:@"SPUStandardUpdaterController"];
++  id<AegisSparkleController> instance = [type alloc];
++  self.controller = [instance initWithStartingUpdater:NO
++                                      updaterDelegate:self
++                                   userDriverDelegate:self];
++  if (![self.controller.updater startUpdater:&error]) {
++    self.controller = nil;
++    [self failed:error.localizedDescription];
++    return;
++  }
++  self.state = AegisMacUpdateScheduled;
++}
++
++- (void)checkFromUser {
++  [self start];
++  [self.controller checkForUpdates:nil];
++}
++
++// 始终取已签名 App 的配置，忽略同名用户偏好中的地址。
++- (NSString*)feedURLStringForUpdater:(id)updater {
++  return [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"];
++}
++
++// Chromium 使用自己的短版本。原生更新窗口两侧都显示 Aegis 产品版本。
++- (id)standardUserDriverRequestsVersionDisplayer {
++  return self;
++}
++
++- (NSString*)formatBundleDisplayVersion:(NSString*)displayVersion
++                      withBundleVersion:(NSString*)bundleVersion
++                         matchingUpdate:(id)item {
++  return [NSBundle.mainBundle objectForInfoDictionaryKey:@"AegisProductVersion"]
++             ?: displayVersion;
++}
++
++- (NSString*)formatUpdateDisplayVersionFromUpdate:(id<AegisSparkleItem>)update
++                          andBundleDisplayVersion:(NSString* __autoreleasing*)current
++                                withBundleVersion:(NSString*)bundleVersion {
++  *current = [self formatBundleDisplayVersion:*current
++                            withBundleVersion:bundleVersion
++                               matchingUpdate:nil];
++  return update.displayVersionString;
++}
++
++// 这些回调由 Sparkle 2 在主线程上发送，安装与重启由其原生窗口管理。
++- (BOOL)updater:(id)updater
++    mayPerformUpdateCheck:(NSInteger)check
++                    error:(NSError**)error {
++  self.state = AegisMacUpdateChecking;
++  return YES;
++}
++
++- (void)updater:(id)updater didFindValidUpdate:(id)item {
++  self.state = AegisMacUpdateAvailable;
++}
++
++- (void)updaterDidNotFindUpdate:(id)updater error:(NSError*)error {
++  self.state = AegisMacUpdateCurrent;
++}
++
++- (void)updater:(id)updater
++    willDownloadUpdate:(id)item
++           withRequest:(NSMutableURLRequest*)request {
++  self.state = AegisMacUpdateDownloading;
++}
++
++- (void)updater:(id)updater didDownloadUpdate:(id)item {
++  self.state = AegisMacUpdateDownloaded;
++}
++
++- (void)updater:(id)updater didAbortWithError:(NSError*)error {
++  // Sparkle 的「无新版」和用户取消均属于正常终态。
++  if ([error.domain isEqualToString:@"SUSparkleErrorDomain"] &&
++      error.code == 1001) {
++    self.state = AegisMacUpdateCurrent;
++  } else if ([error.domain isEqualToString:@"SUSparkleErrorDomain"] &&
++             error.code == 4007) {
++    self.state = AegisMacUpdateScheduled;
++  } else {
++    [self failed:error.localizedDescription];
++  }
++}
++@end
++
++namespace {
++NSString* Message(AegisMacUpdater* updater, std::string_view locale) {
++  auto text = [&locale](NSString* english, NSString* chinese,
++                        NSString* traditional) {
++    return locale.starts_with("zh-TW") || locale.starts_with("zh-HK")
++               ? traditional
++           : locale.starts_with("zh") ? chinese
++                                      : english;
++  };
++  switch (updater.state) {
++    case AegisMacUpdateUnavailable:
++      return text(@"This build is not configured for automatic updates.",
++                  @"此构建未配置自动更新。", @"此組建未設定自動更新。");
++    case AegisMacUpdateReadOnly:
++      return text(@"Move the app to Applications and open it there to update.",
++                  @"请将浏览器拖入“应用程序”，再从那里打开以更新。",
++                  @"請將瀏覽器拖入「應用程式」，再從那裡打開以更新。");
++    case AegisMacUpdateScheduled:
++      return text(@"The browser checks for updates in the background.",
++                  @"浏览器会在后台检查更新。", @"瀏覽器會在背景檢查更新。");
++    case AegisMacUpdateChecking:
++      return text(@"Checking for updates…", @"正在检查更新…", @"正在檢查更新…");
++    case AegisMacUpdateCurrent:
++      return text(@"No update is available for this Mac.",
++                  @"暂时没有适合此 Mac 的更新。",
++                  @"目前沒有適合此 Mac 的更新。");
++    case AegisMacUpdateAvailable:
++      return text(@"A browser update is available.", @"有可用的浏览器更新。",
++                  @"有可用的瀏覽器更新。");
++    case AegisMacUpdateDownloading:
++      return text(@"Downloading the update…", @"正在下载更新…",
++                  @"正在下載更新…");
++    case AegisMacUpdateDownloaded:
++      return text(
++          @"Update downloaded. The updater will verify it before installation.",
++          @"更新已下载，安装前将验证签名。", @"更新已下載，安裝前將驗證簽章。");
++    case AegisMacUpdateFailed:
++      return [text(@"Update failed. ", @"更新失败。", @"更新失敗。")
++          stringByAppendingString:updater.failure ?: @""];
++  }
++}
++
++}  // namespace
++
++namespace aegis {
++MacUpdateSummary GetMacUpdateSummary(std::string_view locale) {
++  AegisMacUpdater* updater = AegisMacUpdater.shared;
++  return {Message(updater, locale).UTF8String,
++          updater.state == AegisMacUpdateCurrent};
++}
++}  // namespace aegis
+diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
+index 69f1ec35ea61e97cb8a1114c33de34f072e548ea..ea0823db6f563b7868a507ef728c7d32c99f1f17 100644
+--- a/chrome/browser/resources/settings/about_page/about_page.html.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
+@@ -78,10 +78,12 @@ export function getHtml(this: SettingsAboutPageElement) {
+ </if>
+       <div class="secondary">$i18n{aboutBrowserVersion}</div>
+ <if expr="not _google_chrome and not _is_chrome_for_testing and not is_chromeos">
++<if expr="not is_macosx">
+       <div class="secondary">$i18n{aegisUpdateHint}</div>
+       <div class="secondary" ?hidden="${!this.isAegisDownloadActive_()}">
+         $i18n{aegisDownloadPageHint}
+       </div>
++</if>
+       <div class="aegis-update-actions">
+       <cr-button id="aegisCheckUpdate" @click="${this.onAegisCheckUpdateClick_}"
+           ?disabled="${this.shouldShowThrobber_() || this.shouldShowAegisUpdate_()}">$i18n{aegisCheckUpdate}</cr-button>
+diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
+index a2ebc2f3bd8fcba3c481d2f6989b81f28ef2244f..dcf5b798fc23e7faba467e019b2349734e2d034e 100644
+--- a/chrome/browser/resources/settings/about_page/about_page.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.ts
+@@ -234,7 +234,7 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
+   }
+ 
+   protected onAegisCheckUpdateClick_() {
+-    this.aboutBrowserProxy_.refreshUpdateStatus();
++    this.aboutBrowserProxy_.refreshUpdateStatus(true);
+   }
+ 
+   protected onRelaunchClick_() {
+diff --git a/chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts b/chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
+index 1f9ef2349186371017067cf9730e7669ff3cf641..68ca0afcb6b96391fa90e51eab35832267139565 100644
+--- a/chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
++++ b/chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
+@@ -55,7 +55,7 @@ export interface AboutPageBrowserProxy {
+    * Request update status from the browser. It results in one or more
+    * 'update-status-changed' WebUI events.
+    */
+-  refreshUpdateStatus(): void;
++  refreshUpdateStatus(fromUser?: boolean): void;
+ 
+   /** Opens the help page. */
+   openHelpPage(): void;
+@@ -81,8 +81,8 @@ export class AboutPageBrowserProxyImpl implements AboutPageBrowserProxy {
+     chrome.send('aboutPageReady');
+   }
+ 
+-  refreshUpdateStatus() {
+-    chrome.send('refreshUpdateStatus');
++  refreshUpdateStatus(fromUser = false) {
++    chrome.send('refreshUpdateStatus', [fromUser]);
+   }
+ 
+   // <if expr="_google_chrome and is_macosx">
+diff --git a/chrome/browser/ui/safety_hub/BUILD.gn b/chrome/browser/ui/safety_hub/BUILD.gn
+index a4ef797202ca1ef2671660ef5161f80d73ed78a3..02dc22c94c2c4980ff9cfe48fa8449b8c13c0428 100644
+--- a/chrome/browser/ui/safety_hub/BUILD.gn
++++ b/chrome/browser/ui/safety_hub/BUILD.gn
+@@ -119,6 +119,10 @@ source_set("impl") {
+     "//services/metrics/public/cpp:ukm_builders",
+   ]
+ 
++  if (is_mac) {
++    deps += [ "//chrome/browser/mac/aegis_update" ]
++  }
++
+   if (!is_android && !is_chromeos) {
+     deps += [ "//chrome/browser/ui/webui/help:aegis_github_update" ]
+   }
+diff --git a/chrome/browser/ui/safety_hub/safety_hub_util.cc b/chrome/browser/ui/safety_hub/safety_hub_util.cc
+index d290404e19699ff91916a8089636f914d864eb77..a71e40ab52393c1446439689ef6a921f23b8888b 100644
+--- a/chrome/browser/ui/safety_hub/safety_hub_util.cc
++++ b/chrome/browser/ui/safety_hub/safety_hub_util.cc
+@@ -5,6 +5,9 @@
+ #include "chrome/browser/ui/safety_hub/safety_hub_util.h"
+ 
+ #include "build/branding_buildflags.h"
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/mac/aegis_update/sparkle_status.h"
++#endif
+ #include "chrome/browser/ui/safety_hub/safety_hub_constants.h"
+ #if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
+ #include "chrome/browser/ui/webui/help/aegis_github_update.h"
+@@ -131,8 +134,13 @@ base::DictValue GetVersionCardData() {
+   base::DictValue result;
+ #if !BUILDFLAG(GOOGLE_CHROME_BRANDING) && !BUILDFLAG(CHROME_FOR_TESTING) && \
+     !BUILDFLAG(IS_CHROMEOS)
+-  const auto& status = aegis::GetProductUpdateStatus();
+   const auto& locale = g_browser_process->GetApplicationLocale();
++#if BUILDFLAG(IS_MAC)
++  const auto summary = aegis::GetMacUpdateSummary(locale);
++  const std::string& message = summary.message;
++  const bool current = summary.current;
++#else
++  const auto& status = aegis::GetProductUpdateStatus();
+   std::string message = status.message;
+   if (status.state == aegis::GitHubUpdate::State::kUnchecked) {
+     message = locale.starts_with("zh-TW") || locale.starts_with("zh-HK")
+@@ -143,12 +151,14 @@ base::DictValue GetVersionCardData() {
+   if (status.state == aegis::GitHubUpdate::State::kDownloading) {
+     message += " " + base::NumberToString(status.progress) + "%";
+   }
++  const bool current = status.state == aegis::GitHubUpdate::State::kCurrent;
++#endif
+   result.Set(safety_hub::kCardHeaderKey, message);
+   result.Set(safety_hub::kCardSubheaderKey, aegis::kProductVersionLabel);
+   // 警告卡片的上游点击行为会重启浏览器，GCSA 未安装更新不可走该路径。
+   result.Set(
+       safety_hub::kCardStateKey,
+-      static_cast<int>(status.state == aegis::GitHubUpdate::State::kCurrent
++      static_cast<int>(current
+                            ? safety_hub::SafetyHubCardState::kSafe
+                            : safety_hub::SafetyHubCardState::kInfo));
+   return result;
+diff --git a/chrome/browser/ui/webui/help/BUILD.gn b/chrome/browser/ui/webui/help/BUILD.gn
+index 10265b2f4d242a986d81e4335633f538d93a47b0..e67cf75d4f8173ace6b1604410ddee5b2787f46d 100644
+--- a/chrome/browser/ui/webui/help/BUILD.gn
++++ b/chrome/browser/ui/webui/help/BUILD.gn
+@@ -57,16 +57,12 @@ source_set("help") {
+       ]
+       frameworks = [ "Foundation.framework" ]
+     } else {
+-      sources += [ "version_updater_basic.cc" ]
++      sources += [ "version_updater_aegis_mac.mm" ]
+       deps += [
+-        ":aegis_github_update",
+         "//chrome/browser:browser_process",
+-        "//chrome/common",
+-        "//content/public/browser",
+-        "//net",
+-        "//services/network/public/cpp",
+-        "//url",
++        "//chrome/browser/mac/aegis_update",
+       ]
++      frameworks = [ "Foundation.framework" ]
+     }
+   }
+ 
+diff --git a/chrome/browser/ui/webui/help/version_updater.h b/chrome/browser/ui/webui/help/version_updater.h
+index f4878215cabe7a95b82d49fe4313671a2b4baa84..9e675bd24032170c7e54843fc8d56cf38c0b40cd 100644
+--- a/chrome/browser/ui/webui/help/version_updater.h
++++ b/chrome/browser/ui/webui/help/version_updater.h
+@@ -88,6 +88,7 @@ class VersionUpdater {
+   virtual ~VersionUpdater() = default;
+   // 仅返回已经完成下载与校验的本地更新包，不接受前端传入路径。
+   virtual base::FilePath GetDownloadedUpdatePath() const;
++  virtual void CheckFromUser() {}
+ 
+   // Sub-classes must implement this method to create the respective
+   // specialization. |web_contents| may be null, in which case any required UX
+diff --git a/chrome/browser/ui/webui/help/version_updater_aegis_mac.mm b/chrome/browser/ui/webui/help/version_updater_aegis_mac.mm
+new file mode 100644
+index 0000000000000000000000000000000000000000..1de06983f969a667f4975c31847839b9acab8328
+--- /dev/null
++++ b/chrome/browser/ui/webui/help/version_updater_aegis_mac.mm
+@@ -0,0 +1,54 @@
++// Copyright 2026 GCSA
++#include "chrome/browser/ui/webui/help/version_updater.h"
++
++#import "chrome/browser/mac/aegis_update/sparkle_updater.h"
++
++#include "base/strings/escape.h"
++#include "base/strings/utf_string_conversions.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/mac/aegis_update/sparkle_status.h"
++
++namespace {
++class VersionUpdaterAegisMac : public VersionUpdater {
++ public:
++  VersionUpdaterAegisMac() {
++    observer_ = [NSNotificationCenter.defaultCenter
++        addObserverForName:AegisMacUpdateChanged
++                    object:AegisMacUpdater.shared
++                     queue:nil
++                usingBlock:^(NSNotification*) {
++                  Report();
++                }];
++  }
++  ~VersionUpdaterAegisMac() override {
++    [NSNotificationCenter.defaultCenter removeObserver:observer_];
++  }
++  void CheckFromUser() override { [AegisMacUpdater.shared checkFromUser]; }
++  void CheckForUpdate(StatusCallback callback, PromoteCallback) override {
++    callback_ = std::move(callback);
++    Report();
++  }
++  void PromoteUpdater() override {}
++
++ private:
++  void Report() {
++    if (!callback_)
++      return;
++    AegisMacUpdater* updater = AegisMacUpdater.shared;
++    Status status = updater.state == AegisMacUpdateFailed     ? FAILED
++                    : updater.state == AegisMacUpdateChecking ? CHECKING
++                                                              : DISABLED;
++    callback_.Run(status, 0, false, false, {}, 0,
++                  base::UTF8ToUTF16(base::EscapeForHTML(
++                      aegis::GetMacUpdateSummary(
++                          g_browser_process->GetApplicationLocale())
++                          .message)));
++  }
++  __strong id observer_;
++  StatusCallback callback_;
++};
++}  // namespace
++
++std::unique_ptr<VersionUpdater> VersionUpdater::Create(content::WebContents*) {
++  return std::make_unique<VersionUpdaterAegisMac>();
++}
+diff --git a/chrome/browser/ui/webui/settings/about_handler.cc b/chrome/browser/ui/webui/settings/about_handler.cc
+index a53cc1b31e3b2ed2f0f546e28e26947997d9afa4..c610fc6f2c6a3fd0d1a23f8c49a47f95e76bafc4 100644
+--- a/chrome/browser/ui/webui/settings/about_handler.cc
++++ b/chrome/browser/ui/webui/settings/about_handler.cc
+@@ -494,6 +494,9 @@ void AboutHandler::HandlePageReady(const base::ListValue& args) {
+ 
+ void AboutHandler::HandleRefreshUpdateStatus(const base::ListValue& args) {
+   AllowJavascript();
++  if (args.size() == 1 && args.front().GetIfBool().value_or(false)) {
++    version_updater_->CheckFromUser();
++  }
+   RefreshUpdateStatus();
+ }
+ 
+diff --git a/chrome/test/data/webui/settings/about_page_test.ts b/chrome/test/data/webui/settings/about_page_test.ts
+index 151c9573b1917441636a9ed8a9a40f0dcd916b9d..1f1551c35785f66ede70982b8961942e27c88134 100644
+--- a/chrome/test/data/webui/settings/about_page_test.ts
++++ b/chrome/test/data/webui/settings/about_page_test.ts
+@@ -191,7 +191,7 @@ suite('AllBuilds', function() {
+     await microtasksFinished();
+     aboutBrowserProxy.resetResolver('refreshUpdateStatus');
+     page.shadowRoot.querySelector<HTMLElement>('#aegisCheckUpdate')!.click();
+-    await aboutBrowserProxy.whenCalled('refreshUpdateStatus');
++    assertTrue(await aboutBrowserProxy.whenCalled('refreshUpdateStatus'));
+     assertEquals('https://github.com/gcsagroup/aegis-browser/releases',
+         page.shadowRoot.querySelector<HTMLAnchorElement>('#aegisReleases')!.href);
+   });
+diff --git a/chrome/test/data/webui/settings/test_about_page_browser_proxy.ts b/chrome/test/data/webui/settings/test_about_page_browser_proxy.ts
+index 89b2a7f5efe37a19b8bab197318eeb0492d8ff90..459fcec5067b6d6e01598cbd7a0dbb7edc128509 100644
+--- a/chrome/test/data/webui/settings/test_about_page_browser_proxy.ts
++++ b/chrome/test/data/webui/settings/test_about_page_browser_proxy.ts
+@@ -29,12 +29,12 @@ export class TestAboutPageBrowserProxy extends TestBrowserProxy implements
+     this.methodCalled('pageReady');
+   }
+ 
+-  refreshUpdateStatus() {
++  refreshUpdateStatus(fromUser = false) {
+     webUIListenerCallback('update-status-changed', {
+       progress: 1,
+       status: this.updateStatus_,
+     });
+-    this.methodCalled('refreshUpdateStatus');
++    this.methodCalled('refreshUpdateStatus', fromUser);
+   }
+ 
+   openFeedbackDialog() {
+-- 
+2.52.0
+
