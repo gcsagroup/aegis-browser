@@ -70,15 +70,11 @@ struct BrowserSettingsView: View {
                 Section("网络加速") {
                     if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
                         NavigationLink {
-                            if hostStores.automaticSelected {
-                                RegionalAccelerationSettingsView(tab: tab, openedFromRegion: true)
-                            } else {
-                                AccessRegionSettingsView(tab: tab)
-                            }
+                            AccessRegionSettingsView(tab: tab)
                         } label: {
                             LabeledContent("当前上网地区") {
-                                if let region = hostStores.websiteSelection?.region { Text(region.localizedTitle) }
-                                else { Text("未选择") }
+                                AccessRegionSummary(selection: hostStores.websiteSelection,
+                                                    state: hostStores.networkRegionState)
                             }
                         }
                         .accessibilityIdentifier("access-region-link")
@@ -196,7 +192,7 @@ private struct WebsiteAccelerationSettingsView: View {
                 } footer: {
                     if !hostStores.automaticSelected {
                         Text("默认使用原有连接。加载失败时可选择加速重试。")
-                    } else if hostStores.websiteSelection?.region == nil {
+                    } else if hostStores.websiteSelection?.needsManualRegion == true {
                         Text("请选择当前上网地区以应用地区规则。")
                     }
                     if !hostStores.offersLocationService {

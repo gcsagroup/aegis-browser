@@ -115,11 +115,13 @@ public protocol BrowserHostStoreCoordinating: AnyObject {
     func ordinaryHostStores() -> [WKWebsiteDataStore]
     func endPrivateSession(scopeID: String)
     func setGeoSiteForeground(window: UUID, eligible: Bool)
+    func foregroundNavigationChanged(tab: BrowserTab?)
 }
 
 public extension BrowserHostStoreCoordinating {
     func requiresLocationPrivacy(tab: BrowserTab, host: String) -> Bool { false }
     func setGeoSiteForeground(window: UUID, eligible: Bool) {}
+    func foregroundNavigationChanged(tab: BrowserTab?) {}
     func requiresProxy(tab: BrowserTab, url: URL) -> Bool { false }
     func requiresProxyPreparation(tab: BrowserTab, url: URL) -> Bool { false }
     func isMainFrameRouteIndeterminate(tab: BrowserTab, url: URL) -> Bool { false }
@@ -214,6 +216,10 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         return attempt.url
     }
     private var approvedMainFrameNavigationID: String?
+    /// The latest main-frame route target, including requests held before WebKit can send them.
+    public private(set) var mainFrameRouteTargetURL: URL?
+    @Published public private(set) var pausedRegionLookupURL: URL?
+    public var showsStopControl: Bool { isLoading || pausedRegionLookupURL != nil }
     /// The address the user is navigating or recovering, even when WebKit still
     /// displays an older document or its internal HTTPS warning page.
     public var addressBarURL: URL? {
@@ -380,6 +386,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     public private(set) var isDisposed = false
     private var closedPlaceholder: BrowserContentWebView?
     private var titleObservation: NSKeyValueObservation?
+    private var addressObservation: NSKeyValueObservation?
     /// 只有显式加载或访问当前页面时才创建 WebView；标签列表不得通过此属性读取状态。
     public var webView: WKWebView {
         if isDisposed {
@@ -419,6 +426,12 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             Task { @MainActor [weak self, weak view] in
                 guard let self, let view, view === self.loadedWebView else { return }
                 self.updateTitle(view.title, url: view.url)
+            }
+        }
+        addressObservation = view.observe(\.url, options: [.new]) { [weak self, weak view] _, _ in
+            Task { @MainActor [weak self, weak view] in
+                guard let self, let view else { return }
+                self.updateSameDocumentAddress(in: view)
             }
         }
         return view
@@ -485,6 +498,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     private var loadGeneration = UUID()
 
     var onNavigation: ((BrowserTab) -> Void)?
+    var onSameDocumentAddressChange: ((BrowserTab) -> Void)?
     var onNewWindow: ((WKWebViewConfiguration, URLRequest, Bool) -> BrowserNewWindowResult)?
     private(set) var javaScriptDialog: BrowserJavaScriptDialog?
     var inheritedHardenedSecurity = false
@@ -569,6 +583,8 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         loadingErrorAllowsProxyRetry = false
         proxyRecoveryCommitted = false
         lastMainFrameFailure = nil
+        mainFrameRouteTargetURL = nil
+        if pausedRegionLookupURL != nil { pausedRegionLookupURL = nil }
         navigationState.begin(url: url, method: method, unsafeReplay: hasReplayableBody, policyType: policyType)
     }
 
@@ -665,34 +681,49 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
 
     private func alignStore(for url: URL, previous: URL?, safeToReplay: Bool) -> Bool {
         guard !isDisposed else { return false }
-        guard !rejectIndeterminateRoute(url) else { return false }
+        guard !rejectIndeterminateRoute(url) else { return endUnsentLoad(keepingRouteHold: true) }
         let host = Self.routingHost(of: url)
         let previousHost = previous.flatMap(Self.routingHost)
         let hostChanged = previousHost != nil && host != nil && previousHost != host
         if !safeToReplay, hostCoordinator?.wouldSwitchStore(tab: self, url: url) == true {
             explainUnreplayableRequest()
-            return false
+            return endUnsentLoad()
         }
         if parentForProxyLanding(url) == nil {
             clearProxyLanding()
         }
         let routed = hostCoordinator?.dataStoreForMainFrame(tab: self, url: url)
-        guard !rejectUnavailableLanding(url, store: routed) else { return false }
+        guard !rejectUnavailableLanding(url, store: routed) else { return endUnsentLoad() }
         let desired = routed ?? originalWebsiteDataStore
         guard hostChanged || desired !== configuration.websiteDataStore else { return true }
         if !safeToReplay, desired !== configuration.websiteDataStore {
             explainUnreplayableRequest()
-            return false
+            return endUnsentLoad()
         }
         rebindWebsiteDataStore(desired, host: routed == nil ? nil : host)
         return true
     }
 
+    private func endUnsentLoad(keepingRouteHold: Bool = false) -> Bool {
+        invalidateDeferredDocumentLoad()
+        isLoading = false
+        if !keepingRouteHold { updateMainFrameRouteTarget(nil) }
+        return false
+    }
+
     private func rejectIndeterminateRoute(_ url: URL) -> Bool {
         guard hostCoordinator?.isMainFrameRouteIndeterminate(tab: self, url: url) == true else { return false }
+        updateMainFrameRouteTarget(url)
         loadingErrorAllowsProxyRetry = false
         loadingErrorPresentation = .resource("连接暂不可用")
         return true
+    }
+
+    private func updateMainFrameRouteTarget(_ url: URL?) {
+        // A terminal event can end an already-approved navigation with no held target.
+        guard url == nil || mainFrameRouteTargetURL != url else { return }
+        mainFrameRouteTargetURL = url
+        hostCoordinator?.foregroundNavigationChanged(tab: self)
     }
 
     func commitPreservingMethod(_ request: URLRequest, continuesAttempt: Bool = false) {
@@ -716,15 +747,12 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         } else {
             navigationState.continueLoad(url: url, method: method, unsafeReplay: unsafeReplay)
         }
+        updateMainFrameRouteTarget(url)
         deferredDocumentNavigationID = attempt.navigationID
         if deferUntilRoutePolicyLoads(request) { return }
         if hostCoordinator?.prepareProxyNavigation(tab: self, request: request) == true { return }
         guard alignStore(for: url, previous: requestedURL,
-                         safeToReplay: Self.canReplayForRoute(request) && !attempt.hasReplayableBody) else {
-            invalidateDeferredDocumentLoad()
-            isLoading = false
-            return
-        }
+                         safeToReplay: Self.canReplayForRoute(request) && !attempt.hasReplayableBody) else { return }
         isSuspended = false
         requestedURL = url
         isLoading = true
@@ -735,6 +763,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 retireUnboundAttempt(navigationID: attempt.navigationID)
                 isLoading = false
                 explainUnreplayableRequest()
+                updateMainFrameRouteTarget(nil)
                 return
             }
             resumeAfterContentRules(request)
@@ -892,6 +921,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 isLoading = false
                 loadingErrorAllowsProxyRetry = false
                 loadingErrorPresentation = .resource("网站连接方式已更改，请重新打开此页面。")
+                updateMainFrameRouteTarget(nil)
                 return
             }
         }
@@ -1029,6 +1059,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         lastMainFrameFailure = BrowserMainFrameFailure(failureID: UUID(), navigationID: attempt.navigationID,
             url: attempt.url, method: attempt.method)
         loadingErrorAllowsProxyRetry = true
+        updateMainFrameRouteTarget(nil)
     }
 
     /// Reuse the held request, including its headers, for the same navigation.
@@ -1058,9 +1089,12 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     }
 
     /// Cancel the load and keep the verified address available for editing the next route.
-    public func pauseAfterWebsiteRouteChange(detachStore: Bool, retireOriginalDocument: Bool = false) {
+    public func pauseAfterWebsiteRouteChange(detachStore: Bool, retireOriginalDocument: Bool = false,
+                                             keepRegionLookupTarget: Bool = false) {
         // Stop retains the address bar's snapshot of the verified site.
         let editableAddress = websiteRouteControlURL == nil ? nil : addressBarURL
+        let lookupTarget = keepRegionLookupTarget && !hasCommittedLocationProtection
+            ? mainFrameRouteTargetURL ?? activeMainFrameNavigationURL ?? liveCommittedDocumentURL : nil
         let keepsTerminalFailure = lastMainFrameFailure != nil && editableAddress != nil
         if !keepsTerminalFailure { stop() }
         if detachStore {
@@ -1074,6 +1108,10 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         // Bind the control to the paused tab state after Stop and any store teardown.
         // The old request and document identities stay retired.
         websiteRoutePause = (attempt.navigationID, navigationEpoch, editableAddress)
+        if let lookupTarget, Self.safeProxyURL(lookupTarget) {
+            // A network change can retire the document before its replacement lookup starts.
+            pausedRegionLookupURL = lookupTarget
+        }
         if !keepsTerminalFailure {
             loadingErrorPresentation = .resource("网站连接方式已更改，请重新打开此页面。")
         }
@@ -1158,6 +1196,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         }
         requestedURL = url
         isLoading = true
+        updateMainFrameRouteTarget(url)
         let navigationID = attempt.navigationID
         afterProxyHoldDocumentStops { [weak self] in
             guard let self, !self.isDisposed, self.attempt.navigationID == navigationID else { return }
@@ -1366,6 +1405,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         finishDocumentDisposalIfReady()
         hostCoordinator = nil
         onNavigation = nil
+        onSameDocumentAddressChange = nil
     }
 
     private var hasProxyBoundWebView: Bool {
@@ -1394,6 +1434,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         if !keepTerminalDelegate { loadedWebView?.uiDelegate = nil }
         loadedWebView?.removeFromSuperview()
         titleObservation = nil
+        addressObservation = nil
         loadedWebView = nil; pendingNavigation = nil
         isLoading = false; isSuspended = true
         canGoBack = false; canGoForward = false
@@ -1431,6 +1472,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             blockNavigation(decision)
             lastPolicyIntervention = decision
             isLoading = false
+            updateMainFrameRouteTarget(nil)
             return
         }
         if preferences.values.phishingProtection, decision.phishingScore >= 55, !hasTemporaryPermission(url) {
@@ -1442,14 +1484,11 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         requestedURL = url
         attempt.url = url
         attempt.method = "GET"
+        updateMainFrameRouteTarget(url)
         let request = URLRequest(url: url, timeoutInterval: 30)
         if deferUntilRoutePolicyLoads(request) { return }
         if hostCoordinator?.prepareProxyNavigation(tab: self, request: request) == true { return }
-        guard alignStore(for: url, previous: previous, safeToReplay: true) else {
-            invalidateDeferredDocumentLoad()
-            isLoading = false
-            return
-        }
+        guard alignStore(for: url, previous: previous, safeToReplay: true) else { return }
         if preservingScroll, hostCoordinator == nil, Self.safeProxyURL(url) {
             restoreNavigationAwaitingRoute = attempt.navigationID
         }
@@ -1475,6 +1514,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                     isLoading = false
                     loadingErrorAllowsProxyRetry = false
                     loadingErrorPresentation = .resource("跟踪保护初始化失败，请重试。")
+                    updateMainFrameRouteTarget(nil)
                 }
             }
         } else {
@@ -1526,6 +1566,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 self.isLoading = false
                 self.loadingErrorAllowsProxyRetry = false
                 self.loadingErrorPresentation = .resource("跟踪保护初始化失败，请重试。")
+                self.updateMainFrameRouteTarget(nil)
             }
         }
     }
@@ -1542,6 +1583,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         guard let item else { return }
         let view = webView
         beginUserNavigation(url: item.url, method: "GET", hasReplayableBody: true, policyType: .backForward)
+        updateMainFrameRouteTarget(item.url)
         historyNavigation = HistoryNavigation(view: view, source: view.backForwardList.currentItem,
                                               target: item, navigationID: attempt.navigationID)
         loadTask?.cancel()
@@ -1556,6 +1598,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         guard let navigation = view.go(to: item) else {
             retireUnboundAttempt(navigationID: navigationID)
             if navigationState.programmaticPolicyNavigationID == navigationID { navigationState.programmaticPolicyNavigationID = nil }
+            updateMainFrameRouteTarget(nil)
             return
         }
         guard attempt.navigationID == navigationID else { return }
@@ -1636,6 +1679,19 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         isLoading = false
         loadingErrorAllowsProxyRetry = false
         lastMainFrameFailure = nil
+        updateMainFrameRouteTarget(nil)
+    }
+
+    public func stopOrReload() {
+        if isLoading { stop() }
+        else if pausedRegionLookupURL != nil { clearPausedRegionLookup() }
+        else { reload() }
+    }
+
+    public func clearPausedRegionLookup() {
+        guard pausedRegionLookupURL != nil else { return }
+        pausedRegionLookupURL = nil
+        hostCoordinator?.foregroundNavigationChanged(tab: nil)
     }
 
     private func configureTrackingProtection(for url: URL) {
@@ -1867,6 +1923,12 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 || lastPolicyIntervention?.effectiveURL != requestURL.absoluteString {
                 lastPolicyIntervention = nil
             }
+            if isPageFragmentNavigation(navigationAction, in: webView, to: requestURL) {
+                // WebKit applies this fragment to the live document without a
+                // provisional load. Keep its request and route authorization.
+                finish(.allow)
+                return
+            }
             let method = navigationAction.request.httpMethod ?? "GET"
             // Server redirects update identity in `didReceiveServerRedirect`.
             // `.other` also covers script-driven jumps, which must mint a fresh attempt.
@@ -1881,6 +1943,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 policyType: navigationAction.navigationType
             )
             approvedMainFrameNavigationID = attempt.navigationID
+            mainFrameRouteTargetURL = nil
             hostCoordinator?.mainFrameRouteApproved(tab: self, url: requestURL, sequence: attempt.allowSequence)
             finish(.allow)
         case .blocked:
@@ -1921,6 +1984,22 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             finish(.cancel)
             issueDocumentLoad(cleanedRequest)
         }
+    }
+
+    private func isPageFragmentNavigation(_ action: WKNavigationAction, in view: WKWebView, to target: URL) -> Bool {
+        guard action.navigationType == .other || action.navigationType == .linkActivated,
+              action.sourceFrame.isMainFrame, (action.request.httpMethod ?? "GET") == "GET",
+              Self.canReplayForRoute(action.request), Self.safeProxyURL(target),
+              navigationState.programmaticPolicyNavigationID == nil, pendingAddressNavigation == nil,
+              let committed = liveCommittedRequest, isLatestAttempt(committed),
+              committedDocument?.epoch == navigationEpoch, let liveAddress = view.url,
+              let origin = BrowserPreferences.origin(committed.url), BrowserPreferences.origin(liveAddress) == origin,
+              var source = URLComponents(url: liveAddress, resolvingAgainstBaseURL: false),
+              var destination = URLComponents(url: target, resolvingAgainstBaseURL: false),
+              let fragment = destination.percentEncodedFragment, fragment != source.percentEncodedFragment else { return false }
+        source.fragment = nil
+        destination.fragment = nil
+        return source == destination
     }
 
     /// Link / form / history / script / `.other` activations mint a distinct attempt.
@@ -2094,6 +2173,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
             loadingErrorAllowsProxyRetry = false
             refreshState()
+            updateMainFrameRouteTarget(nil)
             return
         }
         let method = recorded.method.uppercased()
@@ -2122,6 +2202,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             && ["http", "https"].contains(scheme)
             && (method == "GET" || method == "HEAD")
             && !recorded.hasReplayableBody
+        updateMainFrameRouteTarget(nil)
         hostCoordinator?.mainFrameFailed(tab: self, failure: failure, error: nsError)
         refreshState()
     }
@@ -2132,6 +2213,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         if let pendingNavigation, navigation == nil || navigation !== pendingNavigation, isLoading {
             return
         }
+        defer { updateMainFrameRouteTarget(nil) }
         pendingNavigation = nil
         isLoading = false
         loadingErrorPresentation = .error(error)
@@ -2478,6 +2560,23 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         }
     }
 
+    private func updateSameDocumentAddress(in view: WKWebView) {
+        // WebKit can change the visible URL with the History API without a navigation
+        // callback. Keep the original document and route authorization intact.
+        guard view === loadedWebView, !isLoading, !view.isLoading, pendingAddressNavigation == nil,
+              loadingErrorPresentation == nil, lastMainFrameFailure == nil, protectionIncident == nil,
+              let committed = liveCommittedRequest, isLatestAttempt(committed),
+              let address = view.url, address != url, Self.safeProxyURL(address),
+              let origin = BrowserPreferences.origin(committed.url),
+              BrowserPreferences.origin(address) == origin else { return }
+        requestedURL = address
+        committedRequest?.url = address
+        url = address
+        canGoBack = view.canGoBack
+        canGoForward = view.canGoForward
+        onSameDocumentAddressChange?(self)
+    }
+
     private func refreshState() {
         updateTitle(webView.title, url: webView.url)
         url = webView.url
@@ -2502,6 +2601,12 @@ public final class BrowserSession: ObservableObject {
         sessions.compactMap(\.value).filter { !$0.isWindowClosed }
             .flatMap { $0.standardTabs + $0.privateTabs }
     }
+
+    public static func foregroundStandardTab(in window: UUID) -> BrowserTab? {
+        sessions.compactMap(\.value).first {
+            $0.standardProfileID == window && !$0.isWindowClosed && $0.windowInForeground && $0.profile == .standard
+        }?.activeTab
+    }
     @Published public private(set) var standardTabs: [BrowserTab] = []
     @Published public private(set) var privateTabs: [BrowserTab] = []
     /// Bumps when a private `WKWebsiteDataStore` is retired and waiting to be released.
@@ -2514,7 +2619,11 @@ public final class BrowserSession: ObservableObject {
     private var disposalWaiters: [(ids: Set<UUID>, finish: @MainActor () -> Void)] = []
     public private(set) var tabSelectionRevision: UInt64 = 0
     @Published public var activeTabID: UUID? {
-        didSet { if oldValue != activeTabID { tabSelectionRevision &+= 1 } }
+        didSet {
+            guard oldValue != activeTabID else { return }
+            tabSelectionRevision &+= 1
+            hostCoordinator?.foregroundNavigationChanged(tab: activeTab)
+        }
     }
     @Published public var profile: BrowserProfile = .standard {
         didSet { if oldValue != profile { publishGeoSiteForeground() } }
@@ -3089,6 +3198,10 @@ public final class BrowserSession: ObservableObject {
             if self.activeTabID == tab.id { self.refreshBookmarkState() }
             if !tab.profile.isPrivate { self.persistSession() }
         }
+        tab.onSameDocumentAddressChange = { [weak self] tab in
+            guard let self, self.activeTab === tab else { return }
+            self.refreshBookmarkState(for: tab.url)
+        }
         tab.onMarkdown = { [weak self, weak tab] document in
             guard let self, let tab, self.activeTabID == tab.id else { return }
             self.pendingMarkdown = document
@@ -3156,7 +3269,11 @@ public final class BrowserSession: ObservableObject {
 
     private func refreshBookmarkState() {
         updateActiveTab()
-        guard let url = activeTab?.url else {
+        refreshBookmarkState(for: activeTab?.url)
+    }
+
+    private func refreshBookmarkState(for url: URL?) {
+        guard let url else {
             bookmarkIsActive = false
             return
         }
