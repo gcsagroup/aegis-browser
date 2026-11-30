@@ -22,10 +22,17 @@ ROOT = Path(__file__).resolve().parents[2]
 REPOSITORY = 'gcsagroup/aegis-browser'
 NAMESPACE = 'http://www.andymatuschak.org/xml-namespaces/sparkle'
 ET.register_namespace('sparkle', NAMESPACE)
-SPARKLE = ROOT / 'apps/browser/scripts/macos_sparkle.py'
-spec = importlib.util.spec_from_file_location('macos_dmg', Path(__file__).with_name('macos-dmg.py'))
-packager = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(packager)
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+packager = load_module('macos_dmg', Path(__file__).with_name('macos-dmg.py'))
+sparkle = load_module('macos_sparkle', ROOT / 'apps/browser/scripts/macos_sparkle.py')
 
 
 def require(value, message):
@@ -154,7 +161,7 @@ def stage_package(inputs, output, distribution, public_key, version):
     require(not output.exists(), '正式输出目录已被占用')
     require(re.fullmatch('[A-Z0-9]{10}', os.environ['AEGIS_APPLE_TEAM_ID']), '缺少有效的 Apple Team ID')
     require(len(base64.b64decode(public_key, validate=True)) == 32, '无效的 Sparkle 公钥')
-    bundle = run('python3', SPARKLE, 'bundle-version', version)
+    bundle = sparkle.bundle_version(version)
     archive = check_inputs(inputs, version)
     output.mkdir(mode=0o700, parents=True)
     with tempfile.TemporaryDirectory(dir=output) as temporary:
@@ -165,8 +172,7 @@ def stage_package(inputs, output, distribution, public_key, version):
         run('ditto', '-x', '-k', archive, stage)
         require(plistlib.loads((staged / 'Contents/Info.plist').read_bytes()).get('AegisProductVersion') == version,
                 '包内产品版本不匹配')
-        run('python3', SPARKLE, 'embed', '--app', staged, '--distribution', distribution, '--public-key', public_key)
-        run('python3', SPARKLE, 'verify', '--app', staged, '--public-key', public_key)
+        sparkle.embed(staged, distribution, public_key, None)
         info = plistlib.loads((staged / 'Contents/Info.plist').read_bytes())
         require(info.get('CFBundleVersion') == bundle and info.get('SUPublicEDKey') == public_key and
                 info.get('SURequireSignedFeed') is True and info.get('SUVerifyUpdateBeforeExtraction') is True,
@@ -194,17 +200,21 @@ def stage_package(inputs, output, distribution, public_key, version):
 
 
 def seal(dmg, distribution, public_key, version, bundle):
-    private_key = (os.environ.pop('AEGIS_SPARKLE_PRIVATE_KEY') + '\n').encode()
-    signer = distribution / 'bin/sign_update'
-    signature = run(signer, '--ed-key-file', '-', '-p', dmg, input_data=private_key)
-    # 使用包内公钥独立验签，防止已轮换/错配的私钥悄悄封存安装包。
-    run('swift', Path(__file__).with_name('verify-sparkle-signature.swift'), dmg, public_key, signature)
     size = dmg.stat().st_size
     require(0 < size <= 2 * 1024**3, 'DMG 超出旧版更新器支持范围')
-    feed = dmg.parent / 'appcast.xml'
-    feed.write_bytes(appcast(version, bundle, dmg.name, size, signature))
-    run(signer, '--ed-key-file', '-', '-p', feed, input_data=private_key)
-    run(signer, '--ed-key-file', '-', '--verify', feed, input_data=private_key)
+    # 在读取签名种子之前验证工具真实内容，整个封存过程只调用这份固定、任务私有的副本。
+    with tempfile.TemporaryDirectory(prefix='seal-', dir=dmg.parent) as temporary:
+        scratch = Path(temporary)
+        signer = sparkle.copy_verified_signer(distribution, scratch)
+        private_key = (os.environ.pop('AEGIS_SPARKLE_PRIVATE_KEY') + '\n').encode()
+        signature = run(signer, '--ed-key-file', '-', '-p', dmg, input_data=private_key)
+        run('/usr/bin/swift', Path(__file__).with_name('verify-sparkle-signature.swift'), dmg, public_key, signature)
+        feed = scratch / 'appcast.xml'
+        feed.write_bytes(appcast(version, bundle, dmg.name, size, signature))
+        run(signer, '--ed-key-file', '-', '-p', feed, input_data=private_key)
+        run(signer, '--ed-key-file', '-', '--verify', feed, input_data=private_key)
+        os.replace(feed, dmg.parent / 'appcast.xml')
+
 
 
 if __name__ == '__main__':
@@ -226,4 +236,4 @@ if __name__ == '__main__':
         stage_package(args.inputs, args.directory, args.distribution, os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver)
     else:
         seal(args.directory / f'GCSA-aegis-{ver}-mac-arm64.dmg', args.distribution,
-             os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver, run('python3', SPARKLE, 'bundle-version', ver))
+             os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver, sparkle.bundle_version(ver))

@@ -8,7 +8,8 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
-import subprocess  # nosec B404 - 只以固定绝对路径和参数数组调用系统 curl、tar。
+# 只以固定绝对路径和参数数组调用系统 curl、tar。
+import subprocess  # nosec B404
 import tempfile
 from urllib.parse import urlsplit
 

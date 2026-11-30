@@ -295,6 +295,48 @@ class StableChannelTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '摘要'):
                     pkg.check_inputs(path, VERSION)
 
+    def test_replaced_signer_is_refused_before_the_key_is_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'bin').mkdir()
+            (root / 'bin/sign_update').write_bytes(b'changed')
+            image = root / DMG
+            image.write_bytes(b'unsigned-test-input')
+            with patch.dict(os.environ, clear=True), self.assertRaisesRegex(ValueError, '签名工具 SHA-256'):
+                pkg.seal(image, root, '', VERSION, pkg.sparkle.bundle_version(VERSION))
+            self.assertFalse((root / 'appcast.xml').exists())
+
+    @unittest.skipUnless(os.environ.get('AEGIS_SPARKLE_TEST_DISTRIBUTION'), '需要 macOS 和固定 Sparkle SDK')
+    def test_seal_real_dmg_and_appcast_with_ephemeral_key(self):
+        distribution = Path(os.environ['AEGIS_SPARKLE_TEST_DISTRIBUTION'])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            contents = root / 'contents'
+            contents.mkdir()
+            (contents / '说明.txt').write_text('用于验证真实 DMG 封存；使用一次性测试密钥。')
+            image = root / DMG
+            pkg.run('/usr/bin/hdiutil', 'create', '-quiet', '-srcfolder', contents, '-format', 'UDZO', image)
+            pkg.run('/usr/bin/hdiutil', 'verify', '-quiet', image)
+            key_script = b"""
+import CryptoKit
+import Foundation
+let key = Curve25519.Signing.PrivateKey()
+print(key.rawRepresentation.base64EncodedString())
+print(key.publicKey.rawRepresentation.base64EncodedString())
+"""
+            seed, public = pkg.run('/usr/bin/swift', '-', input_data=key_script).splitlines()
+            with patch.dict(os.environ, {'AEGIS_SPARKLE_PRIVATE_KEY': seed}):
+                pkg.seal(image, distribution, public, VERSION, pkg.sparkle.bundle_version(VERSION))
+                self.assertNotIn('AEGIS_SPARKLE_PRIVATE_KEY', os.environ)
+            feed = root / 'appcast.xml'
+            self.assertEqual(pub.parse_feed(feed.read_bytes()), (VERSION, DMG, image.stat().st_size))
+            # 对封存后的字节独立执行官方验签，随后修改 XML 必须被同一签名器拒绝。
+            signer = pkg.sparkle.copy_verified_signer(distribution, root)
+            pkg.run(signer, '--ed-key-file', '-', '--verify', feed, input_data=(seed + '\n').encode())
+            feed.write_bytes(feed.read_bytes().replace(VERSION.encode(), b'7.6.0.000'))
+            with self.assertRaises(ValueError):
+                pkg.run(signer, '--ed-key-file', '-', '--verify', feed, input_data=(seed + '\n').encode())
+
     def test_github_hosted_identity_is_limited_to_stable_main(self):
         env = {'GITHUB_ACTIONS': 'true', 'RUNNER_OS': 'macOS', 'RUNNER_ENVIRONMENT': 'github-hosted',
                'GITHUB_WORKFLOW_REF': 'gcsagroup/aegis-browser/.github/workflows/macos-stable.yml@refs/heads/main',

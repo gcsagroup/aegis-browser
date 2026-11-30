@@ -5,7 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import plistlib
-import subprocess  # nosec B404 - 仅运行固定系统工具、已核验的签名器和本测试编译的宿主。
+# 仅运行固定系统工具、已核验的签名器和本测试编译的宿主。
+import subprocess  # nosec B404
 import tempfile
 import threading
 import uuid
