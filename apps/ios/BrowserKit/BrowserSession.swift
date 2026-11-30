@@ -217,7 +217,9 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     }
     private var approvedMainFrameNavigationID: String?
     /// The latest main-frame route target, including requests held before WebKit can send them.
-    public private(set) var mainFrameRouteTargetURL: URL?
+    @Published public private(set) var mainFrameRouteTargetURL: URL?
+    public var showsStopControl: Bool { isLoading || hasPausedRegionLookup }
+    private var hasPausedRegionLookup: Bool { websiteRoutePause != nil && mainFrameRouteTargetURL != nil }
     /// The address the user is navigating or recovering, even when WebKit still
     /// displays an older document or its internal HTTPS warning page.
     public var addressBarURL: URL? {
@@ -1677,6 +1679,15 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         loadingErrorAllowsProxyRetry = false
         lastMainFrameFailure = nil
         updateMainFrameRouteTarget(nil)
+    }
+
+    public func stopOrReload() {
+        if showsStopControl { stop() }
+        else { reload() }
+    }
+
+    public func clearPausedRegionLookup() {
+        if hasPausedRegionLookup { updateMainFrameRouteTarget(nil) }
     }
 
     private func configureTrackingProtection(for url: URL) {
