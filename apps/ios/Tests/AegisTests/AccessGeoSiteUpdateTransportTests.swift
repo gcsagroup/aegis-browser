@@ -378,6 +378,28 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
         XCTAssertNil(reopened.ruleDownload?.checkpoint(now: install.now))
     }
 
+    func testImmediateRestartAfterCancelAndExpiredOfficialPreview() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init())
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        try await fixture.select("overseas", version: 1, reset: true)
+        try coordinator.requestOverseasPreview(for: tab)
+        coordinator.cancelOverseasPreview(for: tab)
+        try coordinator.requestOverseasPreview(for: tab)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.displayedRuleUpdateState == .updated }
+        XCTAssertNotNil(coordinator.overseasPreview)
+        install.advance(90 * 86_400)
+        XCTAssertNil(coordinator.overseasPreview)
+        XCTAssertEqual(coordinator.displayedRuleUpdateState, .idle)
+    }
+
     func testCancellingInterruptedManualUpdateDiscardsItsCheckpoint() async throws {
         let fixture = try GeoSiteHTTPSFixture()
         let install = GeoSiteTestInstall()

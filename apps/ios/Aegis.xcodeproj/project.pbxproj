@@ -414,6 +414,7 @@
 		BE5C75CE41EF475F6DD5E6A5 /* geosite.dat in Resources */ = {isa = PBXBuildFile; fileRef = 0B573B5F04627941E93531B9 /* geosite.dat */; };
 		12E677EB13BE096EC976AED4 /* AccessGeoSiteRemotePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B488D9A29BC4FC61090644 /* AccessGeoSiteRemotePolicy.swift */; };
 		4E754DC4A77FBD7F1E9C07A6 /* AccessGeoSiteRemotePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05DCB2246099F247A2E33916 /* AccessGeoSiteRemotePolicyTests.swift */; };
+		49152A76BFB38824BC0E8361 /* AccessNetworkRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10775016DE04A2FDAF2FA1A6 /* AccessNetworkRegion.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -984,6 +985,7 @@
 		0B573B5F04627941E93531B9 /* geosite.dat */ = {isa = PBXFileReference; path = geosite.dat; sourceTree = "<group>"; };
 		B3B488D9A29BC4FC61090644 /* AccessGeoSiteRemotePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessGeoSiteRemotePolicy.swift; sourceTree = "<group>"; };
 		05DCB2246099F247A2E33916 /* AccessGeoSiteRemotePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessGeoSiteRemotePolicyTests.swift; sourceTree = "<group>"; };
+		10775016DE04A2FDAF2FA1A6 /* AccessNetworkRegion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessNetworkRegion.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1560,6 +1562,7 @@
 				A2BEA4361879D2CEE0ED1B87 /* AccessDevAllowBlockSectionModel.swift */,
 				21DFE3B27F6365B330F0E739 /* AccessDevAllowBlockSectionView.swift */,
 				884B39628C0654FC1D223CF0 /* AccessGeoSiteCache.swift */,
+				10775016DE04A2FDAF2FA1A6 /* AccessNetworkRegion.swift */,
 				0E73AA0415908BA35EBC4068 /* AccessOverseasCacheSnapshot.swift */,
 				DAE0CA05715F3CBE5D0B9326 /* AccessGeoSiteUpdateTransport.swift */,
 				B3B488D9A29BC4FC61090644 /* AccessGeoSiteRemotePolicy.swift */,
@@ -2361,6 +2364,7 @@
 				D2A8C3B83A86549918A5C5D4 /* AccessDevAllowBlockSectionModel.swift in Sources */,
 				5F330B083DC9F2371801C627 /* AccessDevAllowBlockSectionView.swift in Sources */,
 				CF40698120DE47BCA6C9C7C3 /* AccessGeoSiteCache.swift in Sources */,
+				49152A76BFB38824BC0E8361 /* AccessNetworkRegion.swift in Sources */,
 				503DF5E6426186EEF75FCB2C /* AccessOverseasCacheSnapshot.swift in Sources */,
 				1E28A7D21BD347D1E4758CD4 /* AccessGeoSiteUpdateTransport.swift in Sources */,
 				12E677EB13BE096EC976AED4 /* AccessGeoSiteRemotePolicy.swift in Sources */,

@@ -261,6 +261,8 @@ final class AccessGeoSiteCache {
         case mainland, outsideMainland
     }
 
+    enum RegionSource: String, Codable, Sendable { case manual, automatic }
+
     struct Selection: Codable, Equatable, Sendable {
         var mode: AccessWebsiteAccelerationMode = .manual
         var categories: Set<AccessGeoSiteCategory> = [.debian]
@@ -268,20 +270,28 @@ final class AccessGeoSiteCache {
         // Missing on old ledgers. Keep both independent grants until the owner applies a region.
         var automaticScope: AccessOverseasSelection.Mode?
         var mainlandEnabled: Bool?
+        // Absent on v1 ledgers.
+        var regionSource: RegionSource?
+        var usesAutomaticRegion: Bool { regionSource == .automatic }
+        var needsManualRegion: Bool { !usesAutomaticRegion && region == nil }
+
+        func hasUnknownRegion(automaticRegion: Region?) -> Bool {
+            mode == .smart && automaticScope != nil && (usesAutomaticRegion ? automaticRegion : region) == nil
+        }
 
         var isValid: Bool {
-            if automaticScope == nil { return region == nil && mainlandEnabled == nil }
-            return mode == .manual || region != nil
+            if automaticScope == nil { return mainlandEnabled == nil && (regionSource != nil || region == nil) }
+            return regionSource != nil || mode == .manual || region != nil
         }
 
         static let mainlandCategories: Set<AccessGeoSiteCategory> = [.douban, .meituan]
 
-        var activeCategories: Set<AccessGeoSiteCategory> {
+        func activeCategories(automaticRegion: Region?) -> Set<AccessGeoSiteCategory> {
             guard mode == .smart else { return [] }
             guard automaticScope != nil else { return categories }
             // Debian is an undirected legacy choice, never a new regional default.
             let legacy = categories.intersection([.debian])
-            guard region == .outsideMainland else { return legacy }
+            guard (usesAutomaticRegion ? automaticRegion : region) == .outsideMainland else { return legacy }
             return selectedMainlandCategories.union(legacy)
         }
 
@@ -296,8 +306,16 @@ final class AccessGeoSiteCache {
             return automaticScope == .all ? Self.mainlandCategories : categories.intersection(Self.mainlandCategories)
         }
 
-        var usesOverseasRules: Bool {
-            automaticScope == nil || (mode == .smart && region == .mainland)
+        var usesOverseasRules: Bool { usesOverseasRules(automaticRegion: nil) }
+
+        func usesOverseasRules(automaticRegion: Region?) -> Bool {
+            automaticScope == nil || (mode == .smart && (usesAutomaticRegion ? automaticRegion : region) == .mainland)
+        }
+
+        var configuredCategories: Set<AccessGeoSiteCategory> {
+            guard mode == .smart else { return [] }
+            if automaticScope == nil { return categories }
+            return selectedMainlandCategories.union(categories.intersection([.debian]))
         }
     }
 
@@ -449,16 +467,21 @@ final class AccessGeoSiteCache {
         var overseas = OverseasView()
         var refreshDays = 3
 
-        func match(_ url: URL) -> Match {
+        func match(_ url: URL, automaticRegion: Region? = nil) -> Match {
             guard let host = AccessWebsiteRoutePolicy.websiteHost(url)?.rawValue else { return .original }
             guard let selection, status != .unsaved else { return .indeterminate }
-            guard !selection.activeCategories.isEmpty else { return .original }
+            let region = status == .ready ? automaticRegion : nil
+            let active = selection.activeCategories(automaticRegion: region)
+            // Unknown region excludes new regional proxy grants, but still
+            // enforces holds from any saved, potentially applicable scope.
+            let categories = selection.hasUnknownRegion(automaticRegion: region) ? selection.configuredCategories : active
+            guard !categories.isEmpty else { return .original }
             guard status == .ready else { return .indeterminate }
             var unresolved = false
-            for category in selection.activeCategories {
+            for category in categories {
                 switch groups[category] {
                 case .available(let group, _):
-                    if group.rules.contains(where: { $0.matches(host) }) { return .managed }
+                    if active.contains(category), group.rules.contains(where: { $0.matches(host) }) { return .managed }
                 case .expired(let group, _):
                     if group?.rules.contains(where: { $0.matches(host) }) != false { unresolved = true }
                 case .withdrawn:
@@ -468,6 +491,17 @@ final class AccessGeoSiteCache {
                 }
             }
             return unresolved ? .indeterminate : .original
+        }
+
+        func overseasRoute(_ url: URL, automaticRegion: Region?) -> (match: Match, grant: OverseasView.Grant?) {
+            let region = status == .ready ? automaticRegion : nil
+            if selection?.usesOverseasRules(automaticRegion: region) != false {
+                return overseas.route(for: url)
+            }
+            if selection?.hasUnknownRegion(automaticRegion: region) == true, overseas.match(url) == .indeterminate {
+                return (.indeterminate, nil)
+            }
+            return (.original, nil)
         }
     }
 
@@ -486,7 +520,7 @@ final class AccessGeoSiteCache {
     }
 
     private struct Ledger: Codable, Equatable, Sendable {
-        let schema: Int
+        var schema: Int
         let owner: UUID
         var selection: Selection
         var clockFloor: Date
@@ -512,9 +546,15 @@ final class AccessGeoSiteCache {
         static func initial(selection: Selection, time: Date, usesLegacyBundledConsent: Bool) -> Self {
             let groups = usesLegacyBundledConsent
                 ? AccessGeoSiteCatalogue.originalConsentGroups : AccessGeoSiteCatalogue.bundled.groups
-            return Self(schema: 1, owner: UUID(), selection: selection, clockFloor: time,
+            return Self(schema: selection.regionSource == nil ? 1 : 2, owner: UUID(), selection: selection, clockFloor: time,
                  decisions: Dictionary(uniqueKeysWithValues: AccessGeoSiteCategory.allCases.map { ($0.rawValue, .bundled) }),
                  bundledConsent: Dictionary(uniqueKeysWithValues: groups.map { ($0.key.rawValue, $0.value) }))
+        }
+
+        mutating func setSelection(_ choice: Selection) {
+            selection = choice
+            if choice.regionSource != nil { schema = 2 }
+            if schema == 2, selection.regionSource == nil { selection.regionSource = .manual }
         }
 
         var files: Set<String> {
@@ -605,8 +645,10 @@ final class AccessGeoSiteCache {
     private var expiryTask: Task<Void, Never>?
     private(set) var view = View(status: .loading, selection: nil, groups: [:])
     var onChange: (@MainActor (View) -> Void)?
+    var automaticRegion: Region?
 
     var status: Status { view.status }
+    var runtimeStatus: Status { statusConsideringRollback(readClock().rollback) }
     var selection: Selection? { view.selection }
     var highWater: AccessGeoSiteAdmission.Receipt? { current?.ledger.highWater }
     var activeFileSHA256: String? { current?.ledger.activeFile }
@@ -620,7 +662,7 @@ final class AccessGeoSiteCache {
         if let checkedAt = refresh.checkedAt ?? (legacySuccess ? refresh.lastRequest : nil) {
             let policy = refreshPolicy(current.ledger, at: effectiveTime)
             let versions = current.ledger.selection.mode == .smart
-                ? current.ledger.selection.activeCategories.compactMap { current.ledger.decisions[$0.rawValue]?.version } : []
+                ? current.ledger.selection.configuredCategories.compactMap { current.ledger.decisions[$0.rawValue]?.version } : []
             let rules = current.ledger.remotePolicy?.rules
             var expiries = versions.filter { rules?.blocks($0.release.tag) != true }.map(\.expiry)
             if current.ledger.overseasSelection?.enabled == true, let active = current.overseasActive,
@@ -645,9 +687,10 @@ final class AccessGeoSiteCache {
     }
 
     private var wantsAutomaticOverseasRules: Bool {
-        guard current?.ledger.selection.usesOverseasRules == true,
-              let selection = current?.ledger.overseasSelection, selection.enabled else { return false }
-        return selection.mode == .all || !selection.categories.isEmpty
+        guard let website = current?.ledger.selection,
+              website.usesOverseasRules || (website.usesAutomaticRegion && website.mode == .smart)
+        else { return false }
+        return current?.ledger.overseasSelection?.hasEnabledScope == true
     }
 
     init(storage: AccessGeoSiteStorage, time: TimeSource = TimeSource(), useProductBaseline: Bool = false) {
@@ -715,7 +758,7 @@ final class AccessGeoSiteCache {
         guard selection.isValid, var next = current else { throw Failure.unavailable }
         guard selectionUnsaved || selection != next.ledger.selection || overseas != next.ledger.overseasSelection else { return }
         let clock = readClock()
-        next.ledger.selection = selection
+        next.ledger.setSelection(selection)
         next.ledger.overseasSelection = overseas
         markTime(clock.date, in: &next.ledger)
         do {
@@ -732,7 +775,9 @@ final class AccessGeoSiteCache {
 
     var hasAutomaticRefreshDemand: Bool {
         guard let selection = current?.ledger.selection else { return false }
-        return (selection.mode == .smart && !selection.activeCategories.isEmpty) || wantsAutomaticOverseasRules
+        let categories = selection.usesAutomaticRegion
+            ? selection.configuredCategories : selection.activeCategories(automaticRegion: nil)
+        return !categories.isEmpty || wantsAutomaticOverseasRules
     }
 
     var ruleDownload: AccessGeoSiteDownload? {
@@ -789,11 +834,11 @@ final class AccessGeoSiteCache {
         try commit(next, status: .ready, at: clock.date, invalidate: changed)
     }
 
-    func requestOverseasPreview(resuming: Bool = false) throws {
+    func requestOverseasPreview(resuming: Bool = false, replacingRefresh: Bool = false) throws {
         guard let snapshot = current, status == .ready, !selectionUnsaved, !readClock().rollback
         else { throw Failure.ineligible }
         guard snapshot.ledger.remotePolicy?.rules.overseasPaused != true else { throw Failure.ineligible }
-        guard overseasFlight == nil,
+        guard overseasFlight == nil || replacingRefresh,
               resuming || offeredOverseas(snapshot, at: readClock().date)?.reference == nil else { return }
         let wasRequested = requestedOverseasPreview
         requestedOverseasPreview = true
@@ -973,7 +1018,7 @@ final class AccessGeoSiteCache {
         next.overseasActive = approved
         next.ledger.overseasActive = reference
         next.ledger.overseasApprovedFromBundle = confirmation.bundled ? true : nil
-        if let website { next.ledger.selection = website }
+        if let website { next.ledger.setSelection(website) }
         next.ledger.overseasSelection = confirmation.selection
         next.ledger.overseasExpansionPending = false
         next.ledger.overseasIntersectionUnavailable = false
@@ -994,7 +1039,7 @@ final class AccessGeoSiteCache {
         var ownedFlight: UUID?
         defer { endOverseasRefresh(ownedFlight) }
         selection.enabled = false
-        if let website { next.ledger.selection = website }
+        if let website { next.ledger.setSelection(website) }
         next.ledger.overseasSelection = choice ?? selection
         next.ledger.overseasIntersectionUnavailable = false
         requestedOverseasPreview = false
@@ -1229,7 +1274,7 @@ final class AccessGeoSiteCache {
 
     func proposal(for category: AccessGeoSiteCategory) -> Proposal? {
         guard let current, current.ledger.selection.mode == .smart, let context = updateContext(),
-              current.ledger.selection.activeCategories.contains(category) else { return nil }
+              current.ledger.selection.configuredCategories.contains(category) else { return nil }
         let now = readClock().date
         let old = Self.scope(category, in: current, at: now)
         guard let staged = Self.stagedScope(category, in: current, over: old, at: now),
@@ -1335,7 +1380,7 @@ final class AccessGeoSiteCache {
         let now = readClock().date
         guard (try? receipt.expiry(at: now)) != nil else { return false }
         // Manual mode keeps domestic categories but neither routes nor refreshes them.
-        let domestic = snapshot.ledger.selection.activeCategories
+        let domestic = snapshot.ledger.selection.configuredCategories
         let selected = domestic.map { Self.scope($0, in: snapshot, at: now) }
         // An enabled, unexpired overseas snapshot proves the stored release too,
         // including when every domestic category is bundled or awaiting approval.
@@ -1351,14 +1396,17 @@ final class AccessGeoSiteCache {
             }
     }
 
-    func match(_ url: URL) -> Match { runtimeView().match(url) }
+    func match(_ url: URL) -> Match { runtimeView().match(url, automaticRegion: automaticRegion) }
 
     /// Checks expiry and rollback on the send path, including before the next
     /// foreground or timer checkpoint has persisted the time observation.
     func runtimeView() -> View {
         let clock = readClock()
-        let status: Status = status == .ready && clock.rollback ? .clockRollback : self.status
-        return makeView(status, at: clock.date, includeStaged: false)
+        return makeView(statusConsideringRollback(clock.rollback), at: clock.date, includeStaged: false)
+    }
+
+    private func statusConsideringRollback(_ rollback: Bool) -> Status {
+        status == .ready && rollback ? .clockRollback : status
     }
 
     private func publish(_ snapshot: Snapshot, context: Context, expiresAt: Date, suffixSHA: String,
@@ -1718,7 +1766,8 @@ final class AccessGeoSiteCache {
 
     private nonisolated static func validRecord(_ record: Ledger) -> Bool {
         let categories = Set(AccessGeoSiteCategory.allCases.map(\.rawValue))
-        guard record.schema == 1, record.selection.isValid, Set(record.decisions.keys) == categories,
+        guard record.schema == (record.selection.regionSource == nil ? 1 : 2),
+              record.selection.isValid, Set(record.decisions.keys) == categories,
               record.clockFloor.timeIntervalSinceReferenceDate.isFinite,
               validRefreshState(record.refresh),
               record.remotePolicy.map({ $0.rules.valid && AccessGeoSiteAdmission.isSHA256($0.digest) }) != false,

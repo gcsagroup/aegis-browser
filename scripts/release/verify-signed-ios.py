@@ -133,6 +133,21 @@ def validate_central_entitlements(signed, requested, identifier, team, profile_e
             raise ValueError('Keychain access group absent from profile: ' + identifier)
 
 
+def require_safe_ipa(archive):
+    infos = archive.infolist()
+    names = [i.filename for i in infos]
+    if len(set(names)) != len(names):
+        raise ValueError("Duplicate archive member")
+    if len(infos) > 20000 or sum(i.file_size for i in infos) > 512 * 1024 * 1024:
+        raise ValueError("Archive exceeds verification size bounds")
+    for item in infos:
+        path = Path(item.filename)
+        if path.is_absolute() or ".." in path.parts or "\\" in item.filename:
+            raise ValueError("Unsafe archive path")
+        if stat.S_ISLNK(item.external_attr >> 16):
+            raise ValueError("Archive symlink is not accepted")
+
+
 def verify(ipa, version, build, profile, team, certificate_sha1, profiles, source_root, *,
            cloud_poc=False, private_beta=False, strict_entitlements=False, private_alpha_directory=None, external_beta=False):
     if external_beta and (profile != 'beta' or cloud_poc or private_beta or private_alpha_directory is not None):
@@ -147,18 +162,7 @@ def verify(ipa, version, build, profile, team, certificate_sha1, profiles, sourc
     if not cloud_poc and sorted(profiles) != sorted(TARGETS):
         raise ValueError("Expected App Store profile names for all three targets")
     with zipfile.ZipFile(ipa) as archive:
-        infos = archive.infolist()
-        names = [i.filename for i in infos]
-        if len(set(names)) != len(names):
-            raise ValueError("Duplicate archive member")
-        if len(infos) > 20000 or sum(i.file_size for i in infos) > 512 * 1024 * 1024:
-            raise ValueError("Archive exceeds verification size bounds")
-        for item in infos:
-            path = Path(item.filename)
-            if path.is_absolute() or ".." in path.parts or "\\" in item.filename:
-                raise ValueError("Unsafe archive path")
-            if stat.S_ISLNK(item.external_attr >> 16):
-                raise ValueError("Archive symlink is not accepted")
+        require_safe_ipa(archive)
         spec = importlib.util.spec_from_file_location("aegis_ipa_structure", Path(__file__).with_name("verify-ipa.py"))
         structure = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(structure)

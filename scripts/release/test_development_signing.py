@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -354,6 +355,28 @@ class DevelopmentSigningTests(unittest.TestCase):
         (archive / 'Products/Applications/Aegis.app/embedded.mobileprovision').write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError, 'configured Development profile'):
             signing.verify_archive(archive, evidence, self.native_extract)
+
+    def test_verification_checks_signed_entitlements_for_each_target(self):
+        _, evidence = self.resolve()
+        archive = self.archive_fixture()
+        team = 'ABCDEFGHIJ'
+        missing_group = False
+
+        def native_run(*args):
+            if args[2] != '--entitlements':
+                return self.native_extract(*args)
+            identifier = next(name for name, (_, relative) in signing.TARGETS.items()
+                              if str(archive / 'Products/Applications/Aegis.app' / relative) == args[-1])
+            entitlements = {'application-identifier': team + '.' + identifier,
+                            'com.apple.developer.team-identifier': team, 'get-task-allow': True}
+            if not identifier.endswith('.safari') and not (missing_group and identifier.endswith('.share')):
+                entitlements['com.apple.security.application-groups'] = signing.GROUPS
+            return plistlib.dumps(entitlements)
+
+        signing.verify_archive(archive, evidence, native_run, team=team)
+        missing_group = True
+        with self.assertRaisesRegex(ValueError, 'entitlements differ: com.gcsa.aegis.share'):
+            signing.verify_archive(archive, evidence, native_run, team=team)
 
     def test_transfer_cannot_drop_signing_evidence_or_inject_profile_paths(self):
         _, evidence = self.resolve()

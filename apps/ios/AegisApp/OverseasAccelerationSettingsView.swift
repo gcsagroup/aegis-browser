@@ -11,6 +11,31 @@ extension AccessGeoSiteCache.Region {
     }
 }
 
+struct AccessRegionSummary: View {
+    let selection: AccessGeoSiteCache.Selection?
+    let state: AccessNetworkRegionResolver.State
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(selection?.usesAutomaticRegion == true ? "自动" : "手动")
+            if selection?.usesAutomaticRegion == true {
+                switch state {
+                case .idle: Text("尚未判断")
+                case .checking: Text("正在判断")
+                case .resolved(let region): Text(region.localizedTitle)
+                case .unavailable: Text("无法判断地区")
+                }
+            } else if let region = selection?.region {
+                Text(region.localizedTitle)
+            } else {
+                Text("未选择")
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("access-region-status")
+    }
+}
+
 private struct AccessRegionChoices: View {
     let selected: AccessGeoSiteCache.Region?
     let choose: (AccessGeoSiteCache.Region) -> Void
@@ -43,19 +68,47 @@ struct AccessRegionSettingsView: View {
         Form {
             if browser.activeTab === tab, let selection = hostStores.websiteSelection {
                 Section {
-                    AccessRegionChoices(selected: selection.region) { region in
-                        do {
-                            try hostStores.chooseRegion(region, for: tab)
-                            saveFailed = false
-                        } catch { saveFailed = true }
+                    Picker("当前上网地区", selection: Binding(
+                        get: { selection.regionSource ?? .manual },
+                        set: { source in save { try hostStores.selectRegionSource(source, for: tab) } }
+                    )) {
+                        Text("手动").tag(AccessGeoSiteCache.RegionSource.manual)
+                        Text("自动").tag(AccessGeoSiteCache.RegionSource.automatic)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("access-region-source")
+                } footer: {
+                    Text("自动模式通过 GCSA 查询当前网络的出口地区。")
+                }
+                Section {
+                    if selection.usesAutomaticRegion {
+                        AccessRegionSummary(selection: selection, state: hostStores.networkRegionState)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if hostStores.networkRegionState != .checking {
+                            Button("重新判断", action: hostStores.retryNetworkRegion)
+                                .accessibilityIdentifier("access-region-retry")
+                        }
+                    } else {
+                        AccessRegionChoices(selected: selection.region) { region in
+                            save { try hostStores.chooseRegion(region, for: tab) }
+                        }
                     }
                 } footer: {
-                    Text("港澳台请选择中国大陆以外。")
+                    if !selection.usesAutomaticRegion { Text("港澳台请选择中国大陆以外。") }
                 }
             }
             if saveFailed { Text("设置未保存，请重试。") }
         }
         .localizedNavigationTitle("当前上网地区")
+        .onAppear { hostStores.setRegionSettingsVisible(true, window: browser.standardProfileID) }
+        .onDisappear { hostStores.setRegionSettingsVisible(false, window: browser.standardProfileID) }
+    }
+
+    private func save(_ change: () throws -> Void) {
+        do {
+            try change()
+            saveFailed = false
+        } catch { saveFailed = true }
     }
 }
 
@@ -66,8 +119,6 @@ struct RegionalAccelerationSettingsView: View {
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @ObservedObject var tab: BrowserTab
-    var openedFromRegion = false
-    @State private var region: AccessGeoSiteCache.Region?
     @State private var scope: AccessOverseasSelection.Mode = .all
     @State private var overseasEnabled = true
     @State private var mainlandEnabled = true
@@ -83,13 +134,16 @@ struct RegionalAccelerationSettingsView: View {
 
     var body: some View {
         Form {
-            if canEdit, hostStores.websiteSelection != nil {
+            if canEdit, let selection = hostStores.websiteSelection {
                 Section {
-                    AccessRegionChoices(selected: region) { region = $0 }
-                } header: {
-                    Text("当前上网地区")
-                } footer: {
-                    Text("港澳台请选择中国大陆以外。")
+                    NavigationLink {
+                        AccessRegionSettingsView(tab: tab)
+                    } label: {
+                        LabeledContent("当前上网地区") {
+                            AccessRegionSummary(selection: selection, state: hostStores.networkRegionState)
+                        }
+                    }
+                    .accessibilityIdentifier("regional-region-link")
                 }
                 Section {
                     scopeChoice(.all, title: "全量")
@@ -117,7 +171,7 @@ struct RegionalAccelerationSettingsView: View {
                             }
                         }
                     }
-                    .disabled(region == nil || operation != nil || scenePhase != .active)
+                    .disabled(selection.needsManualRegion || operation != nil || scenePhase != .active)
                     .accessibilityIdentifier("regional-review-choice")
                     if let message { Text(message).foregroundStyle(.secondary) }
                 }
@@ -128,13 +182,21 @@ struct RegionalAccelerationSettingsView: View {
             GeoSiteRuleUpdateHUD(status: status) { hostStores.cancelOverseasPreview(for: tab) }
                 .allowsHitTesting(status != nil)
         }
-        .localizedNavigationTitle(openedFromRegion ? "当前上网地区" : "自动")
+        .localizedNavigationTitle("自动")
+        .onChange(of: hostStores.websiteSelection, initial: true) { previous, selection in
+            if previous?.region != selection?.region || previous?.regionSource != selection?.regionSource {
+                invalidateConfirmation()
+            }
+            if previous == selection || previous?.regionalCategoryDraft != selection?.regionalCategoryDraft
+                || previous?.automaticScope != selection?.automaticScope || previous?.mainlandEnabled != selection?.mainlandEnabled {
+                populate(selection)
+            }
+        }
         .task(id: canEdit && hostStores.canFetchOverseasPreview) {
             if canEdit && hostStores.canFetchOverseasPreview {
                 await hostStores.restoreRuleDownloadStatus()
             }
         }
-        .onChange(of: hostStores.websiteSelection, initial: true) { _, selection in populate(selection) }
         .onChange(of: ruleUpdateAnnouncement) { _, announcement in
             if canEdit, let announcement { AccessibilityNotification.Announcement(announcement).post() }
         }
@@ -194,7 +256,7 @@ struct RegionalAccelerationSettingsView: View {
     @ViewBuilder
     private var ruleUpdateRow: some View {
         let showingHUD = ruleUpdateHUDStatus != nil
-        switch hostStores.ruleUpdateState {
+        switch hostStores.displayedRuleUpdateState {
         case .idle:
             if hostStores.overseasPreview?.bundled != false {
                 Button("检查规则更新", action: fetchOfficialRules)
@@ -238,7 +300,7 @@ struct RegionalAccelerationSettingsView: View {
     private var ruleUpdateHUDStatus: GeoSiteRuleUpdateHUD.Status? {
         guard canEdit, scenePhase == .active, confirmation == nil, hostStores.canFetchOverseasPreview,
               !hostStores.overseasSettings.remotelyPaused, hostStores.canCancelRuleUpdate else { return nil }
-        switch hostStores.ruleUpdateState {
+        switch hostStores.displayedRuleUpdateState {
         case .checking: return .checking
         case .downloading(let received, let total):
             return .downloading(fraction: Double(received) / Double(total), size: downloadSize(received: received, total: total))
@@ -252,7 +314,7 @@ struct RegionalAccelerationSettingsView: View {
     }
 
     private var ruleUpdateAnnouncement: String? {
-        switch hostStores.ruleUpdateState {
+        switch hostStores.displayedRuleUpdateState {
         case .checking: String(localized: "正在检查更新…")
         case .downloading: String(localized: "正在下载规则…")
         case .verifying: String(localized: "正在校验规则…")
@@ -299,7 +361,6 @@ struct RegionalAccelerationSettingsView: View {
         guard let selection else { return }
         invalidateConfirmation()
         let state = hostStores.overseasSettings
-        region = selection.region
         scope = selection.automaticScope
             ?? (state.hasSavedSelection ? state.selection.mode : (selection.mode == .smart ? .categories : .all))
         overseasEnabled = !state.hasSavedSelection || state.selection.enabled
@@ -318,16 +379,18 @@ struct RegionalAccelerationSettingsView: View {
     }
 
     private func prepare() {
-        guard let region, canEdit, operation == nil, scenePhase == .active else { return }
-        let website = AccessGeoSiteCache.Selection(mode: .smart, categories: mainland, region: region,
-                                                   automaticScope: scope, mainlandEnabled: mainlandEnabled)
+        guard let selection = hostStores.websiteSelection, !selection.needsManualRegion,
+              canEdit, operation == nil, scenePhase == .active else { return }
+        let website = AccessGeoSiteCache.Selection(mode: .smart, categories: mainland, region: selection.region,
+                                                   automaticScope: scope, mainlandEnabled: mainlandEnabled,
+                                                   regionSource: selection.regionSource)
         let choice = AccessOverseasSelection(enabled: overseasEnabled, mode: scope, categories: overseas)
         operation = Task { @MainActor in
             defer { operation = nil }
             do {
                 let result = try await hostStores.regionalConfirmation(website, overseas: choice, for: browser)
                 try Task.checkCancellation()
-                guard self.region == region, scope == choice.mode, overseasEnabled == choice.enabled,
+                guard hostStores.websiteSelection == selection, scope == choice.mode, overseasEnabled == choice.enabled,
                       overseas == Set(choice.categories), mainland == website.categories, mainlandEnabled == website.mainlandEnabled
                 else { return }
                 confirmation = result
@@ -373,8 +436,8 @@ struct RegionalAccelerationSettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    if let region = confirmation.website.region {
-                        LabeledContent("当前上网地区") { Text(region.localizedTitle) }
+                    LabeledContent("当前上网地区") {
+                        AccessRegionSummary(selection: confirmation.website, state: hostStores.networkRegionState)
                     }
                     LabeledContent("加速范围") { Text(confirmation.overseas.mode == .all ? "全量" : "按分类") }
                 }

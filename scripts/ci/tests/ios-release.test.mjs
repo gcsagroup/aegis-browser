@@ -706,3 +706,23 @@ test('public release workflow limits write permission to the serialized publishe
     assert(!planStep.run.includes('${{'));
   }
 });
+
+test('Development signing verification has its own dispatch and retains no remote package or diagnostics', () => {
+  const workflow = parse(readFileSync('.github/workflows/ios-development-verification.yml', 'utf8'));
+  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch']);
+  assert.match(workflow.concurrency.group, /^ios-development-verification-/u);
+  assert.deepEqual(workflow.permissions, {contents: 'read', actions: 'read'});
+  assert.match(workflow.jobs.admission.if, /github\.ref == 'refs\/heads\/main'/u);
+  assert.match(workflow.jobs.admission.if, /github\.run_attempt == 1/u);
+  assert.equal(workflow.jobs.verify.needs, 'admission');
+  assert.match(workflow.jobs.verify['runs-on'].group, /needs\.admission\.outputs\.runner_group/u);
+  assert.deepEqual(workflow.jobs.verify['runs-on'].labels.slice(0, 3), ['self-hosted', 'macOS', 'ARM64']);
+  assert.equal(workflow.jobs.verify.environment, 'aegis-ios-development-verification');
+  const steps = workflow.jobs.verify.steps;
+  const verify = steps.findIndex(step => step.run?.includes('ios-development-verification.py'));
+  const preflight = steps.findIndex(step => step.run?.includes('--context development-verification'));
+  assert(preflight >= 0 && verify > preflight);
+  assert.match(steps[verify].run, /^exec python3 -I -B .* < \/dev\/null$/u);
+  const serialized = JSON.stringify(workflow);
+  assert.doesNotMatch(serialized, /upload-artifact|download-artifact|setup-go|secrets\.|ASC_|P12|testflight|fastlane|allowProvisioningUpdates/iu);
+});
