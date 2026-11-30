@@ -29,7 +29,7 @@ Subject: [PATCH] Enable process-owned signed macOS updates and About checks
  create mode 100644 chrome/browser/ui/webui/help/version_updater_aegis_mac.mm
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index be89723..bafdbd0 100644
+index be8972340554d207e9c6a0c99d1dbe20823a3936..bafdbd07e84df7c6c2eaab7b74ea92765165d30d 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -1806,6 +1806,7 @@ source_set("core") {
@@ -41,7 +41,7 @@ index be89723..bafdbd0 100644
        "app_controller_mac.mm",
        "browser_process_platform_part_mac.mm",
 diff --git a/chrome/browser/chrome_browser_main_mac.mm b/chrome/browser/chrome_browser_main_mac.mm
-index b269f16..d65027b 100644
+index b269f1610a55d31aa58beab694fa7cbb214b58d1..d65027bcf75ea2bd81a2e274e3402ce1a3a0f6a1 100644
 --- a/chrome/browser/chrome_browser_main_mac.mm
 +++ b/chrome/browser/chrome_browser_main_mac.mm
 @@ -28,6 +28,7 @@
@@ -67,7 +67,7 @@ index b269f16..d65027b 100644
  void ChromeBrowserMainPartsMac::DidEndMainMessageLoop() {
 diff --git a/chrome/browser/mac/aegis_update/BUILD.gn b/chrome/browser/mac/aegis_update/BUILD.gn
 new file mode 100644
-index 0000000..4ab5434
+index 0000000000000000000000000000000000000000..4ab54341ccd3bd4ef6253e0ecd605213ba991e1d
 --- /dev/null
 +++ b/chrome/browser/mac/aegis_update/BUILD.gn
 @@ -0,0 +1,9 @@
@@ -82,7 +82,7 @@ index 0000000..4ab5434
 +}
 diff --git a/chrome/browser/mac/aegis_update/sparkle_status.h b/chrome/browser/mac/aegis_update/sparkle_status.h
 new file mode 100644
-index 0000000..29132f2
+index 0000000000000000000000000000000000000000..29132f25777c9aaa08732326c6c68ed521cc1456
 --- /dev/null
 +++ b/chrome/browser/mac/aegis_update/sparkle_status.h
 @@ -0,0 +1,17 @@
@@ -105,7 +105,7 @@ index 0000000..29132f2
 +#endif  // CHROME_BROWSER_MAC_AEGIS_UPDATE_SPARKLE_STATUS_H_
 diff --git a/chrome/browser/mac/aegis_update/sparkle_updater.h b/chrome/browser/mac/aegis_update/sparkle_updater.h
 new file mode 100644
-index 0000000..34b167d
+index 0000000000000000000000000000000000000000..34b167d886c4302661227545168f19e2e0ba7799
 --- /dev/null
 +++ b/chrome/browser/mac/aegis_update/sparkle_updater.h
 @@ -0,0 +1,30 @@
@@ -141,7 +141,7 @@ index 0000000..34b167d
 +#endif  // CHROME_BROWSER_MAC_AEGIS_UPDATE_SPARKLE_UPDATER_H_
 diff --git a/chrome/browser/mac/aegis_update/sparkle_updater.mm b/chrome/browser/mac/aegis_update/sparkle_updater.mm
 new file mode 100644
-index 0000000..2a882d1
+index 0000000000000000000000000000000000000000..2a882d1f7e2508c69d605098fb8176aa7b7e9661
 --- /dev/null
 +++ b/chrome/browser/mac/aegis_update/sparkle_updater.mm
 @@ -0,0 +1,191 @@
@@ -337,7 +337,7 @@ index 0000000..2a882d1
 +}
 +}  // namespace aegis
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index 69f1ec3..ea0823d 100644
+index 69f1ec35ea61e97cb8a1114c33de34f072e548ea..ea0823db6f563b7868a507ef728c7d32c99f1f17 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -78,10 +78,12 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -354,7 +354,7 @@ index 69f1ec3..ea0823d 100644
        <cr-button id="aegisCheckUpdate" @click="${this.onAegisCheckUpdateClick_}"
            ?disabled="${this.shouldShowThrobber_() || this.shouldShowAegisUpdate_()}">$i18n{aegisCheckUpdate}</cr-button>
 diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
-index a2ebc2f..dcf5b79 100644
+index a2ebc2f3bd8fcba3c481d2f6989b81f28ef2244f..dcf5b798fc23e7faba467e019b2349734e2d034e 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.ts
 @@ -234,7 +234,7 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
@@ -367,7 +367,7 @@ index a2ebc2f..dcf5b79 100644
  
    protected onRelaunchClick_() {
 diff --git a/chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts b/chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
-index 1f9ef23..68ca0af 100644
+index 1f9ef2349186371017067cf9730e7669ff3cf641..68ca0afcb6b96391fa90e51eab35832267139565 100644
 --- a/chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page_browser_proxy.ts
 @@ -55,7 +55,7 @@ export interface AboutPageBrowserProxy {
@@ -391,7 +391,7 @@ index 1f9ef23..68ca0af 100644
  
    // <if expr="_google_chrome and is_macosx">
 diff --git a/chrome/browser/ui/safety_hub/BUILD.gn b/chrome/browser/ui/safety_hub/BUILD.gn
-index a4ef797..02dc22c 100644
+index a4ef797202ca1ef2671660ef5161f80d73ed78a3..02dc22c94c2c4980ff9cfe48fa8449b8c13c0428 100644
 --- a/chrome/browser/ui/safety_hub/BUILD.gn
 +++ b/chrome/browser/ui/safety_hub/BUILD.gn
 @@ -119,6 +119,10 @@ source_set("impl") {
@@ -406,7 +406,7 @@ index a4ef797..02dc22c 100644
      deps += [ "//chrome/browser/ui/webui/help:aegis_github_update" ]
    }
 diff --git a/chrome/browser/ui/safety_hub/safety_hub_util.cc b/chrome/browser/ui/safety_hub/safety_hub_util.cc
-index d290404..a71e40a 100644
+index d290404e19699ff91916a8089636f914d864eb77..a71e40ab52393c1446439689ef6a921f23b8888b 100644
 --- a/chrome/browser/ui/safety_hub/safety_hub_util.cc
 +++ b/chrome/browser/ui/safety_hub/safety_hub_util.cc
 @@ -5,6 +5,9 @@
@@ -451,7 +451,7 @@ index d290404..a71e40a 100644
                             : safety_hub::SafetyHubCardState::kInfo));
    return result;
 diff --git a/chrome/browser/ui/webui/help/BUILD.gn b/chrome/browser/ui/webui/help/BUILD.gn
-index 10265b2..e67cf75 100644
+index 10265b2f4d242a986d81e4335633f538d93a47b0..e67cf75d4f8173ace6b1604410ddee5b2787f46d 100644
 --- a/chrome/browser/ui/webui/help/BUILD.gn
 +++ b/chrome/browser/ui/webui/help/BUILD.gn
 @@ -57,16 +57,12 @@ source_set("help") {
@@ -475,7 +475,7 @@ index 10265b2..e67cf75 100644
    }
  
 diff --git a/chrome/browser/ui/webui/help/version_updater.h b/chrome/browser/ui/webui/help/version_updater.h
-index f487821..9e675bd 100644
+index f4878215cabe7a95b82d49fe4313671a2b4baa84..9e675bd24032170c7e54843fc8d56cf38c0b40cd 100644
 --- a/chrome/browser/ui/webui/help/version_updater.h
 +++ b/chrome/browser/ui/webui/help/version_updater.h
 @@ -88,6 +88,7 @@ class VersionUpdater {
@@ -488,7 +488,7 @@ index f487821..9e675bd 100644
    // specialization. |web_contents| may be null, in which case any required UX
 diff --git a/chrome/browser/ui/webui/help/version_updater_aegis_mac.mm b/chrome/browser/ui/webui/help/version_updater_aegis_mac.mm
 new file mode 100644
-index 0000000..1de0698
+index 0000000000000000000000000000000000000000..1de06983f969a667f4975c31847839b9acab8328
 --- /dev/null
 +++ b/chrome/browser/ui/webui/help/version_updater_aegis_mac.mm
 @@ -0,0 +1,54 @@
@@ -547,7 +547,7 @@ index 0000000..1de0698
 +  return std::make_unique<VersionUpdaterAegisMac>();
 +}
 diff --git a/chrome/browser/ui/webui/settings/about_handler.cc b/chrome/browser/ui/webui/settings/about_handler.cc
-index a53cc1b..c610fc6 100644
+index a53cc1b31e3b2ed2f0f546e28e26947997d9afa4..c610fc6f2c6a3fd0d1a23f8c49a47f95e76bafc4 100644
 --- a/chrome/browser/ui/webui/settings/about_handler.cc
 +++ b/chrome/browser/ui/webui/settings/about_handler.cc
 @@ -494,6 +494,9 @@ void AboutHandler::HandlePageReady(const base::ListValue& args) {
@@ -561,7 +561,7 @@ index a53cc1b..c610fc6 100644
  }
  
 diff --git a/chrome/test/data/webui/settings/about_page_test.ts b/chrome/test/data/webui/settings/about_page_test.ts
-index 151c957..1f1551c 100644
+index 151c9573b1917441636a9ed8a9a40f0dcd916b9d..1f1551c35785f66ede70982b8961942e27c88134 100644
 --- a/chrome/test/data/webui/settings/about_page_test.ts
 +++ b/chrome/test/data/webui/settings/about_page_test.ts
 @@ -191,7 +191,7 @@ suite('AllBuilds', function() {
@@ -574,7 +574,7 @@ index 151c957..1f1551c 100644
          page.shadowRoot.querySelector<HTMLAnchorElement>('#aegisReleases')!.href);
    });
 diff --git a/chrome/test/data/webui/settings/test_about_page_browser_proxy.ts b/chrome/test/data/webui/settings/test_about_page_browser_proxy.ts
-index 89b2a7f..459fcec 100644
+index 89b2a7f5efe37a19b8bab197318eeb0492d8ff90..459fcec5067b6d6e01598cbd7a0dbb7edc128509 100644
 --- a/chrome/test/data/webui/settings/test_about_page_browser_proxy.ts
 +++ b/chrome/test/data/webui/settings/test_about_page_browser_proxy.ts
 @@ -29,12 +29,12 @@ export class TestAboutPageBrowserProxy extends TestBrowserProxy implements
