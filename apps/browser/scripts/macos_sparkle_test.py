@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import plistlib
-import subprocess
+import subprocess  # nosec B404 - 仅运行固定系统工具、已核验的签名器和本测试编译的宿主。
 import tempfile
 import threading
 import uuid
@@ -48,6 +48,21 @@ class MacUpdatesTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'SHA-256'):
                 client.fetch(Path(temp))
             self.assertFalse((Path(temp) / 'bin').exists())
+
+    def test_modified_or_linked_signer_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tools = root / 'distribution/bin'
+            tools.mkdir(parents=True)
+            signer = tools / 'sign_update'
+            signer.write_bytes(b'changed')
+            with self.assertRaisesRegex(ValueError, 'SHA-256'):
+                client.copy_verified_signer(tools.parent, root)
+            signer.rename(root / 'elsewhere')
+            signer.symlink_to(root / 'elsewhere')
+            with self.assertRaisesRegex(ValueError, '普通文件'):
+                client.copy_verified_signer(tools.parent, root)
+            self.assertFalse((root / 'sign_update').exists())
 
     @unittest.skipUnless(os.environ.get('AEGIS_SPARKLE_TEST_DISTRIBUTION'),
                          '真实框架验收需指定已下载的 Sparkle 发行包')
@@ -92,27 +107,32 @@ class MacUpdatesTest(unittest.TestCase):
                 pass
 
         with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
-            root = Path(directory)
+            root = Path(directory).resolve(strict=True)
             app = root / 'Update Test.app'
             exe = app / 'Contents/MacOS/UpdateTest'
             exe.parent.mkdir(parents=True)
-            subprocess.run(['xcrun', 'clang++', '-std=c++23', '-fobjc-arc', '-I', str(overlay),
+            # 固定系统编译器入口与仓库中的两个源文件，输出位于 0700 私有目录。
+            subprocess.run(['/usr/bin/xcrun', 'clang++', '-std=c++23', '-fobjc-arc', '-I', str(overlay),  # nosec B603
                             str(script_dir / 'testdata/macos-updater/host.mm'),
                             str(overlay / 'chrome/browser/mac/aegis_update/sparkle_updater.mm'),
-                            '-framework', 'AppKit', '-o', str(exe)], check=True)
+                            '-framework', 'AppKit', '-o', str(exe)], check=True, shell=False, timeout=180)
+            self.assertEqual(exe.resolve(strict=True), exe)
+            self.assertTrue(exe.is_file() and os.access(exe, os.X_OK))
             plist = app / 'Contents/Info.plist'
             plist.write_bytes(plistlib.dumps({'CFBundleIdentifier': client.APP_ID, 'CFBundlePackageType': 'APPL',
                                                'CFBundleName': 'Update Test', 'CFBundleExecutable': 'UpdateTest',
                                                'CFBundleShortVersionString': '158.0.8127.89',
                                                'AegisProductVersion': '7.6.0.349', 'LSUIElement': True}))
             # 临时测试种子仅存在于此测试进程与私有目录；不写系统钥匙串。
-            keys = subprocess.check_output(['/usr/bin/swift', '-'], text=True, input="""
+            key_script = """
 import CryptoKit
 import Foundation
 let key = Curve25519.Signing.PrivateKey()
 print(key.rawRepresentation.base64EncodedString())
 print(key.publicKey.rawRepresentation.base64EncodedString())
-""").splitlines()
+"""
+            keys = subprocess.check_output(['/usr/bin/swift', '-'], shell=False, timeout=180,  # nosec B603
+                                           text=True, input=key_script).splitlines()
             seed = root / 'test.seed'
             seed.write_text(keys[0])
             feed_url = f'http://127.0.0.1:{server.server_port}/appcast.xml'
@@ -124,8 +144,11 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
                                '<sparkle:version>9000.3.49</sparkle:version><enclosure '
                                'url="http://127.0.0.1/unused.zip" type="application/octet-stream" length="42"/>'
                                '</item></channel></rss>')
-            subprocess.run([str(distribution / 'bin/sign_update'), '--ed-key-file', str(seed), str(archive)],
-                           stdout=subprocess.DEVNULL, check=True)
+            signer = client.copy_verified_signer(distribution, root)
+            # 运行从固定官方摘要生成的私有副本；环境变量不能选择可执行内容。
+            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+            subprocess.run([str(signer), '--ed-key-file', str(seed), str(archive)],  # nosec B603
+                           stdout=subprocess.DEVNULL, check=True, shell=False, timeout=30)
             signed = archive.read_bytes()
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -133,19 +156,23 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
             self.addCleanup(server.shutdown)
             framework = app / client.FRAMEWORK
             for part in [framework / 'Versions/B/Autoupdate', framework / 'Versions/B/Updater.app', framework]:
-                subprocess.run(['/usr/bin/codesign', '-fs', '-', '--timestamp=none', str(part)], check=True,
-                               capture_output=True)
+                # 固定签名程序和私有 App 内的固定组件，只生成临时签名。
+                subprocess.run(['/usr/bin/codesign', '-fs', '-', '--timestamp=none', str(part)],  # nosec B603
+                               check=True, shell=False, capture_output=True, timeout=60)
             for tamper in (False, True):
                 with self.subTest(tamper=tamper):
                     # 专用小宿主每次取得全新检查周期，避免与真实浏览器共用偏好设置。
                     info = client.read_app(app)
                     info['CFBundleIdentifier'] = client.TEST_ID + '.smoke.' + uuid.uuid4().hex
                     plist.write_bytes(plistlib.dumps(info))
-                    subprocess.run(['/usr/bin/codesign', '-fs', '-', '--timestamp=none', str(app)],
-                                   check=True, capture_output=True)
+                    subprocess.run(['/usr/bin/codesign', '-fs', '-', '--timestamp=none', str(app)],  # nosec B603
+                                   check=True, shell=False, capture_output=True, timeout=60)
                     feed_bytes = signed.replace(b'<title>Current</title>', b'<title>Tampered</title>') if tamper else signed
                     requested.clear()
-                    result = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+                    # exe 是上述固定编译器在此私有目录中生成、逐次签名的实体文件。
+                    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+                    result = subprocess.run([str(exe)], shell=False, capture_output=True,  # nosec B603
+                                            text=True, timeout=30)
                     self.assertEqual(result.returncode, 2 if tamper else 0, (result.stdout, result.stderr))
                     self.assertIn('failed:' if tamper else 'current', result.stdout)
                     self.assertEqual(requested, ['/appcast.xml'])

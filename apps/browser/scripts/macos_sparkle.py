@@ -8,14 +8,17 @@ from pathlib import Path
 import plistlib
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404 - 只以固定绝对路径和参数数组调用系统 curl、tar。
 import tempfile
 from urllib.parse import urlsplit
 
 
 VERSION = '2.10.1'
 ARCHIVE = f'Sparkle-{VERSION}.tar.xz'
+ARCHIVE_SIZE = 16_346_336
 SHA256 = '1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27'
+# 同一官方 tar.xz 的 ./bin/sign_update；提取后仍要核对此工具，再向其交付签名种子。
+SIGNER_SHA256 = '43c249771bafc3aa581228abae00731a012d324691b8292860896635050be76b'
 URL = f'https://github.com/sparkle-project/Sparkle/releases/download/{VERSION}/{ARCHIVE}'
 FEED = 'https://raw.githubusercontent.com/gcsagroup/aegis-browser/macos-stable/appcast.xml'
 APP_ID = 'app.gcsa.aegis'
@@ -59,17 +62,44 @@ def package_options(public_key, test_feed):
 
 def verify_archive(path):
     require(path.is_file() and not path.is_symlink(), '缺少固定的 Sparkle 发行包')
-    require(hashlib.sha256(path.read_bytes()).hexdigest() == SHA256, 'Sparkle 发行包 SHA-256 不匹配')
+    with path.open('rb') as archive:
+        data = archive.read(ARCHIVE_SIZE + 1)
+    require(len(data) == ARCHIVE_SIZE and hashlib.sha256(data).hexdigest() == SHA256,
+            'Sparkle 发行包大小或 SHA-256 不匹配')
+
+
+def copy_verified_signer(distribution, private_dir):
+    directory = distribution.resolve(strict=True)
+    source = directory / 'bin/sign_update'
+    require(source.is_file() and source.resolve(strict=True) == source, '签名工具必须是发行目录中的普通文件')
+    with source.open('rb') as file:
+        binary = file.read(2 * 1024 * 1024 + 1)
+    require(hashlib.sha256(binary).hexdigest() == SIGNER_SHA256, '签名工具 SHA-256 不匹配')
+    destination = private_dir.resolve(strict=True)
+    info = destination.stat()
+    require(destination.is_dir() and info.st_uid == os.getuid() and info.st_mode & 0o077 == 0,
+            '签名工具需要任务专用的私有目录')
+    signer = destination / 'sign_update'
+    # 仅运行这份逐字节校验过的副本，源目录即使被替换也不会改变执行内容。
+    with signer.open('xb') as file:
+        file.write(binary)
+    signer.chmod(0o700)
+    return signer
 
 
 def fetch(destination):
     destination.mkdir(parents=True, exist_ok=True)
+    require(destination.is_dir() and not destination.is_symlink(), '发行工具目标必须是实体目录')
+    destination = destination.resolve(strict=True)
     archive = destination / ARCHIVE
     if not archive.exists():
         with tempfile.NamedTemporaryFile(dir=destination) as download:
-            subprocess.run(['/usr/bin/curl', '--fail', '--location', '--silent', '--show-error',
+            # URL 和 HTTPS 重定向协议固定，唯一的输出是当前任务创建的临时文件。
+            subprocess.run(['/usr/bin/curl', '--disable', '--fail', '--location', '--silent', '--show-error',  # nosec B603
                             '--proto', '=https', '--proto-redir', '=https', '--retry', '2',
-                            '--output', download.name, URL], check=True)
+                            '--connect-timeout', '15', '--max-time', '120', '--max-filesize', str(ARCHIVE_SIZE),
+                            '--output', download.name, URL],
+                           check=True, shell=False, timeout=420)
             verify_archive(Path(download.name))
             # 硬链接仅在同卷、文件完整后可见，绝不覆盖已有输入。
             try:
@@ -78,8 +108,9 @@ def fetch(destination):
                 pass
     verify_archive(archive)
     # 每次从固定发行包重建工具。发布任务应传入自己的临时目录。
-    subprocess.run(['/usr/bin/tar', '-xJf', str(archive.resolve()), '-C', str(destination),
-                    './bin', './LICENSE'], check=True)
+    # 仅从刚刚校验完整摘要的归档提取发行工具与许可。
+    subprocess.run(['/usr/bin/tar', '-xJf', str(archive), '-C', str(destination),  # nosec B603
+                    './bin', './LICENSE'], check=True, shell=False, timeout=90)
 
 
 def read_app(app):
@@ -121,8 +152,9 @@ def embed(app, distribution, public_key, test_feed):
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=destination.parent) as directory:
         staging = Path(directory)
-        subprocess.run(['/usr/bin/tar', '-xJf', str(archive.resolve()), '-C', directory,
-                        './Sparkle.framework', './LICENSE'], check=True)
+        # 成员名为常量，目标是刚刚创建的私有临时目录，归档已经过 SHA-256 校验。
+        subprocess.run(['/usr/bin/tar', '-xJf', str(archive.resolve(strict=True)), '-C', directory,  # nosec B603
+                        './Sparkle.framework', './LICENSE'], check=True, shell=False, timeout=90)
         framework = staging / 'Sparkle.framework'
         (framework / 'XPCServices').unlink()
         shutil.rmtree(framework / 'Versions/B/XPCServices')
