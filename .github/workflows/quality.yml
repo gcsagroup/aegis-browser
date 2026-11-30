@@ -161,7 +161,8 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || toJSON(github.event.pull_request.draft) == 'false' }}
     runs-on: >-
       ${{ needs.impact.outputs.docs == 'true' && 'ubuntu-24.04' || (vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY != '' && github.repository == vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && fromJSON('["self-hosted", "macOS", "ARM64", "aegis-test"]') || 'macos-15') }}
-    timeout-minutes: 40
+    # 为自托管 Mac 上的完整覆盖率测试和上传留出时间。
+    timeout-minutes: 55
     steps:
       - name: Check out tested source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
