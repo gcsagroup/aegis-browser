@@ -290,7 +290,7 @@ class CandidateTests(unittest.TestCase):
         workflow = (ci.ROOT / '.github/workflows/chromium-upstream.yml').read_text()
         self.assertIn('branches: [main]', workflow)
         self.assertNotIn('codex/ci/chromium-three-platform', workflow)
-        self.assertIn('cancel-in-progress: true', workflow)
+        self.assertIn('group: chromium-upstream-monitor\n  cancel-in-progress: false', workflow)
         self.assertIn("github.event_name != 'schedule' || github.repository == 'gcsagroup/aegis-browser'", workflow)
         self.assertIn('ci-evidence/upstream/latest.json', workflow)
         self.assertIn('ci-evidence/upstream/last-success.json', workflow)
