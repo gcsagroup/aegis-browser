@@ -117,14 +117,17 @@ def prepare(root, depot, browser, seed=None):
                 return
             # detached HEAD 有人工提交时保留；重放失败的部分提交也必须人工检查。
             for path, key, allowed in ((src, "chromiumHead", base), (src / "v8", "v8Head", previous.get("targetV8"))):
-                # Git 可执行文件由可信主机解析；路径为本次专用 src 或 v8。
-                # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
-                if (path / ".git").exists() and subprocess.run(  # nosec B603
-                        [candidate.git_executable(), "-C", str(path), "rev-parse", "--verify", "--quiet", "HEAD"],
-                        shell=False, timeout=30, stdout=subprocess.DEVNULL).returncode == 0:
-                    old_head = candidate.git(path, "rev-parse", "HEAD")
-                    if old_head not in {previous.get(key), previous.get("pending" + key), allowed}:
-                        raise ValueError(f"检测到未登记的源码提交，保留现场 {path}")
+                if not (path / ".git").exists():
+                    continue
+                try:
+                    old_head = candidate.git(path, "rev-parse", "--verify", "--quiet", "HEAD", timeout=30)
+                except subprocess.CalledProcessError as error:
+                    # git init 后首次抓取中断时尚无 HEAD；已登记的检出必须可读。
+                    if error.returncode == 1 and not previous.get(key) and not previous.get("pending" + key):
+                        continue
+                    raise
+                if old_head not in {previous.get(key), previous.get("pending" + key), allowed}:
+                    raise ValueError(f"检测到未登记的源码提交，保留现场 {path}")
         else:
             run(Path(candidate.git_executable()), ["init", src], root)
             candidate.git(src, "remote", "add", "origin", CHROMIUM)

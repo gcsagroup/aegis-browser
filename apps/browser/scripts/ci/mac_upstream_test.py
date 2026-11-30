@@ -82,6 +82,10 @@ class SourceTest(unittest.TestCase):
             git(seed, "clone", src.as_uri(), "src")
             donor_head = git(seed / "src", "rev-parse", "HEAD")
             with patch.object(source, "CHROMIUM", src.as_uri()):
+                with patch.object(source, "register_seed", side_effect=RuntimeError("模拟首次抓取前中断")):
+                    with self.assertRaisesRegex(RuntimeError, "首次抓取前中断"):
+                        source.prepare(managed, depot, browser, seed)
+                self.assertTrue((managed / "src/.git/HEAD").is_file())
                 source.prepare(managed, depot, browser, seed)
                 alternates = managed / "src/.git/objects/info/alternates"
                 self.assertEqual(alternates.read_text().strip(), str(seed / "src/.git/objects"))

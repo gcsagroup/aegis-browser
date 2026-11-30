@@ -120,10 +120,10 @@ class CandidateTests(unittest.TestCase):
         executable = ci.git_executable()
         environment = {'GIT_NO_LAZY_FETCH': '1'}
         with patch.object(ci.subprocess, 'check_output', return_value='value\n') as output:
-            self.assertEqual(ci.git('repo & data', 'rev-parse', 'HEAD^{tree}', env=environment), 'value')
+            self.assertEqual(ci.git('repo & data', 'rev-parse', 'HEAD^{tree}', env=environment, timeout=30), 'value')
         output.assert_called_once_with(
             [executable, '-C', 'repo & data', 'rev-parse', 'HEAD^{tree}'],
-            env=environment, text=True, shell=False)
+            env=environment, text=True, shell=False, timeout=30)
 
     @unittest.skipUnless(ci.os.name == 'nt', 'Windows 原生 Git 入口契约')
     def test_windows_git_rejects_resolved_batch_entry(self):

@@ -64,13 +64,13 @@ def git_executable():
     return executable
 
 
-def git(src, *args, env=None):
+def git(src, *args, env=None, timeout=None):
     """执行脚本选定的 Git 操作；参数保持独立字面值，不接受远端提供的命令或工具。"""
     # 可执行文件来自构建机可信 PATH 并解析为绝对路径；调用方固定 Git 操作，环境仅承载隔离设置。
     # 路径和对象表达式必须保持原值，不能 shell 引号转义；真实进程回归覆盖空格、& 和 ^。
     # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
     return subprocess.check_output([git_executable(), '-C', str(src), *args],  # nosec B603
-                                   env=env, text=True, shell=False).strip()
+                                   env=env, text=True, shell=False, timeout=timeout).strip()
 
 
 def product_status(root):
