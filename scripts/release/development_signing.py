@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import plistlib
 import re
 import stat
 import sys
@@ -279,20 +280,31 @@ def validate_evidence(evidence):
             raise ValueError('Invalid Development profile evidence')
 
 
-def verify_archive(archive, evidence, native_run):
+def verify_archive(archive, evidence, native_run, *, team=None):
+    verify_bundles(archive / 'Products/Applications/Aegis.app', evidence, native_run, archive.parent, team=team)
+
+
+def verify_bundles(app, evidence, native_run, temporary_root, *, team=None):
     validate_evidence(evidence)
     if evidence == {'style': 'automatic'}:
         return
-    app = archive / 'Products/Applications/Aegis.app'
-    with tempfile.TemporaryDirectory(prefix='development-signer-', dir=archive.parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix='development-signer-', dir=temporary_root) as temporary:
         for index, (identifier, (_, relative)) in enumerate(TARGETS.items()):
             profile = evidence['profiles'][identifier]
             bundle = app / relative
             raw = read_regular(bundle / 'embedded.mobileprovision', 5 * 1024**2)
             if hashlib.sha256(raw).hexdigest() != profile['sha256']:
-                raise ValueError('Archive did not embed the configured Development profile')
+                raise ValueError('Bundle did not embed the configured Development profile')
             prefix = Path(temporary) / (str(index) + '-')
             native_run('codesign', '-d', '--extract-certificates=' + str(prefix), str(bundle))
             signer = read_regular(Path(str(prefix) + '0'), 1024 * 1024)
             if hashlib.sha1(signer).hexdigest().upper() != evidence['certificateSha1']:
-                raise ValueError('Archive Development certificate differs from its configuration')
+                raise ValueError('Bundle Development certificate differs from its configuration')
+            if team is not None:
+                signed = plistlib.loads(native_run('codesign', '-d', '--entitlements', ':-', str(bundle)))
+                groups = [] if identifier == 'com.gcsa.aegis.safari' else GROUPS
+                if (signed.get('application-identifier') != team + '.' + identifier
+                        or signed.get('com.apple.developer.team-identifier') != team
+                        or signed.get('get-task-allow') is not True
+                        or signed.get('com.apple.security.application-groups', []) != groups):
+                    raise ValueError('Signed Development entitlements differ: ' + identifier)

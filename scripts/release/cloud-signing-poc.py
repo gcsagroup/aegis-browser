@@ -2,7 +2,7 @@
 """Explicit, artifact-only iOS cloud-signing experiment. Manual delivery is unchanged."""
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 import hashlib
 import importlib.util
@@ -178,7 +178,8 @@ def native_session():
 
 
 @contextmanager
-def isolated_keychain(directory, evidence, retain_development=False):
+def isolated_keychain(directory, evidence, retain_development=False, *, development_keychain=None,
+                      cleanup_context=nullcontext):
     """Save/restore the user search list and default; never import a P12 or touch ACLs.
 
     Disposable keychains lose Apple Development private keys after each job. When
@@ -190,7 +191,13 @@ def isolated_keychain(directory, evidence, retain_development=False):
     default = run('security', 'default-keychain', '-d', 'user').decode().strip().strip('"')
     path = str(directory / 'cloud-poc.keychain-db')
     password = secrets.token_urlsafe(32)
-    retained = development_keychains(original) if retain_development else []
+    if development_keychain is not None:
+        selected = str(development_keychain)
+        if selected not in original or unretainable_keychain(development_keychain) or keychain_has_distribution(selected):
+            raise ValueError('Requested Development keychain is outside the safe signing inventory')
+        retained = [selected]
+    else:
+        retained = development_keychains(original) if retain_development else []
     evidence.update(originalSearchList=original, originalDefaultKeychain=default,
                     distributionP12Imported=False, keychainRestored=False,
                     retainedDevelopmentKeychains=retained)
@@ -204,11 +211,12 @@ def isolated_keychain(directory, evidence, retain_development=False):
         evidence['distributionIdentityAbsentBeforeArchive'] = True
         yield
     finally:
-        # Restore even if archive/export is interrupted. The generated development key is disposable.
-        run('security', 'list-keychains', '-d', 'user', '-s', *original)
-        run('security', 'default-keychain', '-d', 'user', '-s', default)
-        evidence['keychainRestored'] = keychains() == original
-        run('security', 'delete-keychain', path)
+        with cleanup_context():
+            # Restore even if archive/export is interrupted. The generated development key is disposable.
+            run('security', 'list-keychains', '-d', 'user', '-s', *original)
+            run('security', 'default-keychain', '-d', 'user', '-s', default)
+            evidence['keychainRestored'] = keychains() == original
+            run('security', 'delete-keychain', path)
 
 
 def export_options(team, profile='beta'):
@@ -303,7 +311,7 @@ def reusable_archive(run_id, version, build, team, profile='beta'):
     return directory, receipt['source']
 
 
-def stage(directory, environment, profile='beta', *, build_core=True):
+def stage(directory, environment, profile='beta', *, build_core=True, diagnostics=None):
     work = directory / 'work'
     files = run('git', 'ls-files', '-z', 'apps/ios', 'scripts/release/ios_embedded_core.py',
                 'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
@@ -319,13 +327,15 @@ def stage(directory, environment, profile='beta', *, build_core=True):
     run(sys.executable, str(firebase), 'stage', '--root', str(work / 'apps/ios/Firebase'), '--channel', profile, env=environment)
     if build_core:
         run('bash', str(ROOT / 'scripts/release/prepare-ios-package-core.sh'), str(work),
-            env=environment, log=directory / 'embedded-core.log', timeout=2400)
+            env=environment, log=(diagnostics or directory) / 'embedded-core.log', timeout=2400)
     return work
 
 
-def key_access_runtime(environment):
+def key_access_runtime(environment, *, verification=False):
     public = {name: environment[name] for name in (
         'PATH', 'HOME', 'USER', 'LOGNAME', 'TMPDIR', 'DEVELOPER_DIR', 'LANG', 'LC_ALL') if name in environment}
+    if verification and 'RUNNER_TRACKING_ID' in environment:
+        public['RUNNER_TRACKING_ID'] = environment['RUNNER_TRACKING_ID']
     def public_run(*arguments, **options):
         options['env'] = public
         return run(*arguments, **options)

@@ -118,9 +118,11 @@ class LocalSigningTests(unittest.TestCase):
             self.assertEqual(bytes(buffers[0]), b'\0' * 16)
             core.CFRelease.assert_called_once()
 
-    def native_unlock_fixture(self, initially_unlocked):
+    def native_unlock_fixture(self, initially_unlocked, after_lock=None):
         security, core = MagicMock(), MagicMock()
         buffers, statuses = [], [int(initially_unlocked), 1]
+        if after_lock is not None:
+            statuses.append(after_lock)
         def opened(_path, reference):
             ctypes.cast(reference, ctypes.POINTER(ctypes.c_void_p))[0] = 123
             return 0
@@ -158,6 +160,27 @@ class LocalSigningTests(unittest.TestCase):
                     core.CFRelease.assert_called_once()
                 finally:
                     os.close(descriptor)
+
+    def test_verification_success_relocks_and_reads_back_the_native_state(self):
+        for after_lock in (0, 1):
+            with self.subTest(after_lock=after_lock), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'password'
+                path.write_bytes(b'fixture-password')
+                path.chmod(0o600)
+                security, core, _buffers = self.native_unlock_fixture(False, after_lock)
+                with path.open('rb') as password, patch.object(signing.ctypes, 'CDLL', side_effect=[security, core]):
+                    activation = signing.activated_keychain_from_fd(Path('/fixture/keychain'), password.fileno(),
+                                                                   lock_on_exit=True)
+                    if after_lock:
+                        with self.assertRaisesRegex(ValueError, 'remains unlocked'), activation:
+                            pass
+                    else:
+                        with activation as initially_unlocked:
+                            self.assertFalse(initially_unlocked)
+                            security.SecKeychainLock.assert_not_called()
+                security.SecKeychainLock.assert_called_once()
+                self.assertEqual(security.SecKeychainGetStatus.call_count, 3)
+                core.CFRelease.assert_called_once()
 
     def test_password_fd_remains_bound_when_the_path_is_rotated(self):
         with tempfile.TemporaryDirectory() as directory:

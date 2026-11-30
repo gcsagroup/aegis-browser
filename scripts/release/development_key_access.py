@@ -1,7 +1,7 @@
 """Activate and test the configured Development key in the actual runner session."""
 import json
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import re
 import stat
@@ -61,13 +61,23 @@ def check_keychain(path, selection):
 
 
 def prepare(evidence, native, directory, *, configuration_directory=None):
+    with activation(evidence, native, directory, configuration_directory=configuration_directory) as keychain:
+        return keychain
+
+
+@contextmanager
+def activation(evidence, native, directory, *, configuration_directory=None, require_locked=False,
+               cleanup_context=nullcontext):
     """Caller holds native_session; never unlock login or change a key's ACL."""
     result = {'status': 'preunlocked_required', 'passwordLogged': False}
     record_attempted = False
     try:
         if evidence['style'] == 'automatic':
+            if require_locked:
+                raise ValueError('Verification requires pinned Development signing')
             result['status'] = 'automatic_unchanged'
-            return None
+            yield None
+            return
         selection = native.module('development_access_selection', 'development_signing.py')
         selection.validate_evidence(evidence)
         result.update(certificateSha1=evidence['certificateSha1'],
@@ -75,7 +85,10 @@ def prepare(evidence, native, directory, *, configuration_directory=None):
         configuration_directory = configuration_directory or Path.home() / '.config/gcsa-aegis-signing'
         with password_descriptor(configuration_directory, selection) as password:
             if password is None:
-                return None
+                if require_locked:
+                    raise ValueError('Verification requires the private Development unlock file')
+                yield None
+                return
             paths = native.keychains()
             if len(paths) > 64:
                 raise ValueError('Development keychain inventory exceeds the limit')
@@ -125,14 +138,24 @@ def prepare(evidence, native, directory, *, configuration_directory=None):
             keychain = matches[0]
             result['keychain'] = keychain.name
             unlock = native.module('development_access_unlock', 'local-ios-signing.py')
-            with unlock.activated_keychain_from_fd(keychain, password) as initially_unlocked:
+            cleanup = {'lock_on_exit': True, 'cleanup_context': cleanup_context} if require_locked else {}
+            with unlock.activated_keychain_from_fd(keychain, password, **cleanup) as initially_unlocked:
+                if require_locked and initially_unlocked:
+                    raise ValueError('Verification must start with a locked Development keychain')
                 if native.keychain_has_distribution(str(keychain)):
                     raise ValueError('Unlocked Development keychain contains a Distribution identity')
+                if require_locked:
+                    available = native.run('/usr/bin/security', 'find-identity', '-v', '-p', 'codesigning',
+                                           str(keychain)).decode()
+                    identities = re.findall(r'^\s*\d+\) ([0-9A-F]{40}) "([^"]+)"', available, re.M)
+                    if (len(identities) != 1 or identities[0][0] != evidence['certificateSha1']
+                            or not identities[0][1].startswith('Apple Development:')):
+                        raise ValueError('Verification keychain does not contain only the pinned Development identity')
                 result.update(status='unlocked_in_runner', initiallyUnlocked=initially_unlocked)
                 # Publishing failure is also an activation failure, while the native ref is alive.
                 record_attempted = True
                 write_result(directory, 'development-keychain-activation.json', result)
-            return keychain
+                yield keychain
     except BaseException:
         result['status'] = 'failed'
         raise
