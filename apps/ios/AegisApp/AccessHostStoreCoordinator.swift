@@ -347,20 +347,16 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func applyGeoSiteView(_ view: AccessGeoSiteCache.View) {
         let selection = view.selection
-        let restoredTrust = geoSiteView?.status != .ready && view.status == .ready
-        let restoredRegion = restoredTrust ? networkRegion?.currentRegion : nil
         let modeChanged = selection?.mode != geoSiteView?.selection?.mode
             || selection?.region != geoSiteView?.selection?.region
             || selection?.regionSource != geoSiteView?.selection?.regionSource
             || selection?.automaticScope != geoSiteView?.selection?.automaticScope
             || selection?.mainlandEnabled != geoSiteView?.selection?.mainlandEnabled
-        changeWebsitePolicy(modeChanged ? .mode : .catalogue, recheckOriginalRoutes: restoredRegion != nil) {
+        changeWebsitePolicy(modeChanged ? .mode : .catalogue) {
             geoSiteView = view
             if selection?.usesAutomaticRegion != true {
                 networkRegion?.reset()
                 geoSiteCache?.automaticRegion = nil
-            } else if restoredTrust {
-                geoSiteCache?.automaticRegion = restoredRegion
             }
             if let selection {
                 websiteAccelerationMode = selection.mode
@@ -391,12 +387,12 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func networkRegionChanged(reconcile: Bool) {
         if reconcile, websiteSelection?.usesAutomaticRegion == true, let cache = geoSiteCache {
-            let region = cache.runtimeStatus == .ready ? networkRegion?.appliedRegion : nil
+            let region = networkRegion?.appliedRegion
             let changedRegion = cache.automaticRegion != region
             let reconcileRegionalRoutes = websiteSelection?.mode == .smart && websiteSelection?.automaticScope != nil
             if reconcileRegionalRoutes {
                 let scope: WebsitePolicyChange = changedRegion ? .mode : .catalogue
-                changeWebsitePolicy(scope, recheckOriginalRoutes: true) {
+                changeWebsitePolicy(scope, recheckOriginalRoutes: true, useRuntimeAfterChange: true) {
                     cache.automaticRegion = region
                 }
             } else {
@@ -811,7 +807,8 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             .first { Self.httpHost($0)?.rawValue == boundHost } ?? URL(string: "https://\(boundHost)/")
     }
 
-    private func changeWebsitePolicy(_ scope: WebsitePolicyChange, recheckOriginalRoutes: Bool = false, _ change: () -> Void) {
+    private func changeWebsitePolicy(_ scope: WebsitePolicyChange, recheckOriginalRoutes: Bool = false,
+                                     useRuntimeAfterChange: Bool = false, _ change: () -> Void) {
         comparingWebsitePolicy = true
         defer { comparingWebsitePolicy = false }
         let tabs = BrowserSession.openTabs().filter { offersWebsiteAcceleration(for: $0) }
@@ -839,6 +836,8 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             }
         }
         change()
+        // Region transitions compare committed bindings against the send-time rules, including live clock rollback.
+        if useRuntimeAfterChange { comparingWebsitePolicy = false }
         // Keep equivalent preparations live on catalogue changes, including
         // a host still protected by another category or an independent grant.
         if scope == .mode { policyEpoch &+= 1 }

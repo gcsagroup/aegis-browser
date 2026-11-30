@@ -2780,16 +2780,30 @@ extension AccessHostRecoveryWebKitTests {
         XCTAssertEqual(cache.updateContext(), refresh)
 
         try await visit("www.youtube.com", region: .mainland, mode: "before-clock-rollback", category: "VIDEO", service: true)
+        let directTab = browser.newTab()
+        try await directTab.prepareContentRulesForTests()
+        try await visit("www.douban.com", region: .mainland, mode: "before-clock-rollback", category: "DOUBAN",
+                        service: false, in: directTab)
         let savedTime = cache.effectiveTime
         fixture.clock.setWall(savedTime.addingTimeInterval(-301))
         XCTAssertEqual(cache.status, .ready)
         XCTAssertEqual(cache.runtimeStatus, .clockRollback)
         resolver.networkChanged(connected: false)
         XCTAssertNil(tab.liveCommittedDocumentURL, "Invalidating the region before the next checkpoint revokes the regional route")
+        XCTAssertNil(directTab.liveCommittedDocumentURL, "The send-time clock hold also retires an original document")
+        browser.activate(tab.id)
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        XCTAssertEqual(cache.automaticRegion, .mainland, "Observation remains available for later route comparisons")
+        let youtube = URL(string: "https://www.youtube.com/")!
+        XCTAssertTrue(coordinator.isMainFrameRouteIndeterminate(tab: tab, url: youtube))
         fixture.clock.setWall(savedTime)
+        try await visit("www.youtube.com", region: .mainland, mode: "after-clock-recovery", category: "VIDEO", service: true)
+        resolver.networkChanged(connected: false)
+        XCTAssertNil(tab.liveCommittedDocumentURL)
 
         detected.withLock { $0 = .outsideMainland }
-        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
         resolver.networkChanged(connected: true)
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) })
         try await visit("www.youtube.com", region: .outsideMainland, mode: "before-path-loss", category: "VIDEO", service: false)
