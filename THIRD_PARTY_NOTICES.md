@@ -40,7 +40,8 @@ retains attribution, the file header, MIT terms and the original repository
 license. It does not infer an upstream dual-license grant. The source hash,
 revision and conversion provenance are in [security-rules-sources.json](apps/ios/BrowserKit/Resources/security-rules-sources.json).
 
-The current source also resolves Firebase 13.1.1 and its SDK dependency graph.
+The iOS project resolves Firebase 13.1.1, its SDK dependency graph, and
+MBProgressHUD 1.2.0 (MIT) for the rule-update dialog.
 The [SDK license inventory](scripts/licenses/sdk-licenses/manifest.json) retains
 the repository license at each exact Swift Package revision, including optional
 packages; resolution is not proof that every package is linked. These are not

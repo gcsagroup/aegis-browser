@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9F8E77C59202B69CA126A554 /* GeoSiteRuleUpdateHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = 197CD3BF095571415C9D3263 /* GeoSiteRuleUpdateHUD.swift */; };
+		2F9250001A79F2F13DA914EF /* MBProgressHUD in Frameworks */ = {isa = PBXBuildFile; productRef = 840EE145A52AC30D3E04AE74 /* MBProgressHUD */; };
 		003A1E0D74A540349A8B3E7C /* icon-512.png in Resources */ = {isa = PBXBuildFile; fileRef = 97D5FD3BB7B355F6A9C3BBC9 /* icon-512.png */; };
 		00AF71D8F7205D0D606D680D /* MainFrameNavigationState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56B8E703726B0F24A8FBB8D2 /* MainFrameNavigationState.swift */; };
 		00E93231AE7435980CB5B5D1 /* AccessEmbeddedRealityDialer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20C10BC131ADACB5AA3380EB /* AccessEmbeddedRealityDialer.swift */; };
@@ -575,6 +577,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		197CD3BF095571415C9D3263 /* GeoSiteRuleUpdateHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeoSiteRuleUpdateHUD.swift; sourceTree = "<group>"; };
 		0018B0D16CE56DF8D6B84F30 /* embedded-core-lock.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "embedded-core-lock.json"; sourceTree = "<group>"; };
 		018E6B0F2EC49DF6202A75C4 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		0193749B7636A106F72F9642 /* WorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowTests.swift; sourceTree = "<group>"; };
@@ -1023,6 +1026,7 @@
 				8FD2D054E50FB8A71B6DD664 /* FirebaseAnalyticsCore in Frameworks */,
 				DD19DB9D8CF7A2C438969A1F /* FirebaseRemoteConfig in Frameworks */,
 				9F33CFC5A6C62352FE4DA352 /* FirebaseInstallations in Frameworks */,
+				2F9250001A79F2F13DA914EF /* MBProgressHUD in Frameworks */,
 				6839DB2DB6046A431BA96024 /* BrowserKit.framework in Frameworks */,
 				E9D9727EEFB4A51552E29209 /* AegisPolicyKit.framework in Frameworks */,
 				91A2586038370E4E9FCC8C1C /* AccessKit.framework in Frameworks */,
@@ -1605,6 +1609,7 @@
 				A76362E1332AEE6CE280B693 /* FirebaseInstallationCleanup.swift */,
 				A90ED978B671DD9BF0DD0B06 /* FirebaseInstallPreferences.swift */,
 				0A181126D7E0D4639B4FC047 /* FirebaseRemoteDiagnosticsSource.swift */,
+				197CD3BF095571415C9D3263 /* GeoSiteRuleUpdateHUD.swift */,
 				45C3A17D28B5D47C0B56F211 /* LanguageSettingsView.swift */,
 				5007B7312B96A7E4042826FF /* Localizable.xcstrings */,
 				DA8804A2D0B751FBE59682A2 /* MarkdownAssistantView.swift */,
@@ -1762,6 +1767,7 @@
 				236A78E8476AD80D95EA97AD /* FirebaseAnalyticsCore */,
 				B824D75517B9EE3123E3662F /* FirebaseRemoteConfig */,
 				8E4BBA015EA7A6D8C979A9F9 /* FirebaseInstallations */,
+				840EE145A52AC30D3E04AE74 /* MBProgressHUD */,
 			);
 			productName = Aegis;
 			productReference = 8062DAFB759A5F4F2DEA7F6B /* Aegis.app */;
@@ -1942,6 +1948,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				F21D08B58E0563EB3E0D8CF0 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				8812F0C632D41054300F8FB6 /* XCRemoteSwiftPackageReference "MBProgressHUD" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 50D0A2A1E229FE1B56E19372 /* Products */;
@@ -2403,6 +2410,7 @@
 				AB71E30ECA77D90F1491D3CF /* FirebaseInstallPreferences.swift in Sources */,
 				5E94F6A20FEE46649FAE643D /* FirebaseInstallationCleanup.swift in Sources */,
 				CAA549556B28B5982130EC4D /* FirebaseRemoteDiagnosticsSource.swift in Sources */,
+				9F8E77C59202B69CA126A554 /* GeoSiteRuleUpdateHUD.swift in Sources */,
 				372719599EDFFB30B9CBADEB /* LanguageSettingsView.swift in Sources */,
 				F6934EA900FA9B7F99A595DD /* MarkdownAssistantView.swift in Sources */,
 				8737C05B9B3E268BA1D39DFD /* MarkdownDocumentLimits.swift in Sources */,
@@ -3434,6 +3442,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		8812F0C632D41054300F8FB6 /* XCRemoteSwiftPackageReference "MBProgressHUD" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/jdg/MBProgressHUD.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.2.0;
+			};
+		};
 		F21D08B58E0563EB3E0D8CF0 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
@@ -3445,6 +3461,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		840EE145A52AC30D3E04AE74 /* MBProgressHUD */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 8812F0C632D41054300F8FB6 /* XCRemoteSwiftPackageReference "MBProgressHUD" */;
+			productName = MBProgressHUD;
+		};
 		236A78E8476AD80D95EA97AD /* FirebaseAnalyticsCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = F21D08B58E0563EB3E0D8CF0 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
