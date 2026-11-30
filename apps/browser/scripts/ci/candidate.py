@@ -313,7 +313,7 @@ def build(name, evidence, *, mac_upstream=False):
             if mac_upstream:
                 version, number = mac_product_version(src, BROWSER, previous)
             else:
-                version, number = contract.validate_version(src, BROWSER, previous, enforce_history=True)
+                version, number = contract.validate_version(src, BROWSER, previous, enforce_history=True, platform=name)
             write_json(counter, {'number': number, 'version': version, 'runId': run_id})
             result.update(chromium=pin, sourceHead=git(src, 'rev-parse', 'HEAD'), sourceTree=source_tree,
                           v8Tree=v8_tree, productVersion=version, status='building')

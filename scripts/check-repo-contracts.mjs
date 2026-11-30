@@ -3,14 +3,10 @@
 import {execFileSync} from 'node:child_process';
 import {
   existsSync,
-  lstatSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
-  rmSync,
   statSync,
 } from 'node:fs';
-import {tmpdir} from 'node:os';
 import {dirname, extname, join, relative, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -177,49 +173,11 @@ function checkPinnedVersion() {
 
 // 两条补丁序列可独立发版。Android 安装参数必须匹配真正编入其浏览器的版本头。
 function checkProductVersionParity() {
-  const target = 'chrome/browser/ui/webui/help/aegis_github_update.h';
-  const desktopHeader = read(join(browserRoot, 'overlay', target));
-  const versionPattern = /kProductVersion\[\] = "(\d+\.\d+\.\d+\.\d+)"/u;
-  const desktopVersion = versionPattern.exec(desktopHeader)?.[1];
-  const packageScript = read(join(browserRoot, 'scripts/package.sh'));
-  if (!desktopVersion || !packageScript.includes('${AEGIS_PACKAGE_VERSION:-' + desktopVersion + '}')) {
-    fail('桌面打包版本与桌面产品头不一致');
-  }
-
-  const patches = join(browserRoot, 'patches-android');
-  const names = read(join(patches, 'series')).split(/\r?\n/u)
-    .map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
-  if (!names.every((name) => /^\d{4,}-[\w.-]+\.patch$/u.test(name))) {
-    fail('Android 活动补丁名称无效');
-    return;
-  }
-  const temporary = mkdtempSync(join(tmpdir(), 'aegis-android-version-'));
   try {
-    const patchText = names.map((name) => read(join(patches, name)).replaceAll('\r\n', '\n'))
-      .filter((patch) => patch.includes(`diff --git a/${target} b/${target}\n`)).join('\n');
-    execFileSync('git', ['--work-tree', temporary, 'apply', '--whitespace=nowarn', `--include=${target}`, '-'],
-      {cwd: temporary, input: patchText, timeout: 30000, stdio: ['pipe', 'ignore', 'pipe']});
-    const applied = join(temporary, target);
-    if (!lstatSync(applied).isFile()) {
-      fail('Android 活动补丁必须生成普通版本头文件');
-      return;
-    }
-    const header = read(applied);
-    const args = read(join(browserRoot, 'args/aegis-android.gn'));
-    const version = versionPattern.exec(header)?.[1];
-    const label = /kProductVersionLabel\[\] = "([^"]+)"/u.exec(header)?.[1];
-    const androidLabel = /android_override_version_name = "([^"]+)"/u.exec(args)?.[1];
-    const androidCode = /android_override_version_code = "(\d+)"/u.exec(args)?.[1];
-    if (!label || label !== androidLabel) {
-      fail('Android 安装版本名称必须与 Android 活动补丁的产品标签一致');
-    }
-    if (!androidCode || Number(androidCode) % 100000 !== Number(version?.split('.')[3])) {
-      fail('Android 安装版本码的构建号必须与 Android 活动补丁一致');
-    }
+    const python = process.platform === 'win32' ? 'python' : 'python3';
+    execFileSync(python, ['-B', join(browserRoot, 'scripts/release-contract.py')], {timeout: 60000});
   } catch (error) {
-    fail(`Android 产品版本头重放失败：${error.message}`);
-  } finally {
-    rmSync(temporary, {recursive: true, force: true});
+    fail(`产品与各平台安装版本校验失败：${error.message}`);
   }
 }
 

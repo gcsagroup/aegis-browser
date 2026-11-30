@@ -27,6 +27,12 @@ class ContractTests(unittest.TestCase):
         self.write(self.browser / 'scripts/package.sh', 'APP_VERSION="${AEGIS_PACKAGE_VERSION:-2.1.0.126}"')
         self.write(self.browser / 'args/aegis-android.gn',
                    'android_override_version_name = "Ver 2.1 (126)"\nandroid_override_version_code = "2001000126"')
+        self.android_patch = self.browser / 'patches-android/0001-version.patch'
+        self.write(self.android_patch.parent / 'series', self.android_patch.name)
+        target = self.header.as_posix()
+        self.write(self.android_patch, f'diff --git a/{target} b/{target}\nnew file mode 100644\n'
+                   f'--- /dev/null\n+++ b/{target}\n@@ -0,0 +1 @@\n+'
+                   + (self.src / self.header).read_text() + '\n')
         self.write(self.browser / 'overlay/chrome/common/aegis/features.h', 'BASE_DECLARE_FEATURE(kAegisEnabled);')
         self.features = {'schemaVersion': 1, 'features': [
             {'id': 'kAegisEnabled', 'platforms': sorted(contract.PLATFORMS)}]}
@@ -62,9 +68,23 @@ class ContractTests(unittest.TestCase):
         version, number = contract.validate_version(browser / 'overlay', browser)
         self.assertEqual(int(version.split('.')[-1]), number)
 
+    def test_independent_android_candidate_uses_its_own_header(self):
+        text = (self.src / self.header).read_text()
+        android_src = self.root / 'android-src'
+        self.write(android_src / self.header, text + '\n')
+        desktop = text.replace('126', '127')
+        self.write(self.src / self.header, desktop)
+        self.write(self.browser / 'overlay' / self.header, desktop)
+        package = self.browser / 'scripts/package.sh'
+        package.write_text(package.read_text().replace('126', '127'))
+        self.assertEqual(contract.validate_version(self.src, self.browser), ('2.1.0.127', 127))
+        self.assertEqual(contract.validate_version(android_src, self.browser, platform='android'), ('2.1.0.126', 126))
+        with self.assertRaisesRegex(ValueError, '版本头不一致'):
+            contract.validate_version(self.src, self.browser, platform='android')
+
     def test_current_major_uses_continuous_android_code(self):
         for path in [self.src / self.header, self.browser / 'overlay' / self.header,
-                     self.browser / 'scripts/package.sh', self.browser / 'args/aegis-android.gn']:
+                     self.browser / 'scripts/package.sh', self.browser / 'args/aegis-android.gn', self.android_patch]:
             text = path.read_text().replace('2.1.0.126', '5.0.0.208').replace(
                 'Ver 2.1 (126)', 'Ver 5.0 (208)').replace('2001000126', '2005000208')
             path.write_text(text)
@@ -150,6 +170,12 @@ class ContractTests(unittest.TestCase):
             path.write_text(old)
 
     def test_new_feature_flag_requires_contract_entry(self):
+        self.android_patch = self.browser / 'patches-android/0001-version.patch'
+        self.write(self.android_patch.parent / 'series', self.android_patch.name)
+        target = self.header.as_posix()
+        self.write(self.android_patch, f'diff --git a/{target} b/{target}\nnew file mode 100644\n'
+                   f'--- /dev/null\n+++ b/{target}\n@@ -0,0 +1 @@\n+'
+                   + (self.src / self.header).read_text() + '\n')
         self.write(self.browser / 'overlay/chrome/common/aegis/features.h',
                    'BASE_DECLARE_FEATURE(kAegisEnabled);\nBASE_DECLARE_FEATURE(kAegisNew);')
         with self.assertRaisesRegex(ValueError, 'kAegisNew'):
