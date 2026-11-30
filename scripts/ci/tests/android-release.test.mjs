@@ -53,8 +53,10 @@ test('Android delivery runs on canonical main and records the sealed package bef
   assert(full.jobs.delivery.if.includes("github.repository == 'gcsagroup/aegis-browser'"));
   assert(simple.on.workflow_dispatch.inputs.operation.options.includes('发布核对 / Release Wait'));
   assert(backend.jobs.admission.steps.some(step => step.run?.includes('runner.rb') && step.if.includes("operation == 'package-upload'")));
-  assert(backend.jobs.package.if.includes("operation == 'package-upload'"));
-  assert(backend.jobs.package.if.includes("operation == 'draft'"));
+  assert(backend.jobs.compile.if.includes("operation == 'package-upload'"));
+  assert(backend.jobs.compile.if.includes("operation == 'draft'"));
+  assert.deepEqual(backend.jobs.package.needs, ['admission', 'compile']);
+  assert(backend.jobs.package.if.includes("needs.compile.result == 'success'"));
   const setupJava = backend.jobs.package.steps.findIndex(step => step.uses?.startsWith('actions/setup-java@'));
   const packageStep = backend.jobs.package.steps.findIndex(step => step.run === 'python3 scripts/release/android-delivery.py package');
   assert(setupJava >= 0 && packageStep > setupJava);
@@ -78,6 +80,29 @@ test('Android delivery runs on canonical main and records the sealed package bef
   assert(!JSON.stringify(releaseWorkflow.jobs).includes('secrets.'));
   assert(!simple.on.workflow_dispatch.inputs.operation.options.includes('Promote to stable'));
   assert(!full.on.workflow_dispatch.inputs.operation.options.some(option => option.includes('package-upload')));
+});
+
+test('long Android compilation passes only its local bundle receipt to the signing job', () => {
+  const {jobs} = parse(readFileSync('.github/workflows/android-delivery-backend.yml', 'utf8'));
+  const compiler = jobs.compile;
+  const signer = jobs.package;
+  assert.deepEqual(compiler.permissions, {contents: 'read'});
+  assert(compiler['timeout-minutes'] > 1440);
+  assert(signer['timeout-minutes'] <= 60);
+  assert.equal(compiler.env.GH_TOKEN, '');
+  assert.equal(compiler.environment, 'aegis-release-android');
+  assert(!JSON.stringify(compiler).includes('secrets.'));
+  assert(!compiler.steps.some(step => step.uses?.startsWith('actions/upload-artifact@')));
+  assert.equal(compiler['runs-on'], signer['runs-on']);
+  assert.equal(compiler.outputs.handoff, '${{ steps.build.outputs.handoff }}');
+  const compile = compiler.steps.find(step => step.id === 'build');
+  assert.equal(compile.run, 'python3 scripts/release/android-delivery.py compile');
+  const sign = signer.steps.find(step => step.run === 'python3 scripts/release/android-delivery.py package');
+  const preflight = signer.steps.find(step => step.run?.includes('node scripts/ci/release-preflight.mjs'));
+  assert(preflight && signer.steps.indexOf(preflight) < signer.steps.indexOf(sign));
+  assert.equal(sign.env.AEGIS_ANDROID_COMPILE_HANDOFF, '${{ needs.compile.outputs.handoff }}');
+  assert.equal(sign.env.AEGIS_ANDROID_STORE_PASSWORD, '${{ secrets.AEGIS_ANDROID_STORE_PASSWORD }}');
+  assert.equal(sign.env.AEGIS_ANDROID_KEY_PASSWORD, '${{ secrets.AEGIS_ANDROID_KEY_PASSWORD }}');
 });
 
 test('producer retirement reports failure without blocking the sealed package', () => {
