@@ -161,12 +161,12 @@ function checkPinnedVersion() {
   if (!/^[0-9a-f]{40}$/u.test(commit)) {
     fail(`Chromium commit 格式无效：${commit}`);
   }
-  for (const path of [
-    join(browserRoot, 'README.md'),
-    join(browserRoot, 'docs/android.md'),
+  for (const [document, pin] of [
+    ['README.md', './CHROMIUM_VERSION'],
+    ['docs/android.md', '../ci-pins/android.json'],
   ]) {
-    if (!read(path).includes(version)) {
-      fail(`${relative(repoRoot, path)} 未引用当前 Chromium 版本 ${version}`);
+    if (!read(join(browserRoot, document)).includes(`](${pin})`)) {
+      fail(`${document} 缺少指向当前平台 Chromium 版本的链接`);
     }
   }
 }
