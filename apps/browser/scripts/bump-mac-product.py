@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """递增桌面产品版本，同时生成 Chromium 可重放的补丁。"""
 import argparse
-import fcntl
 import os
 from pathlib import Path
 import re
-import subprocess
+import shutil
+import subprocess  # nosec B404 - 仅执行 Git，参数分开传递。
 import tempfile
 
 HEADER = Path("chrome/browser/ui/webui/help/aegis_github_update.h")
@@ -22,9 +22,14 @@ GIT_ENV = {
 
 def git(directory, *args, data=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    return subprocess.run(["git", "-C", str(directory), "-c", "core.hooksPath=/dev/null",
+    path = shutil.which("git")
+    if not path:
+        raise ValueError("未找到 Git")
+    executable = str(Path(path).resolve(strict=True))
+    # 参数来自本脚本的固定子命令，名称和版本在生成前检查。
+    return subprocess.run([executable, "-C", str(directory), "-c", "core.hooksPath=/dev/null",  # nosec B603
                            "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", *args],
-                          input=data, stdout=subprocess.PIPE, check=True,
+                          input=data, stdout=subprocess.PIPE, check=True, shell=False,
                           env={**env, **GIT_ENV, "GIT_CONFIG_NOSYSTEM": "1",
                                "GIT_CONFIG_GLOBAL": os.devnull}).stdout
 
@@ -44,7 +49,13 @@ def advance(browser, requested=None):
     repo = browser.parent.parent
     git_dir = Path(os.fsdecode(git(repo, "rev-parse", "--absolute-git-dir").strip()))
     with (git_dir / "aegis-product-version.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
         header = browser / "overlay" / HEADER
         before = header.read_text()
         found = re.findall(r'kProductVersion\[\] = "([^"]+)";', before)
