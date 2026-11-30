@@ -5,6 +5,12 @@ on:
     paths:
       - apps/browser/overlay/chrome/browser/ui/webui/help/aegis_github_update.h
   workflow_dispatch:
+    inputs:
+      operation:
+        description: 发布或只核对自托管编译机
+        type: choice
+        options: [release, runner-check]
+        default: release
 
 permissions:
   contents: read
@@ -15,7 +21,7 @@ concurrency:
 
 jobs:
   plan:
-    if: github.repository == 'gcsagroup/aegis-browser' && github.ref == 'refs/heads/main' && github.ref_protected && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true'
+    if: github.repository == 'gcsagroup/aegis-browser' && github.ref == 'refs/heads/main' && github.ref_protected && (vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'runner-check'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -24,6 +30,9 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       mode: ${{ steps.plan.outputs.mode }}
+      source: ${{ steps.plan.outputs.source }}
+      signed_run: ${{ steps.plan.outputs.signed_run }}
+      signed_artifact: ${{ steps.plan.outputs.signed_artifact }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -31,7 +40,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: 22.23.1
-      - name: 等待本次提交通过质量与凭据扫描
+      - if: inputs.operation != 'runner-check'
+        name: 等待本次提交通过质量与凭据扫描
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -48,17 +58,21 @@ jobs:
       - id: plan
         name: 核对四段产品版本与已有发行
         env:
+          OPERATION: ${{ inputs.operation }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ "$OPERATION" == runner-check ]]; then
+            echo "mode=runner-check" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           version="$(python3 -B scripts/release/macos-stable-package.py version)"
-          mode="$(python3 -B scripts/release/macos-stable-publish.py plan --version "$version")"
+          python3 -B scripts/release/macos-stable-publish.py plan --version "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
 
   build:
     needs: plan
-    if: needs.plan.outputs.mode == 'build'
-    runs-on: [self-hosted, macOS, ARM64, "${{ vars.AEGIS_MACOS_RUNNER_LABEL || vars.AEGIS_IOS_RUNNER_LABEL }}"]
+    if: needs.plan.outputs.mode == 'build' || needs.plan.outputs.mode == 'runner-check'
+    runs-on: [self-hosted, macOS, ARM64, "${{ vars.AEGIS_MACOS_STABLE_RUNNER_LABEL }}"]
     timeout-minutes: 1440
     outputs:
       artifact: ${{ steps.unsigned.outputs.artifact-id }}
@@ -68,31 +82,42 @@ jobs:
       cancel-in-progress: false
     env:
       CHROMIUM_ROOT: ${{ vars.AEGIS_MACOS_STABLE_CHROMIUM_ROOT }}
-      DEPOT_TOOLS_DIR: ${{ vars.AEGIS_MACOS_DEPOT_TOOLS_DIR }}
+      AEGIS_MACOS_STABLE_SEED_ROOT: ${{ vars.AEGIS_MACOS_STABLE_SEED_ROOT }}
+      DEPOT_TOOLS_DIR: ${{ vars.AEGIS_MACOS_STABLE_DEPOT_TOOLS_DIR }}
       AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - if: needs.plan.outputs.mode == 'runner-check'
+        name: 读取在线编译机 SDK、工具、容量及可复用的源码
+        env:
+          AEGIS_MACOS_REFERENCE_ROOT: ${{ vars.AEGIS_MACOS_CHROMIUM_ROOT }}
+        run: python3 -B scripts/release/macos-stable-runner.py
+      - if: needs.plan.outputs.mode == 'build'
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: 22.23.1
-      - name: 校验正式环境并同步固定的 Chromium 源码与补丁
+      - if: needs.plan.outputs.mode == 'build'
+        name: 校验正式环境并同步固定的 Chromium 源码与补丁
         run: |
           test -n "$CHROMIUM_ROOT" && test -n "$DEPOT_TOOLS_DIR"
           python3 -B scripts/release/macos-stable-package.py check-settings
           python3 -B apps/browser/scripts/ci/mac_upstream_source.py \
             --root "$CHROMIUM_ROOT" --depot-tools "$DEPOT_TOOLS_DIR" --browser apps/browser
-      - name: 编译并封存源代码身份
+      - if: needs.plan.outputs.mode == 'build'
+        name: 编译并封存源代码身份
         run: bash apps/browser/scripts/build-release.sh --stable-input
-      - id: export
+      - if: needs.plan.outputs.mode == 'build'
+        id: export
         name: 封存未签名应用和固定源码中的权限文件
         run: |
           source apps/browser/scripts/common.sh
           python3 -B scripts/release/macos-stable-package.py export \
             --app "$(desktop_app_path "$CHROMIUM_ROOT/src/out/AegisRelease")" --directory "$RUNNER_TEMP/unsigned"
-      - id: unsigned
+      - if: needs.plan.outputs.mode == 'build'
+        id: unsigned
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: macos-input-${{ github.run_id }}-${{ github.run_attempt }}
@@ -103,6 +128,7 @@ jobs:
 
   package:
     needs: [plan, build]
+    if: needs.plan.outputs.mode == 'build'
     runs-on: macos-15
     environment: aegis-macos-dmg-stable
     timeout-minutes: 350
@@ -169,7 +195,7 @@ jobs:
 
   publish:
     needs: [plan, package]
-    if: always() && !cancelled() && needs.plan.result == 'success' && (needs.package.result == 'success' || needs.plan.outputs.mode == 'recover')
+    if: always() && !cancelled() && needs.plan.result == 'success' && (needs.package.result == 'success' || needs.plan.outputs.mode == 'recover' || needs.plan.outputs.mode == 'reuse')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -185,14 +211,23 @@ jobs:
           artifact-ids: ${{ needs.package.outputs.artifact }}
           path: ${{ runner.temp }}/macos-stable
           merge-multiple: true
+      - if: needs.plan.outputs.mode == 'reuse'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.plan.outputs.signed_run }}
+          artifact-ids: ${{ needs.plan.outputs.signed_artifact }}
+          path: ${{ runner.temp }}/macos-stable
+          merge-multiple: true
       - name: 发布旧版兼容资产并更新 macOS 独立渠道
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
+          SOURCE: ${{ needs.plan.outputs.source }}
           MODE: ${{ needs.plan.outputs.mode }}
         run: |
-          if [[ "$MODE" == build ]]; then
-            python3 -B scripts/release/macos-stable-publish.py publish --version "$VERSION" --directory "$RUNNER_TEMP/macos-stable"
+          if [[ "$MODE" == build || "$MODE" == reuse ]]; then
+            python3 -B scripts/release/macos-stable-publish.py publish --version "$VERSION" --expected-source "$SOURCE" --directory "$RUNNER_TEMP/macos-stable"
           else
-            python3 -B scripts/release/macos-stable-publish.py recover --version "$VERSION"
+            python3 -B scripts/release/macos-stable-publish.py recover --version "$VERSION" --expected-source "$SOURCE"
           fi

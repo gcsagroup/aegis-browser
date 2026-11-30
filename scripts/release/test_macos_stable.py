@@ -61,6 +61,9 @@ class Repository:
         if endpoint == 'releases':
             self.release = dict(body, id=5, assets=[])
             return self.release
+        if endpoint.startswith('releases/assets/') and method == 'DELETE':
+            self.release['assets'] = [x for x in self.release['assets'] if x['id'] != int(endpoint.split('/')[-1])]
+            return None
         if endpoint == 'releases/5':
             if method == 'PATCH':
                 self.release.update(body)
@@ -126,6 +129,63 @@ class StableChannelTests(unittest.TestCase):
             broken['assets'][0]['size'] += 1
             with self.assertRaisesRegex(ValueError, '回读'):
                 pub.inventory(broken, json.loads(broken['body'].split('\n\n')[1])['assets'], True)
+
+    def test_partial_draft_recovers_only_an_empty_interrupted_upload(self):
+        state = Repository()
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
+
+        def interrupt(*args, **kwargs):
+            if args[:2] == ('release', 'upload'):
+                state.release['assets'].append({'id': 50, 'name': Path(args[3]).name, 'state': 'starter',
+                                                'size': 0, 'digest': None})
+                raise ValueError('上传中断')
+            return state.command(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api):
+            path = Path(temporary)
+            (path / DMG).write_bytes(b'dmg')
+            (path / 'appcast.xml').write_bytes(feed)
+            with patch.object(pub, 'command', interrupt), self.assertRaisesRegex(ValueError, '上传中断'):
+                pub.upload_files(VERSION, SOURCE, path)
+            with patch.object(pub, 'command', state.command):
+                state.release['assets'][0]['size'] = 1
+                with self.assertRaisesRegex(ValueError, '恢复条件'):
+                    pub.upload_files(VERSION, SOURCE, path)
+                state.release['assets'][0]['size'] = 0
+                pub.upload_files(VERSION, SOURCE, path)
+                self.assertEqual(state.latest['tag_name'], TAG)
+
+    def test_retry_finds_only_the_original_successful_hosted_signing_job(self):
+        head = 'b' * 40
+        signed_job = {'name': 'package', 'head_sha': SOURCE, 'conclusion': 'success', 'labels': ['macos-15']}
+        artifact = {'id': 85, 'name': 'macos-stable-19-1', 'digest': 'sha256:' + SOURCE + '0' * 24, 'expired': False}
+        run = {'id': 19, 'head_sha': SOURCE, 'head_branch': 'main', 'path': '.github/workflows/macos-stable.yml',
+               'event': 'push', 'head_repository': {'full_name': pub.REPO}}
+
+        def api(endpoint, *args, **kwargs):
+            if endpoint.startswith('git/ref/tags/'):
+                return {'object': {'type': 'commit', 'sha': SOURCE}}
+            if endpoint.startswith('compare/'):
+                return {'status': 'ahead', 'merge_base_commit': {'sha': SOURCE}}
+            if endpoint.startswith('contents/apps/browser/'):
+                header = f'constexpr char kProductVersion[] = "{VERSION}";'
+                return {'content': base64.b64encode(header.encode())}
+            if endpoint.startswith('actions/workflows/'):
+                return {'workflow_runs': [run]}
+            if endpoint.startswith('actions/runs/19/artifacts'):
+                return {'artifacts': [artifact]}
+            return {'jobs': [signed_job]}
+
+        with patch.object(pub, 'api', api), patch.object(pub, 'tagged_release', return_value=None):
+            planned = pub.plan_release(VERSION, head)
+            self.assertEqual(planned, {'mode': 'reuse', 'source': SOURCE, 'signed_run': 19, 'signed_artifact': 85})
+            signed_job['labels'] = ['self-hosted']
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
+            run['head_repository']['full_name'] = 'other/repo'
+            signed_job['labels'] = ['macos-15']
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
 
     def test_anonymous_readback_waits_for_cached_feed(self):
         feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())

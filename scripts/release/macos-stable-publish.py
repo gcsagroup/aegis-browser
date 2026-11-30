@@ -135,6 +135,26 @@ def inventory(release, files, complete):
     return seen
 
 
+def clear_interrupted_uploads(release, files):
+    # GitHub 在 502 或连接中断后可能保留空 starter；CLI 重传会因重名返回 422。
+    if not release['draft']:
+        return release
+    endpoint = 'releases/' + str(release['id'])
+    for entry in release['assets']:
+        if entry.get('state') != 'starter':
+            continue
+        fresh = api(endpoint)
+        require(fresh['draft'] is True and fresh['id'] == release['id'] and fresh['body'] == release['body'] and
+                fresh['tag_name'] == release['tag_name'], '草稿身份发生变化')
+        same = [a for a in fresh['assets'] if a.get('name') == entry.get('name')]
+        require(len(same) == 1 and entry['name'] in files and same[0] == entry and
+                type(entry.get('id')) is int and entry['id'] > 0 and entry.get('size') == 0 and not entry.get('digest'),
+                '未完成的上传不符合可恢复条件')
+        api('releases/assets/' + str(entry['id']), 'DELETE')
+        release = api(endpoint)
+    return release
+
+
 def upload_files(version, sha, directory):
     tag = 'v' + version
     feed_file = directory / 'appcast.xml'
@@ -154,6 +174,7 @@ def upload_files(version, sha, directory):
     endpoint = 'releases/' + str(release['id'])
     require(release['body'] == body and release['tag_name'] == tag and release['prerelease'] is False,
             '发行已被其他产物占用；请重跑原工作流失败的发布任务')
+    release = clear_interrupted_uploads(release, files)
     seen = inventory(release, files, not release['draft'])
     if release['draft']:
         for name in files.keys() - seen:
@@ -225,11 +246,69 @@ def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=ti
             pause(25)
 
 
+def original_source(version, head):
+    ref = api('git/ref/tags/v' + version, optional=True)
+    if ref is None:
+        return head
+    obj = ref.get('object', {})
+    source = obj.get('sha', '')
+    require(obj.get('type') == 'commit' and re.fullmatch('[0-9a-f]{40}', source), '正式源码标签异常')
+    if source == head:
+        return head
+    comparison = api(f'compare/{source}...{head}')
+    require(comparison.get('status') == 'ahead' and comparison.get('merge_base_commit', {}).get('sha') == source,
+            '原始发行提交不在当前主线')
+    path = 'apps/browser/overlay/chrome/browser/ui/webui/help/aegis_github_update.h'
+    header = base64.b64decode(api(f'contents/{path}?ref={source}')['content']).decode()
+    require(re.search(r'kProductVersion\[\] = "' + re.escape(version) + '";', header), '原始发行提交产品版本不匹配')
+    return source
+
+
+def reusable_artifact(source):
+    # 仅接受本仓同一源码、受保护 main、固定 workflow 中已成功的临时 Mac 签名作业。
+    result = api(f'actions/workflows/macos-stable.yml/runs?branch=main&head_sha={source}&per_page=100')
+    for run in sorted(result['workflow_runs'], key=lambda row: row['id']):
+        if (run.get('head_sha') != source or run.get('head_branch') != 'main' or
+                run.get('path') != '.github/workflows/macos-stable.yml' or
+                run.get('event') not in ('push', 'workflow_dispatch') or
+                run.get('head_repository', {}).get('full_name') != REPO):
+            continue
+        run_id = run['id']
+        rows = api(f'actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
+        for artifact in rows:
+            name = re.fullmatch(f'macos-stable-{run_id}-([1-9][0-9]*)', artifact.get('name', ''))
+            if not name or artifact.get('expired') is not False or not re.fullmatch(r'sha256:[a-f0-9]{64}', artifact.get('digest') or ''):
+                continue
+            attempt = int(name[1])
+            jobs = api(f'actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100')['jobs']
+            signed = [j for j in jobs if j.get('name') == 'package' and j.get('head_sha') == source and
+                      j.get('conclusion') == 'success' and j.get('labels') == ['macos-15']]
+            if len(signed) == 1:
+                return run_id, artifact['id']
+    raise ValueError('已分配此版本但缺少可核实的原始签名资产，请重跑原工作流的失败作业')
+
+
+def plan_release(version, head):
+    source = original_source(version, head)
+    tag = 'v' + version
+    release = tagged_release(tag)
+    ref = check_ref(tag, source)
+    if release and not release['draft']:
+        require(ref, '已发布版本缺少源码标签')
+        return {'mode': 'recover', 'source': source}
+    if ref or release:
+        require(ref, '已有草稿缺少源码标签')
+        run_id, artifact_id = reusable_artifact(source)
+        return {'mode': 'reuse', 'source': source, 'signed_run': run_id, 'signed_artifact': artifact_id}
+    return {'mode': 'build', 'source': source}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=['plan', 'publish', 'recover'])
     parser.add_argument('--version', required=True)
     parser.add_argument('--directory', type=Path)
+    parser.add_argument('--expected-source')
     args = parser.parse_args()
     version = args.version
     require(version_parts(version) > (7, 5, 0, 348) and version_parts(version)[-1] > 348, '无法更新旧客户端')
@@ -239,12 +318,13 @@ def main():
             '稳定发布只允许受保护的上游 main')
     guard_versions(version)
     if args.operation == 'plan':
-        release = tagged_release('v' + version)
-        ref = check_ref('v' + version, sha)
-        if release:
-            require(ref, '已有发行缺少源码标签')
-        print('recover' if release and not release['draft'] else 'build')
+        values = plan_release(version, sha)
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+            for key, value in values.items():
+                stream.write(f'{key}={value}\n')
         return
+    sha = original_source(version, sha)
+    require(sha == args.expected_source, '计划后源码标签身份发生变化')
     if args.operation == 'publish':
         upload_files(version, sha, args.directory)
     verify_public_channel(*sync_published(version, sha))

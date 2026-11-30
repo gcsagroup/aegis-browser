@@ -7,8 +7,9 @@
 | 位置 | 名称 | 用途 |
 | --- | --- | --- |
 | 仓库变量 | `AEGIS_MACOS_STABLE_CHROMIUM_ROOT` | 当前构建及补丁验证专用的持久绝对路径，首次为空。与在用或人工维护的 Chromium 工作区分开 |
-| 仓库变量 | `AEGIS_MACOS_DEPOT_TOOLS_DIR` | 编译机上已配置的 depot_tools 目录 |
-| 仓库变量 | `AEGIS_MACOS_RUNNER_LABEL` | 自托管编译 Mac 的标签，也可复用已有 `AEGIS_IOS_RUNNER_LABEL` |
+| 可选仓库变量 | `AEGIS_MACOS_STABLE_SEED_ROOT` | 复用既有 Chromium checkout 的 Git 对象，可指向已验证的 `/Volumes/CI/gcsa-ci/aegis/macos-cd-265/chromium`，目标仍为新的托管目录 |
+| 仓库变量 | `AEGIS_MACOS_STABLE_DEPOT_TOOLS_DIR` | 在线编译 Mac 的固定 depot_tools 绝对路径，可指向已验证的工具目录 |
+| 仓库变量 | `AEGIS_MACOS_STABLE_RUNNER_LABEL` | 上游自托管 Mac 的现有标签 `aegis-upstream` |
 | 仓库变量 | `AEGIS_LINK_PRODUCTION_PORTAL` | Aegis Link 的真实生产 HTTPS 来源 |
 | 正式 Environment 变量 | `AEGIS_APPLE_TEAM_ID` | Developer ID Application 所属 Apple 团队 |
 | 正式 Environment 变量 | `AEGIS_SPARKLE_PUBLIC_KEY` | Sparkle 的 Base64 格式 Ed25519 公钥，会嵌入每个正式应用 |
@@ -19,6 +20,8 @@
 
 正式 Environment 名为 `aegis-macos-dmg-stable`，部署分支仅允许 `main`。仓库启用主分支保护、必需检查与审查。如果每次签名前设置了 Environment 人工审批，工作流会在该步骤等待。在使用 runner 准入 hook 的主机上，授权受保护上游 `main` 的 `macos-stable.yml / build`。分发证书、公证与 Sparkle 私钥仅提供给临时签名机相应的步骤。
 
+首次启用前，手动运行 `macOS Stable` 的 `runner-check`。它在正式开关关闭时也能运行，使用与编译相同的 job ID 和标签，只读取在线 Mac 的工具、SDK、源码状态及实时卷容量。确认初始空目录有空间容纳源码和编译输出。对原有 CI 卷，新的稳定源码根可使用 `/Volumes/CI/gcsa-ci/aegis/macos-stable/chromium`。如果作业在 checkout 之前被拒绝，应核对这台 Mac 实际安装的 `/Users/quinn/actions-runner-aegis-upstream/hooks/job-started.sh`。
+
 编译与签名间的传输绑定当次 Actions artifact ID、源码 SHA、产品版本和归档摘要。签名作业检查应用内四段版本并嵌入更新框架，再签署所有可执行组件，分别公证、装订和验证应用与 DMG。Sparkle 私钥对最终 DMG 和更新清单签名，应用内公钥独立验证安装包。首次上线前，用测试身份的连续两个构建演练检查、安装、重启及用户数据保留，然后用真实签名包验证 Gatekeeper 和 348 升级。
 
 ## 渠道与恢复
@@ -27,4 +30,4 @@ Ver 7.5（348）从仓库 Latest 下载严格按 `v主.次.修订.构建` 命名
 
 发布器逐件回读资产下载地址、大小和 SHA-256，完成后通过 GitHub Contents API 的原文件 SHA 更新 `macos-stable` 分支。每次产品版本与第四段构建号都须递增。同版本绑定同一源码与签名产物。配置分支或 tag 规则时，应允许该工作流创建新的四段产品 tag 和更新渠道分支。
 
-发布中断后，优先在原 Actions 运行选择 **Re-run failed jobs**。同次编译留下的封存资产保留 30 天，同名资产存在时会比对字节摘要。正式 Release 已完成而更新源尚未更新时，对同一源码重跑会复用已经签名的公开资产。发现后续产品问题时，应从已知正常的源码生成更高构建号的修复版本。关闭仓库级开关可暂停后续发布。
+发布中断后，优先在原 Actions 运行选择 **Re-run failed jobs**。同次编译留下的封存资产保留 30 天，同名资产存在时会比对字节摘要。重新手动调度时，原标签对应的源码和托管 Mac 签名作业必须可核实，发布器按原 artifact ID 取回产物。草稿里的零字节未完成上传可重新传输。正式 Release 已完成而更新源尚未更新时，对同一源码重跑会复用已经签名的公开资产。发现后续产品问题时，应从已知正常的源码生成更高构建号的修复版本。关闭仓库级开关可暂停后续发布。
