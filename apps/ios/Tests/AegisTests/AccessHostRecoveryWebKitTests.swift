@@ -2499,6 +2499,77 @@ extension AccessHostRecoveryWebKitTests {
         .init(host: "www.google.com", region: .outsideMainland, category: "WEB", pageTitle: "Google", selectedInCategoryMode: false)
     ]
 
+    func testRegionLookupStopsForProtectedRouteAndUnsavedOptOut() async throws {
+        let fixture = AccessGeoSiteCacheTests.Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        var selection = AccessGeoSiteCache.Selection(mode: .smart, categories: [], automaticScope: .categories,
+                                                     regionSource: .automatic)
+        await cache.restore(migrating: selection)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["protected.example.invalid": "privacy"], forKey: "browser.websiteAcceleration.siteChoices.v1")
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let resolver = AccessNetworkRegionResolver(lookup: {
+            calls.withLock { $0 += 1 }
+            try await Task.sleep(for: .seconds(30))
+            return .mainland
+        }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let gate = WindowPrepareGate()
+        defer { gate.finish() }
+        let publisher = AccessProxyEntryPublisher { _, _ in
+            await gate.wait()
+            throw URLError(.cannotConnectToHost)
+        }
+        let coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .dev, locationPreferences: defaults,
+                                                     geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        let window = show(tab.webView)
+        defer { window.isHidden = true }
+        try await waitUntil({ tab.liveCommittedDocumentURL?.absoluteString == "aegis://start" && !tab.isLoading },
+                            message: "The start page must settle before simulating an approved route")
+
+        let ordinary = URL(string: "https://ordinary.example.invalid/")!
+        tab.adoptPolicyMainFrameNavigationForTests(url: ordinary)
+        coordinator.mainFrameRouteApproved(tab: tab, url: ordinary, sequence: 0)
+        XCTAssertEqual(resolver.state, .idle, "Empty category scopes do not need a region")
+        selection.categories = [.douban]
+        try cache.setSelection(selection)
+        try await waitUntil({ calls.withLock { $0 } == 1 }, message: "An enabled scope starts one lookup")
+
+        let protected = URL(string: "https://protected.example.invalid./")!
+        tab.loadFromAddressBar(protected)
+        if BrowserTab.supportsSiteLocationPrivacy {
+            XCTAssertEqual(tab.pendingAddressNavigation?.url, protected)
+        } else {
+            XCTAssertTrue(coordinator.isMainFrameRouteIndeterminate(tab: tab, url: protected))
+        }
+        XCTAssertEqual(resolver.state, .idle)
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "A pending protected target cannot trigger a lookup after a path change")
+        XCTAssertEqual(calls.withLock { $0 }, 1)
+
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        try await waitUntil({ calls.withLock { $0 } == 2 }, message: "Explicit region settings can request a lookup")
+        fixture.fault.withLock { $0 = .writeLedger }
+        XCTAssertThrowsError(try coordinator.selectRegionSource(.manual, for: tab))
+        XCTAssertEqual(cache.status, .unsaved)
+        XCTAssertEqual(cache.selection?.regionSource, .automatic)
+        XCTAssertEqual(resolver.state, .idle)
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "A failed opt-out save cancels detection until the setting can be saved")
+        XCTAssertEqual(calls.withLock { $0 }, 2)
+
+        fixture.fault.withLock { $0 = nil }
+        try coordinator.selectRegionSource(.manual, for: tab)
+        XCTAssertEqual(cache.selection?.regionSource, .manual)
+    }
+
     func testRegionalAutomaticChoosesCrossRegionExits() async throws {
         let fixture = AccessGeoSiteCacheTests.Fixture()
         defer { fixture.clean() }
@@ -2612,6 +2683,20 @@ extension AccessHostRecoveryWebKitTests {
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) },
                             message: "The new network must resolve to mainland")
         try await visit("www.youtube.com", region: .mainland, mode: "lookup-resolved", category: "VIDEO", service: true)
+        let managedPage = tab.liveCommittedDocumentURL
+        let managedStore = tab.websiteDataStore
+        detected.withLock { $0 = nil }
+        resolver.retry()
+        XCTAssertNil(resolver.currentRegion, "New requests need a fresh result while the recheck runs")
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .unavailable },
+                            message: "A same-network recheck can time out")
+        XCTAssertEqual(tab.liveCommittedDocumentURL, managedPage)
+        XCTAssertTrue(tab.websiteDataStore === managedStore, "A timeout must keep the committed connection")
+        detected.withLock { $0 = .mainland }
+        resolver.retry()
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        XCTAssertEqual(tab.liveCommittedDocumentURL, managedPage)
+        XCTAssertTrue(tab.websiteDataStore === managedStore)
         try await visit("www.google.com", region: .mainland, mode: "lookup-resolved", category: "WEB", service: false)
 
         detected.withLock { $0 = .outsideMainland }
@@ -2651,12 +2736,14 @@ extension AccessHostRecoveryWebKitTests {
     }
 #endif
 
+#if !targetEnvironment(simulator)
     func testPrivateBetaDefaultNodeKeepsOriginalNetworkRegion() async throws {
         guard ProcessInfo.processInfo.environment["AEGIS_VERIFY_PRIVATE_BETA_REGION"] == "1" else {
             throw XCTSkip("Requires a real iPhone and the default private Beta node")
         }
         try await exercisePublicRegionalSites(usesBetaCatalogue: true, checksRegion: true)
     }
+#endif
 
     private func exercisePublicRegionalSites(usesBetaCatalogue: Bool, checksRegion: Bool = false) async throws {
         let fixture = AccessGeoSiteCacheTests.Fixture()

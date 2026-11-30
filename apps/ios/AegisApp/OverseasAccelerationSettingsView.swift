@@ -20,7 +20,8 @@ struct AccessRegionSummary: View {
             Text(selection?.usesAutomaticRegion == true ? "自动" : "手动")
             if selection?.usesAutomaticRegion == true {
                 switch state {
-                case .idle, .checking: Text("正在判断")
+                case .idle: Text("尚未判断")
+                case .checking: Text("正在判断")
                 case .resolved(let region): Text(region.localizedTitle)
                 case .unavailable: Text("无法判断地区")
                 }
@@ -169,8 +170,7 @@ struct RegionalAccelerationSettingsView: View {
                             }
                         }
                     }
-                    .disabled((selection.region == nil && !selection.usesAutomaticRegion)
-                              || operation != nil || scenePhase != .active)
+                    .disabled(selection.needsManualRegion || operation != nil || scenePhase != .active)
                     .accessibilityIdentifier("regional-review-choice")
                     if let message { Text(message).foregroundStyle(.secondary) }
                 }
@@ -289,7 +289,7 @@ struct RegionalAccelerationSettingsView: View {
     }
 
     private func prepare() {
-        guard let selection = hostStores.websiteSelection, selection.region != nil || selection.usesAutomaticRegion,
+        guard let selection = hostStores.websiteSelection, !selection.needsManualRegion,
               canEdit, operation == nil, scenePhase == .active else { return }
         let website = AccessGeoSiteCache.Selection(mode: .smart, categories: mainland, region: selection.region,
                                                    automaticScope: scope, mainlandEnabled: mainlandEnabled,

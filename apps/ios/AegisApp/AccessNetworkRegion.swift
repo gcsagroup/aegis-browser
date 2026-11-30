@@ -39,8 +39,11 @@ enum AccessNetworkRegionLookup {
 
     private static func validated(_ code: String?) throws -> String? {
         guard let code else { return nil }
-        let value = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard value.utf8.count == 2, validCodes.contains(value) else { throw Failure.unavailable }
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.utf8.count == 2, trimmed.allSatisfy({ $0.isASCII && $0.isLetter })
+        else { throw Failure.unavailable }
+        let value = trimmed.uppercased()
+        guard validCodes.contains(value) else { throw Failure.unavailable }
         return value
     }
 
@@ -182,6 +185,7 @@ final class AccessNetworkRegionResolver {
         guard connected else { publish(nil, state: .unavailable, reconcile: false); return }
         let now = uptime()
         guard now >= rateLimit, force || (currentRegion == nil && now >= nextAttempt) else { return }
+        expires = 0
         let id = UUID()
         request = id
         let lookup = self.lookup
@@ -209,8 +213,9 @@ final class AccessNetworkRegionResolver {
             if case AccessNetworkRegionLookup.Failure.rateLimited(let delay) = error {
                 rateLimit = now + max(30, delay ?? 30)
             }
-            expires = 0
-            publish(nil, state: .unavailable, reconcile: true)
+            // A same-path failure makes new routes unknown. Keep the last
+            // applied policy for comparing already committed documents.
+            publish(appliedRegion, state: .unavailable, reconcile: false)
         }
     }
 

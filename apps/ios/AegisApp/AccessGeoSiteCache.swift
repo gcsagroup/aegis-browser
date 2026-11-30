@@ -273,6 +273,11 @@ final class AccessGeoSiteCache {
         // Absent on v1 ledgers.
         var regionSource: RegionSource?
         var usesAutomaticRegion: Bool { regionSource == .automatic }
+        var needsManualRegion: Bool { !usesAutomaticRegion && region == nil }
+
+        func awaitsAutomaticRegion(_ region: Region?) -> Bool {
+            usesAutomaticRegion && mode == .smart && automaticScope != nil && region == nil
+        }
 
         var isValid: Bool {
             if automaticScope == nil { return mainlandEnabled == nil && (regionSource != nil || region == nil) }
@@ -465,14 +470,17 @@ final class AccessGeoSiteCache {
         func match(_ url: URL, automaticRegion: Region? = nil) -> Match {
             guard let host = AccessWebsiteRoutePolicy.websiteHost(url)?.rawValue else { return .original }
             guard let selection, status != .unsaved else { return .indeterminate }
-            let categories = selection.activeCategories(automaticRegion: automaticRegion)
+            let active = selection.activeCategories(automaticRegion: automaticRegion)
+            // Unknown region excludes new regional proxy grants, but still
+            // enforces holds from any saved, potentially applicable scope.
+            let categories = selection.awaitsAutomaticRegion(automaticRegion) ? selection.configuredCategories : active
             guard !categories.isEmpty else { return .original }
             guard status == .ready else { return .indeterminate }
             var unresolved = false
             for category in categories {
                 switch groups[category] {
                 case .available(let group, _):
-                    if group.rules.contains(where: { $0.matches(host) }) { return .managed }
+                    if active.contains(category), group.rules.contains(where: { $0.matches(host) }) { return .managed }
                 case .expired(let group, _):
                     if group?.rules.contains(where: { $0.matches(host) }) != false { unresolved = true }
                 case .withdrawn:
@@ -482,6 +490,16 @@ final class AccessGeoSiteCache {
                 }
             }
             return unresolved ? .indeterminate : .original
+        }
+
+        func overseasRoute(_ url: URL, automaticRegion: Region?) -> (match: Match, grant: OverseasView.Grant?) {
+            if selection?.usesOverseasRules(automaticRegion: automaticRegion) != false {
+                return overseas.route(for: url)
+            }
+            if selection?.awaitsAutomaticRegion(automaticRegion) == true, overseas.match(url) == .indeterminate {
+                return (.indeterminate, nil)
+            }
+            return (.original, nil)
         }
     }
 
@@ -664,9 +682,9 @@ final class AccessGeoSiteCache {
     var wantsOverseasRules: Bool {
         if requestedOverseasPreview { return true }
         guard let website = current?.ledger.selection,
-              website.usesOverseasRules || (website.usesAutomaticRegion && website.mode == .smart),
-              let selection = current?.ledger.overseasSelection, selection.enabled else { return false }
-        return selection.mode == .all || !selection.categories.isEmpty
+              website.usesOverseasRules || (website.usesAutomaticRegion && website.mode == .smart)
+        else { return false }
+        return current?.ledger.overseasSelection?.hasEnabledScope == true
     }
 
     init(storage: AccessGeoSiteStorage, time: TimeSource = TimeSource(), useProductBaseline: Bool = false) {

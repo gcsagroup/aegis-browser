@@ -400,18 +400,22 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func reconcileNetworkRegionDemand() {
         guard let networkRegion else { return }
-        guard websiteSelection?.usesAutomaticRegion == true else {
+        guard let selection = websiteSelection, selection.usesAutomaticRegion, geoSiteStatus == .ready else {
             networkRegion.setDemand(false)
             return
         }
-        let navigationNeeded = websiteSelection?.mode == .smart && websiteSelection?.automaticScope != nil
+        let overseas = overseasSettings
+        let routingNeedsRegion = selection.mode == .smart && selection.automaticScope != nil
+            && (!selection.selectedMainlandCategories.isEmpty || (!overseas.remotelyPaused && overseas.selection.hasEnabledScope))
+        let navigationNeeded = routingNeedsRegion
             && geoSiteForegroundWindows.keys.contains { window in
                 guard let tab = BrowserSession.foregroundStandardTab(in: window), offersWebsiteAcceleration(for: tab),
                       !tab.hasCommittedLocationProtection,
                       let url = tab.activeMainFrameNavigationURL ?? tab.liveCommittedDocumentURL,
                       AccessWebsiteRoutePolicy.websiteHost(url) != nil else { return false }
-                return ![url, tab.addressBarURL, tab.liveCommittedDocumentURL].compactMap { $0?.host }
-                    .contains { requiresLocationPrivacy(tab: tab, host: $0) }
+                return ![url, tab.mainFrameRouteTargetURL, tab.addressBarURL, tab.liveCommittedDocumentURL]
+                    .compactMap { $0.flatMap(Self.httpHost) }
+                    .contains { requiresLocationPrivacy(tab: tab, host: $0.rawValue) }
             }
         let settingsVisible = regionSettingsWindows.contains { geoSiteForegroundWindows[$0] != nil }
         networkRegion.setDemand(settingsVisible || navigationNeeded)
@@ -423,7 +427,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
         reconcileNetworkRegionDemand()
     }
 
-    func activeBrowserTabChanged() {
+    func foregroundNavigationChanged() {
         reconcileNetworkRegionDemand()
     }
 
@@ -1122,10 +1126,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     private func overseasRoute(_ url: URL) -> (match: AccessGeoSiteCache.Match, grant: AccessGeoSiteCache.OverseasView.Grant?) {
         if let geoSiteCache {
             let view = comparingWebsitePolicy ? geoSiteView : geoSiteCache.runtimeView()
-            guard view?.selection?.usesOverseasRules(automaticRegion: automaticRegionForRouting) != false else {
-                return (.original, nil)
-            }
-            return view?.overseas.route(for: url) ?? (.indeterminate, nil)
+            return view?.overseasRoute(url, automaticRegion: automaticRegionForRouting) ?? (.indeterminate, nil)
         }
         guard overseasAccelerationEnabled, let host = AccessWebsiteRoutePolicy.websiteHost(url),
               AccessLocalSite.classify(host.rawValue) == nil else { return (.original, nil) }

@@ -192,7 +192,7 @@ private struct WebsiteAccelerationSettingsView: View {
                 } footer: {
                     if !hostStores.automaticSelected {
                         Text("默认使用原有连接。加载失败时可选择加速重试。")
-                    } else if hostStores.websiteSelection?.region == nil {
+                    } else if hostStores.websiteSelection?.needsManualRegion == true {
                         Text("请选择当前上网地区以应用地区规则。")
                     }
                     if !hostStores.offersLocationService {

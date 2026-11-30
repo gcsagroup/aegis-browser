@@ -48,6 +48,31 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(cold.match(douban), .managed)
     }
 
+    func testUnknownAutomaticRegionPreservesRuleLedgerHolds() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        let selection = Cache.Selection(mode: .smart, categories: [.douban], automaticScope: .all, regionSource: .automatic)
+        await cache.restore(migrating: selection)
+        XCTAssertFalse(selection.needsManualRegion)
+        var manual = selection
+        manual.regionSource = .manual
+        XCTAssertTrue(manual.needsManualRegion)
+        XCTAssertEqual(cache.match(douban), .original)
+
+        fixture.clock.setWall(Vector.now.addingTimeInterval(-301))
+        let cold = fixture.cache()
+        await cold.restore()
+        XCTAssertEqual(cold.status, .clockRollback)
+        XCTAssertEqual(cold.match(douban), .indeterminate)
+
+        var view = cold.runtimeView()
+        view.overseas.selection = .init(enabled: true, mode: .all)
+        XCTAssertEqual(view.overseasRoute(outside, automaticRegion: nil).match, .indeterminate)
+        view.overseas.selection.enabled = false
+        XCTAssertEqual(view.overseasRoute(outside, automaticRegion: nil).match, .original)
+    }
+
     func testNetworkRegionCodesRejectAmbiguousMainlandAndConflicts() throws {
         func parse(_ location: String, consistency: String? = nil) throws -> Cache.Region {
             let extra = consistency.map { ",\"geo_consistency\":{\"location_country\":\"\($0)\"}" } ?? ""
@@ -63,6 +88,7 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(try parse("{\"country_code\":\" sg \"}"), .outsideMainland)
         XCTAssertThrowsError(try parse("{\"country_code\":\"CN\"}"))
         XCTAssertThrowsError(try parse("{\"country_code\":\"XX\"}"))
+        XCTAssertThrowsError(try parse("{\"country_code\":\"ß\"}"))
         XCTAssertThrowsError(try parse("null"))
         XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"CN\"}", consistency: "HK"))
     }

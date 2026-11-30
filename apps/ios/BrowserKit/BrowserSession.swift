@@ -115,13 +115,13 @@ public protocol BrowserHostStoreCoordinating: AnyObject {
     func ordinaryHostStores() -> [WKWebsiteDataStore]
     func endPrivateSession(scopeID: String)
     func setGeoSiteForeground(window: UUID, eligible: Bool)
-    func activeBrowserTabChanged()
+    func foregroundNavigationChanged()
 }
 
 public extension BrowserHostStoreCoordinating {
     func requiresLocationPrivacy(tab: BrowserTab, host: String) -> Bool { false }
     func setGeoSiteForeground(window: UUID, eligible: Bool) {}
-    func activeBrowserTabChanged() {}
+    func foregroundNavigationChanged() {}
     func requiresProxy(tab: BrowserTab, url: URL) -> Bool { false }
     func requiresProxyPreparation(tab: BrowserTab, url: URL) -> Bool { false }
     func isMainFrameRouteIndeterminate(tab: BrowserTab, url: URL) -> Bool { false }
@@ -216,6 +216,8 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         return attempt.url
     }
     private var approvedMainFrameNavigationID: String?
+    /// The latest main-frame route target, including requests held before WebKit can send them.
+    public private(set) var mainFrameRouteTargetURL: URL?
     /// The address the user is navigating or recovering, even when WebKit still
     /// displays an older document or its internal HTTPS warning page.
     public var addressBarURL: URL? {
@@ -705,6 +707,12 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         return true
     }
 
+    private func updateMainFrameRouteTarget(_ url: URL?) {
+        guard mainFrameRouteTargetURL != url else { return }
+        mainFrameRouteTargetURL = url
+        hostCoordinator?.foregroundNavigationChanged()
+    }
+
     func commitPreservingMethod(_ request: URLRequest, continuesAttempt: Bool = false) {
         guard !isDisposed else { return }
         let method = request.httpMethod ?? "GET"
@@ -717,6 +725,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             }
             return
         }
+        updateMainFrameRouteTarget(url)
         if !continuesAttempt {
             // Supersede deferred allows from an earlier load (commonly `aegis://start`
             // from `setActive`). Policy-adopted competing allows still stack via
@@ -1168,6 +1177,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         }
         requestedURL = url
         isLoading = true
+        updateMainFrameRouteTarget(url)
         let navigationID = attempt.navigationID
         afterProxyHoldDocumentStops { [weak self] in
             guard let self, !self.isDisposed, self.attempt.navigationID == navigationID else { return }
@@ -1454,6 +1464,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         requestedURL = url
         attempt.url = url
         attempt.method = "GET"
+        updateMainFrameRouteTarget(url)
         let request = URLRequest(url: url, timeoutInterval: 30)
         if deferUntilRoutePolicyLoads(request) { return }
         if hostCoordinator?.prepareProxyNavigation(tab: self, request: request) == true { return }
@@ -1552,6 +1563,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
 
     private func navigateHistory(to item: WKBackForwardListItem?) {
         guard let item else { return }
+        updateMainFrameRouteTarget(item.url)
         let view = webView
         beginUserNavigation(url: item.url, method: "GET", hasReplayableBody: true, policyType: .backForward)
         historyNavigation = HistoryNavigation(view: view, source: view.backForwardList.currentItem,
@@ -1648,6 +1660,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         isLoading = false
         loadingErrorAllowsProxyRetry = false
         lastMainFrameFailure = nil
+        updateMainFrameRouteTarget(nil)
     }
 
     private func configureTrackingProtection(for url: URL) {
@@ -1743,6 +1756,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             finish(.cancel)
             return
         }
+        updateMainFrameRouteTarget(requestURL)
         let method = navigationAction.request.httpMethod ?? "GET"
         // WebKit can present a redirect from a write as a GET.
         let redirectFromUnsafe = navigationAction.navigationType == .other && pendingNavigation != nil
@@ -2574,7 +2588,7 @@ public final class BrowserSession: ObservableObject {
         didSet {
             guard oldValue != activeTabID else { return }
             tabSelectionRevision &+= 1
-            hostCoordinator?.activeBrowserTabChanged()
+            hostCoordinator?.foregroundNavigationChanged()
         }
     }
     @Published public var profile: BrowserProfile = .standard {
