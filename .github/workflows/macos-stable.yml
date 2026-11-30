@@ -76,6 +76,7 @@ jobs:
     timeout-minutes: 1440
     outputs:
       artifact: ${{ steps.unsigned.outputs.artifact-id }}
+      native_artifact: ${{ steps.native_evidence.outputs.artifact-id }}
       input_sha256: ${{ steps.export.outputs.input_sha256 }}
     concurrency:
       group: macos-stable-source-${{ github.repository }}
@@ -109,6 +110,20 @@ jobs:
       - if: needs.plan.outputs.mode == 'build'
         name: 编译并封存源代码身份
         run: bash apps/browser/scripts/build-release.sh --stable-input
+      - if: needs.plan.outputs.mode == 'build'
+        name: 运行同一构建的 Agent 与更新器原生回归
+        run: |
+          python3 -B scripts/release/macos-stable-acceptance.py native --source "$CHROMIUM_ROOT/src" \
+            --out "$CHROMIUM_ROOT/src/out/AegisRelease" --receipt "$RUNNER_TEMP/native.json"
+      - if: always() && needs.plan.outputs.mode == 'build'
+        id: native_evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: mac-native-results-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/native.json
+            ${{ runner.temp }}/macos-native-summaries
+          if-no-files-found: ignore
       - if: needs.plan.outputs.mode == 'build'
         id: export
         name: 封存未签名应用和固定源码中的权限文件
@@ -193,9 +208,50 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  acceptance:
+    needs: [plan, build, package]
+    if: needs.plan.outputs.mode == 'build'
+    runs-on: macos-15
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.validated.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          path: ${{ runner.temp }}/macos-stable
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.native_artifact }}
+          path: ${{ runner.temp }}/macos-native-evidence
+          merge-multiple: true
+      - name: 只读挂载公证后的 DMG，在临时用户目录真实启动并渲染
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          dir="$RUNNER_TEMP/macos-stable"
+          cp "$RUNNER_TEMP/macos-native-evidence/native.json" "$dir/native.json"
+          python3 -B scripts/release/macos-stable-acceptance.py smoke \
+            --dmg "$dir/GCSA-aegis-$VERSION-mac-arm64.dmg" --receipt "$dir/smoke.json"
+          python3 -B scripts/release/macos-stable-acceptance.py verify --directory "$dir"
+      - id: validated
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-validated-stable-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/macos-stable
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
   publish:
-    needs: [plan, package]
-    if: always() && !cancelled() && needs.plan.result == 'success' && (needs.package.result == 'success' || needs.plan.outputs.mode == 'recover' || needs.plan.outputs.mode == 'reuse')
+    needs: [plan, acceptance]
+    if: always() && !cancelled() && needs.plan.result == 'success' && (needs.acceptance.result == 'success' || needs.plan.outputs.mode == 'recover' || needs.plan.outputs.mode == 'reuse')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -208,7 +264,7 @@ jobs:
       - if: needs.plan.outputs.mode == 'build'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          artifact-ids: ${{ needs.package.outputs.artifact }}
+          artifact-ids: ${{ needs.acceptance.outputs.artifact }}
           path: ${{ runner.temp }}/macos-stable
           merge-multiple: true
       - if: needs.plan.outputs.mode == 'reuse'

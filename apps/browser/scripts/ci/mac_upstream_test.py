@@ -2,7 +2,8 @@
 import json
 import os
 from pathlib import Path
-import subprocess
+# 仅用于断言 Git 调用失败。
+import subprocess  # nosec B404
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -33,7 +34,7 @@ def series(repo, directory):
     directory.mkdir(parents=True)
     (repo / "product").write_text("本地补丁\n")
     commit(repo, "项目补丁")
-    raw = subprocess.check_output(["git", "-C", str(repo), "format-patch", "-1", "--stdout"])
+    raw = (git(repo, "format-patch", "-1", "--stdout") + "\n").encode()
     (directory / "0001.patch").write_bytes(raw)
     (directory / "series").write_text("0001.patch\n")
     git(repo, "checkout", "--detach", "HEAD^")
@@ -200,7 +201,7 @@ class PullRequestTest(unittest.TestCase):
             try:
                 with patch.object(pr, "gh", side_effect=api), patch.object(pr, "receipt", return_value=False), \
                         patch.object(pr, "output", side_effect=lambda **kw: results.append(kw)), \
-                        patch.dict(os.environ, {"GH_TOKEN": "fixture"}):
+                        patch.dict(os.environ, {"GH_TOKEN": os.urandom(16).hex()}):
                     git(repo, "checkout", "--detach", "main")
                     pr.ensure_pr(report("1.0.0.1", old))
                     self.assertEqual(results[-1], {"changed": "false"})

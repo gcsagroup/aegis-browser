@@ -140,7 +140,7 @@ jobs:
     timeout-minutes: 1440
     concurrency:
       group: macos-stable-source-${{ github.repository }}
-      cancel-in-progress: false
+      queue: max
     env:
       CHROMIUM_ROOT: ${{ vars.AEGIS_MACOS_STABLE_CHROMIUM_ROOT }}
       AEGIS_MACOS_STABLE_SEED_ROOT: ${{ vars.AEGIS_MACOS_STABLE_SEED_ROOT }}

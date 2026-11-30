@@ -5,7 +5,8 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
+# 只运行以下固定的 GitHub CLI 和当前 Python。
+import subprocess  # nosec B404
 import sys
 import time
 
@@ -44,14 +45,21 @@ def git(*args):
 
 
 def gh(*args, data=None):
-    argv = ["gh", *args]
+    if args[:1] == ("api",):
+        if not args[-1].startswith(f"repos/{REPO}/"):
+            raise ValueError("GitHub API 调用必须限定到上游仓库")
+    elif len(args) < 3 or args[0] != "pr" or args[1] not in {"view", "ready", "checks"} or not args[2].isdecimal():
+        raise ValueError("不支持的 GitHub CLI 操作")
+    argv = [candidate.system_tool("gh"), *args]
     if data is not None:
         argv.extend(["--input", "-"])
     env = os.environ.copy()
     if data is None and args[:2] != ("pr", "ready") and env.get("GH_READ_TOKEN"):
         env["GH_TOKEN"] = env["GH_READ_TOKEN"]
-    result = subprocess.run(argv, env=env, input=json.dumps(data) if data is not None else None,
-                            capture_output=True, text=True, shell=False)
+    # 主机受信 gh、固定仓库和子命令；外部数据通过单独参数或 JSON stdin。
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+    result = subprocess.run(argv, env=env, shell=False, capture_output=True, text=True,  # nosec B603
+                            input=json.dumps(data) if data is not None else None)
     if result.returncode:
         raise RuntimeError(result.stderr.strip())
     return result.stdout.strip()
@@ -98,8 +106,12 @@ def update_tree(version, commit, target_product):
     (BROWSER / "CHROMIUM_COMMIT").write_text(commit + "\n")
     if target_product.rsplit(".", 1)[0] != product_version("HEAD").rsplit(".", 1)[0]:
         raise ValueError("上游安全升级只递增构建号")
-    subprocess.run([sys.executable, "-B", str(BROWSER / "scripts/bump-mac-product.py"),
-                    "--product-version", target_product], check=True)
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", target_product):
+        raise ValueError("产品版本格式不符")
+    # 只执行主线固定路径的升号程序，四段版本作为独立参数传入。
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+    subprocess.run([str(Path(sys.executable).resolve(strict=True)), "-B", str(BROWSER / "scripts/bump-mac-product.py"),  # nosec B603
+                    "--product-version", target_product], check=True, shell=False)
     # checkout 来自 main，新增的补丁也要进入树；不得收录 runner 日志或外来文件。
     git("add", "--", "THIRD_PARTY_NOTICES.md", str(BROWSER / "CHROMIUM_VERSION"),
         str(BROWSER / "CHROMIUM_COMMIT"), str(BROWSER / "patches"),

@@ -7,15 +7,21 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
+# 只使用本机 Git、bash 与登记的 depot_tools。
+import subprocess  # nosec B404
 
 import candidate
 
 CHROMIUM = "https://chromium.googlesource.com/chromium/src.git"
 
 
-def run(argv, cwd, env=None):
-    subprocess.run(argv, cwd=cwd, env=env, check=True, shell=False)
+def run(program, arguments, cwd, env=None):
+    # git/bash 取自可信运行机；gclient 来自工作流配置的固定 depot_tools 目录。
+    if not program.is_absolute() or program.name not in {"git", "git.exe", "bash", "gclient"}:
+        raise ValueError("不支持的源码准备工具")
+    argv = [str(program.resolve(strict=True)), *map(str, arguments)]
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+    subprocess.run(argv, cwd=cwd, env=env, check=True, shell=False)  # nosec B603
 
 
 def patch_identity(patches):
@@ -111,14 +117,16 @@ def prepare(root, depot, browser, seed=None):
                 return
             # detached HEAD 有人工提交时保留；重放失败的部分提交也必须人工检查。
             for path, key, allowed in ((src, "chromiumHead", base), (src / "v8", "v8Head", previous.get("targetV8"))):
-                if (path / ".git").exists() and subprocess.run(
-                        ["git", "-C", str(path), "rev-parse", "--verify", "--quiet", "HEAD"],
-                        stdout=subprocess.DEVNULL).returncode == 0:
+                # Git 可执行文件由可信主机解析；路径为本次专用 src 或 v8。
+                # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+                if (path / ".git").exists() and subprocess.run(  # nosec B603
+                        [candidate.git_executable(), "-C", str(path), "rev-parse", "--verify", "--quiet", "HEAD"],
+                        shell=False, stdout=subprocess.DEVNULL).returncode == 0:
                     old_head = candidate.git(path, "rev-parse", "HEAD")
                     if old_head not in {previous.get(key), previous.get("pending" + key), allowed}:
                         raise ValueError(f"检测到未登记的源码提交，保留现场 {path}")
         else:
-            run(["git", "init", str(src)], root)
+            run(Path(candidate.git_executable()), ["init", src], root)
             candidate.git(src, "remote", "add", "origin", CHROMIUM)
         if seed:
             register_seed(src, seed)
@@ -136,7 +144,7 @@ def prepare(root, depot, browser, seed=None):
                 candidate.git(src / "v8", "checkout", "--detach", old_v8_base)
                 previous["pendingv8Head"] = old_v8_base
                 candidate.write_json(state, previous)
-        run([str(depot / "gclient"), "sync", "--nohooks", "--revision", "src@" + base], root, env)
+        run(depot / "gclient", ["sync", "--nohooks", "--revision", "src@" + base], root, env)
         if candidate.git(src / "v8", "rev-parse", "HEAD") != v8_base:
             raise ValueError("gclient 未检出固定的 V8 提交")
         previous["pendingv8Head"] = v8_base
@@ -155,8 +163,8 @@ def prepare(root, depot, browser, seed=None):
                 raise
             previous["pending" + key] = candidate.git(path, "rev-parse", "HEAD")
             candidate.write_json(state, previous)
-        run([str(depot / "gclient"), "runhooks"], root, env)
-        run(["bash", str(browser / "scripts/bootstrap-libtorrent.sh")], browser, env)
+        run(depot / "gclient", ["runhooks"], root, env)
+        run(Path("/bin/bash"), [browser / "scripts/bootstrap-libtorrent.sh"], browser, env)
         candidate.write_json(state, {"schema": 1, "commit": base, "patches": identity,
                                     "v8Base": v8_base, "chromiumHead": previous["pendingchromiumHead"],
                                     "v8Head": previous["pendingv8Head"]})

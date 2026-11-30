@@ -6,11 +6,37 @@ from pathlib import Path
 import platform
 import plistlib
 import shutil
-import subprocess
+# 仅执行 Mac 自带的固定只读诊断工具。
+import subprocess  # nosec B404
 
 
-def read(*args):
-    return subprocess.check_output(args, stderr=subprocess.PIPE).decode().strip()
+def read(tool, *args):
+    programs = {"df": "/bin/df", "du": "/usr/bin/du", "scutil": "/usr/sbin/scutil",
+                "git": "/usr/bin/git", "xcrun": "/usr/bin/xcrun", "xcodebuild": "/usr/bin/xcodebuild"}
+    # 工具来自固定系统路径，源码路径始终以单独参数传入。
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+    return subprocess.check_output([programs[tool], *args], shell=False, stderr=subprocess.PIPE).decode().strip()  # nosec B603
+
+
+def acceptance_readiness(root, environment):
+    config_path = environment.get("AEGIS_CI_CONFIG")
+    result = {"configExists": False, "sourceRootMatches": False, "acceptanceCommandExecutable": False}
+    if not config_path:
+        return result
+    try:
+        path = Path(config_path)
+        result["configExists"] = path.is_file()
+        if not result["configExists"]:
+            return result
+        config = json.loads(path.read_text())
+        result["sourceRootMatches"] = Path(config["sourceRoot"]).resolve() == (root / "src").resolve()
+        cmd = config.get("acceptanceCommand")
+        if isinstance(cmd, list) and cmd and all(isinstance(arg, str) and arg for arg in cmd):
+            program = Path(cmd[0])
+            result["acceptanceCommandExecutable"] = program.is_absolute() and program.is_file() and os.access(program, os.X_OK)
+    except (OSError, ValueError, TypeError, KeyError):
+        return result
+    return result
 
 
 def inspect(environment):
@@ -22,8 +48,13 @@ def inspect(environment):
         raise ValueError('源码与 depot_tools 需要绝对路径，源码路径不能重定向')
     parent = next(item for item in [root, *root.parents] if item.exists())
     disk = read('df', '-P', str(parent)).splitlines()[-1].split()[0]
-    volume = plistlib.loads(subprocess.check_output(['diskutil', 'info', '-plist', disk]))
+    if not disk.startswith("/dev/disk"):
+        raise ValueError("无法识别构建卷")
+    # disk 只能来自本机 df 的设备字段，未转交 shell。
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+    volume = plistlib.loads(subprocess.check_output(["/usr/sbin/diskutil", "info", "-plist", disk], shell=False))  # nosec B603
     report = {
+        'upstreamAcceptance': acceptance_readiness(root, environment),
         'machine': read('scutil', '--get', 'ComputerName'),
         'runner': environment.get('RUNNER_NAME'),
         'sdk': read('xcrun', '--sdk', 'macosx', '--show-sdk-version'),
