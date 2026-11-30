@@ -185,7 +185,9 @@ class MacosDmgTests(unittest.TestCase):
                 self.assertEqual(call[call.index('--sign') + 1], fingerprint)
                 self.assertEqual(call[call.index('--keychain') + 1], str(keychain))
             final_check = next(call for call in calls if '--test-requirement' in call)
-            self.assertIn(f'certificate leaf = H"{fingerprint}"', final_check[final_check.index('--test-requirement') + 1])
+            requirement = final_check[final_check.index('--test-requirement') + 1]
+            self.assertIn(f'certificate leaf = H"{fingerprint}"', requirement)
+            self.assertIn('certificate leaf[subject.CN] = "Developer ID Application: Example (ABCDE12345)"', requirement)
 
     def test_developer_id_without_verified_keychain_cannot_sign(self):
         with tempfile.TemporaryDirectory() as directory:

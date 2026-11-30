@@ -215,6 +215,7 @@ def sign_plan(app, identity, keychain='', notarization_signing=False, entitlemen
     verify = ['/usr/bin/codesign', '--verify', '--strict']
     if fingerprint:
         verify.extend(['--test-requirement', f'=anchor apple generic and certificate leaf = H"{fingerprint}" '
+                       f'and certificate leaf[subject.CN] = {json.dumps(identity, ensure_ascii=False)} '
                        'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'])
     commands.append(verify + [str(app)])
     for command in commands:
