@@ -94,6 +94,10 @@ test('long Android compilation passes only its local bundle receipt to the signi
   assert(!JSON.stringify(compiler).includes('secrets.'));
   assert(!compiler.steps.some(step => step.uses?.startsWith('actions/upload-artifact@')));
   assert.equal(compiler['runs-on'], signer['runs-on']);
+  assert.equal(compiler['runs-on'], '${{ fromJSON(needs.admission.outputs.runner) }}');
+  assert.equal(jobs.admission.outputs.runner_name, '${{ steps.runner.outputs.runner_name }}');
+  assert.equal(compiler.env.AEGIS_ANDROID_RELEASE_RUNNER_NAME, '${{ needs.admission.outputs.runner_name }}');
+  assert.equal(signer.env.AEGIS_ANDROID_RELEASE_RUNNER_NAME, compiler.env.AEGIS_ANDROID_RELEASE_RUNNER_NAME);
   assert.equal(compiler.outputs.handoff, '${{ steps.build.outputs.handoff }}');
   const compile = compiler.steps.find(step => step.id === 'build');
   assert.equal(compile.run, 'python3 scripts/release/android-delivery.py compile');
@@ -159,11 +163,19 @@ test('preflight stays closed until Android release is enabled on current main', 
   assert.equal(semantic.releaseReady, false);
 });
 
-test('runner selection stays on the ready x64 host unless ARM64 is explicitly experimental', () => {
-  const base = {...process.env, ANDROID_RUNNERS_READY: 'true', AEGIS_ANDROID_RUNNER_ARCH: 'x64', AEGIS_ANDROID_EXPERIMENTAL_ARM64: ''};
+test('runner selection requires a dedicated host and explicit ARM64 enablement', () => {
+  const base = {...process.env, ANDROID_RUNNERS_READY: 'true', AEGIS_ANDROID_RUNNER_ARCH: 'x64',
+    AEGIS_ANDROID_EXPERIMENTAL_ARM64: '', AEGIS_ANDROID_RELEASE_RUNNER_NAME: 'android-builder-01'};
   const ready = execFileSync('ruby', ['scripts/release/runner.rb'], {env: base, encoding: 'utf8'});
-  assert.equal(ready.trim(), 'runner=["self-hosted","Linux","X64","aegis-android-linux-x64"]');
+  assert.equal(ready.trim(),
+    'runner=["self-hosted","Linux","X64","aegis-android-linux-x64","aegis-android-host-android-builder-01"]\nrunner_name=android-builder-01');
+  for (const name of ['', 'android builder', 'builder\nrunner_name=other']) {
+    assert.throws(() => execFileSync('ruby', ['scripts/release/runner.rb'], {
+      env: {...base, AEGIS_ANDROID_RELEASE_RUNNER_NAME: name}, stdio: 'pipe',
+    }));
+  }
   assert.throws(() => execFileSync('ruby', ['scripts/release/runner.rb'], {env: {...base, AEGIS_ANDROID_RUNNER_ARCH: 'arm64'}, stdio: 'pipe'}));
   const arm = execFileSync('ruby', ['scripts/release/runner.rb'], {env: {...base, AEGIS_ANDROID_RUNNER_ARCH: 'arm64', AEGIS_ANDROID_EXPERIMENTAL_ARM64: 'true'}, encoding: 'utf8'});
-  assert.match(arm, /aegis-android-linux-arm64/);
+  assert.equal(arm.trim(),
+    'runner=["self-hosted","Linux","ARM64","aegis-android-linux-arm64","aegis-android-host-android-builder-01"]\nrunner_name=android-builder-01');
 });

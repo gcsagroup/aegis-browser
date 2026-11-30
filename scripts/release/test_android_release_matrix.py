@@ -577,7 +577,8 @@ class DeliveryCommandMatrix(unittest.TestCase):
             identity = {'sha': SHA, 'tree': TREE, 'version': '0.8.0', 'build': '1'}
             trees = {'chromium': 'd' * 40, 'v8': 'e' * 40}
             env = {'GITHUB_SHA': SHA, 'GITHUB_RUN_ID': '41', 'GITHUB_RUN_ATTEMPT': '1',
-                   'RUNNER_NAME': 'fixture-runner', 'CHROMIUM_ROOT': str(chromium)}
+                   'RUNNER_NAME': 'fixture-runner', 'AEGIS_ANDROID_RELEASE_RUNNER_NAME': 'fixture-runner',
+                   'CHROMIUM_ROOT': str(chromium)}
             signing_env = {'AEGIS_ANDROID_CERT_SHA256': 'cd' * 32, 'AEGIS_ANDROID_KEYSTORE': str(key),
                            'AEGIS_ANDROID_KEY_ALIAS': 'fixture'}
             expected_out = chromium / 'src/out/AegisAndroidDelivery-41-1'
@@ -646,6 +647,10 @@ class DeliveryCommandMatrix(unittest.TestCase):
                     delivery.compile_bundle(alpha)
                 self.assertEqual(commands, [])
                 link.unlink()
+                with mock.patch.dict('os.environ', {'RUNNER_NAME': 'other-runner'}):
+                    with self.assertRaisesRegex(ValueError, 'admitted runner'):
+                        delivery.compile_bundle(alpha)
+                self.assertEqual(commands, [])
                 with (mock.patch.dict('os.environ', {'GITHUB_OUTPUT': str(output_file), 'ANDROID_DELIVERY_PLAN': json.dumps(alpha)}),
                       mock.patch.object(delivery, 'sys_argv', return_value='compile')):
                     delivery.main()

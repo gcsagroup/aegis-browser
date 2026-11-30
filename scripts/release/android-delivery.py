@@ -134,6 +134,8 @@ def producer_identity(plan):
     runner = os.environ.get('RUNNER_NAME')
     require(re.fullmatch(r'[1-9][0-9]{0,15}', run_id) is not None and runner,
             'Android producer requires an Actions run and runner identity')
+    require(runner == os.environ.get('AEGIS_ANDROID_RELEASE_RUNNER_NAME'),
+            'Android producer does not match the admitted runner')
     return {'repository': REPOSITORY, 'runId': run_id, 'attempt': '1', 'runner': runner,
             'source': identity, 'operation': plan['operation'], 'profile': plan['profile']}
 

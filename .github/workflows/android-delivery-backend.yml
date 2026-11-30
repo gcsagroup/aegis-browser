@@ -46,6 +46,7 @@ jobs:
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
       runner: ${{ steps.runner.outputs.runner }}
+      runner_name: ${{ steps.runner.outputs.runner_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -79,6 +80,7 @@ jobs:
           ANDROID_RUNNERS_READY: ${{ vars.AEGIS_ANDROID_RELEASE_RUNNERS_READY }}
           AEGIS_ANDROID_RUNNER_ARCH: ${{ vars.AEGIS_ANDROID_RUNNER_ARCH }}
           AEGIS_ANDROID_EXPERIMENTAL_ARM64: ${{ vars.AEGIS_ANDROID_EXPERIMENTAL_ARM64 }}
+          AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ vars.AEGIS_ANDROID_RELEASE_RUNNER_NAME }}
         run: ruby scripts/release/runner.rb >> "$GITHUB_OUTPUT"
   compile:
     needs: admission
@@ -93,6 +95,7 @@ jobs:
     env:
       GH_TOKEN: ''
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
+      AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ needs.admission.outputs.runner_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -120,6 +123,7 @@ jobs:
     timeout-minutes: 60
     env:
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
+      AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ needs.admission.outputs.runner_name }}
       RELEASE_DESTINATION: ${{ fromJSON(needs.admission.outputs.plan).destination }}
       RELEASE_TAG: ${{ fromJSON(needs.admission.outputs.plan).tag }}
     steps:
