@@ -347,16 +347,20 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func applyGeoSiteView(_ view: AccessGeoSiteCache.View) {
         let selection = view.selection
+        let restoredTrust = geoSiteView?.status != .ready && view.status == .ready
+        let restoredRegion = restoredTrust ? networkRegion?.currentRegion : nil
         let modeChanged = selection?.mode != geoSiteView?.selection?.mode
             || selection?.region != geoSiteView?.selection?.region
             || selection?.regionSource != geoSiteView?.selection?.regionSource
             || selection?.automaticScope != geoSiteView?.selection?.automaticScope
             || selection?.mainlandEnabled != geoSiteView?.selection?.mainlandEnabled
-        changeWebsitePolicy(modeChanged ? .mode : .catalogue) {
+        changeWebsitePolicy(modeChanged ? .mode : .catalogue, recheckOriginalRoutes: restoredRegion != nil) {
             geoSiteView = view
             if selection?.usesAutomaticRegion != true {
                 networkRegion?.reset()
                 geoSiteCache?.automaticRegion = nil
+            } else if restoredTrust {
+                geoSiteCache?.automaticRegion = restoredRegion
             }
             if let selection {
                 websiteAccelerationMode = selection.mode
@@ -387,10 +391,9 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func networkRegionChanged(reconcile: Bool) {
         if reconcile, websiteSelection?.usesAutomaticRegion == true, let cache = geoSiteCache {
-            let region = networkRegion?.appliedRegion
+            let region = cache.runtimeStatus == .ready ? networkRegion?.appliedRegion : nil
             let changedRegion = cache.automaticRegion != region
-            let reconcileRegionalRoutes = cache.runtimeStatus == .ready && websiteSelection?.mode == .smart
-                && websiteSelection?.automaticScope != nil
+            let reconcileRegionalRoutes = websiteSelection?.mode == .smart && websiteSelection?.automaticScope != nil
             if reconcileRegionalRoutes {
                 let scope: WebsitePolicyChange = changedRegion ? .mode : .catalogue
                 changeWebsitePolicy(scope, recheckOriginalRoutes: true) {

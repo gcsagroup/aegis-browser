@@ -2779,6 +2779,15 @@ extension AccessHostRecoveryWebKitTests {
                             message: "A restored foreground page must trigger detection without another navigation")
         XCTAssertEqual(cache.updateContext(), refresh)
 
+        try await visit("www.youtube.com", region: .mainland, mode: "before-clock-rollback", category: "VIDEO", service: true)
+        let savedTime = cache.effectiveTime
+        fixture.clock.setWall(savedTime.addingTimeInterval(-301))
+        XCTAssertEqual(cache.status, .ready)
+        XCTAssertEqual(cache.runtimeStatus, .clockRollback)
+        resolver.networkChanged(connected: false)
+        XCTAssertNil(tab.liveCommittedDocumentURL, "Invalidating the region before the next checkpoint revokes the regional route")
+        fixture.clock.setWall(savedTime)
+
         detected.withLock { $0 = .outsideMainland }
         coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
         resolver.networkChanged(connected: true)
