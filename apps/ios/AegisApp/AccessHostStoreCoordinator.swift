@@ -387,10 +387,12 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func networkRegionChanged(reconcile: Bool) {
         if reconcile, websiteSelection?.usesAutomaticRegion == true, let cache = geoSiteCache {
-            if websiteSelection?.mode == .smart, websiteSelection?.automaticScope != nil {
-                changeWebsitePolicy(.mode) { cache.automaticRegion = networkRegion?.appliedRegion }
+            let region = networkRegion?.appliedRegion
+            if geoSiteStatus == .ready, websiteSelection?.mode == .smart, websiteSelection?.automaticScope != nil {
+                let scope: WebsitePolicyChange = cache.automaticRegion == region ? .catalogue : .mode
+                changeWebsitePolicy(scope, recheckOriginalRoutes: region != nil) { cache.automaticRegion = region }
             } else {
-                cache.automaticRegion = networkRegion?.appliedRegion
+                cache.automaticRegion = region
                 revision &+= 1
             }
         } else {
@@ -400,20 +402,22 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func reconcileNetworkRegionDemand() {
         guard let networkRegion else { return }
-        guard let selection = websiteSelection, selection.usesAutomaticRegion, geoSiteStatus == .ready else {
+        let status = geoSiteStatus
+        guard let selection = websiteSelection, selection.usesAutomaticRegion, status == .ready || status == .clockRollback else {
             networkRegion.setDemand(false)
             return
         }
         let overseas = overseasSettings
-        let routingNeedsRegion = selection.mode == .smart && selection.automaticScope != nil
-            && (!selection.selectedMainlandCategories.isEmpty || (!overseas.remotelyPaused && overseas.selection.hasEnabledScope))
+        let overseasNeedsRegion = !overseas.unsaved && !overseas.remotelyPaused && overseas.selection.hasEnabledScope
+        let routingNeedsRegion = status == .ready && selection.mode == .smart && selection.automaticScope != nil
+            && (!selection.selectedMainlandCategories.isEmpty || overseasNeedsRegion)
         let navigationNeeded = routingNeedsRegion
             && geoSiteForegroundWindows.keys.contains { window in
                 guard let tab = BrowserSession.foregroundStandardTab(in: window), offersWebsiteAcceleration(for: tab),
-                      !tab.hasCommittedLocationProtection,
-                      let url = tab.activeMainFrameNavigationURL ?? tab.liveCommittedDocumentURL,
-                      AccessWebsiteRoutePolicy.websiteHost(url) != nil else { return false }
-                return ![url, tab.mainFrameRouteTargetURL, tab.addressBarURL, tab.liveCommittedDocumentURL]
+                      !tab.hasCommittedLocationProtection else { return false }
+                let destinations = [tab.mainFrameRouteTargetURL, tab.activeMainFrameNavigationURL, tab.liveCommittedDocumentURL]
+                guard destinations.contains(where: { $0.flatMap(AccessWebsiteRoutePolicy.websiteHost) != nil }) else { return false }
+                return !(destinations + [tab.addressBarURL])
                     .compactMap { $0.flatMap(Self.httpHost) }
                     .contains { requiresLocationPrivacy(tab: tab, host: $0.rawValue) }
             }
@@ -797,7 +801,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             .first { Self.httpHost($0)?.rawValue == boundHost } ?? URL(string: "https://\(boundHost)/")
     }
 
-    private func changeWebsitePolicy(_ scope: WebsitePolicyChange, _ change: () -> Void) {
+    private func changeWebsitePolicy(_ scope: WebsitePolicyChange, recheckOriginalRoutes: Bool = false, _ change: () -> Void) {
         comparingWebsitePolicy = true
         defer { comparingWebsitePolicy = false }
         let tabs = BrowserSession.openTabs().filter { offersWebsiteAcceleration(for: $0) }
@@ -818,7 +822,8 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                     let urls = Set([tab.liveCommittedDocumentURL, tab.activeMainFrameNavigationURL]
                         .compactMap { $0 }.filter { Self.httpHost($0) != nil })
                     originalNavigations[tab.instanceID] = urls.filter {
-                        !mandatoryWebsitePolicyBlocksOriginal(tab: tab, url: $0)
+                        // A same-region result can require acceleration for a page that opened during detection.
+                        recheckOriginalRoutes || !mandatoryWebsitePolicyBlocksOriginal(tab: tab, url: $0)
                     }
                 }
             }

@@ -156,8 +156,7 @@ final class AccessNetworkRegionResolver {
         cancel()
         nextAttempt = 0
         expires = 0
-        if demand, !connected { publish(nil, state: .unavailable, reconcile: true) }
-        else { publish(nil, state: .idle, reconcile: true) }
+        publish(nil, state: demand && !connected ? .unavailable : .idle, reconcile: appliedRegion != nil)
         start()
     }
 
@@ -226,10 +225,9 @@ final class AccessNetworkRegionResolver {
     }
 
     private func publish(_ region: AccessGeoSiteCache.Region?, state: State, reconcile: Bool) {
-        let previous = appliedRegion
-        guard self.state != state || previous != region else { return }
+        guard self.state != state || appliedRegion != region else { return }
         appliedRegion = region
         self.state = state
-        onChange?(reconcile && previous != region)
+        onChange?(reconcile)
     }
 }

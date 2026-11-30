@@ -65,10 +65,13 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         await cold.restore()
         XCTAssertEqual(cold.status, .clockRollback)
         XCTAssertEqual(cold.match(douban), .indeterminate)
+        cold.automaticRegion = .mainland
+        XCTAssertEqual(cold.match(douban), .indeterminate)
 
         var view = cold.runtimeView()
         view.overseas.selection = .init(enabled: true, mode: .all)
         XCTAssertEqual(view.overseasRoute(outside, automaticRegion: nil).match, .indeterminate)
+        XCTAssertEqual(view.overseasRoute(outside, automaticRegion: .outsideMainland).match, .indeterminate)
         view.overseas.selection.enabled = false
         XCTAssertEqual(view.overseasRoute(outside, automaticRegion: nil).match, .original)
     }

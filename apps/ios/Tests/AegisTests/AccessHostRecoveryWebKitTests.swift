@@ -2570,6 +2570,33 @@ extension AccessHostRecoveryWebKitTests {
         XCTAssertEqual(cache.selection?.regionSource, .manual)
     }
 
+    func testExplicitRegionDetectionDoesNotUnlockRulesDuringClockRollback() async throws {
+        let fixture = AccessGeoSiteCacheTests.Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: .init(mode: .smart, categories: [.douban], automaticScope: .categories,
+                                             regionSource: .automatic))
+        fixture.clock.setWall(cache.effectiveTime.addingTimeInterval(-301))
+        try cache.checkpointClock()
+        XCTAssertEqual(cache.status, .clockRollback)
+        let resolver = AccessNetworkRegionResolver(lookup: { .mainland }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        let target = URL(string: "https://www.douban.com/")!
+
+        tab.loadFromAddressBar(target)
+        XCTAssertTrue(coordinator.isMainFrameRouteIndeterminate(tab: tab, url: target))
+        XCTAssertEqual(resolver.state, .idle)
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        coordinator.retryNetworkRegion()
+        try await waitUntil({ resolver.state == .resolved(.mainland) })
+        XCTAssertTrue(coordinator.isMainFrameRouteIndeterminate(tab: tab, url: target))
+    }
+
     func testRegionalAutomaticChoosesCrossRegionExits() async throws {
         let fixture = AccessGeoSiteCacheTests.Fixture()
         defer { fixture.clean() }
@@ -2623,22 +2650,24 @@ extension AccessHostRecoveryWebKitTests {
         }
 
         func visit(_ host: String, region: AccessGeoSiteCache.Region, mode: String, category: String,
-                   service: Bool) async throws {
+                   service: Bool, in otherTab: BrowserTab? = nil) async throws {
+            let current = otherTab ?? tab
+            let delegate = otherTab.map { PinnedFixtureNavigation(tab: $0, hosts: hosts, certificate: certificate) } ?? navigation
             let path = "\(region.rawValue)/\(mode)/\(host)"
             let target = try XCTUnwrap(URL(string: "https://\(host)/\(path)"))
-            tab.loadFromAddressBar(target)
+            current.loadFromAddressBar(target)
             try await waitUntil(seconds: 20, {
-                let view = tab.webView
-                if view.navigationDelegate !== navigation { view.navigationDelegate = navigation }
+                let view = current.webView
+                if view.navigationDelegate !== delegate { view.navigationDelegate = delegate }
                 attach(view, to: window)
-                return tab.liveCommittedDocumentURL == target && !tab.isLoading
+                return current.liveCommittedDocumentURL == target && !current.isLoading
             }, message: "Expected \(target) to commit")
             let marker = "GET /\(path) "
             let originalCount = original.transcript.components(separatedBy: marker).count - 1
             let managedCount = managed.transcript.components(separatedBy: marker).count - 1
             XCTAssertEqual(originalCount, service ? 0 : 1, path)
             XCTAssertEqual(managedCount, service ? 1 : 0, path)
-            XCTAssertEqual(tab.websiteDataStore !== tab.originalWebsiteDataStore, service, path)
+            XCTAssertEqual(current.websiteDataStore !== current.originalWebsiteDataStore, service, path)
             receipts.append([region.rawValue, mode, host, category, service ? "managed" : "original",
                              String(originalCount), String(managedCount)].joined(separator: "\t"))
         }
@@ -2692,11 +2721,17 @@ extension AccessHostRecoveryWebKitTests {
                             message: "A same-network recheck can time out")
         XCTAssertEqual(tab.liveCommittedDocumentURL, managedPage)
         XCTAssertTrue(tab.websiteDataStore === managedStore, "A timeout must keep the committed connection")
+        let originalTab = browser.newTab()
+        try await originalTab.prepareContentRulesForTests()
+        try await visit("www.youtube.com", region: .mainland, mode: "recheck-unavailable", category: "VIDEO",
+                        service: false, in: originalTab)
         detected.withLock { $0 = .mainland }
         resolver.retry()
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
         XCTAssertEqual(tab.liveCommittedDocumentURL, managedPage)
         XCTAssertTrue(tab.websiteDataStore === managedStore)
+        XCTAssertNil(originalTab.liveCommittedDocumentURL, "A direct document opened during detection must be rechecked")
+        browser.activate(tab.id)
         try await visit("www.google.com", region: .mainland, mode: "lookup-resolved", category: "WEB", service: false)
 
         detected.withLock { $0 = .outsideMainland }

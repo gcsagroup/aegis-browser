@@ -470,10 +470,11 @@ final class AccessGeoSiteCache {
         func match(_ url: URL, automaticRegion: Region? = nil) -> Match {
             guard let host = AccessWebsiteRoutePolicy.websiteHost(url)?.rawValue else { return .original }
             guard let selection, status != .unsaved else { return .indeterminate }
-            let active = selection.activeCategories(automaticRegion: automaticRegion)
+            let region = status == .ready ? automaticRegion : nil
+            let active = selection.activeCategories(automaticRegion: region)
             // Unknown region excludes new regional proxy grants, but still
             // enforces holds from any saved, potentially applicable scope.
-            let categories = selection.awaitsAutomaticRegion(automaticRegion) ? selection.configuredCategories : active
+            let categories = selection.awaitsAutomaticRegion(region) ? selection.configuredCategories : active
             guard !categories.isEmpty else { return .original }
             guard status == .ready else { return .indeterminate }
             var unresolved = false
@@ -493,10 +494,11 @@ final class AccessGeoSiteCache {
         }
 
         func overseasRoute(_ url: URL, automaticRegion: Region?) -> (match: Match, grant: OverseasView.Grant?) {
-            if selection?.usesOverseasRules(automaticRegion: automaticRegion) != false {
+            let region = status == .ready ? automaticRegion : nil
+            if selection?.usesOverseasRules(automaticRegion: region) != false {
                 return overseas.route(for: url)
             }
-            if selection?.awaitsAutomaticRegion(automaticRegion) == true, overseas.match(url) == .indeterminate {
+            if selection?.awaitsAutomaticRegion(region) == true, overseas.match(url) == .indeterminate {
                 return (.indeterminate, nil)
             }
             return (.original, nil)

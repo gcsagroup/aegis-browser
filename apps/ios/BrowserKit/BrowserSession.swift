@@ -702,6 +702,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
 
     private func rejectIndeterminateRoute(_ url: URL) -> Bool {
         guard hostCoordinator?.isMainFrameRouteIndeterminate(tab: self, url: url) == true else { return false }
+        updateMainFrameRouteTarget(url)
         loadingErrorAllowsProxyRetry = false
         loadingErrorPresentation = .resource("连接暂不可用")
         return true
@@ -1563,9 +1564,9 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
 
     private func navigateHistory(to item: WKBackForwardListItem?) {
         guard let item else { return }
-        updateMainFrameRouteTarget(item.url)
         let view = webView
         beginUserNavigation(url: item.url, method: "GET", hasReplayableBody: true, policyType: .backForward)
+        updateMainFrameRouteTarget(item.url)
         historyNavigation = HistoryNavigation(view: view, source: view.backForwardList.currentItem,
                                               target: item, navigationID: attempt.navigationID)
         loadTask?.cancel()
@@ -1580,6 +1581,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         guard let navigation = view.go(to: item) else {
             retireUnboundAttempt(navigationID: navigationID)
             if navigationState.programmaticPolicyNavigationID == navigationID { navigationState.programmaticPolicyNavigationID = nil }
+            updateMainFrameRouteTarget(nil)
             return
         }
         guard attempt.navigationID == navigationID else { return }
@@ -1756,7 +1758,6 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
             finish(.cancel)
             return
         }
-        updateMainFrameRouteTarget(requestURL)
         let method = navigationAction.request.httpMethod ?? "GET"
         // WebKit can present a redirect from a write as a GET.
         let redirectFromUnsafe = navigationAction.navigationType == .other && pendingNavigation != nil
@@ -1913,6 +1914,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                 policyType: navigationAction.navigationType
             )
             approvedMainFrameNavigationID = attempt.navigationID
+            updateMainFrameRouteTarget(nil)
             hostCoordinator?.mainFrameRouteApproved(tab: self, url: requestURL, sequence: attempt.allowSequence)
             finish(.allow)
         case .blocked:
