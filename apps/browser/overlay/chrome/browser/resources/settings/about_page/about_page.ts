@@ -234,7 +234,7 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
   }
 
   protected onAegisCheckUpdateClick_() {
-    this.aboutBrowserProxy_.refreshUpdateStatus();
+    this.aboutBrowserProxy_.refreshUpdateStatus(true);
   }
 
   protected onRelaunchClick_() {

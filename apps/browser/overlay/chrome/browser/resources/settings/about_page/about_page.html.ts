@@ -78,10 +78,12 @@ export function getHtml(this: SettingsAboutPageElement) {
 </if>
       <div class="secondary">$i18n{aboutBrowserVersion}</div>
 <if expr="not _google_chrome and not _is_chrome_for_testing and not is_chromeos">
+<if expr="not is_macosx">
       <div class="secondary">$i18n{aegisUpdateHint}</div>
       <div class="secondary" ?hidden="${!this.isAegisDownloadActive_()}">
         $i18n{aegisDownloadPageHint}
       </div>
+</if>
       <div class="aegis-update-actions">
       <cr-button id="aegisCheckUpdate" @click="${this.onAegisCheckUpdateClick_}"
           ?disabled="${this.shouldShowThrobber_() || this.shouldShowAegisUpdate_()}">$i18n{aegisCheckUpdate}</cr-button>
