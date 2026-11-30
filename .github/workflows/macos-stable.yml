@@ -170,7 +170,9 @@ jobs:
       - name: 以临时测试密钥验证真实 Sparkle 后台检查与拒签
         env:
           AEGIS_SPARKLE_TEST_DISTRIBUTION: ${{ runner.temp }}/aegis-sparkle
-        run: python3 -B apps/browser/scripts/macos_sparkle_test.py
+        run: |
+          python3 -B apps/browser/scripts/macos_sparkle_test.py
+          python3 -B scripts/release/test_macos_stable.py
       - id: identity
         name: 将发行证书导入任务专用钥匙串
         env:
