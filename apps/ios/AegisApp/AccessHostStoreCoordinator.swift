@@ -392,7 +392,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             let reconcileRegionalRoutes = websiteSelection?.mode == .smart && websiteSelection?.automaticScope != nil
             if reconcileRegionalRoutes {
                 let scope: WebsitePolicyChange = changedRegion ? .mode : .catalogue
-                changeWebsitePolicy(scope, recheckOriginalRoutes: true) {
+                changeWebsitePolicy(scope, regionUpdate: true) {
                     cache.automaticRegion = region
                 }
             } else {
@@ -813,7 +813,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             .first { Self.httpHost($0)?.rawValue == boundHost } ?? URL(string: "https://\(boundHost)/")
     }
 
-    private func changeWebsitePolicy(_ scope: WebsitePolicyChange, recheckOriginalRoutes: Bool = false, _ change: () -> Void) {
+    private func changeWebsitePolicy(_ scope: WebsitePolicyChange, regionUpdate: Bool = false, _ change: () -> Void) {
         let priorSnapshot = websitePolicySnapshot
         defer { websitePolicySnapshot = priorSnapshot }
         websitePolicySnapshot = .init(view: geoSiteView, boundRegion: geoSiteCache?.automaticRegion,
@@ -837,17 +837,20 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                         .compactMap { $0 }.filter { Self.httpHost($0) != nil })
                     originalNavigations[tab.instanceID] = urls.filter {
                         // A same-region result can require acceleration for a page that opened during detection.
-                        recheckOriginalRoutes || !mandatoryWebsitePolicyBlocksOriginal(tab: tab, url: $0)
+                        regionUpdate || !mandatoryWebsitePolicyBlocksOriginal(tab: tab, url: $0)
                     }
                 }
             }
         }
         change()
-        // Capture the send-time rule view once. A catalogue update can keep a
-        // committed route using the last region on this network; a new grant needs a current result.
+        // Capture the send-time rules once. Changes to the regional scopes can
+        // keep a committed route using the last region on this network.
         let currentRegion = networkRegion?.currentRegion
+        let boundRegion: AccessGeoSiteCache.Region?
+        if case .exact = scope { boundRegion = currentRegion }
+        else { boundRegion = geoSiteCache?.automaticRegion }
         websitePolicySnapshot = .init(view: geoSiteCache?.runtimeView(),
-                                      boundRegion: catalogueChange ? geoSiteCache?.automaticRegion : currentRegion,
+                                      boundRegion: boundRegion,
                                       currentRegion: currentRegion)
         // Keep equivalent preparations live on catalogue changes, including
         // a host still protected by another category or an independent grant.
@@ -935,7 +938,8 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             }
             if retireOriginal, !interrupted, let pending = tab.pendingAddressNavigation,
                tab.retireOriginalDocumentDuringProxyHold(pending) { continue }
-            tab.pauseAfterWebsiteRouteChange(detachStore: mustDetach, retireOriginalDocument: retireOriginal)
+            tab.pauseAfterWebsiteRouteChange(detachStore: mustDetach, retireOriginalDocument: retireOriginal,
+                                             keepRegionLookupTarget: regionUpdate)
         }
         revision &+= 1
     }

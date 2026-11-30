@@ -1086,9 +1086,12 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     }
 
     /// Cancel the load and keep the verified address available for editing the next route.
-    public func pauseAfterWebsiteRouteChange(detachStore: Bool, retireOriginalDocument: Bool = false) {
+    public func pauseAfterWebsiteRouteChange(detachStore: Bool, retireOriginalDocument: Bool = false,
+                                             keepRegionLookupTarget: Bool = false) {
         // Stop retains the address bar's snapshot of the verified site.
         let editableAddress = websiteRouteControlURL == nil ? nil : addressBarURL
+        let lookupTarget = keepRegionLookupTarget && !hasCommittedLocationProtection
+            ? mainFrameRouteTargetURL ?? activeMainFrameNavigationURL ?? liveCommittedDocumentURL : nil
         let keepsTerminalFailure = lastMainFrameFailure != nil && editableAddress != nil
         if !keepsTerminalFailure { stop() }
         if detachStore {
@@ -1102,6 +1105,10 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         // Bind the control to the paused tab state after Stop and any store teardown.
         // The old request and document identities stay retired.
         websiteRoutePause = (attempt.navigationID, navigationEpoch, editableAddress)
+        if let lookupTarget, Self.safeProxyURL(lookupTarget) {
+            // A network change can retire the document before its replacement lookup starts.
+            mainFrameRouteTargetURL = lookupTarget
+        }
         if !keepsTerminalFailure {
             loadingErrorPresentation = .resource("网站连接方式已更改，请重新打开此页面。")
         }

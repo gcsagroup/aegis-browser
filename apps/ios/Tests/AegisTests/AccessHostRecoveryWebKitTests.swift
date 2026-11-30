@@ -2726,7 +2726,7 @@ extension AccessHostRecoveryWebKitTests {
         }
         try coordinator.selectRegionSource(.automatic, for: tab)
         XCTAssertTrue(cache.wantsOverseasRules, "The approved overseas feed stays eligible while the region is unknown")
-        let refresh = try XCTUnwrap(cache.updateContext())
+        var refresh = try XCTUnwrap(cache.updateContext())
         coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .unavailable },
                             message: "The simulated region service must time out")
@@ -2737,6 +2737,20 @@ extension AccessHostRecoveryWebKitTests {
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) },
                             message: "The new network must resolve to mainland")
         try await visit("www.youtube.com", region: .mainland, mode: "lookup-resolved", category: "VIDEO", service: true)
+        coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        detected.withLock { $0 = .outsideMainland }
+        resolver.networkChanged(connected: true)
+        XCTAssertNil(tab.liveCommittedDocumentURL, "The former regional connection is retired immediately")
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) },
+                            message: "The selected page still needs the replacement network's result")
+        tab.stop()
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "An explicit stop ends the paused page's lookup demand")
+
+        detected.withLock { $0 = .mainland }
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        try await visit("www.youtube.com", region: .mainland, mode: "after-managed-path-loss", category: "VIDEO", service: true)
         let managedPage = tab.liveCommittedDocumentURL
         let managedStore = tab.websiteDataStore
         detected.withLock { $0 = nil }
@@ -2746,6 +2760,14 @@ extension AccessHostRecoveryWebKitTests {
                             message: "A same-network recheck can time out")
         XCTAssertEqual(tab.liveCommittedDocumentURL, managedPage)
         XCTAssertTrue(tab.websiteDataStore === managedStore, "A timeout must keep the committed connection")
+        var selection = try XCTUnwrap(cache.selection)
+        selection.mainlandEnabled = false
+        try cache.setSelection(selection)
+        XCTAssertEqual(tab.liveCommittedDocumentURL, managedPage, "An unrelated mainland scope edit keeps the approved overseas page")
+        XCTAssertTrue(tab.websiteDataStore === managedStore)
+        selection.mainlandEnabled = true
+        try cache.setSelection(selection)
+        refresh = try XCTUnwrap(cache.updateContext())
         let originalTab = browser.newTab()
         try await originalTab.prepareContentRulesForTests()
         try await visit("www.youtube.com", region: .mainland, mode: "recheck-unavailable", category: "VIDEO",
