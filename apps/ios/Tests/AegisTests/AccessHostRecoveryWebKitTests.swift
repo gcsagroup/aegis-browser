@@ -2296,19 +2296,6 @@ extension AccessHostRecoveryWebKitTests {
         }
     }
 
-    #if DEBUG
-    func testSelectingDoubanRetiresOriginalRealmAndPreservesHeldDebianNavigation() async throws {
-        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_631, cancelDebian: false)
-    }
-
-    func testDeselectingDebianAfterDoubanRetirementRejectsLatePreparation() async throws {
-        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_633, cancelDebian: true)
-    }
-
-    func testSelectingDoubanDoesNotRetireTheLiveStartPage() async throws {
-        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_635, cancelDebian: false, visitingStart: true)
-    }
-
     private func fixtureTLSIdentity() throws -> (NWProtocolTLS.Options, SecCertificate) {
         let resource = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "geosite-beta-hold-test-only",
                                                                withExtension: "p12"))
@@ -2325,6 +2312,19 @@ extension AccessHostRecoveryWebKitTests {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_local_identity(tls.securityProtocolOptions, try XCTUnwrap(sec_identity_create(identity)))
         return (tls, certificate)
+    }
+
+    #if DEBUG
+    func testSelectingDoubanRetiresOriginalRealmAndPreservesHeldDebianNavigation() async throws {
+        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_631, cancelDebian: false)
+    }
+
+    func testDeselectingDebianAfterDoubanRetirementRejectsLatePreparation() async throws {
+        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_633, cancelDebian: true)
+    }
+
+    func testSelectingDoubanDoesNotRetireTheLiveStartPage() async throws {
+        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_635, cancelDebian: false, visitingStart: true)
     }
 
     private func assertSelectingDoubanDuringDebianHold(managedPort: UInt16, cancelDebian: Bool,
@@ -5290,8 +5290,8 @@ extension AccessHostRecoveryWebKitTests {
           <a href="/goto?url=opaque-3"><div role="heading">aegis-browser - gcsagroup</div></a>
           <a href="/goto?url=https%3A%2F%2Fuser%40github.com">https://github.com<div role="heading">aegis-browser - gcsagroup</div></a>
           <a id="root" target="_blank" href="/goto?url=opaque-4">GitHub<br>https://github.com<div role="heading">aegis-browser - gcsagroup</div></a>
-          <a href="/url?q=https%3A%2F%2Fexample.org%2Farticle">A result</a>
-          <a href="https://example.org/article">Same result</a>
+          <a href="/url?q=https%3A%2F%2Fexample.org%2Farticle"><h3>A result</h3></a>
+          <a href="https://example.org/article"><h3>Same result</h3></a>
         </main><script>
         document.addEventListener('click', e => { e.preventDefault(); window.clicked = e.target.closest('a').id; });
         </script>
@@ -5306,27 +5306,62 @@ extension AccessHostRecoveryWebKitTests {
             _ = try await view.callAsyncJavaScript("document.querySelector('#root').href = href; window.clicked = null;",
                                                    arguments: ["href": href], contentWorld: .page)
             let clicked = try await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
-                arguments: [:], contentWorld: .page) as? [String: String]
+                arguments: ["expectedRepository": root], contentWorld: .page) as? [String: String]
             let anchor = try await view.evaluateJavaScript("window.clicked") as? String
             XCTAssertEqual(clicked?["repository"], root)
             XCTAssertEqual(anchor, "root")
         }
         _ = try await view.evaluateJavaScript("document.querySelector('#root').remove()")
         let remaining = try await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
-            arguments: [:], contentWorld: .page) as? [String: String]
+            arguments: ["expectedRepository": root], contentWorld: .page) as? [String: String]
         XCTAssertNil(remaining)
         _ = try await view.evaluateJavaScript("""
             document.querySelector('#rso').insertAdjacentHTML('beforeend',
               '<a id="file" href="/goto?url=opaque-5">https://github.com<div role="heading">aegis-browser/README.md at main</div></a>')
             """)
         let fallback = try await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
-            arguments: [:], contentWorld: .page) as? [String: String]
+            arguments: ["expectedRepository": root], contentWorld: .page) as? [String: String]
         XCTAssertEqual(fallback?["repository"], root)
         XCTAssertEqual(fallback?["kind"], "repository-page")
         XCTAssertTrue(DirectedWebKitObserver.matchesRepositoryLanding(root + "/blob/main/README.md",
                                                                      repository: root, kind: "repository-page"))
         XCTAssertFalse(DirectedWebKitObserver.matchesRepositoryLanding(root + "-other/blob/main/README.md",
                                                                       repository: root, kind: "repository-page"))
+    }
+
+    func testScopedGoogleSearchWithOnlyForkResult() async throws {
+        let view = WKWebView()
+        let window = show(view)
+        defer { window.isHidden = true }
+        let page = try XCTUnwrap(URL(string: "https://www.google.com.hk/search?q=fixture"))
+        view.loadHTMLString("""
+        <main id="rso"><a href="https://github.com/quinn521/aegis-browser">
+        <h3>quinn521/aegis-browser</h3></a></main>
+        <script>window.clicked = false; document.onclick = e => { e.preventDefault(); window.clicked = true; };</script>
+        """, baseURL: page)
+        try await waitUntil { view.url == page && !view.isLoading }
+        let snapshot = try await view.callAsyncJavaScript(DirectedWebKitObserver.searchSnapshot,
+            arguments: ["expectedQuery": "fixture"], contentWorld: .page) as? [String: Any]
+        XCTAssertEqual(snapshot?["visibleExternalLinks"] as? Int, 1)
+        let result = try await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
+            arguments: ["expectedRepository": "https://github.com/gcsagroup/aegis-browser"], contentWorld: .page)
+        XCTAssertTrue(result == nil || result is NSNull)
+        let clicked = try await view.evaluateJavaScript("window.clicked") as? Bool
+        XCTAssertEqual(clicked, false)
+    }
+
+    func testGoogleSearchWithOnlyFeedbackLink() async throws {
+        let view = WKWebView()
+        let window = show(view)
+        defer { window.isHidden = true }
+        let page = try XCTUnwrap(URL(string: "https://www.google.com.hk/search?q=fixture"))
+        view.loadHTMLString("""
+        <main id="rso"><a href="https://feedback.example/form">Feedback</a></main>
+        """, baseURL: page)
+        try await waitUntil { view.url == page && !view.isLoading }
+        let snapshot = try await view.callAsyncJavaScript(DirectedWebKitObserver.searchSnapshot,
+            arguments: ["expectedQuery": "fixture"], contentWorld: .page) as? [String: Any]
+        XCTAssertEqual(snapshot?["visibleExternalLinks"] as? Int, 0)
     }
 
     func testPhoneDirectedGoogleWebKit() async throws {
@@ -5380,7 +5415,9 @@ extension AccessHostRecoveryWebKitTests {
         let assetsOnly = environment["AEGIS_DIRECTED_ASSETS_ONLY"] == "1"
         let searchOnly = environment["AEGIS_DIRECTED_SEARCH_ONLY"] == "1"
         let generalQuery = "Aegis Browser"
-        let repositoryQuery = "Aegis Browser site:github.com/gcsagroup/aegis-browser"
+        let repositorySite = "github.com/gcsagroup/aegis-browser"
+        let expectedRepository = "https://" + repositorySite
+        let repositoryQuery = "Aegis Browser site:" + repositorySite
         var google = preferenceValues
         google.searchEngine = .google
         var hongKong = preferenceValues
@@ -5486,8 +5523,7 @@ extension AccessHostRecoveryWebKitTests {
                 let clickStart = observer.events.count
                 if entry == .custom, searchPageReady, visibleResults > 0,
                    let link = try? await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
-                       arguments: [:], contentWorld: .page) as? [String: String],
-                   let expected = link["repository"] {
+                       arguments: ["expectedRepository": expectedRepository], contentWorld: .page) as? [String: String] {
                     clickedLink = link
                     var childObserver: DirectedWebKitObserver?
                     let clickDeadline = Date().addingTimeInterval(25)
@@ -5501,7 +5537,7 @@ extension AccessHostRecoveryWebKitTests {
                         attach(destination.webView, to: window)
                         clickEvents = destination === tab ? Array(observer.events.dropFirst(clickStart)) : childObserver?.events ?? []
                         let finalURL = DirectedWebKitObserver.safe(destination.liveCommittedDocumentURL)
-                        if let finalURL, DirectedWebKitObserver.matchesRepositoryLanding(finalURL, repository: expected, kind: link["kind"]),
+                        if let finalURL, DirectedWebKitObserver.matchesRepositoryLanding(finalURL, repository: expectedRepository, kind: link["kind"]),
                            !destination.isLoading, destination.loadingError == nil,
                            DirectedWebKitObserver.finishedSuccessfulNavigation(to: finalURL, events: clickEvents, requireProxy: true),
                            history.history.contains(where: { $0.url == finalURL && !visitsBeforeClick.contains($0.id) }) {
@@ -5721,7 +5757,7 @@ private final class DirectedWebKitObserver: NSObject, WKNavigationDelegate {
       const href = webURL(anchor.href);
       if (!href || !visible(anchor)) continue;
       const heading = anchor.querySelector('h3, [role=heading]');
-      if (googleSearch && !resultRegion && !heading) continue;
+      if (googleSearch && (!heading || !visible(heading) || !heading.innerText.trim())) continue;
       const label = anchor.innerText.trim();
       const title = heading?.innerText.trim() || label;
       if (!title) continue;
@@ -5772,7 +5808,8 @@ private final class DirectedWebKitObserver: NSObject, WKNavigationDelegate {
 
     static let clickSearchResult = searchResultLinks + """
 
-    const result = results.find(r => r.kind === 'repository-root') || results.find(r => r.kind === 'repository-page');
+    const scoped = results.filter(r => r.repository === expectedRepository);
+    const result = scoped.find(r => r.kind === 'repository-root') || scoped.find(r => r.kind === 'repository-page');
     if (!result) return null;
     const {anchor, title, link, repository, kind} = result;
     anchor.scrollIntoView({block: 'center'});
