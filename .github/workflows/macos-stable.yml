@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: macos-stable-release
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   plan:
@@ -79,7 +79,7 @@ jobs:
       input_sha256: ${{ steps.export.outputs.input_sha256 }}
     concurrency:
       group: macos-stable-source-${{ github.repository }}
-      cancel-in-progress: false
+      queue: max
     env:
       CHROMIUM_ROOT: ${{ vars.AEGIS_MACOS_STABLE_CHROMIUM_ROOT }}
       AEGIS_MACOS_STABLE_SEED_ROOT: ${{ vars.AEGIS_MACOS_STABLE_SEED_ROOT }}
@@ -93,7 +93,7 @@ jobs:
       - if: needs.plan.outputs.mode == 'runner-check'
         name: 读取在线编译机 SDK、工具、容量及可复用的源码
         env:
-          AEGIS_MACOS_REFERENCE_ROOT: ${{ vars.AEGIS_MACOS_CHROMIUM_ROOT }}
+          AEGIS_MACOS_REFERENCE_ROOT: ${{ vars.AEGIS_MACOS_STABLE_SEED_ROOT || vars.AEGIS_MACOS_CHROMIUM_ROOT }}
         run: python3 -B scripts/release/macos-stable-runner.py
       - if: needs.plan.outputs.mode == 'build'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
