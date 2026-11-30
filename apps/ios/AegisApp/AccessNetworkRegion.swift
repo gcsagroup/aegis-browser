@@ -184,7 +184,6 @@ final class AccessNetworkRegionResolver {
         guard now >= rateLimit, force || (currentRegion == nil && now >= nextAttempt) else { return }
         let id = UUID()
         request = id
-        publish(appliedRegion, state: .checking, reconcile: false)
         let lookup = self.lookup
         task = Task { [weak self] in
             let result: Result<AccessGeoSiteCache.Region, Error>
@@ -193,6 +192,7 @@ final class AccessNetworkRegionResolver {
             guard !Task.isCancelled else { return }
             self?.complete(result, request: id)
         }
+        publish(appliedRegion, state: .checking, reconcile: false)
     }
 
     private func complete(_ result: Result<AccessGeoSiteCache.Region, Error>, request id: UUID) {

@@ -33,7 +33,6 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     private var geoSiteView: AccessGeoSiteCache.View?
     private let networkRegion: AccessNetworkRegionResolver?
     private var regionSettingsWindows: Set<UUID> = []
-    private var regionNavigationTabs: [UUID: BrowserTab] = [:]
     private var comparingWebsitePolicy = false
     private var geoSiteRestoreTask: Task<Void, Never>?
     private let geoSiteTransport: AccessGeoSiteUpdateTransport?
@@ -229,7 +228,6 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
             checkpointGeoSiteClock()
         } else {
             geoSiteForegroundWindows[window] = nil
-            regionNavigationTabs[window] = nil
             if geoSiteForegroundWindows.isEmpty { geoSiteRemoteTask?.cancel() }
             if let geoSiteTransport { reconcileGeoSiteRefresh(using: geoSiteTransport) }
         }
@@ -395,7 +393,6 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
                 cache.automaticRegion = networkRegion?.appliedRegion
                 revision &+= 1
             }
-            if let geoSiteTransport { reconcileGeoSiteRefresh(using: geoSiteTransport) }
         } else {
             revision &+= 1
         }
@@ -403,14 +400,21 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     private func reconcileNetworkRegionDemand() {
         guard let networkRegion else { return }
+        guard websiteSelection?.usesAutomaticRegion == true else {
+            networkRegion.setDemand(false)
+            return
+        }
         let navigationNeeded = websiteSelection?.mode == .smart && websiteSelection?.automaticScope != nil
-            && regionNavigationTabs.contains { window, tab in
-                geoSiteForegroundWindows[window] != nil && BrowserSession.foregroundStandardWindow(for: tab) == window
-                    && !tab.hasCommittedLocationProtection && ![tab.addressBarURL, tab.liveCommittedDocumentURL]
-                        .compactMap { $0?.host }.contains { requiresLocationPrivacy(tab: tab, host: $0) }
+            && geoSiteForegroundWindows.keys.contains { window in
+                guard let tab = BrowserSession.foregroundStandardTab(in: window), offersWebsiteAcceleration(for: tab),
+                      !tab.hasCommittedLocationProtection,
+                      let url = tab.activeMainFrameNavigationURL ?? tab.liveCommittedDocumentURL,
+                      AccessWebsiteRoutePolicy.websiteHost(url) != nil else { return false }
+                return ![url, tab.addressBarURL, tab.liveCommittedDocumentURL].compactMap { $0?.host }
+                    .contains { requiresLocationPrivacy(tab: tab, host: $0) }
             }
         let settingsVisible = regionSettingsWindows.contains { geoSiteForegroundWindows[$0] != nil }
-        networkRegion.setDemand(websiteSelection?.usesAutomaticRegion == true && (settingsVisible || navigationNeeded))
+        networkRegion.setDemand(settingsVisible || navigationNeeded)
     }
 
     func setRegionSettingsVisible(_ visible: Bool, window: UUID) {
@@ -419,8 +423,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
         reconcileNetworkRegionDemand()
     }
 
-    func activeBrowserTabChanged(window: UUID) {
-        regionNavigationTabs[window] = nil
+    func activeBrowserTabChanged() {
         reconcileNetworkRegionDemand()
     }
 
@@ -1527,13 +1530,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     }
 
     func mainFrameRouteApproved(tab: BrowserTab, url: URL, sequence: UInt64) {
-        if let window = BrowserSession.foregroundStandardWindow(for: tab), geoSiteForegroundWindows[window] != nil {
-            let protectedTarget = Self.httpHost(url).map {
-                protectedSites.contains(.init(scopeID: tab.browsingScopeID, host: $0, isPrivate: false))
-            } == true
-            regionNavigationTabs[window] = protectedTarget || AccessWebsiteRoutePolicy.websiteHost(url) == nil ? nil : tab
-            reconcileNetworkRegionDemand()
-        }
+        if offersWebsiteAcceleration(for: tab) { reconcileNetworkRegionDemand() }
         let id = tab.instanceID.uuidString
         guard let binding = websiteBindings[id], binding.key.host == Self.httpHost(url),
               let grant = binding.overseasGrant, ownsHostStore(tab: tab, key: binding.key) else {

@@ -342,7 +342,6 @@ final class AccessGeoSiteCache {
         let owner: UUID
         let revision: UInt64
         fileprivate let session: UUID
-        fileprivate var automaticRegion: Region?
     }
 
     struct Proposal: Equatable, Sendable {
@@ -664,7 +663,8 @@ final class AccessGeoSiteCache {
     var effectiveTime: Date { readClock().date }
     var wantsOverseasRules: Bool {
         if requestedOverseasPreview { return true }
-        guard current?.ledger.selection.usesOverseasRules(automaticRegion: automaticRegion) == true,
+        guard let website = current?.ledger.selection,
+              website.usesOverseasRules || (website.usesAutomaticRegion && website.mode == .smart),
               let selection = current?.ledger.overseasSelection, selection.enabled else { return false }
         return selection.mode == .all || !selection.categories.isEmpty
     }
@@ -750,11 +750,13 @@ final class AccessGeoSiteCache {
     }
 
     func updateContext() -> Context? {
-        // The enabled cross-region source or an explicit preview can request updates.
-        guard !selectionUnsaved, let record = current?.ledger, status == .ready, !readClock().rollback,
-              !record.selection.activeCategories(automaticRegion: automaticRegion).isEmpty || wantsOverseasRules
-        else { return nil }
-        return Context(owner: record.owner, revision: revision, session: session, automaticRegion: automaticRegion)
+        guard !selectionUnsaved, let record = current?.ledger, status == .ready, !readClock().rollback else { return nil }
+        // Automatic location changes the route. The approved feeds stay eligible while it changes.
+        let selection = record.selection
+        let categories = selection.usesAutomaticRegion
+            ? selection.configuredCategories : selection.activeCategories(automaticRegion: nil)
+        guard !categories.isEmpty || wantsOverseasRules else { return nil }
+        return Context(owner: record.owner, revision: revision, session: session)
     }
 
     private func refreshPolicy(_ ledger: Ledger, at date: Date) -> AccessGeoSiteRefreshPolicy {

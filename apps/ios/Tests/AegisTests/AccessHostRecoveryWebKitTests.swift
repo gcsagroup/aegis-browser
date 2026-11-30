@@ -2600,6 +2600,8 @@ extension AccessHostRecoveryWebKitTests {
             }
         }
         try coordinator.selectRegionSource(.automatic, for: tab)
+        XCTAssertTrue(cache.wantsOverseasRules, "The approved overseas feed stays eligible while the region is unknown")
+        let refresh = try XCTUnwrap(cache.updateContext())
         coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
         try await waitUntil(seconds: 5, { coordinator.networkRegionState == .unavailable },
                             message: "The simulated region service must time out")
@@ -2618,6 +2620,19 @@ extension AccessHostRecoveryWebKitTests {
                             message: "The replacement network must resolve outside mainland")
         try await visit("www.douban.com", region: .outsideMainland, mode: "lookup-resolved", category: "DOUBAN", service: true)
         try await visit("www.youtube.com", region: .outsideMainland, mode: "lookup-resolved", category: "VIDEO", service: false)
+        XCTAssertTrue(cache.wantsOverseasRules)
+        XCTAssertEqual(cache.updateContext(), refresh)
+
+        coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        browser.setWindowForeground(false)
+        detected.withLock { $0 = .mainland }
+        resolver.networkChanged(connected: true)
+        XCTAssertNil(resolver.currentRegion)
+
+        browser.setWindowForeground(true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) },
+                            message: "A restored foreground page must trigger detection without another navigation")
+        XCTAssertEqual(cache.updateContext(), refresh)
     }
 
 #if targetEnvironment(simulator)

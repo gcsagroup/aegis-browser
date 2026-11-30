@@ -115,13 +115,13 @@ public protocol BrowserHostStoreCoordinating: AnyObject {
     func ordinaryHostStores() -> [WKWebsiteDataStore]
     func endPrivateSession(scopeID: String)
     func setGeoSiteForeground(window: UUID, eligible: Bool)
-    func activeBrowserTabChanged(window: UUID)
+    func activeBrowserTabChanged()
 }
 
 public extension BrowserHostStoreCoordinating {
     func requiresLocationPrivacy(tab: BrowserTab, host: String) -> Bool { false }
     func setGeoSiteForeground(window: UUID, eligible: Bool) {}
-    func activeBrowserTabChanged(window: UUID) {}
+    func activeBrowserTabChanged() {}
     func requiresProxy(tab: BrowserTab, url: URL) -> Bool { false }
     func requiresProxyPreparation(tab: BrowserTab, url: URL) -> Bool { false }
     func isMainFrameRouteIndeterminate(tab: BrowserTab, url: URL) -> Bool { false }
@@ -2554,10 +2554,10 @@ public final class BrowserSession: ObservableObject {
             .flatMap { $0.standardTabs + $0.privateTabs }
     }
 
-    public static func foregroundStandardWindow(for tab: BrowserTab) -> UUID? {
+    public static func foregroundStandardTab(in window: UUID) -> BrowserTab? {
         sessions.compactMap(\.value).first {
-            !$0.isWindowClosed && $0.windowInForeground && $0.profile == .standard && $0.activeTab === tab
-        }?.standardProfileID
+            $0.standardProfileID == window && !$0.isWindowClosed && $0.windowInForeground && $0.profile == .standard
+        }?.activeTab
     }
     @Published public private(set) var standardTabs: [BrowserTab] = []
     @Published public private(set) var privateTabs: [BrowserTab] = []
@@ -2574,7 +2574,7 @@ public final class BrowserSession: ObservableObject {
         didSet {
             guard oldValue != activeTabID else { return }
             tabSelectionRevision &+= 1
-            hostCoordinator?.activeBrowserTabChanged(window: standardProfileID)
+            hostCoordinator?.activeBrowserTabChanged()
         }
     }
     @Published public var profile: BrowserProfile = .standard {

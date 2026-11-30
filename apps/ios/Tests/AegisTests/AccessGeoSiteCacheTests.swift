@@ -34,10 +34,13 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         await cold.restore()
         XCTAssertEqual(cold.selection, automatic)
         XCTAssertEqual(cold.match(douban), .original)
+        let refresh = try XCTUnwrap(cold.updateContext())
         cold.automaticRegion = .outsideMainland
         XCTAssertEqual(cold.match(douban), .managed)
+        XCTAssertEqual(cold.updateContext(), refresh)
         cold.automaticRegion = .mainland
         XCTAssertEqual(cold.match(douban), .original)
+        XCTAssertEqual(cold.updateContext(), refresh)
 
         var manual = automatic
         manual.regionSource = .manual
