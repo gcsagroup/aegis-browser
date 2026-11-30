@@ -3,6 +3,7 @@
 import {execFileSync} from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -194,11 +195,16 @@ function checkProductVersionParity() {
   }
   const temporary = mkdtempSync(join(tmpdir(), 'aegis-android-version-'));
   try {
-    const patchText = names.map((name) => read(join(patches, name)))
+    const patchText = names.map((name) => read(join(patches, name)).replaceAll('\r\n', '\n'))
       .filter((patch) => patch.includes(`diff --git a/${target} b/${target}\n`)).join('\n');
     execFileSync('git', ['--work-tree', temporary, 'apply', '--whitespace=nowarn', `--include=${target}`, '-'],
       {cwd: temporary, input: patchText, timeout: 30000, stdio: ['pipe', 'ignore', 'pipe']});
-    const header = read(join(temporary, target));
+    const applied = join(temporary, target);
+    if (!lstatSync(applied).isFile()) {
+      fail('Android 活动补丁必须生成普通版本头文件');
+      return;
+    }
+    const header = read(applied);
     const args = read(join(browserRoot, 'args/aegis-android.gn'));
     const version = versionPattern.exec(header)?.[1];
     const label = /kProductVersionLabel\[\] = "([^"]+)"/u.exec(header)?.[1];
