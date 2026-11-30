@@ -123,6 +123,11 @@ struct RegionalAccelerationSettingsView: View {
                 }
             }
         }
+        .overlay {
+            let status = ruleUpdateHUDStatus
+            GeoSiteRuleUpdateHUD(status: status) { hostStores.cancelOverseasPreview(for: tab) }
+                .allowsHitTesting(status != nil)
+        }
         .localizedNavigationTitle(openedFromRegion ? "当前上网地区" : "自动")
         .task(id: canEdit && hostStores.canFetchOverseasPreview) {
             if canEdit && hostStores.canFetchOverseasPreview {
@@ -188,6 +193,7 @@ struct RegionalAccelerationSettingsView: View {
 
     @ViewBuilder
     private var ruleUpdateRow: some View {
+        let showingHUD = ruleUpdateHUDStatus != nil
         switch hostStores.ruleUpdateState {
         case .idle:
             if hostStores.overseasPreview?.bundled != false {
@@ -195,16 +201,18 @@ struct RegionalAccelerationSettingsView: View {
                     .accessibilityIdentifier("geosite-check-update")
             }
         case .checking:
-            ruleActivity("正在检查更新…")
+            if !showingHUD { ruleActivity("正在检查更新…") }
         case .downloading(let received, let total):
-            ProgressView(value: Double(received), total: Double(total)) {
-                Text("正在下载规则…")
-            } currentValueLabel: {
-                Text(verbatim: "\(megabytesLabel(received)) / \(megabytesLabel(total)) MB")
+            if !showingHUD {
+                ProgressView(value: Double(received), total: Double(total)) {
+                    Text("正在下载规则…")
+                } currentValueLabel: {
+                    Text(verbatim: downloadSize(received: received, total: total))
+                }
+                .accessibilityIdentifier("geosite-download-progress")
             }
-            .accessibilityIdentifier("geosite-download-progress")
         case .verifying:
-            ruleActivity("正在校验规则…")
+            if !showingHUD { ruleActivity("正在校验规则…") }
         case .interrupted(let saved):
             Text("下载已中断")
             Text("已保存 \(megabytesLabel(saved)) MB").foregroundStyle(.secondary)
@@ -221,10 +229,26 @@ struct RegionalAccelerationSettingsView: View {
                 Text("规则已更新").foregroundStyle(.secondary)
             }
         }
-        if hostStores.canCancelRuleUpdate {
+        if hostStores.canCancelRuleUpdate && !showingHUD {
             Button("取消") { hostStores.cancelOverseasPreview(for: tab) }
                 .accessibilityIdentifier("geosite-cancel-update")
         }
+    }
+
+    private var ruleUpdateHUDStatus: GeoSiteRuleUpdateHUD.Status? {
+        guard canEdit, scenePhase == .active, confirmation == nil, hostStores.canFetchOverseasPreview,
+              !hostStores.overseasSettings.remotelyPaused, hostStores.canCancelRuleUpdate else { return nil }
+        switch hostStores.ruleUpdateState {
+        case .checking: return .checking
+        case .downloading(let received, let total):
+            return .downloading(fraction: Double(received) / Double(total), size: downloadSize(received: received, total: total))
+        case .verifying: return .verifying
+        case .idle, .interrupted, .failed, .current, .updated: return nil
+        }
+    }
+
+    private func downloadSize(received: Int, total: Int) -> String {
+        "\(megabytesLabel(received)) / \(megabytesLabel(total)) MB"
     }
 
     private var ruleUpdateAnnouncement: String? {

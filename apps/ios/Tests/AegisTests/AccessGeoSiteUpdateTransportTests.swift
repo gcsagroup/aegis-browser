@@ -3,10 +3,77 @@ import BrowserKit
 import Foundation
 import os
 import Security
+import SwiftUI
 import XCTest
 @testable import Aegis
 
 #if DEBUG && targetEnvironment(simulator)
+@MainActor
+final class GeoSiteRuleUpdateHUDTests: XCTestCase {
+    private struct Host: View {
+        let status: GeoSiteRuleUpdateHUD.Status?
+        let onCancel: () -> Void
+
+        var body: some View {
+            Color.clear.overlay {
+                GeoSiteRuleUpdateHUD(status: status, cancel: onCancel)
+            }
+        }
+    }
+
+    func testHUDUpdatesProgressAndRoutesCancelToTheLatestAction() async throws {
+        var cancelCount = 0
+        let controller = UIHostingController(rootView: Host(status: .checking) { XCTFail("Stale cancel action") })
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let title = try await waitForView("geosite-hud-status", in: controller)
+        XCTAssertEqual((title as? UILabel)?.text, AegisLocalization.string("正在检查更新…"))
+
+        controller.rootView = Host(status: .downloading(fraction: 0.4, size: "3.1 / 7.7 MB")) { cancelCount += 1 }
+        let details = try await waitForView("geosite-hud-size", in: controller) {
+            ($0 as? UILabel)?.text == "3.1 / 7.7 MB"
+        }
+        XCTAssertEqual((details as? UILabel)?.text, "3.1 / 7.7 MB")
+        XCTAssertNotNil(title.accessibilityValue)
+        let cancel = try await waitForView("geosite-cancel-update", in: controller)
+        XCTAssertGreaterThanOrEqual(cancel.bounds.height, 44)
+        try XCTUnwrap(cancel as? UIButton).sendActions(for: .touchUpInside)
+        XCTAssertEqual(cancelCount, 1)
+
+        controller.rootView = Host(status: .verifying) { cancelCount += 1 }
+        _ = try await waitForView("geosite-hud-status", in: controller) {
+            ($0 as? UILabel)?.text == AegisLocalization.string("正在校验规则…") && $0.accessibilityValue == nil
+        }
+        controller.rootView = Host(status: nil) {}
+        for _ in 0..<60 {
+            controller.view.layoutIfNeeded()
+            if find("geosite-cancel-update", in: controller.view) == nil { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("HUD was not removed after the update ended")
+    }
+
+    private func waitForView(_ identifier: String, in controller: UIHostingController<Host>,
+                             when ready: (UIView) -> Bool = { _ in true }) async throws -> UIView {
+        for _ in 0..<60 {
+            controller.view.layoutIfNeeded()
+            if let view = find(identifier, in: controller.view), ready(view) { return view }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return try XCTUnwrap(nil, "HUD did not update \(identifier)")
+    }
+
+    private func find(_ identifier: String, in view: UIView) -> UIView? {
+        if view.accessibilityIdentifier == identifier { return view }
+        for child in view.subviews {
+            if let match = find(identifier, in: child) { return match }
+        }
+        return nil
+    }
+}
+
 /// Fixture URLs and trust live exclusively in XCTest. In particular, the CA
 /// replaces the anchors for these sessions and does not replace hostname checks.
 struct GeoSiteHTTPSFixture: Sendable {
