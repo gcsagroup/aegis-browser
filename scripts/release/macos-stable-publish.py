@@ -9,7 +9,6 @@ from pathlib import Path
 import re
 import subprocess
 import time
-import urllib.error
 import urllib.request
 from xml.etree import ElementTree as ET
 
@@ -121,7 +120,8 @@ def check_ref(tag, sha, create=False):
 
 
 def inventory(release, files, complete):
-    assets = release.get('assets', [])
+    assets = release.get('assets')
+    require(isinstance(assets, list) and all(isinstance(asset, dict) for asset in assets), '发行资产清单格式不符')
     seen = set()
     for asset in assets:
         name = asset.get('name')
@@ -199,31 +199,30 @@ def sync_published(version, sha):
             payload['sha'] = old_sha
         api('contents/appcast.xml', 'PUT', payload)
     require(read_channel()[1] == feed, 'macOS 更新源回读失败')
-    return feed
+    return feed, files
 
 
-def verify_public_channel(expected, read=urllib.request.urlopen, pause=time.sleep):
+def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=time.sleep):
     # 验证旧客户端和新版 Sparkle 的实际匿名入口；原始内容 CDN 可以短暂保留旧缓存。
     feed_url = f'https://raw.githubusercontent.com/{REPO}/{BRANCH}/appcast.xml'
     latest_url = f'https://api.github.com/repos/{REPO}/releases/latest'
-    version, filename, size = parse_feed(expected)
+    version, _, _ = parse_feed(expected)
     for attempt in range(16):
         try:
             with read(feed_url, timeout=20) as response:
                 body = response.read(65536)
             with read(latest_url, timeout=20) as response:
                 latest = json.loads(response.read(2 * 1024 * 1024))
-            matches = [row for row in latest.get('assets', []) if row.get('name') == filename]
-            if (body == expected and latest.get('tag_name') == 'v' + version and
-                    latest.get('draft') is False and latest.get('prerelease') is False and
-                    len(matches) == 1 and matches[0].get('state') == 'uploaded' and matches[0].get('size') == size and
-                    re.fullmatch(r'sha256:[a-f0-9]{64}', matches[0].get('digest') or '')):
-                return
-        except (OSError, ValueError, urllib.error.URLError):
-            pass
-        if attempt < 15:
+            require(body == expected, '匿名渠道清单仍与签名副本不同')
+            require(isinstance(latest, dict) and latest.get('tag_name') == 'v' + version and
+                    latest.get('draft') is False and latest.get('prerelease') is False, '匿名 latest 版本不符')
+            # 与签名产物的完整清单对照。348 在下载前还要求安装包有精确的固定 URL。
+            inventory(latest, files, True)
+            return
+        except (OSError, ValueError) as error:
+            if attempt == 15:
+                raise ValueError('公开更新源仍未返回本次正式资产，请重试原发布任务') from error
             pause(25)
-    raise ValueError('公开更新源仍未返回本次正式资产，请重试原发布任务')
 
 
 def main():
@@ -248,7 +247,7 @@ def main():
         return
     if args.operation == 'publish':
         upload_files(version, sha, args.directory)
-    verify_public_channel(sync_published(version, sha))
+    verify_public_channel(*sync_published(version, sha))
 
 
 if __name__ == '__main__':

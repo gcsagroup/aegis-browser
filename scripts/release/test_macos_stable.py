@@ -129,12 +129,27 @@ class StableChannelTests(unittest.TestCase):
 
     def test_anonymous_readback_waits_for_cached_feed(self):
         feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
-        latest = json.dumps({'tag_name': TAG, 'draft': False, 'prerelease': False, 'assets': [
-            {'name': DMG, 'size': 3, 'state': 'uploaded', 'digest': 'sha256:' + 'a' * 64}]}).encode()
-        responses = iter([b'old', latest, feed, latest])
+        files = {DMG: [3, 'a' * 64], 'appcast.xml': [len(feed), hashlib.sha256(feed).hexdigest()]}
+        assets = [{'name': name, 'size': size, 'state': 'uploaded', 'digest': 'sha256:' + digest,
+                   'browser_download_url': f'https://github.com/{pub.REPO}/releases/download/{TAG}/{name}'}
+                  for name, (size, digest) in files.items()]
+        latest = {'tag_name': TAG, 'draft': False, 'prerelease': False, 'assets': assets}
+        snapshot = json.dumps(latest).encode()
+        responses = iter([b'old', snapshot, feed, snapshot])
         waits = []
-        pub.verify_public_channel(feed, lambda url, timeout: io.BytesIO(next(responses)), waits.append)
+        pub.verify_public_channel(feed, files, lambda url, timeout: io.BytesIO(next(responses)), waits.append)
         self.assertEqual(waits, [25])
+        for change in ({'browser_download_url': None}, {'browser_download_url': 'https://example.invalid/wrong.dmg'},
+                       {'digest': 'sha256:' + 'b' * 64}):
+            with self.subTest(change=change):
+                wrong = copy.deepcopy(latest)
+                wrong['assets'][0].update(change)
+                if wrong['assets'][0]['browser_download_url'] is None:
+                    del wrong['assets'][0]['browser_download_url']
+                responses = iter([feed, json.dumps(wrong).encode()] * 16)
+                with self.assertRaisesRegex(ValueError, '公开更新源'):
+                    pub.verify_public_channel(feed, files, lambda url, timeout: io.BytesIO(next(responses)),
+                                              lambda _: None)
 
     def test_rejects_product_and_independent_sparkle_downgrades(self):
         for old in ('7.7.0.350', '7.5.0.375'):
