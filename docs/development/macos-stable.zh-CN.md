@@ -1,0 +1,30 @@
+# macOS arm64 稳定更新
+
+受保护的 `main` 合入四段产品版本变更后，`macos-stable.yml` 等待同一提交的 CI 和 Secret Scanning 通过。编译复用自托管 Mac 的固定目录。签名在 GitHub 提供的临时 `macos-15` Apple Silicon 虚拟机上执行。上传 GitHub Release 的独立 Ubuntu 作业只获得仓库写权限。
+
+## 首次配置
+
+| 位置 | 名称 | 用途 |
+| --- | --- | --- |
+| 仓库变量 | `AEGIS_MACOS_STABLE_CHROMIUM_ROOT` | 当前构建及补丁验证专用的持久绝对路径，首次为空。与在用或人工维护的 Chromium 工作区分开 |
+| 仓库变量 | `AEGIS_MACOS_DEPOT_TOOLS_DIR` | 编译机上已配置的 depot_tools 目录 |
+| 仓库变量 | `AEGIS_MACOS_RUNNER_LABEL` | 自托管编译 Mac 的标签，也可复用已有 `AEGIS_IOS_RUNNER_LABEL` |
+| 仓库变量 | `AEGIS_LINK_PRODUCTION_PORTAL` | Aegis Link 的真实生产 HTTPS 来源 |
+| 正式 Environment 变量 | `AEGIS_APPLE_TEAM_ID` | Developer ID Application 所属 Apple 团队 |
+| 正式 Environment 变量 | `AEGIS_SPARKLE_PUBLIC_KEY` | Sparkle 的 Base64 格式 Ed25519 公钥，会嵌入每个正式应用 |
+| 正式 Environment secrets | `AEGIS_MACOS_DEVELOPER_ID_P12_BASE64`、`AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD` | 含 Developer ID Application 证书及私钥的 PKCS#12 文件的 Base64 和导出密码 |
+| 正式 Environment secrets | `AEGIS_MACOS_NOTARY_APPLE_ID`、`AEGIS_MACOS_NOTARY_PASSWORD` | 可用 notarytool 的 Apple ID 和应用专用密码 |
+| 正式 Environment secret | `AEGIS_SPARKLE_PRIVATE_KEY` | 官方 generate_keys 导出的私钥文本。与嵌入应用的公钥配对 |
+| 仓库变量 | `AEGIS_MACOS_STABLE_RELEASE_ENABLED=true` | 配置完成后开启自动发行 |
+
+正式 Environment 名为 `aegis-macos-dmg-stable`，部署分支仅允许 `main`。仓库启用主分支保护、必需检查与审查。如果每次签名前设置了 Environment 人工审批，工作流会在该步骤等待。在使用 runner 准入 hook 的主机上，授权受保护上游 `main` 的 `macos-stable.yml / build`。分发证书、公证与 Sparkle 私钥仅提供给临时签名机相应的步骤。
+
+编译与签名间的传输绑定当次 Actions artifact ID、源码 SHA、产品版本和归档摘要。签名作业检查应用内四段版本并嵌入更新框架，再签署所有可执行组件，分别公证、装订和验证应用与 DMG。Sparkle 私钥对最终 DMG 和更新清单签名，应用内公钥独立验证安装包。首次上线前，用测试身份的连续两个构建演练检查、安装、重启及用户数据保留，然后用真实签名包验证 Gatekeeper 和 348 升级。
+
+## 渠道与恢复
+
+Ver 7.5（348）从仓库 Latest 下载严格按 `v主.次.修订.构建` 命名的 Release，第一次安装需要按旧版界面提示完成。该版包含 `GCSA-aegis-<四段版本>-mac-arm64.dmg` 和已签署的 `appcast.xml`。新版使用固定更新源 [macOS appcast](https://raw.githubusercontent.com/gcsagroup/aegis-browser/macos-stable/appcast.xml)。iOS、Android 和旧三段 Mac 发布流程保留各自的平台标签。
+
+发布器逐件回读资产下载地址、大小和 SHA-256，完成后通过 GitHub Contents API 的原文件 SHA 更新 `macos-stable` 分支。每次产品版本与第四段构建号都须递增。同版本绑定同一源码与签名产物。配置分支或 tag 规则时，应允许该工作流创建新的四段产品 tag 和更新渠道分支。
+
+发布中断后，优先在原 Actions 运行选择 **Re-run failed jobs**。同次编译留下的封存资产保留 30 天，同名资产存在时会比对字节摘要。正式 Release 已完成而更新源尚未更新时，对同一源码重跑会复用已经签名的公开资产。发现后续产品问题时，应从已知正常的源码生成更高构建号的修复版本。关闭仓库级开关可暂停后续发布。

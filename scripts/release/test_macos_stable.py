@@ -1,0 +1,179 @@
+"""旧版兼容、签名输入、幂等发行和独立渠道的回归场景。"""
+import base64
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import plistlib
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+pkg = load('macos-stable-package')
+pub = load('macos-stable-publish')
+sign = load('macos-developer-id')
+VERSION = '7.6.0.349'
+SOURCE = 'a' * 40
+TAG = 'v' + VERSION
+DMG = 'GCSA-aegis-7.6.0.349-mac-arm64.dmg'
+
+
+class Repository:
+    def __init__(self):
+        self.ref = None
+        self.release = None
+        self.latest = {'id': 2, 'tag_name': 'ios/1.3.0-release.12'}
+        self.branch = None
+        self.feed = None
+        self.bytes = {}
+        self.writes = 0
+        self.fail_channel_once = False
+
+    def api(self, endpoint, method='GET', body=None, optional=False):
+        if method != 'GET':
+            self.writes += 1
+        if endpoint == 'git/ref/tags/' + TAG:
+            return self.ref
+        if endpoint == 'git/ref/heads/macos-stable':
+            return self.branch
+        if endpoint == 'git/refs':
+            if body['ref'].startswith('refs/tags/'):
+                self.ref = {'object': {'type': 'commit', 'sha': body['sha']}}
+                return self.ref
+            self.branch = {'object': {'sha': body['sha']}}
+            return self.branch
+        if endpoint == 'releases/latest':
+            return self.latest
+        if endpoint.startswith('releases/tags/'):
+            return self.release
+        if endpoint == 'releases':
+            self.release = dict(body, id=5, assets=[])
+            return self.release
+        if endpoint == 'releases/5':
+            if method == 'PATCH':
+                self.release.update(body)
+                if body['make_latest'] == 'true':
+                    self.latest = self.release
+            return self.release
+        if endpoint.startswith('contents/appcast.xml?'):
+            return self.feed
+        if endpoint == 'contents/appcast.xml':
+            if self.fail_channel_once:
+                self.fail_channel_once = False
+                raise ValueError('模拟写入中断')
+            if self.feed:
+                assert body['sha'] == self.feed['sha']
+            self.feed = {'sha': 'new-blob', 'content': body['content'], 'type': 'file', 'encoding': 'base64'}
+            return self.feed
+        raise AssertionError(endpoint)
+
+    def command(self, *args, **kwargs):
+        if '--slurp' in args:
+            return b'[[]]'
+        if args[:2] == ('release', 'upload'):
+            file = Path(args[3])
+            data = file.read_bytes()
+            asset_id = len(self.bytes) + 1
+            self.bytes[asset_id] = data
+            self.release['assets'].append({'id': asset_id, 'name': file.name, 'size': len(data),
+                    'state': 'uploaded', 'digest': 'sha256:' + hashlib.sha256(data).hexdigest(),
+                    'browser_download_url': f'https://github.com/{pub.REPO}/releases/download/{TAG}/{file.name}'})
+            return b''
+        if 'application/octet-stream' in ' '.join(args):
+            return self.bytes[int(args[-1].split('/')[-1])]
+        raise AssertionError(args)
+
+
+class StableChannelTests(unittest.TestCase):
+    def test_publish_then_resume_interrupted_channel_without_resigning(self):
+        state = Repository()
+        signature = base64.b64encode(bytes(range(64))).decode()
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, signature)
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+            path = Path(temporary)
+            (path / DMG).write_bytes(b'dmg')
+            (path / 'appcast.xml').write_bytes(feed)
+            pub.upload_files(VERSION, SOURCE, path)
+            self.assertEqual(state.latest['tag_name'], TAG)
+            self.assertFalse(state.latest['draft'])
+            state.fail_channel_once = True
+            with self.assertRaisesRegex(ValueError, '模拟写入中断'):
+                pub.sync_published(VERSION, SOURCE)
+            pub.sync_published(VERSION, SOURCE)
+            self.assertEqual(pub.read_channel()[1], feed)
+            count = state.writes
+            pub.upload_files(VERSION, SOURCE, path)
+            pub.sync_published(VERSION, SOURCE)
+            self.assertEqual(state.writes, count)
+            (path / DMG).write_bytes(b'bad')
+            with self.assertRaisesRegex(ValueError, '其他产物'):
+                pub.upload_files(VERSION, SOURCE, path)
+            with self.assertRaisesRegex(ValueError, '其他源码'):
+                pub.sync_published(VERSION, 'b' * 40)
+            broken = copy.deepcopy(state.latest)
+            broken['assets'][0]['size'] += 1
+            with self.assertRaisesRegex(ValueError, '回读'):
+                pub.inventory(broken, json.loads(broken['body'].split('\n\n')[1])['assets'], True)
+
+    def test_anonymous_readback_waits_for_cached_feed(self):
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
+        latest = json.dumps({'tag_name': TAG, 'draft': False, 'prerelease': False, 'assets': [
+            {'name': DMG, 'size': 3, 'state': 'uploaded', 'digest': 'sha256:' + 'a' * 64}]}).encode()
+        responses = iter([b'old', latest, feed, latest])
+        waits = []
+        pub.verify_public_channel(feed, lambda url, timeout: io.BytesIO(next(responses)), waits.append)
+        self.assertEqual(waits, [25])
+
+    def test_rejects_product_and_independent_sparkle_downgrades(self):
+        for old in ('7.7.0.350', '7.5.0.375'):
+            with self.assertRaisesRegex(ValueError, '回退'):
+                pub.ensure_forward(VERSION, old)
+        pub.ensure_forward(VERSION, VERSION)
+        pub.ensure_forward(VERSION, '7.5.0.348')
+
+    def test_wrong_feed_url_is_rejected(self):
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
+        for replacement in [(b'github.com/', b'other.com/'), (b'9000.3.49', b'349')]:
+            with self.assertRaises(ValueError):
+                pub.parse_feed(feed.replace(*replacement))
+
+    def test_unsigned_input_binding(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            with zipfile.ZipFile(path / 'unsigned.zip', 'w') as archive:
+                archive.writestr('Aegis Browser.app/Contents/Info.plist', plistlib.dumps({}))
+            for role in ('app', 'renderer', 'gpu'):
+                (path / f'{role}.plist').write_bytes(plistlib.dumps({}))
+            files = {item.name: pkg.hash_file(item) for item in path.iterdir()}
+            receipt = path / 'input.json'
+            receipt.write_text(json.dumps({'source': SOURCE, 'version': VERSION, 'files': files}))
+            with patch.dict(os.environ, {'GITHUB_SHA': SOURCE, 'AEGIS_UNSIGNED_INPUT_SHA256': pkg.hash_file(receipt)}):
+                self.assertEqual(pkg.check_inputs(path, VERSION), path / 'unsigned.zip')
+                (path / 'gpu.plist').write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, '摘要'):
+                    pkg.check_inputs(path, VERSION)
+
+    def test_github_hosted_identity_is_limited_to_stable_main(self):
+        env = {'GITHUB_ACTIONS': 'true', 'RUNNER_OS': 'macOS', 'RUNNER_ENVIRONMENT': 'github-hosted',
+               'GITHUB_WORKFLOW_REF': 'gcsagroup/aegis-browser/.github/workflows/macos-stable.yml@refs/heads/main',
+               'GITHUB_REF_PROTECTED': 'true', 'GITHUB_EVENT_NAME': 'push'}
+        sign.check_host(env)
+        for key in ('GITHUB_WORKFLOW_REF', 'GITHUB_REF_PROTECTED', 'GITHUB_EVENT_NAME'):
+            with self.assertRaises(ValueError):
+                sign.check_host(dict(env, **{key: 'invalid'}))
+
+
+if __name__ == '__main__':
+    unittest.main()

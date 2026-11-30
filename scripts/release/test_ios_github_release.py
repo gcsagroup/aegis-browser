@@ -706,7 +706,7 @@ class PublicReleaseMutationTests(unittest.TestCase):
         self.assertTrue(prerelease_plan['prerelease'])
         self.assertFalse(prerelease_plan['makeLatest'])
         self.assertFalse(stable_plan['prerelease'])
-        self.assertTrue(stable_plan['makeLatest'])
+        self.assertFalse(stable_plan['makeLatest'])
         assets = [{'name': name, 'path': '/tmp/' + name, 'size': 10, 'sha256': digest}
                   for name, digest in prerelease_plan['assets'].items()]
         state = FakePublisher()
@@ -748,7 +748,7 @@ class PublicReleaseMutationTests(unittest.TestCase):
         self.assertEqual(sum(path == 'git/tags' for path, _payload in state.create_calls), 1)
         self.assertIn(('releases/500', {'draft': False, 'make_latest': 'false'}), state.create_calls)
         self.assertIn(('releases/500', {'name': stable_plan['name'], 'body': stable_plan['body'], 'draft': False,
-                                        'prerelease': False, 'make_latest': 'true'}), state.create_calls)
+                                        'prerelease': False, 'make_latest': 'false'}), state.create_calls)
         self.assertEqual(stable_plan['tag'], 'ios/1.2.0-release.9')
         self.assertIs(state.release['prerelease'], False)
         self.assertEqual(state.release['name'], stable_plan['name'])

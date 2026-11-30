@@ -310,7 +310,7 @@ class TagTests(unittest.TestCase):
         self.assertEqual(promoted['assetId'], 71)
         self.assertFalse(any(method == 'POST' and path.endswith('/releases') for method, path, _ in stable))
         self.assertEqual(stable[-1][0], 'PATCH')
-        self.assertEqual(stable[-1][2]['make_latest'], 'true')
+        self.assertEqual(stable[-1][2]['make_latest'], 'false')
         with self.assertRaises(delivery.DeliveryError):
             delivery.promote_candidate(api, 'candidate/macos/0.8.0-ad-hoc.800001', 'quinn', True)
         with self.assertRaises(delivery.DeliveryError):

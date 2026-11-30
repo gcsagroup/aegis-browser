@@ -1,0 +1,194 @@
+name: macOS Stable
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/browser/overlay/chrome/browser/ui/webui/help/aegis_github_update.h
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-stable-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'gcsagroup/aegis-browser' && github.ref == 'refs/heads/main' && github.ref_protected && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: 等待本次提交通过质量与凭据扫描
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import {requireGreenQuality} from './scripts/ci/promotion-quality.mjs';
+          import {setTimeout} from 'node:timers/promises';
+          const {GITHUB_REPOSITORY, GITHUB_SHA, GH_TOKEN} = process.env;
+          for (let i = 0; i < 165; i++) {
+            if (await requireGreenQuality(GITHUB_REPOSITORY, 'main', GITHUB_SHA, GH_TOKEN)) process.exit(0);
+            await setTimeout(30000);
+          }
+          throw new Error('当前提交尚未通过全部质量检查');
+          JS
+      - id: plan
+        name: 核对四段产品版本与已有发行
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(python3 -B scripts/release/macos-stable-package.py version)"
+          mode="$(python3 -B scripts/release/macos-stable-publish.py plan --version "$version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.mode == 'build'
+    runs-on: [self-hosted, macOS, ARM64, "${{ vars.AEGIS_MACOS_RUNNER_LABEL || vars.AEGIS_IOS_RUNNER_LABEL }}"]
+    timeout-minutes: 1440
+    outputs:
+      artifact: ${{ steps.unsigned.outputs.artifact-id }}
+      input_sha256: ${{ steps.export.outputs.input_sha256 }}
+    concurrency:
+      group: macos-stable-source-${{ github.repository }}
+      cancel-in-progress: false
+    env:
+      CHROMIUM_ROOT: ${{ vars.AEGIS_MACOS_STABLE_CHROMIUM_ROOT }}
+      DEPOT_TOOLS_DIR: ${{ vars.AEGIS_MACOS_DEPOT_TOOLS_DIR }}
+      AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: 校验正式环境并同步固定的 Chromium 源码与补丁
+        run: |
+          test -n "$CHROMIUM_ROOT" && test -n "$DEPOT_TOOLS_DIR"
+          python3 -B scripts/release/macos-stable-package.py check-settings
+          python3 -B apps/browser/scripts/ci/mac_upstream_source.py \
+            --root "$CHROMIUM_ROOT" --depot-tools "$DEPOT_TOOLS_DIR" --browser apps/browser
+      - name: 编译并封存源代码身份
+        run: bash apps/browser/scripts/build-release.sh --stable-input
+      - id: export
+        name: 封存未签名应用和固定源码中的权限文件
+        run: |
+          source apps/browser/scripts/common.sh
+          python3 -B scripts/release/macos-stable-package.py export \
+            --app "$(desktop_app_path "$CHROMIUM_ROOT/src/out/AegisRelease")" --directory "$RUNNER_TEMP/unsigned"
+      - id: unsigned
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-input-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unsigned
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  package:
+    needs: [plan, build]
+    runs-on: macos-15
+    environment: aegis-macos-dmg-stable
+    timeout-minutes: 350
+    outputs:
+      artifact: ${{ steps.signed.outputs.artifact-id }}
+    permissions:
+      contents: read
+      actions: read
+    env:
+      AEGIS_UNSIGNED_INPUT_SHA256: ${{ needs.build.outputs.input_sha256 }}
+      AEGIS_APPLE_TEAM_ID: ${{ vars.AEGIS_APPLE_TEAM_ID }}
+      AEGIS_SPARKLE_PUBLIC_KEY: ${{ vars.AEGIS_SPARKLE_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/unsigned
+          merge-multiple: true
+      - name: 获取已锁定的 Sparkle 发行工具
+        run: python3 -B apps/browser/scripts/macos_sparkle.py fetch --dest "$RUNNER_TEMP/aegis-sparkle"
+      - id: identity
+        name: 将发行证书导入任务专用钥匙串
+        env:
+          AEGIS_MACOS_SIGNING_KEYCHAIN_TIMEOUT_SECONDS: '21000'
+          AEGIS_MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_BASE64 }}
+          AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD }}
+        run: python3 -B scripts/release/macos-developer-id.py setup
+      - name: 嵌入更新器，签名、公证并验证应用与磁盘映像
+        env:
+          AEGIS_MACOS_DEVELOPER_ID: ${{ steps.identity.outputs.identity }}
+          AEGIS_MACOS_SIGNING_KEYCHAIN: ${{ steps.identity.outputs.keychain }}
+          AEGIS_MACOS_NOTARY_APPLE_ID: ${{ secrets.AEGIS_MACOS_NOTARY_APPLE_ID }}
+          AEGIS_MACOS_NOTARY_PASSWORD: ${{ secrets.AEGIS_MACOS_NOTARY_PASSWORD }}
+        run: |
+          python3 -B scripts/release/macos-stable-package.py package \
+            --inputs "$RUNNER_TEMP/unsigned" \
+            --distribution "$RUNNER_TEMP/aegis-sparkle" --directory "$RUNNER_TEMP/macos-stable"
+      - if: always() && steps.identity.outcome == 'success'
+        name: 清理任务钥匙串
+        run: python3 -B scripts/release/macos-developer-id.py cleanup
+      - name: 使用 Sparkle 密钥签署最终安装包及更新清单
+        env:
+          AEGIS_SPARKLE_PRIVATE_KEY: ${{ secrets.AEGIS_SPARKLE_PRIVATE_KEY }}
+        run: |
+          python3 -B scripts/release/macos-stable-package.py seal \
+            --distribution "$RUNNER_TEMP/aegis-sparkle" --directory "$RUNNER_TEMP/macos-stable"
+      - id: signed
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-stable-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/macos-stable/*.dmg
+            ${{ runner.temp }}/macos-stable/appcast.xml
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: [plan, package]
+    if: always() && !cancelled() && needs.plan.result == 'success' && (needs.package.result == 'success' || needs.plan.outputs.mode == 'recover')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - if: needs.plan.outputs.mode == 'build'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact }}
+          path: ${{ runner.temp }}/macos-stable
+          merge-multiple: true
+      - name: 发布旧版兼容资产并更新 macOS 独立渠道
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          MODE: ${{ needs.plan.outputs.mode }}
+        run: |
+          if [[ "$MODE" == build ]]; then
+            python3 -B scripts/release/macos-stable-publish.py publish --version "$VERSION" --directory "$RUNNER_TEMP/macos-stable"
+          else
+            python3 -B scripts/release/macos-stable-publish.py recover --version "$VERSION"
+          fi
