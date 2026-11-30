@@ -331,8 +331,10 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchArguments.append("--ui-testing-geosite-cache-keep")
         app.launch()
         openAutomatic()
+        openRegionFromAutomatic(app)
         XCTAssertTrue(reveal(outside, app))
         XCTAssertTrue(outside.isSelected)
+        app.navigationBars["当前上网地区"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(reveal(douban, app))
         XCTAssertEqual(douban.value as? String, "0")
         XCTAssertTrue(reveal(meituan, app))
@@ -1024,6 +1026,7 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
     }
 
+    #if DEBUG
     private func openRegionFromAutomatic(_ app: XCUIApplication) {
         let region = app.buttons["regional-region-link"]
         XCTAssertTrue(reveal(region, app))
@@ -1054,6 +1057,7 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(mainland.waitForExistence(timeout: 5))
         XCTAssertTrue(mainland.isSelected)
     }
+    #endif
 
     private func reveal(_ element: XCUIElement, _ app: XCUIApplication, scrollDown: Bool? = nil,
                         dragOffsetX: CGFloat = 0.96, maxDrags: Int = 14) -> Bool {

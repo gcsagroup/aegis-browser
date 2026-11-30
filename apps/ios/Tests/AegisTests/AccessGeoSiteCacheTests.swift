@@ -72,6 +72,9 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         view.overseas.selection = .init(enabled: true, mode: .all)
         XCTAssertEqual(view.overseasRoute(outside, automaticRegion: nil).match, .indeterminate)
         XCTAssertEqual(view.overseasRoute(outside, automaticRegion: .outsideMainland).match, .indeterminate)
+        let manualView = Cache.View(status: view.status, selection: manual, groups: view.groups, overseas: view.overseas)
+        XCTAssertEqual(manualView.match(douban), .indeterminate)
+        XCTAssertEqual(manualView.overseasRoute(outside, automaticRegion: nil).match, .indeterminate)
         view.overseas.selection.enabled = false
         XCTAssertEqual(view.overseasRoute(outside, automaticRegion: nil).match, .original)
     }
@@ -92,6 +95,8 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertThrowsError(try parse("{\"country_code\":\"CN\"}"))
         XCTAssertThrowsError(try parse("{\"country_code\":\"XX\"}"))
         XCTAssertThrowsError(try parse("{\"country_code\":\"ß\"}"))
+        XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"EU\"}"))
+        XCTAssertThrowsError(try parse("{\"country_code\":\"UN\"}"))
         XCTAssertThrowsError(try parse("null"))
         XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"CN\"}", consistency: "HK"))
     }

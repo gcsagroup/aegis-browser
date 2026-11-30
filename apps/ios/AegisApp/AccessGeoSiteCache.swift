@@ -275,8 +275,8 @@ final class AccessGeoSiteCache {
         var usesAutomaticRegion: Bool { regionSource == .automatic }
         var needsManualRegion: Bool { !usesAutomaticRegion && region == nil }
 
-        func awaitsAutomaticRegion(_ region: Region?) -> Bool {
-            usesAutomaticRegion && mode == .smart && automaticScope != nil && region == nil
+        func hasUnknownRegion(automaticRegion: Region?) -> Bool {
+            mode == .smart && automaticScope != nil && (usesAutomaticRegion ? automaticRegion : region) == nil
         }
 
         var isValid: Bool {
@@ -474,7 +474,7 @@ final class AccessGeoSiteCache {
             let active = selection.activeCategories(automaticRegion: region)
             // Unknown region excludes new regional proxy grants, but still
             // enforces holds from any saved, potentially applicable scope.
-            let categories = selection.awaitsAutomaticRegion(region) ? selection.configuredCategories : active
+            let categories = selection.hasUnknownRegion(automaticRegion: region) ? selection.configuredCategories : active
             guard !categories.isEmpty else { return .original }
             guard status == .ready else { return .indeterminate }
             var unresolved = false
@@ -498,7 +498,7 @@ final class AccessGeoSiteCache {
             if selection?.usesOverseasRules(automaticRegion: region) != false {
                 return overseas.route(for: url)
             }
-            if selection?.awaitsAutomaticRegion(region) == true, overseas.match(url) == .indeterminate {
+            if selection?.hasUnknownRegion(automaticRegion: region) == true, overseas.match(url) == .indeterminate {
                 return (.indeterminate, nil)
             }
             return (.original, nil)

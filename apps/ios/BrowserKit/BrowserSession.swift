@@ -115,13 +115,13 @@ public protocol BrowserHostStoreCoordinating: AnyObject {
     func ordinaryHostStores() -> [WKWebsiteDataStore]
     func endPrivateSession(scopeID: String)
     func setGeoSiteForeground(window: UUID, eligible: Bool)
-    func foregroundNavigationChanged()
+    func foregroundNavigationChanged(tab: BrowserTab?)
 }
 
 public extension BrowserHostStoreCoordinating {
     func requiresLocationPrivacy(tab: BrowserTab, host: String) -> Bool { false }
     func setGeoSiteForeground(window: UUID, eligible: Bool) {}
-    func foregroundNavigationChanged() {}
+    func foregroundNavigationChanged(tab: BrowserTab?) {}
     func requiresProxy(tab: BrowserTab, url: URL) -> Bool { false }
     func requiresProxyPreparation(tab: BrowserTab, url: URL) -> Bool { false }
     func isMainFrameRouteIndeterminate(tab: BrowserTab, url: URL) -> Bool { false }
@@ -678,27 +678,34 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
 
     private func alignStore(for url: URL, previous: URL?, safeToReplay: Bool) -> Bool {
         guard !isDisposed else { return false }
-        guard !rejectIndeterminateRoute(url) else { return false }
+        guard !rejectIndeterminateRoute(url) else { return endUnsentLoad(keepingRouteHold: true) }
         let host = Self.routingHost(of: url)
         let previousHost = previous.flatMap(Self.routingHost)
         let hostChanged = previousHost != nil && host != nil && previousHost != host
         if !safeToReplay, hostCoordinator?.wouldSwitchStore(tab: self, url: url) == true {
             explainUnreplayableRequest()
-            return false
+            return endUnsentLoad()
         }
         if parentForProxyLanding(url) == nil {
             clearProxyLanding()
         }
         let routed = hostCoordinator?.dataStoreForMainFrame(tab: self, url: url)
-        guard !rejectUnavailableLanding(url, store: routed) else { return false }
+        guard !rejectUnavailableLanding(url, store: routed) else { return endUnsentLoad() }
         let desired = routed ?? originalWebsiteDataStore
         guard hostChanged || desired !== configuration.websiteDataStore else { return true }
         if !safeToReplay, desired !== configuration.websiteDataStore {
             explainUnreplayableRequest()
-            return false
+            return endUnsentLoad()
         }
         rebindWebsiteDataStore(desired, host: routed == nil ? nil : host)
         return true
+    }
+
+    private func endUnsentLoad(keepingRouteHold: Bool = false) -> Bool {
+        invalidateDeferredDocumentLoad()
+        isLoading = false
+        if !keepingRouteHold { updateMainFrameRouteTarget(nil) }
+        return false
     }
 
     private func rejectIndeterminateRoute(_ url: URL) -> Bool {
@@ -713,7 +720,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         // A terminal event can end an already-approved navigation with no held target.
         guard url == nil || mainFrameRouteTargetURL != url else { return }
         mainFrameRouteTargetURL = url
-        hostCoordinator?.foregroundNavigationChanged()
+        hostCoordinator?.foregroundNavigationChanged(tab: self)
     }
 
     func commitPreservingMethod(_ request: URLRequest, continuesAttempt: Bool = false) {
@@ -742,11 +749,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         if deferUntilRoutePolicyLoads(request) { return }
         if hostCoordinator?.prepareProxyNavigation(tab: self, request: request) == true { return }
         guard alignStore(for: url, previous: requestedURL,
-                         safeToReplay: Self.canReplayForRoute(request) && !attempt.hasReplayableBody) else {
-            invalidateDeferredDocumentLoad()
-            isLoading = false
-            return
-        }
+                         safeToReplay: Self.canReplayForRoute(request) && !attempt.hasReplayableBody) else { return }
         isSuspended = false
         requestedURL = url
         isLoading = true
@@ -1475,11 +1478,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         let request = URLRequest(url: url, timeoutInterval: 30)
         if deferUntilRoutePolicyLoads(request) { return }
         if hostCoordinator?.prepareProxyNavigation(tab: self, request: request) == true { return }
-        guard alignStore(for: url, previous: previous, safeToReplay: true) else {
-            invalidateDeferredDocumentLoad()
-            isLoading = false
-            return
-        }
+        guard alignStore(for: url, previous: previous, safeToReplay: true) else { return }
         if preservingScroll, hostCoordinator == nil, Self.safeProxyURL(url) {
             restoreNavigationAwaitingRoute = attempt.navigationID
         }
@@ -2601,7 +2600,7 @@ public final class BrowserSession: ObservableObject {
         didSet {
             guard oldValue != activeTabID else { return }
             tabSelectionRevision &+= 1
-            hostCoordinator?.foregroundNavigationChanged()
+            hostCoordinator?.foregroundNavigationChanged(tab: activeTab)
         }
     }
     @Published public var profile: BrowserProfile = .standard {

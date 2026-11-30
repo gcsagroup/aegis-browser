@@ -2585,6 +2585,15 @@ extension AccessHostRecoveryWebKitTests {
         try await waitUntil({ tab.lastMainFrameFailure?.url == service && tab.pendingAddressNavigation == nil })
         resolver.networkChanged(connected: true)
         XCTAssertEqual(resolver.state, .idle, "A failed preparation is no longer a pending route")
+
+        var submission = URLRequest(url: service)
+        submission.httpMethod = "POST"
+        submission.httpBody = Data("fixture".utf8)
+        tab.load(submission)
+        XCTAssertNil(tab.pendingAddressNavigation)
+        XCTAssertNil(tab.mainFrameRouteTargetURL)
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "A rejected store switch must clear lookup demand")
     }
 
     func testExplicitRegionDetectionDoesNotUnlockRulesDuringClockRollback() async throws {
