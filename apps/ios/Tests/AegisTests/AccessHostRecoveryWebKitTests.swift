@@ -2296,19 +2296,6 @@ extension AccessHostRecoveryWebKitTests {
         }
     }
 
-    #if DEBUG
-    func testSelectingDoubanRetiresOriginalRealmAndPreservesHeldDebianNavigation() async throws {
-        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_631, cancelDebian: false)
-    }
-
-    func testDeselectingDebianAfterDoubanRetirementRejectsLatePreparation() async throws {
-        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_633, cancelDebian: true)
-    }
-
-    func testSelectingDoubanDoesNotRetireTheLiveStartPage() async throws {
-        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_635, cancelDebian: false, visitingStart: true)
-    }
-
     private func fixtureTLSIdentity() throws -> (NWProtocolTLS.Options, SecCertificate) {
         let resource = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "geosite-beta-hold-test-only",
                                                                withExtension: "p12"))
@@ -2325,6 +2312,19 @@ extension AccessHostRecoveryWebKitTests {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_local_identity(tls.securityProtocolOptions, try XCTUnwrap(sec_identity_create(identity)))
         return (tls, certificate)
+    }
+
+    #if DEBUG
+    func testSelectingDoubanRetiresOriginalRealmAndPreservesHeldDebianNavigation() async throws {
+        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_631, cancelDebian: false)
+    }
+
+    func testDeselectingDebianAfterDoubanRetirementRejectsLatePreparation() async throws {
+        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_633, cancelDebian: true)
+    }
+
+    func testSelectingDoubanDoesNotRetireTheLiveStartPage() async throws {
+        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_635, cancelDebian: false, visitingStart: true)
     }
 
     private func assertSelectingDoubanDuringDebianHold(managedPort: UInt16, cancelDebian: Bool,
