@@ -112,13 +112,6 @@ class MacUpdatesTest(unittest.TestCase):
             app = root / 'Update Test.app'
             exe = app / 'Contents/MacOS/UpdateTest'
             exe.parent.mkdir(parents=True)
-            # 固定系统编译器入口与仓库中的两个源文件，输出位于 0700 私有目录。
-            subprocess.run(['/usr/bin/xcrun', 'clang++', '-std=c++23', '-fobjc-arc', '-I', str(overlay),  # nosec B603
-                            str(script_dir / 'testdata/macos-updater/host.mm'),
-                            str(overlay / 'chrome/browser/mac/aegis_update/sparkle_updater.mm'),
-                            '-framework', 'AppKit', '-o', str(exe)], check=True, shell=False, timeout=180)
-            self.assertEqual(exe.resolve(strict=True), exe)
-            self.assertTrue(exe.is_file() and os.access(exe, os.X_OK))
             plist = app / 'Contents/Info.plist'
             plist.write_bytes(plistlib.dumps({'CFBundleIdentifier': client.APP_ID, 'CFBundlePackageType': 'APPL',
                                                'CFBundleName': 'Update Test', 'CFBundleExecutable': 'UpdateTest',
@@ -138,11 +131,24 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
             seed.write_text(keys[0])
             feed_url = f'http://127.0.0.1:{server.server_port}/appcast.xml'
             client.embed(app, distribution, keys[1], feed_url)
+            # 用锁定的 Sparkle 头文件和实际框架验证原生回调，并保留 Chromium 的独立版本。
+            framework = app / client.FRAMEWORK
+            subprocess.run(['/usr/bin/xcrun', 'clang++', '-std=c++23', '-Werror', '-fobjc-arc',  # nosec B603
+                            '-I', str(overlay), '-F', str(framework.parent),
+                            str(script_dir / 'testdata/macos-updater/host.mm'),
+                            str(overlay / 'chrome/browser/mac/aegis_update/sparkle_updater.mm'),
+                            '-framework', 'AppKit', '-framework', 'Sparkle',
+                            '-Wl,-rpath,@executable_path/../Frameworks', '-o', str(exe)],
+                           check=True, shell=False, timeout=180)
+            self.assertEqual(exe.resolve(strict=True), exe)
+            self.assertTrue(exe.is_file() and os.access(exe, os.X_OK))
             archive = root / 'appcast.xml'
             archive.write_text('<?xml version="1.0"?><rss version="2.0" '
                                'xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">'
                                '<channel><title>Aegis</title><item><title>Current</title>'
-                               '<sparkle:version>9000.3.49</sparkle:version><enclosure '
+                               '<sparkle:version>9000.3.50</sparkle:version>'
+                               '<sparkle:shortVersionString>7.6.0.350</sparkle:shortVersionString>'
+                               '<sparkle:minimumSystemVersion>99.0</sparkle:minimumSystemVersion><enclosure '
                                'url="http://127.0.0.1/unused.zip" type="application/octet-stream" length="42"/>'
                                '</item></channel></rss>')
             signer = client.copy_verified_signer(distribution, root)
@@ -155,7 +161,6 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
             thread.start()
             self.addCleanup(thread.join, 5)
             self.addCleanup(server.shutdown)
-            framework = app / client.FRAMEWORK
             for part in [framework / 'Versions/B/Autoupdate', framework / 'Versions/B/Updater.app', framework]:
                 # 固定签名程序和私有 App 内的固定组件，只生成临时签名。
                 subprocess.run(['/usr/bin/codesign', '-fs', '-', '--timestamp=none', str(part)],  # nosec B603
@@ -176,6 +181,8 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
                                             text=True, timeout=30)
                     self.assertEqual(result.returncode, 2 if tamper else 0, (result.stdout, result.stderr))
                     self.assertIn('failed:' if tamper else 'current', result.stdout)
+                    if not tamper:
+                        self.assertIn('versions 7.6.0.349 7.6.0.350 7.6.0.349', result.stdout)
                     self.assertEqual(requested, ['/appcast.xml'])
 
 

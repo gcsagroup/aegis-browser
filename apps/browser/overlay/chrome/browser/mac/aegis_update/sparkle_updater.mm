@@ -10,6 +10,10 @@ NSNotificationName const AegisMacUpdateChanged = @"AegisMacUpdateChanged";
 - (BOOL)startUpdater:(NSError* __autoreleasing*)error;
 @end
 
+@protocol AegisSparkleItem <NSObject>
+@property(nonatomic, readonly) NSString* displayVersionString;
+@end
+
 @protocol AegisSparkleController <NSObject>
 - (instancetype)initWithStartingUpdater:(BOOL)start
                         updaterDelegate:(id)updaterDelegate
@@ -79,7 +83,7 @@ NSNotificationName const AegisMacUpdateChanged = @"AegisMacUpdateChanged";
   id<AegisSparkleController> instance = [type alloc];
   self.controller = [instance initWithStartingUpdater:NO
                                       updaterDelegate:self
-                                   userDriverDelegate:nil];
+                                   userDriverDelegate:self];
   if (![self.controller.updater startUpdater:&error]) {
     self.controller = nil;
     [self failed:error.localizedDescription];
@@ -96,6 +100,27 @@ NSNotificationName const AegisMacUpdateChanged = @"AegisMacUpdateChanged";
 // 始终取已签名 App 的配置，忽略同名用户偏好中的地址。
 - (NSString*)feedURLStringForUpdater:(id)updater {
   return [NSBundle.mainBundle objectForInfoDictionaryKey:@"SUFeedURL"];
+}
+
+// Chromium 使用自己的短版本。原生更新窗口两侧都显示 Aegis 产品版本。
+- (id)standardUserDriverRequestsVersionDisplayer {
+  return self;
+}
+
+- (NSString*)formatBundleDisplayVersion:(NSString*)displayVersion
+                      withBundleVersion:(NSString*)bundleVersion
+                         matchingUpdate:(id)item {
+  return [NSBundle.mainBundle objectForInfoDictionaryKey:@"AegisProductVersion"]
+             ?: displayVersion;
+}
+
+- (NSString*)formatUpdateDisplayVersionFromUpdate:(id<AegisSparkleItem>)update
+                          andBundleDisplayVersion:(NSString* __autoreleasing*)current
+                                withBundleVersion:(NSString*)bundleVersion {
+  *current = [self formatBundleDisplayVersion:*current
+                            withBundleVersion:bundleVersion
+                               matchingUpdate:nil];
+  return update.displayVersionString;
 }
 
 // 这些回调由 Sparkle 2 在主线程上发送，安装与重启由其原生窗口管理。
