@@ -362,3 +362,14 @@ test('公证命令使用发布机 profile 或原有 Apple ID 并验证附票', (
 test('DMG summary confinement executes through the real shell adapter', () => {
   execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'scripts/release', '-p', 'test_macos_delivery_bot_summary.py'], {stdio: 'pipe'});
 });
+
+test('三平台封存操作保留正式验收且只有发布作业可写入仓库', () => {
+  const workflow = YAML.parse(readFileSync('.github/workflows/macos-stable.yml', 'utf8'));
+  const {plan, acceptance, publish} = workflow.jobs;
+  assert.ok(workflow.on.workflow_dispatch.inputs.operation.options.includes('stage'));
+  assert.ok(plan.if.includes("inputs.operation == 'stage' && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'stage-only'"));
+  assert.ok(plan.steps.some(step => step.run?.includes('macos-stable-publish.py plan-stage')));
+  assert.ok(acceptance.steps.some(step => step.with?.name?.startsWith('macos-validated-stable-')));
+  assert.deepEqual(Object.keys(workflow.jobs).filter(name => workflow.jobs[name].permissions?.contents === 'write'), ['publish']);
+  assert.ok(publish.if.includes("&& inputs.operation != 'stage' && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true' &&"));
+});
