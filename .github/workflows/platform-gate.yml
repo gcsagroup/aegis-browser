@@ -163,7 +163,7 @@ jobs:
       - name: Run standalone Access and DMG contracts
         run: |
           python3 -B apps/browser/scripts/ci/candidate_test.py
-          python3 -B -m unittest scripts/release/test_macos_dmg.py scripts/release/test_macos_dmg_delivery.py scripts/release/test_macos_developer_id.py
+          python3 -B -m unittest scripts/release/test_macos_dmg.py scripts/release/test_macos_dmg_delivery.py scripts/release/test_macos_developer_id.py scripts/release/test_macos_stable.py
           python3 -B apps/browser/scripts/release-contract_test.py
           node --test scripts/ci/tests/macos-*.test.mjs
           bash scripts/release/macos-access-tests.sh
