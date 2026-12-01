@@ -24,6 +24,15 @@ def spool_directory(run_id):
     return root / f'{run_id}-1'
 
 
+def create_spool(run_id):
+    directory = spool_directory(run_id)
+    directory.mkdir(mode=0o750)
+    # Restore read/traverse access masked by umask while keeping group inheritance.
+    inherited = directory.stat().st_mode & stat.S_ISGID
+    directory.chmod(0o750 | inherited)
+    return directory
+
+
 def copy_spooled_file(directory, name, destination, limit):
     require(name in {'unsigned.aab', 'symbols.zip'}, 'Unknown Android handoff filename')
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW

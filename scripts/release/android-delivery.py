@@ -211,9 +211,7 @@ def compile_bundle(plan):
     identity = producer['source']
     package_admission(plan, identity)
     chromium, out = producer_output(producer['runId'])
-    spool = signer_inputs.spool_directory(producer['runId']) if os.environ.get('AEGIS_ANDROID_HANDOFF_ROOT') else None
-    if spool is not None:
-        spool.mkdir(mode=0o750)
+    spool = signer_inputs.create_spool(producer['runId']) if os.environ.get('AEGIS_ANDROID_HANDOFF_ROOT') else None
     # The unsigned AAB and symbols must come from this run's empty GN output.
     env = {**os.environ, 'CHROMIUM_ROOT': str(chromium), 'OUT_DIR': str(out),
            'AEGIS_ANDROID_VERSION_NAME': identity['version'], 'AEGIS_ANDROID_VERSION_CODE': identity['build']}

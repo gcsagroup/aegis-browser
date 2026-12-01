@@ -1,6 +1,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 import os
+import stat
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -9,6 +10,21 @@ import android_signer_inputs as signer
 
 
 class SignerInputTests(unittest.TestCase):
+    def test_private_umask_preserves_signer_traversal_and_inherited_setgid(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            root.chmod(0o2750)
+            with patch.dict(os.environ, {'AEGIS_ANDROID_HANDOFF_ROOT': str(root)}):
+                old_umask = os.umask(0o077)
+                try:
+                    reference = root / 'reference'
+                    reference.mkdir(mode=0o750)
+                    directory = signer.create_spool(42)
+                finally:
+                    os.umask(old_umask)
+            self.assertEqual(stat.S_IMODE(directory.stat().st_mode),
+                             0o750 | (reference.stat().st_mode & stat.S_ISGID))
+
     def test_copy_only_reads_bounded_regular_files_from_the_exact_slot(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()
