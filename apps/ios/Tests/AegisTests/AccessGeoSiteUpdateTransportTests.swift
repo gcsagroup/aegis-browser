@@ -3,10 +3,77 @@ import BrowserKit
 import Foundation
 import os
 import Security
+import SwiftUI
 import XCTest
 @testable import Aegis
 
 #if DEBUG && targetEnvironment(simulator)
+@MainActor
+final class GeoSiteRuleUpdateHUDTests: XCTestCase {
+    private struct Host: View {
+        let status: GeoSiteRuleUpdateHUD.Status?
+        let onCancel: () -> Void
+
+        var body: some View {
+            Color.clear.overlay {
+                GeoSiteRuleUpdateHUD(status: status, cancel: onCancel)
+            }
+        }
+    }
+
+    func testHUDUpdatesProgressAndRoutesCancelToTheLatestAction() async throws {
+        var cancelCount = 0
+        let controller = UIHostingController(rootView: Host(status: .checking) { XCTFail("Stale cancel action") })
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let title = try await waitForView("geosite-hud-status", in: controller)
+        XCTAssertEqual((title as? UILabel)?.text, AegisLocalization.string("正在检查更新…"))
+
+        controller.rootView = Host(status: .downloading(fraction: 0.4, size: "3.1 / 7.7 MB")) { cancelCount += 1 }
+        let details = try await waitForView("geosite-hud-size", in: controller) {
+            ($0 as? UILabel)?.text == "3.1 / 7.7 MB"
+        }
+        XCTAssertEqual((details as? UILabel)?.text, "3.1 / 7.7 MB")
+        XCTAssertNotNil(title.accessibilityValue)
+        let cancel = try await waitForView("geosite-cancel-update", in: controller)
+        XCTAssertGreaterThanOrEqual(cancel.bounds.height, 44)
+        try XCTUnwrap(cancel as? UIButton).sendActions(for: .touchUpInside)
+        XCTAssertEqual(cancelCount, 1)
+
+        controller.rootView = Host(status: .verifying) { cancelCount += 1 }
+        _ = try await waitForView("geosite-hud-status", in: controller) {
+            ($0 as? UILabel)?.text == AegisLocalization.string("正在校验规则…") && $0.accessibilityValue == nil
+        }
+        controller.rootView = Host(status: nil) {}
+        for _ in 0..<60 {
+            controller.view.layoutIfNeeded()
+            if find("geosite-cancel-update", in: controller.view) == nil { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTFail("HUD was not removed after the update ended")
+    }
+
+    private func waitForView(_ identifier: String, in controller: UIHostingController<Host>,
+                             when ready: (UIView) -> Bool = { _ in true }) async throws -> UIView {
+        for _ in 0..<60 {
+            controller.view.layoutIfNeeded()
+            if let view = find(identifier, in: controller.view), ready(view) { return view }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return try XCTUnwrap(nil, "HUD did not update \(identifier)")
+    }
+
+    private func find(_ identifier: String, in view: UIView) -> UIView? {
+        if view.accessibilityIdentifier == identifier { return view }
+        for child in view.subviews {
+            if let match = find(identifier, in: child) { return match }
+        }
+        return nil
+    }
+}
+
 /// Fixture URLs and trust live exclusively in XCTest. In particular, the CA
 /// replaces the anchors for these sessions and does not replace hostname checks.
 struct GeoSiteHTTPSFixture: Sendable {
@@ -14,6 +81,8 @@ struct GeoSiteHTTPSFixture: Sendable {
         let role: String
         let path: String
         let ifNoneMatch: String?
+        let range: String?
+        let ifRange: String?
         let cookieSupplied: Bool
         let authSupplied: Bool
         let refererSupplied: Bool
@@ -122,6 +191,51 @@ final class AccessGeoSiteUpdateTransportTests: XCTestCase {
         XCTAssertEqual(reopened.view.groups, cache.view.groups)
     }
 
+    func testInterruptedFileResumesAndFallsBackForIncompatibleResponses() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        let now = Date()
+        for (mode, version, sameRelease, requestCount) in [
+            ("resume", 0, true, 1), ("resume-ignore", 0, true, 1),
+            ("resume-416", 0, true, 2), ("resume-mismatch", 0, true, 2),
+            ("resume", 1, false, 1)
+        ] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let owner = UUID()
+            let download = AccessGeoSiteDownload(directory: directory, owner: owner)
+            let transport = fixture.transport()
+            try await fixture.select("resume-cut", reset: true)
+            do {
+                _ = try await transport.load(etag: nil, highWater: nil, now: now, download: download)
+                XCTFail("Interrupted transfer succeeded")
+            } catch {
+                XCTAssertNotNil(download.checkpoint(now: now), "\(error)")
+            }
+            let partial = try XCTUnwrap(download.checkpoint(now: now))
+            XCTAssertEqual(partial.count, partial.receipt.database.byteCount * 2 / 5)
+            let unrelated = AccessGeoSiteDownload(directory: directory, owner: UUID())
+            XCTAssertNil(unrelated.checkpoint(now: now))
+            let tail = try FileHandle(forWritingTo: directory.appendingPathComponent("geosite.part"))
+            try tail.seekToEnd()
+            try tail.write(contentsOf: Data([0x00, 0xFF]))
+            try tail.close()
+
+            try await fixture.select(mode, version: version, reset: true)
+            let reopened = AccessGeoSiteDownload(directory: directory, owner: owner)
+            let result = try await transport.load(etag: "W/\"cached\"", highWater: nil, now: now, download: reopened)
+            guard case .candidate(let candidate, _) = result else { return XCTFail("Expected verified candidate") }
+            XCTAssertEqual(candidate.receipt.releaseID, Int64(1000 + version))
+            let contacts = try await fixture.contacts()
+            let dat = contacts.filter { $0.role == "cdn" && $0.path == "/blobs/geosite.dat" }
+            XCTAssertEqual(dat.count, requestCount)
+            XCTAssertEqual(dat.first?.range, sameRelease ? "bytes=\(partial.count)-" : nil)
+            XCTAssertEqual(dat.first?.ifRange, sameRelease ? partial.etag : nil)
+            if requestCount == 2 { XCTAssertNil(dat.last?.range) }
+            XCTAssertNil(contacts.first?.ifNoneMatch)
+            XCTAssertEqual(reopened.checkpoint(now: now)?.count, candidate.receipt.database.byteCount)
+        }
+    }
+
     func testRejectsMalformedBodiesUntrustedTLSAndRedirects() async throws {
         let fixture = try GeoSiteHTTPSFixture()
         let badCases: [(String, AccessGeoSiteUpdateTransport.Failure)] = [
@@ -225,6 +339,93 @@ extension GeoSiteHTTPSFixture {
 
 @MainActor
 final class AccessGeoSiteEligibilityTests: XCTestCase {
+    func testManualRuleDownloadRestoresAfterRestartAndResumesOnDemand() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init())
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        browser.setWindowForeground(true)
+        try await fixture.select("resume-cut", reset: true)
+        try coordinator.requestOverseasPreview(for: XCTUnwrap(browser.activeTab))
+        XCTAssertEqual(coordinator.ruleUpdateState, .checking)
+        try await install.wait { coordinator.ruleUpdateState.isInterrupted && !coordinator.isRefreshingGeoSite }
+        let state = coordinator.ruleUpdateState
+        guard case .interrupted(let saved) = state else { return XCTFail("Missing interrupted state") }
+        XCTAssertGreaterThan(saved, 0)
+        XCTAssertNil(cache.highWater)
+        browser.closeWindow()
+
+        try await fixture.select("resume", reset: true)
+        let reopened = await install.restore()
+        let next = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: reopened,
+                                              geoSiteTransport: fixture.transport())
+        let reopenedBrowser = GeoSiteTestInstall.window(next)
+        defer { reopenedBrowser.closeWindow() }
+        reopenedBrowser.setWindowForeground(true)
+        await next.restoreRuleDownloadStatus()
+        XCTAssertEqual(next.ruleUpdateState, state)
+        let beforeContinue = try await fixture.contacts()
+        XCTAssertTrue(beforeContinue.isEmpty)
+
+        try next.requestOverseasPreview(for: XCTUnwrap(reopenedBrowser.activeTab))
+        try await install.wait { !next.isRefreshingGeoSite && next.ruleUpdateState == .updated }
+        XCTAssertNotNil(reopened.overseasPreview)
+        let afterContinue = try await fixture.contacts()
+        XCTAssertEqual(afterContinue.last?.range, "bytes=\(saved)-")
+        XCTAssertNil(reopened.ruleDownload?.checkpoint(now: install.now))
+    }
+
+    func testImmediateRestartAfterCancelAndExpiredOfficialPreview() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init())
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        try await fixture.select("overseas", version: 1, reset: true)
+        try coordinator.requestOverseasPreview(for: tab)
+        coordinator.cancelOverseasPreview(for: tab)
+        try coordinator.requestOverseasPreview(for: tab)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.displayedRuleUpdateState == .updated }
+        XCTAssertNotNil(coordinator.overseasPreview)
+        install.advance(90 * 86_400)
+        XCTAssertNil(coordinator.overseasPreview)
+        XCTAssertEqual(coordinator.displayedRuleUpdateState, .idle)
+    }
+
+    func testCancellingInterruptedManualUpdateDiscardsItsCheckpoint() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init())
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        let tab = try XCTUnwrap(browser.activeTab)
+        browser.setWindowForeground(true)
+        try await fixture.select("resume-cut", reset: true)
+        try coordinator.requestOverseasPreview(for: tab)
+        try await install.wait { coordinator.ruleUpdateState.isInterrupted && !coordinator.isRefreshingGeoSite }
+        let contactsBeforeCancel = try await fixture.contacts()
+
+        coordinator.cancelOverseasPreview(for: tab)
+        XCTAssertEqual(coordinator.ruleUpdateState, .idle)
+        XCTAssertFalse(coordinator.canCancelRuleUpdate)
+        try await install.wait { cache.ruleDownload?.checkpoint(now: install.now) == nil }
+        await coordinator.restoreRuleDownloadStatus()
+        XCTAssertEqual(coordinator.ruleUpdateState, .idle)
+        let contactsAfterCancel = try await fixture.contacts()
+        XCTAssertEqual(contactsBeforeCancel, contactsAfterCancel)
+    }
+
     func testRegionalReviewRetriesFailedOfficialDownloadBeforeConfirming() async throws {
         let fixture = try GeoSiteHTTPSFixture()
         let install = GeoSiteTestInstall()

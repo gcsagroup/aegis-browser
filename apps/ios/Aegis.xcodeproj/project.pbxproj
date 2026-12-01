@@ -7,9 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9F8E77C59202B69CA126A554 /* GeoSiteRuleUpdateHUD.swift in Sources */ = {isa = PBXBuildFile; fileRef = 197CD3BF095571415C9D3263 /* GeoSiteRuleUpdateHUD.swift */; };
+		2F9250001A79F2F13DA914EF /* MBProgressHUD in Frameworks */ = {isa = PBXBuildFile; productRef = 840EE145A52AC30D3E04AE74 /* MBProgressHUD */; };
 		003A1E0D74A540349A8B3E7C /* icon-512.png in Resources */ = {isa = PBXBuildFile; fileRef = 97D5FD3BB7B355F6A9C3BBC9 /* icon-512.png */; };
 		00AF71D8F7205D0D606D680D /* MainFrameNavigationState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56B8E703726B0F24A8FBB8D2 /* MainFrameNavigationState.swift */; };
 		00E93231AE7435980CB5B5D1 /* AccessEmbeddedRealityDialer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20C10BC131ADACB5AA3380EB /* AccessEmbeddedRealityDialer.swift */; };
+		7D931D0B4C40184A69F2BDDF /* AccessExternalBetaEnvelope.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8DFBCBBD12A687D894C8E0E /* AccessExternalBetaEnvelope.swift */; };
 		03260D511FCB04A738F9D49F /* AccessThreeXUIWebEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8125D6AEB6AD1F1B223D1B9 /* AccessThreeXUIWebEntry.swift */; };
 		03A791AF264E6A386C454D69 /* AccessProxyCapabilityPresentationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5906A1EC91BCEE9FBCFFE63C /* AccessProxyCapabilityPresentationTests.swift */; };
 		046436D9AF085D3C39F114C8 /* AccessHTTPConnectParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 096C8DFA33A5AD5DB6D04746 /* AccessHTTPConnectParser.swift */; };
@@ -412,6 +415,7 @@
 		BE5C75CE41EF475F6DD5E6A5 /* geosite.dat in Resources */ = {isa = PBXBuildFile; fileRef = 0B573B5F04627941E93531B9 /* geosite.dat */; };
 		12E677EB13BE096EC976AED4 /* AccessGeoSiteRemotePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B488D9A29BC4FC61090644 /* AccessGeoSiteRemotePolicy.swift */; };
 		4E754DC4A77FBD7F1E9C07A6 /* AccessGeoSiteRemotePolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05DCB2246099F247A2E33916 /* AccessGeoSiteRemotePolicyTests.swift */; };
+		49152A76BFB38824BC0E8361 /* AccessNetworkRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10775016DE04A2FDAF2FA1A6 /* AccessNetworkRegion.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -574,6 +578,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		197CD3BF095571415C9D3263 /* GeoSiteRuleUpdateHUD.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeoSiteRuleUpdateHUD.swift; sourceTree = "<group>"; };
 		0018B0D16CE56DF8D6B84F30 /* embedded-core-lock.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "embedded-core-lock.json"; sourceTree = "<group>"; };
 		018E6B0F2EC49DF6202A75C4 /* ko */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ko; path = ko.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		0193749B7636A106F72F9642 /* WorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowTests.swift; sourceTree = "<group>"; };
@@ -958,6 +963,7 @@
 		F67D261112B4F44C70EECBAD /* ms */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ms; path = ms.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		F70AFBEFC3B264B91789FBC0 /* AccessSiteSessionError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessSiteSessionError.swift; sourceTree = "<group>"; };
 		F7FDA58879685EA0D940C579 /* FirebaseInstallPreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirebaseInstallPreferencesTests.swift; sourceTree = "<group>"; };
+		F8DFBCBBD12A687D894C8E0E /* AccessExternalBetaEnvelope.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessExternalBetaEnvelope.swift; sourceTree = "<group>"; };
 		F8125D6AEB6AD1F1B223D1B9 /* AccessThreeXUIWebEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessThreeXUIWebEntry.swift; sourceTree = "<group>"; };
 		F8689B1B38C23556721AA3C3 /* AccessXrayDigestVerifying.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessXrayDigestVerifying.swift; sourceTree = "<group>"; };
 		F9594C0B3C26733D2849ABD0 /* ReadingLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingLibraryView.swift; sourceTree = "<group>"; };
@@ -981,6 +987,7 @@
 		0B573B5F04627941E93531B9 /* geosite.dat */ = {isa = PBXFileReference; path = geosite.dat; sourceTree = "<group>"; };
 		B3B488D9A29BC4FC61090644 /* AccessGeoSiteRemotePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessGeoSiteRemotePolicy.swift; sourceTree = "<group>"; };
 		05DCB2246099F247A2E33916 /* AccessGeoSiteRemotePolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessGeoSiteRemotePolicyTests.swift; sourceTree = "<group>"; };
+		10775016DE04A2FDAF2FA1A6 /* AccessNetworkRegion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessNetworkRegion.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1021,6 +1028,7 @@
 				8FD2D054E50FB8A71B6DD664 /* FirebaseAnalyticsCore in Frameworks */,
 				DD19DB9D8CF7A2C438969A1F /* FirebaseRemoteConfig in Frameworks */,
 				9F33CFC5A6C62352FE4DA352 /* FirebaseInstallations in Frameworks */,
+				2F9250001A79F2F13DA914EF /* MBProgressHUD in Frameworks */,
 				6839DB2DB6046A431BA96024 /* BrowserKit.framework in Frameworks */,
 				E9D9727EEFB4A51552E29209 /* AegisPolicyKit.framework in Frameworks */,
 				91A2586038370E4E9FCC8C1C /* AccessKit.framework in Frameworks */,
@@ -1556,6 +1564,7 @@
 				A2BEA4361879D2CEE0ED1B87 /* AccessDevAllowBlockSectionModel.swift */,
 				21DFE3B27F6365B330F0E739 /* AccessDevAllowBlockSectionView.swift */,
 				884B39628C0654FC1D223CF0 /* AccessGeoSiteCache.swift */,
+				10775016DE04A2FDAF2FA1A6 /* AccessNetworkRegion.swift */,
 				0E73AA0415908BA35EBC4068 /* AccessOverseasCacheSnapshot.swift */,
 				DAE0CA05715F3CBE5D0B9326 /* AccessGeoSiteUpdateTransport.swift */,
 				B3B488D9A29BC4FC61090644 /* AccessGeoSiteRemotePolicy.swift */,
@@ -1571,6 +1580,7 @@
 				31D41ABAFC3BD71A202D11BC /* AccessTestNodeViews.swift */,
 				5B50A15B5EA6602740DA3945 /* AccessTestNodeEditor.swift */,
 				E1BC3C9EC5D9A8F5CF6FF41A /* AccessTestNode.xcstrings */,
+				F8DFBCBBD12A687D894C8E0E /* AccessExternalBetaEnvelope.swift */,
 				F8125D6AEB6AD1F1B223D1B9 /* AccessThreeXUIWebEntry.swift */,
 				0CE69F147725CCB975EFDA4B /* AccessUsagePage.swift */,
 				A71C6CF9E940DE74ED2C5C5B /* AccessUsageSummaryView.swift */,
@@ -1602,6 +1612,7 @@
 				A76362E1332AEE6CE280B693 /* FirebaseInstallationCleanup.swift */,
 				A90ED978B671DD9BF0DD0B06 /* FirebaseInstallPreferences.swift */,
 				0A181126D7E0D4639B4FC047 /* FirebaseRemoteDiagnosticsSource.swift */,
+				197CD3BF095571415C9D3263 /* GeoSiteRuleUpdateHUD.swift */,
 				45C3A17D28B5D47C0B56F211 /* LanguageSettingsView.swift */,
 				5007B7312B96A7E4042826FF /* Localizable.xcstrings */,
 				DA8804A2D0B751FBE59682A2 /* MarkdownAssistantView.swift */,
@@ -1759,6 +1770,7 @@
 				236A78E8476AD80D95EA97AD /* FirebaseAnalyticsCore */,
 				B824D75517B9EE3123E3662F /* FirebaseRemoteConfig */,
 				8E4BBA015EA7A6D8C979A9F9 /* FirebaseInstallations */,
+				840EE145A52AC30D3E04AE74 /* MBProgressHUD */,
 			);
 			productName = Aegis;
 			productReference = 8062DAFB759A5F4F2DEA7F6B /* Aegis.app */;
@@ -1939,6 +1951,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				F21D08B58E0563EB3E0D8CF0 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				8812F0C632D41054300F8FB6 /* XCRemoteSwiftPackageReference "MBProgressHUD" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 50D0A2A1E229FE1B56E19372 /* Products */;
@@ -2130,13 +2143,16 @@
 				"$(AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE)",
 				"$(SRCROOT)/scripts/external_beta_nodes.py",
 				"$(AEGIS_EXTERNAL_BETA_NODES_FILE)",
+				"$(AEGIS_INTERNAL_BETA_ENVELOPE_FILE)",
 			);
 			name = "Select private Beta test nodes";
 			outputFileListPaths = (
 			);
 			outputPaths = (
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisPrivateBetaTestNodes.json",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisExternalBetaNodes.sealed",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisExternalBetaNodes.json",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisInternalBetaNodes.sealed",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -2354,6 +2370,7 @@
 				D2A8C3B83A86549918A5C5D4 /* AccessDevAllowBlockSectionModel.swift in Sources */,
 				5F330B083DC9F2371801C627 /* AccessDevAllowBlockSectionView.swift in Sources */,
 				CF40698120DE47BCA6C9C7C3 /* AccessGeoSiteCache.swift in Sources */,
+				49152A76BFB38824BC0E8361 /* AccessNetworkRegion.swift in Sources */,
 				503DF5E6426186EEF75FCB2C /* AccessOverseasCacheSnapshot.swift in Sources */,
 				1E28A7D21BD347D1E4758CD4 /* AccessGeoSiteUpdateTransport.swift in Sources */,
 				12E677EB13BE096EC976AED4 /* AccessGeoSiteRemotePolicy.swift in Sources */,
@@ -2367,6 +2384,7 @@
 				5605CEDA844AB6D0C7B46FA6 /* AccessSubscriptionUsageView.swift in Sources */,
 				E177F2E434D17AE05D898DF2 /* AccessTestNodeViews.swift in Sources */,
 				E8B84191174402DB083F8AFA /* AccessTestNodeEditor.swift in Sources */,
+				7D931D0B4C40184A69F2BDDF /* AccessExternalBetaEnvelope.swift in Sources */,
 				03260D511FCB04A738F9D49F /* AccessThreeXUIWebEntry.swift in Sources */,
 				5DF6C5DD65244348EE137046 /* AccessUsagePage.swift in Sources */,
 				857C11DBFB6FC8DD89F67A46 /* AccessUsageSummaryView.swift in Sources */,
@@ -2399,6 +2417,7 @@
 				AB71E30ECA77D90F1491D3CF /* FirebaseInstallPreferences.swift in Sources */,
 				5E94F6A20FEE46649FAE643D /* FirebaseInstallationCleanup.swift in Sources */,
 				CAA549556B28B5982130EC4D /* FirebaseRemoteDiagnosticsSource.swift in Sources */,
+				9F8E77C59202B69CA126A554 /* GeoSiteRuleUpdateHUD.swift in Sources */,
 				372719599EDFFB30B9CBADEB /* LanguageSettingsView.swift in Sources */,
 				F6934EA900FA9B7F99A595DD /* MarkdownAssistantView.swift in Sources */,
 				8737C05B9B3E268BA1D39DFD /* MarkdownDocumentLimits.swift in Sources */,
@@ -2866,6 +2885,7 @@
 				AEGIS_PRIVATE_ALPHA_NODES_FILE = /dev/null;
 				AEGIS_PRIVATE_BETA_NODES_FILE = /dev/null;
 				AEGIS_EXTERNAL_BETA_NODES_FILE = /dev/null;
+				AEGIS_INTERNAL_BETA_ENVELOPE_FILE = /dev/null;
 				AEGIS_PRIVATE_TEST_NODE_FILE = /dev/null;
 				AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE = /dev/null;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -3127,6 +3147,7 @@
 				AEGIS_PRIVATE_ALPHA_NODES_FILE = /dev/null;
 				AEGIS_PRIVATE_BETA_NODES_FILE = /dev/null;
 				AEGIS_EXTERNAL_BETA_NODES_FILE = /dev/null;
+				AEGIS_INTERNAL_BETA_ENVELOPE_FILE = /dev/null;
 				AEGIS_PRIVATE_TEST_NODE_FILE = /dev/null;
 				AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE = /dev/null;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
@@ -3430,6 +3451,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		8812F0C632D41054300F8FB6 /* XCRemoteSwiftPackageReference "MBProgressHUD" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/jdg/MBProgressHUD.git";
+			requirement = {
+				kind = exactVersion;
+				version = 1.2.0;
+			};
+		};
 		F21D08B58E0563EB3E0D8CF0 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
@@ -3441,6 +3470,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		840EE145A52AC30D3E04AE74 /* MBProgressHUD */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 8812F0C632D41054300F8FB6 /* XCRemoteSwiftPackageReference "MBProgressHUD" */;
+			productName = MBProgressHUD;
+		};
 		236A78E8476AD80D95EA97AD /* FirebaseAnalyticsCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = F21D08B58E0563EB3E0D8CF0 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;

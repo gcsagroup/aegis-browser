@@ -604,3 +604,9 @@
 0604-fix-profile-avatar-promo-and-bump-build-348.patch
 0605-bump-desktop-build-349.patch
 0606-macos-sparkle-updater.patch
+0607-access-validate-shares-with-common-fixtures.patch
+0608-access-check-dev-config-before-staging.patch
+0609-access-isolate-xray-config-budget-regression.patch
+0610-access-check-all-shared-vless-profile-vectors.patch
+0611-access-verify-dev-share-cap.patch
+0612-access-reject-oversize-share-before-preview.patch

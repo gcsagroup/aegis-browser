@@ -3,7 +3,9 @@ from email.message import Message
 import importlib.util
 import io
 import http.client
+import hashlib
 import json
+import os
 from pathlib import Path
 import plistlib
 import runpy
@@ -25,6 +27,74 @@ QUOTA = json.dumps({'subscriptionInfoURL': 'https://example.invalid/sub/test?for
 
 
 class PrivateBetaTests(unittest.TestCase):
+    def approval(self, box, audience='internal'):
+        pins = {audience: hashlib.sha256(box).hexdigest()}
+        return patch.dict(os.environ, {'AEGIS_IOS_BETA_APPROVED_CATALOGUES': json.dumps(pins)})
+
+    def test_internal_beta_without_quota_keeps_the_test_route_and_skips_live_quota(self):
+        target = ('vless://550e8400-e29b-41d4-a716-446655440001@test.example:443?type=tcp'
+                  '&security=reality&flow=xtls-rprx-vision&sni=test.example&sid=abcd&pbk=' + 'A' * 43)
+        rows = [{'uri': target, 'source': 'downloads', 'quotaBytes': 999}]
+        prepared = json.loads(beta.prepare_internal(json.dumps({'routes': rows}).encode()))
+        self.assertEqual(prepared, {'routes': [{'uri': target}], 'quota': 'unknown'})
+        for invalid in (0, -1, '999', True):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                beta.prepare_internal(json.dumps({'routes': [dict(rows[0], quotaBytes=invalid)]}).encode())
+        other = {'uri': 'trojan://550e8400-e29b-41d4-a716-446655440002@test.example:443?sni=test.example',
+                 'quotaBytes': 7000}
+        prepared = json.loads(beta.prepare_internal(json.dumps({'routes': [*rows, other]}).encode()))
+        self.assertEqual(prepared['routes'], [{'uri': target}, other])
+        with self.assertRaises(ValueError):
+            beta.prepare_internal(json.dumps({'routes': rows, 'subscription': {}}).encode())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            out = root / 'stage'
+            out.mkdir(mode=0o700)
+            asset = root / 'internal-beta.sealed'
+            asset.write_bytes(beta.external_beta_nodes.UNKNOWN_QUOTA_HEADER + bytes(range(78)))
+            asset.chmod(0o600)
+            with patch.object(beta, 'private_input_root', return_value=root), patch.object(beta, 'require_live_authority') as live:
+                with self.approval(asset.read_bytes()):
+                    beta.stage_sealed(out, True)
+                live.assert_not_called()
+                self.assertEqual((out / 'quota-state').read_text(), 'unavailable')
+                self.assertEqual((out / 'nodes.sealed').read_bytes(), asset.read_bytes())
+                (out / 'nodes.sealed').unlink()
+                asset.write_bytes(beta.external_beta_nodes.INTERNAL_HEADER + bytes(range(78)))
+                live.side_effect = ValueError('account exhausted')
+                with self.approval(asset.read_bytes()), self.assertRaisesRegex(ValueError, 'account exhausted'):
+                    beta.stage_sealed(out, True)
+                self.assertFalse((out / 'nodes.sealed').exists())
+
+    def test_wrong_operator_digest_rejects_a_well_formed_envelope_in_both_audiences(self):
+        for internal, header in ((False, beta.external_beta_nodes.HEADER), (True, beta.external_beta_nodes.UNKNOWN_QUOTA_HEADER)):
+            raw = header + bytes(range(80))
+            audience = 'internal' if internal else 'external'
+            with self.approval(raw, audience):
+                beta.require_approved_catalogue(raw, internal)
+                with self.assertRaises(ValueError):
+                    beta.require_approved_catalogue(raw[:-1] + b'X', internal)
+                with self.assertRaises(ValueError):
+                    beta.require_approved_catalogue(raw, not internal)
+
+    def test_default_rotation_preserves_the_new_allowance_and_other_routes(self):
+        def vision(host, identity):
+            return ('vless://' + identity + '@' + host + ':443?type=tcp&security=reality'
+                    '&flow=xtls-rprx-vision&sni=' + host + '&sid=abcd&pbk=' + 'A' * 43)
+
+        old = {'uri': vision('old.example', '550e8400-e29b-41d4-a716-446655440000'), 'quotaBytes': 9000}
+        target = {'uri': vision('test.example', '550e8400-e29b-41d4-a716-446655440001'), 'quotaBytes': 7000}
+        other = {'uri': 'trojan://550e8400-e29b-41d4-a716-446655440002@test.example:443?sni=test.example'}
+        external = beta.external_beta_nodes
+        for replacement in (target, {'uri': target['uri']}):
+            rotated = external.rotate_test_default(json.dumps([old, other, replacement]).encode())
+            self.assertEqual(json.loads(rotated), [replacement, other])
+            self.assertEqual(external.rotate_test_default(rotated), rotated)
+        ambiguous = {'uri': target['uri'].replace('test.example', 'test.alternate.example')}
+        for rows in ([old, other], [old, target, ambiguous], [other, target]):
+            with self.assertRaises(ValueError):
+                external.rotate_test_default(json.dumps(rows).encode())
+
     def test_vmess_label_is_removed_for_every_scheme_case(self):
         settings = dict(add='node.example', port='443', net='ws', tls='tls',
                         id='550e8400-e29b-41d4-a716-446655440001', ps='private label')
@@ -46,57 +116,47 @@ class PrivateBetaTests(unittest.TestCase):
                 external.canonicalize(json.dumps([dict(rows[0], **{key: 'private'})]).encode())
         with io.BytesIO() as file, zipfile.ZipFile(file, 'w') as archive:
             root = 'Payload/Aegis.app/'
-            archive.writestr(root + external.RESOURCE, raw)
-            self.assertEqual(external.verify_archive(archive, root, True), raw)
+            sealed = external.HEADER + bytes(range(80))
+            archive.writestr(root + external.RESOURCE, sealed)
+            self.assertEqual(external.verify_archive(archive, root, True), sealed)
             with self.assertRaises(ValueError):
                 external.verify_archive(archive, root, False)
             archive.writestr(root + 'PlugIns/Share.appex/AegisPrivateTestSubscription.json', QUOTA)
             with self.assertRaises(ValueError):
                 external.verify_archive(archive, root, True)
+        with io.BytesIO() as file, zipfile.ZipFile(file, 'w') as archive:
+            archive.writestr(root + external.LEGACY_RESOURCE, raw)
+            for active in (False, True):
+                with self.assertRaises(ValueError):
+                    external.verify_archive(archive, root, active)
+        with self.assertRaises(ValueError):
+            external.envelope(raw)
 
-    def test_catalogue_requires_exact_first_node_and_one_copy_in_internal_beta(self):
-        anchor = ('vless://550e8400-e29b-41d4-a716-446655440000@first.example:443?'
-                  'security=reality&type=tcp&flow=xtls-rprx-vision&sni=first.example'
-                  '&sid=abcd&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+    def test_known_quota_binds_the_replacement_account_and_first_route(self):
+        anchor = ('vless://550e8400-e29b-41d4-a716-446655440000@test.example:443?'
+                  'security=reality&type=tcp&flow=xtls-rprx-vision&sni=test.example'
+                  '&sid=abcd&pbk=' + 'A' * 43)
         alternate = 'trojan://550e8400-e29b-41d4-a716-446655440001@second.example:443?sni=second.example'
         routes = [{'source': '3x-ui', 'uri': anchor}, {'source': 'downloads', 'uri': alternate}]
+        descriptor = dict(json.loads(QUOTA), nodeSHA256=hashlib.sha256(anchor.encode()).hexdigest())
+        record = dict(anchor=anchor, routes=routes, subscription=descriptor)
+        self.assertEqual(json.loads(beta.prepare_internal(json.dumps(record).encode())), record)
+        for change in (dict(routes=routes[::-1]), dict(routes=routes + routes), dict(subscription={}),
+                       dict(subscription=dict(descriptor, nodeSHA256='0' * 64)), dict(anchor=alternate)):
+            with self.assertRaises((KeyError, ValueError)):
+                beta.prepare_internal(json.dumps(dict(record, **change)).encode())
 
-        def environment(rows):
-            payload = json.dumps({'anchor': anchor, 'subscription': json.loads(QUOTA), 'routes': rows})
-            return {'AEGIS_IOS_BETA_CATALOGUE_BASE64': base64.b64encode(payload.encode()).decode()}
-
-        for invalid in (routes[::-1], routes + routes, [dict(routes[0], uri=anchor.replace('first.example', 'other.example'))]):
-            with tempfile.TemporaryDirectory() as temp, self.assertRaises(ValueError):
-                beta.stage(Path(temp), environment(invalid))
-
-        with tempfile.TemporaryDirectory() as temp:
-            directory = Path(temp)
-            beta.stage(directory, environment(routes))
-            self.assertEqual(json.loads((directory / 'catalogue.json').read_text()), routes)
-            ipa = directory / 'test.ipa'
-            for case in ('valid', 'missing', 'changed', 'extra'):
-                with zipfile.ZipFile(ipa, 'w') as archive:
-                    root = 'Payload/Aegis.app/'
-                    archive.writestr(root + 'Info.plist', plistlib.dumps({
-                        'AegisAccessReleaseChannel': 'beta', 'AegisReleaseProfile': 'beta', 'TFInternalTestingOnly': True}))
-                    archive.writestr(root + 'AegisPrivateTestNode.vless', (directory / 'expected-node').read_bytes())
-                    archive.writestr(root + 'AegisPrivateTestSubscription.json', (directory / 'expected-subscription').read_bytes())
-                    if case != 'missing':
-                        data = (directory / 'catalogue.json').read_bytes()
-                        archive.writestr(root + beta.catalogue.RESOURCE, data + b' ' if case == 'changed' else data)
-                    if case == 'extra':
-                        archive.writestr(root + 'PlugIns/Aegis.appex/' + beta.catalogue.RESOURCE, data)
-                with patch.object(beta, 'run_live_quota') as quota, self.subTest(case=case):
-                    if case == 'valid':
-                        beta.verify(directory, ipa)
-                        beta.verify_live_ipa(ipa, requires_catalogue=True)
-                        quota.assert_called_once()
-                    else:
-                        with self.assertRaises(ValueError):
-                            beta.verify(directory, ipa)
-                        with self.assertRaises(ValueError):
-                            beta.verify_live_ipa(ipa, requires_catalogue=True)
-                        quota.assert_not_called()
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.geturl.return_value = descriptor['subscriptionInfoURL'].partition('?')[0]
+        with patch.object(beta.urllib.request, 'build_opener') as opener:
+            opener.return_value.open.return_value = response
+            response.read.return_value = base64.b64encode(anchor.encode())
+            beta.verify_published_anchor(descriptor, anchor)
+            response.read.return_value = anchor.replace('test.example:443', 'other.example:443').encode()
+            with self.assertRaises(ValueError):
+                beta.verify_published_anchor(descriptor, anchor)
 
     def quota_response(self, value=None):
         response = MagicMock()
@@ -146,52 +206,48 @@ class PrivateBetaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             beta.NoRedirect().redirect_request(None, None, 302, '', {}, 'https://other.invalid/')
 
-    def environment(self):
-        return {'AEGIS_IOS_TEST_NODE_BASE64': base64.b64encode(NODE).decode(),
-                'AEGIS_IOS_TEST_SUBSCRIPTION_BASE64': base64.b64encode(QUOTA).decode()}
-
-    def test_exact_export_is_required_and_inputs_are_private(self):
+    def test_signed_archive_requires_exact_bytes_audience_and_quota_mode(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
-            beta.stage(directory, self.environment())
-            for path in directory.iterdir():
-                self.assertEqual(path.stat().st_mode & 0o077, 0)
-            for change in ('none', 'missing', 'different', 'release', 'external', 'missing-audience'):
-                ipa = directory / (change + '.ipa')
-                with zipfile.ZipFile(ipa, 'w') as archive:
-                    root = 'Payload/Aegis.app/'
-                    archive.writestr(root + 'Info.plist', plistlib.dumps({
-                        'AegisAccessReleaseChannel': 'beta',
-                        'AegisReleaseProfile': 'release' if change == 'release' else 'beta',
-                        **({} if change == 'missing-audience' else {'TFInternalTestingOnly': change != 'external'})}))
-                    archive.writestr(root + 'AegisPrivateTestNode.vless',
-                                     b'wrong' if change == 'different' else NODE)
-                    if change != 'missing':
-                        archive.writestr(root + 'AegisPrivateTestSubscription.json',
-                                         (directory / 'expected-subscription').read_bytes())
-                if change == 'none':
-                    with patch.object(beta, 'run_live_quota') as query:
-                        beta.verify(directory, ipa, live_quota=True)
-                        query.assert_called_once_with(json.loads((directory / 'expected-subscription').read_bytes()))
-                        query.reset_mock()
-                        beta.verify_live_ipa(ipa)
-                        query.assert_called_once_with(json.loads((directory / 'expected-subscription').read_bytes()))
-                else:
-                    with self.assertRaises((ValueError, KeyError)):
-                        beta.verify(directory, ipa)
-                    with patch.object(beta, 'run_live_quota') as query:
-                        with self.assertRaises((ValueError, KeyError)):
-                            beta.verify_live_ipa(ipa)
-                        query.assert_not_called()
+            box = beta.external_beta_nodes.INTERNAL_HEADER + bytes(range(78))
+            (directory / 'nodes.sealed').write_bytes(box)
+            for change in ('valid', 'missing', 'extra', 'different', 'release', 'external', 'missing-audience', 'wrong-mode'):
+                with self.subTest(change=change):
+                    ipa = directory / 'test.ipa'
+                    with zipfile.ZipFile(ipa, 'w') as archive:
+                        root = 'Payload/Aegis.app/'
+                        archive.writestr(root + 'Info.plist', plistlib.dumps({
+                            'AegisAccessReleaseChannel': 'beta', 'AegisReleaseProfile': 'release' if change == 'release' else 'beta',
+                            **({} if change == 'missing-audience' else {'TFInternalTestingOnly': change != 'external'})}))
+                        if change != 'missing':
+                            archive.writestr(root + beta.external_beta_nodes.INTERNAL_RESOURCE,
+                                             box + b'X' if change == 'different' else box)
+                        if change == 'extra':
+                            archive.writestr(root + 'PlugIns/Test.appex/' + beta.external_beta_nodes.INTERNAL_RESOURCE, box)
+                    with self.approval(box), patch.object(beta, 'require_live_authority') as check:
+                        if change == 'valid':
+                            beta.verify_sealed(ipa, directory, True, 'verified')
+                            check.assert_called_once_with(box)
+                        else:
+                            with self.assertRaises((ValueError, KeyError)):
+                                beta.verify_sealed(ipa, directory, True, 'unavailable' if change == 'wrong-mode' else 'verified')
+                            check.assert_not_called()
 
-    def test_missing_partial_malformed_and_invalid_quota_fail_before_build(self):
-        cases = [{}, {'AEGIS_IOS_TEST_NODE_BASE64': base64.b64encode(NODE).decode()},
-                 dict(self.environment(), AEGIS_IOS_TEST_NODE_BASE64='!invalid!'),
-                 dict(self.environment(), AEGIS_IOS_TEST_SUBSCRIPTION_BASE64=base64.b64encode(b'{}').decode()),
-                 dict(self.environment(), AEGIS_IOS_TEST_NODE_BASE64='A' * 11001)]
-        for environment in cases:
-            with tempfile.TemporaryDirectory() as temp, self.assertRaises((ValueError, KeyError)):
-                beta.stage(Path(temp), environment)
+    def test_missing_unencrypted_or_world_readable_input_fails_before_build(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            stage = root / 'stage'
+            stage.mkdir(mode=0o700)
+            asset = root / 'internal-beta.sealed'
+            with patch.object(beta, 'private_input_root', return_value=root):
+                for data, mode in [(None, 0o600), (NODE, 0o600),
+                                   (beta.external_beta_nodes.UNKNOWN_QUOTA_HEADER + bytes(80), 0o644)]:
+                    if data is not None:
+                        asset.write_bytes(data)
+                        asset.chmod(mode)
+                    with self.assertRaises((OSError, ValueError)):
+                        beta.stage_sealed(stage, True)
+                    self.assertEqual(list(stage.iterdir()), [])
 
     def test_http_protocol_failures_do_not_expose_private_values_in_cli_errors(self):
         helper = str(Path(beta.__file__))
@@ -276,10 +332,15 @@ class PrivateBetaTests(unittest.TestCase):
     def test_existing_input_is_not_overwritten(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
-            (directory / 'node.vless').write_bytes(b'preserve')
-            with self.assertRaises(FileExistsError):
-                beta.stage(directory, self.environment())
-            self.assertEqual((directory / 'node.vless').read_bytes(), b'preserve')
+            asset = directory / 'internal-beta.sealed'
+            asset.write_bytes(beta.external_beta_nodes.UNKNOWN_QUOTA_HEADER + bytes(range(78)))
+            asset.chmod(0o600)
+            (directory / 'nodes.sealed').write_bytes(b'preserve')
+            (directory / 'quota-state').write_text('verified')
+            with self.approval(asset.read_bytes()), patch.object(beta, 'private_input_root', return_value=directory), self.assertRaises(FileExistsError):
+                beta.stage_sealed(directory, True)
+            self.assertEqual((directory / 'nodes.sealed').read_bytes(), b'preserve')
+            self.assertEqual((directory / 'quota-state').read_text(), 'verified')
 
 
 if __name__ == '__main__':

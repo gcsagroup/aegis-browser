@@ -1,10 +1,20 @@
 """Prepare the connection-only node list for an externally distributed Beta."""
 import base64
 import json
+from urllib.parse import parse_qs, urlsplit
 
 from private_alpha_nodes import MAX_NODES, MAX_RESOURCE_BYTES, distinct_json_fields, validated_route
 
-RESOURCE = 'AegisExternalBetaNodes.json'
+RESOURCE = 'AegisExternalBetaNodes.sealed'
+INTERNAL_RESOURCE = 'AegisInternalBetaNodes.sealed'
+LEGACY_RESOURCE = 'AegisExternalBetaNodes.json'
+HEADER = b'Aegis iOS Beta distribution\x00v1\x00'
+INTERNAL_HEADER = b'Aegis iOS internal Beta distribution\x00v1\x00'
+UNKNOWN_QUOTA_HEADER = b'Aegis iOS internal Beta unknown quota\x00v1\x00'
+# 32-byte release ID, 12-byte AES-GCM nonce and 16-byte authentication tag.
+OVERHEAD = len(HEADER) + 32 + 12 + 16
+MAX_SEALED_BYTES = OVERHEAD + MAX_RESOURCE_BYTES
+MAX_INTERNAL_BYTES = 150_000 + max(len(INTERNAL_HEADER), len(UNKNOWN_QUOTA_HEADER)) + 60
 PRIVATE_RESOURCES = {'AegisPrivateTestNode.vless', 'AegisPrivateTestSubscription.json',
                      'AegisPrivateBetaTestNodes.json', 'AegisAlphaTestNodes.json'}
 
@@ -48,21 +58,56 @@ def canonicalize(raw):
     return json.dumps(nodes, separators=(',', ':'), ensure_ascii=False).encode()
 
 
-def verify_archive(archive, root, external):
+def rotate_test_default(raw):
+    """Replace the old default with the unique test-host VLESS TCP/REALITY Vision route."""
+    rows = json.loads(canonicalize(raw))
+
+    def vision_address(row):
+        components = urlsplit(row['uri'])
+        query = parse_qs(components.query)
+        if (components.scheme.lower() == 'vless' and query.get('type') == ['tcp']
+                and query.get('security') == ['reality'] and query.get('flow') == ['xtls-rprx-vision']):
+            return components.hostname
+        return None
+
+    if not vision_address(rows[0]):
+        raise ValueError('Unexpected default route protocol')
+    matches = [index for index, row in enumerate(rows)
+               if (vision_address(row) or '').startswith('test.')]
+    if len(matches) != 1:
+        raise ValueError('Expected exactly one matching test-host route')
+    index = matches[0]
+    if index:
+        # Keep the replacement's own allowance and the order of the remaining routes.
+        rows = [rows[index], *rows[1:index], *rows[index + 1:]]
+    return canonicalize(json.dumps(rows).encode())
+
+
+def envelope(data, internal=False):
+    header = (UNKNOWN_QUOTA_HEADER if data.startswith(UNKNOWN_QUOTA_HEADER) else INTERNAL_HEADER) if internal else HEADER
+    maximum = MAX_INTERNAL_BYTES if internal else MAX_SEALED_BYTES
+    if not len(header) + 60 < len(data) <= maximum or not data.startswith(header):
+        raise ValueError('Expected a sealed catalogue for this Beta audience')
+    return data
+
+
+def verify_archive(archive, root, external, *, internal=False):
     names = archive.namelist()
     def basename(member):
         return member.replace('\\', '/').rstrip('/').rsplit('/', 1)[-1].casefold()
 
-    found = [n for n in names if basename(n) == RESOURCE.casefold()]
-    if found != ([root + RESOURCE] if external else []):
-        raise ValueError('Unexpected external Beta node catalogue placement')
-    if external:
+    if any(basename(n) == LEGACY_RESOURCE.casefold() for n in names):
+        raise ValueError('Unencrypted external Beta catalogue in the archive')
+    if external and internal:
+        raise ValueError('Conflicting Beta audiences')
+    wanted = INTERNAL_RESOURCE if internal else RESOURCE
+    found = [n for n in names if basename(n) in (RESOURCE.casefold(), INTERNAL_RESOURCE.casefold())]
+    if found != ([root + wanted] if external or internal else []):
+        raise ValueError('Unexpected sealed Beta node catalogue placement')
+    if external or internal:
         forbidden = {name.casefold() for name in PRIVATE_RESOURCES}
         if any(basename(n) in forbidden for n in names):
-            raise ValueError('External Beta contains a private subscription or internal node resource')
-        if archive.getinfo(found[0]).file_size > MAX_RESOURCE_BYTES:
-            raise ValueError('External Beta node catalogue too large')
-        raw = archive.read(found[0])
-        if canonicalize(raw) != raw:
-            raise ValueError('External Beta node catalogue contains non-connection metadata')
-        return raw
+            raise ValueError('Beta archive contains a plaintext private resource')
+        if archive.getinfo(found[0]).file_size > (MAX_INTERNAL_BYTES if internal else MAX_SEALED_BYTES):
+            raise ValueError('Sealed Beta catalogue too large')
+        return envelope(archive.read(found[0]), internal)

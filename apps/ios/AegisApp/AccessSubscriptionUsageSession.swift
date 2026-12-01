@@ -215,6 +215,33 @@ final class AccessSubscriptionUsageSession: ObservableObject {
         guard ["dev", "alpha", "beta"].contains(channel ?? "") else {
             return .init(isSelected: false, configuration: nil)
         }
+        if channel == "beta" {
+            guard usesAlphaNodes, bundle.bundleIdentifier == "com.gcsa.aegis",
+                  bundle.object(forInfoDictionaryKey: "AegisReleaseProfile") as? String == "beta",
+                  bundle.object(forInfoDictionaryKey: "TFInternalTestingOnly") as? Bool == true,
+                  let url = bundle.url(forResource: "AegisInternalBetaNodes", withExtension: "sealed")
+            else { return .init(isSelected: false, configuration: nil) }
+            struct PrivateRecord: Decodable {
+                let anchor: String
+                let subscription: AccessSubscriptionConfiguration
+            }
+            do {
+                let bytes = try AccessExternalBetaEnvelope.resource(url)
+                if bytes.starts(with: AccessExternalBetaEnvelope.unknownQuotaHeader) {
+                    return .init(isSelected: false, configuration: nil)
+                }
+                let managed = UserDefaults.standard.dictionary(forKey: "com.apple.configuration.managed")
+                let clear = try AccessExternalBetaEnvelope.read(bytes, internalBeta: true, grant: managed?["AegisBetaDeviceGrant"] as? String)
+                let record = try JSONDecoder().decode(PrivateRecord.self, from: clear)
+                try record.subscription.validate(node: Data(record.anchor.utf8))
+                let anchor = try AccessLocalV2RayConfigLoader.parseSingleShareURI(record.anchor)
+                guard let first = alphaRoutes.first, first.isWireIdentical(to: .realityVision(anchor))
+                else { throw AccessSubscriptionQueryError.invalid }
+                return .init(isSelected: true, configuration: record.subscription, managesConnections: true,
+                             nodeUserID: anchor.userID, fetchAlphaNodes: AccessSubscriptionClient.alphaNodes,
+                             alphaRoutes: alphaRoutes, privateBetaAnchor: anchor)
+            } catch { return .init(isSelected: true, configuration: nil, managesConnections: true) }
+        }
         // A bundled list and its quota must use the same signed anchor, including on Dev.
         let anchor = usesAlphaNodes
             ? bundle.url(forResource: "AegisPrivateTestNode", withExtension: "vless")?.path
@@ -224,7 +251,6 @@ final class AccessSubscriptionUsageSession: ObservableObject {
         }
         let config: AccessSubscriptionConfiguration?
         var userID: String?
-        var privateBetaAnchor: AccessRealityVisionParameters?
         do {
             guard let resource = bundle.url(forResource: "AegisPrivateTestSubscription", withExtension: "json") else {
                 throw AccessSubscriptionQueryError.invalid
@@ -235,17 +261,11 @@ final class AccessSubscriptionUsageSession: ObservableObject {
             try decoded.validate(node: Data(contentsOf: URL(fileURLWithPath: path)))
             let parameters = try AccessLocalV2RayConfigLoader.load(path: path).parameters
             userID = parameters.userID
-            if usesAlphaNodes, channel == "beta", bundle.bundleIdentifier == "com.gcsa.aegis",
-               bundle.object(forInfoDictionaryKey: "AegisReleaseProfile") as? String == "beta",
-               bundle.object(forInfoDictionaryKey: "TFInternalTestingOnly") as? Bool == true,
-               bundle.url(forResource: "AegisPrivateBetaTestNodes", withExtension: "json") != nil {
-                privateBetaAnchor = parameters
-            }
             config = decoded
         } catch { config = nil }
         return .init(isSelected: true, configuration: config, managesConnections: true, nodeUserID: userID,
                      fetchAlphaNodes: usesAlphaNodes ? AccessSubscriptionClient.alphaNodes : nil,
-                     alphaRoutes: alphaRoutes, privateBetaAnchor: privateBetaAnchor)
+                     alphaRoutes: alphaRoutes)
     }
 
     /// No static-node fallback: the account's current allowance and subscription must both succeed.

@@ -62,10 +62,6 @@ on:
         required: false
       AEGIS_IOS_TEST_SUBSCRIPTION_BASE64:
         required: false
-      AEGIS_IOS_BETA_CATALOGUE_BASE64:
-        required: false
-      AEGIS_IOS_EXTERNAL_BETA_NODES_BASE64:
-        required: false
       AEGIS_ASC_KEY_ID:
         required: true
       AEGIS_ASC_ISSUER_ID:
@@ -340,6 +336,7 @@ jobs:
       RELEASE_STAGE: package
       RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
       AEGIS_IOS_BETA_TEST_NODE_ENABLED: ${{ needs.admission.outputs.private_beta }}
+      AEGIS_IOS_BETA_APPROVED_CATALOGUES: ${{ vars.AEGIS_IOS_BETA_APPROVED_CATALOGUES }}
       AEGIS_IOS_EXTERNAL_BETA: ${{ needs.admission.outputs.external_beta }}
       RELEASE_SIGNING_MODE: ${{ needs.admission.outputs.signing_mode }}
       RELEASE_PACKAGE_ENTRYPOINT: ${{ needs.admission.outputs.package_entrypoint }}
@@ -396,10 +393,6 @@ jobs:
         run: python3 scripts/release/hosted-signing.py setup
       - id: package
         env:
-          AEGIS_IOS_TEST_NODE_BASE64: ${{ needs.admission.outputs.profile == 'beta' && needs.admission.outputs.signing_mode == 'manual' && needs.admission.outputs.private_beta == 'true' && needs.admission.outputs.external_beta != 'true' && secrets.AEGIS_IOS_TEST_NODE_BASE64 || '' }}
-          AEGIS_IOS_TEST_SUBSCRIPTION_BASE64: ${{ needs.admission.outputs.profile == 'beta' && needs.admission.outputs.signing_mode == 'manual' && needs.admission.outputs.private_beta == 'true' && needs.admission.outputs.external_beta != 'true' && secrets.AEGIS_IOS_TEST_SUBSCRIPTION_BASE64 || '' }}
-          AEGIS_IOS_EXTERNAL_BETA_NODES_BASE64: ${{ needs.admission.outputs.external_beta == 'true' && secrets.AEGIS_IOS_EXTERNAL_BETA_NODES_BASE64 || '' }}
-          AEGIS_IOS_BETA_CATALOGUE_BASE64: ${{ needs.admission.outputs.profile == 'beta' && needs.admission.outputs.signing_mode == 'manual' && needs.admission.outputs.private_beta == 'true' && needs.admission.outputs.external_beta != 'true' && secrets.AEGIS_IOS_BETA_CATALOGUE_BASE64 || '' }}
           AEGIS_CLOUD_ARCHIVE_INPUT: ${{ needs.admission.outputs.signing_mode == 'cloud' && format('{0}/aegis-development-input', runner.temp) || '' }}
           AEGIS_CLOUD_ARCHIVE_MANIFEST_SHA256: ${{ needs.ios-archive.outputs.manifest_sha256 }}
           AEGIS_ASC_KEY_ID: ${{ needs.admission.outputs.signing_mode == 'cloud' && secrets.AEGIS_ASC_KEY_ID || '' }}
@@ -613,6 +606,7 @@ jobs:
       RELEASE_DESTINATION: testflight
       RELEASE_MANIFEST_SHA256: ${{ needs.ios-package.outputs.manifest_sha256 }}
       PACKAGE_RUN_ID: ${{ github.run_id }}
+      AEGIS_IOS_BETA_APPROVED_CATALOGUES: ${{ vars.AEGIS_IOS_BETA_APPROVED_CATALOGUES }}
       UPLOAD_RUN_ID: ${{ github.run_id }}
       SOURCE_ATTEMPT: ${{ github.run_attempt }}
       GH_TOKEN: ${{ github.token }}

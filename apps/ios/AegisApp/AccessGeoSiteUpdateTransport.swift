@@ -10,9 +10,15 @@ struct AccessGeoSiteUpdateTransport: Sendable {
         case notModified(etag: String?)
     }
 
+    enum Progress: Sendable, Equatable {
+        case checking
+        case downloading(received: Int, total: Int)
+        case verifying
+    }
+
     enum Failure: Error, Equatable {
         case invalidURL, redirect, response, encoding, length, digest, deadline
-        case status(Int), network(Int)
+        case status(Int), network(Int), range
     }
 
     typealias Authentication = @Sendable (URLAuthenticationChallenge)
@@ -51,10 +57,15 @@ struct AccessGeoSiteUpdateTransport: Sendable {
 #endif
 
     func load(etag: String?, highWater: AccessGeoSiteAdmission.Receipt?, now: Date,
-              includeOverseas: Bool = false,
+              includeOverseas: Bool = false, download: AccessGeoSiteDownload? = nil,
+              allowsReceipt: @escaping @Sendable (AccessGeoSiteAdmission.Receipt) -> Bool = { _ in true },
+              progress: @escaping @Sendable (Progress) -> Void = { _ in },
               onLateAdmission: @Sendable (AccessGeoSiteAdmission.Candidate) async -> Void = { _ in }) async throws -> Result {
         try await withThrowingTaskGroup(of: Result.self) { work in
-            work.addTask { try await loadRelease(etag: etag, highWater: highWater, now: now, includeOverseas: includeOverseas) }
+            work.addTask {
+                try await loadRelease(etag: etag, highWater: highWater, now: now, includeOverseas: includeOverseas,
+                                      download: download, allowsReceipt: allowsReceipt, progress: progress)
+            }
             work.addTask {
                 try await Task.sleep(for: budget)
                 throw Failure.deadline
@@ -76,17 +87,57 @@ struct AccessGeoSiteUpdateTransport: Sendable {
     }
 
     private func loadRelease(etag: String?, highWater: AccessGeoSiteAdmission.Receipt?, now: Date,
-                             includeOverseas: Bool) async throws -> Result {
-        let metadata = try await get(source.metadataURL, etag: etag, limit: AccessGeoSiteAdmission.maximumMetadataBytes)
-        if metadata.status == 304 { return .notModified(etag: metadata.etag) }
+                             includeOverseas: Bool, download: AccessGeoSiteDownload?,
+                             allowsReceipt: @Sendable (AccessGeoSiteAdmission.Receipt) -> Bool,
+                             progress: @escaping @Sendable (Progress) -> Void) async throws -> Result {
+        progress(.checking)
+        let saved = download?.checkpoint(now: now)
+        if saved == nil { try download?.discard() }
+        let metadata = try await get(source.metadataURL, etag: saved == nil ? etag : nil,
+                                     limit: AccessGeoSiteAdmission.maximumMetadataBytes)
+        if metadata.status == 304 {
+            guard saved == nil else { throw Failure.response }
+            return .notModified(etag: metadata.etag)
+        }
         let receipt = try AccessGeoSiteAdmission.metadata(source.canonicalMetadata(metadata.bytes), now: now, highWater: highWater)
+        guard allowsReceipt(receipt) else {
+            try download?.discard()
+            throw Failure.response
+        }
         let pair = try await get(source.requestAssetURL(receipt.checksumURL), asset: receipt.checksum,
                                  limit: AccessGeoSiteAdmission.maximumChecksumBytes)
-        let database = try await get(source.requestAssetURL(receipt.databaseURL), asset: receipt.database,
-                                     limit: AccessGeoSiteAdmission.maximumDatabaseBytes)
-        let candidate = try AccessGeoSiteAdmission.admit(receipt: receipt, database: database.bytes,
+        try AccessGeoSiteAdmission.validateChecksum(pair.bytes, receipt: receipt)
+        let database: Data
+        if let download {
+            let checkpoint = saved.flatMap { $0.receipt == receipt ? $0 : nil }
+            if checkpoint == nil { try download.discard() }
+            if checkpoint?.count != receipt.database.byteCount {
+                let file = FileTransfer(store: download, receipt: receipt, saved: checkpoint, now: now, progress: progress)
+                let url = source.requestAssetURL(receipt.databaseURL)
+                do {
+                    _ = try await get(url, asset: receipt.database, limit: receipt.database.byteCount, file: file)
+                } catch Failure.range where checkpoint != nil {
+                    try download.discard()
+                    _ = try await get(url, asset: receipt.database, limit: receipt.database.byteCount,
+                                      file: FileTransfer(store: download, receipt: receipt, saved: nil, now: now, progress: progress))
+                }
+            }
+            progress(.verifying)
+            database = try download.read(length: receipt.database.byteCount)
+        } else {
+            database = try await get(source.requestAssetURL(receipt.databaseURL), asset: receipt.database,
+                                     limit: AccessGeoSiteAdmission.maximumDatabaseBytes).bytes
+            progress(.verifying)
+        }
+        let candidate: AccessGeoSiteAdmission.Candidate
+        do {
+            candidate = try AccessGeoSiteAdmission.admit(receipt: receipt, database: database,
                                                          checksum: pair.bytes, now: now, highWater: highWater,
                                                          includeOverseas: includeOverseas, allowDomesticFallback: true)
+        } catch {
+            if !(error is CancellationError) { try download?.discard() }
+            throw error
+        }
         return .candidate(candidate, etag: Self.validETag(metadata.etag))
     }
 
@@ -111,13 +162,17 @@ struct AccessGeoSiteUpdateTransport: Sendable {
             && url.user == nil && url.password == nil && url.fragment == nil
     }
 
-    private static func request(_ url: URL, etag: String? = nil) -> URLRequest {
+    private static func request(_ url: URL, etag: String? = nil, file: FileTransfer? = nil) -> URLRequest {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         request.setValue("Aegis-GeoSite", forHTTPHeaderField: "User-Agent")
         if let etag = validETag(etag) { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        if let saved = file?.saved, let validator = saved.etag {
+            request.setValue("bytes=\(saved.count)-", forHTTPHeaderField: "Range")
+            request.setValue(validator, forHTTPHeaderField: "If-Range")
+        }
         return request
     }
 
@@ -128,7 +183,7 @@ struct AccessGeoSiteUpdateTransport: Sendable {
     }
 
     private func get(_ url: URL, etag: String? = nil, asset: AccessGeoSiteAdmission.Asset? = nil,
-                     limit: Int) async throws -> Response {
+                     limit: Int, file: FileTransfer? = nil) async throws -> Response {
         guard Self.isHTTPS(url) else { throw Failure.invalidURL }
         try Task.checkCancellation()
         let config = URLSessionConfiguration.ephemeral
@@ -142,21 +197,32 @@ struct AccessGeoSiteUpdateTransport: Sendable {
         config.timeoutIntervalForResource = 30
 
         let (stream, result) = AsyncThrowingStream<Response, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        let receiver = Receiver(url: url, asset: asset, limit: limit, source: source, result: result)
+        let receiver = Receiver(url: url, asset: asset, limit: limit, source: source, file: file, result: result)
         let session = URLSession(configuration: config, delegate: receiver, delegateQueue: nil)
-        let task = session.dataTask(with: Self.request(url, etag: etag))
+        let task = session.dataTask(with: Self.request(url, etag: etag, file: file))
         defer { session.invalidateAndCancel() }
-        return try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            task.resume()
-            for try await response in stream {
-                try Task.checkCancellation()
-                return response
-            }
+        // Wait for the delegate to finish flushing a partial file before
+        // releasing ownership to another update, even when the caller cancels.
+        let completion = Task.detached {
+            for try await response in stream { return response }
             throw CancellationError()
+        }
+        return try await withTaskCancellationHandler {
+            task.resume()
+            let response = try await completion.value
+            try Task.checkCancellation()
+            return response
         } onCancel: {
             task.cancel()
         }
+    }
+
+    private struct FileTransfer: Sendable {
+        let store: AccessGeoSiteDownload
+        let receipt: AccessGeoSiteAdmission.Receipt
+        let saved: AccessGeoSiteDownload.Checkpoint?
+        let now: Date
+        let progress: @Sendable (Progress) -> Void
     }
 
     /// Foundation delivers callbacks on the session's serial delegate queue.
@@ -166,6 +232,12 @@ struct AccessGeoSiteUpdateTransport: Sendable {
         private let limit: Int
         private let source: Source
         private let result: AsyncThrowingStream<Response, Error>.Continuation
+        private let file: FileTransfer?
+        private var writer: AccessGeoSiteDownload.Writer?
+        private var fileError: (any Error)?
+        private var lastProgress: ContinuousClock.Instant?
+        private var received = 0
+        private var offset = 0
         private var finalURL: URL
         private var failure: Failure?
         private var status: Int?
@@ -174,13 +246,14 @@ struct AccessGeoSiteUpdateTransport: Sendable {
         private var body = Data()
         private var sha = SHA256()
 
-        init(url: URL, asset: AccessGeoSiteAdmission.Asset?, limit: Int, source: Source,
+        init(url: URL, asset: AccessGeoSiteAdmission.Asset?, limit: Int, source: Source, file: FileTransfer?,
              result: AsyncThrowingStream<Response, Error>.Continuation) {
             initialURL = url
             finalURL = url
             self.asset = asset
             self.limit = min(limit, asset?.byteCount ?? limit)
             self.source = source
+            self.file = file
             self.result = result
         }
 
@@ -208,7 +281,7 @@ struct AccessGeoSiteUpdateTransport: Sendable {
                 return
             }
             finalURL = target
-            completionHandler(AccessGeoSiteUpdateTransport.request(target))
+            completionHandler(AccessGeoSiteUpdateTransport.request(target, file: file))
         }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
@@ -216,9 +289,27 @@ struct AccessGeoSiteUpdateTransport: Sendable {
             if let rejection = validate(response, task: dataTask) {
                 failure = failure ?? rejection
                 completionHandler(.cancel)
-            } else {
-                completionHandler(.allow)
+                return
             }
+            do {
+                if let file {
+                    writer = try file.store.writer(receipt: file.receipt, now: file.now, etag: etag,
+                                                   continuing: status == 206 ? file.saved : nil)
+                    reportFileProgress(force: true)
+                }
+                completionHandler(.allow)
+            } catch {
+                fileError = error
+                completionHandler(.cancel)
+            }
+        }
+
+        private func reportFileProgress(force: Bool = false) {
+            guard let file else { return }
+            let time = ContinuousClock.now
+            guard force || lastProgress.map({ $0.duration(to: time) >= .milliseconds(250) }) != false else { return }
+            lastProgress = time
+            file.progress(.downloading(received: offset + received, total: limit))
         }
 
         private func validate(_ response: URLResponse, task: URLSessionTask) -> Failure? {
@@ -227,16 +318,25 @@ struct AccessGeoSiteUpdateTransport: Sendable {
                   task.currentRequest?.url?.absoluteString == finalURL.absoluteString,
                   task.currentRequest?.httpMethod == "GET" else { return .response }
             let code = http.statusCode
-            guard code == 200 || (asset == nil && code == 304) else { return .status(code) }
-            guard http.value(forHTTPHeaderField: "Content-Range") == nil else { return .response }
             if let encoding = http.value(forHTTPHeaderField: "Content-Encoding"),
                encoding.caseInsensitiveCompare("identity") != .orderedSame { return .encoding }
+            let range = http.value(forHTTPHeaderField: "Content-Range")
+            if code == 206, let saved = file?.saved {
+                guard range == "bytes \(saved.count)-\(limit - 1)/\(limit)",
+                      http.value(forHTTPHeaderField: "ETag") == saved.etag,
+                      http.value(forHTTPHeaderField: "Content-Type")?.lowercased().hasPrefix("multipart/") != true
+                else { return .range }
+                offset = saved.count
+            } else {
+                if code == 416 && file?.saved != nil { return .range }
+                guard code == 200 || (asset == nil && code == 304) else { return .status(code) }
+                guard range == nil else { return .response }
+            }
             // CFNetwork removes transfer framing before delivering the body.
-            // Count the delivered bytes even when there is no Content-Length.
-            if code == 200, let rawLength = http.value(forHTTPHeaderField: "Content-Length") {
+            if code != 304, let rawLength = http.value(forHTTPHeaderField: "Content-Length") {
                 guard rawLength.utf8.allSatisfy({ (48...57).contains($0) }),
-                      let length = Int(rawLength), (1...limit).contains(length),
-                      asset.map({ $0.byteCount == length }) != false,
+                      let length = Int(rawLength), (1...(limit - offset)).contains(length),
+                      asset.map({ $0.byteCount - offset == length }) != false,
                       http.value(forHTTPHeaderField: "Transfer-Encoding") == nil else { return .length }
                 contentLength = length
             }
@@ -246,26 +346,46 @@ struct AccessGeoSiteUpdateTransport: Sendable {
         }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-            guard failure == nil, status == 200, data.count <= limit - body.count,
-                  contentLength.map({ data.count <= $0 - body.count }) != false else {
+            guard failure == nil, fileError == nil, status == 200 || status == 206,
+                  data.count <= limit - offset - received,
+                  contentLength.map({ data.count <= $0 - received }) != false else {
                 failure = failure ?? .length
                 dataTask.cancel()
                 return
             }
-            body.append(data)
-            if asset != nil { sha.update(data: data) }
+            do {
+                if let writer { try writer.append(data) }
+                else {
+                    body.append(data)
+                    if asset != nil { sha.update(data: data) }
+                }
+                received += data.count
+                reportFileProgress()
+            } catch {
+                fileError = error
+                dataTask.cancel()
+            }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
             do {
+                if let fileError { throw fileError }
                 if let failure { throw failure }
                 if let error {
                     let code = (error as NSError).code
                     if code == URLError.cannotDecodeRawData.rawValue { throw Failure.encoding }
+                    try writer?.checkpoint()
                     throw Failure.network(code)
                 }
                 guard let status else { throw Failure.response }
-                if status == 200 {
+                if let writer {
+                    guard offset + received == limit else {
+                        try writer.checkpoint()
+                        throw Failure.length
+                    }
+                    try writer.checkpoint(complete: true)
+                    reportFileProgress(force: true)
+                } else if status == 200 {
                     guard !body.isEmpty, contentLength.map({ $0 == body.count }) != false else { throw Failure.length }
                     if let asset {
                         guard body.count == asset.byteCount else { throw Failure.length }
@@ -275,11 +395,129 @@ struct AccessGeoSiteUpdateTransport: Sendable {
                 } else if !body.isEmpty {
                     throw Failure.length
                 }
+                writer = nil
                 result.yield(Response(status: status, bytes: body, etag: etag))
                 result.finish()
             } catch {
+                writer = nil
                 result.finish(throwing: error)
             }
+        }
+    }
+}
+
+/// The coordinator owns this directory for one update at a time. The receiver
+/// writes on its serial delegate queue and closes the file before releasing it.
+struct AccessGeoSiteDownload: Sendable {
+    struct Checkpoint: Codable, Sendable {
+        let version: Int
+        let owner: UUID
+        let receipt: AccessGeoSiteAdmission.Receipt
+        let etag: String?
+        let created: Date
+        var count: Int
+    }
+
+    let directory: URL
+    let owner: UUID
+
+    private var dataURL: URL { directory.appendingPathComponent("geosite.part") }
+    private var recordURL: URL { directory.appendingPathComponent("checkpoint.json") }
+
+    func checkpoint(now: Date) -> Checkpoint? {
+        guard let record = try? FileHandle(forReadingFrom: recordURL) else { return nil }
+        defer { try? record.close() }
+        guard let bytes = try? record.read(upToCount: 4097), bytes.count <= 4096,
+              let saved = try? JSONDecoder().decode(Checkpoint.self, from: bytes),
+              saved.version == 1, saved.owner == owner,
+              saved.created <= now, now.timeIntervalSince(saved.created) < 86_400,
+              (try? saved.receipt.expiry(at: now)) != nil,
+              (1...saved.receipt.database.byteCount).contains(saved.count),
+              saved.count == saved.receipt.database.byteCount || Self.strongETag(saved.etag) != nil,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: dataURL.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes[.size] as? NSNumber,
+              (saved.count...saved.receipt.database.byteCount).contains(size.intValue)
+        else { return nil }
+        return saved
+    }
+
+    func discard() throws {
+        try remove(recordURL)
+        try remove(dataURL)
+    }
+
+    private func remove(_ url: URL) throws {
+        do { try FileManager.default.removeItem(at: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {}
+    }
+
+    func read(length: Int) throws -> Data {
+        let file = try FileHandle(forReadingFrom: dataURL)
+        defer { try? file.close() }
+        var bytes = Data()
+        while bytes.count <= length, let chunk = try file.read(upToCount: min(length + 1 - bytes.count, 256 * 1024)),
+              !chunk.isEmpty {
+            bytes.append(chunk)
+        }
+        guard bytes.count == length else { throw AccessGeoSiteUpdateTransport.Failure.length }
+        return bytes
+    }
+
+    private static func strongETag(_ value: String?) -> String? {
+        guard let value = AccessGeoSiteUpdateTransport.validETag(value), !value.hasPrefix("W/") else { return nil }
+        return value
+    }
+
+    func writer(receipt: AccessGeoSiteAdmission.Receipt, now: Date, etag: String?,
+                continuing saved: Checkpoint?) throws -> Writer {
+        if let saved {
+            let handle = try FileHandle(forWritingTo: dataURL)
+            try handle.truncate(atOffset: UInt64(saved.count))
+            try handle.seek(toOffset: UInt64(saved.count))
+            return Writer(handle: handle, recordURL: recordURL, saved: saved)
+        }
+        // Remove the old checkpoint first so a crash cannot associate its
+        // offset with a replacement full response.
+        try discard()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data().write(to: dataURL, options: .atomic)
+        let handle = try FileHandle(forWritingTo: dataURL)
+        let checkpoint = Checkpoint(version: 1, owner: owner, receipt: receipt,
+                                    etag: Self.strongETag(etag), created: now, count: 0)
+        return Writer(handle: handle, recordURL: recordURL, saved: checkpoint)
+    }
+
+    final class Writer {
+        private let handle: FileHandle
+        private let recordURL: URL
+        private var saved: Checkpoint
+        private var count: Int
+
+        init(handle: FileHandle, recordURL: URL, saved: Checkpoint) {
+            self.handle = handle
+            self.recordURL = recordURL
+            self.saved = saved
+            count = saved.count
+        }
+
+        deinit { try? handle.close() }
+
+        func append(_ data: Data) throws {
+            try handle.write(contentsOf: data)
+            count += data.count
+            if count - saved.count >= 256 * 1024 { try checkpoint() }
+        }
+
+        func checkpoint(complete: Bool = false) throws {
+            guard count > saved.count,
+                  complete || (saved.etag != nil && count < saved.receipt.database.byteCount)
+            else { return }
+            try handle.synchronize()
+            var next = saved
+            next.count = count
+            try JSONEncoder().encode(next).write(to: recordURL, options: .atomic)
+            saved = next
         }
     }
 }

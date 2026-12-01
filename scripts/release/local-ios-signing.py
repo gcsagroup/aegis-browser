@@ -2,7 +2,7 @@
 import argparse
 import base64
 import ctypes
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import importlib.util
 import json
@@ -147,8 +147,9 @@ def signing_keychain(fingerprint):
 
 
 @contextmanager
-def activated_keychain_from_fd(path, descriptor, *, maximum_file_bytes=1024):
-    """Keep success unlocked; restore a changed lock state if activation/body fails."""
+def activated_keychain_from_fd(path, descriptor, *, maximum_file_bytes=1024, lock_on_exit=False,
+                               cleanup_context=nullcontext):
+    """Restore a changed lock state on failure, or on every verification exit."""
     password = bytearray(maximum_file_bytes + 1)
     security = core = None
     reference = ctypes.c_void_p()
@@ -192,15 +193,20 @@ def activated_keychain_from_fd(path, descriptor, *, maximum_file_bytes=1024):
             raise ValueError('Signing keychain remains locked')
         password[:] = b'\0' * len(password)
         yield initially_unlocked
-    except BaseException as error:
-        if restore_lock and reference.value and security is not None:
-            if security.SecKeychainLock(reference):
-                raise ValueError('Signing keychain lock restoration failed; retain state for reconciliation') from error
-        raise
+        if not lock_on_exit:
+            restore_lock = False
     finally:
-        password[:] = b'\0' * len(password)
-        if reference.value and core is not None:
-            core.CFRelease(reference)
+        with cleanup_context():
+            try:
+                if restore_lock and reference.value and security is not None:
+                    if security.SecKeychainLock(reference):
+                        raise ValueError('Signing-keychain lock restoration failed; retain state for reconciliation')
+                    if lock_on_exit and (security.SecKeychainGetStatus(reference, ctypes.byref(status)) or status.value & 1):
+                        raise ValueError('Signing keychain remains unlocked after verification')
+            finally:
+                password[:] = bytes(len(password))
+                if reference.value and core is not None:
+                    core.CFRelease(reference)
 
 
 def unlock_keychain(path, password_file):

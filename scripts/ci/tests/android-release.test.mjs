@@ -48,7 +48,7 @@ test('Android delivery runs on canonical main and records the sealed package bef
     'codex/android-delivery-modes',
     'codex/android-github-public-release-20261119',
   ]);
-  assert(simple.jobs.contracts.if.includes("github.event_name == 'push'"));
+  assert.equal(simple.jobs.contracts.if, "${{ github.repository == 'gcsagroup/aegis-browser' && github.event_name == 'push' }}");
   assert(full.jobs.delivery.if.includes("github.ref == 'refs/heads/main'"));
   assert(full.jobs.delivery.if.includes("github.repository == 'gcsagroup/aegis-browser'"));
   assert(simple.on.workflow_dispatch.inputs.operation.options.includes('发布核对 / Release Wait'));
