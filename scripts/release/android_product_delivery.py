@@ -69,13 +69,17 @@ class Records:
             raise ValueError('Legacy Android delivery records require reconciliation before allocation')
 
     def path(self, kind, key):
-        if kind not in {'package', 'upload-start', 'upload-result'} or not re.fullmatch(r'[0-9a-f]{64}', key):
+        if kind not in {'vm-handoff', 'package', 'upload-start', 'upload-result'} or not re.fullmatch(r'[0-9a-f]{64}', key):
             raise ValueError('Invalid Android delivery record path')
         return RECORD_REFS + kind + '/' + key
 
     def require_newer_package_build(self, version, build):
         code = require_version_code(version, build)
-        prefix = RECORD_REFS + 'package/'
+        for kind in ('package', 'vm-handoff'):
+            self._require_newer_than(kind, code)
+
+    def _require_newer_than(self, kind, code):
+        prefix = RECORD_REFS + kind + '/'
         refs = self.api.request('git/matching-refs/' + prefix)
         if not isinstance(refs, list):
             raise ValueError('Android package allocations are unavailable')
@@ -84,7 +88,7 @@ class Records:
             if not isinstance(ref, str) or not ref.startswith('refs/' + prefix):
                 raise ValueError('Invalid Android package allocation ref')
             key = ref.removeprefix('refs/' + prefix)
-            payload = self.read('package', key)
+            payload = self.read(kind, key)
             if payload is None or key != allocation(self.application, payload['version'], payload['build']):
                 raise ValueError('Android package allocation could not be verified')
             if code <= require_version_code(payload['version'], payload['build']):

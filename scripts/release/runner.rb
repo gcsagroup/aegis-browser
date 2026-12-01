@@ -22,6 +22,14 @@ labels << "aegis-android-host-#{name}"
 puts "runner=#{labels.to_json}"
 puts "runner_name=#{name}"
 
+if ENV['ANDROID_SIGNING_ROUTE'] == 'operator-vm'
+  abort 'Operator VM requires a pinned source' unless ENV.fetch('ANDROID_PACKAGE_SOURCE_SHA', '').match?(/\A[0-9a-f]{40}\z/)
+  abort 'Invalid VM handoff mount' unless ENV.fetch('AEGIS_ANDROID_HANDOFF_ROOT', '').match?(%r{\A/Volumes/CI/[a-zA-Z0-9_-]+\z})
+  # Keep the skipped Actions signing jobs' runs-on expression valid.
+  puts "signer=#{['ubuntu-24.04'].to_json}"
+  exit
+end
+
 signer = ENV.fetch('AEGIS_ANDROID_SIGNER_RUNNER_NAME', '')
 signer_group = ENV.fetch('AEGIS_ANDROID_SIGNER_RUNNER_GROUP', '')
 if signer.empty?
