@@ -50,6 +50,7 @@ jobs:
       runner_name: ${{ steps.runner.outputs.runner_name }}
       signer: ${{ steps.runner.outputs.signer }}
       signer_name: ${{ steps.runner.outputs.signer_name }}
+      signer_group: ${{ steps.runner.outputs.signer_group }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -92,6 +93,7 @@ jobs:
           AEGIS_ANDROID_EXPERIMENTAL_ARM64: ${{ vars.AEGIS_ANDROID_EXPERIMENTAL_ARM64 }}
           AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ vars.AEGIS_ANDROID_RELEASE_RUNNER_NAME }}
           AEGIS_ANDROID_SIGNER_RUNNER_NAME: ${{ vars.AEGIS_ANDROID_SIGNER_RUNNER_NAME }}
+          AEGIS_ANDROID_SIGNER_RUNNER_GROUP: ${{ vars.AEGIS_ANDROID_SIGNER_RUNNER_GROUP }}
           AEGIS_ANDROID_HANDOFF_ROOT: ${{ vars.AEGIS_ANDROID_HANDOFF_ROOT }}
           AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256: ${{ vars.AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256 }}
         run: ruby scripts/release/runner.rb >> "$GITHUB_OUTPUT"
@@ -143,6 +145,7 @@ jobs:
       AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
       AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ needs.admission.outputs.runner_name }}
       AEGIS_ANDROID_SIGNER_RUNNER_NAME: ${{ needs.admission.outputs.signer_name }}
+      AEGIS_ANDROID_SIGNER_RUNNER_GROUP: ${{ needs.admission.outputs.signer_group }}
       AEGIS_ANDROID_HANDOFF_ROOT: ${{ needs.admission.outputs.signer_name != '' && vars.AEGIS_ANDROID_HANDOFF_ROOT || '' }}
       AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256: ${{ vars.AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256 }}
       RELEASE_DESTINATION: ${{ fromJSON(needs.admission.outputs.plan).destination }}
@@ -161,7 +164,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Verify the dedicated signing account before accessing key passwords
+      - name: Verify the dedicated signing VM and handoff before accessing key passwords
         if: ${{ needs.admission.outputs.signer_name != '' }}
         env:
           AEGIS_ANDROID_KEYSTORE: ${{ vars.AEGIS_ANDROID_KEYSTORE }}
@@ -196,6 +199,7 @@ jobs:
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
       AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
       AEGIS_ANDROID_SIGNER_RUNNER_NAME: ${{ needs.admission.outputs.signer_name }}
+      AEGIS_ANDROID_SIGNER_RUNNER_GROUP: ${{ needs.admission.outputs.signer_group }}
       AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256: ${{ vars.AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256 }}
       RELEASE_DESTINATION: ${{ fromJSON(needs.admission.outputs.plan).destination }}
       RELEASE_TAG: ${{ fromJSON(needs.admission.outputs.plan).tag }}

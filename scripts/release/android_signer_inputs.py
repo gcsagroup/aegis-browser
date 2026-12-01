@@ -1,13 +1,15 @@
 """Inputs shared between the Linux Android builder and the private CI signer."""
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import stat
+import subprocess
 import sys
 
-SIGNER_USER = 'aegis-android-sign'
-SIGNER_HOME = Path('/Users') / SIGNER_USER
+SIGNER_USER = 'quinn'
+SIGNER_HOME = Path('/home') / SIGNER_USER
 
 
 def require(condition, message):
@@ -31,6 +33,17 @@ def create_spool(run_id):
     inherited = directory.stat().st_mode & stat.S_ISGID
     directory.chmod(0o750 | inherited)
     return directory
+
+
+def require_handoff_mount(root, *, readonly):
+    result = subprocess.run(['/usr/bin/findmnt', '--mountpoint', str(root), '--noheadings', '--raw',
+                             '--output', 'FSTYPE,VFS-OPTIONS'], text=True, capture_output=True, timeout=10)
+    fields = result.stdout.split()
+    required = {'ro', 'nodev', 'nosuid', 'noexec'} if readonly else {'rw'}
+    access = 'read-only' if readonly else 'writable'
+    require(result.returncode == 0 and len(fields) == 2 and fields[0] == 'virtiofs'
+            and required.issubset(fields[1].split(',')),
+            f'Android handoff requires a dedicated {access} virtiofs mount')
 
 
 def copy_spooled_file(directory, name, destination, limit):
@@ -58,29 +71,33 @@ def copy_spooled_file(directory, name, destination, limit):
 
 
 def private_home(workspace):
+    import grp
     import pwd
 
+    require(sys.platform == 'linux' and platform.machine() == 'aarch64',
+            'Android signing requires the admitted Linux ARM64 VM')
     uid = os.geteuid()
     account = pwd.getpwuid(uid)
     home = SIGNER_HOME
+    workspace = workspace.resolve(strict=True)
     require(uid != 0 and account.pw_name == SIGNER_USER and Path(account.pw_dir) == home
-            and home.resolve(strict=True) == home
-            and workspace.resolve(strict=True).is_relative_to(home),
+            and Path.home() == home and home.resolve(strict=True) == home and workspace.is_relative_to(home),
             'Android signing requires the admitted private CI account and workspace')
-    mode = home.stat()
-    require(mode.st_uid == uid and mode.st_mode & 0o077 == 0,
-            'Android signer account directory must be private and separate from the shared handoff')
-    if sys.platform == 'darwin':
-        import grp
-
-        require(grp.getgrnam('admin').gr_gid not in os.getgroups(),
-                'Android signer must use a standard macOS account')
+    details = home.stat()
+    require(stat.S_ISDIR(details.st_mode) and details.st_uid == uid and details.st_mode & 0o077 == 0
+            and details.st_dev == Path('/').stat().st_dev == workspace.stat().st_dev,
+            'Android signer account and workspace must be private on the VM root filesystem')
+    groups = {os.getegid(), *os.getgroups()}
+    elevated = {'root', 'sudo', 'wheel', 'disk', 'docker', 'lxd', 'incus', 'libvirt'}
+    require(not any(group.gr_name in elevated and group.gr_gid in groups for group in grp.getgrall()),
+            'Android signer must use a non-privileged VM account')
     for name in ('python3', 'node', 'java', 'jarsigner', 'gh'):
         executable = shutil.which(name)
         require(executable is not None, 'Android signer tools are incomplete')
         path = Path(executable).resolve(strict=True)
-        require(path.is_relative_to(home) or path.is_relative_to('/usr/bin'),
-                'Android signer tools must come from its private account or the system')
+        require((path.is_relative_to(home) or path.is_relative_to('/usr/bin') or path.is_relative_to('/usr/lib/jvm'))
+                and path.stat().st_dev == details.st_dev,
+                'Android signer tools must come from the guest root filesystem')
     return home
 
 
@@ -91,6 +108,7 @@ def private_file(home, path, *, secret=False):
     details = path.stat()
     forbidden_mode = 0o077 if secret else 0o022
     require(stat.S_ISREG(details.st_mode) and details.st_uid == os.geteuid() and details.st_nlink == 1
+            and details.st_dev == home.stat().st_dev
             and details.st_mode & forbidden_mode == 0 and details.st_size > 0,
             'Android signer asset ownership or permissions are invalid')
     return path

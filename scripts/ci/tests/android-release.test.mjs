@@ -108,6 +108,9 @@ test('long Android compilation passes the bundle receipt without signing credent
   assert.equal(signer['runs-on'], '${{ fromJSON(needs.admission.outputs.signer) }}');
   assert.equal(jobs.record['runs-on'], signer['runs-on']);
   assert.equal(jobs.admission.outputs.runner_name, '${{ steps.runner.outputs.runner_name }}');
+  assert.equal(jobs.admission.outputs.signer_group, '${{ steps.runner.outputs.signer_group }}');
+  assert.equal(signer.env.AEGIS_ANDROID_SIGNER_RUNNER_GROUP, '${{ needs.admission.outputs.signer_group }}');
+  assert.equal(jobs.record.env.AEGIS_ANDROID_SIGNER_RUNNER_GROUP, signer.env.AEGIS_ANDROID_SIGNER_RUNNER_GROUP);
   assert.equal(compiler.env.AEGIS_ANDROID_RELEASE_RUNNER_NAME, '${{ needs.admission.outputs.runner_name }}');
   assert.equal(signer.env.AEGIS_ANDROID_RELEASE_RUNNER_NAME, compiler.env.AEGIS_ANDROID_RELEASE_RUNNER_NAME);
   assert.equal(compiler.outputs.handoff, '${{ steps.build.outputs.handoff }}');
@@ -251,9 +254,10 @@ test('a pinned Package continues after a protected main fast-forward', async () 
 test('runner selection requires a dedicated host and explicit ARM64 enablement', () => {
   const base = {...process.env, ANDROID_RUNNERS_READY: 'true', AEGIS_ANDROID_RUNNER_ARCH: 'x64',
     AEGIS_ANDROID_EXPERIMENTAL_ARM64: '', AEGIS_ANDROID_RELEASE_RUNNER_NAME: 'android-builder-01',
-    AEGIS_ANDROID_SIGNER_RUNNER_NAME: '', ANDROID_PACKAGE_SOURCE_SHA: ''};
+    AEGIS_ANDROID_SIGNER_RUNNER_NAME: '', AEGIS_ANDROID_SIGNER_RUNNER_GROUP: '', ANDROID_PACKAGE_SOURCE_SHA: ''};
   const ready = execFileSync('ruby', ['scripts/release/runner.rb'], {env: base, encoding: 'utf8'});
   assert.match(ready, /^runner=\["self-hosted","Linux","X64","aegis-android-linux-x64","aegis-android-host-android-builder-01"\]\nrunner_name=android-builder-01\n/u);
+  assert.match(ready, /signer=\["self-hosted","Linux","X64","aegis-android-linux-x64","aegis-android-host-android-builder-01"\]\nsigner_name=\nsigner_group=\n/u);
   for (const name of ['', 'android builder', 'builder\nrunner_name=other']) {
     assert.throws(() => execFileSync('ruby', ['scripts/release/runner.rb'], {
       env: {...base, AEGIS_ANDROID_RELEASE_RUNNER_NAME: name}, stdio: 'pipe',
@@ -263,10 +267,17 @@ test('runner selection requires a dedicated host and explicit ARM64 enablement',
   const arm = execFileSync('ruby', ['scripts/release/runner.rb'], {env: {...base, AEGIS_ANDROID_RUNNER_ARCH: 'arm64', AEGIS_ANDROID_EXPERIMENTAL_ARM64: 'true'}, encoding: 'utf8'});
   assert.match(arm, /^runner=\["self-hosted","Linux","ARM64","aegis-android-linux-arm64","aegis-android-host-android-builder-01"\]\nrunner_name=android-builder-01\n/u);
   const isolated = {...base, ANDROID_PACKAGE_SOURCE_SHA: sha, AEGIS_ANDROID_SIGNER_RUNNER_NAME: 'android-signer',
+    AEGIS_ANDROID_SIGNER_RUNNER_GROUP: 'android-signing',
     AEGIS_ANDROID_HANDOFF_ROOT: '/Volumes/CI/aegis-android-sign-handoff', AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256: 'd'.repeat(64)};
   const signer = execFileSync('ruby', ['scripts/release/runner.rb'], {env: isolated, encoding: 'utf8'});
-  assert.match(signer, /signer=\["self-hosted","macOS","ARM64","aegis-android-signer","aegis-android-signer-host-android-signer"\]\nsigner_name=android-signer\n/u);
+  const selection = Object.fromEntries(signer.trimEnd().split('\n').map(line => line.split('=')));
+  assert.deepEqual(JSON.parse(selection.signer), {group: 'android-signing',
+    labels: ['self-hosted', 'Linux', 'ARM64', 'aegis-android-signer', 'aegis-android-signer-host-android-signer']});
+  assert.equal(selection.signer_name, 'android-signer');
+  assert.equal(selection.signer_group, 'android-signing');
   for (const rejected of [{AEGIS_ANDROID_SIGNER_RUNNER_NAME: ''}, {AEGIS_ANDROID_SIGNER_RUNNER_NAME: 'android-builder-01'},
+    {AEGIS_ANDROID_SIGNER_RUNNER_GROUP: ''}, {AEGIS_ANDROID_SIGNER_RUNNER_GROUP: 'Default'},
+    {AEGIS_ANDROID_SIGNER_RUNNER_GROUP: 'android\nsigner_group=default'},
     {AEGIS_ANDROID_HANDOFF_ROOT: '/Users/quinn/transfer'}, {AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256: ''}]) {
     assert.throws(() => execFileSync('ruby', ['scripts/release/runner.rb'], {env: {...isolated, ...rejected}, stdio: 'pipe'}));
   }

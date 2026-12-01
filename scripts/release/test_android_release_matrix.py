@@ -773,28 +773,37 @@ class DeliveryCommandMatrix(unittest.TestCase):
                 spool.mkdir()
                 get_jobs.return_value = [
                     {**jobs[0], 'run_id': 44, 'runner_name': 'fixture-runner'},
-                    {**jobs[1], 'run_id': 44, 'runner_name': 'fixture-signer', 'runner_id': 38},
+                    {**jobs[1], 'run_id': 44, 'runner_name': 'fixture-signer', 'runner_id': 38,
+                     'runner_group_name': 'fixture-signing', 'runner_group_id': 49},
                 ]
                 with (mock.patch.dict('os.environ', {'GITHUB_RUN_ID': '44', 'AEGIS_ANDROID_HANDOFF_ROOT': str(spool)}),
                       mock.patch.object(delivery, 'ROOT', isolated_root),
                       mock.patch.object(delivery, 'signer_assets', return_value=(root, root / 'bundletool.jar')),
-                      mock.patch.object(delivery.signer_inputs, 'private_file', return_value=key)):
+                      mock.patch.object(delivery.signer_inputs, 'private_file', return_value=key),
+                      mock.patch.object(delivery.signer_inputs, 'require_handoff_mount') as require_mount):
                     handoff = delivery.compile_bundle(alpha)
+                    require_mount.assert_called_once_with(spool, readonly=False)
                     transfer = spool / '44-1/unsigned.aab'
                     compiled = transfer.read_bytes()
                     with mock.patch.dict('os.environ', {**signing_env, 'CHROMIUM_ROOT': '/unmounted/linux',
                                                        'RUNNER_NAME': 'fixture-signer',
-                                                       'AEGIS_ANDROID_SIGNER_RUNNER_NAME': 'fixture-signer'}):
+                                                       'AEGIS_ANDROID_SIGNER_RUNNER_NAME': 'fixture-signer',
+                                                       'AEGIS_ANDROID_SIGNER_RUNNER_GROUP': 'fixture-signing'}):
                         get_jobs.return_value[1]['runner_id'] = 37
                         with self.assertRaisesRegex(ValueError, 'separate admitted runners'):
                             delivery.sign_and_seal(alpha, handoff)
                         get_jobs.return_value[1]['runner_id'] = 38
+                        get_jobs.return_value[1]['runner_group_name'] = 'Default'
+                        with self.assertRaisesRegex(ValueError, 'admitted signing VM and runner group'):
+                            delivery.sign_and_seal(alpha, handoff)
+                        get_jobs.return_value[1]['runner_group_name'] = 'fixture-signing'
                         transfer.write_bytes(b'unexpected')
                         with self.assertRaisesRegex(ValueError, 'asset digest mismatch'):
                             delivery.sign_and_seal(alpha, handoff)
                         transfer.write_bytes(compiled)
                         self.assertEqual(commands[-1][0], 'bash')
                         sealed = delivery.sign_and_seal(alpha, handoff)
+                        require_mount.assert_called_with(spool, readonly=True)
                     self.assertEqual(sealed['origin']['sourceTree'], TREE)
                     manifest = json.loads((isolated_root / '.artifacts/android-delivery/unpacked/android-manifest.json').read_bytes())
                     self.assertEqual(manifest['details']['build'], {'builderRunnerId': 37, 'signerRunnerId': 38,
