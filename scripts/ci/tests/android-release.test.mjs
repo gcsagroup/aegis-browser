@@ -64,10 +64,19 @@ test('Android delivery runs on canonical main and records the sealed package bef
   const importStep = backend.jobs.store.steps.findIndex(step => step.run === 'python3 scripts/release/android-delivery.py import');
   const playStep = backend.jobs.store.steps.findIndex(step => step.env?.AEGIS_PLAY_JSON_KEY_DATA);
   assert(importStep >= 0 && playStep > importStep);
-  assert.equal(backend.jobs.package.steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).with.name,
-    'android-package-${{ github.run_id }}-${{ github.run_attempt }}');
-  assert(backend.jobs.package.steps.some(step => step.run === 'python3 scripts/release/android-delivery.py record-package'));
-  assert.deepEqual(backend.jobs.store.needs, ['admission', 'package']);
+  const upload = backend.jobs.package.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  assert.equal(upload.with.name, 'android-package-${{ github.run_id }}-${{ github.run_attempt }}');
+  assert.equal(upload.with.path, '.artifacts/android-delivery/package.zip');
+  assert.equal(upload.with['include-hidden-files'], true);
+  assert.equal(backend.jobs.package.outputs.artifact_id, '${{ steps.seal.outputs.artifact-id }}');
+  assert.equal(backend.jobs.package.outputs.artifact_digest, '${{ steps.seal.outputs.artifact-digest }}');
+  const record = backend.jobs.record.steps.find(step => step.run === 'python3 scripts/release/android-delivery.py record-package');
+  assert.equal(record.env.AEGIS_ANDROID_PACKAGE_ARTIFACT_ID, '${{ needs.package.outputs.artifact_id }}');
+  assert.equal(record.env.AEGIS_ANDROID_PACKAGE_ARTIFACT_DIGEST, '${{ needs.package.outputs.artifact_digest }}');
+  assert(!backend.jobs.package.steps.some(step => step.run?.includes('record-package')));
+  assert.deepEqual(backend.jobs.record.needs, ['admission', 'package']);
+  assert(backend.jobs.record.if.includes("needs.package.result == 'success'"));
+  assert.deepEqual(backend.jobs.store.needs, ['admission', 'record']);
   assert(backend.jobs.store.if.includes('package-upload'));
   assert(backend.jobs.query.if.includes('status-release-wait'));
   assert(backend.jobs.query.env.RELEASE_QUERY_MODE.includes('release-wait'));
@@ -90,7 +99,9 @@ test('long Android compilation passes only its local bundle receipt to the signi
   assert(compiler['timeout-minutes'] > 1440);
   assert(signer['timeout-minutes'] <= 60);
   assert.equal(compiler.env.GH_TOKEN, '');
-  assert.equal(compiler.environment, 'aegis-release-android');
+  assert.equal(compiler.environment, undefined);
+  assert.equal(signer.environment, 'aegis-release-android');
+  assert.deepEqual(signer.permissions, {contents: 'read', actions: 'read'});
   assert(!JSON.stringify(compiler).includes('secrets.'));
   assert(!compiler.steps.some(step => step.uses?.startsWith('actions/upload-artifact@')));
   assert.equal(compiler['runs-on'], signer['runs-on']);
@@ -109,22 +120,25 @@ test('long Android compilation passes only its local bundle receipt to the signi
   assert.equal(sign.env.AEGIS_ANDROID_KEY_PASSWORD, '${{ secrets.AEGIS_ANDROID_KEY_PASSWORD }}');
 });
 
-test('producer retirement reports failure without blocking the sealed package', () => {
+test('producer retirement follows independent registration and reports failure', () => {
   const {jobs} = parse(readFileSync('.github/workflows/android-delivery-backend.yml', 'utf8'));
-  const producer = jobs.package;
-  const upload = producer.steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'));
-  const record = producer.steps.findIndex(step => step.run === 'python3 scripts/release/android-delivery.py record-package');
-  const retire = producer.steps.findIndex(step => step.run?.includes('android-delivery.py retire-producer-output'));
-  assert(upload >= 0 && record > upload && retire > record);
-  const retirement = producer.steps[retire];
+  const registrar = jobs.record;
+  assert.equal(registrar.environment, undefined);
+  assert(!JSON.stringify(registrar).includes('secrets.'));
+  assert(!JSON.stringify(registrar).includes('AEGIS_ANDROID_KEYSTORE'));
+  assert.deepEqual(registrar.permissions, {contents: 'write', actions: 'read'});
+  const record = registrar.steps.findIndex(step => step.run === 'python3 scripts/release/android-delivery.py record-package');
+  const retire = registrar.steps.findIndex(step => step.run?.includes('android-delivery.py retire-producer-output'));
+  assert(record >= 0 && retire > record);
+  const retirement = registrar.steps[retire];
   assert.match(retirement.name, /Retire/u);
   assert.equal(retirement.if, undefined);
   assert.equal(retirement.env.CHROMIUM_ROOT, '${{ vars.AEGIS_CHROMIUM_ROOT }}');
-  assert.equal(producer['continue-on-error'], undefined);
-  assert.deepEqual(producer.steps.filter(step => step['continue-on-error'] !== undefined), [retirement]);
+  assert.equal(registrar['continue-on-error'], undefined);
+  assert.deepEqual(registrar.steps.filter(step => step['continue-on-error'] !== undefined), [retirement]);
   assert.equal(retirement['continue-on-error'], true);
-  assert(jobs.draft.if.includes("needs.package.result == 'success'"));
-  assert(jobs.store.if.includes("operation != 'package-upload' || needs.package.result == 'success'"));
+  assert(jobs.draft.if.includes("needs.record.result == 'success'"));
+  assert(jobs.store.if.includes("operation != 'package-upload' || needs.record.result == 'success'"));
 
   for (const status of [0, 1]) {
     const result = spawnSync('bash', ['-e', '-c', `python3() { return ${status}; }\n${retirement.run}`],
@@ -206,6 +220,10 @@ test('a pinned Package continues after a protected main fast-forward', async () 
     AEGIS_ANDROID_PACKAGE_ADMISSION: JSON.stringify(admitted.candidate)}};
   tip = successor;
   assert.deepEqual((await androidReleasePreflight(sha, signing)).candidate, admitted.candidate);
+  const rerun = {...signing, authorize: async () => ({...authorized, attempt: 2,
+    principals: [...authorized.principals, {id: 9002, login: 'second-admin'}]})};
+  assert.deepEqual((await androidReleasePreflight(sha, {...rerun, packagePhase: 'recording'})).candidate, admitted.candidate);
+  await assert.rejects(androidReleasePreflight(sha, rerun), /only/iu);
   await assert.rejects(androidReleasePreflight(sha, {...options, packagePhase: 'admission'}), /release line tip/iu);
   await assert.rejects(androidReleasePreflight(sha, options), /release line tip/iu);
   await assert.rejects(androidReleasePreflight(sha, {...signing, authorizationContext: 'github-release'}), /only/iu);

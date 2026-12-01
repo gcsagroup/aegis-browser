@@ -24,9 +24,13 @@ Android 交付与公开发布实现经 fork 分支 PR 进入 `gcsagroup/aegis-br
 
 公开 tag 形如 `android/<version>-release.<versionCode>`，例如 `android/7.2.0.339-release.2007000339`。首次发布设 `prerelease=true`、`make_latest=false`。提升 stable 保留同一 tag，将同一条 GitHub Release 改为 `prerelease=false`，保持 `make_latest=false`。stable 预览显示精确的 GitHub Release ID，并将其绑定到审批用的 plan digest。发布器重算计划时重新查找公开 Release，更新前按审批的 ID 回读，核验公开 prerelease、tag 和资产清单。即使 tag 和所有资产一致，替换 Release 也需要重新预览和审批。仓库的 Latest 入口供桌面端更新使用。审批用的 plan digest 绑定源码 commit/tree、打包、上传和状态检查运行、两份 Actions artifact ID 与 ZIP 的 SHA-256、Play 构建身份，以及公开资产哈希。即便公开内容相同，替换过的 artifact 也要重新预览并重新审批。release identity digest 绑定不可变的包、上传运行、源码与公开资产哈希，在晋升前后保持一致。GitHub Release ID 只纳入 stable 审批计划。
 
-公开文件只有已签名的 AAB、原生符号 zip、白名单内的公开 `android-manifest.json` 及其 SHA-256。上传证书和签名文件保存在密封包。打包作业先核验 Chromium 和 V8 源码树，再在本次运行的全新输出目录构建 `chrome_public_bundle`。签名前从生成的 base 清单核验应用 ID、versionCode 和不可调试设置。Release 构建启用原生符号，并从同一目录的 `lib.unstripped` 收集库文件。不可变打包记录写入后，由同一打包作业的独立步骤尝试清理本次构建输出。构建失败、记录校验失败或输出归属校验失败时保留输出。清理失败会标记该步骤失败并发出警告，打包作业仍可成功。回执仍要求精确匹配且首次尝试成功的打包作业。
+公开文件只有已签名的 AAB、原生符号 zip、白名单内的公开 `android-manifest.json` 及其 SHA-256。上传证书和签名文件保存在密封包。编译作业核验 Chromium 和 V8 源码树，在本次运行的全新目录构建 `chrome_public_bundle`。Release 构建从同一目录的 `lib.unstripped` 收集原生符号。签名作业核对 base 清单、使用固定的上传证书签名并上传封存制品。
 
-完整模式根据记录中的运行、作业、制品摘要和源码树核对此次获准的 main 提交，在接触 Play 前导入并保留原始压缩包。单独运行 Upload 时，复制成功打包作业中的回执。运行 **distribute** 或 **submit** 时，复制成功上传的回执，流程会核验 Play draft 的不可变结果和该次运行中成功的 store 作业。写入 Play edit 前复核当前 main。公开 Release 核验支持分次执行打包与上传。候选 Draft 每次写入资产前复核 tag 和草稿状态，最后下载并计算全部资产的摘要。
+`delivery / record` 从首次尝试且成功的签包作业下载精确制品，复查 ZIP 和 AAB 摘要、原源码和作业、签名后的 base 清单以及上传证书。不可变回执写入并读回后，才尝试清理本次编译输出。登记或归属校验失败会保留输出。清理失败只发出警告。
+
+仅打包运行已经签名并上传制品，但 `delivery / record` 失败时，用 **Re-run failed jobs** 恢复登记。登记会下载原 attempt 的制品并重新验证。如果回执已写入，登记会读回并校验既有记录后重发回执。原操作者和重试者仍需通过管理员校验，固定候选仍需具备有效准入。制品过期或记录冲突时进入对账。
+
+完整模式根据记录中的运行、作业、制品摘要和源码树核对此次获准的 main 提交，在接触 Play 前导入并保留原始压缩包。单独运行 Upload 时，复制成功 `delivery / record` 作业中的回执。运行 **distribute** 或 **submit** 时，复制成功上传的回执，流程会核验 Play draft 的不可变结果和该次运行中成功的 store 作业。写入 Play edit 前复核当前 main。公开 Release 核验支持分次执行打包与上传。候选 Draft 每次写入资产前复核 tag 和草稿状态，最后下载并计算全部资产的摘要。
 
 每次新打包都要求应用的 versionCode 尚未被占用。按 versionCode 建立的记录写入 `android-delivery-v2/`，启用前要求原 `android-delivery/` 命名空间为空。如果已有旧记录，先核对这些版本号的保留状态。
 

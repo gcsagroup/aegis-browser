@@ -43,12 +43,14 @@ async function readPackageRevocations(sha, packagePhase, read) {
 
 async function checkPackageCandidate({sha, plan, authorization, authorizationContext, packagePhase,
   environment, read, checks, now}) {
+  const recording = packagePhase === 'recording';
+  const principalCount = authorization?.principals?.length;
   if (authorizationContext !== 'delivery' || environment.ANDROID_DELIVERY_MODE !== 'simple' ||
       environment.RELEASE_DESTINATION !== 'artifacts' || plan.destination !== 'artifacts' ||
       plan.operation !== 'package' || plan.package_source_sha !== sha || environment.GITHUB_ACTIONS !== 'true' ||
       environment.GITHUB_WORKFLOW_SHA !== sha || authorization?.authorized !== true ||
-      authorization.workflowPath !== SIMPLE_WORKFLOW || authorization.attempt !== 1 ||
-      authorization.principals?.length !== 1 || !['alpha', 'beta', 'release'].includes(plan.profile) ||
+      authorization.workflowPath !== SIMPLE_WORKFLOW || (!recording && authorization.attempt !== 1) ||
+      (principalCount !== 1 && !(recording && principalCount === 2)) || !['alpha', 'beta', 'release'].includes(plan.profile) ||
       !validAndroidCoordinate(plan.version, plan.build) || plan.version.split('.').length !== 3) {
     throw new Error('Pinned Android source is only allowed for an authorized Simple Package dispatch');
   }
@@ -62,16 +64,16 @@ async function checkPackageCandidate({sha, plan, authorization, authorizationCon
       throw new Error('Exact Android package quality evidence is incomplete');
     }
   }
-  const admitted = packagePhase === 'signing' ? JSON.parse(environment.AEGIS_ANDROID_PACKAGE_ADMISSION || 'null') : null;
+  const admitted = packagePhase === 'admission' ? null : JSON.parse(environment.AEGIS_ANDROID_PACKAGE_ADMISSION || 'null');
   const checkedAt = now();
-  if (packagePhase === 'signing' && !admitted) throw new Error('Android package admission is missing');
+  if (packagePhase !== 'admission' && !admitted) throw new Error('Android package admission is missing');
   const admittedAt = admitted ? admitted.admittedAt : checkedAt;
   if (!Number.isSafeInteger(admittedAt) || admittedAt < 0 ||
       checkedAt < admittedAt || checkedAt - admittedAt >= CANDIDATE_MAX_AGE_MS) {
     throw new Error('Android package admission has expired or has an invalid timestamp');
   }
   const candidate = {repositoryId: REPOSITORY_ID, workflowPath: authorization.workflowPath, workflowSha: sha,
-    runId: authorization.runId, attempt: authorization.attempt, principal: authorization.principals[0],
+    runId: authorization.runId, attempt: 1, principal: authorization.principals[0],
     source: {sha, tree: commit.tree.sha}, version: plan.version, build: plan.build, profile: plan.profile, admittedAt, checks};
   if (admitted && !isDeepStrictEqual(admitted, candidate)) throw new Error('Android package admission differs from this candidate');
   const revoked = await readPackageRevocations(sha, packagePhase, read);
@@ -111,7 +113,7 @@ export async function androidReleasePreflight(sha, {environment = process.env, a
   }
   const plan = packagePhase ? JSON.parse(environment.ANDROID_DELIVERY_PLAN) : null;
   const pinned = Boolean(plan?.package_source_sha);
-  if (packagePhase === 'signing' && !pinned && environment.AEGIS_ANDROID_PACKAGE_ADMISSION) {
+  if (['signing', 'recording'].includes(packagePhase) && !pinned && environment.AEGIS_ANDROID_PACKAGE_ADMISSION) {
     throw new Error('Unexpected admission for an unpinned Android package');
   }
   const line = lines.find(item => item.ref === environment.GITHUB_REF);
@@ -139,8 +141,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const [, , shaFlag, source, flag, value, extra] = process.argv;
     if (shaFlag !== '--sha' || extra !== undefined ||
         (flag !== undefined && !((flag === '--context' && ['delivery', 'github-release'].includes(value)) ||
-          (flag === '--package-phase' && ['admission', 'signing'].includes(value))))) {
-      throw new Error('Usage: release-preflight.mjs --sha SHA [--context delivery|github-release | --package-phase admission|signing]');
+          (flag === '--package-phase' && ['admission', 'signing', 'recording'].includes(value))))) {
+      throw new Error('Usage: release-preflight.mjs --sha SHA [--context delivery|github-release | --package-phase admission|signing|recording]');
     }
     const authorizationContext = flag === '--context' ? value : 'delivery';
     const packagePhase = flag === '--package-phase' ? value : '';

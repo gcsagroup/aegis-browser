@@ -136,8 +136,8 @@ export async function driveDelivery({environment = process.env, api, quality, re
         'Child run identity/source/context differs: '+url);
       if (run.status === 'completed') {
         requireValue(run.conclusion === 'success', 'Child delivery failed; reconcile '+url);
-        const required = operation === 'Package' ? ['delivery / package']
-          : operation === 'Package and upload' ? ['delivery / package', 'delivery / store']
+        const required = operation === 'Package' ? ['delivery / package', 'delivery / record']
+          : operation === 'Package and upload' ? ['delivery / package', 'delivery / record', 'delivery / store']
             : ['Wait', 'Release Wait', 'Status'].includes(operation) ? ['delivery / query'] : null;
         if (required) {
           const inventory = await api(PREFIX+'/actions/runs/'+id+'/attempts/1/jobs?per_page=100');
