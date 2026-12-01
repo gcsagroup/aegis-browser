@@ -88,6 +88,7 @@ class VersionUpdater {
   virtual ~VersionUpdater() = default;
   // 仅返回已经完成下载与校验的本地更新包，不接受前端传入路径。
   virtual base::FilePath GetDownloadedUpdatePath() const;
+  virtual void CheckFromUser() {}
 
   // Sub-classes must implement this method to create the respective
   // specialization. |web_contents| may be null, in which case any required UX

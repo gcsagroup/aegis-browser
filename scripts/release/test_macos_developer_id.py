@@ -57,6 +57,15 @@ class DeveloperIdTests(unittest.TestCase):
         with self.assertRaises(signing.SigningError):
             signing.developer_id(text, 'AAAAAAAAAA')
 
+    def test_protected_hosted_job_uses_job_scoped_keychain(self):
+        env = {'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted', 'RUNNER_OS': 'macOS',
+               'GITHUB_WORKFLOW_REF': 'gcsagroup/aegis-browser/.github/workflows/macos-stable.yml@refs/heads/main',
+               'GITHUB_REF_PROTECTED': 'true', 'GITHUB_EVENT_NAME': 'push'}
+        signing.check_host(env)
+        with self.assertRaisesRegex(signing.SigningError, '自托管'):
+            signing.setup(dict(env, AEGIS_MACOS_RELEASE_KEYCHAIN='/tmp/release.keychain-db'),
+                          lambda _: self.fail('不应访问任何钥匙串'))
+
     def test_build_uses_the_admitted_identity_and_rejects_revocation_and_wrong_team(self):
         with tempfile.TemporaryDirectory() as directory:
             keychain = Path(directory, 'release.keychain-db')

@@ -467,7 +467,7 @@ console.log(JSON.stringify({verified:true, localCandidate:true, source:{root:{sh
 
 
 class BuildLifecycleLockTests(unittest.TestCase):
-    def exercise_rebuild(self, package_status, ad_hoc_cd=False, developer_id=False):
+    def exercise_rebuild(self, package_status, ad_hoc_cd=False, developer_id=False, stable_input=False):
         with tempfile.TemporaryDirectory(prefix='aegis-dmg-lock-') as directory:
             root = Path(directory).resolve()
             browser = root / 'apps/browser'
@@ -553,10 +553,16 @@ exit "$FAKE_PACKAGE_STATUS"
                 security.chmod(0o700)
                 signer = browser / 'scripts/sign-chromium-app.sh'
                 signer.write_text(signer.read_text() + f'[[ "$3" == "{fingerprint}" ]] || exit 93\n')
+            command = ['/bin/bash', str(release / 'macos-rebuild-dmg.sh'), '0.8.0', 'arm64']
+            if ad_hoc_cd:
+                command.append('--ad-hoc-cd')
+            if stable_input:
+                command = ['/bin/bash', str(browser / 'scripts/build-release.sh'), '--stable-input']
+                env.update(GITHUB_REPOSITORY='gcsagroup/aegis-browser', GITHUB_REF='refs/heads/main',
+                           GITHUB_REF_PROTECTED='true', MACOS_SIGNING_MODE='developer-id')
             try:
                 result = subprocess.run(
-                    ['/bin/bash', str(release / 'macos-rebuild-dmg.sh'), '0.8.0', 'arm64']
-                    + (['--ad-hoc-cd'] if ad_hoc_cd else []),
+                    command,
                     env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     timeout=20,
                 )
@@ -567,9 +573,12 @@ exit "$FAKE_PACKAGE_STATUS"
                           f'{package_status}; completed lock checks: {completed}\n{output}')
             self.assertEqual(result.returncode, package_status, result.stdout)
             phases = ['gn', 'begin', 'compile']
-            if platform.system() == 'Darwin' and not ad_hoc_cd:
+            if platform.system() == 'Darwin' and not (ad_hoc_cd or stable_input):
                 phases.append('sign')
-            self.assertEqual(log.read_text().splitlines(), phases + ['finalize', 'package'])
+            phases.append('finalize')
+            if not stable_input:
+                phases.append('package')
+            self.assertEqual(log.read_text().splitlines(), phases)
             self.assertFalse((out / '.aegis/build.lock').exists())
 
     def test_rebuild_keeps_one_exclusive_lock_from_gn_through_package(self):
@@ -585,6 +594,9 @@ exit "$FAKE_PACKAGE_STATUS"
     @unittest.skipUnless(platform.system() == 'Darwin', 'macOS fixed signing only')
     def test_ad_hoc_cd_packages_without_the_fixed_certificate(self):
         self.exercise_rebuild(0, ad_hoc_cd=True)
+
+    def test_stable_input_build_needs_no_signing_material(self):
+        self.exercise_rebuild(0, stable_input=True)
 
     @unittest.skipUnless(platform.system() == 'Darwin', 'macOS signing only')
     def test_developer_id_rebuild_passes_verified_fingerprint_before_package(self):

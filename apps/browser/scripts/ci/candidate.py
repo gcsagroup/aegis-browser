@@ -64,13 +64,13 @@ def git_executable():
     return executable
 
 
-def git(src, *args, env=None):
+def git(src, *args, env=None, timeout=None):
     """执行脚本选定的 Git 操作；参数保持独立字面值，不接受远端提供的命令或工具。"""
     # 可执行文件来自构建机可信 PATH 并解析为绝对路径；调用方固定 Git 操作，环境仅承载隔离设置。
     # 路径和对象表达式必须保持原值，不能 shell 引号转义；真实进程回归覆盖空格、& 和 ^。
     # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
     return subprocess.check_output([git_executable(), '-C', str(src), *args],  # nosec B603
-                                   env=env, text=True, shell=False).strip()
+                                   env=env, text=True, shell=False, timeout=timeout).strip()
 
 
 def product_status(root):
@@ -230,7 +230,37 @@ def run(command, cwd, log, source, minimum, *, allow_path_lookup=True):
             raise RuntimeError(f'命令退出 {process.returncode}，见 {log.name}')
 
 
-def build(name, evidence):
+def mac_product_version(src, browser, previous):
+    header = Path("chrome/browser/ui/webui/help/aegis_github_update.h")
+    current = (src / header).read_bytes()
+    if current != (browser / "overlay" / header).read_bytes():
+        raise ValueError("源码与产品 Mac 版本头不一致")
+    match = re.search(rb'kProductVersion\[\] = "([0-9]+\.[0-9]+\.[0-9]+\.([0-9]+))";', current)
+    if not match:
+        raise ValueError("Mac 产品版本无效")
+    version, number = match[1].decode(), int(match[2])
+    values = version.split(".")
+    label = f'kProductVersionLabel[] = "Ver {values[0]}.{values[1]} ({number:03d})";'
+    if (label.encode() not in current or number <= previous or
+            "${AEGIS_PACKAGE_VERSION:-" + version + "}" not in (browser / "scripts/package.sh").read_text()):
+        raise ValueError("Mac 打包版本或递增号无效")
+    return version, number
+
+
+def read_build_config(mac_upstream=False):
+    config_path = os.environ.get('AEGIS_CI_CONFIG')
+    if not config_path:
+        raise ValueError('缺少构建机环境 AEGIS_CI_CONFIG，参见接入文档')
+    config = json.loads(Path(config_path).read_text(encoding='utf-8'))
+    if mac_upstream:
+        root = os.environ.get('CHROMIUM_ROOT')
+        if not root or Path(config['sourceRoot']).resolve() != (Path(root) / 'src').resolve():
+            raise ValueError('Mac 验收配置的源码路径与本次上游准备目录不一致')
+        command_argv(config.get('acceptanceCommand'), allow_path_lookup=False)
+    return config
+
+
+def build(name, evidence, *, mac_upstream=False):
     evidence.mkdir(parents=True, exist_ok=True)
     run_id = f"{os.environ.get('GITHUB_RUN_ID', 'local')}-{os.environ.get('GITHUB_RUN_ATTEMPT', '1')}"
     result = {'platform': name, 'runId': run_id, 'startedAt': now(), 'status': 'preflight',
@@ -238,10 +268,9 @@ def build(name, evidence):
     state = evidence / 'result.json'
     write_json(state, result)
     try:
-        config_path = os.environ.get('AEGIS_CI_CONFIG')
-        if not config_path:
-            raise ValueError('缺少构建机环境 AEGIS_CI_CONFIG，参见接入文档')
-        config = json.loads(Path(config_path).read_text(encoding='utf-8'))
+        if mac_upstream and name != 'mac':
+            raise ValueError('独立 Mac 验收只接受 mac 平台')
+        config = read_build_config(mac_upstream)
         if product_status(ROOT):
             raise ValueError('产品仓库存在未提交改动，不能绑定发行基线')
         product_commit = git(ROOT, 'rev-parse', 'HEAD')
@@ -255,7 +284,7 @@ def build(name, evidence):
         src = Path(config['sourceRoot']).resolve(strict=True)
         if not (src / 'BUILD.gn').is_file() or not (src.parent / '.gclient').is_file():
             raise ValueError('需要独立、已同步依赖的 Chromium 候选源码')
-        report = json.loads((evidence / 'upstream/latest.json').read_text())
+        report = json.loads((evidence / ('mac/latest.json' if mac_upstream else 'upstream/latest.json')).read_text())
         pin, patches = candidate_pin(name, report)
         minimum = max(30, int(config.get('minFreeGiB', 100)))
         if shutil.disk_usage(src).free < minimum * 1024**3:
@@ -281,7 +310,10 @@ def build(name, evidence):
                 built = plistlib.loads(app_info.read_bytes()).get('AegisProductVersion', '')
                 if re.fullmatch(r'\d+\.\d+\.\d+\.\d+', built):
                     previous = max(previous, int(built.rsplit('.', 1)[1]))
-            version, number = contract.validate_version(src, BROWSER, previous, enforce_history=True)
+            if mac_upstream:
+                version, number = mac_product_version(src, BROWSER, previous)
+            else:
+                version, number = contract.validate_version(src, BROWSER, previous, enforce_history=True, platform=name)
             write_json(counter, {'number': number, 'version': version, 'runId': run_id})
             result.update(chromium=pin, sourceHead=git(src, 'rev-parse', 'HEAD'), sourceTree=source_tree,
                           v8Tree=v8_tree, productVersion=version, status='building')
@@ -316,7 +348,15 @@ def build(name, evidence):
                 artifact = evidence / ('candidate.zip' if name == 'mac' else 'candidate.exe' if name == 'windows' else 'candidate.apk')
                 if name == 'mac':
                     app = out / 'Aegis Browser.app'
-                    run(['bash', BROWSER / 'scripts/sign-chromium-app.sh', app, out], src, evidence / 'gcsa-sign.log', src, minimum)
+                    if mac_upstream:
+                        # 候选只做本地临时签名，正式签名在受保护发布任务进行。
+                        spec = importlib.util.spec_from_file_location('macos_dmg', ROOT / 'scripts/release/macos-dmg.py')
+                        dmg = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(dmg)
+                        for index, command in enumerate(dmg.sign_plan(app, '-')):
+                            run(command, src, evidence / f'candidate-sign-{index}.log', src, minimum)
+                    else:
+                        run(['bash', BROWSER / 'scripts/sign-chromium-app.sh', app, out], src, evidence / 'gcsa-sign.log', src, minimum)
                     run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, artifact], src, evidence / 'package.log', src, minimum)
                 else:
                     built = out / ('mini_installer.exe' if name == 'windows' else 'apks/ChromePublic.apk')
@@ -393,14 +433,17 @@ def summary(evidence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['build', 'summary'])
+    parser.add_argument('command', choices=['build', 'summary', 'check-mac-config'])
     parser.add_argument('--platform', choices=PLATFORMS)
+    parser.add_argument('--mac-upstream', action='store_true')
     parser.add_argument('--evidence', type=Path, required=True)
     options = parser.parse_args()
-    if options.command == 'build':
+    if options.command == 'check-mac-config':
+        read_build_config(mac_upstream=True)
+    elif options.command == 'build':
         if not options.platform:
             parser.error('build 需要 --platform')
-        build(options.platform, options.evidence.resolve())
+        build(options.platform, options.evidence.resolve(), mac_upstream=options.mac_upstream)
     else:
         summary(options.evidence.resolve())
 

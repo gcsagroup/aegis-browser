@@ -1,0 +1,351 @@
+"""旧版兼容、签名输入、幂等发行和独立渠道的回归场景。"""
+import base64
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import plistlib
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+pkg = load('macos-stable-package')
+pub = load('macos-stable-publish')
+sign = load('macos-developer-id')
+VERSION = '7.6.0.349'
+SOURCE = 'a' * 40
+TAG = 'v' + VERSION
+DMG = 'GCSA-aegis-7.6.0.349-mac-arm64.dmg'
+
+
+def acceptance_record():
+    return {'schema': 'aegis-macos-stable-acceptance-v1', 'source': SOURCE, 'version': VERSION,
+            'dmgSha256': hashlib.sha256(b'dmg').hexdigest(), 'nativeSha256': '1' * 64, 'smokeSha256': '2' * 64}
+
+
+class Repository:
+    def __init__(self):
+        self.ref = None
+        self.release = None
+        self.latest = {'id': 2, 'tag_name': 'ios/1.3.0-release.12'}
+        self.branch = None
+        self.feed = None
+        self.bytes = {}
+        self.writes = 0
+        self.fail_channel_once = False
+
+    def api(self, endpoint, method='GET', body=None, optional=False):
+        if method != 'GET':
+            self.writes += 1
+        if endpoint == 'git/ref/tags/' + TAG:
+            return self.ref
+        if endpoint == 'git/ref/heads/macos-stable':
+            return self.branch
+        if endpoint == 'git/refs':
+            if body['ref'].startswith('refs/tags/'):
+                self.ref = {'object': {'type': 'commit', 'sha': body['sha']}}
+                return self.ref
+            self.branch = {'object': {'sha': body['sha']}}
+            return self.branch
+        if endpoint == 'releases/latest':
+            return self.latest
+        if endpoint.startswith('releases/tags/'):
+            return self.release
+        if endpoint == 'releases':
+            self.release = dict(body, id=5, assets=[])
+            return self.release
+        if endpoint.startswith('releases/assets/') and method == 'DELETE':
+            self.release['assets'] = [x for x in self.release['assets'] if x['id'] != int(endpoint.split('/')[-1])]
+            return None
+        if endpoint == 'releases/5':
+            if method == 'PATCH':
+                self.release.update(body)
+                if body['make_latest'] == 'true':
+                    self.latest = self.release
+            return self.release
+        if endpoint.startswith('contents/appcast.xml?'):
+            return self.feed
+        if endpoint == 'contents/appcast.xml':
+            if self.fail_channel_once:
+                self.fail_channel_once = False
+                raise ValueError('模拟写入中断')
+            if self.feed:
+                assert body['sha'] == self.feed['sha']
+            self.feed = {'sha': 'new-blob', 'content': body['content'], 'type': 'file', 'encoding': 'base64'}
+            return self.feed
+        raise AssertionError(endpoint)
+
+    def command(self, *args, **kwargs):
+        if '--slurp' in args:
+            return b'[[]]'
+        if args[:2] == ('release', 'upload'):
+            file = Path(args[3])
+            data = file.read_bytes()
+            asset_id = len(self.bytes) + 1
+            self.bytes[asset_id] = data
+            self.release['assets'].append({'id': asset_id, 'name': file.name, 'size': len(data),
+                    'state': 'uploaded', 'digest': 'sha256:' + hashlib.sha256(data).hexdigest(),
+                    'browser_download_url': f'https://github.com/{pub.REPO}/releases/download/{TAG}/{file.name}'})
+            return b''
+        if 'application/octet-stream' in ' '.join(args):
+            return self.bytes[int(args[-1].split('/')[-1])]
+        raise AssertionError(args)
+
+
+class StableChannelTests(unittest.TestCase):
+    @patch.object(pub, 'accepted_metadata', side_effect=lambda *_: acceptance_record())
+    def test_publish_then_resume_interrupted_channel_without_resigning(self, accepted):
+        state = Repository()
+        signature = base64.b64encode(bytes(range(64))).decode()
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, signature)
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+            path = Path(temporary)
+            (path / DMG).write_bytes(b'dmg')
+            (path / 'appcast.xml').write_bytes(feed)
+            pub.upload_files(VERSION, SOURCE, path)
+            self.assertEqual(state.latest['tag_name'], TAG)
+            self.assertFalse(state.latest['draft'])
+            accepted.assert_called_once_with(path, VERSION, SOURCE)
+            self.assertEqual(json.loads(state.latest['body'].split('\n\n')[1])['acceptance'], acceptance_record())
+            state.fail_channel_once = True
+            with self.assertRaisesRegex(ValueError, '模拟写入中断'):
+                pub.sync_published(VERSION, SOURCE)
+            pub.sync_published(VERSION, SOURCE)
+            self.assertEqual(pub.read_channel()[1], feed)
+            count = state.writes
+            pub.upload_files(VERSION, SOURCE, path)
+            pub.sync_published(VERSION, SOURCE)
+            self.assertEqual(state.writes, count)
+            (path / DMG).write_bytes(b'bad')
+            with self.assertRaisesRegex(ValueError, '正式验收资料'):
+                pub.upload_files(VERSION, SOURCE, path)
+            with self.assertRaisesRegex(ValueError, '其他源码'):
+                pub.sync_published(VERSION, 'b' * 40)
+            broken = copy.deepcopy(state.latest)
+            broken['assets'][0]['size'] += 1
+            with self.assertRaisesRegex(ValueError, '回读'):
+                pub.inventory(broken, json.loads(broken['body'].split('\n\n')[1])['assets'], True)
+
+    @patch.object(pub, 'accepted_metadata', side_effect=lambda *_: acceptance_record())
+    def test_partial_draft_recovers_only_an_empty_interrupted_upload(self, accepted):
+        state = Repository()
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
+
+        def interrupt(*args, **kwargs):
+            if args[:2] == ('release', 'upload'):
+                state.release['assets'].append({'id': 50, 'name': Path(args[3]).name, 'state': 'starter',
+                                                'size': 0, 'digest': None})
+                raise ValueError('上传中断')
+            return state.command(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api):
+            path = Path(temporary)
+            (path / DMG).write_bytes(b'dmg')
+            (path / 'appcast.xml').write_bytes(feed)
+            with patch.object(pub, 'command', interrupt), self.assertRaisesRegex(ValueError, '上传中断'):
+                pub.upload_files(VERSION, SOURCE, path)
+            with patch.object(pub, 'command', state.command):
+                state.release['assets'][0]['size'] = 1
+                with self.assertRaisesRegex(ValueError, '恢复条件'):
+                    pub.upload_files(VERSION, SOURCE, path)
+                state.release['assets'][0]['size'] = 0
+                pub.upload_files(VERSION, SOURCE, path)
+                self.assertEqual(state.latest['tag_name'], TAG)
+
+    def test_failed_acceptance_writes_nothing_and_unqualified_release_cannot_restore_latest(self):
+        state = Repository()
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+            path = Path(temporary)
+            (path / DMG).write_bytes(b'dmg')
+            (path / 'appcast.xml').write_bytes(feed)
+            with patch.object(pub, 'accepted_metadata', side_effect=ValueError('缺少 smoke.json')):
+                with self.assertRaisesRegex(ValueError, 'smoke'):
+                    pub.upload_files(VERSION, SOURCE, path)
+            self.assertEqual(state.writes, 0)
+            with patch.object(pub, 'accepted_metadata', return_value=acceptance_record()):
+                pub.upload_files(VERSION, SOURCE, path)
+            baseline = json.loads(state.release['body'].split('\n\n', 1)[1])
+            state.latest = {'id': 99, 'tag_name': 'ios/other'}
+            for wrong in (None, {'dmgSha256': 'f' * 64}, {'schema': 'legacy'},
+                          {'source': 'c' * 40}, {'version': '7.6.0.351'}, {'smokeSha256': ''}, {'nativeSha256': ''}):
+                with self.subTest(wrong=wrong):
+                    meta = copy.deepcopy(baseline)
+                    if wrong is None:
+                        del meta['acceptance']
+                    else:
+                        meta['acceptance'].update(wrong)
+                    state.release['body'] = 'GCSA Aegis macOS arm64\n\n' + json.dumps(meta)
+                    before = state.writes
+                    with self.assertRaisesRegex(ValueError, '正式验收资料'):
+                        pub.plan_release(VERSION, SOURCE)
+                    with self.assertRaisesRegex(ValueError, '正式验收资料'):
+                        pub.sync_published(VERSION, SOURCE)
+                    self.assertEqual(state.writes, before)
+                    self.assertEqual(state.latest['id'], 99)
+
+    def test_retry_finds_only_the_hosted_acceptance_job_and_its_validated_archive(self):
+        head = 'b' * 40
+        signed_job = {'name': 'acceptance', 'head_sha': SOURCE, 'conclusion': 'success', 'labels': ['macos-15'],
+                      'started_at': '2026-11-30T01:00:00Z', 'completed_at': '2026-11-30T01:10:00Z'}
+        artifact = {'id': 85, 'name': 'macos-validated-stable-19-1', 'digest': 'sha256:' + SOURCE + '0' * 24,
+                    'expired': False, 'created_at': '2026-11-30T01:08:00Z'}
+        run = {'id': 19, 'head_sha': SOURCE, 'head_branch': 'main', 'path': '.github/workflows/macos-stable.yml',
+               'event': 'push', 'head_repository': {'full_name': pub.REPO}}
+
+        def api(endpoint, *args, **kwargs):
+            if endpoint.startswith('git/ref/tags/'):
+                return {'object': {'type': 'commit', 'sha': SOURCE}}
+            if endpoint.startswith('compare/'):
+                return {'status': 'ahead', 'merge_base_commit': {'sha': SOURCE}}
+            if endpoint.startswith('contents/apps/browser/'):
+                header = f'constexpr char kProductVersion[] = "{VERSION}";'
+                return {'content': base64.b64encode(header.encode())}
+            if endpoint.startswith('actions/workflows/'):
+                return {'workflow_runs': [run]}
+            if endpoint.startswith('actions/runs/19/artifacts'):
+                return {'artifacts': [artifact]}
+            return {'jobs': [signed_job]}
+
+        with patch.object(pub, 'api', api), patch.object(pub, 'tagged_release', return_value=None):
+            planned = pub.plan_release(VERSION, head)
+            self.assertEqual(planned, {'mode': 'reuse', 'source': SOURCE, 'signed_run': 19, 'signed_artifact': 85})
+            artifact['created_at'] = '2026-11-30T00:50:00Z'
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
+            artifact['created_at'] = '2026-11-30T01:08:00Z'
+            signed_job['name'] = 'package'
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
+            signed_job['name'] = 'acceptance'
+            artifact['name'] = 'macos-stable-19-1'
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
+            artifact['name'] = 'macos-validated-stable-19-1'
+            signed_job['labels'] = ['self-hosted']
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
+            run['head_repository']['full_name'] = 'other/repo'
+            signed_job['labels'] = ['macos-15']
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, head)
+
+    def test_anonymous_readback_waits_for_cached_feed(self):
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
+        files = {DMG: [3, 'a' * 64], 'appcast.xml': [len(feed), hashlib.sha256(feed).hexdigest()]}
+        assets = [{'name': name, 'size': size, 'state': 'uploaded', 'digest': 'sha256:' + digest,
+                   'browser_download_url': f'https://github.com/{pub.REPO}/releases/download/{TAG}/{name}'}
+                  for name, (size, digest) in files.items()]
+        latest = {'tag_name': TAG, 'draft': False, 'prerelease': False, 'assets': assets}
+        snapshot = json.dumps(latest).encode()
+        responses = iter([b'old', snapshot, feed, snapshot])
+        waits = []
+        pub.verify_public_channel(feed, files, lambda url, timeout: io.BytesIO(next(responses)), waits.append)
+        self.assertEqual(waits, [25])
+        for change in ({'browser_download_url': None}, {'browser_download_url': 'https://example.invalid/wrong.dmg'},
+                       {'digest': 'sha256:' + 'b' * 64}):
+            with self.subTest(change=change):
+                wrong = copy.deepcopy(latest)
+                wrong['assets'][0].update(change)
+                if wrong['assets'][0]['browser_download_url'] is None:
+                    del wrong['assets'][0]['browser_download_url']
+                responses = iter([feed, json.dumps(wrong).encode()] * 16)
+                with self.assertRaisesRegex(ValueError, '公开更新源'):
+                    pub.verify_public_channel(feed, files, lambda url, timeout: io.BytesIO(next(responses)),
+                                              lambda _: None)
+
+    def test_rejects_product_and_independent_sparkle_downgrades(self):
+        for old in ('7.7.0.350', '7.5.0.375'):
+            with self.assertRaisesRegex(ValueError, '回退'):
+                pub.ensure_forward(VERSION, old)
+        pub.ensure_forward(VERSION, VERSION)
+        pub.ensure_forward(VERSION, '7.5.0.348')
+
+    def test_wrong_feed_url_is_rejected(self):
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
+        for replacement in [(b'github.com/', b'other.com/'), (b'9000.3.49', b'349')]:
+            with self.assertRaises(ValueError):
+                pub.parse_feed(feed.replace(*replacement))
+
+    def test_unsigned_input_binding(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            with zipfile.ZipFile(path / 'unsigned.zip', 'w') as archive:
+                archive.writestr('Aegis Browser.app/Contents/Info.plist', plistlib.dumps({}))
+            for role in ('app', 'renderer', 'gpu'):
+                (path / f'{role}.plist').write_bytes(plistlib.dumps({}))
+            files = {item.name: pkg.hash_file(item) for item in path.iterdir()}
+            receipt = path / 'input.json'
+            receipt.write_text(json.dumps({'source': SOURCE, 'version': VERSION, 'files': files}))
+            with patch.dict(os.environ, {'GITHUB_SHA': SOURCE, 'AEGIS_UNSIGNED_INPUT_SHA256': pkg.hash_file(receipt)}):
+                self.assertEqual(pkg.check_inputs(path, VERSION), path / 'unsigned.zip')
+                (path / 'gpu.plist').write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, '摘要'):
+                    pkg.check_inputs(path, VERSION)
+
+    def test_replaced_signer_is_refused_before_the_key_is_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'bin').mkdir()
+            (root / 'bin/sign_update').write_bytes(b'changed')
+            image = root / DMG
+            image.write_bytes(b'unsigned-test-input')
+            with patch.dict(os.environ, clear=True), self.assertRaisesRegex(ValueError, '签名工具 SHA-256'):
+                pkg.seal(image, root, '', VERSION, pkg.sparkle.bundle_version(VERSION))
+            self.assertFalse((root / 'appcast.xml').exists())
+
+    @unittest.skipUnless(os.environ.get('AEGIS_SPARKLE_TEST_DISTRIBUTION'), '需要 macOS 和固定 Sparkle SDK')
+    def test_seal_real_dmg_and_appcast_with_ephemeral_key(self):
+        distribution = Path(os.environ['AEGIS_SPARKLE_TEST_DISTRIBUTION'])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            contents = root / 'contents'
+            contents.mkdir()
+            (contents / '说明.txt').write_text('用于验证真实 DMG 封存；使用一次性测试密钥。')
+            image = root / DMG
+            pkg.run('/usr/bin/hdiutil', 'create', '-quiet', '-srcfolder', contents, '-format', 'UDZO', image)
+            pkg.run('/usr/bin/hdiutil', 'verify', '-quiet', image)
+            key_script = b"""
+import CryptoKit
+import Foundation
+let key = Curve25519.Signing.PrivateKey()
+print(key.rawRepresentation.base64EncodedString())
+print(key.publicKey.rawRepresentation.base64EncodedString())
+"""
+            seed, public = pkg.run('/usr/bin/swift', '-', input_data=key_script).splitlines()
+            with patch.dict(os.environ, {'AEGIS_SPARKLE_PRIVATE_KEY': seed}):
+                pkg.seal(image, distribution, public, VERSION, pkg.sparkle.bundle_version(VERSION))
+                self.assertNotIn('AEGIS_SPARKLE_PRIVATE_KEY', os.environ)
+            feed = root / 'appcast.xml'
+            self.assertEqual(pub.parse_feed(feed.read_bytes()), (VERSION, DMG, image.stat().st_size))
+            # 对封存后的字节独立执行官方验签，随后修改 XML 必须被同一签名器拒绝。
+            signer = pkg.sparkle.copy_verified_signer(distribution, root)
+            pkg.run(signer, '--ed-key-file', '-', '--verify', feed, input_data=(seed + '\n').encode())
+            feed.write_bytes(feed.read_bytes().replace(VERSION.encode(), b'7.6.0.000'))
+            with self.assertRaises(ValueError):
+                pkg.run(signer, '--ed-key-file', '-', '--verify', feed, input_data=(seed + '\n').encode())
+
+    def test_github_hosted_identity_is_limited_to_stable_main(self):
+        env = {'GITHUB_ACTIONS': 'true', 'RUNNER_OS': 'macOS', 'RUNNER_ENVIRONMENT': 'github-hosted',
+               'GITHUB_WORKFLOW_REF': 'gcsagroup/aegis-browser/.github/workflows/macos-stable.yml@refs/heads/main',
+               'GITHUB_REF_PROTECTED': 'true', 'GITHUB_EVENT_NAME': 'push'}
+        sign.check_host(env)
+        for key in ('GITHUB_WORKFLOW_REF', 'GITHUB_REF_PROTECTED', 'GITHUB_EVENT_NAME'):
+            with self.assertRaises(ValueError):
+                sign.check_host(dict(env, **{key: 'invalid'}))
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -36,6 +36,38 @@ class UpstreamTests(unittest.TestCase):
             self.assertIsNone(identity["sourcePath"])
             self.assertEqual(identity["artifacts"], [])
 
+    def test_android_uses_own_version_and_rejects_same_version_with_different_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            browser = root / "apps/browser"
+            (browser / "ci-pins").mkdir(parents=True)
+            (browser / "CHROMIUM_VERSION").write_text("158.0.8127.89")
+            (browser / "CHROMIUM_COMMIT").write_text("a" * 40)
+            android = {"version": "158.0.8127.92", "commit": "b" * 40}
+            (browser / "ci-pins/android.json").write_text(upstream.json.dumps(android))
+            local = upstream.local_identity(root)
+            self.assertEqual(local["platformPins"]["Android"], android)
+            payload = {p + suffix: {} for p in upstream.PLATFORMS for suffix in ("Dash", "History")}
+            def official(name, *args):
+                return dict(local["platformPins"][name])
+            with patch.object(upstream, "verified_tag", return_value={"url": "fixture"}), patch.object(
+                    upstream, "select_candidate", side_effect=official):
+                report = {"local": local, "sources": {}, "errors": [], "candidates": {}}
+                upstream.collect_candidates(report, payload, [])
+                self.assertFalse(report["errors"])
+                self.assertFalse(report["candidates"]["Android"]["behind"])
+            with patch.object(upstream, "verified_tag", return_value={}), patch.object(
+                    upstream, "select_candidate", return_value=dict(android, commit="c" * 40)):
+                upstream.collect_candidates(report, payload, [])
+                self.assertTrue(any(e["source"] == "Android" for e in report["errors"]))
+
+    def test_mac_selection_survives_only_unrelated_failures(self):
+        report = {"checkedAt": "fixture", "candidates": {"Mac": {"behind": True}}, "local": {},
+                  "errors": [{"source": "AndroidHistory"}, {"source": "Windows"}]}
+        self.assertEqual(upstream.mac_report(report)["status"], "checked")
+        report["errors"].append({"source": "announcements"})
+        self.assertEqual(upstream.mac_report(report)["status"], "incomplete")
+
     def test_version_order_is_numeric(self):
         self.assertGreater(upstream.version_key("153.0.8010.100"), upstream.version_key("153.0.8010.37"))
 

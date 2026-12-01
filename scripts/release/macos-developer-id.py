@@ -20,7 +20,13 @@ def require(condition, message):
 
 def check_host(environment):
     require(environment.get('GITHUB_ACTIONS') == 'true', 'Developer ID import only runs in Actions')
-    require(environment.get('RUNNER_ENVIRONMENT') == 'self-hosted', 'Developer ID import only runs on the self-hosted Mac')
+    hosted_stable = (environment.get('RUNNER_ENVIRONMENT') == 'github-hosted' and
+                     environment.get('GITHUB_WORKFLOW_REF') ==
+                     'gcsagroup/aegis-browser/.github/workflows/macos-stable.yml@refs/heads/main' and
+                     environment.get('GITHUB_REF_PROTECTED') == 'true' and
+                     environment.get('GITHUB_EVENT_NAME') in ('push', 'workflow_dispatch'))
+    require(environment.get('RUNNER_ENVIRONMENT') == 'self-hosted' or hosted_stable,
+            'Developer ID import requires an admitted self-hosted Mac or the protected stable signing job')
     require(environment.get('RUNNER_OS') == 'macOS', 'Developer ID import only runs on macOS')
 
 
@@ -86,6 +92,8 @@ def setup(environment=None, runner=_run):
     check_host(environment)
     installed = environment.get('AEGIS_MACOS_RELEASE_KEYCHAIN')
     if installed:
+        require(environment.get('RUNNER_ENVIRONMENT') == 'self-hosted',
+                '既有发行钥匙串仅允许在自托管 macOS 签名机上使用')
         return select_identity(Path(installed), environment, runner)
     material = decode_p12(environment.get('AEGIS_MACOS_DEVELOPER_ID_P12_BASE64', ''))
     password = environment.get('AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD', '')

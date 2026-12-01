@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import tempfile
 import subprocess  # nosec B404 - 只读 Git 参数数组，不启用 shell。
 
 PLATFORMS = {'mac-arm64', 'win-x64', 'android-arm64'}
@@ -90,31 +91,71 @@ def validate_features(receipt, contract, contract_hash, platform, evidence_root)
             raise ValueError('功能验收日志缺失或摘要不一致')
 
 
-def validate_version(src, browser, previous=0, enforce_history=False):
-    """构建前必须准备并提交完整版本；禁止只临时改一个头文件。"""
-    header = Path('chrome/browser/ui/webui/help/aegis_github_update.h')
-    text = (Path(src) / header).read_text()
-    if text != (Path(browser) / 'overlay' / header).read_text():
-        raise ValueError('源码与产品overlay版本头不一致')
+VERSION_HEADER = Path('chrome/browser/ui/webui/help/aegis_github_update.h')
+
+
+def android_version_header(browser):
+    """仅重放真正编入 Android 的版本头，以支持平台独立递增。"""
+    patches = browser / 'patches-android'
+    names = [name.strip() for name in (patches / 'series').read_text().splitlines()
+             if name.strip() and not name.lstrip().startswith('#')]
+    if not names or not all(re.fullmatch(r'[0-9]{4,}-[\w.-]+\.patch', name) for name in names):
+        raise ValueError('Android 活动补丁名称无效')
+    target = VERSION_HEADER.as_posix()
+    selected = []
+    for name in names:
+        change = (patches / name).read_bytes().replace(b'\r\n', b'\n')
+        if f'diff --git a/{target} b/{target}\n'.encode() in change:
+            selected.append(change)
+    git = shutil.which('git')
+    if not git or not selected:
+        raise ValueError('缺少 Git 或 Android 版本头补丁')
+    with tempfile.TemporaryDirectory() as scratch:
+        # 固定 Git 操作只允许写入临时目录中的单一版本头。
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
+        subprocess.run([str(Path(git).resolve(strict=True)), '--work-tree', scratch, 'apply',  # nosec B603
+                        '--whitespace=nowarn', '--include=' + target, '-'], cwd=scratch,
+                       input=b'\n'.join(selected), check=True, timeout=30, shell=False)
+        path = Path(scratch) / VERSION_HEADER
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('Android 活动补丁必须生成普通版本头文件')
+        return path.read_text()
+
+
+def read_version(text):
     match = re.search(r'kProductVersion\[\] = "(\d+)\.(\d+)\.(\d+)\.(\d+)"', text)
     if not match:
         raise ValueError('产品版本缺失')
-    major, minor, patch, number = map(int, match.groups())
-    version = '.'.join(match.groups())
+    major, minor, _, number = map(int, match.groups())
     label = f'Ver {major}.{minor} ({number:03d})'
-    package = (Path(browser) / 'scripts/package.sh').read_text()
-    android = (Path(browser) / 'args/aegis-android.gn').read_text()
-    # Android 已使用独立、连续的 200xxxxxxx 编号，不能由产品主版本乘十亿重算。
-    code_match = re.search(r'^android_override_version_code = "(\d+)"$', android, re.M)
+    if number >= 10000 or label not in text:
+        raise ValueError('产品版本元数据不一致')
+    return '.'.join(match.groups()), number, label
+
+
+def validate_version(src, browser, previous=0, enforce_history=False, platform='desktop'):
+    """按目标平台验证源码、安装元数据及连续构建号。"""
+    browser = Path(browser)
+    desktop = (browser / 'overlay' / VERSION_HEADER).read_text()
+    android = android_version_header(browser)
+    expected = android if platform == 'android' else desktop
+    if (Path(src) / VERSION_HEADER).read_text() != expected:
+        raise ValueError('源码与对应平台的版本头不一致')
+    desktop_version, desktop_number, _ = read_version(desktop)
+    android_version, android_number, android_label = read_version(android)
+    package = (browser / 'scripts/package.sh').read_text()
+    args = (browser / 'args/aegis-android.gn').read_text()
+    code_match = re.search(r'^android_override_version_code = "(\d+)"$', args, re.M)
     code = int(code_match[1]) if code_match else 0
     if not 1 <= code <= 2100000000:
         raise ValueError('Android版本号超出发行范围，需保持升级连续性的版本迁移')
-    if (number >= 10000 or code % 10000 != number or label not in text
-            or '${AEGIS_PACKAGE_VERSION:-' + version + '}' not in package
-            or f'android_override_version_name = "{label}"' not in android):
-        raise ValueError('产品版本、打包版本及Android版本元数据不一致')
+    if (code % 10000 != android_number or f'android_override_version_name = "{android_label}"' not in args
+            or '${AEGIS_PACKAGE_VERSION:-' + desktop_version + '}' not in package):
+        raise ValueError('产品版本与对应平台的打包元数据不一致')
     if enforce_history:
-        validate_android_history(browser, code, label)
+        validate_android_history(browser, code, android_label)
+    version, number = ((android_version, android_number) if platform == 'android'
+                       else (desktop_version, desktop_number))
     if number <= previous:
         raise ValueError('本次真实编译前必须递增并提交完整产品版本')
     return version, number
@@ -147,3 +188,8 @@ def validate_android_history(browser, code, label):
         if code <= old_code:
             raise ValueError('Android versionCode 必须高于上一已提交版本')
         return
+
+
+if __name__ == '__main__':
+    browser = Path(__file__).resolve().parents[1]
+    validate_version(browser / 'overlay', browser)

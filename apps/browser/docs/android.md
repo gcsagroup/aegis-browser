@@ -8,6 +8,8 @@
 
 # Android status: No-Go
 
+Android 当前的 Chromium 版本与提交记录在[平台版本文件](../ci-pins/android.json)。
+
 This document covers the Android browser target only. iOS and a WebView wrapper are outside the current product scope.
 
 ## Current evidence boundary

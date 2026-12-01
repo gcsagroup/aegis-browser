@@ -16,14 +16,17 @@ permissions:
   contents: read
 concurrency:
   group: chromium-upstream-monitor
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   monitor:
     if: (github.event_name != 'schedule' || github.repository == 'gcsagroup/aegis-browser') && (github.repository != 'quinn521/aegis-browser' || github.event_name == 'workflow_dispatch' || github.base_ref == 'develop' || (github.event_name == 'push' && github.ref == 'refs/heads/develop'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      mac_update: ${{ steps.target.outputs.changed }}
+      report_artifact: ${{ steps.report.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -51,11 +54,19 @@ jobs:
           python apps/browser/scripts/release-assets_test.py
           python -m unittest discover -s apps/browser/scripts/ci -p '*_test.py'
       - name: 分平台核对官方来源
-        run: python apps/browser/scripts/check-chromium-upstream.py --output ci-evidence/upstream
+        id: official
+        continue-on-error: true
+        run: python apps/browser/scripts/check-chromium-upstream.py --output ci-evidence/upstream --mac-output ci-evidence/mac/latest.json
+      - id: target
+        name: 核对 Mac 是否有新的正式版本
+        run: |
+          changed=$(jq -er '(.status == "checked" and .candidates.Mac.behind == true) | tostring' ci-evidence/mac/latest.json)
+          printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
       - name: 汇总候选和未解决漏洞
         if: always()
         run: python apps/browser/scripts/ci/candidate.py summary --evidence ci-evidence
       - name: 保存核查证据
+        id: report
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -63,3 +74,163 @@ jobs:
           path: ci-evidence
           if-no-files-found: error
           retention-days: 30
+      - name: 报告未完成的三平台核查
+        if: steps.official.outcome == 'failure'
+        run: exit 1
+
+  mac-upgrade-pr:
+    needs: monitor
+    if: >-
+      !cancelled() && github.repository == 'gcsagroup/aegis-browser' &&
+      github.ref == 'refs/heads/main' && needs.monitor.outputs.mac_update == 'true'
+    environment: aegis-macos-upstream
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.plan.outputs.changed }}
+      head: ${{ steps.plan.outputs.head }}
+      tree: ${{ steps.plan.outputs.tree }}
+      number: ${{ steps.plan.outputs.number }}
+      verified: ${{ steps.plan.outputs.verified }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.monitor.outputs.report_artifact }}
+          merge-multiple: true
+          path: ci-evidence
+      - name: 创建限本仓库的上游更新令牌
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.AEGIS_MACOS_UPSTREAM_APP_ID }}
+          private-key: ${{ secrets.AEGIS_MACOS_UPSTREAM_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - id: plan
+        name: 生成或复用已核对的升级 PR
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_READ_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.https://github.com.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+        run: python3 -B apps/browser/scripts/ci/mac_upstream_pr.py ci-evidence/mac/latest.json
+
+      - name: 核对 Mac runner 路由
+        if: steps.plan.outputs.changed == 'true' && steps.plan.outputs.verified != 'true'
+        env:
+          RUNNER_LABEL: ${{ vars.AEGIS_MACOS_STABLE_RUNNER_LABEL }}
+        run: test -n "$RUNNER_LABEL" || { echo "::error::缺少 AEGIS_MACOS_STABLE_RUNNER_LABEL"; exit 1; }
+
+  mac-upstream-validation:
+    name: Mac 上游候选验收
+    needs: [monitor, mac-upgrade-pr]
+    if: >-
+      !cancelled() && needs.mac-upgrade-pr.result == 'success' &&
+      needs.mac-upgrade-pr.outputs.changed == 'true' && needs.mac-upgrade-pr.outputs.verified != 'true'
+    runs-on: [self-hosted, macOS, ARM64, "${{ vars.AEGIS_MACOS_STABLE_RUNNER_LABEL }}"]
+    timeout-minutes: 1440
+    concurrency:
+      group: macos-stable-source-${{ github.repository }}
+      queue: max
+    env:
+      CHROMIUM_ROOT: ${{ vars.AEGIS_MACOS_STABLE_CHROMIUM_ROOT }}
+      AEGIS_MACOS_STABLE_SEED_ROOT: ${{ vars.AEGIS_MACOS_STABLE_SEED_ROOT }}
+      AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
+      DEPOT_TOOLS_DIR: ${{ vars.AEGIS_MACOS_STABLE_DEPOT_TOOLS_DIR }}
+      HEAD_SHA: ${{ needs.mac-upgrade-pr.outputs.head }}
+      EXPECTED_TREE: ${{ needs.mac-upgrade-pr.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 只检出可信主线生成且内容已核对的 Git 树
+        run: |
+          test "$(git rev-parse "$HEAD_SHA^{tree}")" = "$EXPECTED_TREE"
+          git checkout --detach "$HEAD_SHA"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.monitor.outputs.report_artifact }}
+          merge-multiple: true
+          path: ci-evidence
+      - name: 登记本次 Mac 候选
+        run: printf '%s\n' "$HEAD_SHA" > "$RUNNER_TEMP/mac-upstream-head.txt"
+      - name: 记录候选尝试
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: mac-upstream-attempted-${{ needs.mac-upgrade-pr.outputs.head }}
+          path: ${{ runner.temp }}/mac-upstream-head.txt
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 90
+      - name: 同步固定源码并重放项目补丁
+        run: |
+          : "${CHROMIUM_ROOT:?请配置专用 AEGIS_MACOS_STABLE_CHROMIUM_ROOT}" "${DEPOT_TOOLS_DIR:?请配置 AEGIS_MACOS_STABLE_DEPOT_TOOLS_DIR}"
+          python3 -B apps/browser/scripts/ci/candidate.py check-mac-config --evidence ci-evidence
+          python3 -B apps/browser/scripts/ci/mac_upstream_source.py --root "$CHROMIUM_ROOT" --depot-tools "$DEPOT_TOOLS_DIR" --browser apps/browser
+      - name: 编译、原生测试及隔离验收
+        run: |
+          export PATH="$DEPOT_TOOLS_DIR:$PATH"
+          GITHUB_SHA="$HEAD_SHA" python3 -B apps/browser/scripts/ci/candidate.py build --platform mac --mac-upstream --evidence ci-evidence
+      - name: 核对可复用的本次验收收据
+        run: jq -e --arg head "$HEAD_SHA" '.productCommit == $head and .status == "candidate_validated" and .runtimeAcceptance == "passed"' ci-evidence/result.json
+      - name: 记录已验收提交
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: mac-upstream-validated-${{ needs.mac-upgrade-pr.outputs.head }}
+          path: ci-evidence/result.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: 保存本次验收及失败诊断
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: mac-upstream-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ci-evidence
+            !ci-evidence/candidate.zip
+          retention-days: 14
+
+  mac-upstream-promote:
+    needs: [mac-upgrade-pr, mac-upstream-validation]
+    if: >-
+      always() && needs.mac-upgrade-pr.result == 'success' &&
+      needs.mac-upgrade-pr.outputs.changed == 'true' &&
+      (needs.mac-upstream-validation.result == 'success' || needs.mac-upgrade-pr.outputs.verified == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    environment: aegis-macos-upstream
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: 创建限本仓库的上游更新令牌
+        id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349
+        with:
+          app-id: ${{ vars.AEGIS_MACOS_UPSTREAM_APP_ID }}
+          private-key: ${{ secrets.AEGIS_MACOS_UPSTREAM_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: 在主线保护规则下合并已验收的精确提交
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_READ_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ needs.mac-upgrade-pr.outputs.number }}
+          HEAD_SHA: ${{ needs.mac-upgrade-pr.outputs.head }}
+        run: python3 -B apps/browser/scripts/ci/mac_upstream_pr.py --promote
