@@ -23,6 +23,7 @@ archive = module('android_package_archive', 'android_package_archive.py')
 receipt = module('android_delivery_receipt', 'android-delivery-receipt.py')
 records = module('android_product_delivery', 'android_product_delivery.py')
 play = module('android_play', 'android-play.py')
+signer_inputs = module('android_signer_inputs', 'android_signer_inputs.py')
 verifier = module('verify_aab', 'verify-aab.py')
 release = module('android_github_release', 'android-github-release.py')
 
@@ -88,9 +89,24 @@ def chromium_trees(chromium):
     }
 
 
+def signer_assets():
+    name = os.environ.get('AEGIS_ANDROID_SIGNER_RUNNER_NAME')
+    require(name and os.environ.get('RUNNER_NAME') == name,
+            'Android signer job does not match the admitted runner')
+    home = signer_inputs.private_home(ROOT)
+    jar = signer_inputs.private_file(home, home / 'tools/bundletool.jar')
+    digest = os.environ['AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256']
+    require(release.is_sha(digest, 64) and archive.sha256(jar) == digest,
+            'Private Android bundletool differs from its pinned SHA-256')
+    return home, jar
+
+
 def verify_bundle_manifest(chromium, aab, build, *, version_name=None):
-    jar = chromium / 'src/third_party/android_build_tools/bundletool/cipd/bundletool.jar'
-    require(jar.is_file(), 'The pinned Chromium bundletool is missing')
+    if os.environ.get('AEGIS_ANDROID_SIGNER_RUNNER_NAME'):
+        _, jar = signer_assets()
+    else:
+        jar = chromium / 'src/third_party/android_build_tools/bundletool/cipd/bundletool.jar'
+        require(jar.is_file(), 'The pinned Chromium bundletool is missing')
     output = subprocess.run(['java', '-jar', str(jar), 'dump', 'manifest',
                              '--bundle=' + str(aab), '--module=base'],
                             capture_output=True, timeout=120, check=True)
@@ -119,13 +135,16 @@ def retire_producer_output(plan):
             and origin.get('sourceTree') == source['tree'],
             'Retain Android producer output until the sealed artifact is recorded')
     _, output = producer_output(run_id)
-    if not output.exists():
-        return
-    require_producer_output(output, run_id, source['sha'])
-    shutil.rmtree(output)
+    paths = [output]
+    if os.environ.get('AEGIS_ANDROID_HANDOFF_ROOT'):
+        paths.append(signer_inputs.spool_directory(run_id))
+    for path in paths:
+        if path.exists() or path.is_symlink():
+            require_producer_output(path, run_id, source['sha'])
+            shutil.rmtree(path)
 
 
-def producer_identity(plan):
+def producer_identity(plan, *, signer=False):
     require(plan['operation'] in PACKAGE_OPERATIONS, 'Android producer requires a packaging operation')
     identity = source_identity()
     require(identity['sha'] == os.environ['GITHUB_SHA'], 'Android producer checkout differs from workflow source')
@@ -136,9 +155,11 @@ def producer_identity(plan):
     runner = os.environ.get('RUNNER_NAME')
     require(re.fullmatch(r'[1-9][0-9]{0,15}', run_id) is not None and runner,
             'Android producer requires an Actions run and runner identity')
-    require(runner == os.environ.get('AEGIS_ANDROID_RELEASE_RUNNER_NAME'),
+    producer = os.environ.get('AEGIS_ANDROID_RELEASE_RUNNER_NAME')
+    signer_name = os.environ.get('AEGIS_ANDROID_SIGNER_RUNNER_NAME') if signer else None
+    require(runner == (signer_name or producer),
             'Android producer does not match the admitted runner')
-    return {'repository': REPOSITORY, 'runId': run_id, 'attempt': '1', 'runner': runner,
+    return {'repository': REPOSITORY, 'runId': run_id, 'attempt': '1', 'runner': producer,
             'source': identity, 'operation': plan['operation'], 'profile': plan['profile']}
 
 
@@ -190,6 +211,7 @@ def compile_bundle(plan):
     identity = producer['source']
     package_admission(plan, identity)
     chromium, out = producer_output(producer['runId'])
+    spool = signer_inputs.create_spool(producer['runId']) if os.environ.get('AEGIS_ANDROID_HANDOFF_ROOT') else None
     # The unsigned AAB and symbols must come from this run's empty GN output.
     env = {**os.environ, 'CHROMIUM_ROOT': str(chromium), 'OUT_DIR': str(out),
            'AEGIS_ANDROID_VERSION_NAME': identity['version'], 'AEGIS_ANDROID_VERSION_CODE': identity['build']}
@@ -203,39 +225,70 @@ def compile_bundle(plan):
     if 'symbols.zip' in files:
         zip_symbols(out, files['symbols.zip'])
         require_producer_file(files['symbols.zip'])
-    return {**producer, 'trees': chromium_trees(chromium),
-            'sha256': {name: archive.sha256(path) for name, path in files.items()}}
+    digests = {name: archive.sha256(path) for name, path in files.items()}
+    if spool is not None:
+        for name, path in files.items():
+            with path.open('rb') as source, (spool / name).open('xb') as output:
+                shutil.copyfileobj(source, output)
+            (spool / name).chmod(0o640)
+        (spool / '.aegis-producer').write_text(f"{producer['runId']}\n{identity['sha']}\n")
+    return {**producer, 'trees': chromium_trees(chromium), 'sha256': digests}
 
 
-def require_same_runner(run_id, sha):
+def require_package_runner(run_id, sha):
     jobs = release._get_jobs(run_id)
     compile_job = release._successful_job({'id': run_id, 'head_sha': sha, 'jobs': jobs}, 'delivery / compile')
     matches = [job for job in jobs if job.get('name') == 'delivery / package']
     require(len(matches) == 1, 'Android package job is missing or ambiguous')
     package_job = matches[0]
     runner_id = compile_job.get('runner_id')
+    package_runner_id = package_job.get('runner_id')
     require(release.is_id(package_job.get('id')) and package_job.get('run_id') == run_id
             and package_job.get('run_attempt') == 1 and package_job.get('head_sha') == sha
             and package_job.get('status') == 'in_progress'
-            and release.is_id(runner_id) and package_job.get('runner_id') == runner_id,
-            'Android compile and package jobs must use the same runner')
+            and release.is_id(runner_id) and release.is_id(package_runner_id),
+            'Android compile and package job identities are incomplete')
+    signer_name = os.environ.get('AEGIS_ANDROID_SIGNER_RUNNER_NAME')
+    if signer_name:
+        require(runner_id != package_runner_id and package_job.get('runner_name') == signer_name
+                and compile_job.get('runner_name') == os.environ['AEGIS_ANDROID_RELEASE_RUNNER_NAME'],
+                'Android compile and package jobs require separate admitted runners')
+    else:
+        require(package_runner_id == runner_id, 'Android compile and package jobs must use the same runner')
+    return runner_id, package_runner_id
 
 
 def sign_and_seal(plan, handoff):
-    producer = producer_identity(plan)
+    producer = producer_identity(plan, signer=True)
     identity = producer['source']
     admission = package_admission(plan, identity)
     run_id = producer['runId']
-    chromium, out = producer_output(run_id)
-    expected = {**producer, 'trees': chromium_trees(chromium)}
+    isolated = bool(os.environ.get('AEGIS_ANDROID_SIGNER_RUNNER_NAME'))
+    require(isinstance(handoff, dict), 'Invalid Android compile handoff')
+    trees = handoff.get('trees')
+    if isolated:
+        home, _ = signer_assets()
+        keystore = signer_inputs.private_file(home, os.environ['AEGIS_ANDROID_KEYSTORE'], secret=True)
+        chromium, spool = None, signer_inputs.spool_directory(run_id)
+        require(isinstance(trees, dict) and trees.keys() == {'chromium', 'v8'}
+                and all(release.is_sha(tree) for tree in trees.values()),
+                'Invalid Android compile source trees')
+        files = {'unsigned.aab': spool / 'unsigned.aab'}
+        if plan['profile'] == 'release':
+            files['symbols.zip'] = spool / 'symbols.zip'
+    else:
+        keystore = Path(os.environ['AEGIS_ANDROID_KEYSTORE'])
+        chromium, out = producer_output(run_id)
+        trees = chromium_trees(chromium)
+        files = producer_files(out, plan['profile'])
+        require_producer_output(out, run_id, identity['sha'])
+    expected = {**producer, 'trees': trees}
     require(isinstance(handoff, dict) and {key: value for key, value in handoff.items() if key != 'sha256'} == expected,
             'Android compile handoff does not match this run, runner or source')
-    files = producer_files(out, plan['profile'])
     digests = handoff.get('sha256')
     require(isinstance(digests, dict) and digests.keys() == files.keys()
             and all(release.is_sha(digest, 64) for digest in digests.values()), 'Invalid Android compile asset digests')
-    require_producer_output(out, run_id, identity['sha'])
-    require_same_runner(int(run_id), identity['sha'])
+    builder_id, signer_id = require_package_runner(int(run_id), identity['sha'])
     store = release._store()
     require_absent(plan['version'], plan['build'], store, ('package', 'upload-start', 'upload-result'))
     if admission is not None:
@@ -245,9 +298,12 @@ def sign_and_seal(plan, handoff):
     release_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='producer-', dir=release_dir) as temp:
         for name, path in files.items():
-            require_producer_file(path)
             staged = Path(temp) / name
-            shutil.copyfile(path, staged)
+            if isolated:
+                signer_inputs.copy_spooled_file(spool, name, staged, archive.MAX_MEMBER)
+            else:
+                require_producer_file(path)
+                shutil.copyfile(path, staged)
             require(archive.sha256(staged) == digests[name], 'Android compile asset digest mismatch')
         unsigned = Path(temp) / 'unsigned.aab'
         archive.assert_aab(unsigned)
@@ -258,7 +314,7 @@ def sign_and_seal(plan, handoff):
         signed = Path(temp) / 'signed.aab'
         authorize_package_source(identity, admission)
         signing = subprocess.run([
-            'jarsigner', '-keystore', str(Path(os.environ['AEGIS_ANDROID_KEYSTORE']).resolve(strict=True)),
+            'jarsigner', '-keystore', str(keystore.resolve(strict=True)),
             '-storepass:env', 'AEGIS_ANDROID_STORE_PASSWORD', '-keypass:env', 'AEGIS_ANDROID_KEY_PASSWORD',
             '-signedjar', str(signed), str(unsigned), os.environ['AEGIS_ANDROID_KEY_ALIAS'],
         ], capture_output=True, timeout=120)
@@ -266,10 +322,14 @@ def sign_and_seal(plan, handoff):
         require(verifier.certificate_sha256(signed) == certificate,
                 'App Bundle certificate differs from the pinned upload key')
         require(source_identity() == identity, 'Android producer source changed before sealing')
-        return seal_package(plan, identity, signed, symbols, certificate, int(run_id))
+        build_provenance = None
+        if isolated:
+            build_provenance = {'builderRunnerId': builder_id, 'signerRunnerId': signer_id,
+                                'trees': trees, 'unsignedAssetSha256': digests}
+        return seal_package(plan, identity, signed, symbols, certificate, int(run_id), build_provenance=build_provenance)
 
 
-def seal_package(plan, identity, aab, symbols, certificate, run_id):
+def seal_package(plan, identity, aab, symbols, certificate, run_id, *, build_provenance=None):
     version, build = plan['version'], plan['build']
     require((version, build) == (identity['version'], identity['build']),
             'Requested versionCode differs from the committed Android source')
@@ -283,6 +343,8 @@ def seal_package(plan, identity, aab, symbols, certificate, run_id):
                 'source': {'sha': identity['sha'], 'tree': identity['tree'], 'dirty': False},
                 'details': {'certificateSha256': certificate},
                 'assets': []}
+    if build_provenance:
+        manifest['details']['build'] = build_provenance
     for name, path in files.items():
         manifest['assets'].append({'name': name, 'size': Path(path).stat().st_size, 'sha256': archive.sha256(path)})
     manifest['assets'].sort(key=lambda row: row['name'])
@@ -336,14 +398,19 @@ def register_uploaded_package(plan, store):
     run['jobs'] = release._get_jobs(run_id)
     first_attempt = os.environ['GITHUB_RUN_ATTEMPT'] == '1'
     job = release._package_job(run, run_id, source['sha'], same_run=first_attempt)
+    isolated = bool(os.environ.get('AEGIS_ANDROID_SIGNER_RUNNER_NAME'))
+    if isolated:
+        signer_assets()
+        require(job.get('runner_name') == os.environ['AEGIS_ANDROID_SIGNER_RUNNER_NAME'],
+                'Android receipt requires the admitted isolated package runner')
     artifact_id = int(os.environ['AEGIS_ANDROID_PACKAGE_ARTIFACT_ID'])
     digest = os.environ['AEGIS_ANDROID_PACKAGE_ARTIFACT_DIGEST']
     require(release.is_id(artifact_id) and release.is_sha(digest, 64), 'Missing Android signer artifact evidence')
     name = f'android-package-{run_id}-1'
     artifact = {'id': artifact_id, 'name': name, 'digest': 'sha256:' + digest}
     certificate = verifier.normalize_certificate(os.environ['AEGIS_ANDROID_CERT_SHA256'])
-    chromium = Path(os.environ['CHROMIUM_ROOT']).resolve(strict=True)
-    with tempfile.TemporaryDirectory(prefix='aegis-android-record-') as temp:
+    chromium = None if isolated else Path(os.environ['CHROMIUM_ROOT']).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix='aegis-android-record-', dir=ROOT if isolated else None) as temp:
         bundle = Path(temp) / 'package.zip'
         directory = Path(temp) / 'package'
         release.download_package_artifact(run_id, artifact['id'], bundle, expected_digest=artifact['digest'])
@@ -525,6 +592,10 @@ def main():
         with Path(os.environ['GITHUB_OUTPUT']).open('a') as outputs:
             outputs.write('handoff=' + json.dumps(handoff, separators=(',', ':')) + '\n')
         return
+    if command == 'verify-signer':
+        home, _ = signer_assets()
+        signer_inputs.private_file(home, os.environ['AEGIS_ANDROID_KEYSTORE'], secret=True)
+        return
     if command == 'package':
         sign_and_seal(value, json.loads(os.environ['AEGIS_ANDROID_COMPILE_HANDOFF']))
         return
@@ -600,7 +671,7 @@ def is_draft(release_row, tag):
 
 def sys_argv():
     import sys
-    require(len(sys.argv) == 2, 'Usage: android-delivery.py check-new-package|compile|package|record-package|retire-producer-output|import|play-stage|stage|validate-query')
+    require(len(sys.argv) == 2, 'Usage: android-delivery.py check-new-package|compile|verify-signer|package|record-package|retire-producer-output|import|play-stage|stage|validate-query')
     return sys.argv[1]
 
 

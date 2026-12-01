@@ -45,7 +45,18 @@ Android 交付与公开发布实现经 fork 分支 PR 进入 `gcsagroup/aegis-br
 3. 将 `AEGIS_ANDROID_GITHUB_RELEASE_ADMIN_IDS` 设为晋升审核人的逗号分隔数字 ID。当前 Environment 审核人与批准人都必须仍是仓库 Admin，且在该列表中。发起的 Admin 可以是批准人。
 4. 设置 `AEGIS_ANDROID_DELIVERY_BOT` 为固定 App `{actorId, appId, slug}`，以及 `AEGIS_ANDROID_BOT_INSTALLATION_ID` 和密钥 `AEGIS_ANDROID_BOT_PRIVATE_KEY`。安装令牌仅限 Actions write 与 contents read。为控制器创建 Environment `aegis-android-bot`。不要把 GitHub App 权限扩到 dispatch 以外。
 5. 保留既有 Play 相关 Environment：打包用 `aegis-release-android`，draft 上传与状态用 `aegis-play`，以及 `aegis-android-distribute`、`aegis-android-submit`，candidate-tag draft 用 `aegis-android-draft`。在 `AEGIS_ANDROID_RELEASE_RUNNERS_READY` 恰好为 `true` 之前，runner 保持关闭。
-6. 将仓库变量 `AEGIS_ANDROID_RELEASE_RUNNER_NAME` 设为专用 runner 的注册名称。名称由小写字母、数字和连字符组成，以字母或数字开头，最多 64 个字符。在现有架构标签之外，仅为该 runner 添加自定义标签 `aegis-android-host-<runner-name>`，让编译与签名作业都使用同一台 runner 的本地输出。
+6. 将 `AEGIS_ANDROID_RELEASE_RUNNER_NAME` 设为专用构建 runner 的注册名，并为它添加 `aegis-android-host-<runner-name>` 标签。名称由小写字母、数字和连字符组成，以字母或数字开头。
+
+### 独立 CI 签名 runner
+
+显式填写 **Expected source SHA** 时需要专用 Apple Silicon macOS 签名 runner。由标准 CI 账号 `aegis-android-sign` 运行服务，真实 home 为 `/Users/aegis-android-sign`，权限为 0700。runner 安装、工作区、Java、Node、Python、GitHub CLI 等非系统工具放在该账号目录下。验收时核对编译 VM 的挂载表和访问权限，确认 guest 无法访问签名账号目录。
+
+1. 将 runner 注册到上游仓库，添加 `aegis-android-signer` 和 `aegis-android-signer-host-<runner-name>` 标签。设置 `AEGIS_ANDROID_SIGNER_RUNNER_NAME` 为注册名，编译与签名的 runner ID 必须不同。
+2. 将 `AEGIS_ANDROID_HANDOFF_ROOT` 设为 `/Volumes/CI` 下的专用物理目录，确保 Linux guest 与 macOS 上路径相同。通过专用组和组继承授予 builder 写入权限、signer 读取及遍历权限。用实际 Linux runner 创建 0640 文件，并从签名账号读取验证。每次交接只包含未签名 AAB 和适用的符号。
+3. 将可信 bundletool 安装到 `/Users/aegis-android-sign/tools/bundletool.jar`，把已核验的 SHA-256 设为 `AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256`。签名和登记作业使用该私有副本。
+4. 将现有上传 keystore 置于签名账号私有目录，权限设为 0600。将 `AEGIS_ANDROID_KEYSTORE` 指向该文件，沿用 `aegis-release-android` 中的密码和已批准的证书指纹。核对签名账号可用密钥，并在隔离验收前迁出编译账号仍能读取的旧 keystore。
+
+签名作业将交接文件复制到私有工作区并复算摘要，再调用上传密钥。封存清单保存两个 runner ID、Chromium/V8 树和未签名输入的摘要。回执登记成功后由编译 runner 回收构建和交接目录。
 
 晋升审批作业使用受保护 Environment，且没有仓库写 token。只有该作业成功后，发布者才进入队列 `android-public-release-<repository>`。prerelease 发布跳过审批作业，直接进入同一队列。Environment 审批评论必须恰好是晋升预览摘要里的 `publish <plan SHA-256>`。批准后会重算 plan，摘要必须一致。
 

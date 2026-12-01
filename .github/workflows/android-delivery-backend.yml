@@ -48,6 +48,8 @@ jobs:
       candidate: ${{ steps.source.outputs.candidate }}
       runner: ${{ steps.runner.outputs.runner }}
       runner_name: ${{ steps.runner.outputs.runner_name }}
+      signer: ${{ steps.runner.outputs.signer }}
+      signer_name: ${{ steps.runner.outputs.signer_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -82,12 +84,16 @@ jobs:
           printf 'candidate=%s\n' "$candidate" >> "$GITHUB_OUTPUT"
       - id: runner
         if: ${{ fromJSON(steps.plan.outputs.plan).operation == 'package' || fromJSON(steps.plan.outputs.plan).operation == 'package-upload' || fromJSON(steps.plan.outputs.plan).operation == 'draft' }}
-        name: Require dedicated Android runner / 核验 Android 专用构建机
+        name: Require dedicated Android delivery runners / 核验 Android 专用 runner
         env:
+          ANDROID_PACKAGE_SOURCE_SHA: ${{ fromJSON(steps.plan.outputs.plan).package_source_sha }}
           ANDROID_RUNNERS_READY: ${{ vars.AEGIS_ANDROID_RELEASE_RUNNERS_READY }}
           AEGIS_ANDROID_RUNNER_ARCH: ${{ vars.AEGIS_ANDROID_RUNNER_ARCH }}
           AEGIS_ANDROID_EXPERIMENTAL_ARM64: ${{ vars.AEGIS_ANDROID_EXPERIMENTAL_ARM64 }}
           AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ vars.AEGIS_ANDROID_RELEASE_RUNNER_NAME }}
+          AEGIS_ANDROID_SIGNER_RUNNER_NAME: ${{ vars.AEGIS_ANDROID_SIGNER_RUNNER_NAME }}
+          AEGIS_ANDROID_HANDOFF_ROOT: ${{ vars.AEGIS_ANDROID_HANDOFF_ROOT }}
+          AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256: ${{ vars.AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256 }}
         run: ruby scripts/release/runner.rb >> "$GITHUB_OUTPUT"
   compile:
     needs: admission
@@ -103,6 +109,7 @@ jobs:
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
       AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
       AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ needs.admission.outputs.runner_name }}
+      AEGIS_ANDROID_HANDOFF_ROOT: ${{ needs.admission.outputs.signer_name != '' && vars.AEGIS_ANDROID_HANDOFF_ROOT || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -122,7 +129,7 @@ jobs:
   package:
     needs: [admission, compile]
     if: ${{ needs.compile.result == 'success' }}
-    runs-on: ${{ fromJSON(needs.admission.outputs.runner) }}
+    runs-on: ${{ fromJSON(needs.admission.outputs.signer) }}
     permissions:
       contents: read
       actions: read
@@ -135,6 +142,9 @@ jobs:
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
       AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
       AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ needs.admission.outputs.runner_name }}
+      AEGIS_ANDROID_SIGNER_RUNNER_NAME: ${{ needs.admission.outputs.signer_name }}
+      AEGIS_ANDROID_HANDOFF_ROOT: ${{ needs.admission.outputs.signer_name != '' && vars.AEGIS_ANDROID_HANDOFF_ROOT || '' }}
+      AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256: ${{ vars.AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256 }}
       RELEASE_DESTINATION: ${{ fromJSON(needs.admission.outputs.plan).destination }}
       RELEASE_TAG: ${{ fromJSON(needs.admission.outputs.plan).tag }}
     steps:
@@ -151,6 +161,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Verify the dedicated signing account before accessing key passwords
+        if: ${{ needs.admission.outputs.signer_name != '' }}
+        env:
+          AEGIS_ANDROID_KEYSTORE: ${{ vars.AEGIS_ANDROID_KEYSTORE }}
+        run: python3 scripts/release/android-delivery.py verify-signer
       - name: Sign admitted AAB and verify upload signature / 签名并验签
         env:
           CHROMIUM_ROOT: ${{ vars.AEGIS_CHROMIUM_ROOT }}
@@ -172,7 +187,7 @@ jobs:
   record:
     needs: [admission, package]
     if: ${{ needs.package.result == 'success' }}
-    runs-on: ${{ fromJSON(needs.admission.outputs.runner) }}
+    runs-on: ${{ fromJSON(needs.admission.outputs.signer) }}
     permissions:
       contents: write
       actions: read
@@ -180,6 +195,8 @@ jobs:
     env:
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
       AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
+      AEGIS_ANDROID_SIGNER_RUNNER_NAME: ${{ needs.admission.outputs.signer_name }}
+      AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256: ${{ vars.AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256 }}
       RELEASE_DESTINATION: ${{ fromJSON(needs.admission.outputs.plan).destination }}
       RELEASE_TAG: ${{ fromJSON(needs.admission.outputs.plan).tag }}
     steps:
@@ -203,8 +220,23 @@ jobs:
           CHROMIUM_ROOT: ${{ vars.AEGIS_CHROMIUM_ROOT }}
           AEGIS_ANDROID_CERT_SHA256: ${{ vars.AEGIS_ANDROID_CERT_SHA256 }}
         run: python3 scripts/release/android-delivery.py record-package
+  retire:
+    needs: [admission, record]
+    if: ${{ needs.record.result == 'success' }}
+    runs-on: ${{ fromJSON(needs.admission.outputs.runner) }}
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    continue-on-error: true
+    env:
+      ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
+      AEGIS_ANDROID_HANDOFF_ROOT: ${{ needs.admission.outputs.signer_name != '' && vars.AEGIS_ANDROID_HANDOFF_ROOT || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Retire the recorded producer's build output
-        continue-on-error: true
         env:
           CHROMIUM_ROOT: ${{ vars.AEGIS_CHROMIUM_ROOT }}
         run: |
