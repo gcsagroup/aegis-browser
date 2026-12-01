@@ -32,7 +32,7 @@ Only manual upstream deliveries on protected main enable the launcher. Other
 processes running under the same OS account have the same filesystem access;
 use a dedicated account for runners that execute untrusted code. With less
 than 30 GiB available on a mounted `/Volumes/CI` at build setup, the builder
-requests read-only cache access. On Linux it reads the host virtiofs mount at or below that path. An unavailable capacity reading also selects read-only mode. Earlier ccache versions compile directly. The delivery namespace isolates objects written under earlier cache settings. ccache evicts older entries toward its size
+requests read-only cache access. For a Linux VM, identify its active data disk image on the host. If that file is already visible through virtiofs, put its absolute guest-visible path on one line in `~/.config/aegis-browser/ccache-host-backing-file`. The builder checks free space on the filesystem of that file. Leave the mapping absent when the backing file is outside existing shares. An absent mapping or unavailable capacity reading selects read-only mode. Earlier ccache versions compile directly. The delivery namespace isolates objects written under earlier cache settings. ccache evicts older entries toward its size
 target. Measure actual hits after subsequent builds with
 `CCACHE_CONFIGPATH="$HOME/.config/aegis-browser/ccache.conf" ccache -s`.
 To disable the cache for future builds, move the configuration out of this

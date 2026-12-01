@@ -28,7 +28,7 @@ export DEPOT_TOOLS_UPDATE="${DEPOT_TOOLS_UPDATE:-0}"
 
 # Only enable a provisioned launcher for delivery from protected upstream main.
 configure_delivery_ccache() {
-  export AEGIS_DELIVERY_CCACHE=0
+  export AEGIS_DELIVERY_CCACHE=0 AEGIS_DELIVERY_CCACHE_READONLY=0
   [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == gcsagroup/aegis-browser &&
      "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_REF_PROTECTED:-}" == true &&
      "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]] || return 0
@@ -47,16 +47,25 @@ configure_delivery_ccache() {
 
     local backing=/Volumes/CI free_kib
     if [[ "$platform" == linux ]]; then
-      # The guest root is not a capacity reading for the host APFS disk.
-      backing="$(findmnt -rn -t virtiofs -o TARGET 2>/dev/null | awk '$0 == "/Volumes/CI" || index($0,"/Volumes/CI/") == 1 {if (!path || $0 == "/Volumes/CI") path=$0} END {print path}')" || backing=""
+      # The release operator identifies the guest disk's actual host backing file.
+      # A handoff directory can be on a different host filesystem.
+      local mapping="$HOME/.config/aegis-browser/ccache-host-backing-file"
+      backing=""
+      if [[ -r "$mapping" ]]; then
+        IFS= read -r backing < "$mapping" || backing=""
+      fi
+      if [[ "$backing" != /* || ! -f "$backing" ]] ||
+         [[ "$(findmnt -n -T "$backing" -o FSTYPE 2>/dev/null)" != virtiofs ]]; then
+        backing=""
+      fi
     fi
-    if [[ -d "$backing" ]]; then
+    if [[ -n "$backing" && -e "$backing" ]]; then
       free_kib="$(df -Pk "$backing" | awk 'NR == 2 {print $4}')" || free_kib=""
     else
       free_kib=""
     fi
     if [[ ! "$free_kib" =~ ^[0-9]+$ ]] || ((free_kib < 30 * 1024 * 1024)); then
-      export CCACHE_READONLY=1
+      export AEGIS_DELIVERY_CCACHE_READONLY=1
     fi
     export AEGIS_DELIVERY_CCACHE="$platform"
   fi
