@@ -9,7 +9,8 @@ import {isDeepStrictEqual} from 'node:util';
 
 const UPSTREAM = 'gcsagroup/aegis-browser';
 const UPSTREAM_ID = '1348409663';
-const WORKFLOWS = new Map([['delivery', ['.github/workflows/ios-delivery.yml', '.github/workflows/ios-delivery-full.yml', '.github/workflows/ios-clear-empty-upload.yml']], ['controller', '.github/workflows/ios-delivery-bot.yml'], ['github-release', '.github/workflows/ios-github-release.yml'], ['validation', '.github/workflows/ios-release-validation.yml'], ['coverage', '.github/workflows/ios-coverage.yml']]);
+const WORKFLOWS = new Map([['delivery', ['.github/workflows/ios-delivery.yml', '.github/workflows/ios-delivery-full.yml', '.github/workflows/ios-clear-empty-upload.yml']], ['controller', '.github/workflows/ios-delivery-bot.yml'], ['github-release', '.github/workflows/ios-github-release.yml'], ['validation', '.github/workflows/ios-release-validation.yml'], ['coverage', '.github/workflows/ios-coverage.yml'],
+  ['development-verification', '.github/workflows/ios-development-verification.yml']]);
 const requirePolicy = createRequire(import.meta.url);
 class OperatorError extends Error {}
 function requireValue(value, message) { if (!value) throw new OperatorError(message); }
@@ -220,12 +221,14 @@ export async function requireIosAdministrator({environment = process.env, api = 
     const repository = repositoryName(environment.GITHUB_REPOSITORY || UPSTREAM);
     const token = environment.GH_TOKEN || environment.GITHUB_TOKEN;
     requireValue(token && WORKFLOWS.has(context), 'Token and known operator context required for Admin verification');
-    if (['delivery', 'controller', 'github-release'].includes(context)) requireValue(repository === UPSTREAM, 'Privileged iOS delivery repository must be canonical upstream');
+    const privileged = ['delivery', 'controller', 'github-release', 'development-verification'].includes(context);
+    if (privileged) requireValue(repository === UPSTREAM, 'Privileged iOS delivery repository must be canonical upstream');
     const metadata = await api(repository, '', {token});
     requireValue(metadata?.full_name === repository && Number.isSafeInteger(metadata.id) && metadata.id > 0, 'Repository identity could not be verified');
-    if (['delivery', 'controller', 'github-release'].includes(context)) requireValue(String(metadata.id) === UPSTREAM_ID, 'Canonical repository identity changed');
+    if (privileged) requireValue(String(metadata.id) === UPSTREAM_ID, 'Canonical repository identity changed');
     if (environment.GITHUB_ACTIONS !== 'true') {
       requireValue(context !== 'github-release', 'GitHub release requires a pinned App dispatch');
+      requireValue(context !== 'development-verification', 'Development verification requires a canonical Actions dispatch');
       const user = await userApi(token);
       requireValue(validUser(user), 'Authenticated token user identity is invalid');
       const grant = await api(repository, `/collaborators/${encodeURIComponent(user.login)}/permission`, {token});
@@ -244,6 +247,8 @@ export async function requireIosAdministrator({environment = process.env, api = 
       (context === 'delivery' && run.path === '.github/workflows/ios-delivery.yml' && run.event === 'push' && environment.GITHUB_REF?.startsWith('refs/tags/candidate/ios/'))), 'Unauthorized operator event context');
     const ref = run.event === 'push' ? 'refs/tags/' : 'refs/heads/';
     requireValue(environment.GITHUB_REF === ref+run.head_branch, 'Actions run/ref context changed');
+    if (context === 'development-verification') requireValue(attempt === 1 && environment.GITHUB_REF === 'refs/heads/main',
+      'Development verification requires the first dispatch on canonical main');
     requireValue(validUser(run.actor) && validUser(run.triggering_actor), 'Actions actor identity is incomplete');
     requireValue(run.actor.login === environment.GITHUB_ACTOR && String(run.actor.id) === environment.GITHUB_ACTOR_ID &&
       run.triggering_actor.login === environment.GITHUB_TRIGGERING_ACTOR, 'Actions original/triggering actor identity changed');
@@ -280,7 +285,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       await requireIosAdministrator();
       console.log(JSON.stringify(await verifyCandidateTagPolicy()));
     } else {
-      if (process.argv.length !== 4 || process.argv[2] !== '--context') throw new OperatorError('Usage: ios-operator.mjs --context delivery|github-release|validation|coverage');
+      if (process.argv.length !== 4 || process.argv[2] !== '--context') throw new OperatorError('Usage: ios-operator.mjs --context delivery|github-release|validation|coverage|development-verification');
       const context = process.argv[3];
       const result = await requireIosAdministrator({context});
       if (context === 'github-release') {

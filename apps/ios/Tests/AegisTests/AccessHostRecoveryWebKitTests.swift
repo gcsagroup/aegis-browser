@@ -2296,19 +2296,6 @@ extension AccessHostRecoveryWebKitTests {
         }
     }
 
-    #if DEBUG
-    func testSelectingDoubanRetiresOriginalRealmAndPreservesHeldDebianNavigation() async throws {
-        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_631, cancelDebian: false)
-    }
-
-    func testDeselectingDebianAfterDoubanRetirementRejectsLatePreparation() async throws {
-        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_633, cancelDebian: true)
-    }
-
-    func testSelectingDoubanDoesNotRetireTheLiveStartPage() async throws {
-        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_635, cancelDebian: false, visitingStart: true)
-    }
-
     private func fixtureTLSIdentity() throws -> (NWProtocolTLS.Options, SecCertificate) {
         let resource = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "geosite-beta-hold-test-only",
                                                                withExtension: "p12"))
@@ -2325,6 +2312,19 @@ extension AccessHostRecoveryWebKitTests {
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_local_identity(tls.securityProtocolOptions, try XCTUnwrap(sec_identity_create(identity)))
         return (tls, certificate)
+    }
+
+    #if DEBUG
+    func testSelectingDoubanRetiresOriginalRealmAndPreservesHeldDebianNavigation() async throws {
+        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_631, cancelDebian: false)
+    }
+
+    func testDeselectingDebianAfterDoubanRetirementRejectsLatePreparation() async throws {
+        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_633, cancelDebian: true)
+    }
+
+    func testSelectingDoubanDoesNotRetireTheLiveStartPage() async throws {
+        try await assertSelectingDoubanDuringDebianHold(managedPort: 18_635, cancelDebian: false, visitingStart: true)
     }
 
     private func assertSelectingDoubanDuringDebianHold(managedPort: UInt16, cancelDebian: Bool,
@@ -2499,6 +2499,129 @@ extension AccessHostRecoveryWebKitTests {
         .init(host: "www.google.com", region: .outsideMainland, category: "WEB", pageTitle: "Google", selectedInCategoryMode: false)
     ]
 
+    func testRegionLookupStopsForProtectedRouteAndUnsavedOptOut() async throws {
+        let fixture = AccessGeoSiteCacheTests.Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        var selection = AccessGeoSiteCache.Selection(mode: .smart, categories: [], automaticScope: .categories,
+                                                     regionSource: .automatic)
+        await cache.restore(migrating: selection)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["protected.example.invalid": "privacy", "service.example.invalid": "service"],
+                     forKey: "browser.websiteAcceleration.siteChoices.v1")
+        let calls = OSAllocatedUnfairLock(initialState: 0)
+        let resolver = AccessNetworkRegionResolver(lookup: {
+            calls.withLock { $0 += 1 }
+            try await Task.sleep(for: .seconds(30))
+            return .mainland
+        }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let gate = WindowPrepareGate()
+        defer { gate.finish() }
+        let publisher = AccessProxyEntryPublisher { _, _ in
+            await gate.wait()
+            throw URLError(.cannotConnectToHost)
+        }
+        let coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .dev, locationPreferences: defaults,
+                                                     geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        let window = show(tab.webView)
+        defer { window.isHidden = true }
+        try await waitUntil({ tab.liveCommittedDocumentURL?.absoluteString == "aegis://start" && !tab.isLoading },
+                            message: "The start page must settle before simulating an approved route")
+
+        let ordinary = URL(string: "https://ordinary.example.invalid/")!
+        tab.adoptPolicyMainFrameNavigationForTests(url: ordinary)
+        coordinator.mainFrameRouteApproved(tab: tab, url: ordinary, sequence: 0)
+        XCTAssertEqual(resolver.state, .idle, "Empty category scopes do not need a region")
+        selection.categories = [.douban]
+        try cache.setSelection(selection)
+        try await waitUntil({ calls.withLock { $0 } == 1 }, message: "An enabled scope starts one lookup")
+        tab.stop()
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "Stopping an approved load on the start page ends its demand")
+        tab.adoptPolicyMainFrameNavigationForTests(url: ordinary)
+        coordinator.mainFrameRouteApproved(tab: tab, url: ordinary, sequence: 0)
+        try await waitUntil({ calls.withLock { $0 } == 2 })
+
+        let protected = URL(string: "https://protected.example.invalid./")!
+        tab.loadFromAddressBar(protected)
+        if BrowserTab.supportsSiteLocationPrivacy {
+            XCTAssertEqual(tab.pendingAddressNavigation?.url, protected)
+        } else {
+            XCTAssertTrue(coordinator.isMainFrameRouteIndeterminate(tab: tab, url: protected))
+        }
+        XCTAssertEqual(resolver.state, .idle)
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "A pending protected target cannot trigger a lookup after a path change")
+        XCTAssertEqual(calls.withLock { $0 }, 2)
+
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        try await waitUntil({ calls.withLock { $0 } == 3 }, message: "Explicit region settings can request a lookup")
+        fixture.fault.withLock { $0 = .writeLedger }
+        XCTAssertThrowsError(try coordinator.selectRegionSource(.manual, for: tab))
+        XCTAssertEqual(cache.status, .unsaved)
+        XCTAssertEqual(cache.selection?.regionSource, .automatic)
+        XCTAssertEqual(resolver.state, .idle)
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "A failed opt-out save cancels detection until the setting can be saved")
+        XCTAssertEqual(calls.withLock { $0 }, 3)
+
+        fixture.fault.withLock { $0 = nil }
+        try coordinator.selectRegionSource(.manual, for: tab)
+        XCTAssertEqual(cache.selection?.regionSource, .manual)
+        coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        tab.stop()
+        try coordinator.selectRegionSource(.automatic, for: tab)
+        let service = URL(string: "https://service.example.invalid/")!
+        tab.loadFromAddressBar(service)
+        XCTAssertEqual(tab.pendingAddressNavigation?.url, service)
+        gate.finish()
+        try await waitUntil({ tab.lastMainFrameFailure?.url == service && tab.pendingAddressNavigation == nil })
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "A failed preparation is no longer a pending route")
+
+        var submission = URLRequest(url: service)
+        submission.httpMethod = "POST"
+        submission.httpBody = Data("fixture".utf8)
+        tab.load(submission)
+        XCTAssertNil(tab.pendingAddressNavigation)
+        XCTAssertNil(tab.mainFrameRouteTargetURL)
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "A rejected store switch must clear lookup demand")
+    }
+
+    func testExplicitRegionDetectionDoesNotUnlockRulesDuringClockRollback() async throws {
+        let fixture = AccessGeoSiteCacheTests.Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: .init(mode: .smart, categories: [.douban], automaticScope: .categories,
+                                             regionSource: .automatic))
+        let resolver = AccessNetworkRegionResolver(lookup: { .mainland }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        let target = URL(string: "https://www.douban.com/")!
+
+        fixture.clock.setWall(cache.effectiveTime.addingTimeInterval(-301))
+        XCTAssertEqual(cache.status, .ready, "The published view has not reached its next clock checkpoint")
+        tab.loadFromAddressBar(target)
+        XCTAssertTrue(coordinator.isMainFrameRouteIndeterminate(tab: tab, url: target))
+        XCTAssertEqual(resolver.state, .idle)
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        coordinator.retryNetworkRegion()
+        try await waitUntil({ resolver.state == .resolved(.mainland) })
+        XCTAssertTrue(coordinator.isMainFrameRouteIndeterminate(tab: tab, url: target))
+    }
+
     func testRegionalAutomaticChoosesCrossRegionExits() async throws {
         let fixture = AccessGeoSiteCacheTests.Fixture()
         defer { fixture.clean() }
@@ -2524,7 +2647,14 @@ extension AccessHostRecoveryWebKitTests {
         try await direct.start()
         defer { try? direct.stop() }
         let publisher = readyPublisher(port: managedPort)
-        let coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .dev, geoSiteCache: cache)
+        let detected = OSAllocatedUnfairLock<AccessGeoSiteCache.Region?>(initialState: nil)
+        let resolver = AccessNetworkRegionResolver(lookup: {
+            guard let region = detected.withLock({ $0 }) else { throw URLError(.timedOut) }
+            return region
+        }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .dev, geoSiteCache: cache,
+                                                     networkRegion: resolver)
         let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
         defer { browser.closeWindow() }
         browser.setWindowForeground(true)
@@ -2545,22 +2675,24 @@ extension AccessHostRecoveryWebKitTests {
         }
 
         func visit(_ host: String, region: AccessGeoSiteCache.Region, mode: String, category: String,
-                   service: Bool) async throws {
+                   service: Bool, in otherTab: BrowserTab? = nil) async throws {
+            let current = otherTab ?? tab
+            let delegate = otherTab.map { PinnedFixtureNavigation(tab: $0, hosts: hosts, certificate: certificate) } ?? navigation
             let path = "\(region.rawValue)/\(mode)/\(host)"
             let target = try XCTUnwrap(URL(string: "https://\(host)/\(path)"))
-            tab.loadFromAddressBar(target)
+            current.loadFromAddressBar(target)
             try await waitUntil(seconds: 20, {
-                let view = tab.webView
-                if view.navigationDelegate !== navigation { view.navigationDelegate = navigation }
+                let view = current.webView
+                if view.navigationDelegate !== delegate { view.navigationDelegate = delegate }
                 attach(view, to: window)
-                return tab.liveCommittedDocumentURL == target && !tab.isLoading
+                return current.liveCommittedDocumentURL == target && !current.isLoading
             }, message: "Expected \(target) to commit")
             let marker = "GET /\(path) "
             let originalCount = original.transcript.components(separatedBy: marker).count - 1
             let managedCount = managed.transcript.components(separatedBy: marker).count - 1
             XCTAssertEqual(originalCount, service ? 0 : 1, path)
             XCTAssertEqual(managedCount, service ? 1 : 0, path)
-            XCTAssertEqual(tab.websiteDataStore !== tab.originalWebsiteDataStore, service, path)
+            XCTAssertEqual(current.websiteDataStore !== current.originalWebsiteDataStore, service, path)
             receipts.append([region.rawValue, mode, host, category, service ? "managed" : "original",
                              String(originalCount), String(managedCount)].joined(separator: "\t"))
         }
@@ -2592,6 +2724,162 @@ extension AccessHostRecoveryWebKitTests {
                 }
             }
         }
+        try coordinator.selectRegionSource(.automatic, for: tab)
+        XCTAssertTrue(cache.wantsOverseasRules, "The approved overseas feed stays eligible while the region is unknown")
+        var refresh = try XCTUnwrap(cache.updateContext())
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .unavailable },
+                            message: "The simulated region service must time out")
+        try await visit("www.youtube.com", region: .mainland, mode: "lookup-unavailable", category: "VIDEO", service: false)
+
+        detected.withLock { $0 = .mainland }
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) },
+                            message: "The new network must resolve to mainland")
+        try await visit("www.youtube.com", region: .mainland, mode: "lookup-resolved", category: "VIDEO", service: true)
+        coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        browser.setWindowForeground(false)
+        detected.withLock { $0 = .outsideMainland }
+        resolver.networkChanged(connected: true)
+        XCTAssertNil(tab.liveCommittedDocumentURL, "The former regional connection is retired immediately")
+        XCTAssertEqual(resolver.state, .idle, "A background window must not start the replacement lookup")
+        browser.setWindowForeground(true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) },
+                            message: "The selected page still needs the replacement network's result")
+        XCTAssertFalse(tab.showsStopControl, "A completed lookup restores the Reload action")
+
+        detected.withLock { $0 = .mainland }
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        try await visit("www.youtube.com", region: .mainland, mode: "after-managed-path-loss", category: "VIDEO", service: true)
+        coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        resolver.networkChanged(connected: false)
+        XCTAssertFalse(tab.isLoading)
+        XCTAssertTrue(tab.showsStopControl, "The toolbar can cancel a paused page's lookup")
+        let pausedWebsite = try XCTUnwrap(tab.websiteRouteControlURL)
+        tab.stopOrReload()
+        XCTAssertFalse(tab.showsStopControl)
+        XCTAssertEqual(tab.websiteRouteControlURL, pausedWebsite, "Stopping detection keeps the paused site's controls")
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.state, .idle, "Toolbar Stop ends the paused page's lookup demand")
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        try await visit("www.youtube.com", region: .mainland, mode: "after-toolbar-stop", category: "VIDEO", service: true)
+        coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        resolver.networkChanged(connected: false)
+        XCTAssertTrue(tab.showsStopControl)
+        detected.withLock { $0 = nil }
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { tab.pausedRegionLookupURL == nil })
+        XCTAssertEqual(coordinator.networkRegionState, .unavailable)
+        XCTAssertFalse(tab.showsStopControl, "A replacement lookup that times out restores Reload")
+
+        detected.withLock { $0 = .mainland }
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        resolver.retry()
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        try await visit("www.youtube.com", region: .mainland, mode: "after-toolbar-lookup-failure", category: "VIDEO", service: true)
+        let managedPage = tab.liveCommittedDocumentURL
+        let managedStore = tab.websiteDataStore
+        detected.withLock { $0 = nil }
+        resolver.retry()
+        XCTAssertNil(resolver.currentRegion, "New requests need a fresh result while the recheck runs")
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .unavailable },
+                            message: "A same-network recheck can time out")
+        XCTAssertEqual(tab.liveCommittedDocumentURL, managedPage)
+        XCTAssertTrue(tab.websiteDataStore === managedStore, "A timeout must keep the committed connection")
+        var selection = try XCTUnwrap(cache.selection)
+        selection.mainlandEnabled = false
+        try cache.setSelection(selection)
+        XCTAssertEqual(tab.liveCommittedDocumentURL, managedPage, "An unrelated mainland scope edit keeps the approved overseas page")
+        XCTAssertTrue(tab.websiteDataStore === managedStore)
+        selection.mainlandEnabled = true
+        try cache.setSelection(selection)
+        refresh = try XCTUnwrap(cache.updateContext())
+        let originalTab = browser.newTab()
+        try await originalTab.prepareContentRulesForTests()
+        try await visit("www.youtube.com", region: .mainland, mode: "recheck-unavailable", category: "VIDEO",
+                        service: false, in: originalTab)
+        detected.withLock { $0 = .mainland }
+        resolver.retry()
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        XCTAssertEqual(tab.liveCommittedDocumentURL, managedPage)
+        XCTAssertTrue(tab.websiteDataStore === managedStore)
+        XCTAssertNil(originalTab.liveCommittedDocumentURL, "A direct document opened during detection must be rechecked")
+        browser.activate(tab.id)
+        try await visit("www.google.com", region: .mainland, mode: "lookup-resolved", category: "WEB", service: false)
+
+        detected.withLock { $0 = .outsideMainland }
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) },
+                            message: "The replacement network must resolve outside mainland")
+        try await visit("www.douban.com", region: .outsideMainland, mode: "lookup-resolved", category: "DOUBAN", service: true)
+        try await visit("www.youtube.com", region: .outsideMainland, mode: "lookup-resolved", category: "VIDEO", service: false)
+        XCTAssertTrue(cache.wantsOverseasRules)
+        XCTAssertEqual(cache.updateContext(), refresh)
+
+        coordinator.setRegionSettingsVisible(false, window: browser.standardProfileID)
+        browser.setWindowForeground(false)
+        detected.withLock { $0 = .mainland }
+        resolver.networkChanged(connected: true)
+        XCTAssertNil(resolver.currentRegion)
+
+        browser.setWindowForeground(true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) },
+                            message: "A restored foreground page must trigger detection without another navigation")
+        XCTAssertEqual(cache.updateContext(), refresh)
+
+        try await visit("www.youtube.com", region: .mainland, mode: "before-clock-rollback", category: "VIDEO", service: true)
+        let directTab = browser.newTab()
+        try await directTab.prepareContentRulesForTests()
+        try await visit("www.douban.com", region: .mainland, mode: "before-clock-rollback", category: "DOUBAN",
+                        service: false, in: directTab)
+        let savedTime = cache.effectiveTime
+        fixture.clock.setWall(savedTime.addingTimeInterval(-301))
+        XCTAssertEqual(cache.status, .ready)
+        XCTAssertEqual(cache.runtimeStatus, .clockRollback)
+        resolver.networkChanged(connected: false)
+        XCTAssertNil(tab.liveCommittedDocumentURL, "Invalidating the region before the next checkpoint revokes the regional route")
+        XCTAssertNil(directTab.liveCommittedDocumentURL, "The send-time clock hold also retires an original document")
+        browser.activate(tab.id)
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        XCTAssertEqual(cache.automaticRegion, .mainland, "Observation remains available for later route comparisons")
+        let youtube = URL(string: "https://www.youtube.com/")!
+        XCTAssertTrue(coordinator.isMainFrameRouteIndeterminate(tab: tab, url: youtube))
+        fixture.clock.setWall(savedTime)
+        try await visit("www.youtube.com", region: .mainland, mode: "after-clock-recovery", category: "VIDEO", service: true)
+        resolver.networkChanged(connected: false)
+        XCTAssertNil(tab.liveCommittedDocumentURL)
+
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.mainland) })
+        try await visit("www.douban.com", region: .mainland, mode: "before-site-choice", category: "DOUBAN", service: false)
+        let douban = try AccessSiteHost("www.douban.com")
+        coordinator.setWebsiteRouteChoice(.service, for: tab, displayedHost: douban)
+        try await visit(douban.rawValue, region: .mainland, mode: "explicit-site-choice", category: "DOUBAN", service: true)
+        let explicitPage = tab.liveCommittedDocumentURL
+        fixture.clock.setWall(savedTime.addingTimeInterval(-301))
+        detected.withLock { $0 = .outsideMainland }
+        resolver.retry()
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) })
+        XCTAssertEqual(tab.liveCommittedDocumentURL, explicitPage, "An explicit route remains independently authorized")
+        coordinator.setWebsiteRouteChoice(nil, for: tab, displayedHost: douban)
+        XCTAssertNil(tab.liveCommittedDocumentURL, "Removing the explicit choice must use the live clock hold")
+        fixture.clock.setWall(savedTime)
+
+        resolver.networkChanged(connected: true)
+        try await waitUntil(seconds: 5, { coordinator.networkRegionState == .resolved(.outsideMainland) })
+        try await visit("www.youtube.com", region: .outsideMainland, mode: "before-path-loss", category: "VIDEO", service: false)
+        let originalPage = tab.liveCommittedDocumentURL
+        fixture.fault.withLock { $0 = .writeLedger }
+        XCTAssertThrowsError(try cache.disableOverseas())
+        XCTAssertEqual(tab.liveCommittedDocumentURL, originalPage, "The held rule does not apply on the current network")
+        resolver.networkChanged(connected: false)
+        XCTAssertNil(tab.liveCommittedDocumentURL, "A new rule hold must retire the original document when the region is lost")
+        fixture.fault.withLock { $0 = nil }
     }
 
 #if targetEnvironment(simulator)
@@ -2608,8 +2896,18 @@ extension AccessHostRecoveryWebKitTests {
         }
         try await exercisePublicRegionalSites(usesBetaCatalogue: true)
     }
+#endif
 
-    private func exercisePublicRegionalSites(usesBetaCatalogue: Bool) async throws {
+#if !targetEnvironment(simulator)
+    func testPrivateBetaDefaultNodeKeepsOriginalNetworkRegion() async throws {
+        guard ProcessInfo.processInfo.environment["AEGIS_VERIFY_PRIVATE_BETA_REGION"] == "1" else {
+            throw XCTSkip("Requires a real iPhone and the default private Beta node")
+        }
+        try await exercisePublicRegionalSites(usesBetaCatalogue: true, checksRegion: true)
+    }
+#endif
+
+    private func exercisePublicRegionalSites(usesBetaCatalogue: Bool, checksRegion: Bool = false) async throws {
         let fixture = AccessGeoSiteCacheTests.Fixture()
         defer { fixture.clean() }
         let cache = fixture.cache(useProductBaseline: true)
@@ -2648,7 +2946,10 @@ extension AccessHostRecoveryWebKitTests {
                 else { finish() }
             }
             coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .beta,
-                                                     privateBetaWebsiteAcceleration: true, geoSiteCache: cache)
+                                                     privateBetaWebsiteAcceleration: true, geoSiteCache: cache,
+                                                     networkRegion: checksRegion ? AccessNetworkRegionResolver(lookup: {
+                try await AccessNetworkRegionLookup.resolve(channel: .beta)
+            }) : nil)
             owner = coordinator
         } else {
             coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache)
@@ -2672,6 +2973,47 @@ extension AccessHostRecoveryWebKitTests {
         try await waitUntil(seconds: 15, {
             tab.liveCommittedDocumentURL?.absoluteString == "aegis://start" && !tab.isLoading
         }, message: "The initial browser document must settle before public navigation")
+        if checksRegion {
+            let observer = URL(string: "https://www.cloudflare.com/cdn-cgi/trace")!
+            let host = try AccessSiteHost("www.cloudflare.com")
+            func observe(managed: Bool) async throws -> String {
+                let target = try XCTUnwrap(URL(string: observer.absoluteString + "?sample=" + UUID().uuidString))
+                tab.loadFromAddressBar(target)
+                try await waitUntil(seconds: 40, {
+                    attach(tab.webView, to: window)
+                    return tab.liveCommittedDocumentURL == target && !tab.isLoading
+                        && (tab.websiteDataStore !== tab.originalWebsiteDataStore) == managed
+                }, message: "The expected exit must render the HTTPS observer")
+                let body = try await tab.webView.evaluateJavaScript("document.body.innerText") as? String
+                return try XCTUnwrap(body?.split(whereSeparator: \.isNewline)
+                    .first { $0.hasPrefix("loc=") }.map { String($0.dropFirst(4)) })
+            }
+            let original = try await observe(managed: false)
+            coordinator.setSiteProxyEnabled(true, for: tab, displayedHost: host)
+            let node = try await observe(managed: true)
+            coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+            try coordinator.selectRegionSource(.automatic, for: tab)
+            try await waitUntil(seconds: 10, {
+                let state = coordinator.networkRegionState
+                return state != .idle && state != .checking
+            }, message: "The real GCSA lookup must reach a terminal state")
+            let automatic = coordinator.networkRegionState
+            let evidence = XCTAttachment(string:
+                "Default index 0. Cloudflare original=\(original), node=\(node). GCSA automatic=\(automatic).")
+            evidence.name = "Original network region on physical iPhone"
+            evidence.lifetime = .keepAlways
+            add(evidence)
+            XCTAssertEqual(original, "CN")
+            XCTAssertEqual(node, "CA")
+            XCTAssertEqual(automatic, .resolved(.mainland))
+            try coordinator.selectRegionSource(.manual, for: tab)
+            try coordinator.chooseRegion(.outsideMainland, for: tab)
+            XCTAssertEqual(coordinator.websiteSelection?.region, .outsideMainland)
+            XCTAssertEqual(coordinator.networkRegionState, .idle)
+            browser.closeWindow()
+            if let core { _ = await core.stopAndConfirm() }
+            return
+        }
         var receipts = ["mode\trequested site\tcommitted host\ttitle\tvisible text characters\tstill loading\tconnected via\tattempt\tresult"]
         defer {
             let attachment = XCTAttachment(string: receipts.joined(separator: "\n"))
@@ -2758,8 +3100,6 @@ extension AccessHostRecoveryWebKitTests {
         browser.closeWindow()
         if let core { _ = await core.stopAndConfirm() }
     }
-#endif
-
     func testLocationPrivacyRetiresAlreadyManagedRealmAndDeniesWebGeolocation() async throws {
         guard BrowserTab.supportsSiteLocationPrivacy else { throw XCTSkip("Requires the public WebKit geolocation delegate") }
         let (tls, certificate) = try fixtureTLSIdentity()
@@ -5290,8 +5630,8 @@ extension AccessHostRecoveryWebKitTests {
           <a href="/goto?url=opaque-3"><div role="heading">aegis-browser - gcsagroup</div></a>
           <a href="/goto?url=https%3A%2F%2Fuser%40github.com">https://github.com<div role="heading">aegis-browser - gcsagroup</div></a>
           <a id="root" target="_blank" href="/goto?url=opaque-4">GitHub<br>https://github.com<div role="heading">aegis-browser - gcsagroup</div></a>
-          <a href="/url?q=https%3A%2F%2Fexample.org%2Farticle">A result</a>
-          <a href="https://example.org/article">Same result</a>
+          <a href="/url?q=https%3A%2F%2Fexample.org%2Farticle"><h3>A result</h3></a>
+          <a href="https://example.org/article"><h3>Same result</h3></a>
         </main><script>
         document.addEventListener('click', e => { e.preventDefault(); window.clicked = e.target.closest('a').id; });
         </script>
@@ -5306,27 +5646,62 @@ extension AccessHostRecoveryWebKitTests {
             _ = try await view.callAsyncJavaScript("document.querySelector('#root').href = href; window.clicked = null;",
                                                    arguments: ["href": href], contentWorld: .page)
             let clicked = try await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
-                arguments: [:], contentWorld: .page) as? [String: String]
+                arguments: ["expectedRepository": root], contentWorld: .page) as? [String: String]
             let anchor = try await view.evaluateJavaScript("window.clicked") as? String
             XCTAssertEqual(clicked?["repository"], root)
             XCTAssertEqual(anchor, "root")
         }
         _ = try await view.evaluateJavaScript("document.querySelector('#root').remove()")
         let remaining = try await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
-            arguments: [:], contentWorld: .page) as? [String: String]
+            arguments: ["expectedRepository": root], contentWorld: .page) as? [String: String]
         XCTAssertNil(remaining)
         _ = try await view.evaluateJavaScript("""
             document.querySelector('#rso').insertAdjacentHTML('beforeend',
               '<a id="file" href="/goto?url=opaque-5">https://github.com<div role="heading">aegis-browser/README.md at main</div></a>')
             """)
         let fallback = try await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
-            arguments: [:], contentWorld: .page) as? [String: String]
+            arguments: ["expectedRepository": root], contentWorld: .page) as? [String: String]
         XCTAssertEqual(fallback?["repository"], root)
         XCTAssertEqual(fallback?["kind"], "repository-page")
         XCTAssertTrue(DirectedWebKitObserver.matchesRepositoryLanding(root + "/blob/main/README.md",
                                                                      repository: root, kind: "repository-page"))
         XCTAssertFalse(DirectedWebKitObserver.matchesRepositoryLanding(root + "-other/blob/main/README.md",
                                                                       repository: root, kind: "repository-page"))
+    }
+
+    func testScopedGoogleSearchWithOnlyForkResult() async throws {
+        let view = WKWebView()
+        let window = show(view)
+        defer { window.isHidden = true }
+        let page = try XCTUnwrap(URL(string: "https://www.google.com.hk/search?q=fixture"))
+        view.loadHTMLString("""
+        <main id="rso"><a href="https://github.com/quinn521/aegis-browser">
+        <h3>quinn521/aegis-browser</h3></a></main>
+        <script>window.clicked = false; document.onclick = e => { e.preventDefault(); window.clicked = true; };</script>
+        """, baseURL: page)
+        try await waitUntil { view.url == page && !view.isLoading }
+        let snapshot = try await view.callAsyncJavaScript(DirectedWebKitObserver.searchSnapshot,
+            arguments: ["expectedQuery": "fixture"], contentWorld: .page) as? [String: Any]
+        XCTAssertEqual(snapshot?["visibleExternalLinks"] as? Int, 1)
+        let result = try await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
+            arguments: ["expectedRepository": "https://github.com/gcsagroup/aegis-browser"], contentWorld: .page)
+        XCTAssertTrue(result == nil || result is NSNull)
+        let clicked = try await view.evaluateJavaScript("window.clicked") as? Bool
+        XCTAssertEqual(clicked, false)
+    }
+
+    func testGoogleSearchWithOnlyFeedbackLink() async throws {
+        let view = WKWebView()
+        let window = show(view)
+        defer { window.isHidden = true }
+        let page = try XCTUnwrap(URL(string: "https://www.google.com.hk/search?q=fixture"))
+        view.loadHTMLString("""
+        <main id="rso"><a href="https://feedback.example/form">Feedback</a></main>
+        """, baseURL: page)
+        try await waitUntil { view.url == page && !view.isLoading }
+        let snapshot = try await view.callAsyncJavaScript(DirectedWebKitObserver.searchSnapshot,
+            arguments: ["expectedQuery": "fixture"], contentWorld: .page) as? [String: Any]
+        XCTAssertEqual(snapshot?["visibleExternalLinks"] as? Int, 0)
     }
 
     func testPhoneDirectedGoogleWebKit() async throws {
@@ -5380,7 +5755,9 @@ extension AccessHostRecoveryWebKitTests {
         let assetsOnly = environment["AEGIS_DIRECTED_ASSETS_ONLY"] == "1"
         let searchOnly = environment["AEGIS_DIRECTED_SEARCH_ONLY"] == "1"
         let generalQuery = "Aegis Browser"
-        let repositoryQuery = "Aegis Browser site:github.com/gcsagroup/aegis-browser"
+        let repositorySite = "github.com/gcsagroup/aegis-browser"
+        let expectedRepository = "https://" + repositorySite
+        let repositoryQuery = "Aegis Browser site:" + repositorySite
         var google = preferenceValues
         google.searchEngine = .google
         var hongKong = preferenceValues
@@ -5486,8 +5863,7 @@ extension AccessHostRecoveryWebKitTests {
                 let clickStart = observer.events.count
                 if entry == .custom, searchPageReady, visibleResults > 0,
                    let link = try? await view.callAsyncJavaScript(DirectedWebKitObserver.clickSearchResult,
-                       arguments: [:], contentWorld: .page) as? [String: String],
-                   let expected = link["repository"] {
+                       arguments: ["expectedRepository": expectedRepository], contentWorld: .page) as? [String: String] {
                     clickedLink = link
                     var childObserver: DirectedWebKitObserver?
                     let clickDeadline = Date().addingTimeInterval(25)
@@ -5501,7 +5877,7 @@ extension AccessHostRecoveryWebKitTests {
                         attach(destination.webView, to: window)
                         clickEvents = destination === tab ? Array(observer.events.dropFirst(clickStart)) : childObserver?.events ?? []
                         let finalURL = DirectedWebKitObserver.safe(destination.liveCommittedDocumentURL)
-                        if let finalURL, DirectedWebKitObserver.matchesRepositoryLanding(finalURL, repository: expected, kind: link["kind"]),
+                        if let finalURL, DirectedWebKitObserver.matchesRepositoryLanding(finalURL, repository: expectedRepository, kind: link["kind"]),
                            !destination.isLoading, destination.loadingError == nil,
                            DirectedWebKitObserver.finishedSuccessfulNavigation(to: finalURL, events: clickEvents, requireProxy: true),
                            history.history.contains(where: { $0.url == finalURL && !visitsBeforeClick.contains($0.id) }) {
@@ -5721,7 +6097,7 @@ private final class DirectedWebKitObserver: NSObject, WKNavigationDelegate {
       const href = webURL(anchor.href);
       if (!href || !visible(anchor)) continue;
       const heading = anchor.querySelector('h3, [role=heading]');
-      if (googleSearch && !resultRegion && !heading) continue;
+      if (googleSearch && (!heading || !visible(heading) || !heading.innerText.trim())) continue;
       const label = anchor.innerText.trim();
       const title = heading?.innerText.trim() || label;
       if (!title) continue;
@@ -5772,7 +6148,8 @@ private final class DirectedWebKitObserver: NSObject, WKNavigationDelegate {
 
     static let clickSearchResult = searchResultLinks + """
 
-    const result = results.find(r => r.kind === 'repository-root') || results.find(r => r.kind === 'repository-page');
+    const scoped = results.filter(r => r.repository === expectedRepository);
+    const result = scoped.find(r => r.kind === 'repository-root') || scoped.find(r => r.kind === 'repository-page');
     if (!result) return null;
     const {anchor, title, link, repository, kind} = result;
     anchor.scrollIntoView({block: 'center'});

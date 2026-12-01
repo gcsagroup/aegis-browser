@@ -485,6 +485,9 @@ test('workflow validator enforces automatic platform reporting and its execution
           : condition;
       }, `${job} unsafe readiness guard: ${condition}`]),
     ]),
+    [6, (w) => {
+      w.jobs.impact.if = w.jobs.impact.if.replace(" && (github.event_name == 'workflow_dispatch' || github.repository == 'gcsagroup/aegis-browser')", '');
+    }, 'iOS delivery validation must skip automatic fork runs'],
     [0, (w) => { w.jobs['quality-summary'].if = "${{ github.event_name != 'pull_request' || toJSON(github.event.pull_request.draft) == 'false' }}"; }, 'summary missing always()'],
     [0, (w) => { w.jobs['quality-summary'].if = '${{ always() }}'; }, 'summary ignores readiness'],
     [0, (w) => { w.jobs['quality-gate'] = w.jobs['quality-summary']; delete w.jobs['quality-summary']; }, 'skipped summary uses required check ID'],

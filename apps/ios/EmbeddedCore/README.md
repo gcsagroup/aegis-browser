@@ -49,15 +49,15 @@ The receipt records the binary hashes for the loader and carrier. A missing, fai
 skipped required leaf cannot produce PASS. Use a new output directory for each run;
 node credentials never belong in the receipt or repository.
 
-## Internal Dev, Alpha, and Beta test node
+## Internal Dev and Alpha test node
 
 The private signing repository owns the GitHub Environment secret
 `AEGIS_ACCESS_TEST_NODE_URI` (one complete VLESS Reality Vision share URI).
 Expose it only in the private internal archive step. With the locked framework
-prepared, call the wrapper from that step, selecting `dev`, `alpha`, or `beta`:
+prepared, call the wrapper from that step, selecting `dev` or `alpha`.
 
 ```bash
-bash scripts/release/ios-private-test-node-archive.sh beta \
+bash scripts/release/ios-private-test-node-archive.sh alpha \
   MARKETING_VERSION=0.8.0 CURRENT_PROJECT_VERSION=1
 ```
 
@@ -68,8 +68,7 @@ and DerivedData are removed on exit. Anyone with the resulting app can extract
 the URI. Keep the archive, exported apps, and access to them private.
 
 The shared node's 10 GB daily allowance covers upload and download combined.
-The 3X-UI panel applies the reset schedule. For the TestFlight build that queries
-the node's quota, use the [private Beta delivery operation](../../../docs/development/ios-delivery-actions.md#private-testflight-beta--私有测试包).
+The 3X-UI panel applies the reset schedule. TestFlight Beta uses separate, per-device encrypted catalogues. An internal Beta without a new quota descriptor displays `--`. [Beta delivery instructions](../../../docs/development/ios-delivery-actions.md#private-testflight-beta--私有测试包)
 Ordinary builds omit the node. Release and unrecognized channels remove the
 resource on a reused build directory and ignore it at runtime.
 

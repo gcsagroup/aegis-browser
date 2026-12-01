@@ -35,6 +35,8 @@ function requiredElement<T extends Element>(selector: string, root: ParentNode =
 }
 
 const maxImageBytes = 16 * 1024 * 1024;
+const maxLegacyShareBytes = 4096;
+const maxExtendedShareBytes = 8192;
 const form = requiredElement<HTMLFormElement>('#test-node-form');
 const fields = requiredElement<HTMLFieldSetElement>('#test-node-fields');
 const link = requiredElement<HTMLInputElement>('#node-share');
@@ -243,6 +245,17 @@ form.addEventListener('submit', event => {
   nodeDraft = true;
   discard.disabled = false;
   draftState.textContent = 'Unsaved draft';
+  const maxShareBytes =
+      canImportExtendedVless ? maxExtendedShareBytes : maxLegacyShareBytes;
+  if (input.length > maxShareBytes ||
+      new TextEncoder().encode(input).length > maxShareBytes) {
+    status.dataset['error'] = 'true';
+    status.textContent = canImportExtendedVless ?
+        (extendedImportMessages['invalidShare'] ?? messages.invalidShare) :
+        messages.invalidShare;
+    syncActions();
+    return;
+  }
   status.textContent = 'Checking node link…';
   void preview('text', input, generation);
 });

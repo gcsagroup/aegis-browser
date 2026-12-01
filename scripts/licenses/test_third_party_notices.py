@@ -60,7 +60,8 @@ class NoticePackageTests(unittest.TestCase):
             "\nstruct ThirdPartyNoticesView:", 1)[0]
         generated = notices.render("ios")
         expected_sources = re.findall(rb"^Source file: (.+)$", generated, re.MULTILINE)
-        self.assertEqual(len(expected_sources), 30)
+        self.assertEqual(len(expected_sources), 31)
+        self.assertIn(b"scripts/licenses/sdk-licenses/mbprogresshud.txt", expected_sources)
         inherited = notices.read(notices.ROOT, f"{notices.ACCESS}/v2fly-domain-list-community.txt")
         self.assertEqual(hashlib.sha256(inherited).hexdigest(), "b9d84a22870d3f21c91a4c6e410c9cc51d00902f5233ad0c84011479244bf7d2")
         self.assertIn(b"LICENSE-inherited\n\n" + inherited.rstrip() + b"\n", generated)

@@ -16,6 +16,7 @@ struct AccessOverseasSelection: Codable, Equatable, Sendable {
     }
 
     var scope: AccessOverseasCatalogue.Scope { mode == .all ? .all : .categories(Set(categories)) }
+    var hasEnabledScope: Bool { enabled && (mode == .all || !categories.isEmpty) }
 
     var isCanonical: Bool {
         categories == Set(categories).sorted { $0.rawValue < $1.rawValue }

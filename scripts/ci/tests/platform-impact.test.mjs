@@ -639,6 +639,7 @@ test('iOS archive waits for contracts and keeps failed archives out of distribut
 test('macOS Delivery runs automatic contracts only on routed pushes and keeps manual packaging gated', () => {
   const workflow = YAML.parse(readFileSync('.github/workflows/macos-delivery.yml', 'utf8'));
   const {impact, contracts, admission, package: packaging} = workflow.jobs;
+  assert.match(impact.if, /^\$\{\{ github.repository == 'gcsagroup\/aegis-browser' && /u);
   assert.equal(contracts.needs, 'impact');
   assert.match(contracts.if, /needs.impact.outputs.macos == 'true'/u);
   assert.match(contracts.if, /needs.impact.outputs.integrate == 'true'/u);
@@ -646,7 +647,6 @@ test('macOS Delivery runs automatic contracts only on routed pushes and keeps ma
   assert.deepEqual(Object.keys(workflow.on).sort(), ['push', 'workflow_dispatch']);
   assert.deepEqual(workflow.on.push.branches, ['main', 'promote/ios-access-closed-loop-2cd7']);
   for (const job of [impact, contracts]) assert.match(job.if, /github.event_name == 'push'/u);
-  assert.match(impact.if, /github.repository != 'quinn521\/aegis-browser'/u);
   assert.equal(impact.steps.find(step => step.id === 'impact').env.ROUTE_BASE_SHA, '${{ github.sha }}');
   assert.match(workflow.concurrency.group, /github.sha/u);
   assert.equal(workflow.concurrency['cancel-in-progress'], false);

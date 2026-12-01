@@ -44,18 +44,19 @@ class VerifyIPATests(unittest.TestCase):
             for name in private_resources:
                 archive.writestr("Payload/Aegis.app/" + name, "private fixture")
 
-    def test_private_node_and_subscription_are_internal_only(self):
+    def test_plaintext_node_and_subscription_are_limited_to_dev_and_alpha(self):
         for channel in ('dev', 'alpha', 'beta', 'prod'):
             for resource in ('AegisPrivateTestNode.vless', 'AegisPrivateTestSubscription.json',
-                             'PlugIns/ShareExtension.appex/AegisPrivateTestSubscription.json'):
+                             'PlugIns/ShareExtension.appex/AEGISPRIVATETESTSUBSCRIPTION.JSON'):
                 with self.subTest(channel=channel, resource=resource), tempfile.TemporaryDirectory() as temp:
                     path = Path(temp) / 'test.ipa'
                     self.fixture(path, channel=channel, release_profile=channel, private_resources=[resource])
-                    if channel in ('dev', 'alpha', 'beta'):
+                    if channel in ('dev', 'alpha'):
                         self.assertTrue(ipa.verify(path, '3.2', '70', channel))
                     else:
-                        with self.assertRaisesRegex(ValueError, 'Private test resources'):
-                            ipa.verify(path, '3.2', '70', channel)
+                        for requested_profile in (channel, None):
+                            with self.assertRaisesRegex(ValueError, 'Private test resources'):
+                                ipa.verify(path, '3.2', '70', requested_profile)
 
     def test_standard_ipa_verifier_never_accepts_private_alpha_list(self):
         for profile in ('dev', 'alpha', 'beta', 'release'):
