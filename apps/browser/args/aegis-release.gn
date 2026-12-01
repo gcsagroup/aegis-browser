@@ -16,6 +16,9 @@ v8_symbol_level = 0
 
 target_cpu = "arm64"
 use_siso = false
+if (getenv("AEGIS_DELIVERY_CCACHE") == "mac") {
+  cc_wrapper = "/opt/homebrew/bin/aegis-delivery-ccache"
+}
 
 # 使用独立的 GCSA Aegis 视觉和产品身份。独立 Bundle ID 会让
 # 验证版本使用独立数据目录，避免污染日常 Chromium Profile。

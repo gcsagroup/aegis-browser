@@ -1,0 +1,25 @@
+#!/bin/sh
+# Install alongside ccache on the dedicated release runner. The GN graph can
+# also be used by later Ninja invocations, so check the caller here as well.
+set -eu
+config="$HOME/.config/aegis-browser/ccache.conf"
+if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${GITHUB_REPOSITORY:-}" != gcsagroup/aegis-browser ] ||
+   [ "${GITHUB_REF:-}" != refs/heads/main ] || [ "${GITHUB_REF_PROTECTED:-}" != true ] ||
+   [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ] || [ ! -r "$config" ]; then
+  exec "$@"
+fi
+
+case "$0" in
+  /opt/homebrew/bin/aegis-delivery-ccache) ccache=/opt/homebrew/bin/ccache; platform=mac ;;
+  /usr/local/bin/aegis-delivery-ccache) ccache=/usr/bin/ccache; platform=linux ;;
+  *) exec "$@" ;;
+esac
+[ "${AEGIS_DELIVERY_CCACHE:-}" = "$platform" ] && [ -x "$ccache" ] || exec "$@"
+# Use this runner's private cache and the compiler supplied by Ninja.
+unset CCACHE_DIR CCACHE_COMPILER CCACHE_PREFIX CCACHE_PREFIX_CPP CCACHE_IGNOREHEADERS
+if [ "${AEGIS_DELIVERY_CCACHE_READONLY:-1}" != 0 ]; then
+  set -- read_only=true "$@"
+fi
+export CCACHE_CONFIGPATH="$config"
+exec "$ccache" namespace=aegis-delivery-v2 max_size=2Gi stats=true compiler_check=content remote_storage= \
+  sloppiness= hard_link=false ignore_options= ignore_headers_in_manifest= "$@"

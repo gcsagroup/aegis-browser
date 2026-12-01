@@ -104,6 +104,7 @@ if [[ -n "$bundle_profile" ]]; then
     # their generated host targets x86-64 while Android remains arm64.
     args="$(printf '%s\n%s' "$args" 'host_cpu = "x64"')"
   fi
+  configure_delivery_ccache
   gn gen "$OUT" --args="$args"
   autoninja -C "$OUT" chrome_public_bundle
   python3 "$ROOT_DIR/scripts/verify-build-source.py" --source "$SRC" --platform android
