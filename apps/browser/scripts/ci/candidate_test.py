@@ -120,10 +120,10 @@ class CandidateTests(unittest.TestCase):
         executable = ci.git_executable()
         environment = {'GIT_NO_LAZY_FETCH': '1'}
         with patch.object(ci.subprocess, 'check_output', return_value='value\n') as output:
-            self.assertEqual(ci.git('repo & data', 'rev-parse', 'HEAD^{tree}', env=environment), 'value')
+            self.assertEqual(ci.git('repo & data', 'rev-parse', 'HEAD^{tree}', env=environment, timeout=30), 'value')
         output.assert_called_once_with(
             [executable, '-C', 'repo & data', 'rev-parse', 'HEAD^{tree}'],
-            env=environment, text=True, shell=False)
+            env=environment, text=True, shell=False, timeout=30)
 
     @unittest.skipUnless(ci.os.name == 'nt', 'Windows 原生 Git 入口契约')
     def test_windows_git_rejects_resolved_batch_entry(self):
@@ -290,7 +290,7 @@ class CandidateTests(unittest.TestCase):
         workflow = (ci.ROOT / '.github/workflows/chromium-upstream.yml').read_text()
         self.assertIn('branches: [main]', workflow)
         self.assertNotIn('codex/ci/chromium-three-platform', workflow)
-        self.assertIn('cancel-in-progress: true', workflow)
+        self.assertIn('group: chromium-upstream-monitor\n  cancel-in-progress: false', workflow)
         self.assertIn("github.event_name != 'schedule' || github.repository == 'gcsagroup/aegis-browser'", workflow)
         self.assertIn('ci-evidence/upstream/latest.json', workflow)
         self.assertIn('ci-evidence/upstream/last-success.json', workflow)

@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+"""只在已核实的正式构建副本中嵌入更新器，签名、公证并生成稳定渠道资产。"""
+import argparse
+import base64
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import plistlib
+import posixpath
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+import zipfile
+from urllib.parse import urlsplit
+from xml.etree import ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+REPOSITORY = 'gcsagroup/aegis-browser'
+NAMESPACE = 'http://www.andymatuschak.org/xml-namespaces/sparkle'
+ET.register_namespace('sparkle', NAMESPACE)
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+packager = load_module('macos_dmg', Path(__file__).with_name('macos-dmg.py'))
+sparkle = load_module('macos_sparkle', ROOT / 'apps/browser/scripts/macos_sparkle.py')
+
+
+def require(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+def run(*args, input_data=None):
+    # Sparkle 在格式错误时可能打印输入，仅在成功时读取输出。
+    command = list(map(str, args))
+    result = subprocess.run(command, input=input_data, capture_output=True)
+    require(result.returncode == 0, f'{Path(command[0]).name} 操作失败（退出码 {result.returncode}）')
+    return result.stdout.decode().strip()
+
+
+def product_version():
+    header = ROOT / 'apps/browser/overlay/chrome/browser/ui/webui/help/aegis_github_update.h'
+    match = re.search(r'kProductVersion\[\] = "([0-9.]+)";', header.read_text())
+    require(match and re.fullmatch(r'(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){3}', match[1]), '产品版本需要四段数字')
+    parts = tuple(map(int, match[1].split('.')))
+    require(parts > (7, 5, 0, 348) and parts[-1] > 348, '正式构建号必须高于旧客户端 348')
+    return match[1]
+
+
+def check_settings():
+    origin = urlsplit(os.environ.get('AEGIS_LINK_PRODUCTION_PORTAL', ''))
+    host = origin.hostname or ''
+    require(origin.scheme == 'https' and origin.netloc and origin.path in ('', '/') and
+            origin.username is None and origin.password is None and not origin.query and not origin.fragment and
+            '.' in host and not re.fullmatch(r'[0-9.]+', host) and
+            not host.endswith(('.localhost', '.local', '.test', '.invalid', '.example')),
+            '正式 Aegis Link 需要可访问的 HTTPS 域名来源')
+
+
+def notarize(path, ticket_target):
+    auth = ['--apple-id', os.environ['AEGIS_MACOS_NOTARY_APPLE_ID'],
+            '--team-id', os.environ['AEGIS_APPLE_TEAM_ID'], '--password', os.environ['AEGIS_MACOS_NOTARY_PASSWORD']]
+    result = json.loads(run('xcrun', 'notarytool', 'submit', path, *auth, '--wait', '--output-format', 'json'))
+    require(result.get('status') == 'Accepted', 'Apple 公证未接受 ' + path.name + '，提交 ID ' + str(result.get('id')))
+    run('xcrun', 'stapler', 'staple', ticket_target)
+    run('xcrun', 'stapler', 'validate', ticket_target)
+
+
+def appcast(version, bundle, filename, size, signature):
+    require(len(base64.b64decode(signature, validate=True)) == 64, 'Sparkle 签名长度错误')
+    feed = ET.Element('rss', version='2.0')
+    channel = ET.SubElement(feed, 'channel')
+    ET.SubElement(channel, 'title').text = 'GCSA Aegis macOS arm64'
+    item = ET.SubElement(channel, 'item')
+    ET.SubElement(item, 'title').text = 'GCSA Aegis ' + version
+    ET.SubElement(item, f'{{{NAMESPACE}}}version').text = bundle
+    ET.SubElement(item, f'{{{NAMESPACE}}}shortVersionString').text = version
+    ET.SubElement(item, 'enclosure', {
+        'url': f'https://github.com/{REPOSITORY}/releases/download/v{version}/{filename}',
+        'length': str(size), 'type': 'application/octet-stream',
+        f'{{{NAMESPACE}}}edSignature': signature,
+    })
+    return ET.tostring(feed, encoding='utf-8', xml_declaration=True) + b'\n'
+
+
+def hash_file(path):
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def export_unsigned(app, directory, version):
+    directory.mkdir(mode=0o700)
+    archive = directory / 'unsigned.zip'
+    environment = dict(os.environ, MACOS_EXPECTED_SOURCE_SHA=os.environ['GITHUB_SHA'])
+    with packager.app_build_lock(app, environment):
+        identity = packager.verify_app_identity(app, environment)
+        require(plistlib.loads((app / 'Contents/Info.plist').read_bytes()).get('AegisProductVersion') == version,
+                '无签名输入的产品版本不符')
+        run('ditto', '-c', '-k', '--norsrc', '--keepParent', app, archive)
+        require(packager.verify_app_identity(app, environment) == identity, '封存期间构建身份发生变化')
+        with packager.signing_entitlements(app, identity, directory, True) as entitlements:
+            for role, source in entitlements.items():
+                shutil.copyfile(source, directory / f'{role}.plist')
+    files = {path.name: hash_file(path) for path in directory.iterdir()}
+    receipt = directory / 'input.json'
+    receipt.write_text(json.dumps({'version': version, 'source': os.environ['GITHUB_SHA'], 'files': files},
+                                  sort_keys=True) + '\n')
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+        stream.write(f'input_sha256={hash_file(receipt)}\n')
+
+
+def check_inputs(directory, version):
+    receipt = directory / 'input.json'
+    require(hash_file(receipt) == os.environ['AEGIS_UNSIGNED_INPUT_SHA256'], '签名输入清单摘要不匹配')
+    data = json.loads(receipt.read_text())
+    require(data['source'] == os.environ['GITHUB_SHA'] and data['version'] == version, '签名输入不是此次编译的版本')
+    files = data['files']
+    require(set(files) == {'unsigned.zip', 'app.plist', 'renderer.plist', 'gpu.plist'}, '签名输入不完整')
+    for name, digest in files.items():
+        require(hash_file(directory / name) == digest, '签名输入摘要不一致：' + name)
+    for role in ('app', 'renderer', 'gpu'):
+        plist = plistlib.loads((directory / f'{role}.plist').read_bytes())
+        require(isinstance(plist, dict) and not plist.get('com.apple.security.get-task-allow'), '正式权限不能允许调试')
+    archive = directory / 'unsigned.zip'
+    with zipfile.ZipFile(archive) as entries:
+        names = set()
+        links = set()
+        for row in entries.infolist():
+            name = row.filename.rstrip('/')
+            kind = stat.S_IFMT(row.external_attr >> 16)
+            require(name.split('/')[0] == 'Aegis Browser.app' and posixpath.normpath(name) == name and
+                    name not in names and kind in (0, stat.S_IFDIR, stat.S_IFREG, stat.S_IFLNK),
+                    '无效的应用包路径或文件类型')
+            names.add(name)
+            if kind == stat.S_IFLNK:
+                require(0 < row.file_size <= 4096, '应用包包含无效软链接')
+                target = entries.read(row).decode()
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(name), target))
+                require(not target.startswith('/') and resolved.startswith('Aegis Browser.app/'),
+                        '应用包软链接指向包外')
+                links.add(name)
+        require(all(not any(parent.as_posix() in links for parent in Path(name).parents) for name in names),
+                '应用包包含穿过软链接的归档条目')
+    return archive
+
+
+def stage_package(inputs, output, distribution, public_key, version):
+    require(not output.exists(), '正式输出目录已被占用')
+    require(re.fullmatch('[A-Z0-9]{10}', os.environ['AEGIS_APPLE_TEAM_ID']), '缺少有效的 Apple Team ID')
+    require(len(base64.b64decode(public_key, validate=True)) == 32, '无效的 Sparkle 公钥')
+    bundle = sparkle.bundle_version(version)
+    archive = check_inputs(inputs, version)
+    output.mkdir(mode=0o700, parents=True)
+    with tempfile.TemporaryDirectory(dir=output) as temporary:
+        scratch = Path(temporary)
+        stage = scratch / 'disk'
+        stage.mkdir()
+        staged = stage / 'Aegis Browser.app'
+        run('ditto', '-x', '-k', archive, stage)
+        require(plistlib.loads((staged / 'Contents/Info.plist').read_bytes()).get('AegisProductVersion') == version,
+                '包内产品版本不匹配')
+        sparkle.embed(staged, distribution, public_key, None)
+        info = plistlib.loads((staged / 'Contents/Info.plist').read_bytes())
+        require(info.get('CFBundleVersion') == bundle and info.get('SUPublicEDKey') == public_key and
+                info.get('SURequireSignedFeed') is True and info.get('SUVerifyUpdateBeforeExtraction') is True,
+                '正式更新公钥、构建序号或验签设置不一致')
+        identity_name = os.environ['AEGIS_MACOS_DEVELOPER_ID']
+        keychain = os.environ['AEGIS_MACOS_SIGNING_KEYCHAIN']
+        entitlements = {role: str(inputs / f'{role}.plist') for role in ('app', 'renderer', 'gpu')}
+        for command in packager.sign_plan(staged, identity_name, keychain, True, entitlements):
+            run(*command)
+        team = os.environ['AEGIS_APPLE_TEAM_ID']
+        requirement = f'=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "{team}"'
+        run('codesign', '--verify', '--deep', '--strict', '--test-requirement', requirement, staged)
+        archive = scratch / 'app.zip'
+        run('ditto', '-c', '-k', '--keepParent', staged, archive)
+        notarize(archive, staged)
+        run('spctl', '--assess', '--type', 'execute', staged)
+        (stage / 'Applications').symlink_to('/Applications')
+        dmg = output / f'GCSA-aegis-{version}-mac-arm64.dmg'
+        run(*packager.dmg_plan(stage, dmg))
+        run('codesign', '--force', '--timestamp', '--sign', identity_name, '--keychain', keychain, dmg)
+        notarize(dmg, dmg)
+        run('codesign', '--verify', '--strict', '--test-requirement', requirement, dmg)
+        run('spctl', '--assess', '--type', 'open', '--context', 'context:primary-signature', dmg)
+    return dmg, bundle
+
+
+def seal(dmg, distribution, public_key, version, bundle):
+    size = dmg.stat().st_size
+    require(0 < size <= 2 * 1024**3, 'DMG 超出旧版更新器支持范围')
+    # 在读取签名种子之前验证工具真实内容，整个封存过程只调用这份固定、任务私有的副本。
+    with tempfile.TemporaryDirectory(prefix='seal-', dir=dmg.parent) as temporary:
+        scratch = Path(temporary)
+        signer = sparkle.copy_verified_signer(distribution, scratch)
+        private_key = (os.environ.pop('AEGIS_SPARKLE_PRIVATE_KEY') + '\n').encode()
+        signature = run(signer, '--ed-key-file', '-', '-p', dmg, input_data=private_key)
+        run('/usr/bin/swift', Path(__file__).with_name('verify-sparkle-signature.swift'), dmg, public_key, signature)
+        feed = scratch / 'appcast.xml'
+        feed.write_bytes(appcast(version, bundle, dmg.name, size, signature))
+        run(signer, '--ed-key-file', '-', '-p', feed, input_data=private_key)
+        run(signer, '--ed-key-file', '-', '--verify', feed, input_data=private_key)
+        os.replace(feed, dmg.parent / 'appcast.xml')
+
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('operation', choices=('version', 'check-settings', 'export', 'package', 'seal'))
+    parser.add_argument('--app', type=Path)
+    parser.add_argument('--inputs', type=Path)
+    parser.add_argument('--directory', type=Path)
+    parser.add_argument('--distribution', type=Path)
+    args = parser.parse_args()
+    ver = product_version()
+    if args.operation == 'version':
+        print(ver)
+    elif args.operation == 'check-settings':
+        check_settings()
+    elif args.operation == 'export':
+        export_unsigned(args.app, args.directory, ver)
+    elif args.operation == 'package':
+        stage_package(args.inputs, args.directory, args.distribution, os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver)
+    else:
+        seal(args.directory / f'GCSA-aegis-{ver}-mac-arm64.dmg', args.distribution,
+             os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver, sparkle.bundle_version(ver))

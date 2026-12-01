@@ -1,0 +1,42 @@
+From 3e03b1cc2a90e3da212c924bec0dda8b2299fa7b Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 21:29:05 +0800
+Subject: [PATCH] =?UTF-8?q?fix(browser):=20=E9=80=82=E9=85=8D=20Chromium?=
+ =?UTF-8?q?=20158=20=E5=A4=B4=E5=83=8F=E8=8F=9C=E5=8D=95=E5=B9=B6=E5=87=86?=
+ =?UTF-8?q?=E5=A4=87348=E6=AC=A1=E6=9E=84=E5=BB=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/views/profiles/avatar_toolbar_button_state_manager.cc  | 1 -
+ chrome/browser/ui/webui/help/aegis_github_update.h            | 4 ++--
+ 2 files changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
+index 6e034847c8c5f2767a1c3131ba53e34499ee8522..8890412dad02f86a04393e780e90e3f5c6bab6c9 100644
+--- a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
++++ b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
+@@ -1316,7 +1316,6 @@ class PromoStateProvider : public StateProvider {
+     // Aegis 的登录入口由普通头像状态负责，不在同一位置重复提示登录 Chromium。
+     return promo.has_value() &&
+         *promo != signin::ProfileMenuAvatarButtonPromoInfo::Type::kSigninPromo &&
+-        *promo != signin::ProfileMenuAvatarButtonPromoInfo::Type::kSyncPromo &&
+         *promo != signin::ProfileMenuAvatarButtonPromoInfo::Type::kHistorySyncPromo;
+   }
+ 
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 8c7c7c547c9b2c9c4611d8a1541381d8d46894b9..f3f9eec42fa63b923ca2b4cdb4daba92df50cf8b 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "7.5.0.347";
+-inline constexpr char kProductVersionLabel[] = "Ver 7.5 (347)";
++inline constexpr char kProductVersion[] = "7.5.0.348";
++inline constexpr char kProductVersionLabel[] = "Ver 7.5 (348)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =

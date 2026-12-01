@@ -34,6 +34,15 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(older['destination'], 'artifacts')
         self.assertEqual(receipt.require_version_code('6.1.0.266', '2006000266'), 2006000266)
 
+    def test_operator_vm_requires_pinned_simple_alpha_package(self):
+        inputs = dict(operation='Package', version='0.8.0', build='1', expected_source_sha=SHA,
+                      signing_route='operator-vm')
+        self.assertEqual(self.simple(**inputs)['signing_route'], 'operator-vm')
+        for changes in ({'product': 'Beta'}, {'product': 'Release'}, {'operation': 'Status'},
+                        {'operation': 'Package and upload'}, {'expected_source_sha': ''}, {'approved_source_sha': SHA}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.simple(**{**inputs, **changes})
+
     def test_rejections(self):
         with self.assertRaises(ValueError):
             self.simple(operation='打包并上传 / Package and upload', product='Release', build='2007000340')
@@ -64,6 +73,20 @@ class PlanTests(unittest.TestCase):
                                      mode='full', source_sha=SHA)
         self.assertEqual(distributed['user_fraction'], '0.1')
         self.assertEqual(distributed['destination'], 'play-beta')
+
+    def test_only_manual_simple_package_can_pin_its_dispatch_source(self):
+        inputs = {'operation': 'Package', 'version': '0.8.0', 'build': '1',
+                  'expected_source_sha': SHA}
+        self.assertEqual(self.simple(**inputs)['package_source_sha'], SHA)
+        for changes in ({'operation': 'Package and upload'}, {'operation': 'Status'},
+                        {'expected_source_sha': 'b' * 40}, {'expected_source_sha': SHA[:8]},
+                        {'approved_source_sha': SHA}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.simple(**{**inputs, **changes})
+        with self.assertRaises(ValueError):
+            plan.normalize('workflow_dispatch', 'refs/heads/main',
+                           {'operation': 'Package', 'product': 'Alpha', 'target': '0.8.0(1)',
+                            'expected_source_sha': SHA}, mode='full', source_sha=SHA)
 
 
 if __name__ == '__main__':

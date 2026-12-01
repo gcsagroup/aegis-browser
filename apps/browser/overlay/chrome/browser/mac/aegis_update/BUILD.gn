@@ -1,0 +1,9 @@
+# Copyright 2026 GCSA
+source_set("aegis_update") {
+  sources = [
+    "sparkle_status.h",
+    "sparkle_updater.h",
+    "sparkle_updater.mm",
+  ]
+  frameworks = [ "Foundation.framework" ]
+}

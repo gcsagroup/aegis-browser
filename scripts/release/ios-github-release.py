@@ -327,7 +327,7 @@ def build_release_plan(candidate, publication=None):
         'packageAttempt': candidate['packageAttempt'], 'statusRunId': candidate['statusRunId'],
         'appleObservedAt': candidate['appleObservedAt'],
         'appleBuildIdentitySha256': candidate['appleBuildIdentitySha256'], 'assets': dict(sorted(asset_hashes.items())),
-        'prerelease': publication == 'prerelease', 'makeLatest': publication == 'stable',
+        'prerelease': publication == 'prerelease', 'makeLatest': False,
     }
     # The tag stays bound to the package. A later promotion may change only the GitHub prerelease flag.
     release_identity = {key: value for key, value in core.items()
@@ -706,14 +706,6 @@ def _verify_release_assets(plan, release):
                 'Existing release asset digest conflicts with the exact plan: ' + item.get('name', '?'))
 
 
-def _verify_latest_stable(plan, release):
-    if not plan['makeLatest']:
-        return
-    latest = _api('releases/latest')
-    require(latest.get('id') == release.get('id') and latest.get('tag_name') == plan['tag'],
-            'Stable release did not become the repository Latest release')
-
-
 def _create_tag(plan, api):
     tag = plan['tag']
     current = _tag_target(tag)
@@ -801,7 +793,7 @@ def preview_release(plan):
     existing_tag = _tag_target(plan['tag'])
     release = _release_by_tag(plan['tag'], include_drafts=False)
     if release is not None:
-        if plan['makeLatest'] and release.get('prerelease') is True:
+        if not plan['prerelease'] and release.get('prerelease') is True:
             require(release.get('draft') is False and release.get('tag_name') == plan['tag'],
                     'Stable promotion requires the public prerelease')
             _verify_release_tag(plan, plan['tag'])
@@ -813,11 +805,11 @@ def preview_release(plan):
                 and existing_tag['object_type'] == 'commit'
                 and existing_tag['message'] == _expected_tag_message(plan),
                 'Conflicting tag exists; release preview is blocked')
-    if plan['makeLatest']:
+    if not plan['prerelease']:
         _production_environment_config()
     return {'tag': plan['tag'], 'existingTag': existing_tag is not None, 'existingRelease': release is not None,
             'draftStatus': 'visible-public-release' if release else 'unverified',
-            'productionEnvironmentVerified': bool(plan['makeLatest'])}
+            'productionEnvironmentVerified': not plan['prerelease']}
 
 
 def _assert_current_release_source(plan):
@@ -862,7 +854,6 @@ def _promote_to_stable(plan):
     _verify_release_assets(plan, release)
     if release.get('prerelease') is False:
         _verify_existing_release(plan, release, plan['tag'])
-        _verify_latest_stable(plan, release)
         return release
     require(release.get('prerelease') is True, 'Only a public prerelease can be promoted')
     _check_approval(plan, os.environ['GITHUB_RUN_ID'])
@@ -873,12 +864,11 @@ def _promote_to_stable(plan):
     _verify_release_assets(plan, staged)
     _assert_release_write_allowed(plan)
     _api(f'releases/{release_id}', {'name': plan['name'], 'body': plan['body'], 'draft': False,
-                                    'prerelease': False, 'make_latest': 'true'}, method='PATCH')
+                                    'prerelease': False, 'make_latest': 'false'}, method='PATCH')
     reread = _release_by_tag(plan['tag'])
     require(reread is not None and reread.get('id') == release_id and reread.get('draft') is False
             and reread.get('prerelease') is False, 'Promoted release cannot be read back')
     _verify_existing_release(plan, reread, plan['tag'])
-    _verify_latest_stable(plan, reread)
     print(json.dumps({'state': 'promoted-and-verified', 'tag': plan['tag'],
                       'releaseId': release_id, 'url': reread.get('html_url')}))
     return reread
@@ -890,7 +880,7 @@ def publish_release(plan, assets):
     require(plan.get('planSha256') == os.environ.get('EXPECTED_PLAN_SHA256'),
             'Post-approval evidence differs from the reviewed release plan')
     _verify_tag_ruleset()
-    if plan['makeLatest']:
+    if not plan['prerelease']:
         _check_approval(plan, os.environ['GITHUB_RUN_ID'])
         return _promote_to_stable(plan)
     _assert_current_release_source(plan)
@@ -931,12 +921,11 @@ def publish_release(plan, assets):
                 'Staged asset inventory is incomplete')
         _assert_release_write_allowed(plan)
         _api(f'releases/{release_id}', {'draft': False,
-                 'make_latest': 'true' if plan['makeLatest'] else 'false'}, method='PATCH')
+                 'make_latest': 'false'}, method='PATCH')
     reread = _release_by_tag(plan['tag'])
     require(reread is not None and reread.get('id') == release_id and reread.get('draft') is False,
             'Published release cannot be read back')
     _verify_existing_release(plan, reread, plan['tag'])
-    _verify_latest_stable(plan, reread)
     print(json.dumps({'state': 'published-and-verified', 'tag': plan['tag'],
                       'releaseId': release_id, 'url': reread.get('html_url')}))
     return reread

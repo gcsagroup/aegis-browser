@@ -328,7 +328,7 @@ try {
   if (pnpmSetup?.with?.dest !== '${{ runner.temp }}/setup-pnpm') {
     fail('pnpm setup must use the per-job runner temporary directory');
   }
-  if (quality['timeout-minutes'] !== 40) fail('Quality job timeout must be 40 minutes');
+  if (quality['timeout-minutes'] !== 55) fail('完整质量检查的任务时限须为 55 分钟');
   for (const [id, job, runner, timeout] of [
     ['android-java-coverage', androidCoverage, 'ubuntu-24.04', 35],
     ['ios-coverage', iosCoverage, 'macos-26', 360],

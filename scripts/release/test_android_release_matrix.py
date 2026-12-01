@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 from threading import Thread
@@ -496,7 +497,7 @@ class DeliveryCommandMatrix(unittest.TestCase):
                 self.assertEqual(manifest['source'], {'sha': SHA, 'tree': TREE, 'dirty': False})
                 self.assertEqual(fetch.call_count, 1)
 
-    def test_oversized_archive_stops_before_pending_package_record(self):
+    def test_oversized_archive_stops_before_sealed_package_artifact(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             sealed, _, _ = sealed_package(root)
@@ -512,7 +513,7 @@ class DeliveryCommandMatrix(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, error):
                             delivery.seal_package(package_plan, identity, root / 'app.aab',
                                                   root / 'symbols.zip', 'cd' * 32, 41)
-                    self.assertFalse((release_root / '.artifacts/android-delivery/package-pending.json').exists())
+                    self.assertFalse((release_root / '.artifacts/android-delivery/package.zip').exists())
 
     def test_source_identity_reads_committed_android_coordinate(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -567,107 +568,342 @@ class DeliveryCommandMatrix(unittest.TestCase):
                     self.assertIn('android_override_version_name = "0.8.0"', args)
                     self.assertIn('android_override_version_code = "1"', args)
 
-    def test_packaging_requires_current_source_and_builds_original_run_output(self):
+    def test_compile_handoff_only_signs_verified_bytes_from_this_run(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
+            root = Path(temp).resolve()
             chromium = root / 'chromium'
             chromium.mkdir()
-            old_bundle = root / 'unrelated.aab'
-            old_bundle.write_bytes(b'not produced by this run')
             key = root / 'fixture.p12'
             key.touch()
-            identity = {'sha': SHA, 'tree': TREE, 'version': VERSION, 'build': BUILD}
+            identity = {'sha': SHA, 'tree': TREE, 'version': '0.8.0', 'build': '1'}
+            trees = {'chromium': 'd' * 40, 'v8': 'e' * 40}
             env = {'GITHUB_SHA': SHA, 'GITHUB_RUN_ID': '41', 'GITHUB_RUN_ATTEMPT': '1',
-                   'CHROMIUM_ROOT': str(chromium), 'AEGIS_ANDROID_CERT_SHA256': 'cd' * 32,
-                   'AEGIS_ANDROID_KEYSTORE': str(key), 'AEGIS_ANDROID_KEY_ALIAS': 'fixture',
-                   'AEGIS_ANDROID_AAB': str(old_bundle)}
-            expected_out = chromium.resolve() / 'src/out/AegisAndroidDelivery-41-1'
+                   'RUNNER_NAME': 'fixture-runner', 'AEGIS_ANDROID_RELEASE_RUNNER_NAME': 'fixture-runner',
+                   'CHROMIUM_ROOT': str(chromium)}
+            signing_env = {'AEGIS_ANDROID_CERT_SHA256': 'cd' * 32, 'AEGIS_ANDROID_KEYSTORE': str(key),
+                           'AEGIS_ANDROID_KEY_ALIAS': 'fixture'}
+            expected_out = chromium / 'src/out/AegisAndroidDelivery-41-1'
+            original = expected_out / 'apks/ChromePublic.aab'
+            output_file = root / 'job-output'
+            alpha = simple('Package', 'Alpha', '0.8.0', '1')
+            release_plan = simple('Package', 'Release', '0.8.0', '1')
             commands = []
-            bundle_profile = 'alpha'
+            revoked = False
             store = mock.Mock()
             store.read.return_value = None
+            job = {'run_id': 41, 'run_attempt': 1, 'head_sha': SHA, 'runner_id': 37}
+            jobs = [
+                {**job, 'id': 10, 'name': 'delivery / compile', 'status': 'completed', 'conclusion': 'success'},
+                {**job, 'id': 11, 'name': 'delivery / package', 'status': 'in_progress'},
+            ]
 
             def run(command, **kwargs):
                 commands.append(command)
                 if command[0] == 'bash':
-                    self.assertEqual(command[-2:], ['--app-bundle', bundle_profile])
-                    out = chromium.resolve() / 'src/out' / f"AegisAndroidDelivery-{kwargs['env']['GITHUB_RUN_ID']}-1"
-                    self.assertEqual(kwargs['env']['OUT_DIR'], str(out))
+                    args = kwargs['env']
+                    out = chromium / 'src/out' / f"AegisAndroidDelivery-{args['GITHUB_RUN_ID']}-1"
+                    self.assertEqual(args['OUT_DIR'], str(out))
+                    self.assertEqual(args['AEGIS_ANDROID_VERSION_NAME'], '0.8.0')
+                    self.assertEqual(args['AEGIS_ANDROID_VERSION_CODE'], '1')
+                    self.assertNotIn('AEGIS_ANDROID_KEYSTORE', args)
                     self.assertFalse(out.exists())
                     apks = out / 'apks'
                     apks.mkdir(parents=True)
+                    (out / '.aegis-producer').write_text(f"{args['GITHUB_RUN_ID']}\n{SHA}\n")
                     with zipfile.ZipFile(apks / 'ChromePublic.aab', 'w') as output:
                         output.writestr('BundleConfig.pb', b'fixture')
+                    if command[-1] == 'release':
+                        libraries = out / 'lib.unstripped'
+                        libraries.mkdir()
+                        (libraries / 'libfixture.so').write_bytes(b'native symbols')
                 elif command[0] == 'jarsigner':
                     signed, unsigned = (Path(item) for item in command[-3:-1])
-                    self.assertEqual(unsigned, expected_out / 'apks/ChromePublic.aab')
+                    self.assertEqual(unsigned.name, 'unsigned.aab')
+                    self.assertEqual(unsigned.parent, signed.parent)
+                    self.assertFalse(unsigned.is_relative_to(chromium))
+                    self.assertEqual(verify_manifest.call_args.args[1], unsigned)
                     signed.write_bytes(unsigned.read_bytes())
+                elif command[0] == 'node':
+                    self.assertEqual(command[-4:-1], ['--sha', SHA, '--package-phase'])
+                    self.assertIn(command[-1], {'signing', 'recording'})
+                    self.assertNotIn('AEGIS_ANDROID_STORE_PASSWORD', kwargs['env'])
+                    self.assertNotIn('AEGIS_ANDROID_KEY_PASSWORD', kwargs['env'])
+                    if revoked:
+                        raise subprocess.CalledProcessError(1, command)
                 else:
                     self.fail(command[0])
                 return mock.Mock(returncode=0)
 
-            with (mock.patch.dict('os.environ', env), mock.patch.object(delivery, 'ROOT', root),
+            with (mock.patch.dict('os.environ', env, clear=True), mock.patch.object(delivery, 'ROOT', root),
                   mock.patch.object(delivery, 'source_identity', return_value=identity) as read_source,
+                  mock.patch.object(delivery, 'chromium_trees', return_value=trees),
                   mock.patch.object(delivery.release, '_store', return_value=store),
+                  mock.patch.object(delivery.release, '_get_jobs', return_value=jobs) as get_jobs,
                   mock.patch.object(delivery.release, '_assert_current_release_source') as check_main,
                   mock.patch.object(delivery, 'verify_bundle_manifest') as verify_manifest,
                   mock.patch.object(delivery.subprocess, 'run', side_effect=run),
                   mock.patch.object(delivery.verifier, 'certificate_sha256', return_value='cd' * 32)):
-                plan = {'profile': 'alpha', 'version': VERSION, 'build': BUILD}
                 read_source.return_value = {**identity, 'sha': 'f' * 40}
                 with self.assertRaisesRegex(ValueError, 'checkout differs'):
-                    delivery.build_and_seal(plan)
+                    delivery.compile_bundle(alpha)
                 self.assertEqual(commands, [])
                 read_source.return_value = identity
-                store.read.return_value = {'occupied': True}
-                with self.assertRaisesRegex(ValueError, 'versionCode is already recorded'):
-                    delivery.build_and_seal(plan)
-                self.assertEqual(commands, [])
-                store.read.return_value = None
                 separate_tree = root / 'separate-source'
                 separate_tree.mkdir()
                 link = chromium / 'src'
                 link.symlink_to(separate_tree, target_is_directory=True)
                 with self.assertRaisesRegex(ValueError, 'physical Chromium source'):
-                    delivery.build_and_seal(plan)
+                    delivery.compile_bundle(alpha)
                 self.assertEqual(commands, [])
                 link.unlink()
-                sealed = delivery.build_and_seal(plan)
+                with mock.patch.dict('os.environ', {'RUNNER_NAME': 'other-runner'}):
+                    with self.assertRaisesRegex(ValueError, 'admitted runner'):
+                        delivery.compile_bundle(alpha)
+                self.assertEqual(commands, [])
+                with (mock.patch.dict('os.environ', {'GITHUB_OUTPUT': str(output_file), 'ANDROID_DELIVERY_PLAN': json.dumps(alpha)}),
+                      mock.patch.object(delivery, 'sys_argv', return_value='compile')):
+                    delivery.main()
+                handoff = json.loads(output_file.read_text().removeprefix('handoff='))
+                self.assertEqual(handoff['source'], identity)
+                self.assertEqual(handoff['trees'], trees)
+                self.assertEqual(handoff['sha256'], {'unsigned.aab': archive.sha256(original)})
+                store.read.assert_not_called()
+                get_jobs.assert_not_called()
+
+                with mock.patch.dict('os.environ', signing_env):
+                    for changes in ({'runId': '40'}, {'attempt': '2'}, {'runner': 'wrong-runner'},
+                                    {'source': {**identity, 'tree': '2' * 40}}, {'profile': 'beta'},
+                                    {'trees': {**trees, 'v8': '3' * 40}}):
+                        with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, 'compile handoff'):
+                            delivery.sign_and_seal(alpha, {**handoff, **changes})
+                    jobs[1]['runner_id'] = 49
+                    with self.assertRaisesRegex(ValueError, 'same runner'):
+                        delivery.sign_and_seal(alpha, handoff)
+                    jobs[1]['runner_id'] = 37
+                    jobs[0]['conclusion'] = 'failure'
+                    with self.assertRaisesRegex(ValueError, 'Required job did not succeed'):
+                        delivery.sign_and_seal(alpha, handoff)
+                    jobs[0]['conclusion'] = 'success'
+                    store.read.return_value = {'occupied': True}
+                    with self.assertRaisesRegex(ValueError, 'versionCode is already recorded'):
+                        delivery.sign_and_seal(alpha, handoff)
+                    store.read.return_value = None
+                    original_bytes = original.read_bytes()
+                    original.write_bytes(b'different output')
+                    with self.assertRaisesRegex(ValueError, 'asset digest mismatch'):
+                        delivery.sign_and_seal(alpha, handoff)
+                    original.write_bytes(original_bytes)
+                    check_main.side_effect = ValueError('Producer source is no longer current')
+                    with self.assertRaisesRegex(ValueError, 'no longer current'):
+                        delivery.sign_and_seal(alpha, handoff)
+                    self.assertEqual([command[0] for command in commands], ['bash'])
+                    self.assertFalse((root / '.artifacts/android-delivery/package.zip').exists())
+                    check_main.side_effect = None
+                    check_main.reset_mock()
+                    verify_manifest.reset_mock()
+                    # A change to the shared output after staging must never become the signed input.
+                    verify_manifest.side_effect = lambda *args, **kwargs: original.write_bytes(b'new output')
+                    sealed = delivery.sign_and_seal(alpha, handoff)
+                self.assertEqual((sealed['version'], sealed['build'], sealed['profile']), ('0.8.0', '1', 'alpha'))
                 self.assertEqual(sealed['origin']['sourceSha'], SHA)
                 self.assertEqual(sealed['origin']['sourceTree'], TREE)
                 self.assertEqual(sealed['origin']['runId'], 41)
-                self.assertEqual([command[0] for command in commands], ['bash', 'jarsigner'])
-                verify_manifest.assert_called_once_with(chromium.resolve(), expected_out / 'apks/ChromePublic.aab', BUILD, version_name=VERSION)
+                signed = root / '.artifacts/android-delivery/unpacked/Aegis-0.8.0-1-android.aab'
+                self.assertEqual(signed.read_bytes(), original_bytes)
+                verify_manifest.assert_called_once_with(chromium, mock.ANY, '1', version_name='0.8.0')
                 check_main.assert_called_once_with({'source': {'sha': SHA, 'tree': TREE}})
-                check_main.side_effect = ValueError('Producer source is no longer current')
-                with mock.patch.dict('os.environ', {'GITHUB_RUN_ID': '42'}):
-                    with self.assertRaisesRegex(ValueError, 'no longer current'):
-                        delivery.build_and_seal(plan)
-                self.assertEqual([command[0] for command in commands], ['bash', 'jarsigner', 'bash'])
 
-                expected_out = chromium.resolve() / 'src/out/AegisAndroidDelivery-43-1'
-                test_root = root / 'versioned'
-                plan = simple('Package', 'Alpha', '0.8.0', '1')
-                read_source.return_value = {**identity, 'version': '0.8.0', 'build': '1'}
-                check_main.side_effect = None
-                verify_manifest.reset_mock()
-                with (mock.patch.dict('os.environ', {'GITHUB_RUN_ID': '43'}),
-                      mock.patch.object(delivery, 'ROOT', test_root)):
-                    sealed = delivery.build_and_seal(plan)
-                self.assertEqual((sealed['version'], sealed['build'], sealed['profile']), ('0.8.0', '1', 'alpha'))
-                self.assertEqual(sealed['origin']['sourceSha'], SHA)
-                verify_manifest.assert_called_once_with(chromium.resolve(), expected_out / 'apks/ChromePublic.aab',
-                                                        '1', version_name='0.8.0')
-                self.assertEqual([command[0] for command in commands[-2:]], ['bash', 'jarsigner'])
+                release_root = root / 'release'
+                release_root.mkdir()
+                verify_manifest.side_effect = None
+                get_jobs.return_value = [{**job, 'run_id': 42} for job in jobs]
+                with (mock.patch.dict('os.environ', {'GITHUB_RUN_ID': '42'}),
+                      mock.patch.object(delivery, 'ROOT', release_root)):
+                    release_handoff = delivery.compile_bundle(release_plan)
+                    with mock.patch.dict('os.environ', signing_env):
+                        sealed = delivery.sign_and_seal(release_plan, release_handoff)
+                    package = release_root / '.artifacts/android-delivery'
+                    symbols = package / 'unpacked/Aegis-0.8.0-1-android.symbols.zip'
+                    self.assertEqual(archive.sha256(symbols), release_handoff['sha256']['symbols.zip'])
+                self.assertEqual(sealed['profile'], 'release')
+                self.assertEqual([command[0] for command in commands], ['bash', 'jarsigner', 'bash', 'jarsigner'])
+
+                pinned = {**alpha, 'package_source_sha': SHA}
+                candidate = {'source': {'sha': SHA, 'tree': TREE}, 'version': '0.8.0', 'build': '1',
+                             'profile': 'alpha', 'runId': 43, 'attempt': 1}
+                pinned_root = root / 'pinned'
+                pinned_root.mkdir()
+                get_jobs.return_value = [{**job, 'run_id': 43} for job in jobs]
+                env43 = {'GITHUB_RUN_ID': '43', 'ANDROID_DELIVERY_PLAN': json.dumps(pinned),
+                         'AEGIS_ANDROID_PACKAGE_ADMISSION': json.dumps(candidate)}
+                with (mock.patch.dict('os.environ', env43), mock.patch.object(delivery, 'ROOT', pinned_root)):
+                    with mock.patch.dict('os.environ', {'AEGIS_ANDROID_PACKAGE_ADMISSION': '{}'}):
+                        with self.assertRaisesRegex(ValueError, 'admission does not match'):
+                            delivery.compile_bundle(pinned)
+                    pinned_handoff = delivery.compile_bundle(pinned)
+                    check_main.reset_mock()
+                    with mock.patch.dict('os.environ', {**signing_env, 'AEGIS_ANDROID_STORE_PASSWORD': 'fixture-store',
+                                                      'AEGIS_ANDROID_KEY_PASSWORD': 'fixture-key'}):
+                        revoked = True
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            delivery.sign_and_seal(pinned, pinned_handoff)
+                        self.assertEqual([command[0] for command in commands[-2:]], ['bash', 'node'])
+                        revoked = False
+                        sealed = delivery.sign_and_seal(pinned, pinned_handoff)
+                    check_main.assert_not_called()
+                    store.require_newer_package_build.assert_called_with('0.8.0', '1')
+                    self.assertEqual([command[0] for command in commands[-2:]], ['node', 'jarsigner'])
+                    self.assertEqual(sealed['origin']['sourceSha'], SHA)
+                    self.assertEqual(sealed['origin']['sourceTree'], TREE)
+                    artifact = {'id': 77, 'digest': 'sha256:' + '11' * 32, 'name': 'android-package-43-1'}
+
+                    def create(_kind, _key, payload, *, authorize_create):
+                        authorize_create()
+                        return payload
+
+                    store.create.side_effect = create
+                    recorded = delivery.record_package(sealed, artifact, 11, store, plan=pinned)
+                    self.assertEqual(recorded['package_admission'], candidate)
+                    self.assertEqual((commands[-1][0], commands[-1][-1]), ('node', 'recording'))
+                    check_main.assert_not_called()
+
+                isolated_root = root / 'isolated'
+                isolated_root.mkdir()
+                spool = root / 'shared'
+                spool.mkdir()
+                get_jobs.return_value = [
+                    {**jobs[0], 'run_id': 44, 'runner_name': 'fixture-runner'},
+                    {**jobs[1], 'run_id': 44, 'runner_name': 'fixture-signer', 'runner_id': 38,
+                     'runner_group_name': 'fixture-signing', 'runner_group_id': 49},
+                ]
+                with (mock.patch.dict('os.environ', {'GITHUB_RUN_ID': '44', 'AEGIS_ANDROID_HANDOFF_ROOT': str(spool)}),
+                      mock.patch.object(delivery, 'ROOT', isolated_root),
+                      mock.patch.object(delivery, 'signer_assets', return_value=(root, root / 'bundletool.jar')),
+                      mock.patch.object(delivery.signer_inputs, 'private_file', return_value=key),
+                      mock.patch.object(delivery.signer_inputs, 'require_handoff_mount') as require_mount):
+                    handoff = delivery.compile_bundle(alpha)
+                    require_mount.assert_called_once_with(spool, readonly=False)
+                    transfer = spool / '44-1/unsigned.aab'
+                    compiled = transfer.read_bytes()
+                    with mock.patch.dict('os.environ', {**signing_env, 'CHROMIUM_ROOT': '/unmounted/linux',
+                                                       'RUNNER_NAME': 'fixture-signer',
+                                                       'AEGIS_ANDROID_SIGNER_RUNNER_NAME': 'fixture-signer',
+                                                       'AEGIS_ANDROID_SIGNER_RUNNER_GROUP': 'fixture-signing'}):
+                        get_jobs.return_value[1]['runner_id'] = 37
+                        with self.assertRaisesRegex(ValueError, 'separate admitted runners'):
+                            delivery.sign_and_seal(alpha, handoff)
+                        get_jobs.return_value[1]['runner_id'] = 38
+                        get_jobs.return_value[1]['runner_group_name'] = 'Default'
+                        with self.assertRaisesRegex(ValueError, 'admitted signing VM and runner group'):
+                            delivery.sign_and_seal(alpha, handoff)
+                        get_jobs.return_value[1]['runner_group_name'] = 'fixture-signing'
+                        transfer.write_bytes(b'unexpected')
+                        with self.assertRaisesRegex(ValueError, 'asset digest mismatch'):
+                            delivery.sign_and_seal(alpha, handoff)
+                        transfer.write_bytes(compiled)
+                        self.assertEqual(commands[-1][0], 'bash')
+                        sealed = delivery.sign_and_seal(alpha, handoff)
+                        require_mount.assert_called_with(spool, readonly=True)
+                    self.assertEqual(sealed['origin']['sourceTree'], TREE)
+                    manifest = json.loads((isolated_root / '.artifacts/android-delivery/unpacked/android-manifest.json').read_bytes())
+                    self.assertEqual(manifest['details']['build'], {'builderRunnerId': 37, 'signerRunnerId': 38,
+                                      'trees': trees, 'unsignedAssetSha256': handoff['sha256']})
+
+    def test_registration_recovers_original_bytes_after_the_record_response_is_lost(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sealed, digest, origin = sealed_package(root)
+            plan = simple('Package', 'Release')
+            package = root / 'package.zip'
+            archive.zip_flat(sealed, package)
+            outer = root / 'actions.zip'
+            with zipfile.ZipFile(outer, 'x') as payload:
+                payload.write(package, package.name)
+            artifact = {'id': 70, 'name': 'android-package-41-1', 'expired': False,
+                        'digest': 'sha256:' + archive.sha256(outer)}
+            run = {**evidence()['package_run'], 'conclusion': 'failure'}
+            jobs = run['jobs']
+            store = self._store()
+            key = records.allocation(archive.APPLICATION_ID, VERSION, BUILD)
+            source = {'sha': SHA, 'tree': TREE, 'version': VERSION, 'build': BUILD}
+            env = {'CHROMIUM_ROOT': str(root), 'GITHUB_RUN_ID': '41', 'GITHUB_RUN_ATTEMPT': '1',
+                   'GITHUB_SHA': SHA, 'AEGIS_ANDROID_CERT_SHA256': 'cd' * 32,
+                   'AEGIS_ANDROID_PACKAGE_ARTIFACT_ID': '70',
+                   'AEGIS_ANDROID_PACKAGE_ARTIFACT_DIGEST': archive.sha256(outer)}
+
+            def download(artifact_id, path):
+                self.assertEqual(artifact_id, 70)
+                shutil.copyfile(outer, path)
+
+            create = store.create
+
+            def lose_response(*args, **kwargs):
+                create(*args, **kwargs)
+                raise ValueError('Record response lost')
+
+            with (mock.patch.dict('os.environ', env, clear=True),
+                  mock.patch.object(delivery, 'source_identity', return_value=source),
+                  mock.patch.object(delivery.release, '_get_run', return_value=run),
+                  mock.patch.object(delivery.release, '_get_jobs', return_value=jobs),
+                  mock.patch.object(delivery.release, '_api_items', return_value=[artifact]),
+                  mock.patch.object(delivery.release, '_api', return_value={'sha': SHA, 'tree': {'sha': TREE}}),
+                  mock.patch.object(delivery.release, '_download_actions_artifact_zip', side_effect=download) as fetch,
+                  mock.patch.object(delivery.release, '_assert_current_release_source'),
+                  mock.patch.object(delivery, 'verify_bundle_manifest') as manifest,
+                  mock.patch.object(delivery.verifier, 'certificate_sha256', return_value='cd' * 32) as certificate,
+                  mock.patch.object(delivery, 'sign_and_seal') as sign,
+                  mock.patch.object(delivery, 'compile_bundle') as build_bundle):
+                jobs[0]['conclusion'] = 'failure'
+                with self.assertRaisesRegex(ValueError, 'Required job did not succeed'):
+                    delivery.register_uploaded_package(plan, store)
+                fetch.assert_not_called()
+                jobs[0]['conclusion'] = 'success'
+                artifact['id'] = 71
+                with self.assertRaisesRegex(ValueError, 'missing or ambiguous'):
+                    delivery.register_uploaded_package(plan, store)
+                artifact['id'] = 70
+                expected_digest = artifact['digest']
+                artifact['digest'] = 'sha256:' + '00' * 32
+                with self.assertRaisesRegex(ValueError, 'artifact digest differs'):
+                    delivery.register_uploaded_package(plan, store)
+                artifact['digest'] = expected_digest
+                certificate.return_value = 'ef' * 32
+                with self.assertRaisesRegex(ValueError, 'pinned upload key'):
+                    delivery.register_uploaded_package(plan, store)
+                self.assertIsNone(store.read('package', key))
+                certificate.return_value = 'cd' * 32
+                with mock.patch.object(store, 'create', side_effect=lose_response):
+                    with self.assertRaisesRegex(ValueError, 'Record response lost'):
+                        delivery.register_uploaded_package(plan, store)
+                recorded = store.read('package', key)
+                self.assertEqual(recorded['origin'], origin)
+                self.assertEqual(recorded['artifact_id'], 70)
+                self.assertEqual(recorded['package_job_id'], 11)
+                with (mock.patch.dict('os.environ', {'GITHUB_RUN_ATTEMPT': '2'}),
+                      mock.patch.object(store, 'create') as repeated_create):
+                    run['conclusion'] = 'cancelled'
+                    with self.assertRaisesRegex(ValueError, 'producer run identity'):
+                        delivery.register_uploaded_package(plan, store)
+                    run['conclusion'] = 'failure'
+                    self.assertEqual(delivery.register_uploaded_package(plan, store), recorded)
+                    repeated_create.assert_not_called()
+                manifest.assert_called_with(root.resolve(), mock.ANY, BUILD, version_name=VERSION)
+                with mock.patch.dict('os.environ', {'GITHUB_RUN_ID': '50'}):
+                    upload = {**plan, 'operation': 'upload', 'package_run_id': '41', 'source_attempt': '1',
+                              'manifest_sha256': digest}
+                    imported = delivery.import_package(upload, store, root / 'imported')
+                self.assertEqual(imported['source'], {'sha': SHA, 'tree': TREE, 'dirty': False})
+                self.assertEqual(len(store.api.refs), 1)
+                sign.assert_not_called()
+                build_bundle.assert_not_called()
 
     def test_only_recorded_producer_output_is_retired(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             _, digest, origin = sealed_package(root)
-            pending = root / '.artifacts/android-delivery/package-pending.json'
-            pending.parent.mkdir(parents=True)
-            pending.write_text(json.dumps({'origin': origin, 'version': VERSION, 'build': BUILD,
-                                          'profile': 'release', 'manifestSha256': digest}))
+            pending = {'origin': origin, 'version': VERSION, 'build': BUILD,
+                       'profile': 'release', 'manifestSha256': digest}
+            plan = simple('Package', 'Release')
             output = root / 'src/out/AegisAndroidDelivery-41-1'
             other = output.with_name('AegisAndroidDelivery-40-1')
             output.mkdir(parents=True)
@@ -677,17 +913,19 @@ class DeliveryCommandMatrix(unittest.TestCase):
             store = self._store()
             env = {'CHROMIUM_ROOT': temp, 'GITHUB_RUN_ID': '41', 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_SHA': SHA}
             with (mock.patch.dict('os.environ', env), mock.patch.object(delivery, 'ROOT', root),
+                  mock.patch.object(delivery, 'source_identity', return_value={'sha': SHA, 'tree': TREE}),
                   mock.patch.object(delivery.release, '_assert_current_release_source'),
                   mock.patch.object(delivery.release, '_store', return_value=store)):
                 with self.assertRaisesRegex(ValueError, 'until the sealed artifact is recorded'):
-                    delivery.retire_producer_output()
+                    delivery.retire_producer_output(plan)
                 artifact = {'id': 70, 'digest': 'sha256:' + '11' * 32, 'name': 'android-package-41-1'}
-                delivery.record_package(json.loads(pending.read_bytes()), artifact, 11, store)
+                delivery.record_package(pending, artifact, 11, store)
                 with self.assertRaisesRegex(ValueError, 'prove ownership'):
-                    delivery.retire_producer_output()
+                    delivery.retire_producer_output(plan)
                 self.assertTrue(output.exists())
                 marker.write_text(f'41\n{SHA}\n')
-                delivery.retire_producer_output()
+                delivery.retire_producer_output(plan)
+                delivery.retire_producer_output(plan)
                 self.assertFalse(output.exists())
                 self.assertTrue(other.exists())
 

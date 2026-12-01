@@ -34,6 +34,17 @@ on:
           - Beta · 内外测 / Internal and external
           - Release · 通用 / Universal
         default: Alpha · 仅内测 / Internal only
+      expected_source_sha:
+        description: "预期源码 SHA / Expected source SHA (optional, Package only)"
+        type: string
+        default: ""
+      signing_route:
+        description: "签名位置 / Signing route (operator-vm requires pinned Alpha Package)"
+        type: choice
+        options:
+          - actions
+          - operator-vm
+        default: actions
       approved_source_sha:
         description: "已批准源码 / Approved source SHA（Bot dispatch only）"
         type: string

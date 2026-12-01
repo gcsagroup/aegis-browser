@@ -132,7 +132,11 @@ class MacosDmgTests(unittest.TestCase):
         return app, env, report, calls, runner
 
     def fake_verifier(self, report):
+        real_run = subprocess.run
+
         def run(command, **kwargs):
+            if command[0] == "/bin/cp":
+                return real_run(command, **kwargs)
             value = ('' if 'status' in command else SHA + '\n') if command[0] == 'git' else json.dumps(report)
             return subprocess.CompletedProcess(command, 0, value, '')
         return patch.object(dmg.subprocess, 'run', side_effect=run)
@@ -477,6 +481,7 @@ class BuildLifecycleLockTests(unittest.TestCase):
             (browser / 'args/aegis-release.gn').write_text('is_component_build=false\n')
             (browser / 'scripts/common.sh').write_text('''ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ensure_depot_tools_on_path() { :; }
+configure_delivery_ccache() { :; }
 detect_and_export_proxy() { :; }
 desktop_app_path() { printf '%s/GCSA Aegis.app\\n' "$1"; }
 ''')

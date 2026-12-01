@@ -57,16 +57,12 @@ source_set("help") {
       ]
       frameworks = [ "Foundation.framework" ]
     } else {
-      sources += [ "version_updater_basic.cc" ]
+      sources += [ "version_updater_aegis_mac.mm" ]
       deps += [
-        ":aegis_github_update",
         "//chrome/browser:browser_process",
-        "//chrome/common",
-        "//content/public/browser",
-        "//net",
-        "//services/network/public/cpp",
-        "//url",
+        "//chrome/browser/mac/aegis_update",
       ]
+      frameworks = [ "Foundation.framework" ]
     }
   }
 

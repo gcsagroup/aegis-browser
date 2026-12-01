@@ -242,13 +242,13 @@ macOS 批次另加入 `docs/plans/macos-access-toolbar-bubble-NOTES.md` 和 `doc
 
 ## 分阶段 macOS 验证（第二批）
 
-上游 macOS Delivery 的自动 Ready PR 先在 Linux 校验 Git 身份和文档消费者，再根据可信 base 规则分配合同测试。规则对白名单说明文档的普通内容修改、或只涉及 `apps/ios/` 的变更省去 macOS 专用交付合同。共享接口、CI、自修改路由及未知路径保守运行；混合改动取并集。旧版规则未登记 macOS 时保守运行。Draft 不分配自动合同 runner，同 PR 更新取消旧运行，push 按实际 SHA 分组。
+Ready PR 由 `Platform CI / macos` 在 Linux 上执行 Access、DMG、Developer ID 和 stable 发布合同。平台计划校验合并候选的父提交，按目标分支的规则选择作业。共享产品、路由本身及未知路径会选中 macOS，混合改动取平台并集。Draft 跳过平台合同，同一 PR 更新会取消旧的 Platform CI 运行。
 
 Linux 上的 Access standalone 与 DMG fixture 归为合同证据。手动 macOS 路径继续依次通过 admission、Mac 上的 Access tests、package，只有所需前置项成功才打包。Chromium 编译、GN/GTest、桌面运行、签名和公证分别验收。基础 quality 增加 Linux 可信影响范围门。只有已配置开发 Fork 内同仓 develop PR 的已验证白名单说明文档内容修改走 Linux 文档合同，其余 PR、未知或旧规则、push 和手动事件继续完整 macOS 质量门。quality-gate 在 Linux 运行可信目标分支的汇总器，保留原检查名与 push 的 quality/quality-gate 作业身份。每个 push SHA 独立分组。全仓零 Mac 和 5 分钟有效反馈须在规则合入后的真实文档 Ready PR 实测。
 
 ## 分阶段平台路由与观察门
 
-`quality.yml`、`ios-release-validation.yml` 和 `macos-delivery.yml` 在各自的 impact job 中生成计划，同一 workflow 的后续作业读取该计划的平台和阶段。PR 从实际合并候选的第一父提交读取 `scripts/ci/platform-impact.mjs` 和 `scripts/ci/fill-platform-route-defaults.mjs`，并验证两个父提交的身份。push 从被测提交读取规则，用 `github.event.before` 与被测提交比较。如果前者缺失、全零、与被测提交相同或不在其祖先链上，沿用 iOS 和 macOS 的完整路径。手动 dispatch 沿用已有入口。
+`quality.yml`、`ios-release-validation.yml` 和 `platform-gate.yml` 为 PR 和 push 分别生成影响计划。`macos-delivery.yml` 仅在已配置分支的 push 上生成自动合同计划。各 workflow 的后续作业读取自己的计划。PR 验证合并候选的两个父提交，从第一父提交读取 `scripts/ci/platform-impact.mjs`。`Platform CI` 从同一提交读取 `check-platform-gate.mjs`，质量与 iOS 验证工作流从该提交读取 `fill-platform-route-defaults.mjs`。push 从被测提交读取规则，用 `github.event.before` 与被测提交比较。如果前者缺失、全零、与被测提交相同或不在其祖先链上，沿用 iOS 和 macOS 的完整路径。手动 dispatch 沿用已有入口。
 
 `quality-gate` 继续按既有规则要求 `quality` 通过。独立的 `Platform CI` 在 Ready PR 及 `develop`、`main` push 运行，以 `platform-gate` 报告受影响平台的合同测试。观察期保留原覆盖率和发布入口，平台合同的失败结论独立显示。GitHub required checks 在实际 CI 验收后单独调整。
 
@@ -261,7 +261,7 @@ Linux 上的 Access standalone 与 DMG fixture 归为合同证据。手动 macOS
 | 平台 | 选中路径 |
 | --- | --- |
 | iOS | `apps/ios/**`、`ios-*` workflow、`scripts/ci/{ios-,run-ios-,tests/ios-}*`，以及 `scripts/release/` 中以 `ios-`、`ios_`、`test_ios_` 命名的入口和已登记的 iOS 专用输入，例如 `verify-ipa.py` 和 `product_delivery.py` |
-| Android | `apps/browser/patches-android/**`、`apps/browser/scripts/**` 内含 android 的路径、`android-*` workflow、`scripts/ci/{android-,run-android-,tests/android-}*`、Android 发布脚本及回归测试，以及 `docs/**` 和 Markdown 之外的未知路径 |
+| Android | `apps/browser/patches-android/**`、`apps/browser/scripts/**` 内含 android 的路径、`android-*` workflow、`scripts/ci/{android-,run-android-,tests/android-}*`、Android 发布脚本及回归测试、`docs/development/android-github-public-releases.md` 及其 `.zh-CN.md` 版本，以及 `docs/**` 和 Markdown 之外的未知路径 |
 | macOS | `macos-*` workflow、`scripts/release/**` 内含 macos 的路径，以及共享产品和未知路径 |
 | Windows | `**/*.ps1`、`apps/browser/scripts/**` 内含 winrm 的路径、`scripts/ci/platform-tests/windows-*`、`apps/browser/scripts/ci/windows*` |
 | Linux | `scripts/ci/run-shell-coverage.sh`、`scripts/ci/platform-tests/kcov-*`、`scripts/ci/tests/shell-coverage.test.mjs` |
@@ -282,7 +282,7 @@ PR 从被测合并提交的第一父提交读取规则和汇总程序，并校�
 | macOS 交付输入或未识别路径 | 完整基础质量门及适用的 macOS standalone 与 DMG 合同。 |
 | Linux Bash 覆盖率入口、浏览器 shell 脚本及 kcov fixture | Linux 上运行现有 Bash 行覆盖率和行为检查。 |
 
-iOS 合同在自己的 impact 成功且 `ios && integrate` 时启动，unsigned archive 再等待合同成功且 `deep`。macOS 自动合同等待自己的 impact 成功且 `macos && integrate`。两者可与基础 quality 并行。手动验证和交付沿用各自的入口及准入条件。
+iOS 合同在自己的 impact 成功且 `ios && integrate` 时启动，unsigned archive 再等待合同成功且 `deep`。Ready PR 的 macOS 合同由 `Platform CI` 根据计划运行。`macOS Delivery` 在 `main` 和 `promote/ios-access-closed-loop-2cd7` 的 push 上等待自己的 impact 成功且 `macos && integrate` 后运行合同。开发 Fork `quinn521/aegis-browser` 在这两个分支的 push 上均跳过 `impact` 和 `contracts` 作业。这些检查可与基础 quality 并行。手动验证和交付沿用各自的入口及准入条件。
 
 平台合同和 `platform-gate` 目前是诊断结果，不是合并门禁。开发 Fork `develop` 的必需检查是 `quality-gate` 和 `gitleaks`；上游 `main` 另外要求 `Codacy Static Code Analysis`。上游规则集的 include 同时列出 `refs/heads/develop`，但上游目前没有 `develop` 分支，暂时没有影响；Codacy 只分析以 `main` 为目标的 PR（见「Codacy Production 准备状态」），将来若在上游建立 `develop`，需先对齐规则集与分析范围。`quality-gate` 只汇总 `quality`。iOS 合同、unsigned archive、macOS 合同、`other-platforms` 和 `platform-gate` 失败不会阻止合并，审查者需要单独查看这些结果。`platform-gate` 接入规则集的条件见下文「观察、启用与回退」。
 

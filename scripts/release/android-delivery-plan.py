@@ -33,7 +33,7 @@ SIMPLE_TRACK = {'alpha': 'internal', 'beta': 'beta', 'release': 'internal'}
 QUERY = {'status': 'status-query', 'wait': 'status-wait', 'release-wait': 'status-release-wait'}
 FIELDS = ('operation', 'profile', 'version', 'build', 'destination', 'track', 'tag',
           'package_run_id', 'upload_run_id', 'source_attempt', 'manifest_sha256',
-          'stage_input', 'user_fraction')
+          'stage_input', 'user_fraction', 'package_source_sha')
 
 
 def require(condition, message):
@@ -87,7 +87,7 @@ def fraction(value):
 def normalize(event, ref, inputs, mode='simple', source_sha=None, attempt='1'):
     require(event == 'workflow_dispatch' and ref == 'refs/heads/main', 'Android delivery requires manual dispatch on main')
     require(mode in {'simple', 'full'}, 'Unknown Android delivery mode')
-    allowed = {'operation', 'product', 'version', 'build', 'approved_source_sha'}
+    allowed = {'operation', 'product', 'version', 'build', 'approved_source_sha', 'expected_source_sha', 'signing_route'}
     if mode == 'full':
         allowed = {'operation', 'product', 'target', 'advanced', 'approved_source_sha'}
     require(isinstance(inputs, dict) and not inputs.keys() - allowed and all(isinstance(item, str) for item in inputs.values()),
@@ -103,6 +103,19 @@ def normalize(event, ref, inputs, mode='simple', source_sha=None, attempt='1'):
         values = _full(inputs)
     if values['operation'] in {'package', 'package-upload', 'draft'}:
         require(attempt == '1', 'A new Android package cannot be rerun; reconcile the original run before selecting a new versionCode')
+    expected = inputs.get('expected_source_sha', '')
+    if expected:
+        require(mode == 'simple' and values['operation'] == 'package' and not approved,
+                'Expected source SHA is only for manual Simple Package')
+        require(re.fullmatch(r'[0-9a-f]{40}', expected) is not None and expected == source_sha,
+                'Expected package source differs from the dispatched main commit')
+        values['package_source_sha'] = expected
+    route = inputs.get('signing_route', 'actions')
+    require(route in {'actions', 'operator-vm'}, 'Unknown Android signing route')
+    if route == 'operator-vm':
+        require(expected and values['profile'] == 'alpha' and values['operation'] == 'package',
+                'Operator VM requires pinned Simple Alpha Package')
+        values['signing_route'] = route
     require(all('\n' not in value and '\r' not in value for value in values.values()), 'Invalid multiline workflow output')
     return values
 
