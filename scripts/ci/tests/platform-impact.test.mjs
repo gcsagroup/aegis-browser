@@ -369,6 +369,19 @@ test('paths select platforms and commit types select stage depth', () => {
     const route = ({ios, android, macos, windows, linux, integrate, deep}) => ({ios, android, macos, windows, linux, integrate, deep});
     const iosRoute = {ios: true, android: false, macos: false, windows: false, linux: false, integrate: true, deep: true};
     const androidRoute = {...iosRoute, ios: false, android: true};
+    const androidGuides = ['docs/development/android-github-public-releases.md', 'docs/development/android-github-public-releases.zh-CN.md'];
+    for (const guide of androidGuides) {
+      const plan = pr(() => save(guide, 'guide'), 'docs: explain Android releases');
+      assert.equal(plan.docs, false, guide);
+      assert.deepEqual(route(plan), {...androidRoute, deep: false}, guide);
+    }
+    const guideWithMacos = pr(() => {
+      save(androidGuides[1], 'guide');
+      save('scripts/release/test_macos_stable.py', 'regression');
+    }, 'fix: verify release contracts');
+    assert.deepEqual(route(guideWithMacos), {...androidRoute, macos: true});
+    const unknownGuide = pr(() => save('docs/development/android-github-public-releases-notes.md', 'notes'), 'docs: add release notes');
+    assert.deepEqual(route(unknownGuide), {...androidRoute, android: false, macos: true, deep: false});
     const sharedSetup = pr(() => save(commonScript, 'updated'), 'fix: repair browser setup');
     assert.deepEqual(route(sharedSetup), {...androidRoute, macos: true, linux: true});
     const sharedSetupWithIos = pr(() => {
@@ -622,20 +635,20 @@ test('iOS archive waits for contracts and keeps failed archives out of distribut
 });
 
 
-test('macOS automatic contracts wait for trusted routing and exclude Draft or manual jobs', () => {
+test('macOS Delivery runs automatic contracts only on routed pushes and keeps manual packaging gated', () => {
   const workflow = YAML.parse(readFileSync('.github/workflows/macos-delivery.yml', 'utf8'));
   const {impact, contracts, admission, package: packaging} = workflow.jobs;
   assert.equal(contracts.needs, 'impact');
   assert.match(contracts.if, /needs.impact.outputs.macos == 'true'/u);
   assert.match(contracts.if, /needs.impact.outputs.integrate == 'true'/u);
   assert.match(contracts.if, /needs.impact.result == 'success'/u);
-  for (const job of [impact, contracts]) {
-    assert.match(job.if, /toJSON\(github.event.pull_request.draft\) == 'false'/u);
-    assert.match(job.if, /github.event_name != 'workflow_dispatch'/u);
-  }
-  assert(workflow.on.pull_request.types.includes('converted_to_draft'));
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['push', 'workflow_dispatch']);
+  assert.deepEqual(workflow.on.push.branches, ['main', 'promote/ios-access-closed-loop-2cd7']);
+  for (const job of [impact, contracts]) assert.match(job.if, /github.event_name == 'push'/u);
+  assert.match(impact.if, /github.repository != 'quinn521\/aegis-browser'/u);
+  assert.equal(impact.steps.find(step => step.id === 'impact').env.ROUTE_BASE_SHA, '${{ github.sha }}');
   assert.match(workflow.concurrency.group, /github.sha/u);
-  assert.equal(workflow.concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}");
+  assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.match(admission.if, /workflow_dispatch/u);
   assert.deepEqual(packaging.needs, ['admission', 'access-tests']);
   const run = impact.steps.find(step => step.id === 'impact').run;
