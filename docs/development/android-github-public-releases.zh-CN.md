@@ -47,14 +47,14 @@ Android 交付与公开发布实现经 fork 分支 PR 进入 `gcsagroup/aegis-br
 5. 保留既有 Play 相关 Environment：打包用 `aegis-release-android`，draft 上传与状态用 `aegis-play`，以及 `aegis-android-distribute`、`aegis-android-submit`，candidate-tag draft 用 `aegis-android-draft`。在 `AEGIS_ANDROID_RELEASE_RUNNERS_READY` 恰好为 `true` 之前，runner 保持关闭。
 6. 将 `AEGIS_ANDROID_RELEASE_RUNNER_NAME` 设为专用构建 runner 的注册名，并为它添加 `aegis-android-host-<runner-name>` 标签。名称由小写字母、数字和连字符组成，以字母或数字开头。
 
-### 独立 CI 签名 runner
+### 独立 CI 签名 VM
 
-显式填写 **Expected source SHA** 时需要专用 Apple Silicon macOS 签名 runner。由标准 CI 账号 `aegis-android-sign` 运行服务，真实 home 为 `/Users/aegis-android-sign`，权限为 0700。runner 安装、工作区、Java、Node、Python、GitHub CLI 等非系统工具放在该账号目录下。验收时核对编译 VM 的挂载表和访问权限，确认 guest 无法访问签名账号目录。
+显式填写 **Expected source SHA** 时需要独立的 ARM64 Linux 签名 VM。Mac mini 由现有的 `quinn` 登录管理。VM 的启动程序、配置、磁盘和管理凭据由宿主管理员保护，放在普通 CI 进程和编译 VM 无权访问的宿主路径下。VM 内的 runner 使用无管理权限的 `quinn`，私有工作区和工具缓存位于模式为 0700 的 `/home/quinn`，使用 VM 本机根文件系统。
 
-1. 将 runner 注册到上游仓库，添加 `aegis-android-signer` 和 `aegis-android-signer-host-<runner-name>` 标签。设置 `AEGIS_ANDROID_SIGNER_RUNNER_NAME` 为注册名，编译与签名的 runner ID 必须不同。
-2. 将 `AEGIS_ANDROID_HANDOFF_ROOT` 设为 `/Volumes/CI` 下的专用物理目录，确保 Linux guest 与 macOS 上路径相同。通过专用组和组继承授予 builder 写入权限、signer 读取及遍历权限。用实际 Linux runner 创建 0640 文件，并从签名账号读取验证。每次交接只包含未签名 AAB 和适用的符号。
-3. 将可信 bundletool 安装到 `/Users/aegis-android-sign/tools/bundletool.jar`，把已核验的 SHA-256 设为 `AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256`。签名和登记作业使用该私有副本。
-4. 将现有上传 keystore 置于签名账号私有目录，权限设为 0600。将 `AEGIS_ANDROID_KEYSTORE` 指向该文件，沿用 `aegis-release-android` 中的密码和已批准的证书指纹。核对签名账号可用密钥，并在隔离验收前迁出编译账号仍能读取的旧 keystore。
+1. 由组织管理员创建专用 runner group，只允许 `gcsagroup/aegis-browser` 和 `gcsagroup/aegis-browser/.github/workflows/android-delivery-backend.yml@refs/heads/main`。为该公开仓库启用 group 的访问权限，核对工作流限制已经生效后再注册 VM runner。添加 `aegis-android-signer` 和 `aegis-android-signer-host-<runner-name>`，设置 `AEGIS_ANDROID_SIGNER_RUNNER_NAME` 和 `AEGIS_ANDROID_SIGNER_RUNNER_GROUP`。组名使用小写字母、数字或连字符。编译与签名的 runner ID 必须不同。
+2. 在宿主使用管理员持有的物理路径作为专用交接目录，通过目录组权限让编译 runner 写入。父路径应由管理员控制，避免被其它宿主 CI 进程替换。把该目录作为编译 VM 的可写 virtiofs 挂载，以及签名 VM 唯一的宿主共享，由虚拟机的宿主配置将后者限制为只读。两个 VM 都以 `AEGIS_ANDROID_HANDOFF_ROOT` 指定的 `/Volumes/CI/<目录名>` 为挂载点。签名 VM 的该挂载带 `ro,nodev,nosuid,noexec`。验收时用真实编译 runner 写入 0640 文件，从签名 VM 读取并复算 SHA-256，验证写回会失败，再核对宿主普通 CI 和编译 VM 都无法访问签名 VM 的私有状态。交接只包含未签名 AAB 和适用的符号。
+3. 在签名 VM 准备 Python、Node、Java、jarsigner、GitHub CLI 和 util-linux。将可信 bundletool 安装到 `/home/quinn/tools/bundletool.jar`，把已核验的 SHA-256 设为 `AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256`。签名和登记作业使用该私有副本。先用测试密钥走一遍签名、验签和只读交接，再准备真实上传密钥。
+4. 将上传 keystore 放在签名 VM 内的私有目录，权限为 0600。将 `AEGIS_ANDROID_KEYSTORE` 指向该文件，沿用 `aegis-release-android` 中的密码和已批准的证书指纹。核验迁移后的证书，并撤出编译账号可读取的旧 keystore，再开放真实签包。
 
 签名作业将交接文件复制到私有工作区并复算摘要，再调用上传密钥。封存清单保存两个 runner ID、Chromium/V8 树和未签名输入的摘要。回执登记成功后由编译 runner 回收构建和交接目录。
 

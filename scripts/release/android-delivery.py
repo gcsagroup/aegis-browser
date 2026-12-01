@@ -211,7 +211,11 @@ def compile_bundle(plan):
     identity = producer['source']
     package_admission(plan, identity)
     chromium, out = producer_output(producer['runId'])
-    spool = signer_inputs.create_spool(producer['runId']) if os.environ.get('AEGIS_ANDROID_HANDOFF_ROOT') else None
+    spool = None
+    if os.environ.get('AEGIS_ANDROID_HANDOFF_ROOT'):
+        root = signer_inputs.spool_directory(producer['runId']).parent
+        signer_inputs.require_handoff_mount(root, readonly=False)
+        spool = signer_inputs.create_spool(producer['runId'])
     # The unsigned AAB and symbols must come from this run's empty GN output.
     env = {**os.environ, 'CHROMIUM_ROOT': str(chromium), 'OUT_DIR': str(out),
            'AEGIS_ANDROID_VERSION_NAME': identity['version'], 'AEGIS_ANDROID_VERSION_CODE': identity['build']}
@@ -235,6 +239,13 @@ def compile_bundle(plan):
     return {**producer, 'trees': chromium_trees(chromium), 'sha256': digests}
 
 
+def require_signer_job(job):
+    require(job.get('runner_name') == os.environ['AEGIS_ANDROID_SIGNER_RUNNER_NAME']
+            and job.get('runner_group_name') == os.environ['AEGIS_ANDROID_SIGNER_RUNNER_GROUP']
+            and release.is_id(job.get('runner_group_id')),
+            'Android package job does not match the admitted signing VM and runner group')
+
+
 def require_package_runner(run_id, sha):
     jobs = release._get_jobs(run_id)
     compile_job = release._successful_job({'id': run_id, 'head_sha': sha, 'jobs': jobs}, 'delivery / compile')
@@ -250,9 +261,10 @@ def require_package_runner(run_id, sha):
             'Android compile and package job identities are incomplete')
     signer_name = os.environ.get('AEGIS_ANDROID_SIGNER_RUNNER_NAME')
     if signer_name:
-        require(runner_id != package_runner_id and package_job.get('runner_name') == signer_name
+        require(runner_id != package_runner_id
                 and compile_job.get('runner_name') == os.environ['AEGIS_ANDROID_RELEASE_RUNNER_NAME'],
                 'Android compile and package jobs require separate admitted runners')
+        require_signer_job(package_job)
     else:
         require(package_runner_id == runner_id, 'Android compile and package jobs must use the same runner')
     return runner_id, package_runner_id
@@ -268,8 +280,9 @@ def sign_and_seal(plan, handoff):
     trees = handoff.get('trees')
     if isolated:
         home, _ = signer_assets()
-        keystore = signer_inputs.private_file(home, os.environ['AEGIS_ANDROID_KEYSTORE'], secret=True)
         chromium, spool = None, signer_inputs.spool_directory(run_id)
+        signer_inputs.require_handoff_mount(spool.parent, readonly=True)
+        keystore = signer_inputs.private_file(home, os.environ['AEGIS_ANDROID_KEYSTORE'], secret=True)
         require(isinstance(trees, dict) and trees.keys() == {'chromium', 'v8'}
                 and all(release.is_sha(tree) for tree in trees.values()),
                 'Invalid Android compile source trees')
@@ -401,8 +414,7 @@ def register_uploaded_package(plan, store):
     isolated = bool(os.environ.get('AEGIS_ANDROID_SIGNER_RUNNER_NAME'))
     if isolated:
         signer_assets()
-        require(job.get('runner_name') == os.environ['AEGIS_ANDROID_SIGNER_RUNNER_NAME'],
-                'Android receipt requires the admitted isolated package runner')
+        require_signer_job(job)
     artifact_id = int(os.environ['AEGIS_ANDROID_PACKAGE_ARTIFACT_ID'])
     digest = os.environ['AEGIS_ANDROID_PACKAGE_ARTIFACT_DIGEST']
     require(release.is_id(artifact_id) and release.is_sha(digest, 64), 'Missing Android signer artifact evidence')
@@ -594,6 +606,9 @@ def main():
         return
     if command == 'verify-signer':
         home, _ = signer_assets()
+        run_id = int(os.environ['GITHUB_RUN_ID'])
+        require_package_runner(run_id, os.environ['GITHUB_SHA'])
+        signer_inputs.require_handoff_mount(signer_inputs.spool_directory(run_id).parent, readonly=True)
         signer_inputs.private_file(home, os.environ['AEGIS_ANDROID_KEYSTORE'], secret=True)
         return
     if command == 'package':

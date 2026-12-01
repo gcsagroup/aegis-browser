@@ -23,17 +23,22 @@ puts "runner=#{labels.to_json}"
 puts "runner_name=#{name}"
 
 signer = ENV.fetch('AEGIS_ANDROID_SIGNER_RUNNER_NAME', '')
+signer_group = ENV.fetch('AEGIS_ANDROID_SIGNER_RUNNER_GROUP', '')
 if signer.empty?
+  abort 'Android signer group requires a dedicated signing runner name' unless signer_group.empty?
   abort 'Pinned Android Package requires an isolated CI signing runner' unless ENV.fetch('ANDROID_PACKAGE_SOURCE_SHA', '').empty?
   puts "signer=#{labels.to_json}"
   puts 'signer_name='
 else
   abort 'Android signer must have a distinct dedicated runner name' unless signer.match?(/\A[a-z0-9][a-z0-9-]{0,63}\z/) && signer != name
+  abort 'Android signer requires a separate workflow-restricted runner group' unless signer_group.match?(/\A[a-z0-9][a-z0-9-]{0,63}\z/) && signer_group != 'default'
   handoff = ENV.fetch('AEGIS_ANDROID_HANDOFF_ROOT', '')
   abort 'Android signer needs a physical shared CI handoff path' unless handoff.match?(%r{\A/Volumes/CI/[a-zA-Z0-9_-]+\z})
   bundletool = ENV.fetch('AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256', '')
   abort 'Android signer requires an exact bundletool SHA-256' unless bundletool.match?(/\A[0-9a-f]{64}\z/)
-  signer_labels = %W[self-hosted macOS ARM64 aegis-android-signer aegis-android-signer-host-#{signer}]
-  puts "signer=#{signer_labels.to_json}"
+  signer_labels = %W[self-hosted Linux ARM64 aegis-android-signer aegis-android-signer-host-#{signer}]
+  selector = { group: signer_group, labels: signer_labels }
+  puts "signer=#{selector.to_json}"
   puts "signer_name=#{signer}"
 end
+puts "signer_group=#{signer_group}"
