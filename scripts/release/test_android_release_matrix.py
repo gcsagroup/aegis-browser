@@ -767,6 +767,39 @@ class DeliveryCommandMatrix(unittest.TestCase):
                     self.assertEqual((commands[-1][0], commands[-1][-1]), ('node', 'recording'))
                     check_main.assert_not_called()
 
+                isolated_root = root / 'isolated'
+                isolated_root.mkdir()
+                spool = root / 'shared'
+                spool.mkdir()
+                get_jobs.return_value = [
+                    {**jobs[0], 'run_id': 44, 'runner_name': 'fixture-runner'},
+                    {**jobs[1], 'run_id': 44, 'runner_name': 'fixture-signer', 'runner_id': 38},
+                ]
+                with (mock.patch.dict('os.environ', {'GITHUB_RUN_ID': '44', 'AEGIS_ANDROID_HANDOFF_ROOT': str(spool)}),
+                      mock.patch.object(delivery, 'ROOT', isolated_root),
+                      mock.patch.object(delivery, 'signer_assets', return_value=(root, root / 'bundletool.jar')),
+                      mock.patch.object(delivery.signer_inputs, 'private_file', return_value=key)):
+                    handoff = delivery.compile_bundle(alpha)
+                    transfer = spool / '44-1/unsigned.aab'
+                    compiled = transfer.read_bytes()
+                    with mock.patch.dict('os.environ', {**signing_env, 'CHROMIUM_ROOT': '/unmounted/linux',
+                                                       'RUNNER_NAME': 'fixture-signer',
+                                                       'AEGIS_ANDROID_SIGNER_RUNNER_NAME': 'fixture-signer'}):
+                        get_jobs.return_value[1]['runner_id'] = 37
+                        with self.assertRaisesRegex(ValueError, 'separate admitted runners'):
+                            delivery.sign_and_seal(alpha, handoff)
+                        get_jobs.return_value[1]['runner_id'] = 38
+                        transfer.write_bytes(b'unexpected')
+                        with self.assertRaisesRegex(ValueError, 'asset digest mismatch'):
+                            delivery.sign_and_seal(alpha, handoff)
+                        transfer.write_bytes(compiled)
+                        self.assertEqual(commands[-1][0], 'bash')
+                        sealed = delivery.sign_and_seal(alpha, handoff)
+                    self.assertEqual(sealed['origin']['sourceTree'], TREE)
+                    manifest = json.loads((isolated_root / '.artifacts/android-delivery/unpacked/android-manifest.json').read_bytes())
+                    self.assertEqual(manifest['details']['build'], {'builderRunnerId': 37, 'signerRunnerId': 38,
+                                      'trees': trees, 'unsignedAssetSha256': handoff['sha256']})
+
     def test_registration_recovers_original_bytes_after_the_record_response_is_lost(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
