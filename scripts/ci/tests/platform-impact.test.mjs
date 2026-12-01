@@ -326,6 +326,7 @@ test('paths select platforms and commit types select stage depth', () => {
   try {
     git('init', '-b', 'develop'); git('config', 'user.name', 'Routing Test'); git('config', 'user.email', 'routing@example.invalid');
     const commonScript = 'apps/browser/scripts/common.sh';
+    const androidGuides = ['docs/development/android-github-public-releases.md', 'docs/development/android-github-public-releases.zh-CN.md'];
     const iosArchiveTests = ['scripts/release/test_verify_ios_archive.py', 'scripts/release/test_ios_embedded_core.py',
       'scripts/release/test_ios_archive_seal.py',
       'scripts/ci/tests/ios-archive-cancel-isolation.test.mjs', 'scripts/ci/tests/ios-archive-supervisor-fixture.py',
@@ -344,7 +345,7 @@ test('paths select platforms and commit types select stage depth', () => {
     save('README.md', 'base');
     save('docs/ios-webkit-protection.en.md', 'initial');
     const defaultsPath = 'scripts/ci/fill-platform-route-defaults.mjs';
-    for (const path of [commonScript, ...iosArchiveTests, iosCliTest, aabCertificate, defaultsPath]) save(path, 'initial');
+    for (const path of [commonScript, ...androidGuides, ...iosArchiveTests, iosCliTest, aabCertificate, defaultsPath]) save(path, 'initial');
     git('add', '.'); git('commit', '-m', 'base');
     const before = git('rev-parse', 'HEAD');
     const pr = (mutate, message) => {
@@ -369,9 +370,9 @@ test('paths select platforms and commit types select stage depth', () => {
     const route = ({ios, android, macos, windows, linux, integrate, deep}) => ({ios, android, macos, windows, linux, integrate, deep});
     const iosRoute = {ios: true, android: false, macos: false, windows: false, linux: false, integrate: true, deep: true};
     const androidRoute = {...iosRoute, ios: false, android: true};
-    const androidGuides = ['docs/development/android-github-public-releases.md', 'docs/development/android-github-public-releases.zh-CN.md'];
     for (const guide of androidGuides) {
-      const plan = pr(() => save(guide, 'guide'), 'docs: explain Android releases');
+      const plan = pr(() => save(guide, 'updated guide'), 'docs: explain Android releases');
+      assert.equal(plan.changes[0].status, 'M', guide);
       assert.equal(plan.docs, false, guide);
       assert.deepEqual(route(plan), {...androidRoute, deep: false}, guide);
     }

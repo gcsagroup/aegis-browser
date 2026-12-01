@@ -12,7 +12,8 @@ const environment = {GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, GITHUB_RUN_
 const load = () => import('../android-delivery-bot.mjs');
 const actor = {id: 50, login: 'aegis-android[bot]', type: 'Bot'};
 
-function fixture({failure, mutate = value => value, jobsFor = () => ['delivery / package', 'delivery / store', 'delivery / query']} = {}) {
+function fixture({failure, mutate = value => value,
+  jobsFor = () => ['delivery / package', 'delivery / record', 'delivery / store', 'delivery / query']} = {}) {
   const requests = [];
   const runs = new Map();
   let next = 200;
@@ -51,11 +52,13 @@ test('package and upload waits for the sealed package and the Play draft', async
   assert.equal(f.requests[1].body.inputs.operation, '等待状态 / Wait');
 });
 
-test('a skipped package job does not advance to Wait', async () => {
+test('package and upload requires both successful sealing and receipt registration before Wait', async () => {
   const {driveDelivery} = await load();
-  const f = fixture({jobsFor: () => ['delivery / query']});
-  await assert.rejects(driveDelivery(f), /jobs/iu);
-  assert.equal(f.requests.length, 1);
+  for (const present of ['delivery / package', 'delivery / record']) {
+    const f = fixture({jobsFor: () => [present, 'delivery / store', 'delivery / query']});
+    await assert.rejects(driveDelivery(f), /jobs/iu);
+    assert.equal(f.requests.length, 1);
+  }
 });
 
 test('GitHub release preview dispatches Release Wait and then the exact child', async () => {
