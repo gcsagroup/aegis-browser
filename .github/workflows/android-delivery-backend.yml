@@ -75,7 +75,11 @@ jobs:
           ANDROID_DELIVERY_PLAN: ${{ steps.plan.outputs.plan }}
           RELEASE_DESTINATION: ${{ fromJSON(steps.plan.outputs.plan).destination }}
           RELEASE_TAG: ${{ fromJSON(steps.plan.outputs.plan).tag }}
-        run: node scripts/ci/release-preflight.mjs --sha "$GITHUB_SHA" --package-phase admission
+        run: |
+          result="$(node scripts/ci/release-preflight.mjs --sha "$GITHUB_SHA" --package-phase admission)"
+          printf '%s\n' "$result"
+          candidate="$(jq -c '.candidate // empty' <<< "$result")"
+          printf 'candidate=%s\n' "$candidate" >> "$GITHUB_OUTPUT"
       - id: runner
         if: ${{ fromJSON(steps.plan.outputs.plan).operation == 'package' || fromJSON(steps.plan.outputs.plan).operation == 'package-upload' || fromJSON(steps.plan.outputs.plan).operation == 'draft' }}
         name: Require dedicated Android runner / 核验 Android 专用构建机

@@ -1,5 +1,4 @@
 import {pathToFileURL} from 'node:url';
-import {appendFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
 import {githubApi} from './promotion-github.mjs';
 import {readGreenQuality} from './promotion-quality.mjs';
@@ -14,7 +13,7 @@ const SIMPLE_WORKFLOW = '.github/workflows/android-delivery.yml';
 const REVOCATIONS = 'scripts/ci/android-package-revocations.json';
 const CANDIDATE_MAX_AGE_MS = 96 * 60 * 60 * 1000;
 
-async function requireProtectedCandidate(sha, packagePhase, read) {
+async function readPackageRevocations(sha, packagePhase, read) {
   const branch = await read('/branches/main');
   const tip = branch?.commit?.sha;
   if (branch?.protected !== true || !SHA.test(tip ?? '')) {
@@ -39,7 +38,7 @@ async function requireProtectedCandidate(sha, packagePhase, read) {
   if (!Array.isArray(revoked) || revoked.some(entry => typeof entry !== 'string' || !SHA.test(entry))) {
     throw new Error('Android package revocation policy is invalid');
   }
-  if (revoked.includes(sha)) throw new Error('Android package source has been revoked');
+  return revoked;
 }
 
 async function checkPackageCandidate({sha, plan, authorization, authorizationContext, packagePhase,
@@ -75,7 +74,8 @@ async function checkPackageCandidate({sha, plan, authorization, authorizationCon
     runId: authorization.runId, attempt: authorization.attempt, principal: authorization.principals[0],
     source: {sha, tree: commit.tree.sha}, version: plan.version, build: plan.build, profile: plan.profile, admittedAt, checks};
   if (admitted && !isDeepStrictEqual(admitted, candidate)) throw new Error('Android package admission differs from this candidate');
-  await requireProtectedCandidate(sha, packagePhase, read);
+  const revoked = await readPackageRevocations(sha, packagePhase, read);
+  if (revoked.includes(sha)) throw new Error('Android package source has been revoked');
   return candidate;
 }
 
@@ -144,11 +144,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     const authorizationContext = flag === '--context' ? value : 'delivery';
     const packagePhase = flag === '--package-phase' ? value : '';
-    const result = await androidReleasePreflight(source, {authorizationContext, packagePhase});
-    if (packagePhase === 'admission' && result.candidate) {
-      appendFileSync(process.env.GITHUB_OUTPUT, `candidate=${JSON.stringify(result.candidate)}\n`);
-    }
-    console.log(JSON.stringify(result));
+    console.log(JSON.stringify(await androidReleasePreflight(source, {authorizationContext, packagePhase})));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
