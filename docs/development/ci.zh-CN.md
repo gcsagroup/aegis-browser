@@ -280,7 +280,7 @@ PR 从被测合并提交的第一父提交读取规则和汇总程序，并校�
 | macOS 交付输入或未识别路径 | 完整基础质量门及适用的 macOS standalone 与 DMG 合同。 |
 | Linux Bash 覆盖率入口、浏览器 shell 脚本及 kcov fixture | Linux 上运行现有 Bash 行覆盖率和行为检查。 |
 
-iOS 合同在自己的 impact 成功且 `ios && integrate` 时启动，unsigned archive 再等待合同成功且 `deep`。Ready PR 的 macOS 合同由 `Platform CI` 根据计划运行。`macOS Delivery` 在 `main` 和 `promote/ios-access-closed-loop-2cd7` 的 push 上等待自己的 impact 成功且 `macos && integrate` 后运行合同。这些检查可与基础 quality 并行。手动验证和交付沿用各自的入口及准入条件。
+iOS 合同在自己的 impact 成功且 `ios && integrate` 时启动，unsigned archive 再等待合同成功且 `deep`。Ready PR 的 macOS 合同由 `Platform CI` 根据计划运行。`macOS Delivery` 在 `main` 和 `promote/ios-access-closed-loop-2cd7` 的 push 上等待自己的 impact 成功且 `macos && integrate` 后运行合同。开发 Fork `quinn521/aegis-browser` 在这两个分支的 push 上均跳过 `impact` 和 `contracts` 作业。这些检查可与基础 quality 并行。手动验证和交付沿用各自的入口及准入条件。
 
 平台合同和 `platform-gate` 目前是诊断结果，不是合并门禁。开发 Fork `develop` 的必需检查是 `quality-gate` 和 `gitleaks`；上游 `main` 另外要求 `Codacy Static Code Analysis`。上游规则集的 include 同时列出 `refs/heads/develop`，但上游目前没有 `develop` 分支，暂时没有影响；Codacy 只分析以 `main` 为目标的 PR（见「Codacy Production 准备状态」），将来若在上游建立 `develop`，需先对齐规则集与分析范围。`quality-gate` 只汇总 `quality`。iOS 合同、unsigned archive、macOS 合同、`other-platforms` 和 `platform-gate` 失败不会阻止合并，审查者需要单独查看这些结果。`platform-gate` 接入规则集的条件见下文「观察、启用与回退」。
 
