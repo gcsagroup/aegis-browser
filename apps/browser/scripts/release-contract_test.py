@@ -155,6 +155,24 @@ class ContractTests(unittest.TestCase):
                     self.assertTrue(any(fnmatch.fnmatchcase(name, pattern) for name in tests), pattern)
         self.assertNotIn('android-arm64', by_id['kAegisMarkdownReader']['platforms'])
 
+    def test_desktop_sync_and_mac_update_have_scheduled_regressions(self):
+        browser = Path(__file__).resolve().parents[1]
+        features, _ = contract.load(browser)
+        rows = {row['id']: row for row in features['features']}
+        quality = (browser / 'scripts/run-script-quality-checks.sh').read_text()
+        for name, platforms in [('macos-sparkle-update', ['mac-arm64']),
+                                ('aegis-link-desktop-sync', ['mac-arm64', 'win-x64'])]:
+            self.assertEqual(rows[name]['platforms'], platforms)
+            self.assertTrue(rows[name]['regressionScripts'])
+            for script in rows[name]['regressionScripts']:
+                self.assertIn('./' + script, quality)
+
+    def test_missing_regression_script_invalidates_the_baseline(self):
+        self.features['features'][0]['regressionScripts'] = ['scripts/missing_test.py']
+        self.save_features()
+        with self.assertRaisesRegex(ValueError, '缺少.*回归脚本'):
+            contract.load(self.browser)
+
     def test_single_header_bump_cannot_build(self):
         self.write(self.src / self.header, 'kProductVersion[] = "2.1.0.127"; // Ver 2.1 (127)')
         with self.assertRaisesRegex(ValueError, '版本头不一致'):

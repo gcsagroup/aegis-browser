@@ -44,6 +44,15 @@ def load(browser, enforce_history=False):
                 raise ValueError('功能测试过滤器无效：' + name)
         if any(not filters for filters in selections.values()):
             raise ValueError('功能测试选择不能为空：' + name)
+        scripts = feature.get('regressionScripts', [])
+        if not isinstance(scripts, list):
+            raise ValueError('功能回归脚本清单无效：' + name)
+        for relative in scripts:
+            if not isinstance(relative, str) or not relative or Path(relative).is_absolute():
+                raise ValueError('功能回归脚本路径无效：' + name)
+            script = (Path(browser) / relative).resolve()
+            if not script.is_relative_to(Path(browser).resolve()) or not script.is_file():
+                raise ValueError('缺少产品目录内的功能回归脚本：' + name)
     header = Path(browser) / 'overlay/chrome/common/aegis/features.h'
     declared = set(re.findall(r'BASE_DECLARE_FEATURE\((\w+)\)', header.read_text()))
     if not declared or not declared <= ids:
