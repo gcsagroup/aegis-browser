@@ -7,13 +7,8 @@ import sys
 from urllib.parse import parse_qsl, urlsplit
 
 
-def install(channel, source, node_source, output):
-    output.unlink(missing_ok=True)
-    if channel not in ('dev', 'alpha', 'beta') or source == '/dev/null':
-        return
-    with open(source, 'rb') as stream:
-        raw = stream.read(8193)
-    if len(raw) > 8192:
+def bound_descriptor(raw, node):
+    if len(raw) > 8192 or len(node) > 8192:
         raise ValueError
     data = json.loads(raw)
     url = data['subscriptionInfoURL']
@@ -28,16 +23,23 @@ def install(channel, source, node_source, output):
             or not 0 < data['expectedQuotaBytes'] <= 2**63 - 1
             or data['trafficReset'] not in ('daily', 'never')):
         raise ValueError
-    with open(node_source, 'rb') as stream:
-        node = stream.read(8193)
-    if len(node) > 8192:
-        raise ValueError
     node = node.decode('utf-8').strip().encode('utf-8')
     if not node.startswith(b'vless://'):
         raise ValueError
     result = {key: data[key] for key in ('subscriptionInfoURL', 'allowedTestClient',
                                        'expectedQuotaBytes', 'trafficReset')}
     result['nodeSHA256'] = hashlib.sha256(node).hexdigest()
+    return result
+
+
+def install(channel, source, node_source, output):
+    output.unlink(missing_ok=True)
+    if channel == 'beta' and source != '/dev/null':
+        raise ValueError('Beta subscriptions belong in the encrypted catalogue')
+    if channel not in ('dev', 'alpha') or source == '/dev/null':
+        return
+    with open(source, 'rb') as stream, open(node_source, 'rb') as anchor:
+        result = bound_descriptor(stream.read(8193), anchor.read(8193))
     with output.open('x') as stream:
         json.dump(result, stream)
 

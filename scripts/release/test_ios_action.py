@@ -221,7 +221,8 @@ with ExitStack() as stack:
 
     def test_private_upload_requires_a_credential_free_quota_preflight_for_the_same_manifest(self):
         digest = 'c' * 64
-        env = dict(RELEASE_MANIFEST_SHA256=digest, RELEASE_STAGE='upload')
+        verifier_env = dict(SSH_AUTH_SOCK='/fixture/agent', AEGIS_IOS_BETA_APPROVED_CATALOGUES='{}')
+        env = dict(RELEASE_MANIFEST_SHA256=digest, RELEASE_STAGE='upload', GH_TOKEN='fixture', **verifier_env)
         manifest = dict(assets=[dict(name='fixture.ipa')], details={})
         with (patch.dict(os.environ, env, clear=True), patch.object(action, 'require_private_beta_upload'),
               patch.object(action, 'private_beta_manifest', return_value=manifest),
@@ -246,9 +247,9 @@ with ExitStack() as stack:
                     run.reset_mock()
                     output.reset_mock()
                     action.private_beta_preflight()
-                    self.assertIn('verify-live', run.call_args.args)
-                    self.assertEqual('--require-catalogue' in run.call_args.args, has_catalogue)
-                    self.assertEqual(run.call_args.kwargs, {'environment': {}})
+                    self.assertIn('verify-internal', run.call_args.args)
+                    self.assertEqual(run.call_args.args[-2:], ('--expected-quota', 'verified'))
+                    self.assertEqual(run.call_args.kwargs, {'environment': verifier_env})
                     output.assert_called_once_with('manifest_sha256', digest)
             with patch.dict(os.environ, {'AEGIS_PRIVATE_BETA_VERIFIED_MANIFEST_SHA256': 'd'*64}), self.assertRaises(ValueError):
                 action.private_beta_upload()

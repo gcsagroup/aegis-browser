@@ -29,27 +29,26 @@ def verify(path, version, build, release_profile=None, *, private_alpha_director
                               or main_info.get('AegisAccessReleaseChannel') != 'beta'
                               or main_info.get('TFInternalTestingOnly', False) is not False):
             raise ValueError('External Beta nodes require an externally signed Beta main app')
-        external_beta_nodes.verify_archive(archive, root, external_beta)
+        if private_beta and (external_beta or private_alpha_directory is not None or release_profile != 'beta'
+                            or main_info.get('AegisAccessReleaseChannel') != 'beta'
+                            or main_info.get('TFInternalTestingOnly') is not True):
+            raise ValueError('Private Beta nodes require the internal Beta main app')
+        external_beta_nodes.verify_archive(archive, root, external_beta, internal=private_beta)
+        resource_names = {name.replace('\\', '/').rstrip('/').rsplit('/', 1)[-1].casefold() for name in names}
         if private_alpha_directory is not None:
             from private_alpha_inputs import verify_resources
 
             if release_profile != "alpha":
                 raise ValueError("Private Alpha verification requires the Alpha profile")
             verify_resources(archive, root, main_info, private_alpha_directory)
-        elif any(name.replace('\\', '/').rstrip('/').rsplit('/', 1)[-1].casefold()
-                 == "aegisalphatestnodes.json" for name in names):
+        elif "aegisalphatestnodes.json" in resource_names:
             raise ValueError("Private Alpha resource is forbidden in the standard IPA verifier")
-        beta_resource = 'AegisPrivateBetaTestNodes.json'
-        beta_members = [name for name in names if name.replace('\\', '/').rstrip('/').rsplit('/', 1)[-1].casefold()
-                        == beta_resource.casefold()]
-        if beta_members and (not private_beta or release_profile != 'beta' or beta_members != [root + beta_resource]
-                             or main_info.get('TFInternalTestingOnly') is not True
-                             or main_info.get('AegisAccessReleaseChannel') != 'beta'):
-            raise ValueError('Private Beta catalogue requires the internal Beta main app')
-        if (main_info.get("AegisAccessReleaseChannel") not in ("dev", "alpha", "beta")
-                or main_info.get("AegisReleaseProfile") not in ("dev", "alpha", "beta")):
-            if any(name.rsplit('/', 1)[-1] in ("AegisPrivateTestNode.vless", "AegisPrivateTestSubscription.json") for name in names):
-                raise ValueError("Private test resources are forbidden outside Dev/Alpha/Beta")
+        if "aegisprivatebetatestnodes.json" in resource_names:
+            raise ValueError("Private Beta catalogues must be encrypted")
+        if resource_names.intersection({"aegisprivatetestnode.vless", "aegisprivatetestsubscription.json"}):
+            if (main_info.get("AegisAccessReleaseChannel") not in ("dev", "alpha")
+                    or main_info.get("AegisReleaseProfile") not in ("dev", "alpha")):
+                raise ValueError("Private test resources are allowed only in Dev and Alpha")
         expected = {root + "Info.plist": APP_ID,
                     root + "PlugIns/SafariWebExtension.appex/Info.plist": APP_ID + ".safari",
                     root + "PlugIns/ShareExtension.appex/Info.plist": APP_ID + ".share"}

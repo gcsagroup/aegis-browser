@@ -5,10 +5,9 @@ import os
 from pathlib import Path
 import sys
 
-from private_alpha_nodes import (MAX_NODES, MAX_RESOURCE_BYTES, MAX_URI_BYTES, distinct_json_fields,
+from private_alpha_nodes import (MAX_NODES, MAX_RESOURCE_BYTES, distinct_json_fields,
                                  read_private, validated_route)
 
-RESOURCE = 'AegisPrivateBetaTestNodes.json'
 MAX_INPUT_BYTES = 6 * MAX_RESOURCE_BYTES
 
 
@@ -38,33 +37,33 @@ def canonicalize(raw, anchor):
     return output
 
 
-def install(channel, source, anchor, subscription, output):
-    output.unlink(missing_ok=True)
-    if source == '/dev/null':
+def install_sealed_inputs(environment):
+    import external_beta_nodes
+
+    # Remove resources left in a reused product directory, including the two
+    # legacy plaintext names.
+    for index in range(4):
+        if path := environment.get(f'SCRIPT_OUTPUT_FILE_{index}'):
+            Path(path).unlink(missing_ok=True)
+    if environment['SCRIPT_INPUT_FILE_2'] != '/dev/null':
+        raise ValueError('Beta catalogues must be encrypted')
+    internal = environment.get('SCRIPT_INPUT_FILE_7', '/dev/null')
+    external = environment.get('SCRIPT_INPUT_FILE_6', '/dev/null')
+    if internal == external == '/dev/null':
         return
-    if channel != 'beta':
-        raise ValueError('The private Beta catalogue requires the Beta channel')
-    raw = read_private(source, MAX_INPUT_BYTES)
-    node = read_private(anchor, MAX_URI_BYTES).decode('utf-8')
-    read_private(subscription, MAX_URI_BYTES)
-    with output.open('xb') as bundle_resource:
-        bundle_resource.write(canonicalize(raw, node))
+    if (environment.get('AEGIS_ACCESS_RELEASE_CHANNEL') != 'beta'
+            or (internal != '/dev/null' and external != '/dev/null')
+            or any(environment[f'SCRIPT_INPUT_FILE_{index}'] != '/dev/null' for index in (3, 4))):
+        raise ValueError('Invalid sealed Beta configuration')
+    is_internal = internal != '/dev/null'
+    maximum = external_beta_nodes.MAX_INTERNAL_BYTES if is_internal else external_beta_nodes.MAX_SEALED_BYTES
+    data = read_private(internal if is_internal else external, maximum)
+    output = Path(environment['SCRIPT_OUTPUT_FILE_3' if is_internal else 'SCRIPT_OUTPUT_FILE_1'])
+    output.write_bytes(external_beta_nodes.envelope(data, internal=is_internal))
 
 
 if __name__ == '__main__':
     try:
-        external = os.environ.get('SCRIPT_INPUT_FILE_6', '/dev/null')
-        external_output = os.environ.get('SCRIPT_OUTPUT_FILE_1')
-        if external_output:
-            Path(external_output).unlink(missing_ok=True)
-        if external != '/dev/null':
-            import external_beta_nodes
-            if (not external_output or os.environ.get('AEGIS_ACCESS_RELEASE_CHANNEL') != 'beta'
-                    or any(os.environ[f'SCRIPT_INPUT_FILE_{index}'] != '/dev/null' for index in (2, 3, 4))):
-                raise ValueError('Invalid external Beta configuration')
-            Path(external_output).write_bytes(external_beta_nodes.canonicalize(read_private(external, MAX_RESOURCE_BYTES)))
-        install(os.environ.get('AEGIS_ACCESS_RELEASE_CHANNEL'), os.environ['SCRIPT_INPUT_FILE_2'],
-                os.environ['SCRIPT_INPUT_FILE_3'], os.environ['SCRIPT_INPUT_FILE_4'],
-                Path(os.environ['SCRIPT_OUTPUT_FILE_0']))
+        install_sealed_inputs(os.environ)
     except (KeyError, OSError, ValueError, TypeError, RecursionError):
         sys.exit('Cannot package the private Beta catalogue. Check the channel and private inputs.')

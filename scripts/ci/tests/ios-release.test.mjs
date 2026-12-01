@@ -17,24 +17,14 @@ const load = async () => {
   return {iosReleasePreflight: (source, options) => preflight(source, {authorize: async () => true, ...options})};
 };
 
-test('private Beta inputs stay in the protected manual package step', () => {
+test('Beta signing and upload keep relay inputs outside GitHub', () => {
   const workflow = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
-  const job = workflow.jobs['ios-package'];
-  assert.equal(job.environment, 'aegis-ios-signing');
-  const step = job.steps.find(item => item.id === 'package');
-  for (const name of ['AEGIS_IOS_TEST_NODE_BASE64', 'AEGIS_IOS_TEST_SUBSCRIPTION_BASE64']) {
-    const expression = step.env[name];
-    assert(expression.includes("outputs.profile == 'beta'"));
-    assert(expression.includes("outputs.signing_mode == 'manual'"));
-    assert(expression.includes("outputs.private_beta == 'true'"));
-    assert(expression.endsWith("|| '' }}"));
-    assert(!JSON.stringify({...job, steps: job.steps.filter(item => item !== step)}).includes(name));
-    for (const [id, other] of Object.entries(workflow.jobs)) {
-      if (id === 'private-alpha') {
-        assert(!JSON.stringify({...other, steps: other.steps.filter(item => item.id !== 'inputs')}).includes(name));
-      } else if (id !== 'ios-package') {
-        assert(!JSON.stringify(other).includes(name));
-      }
+  for (const id of ['ios-package', 'private-beta-store']) {
+    const job = workflow.jobs[id];
+    assert.equal(job.environment, id === 'ios-package' ? 'aegis-ios-signing' : 'aegis-ios-store');
+    for (const name of ['AEGIS_IOS_TEST_NODE_BASE64', 'AEGIS_IOS_TEST_SUBSCRIPTION_BASE64',
+      'AEGIS_IOS_BETA_CATALOGUE_BASE64', 'AEGIS_IOS_EXTERNAL_BETA_NODES_BASE64']) {
+      assert(!JSON.stringify(job).includes(name));
     }
   }
 });
@@ -621,11 +611,12 @@ test('Full explicitly forwards named secrets while protected jobs resolve enviro
   const expected = ['AEGIS_ASC_KEY_ID', 'AEGIS_ASC_ISSUER_ID', 'AEGIS_ASC_KEY_BASE64'];
   const signing = ['AEGIS_IOS_DISTRIBUTION_P12_BASE64', 'AEGIS_IOS_DISTRIBUTION_P12_PASSWORD',
     'AEGIS_IOS_APP_PROFILE_BASE64', 'AEGIS_IOS_SAFARI_PROFILE_BASE64', 'AEGIS_IOS_SHARE_PROFILE_BASE64'];
-  const privateBeta = ['AEGIS_IOS_TEST_NODE_BASE64', 'AEGIS_IOS_TEST_SUBSCRIPTION_BASE64', 'AEGIS_IOS_BETA_CATALOGUE_BASE64'];
+  const alphaAnchor = ['AEGIS_IOS_TEST_NODE_BASE64', 'AEGIS_IOS_TEST_SUBSCRIPTION_BASE64'];
   assert.deepEqual(Object.keys(simple.on.workflow_call.secrets),
-    ['AEGIS_IOS_ALPHA_NODES_BASE64', ...privateBeta, 'AEGIS_IOS_EXTERNAL_BETA_NODES_BASE64', ...expected, ...signing]);
+    ['AEGIS_IOS_ALPHA_NODES_BASE64', ...alphaAnchor, ...expected, ...signing]);
+  assert(!JSON.stringify(simple).includes('AEGIS_IOS_EXTERNAL_BETA_NODES_BASE64'));
   assert.equal(simple.on.workflow_call.secrets.AEGIS_IOS_ALPHA_NODES_BASE64.required, false);
-  for (const name of privateBeta) assert.equal(simple.on.workflow_call.secrets[name].required, false);
+  for (const name of alphaAnchor) assert.equal(simple.on.workflow_call.secrets[name].required, false);
   assert.deepEqual(Object.keys(full.jobs.delivery.secrets), [...expected, ...signing]);
   for (const name of expected) {
     assert.equal(simple.on.workflow_call.secrets[name].required, true);
