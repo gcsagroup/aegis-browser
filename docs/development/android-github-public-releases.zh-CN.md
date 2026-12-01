@@ -47,9 +47,16 @@ Android 交付与公开发布实现经 fork 分支 PR 进入 `gcsagroup/aegis-br
 5. 保留既有 Play 相关 Environment：打包用 `aegis-release-android`，draft 上传与状态用 `aegis-play`，以及 `aegis-android-distribute`、`aegis-android-submit`，candidate-tag draft 用 `aegis-android-draft`。在 `AEGIS_ANDROID_RELEASE_RUNNERS_READY` 恰好为 `true` 之前，runner 保持关闭。
 6. 将 `AEGIS_ANDROID_RELEASE_RUNNER_NAME` 设为专用构建 runner 的注册名，并为它添加 `aegis-android-host-<runner-name>` 标签。名称由小写字母、数字和连字符组成，以字母或数字开头。
 
+### Alpha 仅打包，由运维在 VM 内签名
+
+1. 用宿主现有的 `quinn` 管理独立 Linux ARM64 VM。宿主侧保护 VM 磁盘与启动配置，普通 CI 进程和编译 VM 均无权修改。签名 VM 仅挂载下文第 2 步的只读 virtiofs 交接目录。VM 内使用无管理权限的 `quinn`、私有工具和上传密钥，先完成临时密钥小包演练，再移除编译机对真实密钥的访问。此模式无需把签名 VM 注册到 GitHub。
+2. 在仓库配置已有的编译 runner 参数及 `AEGIS_ANDROID_HANDOFF_ROOT`。选择 **Android Delivery · Simple → 仅打包 / Package → Alpha**，填写版本、build、完整 **Expected source SHA**，选择 **Signing route → operator-vm**。Actions 将未签名 AAB 保存在编译侧交接目录；成功的 `delivery / vm-handoff` 为该 versionCode 创建一次性占用记录，并将其摘要保存在该 run 的 Actions 制品中。直到 VM 封存完成，状态均为待签名。
+3. 在 VM 的私有干净 checkout 中检出操作员核准的同一 SHA。配置 `AEGIS_ANDROID_HANDOFF_ROOT`、`AEGIS_ANDROID_RELEASE_RUNNER_NAME`、`AEGIS_ANDROID_SIGNER_BUNDLETOOL_SHA256`、`AEGIS_ANDROID_KEYSTORE`、`AEGIS_ANDROID_KEY_ALIAS`、`AEGIS_ANDROID_CERT_SHA256`，以及仅对本仓库有 Actions、Contents、Variables 和成员准入查询读取能力的 `GH_TOKEN`。按下节在 VM 本机安装工具。在 VM 终端执行 `python3 scripts/release/android-vm-package.py seal --run-id RUN_ID`，交互输入密钥口令。VM 将 GitHub 首次运行、编译 runner、交接回执和私有副本的 SHA-256 逐一匹配，签名前和封存前复核原管理员、源码树、质量门禁、撤销及 96 小时时限。
+4. 验收 `/home/quinn/sealed-alpha/<versionCode>/package.zip` 和 `receipt.json`。原子发布前会重新打开 ZIP、验证其中 AAB 的全部载荷签名、证书指纹、包名、版本及 debuggable 标志。备份这两个文件到受控存储并核对回执中的包摘要，再清理该 run 的编译和交接目录。保护此唯一签名 VM 的持久磁盘。并发调用串行化，同一次 run 重试会复核已封存字节。输入损坏或签名中断时保留原交接；已占用的 build 不得跨 run 复用。准入过期、来源撤销、运行重跑或交接证据不完整时，核对记录，使用新 build 重新准入。此回执仅用于本地 Alpha 包，Play 和 Tag Release 单独办理。
+
 ### 独立 CI 签名 VM
 
-显式填写 **Expected source SHA** 时需要独立的 ARM64 Linux 签名 VM。Mac mini 由现有的 `quinn` 登录管理。VM 的启动程序、配置、磁盘和管理凭据由宿主管理员保护，放在普通 CI 进程和编译 VM 无权访问的宿主路径下。VM 内的 runner 使用无管理权限的 `quinn`，私有工作区和工具缓存位于模式为 0700 的 `/home/quinn`，使用 VM 本机根文件系统。
+选择 **Signing route → actions** 并显式填写 **Expected source SHA** 时需要独立的 ARM64 Linux 签名 VM。Mac mini 由现有的 `quinn` 登录管理。VM 的启动程序、配置、磁盘和管理凭据由宿主管理员保护，放在普通 CI 进程和编译 VM 无权访问的宿主路径下。VM 内的 runner 使用无管理权限的 `quinn`，私有工作区和工具缓存位于模式为 0700 的 `/home/quinn`，使用 VM 本机根文件系统。
 
 1. 由组织管理员创建专用 runner group，只允许 `gcsagroup/aegis-browser` 和 `gcsagroup/aegis-browser/.github/workflows/android-delivery-backend.yml@refs/heads/main`。为该公开仓库启用 group 的访问权限，核对工作流限制已经生效后再注册 VM runner。添加 `aegis-android-signer` 和 `aegis-android-signer-host-<runner-name>`，设置 `AEGIS_ANDROID_SIGNER_RUNNER_NAME` 和 `AEGIS_ANDROID_SIGNER_RUNNER_GROUP`。组名使用小写字母、数字或连字符。编译与签名的 runner ID 必须不同。
 2. 在宿主使用管理员持有的物理路径作为专用交接目录，通过目录组权限让编译 runner 写入。父路径应由管理员控制，避免被其它宿主 CI 进程替换。把该目录作为编译 VM 的可写 virtiofs 挂载，以及签名 VM 唯一的宿主共享，由虚拟机的宿主配置将后者限制为只读。两个 VM 都以 `AEGIS_ANDROID_HANDOFF_ROOT` 指定的 `/Volumes/CI/<目录名>` 为挂载点。签名 VM 的该挂载带 `ro,nodev,nosuid,noexec`。验收时用真实编译 runner 写入 0640 文件，从签名 VM 读取并复算 SHA-256，验证写回会失败，再核对宿主普通 CI 和编译 VM 都无法访问签名 VM 的私有状态。交接只包含未签名 AAB 和适用的符号。

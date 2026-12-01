@@ -348,7 +348,12 @@ def package_locked(environment, runner, plan):
     stage.mkdir(mode=0o700)
     app_name = Path(plan['app']).name
     staged_app = stage / app_name
-    shutil.copytree(plan['app'], staged_app, symlinks=True)
+    if sys.platform == 'darwin':
+        # APFS clones keep the staging copy independent when codesign writes to it.
+        # BSD cp falls back to copying when the destination is on another volume.
+        _run(['/bin/cp', '-cRpP', str(app), str(staged_app)])
+    else:
+        shutil.copytree(app, staged_app, symlinks=True)
     # Recheck source after copying so a concurrent modification cannot silently
     # turn an admitted identity into a different package input.
     require(verify_app_identity(app, environment) == identity,

@@ -107,6 +107,10 @@ def verify_bundle_manifest(chromium, aab, build, *, version_name=None):
     else:
         jar = chromium / 'src/third_party/android_build_tools/bundletool/cipd/bundletool.jar'
         require(jar.is_file(), 'The pinned Chromium bundletool is missing')
+    verify_manifest_with_jar(jar, aab, build, version_name)
+
+
+def verify_manifest_with_jar(jar, aab, build, version_name):
     output = subprocess.run(['java', '-jar', str(jar), 'dump', 'manifest',
                              '--bundle=' + str(aab), '--module=base'],
                             capture_output=True, timeout=120, check=True)
@@ -303,7 +307,7 @@ def sign_and_seal(plan, handoff):
             and all(release.is_sha(digest, 64) for digest in digests.values()), 'Invalid Android compile asset digests')
     builder_id, signer_id = require_package_runner(int(run_id), identity['sha'])
     store = release._store()
-    require_absent(plan['version'], plan['build'], store, ('package', 'upload-start', 'upload-result'))
+    require_absent(plan['version'], plan['build'], store, ('vm-handoff', 'package', 'upload-start', 'upload-result'))
     if admission is not None:
         store.require_newer_package_build(plan['version'], plan['build'])
     certificate = verifier.normalize_certificate(os.environ['AEGIS_ANDROID_CERT_SHA256'])
@@ -326,14 +330,7 @@ def sign_and_seal(plan, handoff):
             archive.assert_symbols(symbols)
         signed = Path(temp) / 'signed.aab'
         authorize_package_source(identity, admission)
-        signing = subprocess.run([
-            'jarsigner', '-keystore', str(keystore.resolve(strict=True)),
-            '-storepass:env', 'AEGIS_ANDROID_STORE_PASSWORD', '-keypass:env', 'AEGIS_ANDROID_KEY_PASSWORD',
-            '-signedjar', str(signed), str(unsigned), os.environ['AEGIS_ANDROID_KEY_ALIAS'],
-        ], capture_output=True, timeout=120)
-        require(signing.returncode == 0, 'Could not sign the current producer App Bundle with the Android upload key')
-        require(verifier.certificate_sha256(signed) == certificate,
-                'App Bundle certificate differs from the pinned upload key')
+        sign_bundle(keystore, unsigned, signed, certificate, os.environ)
         require(source_identity() == identity, 'Android producer source changed before sealing')
         build_provenance = None
         if isolated:
@@ -342,7 +339,18 @@ def sign_and_seal(plan, handoff):
         return seal_package(plan, identity, signed, symbols, certificate, int(run_id), build_provenance=build_provenance)
 
 
-def seal_package(plan, identity, aab, symbols, certificate, run_id, *, build_provenance=None):
+def sign_bundle(keystore, unsigned, signed, certificate, signing_env):
+    signing = subprocess.run([
+        'jarsigner', '-keystore', str(keystore.resolve(strict=True)),
+        '-storepass:env', 'AEGIS_ANDROID_STORE_PASSWORD', '-keypass:env', 'AEGIS_ANDROID_KEY_PASSWORD',
+        '-signedjar', str(signed), str(unsigned), os.environ['AEGIS_ANDROID_KEY_ALIAS'],
+    ], env=signing_env, capture_output=True, timeout=120)
+    require(signing.returncode == 0, 'Could not sign the current producer App Bundle with the Android upload key')
+    require(verifier.certificate_sha256(signed) == certificate,
+            'App Bundle certificate differs from the pinned upload key')
+
+
+def seal_package(plan, identity, aab, symbols, certificate, run_id, *, build_provenance=None, output=None):
     version, build = plan['version'], plan['build']
     require((version, build) == (identity['version'], identity['build']),
             'Requested versionCode differs from the committed Android source')
@@ -365,9 +373,10 @@ def seal_package(plan, identity, aab, symbols, certificate, run_id, *, build_pro
                  'artifactSha256': next(row['sha256'] for row in manifest['assets'] if row['name'].endswith('.aab'))}
     origin = {'repository': REPOSITORY, 'runId': run_id, 'attempt': 1, 'sourceSha': identity['sha'],
               'sourceTree': identity['tree'], 'runIdLocal': f'android-gh-{run_id}-1'}
-    directory = ROOT / '.artifacts/android-delivery/unpacked'
+    output = output or ROOT / '.artifacts/android-delivery'
+    directory = output / 'unpacked'
     digest, origin = archive.seal(directory, manifest, origin, signature, files)
-    archive.zip_flat(directory, ROOT / '.artifacts/android-delivery/package.zip')
+    archive.zip_flat(directory, output / 'package.zip')
     return {'origin': origin, 'profile': plan['profile'], 'version': version, 'build': build,
             'manifestSha256': digest}
 
@@ -395,6 +404,7 @@ def record_package(pending, artifact, job_id, store, *, plan=None):
         require(existing == payload, 'Existing package record does not match this sealed artifact')
         return existing
     def authorize_create():
+        require(store.read('vm-handoff', key) is None, 'VersionCode is reserved for VM signing')
         authorize_package_source(identity, admission, phase='recording')
 
     return store.create('package', key, payload, authorize_create=authorize_create)
@@ -592,7 +602,7 @@ def main():
                     (value['package_source_sha'], value['version'], value['build']),
                     'Pinned Android version and build must match the committed package metadata')
         store = release._store()
-        require_absent(value['version'], value['build'], store, ('package', 'upload-start', 'upload-result'))
+        require_absent(value['version'], value['build'], store, ('vm-handoff', 'package', 'upload-start', 'upload-result'))
         if value.get('package_source_sha'):
             store.require_newer_package_build(value['version'], value['build'])
         return

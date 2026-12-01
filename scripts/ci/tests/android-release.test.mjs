@@ -282,3 +282,24 @@ test('runner selection requires a dedicated host and explicit ARM64 enablement',
     assert.throws(() => execFileSync('ruby', ['scripts/release/runner.rb'], {env: {...isolated, ...rejected}, stdio: 'pipe'}));
   }
 });
+
+test('operator VM Alpha only emits unsigned handoff evidence from Actions', () => {
+  const {jobs} = parse(readFileSync('.github/workflows/android-delivery-backend.yml', 'utf8'));
+  const handoff = jobs['vm-handoff'];
+  assert.deepEqual(handoff.needs, ['admission', 'compile']);
+  assert(handoff.if.includes("signing_route == 'operator-vm'"));
+  assert(jobs.package.if.includes("signing_route != 'operator-vm'"));
+  assert(jobs.compile.env.AEGIS_ANDROID_HANDOFF_ROOT.includes("signing_route == 'operator-vm'"));
+  assert.equal(handoff['runs-on'], 'ubuntu-24.04');
+  assert.equal(handoff.environment, undefined);
+  assert(!JSON.stringify(handoff).includes('secrets.'));
+  assert.equal(handoff.steps.at(-1).with.path, 'vm-handoff.sha256');
+  const selector = {ANDROID_RUNNERS_READY: 'true', AEGIS_ANDROID_RUNNER_ARCH: 'x64',
+    AEGIS_ANDROID_RELEASE_RUNNER_NAME: 'builder', ANDROID_SIGNING_ROUTE: 'operator-vm',
+    ANDROID_PACKAGE_SOURCE_SHA: 'a'.repeat(40), AEGIS_ANDROID_HANDOFF_ROOT: '/Volumes/CI/handoff'};
+  const result = execFileSync('ruby', ['scripts/release/runner.rb'], {env: selector, encoding: 'utf8'});
+  assert(result.includes('runner_name=builder'));
+  assert.throws(() => execFileSync('ruby', ['scripts/release/runner.rb'], {
+    env: {...selector, AEGIS_ANDROID_HANDOFF_ROOT: ''}, stdio: 'pipe',
+  }));
+});

@@ -87,6 +87,7 @@ jobs:
         if: ${{ fromJSON(steps.plan.outputs.plan).operation == 'package' || fromJSON(steps.plan.outputs.plan).operation == 'package-upload' || fromJSON(steps.plan.outputs.plan).operation == 'draft' }}
         name: Require dedicated Android delivery runners / 核验 Android 专用 runner
         env:
+          ANDROID_SIGNING_ROUTE: ${{ fromJSON(steps.plan.outputs.plan).signing_route }}
           ANDROID_PACKAGE_SOURCE_SHA: ${{ fromJSON(steps.plan.outputs.plan).package_source_sha }}
           ANDROID_RUNNERS_READY: ${{ vars.AEGIS_ANDROID_RELEASE_RUNNERS_READY }}
           AEGIS_ANDROID_RUNNER_ARCH: ${{ vars.AEGIS_ANDROID_RUNNER_ARCH }}
@@ -111,7 +112,7 @@ jobs:
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
       AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
       AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ needs.admission.outputs.runner_name }}
-      AEGIS_ANDROID_HANDOFF_ROOT: ${{ needs.admission.outputs.signer_name != '' && vars.AEGIS_ANDROID_HANDOFF_ROOT || '' }}
+      AEGIS_ANDROID_HANDOFF_ROOT: ${{ (needs.admission.outputs.signer_name != '' || fromJSON(needs.admission.outputs.plan).signing_route == 'operator-vm') && vars.AEGIS_ANDROID_HANDOFF_ROOT || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -128,9 +129,40 @@ jobs:
           DEPOT_TOOLS_DIR: ${{ vars.AEGIS_DEPOT_TOOLS_DIR }}
           AEGIS_ANDROID_EXPERIMENTAL_ARM64: ${{ vars.AEGIS_ANDROID_EXPERIMENTAL_ARM64 }}
         run: python3 scripts/release/android-delivery.py compile
+  vm-handoff:
+    needs: [admission, compile]
+    if: ${{ needs.compile.result == 'success' && fromJSON(needs.admission.outputs.plan).signing_route == 'operator-vm' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    timeout-minutes: 15
+    env:
+      ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
+      AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
+      AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ needs.admission.outputs.runner_name }}
+      AEGIS_ANDROID_COMPILE_HANDOFF: ${{ needs.compile.outputs.handoff }}
+      RELEASE_DESTINATION: artifacts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Record unsigned Alpha for operator VM
+        run: python3 scripts/release/android-vm-package.py handoff
+      - name: Attest unsigned Alpha handoff
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: android-vm-handoff-${{ github.run_id }}-1
+          path: vm-handoff.sha256
+          if-no-files-found: error
+          retention-days: 30
   package:
     needs: [admission, compile]
-    if: ${{ needs.compile.result == 'success' }}
+    if: ${{ needs.compile.result == 'success' && fromJSON(needs.admission.outputs.plan).signing_route != 'operator-vm' }}
     runs-on: ${{ fromJSON(needs.admission.outputs.signer) }}
     permissions:
       contents: read

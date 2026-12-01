@@ -26,6 +26,51 @@ export ROOT_DIR REPO_ROOT CHROMIUM_ROOT DEPOT_TOOLS_DIR VERSION_FILE COMMIT_FILE
 export AEGIS_MAC_PRODUCT_NAME AEGIS_MAC_APP_BUNDLE_NAME
 export DEPOT_TOOLS_UPDATE="${DEPOT_TOOLS_UPDATE:-0}"
 
+# Only enable a provisioned launcher for delivery from protected upstream main.
+configure_delivery_ccache() {
+  export AEGIS_DELIVERY_CCACHE=0 AEGIS_DELIVERY_CCACHE_READONLY=0
+  [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == gcsagroup/aegis-browser &&
+     "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_REF_PROTECTED:-}" == true &&
+     "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]] || return 0
+  local launcher platform ccache
+  case "$(uname -s)" in
+    Darwin) platform=mac; launcher=/opt/homebrew/bin/aegis-delivery-ccache; ccache=/opt/homebrew/bin/ccache ;;
+    Linux) platform=linux; launcher=/usr/local/bin/aegis-delivery-ccache; ccache=/usr/bin/ccache ;;
+    *) return 0 ;;
+  esac
+  if [[ -x "$launcher" && -r "$HOME/.config/aegis-browser/ccache.conf" ]] &&
+      cmp -s "$launcher" "$REPO_ROOT/scripts/release/aegis-delivery-ccache"; then
+    local version
+    version="$("$ccache" --version 2>/dev/null | awk 'NR == 1 {print $3}')" || return 0
+    [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]] || return 0
+    (( BASH_REMATCH[1] > 4 || (BASH_REMATCH[1] == 4 && BASH_REMATCH[2] >= 8) )) || return 0
+
+    local backing=/Volumes/CI free_kib
+    if [[ "$platform" == linux ]]; then
+      # The release operator identifies the guest disk's actual host backing file.
+      # A handoff directory can be on a different host filesystem.
+      local mapping="$HOME/.config/aegis-browser/ccache-host-backing-file"
+      backing=""
+      if [[ -r "$mapping" ]]; then
+        IFS= read -r backing < "$mapping" || backing=""
+      fi
+      if [[ "$backing" != /* || ! -f "$backing" ]] ||
+         [[ "$(findmnt -n -T "$backing" -o FSTYPE 2>/dev/null)" != virtiofs ]]; then
+        backing=""
+      fi
+    fi
+    if [[ -n "$backing" && -e "$backing" ]]; then
+      free_kib="$(df -Pk "$backing" | awk 'NR == 2 {print $4}')" || free_kib=""
+    else
+      free_kib=""
+    fi
+    if [[ ! "$free_kib" =~ ^[0-9]+$ ]] || ((free_kib < 30 * 1024 * 1024)); then
+      export AEGIS_DELIVERY_CCACHE_READONLY=1
+    fi
+    export AEGIS_DELIVERY_CCACHE="$platform"
+  fi
+}
+
 normalized_gn_args() {
   awk '
     {
