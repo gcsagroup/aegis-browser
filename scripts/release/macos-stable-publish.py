@@ -307,6 +307,12 @@ def reusable_artifact(source, required=True):
             continue
         run_id = run['id']
         rows = api(f'actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
+        if not required and run.get('status') == 'completed' and not seen_archive:
+            # 归档过期删除后，成功的验收作业仍能证明该提交已经完成编译。
+            past_jobs = api(f'actions/runs/{run_id}/jobs?filter=all&per_page=100')['jobs']
+            seen_archive = any(j.get('name') == 'acceptance' and j.get('head_sha') == source
+                               and j.get('conclusion') == 'success' and j.get('labels') == ['macos-15']
+                               for j in past_jobs)
         for artifact in rows:
             name = re.fullmatch(f'macos-validated-stable-{run_id}-([1-9][0-9]*)', artifact.get('name', ''))
             if name:

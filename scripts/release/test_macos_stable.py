@@ -202,14 +202,15 @@ class StableChannelTests(unittest.TestCase):
                'event': 'workflow_dispatch', 'head_repository': {'full_name': pub.REPO}}
         archive = {'id': 85, 'name': 'macos-validated-stable-19-1', 'digest': 'sha256:' + 'a' * 64,
                    'expired': False, 'created_at': '2026-11-30T01:08:00Z'}
+        archives = [archive]
         runs = []
         def read(endpoint, method='GET', body=None, optional=False):
             self.assertEqual(method, 'GET')
             if endpoint.startswith('actions/workflows/'):
                 return {'workflow_runs': runs}
             if endpoint.startswith('actions/runs/19/artifacts'):
-                return {'artifacts': [archive]}
-            if endpoint.startswith('actions/runs/19/attempts/'):
+                return {'artifacts': archives}
+            if endpoint.startswith(('actions/runs/19/attempts/', 'actions/runs/19/jobs?')):
                 return {'jobs': [{'name': 'acceptance', 'head_sha': SOURCE, 'conclusion': 'success',
                                   'labels': ['macos-15'], 'started_at': '2026-11-30T01:00:00Z',
                                   'completed_at': '2026-11-30T01:10:00Z'}]}
@@ -221,6 +222,10 @@ class StableChannelTests(unittest.TestCase):
                 self.assertEqual(pub.plan_release(VERSION, SOURCE, stage_only=stage_only),
                                  {'mode': 'reuse', 'source': SOURCE, 'signed_run': 19, 'signed_artifact': 85})
             archive['expired'] = True
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, SOURCE, stage_only=True)
+            archives.clear()
+            run['status'] = 'completed'
             with self.assertRaisesRegex(ValueError, '缺少可核实'):
                 pub.plan_release(VERSION, SOURCE, stage_only=True)
         self.assertEqual(state.writes, 0)
