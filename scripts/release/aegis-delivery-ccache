@@ -1,0 +1,21 @@
+#!/bin/sh
+# Install alongside ccache on the dedicated release runner. The GN graph can
+# also be used by later Ninja invocations, so check the caller here as well.
+set -eu
+config="$HOME/.config/aegis-browser/ccache.conf"
+if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${GITHUB_REPOSITORY:-}" != gcsagroup/aegis-browser ] ||
+   [ "${GITHUB_REF:-}" != refs/heads/main ] || [ "${GITHUB_REF_PROTECTED:-}" != true ] ||
+   [ "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ] || [ ! -r "$config" ]; then
+  exec "$@"
+fi
+
+case "$0" in
+  /opt/homebrew/bin/aegis-delivery-ccache) ccache=/opt/homebrew/bin/ccache ;;
+  /usr/local/bin/aegis-delivery-ccache) ccache=/usr/bin/ccache ;;
+  *) exec "$@" ;;
+esac
+[ -x "$ccache" ] || exec "$@"
+# Use this runner's private cache and the compiler supplied by Ninja.
+unset CCACHE_DIR CCACHE_COMPILER CCACHE_PREFIX CCACHE_PREFIX_CPP CCACHE_IGNOREHEADERS
+export CCACHE_CONFIGPATH="$config"
+exec "$ccache" max_size=2Gi compiler_check=content remote_storage= sloppiness= hard_link=false "$@"

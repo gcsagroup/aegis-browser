@@ -26,6 +26,32 @@ export ROOT_DIR REPO_ROOT CHROMIUM_ROOT DEPOT_TOOLS_DIR VERSION_FILE COMMIT_FILE
 export AEGIS_MAC_PRODUCT_NAME AEGIS_MAC_APP_BUNDLE_NAME
 export DEPOT_TOOLS_UPDATE="${DEPOT_TOOLS_UPDATE:-0}"
 
+# Only enable a provisioned launcher for delivery from protected upstream main.
+configure_delivery_ccache() {
+  export AEGIS_DELIVERY_CCACHE=0
+  [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == gcsagroup/aegis-browser &&
+     "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_REF_PROTECTED:-}" == true &&
+     "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]] || return 0
+  local launcher platform
+  case "$(uname -s)" in
+    Darwin) platform=mac; launcher=/opt/homebrew/bin/aegis-delivery-ccache ;;
+    Linux) platform=linux; launcher=/usr/local/bin/aegis-delivery-ccache ;;
+    *) return 0 ;;
+  esac
+  if [[ -x "$launcher" && -r "$HOME/.config/aegis-browser/ccache.conf" ]] &&
+      cmp -s "$launcher" "$REPO_ROOT/scripts/release/aegis-delivery-ccache"; then
+    # Colima's ext4 volume can show more free space than the backing APFS disk.
+    if [[ -d /Volumes/CI ]]; then
+      local free_kib
+      free_kib="$(df -Pk /Volumes/CI | awk 'NR == 2 {print $4}')" || free_kib=""
+      if [[ ! "$free_kib" =~ ^[0-9]+$ ]] || ((free_kib < 30 * 1024 * 1024)); then
+        export CCACHE_READONLY=1
+      fi
+    fi
+    export AEGIS_DELIVERY_CCACHE="$platform"
+  fi
+}
+
 normalized_gn_args() {
   awk '
     {
