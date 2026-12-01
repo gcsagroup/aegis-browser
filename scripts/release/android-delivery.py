@@ -140,6 +140,37 @@ def producer_identity(plan):
             'source': identity, 'operation': plan['operation'], 'profile': plan['profile']}
 
 
+def package_admission(plan, identity):
+    source_sha = plan.get('package_source_sha')
+    raw = os.environ.get('AEGIS_ANDROID_PACKAGE_ADMISSION')
+    if not source_sha:
+        require(not raw, 'Unexpected admission for an unpinned Android package')
+        return None
+    admitted = json.loads(raw or 'null')
+    require(isinstance(admitted, dict) and plan['operation'] == 'package'
+            and plan['destination'] == 'artifacts' and source_sha == identity['sha']
+            and admitted.get('source') == {'sha': identity['sha'], 'tree': identity['tree']}
+            and str(admitted.get('runId')) == os.environ['GITHUB_RUN_ID']
+            and admitted.get('attempt') == 1 and os.environ['GITHUB_RUN_ATTEMPT'] == '1'
+            and admitted.get('profile') == plan['profile']
+            and admitted.get('version') == plan['version'] == identity['version']
+            and admitted.get('build') == plan['build'] == identity['build'],
+            'Android package admission does not match the checked-out source, run or product')
+    return admitted
+
+
+def authorize_package_source(identity, admission):
+    if admission is None:
+        release._assert_current_release_source({'source': {'sha': identity['sha'], 'tree': identity['tree']}})
+        return
+    env = os.environ.copy()
+    for name in ('AEGIS_ANDROID_KEYSTORE', 'AEGIS_ANDROID_STORE_PASSWORD', 'AEGIS_ANDROID_KEY_PASSWORD',
+                 'AEGIS_PLAY_JSON_KEY_DATA'):
+        env.pop(name, None)
+    subprocess.run(['node', str(ROOT / 'scripts/ci/release-preflight.mjs'), '--sha', identity['sha'],
+                    '--package-phase', 'signing'], env=env, check=True, timeout=180)
+
+
 def producer_files(out, profile):
     files = {'unsigned.aab': out / 'apks/ChromePublic.aab'}
     if profile == 'release':
@@ -155,6 +186,7 @@ def require_producer_file(path):
 def compile_bundle(plan):
     producer = producer_identity(plan)
     identity = producer['source']
+    package_admission(plan, identity)
     chromium, out = producer_output(producer['runId'])
     # The unsigned AAB and symbols must come from this run's empty GN output.
     env = {**os.environ, 'CHROMIUM_ROOT': str(chromium), 'OUT_DIR': str(out),
@@ -190,6 +222,7 @@ def require_same_runner(run_id, sha):
 def sign_and_seal(plan, handoff):
     producer = producer_identity(plan)
     identity = producer['source']
+    admission = package_admission(plan, identity)
     run_id = producer['runId']
     chromium, out = producer_output(run_id)
     expected = {**producer, 'trees': chromium_trees(chromium)}
@@ -201,7 +234,10 @@ def sign_and_seal(plan, handoff):
             and all(release.is_sha(digest, 64) for digest in digests.values()), 'Invalid Android compile asset digests')
     require_producer_output(out, run_id, identity['sha'])
     require_same_runner(int(run_id), identity['sha'])
-    require_absent(plan['version'], plan['build'], release._store(), ('package', 'upload-start', 'upload-result'))
+    store = release._store()
+    require_absent(plan['version'], plan['build'], store, ('package', 'upload-start', 'upload-result'))
+    if admission is not None:
+        store.require_newer_package_build(plan['version'], plan['build'])
     certificate = verifier.normalize_certificate(os.environ['AEGIS_ANDROID_CERT_SHA256'])
     release_dir = ROOT / '.artifacts/android-delivery'
     release_dir.mkdir(parents=True, exist_ok=True)
@@ -218,7 +254,7 @@ def sign_and_seal(plan, handoff):
         if symbols is not None:
             archive.assert_symbols(symbols)
         signed = Path(temp) / 'signed.aab'
-        release._assert_current_release_source({'source': {'sha': identity['sha'], 'tree': identity['tree']}})
+        authorize_package_source(identity, admission)
         signing = subprocess.run([
             'jarsigner', '-keystore', str(Path(os.environ['AEGIS_ANDROID_KEYSTORE']).resolve(strict=True)),
             '-storepass:env', 'AEGIS_ANDROID_STORE_PASSWORD', '-keypass:env', 'AEGIS_ANDROID_KEY_PASSWORD',
@@ -267,19 +303,24 @@ def require_absent(version, build, store, kinds):
         require(store.read(kind, key) is None, 'This versionCode is already recorded; reconcile instead of replaying')
 
 
-def record_package(pending, artifact, job_id, store):
+def record_package(pending, artifact, job_id, store, *, plan=None):
     key = records.allocation(archive.APPLICATION_ID, pending['version'], pending['build'])
     payload = {'origin': pending['origin'], 'package_job_id': job_id, 'artifact_id': artifact['id'],
                'artifact_digest': artifact['digest'], 'artifact_name': artifact['name'],
                'version': pending['version'], 'build': pending['build'], 'profile': pending['profile']}
+    origin = pending['origin']
+    identity = {'sha': origin['sourceSha'], 'tree': origin['sourceTree'],
+                'version': pending['version'], 'build': pending['build']}
+    admission = package_admission(plan or {}, identity)
+    if admission is not None:
+        require(pending['profile'] == admission['profile'], 'Recorded package profile differs from its admission')
+        payload['package_admission'] = admission
     existing = store.read('package', key)
     if existing is not None:
         require(existing == payload, 'Existing package record does not match this sealed artifact')
         return existing
-    origin = pending['origin']
-
     def authorize_create():
-        release._assert_current_release_source({'source': {'sha': origin['sourceSha'], 'tree': origin['sourceTree']}})
+        authorize_package_source(identity, admission)
 
     return store.create('package', key, payload, authorize_create=authorize_create)
 
@@ -426,7 +467,15 @@ def main():
     value = plan_from_env()
     if command == 'check-new-package':
         require(value['operation'] in PACKAGE_OPERATIONS, 'Unused-version admission requires a new package')
-        require_absent(value['version'], value['build'], release._store(), ('package', 'upload-start', 'upload-result'))
+        if value.get('package_source_sha'):
+            identity = source_identity()
+            require((identity['sha'], identity['version'], identity['build']) ==
+                    (value['package_source_sha'], value['version'], value['build']),
+                    'Pinned Android version and build must match the committed package metadata')
+        store = release._store()
+        require_absent(value['version'], value['build'], store, ('package', 'upload-start', 'upload-result'))
+        if value.get('package_source_sha'):
+            store.require_newer_package_build(value['version'], value['build'])
         return
     if command == 'validate-query':
         validate_query(value)
@@ -456,7 +505,7 @@ def main():
         jobs = release._get_jobs(run_id)
         job_matches = [job for job in jobs if job.get('name') == 'delivery / package']
         require(len(job_matches) == 1 and release.is_id(job_matches[0].get('id')), 'Package job identity is ambiguous')
-        record = record_package(pending, matches[0], job_matches[0]['id'], release._store())
+        record = record_package(pending, matches[0], job_matches[0]['id'], release._store(), plan=value)
         emit_receipt(record)
         return
     if command == 'import':
@@ -531,5 +580,5 @@ def sys_argv():
 if __name__ == '__main__':
     try:
         main()
-    except (KeyError, OSError, ValueError, subprocess.CalledProcessError, ET.ParseError, json.JSONDecodeError) as error:
+    except (KeyError, OSError, ValueError, subprocess.SubprocessError, ET.ParseError, json.JSONDecodeError) as error:
         raise SystemExit(str(error)) from error

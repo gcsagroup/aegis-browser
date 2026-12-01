@@ -45,6 +45,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       plan: ${{ steps.plan.outputs.plan }}
+      candidate: ${{ steps.source.outputs.candidate }}
       runner: ${{ steps.runner.outputs.runner }}
       runner_name: ${{ steps.runner.outputs.runner_name }}
     steps:
@@ -68,11 +69,13 @@ jobs:
         env:
           ANDROID_DELIVERY_PLAN: ${{ steps.plan.outputs.plan }}
         run: python3 scripts/release/android-delivery.py check-new-package
-      - name: Require exact-source admission / 核验来源与质量门禁
+      - id: source
+        name: Require exact-source admission / 核验来源与质量门禁
         env:
+          ANDROID_DELIVERY_PLAN: ${{ steps.plan.outputs.plan }}
           RELEASE_DESTINATION: ${{ fromJSON(steps.plan.outputs.plan).destination }}
           RELEASE_TAG: ${{ fromJSON(steps.plan.outputs.plan).tag }}
-        run: node scripts/ci/release-preflight.mjs --sha "$GITHUB_SHA"
+        run: node scripts/ci/release-preflight.mjs --sha "$GITHUB_SHA" --package-phase admission
       - id: runner
         if: ${{ fromJSON(steps.plan.outputs.plan).operation == 'package' || fromJSON(steps.plan.outputs.plan).operation == 'package-upload' || fromJSON(steps.plan.outputs.plan).operation == 'draft' }}
         name: Require dedicated Android runner / 核验 Android 专用构建机
@@ -95,6 +98,7 @@ jobs:
     env:
       GH_TOKEN: ''
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
+      AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
       AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ needs.admission.outputs.runner_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -123,6 +127,7 @@ jobs:
     timeout-minutes: 60
     env:
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
+      AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
       AEGIS_ANDROID_RELEASE_RUNNER_NAME: ${{ needs.admission.outputs.runner_name }}
       RELEASE_DESTINATION: ${{ fromJSON(needs.admission.outputs.plan).destination }}
       RELEASE_TAG: ${{ fromJSON(needs.admission.outputs.plan).tag }}
@@ -135,9 +140,7 @@ jobs:
         with:
           node-version: 22.23.1
       - name: Recheck Admin before signing / 签名前复核管理员
-        run: |
-          node scripts/ci/android-operator.mjs
-          node scripts/ci/release-preflight.mjs --sha "$GITHUB_SHA"
+        run: node scripts/ci/release-preflight.mjs --sha "$GITHUB_SHA" --package-phase signing
       - uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a
         with:
           distribution: temurin

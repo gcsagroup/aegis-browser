@@ -65,6 +65,20 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(distributed['user_fraction'], '0.1')
         self.assertEqual(distributed['destination'], 'play-beta')
 
+    def test_only_manual_simple_package_can_pin_its_dispatch_source(self):
+        inputs = {'operation': 'Package', 'version': '0.8.0', 'build': '1',
+                  'expected_source_sha': SHA}
+        self.assertEqual(self.simple(**inputs)['package_source_sha'], SHA)
+        for changes in ({'operation': 'Package and upload'}, {'operation': 'Status'},
+                        {'expected_source_sha': 'b' * 40}, {'expected_source_sha': SHA[:8]},
+                        {'approved_source_sha': SHA}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.simple(**{**inputs, **changes})
+        with self.assertRaises(ValueError):
+            plan.normalize('workflow_dispatch', 'refs/heads/main',
+                           {'operation': 'Package', 'product': 'Alpha', 'target': '0.8.0(1)',
+                            'expected_source_sha': SHA}, mode='full', source_sha=SHA)
+
 
 if __name__ == '__main__':
     unittest.main()

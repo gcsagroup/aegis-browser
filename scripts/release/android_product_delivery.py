@@ -15,6 +15,7 @@ EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 SCHEMA = 'android-product-delivery-v2'
 APPLICATION_ID = 'com.gcsa.aegis'
 LEGACY_REFS = 'git/matching-refs/heads/android-delivery/'
+RECORD_REFS = 'heads/android-delivery-v2/'
 
 
 def canonical(value):
@@ -70,7 +71,24 @@ class Records:
     def path(self, kind, key):
         if kind not in {'package', 'upload-start', 'upload-result'} or not re.fullmatch(r'[0-9a-f]{64}', key):
             raise ValueError('Invalid Android delivery record path')
-        return 'heads/android-delivery-v2/' + kind + '/' + key
+        return RECORD_REFS + kind + '/' + key
+
+    def require_newer_package_build(self, version, build):
+        code = require_version_code(version, build)
+        prefix = RECORD_REFS + 'package/'
+        refs = self.api.request('git/matching-refs/' + prefix)
+        if not isinstance(refs, list):
+            raise ValueError('Android package allocations are unavailable')
+        for row in refs:
+            ref = row.get('ref') if isinstance(row, dict) else None
+            if not isinstance(ref, str) or not ref.startswith('refs/' + prefix):
+                raise ValueError('Invalid Android package allocation ref')
+            key = ref.removeprefix('refs/' + prefix)
+            payload = self.read('package', key)
+            if payload is None or key != allocation(self.application, payload['version'], payload['build']):
+                raise ValueError('Android package allocation could not be verified')
+            if code <= require_version_code(payload['version'], payload['build']):
+                raise ValueError('Android versionCode must exceed all recorded package builds')
 
     def read(self, kind, key):
         path = self.path(kind, key)

@@ -201,7 +201,8 @@ export async function requireAndroidAdministrator({environment = process.env, ap
       const admins = await administratorInventory(repository, token, api);
       requireValue(humans.every(user => admins.some(admin => sameUser(admin, user))), 'Repository Admin grant required for original actor and rerunner');
     }
-    return {authorized: true, repository, mode: 'actions_run', runId: id, attempt, principals: principals.map(({id: userId, login}) => ({id: userId, login}))};
+    return {authorized: true, repository, mode: 'actions_run', runId: id, attempt, workflowPath: run.path,
+      principals: principals.map(({id: userId, login}) => ({id: userId, login}))};
   } catch (error) {
     if (error instanceof OperatorError) throw error;
     throw new OperatorError('Unable to verify repository Admin authorization');
