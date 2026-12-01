@@ -87,7 +87,7 @@ def fraction(value):
 def normalize(event, ref, inputs, mode='simple', source_sha=None, attempt='1'):
     require(event == 'workflow_dispatch' and ref == 'refs/heads/main', 'Android delivery requires manual dispatch on main')
     require(mode in {'simple', 'full'}, 'Unknown Android delivery mode')
-    allowed = {'operation', 'product', 'version', 'build', 'approved_source_sha', 'expected_source_sha'}
+    allowed = {'operation', 'product', 'version', 'build', 'approved_source_sha', 'expected_source_sha', 'signing_route'}
     if mode == 'full':
         allowed = {'operation', 'product', 'target', 'advanced', 'approved_source_sha'}
     require(isinstance(inputs, dict) and not inputs.keys() - allowed and all(isinstance(item, str) for item in inputs.values()),
@@ -110,6 +110,12 @@ def normalize(event, ref, inputs, mode='simple', source_sha=None, attempt='1'):
         require(re.fullmatch(r'[0-9a-f]{40}', expected) is not None and expected == source_sha,
                 'Expected package source differs from the dispatched main commit')
         values['package_source_sha'] = expected
+    route = inputs.get('signing_route', 'actions')
+    require(route in {'actions', 'operator-vm'}, 'Unknown Android signing route')
+    if route == 'operator-vm':
+        require(expected and values['profile'] == 'alpha' and values['operation'] == 'package',
+                'Operator VM requires pinned Simple Alpha Package')
+        values['signing_route'] = route
     require(all('\n' not in value and '\r' not in value for value in values.values()), 'Invalid multiline workflow output')
     return values
 
