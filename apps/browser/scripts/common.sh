@@ -32,21 +32,31 @@ configure_delivery_ccache() {
   [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == gcsagroup/aegis-browser &&
      "${GITHUB_REF:-}" == refs/heads/main && "${GITHUB_REF_PROTECTED:-}" == true &&
      "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]] || return 0
-  local launcher platform
+  local launcher platform ccache
   case "$(uname -s)" in
-    Darwin) platform=mac; launcher=/opt/homebrew/bin/aegis-delivery-ccache ;;
-    Linux) platform=linux; launcher=/usr/local/bin/aegis-delivery-ccache ;;
+    Darwin) platform=mac; launcher=/opt/homebrew/bin/aegis-delivery-ccache; ccache=/opt/homebrew/bin/ccache ;;
+    Linux) platform=linux; launcher=/usr/local/bin/aegis-delivery-ccache; ccache=/usr/bin/ccache ;;
     *) return 0 ;;
   esac
   if [[ -x "$launcher" && -r "$HOME/.config/aegis-browser/ccache.conf" ]] &&
       cmp -s "$launcher" "$REPO_ROOT/scripts/release/aegis-delivery-ccache"; then
-    # Colima's ext4 volume can show more free space than the backing APFS disk.
-    if [[ -d /Volumes/CI ]]; then
-      local free_kib
-      free_kib="$(df -Pk /Volumes/CI | awk 'NR == 2 {print $4}')" || free_kib=""
-      if [[ ! "$free_kib" =~ ^[0-9]+$ ]] || ((free_kib < 30 * 1024 * 1024)); then
-        export CCACHE_READONLY=1
-      fi
+    local version
+    version="$("$ccache" --version 2>/dev/null | awk 'NR == 1 {print $3}')" || return 0
+    [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]] || return 0
+    (( BASH_REMATCH[1] > 4 || (BASH_REMATCH[1] == 4 && BASH_REMATCH[2] >= 8) )) || return 0
+
+    local backing=/Volumes/CI free_kib
+    if [[ "$platform" == linux ]]; then
+      # The guest root is not a capacity reading for the host APFS disk.
+      backing="$(findmnt -rn -t virtiofs -o TARGET 2>/dev/null | awk '$0 == "/Volumes/CI" || index($0,"/Volumes/CI/") == 1 {if (!path || $0 == "/Volumes/CI") path=$0} END {print path}')" || backing=""
+    fi
+    if [[ -d "$backing" ]]; then
+      free_kib="$(df -Pk "$backing" | awk 'NR == 2 {print $4}')" || free_kib=""
+    else
+      free_kib=""
+    fi
+    if [[ ! "$free_kib" =~ ^[0-9]+$ ]] || ((free_kib < 30 * 1024 * 1024)); then
+      export CCACHE_READONLY=1
     fi
     export AEGIS_DELIVERY_CCACHE="$platform"
   fi

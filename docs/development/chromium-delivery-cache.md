@@ -7,7 +7,7 @@ own output.
 
 ## Provision a release runner
 
-Install ccache 4 and copy `scripts/release/aegis-delivery-ccache` from the
+Install ccache 4.8 or later and copy `scripts/release/aegis-delivery-ccache` from the
 reviewed release checkout to the path for that host. Make it executable.
 The builder checks the installed launcher's contents against its checkout.
 
@@ -32,7 +32,7 @@ Only manual upstream deliveries on protected main enable the launcher. Other
 processes running under the same OS account have the same filesystem access;
 use a dedicated account for runners that execute untrusted code. With less
 than 30 GiB available on a mounted `/Volumes/CI` at build setup, the builder
-requests read-only cache access. ccache evicts older entries toward its size
+requests read-only cache access. On Linux it reads the host virtiofs mount at or below that path. An unavailable capacity reading also selects read-only mode. Earlier ccache versions compile directly. The delivery namespace isolates objects written under earlier cache settings. ccache evicts older entries toward its size
 target. Measure actual hits after subsequent builds with
 `CCACHE_CONFIGPATH="$HOME/.config/aegis-browser/ccache.conf" ccache -s`.
 To disable the cache for future builds, move the configuration out of this
