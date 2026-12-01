@@ -4933,9 +4933,16 @@ extension AccessHostRecoveryWebKitTests {
         let stale = try XCTUnwrap(coordinator.websiteCategoryProposal(.douban, for: other))
         XCTAssertEqual(stale.addedRules.map(\.host), ["expanded.example.com"])
 
+        func advanceToNextScheduledCheck() throws {
+            let nextAttempt = try XCTUnwrap(cache.refreshState.nextAttempt)
+            let remaining = nextAttempt.timeIntervalSince(cache.effectiveTime)
+            XCTAssertGreaterThan(remaining, 0)
+            simulatedOffset.withLock { $0 += remaining + 1 }
+            coordinator.checkpointGeoSiteClock()
+        }
+
         try await fixture.select("expand", version: 2)
-        simulatedOffset.withLock { $0 += 86_401 }
-        coordinator.checkpointGeoSiteClock()
+        try advanceToNextScheduledCheck()
         try await waitUntil(seconds: 8, { cache.highWater?.releaseID == 1002 }, message: "Second official candidate should replace the first")
         XCTAssertEqual(try XCTUnwrap(cache.highWater).releaseID, 1002)
         let staleAccepted = await coordinator.confirmWebsiteCategory(stale, for: other)
@@ -4961,8 +4968,7 @@ extension AccessHostRecoveryWebKitTests {
         XCTAssertEqual(requests(original, "POST /written"), 0)
 
         try await fixture.select("removed", version: 3)
-        simulatedOffset.withLock { $0 += 86_401 }
-        coordinator.checkpointGeoSiteClock()
+        try advanceToNextScheduledCheck()
         try await waitUntil(seconds: 8, { cache.highWater?.releaseID == 1003 }, message: "Valid newer withdrawal should commit")
         try await proveStopped(oldManaged, listener: managed, path: "written")
         XCTAssertTrue(oldStore.proxyConfigurations.isEmpty, "Release the withdrawn store after its final document stops")
