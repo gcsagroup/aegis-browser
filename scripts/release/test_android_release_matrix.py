@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 from threading import Thread
@@ -496,7 +497,7 @@ class DeliveryCommandMatrix(unittest.TestCase):
                 self.assertEqual(manifest['source'], {'sha': SHA, 'tree': TREE, 'dirty': False})
                 self.assertEqual(fetch.call_count, 1)
 
-    def test_oversized_archive_stops_before_pending_package_record(self):
+    def test_oversized_archive_stops_before_sealed_package_artifact(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             sealed, _, _ = sealed_package(root)
@@ -512,7 +513,7 @@ class DeliveryCommandMatrix(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, error):
                             delivery.seal_package(package_plan, identity, root / 'app.aab',
                                                   root / 'symbols.zip', 'cd' * 32, 41)
-                    self.assertFalse((release_root / '.artifacts/android-delivery/package-pending.json').exists())
+                    self.assertFalse((release_root / '.artifacts/android-delivery/package.zip').exists())
 
     def test_source_identity_reads_committed_android_coordinate(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -623,7 +624,8 @@ class DeliveryCommandMatrix(unittest.TestCase):
                     self.assertEqual(verify_manifest.call_args.args[1], unsigned)
                     signed.write_bytes(unsigned.read_bytes())
                 elif command[0] == 'node':
-                    self.assertEqual(command[-4:], ['--sha', SHA, '--package-phase', 'signing'])
+                    self.assertEqual(command[-4:-1], ['--sha', SHA, '--package-phase'])
+                    self.assertIn(command[-1], {'signing', 'recording'})
                     self.assertNotIn('AEGIS_ANDROID_STORE_PASSWORD', kwargs['env'])
                     self.assertNotIn('AEGIS_ANDROID_KEY_PASSWORD', kwargs['env'])
                     if revoked:
@@ -762,17 +764,104 @@ class DeliveryCommandMatrix(unittest.TestCase):
                     store.create.side_effect = create
                     recorded = delivery.record_package(sealed, artifact, 11, store, plan=pinned)
                     self.assertEqual(recorded['package_admission'], candidate)
-                    self.assertEqual(commands[-1][0], 'node')
+                    self.assertEqual((commands[-1][0], commands[-1][-1]), ('node', 'recording'))
                     check_main.assert_not_called()
+
+    def test_registration_recovers_original_bytes_after_the_record_response_is_lost(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sealed, digest, origin = sealed_package(root)
+            plan = simple('Package', 'Release')
+            package = root / 'package.zip'
+            archive.zip_flat(sealed, package)
+            outer = root / 'actions.zip'
+            with zipfile.ZipFile(outer, 'x') as payload:
+                payload.write(package, package.name)
+            artifact = {'id': 70, 'name': 'android-package-41-1', 'expired': False,
+                        'digest': 'sha256:' + archive.sha256(outer)}
+            run = {**evidence()['package_run'], 'conclusion': 'failure'}
+            jobs = run['jobs']
+            store = self._store()
+            key = records.allocation(archive.APPLICATION_ID, VERSION, BUILD)
+            source = {'sha': SHA, 'tree': TREE, 'version': VERSION, 'build': BUILD}
+            env = {'CHROMIUM_ROOT': str(root), 'GITHUB_RUN_ID': '41', 'GITHUB_RUN_ATTEMPT': '1',
+                   'GITHUB_SHA': SHA, 'AEGIS_ANDROID_CERT_SHA256': 'cd' * 32,
+                   'AEGIS_ANDROID_PACKAGE_ARTIFACT_ID': '70',
+                   'AEGIS_ANDROID_PACKAGE_ARTIFACT_DIGEST': archive.sha256(outer)}
+
+            def download(artifact_id, path):
+                self.assertEqual(artifact_id, 70)
+                shutil.copyfile(outer, path)
+
+            create = store.create
+
+            def lose_response(*args, **kwargs):
+                create(*args, **kwargs)
+                raise ValueError('Record response lost')
+
+            with (mock.patch.dict('os.environ', env, clear=True),
+                  mock.patch.object(delivery, 'source_identity', return_value=source),
+                  mock.patch.object(delivery.release, '_get_run', return_value=run),
+                  mock.patch.object(delivery.release, '_get_jobs', return_value=jobs),
+                  mock.patch.object(delivery.release, '_api_items', return_value=[artifact]),
+                  mock.patch.object(delivery.release, '_api', return_value={'sha': SHA, 'tree': {'sha': TREE}}),
+                  mock.patch.object(delivery.release, '_download_actions_artifact_zip', side_effect=download) as fetch,
+                  mock.patch.object(delivery.release, '_assert_current_release_source'),
+                  mock.patch.object(delivery, 'verify_bundle_manifest') as manifest,
+                  mock.patch.object(delivery.verifier, 'certificate_sha256', return_value='cd' * 32) as certificate,
+                  mock.patch.object(delivery, 'sign_and_seal') as sign,
+                  mock.patch.object(delivery, 'compile_bundle') as build_bundle):
+                jobs[0]['conclusion'] = 'failure'
+                with self.assertRaisesRegex(ValueError, 'Required job did not succeed'):
+                    delivery.register_uploaded_package(plan, store)
+                fetch.assert_not_called()
+                jobs[0]['conclusion'] = 'success'
+                artifact['id'] = 71
+                with self.assertRaisesRegex(ValueError, 'missing or ambiguous'):
+                    delivery.register_uploaded_package(plan, store)
+                artifact['id'] = 70
+                expected_digest = artifact['digest']
+                artifact['digest'] = 'sha256:' + '00' * 32
+                with self.assertRaisesRegex(ValueError, 'artifact digest differs'):
+                    delivery.register_uploaded_package(plan, store)
+                artifact['digest'] = expected_digest
+                certificate.return_value = 'ef' * 32
+                with self.assertRaisesRegex(ValueError, 'pinned upload key'):
+                    delivery.register_uploaded_package(plan, store)
+                self.assertIsNone(store.read('package', key))
+                certificate.return_value = 'cd' * 32
+                with mock.patch.object(store, 'create', side_effect=lose_response):
+                    with self.assertRaisesRegex(ValueError, 'Record response lost'):
+                        delivery.register_uploaded_package(plan, store)
+                recorded = store.read('package', key)
+                self.assertEqual(recorded['origin'], origin)
+                self.assertEqual(recorded['artifact_id'], 70)
+                self.assertEqual(recorded['package_job_id'], 11)
+                with (mock.patch.dict('os.environ', {'GITHUB_RUN_ATTEMPT': '2'}),
+                      mock.patch.object(store, 'create') as repeated_create):
+                    run['conclusion'] = 'cancelled'
+                    with self.assertRaisesRegex(ValueError, 'producer run identity'):
+                        delivery.register_uploaded_package(plan, store)
+                    run['conclusion'] = 'failure'
+                    self.assertEqual(delivery.register_uploaded_package(plan, store), recorded)
+                    repeated_create.assert_not_called()
+                manifest.assert_called_with(root.resolve(), mock.ANY, BUILD, version_name=VERSION)
+                with mock.patch.dict('os.environ', {'GITHUB_RUN_ID': '50'}):
+                    upload = {**plan, 'operation': 'upload', 'package_run_id': '41', 'source_attempt': '1',
+                              'manifest_sha256': digest}
+                    imported = delivery.import_package(upload, store, root / 'imported')
+                self.assertEqual(imported['source'], {'sha': SHA, 'tree': TREE, 'dirty': False})
+                self.assertEqual(len(store.api.refs), 1)
+                sign.assert_not_called()
+                build_bundle.assert_not_called()
 
     def test_only_recorded_producer_output_is_retired(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             _, digest, origin = sealed_package(root)
-            pending = root / '.artifacts/android-delivery/package-pending.json'
-            pending.parent.mkdir(parents=True)
-            pending.write_text(json.dumps({'origin': origin, 'version': VERSION, 'build': BUILD,
-                                          'profile': 'release', 'manifestSha256': digest}))
+            pending = {'origin': origin, 'version': VERSION, 'build': BUILD,
+                       'profile': 'release', 'manifestSha256': digest}
+            plan = simple('Package', 'Release')
             output = root / 'src/out/AegisAndroidDelivery-41-1'
             other = output.with_name('AegisAndroidDelivery-40-1')
             output.mkdir(parents=True)
@@ -782,17 +871,19 @@ class DeliveryCommandMatrix(unittest.TestCase):
             store = self._store()
             env = {'CHROMIUM_ROOT': temp, 'GITHUB_RUN_ID': '41', 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_SHA': SHA}
             with (mock.patch.dict('os.environ', env), mock.patch.object(delivery, 'ROOT', root),
+                  mock.patch.object(delivery, 'source_identity', return_value={'sha': SHA, 'tree': TREE}),
                   mock.patch.object(delivery.release, '_assert_current_release_source'),
                   mock.patch.object(delivery.release, '_store', return_value=store)):
                 with self.assertRaisesRegex(ValueError, 'until the sealed artifact is recorded'):
-                    delivery.retire_producer_output()
+                    delivery.retire_producer_output(plan)
                 artifact = {'id': 70, 'digest': 'sha256:' + '11' * 32, 'name': 'android-package-41-1'}
-                delivery.record_package(json.loads(pending.read_bytes()), artifact, 11, store)
+                delivery.record_package(pending, artifact, 11, store)
                 with self.assertRaisesRegex(ValueError, 'prove ownership'):
-                    delivery.retire_producer_output()
+                    delivery.retire_producer_output(plan)
                 self.assertTrue(output.exists())
                 marker.write_text(f'41\n{SHA}\n')
-                delivery.retire_producer_output()
+                delivery.retire_producer_output(plan)
+                delivery.retire_producer_output(plan)
                 self.assertFalse(output.exists())
                 self.assertTrue(other.exists())
 

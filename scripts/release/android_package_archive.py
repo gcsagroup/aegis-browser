@@ -171,7 +171,12 @@ def zip_flat(directory, archive):
     require(0 < len(members) <= 20 and sum(path.stat().st_size for path in members) <= MAX_MEMBER,
             'Sealed Android package members exceed the import limits')
     archive.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(archive, 'x') as zipped:
-        for path in members:
-            zipped.write(path, path.name)
-    _require_bounded_flat_archive(archive)
+    zipped = zipfile.ZipFile(archive, 'x')
+    try:
+        with zipped:
+            for path in members:
+                zipped.write(path, path.name)
+        _require_bounded_flat_archive(archive)
+    except (OSError, ValueError, zipfile.BadZipFile, zipfile.LargeZipFile):
+        archive.unlink(missing_ok=True)
+        raise

@@ -107,19 +107,21 @@ def verify_bundle_manifest(chromium, aab, build, *, version_name=None):
             'Generated App Bundle is debuggable')
 
 
-def retire_producer_output():
-    pending = json.loads((ROOT / '.artifacts/android-delivery/package-pending.json').read_bytes())
+def retire_producer_output(plan):
     run_id = int(os.environ['GITHUB_RUN_ID'])
-    sha = os.environ['GITHUB_SHA']
-    origin = pending['origin']
-    require(os.environ['GITHUB_RUN_ATTEMPT'] == '1' and origin['runId'] == run_id and origin['sourceSha'] == sha,
-            'Android producer cleanup does not own this run')
-    key = records.allocation(archive.APPLICATION_ID, pending['version'], pending['build'])
+    source = source_identity()
+    key = records.allocation(archive.APPLICATION_ID, plan['version'], plan['build'])
     record = release._store().read('package', key)
-    require(record is not None and record['origin'] == origin,
+    origin = record.get('origin', {}) if record is not None else {}
+    require(record is not None and all(record.get(field) == plan[field] for field in ('version', 'build', 'profile'))
+            and origin.get('runId') == run_id and origin.get('attempt') == 1
+            and origin.get('sourceSha') == source['sha'] == os.environ['GITHUB_SHA']
+            and origin.get('sourceTree') == source['tree'],
             'Retain Android producer output until the sealed artifact is recorded')
     _, output = producer_output(run_id)
-    require_producer_output(output, run_id, sha)
+    if not output.exists():
+        return
+    require_producer_output(output, run_id, source['sha'])
     shutil.rmtree(output)
 
 
@@ -140,7 +142,7 @@ def producer_identity(plan):
             'source': identity, 'operation': plan['operation'], 'profile': plan['profile']}
 
 
-def package_admission(plan, identity):
+def package_admission(plan, identity, *, recording=False):
     source_sha = plan.get('package_source_sha')
     raw = os.environ.get('AEGIS_ANDROID_PACKAGE_ADMISSION')
     if not source_sha:
@@ -151,7 +153,7 @@ def package_admission(plan, identity):
             and plan['destination'] == 'artifacts' and source_sha == identity['sha']
             and admitted.get('source') == {'sha': identity['sha'], 'tree': identity['tree']}
             and str(admitted.get('runId')) == os.environ['GITHUB_RUN_ID']
-            and admitted.get('attempt') == 1 and os.environ['GITHUB_RUN_ATTEMPT'] == '1'
+            and admitted.get('attempt') == 1 and (recording or os.environ['GITHUB_RUN_ATTEMPT'] == '1')
             and admitted.get('profile') == plan['profile']
             and admitted.get('version') == plan['version'] == identity['version']
             and admitted.get('build') == plan['build'] == identity['build'],
@@ -159,7 +161,7 @@ def package_admission(plan, identity):
     return admitted
 
 
-def authorize_package_source(identity, admission):
+def authorize_package_source(identity, admission, *, phase='signing'):
     if admission is None:
         release._assert_current_release_source({'source': {'sha': identity['sha'], 'tree': identity['tree']}})
         return
@@ -168,7 +170,7 @@ def authorize_package_source(identity, admission):
                  'AEGIS_PLAY_JSON_KEY_DATA'):
         env.pop(name, None)
     subprocess.run(['node', str(ROOT / 'scripts/ci/release-preflight.mjs'), '--sha', identity['sha'],
-                    '--package-phase', 'signing'], env=env, check=True, timeout=180)
+                    '--package-phase', phase], env=env, check=True, timeout=180)
 
 
 def producer_files(out, profile):
@@ -291,10 +293,8 @@ def seal_package(plan, identity, aab, symbols, certificate, run_id):
     directory = ROOT / '.artifacts/android-delivery/unpacked'
     digest, origin = archive.seal(directory, manifest, origin, signature, files)
     archive.zip_flat(directory, ROOT / '.artifacts/android-delivery/package.zip')
-    pending = {'origin': origin, 'profile': plan['profile'], 'version': version, 'build': build,
-               'manifestSha256': digest}
-    (ROOT / '.artifacts/android-delivery/package-pending.json').write_text(json.dumps(pending, indent=2, sort_keys=True) + '\n')
-    return pending
+    return {'origin': origin, 'profile': plan['profile'], 'version': version, 'build': build,
+            'manifestSha256': digest}
 
 
 def require_absent(version, build, store, kinds):
@@ -311,7 +311,7 @@ def record_package(pending, artifact, job_id, store, *, plan=None):
     origin = pending['origin']
     identity = {'sha': origin['sourceSha'], 'tree': origin['sourceTree'],
                 'version': pending['version'], 'build': pending['build']}
-    admission = package_admission(plan or {}, identity)
+    admission = package_admission(plan or {}, identity, recording=True)
     if admission is not None:
         require(pending['profile'] == admission['profile'], 'Recorded package profile differs from its admission')
         payload['package_admission'] = admission
@@ -320,9 +320,49 @@ def record_package(pending, artifact, job_id, store, *, plan=None):
         require(existing == payload, 'Existing package record does not match this sealed artifact')
         return existing
     def authorize_create():
-        authorize_package_source(identity, admission)
+        authorize_package_source(identity, admission, phase='recording')
 
     return store.create('package', key, payload, authorize_create=authorize_create)
+
+
+def register_uploaded_package(plan, store):
+    require(plan['operation'] in PACKAGE_OPERATIONS, 'Android receipt requires a packaging operation')
+    source = source_identity()
+    require(source['sha'] == os.environ['GITHUB_SHA']
+            and (source['version'], source['build']) == (plan['version'], plan['build']),
+            'Android receipt must match the checked-out producer source and version')
+    run_id = int(os.environ['GITHUB_RUN_ID'])
+    run = release._get_run(run_id)
+    run['jobs'] = release._get_jobs(run_id)
+    first_attempt = os.environ['GITHUB_RUN_ATTEMPT'] == '1'
+    job = release._package_job(run, run_id, source['sha'], same_run=first_attempt)
+    artifact_id = int(os.environ['AEGIS_ANDROID_PACKAGE_ARTIFACT_ID'])
+    digest = os.environ['AEGIS_ANDROID_PACKAGE_ARTIFACT_DIGEST']
+    require(release.is_id(artifact_id) and release.is_sha(digest, 64), 'Missing Android signer artifact evidence')
+    name = f'android-package-{run_id}-1'
+    artifact = {'id': artifact_id, 'name': name, 'digest': 'sha256:' + digest}
+    certificate = verifier.normalize_certificate(os.environ['AEGIS_ANDROID_CERT_SHA256'])
+    chromium = Path(os.environ['CHROMIUM_ROOT']).resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix='aegis-android-record-') as temp:
+        bundle = Path(temp) / 'package.zip'
+        directory = Path(temp) / 'package'
+        release.download_package_artifact(run_id, artifact['id'], bundle, expected_digest=artifact['digest'])
+        archive.extract_flat(bundle, directory)
+        origin = json.loads((directory / 'package-origin.json').read_bytes())
+        require(isinstance(origin, dict) and release.is_sha(origin.get('manifestSha256'), 64)
+                and origin == {'repository': REPOSITORY, 'runId': run_id, 'attempt': 1,
+                               'sourceSha': source['sha'], 'sourceTree': source['tree'],
+                               'runIdLocal': f'android-gh-{run_id}-1', 'manifestSha256': origin['manifestSha256']},
+                'Downloaded Android package does not belong to the original producer')
+        manifest = archive.verify_package(directory, source['sha'], source['tree'], origin['manifestSha256'])
+        require(all(manifest.get(field) == plan[field] for field in ('version', 'build', 'profile')),
+                'Downloaded Android package differs from the admitted product')
+        aab = directory / archive.asset_names(plan['version'], plan['build'])[0]
+        require(verifier.certificate_sha256(aab) == manifest['details']['certificateSha256'] == certificate,
+                'Downloaded App Bundle certificate differs from the pinned upload key')
+        verify_bundle_manifest(chromium, aab, plan['build'], version_name=plan['version'])
+    pending = {'origin': origin, 'profile': manifest['profile'], 'version': manifest['version'], 'build': manifest['build']}
+    return record_package(pending, artifact, job['id'], store, plan=plan)
 
 
 def approved_package(plan, store):
@@ -489,23 +529,10 @@ def main():
         sign_and_seal(value, json.loads(os.environ['AEGIS_ANDROID_COMPILE_HANDOFF']))
         return
     if command == 'retire-producer-output':
-        retire_producer_output()
+        retire_producer_output(value)
         return
     if command == 'record-package':
-        pending = json.loads((ROOT / '.artifacts/android-delivery/package-pending.json').read_text())
-        run_id = int(os.environ['GITHUB_RUN_ID'])
-        origin = pending['origin']
-        require(origin['runId'] == run_id and origin['sourceSha'] == os.environ['GITHUB_SHA']
-                and origin['attempt'] == 1 and os.environ['GITHUB_RUN_ATTEMPT'] == '1',
-                'Package record must match the admitted producer source and run')
-        name = f'android-package-{run_id}-1'
-        rows = release._api_items(f'actions/runs/{run_id}/artifacts?per_page=100', 'artifacts')
-        matches = [row for row in rows if row.get('name') == name and row.get('expired') is False]
-        require(len(matches) == 1 and release.is_id(matches[0].get('id')), 'Sealed package artifact is missing or ambiguous')
-        jobs = release._get_jobs(run_id)
-        job_matches = [job for job in jobs if job.get('name') == 'delivery / package']
-        require(len(job_matches) == 1 and release.is_id(job_matches[0].get('id')), 'Package job identity is ambiguous')
-        record = record_package(pending, matches[0], job_matches[0]['id'], release._store(), plan=value)
+        record = register_uploaded_package(value, release._store())
         emit_receipt(record)
         return
     if command == 'import':
