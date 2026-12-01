@@ -33,11 +33,12 @@ module AegisRelease
   end
 
   # Capture failures without echoing credential-bearing command output or arguments.
-  def self.command(executable, *arguments, cwd: ROOT, env: {}, binary: false)
+  def self.command(executable, *arguments, cwd: ROOT, env: {}, binary: false, clean_env: false)
     # Ruby's [executable, argv0] form always uses exec, including zero arguments.
     # Metacharacters therefore remain literal bytes and never select a shell.
     stdout, stderr, status = Open3.capture3({ 'PYTHONDONTWRITEBYTECODE' => '1' }.merge(env),
-                                           [executable, executable], *arguments, chdir: cwd, binmode: binary)
+                                           [executable, executable], *arguments, chdir: cwd, binmode: binary,
+                                           unsetenv_others: clean_env)
     unless status.success?
       detail = [stdout, stderr].compact.map { |chunk| chunk.to_s.strip }.reject(&:empty?).last
       detail = detail.lines.map(&:strip).reject(&:empty?).last if detail
@@ -269,8 +270,8 @@ module AegisRelease
       value
     end
 
-    def run(*argv, env: {})
-      AegisRelease.command(*argv, cwd: request.root, env: env)
+    def run(*argv, env: {}, clean_env: false)
+      AegisRelease.command(*argv, cwd: request.root, env: env, clean_env: clean_env)
       true
     end
 
@@ -326,42 +327,36 @@ module AegisRelease
       # Consume private values before any build subprocess receives its environment.
       enabled = ENV.delete('AEGIS_IOS_BETA_TEST_NODE_ENABLED').to_s
       external = ENV.delete('AEGIS_IOS_EXTERNAL_BETA') == 'true'
-      external_nodes = ENV.delete('AEGIS_IOS_EXTERNAL_BETA_NODES_BASE64').to_s
+      legacy_external_nodes = ENV.delete('AEGIS_IOS_EXTERNAL_BETA_NODES_BASE64')
       secrets = %w[AEGIS_IOS_TEST_NODE_BASE64 AEGIS_IOS_TEST_SUBSCRIPTION_BASE64 AEGIS_IOS_BETA_CATALOGUE_BASE64].to_h do |key|
         [key, ENV.delete(key).to_s]
       end
       AegisRelease.require!(%w[true false].include?(enabled) || enabled.empty?, 'Invalid private Beta input switch')
-      AegisRelease.require!(external ? (enabled == 'true' && secrets.values.all?(&:empty?) && !external_nodes.empty?) : external_nodes.empty?,
-                            'External Beta requires only its dedicated node input')
-      unless enabled == 'true'
-        AegisRelease.require!(secrets.values.all?(&:empty?), 'Private Beta inputs require explicit opt-in')
-        return package_ios_impl(archive_args)
-      end
+      AegisRelease.require!(legacy_external_nodes.to_s.empty?, 'External Beta uses the SSH-provisioned sealed catalogue')
+      AegisRelease.require!(secrets.values.all?(&:empty?), 'Private Beta nodes and quota must be provisioned outside GitHub')
+      AegisRelease.require!(!external || enabled == 'true', 'External Beta requires the private release route')
+      return package_ios_impl(archive_args) unless enabled == 'true'
       AegisRelease.require!(request.profile == 'beta' && request.signing_mode == 'manual',
                             'Private Beta inputs require Beta with explicit manual signing')
       AegisRelease.require!(request.destination == 'testflight', 'Private Beta inputs require TestFlight upload')
       FileUtils.mkdir_p(request.directory)
       Dir.mktmpdir('private-beta-', request.directory) do |private_dir|
         helper = File.join(request.root, 'scripts/release/private-beta-inputs.py')
-        if external
-          run('python3', helper, 'stage-external', '--directory', private_dir, env: { 'AEGIS_IOS_EXTERNAL_BETA_NODES_BASE64' => external_nodes })
-          @external_beta = true
-          @private_beta_xcargs = ['AEGIS_EXTERNAL_BETA_NODES_FILE=' + File.join(private_dir, 'nodes.json')].shelljoin
-          paths, details = package_ios_impl(archive_args)
-          run('python3', helper, 'verify-external', '--directory', private_dir, '--ipa', paths.first)
-          return [paths, details.merge('privateBetaTestNode' => true, 'externalBetaNodes' => true)]
-        end
-        run('python3', helper, 'stage', '--directory', private_dir, env: secrets)
-        catalogue = File.join(private_dir, 'catalogue.json')
-        has_catalogue = File.file?(catalogue)
-        inputs = ['AEGIS_PRIVATE_TEST_NODE_FILE=' + File.join(private_dir, 'node.vless'),
-                  'AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE=' + File.join(private_dir, 'subscription.json')]
-        inputs << 'AEGIS_PRIVATE_BETA_NODES_FILE=' + catalogue if has_catalogue
-        @private_beta_xcargs = inputs.shelljoin
+        audience = external ? 'external' : 'internal'
+        setting = external ? 'AEGIS_EXTERNAL_BETA_NODES_FILE' : 'AEGIS_INTERNAL_BETA_ENVELOPE_FILE'
+        run('python3', helper, "stage-#{audience}", '--directory', private_dir)
+        @external_beta = external
+        @private_beta_xcargs = [setting + '=' + File.join(private_dir, 'nodes.sealed')].shelljoin
         paths, details = package_ios_impl(archive_args)
-        run('python3', helper, 'verify', '--directory', private_dir, '--ipa', paths.first, '--live-quota')
-        [paths, details.merge('privateBetaTestNode' => true, 'privateBetaQuota' => true,
-                              'privateBetaTestCatalogue' => has_catalogue)]
+        run('python3', helper, "verify-#{audience}", '--directory', private_dir, '--ipa', paths.first)
+        markers = if external
+                    { 'externalBetaNodes' => true }
+                  else
+                    mode = File.read(File.join(private_dir, 'quota-state'))
+                    AegisRelease.require!(%w[verified unavailable].include?(mode), 'Unknown private Beta quota receipt')
+                    { 'privateBetaQuota' => mode == 'verified', 'privateBetaQuotaState' => mode, 'privateBetaTestCatalogue' => true }
+                  end
+        [paths, details.merge('privateBetaTestNode' => true).merge(markers)]
       ensure
         @private_beta_xcargs = nil
         @external_beta = false
@@ -549,6 +544,16 @@ module AegisRelease
           verification_args.concat(audience)
         end
         run('python3', File.join(request.root, 'scripts/release/verify-signed-ios.py'), path, request.version, request.build, request.profile, *verification_args)
+        unless audience.empty?
+          verifier = File.join(request.root, 'scripts/release/private-beta-inputs.py')
+          opts = if details['externalBetaNodes']
+                   ['verify-external']
+                 else
+                   ['verify-internal', '--expected-quota', details.fetch('privateBetaQuotaState', 'verified')]
+                 end
+          run('/usr/bin/python3', '-B', verifier, *opts, '--ipa', path,
+              env: ENV.to_h.slice('SSH_AUTH_SOCK', 'AEGIS_IOS_BETA_APPROVED_CATALOGUES'), clean_env: true)
+        end
         client = store
         client.authenticate
         result = Journal.new(request, expected_digest).perform('apple-upload') do

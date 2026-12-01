@@ -31,6 +31,7 @@ function openOptions(t, capabilities = {enabled: true, private: false}) {
   const {document, Event} = dom.window;
   const context = dom.getInternalVMContext();
   context.exports = {};
+  context.TextEncoder = TextEncoder;
   context.chrome = {send: message => cancellations.push(message)};
   context.require = id => {
     assert.equal(id, 'chrome://resources/js/cr.js');
@@ -76,6 +77,13 @@ function openOptions(t, capabilities = {enabled: true, private: false}) {
     image: document.querySelector('#node-image'),
     previewText(value) {
       this.input.value = value;
+      this.form.dispatchEvent(new Event('submit', {cancelable: true}));
+    },
+    pasteAndPreview(value) {
+      // jsdom's value setter does not apply the browser's paste length constraint.
+      const maxLength = this.input.maxLength;
+      this.input.value = maxLength < 0 ? value : value.slice(0, maxLength);
+      this.input.dispatchEvent(new Event('input', {bubbles: true}));
       this.form.dispatchEvent(new Event('submit', {cancelable: true}));
     },
     selectImage(file) {
@@ -192,6 +200,50 @@ test('DEV text and QR previews display only the fixed transport labels', {timeou
     await tick();
     assert.equal(page.document.querySelector('#node-preview-protocol').textContent, label);
   }
+});
+
+test('pasting preserves the complete input for the legacy and DEV UTF-8 byte limits', async t => {
+  for (const extended of [false, true]) {
+    const page = openOptions(t, {
+      enabled: true, private: false, testApply: true, testExtendedVless: extended,
+    });
+    await tick();
+    const limit = extended ? 8192 : 4096;
+    const atLimit = 'vless://' + 'a'.repeat(limit - 8);
+    page.pasteAndPreview(atLimit);
+    assert.equal(page.previews.length, 1);
+    assert.equal(page.previews[0].payload, atLimit);
+    page.previews[0].resolve({state: 'preview'});
+    await tick();
+    for (const oversize of [atLimit + 'a', atLimit.slice(1) + 'é']) {
+      page.pasteAndPreview(oversize);
+      assert.equal(page.previews.length, 1);
+      assert.equal(page.document.querySelector('#node-preview').hidden, true);
+      assert.equal(page.status.dataset.error, 'true');
+      assert.match(page.status.textContent, /Enter one complete/);
+      assert.equal(page.input.value, '');
+    }
+  }
+});
+
+test('an oversized share replaces the preferences-only Apply hint with preview guidance', async t => {
+  const page = openOptions(t, {
+    enabled: true, private: false, testApply: true, testExtendedVless: true,
+  });
+  page.setSaved({state: 'ready', revision: '1',
+    testProfile: {protocol: 'auto', portMode: 'random', requestedPort: 0}});
+  await tick();
+  const protocol = page.document.getElementById('inbound-protocol');
+  const apply = page.document.getElementById('apply-node');
+  const hint = page.document.getElementById('apply-availability');
+  protocol.value = 'socks5';
+  protocol.dispatchEvent(new page.Event('change'));
+  assert.equal(apply.disabled, false);
+  assert.match(hint.textContent, /saves these listener preferences/);
+  page.pasteAndPreview('a'.repeat(8193));
+  assert.equal(page.previews.length, 0);
+  assert.equal(apply.disabled, true);
+  assert.match(hint.textContent, /Preview a node to apply your draft/);
 });
 
 test('a conflicting draft keeps its preview and compares the newer committed revision before retry', async t => {

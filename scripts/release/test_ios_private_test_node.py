@@ -26,9 +26,12 @@ class PrivateNodePackagingTests(unittest.TestCase):
         return result.returncode
 
     def test_channel_transitions_in_reused_product(self):
-        for channel in ('dev', 'alpha', 'beta'):
+        for channel in ('dev', 'alpha'):
             self.assertEqual(self.stage(channel), 0)
             self.assertEqual(self.output.read_bytes(), URI)
+        self.assertNotEqual(self.stage('beta'), 0)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(self.stage('beta', '/dev/null'), 0)
         for channel in ('release', 'stable', '', 'unknown'):
             self.output.write_bytes(URI)
             self.assertEqual(self.stage(channel, self.source.with_name('missing')), 0)
@@ -83,7 +86,7 @@ sys.exit(int(os.environ['SIMULATED_EXIT']))
         marker = root / 'called'
         wrapper = SCRIPT.parents[3] / 'scripts/release/ios-private-test-node-archive.sh'
         cases = [
-                ('release', 'release', 0, 2), ('beta', 'beta', 0, 0), ('dev', 'dev', 0, 0),
+                ('release', 'release', 0, 2), ('beta', 'beta', 0, 2), ('dev', 'dev', 0, 0),
                 ('alpha', 'release', 0, 1), ('alpha', 'alpha', 7, 7), ('alpha', 'alpha', 0, 0)]
         cases = [(*case, '', '') for case in cases]
         cases.extend(('alpha', 'alpha', 0, 1, target, value)
@@ -97,7 +100,7 @@ sys.exit(int(os.environ['SIMULATED_EXIT']))
             result = subprocess.run(['bash', str(wrapper), channel], env=env, capture_output=True)
             self.assertEqual(result.returncode, expected, result.stderr)
             self.assertNotIn(URI, result.stdout + result.stderr)
-            if channel == 'release':
+            if channel in ('release', 'beta'):
                 self.assertFalse(marker.exists())
             else:
                 input_path = Path(marker.read_text())

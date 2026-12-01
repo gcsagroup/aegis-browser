@@ -7,6 +7,35 @@ import XCTest
 
 @MainActor
 final class AccessProxyRecoveryCoordinatorTests: XCTestCase {
+    func testLockedBetaPreservesSavedServiceRouteWithoutDirectRecovery() async throws {
+        let suite = "locked-beta-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = "requires-service.invalid"
+        defaults.set([host: "service"], forKey: "browser.websiteAcceleration.siteChoices.v1")
+        for internalBeta in [true, false] {
+            let catalogue = AccessAlphaNodeCatalogue(channel: "beta", profile: "beta", bundleID: "com.gcsa.aegis",
+                data: nil, privateBetaData: internalBeta ? Data() : nil, externalBetaData: internalBeta ? nil : Data(),
+                internalTesting: internalBeta, defaults: defaults)
+            XCTAssertTrue(catalogue.isBetaCatalogue)
+            XCTAssertFalse(catalogue.enablesWebsiteAcceleration)
+            let publisher = AccessThreeXUIWebEntry.makePublisher(
+                for: .init(isSelected: false, configuration: nil), alphaNodes: catalogue) { _, finish in finish() }
+            let coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .beta,
+                privateBetaWebsiteAcceleration: catalogue.isBetaCatalogue, locationPreferences: defaults)
+            let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+            defer { browser.closeWindow() }
+            let tab = try XCTUnwrap(browser.activeTab)
+            let url = try XCTUnwrap(URL(string: "https://" + host + "/"))
+            XCTAssertTrue(coordinator.requiresProxy(tab: tab, url: url))
+            tab.loadFromAddressBar(url)
+            await settle { tab.lastMainFrameFailure?.url == url }
+            XCTAssertEqual(tab.lastMainFrameFailure?.url, url)
+            XCTAssertEqual(coordinator.failureProxyRetry(for: tab), .required)
+            XCTAssertEqual(tab.recoveryLoadCount, 0)
+        }
+    }
+
     func testRejectedReplacementConsumerDoesNotOutliveItsWaiterOrReleaseOldStore() async throws {
         var shutdowns: [String] = []
         let publisher = AccessProxyEntryPublisher(provision: { generation, _ in

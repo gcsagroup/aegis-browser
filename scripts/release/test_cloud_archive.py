@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import zipfile
 
 spec = importlib.util.spec_from_file_location('development_transfer', Path(__file__).with_name('cloud-archive.py'))
@@ -41,6 +41,57 @@ class CloudArchiveTests(unittest.TestCase):
             with patch.object(archive, 'engine', return_value=native), self.assertRaisesRegex(ValueError, 'archive boundary'):
                 archive.create(output, '1.0.2', '16', 'ABCDEFGHIJ', 'beta', {})
         self.assertEqual(events, ['prepare', 'isolate', 'identity', 'probe', 'archive'])
+
+    def test_verification_binds_configuration_before_unlock_and_relocks_after_cancelled_export(self):
+        events = []
+        digest = 'a' * 64
+        @contextmanager
+        def isolated(_output, _evidence, **_options):
+            events.append('isolate')
+            try:
+                yield
+            finally:
+                events.append('restore')
+        def run(*arguments, **_options):
+            if '-version' in arguments:
+                return b'Xcode 27.2'
+            events.append(arguments[:2])
+        evidence = {'style': 'manual', 'configurationSha256': digest}
+        signing = SimpleNamespace(resolve=Mock(return_value=([], evidence)), require_identity=Mock(),
+                                  verify_archive=Mock())
+        @contextmanager
+        def activate(*_arguments, **_options):
+            try:
+                yield Path('/Development.keychain-db')
+            finally:
+                events.append('relock')
+        access = SimpleNamespace(activation=Mock(side_effect=activate), verify=Mock())
+        export = SimpleNamespace(export_ipa=Mock(side_effect=SystemExit(143)))
+        modules = {'development_signing.py': signing, 'development_key_access.py': access,
+                   'verify-signed-ios.py': SimpleNamespace(verified_profile=Mock()),
+                   'ios_development_runtime.py': SimpleNamespace(defer_signals=nullcontext),
+                   'ios-development-verification.py': export}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            native = SimpleNamespace(validate_identity=Mock(), source=Mock(return_value={'sha': 'c' * 40}),
+                                     run=run, stage=Mock(return_value=root / 'work'),
+                                     module=lambda _name, filename: modules[filename],
+                                     isolated_keychain=isolated, key_access_runtime=lambda _env, **_options: native)
+            with patch.object(archive, 'engine', return_value=native), patch.object(archive, 'verify_development'):
+                with self.assertRaisesRegex(ValueError, 'does not match the dispatch'):
+                    archive.create(root / 'mismatched', '1.0.2', '16', 'ABCDEFGHIJ', 'alpha', {},
+                                   verification_configuration='b' * 64, scratch=root)
+                access.activation.assert_not_called()
+                output = root / 'verification'
+                with self.assertRaises(SystemExit) as cancelled:
+                    archive.create(output, '1.0.2', '16', 'ABCDEFGHIJ', 'alpha', {},
+                                   verification_configuration=digest, scratch=root)
+                self.assertEqual(cancelled.exception.code, 143)
+                access.activation.assert_called_once_with(evidence, native, output, require_locked=True,
+                                                        cleanup_context=nullcontext)
+                export.export_ipa.assert_called_once()
+                self.assertFalse((output / 'archive-manifest.json').exists())
+        self.assertEqual(events, ['isolate', ('xcodebuild', '-project'), 'restore', 'relock'])
 
     def test_producer_digest_stays_bound_to_written_bytes_if_the_path_is_replaced_after_close(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -121,7 +121,8 @@ struct AegisApp: App {
         }
         let channel = AccessProductChannel.resolve()
         let alphaAcceleration = alphaNodes.enablesWebsiteAcceleration
-        let betaAcceleration = alphaNodes.isBetaCatalogue && alphaAcceleration
+        // Enforce saved service routes even while a protected catalogue awaits its device grant.
+        let betaAcceleration = alphaNodes.isBetaCatalogue
         let regionalAcceleration = channel == .dev || (channel == .alpha && alphaAcceleration) || betaAcceleration
         let geoSiteCache = regionalAcceleration ? Self.makeGeoSiteCache(isUITest: isTest) : nil
 #if DEBUG && targetEnvironment(simulator)
@@ -139,6 +140,18 @@ struct AegisApp: App {
             geoSiteCache: geoSiteCache,
             geoSiteTransport: refreshGeoSite ? AccessGeoSiteUpdateTransport() : nil,
             geoSiteRemoteSource: refreshGeoSite ? AccessGeoSiteRemoteSource.configured() : nil,
+            networkRegion: geoSiteCache.map { _ in
+#if DEBUG
+                if isTest {
+                    let resolver = AccessNetworkRegionResolver(lookup: {
+                        throw AccessNetworkRegionLookup.Failure.unavailable
+                    }, monitorNetwork: false)
+                    resolver.networkChanged(connected: true)
+                    return resolver
+                }
+#endif
+                return AccessNetworkRegionResolver(lookup: { try await AccessNetworkRegionLookup.resolve(channel: channel) })
+            },
             registry: hostRegistry
         )
         retirementOwner = hostStores

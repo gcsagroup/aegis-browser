@@ -17,6 +17,151 @@ final class AccessGeoSiteCacheTests: XCTestCase {
     private let outside = URL(string: "https://example.net/")!
     private let smartAll = Cache.Selection(mode: .smart, categories: [.debian, .douban, .meituan])
 
+    func testRegionSourceMigrationAndUnknownRegionKeepTheApprovalLedger() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        let legacy = Cache.Selection(mode: .smart, categories: [.douban], region: .outsideMainland,
+                                     automaticScope: .categories)
+        await cache.restore(migrating: legacy)
+        XCTAssertEqual(cache.selection, legacy)
+        XCTAssertEqual(cache.match(douban), .managed)
+
+        var automatic = legacy
+        automatic.regionSource = .automatic
+        try cache.setSelection(automatic)
+        let cold = fixture.cache()
+        await cold.restore()
+        XCTAssertEqual(cold.selection, automatic)
+        XCTAssertEqual(cold.match(douban), .original)
+        let refresh = try XCTUnwrap(cold.updateContext())
+        cold.automaticRegion = .outsideMainland
+        XCTAssertEqual(cold.match(douban), .managed)
+        XCTAssertEqual(cold.updateContext(), refresh)
+        cold.automaticRegion = .mainland
+        XCTAssertEqual(cold.match(douban), .original)
+        XCTAssertEqual(cold.updateContext(), refresh)
+
+        var manual = automatic
+        manual.regionSource = .manual
+        try cold.setSelection(manual)
+        XCTAssertEqual(cold.match(douban), .managed)
+    }
+
+    func testUnknownAutomaticRegionPreservesRuleLedgerHolds() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        let selection = Cache.Selection(mode: .smart, categories: [.douban], automaticScope: .all, regionSource: .automatic)
+        await cache.restore(migrating: selection)
+        XCTAssertFalse(selection.needsManualRegion)
+        var manual = selection
+        manual.regionSource = .manual
+        XCTAssertTrue(manual.needsManualRegion)
+        XCTAssertEqual(cache.match(douban), .original)
+
+        fixture.clock.setWall(Vector.now.addingTimeInterval(-301))
+        let cold = fixture.cache()
+        await cold.restore()
+        XCTAssertEqual(cold.status, .clockRollback)
+        XCTAssertEqual(cold.match(douban), .indeterminate)
+        cold.automaticRegion = .mainland
+        XCTAssertEqual(cold.match(douban), .indeterminate)
+
+        var view = cold.runtimeView()
+        view.overseas.selection = .init(enabled: true, mode: .all)
+        XCTAssertEqual(view.overseasRoute(outside, automaticRegion: nil).match, .indeterminate)
+        XCTAssertEqual(view.overseasRoute(outside, automaticRegion: .outsideMainland).match, .indeterminate)
+        let manualView = Cache.View(status: view.status, selection: manual, groups: view.groups, overseas: view.overseas)
+        XCTAssertEqual(manualView.match(douban), .indeterminate)
+        XCTAssertEqual(manualView.overseasRoute(outside, automaticRegion: nil).match, .indeterminate)
+        view.overseas.selection.enabled = false
+        XCTAssertEqual(view.overseasRoute(outside, automaticRegion: nil).match, .original)
+    }
+
+    func testNetworkRegionCodesRejectAmbiguousMainlandAndConflicts() throws {
+        func parse(_ location: String, consistency: String? = nil) throws -> Cache.Region {
+            let extra = consistency.map { ",\"geo_consistency\":{\"location_country\":\"\($0)\"}" } ?? ""
+            return try AccessNetworkRegionLookup.region(in: Data(
+                "{\"code\":0,\"data\":{\"ok\":true,\"country\":\"CN\",\"location\":\(location)\(extra)}}".utf8
+            ))
+        }
+        XCTAssertEqual(try parse("{\"country_code\":\"CN\",\"normalized_country_code\":\" cn \"}"), .mainland)
+        XCTAssertEqual(try parse("{\"country_code\":\"CN\"}", consistency: "CN"), .mainland)
+        for region in ["HK", "MO", "TW"] {
+            XCTAssertEqual(try parse("{\"country_code\":\"CN\"}", consistency: region), .outsideMainland)
+        }
+        XCTAssertEqual(try parse("{\"country_code\":\" sg \"}"), .outsideMainland)
+        XCTAssertThrowsError(try parse("{\"country_code\":\"CN\"}"))
+        XCTAssertThrowsError(try parse("{\"country_code\":\"XX\"}"))
+        XCTAssertThrowsError(try parse("{\"country_code\":\"ß\"}"))
+        XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"EU\"}"))
+        XCTAssertThrowsError(try parse("{\"country_code\":\"UN\"}"))
+        XCTAssertThrowsError(try parse("null"))
+        XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"CN\"}", consistency: "HK"))
+    }
+
+    func testRegionLookupDiscardsPreviousPathAndStopsInManualMode() async throws {
+        let calls = RegionLookupCalls()
+        var now: TimeInterval = 1
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() },
+                                                   uptime: { now }, monitorNetwork: false)
+        func waitFor(_ condition: () async -> Bool) async throws {
+            for _ in 0..<100 {
+                if await condition() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTFail("Region lookup did not reach its expected state")
+        }
+
+        resolver.networkChanged(connected: true)
+        resolver.setDemand { true }
+        try await waitFor { await calls.count == 1 }
+        resolver.networkChanged(connected: true)
+        try await waitFor { await calls.count == 2 }
+        await calls.finish(1, with: .success(.mainland))
+        try await waitFor { resolver.currentRegion == .mainland }
+        await calls.finish(0, with: .success(.outsideMainland))
+        resolver.setDemand { true }
+        let cachedCount = await calls.count
+        XCTAssertEqual(cachedCount, 2)
+        XCTAssertEqual(resolver.currentRegion, .mainland)
+
+        now += 181
+        XCTAssertNil(resolver.currentRegion)
+        resolver.setDemand { true }
+        try await waitFor { await calls.count == 3 }
+        await calls.finish(2, with: .failure(AccessNetworkRegionLookup.Failure.rateLimited(120)))
+        try await waitFor { resolver.state == .unavailable }
+        resolver.retry()
+        let limitedCount = await calls.count
+        XCTAssertEqual(limitedCount, 3)
+
+        now += 120
+        resolver.setDemand { true }
+        try await waitFor { await calls.count == 4 }
+        resolver.reset()
+        await calls.finish(3, with: .success(.mainland))
+        resolver.networkChanged(connected: true)
+        let manualCount = await calls.count
+        XCTAssertEqual(manualCount, 4)
+        XCTAssertNil(resolver.currentRegion)
+        XCTAssertEqual(resolver.state, .idle)
+    }
+
+    private actor RegionLookupCalls {
+        private var continuations: [CheckedContinuation<Cache.Region, Error>] = []
+        var count: Int { continuations.count }
+
+        func next() async throws -> Cache.Region {
+            try await withCheckedThrowingContinuation { continuations.append($0) }
+        }
+
+        func finish(_ index: Int, with result: Result<Cache.Region, Error>) {
+            continuations[index].resume(with: result)
+        }
+    }
+
     func testLegacyDefaultsWithoutLedgerDoNotAuthorizeNewDebianHost() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
