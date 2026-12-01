@@ -122,7 +122,9 @@ Codacy 正式分析范围为上游 `gcsagroup/aegis-browser` 的 main 及以 mai
 
 ## PR、develop/main 与证据身份
 
-开发 Fork 的 `develop` 与上游 `main` 共用 Draft/Ready 规则：`.github/workflows/quality.yml`、`cpp-unit-tests.yml` 和 `ios-release-validation.yml` 的自动 PR 测试 job 只在 `github.event_name != 'pull_request' || toJSON(github.event.pull_request.draft) == 'false'` 时运行。PR 必须显式带有布尔值 `draft: false`；Draft 或缺失该元数据时跳过测试，不分配测试 runner。三个 workflow 都监听 `opened`、`reopened`、`synchronize`、`ready_for_review`、`converted_to_draft`；转为 Ready 会触发测试，转回 Draft 则通过现有 PR concurrency 取消同一 PR 的旧运行。各 workflow 原有分支、路径过滤、push 和手动入口保持不变：quality 覆盖 develop/main，C++ 保留路径过滤，iOS release validation 接受指向 main 或 develop 的 Ready PR。PR Title Policy 元数据处理和 Codacy 策略独立，分支保护与 required checks 不因 Draft 暂缓而放宽。
+开发 Fork 的 `develop` 与上游 `main` 共用 Draft/Ready 规则：`.github/workflows/quality.yml`、`cpp-unit-tests.yml` 和 `ios-release-validation.yml` 的自动 PR 测试 job 在满足仓库准入后，只在 `github.event_name != 'pull_request' || toJSON(github.event.pull_request.draft) == 'false'` 时运行。PR 必须显式带有布尔值 `draft: false`；Draft 或缺失该元数据时跳过测试，不分配测试 runner。三个 workflow 都监听 `opened`、`reopened`、`synchronize`、`ready_for_review`、`converted_to_draft`；转为 Ready 会触发测试，转回 Draft 则通过现有 PR concurrency 取消同一 PR 的旧运行。Quality 覆盖 develop/main，C++ 保留路径过滤。iOS Release Validation 在上游仓库接受指向 main 或 develop 的 Ready PR。PR Title Policy 元数据处理和 Codacy 策略独立，分支保护与 required checks 不因 Draft 暂缓而放宽。
+
+自动 CD 检查仅在上游 `gcsagroup/aegis-browser` 运行，包括 iOS Release Validation、macOS Delivery 的合同和 Android Delivery Simple 的 push 合同。GitHub Actions 可在 Fork 显示跳过记录。这些作业跳过时不分配 runner。Fork 继续运行适用的 `quality-gate`、`gitleaks`、`platform-gate` 和覆盖率检查。手动验证及交付按各自入口准入。
 
 quality 汇总 job 使用中性 ID `quality-summary`，条件为 `always() && (上述就绪条件)`，因此 Ready PR、push 和手动运行仍会在依赖失败时执行汇总。仅非 PR 或显式 Ready PR 使用 required check 显示名 `quality-gate`；Draft 或元数据缺失时配置备用名 `quality-deferred-draft-or-missing-metadata`。GitHub 可能直接显示跳过 job 的名称表达式；无论如何，跳过记录的检查名都不能等于 `quality-gate`，避免被计作必需检查通过。实际运行的 `quality-gate` 仅在唯一必需执行 job `quality` 明确为 `success` 时成功，结果映射必须恰好包含 `quality`；failure、cancelled、skipped、timeout 或缺失均不得放行。普通开发分支不重复执行 push 全量门。
 
@@ -226,7 +228,7 @@ CI 故障期间暂停自动合并。修复配置走普通 PR；产品回退走�
 
 ## 分阶段 iOS 验证（第一批）
 
-iOS release validation 的 Ready PR 扩展到 develop。Linux 合同先执行，再按目标分支规则决定是否分配 unsigned archive。规则由目标 base 的 Git 对象提取，合并候选必须精确绑定 B/H。首次接入时目标分支尚无路由器，保守执行完整 iOS 路径。最初的轻量名单只允许 `docs/plans/access-build-portability/acceptance.md` 两端模式均为 100644 的内容修改，并运行仓库文档合同。删除、重命名、模式变化及未知路径执行完整 iOS 路径。
+上游 iOS Release Validation 对 Ready PR 和符合分支过滤的 push 运行。Linux 合同先执行，再按目标分支规则决定是否分配 unsigned archive。规则由目标 base 的 Git 对象提取，合并候选必须精确绑定 B/H。首次接入时目标分支尚无路由器，保守执行完整 iOS 路径。最初的轻量名单只允许 `docs/plans/access-build-portability/acceptance.md` 两端模式均为 100644 的内容修改，并运行仓库文档合同。删除、重命名、模式变化及未知路径执行完整 iOS 路径。
 
 合同失败时 archive 不分配 runner。归档及链接验收通过后上传可消费的 unsigned 制品，失败时上传独立诊断 artifact。每个 push SHA 有独立 concurrency 组。现有完整 quality、独立秘密扫描、双 Simulator 报告和真机验收继续按各自条件核验。本批交付 iOS 平台阶段依赖，quality-gate 尚未消费跨 workflow 的 iOS 结果，协调者须逐项核验适用 iOS 状态。
 
@@ -240,7 +242,7 @@ macOS 批次另加入 `docs/plans/macos-access-toolbar-bubble-NOTES.md` 和 `doc
 
 ## 分阶段 macOS 验证（第二批）
 
-macOS delivery 的自动 Ready PR 先在 Linux 校验 Git 身份和文档消费者，再根据可信 base 规则分配合同测试。规则对白名单说明文档的普通内容修改、或只涉及 `apps/ios/` 的变更省去 macOS 专用交付合同。共享接口、CI、自修改路由及未知路径保守运行；混合改动取并集。旧版规则未登记 macOS 时保守运行。Draft 不分配自动合同 runner，同 PR 更新取消旧运行，push 按实际 SHA 分组。
+上游 macOS Delivery 的自动 Ready PR 先在 Linux 校验 Git 身份和文档消费者，再根据可信 base 规则分配合同测试。规则对白名单说明文档的普通内容修改、或只涉及 `apps/ios/` 的变更省去 macOS 专用交付合同。共享接口、CI、自修改路由及未知路径保守运行；混合改动取并集。旧版规则未登记 macOS 时保守运行。Draft 不分配自动合同 runner，同 PR 更新取消旧运行，push 按实际 SHA 分组。
 
 Linux 上的 Access standalone 与 DMG fixture 归为合同证据。手动 macOS 路径继续依次通过 admission、Mac 上的 Access tests、package，只有所需前置项成功才打包。Chromium 编译、GN/GTest、桌面运行、签名和公证分别验收。基础 quality 增加 Linux 可信影响范围门。只有已配置开发 Fork 内同仓 develop PR 的已验证白名单说明文档内容修改走 Linux 文档合同，其余 PR、未知或旧规则、push 和手动事件继续完整 macOS 质量门。quality-gate 在 Linux 运行可信目标分支的汇总器，保留原检查名与 push 的 quality/quality-gate 作业身份。每个 push SHA 独立分组。全仓零 Mac 和 5 分钟有效反馈须在规则合入后的真实文档 Ready PR 实测。
 

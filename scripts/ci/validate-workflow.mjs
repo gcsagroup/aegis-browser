@@ -130,7 +130,7 @@ try {
       const coverageCallCondition = "${{ (inputs.lane == '' || inputs.lane == '" + coverageLane + "') && (" + ready + ') }}';
       const expectedCondition = cloudExercise
         ? "${{ github.event_name == 'workflow_dispatch' && inputs.exercise == 'cloud-poc' && github.repository == 'gcsagroup/aegis-browser' }}"
-        : iosImpact ? '${{ inputs.exercise != \'cloud-poc\' && (' + ready + ') }}'
+        : iosImpact ? "${{ inputs.exercise != 'cloud-poc' && (" + ready + ") && (github.event_name == 'workflow_dispatch' || github.repository == 'gcsagroup/aegis-browser') }}"
           : iosContracts ? '${{ inputs.exercise != \'cloud-poc\' && (' + ready + ') && needs.impact.result == \'success\' && (github.event_name == \'workflow_dispatch\' || (needs.impact.outputs.ios == \'true\' && needs.impact.outputs.integrate == \'true\')) }}'
             : iosArchive ? '${{ inputs.exercise != \'cloud-poc\' && (' + ready + ') && needs.impact.result == \'success\' && needs.contracts.result == \'success\' && (github.event_name == \'workflow_dispatch\' || needs.impact.outputs.deep == \'true\') }}'
               : otherPlatforms ? '${{ (' + ready + ') && needs.quality.result == \'success\' && needs.impact.result == \'success\' && (needs.impact.outputs.android == \'true\' || needs.impact.outputs.windows == \'true\' || needs.impact.outputs.linux == \'true\') && needs.impact.outputs.integrate == \'true\' }}'
@@ -138,7 +138,7 @@ try {
                   : androidCoverage ? androidCoverageCondition
                     : otherCoverage ? id === 'lane-result' ? "${{ always() && inputs.lane != '' }}" : coverageCallCondition
                       : readyCondition;
-      const routesFork = id === 'impact' || id === 'quality-summary' ||
+      const routesFork = (id === 'impact' && !iosImpact) || id === 'quality-summary' ||
         automatic === cppWorkflow || otherCoverage;
       const admitted = routesFork
         ? '${{ (' + expectedCondition.slice(4, -3) + ') && (' + forkCiRoute + ') }}'

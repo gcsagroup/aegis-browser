@@ -622,9 +622,10 @@ test('iOS archive waits for contracts and keeps failed archives out of distribut
 });
 
 
-test('macOS automatic contracts wait for trusted routing and exclude Draft or manual jobs', () => {
+test('macOS automatic contracts wait for trusted upstream routing and exclude Draft or manual jobs', () => {
   const workflow = YAML.parse(readFileSync('.github/workflows/macos-delivery.yml', 'utf8'));
   const {impact, contracts, admission, package: packaging} = workflow.jobs;
+  assert.match(impact.if, /^\$\{\{ github.repository == 'gcsagroup\/aegis-browser' && /u);
   assert.equal(contracts.needs, 'impact');
   assert.match(contracts.if, /needs.impact.outputs.macos == 'true'/u);
   assert.match(contracts.if, /needs.impact.outputs.integrate == 'true'/u);
