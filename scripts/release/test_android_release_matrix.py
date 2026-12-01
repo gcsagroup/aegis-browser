@@ -587,6 +587,7 @@ class DeliveryCommandMatrix(unittest.TestCase):
             alpha = simple('Package', 'Alpha', '0.8.0', '1')
             release_plan = simple('Package', 'Release', '0.8.0', '1')
             commands = []
+            revoked = False
             store = mock.Mock()
             store.read.return_value = None
             job = {'run_id': 41, 'run_attempt': 1, 'head_sha': SHA, 'runner_id': 37}
@@ -621,6 +622,12 @@ class DeliveryCommandMatrix(unittest.TestCase):
                     self.assertFalse(unsigned.is_relative_to(chromium))
                     self.assertEqual(verify_manifest.call_args.args[1], unsigned)
                     signed.write_bytes(unsigned.read_bytes())
+                elif command[0] == 'node':
+                    self.assertEqual(command[-4:], ['--sha', SHA, '--package-phase', 'signing'])
+                    self.assertNotIn('AEGIS_ANDROID_STORE_PASSWORD', kwargs['env'])
+                    self.assertNotIn('AEGIS_ANDROID_KEY_PASSWORD', kwargs['env'])
+                    if revoked:
+                        raise subprocess.CalledProcessError(1, command)
                 else:
                     self.fail(command[0])
                 return mock.Mock(returncode=0)
@@ -718,6 +725,45 @@ class DeliveryCommandMatrix(unittest.TestCase):
                     self.assertEqual(archive.sha256(symbols), release_handoff['sha256']['symbols.zip'])
                 self.assertEqual(sealed['profile'], 'release')
                 self.assertEqual([command[0] for command in commands], ['bash', 'jarsigner', 'bash', 'jarsigner'])
+
+                pinned = {**alpha, 'package_source_sha': SHA}
+                candidate = {'source': {'sha': SHA, 'tree': TREE}, 'version': '0.8.0', 'build': '1',
+                             'profile': 'alpha', 'runId': 43, 'attempt': 1}
+                pinned_root = root / 'pinned'
+                pinned_root.mkdir()
+                get_jobs.return_value = [{**job, 'run_id': 43} for job in jobs]
+                env43 = {'GITHUB_RUN_ID': '43', 'ANDROID_DELIVERY_PLAN': json.dumps(pinned),
+                         'AEGIS_ANDROID_PACKAGE_ADMISSION': json.dumps(candidate)}
+                with (mock.patch.dict('os.environ', env43), mock.patch.object(delivery, 'ROOT', pinned_root)):
+                    with mock.patch.dict('os.environ', {'AEGIS_ANDROID_PACKAGE_ADMISSION': '{}'}):
+                        with self.assertRaisesRegex(ValueError, 'admission does not match'):
+                            delivery.compile_bundle(pinned)
+                    pinned_handoff = delivery.compile_bundle(pinned)
+                    check_main.reset_mock()
+                    with mock.patch.dict('os.environ', {**signing_env, 'AEGIS_ANDROID_STORE_PASSWORD': 'fixture-store',
+                                                      'AEGIS_ANDROID_KEY_PASSWORD': 'fixture-key'}):
+                        revoked = True
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            delivery.sign_and_seal(pinned, pinned_handoff)
+                        self.assertEqual([command[0] for command in commands[-2:]], ['bash', 'node'])
+                        revoked = False
+                        sealed = delivery.sign_and_seal(pinned, pinned_handoff)
+                    check_main.assert_not_called()
+                    store.require_newer_package_build.assert_called_with('0.8.0', '1')
+                    self.assertEqual([command[0] for command in commands[-2:]], ['node', 'jarsigner'])
+                    self.assertEqual(sealed['origin']['sourceSha'], SHA)
+                    self.assertEqual(sealed['origin']['sourceTree'], TREE)
+                    artifact = {'id': 77, 'digest': 'sha256:' + '11' * 32, 'name': 'android-package-43-1'}
+
+                    def create(_kind, _key, payload, *, authorize_create):
+                        authorize_create()
+                        return payload
+
+                    store.create.side_effect = create
+                    recorded = delivery.record_package(sealed, artifact, 11, store, plan=pinned)
+                    self.assertEqual(recorded['package_admission'], candidate)
+                    self.assertEqual(commands[-1][0], 'node')
+                    check_main.assert_not_called()
 
     def test_only_recorded_producer_output_is_retired(self):
         with tempfile.TemporaryDirectory() as temp:
