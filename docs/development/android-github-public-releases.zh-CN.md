@@ -6,6 +6,12 @@
 
 Android 交付与公开发布实现经 fork 分支 PR 进入 `gcsagroup/aegis-browser` 的 `main`。PR 上保持无凭据合同与 Android 矩阵绿：`scripts/release/test_android*.py`、`scripts/ci/tests/android-*.test.mjs`。Play 上传、candidate Draft、公开 GitHub Release 仍只允许上游 `gcsagroup/aegis-browser` / `1348409663` 的当前 `main`。合并并配齐下方门禁之前，不要打开 `AEGIS_ANDROID_RELEASE_ENABLED` 或 `AEGIS_ANDROID_GITHUB_RELEASE_ENABLED`；真实打包、签名与分渠道上传在合并后的上游上执行。
 
+## 固定仅打包候选
+
+管理员在上游 **Android Delivery · Simple → Package** 填写 **Expected source SHA**，使用受保护 `main` 当前提交的完整 SHA。派发源码、准入时的分支 tip 和提交内的 versionName、versionCode 都须匹配。准入记录绑定首次运行、源码树和对应的质量及密钥扫描运行。
+
+准入后，签名及登记可随 `main` 正常快进继续。每次都核对候选仍是受保护 `main` 的祖先、原检查仍通过、原操作者仍为管理员，且准入未超过 96 小时。若候选需撤销，将完整源码 SHA 录入当前 `main` 的 [撤销清单](../../scripts/ci/android-package-revocations.json)。新包的 versionCode 须大于已登记的包，准备上传时仍要核对 Play 侧占用。
+
 ## 操作
 
 在 **Actions → Android Delivery · Bot** 中选择：
@@ -20,7 +26,7 @@ Android 交付与公开发布实现经 fork 分支 PR 进入 `gcsagroup/aegis-br
 
 公开文件只有已签名的 AAB、原生符号 zip、白名单内的公开 `android-manifest.json` 及其 SHA-256。上传证书和签名文件保存在密封包。打包作业先核验 Chromium 和 V8 源码树，再在本次运行的全新输出目录构建 `chrome_public_bundle`。签名前从生成的 base 清单核验应用 ID、versionCode 和不可调试设置。Release 构建启用原生符号，并从同一目录的 `lib.unstripped` 收集库文件。不可变打包记录写入后，由同一打包作业的独立步骤尝试清理本次构建输出。构建失败、记录校验失败或输出归属校验失败时保留输出。清理失败会标记该步骤失败并发出警告，打包作业仍可成功。回执仍要求精确匹配且首次尝试成功的打包作业。
 
-完整模式根据记录中的运行、作业、制品摘要和源码树核对此次获准的 main 提交，在接触 Play 前导入并保留原始压缩包。单独运行 Upload 时，复制成功打包作业中的回执。运行 **distribute** 或 **submit** 时，复制成功上传的回执，流程会核验 Play draft 的不可变结果和该次运行中成功的 store 作业。签名、保留 versionCode 和写入 Play edit 前都会复核当前 main。公开 Release 核验支持分次执行打包与上传。候选 Draft 每次写入资产前复核 tag 和草稿状态，最后下载并计算全部资产的摘要。
+完整模式根据记录中的运行、作业、制品摘要和源码树核对此次获准的 main 提交，在接触 Play 前导入并保留原始压缩包。单独运行 Upload 时，复制成功打包作业中的回执。运行 **distribute** 或 **submit** 时，复制成功上传的回执，流程会核验 Play draft 的不可变结果和该次运行中成功的 store 作业。写入 Play edit 前复核当前 main。公开 Release 核验支持分次执行打包与上传。候选 Draft 每次写入资产前复核 tag 和草稿状态，最后下载并计算全部资产的摘要。
 
 每次新打包都要求应用的 versionCode 尚未被占用。按 versionCode 建立的记录写入 `android-delivery-v2/`，启用前要求原 `android-delivery/` 命名空间为空。如果已有旧记录，先核对这些版本号的保留状态。
 

@@ -91,12 +91,12 @@ async function readPushEvidence(expected, workflow, token, apiFn) {
   return {run, jobs, workflow};
 }
 
-export async function requireGreenQuality(repo, branch, commitSha, token, apiFn = githubApi) {
+export async function readGreenQuality(repo, branch, commitSha, token, apiFn = githubApi) {
   const expected = {repo, branch, sha: commitSha};
   const quality = await readPushEvidence(expected, QUALITY, token, apiFn);
-  if (!quality) return false;
+  if (!quality) return null;
   const scan = await readPushEvidence(expected, SECRET_SCANNING, token, apiFn);
-  if (!scan) return false;
+  if (!scan) return null;
   // Re-read both attempts after collecting both sets of jobs.
   const results = await Promise.all([quality, scan].map(async ({run, jobs, workflow}) => {
     const final = await apiFn(repo, `/actions/runs/${run.id}`, {token});
@@ -104,5 +104,13 @@ export async function requireGreenQuality(repo, branch, commitSha, token, apiFn 
     if (final.run_attempt !== run.run_attempt) return checkState('pending', expected, workflow);
     return checkState(workflowState(final, jobs, expected, workflow), expected, workflow);
   }));
-  return results.every(Boolean);
+  if (!results.every(Boolean)) return null;
+  return {
+    quality: {runId: quality.run.id, attempt: quality.run.run_attempt},
+    secretScanning: {runId: scan.run.id, attempt: scan.run.run_attempt},
+  };
+}
+
+export async function requireGreenQuality(repo, branch, commitSha, token, apiFn = githubApi) {
+  return Boolean(await readGreenQuality(repo, branch, commitSha, token, apiFn));
 }

@@ -163,6 +163,69 @@ test('preflight stays closed until Android release is enabled on current main', 
   assert.equal(semantic.releaseReady, false);
 });
 
+test('a pinned Package continues after a protected main fast-forward', async () => {
+  const {androidReleasePreflight} = await import('../release-preflight.mjs');
+  const tree = 'c'.repeat(40);
+  const successor = 'b'.repeat(40);
+  const environment = {GH_TOKEN: 'fixture', GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
+    GITHUB_SHA: sha, GITHUB_WORKFLOW_SHA: sha, GITHUB_REF: 'refs/heads/main',
+    GITHUB_EVENT_NAME: 'workflow_dispatch', ANDROID_DELIVERY_MODE: 'simple',
+    AEGIS_ANDROID_RELEASE_ENABLED: 'true', RELEASE_DESTINATION: 'artifacts',
+    ANDROID_DELIVERY_PLAN: JSON.stringify({operation: 'package', profile: 'alpha', version: '0.8.0', build: '1',
+      destination: 'artifacts', package_source_sha: sha})};
+  const authorized = {authorized: true, runId: 41, attempt: 1, workflowPath: '.github/workflows/android-delivery.yml',
+    principals: [{id: 9001, login: 'admin'}]};
+  const checks = {quality: {runId: 11, attempt: 1}, secretScanning: {runId: 12, attempt: 1}};
+  let tip = sha;
+  let protectedBranch = true;
+  let descends = true;
+  let revoked = [];
+  let commitTree = tree;
+  const api = async (_repo, path) => {
+    if (path === '') return {id: '1348409663', default_branch: 'main'};
+    if (path === '/git/ref/heads/main') return {object: {sha: tip}};
+    if (path === '/branches/main') return {protected: protectedBranch, commit: {sha: tip}};
+    if (path === '/git/commits/' + sha) return {sha, tree: {sha: commitTree}};
+    if (path.startsWith('/compare/' + sha + '...' + successor + '?')) {
+      return {status: descends ? 'ahead' : 'diverged', base_commit: {sha},
+        merge_base_commit: {sha: descends ? sha : 'd'.repeat(40)}};
+    }
+    if (path === '/contents/scripts/ci/android-package-revocations.json?ref=' + tip) {
+      return {type: 'file', encoding: 'base64', content: Buffer.from(JSON.stringify(revoked)).toString('base64')};
+    }
+    throw new Error('Unexpected API request ' + path);
+  };
+  const options = {environment, api, authorize: async () => authorized, quality: async (...args) => {
+    assert.deepEqual(args.slice(0, 3), [repository, 'main', sha]);
+    return checks;
+  }, now: () => 1_800_000_000_000};
+  const admitted = await androidReleasePreflight(sha, {...options, packagePhase: 'admission'});
+  assert.deepEqual(admitted.candidate.source, {sha, tree});
+  assert.deepEqual(admitted.candidate.checks, checks);
+  const signing = {...options, packagePhase: 'signing', environment: {...environment,
+    AEGIS_ANDROID_PACKAGE_ADMISSION: JSON.stringify(admitted.candidate)}};
+  tip = successor;
+  assert.deepEqual((await androidReleasePreflight(sha, signing)).candidate, admitted.candidate);
+  await assert.rejects(androidReleasePreflight(sha, {...options, packagePhase: 'admission'}), /release line tip/iu);
+  await assert.rejects(androidReleasePreflight(sha, options), /release line tip/iu);
+  await assert.rejects(androidReleasePreflight(sha, {...signing, authorizationContext: 'github-release'}), /only/iu);
+  await assert.rejects(androidReleasePreflight(sha, {...signing, quality: async () => false}), /quality/iu);
+  await assert.rejects(androidReleasePreflight(sha, {...signing, authorize: async () => { throw new Error('Admin access lost'); }}),
+    /Admin access lost/u);
+  await assert.rejects(androidReleasePreflight(sha, {...signing, authorize: async () => ({...authorized, runId: 42})}), /admission/iu);
+  await assert.rejects(androidReleasePreflight(sha, {...signing, now: () => options.now() + 97 * 3600000}), /expired/iu);
+  commitTree = 'e'.repeat(40);
+  await assert.rejects(androidReleasePreflight(sha, signing), /admission/iu);
+  commitTree = tree;
+  revoked = [sha];
+  await assert.rejects(androidReleasePreflight(sha, signing), /revoked/iu);
+  revoked = [];
+  descends = false;
+  await assert.rejects(androidReleasePreflight(sha, signing), /ancestor/iu);
+  protectedBranch = false;
+  await assert.rejects(androidReleasePreflight(sha, signing), /protected/iu);
+});
+
 test('runner selection requires a dedicated host and explicit ARM64 enablement', () => {
   const base = {...process.env, ANDROID_RUNNERS_READY: 'true', AEGIS_ANDROID_RUNNER_ARCH: 'x64',
     AEGIS_ANDROID_EXPERIMENTAL_ARM64: '', AEGIS_ANDROID_RELEASE_RUNNER_NAME: 'android-builder-01'};
