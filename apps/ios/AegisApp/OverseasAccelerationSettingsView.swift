@@ -368,6 +368,10 @@ struct RegionalAccelerationSettingsView: View {
                     Section {
                         Toggle("Debian", isOn: Binding(get: { mainland.contains(.debian) },
                                                       set: { if $0 { mainland.insert(.debian) } else { mainland.remove(.debian) } }))
+                        if hostStores.websiteAccelerationMode == .smart {
+                            NavigationLink("分类范围") { WebsiteCategoriesView(tab: tab, visibleCategories: [.debian]) }
+                                .accessibilityIdentifier("website-acceleration-debian-categories")
+                        }
                     }
                 }
                 Section {

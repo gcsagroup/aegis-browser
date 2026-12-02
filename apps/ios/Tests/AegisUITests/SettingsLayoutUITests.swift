@@ -1444,6 +1444,50 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(app.buttons["access-region-outsideMainland"].isSelected)
     }
 
+    func testLegacyDebianDetailsRemainReachableWithoutExposingOtherDirections() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)",
+                               "-browser.websiteAcceleration.mode", "smart",
+                               "-browser.websiteAcceleration.categories", "(DEBIAN)"]
+        app.launch()
+        defer { app.terminate() }
+
+        let entry = app.buttons["domestic-acceleration-link"]
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+        let automatic = app.buttons["website-acceleration-automatic"]
+        XCTAssertTrue(reveal(automatic, app))
+        XCTAssertTrue(automatic.isSelected)
+        automatic.tap()
+
+        let debianLink = app.buttons["website-acceleration-debian-categories"]
+        func checkDebianDetails() {
+            XCTAssertTrue(reveal(debianLink, app))
+            XCTAssertEqual(app.buttons.matching(identifier: "website-acceleration-debian-categories").count, 1)
+            debianLink.tap()
+            XCTAssertTrue(app.navigationBars["加速分类"].waitForExistence(timeout: 5))
+            let debian = app.buttons["website-acceleration-details-DEBIAN"]
+            XCTAssertTrue(reveal(debian, app))
+            XCTAssertFalse(app.buttons["website-acceleration-details-DOUBAN"].exists)
+            XCTAssertFalse(app.buttons["website-acceleration-details-MEITUAN"].exists)
+            debian.tap()
+            let rules = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "debian.org")).firstMatch
+            XCTAssertTrue(reveal(rules, app))
+            app.navigationBars["加速分类"].buttons.element(boundBy: 0).tap()
+        }
+
+        XCTAssertTrue(app.buttons["regional-set-network-environment"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["regional-mainland-enabled"].exists)
+        checkDebianDetails()
+        openRegionFromAutomatic(app)
+        app.buttons["access-region-source-manual"].tap()
+        app.buttons["access-region-mainland"].tap()
+        app.buttons["access-region-confirm"].tap()
+        XCTAssertTrue(app.switches["regional-overseas-enabled"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["regional-mainland-enabled"].exists)
+        checkDebianDetails()
+    }
+
     func testUnknownNetworkRegionHidesBothDirectionsAndKeepsManualMode() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]

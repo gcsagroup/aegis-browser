@@ -328,6 +328,7 @@ struct WebsiteCategoriesView: View {
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var tab: BrowserTab
+    var visibleCategories: Set<AccessGeoSiteCategory>?
     @State private var approval: Task<Void, Never>?
     @State private var unsavedApproval: AccessGeoSiteCache.Proposal?
 
@@ -335,7 +336,7 @@ struct WebsiteCategoriesView: View {
         Form {
             if browser.activeTab === tab, let categories = hostStores.websiteCategories(for: tab) {
                 Section("分类范围") {
-                    ForEach(AccessGeoSiteCategory.allCases, id: \.self) { category in
+                    ForEach(AccessGeoSiteCategory.allCases.filter { visibleCategories?.contains($0) ?? true }, id: \.self) { category in
                         if category != .debian || categories.selected.contains(.debian) {
                             DisclosureGroup {
                                 scopeDetails(category, categories: categories)
