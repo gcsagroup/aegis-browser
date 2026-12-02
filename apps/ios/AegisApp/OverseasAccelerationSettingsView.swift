@@ -112,6 +112,7 @@ struct AccessRegionSettingsView: View {
     @ObservedObject var tab: BrowserTab
     var initialDraft: AccessRegionDraft?
     var stageChange: ((AccessRegionDraft) -> Void)?
+    var didCommit: ((AccessGeoSiteCache.Selection, AccessGeoSiteCache.Selection) -> Void)?
     @State private var edit: AccessHostStoreCoordinator.RegionEdit?
     @State private var source: AccessGeoSiteCache.RegionSource = .automatic
     @State private var region: AccessGeoSiteCache.Region?
@@ -236,7 +237,8 @@ struct AccessRegionSettingsView: View {
             return
         }
         do {
-            try hostStores.commitRegionEdit(edit, source: source, region: region, for: browser)
+            let committed = try hostStores.commitRegionEdit(edit, source: source, region: region, for: browser)
+            didCommit?(edit.selection, committed)
             saveFailed = false
             dismiss()
         } catch AccessGeoSiteCache.Failure.stale {
@@ -314,7 +316,14 @@ struct RegionalAccelerationSettingsView: View {
         AccessRegionSettingsView(tab: tab, initialDraft: pendingRegion,
                                  stageChange: hasScopeChanges || pendingRegion != nil ? { draft in
             pendingRegion = draft
-        } : nil)
+        } : nil, didCommit: { previous, committed in
+            guard var baseline = baselineWebsite,
+                  baseline.region == previous.region,
+                  baseline.regionSource == previous.regionSource else { return }
+            baseline.region = committed.region
+            baseline.regionSource = committed.regionSource
+            baselineWebsite = baseline
+        })
     }
 
     var body: some View {
@@ -595,22 +604,16 @@ struct RegionalAccelerationSettingsView: View {
     }
 
     private var canReview: Bool {
-        guard let selection = displayedSelection,
-              effectiveRegion != nil || lastEditingRegion != nil,
-              !selection.needsManualRegion else { return false }
-        if !hostStores.automaticSelected && !overseasEnabled && !mainlandEnabled && !mainland.contains(.debian) {
-            return false
+        guard let selection = displayedSelection, !selection.needsManualRegion else { return false }
+        guard effectiveRegion != nil || lastEditingRegion != nil else {
+            return pendingRegion?.source == .automatic
         }
-        return true
+        return hostStores.automaticSelected || overseasEnabled || mainlandEnabled || mainland.contains(.debian)
     }
 
     private var configurationStillCurrent: Bool {
-        guard var current = hostStores.websiteSelection, let baselineWebsite,
+        guard let current = hostStores.websiteSelection, let baselineWebsite,
               hostStores.overseasSettings.selection == baselineOverseas else { return false }
-        if pendingRegion == nil {
-            current.region = baselineWebsite.region
-            current.regionSource = baselineWebsite.regionSource
-        }
         return current == baselineWebsite
     }
 

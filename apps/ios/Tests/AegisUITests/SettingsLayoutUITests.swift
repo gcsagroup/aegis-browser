@@ -1356,6 +1356,94 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(mainland.isSelected)
     }
 
+    func testLegacyUnknownRegionCanApplyAutomaticSourceAndScopeTogether() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)",
+                               "-browser.websiteAcceleration.mode", "manual"]
+        app.launch()
+        defer { app.terminate() }
+
+        let entry = app.buttons["domestic-acceleration-link"]
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+        let automatic = app.buttons["website-acceleration-automatic"]
+        XCTAssertTrue(reveal(automatic, app))
+        automatic.tap()
+        let categories = app.buttons["regional-scope-categories"]
+        XCTAssertTrue(reveal(categories, app))
+        categories.tap()
+        XCTAssertTrue(app.buttons["regional-set-network-environment"].exists)
+        XCTAssertFalse(app.switches["regional-overseas-enabled"].exists)
+        XCTAssertFalse(app.switches["regional-mainland-enabled"].exists)
+
+        openRegionFromAutomatic(app)
+        XCTAssertTrue(app.buttons["access-region-source-manual"].isSelected)
+        app.buttons["access-region-source-automatic"].tap()
+        app.buttons["access-region-confirm"].tap()
+        let review = app.buttons["regional-review-choice"]
+        XCTAssertTrue(reveal(review, app))
+        XCTAssertTrue(review.isEnabled)
+        review.tap()
+        let confirm = app.buttons["regional-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["网站加速"].waitForExistence(timeout: 10))
+        XCTAssertTrue(automatic.isSelected)
+
+        automatic.tap()
+        XCTAssertTrue(categories.waitForExistence(timeout: 5))
+        XCTAssertTrue(categories.isSelected)
+        openRegionFromAutomatic(app)
+        XCTAssertTrue(app.buttons["access-region-source-automatic"].isSelected)
+    }
+
+    func testRegionOnlySaveRebasesLaterCombinedDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+        defer { app.terminate() }
+
+        let entry = app.buttons["domestic-acceleration-link"]
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+        let automatic = app.buttons["website-acceleration-automatic"]
+        XCTAssertTrue(reveal(automatic, app))
+        automatic.tap()
+        openRegionFromAutomatic(app)
+        app.buttons["access-region-source-manual"].tap()
+        app.buttons["access-region-mainland"].tap()
+        app.buttons["access-region-confirm"].tap()
+
+        let categories = app.buttons["regional-scope-categories"]
+        XCTAssertTrue(reveal(categories, app))
+        categories.tap()
+        openRegionFromAutomatic(app)
+        app.buttons["access-region-outsideMainland"].tap()
+        app.buttons["access-region-confirm"].tap()
+        let mainland = app.switches["regional-mainland-enabled"]
+        XCTAssertTrue(reveal(mainland, app))
+        turnOnRegionSwitch(mainland)
+        let douban = app.switches["website-acceleration-category-DOUBAN"]
+        XCTAssertTrue(reveal(douban, app))
+        turnOnRegionSwitch(douban)
+
+        let review = app.buttons["regional-review-choice"]
+        XCTAssertTrue(reveal(review, app))
+        XCTAssertTrue(review.isEnabled)
+        review.tap()
+        let confirm = app.buttons["regional-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["网站加速"].waitForExistence(timeout: 10))
+        automatic.tap()
+        XCTAssertTrue(categories.waitForExistence(timeout: 5))
+        XCTAssertTrue(categories.isSelected)
+        XCTAssertTrue(reveal(mainland, app))
+        XCTAssertEqual(mainland.value as? String, "1")
+        openRegionFromAutomatic(app)
+        XCTAssertTrue(app.buttons["access-region-outsideMainland"].isSelected)
+    }
+
     func testUnknownNetworkRegionHidesBothDirectionsAndKeepsManualMode() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
