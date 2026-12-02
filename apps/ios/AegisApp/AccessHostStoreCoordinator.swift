@@ -735,8 +735,9 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
         regionEdits[edit.id] = nil
     }
 
+    @discardableResult
     func commitRegionEdit(_ edit: RegionEdit, source: AccessGeoSiteCache.RegionSource,
-                          region: AccessGeoSiteCache.Region?, for browser: BrowserSession) throws {
+                          region: AccessGeoSiteCache.Region?, for browser: BrowserSession) throws -> AccessGeoSiteCache.Selection {
         guard validRegionEdit(edit, browser: browser), let cache = geoSiteCache else {
             throw AccessGeoSiteCache.Failure.stale
         }
@@ -749,6 +750,7 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
         if source == .automatic {
             requestCommittedRegionDetection(for: browser)
         }
+        return selection
     }
 
     private func requestCommittedRegionDetection(for browser: BrowserSession) {

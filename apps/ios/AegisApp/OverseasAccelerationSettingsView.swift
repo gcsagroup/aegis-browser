@@ -112,6 +112,7 @@ struct AccessRegionSettingsView: View {
     @ObservedObject var tab: BrowserTab
     var initialDraft: AccessRegionDraft?
     var stageChange: ((AccessRegionDraft) -> Void)?
+    var didCommit: ((AccessGeoSiteCache.Selection, AccessGeoSiteCache.Selection) -> Void)?
     @State private var edit: AccessHostStoreCoordinator.RegionEdit?
     @State private var source: AccessGeoSiteCache.RegionSource = .automatic
     @State private var region: AccessGeoSiteCache.Region?
@@ -236,7 +237,8 @@ struct AccessRegionSettingsView: View {
             return
         }
         do {
-            try hostStores.commitRegionEdit(edit, source: source, region: region, for: browser)
+            let committed = try hostStores.commitRegionEdit(edit, source: source, region: region, for: browser)
+            didCommit?(edit.selection, committed)
             saveFailed = false
             dismiss()
         } catch AccessGeoSiteCache.Failure.stale {
@@ -314,7 +316,14 @@ struct RegionalAccelerationSettingsView: View {
         AccessRegionSettingsView(tab: tab, initialDraft: pendingRegion,
                                  stageChange: hasScopeChanges || pendingRegion != nil ? { draft in
             pendingRegion = draft
-        } : nil)
+        } : nil, didCommit: { previous, committed in
+            guard var baseline = baselineWebsite,
+                  baseline.region == previous.region,
+                  baseline.regionSource == previous.regionSource else { return }
+            baseline.region = committed.region
+            baseline.regionSource = committed.regionSource
+            baselineWebsite = baseline
+        })
     }
 
     var body: some View {
@@ -359,6 +368,10 @@ struct RegionalAccelerationSettingsView: View {
                     Section {
                         Toggle("Debian", isOn: Binding(get: { mainland.contains(.debian) },
                                                       set: { if $0 { mainland.insert(.debian) } else { mainland.remove(.debian) } }))
+                        if hostStores.websiteAccelerationMode == .smart {
+                            NavigationLink("分类范围") { WebsiteCategoriesView(tab: tab, visibleCategories: [.debian]) }
+                                .accessibilityIdentifier("website-acceleration-debian-categories")
+                        }
                     }
                 }
                 Section {
@@ -574,7 +587,7 @@ struct RegionalAccelerationSettingsView: View {
             ?? (state.hasSavedSelection ? state.selection.mode : (selection.mode == .smart ? .categories : .all))
         overseasEnabled = state.hasSavedSelection && state.selection.enabled
         overseas = state.hasSavedSelection ? Set(state.selection.categories) : []
-        mainlandEnabled = mainlandWasEnabled(selection)
+        mainlandEnabled = Self.mainlandWasEnabled(selection)
         if selection.automaticScope == nil && selection.mode == .manual && selection.categories == [.debian] {
             mainland = []
         } else {
@@ -587,7 +600,7 @@ struct RegionalAccelerationSettingsView: View {
         initialMainland = mainland
     }
 
-    private func mainlandWasEnabled(_ selection: AccessGeoSiteCache.Selection) -> Bool {
+    private static func mainlandWasEnabled(_ selection: AccessGeoSiteCache.Selection) -> Bool {
         if let enabled = selection.mainlandEnabled { return enabled }
         if selection.automaticScope != nil { return selection.mode == .smart }
         return selection.mode == .smart
@@ -595,22 +608,16 @@ struct RegionalAccelerationSettingsView: View {
     }
 
     private var canReview: Bool {
-        guard let selection = displayedSelection,
-              effectiveRegion != nil || lastEditingRegion != nil,
-              !selection.needsManualRegion else { return false }
-        if !hostStores.automaticSelected && !overseasEnabled && !mainlandEnabled && !mainland.contains(.debian) {
-            return false
+        guard let selection = displayedSelection, !selection.needsManualRegion else { return false }
+        guard effectiveRegion != nil || lastEditingRegion != nil else {
+            return pendingRegion?.source == .automatic
         }
-        return true
+        return hostStores.automaticSelected || overseasEnabled || mainlandEnabled || mainland.contains(.debian)
     }
 
     private var configurationStillCurrent: Bool {
-        guard var current = hostStores.websiteSelection, let baselineWebsite,
+        guard let current = hostStores.websiteSelection, let baselineWebsite,
               hostStores.overseasSettings.selection == baselineOverseas else { return false }
-        if pendingRegion == nil {
-            current.region = baselineWebsite.region
-            current.regionSource = baselineWebsite.regionSource
-        }
         return current == baselineWebsite
     }
 
@@ -630,7 +637,8 @@ struct RegionalAccelerationSettingsView: View {
             message = "设置已更改，请重新查看。"
             return
         }
-        let regionAtReview = effectiveRegion ?? lastEditingRegion
+        let currentRegionAtReview = effectiveRegion
+        let regionAtReview = currentRegionAtReview ?? lastEditingRegion
         let regionStateAtReview = displayedRegionState
         let previousRegionStateAtReview = hostStores.networkRegionState
         let savedOverseas = hostStores.overseasSettings
@@ -647,7 +655,7 @@ struct RegionalAccelerationSettingsView: View {
             defer { operation = nil }
             do {
                 let result = try await hostStores.regionalConfirmation(website, overseas: choice, for: browser,
-                                                                       reviewOverseasExpansion: effectiveRegion == .mainland)
+                                                                       reviewOverseasExpansion: currentRegionAtReview == .mainland)
                 try Task.checkCancellation()
                 guard hostStores.websiteSelection == selection, scope == choice.mode, overseasEnabled == choice.enabled,
                       overseas == Set(choice.categories), mainland == website.categories, mainlandEnabled == website.mainlandEnabled
@@ -712,7 +720,7 @@ struct RegionalAccelerationSettingsView: View {
                     }
                     LabeledContent("加速范围") { Text(confirmation.overseas.mode == .all ? "全量" : "按分类") }
                 }
-                if reviewedRegion == .mainland || overseasChanged(confirmation) || sharedScopeChanged {
+                if reviewedRegion == .mainland || overseasChanged(confirmation) || sharedScopeChanged || confirmation.offer != nil {
                     overseasConfirmation(confirmation)
                 }
                 if reviewedRegion == .outsideMainland || mainlandChanged(confirmation) || sharedScopeChanged {
@@ -761,14 +769,21 @@ struct RegionalAccelerationSettingsView: View {
 
     private func mainlandChanged(_ confirmation: AccessHostStoreCoordinator.RegionalConfirmation) -> Bool {
         guard let previousWebsite else { return false }
+        return Self.mainlandChanged(from: previousWebsite, to: confirmation.website)
+    }
+
+    static func mainlandChanged(from previousWebsite: AccessGeoSiteCache.Selection,
+                                to website: AccessGeoSiteCache.Selection) -> Bool {
         let wasEnabled = mainlandWasEnabled(previousWebsite)
         let oldCategories = previousWebsite.categories.intersection(AccessGeoSiteCache.Selection.mainlandCategories)
-        let newCategories = confirmation.website.categories.intersection(AccessGeoSiteCache.Selection.mainlandCategories)
-        return wasEnabled != (confirmation.website.mainlandEnabled == true) || oldCategories != newCategories
+        let newCategories = website.categories.intersection(AccessGeoSiteCache.Selection.mainlandCategories)
+        return wasEnabled != mainlandWasEnabled(website) || oldCategories != newCategories
+            || previousWebsite.selectedMainlandCategories != website.selectedMainlandCategories
     }
 
     private func overseasConfirmation(_ confirmation: AccessHostStoreCoordinator.RegionalConfirmation) -> some View {
         Section("大陆以外网站") {
+            let offeredSelection = confirmation.offer?.selection ?? confirmation.overseas
             if (sharedScopeChanged || overseasChanged(confirmation)), let previousOverseas {
                 Text("变更前")
                 if previousOverseas.enabled {
@@ -781,25 +796,25 @@ struct RegionalAccelerationSettingsView: View {
                 } else { Text("未启用") }
                 Text("变更后")
             }
-            if confirmation.overseas.enabled {
-                Text(confirmation.overseas.mode == .all ? "全量" : "按分类")
-                if let version = confirmation.overseasVersion {
+            if offeredSelection.enabled {
+                Text(offeredSelection.mode == .all ? "全量" : "按分类")
+                if let version = confirmation.offer?.release ?? confirmation.overseasVersion {
                     LabeledContent("版本", value: version)
                 } else {
                     Text("暂不可用")
                 }
-                if confirmation.overseas.mode == .categories {
-                    if confirmation.overseas.categories.isEmpty { Text("未选择") }
-                    ForEach(confirmation.overseas.categories, id: \.self) { Text($0.localizedTitle) }
-                }
-                if let offer = confirmation.offer {
-                    NavigationLink("分类范围") {
-                        OverseasScopeDetails(version: offer.release, policy: offer.policy, bundled: offer.bundled,
-                                             addedRules: offer.newRules, removedExclusions: offer.removedExclusions)
-                            .localizedNavigationTitle("分类范围")
-                    }
+                if offeredSelection.mode == .categories {
+                    if offeredSelection.categories.isEmpty { Text("未选择") }
+                    ForEach(offeredSelection.categories, id: \.self) { Text($0.localizedTitle) }
                 }
             } else { Text("未启用") }
+            if let offer = confirmation.offer {
+                NavigationLink("分类范围") {
+                    OverseasScopeDetails(version: offer.release, policy: offer.policy, bundled: offer.bundled,
+                                         addedRules: offer.newRules, removedExclusions: offer.removedExclusions)
+                        .localizedNavigationTitle("分类范围")
+                }
+            }
         }
     }
 
@@ -807,7 +822,7 @@ struct RegionalAccelerationSettingsView: View {
         Section("中国大陆网站") {
             if (sharedScopeChanged || mainlandChanged(confirmation)), let previousWebsite {
                 Text("变更前")
-                if mainlandWasEnabled(previousWebsite) {
+                if Self.mainlandWasEnabled(previousWebsite) {
                     Text(previousWebsite.automaticScope == .all ? "全量" : "按分类")
                     if previousWebsite.selectedMainlandCategories.isEmpty { Text("未选择") }
                     ForEach(AccessGeoSiteCategory.allCases.filter { previousWebsite.selectedMainlandCategories.contains($0) }, id: \.self) { category in
