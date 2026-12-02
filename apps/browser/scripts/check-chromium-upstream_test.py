@@ -101,6 +101,47 @@ class UpstreamTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             upstream.announcements({"feed": {"entry": []}})
 
+    def test_pending_disclosure_survives_missing_feed_then_resolves_from_linked_desktop_post(self):
+        desktop_url = "https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop.html"
+        android_url = "https://chromereleases.googleblog.com/2026/12/chrome-for-android-update.html"
+        desktop = entry("Stable Channel Update for Desktop",
+                        "Chrome 158.0.8127.107/.108. Security changes will be updated shortly.")
+        desktop["link"][0]["href"] = desktop_url
+        android = entry("Chrome for Android Update", f'Chrome 158.0.8127.107. Android releases contain the same '
+                        f'security fixes as their corresponding <a href="{desktop_url}">Desktop releases</a> '
+                        '(Windows and Mac 158.0.8127.108) unless otherwise noted.')
+        android["link"][0]["href"] = android_url
+
+        def observe(out, entries):
+            posts = upstream.announcements({"feed": {"entry": entries}}) if entries else []
+            report = {"errors": [], "local": {}, "unresolvedExploited": [], "securityUpdates": [],
+                      "candidates": {p: {"version": "158.0.8127.107" if p == "Android" else "158.0.8127.108"}
+                                     for p in upstream.PLATFORMS}}
+            upstream.reconcile_security_state(report, out, posts)
+            upstream.atomic_json(out / "latest.json", report)
+            return report
+
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            first = observe(out, [android, desktop])
+            for candidate in first["candidates"].values():
+                self.assertEqual(candidate["advisory"]["disclosure"], "pending")
+                self.assertIsNone(candidate["advisory"]["reportedExploited"])
+            self.assertEqual(first["candidates"]["Android"]["advisory"]["url"], android_url)
+            self.assertEqual(observe(out, [])["pendingSecurityDisclosures"], first["pendingSecurityDisclosures"])
+            desktop["content"]["$t"] = ("Chrome 158.0.8127.107/.108. Security Fixes. "
+                                        "An exploit for CVE-2026-12345 exists in the wild.")
+            updated = observe(out, [android, desktop])
+            self.assertEqual(updated["pendingSecurityDisclosures"], [])
+            for candidate in updated["candidates"].values():
+                self.assertEqual(candidate["advisory"]["disclosure"], "published")
+                self.assertEqual(candidate["advisory"]["reportedCves"], ["CVE-2026-12345"])
+                self.assertEqual(candidate["advisory"]["reportedExploited"], ["CVE-2026-12345"])
+            android["content"]["$t"] = android["content"]["$t"].replace(desktop_url, desktop_url.replace("/12/", "/11/"))
+            unlinked = observe(out, [android, desktop])["candidates"]["Android"]["advisory"]
+            self.assertEqual(unlinked["disclosure"], "unspecified")
+            self.assertIsNone(unlinked["reportedCves"])
+
     def test_lock_is_nonblocking_and_exclusive(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'lock'
