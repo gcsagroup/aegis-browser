@@ -740,6 +740,8 @@ final class AccessGeoSiteCache {
         try saveSelection(selection, overseas: current.ledger.overseasSelection)
     }
 
+    var selectionOwner: UUID? { current?.ledger.owner }
+
     func saveRegionalSelection(_ selection: Selection, overseas: AccessOverseasSelection,
                                expectedRevision: UInt64) throws {
         guard let current, revision == expectedRevision, !writing, selection.isValid, selection.mode == .smart,

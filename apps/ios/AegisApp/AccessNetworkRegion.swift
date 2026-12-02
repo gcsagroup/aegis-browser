@@ -129,6 +129,17 @@ final class AccessNetworkRegionResolver {
     private var expires: TimeInterval = 0
     private var request: UUID?
     private var task: Task<Void, Never>?
+    private var previewRequest: UUID?
+    private var previewOwnsTask = false
+    private struct Preview {
+        let eligible: () -> Bool
+        let changed: (State) -> Void
+    }
+    private var previews: [UUID: Preview] = [:]
+    private var pendingPreviewIDs: Set<UUID> = []
+    private var hasEligiblePreview: Bool {
+        pendingPreviewIDs.contains { previews[$0]?.eligible() == true }
+    }
     private var expiryTask: Task<Void, Never>?
     private(set) var appliedRegion: AccessGeoSiteCache.Region?
     private(set) var state: State = .idle
@@ -170,6 +181,7 @@ final class AccessNetworkRegionResolver {
 
     func networkChanged(connected: Bool) {
         self.connected = connected
+        cancelPreview()
         cancel()
         invalidateExpiry()
         nextAttempt = 0
@@ -180,7 +192,7 @@ final class AccessNetworkRegionResolver {
 
     func setDemand(startIfNeeded: Bool = true, _ needed: @escaping () -> Bool) {
         demand = needed
-        if !demand(), task != nil {
+        if !demand(), task != nil, !(request == previewRequest && hasEligiblePreview) {
             cancel()
             publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle)
         } else if startIfNeeded { start() }
@@ -188,13 +200,96 @@ final class AccessNetworkRegionResolver {
 
     func reset() {
         demand = { false }
-        cancel()
+        if !(request == previewRequest && hasEligiblePreview) { cancel() }
         invalidateExpiry()
         nextAttempt = 0
         publish(nil, state: .idle)
     }
 
     func retry() { start(force: true) }
+
+    func preview(id: UUID = UUID(), eligible: @escaping () -> Bool, changed: @escaping (State) -> Void) {
+        guard eligible() else { changed(.unavailable); return }
+        if pendingPreviewIDs.contains(id), task != nil, previewRequest == request { return }
+        previews[id] = Preview(eligible: eligible, changed: changed)
+        if let request, task != nil {
+            if previewRequest != request { previewOwnsTask = false }
+            previewRequest = request
+            pendingPreviewIDs.insert(id)
+            changed(.checking)
+            return
+        }
+        guard connected, uptime() >= rateLimit else { changed(.unavailable); return }
+        pendingPreviewIDs.insert(id)
+        let requestID = UUID()
+        previewRequest = requestID
+        previewOwnsTask = true
+        request = requestID
+        let lookup = self.lookup
+        task = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            guard self?.hasEligiblePreview == true else { self?.validatePreview(); return }
+            let result: Result<AccessGeoSiteCache.Region, Error>
+            do { result = .success(try await lookup()) }
+            catch { result = .failure(error) }
+            guard !Task.isCancelled else { return }
+            self?.completePreview(result, request: requestID)
+        }
+        changed(.checking)
+    }
+
+    func cancelPreview(id: UUID) {
+        guard let preview = previews.removeValue(forKey: id) else { return }
+        pendingPreviewIDs.remove(id)
+        preview.changed(.idle)
+        if pendingPreviewIDs.isEmpty {
+            let wasRunning = request == previewRequest && (previewOwnsTask || !demand())
+            previewRequest = nil
+            previewOwnsTask = false
+            if wasRunning { cancel() }
+        }
+    }
+
+    func cancelPreview() {
+        let old = Array(previews.values)
+        previews.removeAll()
+        pendingPreviewIDs.removeAll()
+        let wasRunning = request == previewRequest && (previewOwnsTask || !demand())
+        previewRequest = nil
+        previewOwnsTask = false
+        if wasRunning { cancel() }
+        for preview in old { preview.changed(.idle) }
+    }
+
+    func validatePreview() {
+        for (id, preview) in previews where !preview.eligible() { cancelPreview(id: id) }
+    }
+
+    private func completePreview(_ result: Result<AccessGeoSiteCache.Region, Error>, request id: UUID) {
+        guard previewRequest == id, request == id else { return }
+        task = nil
+        request = nil
+        publishPreview(result)
+        start()
+    }
+
+    private func publishPreview(_ result: Result<AccessGeoSiteCache.Region, Error>) {
+        if case .failure(let error) = result,
+           case AccessNetworkRegionLookup.Failure.rateLimited(let delay) = error {
+            rateLimit = uptime() + max(30, delay ?? 30)
+        }
+        validatePreview()
+        for id in pendingPreviewIDs {
+            guard let preview = previews[id] else { continue }
+            switch result {
+            case .success(let region): preview.changed(.resolved(region))
+            case .failure:
+                nextAttempt = uptime() + 30
+                preview.changed(.unavailable)
+            }
+        }
+        pendingPreviewIDs.removeAll()
+    }
 
     private func start(force: Bool = false) {
         guard task == nil, demand() else { return }
@@ -207,7 +302,7 @@ final class AccessNetworkRegionResolver {
         let lookup = self.lookup
         task = Task { [weak self] in
             guard !Task.isCancelled else { return }
-            guard self?.demand() == true else {
+            guard self?.demand() == true || self?.hasEligiblePreview == true else {
                 self?.complete(.failure(AccessNetworkRegionLookup.Failure.unavailable), request: id)
                 return
             }
@@ -224,6 +319,7 @@ final class AccessNetworkRegionResolver {
         guard request == id else { return }
         task = nil
         request = nil
+        if previewRequest == id { publishPreview(result) }
         guard demand() else {
             publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle)
             return
