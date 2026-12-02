@@ -633,7 +633,8 @@ struct RegionalAccelerationSettingsView: View {
             message = "设置已更改，请重新查看。"
             return
         }
-        let regionAtReview = effectiveRegion ?? lastEditingRegion
+        let currentRegionAtReview = effectiveRegion
+        let regionAtReview = currentRegionAtReview ?? lastEditingRegion
         let regionStateAtReview = displayedRegionState
         let previousRegionStateAtReview = hostStores.networkRegionState
         let savedOverseas = hostStores.overseasSettings
@@ -650,7 +651,7 @@ struct RegionalAccelerationSettingsView: View {
             defer { operation = nil }
             do {
                 let result = try await hostStores.regionalConfirmation(website, overseas: choice, for: browser,
-                                                                       reviewOverseasExpansion: effectiveRegion == .mainland)
+                                                                       reviewOverseasExpansion: currentRegionAtReview == .mainland)
                 try Task.checkCancellation()
                 guard hostStores.websiteSelection == selection, scope == choice.mode, overseasEnabled == choice.enabled,
                       overseas == Set(choice.categories), mainland == website.categories, mainlandEnabled == website.mainlandEnabled
@@ -715,7 +716,7 @@ struct RegionalAccelerationSettingsView: View {
                     }
                     LabeledContent("加速范围") { Text(confirmation.overseas.mode == .all ? "全量" : "按分类") }
                 }
-                if reviewedRegion == .mainland || overseasChanged(confirmation) || sharedScopeChanged {
+                if reviewedRegion == .mainland || overseasChanged(confirmation) || sharedScopeChanged || confirmation.offer != nil {
                     overseasConfirmation(confirmation)
                 }
                 if reviewedRegion == .outsideMainland || mainlandChanged(confirmation) || sharedScopeChanged {
@@ -772,6 +773,7 @@ struct RegionalAccelerationSettingsView: View {
 
     private func overseasConfirmation(_ confirmation: AccessHostStoreCoordinator.RegionalConfirmation) -> some View {
         Section("大陆以外网站") {
+            let offeredSelection = confirmation.offer?.selection ?? confirmation.overseas
             if (sharedScopeChanged || overseasChanged(confirmation)), let previousOverseas {
                 Text("变更前")
                 if previousOverseas.enabled {
@@ -784,25 +786,25 @@ struct RegionalAccelerationSettingsView: View {
                 } else { Text("未启用") }
                 Text("变更后")
             }
-            if confirmation.overseas.enabled {
-                Text(confirmation.overseas.mode == .all ? "全量" : "按分类")
-                if let version = confirmation.overseasVersion {
+            if offeredSelection.enabled {
+                Text(offeredSelection.mode == .all ? "全量" : "按分类")
+                if let version = confirmation.offer?.release ?? confirmation.overseasVersion {
                     LabeledContent("版本", value: version)
                 } else {
                     Text("暂不可用")
                 }
-                if confirmation.overseas.mode == .categories {
-                    if confirmation.overseas.categories.isEmpty { Text("未选择") }
-                    ForEach(confirmation.overseas.categories, id: \.self) { Text($0.localizedTitle) }
-                }
-                if let offer = confirmation.offer {
-                    NavigationLink("分类范围") {
-                        OverseasScopeDetails(version: offer.release, policy: offer.policy, bundled: offer.bundled,
-                                             addedRules: offer.newRules, removedExclusions: offer.removedExclusions)
-                            .localizedNavigationTitle("分类范围")
-                    }
+                if offeredSelection.mode == .categories {
+                    if offeredSelection.categories.isEmpty { Text("未选择") }
+                    ForEach(offeredSelection.categories, id: \.self) { Text($0.localizedTitle) }
                 }
             } else { Text("未启用") }
+            if let offer = confirmation.offer {
+                NavigationLink("分类范围") {
+                    OverseasScopeDetails(version: offer.release, policy: offer.policy, bundled: offer.bundled,
+                                         addedRules: offer.newRules, removedExclusions: offer.removedExclusions)
+                        .localizedNavigationTitle("分类范围")
+                }
+            }
         }
     }
 
