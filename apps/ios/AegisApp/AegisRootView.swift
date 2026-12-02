@@ -4,11 +4,55 @@ import Combine
 import SwiftUI
 import UIKit
 
+private struct RegionChangeNoticeKey: EnvironmentKey {
+    static var defaultValue: AccessHostStoreCoordinator.RegionChangeNotice? { nil }
+}
+
+private struct RegionNoticeConfirmationPresentedKey: EnvironmentKey {
+    static var defaultValue: Binding<Bool> { .constant(false) }
+}
+
+extension EnvironmentValues {
+    var regionChangeNotice: AccessHostStoreCoordinator.RegionChangeNotice? {
+        get { self[RegionChangeNoticeKey.self] }
+        set { self[RegionChangeNoticeKey.self] = newValue }
+    }
+
+    var regionNoticeConfirmationPresented: Binding<Bool> {
+        get { self[RegionNoticeConfirmationPresentedKey.self] }
+        set { self[RegionNoticeConfirmationPresentedKey.self] = newValue }
+    }
+}
+
+struct RegionChangeNoticeOverlay: ViewModifier {
+    @Environment(\.regionChangeNotice) private var notice
+    var isVisible = true
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if isVisible, let notice {
+                Text(notice.region == .mainland
+                     ? "网络环境已切换至中国大陆，大陆以外网站规则现已适用。"
+                     : "网络环境已切换至中国大陆以外，中国大陆网站规则现已适用。")
+                    .font(.subheadline)
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    .padding()
+                    .accessibilityIdentifier("access-region-change-notice")
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
 struct AegisRootView: View {
     @EnvironmentObject private var browser: BrowserSession
+    @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @EnvironmentObject private var accountSession: AccessAccountSession
     @Environment(\.scenePhase) private var scenePhase
     @State private var address = ""
+    @State private var regionNotice: AccessHostStoreCoordinator.RegionChangeNotice?
+    @State private var regionNoticeConfirmationPresented = false
     @StateObject private var presentation = BrowserPresentationCoordinator()
     @StateObject private var closeCommand = BrowserWindowCloseCommand()
     @StateObject private var inputs = BrowserInputOwner()
@@ -46,18 +90,38 @@ struct AegisRootView: View {
             }
         }
         .background(Color(uiColor: .systemGroupedBackground))
+        .modifier(RegionChangeNoticeOverlay(isVisible: presented == nil || presented?.route.isAlert == true))
+        .onChange(of: hostStores.regionChangeNotice?.id) { _, _ in
+            guard let notice = hostStores.regionChangeNotice,
+                  notice.window == browser.standardProfileID, scenePhase == .active,
+                  !browser.profile.isPrivate else { return }
+            regionNotice = notice
+            let announcement = notice.region == .mainland
+                ? String(localized: "网络环境已切换至中国大陆，大陆以外网站规则现已适用。")
+                : String(localized: "网络环境已切换至中国大陆以外，中国大陆网站规则现已适用。")
+            AccessibilityNotification.Announcement(announcement).post()
+        }
+        .task(id: regionNotice?.id) {
+            guard regionNotice != nil else { return }
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            regionNotice = nil
+        }
         .background(BrowserWindowCloseAttachment(browser: browser, presentation: presentation, owner: closeCommand)
             .frame(width: 0, height: 0))
         .sheet(item: Binding(
             get: { presentation.isDismissing || presented?.route.isAlert == true ? nil : presented },
             set: { if $0 == nil, let presented { presentation.dismiss(presented.id) } }
         ), onDismiss: {
+            regionNoticeConfirmationPresented = false
             if let presented {
                 if case let .downloads(_, access) = presented.route { browser.releasePresentedAccessDownload(access) }
                 presentation.didDismiss(presented.id)
             }
         }) { request in
-            presentationContent(request.route).onAppear { presentation.didPresent(request.id) }
+            presentationContent(request.route)
+                .modifier(RegionChangeNoticeOverlay(isVisible: !regionNoticeConfirmationPresented))
+                .onAppear { presentation.didPresent(request.id) }
         }
 #if DEBUG
         .task {
@@ -87,6 +151,7 @@ struct AegisRootView: View {
         }
         .onChange(of: browser.profile) { _, _ in
             updateAddress()
+            if browser.profile.isPrivate { regionNotice = nil }
         }
         .onOpenURL { input in
             inputs.accept(input, browser: browser, presentation: presentation)
@@ -112,12 +177,15 @@ struct AegisRootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else {
+                regionNotice = nil
                 browser.persistSession()
                 presentation.invalidate { $0.isDocumentBound }
                 return
             }
             consumeSharedURLIfPresent()
         }
+        .environment(\.regionChangeNotice, regionNotice)
+        .environment(\.regionNoticeConfirmationPresented, $regionNoticeConfirmationPresented)
     }
 
     private func makeAlert(_ request: BrowserPresentationCoordinator.Request, finished: @escaping @MainActor () -> Void) -> UIAlertController {

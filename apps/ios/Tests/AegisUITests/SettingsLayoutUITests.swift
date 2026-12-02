@@ -216,14 +216,18 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(reveal(automatic, app))
         automatic.tap()
         openRegionFromAutomatic(app)
+        app.buttons["access-region-source-manual"].tap()
         let outside = app.buttons["access-region-outsideMainland"]
         XCTAssertTrue(reveal(outside, app))
         assertInsideWindow(outside, app)
         outside.tap()
-        app.navigationBars["Current browsing region"].buttons.element(boundBy: 0).tap()
+        let confirmRegion = app.buttons["access-region-confirm"]
+        let cancelRegion = app.buttons["access-region-cancel"]
+        assertInsideWindow(confirmRegion, app)
+        assertInsideWindow(cancelRegion, app)
+        confirmRegion.tap()
         let overseas = app.switches["regional-overseas-enabled"]
-        XCTAssertTrue(reveal(overseas, app))
-        assertInsideWindow(overseas, app)
+        XCTAssertFalse(overseas.exists)
         let mainland = app.switches["regional-mainland-enabled"]
         XCTAssertTrue(reveal(mainland, app))
         assertInsideWindow(mainland, app)
@@ -283,44 +287,43 @@ final class SettingsLayoutUITests: XCTestCase {
         let regionEntry = app.buttons["access-region-link"]
         XCTAssertTrue(reveal(regionEntry, app))
         regionEntry.tap()
+        app.buttons["access-region-source-manual"].tap()
         let outside = app.buttons["access-region-outsideMainland"]
         XCTAssertTrue(reveal(outside, app))
         outside.tap()
         XCTAssertTrue(outside.isSelected)
-        app.navigationBars["当前上网地区"].buttons.element(boundBy: 0).tap()
+        app.buttons["access-region-confirm"].tap()
 
         openAutomatic()
         openRegionFromAutomatic(app)
         XCTAssertTrue(reveal(outside, app))
         XCTAssertTrue(outside.isSelected)
-        app.navigationBars["当前上网地区"].buttons.element(boundBy: 0).tap()
+        app.buttons["access-region-cancel"].tap()
         let full = app.buttons["regional-scope-all"]
         XCTAssertTrue(reveal(full, app))
         XCTAssertTrue(full.isSelected)
         let overseas = app.switches["regional-overseas-enabled"]
         let mainland = app.switches["regional-mainland-enabled"]
-        XCTAssertTrue(overseas.exists)
+        XCTAssertFalse(overseas.exists)
         XCTAssertTrue(mainland.exists)
-        XCTAssertLessThan(overseas.frame.minY, mainland.frame.minY)
-        XCTAssertEqual(overseas.value as? String, "1")
-        XCTAssertEqual(mainland.value as? String, "1")
+        XCTAssertEqual(mainland.value as? String, "0")
+        turnOnRegionSwitch(mainland)
         let categories = app.buttons["regional-scope-categories"]
         XCTAssertTrue(reveal(categories, app))
         categories.tap()
         XCTAssertTrue(categories.isSelected)
 
-        let ai = app.switches["overseas-category-AI"]
         let douban = app.switches["website-acceleration-category-DOUBAN"]
-        XCTAssertTrue(reveal(ai, app))
-        XCTAssertEqual(ai.value as? String, "1")
+        XCTAssertFalse(app.switches["overseas-category-AI"].exists)
         XCTAssertTrue(reveal(douban, app))
-        XCTAssertEqual(douban.value as? String, "1")
-        douban.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(douban.value as? String, "0")
+        turnOnRegionSwitch(douban)
         let meituan = app.switches["website-acceleration-category-MEITUAN"]
         XCTAssertTrue(reveal(meituan, app))
-        meituan.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(meituan.value as? String, "0")
         let review = app.buttons["regional-review-choice"]
         XCTAssertTrue(reveal(review, app))
+        XCTAssertTrue(review.isEnabled)
         review.tap()
         let confirm = app.buttons["regional-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
@@ -334,14 +337,96 @@ final class SettingsLayoutUITests: XCTestCase {
         openRegionFromAutomatic(app)
         XCTAssertTrue(reveal(outside, app))
         XCTAssertTrue(outside.isSelected)
-        app.navigationBars["当前上网地区"].buttons.element(boundBy: 0).tap()
+        app.buttons["access-region-cancel"].tap()
         XCTAssertTrue(reveal(douban, app))
-        XCTAssertEqual(douban.value as? String, "0")
+        XCTAssertEqual(douban.value as? String, "1")
         XCTAssertTrue(reveal(meituan, app))
         XCTAssertEqual(meituan.value as? String, "0")
-        capture("自动模式-重新启动后保留空选", app)
+        capture("自动模式-重新启动后保留分类", app)
     }
 
+
+    func testRegionChangeNoticeRequiresApprovedDirectionAndDoesNotRepeat() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "--ui-testing-geosite-cache",
+                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launchEnvironment["AEGIS_UI_TEST_REGION_SEQUENCE"] =
+            "outsideMainland,mainland,outsideMainland,outsideMainland"
+        app.launch()
+        defer { app.terminate() }
+
+        let regionEntry = app.buttons["access-region-link"]
+        XCTAssertTrue(reveal(regionEntry, app))
+        regionEntry.tap()
+        let status = app.descendants(matching: .any).matching(identifier: "access-region-status").firstMatch
+        let retry = app.buttons["access-region-retry"]
+        let notice = app.staticTexts.matching(identifier: "access-region-change-notice")
+
+        func detect(_ expectedRegion: String, expectNotice: Bool = false) {
+            let checking = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label CONTAINS %@", "正在检测"), object: status
+            )
+            retry.tap()
+            XCTAssertEqual(XCTWaiter.wait(for: [checking], timeout: 8), .completed)
+            if expectNotice {
+                XCTAssertTrue(notice.firstMatch.waitForExistence(timeout: 12))
+                XCTAssertEqual(notice.count, 1)
+                XCTAssertEqual(notice.firstMatch.label, "网络环境已切换至中国大陆以外，中国大陆网站规则现已适用。")
+            }
+            let resolved = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "label CONTAINS %@", expectedRegion), object: status
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [resolved], timeout: 12), .completed)
+        }
+
+        XCTAssertTrue(status.label.contains("尚未检测"))
+        detect("中国大陆以外")
+        XCTAssertFalse(notice.firstMatch.exists)
+        app.buttons["access-region-cancel"].tap()
+
+        let acceleration = app.buttons["domestic-acceleration-link"]
+        XCTAssertTrue(reveal(acceleration, app))
+        acceleration.tap()
+        let automatic = app.buttons["website-acceleration-automatic"]
+        XCTAssertTrue(reveal(automatic, app))
+        automatic.tap()
+        let domestic = app.switches["regional-mainland-enabled"]
+        XCTAssertTrue(reveal(domestic, app))
+        XCTAssertEqual(domestic.value as? String, "0")
+        XCTAssertFalse(app.switches["regional-overseas-enabled"].exists)
+        turnOnRegionSwitch(domestic)
+        let categories = app.buttons["regional-scope-categories"]
+        XCTAssertTrue(reveal(categories, app))
+        categories.tap()
+        let douban = app.switches["website-acceleration-category-DOUBAN"]
+        XCTAssertTrue(reveal(douban, app))
+        XCTAssertEqual(douban.value as? String, "0")
+        turnOnRegionSwitch(douban)
+        let meituan = app.switches["website-acceleration-category-MEITUAN"]
+        XCTAssertTrue(reveal(meituan, app))
+        XCTAssertEqual(meituan.value as? String, "0")
+        let review = app.buttons["regional-review-choice"]
+        XCTAssertTrue(reveal(review, app))
+        XCTAssertTrue(review.isEnabled)
+        review.tap()
+        let confirm = app.buttons["regional-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["网站加速"].waitForExistence(timeout: 10))
+        XCTAssertTrue(automatic.isSelected)
+        app.navigationBars["网站加速"].buttons.element(boundBy: 0).tap()
+
+        XCTAssertTrue(reveal(regionEntry, app))
+        regionEntry.tap()
+        detect("中国大陆")
+        XCTAssertFalse(notice.firstMatch.waitForExistence(timeout: 1))
+        detect("中国大陆以外", expectNotice: true)
+        XCTAssertTrue(app.navigationBars["网络环境"].exists)
+        XCTAssertTrue(notice.firstMatch.waitForNonExistence(timeout: 8))
+
+        detect("中国大陆以外")
+        XCTAssertFalse(notice.firstMatch.waitForExistence(timeout: 1))
+    }
 
     func testWebsiteAccelerationConsentAndRelaunch() throws {
         guard ProcessInfo.processInfo.environment["AEGIS_GEOSITE_METADATA"] != nil else {
@@ -362,6 +447,15 @@ final class SettingsLayoutUITests: XCTestCase {
             let automatic = app.buttons["website-acceleration-automatic"]
             XCTAssertTrue(reveal(automatic, app))
             automatic.tap()
+            openRegionFromAutomatic(app)
+            app.buttons["access-region-source-manual"].tap()
+            app.buttons["access-region-outsideMainland"].tap()
+            let regionConfirm = app.buttons["access-region-confirm"]
+            if regionConfirm.isEnabled {
+                regionConfirm.tap()
+            } else {
+                app.buttons["access-region-cancel"].tap()
+            }
             let link = app.buttons["website-acceleration-categories"]
             XCTAssertTrue(reveal(link, app))
             link.tap()
@@ -413,27 +507,129 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(reveal(automatic, app))
         automatic.tap()
         openRegionFromAutomatic(app)
+        app.buttons["access-region-source-manual"].tap()
         let mainland = app.buttons["access-region-mainland"]
         XCTAssertTrue(reveal(mainland, app))
         mainland.tap()
-        app.navigationBars["当前上网地区"].buttons.element(boundBy: 0).tap()
+        app.buttons["access-region-confirm"].tap()
+        let overseas = app.switches["regional-overseas-enabled"]
+        XCTAssertTrue(overseas.exists)
+        XCTAssertFalse(app.switches["regional-mainland-enabled"].exists)
+        XCTAssertEqual(overseas.value as? String, "0")
+        turnOnRegionSwitch(overseas)
         let review = app.buttons["regional-review-choice"]
         XCTAssertTrue(reveal(review, app))
+        XCTAssertTrue(review.isEnabled)
         review.tap()
         let confirm = app.buttons["regional-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        let version = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "版本、[0-9]{14}")).firstMatch
+        XCTAssertTrue(reveal(version, app))
+        let reviewedVersion = version.label
         app.buttons["取消"].firstMatch.tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         app.navigationBars["自动"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.buttons["website-acceleration-manual"].isSelected)
 
         automatic.tap()
+        XCTAssertEqual(overseas.value as? String, "0")
+        turnOnRegionSwitch(overseas)
         XCTAssertTrue(reveal(review, app))
+        XCTAssertTrue(review.isEnabled)
         review.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         confirm.tap()
         XCTAssertTrue(app.navigationBars["网站加速"].waitForExistence(timeout: 10))
         XCTAssertTrue(automatic.isSelected)
+
+        // Editing a scope makes a subsequent region selection part of the same draft.
+        automatic.tap()
+        let categories = app.buttons["regional-scope-categories"]
+        XCTAssertTrue(reveal(categories, app))
+        categories.tap()
+        let ai = app.switches["overseas-category-AI"]
+        XCTAssertTrue(reveal(ai, app))
+        XCTAssertEqual(ai.value as? String, "0")
+        turnOnRegionSwitch(ai)
+        XCTAssertEqual(ai.value as? String, "1")
+        openRegionFromAutomatic(app)
+        let outside = app.buttons["access-region-outsideMainland"]
+        XCTAssertTrue(reveal(outside, app))
+        outside.tap()
+        app.buttons["access-region-confirm"].tap()
+
+        let domestic = app.switches["regional-mainland-enabled"]
+        XCTAssertTrue(reveal(domestic, app))
+        XCTAssertEqual(domestic.value as? String, "0")
+        XCTAssertFalse(overseas.exists)
+        let regionLink = app.buttons["regional-region-link"]
+        XCTAssertTrue(reveal(regionLink, app))
+        XCTAssertTrue(regionLink.label.contains("待应用"))
+        XCTAssertTrue(regionLink.label.contains("中国大陆以外"))
+        openRegionFromAutomatic(app)
+        mainland.tap()
+        app.buttons["access-region-confirm"].tap()
+        XCTAssertTrue(reveal(ai, app))
+        XCTAssertEqual(ai.value as? String, "1")
+        openRegionFromAutomatic(app)
+        outside.tap()
+        app.buttons["access-region-confirm"].tap()
+        XCTAssertTrue(reveal(domestic, app))
+        XCTAssertEqual(domestic.value as? String, "0")
+        XCTAssertTrue(reveal(review, app))
+        XCTAssertTrue(review.isEnabled)
+        review.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        let confirmationForm = try XCTUnwrap(app.collectionViews.allElementsBoundByIndex.last)
+        let overseasHeading = confirmationForm.staticTexts["大陆以外网站"]
+        XCTAssertTrue(reveal(overseasHeading, app))
+        XCTAssertGreaterThanOrEqual(confirmationForm.staticTexts.matching(identifier: "变更前").count, 2)
+        XCTAssertTrue(reveal(confirmationForm.staticTexts["全量"].firstMatch, app))
+        XCTAssertTrue(reveal(confirmationForm.staticTexts[reviewedVersion].firstMatch, app))
+        XCTAssertTrue(reveal(confirmationForm.staticTexts["变更后"].firstMatch, app))
+        XCTAssertTrue(reveal(confirmationForm.staticTexts["按分类"].firstMatch, app))
+        XCTAssertTrue(reveal(confirmationForm.staticTexts["AI 工具"].firstMatch, app))
+        let mainlandHeading = confirmationForm.staticTexts["中国大陆网站"]
+        XCTAssertTrue(reveal(mainlandHeading, app))
+        let mainlandTop = mainlandHeading.frame.maxY
+        XCTAssertTrue(confirmationForm.staticTexts.matching(identifier: "变更前").allElementsBoundByIndex
+            .contains { $0.frame.minY >= mainlandTop })
+        XCTAssertTrue(confirmationForm.staticTexts.matching(identifier: "变更后").allElementsBoundByIndex
+            .contains { $0.frame.minY >= mainlandTop })
+        XCTAssertGreaterThanOrEqual(confirmationForm.staticTexts.matching(identifier: "未启用").allElementsBoundByIndex
+            .filter { $0.frame.minY >= mainlandTop }.count, 2)
+        app.navigationBars["确认启用"].buttons["取消"].tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(domestic.value as? String, "0")
+
+        // Leaving the scope editor discards both the region and scope drafts.
+        app.navigationBars["自动"].buttons.element(boundBy: 0).tap()
+        automatic.tap()
+        XCTAssertTrue(overseas.waitForExistence(timeout: 5))
+        XCTAssertEqual(overseas.value as? String, "1")
+        XCTAssertTrue(app.buttons["regional-scope-all"].isSelected)
+        XCTAssertFalse(domestic.exists)
+
+        // A region-only change is saved independently. The opposite direction
+        // remains disabled until it is explicitly enabled and confirmed.
+        openRegionFromAutomatic(app)
+        XCTAssertTrue(reveal(outside, app))
+        outside.tap()
+        app.buttons["access-region-confirm"].tap()
+        XCTAssertTrue(reveal(domestic, app))
+        XCTAssertEqual(domestic.value as? String, "0")
+        XCTAssertFalse(overseas.exists)
+        turnOnRegionSwitch(domestic)
+        XCTAssertTrue(reveal(review, app))
+        XCTAssertTrue(review.isEnabled)
+        review.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
+        XCTAssertTrue(app.navigationBars["网站加速"].waitForExistence(timeout: 10))
+        automatic.tap()
+        XCTAssertTrue(reveal(domestic, app))
+        XCTAssertEqual(domestic.value as? String, "1")
+        XCTAssertFalse(overseas.exists)
     }
 
 
@@ -499,12 +695,18 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(reveal(automatic, app))
         automatic.tap()
         openRegionFromAutomatic(app)
-        let region = app.buttons["access-region-mainland"]
+        app.buttons["access-region-source-manual"].tap()
+        let region = app.buttons["access-region-outsideMainland"]
         XCTAssertTrue(reveal(region, app))
         region.tap()
-        app.navigationBars["当前上网地区"].buttons.element(boundBy: 0).tap()
+        app.buttons["access-region-confirm"].tap()
+        let domestic = app.switches["regional-mainland-enabled"]
+        XCTAssertTrue(reveal(domestic, app))
+        XCTAssertEqual(domestic.value as? String, "0")
+        turnOnRegionSwitch(domestic)
         let review = app.buttons["regional-review-choice"]
         XCTAssertTrue(reveal(review, app))
+        XCTAssertTrue(review.isEnabled)
         review.tap()
         let confirm = app.buttons["regional-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
@@ -1033,7 +1235,23 @@ final class SettingsLayoutUITests: XCTestCase {
         region.tap()
     }
 
-    func testNetworkRegionUnavailableCanReturnToSavedManualRegion() {
+    private func turnOnRegionSwitch(_ control: XCUIElement) {
+        XCTAssertTrue(control.isHittable)
+        XCTAssertEqual(control.value as? String, "0")
+        let frame = control.frame
+        let origin = control.coordinate(withNormalizedOffset: .zero)
+        let trailingOffsets: [CGFloat] = [56, 28]
+        for offset in trailingOffsets {
+            if control.value as? String == "1" { return }
+            XCTAssertEqual(control.value as? String, "0")
+            origin.withOffset(CGVector(dx: max(0, frame.width - offset), dy: frame.height / 2)).tap()
+            let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: control)
+            if XCTWaiter.wait(for: [enabled], timeout: 5) == .completed { return }
+        }
+        XCTFail("Switch did not turn on: \(control.identifier)")
+    }
+
+    func testNetworkRegionDraftCancelAndRelaunchPersistence() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
         app.launch()
@@ -1041,21 +1259,200 @@ final class SettingsLayoutUITests: XCTestCase {
         let entry = app.buttons["access-region-link"]
         XCTAssertTrue(reveal(entry, app))
         entry.tap()
+        let manual = app.buttons["access-region-source-manual"]
+        let automatic = app.buttons["access-region-source-automatic"]
+        let confirm = app.buttons["access-region-confirm"]
+        let cancel = app.buttons["access-region-cancel"]
+        XCTAssertFalse(confirm.isEnabled)
+        XCTAssertTrue(app.staticTexts["GCSA 会看到当前网络的公网 IP。使用系统 VPN 时，检测到的是 VPN 出口。"].exists)
+        manual.tap()
+        XCTAssertFalse(confirm.isEnabled)
         let mainland = app.buttons["access-region-mainland"]
         XCTAssertTrue(reveal(mainland, app))
         mainland.tap()
+        XCTAssertTrue(confirm.isEnabled)
+        cancel.tap()
 
-        let source = app.segmentedControls["access-region-source"]
-        source.buttons["自动"].tap()
-        let status = app.descendants(matching: .any)["access-region-status"].firstMatch
-        XCTAssertTrue(status.waitForExistence(timeout: 5))
-        XCTAssertTrue(status.label.contains("无法判断地区"))
-        XCTAssertTrue(app.buttons["access-region-retry"].exists)
-        XCTAssertFalse(mainland.exists)
+        entry.tap()
+        XCTAssertTrue(automatic.isSelected)
+        manual.tap()
+        XCTAssertFalse(mainland.isSelected)
+        mainland.tap()
+        confirm.tap()
 
-        source.buttons["手动"].tap()
+        entry.tap()
         XCTAssertTrue(mainland.waitForExistence(timeout: 5))
         XCTAssertTrue(mainland.isSelected)
+        automatic.tap()
+        XCTAssertTrue(app.staticTexts["确认后自动检测"].exists)
+        XCTAssertTrue(app.buttons["access-region-preview"].exists)
+        cancel.tap()
+
+        app.terminate()
+        app.launchArguments.append("--ui-testing-geosite-cache-keep")
+        app.launch()
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+        XCTAssertTrue(manual.isSelected)
+        XCTAssertTrue(mainland.isSelected)
+        XCTAssertFalse(confirm.isEnabled)
+    }
+
+    func testProtectedSiteBlocksRegionDetectionAndAllowsManualSelection() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-geosite-cache",
+                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let entry = app.buttons["access-region-link"]
+        openSettings(app)
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+        XCTAssertTrue(app.buttons["access-region-source-automatic"].isSelected)
+        app.buttons["access-region-cancel"].tap()
+        app.buttons["settings-done"].tap()
+        app.terminate()
+
+        // Restore a saved automatic-region ledger and a normal site's existing
+        // location-protection intent through the application's defaults domain.
+        app.launchArguments += ["--ui-testing-geosite-cache-keep",
+                                "-browser.websiteAcceleration.siteChoices.v1",
+                                "{ \"protected.example.invalid\" = \"privacy\"; }"]
+        app.launch()
+        defer { app.terminate() }
+        let address = app.textFields["address-field"]
+        XCTAssertTrue(address.waitForExistence(timeout: 10))
+        address.tap()
+        address.typeText("https://protected.example.invalid/\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        openSettings(app)
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+
+        // A protected navigation may be held before the address bar displays its target.
+        // The blocked state confirms that the active tab retains the protected intent.
+        let blocked = app.staticTexts["access-region-detection-blocked"]
+        XCTAssertTrue(blocked.waitForExistence(timeout: 15))
+        XCTAssertEqual(blocked.label, "为保护此网站的位置隐私，请在普通新标签页检测，或手动选择网络环境。")
+        let retry = app.buttons["access-region-retry"]
+        XCTAssertTrue(retry.exists)
+        XCTAssertFalse(retry.isEnabled)
+        app.buttons["access-region-source-manual"].tap()
+        let mainland = app.buttons["access-region-mainland"]
+        XCTAssertTrue(reveal(mainland, app))
+        mainland.tap()
+        let confirm = app.buttons["access-region-confirm"]
+        XCTAssertTrue(confirm.isEnabled)
+        confirm.tap()
+
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+        XCTAssertTrue(mainland.isSelected)
+        app.buttons["access-region-source-automatic"].tap()
+        XCTAssertTrue(blocked.waitForExistence(timeout: 5))
+        let preview = app.buttons["access-region-preview"]
+        XCTAssertTrue(preview.exists)
+        XCTAssertFalse(preview.isEnabled)
+        app.buttons["access-region-source-manual"].tap()
+        XCTAssertTrue(mainland.isSelected)
+    }
+
+    func testUnknownNetworkRegionHidesBothDirectionsAndKeepsManualMode() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+        defer { app.terminate() }
+        let regionEntry = app.buttons["access-region-link"]
+        XCTAssertTrue(reveal(regionEntry, app))
+        regionEntry.tap()
+        XCTAssertTrue(app.buttons["access-region-source-automatic"].isSelected)
+        let status = app.descendants(matching: .any)["access-region-status"].firstMatch
+        XCTAssertTrue(status.label.contains("尚未检测"))
+        app.buttons["access-region-retry"].tap()
+        let unavailable = NSPredicate(format: "label CONTAINS %@", "无法检测")
+        expectation(for: unavailable, evaluatedWith: status)
+        waitForExpectations(timeout: 5)
+        app.buttons["access-region-cancel"].tap()
+
+        let entry = app.buttons["domestic-acceleration-link"]
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+        XCTAssertTrue(app.buttons["website-acceleration-manual"].isSelected)
+        app.buttons["website-acceleration-automatic"].tap()
+        XCTAssertTrue(app.buttons["regional-set-network-environment"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["regional-overseas-enabled"].exists)
+        XCTAssertFalse(app.switches["regional-mainland-enabled"].exists)
+    }
+
+    func testNetworkRegionSwipeBackDiscardsDraft() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+        defer { app.terminate() }
+        let entry = app.buttons["access-region-link"]
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+        app.buttons["access-region-source-manual"].tap()
+        app.buttons["access-region-mainland"].tap()
+        XCTAssertTrue(app.buttons["access-region-confirm"].isEnabled)
+        let navigationBar = app.navigationBars["网络环境"]
+        XCTAssertTrue(navigationBar.waitForExistence(timeout: 5))
+        XCTAssertTrue(navigationBar.buttons["access-region-cancel"].exists)
+        XCTAssertTrue(navigationBar.buttons["access-region-confirm"].exists)
+        XCTAssertFalse(navigationBar.buttons["BackButton"].exists)
+        let navigationFrame = navigationBar.frame
+        XCTAssertGreaterThan(navigationFrame.width, 0)
+        capture("网络环境-侧滑前", app)
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "网络环境-侧滑前界面层级"
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let y = min(navigationFrame.maxY + 80, app.frame.maxY - 60) - app.frame.minY
+        let start = origin.withOffset(CGVector(dx: navigationFrame.minX + 2 - app.frame.minX, dy: y))
+        let end = origin.withOffset(CGVector(dx: navigationFrame.minX + navigationFrame.width * 0.8 - app.frame.minX, dy: y))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        XCTAssertTrue(navigationBar.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
+        entry.tap()
+        XCTAssertTrue(app.buttons["access-region-source-automatic"].isSelected)
+        app.buttons["access-region-source-manual"].tap()
+        XCTAssertFalse(app.buttons["access-region-mainland"].isSelected)
+    }
+
+    func testSuccessfulRegionPreviewDoesNotChangeSavedRegionWhenCancelled() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)"]
+        app.launchEnvironment["AEGIS_UI_TEST_REGION_SEQUENCE"] = "outsideMainland"
+        app.launch()
+        defer { app.terminate() }
+
+        let entry = app.buttons["access-region-link"]
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+        app.buttons["access-region-source-manual"].tap()
+        app.buttons["access-region-mainland"].tap()
+        app.buttons["access-region-confirm"].tap()
+
+        entry.tap()
+        app.buttons["access-region-source-automatic"].tap()
+        app.buttons["access-region-preview"].tap()
+        let preview = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@",
+                        "access-region-status", "中国大陆以外")
+        ).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 12))
+        app.buttons["access-region-cancel"].tap()
+
+        let acceleration = app.buttons["domestic-acceleration-link"]
+        XCTAssertTrue(reveal(acceleration, app))
+        acceleration.tap()
+        XCTAssertTrue(app.buttons["website-acceleration-manual"].isSelected)
+        app.buttons["website-acceleration-automatic"].tap()
+        XCTAssertTrue(app.switches["regional-overseas-enabled"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.switches["regional-mainland-enabled"].exists)
+        openRegionFromAutomatic(app)
+        XCTAssertTrue(app.buttons["access-region-source-manual"].isSelected)
+        XCTAssertTrue(app.buttons["access-region-mainland"].isSelected)
     }
     #endif
 
