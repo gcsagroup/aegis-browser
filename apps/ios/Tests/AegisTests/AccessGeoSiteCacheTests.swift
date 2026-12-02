@@ -253,6 +253,24 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(coordinator.regionChangeNotice?.id, notice.id)
     }
 
+    func testLegacySmartMainlandExpansionIsIncludedInConfirmation() {
+        let previous = Cache.Selection(mode: .smart, categories: [.douban], region: .mainland,
+                                       regionSource: .manual)
+        let approvedOverseas = AccessOverseasSelection(enabled: true, mode: .all)
+        let proposed = Cache.Selection(mode: .smart, categories: [.douban], region: .mainland,
+                                       automaticScope: approvedOverseas.mode, mainlandEnabled: true,
+                                       regionSource: .manual)
+
+        XCTAssertEqual(previous.categories, proposed.categories)
+        XCTAssertEqual(previous.selectedMainlandCategories, [.douban])
+        XCTAssertEqual(proposed.selectedMainlandCategories, [.douban, .meituan])
+        XCTAssertTrue(RegionalAccelerationSettingsView.mainlandChanged(from: previous, to: proposed))
+
+        var unchangedScope = proposed
+        unchangedScope.automaticScope = .categories
+        XCTAssertFalse(RegionalAccelerationSettingsView.mainlandChanged(from: previous, to: unchangedScope))
+    }
+
     func testRegionSourceMigrationAndUnknownRegionKeepTheApprovalLedger() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }

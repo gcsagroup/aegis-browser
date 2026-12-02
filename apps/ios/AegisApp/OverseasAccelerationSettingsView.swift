@@ -583,7 +583,7 @@ struct RegionalAccelerationSettingsView: View {
             ?? (state.hasSavedSelection ? state.selection.mode : (selection.mode == .smart ? .categories : .all))
         overseasEnabled = state.hasSavedSelection && state.selection.enabled
         overseas = state.hasSavedSelection ? Set(state.selection.categories) : []
-        mainlandEnabled = mainlandWasEnabled(selection)
+        mainlandEnabled = Self.mainlandWasEnabled(selection)
         if selection.automaticScope == nil && selection.mode == .manual && selection.categories == [.debian] {
             mainland = []
         } else {
@@ -596,7 +596,7 @@ struct RegionalAccelerationSettingsView: View {
         initialMainland = mainland
     }
 
-    private func mainlandWasEnabled(_ selection: AccessGeoSiteCache.Selection) -> Bool {
+    private static func mainlandWasEnabled(_ selection: AccessGeoSiteCache.Selection) -> Bool {
         if let enabled = selection.mainlandEnabled { return enabled }
         if selection.automaticScope != nil { return selection.mode == .smart }
         return selection.mode == .smart
@@ -765,10 +765,16 @@ struct RegionalAccelerationSettingsView: View {
 
     private func mainlandChanged(_ confirmation: AccessHostStoreCoordinator.RegionalConfirmation) -> Bool {
         guard let previousWebsite else { return false }
+        return Self.mainlandChanged(from: previousWebsite, to: confirmation.website)
+    }
+
+    static func mainlandChanged(from previousWebsite: AccessGeoSiteCache.Selection,
+                                to website: AccessGeoSiteCache.Selection) -> Bool {
         let wasEnabled = mainlandWasEnabled(previousWebsite)
         let oldCategories = previousWebsite.categories.intersection(AccessGeoSiteCache.Selection.mainlandCategories)
-        let newCategories = confirmation.website.categories.intersection(AccessGeoSiteCache.Selection.mainlandCategories)
-        return wasEnabled != (confirmation.website.mainlandEnabled == true) || oldCategories != newCategories
+        let newCategories = website.categories.intersection(AccessGeoSiteCache.Selection.mainlandCategories)
+        return wasEnabled != mainlandWasEnabled(website) || oldCategories != newCategories
+            || previousWebsite.selectedMainlandCategories != website.selectedMainlandCategories
     }
 
     private func overseasConfirmation(_ confirmation: AccessHostStoreCoordinator.RegionalConfirmation) -> some View {
@@ -812,7 +818,7 @@ struct RegionalAccelerationSettingsView: View {
         Section("中国大陆网站") {
             if (sharedScopeChanged || mainlandChanged(confirmation)), let previousWebsite {
                 Text("变更前")
-                if mainlandWasEnabled(previousWebsite) {
+                if Self.mainlandWasEnabled(previousWebsite) {
                     Text(previousWebsite.automaticScope == .all ? "全量" : "按分类")
                     if previousWebsite.selectedMainlandCategories.isEmpty { Text("未选择") }
                     ForEach(AccessGeoSiteCategory.allCases.filter { previousWebsite.selectedMainlandCategories.contains($0) }, id: \.self) { category in
