@@ -166,39 +166,30 @@ IPA 和实时额度后加载 ASC 凭据，直传内部 TestFlight。失败或中
 
 ### Private TestFlight Beta / 私有测试包
 
-For a Beta that embeds the shared test node and reads its 3X-UI quota, choose
-**Package and upload**, **Beta**, **manual**, and **Private Beta: yes**. Store
-`AEGIS_IOS_TEST_NODE_BASE64` and `AEGIS_IOS_TEST_SUBSCRIPTION_BASE64` in the
-upstream `aegis-ios-signing` Environment. The signing job checks both resources
-in the signed IPA, removes signing materials and retains an owner-only copy outside
-the runner workspace. The separate `private-beta-store` job requires the protected
-`aegis-ios-store` Environment and the same runner. It verifies the source, manifest,
-IPA hashes and live quota again before uploading to TestFlight for internal testing.
-Only that store job receives ASC upload credentials. Actions retains a redacted receipt. If the result is uncertain, query
-**Status** with the original version and build before scheduling another attempt.
+Private Beta uses manual signing and the protected TestFlight handoff. The signing Mac receives only a sealed catalogue over SSH, in the signing user's `~/.config/aegis-browser/private-access/`. The two audiences use `internal-beta.sealed` and `external-beta.sealed`. Both files are owned by that user with mode 0600. The operator keeps the encryption keys in the Keychain of a separate trusted Mac. Actions receipts contain build identity and upload state.
 
-To include the internal Beta connection picker, supply `AEGIS_IOS_BETA_CATALOGUE_BASE64`
-in the same protected signing Environment. It encodes a JSON object with `anchor`
-(the VLESS TCP/REALITY share), `subscription` (its quota descriptor), and `routes`
-(an ordered list of up to 16 `{ "source": "3x-ui" | "downloads", "uri": "…" }`
-objects). The first route must match the anchor. This input supplies the two bound
-resources as well as the catalogue. The signed IPA has exactly one catalogue in
-the main app. The store gate verifies it again before loading ASC credentials.
-The subscription must publish the default route's address, port, client ID,
-and REALITY public key. When 3X-UI varies the server name, short ID, client
-fingerprint or spider path in its export, the app dials with the signed values.
+On the operator Mac, build `catalogue-delivery` from `scripts/release/ios-beta-catalogue-vault.swift` and `apps/ios/AegisApp/AccessExternalBetaEnvelope.swift` together with `xcrun swiftc`. Install it in `~/Library/Application Support/Aegis/PrivateAccess/bin/`. Read connection data through private pipes. The following pipeline accepts an external catalogue on standard input and writes ciphertext. Use the signing host's private SSH alias to transfer that file with its exact name and permissions.
 
-需要在内测 Beta 中切换线路时，在签名环境提供 `AEGIS_IOS_BETA_CATALOGUE_BASE64`。
-第一项使用绑定的 3X-UI 订阅额度。同一身份的线路继续由该订阅逐条授权。
-其他签入的测试身份由测试者手动选择，流量管理显示 `--`。普通 Beta 仍沿用原有开关条件。
+```sh
+set -o pipefail
+umask 077
+python3 -B scripts/release/private-beta-inputs.py rotate-external |
+  "$HOME/Library/Application Support/Aegis/PrivateAccess/bin/catalogue-delivery" package > external-beta.sealed
+```
 
-内置共享测试节点并查询 3X-UI 实际额度时，选择 **Package and upload**、**Beta**、
-**manual** 和 **Private Beta: yes**。两项输入只存入上游的
-`aegis-ios-signing` 环境。签名作业检查 IPA 中的两份资源，清除签名材料，将包保留在
-runner 工作区之外的当前用户私有目录。独立的 `private-beta-store` 作业经过
-`aegis-ios-store` 受保护环境，在同一 runner 上重新校验源码身份、清单、包哈希及实时
-额度，随后加载 ASC 凭据并上传 TestFlight 内测。Actions 只保留脱敏回执。结果不明时
-先用原版本和构建号执行 **Status** 查询。
+For internal Beta, pipe a JSON object containing `routes` into `prepare-internal`, then pipe its output into `catalogue-delivery package-internal`. Without a subscription descriptor, the app enables the provisioned routes and shows `--` for usage. With a descriptor, supply `anchor`, `subscription` and `routes`, binding `nodeSHA256` to the new client's exact route. On the private authority Mac keep the corresponding `internal-beta.sealed` at the same relative location. Configure the signing account's SSH alias `aegis-ios-beta-quota` to run only `python3 -B scripts/release/private-beta-inputs.py serve-quota` from the trusted checkout. Pin the SSH host key and restrict the authorized key to that command without forwarding. Signing and upload submit only the sealed catalogue digest. The authority verifies live allowance and that the subscription publishes the relay. A configured account that is exhausted or revoked cannot authorize the metered route.
+
+Each installation generates a P-256 private key in its device-only iOS Keychain. In the ordinary profile, open Settings → Usage, then share the device authorization request privately. Verify the intended tester and run the following command on the operator Mac for that exact signed catalogue. Return the encrypted response separately to the same tester. They paste it into the authorization field and restart Aegis. A managed deployment can also supply that response under `AegisBetaDeviceGrant` in the Apple managed app configuration.
+
+Before signing, run `approve-internal` or `approve-external` from `scripts/release/private-beta-inputs.py` on the operator Mac with the corresponding sealed file on stdin. The command authenticates and decrypts the catalogue, validates its routes, and emits the SHA-256 digest of the ciphertext. Set the upstream repository variable `AEGIS_IOS_BETA_APPROVED_CATALOGUES` to a JSON object containing the `internal` and `external` digest strings. Supply the same variable for local Fastlane delivery. On rotation, update the digest for that audience after approving the new file. Packaging and upload verify the approved digest offline. A live quota query is required only for a configured internal account.
+
+```sh
+"$HOME/Library/Application Support/Aegis/PrivateAccess/bin/catalogue-delivery" grant device-request.txt < external-beta.sealed > device-grant.txt
+```
+
+The response is bound to one installation and the signed resource digest. The device opens it with HPKE, authenticates the catalogue with AES-GCM and saves the validated key using `WhenUnlockedThisDeviceOnly`. Grants for a different device or catalogue fail authentication. Reissuing a catalogue creates a new delivery key.
+
+内外测目录由操作员通过 SSH 配置。测试者在普通窗口的“设置 → 流量管理”分享本机授权请求，接收单独下发的授权码后启用配置。内测缺少新账户额度描述时，已授权的线路可用，流量显示 `--`。提供了新账户描述时，签名、上传及应用内选路分别核验额度。已发布构建保留该构建原有的目录和授权方式。
 
 The private handoff is bound to the repository, run, first attempt, runner, source
 and manifest. It is removed after upload processing. If the store job never starts,

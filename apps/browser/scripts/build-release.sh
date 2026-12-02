@@ -161,6 +161,7 @@ if [[ -e "$LEGACY_APP" || -L "$LEGACY_APP" ]]; then
   exit 1
 fi
 
+configure_delivery_ccache
 gn_command=gn
 ninja_command=autoninja
 if [[ "${1:-}" == --ad-hoc-dmg || "${1:-}" == --stable-input ]]; then

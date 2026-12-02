@@ -24,6 +24,8 @@ class MemoryApi:
             return {'id': 1348409663}
         if path == records.LEGACY_REFS:
             return [value for name, value in self.refs.items() if name.startswith('heads/android-delivery/')]
+        if path.startswith('git/matching-refs/' + records.RECORD_REFS):
+            return [value for name, value in self.refs.items() if name.startswith(path.removeprefix('git/matching-refs/'))]
         if path == 'git/commits' and payload is not None:
             sha = hashlib.sha1(payload['message'].encode()).hexdigest()
             self.commits[sha] = payload
@@ -45,6 +47,21 @@ class MemoryApi:
 
 
 class RecordTests(unittest.TestCase):
+    def test_new_package_code_increases_across_profiles_and_versions(self):
+        api = MemoryApi()
+        store = records.Records(api, 1348409663, 'com.gcsa.aegis')
+        store.require_newer_package_build('0.8.0', '1')
+        key = records.allocation('com.gcsa.aegis', '0.8.0', '3')
+        store.create('package', key, {'version': '0.8.0', 'build': '3', 'profile': 'beta'})
+        for build in ('1', '3'):
+            with self.subTest(build=build), self.assertRaisesRegex(ValueError, 'exceed all recorded'):
+                store.require_newer_package_build('0.9.0', build)
+        store.require_newer_package_build('0.9.0', '4')
+        key = records.allocation('com.gcsa.aegis', '0.9.0', '4')
+        store.create('vm-handoff', key, {'version': '0.9.0', 'build': '4'})
+        with self.assertRaisesRegex(ValueError, 'exceed all recorded'):
+            store.require_newer_package_build('0.9.0', '4')
+
     def test_allocation_is_stable_and_application_bound(self):
         first = records.allocation('com.gcsa.aegis', '7.2.0.339', '2007000339')
         self.assertEqual(first, records.allocation('com.gcsa.aegis', '7.2.0.339', '2007000339'))

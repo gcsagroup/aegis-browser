@@ -85,6 +85,11 @@ test('the observational check is separate from quality and always summarizes its
   ]) assert.ok(ios.run.includes('scripts/release/' + fixture), fixture);
   assert.match(ios.run, /generate-tracker-rules\.mjs --check/u);
   assert.ok(workflow.jobs.ios.steps.some(step => step.run === 'pnpm install --frozen-lockfile --ignore-scripts'));
+  const macos = workflow.jobs.macos.steps.find(step => step.name === 'Run standalone Access and DMG contracts');
+  for (const fixture of ['test_macos_dmg.py', 'test_macos_dmg_delivery.py', 'test_macos_developer_id.py', 'test_macos_stable.py']) {
+    assert.ok(macos.run.includes('scripts/release/' + fixture), fixture);
+  }
+  assert.match(macos.run, /bash scripts\/release\/macos-access-tests\.sh/u);
   for (const [name, job] of [['linux', workflow.jobs.linux], ['windows', workflow.jobs.windows]]) {
     assert.equal(job.uses, './.github/workflows/other-platform-coverage.yml');
     assert.deepEqual(job.with, {lane: name});

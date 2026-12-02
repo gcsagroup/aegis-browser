@@ -288,3 +288,19 @@ test('release workflow rejects a lower-role rerunner, altered controller title a
     await assert.rejects(requireReleaseControllerAuthorization({...fixture, sleep: async () => {}}), /Admin|controller|succeed|initiator/iu);
   }
 });
+
+test('Development signing verification admits only the canonical Admin on first main dispatch', async () => {
+  const {requireIosAdministrator} = await load();
+  const context = 'development-verification';
+  const path = '.github/workflows/ios-development-verification.yml';
+  const apiFor = runChanges => fixture({runChanges: {path, ...runChanges}}).api;
+  assert.equal((await requireIosAdministrator({environment, context, api: apiFor({})})).authorized, true);
+  await assert.rejects(requireIosAdministrator({environment, context, api: apiFor({path: '.github/workflows/ios-delivery.yml'})}),
+    /workflow context/u);
+  await assert.rejects(requireIosAdministrator({environment: {...environment, GITHUB_REF: 'refs/heads/develop'},
+    context, api: apiFor({head_branch: 'develop'})}), /first dispatch on canonical main/u);
+  await assert.rejects(requireIosAdministrator({environment: {...environment, GITHUB_RUN_ATTEMPT: '2'}, context,
+    api: apiFor({run_attempt: 2})}), /first dispatch on canonical main/u);
+  await assert.rejects(requireIosAdministrator({environment: {...environment, GITHUB_REPOSITORY: 'fork/aegis-browser'},
+    context, api: apiFor({})}), /canonical upstream/u);
+});

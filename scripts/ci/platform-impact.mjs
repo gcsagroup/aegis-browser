@@ -245,6 +245,8 @@ const selectsAndroid = path => path.startsWith('apps/browser/patches-android/')
   || path === 'apps/browser/ci-pins/android.json'
   || path === 'apps/browser/args/aegis-android.gn'
   || path === 'apps/browser/args/android-delivery-version.json'
+  || path === 'docs/development/android-github-public-releases.md'
+  || path === 'docs/development/android-github-public-releases.zh-CN.md'
   || path === 'scripts/ci/check-android-platform-inputs.py'
   || path === 'scripts/ci/release-preflight.mjs'
   || path === '.github/android-public-release-tag-ruleset.json'

@@ -72,9 +72,9 @@ export async function iosReleasePreflight(sha, {environment = process.env, api =
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     if (![4, 6].includes(process.argv.length) || process.argv[2] !== '--sha' ||
-        (process.argv.length === 6 && process.argv[4] !== '--context')) throw new Error('Usage: ios-release-preflight.mjs --sha SHA [--context delivery|github-release]');
+        (process.argv.length === 6 && process.argv[4] !== '--context')) throw new Error('Usage: ios-release-preflight.mjs --sha SHA [--context delivery|github-release|development-verification]');
     const context = process.argv[5] || 'delivery';
-    if (!['delivery', 'github-release'].includes(context)) throw new Error('Unknown iOS release authorization context');
+    if (!['delivery', 'github-release', 'development-verification'].includes(context)) throw new Error('Unknown iOS release authorization context');
     console.log(JSON.stringify(await iosReleasePreflight(process.argv[3], {authorizationContext: context})));
   } catch (error) {
     console.error(error.message);
