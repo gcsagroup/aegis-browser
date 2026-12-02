@@ -269,6 +269,28 @@ class UpstreamTests(unittest.TestCase):
                 self.assertEqual(report["status"], "checked")
             self.assertEqual(len(calls), 4)  # 每轮桌面一次、Android 一次，不跨轮复用。
 
+    def test_unchanged_candidate_keeps_each_referenced_source_including_tag(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                upstream, "local_identity", return_value={"pinnedVersion": "151.0.7922.77", "artifacts": []}):
+            out = Path(directory)
+            with patch.object(upstream, "fetch_json", side_effect=self.fixture_fetch):
+                first = upstream.check(out, out)
+
+            def changed_history(url):
+                data = self.fixture_fetch(url)
+                if "versionhistory" in url:
+                    data["versions"].append({"version": "151.0.7922.77"})
+                return data
+
+            with patch.object(upstream, "fetch_json", side_effect=changed_history):
+                second = upstream.check(out, out)
+            self.assertFalse(second["notification"]["changed"])
+            self.assertNotEqual(first["sources"]["MacHistory"]["sha256"], second["sources"]["MacHistory"]["sha256"])
+            for report in (first, second):
+                for source in report["sources"].values():
+                    path = out / "sources" / (source["sha256"] + ".json")
+                    self.assertEqual(upstream.digest(upstream.json.loads(path.read_bytes())), source["sha256"])
+
 
     def test_cached_tag_still_checks_each_platform_commit(self):
         with patch.object(upstream, "fetch_json", return_value={"commit": "a" * 40}) as fetch:

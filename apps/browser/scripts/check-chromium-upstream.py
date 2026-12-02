@@ -270,6 +270,8 @@ def collect_candidates(report, payloads, posts):
             report["sources"][platform + "Tag"] = evidence
         except Exception as exc:
             report["errors"].append({"source": platform, "message": str(exc)})
+    for version, (tag, _) in tag_cache.items():
+        payloads["tag:" + version] = tag
 
 
 def reconcile_security_state(report, out, posts):
@@ -338,6 +340,13 @@ def persist_report(report, out, payloads, now):
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     report["notification"], state = notice(report, state, now.timestamp())
     report["status"] = "incomplete" if report["errors"] else "checked"
+    # 版本和通知未变化时，官方版本历史的原文仍可能更新。先保存本轮引用的内容。
+    evidence = out / "sources"
+    evidence.mkdir(exist_ok=True)
+    for payload in payloads.values():
+        path = evidence / (digest(payload) + ".json")
+        if not path.exists():
+            atomic_json(path, payload)
     atomic_json(out / "latest.json", report)
     if not report["errors"]:
         atomic_json(out / "last-success.json", report)
@@ -345,12 +354,6 @@ def persist_report(report, out, payloads, now):
         runs = out / "runs"
         runs.mkdir(exist_ok=True)
         atomic_json(runs / (now.strftime("%Y%m%dT%H%M%SZ") + ".json"), report)
-        evidence = out / "sources"
-        evidence.mkdir(exist_ok=True)
-        for payload in payloads.values():
-            path = evidence / (digest(payload) + ".json")
-            if not path.exists():
-                atomic_json(path, payload)
     atomic_json(state_path, state)
 
 
