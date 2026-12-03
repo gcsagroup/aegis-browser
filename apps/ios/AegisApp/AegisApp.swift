@@ -3,6 +3,27 @@ import AgentKit
 import BrowserKit
 import SwiftUI
 
+#if DEBUG && targetEnvironment(simulator)
+private actor UITestNetworkRegionSequence {
+    private var remaining: [String]
+
+    init(_ value: String?) {
+        remaining = value.map { $0.components(separatedBy: ",") } ?? []
+    }
+
+    func next() async throws -> AccessGeoSiteCache.Region {
+        guard !remaining.isEmpty else { throw AccessNetworkRegionLookup.Failure.unavailable }
+        let value = remaining.removeFirst().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let region = AccessGeoSiteCache.Region(rawValue: value) else {
+            throw AccessNetworkRegionLookup.Failure.unavailable
+        }
+        // Give the UI test a deterministic opportunity to observe the checking state.
+        try await Task.sleep(for: .milliseconds(3800))
+        return region
+    }
+}
+#endif
+
 final class AegisAppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         _ = AccessDiagnosticArchive.hasPendingCleanup
@@ -143,9 +164,18 @@ struct AegisApp: App {
             networkRegion: geoSiteCache.map { _ in
 #if DEBUG
                 if isTest {
+#if targetEnvironment(simulator)
+                    let sequence = UITestNetworkRegionSequence(
+                        ProcessInfo.processInfo.environment["AEGIS_UI_TEST_REGION_SEQUENCE"]
+                    )
+                    let resolver = AccessNetworkRegionResolver(lookup: {
+                        try await sequence.next()
+                    }, monitorNetwork: false)
+#else
                     let resolver = AccessNetworkRegionResolver(lookup: {
                         throw AccessNetworkRegionLookup.Failure.unavailable
                     }, monitorNetwork: false)
+#endif
                     resolver.networkChanged(connected: true)
                     return resolver
                 }
