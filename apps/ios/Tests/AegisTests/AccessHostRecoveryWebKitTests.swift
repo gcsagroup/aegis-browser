@@ -1430,7 +1430,21 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
     private enum TerminalEntry { case lastPrivate, discardPrivate, ordinary }
 
     private func assertTerminalTabCleanup(_ entry: TerminalEntry) async throws {
-        let html = "<script>setInterval(()=>fetch('/pulse'+location.search,{cache:'no-store'}),40)</script>"
+        let html = """
+        <script>
+        let sending = false;
+        function pulse() {
+            if (sending) return;
+            sending = true;
+            fetch('/pulse' + location.search, {cache: 'no-store'})
+                .then(response => response.text())
+                .catch(() => {})
+                .finally(() => { sending = false; });
+        }
+        pulse();
+        setInterval(pulse, 40);
+        </script>
+        """
         let origin = OriginReceipt(port: 18_261, body: html)
         try await origin.start()
         defer { origin.stop() }
@@ -1449,16 +1463,43 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
         let tab = try XCTUnwrap(browser.activeTab), sibling = try XCTUnwrap(other.activeTab)
         for tab in [tab, sibling] { arm(tab, host: host, port: 18_260, coordinator: coordinator) }
         let url = URL(string: "http://localhost:18261/page?terminal")!
+        let siblingURL = URL(string: "http://localhost:18261/page?sibling")!
         try await tab.prepareContentRulesForTests()
         try await sibling.prepareContentRulesForTests()
         let window = show(tab.webView), otherWindow = show(sibling.webView)
-        tab.load(url); sibling.load(URL(string: "http://localhost:18261/page?sibling")!)
         defer { window.isHidden = true; otherWindow.isHidden = true }
-        try await waitUntil(seconds: 10, {
-            attach(tab.webView, to: window); attach(sibling.webView, to: otherWindow)
-            return opener.transcript.components(separatedBy: "/pulse?terminal").count > 3
-                && opener.transcript.components(separatedBy: "/pulse?sibling").count > 3
-        }, message: opener.transcript)
+        tab.load(url); sibling.load(siblingURL)
+
+        func pulseCount(_ marker: String, in transcript: String) -> Int {
+            transcript.components(separatedBy: "GET /pulse?\(marker) ").count - 1
+        }
+        func isPageReady(_ page: BrowserTab, at expectedURL: URL, in window: UIWindow, marker: String) -> Bool {
+            let view = page.webView
+            attach(view, to: window)
+            return page.committedMainFrameURL == expectedURL && view.url == expectedURL && !page.isLoading && !view.isLoading
+                && pulseCount(marker, in: opener.transcript) >= 3
+        }
+        func readinessDetails(_ page: BrowserTab, marker: String) -> String {
+            "\(marker) visible URL: \(String(describing: page.webView.url)); "
+                + "committed URL: \(String(describing: page.committedMainFrameURL)); error: \(page.loadingError ?? "none"); "
+                + "managed pulses: \(pulseCount(marker, in: opener.transcript)); direct pulses: \(pulseCount(marker, in: origin.transcript))"
+        }
+        func waitForPageReadiness(seconds: Int, _ isReady: () -> Bool) async throws -> Bool {
+            let deadline = ContinuousClock.now + .seconds(seconds)
+            while !isReady(), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            return isReady()
+        }
+        guard try await waitForPageReadiness(seconds: 10, {
+            let terminalReady = isPageReady(tab, at: url, in: window, marker: "terminal")
+            let siblingReady = isPageReady(sibling, at: siblingURL, in: otherWindow, marker: "sibling")
+            return terminalReady && siblingReady
+        }) else {
+            XCTFail("Both initial pages must commit and send three managed pulses before closing. "
+                + readinessDetails(tab, marker: "terminal") + ". " + readinessDetails(sibling, marker: "sibling"))
+            return
+        }
         let retainedView = tab.webView, store = tab.websiteDataStore, oldScope = tab.browsingScopeID
         var earlierView: WKWebView?
         var earlierWindow: UIWindow?
@@ -1468,11 +1509,17 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
             earlier.stop()
             try await earlier.prepareContentRulesForTests()
             let attached = show(earlier.webView)
-            earlier.load(URL(string: "http://localhost:18261/page?earlier")!)
             earlierWindow = attached
-            try await waitUntil {
-                attach(earlier.webView, to: attached)
-                return opener.transcript.components(separatedBy: "/pulse?earlier").count > 3
+            let earlierURL = URL(string: "http://localhost:18261/page?earlier")!
+            earlier.load(earlierURL)
+            guard try await waitForPageReadiness(seconds: 8, {
+                isPageReady(earlier, at: earlierURL, in: attached, marker: "earlier")
+                    && earlier.browsingScopeID == oldScope && earlier.websiteDataStore === store
+            }) else {
+                XCTFail("The earlier private page must commit and send three managed pulses before closing. "
+                    + readinessDetails(earlier, marker: "earlier") + "; same scope: \(earlier.browsingScopeID == oldScope); "
+                    + "same store: \(earlier.websiteDataStore === store)")
+                return
             }
             earlierView = earlier.webView
             if entry == .lastPrivate {
@@ -1487,13 +1534,17 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
         } else { browser.close(tab.id) }
         XCTAssertTrue(tab.isDisposed)
         XCTAssertFalse(store.proxyConfigurations.isEmpty, "the retained document has not committed its terminal page yet")
+        let replacement: BrowserTab?
         if entry != .ordinary {
             browser.switchProfile(to: .privateMode)
-            let replacement = try XCTUnwrap(browser.activeTab)
-            XCTAssertNotEqual(replacement.browsingScopeID, oldScope)
-            arm(replacement, host: host, port: 18_260, coordinator: coordinator)
-            replacement.load(URL(string: "http://localhost:18261/page?replacement")!)
-            attach(replacement.webView, to: window)
+            let page = try XCTUnwrap(browser.activeTab)
+            XCTAssertNotEqual(page.browsingScopeID, oldScope)
+            arm(page, host: host, port: 18_260, coordinator: coordinator)
+            page.load(URL(string: "http://localhost:18261/page?replacement")!)
+            attach(page.webView, to: window)
+            replacement = page
+        } else {
+            replacement = nil
         }
         try await waitUntil(seconds: 10, {
             if let active = browser.activeTab { attach(active.webView, to: window) }
@@ -1532,13 +1583,23 @@ final class AccessHostRecoveryWebKitTests: XCTestCase {
             opener.transcript.components(separatedBy: "/pulse?sibling").count > siblingCount
         }, message: "存活的兄弟页面必须继续发送请求")
         XCTAssertFalse(sibling.websiteDataStore.proxyConfigurations.isEmpty)
-        if entry != .ordinary {
-            let replacement = try XCTUnwrap(browser.activeTab)
+        if let replacement {
             try await waitUntil { opener.transcript.contains("/pulse?replacement") }
             XCTAssertFalse(replacement.websiteDataStore === store)
             XCTAssertFalse(replacement.websiteDataStore.proxyConfigurations.isEmpty)
         }
-        withExtendedLifetime((browser, retainedView, earlierView)) {}
+        let survivingPages = [sibling, replacement].compactMap { $0 }
+        // Retain these views so cleanup must receive their inert document commits.
+        let survivingViews = survivingPages.map(\.webView)
+        var inertPages: Set<UUID> = []
+        for page in survivingPages {
+            let id = page.instanceID
+            page.afterCurrentDocumentBecomesInert { inertPages.insert(id) }
+        }
+        browser.closeWindow(); other.closeWindow()
+        try await waitUntil(seconds: 10, { inertPages.count == survivingPages.count },
+                            message: "The surviving fixture pages must report inert documents before the listener stops")
+        withExtendedLifetime((browser, retainedView, earlierView, survivingViews)) {}
     }
 
     func testOldInstanceCleanupCannotUnbindRestoredTabOrCancelItsRecoveryAndProbe() async throws {
@@ -1766,6 +1827,8 @@ private final class PinnedFixtureNavigation: NSObject, WKNavigationDelegate {
     private let hosts: Set<String>
     private let certificate: SecCertificate
     private let leaf: Data
+    private var committedNavigation: WKNavigation?
+    private(set) var finishedDocumentCount = 0
 
     init(tab: BrowserTab, hosts: Set<String>, certificate: SecCertificate) {
         self.tab = tab
@@ -1821,18 +1884,25 @@ private final class PinnedFixtureNavigation: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ view: WKWebView, didCommit navigation: WKNavigation!) {
+        committedNavigation = navigation
         tab.webView(view, didCommit: navigation)
     }
 
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
         tab.webView(view, didFinish: navigation)
+        if let navigation, navigation === committedNavigation {
+            committedNavigation = nil
+            finishedDocumentCount += 1
+        }
     }
 
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if navigation === committedNavigation { committedNavigation = nil }
         tab.webView(view, didFailProvisionalNavigation: navigation, withError: error)
     }
 
     func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if navigation === committedNavigation { committedNavigation = nil }
         tab.webView(view, didFail: navigation, withError: error)
     }
 }
@@ -3171,6 +3241,13 @@ extension AccessHostRecoveryWebKitTests {
         try await exercisePublicRegionalSites(usesBetaCatalogue: true, checksRegion: true)
     }
 
+    func testPrivateBetaFirstNodeRegionComparisonOnDevice() async throws {
+        guard ProcessInfo.processInfo.environment["AEGIS_VERIFY_PRIVATE_BETA_REGION"] == "1" else {
+            throw XCTSkip("Requires a real iPhone and the first private Beta node")
+        }
+        try await exercisePublicRegionalSites(usesBetaCatalogue: true, checksRegion: true, checksRegionOnly: true)
+    }
+
     func testManualWebsiteFailureOffersOneShotProxyRetryOnDevice() async throws {
         guard ProcessInfo.processInfo.environment["AEGIS_VERIFY_MANUAL_PROXY_RETRY"] == "1" else {
             throw XCTSkip("Requires an explicit real-iPhone manual proxy retry check")
@@ -3395,7 +3472,7 @@ extension AccessHostRecoveryWebKitTests {
         XCTAssertTrue(laterIsOriginal)
     }
 
-    private func exercisePublicRegionalSites(usesBetaCatalogue: Bool, checksRegion: Bool = false,
+    private func exercisePublicRegionalSites(usesBetaCatalogue: Bool, checksRegion: Bool = false, checksRegionOnly: Bool = false,
                                              checksManualRetry: Bool = false, checksOutsideRegion: Bool = false) async throws {
         let fixture = AccessGeoSiteCacheTests.Fixture()
         defer { fixture.clean() }
@@ -3562,6 +3639,11 @@ extension AccessHostRecoveryWebKitTests {
                 throw XCTSkip("The independent original exit is not outside mainland China")
             } catch {
                 XCTFail("The independent original and managed exit observations could not both complete")
+            }
+            if checksRegionOnly {
+                browser.closeWindow()
+                if let core { _ = await core.stopAndConfirm() }
+                return
             }
             if checksRegion {
                 if coordinator.websiteSelection?.usesAutomaticRegion == true {
@@ -5609,6 +5691,10 @@ extension AccessHostRecoveryWebKitTests {
         let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
         defer { browser.closeWindow() }
         let tab = try XCTUnwrap(browser.activeTab)
+#if DEBUG && targetEnvironment(simulator)
+        // The in-memory origin serves only plaintext HTTP on the synthetic hosts.
+        tab.keepsExplicitHTTPForTesting = true
+#endif
         try await tab.prepareContentRulesForTests()
         let restoreOriginal = try observeOriginalStore(of: tab, port: originalPort)
         defer { restoreOriginal() }
@@ -5620,7 +5706,8 @@ extension AccessHostRecoveryWebKitTests {
         tab.load(post)
         XCTAssertNotNil(tab.loadingError)
         XCTAssertEqual(publisher.provisionCount, 0)
-        post.httpBody = Data("site-write".utf8)
+        let postBody = "site-write"
+        post.httpBody = Data(postBody.utf8)
         tab.load(post)
         XCTAssertNotNil(tab.loadingError)
         XCTAssertEqual(publisher.provisionCount, 0)
@@ -5629,25 +5716,46 @@ extension AccessHostRecoveryWebKitTests {
         try await waitUntil(seconds: 15, {
             self.attach(tab.webView, to: window)
             return tab.committedMainFrameURL == final && !tab.isLoading && managed.transcript.contains("GET /a.css ")
-        }, message: "A managed redirect must commit a real document and load its unmatched stylesheet: \(managed.transcript)")
+        }, message: "A managed redirect must commit a real document and load its unmatched stylesheet. "
+            + "Managed connections: \(managed.authorities); original connections: \(original.authorities); "
+            + "error: \(tab.loadingError ?? "none"); requests: \(managed.transcript)")
         XCTAssertEqual(tab.boundHostName, final.host)
         XCTAssertTrue(managed.transcript.contains("GET /redirect "))
         XCTAssertTrue(managed.transcript.contains("GET /final "))
         XCTAssertTrue(managed.authorities.contains("cdn.invalid:80"))
         XCTAssertTrue(original.authorities.isEmpty)
         XCTAssertFalse(managed.transcript.contains("cold-post"))
+        let landingView = tab.webView
+        let landingStore = tab.websiteDataStore
 
         post.url = start.appendingPathComponent("cross-store-post")
         tab.load(post)
         XCTAssertNotNil(tab.loadingError)
         XCTAssertEqual(tab.boundHostName, final.host)
+        XCTAssertTrue(tab.webView === landingView)
+        XCTAssertTrue(tab.websiteDataStore === landingStore)
         XCTAssertFalse(managed.transcript.contains("cross-store-post"))
 
-        post.url = final.appendingPathComponent("same-store-post")
+        let sameStorePost = final.appendingPathComponent("same-store-post")
+        let postRequestLine = "POST /final/same-store-post "
+        post.url = sameStorePost
+        let previousOpenCount = managed.authorities.count
+        let previousTranscriptLength = managed.transcript.count
         tab.load(post)
-        try await waitUntil({ managed.transcript.contains("POST /final/same-store-post ") && !tab.isLoading },
-                            message: "A write in its existing managed store must reach the listener")
-        XCTAssertEqual(managed.transcript.components(separatedBy: "POST /final/same-store-post ").count, 2)
+        try await waitUntil({ tab.committedMainFrameURL == sameStorePost && !tab.isLoading && managed.transcript.contains(postRequestLine) },
+                            message: "A write in its existing managed store must reach the listener and commit. "
+                                + "New managed connections: \(managed.authorities.dropFirst(previousOpenCount)); "
+                                + "original connections: \(original.authorities); error: \(tab.loadingError ?? "none"); "
+                                + "requested: \(String(describing: tab.requestedURL)); committed: \(String(describing: tab.committedMainFrameURL)); "
+                                + "requests: \(managed.transcript.dropFirst(previousTranscriptLength))")
+        XCTAssertTrue(tab.webView === landingView)
+        XCTAssertTrue(tab.websiteDataStore === landingStore)
+        let transcript = managed.transcript
+        XCTAssertEqual(transcript.components(separatedBy: postRequestLine).count - 1, 1)
+        XCTAssertEqual(transcript.components(separatedBy: postBody).count - 1, 1)
+        XCTAssertFalse(transcript.contains("cold-post"))
+        XCTAssertTrue(original.authorities.isEmpty)
+        XCTAssertFalse(transcript.contains("cross-store-post"))
         XCTAssertEqual(publisher.provisionCount, 1)
 
         XCTAssertFalse(coordinator.snapshot(for: tab).autoRecoveryEnabled)
@@ -5954,8 +6062,24 @@ extension AccessHostRecoveryWebKitTests {
     private func verifyCommittedLegacyLanding(managedPort: UInt16, serviceOverride: LandingServiceOverride? = nil) async throws {
         // NWListener cancels asynchronously, so consecutive scenarios use separate port pairs.
         let originalPort = managedPort + 1
-        let managed = AnsweringOpener(body: "<title>Legacy route</title>")
-        let original = AnsweringOpener(finishAfterRecording: true)
+        let parent = try AccessSiteHost("review-legacy.invalid")
+        let child = try AccessSiteHost("www.review-legacy.invalid")
+        let hosts: Set<String> = [parent.rawValue, child.rawValue]
+        let start = try XCTUnwrap(URL(string: "https://\(parent.rawValue)/review-start"))
+        let landing = try XCTUnwrap(URL(string: "https://\(child.rawValue)/review-landing"))
+        let childAuthority = "\(child.rawValue):443"
+        let (managedTLS, certificate) = try fixtureTLSIdentity()
+        let (originalTLS, _) = try fixtureTLSIdentity()
+        let managedTitle = "Managed legacy landing"
+        let originalTitle = "Original legacy landing"
+        let managedOrigin = OriginReceipt(port: 0, body: "<title>\(managedTitle)</title><main>\(managedTitle)</main>", tls: managedTLS)
+        let originalOrigin = OriginReceipt(port: 0, body: "<title>\(originalTitle)</title><main>\(originalTitle)</main>", tls: originalTLS)
+        try await managedOrigin.start()
+        defer { managedOrigin.stop() }
+        try await originalOrigin.start()
+        defer { originalOrigin.stop() }
+        let managed = FixtureOriginTunnels(port: managedOrigin.port, hosts: hosts)
+        let original = FixtureOriginTunnels(port: originalOrigin.port, hosts: hosts)
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let managedListener = try await makeListener(port: managedPort, tunnels: managed)
         try await managedListener.start(at: now)
@@ -5978,24 +6102,55 @@ extension AccessHostRecoveryWebKitTests {
         try await tab.prepareContentRulesForTests()
         let window = show(tab.webView)
         defer { window.isHidden = true }
+        let navigation = PinnedFixtureNavigation(tab: tab, hosts: hosts, certificate: certificate)
 
-        let parent = try AccessSiteHost("review-legacy.invalid")
-        let child = try AccessSiteHost("www.review-legacy.invalid")
-        let start = try XCTUnwrap(URL(string: "https://\(parent.rawValue)/review-start"))
-        let landing = try XCTUnwrap(URL(string: "https://\(child.rawValue)/review-landing"))
-        let childAuthority = "\(child.rawValue):443"
+        func targetGETCount(in origin: OriginReceipt, for target: URL) -> Int {
+            let requestLine = "GET \(target.path) "
+            return origin.transcript.components(separatedBy: "\r\n").filter { $0.hasPrefix(requestLine) }.count
+        }
+
+        func loadAndWait(for target: URL, in page: BrowserTab, navigation: PinnedFixtureNavigation,
+                         origin: OriginReceipt, title: String, seconds: TimeInterval = 12,
+                         issue: () throws -> Void) async throws {
+            func attachCurrent() -> WKWebView {
+                let view = page.webView
+                if view.navigationDelegate !== navigation { view.navigationDelegate = navigation }
+                attach(view, to: window)
+                return view
+            }
+            let previousDocument = page.liveCommittedDocumentSequence
+            let previousFinishes = navigation.finishedDocumentCount
+            let previousRequests = targetGETCount(in: origin, for: target)
+            _ = attachCurrent()
+            try issue()
+            try await waitUntil(seconds: seconds, {
+                let view = attachCurrent()
+                return page.liveCommittedDocumentSequence != previousDocument
+                    && navigation.finishedDocumentCount > previousFinishes
+                    && page.liveCommittedDocumentURL == target && view.url == target
+                    && !page.isLoading && !view.isLoading && page.loadingError == nil && view.title == title
+                    && targetGETCount(in: origin, for: target) > previousRequests
+            }, message: "\(title) must receive a new GET and finish \(target). Error: \(page.loadingError ?? "none")")
+            XCTAssertEqual(targetGETCount(in: origin, for: target) - previousRequests, 1,
+                           "Each completed navigation must deliver exactly one target GET")
+        }
+
         XCTAssertEqual(coordinator.websiteAccelerationMode, .manual)
         XCTAssertFalse(coordinator.requiresProxy(tab: tab, url: start))
         XCTAssertTrue(coordinator.requiresProxyPreparation(tab: tab, url: start))
-        tab.loadFromAddressBar(start)
-        try await commitGeoSiteReviewConnect(start, tab: tab, window: window, observer: managed)
+        try await loadAndWait(for: start, in: tab, navigation: navigation, origin: managedOrigin, title: managedTitle) {
+            tab.loadFromAddressBar(start)
+        }
+        XCTAssertTrue(managed.authorities.contains("\(parent.rawValue):443"))
         let entry = try XCTUnwrap(publisher.currentEndpoint)
         XCTAssertEqual(tab.boundHostName, parent.rawValue)
         XCTAssertNil(coordinator.websiteRouteChoice(for: tab))
         XCTAssertEqual(coordinator.registry.endpoint(scopeID: tab.browsingScopeID, host: parent, isPrivate: false), entry)
         let parentStore = tab.websiteDataStore
-        _ = try XCTUnwrap(tab.webView.load(URLRequest(url: landing)))
-        try await commitGeoSiteReviewConnect(landing, tab: tab, window: window, observer: managed)
+        try await loadAndWait(for: landing, in: tab, navigation: navigation, origin: managedOrigin, title: managedTitle) {
+            _ = try XCTUnwrap(tab.webView.load(URLRequest(url: landing)))
+        }
+        XCTAssertTrue(managed.authorities.contains(childAuthority))
         XCTAssertEqual(tab.parentForProxyLanding(landing), parent.rawValue)
         XCTAssertEqual(tab.boundHostName, child.rawValue)
         XCTAssertTrue(coordinator.requiresProxy(tab: tab, url: landing))
@@ -6004,6 +6159,7 @@ extension AccessHostRecoveryWebKitTests {
         XCTAssertFalse(childStore === parentStore)
         let childView = tab.webView
         let childEpoch = tab.navigationEpoch
+        let childAttempt = tab.currentAttemptIDForTests
 
         coordinator.setWebsiteAccelerationMode(.smart, for: tab)
         XCTAssertEqual(coordinator.websiteAccelerationMode, .smart)
@@ -6012,6 +6168,7 @@ extension AccessHostRecoveryWebKitTests {
         XCTAssertTrue(tab.websiteDataStore === childStore)
         XCTAssertTrue(tab.webView === childView)
         XCTAssertEqual(tab.navigationEpoch, childEpoch)
+        XCTAssertEqual(tab.currentAttemptIDForTests, childAttempt)
         XCTAssertTrue(coordinator.requiresProxy(tab: tab, url: landing))
         XCTAssertNil(tab.loadingError)
 
@@ -6019,14 +6176,16 @@ extension AccessHostRecoveryWebKitTests {
             coordinator.setWebsiteRouteChoice(.service, for: tab, displayedHost: child)
             XCTAssertEqual(coordinator.websiteRouteChoice(for: tab), .service)
             var expectedEpoch = childEpoch
+            var expectedAttempt = childAttempt
             if serviceOverride == .reloadBeforeClearing {
-                let priorConnects = managed.authorities.filter { $0 == childAuthority }.count
-                tab.reload()
-                try await commitGeoSiteReviewConnect(landing, tab: tab, window: window, observer: managed,
-                                                      after: priorConnects)
+                try await loadAndWait(for: landing, in: tab, navigation: navigation, origin: managedOrigin, title: managedTitle) {
+                    tab.reload()
+                }
                 XCTAssertFalse(original.authorities.contains(childAuthority))
+                XCTAssertEqual(targetGETCount(in: originalOrigin, for: landing), 0)
                 XCTAssertEqual(tab.parentForProxyLanding(landing), parent.rawValue)
                 expectedEpoch = tab.navigationEpoch
+                expectedAttempt = tab.currentAttemptIDForTests
             }
             coordinator.setWebsiteRouteChoice(nil, for: tab, displayedHost: child)
             XCTAssertNil(coordinator.websiteRouteChoice(for: tab))
@@ -6035,35 +6194,37 @@ extension AccessHostRecoveryWebKitTests {
             XCTAssertTrue(tab.webView === childView)
             XCTAssertTrue(tab.websiteDataStore === childStore)
             XCTAssertEqual(tab.navigationEpoch, expectedEpoch)
+            XCTAssertEqual(tab.currentAttemptIDForTests, expectedAttempt)
         }
 
-        let priorManagedConnects = managed.authorities.filter { $0 == childAuthority }.count
-        tab.reload()
-        try await waitUntil({
-            self.attach(tab.webView, to: window)
-            return managed.authorities.filter { $0 == childAuthority }.count > priorManagedConnects
-                || original.authorities.contains(childAuthority) || (!tab.isLoading && tab.loadingError != nil)
-        }, message: "The committed legacy landing must remain reloadable in Smart mode")
-        XCTAssertGreaterThan(managed.authorities.filter { $0 == childAuthority }.count, priorManagedConnects)
+        try await loadAndWait(for: landing, in: tab, navigation: navigation,
+                              origin: managedOrigin, title: managedTitle, seconds: 8) {
+            tab.reload()
+        }
         XCTAssertFalse(original.authorities.contains(childAuthority))
+        XCTAssertEqual(targetGETCount(in: originalOrigin, for: landing), 0)
         XCTAssertEqual(publisher.provisionCount, 1)
-        tab.stop()
-
+        let priorOriginalConnects = original.authorities.filter { $0 == childAuthority }.count
+        let priorOriginalGETs = targetGETCount(in: originalOrigin, for: landing)
+        let beforeColdLoad = managed.authorities.filter { $0 == childAuthority }.count
+        let beforeColdManagedGETs = targetGETCount(in: managedOrigin, for: landing)
         let cold = browser.newTab()
         try await cold.prepareContentRulesForTests()
         for target in [start, landing] {
             XCTAssertFalse(coordinator.requiresProxy(tab: cold, url: target))
             XCTAssertFalse(coordinator.requiresProxyPreparation(tab: cold, url: target))
         }
-        let priorOriginalConnects = original.authorities.filter { $0 == childAuthority }.count
-        let beforeColdLoad = managed.authorities.filter { $0 == childAuthority }.count
-        attach(cold.webView, to: window)
-        cold.load(landing)
-        try await waitUntil({ original.authorities.filter { $0 == childAuthority }.count > priorOriginalConnects },
-                            message: "An independent cold tab must use its original store for the same host")
+        let coldNavigation = PinnedFixtureNavigation(tab: cold, hosts: hosts, certificate: certificate)
+        try await loadAndWait(for: landing, in: cold, navigation: coldNavigation,
+                              origin: originalOrigin, title: originalTitle, seconds: 8) {
+            cold.load(URLRequest(url: landing, cachePolicy: .reloadIgnoringLocalCacheData))
+        }
+        XCTAssertGreaterThan(original.authorities.filter { $0 == childAuthority }.count, priorOriginalConnects)
+        XCTAssertEqual(targetGETCount(in: originalOrigin, for: landing) - priorOriginalGETs, 1)
         XCTAssertTrue(cold.websiteDataStore === cold.originalWebsiteDataStore)
         XCTAssertNil(cold.parentForProxyLanding(landing))
         XCTAssertEqual(managed.authorities.filter { $0 == childAuthority }.count, beforeColdLoad)
+        XCTAssertEqual(targetGETCount(in: managedOrigin, for: landing), beforeColdManagedGETs)
 
         browser.switchProfile(to: .privateMode)
         let privateTab = try XCTUnwrap(browser.activeTab)
