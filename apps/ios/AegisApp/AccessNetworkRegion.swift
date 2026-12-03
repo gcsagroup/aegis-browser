@@ -411,10 +411,12 @@ struct AccessNetworkCountryPresentation {
         let font = CTFontCreateWithName("AppleColorEmoji" as CFString, 20, nil)
         let attributes = [NSAttributedString.Key(kCTFontAttributeName as String): font]
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: flag, attributes: attributes))
-        let runs = CTLineGetGlyphRuns(line) as! [CTRun]
-        guard runs.count == 1, CTRunGetGlyphCount(runs[0]) == 1 else { return false }
+        let runs = CTLineGetGlyphRuns(line) as NSArray
+        // Verify the Core Foundation element type before bridging the array.
+        guard runs.count == 1, CFGetTypeID(runs[0] as CFTypeRef) == CTRunGetTypeID(),
+              let run = (runs as? [CTRun])?.first, CTRunGetGlyphCount(run) == 1 else { return false }
         var glyph: CGGlyph = 0
-        CTRunGetGlyphs(runs[0], CFRange(location: 0, length: 1), &glyph)
+        CTRunGetGlyphs(run, CFRange(location: 0, length: 1), &glyph)
         return glyph != 0
     }
 }
