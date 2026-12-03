@@ -1,5 +1,6 @@
 import AccessKit
 import BrowserKit
+import Combine
 import CryptoKit
 import Foundation
 import os
@@ -334,25 +335,210 @@ final class AccessGeoSiteCacheTests: XCTestCase {
     }
 
     func testNetworkRegionCodesRejectAmbiguousMainlandAndConflicts() throws {
-        func parse(_ location: String, consistency: String? = nil) throws -> Cache.Region {
+        func parse(_ location: String, consistency: String? = nil, status: Int = 0, ok: Bool = true) throws -> AccessNetworkRegionLookup.Detection {
             let extra = consistency.map { ",\"geo_consistency\":{\"location_country\":\"\($0)\"}" } ?? ""
-            return try AccessNetworkRegionLookup.region(in: Data(
-                "{\"code\":0,\"data\":{\"ok\":true,\"country\":\"CN\",\"location\":\(location)\(extra)}}".utf8
+            return try AccessNetworkRegionLookup.detection(in: Data(
+                "{\"code\":\(status),\"data\":{\"ok\":\(ok),\"country\":\"CN\",\"location\":\(location)\(extra)}}".utf8
             ))
         }
-        XCTAssertEqual(try parse("{\"country_code\":\"CN\",\"normalized_country_code\":\" cn \"}"), .mainland)
-        XCTAssertEqual(try parse("{\"country_code\":\"CN\"}", consistency: "CN"), .mainland)
-        for region in ["HK", "MO", "TW"] {
-            XCTAssertEqual(try parse("{\"country_code\":\"CN\"}", consistency: region), .outsideMainland)
+        for code in ["CN", "HK", "MO", "TW", "SG", "JP", "AX"] {
+            let expected: Cache.Region = code == "CN" ? .mainland : .outsideMainland
+            let normalized = try parse("{\"country_code\":\"CN\",\"normalized_country_code\":\" \(code.lowercased()) \"}")
+            XCTAssertEqual(normalized.countryCode, code)
+            XCTAssertEqual(normalized.region, expected)
+            XCTAssertEqual(try parse("{\"country_code\":\"CN\"}", consistency: code), normalized)
         }
-        XCTAssertEqual(try parse("{\"country_code\":\" sg \"}"), .outsideMainland)
+        let raw = try parse("{\"country_code\":\" sg \"}")
+        XCTAssertEqual(raw.region, .outsideMainland)
+        XCTAssertEqual(raw.countryCode, "SG")
         XCTAssertThrowsError(try parse("{\"country_code\":\"CN\"}"))
         XCTAssertThrowsError(try parse("{\"country_code\":\"XX\"}"))
         XCTAssertThrowsError(try parse("{\"country_code\":\"ß\"}"))
-        XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"EU\"}"))
-        XCTAssertThrowsError(try parse("{\"country_code\":\"UN\"}"))
+        for code in ["EU", "UN", "EZ", "QO", "001"] {
+            XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"\(code)\"}"))
+            XCTAssertThrowsError(try parse("{\"country_code\":\"\(code)\"}"))
+        }
         XCTAssertThrowsError(try parse("null"))
         XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"CN\"}", consistency: "HK"))
+        XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"SG\"}", status: 1))
+        XCTAssertThrowsError(try parse("{\"normalized_country_code\":\"SG\"}", ok: false))
+    }
+
+    private static func countryDetection(_ code: String) throws -> AccessNetworkRegionLookup.Detection {
+        try AccessNetworkRegionLookup.detection(in: Data(
+            "{\"code\":0,\"data\":{\"ok\":true,\"location\":{\"normalized_country_code\":\"\(code)\"}}}".utf8
+        ))
+    }
+
+    func testCountryPresentationUsesAppLocaleAndDoesNotInferUnknown() throws {
+        for code in ["CN", "HK", "MO", "TW", "SG", "JP", "AX"] {
+            let en = try XCTUnwrap(AccessNetworkCountryPresentation(countryCode: code, locale: Locale(identifier: "en")))
+            let zh = try XCTUnwrap(AccessNetworkCountryPresentation(countryCode: code, locale: Locale(identifier: "zh-Hans")))
+            XCTAssertEqual(en.name, Locale(identifier: "en").localizedString(forRegionCode: code))
+            XCTAssertEqual(zh.name, Locale(identifier: "zh-Hans").localizedString(forRegionCode: code))
+            XCTAssertNotEqual(en.name, zh.name)
+            XCTAssertTrue(en.text.hasSuffix(" " + en.name))
+            XCTAssertFalse(en.name.unicodeScalars.contains { (0x1F1E6...0x1F1FF).contains($0.value) })
+        }
+        XCTAssertEqual(AccessNetworkCountryPresentation(countryCode: "SG", locale: Locale(identifier: "en"))?.text, "🇸🇬 Singapore")
+        let fallback = try XCTUnwrap(AccessNetworkCountryPresentation(countryCode: "AX", locale: Locale(identifier: "en"),
+                                                                    canRenderFlag: { _ in false }))
+        XCTAssertEqual(fallback.name, Locale(identifier: "en").localizedString(forRegionCode: "AX"))
+        XCTAssertEqual(fallback.text, "🌐 " + fallback.name)
+        for code in [nil, "", "XX", "EU", "UN", "EZ", "QO", "001", "ß", "USA"] {
+            XCTAssertNil(AccessNetworkCountryPresentation(countryCode: code, locale: Locale(identifier: "en")))
+        }
+    }
+
+    func testAppleGeographicalTerritoriesAndAllSupportedCountryLocales() throws {
+        // Deliberately use Apple's full alpha-2 inventory minus known nonterritories,
+        // independently of the production geographical-parent/leaf filter.
+        let organizations = Set(["EU", "UN", "EZ", "QO"])
+        let territories = Locale.Region.isoRegions.map(\.identifier).filter { code in
+            code.utf8.count == 2 && code.utf8.allSatisfy { (65...90).contains($0) }
+                && !organizations.contains(code)
+        }
+        let languages = AegisLanguageFamily.allCases.map(\.rawValue)
+        var rendered: [String: [String: String]] = [:]
+        for code in territories {
+            let detection = try Self.countryDetection(code)
+            XCTAssertEqual(detection.countryCode, code)
+            XCTAssertEqual(detection.region, code == "CN" ? .mainland : .outsideMainland)
+            if code != "CN" {
+                let raw = try AccessNetworkRegionLookup.detection(in: JSONSerialization.data(withJSONObject: [
+                    "code": 0, "data": ["ok": true, "country": "CN", "location": ["country_code": code.lowercased()]]
+                ]))
+                XCTAssertEqual(raw, detection)
+            }
+            let expectedScalars = code.unicodeScalars.map { $0.value - 65 + 0x1F1E6 }
+            var localizedValues: [String: String] = [:]
+            for language in languages {
+                let locale = Locale(identifier: language)
+                let expectedName = try XCTUnwrap(locale.localizedString(forRegionCode: code))
+                XCTAssertFalse(expectedName.isEmpty)
+                XCTAssertNotEqual(expectedName, code)
+                let value = try XCTUnwrap(AccessNetworkCountryPresentation(countryCode: code, locale: locale))
+                XCTAssertEqual(value.name, expectedName)
+                XCTAssertTrue(value.text.hasSuffix(" " + expectedName))
+                let symbol = String(value.text.split(separator: " ", maxSplits: 1)[0])
+                if symbol != "🌐" { XCTAssertEqual(symbol.unicodeScalars.map(\.value), expectedScalars) }
+                localizedValues[language] = value.text
+            }
+            rendered[code] = localizedValues
+        }
+        let attachment = XCTAttachment(data: try JSONSerialization.data(withJSONObject: rendered, options: [.prettyPrinted, .sortedKeys]),
+                                       uniformTypeIdentifier: "public.json")
+        attachment.name = "Apple geographical territories in all app languages"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    func testCommittedCountryTTLFailurePreviewAndReset() async throws {
+        let calls = RegionLookupCalls()
+        var now: TimeInterval = 1
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() }, uptime: { now }, monitorNetwork: false)
+        func waitFor(_ condition: () async -> Bool) async throws {
+            for _ in 0..<100 {
+                if await condition() { return }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTFail("Country lookup did not reach expected state")
+        }
+        resolver.networkChanged(connected: true)
+        resolver.setDemand { true }
+        try await waitFor { await calls.count == 1 }
+        await calls.finishDetection(0, with: .success(try Self.countryDetection("SG")))
+        try await waitFor { resolver.currentCountryCode == "SG" }
+        resolver.setDemand { false }
+        let previewID = UUID()
+        var preview: AccessNetworkRegionResolver.State = .idle
+        resolver.preview(id: previewID, eligible: { true }, changed: { preview = $0 })
+        try await waitFor { await calls.count == 2 }
+        await calls.finishDetection(1, with: .success(try Self.countryDetection("JP")))
+        try await waitFor { preview == .resolved(.outsideMainland) }
+        XCTAssertEqual(resolver.currentCountryCode, "SG", "Preview must not replace committed country")
+        resolver.cancelPreview(id: previewID)
+        now += 180
+        XCTAssertNil(resolver.currentCountryCode)
+        XCTAssertEqual(resolver.appliedRegion, .outsideMainland)
+        XCTAssertEqual(resolver.currentState, .idle)
+        resolver.setDemand { true }
+        try await waitFor { await calls.count == 3 }
+        XCTAssertNil(resolver.currentCountryCode)
+        await calls.finishDetection(2, with: .failure(AccessNetworkRegionLookup.Failure.unavailable))
+        try await waitFor { resolver.state == .unavailable }
+        XCTAssertNil(resolver.currentCountryCode)
+        XCTAssertEqual(resolver.appliedRegion, .outsideMainland)
+        resolver.retry()
+        try await waitFor { await calls.count == 4 }
+        await calls.finishDetection(3, with: .success(try Self.countryDetection("JP")))
+        try await waitFor { resolver.currentCountryCode == "JP" }
+        resolver.reset()
+        XCTAssertNil(resolver.currentCountryCode)
+        XCTAssertNil(resolver.appliedRegion)
+        resolver.preview(eligible: { true }, changed: { preview = $0 })
+        try await waitFor { await calls.count == 5 }
+        await calls.finishDetection(4, with: .success(try Self.countryDetection("CN")))
+        try await waitFor { preview == .resolved(.mainland) }
+        XCTAssertNil(resolver.currentCountryCode, "A preview without a formal result cannot supply a country")
+        resolver.networkChanged(connected: false)
+        XCTAssertNil(resolver.appliedRegion)
+    }
+
+    func testCountryVisibilityRefreshesWithoutDemandAndSameRegionKeepsConfirmation() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: .init(mode: .manual, automaticScope: .all, regionSource: .automatic))
+        let calls = RegionLookupCalls()
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["protected.example.invalid": "privacy"], forKey: "browser.websiteAcceleration.siteChoices.v1")
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, locationPreferences: defaults, geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        func detect(_ code: String, index: Int) async throws {
+            coordinator.retryNetworkRegion()
+            for _ in 0..<100 where await calls.count <= index { try await Task.sleep(for: .milliseconds(10)) }
+            await calls.finishDetection(index, with: .success(try Self.countryDetection(code)))
+            for _ in 0..<100 where resolver.currentCountryCode != code { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertEqual(coordinator.networkCountryCode(for: tab), code)
+        }
+        try await detect("SG", index: 0)
+        var changes = 0
+        let observation = coordinator.objectWillChange.sink { changes += 1 }
+        defer { observation.cancel() }
+        let revision = coordinator.revision
+        browser.setWindowForeground(false)
+        XCTAssertNil(coordinator.networkCountryCode(for: tab))
+        XCTAssertGreaterThan(changes, 0)
+        let beforeForeground = changes
+        browser.setWindowForeground(true)
+        XCTAssertEqual(coordinator.networkCountryCode(for: tab), "SG")
+        XCTAssertGreaterThan(changes, beforeForeground)
+        XCTAssertEqual(coordinator.revision, revision)
+        let count = await calls.count
+        XCTAssertEqual(count, 1, "Displaying a cached result cannot add lookup demand")
+        var website = try XCTUnwrap(cache.selection)
+        website.mode = .smart
+        let confirmation = try await coordinator.regionalConfirmation(website, overseas: .init(enabled: false, mode: .all), for: browser)
+        let reviewedRevision = cache.revision
+        try await detect("JP", index: 1)
+        XCTAssertEqual(cache.revision, reviewedRevision)
+        try await coordinator.confirmRegional(confirmation, for: browser) { true }
+        browser.switchProfile(to: .privateMode)
+        XCTAssertNil(coordinator.networkCountryCode(for: tab), "Inactive ordinary tabs cannot expose the cached country")
+        XCTAssertNil(coordinator.networkCountryCode(for: try XCTUnwrap(browser.activeTab)))
+        browser.switchProfile(to: .standard)
+        let ordinary = try XCTUnwrap(browser.activeTab)
+        ordinary.loadFromAddressBar(URL(string: "https://protected.example.invalid/")!)
+        XCTAssertNil(coordinator.networkCountryCode(for: ordinary))
     }
 
     func testRegionLookupDiscardsPreviousPathAndStopsInManualMode() async throws {
@@ -404,10 +590,10 @@ final class AccessGeoSiteCacheTests: XCTestCase {
     }
 
     private actor RegionLookupCalls {
-        private var continuations: [CheckedContinuation<Cache.Region, Error>] = []
+        private var continuations: [CheckedContinuation<AccessNetworkRegionLookup.Detection, Error>] = []
         var count: Int { continuations.count }
 
-        func next() async throws -> Cache.Region {
+        func next() async throws -> AccessNetworkRegionLookup.Detection {
             try await withCheckedThrowingContinuation { continuations.append($0) }
         }
 
@@ -416,8 +602,17 @@ final class AccessGeoSiteCacheTests: XCTestCase {
                 XCTFail("Region lookup request \(index) was not issued; received \(continuations.count) request(s)")
                 return
             }
+            finishDetection(index, with: result.map { .init(region: $0) })
+        }
+
+        func finishDetection(_ index: Int, with result: Result<AccessNetworkRegionLookup.Detection, Error>) {
+            guard continuations.indices.contains(index) else {
+                XCTFail("Country lookup request was not issued")
+                return
+            }
             continuations[index].resume(with: result)
         }
+
     }
 
     func testLegacyDefaultsWithoutLedgerDoNotAuthorizeNewDebianHost() async throws {
