@@ -44,6 +44,11 @@ def load(browser, enforce_history=False):
                 raise ValueError('功能测试过滤器无效：' + name)
         if any(not filters for filters in selections.values()):
             raise ValueError('功能测试选择不能为空：' + name)
+        targets = feature.get('nativeTargets', [])
+        if (not isinstance(targets, list) or
+                not all(isinstance(t, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', t) for t in targets)
+                or len(set(targets)) != len(targets)):
+            raise ValueError('原生构建目标无效：' + name)
         scripts = feature.get('regressionScripts', [])
         if not isinstance(scripts, list):
             raise ValueError('功能回归脚本清单无效：' + name)

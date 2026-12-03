@@ -47,6 +47,14 @@ class ContractTests(unittest.TestCase):
     def save_features(self):
         self.write(self.browser / 'release-feature-contract.json', json.dumps(self.features))
 
+    def test_native_targets_require_distinct_build_target_names(self):
+        for targets in ('unit_tests', ['-t'], ['../target'], ['x', 'x'], [None]):
+            with self.subTest(targets=targets):
+                self.features['features'][0]['nativeTargets'] = targets
+                self.save_features()
+                with self.assertRaisesRegex(ValueError, '原生构建目标'):
+                    contract.load(self.browser)
+
     def receipt(self):
         _, sha = contract.load(self.browser)
         return {'featureContractSha256': sha, 'featureChecks': {

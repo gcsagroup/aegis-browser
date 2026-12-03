@@ -16,6 +16,52 @@ spec.loader.exec_module(ci)
 
 
 class CandidateTests(unittest.TestCase):
+    def test_native_targets_follow_platform_and_deduplicate_shared_binaries(self):
+        features = ci.contract.load(ci.BROWSER)[0]['features']
+        mac, win, android = (ci.build_targets(name, features) for name in ('mac', 'windows', 'android'))
+        for desktop in (mac, win):
+            self.assertIn('aegis_gesture_unittests', desktop)
+            self.assertEqual(desktop.count('interactive_ui_tests'), 1)
+        self.assertNotIn('aegis_gesture_unittests', android)
+        self.assertIn('aegis_uninstall_view_unittests', win)
+        self.assertNotIn('aegis_uninstall_view_unittests', mac)
+        self.assertIn('access_internal_test_core_mac_unittests', mac)
+        self.assertNotIn('access_internal_test_core_mac_unittests', win)
+        future = [{'id': 'next', 'platforms': ['android-arm64'], 'nativeTargets': ['new_unittests']}]
+        self.assertIn('new_unittests', ci.build_targets('android', future))
+
+    def test_gesture_summary_requires_all_selected_cases_once(self):
+        case = 'AegisGestureSettingsTest.Practice'
+        for attempts in ([], [{'status': 'SKIPPED'}], [{'status': 'FAILURE'}, {'status': 'SUCCESS'}]):
+            with self.subTest(attempts=attempts), self.assertRaises(ValueError):
+                ci.gesture_cases({'all_tests': [case], 'per_iteration_data': [{case: attempts}]}, ['*'])
+        with self.assertRaisesRegex(ValueError, '执行不完整'):
+            ci.gesture_cases({'all_tests': [case], 'per_iteration_data': [{}]}, ['*'])
+
+    def test_gesture_invocation_needs_fresh_output_and_both_pdf_modes(self):
+        feature = next(f for f in ci.contract.load(ci.BROWSER)[0]['features'] if f['id'] == 'MouseGestures')
+        unit = ['AegisGestureRecognizerTest.Click', 'AegisGestureSettingsTest.Practice']
+        ui = ['AegisGestureBrowserTest.Menu', 'AllPdfModes/AegisGesturePdfTest.Pages/0']
+        def emit(argv, cwd, log, source, minimum):
+            self.assertIn('--test-launcher-jobs=1', argv)
+            self.assertIn('--test-launcher-retry-limit=0', argv)
+            tests = unit if Path(argv[0]).stem == 'aegis_gesture_unittests' else ui
+            path = Path(next(a.split('=', 1)[1] for a in argv if str(a).startswith('--test-launcher-summary-output=')))
+            path.write_text(json.dumps({'all_tests': tests, 'per_iteration_data': [
+                {case: [{'status': 'SUCCESS'}] for case in tests}]}), encoding='utf-8')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(ci, 'run', side_effect=emit):
+                with self.assertRaisesRegex(ValueError, 'GuestView 或 OOPIF'):
+                    ci.run_gesture_tests(feature, 'windows', root, root, root, 0)
+                ui.append('AllPdfModes/AegisGesturePdfTest.Pages/1')
+                verified = ci.run_gesture_tests(feature, 'mac', root, root, root, 0)
+                self.assertEqual(verified['executed'], 5)
+                for row in verified['summaries'].values():
+                    self.assertEqual(row['sha256'], ci.sha256(root / row['file']))
+            with patch.object(ci, 'run'), self.assertRaises(FileNotFoundError):
+                ci.run_gesture_tests(feature, 'mac', root, root, root, 0)
+
     def test_candidate_workflow_routes_to_supported_host_architectures(self):
         workflow = (ci.ROOT / '.github/workflows/chromium-candidate.yml').read_text()
         routes = dict(re.findall(r"- platform: (\w+)\s+labels: '([^']+)'", workflow))
