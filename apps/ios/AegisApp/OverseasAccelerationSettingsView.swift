@@ -39,6 +39,36 @@ struct AccessRegionSummary: View {
     }
 }
 
+// Only entry links use this value. Detail/confirmation summaries retain source and scope.
+struct AccessNetworkCountryLink<Destination: View>: View {
+    @Environment(\.locale) private var locale
+    @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
+    @ObservedObject var tab: BrowserTab
+    private let destination: Destination
+
+    init(tab: BrowserTab, @ViewBuilder destination: () -> Destination) {
+        self.tab = tab
+        self.destination = destination()
+    }
+
+    var body: some View {
+        let country = AccessNetworkCountryPresentation(countryCode: hostStores.networkCountryCode(for: tab), locale: locale)
+        let name = country?.name ?? AegisLocalization.string("全球")
+        NavigationLink {
+            destination
+        } label: {
+            LabeledContent("网络环境") {
+                Text(verbatim: country?.text ?? AccessNetworkCountryPresentation.globalSymbol + " " + name)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .truncationMode(.tail)
+            }
+        }
+        .accessibilityLabel(Text("网络环境"))
+        .accessibilityValue(Text(verbatim: name))
+    }
+}
+
 private struct AccessRegionChoices: View {
     let selected: AccessGeoSiteCache.Region?
     let choose: (AccessGeoSiteCache.Region) -> Void
@@ -330,17 +360,24 @@ struct RegionalAccelerationSettingsView: View {
         Form {
             if canEdit, hostStores.websiteSelection != nil {
                 Section {
-                    NavigationLink {
+                    AccessNetworkCountryLink(tab: tab) {
                         regionEditor
-                    } label: {
-                        LabeledContent("网络环境") {
-                            VStack(alignment: .trailing) {
-                                AccessRegionSummary(selection: displayedSelection, state: displayedRegionState)
-                                if pendingRegion != nil { Text("待应用").foregroundStyle(.secondary) }
-                            }
-                        }
                     }
                     .accessibilityIdentifier("regional-region-link")
+                } footer: {
+                    if let pendingRegion {
+                        HStack {
+                            Text("待应用")
+                            if pendingRegion.source == .automatic {
+                                Text("自动检测")
+                            } else {
+                                Text("手动选择")
+                                if let region = pendingRegion.region { Text(region.localizedTitle) }
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("regional-region-pending")
+                    }
                 }
                 Section {
                     scopeChoice(.all, title: "全量")

@@ -2783,7 +2783,7 @@ extension AccessHostRecoveryWebKitTests {
         let resolver = AccessNetworkRegionResolver(lookup: {
             calls.withLock { $0 += 1 }
             try await Task.sleep(for: .seconds(30))
-            return .mainland
+            return .init(region: .mainland)
         }, monitorNetwork: false)
         resolver.networkChanged(connected: true)
         let gate = WindowPrepareGate()
@@ -2880,7 +2880,7 @@ extension AccessHostRecoveryWebKitTests {
         let cache = fixture.cache()
         await cache.restore(migrating: .init(mode: .smart, categories: [.douban], automaticScope: .categories,
                                              regionSource: .automatic))
-        let resolver = AccessNetworkRegionResolver(lookup: { .mainland }, monitorNetwork: false)
+        let resolver = AccessNetworkRegionResolver(lookup: { .init(region: .mainland) }, monitorNetwork: false)
         resolver.networkChanged(connected: true)
         let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
         let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
@@ -2928,7 +2928,7 @@ extension AccessHostRecoveryWebKitTests {
         let detected = OSAllocatedUnfairLock<AccessGeoSiteCache.Region?>(initialState: nil)
         let resolver = AccessNetworkRegionResolver(lookup: {
             guard let region = detected.withLock({ $0 }) else { throw URLError(.timedOut) }
-            return region
+            return .init(region: region)
         }, monitorNetwork: false)
         resolver.networkChanged(connected: true)
         let coordinator = AccessHostStoreCoordinator(publisher: publisher, channel: .dev, geoSiteCache: cache,
@@ -3292,7 +3292,7 @@ extension AccessHostRecoveryWebKitTests {
         } catch {
             throw XCTSkip("Independent public-network country observation is unavailable")
         }
-        let detected: AccessGeoSiteCache.Region
+        let detected: AccessNetworkRegionLookup.Detection
         do {
             detected = try await AccessNetworkRegionLookup.resolve(channel: .beta)
         } catch {
@@ -3303,11 +3303,12 @@ extension AccessHostRecoveryWebKitTests {
             XCTFail("GCSA original-network region lookup did not return a usable result")
             return
         }
-        let receipt = XCTAttachment(string: "Independent country=\(independent.country), region=\(independent.region.rawValue); GCSA region=\(detected.rawValue)")
+        let receipt = XCTAttachment(string: "Independent country=\(independent.country), region=\(independent.region.rawValue); GCSA region=\(detected.region.rawValue)")
         receipt.name = "Original network region comparison"
         receipt.lifetime = .keepAlways
         add(receipt)
-        XCTAssertEqual(detected, independent.region)
+        XCTAssertEqual(detected.region, independent.region)
+        XCTAssertTrue(detected.countryCode == independent.country, "Detected egress country must match the independent observation")
     }
 #endif
 
@@ -3315,7 +3316,7 @@ extension AccessHostRecoveryWebKitTests {
         let data = try JSONSerialization.data(withJSONObject: [
             "code": 0, "data": ["ok": true, "location": ["normalized_country_code": country]]
         ])
-        return try AccessNetworkRegionLookup.region(in: data)
+        return try AccessNetworkRegionLookup.detection(in: data).region
     }
 
     private enum RegionalDevicePrecondition: Error { case originalNotOutside }

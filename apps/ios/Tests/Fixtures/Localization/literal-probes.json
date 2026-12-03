@@ -110,5 +110,21 @@
     "vi": "Trang này dùng để xác nhận hành động riêng. Rời trang hoặc hủy sẽ loại bỏ phê duyệt dùng một lần và không thay đổi dấu trang.",
     "zh-Hans": "此页是独立动作确认。离开或取消会销毁一次性批准，不会修改收藏。",
     "zh-Hant": "此頁是獨立動作確認。離開或取消會銷毀一次性批准，不會修改收藏。"
+  },
+  "全球": {
+    "de": "Weltweit",
+    "en": "Global",
+    "es": "Mundial",
+    "fr": "Monde entier",
+    "id": "Seluruh dunia",
+    "it": "Globale",
+    "ja": "全世界",
+    "ko": "전 세계",
+    "ms": "Seluruh dunia",
+    "pt": "Mundial",
+    "th": "ทั่วโลก",
+    "vi": "Toàn cầu",
+    "zh-Hans": "全球",
+    "zh-Hant": "全球"
   }
 }

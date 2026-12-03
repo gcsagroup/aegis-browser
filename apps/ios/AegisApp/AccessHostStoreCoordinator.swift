@@ -250,6 +250,12 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
 
     func setGeoSiteForeground(window: UUID, eligible: Bool) {
         guard geoSiteCache != nil else { return }
+        if (geoSiteForegroundWindows[window] != nil) != eligible,
+           networkRegion?.currentCountryCode != nil {
+            // Eligibility is not published. Refresh presentation without changing
+            // routing/approval revisions or creating lookup demand.
+            objectWillChange.send()
+        }
         if eligible {
             guard geoSiteForegroundWindows[window] == nil else { return }
             geoSiteForegroundWindows[window] = UUID()
@@ -514,6 +520,17 @@ final class AccessHostStoreCoordinator: ObservableObject, BrowserHostStoreCoordi
     var websiteSelection: AccessGeoSiteCache.Selection? { geoSiteView?.selection }
 
     var networkRegionState: AccessNetworkRegionResolver.State { networkRegion?.currentState ?? .idle }
+
+    // Reading presentation never adds lookup demand. Reuse the full privacy gate,
+    // including private/ineligible tabs, rather than the foreground-only UI warning.
+    func networkCountryCode(for tab: BrowserTab) -> String? {
+        guard websiteSelection?.usesAutomaticRegion == true,
+              canExplicitlyLookupRegion(for: tab),
+              geoSiteForegroundWindows.keys.contains(where: {
+                  BrowserSession.foregroundStandardTab(in: $0) === tab
+              }) else { return nil }
+        return networkRegion?.currentCountryCode
+    }
 
     private func networkRegionChanged(_ event: AccessNetworkRegionResolver.Change) {
         if event == .resolved || event == .lookupFailed {
