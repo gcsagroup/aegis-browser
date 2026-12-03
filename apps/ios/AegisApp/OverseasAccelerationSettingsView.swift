@@ -107,6 +107,7 @@ private struct AccessRegionBackSwipe: UIViewControllerRepresentable {
 
 struct AccessRegionSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.layoutDirection) private var layoutDirection
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @ObservedObject var tab: BrowserTab
@@ -171,7 +172,23 @@ struct AccessRegionSettingsView: View {
         }
         .localizedNavigationTitle("网络环境")
         .navigationBarBackButtonHidden(true)
-        .background(AccessRegionBackSwipe().frame(width: 0, height: 0))
+        .background {
+            if UIDevice.current.userInterfaceIdiom != .pad {
+                AccessRegionBackSwipe().frame(width: 0, height: 0)
+            }
+        }
+        .overlay(alignment: .leading) {
+            // iPad 设置浮层的前缘位于屏幕内部，系统的屏幕边缘手势收不到这段拖动。
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                Color.clear.frame(width: 16)
+                    .accessibilityHidden(true)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 20).onEnded { drag in
+                        let distance = layoutDirection == .rightToLeft ? -drag.translation.width : drag.translation.width
+                        if distance >= 80 && distance > 2 * abs(drag.translation.height) { dismiss() }
+                    })
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("取消") { dismiss() }.accessibilityIdentifier("access-region-cancel")
