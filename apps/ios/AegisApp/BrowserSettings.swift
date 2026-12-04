@@ -69,13 +69,8 @@ struct BrowserSettingsView: View {
                 }
                 Section("网络加速") {
                     if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
-                        NavigationLink {
+                        AccessNetworkCountryLink(tab: tab) {
                             AccessRegionSettingsView(tab: tab)
-                        } label: {
-                            LabeledContent("网络环境") {
-                                AccessRegionSummary(selection: hostStores.websiteSelection,
-                                                    state: hostStores.networkRegionState)
-                            }
                         }
                         .accessibilityIdentifier("access-region-link")
                         NavigationLink("网站加速") { WebsiteAccelerationSettingsView(tab: tab) }

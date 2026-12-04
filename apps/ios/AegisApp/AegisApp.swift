@@ -11,15 +11,20 @@ private actor UITestNetworkRegionSequence {
         remaining = value.map { $0.components(separatedBy: ",") } ?? []
     }
 
-    func next() async throws -> AccessGeoSiteCache.Region {
+    func next() async throws -> AccessNetworkRegionLookup.Detection {
         guard !remaining.isEmpty else { throw AccessNetworkRegionLookup.Failure.unavailable }
         let value = remaining.removeFirst().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let region = AccessGeoSiteCache.Region(rawValue: value) else {
-            throw AccessNetworkRegionLookup.Failure.unavailable
+        let detection: AccessNetworkRegionLookup.Detection
+        if let region = AccessGeoSiteCache.Region(rawValue: value) {
+            detection = .init(region: region)
+        } else {
+            // Country fixtures exercise the production parser; no network is involved.
+            let body = Data("{\"code\":0,\"data\":{\"ok\":true,\"location\":{\"normalized_country_code\":\"\(value)\"}}}".utf8)
+            detection = try AccessNetworkRegionLookup.detection(in: body)
         }
         // Give the UI test a deterministic opportunity to observe the checking state.
         try await Task.sleep(for: .milliseconds(3800))
-        return region
+        return detection
     }
 }
 #endif

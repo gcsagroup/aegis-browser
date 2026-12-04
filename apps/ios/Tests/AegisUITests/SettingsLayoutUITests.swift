@@ -564,8 +564,12 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertFalse(overseas.exists)
         let regionLink = app.buttons["regional-region-link"]
         XCTAssertTrue(reveal(regionLink, app))
-        XCTAssertTrue(regionLink.label.contains("待应用"))
-        XCTAssertTrue(regionLink.label.contains("中国大陆以外"))
+        XCTAssertEqual(regionLink.label, "网络环境")
+        XCTAssertEqual(regionLink.value as? String, "全球")
+        let pending = app.descendants(matching: .any)["regional-region-pending"].firstMatch
+        XCTAssertTrue(pending.label.contains("待应用"))
+        XCTAssertTrue(pending.label.contains("手动选择"))
+        XCTAssertTrue(pending.label.contains("中国大陆以外"))
         openRegionFromAutomatic(app)
         mainland.tap()
         app.buttons["access-region-confirm"].tap()
@@ -1250,6 +1254,118 @@ final class SettingsLayoutUITests: XCTestCase {
         }
         XCTFail("Switch did not turn on: \(control.identifier)")
     }
+
+    #if targetEnvironment(simulator)
+    func testNetworkCountryEntriesUseCommittedResultAndKeepDraftOutsideLink() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)",
+                               "-AppleLocale", "en_US"]
+        app.launchEnvironment["AEGIS_UI_TEST_REGION_SEQUENCE"] = "SG,JP"
+        app.launch()
+        defer { app.terminate() }
+        let entry = app.buttons["access-region-link"]
+        XCTAssertTrue(reveal(entry, app))
+        XCTAssertEqual(entry.label, "网络环境")
+        XCTAssertEqual(entry.value as? String, "全球")
+        XCTAssertFalse(app.descendants(matching: .any)["access-region-status"].exists)
+        let globalHeight = entry.frame.height
+        capture("网络环境-全球-中文默认字号", app)
+        entry.tap()
+        let status = app.descendants(matching: .any)["access-region-status"].firstMatch
+        func detect(_ expected: String) {
+            let retry = app.buttons["access-region-retry"]
+            XCTAssertTrue(reveal(retry, app))
+            retry.tap()
+            let resolved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", expected), object: status)
+            XCTAssertEqual(XCTWaiter.wait(for: [resolved], timeout: 12), .completed)
+        }
+        detect("中国大陆以外")
+        app.buttons["access-region-cancel"].tap()
+        XCTAssertEqual(entry.value as? String, "新加坡", "Name follows the app language, not en_US device formatting")
+        XCTAssertEqual(entry.label, "网络环境")
+        XCTAssertLessThanOrEqual(entry.frame.height, globalHeight + 2, "Country value stays on one line")
+        capture("网络环境-单行国家-中文默认字号", app)
+        entry.tap()
+        detect("中国大陆以外")
+        app.buttons["access-region-cancel"].tap()
+        XCTAssertEqual(entry.value as? String, "日本", "Same binary region still updates country")
+
+        let acceleration = app.buttons["domestic-acceleration-link"]
+        XCTAssertTrue(reveal(acceleration, app))
+        acceleration.tap()
+        let automatic = app.buttons["website-acceleration-automatic"]
+        XCTAssertTrue(reveal(automatic, app))
+        automatic.tap()
+        let regional = app.buttons["regional-region-link"]
+        XCTAssertTrue(reveal(regional, app))
+        XCTAssertEqual(regional.label, "网络环境")
+        XCTAssertEqual(regional.value as? String, "日本")
+        let categories = app.buttons["regional-scope-categories"]
+        XCTAssertTrue(reveal(categories, app))
+        categories.tap()
+        openRegionFromAutomatic(app)
+        app.buttons["access-region-source-manual"].tap()
+        let mainland = app.buttons["access-region-mainland"]
+        XCTAssertTrue(reveal(mainland, app))
+        mainland.tap()
+        app.buttons["access-region-confirm"].tap()
+        XCTAssertTrue(reveal(regional, app))
+        XCTAssertEqual(regional.value as? String, "日本", "Draft binary region cannot replace committed egress")
+        XCTAssertFalse(regional.label.contains("待应用"))
+        let pending = app.descendants(matching: .any)["regional-region-pending"].firstMatch
+        XCTAssertTrue(pending.label.contains("待应用"))
+        XCTAssertTrue(pending.label.contains("中国大陆"))
+        XCTAssertTrue(pending.label.contains("手动选择"))
+    }
+
+    func testNetworkCountryEntryClearsAfterFailureAndManualCommit() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(en)", "-AppleLocale", "zh_CN", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["AEGIS_UI_TEST_REGION_SEQUENCE"] = "XK,unavailable,SG"
+        app.launch()
+        defer { app.terminate() }
+        let entry = app.buttons["access-region-link"]
+        XCTAssertTrue(reveal(entry, app))
+        XCTAssertEqual(entry.value as? String, "Global")
+        let globalHeight = entry.frame.height
+        let editor = app.navigationBars["Network environment"]
+        let cancel = app.buttons["access-region-cancel"]
+        func detect(_ expected: String) {
+            XCTAssertTrue(reveal(entry, app, dragOffsetX: 0.5))
+            entry.tap()
+            XCTAssertTrue(editor.waitForExistence(timeout: 5))
+            let retry = app.buttons["access-region-retry"]
+            // At largest text, the retry row is below the viewport. Scroll through
+            // the content center rather than the right-edge scroll indicator.
+            XCTAssertTrue(reveal(retry, app, dragOffsetX: 0.5))
+            retry.tap()
+            let status = app.descendants(matching: .any)["access-region-status"].firstMatch
+            let resolved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", expected), object: status)
+            XCTAssertEqual(XCTWaiter.wait(for: [resolved], timeout: 12), .completed)
+            cancel.tap()
+            XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        }
+        detect("Outside mainland China")
+        XCTAssertEqual(entry.value as? String, "Kosovo")
+        XCTAssertLessThanOrEqual(entry.frame.height, globalHeight + 2)
+        capture("Network-country-Kosovo-English-largest-type", app)
+        detect("Unable to detect")
+        XCTAssertEqual(entry.value as? String, "Global")
+        detect("Outside mainland China")
+        XCTAssertEqual(entry.value as? String, "Singapore")
+        XCTAssertTrue(reveal(entry, app, dragOffsetX: 0.5))
+        entry.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        app.buttons["access-region-source-manual"].tap()
+        let outside = app.buttons["access-region-outsideMainland"]
+        XCTAssertTrue(reveal(outside, app))
+        outside.tap()
+        app.buttons["access-region-confirm"].tap()
+        XCTAssertEqual(entry.value as? String, "Global", "Manual binary selection cannot imply a country")
+    }
+
+    #endif
 
     func testNetworkRegionDraftCancelAndRelaunchPersistence() {
         let app = XCUIApplication()

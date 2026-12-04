@@ -85,7 +85,7 @@ final class LocalizationTests: XCTestCase {
             XCTAssertEqual(selectedBundle.localizedString(forKey: key, value: "MISSING", table: nil), value, "\(locale)/\(key)")
         }
         let probes = try fixture("literal-probes", as: [String: [String: String]].self)
-        XCTAssertEqual(probes.count, 7)
+        XCTAssertEqual(probes.count, 8)
         for (key, translations) in probes {
             let literal = try XCTUnwrap(translations[locale])
             XCTAssertEqual(selectedBundle.localizedString(forKey: key, value: "MISSING", table: nil), literal, "\(locale)/\(key)")
