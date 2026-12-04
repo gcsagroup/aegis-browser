@@ -1,4 +1,4 @@
-// 账号页只列可由本机原生模型读写的类别，旧版字号归入「设置」。
+// 账号页和后台共享当前个人资料的账号关联与同步选择，旧版字号归入「设置」。
 export const catalog = {
   history_tabs: ["History and tabs", "历史记录和标签页"],
   bookmark_tree: ["Bookmarks", "书签"],
@@ -47,12 +47,21 @@ function activeAccount() {
   return null;
 }
 
-// 同一 Profile 的账号页与后台在锁内核对会话。换号、退出再登录都建立新边界，
-// 保留普通开关，但不继承历史许可，也不沿用另一段登录期间的合并基线。
-export function bindAccount(user) {
+// 调用方持有会话锁。首次关联标记随本次登录保存，后台重试可继续合并书签。
+// 退出后各账号的开关仍在，即使关联标记丢失或换站点，也不能当作首次登录。
+export async function bindAccount(user) {
   const active = activeAccount();
   if (active?.account === identity(user))
-    return { ...user, epoch: active.epoch, migrating: active.migrating === true };
+    return {
+      ...user,
+      epoch: active.epoch,
+      migrating: active.migrating === true,
+      firstLink: active.firstLink === true,
+    };
+  // 原生账号页的本机存储和加密基线库都无记录时才自动合并。
+  // 旧版关联缺少 firstLink，或仅清掉了开关而保留了数据库，都沿用手动确认。
+  const firstLink =
+    localStorage.length === 0 && (await indexedDB.databases()).length === 0;
   const oldOwner = "sync-profile-owner:" + user.origin;
   const saved = localStorage.getItem(selectionKey(user));
   const migrating =
@@ -62,11 +71,16 @@ export function bindAccount(user) {
   const enabled = readSelection(saved).filter(
     (kind) => migrating || kind !== "history_tabs",
   );
-  const next = { account: identity(user), epoch: crypto.randomUUID(), migrating };
+  const next = {
+    account: identity(user),
+    epoch: crypto.randomUUID(),
+    migrating,
+    firstLink,
+  };
   localStorage.removeItem(oldOwner);
   localStorage.setItem(selectionKey(user), JSON.stringify(enabled));
   localStorage.setItem(activeKey, JSON.stringify(next));
-  return { ...user, epoch: next.epoch, migrating };
+  return { ...user, epoch: next.epoch, migrating, firstLink };
 }
 
 // 退出只使本机关联失效，不删除加密资料或用户开关。

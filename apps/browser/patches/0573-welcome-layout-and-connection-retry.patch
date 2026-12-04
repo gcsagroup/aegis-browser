@@ -1,0 +1,470 @@
+From 1054de39262f2d816d33776d63970a34e8040a4e Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Fri, 4 Dec 2026 15:54:02 +0800
+Subject: [PATCH] Redesign the first-run welcome page and recover from a portal
+ outage
+
+---
+ chrome/browser/resources/aegis/account.css  | 174 ++++++++++++++++----
+ chrome/browser/resources/aegis/account.html |  96 ++++++++---
+ chrome/browser/resources/aegis/account.js   |  76 +++++++--
+ 3 files changed, 275 insertions(+), 71 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index fe010a2170411b9c89d8dabd2921d44189597f03..40c5ec1ce7cb98ef9c803c36010889b95c6294b6 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -34,6 +34,10 @@ main {
+ }
+ .brand {
+   object-fit: contain;
++  vertical-align: middle;
++}
++.orbit {
++  display: none;
+ }
+ h1 {
+   font-size: clamp(2rem, 5vw, 3rem);
+@@ -45,29 +49,12 @@ h2,
+ p {
+   margin: 0;
+ }
+-.benefits {
+-  display: grid;
+-  grid-template-columns: repeat(3, 1fr);
+-  gap: 14px;
+-}
+-.benefits article,
+ dialog {
+   border: 1px solid var(--line);
+   border-radius: 18px;
+   background: var(--paper);
+   padding: 24px 18px;
+ }
+-.benefits article > span {
+-  display: block;
+-  font-size: 24px;
+-  color: var(--action);
+-  font-weight: 600;
+-}
+-.benefits h2 {
+-  font-size: 16px;
+-  margin: 10px 0 5px;
+-}
+-.benefits p,
+ #syncHint,
+ #identity {
+   font-size: 14px;
+@@ -133,25 +120,9 @@ dialog::backdrop {
+   body {
+     padding: 24px 16px;
+   }
+-  .benefits {
+-    grid-template-columns: 1fr;
+-  }
+-  .benefits article {
+-    padding: 12px 18px;
+-    display: grid;
+-    grid-template-columns: 42px 1fr;
+-    text-align: start;
+-    align-items: center;
+-  }
+-  .benefits article > span {
+-    grid-row: span 2;
+-  }
+-  .benefits h2 {
+-    margin: 0;
+-  }
+ }
+ @media (prefers-reduced-motion: no-preference) {
+-  main {
++  body:not(.first-run) main {
+     animation: enter 0.24s ease-out;
+   }
+   @keyframes enter {
+@@ -163,6 +134,141 @@ dialog::backdrop {
+     }
+   }
+ }
++/* 首启窗口没有工具栏。窄窗口、放大字号或高对比度下省去背景插图，保留完整说明和操作。 */
++body.first-run {
++  --action: light-dark(#145ccc, #91bfff);
++  --on-action: light-dark(white, #0f315e);
++  --muted: light-dark(#506479, #b7cada);
++  background: var(--paper);
++  position: relative;
++  grid-template-columns: minmax(0, 1fr);
++  padding: 28px clamp(20px, 5vw, 56px);
++}
++.first-run {
++  main {
++    max-width: 420px;
++    text-align: start;
++  }
++  .brand {
++    width: 54px;
++    height: auto;
++    margin-block-end: 16px;
++  }
++  h1 {
++    font-size: clamp(1.5rem, 3.25vw, 2.125rem);
++    line-height: 1.3;
++    letter-spacing: -0.025em;
++    text-wrap: balance;
++    margin: 0 0 10px;
++  }
++  p {
++    color: var(--muted);
++    font-size: 0.875rem;
++    line-height: 1.6;
++    text-wrap: balance;
++  }
++  .benefits > p {
++    font-size: 1rem;
++  }
++  .benefits ul {
++    display: grid;
++    gap: clamp(16px, 3.8vh, 26px);
++    margin: clamp(22px, 6vh, 42px) 0;
++    padding: 0;
++    list-style: none;
++  }
++  .benefits li {
++    display: grid;
++    grid-template-columns: 42px minmax(0, 1fr);
++    gap: 3px 16px;
++  }
++  .benefits svg {
++    grid-row: span 2;
++    width: 42px;
++    padding: 10px;
++    border-radius: 14px;
++    background: light-dark(#edf4ff, #263e5a);
++    color: var(--action);
++    fill: none;
++    stroke: currentColor;
++    stroke-width: 1.8;
++    stroke-linecap: round;
++    stroke-linejoin: round;
++  }
++  h2 {
++    font-size: 1rem;
++    font-weight: 650;
++  }
++  .actions {
++    margin: 0;
++    justify-content: start;
++    align-items: stretch;
++  }
++  .actions button {
++    flex: 1 0 auto;
++    min-height: 46px;
++    font-size: 0.9375rem;
++    padding: 10px 20px;
++  }
++  #later {
++    margin-top: 14px;
++    font-size: 0.8125rem;
++  }
++  #status:empty {
++    margin: 0;
++  }
++  #status:not(:empty) {
++    color: light-dark(#a13324, #ffb4a8);
++  }
++}
++@media (min-width: 50rem) and (forced-colors: none) {
++  body.first-run {
++    --panel: 42%;
++    padding-inline-start: calc(var(--panel) + 5vw);
++  }
++  .first-run .brand-panel {
++    position: absolute;
++    inset-block: 0;
++    inset-inline-start: 0;
++    width: var(--panel);
++    display: grid;
++    place-items: center;
++    background:
++      radial-gradient(circle at 50% 50%, #1489d7, transparent 57%),
++      radial-gradient(ellipse at 100% 100%, #09b9c9, transparent 60%),
++      linear-gradient(145deg, #081c4a, #164ba2 58%, #075790);
++    .brand,
++    .orbit {
++      grid-area: 1 / 1;
++    }
++    .brand {
++      width: min(32%, 148px);
++      margin: 0;
++      filter: drop-shadow(0 16px 22px #02195170);
++    }
++    .orbit {
++      display: block;
++      width: min(98%, 460px);
++    }
++    .satellite {
++      stroke: white;
++      stroke-linecap: round;
++      stroke-linejoin: round;
++      stroke-width: 2;
++      filter: drop-shadow(0 8px 10px #04235b50);
++    }
++    .satellite rect {
++      fill: url(#orbit-glass);
++      stroke-opacity: 0.55;
++      stroke-width: 1;
++    }
++  }
++}
++@media (max-width: 24rem) {
++  .first-run .actions {
++    flex-direction: column;
++  }
++}
+ /* 仅已登录的同步页采用紧凑账号栏，欢迎窗口和退出确认保留独立布局。 */
+ body:has(#sync:not([hidden])) {
+   padding-block: clamp(16px, 3vh, 32px);
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index 9d7e0291a9754cfb3a72fad66fa8b935afbfebea..3f4dfce03fa635fc51d804a64afaf96863b65b1a 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -11,7 +11,52 @@
+   <body>
+     <main aria-labelledby="heading">
+       <header>
+-        <img class="brand" src="account_icon.png" alt="" width="72" height="72" />
++        <!-- 首启插图只用本地矢量和应用图标，其他账号视图只显示图标。 -->
++        <div class="brand-panel" aria-hidden="true">
++          <svg class="orbit" viewBox="-200 -200 400 400" fill="none">
++            <defs>
++              <linearGradient id="orbit-glass" x2="1" y2="1">
++                <stop stop-color="#95eaff" stop-opacity=".48" />
++                <stop offset="1" stop-color="#3267c2" stop-opacity=".66" />
++              </linearGradient>
++            </defs>
++            <g stroke="#aaedff" stroke-opacity=".28">
++              <circle r="92" />
++              <circle r="138" />
++              <circle r="184" stroke-opacity=".14" />
++              <ellipse rx="194" ry="62" transform="rotate(-28)" />
++            </g>
++            <g stroke="#8ef7ff" stroke-linecap="round" stroke-width="2.4">
++              <path d="M-134 -33a138 138 0 0 1 41-69M132 40a138 138 0 0 1-42 65" />
++            </g>
++            <g fill="#c1f8ff">
++              <circle cx="-134" cy="-33" r="4" />
++              <circle cx="132" cy="40" r="4" />
++              <circle cx="-67" cy="121" r="2" />
++              <circle cx="54" cy="-75" r="3" />
++              <path
++                d="m68 -152 2 6 6 2-6 2-2 6-2-6-6-2 6-2zm-119 301 2 7 7 2-7 2-2 7-2-7-7-2 7-2z"
++              />
++            </g>
++            <g class="satellite" transform="translate(-84 -110) rotate(-10)">
++              <rect x="-26" y="-26" width="52" height="52" rx="16" />
++              <path d="M-8 11V-9q0-2 2-2H6q2 0 2 2v20L0 5z" />
++            </g>
++            <g class="satellite" transform="translate(121 -66) rotate(9)">
++              <rect x="-23" y="-23" width="46" height="46" rx="15" />
++              <path d="M-11 -6h4m6 0h12M-11 6H1m6 0h4" />
++              <circle cx="-4" cy="-6" r="3" />
++              <circle cx="4" cy="6" r="3" />
++            </g>
++            <g class="satellite" transform="translate(75 116) rotate(8)">
++              <rect x="-29" y="-29" width="58" height="58" rx="18" />
++              <path
++                d="M-11 8H9a7 7 0 0 0 0-14 10 10 0 0 0-19 4 5 5 0 0 0-1 10zM-4 0l3 3 6-6"
++              />
++            </g>
++          </svg>
++          <img class="brand" src="account_icon.png" alt="" width="72" height="72" />
++        </div>
+         <div>
+           <h1 id="heading">Aegis Browser</h1>
+           <p id="identity" hidden></p>
+@@ -19,27 +64,40 @@
+         <button class="secondary" id="logout" data-copy="logout" hidden></button>
+       </header>
+       <section id="welcome" hidden>
+-        <div class="benefits">
+-          <article>
+-            <span aria-hidden="true">▤</span>
+-            <h2 data-copy="bookmarks"></h2>
+-            <p data-copy="bookmarkHint"></p>
+-          </article>
+-          <article>
+-            <span aria-hidden="true">Aa</span>
+-            <h2 data-copy="fonts"></h2>
+-            <p data-copy="fontHint"></p>
+-          </article>
+-          <article>
+-            <span aria-hidden="true">◇</span>
+-            <h2 data-copy="privacy"></h2>
+-            <p data-copy="privacyHint"></p>
+-          </article>
++        <div class="benefits" hidden>
++          <p data-copy="intro"></p>
++          <ul>
++            <li>
++              <svg aria-hidden="true" viewBox="0 0 24 24">
++                <path
++                  d="M20 10a8 8 0 0 0-14-4L4 8m0-5v5h5M4 14a8 8 0 0 0 14 4l2-2m0 5v-5h-5"
++                />
++              </svg>
++              <h2 data-copy="automatic"></h2>
++              <p data-copy="automaticHint"></p>
++            </li>
++            <li>
++              <svg aria-hidden="true" viewBox="0 0 24 24">
++                <path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.2 7M12 7v5l3 2" />
++              </svg>
++              <h2 data-copy="history_tabs"></h2>
++              <p data-copy="historyChoice"></p>
++            </li>
++            <li>
++              <svg aria-hidden="true" viewBox="0 0 24 24">
++                <rect x="5" y="10" width="14" height="11" rx="2" />
++                <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
++              </svg>
++              <h2 data-copy="existing"></h2>
++              <p data-copy="existingHint"></p>
++            </li>
++          </ul>
+         </div>
+         <div class="actions">
+-          <button id="login" data-copy="signIn"></button
+-          ><button class="secondary" id="skip" data-copy="skip"></button>
++          <button id="login" data-copy="signIn"></button>
++          <button class="secondary" id="skip" data-copy="skip" hidden></button>
+         </div>
++        <p id="later" data-copy="later" hidden></p>
+       </section>
+       <form id="sync" hidden>
+         <fieldset aria-describedby="syncHint">
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 0d50b0a590ae42b6f73615358014c68b702e0ff0..6131306151a94843e129a452c4dd763715009fc2 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -15,23 +15,37 @@ const words = new Map(
+   Object.entries({
+     heading: ["Sign in to Aegis Browser", "登录 Aegis Browser"],
+     signed: ["Aegis Browser", "Aegis Browser"],
+-    bookmarks: ["Bookmarks", "书签"],
+-    bookmarkHint: [
+-      "Keep the same bookmarks and folders on your devices.",
+-      "在其他设备上使用同一份书签栏和收藏夹。",
++    welcomeTitle: ["Welcome to Aegis Browser", "欢迎使用 Aegis Browser"],
++    intro: [
++      "Sign in to Aegis Link to sync across devices.",
++      "登录 Aegis Link，在设备间同步浏览器资料。",
+     ],
+-    fonts: ["Settings", "设置"],
+-    fontHint: [
+-      "Bring your browser preferences to another device.",
+-      "在不同设备上沿用你的浏览器设置。",
++    automatic: ["Automatic encrypted sync", "自动加密同步"],
++    automaticHint: [
++      "Bookmarks, reading list and settings sync by default.",
++      "书签、阅读清单和设置等默认开启同步。",
+     ],
+-    privacy: ["Encrypted sync", "加密同步"],
+-    privacyHint: [
+-      "Sign in to sync automatically. You choose whether to save existing local data.",
+-      "登录后自动加密同步，已有本机资料由你选择是否保存到账号。",
++    historyChoice: [
++      "Off by default. Turn it on anytime in your account.",
++      "默认关闭，可随时在浏览器账号页开启。",
++    ],
++    existing: ["Data already on this device", "本机已有资料"],
++    existingHint: [
++      "Choose what to save to your account. The rest stays here.",
++      "只有你选择并确认的资料才会保存到账号。",
++    ],
++    later: [
++      "You can sign in later from the profile menu.",
++      "稍后也可以点击右上角的头像登录。",
++    ],
++    welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link"],
++    reconnect: ["Retry connection", "重试连接"],
++    offline: [
++      "Aegis Link is unavailable. Try again or continue without signing in.",
++      "暂时无法连接 Aegis Link。你可以重试或暂不登录。",
+     ],
+     signIn: ["Sign in", "登录"],
+-    skip: ["Continue without signing in", "保持未登录状态"],
++    skip: ["Not now", "暂不登录"],
+     logout: ["Sign out", "退出账号"],
+     choose: ["Sync on this device", "在此设备同步"],
+     activeHint: [
+@@ -158,15 +172,27 @@ document.documentElement.lang = zh ? "zh-CN" : "en";
+ document
+   .querySelectorAll("[data-copy]")
+   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
++if (welcomeWindow) {
++  // 离线时在登录按钮的原位置重试，始终保留跳过入口，不跳入无法返回的登录页。
++  el("login").before(el("retry"));
++  el("retry").classList.remove("secondary");
++  el("retry").textContent = tr("reconnect");
++}
+ function show(account) {
+   if (!account || account.epoch !== user?.epoch) clearTabs();
+   user = account;
+   const signout = !!user && menuView() === "signout";
+-  let heading = welcomeWindow || !user ? "heading" : "signed";
++  // 首启布局和跳过操作仅属于原生欢迎窗，普通账号页和退出确认不受影响。
++  const firstRun = welcomeWindow && !user;
++  document.body.classList.toggle("first-run", firstRun);
++  let heading = user ? "signed" : "heading";
++  if (firstRun) heading = "welcomeTitle";
+   if (signout) heading = "logout";
+   el("heading").textContent = tr(heading);
+-  document.querySelector(".benefits").hidden = !welcomeWindow;
+-  el("skip").hidden = !welcomeWindow;
++  document.querySelector(".benefits").hidden = !firstRun;
++  el("skip").hidden = !firstRun;
++  el("later").hidden = !firstRun;
++  el("login").textContent = tr(firstRun ? "welcomeLogin" : "signIn");
+   el("identity").hidden = !user;
+   el("identity").textContent = user?.email || "";
+   el("sync").hidden = !user || signout;
+@@ -180,7 +206,12 @@ async function refresh(mode = "identity", imports = []) {
+   const expected = user?.epoch;
+   if (busy) return;
+   busy = true;
+-  el("retry").hidden = true;
++  if (welcomeWindow) {
++    el("retry").disabled = true;
++    el("login").disabled = true;
++  } else {
++    el("retry").hidden = true;
++  }
+   el("run").disabled = true;
+   el("logout").disabled = true;
+   el("sync").querySelector("fieldset").disabled = true;
+@@ -252,8 +283,17 @@ async function refresh(mode = "identity", imports = []) {
+     }
+     el("status").textContent = ["signin", "cancelled"].includes(key) ? "" : tr(key);
+     el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
++    if (welcomeWindow) {
++      el("login").hidden = !el("retry").hidden;
++      el("later").hidden = !el("retry").hidden;
++      if (key === "network") el("status").textContent = tr("offline");
++    }
+   } finally {
+     busy = false;
++    if (welcomeWindow) {
++      el("retry").disabled = false;
++      el("login").disabled = false;
++    }
+     updateAttention();
+     el("sync").querySelector("fieldset").disabled = false;
+     el("run").disabled = false;
+@@ -294,7 +334,7 @@ async function decision(dialog) {
+   return answer;
+ }
+ async function choose(kind) {
+-  el("subject").textContent = tr(kind === "preferences" ? "fonts" : kind);
++  el("subject").textContent = tr(kind === "preferences" ? "settings" : kind);
+   return decision(el("decision"));
+ }
+ async function requestLegacy() {

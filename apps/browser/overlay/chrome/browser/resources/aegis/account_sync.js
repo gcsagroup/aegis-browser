@@ -71,6 +71,10 @@ export async function synchronize(
         same(partitionLocal(kind, original, base.ids).value, base.value);
       if (migrating || unchanged) {
         base = { ...base, epoch: scope.epoch, ids: base.ids ?? [] };
+      } else if (kind === "bookmark_tree" && user.firstLink && !base) {
+        // 首次开启书签且从未建立基线时，整棵本机树参与首次合并。
+        // 不清空旧版已有的私有标识，也不把其他类别或换号前的资料自动上传。
+        base = { epoch: scope.epoch, ids: [] };
       } else {
         const ids = await existingIDs(kind, original, () =>
           call("profile", { ...input, defaults: true }),

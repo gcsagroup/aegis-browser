@@ -34,6 +34,10 @@ main {
 }
 .brand {
   object-fit: contain;
+  vertical-align: middle;
+}
+.orbit {
+  display: none;
 }
 h1 {
   font-size: clamp(2rem, 5vw, 3rem);
@@ -45,29 +49,12 @@ h2,
 p {
   margin: 0;
 }
-.benefits {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-}
-.benefits article,
 dialog {
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--paper);
   padding: 24px 18px;
 }
-.benefits article > span {
-  display: block;
-  font-size: 24px;
-  color: var(--action);
-  font-weight: 600;
-}
-.benefits h2 {
-  font-size: 16px;
-  margin: 10px 0 5px;
-}
-.benefits p,
 #syncHint,
 #identity {
   font-size: 14px;
@@ -133,25 +120,9 @@ dialog::backdrop {
   body {
     padding: 24px 16px;
   }
-  .benefits {
-    grid-template-columns: 1fr;
-  }
-  .benefits article {
-    padding: 12px 18px;
-    display: grid;
-    grid-template-columns: 42px 1fr;
-    text-align: start;
-    align-items: center;
-  }
-  .benefits article > span {
-    grid-row: span 2;
-  }
-  .benefits h2 {
-    margin: 0;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  main {
+  body:not(.first-run) main {
     animation: enter 0.24s ease-out;
   }
   @keyframes enter {
@@ -161,6 +132,141 @@ dialog::backdrop {
     to {
       transform: none;
     }
+  }
+}
+/* 首启窗口没有工具栏。窄窗口、放大字号或高对比度下省去背景插图，保留完整说明和操作。 */
+body.first-run {
+  --action: light-dark(#145ccc, #91bfff);
+  --on-action: light-dark(white, #0f315e);
+  --muted: light-dark(#506479, #b7cada);
+  background: var(--paper);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 28px clamp(20px, 5vw, 56px);
+}
+.first-run {
+  main {
+    max-width: 420px;
+    text-align: start;
+  }
+  .brand {
+    width: 54px;
+    height: auto;
+    margin-block-end: 16px;
+  }
+  h1 {
+    font-size: clamp(1.5rem, 3.25vw, 2.125rem);
+    line-height: 1.3;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+    margin: 0 0 10px;
+  }
+  p {
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.6;
+    text-wrap: balance;
+  }
+  .benefits > p {
+    font-size: 1rem;
+  }
+  .benefits ul {
+    display: grid;
+    gap: clamp(16px, 3.8vh, 26px);
+    margin: clamp(22px, 6vh, 42px) 0;
+    padding: 0;
+    list-style: none;
+  }
+  .benefits li {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 3px 16px;
+  }
+  .benefits svg {
+    grid-row: span 2;
+    width: 42px;
+    padding: 10px;
+    border-radius: 14px;
+    background: light-dark(#edf4ff, #263e5a);
+    color: var(--action);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  h2 {
+    font-size: 1rem;
+    font-weight: 650;
+  }
+  .actions {
+    margin: 0;
+    justify-content: start;
+    align-items: stretch;
+  }
+  .actions button {
+    flex: 1 0 auto;
+    min-height: 46px;
+    font-size: 0.9375rem;
+    padding: 10px 20px;
+  }
+  #later {
+    margin-top: 14px;
+    font-size: 0.8125rem;
+  }
+  #status:empty {
+    margin: 0;
+  }
+  #status:not(:empty) {
+    color: light-dark(#a13324, #ffb4a8);
+  }
+}
+@media (min-width: 50rem) and (forced-colors: none) {
+  body.first-run {
+    --panel: 42%;
+    padding-inline-start: calc(var(--panel) + 5vw);
+  }
+  .first-run .brand-panel {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: var(--panel);
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(circle at 50% 50%, #1489d7, transparent 57%),
+      radial-gradient(ellipse at 100% 100%, #09b9c9, transparent 60%),
+      linear-gradient(145deg, #081c4a, #164ba2 58%, #075790);
+    .brand,
+    .orbit {
+      grid-area: 1 / 1;
+    }
+    .brand {
+      width: min(32%, 148px);
+      margin: 0;
+      filter: drop-shadow(0 16px 22px #02195170);
+    }
+    .orbit {
+      display: block;
+      width: min(98%, 460px);
+    }
+    .satellite {
+      stroke: white;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 2;
+      filter: drop-shadow(0 8px 10px #04235b50);
+    }
+    .satellite rect {
+      fill: url(#orbit-glass);
+      stroke-opacity: 0.55;
+      stroke-width: 1;
+    }
+  }
+}
+@media (max-width: 24rem) {
+  .first-run .actions {
+    flex-direction: column;
   }
 }
 /* 仅已登录的同步页采用紧凑账号栏，欢迎窗口和退出确认保留独立布局。 */

@@ -26,11 +26,18 @@ import {
 } from "../overlay/chrome/browser/resources/aegis/account_local.js";
 
 // 每个测试使用独立的本机选择，模拟同一个 Profile 内的换号、退出和旧版迁移。
-function mockStorage(t) {
+function mockStorage(t, databases = []) {
   const memory = new Map();
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    value: { databases: async () => databases },
+  });
   Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
     value: {
+      get length() {
+        return memory.size;
+      },
       getItem: (k) => memory.get(k) ?? null,
       setItem: (k, v) => memory.set(k, v),
       removeItem: (k) => memory.delete(k),
@@ -38,22 +45,27 @@ function mockStorage(t) {
   });
   t.after(() => {
     delete globalThis.localStorage;
+    delete globalThis.indexedDB;
   });
 }
 
-test("首次自动开启七类，历史仅显式开启，全部关闭和损坏配置不会自动启用", (t) => {
+test("首次自动开启七类，历史仅显式开启，全部关闭和损坏配置不会自动启用", async (t) => {
   mockStorage(t);
   const owner = { id: "one", origin: "https://portal.example" };
-  const first = bindAccount(owner);
+  const first = await bindAccount(owner);
+  assert.equal(first.firstLink, true);
   assert.equal(readSelection(null).length, 7);
   assert.ok(!syncKinds(first).includes("history_tabs"));
   toggleKind(first, "history_tabs", true);
   toggleKind(first, "apps", false);
-  assert.ok(syncKinds(bindAccount(owner)).includes("history_tabs"));
-  bindAccount({ ...owner, id: "two" });
+  const resumed = await bindAccount(owner);
+  assert.equal(resumed.firstLink, true);
+  assert.ok(syncKinds(resumed).includes("history_tabs"));
+  assert.equal((await bindAccount({ ...owner, id: "two" })).firstLink, false);
   assert.deepEqual(syncKinds(first), []);
   assert.throws(() => toggleKind(first, "apps", true), /account/);
-  const again = bindAccount(owner);
+  const again = await bindAccount(owner);
+  assert.equal(again.firstLink, false);
   assert.notEqual(first.epoch, again.epoch);
   assert.ok(!syncKinds(again).includes("history_tabs"));
   assert.ok(!syncKinds(again).includes("apps"));
@@ -67,12 +79,20 @@ test("首次自动开启七类，历史仅显式开启，全部关闭和损坏�
     '["history_tabs"]',
   );
   localStorage.setItem("sync-profile-owner:" + owner.origin, owner.id);
-  const migrated = bindAccount(owner);
+  const migrated = await bindAccount(owner);
+  assert.equal(migrated.firstLink, false);
   assert.equal(migrated.migrating, true);
   assert.deepEqual(syncKinds(migrated), ["history_tabs"]);
   localStorage.setItem("sync-profile-active", "{");
   assert.deepEqual(syncKinds(migrated), []);
-  assert.deepEqual(syncKinds(bindAccount(owner)), []);
+  assert.deepEqual(syncKinds(await bindAccount(owner)), []);
+});
+
+// 清理了开关但仍留有加密基线时，本机书签的归属无法确认。
+test("仅剩数据库时不授予首次自动合并权限", async (t) => {
+  mockStorage(t, [{ name: "aegis-sync-base" }]);
+  const user = await bindAccount({ origin: "https://portal.example", id: "two" });
+  assert.equal(user.firstLink, false);
 });
 
 // 云端新条目可下载，原有资料及本机目录下新增的条目不泄露。冲突时不允许覆盖或连带删除。
@@ -100,7 +120,7 @@ test("本机书签保留顺序和子树，重叠 UUID 或丢失父级时拒绝�
 
 test("新地址自动上传，旧地址须明确保存，写入失败不丢失保护，换号后重建边界", async (t) => {
   mockStorage(t);
-  const user = { origin: "https://portal.example", id: "one" };
+  const user = await bindAccount({ origin: "https://portal.example", id: "one" });
   const master = await newKey();
   const kind = "addresses";
   const binding = JSON.stringify(["aegis-link-v1", user.origin, user.id, kind]);
@@ -182,6 +202,84 @@ test("出厂偏好可自动下载，已有个性化设置等待确认", async ()
 const never = () => assert.fail("不应要求用户交互");
 const newKey = () =>
   importAccountKey(crypto.getRandomValues(new Uint8Array(32)).toBase64());
+
+// 通过真实加密和合并路径验证失败重试、旧版私有标识及换号边界。
+test("首登自动合并书签，失败后可重试，旧版保留项和换号前书签不自动上传", async (t) => {
+  mockStorage(t);
+  const owner = { origin: "https://portal.example", id: "one" };
+  const master = await newKey();
+  const kind = "bookmark_tree";
+  const tree = (...bar) => ({ bar, other: [], mobile: [] });
+  const link = (id) => ({ id, title: id, url: "https://example.test/" + id });
+  let user = await bindAccount(owner);
+  let local = tree(link("old"));
+  let cloud = tree(link("cloud"));
+  let fail = true;
+  let writes = 0;
+  let base;
+  const store = {
+    read: async () => base,
+    save: async (_key, _master, value) => {
+      base = structuredClone(value);
+    },
+  };
+  const call = async (action, input) => {
+    const binding = JSON.stringify(["aegis-link-v1", user.origin, user.id, kind]);
+    if (action === "profile") {
+      if ("value" in input) local = input.value;
+      return local;
+    }
+    if (action === "read")
+      return {
+        version: String(writes + 1),
+        envelope: await seal(cloud, master, binding),
+      };
+    assert.equal(action, "write");
+    if (fail) throw Error("conflict");
+    cloud = (await unseal(input.change.envelope, master, binding, never)).value;
+    writes++;
+    return { version: String(writes + 1) };
+  };
+  const run = () =>
+    synchronize(
+      call,
+      user,
+      kind,
+      master,
+      never,
+      never,
+      {
+        epoch: user.epoch,
+        report: () => {},
+      },
+      store,
+    );
+  await assert.rejects(run(), /conflict/);
+  assert.deepEqual(local, tree(link("old")));
+  fail = false;
+  user = await bindAccount(owner);
+  await run();
+  assert.deepEqual(cloud, tree(link("old"), link("cloud")));
+  assert.deepEqual(local, cloud);
+  await run();
+  assert.equal(writes, 1);
+
+  // 即使当前仍是首次关联，也不能推翻已经落盘的本机保留清单。
+  base.ids = ["private"];
+  local.bar.push(link("private"));
+  await run();
+  assert.equal(writes, 1);
+  unbindAccount();
+  user = await bindAccount({ ...owner, id: "two" });
+  base = undefined;
+  cloud = tree(link("second"));
+  await run();
+  assert.equal(writes, 1);
+  assert.deepEqual(
+    local.bar.map((node) => node.id),
+    ["old", "cloud", "private", "second"],
+  );
+});
 
 test("首次同步合并三个根，保留重复收藏的数量和两端原有目录", () => {
   const link = (id) => ({ id, title: "手册", url: "https://example.test/guide" });

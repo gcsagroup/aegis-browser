@@ -15,23 +15,37 @@ const words = new Map(
   Object.entries({
     heading: ["Sign in to Aegis Browser", "登录 Aegis Browser"],
     signed: ["Aegis Browser", "Aegis Browser"],
-    bookmarks: ["Bookmarks", "书签"],
-    bookmarkHint: [
-      "Keep the same bookmarks and folders on your devices.",
-      "在其他设备上使用同一份书签栏和收藏夹。",
+    welcomeTitle: ["Welcome to Aegis Browser", "欢迎使用 Aegis Browser"],
+    intro: [
+      "Sign in to Aegis Link to sync across devices.",
+      "登录 Aegis Link，在设备间同步浏览器资料。",
     ],
-    fonts: ["Settings", "设置"],
-    fontHint: [
-      "Bring your browser preferences to another device.",
-      "在不同设备上沿用你的浏览器设置。",
+    automatic: ["Automatic encrypted sync", "自动加密同步"],
+    automaticHint: [
+      "Bookmarks, reading list and settings sync by default.",
+      "书签、阅读清单和设置等默认开启同步。",
     ],
-    privacy: ["Encrypted sync", "加密同步"],
-    privacyHint: [
-      "Sign in to sync automatically. You choose whether to save existing local data.",
-      "登录后自动加密同步，已有本机资料由你选择是否保存到账号。",
+    historyChoice: [
+      "Off by default. Turn it on anytime in your account.",
+      "默认关闭，可随时在浏览器账号页开启。",
+    ],
+    existing: ["Data already on this device", "本机已有资料"],
+    existingHint: [
+      "Existing bookmarks merge on first sign-in. Choose what else to save.",
+      "首次登录自动合并已有书签，其他资料由你选择保存。",
+    ],
+    later: [
+      "You can sign in later from the profile menu.",
+      "稍后也可以点击右上角的头像登录。",
+    ],
+    welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link"],
+    reconnect: ["Retry connection", "重试连接"],
+    offline: [
+      "Aegis Link is unavailable. Try again or continue without signing in.",
+      "暂时无法连接 Aegis Link。你可以重试或暂不登录。",
     ],
     signIn: ["Sign in", "登录"],
-    skip: ["Continue without signing in", "保持未登录状态"],
+    skip: ["Not now", "暂不登录"],
     logout: ["Sign out", "退出账号"],
     choose: ["Sync on this device", "在此设备同步"],
     activeHint: [
@@ -158,15 +172,27 @@ document.documentElement.lang = zh ? "zh-CN" : "en";
 document
   .querySelectorAll("[data-copy]")
   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
+if (welcomeWindow) {
+  // 离线时在登录按钮的原位置重试，始终保留跳过入口，不跳入无法返回的登录页。
+  el("login").before(el("retry"));
+  el("retry").classList.remove("secondary");
+  el("retry").textContent = tr("reconnect");
+}
 function show(account) {
   if (!account || account.epoch !== user?.epoch) clearTabs();
   user = account;
   const signout = !!user && menuView() === "signout";
-  let heading = welcomeWindow || !user ? "heading" : "signed";
+  // 首启布局和跳过操作仅属于原生欢迎窗，普通账号页和退出确认不受影响。
+  const firstRun = welcomeWindow && !user;
+  document.body.classList.toggle("first-run", firstRun);
+  let heading = user ? "signed" : "heading";
+  if (firstRun) heading = "welcomeTitle";
   if (signout) heading = "logout";
   el("heading").textContent = tr(heading);
-  document.querySelector(".benefits").hidden = !welcomeWindow;
-  el("skip").hidden = !welcomeWindow;
+  document.querySelector(".benefits").hidden = !firstRun;
+  el("skip").hidden = !firstRun;
+  el("later").hidden = !firstRun;
+  el("login").textContent = tr(firstRun ? "welcomeLogin" : "signIn");
   el("identity").hidden = !user;
   el("identity").textContent = user?.email || "";
   el("sync").hidden = !user || signout;
@@ -180,7 +206,12 @@ async function refresh(mode = "identity", imports = []) {
   const expected = user?.epoch;
   if (busy) return;
   busy = true;
-  el("retry").hidden = true;
+  if (welcomeWindow) {
+    el("retry").disabled = true;
+    el("login").disabled = true;
+  } else {
+    el("retry").hidden = true;
+  }
   el("run").disabled = true;
   el("logout").disabled = true;
   el("sync").querySelector("fieldset").disabled = true;
@@ -252,8 +283,17 @@ async function refresh(mode = "identity", imports = []) {
     }
     el("status").textContent = ["signin", "cancelled"].includes(key) ? "" : tr(key);
     el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
+    if (welcomeWindow) {
+      el("login").hidden = !el("retry").hidden;
+      el("later").hidden = !el("retry").hidden;
+      if (key === "network") el("status").textContent = tr("offline");
+    }
   } finally {
     busy = false;
+    if (welcomeWindow) {
+      el("retry").disabled = false;
+      el("login").disabled = false;
+    }
     updateAttention();
     el("sync").querySelector("fieldset").disabled = false;
     el("run").disabled = false;
@@ -294,7 +334,7 @@ async function decision(dialog) {
   return answer;
 }
 async function choose(kind) {
-  el("subject").textContent = tr(kind === "preferences" ? "fonts" : kind);
+  el("subject").textContent = tr(kind === "preferences" ? "settings" : kind);
   return decision(el("decision"));
 }
 async function requestLegacy() {

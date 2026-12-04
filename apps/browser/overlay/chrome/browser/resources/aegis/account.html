@@ -11,7 +11,52 @@
   <body>
     <main aria-labelledby="heading">
       <header>
-        <img class="brand" src="account_icon.png" alt="" width="72" height="72" />
+        <!-- 首启插图只用本地矢量和应用图标，其他账号视图只显示图标。 -->
+        <div class="brand-panel" aria-hidden="true">
+          <svg class="orbit" viewBox="-200 -200 400 400" fill="none">
+            <defs>
+              <linearGradient id="orbit-glass" x2="1" y2="1">
+                <stop stop-color="#95eaff" stop-opacity=".48" />
+                <stop offset="1" stop-color="#3267c2" stop-opacity=".66" />
+              </linearGradient>
+            </defs>
+            <g stroke="#aaedff" stroke-opacity=".28">
+              <circle r="92" />
+              <circle r="138" />
+              <circle r="184" stroke-opacity=".14" />
+              <ellipse rx="194" ry="62" transform="rotate(-28)" />
+            </g>
+            <g stroke="#8ef7ff" stroke-linecap="round" stroke-width="2.4">
+              <path d="M-134 -33a138 138 0 0 1 41-69M132 40a138 138 0 0 1-42 65" />
+            </g>
+            <g fill="#c1f8ff">
+              <circle cx="-134" cy="-33" r="4" />
+              <circle cx="132" cy="40" r="4" />
+              <circle cx="-67" cy="121" r="2" />
+              <circle cx="54" cy="-75" r="3" />
+              <path
+                d="m68 -152 2 6 6 2-6 2-2 6-2-6-6-2 6-2zm-119 301 2 7 7 2-7 2-2 7-2-7-7-2 7-2z"
+              />
+            </g>
+            <g class="satellite" transform="translate(-84 -110) rotate(-10)">
+              <rect x="-26" y="-26" width="52" height="52" rx="16" />
+              <path d="M-8 11V-9q0-2 2-2H6q2 0 2 2v20L0 5z" />
+            </g>
+            <g class="satellite" transform="translate(121 -66) rotate(9)">
+              <rect x="-23" y="-23" width="46" height="46" rx="15" />
+              <path d="M-11 -6h4m6 0h12M-11 6H1m6 0h4" />
+              <circle cx="-4" cy="-6" r="3" />
+              <circle cx="4" cy="6" r="3" />
+            </g>
+            <g class="satellite" transform="translate(75 116) rotate(8)">
+              <rect x="-29" y="-29" width="58" height="58" rx="18" />
+              <path
+                d="M-11 8H9a7 7 0 0 0 0-14 10 10 0 0 0-19 4 5 5 0 0 0-1 10zM-4 0l3 3 6-6"
+              />
+            </g>
+          </svg>
+          <img class="brand" src="account_icon.png" alt="" width="72" height="72" />
+        </div>
         <div>
           <h1 id="heading">Aegis Browser</h1>
           <p id="identity" hidden></p>
@@ -19,27 +64,40 @@
         <button class="secondary" id="logout" data-copy="logout" hidden></button>
       </header>
       <section id="welcome" hidden>
-        <div class="benefits">
-          <article>
-            <span aria-hidden="true">▤</span>
-            <h2 data-copy="bookmarks"></h2>
-            <p data-copy="bookmarkHint"></p>
-          </article>
-          <article>
-            <span aria-hidden="true">Aa</span>
-            <h2 data-copy="fonts"></h2>
-            <p data-copy="fontHint"></p>
-          </article>
-          <article>
-            <span aria-hidden="true">◇</span>
-            <h2 data-copy="privacy"></h2>
-            <p data-copy="privacyHint"></p>
-          </article>
+        <div class="benefits" hidden>
+          <p data-copy="intro"></p>
+          <ul>
+            <li>
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path
+                  d="M20 10a8 8 0 0 0-14-4L4 8m0-5v5h5M4 14a8 8 0 0 0 14 4l2-2m0 5v-5h-5"
+                />
+              </svg>
+              <h2 data-copy="automatic"></h2>
+              <p data-copy="automaticHint"></p>
+            </li>
+            <li>
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.2 7M12 7v5l3 2" />
+              </svg>
+              <h2 data-copy="history_tabs"></h2>
+              <p data-copy="historyChoice"></p>
+            </li>
+            <li>
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <rect x="5" y="10" width="14" height="11" rx="2" />
+                <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+              </svg>
+              <h2 data-copy="existing"></h2>
+              <p data-copy="existingHint"></p>
+            </li>
+          </ul>
         </div>
         <div class="actions">
-          <button id="login" data-copy="signIn"></button
-          ><button class="secondary" id="skip" data-copy="skip"></button>
+          <button id="login" data-copy="signIn"></button>
+          <button class="secondary" id="skip" data-copy="skip" hidden></button>
         </div>
+        <p id="later" data-copy="later" hidden></p>
       </section>
       <form id="sync" hidden>
         <fieldset aria-describedby="syncHint">
