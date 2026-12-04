@@ -52,6 +52,7 @@ jobs:
     if: ${{ needs.cutover.outputs.ready == 'true' }}
     permissions:
       contents: read
+      pull-requests: read
     runs-on: macos-26
     timeout-minutes: 15
     steps:

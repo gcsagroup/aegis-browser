@@ -47,7 +47,7 @@ test('upstream main refreshes by manual dispatch or every Monday at 00:30 UTC af
   assert.deepEqual(cutover.outputs, {ready: expression('steps.cutover.outputs.ready')});
   assert.equal(refresh.needs, 'cutover');
   assert.equal(refresh.if, expression("needs.cutover.outputs.ready == 'true'"));
-  assert.deepEqual(refresh.permissions, {contents: 'read'});
+  assert.deepEqual(refresh.permissions, {contents: 'read', 'pull-requests': 'read'});
   assert.equal(refresh.steps[0].with['persist-credentials'], false);
   assert.match(refresh.steps.find(step => step.id === 'refresh').run,
     /ios-refresh-geosite\.py[\s\S]*git diff --quiet[\s\S]*test_ios_geosite_release\.py[\s\S]*third_party_notices\.py check/u);
