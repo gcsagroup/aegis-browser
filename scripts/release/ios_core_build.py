@@ -16,6 +16,8 @@ import tempfile
 sys.dont_write_bytecode = True
 from ios_embedded_core import (apple_build_environment, apple_metadata, check_mobile_tool, directory_digest,
                                go_version, mobile_modules, normalized_xcframework_info, record, verify_apple_pin)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "licenses"))
+from third_party_notices import go_runtime_records, verify_go_notice_sources
 
 NAME = "AegisEmbeddedCore"
 FRAMEWORK = NAME + ".framework"
@@ -43,6 +45,29 @@ def capture(command, **kwargs):
 
 def run(command, **kwargs):
     subprocess.run(command, check=True, **kwargs)
+
+
+def verify_ios_runtime_notices(repo, go, bridge, env):
+    inventory, records = go_runtime_records(repo, "ios")
+    expected = {(item["module"], item["version"]): item["notices"] for item in records}
+    actual = {}
+    for arch in sorted({arch for _, arch in TARGETS}):
+        target = dict(env, GOOS="ios", GOARCH=arch, CGO_ENABLED="1")
+        output = capture([go, "list", "-mod=readonly", "-tags=ios", "-deps",
+                          "-f", '{{with .Module}}{{if not .Main}}{{.Path}}{{"\t"}}{{.Version}}{{"\t"}}{{.Dir}}{{end}}{{end}}',
+                          ".", "golang.org/x/mobile/bind/seq"], cwd=bridge, env=target)
+        for line in filter(None, output.splitlines()):
+            module, version, directory = line.split("\t")
+            actual.setdefault((module, version), set()).add(Path(directory))
+    if missing := sorted(" ".join(key) for key in actual.keys() - expected.keys()):
+        raise ValueError("Missing iOS Access runtime notices for: " + ", ".join(missing))
+    if stale := sorted(" ".join(key) for key in expected.keys() - actual.keys()):
+        raise ValueError("Stale iOS Access runtime notices for: " + ", ".join(stale))
+    run([go, "mod", "verify"], cwd=bridge, env=env)
+    for key, directories in actual.items():
+        for directory in sorted(directories):
+            verify_go_notice_sources(repo, expected[key], directory)
+    verify_go_notice_sources(repo, inventory["goNotices"], go.parent.parent)
 
 
 class UniquePlistDict(dict):
@@ -360,6 +385,7 @@ def build(repo, lock, output, record_for):
         require(digest == directory_digest(source_bridge) and any(
             xray["commit"][:12] in (bridge / file).read_text() for file in ("go.mod", "go.sum")),
             "bridge differs from the measured source or Xray pin")
+        verify_ios_runtime_notices(repo, go, bridge, env)
         gomobile, gobind = mobile_tools(go, toolchain, root, env, bridge)
         wrappers = root / "bin"
         wrappers.mkdir()

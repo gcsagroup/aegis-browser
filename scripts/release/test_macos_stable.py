@@ -105,6 +105,55 @@ class Repository:
 
 
 class StableChannelTests(unittest.TestCase):
+    def test_stable_app_contains_product_notices_before_signing(self):
+        public_key = base64.b64encode(bytes(32)).decode()
+        info = {'AegisProductVersion': VERSION, 'CFBundleVersion': pkg.sparkle.bundle_version(VERSION),
+                'SUPublicEDKey': public_key, 'SURequireSignedFeed': True, 'SUVerifyUpdateBeforeExtraction': True}
+        env = {'GITHUB_SHA': SOURCE, 'AEGIS_APPLE_TEAM_ID': 'A' * 10,
+               'AEGIS_MACOS_DEVELOPER_ID': 'fixture identity', 'AEGIS_MACOS_SIGNING_KEYCHAIN': 'fixture keychain'}
+        checkout_head = SOURCE
+        checkout_status = ''
+
+        def command(*args):
+            if args[:4] == ('git', '-C', pkg.ROOT, 'rev-parse'):
+                return checkout_head
+            if args[:4] == ('git', '-C', pkg.ROOT, 'status'):
+                return checkout_status
+            if args[:4] == ('ditto', '-x', '-k', archive):
+                app_contents = args[4] / 'Aegis Browser.app/Contents'
+                app_contents.mkdir(parents=True)
+                (app_contents / 'Info.plist').write_bytes(plistlib.dumps(info))
+            if Path(args[0]).name == 'hdiutil':
+                Path(args[-1]).write_bytes(b'dmg')
+            return ''
+
+        def sign_plan(app, *_):
+            resources = app / 'Contents/Resources'
+            for staged, original in (
+                ('AegisThirdPartyNotices.txt', 'apps/browser/MACOS_THIRD_PARTY_NOTICES.txt'),
+                ('AegisLibtorrentRouteSource.txt', 'apps/browser/overlay/third_party/aegis_libtorrent/UPSTREAM_ROUTE_H.txt'),
+            ):
+                self.assertEqual((resources / staged).read_bytes(), (pkg.ROOT / original).read_bytes())
+            return []
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / 'unsigned.zip'
+            with (patch.dict(os.environ, env), patch.object(pkg, 'check_inputs', return_value=archive),
+                  patch.object(pkg, 'run', side_effect=command), patch.object(pkg.sparkle, 'embed'),
+                  patch.object(pkg, 'notarize'), patch.object(pkg.packager, 'sign_plan', side_effect=sign_plan) as sign):
+                dmg, _ = pkg.stage_package(root, root / 'output', root, public_key, VERSION)
+                self.assertEqual(dmg.read_bytes(), b'dmg')
+                sign.assert_called_once()
+                for label, checkout_head, checkout_status in (
+                    ('wrong-source', 'b' * 40, ''),
+                    ('dirty-source', SOURCE, ' M apps/browser/MACOS_THIRD_PARTY_NOTICES.txt'),
+                ):
+                    with self.subTest(checkout=label), self.assertRaisesRegex(ValueError, '与输入来源一致'):
+                        pkg.stage_package(root, root / label, root, public_key, VERSION)
+                    self.assertFalse((root / label).exists())
+                sign.assert_called_once()
+
     @patch.object(pub, 'accepted_metadata', side_effect=lambda *_: acceptance_record())
     def test_publish_then_resume_interrupted_channel_without_resigning(self, accepted):
         state = Repository()

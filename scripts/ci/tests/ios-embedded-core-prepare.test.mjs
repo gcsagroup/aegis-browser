@@ -181,6 +181,16 @@ case "$tool:$1" in
     [[ "$2" == -json ]]
     printf '{"GOFLAGS":"%s","GOBIN":"%s","GOPATH":"%s","GOPROXY":"%s","GONOPROXY":"%s"}\n' "$GOFLAGS" "$GOBIN" "$GOPATH" "$GOPROXY" "$GONOPROXY"
     ;;
+  go:list)
+    [[ "$PWD" == */aegis-core-*/bridge && "$GOOS" == ios && "$CGO_ENABLED" == 1 ]]
+    [[ "$GOARCH" == arm64 || "$GOARCH" == amd64 ]]
+    [[ "$2 $3 $4" == '-mod=readonly -tags=ios -deps' ]]
+    printf 'go list %s\n' "$GOARCH" >> "$PREP_CALLS"
+    if [[ "$PREP_SCENARIO" == missing-module ]]; then
+      printf 'example.invalid/unlisted\tv1.0.0\t%s\n' "$PREP_NOTICE_MODULE_DIR"
+    fi
+    printf '%s\t%s\t%s\n' "$PREP_NOTICE_MODULE" "$PREP_NOTICE_VERSION" "$PREP_NOTICE_MODULE_DIR"
+    ;;
   go:install)
     [[ "$#" == 4 && "$2" == -mod=readonly && "$3" == golang.org/x/mobile/cmd/gomobile && "$4" == golang.org/x/mobile/cmd/gobind ]]
     [[ "$GOBIN" == "$(dirname "$PWD")/tools" && "$PWD" == */tool-module ]]
@@ -199,8 +209,8 @@ case "$tool:$1" in
       [[ "$PWD" == */tool-module && "$3" == -json ]]
       python3 "$PREP_GO_METADATA" download "$4"
     elif [[ "$2" == verify ]]; then
-      [[ "$PWD" == */tool-module ]]
-      [[ "$PREP_SCENARIO" == tampered-cache ]] && fail 48
+      [[ "$PWD" == */aegis-core-*/bridge || "$PWD" == */tool-module ]]
+      [[ "$PWD" == */tool-module && "$PREP_SCENARIO" == tampered-cache ]] && fail 48
       printf 'all modules verified\n'
     elif [[ "$2" == edit ]]; then
       [[ "$3" == -json ]]
@@ -279,6 +289,13 @@ function fixture(t, scenario) {
   const products = join(job, 'EmbeddedCore');
   const trace = join(job, 'git-trace.log');
   const python = execFileSync('python3', ['-I', '-c', 'import sys; print(sys.executable)'], {encoding: 'utf8'}).trim();
+  const noticeModule = 'github.com/xtls/xray-core';
+  const noticeModuleDir = join(root, 'module with spaces');
+  const noticeRoot = 'scripts/licenses/access-core';
+  const runtime = JSON.parse(readFileSync(join(noticeRoot, 'go-runtime.json'), 'utf8'));
+  const noticeRecord = runtime.modules.find(item => item.module === noticeModule);
+  const [moduleLicense] = noticeRecord.notices;
+  const [goLicense] = runtime.goNotices;
   mkdirSync(job, {mode: 0o700});
   mkdirSync(foreignTemp);
   writeFileSync(join(foreignTemp, 'sentinel'), 'other job temp\n');
@@ -297,10 +314,24 @@ function fixture(t, scenario) {
     'scripts/release/record-ios-access-core-digests.sh',
     'scripts/release/ios_embedded_core.py',
     'scripts/release/ios_core_build.py',
+    'scripts/licenses/third_party_notices.py',
+    join(noticeRoot, moduleLicense.file),
+    join(noticeRoot, goLicense.file),
   ]) {
     mkdirSync(join(source, file, '..'), {recursive: true});
     copyFileSync(file, join(source, file));
   }
+  const fixtureRuntime = {...runtime, goNotices: [goLicense], modules: [{...noticeRecord, notices: [moduleLicense]}]};
+  writeFileSync(join(source, noticeRoot, 'go-runtime.json'), JSON.stringify(fixtureRuntime));
+  mkdirSync(noticeModuleDir);
+  copyFileSync(join(noticeRoot, moduleLicense.file), join(noticeModuleDir, moduleLicense.upstreamFile));
+  if (scenario === 'wrong-module-notice') {
+    const wrong = readFileSync(join(noticeRoot, goLicense.file));
+    writeFileSync(join(source, noticeRoot, moduleLicense.file), wrong);
+    fixtureRuntime.modules[0].notices = [{...moduleLicense, sha256: createHash('sha256').update(wrong).digest('hex')}];
+    writeFileSync(join(source, noticeRoot, 'go-runtime.json'), JSON.stringify(fixtureRuntime));
+  }
+  copyFileSync(join(noticeRoot, goLicense.file), join(distribution, 'go', goLicense.upstreamFile));
   if (process.platform !== 'darwin') {
     const installer = join(source, 'scripts/ci/ios-archive-go.py');
     copyFileSync(installer, `${installer}.fixture`);
@@ -340,6 +371,7 @@ function fixture(t, scenario) {
     IOS_CI_ROOT: job, IOS_CI_SOURCE: source, PREP_SCENARIO: scenario, PREP_PYTHON: python,
     PREP_ARCH: arch, PREP_ARCHIVE: archive, PREP_ARCHIVE_NAME: goArchive, PREP_CATALOG: catalog,
     PREP_MODULE_VERSION: moduleVersion, PREP_GO_METADATA: metadataScript, PREP_PACKAGE: packageScript, PREP_SOURCE_COMMIT: sourceCommit, PREP_TOOLS: toolScript, PREP_PROXY: proxy,
+    PREP_NOTICE_MODULE: noticeModule, PREP_NOTICE_VERSION: noticeRecord.version, PREP_NOTICE_MODULE_DIR: noticeModuleDir,
     PREP_CALLS: calls, PREP_READY: ready, PREP_CLANG: clang, PREP_DEVELOPER: bin, PREP_FOREIGN_TMP: foreignTemp,
   }};
   return {options, job, products, trace, calls, ready, shared, clang, foreignTemp, globalPair,
@@ -382,6 +414,8 @@ for (const [scenario, phase, status] of [
   ['tampered-cache', 'go mod verify', 48],
   ['stale-install', 'go install', 43],
   ['tidy', 'git fixture-fetch', 45],
+  ['missing-module', 'go list arm64', 1],
+  ['wrong-module-notice', 'go list arm64', 1],
   ['bind', 'gomobile bind', 46],
   ['changed-bridge', 'gomobile bind', 1],
   ['redirected-framework', 'gomobile bind', 1],
@@ -491,6 +525,7 @@ test('local EmbeddedCore preparation records the toolchain selected by the build
   assert.equal(manifest.sourceCommit, sourceCommit);
   const calls = readFileSync(setup.calls, 'utf8');
   assert.doesNotMatch(calls, /unexpected tool selection/u);
+  assert.match(calls, /go list amd64[\s\S]+go list arm64/u);
   assert.match(calls, /go mod tidy[\s\S]+gomobile bind[\s\S]+go version -m/u);
 });
 
