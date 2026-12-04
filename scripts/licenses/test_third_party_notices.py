@@ -134,7 +134,7 @@ precondition(presented.contains { $0.title.contains("libXray") && $0.body.contai
 precondition(presented.contains {
     $0.title == "GeoSite standard data — sources and licenses"
         && $0.body.contains("The unmodified standard geosite.dat is shipped in the iOS app.")
-        && $0.body.contains("https://github.com/XTLS/Xray-rules-dat/releases/tag/20261128011702")
+        && $0.body.contains("https://github.com/XTLS/Xray-rules-dat/releases/tag/20261203192555")
         && $0.body.contains("GFWList data — LGPL-2.1")
 })
 precondition(presented.contains {
