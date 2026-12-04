@@ -121,19 +121,6 @@ dialog::backdrop {
     padding: 24px 16px;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
-  body:not(.first-run) main {
-    animation: enter 0.24s ease-out;
-  }
-  @keyframes enter {
-    from {
-      transform: translateY(5px);
-    }
-    to {
-      transform: none;
-    }
-  }
-}
 /* 首启窗口没有工具栏。窄窗口、放大字号或高对比度下省去背景插图，保留完整说明和操作。 */
 body.first-run {
   --action: light-dark(#145ccc, #91bfff);
@@ -311,7 +298,11 @@ main:has(#sync:not([hidden])) {
     padding: 8px 16px;
   }
   #run {
-    padding-inline: 24px;
+    padding-inline: 20px;
+  }
+  /* 校验会话和同步时仍阻止重复操作，但不让整张卡片瞬间变灰。 */
+  button:disabled {
+    opacity: 1;
   }
   #status {
     margin: 0;
@@ -450,7 +441,6 @@ main:has(#sync:not([hidden])) {
   transform: translateX(16px);
 }
 #types label:has(:disabled) {
-  opacity: 0.6;
   cursor: wait;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -476,10 +466,68 @@ main:has(#sync:not([hidden])) {
   border-top: 1px solid var(--line);
   justify-content: flex-end;
 }
+/* 状态文字和时间占用同一块空间。长错误提示可换行，窄窗口允许操作按钮另起一行。 */
+#syncFeedback {
+  flex: 1 0 min(100%, 142px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  color: light-dark(#48616d, #b6cbd3);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  svg {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    padding: 7px;
+    border-radius: 50%;
+    background: color-mix(in srgb, currentColor 11%, transparent);
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2.2;
+  }
+  path {
+    display: none;
+  }
+  &[data-state="idle"] .cycle,
+  &[data-state="working"] .cycle,
+  &[data-state="done"] .check,
+  &[data-state="error"] .alert {
+    display: block;
+  }
+  &[data-state="working"] {
+    color: var(--action);
+  }
+  &[data-state="done"] {
+    color: light-dark(#08745b, #78dec0);
+  }
+  &[data-state="error"] {
+    color: light-dark(#ad382d, #ffb4a8);
+  }
+}
+#syncTime {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: light-dark(#48616d, #b6cbd3);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #syncFeedback[data-state="working"] svg {
+    animation: sync-turn 1s linear infinite;
+  }
+  @keyframes sync-turn {
+    to {
+      transform: rotate(-1turn);
+    }
+  }
+}
 #showTabs {
   color: var(--action);
   background: transparent;
-  margin-inline-end: auto;
   padding-inline: 0;
 }
 #showTabs:hover {

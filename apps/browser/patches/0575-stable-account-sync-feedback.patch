@@ -1,0 +1,388 @@
+From 795800ef3465cdab81fd2d1b355992a76b755fb0 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Fri, 4 Dec 2026 16:38:41 +0800
+Subject: [PATCH] Keep account sync feedback visible and the controls in place
+
+---
+ chrome/browser/resources/aegis/account.css  | 80 +++++++++++++----
+ chrome/browser/resources/aegis/account.html | 17 +++-
+ chrome/browser/resources/aegis/account.js   | 98 ++++++++++++++++-----
+ 3 files changed, 155 insertions(+), 40 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index 40c5ec1ce7cb98ef9c803c36010889b95c6294b6..78c7889be0ca8982770ccdeaab4f4c754379634a 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -121,19 +121,6 @@ dialog::backdrop {
+     padding: 24px 16px;
+   }
+ }
+-@media (prefers-reduced-motion: no-preference) {
+-  body:not(.first-run) main {
+-    animation: enter 0.24s ease-out;
+-  }
+-  @keyframes enter {
+-    from {
+-      transform: translateY(5px);
+-    }
+-    to {
+-      transform: none;
+-    }
+-  }
+-}
+ /* 首启窗口没有工具栏。窄窗口、放大字号或高对比度下省去背景插图，保留完整说明和操作。 */
+ body.first-run {
+   --action: light-dark(#145ccc, #91bfff);
+@@ -311,7 +298,11 @@ main:has(#sync:not([hidden])) {
+     padding: 8px 16px;
+   }
+   #run {
+-    padding-inline: 24px;
++    padding-inline: 20px;
++  }
++  /* 校验会话和同步时仍阻止重复操作，但不让整张卡片瞬间变灰。 */
++  button:disabled {
++    opacity: 1;
+   }
+   #status {
+     margin: 0;
+@@ -450,7 +441,6 @@ main:has(#sync:not([hidden])) {
+   transform: translateX(16px);
+ }
+ #types label:has(:disabled) {
+-  opacity: 0.6;
+   cursor: wait;
+ }
+ @media (prefers-reduced-motion: no-preference) {
+@@ -476,10 +466,68 @@ main:has(#sync:not([hidden])) {
+   border-top: 1px solid var(--line);
+   justify-content: flex-end;
+ }
++/* 状态文字和时间占用同一块空间。长错误提示可换行，窄窗口允许操作按钮另起一行。 */
++#syncFeedback {
++  flex: 1 0 min(100%, 142px);
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  min-height: 40px;
++  color: light-dark(#48616d, #b6cbd3);
++  font-weight: 550;
++  overflow-wrap: anywhere;
++  svg {
++    flex: none;
++    width: 32px;
++    height: 32px;
++    padding: 7px;
++    border-radius: 50%;
++    background: color-mix(in srgb, currentColor 11%, transparent);
++    fill: none;
++    stroke: currentColor;
++    stroke-linecap: round;
++    stroke-linejoin: round;
++    stroke-width: 2.2;
++  }
++  path {
++    display: none;
++  }
++  &[data-state="idle"] .cycle,
++  &[data-state="working"] .cycle,
++  &[data-state="done"] .check,
++  &[data-state="error"] .alert {
++    display: block;
++  }
++  &[data-state="working"] {
++    color: var(--action);
++  }
++  &[data-state="done"] {
++    color: light-dark(#08745b, #78dec0);
++  }
++  &[data-state="error"] {
++    color: light-dark(#ad382d, #ffb4a8);
++  }
++}
++#syncTime {
++  display: block;
++  font-size: 12px;
++  font-weight: 400;
++  font-variant-numeric: tabular-nums;
++  color: light-dark(#48616d, #b6cbd3);
++}
++@media (prefers-reduced-motion: no-preference) {
++  #syncFeedback[data-state="working"] svg {
++    animation: sync-turn 1s linear infinite;
++  }
++  @keyframes sync-turn {
++    to {
++      transform: rotate(-1turn);
++    }
++  }
++}
+ #showTabs {
+   color: var(--action);
+   background: transparent;
+-  margin-inline-end: auto;
+   padding-inline: 0;
+ }
+ #showTabs:hover {
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index 3f4dfce03fa635fc51d804a64afaf96863b65b1a..c6718c0a34a04a59f114a1290b8f8e86d048f97e 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -110,7 +110,22 @@
+           <small id="historyHint" data-copy="historyHint"></small>
+           <div id="types"></div>
+         </fieldset>
++        <!-- 同步反馈与操作共用页脚，切换状态时保留位置。图标仅作辅助，读屏播报文字。 -->
+         <div class="actions">
++          <div id="syncFeedback" role="status" aria-atomic="true">
++            <svg aria-hidden="true" viewBox="0 0 24 24">
++              <path
++                class="cycle"
++                d="M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5m-5 4a8 8 0 0 0 14 4l2-2m0 5v-5h-5"
++              />
++              <path class="check" d="m5 12 5 5 9-10" />
++              <path class="alert" d="M12 5v9m0 4v1" />
++            </svg>
++            <div>
++              <span id="syncMessage"></span>
++              <time id="syncTime" hidden></time>
++            </div>
++          </div>
+           <button type="button" id="showTabs" data-copy="otherTabs" hidden></button>
+           <button
+             class="secondary"
+@@ -119,7 +134,7 @@
+             data-copy="resolve"
+             hidden
+           ></button>
+-          <button class="secondary" id="run" data-copy="sync"></button>
++          <button id="run" data-copy="sync"></button>
+         </div>
+         <ul id="tabList" hidden></ul>
+       </form>
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index d156fac721b2963fdaeaef2f0efbd5015a0a1209..3a26c31c235ca6fc0d02de05471c2da87126dbd6 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -70,10 +70,7 @@ const words = new Map(
+       "Review existing data before merging this category.",
+       "本机与账号中有重叠的条目，请先选择要保存的资料。",
+     ],
+-    enabledDone: [
+-      "Updated. Existing local data remains on this device.",
+-      "已更新，未选择保存的资料仍留在本机。",
+-    ],
++    enabledDone: ["Selected items synced", "已同步所选项目"],
+     storage: ["Could not save your selection.", "无法保存本机选择，请重试。"],
+     legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步"],
+     legacyHint: [
+@@ -83,6 +80,10 @@ const words = new Map(
+     oldPass: ["Previous passphrase", "旧同步口令"],
+     migrate: ["Migrate", "迁移"],
+     sync: ["Sync now", "立即同步"],
++    ready: ["Auto-sync on", "自动同步已开启"],
++    attention: ["Needs attention", "有同步问题待处理"],
++    completedAt: ["Finished at", "完成于"],
++    checking: ["Checking account…", "正在确认账号…"],
+     done: ["Synced", "已同步"],
+     resolve: ["Resolve sync issues", "处理同步问题"],
+     retry: ["Retry", "重试"],
+@@ -156,6 +157,30 @@ function updateAttention() {
+   el("resolve").hidden = !user || !pendingKinds(user).length;
+   el("localNotice").hidden = !syncKinds(user).some((kind) => localCount(user, kind));
+ }
++// 欢迎页和退出页仍使用独立提示。完成时间只属于本页这次操作，不作为后台同步时间。
++function feedback(key, state = "error", finished) {
++  if (el("sync").hidden) {
++    el("status").textContent = key ? tr(key) : "";
++    return;
++  }
++  el("syncFeedback").dataset.state = state;
++  el("syncMessage").textContent = tr(key);
++  const time = el("syncTime");
++  time.hidden = !finished;
++  if (finished) {
++    time.dateTime = finished.toISOString();
++    time.textContent =
++      tr("completedAt") +
++      " " +
++      finished.toLocaleTimeString(document.documentElement.lang, { hour12: false });
++  }
++}
++// 账号或同步范围变化后，不再沿用上次的成功提示。
++function resetFeedback() {
++  if (el("sync").hidden) return;
++  if (pendingKinds(user).length) feedback("attention");
++  else feedback(syncKinds(user).length ? "ready" : "none", "idle");
++}
+ // 其他账号标签页修改开关后也要刷新，不能用过期的界面选择覆盖已关闭的项目。
+ function renderSelection() {
+   if (!user) return;
+@@ -179,7 +204,8 @@ if (welcomeWindow) {
+   el("retry").textContent = tr("reconnect");
+ }
+ function show(account) {
+-  if (!account || account.epoch !== user?.epoch) clearTabs();
++  const changed = account?.epoch !== user?.epoch;
++  if (changed) clearTabs();
+   user = account;
+   const signout = !!user && menuView() === "signout";
+   // 首启布局和跳过操作仅属于原生欢迎窗，普通账号页和退出确认不受影响。
+@@ -200,12 +226,17 @@ function show(account) {
+   el("signout").hidden = !signout;
+   el("welcome").hidden = !!user;
+   renderSelection();
++  if (changed) resetFeedback();
+ }
+ // 会话检查、换号与退出串行执行。只有后台自动任务、手动刷新和用户确认的导入取密钥。
+ async function refresh(mode = "identity", imports = []) {
+   const expected = user?.epoch;
+   if (busy) return;
+   busy = true;
++  const manual = !background && mode !== "identity";
++  const retrying = !el("retry").hidden;
++  const started = performance.now();
++  if (manual && syncKinds(user).length) feedback("working", "working");
+   if (welcomeWindow) {
+     el("retry").disabled = true;
+     el("login").disabled = true;
+@@ -225,13 +256,17 @@ async function refresh(mode = "identity", imports = []) {
+       }
+     });
+     show(current);
+-    if (welcomeWindow) return;
+     el("status").textContent = "";
++    if (welcomeWindow) return;
+     if (menuView() === "portal-profile") {
+       await call("portalProfile", { account: current.id });
+       return;
+     }
+-    if (!background && mode === "identity") return;
++    if (!background && mode === "identity") {
++      // 返回标签页只复核账号，保留同一账号刚完成的反馈。连接恢复后清理旧错误。
++      if (retrying) resetFeedback();
++      return;
++    }
+     if (!background && current.epoch !== expected) throw new Error("account");
+     const selected =
+       mode === "resolve"
+@@ -240,10 +275,9 @@ async function refresh(mode = "identity", imports = []) {
+           ? syncKinds(current).filter((kind) => imports.includes(kind))
+           : syncKinds(current);
+     if (!selected.length) {
+-      if (!background) el("status").textContent = tr("none");
++      if (manual) resetFeedback();
+       return;
+     }
+-    el("status").textContent = tr("working");
+     const master = await importAccountKey(
+       (await call("key", { account: current.id })).key,
+     );
+@@ -270,18 +304,34 @@ async function refresh(mode = "identity", imports = []) {
+         localStorage.setItem(attentionKey(current, kind), "1");
+       }
+     }
+-    if (!background && firstError) throw firstError;
+-    if (!background) {
++    if (manual) {
++      if (firstError) throw firstError;
++      // 读写已完成且锁已释放。只为前台快速成功保留可读的反馈时长，
++      // 后台调度、故障提示及用户确认不等待动画。
++      const finished = new Date();
++      const remaining = 800 - (performance.now() - started);
++      if (remaining > 0 && !document.hidden)
++        await new Promise((resolve) => setTimeout(resolve, remaining));
+       updateAttention();
+-      el("status").textContent = tr(el("localNotice").hidden ? "done" : "enabledDone");
++      const enabled = syncKinds(current);
++      if (
++        pendingKinds(current).length ||
++        !selected.every((kind) => enabled.includes(kind))
++      ) {
++        resetFeedback();
++      } else {
++        const all = el("localNotice").hidden && enabled.length === selected.length;
++        feedback(all ? "done" : "enabledDone", "done", finished);
++      }
+     }
+   } catch (error) {
+     const key = error?.message || error;
+-    if (key === "signin") {
++    if (key === "signin" || !user) {
+       show(null);
+-      if (location.hash === "#signin") await call("login");
++      if (key === "signin" && location.hash === "#signin") await call("login");
+     }
+-    el("status").textContent = ["signin", "cancelled"].includes(key) ? "" : tr(key);
++    if (key === "cancelled") resetFeedback();
++    else feedback(key === "signin" ? "" : key);
+     el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
+     if (welcomeWindow) {
+       el("login").hidden = !el("retry").hidden;
+@@ -317,7 +367,7 @@ el("confirmLogout").onclick = el("logout").onclick = async () => {
+     show(null);
+     el("status").textContent = "";
+   } catch (error) {
+-    el("status").textContent = tr(error);
++    feedback(error?.message || error);
+   } finally {
+     busy = false;
+   }
+@@ -373,7 +423,7 @@ el("showTabs").onclick = async () => {
+     if (!items.length) el("tabList").textContent = tr("noTabs");
+     el("tabList").hidden = false;
+   } catch (error) {
+-    el("status").textContent = tr(error?.message || error);
++    feedback(error?.message || error);
+   } finally {
+     busy = false;
+   }
+@@ -407,7 +457,7 @@ el("review").onclick = async () => {
+       available.filter((kind) => el("import-" + group(kind)).checked),
+     );
+   } catch (error) {
+-    if (error.message !== "cancelled") el("status").textContent = tr(error.message);
++    if (error.message !== "cancelled") feedback(error.message);
+   }
+ };
+ el("imports").onchange = () => {
+@@ -415,16 +465,14 @@ el("imports").onchange = () => {
+ };
+ el("sync").onchange = async ({ target }) => {
+   if (!user || !kinds.includes(target.id)) return;
+-  el("status").textContent = "";
+   try {
+     toggleKind(user, target.id, target.checked);
+     renderSelection();
++    resetFeedback();
+     if (target.checked) await call("requestSync", { account: user.id });
+   } catch (error) {
+     renderSelection();
+-    el("status").textContent = tr(
+-      error instanceof DOMException ? "storage" : error.message || error,
+-    );
++    feedback(error instanceof DOMException ? "storage" : error.message || error);
+   }
+ };
+ el("sync").onsubmit = (event) => {
+@@ -434,9 +482,11 @@ el("sync").onsubmit = (event) => {
+ window.addEventListener("storage", ({ key }) => {
+   if (key === null || key.startsWith("sync-profile-")) {
+     renderSelection();
++    resetFeedback();
+     if (key === "sync-profile-active" && !background) void refresh();
+   } else if (key.startsWith("sync-attention:") || key.startsWith("sync-local:")) {
+     updateAttention();
++    if (!busy && key.startsWith("sync-attention:")) resetFeedback();
+   }
+ });
+ window.addEventListener("hashchange", () => {
+@@ -445,5 +495,7 @@ window.addEventListener("hashchange", () => {
+ document.addEventListener("visibilitychange", () => {
+   if (!document.hidden && !background) void refresh();
+ });
+-show(null);
++// 会话尚未确认时不先渲染登录按钮，避免打开已登录账号页时闪过访客界面。
++if (welcomeWindow) show(null);
++else el("heading").textContent = tr("checking");
+ void refresh();

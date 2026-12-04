@@ -572,3 +572,4 @@
 0572-automatic-account-sync-and-local-import.patch
 0573-welcome-layout-and-connection-retry.patch
 0574-merge-bookmarks-on-first-signin.patch
+0575-stable-account-sync-feedback.patch

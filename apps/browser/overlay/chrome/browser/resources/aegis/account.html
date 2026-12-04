@@ -110,7 +110,22 @@
           <small id="historyHint" data-copy="historyHint"></small>
           <div id="types"></div>
         </fieldset>
+        <!-- 同步反馈与操作共用页脚，切换状态时保留位置。图标仅作辅助，读屏播报文字。 -->
         <div class="actions">
+          <div id="syncFeedback" role="status" aria-atomic="true">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                class="cycle"
+                d="M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5m-5 4a8 8 0 0 0 14 4l2-2m0 5v-5h-5"
+              />
+              <path class="check" d="m5 12 5 5 9-10" />
+              <path class="alert" d="M12 5v9m0 4v1" />
+            </svg>
+            <div>
+              <span id="syncMessage"></span>
+              <time id="syncTime" hidden></time>
+            </div>
+          </div>
           <button type="button" id="showTabs" data-copy="otherTabs" hidden></button>
           <button
             class="secondary"
@@ -119,7 +134,7 @@
             data-copy="resolve"
             hidden
           ></button>
-          <button class="secondary" id="run" data-copy="sync"></button>
+          <button id="run" data-copy="sync"></button>
         </div>
         <ul id="tabList" hidden></ul>
       </form>
