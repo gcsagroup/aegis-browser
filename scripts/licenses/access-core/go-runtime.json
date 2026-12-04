@@ -82,6 +82,15 @@
         84,
         106
       ]
+    },
+    {
+      "upstreamFile": "src/runtime/memmove_amd64.s",
+      "file": "go-runtime-src-runtime-memmove_amd64.s.txt",
+      "sha256": "115b35d4c33d49499560fed05811e006e92db5c1416c6ac0f417753b416d5449",
+      "lines": [
+        1,
+        24
+      ]
     }
   ],
   "modules": [
@@ -479,6 +488,33 @@
             1,
             4
           ]
+        },
+        {
+          "upstreamFile": "u_common.go",
+          "file": "github.com-refraction-networking-utls-u_common.go.txt",
+          "sha256": "f1412e121b6372cfa87f7eceaee3f996171aa570f1c8388e7a8f18c4f263720e",
+          "lines": [
+            1,
+            3
+          ]
+        },
+        {
+          "upstreamFile": "u_handshake_client.go",
+          "file": "github.com-refraction-networking-utls-u_handshake_client.go.txt",
+          "sha256": "81c66598f5ae6e07bd2377014aae6c7d57916f91e52a008786f7819d82d815b8",
+          "lines": [
+            1,
+            3
+          ]
+        },
+        {
+          "upstreamFile": "u_quic.go",
+          "file": "github.com-refraction-networking-utls-u_quic.go.txt",
+          "sha256": "ecdc25be4b548d0803c519f2f2cb6c3680ac610725a17f1dbf41150a50275e31",
+          "lines": [
+            1,
+            3
+          ]
         }
       ]
     },
@@ -806,6 +842,24 @@
           "lines": [
             1,
             28
+          ]
+        },
+        {
+          "upstreamFile": "types/descriptorpb/descriptor.pb.go",
+          "file": "google.golang.org-protobuf-types-descriptorpb-descriptor.pb.go.txt",
+          "sha256": "50a078ec3ab7270301541b6cb933b3e5e743a203b34d0990ce18758f9b0caa81",
+          "lines": [
+            1,
+            10
+          ]
+        },
+        {
+          "upstreamFile": "types/gofeaturespb/go_features.pb.go",
+          "file": "google.golang.org-protobuf-types-gofeaturespb-go_features.pb.go.txt",
+          "sha256": "8f9030ca25217c8fcf97fab117b3e50b328e0561c4a16d0ba429e1fd4dbffb7f",
+          "lines": [
+            1,
+            6
           ]
         }
       ]

@@ -54,10 +54,14 @@ class NoticePackageTests(unittest.TestCase):
             "github.com/klauspost/compress ": [b"Yann Collet", b"Finite State Entropy (BSD terms)"],
             "github.com/refraction-networking/utls ": [
                 b"Psiphon Inc.", b"Copyright 2024 The quic-go Authors", b"quic-go (MIT terms)",
+                b"Copyright 2022 uTLS Authors", b"Copyright 2023 The uTLS Authors", b"Copyright 2017 Google Inc.",
             ],
             "golang.zx2c4.com/wireguard ": [b"WireGuard LLC"],
-            "google.golang.org/protobuf ": [b"Copyright 2008 Google Inc.", b"Redistributions in binary form"],
-            "Go ": [b"Sun Microsystems"],
+            "google.golang.org/protobuf ": [
+                b"Copyright 2008 Google Inc.", b"Redistributions in binary form",
+                b"Copyright 2008 Google LLC", b"Copyright 2023 Google Inc.",
+            ],
+            "Go ": [b"Sun Microsystems", b"Lucent Technologies", b"Vita Nuova Holdings"],
         }
         delimiter = "\n" + "=" * 72 + "\n"
         for platform in ("ios", "macos"):

@@ -101,6 +101,10 @@ class CandidateEvidenceTests(unittest.TestCase):
                 'apps/ios/AegisPolicyKit/Resources/public_suffix_list.dat',
                 'apps/ios/AegisApp/ThirdPartyNotices.txt',
                 'apps/ios/Aegis.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+            )
+            verifier_sources = (
+                'apps/ios/scripts/external_beta_nodes.py',
+                'apps/ios/scripts/private_alpha_nodes.py',
                 'scripts/licenses/third_party_notices.py',
                 'scripts/release/safari_manifest.py',
                 'scripts/release/verify-ipa.py',
@@ -109,6 +113,10 @@ class CandidateEvidenceTests(unittest.TestCase):
                 path = repo / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text('# fixture\n')
+            for name in verifier_sources:
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((ROOT / name).read_bytes())
             check = subprocess.check_output
             run_git = subprocess.run
 
@@ -129,10 +137,10 @@ class CandidateEvidenceTests(unittest.TestCase):
                 if command[0] == 'git':
                     return run_git(command, cwd=repo, **kwargs)
                 archive_root = Path(command[1]).parents[2]
-                self.assertTrue(all((archive_root / name).is_file() for name in fixtures))
+                self.assertTrue(all((archive_root / name).is_file() for name in (*fixtures, *verifier_sources)))
                 self.assertFalse((archive_root / 'apps/ios/EmbeddedCore').exists())
                 invoked.append(command[-3:])
-                return run_git(command, **kwargs)
+                return run_git([*command[:2], '--help'], capture_output=True, **kwargs)
 
             with (patch.object(release.subprocess, 'run', side_effect=run),
                   patch.object(release.subprocess, 'check_output', side_effect=lambda command, **_: git(*command[1:]))):

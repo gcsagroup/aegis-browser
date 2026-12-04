@@ -537,6 +537,7 @@ def _verify_packaged_ipa(ipa, version, build, profile, producer_sha, producer_tr
         'apps/ios/EmbeddedCore/embedded-core-lock.json',
         'apps/ios/EmbeddedCore/bridge/go.mod', 'apps/ios/EmbeddedCore/bridge/go.sum',
         'apps/ios/scripts/external_beta_nodes.py',
+        'apps/ios/scripts/private_alpha_nodes.py',
     ]
     paths.extend(subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', producer_sha, '--', *optional_paths],
                                          text=True, timeout=30).splitlines())
