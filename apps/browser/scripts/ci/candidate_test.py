@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 import runpy
@@ -356,6 +357,80 @@ class CandidateTests(unittest.TestCase):
         trigger = workflow.split('permissions:', 1)[0]
         self.assertIn('workflow_dispatch:', trigger)
         self.assertNotIn('\n  push:', trigger)
+
+
+class RuntimeAcceptanceTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.artifact = self.root / 'candidate.zip'
+        self.artifact.write_bytes(b'package fixture')
+        self.result = {'runId': 'local-1', 'artifactSha256': ci.sha256(self.artifact)}
+        self.baseline = {
+            'productCommit': 'product', 'productVersion': '1.0.0.1',
+            'sourceTree': 'chromium', 'v8Tree': 'v8', 'featureContractSha256': 'contract',
+            'platform': 'mac-arm64',
+        }
+        self.features = {'features': [{'id': 'example', 'platforms': list(ci.RELEASE_PLATFORM.values())}]}
+        self.receipt = {**self.baseline, **self.result, 'checks': dict.fromkeys(ci.REQUIRED_CHECKS, 'passed'),
+                        'evidenceFiles': ['runtime.log']}
+        self.command = [sys.executable, str(self.root / 'wrapper.py')]
+
+    def invoke(self):
+        ci.write_json(self.root / 'feature-baseline.json', self.baseline)
+        return ci.collect_runtime_receipt(self.command, self.artifact, self.root, self.root,
+                                          self.root, 0, self.result, self.baseline, self.features)
+
+    def emit(self, argv, *_args, **_kwargs):
+        directory = Path(argv[argv.index('--evidence') + 1])
+        log = directory / 'runtime.log'
+        log.write_text('fixture executed')
+        output = {**self.receipt, 'featureChecks': {'example': {
+            'file': log.name, 'sha256': ci.sha256(log), 'status': 'passed', 'executed': 1}}}
+        ci.write_json(Path(argv[argv.index('--receipt') + 1]), output)
+
+    def test_fresh_evidence_and_preserved_raw_receipt_for_each_platform(self):
+        for platform in ci.RELEASE_PLATFORM.values():
+            with self.subTest(platform=platform), patch.object(ci, 'run', side_effect=self.emit):
+                self.baseline['platform'] = platform
+                summary = self.invoke()
+                path = self.root / self.result['runtimeReceipt']['file']
+                self.assertEqual(ci.sha256(path), self.result['runtimeReceipt']['sha256'])
+                self.assertEqual(json.loads(path.read_text())['evidenceFiles'], ['runtime.log'])
+                ci.contract.validate_features(summary, self.features, 'contract', platform, self.root)
+                self.assertEqual(self.root / summary['evidenceFiles'][0], path.parent / 'runtime.log')
+                ci.write_json(self.root / 'acceptance.json', summary)
+        self.assertEqual(len(list(self.root.glob('acceptance-*/runtime/acceptance.json'))), 3)
+
+    def test_wrapper_exiting_success_without_receipt_preserves_previous_and_fails(self):
+        # 以真正的空操作子进程重试相同 runId 和产物，不能读取顶层旧收据。
+        with patch.object(ci, 'run', side_effect=self.emit):
+            previous = self.invoke()
+        ci.write_json(self.root / 'acceptance.json', previous)
+        (self.root / 'wrapper.py').write_text('pass')
+        with self.assertRaisesRegex(ValueError, '未生成收据'):
+            self.invoke()
+        self.assertFalse((self.root / 'acceptance.json').exists())
+        archived, = self.root.glob('acceptance-*/previous-acceptance.json')
+        self.assertEqual(json.loads(archived.read_text()), previous)
+
+    def test_changed_package_or_baseline_after_runtime_is_rejected(self):
+        for name in ['candidate.zip', 'feature-baseline.json']:
+            with self.subTest(file=name):
+                def replace_input(argv, *args, **kw):
+                    self.emit(argv, *args, **kw)
+                    (self.root / name).write_text('{}')
+                self.artifact.write_bytes(b'package fixture')
+                with patch.object(ci, 'run', side_effect=replace_input):
+                    with self.assertRaisesRegex(ValueError, '候选包或功能基线发生变化'):
+                        self.invoke()
+
+    def test_prior_runtime_log_does_not_qualify_current_receipt(self):
+        (self.root / 'old.log').write_text('previous')
+        self.receipt['evidenceFiles'] = ['../../old.log']
+        with patch.object(ci, 'run', side_effect=self.emit), self.assertRaisesRegex(ValueError, '超出'):
+            self.invoke()
 
 
 if __name__ == '__main__':

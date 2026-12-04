@@ -176,8 +176,51 @@ def validate_receipt(receipt, artifact_hash, run_id):
     checks = receipt.get('checks', {})
     if any(checks.get(key) != 'passed' for key in REQUIRED_CHECKS):
         raise ValueError('原生、浏览器运行、Actor 或漏洞回归尚未全部通过')
-    if not receipt.get('evidenceFiles'):
+    if not isinstance(receipt.get('evidenceFiles'), list) or not receipt['evidenceFiles']:
         raise ValueError('验收记录缺少实际日志文件')
+
+
+def collect_runtime_receipt(command, artifact, src, out, evidence, minimum, result, baseline, features):
+    """保留每次真实验收的原始收据和日志，仅向顶层汇总已核验的相对路径。"""
+    if not isinstance(command, list) or not command or not all(isinstance(x, str) for x in command):
+        raise ValueError('候选包已生成，但未配置真实运行验收命令，不能标记通过')
+    command = command_argv(command, allow_path_lookup=False)
+    attempt = Path(tempfile.mkdtemp(prefix='acceptance-', dir=evidence))
+    runtime = attempt / 'runtime'
+    runtime.mkdir()
+    previous = evidence / 'acceptance.json'
+    if previous.exists():
+        previous.replace(attempt / 'previous-acceptance.json')
+    receipt = runtime / 'acceptance.json'
+    baseline_path = evidence / 'feature-baseline.json'
+    run([*command, '--artifact', artifact, '--source', src, '--out', out, '--evidence', runtime,
+         '--receipt', receipt, '--run-id', result['runId'], '--baseline', baseline_path],
+        src, attempt / 'acceptance.log', src, minimum, allow_path_lookup=False)
+    if receipt.is_symlink() or not receipt.is_file():
+        raise ValueError('本次平台验收未生成收据')
+    if sha256(artifact) != result['artifactSha256'] or json.loads(baseline_path.read_bytes()) != baseline:
+        raise ValueError('验收期间候选包或功能基线发生变化')
+    accepted = json.loads(receipt.read_bytes())
+    validate_receipt(accepted, result['artifactSha256'], result['runId'])
+    for key in ('productCommit', 'productVersion', 'sourceTree', 'v8Tree'):
+        if accepted.get(key) != baseline[key]:
+            raise ValueError('验收记录的源码或产品基线不一致：' + key)
+    contract.validate_features(accepted, features, baseline['featureContractSha256'], baseline['platform'], runtime)
+
+    def evidence_file(relative):
+        if not isinstance(relative, str) or not relative or Path(relative).is_absolute():
+            raise ValueError('验收日志路径必须是本次证据目录内的相对路径')
+        file = (runtime / relative).resolve()
+        if not file.is_relative_to(runtime) or file == receipt or not file.is_file() or not file.stat().st_size:
+            raise ValueError('验收日志缺失或超出本次证据目录')
+        return file.relative_to(evidence).as_posix()
+
+    accepted['evidenceFiles'] = [evidence_file(item) for item in accepted['evidenceFiles']]
+    for check in accepted['featureChecks'].values():
+        if 'file' in check:
+            check['file'] = evidence_file(check['file'])
+    result['runtimeReceipt'] = {'file': receipt.relative_to(evidence).as_posix(), 'sha256': sha256(receipt)}
+    return accepted
 
 
 def build_targets(name, features):
@@ -414,32 +457,15 @@ def build(name, evidence, *, mac_upstream=False):
                     shutil.copy2(built, artifact)
                 result.update(artifact=artifact.name, artifactSha256=sha256(artifact), status='runtime_pending')
                 write_json(state, result)
-                acceptance = config.get('acceptanceCommand')
-                if not isinstance(acceptance, list) or not acceptance or not all(isinstance(x, str) for x in acceptance):
-                    raise ValueError('候选包已生成，但未配置真实运行验收命令，不能标记通过')
-                acceptance = command_argv(acceptance, allow_path_lookup=False)
-                receipt = evidence / 'acceptance.json'
-                run([*acceptance, '--artifact', artifact, '--source', src, '--out', out, '--evidence', evidence,
-                     '--receipt', receipt, '--run-id', run_id,
-                     '--baseline', evidence / 'feature-baseline.json'], src, evidence / 'acceptance.log', src, minimum,
-                    allow_path_lookup=False)
-                accepted = json.loads(receipt.read_text())
-                validate_receipt(accepted, result['artifactSha256'], run_id)
-                for key in ('productCommit', 'productVersion', 'sourceTree', 'v8Tree'):
-                    if accepted.get(key) != baseline[key]:
-                        raise ValueError('验收记录的源码或产品基线不一致：' + key)
-                contract.validate_features(accepted, features, feature_hash,
-                    RELEASE_PLATFORM[name], evidence)
-                for item in accepted['evidenceFiles']:
-                    path = (evidence / item).resolve()
-                    if not path.is_relative_to(evidence.resolve()) or not path.is_file() or not path.stat().st_size:
-                        raise ValueError('验收日志缺失或超出本次证据目录')
+                accepted = collect_runtime_receipt(config.get('acceptanceCommand'), artifact, src, out,
+                                                   evidence, minimum, result, baseline, features)
                 if git(ROOT, 'rev-parse', 'HEAD') != product_commit or product_status(ROOT):
                     raise ValueError('验收期间产品提交或文件发生变化')
                 for checkout, expected in [(src, source_tree), (src / 'v8', v8_tree)]:
                     if (git(checkout, 'rev-parse', 'HEAD^{tree}') != expected
                             or git(checkout, 'status', '--porcelain', '--ignore-submodules=all')):
                         raise ValueError('验收期间Chromium或V8源码发生变化')
+                write_json(evidence / 'acceptance.json', accepted)
                 result.update(status='candidate_validated', nativeTests='passed', runtimeAcceptance='passed')
             finally:
                 if old_args is None:

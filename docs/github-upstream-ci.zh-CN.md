@@ -103,6 +103,8 @@ Windows 使用相应 Windows 路径，Android 使用 Linux 路径。`minFreeGiB`
 --baseline <feature-baseline.json>
 ```
 
+每次调用都会得到新的证据目录。包装器从 `--baseline` 指定的文件读取基线，在 `--evidence` 下写实际日志，并把相对日志路径写入 `--receipt`。执行器在包装器返回后复核安装包和基线，保留原始收据，并在 `result.json` 的 `runtimeReceipt` 中记录其路径和摘要。顶层 `acceptance.json` 使用相对整个证据目录的日志路径。
+
 该程序必须实际执行平台验收，输出本次产物的记录：
 
 ```json
