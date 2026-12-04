@@ -111,10 +111,14 @@ class StableChannelTests(unittest.TestCase):
                 'SUPublicEDKey': public_key, 'SURequireSignedFeed': True, 'SUVerifyUpdateBeforeExtraction': True}
         env = {'GITHUB_SHA': SOURCE, 'AEGIS_APPLE_TEAM_ID': 'A' * 10,
                'AEGIS_MACOS_DEVELOPER_ID': 'fixture identity', 'AEGIS_MACOS_SIGNING_KEYCHAIN': 'fixture keychain'}
+        checkout_head = SOURCE
+        checkout_status = ''
 
         def command(*args):
             if args[:4] == ('git', '-C', pkg.ROOT, 'rev-parse'):
-                return SOURCE
+                return checkout_head
+            if args[:4] == ('git', '-C', pkg.ROOT, 'status'):
+                return checkout_status
             if args[:4] == ('ditto', '-x', '-k', archive):
                 app_contents = args[4] / 'Aegis Browser.app/Contents'
                 app_contents.mkdir(parents=True)
@@ -141,10 +145,14 @@ class StableChannelTests(unittest.TestCase):
                 dmg, _ = pkg.stage_package(root, root / 'output', root, public_key, VERSION)
                 self.assertEqual(dmg.read_bytes(), b'dmg')
                 sign.assert_called_once()
-                with (patch.object(pkg, 'run', return_value='b' * 40),
-                      self.assertRaisesRegex(ValueError, '与输入来源一致')):
-                    pkg.stage_package(root, root / 'wrong-source', root, public_key, VERSION)
-                self.assertFalse((root / 'wrong-source').exists())
+                for label, checkout_head, checkout_status in (
+                    ('wrong-source', 'b' * 40, ''),
+                    ('dirty-source', SOURCE, ' M apps/browser/MACOS_THIRD_PARTY_NOTICES.txt'),
+                ):
+                    with self.subTest(checkout=label), self.assertRaisesRegex(ValueError, '与输入来源一致'):
+                        pkg.stage_package(root, root / label, root, public_key, VERSION)
+                    self.assertFalse((root / label).exists())
+                sign.assert_called_once()
 
     @patch.object(pub, 'accepted_metadata', side_effect=lambda *_: acceptance_record())
     def test_publish_then_resume_interrupted_channel_without_resigning(self, accepted):
