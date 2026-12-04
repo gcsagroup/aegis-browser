@@ -43,3 +43,9 @@ the new tagged source, and update the lock and patch together. Rebuild in a
 second clean checkout and compare digests before refreshing the expected binary
 digest. Verify listener handoff, parent exit and retirement, and the supported
 transports in the macOS browser before accepting the upgrade.
+
+For a bundled core, compare `go version -m /absolute/path/to/xray` with the macOS
+modules in the [runtime notice inventory](../../../scripts/licenses/access-core/go-runtime.json).
+Update the inventory with the matching lock digest and a public, immutable link
+to the patch and build instructions. Packaging adds those notices and refuses a
+bundled Xray with an unknown digest.

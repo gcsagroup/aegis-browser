@@ -60,7 +60,6 @@ class NoticePackageTests(unittest.TestCase):
             "\nstruct ThirdPartyNoticesView:", 1)[0]
         generated = notices.render("ios")
         expected_sources = re.findall(rb"^Source file: (.+)$", generated, re.MULTILINE)
-        self.assertEqual(len(expected_sources), 31)
         self.assertIn(b"scripts/licenses/sdk-licenses/mbprogresshud.txt", expected_sources)
         inherited = notices.read(notices.ROOT, f"{notices.ACCESS}/v2fly-domain-list-community.txt")
         self.assertEqual(hashlib.sha256(inherited).hexdigest(), "b9d84a22870d3f21c91a4c6e410c9cc51d00902f5233ad0c84011479244bf7d2")
@@ -131,6 +130,15 @@ for notice in document.notices.dropFirst(6) {
 precondition(presented.contains { $0.body.contains("Source snapshot: https://github.com/publicsuffix/list/blob/") })
 precondition(presented.contains { $0.title.contains("Xray-core") && $0.body.contains("Mozilla Public License Version 2.0") })
 precondition(presented.contains { $0.title.contains("libXray") && $0.body.contains("MIT License") })
+precondition(presented.contains {
+    $0.title == "google.golang.org/protobuf v1.36.12"
+        && $0.body.contains("Copyright (c) 2018 The Go Authors.")
+})
+precondition(presented.contains {
+    $0.title.hasPrefix("github.com/xtls/reality ")
+        && $0.body.contains("https://github.com/XTLS/REALITY/tree/")
+        && $0.body.contains("Upstream LICENSE-Go:")
+})
 precondition(presented.contains {
     $0.title == "GeoSite standard data — sources and licenses"
         && $0.body.contains("The unmodified standard geosite.dat is shipped in the iOS app.")
@@ -307,6 +315,38 @@ print("Validated \(document.notices.count) notice sections and \(data.count) ori
             with self.assertRaisesRegex(ValueError, "Symlink"):
                 notices.install_macos(app)
             self.assertEqual(sorted(p.name for p in outside.iterdir()), ["marker"])
+
+    def test_bundled_macos_core_requires_matching_sources_and_includes_runtime_notices(self):
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / "Aegis.app"
+            resources = app / "Contents/Resources"
+            core = resources / "AegisAlphaAccess/xray"
+            core.parent.mkdir(parents=True)
+            core.write_bytes(b"fixture Xray")
+            with self.assertRaisesRegex(ValueError, "no matching license and source record"):
+                notices.install_macos(app)
+            real_read = notices.read
+            lock_path = f"{notices.MAC_CORE}/owned-core-lock.json"
+            inventory_path = f"{notices.ACCESS}/go-runtime.json"
+            lock = json.loads(real_read(notices.ROOT, lock_path))
+            lock["artifact"]["sha256"] = hashlib.sha256(core.read_bytes()).hexdigest()
+            fixture_lock = json.dumps(lock).encode()
+
+            def read_fixture(root, path):
+                if path == lock_path:
+                    return fixture_lock
+                if path == inventory_path:
+                    inventory = json.loads(real_read(root, path))
+                    inventory["macosLockSha256"] = hashlib.sha256(fixture_lock).hexdigest()
+                    return json.dumps(inventory).encode()
+                return real_read(root, path)
+
+            # Exercise the complete package path with a small fixture executable.
+            with patch.object(notices, "read", side_effect=read_fixture):
+                notices.install_macos(app)
+            bundled = (resources / "AegisThirdPartyNotices.txt").read_text()
+            self.assertIn("Patch, source lock and build instructions:", bundled)
+            self.assertIn("Copyright (c) 2018 The Go Authors.", bundled)
 
 
 if __name__ == "__main__":

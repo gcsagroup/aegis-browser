@@ -145,14 +145,22 @@ class MacosDmgTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             app, env, report, calls, runner = self.package_fixture(root)
+            def inspect(command):
+                if command[0].endswith('hdiutil'):
+                    staged = root / 'output' / 'stage' / app.name / 'Contents/Resources'
+                    self.assertIn(b'libtorrent-rasterbar', (staged / 'AegisThirdPartyNotices.txt').read_bytes())
+                    self.assertTrue((staged / 'AegisLibtorrentRouteSource.txt').is_file())
+                return runner(command)
+
             with self.fake_verifier(report) as verify:
-                receipt = dmg.package(env, runner=runner)
+                receipt = dmg.package(env, runner=inspect)
             self.assertEqual(receipt['sourceSha'], SHA)
             self.assertEqual(receipt['packagingSourceSha'], 'b' * 40)
             self.assertEqual(receipt['appBuildIdentity'], report)
             self.assertGreaterEqual(verify.call_count, 2)
             self.assertIn(str(app), verify.call_args.args[0])
             self.assertTrue(calls)
+            self.assertFalse((app / 'Contents/Resources/AegisThirdPartyNotices.txt').exists())
 
     def test_existing_build_lock_rejects_package_before_output_or_signing(self):
         with tempfile.TemporaryDirectory() as directory:

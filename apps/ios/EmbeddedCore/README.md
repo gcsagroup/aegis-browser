@@ -83,5 +83,19 @@ Slice digests (thin bridge):
 - ios-arm64: `4d23ef190459a63963a1df0beb2296cc3c9cd6614e701529c2105f624621e6d4`
 - ios-arm64-simulator: `9264f94db8724dab5988d216497f695d0a45f78103f6418ee84a4b86a4207c93`
 
-License texts for these upstream projects are listed in iOS
-「开源许可与鸣谢」 via `scripts/licenses/access-core/`.
+The iOS open-source acknowledgements include the Go runtime and each module's
+license and source link. To refresh the
+[inventory](../../../scripts/licenses/access-core/go-runtime.json), use the
+pinned Go toolchain and run the following from `bridge/` for both `GOARCH=arm64`
+and `GOARCH=amd64`:
+
+```sh
+GOOS=ios CGO_ENABLED=1 go list -mod=readonly -tags=ios -deps \
+  -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}{{end}}{{end}}' \
+  . golang.org/x/mobile/bind/seq | sort -u
+```
+
+Update the module records, original license and notice files, and the Go input
+hashes. Then run `python3 -B scripts/licenses/third_party_notices.py generate`
+from the repository root. EmbeddedCore builds compare the inventory with the
+resolved iOS package graph.

@@ -16,6 +16,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'licenses'))
+from third_party_notices import install_macos
+
 VERSION = re.compile(r'(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){1,3}')
 SIGNING_MODES = frozenset({'ad-hoc', 'developer-id'})
 ALLOWED_REPOSITORIES = frozenset({'quinn521/aegis-browser', 'gcsagroup/aegis-browser'})
@@ -358,6 +361,7 @@ def package_locked(environment, runner, plan):
     # turn an admitted identity into a different package input.
     require(verify_app_identity(app, environment) == identity,
             'App build identity changed while staging')
+    install_macos(staged_app)
     (stage / 'Applications').symlink_to('/Applications')
     (stage / 'README.txt').write_text(
         'GCSA-aegis macOS delivery\n'
@@ -403,7 +407,7 @@ def main(argv):
             package(os.environ)
             return 0
         raise DeliveryError('Expected plan or package')
-    except DeliveryError as error:
+    except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 1
 
