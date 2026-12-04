@@ -5,13 +5,19 @@
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis/link_background_sync.h"
 #include "chrome/browser/ui/webui/aegis/link_browser_login.h"
+#include "chrome/browser/ui/webui/aegis/link_collections.h"
 #include "chrome/browser/ui/webui/aegis/link_first_run_choice.h"
+#include "chrome/browser/ui/webui/aegis/link_history.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/browser/ui/webui/aegis/link_profile_data.h"
 #include "chrome/common/aegis/link_account.h"
+#include "chrome/common/webui_url_constants.h"
+#include "components/history/core/browser/history_service.h"
+#include "components/history/core/common/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/storage_partition.h"
@@ -46,6 +52,7 @@ void LinkAccountHandler::RegisterMessages() {
 }
 void LinkAccountHandler::OnJavascriptDisallowed() {
   weak_.InvalidateWeakPtrs();
+  history_tasks_.TryCancelAll();
   request_.reset();
   csrf_.clear();
   user_id_.clear();
@@ -91,19 +98,21 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     RejectJavascriptCallback(callback, base::Value("busy"));
     return;
   }
-  if (action == "syncAndGoHome" || action == "portalProfile") {
+  if (action == "requestSync" || action == "portalProfile") {
     if (user_id_.empty() || Field(input, "account") != user_id_ ||
         aegis::link::FirstRunChoice::From(contents)) {
       RejectJavascriptCallback(callback, base::Value("account"));
       return;
     }
-    const bool sync = action == "syncAndGoHome";
-    if (sync) {
+    // 开关开启后立即排队，任务由 Profile 持有。关闭账号页不会取消后台同步。
+    if (action == "requestSync") {
       aegis::link::RequestBackgroundSync(profile);
+      ResolveJavascriptCallback(callback, base::Value(true));
+      return;
     }
-    // 跳转目标仅由本机首页设置或打包来源决定；同步由 Profile 持有而非标签页。
+    // 只有管理门户资料会离开当前标签，跳转目标固定为打包来源。
     content::NavigationController::LoadURLParams navigation(
-        sync ? profile->GetHomePage() : Portal().Resolve("/profile"));
+        Portal().Resolve("/profile"));
     navigation.should_replace_current_entry = true;
     navigation.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
     ResolveJavascriptCallback(callback, base::Value(true));
@@ -125,11 +134,34 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   }
   const auto kind = Field(input, "collection");
   if (user_id_.empty() || Field(input, "account") != user_id_ ||
-      (kind != "preferences" && kind != "bookmarks")) {
+      (kind != "preferences" && kind != "bookmark_tree" &&
+       kind != "reading_list" && kind != "history_tabs" &&
+       kind != "addresses" && kind != "settings" && kind != "apps" &&
+       kind != "extensions" && kind != "themes" &&
+       !(kind == "bookmarks" && action == "read"))) {
     RejectJavascriptCallback(callback, base::Value("account"));
     return;
   }
   if (action == "profile") {
+    if (kind == "history_tabs") {
+      auto* history = HistoryServiceFactory::GetForProfile(
+          profile, ServiceAccessType::IMPLICIT_ACCESS);
+      if (!history || profile->GetPrefs()->GetBoolean(
+                          prefs::kSavingBrowserHistoryDisabled)) {
+        RejectJavascriptCallback(callback, base::Value("managed"));
+        return;
+      }
+      history::QueryOptions options;
+      options.begin_time = base::Time::Now() - base::Days(90);
+      options.duplicate_policy = history::QueryOptions::KEEP_ALL_DUPLICATES;
+      options.max_count = 30001;
+      history->QueryHistory(
+          u"", options,
+          base::BindOnce(&LinkAccountHandler::HistoryReady, weak_.GetWeakPtr(),
+                         callback.GetString(), user_id_, input.Clone()),
+          &history_tasks_);
+      return;
+    }
     auto data = aegis::link::ProfileData(
         profile, Portal().spec() + user_id_,
         profile->GetPrefs()->GetString(aegis::link::kEmail), kind, input);
@@ -144,6 +176,24 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   } else {
     RejectJavascriptCallback(callback, base::Value("invalid"));
   }
+}
+
+void LinkAccountHandler::HistoryReady(std::string callback,
+                                      std::string account,
+                                      base::DictValue input,
+                                      history::QueryResults rows) {
+  const base::Value id(callback);
+  if (account != user_id_ || rows.size() > 30000) {
+    RejectJavascriptCallback(
+        id, base::Value(account == user_id_ ? "limit" : "account"));
+    return;
+  }
+  auto result = aegis::link::HistoryData(Profile::FromWebUI(web_ui()), input,
+                                         rows, &history_tasks_);
+  if (result.has_value())
+    ResolveJavascriptCallback(id, *result);
+  else
+    RejectJavascriptCallback(id, base::Value(result.error()));
 }
 
 void LinkAccountHandler::Fetch(std::string callback,
@@ -259,7 +309,8 @@ void LinkAccountHandler::Received(std::string callback,
     user_id_ = Field(*principal, "id");
     csrf_ = Field(*data, "csrf_token");
     prefs->SetString(aegis::link::kEmail, Field(*principal, "email"));
-    prefs->SetString(aegis::link::kDisplayName, Field(*principal, "display_name"));
+    prefs->SetString(aegis::link::kDisplayName,
+                     Field(*principal, "display_name"));
 
     base::DictValue result;
     result.Set("id", user_id_);
@@ -267,9 +318,19 @@ void LinkAccountHandler::Received(std::string callback,
     result.Set("origin", url::Origin::Create(Portal()).Serialize());
     ResolveJavascriptCallback(id, result);
     // 会话和 CSRF 由门户验证成功后，首启窗口才能恢复启动请求。
-    if (auto* choice =
-            aegis::link::FirstRunChoice::From(web_ui()->GetWebContents())) {
+    auto* contents = web_ui()->GetWebContents();
+    if (auto* choice = aegis::link::FirstRunChoice::From(contents)) {
+      aegis::link::RequestBackgroundSync(Profile::FromWebUI(web_ui()));
       choice->Complete();
+    } else if (aegis::link::TakeCompletedBrowserLogin(contents)) {
+      // 邮箱与上次相同时偏好观察器不会触发，仍须在验证登录后启动同步。
+      aegis::link::RequestBackgroundSync(Profile::FromWebUI(web_ui()));
+      // 头像菜单登录复用当前标签，打开带有默认搜索和快捷方式的新标签页。
+      content::NavigationController::LoadURLParams target(
+          chrome::ChromeUINewTabURLAsGURL());
+      target.should_replace_current_entry = true;
+      target.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+      contents->GetController().LoadURLWithParams(target);
     }
     return;
   }

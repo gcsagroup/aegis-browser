@@ -1,0 +1,899 @@
+From 433533231a4b5962db748bbe055c986dc3679a9d Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Fri, 4 Dec 2026 15:29:37 +0800
+Subject: [PATCH] Sync after sign-in and keep existing device data local until
+ selected
+
+---
+ chrome/browser/resources/aegis/BUILD.gn       |   1 +
+ chrome/browser/resources/aegis/account.css    |  50 +++++
+ chrome/browser/resources/aegis/account.html   |  22 +-
+ chrome/browser/resources/aegis/account.js     | 212 ++++++++++++------
+ .../resources/aegis/account_catalog.js        |  93 +++++++-
+ .../browser/resources/aegis/account_local.js  |  95 ++++++++
+ .../browser/resources/aegis/account_sync.js   |  66 +++++-
+ .../ui/webui/aegis/link_account_handler.cc    |  15 +-
+ .../ui/webui/aegis/link_personal_data.cc      |   7 +-
+ .../ui/webui/aegis/link_profile_data.cc       |   8 +
+ 10 files changed, 473 insertions(+), 96 deletions(-)
+ create mode 100644 chrome/browser/resources/aegis/account_local.js
+
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index 92efa8c7132547a7cafccbf5be09b16e2438cbad..41065b3f12188977df436d00840a04ada150ca25 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -17,6 +17,7 @@ generate_grd("enhancement_resources") {
+     "account_catalog.js",
+     "account_base.js",
+     "account_merge.js",
++    "account_local.js",
+     "enhancements.html",
+     "enhancements.css",
+     "enhancements.js",
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index cafc226507573adb9299c0920bd7891f7aef3a03..fe010a2170411b9c89d8dabd2921d44189597f03 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -241,6 +241,56 @@ main:has(#sync:not([hidden])) {
+ #syncHint {
+   margin: 4px 0 14px;
+ }
++/* 未经确认的本机资料单独展示，不把开关的启用混同于导入授权。 */
++#localNotice {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  flex-wrap: wrap;
++  padding: 8px 12px;
++  margin-bottom: 10px;
++  border-radius: 12px;
++  background: var(--tint);
++}
++#review {
++  background: transparent;
++  color: var(--action);
++  padding: 6px 2px;
++}
++#historyHint {
++  display: block;
++  color: light-dark(#48616d, #b6cbd3);
++  font-size: 12px;
++}
++#localData {
++  width: min(90vw, 420px);
++  padding: 24px;
++  font-size: 14px;
++  --action: light-dark(#145ccc, #91bfff);
++  --on-action: light-dark(white, #0f315e);
++}
++#destination {
++  color: var(--action);
++  overflow-wrap: anywhere;
++  margin: 6px 0 14px;
++}
++#imports label {
++  display: flex;
++  gap: 12px;
++  align-items: center;
++  min-height: 44px;
++  cursor: pointer;
++}
++#imports input {
++  accent-color: var(--action);
++}
++#localData .actions {
++  justify-content: flex-end;
++  margin-top: 16px;
++}
++#saveLocal:disabled {
++  cursor: default;
++}
+ #types label {
+   display: grid;
+   grid-template-columns: 20px minmax(0, 1fr) auto;
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index 8b7ae50fb9203aa5dd5a67414b85a00c6b41cecb..9d7e0291a9754cfb3a72fad66fa8b935afbfebea 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -44,7 +44,12 @@
+       <form id="sync" hidden>
+         <fieldset aria-describedby="syncHint">
+           <legend data-copy="choose"></legend>
+-          <p id="syncHint"></p>
++          <p id="syncHint" data-copy="activeHint"></p>
++          <div id="localNotice" hidden>
++            <span data-copy="localNotice"></span>
++            <button type="button" id="review" data-copy="review"></button>
++          </div>
++          <small id="historyHint" data-copy="historyHint"></small>
+           <div id="types"></div>
+         </fieldset>
+         <div class="actions">
+@@ -56,7 +61,7 @@
+             data-copy="resolve"
+             hidden
+           ></button>
+-          <button id="run" data-copy="sync"></button>
++          <button class="secondary" id="run" data-copy="sync"></button>
+         </div>
+         <ul id="tabList" hidden></ul>
+       </form>
+@@ -104,6 +109,19 @@
+         <path stroke-width="3" d="M7 12h.01M10 8h.01M16 9h.01" />
+       </svg>
+     </template>
++    <!-- 点击保存前只展示类别和数量，不把本机资料发给门户。 -->
++    <dialog id="localData" aria-labelledby="localTitle">
++      <form method="dialog">
++        <h2 id="localTitle" data-copy="saveLocal"></h2>
++        <p id="destination"></p>
++        <p data-copy="importHint"></p>
++        <div id="imports"></div>
++        <div class="actions">
++          <button class="secondary" value="cancel" data-copy="cancel"></button>
++          <button id="saveLocal" value="save" data-copy="saveLocal" disabled></button>
++        </div>
++      </form>
++    </dialog>
+     <dialog id="legacy" aria-labelledby="legacyTitle">
+       <form method="dialog">
+         <h2 id="legacyTitle" data-copy="legacyTitle"></h2>
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index f0ba6dcaf3f49cfa69508edf29398d8cfe3f2969..0d50b0a590ae42b6f73615358014c68b702e0ff0 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -2,7 +2,14 @@
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { importAccountKey } from "./account_crypto.js";
+ import { synchronize, otherTabs } from "./account_sync.js";
+-import { catalog, readSelection } from "./account_catalog.js";
++import {
++  catalog,
++  bindAccount,
++  unbindAccount,
++  syncKinds,
++  toggleKind,
++  localCount,
++} from "./account_catalog.js";
+ const zh = navigator.language.startsWith("zh");
+ const words = new Map(
+   Object.entries({
+@@ -20,21 +27,40 @@ const words = new Map(
+     ],
+     privacy: ["Encrypted sync", "加密同步"],
+     privacyHint: [
+-      "Sign in on another device to access your encrypted data.",
+-      "在其他设备登录同一账号，即可同步加密保存的资料。",
++      "Sign in to sync automatically. You choose whether to save existing local data.",
++      "登录后自动加密同步，已有本机资料由你选择是否保存到账号。",
+     ],
+     signIn: ["Sign in", "登录"],
+     skip: ["Continue without signing in", "保持未登录状态"],
+     logout: ["Sign out", "退出账号"],
+     choose: ["Sync on this device", "在此设备同步"],
+-    startHint: [
+-      "Select Sync now to start syncing the items below, encrypted across your devices.",
+-      "点击「立即同步」，在你的设备间加密同步已开启的项目。",
+-    ],
+     activeHint: [
+-      "Items you turn on sync automatically across your devices and are encrypted.",
+-      "已开启的项目会在你的设备间自动加密同步。",
++      "Enabled items sync automatically with your account and are encrypted.",
++      "已开启的项目会自动加密同步到你的账号。",
++    ],
++    historyHint: [
++      "Includes the past 90 days and open tabs",
++      "开启后同步最近 90 天的记录和当前打开的标签页",
++    ],
++    localNotice: [
++      "Some existing data is only on this device",
++      "部分已有资料仅保存在此设备",
++    ],
++    review: ["Choose what to save", "选择保存内容"],
++    saveLocal: ["Save to account", "保存到账号"],
++    importHint: [
++      "Only the categories you select will be merged into this account.",
++      "只有选中的本机资料会合并到此账号。",
++    ],
++    localConflict: [
++      "Review existing data before merging this category.",
++      "本机与账号中有重叠的条目，请先选择要保存的资料。",
++    ],
++    enabledDone: [
++      "Updated. Existing local data remains on this device.",
++      "已更新，未选择保存的资料仍留在本机。",
+     ],
++    storage: ["Could not save your selection.", "无法保存本机选择，请重试。"],
+     legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步"],
+     legacyHint: [
+       "Enter the passphrase used to encrypt this copy. After migration, signing in is enough.",
+@@ -87,7 +113,14 @@ for (const kind of kinds) {
+   input.setAttribute("role", "switch");
+   input.id = kind;
+   const icon = el("typeIcons").content.querySelector(`[data-icon="${kind}"]`);
+-  label.append(icon.cloneNode(true), document.createTextNode(tr(kind)), input);
++  const text = document.createElement("span");
++  text.textContent = tr(kind);
++  if (kind === "history_tabs") {
++    input.setAttribute("aria-label", tr(kind));
++    input.setAttribute("aria-describedby", "historyHint");
++    text.append(el("historyHint"));
++  }
++  label.append(icon.cloneNode(true), text, input);
+   el("types").append(label);
+ }
+ const background = location.hash === "#autosync";
+@@ -99,35 +132,22 @@ if (
+ ) {
+   location.replace(location.pathname);
+ }
+-const selectionKey = (u) => "sync-profile-types:" + JSON.stringify([u.origin, u.id]);
+-const ownerKey = (u) => "sync-profile-owner:" + u.origin;
+-function selection(u) {
+-  return readSelection(
+-    localStorage.getItem(selectionKey(u)),
+-    localStorage.getItem(ownerKey(u)) === u.id,
+-  );
+-}
+ // 每个账号、来源和数据类型分别记录需要用户选择的冲突，不存储任何同步内容。
+ const attentionKey = (u, kind) =>
+   "sync-attention:" + JSON.stringify([u.origin, u.id, kind]);
+-function syncKinds(u) {
+-  const { enabled: selected, confirmed } = selection(u);
+-  if (!confirmed) return [];
+-  return selected.includes("settings") ? [...selected, "preferences"] : selected;
+-}
+ function pendingKinds(u) {
+   return syncKinds(u).filter((kind) => localStorage.getItem(attentionKey(u, kind)));
+ }
+ function updateAttention() {
+   el("resolve").hidden = !user || !pendingKinds(user).length;
++  el("localNotice").hidden = !syncKinds(user).some((kind) => localCount(user, kind));
+ }
+ // 其他账号标签页修改开关后也要刷新，不能用过期的界面选择覆盖已关闭的项目。
+ function renderSelection() {
+   if (!user) return;
+-  const { enabled, confirmed } = selection(user);
++  const enabled = syncKinds(user);
+   for (const kind of kinds) el(kind).checked = enabled.includes(kind);
+-  el("syncHint").textContent = tr(confirmed ? "activeHint" : "startHint");
+-  el("showTabs").hidden = !confirmed || !enabled.includes("history_tabs");
++  el("showTabs").hidden = !enabled.includes("history_tabs");
+   if (el("showTabs").hidden) clearTabs();
+   updateAttention();
+ }
+@@ -139,11 +159,7 @@ document
+   .querySelectorAll("[data-copy]")
+   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
+ function show(account) {
+-  if (account && !selection(account).confirmed) {
+-    // 换号或旧版本只写过账号标记时，保留开关但撤销自动同步，直到再次点击「立即同步」。
+-    localStorage.removeItem(ownerKey(account));
+-  }
+-  if (!account || account.id !== user?.id || account.origin !== user?.origin) clearTabs();
++  if (!account || account.epoch !== user?.epoch) clearTabs();
+   user = account;
+   const signout = !!user && menuView() === "signout";
+   let heading = welcomeWindow || !user ? "heading" : "signed";
+@@ -159,8 +175,9 @@ function show(account) {
+   el("welcome").hidden = !!user;
+   renderSelection();
+ }
+-// 普通账号页只读取身份。隐藏文档执行常规同步，前台仅在用户选择解决冲突时取密钥。
+-async function refresh(resolvePending = false) {
++// 会话检查、换号与退出串行执行。只有后台自动任务、手动刷新和用户确认的导入取密钥。
++async function refresh(mode = "identity", imports = []) {
++  const expected = user?.epoch;
+   if (busy) return;
+   busy = true;
+   el("retry").hidden = true;
+@@ -168,7 +185,14 @@ async function refresh(resolvePending = false) {
+   el("logout").disabled = true;
+   el("sync").querySelector("fieldset").disabled = true;
+   try {
+-    const current = await call("session");
++    const current = await navigator.locks.request("aegis-session", async () => {
++      try {
++        return bindAccount(await call("session"));
++      } catch (error) {
++        if (error === "signin") unbindAccount();
++        throw error;
++      }
++    });
+     show(current);
+     if (welcomeWindow) return;
+     el("status").textContent = "";
+@@ -176,9 +200,18 @@ async function refresh(resolvePending = false) {
+       await call("portalProfile", { account: current.id });
+       return;
+     }
+-    if (!background && !resolvePending) return;
+-    const selected = background ? syncKinds(current) : pendingKinds(current);
+-    if (!selected.length) return;
++    if (!background && mode === "identity") return;
++    if (!background && current.epoch !== expected) throw new Error("account");
++    const selected =
++      mode === "resolve"
++        ? pendingKinds(current)
++        : mode === "import"
++          ? syncKinds(current).filter((kind) => imports.includes(kind))
++          : syncKinds(current);
++    if (!selected.length) {
++      if (!background) el("status").textContent = tr("none");
++      return;
++    }
+     el("status").textContent = tr("working");
+     const master = await importAccountKey(
+       (await call("key", { account: current.id })).key,
+@@ -188,15 +221,29 @@ async function refresh(resolvePending = false) {
+       // 一轮同步可能跨越多个网络请求，尚未开始的类别要尊重期间关闭的开关。
+       if (!syncKinds(current).includes(kind)) continue;
+       try {
+-        await synchronize(call, current, kind, master, choose, requestLegacy);
++        // 关闭开关或换号后，连正在等待解密、冲突确认或锁的任务也不得发出新的写请求。
++        const guardedCall = (action, input) => {
++          if (!syncKinds(current).includes(kind)) throw new Error("cancelled");
++          return call(action, input);
++        };
++        await synchronize(guardedCall, current, kind, master, choose, requestLegacy, {
++          epoch: current.epoch,
++          migrating: current.migrating,
++          importLocal: imports.includes(kind),
++          report: (count) => localCount(current, kind, count),
++        });
+         localStorage.removeItem(attentionKey(current, kind));
+       } catch (error) {
++        if (!syncKinds(current).includes(kind)) continue;
+         firstError ??= error;
+         localStorage.setItem(attentionKey(current, kind), "1");
+       }
+     }
+     if (!background && firstError) throw firstError;
+-    if (!background) el("status").textContent = tr("done");
++    if (!background) {
++      updateAttention();
++      el("status").textContent = tr(el("localNotice").hidden ? "done" : "enabledDone");
++    }
+   } catch (error) {
+     const key = error?.message || error;
+     if (key === "signin") {
+@@ -204,7 +251,7 @@ async function refresh(resolvePending = false) {
+       if (location.hash === "#signin") await call("login");
+     }
+     el("status").textContent = ["signin", "cancelled"].includes(key) ? "" : tr(key);
+-    el("retry").hidden = ["signin", "cancelled"].includes(key) || resolvePending;
++    el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
+   } finally {
+     busy = false;
+     updateAttention();
+@@ -217,12 +264,15 @@ async function refresh(resolvePending = false) {
+ el("login").onclick = () => call("login");
+ el("skip").onclick = () => call("skip");
+ el("retry").onclick = () => refresh();
+-el("resolve").onclick = () => refresh(true);
++el("resolve").onclick = () => refresh("resolve");
+ el("confirmLogout").onclick = el("logout").onclick = async () => {
+   if (busy) return;
+   busy = true;
+   try {
+-    await call("logout");
++    await navigator.locks.request("aegis-session", async () => {
++      await call("logout");
++      unbindAccount();
++    });
+     history.replaceState(null, "", location.pathname);
+     show(null);
+     el("status").textContent = "";
+@@ -288,44 +338,64 @@ el("showTabs").onclick = async () => {
+     busy = false;
+   }
+ };
+-el("sync").onchange = (event) => {
+-  if (!user || !kinds.includes(event.target.id)) return;
+-  localStorage.setItem(
+-    selectionKey(user),
+-    JSON.stringify(kinds.filter((k) => el(k).checked)),
+-  );
+-  el("status").textContent = "";
+-  renderSelection();
+-};
+-el("sync").onsubmit = async (event) => {
+-  event.preventDefault();
++// 对话框只为当前账号、当前列出的类别授权。关闭或取消均保持原来的本机边界。
++el("review").onclick = async () => {
+   if (!user || busy) return;
+-  const { enabled, confirmed } = selection(user);
+-  if (!enabled.length) {
+-    el("status").textContent = tr("none");
+-    return;
++  const account = user;
++  const available = syncKinds(account).filter((kind) => localCount(account, kind));
++  const group = (kind) => (kind === "preferences" ? "settings" : kind);
++  el("destination").textContent = account.email;
++  el("imports").replaceChildren();
++  for (const name of new Set(available.map(group))) {
++    const label = document.createElement("label");
++    const check = document.createElement("input");
++    check.type = "checkbox";
++    check.id = "import-" + name;
++    const count = localCount(account, name);
++    label.append(
++      check,
++      tr(name) + (count && name !== "settings" ? " (" + count + ")" : ""),
++    );
++    el("imports").append(label);
+   }
+-  el("run").disabled = true;
+-  busy = true;
++  el("saveLocal").disabled = true;
+   try {
+-    // 原生调用会立刻启动后台文档，必须先落盘，再授权该账号读取这些类别。
+-    localStorage.setItem(selectionKey(user), JSON.stringify(enabled));
+-    localStorage.setItem(ownerKey(user), user.id);
+-    await call("syncAndGoHome", { account: user.id });
++    if ((await decision(el("localData"))) !== "save") return;
++    if (account.epoch !== user?.epoch) throw new Error("account");
++    await refresh(
++      "import",
++      available.filter((kind) => el("import-" + group(kind)).checked),
++    );
+   } catch (error) {
+-    if (!confirmed && localStorage.getItem(ownerKey(user)) === user.id)
+-      localStorage.removeItem(ownerKey(user));
++    if (error.message !== "cancelled") el("status").textContent = tr(error.message);
++  }
++};
++el("imports").onchange = () => {
++  el("saveLocal").disabled = !el("imports").querySelector(":checked");
++};
++el("sync").onchange = async ({ target }) => {
++  if (!user || !kinds.includes(target.id)) return;
++  el("status").textContent = "";
++  try {
++    toggleKind(user, target.id, target.checked);
+     renderSelection();
+-    el("status").textContent = tr(error);
+-    el("run").disabled = false;
+-  } finally {
+-    busy = false;
++    if (target.checked) await call("requestSync", { account: user.id });
++  } catch (error) {
++    renderSelection();
++    el("status").textContent = tr(
++      error instanceof DOMException ? "storage" : error.message || error,
++    );
+   }
+ };
++el("sync").onsubmit = (event) => {
++  event.preventDefault();
++  if (user) void refresh("now");
++};
+ window.addEventListener("storage", ({ key }) => {
+-  if (user && (key === null || key === selectionKey(user) || key === ownerKey(user))) {
++  if (key === null || key.startsWith("sync-profile-")) {
+     renderSelection();
+-  } else if (key?.startsWith("sync-attention:")) {
++    if (key === "sync-profile-active" && !background) void refresh();
++  } else if (key.startsWith("sync-attention:") || key.startsWith("sync-local:")) {
+     updateAttention();
+   }
+ });
+diff --git a/chrome/browser/resources/aegis/account_catalog.js b/chrome/browser/resources/aegis/account_catalog.js
+index 24bc0ee67686444f2f9c65282ef92088945ae0f3..ce253f4f9cb4eaa5f208cf774f787091ac46b95c 100644
+--- a/chrome/browser/resources/aegis/account_catalog.js
++++ b/chrome/browser/resources/aegis/account_catalog.js
+@@ -10,17 +10,98 @@ export const catalog = {
+   themes: ["Themes", "主题"],
+ };
+ 
+-// 本机开关按门户与账号保存。首次全开仅用于展示，后台只读取已确认账号的选择。
+-export function readSelection(saved, confirmed) {
++// 仅历史和打开的标签要求单独开启；损坏或明确清空的选择不能扩大同步范围。
++export function readSelection(saved) {
+   const kinds = Object.keys(catalog);
+-  if (saved === null) return { enabled: kinds, confirmed: false };
++  if (saved === null) return kinds.filter((kind) => kind !== "history_tabs");
+   try {
+     const value = JSON.parse(saved);
+     if (Array.isArray(value)) {
+-      return { enabled: kinds.filter((kind) => value.includes(kind)), confirmed };
++      return kinds.filter((kind) => value.includes(kind));
+     }
+   } catch {
+-    // 损坏的记录不能回退为首次全开，避免扩大同步范围。
++    return [];
+   }
+-  return { enabled: [], confirmed: false };
++  return [];
++}
++
++const activeKey = "sync-profile-active";
++const identity = (u) => JSON.stringify([u.origin, u.id]);
++const selectionKey = (u) => "sync-profile-types:" + identity(u);
++
++// 损坏的关联标记不能授权同步，下一次经原生验证后重新划定本机资料边界。
++function activeAccount() {
++  const saved = localStorage.getItem(activeKey);
++  if (!saved) return null;
++  try {
++    const active = JSON.parse(saved);
++    if (
++      typeof active?.epoch === "string" &&
++      active.epoch &&
++      typeof active.account === "string"
++    )
++      return active;
++  } catch {
++    return null;
++  }
++  return null;
++}
++
++// 同一 Profile 的账号页与后台在锁内核对会话。换号、退出再登录都建立新边界，
++// 保留普通开关，但不继承历史许可，也不沿用另一段登录期间的合并基线。
++export function bindAccount(user) {
++  const active = activeAccount();
++  if (active?.account === identity(user))
++    return { ...user, epoch: active.epoch, migrating: active.migrating === true };
++  const oldOwner = "sync-profile-owner:" + user.origin;
++  const saved = localStorage.getItem(selectionKey(user));
++  const migrating =
++    localStorage.getItem(activeKey) === null &&
++    saved !== null &&
++    localStorage.getItem(oldOwner) === user.id;
++  const enabled = readSelection(saved).filter(
++    (kind) => migrating || kind !== "history_tabs",
++  );
++  const next = { account: identity(user), epoch: crypto.randomUUID(), migrating };
++  localStorage.removeItem(oldOwner);
++  localStorage.setItem(selectionKey(user), JSON.stringify(enabled));
++  localStorage.setItem(activeKey, JSON.stringify(next));
++  return { ...user, epoch: next.epoch, migrating };
++}
++
++// 退出只使本机关联失效，不删除加密资料或用户开关。
++export function unbindAccount() {
++  localStorage.removeItem(activeKey);
++}
++
++// 每次提交前重新核对共享标记，阻止过期页面为新登录的账号继续写入。
++export function syncKinds(user) {
++  if (!user?.epoch || activeAccount()?.epoch !== user.epoch) return [];
++  const enabled = readSelection(localStorage.getItem(selectionKey(user)) ?? "[]");
++  return enabled.includes("settings") ? [...enabled, "preferences"] : enabled;
++}
++
++// 只改变本次操作的类别，避免用旧标签页的整份表单覆盖其他选择。
++export function toggleKind(user, kind, checked) {
++  if (!user?.epoch || activeAccount()?.epoch !== user.epoch) throw new Error("account");
++  const enabled = syncKinds(user);
++  localStorage.setItem(
++    selectionKey(user),
++    JSON.stringify(
++      Object.keys(catalog).filter((key) =>
++        key === kind ? checked : enabled.includes(key),
++      ),
++    ),
++  );
++}
++
++// 提示区只记录数量与关联标记，条目标识和内容留在加密基线中。
++export function localCount(user, kind, count) {
++  const key = "sync-local:" + identity(user) + kind;
++  if (count !== undefined) {
++    if (count) localStorage.setItem(key, JSON.stringify({ epoch: user.epoch, count }));
++    else localStorage.removeItem(key);
++  }
++  const saved = JSON.parse(localStorage.getItem(key));
++  return saved?.epoch === user.epoch ? saved.count : 0;
+ }
+diff --git a/chrome/browser/resources/aegis/account_local.js b/chrome/browser/resources/aegis/account_local.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..43d0571e88527e8e14d023fb1e3739c7f1aa77e0
+--- /dev/null
++++ b/chrome/browser/resources/aegis/account_local.js
+@@ -0,0 +1,95 @@
++// 将登录前的本机条目与账号快照分开。私有标识只进入本机加密基线，不进入云端信封。
++import { equalValue } from "./account_merge.js";
++
++const roots = ["bar", "other", "mobile"];
++function walk(nodes, visit) {
++  for (const node of nodes) {
++    visit(node);
++    if (node.children) walk(node.children, visit);
++  }
++}
++
++// 首次读取时保守地把已有资料留在本机。历史需要用户单独开启，字号和主题按整体处理。
++export async function existingIDs(kind, local, defaults) {
++  if (kind === "history_tabs") return [];
++  if (kind === "bookmark_tree") {
++    const ids = [];
++    for (const root of roots) walk(local[root], (node) => ids.push(node.id));
++    return ids;
++  }
++  if (kind === "settings" || kind === "preferences") {
++    return equalValue(local, await defaults()) ? [] : [kind];
++  }
++  if (kind === "themes") {
++    // Windows 的默认主题同时是系统主题，Linux 可将两者区分。自定义颜色和扩展主题仍需确认。
++    return equalValue(local, { scheme: 0, system: local.system, gray: false })
++      ? []
++      : [kind];
++  }
++  return Object.keys(local);
++}
++
++function splitTree(tree, hidden) {
++  const retained = new Map();
++  const privateIDs = new Set();
++  function split(nodes, parent) {
++    const visible = [];
++    nodes.forEach((node, index) => {
++      if (hidden.has(node.id)) {
++        if (!retained.has(parent)) retained.set(parent, []);
++        retained.get(parent).push({ node, index });
++        // 本机专用目录连同其子树一起保留，不能上传目录名称或拆散层级。
++        walk([node], (item) => privateIDs.add(item.id));
++      } else {
++        visible.push(
++          node.children ? { ...node, children: split(node.children, node.id) } : node,
++        );
++      }
++    });
++    return visible;
++  }
++  const value = Object.fromEntries(roots.map((root) => [root, split(tree[root], root)]));
++  function restore(merged) {
++    const result = structuredClone(merged);
++    const folders = new Map(roots.map((root) => [root, result[root]]));
++    for (const root of roots) {
++      walk(result[root], (node) => {
++        if (privateIDs.has(node.id)) throw new Error("localConflict");
++        if (node.children) folders.set(node.id, node.children);
++      });
++    }
++    for (const [parent, rows] of retained) {
++      const folder = folders.get(parent);
++      // 云端删除父目录时不得连带删除本机条目。交由用户先移动或合并。
++      if (!folder) throw new Error("localConflict");
++      for (const { node, index } of rows) folder.splice(index, 0, node);
++    }
++    return result;
++  }
++  return { value, restore, count: privateIDs.size };
++}
++
++// 合并前隐藏本机条目，写回原生模型前恢复。单值设置不能拆分，确认前保持本机原值。
++export function partitionLocal(kind, local, ids) {
++  if (!ids.length) return { value: local, count: 0, restore: (value) => value };
++  if (["settings", "preferences", "themes"].includes(kind)) return { count: 1 };
++  const hidden = new Set(ids);
++  if (kind === "bookmark_tree") return splitTree(local, hidden);
++  const value = { ...local };
++  const retained = Object.create(null);
++  for (const id of hidden) {
++    if (!Object.hasOwn(local, id)) continue;
++    retained[id] = local[id];
++    delete value[id];
++  }
++  return {
++    value,
++    count: Object.keys(retained).length,
++    restore(merged) {
++      for (const id of Object.keys(retained)) {
++        if (Object.hasOwn(merged, id)) throw new Error("localConflict");
++      }
++      return { ...merged, ...retained };
++    },
++  };
++}
+diff --git a/chrome/browser/resources/aegis/account_sync.js b/chrome/browser/resources/aegis/account_sync.js
+index b3f5fd5ba4e2b9d24d2ad595fc721b03b2e9733f..8b930d2dd526173b88aea39d9918bd64daf5c311 100644
+--- a/chrome/browser/resources/aegis/account_sync.js
++++ b/chrome/browser/resources/aegis/account_sync.js
+@@ -3,6 +3,7 @@ import { fingerprint, seal, unseal } from "./account_crypto.js";
+ import { combineBookmarks, importLegacyBookmarks } from "./account_bookmarks.js";
+ import { equalValue as same, mergeRows, mergeTree } from "./account_merge.js";
+ import { readBase, saveBase } from "./account_base.js";
++import { existingIDs, partitionLocal } from "./account_local.js";
+ const lists = new Set(["addresses", "reading_list", "apps", "extensions", "settings"]);
+ const deviceKey = "aegis.sync.device";
+ function deviceID() {
+@@ -42,7 +43,8 @@ export async function otherTabs(call, user, master, requestLegacy) {
+       }
+     });
+ }
+-// 基线存储在生产使用 IndexedDB；隔离测试用同一接口模拟两份独立设备存储。
++// scope 固定本次账号关联及用户明确允许导入的类别。锁内先保存私有条目边界，
++// 避免网络失败后将新条目再次归为旧资料，或把换号前的基线当成本机删除。
+ export async function synchronize(
+   call,
+   user,
+@@ -50,22 +52,51 @@ export async function synchronize(
+   master,
+   choose,
+   requestLegacy,
++  scope,
+   store = { read: readBase, save: saveBase },
+ ) {
+   const binding = bindingFor(user, kind);
+   return navigator.locks.request(binding, async () => {
+     const input = { account: user.id, collection: kind };
+-    const local = await call("profile", input);
++    const original = await call("profile", input);
++    let base = await store.read(binding, master);
++    if (base?.epoch !== scope.epoch) {
++      if (scope.importLocal) throw new Error("account");
++      const migrating = scope.migrating && base?.version && !base.epoch;
++      // 重新登录同一账号时，只有与该账号加密基线完全一致的已同步部分可直接接续。
++      // 登出期间发生的本机变更不能自动当作上传或删除意图。
++      const unchanged =
++        base?.version &&
++        base.ids &&
++        same(partitionLocal(kind, original, base.ids).value, base.value);
++      if (migrating || unchanged) {
++        base = { ...base, epoch: scope.epoch, ids: base.ids ?? [] };
++      } else {
++        const ids = await existingIDs(kind, original, () =>
++          call("profile", { ...input, defaults: true }),
++        );
++        base = { epoch: scope.epoch, ids };
++      }
++      await store.save(binding, master, base);
++    }
++    const importing = scope.importLocal && base.ids.length > 0;
++    const ids = importing ? [] : base.ids;
++    const part = partitionLocal(kind, original, ids);
++    if (!importing) scope.report(part.count);
++    // 可拆分的集合继续同步新条目，既有单值偏好则等待用户确认。
++    if (!part.value) return;
++    const local = part.value;
+     const raw = await call("read", input);
+     const remote =
+       raw.version === "0"
+         ? undefined
+         : await unseal(raw.envelope, master, binding, requestLegacy);
+     const cloud = remote?.value;
+-    const base = await store.read(binding, master);
+     const revisionKey = "revision:" + binding;
+-    const revision = JSON.parse(localStorage.getItem(revisionKey) || "null");
+-    const prior = base?.value;
++    const revision = scope.migrating
++      ? JSON.parse(localStorage.getItem(revisionKey) || "null")
++      : null;
++    const prior = base.value;
+     const historic = kind === "history_tabs";
+     const left = historic ? local.visits : local;
+     const right = historic ? cloud?.visits : cloud;
+@@ -84,7 +115,19 @@ export async function synchronize(
+         merged = importLegacyBookmarks(local, old.value);
+       }
+     } else if (remote && !same(left, right)) {
+-      if (kind === "bookmark_tree" && prior === undefined)
++      // 新设备的出厂设置不应覆盖账号已有偏好，也无需用户解决默认值冲突。
++      if (
++        prior === undefined &&
++        !importing &&
++        ["settings", "preferences", "themes"].includes(kind) &&
++        !(
++          await existingIDs(kind, local, () =>
++            call("profile", { ...input, defaults: true }),
++          )
++        ).length
++      )
++        merged = right;
++      else if (kind === "bookmark_tree" && prior === undefined)
+         merged = combineBookmarks(local, cloud);
+       else if (kind === "bookmark_tree" || historic || lists.has(kind)) {
+         const merge = (prefer) =>
+@@ -130,6 +173,8 @@ export async function synchronize(
+       );
+       value = { visits: merged, devices };
+     }
++    // 先验证可无损还原本机条目，再提交云端。私有标识冲突时两侧均不写入。
++    const restored = part.restore(merged);
+     let version = raw.version;
+     if (!remote || remote.legacy || !same(value, cloud)) {
+       const saved = await call("write", {
+@@ -142,11 +187,12 @@ export async function synchronize(
+       version = saved.version;
+     }
+     if (!same(left, merged)) {
+-      if (explicit) await store.save("backup:" + binding, master, { value: local });
+-      await call("profile", { ...input, before: local, value: merged });
++      if (explicit) await store.save("backup:" + binding, master, { value: original });
++      await call("profile", { ...input, before: original, value: restored });
+     }
+-    if (base?.version !== version || !same(prior, value))
+-      await store.save(binding, master, { version, value });
++    if (importing || base.version !== version || !same(prior, value))
++      await store.save(binding, master, { version, value, epoch: scope.epoch, ids });
++    if (importing) scope.report(0);
+     if (revision) localStorage.removeItem(revisionKey);
+     return "same";
+   });
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 031384ea613c07c9507fb0f2dba2cc7e403b940b..c9d43a6c07f5f55b0627cadab7aa072647005199 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -98,19 +98,21 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     RejectJavascriptCallback(callback, base::Value("busy"));
+     return;
+   }
+-  if (action == "syncAndGoHome" || action == "portalProfile") {
++  if (action == "requestSync" || action == "portalProfile") {
+     if (user_id_.empty() || Field(input, "account") != user_id_ ||
+         aegis::link::FirstRunChoice::From(contents)) {
+       RejectJavascriptCallback(callback, base::Value("account"));
+       return;
+     }
+-    const bool sync = action == "syncAndGoHome";
+-    if (sync) {
++    // 开关开启后立即排队，任务由 Profile 持有。关闭账号页不会取消后台同步。
++    if (action == "requestSync") {
+       aegis::link::RequestBackgroundSync(profile);
++      ResolveJavascriptCallback(callback, base::Value(true));
++      return;
+     }
+-    // 跳转目标仅由本机首页设置或打包来源决定；同步由 Profile 持有而非标签页。
++    // 只有管理门户资料会离开当前标签，跳转目标固定为打包来源。
+     content::NavigationController::LoadURLParams navigation(
+-        sync ? profile->GetHomePage() : Portal().Resolve("/profile"));
++        Portal().Resolve("/profile"));
+     navigation.should_replace_current_entry = true;
+     navigation.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+     ResolveJavascriptCallback(callback, base::Value(true));
+@@ -318,8 +320,11 @@ void LinkAccountHandler::Received(std::string callback,
+     // 会话和 CSRF 由门户验证成功后，首启窗口才能恢复启动请求。
+     auto* contents = web_ui()->GetWebContents();
+     if (auto* choice = aegis::link::FirstRunChoice::From(contents)) {
++      aegis::link::RequestBackgroundSync(Profile::FromWebUI(web_ui()));
+       choice->Complete();
+     } else if (aegis::link::TakeCompletedBrowserLogin(contents)) {
++      // 邮箱与上次相同时偏好观察器不会触发，仍须在验证登录后启动同步。
++      aegis::link::RequestBackgroundSync(Profile::FromWebUI(web_ui()));
+       // 头像菜单登录复用当前标签，打开带有默认搜索和快捷方式的新标签页。
+       content::NavigationController::LoadURLParams target(
+           chrome::ChromeUINewTabURLAsGURL());
+diff --git a/chrome/browser/ui/webui/aegis/link_personal_data.cc b/chrome/browser/ui/webui/aegis/link_personal_data.cc
+index 258b5fb78ce63d4f6f76acb82911265c2faeda9f..06cfb61d98804e05bd47179bcbd03f41102b7842 100644
+--- a/chrome/browser/ui/webui/aegis/link_personal_data.cc
++++ b/chrome/browser/ui/webui/aegis/link_personal_data.cc
+@@ -24,12 +24,15 @@ constexpr const char* kSettings[] = {
+ ProfileResult Settings(Profile* profile, const base::DictValue& input) {
+   auto* prefs = profile->GetPrefs();
+   base::DictValue current;
++  // 首次关联时只比较白名单内的平台默认值，避免上传既有的用户偏好。
++  const bool defaults = input.FindBool("defaults").value_or(false);
+   for (auto* key : kSettings) {
+     auto* pref = prefs->FindPreference(key);
+     if (pref && pref->IsUserModifiable())
+-      current.Set(key, pref->GetValue()->Clone());
++      current.Set(key, (defaults ? prefs->GetDefaultPrefValue(key)
++                                 : pref->GetValue())->Clone());
+   }
+-  if (!input.contains("value"))
++  if (defaults || !input.contains("value"))
+     return base::Value(std::move(current));
+   if (!input.FindDict("before") || current != *input.FindDict("before"))
+     return base::unexpected("conflict");
+diff --git a/chrome/browser/ui/webui/aegis/link_profile_data.cc b/chrome/browser/ui/webui/aegis/link_profile_data.cc
+index edb0eb95238dff500671f83e3d4de3822e10d642..397109352b2e8c4bef2494022ab4f629105b101e 100644
+--- a/chrome/browser/ui/webui/aegis/link_profile_data.cc
++++ b/chrome/browser/ui/webui/aegis/link_profile_data.cc
+@@ -154,6 +154,14 @@ base::expected<base::Value, const char*> ProfileData(
+     return SoftwareData(profile, collection, input);
+   if (collection == "preferences") {
+     base::DictValue current;
++    // 不假定所有平台的字号相同。默认值查询只读，供账号页识别本机自定义字号。
++    if (input.FindBool("defaults").value_or(false)) {
++      current.Set("defaultSize",
++                  prefs->GetDefaultPrefValue(prefs::kWebKitDefaultFontSize)->Clone());
++      current.Set("minimumSize",
++                  prefs->GetDefaultPrefValue(prefs::kWebKitMinimumFontSize)->Clone());
++      return base::Value(std::move(current));
++    }
+     current.Set("defaultSize",
+                 prefs->GetInteger(prefs::kWebKitDefaultFontSize));
+     current.Set("minimumSize",

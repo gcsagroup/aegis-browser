@@ -105,6 +105,11 @@ source_set("aegis") {
     sources += [
       "link_account_handler.cc",
       "link_account_handler.h",
+      "link_collections.h",
+      "link_history.cc",
+      "link_history.h",
+      "link_personal_data.cc",
+      "link_software_data.cc",
       "link_profile_data.cc",
       "link_profile_data.h",
     ]
@@ -113,7 +118,21 @@ source_set("aegis") {
       ":link_browser_login",
       ":link_configuration",
       ":link_first_run_choice",
+      "//chrome/browser/autofill",
       "//chrome/browser/bookmarks",
+      "//chrome/browser/extensions",
+      "//chrome/browser/history",
+      "//chrome/browser/reading_list",
+      "//chrome/browser/themes",
+      "//chrome/browser/web_applications",
+      "//components/autofill/core/browser",
+      "//components/crx_file",
+      "//components/history/core/browser",
+      "//components/history/core/common",
+      "//components/reading_list/core",
+      "//components/sync",
+      "//extensions/browser",
+      "//extensions/common",
       "//components/bookmarks/browser",
     ]
     sources += [

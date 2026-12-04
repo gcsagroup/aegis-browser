@@ -566,3 +566,7 @@
 0566-remove-portal-sync-pause.patch
 0567-dedicated-browser-login.patch
 0568-share-installer-icon-with-account-page.patch
+0569-sync-native-profile-collections.patch
+0570-open-new-tab-after-browser-login.patch
+0571-default-on-account-sync-switches.patch
+0572-automatic-account-sync-and-local-import.patch

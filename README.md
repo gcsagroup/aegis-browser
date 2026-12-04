@@ -22,9 +22,11 @@ The iOS 1.0.1 candidate adds an Open Source Licenses & Acknowledgements page in 
 
 ## Desktop account and sync
 
-On first launch, choose **Sign in** or **Continue without signing in** in the welcome window. After signing in, open the toolbar avatar to see your account name and email. **Manage your Aegis Link account** opens your portal profile. **Your account in Aegis Browser** lets you choose what to sync. Select **Sync now** to open your browser homepage and sync in the background.
+On first launch, choose **Sign in** or **Continue without signing in** in the welcome window. Signing in from the welcome window or the toolbar avatar opens the browser’s New Tab page. If an external link started the browser, it opens that link after the welcome window closes. Open the toolbar avatar to see your account name and email. **Manage your Aegis Link account** opens your portal profile. **Your account in Aegis Browser** lets you choose what to sync. Enabled items sync automatically after sign-in. **Sync now** refreshes them without leaving the page.
 
-Save bookmarks in the **Aegis Link · email** folder on the bookmarks bar. Font sync includes default and minimum sizes. Sign in to the same account on your other device. If both copies change, open your browser account and choose **Resolve sync issues** to select the copy to keep. Collections encrypted by an older release need the original passphrase once for migration.
+Sign in to the same account on each device and select **Bookmarks**. Existing local data stays on this device. Select **Choose what to save**, then **Bookmarks** and **Save to account** to merge both devices’ bookmarks bars, other bookmarks, mobile bookmarks and their subfolders. Later edits, moves and deletions sync by bookmark. On upgrade, bookmarks in the original account folder move back to the bookmarks bar. If two devices make conflicting edits, choose **Resolve sync issues** on the account page. Older passphrase-encrypted copies require their original passphrase once.
+
+You can also sync history and open tabs, reading list, addresses, settings, web apps, extensions and themes. Seven categories start on. Recent history (90 days) and open tabs require opt-in on first use and after switching accounts. Switches take effect immediately. Each device remembers the other choices for each account.
 
 The development build connects to `http://localhost:5176`. Packagers select `aegis_link_environment` and `aegis_link_portal` with GN. Testing and production require an explicit HTTPS domain. The Windows and macOS release presets read `AEGIS_LINK_PRODUCTION_PORTAL` when GN generates the build.
 

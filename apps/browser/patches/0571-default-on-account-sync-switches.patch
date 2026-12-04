@@ -1,0 +1,581 @@
+From 7ee6ff2314ea6e9a09684f9c27e95551805f8c63 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Fri, 4 Dec 2026 14:55:17 +0800
+Subject: [PATCH] Default sync switches on and confirm before starting account
+ sync
+
+---
+ chrome/browser/resources/aegis/account.css    | 195 ++++++++++++++++--
+ chrome/browser/resources/aegis/account.html   |  68 ++++--
+ chrome/browser/resources/aegis/account.js     |  95 +++++----
+ .../resources/aegis/account_catalog.js        |  17 +-
+ 4 files changed, 304 insertions(+), 71 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index 949efff9b5f584115af65cc445d3a1ccccf77b26..cafc226507573adb9299c0920bd7891f7aef3a03 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -28,6 +28,7 @@ body {
+     radial-gradient(ellipse at 100% 100%, light-dark(#e7effc, #203047), transparent 40%);
+ }
+ main {
++  min-width: 0;
+   width: min(820px, 100%);
+   text-align: center;
+ }
+@@ -50,7 +51,6 @@ p {
+   gap: 14px;
+ }
+ .benefits article,
+-fieldset,
+ dialog {
+   border: 1px solid var(--line);
+   border-radius: 18px;
+@@ -68,6 +68,7 @@ dialog {
+   margin: 10px 0 5px;
+ }
+ .benefits p,
++#syncHint,
+ #identity {
+   font-size: 14px;
+   color: light-dark(#48616d, #b6cbd3);
+@@ -106,26 +107,9 @@ button:disabled {
+   outline: 3px solid var(--action);
+   outline-offset: 3px;
+ }
+-#sync {
+-  max-width: 420px;
+-  margin: 20px auto;
+-  text-align: start;
+-}
+-fieldset {
+-  display: grid;
+-  gap: 12px;
+-  margin: 0 0 16px;
+-}
+-legend {
+-  font-weight: 650;
+-}
+ label {
+   display: block;
+ }
+-input[type="checkbox"] {
+-  accent-color: var(--action);
+-  margin-inline-end: 9px;
+-}
+ input[type="password"] {
+   width: 100%;
+   border: 1px solid var(--line);
+@@ -179,7 +163,174 @@ dialog::backdrop {
+     }
+   }
+ }
+-/* 逐项选择只作用于当前个人资料和已登录账号。整行可点击，窄窗自然滚动。 */
+-#types label { display:flex; justify-content:space-between; align-items:center; gap:16px; min-height:44px; border-bottom:1px solid var(--line); cursor:pointer; }
+-#types input { margin:0; }
+-#tabList { overflow-wrap:anywhere; text-align:start; }
++/* 仅已登录的同步页采用紧凑账号栏，欢迎窗口和退出确认保留独立布局。 */
++body:has(#sync:not([hidden])) {
++  padding-block: clamp(16px, 3vh, 32px);
++  grid-template-columns: minmax(0, 1fr);
++}
++main:has(#sync:not([hidden])) {
++  --inset: clamp(16px, 4vw, 28px);
++  --action: light-dark(#145ccc, #91bfff);
++  --on-action: light-dark(white, #0f315e);
++  --tint: light-dark(#f1f6fd, #253b50);
++  max-width: 580px;
++  text-align: start;
++  font-size: 14px;
++  background: var(--paper);
++  border: 1px solid var(--line);
++  border-radius: 20px;
++  box-shadow: 0 12px 36px -16px #16385636;
++
++  header {
++    display: grid;
++    grid-template-columns: 44px minmax(0, 1fr) auto;
++    gap: 12px;
++    align-items: center;
++    padding: 18px var(--inset);
++    border-bottom: 1px solid var(--line);
++  }
++  .brand {
++    width: 44px;
++    height: 44px;
++  }
++  h1 {
++    font-size: 18px;
++    letter-spacing: normal;
++    margin: 0 0 4px;
++  }
++  #identity {
++    overflow-wrap: anywhere;
++  }
++  button {
++    padding: 8px 16px;
++  }
++  #run {
++    padding-inline: 24px;
++  }
++  #status {
++    margin: 0;
++  }
++  #status:not(:empty),
++  #retry {
++    margin: 0 var(--inset) 16px;
++  }
++  @media (max-width: 380px) {
++    header {
++      grid-template-columns: 44px minmax(0, 1fr);
++    }
++    #logout {
++      grid-column: 2;
++      justify-self: start;
++    }
++  }
++}
++#sync {
++  padding: 20px var(--inset);
++}
++#sync fieldset {
++  min-inline-size: 0;
++  padding: 0;
++  margin: 0;
++  border: 0;
++}
++#sync legend {
++  padding: 0;
++  font-size: 20px;
++  font-weight: 650;
++}
++#syncHint {
++  margin: 4px 0 14px;
++}
++#types label {
++  display: grid;
++  grid-template-columns: 20px minmax(0, 1fr) auto;
++  gap: 14px;
++  align-items: center;
++  min-height: 46px;
++  margin-inline: -8px;
++  padding: 6px 8px;
++  cursor: pointer;
++}
++#types label + label {
++  border-top: 1px solid var(--line);
++}
++#types label:hover,
++#types label:has(:focus-visible) {
++  background: var(--tint);
++  border-radius: 8px;
++}
++#types svg {
++  width: 20px;
++  fill: none;
++  stroke: light-dark(#536981, #b6cbd3);
++  stroke-width: 1.7;
++  stroke-linecap: round;
++  stroke-linejoin: round;
++}
++/* 保留原生输入框的键盘、焦点和禁用行为。滑块位置也能区分开关状态。 */
++#types input {
++  appearance: none;
++  width: 38px;
++  height: 22px;
++  padding: 3px;
++  border-radius: 16px;
++  margin: 0;
++  background: light-dark(#738197, #8094aa);
++  color: var(--on-action);
++  cursor: inherit;
++}
++#types input::before {
++  content: "";
++  display: block;
++  width: 16px;
++  height: 16px;
++  border-radius: 50%;
++  background: currentColor;
++}
++#types input:checked {
++  background: var(--action);
++}
++#types input:checked::before {
++  transform: translateX(16px);
++}
++#types label:has(:disabled) {
++  opacity: 0.6;
++  cursor: wait;
++}
++@media (prefers-reduced-motion: no-preference) {
++  #types input::before {
++    transition: transform 0.16s ease;
++  }
++}
++@media (forced-colors: active) {
++  #types input {
++    forced-color-adjust: none;
++    background: CanvasText;
++    color: Canvas;
++    outline-color: Highlight;
++  }
++  #types input:checked {
++    background: Highlight;
++    color: HighlightText;
++  }
++}
++#sync .actions {
++  margin-top: 8px;
++  padding-top: 16px;
++  border-top: 1px solid var(--line);
++  justify-content: flex-end;
++}
++#showTabs {
++  color: var(--action);
++  background: transparent;
++  margin-inline-end: auto;
++  padding-inline: 0;
++}
++#showTabs:hover {
++  text-decoration: underline;
++}
++#tabList {
++  overflow-wrap: anywhere;
++  padding-inline-start: 20px;
++  line-height: 1.8;
++}
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index 83e427be38ea136468c140ca36ed2de4eb248969..8b7ae50fb9203aa5dd5a67414b85a00c6b41cecb 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -10,9 +10,14 @@
+   </head>
+   <body>
+     <main aria-labelledby="heading">
+-      <img class="brand" src="account_icon.png" alt="" width="72" height="72" />
+-      <h1 id="heading">Aegis Browser</h1>
+-      <p id="identity" hidden></p>
++      <header>
++        <img class="brand" src="account_icon.png" alt="" width="72" height="72" />
++        <div>
++          <h1 id="heading">Aegis Browser</h1>
++          <p id="identity" hidden></p>
++        </div>
++        <button class="secondary" id="logout" data-copy="logout" hidden></button>
++      </header>
+       <section id="welcome" hidden>
+         <div class="benefits">
+           <article>
+@@ -37,31 +42,68 @@
+         </div>
+       </section>
+       <form id="sync" hidden>
+-        <fieldset>
++        <fieldset aria-describedby="syncHint">
+           <legend data-copy="choose"></legend>
++          <p id="syncHint"></p>
+           <div id="types"></div>
+         </fieldset>
+-        <button class="secondary" type="button" id="resolve" data-copy="resolve" hidden></button>
+         <div class="actions">
+-          <button id="run" data-copy="sync"></button
+-          ><button
++          <button type="button" id="showTabs" data-copy="otherTabs" hidden></button>
++          <button
+             class="secondary"
+             type="button"
+-            id="logout"
+-            data-copy="logout"
++            id="resolve"
++            data-copy="resolve"
++            hidden
+           ></button>
++          <button id="run" data-copy="sync"></button>
+         </div>
+-      </form>
+-      <section id="remoteTabs" hidden>
+-        <button class="secondary" id="showTabs" data-copy="otherTabs"></button>
+         <ul id="tabList" hidden></ul>
+-      </section>
++      </form>
+       <section id="signout" hidden>
+         <button id="confirmLogout" data-copy="logout"></button>
+       </section>
+       <p role="status" id="status"></p>
+       <button class="secondary" id="retry" data-copy="retry" hidden></button>
+     </main>
++    <!-- 装饰图标随本地资源打包，开关的无障碍名称始终取自可见的类别名称。 -->
++    <template id="typeIcons">
++      <svg data-icon="history_tabs" aria-hidden="true" viewBox="0 0 24 24">
++        <path d="M3 4v6h6M3.5 10a9 9 0 1 1 1.2 7M12 7v5l3 2" />
++      </svg>
++      <svg data-icon="bookmark_tree" aria-hidden="true" viewBox="0 0 24 24">
++        <path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5z" />
++      </svg>
++      <svg data-icon="reading_list" aria-hidden="true" viewBox="0 0 24 24">
++        <path
++          d="M12 6C9 4 6 4 2 5v14c4-1 7-1 10 1 3-2 6-2 10-1V5c-4-1-7-1-10 1zm0 0v14"
++        />
++      </svg>
++      <svg data-icon="addresses" aria-hidden="true" viewBox="0 0 24 24">
++        <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z" />
++        <circle cx="12" cy="10" r="3" />
++      </svg>
++      <svg data-icon="settings" aria-hidden="true" viewBox="0 0 24 24">
++        <path d="M3 7h3m6 0h9M3 17h9m6 0h3" />
++        <circle cx="9" cy="7" r="3" />
++        <circle cx="15" cy="17" r="3" />
++      </svg>
++      <svg data-icon="apps" aria-hidden="true" viewBox="0 0 24 24">
++        <rect x="3" y="3" width="7" height="7" rx="1.5" />
++        <rect x="14" y="3" width="7" height="7" rx="1.5" />
++        <rect x="3" y="14" width="7" height="7" rx="1.5" />
++        <rect x="14" y="14" width="7" height="7" rx="1.5" />
++      </svg>
++      <svg data-icon="extensions" aria-hidden="true" viewBox="0 0 24 24">
++        <path
++          d="M3 6h5V5a2.5 2.5 0 0 1 5 0v1h5v5h1a2.5 2.5 0 0 1 0 5h-1v5h-5v-1a2.5 2.5 0 0 0-5 0v1H3z"
++        />
++      </svg>
++      <svg data-icon="themes" aria-hidden="true" viewBox="0 0 24 24">
++        <path d="M12 21a9 9 0 1 1 9-9q0 3-3 3h-3q-3 0-2 3t-1 3z" />
++        <path stroke-width="3" d="M7 12h.01M10 8h.01M16 9h.01" />
++      </svg>
++    </template>
+     <dialog id="legacy" aria-labelledby="legacyTitle">
+       <form method="dialog">
+         <h2 id="legacyTitle" data-copy="legacyTitle"></h2>
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index d4633e8856b9f52e431b609085f11c8bbe0bd625..f0ba6dcaf3f49cfa69508edf29398d8cfe3f2969 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -2,12 +2,12 @@
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { importAccountKey } from "./account_crypto.js";
+ import { synchronize, otherTabs } from "./account_sync.js";
+-import { catalog } from "./account_catalog.js";
++import { catalog, readSelection } from "./account_catalog.js";
+ const zh = navigator.language.startsWith("zh");
+ const words = new Map(
+   Object.entries({
+     heading: ["Sign in to Aegis Browser", "登录 Aegis Browser"],
+-    signed: ["Your Aegis Browser", "你的 Aegis Browser"],
++    signed: ["Aegis Browser", "Aegis Browser"],
+     bookmarks: ["Bookmarks", "书签"],
+     bookmarkHint: [
+       "Keep the same bookmarks and folders on your devices.",
+@@ -27,6 +27,14 @@ const words = new Map(
+     skip: ["Continue without signing in", "保持未登录状态"],
+     logout: ["Sign out", "退出账号"],
+     choose: ["Sync on this device", "在此设备同步"],
++    startHint: [
++      "Select Sync now to start syncing the items below, encrypted across your devices.",
++      "点击「立即同步」，在你的设备间加密同步已开启的项目。",
++    ],
++    activeHint: [
++      "Items you turn on sync automatically across your devices and are encrypted.",
++      "已开启的项目会在你的设备间自动加密同步。",
++    ],
+     legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步"],
+     legacyHint: [
+       "Enter the passphrase used to encrypt this copy. After migration, signing in is enough.",
+@@ -76,8 +84,10 @@ for (const kind of kinds) {
+   const label = document.createElement("label");
+   const input = document.createElement("input");
+   input.type = "checkbox";
++  input.setAttribute("role", "switch");
+   input.id = kind;
+-  label.append(document.createTextNode(tr(kind)), input);
++  const icon = el("typeIcons").content.querySelector(`[data-icon="${kind}"]`);
++  label.append(icon.cloneNode(true), document.createTextNode(tr(kind)), input);
+   el("types").append(label);
+ }
+ const background = location.hash === "#autosync";
+@@ -90,11 +100,19 @@ if (
+   location.replace(location.pathname);
+ }
+ const selectionKey = (u) => "sync-profile-types:" + JSON.stringify([u.origin, u.id]);
++const ownerKey = (u) => "sync-profile-owner:" + u.origin;
++function selection(u) {
++  return readSelection(
++    localStorage.getItem(selectionKey(u)),
++    localStorage.getItem(ownerKey(u)) === u.id,
++  );
++}
+ // 每个账号、来源和数据类型分别记录需要用户选择的冲突，不存储任何同步内容。
+ const attentionKey = (u, kind) =>
+   "sync-attention:" + JSON.stringify([u.origin, u.id, kind]);
+ function syncKinds(u) {
+-  const selected = selectedKinds(u);
++  const { enabled: selected, confirmed } = selection(u);
++  if (!confirmed) return [];
+   return selected.includes("settings") ? [...selected, "preferences"] : selected;
+ }
+ function pendingKinds(u) {
+@@ -103,16 +121,15 @@ function pendingKinds(u) {
+ function updateAttention() {
+   el("resolve").hidden = !user || !pendingKinds(user).length;
+ }
+-function selectedKinds(u) {
+-  const saved = localStorage.getItem(selectionKey(u));
+-  if (saved === null) return [];
+-  // 损坏的本机选择不能默认为同意上传，用户可重新勾选。
+-  try {
+-    const value = JSON.parse(saved);
+-    return Array.isArray(value) ? kinds.filter((kind) => value.includes(kind)) : [];
+-  } catch {
+-    return [];
+-  }
++// 其他账号标签页修改开关后也要刷新，不能用过期的界面选择覆盖已关闭的项目。
++function renderSelection() {
++  if (!user) return;
++  const { enabled, confirmed } = selection(user);
++  for (const kind of kinds) el(kind).checked = enabled.includes(kind);
++  el("syncHint").textContent = tr(confirmed ? "activeHint" : "startHint");
++  el("showTabs").hidden = !confirmed || !enabled.includes("history_tabs");
++  if (el("showTabs").hidden) clearTabs();
++  updateAttention();
+ }
+ const welcomeWindow = await call("isWelcomeWindow");
+ let user,
+@@ -122,17 +139,11 @@ document
+   .querySelectorAll("[data-copy]")
+   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
+ function show(account) {
+-  if (account && account.id !== user?.id) {
+-    // 同一份本机资料换了账号时，重新选择同步类别，避免自动向另一账号上传。
+-    const lastKey = "sync-profile-owner:" + account.origin;
+-    if (localStorage.getItem(lastKey) !== account.id) {
+-      localStorage.removeItem(selectionKey(account));
+-      localStorage.setItem(lastKey, account.id);
+-    }
+-    const selected = selectedKinds(account);
+-    for (const kind of kinds) el(kind).checked = selected.includes(kind);
++  if (account && !selection(account).confirmed) {
++    // 换号或旧版本只写过账号标记时，保留开关但撤销自动同步，直到再次点击「立即同步」。
++    localStorage.removeItem(ownerKey(account));
+   }
+-  if (!account || account.id !== user?.id) clearTabs();
++  if (!account || account.id !== user?.id || account.origin !== user?.origin) clearTabs();
+   user = account;
+   const signout = !!user && menuView() === "signout";
+   let heading = welcomeWindow || !user ? "heading" : "signed";
+@@ -143,11 +154,10 @@ function show(account) {
+   el("identity").hidden = !user;
+   el("identity").textContent = user?.email || "";
+   el("sync").hidden = !user || signout;
++  el("logout").hidden = el("sync").hidden;
+   el("signout").hidden = !signout;
+   el("welcome").hidden = !!user;
+-  el("remoteTabs").hidden =
+-    !user || signout || !selectedKinds(user).includes("history_tabs");
+-  updateAttention();
++  renderSelection();
+ }
+ // 普通账号页只读取身份。隐藏文档执行常规同步，前台仅在用户选择解决冲突时取密钥。
+ async function refresh(resolvePending = false) {
+@@ -175,6 +185,8 @@ async function refresh(resolvePending = false) {
+     );
+     let firstError;
+     for (const kind of selected) {
++      // 一轮同步可能跨越多个网络请求，尚未开始的类别要尊重期间关闭的开关。
++      if (!syncKinds(current).includes(kind)) continue;
+       try {
+         await synchronize(call, current, kind, master, choose, requestLegacy);
+         localStorage.removeItem(attentionKey(current, kind));
+@@ -248,7 +260,7 @@ function clearTabs() {
+   el("tabList").hidden = true;
+ }
+ el("showTabs").onclick = async () => {
+-  if (!user || busy || !selectedKinds(user).includes("history_tabs")) return;
++  if (!user || busy || !syncKinds(user).includes("history_tabs")) return;
+   const account = user;
+   busy = true;
+   try {
+@@ -256,8 +268,7 @@ el("showTabs").onclick = async () => {
+       (await call("key", { account: account.id })).key,
+     );
+     const tabs = await otherTabs(call, account, master, requestLegacy);
+-    if (user?.id !== account.id || !selectedKinds(account).includes("history_tabs"))
+-      return;
++    if (user !== account || !syncKinds(account).includes("history_tabs")) return;
+     const items = tabs.map((tab) => {
+       const item = document.createElement("li"),
+         link = document.createElement("a");
+@@ -283,27 +294,41 @@ el("sync").onchange = (event) => {
+     selectionKey(user),
+     JSON.stringify(kinds.filter((k) => el(k).checked)),
+   );
+-  el("remoteTabs").hidden = !selectedKinds(user).includes("history_tabs");
+-  if (el("remoteTabs").hidden) clearTabs();
+   el("status").textContent = "";
+-  updateAttention();
++  renderSelection();
+ };
+ el("sync").onsubmit = async (event) => {
+   event.preventDefault();
+   if (!user || busy) return;
+-  if (!selectedKinds(user).length) {
++  const { enabled, confirmed } = selection(user);
++  if (!enabled.length) {
+     el("status").textContent = tr("none");
+     return;
+   }
+   el("run").disabled = true;
++  busy = true;
+   try {
++    // 原生调用会立刻启动后台文档，必须先落盘，再授权该账号读取这些类别。
++    localStorage.setItem(selectionKey(user), JSON.stringify(enabled));
++    localStorage.setItem(ownerKey(user), user.id);
+     await call("syncAndGoHome", { account: user.id });
+   } catch (error) {
++    if (!confirmed && localStorage.getItem(ownerKey(user)) === user.id)
++      localStorage.removeItem(ownerKey(user));
++    renderSelection();
+     el("status").textContent = tr(error);
+     el("run").disabled = false;
++  } finally {
++    busy = false;
+   }
+ };
+-window.addEventListener("storage", updateAttention);
++window.addEventListener("storage", ({ key }) => {
++  if (user && (key === null || key === selectionKey(user) || key === ownerKey(user))) {
++    renderSelection();
++  } else if (key?.startsWith("sync-attention:")) {
++    updateAttention();
++  }
++});
+ window.addEventListener("hashchange", () => {
+   if (!background) void refresh();
+ });
+diff --git a/chrome/browser/resources/aegis/account_catalog.js b/chrome/browser/resources/aegis/account_catalog.js
+index 992e8d9ad7a2dfc53c13ad31ebd29fb8ec45b4dd..24bc0ee67686444f2f9c65282ef92088945ae0f3 100644
+--- a/chrome/browser/resources/aegis/account_catalog.js
++++ b/chrome/browser/resources/aegis/account_catalog.js
+@@ -1,4 +1,4 @@
+-// 账号页只列可由本机原生模型读写的类别，旧版字号归入「设置」，选择仍按个人资料与账号保存。
++// 账号页只列可由本机原生模型读写的类别，旧版字号归入「设置」。
+ export const catalog = {
+   history_tabs: ["History and tabs", "历史记录和标签页"],
+   bookmark_tree: ["Bookmarks", "书签"],
+@@ -9,3 +9,18 @@ export const catalog = {
+   extensions: ["Extensions", "扩展程序"],
+   themes: ["Themes", "主题"],
+ };
++
++// 本机开关按门户与账号保存。首次全开仅用于展示，后台只读取已确认账号的选择。
++export function readSelection(saved, confirmed) {
++  const kinds = Object.keys(catalog);
++  if (saved === null) return { enabled: kinds, confirmed: false };
++  try {
++    const value = JSON.parse(saved);
++    if (Array.isArray(value)) {
++      return { enabled: kinds.filter((kind) => value.includes(kind)), confirmed };
++    }
++  } catch {
++    // 损坏的记录不能回退为首次全开，避免扩大同步范围。
++  }
++  return { enabled: [], confirmed: false };
++}

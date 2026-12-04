@@ -28,6 +28,7 @@ body {
     radial-gradient(ellipse at 100% 100%, light-dark(#e7effc, #203047), transparent 40%);
 }
 main {
+  min-width: 0;
   width: min(820px, 100%);
   text-align: center;
 }
@@ -50,7 +51,6 @@ p {
   gap: 14px;
 }
 .benefits article,
-fieldset,
 dialog {
   border: 1px solid var(--line);
   border-radius: 18px;
@@ -68,6 +68,7 @@ dialog {
   margin: 10px 0 5px;
 }
 .benefits p,
+#syncHint,
 #identity {
   font-size: 14px;
   color: light-dark(#48616d, #b6cbd3);
@@ -106,25 +107,8 @@ button:disabled {
   outline: 3px solid var(--action);
   outline-offset: 3px;
 }
-#sync {
-  max-width: 420px;
-  margin: 20px auto;
-  text-align: start;
-}
-fieldset {
-  display: grid;
-  gap: 12px;
-  margin: 0 0 16px;
-}
-legend {
-  font-weight: 650;
-}
 label {
   display: block;
-}
-input[type="checkbox"] {
-  accent-color: var(--action);
-  margin-inline-end: 9px;
 }
 input[type="password"] {
   width: 100%;
@@ -178,4 +162,225 @@ dialog::backdrop {
       transform: none;
     }
   }
+}
+/* 仅已登录的同步页采用紧凑账号栏，欢迎窗口和退出确认保留独立布局。 */
+body:has(#sync:not([hidden])) {
+  padding-block: clamp(16px, 3vh, 32px);
+  grid-template-columns: minmax(0, 1fr);
+}
+main:has(#sync:not([hidden])) {
+  --inset: clamp(16px, 4vw, 28px);
+  --action: light-dark(#145ccc, #91bfff);
+  --on-action: light-dark(white, #0f315e);
+  --tint: light-dark(#f1f6fd, #253b50);
+  max-width: 580px;
+  text-align: start;
+  font-size: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 12px 36px -16px #16385636;
+
+  header {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 18px var(--inset);
+    border-bottom: 1px solid var(--line);
+  }
+  .brand {
+    width: 44px;
+    height: 44px;
+  }
+  h1 {
+    font-size: 18px;
+    letter-spacing: normal;
+    margin: 0 0 4px;
+  }
+  #identity {
+    overflow-wrap: anywhere;
+  }
+  button {
+    padding: 8px 16px;
+  }
+  #run {
+    padding-inline: 24px;
+  }
+  #status {
+    margin: 0;
+  }
+  #status:not(:empty),
+  #retry {
+    margin: 0 var(--inset) 16px;
+  }
+  @media (max-width: 380px) {
+    header {
+      grid-template-columns: 44px minmax(0, 1fr);
+    }
+    #logout {
+      grid-column: 2;
+      justify-self: start;
+    }
+  }
+}
+#sync {
+  padding: 20px var(--inset);
+}
+#sync fieldset {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+#sync legend {
+  padding: 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+#syncHint {
+  margin: 4px 0 14px;
+}
+/* 未经确认的本机资料单独展示，不把开关的启用混同于导入授权。 */
+#localNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  background: var(--tint);
+}
+#review {
+  background: transparent;
+  color: var(--action);
+  padding: 6px 2px;
+}
+#historyHint {
+  display: block;
+  color: light-dark(#48616d, #b6cbd3);
+  font-size: 12px;
+}
+#localData {
+  width: min(90vw, 420px);
+  padding: 24px;
+  font-size: 14px;
+  --action: light-dark(#145ccc, #91bfff);
+  --on-action: light-dark(white, #0f315e);
+}
+#destination {
+  color: var(--action);
+  overflow-wrap: anywhere;
+  margin: 6px 0 14px;
+}
+#imports label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+#imports input {
+  accent-color: var(--action);
+}
+#localData .actions {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+#saveLocal:disabled {
+  cursor: default;
+}
+#types label {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  min-height: 46px;
+  margin-inline: -8px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+#types label + label {
+  border-top: 1px solid var(--line);
+}
+#types label:hover,
+#types label:has(:focus-visible) {
+  background: var(--tint);
+  border-radius: 8px;
+}
+#types svg {
+  width: 20px;
+  fill: none;
+  stroke: light-dark(#536981, #b6cbd3);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 保留原生输入框的键盘、焦点和禁用行为。滑块位置也能区分开关状态。 */
+#types input {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 16px;
+  margin: 0;
+  background: light-dark(#738197, #8094aa);
+  color: var(--on-action);
+  cursor: inherit;
+}
+#types input::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#types input:checked {
+  background: var(--action);
+}
+#types input:checked::before {
+  transform: translateX(16px);
+}
+#types label:has(:disabled) {
+  opacity: 0.6;
+  cursor: wait;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #types input::before {
+    transition: transform 0.16s ease;
+  }
+}
+@media (forced-colors: active) {
+  #types input {
+    forced-color-adjust: none;
+    background: CanvasText;
+    color: Canvas;
+    outline-color: Highlight;
+  }
+  #types input:checked {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+#sync .actions {
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  justify-content: flex-end;
+}
+#showTabs {
+  color: var(--action);
+  background: transparent;
+  margin-inline-end: auto;
+  padding-inline: 0;
+}
+#showTabs:hover {
+  text-decoration: underline;
+}
+#tabList {
+  overflow-wrap: anywhere;
+  padding-inline-start: 20px;
+  line-height: 1.8;
 }
