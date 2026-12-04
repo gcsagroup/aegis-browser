@@ -392,7 +392,8 @@ test('paths select platforms and commit types select stage depth', () => {
     }, 'fix: repair browser setup and iOS');
     assert.deepEqual(route(sharedSetupWithIos), {...iosRoute, android: true, macos: true, linux: true});
     for (const path of ['scripts/ci/ios-archive-go.py', 'scripts/ci/ios-archive-supervisor.py', 'scripts/ci/run-ios-unsigned-archive.sh',
-      iosPrepareWorker, '.github/workflows/ios-release-validation.yml']) {
+      iosPrepareWorker, '.github/workflows/ios-release-validation.yml', 'scripts/licenses/third_party_notices.py',
+      'scripts/licenses/access-core/go-runtime.json']) {
       assert.deepEqual(route(pr(() => save(path, 'updated'), 'fix: protect archive logs')), iosRoute, path);
     }
     for (const path of iosArchiveTests) {

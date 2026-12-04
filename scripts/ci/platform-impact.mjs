@@ -219,6 +219,8 @@ const iosReleaseContracts = new Set([
 ]);
 // Match the top-level Ruby tests discovered by ios-release-validation.yml.
 const iosFastlaneTest = /^fastlane\/tests\/(?!\.)[^/]*_test\.rb$/u;
+const iosCoreNoticeInput = path => path === 'scripts/licenses/third_party_notices.py'
+  || path.startsWith('scripts/licenses/access-core/');
 const selectsIos = path => path.startsWith('apps/ios/')
   || path.startsWith('.github/workflows/ios-')
   || path.startsWith('scripts/ci/ios-')
@@ -226,6 +228,7 @@ const selectsIos = path => path.startsWith('apps/ios/')
   || path.startsWith('scripts/ci/tests/ios-')
   || nodeWorkspaceInputs.has(path)
   || iosArchiveInputs.has(path)
+  || iosCoreNoticeInput(path)
   || iosReleaseContracts.has(path)
   || path === sharedIosTestInput
   || sharedIosProductInput(path)
@@ -236,6 +239,7 @@ const selectsIos = path => path.startsWith('apps/ios/')
   || iosFastlaneTest.test(path)
   || iosReleaseInputs.has(path);
 const needsIosCompile = path => sharedIosProductInput(path)
+  || iosCoreNoticeInput(path)
   || iosArchiveRuntime.has(path)
   || (path.startsWith('apps/ios/') && !path.startsWith('apps/ios/Tests/')
     && !iosSimulatorTools.has(path) && !path.endsWith('.md'))

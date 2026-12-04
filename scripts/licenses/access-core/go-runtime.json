@@ -46,6 +46,42 @@
       "upstreamFile": "src/vendor/golang.org/x/text/PATENTS",
       "file": "golang.org-x-crypto-PATENTS.txt",
       "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+    },
+    {
+      "upstreamFile": "src/math/log.go",
+      "file": "go-runtime-src-math-log.go.txt",
+      "sha256": "dbd7c05dff1546ded4c36c34669bfe70b4ed3a6a1d3bf03b131893d7af8cb116",
+      "lines": [
+        17,
+        22
+      ]
+    },
+    {
+      "upstreamFile": "src/math/exp.go",
+      "file": "go-runtime-src-math-exp.go.txt",
+      "sha256": "79f96044c02970668da9736a4337ef0b49941ac1884737cd3e071d1c2f874eef",
+      "lines": [
+        29,
+        33
+      ]
+    },
+    {
+      "upstreamFile": "src/math/atan.go",
+      "file": "go-runtime-src-math-atan.go.txt",
+      "sha256": "85273c53e1204e557a9e50092a66d18bc4b038cc99784caf2aa2e3c7996060b4",
+      "lines": [
+        36,
+        45
+      ]
+    },
+    {
+      "upstreamFile": "src/crypto/internal/fips140/nistec/p256_ordinv.go",
+      "file": "go-runtime-src-crypto-internal-fips140-nistec-p256_ordinv.go.txt",
+      "sha256": "c219a67306f141e8dcb6d35c7e7965615945510e7fbfbe130174a0467775ead5",
+      "lines": [
+        84,
+        106
+      ]
     }
   ],
   "modules": [
@@ -59,6 +95,15 @@
           "upstreamFile": "LICENSE",
           "file": "github.com-apernet-quic-go-LICENSE.txt",
           "sha256": "77d0b7b53e8abb84cf4dd3f9945a7fdf27044240d2e8023966a721a9a46fe96e"
+        },
+        {
+          "upstreamFile": "internal/utils/tree/tree.go",
+          "file": "github.com-apernet-quic-go-internal-utils-tree-tree.go.txt",
+          "sha256": "bd9dea470e61e83c5dd493a39226e99d280bd7580a643875f44320603378aa62",
+          "lines": [
+            7,
+            25
+          ]
         }
       ]
     },
@@ -271,6 +316,15 @@
           "upstreamFile": "LICENSE",
           "file": "github.com-molecule-man-go-brrr-LICENSE.txt",
           "sha256": "a12fbad03be79cbaf575982d5dfa5ba515d42ffa4c08a42da137fe938e28e851"
+        },
+        {
+          "upstreamFile": "internal/encoder/log2.go",
+          "file": "github.com-molecule-man-go-brrr-internal-encoder-log2.go.txt",
+          "sha256": "8c6e979428b761a1bfac6292f881f84972aaffac99305c97e7d4d7f63e6f189f",
+          "lines": [
+            1,
+            5
+          ]
         }
       ]
     },
@@ -380,6 +434,15 @@
           "upstreamFile": "dicttls/LICENSE",
           "file": "github.com-refraction-networking-utls-dicttls-LICENSE.txt",
           "sha256": "ac089a3cb515b32ba1c8c2b401646527f55815a9022013693d515f2e2e4fb6ec"
+        },
+        {
+          "upstreamFile": "u_prng.go",
+          "file": "github.com-refraction-networking-utls-u_prng.go.txt",
+          "sha256": "47582224321cbf1cc6face14d66c3a72c2868393959abc82e4c6a18119a4b740",
+          "lines": [
+            1,
+            7
+          ]
         }
       ]
     },
@@ -443,6 +506,15 @@
           "upstreamFile": "transport/internet/masque/connectip/LICENSE",
           "file": "github.com-xtls-xray-core-transport-internet-masque-connectip-LICENSE.txt",
           "sha256": "8bcbabf56e2d09741d209292f583cc1d0fe3c894040a03b972a656da87beeddf"
+        },
+        {
+          "upstreamFile": "proxy/wireguard/netstack.go",
+          "file": "github.com-xtls-xray-core-proxy-wireguard-netstack.go.txt",
+          "sha256": "0735e3e00c07c91bfe2e5bb10bf9721f03d5843024d367560af08c66bf5d5330",
+          "lines": [
+            1,
+            4
+          ]
         }
       ],
       "sourceArchive": "https://proxy.golang.org/github.com/xtls/xray-core/@v/v1.260327.1-0.20261109052709-676eaf66f8f0.zip"
@@ -627,6 +699,15 @@
           "upstreamFile": "LICENSE",
           "file": "golang.zx2c4.com-wireguard-LICENSE.txt",
           "sha256": "91276db973f25602d1aa43491f59cbc84cb88e6f151e1d0cc82a755563ce0195"
+        },
+        {
+          "upstreamFile": "device/device.go",
+          "file": "golang.zx2c4.com-wireguard-device-device.go.txt",
+          "sha256": "0735e3e00c07c91bfe2e5bb10bf9721f03d5843024d367560af08c66bf5d5330",
+          "lines": [
+            1,
+            4
+          ]
         }
       ]
     },

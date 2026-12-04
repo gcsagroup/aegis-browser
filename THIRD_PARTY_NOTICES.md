@@ -65,10 +65,11 @@ protobuf, Go gRPC, and REALITY notices.
 
 The notices for the IPA with SHA-256
 `51122e62d34f09248140e364416d1251dbfa3cb5e6bbd609d85e890c6a60ce40`
-are supplemented by the Access runtime section of the app notices linked above.
+are supplemented by the [release-specific Access runtime notices](scripts/licenses/history/ios-1.0.4-9-access.txt).
+The supplement has SHA-256 `688fbd5561e52aa9dd88cd346355c9c836a27e828a4567c747f8727de3bf8e6f`.
 The prerelease's [Go module pins](https://github.com/gcsagroup/aegis-browser/blob/c5b4257a221b7d4434a113d2c13d870139b8d6fa/apps/ios/EmbeddedCore/bridge/go.mod)
-identify the corresponding Go dependency sources. Xray-core and REALITY are
-available from the pinned source links in that section.
+identify the corresponding Go dependency sources. The supplement includes
+pinned source links for Xray-core and REALITY.
 
 `python3 -B scripts/licenses/third_party_notices.py check` rejects stale generated
 notices or changed SDK pins. The iOS export verifier requires the notices and

@@ -44,6 +44,35 @@ class NoticePackageTests(unittest.TestCase):
     def test_generated_files_match_current_licenses_and_swift_package_pins(self):
         notices.check_outputs()
 
+    def test_access_runtime_keeps_additional_terms_with_their_components(self):
+        expected = {
+            "github.com/apernet/quic-go ": [b"Ross Oreto"],
+            "github.com/juju/ratelimit ": [
+                notices.read(notices.ROOT, notices.GPLV3).rstrip(),
+                b"GNU LESSER GENERAL PUBLIC LICENSE",
+            ],
+            "github.com/refraction-networking/utls ": [b"Psiphon Inc."],
+            "golang.zx2c4.com/wireguard ": [b"WireGuard LLC"],
+            "Go ": [b"Sun Microsystems"],
+        }
+        delimiter = "\n" + "=" * 72 + "\n"
+        for platform in ("ios", "macos"):
+            sections = notices.render_access_runtime(platform).split(delimiter)[1:]
+            for name, texts in expected.items():
+                with self.subTest(platform=platform, component=name):
+                    section = next(part for part in sections if part.startswith(name)).encode()
+                    for license_text in texts:
+                        self.assertIn(license_text, section)
+
+    def test_historical_ipa_notice_supplement_stays_bound_to_its_published_digest(self):
+        path = "scripts/licenses/history/ios-1.0.4-9-access.txt"
+        report = notices.read(notices.ROOT, "THIRD_PARTY_NOTICES.md").decode()
+        pinned_digest = re.search(rf"\({re.escape(path)}\)\.\nThe supplement has SHA-256 `([0-9a-f]{{64}})`", report)
+        self.assertIsNotNone(pinned_digest)
+        supplement = notices.read(notices.ROOT, path)
+        self.assertEqual(hashlib.sha256(supplement).hexdigest(), pinned_digest[1])
+        self.assertIn(b"51122e62d34f09248140e364416d1251dbfa3cb5e6bbd609d85e890c6a60ce40", supplement)
+
     def test_ios_geosite_notices_distinguish_data_from_encoder_license(self):
         generated = notices.render("ios").decode("utf-8")
         self.assertIn("GeoSite standard data — sources and licenses", generated)

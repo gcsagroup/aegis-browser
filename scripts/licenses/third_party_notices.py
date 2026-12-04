@@ -7,7 +7,7 @@ a complete SBOM, a linker inventory, or a release-qualification decision.
 import argparse
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import sys
 import zipfile
 
@@ -19,6 +19,8 @@ SDK = "scripts/licenses/sdk-licenses"
 ACCESS = "scripts/licenses/access-core"
 IOS_CORE = "apps/ios/EmbeddedCore"
 MAC_CORE = "apps/browser/access-owned-core"
+GPLV3 = "scripts/licenses/geosite/xtls-gpl-3.0.txt"
+ARM_LICENSE = f"{ACCESS}/arm-optimized-routines-MIT.txt"
 IOS_OUTPUT = "apps/ios/AegisApp/ThirdPartyNotices.txt"
 MAC_OUTPUT = "apps/browser/MACOS_THIRD_PARTY_NOTICES.txt"
 JS_LICENSES = ["markdown-it-LICENSE", "DOMPurify-LICENSE", "task-lists-LICENSE",
@@ -97,42 +99,71 @@ def go_runtime_records(root, platform):
     return inventory, modules
 
 
-def render(platform, root=ROOT, *, bundled_xray=False):
-    sections = ["GCSA Aegis — Third-party licenses and acknowledgements\n",
-                "Third-party works retain their own licenses. These notices do not change those licenses.\n"]
+def verify_go_notice_sources(root, materials, upstream):
+    for item in materials:
+        relative = PurePosixPath(item["upstreamFile"])
+        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+            raise ValueError(f"Invalid upstream notice path: {relative}")
+        source = read(upstream, relative)
+        if lines := item.get("lines"):
+            first, last = lines
+            if not 1 <= first <= last <= len(source.splitlines()):
+                raise ValueError(f"Invalid notice line range: {relative}")
+            source = b"".join(source.splitlines(keepends=True)[first - 1:last])
+        if source != read(root, f"{ACCESS}/{item['file']}"):
+            raise ValueError(f"Access runtime notice differs from its pinned source: {relative} in {upstream.name}")
 
-    def include(title, path, attribution=""):
-        sections.append(f"\n{'=' * 72}\n{title}\nSource file: {path}\n\n" + attribution
-                        + read(root, path).decode("utf-8").rstrip() + "\n")
+
+def notice_section(root, title, path, attribution=""):
+    return (f"\n{'=' * 72}\n{title}\nSource file: {path}\n\n" + attribution
+            + read(root, path).decode("utf-8").rstrip() + "\n")
+
+
+def render_access_runtime(platform, root=ROOT):
+    sections = ["\nAccess runtime open-source notices\n"]
+
+    def append_license(label, path):
+        sections.append(f"\n{label}:\n\n" + read(root, path).decode("utf-8").rstrip() + "\n")
 
     def include_go(title, materials, source):
         first, *rest = materials
         # Keep each dependency's source and primary license together in the
         # existing per-component notice view. Preserve additional notice texts.
-        include(title, f"{ACCESS}/{first['file']}", source + "\n\n")
+        sections.append(notice_section(root, title, f"{ACCESS}/{first['file']}", source + "\n\n"))
         for item in rest:
-            sections.append(f"\nUpstream {item['upstreamFile']}:\n\n"
-                            + read(root, f"{ACCESS}/{item['file']}").decode("utf-8").rstrip() + "\n")
+            append_license(f"Upstream {item['upstreamFile']}", f"{ACCESS}/{item['file']}")
 
-    def include_access_runtime():
-        inventory, modules = go_runtime_records(root, platform)
-        xray = next(item for item in access_core_records(root) if item["identity"] == "Xray-core")
-        for item in modules:
-            title = f"{item['module']} {item['version']}"
-            source = f"Source code for this version: {item['source']}"
-            if archive := item.get("sourceArchive"):
-                source += f"\nGo module source archive: {archive}"
-            if item["module"] == "github.com/xtls/xray-core":
-                if xray["commit"][:12] != item["version"].rsplit("-", 1)[-1]:
-                    raise ValueError("Xray notice version differs from the Go module pin")
-                title = f"Xray-core {xray['version']} — {xray['license']}"
-                if bundled_xray:
-                    source += ("\nThe macOS binary uses the above upstream revision plus the Aegis patch.\n"
-                               "The covered source, including the modified files, is available under MPL-2.0.\n"
-                               f"Patch, source lock and build instructions: {inventory['macosSourceSnapshot']}")
-            include_go(title, item["notices"], source)
-        include_go(f"Go {inventory['goVersion']} — runtime and standard library", inventory["goNotices"],
-                   f"Source code for this version: https://go.dev/dl/go{inventory['goVersion']}.src.tar.gz")
+    inventory, modules = go_runtime_records(root, platform)
+    xray = next(item for item in access_core_records(root) if item["identity"] == "Xray-core")
+    for item in modules:
+        title = f"{item['module']} {item['version']}"
+        source = f"Source code for this version: {item['source']}"
+        if archive := item.get("sourceArchive"):
+            source += f"\nGo module source archive: {archive}"
+        if item["module"] == "github.com/xtls/xray-core":
+            if xray["commit"][:12] != item["version"].rsplit("-", 1)[-1]:
+                raise ValueError("Xray notice version differs from the Go module pin")
+            title = f"Xray-core {xray['version']} — {xray['license']}"
+            if platform == "macos":
+                source += ("\nThe macOS binary uses the above upstream revision plus the Aegis patch.\n"
+                           "The covered source, including the modified files, is available under MPL-2.0.\n"
+                           f"Patch, source lock and build instructions: {inventory['macosSourceSnapshot']}")
+        include_go(title, item["notices"], source)
+        if item["module"] == "github.com/juju/ratelimit":
+            append_license("GNU GPL v3 (accompanies the LGPLv3 under section 4(b))", GPLV3)
+        if item["module"] == "github.com/molecule-man/go-brrr":
+            append_license("Arm Optimized Routines (MIT terms)", ARM_LICENSE)
+    include_go(f"Go {inventory['goVersion']} — runtime and standard library", inventory["goNotices"],
+               f"Source code for this version: https://go.dev/dl/go{inventory['goVersion']}.src.tar.gz")
+    return "\n".join(sections)
+
+
+def render(platform, root=ROOT, *, bundled_xray=False):
+    sections = ["GCSA Aegis — Third-party licenses and acknowledgements\n",
+                "Third-party works retain their own licenses. These notices do not change those licenses.\n"]
+
+    def include(title, path, attribution=""):
+        sections.append(notice_section(root, title, path, attribution))
 
     include("Web enhancements — component versions and sources", f"{ENHANCEMENTS}/NOTICE.txt")
     for name in JS_LICENSES:
@@ -159,11 +190,11 @@ def render(platform, root=ROOT, *, bundled_xray=False):
                         "apps/browser/overlay/chrome/browser/resources/aegis_agent/local_ai/bergamot\n"
                         "Downloaded model weights have separate notices and are not covered by this inventory.\n")
         if bundled_xray:
-            include_access_runtime()
+            sections.append(render_access_runtime("macos", root))
     elif platform == "ios":
         include(
             "GeoSite standard data — sources and licenses",
-            "scripts/licenses/geosite/xtls-gpl-3.0.txt",
+            GPLV3,
             "The unmodified standard geosite.dat is shipped in the iOS app. It provides the domestic and overseas rule inputs.\n"
             "Distribution: https://github.com/XTLS/Xray-rules-dat/releases/tag/20261128011702\n"
             "Pinned converter source, included input data, and input download scripts: "
@@ -197,8 +228,7 @@ def render(platform, root=ROOT, *, bundled_xray=False):
                         "Source snapshot: https://github.com/publicsuffix/list/blob/"
                         "3929462652695bad04f0a27afb600974014a3c8b/public_suffix_list.dat\n")
         include("Mozilla Public License 2.0 (Public Suffix List)", f"{LOCAL_AI}/bergamot/LICENSE")
-        sections.append("\nAccess runtime open-source notices\n")
-        include_access_runtime()
+        sections.append(render_access_runtime("ios", root))
         reference = next(item for item in access_core_records(root) if item["identity"] == "libXray")
         include(f"libXray {reference['version']} — {reference['license']} (reference only)",
                 f"{ACCESS}/{reference['file']}",
@@ -264,7 +294,7 @@ def bundled_macos_xray(bundle, root):
     return True
 
 
-def install_macos(bundle, root=ROOT):
+def install_macos(bundle, root=ROOT, *, verified_product=False):
     if bundle.is_symlink():
         raise ValueError("Symlink in staged macOS application path")
     # macOS temporary directories may have the system /var -> /private/var alias.
@@ -278,10 +308,13 @@ def install_macos(bundle, root=ROOT):
             raise ValueError(f"Symlink in bundle notice path: {path}")
     if not bundle.is_dir():
         raise ValueError("Missing staged macOS application")
-    check_outputs(root)
     has_xray = bundled_macos_xray(bundle, root)
+    base = read(root, MAC_OUTPUT)
+    if not verified_product and render("macos", root) != base:
+        raise ValueError("Stale generated macOS notices at the product revision")
+    contents = base + ("\n" + render_access_runtime("macos", root)).encode("utf-8") if has_xray else base
     directory.mkdir(parents=True, exist_ok=True)
-    output.write_bytes(render("macos", root, bundled_xray=has_xray))
+    output.write_bytes(contents)
     source_output.write_bytes(read(root, "apps/browser/overlay/third_party/aegis_libtorrent/UPSTREAM_ROUTE_H.txt"))
 
 
