@@ -20,8 +20,8 @@ Third-party components retain their own licenses and notices.
   accompany the Mac App; its unmodified routing header is bundled as a separate resource.
 - **Boost headers** used by the macOS torrent integration: [Boost Software License 1.0](apps/browser/overlay/third_party/aegis_libtorrent/BOOST_LICENSE_1_0.txt). The build still uses host-provided headers; a license notice does not establish a reproducible dependency version.
 
-The macOS packager installs [Aegis's additional notices](apps/browser/MACOS_THIRD_PARTY_NOTICES.txt)
-inside `Contents/Resources/AegisThirdPartyNotices.txt` before signing the staged copy.
+The macOS DMG and stable-channel packagers install [Aegis's additional notices](apps/browser/MACOS_THIRD_PARTY_NOTICES.txt)
+from the verified product checkout into `Contents/Resources/AegisThirdPartyNotices.txt` before signing the staged copy.
 If the app contains the pinned Aegis build of Xray-core, the packager also adds its
 runtime notices and links to the matching [upstream source](https://github.com/XTLS/Xray-core/tree/676eaf66f8f05d4d558ee7a74b4736623d3feeb9)
 and [Aegis modifications and build instructions](https://github.com/gcsagroup/aegis-browser/tree/24803e103817388b30670cd15c045ea5432e88b8/apps/browser/access-owned-core).

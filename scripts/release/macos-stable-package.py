@@ -163,6 +163,9 @@ def stage_package(inputs, output, distribution, public_key, version):
     require(len(base64.b64decode(public_key, validate=True)) == 32, '无效的 Sparkle 公钥')
     bundle = sparkle.bundle_version(version)
     archive = check_inputs(inputs, version)
+    require(run('git', '-C', ROOT, 'rev-parse', 'HEAD') == os.environ['GITHUB_SHA'] and
+            not run('git', '-C', ROOT, 'status', '--porcelain', '--untracked-files=normal'),
+            '签名任务必须使用与输入来源一致的干净 checkout')
     output.mkdir(mode=0o700, parents=True)
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         scratch = Path(temporary)
@@ -172,6 +175,7 @@ def stage_package(inputs, output, distribution, public_key, version):
         run('ditto', '-x', '-k', archive, stage)
         require(plistlib.loads((staged / 'Contents/Info.plist').read_bytes()).get('AegisProductVersion') == version,
                 '包内产品版本不匹配')
+        packager.install_macos(staged, ROOT)
         sparkle.embed(staged, distribution, public_key, None)
         info = plistlib.loads((staged / 'Contents/Info.plist').read_bytes())
         require(info.get('CFBundleVersion') == bundle and info.get('SUPublicEDKey') == public_key and
