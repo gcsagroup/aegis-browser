@@ -1,7 +1,7 @@
 # Third-party notices
 
-Thanks to the projects below. This list covers direct dependencies and selected
-development tools; not all are included in browser builds.
+Thanks to the projects below. This list covers direct dependencies, design
+references and selected development tools.
 Aegis-authored source uses [Apache-2.0](LICENSE), unless otherwise noted.
 Third-party components retain their own licenses and notices.
 
@@ -30,6 +30,13 @@ The Chromium metadata in `third_party/aegis_libtorrent` and
 `third_party/aegis_webui_licenses` makes these dependencies discoverable by the
 credits generator on applicable platforms. Source metadata is not proof that a
 particular rebuilt binary contains the generated credits.
+
+## Design acknowledgements
+
+We thank the SwitchyOmega authors for the proxy profiles and switching rules
+that informed the Access design, and the ZeroOmega authors for the Options
+interface reference. Both projects use GPL-3.0-or-later.
+[SwitchyOmega](https://github.com/FelisCatus/SwitchyOmega) · [ZeroOmega](https://github.com/zero-peak/ZeroOmega)
 
 ## iOS bundled resources and SDKs
 

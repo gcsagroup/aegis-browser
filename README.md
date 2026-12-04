@@ -10,23 +10,13 @@
 
 **English** | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md)
 
-[![CI](https://github.com/gcsagroup/aegis-browser/actions/workflows/quality.yml/badge.svg?branch=main&event=push)](https://github.com/gcsagroup/aegis-browser/actions/workflows/quality.yml) [![C++ Unit Tests](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml/badge.svg?branch=main&event=push)](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml) [![Codacy Grade](https://app.codacy.com/project/badge/Grade/7b3008e649154ca0a7d5906c514488cc?branch=main)](https://app.codacy.com/gh/gcsagroup/aegis-browser/dashboard?branch=main) [![License: Apache-2.0](assets/badges/license.svg)](LICENSE) [![App Store (US) 1.0.0](https://img.shields.io/badge/App_Store_US-1.0.0-007AFF?logo=apple&logoColor=white)](https://apps.apple.com/us/app/gcsa-aegis/id6827988433)
+[![CI](https://github.com/gcsagroup/aegis-browser/actions/workflows/quality.yml/badge.svg?branch=main&event=push)](https://github.com/gcsagroup/aegis-browser/actions/workflows/quality.yml) [![C++ Unit Tests](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml/badge.svg?branch=main&event=push)](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml) [![Codacy Grade](https://app.codacy.com/project/badge/Grade/7b3008e649154ca0a7d5906c514488cc?branch=main)](https://app.codacy.com/gh/gcsagroup/aegis-browser/dashboard?branch=main) [![License: Apache-2.0](assets/badges/license.svg)](LICENSE) [![App Store (US) 1.0.3](https://img.shields.io/badge/App_Store_US-1.0.3-007AFF?logo=apple&logoColor=white)](https://apps.apple.com/us/app/gcsa-aegis/id6827988433)
 
 **A local-first privacy and security browser with a controllable AI Agent.**
 
 [Getting started](#getting-started) · [Platform progress](#platform-progress) · [Roadmap](docs/roadmap.md) · [Documentation](docs/README.md)
 
-Aegis Browser 1.0.0 is available for iPhone and iPad. Join the external beta through [TestFlight](https://testflight.apple.com/join/EwUW1VDx). See the [changelog](CHANGELOG.md) for earlier development milestones.
-
-The iOS 1.0.1 candidate adds an Open Source Licenses & Acknowledgements page in Settings. See the [changelog](CHANGELOG.md#ios--ipados-101--testflight) for build status.
-
-## Desktop account and sync
-
-On first launch, choose **Sign in** or **Continue without signing in** in the welcome window. After signing in, open the toolbar avatar to see your account name and email. **Manage your Aegis Link account** opens your portal profile. **Your account in Aegis Browser** lets you choose what to sync. Select **Sync now** to open your browser homepage and sync in the background.
-
-Save bookmarks in the **Aegis Link · email** folder on the bookmarks bar. Font sync includes default and minimum sizes. Sign in to the same account on your other device. If both copies change, open your browser account and choose **Resolve sync issues** to select the copy to keep. Collections encrypted by an older release need the original passphrase once for migration.
-
-The development build connects to `http://localhost:5176`. Packagers select `aegis_link_environment` and `aegis_link_portal` with GN. Testing and production require an explicit HTTPS domain. The Windows and macOS release presets read `AEGIS_LINK_PRODUCTION_PORTAL` when GN generates the build.
+Aegis Browser 1.0.3 is available for iPhone and iPad. This maintenance release updates the website, support and privacy policy links in Settings → About, where open source notices are also available offline. [Release notes](https://github.com/gcsagroup/aegis-browser/releases/tag/ios/1.0.3-release.20)
 
 ## Core capabilities
 
@@ -38,6 +28,12 @@ The development build connects to `http://localhost:5176`. Packagers select `aeg
 | Access policy | Routes selected traffic through native proxy components and fails closed when a required route is unavailable. | macOS: in source, integration and real-network acceptance pending. |
 
 ## Getting started
+
+### Desktop account and sync
+
+On first launch, choose **Sign in** or **Continue without signing in** in the welcome window. After signing in, open the toolbar avatar to see your account name and email. **Manage your Aegis Link account** opens your portal profile. **Your account in Aegis Browser** lets you choose what to sync. Select **Sync now** to open your browser homepage and sync in the background.
+
+Save bookmarks in the **Aegis Link · email** folder on the bookmarks bar. Font sync includes default and minimum sizes. Sign in to the same account on your other device. If both copies change, open your browser account and choose **Resolve sync issues** to select the copy to keep. Collections encrypted by an older release need the original passphrase once for migration.
 
 ### Prepare the development environment
 
@@ -58,6 +54,10 @@ This runs shared workspace checks, without fetching Chromium or building either 
 
 The [Browser guide](apps/browser/README.md) covers host dependencies, `depot_tools`, the separate Chromium checkout, patch replay, builds and verification.
 
+### Configure Aegis Link for desktop builds
+
+The development build connects to `http://localhost:5176`. Packagers select `aegis_link_environment` and `aegis_link_portal` with GN. Testing and production require an explicit HTTPS domain. The Windows and macOS release presets read `AEGIS_LINK_PRODUCTION_PORTAL` when GN generates the build.
+
 ### Open the iOS project
 
 Open `apps/ios/Aegis.xcodeproj`; follow the [iOS guide](apps/ios/README.md) for Xcode and iPhone/iPad Simulator setup. XcodeGen is needed only to regenerate the project.
@@ -66,10 +66,11 @@ Open `apps/ios/Aegis.xcodeproj`; follow the [iOS guide](apps/ios/README.md) for 
 
 | Platform | Stage | Status |
 | --- | --- | --- |
-| iOS / iPadOS | Shipped, in maintenance | App Store 1.0.0 is public. Current work maintains that line and accepts Access on device. [United States](https://apps.apple.com/us/app/gcsa-aegis/id6827988433) · [Hong Kong](https://apps.apple.com/hk/app/gcsa-aegis/id6827988433) · [TestFlight Beta](https://testflight.apple.com/join/EwUW1VDx) |
-| macOS | Release qualification | Chromium integration is in source. Runtime acceptance and distribution qualification are still open. |
+| iOS / iPadOS | Shipped, in maintenance | GeoSite rule recovery and address bar fixes have landed on upstream main. [Source changes](https://github.com/gcsagroup/aegis-browser/pull/287) · [US App Store](https://apps.apple.com/us/app/gcsa-aegis/id6827988433) · [Hong Kong App Store](https://apps.apple.com/hk/app/gcsa-aegis/id6827988433) |
+| macOS | Release qualification | Apple Silicon test DMG 0.8.0 (build 1) is available with ad-hoc signing. In-app updates were verified with a local Sparkle feed. Public Developer ID signing and notarized distribution are pending. [Test DMG](https://github.com/gcsagroup/aegis-browser/releases/tag/candidate/macos/0.8.0-ad-hoc.1) · [Update verification](https://github.com/gcsagroup/aegis-browser/pull/309) |
 | Windows | Colleague-owned | A colleague owns the Windows source port and native acceptance. Runner admission and native build, test, browser and installer acceptance remain paused under the recorded decision. This line does not block iOS or macOS. |
-| Android / Linux | Later | Source and evaluation entry points exist; no near-term release commitment. |
+| Android | Packaging validation | The delivery workflow now separates Chromium compilation from signing. The Alpha 0.8.0 (build 1) packaging attempt [failed on December 1, 2026](https://github.com/gcsagroup/aegis-browser/actions/runs/46476949318). On December 2, a [retry failed](https://github.com/gcsagroup/aegis-browser/actions/runs/46828744951) and a [later attempt was cancelled](https://github.com/gcsagroup/aegis-browser/actions/runs/46881472053). As of December 4, no package for this build had been published upstream. [Delivery changes](https://github.com/gcsagroup/aegis-browser/pull/310) |
+| Linux | Evaluation | Source and evaluation entry points are available. |
 
 iOS maintenance and macOS release qualification proceed together. Windows stays with the colleague who owns that track. See the [roadmap](docs/roadmap.md) for the Access order and release criteria.
 
@@ -98,8 +99,6 @@ Fork [`gcsagroup/aegis-browser`](https://github.com/gcsagroup/aegis-browser) and
 ### License and acknowledgements
 
 GCSA-authored source uses [Apache-2.0](LICENSE). Third-party components retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
-
-We thank the SwitchyOmega authors for the proxy profiles and switching rules that informed the Access design, and the ZeroOmega authors for the Options interface reference. Both projects use GPL-3.0-or-later. [SwitchyOmega](https://github.com/FelisCatus/SwitchyOmega) · [ZeroOmega](https://github.com/zero-peak/ZeroOmega)
 
 <details>
 <summary>What the badges show</summary>
