@@ -530,11 +530,16 @@ def _verify_packaged_ipa(ipa, version, build, profile, producer_sha, producer_tr
         'apps/browser/overlay/chrome/browser/resources/aegis_agent/local_ai/bergamot/LICENSE',
         'apps/ios/BrowserKit/Resources', 'apps/ios/AegisPolicyKit/Resources/public_suffix_list.dat',
         'apps/ios/AegisApp/ThirdPartyNotices.txt',
-        'apps/ios/EmbeddedCore/embedded-core-lock.json',
-        'apps/ios/EmbeddedCore/bridge/go.mod', 'apps/ios/EmbeddedCore/bridge/go.sum',
         'apps/ios/Aegis.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
         'scripts/licenses', 'scripts/release/verify-ipa.py', 'scripts/release/safari_manifest.py',
     ]
+    optional_paths = [
+        'apps/ios/EmbeddedCore/embedded-core-lock.json',
+        'apps/ios/EmbeddedCore/bridge/go.mod', 'apps/ios/EmbeddedCore/bridge/go.sum',
+        'apps/ios/scripts/external_beta_nodes.py',
+    ]
+    paths.extend(subprocess.check_output(['git', 'ls-tree', '-r', '--name-only', producer_sha, '--', *optional_paths],
+                                         text=True, timeout=30).splitlines())
     with tempfile.TemporaryDirectory(prefix='aegis-producer-') as temp:
         root = Path(temp)
         archive = root / 'source.tar'

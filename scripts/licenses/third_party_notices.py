@@ -19,8 +19,15 @@ SDK = "scripts/licenses/sdk-licenses"
 ACCESS = "scripts/licenses/access-core"
 IOS_CORE = "apps/ios/EmbeddedCore"
 MAC_CORE = "apps/browser/access-owned-core"
+MAC_CORE_LOCK = f"{MAC_CORE}/owned-core-lock.json"
 GPLV3 = "scripts/licenses/geosite/xtls-gpl-3.0.txt"
-ARM_LICENSE = f"{ACCESS}/arm-optimized-routines-MIT.txt"
+GO_COMPANION_LICENSES = {
+    "github.com/juju/ratelimit": (
+        "GNU GPL v3 (accompanies the LGPLv3 under section 4(b))", GPLV3),
+    "github.com/klauspost/compress": ("Finite State Entropy (BSD terms)", f"{ACCESS}/finite-state-entropy-BSD.txt"),
+    "github.com/molecule-man/go-brrr": ("Arm Optimized Routines (MIT terms)", f"{ACCESS}/arm-optimized-routines-MIT.txt"),
+    "github.com/refraction-networking/utls": ("quic-go (MIT terms)", f"{ACCESS}/quic-go-MIT.txt"),
+}
 IOS_OUTPUT = "apps/ios/AegisApp/ThirdPartyNotices.txt"
 MAC_OUTPUT = "apps/browser/MACOS_THIRD_PARTY_NOTICES.txt"
 JS_LICENSES = ["markdown-it-LICENSE", "DOMPurify-LICENSE", "task-lists-LICENSE",
@@ -77,7 +84,7 @@ def go_runtime_records(root, platform):
             if actual != inventory["iosInputs"][name]:
                 raise ValueError(f"iOS Go pins changed in {name}; refresh the Access runtime license inventory")
     else:
-        raw_lock = read(root, f"{MAC_CORE}/owned-core-lock.json")
+        raw_lock = read(root, MAC_CORE_LOCK)
         if hashlib.sha256(raw_lock).hexdigest() != inventory["macosLockSha256"]:
             raise ValueError("macOS core pins changed; refresh the Access runtime license inventory")
         go_version = json.loads(raw_lock)["toolchain"]["go"]
@@ -149,10 +156,8 @@ def render_access_runtime(platform, root=ROOT):
                            "The covered source, including the modified files, is available under MPL-2.0.\n"
                            f"Patch, source lock and build instructions: {inventory['macosSourceSnapshot']}")
         include_go(title, item["notices"], source)
-        if item["module"] == "github.com/juju/ratelimit":
-            append_license("GNU GPL v3 (accompanies the LGPLv3 under section 4(b))", GPLV3)
-        if item["module"] == "github.com/molecule-man/go-brrr":
-            append_license("Arm Optimized Routines (MIT terms)", ARM_LICENSE)
+        if companion := GO_COMPANION_LICENSES.get(item["module"]):
+            append_license(*companion)
     include_go(f"Go {inventory['goVersion']} — runtime and standard library", inventory["goNotices"],
                f"Source code for this version: https://go.dev/dl/go{inventory['goVersion']}.src.tar.gz")
     return "\n".join(sections)
@@ -284,7 +289,7 @@ def bundled_macos_xray(bundle, root):
     assets = list((bundle / "Contents").rglob("AegisAlphaAccess"))
     if not assets:
         return False
-    lock = json.loads(read(root, f"{MAC_CORE}/owned-core-lock.json"))
+    lock = json.loads(read(root, MAC_CORE_LOCK))
     for directory in assets:
         binary = directory / "xray"
         if directory.is_symlink() or binary.is_symlink() or not binary.is_file():
@@ -312,7 +317,15 @@ def install_macos(bundle, root=ROOT, *, verified_product=False):
     base = read(root, MAC_OUTPUT)
     if not verified_product and render("macos", root) != base:
         raise ValueError("Stale generated macOS notices at the product revision")
-    contents = base + ("\n" + render_access_runtime("macos", root)).encode("utf-8") if has_xray else base
+    contents = base
+    if has_xray:
+        runtime_root = root
+        inventory = root / ACCESS / "go-runtime.json"
+        if verified_product and not inventory.exists() and not inventory.is_symlink():
+            if read(root, MAC_CORE_LOCK) != read(ROOT, MAC_CORE_LOCK):
+                raise ValueError("Bundled macOS Xray has no matching license and source record")
+            runtime_root = ROOT
+        contents += ("\n" + render_access_runtime("macos", runtime_root)).encode("utf-8")
     directory.mkdir(parents=True, exist_ok=True)
     output.write_bytes(contents)
     source_output.write_bytes(read(root, "apps/browser/overlay/third_party/aegis_libtorrent/UPSTREAM_ROUTE_H.txt"))

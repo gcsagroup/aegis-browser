@@ -91,6 +91,54 @@ def valid_evidence(profile='beta', version='1.1.0', build='8'):
 
 
 class CandidateEvidenceTests(unittest.TestCase):
+    def test_historical_ipa_uses_the_producer_verifier_without_requiring_embedded_core(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            fixtures = (
+                'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared/vendor/NOTICE.txt',
+                'apps/browser/overlay/chrome/browser/resources/aegis_agent/local_ai/bergamot/LICENSE',
+                'apps/ios/BrowserKit/Resources/FILTER-LICENSE.txt',
+                'apps/ios/AegisPolicyKit/Resources/public_suffix_list.dat',
+                'apps/ios/AegisApp/ThirdPartyNotices.txt',
+                'apps/ios/Aegis.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+                'scripts/licenses/third_party_notices.py',
+                'scripts/release/safari_manifest.py',
+                'scripts/release/verify-ipa.py',
+            )
+            for name in fixtures:
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('# fixture\n')
+            check = subprocess.check_output
+            run_git = subprocess.run
+
+            def git(*args):
+                return check(['git', '-C', repo, *args], text=True).strip()
+
+            git('init', '--quiet')
+            git('add', '.')
+            git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'pre-core producer')
+            producer, tree = git('rev-parse', 'HEAD', 'HEAD^{tree}').splitlines()
+            invoked = []
+
+            def run(command, **kwargs):
+                if command[:2] == ['git', 'fetch']:
+                    self.assertEqual(command[-1], producer)
+                    return None
+                if command[0] == 'git':
+                    return run_git(command, cwd=repo, **kwargs)
+                archive_root = Path(command[1]).parents[2]
+                self.assertTrue(all((archive_root / name).is_file() for name in fixtures))
+                self.assertFalse((archive_root / 'apps/ios/EmbeddedCore').exists())
+                invoked.append(command[-3:])
+                return run_git(command, **kwargs)
+
+            with (patch.object(release.subprocess, 'run', side_effect=run),
+                  patch.object(release.subprocess, 'check_output', side_effect=lambda command, **_: git(*command[1:]))):
+                release._verify_packaged_ipa(repo / 'fixture.ipa', '1.0.3', '20', 'release', producer, tree, SHA)
+            self.assertEqual(invoked, [['1.0.3', '20', 'release']])
+
     def test_repository_root_has_no_trailing_slash(self):
         result = subprocess.CompletedProcess([], 0, '{}', '')
         with patch.object(release.subprocess, 'run', return_value=result) as command:

@@ -48,11 +48,15 @@ class NoticePackageTests(unittest.TestCase):
         expected = {
             "github.com/apernet/quic-go ": [b"Ross Oreto"],
             "github.com/juju/ratelimit ": [
-                notices.read(notices.ROOT, notices.GPLV3).rstrip(),
+                notices.read(notices.ROOT, "scripts/licenses/geosite/xtls-gpl-3.0.txt").rstrip(),
                 b"GNU LESSER GENERAL PUBLIC LICENSE",
             ],
-            "github.com/refraction-networking/utls ": [b"Psiphon Inc."],
+            "github.com/klauspost/compress ": [b"Yann Collet", b"Finite State Entropy (BSD terms)"],
+            "github.com/refraction-networking/utls ": [
+                b"Psiphon Inc.", b"Copyright 2024 The quic-go Authors", b"quic-go (MIT terms)",
+            ],
             "golang.zx2c4.com/wireguard ": [b"WireGuard LLC"],
+            "google.golang.org/protobuf ": [b"Copyright 2008 Google Inc.", b"Redistributions in binary form"],
             "Go ": [b"Sun Microsystems"],
         }
         delimiter = "\n" + "=" * 72 + "\n"
@@ -373,9 +377,34 @@ print("Validated \(document.notices.count) notice sections and \(data.count) ori
             # Exercise the complete package path with a small fixture executable.
             with patch.object(notices, "read", side_effect=read_fixture):
                 notices.install_macos(app)
-            bundled = (resources / "AegisThirdPartyNotices.txt").read_text()
-            self.assertIn("Patch, source lock and build instructions:", bundled)
-            self.assertIn("Copyright (c) 2018 The Go Authors.", bundled)
+            bundled = (resources / "AegisThirdPartyNotices.txt").read_bytes()
+            self.assertIn(b"Patch, source lock and build instructions:", bundled)
+            self.assertIn(b"Copyright (c) 2018 The Go Authors.", bundled)
+
+            product = Path(temp) / "older-product"
+            product.mkdir()
+            route_path = "apps/browser/overlay/third_party/aegis_libtorrent/UPSTREAM_ROUTE_H.txt"
+
+            def read_older_product(root, path):
+                if root == product and path in (notices.MAC_OUTPUT, route_path):
+                    return b"older product material\n"
+                return read_fixture(root, path)
+
+            with patch.object(notices, "read", side_effect=read_older_product):
+                notices.install_macos(app, product, verified_product=True)
+            supplemental = bundled[len(real_read(notices.ROOT, notices.MAC_OUTPUT)):]
+            self.assertEqual((resources / "AegisThirdPartyNotices.txt").read_bytes(),
+                             b"older product material\n" + supplemental)
+            self.assertEqual((resources / "AegisLibtorrentRouteSource.txt").read_bytes(), b"older product material\n")
+
+            def read_different_lock(root, path):
+                if root == product and path == lock_path:
+                    return fixture_lock + b"\n"
+                return read_older_product(root, path)
+
+            with patch.object(notices, "read", side_effect=read_different_lock):
+                with self.assertRaisesRegex(ValueError, "no matching license and source record"):
+                    notices.install_macos(app, product, verified_product=True)
 
 
 if __name__ == "__main__":

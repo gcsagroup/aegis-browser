@@ -228,6 +228,24 @@
           "upstreamFile": "zstd/internal/xxhash/LICENSE.txt",
           "file": "github.com-klauspost-compress-zstd-internal-xxhash-LICENSE.txt",
           "sha256": "f566a9f97bacdaf00d9f21dd991e81dc11201c4e016c86b470799429a1c9a79c"
+        },
+        {
+          "upstreamFile": "fse/bitreader.go",
+          "file": "github.com-klauspost-compress-fse-bitreader.go.txt",
+          "sha256": "f1f605fac83db7cae968994f04b08b909457ee11724d260bb8e59d69c4af27cd",
+          "lines": [
+            1,
+            4
+          ]
+        },
+        {
+          "upstreamFile": "huff0/bitreader.go",
+          "file": "github.com-klauspost-compress-huff0-bitreader.go.txt",
+          "sha256": "f1f605fac83db7cae968994f04b08b909457ee11724d260bb8e59d69c4af27cd",
+          "lines": [
+            1,
+            4
+          ]
         }
       ]
     },
@@ -442,6 +460,24 @@
           "lines": [
             1,
             7
+          ]
+        },
+        {
+          "upstreamFile": "internal/quicvarint/varint.go",
+          "file": "github.com-refraction-networking-utls-internal-quicvarint-varint.go.txt",
+          "sha256": "86f46694c3a0d7e1cf663eba35548c531a2f85b1e7000b1145986dea5fb5a96c",
+          "lines": [
+            1,
+            4
+          ]
+        },
+        {
+          "upstreamFile": "internal/quicvarint/protocol/protocol.go",
+          "file": "github.com-refraction-networking-utls-internal-quicvarint-protocol-protocol.go.txt",
+          "sha256": "86f46694c3a0d7e1cf663eba35548c531a2f85b1e7000b1145986dea5fb5a96c",
+          "lines": [
+            1,
+            4
           ]
         }
       ]
@@ -762,6 +798,15 @@
           "upstreamFile": "PATENTS",
           "file": "golang.org-x-crypto-PATENTS.txt",
           "sha256": "96f408bfae65bf137fc2525d3ecb030271c50c1e90799f87abf8846d8dd505cc"
+        },
+        {
+          "upstreamFile": "types/known/anypb/any.pb.go",
+          "file": "google.golang.org-protobuf-types-known-anypb-any.pb.go.txt",
+          "sha256": "454f5123a5ce0c5c35f21d687200544d44dd0c782fadb8e290ca35cd136b45ba",
+          "lines": [
+            1,
+            28
+          ]
         }
       ]
     },
