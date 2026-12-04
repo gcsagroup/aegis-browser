@@ -1,0 +1,101 @@
+name: iOS GeoSite Refresh Upstream
+
+on:
+  schedule:
+    - cron: '30 0 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ios-geosite-refresh-upstream
+  cancel-in-progress: false
+
+jobs:
+  cutover:
+    if: ${{ github.repository == 'gcsagroup/aegis-browser' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      ready: ${{ steps.cutover.outputs.ready }}
+    steps:
+      - name: Wait for manual cutover before weekly refresh
+        id: cutover
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            legacy_state=$(curl --disable --fail --silent --show-error --max-time 20 \
+              'https://api.github.com/repos/quinn521/aegis-browser/actions/workflows/ios-geosite-refresh.yml' |
+              jq -er 'select(.path == ".github/workflows/ios-geosite-refresh.yml") | .state | strings') || {
+              echo "::error::Could not verify the fork weekly GeoSite workflow state."
+              exit 1
+            }
+            case "$legacy_state" in
+              disabled_manually) ;;
+              active|disabled_inactivity|disabled_fork)
+                echo "::notice::Scheduled refresh is paused until an operator disables the fork weekly workflow after manual PR validation."
+                exit 0
+                ;;
+              *)
+                echo "::error::Unexpected fork weekly GeoSite workflow state: $legacy_state"
+                exit 1
+                ;;
+            esac
+          elif [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
+            echo "::error::Unsupported GeoSite refresh event: $GITHUB_EVENT_NAME"
+            exit 1
+          fi
+          printf 'ready=true\n' >> "$GITHUB_OUTPUT"
+
+  refresh:
+    needs: cutover
+    if: ${{ needs.cutover.outputs.ready == 'true' }}
+    permissions:
+      contents: read
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Refresh and verify GeoSite
+        id: refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B scripts/release/ios-refresh-geosite.py
+          if git diff --quiet; then
+            exit 0
+          fi
+          git diff --check
+          # This suite runs Swift bundle admission on macOS.
+          python3 -B -m unittest scripts/release/test_ios_geosite_release.py
+          python3 -B scripts/licenses/third_party_notices.py check
+          tag=$(jq -er .tag_name apps/ios/AegisApp/GeoSite/geosite-release.json)
+          [[ "$tag" =~ ^[0-9]{14}$ ]]
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Plan publication and verify any existing fork branch
+        id: publication
+        if: ${{ steps.refresh.outputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.refresh.outputs.tag }}
+        run: bash scripts/release/ios-geosite-publish.sh prepare
+      - name: Push the verified version branch to the fork
+        if: ${{ steps.publication.outputs.push == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.AEGIS_GEOSITE_FORK_TOKEN }}
+          TAG: ${{ steps.refresh.outputs.tag }}
+          CANDIDATE: ${{ steps.publication.outputs.head }}
+        run: bash scripts/release/ios-geosite-publish.sh push
+      - name: Open the pull request or publish a maintainer handoff
+        if: ${{ steps.publication.outputs.open == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.AEGIS_GEOSITE_PR_TOKEN }}
+          TAG: ${{ steps.refresh.outputs.tag }}
+          CANDIDATE: ${{ steps.publication.outputs.head }}
+          FORK_ID: ${{ steps.publication.outputs.fork_id }}
+        run: bash scripts/release/ios-geosite-publish.sh open
