@@ -16,6 +16,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'licenses'))
+from third_party_notices import install_macos
+
 VERSION = re.compile(r'(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){1,3}')
 SIGNING_MODES = frozenset({'ad-hoc', 'developer-id'})
 ALLOWED_REPOSITORIES = frozenset({'quinn521/aegis-browser', 'gcsagroup/aegis-browser'})
@@ -240,6 +243,10 @@ def _run(command):
     return result
 
 
+def product_checkout(environment):
+    return Path(environment.get('MACOS_PRODUCT_CHECKOUT') or Path(__file__).resolve().parents[2]).resolve()
+
+
 def verify_app_identity(app, environment):
     out = app.parent
     manifest = out / '.aegis' / 'build-manifest.json'
@@ -249,8 +256,7 @@ def verify_app_identity(app, environment):
     require(re.fullmatch(r'[0-9a-f]{40}', expected) is not None, 'Expected app source identity SHA required')
     # The verifier's own checkout is part of the build identity. An explicit
     # existing product checkout is needed when it differs from the wrapper.
-    product_root = Path(environment.get('MACOS_PRODUCT_CHECKOUT') or
-                        Path(__file__).resolve().parents[2]).resolve()
+    product_root = product_checkout(environment)
     verifier = product_root / 'apps/browser/scripts/write-build-identity.mjs'
     require(verifier.is_file() and not verifier.is_symlink(),
             'Product checkout build identity verifier required')
@@ -354,8 +360,9 @@ def package_locked(environment, runner, plan):
         _run(['/bin/cp', '-cRpP', str(app), str(staged_app)])
     else:
         shutil.copytree(app, staged_app, symlinks=True)
-    # Recheck source after copying so a concurrent modification cannot silently
-    # turn an admitted identity into a different package input.
+    install_macos(staged_app, product_checkout(environment), verified_product=True)
+    # Recheck after staging so the app and its notices come from the verified
+    # product revision even when the packaging checkout is separate.
     require(verify_app_identity(app, environment) == identity,
             'App build identity changed while staging')
     (stage / 'Applications').symlink_to('/Applications')
@@ -403,7 +410,7 @@ def main(argv):
             package(os.environ)
             return 0
         raise DeliveryError('Expected plan or package')
-    except DeliveryError as error:
+    except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 1
 
