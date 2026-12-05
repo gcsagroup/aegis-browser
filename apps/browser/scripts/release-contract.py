@@ -44,6 +44,20 @@ def load(browser, enforce_history=False):
                 raise ValueError('功能测试过滤器无效：' + name)
         if any(not filters for filters in selections.values()):
             raise ValueError('功能测试选择不能为空：' + name)
+        targets = feature.get('nativeTargets', [])
+        if (not isinstance(targets, list) or
+                not all(isinstance(t, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', t) for t in targets)
+                or len(set(targets)) != len(targets)):
+            raise ValueError('原生构建目标无效：' + name)
+        scripts = feature.get('regressionScripts', [])
+        if not isinstance(scripts, list):
+            raise ValueError('功能回归脚本清单无效：' + name)
+        for relative in scripts:
+            if not isinstance(relative, str) or not relative or Path(relative).is_absolute():
+                raise ValueError('功能回归脚本路径无效：' + name)
+            script = (Path(browser) / relative).resolve()
+            if not script.is_relative_to(Path(browser).resolve()) or not script.is_file():
+                raise ValueError('缺少产品目录内的功能回归脚本：' + name)
     header = Path(browser) / 'overlay/chrome/common/aegis/features.h'
     declared = set(re.findall(r'BASE_DECLARE_FEATURE\((\w+)\)', header.read_text()))
     if not declared or not declared <= ids:
@@ -94,9 +108,10 @@ def validate_features(receipt, contract, contract_hash, platform, evidence_root)
 VERSION_HEADER = Path('chrome/browser/ui/webui/help/aegis_github_update.h')
 
 
-def android_version_header(browser):
+def android_version_header(browser, patches=None):
     """仅重放真正编入 Android 的版本头，以支持平台独立递增。"""
-    patches = browser / 'patches-android'
+    if patches is None:
+        patches = browser / 'patches-android'
     names = [name.strip() for name in (patches / 'series').read_text().splitlines()
              if name.strip() and not name.lstrip().startswith('#')]
     if not names or not all(re.fullmatch(r'[0-9]{4,}-[\w.-]+\.patch', name) for name in names):
@@ -133,6 +148,19 @@ def read_version(text):
     return '.'.join(match.groups()), number, label
 
 
+def android_install_version(browser, header):
+    version, number, label = read_version(header)
+    args = (browser / 'args/aegis-android.gn').read_text()
+    codes = re.findall(r'^android_override_version_code = "([0-9]+)"$', args, re.M)
+    names = re.findall(r'^android_override_version_name = "([^"\n]+)"$', args, re.M)
+    code = int(codes[0]) if len(codes) == 1 else 0
+    if not 1 <= code <= 2100000000:
+        raise ValueError('Android版本号超出发行范围，需保持升级连续性的版本迁移')
+    if code % 10000 != number or names != [label] or str(code) != codes[0]:
+        raise ValueError('产品版本与对应平台的打包元数据不一致')
+    return version, number, label, code
+
+
 def validate_version(src, browser, previous=0, enforce_history=False, platform='desktop'):
     """按目标平台验证源码、安装元数据及连续构建号。"""
     browser = Path(browser)
@@ -142,15 +170,9 @@ def validate_version(src, browser, previous=0, enforce_history=False, platform='
     if (Path(src) / VERSION_HEADER).read_text() != expected:
         raise ValueError('源码与对应平台的版本头不一致')
     desktop_version, desktop_number, _ = read_version(desktop)
-    android_version, android_number, android_label = read_version(android)
+    android_version, android_number, android_label, code = android_install_version(browser, android)
     package = (browser / 'scripts/package.sh').read_text()
-    args = (browser / 'args/aegis-android.gn').read_text()
-    code_match = re.search(r'^android_override_version_code = "(\d+)"$', args, re.M)
-    code = int(code_match[1]) if code_match else 0
-    if not 1 <= code <= 2100000000:
-        raise ValueError('Android版本号超出发行范围，需保持升级连续性的版本迁移')
-    if (code % 10000 != android_number or f'android_override_version_name = "{android_label}"' not in args
-            or '${AEGIS_PACKAGE_VERSION:-' + desktop_version + '}' not in package):
+    if '${AEGIS_PACKAGE_VERSION:-' + desktop_version + '}' not in package:
         raise ValueError('产品版本与对应平台的打包元数据不一致')
     if enforce_history:
         validate_android_history(browser, code, android_label)

@@ -295,9 +295,10 @@ def original_source(version, head):
     return source
 
 
-def reusable_artifact(source):
+def reusable_artifact(source, required=True):
     # 只复用同次 attempt 中通过原生测试和最终 DMG 启动验收的官方归档。
     result = api(f'actions/workflows/macos-stable.yml/runs?branch=main&head_sha={source}&per_page=100')
+    seen_archive = False
     for run in sorted(result['workflow_runs'], key=lambda row: row['id']):
         if (run.get('head_sha') != source or run.get('head_branch') != 'main' or
                 run.get('path') != '.github/workflows/macos-stable.yml' or
@@ -306,8 +307,16 @@ def reusable_artifact(source):
             continue
         run_id = run['id']
         rows = api(f'actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
+        if not required and run.get('status') == 'completed' and not seen_archive:
+            # 归档过期删除后，成功的验收作业仍能证明该提交已经完成编译。
+            past_jobs = api(f'actions/runs/{run_id}/jobs?filter=all&per_page=100')['jobs']
+            seen_archive = any(j.get('name') == 'acceptance' and j.get('head_sha') == source
+                               and j.get('conclusion') == 'success' and j.get('labels') == ['macos-15']
+                               for j in past_jobs)
         for artifact in rows:
             name = re.fullmatch(f'macos-validated-stable-{run_id}-([1-9][0-9]*)', artifact.get('name', ''))
+            if name:
+                seen_archive = True
             if not name or artifact.get('expired') is not False or not re.fullmatch(r'sha256:[a-f0-9]{64}', artifact.get('digest') or ''):
                 continue
             attempt = int(name[1])
@@ -322,29 +331,33 @@ def reusable_artifact(source):
                     created, start, end = [datetime.fromisoformat(value.replace('Z', '+00:00')) for value in recorded]
                     if start <= created <= end:
                         return run_id, artifact['id']
-    raise ValueError('已分配此版本但缺少可核实的原始验收资产，请重跑原工作流的失败作业')
+    if required or seen_archive:
+        raise ValueError('已分配此版本但缺少可核实的原始验收资产，请重跑原工作流的失败作业')
+    return None
 
 
-def plan_release(version, head):
+def plan_release(version, head, stage_only=False):
     source = original_source(version, head)
     tag = 'v' + version
     release = tagged_release(tag)
     ref = check_ref(tag, source)
     if release:
         require(ref, '已有发行缺少源码标签')
+    if release and not stage_only:
         files = release_files(release, version, source)
         if not release['draft']:
             inventory(release, files, True)
             return {'mode': 'recover', 'source': source}
-    if ref:
-        run_id, artifact_id = reusable_artifact(source)
+    archive = reusable_artifact(source, required=bool(ref or release))
+    if archive:
+        run_id, artifact_id = archive
         return {'mode': 'reuse', 'source': source, 'signed_run': run_id, 'signed_artifact': artifact_id}
     return {'mode': 'build', 'source': source}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['plan', 'publish', 'recover'])
+    parser.add_argument('operation', choices=['plan', 'plan-stage', 'publish', 'recover'])
     parser.add_argument('--version', required=True)
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--expected-source')
@@ -356,11 +369,14 @@ def main():
             os.environ.get('GITHUB_REF') == 'refs/heads/main' and os.environ.get('GITHUB_REF_PROTECTED') == 'true',
             '稳定发布只允许受保护的上游 main')
     guard_versions(version)
-    if args.operation == 'plan':
-        values = plan_release(version, sha)
+    if args.operation in ('plan', 'plan-stage'):
+        values = plan_release(version, sha, stage_only=args.operation == 'plan-stage')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
             for key, value in values.items():
                 stream.write(f'{key}={value}\n')
+        if args.operation == 'plan-stage' and 'signed_artifact' in values and os.environ.get('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                summary.write(f"已验收的 macOS 归档来自运行 {values['signed_run']}，资产编号 {values['signed_artifact']}。\n")
         return
     sha = original_source(version, sha)
     require(sha == args.expected_source, '计划后源码标签身份发生变化')

@@ -88,8 +88,10 @@ def announcements(feed):
     for entry in feed.get("feed", {}).get("entry", []):
         title = entry["title"]["$t"]
         labels = [x["term"] for x in entry.get("category", [])]
-        text = html.unescape(re.sub(r"<[^>]+>", " ", entry["content"]["$t"]))
+        content = entry["content"]["$t"]
+        text = html.unescape(re.sub(r"<[^>]+>", " ", content))
         text = re.sub(r"\s+", " ", text).strip()
+        security_reference = None
         if "Early Stable Updates" in labels or re.search(
                 r"early stable|small percentage", text[:1200], re.I):
             continue
@@ -98,7 +100,13 @@ def announcements(feed):
         elif title == "Chrome for Android Update" and "Stable updates" in labels:
             platforms = ["Android"]
             # Android 公告随后会引用桌面版 .36/.37，不能把 .37 当作 Android 发布。
-            text = text.split("Android releases contain")[0]
+            reference = re.search(
+                r"""Android releases contain the same security fixes[^.]*?<a\s[^>]*?href=["']"""
+                r"""(https://chromereleases\.googleblog\.com/\d{4}/\d{2}/stable-channel-update-for-desktop[^/"']*\.html)["']""",
+                content, re.I | re.S)
+            if reference:
+                security_reference = reference[1]
+            text = re.split(r"\bAndroid releases contain\b", text, maxsplit=1, flags=re.I)[0]
         else:
             continue
         # 只从公告开头提取发布版本，避免把漏洞说明中的旧版本当候选。
@@ -107,11 +115,18 @@ def announcements(feed):
         for sentence in re.split(r"(?<=[.!])\s+", text):
             if re.search(r"exploit.*(?:in the wild|wild)", sentence, re.I):
                 exploited.update(re.findall(r"CVE-\d{4}-\d+", sentence))
-        result.append({"published": entry["published"]["$t"], "platforms": platforms,
-                       "url": next(x["href"] for x in entry["link"] if x["rel"] == "alternate"),
-                       "versions": sorted(release_versions, key=version_key),
-                       "exploited": sorted(exploited),
-                       "cves": sorted(set(re.findall(r"CVE-\d{4}-\d+", text)))})
+        post = {"published": entry["published"]["$t"], "platforms": platforms,
+                "url": next(x["href"] for x in entry["link"] if x["rel"] == "alternate"),
+                "versions": sorted(release_versions, key=version_key),
+                "exploited": sorted(exploited),
+                "cves": sorted(set(re.findall(r"CVE-\d{4}-\d+", text)))}
+        if re.search(r"security (?:changes|fixes|details) will be (?:updated|published|provided)", text, re.I):
+            post["disclosurePending"] = True
+        if re.search(r"this (?:release|update) (?:does not include any|includes no|contains no) security fixes", text, re.I):
+            post["noSecurityFixes"] = True
+        if security_reference:
+            post["securityReference"] = security_reference
+        result.append(post)
     if not result:
         raise ValueError("公告源没有可识别的正式 Stable，禁止报告为无更新")
     return result
@@ -176,7 +191,7 @@ def local_identity(root):
 
 def notice(report, state, now):
     signature = digest({k: report.get(k, []) for k in (
-        "errors", "local", "candidates", "unresolvedExploited", "securityUpdates")})
+        "errors", "local", "candidates", "unresolvedExploited", "securityUpdates", "pendingSecurityDisclosures")})
     changed = signature != state.get("observedSignature")
     last = state.get("lastNormalNotice", 0)
     urgent = bool(report["errors"] or report["unresolvedExploited"])
@@ -255,6 +270,8 @@ def collect_candidates(report, payloads, posts):
             report["sources"][platform + "Tag"] = evidence
         except Exception as exc:
             report["errors"].append({"source": platform, "message": str(exc)})
+    for version, (tag, _) in tag_cache.items():
+        payloads["tag:" + version] = tag
 
 
 def reconcile_security_state(report, out, posts):
@@ -268,6 +285,32 @@ def reconcile_security_state(report, out, posts):
     baseline = min((v for v in local_versions if v), key=version_key, default=None)
     previous_path = out / "latest.json"
     previous = json.loads(previous_path.read_text()) if previous_path.exists() else {}
+    # 公告缺页、仍待披露或移出回查窗口时，保留上次明确的待披露记录。
+    pending = {p["url"]: p for p in previous.get("pendingSecurityDisclosures", [])}
+    desktop_posts = {p["url"]: p for p in posts if "Mac" in p["platforms"]}
+    for post in posts:
+        if post.get("disclosurePending"):
+            pending[post["url"]] = post
+        elif post["cves"] or post.get("noSecurityFixes"):
+            pending.pop(post["url"], None)
+    report["pendingSecurityDisclosures"] = [pending[url] for url in sorted(pending)]
+    for platform, candidate in report["candidates"].items():
+        post = next((p for p in posts if platform in p["platforms"] and candidate["version"] in p["versions"]), None)
+        if not post:
+            continue
+        reference = post.get("securityReference", post["url"])
+        source = desktop_posts.get(reference, {}) if "securityReference" in post else post
+        # 引用公告中的 CVE 只代表上游披露。Android 的实际影响仍须按平台验收。
+        reported_cves = sorted(set(post["cves"]).union(source.get("cves", [])))
+        reported_exploited = sorted(set(post["exploited"]).union(source.get("exploited", [])))
+        disclosure = "published" if reported_cves or source.get("noSecurityFixes") else "unspecified"
+        if reference in pending:
+            disclosure = "pending"
+        candidate["advisory"] = {
+            "url": post["url"], "published": post["published"], "securitySource": reference,
+            "disclosure": disclosure, "reportedCves": reported_cves or None,
+            "reportedExploited": reported_exploited or None,
+        }
     identity_complete = baseline is not None and not unknown_artifacts
     if baseline:
         # 版本落后只说明需核验，不能当作精确受影响判定或回补证明。
@@ -297,6 +340,13 @@ def persist_report(report, out, payloads, now):
     state = json.loads(state_path.read_text()) if state_path.exists() else {}
     report["notification"], state = notice(report, state, now.timestamp())
     report["status"] = "incomplete" if report["errors"] else "checked"
+    # 版本和通知未变化时，官方版本历史的原文仍可能更新。先保存本轮引用的内容。
+    evidence = out / "sources"
+    evidence.mkdir(exist_ok=True)
+    for payload in payloads.values():
+        path = evidence / (digest(payload) + ".json")
+        if not path.exists():
+            atomic_json(path, payload)
     atomic_json(out / "latest.json", report)
     if not report["errors"]:
         atomic_json(out / "last-success.json", report)
@@ -304,12 +354,6 @@ def persist_report(report, out, payloads, now):
         runs = out / "runs"
         runs.mkdir(exist_ok=True)
         atomic_json(runs / (now.strftime("%Y%m%dT%H%M%SZ") + ".json"), report)
-        evidence = out / "sources"
-        evidence.mkdir(exist_ok=True)
-        for payload in payloads.values():
-            path = evidence / (digest(payload) + ".json")
-            if not path.exists():
-                atomic_json(path, payload)
     atomic_json(state_path, state)
 
 

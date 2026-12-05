@@ -482,7 +482,7 @@ index 10190becce3e0dc47512971eb9c03d7cced14b24..31ed95f7cbe32652bbe2869baba00c4b
  <translation id="967427899662692980">Odaberite maksimalnu sigurnost koju nudi Chromium</translation>
  <translation id="983803489796659991">Instalacija nije uspjela jer server za ažuriranje nema podatke o raspršivanju za aplikaciju.</translation>
 diff --git a/chrome/app/resources/chromium_strings_ca.xtb b/chrome/app/resources/chromium_strings_ca.xtb
-index 8ccfe28c02a9f61d1fe0cfee44ae79cc071e1d76..385f9eb0cfcf5bf1e0ab2748e1b326414f487b2a 100644
+index 250ed1a9cb053633e1ea2924298bc5d6509c0a89..7b7a317a98315cb34232ab87ea962eb78e26038f 100644
 --- a/chrome/app/resources/chromium_strings_ca.xtb
 +++ b/chrome/app/resources/chromium_strings_ca.xtb
 @@ -260,7 +260,6 @@
@@ -507,7 +507,7 @@ index 8ccfe28c02a9f61d1fe0cfee44ae79cc071e1d76..385f9eb0cfcf5bf1e0ab2748e1b32641
  <translation id="4135244987012252068">Personalitza Chrome per renovar l'aspecte del navegador</translation>
  <translation id="4147856324248078748">&amp;Personalitza Chromium</translation>
  <translation id="4148957013307229264">S'està instal·lant...</translation>
-@@ -534,7 +535,6 @@ Si aquesta pàgina no funciona de la manera prevista, prova de permetre l'optimi
+@@ -534,7 +535,6 @@
  <translation id="6347002662287820329">Accedeix fàcilment a les funcions que coneixes, que tant t'agraden i en què confies establint Chromium com a navegador predeterminat.</translation>
  <translation id="6347933965114150440">Drecera de Chromium</translation>
  <translation id="6366160072964553914">Chromium ha bloquejat aquesta baixada perquè el fitxer no se sol baixar i pot ser perillós</translation>
@@ -515,7 +515,7 @@ index 8ccfe28c02a9f61d1fe0cfee44ae79cc071e1d76..385f9eb0cfcf5bf1e0ab2748e1b32641
  <translation id="6375219077595103062">Afegeix una drecera al gestor de contrasenyes</translation>
  <translation id="6388799252195623474">ajuda'm amb això</translation>
  <translation id="6390800440335263989">Per continuar, inicia la sessió a Chromium com a <ph name="EMAIL" />. D'aquesta manera, podem garantir que s'apliquen les polítiques de la teva organització.</translation>
-@@ -552,7 +552,6 @@ Si aquesta pàgina no funciona de la manera prevista, prova de permetre l'optimi
+@@ -552,7 +552,6 @@
  <translation id="6466344609055215035">Suprimeix el compte de Chromium</translation>
  <translation id="6475912303565314141">També controla la pàgina que es mostra quan inicieu Chromium.</translation>
  <translation id="648319183876919572">La Navegació segura millorada és més eficaç a l'hora de protegir-te de baixades i llocs web perillosos</translation>
@@ -523,10 +523,10 @@ index 8ccfe28c02a9f61d1fe0cfee44ae79cc071e1d76..385f9eb0cfcf5bf1e0ab2748e1b32641
  <translation id="651535675648445253">Dreceres obertes a Chromium</translation>
  <translation id="6539122709674868420">La teva organització tanca Chromium quan no s'utilitza durant <ph name="TIMEOUT_DURATION" />. Les dades de navegació s'han suprimit. Això pot incloure l'historial, les dades d'Emplenament automàtic i les baixades.</translation>
  <translation id="6542839706527980775">Cada perfil conserva la seva pròpia informació de Chromium, com ara les adreces d'interès, l'historial, les contrasenyes i més</translation>
-@@ -874,6 +873,7 @@ Chromium no pot recuperar la configuració.</translation>
+@@ -874,6 +873,7 @@
  <translation id="93478295209880648">Pot ser que Chromium no funcioni correctament perquè ja no és compatible amb Windows XP ni Windows Vista</translation>
  <translation id="945098430667185067">Mentre et desplaces, obtén les millors funcions de seguretat de Google amb Chromium.</translation>
- <translation id="945522503751344254">Envia suggeriments</translation>
+ <translation id="945522503751344254">Envia comentaris</translation>
 +<translation id="960480544600290593">Desinstal·la <ph name="PRODUCT_NAME" /></translation>
  <translation id="965162752251293939">Qui està utilitzant Chromium?</translation>
  <translation id="967427899662692980">Obtén la seguretat més efectiva de Chromium</translation>
@@ -3882,7 +3882,7 @@ index e6297aa55e5332ce15265acc9136bf3061374aac..8817810f5ac3068970b727b18aac53d7
  <translation id="967427899662692980">Có được chế độ bảo mật mạnh nhất của Chromium</translation>
  <translation id="983803489796659991">Không cài đặt được do máy chủ cập nhật không có dữ liệu băm nào cho ứng dụng.</translation>
 diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
-index a6797b3f8420360acf21d71d2f81a08e7a01c1d1..0b4d9728bfab1b15c7c5efe400d193b9890ee8a8 100644
+index 6b67cf2699780412415ac77c5fffce94b4f01218..3634ae0f3fb513369a5633f44835b8cda78948a4 100644
 --- a/chrome/app/resources/chromium_strings_zh-CN.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
 @@ -259,7 +259,6 @@
@@ -3908,7 +3908,7 @@ index a6797b3f8420360acf21d71d2f81a08e7a01c1d1..0b4d9728bfab1b15c7c5efe400d193b9
  <translation id="4147856324248078748">自定义 Chromium(&amp;U)</translation>
  <translation id="4148957013307229264">正在安装...</translation>
 @@ -534,7 +535,6 @@
- <translation id="6347002662287820329">将 Chromium 设为默认浏览器，即可轻松使用您熟悉、喜爱和信任的功能。</translation>
+ <translation id="6347002662287820329">将 Chromium 设为默认浏览器，轻松使用您熟悉、喜爱且信赖的功能。</translation>
  <translation id="6347933965114150440">Chromium 快捷方式</translation>
  <translation id="6366160072964553914">Chromium 阻止了此项下载操作，因为这不是常下载的文件，可能具有危险性</translation>
 -<translation id="6373523479360886564">确定要卸载 Chromium 吗？</translation>
@@ -3923,7 +3923,7 @@ index a6797b3f8420360acf21d71d2f81a08e7a01c1d1..0b4d9728bfab1b15c7c5efe400d193b9
  <translation id="651535675648445253">在 Chromium 中打开快捷方式</translation>
  <translation id="6539122709674868420">贵组织会在 Chromium 闲置 <ph name="TIMEOUT_DURATION" />后将其关闭。浏览数据已被删除，其中可能包括历史记录、自动填充和下载内容。</translation>
  <translation id="6542839706527980775">每份个人资料均包含自己的 Chromium 信息，例如书签、历史记录、密码等等</translation>
-@@ -874,6 +873,7 @@ Chromium 无法恢复您的设置。</translation>
+@@ -874,6 +873,7 @@
  <translation id="93478295209880648">Chromium 可能无法正常运行，因为它不再支持 Windows XP 和 Windows Vista</translation>
  <translation id="945098430667185067">畅享 Google 顶级安全功能，Chromium 随时随地守护您。</translation>
  <translation id="945522503751344254">发送反馈</translation>

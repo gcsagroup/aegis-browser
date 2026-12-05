@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-11-27",
+  "updated": "2026-12-03",
   "platforms": [
     "macOS",
     "Windows",
@@ -1545,6 +1545,138 @@
           },
           "source": [
             "apps/ios/AegisApp/Info.plist"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "macos-sparkle-update",
+      "name": {
+        "zh-CN": "Mac 手动升级与 Sparkle 更新",
+        "en": "Mac manual and Sparkle updates",
+        "zh-TW": "Mac 手動升級與 Sparkle 更新"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "旧客户端保留手动升级入口，Sparkle 客户端可下载并经用户确认安装。正式签名包的升级回读待验。",
+            "en": "Legacy clients retain manual updates. Sparkle clients can download an update and ask for installation. Upgrading to a signed release still needs verification.",
+            "zh-TW": "舊版用戶端保留手動升級入口，Sparkle 用戶端可下載更新並請使用者確認安裝。正式簽署套件的升級結果待驗。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/mac/aegis_update/sparkle_updater.mm",
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "Windows 使用桌面 GitHub 更新入口。Sparkle 属于 Mac 发行链路。",
+            "en": "Windows uses the desktop GitHub updater. Sparkle serves the Mac release channel.",
+            "zh-TW": "Windows 使用桌面 GitHub 更新入口。Sparkle 用於 Mac 發行管道。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/ui/webui/help/aegis_github_update.cc",
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "Android 通过本平台的应用包和分发流程交付更新。",
+            "en": "Android delivers updates through its own package and distribution flow.",
+            "zh-TW": "Android 透過本平台的應用程式套件及分發流程交付更新。"
+          },
+          "source": [
+            "scripts/release/android-delivery.py",
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "iOS 安装和更新遵循系统分发流程。",
+            "en": "iOS installation and updates follow the system distribution flow.",
+            "zh-TW": "iOS 安裝和更新遵循系統分發流程。"
+          },
+          "source": [
+            "apps/ios/AegisApp/Info.plist",
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "aegis-link-desktop-sync",
+      "name": {
+        "zh-CN": "Aegis Link 桌面账号与资料同步",
+        "en": "Aegis Link desktop accounts and profile sync",
+        "zh-TW": "Aegis Link 桌面帳號與設定檔同步"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "桌面账号页实现登录及加密书签同步。正式包的双资料同步与旧资料迁移待验。",
+            "en": "The desktop account page supports sign-in and encrypted bookmark sync. Sync between profiles and migration of legacy data still need release-package testing.",
+            "zh-TW": "桌面帳號頁實作登入及加密書籤同步。正式套件的跨設定檔同步及舊資料遷移待驗。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_account_handler.cc",
+            "apps/browser/overlay/chrome/browser/resources/aegis/account_sync.js",
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "桌面账号页实现登录及加密书签同步。正式包的双资料同步与旧资料迁移待验。",
+            "en": "The desktop account page supports sign-in and encrypted bookmark sync. Sync between profiles and migration of legacy data still need release-package testing.",
+            "zh-TW": "桌面帳號頁實作登入及加密書籤同步。正式套件的跨設定檔同步及舊資料遷移待驗。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis/link_account_handler.cc",
+            "apps/browser/overlay/chrome/browser/resources/aegis/account_sync.js",
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "当前 Aegis Link 账号与资料同步的发布范围限于 Mac 和 Windows。",
+            "en": "The current Aegis Link account and profile sync release scope covers Mac and Windows.",
+            "zh-TW": "目前 Aegis Link 帳號與設定檔同步的發行範圍涵蓋 Mac 與 Windows。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "当前 Aegis Link 账号与资料同步的发布范围限于 Mac 和 Windows。",
+            "en": "The current Aegis Link account and profile sync release scope covers Mac and Windows.",
+            "zh-TW": "目前 Aegis Link 帳號與設定檔同步的發行範圍涵蓋 Mac 與 Windows。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
           ],
           "validation": "not-run",
           "evidence": []

@@ -161,8 +161,6 @@ if [[ -L "$SRC/out" || -L "$OUT" ]]; then
   printf 'Release output must not be a symlink: %s\n' "$OUT" >&2
   exit 2
 fi
-mkdir -p "$OUT"
-
 avail_kb="$(df -Pk "$SRC" | awk 'NR==2 {print $4}')"
 printf 'Free space on %s: %s KiB\n' "$SRC" "$avail_kb"
 if [[ "${avail_kb:-0}" -lt $((20 * 1024 * 1024)) ]]; then

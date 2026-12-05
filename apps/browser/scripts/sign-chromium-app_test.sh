@@ -75,6 +75,32 @@ run_case() {
     "$app" "$case_root"
 }
 
+# 正式构建的辅助程序和主 App 都必须使用作业私钥，并核对 Developer ID 用途。
+(
+  release_root="$TEST_ROOT/developer-id"
+  app="$(make_app "$release_root")"
+  mkdir -p "$release_root/Chromium Helper Sibling.app"
+  export FAKE_SIGNING_IDENTITY=0123456789012345678901234567890123456789 FAKE_SIGNING_TEAM=R3JK7R29AC
+  export AEGIS_MACOS_PACKAGE_AFTER_BUILD=1 MACOS_SIGNING_MODE=developer-id
+  export AEGIS_MACOS_DEVELOPER_ID='Developer ID Application: GCSA (R3JK7R29AC)'
+  export AEGIS_MACOS_SIGNING_KEYCHAIN="$release_root/job.keychain-db"
+  export FAKE_CODESIGN_MODE=sibling_sign_then_valid FAKE_CODESIGN_LOG="$release_root/calls"
+  export FAKE_CODESIGN_COUNT="$release_root/count" FAKE_SIBLING_SIGNED="$release_root/sibling"
+  touch "$AEGIS_MACOS_SIGNING_KEYCHAIN"
+  if CODESIGN="$FAKE_CODESIGN" bash "$SCRIPT_DIR/sign-chromium-app.sh" "$app" "$release_root"; then
+    echo "缺少正式指纹时签名入口仍然运行" >&2
+    exit 1
+  fi
+  [[ ! -e "$FAKE_CODESIGN_LOG" ]]
+  CODESIGN="$FAKE_CODESIGN" bash "$SCRIPT_DIR/sign-chromium-app.sh" "$app" "$release_root" "$FAKE_SIGNING_IDENTITY"
+  rg -q -- "--force --deep --sign $FAKE_SIGNING_IDENTITY --keychain .+Chromium.app$" "$FAKE_CODESIGN_LOG"
+  if rg -- '--force' "$FAKE_CODESIGN_LOG" | rg -v -- "--keychain $AEGIS_MACOS_SIGNING_KEYCHAIN "; then
+    echo "有签名调用未使用本次作业钥匙串" >&2
+    exit 1
+  fi
+  rg -Fq 'certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$FAKE_CODESIGN_LOG"
+)
+
 run_case already
 if rg -q -- '--force' "$TEST_ROOT/already/calls.log"; then
   echo "strict/deep-valid App was signed again" >&2

@@ -17,6 +17,9 @@
 | 正式 Environment secrets | `AEGIS_MACOS_NOTARY_APPLE_ID`、`AEGIS_MACOS_NOTARY_PASSWORD` | 可用 notarytool 的 Apple ID 和应用专用密码 |
 | 正式 Environment secret | `AEGIS_SPARKLE_PRIVATE_KEY` | 官方 generate_keys 导出的私钥文本。与嵌入应用的公钥配对 |
 | 仓库变量 | `AEGIS_MACOS_STABLE_RELEASE_ENABLED=true` | 配置完成后开启自动发行 |
+| 同一变量的三平台发行模式 | `AEGIS_MACOS_STABLE_RELEASE_ENABLED=stage-only` | 手动调度 `stage`，生成经过签名、公证和隔离启动验收的 Mac 归档，交给三平台发行流程 |
+
+Chromium 上游三平台任务使用 `stage`。首次成功后，从 `acceptance` 作业取回 `macos-validated-stable-<run>-<attempt>` 及其摘要。再次对同一提交调度时，计划会回读原验收作业和归档编号。该操作的产物保存在 GitHub Actions，正式产品 tag、Release、仓库 Latest 和公开 appcast 由三平台发行步骤在全部资产通过验收后处理。
 
 正式 Environment 名为 `aegis-macos-dmg-stable`，部署分支仅允许 `main`。仓库启用主分支保护、必需检查与审查。如果每次签名前设置了 Environment 人工审批，工作流会在该步骤等待。在使用 runner 准入 hook 的主机上，授权受保护上游 `main` 的 `macos-stable.yml / build`。分发证书、公证与 Sparkle 私钥仅提供给临时签名机相应的步骤。
 

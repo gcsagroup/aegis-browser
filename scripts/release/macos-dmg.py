@@ -172,8 +172,11 @@ def signing_entitlements(app, identity, output, enabled):
         yield paths
 
 
-def sign_plan(app, identity, keychain='', notarization_signing=False, entitlements=None):
+def sign_plan(app, identity, keychain='', notarization_signing=False, entitlements=None, fingerprint=None):
     require(identity == '-' or identity.startswith('Developer ID Application:'), 'Refusing an unexpected signing identity')
+    if fingerprint:
+        require(identity != '-' and re.fullmatch(r'[0-9a-fA-F]{40}', fingerprint),
+                '需要已核验的 Developer ID 证书指纹')
     if identity != '-':
         require(keychain and Path(keychain).is_absolute() and Path(keychain).is_file(),
                 'Verified job-local signing keychain is required for Developer ID')
@@ -199,7 +202,7 @@ def sign_plan(app, identity, keychain='', notarization_signing=False, entitlemen
     ordered.append(Path(app))
     commands = []
     for path in ordered:
-        command = ['/usr/bin/codesign', '--force', '--sign', identity]
+        command = ['/usr/bin/codesign', '--force', '--sign', fingerprint or identity]
         if identity != '-':
             command.extend(['--keychain', keychain])
         if notarization_signing:
@@ -212,7 +215,12 @@ def sign_plan(app, identity, keychain='', notarization_signing=False, entitlemen
         else:
             command.append('--timestamp=none')
         commands.append(command + [str(path)])
-    commands.append(['/usr/bin/codesign', '--verify', '--strict', str(app)])
+    verify = ['/usr/bin/codesign', '--verify', '--strict']
+    if fingerprint:
+        verify.extend(['--test-requirement', f'=anchor apple generic and certificate leaf = H"{fingerprint}" '
+                       f'and certificate leaf[subject.CN] = {json.dumps(identity, ensure_ascii=False)} '
+                       'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'])
+    commands.append(verify + [str(app)])
     for command in commands:
         require(NOTARIZE_TOOLS.isdisjoint(Path(part).name for part in command), 'Notarization commands are refused')
         require('--deep' not in command, 'Delivery signing does not use codesign --deep')
@@ -371,9 +379,10 @@ def package_locked(environment, runner, plan):
         f'Version: {plan["version"]}\n'
         f'Signing: {plan["signing_mode"]}\n'
         'Notarization: not performed. Gatekeeper may refuse this disk image.\n')
+    fingerprint = environment.get('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT') if plan['signing_mode'] == 'developer-id' else None
     with signing_entitlements(app, identity, output, plan['notarization_signing']) as entitlements:
         for command in sign_plan(staged_app, plan['identity'], plan['keychain'],
-                                 plan['notarization_signing'], entitlements):
+                                 plan['notarization_signing'], entitlements, fingerprint):
             runner(command)
     dmg = output / plan['dmg_name']
     runner(dmg_plan(stage, dmg))
@@ -393,6 +402,8 @@ def package_locked(environment, runner, plan):
         'arch': plan['arch'],
         'dmg': {'name': plan['dmg_name'], 'sha256': digest},
     }
+    if fingerprint:
+        receipt['signingCertificateSha1'] = fingerprint
     require(re.fullmatch(r'[0-9a-f]{40}', receipt['sourceSha']) is not None, 'Full source SHA required')
     (output / 'macos-delivery-receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
     # Only this invocation's copied app and generated staging files are removed.

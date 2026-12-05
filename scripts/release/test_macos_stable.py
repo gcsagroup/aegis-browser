@@ -245,6 +245,40 @@ class StableChannelTests(unittest.TestCase):
                     self.assertEqual(state.writes, before)
                     self.assertEqual(state.latest['id'], 99)
 
+    def test_stage_plans_build_or_reuses_an_untagged_validated_archive_without_publishing(self):
+        state = Repository()
+        run = {'id': 19, 'head_sha': SOURCE, 'head_branch': 'main', 'path': '.github/workflows/macos-stable.yml',
+               'event': 'workflow_dispatch', 'head_repository': {'full_name': pub.REPO}}
+        archive = {'id': 85, 'name': 'macos-validated-stable-19-1', 'digest': 'sha256:' + 'a' * 64,
+                   'expired': False, 'created_at': '2026-11-30T01:08:00Z'}
+        archives = [archive]
+        runs = []
+        def read(endpoint, method='GET', body=None, optional=False):
+            self.assertEqual(method, 'GET')
+            if endpoint.startswith('actions/workflows/'):
+                return {'workflow_runs': runs}
+            if endpoint.startswith('actions/runs/19/artifacts'):
+                return {'artifacts': archives}
+            if endpoint.startswith(('actions/runs/19/attempts/', 'actions/runs/19/jobs?')):
+                return {'jobs': [{'name': 'acceptance', 'head_sha': SOURCE, 'conclusion': 'success',
+                                  'labels': ['macos-15'], 'started_at': '2026-11-30T01:00:00Z',
+                                  'completed_at': '2026-11-30T01:10:00Z'}]}
+            return state.api(endpoint, method, body, optional)
+        with patch.object(pub, 'api', read), patch.object(pub, 'command', state.command):
+            self.assertEqual(pub.plan_release(VERSION, SOURCE, stage_only=True), {'mode': 'build', 'source': SOURCE})
+            runs.append(run)
+            for stage_only in (True, False):
+                self.assertEqual(pub.plan_release(VERSION, SOURCE, stage_only=stage_only),
+                                 {'mode': 'reuse', 'source': SOURCE, 'signed_run': 19, 'signed_artifact': 85})
+            archive['expired'] = True
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, SOURCE, stage_only=True)
+            archives.clear()
+            run['status'] = 'completed'
+            with self.assertRaisesRegex(ValueError, '缺少可核实'):
+                pub.plan_release(VERSION, SOURCE, stage_only=True)
+        self.assertEqual(state.writes, 0)
+
     def test_retry_finds_only_the_hosted_acceptance_job_and_its_validated_archive(self):
         head = 'b' * 40
         signed_job = {'name': 'acceptance', 'head_sha': SOURCE, 'conclusion': 'success', 'labels': ['macos-15'],

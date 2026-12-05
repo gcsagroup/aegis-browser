@@ -1,5 +1,6 @@
 """验证独立桌面版本可重放，发布协议不随 Android 或内核版本移动。"""
 import importlib.util
+import json
 from pathlib import Path
 import shutil
 import tempfile
@@ -55,6 +56,37 @@ class MacProductTests(unittest.TestCase):
             bump.advance(self.browser)
         self.assertEqual(self.header.read_bytes(), original)
         self.assertEqual(self.series.read_text(), "0604-previous.patch\n")
+
+    def test_joint_version_replays_both_platforms_and_preserves_atomicity(self):
+        from ci.candidate import contract
+        patches = self.browser / "patches-android"
+        patches.mkdir()
+        pin = self.browser / "ci-pins/android.json"
+        pin.parent.mkdir()
+        pin.write_text(json.dumps({"patchDirectory": patches.name}))
+        scratch = self.repo / "android-source"
+        target = scratch / bump.HEADER
+        target.parent.mkdir(parents=True)
+        target.write_text('kProductVersion[] = "7.4.0.350";\n"Ver 7.4 (350)"\n')
+        bump.git(scratch, "init", "-q")
+        bump.git(scratch, "add", ".")
+        bump.git(scratch, "commit", "-qm", "初始 Android 版本")
+        (patches / "0001-version.patch").write_bytes(
+            bump.git(scratch, "format-patch", "--root", "-1", "--stdout", "--full-index", "--no-signature"))
+        (patches / "series").write_text("0001-version.patch\n")
+        self.android.write_text('android_override_version_name = "Ver 7.4 (350)"\n'
+                                'android_override_version_code = "2007000350"\n')
+        desktop_before = self.header.read_bytes()
+        with self.assertRaises(ValueError):
+            bump.advance(self.browser, "7.5.0.349", include_android=True)
+        self.assertEqual(self.header.read_bytes(), desktop_before)
+        self.assertEqual(self.series.read_text(), "0604-previous.patch\n")
+        self.assertEqual((patches / "series").read_text(), "0001-version.patch\n")
+        self.assertEqual(bump.advance(self.browser, include_android=True), "7.5.0.351")
+        android = contract.android_version_header(self.browser)
+        self.assertEqual(contract.read_version(android), contract.read_version(self.header.read_text()))
+        self.assertEqual(contract.android_install_version(self.browser, android)[-1], 2007000351)
+        self.assertIn("7.5.0.351", self.package.read_text())
 
 
 if __name__ == "__main__":

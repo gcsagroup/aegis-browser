@@ -209,16 +209,23 @@ class MacosDmgTests(unittest.TestCase):
             helper.mkdir(parents=True)
             keychain = root / 'developer-id.keychain-db'
             keychain.touch()
+            fingerprint = 'C' * 40
             env.update(MACOS_SIGNING_MODE='developer-id',
                        AEGIS_MACOS_DEVELOPER_ID='Developer ID Application: Example (ABCDE12345)',
-                       AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain))
+                       AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain), AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT=fingerprint)
             with self.fake_verifier(report):
-                dmg.package(env, runner=runner)
+                receipt = dmg.package(env, runner=runner)
+            self.assertEqual(receipt['signingCertificateSha1'], fingerprint)
             signing = [call for call in calls if '--sign' in call]
             self.assertEqual(len(signing), 2)
             for call in signing:
                 self.assertIn('--keychain', call)
+                self.assertEqual(call[call.index('--sign') + 1], fingerprint)
                 self.assertEqual(call[call.index('--keychain') + 1], str(keychain))
+            final_check = next(call for call in calls if '--test-requirement' in call)
+            requirement = final_check[final_check.index('--test-requirement') + 1]
+            self.assertIn(f'certificate leaf = H"{fingerprint}"', requirement)
+            self.assertIn('certificate leaf[subject.CN] = "Developer ID Application: Example (ABCDE12345)"', requirement)
 
     def test_developer_id_without_verified_keychain_cannot_sign(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -498,7 +505,7 @@ console.log(JSON.stringify({verified:true, localCandidate:true, source:{root:{sh
 
 
 class BuildLifecycleLockTests(unittest.TestCase):
-    def exercise_rebuild(self, package_status, ad_hoc_cd=False):
+    def exercise_rebuild(self, package_status, ad_hoc_cd=False, developer_id=False, stable_input=False):
         with tempfile.TemporaryDirectory(prefix='aegis-dmg-lock-') as directory:
             root = Path(directory).resolve()
             browser = root / 'apps/browser'
@@ -571,10 +578,30 @@ exit "$FAKE_PACKAGE_STATUS"
                 'FAKE_PHASE_LOG': str(log),
                 'FAKE_PACKAGE_STATUS': str(package_status),
             }
+            if developer_id:
+                shutil.copyfile(ROOT / 'scripts/release/macos-developer-id.py', release / 'macos-developer-id.py')
+                fingerprint = 'A' * 40
+                public_name = 'Developer ID Application: GCSA (R3JK7R29AC)'
+                keychain = root / 'job.keychain-db'
+                keychain.touch()
+                env.update(MACOS_SIGNING_MODE='developer-id', AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain),
+                           AEGIS_MACOS_DEVELOPER_ID=public_name)
+                security = depot / 'security'
+                security.write_text(f'#!/bin/bash\n[[ "$5" == "{keychain}" ]] || exit 90\n'
+                                    f"echo '  1) {fingerprint} \"{public_name}\"'\n")
+                security.chmod(0o700)
+                signer = browser / 'scripts/sign-chromium-app.sh'
+                signer.write_text(signer.read_text() + f'[[ "$3" == "{fingerprint}" ]] || exit 93\n')
+            command = ['/bin/bash', str(release / 'macos-rebuild-dmg.sh'), '0.8.0', 'arm64']
+            if ad_hoc_cd:
+                command.append('--ad-hoc-cd')
+            if stable_input:
+                command = ['/bin/bash', str(browser / 'scripts/build-release.sh'), '--stable-input']
+                env.update(GITHUB_REPOSITORY='gcsagroup/aegis-browser', GITHUB_REF='refs/heads/main',
+                           GITHUB_REF_PROTECTED='true', MACOS_SIGNING_MODE='developer-id')
             try:
                 result = subprocess.run(
-                    ['/bin/bash', str(release / 'macos-rebuild-dmg.sh'), '0.8.0', 'arm64']
-                    + (['--ad-hoc-cd'] if ad_hoc_cd else []),
+                    command,
                     env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     timeout=20,
                 )
@@ -585,9 +612,12 @@ exit "$FAKE_PACKAGE_STATUS"
                           f'{package_status}; completed lock checks: {completed}\n{output}')
             self.assertEqual(result.returncode, package_status, result.stdout)
             phases = ['gn', 'begin', 'compile']
-            if platform.system() == 'Darwin' and not ad_hoc_cd:
+            if platform.system() == 'Darwin' and not (ad_hoc_cd or stable_input):
                 phases.append('sign')
-            self.assertEqual(log.read_text().splitlines(), phases + ['finalize', 'package'])
+            phases.append('finalize')
+            if not stable_input:
+                phases.append('package')
+            self.assertEqual(log.read_text().splitlines(), phases)
             self.assertFalse((out / '.aegis/build.lock').exists())
 
     def test_rebuild_keeps_one_exclusive_lock_from_gn_through_package(self):
@@ -603,6 +633,13 @@ exit "$FAKE_PACKAGE_STATUS"
     @unittest.skipUnless(platform.system() == 'Darwin', 'macOS fixed signing only')
     def test_ad_hoc_cd_packages_without_the_fixed_certificate(self):
         self.exercise_rebuild(0, ad_hoc_cd=True)
+
+    def test_stable_input_build_needs_no_signing_material(self):
+        self.exercise_rebuild(0, stable_input=True)
+
+    @unittest.skipUnless(platform.system() == 'Darwin', 'macOS signing only')
+    def test_developer_id_rebuild_passes_verified_fingerprint_before_package(self):
+        self.exercise_rebuild(0, developer_id=True)
 
     def test_failed_package_releases_the_original_build_lock(self):
         with tempfile.TemporaryDirectory(prefix='aegis-dmg-ambient-') as directory:
