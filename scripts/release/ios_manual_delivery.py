@@ -1,5 +1,6 @@
 """Create-only recovery for protected, manually signed iOS TestFlight delivery."""
 import base64
+from contextlib import ExitStack
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -7,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import stat
 
 from product_delivery import allocation, canonical
 from private_alpha_inputs import acl_entries
@@ -121,16 +123,16 @@ def exists(path):
     return path.exists() or path.is_symlink()
 
 
-def export_evidence(pending):
-    if not exists(pending):
+def export_evidence(pending, *, present=exists):
+    if not present(pending):
         return False
     export = private(pending) / 'export'
-    if exists(export) and any(path.name != 'work' for path in private(export).iterdir()):
+    if present(export) and any(path.name != 'work' for path in private(export).iterdir()):
         return True
     # Gym places complete and partial exports here before moving them to output_directory.
     temp = pending / 'tmp'
-    return exists(temp) and any(any(private(path).iterdir()) for path in private(temp).iterdir()
-                                if path.name.startswith('gym_output'))
+    return present(temp) and any(any(private(path).iterdir()) for path in private(temp).iterdir()
+                                 if path.name.startswith('gym_output'))
 
 
 def signing_marker_digest(root):
@@ -141,7 +143,15 @@ def signing_marker_digest(root):
     return hashlib.sha256(bytes.fromhex(value)).hexdigest()
 
 
-def check_local_transfer(host_sha256, relative):
+def local_entry_exists(path, *, dir_fd=None):
+    try:
+        os.stat(path, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def check_local_transfer(host_sha256, relative, *, expected_directory=None):
     root = Path.home() / '.local/share/aegis-ios-manual-delivery'
     if signing_marker_digest(root) != host_sha256:
         raise ValueError('The authorized signing storage changed before transfer')
@@ -150,12 +160,41 @@ def check_local_transfer(host_sha256, relative):
     if not isinstance(relative, str):
         raise ValueError('Invalid local original archive identity')
     parts = Path(relative).parts
-    if (len(parts) != 3 or COORDINATE.fullmatch(f'{parts[0]}({parts[1]})') is None
+    if (len(parts) != 3 or relative != Path(*parts).as_posix()
+            or COORDINATE.fullmatch(f'{parts[0]}({parts[1]})') is None
             or re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-run[1-9][0-9]{0,19}-1', parts[2]) is None):
         raise ValueError('Invalid local original archive identity')
     attempt = root.joinpath(*parts)
-    if attempt.resolve() != attempt or exists(attempt) or export_evidence(attempt.with_suffix('.pending')):
-        raise ValueError('The original export appeared after recovery took ownership; preserve both attempts')
+    directory = attempt.parent
+    if directory.resolve(strict=True) != directory:
+        raise ValueError('The original archive directory is aliased')
+    before = directory.lstat()
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as opened:
+        descriptor = os.open(root, flags)
+        opened.callback(os.close, descriptor)
+        for component in parts[:2]:
+            descriptor = os.open(component, flags, dir_fd=descriptor)
+            opened.callback(os.close, descriptor)
+        info = os.fstat(descriptor)
+        identity = [info.st_dev, info.st_ino, getattr(info, 'st_birthtime', None)]
+        if (not os.path.samestat(before, info)
+                or (expected_directory is not None and expected_directory != identity)):
+            raise ValueError('The original archive directory was replaced before transfer')
+        required = stat.S_IRUSR | stat.S_IXUSR
+        if info.st_uid != os.getuid() or info.st_mode & 0o077 or acl_entries(directory):
+            raise ValueError('The original archive directory must be owner-only')
+        if info.st_mode & required != required:
+            raise ValueError('The original archive directory must be readable and searchable')
+        pending = attempt.with_suffix('.pending')
+        if (local_entry_exists(attempt.name, dir_fd=descriptor)
+                or (local_entry_exists(pending.name, dir_fd=descriptor)
+                    and export_evidence(pending, present=local_entry_exists))):
+            raise ValueError('The original export appeared after recovery took ownership; preserve both attempts')
+        if (directory.resolve(strict=True) != directory or not os.path.samestat(directory.lstat(), info)
+                or os.fstat(descriptor).st_ctime_ns != info.st_ctime_ns):
+            raise ValueError('The original archive directory changed during transfer inspection')
+        return identity
 
 
 class Delivery:
@@ -409,15 +448,21 @@ class Delivery:
 
 def unpack_apple(raw, version, build):
     value = json.loads(raw)
-    if (value.get('version') != version or value.get('build') != build
-            or value.get('appId') != '6827988433'
-            or not isinstance(value.get('uploads'), list) or not value.get('observedAt')):
+    if value.get('version') != version or value.get('build') != build:
+        raise ValueError('No exact Apple build and upload inventory for this request')
+    if value.get('waitReadIncomplete') is True:
+        if value.get('waitOutcome') != 'timed_out':
+            raise ValueError('Invalid Apple inventory timeout evidence')
+        if set(value) == {'version', 'build', 'waitReadIncomplete', 'waitOutcome', 'waitTimeoutSeconds'}:
+            return value
+    if (value.get('appId') != '6827988433' or not isinstance(value.get('uploads'), list) or not value.get('observedAt')):
         raise ValueError('No exact Apple build and upload inventory for this request')
     return value
 
 
 def apple_absent(value):
-    return value['buildId'] is None and value['processingState'] == 'NOT_FOUND' and value['uploads'] == []
+    return (value.get('waitReadIncomplete') is not True and value['buildId'] is None
+            and value['processingState'] == 'NOT_FOUND' and value['uploads'] == [])
 
 
 def recent_apple_absence(value):
@@ -433,13 +478,17 @@ def recent_apple_absence(value):
 def reconcile(value, sealed, intent, result, audience):
     # The build relationship + byte checksum, not version/build or timing, proves linkage.
     receipt = dict(apple=value, delivery=sealed, uploadIntent=intent, uploadResult=result)
+    if value.get('waitReadIncomplete') is True:
+        return dict(receipt, state='upload_outcome_unknown')
     if apple_absent(value):
         return dict(receipt, state='upload_outcome_unknown' if intent is not None else 'not_found')
-    if value['processingState'] in ('FAILED', 'INVALID'):
+    outstanding = intent is not None and result is None
+    failed_build = value['processingState'] in ('FAILED', 'INVALID')
+    if failed_build and not outstanding:
         return dict(receipt, state='apple_failed_use_new_build')
     if value['buildId'] is None:
-        if value['uploads'] and all(row['state'] == 'FAILED' for row in value['uploads']):
-            return dict(receipt, state='apple_failed_use_new_build')
+        if failed_build or (value['uploads'] and all(row['state'] == 'FAILED' for row in value['uploads'])):
+            return dict(receipt, state='upload_outcome_unknown' if outstanding else 'apple_failed_use_new_build')
         if value['uploads'] and all(row['state'] in {'AWAITING_UPLOAD', 'FAILED'} for row in value['uploads']):
             return dict(receipt, state='apple_reservation_unverified')
         return dict(receipt, state='apple_upload_in_progress')
@@ -447,9 +496,10 @@ def reconcile(value, sealed, intent, result, audience):
         row for row in value['uploads'] if row['buildId'] == value['buildId']
         and row['ipaSha256'] == sealed['ipa']['sha256']]
     if intent is None or len(matches) != 1:
-        return dict(receipt, state='apple_build_conflict_or_provenance_unverified')
+        return dict(receipt, state='upload_outcome_unknown' if outstanding and failed_build
+                    else 'apple_build_conflict_or_provenance_unverified')
     matched = matches[0]
-    if matched['state'] == 'FAILED':
+    if failed_build or matched['state'] == 'FAILED':
         return dict(receipt, state='apple_failed_use_new_build')
     unrelated_failures = [row['id'] for row in value['uploads'] if row['id'] != matched['id'] and row['state'] == 'FAILED']
     ready = (value['processingState'] == 'VALID' and value['expired'] is False

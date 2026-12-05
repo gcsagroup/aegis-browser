@@ -1,11 +1,16 @@
 # frozen_string_literal: true
 require_relative 'release'
 require 'base64'
+require 'timeout'
 
 module AegisRelease
   # Lookup identity is deliberately independent of package profiles and retained artifacts.
   class BuildStatus
     WAIT_TIMEOUT = 1800
+
+    # The inventory deadline must pass through AscApi's transport timeout handling.
+    class DeliveryReadTimeout < StandardError; end
+    private_constant :DeliveryReadTimeout
 
     class WaitTimeout < Error
       attr_reader :status, :timeout
@@ -57,17 +62,31 @@ module AegisRelease
                                  sleeper: ->(seconds) { sleep(seconds) })
       deadline = clock.call + timeout
       value = nil
+      incomplete = false
       loop do
-        break if value && clock.call >= deadline
+        remaining = deadline - clock.call
+        break unless remaining.positive?
 
-        value = delivery_inventory(checksum: true)
+        begin
+          inventory = Timeout.timeout(remaining, DeliveryReadTimeout) { delivery_inventory(checksum: true) }
+          raise DeliveryReadTimeout if clock.call > deadline
+
+          value = inventory
+        rescue DeliveryReadTimeout
+          incomplete = true
+          break
+        end
         return value if value['buildId'] || !value.fetch('uploads').empty?
         remaining = deadline - clock.call
         break unless remaining.positive?
 
         sleeper.call([interval, remaining].min)
       end
-      value.merge('waitOutcome' => 'timed_out', 'waitTimeoutSeconds' => timeout)
+      evidence = (value || { 'version' => @identity.version, 'build' => @identity.build }).merge(
+        'waitOutcome' => 'timed_out', 'waitTimeoutSeconds' => timeout
+      )
+      evidence['waitReadIncomplete'] = true if incomplete || value.nil?
+      evidence
     end
 
     def call

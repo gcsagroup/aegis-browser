@@ -577,9 +577,12 @@ def recover_manual_delivery():
 
 def write_recovery_summary(state, original, owner, apple):
     message = (f"{owner['profile'].title()} {owner['version']} ({owner['build']}), original run {original['run_id']}, "
-               f"archive owner {owner['run_id']}, recovery run {os.environ['GITHUB_RUN_ID']}: {state}."
-               f" Apple last observed at {apple['observedAt']}.")
-    if apple.get('waitOutcome') == 'timed_out':
+               f"archive owner {owner['run_id']}, recovery run {os.environ['GITHUB_RUN_ID']}: {state}.")
+    if apple.get('observedAt'):
+        message += f" Apple last observed at {apple['observedAt']}."
+    if apple.get('waitReadIncomplete') is True:
+        message += f" The latest Apple inventory read did not complete within the {apple['waitTimeoutSeconds']}-second wait."
+    elif apple.get('waitOutcome') == 'timed_out':
         message += f" No Apple upload became visible after {apple['waitTimeoutSeconds']} seconds."
     print(message)
     if os.environ.get('GITHUB_STEP_SUMMARY'):

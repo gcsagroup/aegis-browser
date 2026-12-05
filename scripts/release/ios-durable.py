@@ -171,9 +171,10 @@ def main(*, action=None):
     if args.operation == 'upload-check-local':
         from ios_manual_delivery import check_local_transfer
         proof = json.loads(args.local_proof or '{}')
-        if not isinstance(proof, dict) or set(proof) != {'host_sha256', 'original_archive'}:
+        if (not isinstance(proof, dict) or set(proof) != {'host_sha256', 'original_archive', 'original_directory'}
+                or (proof['original_archive'] is None) != (proof['original_directory'] is None)):
             raise ValueError('Missing final local transfer proof')
-        check_local_transfer(proof['host_sha256'], proof['original_archive'])
+        check_local_transfer(proof['host_sha256'], proof['original_archive'], expected_directory=proof['original_directory'])
         return
     if args.operation == 'seal':
         seal(args.directory, os.environ)
@@ -218,7 +219,9 @@ def main(*, action=None):
             raise ValueError('Manual delivery owner changed before transfer')
         delivery.check_replaced_export(original, owner)
         relative = str(delivery.attempt(original).relative_to(delivery.root)) if original != owner else None
-        print(json.dumps(dict(host_sha256=owner['host_sha256'], original_archive=relative)))
+        from ios_manual_delivery import check_local_transfer
+        identity = check_local_transfer(owner['host_sha256'], relative) if relative is not None else None
+        print(json.dumps(dict(host_sha256=owner['host_sha256'], original_archive=relative, original_directory=identity)))
     elif writer and args.operation == 'upload-start':
         delivery, owner, sealed, action = writer
         recovering = bool(delivery.original_run)

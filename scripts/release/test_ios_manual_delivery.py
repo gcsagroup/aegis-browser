@@ -72,6 +72,116 @@ class WorkflowApi(FakeGitHub):
         return super().request(path, payload, missing)
 
 
+class LocalTransferProofTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name).resolve()
+        home = patch.object(Path, 'home', return_value=self.home)
+        home.start()
+        self.addCleanup(home.stop)
+        self.root = self.home / '.local/share/aegis-ios-manual-delivery'
+        self.root.mkdir(parents=True, mode=0o700)
+        marker = self.root / 'host-id'
+        marker.write_text('a' * 64)
+        marker.chmod(0o600)
+        self.host = beta.signing_marker_digest(self.root)
+        self.attempt = self.root / VERSION / '37' / '20261205T000000Z-run3701-1'
+        self.directory = self.attempt.parent
+
+    def check(self, **options):
+        return beta.check_local_transfer(self.host, str(self.attempt.relative_to(self.root)), **options)
+
+    def test_requires_existing_physical_version_and_build_directory(self):
+        with self.assertRaises(FileNotFoundError):
+            self.check()
+        self.directory.parent.mkdir()
+        with self.assertRaises(FileNotFoundError):
+            self.check()
+        self.directory.touch()
+        with self.assertRaises(NotADirectoryError):
+            self.check()
+        self.directory.unlink()
+        target = self.home / 'aliased-version'
+        (target / self.directory.name).mkdir(parents=True, mode=0o700)
+        self.directory.symlink_to(target / self.directory.name, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'aliased'):
+            self.check()
+        self.directory.unlink()
+        self.directory.parent.rmdir()
+        self.directory.parent.symlink_to(target, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'aliased'):
+            self.check()
+
+    def test_requires_owner_only_readable_build_directory(self):
+        self.directory.mkdir(parents=True, mode=0o700)
+        for mode, error in ((0o755, ValueError), (0o300, (PermissionError, ValueError)), (0o600, (PermissionError, ValueError))):
+            with self.subTest(mode=oct(mode)):
+                self.directory.chmod(mode)
+                try:
+                    with self.assertRaises(error):
+                        self.check()
+                finally:
+                    self.directory.chmod(0o700)
+        acl_entries = beta.acl_entries
+        with patch.object(beta, 'acl_entries', side_effect=lambda path: ['fixture ACL'] if path == self.directory else acl_entries(path)):
+            with self.assertRaisesRegex(ValueError, 'owner-only'):
+                self.check()
+
+    def test_distinguishes_missing_entries_from_inspection_errors(self):
+        self.directory.mkdir(parents=True, mode=0o700)
+        identity = self.check()
+        self.assertEqual(self.check(expected_directory=identity), identity)
+        original_stat = os.stat
+
+        def blocked(path, *args, **options):
+            if path == self.attempt.name and options.get('dir_fd') is not None:
+                raise PermissionError('fixture entry inspection failed')
+            return original_stat(path, *args, **options)
+
+        with patch.object(os, 'stat', side_effect=blocked), self.assertRaisesRegex(PermissionError, 'entry inspection failed'):
+            self.check(expected_directory=identity)
+
+    def test_rejects_directory_replaced_during_inspection(self):
+        self.directory.mkdir(parents=True, mode=0o700)
+        real_stat = os.stat
+
+        def replace(path, *args, **options):
+            if path == self.attempt.name and options.get('dir_fd') is not None:
+                self.directory.rename(self.directory.with_name('moved-build'))
+                self.directory.mkdir(mode=0o700)
+            return real_stat(path, *args, **options)
+
+        with patch.object(os, 'stat', side_effect=replace), self.assertRaisesRegex(ValueError, 'changed during transfer inspection'):
+            self.check()
+
+    def test_local_transfer_cli_rejects_directory_replaced_after_authorization(self):
+        self.directory.mkdir(parents=True, mode=0o700)
+        proof = json.dumps(dict(host_sha256=self.host, original_archive=str(self.attempt.relative_to(self.root)),
+                                original_directory=self.check()))
+        self.directory.rename(self.directory.with_name('moved-build'))
+        self.directory.mkdir(mode=0o700)
+        with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-check-local', '--local-proof', proof]),
+              self.assertRaisesRegex(ValueError, 'replaced before transfer')):
+            durable.main()
+
+    def test_late_final_and_pending_exports_fail_local_proof(self):
+        self.directory.mkdir(parents=True, mode=0o700)
+        identity = self.check()
+        self.attempt.symlink_to(self.home / 'missing-attempt', target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'original export appeared'):
+            self.check(expected_directory=identity)
+        self.attempt.unlink()
+        pending = self.attempt.with_suffix('.pending')
+        pending.mkdir(mode=0o700)
+        self.assertEqual(self.check(expected_directory=identity), identity)
+        export = pending / 'export'
+        export.mkdir(mode=0o700)
+        (export / 'late.ipa').touch()
+        with self.assertRaisesRegex(ValueError, 'original export appeared'):
+            self.check(expected_directory=identity)
+
+
 class RecoveryFixture(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -320,28 +430,38 @@ class RecoveryFixture(unittest.TestCase):
         self.assertEqual(ipa.read_bytes(), original_bytes)
         self.assertTrue(any('verify-signed-ios.py' in Path(args[1]).name for args in self.verifier_calls))
 
-    def scenario_lost_receipt_reconciles_not_found_then_valid_without_another_send(self):
+    def scenario_lost_receipt_reconciles_unlinked_failure_then_valid_without_another_send(self):
         delivery, _, sealed = self.packaged('38')
         with self.assertRaisesRegex(ConnectionError, 'transport response lost'):
             self.recover(3802, '38', sealed['manifestSha256'], lose_receipt=True)
-        _, terminal = delivery.journal()
+        intent, terminal = delivery.journal()
         self.assertIsNone(terminal)
+        refs = deepcopy(self.api.refs)
+        commits = deepcopy(self.api.commits)
+        failed = dict(id='unrelated-upload', state='FAILED', buildId=None, ipaSha256=None,
+                      errors=[dict(code='FIXTURE_REJECTED', title='Unlinked upload failed')])
         valid = self.apple('38', buildId='exact-build', processingState='VALID', expired=False,
                            buildAudienceType='INTERNAL_ONLY' if self.profile == 'alpha' else 'APP_STORE_ELIGIBLE',
                            internalState='IN_BETA_TESTING',
                            uploads=[dict(id='apple-upload', state='PROCESSING', buildId='exact-build',
                                          ipaSha256=sealed['ipa']['sha256']),
-                                    dict(id='unrelated-upload', state='FAILED', buildId=None, ipaSha256=None)])
+                                    failed])
         for number, inventory, expected in ((3803, self.apple('38'), 'upload_outcome_unknown'),
-                                             (3804, valid, 'testflight_build_available')):
+                                             (3804, self.apple('38', uploads=[failed]), 'upload_outcome_unknown'),
+                                             (3805, valid, 'testflight_build_available')):
             self.add_run(number, build='38', recovery=True)
             with self.context(number, build='38', origin=3801, apple=inventory):
                 with redirect_stdout(io.StringIO()) as report:
                     action.recover_manual_delivery()
-                self.assertIn(expected, report.getvalue())
+                receipt = json.loads(report.getvalue().splitlines()[0])
+                self.assertEqual(receipt['state'], expected)
+                self.assertEqual(receipt['apple'], inventory)
                 if expected == 'testflight_build_available':
-                    self.assertIn('"unrelatedFailedUploadIds": ["unrelated-upload"]', report.getvalue())
+                    self.assertEqual(receipt['unrelatedFailedUploadIds'], ['unrelated-upload'])
                 self.assertIn('route=reconcile', self.output_path.read_text())
+        self.assertEqual(delivery.journal(), (intent, None))
+        self.assertEqual(self.api.refs, refs)
+        self.assertEqual(self.api.commits, commits)
         self.assertEqual(len(self.transport_calls), 1)
         self.assertEqual(len(self.compile_calls), 1)
 
@@ -359,7 +479,47 @@ class RecoveryFixture(unittest.TestCase):
         self.exercise_products(self.scenario_new_run_uploads_original_mac_ipa_without_compiling)
 
     def test_lost_receipt_stays_read_only_for_each_product(self):
-        self.exercise_products(self.scenario_lost_receipt_reconciles_not_found_then_valid_without_another_send)
+        self.exercise_products(self.scenario_lost_receipt_reconciles_unlinked_failure_then_valid_without_another_send)
+
+    def test_outstanding_intent_requires_linkage_and_checksum_for_apple_failure(self):
+        sha = 'a' * 64
+        sealed = dict(ipa=dict(sha256=sha))
+        intent = dict(operation='apple-upload')
+        row = dict(id='apple-upload', state='COMPLETE', buildId='exact-build', ipaSha256=sha)
+        for processing in ('FAILED', 'INVALID'):
+            for upload in (dict(row, buildId=None), dict(row, buildId='wrong-build'), dict(row, ipaSha256='b' * 64), row):
+                with self.subTest(processing=processing, upload=upload):
+                    inventory = self.apple('38', buildId='exact-build', processingState=processing, uploads=[upload])
+                    receipt = beta.reconcile(inventory, sealed, intent, None, 'INTERNAL_ONLY')
+                    expected = 'apple_failed_use_new_build' if upload == row else 'upload_outcome_unknown'
+                    self.assertEqual(receipt['state'], expected)
+                    self.assertEqual(receipt['apple'], inventory)
+        inventory = self.apple('38', buildId='exact-build', processingState='PROCESSING', uploads=[dict(row, state='FAILED')])
+        self.assertEqual(beta.reconcile(inventory, sealed, intent, None, 'INTERNAL_ONLY')['state'], 'apple_failed_use_new_build')
+        unlinked = self.apple('38', uploads=[dict(row, state='FAILED', buildId=None, ipaSha256=None)])
+        for previous_intent, result in ((None, None), (intent, dict(status='uploaded_processing_unverified'))):
+            with self.subTest(intent=previous_intent, result=result):
+                self.assertEqual(beta.reconcile(unlinked, sealed, previous_intent, result, 'INTERNAL_ONLY')['state'],
+                                 'apple_failed_use_new_build')
+
+    def test_incomplete_apple_read_preserves_unknown_and_last_completed_evidence(self):
+        self.add_run(3701)
+        delivery = self.delivery(3701)
+        self.reserve(delivery, None)
+        self.add_run(3702, recovery=True)
+        timeout = dict(version=VERSION, build='37', waitOutcome='timed_out', waitTimeoutSeconds=120, waitReadIncomplete=True)
+        for inventory in (timeout, self.apple('37') | timeout):
+            with self.subTest(observed=inventory.get('observedAt')), self.context(3702, origin=3701, apple=inventory):
+                self.assertFalse(beta.recent_apple_absence(inventory))
+                with redirect_stdout(io.StringIO()) as report:
+                    action.recover_manual_delivery()
+                receipt, summary = report.getvalue().splitlines()
+                self.assertEqual(json.loads(receipt)['apple'], inventory)
+                self.assertIn('upload_outcome_unknown', summary)
+                self.assertIn('latest Apple inventory read did not complete', summary)
+                self.assertEqual('Apple last observed at' in summary, 'observedAt' in inventory)
+                self.assertIn('route=reconcile', self.output_path.read_text())
+        self.assertEqual(self.transport_calls, [])
 
     def test_cancelled_store_must_be_unassigned_to_allow_rebuild(self):
         self.add_run(3701)
