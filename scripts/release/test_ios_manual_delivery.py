@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, redirect_stdout
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import hashlib
 import io
 import json
 import os
@@ -483,6 +484,47 @@ class RecoveryFixture(unittest.TestCase):
 
     def test_lost_receipt_stays_read_only_for_each_product(self):
         self.exercise_products(self.scenario_lost_receipt_reconciles_unlinked_failure_then_valid_without_another_send)
+
+    def scenario_altool_md5_upload_reconciles_against_sha256_verified_local_seal(self):
+        delivery, owner, sealed = self.packaged('38')
+        self.recover(3802, '38', sealed['manifestSha256'])
+        ipa_path = delivery.attempt(owner) / 'package' / sealed['ipa']['name']
+        expected_md5 = hashlib.md5(ipa_path.read_bytes()).hexdigest()
+        audience = 'INTERNAL_ONLY' if self.profile == 'alpha' else 'APP_STORE_ELIGIBLE'
+        valid_altool = self.apple(
+            '38', buildId='exact-build', processingState='VALID', expired=False,
+            buildAudienceType=audience, internalState='READY_FOR_BETA_TESTING',
+            uploads=[dict(id='exact-build', state='COMPLETE', buildId='exact-build',
+                          ipaSha256=None, ipaMd5=expected_md5,
+                          ipaFileName=sealed['ipa']['name'], ipaFileSize=sealed['ipa']['size'])])
+        self.add_run(3803, build='38', recovery=True)
+        with self.context(3803, build='38', origin=3801, apple=valid_altool), redirect_stdout(io.StringIO()) as report:
+            action.recover_manual_delivery()
+        receipt = json.loads(report.getvalue().splitlines()[0])
+        self.assertEqual(receipt['state'], 'testflight_build_available')
+        self.assertEqual(receipt['appleUploadId'], 'exact-build')
+
+        for bad_row in (
+            dict(valid_altool['uploads'][0], ipaMd5='0' * 32),
+            dict(valid_altool['uploads'][0], ipaFileName='other.ipa'),
+            dict(valid_altool['uploads'][0], ipaFileSize=sealed['ipa']['size'] + 1),
+            dict(valid_altool['uploads'][0], ipaMd5=None),
+        ):
+            conflict = dict(valid_altool, uploads=[bad_row])
+            self.add_run(3804, build='38', recovery=True)
+            with self.context(3804, build='38', origin=3801, apple=conflict):
+                with self.assertRaisesRegex(ValueError, 'apple_build_conflict_or_provenance_unverified'):
+                    action.recover_manual_delivery()
+
+        ipa_path.chmod(0o600)
+        ipa_path.write_bytes(b'corrupted-local-ipa-bytes')
+        self.add_run(3805, build='38', recovery=True)
+        with self.context(3805, build='38', origin=3801, apple=valid_altool):
+            with self.assertRaisesRegex(ValueError, 'Retained sealed IPA differs from its permanent seal'):
+                action.recover_manual_delivery()
+
+    def test_altool_md5_provenance_reconciles_for_each_product(self):
+        self.exercise_products(self.scenario_altool_md5_upload_reconciles_against_sha256_verified_local_seal)
 
     def test_outstanding_intent_requires_linkage_and_checksum_for_apple_failure(self):
         sha = 'a' * 64

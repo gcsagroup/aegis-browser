@@ -544,6 +544,36 @@ def read_manual_delivery_intent():
     output('started', str(intent is not None).lower())
 
 
+def sealed_ipa_md5(delivery, owner, sealed):
+    if sealed is None:
+        return None
+    ipa_meta = sealed.get('ipa', {})
+    expected_name = f"Aegis-{owner['profile']}-{owner['version']}-{owner['build']}-ios.ipa"
+    if ipa_meta.get('name') != expected_name:
+        return None
+    attempt = delivery.attempt(owner)
+    if not recovery.exists(attempt):
+        return None
+    package = recovery.private(attempt) / 'package'
+    if not recovery.exists(package):
+        return None
+    ipa_path = recovery.private(package) / expected_name
+    if not recovery.exists(ipa_path):
+        return None
+    private_ipa = recovery.private(ipa_path, file=True, confined=True)
+    if private_ipa.stat().st_size != ipa_meta.get('size'):
+        raise ValueError('Retained sealed IPA differs from its permanent seal')
+    sha256 = hashlib.sha256()
+    md5 = hashlib.md5()
+    with private_ipa.open('rb') as handle:
+        while chunk := handle.read(1024 * 1024):
+            sha256.update(chunk)
+            md5.update(chunk)
+    if sha256.hexdigest() != ipa_meta.get('sha256'):
+        raise ValueError('Retained sealed IPA differs from its permanent seal')
+    return md5.hexdigest()
+
+
 def recover_manual_delivery():
     delivery = recoverable_delivery()
     original, owner = delivery.owners()
@@ -551,7 +581,8 @@ def recover_manual_delivery():
     route = delivery.recovery_route(original, owner, durable.jobs, recovery.apple_absent(apple))
     if route == 'reconcile':
         sealed, intent, result = manual_delivery_reconciliation(delivery, owner)
-        report = recovery.reconcile(apple, sealed, intent, result, owner['audience'])
+        report = recovery.reconcile(apple, sealed, intent, result, owner['audience'],
+                                    ipa_md5=sealed_ipa_md5(delivery, owner, sealed))
         print(json.dumps(report))
         write_recovery_summary(report['state'], original, owner, apple)
         if report['state'] in {'apple_failed_use_new_build', 'apple_build_conflict_or_provenance_unverified'}:

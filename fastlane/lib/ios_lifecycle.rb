@@ -130,9 +130,14 @@ module AegisRelease
         id = row.fetch('id')
         linked = row.dig('relationships', 'build', 'data', 'id')
         attrs = row.fetch('attributes')
-        sha = checksum && build && linked == build.fetch('id') ? delivery_ipa_checksum(id) : nil
-        { 'id' => id, 'state' => attrs.dig('state', 'state'), 'buildId' => linked, 'ipaSha256' => sha,
-          'errors' => Array(attrs.dig('state', 'errors')).map { |error| error.slice('code', 'title') } }
+        file = checksum && build && linked == build.fetch('id') ? delivery_ipa_file(id) : {}
+        entry = { 'id' => id, 'state' => attrs.dig('state', 'state'), 'buildId' => linked,
+                  'ipaSha256' => file[:sha256],
+                  'errors' => Array(attrs.dig('state', 'errors')).map { |error| error.slice('code', 'title') } }
+        entry['ipaMd5'] = file[:md5] if file[:md5]
+        entry['ipaFileName'] = file[:name] if file[:name]
+        entry['ipaFileSize'] = file[:size] if file[:size]
+        entry
       end
       attrs = build ? build.fetch('attributes') : {}
       detail_id = build&.dig('relationships', 'buildBetaDetail', 'data', 'id')
@@ -143,17 +148,28 @@ module AegisRelease
         'internalState' => detail&.dig('attributes', 'internalBuildState'), 'uploads' => uploads, 'observedAt' => observed }
     end
 
-    def delivery_ipa_checksum(upload_id)
+    def delivery_ipa_file(upload_id)
       files = upload_files(upload_id).map { |row| row.fetch('attributes') }.select do |attrs|
         attrs['assetType'] == 'ASSET' && attrs['uti'] == 'com.apple.ipa'
       end
-      return nil unless files.size == 1
-      checksum = files.first.dig('sourceFileChecksums', 'file')
+      return {} unless files.size == 1
+      file = files.first
+      checksum = file.dig('sourceFileChecksums', 'file')
+      algorithm = checksum && checksum['algorithm']
       hash = checksum && checksum['hash']
-      hash.downcase if checksum && checksum['algorithm'] == 'SHA_256' && /\A[0-9a-fA-F]{64}\z/.match?(hash)
+      result = {}
+      result[:sha256] = hash.downcase if algorithm == 'SHA_256' && /\A[0-9a-fA-F]{64}\z/.match?(hash)
+      result[:md5] = hash.downcase if algorithm == 'MD5' && /\A[0-9a-fA-F]{32}\z/.match?(hash)
+      result[:name] = file['fileName'] if file['fileName'].is_a?(String) && !file['fileName'].empty?
+      result[:size] = file['fileSize'] if file['fileSize'].is_a?(Integer) && file['fileSize'].positive?
+      result
     rescue AegisRelease::Error
       # A missing or unreadable Apple file receipt leaves provenance unverified.
-      nil
+      {}
+    end
+
+    def delivery_ipa_checksum(upload_id)
+      delivery_ipa_file(upload_id)[:sha256]
     end
 
     def processed_build

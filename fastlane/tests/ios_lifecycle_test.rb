@@ -473,7 +473,44 @@ class IosLifecycleTest < ReleaseFixture
     partial = query.delivery_inventory(checksum: true)
     assert_equal 'VALID', partial['processingState']
     assert_nil partial['uploads'].first['ipaSha256']
+    refute partial['uploads'].first.key?('ipaMd5')
     assert(api.calls.all? { |call| call.first == :get })
+  end
+
+  def test_manual_delivery_inventory_extracts_altool_md5_and_file_metadata
+    app = AegisRelease::IOS_ASC_APPLICATION_ID
+    upload_id = '46918837-0b82-48f2-99c8-3fcc58ec6ce8'
+    api = Api.new do |path, _query|
+      case path
+      when 'apps'
+        { 'data' => [{ 'id' => app, 'attributes' => { 'bundleId' => AegisRelease::APP_ID } }] }
+      when 'builds'
+        raw_build(audience: 'APP_STORE_ELIGIBLE')
+      when "apps/#{app}/buildUploads"
+        { 'data' => [{ 'id' => upload_id, 'relationships' => { 'build' => { 'data' => { 'id' => 'exact-build' } } },
+                       'attributes' => { 'cfBundleVersion' => '69', 'cfBundleShortVersionString' => '3.2',
+                                         'platform' => 'IOS', 'state' => { 'state' => 'COMPLETE' } } }] }
+      when "buildUploads/#{upload_id}/buildUploadFiles"
+        { 'data' => [
+          { 'attributes' => { 'assetType' => 'ASSET_DESCRIPTION', 'uti' => 'com.apple.binary-property-list',
+                              'fileName' => 'asset-description.xml', 'fileSize' => 5207,
+                              'sourceFileChecksums' => { 'file' => nil, 'composite' => { 'algorithm' => 'MD5', 'hash' => 'c8cb-1' } } } },
+          { 'attributes' => { 'assetType' => 'ASSET', 'uti' => 'com.apple.ipa',
+                              'fileName' => 'Aegis-beta-3.2-69-ios.ipa', 'fileSize' => 39_757_888,
+                              'sourceFileChecksums' => { 'file' => { 'algorithm' => 'MD5', 'hash' => '39228C1170B6F4DB52DD6352F0E3C9B0' },
+                                                         'composite' => { 'algorithm' => 'MD5', 'hash' => 'e7e5-8' } } } }
+        ] }
+      else
+        flunk path
+      end
+    end
+    query = AegisRelease::BuildStatus.new(version: '3.2', build: '69', api: api)
+    result = query.delivery_inventory(checksum: true)
+    upload = result.fetch('uploads').first
+    assert_nil upload['ipaSha256']
+    assert_equal '39228c1170b6f4db52dd6352f0e3c9b0', upload['ipaMd5']
+    assert_equal 'Aegis-beta-3.2-69-ios.ipa', upload['ipaFileName']
+    assert_equal 39_757_888, upload['ipaFileSize']
   end
 
   def test_delivery_visibility_never_starts_another_read_at_the_deadline
