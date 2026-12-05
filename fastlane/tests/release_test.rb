@@ -2,6 +2,7 @@
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../lib/release'
+require_relative '../../scripts/release/ios-private-alpha'
 
 class ReleaseFixture < Minitest::Test
   def setup
@@ -626,6 +627,61 @@ class ReleaseTest < ReleaseFixture
     assert_equal 'Source admission denied', error.message
     refute File.exist?(req.directory)
   ensure
+    RbConfig::CONFIG['host_os'] = original_host
+  end
+
+  def test_recoverable_standard_and_private_alpha_recheck_archive_after_staging
+    previous = ENV.to_h
+    original_host = RbConfig::CONFIG['host_os']
+    RbConfig::CONFIG['host_os'] = 'darwin'
+    ENV.update(
+      'GITHUB_ACTIONS' => 'true', 'GITHUB_SHA' => git('rev-parse', 'HEAD').strip,
+      'RELEASE_RECOVERABLE' => 'true', 'RELEASE_STAGE' => 'package',
+      'RELEASE_VERSION' => '3.2', 'RELEASE_BUILD' => '69', 'RELEASE_RUN_ID' => 'ios-gh-1-1',
+      'AEGIS_APPLE_TEAM_ID' => 'ABCDEFGHIJ', 'AEGIS_IOS_CERT_SHA1' => 'A' * 40,
+      'AEGIS_IOS_PROFILES' => AegisRelease::IOS_TARGETS.values.to_h { |id| [id, 'fixture'] }.to_json,
+      'AEGIS_IOS_BETA_TEST_NODE_ENABLED' => nil, 'AEGIS_IOS_EXTERNAL_BETA' => nil
+    )
+    [:standard, :private_alpha].product([false, true]).each do |route, deny_late|
+      private_root = File.join(@root, '.artifacts', "#{route}-#{deny_late}")
+      ENV['AEGIS_IOS_MANUAL_ARCHIVE_DIR'] = File.join(private_root, 'export')
+      FileUtils.mkdir_p(private_root)
+      events = []
+      builder = Object.new
+      builder.define_singleton_method(:update_code_signing_settings) { |**_options| events << :signing }
+      builder.define_singleton_method(:build_app) do |**_options|
+        events << :build
+        raise AegisRelease::Error, 'fixture Fastlane boundary'
+      end
+      root = @root
+      if route == :standard
+        flow = AegisRelease::Pipeline.new(request(signing_mode: 'manual', destination: 'testflight'), builder)
+        entry = :package
+      else
+        flow = AegisPrivateAlpha::Pipeline.new(private_root, builder)
+        flow.request.define_singleton_method(:root) { root }
+        entry = :package_private
+      end
+      flow.define_singleton_method(:admit_source!) { events << :source }
+      flow.define_singleton_method(:run) do |*args, **_options|
+        case args[2]
+        when 'check-manual-archive'
+          events << :guard
+          raise AegisRelease::Error, 'late archive guard rejected the run' if deny_late && events.include?(:core)
+        when 'stage'
+          events << :firebase
+        else
+          events << :core if File.basename(args[1]) == 'prepare-ios-package-core.sh'
+        end
+      end
+      error = assert_raises(AegisRelease::Error) { flow.public_send(entry) }
+      assert_equal(deny_late ? 'late archive guard rejected the run' : 'fixture Fastlane boundary', error.message)
+      expected = [:source, :guard, :firebase, :core] + [:signing] * 4 + [:source, :guard]
+      expected << :build unless deny_late
+      assert_equal expected, events
+    end
+  ensure
+    ENV.replace(previous)
     RbConfig::CONFIG['host_os'] = original_host
   end
 

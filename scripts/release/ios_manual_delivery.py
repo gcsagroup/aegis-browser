@@ -83,6 +83,12 @@ def bundle_settings_digest(url, key, firebase_registration):
     return hashlib.sha256(canonical([url, key, hashlib.sha256(firebase_registration).hexdigest()]).encode()).hexdigest()
 
 
+def unassigned_job(job):
+    runner_id = job.get('runner_id')
+    return (not job['steps'] and 'runner_id' in job and (runner_id is None or type(runner_id) is int and runner_id == 0)
+            and 'runner_name' in job and job['runner_name'] in (None, ''))
+
+
 def never_uploaded(jobs, store, *, sealed=False):
     """Require skipped transport, or an empty permanent journal after enrolled sealed preflight."""
     for job in jobs:
@@ -94,9 +100,7 @@ def never_uploaded(jobs, store, *, sealed=False):
             continue
         if name != store:
             return False
-        if (job['status'] == 'completed' and job['conclusion'] in {'cancelled', 'failure'} and not steps
-                and 'runner_id' in job and job['runner_id'] in (None, 0)
-                and 'runner_name' in job and job['runner_name'] in (None, '')):
+        if job['status'] == 'completed' and job['conclusion'] in {'cancelled', 'failure'} and unassigned_job(job):
             continue
         transfer = [step['conclusion'] for step in steps if step['name'] == UPLOAD_STEPS[name]]
         if transfer != ['skipped'] and not (sealed and transfer in (['failure'], ['cancelled'])):
@@ -298,8 +302,11 @@ class Delivery:
             attempt_jobs = self.job_inventory(run_id, read_jobs, terminal=True, attempt=number, allow_empty=True)
             executed = [job for job in attempt_jobs if job['conclusion'] != 'skipped']
             store = STORES[self.kind]
+            store_present = sum(job_name(job) == store for job in attempt_jobs) == 1
             delivery_stopped = (bool(executed) and never_uploaded(attempt_jobs, store)
                                 and all(guarded_delivery_rerun(job, self.kind)
+                                        or (store_present and job_name(job) == PRODUCERS[self.kind]
+                                            and job['conclusion'] == 'cancelled' and unassigned_job(job))
                                         or (job_name(job) == store and job['conclusion'] in {'failure', 'cancelled'})
                                         for job in executed))
             if not stopped_in_admission(attempt_run, attempt_jobs) and not delivery_stopped:
@@ -352,11 +359,19 @@ class Delivery:
                 raise ValueError('Approved archive settings changed; use a new build')
             check_prior((original['run_id'],))
             value['original_run'] = original['run_id']
-            def require_fresh_absence():
+
+            def require_rebuild():
+                current_original, current_owner = self.owners()
+                if current_original != original or current_owner != original:
+                    raise ValueError('Original archive allocation or recovery ownership changed')
+                if (self.recovery_route(current_original, current_owner, read_jobs, apple_absent(apple_inventory)) != 'rebuild'
+                        or self.journal() != (None, None)):
+                    raise ValueError('iOS delivery recovery no longer qualifies for a new archive')
+                self.workflow(self.run_id, RECOVERY, 'in_progress')
                 if not recent_apple_absence(apple_inventory):
                     raise ValueError('iOS delivery recovery requires fresh Apple build and upload absence')
 
-            self.store.create('archive-recovery', self.key, value, before_ref=require_fresh_absence)
+            self.store.create('archive-recovery', self.key, value, before_ref=require_rebuild)
             self.assert_current(value, recovering=True, producer=True)
         else:
             existing = self.store.read('export-start', self.key)

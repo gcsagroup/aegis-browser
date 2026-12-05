@@ -3,12 +3,13 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, redirect_stdout
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import os
 from pathlib import Path
 import plistlib
+import subprocess
 import sys
 import tempfile
 import threading
@@ -194,37 +195,41 @@ class RecoveryFixture(unittest.TestCase):
         target.write_text(json.dumps(manifest))
         (path / 'ios-manifest.json.sha256').write_text(action.transport.digest(target) + '  ios-manifest.json\n')
 
-    def publish_fixture(self, root, *, lose_receipt=False, before_local_check=None):
-        """The Apple transport boundary. Execute the real Python durable CLI before the fake send."""
+    def durable_cli(self, operation, *arguments):
+        with patch.object(sys, 'argv', ['ios-durable.py', operation, *arguments]):
+            durable.main(action=action)
+
+    def publish_fixture(self, root, *, lose_receipt=False, before_local_check=None, after_transport=None, before_result=None):
+        """Use the real durable CLI on both sides of the fake Apple send."""
         params = action.manual_upload_parameters()
         manifest_path = root / 'ios-manifest.json'
         manifest = json.loads(manifest_path.read_text())
         intent = {key: manifest[key] for key in ('platform', 'applicationId', 'version', 'build', 'profile', 'format')}
         intent.update(operation='apple-upload', manifestSha256=action.transport.digest(manifest_path), parameters=params)
         (root / 'apple-upload-started.json').write_text(json.dumps(dict(intent, startedAt='fixture', outcome='unknown')))
-        real_writer = durable.manual_delivery_writer
-        with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-start', '--directory', str(root)]),
-              patch.object(durable, 'manual_delivery_writer', side_effect=lambda *args: real_writer(*args, action=action))):
-            durable.main()
+        self.durable_cli('upload-start', '--directory', str(root))
         local_check = io.StringIO()
-        with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-authorize', '--directory', str(root)]),
-              patch.object(durable, 'manual_delivery_writer', side_effect=lambda *args: real_writer(*args, action=action)),
-              redirect_stdout(local_check)):
-            durable.main()
+        with redirect_stdout(local_check):
+            self.durable_cli('upload-authorize', '--directory', str(root))
         proof = local_check.getvalue().strip()
         if before_local_check is not None:
             before_local_check()
-        with patch.object(sys, 'argv', ['ios-durable.py', 'upload-check-local', '--local-proof', proof]):
-            durable.main()
+        self.durable_cli('upload-check-local', '--local-proof', proof)
         ipa = next(root.glob('*.ipa'))
-        self.transport_calls.append((os.environ['GITHUB_RUN_ID'], action.transport.digest(ipa), ipa.read_bytes()))
-        if lose_receipt:
-            raise ConnectionError('transport response lost')
-        result = dict(intent=intent, result=dict(status='uploaded_processing_unverified'), completedAt='fixture')
-        (root / 'apple-upload-result.json').write_text(json.dumps(result))
-        with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-result', '--directory', str(root)]),
-              patch.object(durable, 'manual_delivery_writer', side_effect=lambda *args: real_writer(*args, action=action))):
-            durable.main()
+        with tempfile.TemporaryDirectory(prefix=f"aegis-ios-asc-{os.environ['RELEASE_RUN_ID']}-", dir=self.runner_temp) as temp:
+            snapshot = Path(temp) / ipa.name
+            snapshot.write_bytes(ipa.read_bytes())
+            snapshot.chmod(0o400)
+            self.transport_calls.append((os.environ['GITHUB_RUN_ID'], action.transport.digest(snapshot), snapshot.read_bytes()))
+            if after_transport is not None:
+                after_transport()
+            if lose_receipt:
+                raise ConnectionError('transport response lost')
+            result = dict(intent=intent, result=dict(status='uploaded_processing_unverified'), completedAt='fixture')
+            (root / 'apple-upload-result.json').write_text(json.dumps(result))
+            if before_result is not None:
+                before_result(snapshot)
+            self.durable_cli('upload-result', '--directory', str(root), '--uploaded-ipa', str(snapshot))
 
     @property
     def input_digest(self):
@@ -269,6 +274,7 @@ class RecoveryFixture(unittest.TestCase):
         package_job['conclusion'] = 'success'
         self.api.jobs[run_id].append(dict(package_job, id=run_id * 10 + 3, name='seal-package', steps=[]))
         self.api.artifacts[run_id] = [dict(id=run_id * 10 + 4, name=f'ios-package-{run_id}-1', expired=False,
+                                           expires_at=(datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
                                            digest='sha256:' + 'd' * 64)]
         with (patch.object(durable, 'records', return_value=self.records),
               patch.object(durable, 'source', return_value=SOURCE)):
@@ -409,6 +415,13 @@ class RecoveryFixture(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'missing, expired'):
                 action.restore_private_beta()
             artifact['expired'] = False
+            expires_at = artifact.pop('expires_at')
+            with self.assertRaisesRegex(ValueError, 'missing, expired'):
+                action.restore_private_beta()
+            artifact['expires_at'] = '2000-01-01T00:00:00Z'
+            with self.assertRaisesRegex(ValueError, 'missing, expired'):
+                action.restore_private_beta()
+            artifact['expires_at'] = expires_at
             self.api.jobs[3801][-1]['conclusion'] = 'failure'
             with self.assertRaisesRegex(ValueError, 'successful original package and seal'):
                 action.restore_private_beta()
@@ -679,7 +692,7 @@ class RecoveryFixture(unittest.TestCase):
             action.package()
         self.assertEqual(len(self.compile_calls), 1)
 
-    def test_archive_rerun_is_safe_only_when_the_guard_stopped_archiving(self):
+    def test_assigned_archive_rerun_requires_the_guard_to_stop_archiving(self):
         self.add_run(3701)
         original = self.delivery(3701)
         self.claim_original(original, None)
@@ -697,6 +710,53 @@ class RecoveryFixture(unittest.TestCase):
             archive['conclusion'] = 'skipped'
             action.package()
         self.assertEqual(len(self.compile_calls), 1)
+
+    def test_cancelled_unassigned_producer_rerun_requires_complete_unstarted_store_evidence(self):
+        for profile, kind in (('release', 'standard'), ('beta', 'external-beta'), ('alpha', 'private-alpha')):
+            with self.subTest(kind=kind):
+                self.setUp()
+                self.profile, self.kind = profile, kind
+                self.add_run(3701)
+                original = self.delivery(3701)
+                owner = self.reserve(original, self.input_digest)
+                self.api.runs[3701]['status'] = 'completed'
+                self.api.attempt_runs[(3701, 1)] = deepcopy(self.api.runs[3701])
+                self.api.runs[3701].update(run_attempt=2, conclusion='cancelled')
+                producer, store = [dict(job, id=job['id'] + 100, run_attempt=2) for job in self.api.jobs[3701]]
+                producer.pop('runner_name')
+                producer.update(conclusion='cancelled', steps=[])
+                rerun = self.api.attempt_jobs
+                for assignment in ({}, dict(runner_id=None), dict(runner_name=''),
+                                   dict(runner_id=8, runner_name=''), dict(runner_id=0, runner_name='fixture-mac')):
+                    with self.subTest(assignment=assignment):
+                        rerun[(3701, 2)] = [dict(producer, **assignment), store]
+                        with self.assertRaisesRegex(ValueError, 'later attempt'):
+                            original.recovery_route(owner, owner, durable.jobs, True)
+                for runner_id, runner_name in ((None, None), (0, '')):
+                    unassigned = dict(producer, runner_id=runner_id, runner_name=runner_name)
+                    rerun[(3701, 2)] = [unassigned]
+                    with self.assertRaisesRegex(ValueError, 'later attempt'):
+                        original.recovery_route(owner, owner, durable.jobs, True)
+                    rerun[(3701, 2)].append(dict(store, conclusion='cancelled', runner_id=8, runner_name='fixture-mac'))
+                    with self.assertRaisesRegex(ValueError, 'later attempt'):
+                        original.recovery_route(owner, owner, durable.jobs, True)
+                    rerun[(3701, 2)][1] = store
+                    self.assertEqual(original.recovery_route(owner, owner, durable.jobs, True), 'rebuild')
+
+                request = self.api.request
+
+                def incomplete_jobs(path, payload=None, missing=False):
+                    response = request(path, payload, missing)
+                    if '/attempts/2/jobs?' in path:
+                        response['total_count'] += 1
+                    return response
+
+                with (patch.object(self.api, 'request', side_effect=incomplete_jobs),
+                      self.assertRaisesRegex(ValueError, 'Incomplete job inventory')):
+                    original.recovery_route(owner, owner, durable.jobs, True)
+                self.add_run(3702, recovery=True)
+                replacement = self.delivery(3702, origin=3701)
+                self.assertEqual(self.reserve(replacement, self.input_digest)['run_id'], '3702')
 
     def reserve(self, delivery, catalogue, check_prior=lambda _: None):
         return delivery.reserve(catalogue, durable.jobs, check_prior, self.apple(delivery.build), signing_sha256=SIGNING_SHA,
@@ -761,6 +821,50 @@ class RecoveryFixture(unittest.TestCase):
             delivery.reserve(None, durable.jobs, self.assertTrue, observation, signing_sha256=SIGNING_SHA,
                              archive_settings_sha256=ARCHIVE_SETTINGS_SHA[self.profile])
         self.assertIsNone(self.records.read('archive-recovery', original.key))
+
+    def test_recovery_cancelled_during_prior_check_leaves_archive_claim_available(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        self.claim_original(original, None)
+        self.add_run(3702, recovery=True)
+
+        def cancel(ignored):
+            self.assertEqual(ignored, ('3701',))
+            self.api.runs[3702].update(status='completed', conclusion='cancelled')
+
+        with self.assertRaisesRegex(ValueError, 'GitHub run 3702'):
+            self.reserve(self.delivery(3702, origin=3701), None, cancel)
+        self.assertIsNone(self.records.read('archive-recovery', original.key))
+        self.assertEqual(self.api.runs[3702]['status'], 'completed')
+        self.add_run(3703, recovery=True)
+        self.assertEqual(self.reserve(self.delivery(3703, origin=3701), None)['run_id'], '3703')
+
+    def test_original_export_appearing_during_claim_preparation_preserves_the_slot(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        owner = self.reserve(original, None)
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702, recovery=True)
+        replacement = self.delivery(3702, origin=3701)
+        export = original.pending(owner) / 'export'
+        ipa = export / 'original.ipa'
+        request = self.api.request
+
+        def expose_export(path, payload=None, missing=False):
+            response = request(path, payload, missing)
+            if path == 'git/commits' and json.loads(payload['message'])['kind'] == 'archive-recovery':
+                export.mkdir(mode=0o700)
+                ipa.write_bytes(b'original IPA evidence')
+            return response
+
+        with (patch.object(self.api, 'request', side_effect=expose_export),
+              self.assertRaisesRegex(ValueError, 'no longer qualifies')):
+            self.reserve(replacement, None)
+        self.assertIsNone(self.records.read('archive-recovery', original.key))
+        self.assertEqual(original.recovery_route(owner, owner, durable.jobs, True), 'repair')
+        self.assertEqual(ipa.read_bytes(), b'original IPA evidence')
+        ipa.unlink()  # Withdraw the injected fixture to exercise an eligible retry.
+        self.assertEqual(self.reserve(replacement, None)['run_id'], '3702')
 
     def test_reservation_without_build_is_reported_separately_and_never_sends(self):
         delivery, _, _ = self.packaged('38')
@@ -920,7 +1024,8 @@ class RecoveryFixture(unittest.TestCase):
     def test_sealed_standard_replacement_exports_when_original_scratch_inspection_fails(self):
         cleanup = action.cleanup_replaced_archive_scratch
         exists = beta.exists
-        for failing_probe in ('attempt', 'export evidence'):
+        ls = ['/bin/ls', '-lde']
+        for failing_probe in ('attempt', 'export evidence', 'seal timeout', 'export ACL', 'deletion ACL'):
             with self.subTest(probe=failing_probe):
                 self.setUp()
                 self.profile = 'release'
@@ -942,8 +1047,24 @@ class RecoveryFixture(unittest.TestCase):
 
                 def cleanup_with_fault(delivery, prior, owner):
                     self.assertIsNotNone(delivery.sealed(owner))
-                    probe = (patch.object(beta, 'exists', side_effect=check_attempt) if failing_probe == 'attempt' else
-                             patch.object(delivery, 'has_export_evidence', side_effect=OSError('fixture scan failed')))
+                    if failing_probe == 'attempt':
+                        probe = patch.object(beta, 'exists', side_effect=check_attempt)
+                    elif failing_probe == 'export evidence':
+                        probe = patch.object(delivery, 'has_export_evidence', side_effect=OSError('fixture scan failed'))
+                    elif failing_probe == 'seal timeout':
+                        probe = patch.object(delivery, 'sealed', side_effect=subprocess.TimeoutExpired(['gh', 'api'], 60))
+                    else:
+                        acl = beta.acl_entries
+                        target = work if failing_probe == 'deletion ACL' else work.parent
+
+                        def read_acl(path):
+                            if path == target:
+                                if failing_probe == 'deletion ACL':
+                                    raise subprocess.CalledProcessError(1, ls)
+                                raise subprocess.TimeoutExpired(ls, 10)
+                            return acl(path)
+
+                        probe = patch.object(beta, 'acl_entries', side_effect=read_acl)
                     with probe:
                         cleanup(delivery, prior, owner)
 
@@ -957,13 +1078,54 @@ class RecoveryFixture(unittest.TestCase):
                     package = delivery.attempt(owner) / 'package'
                     action.export.assert_called_once_with(package)
                     action.receipt.assert_called_once_with(package)
-                self.assertIn('::warning::The original archive scratch could not be inspected', log.getvalue())
+                warning = 'reclaimed' if failing_probe == 'deletion ACL' else 'inspected'
+                self.assertIn(f'::warning::The original archive scratch could not be {warning}', log.getvalue())
                 self.assertEqual(original_bytes.read_bytes(), b'original archive scratch fixture')
                 self.assertFalse(delivery.pending(owner).exists())
                 self.assertIn(f"manifest_sha256={sealed['manifestSha256']}", self.output_path.read_text())
                 self.assertEqual(action.transport.digest(package / sealed['ipa']['name']), sealed['ipa']['sha256'])
                 self.seal_public_artifact(delivery, owner)
                 action.require_manual_package_locator(delivery, owner, sealed)
+
+    def test_scratch_cleanup_blocks_confirmed_original_export_despite_an_unreadable_probe(self):
+        self.profile = 'release'
+        self.add_run(3701)
+        original = self.delivery(3701)
+        old_owner = self.reserve(original, None)
+        old_export = original.pending(old_owner) / 'export'
+        work = old_export / 'work'
+        work.mkdir(mode=0o700, parents=True)
+        old_export.chmod(0o700)
+        ipa = old_export / 'late.ipa'
+        ipa.write_bytes(b'late original')
+        replacement = dict(old_owner, run_id='3702')
+        final = original.attempt(replacement) / 'package'
+        final.mkdir(parents=True)
+        replacement_ipa = final / 'replacement.ipa'
+        replacement_ipa.write_bytes(b'replacement')
+        exists = beta.exists
+
+        def unreadable_final(path):
+            if path == original.attempt(old_owner):
+                raise OSError('fixture final archive inspection failed')
+            return exists(path)
+
+        for failing_probe in ('final path', 'seal'):
+            with self.subTest(probe=failing_probe):
+                probe = (patch.object(beta, 'exists', side_effect=unreadable_final) if failing_probe == 'final path' else
+                         patch.object(original, 'sealed', side_effect=subprocess.TimeoutExpired(['gh', 'api'], 60)))
+                with probe, self.assertRaisesRegex(ValueError, 'original export appeared before scratch cleanup'):
+                    action.cleanup_replaced_archive_scratch(original, old_owner, replacement)
+                self.assertEqual(ipa.read_bytes(), b'late original')
+                self.assertEqual(replacement_ipa.read_bytes(), b'replacement')
+                self.assertTrue(work.is_dir())
+
+        ipa.unlink()
+        with (patch.object(original, 'sealed', return_value={'archive': old_owner}),
+              self.assertRaisesRegex(ValueError, 'original export appeared before scratch cleanup')):
+            action.cleanup_replaced_archive_scratch(original, old_owner, replacement)
+        self.assertEqual(replacement_ipa.read_bytes(), b'replacement')
+        self.assertTrue(work.is_dir())
 
     def test_late_original_export_blocks_replacement_seal_and_preserves_both_attempts(self):
         self.profile = 'release'
@@ -1020,6 +1182,113 @@ class RecoveryFixture(unittest.TestCase):
         self.assertEqual(original.journal(), (None, None))
         self.assertEqual(self.transport_calls, [])
         self.assertTrue((original.attempt(owner) / 'package' / receipt['ipa']['name']).exists())
+
+    def test_disappearing_public_artifact_blocks_durable_start_or_transfer(self):
+        for boundary in ('commit object', 'start ref'):
+            with self.subTest(boundary=boundary):
+                self.setUp()
+                delivery, _, sealed = self.packaged('38')
+                self.add_run(3802, recovery=True, build='38')
+                request = self.api.request
+                start_ref = 'refs/' + self.records.path('upload-start', delivery.key)
+
+                def remove_artifact(path, payload=None, missing=False):
+                    response = request(path, payload, missing)
+                    if ((boundary == 'commit object' and path == 'git/commits'
+                         and json.loads(payload['message'])['kind'] == 'upload-start')
+                            or (boundary == 'start ref' and path == 'git/refs' and payload['ref'] == start_ref)):
+                        self.api.artifacts[3801].clear()
+                    return response
+
+                manifest = sealed['manifestSha256']
+                with self.context(3802, origin=3801, build='38', manifest=manifest, stage='upload') as workspace:
+                    action.restore_private_beta()
+                    action.manual_preflight()
+                    os.environ['AEGIS_IOS_VERIFIED_MANIFEST_SHA256'] = manifest
+                    with (patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(workspace)),
+                          patch.object(self.api, 'request', side_effect=remove_artifact),
+                          self.assertRaisesRegex(ValueError, 'Original public package artifact is missing')):
+                        action.manual_upload()
+                intent, result = delivery.journal()
+                self.assertEqual(self.api.artifacts[3801], [])
+                self.assertIsNone(result)
+                self.assertEqual(self.transport_calls, [])
+                if boundary == 'commit object':
+                    self.assertIsNone(intent)
+                else:
+                    self.assertEqual(intent['manifestSha256'], manifest)
+                    self.api.runs[3802]['status'] = 'completed'
+                    self.add_run(3803, recovery=True, build='38')
+                    with self.context(3803, origin=3801, build='38'), redirect_stdout(io.StringIO()) as report:
+                        action.recover_manual_delivery()
+                    self.assertIn('route=reconcile', self.output_path.read_text())
+                    self.assertIn('upload_outcome_unknown', report.getvalue())
+                    self.assertEqual(delivery.journal(), (intent, None))
+                    self.assertEqual(self.transport_calls, [])
+
+    def test_upload_terminal_can_be_recorded_and_checked_after_public_artifact_disappears(self):
+        delivery, _, sealed = self.packaged('38')
+        self.add_run(3802, recovery=True, build='38')
+        manifest = sealed['manifestSha256']
+        with self.context(3802, origin=3801, build='38', manifest=manifest, stage='upload') as workspace:
+            action.restore_private_beta()
+            action.manual_preflight()
+            os.environ['AEGIS_IOS_VERIFIED_MANIFEST_SHA256'] = manifest
+            ipa = workspace / sealed['ipa']['name']
+            original_bytes = ipa.read_bytes()
+
+            def after_transport():
+                self.api.artifacts[3801].clear()
+                ipa.write_bytes(b'changed during altool')
+
+            with patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(
+                    workspace, after_transport=after_transport)):
+                action.manual_upload()
+            self.durable_cli('upload-check', '--directory', str(workspace))
+            self.assertNotEqual(action.transport.digest(ipa), sealed['ipa']['sha256'])
+        intent, result = delivery.journal()
+        self.assertEqual(result['intent'], intent)
+        self.assertEqual(intent['parameters']['ipaSha256'], sealed['ipa']['sha256'])
+        self.assertEqual(self.transport_calls, [('3802', sealed['ipa']['sha256'], original_bytes)])
+        self.assertNotIn(str(self.runner_temp), json.dumps(result))
+
+    def test_upload_terminal_rejects_missing_unrelated_or_changed_snapshots(self):
+        delivery, _, sealed = self.packaged('38')
+        self.add_run(3802, recovery=True, build='38')
+        with self.context(3802, origin=3801, build='38', manifest=sealed['manifestSha256'], stage='upload') as workspace:
+            action.restore_private_beta()
+
+            def rejected_snapshots(snapshot):
+                arguments = ('--directory', str(workspace))
+                original = workspace / snapshot.name
+                raw = snapshot.read_bytes()
+                other_job = self.runner_temp / 'aegis-ios-asc-ios-gh-3801-1-other'
+                other_job.mkdir(mode=0o700)
+                unrelated = other_job / snapshot.name
+                unrelated.write_bytes(raw)
+                unrelated.chmod(0o400)
+                alias = self.runner_temp / 'aegis-ios-asc-ios-gh-3802-1-alias'
+                alias.symlink_to(snapshot.parent, target_is_directory=True)
+                for path, message in ((None, 'requires the private uploaded IPA'),
+                                      (original, 'this job'), (unrelated, 'this job'),
+                                      (alias / snapshot.name, 'path unavailable')):
+                    with self.subTest(path=path), self.assertRaisesRegex(ValueError, message):
+                        options = () if path is None else ('--uploaded-ipa', str(path))
+                        self.durable_cli('upload-result', *arguments, *options)
+                    self.assertIsNone(delivery.journal()[1])
+
+                snapshot.chmod(0o600)
+                snapshot.write_bytes(b'substituted SHA')
+                snapshot.chmod(0o400)
+                with self.assertRaisesRegex(ValueError, 'differs from the sealed digest'):
+                    self.durable_cli('upload-result', *arguments, '--uploaded-ipa', str(snapshot))
+                self.assertIsNone(delivery.journal()[1])
+                snapshot.chmod(0o600)
+                snapshot.write_bytes(raw)
+                snapshot.chmod(0o400)
+
+            self.publish_fixture(workspace, before_result=rejected_snapshots)
+        self.assertEqual(delivery.journal()[1]['intent']['parameters']['ipaSha256'], sealed['ipa']['sha256'])
 
     def test_late_original_export_after_remote_authorization_blocks_transport(self):
         self.profile, self.kind = 'beta', 'external-beta'

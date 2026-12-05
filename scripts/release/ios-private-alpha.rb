@@ -37,7 +37,7 @@ module AegisPrivateAlpha
       inputs = File.join(@private_root, 'inputs')
       recoverable = ENV['RELEASE_RECOVERABLE'] == 'true'
       if recoverable
-        run('python3', File.join(request.root, 'scripts/release/ios-action.py'), 'check-manual-archive')
+        check_manual_archive!
         Dir.mkdir(request.directory, 0o700)
       end
       work = recoverable ? File.join(request.directory, 'work') : File.join(@private_root, 'work')
@@ -66,6 +66,7 @@ module AegisPrivateAlpha
         "AEGIS_PRIVATE_TEST_NODE_FILE=#{File.join(inputs, 'AegisPrivateTestNode.vless')}",
         "AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE=#{File.join(inputs, 'AegisPrivateTestSubscription.json')}"
       ].concat(geosite_policy_xcode_arguments).shelljoin
+      check_manual_archive! if recoverable
       @fastlane.build_app(project: project, scheme: 'Aegis-Release', configuration: 'Release', clean: true,
                           destination: 'generic/platform=iOS', output_directory: recoverable ? request.directory : work, output_name: name,
                           archive_path: File.join(work, 'Aegis.xcarchive'), derived_data_path: File.join(work, 'DerivedData'),

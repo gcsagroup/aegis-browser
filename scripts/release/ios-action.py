@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -391,22 +392,32 @@ def check_retained_alpha_inputs(delivery, owner):
 
 def cleanup_replaced_archive_scratch(delivery, original, owner):
     pending = delivery.pending(original)
-    if not recovery.exists(pending):
-        return
+    optional_errors = (OSError, ValueError, subprocess.SubprocessError)
+    inconclusive = False
     try:
-        if delivery.sealed(original) is not None:
-            return
-    except (OSError, ValueError):
+        has_scratch = recovery.exists(pending)
+    except optional_errors:
+        has_scratch = False
+        inconclusive = True
+    if has_scratch:
+        check_retained_alpha_inputs(delivery, owner)
+
+    probes = (lambda: delivery.sealed(original) is not None,
+              lambda: recovery.exists(delivery.attempt(original)),
+              lambda: delivery.has_export_evidence(original))
+    for probe in probes:
+        try:
+            original_export = probe()
+        except optional_errors:
+            inconclusive = True
+            continue
+        if original_export:
+            raise ValueError('The original export appeared before scratch cleanup; preserve both attempts')
+    if inconclusive:
         print('::warning::The original archive scratch could not be inspected')
         return
-    check_retained_alpha_inputs(delivery, owner)
-    try:
-        original_export = recovery.exists(delivery.attempt(original)) or delivery.has_export_evidence(original)
-    except (OSError, ValueError):
-        print('::warning::The original archive scratch could not be inspected')
+    if not has_scratch:
         return
-    if original_export:
-        raise ValueError('The original export appeared before scratch cleanup; preserve both attempts')
     try:
         work = pending / 'export' / 'work'
         if recovery.exists(work):
@@ -416,7 +427,7 @@ def cleanup_replaced_archive_scratch(delivery, original, owner):
             for path in recovery.private(temp).iterdir():
                 if path.name.startswith('aegis-core-'):
                     shutil.rmtree(recovery.private(path))
-    except (OSError, ValueError):
+    except optional_errors:
         print('::warning::The original archive scratch could not be reclaimed')
 
 
@@ -454,9 +465,15 @@ def require_manual_package_locator(delivery, owner, receipt):
             raise ValueError('Standard delivery requires successful original package and seal jobs')
     artifacts = delivery.store.api.request(f'actions/runs/{run_id}/artifacts?per_page=100')
     matches = [row for row in artifacts['artifacts'] if row.get('name') == name]
+    expires_at = matches[0].get('expires_at') if len(matches) == 1 else None
+    try:
+        expiry = datetime.fromisoformat(expires_at.replace('Z', '+00:00')) if isinstance(expires_at, str) else None
+    except ValueError:
+        expiry = None
     if (artifacts['total_count'] != len(artifacts['artifacts']) or len(matches) != 1
             or matches[0].get('id') != locator['artifact_id'] or matches[0].get('expired') is not False
-            or matches[0].get('digest') != locator['artifact_digest']):
+            or matches[0].get('digest') != locator['artifact_digest']
+            or expiry is None or expiry.tzinfo is None or expiry <= datetime.now(timezone.utc)):
         raise ValueError('Original public package artifact is missing, expired, or differs from its immutable locator')
 
 

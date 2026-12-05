@@ -11,7 +11,7 @@ module AegisRelease
       @request, @digest = request, digest
     end
 
-    def perform(operation, parameters = {})
+    def perform(operation, parameters = {}, uploaded_ipa: nil)
       root = @request.directory
       lock_path = AegisRelease.real_path!(File.join(root, '.store.lock'))
       File.open(lock_path, File::RDWR | File::CREAT, 0o600) do |lock|
@@ -33,7 +33,10 @@ module AegisRelease
         terminal = {'intent' => intent, 'result' => result, 'completedAt' => Time.now.utc.iso8601}
         terminal['durableRecordSchema'] = 'ios-product-delivery-v1' if operation == 'apple-upload'
         AegisRelease.write_new(finished, terminal)
-        durable('upload-result') if operation == 'apple-upload'
+        if operation == 'apple-upload'
+          options = uploaded_ipa ? ['--uploaded-ipa', uploaded_ipa] : []
+          durable('upload-result', *options)
+        end
         result
       end
     end
@@ -101,39 +104,59 @@ module AegisRelease
       # submission and distribution to their own stages.
       # GitHub Actions cleans RUNNER_TEMP at job boundaries even if Ruby cannot unwind.
       runner_temp = File.realpath(ENV.fetch('RUNNER_TEMP'))
-      info = File.stat(runner_temp)
-      AegisRelease.require!(info.directory? && info.uid == Process.uid && (info.mode & 0o022).zero?,
-                            'Store credentials need runner-owned temporary storage')
-      Dir.mktmpdir('aegis-ios-asc-', runner_temp) do |directory|
-        if RUBY_PLATFORM.include?('darwin')
-          permissions, status = Open3.capture2('/bin/ls', '-lde', '--', directory)
-          AegisRelease.require!(status.success? && permissions.lines.drop(1).none? { |line| /\A\s*\d+:\s/.match?(line) },
-                                'Store credentials need a temporary directory without extended ACLs')
-        end
+      check_upload_path!(runner_temp, forbidden_mode: 0o022)
+      Dir.mktmpdir("aegis-ios-asc-#{@request.run_id}-", runner_temp) do |directory|
+        check_upload_path!(directory, forbidden_mode: 0o077)
         key_path = File.join(directory, "AuthKey_#{key_id}.p8")
         File.open(key_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |file| file.write(key) }
         snapshot = File.join(directory, name)
         identity = copy_ipa_snapshot(ipa, snapshot)
         snapshot_identity = ipa_file_identity(File.lstat(snapshot))
         AegisRelease.require!(AegisRelease.digest(snapshot) == expected_sha256, 'IPA snapshot differs from the sealed digest')
-        # Staging can take time. Refresh Apple absence before the journal creates the intent.
-        require_manual_delivery_unoccupied!
+        check_snapshot = lambda do
+          check_upload_path!(runner_temp, forbidden_mode: 0o022)
+          check_upload_path!(directory, forbidden_mode: 0o077)
+          info = check_upload_path!(snapshot, forbidden_mode: 0o077, file: true)
+          AegisRelease.require!(ipa_file_identity(info) == snapshot_identity, 'IPA snapshot changed after verification')
+        end
+        check_staged_ipas = lambda do
+          check_snapshot.call
+          AegisRelease.file!(ipa)
+          AegisRelease.require!(ipa_file_identity(File.lstat(ipa)) == identity, 'Original IPA bytes changed after staging')
+        end
         transfer = lambda do
           local_check = prepare_transfer&.call
           (authorize_transfer || @admission)&.call
           local_check&.call
-          AegisRelease.file!(snapshot)
-          AegisRelease.require!(ipa_file_identity(File.lstat(snapshot)) == snapshot_identity, 'IPA snapshot changed after verification')
-          AegisRelease.file!(ipa)
-          AegisRelease.require!(ipa_file_identity(File.lstat(ipa)) == identity, 'IPA bytes changed after upload intent')
+          check_staged_ipas.call
           AegisRelease.command('xcrun', 'altool', '--upload-app', '-f', snapshot, '-t', 'ios',
                                '--apiKey', key_id, '--apiIssuer', issuer, '--p8-file-path', key_path,
                                '--output-format', 'json', cwd: @request.root)
+          check_snapshot.call
           upload_result
         end
-        yield transfer
+        # Staging can take time. Refresh Apple and source admission before creating the intent.
+        require_manual_delivery_unoccupied!
+        @admission&.call
+        check_staged_ipas.call
+        yield transfer, snapshot
       end
     end
+
+    def check_upload_path!(path, forbidden_mode:, file: false)
+      AegisRelease.real_path!(path)
+      info = File.lstat(path)
+      expected_type = file ? info.file? && info.nlink == 1 : info.directory?
+      AegisRelease.require!(expected_type && info.uid == Process.uid && (info.mode & forbidden_mode).zero?,
+                            'Store upload needs runner-owned temporary storage and a private snapshot')
+      if RUBY_PLATFORM.include?('darwin')
+        permissions, status = Open3.capture2('/bin/ls', '-lde', '--', path)
+        AegisRelease.require!(status.success? && permissions.lines.drop(1).none? { |line| /\A\s*\d+:\s/.match?(line) },
+                              'Store upload needs temporary paths without extended ACLs')
+      end
+      info
+    end
+    private :check_upload_path!
 
     def require_manual_delivery_unoccupied!
       inventory = manual_delivery_inventory

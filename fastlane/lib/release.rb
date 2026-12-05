@@ -278,6 +278,10 @@ module AegisRelease
       true
     end
 
+    def check_manual_archive!
+      run('python3', File.join(request.root, 'scripts/release/ios-action.py'), 'check-manual-archive')
+    end
+
     def package
       AegisRelease.require!(RbConfig::CONFIG['host_os'].include?('darwin'), 'iOS packaging requires macOS')
       source = AegisRelease.source(request.root)
@@ -294,7 +298,7 @@ module AegisRelease
       run('python3', File.join(request.root, 'scripts/release/safari_manifest.py'), File.join(request.root, 'apps/ios/SharedWebExtension'))
       if ENV['GITHUB_ACTIONS'] == 'true'
         if ENV['RELEASE_RECOVERABLE'] == 'true'
-          run('python3', File.join(request.root, 'scripts/release/ios-action.py'), 'check-manual-archive')
+          check_manual_archive!
         elsif ENV['AEGIS_IOS_EXTERNAL_BETA'] == 'true'
           run('python3', File.join(request.root, 'scripts/release/ios-action.py'), 'external-beta-export-start')
         else
@@ -385,6 +389,7 @@ module AegisRelease
       private_beta = !@private_beta_xcargs.nil?
       internal_testing_only = request.profile == 'alpha'
       admit_source!
+      check_manual_archive! if ENV['GITHUB_ACTIONS'] == 'true' && ENV['RELEASE_RECOVERABLE'] == 'true'
       @fastlane.build_app(project: project, scheme: 'Aegis-Release', configuration: 'Release', clean: true,
                          destination: 'generic/platform=iOS', output_directory: request.directory, output_name: name,
                          archive_path: File.join(work, 'Aegis.xcarchive'), derived_data_path: File.join(work, 'DerivedData'),
@@ -592,8 +597,8 @@ module AegisRelease
           # invoke the transport only after the create-only record was read back.
           result = client.upload_manual_delivery(path, parameters.fetch('ipaSha256'),
                                                 prepare_transfer: journal.method(:prepare_manual_transfer),
-                                                authorize_transfer: -> { admit_source!(require_active_upload: true) }) do |transfer|
-            journal.perform('apple-upload', parameters, &transfer)
+                                                authorize_transfer: -> { admit_source!(require_active_upload: true) }) do |transfer, snapshot|
+            journal.perform('apple-upload', parameters, uploaded_ipa: snapshot, &transfer)
           end
         else
           result = journal.perform('apple-upload') do

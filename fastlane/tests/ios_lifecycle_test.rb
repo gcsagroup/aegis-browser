@@ -76,14 +76,17 @@ class IosLifecycleTest < ReleaseFixture
     previous_temp = ENV['RUNNER_TEMP']
     app = AegisRelease::IOS_ASC_APPLICATION_ID
     api ||= Api.new { |_path, _query| { 'data' => [] } }
-    store = AegisRelease::AppleStore.new(request(profile: 'beta'), Object.new, api: api, app_id: app)
+    req = request(profile: 'beta', destination: 'testflight', signing_mode: 'manual', run_id: 'ios-gh-3802-1')
+    store = AegisRelease::AppleStore.new(req, Object.new, api: api, app_id: app)
     store.instance_variable_set(:@api_key, { key_id: 'TESTKEY', issuer_id: '87654321-9999-2222-1111-123456789101',
                                             key: Base64.strict_encode64('fixture key'), is_key_content_base64: true })
-    ipa = write('package/Aegis-beta-3.2-69-ios.ipa', 'signed IPA bytes')
-    runner_temp = File.join(@root, 'runner-temp')
+    FileUtils.mkdir_p(req.directory)
+    ipa = File.join(req.directory, 'Aegis-beta-3.2-69-ios.ipa')
+    File.binwrite(ipa, 'signed IPA bytes')
+    runner_temp = File.join(@root, '.artifacts', 'runner-temp')
     Dir.mkdir(runner_temp, 0o700)
     ENV['RUNNER_TEMP'] = runner_temp
-    yield store, ipa, AegisRelease.digest(ipa), runner_temp
+    yield store, ipa, AegisRelease.digest(ipa), runner_temp, req
   ensure
     previous_temp ? ENV['RUNNER_TEMP'] = previous_temp : ENV.delete('RUNNER_TEMP')
   end
@@ -128,11 +131,77 @@ class IosLifecycleTest < ReleaseFixture
           ordering << 'create intent'
           send.call
         end
-        assert_equal [*apple_reads, 'source admission', *apple_reads, 'create intent',
+        assert_equal [*apple_reads, 'source admission', *apple_reads, 'source admission', 'create intent',
                       'durable authorization', 'source admission', 'local evidence', 'transport'], ordering
         assert_empty Dir.children(runner_temp)
       end
     end
+  end
+
+  def test_pipeline_journals_the_exact_uploaded_snapshot_after_the_restored_ipa_changes
+    previous = ENV['RELEASE_RECOVERABLE']
+    ENV['RELEASE_RECOVERABLE'] = 'true'
+    with_manual_delivery_fixture do |store, ipa, sha, runner_temp, req|
+      digest = AegisRelease::Receipt.create(req, [ipa], AegisRelease.source(req.root),
+                                           'appleTeamId' => 'ABCDEFGHIJ', 'certificateSha1' => 'A' * 40,
+                                           'provisioningProfiles' => {})
+      flow = AegisRelease::Pipeline.new(req, Object.new)
+      flow.define_singleton_method(:store) { store }
+      flow.define_singleton_method(:run) { |*| true }
+      store.define_singleton_method(:authenticate) { true }
+      events = []
+      flow.define_singleton_method(:admit_source!) do |require_active_upload: false|
+        events << 'active upload admission' if require_active_upload
+      end
+      sent = nil
+      real_command = AegisRelease.method(:command)
+      fixture = lambda do |*argv, **options|
+        if argv.first == 'xcrun'
+          events << 'altool'
+          assert_equal %w[xcrun altool --upload-app -f], argv.first(4)
+          sent = argv.fetch(4)
+          assert_equal runner_temp, File.dirname(File.dirname(sent))
+          assert_match(/\Aaegis-ios-asc-ios-gh-3802-1-/, File.basename(File.dirname(sent)))
+          assert_equal sha, AegisRelease.digest(sent)
+          File.binwrite(ipa, 'changed during altool')
+          next '{}'
+        end
+        case argv[2]
+        when 'manual-upload-parameters'
+          JSON.generate('ipaSha256' => sha)
+        when 'upload-start', 'upload-authorize', 'upload-check-local', 'upload-result'
+          events << argv[2]
+          assert_equal ['--directory', req.directory], argv[3, 2]
+          case argv[2]
+          when 'upload-start'
+            assert_equal 5, argv.length
+            assert_equal sha, AegisRelease.digest(ipa)
+            assert File.file?(File.join(req.directory, 'apple-upload-started.json'))
+          when 'upload-authorize'
+            assert_equal 5, argv.length
+          when 'upload-check-local'
+            assert_equal ['--local-proof', 'fixture proof'], argv.drop(5)
+          when 'upload-result'
+            assert_equal ['--uploaded-ipa', sent], argv.drop(5)
+            assert_equal sha, AegisRelease.digest(sent)
+            refute_equal sha, AegisRelease.digest(ipa)
+            %w[started result].each do |stage|
+              record = File.read(File.join(req.directory, "apple-upload-#{stage}.json"))
+              assert_includes record, sha
+              refute_includes record, sent
+            end
+          end
+          'fixture proof'
+        else
+          real_command.call(*argv, **options)
+        end
+      end
+      AegisRelease.stub(:command, fixture) { capture_io { flow.upload(digest) } }
+      assert_equal ['upload-start', 'upload-authorize', 'active upload admission', 'upload-check-local', 'altool', 'upload-result'], events
+      assert_empty Dir.children(runner_temp)
+    end
+  ensure
+    ENV['RELEASE_RECOVERABLE'] = previous
   end
 
   def test_manual_upload_refuses_snapshot_errors_before_intent
@@ -229,8 +298,8 @@ class IosLifecycleTest < ReleaseFixture
     end
   end
 
-  def test_manual_upload_refuses_source_that_advanced_during_snapshot_validation
-    with_manual_delivery_fixture do |store, ipa, sha, runner_temp|
+  def test_manual_upload_refuses_source_that_advanced_during_snapshot_validation_before_intent
+    with_manual_delivery_fixture do |store, ipa, sha, runner_temp, req|
       source_current = true
       digest = AegisRelease.method(:digest)
       validate = lambda do |path|
@@ -238,16 +307,46 @@ class IosLifecycleTest < ReleaseFixture
         source_current = false
         digest.call(path)
       end
-      authorize = -> { raise AegisRelease::Error, 'main advanced during hashing' unless source_current }
+      store.instance_variable_set(:@admission, -> { raise AegisRelease::Error, 'main advanced during hashing' unless source_current })
+      authorize = -> { flunk 'Post-intent authorization must not run' }
       AegisRelease.stub(:command, ->(*) { flunk 'Stale source must block transport' }) do
         AegisRelease.stub(:digest, validate) do
           error = assert_raises(AegisRelease::Error) do
-            store.upload_manual_delivery(ipa, sha, authorize_transfer: authorize) { |send| send.call }
+            store.upload_manual_delivery(ipa, sha, authorize_transfer: authorize) { flunk 'Stale source must block intent' }
           end
           assert_match(/main advanced during hashing/, error.message)
         end
       end
+      assert_empty Dir.glob(File.join(req.directory, 'apple-upload-*.json'))
       assert_empty Dir.children(runner_temp)
+    end
+  end
+
+  def test_manual_upload_refuses_same_byte_replacement_during_staging_before_intent
+    with_manual_delivery_fixture do |store, ipa, sha, runner_temp, req|
+      digest = AegisRelease.method(:digest)
+      %i[original snapshot].each do |target|
+        validate = lambda do |path|
+          replaced = target == :original ? ipa : path
+          initial = File.lstat(replaced)
+          File.binwrite("#{replaced}.next", File.binread(replaced))
+          File.chmod(initial.mode & 0o777, "#{replaced}.next")
+          File.rename("#{replaced}.next", replaced)
+          refute_equal initial.ino, File.lstat(replaced).ino
+          assert_equal sha, digest.call(replaced)
+          digest.call(path)
+        end
+        AegisRelease.stub(:command, ->(*) { flunk 'Replaced IPA must block transport' }) do
+          AegisRelease.stub(:digest, validate) do
+            error = assert_raises(AegisRelease::Error) do
+              store.upload_manual_delivery(ipa, sha) { flunk 'Replaced IPA must block intent' }
+            end
+            assert_match(/IPA .*changed/, error.message)
+          end
+        end
+        assert_empty Dir.glob(File.join(req.directory, 'apple-upload-*.json'))
+        assert_empty Dir.children(runner_temp)
+      end
     end
   end
 
