@@ -611,7 +611,10 @@ test('manual recovery routes each product to its admitted archive and Store jobs
     const condition = jobs[job].if.trim().slice(3, -2).replace(/needs\.([a-z-]+)/gu, 'needs["$1"]');
     const github = {event_name: 'workflow_dispatch', ref: 'refs/heads/main', run_attempt: 1,
       workflow_ref: 'gcsagroup/aegis-browser/.github/workflows/ios-delivery.yml@refs/heads/main'};
-    return new Function('needs', 'github', 'cancelled', `return (${condition})`)(needs, github, () => cancelled);
+    return runInNewContext(condition, {needs, github, cancelled: () => cancelled}, {
+      contextCodeGeneration: {strings: false, wasm: false},
+      timeout: 1000,
+    });
   };
   for (const [profile, kind, store, pack] of [
     ['alpha', 'standard', 'upload-new', 'ios-package'], ['beta', 'standard', 'upload-new', 'ios-package'],
