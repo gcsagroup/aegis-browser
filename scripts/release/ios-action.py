@@ -296,10 +296,17 @@ def manual_package_receipt(delivery, owner, package, *, verify_binary=False):
             audience_args = ['--private-alpha-directory', package.parent / 'inputs']
         if external_beta:
             audience_args = ['--external-beta']
-        run(sys.executable, scripts / 'verify-signed-ios.py', *identity_args, delivery.profile, *audience_args,
-            '--team', details['appleTeamId'], '--certificate-sha1', details['certificateSha1'],
-            '--profiles-json', json.dumps(details['provisioningProfiles']), '--source-root', ROOT)
-        run(sys.executable, scripts / 'verify-ios-dsyms.py', *identity_args, '--delivered-symbols', package / symbols)
+        runner_temp = recovery.private(Path(os.environ['RUNNER_TEMP']).resolve(), confined=True)
+        if runner_temp.stat().st_mode & 0o022:
+            raise ValueError('IPA verification requires runner-owned temporary storage')
+        # The runner cleans this location at job boundaries after forced termination.
+        with tempfile.TemporaryDirectory(prefix='aegis-ios-verify-', dir=runner_temp) as scratch:
+            environment = dict(os.environ, TMPDIR=str(recovery.private(Path(scratch))))
+            run(sys.executable, scripts / 'verify-signed-ios.py', *identity_args, delivery.profile, *audience_args,
+                '--team', details['appleTeamId'], '--certificate-sha1', details['certificateSha1'],
+                '--profiles-json', json.dumps(details['provisioningProfiles']), '--source-root', ROOT, environment=environment)
+            run(sys.executable, scripts / 'verify-ios-dsyms.py', *identity_args, '--delivered-symbols', package / symbols,
+                environment=environment)
         if external_beta:
             beta_verifier('verify-external', '--ipa', package / ipa, '--expected-sha256', owner['input_sha256'])
     return dict(archive=owner, manifestSha256=digest, ipa=assets[ipa], dsym=assets[symbols],
@@ -318,7 +325,7 @@ def seal_manual_delivery(delivery, owner):
         origin = dict(repository=durable.REPOSITORY, runId=int(owner['run_id']), attempt=1,
                       sourceSha=owner['source']['sha'], sourceTree=owner['source']['tree'],
                       runIdLocal=f"ios-gh-{owner['run_id']}-1", manifestSha256=digest)
-        with tempfile.TemporaryDirectory(prefix='.seal-', dir=final.parent) as temp:
+        with tempfile.TemporaryDirectory(prefix='.seal-', dir=pending) as temp:
             stage = recovery.private(Path(temp)) / 'sealed'
             package = stage / 'package'
             package.mkdir(mode=0o700, parents=True)
@@ -352,7 +359,22 @@ def seal_manual_delivery(delivery, owner):
     delivery.assert_current(owner, recovering=bool(delivery.original_run))
     if recovery.exists(pending):
         shutil.rmtree(recovery.private(pending))
+    original, _ = delivery.owners()
+    if original != owner:
+        cleanup_replaced_archive_scratch(delivery, original)
     return receipt
+
+
+def cleanup_replaced_archive_scratch(delivery, original):
+    work = delivery.pending(original) / 'export' / 'work'
+    if not recovery.exists(work):
+        return
+    try:
+        if (delivery.sealed(original) is None and not recovery.exists(delivery.attempt(original))
+                and not delivery.has_export_evidence(original)):
+            shutil.rmtree(recovery.private(work, confined=True))
+    except (OSError, ValueError):
+        print('::warning::The original archive scratch could not be inspected or reclaimed')
 
 
 def sync_directory(path):

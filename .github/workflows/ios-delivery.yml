@@ -161,7 +161,7 @@ jobs:
         run: python3 scripts/release/ios-delivery-plan.py
       - name: Verify bundled GeoSite release
         if: ${{ steps.plan.outputs.operation == 'package' || steps.plan.outputs.operation == 'package-upload' }}
-        run: bash scripts/ci/verify-ios-delivery-geosite.sh
+        run: bash scripts/ci/ios-verify-delivery-geosite.sh
       - id: shared-runner
         name: Require a shared iOS runner label that excludes the private Alpha runner
         # Status, receipt-free Wait and Release Wait run only on ubuntu-24.04.
@@ -463,7 +463,7 @@ jobs:
         uses: ./.github/actions/ensure-ios-ruby
       - name: Verify bundled GeoSite release before rebuilding
         if: ${{ env.RELEASE_OPERATION == 'recover-delivery' }}
-        run: bash scripts/ci/verify-ios-delivery-geosite.sh
+        run: bash scripts/ci/ios-verify-delivery-geosite.sh
       - name: Revalidate source and locked runtime
         run: |
           node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
@@ -589,7 +589,7 @@ jobs:
           cache: false
       - name: Verify bundled GeoSite release before rebuilding
         if: ${{ env.RELEASE_OPERATION == 'recover-delivery' }}
-        run: bash scripts/ci/verify-ios-delivery-geosite.sh
+        run: bash scripts/ci/ios-verify-delivery-geosite.sh
       - name: Revalidate operator and exact source before loading private inputs
         run: |
           node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"

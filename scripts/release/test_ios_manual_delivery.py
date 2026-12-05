@@ -64,6 +64,8 @@ class RecoveryFixture(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name).resolve()
+        self.runner_temp = self.home / 'runner-temp'
+        self.runner_temp.mkdir(mode=0o700)
         self.host_store = self.home / '.local/share/aegis-ios-manual-delivery'
         self.profile, self.kind = 'alpha', 'standard'
         self.api = WorkflowApi()
@@ -71,6 +73,7 @@ class RecoveryFixture(unittest.TestCase):
         self.compile_calls = []
         self.transport_calls = []
         self.verifier_calls = []
+        self.verifier_scratch = []
         self.output_path = self.home / 'outputs'
 
     def add_run(self, run_id, *, recovery=False, completed=False, build='37'):
@@ -104,6 +107,7 @@ class RecoveryFixture(unittest.TestCase):
                    GITHUB_SHA=SOURCE['sha'],
                    GITHUB_REF='refs/heads/main', GITHUB_EVENT_NAME='workflow_dispatch',
                    RELEASE_RUN_ID=run, RUNNER_ENVIRONMENT='self-hosted', RUNNER_OS='macOS', RUNNER_NAME='fixture-mac',
+                   RUNNER_TEMP=str(self.runner_temp),
                    RELEASE_SIGNING_RUNNER_NAME='fixture-mac',
                    RELEASE_RECOVERABLE='true', RELEASE_RECOVERY_KIND=self.kind, RELEASE_SIGNING_MODE='manual',
                    AEGIS_APPLE_TEAM_ID=TEAM, AEGIS_IOS_CERT_SHA1=CERTIFICATE, AEGIS_IOS_PROFILES=json.dumps(PROFILES),
@@ -145,6 +149,11 @@ class RecoveryFixture(unittest.TestCase):
             return
         self.assertTrue(any(Path(part).name in {'verify-signed-ios.py', 'verify-ios-dsyms.py', 'private-beta-inputs.py'}
                             for part in parts), parts)
+        if Path(parts[1]).name in {'verify-signed-ios.py', 'verify-ios-dsyms.py'}:
+            scratch = Path(options['environment']['TMPDIR'])
+            self.assertEqual(scratch.parent, self.runner_temp)
+            self.assertEqual(scratch.stat().st_mode & 0o777, 0o700)
+            self.verifier_scratch.append(scratch)
         self.verifier_calls.append(parts)
 
     def write_export(self, path, build, *, app_settings=None, registration=b''):
@@ -443,6 +452,8 @@ class RecoveryFixture(unittest.TestCase):
             authority.return_value.run_live_quota.assert_called_once_with(quota)
         self.assertEqual(len(self.compile_calls), 1)
         self.assertEqual(self.transport_calls[0][1], sealed['ipa']['sha256'])
+        self.assertEqual(len(self.verifier_scratch), 4)
+        self.assertTrue(all(not path.exists() for path in self.verifier_scratch))
         self.assertNotIn('fixture-alpha-input', {item.name for item in path.iterdir()})
         self.assertEqual((path.parent / 'inputs' / 'fixture-alpha-input').read_bytes(), payload['fixture-alpha-input'])
 
@@ -644,6 +655,25 @@ class RecoveryFixture(unittest.TestCase):
             action.package()
         self.assertEqual(len(self.compile_calls), 1)
 
+    def test_archive_rerun_is_safe_only_when_the_guard_stopped_archiving(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        self.claim_original(original, None)
+        self.api.attempt_runs[(3701, 1)] = deepcopy(self.api.runs[3701])
+        self.api.runs[3701].update(run_attempt=2, conclusion='failure')
+        guard = dict(name='Require the admitted signing runner', conclusion='failure')
+        archive = dict(name=beta.ARCHIVE_STEPS['standard'], conclusion='failure')
+        row = dict(self.api.jobs[3701][0], run_attempt=2, id=999, steps=[guard, archive])
+        self.api.attempt_jobs[(3701, 2)] = [row]
+        self.add_run(3702, recovery=True)
+        with self.context(3702, origin=3701):
+            with self.assertRaisesRegex(ValueError, 'later attempt'):
+                action.package()
+            self.assertIsNone(self.records.read('archive-recovery', original.key))
+            archive['conclusion'] = 'skipped'
+            action.package()
+        self.assertEqual(len(self.compile_calls), 1)
+
     def reserve(self, delivery, catalogue, check_prior=lambda _: None):
         return delivery.reserve(catalogue, durable.jobs, check_prior, self.apple(delivery.build), signing_sha256=SIGNING_SHA,
                                 archive_settings_sha256=ARCHIVE_SETTINGS_SHA)
@@ -778,7 +808,13 @@ class RecoveryFixture(unittest.TestCase):
         self.profile = 'release'
         self.add_run(3701)
         original = self.delivery(3701)
-        self.reserve(original, None)
+        old_owner = self.reserve(original, None)
+        old_work = original.pending(old_owner) / 'export' / 'work'
+        old_work.parent.mkdir(mode=0o700)
+        old_work.mkdir(mode=0o700)
+        (old_work / 'DerivedData').mkdir()
+        diagnostic = original.pending(old_owner) / 'diagnostic.txt'
+        diagnostic.write_text('Original archive failed before export')
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         with self.context(3702, origin=3701):
@@ -800,6 +836,9 @@ class RecoveryFixture(unittest.TestCase):
         self.assertEqual((params['producerRun'], params['uploadRun']), ('3702', '3702'))
         self.assertEqual(len(self.compile_calls), 1)
         self.assertEqual(self.transport_calls[0][1], sealed['ipa']['sha256'])
+        self.assertFalse(old_work.exists())
+        self.assertTrue(diagnostic.is_file())
+        self.assertEqual(self.records.read('export-start', original.key), old_owner)
 
     def test_unsealed_signed_export_is_repaired_and_tampering_never_falls_back_to_rebuild(self):
         self.add_run(3801, build='38')

@@ -27,18 +27,35 @@ module AegisRelease
                        'include' => 'preReleaseVersion,buildBetaDetail,betaGroups,betaAppReviewSubmission,appStoreVersion', 'limit' => '100')
     end
 
+    def matching_candidates(rows, first_match:)
+      unverified = nil
+      matches = rows.select do |row|
+        match = yield row
+        return [row] if first_match && match
+
+        match
+      rescue KeyError, TypeError, NoMethodError, AegisRelease::Error => error
+        raise unless first_match
+
+        unverified ||= error
+        false
+      end
+      raise unverified if unverified
+
+      matches
+    end
+    private :matching_candidates
+
     def exact_build(strict: false, first_match: false)
       doc = exact_build_document
       versions = doc.fetch('included', []).select { |r| r['type'] == 'preReleaseVersions' }.to_h { |r| [r['id'], r['attributes']] }
-      rows = doc.fetch('data').select do |r|
+      rows = matching_candidates(doc.fetch('data'), first_match: first_match) do |r|
         train = versions[r.dig('relationships', 'preReleaseVersion', 'data', 'id')]
         if strict
           AegisRelease.require!(r['id'].is_a?(String) && !r['id'].empty? && r.dig('attributes', 'version') == @request.build,
                                 'ASC returned an unexpected build identity')
           AegisRelease.require!(train && train['platform'].is_a?(String), 'ASC is missing a candidate build train')
-          matches = train['platform'] == 'IOS' && delivery_version_key(train.fetch('version')) == delivery_version_key(@request.version)
-          return r if first_match && matches
-          matches
+          train['platform'] == 'IOS' && delivery_version_key(train.fetch('version')) == delivery_version_key(@request.version)
         else
           r.dig('attributes', 'version') == @request.build && train && train['version'] == @request.version && train['platform'] == 'IOS'
         end
@@ -62,13 +79,11 @@ module AegisRelease
       # Include records from every state, including failed uploads and empty reservations.
       records = @http.collection("apps/#{app_id}/buildUploads", 'filter[cfBundleVersion]' => @request.build,
                                  'filter[platform]' => 'IOS', 'include' => 'build').fetch('data')
-      records.select do |row|
+      matching_candidates(records, first_match: first_match) do |row|
         attrs = row.fetch('attributes')
         AegisRelease.require!(attrs['cfBundleVersion'] == @request.build && attrs['platform'] == 'IOS',
                               'ASC returned an unexpected upload identity')
-        matches = delivery_version_key(attrs.fetch('cfBundleShortVersionString')) == delivery_version_key(@request.version)
-        return [row] if first_match && matches
-        matches
+        delivery_version_key(attrs.fetch('cfBundleShortVersionString')) == delivery_version_key(@request.version)
       end
     end
 

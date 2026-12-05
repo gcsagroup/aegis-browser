@@ -71,23 +71,27 @@ class IosStatusCliTest < Minitest::Test
                 { 'data' => [{ 'id' => IOS_ASC_APPLICATION_ID, 'attributes' => { 'bundleId' => APP_ID } }] }
               when 'builds'
                 raise Error, 'Build lookups unavailable' if ENV['STATUS_TEST_FAILURE'] == 'build-lookup-with-reservation'
-                if ENV['STATUS_TEST_FAILURE'] == 'upload-lookup-after-build'
+                if %w[upload-lookup-after-build malformed-before-build-match].include?(ENV['STATUS_TEST_FAILURE'])
                   build = { 'id' => 'known-build', 'attributes' => { 'version' => '14' },
                             'relationships' => { 'preReleaseVersion' => { 'data' => { 'id' => 'train' } } } }
                   train = { 'type' => 'preReleaseVersions', 'id' => 'train',
                             'attributes' => { 'version' => '1.0.1', 'platform' => 'IOS' } }
-                  { 'data' => [build], 'included' => [train] }
+                  incomplete = { 'id' => 'missing-train', 'attributes' => { 'version' => '14' } }
+                  rows = ENV['STATUS_TEST_FAILURE'] == 'malformed-before-build-match' ? [incomplete, build] : [build]
+                  { 'data' => rows, 'included' => [train] }
                 else
                   { 'data' => [] }
                 end
               when "apps/#{IOS_ASC_APPLICATION_ID}/buildUploads"
                 File.write(File.join(ENV.fetch('STATUS_TEST_ROOT'), 'upload-lookup'), 'fixture')
-                if ENV['STATUS_TEST_FAILURE'] == 'build-lookup-with-reservation'
+                if %w[build-lookup-with-reservation malformed-before-upload-match].include?(ENV['STATUS_TEST_FAILURE'])
                   upload = { 'id' => 'known-upload', 'attributes' => {
                     'cfBundleVersion' => '14', 'cfBundleShortVersionString' => '1.0.1',
                     'platform' => 'IOS', 'state' => { 'state' => 'AWAITING_UPLOAD' }
                   } }
-                  return { 'data' => [upload] }
+                  incomplete = { 'id' => 'missing-version', 'attributes' => { 'cfBundleVersion' => '14', 'platform' => 'IOS' } }
+                  rows = ENV['STATUS_TEST_FAILURE'] == 'malformed-before-upload-match' ? [incomplete, upload] : [upload]
+                  return { 'data' => rows }
                 end
                 raise Error, 'Upload lookups unavailable'
               else
@@ -141,6 +145,16 @@ class IosStatusCliTest < Minitest::Test
       refute result[:process].success?
       assert_match(/Apple already has this build or upload/, result[:error])
       assert result[:upload_lookup]
+    end
+  end
+
+  def test_manual_precheck_preserves_a_positive_match_after_an_incomplete_candidate
+    %w[malformed-before-build-match malformed-before-upload-match].each do |mode|
+      run_query(mode: 'manual-precheck', failure: mode) do |result|
+        refute result[:process].success?
+        assert_match(/Apple already has this build or upload/, result[:error])
+        assert_equal mode == 'malformed-before-upload-match', result[:upload_lookup]
+      end
     end
   end
 

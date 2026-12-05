@@ -574,7 +574,7 @@ test('public package upload is bound to the successful same-run producer', () =>
 
 test('GeoSite freshness gates new archives and same-build rebuilds, while original-byte routes bypass it', () => {
   const {jobs} = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
-  const script = 'bash scripts/ci/verify-ios-delivery-geosite.sh';
+  const script = 'bash scripts/ci/ios-verify-delivery-geosite.sh';
   const admission = jobs.admission.steps.find(step => step.run === script);
   assert.equal(admission.if, "${{ steps.plan.outputs.operation == 'package' || steps.plan.outputs.operation == 'package-upload' }}");
   for (const name of ['ios-package', 'private-alpha']) {

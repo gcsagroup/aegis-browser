@@ -43,6 +43,15 @@ def stopped_in_admission(run, jobs):
             and executed[0]['conclusion'] in {'failure', 'cancelled'})
 
 
+def guarded_archive_rerun(job, kind):
+    if job_name(job) != PRODUCERS[kind] or job['conclusion'] != 'failure':
+        return False
+    steps = job['steps']
+    guard = [step.get('conclusion') for step in steps if step['name'] == 'Require the admitted signing runner']
+    archive = [step.get('conclusion') for step in steps if step['name'] == ARCHIVE_STEPS[kind]]
+    return guard == ['failure'] and archive == ['skipped']
+
+
 def signing_runner_label(name):
     if not isinstance(name, str) or not re.fullmatch(r'[ -~]{1,64}', name) or name != name.strip():
         raise ValueError('Configure the exact GitHub Actions signing runner name')
@@ -261,10 +270,11 @@ class Delivery:
             attempt_jobs = self.job_inventory(run_id, read_jobs, terminal=True, attempt=number, allow_empty=True)
             executed = [job for job in attempt_jobs if job['conclusion'] != 'skipped']
             store = STORES[self.kind]
-            store_stopped = (len(executed) == 1 and job_name(executed[0]) == store
-                             and executed[0]['conclusion'] in {'failure', 'cancelled'}
-                             and never_uploaded(attempt_jobs, store))
-            if not stopped_in_admission(attempt_run, attempt_jobs) and not store_stopped:
+            delivery_stopped = (bool(executed) and never_uploaded(attempt_jobs, store)
+                                and all(guarded_archive_rerun(job, self.kind)
+                                        or (job_name(job) == store and job['conclusion'] in {'failure', 'cancelled'})
+                                        for job in executed))
+            if not stopped_in_admission(attempt_run, attempt_jobs) and not delivery_stopped:
                 raise ValueError('A later attempt of the original run was not rejected before delivery jobs')
         if attempt > 1:
             final = self.store.api.request(path)
