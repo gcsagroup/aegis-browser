@@ -262,7 +262,7 @@ def stage_sealed(directory, internal):
     if not directory or directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077:
         raise ValueError('Private directory required')
     filename = 'internal-beta.sealed' if internal else 'external-beta.sealed'
-    limit = external_beta_nodes.MAX_INTERNAL_BYTES if internal else external_beta_nodes.MAX_SEALED_BYTES
+    limit = external_beta_nodes.MAX_INTERNAL_BYTES if internal else external_beta_nodes.MAX_EXTERNAL_BYTES
     raw = external_beta_nodes.envelope(catalogue.read_private(private_input_root() / filename, limit), internal)
     require_approved_catalogue(raw, internal)
     if internal:

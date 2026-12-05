@@ -70,11 +70,37 @@ class PrivateBetaTests(unittest.TestCase):
         with patch.object(beta.sys.stdin, 'isatty', return_value=False), patch.object(beta.subprocess, 'run') as open_box:
             open_box.return_value.stdout = clear
             self.assertEqual(beta.approved_digest(box, True), hashlib.sha256(box).hexdigest())
+            self.assertEqual(beta.approved_digest(box, False), hashlib.sha256(box).hexdigest())
             open_box.return_value.stdout = record(invalid[3])
             with self.assertRaises(ValueError):
                 beta.approved_digest(box, True)
-        with self.assertRaises(ValueError):
-            beta.external_beta_nodes.envelope(box, internal=False)
+
+    def test_external_preset_requires_external_approval_and_bundle_identity(self):
+        box = beta.external_beta_nodes.READY_HEADER + bytes(90)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            inputs = root / 'external-beta.sealed'
+            inputs.write_bytes(box)
+            inputs.chmod(0o600)
+            stage = root / 'stage'
+            stage.mkdir(mode=0o700)
+            ipa = root / 'Fixture.ipa'
+            with zipfile.ZipFile(ipa, 'w') as archive:
+                prefix = 'Payload/Aegis.app/'
+                archive.writestr(prefix + 'Info.plist', plistlib.dumps({
+                    'AegisAccessReleaseChannel': 'beta', 'AegisReleaseProfile': 'beta',
+                    'TFInternalTestingOnly': False,
+                }))
+                archive.writestr(prefix + beta.external_beta_nodes.RESOURCE, box)
+            with patch.object(beta, 'private_input_root', return_value=root):
+                with self.approval(box, audience='internal'), self.assertRaises(ValueError):
+                    beta.stage_sealed(stage, False)
+                self.assertFalse((stage / 'nodes.sealed').exists())
+                with self.approval(box, audience='external'):
+                    beta.stage_sealed(stage, False)
+                    beta.verify_sealed(ipa, stage, False)
+                    with self.assertRaises(ValueError):
+                        beta.verify_sealed(ipa, stage, True)
 
     def test_ready_catalogue_uses_internal_pinned_handoff_without_live_quota(self):
         box = beta.external_beta_nodes.READY_HEADER + bytes(90)

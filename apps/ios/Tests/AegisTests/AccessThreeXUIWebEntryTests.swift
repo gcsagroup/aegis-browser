@@ -30,7 +30,7 @@ final class AccessThreeXUIWebEntryTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: ["quota": "unknown", "routes": links.map { ["uri": $0] }])
     }
 
-    func testReadyInternalBetaOpensWithoutGrantAndRejectsOtherAudiences() throws {
+    func testReadyBetaOpensWithoutGrantInApprovedTestBundles() throws {
         let (defaults, suite) = try isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -45,20 +45,30 @@ final class AccessThreeXUIWebEntryTests: XCTestCase {
         damaged[damaged.count - 1] ^= 1
         XCTAssertThrowsError(try AccessExternalBetaEnvelope.openReadyInternal(damaged))
         let storage = AccessReadyBetaNodeStorage(load: { .init() }, save: { _ in XCTFail("Opening should require no write") })
-        for (index, test) in [(true, "beta", bytes), (false, "beta", bytes), (true, "release", bytes), (true, "beta", damaged)].enumerated() {
+        let internalFile = "AegisInternalBetaNodes.sealed"
+        let externalFile = "AegisExternalBetaNodes.sealed"
+        let fixtures = [
+            (true, "beta", internalFile, bytes, 7),
+            (false, "beta", externalFile, bytes, 7),
+            (false, "beta", internalFile, bytes, 0),
+            (true, "beta", externalFile, bytes, 0),
+            (false, "release", externalFile, bytes, 0),
+            (false, "beta", externalFile, damaged, 0)
+        ]
+        for (index, test) in fixtures.enumerated() {
             let directory = root.appendingPathComponent("Fixture\(index).bundle")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let plist: [String: Any] = ["CFBundleIdentifier": "com.gcsa.aegis", "AegisReleaseProfile": test.1,
                                        "AegisAccessReleaseChannel": test.1, "TFInternalTestingOnly": test.0]
             try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
                 .write(to: directory.appendingPathComponent("Info.plist"))
-            try test.2.write(to: directory.appendingPathComponent("AegisInternalBetaNodes.sealed"))
+            try test.3.write(to: directory.appendingPathComponent(test.2))
             let bundle = try XCTUnwrap(Bundle(url: directory))
             let nodes = AccessAlphaNodeCatalogue.product(bundle: bundle, defaults: defaults, readyStorage: storage)
-            XCTAssertEqual(nodes.entries.count, index == 0 ? 7 : 0)
-            XCTAssertEqual(nodes.managesReadyNodes, index == 0)
+            XCTAssertEqual(nodes.entries.count, test.4)
+            XCTAssertEqual(nodes.managesReadyNodes, test.4 > 0)
             XCTAssertNil(nodes.enrollmentResource)
-            if index == 0 {
+            if test.4 > 0 {
                 XCTAssertEqual(nodes.routes.first?.profileKey, .vlessRawReality)
                 XCTAssertEqual(nodes.selectedIndex, 0)
             }

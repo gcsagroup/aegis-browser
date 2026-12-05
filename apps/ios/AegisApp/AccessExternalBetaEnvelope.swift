@@ -99,7 +99,7 @@ enum AccessExternalBetaEnvelope {
         })
     }
 
-    /// The preset key ships with this internal IPA. The signed app and restricted
+    /// The preset key ships with this testing IPA. The signed app and TestFlight
     /// distribution, rather than a per-installation grant, protect these test routes.
     static func openReadyInternal(_ bytes: Data) throws -> Data {
         let prefixSize = readyHeader.count + 32

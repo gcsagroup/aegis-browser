@@ -102,7 +102,7 @@ private func run() throws {
     } else {
         let data = try readInput(limit: AccessExternalBetaEnvelope.maximumSize)
         if data.starts(with: AccessExternalBetaEnvelope.readyHeader) {
-            guard mode == "open-internal" else { throw VaultFailure.refused }
+            guard ["open-internal", "open-external"].contains(mode) else { throw VaultFailure.refused }
             try FileHandle.standardOutput.write(contentsOf: AccessExternalBetaEnvelope.openReadyInternal(data))
             return
         }

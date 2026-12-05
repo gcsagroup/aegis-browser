@@ -123,7 +123,7 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         let url = (external || beta) ? bundle.url(forResource: beta ? "AegisInternalBetaNodes" : "AegisExternalBetaNodes",
                                                    withExtension: "sealed") : nil
         let sealed = url.map { (try? AccessExternalBetaEnvelope.resource($0)) ?? Data() }
-        let ready = beta && sealed?.starts(with: AccessExternalBetaEnvelope.readyHeader) == true
+        let ready = sealed?.starts(with: AccessExternalBetaEnvelope.readyHeader) == true
         let managed = defaults.dictionary(forKey: "com.apple.configuration.managed")
         let clear: Data? = sealed.flatMap {
             if ready { return try? AccessExternalBetaEnvelope.openReadyInternal($0) }
@@ -173,19 +173,21 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
                                            internalTesting: internalTesting) && privateBetaData != nil
         isExternalBeta = !internalTesting && channel == "beta" && profile == "beta" && bundleID == "com.gcsa.aegis" && externalBetaData != nil
         self.privateBetaQuotaUnknown = isPrivateBeta && privateBetaQuotaUnknown
-        self.readyStorage = isPrivateBeta && privateBetaQuotaUnknown ? readyStorage : nil
+        self.readyStorage = (isPrivateBeta && privateBetaQuotaUnknown) || isExternalBeta ? readyStorage : nil
         let alphaData = Self.allowsPackagedNodes(channel: channel, profile: profile, bundleID: bundleID) ? data : nil
         let resource = isExternalBeta ? externalBetaData : (isPrivateBeta ? privateBetaData : alphaData)
         isConfigured = resource != nil
-        let limit = isPrivateBeta ? AccessExternalBetaEnvelope.internalPlaintextLimit : AccessExternalBetaEnvelope.cataloguePlaintextLimit
+        let ready = self.readyStorage != nil
+        let limit = (isPrivateBeta || ready) ? AccessExternalBetaEnvelope.internalPlaintextLimit : AccessExternalBetaEnvelope.cataloguePlaintextLimit
         guard let resource, resource.count <= limit else { return }
         let decoder = JSONDecoder()
         let inputs: [PackagedRoute]
         if isBetaCatalogue {
-            let record = isPrivateBeta ? try? decoder.decode(InternalBetaRecord.self, from: resource) : nil
-            let decoded = isPrivateBeta ? record?.routes : try? decoder.decode([PackagedRoute].self, from: resource)
+            let usesRecord = isPrivateBeta || ready
+            let record = usesRecord ? try? decoder.decode(InternalBetaRecord.self, from: resource) : nil
+            let decoded = usesRecord ? record?.routes : try? decoder.decode([PackagedRoute].self, from: resource)
             guard let routes = decoded else { return }
-            if self.readyStorage != nil {
+            if ready {
                 guard record?.quota == "unknown", routes.allSatisfy({ $0.quotaBytes == nil }) else { return }
             }
             if isPrivateBeta && !self.privateBetaQuotaUnknown {
