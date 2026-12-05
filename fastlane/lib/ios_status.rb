@@ -56,13 +56,24 @@ module AegisRelease
                                  clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) },
                                  sleeper: ->(seconds) { sleep(seconds) })
       deadline = clock.call + timeout
+      value = nil
       loop do
-        value = delivery_inventory(checksum: true)
+        break if value && clock.call >= deadline
+
+        begin
+          value = delivery_inventory(checksum: true)
+        rescue StandardError
+          raise unless value && clock.call >= deadline
+
+          break
+        end
         return value if value['buildId'] || !value.fetch('uploads').empty?
         remaining = deadline - clock.call
-        return value.merge('waitOutcome' => 'timed_out', 'waitTimeoutSeconds' => timeout) unless remaining.positive?
+        break unless remaining.positive?
+
         sleeper.call([interval, remaining].min)
       end
+      value.merge('waitOutcome' => 'timed_out', 'waitTimeoutSeconds' => timeout)
     end
 
     def call

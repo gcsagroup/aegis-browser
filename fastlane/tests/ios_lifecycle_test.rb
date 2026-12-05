@@ -222,6 +222,27 @@ class IosLifecycleTest < ReleaseFixture
     assert(api.calls.all? { |call| call.first == :get })
   end
 
+  def test_delivery_visibility_never_starts_another_read_at_the_deadline
+    query = AegisRelease::BuildStatus.new(version: '3.2', build: '69', api: Object.new)
+    now = 0
+    reads = 0
+    latest = { 'buildId' => nil, 'uploads' => [], 'observedAt' => 'fixture-observation' }
+    inventory = lambda do |**options|
+      assert_equal true, options[:checksum]
+      reads += 1
+      now += 105
+      latest
+    end
+    query.stub(:delivery_inventory, inventory) do
+      result = query.wait_for_delivery_visibility(timeout: 120, interval: 15, clock: -> { now },
+                                                  sleeper: ->(seconds) { now += seconds })
+      assert_equal 'fixture-observation', result['observedAt']
+      assert_equal 'timed_out', result['waitOutcome']
+      assert_equal 120, now
+      assert_equal 1, reads
+    end
+  end
+
   def test_metadata_validates_every_locale_before_any_mutation
     api = Api.new { |_path, _| raw_build }
     assert_raises(AegisRelease::Error) do

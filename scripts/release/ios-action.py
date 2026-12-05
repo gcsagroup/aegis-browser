@@ -210,6 +210,8 @@ def check_manual_archive():
 
 
 def package_manual_delivery(delivery, compile_package, *, alpha_inputs=None):
+    firebase = alpha.load('ios_delivery_firebase', ROOT / 'apps/ios/scripts/firebase_config.py')
+    firebase.configured_registration(ROOT / 'apps/ios/Firebase', delivery.profile)
     if delivery.kind == 'private-alpha':
         inputs, _ = alpha.checked_inputs(alpha_inputs)
         digest = alpha.input_digest(inputs)
@@ -360,26 +362,39 @@ def seal_manual_delivery(delivery, owner):
     delivery.assert_current(owner, recovering=bool(delivery.original_run))
     recorded = delivery.sealed(owner)
     if recorded is None:
-        delivery.store.create('manual-sealed', delivery.seal_key(owner), receipt)
+        delivery.store.create('manual-sealed', delivery.seal_key(owner), receipt,
+                              before_ref=lambda: delivery.assert_current(owner, recovering=bool(delivery.original_run)))
     elif recorded != receipt:
         raise ValueError('Sealed package does not match its permanent receipt')
+    finish_sealed_archive_cleanup(delivery, owner)
+    return receipt
+
+
+def finish_sealed_archive_cleanup(delivery, owner):
     delivery.assert_current(owner, recovering=bool(delivery.original_run))
+    pending = delivery.pending(owner)
     if recovery.exists(pending):
         shutil.rmtree(recovery.private(pending))
     original, _ = delivery.owners()
     if original != owner:
         cleanup_replaced_archive_scratch(delivery, original)
-    return receipt
 
 
 def cleanup_replaced_archive_scratch(delivery, original):
-    work = delivery.pending(original) / 'export' / 'work'
-    if not recovery.exists(work):
+    pending = delivery.pending(original)
+    if not recovery.exists(pending):
         return
     try:
         if (delivery.sealed(original) is None and not recovery.exists(delivery.attempt(original))
                 and not delivery.has_export_evidence(original)):
-            shutil.rmtree(recovery.private(work, confined=True))
+            work = pending / 'export' / 'work'
+            if recovery.exists(work):
+                shutil.rmtree(recovery.private(work, confined=True))
+            temp = pending / 'tmp'
+            if recovery.exists(temp):
+                for path in recovery.private(temp).iterdir():
+                    if path.name.startswith('aegis-core-'):
+                        shutil.rmtree(recovery.private(path))
     except (OSError, ValueError):
         print('::warning::The original archive scratch could not be inspected or reclaimed')
 
@@ -504,9 +519,14 @@ def recover_manual_delivery():
         return
     check_manual_upload_runs()
     if route in {'repair', 'upload'}:
-        if delivery.sealed(owner) is None:
-            seal_manual_delivery(delivery, owner)
         receipt = delivery.sealed(owner)
+        if receipt is None:
+            receipt = seal_manual_delivery(delivery, owner)
+        elif recovery.exists(delivery.pending(owner)):
+            package = recovery.private(delivery.attempt(owner)) / 'package'
+            if manual_package_receipt(delivery, owner, package) != receipt:
+                raise ValueError('Retained package differs from the permanent seal; preserve original scratch')
+            finish_sealed_archive_cleanup(delivery, owner)
         if receipt is None or receipt.get('archive') != owner:
             raise ValueError('Sealed package owner differs')
         output('manifest_sha256', receipt['manifestSha256'])
@@ -1054,6 +1074,10 @@ def unstarted_store_run(row):
 def import_package():
     sha, tree = source()
     repository = os.environ['GITHUB_REPOSITORY']
+    if os.environ.get('RELEASE_STAGE') == 'upload':
+        budget = durable.key(os.environ['RELEASE_VERSION'], os.environ['RELEASE_BUILD'])
+        if (durable.records().read('export-start', budget) or {}).get('schema') == recovery.SCHEMA:
+            raise ValueError('Use Recover delivery for this enrolled manual package')
     package_run = int(os.environ['PACKAGE_RUN_ID'])
     state_run = int(os.environ.get('UPLOAD_RUN_ID') or package_run)
     record = api(f'actions/runs/{state_run}')

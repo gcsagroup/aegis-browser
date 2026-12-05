@@ -28,7 +28,19 @@ TEAM = 'TEST1234AA'
 CERTIFICATE = '0' * 40
 PROFILES = {app: 'Fixture ' + app for app in beta.PROFILE_APPS}
 SIGNING_SHA = beta.signing_identity_digest(TEAM, CERTIFICATE, PROFILES)
-ARCHIVE_SETTINGS_SHA = beta.archive_settings_digest('alpha', {})
+FIREBASE_IDENTITIES = json.loads((action.ROOT / 'apps/ios/Firebase/identities.json').read_text())
+
+
+def firebase_fixture(tier, **overrides):
+    identity = FIREBASE_IDENTITIES[tier]
+    return plistlib.dumps(dict(BUNDLE_ID='com.gcsa.aegis', PROJECT_ID=identity['project'],
+                               GOOGLE_APP_ID=identity['app'], GCM_SENDER_ID=identity['app'].split(':')[1],
+                               API_KEY='offline-release-fixture') | overrides)
+
+
+FIREBASE_ENV = {f'AEGIS_IOS_FIREBASE_{tier.upper()}_PLIST_BASE64': base64.b64encode(firebase_fixture(tier)).decode('ascii')
+                for tier in FIREBASE_IDENTITIES}
+ARCHIVE_SETTINGS_SHA = {profile: beta.archive_settings_digest(profile, FIREBASE_ENV) for profile in ('alpha', 'beta', 'release')}
 
 
 class WorkflowApi(FakeGitHub):
@@ -111,6 +123,7 @@ class RecoveryFixture(unittest.TestCase):
                    RELEASE_SIGNING_RUNNER_NAME='fixture-mac',
                    RELEASE_RECOVERABLE='true', RELEASE_RECOVERY_KIND=self.kind, RELEASE_SIGNING_MODE='manual',
                    AEGIS_APPLE_TEAM_ID=TEAM, AEGIS_IOS_CERT_SHA1=CERTIFICATE, AEGIS_IOS_PROFILES=json.dumps(PROFILES),
+                   **FIREBASE_ENV,
                    AEGIS_IOS_BETA_TEST_NODE_ENABLED=str(self.kind == 'external-beta').lower(),
                    AEGIS_IOS_EXTERNAL_BETA=str(self.kind == 'external-beta').lower(),
                    AEGIS_IOS_ALPHA_NODES_ENABLED=str(self.kind == 'private-alpha').lower(),
@@ -156,7 +169,7 @@ class RecoveryFixture(unittest.TestCase):
             self.verifier_scratch.append(scratch)
         self.verifier_calls.append(parts)
 
-    def write_export(self, path, build, *, app_settings=None, registration=b''):
+    def write_export(self, path, build, *, app_settings=None, registration=None):
         path.mkdir(mode=0o700)
         stem = f'Aegis-{self.profile}-{VERSION}-{build}-ios'
         assets = []
@@ -164,7 +177,8 @@ class RecoveryFixture(unittest.TestCase):
         app = dict(CFBundleIdentifier='com.gcsa.aegis', AegisReleaseProfile=self.profile, AegisFirebaseChannel=self.profile)
         with zipfile.ZipFile(signed, 'w') as archive:
             archive.writestr('Payload/Aegis.app/Info.plist', plistlib.dumps(app | (app_settings or {})))
-            archive.writestr('Payload/Aegis.app/AegisFirebase.plist', registration)
+            tier = 'prod' if self.profile == 'release' else 'dev'
+            archive.writestr('Payload/Aegis.app/AegisFirebase.plist', firebase_fixture(tier) if registration is None else registration)
         for name, raw in ((stem + '.ipa', signed.getvalue()), (stem + '.app.dSYM.zip', b'fixture dSYM')):
             asset = path / name
             asset.write_bytes(raw)
@@ -676,7 +690,7 @@ class RecoveryFixture(unittest.TestCase):
 
     def reserve(self, delivery, catalogue, check_prior=lambda _: None):
         return delivery.reserve(catalogue, durable.jobs, check_prior, self.apple(delivery.build), signing_sha256=SIGNING_SHA,
-                                archive_settings_sha256=ARCHIVE_SETTINGS_SHA)
+                                archive_settings_sha256=ARCHIVE_SETTINGS_SHA[self.profile])
 
     def claim_original(self, original, catalogue):
         self.reserve(original, catalogue)
@@ -690,7 +704,8 @@ class RecoveryFixture(unittest.TestCase):
         self.add_run(3702, recovery=True)
         for key in ('AEGIS_GEOSITE_POLICY_URL', 'AEGIS_GEOSITE_POLICY_PUBLIC_KEY', 'AEGIS_IOS_FIREBASE_PROD_PLIST_BASE64'):
             with self.subTest(key=key), self.context(3702, origin=3701):
-                os.environ[key] = base64.b64encode(b'changed-fixture').decode('ascii') if 'FIREBASE' in key else 'changed-fixture'
+                os.environ[key] = (base64.b64encode(firebase_fixture('prod', IS_ANALYTICS_ENABLED=True)).decode('ascii')
+                                   if 'FIREBASE' in key else 'changed-fixture')
                 with self.assertRaisesRegex(ValueError, 'archive settings changed'):
                     action.package()
                 self.assertIsNone(self.records.read('archive-recovery', original.key))
@@ -734,7 +749,7 @@ class RecoveryFixture(unittest.TestCase):
         with (patch.object(self.api, 'request', side_effect=delay_immutable_record),
               self.assertRaisesRegex(ValueError, 'observation expired')):
             delivery.reserve(None, durable.jobs, self.assertTrue, observation, signing_sha256=SIGNING_SHA,
-                             archive_settings_sha256=ARCHIVE_SETTINGS_SHA)
+                             archive_settings_sha256=ARCHIVE_SETTINGS_SHA[self.profile])
         self.assertIsNone(self.records.read('archive-recovery', original.key))
 
     def test_reservation_without_build_is_reported_separately_and_never_sends(self):
@@ -765,7 +780,7 @@ class RecoveryFixture(unittest.TestCase):
             delivery.owners()
 
     def test_repair_rejects_different_embedded_geosite_or_firebase_settings(self):
-        for settings, registration in (({'AegisGeoSitePolicyPublicKey': 'replacement-key'}, b''),
+        for settings, registration in (({'AegisGeoSitePolicyPublicKey': 'replacement-key'}, None),
                                        ({}, b'replacement Firebase registration')):
             with self.subTest(settings=settings, registration=registration):
                 self.setUp()
@@ -854,6 +869,9 @@ class RecoveryFixture(unittest.TestCase):
         old_work.parent.mkdir(mode=0o700)
         old_work.mkdir(mode=0o700)
         (old_work / 'DerivedData').mkdir()
+        abandoned_build = original.pending(old_owner) / 'tmp' / 'aegis-core-fixture'
+        abandoned_build.parent.mkdir(mode=0o700)
+        abandoned_build.mkdir(mode=0o700)
         diagnostic = original.pending(old_owner) / 'diagnostic.txt'
         diagnostic.write_text('Original archive failed before export')
         self.api.runs[3701]['status'] = 'completed'
@@ -878,8 +896,113 @@ class RecoveryFixture(unittest.TestCase):
         self.assertEqual(len(self.compile_calls), 1)
         self.assertEqual(self.transport_calls[0][1], sealed['ipa']['sha256'])
         self.assertFalse(old_work.exists())
+        self.assertFalse(abandoned_build.exists())
         self.assertTrue(diagnostic.is_file())
         self.assertEqual(self.records.read('export-start', original.key), old_owner)
+
+    def test_late_original_export_blocks_replacement_seal_and_preserves_both_attempts(self):
+        self.profile = 'release'
+        self.add_run(3701)
+        original = self.delivery(3701)
+        old_owner = self.reserve(original, None)
+        old_export = original.pending(old_owner) / 'export'
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702, recovery=True)
+
+        def late_export(*command, **options):
+            result = self.fixture_command(*command, **options)
+            if str(command[0]).endswith('/release'):
+                self.write_export(old_export, '37')
+            return result
+
+        with self.context(3702, origin=3701), patch.object(action, 'run', side_effect=late_export):
+            with self.assertRaisesRegex(ValueError, 'original export appeared'):
+                action.package()
+        replacement = self.records.read('archive-recovery', original.key)
+        self.assertIsNone(original.sealed(replacement))
+        self.assertTrue(any(old_export.glob('*.ipa')))
+        self.assertTrue(any((original.pending(replacement) / 'export').glob('*.ipa')))
+        self.assertEqual(self.transport_calls, [])
+
+    def test_late_original_export_blocks_the_upload_start_ref(self):
+        self.profile, self.kind = 'beta', 'external-beta'
+        self.add_run(3701)
+        original = self.delivery(3701)
+        old_owner = self.reserve(original, CATALOGUE)
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702, recovery=True)
+        with self.context(3702, origin=3701):
+            action.package()
+        self.api.jobs[3702][0]['conclusion'] = 'success'
+        _, owner = self.delivery(3702, origin=3701).owners()
+        receipt = original.sealed(owner)
+        request = self.api.request
+
+        def late_export(path, payload=None, missing=False):
+            result = request(path, payload, missing)
+            if path == 'git/commits' and json.loads(payload['message'])['kind'] == 'upload-start':
+                self.write_export(original.pending(old_owner) / 'export', '37')
+            return result
+
+        with self.context(3702, origin=3701, stage='upload', manifest=receipt['manifestSha256']) as workspace:
+            action.restore_private_beta()
+            action.manual_preflight()
+            os.environ['AEGIS_IOS_VERIFIED_MANIFEST_SHA256'] = receipt['manifestSha256']
+            with (patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(workspace)),
+                  patch.object(self.api, 'request', side_effect=late_export),
+                  self.assertRaisesRegex(ValueError, 'original export appeared')):
+                action.manual_upload()
+        self.assertEqual(original.journal(), (None, None))
+        self.assertEqual(self.transport_calls, [])
+        self.assertTrue((original.attempt(owner) / 'package' / receipt['ipa']['name']).exists())
+
+    def test_missing_or_wrong_firebase_registration_does_not_reserve_build(self):
+        self.add_run(3701)
+        delivery = self.delivery(3701)
+        key = next(name for name in FIREBASE_ENV if '_DEV_' in name)
+        for raw in (b'', firebase_fixture('prod')):
+            with self.subTest(received=bool(raw)), self.context(3701):
+                os.environ[key] = base64.b64encode(raw).decode('ascii')
+                with self.assertRaisesRegex(ValueError, 'Firebase registration|AEGIS_IOS_FIREBASE'):
+                    action.package()
+        self.assertIsNone(self.records.read('export-start', delivery.key))
+        self.assertEqual(self.compile_calls, [])
+
+    def test_lost_seal_acknowledgement_resumes_verified_local_cleanup(self):
+        self.profile, self.kind = 'beta', 'external-beta'
+        self.add_run(3801, build='38')
+        request = self.api.request
+
+        def lose_seal_ack(path, payload=None, missing=False):
+            result = request(path, payload, missing)
+            if path == 'git/refs' and '/manual-sealed/' in payload['ref']:
+                raise ValueError('lost seal acknowledgement')
+            return result
+
+        with self.context(3801, build='38'), patch.object(self.api, 'request', side_effect=lose_seal_ack):
+            with self.assertRaisesRegex(ValueError, 'lost seal acknowledgement'):
+                action.package()
+        delivery = self.delivery(3801, build='38')
+        _, owner = delivery.owners()
+        self.assertTrue(delivery.pending(owner).is_dir())
+        self.assertIsNotNone(delivery.sealed(owner))
+        self.api.runs[3801]['status'] = 'completed'
+        self.add_run(3802, build='38', recovery=True)
+        with self.context(3802, build='38', origin=3801):
+            action.recover_manual_delivery()
+        self.assertFalse(delivery.pending(owner).exists())
+        self.assertTrue((delivery.attempt(owner) / 'package').is_dir())
+        self.assertEqual(self.transport_calls, [])
+
+    def test_full_upload_rejects_enrolled_package_before_import_or_store(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        self.claim_original(original, None)
+        with (self.context(3702, stage='upload'), patch.object(action, 'api') as api,
+              self.assertRaisesRegex(ValueError, 'Use Recover delivery')):
+            action.import_package()
+        api.assert_not_called()
+        self.assertEqual(original.journal(), (None, None))
 
     def test_unsealed_signed_export_is_repaired_and_tampering_never_falls_back_to_rebuild(self):
         self.add_run(3801, build='38')

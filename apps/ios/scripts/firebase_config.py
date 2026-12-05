@@ -72,8 +72,8 @@ def source_paths(root, channel):
     return root / 'identities.json', root / environment(channel) / UPSTREAM_NAME
 
 
-def stage(root, channel):
-    identities_path, config_path = source_paths(root, channel)
+def configured_registration(root, channel):
+    identities_path, _ = source_paths(root, channel)
     key = f'AEGIS_IOS_FIREBASE_{environment(channel).upper()}_PLIST_BASE64'
     encoded = os.environ.get(key, '')
     if not encoded or len(encoded) > (MAX_PLIST_BYTES + 2) // 3 * 4:
@@ -81,6 +81,12 @@ def stage(root, channel):
     raw = base64.b64decode(encoded, validate=True)
     identities = json.loads(read(identities_path))
     validate(raw, identities, channel)
+    return raw
+
+
+def stage(root, channel):
+    _, config_path = source_paths(root, channel)
+    raw = configured_registration(root, channel)
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_bytes(raw)
 

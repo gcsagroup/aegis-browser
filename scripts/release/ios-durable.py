@@ -169,12 +169,16 @@ def main():
         if writer and args.operation == 'upload-start':
             delivery, owner, recovering = writer
             delivery.assert_current(owner, recovering=recovering)
-        store.create(args.operation, budget, value)
-        if writer and args.operation == 'upload-start':
+            store.create(args.operation, budget, value,
+                         before_ref=lambda: delivery.assert_current(owner, recovering=recovering))
             from ios_manual_delivery import RECOVERY, PRIMARY
             delivery.workflow(delivery.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
-            if delivery.owners()[1] != owner:
+            original, current = delivery.owners()
+            if current != owner:
                 raise ValueError('Manual delivery owner changed after intent; reconcile without sending')
+            delivery.check_replaced_export(original, owner)
+        else:
+            store.create(args.operation, budget, value)
 
 
 if __name__ == '__main__':

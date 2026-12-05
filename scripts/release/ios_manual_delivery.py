@@ -294,9 +294,15 @@ class Delivery:
 
     def assert_current(self, owner, *, recovering, producer=False):
         self.workflow(self.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
-        if (owner['source'] != self.source or self.owners()[1] != owner or self.journal() != (None, None)
+        origin, current = self.owners()
+        if (owner['source'] != self.source or current != owner or self.journal() != (None, None)
                 or (producer and owner['run_id'] != self.run_id)):
             raise ValueError('iOS archive ownership or upload state changed; reconcile before writing')
+        self.check_replaced_export(origin, owner)
+
+    def check_replaced_export(self, origin, owner):
+        if origin != owner and (self.sealed(origin) is not None or exists(self.attempt(origin)) or self.has_export_evidence(origin)):
+            raise ValueError('The original export appeared after recovery took ownership; preserve both attempts')
 
     def reserve(self, input_digest, read_jobs, check_prior, apple_inventory, *, signing_sha256, archive_settings_sha256):
         recovering = self.original_run is not None
@@ -329,8 +335,6 @@ class Delivery:
 
             self.store.create('archive-recovery', self.key, value, before_ref=require_fresh_absence)
             self.assert_current(value, recovering=True, producer=True)
-            if self.sealed(original) is not None or exists(self.attempt(original)) or self.has_export_evidence(original):
-                raise ValueError('The original package appeared while recovery was claiming the build')
         else:
             existing = self.store.read('export-start', self.key)
             if existing is not None:
