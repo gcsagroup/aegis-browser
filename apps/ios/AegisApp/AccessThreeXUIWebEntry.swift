@@ -331,23 +331,46 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         else { throw AccessTestNodeError.storageUnavailable }
         var ids = readyPresets.indices.filter { !next.removedPresets.contains($0) }
         var nodes = ids.map { readyPresets[$0] }
+        var reconciled = next
+        reconciled.imports = []
+        var seenImportIDs: Set<Int> = []
         for item in next.imports {
-            guard readyImportIDs.contains(item.id), !ids.contains(item.id),
-                  let node = try? AccessInternalTestNode.parseSingleShareURI(item.uri),
-                  !readyPresets.contains(where: { $0.isWireIdentical(to: node) }),
-                  !nodes.contains(where: { $0.isWireIdentical(to: node) }) else { throw AccessTestNodeError.storageUnavailable }
+            guard readyImportIDs.contains(item.id), seenImportIDs.insert(item.id).inserted,
+                  let node = try? AccessInternalTestNode.parseSingleShareURI(item.uri) else {
+                throw AccessTestNodeError.storageUnavailable
+            }
+            // A later bundle can promote an import to a preset. An explicitly
+            // removed preset stays hidden, so keep an existing import in that case.
+            if let preset = readyPresets.firstIndex(where: { $0.isWireIdentical(to: node) }),
+               !next.removedPresets.contains(preset) {
+                if reconciled.selectedID == item.id { reconciled.selectedID = preset }
+                continue
+            }
+            guard !nodes.contains(where: { $0.isWireIdentical(to: node) }) else {
+                throw AccessTestNodeError.storageUnavailable
+            }
+            reconciled.imports.append(item)
             ids.append(item.id)
             nodes.append(node)
         }
-        if let selectedID = next.selectedID, !ids.contains(selectedID) { throw AccessTestNodeError.storageUnavailable }
-        if persist { try readyStorage.save(next) }
-        readyState = next
+        if let selectedID = reconciled.selectedID, !ids.contains(selectedID) {
+            throw AccessTestNodeError.storageUnavailable
+        }
+        var saveFailed = false
+        if persist {
+            try readyStorage.save(reconciled)
+        } else if reconciled.imports.count != next.imports.count {
+            // The reconciled catalogue can still run if Keychain is temporarily read-only.
+            do { try readyStorage.save(reconciled) }
+            catch { saveFailed = true }
+        }
+        readyState = reconciled
         candidates = nodes
         entries = zip(ids, nodes).map { id, node in
             Entry(id: id, protocolName: node.protocolDisplayName, source: nil, usesSubscription: false)
         }
-        updateSelection(next.selectedID)
-        readyNodeSaveFailed = false
+        updateSelection(reconciled.selectedID)
+        readyNodeSaveFailed = saveFailed
     }
 
     func canSelect(_ entry: Entry, subscription: AccessSubscriptionUsageSession) -> Bool {

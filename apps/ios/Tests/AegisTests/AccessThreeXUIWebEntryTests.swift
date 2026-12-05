@@ -116,6 +116,65 @@ final class AccessThreeXUIWebEntryTests: XCTestCase {
         XCTAssertTrue(catalogue(missing).entries.isEmpty)
     }
 
+    func testReadyInternalBetaUpgradeCoalescesImportsAndPreservesSelectionAndRemovedPresets() throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var saved = AccessReadyBetaNodeState()
+        var writes = 0
+        var allowWrites = true
+        let storage = AccessReadyBetaNodeStorage(load: { saved }, save: {
+            guard allowWrites else { throw AccessTestNodeError.storageUnavailable }
+            saved = $0
+            writes += 1
+        })
+        func catalogue(_ links: [String]) throws -> AccessAlphaNodeCatalogue {
+            .init(channel: "beta", profile: "beta", bundleID: "com.gcsa.aegis", data: nil,
+                  privateBetaData: try readyCatalogueData(links), internalTesting: true, defaults: defaults,
+                  privateBetaQuotaUnknown: true, readyStorage: storage)
+        }
+
+        let original = try readyPresetLinks()
+        let replacements = try readyPresetLinks(port: 8443)
+        var upgraded = original
+        upgraded[1] = replacements[1]
+        upgraded[2] = replacements[2]
+        let previous = try catalogue(original)
+        previous.removeReadyNode(2)
+        previous.removeReadyNode(4)
+        try previous.importReadyNode(replacements[1])
+        try previous.importReadyNode(replacements[2])
+        try previous.importReadyNode(readyPresetLinks(host: "manual.example")[0])
+        previous.select(7)
+
+        allowWrites = false
+        let temporary = try catalogue(upgraded)
+        XCTAssertTrue(temporary.managesReadyNodes)
+        XCTAssertTrue(temporary.readyNodeSaveFailed)
+        XCTAssertEqual(temporary.selectedIndex, 1)
+        XCTAssertEqual(saved.selectedID, 7)
+
+        allowWrites = true
+        let beforeUpgrade = writes
+        let migrated = try catalogue(upgraded)
+        XCTAssertTrue(migrated.managesReadyNodes)
+        XCTAssertEqual(migrated.selectedIndex, 1)
+        XCTAssertEqual(migrated.entries.map(\.id), [0, 1, 3, 5, 6, 8, 9])
+        XCTAssertEqual(saved.removedPresets, [2, 4])
+        XCTAssertEqual(saved.imports.map(\.id), [8, 9])
+        XCTAssertEqual(writes, beforeUpgrade + 1)
+
+        let relaunched = try catalogue(upgraded)
+        XCTAssertEqual(relaunched.selectedIndex, 1)
+        XCTAssertEqual(relaunched.entries, migrated.entries)
+        XCTAssertEqual(writes, beforeUpgrade + 1)
+
+        relaunched.select(8)
+        relaunched.restoreReadyPresets()
+        XCTAssertEqual(relaunched.selectedIndex, 2)
+        XCTAssertEqual(saved.imports.map(\.id), [9])
+        XCTAssertTrue(saved.removedPresets.isEmpty)
+    }
+
     func testRemovingTheActivePresetRevokesWebEntryAndRestoreCanStartAfterDeletingAll() async throws {
         let (defaults, suite) = try isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
