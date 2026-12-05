@@ -201,11 +201,11 @@ def render(platform, root=ROOT, *, bundled_xray=False):
             "GeoSite standard data — sources and licenses",
             GPLV3,
             "The unmodified standard geosite.dat is shipped in the iOS app. It provides the domestic and overseas rule inputs.\n"
-            "Distribution: https://github.com/XTLS/Xray-rules-dat/releases/tag/20261128011702\n"
+            "Distribution: https://github.com/XTLS/Xray-rules-dat/releases/tag/20261203192555\n"
             "Pinned converter source, included input data, and input download scripts: "
             "https://github.com/XTLS/Xray-rules-dat/tree/71449413dd268821143695c5bf3720545f392e63\n"
             "Upstream release workflow: "
-            "https://github.com/XTLS/Xray-rules-dat/blob/20261128011702/.github/workflows/release.yml\n"
+            "https://github.com/XTLS/Xray-rules-dat/blob/20261203192555/.github/workflows/release.yml\n"
             "The release identifies the converter revision. It does not include a snapshot of every downloaded rule input.\n"
             "The GeoSite tools have their own MIT terms. The data comes from the following sources.\n"
             "V2Fly Domain List Community — MIT — https://github.com/v2fly/domain-list-community\n"
@@ -216,7 +216,7 @@ def render(platform, root=ROOT, *, bundled_xray=False):
             "Iran sanctioned domains — https://github.com/armanlife/iran-sanctioned-domains\n"
             "RunetFreedom domains — https://github.com/runetfreedom/russia-domains-list\n"
             "Antifilter.Download community list — https://community.antifilter.download/list/domains.lst\n\n"
-            "XTLS project license — GPL-3.0 — https://github.com/XTLS/Xray-rules-dat/blob/20261128011702/LICENSE\n\n",
+            "XTLS project license — GPL-3.0 — https://github.com/XTLS/Xray-rules-dat/blob/20261203192555/LICENSE\n\n",
         )
         include("V2Fly Domain List Community and inherited GeoSite tools — MIT",
                 f"{ACCESS}/v2fly-domain-list-community.txt",
