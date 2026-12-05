@@ -93,6 +93,10 @@ class DeliveryPlanTests(unittest.TestCase):
         plan = planner.normalize('workflow_dispatch', 'refs/heads/main', inputs)
         self.assertEqual((plan['private_alpha'], plan['private_beta'], plan['destination']),
                          ('true', 'false', 'testflight'))
+        preset = dict(inputs, private_alpha='presets')
+        ready_plan = planner.normalize('workflow_dispatch', 'refs/heads/main', preset)
+        self.assertEqual((ready_plan['private_alpha'], ready_plan['alpha_presets']), ('true', 'true'))
+        self.assertEqual(plan['alpha_presets'], 'false')
         self.assertEqual(planner.normalize('workflow_dispatch', 'refs/heads/main',
                                            dict(inputs, private_alpha='no'))['private_alpha'], 'false')
         self.assertEqual(planner.normalize('push', 'refs/tags/candidate/ios/1.0.3-alpha.13', {})['private_alpha'], 'false')
@@ -101,9 +105,14 @@ class DeliveryPlanTests(unittest.TestCase):
                         dict(private_alpha=''), dict(private_alpha='maybe')):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 planner.normalize('workflow_dispatch', 'refs/heads/main', dict(inputs, **invalid))
+        for invalid in (dict(product='Beta'), dict(operation='Package'), dict(signing_mode='cloud')):
+            with self.subTest(preset=invalid), self.assertRaises(ValueError):
+                planner.normalize('workflow_dispatch', 'refs/heads/main', dict(preset, **invalid))
         for mode, ref in (('full', 'refs/heads/main'), ('simple', 'refs/heads/releases/ios/1.0')):
             with self.subTest(mode=mode, ref=ref), self.assertRaises(ValueError):
                 planner.normalize('workflow_dispatch', ref, inputs, mode)
+            with self.subTest(preset_mode=mode, ref=ref), self.assertRaises(ValueError):
+                planner.normalize('workflow_dispatch', ref, preset, mode)
 
     def test_cloud_form_default_cannot_block_reads_or_reinterpret_existing_package_stages(self):
         for form in ['simple', 'full']:

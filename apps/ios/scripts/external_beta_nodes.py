@@ -7,6 +7,7 @@ from private_alpha_nodes import MAX_NODES, MAX_RESOURCE_BYTES, distinct_json_fie
 
 RESOURCE = 'AegisExternalBetaNodes.sealed'
 INTERNAL_RESOURCE = 'AegisInternalBetaNodes.sealed'
+ALPHA_PRESET_RESOURCE = 'AegisInternalAlphaNodes.sealed'
 LEGACY_RESOURCE = 'AegisExternalBetaNodes.json'
 HEADER = b'Aegis iOS Beta distribution\x00v1\x00'
 INTERNAL_HEADER = b'Aegis iOS internal Beta distribution\x00v1\x00'
@@ -93,6 +94,12 @@ def envelope(data, internal=False):
                else MAX_INTERNAL_BYTES if internal else MAX_SEALED_BYTES)
     if header is None or not len(header) + 60 < len(data) <= maximum:
         raise ValueError('Expected a sealed catalogue for this Beta audience')
+    return data
+
+
+def preset_envelope(data):
+    if not len(READY_HEADER) + 60 < len(data) <= MAX_READY_BYTES or not data.startswith(READY_HEADER):
+        raise ValueError('Expected the signed-package test catalogue format')
     return data
 
 

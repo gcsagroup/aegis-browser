@@ -84,7 +84,7 @@ class PrivateBetaTests(unittest.TestCase):
         box = beta.external_beta_nodes.READY_HEADER + bytes(90)
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            inputs = root / 'external-beta.sealed'
+            inputs = root / beta.SHARED_PRESETS_FILE
             inputs.write_bytes(box)
             inputs.chmod(0o600)
             stage = root / 'stage'
@@ -97,15 +97,28 @@ class PrivateBetaTests(unittest.TestCase):
                     'TFInternalTestingOnly': False,
                 }))
                 archive.writestr(prefix + beta.external_beta_nodes.RESOURCE, box)
-            with patch.object(beta, 'private_input_root', return_value=root):
-                with self.approval(box, audience='internal'), self.assertRaises(ValueError):
-                    beta.stage_sealed(stage, False)
-                self.assertFalse((stage / 'nodes.sealed').exists())
-                with self.approval(box, audience='external'):
+            pin = root / 'ios-test-presets.sha256'
+            digest = hashlib.sha256(box).hexdigest()
+            pin.write_text(digest + '\n')
+            with patch.object(beta, 'private_input_root', return_value=root), \
+                 patch.object(beta, 'SHARED_PRESETS_PIN', pin):
+                for audience in ('internal', 'external'):
+                    with self.approval(box, audience), self.assertRaisesRegex(ValueError, 'approved by the operator'):
+                        beta.stage_sealed(stage, False)
+                    self.assertFalse((stage / 'nodes.sealed').exists())
+                with self.approval(box, audience='external_presets'):
                     beta.stage_sealed(stage, False)
                     beta.verify_sealed(ipa, stage, False)
                     with self.assertRaises(ValueError):
                         beta.verify_sealed(ipa, stage, True)
+                    pin.write_text('0' * 64)
+                    with self.assertRaisesRegex(ValueError, 'shared iOS test presets'):
+                        beta.verify_sealed(ipa, stage, False)
+                legacy_box = beta.external_beta_nodes.HEADER + bytes(90)
+                inputs.write_bytes(legacy_box)
+                pin.write_text(hashlib.sha256(legacy_box).hexdigest())
+                with self.approval(legacy_box, audience='external_presets'), self.assertRaisesRegex(ValueError, 'test catalogue format'):
+                    beta.stage_sealed(stage, False)
 
     def test_ready_catalogue_uses_internal_pinned_handoff_without_live_quota(self):
         box = beta.external_beta_nodes.READY_HEADER + bytes(90)
@@ -168,16 +181,12 @@ class PrivateBetaTests(unittest.TestCase):
                     beta.stage_sealed(out, True)
                 self.assertFalse((out / 'nodes.sealed').exists())
 
-    def test_wrong_operator_digest_rejects_a_well_formed_envelope_in_both_audiences(self):
-        for internal, header in ((False, beta.external_beta_nodes.HEADER), (True, beta.external_beta_nodes.UNKNOWN_QUOTA_HEADER)):
-            raw = header + bytes(range(80))
-            audience = 'internal' if internal else 'external'
-            with self.approval(raw, audience):
-                beta.require_approved_catalogue(raw, internal)
-                with self.assertRaises(ValueError):
-                    beta.require_approved_catalogue(raw[:-1] + b'X', internal)
-                with self.assertRaises(ValueError):
-                    beta.require_approved_catalogue(raw, not internal)
+    def test_wrong_operator_digest_rejects_a_well_formed_internal_envelope(self):
+        raw = beta.external_beta_nodes.UNKNOWN_QUOTA_HEADER + bytes(range(80))
+        with self.approval(raw):
+            beta.require_approved_catalogue(raw, internal=True)
+            with self.assertRaisesRegex(ValueError, 'approved by the operator'):
+                beta.require_approved_catalogue(raw[:-1] + b'X', internal=True)
 
     def test_default_rotation_preserves_the_new_allowance_and_other_routes(self):
         def vision(host, identity):

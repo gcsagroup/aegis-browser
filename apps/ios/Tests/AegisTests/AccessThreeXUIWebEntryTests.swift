@@ -30,48 +30,87 @@ final class AccessThreeXUIWebEntryTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: ["quota": "unknown", "routes": links.map { ["uri": $0] }])
     }
 
-    func testReadyBetaOpensWithoutGrantInApprovedTestBundles() throws {
-        let (defaults, suite) = try isolatedDefaults()
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+    private func sealedPresets(_ clear: Data) throws -> Data {
         let key = SymmetricKey(size: .bits256)
         let prefix = AccessExternalBetaEnvelope.readyHeader + key.withUnsafeBytes { Data($0) }
-        let clear = try readyCatalogueData(readyPresetLinks())
-        let bytes = prefix + (try XCTUnwrap(AES.GCM.seal(clear, using: key, authenticating: prefix).combined))
+        let box = try XCTUnwrap(AES.GCM.seal(clear, using: key, authenticating: prefix).combined)
+        return prefix + box
+    }
+
+    private func packagedCatalogue(_ bytes: Data, filename: String, profile: String, internalOnly: Bool,
+                                   defaults: UserDefaults, storage: AccessReadyBetaNodeStorage,
+                                   mixed: Bool = false) throws -> (nodes: AccessAlphaNodeCatalogue, usage: AccessSubscriptionUsageSession) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".bundle")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let plist: [String: Any] = ["CFBundleIdentifier": "com.gcsa.aegis", "AegisReleaseProfile": profile,
+                                   "AegisAccessReleaseChannel": profile, "TFInternalTestingOnly": internalOnly]
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+            .write(to: directory.appendingPathComponent("Info.plist"))
+        try bytes.write(to: directory.appendingPathComponent(filename))
+        if mixed { try Data().write(to: directory.appendingPathComponent("AegisPrivateTestSubscription.json")) }
+        let bundle = try XCTUnwrap(Bundle(url: directory))
+        let nodes = AccessAlphaNodeCatalogue.product(bundle: bundle, defaults: defaults, readyStorage: storage)
+        let usage = AccessSubscriptionUsageSession.product(bundle: bundle, usesAlphaNodes: nodes.isConfigured,
+                                                           alphaRoutes: nodes.routes)
+        return (nodes, usage)
+    }
+
+    func testSharedPresetsStartTCPRealityWithoutSubscriptionOrGrant() async throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let links = try readyPresetLinks()
+        let clear = try readyCatalogueData(links)
+        let bytes = try sealedPresets(clear)
         XCTAssertEqual(try AccessExternalBetaEnvelope.openReadyInternal(bytes), clear)
         var damaged = bytes
         damaged[damaged.count - 1] ^= 1
         XCTAssertThrowsError(try AccessExternalBetaEnvelope.openReadyInternal(damaged))
+
         let storage = AccessReadyBetaNodeStorage(load: { .init() }, save: { _ in XCTFail("Opening should require no write") })
+        let alphaFile = "AegisInternalAlphaNodes.sealed"
         let internalFile = "AegisInternalBetaNodes.sealed"
         let externalFile = "AegisExternalBetaNodes.sealed"
         let fixtures = [
-            (true, "beta", internalFile, bytes, 7),
-            (false, "beta", externalFile, bytes, 7),
-            (false, "beta", internalFile, bytes, 0),
-            (true, "beta", externalFile, bytes, 0),
-            (false, "release", externalFile, bytes, 0),
-            (false, "beta", externalFile, damaged, 0)
+            (true, "alpha", alphaFile, bytes, false, 7),
+            (true, "beta", internalFile, bytes, false, 7),
+            (false, "beta", externalFile, bytes, false, 7),
+            (false, "alpha", alphaFile, bytes, false, 0),
+            (true, "beta", alphaFile, bytes, false, 0),
+            (true, "alpha", alphaFile, bytes, true, 0),
+            (true, "alpha", alphaFile, try sealedPresets(readyCatalogueData(Array(links.dropFirst()))), false, 0),
+            (false, "beta", internalFile, bytes, false, 0),
+            (true, "beta", externalFile, bytes, false, 0),
+            (false, "release", externalFile, bytes, false, 0),
+            (false, "beta", externalFile, damaged, false, 0)
         ]
-        for (index, test) in fixtures.enumerated() {
-            let directory = root.appendingPathComponent("Fixture\(index).bundle")
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let plist: [String: Any] = ["CFBundleIdentifier": "com.gcsa.aegis", "AegisReleaseProfile": test.1,
-                                       "AegisAccessReleaseChannel": test.1, "TFInternalTestingOnly": test.0]
-            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-                .write(to: directory.appendingPathComponent("Info.plist"))
-            try test.3.write(to: directory.appendingPathComponent(test.2))
-            let bundle = try XCTUnwrap(Bundle(url: directory))
-            let nodes = AccessAlphaNodeCatalogue.product(bundle: bundle, defaults: defaults, readyStorage: storage)
-            XCTAssertEqual(nodes.entries.count, test.4)
-            XCTAssertEqual(nodes.managesReadyNodes, test.4 > 0)
+        for (internalOnly, profile, filename, contents, mixed, expectedCount) in fixtures {
+            let (nodes, usage) = try packagedCatalogue(contents, filename: filename, profile: profile,
+                                                       internalOnly: internalOnly, defaults: defaults,
+                                                       storage: storage, mixed: mixed)
+            XCTAssertEqual(nodes.entries.count, expectedCount)
+            XCTAssertEqual(nodes.managesReadyNodes, expectedCount > 0 && profile == "beta")
             XCTAssertNil(nodes.enrollmentResource)
-            if test.4 > 0 {
-                XCTAssertEqual(nodes.routes.first?.profileKey, .vlessRawReality)
-                XCTAssertEqual(nodes.selectedIndex, 0)
-            }
+            XCTAssertThrowsError(try nodes.enrollmentRequest())
+            guard expectedCount > 0 else { continue }
+            XCTAssertEqual(nodes.routes.first?.profileKey, .vlessRawReality)
+            XCTAssertEqual(nodes.selectedIndex, 0)
+            XCTAssertTrue(nodes.entries.allSatisfy { !$0.usesSubscription })
+
+            XCTAssertFalse(usage.isSelected)
+            XCTAssertFalse(usage.managesConnections)
+            let core = EntryRecordingCore()
+            let relay = publisher(for: usage, core: core, alphaNodes: nodes)
+            let request = UUID()
+            defer { relay.cancel(operationID: request) }
+            let ready = try await relay.prepare(.init(operationID: request, deadline: .seconds(5)))
+            XCTAssertTrue(relay.validateReady(ready))
+            let config = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(core.startedConfiguration)) as? [String: Any])
+            let outbound = try XCTUnwrap((config["outbounds"] as? [[String: Any]])?.first)
+            let stream = try XCTUnwrap(outbound["streamSettings"] as? [String: Any])
+            XCTAssertEqual(outbound["protocol"] as? String, "vless")
+            XCTAssertTrue(["tcp", "raw"].contains(stream["network"] as? String ?? ""))
+            XCTAssertEqual(stream["security"] as? String, "reality")
         }
     }
 
@@ -126,7 +165,12 @@ final class AccessThreeXUIWebEntryTests: XCTestCase {
         XCTAssertTrue(catalogue(missing).entries.isEmpty)
     }
 
-    func testReadyInternalBetaUpgradeCoalescesImportsAndPreservesSelectionAndRemovedPresets() throws {
+    func testReadyBetaUpgradeCoalescesImportsAndPreservesSelectionAndRemovedPresets() throws {
+        try checkReadyBetaUpgrade(internalOnly: true)
+        try checkReadyBetaUpgrade(internalOnly: false)
+    }
+
+    private func checkReadyBetaUpgrade(internalOnly: Bool) throws {
         let (defaults, suite) = try isolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
         var saved = AccessReadyBetaNodeState()
@@ -138,9 +182,10 @@ final class AccessThreeXUIWebEntryTests: XCTestCase {
             writes += 1
         })
         func catalogue(_ links: [String]) throws -> AccessAlphaNodeCatalogue {
-            .init(channel: "beta", profile: "beta", bundleID: "com.gcsa.aegis", data: nil,
-                  privateBetaData: try readyCatalogueData(links), internalTesting: true, defaults: defaults,
-                  privateBetaQuotaUnknown: true, readyStorage: storage)
+            let filename = internalOnly ? "AegisInternalBetaNodes.sealed" : "AegisExternalBetaNodes.sealed"
+            return try packagedCatalogue(sealedPresets(readyCatalogueData(links)), filename: filename,
+                                         profile: "beta", internalOnly: internalOnly, defaults: defaults,
+                                         storage: storage).nodes
         }
 
         let original = try readyPresetLinks()

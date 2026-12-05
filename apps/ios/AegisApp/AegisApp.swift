@@ -146,7 +146,7 @@ struct AegisApp: App {
             }
         }
         let channel = AccessProductChannel.resolve()
-        let alphaAcceleration = alphaNodes.enablesWebsiteAcceleration
+        let alphaAcceleration = alphaNodes.enablesWebsiteAcceleration || alphaNodes.isReadyAlpha
         // Enforce saved service routes even while a protected catalogue awaits its device grant.
         let betaAcceleration = alphaNodes.isBetaCatalogue
         let regionalAcceleration = channel == .dev || (channel == .alpha && alphaAcceleration) || betaAcceleration

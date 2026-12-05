@@ -84,7 +84,7 @@ struct AccessUsagePage: View {
                         }
                     }
                 }
-                if alphaNodes.isBetaCatalogue, alphaNodes.selectedEntry?.usesSubscription != true {
+                if alphaNodes.isReadyAlpha || (alphaNodes.isBetaCatalogue && alphaNodes.selectedEntry?.usesSubscription != true) {
                     Section("流量管理") {
                         AccessUnavailableUsage(quotaBytes: alphaNodes.selectedEntry?.quotaBytes)
                     }

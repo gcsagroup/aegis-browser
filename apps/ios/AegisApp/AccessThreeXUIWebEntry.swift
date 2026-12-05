@@ -91,6 +91,7 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
     let isPrivateBeta: Bool
     let isExternalBeta: Bool
     let privateBetaQuotaUnknown: Bool
+    let isReadyAlpha: Bool
     var isBetaCatalogue: Bool { isPrivateBeta || isExternalBeta }
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var selectedIndex: Int?
@@ -132,13 +133,22 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         let alpha = allowsPackagedNodes(channel: channel, profile: profile, bundleID: bundleID)
             ? bundle.url(forResource: "AegisAlphaTestNodes", withExtension: "json") : nil
         let alphaData = alpha.map { (try? Data(contentsOf: $0, options: .mappedIfSafe)) ?? Data() }
+        let preset = allowsReadyAlpha(channel: channel, profile: profile, bundleID: bundleID, internalTesting: internalTesting)
+            ? bundle.url(forResource: "AegisInternalAlphaNodes", withExtension: "sealed") : nil
+        let presetData = preset.map { url in
+            guard alpha == nil,
+                  bundle.url(forResource: "AegisPrivateTestNode", withExtension: "vless") == nil,
+                  bundle.url(forResource: "AegisPrivateTestSubscription", withExtension: "json") == nil,
+                  let bytes = try? AccessExternalBetaEnvelope.resource(url) else { return Data() }
+            return (try? AccessExternalBetaEnvelope.openReadyInternal(bytes)) ?? Data()
+        }
         // A present but locked, damaged or unprovisioned catalogue keeps routing closed.
         let available = sealed.map { _ in clear ?? Data() }
         let result = AccessAlphaNodeCatalogue(channel: channel, profile: profile, bundleID: bundleID, data: alphaData,
                                               privateBetaData: beta ? available : nil, externalBetaData: external ? available : nil,
                                               internalTesting: internalTesting, defaults: defaults,
                                               privateBetaQuotaUnknown: ready || (beta && sealed?.starts(with: AccessExternalBetaEnvelope.unknownQuotaHeader) == true),
-                                              readyStorage: ready ? readyStorage : nil)
+                                              readyStorage: ready ? readyStorage : nil, readyAlphaData: presetData)
         result.enrollmentResource = ready ? nil : sealed
         return result
     }
@@ -165,24 +175,31 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         channel == "beta" && profile == "beta" && bundleID == "com.gcsa.aegis" && internalTesting
     }
 
+    private static func allowsReadyAlpha(channel: String?, profile: String?, bundleID: String?, internalTesting: Bool) -> Bool {
+        channel == "alpha" && profile == "alpha" && bundleID == "com.gcsa.aegis" && internalTesting
+    }
+
     init(channel: String?, profile: String?, bundleID: String?, data: Data?, privateBetaData: Data? = nil, externalBetaData: Data? = nil,
          internalTesting: Bool = false, defaults: UserDefaults, privateBetaQuotaUnknown: Bool = false,
-         readyStorage: AccessReadyBetaNodeStorage? = nil) {
+         readyStorage: AccessReadyBetaNodeStorage? = nil, readyAlphaData: Data? = nil) {
         self.defaults = defaults
         isPrivateBeta = Self.allowsBetaNodes(channel: channel, profile: profile, bundleID: bundleID,
                                            internalTesting: internalTesting) && privateBetaData != nil
         isExternalBeta = !internalTesting && channel == "beta" && profile == "beta" && bundleID == "com.gcsa.aegis" && externalBetaData != nil
         self.privateBetaQuotaUnknown = isPrivateBeta && privateBetaQuotaUnknown
+        isReadyAlpha = Self.allowsReadyAlpha(channel: channel, profile: profile, bundleID: bundleID,
+                                            internalTesting: internalTesting) && readyAlphaData != nil
         self.readyStorage = (isPrivateBeta && privateBetaQuotaUnknown) || isExternalBeta ? readyStorage : nil
         let alphaData = Self.allowsPackagedNodes(channel: channel, profile: profile, bundleID: bundleID) ? data : nil
-        let resource = isExternalBeta ? externalBetaData : (isPrivateBeta ? privateBetaData : alphaData)
+        let resource = isReadyAlpha ? readyAlphaData : (isExternalBeta ? externalBetaData : (isPrivateBeta ? privateBetaData : alphaData))
         isConfigured = resource != nil
-        let ready = self.readyStorage != nil
+        let ready = isReadyAlpha || self.readyStorage != nil
         let limit = (isPrivateBeta || ready) ? AccessExternalBetaEnvelope.internalPlaintextLimit : AccessExternalBetaEnvelope.cataloguePlaintextLimit
         guard let resource, resource.count <= limit else { return }
         let decoder = JSONDecoder()
         let inputs: [PackagedRoute]
-        if isBetaCatalogue {
+        if isBetaCatalogue || isReadyAlpha {
+            guard !isReadyAlpha || data == nil else { return }
             let usesRecord = isPrivateBeta || ready
             let record = usesRecord ? try? decoder.decode(InternalBetaRecord.self, from: resource) : nil
             let decoded = usesRecord ? record?.routes : try? decoder.decode([PackagedRoute].self, from: resource)
@@ -217,18 +234,20 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
                 subscriptionIdentity = user
             }
             // Only a distinct signed test identity can run independently of the default subscription.
-            let usesSubscription = !isExternalBeta && !self.privateBetaQuotaUnknown && user == subscriptionIdentity
-            guard isBetaCatalogue || usesSubscription else { return }
+            let usesSubscription = !isReadyAlpha && !isExternalBeta && !self.privateBetaQuotaUnknown && user == subscriptionIdentity
+            guard isReadyAlpha || isBetaCatalogue || usesSubscription else { return }
             loaded.append(node)
             displayed.append(Entry(id: index, protocolName: node.protocolDisplayName, source: input.source,
                                    usesSubscription: usesSubscription,
                                    quotaBytes: isExternalBeta || self.privateBetaQuotaUnknown ? input.quotaBytes : nil))
         }
-        if let storage = self.readyStorage {
+        if ready {
             let profiles: [AccessOutboundProfileKey] = [.vlessRawReality, .vlessRawTls, .vlessWsTls, .vmessWsTls,
                                                        .trojanRawTLS, .hysteria2, .vlessGrpcReality]
             guard loaded.map(\.profileKey) == profiles,
                   loaded.allSatisfy({ $0.endpoint.address.lowercased() == "test.webbash.eu.org" }) else { return }
+        }
+        if let storage = self.readyStorage {
             readyPresets = loaded
             do { try applyReadyState(storage.load(), persist: false) }
             catch { readyNodeSaveFailed = true }
@@ -404,7 +423,7 @@ enum AccessThreeXUIWebEntry {
         verifiedCore: (any AccessEmbeddedCoreControlling)? = nil,
         retireDocuments: @escaping @MainActor (String, @escaping @MainActor () -> Void) -> Void
     ) -> any AccessProxyEntryPublishing {
-        guard alphaNodes?.isExternalBeta == true || alphaNodes?.privateBetaQuotaUnknown == true
+        guard alphaNodes?.isReadyAlpha == true || alphaNodes?.isExternalBeta == true || alphaNodes?.privateBetaQuotaUnknown == true
                 || (usage.isSelected && usage.managesConnections) else { return AccessFailClosedProxyEntryPublisher() }
         if let alphaNodes, alphaNodes.isConfigured {
             guard alphaNodes.enablesWebsiteAcceleration || alphaNodes.managesReadyNodes,

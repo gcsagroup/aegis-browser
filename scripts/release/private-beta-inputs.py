@@ -19,6 +19,8 @@ import urllib.request
 import zipfile
 
 QUOTA_TIMEOUT_SECONDS = 20
+SHARED_PRESETS_FILE = 'test-presets.sealed'
+SHARED_PRESETS_PIN = Path(__file__).with_name('ios-test-presets.sha256')
 IOS_SCRIPTS = Path(__file__).resolve().parents[2] / 'apps/ios/scripts'
 sys.path.insert(0, str(IOS_SCRIPTS))
 import private_beta_nodes as catalogue
@@ -234,10 +236,18 @@ def serve_quota():
     sys.stdout.buffer.write(b'quota-valid ' + digest)
 
 
+def require_shared_presets(raw):
+    digest = hashlib.sha256(external_beta_nodes.preset_envelope(raw)).hexdigest()
+    if digest != SHARED_PRESETS_PIN.read_text(encoding='ascii').strip():
+        raise ValueError('Catalogue differs from the shared iOS test presets')
+    return digest
+
+
 def require_approved_catalogue(raw, internal):
+    digest = hashlib.sha256(raw).hexdigest() if internal else require_shared_presets(raw)
     pins = json.loads(os.environ.get('AEGIS_IOS_BETA_APPROVED_CATALOGUES', '{}'), object_pairs_hook=unique_object)
-    audience = 'internal' if internal else 'external'
-    if not isinstance(pins, dict) or pins.get(audience) != hashlib.sha256(raw).hexdigest():
+    audience = 'internal' if internal else 'external_presets'
+    if not isinstance(pins, dict) or pins.get(audience) != digest:
         raise ValueError('This Beta catalogue has not been authenticated and approved by the operator')
 
 
@@ -261,8 +271,8 @@ def approved_digest(raw, internal):
 def stage_sealed(directory, internal):
     if not directory or directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077:
         raise ValueError('Private directory required')
-    filename = 'internal-beta.sealed' if internal else 'external-beta.sealed'
-    limit = external_beta_nodes.MAX_INTERNAL_BYTES if internal else external_beta_nodes.MAX_EXTERNAL_BYTES
+    filename = 'internal-beta.sealed' if internal else SHARED_PRESETS_FILE
+    limit = external_beta_nodes.MAX_INTERNAL_BYTES if internal else external_beta_nodes.MAX_READY_BYTES
     raw = external_beta_nodes.envelope(catalogue.read_private(private_input_root() / filename, limit), internal)
     require_approved_catalogue(raw, internal)
     if internal:
