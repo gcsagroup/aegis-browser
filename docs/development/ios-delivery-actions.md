@@ -40,13 +40,14 @@ Enter **Version** and **Build** separately. For a new package, choose **Product*
 **Status** 和不使用凭据的 **Wait** 均为只读查询，只需填写准确的版本和构建号。
 
 Use **Alpha** for an internal-only build. Choose **private_alpha: yes** for the
-protected Alpha node list. An authorized external test-node **Beta** uses
+protected Alpha subscription list or **private_alpha: presets** for the shared
+install-ready test nodes. An authorized external test-node **Beta** uses
 **manual / Package and upload / private_beta: external**. The encrypted catalogue
 stays on the signing Mac and its approved digest is checked again before upload.
 
-仅限内测的构建使用 **Alpha**。需要保护节点的 Alpha 使用 **private_alpha: yes**。
-带授权外测目录的 **Beta** 使用 **manual / Package and upload / private_beta: external**，
-签名和上传沿用原密文批准。
+仅限内测的构建使用 **Alpha**。需要保护订阅节点的 Alpha 使用 **private_alpha: yes**，
+即用测试节点使用 **private_alpha: presets**。带授权外测目录的 **Beta** 使用
+**manual / Package and upload / private_beta: external**，签名和上传沿用原密文批准。
 
 If **Wait** times out, the run fails and retains the last observed Apple state in its Summary and status artifact. Use **Status** or **Wait** again to check that same build; do not upload it again.
 
@@ -152,22 +153,74 @@ HTTPS 源和路径提供明文或 Base64 的四个节点，移除 `format=info` 
 IPA 和实时额度后加载 ASC 凭据，直传内部 TestFlight。失败或中断后先核对同一版本
 和构建号的 Apple 状态，不要直接重跑。
 
+### Install-ready private Alpha / 内测 Alpha 即用节点
+
+Choose **Simple / Package and upload / Alpha / manual / private_alpha: presets**.
+Install-ready Alpha and external Beta use the same signing Mac selected by
+`AEGIS_IOS_RUNNER_LABEL` for packaging and upload. The dedicated private Alpha
+group and label apply to the subscription mode (`private_alpha: yes`).
+This Alpha route uses the shared test catalogue described below. Approve it
+independently for Alpha by setting `AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256`
+to the approved digest. Signing and upload both check this approval, the
+internal-only audience and the resource in the signed main app. The preset build
+uses the dedicated test parameters without a subscription lookup. The existing
+`private_alpha: yes` route still checks subscription publication and live quota.
+
 ### Private TestFlight Beta / 私有测试包
 
-Private Beta uses manual signing and the protected TestFlight handoff. The signing Mac receives only a sealed catalogue over SSH, in the signing user's `~/.config/aegis-browser/private-access/`. External Beta uses `external-beta.sealed`, owned by that user with mode 0600. Legacy internal Beta inputs are kept for historical verification. The operator keeps the encryption keys in the Keychain of a separate trusted Mac. Actions receipts contain build identity and upload state.
+Private Beta uses manual signing and the protected TestFlight handoff.
+The signing Mac receives the sealed catalogue over SSH in the signing user's
+`~/.config/aegis-browser/private-access/`. External Beta uses the shared
+`test-presets.sealed` file, owned by that user with mode 0600. Legacy internal
+Beta inputs are kept for historical verification. The operator keeps the
+encryption keys in the Keychain of a separate trusted Mac. Actions receipts
+contain build identity and upload state.
 
-On the operator Mac, build `catalogue-delivery` from `scripts/release/ios-beta-catalogue-vault.swift` and `apps/ios/AegisApp/AccessExternalBetaEnvelope.swift` together with `xcrun swiftc`. Install it in `~/Library/Application Support/Aegis/PrivateAccess/bin/`. Read connection data through private pipes. The following pipeline accepts an external catalogue on standard input and writes ciphertext. Use the signing host's private SSH alias to transfer that file with its exact name and permissions.
+On the operator Mac, build `catalogue-delivery` from
+`scripts/release/ios-beta-catalogue-vault.swift` and
+`apps/ios/AegisApp/AccessExternalBetaEnvelope.swift` together with `xcrun swiftc`.
+Install it in `~/Library/Application Support/Aegis/PrivateAccess/bin/`. Read
+connection data through private pipes.
+
+#### Shared install-ready catalogue / 共用即用节点清单
+
+Use one sealed file for internal Alpha and external Beta. The validator checks
+the seven approved `test.webbash.eu.org` routes in order, with TCP REALITY first.
+Use credentials dedicated to these endpoints. Anyone with a signed test IPA can
+extract its connection parameters.
+
+To rotate the catalogue, create the sealed file once on the operator Mac.
 
 ```sh
 set -o pipefail
 umask 077
-python3 -B scripts/release/private-beta-inputs.py rotate-external |
-  "$HOME/Library/Application Support/Aegis/PrivateAccess/bin/catalogue-delivery" package > external-beta.sealed
+python3 -B scripts/release/private-beta-inputs.py prepare-internal-ready < approved-test-routes.json |
+  "$HOME/Library/Application Support/Aegis/PrivateAccess/bin/catalogue-delivery" package-internal-ready > test-presets.sealed
 ```
 
-Each installation generates a P-256 private key in its device-only iOS Keychain. In the ordinary profile, open Settings → Usage, then share the device authorization request privately. Verify the intended tester and run the following command on the operator Mac for that exact signed catalogue. Return the encrypted response separately to the same tester. They paste it into the authorization field and restart Aegis. A managed deployment can also supply that response under `AegisBetaDeviceGrant` in the Apple managed app configuration.
+Authenticate and validate the sealed file with
+`python3 -B scripts/release/private-beta-inputs.py approve-external < test-presets.sealed`.
+Record the emitted SHA-256 in `scripts/release/ios-test-presets.sha256` through
+source review. Copy the same sealed bytes to `test-presets.sealed` in the
+owner-only private-access directory on each applicable signing runner. An
+independent reseal changes the digest and is rejected.
 
-Before signing external Beta, run `approve-external` from `scripts/release/private-beta-inputs.py` on the operator Mac with the corresponding sealed file on stdin. The command authenticates and decrypts the catalogue, validates its routes, and emits the SHA-256 digest of the ciphertext. Set the upstream repository variable `AEGIS_IOS_BETA_APPROVED_CATALOGUES` to a JSON object containing the `external` digest string. Supply the same variable for local Fastlane delivery. On rotation, update the digest for that audience after approving the new file. Packaging and upload verify the approved digest offline.
+The release operator approves that digest separately for Alpha
+(`AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256`) and external Beta (the `external_presets`
+key in `AEGIS_IOS_BETA_APPROVED_CATALOGUES`). The separate key lets the new
+approval be staged while older workflows still use `external`.
+Choose `private_alpha: presets` or
+`private_beta: external` for the corresponding audience. Both the signing and
+upload jobs require a match to the reviewed digest and the audience's approval.
+The approved input file and its connection parameters stay outside the repository.
+
+In external Beta, **Settings → Network acceleration → Test nodes** opens the
+catalogue. Testers can import and delete supported nodes, including the built-ins.
+The device-only Keychain keeps local imports, selection and deleted built-ins
+across upgrades. Previously distributed grant-based apps still accept grants
+for their signed catalogue.
+
+For the per-device grant catalogues, each installation generates a P-256 private key in its device-only iOS Keychain. In the ordinary profile, open Settings → Usage, then share the device authorization request privately. Verify the intended tester and run the following command on the operator Mac for that exact signed catalogue. Return the encrypted response separately to the same tester. They paste it into the authorization field and restart Aegis. A managed deployment can also supply that response under `AegisBetaDeviceGrant` in the Apple managed app configuration.
 
 ```sh
 "$HOME/Library/Application Support/Aegis/PrivateAccess/bin/catalogue-delivery" grant device-request.txt < external-beta.sealed > device-grant.txt
@@ -175,15 +228,15 @@ Before signing external Beta, run `approve-external` from `scripts/release/priva
 
 The response is bound to one installation and the signed resource digest. The device opens it with HPKE, authenticates the catalogue with AES-GCM and saves the validated key using `WhenUnlockedThisDeviceOnly`. Grants for a different device or catalogue fail authentication. Reissuing a catalogue creates a new delivery key.
 
-外测目录由操作员通过 SSH 配置。测试者在普通窗口的“设置 → 流量管理”分享本机授权请求，接收单独下发的授权码后启用配置。已发布构建保留该构建原有的目录和授权方式。
+即用内测 Alpha 和外测 Beta 使用同一份密封清单，安装后可直接使用测试节点。使用历史逐设备授权构建时，测试者在普通窗口的“设置 → 流量管理”分享本机授权请求，输入单独下发的授权码后启用配置。已发布构建保留该构建原有的目录和授权方式。
 
 #### Recover delivery / 恢复交付
 
 Start **Package and upload** with manual signing on upstream `main`. **Alpha**,
 **Beta**, and **Release** share **恢复交付** under **iOS Delivery · Simple**.
 Enter Version, Build, and the original GitHub run ID. The allocation determines
-the product, signing Mac and protected input type. Private Alpha stays on its
-dedicated runner.
+the product, signing Mac and protected input type. Subscription private Alpha
+stays on its dedicated runner; preset Alpha uses the shared signing Mac.
 
 Before enabling manual **Package and upload**, set the repository variables
 `AEGIS_IOS_MANUAL_SIGNING_RUNNER_NAME` for the shared signing Mac and

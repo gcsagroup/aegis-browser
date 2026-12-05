@@ -170,7 +170,7 @@ def recoverable_delivery(store=None):
     kind = os.environ['RELEASE_RECOVERY_KIND']
     if operation not in {'package-upload', 'recover-delivery'} or (operation == 'recover-delivery') != bool(original):
         raise ValueError('Recovery requires the original allocation run')
-    if kind == 'private-alpha':
+    if kind in recovery.ALPHA_KINDS:
         alpha.require_route(os.environ)
     sha, tree = source()
     return recovery.Delivery(store if store is not None else durable.records(), os.environ['RELEASE_VERSION'],
@@ -213,7 +213,7 @@ def check_manual_archive():
 def package_manual_delivery(delivery, compile_package, *, alpha_inputs=None):
     firebase = alpha.load('ios_delivery_firebase', ROOT / 'apps/ios/scripts/firebase_config.py')
     firebase.configured_registration(ROOT / 'apps/ios/Firebase', delivery.profile)
-    if delivery.kind == 'private-alpha':
+    if delivery.kind in recovery.ALPHA_KINDS:
         inputs, _ = alpha.checked_inputs(alpha_inputs)
         digest = alpha.input_digest(inputs)
     elif delivery.kind == 'external-beta':
@@ -229,7 +229,7 @@ def package_manual_delivery(delivery, compile_package, *, alpha_inputs=None):
     temp = pending / 'tmp'
     temp.mkdir(mode=0o700)
     recovery.private(temp)
-    if delivery.kind == 'private-alpha':
+    if delivery.kind in recovery.ALPHA_KINDS:
         stage_alpha_inputs(inputs, pending / 'inputs')
     compile_package(dict(os.environ, TMPDIR=str(temp), AEGIS_IOS_MANUAL_ARCHIVE_DIR=str(pending / 'export'),
                          AEGIS_IOS_MANUAL_INPUT_SHA256=digest or ''))
@@ -265,13 +265,16 @@ def manual_package_receipt(delivery, owner, package, *, verify_binary=False):
     digest = transport.digest(package / 'ios-manifest.json')
     manifest = transport.verify_package(package, owner['source']['sha'], owner['source']['tree'], digest)
     details = manifest['details']
-    private_alpha, external_beta = delivery.kind == 'private-alpha', delivery.kind == 'external-beta'
+    private_alpha = delivery.kind in recovery.ALPHA_KINDS
+    alpha_presets = delivery.kind == 'private-alpha-presets'
+    external_beta = delivery.kind == 'external-beta'
     if (manifest.get('applicationId') != 'com.gcsa.aegis' or manifest.get('format') != 'ipa'
             or manifest.get('profile') != delivery.profile or manifest.get('version') != delivery.version
             or manifest.get('build') != delivery.build or details.get('signingMode') != 'manual'
             or details.get('signing') != 'app-store-export'
             or details.get('testFlightInternalTestingOnly') is not (delivery.profile == 'alpha')
             or bool(details.get('privateAlphaNodes')) != private_alpha
+            or details.get('privateAlphaPresets', False) is not alpha_presets
             or bool(details.get('privateBetaTestNode')) != external_beta
             or bool(details.get('externalBetaNodes')) != external_beta
             or details.get('recoveryInputSha256') != owner['input_sha256']):
@@ -342,7 +345,7 @@ def seal_manual_delivery(delivery, owner):
             stage.chmod(0o700)
             recovery.private(stage)
             recovery.private(package)
-            if delivery.kind == 'private-alpha':
+            if delivery.kind in recovery.ALPHA_KINDS:
                 inputs, _ = alpha.checked_inputs(pending / 'inputs')
                 stage_alpha_inputs(inputs, stage / 'inputs')
             for name in names:
@@ -383,7 +386,7 @@ def finish_sealed_archive_cleanup(delivery, owner):
 
 
 def check_retained_alpha_inputs(delivery, owner):
-    if delivery.kind != 'private-alpha':
+    if delivery.kind not in recovery.ALPHA_KINDS:
         return
     inputs, _ = alpha.checked_inputs(delivery.attempt(owner) / 'inputs')
     if alpha.input_digest(inputs) != owner['input_sha256']:
@@ -760,9 +763,15 @@ def manual_preflight():
     root, receipt = manual_handoff(delivery)
     manual_package_receipt(delivery, receipt['archive'], root / 'package', verify_binary=True)
     manual_upload_parameters(delivery)
-    if delivery.kind == 'private-alpha':
+    if delivery.kind in recovery.ALPHA_KINDS:
         _, quota = alpha.checked_inputs(root / 'inputs')
-        alpha.legacy().run_live_quota(quota)
+        if delivery.kind == 'private-alpha-presets':
+            if quota is not None:
+                raise ValueError('Preset Alpha must not retain a subscription quota descriptor')
+        else:
+            if quota is None:
+                raise ValueError('Private Alpha requires a verified subscription quota descriptor')
+            alpha.legacy().run_live_quota(quota)
     output('manifest_sha256', receipt['manifestSha256'])
 
 
@@ -1244,7 +1253,7 @@ def stage():
     if manual_delivery():
         with runner_job_scratch('aegis-ios-upload-') as scratch:
             environment = dict(os.environ, TMPDIR=str(scratch))
-            if os.environ.get('RELEASE_RECOVERY_KIND') == 'private-alpha':
+            if os.environ.get('RELEASE_RECOVERY_KIND') in recovery.ALPHA_KINDS:
                 delivery = recoverable_delivery()
                 _, owner = delivery.owners()
                 environment['AEGIS_IOS_MANUAL_ALPHA_INPUTS'] = str(delivery.attempt(owner) / 'inputs')

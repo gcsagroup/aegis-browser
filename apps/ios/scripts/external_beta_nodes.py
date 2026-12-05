@@ -7,14 +7,18 @@ from private_alpha_nodes import MAX_NODES, MAX_RESOURCE_BYTES, distinct_json_fie
 
 RESOURCE = 'AegisExternalBetaNodes.sealed'
 INTERNAL_RESOURCE = 'AegisInternalBetaNodes.sealed'
+ALPHA_PRESET_RESOURCE = 'AegisInternalAlphaNodes.sealed'
 LEGACY_RESOURCE = 'AegisExternalBetaNodes.json'
 HEADER = b'Aegis iOS Beta distribution\x00v1\x00'
 INTERNAL_HEADER = b'Aegis iOS internal Beta distribution\x00v1\x00'
 UNKNOWN_QUOTA_HEADER = b'Aegis iOS internal Beta unknown quota\x00v1\x00'
-# 32-byte release ID, 12-byte AES-GCM nonce and 16-byte authentication tag.
+READY_HEADER = b'Aegis iOS internal Beta preset nodes\x00v1\x00'
+# 32-byte release ID or preset key, 12-byte AES-GCM nonce and 16-byte authentication tag.
 OVERHEAD = len(HEADER) + 32 + 12 + 16
 MAX_SEALED_BYTES = OVERHEAD + MAX_RESOURCE_BYTES
-MAX_INTERNAL_BYTES = 150_000 + max(len(INTERNAL_HEADER), len(UNKNOWN_QUOTA_HEADER)) + 60
+MAX_INTERNAL_BYTES = 150_000 + max(map(len, (INTERNAL_HEADER, UNKNOWN_QUOTA_HEADER, READY_HEADER))) + 60
+MAX_READY_BYTES = len(READY_HEADER) + 60 + 150_000
+MAX_EXTERNAL_BYTES = max(MAX_SEALED_BYTES, MAX_READY_BYTES)
 PRIVATE_RESOURCES = {'AegisPrivateTestNode.vless', 'AegisPrivateTestSubscription.json',
                      'AegisPrivateBetaTestNodes.json', 'AegisAlphaTestNodes.json'}
 
@@ -84,10 +88,18 @@ def rotate_test_default(raw):
 
 
 def envelope(data, internal=False):
-    header = (UNKNOWN_QUOTA_HEADER if data.startswith(UNKNOWN_QUOTA_HEADER) else INTERNAL_HEADER) if internal else HEADER
-    maximum = MAX_INTERNAL_BYTES if internal else MAX_SEALED_BYTES
-    if not len(header) + 60 < len(data) <= maximum or not data.startswith(header):
+    headers = (INTERNAL_HEADER, UNKNOWN_QUOTA_HEADER, READY_HEADER) if internal else (HEADER, READY_HEADER)
+    header = next((candidate for candidate in headers if data.startswith(candidate)), None)
+    maximum = (MAX_READY_BYTES if header == READY_HEADER
+               else MAX_INTERNAL_BYTES if internal else MAX_SEALED_BYTES)
+    if header is None or not len(header) + 60 < len(data) <= maximum:
         raise ValueError('Expected a sealed catalogue for this Beta audience')
+    return data
+
+
+def preset_envelope(data):
+    if not len(READY_HEADER) + 60 < len(data) <= MAX_READY_BYTES or not data.startswith(READY_HEADER):
+        raise ValueError('Expected the signed-package test catalogue format')
     return data
 
 
@@ -108,6 +120,6 @@ def verify_archive(archive, root, external, *, internal=False):
         forbidden = {name.casefold() for name in PRIVATE_RESOURCES}
         if any(basename(n) in forbidden for n in names):
             raise ValueError('Beta archive contains a plaintext private resource')
-        if archive.getinfo(found[0]).file_size > (MAX_INTERNAL_BYTES if internal else MAX_SEALED_BYTES):
+        if archive.getinfo(found[0]).file_size > (MAX_INTERNAL_BYTES if internal else MAX_EXTERNAL_BYTES):
             raise ValueError('Sealed Beta catalogue too large')
         return envelope(archive.read(found[0]), internal)

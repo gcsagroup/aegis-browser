@@ -78,7 +78,7 @@ final class AccessSubscriptionUsageTests: XCTestCase {
         privateSession.setActive(false)
     }
 
-    func testBetaSelectsBundledNodeQuotaWhileReleaseRejectsIt() throws {
+    func testLegacyBundledNodeQuotaIsOnlySelectedForAlpha() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         for channel in ["alpha", "beta", "release", "prod", ""] {
@@ -94,7 +94,7 @@ final class AccessSubscriptionUsageTests: XCTestCase {
             try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
                 .write(to: directory.appendingPathComponent("Info.plist"))
             let session = AccessSubscriptionUsageSession.product(bundle: try XCTUnwrap(Bundle(url: directory)))
-            XCTAssertEqual(session.isSelected, ["alpha", "beta"].contains(channel))
+            XCTAssertEqual(session.isSelected, channel == "alpha")
         }
     }
 

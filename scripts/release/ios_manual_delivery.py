@@ -14,13 +14,17 @@ from product_delivery import allocation, canonical
 from private_alpha_inputs import acl_entries
 
 SCHEMA = 'ios-manual-delivery-v1'
+ALPHA_KINDS = {'private-alpha', 'private-alpha-presets'}
 UPLOAD_STEPS = {'private-beta-store': 'Upload sealed private package to TestFlight',
                 'private-alpha-store': 'Upload sealed private package to TestFlight',
                 'upload-new': 'Execute only the selected stage with protected ASC credentials'}
-PRODUCERS = {'standard': 'ios-package', 'external-beta': 'ios-package', 'private-alpha': 'private-alpha-package'}
+PRODUCERS = {'standard': 'ios-package', 'external-beta': 'ios-package',
+             'private-alpha': 'private-alpha-package', 'private-alpha-presets': 'private-alpha-package'}
 ARCHIVE_STEPS = {'standard': 'Package iOS delivery', 'external-beta': 'Package iOS delivery',
-                 'private-alpha': 'Build and verify the exact signed internal-only Alpha IPA'}
-STORES = {'standard': 'upload-new', 'external-beta': 'private-beta-store', 'private-alpha': 'private-alpha-store'}
+                 'private-alpha': 'Build and verify the exact signed internal-only Alpha IPA',
+                 'private-alpha-presets': 'Build and verify the exact signed internal-only Alpha IPA'}
+STORES = {'standard': 'upload-new', 'external-beta': 'private-beta-store',
+          'private-alpha': 'private-alpha-store', 'private-alpha-presets': 'private-alpha-store'}
 WORKFLOWS = {'.github/workflows/ios-delivery.yml', '.github/workflows/ios-delivery-full.yml'}
 PRIMARY = 'Package and upload'
 RECOVERY = '恢复交付'
@@ -201,7 +205,7 @@ class Delivery:
     def __init__(self, store, version, build, source, run_id, runner, root, original_run=None, *, profile='alpha', kind='standard'):
         self.store, self.source, self.run_id, self.runner, self.root = store, source, run_id, runner, root
         self.key = allocation(store.application, version, build)
-        allowed = {'alpha': {'standard', 'private-alpha'}, 'beta': {'standard', 'external-beta'}, 'release': {'standard'}}
+        allowed = {'alpha': {'standard'} | ALPHA_KINDS, 'beta': {'standard', 'external-beta'}, 'release': {'standard'}}
         if kind not in allowed.get(profile, ()):
             raise ValueError('Invalid manual iOS delivery product or input kind')
         self.version, self.build, self.original_run = version, build, original_run

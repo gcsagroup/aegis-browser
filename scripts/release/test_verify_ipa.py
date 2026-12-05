@@ -58,14 +58,32 @@ class VerifyIPATests(unittest.TestCase):
                             with self.assertRaisesRegex(ValueError, 'Private test resources'):
                                 ipa.verify(path, '3.2', '70', requested_profile)
 
-    def test_standard_ipa_verifier_never_accepts_private_alpha_list(self):
+    def test_standard_ipa_verifier_never_accepts_private_alpha_catalogues(self):
         for profile in ('dev', 'alpha', 'beta', 'release'):
-            for member in ('AegisAlphaTestNodes.json', 'PlugIns/Share.appex/aegisalphatestnodes.json'):
+            for member in ('AegisAlphaTestNodes.json', 'PlugIns/Share.appex/aegisalphatestnodes.json',
+                           'AegisInternalAlphaNodes.sealed', 'PlugIns/Share.appex/aegisinternalalphanodes.sealed'):
                 with self.subTest(profile=profile, member=member), tempfile.TemporaryDirectory() as temp:
                     path = Path(temp) / 'test.ipa'
                     self.fixture(path, channel=profile, release_profile=profile, private_resources=[member])
                     with self.assertRaisesRegex(ValueError, 'Private Alpha'):
                         ipa.verify(path, '3.2', '70', profile)
+
+    def test_release_excludes_test_catalogues_from_app_and_extensions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'release.ipa'
+            self.fixture(path, release_profile='release')
+            self.assertTrue(ipa.verify(path, '3.2', '70', 'release'))
+            with zipfile.ZipFile(path, 'a') as archive:
+                archive.writestr('Payload/Aegis.app/Assets.bundle/data.bin', ipa.external_beta_nodes.READY_HEADER + bytes(80))
+            with self.assertRaisesRegex(ValueError, 'embedded test presets'):
+                ipa.verify(path, '3.2', '70', 'release')
+            for name in ('test-presets.sealed', 'nodes.sealed', 'internal-beta.sealed', 'external-beta.sealed',
+                         'AegisInternalAlphaNodes.sealed', 'AegisExternalBetaNodes.sealed', 'AegisInternalBetaNodes.sealed'):
+                for prefix in ('', 'PlugIns/ShareExtension.appex/', 'PlugIns/SafariWebExtension.appex/'):
+                    with self.subTest(resource=prefix + name):
+                        self.fixture(path, release_profile='release', private_resources=[prefix + name.upper()])
+                        with self.assertRaises(ValueError):
+                            ipa.verify(path, '3.2', '70', 'release')
 
     def test_identity_and_extensions(self):
         with tempfile.TemporaryDirectory() as temp:

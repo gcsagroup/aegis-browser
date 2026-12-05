@@ -59,13 +59,19 @@ module AegisPrivateAlpha
         Dir.mkdir(request.directory, 0o700)
       end
       name = "Aegis-alpha-#{request.version}-#{request.build}-ios.ipa"
+      presets = ENV['AEGIS_IOS_ALPHA_PRESETS_ENABLED'] == 'true'
+      input_settings = if presets
+                         { 'AEGIS_PRIVATE_ALPHA_PRESET_FILE' => 'AegisInternalAlphaNodes.sealed' }
+                       else
+                         { 'AEGIS_PRIVATE_ALPHA_NODES_FILE' => 'AegisAlphaTestNodes.json',
+                           'AEGIS_PRIVATE_TEST_NODE_FILE' => 'AegisPrivateTestNode.vless',
+                           'AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE' => 'AegisPrivateTestSubscription.json' }
+                       end
       xcargs = [
         "MARKETING_VERSION=#{request.version}", "CURRENT_PROJECT_VERSION=#{request.build}",
-        'AEGIS_FIREBASE_CHANNEL=alpha', 'AEGIS_ACCESS_RELEASE_CHANNEL=alpha',
-        "AEGIS_PRIVATE_ALPHA_NODES_FILE=#{File.join(inputs, 'AegisAlphaTestNodes.json')}",
-        "AEGIS_PRIVATE_TEST_NODE_FILE=#{File.join(inputs, 'AegisPrivateTestNode.vless')}",
-        "AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE=#{File.join(inputs, 'AegisPrivateTestSubscription.json')}"
-      ].concat(geosite_policy_xcode_arguments).shelljoin
+        'AEGIS_FIREBASE_CHANNEL=alpha', 'AEGIS_ACCESS_RELEASE_CHANNEL=alpha'
+      ].concat(input_settings.map { |setting, name| "#{setting}=#{File.join(inputs, name)}" },
+               geosite_policy_xcode_arguments).shelljoin
       check_manual_archive! if recoverable
       @fastlane.build_app(project: project, scheme: 'Aegis-Release', configuration: 'Release', clean: true,
                           destination: 'generic/platform=iOS', output_directory: recoverable ? request.directory : work, output_name: name,
@@ -84,7 +90,7 @@ module AegisPrivateAlpha
           '--profiles-json', JSON.generate(profiles), '--source-root', request.root,
           '--private-alpha-directory', inputs)
       paths = [ipa]
-      details = { 'signingMode' => 'manual', 'privateAlphaNodes' => true,
+      details = { 'signingMode' => 'manual', 'privateAlphaNodes' => true, 'privateAlphaPresets' => presets,
                   'testFlightInternalTestingOnly' => true, 'deviceAcceptance' => 'not_verified' }
       if recoverable
         paths << manual_delivery_symbols(ipa, work)
@@ -97,12 +103,14 @@ module AegisPrivateAlpha
     def upload_private
       digest = ENV.fetch('RELEASE_MANIFEST_SHA256')
       AegisRelease.require!(ENV['AEGIS_PRIVATE_ALPHA_VERIFIED_MANIFEST_SHA256'] == digest,
-                            'Private Alpha upload requires matching live quota verification')
+                            'Private Alpha upload requires the matching protected input verification')
       preflight_upload
       receipt = AegisRelease::Receipt.verify(request, digest)
       details = receipt.fetch('details')
       AegisRelease.require!(details.values_at('signingMode', 'privateAlphaNodes', 'testFlightInternalTestingOnly') ==
-                            ['manual', true, true], 'Expected a private internal-only Alpha package')
+                            ['manual', true, true] &&
+                            details.fetch('privateAlphaPresets', false) == (ENV['AEGIS_IOS_ALPHA_PRESETS_ENABLED'] == 'true'),
+                            'Expected a private internal-only Alpha package')
       ipa = receipt.fetch('assets').find { |asset| asset['name'].end_with?('.ipa') }.fetch('name')
       client = store
       client.authenticate

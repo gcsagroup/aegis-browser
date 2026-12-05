@@ -1,9 +1,158 @@
+import AccessKit
 import AVFoundation
 import BrowserKit
 import SwiftUI
 import VisionKit
 
 extension AccessTestNodePage: Identifiable {}
+
+struct AccessReadyBetaNodesLink: View {
+    let isPrivate: Bool
+    @ObservedObject private var catalogue = AccessAlphaNodeCatalogue.shared
+
+    var body: some View {
+        if !isPrivate, catalogue.managesReadyNodes {
+            NavigationLink {
+                AccessReadyBetaNodesView(catalogue: catalogue)
+            } label: {
+                Text("测试节点", tableName: "AccessTestNode")
+            }
+            .accessibilityIdentifier("access-ready-beta-nodes")
+        }
+    }
+}
+
+private struct AccessReadyBetaNodesView: View {
+    @ObservedObject var catalogue: AccessAlphaNodeCatalogue
+    @State private var showImport = false
+
+    var body: some View {
+        let entries = catalogue.entries
+        Form {
+            Section("可用连接") {
+                if entries.isEmpty {
+                    Text("暂不可用")
+                }
+                ForEach(entries) { entry in
+                    let selected = entry.id == catalogue.selectedIndex
+                    Button {
+                        catalogue.select(entry.id)
+                    } label: {
+                        HStack {
+                            Text(verbatim: entry.displayName)
+                            Spacer()
+                            if selected {
+                                Image(systemName: "checkmark").accessibilityHidden(true)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("access-ready-beta-node-\(entry.id)")
+                }
+                .onDelete { offsets in
+                    let ids = offsets.map { entries[$0].id }
+                    ids.forEach(catalogue.removeReadyNode)
+                }
+            }
+            Section {
+                Button {
+                    showImport = true
+                } label: {
+                    Text("导入节点", tableName: "AccessTestNode")
+                }
+                .accessibilityIdentifier("access-ready-beta-import")
+                if catalogue.canRestoreReadyPresets {
+                    Button {
+                        catalogue.restoreReadyPresets()
+                    } label: {
+                        Text("恢复内置节点", tableName: "AccessTestNode")
+                    }
+                    .accessibilityIdentifier("access-ready-beta-restore")
+                }
+                if catalogue.readyNodeSaveFailed {
+                    Text("暂时无法访问节点安全存储。", tableName: "AccessTestNode").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle(Text("测试节点", tableName: "AccessTestNode"))
+        .toolbar {
+            if !catalogue.entries.isEmpty {
+                EditButton()
+            }
+        }
+        .sheet(isPresented: $showImport) {
+            NavigationStack { AccessReadyBetaImportView(catalogue: catalogue) }
+        }
+    }
+}
+
+private struct AccessReadyBetaImportView: View {
+    let catalogue: AccessAlphaNodeCatalogue
+    @Environment(\.dismiss) private var dismiss
+    @State private var input = ""
+    @State private var draft: (uri: String, protocolName: String)?
+    @State private var error: LocalizedStringResource?
+    @FocusState private var inputFocused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField(text: $input) { Text("单条节点分享链接", tableName: "AccessTestNode") }
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .privacySensitive()
+                    .focused($inputFocused)
+                    .accessibilityIdentifier("access-ready-beta-import-link")
+                Button {
+                    let uri = input.trimmingCharacters(in: .whitespacesAndNewlines)
+                    input = ""
+                    inputFocused = false
+                    if let node = try? AccessInternalTestNode.parseSingleShareURI(uri) {
+                        draft = (uri, node.protocolDisplayName)
+                        error = nil
+                    } else {
+                        draft = nil
+                        error = LocalizedStringResource("请输入一条支持的 VLESS、VMess、Trojan 或 Hysteria2 分享链接。", table: "AccessTestNode")
+                    }
+                } label: {
+                    Text("预览", tableName: "AccessTestNode")
+                }
+                .disabled(input.isEmpty)
+            }
+            if let draft, input.isEmpty {
+                Section {
+                    Text(verbatim: draft.protocolName)
+                    Button {
+                        do {
+                            try catalogue.importReadyNode(draft.uri)
+                            dismiss()
+                        } catch AccessTestNodeError.conflict {
+                            self.error = LocalizedStringResource("该节点已存在。", table: "AccessTestNode")
+                        } catch AccessTestNodeError.unavailable {
+                            self.error = LocalizedStringResource("可导入节点已达上限。", table: "AccessTestNode")
+                        } catch {
+                            self.error = LocalizedStringResource("暂时无法访问节点安全存储。", table: "AccessTestNode")
+                        }
+                    } label: {
+                        Text("应用", tableName: "AccessTestNode")
+                    }
+                }
+            }
+            if let error { Text(error).foregroundStyle(.secondary) }
+        }
+        .navigationTitle(Text("导入节点", tableName: "AccessTestNode"))
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+        }
+        .onChange(of: input) {
+            if !input.isEmpty {
+                draft = nil
+                error = nil
+            }
+        }
+    }
+}
 
 struct AccessTestNodeOptionsLink: View {
     let isPrivate: Bool

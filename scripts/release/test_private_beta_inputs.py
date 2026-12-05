@@ -31,6 +31,121 @@ class PrivateBetaTests(unittest.TestCase):
         pins = {audience: hashlib.sha256(box).hexdigest()}
         return patch.dict(os.environ, {'AEGIS_IOS_BETA_APPROVED_CATALOGUES': json.dumps(pins)})
 
+    def test_ready_catalogue_requires_exact_host_protocols_and_default(self):
+        host = 'test.webbash.eu.org'
+        user = '550e8400-e29b-41d4-a716-446655440001'
+        reality = 'pbk=' + 'A' * 43 + '&sid=abcd'
+        vless = f'vless://{user}@{host}:443?sni={host}&'
+        def vmess(address, transport='ws'):
+            wire = json.dumps(dict(add=address, port='443', id=user, tls='tls', net=transport,
+                                   sni=host)).encode()
+            return 'vmess://' + base64.b64encode(wire).decode()
+
+        links = [
+            vless + 'type=tcp&security=reality&flow=xtls-rprx-vision&' + reality,
+            vless + 'type=tcp&security=tls&flow=xtls-rprx-vision',
+            vless + 'type=ws&security=tls',
+            vmess(host),
+            f'trojan://{user}@{host}:443?sni={host}',
+            f'hysteria2://{user}@{host}:443?sni={host}',
+            vless + 'type=grpc&security=reality&serviceName=relay&' + reality,
+        ]
+        def record(rows):
+            return json.dumps({'routes': [{'uri': uri} for uri in rows]}).encode()
+
+        clear = beta.prepare_internal_ready(record(links))
+        expected = [{'uri': beta.external_beta_nodes.connection_uri(uri)[0]} for uri in links]
+        self.assertEqual(json.loads(clear)['routes'], expected)
+        self.assertEqual(beta.prepare_internal_ready(clear), clear)
+        invalid = (
+            links[:-1], links + [links[-1]], [links[0], *links[2:], links[1]],
+            [*links[:3], vmess(host + '.example'), *links[4:]],
+            [*links[:3], vmess(host, 'httpupgrade'), *links[4:]],
+            [*links[:5], links[5].replace('@' + host, '@other.example'), links[6]],
+        )
+        for rows in invalid:
+            with self.assertRaises(ValueError):
+                beta.prepare_internal_ready(record(rows))
+        box = beta.external_beta_nodes.READY_HEADER + bytes(90)
+        env = {key: value for key, value in os.environ.items() if key != 'GITHUB_ACTIONS'}
+        with (patch.dict(os.environ, env, clear=True),
+              patch.object(beta.sys.stdin, 'isatty', return_value=False),
+              patch.object(beta.subprocess, 'run') as open_box):
+            open_box.return_value.stdout = clear
+            self.assertEqual(beta.approved_digest(box, True), hashlib.sha256(box).hexdigest())
+            self.assertEqual(beta.approved_digest(box, False), hashlib.sha256(box).hexdigest())
+            with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true'}), self.assertRaises(ValueError):
+                beta.approved_digest(box, True)
+            open_box.return_value.stdout = record(invalid[3])
+            with self.assertRaises(ValueError):
+                beta.approved_digest(box, True)
+
+    def test_external_preset_requires_external_approval_and_bundle_identity(self):
+        box = beta.external_beta_nodes.READY_HEADER + bytes(90)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            inputs = root / beta.SHARED_PRESETS_FILE
+            inputs.write_bytes(box)
+            inputs.chmod(0o600)
+            stage = root / 'stage'
+            stage.mkdir(mode=0o700)
+            ipa = root / 'Fixture.ipa'
+            with zipfile.ZipFile(ipa, 'w') as archive:
+                prefix = 'Payload/Aegis.app/'
+                archive.writestr(prefix + 'Info.plist', plistlib.dumps({
+                    'AegisAccessReleaseChannel': 'beta', 'AegisReleaseProfile': 'beta',
+                    'TFInternalTestingOnly': False,
+                }))
+                archive.writestr(prefix + beta.external_beta_nodes.RESOURCE, box)
+            pin = root / 'ios-test-presets.sha256'
+            digest = hashlib.sha256(box).hexdigest()
+            pin.write_text(digest + '\n')
+            with patch.object(beta, 'private_input_root', return_value=root), \
+                 patch.object(beta, 'SHARED_PRESETS_PIN', pin):
+                for audience in ('internal', 'external'):
+                    with self.approval(box, audience), self.assertRaisesRegex(ValueError, 'approved by the operator'):
+                        beta.stage_sealed(stage, False)
+                    self.assertFalse((stage / 'nodes.sealed').exists())
+                with self.approval(box, audience='external_presets'):
+                    beta.stage_sealed(stage, False)
+                    beta.verify_sealed(ipa, stage, False)
+                    with self.assertRaises(ValueError):
+                        beta.verify_sealed(ipa, stage, True)
+                    pin.write_text('0' * 64)
+                    with self.assertRaisesRegex(ValueError, 'shared iOS test presets'):
+                        beta.verify_sealed(ipa, stage, False)
+                legacy_box = beta.external_beta_nodes.HEADER + bytes(90)
+                inputs.write_bytes(legacy_box)
+                pin.write_text(hashlib.sha256(legacy_box).hexdigest())
+                with self.approval(legacy_box, audience='external_presets'), self.assertRaisesRegex(ValueError, 'test catalogue format'):
+                    beta.stage_sealed(stage, False)
+
+    def test_ready_catalogue_uses_internal_pinned_handoff_without_live_quota(self):
+        box = beta.external_beta_nodes.READY_HEADER + bytes(90)
+        with tempfile.TemporaryDirectory() as temp, self.approval(box):
+            root = Path(temp)
+            inputs = root / 'internal-beta.sealed'
+            inputs.write_bytes(box)
+            inputs.chmod(0o600)
+            stage = root / 'stage'
+            stage.mkdir(mode=0o700)
+            ipa = root / 'Fixture.ipa'
+            with zipfile.ZipFile(ipa, 'w') as archive:
+                prefix = 'Payload/Aegis.app/'
+                archive.writestr(prefix + 'Info.plist', plistlib.dumps({
+                    'AegisAccessReleaseChannel': 'beta', 'AegisReleaseProfile': 'beta', 'TFInternalTestingOnly': True,
+                }))
+                archive.writestr(prefix + beta.external_beta_nodes.INTERNAL_RESOURCE, box)
+            with patch.object(beta, 'private_input_root', return_value=root), patch.object(beta, 'require_live_authority') as live:
+                beta.stage_sealed(stage, True)
+                self.assertEqual((stage / 'quota-state').read_text(), 'unavailable')
+                beta.verify_sealed(ipa, stage, True, expected_quota='unavailable')
+                live.assert_not_called()
+                with self.assertRaises(ValueError):
+                    beta.verify_sealed(ipa, stage, False)
+                with self.assertRaises(ValueError):
+                    beta.verify_sealed(ipa, stage, True, expected_quota='verified')
+
     def test_internal_beta_without_quota_keeps_the_test_route_and_skips_live_quota(self):
         target = ('vless://550e8400-e29b-41d4-a716-446655440001@test.example:443?type=tcp'
                   '&security=reality&flow=xtls-rprx-vision&sni=test.example&sid=abcd&pbk=' + 'A' * 43)
@@ -66,16 +181,12 @@ class PrivateBetaTests(unittest.TestCase):
                     beta.stage_sealed(out, True)
                 self.assertFalse((out / 'nodes.sealed').exists())
 
-    def test_wrong_operator_digest_rejects_a_well_formed_envelope_in_both_audiences(self):
-        for internal, header in ((False, beta.external_beta_nodes.HEADER), (True, beta.external_beta_nodes.UNKNOWN_QUOTA_HEADER)):
-            raw = header + bytes(range(80))
-            audience = 'internal' if internal else 'external'
-            with self.approval(raw, audience):
-                beta.require_approved_catalogue(raw, internal)
-                with self.assertRaises(ValueError):
-                    beta.require_approved_catalogue(raw[:-1] + b'X', internal)
-                with self.assertRaises(ValueError):
-                    beta.require_approved_catalogue(raw, not internal)
+    def test_wrong_operator_digest_rejects_a_well_formed_internal_envelope(self):
+        raw = beta.external_beta_nodes.UNKNOWN_QUOTA_HEADER + bytes(range(80))
+        with self.approval(raw):
+            beta.require_approved_catalogue(raw, internal=True)
+            with self.assertRaisesRegex(ValueError, 'approved by the operator'):
+                beta.require_approved_catalogue(raw[:-1] + b'X', internal=True)
 
     def test_default_rotation_preserves_the_new_allowance_and_other_routes(self):
         def vision(host, identity):

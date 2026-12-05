@@ -561,8 +561,11 @@ module AegisRelease
         audience = if private_beta
                      [details['externalBetaNodes'] ? '--external-beta' : '--private-beta']
                    elsif details['privateAlphaNodes'] == true
-                     AegisRelease.require!(ENV['RELEASE_RECOVERABLE'] == 'true' && ENV['RELEASE_RECOVERY_KIND'] == 'private-alpha',
-                                           'Private Alpha upload requires the dedicated signing runner')
+                     presets = details['privateAlphaPresets'] == true
+                     expected_kind = presets ? 'private-alpha-presets' : 'private-alpha'
+                     AegisRelease.require!(ENV['RELEASE_RECOVERABLE'] == 'true' && ENV['RELEASE_RECOVERY_KIND'] == expected_kind &&
+                                           presets == (ENV['AEGIS_IOS_ALPHA_PRESETS_ENABLED'] == 'true'),
+                                           'Private Alpha upload requires the admitted signing runner')
                      ['--private-alpha-directory', ENV.fetch('AEGIS_IOS_MANUAL_ALPHA_INPUTS')]
                    else
                      []

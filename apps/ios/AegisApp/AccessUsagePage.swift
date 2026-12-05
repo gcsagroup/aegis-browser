@@ -45,7 +45,7 @@ struct AccessUsagePage: View {
                         }
                     }
                     .task { request = try? alphaNodes.enrollmentRequest() }
-                } else if alphaNodes.isConfigured {
+                } else if alphaNodes.isConfigured, !alphaNodes.managesReadyNodes {
                     Section("可用连接") {
                         if alphaNodes.entries.isEmpty {
                             Text("暂不可用")
@@ -84,7 +84,7 @@ struct AccessUsagePage: View {
                         }
                     }
                 }
-                if alphaNodes.isBetaCatalogue, alphaNodes.selectedEntry?.usesSubscription != true {
+                if alphaNodes.isReadyAlpha || (alphaNodes.isBetaCatalogue && alphaNodes.selectedEntry?.usesSubscription != true) {
                     Section("流量管理") {
                         AccessUnavailableUsage(quotaBytes: alphaNodes.selectedEntry?.quotaBytes)
                     }

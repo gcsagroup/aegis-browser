@@ -237,7 +237,8 @@ class RecoveryFixture(unittest.TestCase):
                    **FIREBASE_ENV,
                    AEGIS_IOS_BETA_TEST_NODE_ENABLED=str(self.kind == 'external-beta').lower(),
                    AEGIS_IOS_EXTERNAL_BETA=str(self.kind == 'external-beta').lower(),
-                   AEGIS_IOS_ALPHA_NODES_ENABLED=str(self.kind == 'private-alpha').lower(),
+                   AEGIS_IOS_ALPHA_NODES_ENABLED=str(self.kind in beta.ALPHA_KINDS).lower(),
+                   AEGIS_IOS_ALPHA_PRESETS_ENABLED=str(self.kind == 'private-alpha-presets').lower(),
                    GITHUB_ACTIONS='true', GITHUB_WORKFLOW_REF='gcsagroup/aegis-browser/.github/workflows/ios-delivery.yml@refs/heads/main',
                    DELIVERY_MODE='simple', RELEASE_PROFILE=self.profile, RELEASE_VERSION=VERSION,
                    RELEASE_BUILD=build, RELEASE_DESTINATION='testflight',
@@ -298,7 +299,9 @@ class RecoveryFixture(unittest.TestCase):
                         profile=self.profile, version=VERSION, build=build, source=dict(SOURCE, dirty=False), assets=assets,
                         details=dict(signing='app-store-export', signingMode='manual',
                                      privateBetaTestNode=self.kind == 'external-beta', externalBetaNodes=self.kind == 'external-beta',
-                                     privateAlphaNodes=self.kind == 'private-alpha', testFlightInternalTestingOnly=self.profile == 'alpha',
+                                     privateAlphaNodes=self.kind in beta.ALPHA_KINDS,
+                                     privateAlphaPresets=self.kind == 'private-alpha-presets',
+                                     testFlightInternalTestingOnly=self.profile == 'alpha',
                                      recoveryInputSha256=self.input_digest, appleTeamId=TEAM,
                                      certificateSha1=CERTIFICATE, provisioningProfiles=PROFILES))
         target = path / 'ios-manifest.json'
@@ -654,6 +657,37 @@ class RecoveryFixture(unittest.TestCase):
         self.assertNotIn('fixture-alpha-input', {item.name for item in path.iterdir()})
         self.assertEqual((path.parent / 'inputs' / 'fixture-alpha-input').read_bytes(), payload['fixture-alpha-input'])
 
+    def test_preset_alpha_recovers_on_signing_mac_without_live_quota_query(self):
+        self.profile, self.kind = 'alpha', 'private-alpha-presets'
+        self.add_run(3801, build='38')
+        source_inputs = self.home / 'staged-preset-inputs'
+        source_inputs.mkdir(mode=0o700)
+        payload = {action.alpha.PRESET: b'preset alpha fixture'}
+        (source_inputs / action.alpha.PRESET).write_bytes(payload[action.alpha.PRESET])
+
+        def checked(path):
+            return ({name: (path / name).read_bytes() for name in payload}, None)
+
+        with (patch.object(action.alpha, 'checked_inputs', side_effect=checked),
+              patch.object(action.alpha, 'input_digest', return_value=CATALOGUE),
+              patch.object(action.alpha, 'legacy') as authority):
+            with self.context(3801, build='38'):
+                with patch.dict(os.environ, {'AEGIS_IOS_ALPHA_PRESETS_ENABLED': 'false'}), \
+                     self.assertRaisesRegex(ValueError, 'Private Alpha route refused'):
+                    action.recoverable_delivery()
+                delivery = self.delivery(3801, build='38')
+                path, sealed = action.package_manual_delivery(
+                    delivery, lambda env: self.fixture_command(action.ROOT/'release', 'ios', 'package', '38', environment=env),
+                    alpha_inputs=source_inputs)
+            self.api.jobs[3801][0]['conclusion'] = 'success'
+            self.api.runs[3801]['status'] = 'completed'
+            self.recover(3802, '38', sealed['manifestSha256'])
+            authority.return_value.run_live_quota.assert_not_called()
+        self.assertEqual(len(self.compile_calls), 1)
+        self.assertEqual(self.transport_calls[0][1], sealed['ipa']['sha256'])
+        self.assertNotIn(action.alpha.PRESET, {item.name for item in path.iterdir()})
+        self.assertEqual((path.parent / 'inputs' / action.alpha.PRESET).read_bytes(), payload[action.alpha.PRESET])
+
     def test_sealed_package_survives_apple_failure_before_intent_in_a_recovery_run(self):
         self.profile = 'release'
         delivery, _, sealed = self.packaged('38')
@@ -679,8 +713,9 @@ class RecoveryFixture(unittest.TestCase):
         self.assertEqual(self.compile_calls, [])
 
     def test_fastlane_staged_partial_ipa_blocks_rebuild_for_each_product(self):
-        for profile, kind in (('alpha', 'private-alpha'), ('beta', 'external-beta'), ('release', 'standard')):
-            with self.subTest(profile=profile):
+        for profile, kind in (('alpha', 'private-alpha'), ('alpha', 'private-alpha-presets'),
+                              ('beta', 'external-beta'), ('release', 'standard')):
+            with self.subTest(profile=profile, kind=kind):
                 self.setUp()
                 self.profile, self.kind = profile, kind
                 self.add_run(3701)

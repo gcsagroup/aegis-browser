@@ -102,26 +102,31 @@ class DeliveryPlanTests(unittest.TestCase):
         runner_env = dict(SHARED_IOS_LABEL='shared-signing', PRIVATE_ALPHA_LABEL='private-signing',
                           SHARED_IOS_RUNNER_NAME='new shared runner', PRIVATE_ALPHA_RUNNER_NAME='new alpha runner')
         for profile, kind in (('alpha', 'standard'), ('beta', 'standard'), ('release', 'standard'),
-                              ('alpha', 'private-alpha'), ('beta', 'external-beta')):
+                              ('alpha', 'private-alpha'), ('alpha', 'private-alpha-presets'),
+                              ('beta', 'external-beta')):
             store = Records(FakeGitHub(), 123, '456')
             store.create('export-start', planner.allocation('456', '1.1.0', '37'),
                          dict(schema=planner.recovery.SCHEMA, version='1.1.0', build='37', run_id='3701',
                               kind=kind, profile=profile, runner='original runner'))
             resolved = dict(planned)
             planner.resolve_recovery(resolved, store)
-            self.assertEqual((resolved['profile'], resolved['recovery_kind']), (profile, kind))
+            self.assertEqual((resolved['profile'], resolved['recovery_kind'], resolved['alpha_presets']),
+                             (profile, kind, str(kind == 'private-alpha-presets').lower()))
+            alpha_choice = ('presets' if kind == 'private-alpha-presets' else
+                            'yes' if kind == 'private-alpha' else 'no')
             normal = dict(operation='Package and upload', product=profile.title(), signing_mode='manual',
-                          version='1.1.0', build='37', private_alpha='yes' if kind == 'private-alpha' else 'no',
+                          version='1.1.0', build='37', private_alpha=alpha_choice,
                           private_beta='external' if kind == 'external-beta' else 'no')
             request = planner.normalize('workflow_dispatch', 'refs/heads/main', normal)
             self.assertEqual((request['recoverable'], request['recovery_kind']), ('true', kind))
-            base_labels = ['self-hosted', 'macOS', 'ARM64', 'private-signing' if kind == 'private-alpha' else 'shared-signing']
+            dedicated_alpha = kind == 'private-alpha'
+            base_labels = ['self-hosted', 'macOS', 'ARM64', 'private-signing' if dedicated_alpha else 'shared-signing']
             planner.signing_runner(resolved, runner_env)
             self.assertEqual(resolved['signing_runner_name'], 'original runner')
             self.assertEqual(json.loads(resolved['signing_runner_labels']),
                              base_labels + [planner.recovery.signing_runner_label('original runner')])
             planner.signing_runner(request, runner_env)
-            selected = 'new alpha runner' if kind == 'private-alpha' else 'new shared runner'
+            selected = 'new alpha runner' if dedicated_alpha else 'new shared runner'
             self.assertEqual(request['signing_runner_name'], selected)
             self.assertEqual(json.loads(request['signing_runner_labels']),
                              base_labels + [planner.recovery.signing_runner_label(selected)])
@@ -143,6 +148,10 @@ class DeliveryPlanTests(unittest.TestCase):
         plan = planner.normalize('workflow_dispatch', 'refs/heads/main', inputs)
         self.assertEqual((plan['private_alpha'], plan['private_beta'], plan['destination']),
                          ('true', 'false', 'testflight'))
+        preset = dict(inputs, private_alpha='presets')
+        ready_plan = planner.normalize('workflow_dispatch', 'refs/heads/main', preset)
+        self.assertEqual((ready_plan['private_alpha'], ready_plan['alpha_presets']), ('true', 'true'))
+        self.assertEqual(plan['alpha_presets'], 'false')
         self.assertEqual(planner.normalize('workflow_dispatch', 'refs/heads/main',
                                            dict(inputs, private_alpha='no'))['private_alpha'], 'false')
         self.assertEqual(planner.normalize('push', 'refs/tags/candidate/ios/1.0.3-alpha.13', {})['private_alpha'], 'false')
@@ -151,9 +160,14 @@ class DeliveryPlanTests(unittest.TestCase):
                         dict(private_alpha=''), dict(private_alpha='maybe')):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 planner.normalize('workflow_dispatch', 'refs/heads/main', dict(inputs, **invalid))
+        for invalid in (dict(product='Beta'), dict(operation='Package'), dict(signing_mode='cloud')):
+            with self.subTest(preset=invalid), self.assertRaises(ValueError):
+                planner.normalize('workflow_dispatch', 'refs/heads/main', dict(preset, **invalid))
         for mode, ref in (('full', 'refs/heads/main'), ('simple', 'refs/heads/releases/ios/1.0')):
             with self.subTest(mode=mode, ref=ref), self.assertRaises(ValueError):
                 planner.normalize('workflow_dispatch', ref, inputs, mode)
+            with self.subTest(preset_mode=mode, ref=ref), self.assertRaises(ValueError):
+                planner.normalize('workflow_dispatch', ref, preset, mode)
 
     def test_cloud_form_default_cannot_block_reads_or_reinterpret_existing_package_stages(self):
         for form in ['simple', 'full']:

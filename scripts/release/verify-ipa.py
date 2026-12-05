@@ -35,13 +35,23 @@ def verify(path, version, build, release_profile=None, *, private_alpha_director
             raise ValueError('Private Beta nodes require the internal Beta main app')
         external_beta_nodes.verify_archive(archive, root, external_beta, internal=private_beta)
         resource_names = {name.replace('\\', '/').rstrip('/').rsplit('/', 1)[-1].casefold() for name in names}
+        if main_info.get("AegisReleaseProfile") == "release":
+            if resource_names.intersection({"test-presets.sealed", "nodes.sealed", "internal-beta.sealed", "external-beta.sealed"}):
+                raise ValueError("Release IPA contains a staged test catalogue")
+            # The ready format includes its decryption key. Catch a renamed copy in any bundle.
+            header = external_beta_nodes.READY_HEADER
+            for member in archive.infolist():
+                if len(header) < member.file_size <= external_beta_nodes.MAX_READY_BYTES:
+                    with archive.open(member) as asset:
+                        if asset.read(len(header)) == header:
+                            raise ValueError("Release IPA contains embedded test presets")
         if private_alpha_directory is not None:
             from private_alpha_inputs import verify_resources
 
             if release_profile != "alpha":
                 raise ValueError("Private Alpha verification requires the Alpha profile")
             verify_resources(archive, root, main_info, private_alpha_directory)
-        elif "aegisalphatestnodes.json" in resource_names:
+        elif resource_names.intersection({"aegisalphatestnodes.json", external_beta_nodes.ALPHA_PRESET_RESOURCE.casefold()}):
             raise ValueError("Private Alpha resource is forbidden in the standard IPA verifier")
         if "aegisprivatebetatestnodes.json" in resource_names:
             raise ValueError("Private Beta catalogues must be encrypted")

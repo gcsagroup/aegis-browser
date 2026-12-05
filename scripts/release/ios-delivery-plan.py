@@ -17,7 +17,7 @@ spec.loader.exec_module(receipt)
 STAGE_INPUTS = {'operation', 'product', 'version', 'source', 'groups', 'stage_input'}
 FIELDS = {'operation', 'profile', 'version', 'build', 'destination', 'tag', 'package_run_id',
           'upload_run_id', 'source_attempt', 'manifest_sha256', 'groups', 'stage_input', 'signing_mode',
-          'archive_signing', 'package_entrypoint', 'private_alpha', 'private_beta', 'external_beta',
+          'archive_signing', 'package_entrypoint', 'private_alpha', 'alpha_presets', 'private_beta', 'external_beta',
           'recoverable', 'recovery_kind', 'original_run_id'}
 ARCHIVE_SIGNING = {'development', 'ad-hoc', 'unsigned'}
 
@@ -99,7 +99,7 @@ def normalize(event, ref, inputs, mode='simple', source_sha=None):
             and receipt.canonical(inputs.get('product') or 'auto', receipt.PRODUCT_LABELS) == 'beta'),
             'Private Beta requires Beta, manual signing, and Package and upload')
     private_alpha = inputs.get('private_alpha', 'no')
-    require(private_alpha in {'no', 'yes'}, 'Invalid private Alpha selection')
+    require(private_alpha in {'no', 'yes', 'presets'}, 'Invalid private Alpha selection')
     require(private_alpha == 'no' or (mode == 'simple' and ref == 'refs/heads/main'
             and operation == 'package-upload' and signing_mode == 'manual' and private_beta == 'no'
             and receipt.canonical(inputs.get('product') or 'auto', receipt.PRODUCT_LABELS) == 'alpha'),
@@ -150,13 +150,16 @@ def normalize(event, ref, inputs, mode='simple', source_sha=None):
     values['signing_mode'] = signing_mode if new_package else ''
     values['archive_signing'] = archive_signing if new_package and signing_mode == 'cloud' else ''
     values['package_entrypoint'] = entrypoint
-    values['private_alpha'] = 'true' if private_alpha == 'yes' else 'false'
+    values['private_alpha'] = 'true' if private_alpha != 'no' else 'false'
+    values['alpha_presets'] = 'true' if private_alpha == 'presets' else 'false'
     values['private_beta'] = 'true' if private_beta != 'no' else 'false'
     values['external_beta'] = 'true' if private_beta == 'external' else 'false'
     if package_upload:
         values.update(operation='package-upload', destination='testflight')
     eligible = package_upload and signing_mode == 'manual' and ref == 'refs/heads/main'
-    kind = 'private-alpha' if private_alpha == 'yes' else 'external-beta' if private_beta == 'external' else 'standard'
+    kind = ('private-alpha-presets' if private_alpha == 'presets' else
+            'private-alpha' if private_alpha == 'yes' else
+            'external-beta' if private_beta == 'external' else 'standard')
     values.update(recoverable=str(eligible).lower(), recovery_kind=kind if eligible else '')
     return values
 
@@ -175,6 +178,7 @@ def _normalize_stage(event, ref, inputs):
         values['archive_signing'] = 'development'
         values['package_entrypoint'] = 'actions'
         values['private_alpha'] = 'false'
+        values['alpha_presets'] = 'false'
         values['private_beta'] = 'false'
     else:
         require_admitted_dispatch(event, ref)
@@ -235,23 +239,27 @@ def resolve_recovery(values, store):
     require(record.get('schema') == recovery.SCHEMA and record.get('run_id') == values['original_run_id']
             and (record.get('version'), record.get('build')) == (values['version'], values['build'])
             and (kind, profile) in {('standard', 'alpha'), ('standard', 'beta'), ('standard', 'release'),
-                                    ('private-alpha', 'alpha'), ('external-beta', 'beta')},
+                                    ('private-alpha', 'alpha'), ('private-alpha-presets', 'alpha'),
+                                    ('external-beta', 'beta')},
             'Original run did not reserve this version/build in the manual recovery workflow')
-    private_alpha, external_beta = kind == 'private-alpha', kind == 'external-beta'
+    private_alpha = kind in recovery.ALPHA_KINDS
+    alpha_presets = kind == 'private-alpha-presets'
+    external_beta = kind == 'external-beta'
     values.update(profile=profile, recovery_kind=kind, private_alpha=str(private_alpha).lower(),
+                  alpha_presets=str(alpha_presets).lower(),
                   private_beta=str(external_beta).lower(), external_beta=str(external_beta).lower(),
                   signing_runner_name=record.get('runner'))
 
 
 def signing_runner(values, environment):
-    private_alpha = values.get('private_alpha') == 'true'
-    label_variable = 'PRIVATE_ALPHA_LABEL' if private_alpha else 'SHARED_IOS_LABEL'
+    dedicated_alpha = values.get('private_alpha') == 'true' and values.get('alpha_presets') != 'true'
+    label_variable = 'PRIVATE_ALPHA_LABEL' if dedicated_alpha else 'SHARED_IOS_LABEL'
     labels = ['self-hosted', 'macOS', 'ARM64', environment.get(label_variable, '')]
     if values.get('recoverable') == 'true':
         if values['operation'] == 'recover-delivery':
             name = values['signing_runner_name']
         else:
-            name_variable = 'PRIVATE_ALPHA_RUNNER_NAME' if private_alpha else 'SHARED_IOS_RUNNER_NAME'
+            name_variable = 'PRIVATE_ALPHA_RUNNER_NAME' if dedicated_alpha else 'SHARED_IOS_RUNNER_NAME'
             name = environment.get(name_variable)
         labels.append(recovery.signing_runner_label(name))
         values['signing_runner_name'] = name
