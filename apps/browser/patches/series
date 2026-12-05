@@ -575,3 +575,4 @@
 0575-stable-account-sync-feedback.patch
 0576-sync-history-without-open-tabs.patch
 0577-use-account-subscription-for-site-proxy.patch
+0578-browser-subscription-routing-and-menu.patch

@@ -12,17 +12,15 @@
 #include "base/supports_user_data.h"
 #include "base/timer/timer.h"
 #include "base/uuid.h"
-#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+#include "chrome/browser/ui/webui/aegis/link_proxy_route.h"
 #include "chrome/common/aegis/link_account.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "content/public/browser/storage_partition.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "net/base/load_flags.h"
-#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
-#include "net/base/schemeful_site.h"
 #include "net/cookies/cookie_change_dispatcher.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
@@ -33,7 +31,6 @@
 
 namespace aegis::link {
 namespace {
-using access::AccessSiteProxyBubbleController;
 const char kSubscription[] = "aegis.subscription";
 constexpr char kAlphaNum[] =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -50,7 +47,7 @@ struct Node {
 
 // 不导入服务器提供的 JSON 配置、路径或路由，只从已校验的字段构造固定协议。
 std::optional<Node> ParseNode(const base::DictValue& row) {
-  const auto name = Field(row, "name");
+  auto name = Field(row, "name");
   const auto host = Field(row, "host");
   const auto sni = Field(row, "server_name");
   const auto key = Field(row, "public_key");
@@ -96,7 +93,12 @@ std::optional<Node> ParseNode(const base::DictValue& row) {
       "outbounds", base::ListValue().Append(std::move(outbound))));
   if (!json)
     return std::nullopt;
-  return Node{name, std::move(*json)};
+  // 本入口只支持 Vision，门户统一附加的协议名会挤掉菜单中的地区或线路名。
+  // 只移除完整后缀；实际选择和授权始终按入站 ID，不依赖展示名称。
+  constexpr std::string_view suffix = " · VLESS + REALITY + Vision";
+  if (name.ends_with(suffix) && name.size() > suffix.size())
+    name.resize(name.size() - suffix.size());
+  return Node{std::move(name), std::move(*json)};
 }
 
 // 全部回调在 UI 序列执行。换号销毁 loader，旧响应不能再恢复上一账号的核心。
@@ -112,99 +114,84 @@ class Subscription final : public base::SupportsUserData::Data,
     listener_.reset();
     loader_.reset();
     nodes_.clear();
-    loaded_ = false;
+    node_.clear();
+    preferred_mode_ = "auto";
     failed_ = false;
-    selected_.clear();
     account_ = account;
-    Apply();
+    route_.Apply("direct", "");
     if (account.empty())
       return;
-    // 仅记住站点来源和账号对应的入站 ID，重启后重新鉴权；不保存密钥。
-    const auto* previous = profile_->GetPrefs()
-                               ->GetDict(kProxyChoices)
-                               .FindString(portal_.spec() + account);
-    if (previous)
-      selected_ = *previous;
+    // 旧版选节点隐含全局代理。这不是用户明确选择全局，升级只保留
+    // 节点并改用自动；更早的逐站裸 ID 不参与路由。所有选择都要重新鉴权。
+    const auto& choices = profile_->GetPrefs()->GetDict(kProxyChoices);
+    const auto key = portal_.spec() + account_;
+    if (const auto* saved = choices.FindDict(key)) {
+      const auto mode = Field(*saved, "mode");
+      if (mode == "direct" || mode == "global")
+        preferred_mode_ = mode;
+      node_ = Field(*saved, "node");
+    } else if (const auto* legacy = choices.FindString(key)) {
+      if (*legacy == "@direct")
+        preferred_mode_ = "direct";
+      else if (legacy->starts_with("@node:"))
+        node_ = *legacy;
+    }
     profile_->GetDefaultStoragePartition()
         ->GetCookieManagerForBrowserProcess()
         ->AddCookieChangeListener(portal_, std::nullopt,
                                   listener_.BindNewPipeAndPassRemote());
     listener_.set_disconnect_handler(base::BindOnce(
         &Subscription::Bind, base::Unretained(this), std::string()));
-    if (!selected_.empty())
-      Refresh();
+    Refresh();
   }
 
+  // 原生菜单与账号页共用公开状态和选择入口，过期账号的点击不能修改新会话。
   base::DictValue Action(const std::string& account,
                          const base::DictValue& input) {
     if (account.empty() || account != account_ ||
         Field(input, "account") != account_)
       return {};
-    // 未选用订阅时后台不轮询凭据。首次打开账号页才读取节点列表。
-    if ((!loaded_ || input.FindBool("refresh").value_or(false)) && !loader_)
+    if (input.FindBool("refresh").value_or(false) && !loader_)
       Refresh();
-    if (const auto* id = input.FindString("select")) {
-      if (!id->empty() && !nodes_.contains(*id))
-        return {};
-      selected_ = *id;
-      ScopedDictPrefUpdate(profile_->GetPrefs(), kProxyChoices)
-          ->Set(portal_.spec() + account_, *id);
-      if (id->empty()) {
-        timer_.Stop();
-        Apply();
-      } else if (!timer_.IsRunning() && !loader_) {
-        // 闲置选择框中的列表可能过期。重新确认后才能启动核心。
-        Refresh();
-      } else {
-        Apply();
-      }
+    // 每次只写一个字段，其他窗口切换过的模式或节点不能被旧页面覆盖。
+    const auto* mode = input.FindString("mode");
+    const auto* node = input.FindString("node");
+    if (mode && !node && !mode->starts_with("@node:"))
+      Select(account, *mode);
+    if (node && !mode && nodes_.contains(*node))
+      Select(account, *node);
+    return Snapshot(GURL());
+  }
+
+  // 模式与节点 ID 使用不相交的命名空间；选择节点绝不能提升代理范围。
+  void Select(const std::string& account, const std::string& choice) {
+    if (account.empty() || account != account_)
+      return;
+    if (nodes_.contains(choice)) {
+      node_ = choice;
+    } else if (choice == "direct" ||
+               (!nodes_.empty() && (choice == "auto" || choice == "global"))) {
+      preferred_mode_ = choice;
+    } else {
+      return;
     }
+    Save();
+    Apply();
+  }
+
+  base::DictValue Snapshot(const GURL& url) const {
     base::ListValue labels;
-    for (const auto& [id, node] : nodes_) {
+    for (const auto& [id, node] : nodes_)
       labels.Append(base::DictValue().Set("id", id).Set("name", node.name));
-    }
-    auto result = base::DictValue()
-                      .Set("nodes", std::move(labels))
-                      .Set("selected", selected_)
-                      .Set("loading", !!loader_)
-                      .Set("failed", failed_);
-    const auto website = Field(input, "website");
-    if (website.empty())
-      return result;
-    // 管理入口和工具栏调用相同的网站规范化与发布流程，不接受任意匹配模式。
-    GURL url(website);
-    if (!url.SchemeIsHTTPOrHTTPS() || url.has_username() ||
-        url.has_password() || url.HostIsIPAddress() ||
-        net::registry_controlled_domains::GetDomainAndRegistry(
-            url, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES)
-            .empty() ||
-        net::SchemefulSite(url).GetURL().host() ==
-            net::SchemefulSite(portal_).GetURL().host())
-      return result;
-    auto* controller = AccessSiteProxyBubbleController::GetOrCreate(profile_);
-    if (!controller)
-      return result;
-    // 按与工具栏相同的可注册域读取，包括尚未成功发布时的错误。
-    const auto root = net::SchemefulSite(url).GetURL();
-    auto site = controller->SnapshotForCommittedUrl(root);
-    if (!site.toggle_enabled)
-      return result;
-    if (auto enabled = input.FindBool("enabled")) {
-      if ((*enabled && !nodes_.contains(selected_)) ||
-          !controller->RequestHostProxySession(site.host, *enabled))
-        return result;
-      site = controller->SnapshotForCommittedUrl(root);
-    }
-    result.Set("site", site.host.value);
-    result.Set("error", !site.failure_reason.empty());
-    result.Set("reason", site.failure_reason);
-    result.Set("on", site.toggle_on);
-    result.Set("ready", site.connection_status ==
-                            access::AccessSiteProxyConnectionStatusId::kReady);
-    result.Set("connecting",
-               site.connection_status ==
-                   access::AccessSiteProxyConnectionStatusId::kConnecting);
-    return result;
+    return base::DictValue()
+        .Set("account", account_)
+        .Set("nodes", std::move(labels))
+        .Set("mode", route_.mode())
+        .Set("node", nodes_.empty() ? "" : node_)
+        .Set("matched", route_.Matches(url))
+        .Set("status", route_.status())
+        .Set("loading", !!loader_)
+        .Set("failed", failed_);
   }
 
  private:
@@ -222,18 +209,23 @@ class Subscription final : public base::SupportsUserData::Data,
       Bind("");
   }
 
+  void Save() {
+    ScopedDictPrefUpdate(profile_->GetPrefs(), kProxyChoices)
+        ->Set(
+            portal_.spec() + account_,
+            base::DictValue().Set("mode", preferred_mode_).Set("node", node_));
+  }
+
   void Apply() {
-    // 未选择订阅的开发 Profile 保持原有本地节点设置。
-    if (profile_->GetPrefs()->GetDict(kProxyChoices).empty())
-      return;
-    auto* controller = AccessSiteProxyBubbleController::GetOrCreate(profile_);
-    if (!controller)
-      return;
-    auto it = nodes_.find(selected_);
-    if (it == nodes_.end())
-      controller->SetSubscription("", "");
-    else
-      controller->SetSubscription(it->second.name, it->second.config);
+    if (preferred_mode_ == "direct" || (!failed_ && nodes_.empty())) {
+      // 直连时切换节点只保存偏好，不启动核心。确认没有授权时也立即直连。
+      route_.Apply("direct", "");
+    } else if (failed_) {
+      // 未核验时不使用旧凭证，仅阻止此前有效模式下需走代理的请求。
+      route_.Apply(route_.mode(), "");
+    } else {
+      route_.Apply(preferred_mode_, nodes_.at(node_).config);
+    }
   }
 
   void Refresh() {
@@ -267,7 +259,7 @@ class Subscription final : public base::SupportsUserData::Data,
         512 * 1024);
   }
 
-  // 离线、权限撤销或结构异常均撤回旧出站。短暂故障恢复后只恢复所选节点。
+  // 确认无授权时直连。超时或坏响应只撤回凭证，不将已代理的请求泄漏到直连。
   void Received(std::optional<std::string> body) {
     auto loader = std::move(loader_);
     const auto* info = loader->ResponseInfo();
@@ -282,7 +274,7 @@ class Subscription final : public base::SupportsUserData::Data,
                     : std::nullopt;
     const auto* list = root ? root->FindList("data") : nullptr;
     nodes_.clear();
-    loaded_ = true;
+    std::string first;
     failed_ = !list;
     if (list) {
       for (const auto& item : *list) {
@@ -291,24 +283,32 @@ class Subscription final : public base::SupportsUserData::Data,
         const auto id = row ? Field(*row, "id") : "";
         if (!node || id.empty() || id.size() > 13 ||
             !base::ContainsOnlyChars(id, kAlphaNum) ||
-            !nodes_.emplace(id, std::move(*node)).second) {
+            !nodes_.emplace("@node:" + id, std::move(*node)).second) {
           nodes_.clear();
           failed_ = true;
           break;
         }
+        if (first.empty())
+          first = "@node:" + id;
       }
     }
+    // 初次授权或节点移除时选服务端首项；列表重排不改变已选出口。
+    if (!nodes_.empty() && !nodes_.contains(node_)) {
+      node_ = std::move(first);
+      Save();
+    }
     Apply();
-    if (!selected_.empty())
-      timer_.Start(FROM_HERE, base::Seconds(60), this, &Subscription::Refresh);
+    // 空订阅也定期复核，购买或恢复服务后无需重新登录。
+    timer_.Start(FROM_HERE, base::Seconds(60), this, &Subscription::Refresh);
   }
 
   raw_ptr<Profile> profile_;
   const GURL portal_{AEGIS_LINK_PORTAL_ORIGIN};
   std::string account_;
-  std::string selected_;
+  std::string preferred_mode_ = "auto";
+  std::string node_;
+  ProxyRoute route_{profile_};
   std::map<std::string, Node> nodes_;
-  bool loaded_ = false;
   bool failed_ = false;
   base::OneShotTimer timer_;
   mojo::Receiver<network::mojom::CookieChangeListener> listener_{this};
@@ -330,6 +330,19 @@ void SetProxyAccount(Profile* profile, const std::string& account) {
                          std::make_unique<Subscription>(profile));
   }
   Get(profile)->Bind(account);
+}
+
+base::DictValue ProxyMenuState(Profile* profile, const GURL& url) {
+  auto* service = Get(profile);
+  return service ? service->Snapshot(url)
+                 : base::DictValue().Set("mode", "direct");
+}
+
+void SelectProxy(Profile* profile,
+                 const std::string& account,
+                 const std::string& choice) {
+  if (auto* service = Get(profile))
+    service->Select(account, choice);
 }
 
 base::DictValue ProxyAction(Profile* profile,

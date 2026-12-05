@@ -387,6 +387,18 @@ source_set("impl") {
     "//ui/views/controls/webview",
   ]
 
+  # 与账号页共享普通窗口的代理模式及授权列表。
+  if (is_win && current_cpu == "x64") {
+    sources += [
+      "aegis_proxy_menu.cc",
+      "aegis_proxy_menu.h",
+    ]
+    deps += [
+      "//chrome/browser/ui/webui/aegis:link_subscription",
+      "//chrome/common/aegis",
+    ]
+  }
+
   if (use_aura) {
     deps += [ "//ui/aura" ]
   }

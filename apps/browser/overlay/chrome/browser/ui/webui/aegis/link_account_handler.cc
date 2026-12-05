@@ -77,7 +77,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   const auto& action = args[1].GetString();
   const auto& input = args[2].GetDict();
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
-  // 只允许原生账号页管理网站，门户标签和后台同步页不能代替用户作选择。
+  // 只允许原生账号页修改代理选择，门户标签和后台同步页不能代替用户作选择。
   if (action == "proxy" && page == GURL(aegis::link::kPage) &&
       contents->GetLastCommittedURL().ref() != "autosync") {
     ResolveJavascriptCallback(callback, aegis::link::ProxyAction(profile, user_id_, input));

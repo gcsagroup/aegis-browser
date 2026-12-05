@@ -101,15 +101,18 @@
       </section>
       <!-- 代理操作独立于同步表单，切换节点不会触发资料同步。 -->
       <section id="proxies" hidden>
-        <label id="proxyLabel" for="proxyNodes"></label>
+        <strong id="proxyLabel"></strong>
         <p id="proxyHint"></p>
         <div>
-          <select id="proxyNodes" aria-describedby="proxyHint"></select>
+          <label>
+            <span id="proxyModeLabel"></span>
+            <select id="proxyMode" aria-describedby="proxyHint"></select>
+          </label>
+          <label>
+            <span id="proxyNodeLabel"></span>
+            <select id="proxyNodes" aria-describedby="proxyHint"></select>
+          </label>
           <button id="proxyRefresh" type="button"></button>
-        </div>
-        <div>
-          <input id="proxyWebsite" placeholder="example.com" autocomplete="off" spellcheck="false">
-          <button id="proxyToggle" type="button" disabled></button>
         </div>
         <p id="proxyState" role="status"></p>
       </section>

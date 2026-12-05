@@ -6,10 +6,16 @@
 #include "base/values.h"
 
 class Profile;
+class GURL;
 namespace aegis::link {
 // 只接受门户会话接口核验过的账号，空串立即撤销本地授权。
 void SetProxyAccount(Profile* profile, const std::string& account);
-// 账号页只可选择已授权的入站 ID、修改网站开关和读取公开状态。
+// 原生菜单读取模式、本页规则结果和节点名称。选择绑定打开菜单时的账号。
+base::DictValue ProxyMenuState(Profile* profile, const GURL& url);
+void SelectProxy(Profile* profile,
+                 const std::string& account,
+                 const std::string& choice);
+// 内置账号页只可读取公开状态、刷新列表或独立选择模式和已授权节点。
 base::DictValue ProxyAction(Profile* profile,
                             const std::string& account,
                             const base::DictValue& input);

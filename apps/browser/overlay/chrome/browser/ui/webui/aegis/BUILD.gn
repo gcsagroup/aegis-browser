@@ -60,6 +60,33 @@ if (!is_android) {
   }
 }
 
+# 工具栏与账号页共享订阅服务，两者之间没有 UI 依赖。
+if (is_win && current_cpu == "x64") {
+  source_set("link_subscription") {
+    sources = [
+      "link_proxy_route.cc",
+      "link_proxy_route.h",
+      "link_subscription.cc",
+      "link_subscription.h",
+    ]
+    deps = [
+      ":link_configuration",
+      "//base",
+      "//chrome/browser/aegis/access:access_local_core_manager",
+      "//chrome/browser/aegis/access:access_network_context_transport",
+      "//chrome/browser/profiles:profile",
+      "//chrome/common/aegis",
+      "//components/prefs",
+      "//content/public/browser",
+      "//mojo/public/cpp/bindings",
+      "//net",
+      "//services/network/public/cpp",
+      "//services/network/public/mojom",
+      "//url",
+    ]
+  }
+}
+
 source_set("aegis") {
   defines = [ "AEGIS_OCR_SERVICE_URL=\"$aegis_ocr_service_url\"" ]
   sources = [
@@ -101,13 +128,8 @@ source_set("aegis") {
     sources += [ "aegis_capture_vision.mm" ]
     frameworks = [ "Vision.framework" ]
   }
-  # 订阅核心打包和哈希目前仅覆盖 Windows amd64。
   if (is_win && current_cpu == "x64") {
-    sources += [
-      "link_subscription.cc",
-      "link_subscription.h",
-    ]
-    deps += [ "//chrome/browser/aegis/access:access_site_proxy_bubble" ]
+    deps += [ ":link_subscription" ]
   }
   if (!is_android) {
     sources += [

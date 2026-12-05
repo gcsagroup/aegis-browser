@@ -36,10 +36,6 @@ namespace aegis::access {
 // PrepareCandidate → Publish → ACK (and requires local proxy readiness).
 class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
  public:
-#if BUILDFLAG(IS_WIN)
-  // 切换订阅仅撤回核心，不改网站意图。空出站表示失去授权，禁止回退到开发节点。
-  void SetSubscription(std::string name, std::string outbound);
-#endif
   static AccessSiteProxyBubbleController* Get(Profile* profile);
   static AccessSiteProxyBubbleController* GetOrCreate(Profile* profile);
 
@@ -181,8 +177,6 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
   base::OnceCallback<void(bool)> retry_completion_;
   base::OnceCallback<void(bool)> queued_retry_;
   base::OnceClosure on_enabled_;
-  std::optional<std::string> subscription_;
-  std::string subscription_name_;
   base::WeakPtrFactory<AccessSiteProxyBubbleController> weak_factory_{this};
 };
 

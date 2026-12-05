@@ -16,6 +16,11 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "build/build_config.h"
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+#include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
+#include "chrome/browser/ui/webui/aegis/link_subscription.h"
+#include "chrome/common/aegis/link_account.h"
+#endif
 #include "chrome/browser/aegis/access/access_site_dev_allow_block_panel.h"
 #include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
 #include "chrome/browser/aegis/aegis_service_factory.h"
@@ -229,7 +234,11 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
     SetShowCloseButton(true);
     set_margins(gfx::Insets::VH(16, 18));
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+    const auto title = Copy(u"代理与网站", u"Proxy and site", u"代理與網站");
+#else
     const auto title = Copy(u"当前网站", u"Current website", u"目前網站");
+#endif
     SetTitle(title);
     SetAccessibleTitle(title);
     set_fixed_width(kBubbleWidth);
@@ -263,7 +272,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     panel_ = scroll->SetContents(CreatePanel());
     AddChildView(std::move(scroll));
     Build();
-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+#if BUILDFLAG(IS_MAC) || (BUILDFLAG(IS_WIN) && !defined(ARCH_CPU_X86_64))
     if (auto* controller = AccessBubble()) {
       controller->ReadConfiguredNodeId(base::BindOnce(
           [](base::WeakPtr<AegisPageBubble> bubble, std::string id) {
@@ -283,6 +292,14 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       if (GetWidget()) GetWidget()->Close();
       return;
     }
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+    if (!expanded_.contains("website")) {
+      if (proxy_state_ !=
+          aegis::link::ProxyMenuState(browser_->GetProfile(), address_))
+        Build();
+      return;
+    }
+#endif
     auto* store = aegis::EnhancementStore::Get(browser_->GetProfile());
     const auto snapshot = Helper() ? Helper()->Snapshot() : base::DictValue();
     const int revision = store->state().FindInt("revision").value_or(0);
@@ -855,6 +872,33 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
                   u"Host intent preview. Use the site proxy switch to change routing.",
                   u"此處僅預覽主機意圖；請用網站代理開關改變請求路由。"));
   }
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+  base::DictValue proxy_state_;
+
+  // 不重放正在浏览的页面（可能是 POST）。切换只改变后续请求的路由。
+  void SelectRoute(std::string account, std::string choice) {
+    if (!Valid())
+      return;
+    aegis::link::SelectProxy(browser_->GetProfile(), account, choice);
+    RefreshSoon();
+  }
+
+  void OpenProxyAccount() {
+    if (!Valid())
+      return;
+    const auto* account = proxy_state_.FindString("account");
+    source_->OpenURL(
+        content::OpenURLParams(
+            GURL(account && !account->empty() ? aegis::link::kPage
+                                              : aegis::link::kSigninPage),
+            content::Referrer(), WindowOpenDisposition::kNewForegroundTab,
+            ui::PAGE_TRANSITION_LINK, false),
+        {});
+    if (GetWidget())
+      GetWidget()->Close();
+  }
+#endif
+
   void Build() {
     if (!Valid()) return;
     auto* store = aegis::EnhancementStore::Get(browser_->GetProfile());
@@ -871,28 +915,59 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     quota_freshness_ = nullptr;
 #endif
     panel_->RemoveAllChildViews();
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+    // 首层只放全局代理，保留原有保护与脚本操作在当前网站详情中。
+    auto website = base::BindRepeating(&AegisPageBubble::Expand,
+                                       weak_.GetWeakPtr(), "website");
+    if (!expanded_.contains("website")) {
+      set_fixed_width(320);
+      auto* profile = browser_->GetProfile();
+      proxy_state_ = aegis::link::ProxyMenuState(profile, address_);
+      aegis::link::AppendProxyMenu(
+          panel_, proxy_state_, address_, profile->IsRegularProfile(),
+          UseChinese(),
+          base::BindRepeating(&AegisPageBubble::SelectRoute,
+                              weak_.GetWeakPtr()),
+          website,
+          base::BindRepeating(&AegisPageBubble::OpenProxyAccount,
+                              weak_.GetWeakPtr()));
+      if (GetWidget())
+        SizeToContents();
+      return;
+    }
+    set_fixed_width(kBubbleWidth);
+    Button(panel_,
+           Copy(u"返回代理菜单", u"Back to proxy menu", u"返回代理選單"),
+           website);
+#endif
     if (!address_.SchemeIsHTTPOrHTTPS()) {
       AddLabel(panel_, Copy(u"浏览器内部页面", u"Browser internal page", u"瀏覽器內部頁面"), views::style::CONTEXT_DIALOG_TITLE);
+#if !BUILDFLAG(IS_WIN) || !defined(ARCH_CPU_X86_64)
       AppendSiteProxySection(panel_);
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
       AppendQuota(panel_);
       if (auto* controller = AccessBubble()) AppendCoreLogs(panel_, controller);
 #endif
       AppendDevAllowBlockSection(panel_);
+#endif
       AddLabel(panel_, Copy(u"此页面不支持网站增强与用户脚本。", u"Website enhancements and scripts are unavailable here.", u"此頁面不支援網站增強與使用者腳本。"));
       Button(panel_, Copy(u"网站增强与脚本设置", u"Enhancement and script settings", u"網站增強與腳本設定"),
              base::BindRepeating(&AegisPageBubble::OpenManager, base::Unretained(this), std::string()));
+      if (GetWidget())
+        SizeToContents();
       return;
     }
     AddLabel(panel_, base::UTF8ToUTF16(address_.host()), views::style::CONTEXT_DIALOG_TITLE);
     if (browser_->GetProfile()->IsOffTheRecord())
       AddLabel(panel_, Copy(u"私密会话 · 设置与脚本仅保留在本次会话", u"Private session · settings and scripts stay in this session", u"私密階段 · 設定與腳本僅保留於本次階段"));
+#if !BUILDFLAG(IS_WIN) || !defined(ARCH_CPU_X86_64)
     AppendSiteProxySection(panel_);
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
     AppendQuota(panel_);
     if (auto* controller = AccessBubble()) AppendCoreLogs(panel_, controller);
 #endif
     AppendDevAllowBlockSection(panel_);
+#endif
     AddLabel(panel_, Copy(u"隐私保护", u"Privacy protection", u"隱私保護"), views::style::CONTEXT_DIALOG_TITLE);
     AddLabel(panel_, (summary_.paused ? Copy(u"本站保护已暂停 · ", u"Protection paused · ", u"本站保護已暫停 · ")
                                     : Copy(u"保护已开启 · ", u"Protection on · ", u"保護已開啟 · ")) +
@@ -1154,6 +1229,10 @@ void AegisToolbarButton::Refresh() {
                  u"Aegis：本站有防護歷史，未計入本頁")
           : Copy(u"Aegis：防护正常", u"Aegis: protection active",
                  u"Aegis：防護正常");
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+  status =
+      Copy(u"代理与网站 · ", u"Proxy and site · ", u"代理與網站 · ") + status;
+#endif
   SetTooltipText(status);
   GetViewAccessibility().SetName(status);
   PreferredSizeChanged();

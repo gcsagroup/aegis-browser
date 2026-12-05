@@ -12,7 +12,7 @@ inline constexpr char kPortalProfilePage[] =
 inline constexpr char kSignoutPage[] = "chrome://aegis/account.html?view=signout";
 inline constexpr char kWelcomePage[] = "chrome://aegis/account.html#welcome";
 inline constexpr char kWelcomePending[] = "aegis.link.welcome_pending";
-// 仅保存各门户账号的入站选择，绝不保存协议凭证。
+// 仅保存各门户账号的模式和入站 ID，绝不保存协议凭证。
 inline constexpr char kProxyChoices[] = "aegis.link.proxy_choices";
 inline constexpr char kEmail[] = "aegis.link.email";
 // 仅作本机头像菜单的展示缓存，授权仍以真实门户会话为准。

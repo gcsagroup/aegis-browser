@@ -32,7 +32,7 @@ main {
   width: min(820px, 100%);
   text-align: center;
 }
-/* 与账号卡片共用主题色，窄窗中输入框和操作可换行。 */
+/* 与账号卡片共用主题色，模式和节点分别标注，窄窗中逐项换行。 */
 #proxies {
   margin: 18px auto;
   padding: 20px;
@@ -44,9 +44,10 @@ main {
 #proxyLabel { font-weight: 650; }
 #proxies p { margin-top: 6px; font-size: 0.9rem; overflow-wrap: anywhere; }
 #proxyState:empty { display: none; }
-#proxies div { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
-#proxies :is(input, select) {
-  flex: 1 1 180px;
+#proxies div { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 12px; }
+#proxies label { display: grid; gap: 6px; flex: 1 1 160px; min-width: 0; }
+#proxies select {
+  width: 100%;
   min-width: 0;
   font: inherit;
   color: inherit;

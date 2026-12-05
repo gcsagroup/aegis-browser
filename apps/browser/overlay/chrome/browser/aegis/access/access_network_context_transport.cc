@@ -269,6 +269,19 @@ void AccessNetworkContextTransport::PublishAccountConfig(PartitionState& state) 
       }, weak_factory_.GetWeakPtr(), revision));
 }
 
+#if BUILDFLAG(IS_WIN)
+void AccessNetworkContextTransport::SetSubscriptionConfig(
+    network::mojom::CustomProxyConfigPtr config,
+    base::OnceCallback<void(bool)> done) {
+  auto& state = partitions_["<default>"];
+  ++state.account_publication;
+  state.account_sites.clear();
+  state.account_fenced.clear();
+  state.account_config = std::move(config);
+  UpdateClientConfigs(state, BuildConfig(state), std::move(done));
+}
+#endif
+
 bool AccessNetworkContextTransport::SetAccountNodeSites(
     const std::vector<std::string>& sites, const std::string& host, uint16_t port,
     const std::string& authorization) {
