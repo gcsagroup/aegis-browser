@@ -99,6 +99,20 @@
         </div>
         <p id="later" data-copy="later" hidden></p>
       </section>
+      <!-- 代理操作独立于同步表单，切换节点不会触发资料同步。 -->
+      <section id="proxies" hidden>
+        <label id="proxyLabel" for="proxyNodes"></label>
+        <p id="proxyHint"></p>
+        <div>
+          <select id="proxyNodes" aria-describedby="proxyHint"></select>
+          <button id="proxyRefresh" type="button"></button>
+        </div>
+        <div>
+          <input id="proxyWebsite" placeholder="example.com" autocomplete="off" spellcheck="false">
+          <button id="proxyToggle" type="button" disabled></button>
+        </div>
+        <p id="proxyState" role="status"></p>
+      </section>
       <form id="sync" hidden>
         <fieldset aria-describedby="syncHint">
           <legend data-copy="choose"></legend>
@@ -107,7 +121,6 @@
             <span data-copy="localNotice"></span>
             <button type="button" id="review" data-copy="review"></button>
           </div>
-          <small id="historyHint" data-copy="historyHint"></small>
           <div id="types"></div>
         </fieldset>
         <!-- 同步反馈与操作共用页脚，切换状态时保留位置。图标仅作辅助，读屏播报文字。 -->
@@ -126,7 +139,6 @@
               <time id="syncTime" hidden></time>
             </div>
           </div>
-          <button type="button" id="showTabs" data-copy="otherTabs" hidden></button>
           <button
             class="secondary"
             type="button"
@@ -136,7 +148,6 @@
           ></button>
           <button id="run" data-copy="sync"></button>
         </div>
-        <ul id="tabList" hidden></ul>
       </form>
       <section id="signout" hidden>
         <button id="confirmLogout" data-copy="logout"></button>

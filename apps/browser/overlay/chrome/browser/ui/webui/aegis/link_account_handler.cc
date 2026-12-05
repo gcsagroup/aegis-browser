@@ -30,6 +30,9 @@
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
 #include "url/origin.h"
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+#include "chrome/browser/ui/webui/aegis/link_subscription.h"
+#endif
 
 namespace {
 GURL Portal() {
@@ -73,6 +76,14 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   const auto& callback = args[0];
   const auto& action = args[1].GetString();
   const auto& input = args[2].GetDict();
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+  // 只允许原生账号页管理网站，门户标签和后台同步页不能代替用户作选择。
+  if (action == "proxy" && page == GURL(aegis::link::kPage) &&
+      contents->GetLastCommittedURL().ref() != "autosync") {
+    ResolveJavascriptCallback(callback, aegis::link::ProxyAction(profile, user_id_, input));
+    return;
+  }
+#endif
   if (action == "finishAutoSync") {
     ResolveJavascriptCallback(callback, base::Value(true));
     aegis::link::FinishBackgroundSync(profile, contents);
@@ -151,10 +162,9 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
         RejectJavascriptCallback(callback, base::Value("managed"));
         return;
       }
+      // 默认查询当前资料仍保存的全部可见访问。截断快照会把范围外的记录误判为删除。
       history::QueryOptions options;
-      options.begin_time = base::Time::Now() - base::Days(90);
       options.duplicate_policy = history::QueryOptions::KEEP_ALL_DUPLICATES;
-      options.max_count = 30001;
       history->QueryHistory(
           u"", options,
           base::BindOnce(&LinkAccountHandler::HistoryReady, weak_.GetWeakPtr(),
@@ -183,9 +193,10 @@ void LinkAccountHandler::HistoryReady(std::string callback,
                                       base::DictValue input,
                                       history::QueryResults rows) {
   const base::Value id(callback);
-  if (account != user_id_ || rows.size() > 30000) {
+  // 账号必须仍然有效，查询也必须到达历史起点。不完整的结果不得参与合并或写回。
+  if (account != user_id_ || !rows.reached_beginning()) {
     RejectJavascriptCallback(
-        id, base::Value(account == user_id_ ? "limit" : "account"));
+        id, base::Value(account == user_id_ ? "unavailable" : "account"));
     return;
   }
   auto result = aegis::link::HistoryData(Profile::FromWebUI(web_ui()), input,
@@ -266,6 +277,10 @@ void LinkAccountHandler::Received(std::string callback,
   const int status = info && info->headers ? info->headers->response_code() : 0;
   auto* prefs = Profile::FromWebUI(web_ui())->GetPrefs();
   const base::Value id(callback);
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+  if (status == 401 || status == 403 || (action == "logout" && status == 200))
+    aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), "");
+#endif
   if (status == 401 || status == 403) {
     user_id_.clear();
     csrf_.clear();
@@ -299,6 +314,9 @@ void LinkAccountHandler::Received(std::string callback,
     if (!principal || Field(*principal, "kind") != "user" ||
         Field(*principal, "id").empty() || Field(*principal, "email").empty() ||
         Field(*data, "csrf_token").empty()) {
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+      aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), "");
+#endif
       user_id_.clear();
       csrf_.clear();
       prefs->ClearPref(aegis::link::kEmail);
@@ -313,6 +331,10 @@ void LinkAccountHandler::Received(std::string callback,
                      Field(*principal, "display_name"));
 
     base::DictValue result;
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+    aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), user_id_);
+    result.Set("subscriptions", true);
+#endif
     result.Set("id", user_id_);
     result.Set("email", Field(*principal, "email"));
     result.Set("origin", url::Origin::Create(Portal()).Serialize());

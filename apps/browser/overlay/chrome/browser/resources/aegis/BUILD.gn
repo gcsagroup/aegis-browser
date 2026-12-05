@@ -15,6 +15,7 @@ generate_grd("enhancement_resources") {
     "account_crypto.js",
     "account_bookmarks.js",
     "account_catalog.js",
+    "account_proxy.js",
     "account_base.js",
     "account_merge.js",
     "account_local.js",

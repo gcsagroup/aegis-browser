@@ -53,6 +53,8 @@ struct AccessLocalCoreReady {
 class AccessLocalCoreManager {
  public:
   explicit AccessLocalCoreManager(AccessLocalCoreInput input);
+  // 非空参数仅允许原生账号模块生成的订阅出站；此时不读取外部节点或核心路径。
+  AccessLocalCoreManager(AccessLocalCoreInput input, std::string subscription);
   ~AccessLocalCoreManager();
   AccessLocalCoreManager(const AccessLocalCoreManager&) = delete;
   AccessLocalCoreManager& operator=(const AccessLocalCoreManager&) = delete;

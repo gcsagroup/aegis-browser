@@ -6,7 +6,7 @@
 #include "chrome/browser/ui/webui/aegis/link_collections.h"
 #include "components/history/core/browser/history_types.h"
 namespace aegis::link {
-// 生成原生可同步访问与本机正在打开的普通标签；接收其他设备标签不会导航当前窗口。
+// 读取已查询的访问记录，或在原像一致且策略允许时按精确访问时间应用差异。
 ProfileResult HistoryData(Profile*,
                           const base::DictValue&,
                           const history::QueryResults&,

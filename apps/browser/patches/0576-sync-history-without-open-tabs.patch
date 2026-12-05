@@ -1,0 +1,592 @@
+From 42d796e3216c7636fa19fe3150fc1e4798372403 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Fri, 4 Dec 2026 17:07:16 +0800
+Subject: [PATCH] Sync available browsing history by default without collecting
+ open tabs
+
+---
+ chrome/browser/resources/aegis/account.css    |  18 ---
+ chrome/browser/resources/aegis/account.html   |   3 -
+ chrome/browser/resources/aegis/account.js     |  57 +--------
+ .../resources/aegis/account_catalog.js        |  11 +-
+ .../browser/resources/aegis/account_local.js  |   3 +-
+ .../browser/resources/aegis/account_merge.js  |  22 +++-
+ .../browser/resources/aegis/account_sync.js   | 110 +++++++-----------
+ .../ui/webui/aegis/link_account_handler.cc    |   8 +-
+ chrome/browser/ui/webui/aegis/link_history.cc |  29 +----
+ chrome/browser/ui/webui/aegis/link_history.h  |   2 +-
+ 10 files changed, 80 insertions(+), 183 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index 78c7889be0ca8982770ccdeaab4f4c754379634a..cdfe7f7702dbd930f76957c629ce6914c0360ee2 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -354,11 +354,6 @@ main:has(#sync:not([hidden])) {
+   color: var(--action);
+   padding: 6px 2px;
+ }
+-#historyHint {
+-  display: block;
+-  color: light-dark(#48616d, #b6cbd3);
+-  font-size: 12px;
+-}
+ #localData {
+   width: min(90vw, 420px);
+   padding: 24px;
+@@ -525,16 +520,3 @@ main:has(#sync:not([hidden])) {
+     }
+   }
+ }
+-#showTabs {
+-  color: var(--action);
+-  background: transparent;
+-  padding-inline: 0;
+-}
+-#showTabs:hover {
+-  text-decoration: underline;
+-}
+-#tabList {
+-  overflow-wrap: anywhere;
+-  padding-inline-start: 20px;
+-  line-height: 1.8;
+-}
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index c6718c0a34a04a59f114a1290b8f8e86d048f97e..e9365afdf83fde4cd6c2ca1ef4dec320cdce114c 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -107,7 +107,6 @@
+             <span data-copy="localNotice"></span>
+             <button type="button" id="review" data-copy="review"></button>
+           </div>
+-          <small id="historyHint" data-copy="historyHint"></small>
+           <div id="types"></div>
+         </fieldset>
+         <!-- 同步反馈与操作共用页脚，切换状态时保留位置。图标仅作辅助，读屏播报文字。 -->
+@@ -126,7 +125,6 @@
+               <time id="syncTime" hidden></time>
+             </div>
+           </div>
+-          <button type="button" id="showTabs" data-copy="otherTabs" hidden></button>
+           <button
+             class="secondary"
+             type="button"
+@@ -136,7 +134,6 @@
+           ></button>
+           <button id="run" data-copy="sync"></button>
+         </div>
+-        <ul id="tabList" hidden></ul>
+       </form>
+       <section id="signout" hidden>
+         <button id="confirmLogout" data-copy="logout"></button>
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 3a26c31c235ca6fc0d02de05471c2da87126dbd6..36a2b8416d881e203b2674bbeabc6a7fed5ef17b 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -1,7 +1,7 @@
+ // WebUI 只调用本机编译的账号消息；门户地址、Cookie 和 CSRF 均由浏览器进程处理。
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { importAccountKey } from "./account_crypto.js";
+-import { synchronize, otherTabs } from "./account_sync.js";
++import { synchronize } from "./account_sync.js";
+ import {
+   catalog,
+   bindAccount,
+@@ -26,13 +26,13 @@ const words = new Map(
+       "书签、阅读清单和设置等默认开启同步。",
+     ],
+     historyChoice: [
+-      "Off by default. Turn it on anytime in your account.",
+-      "默认关闭，可随时在浏览器账号页开启。",
++      "Browsing history syncs by default. Turn this off in your browser account.",
++      "默认同步浏览记录，可在浏览器账号页关闭。",
+     ],
+     existing: ["Data already on this device", "本机已有资料"],
+     existingHint: [
+-      "Existing bookmarks merge on first sign-in. Choose what else to save.",
+-      "首次登录自动合并已有书签，其他资料由你选择保存。",
++      "Your first sign-in merges bookmarks and history. Choose what else to save.",
++      "首次登录自动合并书签和历史记录，其他资料由你选择保存。",
+     ],
+     later: [
+       "You can sign in later from the profile menu.",
+@@ -52,10 +52,6 @@ const words = new Map(
+       "Enabled items sync automatically with your account and are encrypted.",
+       "已开启的项目会自动加密同步到你的账号。",
+     ],
+-    historyHint: [
+-      "Includes the past 90 days and open tabs",
+-      "开启后同步最近 90 天的记录和当前打开的标签页",
+-    ],
+     localNotice: [
+       "Some existing data is only on this device",
+       "部分已有资料仅保存在此设备",
+@@ -110,8 +106,6 @@ const words = new Map(
+       "Review the item in your browser’s extensions manager.",
+       "请在浏览器的扩展管理页确认安装或启用。",
+     ],
+-    otherTabs: ["Tabs from other devices", "其他设备的标签页"],
+-    noTabs: ["No open tabs on other devices", "其他设备暂无打开的标签页"],
+     ...catalog,
+     none: ["Select what to sync.", "请选择同步内容。"],
+     working: ["Syncing…", "正在同步…"],
+@@ -130,11 +124,6 @@ for (const kind of kinds) {
+   const icon = el("typeIcons").content.querySelector(`[data-icon="${kind}"]`);
+   const text = document.createElement("span");
+   text.textContent = tr(kind);
+-  if (kind === "history_tabs") {
+-    input.setAttribute("aria-label", tr(kind));
+-    input.setAttribute("aria-describedby", "historyHint");
+-    text.append(el("historyHint"));
+-  }
+   label.append(icon.cloneNode(true), text, input);
+   el("types").append(label);
+ }
+@@ -186,8 +175,6 @@ function renderSelection() {
+   if (!user) return;
+   const enabled = syncKinds(user);
+   for (const kind of kinds) el(kind).checked = enabled.includes(kind);
+-  el("showTabs").hidden = !enabled.includes("history_tabs");
+-  if (el("showTabs").hidden) clearTabs();
+   updateAttention();
+ }
+ const welcomeWindow = await call("isWelcomeWindow");
+@@ -205,7 +192,6 @@ if (welcomeWindow) {
+ }
+ function show(account) {
+   const changed = account?.epoch !== user?.epoch;
+-  if (changed) clearTabs();
+   user = account;
+   const signout = !!user && menuView() === "signout";
+   // 首启布局和跳过操作仅属于原生欢迎窗，普通账号页和退出确认不受影响。
+@@ -395,39 +381,6 @@ async function requestLegacy() {
+     el("oldPass").value = "";
+   }
+ }
+-function clearTabs() {
+-  el("tabList").replaceChildren();
+-  el("tabList").hidden = true;
+-}
+-el("showTabs").onclick = async () => {
+-  if (!user || busy || !syncKinds(user).includes("history_tabs")) return;
+-  const account = user;
+-  busy = true;
+-  try {
+-    const master = await importAccountKey(
+-      (await call("key", { account: account.id })).key,
+-    );
+-    const tabs = await otherTabs(call, account, master, requestLegacy);
+-    if (user !== account || !syncKinds(account).includes("history_tabs")) return;
+-    const items = tabs.map((tab) => {
+-      const item = document.createElement("li"),
+-        link = document.createElement("a");
+-      link.textContent = tab.title || tab.url;
+-      link.href = tab.url;
+-      link.target = "_blank";
+-      link.rel = "noopener noreferrer";
+-      item.append(link);
+-      return item;
+-    });
+-    el("tabList").replaceChildren(...items);
+-    if (!items.length) el("tabList").textContent = tr("noTabs");
+-    el("tabList").hidden = false;
+-  } catch (error) {
+-    feedback(error?.message || error);
+-  } finally {
+-    busy = false;
+-  }
+-};
+ // 对话框只为当前账号、当前列出的类别授权。关闭或取消均保持原来的本机边界。
+ el("review").onclick = async () => {
+   if (!user || busy) return;
+diff --git a/chrome/browser/resources/aegis/account_catalog.js b/chrome/browser/resources/aegis/account_catalog.js
+index f5b00286507d0b482d38186a9f85be996059cbb0..c106a9a6eb89fada9fd1d4d04fd304ff7985169d 100644
+--- a/chrome/browser/resources/aegis/account_catalog.js
++++ b/chrome/browser/resources/aegis/account_catalog.js
+@@ -1,6 +1,7 @@
+ // 账号页和后台共享当前个人资料的账号关联与同步选择，旧版字号归入「设置」。
+ export const catalog = {
+-  history_tabs: ["History and tabs", "历史记录和标签页"],
++  // 沿用原集合名及加密绑定，升级后可直接读取旧访问记录。
++  history_tabs: ["History", "历史记录"],
+   bookmark_tree: ["Bookmarks", "书签"],
+   reading_list: ["Reading list", "阅读清单"],
+   addresses: ["Addresses and other info", "地址和其他信息"],
+@@ -10,10 +11,10 @@ export const catalog = {
+   themes: ["Themes", "主题"],
+ };
+ 
+-// 仅历史和打开的标签要求单独开启；损坏或明确清空的选择不能扩大同步范围。
++// 新账号默认同步全部类别。旧版未选历史可能是主动关闭，不能推断同意或重置已存选择。
+ export function readSelection(saved) {
+   const kinds = Object.keys(catalog);
+-  if (saved === null) return kinds.filter((kind) => kind !== "history_tabs");
++  if (saved === null) return kinds;
+   try {
+     const value = JSON.parse(saved);
+     if (Array.isArray(value)) {
+@@ -68,9 +69,7 @@ export async function bindAccount(user) {
+     localStorage.getItem(activeKey) === null &&
+     saved !== null &&
+     localStorage.getItem(oldOwner) === user.id;
+-  const enabled = readSelection(saved).filter(
+-    (kind) => migrating || kind !== "history_tabs",
+-  );
++  const enabled = readSelection(saved);
+   const next = {
+     account: identity(user),
+     epoch: crypto.randomUUID(),
+diff --git a/chrome/browser/resources/aegis/account_local.js b/chrome/browser/resources/aegis/account_local.js
+index 43d0571e88527e8e14d023fb1e3739c7f1aa77e0..8b4e3f9befcf28b91f9144f122747be1c31d84d5 100644
+--- a/chrome/browser/resources/aegis/account_local.js
++++ b/chrome/browser/resources/aegis/account_local.js
+@@ -9,9 +9,8 @@ function walk(nodes, visit) {
+   }
+ }
+ 
+-// 首次读取时保守地把已有资料留在本机。历史需要用户单独开启，字号和主题按整体处理。
++// 需确认的类别按条目标识隔离。历史传入访问记录映射，字号和主题按整体处理。
+ export async function existingIDs(kind, local, defaults) {
+-  if (kind === "history_tabs") return [];
+   if (kind === "bookmark_tree") {
+     const ids = [];
+     for (const root of roots) walk(local[root], (node) => ids.push(node.id));
+diff --git a/chrome/browser/resources/aegis/account_merge.js b/chrome/browser/resources/aegis/account_merge.js
+index 3810832da425e321883f37441748295280a7bb43..614ba6e5a4c07ca071092b11fb3e6fff08e148cd 100644
+--- a/chrome/browser/resources/aegis/account_merge.js
++++ b/chrome/browser/resources/aegis/account_merge.js
+@@ -1,5 +1,5 @@
+-// 在已认证快照上按条目合并。每个账号、设备按相同的结构处理新建、更改和删除，冲突留给本人选择。
+-/** JSON 对象的字段次序不表达资料变化，数组顺序表达书签或标签的位置。 */
++// 在已认证的账号快照间合并资料。访问记录按键去重，书签等可编辑资料的冲突交由本人选择。
++/** JSON 对象的字段次序不表达资料变化，数组顺序表达书签的位置。 */
+ export function equalValue(a, b) {
+   if (a === b) return true;
+   if (
+@@ -16,6 +16,24 @@ export function equalValue(a, b) {
+     keys.every((key) => Object.hasOwn(b, key) && equalValue(a[key], b[key]))
+   );
+ }
++/** 网址和精确访问时间共同标识一次访问。标题由 Chromium 按网址更新，不代表用户修改。 */
++export function sameVisits(a, b) {
++  const keys = Object.keys(a);
++  return (
++    keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key))
++  );
++}
++
++/** 新访问取并集；只有双方上次同步过的访问，才允许一端删除传到另一端。
++ * 相同访问沿用云端标题，避免不同设备的网页标题反复覆盖或触发冲突。 */
++export function mergeVisits(local, cloud, prior) {
++  const merged = { ...local, ...cloud };
++  for (const key of Object.keys(prior ?? {})) {
++    if (!Object.hasOwn(local, key) || !Object.hasOwn(cloud, key)) delete merged[key];
++  }
++  return merged;
++}
++
+ /** 对同一主键的增删改执行三方合并；偏好只处理确实发生冲突的条目。 */
+ export function mergeRows(local, cloud, prior, prefer, mergeExisting) {
+   const result = Object.create(null);
+diff --git a/chrome/browser/resources/aegis/account_sync.js b/chrome/browser/resources/aegis/account_sync.js
+index 40efcac23f8f44062ffea71b8e7f0153c5b3008a..15944c182127899e3b61295d36c5cfb5bd27a312 100644
+--- a/chrome/browser/resources/aegis/account_sync.js
++++ b/chrome/browser/resources/aegis/account_sync.js
+@@ -1,47 +1,25 @@
+ // 按 Profile、站点和账号隔离加密副本。每次写云端使用 CAS，写本机前检查读取时的原像。
+ import { fingerprint, seal, unseal } from "./account_crypto.js";
+ import { combineBookmarks, importLegacyBookmarks } from "./account_bookmarks.js";
+-import { equalValue as same, mergeRows, mergeTree } from "./account_merge.js";
++import {
++  equalValue as same,
++  mergeRows,
++  mergeTree,
++  mergeVisits,
++  sameVisits,
++} from "./account_merge.js";
+ import { readBase, saveBase } from "./account_base.js";
+ import { existingIDs, partitionLocal } from "./account_local.js";
+ const lists = new Set(["addresses", "reading_list", "apps", "extensions", "settings"]);
+-const deviceKey = "aegis.sync.device";
+-function deviceID() {
+-  let id = localStorage.getItem(deviceKey);
+-  if (!id) {
+-    id = crypto.randomUUID();
+-    localStorage.setItem(deviceKey, id);
+-  }
+-  return id;
+-}
+ function bindingFor(user, kind) {
+   return JSON.stringify(["aegis-link-v1", user.origin, user.id, kind]);
+ }
+-/** 仅按当前窗口的账号取密钥及云端标签；其他设备的标签由用户自行点开。 */
+-export async function otherTabs(call, user, master, requestLegacy) {
+-  const kind = "history_tabs";
+-  const remote = await call("read", { account: user.id, collection: kind });
+-  if (remote.version === "0") return [];
+-  const { value } = await unseal(
+-    remote.envelope,
+-    master,
+-    bindingFor(user, kind),
+-    requestLegacy,
+-  );
+-  const cutoff = Date.now() - 14 * 86400000;
+-  return Object.entries(value.devices)
+-    .filter(([id, device]) => id !== deviceID() && device.updated >= cutoff)
+-    .flatMap(([, device]) => device.tabs)
+-    .filter((tab) => {
+-      try {
+-        const url = new URL(tab.url);
+-        return (
+-          ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
+-        );
+-      } catch {
+-        return false;
+-      }
+-    });
++// 兼容旧版信封，仅提取 visits。缺失或损坏时不能当作空历史执行删除。
++function visits(snapshot) {
++  const rows = snapshot?.visits;
++  if (!rows || typeof rows !== "object" || Array.isArray(rows))
++    throw new Error("invalid");
++  return rows;
+ }
+ // scope 固定本次账号关联及用户明确允许导入的类别。锁内先保存私有条目边界，
+ // 避免网络失败后将新条目再次归为旧资料，或把换号前的基线当成本机删除。
+@@ -59,6 +37,9 @@ export async function synchronize(
+   return navigator.locks.request(binding, async () => {
+     const input = { account: user.id, collection: kind };
+     const original = await call("profile", input);
++    const historic = kind === "history_tabs";
++    const entries = historic ? visits(original) : original;
++    const matches = historic ? sameVisits : same;
+     let base = await store.read(binding, master);
+     if (base?.epoch !== scope.epoch) {
+       if (scope.importLocal) throw new Error("account");
+@@ -68,13 +49,21 @@ export async function synchronize(
+       const unchanged =
+         base?.version &&
+         base.ids &&
+-        same(partitionLocal(kind, original, base.ids).value, base.value);
++        matches(
++          partitionLocal(kind, entries, base.ids).value,
++          historic ? visits(base.value) : base.value,
++        );
+       if (migrating || unchanged) {
+         base = { ...base, epoch: scope.epoch, ids: base.ids ?? [] };
+-      } else if (kind === "bookmark_tree" && user.firstLink && !base) {
+-        // 首次开启书签且从未建立基线时，整棵本机树参与首次合并。
+-        // 不清空旧版已有的私有标识，也不把其他类别或换号前的资料自动上传。
++      } else if ((kind === "bookmark_tree" || historic) && user.firstLink && !base) {
++        // 首次登录可自动合并书签和历史，不推翻旧版保留清单。
+         base = { epoch: scope.epoch, ids: [] };
++      } else if (historic) {
++        // 换号或重新登录时只认当前账号已同步的访问。其他旧记录留在本机，
++        // 此后新访问继续自动同步，不把登出期间缺少的记录解释成云端删除。
++        const known = base?.value ? visits(base.value) : {};
++        const ids = Object.keys(entries).filter((key) => !Object.hasOwn(known, key));
++        base = { epoch: scope.epoch, ids };
+       } else {
+         const ids = await existingIDs(kind, original, () =>
+           call("profile", { ...input, defaults: true }),
+@@ -85,11 +74,11 @@ export async function synchronize(
+     }
+     const importing = scope.importLocal && base.ids.length > 0;
+     const ids = importing ? [] : base.ids;
+-    const part = partitionLocal(kind, original, ids);
++    const part = partitionLocal(kind, entries, ids);
+     if (!importing) scope.report(part.count);
+     // 可拆分的集合继续同步新条目，既有单值偏好则等待用户确认。
+     if (!part.value) return;
+-    const local = part.value;
++    const left = part.value;
+     const raw = await call("read", input);
+     const remote =
+       raw.version === "0"
+@@ -101,10 +90,8 @@ export async function synchronize(
+       ? JSON.parse(localStorage.getItem(revisionKey) || "null")
+       : null;
+     const prior = base.value;
+-    const historic = kind === "history_tabs";
+-    const left = historic ? local.visits : local;
+-    const right = historic ? cloud?.visits : cloud;
+-    const ancestor = historic ? prior?.visits : prior;
++    const right = historic && remote ? visits(cloud) : cloud;
++    const ancestor = historic && prior ? visits(prior) : prior;
+     let merged = left;
+     let explicit = false;
+     if (!remote && kind === "bookmark_tree") {
+@@ -116,8 +103,10 @@ export async function synchronize(
+           bindingFor(user, "bookmarks"),
+           requestLegacy,
+         );
+-        merged = importLegacyBookmarks(local, old.value);
++        merged = importLegacyBookmarks(left, old.value);
+       }
++    } else if (historic && remote) {
++      merged = mergeVisits(left, right, ancestor);
+     } else if (remote && !same(left, right)) {
+       // 新设备的出厂设置不应覆盖账号已有偏好，也无需用户解决默认值冲突。
+       if (
+@@ -125,15 +114,15 @@ export async function synchronize(
+         !importing &&
+         ["settings", "preferences", "themes"].includes(kind) &&
+         !(
+-          await existingIDs(kind, local, () =>
++          await existingIDs(kind, left, () =>
+             call("profile", { ...input, defaults: true }),
+           )
+         ).length
+       )
+         merged = right;
+       else if (kind === "bookmark_tree" && prior === undefined)
+-        merged = combineBookmarks(local, cloud);
+-      else if (kind === "bookmark_tree" || historic || lists.has(kind)) {
++        merged = combineBookmarks(left, cloud);
++      else if (kind === "bookmark_tree" || lists.has(kind)) {
+         const merge = (prefer) =>
+           kind === "bookmark_tree"
+             ? mergeTree(left, right, ancestor, prefer)
+@@ -159,24 +148,8 @@ export async function synchronize(
+         explicit = true;
+       }
+     }
+-    let value = merged;
+-    if (historic) {
+-      const devices = { ...cloud?.devices };
+-      const id = deviceID(),
+-        now = Date.now();
+-      for (const [key, item] of Object.entries(devices))
+-        if (item.updated < now - 14 * 86400000) delete devices[key];
+-      if (
+-        !same(devices[id]?.tabs, local.tabs) ||
+-        now - (devices[id]?.updated ?? 0) > 86400000
+-      )
+-        devices[id] = { updated: now, tabs: local.tabs };
+-      const cutoff = (BigInt(now - 90 * 86400000) + 11644473600000n) * 1000n;
+-      merged = Object.fromEntries(
+-        Object.entries(merged).filter(([key]) => BigInt(key.split(" ", 1)[0]) >= cutoff),
+-      );
+-      value = { visits: merged, devices };
+-    }
++    // 只写访问记录，去掉旧版设备与标签页字段，不按设备时钟裁剪历史。
++    const value = historic ? { visits: merged } : merged;
+     // 先验证可无损还原本机条目，再提交云端。私有标识冲突时两侧均不写入。
+     const restored = part.restore(merged);
+     let version = raw.version;
+@@ -190,7 +163,8 @@ export async function synchronize(
+       });
+       version = saved.version;
+     }
+-    if (!same(left, merged)) {
++    // Chromium 同一网址的多次访问共用标题。只在访问集合改变时回写原生库。
++    if (!matches(left, merged)) {
+       if (explicit) await store.save("backup:" + binding, master, { value: original });
+       await call("profile", { ...input, before: original, value: restored });
+     }
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index c9d43a6c07f5f55b0627cadab7aa072647005199..0d34fe13886514c0fd59a196d5d7615b244c85f8 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -151,10 +151,9 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+         RejectJavascriptCallback(callback, base::Value("managed"));
+         return;
+       }
++      // 默认查询当前资料仍保存的全部可见访问。截断快照会把范围外的记录误判为删除。
+       history::QueryOptions options;
+-      options.begin_time = base::Time::Now() - base::Days(90);
+       options.duplicate_policy = history::QueryOptions::KEEP_ALL_DUPLICATES;
+-      options.max_count = 30001;
+       history->QueryHistory(
+           u"", options,
+           base::BindOnce(&LinkAccountHandler::HistoryReady, weak_.GetWeakPtr(),
+@@ -183,9 +182,10 @@ void LinkAccountHandler::HistoryReady(std::string callback,
+                                       base::DictValue input,
+                                       history::QueryResults rows) {
+   const base::Value id(callback);
+-  if (account != user_id_ || rows.size() > 30000) {
++  // 账号必须仍然有效，查询也必须到达历史起点。不完整的结果不得参与合并或写回。
++  if (account != user_id_ || !rows.reached_beginning()) {
+     RejectJavascriptCallback(
+-        id, base::Value(account == user_id_ ? "limit" : "account"));
++        id, base::Value(account == user_id_ ? "unavailable" : "account"));
+     return;
+   }
+   auto result = aegis::link::HistoryData(Profile::FromWebUI(web_ui()), input,
+diff --git a/chrome/browser/ui/webui/aegis/link_history.cc b/chrome/browser/ui/webui/aegis/link_history.cc
+index f29bc3da6a6919064f134b860c321e35d6916c95..47858e503d5d2f8b95986ab591dade73642c92c1 100644
+--- a/chrome/browser/ui/webui/aegis/link_history.cc
++++ b/chrome/browser/ui/webui/aegis/link_history.cc
+@@ -1,19 +1,16 @@
+-// 标签限制在当前普通个人资料的网页窗口；历史删除按 URL 和精确访问时间定位。
++// 仅同步当前普通个人资料的历史访问，不枚举窗口或标签页。删除按 URL 和精确访问时间定位。
+ #include "chrome/browser/ui/webui/aegis/link_history.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+-#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+-#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+-#include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "components/history/core/browser/history_service.h"
+ #include "components/history/core/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
+-#include "content/public/browser/web_contents.h"
+ namespace aegis::link {
+ namespace {
++// 双向仅接受普通网页，排除浏览器内部地址及内嵌凭据的 URL。
+ bool SyncURL(const GURL& url) {
+   return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && !url.has_username() &&
+          !url.has_password();
+@@ -36,29 +33,9 @@ ProfileResult HistoryData(Profile* profile,
+     visits.Set(base::NumberToString(time) + " " + row.url().spec(),
+                base::UTF16ToUTF8(row.title()));
+   }
+-  base::ListValue tabs;
+-  ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
+-      [&](BrowserWindowInterface* window) {
+-        if (window->GetProfile() != profile)
+-          return true;
+-        auto* strip = window->GetTabStripModel();
+-        if (!strip)
+-          return true;
+-        for (int i = 0; i < strip->count(); ++i) {
+-          auto* page = strip->GetWebContentsAt(i);
+-          if (!page || !SyncURL(page->GetLastCommittedURL()))
+-            continue;
+-          base::DictValue tab;
+-          tab.Set("url", page->GetLastCommittedURL().spec());
+-          tab.Set("title", base::UTF16ToUTF8(page->GetTitle()));
+-          tabs.Append(std::move(tab));
+-        }
+-        return true;
+-      });
+   if (!input.contains("value")) {
+     base::DictValue current;
+     current.Set("visits", std::move(visits));
+-    current.Set("tabs", std::move(tabs));
+     return base::Value(std::move(current));
+   }
+   const auto* before = input.FindDict("before");
+@@ -108,8 +85,6 @@ ProfileResult HistoryData(Profile* profile,
+     GURL url;
+     base::Time time;
+     parse(key, url, time);
+-    if (time < base::Time::Now() - base::Days(90))
+-      continue;
+     history->AddPage(url, time, history::SOURCE_SYNCED);
+     history->SetPageTitle(url, base::UTF8ToUTF16(value.GetString()));
+   }
+diff --git a/chrome/browser/ui/webui/aegis/link_history.h b/chrome/browser/ui/webui/aegis/link_history.h
+index 8164c137bc534012b1876af5c8b829357a8348bf..9e5607fc9007c0c320b76ac424f1f634349d2441 100644
+--- a/chrome/browser/ui/webui/aegis/link_history.h
++++ b/chrome/browser/ui/webui/aegis/link_history.h
+@@ -6,7 +6,7 @@
+ #include "chrome/browser/ui/webui/aegis/link_collections.h"
+ #include "components/history/core/browser/history_types.h"
+ namespace aegis::link {
+-// 生成原生可同步访问与本机正在打开的普通标签；接收其他设备标签不会导航当前窗口。
++// 读取已查询的访问记录，或在原像一致且策略允许时按精确访问时间应用差异。
+ ProfileResult HistoryData(Profile*,
+                           const base::DictValue&,
+                           const history::QueryResults&,

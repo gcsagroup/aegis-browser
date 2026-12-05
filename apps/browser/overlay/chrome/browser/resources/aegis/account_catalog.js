@@ -1,6 +1,7 @@
 // 账号页和后台共享当前个人资料的账号关联与同步选择，旧版字号归入「设置」。
 export const catalog = {
-  history_tabs: ["History and tabs", "历史记录和标签页"],
+  // 沿用原集合名及加密绑定，升级后可直接读取旧访问记录。
+  history_tabs: ["History", "历史记录"],
   bookmark_tree: ["Bookmarks", "书签"],
   reading_list: ["Reading list", "阅读清单"],
   addresses: ["Addresses and other info", "地址和其他信息"],
@@ -10,10 +11,10 @@ export const catalog = {
   themes: ["Themes", "主题"],
 };
 
-// 仅历史和打开的标签要求单独开启；损坏或明确清空的选择不能扩大同步范围。
+// 新账号默认同步全部类别。旧版未选历史可能是主动关闭，不能推断同意或重置已存选择。
 export function readSelection(saved) {
   const kinds = Object.keys(catalog);
-  if (saved === null) return kinds.filter((kind) => kind !== "history_tabs");
+  if (saved === null) return kinds;
   try {
     const value = JSON.parse(saved);
     if (Array.isArray(value)) {
@@ -68,9 +69,7 @@ export async function bindAccount(user) {
     localStorage.getItem(activeKey) === null &&
     saved !== null &&
     localStorage.getItem(oldOwner) === user.id;
-  const enabled = readSelection(saved).filter(
-    (kind) => migrating || kind !== "history_tabs",
-  );
+  const enabled = readSelection(saved);
   const next = {
     account: identity(user),
     epoch: crypto.randomUUID(),

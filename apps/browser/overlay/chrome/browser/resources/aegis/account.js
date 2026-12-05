@@ -1,7 +1,8 @@
 // WebUI 只调用本机编译的账号消息；门户地址、Cookie 和 CSRF 均由浏览器进程处理。
 import { sendWithPromise } from "chrome://resources/js/cr.js";
+import { proxyPanel } from "./account_proxy.js";
 import { importAccountKey } from "./account_crypto.js";
-import { synchronize, otherTabs } from "./account_sync.js";
+import { synchronize } from "./account_sync.js";
 import {
   catalog,
   bindAccount,
@@ -26,13 +27,13 @@ const words = new Map(
       "书签、阅读清单和设置等默认开启同步。",
     ],
     historyChoice: [
-      "Off by default. Turn it on anytime in your account.",
-      "默认关闭，可随时在浏览器账号页开启。",
+      "Browsing history syncs by default. Turn this off in your browser account.",
+      "默认同步浏览记录，可在浏览器账号页关闭。",
     ],
     existing: ["Data already on this device", "本机已有资料"],
     existingHint: [
-      "Existing bookmarks merge on first sign-in. Choose what else to save.",
-      "首次登录自动合并已有书签，其他资料由你选择保存。",
+      "Your first sign-in merges bookmarks and history. Choose what else to save.",
+      "首次登录自动合并书签和历史记录，其他资料由你选择保存。",
     ],
     later: [
       "You can sign in later from the profile menu.",
@@ -51,10 +52,6 @@ const words = new Map(
     activeHint: [
       "Enabled items sync automatically with your account and are encrypted.",
       "已开启的项目会自动加密同步到你的账号。",
-    ],
-    historyHint: [
-      "Includes the past 90 days and open tabs",
-      "开启后同步最近 90 天的记录和当前打开的标签页",
     ],
     localNotice: [
       "Some existing data is only on this device",
@@ -110,8 +107,6 @@ const words = new Map(
       "Review the item in your browser’s extensions manager.",
       "请在浏览器的扩展管理页确认安装或启用。",
     ],
-    otherTabs: ["Tabs from other devices", "其他设备的标签页"],
-    noTabs: ["No open tabs on other devices", "其他设备暂无打开的标签页"],
     ...catalog,
     none: ["Select what to sync.", "请选择同步内容。"],
     working: ["Syncing…", "正在同步…"],
@@ -130,11 +125,6 @@ for (const kind of kinds) {
   const icon = el("typeIcons").content.querySelector(`[data-icon="${kind}"]`);
   const text = document.createElement("span");
   text.textContent = tr(kind);
-  if (kind === "history_tabs") {
-    input.setAttribute("aria-label", tr(kind));
-    input.setAttribute("aria-describedby", "historyHint");
-    text.append(el("historyHint"));
-  }
   label.append(icon.cloneNode(true), text, input);
   el("types").append(label);
 }
@@ -186,8 +176,6 @@ function renderSelection() {
   if (!user) return;
   const enabled = syncKinds(user);
   for (const kind of kinds) el(kind).checked = enabled.includes(kind);
-  el("showTabs").hidden = !enabled.includes("history_tabs");
-  if (el("showTabs").hidden) clearTabs();
   updateAttention();
 }
 const welcomeWindow = await call("isWelcomeWindow");
@@ -203,9 +191,11 @@ if (welcomeWindow) {
   el("retry").classList.remove("secondary");
   el("retry").textContent = tr("reconnect");
 }
+// 后台同步和首启欢迎窗不管理网站开关。
+const showProxy = proxyPanel(call, zh);
 function show(account) {
+  showProxy(!background && !welcomeWindow && !menuView() ? account : null);
   const changed = account?.epoch !== user?.epoch;
-  if (changed) clearTabs();
   user = account;
   const signout = !!user && menuView() === "signout";
   // 首启布局和跳过操作仅属于原生欢迎窗，普通账号页和退出确认不受影响。
@@ -395,39 +385,6 @@ async function requestLegacy() {
     el("oldPass").value = "";
   }
 }
-function clearTabs() {
-  el("tabList").replaceChildren();
-  el("tabList").hidden = true;
-}
-el("showTabs").onclick = async () => {
-  if (!user || busy || !syncKinds(user).includes("history_tabs")) return;
-  const account = user;
-  busy = true;
-  try {
-    const master = await importAccountKey(
-      (await call("key", { account: account.id })).key,
-    );
-    const tabs = await otherTabs(call, account, master, requestLegacy);
-    if (user !== account || !syncKinds(account).includes("history_tabs")) return;
-    const items = tabs.map((tab) => {
-      const item = document.createElement("li"),
-        link = document.createElement("a");
-      link.textContent = tab.title || tab.url;
-      link.href = tab.url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      item.append(link);
-      return item;
-    });
-    el("tabList").replaceChildren(...items);
-    if (!items.length) el("tabList").textContent = tr("noTabs");
-    el("tabList").hidden = false;
-  } catch (error) {
-    feedback(error?.message || error);
-  } finally {
-    busy = false;
-  }
-};
 // 对话框只为当前账号、当前列出的类别授权。关闭或取消均保持原来的本机边界。
 el("review").onclick = async () => {
   if (!user || busy) return;

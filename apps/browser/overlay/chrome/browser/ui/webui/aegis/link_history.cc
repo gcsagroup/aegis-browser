@@ -1,19 +1,16 @@
-// 标签限制在当前普通个人资料的网页窗口；历史删除按 URL 和精确访问时间定位。
+// 仅同步当前普通个人资料的历史访问，不枚举窗口或标签页。删除按 URL 和精确访问时间定位。
 #include "chrome/browser/ui/webui/aegis/link_history.h"
 #include "base/functional/callback_helpers.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
-#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
-#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
-#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/common/pref_names.h"
 #include "components/prefs/pref_service.h"
-#include "content/public/browser/web_contents.h"
 namespace aegis::link {
 namespace {
+// 双向仅接受普通网页，排除浏览器内部地址及内嵌凭据的 URL。
 bool SyncURL(const GURL& url) {
   return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && !url.has_username() &&
          !url.has_password();
@@ -36,29 +33,9 @@ ProfileResult HistoryData(Profile* profile,
     visits.Set(base::NumberToString(time) + " " + row.url().spec(),
                base::UTF16ToUTF8(row.title()));
   }
-  base::ListValue tabs;
-  ForEachCurrentBrowserWindowInterfaceOrderedByActivation(
-      [&](BrowserWindowInterface* window) {
-        if (window->GetProfile() != profile)
-          return true;
-        auto* strip = window->GetTabStripModel();
-        if (!strip)
-          return true;
-        for (int i = 0; i < strip->count(); ++i) {
-          auto* page = strip->GetWebContentsAt(i);
-          if (!page || !SyncURL(page->GetLastCommittedURL()))
-            continue;
-          base::DictValue tab;
-          tab.Set("url", page->GetLastCommittedURL().spec());
-          tab.Set("title", base::UTF16ToUTF8(page->GetTitle()));
-          tabs.Append(std::move(tab));
-        }
-        return true;
-      });
   if (!input.contains("value")) {
     base::DictValue current;
     current.Set("visits", std::move(visits));
-    current.Set("tabs", std::move(tabs));
     return base::Value(std::move(current));
   }
   const auto* before = input.FindDict("before");
@@ -108,8 +85,6 @@ ProfileResult HistoryData(Profile* profile,
     GURL url;
     base::Time time;
     parse(key, url, time);
-    if (time < base::Time::Now() - base::Days(90))
-      continue;
     history->AddPage(url, time, history::SOURCE_SYNCED);
     history->SetPageTitle(url, base::UTF8ToUTF16(value.GetString()));
   }

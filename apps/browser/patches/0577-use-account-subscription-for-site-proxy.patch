@@ -1,0 +1,1136 @@
+From 3609bd02e6318a5fc9ac4c929cd78d1727618754 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Sat, 5 Dec 2026 14:38:24 +0800
+Subject: [PATCH] Use account subscription nodes for Windows website proxy
+ connections
+
+---
+ chrome/browser/aegis/access/BUILD.gn          |   1 +
+ .../aegis/access/access_local_core_manager.cc |  62 +++-
+ .../aegis/access/access_local_core_manager.h  |   2 +
+ .../aegis/access/access_private_files_win.cc  |  91 +++--
+ .../aegis/access/access_private_files_win.h   |   2 +
+ .../access_site_proxy_bubble_controller.cc    |  57 ++-
+ .../access_site_proxy_bubble_controller.h     |   6 +
+ chrome/browser/aegis/aegis_prefs.cc           |   2 +
+ chrome/browser/resources/aegis/BUILD.gn       |   1 +
+ chrome/browser/resources/aegis/account.css    |  24 ++
+ chrome/browser/resources/aegis/account.html   |  14 +
+ chrome/browser/resources/aegis/account.js     |   4 +
+ .../browser/resources/aegis/account_proxy.js  |  84 +++++
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   8 +
+ .../ui/webui/aegis/link_account_handler.cc    |  22 ++
+ .../ui/webui/aegis/link_subscription.cc       | 341 ++++++++++++++++++
+ .../ui/webui/aegis/link_subscription.h        |  18 +
+ chrome/common/aegis/link_account.h            |   2 +
+ 18 files changed, 694 insertions(+), 47 deletions(-)
+ create mode 100644 chrome/browser/resources/aegis/account_proxy.js
+ create mode 100644 chrome/browser/ui/webui/aegis/link_subscription.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/link_subscription.h
+
+diff --git a/chrome/browser/aegis/access/BUILD.gn b/chrome/browser/aegis/access/BUILD.gn
+index 6952693..079a1ff 100644
+--- a/chrome/browser/aegis/access/BUILD.gn
++++ b/chrome/browser/aegis/access/BUILD.gn
+@@ -597,6 +597,7 @@ source_set("access_site_proxy_bubble") {
+     ":access_site_proxy_bubble_model",
+     ":access_site_proxy_session",
+     "//base",
++    "//chrome/common/aegis",
+     "//chrome/browser/aegis:prefs",
+     "//chrome/browser/aegis:profile_support",
+     "//chrome/browser/profiles:profile",
+diff --git a/chrome/browser/aegis/access/access_local_core_manager.cc b/chrome/browser/aegis/access/access_local_core_manager.cc
+index b6c7707..ec0f2e8 100644
+--- a/chrome/browser/aegis/access/access_local_core_manager.cc
++++ b/chrome/browser/aegis/access/access_local_core_manager.cc
+@@ -50,6 +50,7 @@
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include "chrome/browser/aegis/access/access_local_core_win.h"
++#include "chrome/browser/aegis/access/access_private_files_win.h"
+ #else
+ #include <signal.h>
+ #include <unistd.h>
+@@ -125,15 +126,16 @@ constexpr auto kCanaryAnnotation = net::DefineNetworkTrafficAnnotation(
+     "aegis_access_local_core_canary", R"(
+       semantics {
+         sender: "Aegis Access local core"
+-        description: "Checks the authorized Alpha or DEV proxy before retrying a failed navigation."
+-        trigger: "User asks to retry through the proxy."
++        description: "Validates the selected proxy when starting a site connection."
++        trigger: "User enables site proxy or visits an enabled site."
+         data: "A fixed HTTPS connectivity request and process-local proxy authentication. No browsing URL or cookies."
+-        destination: GOOGLE_OWNED_SERVICE
++        destination: OTHER
++        destination_other: "Huawei connectivity check for subscription nodes, Google for test nodes"
+       }
+       policy {
+         cookies_allowed: NO
+-        setting: "Only the explicitly enabled DEV local-node binding can start this check."
+-        policy_exception_justification: "User-initiated DEV proxy validation."
++        setting: "Disable the site proxy or clear the selected node."
++        policy_exception_justification: "User-initiated site proxy validation."
+       })");
+ constexpr char kCanary[] = "https://www.gstatic.com/generate_204";
+ std::string Token() { return base::Uuid::GenerateRandomV4().AsLowercaseString(); }
+@@ -227,8 +229,9 @@ class AccessLocalCoreManager::ShutdownHandle
+ 
+ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+  public:
+-  Worker(AccessLocalCoreInput input, std::shared_ptr<ShutdownHandle> shutdown)
+-      : input_(std::move(input)), shutdown_(std::move(shutdown)) {
++  Worker(AccessLocalCoreInput input, std::string subscription,
++         std::shared_ptr<ShutdownHandle> shutdown)
++      : input_(std::move(input)), subscription_(std::move(subscription)), shutdown_(std::move(shutdown)) {
+     shutdown_->SetWorker(this);
+   }
+   ~Worker() override {
+@@ -307,7 +310,19 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+   bool Launch() {
+     std::string manifest_json;
+     std::string node_json;
+-    if (!base::ReadFileToStringWithMaxSize(input_.manifest, &manifest_json, 65536) ||
++    // 订阅仅提供握手参数。路径与 Windows amd64 核心摘要由客户端固定，
++    // 后续沿用私有目录、精确字节校验和退出清理，不启动服务器指定的程序。
++    if (!subscription_.empty()) {
++      base::FilePath root;
++      if (!base::PathService::Get(base::DIR_EXE, &root)) return false;
++      base::DictValue bundled;
++      bundled.Set("binaryPath", root.AppendASCII("AegisLink")
++                                    .AppendASCII("xray.exe").AsUTF8Unsafe());
++      bundled.Set("binarySha256",
++                  "b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e");
++      manifest_json = base::WriteJson(bundled).value_or("");
++      node_json = subscription_;
++    } else if (!base::ReadFileToStringWithMaxSize(input_.manifest, &manifest_json, 65536) ||
+         !base::ReadFileToStringWithMaxSize(input_.node_config, &node_json, 1024 * 1024))
+       return false;
+     auto manifest = base::JSONReader::ReadDict(manifest_json, base::JSON_PARSE_RFC);
+@@ -354,7 +369,18 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+     // The selected outbound is copied privately; no subscription, system
+     // routing, original V2Ray process or original input file is changed.
+ #if BUILDFLAG(IS_WIN)
+-    if (!CreatePrivateCoreDirectory(directory_)) return false;
++    if (!CreatePrivateCoreDirectory(directory_)) {
++      base::FilePath home;
++      if (subscription_.empty() || !base::PathService::Get(base::DIR_HOME, &home) ||
++          !IsSafeSubscriptionRoot(home)) return false;
++      // 只创建全新的当前用户独占目录，绝不复用已有路径。
++      const auto path = home.AppendASCII("AegisAccess-" + Token());
++      if (!CreatePrivateAccessDirectory(path)) return false;
++      if (!directory_.Set(path)) {
++        base::DeleteFile(path);
++        return false;
++      }
++    }
+     // Launch the exact bytes that passed the pin, from the private directory.
+     binary = directory_.GetPath().AppendASCII("xray.exe");
+     {
+@@ -511,7 +537,8 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+       context_ = builder.Build();
+     }
+     auth_attempts_ = 0;
+-    request_ = context_->CreateRequest(GURL(kCanary), net::DEFAULT_PRIORITY,
++    request_ = context_->CreateRequest(GURL(subscription_.empty() ? kCanary :
++        "https://connectivitycheck.platform.hicloud.com/generate_204"), net::DEFAULT_PRIORITY,
+                                        this, kCanaryAnnotation,
+                                        net::handles::kInvalidNetworkHandle);
+     request_->SetLoadFlags(net::LOAD_DISABLE_CACHE | net::LOAD_DO_NOT_SAVE_COOKIES);
+@@ -551,6 +578,13 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+   void OnReadCompleted(net::URLRequest*, int) override {}
+   void Complete(bool ready, std::string error) {
+     ready = ready && Running();
++    // 首次认证成功说明进程已读取配置。立即移除磁盘上的握手资料，
++    // 后续复核不需要文件；删除失败就停止核心并清理整个私有目录。
++    if (ready && !subscription_.empty() &&
++        !base::DeleteFile(directory_.GetPath().AppendASCII("config.json"))) {
++      ready = false;
++      error = "Cannot remove the private proxy configuration.";
++    }
+     timeout_.Stop();
+     retry_.Stop();
+     request_.reset();
+@@ -631,6 +665,7 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+   }
+ 
+   AccessLocalCoreInput input_;
++  const std::string subscription_;
+   std::shared_ptr<ShutdownHandle> shutdown_;
+ #if BUILDFLAG(IS_WIN)
+   base::win::ScopedHandle job_;
+@@ -672,7 +707,10 @@ void AccessLocalCoreManager::ShutdownHandle::StopOnCoreThread() {
+   }, shared_from_this()));
+ }
+ 
+-AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input) {
++AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input)
++    : AccessLocalCoreManager(std::move(input), {}) {}
++AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input,
++                                               std::string subscription) {
+   base::Thread::Options options;
+   options.message_pump_type = base::MessagePumpType::IO;
+   thread_ = std::make_unique<base::Thread>("AccessLocalCore");
+@@ -682,7 +720,7 @@ AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input) {
+   std::erase_if(handles, [](const auto& handle) { return handle.expired(); });
+   handles.emplace_back(shutdown_);
+   worker_ = base::SequenceBound<Worker>(thread_->task_runner(), std::move(input),
+-                                      shutdown_);
++                                      std::move(subscription), shutdown_);
+ }
+ AccessLocalCoreManager::~AccessLocalCoreManager() {
+   worker_.Reset();
+diff --git a/chrome/browser/aegis/access/access_local_core_manager.h b/chrome/browser/aegis/access/access_local_core_manager.h
+index 1700eca..944178b 100644
+--- a/chrome/browser/aegis/access/access_local_core_manager.h
++++ b/chrome/browser/aegis/access/access_local_core_manager.h
+@@ -53,6 +53,8 @@ struct AccessLocalCoreReady {
+ class AccessLocalCoreManager {
+  public:
+   explicit AccessLocalCoreManager(AccessLocalCoreInput input);
++  // 非空参数仅允许原生账号模块生成的订阅出站；此时不读取外部节点或核心路径。
++  AccessLocalCoreManager(AccessLocalCoreInput input, std::string subscription);
+   ~AccessLocalCoreManager();
+   AccessLocalCoreManager(const AccessLocalCoreManager&) = delete;
+   AccessLocalCoreManager& operator=(const AccessLocalCoreManager&) = delete;
+diff --git a/chrome/browser/aegis/access/access_private_files_win.cc b/chrome/browser/aegis/access/access_private_files_win.cc
+index c8eb6f8..6748b82 100644
+--- a/chrome/browser/aegis/access/access_private_files_win.cc
++++ b/chrome/browser/aegis/access/access_private_files_win.cc
+@@ -14,70 +14,99 @@ namespace {
+ bool FileKind(HANDLE file, bool directory) {
+   BY_HANDLE_FILE_INFORMATION info{};
+   return ::GetFileType(file) == FILE_TYPE_DISK &&
+-      ::GetFileInformationByHandle(file, &info) &&
+-      !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+-      !!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == directory &&
+-      (directory || info.nNumberOfLinks == 1);
++         ::GetFileInformationByHandle(file, &info) &&
++         !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
++         !!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == directory &&
++         (directory || info.nNumberOfLinks == 1);
+ }
+ 
+-bool CheckDirectory(const base::FilePath& path, bool require_private) {
+-  base::win::ScopedHandle directory(::CreateFileW(path.value().c_str(),
+-      FILE_READ_ATTRIBUTES | READ_CONTROL, FILE_SHARE_READ | FILE_SHARE_WRITE |
+-      FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+-      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+-  if (!directory.is_valid() || !FileKind(directory.get(), true)) return false;
+-  return HasPrivateAccessAcl(directory.get(), require_private);
+-}
+-}  // namespace
++// 备用父目录可以由系统持有。账号文件和私有目录的所有权规则保持不变。
++enum class Mode { kOwned, kPrivate, kSubscriptionParent };
+ 
+-bool HasPrivateAccessAcl(HANDLE file, bool private_directory) {
++bool CheckAcl(HANDLE file, Mode mode) {
++  const bool private_directory = mode == Mode::kPrivate;
+   const auto token = base::win::AccessToken::FromCurrentProcess();
+-  const auto security = base::win::SecurityDescriptor::FromHandle(file,
+-      base::win::SecurityObjectType::kFile,
++  const auto security = base::win::SecurityDescriptor::FromHandle(
++      file, base::win::SecurityObjectType::kFile,
+       OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION);
+-  if (!token || !security || !security->owner() ||
+-      !security->dacl() || security->dacl()->is_null() ||
+-      (private_directory && !security->dacl_protected())) return false;
++  if (!token || !security || !security->owner() || !security->dacl() ||
++      security->dacl()->is_null() ||
++      (private_directory && !security->dacl_protected()))
++    return false;
+   const auto user = token->User();
+-  if (*security->owner() != user) return false;
+   const base::win::Sid system(base::win::WellKnownSid::kLocalSystem);
+   const base::win::Sid admins(base::win::WellKnownSid::kBuiltinAdministrators);
++  if (*security->owner() != user &&
++      (mode != Mode::kSubscriptionParent ||
++       (*security->owner() != system && *security->owner() != admins)))
++    return false;
+   auto* acl = security->dacl()->get();
+   constexpr BYTE kInheritance = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+-  if (private_directory && acl->AceCount != 1) return false;
++  if (private_directory && acl->AceCount != 1)
++    return false;
+   for (DWORD i = 0; i < acl->AceCount; ++i) {
+     void* entry = nullptr;
+-    if (!::GetAce(const_cast<ACL*>(acl), i, &entry)) return false;
++    if (!::GetAce(const_cast<ACL*>(acl), i, &entry))
++      return false;
+     const auto* header = static_cast<const ACE_HEADER*>(entry);
+-    if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) return false;
++    if (header->AceType != ACCESS_ALLOWED_ACE_TYPE)
++      return false;
+     PSID sid = &static_cast<ACCESS_ALLOWED_ACE*>(entry)->SidStart;
+     const bool current_user = ::EqualSid(sid, user.GetPSID());
+     if (private_directory) {
+       if (!current_user || (header->AceFlags & kInheritance) != kInheritance ||
+-          (header->AceFlags & INHERIT_ONLY_ACE)) return false;
++          (header->AceFlags & INHERIT_ONLY_ACE))
++        return false;
+     } else if (!current_user && !::EqualSid(sid, system.GetPSID()) &&
+                !::EqualSid(sid, admins.GetPSID())) {
+-      return false;
++      // 用户主目录可能给应用容器遍历权限，但不能授予读取或写入。
++      const auto mask = static_cast<ACCESS_ALLOWED_ACE*>(entry)->Mask;
++      if (mode != Mode::kSubscriptionParent ||
++          (mask & ~(FILE_TRAVERSE | SYNCHRONIZE)))
++        return false;
+     }
+   }
+   return true;
+ }
+ 
++bool CheckDirectory(const base::FilePath& path, Mode mode) {
++  base::win::ScopedHandle directory(::CreateFileW(
++      path.value().c_str(), FILE_READ_ATTRIBUTES | READ_CONTROL,
++      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
++      OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
++      nullptr));
++  if (!directory.is_valid() || !FileKind(directory.get(), true))
++    return false;
++  return CheckAcl(directory.get(), mode);
++}
++}  // namespace
++
++bool HasPrivateAccessAcl(HANDLE file, bool private_directory) {
++  return CheckAcl(file, private_directory ? Mode::kPrivate : Mode::kOwned);
++}
++
+ bool IsPrivateAccessFile(HANDLE file) {
+   return FileKind(file, false) && HasPrivateAccessAcl(file, false);
+ }
+ 
++// 某些 Windows 用户的 LocalAppData 允许应用容器写入。此时仅允许使用
++// 不可被其他主体改写的用户主目录，不修改原 ACL 或放宽私有文件检查。
++bool IsSafeSubscriptionRoot(const base::FilePath& path) {
++  return CheckDirectory(path, Mode::kSubscriptionParent);
++}
++
+ bool IsOwnedAccessDirectory(const base::FilePath& path) {
+-  return CheckDirectory(path, false);
++  return CheckDirectory(path, Mode::kOwned);
+ }
+ 
+ bool IsPrivateAccessDirectory(const base::FilePath& path) {
+-  return CheckDirectory(path, true);
++  return CheckDirectory(path, Mode::kPrivate);
+ }
+ 
+ bool CreatePrivateAccessDirectory(const base::FilePath& path) {
+   auto token = base::win::AccessToken::FromCurrentProcess();
+-  if (!token) return false;
++  if (!token)
++    return false;
+   auto descriptor = base::win::SecurityDescriptor::CreateWithEmptyDacl();
+   descriptor.set_dacl_protected(true);
+   descriptor.set_owner(token->User());
+@@ -88,8 +117,10 @@ bool CreatePrivateAccessDirectory(const base::FilePath& path) {
+   }
+   auto absolute = descriptor.ToAbsolute();
+   SECURITY_ATTRIBUTES attributes{sizeof(attributes), &absolute, FALSE};
+-  if (!::CreateDirectoryW(path.value().c_str(), &attributes)) return false;
+-  if (IsPrivateAccessDirectory(path)) return true;
++  if (!::CreateDirectoryW(path.value().c_str(), &attributes))
++    return false;
++  if (IsPrivateAccessDirectory(path))
++    return true;
+   ::RemoveDirectoryW(path.value().c_str());
+   ::SetLastError(ERROR_ACCESS_DENIED);
+   return false;
+diff --git a/chrome/browser/aegis/access/access_private_files_win.h b/chrome/browser/aegis/access/access_private_files_win.h
+index 8dd3a7e..b4aef67 100644
+--- a/chrome/browser/aegis/access/access_private_files_win.h
++++ b/chrome/browser/aegis/access/access_private_files_win.h
+@@ -10,6 +10,8 @@ class FilePath;
+ namespace aegis::access {
+ 
+ bool CreatePrivateAccessDirectory(const base::FilePath& path);
++// 订阅核心备用父目录。允许系统持有的用户主目录，子目录仍必须独占。
++bool IsSafeSubscriptionRoot(const base::FilePath& path);
+ bool IsOwnedAccessDirectory(const base::FilePath& path);
+ bool IsPrivateAccessDirectory(const base::FilePath& path);
+ bool IsPrivateAccessFile(base::PlatformFile file);
+diff --git a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
+index 114c8d2..450fb99 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
++++ b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
+@@ -17,6 +17,9 @@
+ #include "chrome/browser/aegis/access/access_network_context_transport.h"
+ #include "chrome/browser/aegis/access/access_service_coordinator.h"
+ #include "chrome/browser/aegis/aegis_profile_support.h"
++#if BUILDFLAG(IS_WIN)
++#include "chrome/common/aegis/link_account.h"
++#endif
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/common/channel_info.h"
+ #include "chrome/browser/aegis/aegis_prefs.h"
+@@ -123,6 +126,14 @@ AccessSiteProxyBubbleController::AccessSiteProxyBubbleController(
+     Profile* profile)
+     : profile_(profile) {
+   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++#if BUILDFLAG(IS_WIN)
++  // 重启后先封闭已采用订阅的 Profile，等登录校验完成再恢复选中节点。
++  if (profile_->IsRegularProfile() && !profile_->IsOffTheRecord() &&
++      profile_->GetPrefs()->FindPreference(link::kProxyChoices) &&
++      !profile_->GetPrefs()->GetDict(link::kProxyChoices).empty()) {
++    subscription_.emplace();
++  }
++#endif
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if ((profile_->IsRegularProfile() || profile_->IsPrimaryOTRProfile()) &&
+       profile_->GetPrefs()->FindPreference(kAccessCoreLogLevel)) {
+@@ -332,7 +343,7 @@ void AccessSiteProxyBubbleController::RequestFailedNavigationProxy(
+ }
+ base::RepeatingCallback<void(const GURL&, base::OnceCallback<void(bool)>)>
+ AccessSiteProxyBubbleController::GetFailedNavigationRetryHandler() {
+-  if (!ResolveAccessLocalCoreInput()) return {};
++  if (subscription_ ? subscription_->empty() : !ResolveAccessLocalCoreInput()) return {};
+   return base::BindRepeating(
+       &AccessSiteProxyBubbleController::RequestFailedNavigationProxy,
+       weak_factory_.GetWeakPtr());
+@@ -466,6 +477,10 @@ void AccessSiteProxyBubbleController::SetCoreLogLevel(std::string_view level) {
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ void AccessSiteProxyBubbleController::ReadConfiguredNodeId(
+     base::OnceCallback<void(std::string)> done) {
++  if (subscription_) {
++    std::move(done).Run(subscription_name_);
++    return;
++  }
+   auto input = ResolveAccessLocalCoreInput();
+   if (!input) {
+     std::move(done).Run(std::string());
+@@ -539,12 +554,44 @@ void AccessSiteProxyBubbleController::ShareCoreLogs(
+       }, picker_succeeded, std::move(done)));
+ }
+ #endif
++#if BUILDFLAG(IS_WIN)
++void AccessSiteProxyBubbleController::SetSubscription(std::string name,
++                                                      std::string outbound) {
++  subscription_name_ = std::move(name);
++  if (subscription_ == outbound) return;
++  subscription_ = std::move(outbound);
++  // 换号、撤销和轮换必须取消旧准备与验证回调。已发布的网站仍要求代理，
++  // 新核心准备成功前网络层拒绝连接，不把请求改为直连。
++  weak_factory_.InvalidateWeakPtrs();
++  verifying_host_.reset();
++  publication_in_flight_ = false;
++  if (queued_retry_) std::move(queued_retry_).Run(false);
++  OnLocalCoreStopped(core_registration_);
++  core_registration_.clear();
++  core_owner_.reset();
++  local_core_ready_ = false;
++  local_core_.reset();
++  FinishNavigationPreparation(false);
++  ++state_revision_;
++}
++#endif
++
+ void AccessSiteProxyBubbleController::CreateLocalCore() {
+   if (local_core_) return;
+-  auto input = ResolveAccessLocalCoreInput();
+-  if (!input) return;
+-  input->log_store = core_logs_;
+-  local_core_ = std::make_unique<AccessLocalCoreManager>(*input);
++#if BUILDFLAG(IS_WIN)
++  if (subscription_) {
++    if (subscription_->empty()) return;
++    // 订阅连接不捕获核心日志，以免握手凭据进入诊断导出。
++    local_core_ = std::make_unique<AccessLocalCoreManager>(
++        AccessLocalCoreInput{}, *subscription_);
++  }
++#endif
++  if (!local_core_) {
++    auto input = ResolveAccessLocalCoreInput();
++    if (!input) return;
++    input->log_store = core_logs_;
++    local_core_ = std::make_unique<AccessLocalCoreManager>(*input);
++  }
+   local_core_->SetStoppedCallback(base::BindRepeating(
+       &AccessSiteProxyBubbleController::OnLocalCoreStopped,
+       weak_factory_.GetWeakPtr()));
+diff --git a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h
+index 7c924a8..c135f07 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h
++++ b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h
+@@ -36,6 +36,10 @@ namespace aegis::access {
+ // PrepareCandidate → Publish → ACK (and requires local proxy readiness).
+ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
+  public:
++#if BUILDFLAG(IS_WIN)
++  // 切换订阅仅撤回核心，不改网站意图。空出站表示失去授权，禁止回退到开发节点。
++  void SetSubscription(std::string name, std::string outbound);
++#endif
+   static AccessSiteProxyBubbleController* Get(Profile* profile);
+   static AccessSiteProxyBubbleController* GetOrCreate(Profile* profile);
+ 
+@@ -177,6 +181,8 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
+   base::OnceCallback<void(bool)> retry_completion_;
+   base::OnceCallback<void(bool)> queued_retry_;
+   base::OnceClosure on_enabled_;
++  std::optional<std::string> subscription_;
++  std::string subscription_name_;
+   base::WeakPtrFactory<AccessSiteProxyBubbleController> weak_factory_{this};
+ };
+ 
+diff --git a/chrome/browser/aegis/aegis_prefs.cc b/chrome/browser/aegis/aegis_prefs.cc
+index d355fa8..8c3c77f 100644
+--- a/chrome/browser/aegis/aegis_prefs.cc
++++ b/chrome/browser/aegis/aegis_prefs.cc
+@@ -16,6 +16,8 @@ namespace aegis {
+ 
+ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   // 账号标识和书签映射只属于本机 Profile，不参与 Chromium 的云偏好同步。
++  // 节点选择限定本 Profile，不同步到其他设备。
++  registry->RegisterDictionaryPref(link::kProxyChoices);
+   registry->RegisterStringPref(link::kEmail, "");
+   registry->RegisterStringPref(link::kDisplayName, "");
+   registry->RegisterBooleanPref(link::kWelcomeSeen, false);
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index 41065b3..8c24645 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -15,6 +15,7 @@ generate_grd("enhancement_resources") {
+     "account_crypto.js",
+     "account_bookmarks.js",
+     "account_catalog.js",
++    "account_proxy.js",
+     "account_base.js",
+     "account_merge.js",
+     "account_local.js",
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index cdfe7f7..739ea87 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -32,6 +32,30 @@ main {
+   width: min(820px, 100%);
+   text-align: center;
+ }
++/* 与账号卡片共用主题色，窄窗中输入框和操作可换行。 */
++#proxies {
++  margin: 18px auto;
++  padding: 20px;
++  text-align: start;
++  background: var(--paper);
++  border: 1px solid var(--line);
++  border-radius: 18px;
++}
++#proxyLabel { font-weight: 650; }
++#proxies p { margin-top: 6px; font-size: 0.9rem; overflow-wrap: anywhere; }
++#proxyState:empty { display: none; }
++#proxies div { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
++#proxies :is(input, select) {
++  flex: 1 1 180px;
++  min-width: 0;
++  font: inherit;
++  color: inherit;
++  background: var(--paper);
++  padding: 8px 12px;
++  border: 1px solid var(--line);
++  border-radius: 10px;
++}
++#proxies button { min-width: 118px; }
+ .brand {
+   object-fit: contain;
+   vertical-align: middle;
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index e9365af..1022dc4 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -99,6 +99,20 @@
+         </div>
+         <p id="later" data-copy="later" hidden></p>
+       </section>
++      <!-- 代理操作独立于同步表单，切换节点不会触发资料同步。 -->
++      <section id="proxies" hidden>
++        <label id="proxyLabel" for="proxyNodes"></label>
++        <p id="proxyHint"></p>
++        <div>
++          <select id="proxyNodes" aria-describedby="proxyHint"></select>
++          <button id="proxyRefresh" type="button"></button>
++        </div>
++        <div>
++          <input id="proxyWebsite" placeholder="example.com" autocomplete="off" spellcheck="false">
++          <button id="proxyToggle" type="button" disabled></button>
++        </div>
++        <p id="proxyState" role="status"></p>
++      </section>
+       <form id="sync" hidden>
+         <fieldset aria-describedby="syncHint">
+           <legend data-copy="choose"></legend>
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 36a2b84..0255280 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -1,5 +1,6 @@
+ // WebUI 只调用本机编译的账号消息；门户地址、Cookie 和 CSRF 均由浏览器进程处理。
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
++import { proxyPanel } from "./account_proxy.js";
+ import { importAccountKey } from "./account_crypto.js";
+ import { synchronize } from "./account_sync.js";
+ import {
+@@ -190,7 +191,10 @@ if (welcomeWindow) {
+   el("retry").classList.remove("secondary");
+   el("retry").textContent = tr("reconnect");
+ }
++// 后台同步和首启欢迎窗不管理网站开关。
++const showProxy = proxyPanel(call, zh);
+ function show(account) {
++  showProxy(!background && !welcomeWindow && !menuView() ? account : null);
+   const changed = account?.epoch !== user?.epoch;
+   user = account;
+   const signout = !!user && menuView() === "signout";
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+new file mode 100644
+index 0000000..993d159
+--- /dev/null
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -0,0 +1,84 @@
++// 仅与内置账号页交换入口名称、ID 和网站状态。凭证及规则发布留在浏览器进程。
++export function proxyPanel(call, zh) {
++  const el = (id) => document.getElementById(id);
++  const panel = el("proxies");
++  const nodes = el("proxyNodes");
++  const domain = el("proxyWebsite");
++  const toggle = el("proxyToggle");
++  const status = el("proxyState");
++  const t = (cn, en) => zh ? cn : en;
++  el("proxyLabel").textContent = t("订阅代理", "Subscription proxy");
++  el("proxyRefresh").textContent = t("刷新节点", "Refresh nodes");
++  domain.setAttribute("aria-label", t("网站域名", "Website domain"));
++  el("proxyHint").textContent = t(
++    "选择节点后，可在工具栏打开「本站代理」，或在这里按网站设置。规则覆盖该网站、子域名和页面加载的资源。其他网站保持原连接。",
++    "Choose a node, then enable the site proxy in the toolbar or here. Rules cover the site, subdomains and page resources. Other sites keep their usual connection."
++  );
++  let account, sequence = 0, timer, address, enabled = false;
++
++  // 延迟返回的状态不能覆盖刚输入的网站或新账号。等待核心验证完成后才显示已连接。
++  async function update(change = {}, attempts = 0) {
++    clearTimeout(timer);
++    const seq = ++sequence;
++    if (!account) return;
++    const host = domain.value.trim();
++    const website = host && !/[\s/:@?#*\\]/.test(host) ? "https://" + host : "";
++    if (!website || address !== website) toggle.disabled = true;
++    address = website;
++    try {
++      const state = await call("proxy", { account, website, ...change });
++      if (seq !== sequence) return;
++      if (!state.nodes) throw Error();
++      const available = state.nodes.some((n) => n.id === state.selected);
++      const placeholder = t("选择订阅节点", "Select a node");
++      nodes.replaceChildren(new Option(placeholder, ""));
++      for (const n of state.nodes) nodes.add(new Option(n.name, n.id));
++      nodes.value = available ? state.selected : "";
++      status.title = state.reason || "";
++      enabled = !!state.on;
++      toggle.textContent = enabled ? t("关闭代理", "Disable") : t("启用代理", "Enable");
++      toggle.disabled = !state.site || state.loading || state.connecting || (!available && !enabled);
++      if (state.loading || state.connecting) {
++        if (attempts >= 100) throw Error();
++        status.textContent = state.loading ? t("正在读取订阅…", "Loading subscription…")
++          : t("正在更新网站连接…", "Updating connection…");
++        timer = setTimeout(() => update({}, attempts + 1), 300);
++      } else if (state.failed || (state.selected && !available)) {
++        status.textContent = t("节点不可用，请刷新或重新选择。", "Node unavailable. Refresh or choose another node.");
++      } else if (!state.nodes.length) {
++        status.textContent = t("当前订阅暂无可用的 VLESS Vision 节点。", "No active VLESS Vision nodes in this subscription.");
++      } else if (host && !state.site) {
++        status.textContent = t("请检查网站域名，或稍后重试。", "Check the domain or try again.");
++      } else if (state.site) {
++        status.textContent = state.site + " · " + (state.ready && enabled
++          ? t("代理已连接", "Proxy connected")
++          : enabled ? t("代理未连接，刷新该网站重试", "Proxy disconnected. Reload the site to retry.")
++          : state.error ? t("连接失败，请检查节点后重试。", state.reason) : t("使用原连接", "Default connection"));
++      } else {
++        status.textContent = "";
++      }
++    } catch {
++      if (seq !== sequence) return;
++      toggle.disabled = true;
++      nodes.replaceChildren();
++      status.textContent = t("无法更新代理，请刷新账号页。", "Could not update the proxy. Reload this page.");
++    }
++  }
++  nodes.onchange = () => update({ select: nodes.value });
++  el("proxyRefresh").onclick = () => update({ refresh: true });
++  domain.oninput = () => update();
++  toggle.onclick = () => {
++    toggle.disabled = true;
++    void update({ enabled: !enabled });
++  };
++  return (user) => {
++    const id = user?.subscriptions ? user.id : undefined;
++    if (id !== account) {
++      nodes.replaceChildren();
++      status.textContent = domain.value = "";
++    }
++    account = id;
++    panel.hidden = !id;
++    void update();
++  };
++}
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index ae554fb..ef5a117 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -101,6 +101,14 @@ source_set("aegis") {
+     sources += [ "aegis_capture_vision.mm" ]
+     frameworks = [ "Vision.framework" ]
+   }
++  # 订阅核心打包和哈希目前仅覆盖 Windows amd64。
++  if (is_win && current_cpu == "x64") {
++    sources += [
++      "link_subscription.cc",
++      "link_subscription.h",
++    ]
++    deps += [ "//chrome/browser/aegis/access:access_site_proxy_bubble" ]
++  }
+   if (!is_android) {
+     sources += [
+       "link_account_handler.cc",
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 0d34fe1..fda035e 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -30,6 +30,9 @@
+ #include "services/network/public/cpp/simple_url_loader.h"
+ #include "services/network/public/mojom/url_response_head.mojom.h"
+ #include "url/origin.h"
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++#include "chrome/browser/ui/webui/aegis/link_subscription.h"
++#endif
+ 
+ namespace {
+ GURL Portal() {
+@@ -73,6 +76,14 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+   const auto& callback = args[0];
+   const auto& action = args[1].GetString();
+   const auto& input = args[2].GetDict();
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  // 只允许原生账号页管理网站，门户标签和后台同步页不能代替用户作选择。
++  if (action == "proxy" && page == GURL(aegis::link::kPage) &&
++      contents->GetLastCommittedURL().ref() != "autosync") {
++    ResolveJavascriptCallback(callback, aegis::link::ProxyAction(profile, user_id_, input));
++    return;
++  }
++#endif
+   if (action == "finishAutoSync") {
+     ResolveJavascriptCallback(callback, base::Value(true));
+     aegis::link::FinishBackgroundSync(profile, contents);
+@@ -266,6 +277,10 @@ void LinkAccountHandler::Received(std::string callback,
+   const int status = info && info->headers ? info->headers->response_code() : 0;
+   auto* prefs = Profile::FromWebUI(web_ui())->GetPrefs();
+   const base::Value id(callback);
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  if (status == 401 || status == 403 || (action == "logout" && status == 200))
++    aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), "");
++#endif
+   if (status == 401 || status == 403) {
+     user_id_.clear();
+     csrf_.clear();
+@@ -299,6 +314,9 @@ void LinkAccountHandler::Received(std::string callback,
+     if (!principal || Field(*principal, "kind") != "user" ||
+         Field(*principal, "id").empty() || Field(*principal, "email").empty() ||
+         Field(*data, "csrf_token").empty()) {
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++      aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), "");
++#endif
+       user_id_.clear();
+       csrf_.clear();
+       prefs->ClearPref(aegis::link::kEmail);
+@@ -313,6 +331,10 @@ void LinkAccountHandler::Received(std::string callback,
+                      Field(*principal, "display_name"));
+ 
+     base::DictValue result;
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++    aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), user_id_);
++    result.Set("subscriptions", true);
++#endif
+     result.Set("id", user_id_);
+     result.Set("email", Field(*principal, "email"));
+     result.Set("origin", url::Origin::Create(Portal()).Serialize());
+diff --git a/chrome/browser/ui/webui/aegis/link_subscription.cc b/chrome/browser/ui/webui/aegis/link_subscription.cc
+new file mode 100644
+index 0000000..6144a84
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_subscription.cc
+@@ -0,0 +1,341 @@
++// Windows 浏览器进程持有门户凭证与订阅，生命周期限定在单个普通 Profile。
++#include "chrome/browser/ui/webui/aegis/link_subscription.h"
++
++#include <map>
++#include <optional>
++#include <utility>
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/memory/raw_ptr.h"
++#include "base/strings/string_util.h"
++#include "base/supports_user_data.h"
++#include "base/timer/timer.h"
++#include "base/uuid.h"
++#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
++#include "chrome/common/aegis/link_account.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "content/public/browser/storage_partition.h"
++#include "mojo/public/cpp/bindings/receiver.h"
++#include "net/base/load_flags.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
++#include "net/base/schemeful_site.h"
++#include "net/cookies/cookie_change_dispatcher.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/simple_url_loader.h"
++#include "services/network/public/mojom/cookie_manager.mojom.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
++#include "url/origin.h"
++
++namespace aegis::link {
++namespace {
++using access::AccessSiteProxyBubbleController;
++const char kSubscription[] = "aegis.subscription";
++constexpr char kAlphaNum[] =
++    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
++
++std::string Field(const base::DictValue& row, std::string_view key) {
++  const auto* value = row.FindString(key);
++  return value ? *value : std::string();
++}
++
++struct Node {
++  std::string name;
++  std::string config;
++};
++
++// 不导入服务器提供的 JSON 配置、路径或路由，只从已校验的字段构造固定协议。
++std::optional<Node> ParseNode(const base::DictValue& row) {
++  const auto name = Field(row, "name");
++  const auto host = Field(row, "host");
++  const auto sni = Field(row, "server_name");
++  const auto key = Field(row, "public_key");
++  const auto sid = Field(row, "short_id");
++  const auto uuid = Field(row, "uuid");
++  const int port = row.FindInt("port").value_or(0);
++  const std::string chars(kAlphaNum);
++  if (name.empty() || name.size() > 512 || host.empty() || host.size() > 253 ||
++      !base::ContainsOnlyChars(host, chars + ".-:") || sni.empty() ||
++      sni.size() > 253 || !base::ContainsOnlyChars(sni, chars + ".-") ||
++      key.size() != 43 || !base::ContainsOnlyChars(key, chars + "-_") ||
++      !row.FindString("short_id") || sid.size() > 16 || sid.size() % 2 ||
++      !base::ContainsOnlyChars(sid, "0123456789abcdefABCDEF") ||
++      !base::Uuid::ParseCaseInsensitive(uuid).is_valid() || port <= 0 ||
++      port > 65535)
++    return std::nullopt;
++
++  auto user = base::DictValue()
++                  .Set("id", uuid)
++                  .Set("encryption", "none")
++                  .Set("flow", "xtls-rprx-vision");
++  auto remote = base::DictValue()
++                    .Set("address", host)
++                    .Set("port", port)
++                    .Set("users", base::ListValue().Append(std::move(user)));
++  auto reality = base::DictValue()
++                     .Set("serverName", sni)
++                     .Set("publicKey", key)
++                     .Set("shortId", sid)
++                     .Set("fingerprint", "chrome");
++  auto stream = base::DictValue()
++                    .Set("network", "tcp")
++                    .Set("security", "reality")
++                    .Set("realitySettings", std::move(reality));
++  auto outbound =
++      base::DictValue()
++          .Set("protocol", "vless")
++          .Set("settings",
++               base::DictValue().Set(
++                   "vnext", base::ListValue().Append(std::move(remote))))
++          .Set("streamSettings", std::move(stream));
++  auto json = base::WriteJson(base::DictValue().Set(
++      "outbounds", base::ListValue().Append(std::move(outbound))));
++  if (!json)
++    return std::nullopt;
++  return Node{name, std::move(*json)};
++}
++
++// 全部回调在 UI 序列执行。换号销毁 loader，旧响应不能再恢复上一账号的核心。
++class Subscription final : public base::SupportsUserData::Data,
++                           public network::mojom::CookieChangeListener {
++ public:
++  explicit Subscription(Profile* profile) : profile_(profile) {}
++
++  void Bind(const std::string& account) {
++    if (account_ == account)
++      return;
++    timer_.Stop();
++    listener_.reset();
++    loader_.reset();
++    nodes_.clear();
++    loaded_ = false;
++    failed_ = false;
++    selected_.clear();
++    account_ = account;
++    Apply();
++    if (account.empty())
++      return;
++    // 仅记住站点来源和账号对应的入站 ID，重启后重新鉴权；不保存密钥。
++    const auto* previous = profile_->GetPrefs()
++                               ->GetDict(kProxyChoices)
++                               .FindString(portal_.spec() + account);
++    if (previous)
++      selected_ = *previous;
++    profile_->GetDefaultStoragePartition()
++        ->GetCookieManagerForBrowserProcess()
++        ->AddCookieChangeListener(portal_, std::nullopt,
++                                  listener_.BindNewPipeAndPassRemote());
++    listener_.set_disconnect_handler(base::BindOnce(
++        &Subscription::Bind, base::Unretained(this), std::string()));
++    if (!selected_.empty())
++      Refresh();
++  }
++
++  base::DictValue Action(const std::string& account,
++                         const base::DictValue& input) {
++    if (account.empty() || account != account_ ||
++        Field(input, "account") != account_)
++      return {};
++    // 未选用订阅时后台不轮询凭据。首次打开账号页才读取节点列表。
++    if ((!loaded_ || input.FindBool("refresh").value_or(false)) && !loader_)
++      Refresh();
++    if (const auto* id = input.FindString("select")) {
++      if (!id->empty() && !nodes_.contains(*id))
++        return {};
++      selected_ = *id;
++      ScopedDictPrefUpdate(profile_->GetPrefs(), kProxyChoices)
++          ->Set(portal_.spec() + account_, *id);
++      if (id->empty()) {
++        timer_.Stop();
++        Apply();
++      } else if (!timer_.IsRunning() && !loader_) {
++        // 闲置选择框中的列表可能过期。重新确认后才能启动核心。
++        Refresh();
++      } else {
++        Apply();
++      }
++    }
++    base::ListValue labels;
++    for (const auto& [id, node] : nodes_) {
++      labels.Append(base::DictValue().Set("id", id).Set("name", node.name));
++    }
++    auto result = base::DictValue()
++                      .Set("nodes", std::move(labels))
++                      .Set("selected", selected_)
++                      .Set("loading", !!loader_)
++                      .Set("failed", failed_);
++    const auto website = Field(input, "website");
++    if (website.empty())
++      return result;
++    // 管理入口和工具栏调用相同的网站规范化与发布流程，不接受任意匹配模式。
++    GURL url(website);
++    if (!url.SchemeIsHTTPOrHTTPS() || url.has_username() ||
++        url.has_password() || url.HostIsIPAddress() ||
++        net::registry_controlled_domains::GetDomainAndRegistry(
++            url, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES)
++            .empty() ||
++        net::SchemefulSite(url).GetURL().host() ==
++            net::SchemefulSite(portal_).GetURL().host())
++      return result;
++    auto* controller = AccessSiteProxyBubbleController::GetOrCreate(profile_);
++    if (!controller)
++      return result;
++    // 按与工具栏相同的可注册域读取，包括尚未成功发布时的错误。
++    const auto root = net::SchemefulSite(url).GetURL();
++    auto site = controller->SnapshotForCommittedUrl(root);
++    if (!site.toggle_enabled)
++      return result;
++    if (auto enabled = input.FindBool("enabled")) {
++      if ((*enabled && !nodes_.contains(selected_)) ||
++          !controller->RequestHostProxySession(site.host, *enabled))
++        return result;
++      site = controller->SnapshotForCommittedUrl(root);
++    }
++    result.Set("site", site.host.value);
++    result.Set("error", !site.failure_reason.empty());
++    result.Set("reason", site.failure_reason);
++    result.Set("on", site.toggle_on);
++    result.Set("ready", site.connection_status ==
++                            access::AccessSiteProxyConnectionStatusId::kReady);
++    result.Set("connecting",
++               site.connection_status ==
++                   access::AccessSiteProxyConnectionStatusId::kConnecting);
++    return result;
++  }
++
++ private:
++  // 其他标签退出、会话覆盖或清除 Cookie 时立即撤销，不等待下次定时刷新。
++  void OnCookieChange(const net::CookieChangeInfo& change) override {
++    // 滑动会话的每次续期都会先 OVERWRITE，再报告插入类型。
++    // 只忽略同值续期；新值 INSERTED 和真实删除仍立即撤销。
++    using Cause = net::CookieChangeCause;
++    if (change.cause == Cause::OVERWRITE ||
++        change.cause == Cause::INSERTED_NO_CHANGE_OVERWRITE ||
++        change.cause == Cause::INSERTED_NO_VALUE_CHANGE_OVERWRITE)
++      return;
++    if (change.cookie.Name() == "aegis_dev_user" ||
++        change.cookie.Name() == "__Host-aegis_user")
++      Bind("");
++  }
++
++  void Apply() {
++    // 未选择订阅的开发 Profile 保持原有本地节点设置。
++    if (profile_->GetPrefs()->GetDict(kProxyChoices).empty())
++      return;
++    auto* controller = AccessSiteProxyBubbleController::GetOrCreate(profile_);
++    if (!controller)
++      return;
++    auto it = nodes_.find(selected_);
++    if (it == nodes_.end())
++      controller->SetSubscription("", "");
++    else
++      controller->SetSubscription(it->second.name, it->second.config);
++  }
++
++  void Refresh() {
++    timer_.Stop();
++    auto request = std::make_unique<network::ResourceRequest>();
++    auto origin = url::Origin::Create(portal_);
++    request->url = portal_.Resolve("/api/v1/me/browser-proxies");
++    request->headers.SetHeader("X-Aegis-Browser-Account", account_);
++    request->load_flags = net::LOAD_DISABLE_CACHE;
++    request->redirect_mode = network::mojom::RedirectMode::kError;
++    request->credentials_mode = network::mojom::CredentialsMode::kInclude;
++    request->request_initiator = origin;
++    request->site_for_cookies = net::SiteForCookies::FromOrigin(origin);
++    request->trusted_params.emplace();
++    request->trusted_params->isolation_info =
++        net::IsolationInfo::CreateForInternalRequest(origin);
++    constexpr auto annotation =
++        net::DefineNetworkTrafficAnnotation("aegis_link_proxy_list", R"(
++        semantics { sender: "Aegis subscription" description: "Check available proxy bindings."
++          trigger: "While signed in to Aegis Link." data: "Account ID and session cookie."
++          destination: OTHER destination_other: "Configured Aegis Link portal" }
++        policy { cookies_allowed: YES cookies_store: "Regular profile"
++          setting: "Sign out to stop." policy_exception_justification: "Account feature" })");
++    loader_ = network::SimpleURLLoader::Create(std::move(request), annotation);
++    loader_->SetTimeoutDuration(base::Seconds(10));
++    loader_->DownloadToString(
++        profile_->GetDefaultStoragePartition()
++            ->GetURLLoaderFactoryForBrowserProcess()
++            .get(),
++        base::BindOnce(&Subscription::Received, base::Unretained(this)),
++        512 * 1024);
++  }
++
++  // 离线、权限撤销或结构异常均撤回旧出站。短暂故障恢复后只恢复所选节点。
++  void Received(std::optional<std::string> body) {
++    auto loader = std::move(loader_);
++    const auto* info = loader->ResponseInfo();
++    const auto code =
++        info && info->headers ? info->headers->response_code() : 0;
++    if (code == 401 || code == 403) {
++      Bind("");
++      return;
++    }
++    auto root = code == 200 && body
++                    ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC)
++                    : std::nullopt;
++    const auto* list = root ? root->FindList("data") : nullptr;
++    nodes_.clear();
++    loaded_ = true;
++    failed_ = !list;
++    if (list) {
++      for (const auto& item : *list) {
++        const auto* row = item.GetIfDict();
++        auto node = row ? ParseNode(*row) : std::nullopt;
++        const auto id = row ? Field(*row, "id") : "";
++        if (!node || id.empty() || id.size() > 13 ||
++            !base::ContainsOnlyChars(id, kAlphaNum) ||
++            !nodes_.emplace(id, std::move(*node)).second) {
++          nodes_.clear();
++          failed_ = true;
++          break;
++        }
++      }
++    }
++    Apply();
++    if (!selected_.empty())
++      timer_.Start(FROM_HERE, base::Seconds(60), this, &Subscription::Refresh);
++  }
++
++  raw_ptr<Profile> profile_;
++  const GURL portal_{AEGIS_LINK_PORTAL_ORIGIN};
++  std::string account_;
++  std::string selected_;
++  std::map<std::string, Node> nodes_;
++  bool loaded_ = false;
++  bool failed_ = false;
++  base::OneShotTimer timer_;
++  mojo::Receiver<network::mojom::CookieChangeListener> listener_{this};
++  std::unique_ptr<network::SimpleURLLoader> loader_;
++};
++
++Subscription* Get(Profile* profile) {
++  return static_cast<Subscription*>(profile->GetUserData(kSubscription));
++}
++}  // namespace
++
++void SetProxyAccount(Profile* profile, const std::string& account) {
++  if (!profile->IsRegularProfile() || profile->IsOffTheRecord())
++    return;
++  if (!Get(profile)) {
++    if (account.empty())
++      return;
++    profile->SetUserData(kSubscription,
++                         std::make_unique<Subscription>(profile));
++  }
++  Get(profile)->Bind(account);
++}
++
++base::DictValue ProxyAction(Profile* profile,
++                            const std::string& account,
++                            const base::DictValue& input) {
++  auto* service = Get(profile);
++  return service ? service->Action(account, input) : base::DictValue();
++}
++}  // namespace aegis::link
+diff --git a/chrome/browser/ui/webui/aegis/link_subscription.h b/chrome/browser/ui/webui/aegis/link_subscription.h
+new file mode 100644
+index 0000000..90b36e8
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_subscription.h
+@@ -0,0 +1,18 @@
++// Windows 普通 Profile 的门户订阅桥。协议凭据不跨越 WebUI 边界。
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SUBSCRIPTION_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SUBSCRIPTION_H_
++
++#include <string>
++#include "base/values.h"
++
++class Profile;
++namespace aegis::link {
++// 只接受门户会话接口核验过的账号，空串立即撤销本地授权。
++void SetProxyAccount(Profile* profile, const std::string& account);
++// 账号页只可选择已授权的入站 ID、修改网站开关和读取公开状态。
++base::DictValue ProxyAction(Profile* profile,
++                            const std::string& account,
++                            const base::DictValue& input);
++}  // namespace aegis::link
++
++#endif
+diff --git a/chrome/common/aegis/link_account.h b/chrome/common/aegis/link_account.h
+index f5f1a91..8ed8acc 100644
+--- a/chrome/common/aegis/link_account.h
++++ b/chrome/common/aegis/link_account.h
+@@ -12,6 +12,8 @@ inline constexpr char kPortalProfilePage[] =
+ inline constexpr char kSignoutPage[] = "chrome://aegis/account.html?view=signout";
+ inline constexpr char kWelcomePage[] = "chrome://aegis/account.html#welcome";
+ inline constexpr char kWelcomePending[] = "aegis.link.welcome_pending";
++// 仅保存各门户账号的入站选择，绝不保存协议凭证。
++inline constexpr char kProxyChoices[] = "aegis.link.proxy_choices";
+ inline constexpr char kEmail[] = "aegis.link.email";
+ // 仅作本机头像菜单的展示缓存，授权仍以真实门户会话为准。
+ inline constexpr char kDisplayName[] = "aegis.link.display_name";

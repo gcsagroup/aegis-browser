@@ -49,18 +49,18 @@ function mockStorage(t, databases = []) {
   });
 }
 
-test("首次自动开启七类，历史仅显式开启，全部关闭和损坏配置不会自动启用", async (t) => {
+test("首次默认同步八类，历史关闭后保留选择，损坏配置不能扩大同步范围", async (t) => {
   mockStorage(t);
   const owner = { id: "one", origin: "https://portal.example" };
   const first = await bindAccount(owner);
   assert.equal(first.firstLink, true);
-  assert.equal(readSelection(null).length, 7);
-  assert.ok(!syncKinds(first).includes("history_tabs"));
-  toggleKind(first, "history_tabs", true);
+  assert.equal(readSelection(null).length, 8);
+  assert.ok(syncKinds(first).includes("history_tabs"));
+  toggleKind(first, "history_tabs", false);
   toggleKind(first, "apps", false);
   const resumed = await bindAccount(owner);
   assert.equal(resumed.firstLink, true);
-  assert.ok(syncKinds(resumed).includes("history_tabs"));
+  assert.ok(!syncKinds(resumed).includes("history_tabs"));
   assert.equal((await bindAccount({ ...owner, id: "two" })).firstLink, false);
   assert.deepEqual(syncKinds(first), []);
   assert.throws(() => toggleKind(first, "apps", true), /account/);
@@ -85,7 +85,10 @@ test("首次自动开启七类，历史仅显式开启，全部关闭和损坏�
   assert.deepEqual(syncKinds(migrated), ["history_tabs"]);
   localStorage.setItem("sync-profile-active", "{");
   assert.deepEqual(syncKinds(migrated), []);
-  assert.deepEqual(syncKinds(await bindAccount(owner)), []);
+  const recovered = await bindAccount(owner);
+  assert.equal(recovered.firstLink, false);
+  assert.notEqual(recovered.epoch, migrated.epoch);
+  assert.deepEqual(syncKinds(recovered), ["history_tabs"]);
 });
 
 // 清理了开关但仍留有加密基线时，本机书签的归属无法确认。
@@ -203,80 +206,151 @@ const never = () => assert.fail("不应要求用户交互");
 const newKey = () =>
   importAccountKey(crypto.getRandomValues(new Uint8Array(32)).toBase64());
 
-// 通过真实加密和合并路径验证失败重试、旧版私有标识及换号边界。
-test("首登自动合并书签，失败后可重试，旧版保留项和换号前书签不自动上传", async (t) => {
-  mockStorage(t);
-  const owner = { origin: "https://portal.example", id: "one" };
+// 通过真实加密和版本检查模拟两端副本。历史桥写入访问映射，书签桥写入整棵树。
+async function syncFixture(owner, kind, local, cloud) {
   const master = await newKey();
-  const kind = "bookmark_tree";
-  const tree = (...bar) => ({ bar, other: [], mobile: [] });
-  const link = (id) => ({ id, title: id, url: "https://example.test/" + id });
-  let user = await bindAccount(owner);
-  let local = tree(link("old"));
-  let cloud = tree(link("cloud"));
-  let fail = true;
-  let writes = 0;
-  let base;
+  const state = { user: await bindAccount(owner), local, cloud, writes: 0 };
   const store = {
-    read: async () => base,
+    read: async () => state.base,
     save: async (_key, _master, value) => {
-      base = structuredClone(value);
+      state.base = structuredClone(value);
     },
   };
   const call = async (action, input) => {
-    const binding = JSON.stringify(["aegis-link-v1", user.origin, user.id, kind]);
+    const { origin, id } = state.user;
+    const binding = JSON.stringify(["aegis-link-v1", origin, id, kind]);
     if (action === "profile") {
-      if ("value" in input) local = input.value;
-      return local;
+      if ("value" in input)
+        state.local = kind === "history_tabs" ? { visits: input.value } : input.value;
+      return state.local;
     }
+    const version = String(state.writes + 1);
     if (action === "read")
-      return {
-        version: String(writes + 1),
-        envelope: await seal(cloud, master, binding),
-      };
+      return { version, envelope: await seal(state.cloud, master, binding) };
     assert.equal(action, "write");
-    if (fail) throw Error("conflict");
-    cloud = (await unseal(input.change.envelope, master, binding, never)).value;
-    writes++;
-    return { version: String(writes + 1) };
+    assert.equal(input.change.expected_version, version);
+    if (state.fail) throw Error("conflict");
+    state.cloud = (await unseal(input.change.envelope, master, binding, never)).value;
+    state.writes++;
+    return { version: String(state.writes + 1) };
   };
-  const run = () =>
+  state.run = () =>
     synchronize(
       call,
-      user,
+      state.user,
       kind,
       master,
       never,
       never,
-      {
-        epoch: user.epoch,
-        report: () => {},
-      },
+      { epoch: state.user.epoch, report: () => {} },
       store,
     );
-  await assert.rejects(run(), /conflict/);
-  assert.deepEqual(local, tree(link("old")));
-  fail = false;
-  user = await bindAccount(owner);
-  await run();
-  assert.deepEqual(cloud, tree(link("old"), link("cloud")));
-  assert.deepEqual(local, cloud);
-  await run();
-  assert.equal(writes, 1);
+  return state;
+}
+
+// 模拟旧信封和旧原生桥，验证升级后写入的明文只含访问记录。
+test("两端旧访问无日期限制，移除旧标签，换号保护上一账号的历史", async (t) => {
+  mockStorage(t);
+  const owner = { origin: "https://portal.example", id: "one" };
+  const kind = "history_tabs";
+  const visit = (name, days = 0) => {
+    const time = (BigInt(Date.now() - days * 86400000) + 11644473600000n) * 1000n;
+    return { [time + " https://example.test/" + name]: name };
+  };
+  const original = visit("local", 120),
+    remote = visit("remote", 365);
+  const state = await syncFixture(
+    owner,
+    kind,
+    { visits: original, tabs: ["private"] },
+    {
+      visits: remote,
+      devices: { old: { tabs: ["old"] } },
+    },
+  );
+  await state.run();
+  assert.deepEqual(state.cloud, { visits: { ...original, ...remote } });
+  assert.deepEqual(state.base.value, state.cloud);
+  assert.deepEqual(state.local, state.cloud);
+  await state.run();
+  assert.equal(state.writes, 1);
+  // 访问相同也要清理旧字段。缺少 visits 则拒绝写回，避免误删整份历史。
+  state.cloud.devices = { old: { tabs: ["old"] } };
+  await state.run();
+  assert.deepEqual(state.cloud, state.local);
+  state.cloud = { devices: {} };
+  await assert.rejects(state.run(), /invalid/);
+  assert.equal(state.writes, 2);
+
+  state.user = await bindAccount({ ...owner, id: "two" });
+  state.base = undefined;
+  state.cloud = { visits: {} };
+  await state.run();
+  assert.equal(state.writes, 2);
+  const fresh = visit("new");
+  Object.assign(state.local.visits, fresh);
+  await state.run();
+  assert.deepEqual(state.cloud, { visits: fresh });
+  assert.deepEqual(state.local.visits, { ...original, ...remote, ...fresh });
+});
+
+// 不同时间访问同一网址要分别保留。标题变化既不能引起写回，也不能复活已删除的访问。
+test("历史按网址和访问时间去重，标题差异不触发冲突或重复写入", async (t) => {
+  mockStorage(t);
+  const earlier = "11644473600000001 https://example.test/";
+  const later = "11644473600000002 https://example.test/";
+  const state = await syncFixture(
+    { origin: "https://portal.example", id: "one" },
+    "history_tabs",
+    { visits: { [earlier]: "本机", [later]: "第二次访问" } },
+    { visits: { [earlier]: "云端" } },
+  );
+  const original = state.local;
+  await state.run();
+  await state.run();
+  assert.equal(state.local, original);
+  assert.equal(state.writes, 1);
+  assert.deepEqual(state.cloud.visits, { [earlier]: "云端", [later]: "第二次访问" });
+  delete state.cloud.visits[earlier];
+  delete state.local.visits[later];
+  state.cloud.visits[later] = "标题变化";
+  await state.run();
+  assert.deepEqual(state.local.visits, {});
+  assert.deepEqual(state.cloud.visits, {});
+});
+
+// 通过真实加密和合并路径验证失败重试、旧版私有标识及换号边界。
+test("首登自动合并书签，失败后可重试，旧版保留项和换号前书签不自动上传", async (t) => {
+  mockStorage(t);
+  const owner = { origin: "https://portal.example", id: "one" };
+  const kind = "bookmark_tree";
+  const tree = (...bar) => ({ bar, other: [], mobile: [] });
+  const link = (id) => ({ id, title: id, url: "https://example.test/" + id });
+  const state = await syncFixture(owner, kind, tree(link("old")), tree(link("cloud")));
+  state.fail = true;
+  await assert.rejects(state.run(), /conflict/);
+  assert.deepEqual(state.local, tree(link("old")));
+  state.fail = false;
+  state.user = await bindAccount(owner);
+  await state.run();
+  assert.deepEqual(state.cloud, tree(link("old"), link("cloud")));
+  assert.deepEqual(state.local, state.cloud);
+  await state.run();
+  assert.equal(state.writes, 1);
 
   // 即使当前仍是首次关联，也不能推翻已经落盘的本机保留清单。
-  base.ids = ["private"];
-  local.bar.push(link("private"));
-  await run();
-  assert.equal(writes, 1);
+  state.base.ids = ["private"];
+  state.local.bar.push(link("private"));
+  await state.run();
+  assert.equal(state.writes, 1);
   unbindAccount();
-  user = await bindAccount({ ...owner, id: "two" });
-  base = undefined;
-  cloud = tree(link("second"));
-  await run();
-  assert.equal(writes, 1);
+  state.user = await bindAccount({ ...owner, id: "two" });
+  state.base = undefined;
+  state.cloud = tree(link("second"));
+  await state.run();
+  assert.equal(state.writes, 1);
   assert.deepEqual(
-    local.bar.map((node) => node.id),
+    state.local.bar.map((node) => node.id),
     ["old", "cloud", "private", "second"],
   );
 });

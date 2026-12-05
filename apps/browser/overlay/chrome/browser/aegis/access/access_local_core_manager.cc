@@ -50,6 +50,7 @@
 
 #if BUILDFLAG(IS_WIN)
 #include "chrome/browser/aegis/access/access_local_core_win.h"
+#include "chrome/browser/aegis/access/access_private_files_win.h"
 #else
 #include <signal.h>
 #include <unistd.h>
@@ -125,15 +126,16 @@ constexpr auto kCanaryAnnotation = net::DefineNetworkTrafficAnnotation(
     "aegis_access_local_core_canary", R"(
       semantics {
         sender: "Aegis Access local core"
-        description: "Checks the authorized Alpha or DEV proxy before retrying a failed navigation."
-        trigger: "User asks to retry through the proxy."
+        description: "Validates the selected proxy when starting a site connection."
+        trigger: "User enables site proxy or visits an enabled site."
         data: "A fixed HTTPS connectivity request and process-local proxy authentication. No browsing URL or cookies."
-        destination: GOOGLE_OWNED_SERVICE
+        destination: OTHER
+        destination_other: "Huawei connectivity check for subscription nodes, Google for test nodes"
       }
       policy {
         cookies_allowed: NO
-        setting: "Only the explicitly enabled DEV local-node binding can start this check."
-        policy_exception_justification: "User-initiated DEV proxy validation."
+        setting: "Disable the site proxy or clear the selected node."
+        policy_exception_justification: "User-initiated site proxy validation."
       })");
 constexpr char kCanary[] = "https://www.gstatic.com/generate_204";
 std::string Token() { return base::Uuid::GenerateRandomV4().AsLowercaseString(); }
@@ -227,8 +229,9 @@ class AccessLocalCoreManager::ShutdownHandle
 
 class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
  public:
-  Worker(AccessLocalCoreInput input, std::shared_ptr<ShutdownHandle> shutdown)
-      : input_(std::move(input)), shutdown_(std::move(shutdown)) {
+  Worker(AccessLocalCoreInput input, std::string subscription,
+         std::shared_ptr<ShutdownHandle> shutdown)
+      : input_(std::move(input)), subscription_(std::move(subscription)), shutdown_(std::move(shutdown)) {
     shutdown_->SetWorker(this);
   }
   ~Worker() override {
@@ -307,7 +310,19 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
   bool Launch() {
     std::string manifest_json;
     std::string node_json;
-    if (!base::ReadFileToStringWithMaxSize(input_.manifest, &manifest_json, 65536) ||
+    // 订阅仅提供握手参数。路径与 Windows amd64 核心摘要由客户端固定，
+    // 后续沿用私有目录、精确字节校验和退出清理，不启动服务器指定的程序。
+    if (!subscription_.empty()) {
+      base::FilePath root;
+      if (!base::PathService::Get(base::DIR_EXE, &root)) return false;
+      base::DictValue bundled;
+      bundled.Set("binaryPath", root.AppendASCII("AegisLink")
+                                    .AppendASCII("xray.exe").AsUTF8Unsafe());
+      bundled.Set("binarySha256",
+                  "b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e");
+      manifest_json = base::WriteJson(bundled).value_or("");
+      node_json = subscription_;
+    } else if (!base::ReadFileToStringWithMaxSize(input_.manifest, &manifest_json, 65536) ||
         !base::ReadFileToStringWithMaxSize(input_.node_config, &node_json, 1024 * 1024))
       return false;
     auto manifest = base::JSONReader::ReadDict(manifest_json, base::JSON_PARSE_RFC);
@@ -354,7 +369,18 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
     // The selected outbound is copied privately; no subscription, system
     // routing, original V2Ray process or original input file is changed.
 #if BUILDFLAG(IS_WIN)
-    if (!CreatePrivateCoreDirectory(directory_)) return false;
+    if (!CreatePrivateCoreDirectory(directory_)) {
+      base::FilePath home;
+      if (subscription_.empty() || !base::PathService::Get(base::DIR_HOME, &home) ||
+          !IsSafeSubscriptionRoot(home)) return false;
+      // 只创建全新的当前用户独占目录，绝不复用已有路径。
+      const auto path = home.AppendASCII("AegisAccess-" + Token());
+      if (!CreatePrivateAccessDirectory(path)) return false;
+      if (!directory_.Set(path)) {
+        base::DeleteFile(path);
+        return false;
+      }
+    }
     // Launch the exact bytes that passed the pin, from the private directory.
     binary = directory_.GetPath().AppendASCII("xray.exe");
     {
@@ -511,7 +537,8 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
       context_ = builder.Build();
     }
     auth_attempts_ = 0;
-    request_ = context_->CreateRequest(GURL(kCanary), net::DEFAULT_PRIORITY,
+    request_ = context_->CreateRequest(GURL(subscription_.empty() ? kCanary :
+        "https://connectivitycheck.platform.hicloud.com/generate_204"), net::DEFAULT_PRIORITY,
                                        this, kCanaryAnnotation,
                                        net::handles::kInvalidNetworkHandle);
     request_->SetLoadFlags(net::LOAD_DISABLE_CACHE | net::LOAD_DO_NOT_SAVE_COOKIES);
@@ -551,6 +578,13 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
   void OnReadCompleted(net::URLRequest*, int) override {}
   void Complete(bool ready, std::string error) {
     ready = ready && Running();
+    // 首次认证成功说明进程已读取配置。立即移除磁盘上的握手资料，
+    // 后续复核不需要文件；删除失败就停止核心并清理整个私有目录。
+    if (ready && !subscription_.empty() &&
+        !base::DeleteFile(directory_.GetPath().AppendASCII("config.json"))) {
+      ready = false;
+      error = "Cannot remove the private proxy configuration.";
+    }
     timeout_.Stop();
     retry_.Stop();
     request_.reset();
@@ -631,6 +665,7 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
   }
 
   AccessLocalCoreInput input_;
+  const std::string subscription_;
   std::shared_ptr<ShutdownHandle> shutdown_;
 #if BUILDFLAG(IS_WIN)
   base::win::ScopedHandle job_;
@@ -672,7 +707,10 @@ void AccessLocalCoreManager::ShutdownHandle::StopOnCoreThread() {
   }, shared_from_this()));
 }
 
-AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input) {
+AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input)
+    : AccessLocalCoreManager(std::move(input), {}) {}
+AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input,
+                                               std::string subscription) {
   base::Thread::Options options;
   options.message_pump_type = base::MessagePumpType::IO;
   thread_ = std::make_unique<base::Thread>("AccessLocalCore");
@@ -682,7 +720,7 @@ AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input) {
   std::erase_if(handles, [](const auto& handle) { return handle.expired(); });
   handles.emplace_back(shutdown_);
   worker_ = base::SequenceBound<Worker>(thread_->task_runner(), std::move(input),
-                                      shutdown_);
+                                      std::move(subscription), shutdown_);
 }
 AccessLocalCoreManager::~AccessLocalCoreManager() {
   worker_.Reset();

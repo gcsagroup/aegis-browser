@@ -16,6 +16,8 @@ namespace aegis {
 
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   // 账号标识和书签映射只属于本机 Profile，不参与 Chromium 的云偏好同步。
+  // 节点选择限定本 Profile，不同步到其他设备。
+  registry->RegisterDictionaryPref(link::kProxyChoices);
   registry->RegisterStringPref(link::kEmail, "");
   registry->RegisterStringPref(link::kDisplayName, "");
   registry->RegisterBooleanPref(link::kWelcomeSeen, false);

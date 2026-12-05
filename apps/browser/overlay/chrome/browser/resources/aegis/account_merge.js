@@ -1,5 +1,5 @@
-// 在已认证快照上按条目合并。每个账号、设备按相同的结构处理新建、更改和删除，冲突留给本人选择。
-/** JSON 对象的字段次序不表达资料变化，数组顺序表达书签或标签的位置。 */
+// 在已认证的账号快照间合并资料。访问记录按键去重，书签等可编辑资料的冲突交由本人选择。
+/** JSON 对象的字段次序不表达资料变化，数组顺序表达书签的位置。 */
 export function equalValue(a, b) {
   if (a === b) return true;
   if (
@@ -16,6 +16,24 @@ export function equalValue(a, b) {
     keys.every((key) => Object.hasOwn(b, key) && equalValue(a[key], b[key]))
   );
 }
+/** 网址和精确访问时间共同标识一次访问。标题由 Chromium 按网址更新，不代表用户修改。 */
+export function sameVisits(a, b) {
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key))
+  );
+}
+
+/** 新访问取并集；只有双方上次同步过的访问，才允许一端删除传到另一端。
+ * 相同访问沿用云端标题，避免不同设备的网页标题反复覆盖或触发冲突。 */
+export function mergeVisits(local, cloud, prior) {
+  const merged = { ...local, ...cloud };
+  for (const key of Object.keys(prior ?? {})) {
+    if (!Object.hasOwn(local, key) || !Object.hasOwn(cloud, key)) delete merged[key];
+  }
+  return merged;
+}
+
 /** 对同一主键的增删改执行三方合并；偏好只处理确实发生冲突的条目。 */
 export function mergeRows(local, cloud, prior, prefer, mergeExisting) {
   const result = Object.create(null);

@@ -17,6 +17,9 @@
 #include "chrome/browser/aegis/access/access_network_context_transport.h"
 #include "chrome/browser/aegis/access/access_service_coordinator.h"
 #include "chrome/browser/aegis/aegis_profile_support.h"
+#if BUILDFLAG(IS_WIN)
+#include "chrome/common/aegis/link_account.h"
+#endif
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/channel_info.h"
 #include "chrome/browser/aegis/aegis_prefs.h"
@@ -123,6 +126,14 @@ AccessSiteProxyBubbleController::AccessSiteProxyBubbleController(
     Profile* profile)
     : profile_(profile) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+#if BUILDFLAG(IS_WIN)
+  // 重启后先封闭已采用订阅的 Profile，等登录校验完成再恢复选中节点。
+  if (profile_->IsRegularProfile() && !profile_->IsOffTheRecord() &&
+      profile_->GetPrefs()->FindPreference(link::kProxyChoices) &&
+      !profile_->GetPrefs()->GetDict(link::kProxyChoices).empty()) {
+    subscription_.emplace();
+  }
+#endif
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   if ((profile_->IsRegularProfile() || profile_->IsPrimaryOTRProfile()) &&
       profile_->GetPrefs()->FindPreference(kAccessCoreLogLevel)) {
@@ -332,7 +343,7 @@ void AccessSiteProxyBubbleController::RequestFailedNavigationProxy(
 }
 base::RepeatingCallback<void(const GURL&, base::OnceCallback<void(bool)>)>
 AccessSiteProxyBubbleController::GetFailedNavigationRetryHandler() {
-  if (!ResolveAccessLocalCoreInput()) return {};
+  if (subscription_ ? subscription_->empty() : !ResolveAccessLocalCoreInput()) return {};
   return base::BindRepeating(
       &AccessSiteProxyBubbleController::RequestFailedNavigationProxy,
       weak_factory_.GetWeakPtr());
@@ -466,6 +477,10 @@ void AccessSiteProxyBubbleController::SetCoreLogLevel(std::string_view level) {
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 void AccessSiteProxyBubbleController::ReadConfiguredNodeId(
     base::OnceCallback<void(std::string)> done) {
+  if (subscription_) {
+    std::move(done).Run(subscription_name_);
+    return;
+  }
   auto input = ResolveAccessLocalCoreInput();
   if (!input) {
     std::move(done).Run(std::string());
@@ -539,12 +554,44 @@ void AccessSiteProxyBubbleController::ShareCoreLogs(
       }, picker_succeeded, std::move(done)));
 }
 #endif
+#if BUILDFLAG(IS_WIN)
+void AccessSiteProxyBubbleController::SetSubscription(std::string name,
+                                                      std::string outbound) {
+  subscription_name_ = std::move(name);
+  if (subscription_ == outbound) return;
+  subscription_ = std::move(outbound);
+  // 换号、撤销和轮换必须取消旧准备与验证回调。已发布的网站仍要求代理，
+  // 新核心准备成功前网络层拒绝连接，不把请求改为直连。
+  weak_factory_.InvalidateWeakPtrs();
+  verifying_host_.reset();
+  publication_in_flight_ = false;
+  if (queued_retry_) std::move(queued_retry_).Run(false);
+  OnLocalCoreStopped(core_registration_);
+  core_registration_.clear();
+  core_owner_.reset();
+  local_core_ready_ = false;
+  local_core_.reset();
+  FinishNavigationPreparation(false);
+  ++state_revision_;
+}
+#endif
+
 void AccessSiteProxyBubbleController::CreateLocalCore() {
   if (local_core_) return;
-  auto input = ResolveAccessLocalCoreInput();
-  if (!input) return;
-  input->log_store = core_logs_;
-  local_core_ = std::make_unique<AccessLocalCoreManager>(*input);
+#if BUILDFLAG(IS_WIN)
+  if (subscription_) {
+    if (subscription_->empty()) return;
+    // 订阅连接不捕获核心日志，以免握手凭据进入诊断导出。
+    local_core_ = std::make_unique<AccessLocalCoreManager>(
+        AccessLocalCoreInput{}, *subscription_);
+  }
+#endif
+  if (!local_core_) {
+    auto input = ResolveAccessLocalCoreInput();
+    if (!input) return;
+    input->log_store = core_logs_;
+    local_core_ = std::make_unique<AccessLocalCoreManager>(*input);
+  }
   local_core_->SetStoppedCallback(base::BindRepeating(
       &AccessSiteProxyBubbleController::OnLocalCoreStopped,
       weak_factory_.GetWeakPtr()));

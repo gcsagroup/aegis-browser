@@ -573,3 +573,5 @@
 0573-welcome-layout-and-connection-retry.patch
 0574-merge-bookmarks-on-first-signin.patch
 0575-stable-account-sync-feedback.patch
+0576-sync-history-without-open-tabs.patch
+0577-use-account-subscription-for-site-proxy.patch

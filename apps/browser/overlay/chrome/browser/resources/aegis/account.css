@@ -32,6 +32,30 @@ main {
   width: min(820px, 100%);
   text-align: center;
 }
+/* 与账号卡片共用主题色，窄窗中输入框和操作可换行。 */
+#proxies {
+  margin: 18px auto;
+  padding: 20px;
+  text-align: start;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+#proxyLabel { font-weight: 650; }
+#proxies p { margin-top: 6px; font-size: 0.9rem; overflow-wrap: anywhere; }
+#proxyState:empty { display: none; }
+#proxies div { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+#proxies :is(input, select) {
+  flex: 1 1 180px;
+  min-width: 0;
+  font: inherit;
+  color: inherit;
+  background: var(--paper);
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+#proxies button { min-width: 118px; }
 .brand {
   object-fit: contain;
   vertical-align: middle;
@@ -354,11 +378,6 @@ main:has(#sync:not([hidden])) {
   color: var(--action);
   padding: 6px 2px;
 }
-#historyHint {
-  display: block;
-  color: light-dark(#48616d, #b6cbd3);
-  font-size: 12px;
-}
 #localData {
   width: min(90vw, 420px);
   padding: 24px;
@@ -524,17 +543,4 @@ main:has(#sync:not([hidden])) {
       transform: rotate(-1turn);
     }
   }
-}
-#showTabs {
-  color: var(--action);
-  background: transparent;
-  padding-inline: 0;
-}
-#showTabs:hover {
-  text-decoration: underline;
-}
-#tabList {
-  overflow-wrap: anywhere;
-  padding-inline-start: 20px;
-  line-height: 1.8;
 }

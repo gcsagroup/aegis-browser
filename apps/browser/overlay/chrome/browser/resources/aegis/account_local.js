@@ -9,9 +9,8 @@ function walk(nodes, visit) {
   }
 }
 
-// 首次读取时保守地把已有资料留在本机。历史需要用户单独开启，字号和主题按整体处理。
+// 需确认的类别按条目标识隔离。历史传入访问记录映射，字号和主题按整体处理。
 export async function existingIDs(kind, local, defaults) {
-  if (kind === "history_tabs") return [];
   if (kind === "bookmark_tree") {
     const ids = [];
     for (const root of roots) walk(local[root], (node) => ids.push(node.id));
