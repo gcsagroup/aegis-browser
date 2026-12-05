@@ -218,7 +218,7 @@ def package_manual_delivery(delivery, compile_package, *, alpha_inputs=None):
         digest = None
     run('node', ROOT/'scripts/ci/ios-release-preflight.mjs', '--sha', delivery.source['sha'])
     owner = delivery.reserve(digest, durable.jobs, lambda ignored: check_new_upload_runs(ignored, delivery=delivery),
-                             not delivery.original_run or recovery.recent_apple_absence(beta_apple()),
+                             beta_apple() if delivery.original_run else None,
                              signing_sha256=current_signing_identity(),
                              archive_settings_sha256=recovery.archive_settings_digest(delivery.profile, os.environ))
     pending = delivery.pending(owner)
@@ -278,6 +278,16 @@ def manual_package_receipt(delivery, owner, package, *, verify_binary=False):
     if verify_binary:
         scripts = Path(__file__).parent
         identity_args = (package / ipa, delivery.version, delivery.build)
+        firebase = alpha.load('ios_delivery_firebase', ROOT / 'apps/ios/scripts/firebase_config.py')
+        info, registration = firebase.ipa_registration(package / ipa, delivery.profile)
+        url = info.get('AegisGeoSitePolicyURL', '')
+        key = info.get('AegisGeoSitePolicyPublicKey', '')
+        if url == '$(AEGIS_GEOSITE_POLICY_URL)':
+            url = ''
+        if key == '$(AEGIS_GEOSITE_POLICY_PUBLIC_KEY)':
+            key = ''
+        if recovery.bundle_settings_digest(url, key, registration) != owner['archive_settings_sha256']:
+            raise ValueError('IPA archive settings differ from the original allocation')
         audience_args = []
         if private_alpha:
             inputs, _ = alpha.checked_inputs(package.parent / 'inputs')
@@ -854,6 +864,8 @@ def check_new_upload_runs(manual_delivery_owners=(), *, delivery=None):
     if int(os.environ['GITHUB_RUN_ATTEMPT']) != 1:
         raise ValueError('New-package upload cannot be rerun; reconcile the original run')
     version, build = os.environ['RELEASE_VERSION'], os.environ['RELEASE_BUILD']
+    source_sha = delivery.source['sha'] if delivery else os.environ.get('GITHUB_SHA')
+    operation_title = recovery.RECOVERY if delivery and delivery.original_run else recovery.PRIMARY
     for workflow in ['ios-delivery.yml', 'ios-delivery-full.yml']:
         for page in range(1, 21):
             rows = api(f'actions/workflows/{workflow}/runs?per_page=100&page={page}')['workflow_runs']
@@ -879,12 +891,12 @@ def check_new_upload_runs(manual_delivery_owners=(), *, delivery=None):
                     matches = False
                 if not matches:
                     continue
-                if (delivery and operation == recovery.RECOVERY and workflow == 'ios-delivery.yml'
-                        and row.get('head_branch') == 'main' and row.get('head_sha') == delivery.source['sha']):
-                    if row.get('status') == 'completed':
+                if (source_sha and operation == recovery.RECOVERY and workflow == 'ios-delivery.yml'
+                        and row.get('head_branch') == 'main' and row.get('head_sha') == source_sha):
+                    if delivery and row.get('status') == 'completed':
                         delivery.prior_recovery_stopped(row['id'], durable.jobs)
                         continue
-                    if recovery_queued_behind_writer(row, delivery):
+                    if recovery_queued_behind_writer(row, current, source_sha, f'iOS Delivery {operation_title} {version}({build})'):
                         continue
                 if not unstarted_store_run(row):
                     raise ValueError('Earlier upload for this version/build may have executed; reconcile it before rebuilding')
@@ -894,14 +906,19 @@ def check_new_upload_runs(manual_delivery_owners=(), *, delivery=None):
             raise ValueError('Cannot prove complete new-package upload inventory')
 
 
-def recovery_queued_behind_writer(row, delivery):
+def recovery_queued_behind_writer(row, current, source_sha, writer_title):
     if (row.get('status') not in {'queued', 'pending'} or row.get('run_attempt') != 1
             or row.get('event') != 'workflow_dispatch'
             or row.get('path') != '.github/workflows/ios-delivery.yml'
             or any(row.get(field, {}).get('id') != durable.REPOSITORY_ID for field in ('head_repository', 'repository'))):
         return False
-    operation = recovery.RECOVERY if delivery.original_run else recovery.PRIMARY
-    writer = delivery.workflow(delivery.run_id, operation, 'in_progress')
+    writer = api(f'actions/runs/{current}')
+    if (writer.get('id') != current or writer.get('head_sha') != source_sha or writer.get('display_title') != writer_title
+            or writer.get('run_attempt') != 1 or writer.get('status') != 'in_progress'
+            or writer.get('head_branch') != 'main' or writer.get('event') != 'workflow_dispatch'
+            or writer.get('path') not in recovery.WORKFLOWS
+            or any(writer.get(field, {}).get('id') != durable.REPOSITORY_ID for field in ('head_repository', 'repository'))):
+        return False
     if writer['path'] == row['path']:
         older, newer = writer.get('run_number'), row.get('run_number')
         return type(older) is int and type(newer) is int and older < newer

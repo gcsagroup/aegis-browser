@@ -51,10 +51,11 @@ test('private Alpha hands off to the protected store without publishing artifact
     assert.equal(jobs[name].steps[0].if, "${{ env.RELEASE_RECOVERABLE == 'true' }}", name);
   }
   const runnerGuard = job.steps[0].run;
-  const checkRunner = name => spawnSync('bash', ['-c', runnerGuard],
-    {env: {...process.env, RUNNER_NAME: name, RELEASE_SIGNING_RUNNER_NAME: 'fixture-mac'}});
+  const checkRunner = (name, attempt = '1') => spawnSync('bash', ['-c', runnerGuard],
+    {env: {...process.env, GITHUB_RUN_ATTEMPT: attempt, RUNNER_NAME: name, RELEASE_SIGNING_RUNNER_NAME: 'fixture-mac'}});
   assert.equal(checkRunner('fixture-mac').status, 0);
   assert.equal(checkRunner('Fixture-Mac').status, 1);
+  assert.equal(checkRunner('fixture-mac', '2').status, 1);
   const runnerAdmission = jobs.admission.steps.find(step => step.name === 'Require a dedicated runner for private Alpha');
   assert(runnerAdmission.if.includes("steps.plan.outputs.private_alpha == 'true'"));
   const sharedAdmission = jobs.admission.steps.find(step => step.id === 'shared-runner');

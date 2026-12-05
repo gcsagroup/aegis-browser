@@ -1,4 +1,5 @@
 """Create-only recovery for protected, manually signed iOS TestFlight delivery."""
+import base64
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -59,8 +60,13 @@ def signing_identity_digest(team, certificate, profiles):
 
 def archive_settings_digest(profile, environment):
     tier = 'PROD' if profile == 'release' else 'DEV'
-    keys = ('AEGIS_GEOSITE_POLICY_URL', 'AEGIS_GEOSITE_POLICY_PUBLIC_KEY', f'AEGIS_IOS_FIREBASE_{tier}_PLIST_BASE64')
-    return hashlib.sha256(canonical([environment.get(key, '') for key in keys]).encode()).hexdigest()
+    raw = base64.b64decode(environment.get(f'AEGIS_IOS_FIREBASE_{tier}_PLIST_BASE64', ''), validate=True)
+    return bundle_settings_digest(environment.get('AEGIS_GEOSITE_POLICY_URL', ''),
+                                  environment.get('AEGIS_GEOSITE_POLICY_PUBLIC_KEY', ''), raw)
+
+
+def bundle_settings_digest(url, key, firebase_registration):
+    return hashlib.sha256(canonical([url, key, hashlib.sha256(firebase_registration).hexdigest()]).encode()).hexdigest()
 
 
 def never_uploaded(jobs, store, *, sealed=False):
@@ -108,7 +114,7 @@ class Delivery:
         self.profile, self.kind = profile, kind
         self.audience = 'INTERNAL_ONLY' if profile == 'alpha' else 'APP_STORE_ELIGIBLE'
 
-    def host(self, initialize=False):
+    def host_digest(self, initialize=False):
         marker = self.root / 'host-id'
         if self.root.resolve() != self.root:
             raise ValueError('iOS delivery storage path is aliased')
@@ -127,7 +133,7 @@ class Delivery:
         value = private(marker, file=True).read_text()
         if not re.fullmatch('[a-f0-9]{64}', value):
             raise ValueError('Invalid signing host identity')
-        return value
+        return hashlib.sha256(bytes.fromhex(value)).hexdigest()
 
     def validate(self, record):
         expected = dict(schema=SCHEMA, profile=self.profile, kind=self.kind, version=self.version, build=self.build,
@@ -141,7 +147,7 @@ class Delivery:
                 or not re.fullmatch('[a-f0-9]{64}', record.get('archive_settings_sha256', ''))
                 or (record.get('input_sha256') is not None if self.kind == 'standard' else
                     not re.fullmatch('[a-f0-9]{64}', record.get('input_sha256', '')))
-                or record.get('runner') != self.runner or record.get('host') != self.host()):
+                or record.get('runner') != self.runner or record.get('host_sha256') != self.host_digest()):
             raise ValueError('Requires an enrolled manual iOS delivery with the exact source and original signing Mac')
         return record
 
@@ -253,7 +259,12 @@ class Delivery:
         for number in range(2, attempt + 1):
             attempt_run = self.workflow(run_id, operation, 'completed', attempt=number, prior_recovery=prior_recovery)
             attempt_jobs = self.job_inventory(run_id, read_jobs, terminal=True, attempt=number, allow_empty=True)
-            if not stopped_in_admission(attempt_run, attempt_jobs):
+            executed = [job for job in attempt_jobs if job['conclusion'] != 'skipped']
+            store = STORES[self.kind]
+            store_stopped = (len(executed) == 1 and job_name(executed[0]) == store
+                             and executed[0]['conclusion'] in {'failure', 'cancelled'}
+                             and never_uploaded(attempt_jobs, store))
+            if not stopped_in_admission(attempt_run, attempt_jobs) and not store_stopped:
                 raise ValueError('A later attempt of the original run was not rejected before delivery jobs')
         if attempt > 1:
             final = self.store.api.request(path)
@@ -272,7 +283,7 @@ class Delivery:
                 or (producer and owner['run_id'] != self.run_id)):
             raise ValueError('iOS archive ownership or upload state changed; reconcile before writing')
 
-    def reserve(self, input_digest, read_jobs, check_prior, apple_absent, *, signing_sha256, archive_settings_sha256):
+    def reserve(self, input_digest, read_jobs, check_prior, apple_inventory, *, signing_sha256, archive_settings_sha256):
         recovering = self.original_run is not None
         if (input_digest is not None if self.kind == 'standard' else
                 not re.fullmatch('[a-f0-9]{64}', input_digest or '')):
@@ -283,11 +294,11 @@ class Delivery:
         value = dict(schema=SCHEMA, version=self.version, build=self.build, profile=self.profile, kind=self.kind,
                      audience=self.audience, source=self.source, input_sha256=input_digest, signing_sha256=signing_sha256,
                      archive_settings_sha256=archive_settings_sha256,
-                     run_id=self.run_id, attempt='1', runner=self.runner, host=self.host(initialize=not recovering),
+                     run_id=self.run_id, attempt='1', runner=self.runner, host_sha256=self.host_digest(initialize=not recovering),
                      archive_utc=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
         if recovering:
             original, owner = self.owners()
-            if self.recovery_route(original, owner, read_jobs, apple_absent) != 'rebuild':
+            if not apple_inventory or self.recovery_route(original, owner, read_jobs, recent_apple_absence(apple_inventory)) != 'rebuild':
                 raise ValueError('iOS delivery recovery no longer qualifies for a new archive')
             if input_digest != original['input_sha256']:
                 raise ValueError('Approved node catalogue changed; use a new build')
@@ -297,7 +308,11 @@ class Delivery:
                 raise ValueError('Approved archive settings changed; use a new build')
             check_prior((original['run_id'],))
             value['original_run'] = original['run_id']
-            self.store.create('archive-recovery', self.key, value)
+            def require_fresh_absence():
+                if not recent_apple_absence(apple_inventory):
+                    raise ValueError('iOS delivery recovery requires fresh Apple build and upload absence')
+
+            self.store.create('archive-recovery', self.key, value, before_ref=require_fresh_absence)
             self.assert_current(value, recovering=True, producer=True)
             if self.sealed(original) is not None or exists(self.attempt(original)) or self.has_export_evidence(original):
                 raise ValueError('The original package appeared while recovery was claiming the build')
@@ -368,6 +383,8 @@ def reconcile(value, sealed, intent, result, audience):
     if value['buildId'] is None:
         if value['uploads'] and all(row['state'] == 'FAILED' for row in value['uploads']):
             return dict(receipt, state='apple_failed_use_new_build')
+        if value['uploads'] and all(row['state'] in {'AWAITING_UPLOAD', 'FAILED'} for row in value['uploads']):
+            return dict(receipt, state='apple_reservation_unverified')
         return dict(receipt, state='apple_upload_in_progress')
     matches = [] if sealed is None else [
         row for row in value['uploads'] if row['buildId'] == value['buildId']

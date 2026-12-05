@@ -358,6 +358,10 @@ jobs:
         name: Require the admitted signing runner
         if: ${{ env.RELEASE_RECOVERABLE == 'true' }}
         run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo '::error::Use Recover delivery in a new run instead of rerunning a manual delivery job' >&2
+            exit 1
+          fi
           if [[ -z "$RUNNER_NAME" || "$RUNNER_NAME" != "$RELEASE_SIGNING_RUNNER_NAME" ]]; then
             echo '::error::Job landed on a different runner than the admitted signing Mac' >&2
             exit 1
