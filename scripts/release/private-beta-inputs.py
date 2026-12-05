@@ -246,7 +246,7 @@ def require_shared_presets(raw):
 def require_approved_catalogue(raw, internal):
     digest = hashlib.sha256(raw).hexdigest() if internal else require_shared_presets(raw)
     pins = json.loads(os.environ.get('AEGIS_IOS_BETA_APPROVED_CATALOGUES', '{}'), object_pairs_hook=unique_object)
-    audience = 'internal' if internal else 'external'
+    audience = 'internal' if internal else 'external_presets'
     if not isinstance(pins, dict) or pins.get(audience) != digest:
         raise ValueError('This Beta catalogue has not been authenticated and approved by the operator')
 

@@ -102,7 +102,7 @@ class PrivateAlphaInputsTests(unittest.TestCase):
              patch.object(beta, 'SHARED_PRESETS_PIN', pin):
             with self.assertRaisesRegex(ValueError, 'approved by the operator'):
                 beta.stage_sealed(beta_stage, internal=False)
-            with patch.dict(os.environ, {'AEGIS_IOS_BETA_APPROVED_CATALOGUES': json.dumps({'external': digest})}):
+            with patch.dict(os.environ, {'AEGIS_IOS_BETA_APPROVED_CATALOGUES': json.dumps({'external_presets': digest})}):
                 with self.assertRaisesRegex(ValueError, 'approved Alpha digest'):
                     alpha.stage(dict(env, AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256=''))
                 with self.assertRaisesRegex(ValueError, 'cannot include subscription inputs'):

@@ -215,8 +215,10 @@ owner-only private-access directory on each applicable signing runner. An
 independent reseal changes the digest and is rejected.
 
 The release operator approves that digest separately for Alpha
-(`AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256`) and external Beta (the `external` key
-in `AEGIS_IOS_BETA_APPROVED_CATALOGUES`). Choose `private_alpha: presets` or
+(`AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256`) and external Beta (the `external_presets`
+key in `AEGIS_IOS_BETA_APPROVED_CATALOGUES`). The separate key lets the new
+approval be staged while older workflows still use `external`.
+Choose `private_alpha: presets` or
 `private_beta: external` for the corresponding audience. Both the signing and
 upload jobs require a match to the reviewed digest and the audience's approval.
 The approved input file and its connection parameters stay outside the repository.

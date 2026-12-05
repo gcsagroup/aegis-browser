@@ -97,10 +97,11 @@ class PrivateBetaTests(unittest.TestCase):
             pin.write_text(digest + '\n')
             with patch.object(beta, 'private_input_root', return_value=root), \
                  patch.object(beta, 'SHARED_PRESETS_PIN', pin):
-                with self.approval(box, audience='internal'), self.assertRaises(ValueError):
-                    beta.stage_sealed(stage, False)
-                self.assertFalse((stage / 'nodes.sealed').exists())
-                with self.approval(box, audience='external'):
+                for audience in ('internal', 'external'):
+                    with self.approval(box, audience), self.assertRaisesRegex(ValueError, 'approved by the operator'):
+                        beta.stage_sealed(stage, False)
+                    self.assertFalse((stage / 'nodes.sealed').exists())
+                with self.approval(box, audience='external_presets'):
                     beta.stage_sealed(stage, False)
                     beta.verify_sealed(ipa, stage, False)
                     with self.assertRaises(ValueError):
@@ -111,7 +112,7 @@ class PrivateBetaTests(unittest.TestCase):
                 legacy_box = beta.external_beta_nodes.HEADER + bytes(90)
                 inputs.write_bytes(legacy_box)
                 pin.write_text(hashlib.sha256(legacy_box).hexdigest())
-                with self.approval(legacy_box, audience='external'), self.assertRaisesRegex(ValueError, 'test catalogue format'):
+                with self.approval(legacy_box, audience='external_presets'), self.assertRaisesRegex(ValueError, 'test catalogue format'):
                     beta.stage_sealed(stage, False)
 
     def test_ready_catalogue_uses_internal_pinned_handoff_without_live_quota(self):
