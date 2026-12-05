@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""递增桌面产品版本，同时生成 Chromium 可重放的补丁。"""
+"""递增桌面或统一发行的产品版本，同时生成 Chromium 可重放的补丁。"""
 import argparse
 import os
 from pathlib import Path
@@ -48,7 +48,33 @@ def replace_once(source, old, new):
     return source.replace(old, new)
 
 
-def advance(browser, requested=None):
+def version_patch(series, platform, before, after, new):
+    build = int(new.rsplit(".", 1)[1])
+    listed = series.read_text()
+    numbers = re.findall(r"^(\d+)-[^/\n]+\.patch$", listed, re.MULTILINE)
+    if not numbers or not listed.endswith("\n"):
+        raise ValueError("产品补丁序列无效")
+    name = f"{max(map(int, numbers)) + 1:04d}-bump-{platform}-build-{build}.patch"
+    patch = series.parent / name
+    if patch.exists():
+        raise ValueError(f"目标补丁已存在：{name}")
+
+    with tempfile.TemporaryDirectory(prefix="aegis-product-version-") as tmp:
+        root = Path(tmp)
+        git(root, "init", "-q")
+        path = root / HEADER
+        path.parent.mkdir(parents=True)
+        path.write_text(before)
+        git(root, "add", str(HEADER))
+        git(root, "commit", "-qm", "记录当前产品版本")
+        path.write_text(after)
+        git(root, "commit", "-qam", f"build(browser)：升级到 {label(new)}")
+        mail = git(root, "format-patch", "-1", "--stdout", "--full-index", "--no-signature")
+    return {series: (listed.encode(), (listed + name + "\n").encode()), patch: (None, mail)}
+
+
+def advance(browser, requested=None, *, include_android=False):
+    browser = Path(browser).resolve(strict=True)
     repo = browser.parent.parent
     git_dir = Path(os.fsdecode(git(repo, "rev-parse", "--absolute-git-dir").strip()))
     with (git_dir / "aegis-product-version.lock").open("a") as lock:
@@ -65,55 +91,63 @@ def advance(browser, requested=None):
         if len(found) != 1 or not VERSION.fullmatch(found[0]):
             raise ValueError("无法读取唯一的四段产品版本")
         old = found[0]
-        new = requested or f"{old.rsplit('.', 1)[0]}.{int(old.rsplit('.', 1)[1]) + 1}"
+        source = tuple(map(int, old.split(".")))
+        latest = source
+        highest_build = source[-1]
+        if include_android:
+            from ci.candidate import contract, read_candidate_pin
+            _, patches = read_candidate_pin("android", browser, require_override=True)
+            android_before = contract.android_version_header(browser, patches)
+            android_version, android_number, android_label, old_code = contract.android_install_version(
+                browser, android_before)
+            android_parts = tuple(map(int, android_version.split(".")))
+            latest = max(source, android_parts)
+            highest_build = max(highest_build, android_number)
+        new = requested or ".".join(map(str, (*latest[:3], highest_build + 1)))
         if not VERSION.fullmatch(new):
             raise ValueError("产品版本必须是无前导零的四段数字")
-        source = tuple(map(int, old.split(".")))
         target = tuple(map(int, new.split(".")))
         if max(target) > 4294967295 or target <= source or target[-1] <= source[-1]:
             raise ValueError("产品版本和构建号均须递增，且每段须在 uint32 范围内")
         after = replace_once(before, f'"{old}"', f'"{new}"')
         after = replace_once(after, f'"{label(old)}"', f'"{label(new)}"')
         package = browser / "scripts/package.sh"
-        package_after = replace_once(package.read_text(), f'${{AEGIS_PACKAGE_VERSION:-{old}}}',
+        package_before = package.read_text()
+        package_after = replace_once(package_before, f'${{AEGIS_PACKAGE_VERSION:-{old}}}',
                                      f'${{AEGIS_PACKAGE_VERSION:-{new}}}')
-        series = browser / "patches/series"
-        listed = series.read_text()
-        numbers = re.findall(r"^(\d+)-[^/\n]+\.patch$", listed, re.MULTILINE)
-        if not numbers or not listed.endswith("\n"):
-            raise ValueError("桌面补丁序列无效")
-        name = f"{max(map(int, numbers)) + 1:04d}-bump-desktop-build-{target[-1]}.patch"
-        patch = series.parent / name
-        if patch.exists():
-            raise ValueError(f"目标补丁已存在：{name}")
-
-        with tempfile.TemporaryDirectory(prefix="aegis-product-version-") as tmp:
-            root = Path(tmp)
-            git(root, "init", "-q")
-            path = root / HEADER
-            path.parent.mkdir(parents=True)
-            path.write_text(before)
-            git(root, "add", str(HEADER))
-            git(root, "commit", "-qm", "记录当前产品版本")
-            path.write_text(after)
-            git(root, "commit", "-qam", f"build(browser)：升级到 {label(new)}")
-            mail = git(root, "format-patch", "-1", "--stdout", "--full-index", "--no-signature")
+        updated = {header: (before.encode(), after.encode()),
+                   package: (package_before.encode(), package_after.encode())}
+        updated.update(version_patch(browser / "patches/series", "desktop", before, after, new))
+        if include_android:
+            if target <= android_parts or not android_number < target[-1] < 10000:
+                raise ValueError("Android 的产品版本和四位构建号必须递增")
+            new_code = old_code - android_number + target[-1]
+            if new_code > 2100000000:
+                raise ValueError("Android versionCode 超出发行范围")
+            android_after = replace_once(android_before, f'"{android_version}"', f'"{new}"')
+            android_after = replace_once(android_after, f'"{android_label}"', f'"{label(new)}"')
+            updated.update(version_patch(patches / "series", "android", android_before, android_after, new))
+            args_file = browser / "args/aegis-android.gn"
+            args_before = args_file.read_text()
+            args = replace_once(args_before, f'android_override_version_name = "{android_label}"',
+                                f'android_override_version_name = "{label(new)}"')
+            args_after = replace_once(args, f'android_override_version_code = "{old_code}"',
+                                      f'android_override_version_code = "{new_code}"')
+            updated[args_file] = (args_before.encode(), args_after.encode())
 
         # 在临时索引中先生成一份产品仓差异，让 git apply 一起验证并落盘。
         with tempfile.TemporaryDirectory(prefix="aegis-product-changes-") as tmp:
             root = Path(tmp)
             git(root, "init", "-q")
-            updated = {header: after.encode(), package: package_after.encode(),
-                       series: (listed + name + "\n").encode(), patch: mail}
-            for original in updated:
+            for original, (preimage, _) in updated.items():
                 dest = root / original.relative_to(repo)
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                if original.exists():
-                    dest.write_bytes(original.read_bytes())
+                if preimage is not None:
+                    dest.write_bytes(preimage)
                     dest.chmod(original.stat().st_mode & 0o777)
             git(root, "add", ".")
             git(root, "commit", "-qm", "记录原始构建输入")
-            for original, content in updated.items():
+            for original, (_, content) in updated.items():
                 (root / original.relative_to(repo)).write_bytes(content)
             git(root, "add", ".")
             delta = git(root, "diff", "--cached", "--binary", "--full-index")
@@ -124,8 +158,9 @@ def advance(browser, requested=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--product-version", help="显式四段版本，默认只增加构建号")
+    parser.add_argument("--include-android", action="store_true", help="一并递增 Android 安装版本及独立补丁")
     opts = parser.parse_args()
     try:
-        print(advance(Path(__file__).resolve().parents[1], opts.product_version))
+        print(advance(Path(__file__).resolve().parents[1], opts.product_version, include_android=opts.include_android))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"产品版本未更新：{error}\n")

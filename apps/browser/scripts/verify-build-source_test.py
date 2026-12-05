@@ -13,6 +13,17 @@ spec.loader.exec_module(check)
 
 
 class SourceTests(unittest.TestCase):
+    def test_apk_manifest_rejects_other_package_version_or_architecture(self):
+        inputs = {'versionName': 'Ver 7.5 (346)', 'versionCode': 2007000346}
+        valid = ("package: name='com.gcsa.aegis' versionCode='2007000346' versionName='Ver 7.5 (346)'\n"
+                 "native-code: 'arm64-v8a'\n")
+        self.assertEqual(check.android_apk_metadata(valid, inputs)['applicationId'], 'com.gcsa.aegis')
+        for before, after in [('com.gcsa.aegis', 'com.example.other'), ('2007000346', '2007000345'),
+                              ('(346)', '(345)'), ("'arm64-v8a'", "'x86_64'"),
+                              ("'arm64-v8a'", "'arm64-v8a' 'x86_64'"), ('native-code:', 'unused:')]:
+            with self.subTest(after=after), self.assertRaises(ValueError):
+                check.android_apk_metadata(valid.replace(before, after), inputs)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

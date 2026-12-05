@@ -20,6 +20,10 @@ GitHub 没有正式 Release 时显示“暂无可用的正式版更新。”；�
 
 产品版本使用四段数字，例如 `1.1.0.4`，对应 tag `v1.1.0.4`。第三段为修订号，第四段为递增构建号；界面显示 `Ver 1.1 (004)`。产品版本不能用 Chromium 的内核版本代替。
 
+准备三平台同一发行候选时，在隔离产品工作树运行 `python3 apps/browser/scripts/bump-mac-product.py --include-android --product-version <四段产品版本>`。先核对已用构建号。该命令同时更新桌面和 Android 的活动补丁、桌面打包版本、Android 版本名及递增的 `versionCode`。单独维护桌面候选时可省略 `--include-android`。
+
+Android 侧载包按 `ci-pins/android.json` 中的内核版本和 Android 补丁中的产品版本命名。打包时使用 `aapt2` 回读 APK 的包名、安装版本和 ARM64 架构，并记录具名包和侧载副本的摘要。正式验收还须验证原签名，并在既有安装上完成升级回读。
+
 上传的资产必须严格匹配：
 
 | 平台 | 安装包示例 |
