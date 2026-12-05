@@ -374,12 +374,14 @@ function buildDriverEvidence(android) {
     android ? 'scripts/build-android.sh' : 'scripts/build-release.sh',
     'scripts/common.sh',
     'scripts/patch-lineage.mjs',
+    'scripts/ci/candidate.py',
+    'scripts/release-contract.py',
     'scripts/status.sh',
+    'scripts/verify-build-source.py',
     'scripts/write-build-identity.mjs',
   ];
   if (android) {
-    names.push('ci-pins/android.json', 'scripts/ci/candidate.py', 'scripts/package-android.sh',
-      'scripts/release-contract.py', 'scripts/verify-build-source.py');
+    names.push('ci-pins/android.json', 'scripts/package-android.sh');
   }
   return names.map((name) => ({name, ...fileEvidence(join(browserRoot, name))}));
 }
@@ -398,6 +400,18 @@ function normalizedGnArgs(gnPath, value) {
   return runWithInput(gnPath, ['format', '--stdin'], repoRoot, value);
 }
 
+function androidManifest(badging, pin) {
+  const records = badging.split(/\r?\n/u);
+  const packages = records.filter((line) => line.startsWith('package: '));
+  const native = records.filter((line) => line.startsWith('native-code:'));
+  assert(packages.length === 1 && native.length === 1 && native[0].trim() === "native-code: 'arm64-v8a'",
+    'APK 必须含有唯一包清单及 ARM64 原生库');
+  const fields = /^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'(?: |$)/u.exec(packages[0]);
+  assert(fields && fields[1] === 'com.gcsa.aegis' && fields[2] === String(pin.versionCode) &&
+    fields[3] === pin.versionName, 'APK 内的包名、版本名称或 versionCode 与候选不一致');
+  return {applicationId: fields[1], versionName: fields[3], versionCode: pin.versionCode, abi: 'arm64-v8a'};
+}
+
 function collectSourceSnapshot(outDir) {
   const resolvedOutDir = realpathSync(outDir);
   const chromiumSrc = configuredChromiumSource();
@@ -408,12 +422,9 @@ function collectSourceSnapshot(outDir) {
   const identityTarget = process.env.AEGIS_IDENTITY_TARGET || 'desktop';
   assert(['desktop', 'android'].includes(identityTarget), 'unsupported identity target');
   const android = identityTarget === 'android';
-  const pin = android ? JSON.parse(run('python3',
-    [join(scriptDir, 'verify-build-source.py'), '--android-package-inputs', 'json'], repoRoot)) : {
-    chromiumBase: readFileSync(new URL('../CHROMIUM_COMMIT', import.meta.url), 'utf8').trim(),
-    chromiumVersion: readFileSync(new URL('../CHROMIUM_VERSION', import.meta.url), 'utf8').trim(),
-    patchDirectory: 'patches',
-  };
+  const pinArgs = android ? ['--android-package-inputs', 'json'] : ['--desktop-identity-inputs'];
+  const pin = JSON.parse(run(process.platform === 'win32' ? 'python' : 'python3',
+    [join(scriptDir, 'verify-build-source.py'), ...pinArgs], repoRoot));
   const {chromiumBase, chromiumVersion} = pin;
   const patches = join(browserRoot, pin.patchDirectory);
   assert(/^[0-9a-f]{40}$/u.test(chromiumBase), 'Chromium 基线提交无效');
@@ -1064,13 +1075,12 @@ function snapshotArtifacts(args) {
         'Android 具名包与侧载副本必须对应同一份 APK');
     }
     const manifests = new Map();
+    const pinnedAapt = join(configuredChromiumSource(), 'third_party/android_build_tools/aapt2/cipd/aapt2');
+    const aapt = existsSync(pinnedAapt) ? pinnedAapt : 'aapt2';
     for (const apk of apks) {
       const path = join(artifactRoot, apk.relativePath);
       if (!manifests.has(apk.sha256)) {
-        const observed = JSON.parse(run('python3', [join(scriptDir, 'verify-build-source.py'),
-          '--inspect-android-apk', path], repoRoot));
-        assert(observed.versionName === android.versionName && observed.versionCode === android.versionCode,
-          'Android 打包期间安装版本发生变化');
+        const observed = androidManifest(run(aapt, ['dump', 'badging', path], repoRoot), android);
         manifests.set(apk.sha256, observed);
       }
       assert(sha256File(path) === apk.sha256, 'APK 在安装清单校验期间发生变化');
@@ -1140,6 +1150,19 @@ function runSelfTest() {
     }
   };
   try {
+    record('APK 安装包名、版本名称、versionCode 和单一 ARM64 架构均须匹配', () => {
+      const pin = {versionName: 'Ver 7.5 (346)', versionCode: 2007000346};
+      const valid = "package: name='com.gcsa.aegis' versionCode='2007000346' versionName='Ver 7.5 (346)'\n" +
+        "native-code: 'arm64-v8a'";
+      assert(androidManifest(valid, pin).versionCode === pin.versionCode, '有效安装版本必须通过');
+      for (const [from, to] of [['com.gcsa.aegis', 'com.example.other'], ['2007000346', '2007000345'],
+        ['(346)', '(345)'], ["'arm64-v8a'", "'x86_64'"], ["'arm64-v8a'", "'arm64-v8a' 'x86_64'"],
+        ['native-code:', 'unused:']]) {
+        let rejected = false;
+        try { androidManifest(valid.replace(from, to), pin); } catch (error) { rejected = error instanceof IdentityError; }
+        assert(rejected, 'APK 安装元数据不匹配时必须拒绝');
+      }
+    });
     record('链接器入口名保留，真实二进制变化可被检测', () => {
       const directory = join(root, 'linker');
       mkdirSync(join(directory, 'bin'), {recursive: true});

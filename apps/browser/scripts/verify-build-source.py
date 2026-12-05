@@ -1,13 +1,9 @@
 """构建前按平台只读核对完整 Chromium/V8 补丁树，禁止覆盖旧工作区。"""
 import argparse
 import json
-import os
 from pathlib import Path
 import re
-import shutil
-import subprocess  # nosec B404 - 只调用 Android SDK 的只读工具。
 import sys
-import tempfile
 
 from ci.candidate import BROWSER, contract, git, read_candidate_pin, verify_tree
 
@@ -23,42 +19,6 @@ def android_package_inputs(browser=BROWSER):
     return {'chromiumVersion': pin['version'], 'chromiumBase': pin['commit'],
             'patchDirectory': patches.relative_to(browser.resolve()).as_posix(),
             'productVersion': version, 'versionName': label, 'versionCode': code}
-
-
-def inspect_android_apk(apk):
-    """从暂存的实际 APK 读取安装清单及 ABI，不修改设备或签名。"""
-    search = os.get_exec_path()
-    source = os.environ.get('CHROMIUM_SRC')
-    root = os.environ.get('CHROMIUM_ROOT')
-    if source or root:
-        checkout = Path(source) if source else Path(root) / 'src'
-        search.insert(0, str(checkout / 'third_party/android_build_tools/aapt2/cipd'))
-    tool = shutil.which('aapt2', path=os.pathsep.join(search))
-    if not tool:
-        raise ValueError('找不到 Android SDK 的 aapt2')
-    # 只把固定文件名交给 SDK。跨卷读取时在私有目录复制，正常打包在同卷用硬链接。
-    with tempfile.TemporaryDirectory(prefix='aegis-apk-manifest-') as temporary:
-        local = Path(temporary) / 'candidate.apk'
-        try:
-            os.link(apk.resolve(strict=True), local)
-        except OSError:
-            shutil.copyfile(apk, local)
-        badging = subprocess.check_output([str(Path(tool).resolve(strict=True)), 'dump', 'badging',  # nosec B603
-                                           'candidate.apk'], cwd=temporary, text=True, timeout=60, shell=False)
-    return android_apk_metadata(badging, android_package_inputs())
-
-
-def android_apk_metadata(badging, inputs):
-    packages = re.findall(r'^package: (.+)$', badging, re.M)
-    native = re.findall(r"^native-code:\s*(.+)$", badging, re.M)
-    if len(packages) != 1 or len(native) != 1 or native[0].strip() != "'arm64-v8a'":
-        raise ValueError('APK 必须含有唯一包清单及 ARM64 原生库')
-    fields = dict(re.findall(r"(\w+)='([^']*)'", packages[0]))
-    if (fields.get('name') != 'com.gcsa.aegis' or fields.get('versionName') != inputs['versionName']
-            or fields.get('versionCode') != str(inputs['versionCode'])):
-        raise ValueError('APK 内的包名、版本名称或 versionCode 与候选不一致')
-    return {'applicationId': fields['name'], 'versionName': fields['versionName'],
-            'versionCode': int(fields['versionCode']), 'abi': 'arm64-v8a'}
 
 
 def verify_source(source, browser=BROWSER, platform='desktop'):
@@ -107,7 +67,7 @@ if __name__ == '__main__':
     action.add_argument('--source', type=Path)
     action.add_argument('--android-package-inputs', choices=['json', 'versions'],
                         help='读取独立 Android 打包输入。versions 依次输出内核与产品版本')
-    action.add_argument('--inspect-android-apk', type=Path, help='核对 APK 内的实际安装元数据')
+    action.add_argument('--desktop-identity-inputs', action='store_true', help='读取桌面共享内核版本及补丁目录')
     parser.add_argument('--platform', choices=['desktop', 'android'], default='desktop')
     args = parser.parse_args()
     try:
@@ -117,8 +77,10 @@ if __name__ == '__main__':
                 print(inputs['chromiumVersion'], inputs['productVersion'])
             else:
                 print(json.dumps(inputs, ensure_ascii=False))
-        elif args.inspect_android_apk:
-            print(json.dumps(inspect_android_apk(args.inspect_android_apk), ensure_ascii=False))
+        elif args.desktop_identity_inputs:
+            print(json.dumps({'chromiumBase': (BROWSER / 'CHROMIUM_COMMIT').read_text().strip(),
+                              'chromiumVersion': (BROWSER / 'CHROMIUM_VERSION').read_text().strip(),
+                              'patchDirectory': 'patches'}))
         else:
             print(json.dumps(verify_source(args.source, platform=args.platform), ensure_ascii=False, indent=2))
     except Exception as error:
