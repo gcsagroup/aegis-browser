@@ -479,7 +479,24 @@ def recent_apple_absence(value):
     return True
 
 
-def reconcile(value, sealed, intent, result, audience):
+def upload_matches_sealed(row, build_id, sealed, ipa_md5):
+    if row.get('buildId') != build_id:
+        return False
+    ipa = sealed['ipa']
+    if 'name' in ipa and row.get('ipaFileName') is not None and row['ipaFileName'] != ipa['name']:
+        return False
+    if 'size' in ipa and row.get('ipaFileSize') is not None and row['ipaFileSize'] != ipa['size']:
+        return False
+    row_sha256 = row.get('ipaSha256')
+    row_md5 = row.get('ipaMd5')
+    if row_sha256 is not None and row_sha256 != ipa['sha256']:
+        return False
+    if row_md5 is not None and (ipa_md5 is None or row_md5 != ipa_md5):
+        return False
+    return row_sha256 == ipa['sha256'] or (ipa_md5 is not None and row_md5 == ipa_md5)
+
+
+def reconcile(value, sealed, intent, result, audience, *, ipa_md5=None):
     # The build relationship + byte checksum, not version/build or timing, proves linkage.
     receipt = dict(apple=value, delivery=sealed, uploadIntent=intent, uploadResult=result)
     if value.get('waitReadIncomplete') is True:
@@ -497,8 +514,7 @@ def reconcile(value, sealed, intent, result, audience):
             return dict(receipt, state='apple_reservation_unverified')
         return dict(receipt, state='apple_upload_in_progress')
     matches = [] if sealed is None else [
-        row for row in value['uploads'] if row['buildId'] == value['buildId']
-        and row['ipaSha256'] == sealed['ipa']['sha256']]
+        row for row in value['uploads'] if upload_matches_sealed(row, value['buildId'], sealed, ipa_md5)]
     if intent is None or len(matches) != 1:
         return dict(receipt, state='upload_outcome_unknown' if outstanding and failed_build
                     else 'apple_build_conflict_or_provenance_unverified')
