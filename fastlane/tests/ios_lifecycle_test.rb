@@ -119,6 +119,19 @@ class IosLifecycleTest < ReleaseFixture
       refute File.exist?(key_path)
       assert_empty Dir.children(runner_temp)
       ordering.clear
+      admitted = true
+      store.instance_variable_set(:@admission, -> { raise AegisRelease::Error, 'release admission changed' unless admitted })
+      error = assert_raises(AegisRelease::Error) do
+        store.upload_manual_delivery(ipa, sha) do |send|
+          ordering << 'create intent'
+          admitted = false
+          send.call
+        end
+      end
+      assert_match(/release admission changed/, error.message)
+      assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent'], ordering
+      store.instance_variable_set(:@admission, nil)
+      ordering.clear
       File.chmod(0o777, runner_temp)
       error = assert_raises(AegisRelease::Error) { store.upload_manual_delivery(ipa, sha) { flunk 'Insecure runner temp must precede intent' } }
       assert_match(/runner-owned temporary storage/, error.message)
@@ -133,6 +146,41 @@ class IosLifecycleTest < ReleaseFixture
     end
   ensure
     previous_temp ? ENV['RUNNER_TEMP'] = previous_temp : ENV.delete('RUNNER_TEMP')
+  end
+
+  def test_manual_precheck_keeps_an_exact_first_page_match_if_later_pages_are_unavailable
+    app = AegisRelease::IOS_ASC_APPLICATION_ID
+    token = Struct.new(:text) { def expired? = false }.new('fixture')
+    builds = '/v1/builds'
+    uploads = "/v1/apps/#{app}/buildUploads"
+    [builds, uploads].each do |occupied_path|
+      calls = []
+      transport = lambda do |uri, _request|
+        calls << [uri.path, uri.query]
+        if uri.query == 'page=2'
+          { status: 503, body: '{}' }
+        else
+          data = { 'data' => [] }
+          if uri.path == occupied_path
+            data = if occupied_path == builds
+                     raw_build
+                   else
+                     { 'data' => [{ 'id' => 'exact-reservation', 'attributes' => {
+                       'cfBundleVersion' => '69', 'cfBundleShortVersionString' => '3.2', 'platform' => 'IOS'
+                     } }] }
+                   end
+            data['links'] = { 'next' => "#{AegisRelease::AscApi::ORIGIN}#{occupied_path}?page=2" }
+          end
+          { status: 200, body: JSON.generate(data) }
+        end
+      end
+      api = AegisRelease::AscApi.new(token: token, transport: transport, read_only: true)
+      store = AegisRelease::AppleStore.new(request(profile: 'beta'), Object.new, api: api, app_id: app)
+      assert store.manual_delivery_occupied?
+      refute_includes calls, [occupied_path, 'page=2']
+      assert_raises(AegisRelease::Error) { store.manual_delivery_inventory }
+      assert_includes calls, [occupied_path, 'page=2']
+    end
   end
 
   def test_internal_beta_wait_retries_a_temporarily_empty_read_only_inventory

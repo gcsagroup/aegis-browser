@@ -111,6 +111,7 @@ module AegisRelease
         File.open(key_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |file| file.write(key) }
         transfer = lambda do
           AegisRelease.require!(AegisRelease.digest(ipa) == expected_sha256, 'IPA bytes changed after upload intent')
+          @admission&.call
           AegisRelease.command('xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios',
                                '--apiKey', key_id, '--apiIssuer', issuer, '--p8-file-path', key_path,
                                '--output-format', 'json', cwd: @request.root)

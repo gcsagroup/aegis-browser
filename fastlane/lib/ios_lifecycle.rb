@@ -22,12 +22,12 @@ module AegisRelease
                        'filter[cfBundleVersion]' => @request.build, 'filter[platform]' => 'IOS')['data']
     end
 
-    def exact_build_document
+    def exact_build_document(&pages)
       @http.collection('builds', 'filter[app]' => app_id, 'filter[version]' => @request.build,
-                       'include' => 'preReleaseVersion,buildBetaDetail,betaGroups,betaAppReviewSubmission,appStoreVersion', 'limit' => '100')
+                       'include' => 'preReleaseVersion,buildBetaDetail,betaGroups,betaAppReviewSubmission,appStoreVersion', 'limit' => '100', &pages)
     end
 
-    def matching_candidates(rows, first_match:)
+    def matching_candidates(rows, first_match:, partial: false)
       unverified = nil
       matches = rows.select do |row|
         match = yield row
@@ -40,16 +40,28 @@ module AegisRelease
         unverified ||= error
         false
       end
-      raise unverified if unverified
+      raise unverified if unverified && !partial
 
       matches
     end
     private :matching_candidates
 
     def exact_build(strict: false, first_match: false)
-      doc = exact_build_document
+      doc = exact_build_document do |page|
+        next unless first_match
+
+        match = build_candidates(page, strict: strict, first_match: true, partial: true).first
+        return match if match
+      end
+      rows = build_candidates(doc, strict: strict, first_match: first_match)
+      AegisRelease.require!(rows.size <= 1, 'Ambiguous exact ASC build')
+      @related = doc.fetch('included', [])
+      rows.first
+    end
+
+    def build_candidates(doc, strict:, first_match:, partial: false)
       versions = doc.fetch('included', []).select { |r| r['type'] == 'preReleaseVersions' }.to_h { |r| [r['id'], r['attributes']] }
-      rows = matching_candidates(doc.fetch('data'), first_match: first_match) do |r|
+      matching_candidates(doc.fetch('data'), first_match: first_match, partial: partial) do |r|
         train = versions[r.dig('relationships', 'preReleaseVersion', 'data', 'id')]
         if strict
           AegisRelease.require!(r['id'].is_a?(String) && !r['id'].empty? && r.dig('attributes', 'version') == @request.build,
@@ -60,10 +72,8 @@ module AegisRelease
           r.dig('attributes', 'version') == @request.build && train && train['version'] == @request.version && train['platform'] == 'IOS'
         end
       end
-      AegisRelease.require!(rows.size <= 1, 'Ambiguous exact ASC build')
-      @related = doc.fetch('included', [])
-      rows.first
     end
+    private :build_candidates
 
     def delivery_version_key(value)
       AegisRelease.require!(/\A[0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?\z/.match?(value), 'Invalid ASC version train')
@@ -77,15 +87,25 @@ module AegisRelease
 
     def manual_delivery_uploads(first_match: false)
       # Include records from every state, including failed uploads and empty reservations.
-      records = @http.collection("apps/#{app_id}/buildUploads", 'filter[cfBundleVersion]' => @request.build,
-                                 'filter[platform]' => 'IOS', 'include' => 'build').fetch('data')
-      matching_candidates(records, first_match: first_match) do |row|
+      response = @http.collection("apps/#{app_id}/buildUploads", 'filter[cfBundleVersion]' => @request.build,
+                                  'filter[platform]' => 'IOS', 'include' => 'build') do |page|
+        next unless first_match
+
+        matches = upload_candidates(page, first_match: true, partial: true)
+        return matches unless matches.empty?
+      end
+      upload_candidates(response, first_match: first_match)
+    end
+
+    def upload_candidates(document, first_match:, partial: false)
+      matching_candidates(document.fetch('data'), first_match: first_match, partial: partial) do |row|
         attrs = row.fetch('attributes')
         AegisRelease.require!(attrs['cfBundleVersion'] == @request.build && attrs['platform'] == 'IOS',
                               'ASC returned an unexpected upload identity')
         delivery_version_key(attrs.fetch('cfBundleShortVersionString')) == delivery_version_key(@request.version)
       end
     end
+    private :upload_candidates
 
     def manual_delivery_occupied?
       manual_delivery_app!

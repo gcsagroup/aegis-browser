@@ -178,7 +178,7 @@ test('private Alpha hands off to the protected store without publishing artifact
   assert(cleanup.if.includes('always()'));
   assert.equal(cleanup.env.AEGIS_PRIVATE_ALPHA_DIRECTORY, '${{ steps.inputs.outputs.directory }}');
   const cleanupHandoff = store.steps.find(step => step.run?.endsWith('ios-action.py cleanup-manual-restore'));
-  assert.equal(cleanupHandoff.if, "${{ always() && steps.restore.outcome != 'skipped' }}");
+  assert(cleanupHandoff.if.includes("steps.checkout.outcome == 'success'"));
 
 });
 
@@ -636,7 +636,7 @@ test('external Beta crosses the protected store gate without publishing signed b
   assert.equal(uploads.length, 1);
   assert.equal(uploads[0].with.path, '${{ steps.private-evidence.outputs.receipt_path }}');
   const cleanup = store.steps.find(s => s.run?.endsWith('ios-action.py cleanup-manual-restore'));
-  assert.equal(cleanup.if, "${{ always() && steps.restore.outcome != 'skipped' }}");
+  assert(cleanup.if.includes("steps.checkout.outcome == 'success'"));
   for (const job of ['seal-package', 'upload-new', 'ios-draft']) {
     assert(jobs[job].if.includes("needs.ios-package.outputs.private_beta == 'false'"));
   }
@@ -730,10 +730,29 @@ test('hosted signing loads only environment secrets after source admission and c
   const cleanup = job.steps.findIndex(s => s.run === 'python3 scripts/release/hosted-signing.py cleanup');
   const upload = job.steps.findIndex(s => s.uses?.startsWith('actions/upload-artifact@'));
   assert(ruby < source && source >= 0 && source < setup && setup < pack && pack < cleanup && cleanup < upload);
-  assert.equal(job.steps[cleanup].if, "${{ always() && needs.admission.outputs.signing_mode == 'manual' }}");
+  assert(job.steps[cleanup].if.includes("steps.checkout.outcome == 'success'"));
+  assert(job.steps[cleanup].if.includes("steps.signing.outcome == 'failure'"));
   assert.equal(Object.keys(job.steps[setup].env).length, 5);
   assert(Object.values(job.steps[setup].env).every(v => v.startsWith('${{ secrets.AEGIS_IOS_')));
   assert(!JSON.stringify(doc.jobs.admission).includes('secrets.'));
+});
+
+test('rejected signing runner cannot export stale state or run cleanup from an old checkout', () => {
+  const {jobs} = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
+  const job = jobs['upload-new'];
+  const evaluate = (step, outcomes) => runInNewContext(step.if.slice(3, -2).replace(/steps\.([\w-]+)\.outcome/gu, 'outcomes["$1"]'),
+    {always: () => true, outcomes, env: {RELEASE_RECOVERABLE: 'true'}});
+  const exportStep = job.steps.find(step => step.id === 'export');
+  const artifact = job.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  const cleanup = job.steps.find(step => step.run?.endsWith('cleanup-manual-restore'));
+  for (const step of [exportStep, artifact, cleanup]) {
+    assert.equal(evaluate(step, {checkout: 'skipped', 'manual-restore': 'success', export: 'success'}), false);
+  }
+  assert.equal(evaluate(exportStep, {checkout: 'success', 'manual-restore': 'failure'}), false);
+  assert.equal(evaluate(exportStep, {checkout: 'success', 'manual-restore': 'success'}), true);
+  assert.equal(evaluate(artifact, {checkout: 'success', export: 'failure'}), false);
+  assert.equal(evaluate(artifact, {checkout: 'success', export: 'success'}), true);
+  assert.equal(evaluate(cleanup, {checkout: 'success', 'manual-restore': 'failure'}), true);
 });
 
 test('public release workflow limits write permission to the serialized publisher', () => {

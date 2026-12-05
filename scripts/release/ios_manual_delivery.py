@@ -43,13 +43,18 @@ def stopped_in_admission(run, jobs):
             and executed[0]['conclusion'] in {'failure', 'cancelled'})
 
 
-def guarded_archive_rerun(job, kind):
-    if job_name(job) != PRODUCERS[kind] or job['conclusion'] != 'failure':
+def guarded_delivery_rerun(job, kind):
+    name = job_name(job)
+    if name == PRODUCERS[kind]:
+        guarded_step = ARCHIVE_STEPS[kind]
+    elif name in {'delivery-recovery', 'private-alpha-recovery'}:
+        guarded_step = 'Inspect original producer and choose a recovery route'
+    else:
         return False
     steps = job['steps']
     guard = [step.get('conclusion') for step in steps if step['name'] == 'Require the admitted signing runner']
-    archive = [step.get('conclusion') for step in steps if step['name'] == ARCHIVE_STEPS[kind]]
-    return guard == ['failure'] and archive == ['skipped']
+    blocked = [step.get('conclusion') for step in steps if step['name'] == guarded_step]
+    return job['conclusion'] == 'failure' and guard == ['failure'] and blocked == ['skipped']
 
 
 def signing_runner_label(name):
@@ -271,7 +276,7 @@ class Delivery:
             executed = [job for job in attempt_jobs if job['conclusion'] != 'skipped']
             store = STORES[self.kind]
             delivery_stopped = (bool(executed) and never_uploaded(attempt_jobs, store)
-                                and all(guarded_archive_rerun(job, self.kind)
+                                and all(guarded_delivery_rerun(job, self.kind)
                                         or (job_name(job) == store and job['conclusion'] in {'failure', 'cancelled'})
                                         for job in executed))
             if not stopped_in_admission(attempt_run, attempt_jobs) and not delivery_stopped:

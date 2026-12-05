@@ -62,6 +62,7 @@ module AegisRelease
         AegisRelease.require!(page['data'].is_a?(Array), 'ASC collection response is invalid')
         result['data'].concat(page.fetch('data'))
         result['included'].concat(page.fetch('included', []))
+        yield result if block_given?
         path = page.dig('links', 'next')
         break unless path
         query = {}

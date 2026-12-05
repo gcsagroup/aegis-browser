@@ -782,6 +782,47 @@ class RecoveryFixture(unittest.TestCase):
                 self.assertIsNone(original.sealed(owner))
                 self.assertEqual(self.transport_calls, [])
 
+    def test_private_alpha_upload_keeps_reverification_in_runner_scratch(self):
+        self.kind = 'private-alpha'
+        self.add_run(3801, build='38')
+        delivery = self.delivery(3801, build='38')
+        owner = self.reserve(delivery, CATALOGUE)
+        inputs = delivery.attempt(owner) / 'inputs'
+        scratch_paths = []
+
+        def capture(*command, environment):
+            self.assertIn('upload', command)
+            scratch = Path(environment['TMPDIR'])
+            self.assertEqual(scratch.parent, self.runner_temp)
+            self.assertEqual(scratch.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(environment['AEGIS_IOS_MANUAL_ALPHA_INPUTS'], str(inputs))
+            scratch_paths.append(scratch)
+
+        with self.context(3801, build='38', manifest='a' * 64, stage='upload'), patch.object(action, 'run', side_effect=capture):
+            action.stage()
+        self.assertEqual(len(scratch_paths), 1)
+        self.assertFalse(scratch_paths[0].exists())
+
+    def test_first_attempt_guard_can_prove_the_recovery_rerun_stopped(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        self.claim_original(original, None)
+        self.add_run(3702, recovery=True, completed=True)
+        self.api.attempt_runs[(3702, 1)] = deepcopy(self.api.runs[3702])
+        self.api.runs[3702].update(run_attempt=2, conclusion='failure')
+        guard = dict(name='Require the admitted signing runner', conclusion='failure')
+        inspection = dict(name='Inspect original producer and choose a recovery route', conclusion='failure')
+        row = dict(self.api.jobs[3702][0], name='delivery-recovery', run_attempt=2, id=999, steps=[guard, inspection])
+        self.api.attempt_jobs[(3702, 2)] = [row]
+        self.add_run(3703, recovery=True)
+        with self.context(3703, origin=3701):
+            with self.assertRaisesRegex(ValueError, 'later attempt'):
+                action.package()
+            self.assertIsNone(self.records.read('archive-recovery', original.key))
+            inspection['conclusion'] = 'skipped'
+            action.package()
+        self.assertEqual(len(self.compile_calls), 1)
+
     def test_repair_requires_the_signer_and_profiles_bound_before_compile(self):
         self.profile, self.kind = 'beta', 'external-beta'
         self.add_run(3801, build='38')
