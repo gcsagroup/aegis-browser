@@ -164,6 +164,21 @@ HTTPS 源和路径提供明文或 Base64 的四个节点，移除 `format=info` 
 IPA 和实时额度后加载 ASC 凭据，直传内部 TestFlight。失败或中断后先核对同一版本
 和构建号的 Apple 状态，不要直接重跑。
 
+### Install-ready private Alpha / 内测 Alpha 即用节点
+
+Choose **Simple / Package and upload / Alpha / manual / private_alpha: presets**.
+Use the same signed-package test catalogue prepared for Beta with
+`prepare-internal-ready` and the operator vault's `package-internal-ready`.
+It contains the seven verified `test.webbash.eu.org` routes in their validated order
+and uses TCP REALITY as the initial selection. After checking the catalogue on the
+operator Mac, copy its exact bytes to
+`~/.config/aegis-browser/private-access/alpha-presets.sealed` on the protected Alpha
+runner. Use an owner-only directory and file and pin the approved SHA-256 in
+`AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256`. Signing and upload both check the pin,
+the internal-only audience and the resource in the signed main app. The preset
+build uses the dedicated test parameters without a subscription lookup. The
+existing `private_alpha: yes` route still checks subscription publication and live quota.
+
 ### Private TestFlight Beta / 私有测试包
 
 Private Beta uses manual signing and the protected TestFlight handoff. The signing Mac receives only a sealed catalogue over SSH, in the signing user's `~/.config/aegis-browser/private-access/`. The two audiences use `internal-beta.sealed` and `external-beta.sealed`. Both files are owned by that user with mode 0600. The operator keeps the encryption keys in the Keychain of a separate trusted Mac. Actions receipts contain build identity and upload state.

@@ -84,6 +84,41 @@ class PrivateAlphaInputsTests(unittest.TestCase):
         self.assertNotIn(UID, result.stdout + result.stderr + self.output.read_text())
         return Path(self.output.read_text().strip().removeprefix('directory='))
 
+    def test_opt_in_preset_stages_and_verifies_the_shared_catalogue_without_subscription(self):
+        directory = self.home / '.config/aegis-browser/private-access'
+        directory.mkdir(mode=0o700, parents=True)
+        source = directory / 'alpha-presets.sealed'
+        catalogue = alpha.legacy().external_beta_nodes.READY_HEADER + b'fixture' * 12
+        alpha.alpha_nodes().write_private(source, catalogue)
+        env = dict(self.env, AEGIS_IOS_ALPHA_PRESETS_ENABLED='true',
+                   AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256=hashlib.sha256(catalogue).hexdigest())
+        result = self.cli([HELPER, 'stage'], env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        staged = Path(self.output.read_text().strip().removeprefix('directory=')) / 'inputs'
+        self.assertEqual([p.name for p in staged.iterdir()], [alpha.PRESET])
+        with patch.dict(os.environ, env, clear=True):
+            inputs, subscription = alpha.checked_inputs(staged)
+            self.assertEqual(inputs, {alpha.PRESET: catalogue})
+            self.assertIsNone(subscription)
+            plist = dict(AegisAccessReleaseChannel='alpha', AegisReleaseProfile='alpha',
+                         TFInternalTestingOnly=True)
+            for extra, internal in ((None, True), (QUOTA, True), (None, False)):
+                with tempfile.TemporaryFile() as archive_file:
+                    with zipfile.ZipFile(archive_file, 'w') as archive:
+                        archive.writestr('Payload/Aegis.app/' + alpha.PRESET, catalogue)
+                        if extra:
+                            archive.writestr('Payload/Aegis.app/' + extra, b'fixture')
+                    with zipfile.ZipFile(archive_file) as archive:
+                        info = dict(plist, TFInternalTestingOnly=internal)
+                        if extra or not internal:
+                            with self.assertRaises(ValueError):
+                                alpha.verify_resources(archive, 'Payload/Aegis.app/', info, staged)
+                        else:
+                            alpha.verify_resources(archive, 'Payload/Aegis.app/', info, staged)
+        wrong_digest = dict(env, AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256='0' * 64)
+        self.assertNotEqual(self.cli([HELPER, 'stage'], wrong_digest).returncode, 0)
+        self.assertNotEqual(self.cli([HELPER, 'stage'], dict(env, **secrets())).returncode, 0)
+
     def test_hook_preserves_order_and_bytes_then_removes_stale_output(self):
         source = self.root / 'input'
         source.write_bytes(json.dumps(LIST, ensure_ascii=False).encode())

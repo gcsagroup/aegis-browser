@@ -125,7 +125,12 @@ test('private Alpha hands off to the protected store without publishing artifact
   const inputs = steps.find(step => step.id === 'inputs');
   const names = ['AEGIS_IOS_ALPHA_NODES_BASE64', 'AEGIS_IOS_TEST_NODE_BASE64', 'AEGIS_IOS_TEST_SUBSCRIPTION_BASE64'];
   assert.deepEqual(Object.keys(inputs.env), names);
-  for (const name of names) assert.equal(inputs.env[name], '${{ secrets.' + name + ' }}');
+  for (const name of names) {
+    assert.equal(inputs.env[name], "${{ needs.admission.outputs.alpha_presets == 'false' && secrets." + name + " || '' }}");
+  }
+  assert(simple.on.workflow_dispatch.inputs.private_alpha.options.includes('presets'));
+  assert.equal(job.env.AEGIS_IOS_ALPHA_PRESETS_ENABLED, '${{ needs.admission.outputs.alpha_presets }}');
+  assert.equal(store.env.AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256, job.env.AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256);
   assert(!JSON.stringify({...job, steps: steps.filter(step => step !== inputs)}).includes('AEGIS_IOS_ALPHA_NODES_BASE64'));
   assert(!JSON.stringify(full).includes('AEGIS_IOS_ALPHA_NODES_BASE64'));
   assert(!JSON.stringify(job).includes('AEGIS_ASC_'));

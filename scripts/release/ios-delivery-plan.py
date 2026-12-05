@@ -14,7 +14,7 @@ spec.loader.exec_module(receipt)
 STAGE_INPUTS = {'operation', 'product', 'version', 'source', 'groups', 'stage_input'}
 FIELDS = {'operation', 'profile', 'version', 'build', 'destination', 'tag', 'package_run_id',
           'upload_run_id', 'source_attempt', 'manifest_sha256', 'groups', 'stage_input', 'signing_mode',
-          'archive_signing', 'package_entrypoint', 'private_alpha', 'private_beta', 'external_beta'}
+          'archive_signing', 'package_entrypoint', 'private_alpha', 'alpha_presets', 'private_beta', 'external_beta'}
 ARCHIVE_SIGNING = {'development', 'ad-hoc', 'unsigned'}
 
 
@@ -80,7 +80,7 @@ def normalize(event, ref, inputs, mode='simple', source_sha=None):
             and receipt.canonical(inputs.get('product') or 'auto', receipt.PRODUCT_LABELS) == 'beta'),
             'Private Beta requires Beta, manual signing, and Package and upload')
     private_alpha = inputs.get('private_alpha', 'no')
-    require(private_alpha in {'no', 'yes'}, 'Invalid private Alpha selection')
+    require(private_alpha in {'no', 'yes', 'presets'}, 'Invalid private Alpha selection')
     require(private_alpha == 'no' or (mode == 'simple' and ref == 'refs/heads/main'
             and operation == 'package-upload' and signing_mode == 'manual' and private_beta == 'no'
             and receipt.canonical(inputs.get('product') or 'auto', receipt.PRODUCT_LABELS) == 'alpha'),
@@ -131,7 +131,8 @@ def normalize(event, ref, inputs, mode='simple', source_sha=None):
     values['signing_mode'] = signing_mode if new_package else ''
     values['archive_signing'] = archive_signing if new_package and signing_mode == 'cloud' else ''
     values['package_entrypoint'] = entrypoint
-    values['private_alpha'] = 'true' if private_alpha == 'yes' else 'false'
+    values['private_alpha'] = 'true' if private_alpha != 'no' else 'false'
+    values['alpha_presets'] = 'true' if private_alpha == 'presets' else 'false'
     values['private_beta'] = 'true' if private_beta != 'no' else 'false'
     values['external_beta'] = 'true' if private_beta == 'external' else 'false'
     if package_upload:
@@ -153,6 +154,7 @@ def _normalize_stage(event, ref, inputs):
         values['archive_signing'] = 'development'
         values['package_entrypoint'] = 'actions'
         values['private_alpha'] = 'false'
+        values['alpha_presets'] = 'false'
         values['private_beta'] = 'false'
     else:
         require_admitted_dispatch(event, ref)

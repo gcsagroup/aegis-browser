@@ -11,6 +11,60 @@ import XCTest
 final class AccessThreeXUIWebEntryTests: XCTestCase {
     private let userID = "550e8400-e29b-41d4-a716-446655440000"
 
+    func testSignedAlphaPresetUsesTheDefaultRelayWithoutSubscriptionOrEnrollment() async throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let host = "test.webbash.eu.org"
+        let vless = "vless://\(userID)@\(host):443?sni=\(host)&"
+        let serverKey = "pbk=" + String(repeating: "A", count: 43) + "&sid=abcd"
+        let vmess = try JSONEncoder().encode(["add": host, "port": "443", "net": "ws", "tls": "tls", "id": userID])
+        let presets = [
+            vless + "type=tcp&security=reality&flow=xtls-rprx-vision&" + serverKey,
+            vless + "type=tcp&security=tls&flow=xtls-rprx-vision",
+            vless + "type=ws&security=tls",
+            "vmess://" + vmess.base64EncodedString(),
+            "trojan://\(userID)@\(host):443?sni=\(host)",
+            "hysteria2://\(userID)@\(host):443?sni=\(host)",
+            vless + "type=grpc&security=reality&serviceName=relay&" + serverKey
+        ]
+        func fixture(_ links: [String], internalOnly: Bool, profile: String = "alpha", mixed: Bool = false) throws -> AccessAlphaNodeCatalogue {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString + ".bundle")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let info: [String: Any] = ["CFBundleIdentifier": "com.gcsa.aegis", "AegisReleaseProfile": profile,
+                                      "AegisAccessReleaseChannel": profile, "TFInternalTestingOnly": internalOnly]
+            try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+                .write(to: directory.appendingPathComponent("Info.plist"))
+            let clear = try JSONSerialization.data(withJSONObject: ["quota": "unknown", "routes": links.map { ["uri": $0] }])
+            let key = SymmetricKey(size: .bits256)
+            let prefix = AccessExternalBetaEnvelope.readyHeader + key.withUnsafeBytes { Data($0) }
+            let box = try XCTUnwrap(AES.GCM.seal(clear, using: key, authenticating: prefix).combined)
+            try (prefix + box).write(to: directory.appendingPathComponent("AegisInternalAlphaNodes.sealed"))
+            if mixed { try Data().write(to: directory.appendingPathComponent("AegisPrivateTestSubscription.json")) }
+            return AccessAlphaNodeCatalogue.product(bundle: try XCTUnwrap(Bundle(url: directory)), defaults: defaults)
+        }
+
+        let nodes = try fixture(presets, internalOnly: true)
+        XCTAssertTrue(nodes.isReadyAlpha)
+        XCTAssertNil(nodes.enrollmentResource)
+        XCTAssertEqual(nodes.entries.count, 7)
+        XCTAssertEqual(nodes.selectedIndex, 0)
+        XCTAssertEqual(nodes.routes.first?.profileKey, .vlessRawReality)
+        XCTAssertTrue(nodes.entries.allSatisfy { !$0.usesSubscription })
+        let usage = AccessSubscriptionUsageSession(isSelected: false, configuration: nil)
+        let core = EntryRecordingCore()
+        let relay = publisher(for: usage, core: core, alphaNodes: nodes)
+        let request = UUID()
+        defer { relay.cancel(operationID: request) }
+        let ready = try await relay.prepare(.init(operationID: request, deadline: .seconds(5)))
+        XCTAssertTrue(relay.validateReady(ready))
+        XCTAssertTrue(try fixture(presets, internalOnly: false).entries.isEmpty)
+        XCTAssertTrue(try fixture(presets, internalOnly: true, profile: "beta").entries.isEmpty)
+        XCTAssertTrue(try fixture(presets, internalOnly: true, mixed: true).entries.isEmpty)
+        XCTAssertTrue(try fixture(Array(presets.dropFirst()), internalOnly: true).entries.isEmpty)
+    }
+
     func testBetaDeviceGrantBindsTheInstallationAudienceAndAuthenticatedCatalogue() throws {
         let recipient = P256.KeyAgreement.PrivateKey()
         let other = P256.KeyAgreement.PrivateKey()

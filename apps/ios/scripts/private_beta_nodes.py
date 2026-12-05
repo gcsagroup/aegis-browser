@@ -42,13 +42,24 @@ def install_sealed_inputs(environment):
 
     # Remove resources left in a reused product directory, including the two
     # legacy plaintext names.
-    for index in range(4):
+    for index in range(5):
         if path := environment.get(f'SCRIPT_OUTPUT_FILE_{index}'):
             Path(path).unlink(missing_ok=True)
     if environment['SCRIPT_INPUT_FILE_2'] != '/dev/null':
         raise ValueError('Beta catalogues must be encrypted')
     internal = environment.get('SCRIPT_INPUT_FILE_7', '/dev/null')
     external = environment.get('SCRIPT_INPUT_FILE_6', '/dev/null')
+    alpha = environment.get('SCRIPT_INPUT_FILE_8', '/dev/null')
+    if alpha != '/dev/null':
+        if (environment.get('AEGIS_ACCESS_RELEASE_CHANNEL') != 'alpha'
+                or environment.get('PRODUCT_BUNDLE_IDENTIFIER') != 'com.gcsa.aegis'
+                or internal != '/dev/null' or external != '/dev/null'
+                or environment.get('SCRIPT_INPUT_FILE_9', '/dev/null') != '/dev/null'
+                or any(environment[f'SCRIPT_INPUT_FILE_{index}'] != '/dev/null' for index in (3, 4))):
+            raise ValueError('Invalid signed Alpha test configuration')
+        data = external_beta_nodes.preset_envelope(read_private(alpha, external_beta_nodes.MAX_PRESET_BYTES))
+        Path(environment['SCRIPT_OUTPUT_FILE_4']).write_bytes(data)
+        return
     if internal == external == '/dev/null':
         return
     if (environment.get('AEGIS_ACCESS_RELEASE_CHANNEL') != 'beta'

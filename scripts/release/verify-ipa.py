@@ -41,7 +41,7 @@ def verify(path, version, build, release_profile=None, *, private_alpha_director
             if release_profile != "alpha":
                 raise ValueError("Private Alpha verification requires the Alpha profile")
             verify_resources(archive, root, main_info, private_alpha_directory)
-        elif "aegisalphatestnodes.json" in resource_names:
+        elif resource_names.intersection({"aegisalphatestnodes.json", external_beta_nodes.ALPHA_PRESET_RESOURCE.casefold()}):
             raise ValueError("Private Alpha resource is forbidden in the standard IPA verifier")
         if "aegisprivatebetatestnodes.json" in resource_names:
             raise ValueError("Private Beta catalogues must be encrypted")

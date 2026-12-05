@@ -58,9 +58,10 @@ class VerifyIPATests(unittest.TestCase):
                             with self.assertRaisesRegex(ValueError, 'Private test resources'):
                                 ipa.verify(path, '3.2', '70', requested_profile)
 
-    def test_standard_ipa_verifier_never_accepts_private_alpha_list(self):
+    def test_standard_ipa_verifier_never_accepts_private_alpha_catalogues(self):
         for profile in ('dev', 'alpha', 'beta', 'release'):
-            for member in ('AegisAlphaTestNodes.json', 'PlugIns/Share.appex/aegisalphatestnodes.json'):
+            for member in ('AegisAlphaTestNodes.json', 'PlugIns/Share.appex/aegisalphatestnodes.json',
+                           'AegisInternalAlphaNodes.sealed', 'PlugIns/Share.appex/aegisinternalalphanodes.sealed'):
                 with self.subTest(profile=profile, member=member), tempfile.TemporaryDirectory() as temp:
                     path = Path(temp) / 'test.ipa'
                     self.fixture(path, channel=profile, release_profile=profile, private_resources=[member])
