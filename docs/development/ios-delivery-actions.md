@@ -209,7 +209,8 @@ The recovery run uses the following evidence.
   approved catalogue.
 - When a signed package is available, the Store job restores the original IPA,
   dSYM and manifest, verifies their hashes, signature, audience, catalogue and
-  applicable quota, and checks Apple again before creating the upload intent.
+  applicable quota, and checks Apple again before creating the upload intent. Apple altool receives
+  the original IPA bytes with the formal integer in its filename.
 - Once the upload intent exists, recovery only checks Apple. A temporarily absent
   upload gets a bounded read-only wait with the last observation in the run
   summary. Apple readiness and upload processing are reported separately. Receipt

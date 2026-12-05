@@ -72,7 +72,7 @@ class IosLifecycleTest < ReleaseFixture
     assert_raises(AegisRelease::Error) { client(api).upload('unused.ipa') }
   end
 
-  def test_internal_beta_checks_apple_before_intent_and_blocks_transport_if_intent_fails
+  def test_internal_beta_checks_apple_before_intent_and_sends_the_formal_filename
     app = AegisRelease::IOS_ASC_APPLICATION_ID
     ordering = []
     uploads = []
@@ -80,28 +80,43 @@ class IosLifecycleTest < ReleaseFixture
       ordering << path
       { 'data' => path == "apps/#{app}/buildUploads" ? uploads : [] }
     end
-    fastlane = Object.new
-    fastlane.define_singleton_method(:upload_to_testflight) { |**| ordering << 'transport' }
-    store = AegisRelease::AppleStore.new(request, fastlane, api: api, app_id: app)
-    assert_raises(AegisRelease::Error) do
-      store.upload('fixture.ipa') do |_send|
-        ordering << 'create intent'
-        raise AegisRelease::Error, 'create result lost'
+    store = AegisRelease::AppleStore.new(request, Object.new, api: api, app_id: app)
+    store.instance_variable_set(:@api_key, { key_id: 'TESTKEY', issuer_id: '87654321-9999-2222-1111-123456789101',
+                                            key: Base64.strict_encode64('fixture key'), is_key_content_base64: true })
+    ipa = File.join(@root, 'Aegis-beta-3.2-69-ios.ipa')
+    File.binwrite(ipa, 'signed IPA bytes')
+    sha = AegisRelease.digest(ipa)
+    key_path = nil
+    transport = lambda do |*argv, **_env|
+      ordering << 'transport'
+      assert_equal ['xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios'], argv.first(7)
+      assert_equal sha, AegisRelease.digest(argv[4])
+      key_path = argv[argv.index('--p8-file-path') + 1]
+      assert_equal 'fixture key', File.binread(key_path)
+      assert_equal 0o600, File.stat(key_path).mode & 0o777
+    end
+    AegisRelease.stub(:command, transport) do
+      assert_raises(AegisRelease::Error) do
+        store.upload_internal_beta(ipa, sha) do |_send|
+          ordering << 'create intent'
+          raise AegisRelease::Error, 'create result lost'
+        end
       end
+      assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent'], ordering
+      ordering.clear
+      store.upload_internal_beta(ipa, sha) do |send|
+        ordering << 'create intent'
+        send.call
+      end
+      assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent', 'transport'], ordering
+      refute File.exist?(key_path)
+      ordering.clear
+      uploads << { 'id' => 'old-upload', 'attributes' => {
+        'cfBundleVersion' => '69', 'cfBundleShortVersionString' => '3.2.0',
+        'platform' => 'IOS', 'state' => { 'state' => 'FAILED' } } }
+      assert_raises(AegisRelease::Error) { store.upload_internal_beta(ipa, sha) { flunk 'Apple conflict must precede intent' } }
+      assert_equal ['builds', "apps/#{app}/buildUploads"], ordering
     end
-    assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent'], ordering
-    ordering.clear
-    store.upload('fixture.ipa') do |send|
-      ordering << 'create intent'
-      send.call
-    end
-    assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent', 'transport'], ordering
-    ordering.clear
-    uploads << { 'id' => 'old-upload', 'attributes' => {
-      'cfBundleVersion' => '69', 'cfBundleShortVersionString' => '3.2.0',
-      'platform' => 'IOS', 'state' => { 'state' => 'FAILED' } } }
-    assert_raises(AegisRelease::Error) { store.upload('fixture.ipa') { flunk 'Apple conflict must precede intent' } }
-    assert_equal ['builds', "apps/#{app}/buildUploads"], ordering
   end
 
   def test_internal_beta_wait_retries_a_temporarily_empty_read_only_inventory

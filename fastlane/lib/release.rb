@@ -584,7 +584,9 @@ module AegisRelease
                                                        'internal-beta-upload-parameters', cwd: request.root))
           # Apple checks run before creating the permanent intent. The block can
           # invoke the transport only after the create-only record was read back.
-          result = client.upload(path) { |transfer| journal.perform('apple-upload', parameters, &transfer) }
+          result = client.upload_internal_beta(path, parameters.fetch('ipaSha256')) do |transfer|
+            journal.perform('apple-upload', parameters, &transfer)
+          end
         else
           result = journal.perform('apple-upload') do
             if details.fetch('signingMode', 'manual') == 'cloud'

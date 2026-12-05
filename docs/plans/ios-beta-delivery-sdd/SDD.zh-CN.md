@@ -19,9 +19,11 @@
 ```text
 1.1.0/39/20261205T110512Z-run12345-1/    首次归档，失败
 1.1.0/39/20261205T111904Z-run12370-1/    恢复归档，成功
-  Aegis-beta-1.1.0-39-ios.ipa
-  Aegis-beta-1.1.0-39-ios.app.dSYM.zip
-  ios-manifest.json
+  package/
+    Aegis-beta-1.1.0-39-ios.ipa
+    Aegis-beta-1.1.0-39-ios.app.dSYM.zip
+    ios-manifest.json
+    ios-manifest.json.sha256
 ```
 
 UTC 时间戳用于查找，run ID 和 attempt 用于区分同一秒内的任务。**上传时只取目录里的原 IPA**。主应用、Safari 扩展、分享扩展从归档起就使用版本 `1.1.0` 和 `CFBundleVersion=39`。无需裁剪包内版本、修改 Info.plist 或重新签名；上传前复算的 IPA 摘要必须与封存清单一致。Apple 从 app bundle 读取构建身份。[Apple 构建识别说明](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)

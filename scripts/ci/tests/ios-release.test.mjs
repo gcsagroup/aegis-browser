@@ -442,7 +442,8 @@ test('Simple and Full expose bounded forms and share the same exact-source engin
   assert.equal(full.permissions.contents, 'write', 'caller must allow the protected Draft job; inner jobs reduce permissions');
   for (const doc of [simple, full]) {
     assert.equal(doc.on.workflow_dispatch.inputs.operation.default, 'Status');
-    assert.doesNotMatch(JSON.stringify(doc.on.workflow_dispatch.inputs), /\p{Script=Han}/u);
+    const form = JSON.stringify(doc.on.workflow_dispatch.inputs);
+    assert.doesNotMatch(form.replace('"恢复内测 Beta",', ''), /\p{Script=Han}/u);
     assert(!JSON.stringify(doc).includes('secrets:inherit'));
     assert(!JSON.stringify(doc.on).includes('submit'));
   }

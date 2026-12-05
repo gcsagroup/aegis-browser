@@ -51,7 +51,7 @@ on:
         options: ['no', 'yes', 'external']
         default: 'no'
       original_beta_run_id:
-        description: "Original GitHub run ID (恢复内测 Beta only)"
+        description: "Original GitHub run ID (Recover internal Beta only)"
         type: string
       approved_source_sha:
         description: "Approved full source SHA (required for Bot dispatch)"

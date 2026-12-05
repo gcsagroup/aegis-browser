@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 require_relative 'cloud_reservations'
+require 'base64'
 
 module AegisRelease
   # A process lock plus an immutable intent survives a lost network response. Never
@@ -71,22 +72,47 @@ module AegisRelease
     def upload(ipa, cloud_reservations: nil, source: nil)
       if cloud_reservations
         CloudReservations.verify!(self, @request, source, cloud_reservations)
-      elsif block_given?
-        inventory = internal_beta_inventory
-        AegisRelease.require!(inventory['buildId'].nil? && inventory.fetch('uploads').empty?,
-                              'ASC already contains this internal Beta build or upload; reconcile read-only')
       else
         AegisRelease.require!(exact_build.nil? && upload_records.empty?, 'ASC already contains this build or upload; inspect status instead of uploading again')
       end
       @admission&.call
-      transfer = lambda do
-        @fastlane.upload_to_testflight(api_key: @api_key, app_identifier: APP_ID, ipa: ipa,
-                                      skip_submission: true, skip_waiting_for_build_processing: true,
-                                      distribute_external: false)
-        { 'status' => 'uploaded_processing_unverified', 'appId' => app_id, 'reviewSubmitted' => false }
-      end
-      block_given? ? yield(transfer) : transfer.call
+      @fastlane.upload_to_testflight(api_key: @api_key, app_identifier: APP_ID, ipa: ipa,
+                                    skip_submission: true, skip_waiting_for_build_processing: true,
+                                    distribute_external: false)
+      upload_result
     end
+
+    def upload_internal_beta(ipa, expected_sha256)
+      inventory = internal_beta_inventory
+      AegisRelease.require!(inventory['buildId'].nil? && inventory.fetch('uploads').empty?,
+                            'ASC already contains this internal Beta build or upload; reconcile read-only')
+      @admission&.call
+      name = "Aegis-beta-#{@request.version}-#{@request.build}-ios.ipa"
+      AegisRelease.require!(File.basename(ipa) == name, 'Unexpected internal Beta upload filename')
+      key_id, issuer, key = @api_key.values_at(:key_id, :issuer_id, :key)
+      AegisRelease.require!(/\A[A-Za-z0-9]{1,64}\z/.match?(key_id) && /\A[0-9a-fA-F-]{36}\z/.match?(issuer),
+                            'Internal Beta requires the Store environment API key and issuer')
+      key = Base64.strict_decode64(key) if @api_key[:is_key_content_base64]
+      # Pilot gives the file a random name. altool accepts the verified IPA directly
+      # and performs only the binary upload, without a submission or distribution.
+      Dir.mktmpdir('aegis-beta-asc-') do |directory|
+        key_path = File.join(directory, "AuthKey_#{key_id}.p8")
+        File.open(key_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |file| file.write(key) }
+        transfer = lambda do
+          AegisRelease.require!(AegisRelease.digest(ipa) == expected_sha256, 'IPA bytes changed after upload intent')
+          AegisRelease.command('xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios',
+                               '--apiKey', key_id, '--apiIssuer', issuer, '--p8-file-path', key_path,
+                               '--output-format', 'json', cwd: @request.root)
+          upload_result
+        end
+        yield transfer
+      end
+    end
+
+    def upload_result
+      { 'status' => 'uploaded_processing_unverified', 'appId' => app_id, 'reviewSubmitted' => false }
+    end
+    private :upload_result
 
     def submit
       ready_build
