@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 require_relative 'cloud_reservations'
 require 'base64'
+require 'digest'
 require 'open3'
 
 module AegisRelease
@@ -116,17 +117,32 @@ module AegisRelease
         File.open(key_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |file| file.write(key) }
         transfer = lambda do
           local_check = prepare_transfer&.call
-          (authorize_transfer || @admission)&.call
-          AegisRelease.require!(AegisRelease.digest(ipa) == expected_sha256, 'IPA bytes changed after upload intent')
-          local_check&.call
-          AegisRelease.command('xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios',
-                               '--apiKey', key_id, '--apiIssuer', issuer, '--p8-file-path', key_path,
-                               '--output-format', 'json', cwd: @request.root)
+          File.open(ipa, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |input|
+            input.binmode
+            identity = ipa_file_identity(input.stat)
+            digest = Digest::SHA256.new
+            while (chunk = input.read(1024 * 1024))
+              digest.update(chunk)
+            end
+            AegisRelease.require!(digest.hexdigest == expected_sha256, 'IPA bytes changed after upload intent')
+            (authorize_transfer || @admission)&.call
+            local_check&.call
+            AegisRelease.require!(ipa_file_identity(File.lstat(ipa)) == identity, 'IPA bytes changed after upload intent')
+            AegisRelease.command('xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios',
+                                 '--apiKey', key_id, '--apiIssuer', issuer, '--p8-file-path', key_path,
+                                 '--output-format', 'json', cwd: @request.root)
+          end
           upload_result
         end
         yield transfer
       end
     end
+
+    def ipa_file_identity(info)
+      AegisRelease.require!(info.file?, 'Upload IPA must be a regular file')
+      [info.dev, info.ino, info.size, info.mtime, info.ctime]
+    end
+    private :ipa_file_identity
 
     def upload_result
       { 'status' => 'uploaded_processing_unverified', 'appId' => app_id, 'reviewSubmitted' => false }

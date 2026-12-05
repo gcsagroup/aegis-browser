@@ -394,12 +394,14 @@ def cleanup_replaced_archive_scratch(delivery, original, owner):
     if not recovery.exists(pending):
         return
     try:
-        if delivery.sealed(original) is not None or recovery.exists(delivery.attempt(original)) or delivery.has_export_evidence(original):
+        if delivery.sealed(original) is not None:
             return
     except (OSError, ValueError):
         print('::warning::The original archive scratch could not be inspected')
         return
     check_retained_alpha_inputs(delivery, owner)
+    if recovery.exists(delivery.attempt(original)) or delivery.has_export_evidence(original):
+        raise ValueError('The original export appeared before scratch cleanup; preserve both attempts')
     try:
         work = pending / 'export' / 'work'
         if recovery.exists(work):

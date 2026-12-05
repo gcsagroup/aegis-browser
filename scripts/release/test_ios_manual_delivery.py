@@ -1148,6 +1148,27 @@ class RecoveryFixture(unittest.TestCase):
             action.recover_manual_delivery()
         self.assertTrue(original_work.is_dir())
 
+    def test_replaced_archive_cleanup_keeps_work_if_original_export_appears_while_reading_alpha_inputs(self):
+        self.kind = 'private-alpha'
+        self.add_run(3701)
+        original = self.delivery(3701)
+        old_owner = self.reserve(original, CATALOGUE)
+        work = original.pending(old_owner) / 'export' / 'work'
+        work.parent.mkdir(mode=0o700)
+        work.mkdir(mode=0o700)
+        replacement = dict(old_owner, run_id='3702')
+
+        def late_export(_inputs):
+            (work.parent / 'partial.ipa').touch()
+            return {}, None
+
+        with (patch.object(action.alpha, 'checked_inputs', side_effect=late_export),
+              patch.object(action.alpha, 'input_digest', return_value=CATALOGUE),
+              self.assertRaisesRegex(ValueError, 'original export appeared before scratch cleanup')):
+            action.cleanup_replaced_archive_scratch(original, old_owner, replacement)
+        self.assertTrue(work.is_dir())
+        self.assertTrue((work.parent / 'partial.ipa').is_file())
+
     def test_unsealed_signed_export_is_repaired_and_tampering_never_falls_back_to_rebuild(self):
         self.add_run(3801, build='38')
         delivery = self.delivery(3801, build='38')

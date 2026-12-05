@@ -131,6 +131,23 @@ class IosLifecycleTest < ReleaseFixture
       refute_includes ordering, 'transport'
       File.binwrite(ipa, 'signed IPA bytes')
       ordering.clear
+      source_current = true
+      digest = Digest::SHA256.new
+      real_update = digest.method(:update)
+      digest.define_singleton_method(:update) do |bytes|
+        source_current = false
+        real_update.call(bytes)
+      end
+      error = assert_raises(AegisRelease::Error) do
+        Digest::SHA256.stub(:new, digest) do
+          store.upload_manual_delivery(ipa, sha, authorize_transfer: -> {
+            raise AegisRelease::Error, 'main advanced during hashing' unless source_current
+          }) { |send| send.call }
+        end
+      end
+      assert_match(/main advanced during hashing/, error.message)
+      refute_includes ordering, 'transport'
+      ordering.clear
       admitted = true
       store.instance_variable_set(:@admission, -> { raise AegisRelease::Error, 'release admission changed' unless admitted })
       error = assert_raises(AegisRelease::Error) do
