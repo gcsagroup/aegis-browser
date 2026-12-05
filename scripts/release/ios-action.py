@@ -372,35 +372,45 @@ def seal_manual_delivery(delivery, owner):
 
 def finish_sealed_archive_cleanup(delivery, owner):
     delivery.assert_current(owner, recovering=bool(delivery.original_run))
-    if delivery.kind == 'private-alpha':
-        inputs, _ = alpha.checked_inputs(delivery.attempt(owner) / 'inputs')
-        if alpha.input_digest(inputs) != owner['input_sha256']:
-            raise ValueError('Retained private Alpha inputs differ from the allocation; preserve original scratch')
     pending = delivery.pending(owner)
     original, _ = delivery.owners()
     if original != owner:
-        cleanup_replaced_archive_scratch(delivery, original)
+        cleanup_replaced_archive_scratch(delivery, original, owner)
     if recovery.exists(pending):
+        check_retained_alpha_inputs(delivery, owner)
         shutil.rmtree(recovery.private(pending))
 
 
-def cleanup_replaced_archive_scratch(delivery, original):
+def check_retained_alpha_inputs(delivery, owner):
+    if delivery.kind != 'private-alpha':
+        return
+    inputs, _ = alpha.checked_inputs(delivery.attempt(owner) / 'inputs')
+    if alpha.input_digest(inputs) != owner['input_sha256']:
+        raise ValueError('Retained private Alpha inputs differ from the allocation; preserve original scratch')
+
+
+def cleanup_replaced_archive_scratch(delivery, original, owner):
     pending = delivery.pending(original)
     if not recovery.exists(pending):
         return
     try:
-        if (delivery.sealed(original) is None and not recovery.exists(delivery.attempt(original))
-                and not delivery.has_export_evidence(original)):
-            work = pending / 'export' / 'work'
-            if recovery.exists(work):
-                shutil.rmtree(recovery.private(work, confined=True))
-            temp = pending / 'tmp'
-            if recovery.exists(temp):
-                for path in recovery.private(temp).iterdir():
-                    if path.name.startswith('aegis-core-'):
-                        shutil.rmtree(recovery.private(path))
+        if delivery.sealed(original) is not None or recovery.exists(delivery.attempt(original)) or delivery.has_export_evidence(original):
+            return
     except (OSError, ValueError):
-        print('::warning::The original archive scratch could not be inspected or reclaimed')
+        print('::warning::The original archive scratch could not be inspected')
+        return
+    check_retained_alpha_inputs(delivery, owner)
+    try:
+        work = pending / 'export' / 'work'
+        if recovery.exists(work):
+            shutil.rmtree(recovery.private(work, confined=True))
+        temp = pending / 'tmp'
+        if recovery.exists(temp):
+            for path in recovery.private(temp).iterdir():
+                if path.name.startswith('aegis-core-'):
+                    shutil.rmtree(recovery.private(path))
+    except (OSError, ValueError):
+        print('::warning::The original archive scratch could not be reclaimed')
 
 
 def sync_directory(path):

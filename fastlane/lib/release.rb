@@ -591,7 +591,8 @@ module AegisRelease
           # Apple checks run before creating the permanent intent. The block can
           # invoke the transport only after the create-only record was read back.
           result = client.upload_manual_delivery(path, parameters.fetch('ipaSha256'),
-                                                prepare_transfer: journal.method(:prepare_manual_transfer)) do |transfer|
+                                                prepare_transfer: journal.method(:prepare_manual_transfer),
+                                                authorize_transfer: -> { admit_source!(require_active_upload: true) }) do |transfer|
             journal.perform('apple-upload', parameters, &transfer)
           end
         else
@@ -614,10 +615,12 @@ module AegisRelease
       admit_source!
     end
 
-    def admit_source!
+    def admit_source!(require_active_upload: false)
       sha = AegisRelease.source(request.root).fetch('sha')
+      env = { 'RELEASE_DESTINATION' => request.destination, 'RELEASE_TAG' => request.tag }
+      env['RELEASE_REQUIRE_ACTIVE_UPLOAD'] = 'true' if require_active_upload
       run('node', File.join(request.root, 'scripts/ci/ios-release-preflight.mjs'), '--sha', sha,
-            env: { 'RELEASE_DESTINATION' => request.destination, 'RELEASE_TAG' => request.tag })
+          env: env)
     end
 
     def store

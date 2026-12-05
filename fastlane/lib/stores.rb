@@ -44,10 +44,8 @@ module AegisRelease
     end
 
     def prepare_manual_transfer
-      original_archive = durable('upload-authorize').strip
-      return if original_archive.empty?
-
-      -> { durable('upload-check-local', '--original-archive', original_archive) }
+      proof = durable('upload-authorize').strip
+      -> { durable('upload-check-local', '--local-proof', proof) }
     end
   end
 
@@ -90,7 +88,7 @@ module AegisRelease
       upload_result
     end
 
-    def upload_manual_delivery(ipa, expected_sha256, prepare_transfer: nil)
+    def upload_manual_delivery(ipa, expected_sha256, prepare_transfer: nil, authorize_transfer: nil)
       inventory = manual_delivery_inventory
       AegisRelease.require!(inventory['buildId'].nil? && inventory.fetch('uploads').empty?,
                             'ASC already contains this iOS build or upload; reconcile read-only')
@@ -117,9 +115,9 @@ module AegisRelease
         key_path = File.join(directory, "AuthKey_#{key_id}.p8")
         File.open(key_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |file| file.write(key) }
         transfer = lambda do
-          AegisRelease.require!(AegisRelease.digest(ipa) == expected_sha256, 'IPA bytes changed after upload intent')
           local_check = prepare_transfer&.call
-          @admission&.call
+          (authorize_transfer || @admission)&.call
+          AegisRelease.require!(AegisRelease.digest(ipa) == expected_sha256, 'IPA bytes changed after upload intent')
           local_check&.call
           AegisRelease.command('xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios',
                                '--apiKey', key_id, '--apiIssuer', issuer, '--p8-file-path', key_path,

@@ -285,6 +285,25 @@ test('iOS workflow credentials and permissions stay in their protected stage', (
   }
 });
 
+test('final upload admission checks run liveness before checking the current main tip', async () => {
+  const {iosReleasePreflight} = await load();
+  const env = {...environment, GITHUB_RUN_ID: '7', RELEASE_REQUIRE_ACTIVE_UPLOAD: 'true', RELEASE_DESTINATION: 'testflight'};
+  const calls = [];
+  const api = status => {
+    const fixture = apiFixture();
+    return async (repo, path, options) => {
+      calls.push(path);
+      if (path === '/actions/runs/7') return {id: 7, run_attempt: 1, status, head_sha: sha, head_branch: 'main', event: 'workflow_dispatch'};
+      return fixture(repo, path, options);
+    };
+  };
+  await assert.rejects(iosReleasePreflight(sha, {environment: env, api: api('completed'), quality: async () => true}), /no longer active/u);
+  assert.equal(calls.at(-1), '/actions/runs/7');
+  calls.length = 0;
+  await iosReleasePreflight(sha, {environment: env, api: api('in_progress'), quality: async () => true});
+  assert.deepEqual(calls.slice(-2), ['/actions/runs/7', '/git/ref/heads/main']);
+});
+
 test('unsigned archive isolates fork PRs and tolerates missing runner labels', () => {
   const workflow = parse(readFileSync('.github/workflows/ios-release-validation.yml', 'utf8'));
   const route = workflow.jobs['ios-archive']['runs-on'];

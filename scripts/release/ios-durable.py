@@ -138,11 +138,14 @@ def main():
     parser.add_argument('--version')
     parser.add_argument('--build')
     parser.add_argument('--profile')
-    parser.add_argument('--original-archive')
+    parser.add_argument('--local-proof')
     args = parser.parse_args()
     if args.operation == 'upload-check-local':
-        from ios_manual_delivery import check_local_original_export
-        check_local_original_export(args.original_archive or '')
+        from ios_manual_delivery import check_local_transfer
+        proof = json.loads(args.local_proof or '{}')
+        if not isinstance(proof, dict) or set(proof) != {'host_sha256', 'original_archive'}:
+            raise ValueError('Missing final local transfer proof')
+        check_local_transfer(proof['host_sha256'], proof['original_archive'])
         return
     if args.operation == 'seal':
         seal(args.directory, os.environ)
@@ -182,8 +185,8 @@ def main():
         if current != owner:
             raise ValueError('Manual delivery owner changed before transfer')
         delivery.check_replaced_export(original, owner)
-        if original != owner:
-            print(delivery.attempt(original).relative_to(delivery.root))
+        relative = str(delivery.attempt(original).relative_to(delivery.root)) if original != owner else None
+        print(json.dumps(dict(host_sha256=owner['host_sha256'], original_archive=relative)))
     else:
         writer = manual_delivery_writer(store, budget, args.directory, intent)
         if writer and args.operation == 'upload-start':

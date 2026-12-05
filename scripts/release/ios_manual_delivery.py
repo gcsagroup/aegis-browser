@@ -129,12 +129,26 @@ def export_evidence(pending):
                                 if path.name.startswith('gym_output'))
 
 
-def check_local_original_export(relative):
+def signing_marker_digest(root):
+    private(root)
+    value = private(root / 'host-id', file=True).read_text()
+    if not re.fullmatch('[a-f0-9]{64}', value):
+        raise ValueError('Invalid signing host identity')
+    return hashlib.sha256(bytes.fromhex(value)).hexdigest()
+
+
+def check_local_transfer(host_sha256, relative):
+    root = Path.home() / '.local/share/aegis-ios-manual-delivery'
+    if signing_marker_digest(root) != host_sha256:
+        raise ValueError('The authorized signing storage changed before transfer')
+    if relative is None:
+        return
+    if not isinstance(relative, str):
+        raise ValueError('Invalid local original archive identity')
     parts = Path(relative).parts
     if (len(parts) != 3 or COORDINATE.fullmatch(f'{parts[0]}({parts[1]})') is None
             or re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-run[1-9][0-9]{0,19}-1', parts[2]) is None):
         raise ValueError('Invalid local original archive identity')
-    root = private(Path.home() / '.local/share/aegis-ios-manual-delivery')
     attempt = root.joinpath(*parts)
     if attempt.resolve() != attempt or exists(attempt) or export_evidence(attempt.with_suffix('.pending')):
         raise ValueError('The original export appeared after recovery took ownership; preserve both attempts')
@@ -166,11 +180,7 @@ class Delivery:
                         os.fsync(handle.fileno())
                 except FileExistsError:
                     pass
-        private(self.root)
-        value = private(marker, file=True).read_text()
-        if not re.fullmatch('[a-f0-9]{64}', value):
-            raise ValueError('Invalid signing host identity')
-        return hashlib.sha256(bytes.fromhex(value)).hexdigest()
+        return signing_marker_digest(self.root)
 
     def validate(self, record):
         expected = dict(schema=SCHEMA, profile=self.profile, kind=self.kind, version=self.version, build=self.build,

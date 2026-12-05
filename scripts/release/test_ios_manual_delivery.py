@@ -211,12 +211,11 @@ class RecoveryFixture(unittest.TestCase):
               patch.object(durable, 'manual_delivery_writer', side_effect=lambda *args: real_writer(*args, action=action)),
               redirect_stdout(local_check)):
             durable.main()
-        original = local_check.getvalue().strip()
+        proof = local_check.getvalue().strip()
         if before_local_check is not None:
             before_local_check()
-        if original:
-            with patch.object(sys, 'argv', ['ios-durable.py', 'upload-check-local', '--original-archive', original]):
-                durable.main()
+        with patch.object(sys, 'argv', ['ios-durable.py', 'upload-check-local', '--local-proof', proof]):
+            durable.main()
         ipa = next(root.glob('*.ipa'))
         self.transport_calls.append((os.environ['GITHUB_RUN_ID'], action.transport.digest(ipa), ipa.read_bytes()))
         if lose_receipt:
@@ -997,6 +996,24 @@ class RecoveryFixture(unittest.TestCase):
         self.assertIsNotNone(original.journal()[0])
         self.assertIsNone(original.journal()[1])
         self.assertEqual(self.transport_calls, [])
+
+    def test_swapped_signing_storage_after_remote_authorization_blocks_transport(self):
+        delivery, _, sealed = self.packaged('38')
+        self.add_run(3802, recovery=True, build='38')
+
+        def swap_marker():
+            marker = delivery.root / 'host-id'
+            marker.write_text('0' * 64)
+
+        with self.context(3802, origin=3801, build='38', stage='upload', manifest=sealed['manifestSha256']) as workspace:
+            action.restore_private_beta()
+            action.manual_preflight()
+            os.environ['AEGIS_IOS_VERIFIED_MANIFEST_SHA256'] = sealed['manifestSha256']
+            with (patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(workspace, before_local_check=swap_marker)),
+                  self.assertRaisesRegex(ValueError, 'authorized signing storage changed')):
+                action.manual_upload()
+        self.assertEqual(self.transport_calls, [])
+        self.assertIsNotNone(delivery.journal()[0])
 
     def test_missing_or_wrong_firebase_registration_does_not_reserve_build(self):
         self.add_run(3701)

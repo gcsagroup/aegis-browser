@@ -122,6 +122,15 @@ class IosLifecycleTest < ReleaseFixture
       refute File.exist?(key_path)
       assert_empty Dir.children(runner_temp)
       ordering.clear
+      error = assert_raises(AegisRelease::Error) do
+        store.upload_manual_delivery(ipa, sha, authorize_transfer: -> { File.binwrite(ipa, 'changed during admission') }) do |send|
+          send.call
+        end
+      end
+      assert_match(/IPA bytes changed/, error.message)
+      refute_includes ordering, 'transport'
+      File.binwrite(ipa, 'signed IPA bytes')
+      ordering.clear
       admitted = true
       store.instance_variable_set(:@admission, -> { raise AegisRelease::Error, 'release admission changed' unless admitted })
       error = assert_raises(AegisRelease::Error) do
