@@ -194,7 +194,7 @@ class RecoveryFixture(unittest.TestCase):
         target.write_text(json.dumps(manifest))
         (path / 'ios-manifest.json.sha256').write_text(action.transport.digest(target) + '  ios-manifest.json\n')
 
-    def publish_fixture(self, root, *, lose_receipt=False, before_authorize=None):
+    def publish_fixture(self, root, *, lose_receipt=False, before_local_check=None):
         """The Apple transport boundary. Execute the real Python durable CLI before the fake send."""
         params = action.manual_upload_parameters()
         manifest_path = root / 'ios-manifest.json'
@@ -206,11 +206,17 @@ class RecoveryFixture(unittest.TestCase):
         with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-start', '--directory', str(root)]),
               patch.object(durable, 'manual_delivery_writer', side_effect=lambda *args: real_writer(*args, action=action))):
             durable.main()
-        if before_authorize is not None:
-            before_authorize()
+        local_check = io.StringIO()
         with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-authorize', '--directory', str(root)]),
-              patch.object(durable, 'manual_delivery_writer', side_effect=lambda *args: real_writer(*args, action=action))):
+              patch.object(durable, 'manual_delivery_writer', side_effect=lambda *args: real_writer(*args, action=action)),
+              redirect_stdout(local_check)):
             durable.main()
+        original = local_check.getvalue().strip()
+        if before_local_check is not None:
+            before_local_check()
+        if original:
+            with patch.object(sys, 'argv', ['ios-durable.py', 'upload-check-local', '--original-archive', original]):
+                durable.main()
         ipa = next(root.glob('*.ipa'))
         self.transport_calls.append((os.environ['GITHUB_RUN_ID'], action.transport.digest(ipa), ipa.read_bytes()))
         if lose_receipt:
@@ -968,7 +974,7 @@ class RecoveryFixture(unittest.TestCase):
         self.assertEqual(self.transport_calls, [])
         self.assertTrue((original.attempt(owner) / 'package' / receipt['ipa']['name']).exists())
 
-    def test_late_original_export_after_intent_blocks_transport(self):
+    def test_late_original_export_after_remote_authorization_blocks_transport(self):
         self.profile, self.kind = 'beta', 'external-beta'
         self.add_run(3701)
         original = self.delivery(3701)
@@ -985,7 +991,7 @@ class RecoveryFixture(unittest.TestCase):
             action.manual_preflight()
             os.environ['AEGIS_IOS_VERIFIED_MANIFEST_SHA256'] = receipt['manifestSha256']
             with (patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(
-                    workspace, before_authorize=lambda: self.write_export(original.pending(old_owner) / 'export', '37'))),
+                    workspace, before_local_check=lambda: self.write_export(original.pending(old_owner) / 'export', '37'))),
                   self.assertRaisesRegex(ValueError, 'original export appeared')):
                 action.manual_upload()
         self.assertIsNotNone(original.journal()[0])
@@ -1019,7 +1025,20 @@ class RecoveryFixture(unittest.TestCase):
             action.check_new_upload_runs()
             action.package_manual_delivery(self.delivery(3702),
                                            lambda env: self.fixture_command(action.ROOT/'release', 'ios', 'package', '37', environment=env))
-        self.assertEqual(self.records.read('export-start', self.delivery(3702).key)['run_id'], '3702')
+        delivery = self.delivery(3702)
+        owner, _ = delivery.owners()
+        self.assertEqual(owner['run_id'], '3702')
+        self.api.jobs[3702][0]['conclusion'] = 'success'
+        expected = delivery.sealed(owner)['manifestSha256']
+        with (self.context(3702, stage='upload', manifest=expected) as workspace,
+              patch.object(action.alpha, 'checked_inputs', return_value=({}, {})),
+              patch.object(action.alpha, 'input_digest', return_value=CATALOGUE),
+              patch.object(action.alpha, 'legacy'), patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(workspace))):
+            action.restore_private_beta()
+            action.manual_preflight()
+            os.environ['AEGIS_IOS_VERIFIED_MANIFEST_SHA256'] = expected
+            action.manual_upload()
+        self.assertEqual(len(self.transport_calls), 1)
         self.assertEqual(len(self.compile_calls), 1)
 
     def test_cleanup_keeps_pending_private_alpha_inputs_when_the_retained_copy_is_damaged(self):
@@ -1084,6 +1103,33 @@ class RecoveryFixture(unittest.TestCase):
             action.import_package()
         api.assert_not_called()
         self.assertEqual(original.journal(), (None, None))
+
+    def test_recovery_preserves_original_scratch_if_replacement_alpha_inputs_are_damaged(self):
+        self.kind = 'private-alpha'
+        self.add_run(3801, build='38')
+        original = self.delivery(3801, build='38')
+        old_owner = self.reserve(original, CATALOGUE)
+        self.api.runs[3801]['status'] = 'completed'
+        self.add_run(3802, build='38', recovery=True)
+        replacement = self.delivery(3802, origin=3801, build='38')
+        with (self.context(3802, build='38', origin=3801),
+              patch.object(action.alpha, 'checked_inputs', return_value=({}, None)),
+              patch.object(action.alpha, 'input_digest', return_value=CATALOGUE)):
+            action.package_manual_delivery(replacement, lambda env: self.fixture_command(
+                action.ROOT/'release', 'ios', 'package', '38', environment=env))
+        _, owner = replacement.owners()
+        self.assertFalse(replacement.pending(owner).exists())
+        original_work = original.pending(old_owner) / 'export' / 'work'
+        original_work.parent.mkdir(mode=0o700)
+        original_work.mkdir(mode=0o700)
+        self.api.runs[3802]['status'] = 'completed'
+        self.add_run(3803, build='38', recovery=True)
+        with (self.context(3803, build='38', origin=3801),
+              patch.object(action.alpha, 'checked_inputs', return_value=({}, None)),
+              patch.object(action.alpha, 'input_digest', return_value='d' * 64),
+              self.assertRaisesRegex(ValueError, 'preserve original scratch')):
+            action.recover_manual_delivery()
+        self.assertTrue(original_work.is_dir())
 
     def test_unsealed_signed_export_is_repaired_and_tampering_never_falls_back_to_rebuild(self):
         self.add_run(3801, build='38')

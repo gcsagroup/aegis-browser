@@ -132,12 +132,18 @@ def manual_delivery_writer(store, budget, directory, intent, *, action=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['export-start', 'seal', 'upload-start', 'upload-authorize', 'upload-result', 'upload-check'])
+    parser.add_argument('operation', choices=['export-start', 'seal', 'upload-start', 'upload-authorize',
+                                               'upload-check-local', 'upload-result', 'upload-check'])
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--version')
     parser.add_argument('--build')
     parser.add_argument('--profile')
+    parser.add_argument('--original-archive')
     args = parser.parse_args()
+    if args.operation == 'upload-check-local':
+        from ios_manual_delivery import check_local_original_export
+        check_local_original_export(args.original_archive or '')
+        return
     if args.operation == 'seal':
         seal(args.directory, os.environ)
         return
@@ -176,6 +182,8 @@ def main():
         if current != owner:
             raise ValueError('Manual delivery owner changed before transfer')
         delivery.check_replaced_export(original, owner)
+        if original != owner:
+            print(delivery.attempt(original).relative_to(delivery.root))
     else:
         writer = manual_delivery_writer(store, budget, args.directory, intent)
         if writer and args.operation == 'upload-start':

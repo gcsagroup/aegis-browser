@@ -111,11 +111,14 @@ class IosLifecycleTest < ReleaseFixture
       assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent'], ordering
       assert_empty Dir.children(runner_temp)
       ordering.clear
-      store.upload_manual_delivery(ipa, sha) do |send|
+      store.instance_variable_set(:@admission, -> { ordering << 'source admission' })
+      prepare = -> { ordering << 'durable authorization'; -> { ordering << 'local evidence' } }
+      store.upload_manual_delivery(ipa, sha, prepare_transfer: prepare) do |send|
         ordering << 'create intent'
         send.call
       end
-      assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent', 'transport'], ordering
+      assert_equal ['builds', "apps/#{app}/buildUploads", 'source admission', 'create intent',
+                    'durable authorization', 'source admission', 'local evidence', 'transport'], ordering
       refute File.exist?(key_path)
       assert_empty Dir.children(runner_temp)
       ordering.clear

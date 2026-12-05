@@ -372,15 +372,15 @@ def seal_manual_delivery(delivery, owner):
 
 def finish_sealed_archive_cleanup(delivery, owner):
     delivery.assert_current(owner, recovering=bool(delivery.original_run))
+    if delivery.kind == 'private-alpha':
+        inputs, _ = alpha.checked_inputs(delivery.attempt(owner) / 'inputs')
+        if alpha.input_digest(inputs) != owner['input_sha256']:
+            raise ValueError('Retained private Alpha inputs differ from the allocation; preserve original scratch')
     pending = delivery.pending(owner)
     original, _ = delivery.owners()
     if original != owner:
         cleanup_replaced_archive_scratch(delivery, original)
     if recovery.exists(pending):
-        if delivery.kind == 'private-alpha':
-            inputs, _ = alpha.checked_inputs(delivery.attempt(owner) / 'inputs')
-            if alpha.input_digest(inputs) != owner['input_sha256']:
-                raise ValueError('Retained private Alpha inputs differ from the allocation; preserve original scratch')
         shutil.rmtree(recovery.private(pending))
 
 
@@ -1085,7 +1085,9 @@ def private_alpha_stopped_before_allocation(record, job):
             or any(record.get(key, {}).get('id') != durable.REPOSITORY_ID for key in ('repository', 'head_repository'))):
         return False
     budget = durable.key(os.environ['RELEASE_VERSION'], os.environ['RELEASE_BUILD'])
-    return durable.records().read('export-start', budget) is None
+    owner = durable.records().read('export-start', budget)
+    return (owner is None or (owner.get('schema') == recovery.SCHEMA and
+                              owner.get('run_id') != str(record['id'])))
 
 
 def import_package():

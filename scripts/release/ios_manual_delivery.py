@@ -117,6 +117,29 @@ def exists(path):
     return path.exists() or path.is_symlink()
 
 
+def export_evidence(pending):
+    if not exists(pending):
+        return False
+    export = private(pending) / 'export'
+    if exists(export) and any(path.name != 'work' for path in private(export).iterdir()):
+        return True
+    # Gym places complete and partial exports here before moving them to output_directory.
+    temp = pending / 'tmp'
+    return exists(temp) and any(any(private(path).iterdir()) for path in private(temp).iterdir()
+                                if path.name.startswith('gym_output'))
+
+
+def check_local_original_export(relative):
+    parts = Path(relative).parts
+    if (len(parts) != 3 or COORDINATE.fullmatch(f'{parts[0]}({parts[1]})') is None
+            or re.fullmatch(r'[0-9]{8}T[0-9]{6}Z-run[1-9][0-9]{0,19}-1', parts[2]) is None):
+        raise ValueError('Invalid local original archive identity')
+    root = private(Path.home() / '.local/share/aegis-ios-manual-delivery')
+    attempt = root.joinpath(*parts)
+    if attempt.resolve() != attempt or exists(attempt) or export_evidence(attempt.with_suffix('.pending')):
+        raise ValueError('The original export appeared after recovery took ownership; preserve both attempts')
+
+
 class Delivery:
     def __init__(self, store, version, build, source, run_id, runner, root, original_run=None, *, profile='alpha', kind='standard'):
         self.store, self.source, self.run_id, self.runner, self.root = store, source, run_id, runner, root
@@ -188,17 +211,7 @@ class Delivery:
         return self.attempt(owner).with_suffix('.pending')
 
     def has_export_evidence(self, owner):
-        pending = self.pending(owner)
-        if not exists(pending):
-            return False
-        export = private(pending) / 'export'
-        if exists(export) and any(path.name != 'work' for path in private(export).iterdir()):
-            return True
-        # Gym exports to a temporary gym_output directory before moving files
-        # to output_directory. Any files there may be a complete or partial export.
-        temp = pending / 'tmp'
-        return exists(temp) and any(any(private(path).iterdir()) for path in private(temp).iterdir()
-                                    if path.name.startswith('gym_output'))
+        return export_evidence(self.pending(owner))
 
     def seal_key(self, owner):
         return seal_key(self.key, owner['run_id'], owner['attempt'])
