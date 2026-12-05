@@ -410,8 +410,8 @@ function collectSourceSnapshot(outDir) {
   const android = identityTarget === 'android';
   const pin = android ? JSON.parse(run('python3',
     [join(scriptDir, 'verify-build-source.py'), '--android-package-inputs', 'json'], repoRoot)) : {
-    chromiumBase: readFileSync(join(browserRoot, 'CHROMIUM_COMMIT'), 'utf8').trim(),
-    chromiumVersion: readFileSync(join(browserRoot, 'CHROMIUM_VERSION'), 'utf8').trim(),
+    chromiumBase: readFileSync(new URL('../CHROMIUM_COMMIT', import.meta.url), 'utf8').trim(),
+    chromiumVersion: readFileSync(new URL('../CHROMIUM_VERSION', import.meta.url), 'utf8').trim(),
     patchDirectory: 'patches',
   };
   const {chromiumBase, chromiumVersion} = pin;
@@ -1063,14 +1063,12 @@ function snapshotArtifacts(args) {
       assert(apks.find((item) => item.name === name)?.sha256 === alias.sha256,
         'Android 具名包与侧载副本必须对应同一份 APK');
     }
-    const aapt2 = join(configuredChromiumSource(), 'third_party/android_build_tools/aapt2/cipd/aapt2');
-    const tool = existsSync(aapt2) ? ['--aapt2', aapt2] : [];
     const manifests = new Map();
     for (const apk of apks) {
       const path = join(artifactRoot, apk.relativePath);
       if (!manifests.has(apk.sha256)) {
         const observed = JSON.parse(run('python3', [join(scriptDir, 'verify-build-source.py'),
-          '--inspect-android-apk', path, ...tool], repoRoot));
+          '--inspect-android-apk', path], repoRoot));
         assert(observed.versionName === android.versionName && observed.versionCode === android.versionCode,
           'Android 打包期间安装版本发生变化');
         manifests.set(apk.sha256, observed);
