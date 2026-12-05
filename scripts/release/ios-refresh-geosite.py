@@ -161,7 +161,7 @@ def update_pins(originals, current, candidate, source_commit, tag_commit):
             f"({old_id}), GeoSite source {old_source}.": (f"({new_id}), GeoSite source {source_commit}.", 1),
         },
         SELECTION_TEST: {old_tag: (new_tag, 1), old_date: (new_date, 1), old_sha: (new_sha, 1)},
-        NOTICES: {old_tag: (new_tag, 2), old_source: (source_commit, 2)},
+        NOTICES: {old_tag: (new_tag, 3), old_source: (source_commit, 2)},
         NOTICES_TEST: {old_tag: (new_tag, 1), old_source: (source_commit, 1)},
     }
     return {path: replace(path, originals[path].decode("utf-8"), replacements)

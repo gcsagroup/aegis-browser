@@ -145,14 +145,48 @@ class MacosDmgTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             app, env, report, calls, runner = self.package_fixture(root)
+            def inspect(command):
+                if command[0].endswith('hdiutil'):
+                    staged = root / 'output' / 'stage' / app.name / 'Contents/Resources'
+                    self.assertIn(b'libtorrent-rasterbar', (staged / 'AegisThirdPartyNotices.txt').read_bytes())
+                    self.assertTrue((staged / 'AegisLibtorrentRouteSource.txt').is_file())
+                return runner(command)
+
             with self.fake_verifier(report) as verify:
-                receipt = dmg.package(env, runner=runner)
+                receipt = dmg.package(env, runner=inspect)
             self.assertEqual(receipt['sourceSha'], SHA)
             self.assertEqual(receipt['packagingSourceSha'], 'b' * 40)
             self.assertEqual(receipt['appBuildIdentity'], report)
             self.assertGreaterEqual(verify.call_count, 2)
             self.assertIn(str(app), verify.call_args.args[0])
             self.assertTrue(calls)
+            self.assertFalse((app / 'Contents/Resources/AegisThirdPartyNotices.txt').exists())
+
+    def test_staged_notices_come_from_the_verified_product_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            app, env, report, _, runner = self.package_fixture(root)
+            product = root / 'product'
+            env['MACOS_PRODUCT_CHECKOUT'] = str(product)
+            for relative, content in {
+                'apps/browser/scripts/write-build-identity.mjs': b'product verifier',
+                'apps/browser/MACOS_THIRD_PARTY_NOTICES.txt': b'product notices',
+                'apps/browser/overlay/third_party/aegis_libtorrent/UPSTREAM_ROUTE_H.txt': b'product route source',
+            }.items():
+                path = product / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+
+            def inspect(command):
+                if command[0].endswith('hdiutil'):
+                    staged = root / 'output' / 'stage' / app.name / 'Contents/Resources'
+                    self.assertEqual((staged / 'AegisThirdPartyNotices.txt').read_bytes(), b'product notices')
+                    self.assertEqual((staged / 'AegisLibtorrentRouteSource.txt').read_bytes(), b'product route source')
+                return runner(command)
+
+            with self.fake_verifier(report):
+                dmg.package(env, runner=inspect)
+            self.assertFalse((app / 'Contents/Resources/AegisThirdPartyNotices.txt').exists())
 
     def test_existing_build_lock_rejects_package_before_output_or_signing(self):
         with tempfile.TemporaryDirectory() as directory:

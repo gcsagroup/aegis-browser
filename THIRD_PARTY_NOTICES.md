@@ -20,8 +20,12 @@ Third-party components retain their own licenses and notices.
   accompany the Mac App; its unmodified routing header is bundled as a separate resource.
 - **Boost headers** used by the macOS torrent integration: [Boost Software License 1.0](apps/browser/overlay/third_party/aegis_libtorrent/BOOST_LICENSE_1_0.txt). The build still uses host-provided headers; a license notice does not establish a reproducible dependency version.
 
-The macOS packager installs [Aegis's additional notices](apps/browser/MACOS_THIRD_PARTY_NOTICES.txt)
-inside `Contents/Resources/AegisThirdPartyNotices.txt` before signing the staged copy.
+The macOS DMG and stable-channel packagers install [Aegis's additional notices](apps/browser/MACOS_THIRD_PARTY_NOTICES.txt)
+from the verified product checkout into `Contents/Resources/AegisThirdPartyNotices.txt` before signing the staged copy.
+If the app contains the pinned Aegis build of Xray-core, the packager also adds its
+runtime notices and links to the matching [upstream source](https://github.com/XTLS/Xray-core/tree/676eaf66f8f05d4d558ee7a74b4736623d3feeb9)
+and [Aegis modifications and build instructions](https://github.com/gcsagroup/aegis-browser/tree/24803e103817388b30670cd15c045ea5432e88b8/apps/browser/access-owned-core).
+The modified Xray source covered by MPL-2.0 is available under that license.
 The Chromium metadata in `third_party/aegis_libtorrent` and
 `third_party/aegis_webui_licenses` makes these dependencies discoverable by the
 credits generator on applicable platforms. Source metadata is not proof that a
@@ -51,6 +55,21 @@ and precompiled SDK binaries retain the applicable Google SDK/service terms.
 See [Firebase's upstream explanation](https://github.com/firebase/firebase-ios-sdk/blob/dc6dfd442b1f3ec215ed62b8beb2623ffab010d6/README.md#L59-L61).
 Component-specific notices are retained as well, including
 [Crashlytics' bundled libunwind copyright and MIT terms](scripts/licenses/sdk-licenses/firebase-crashlytics.txt).
+
+Access builds link a Go runtime. The [Go runtime inventory](scripts/licenses/access-core/go-runtime.json)
+records module versions and source locations. The [app notices](apps/ios/AegisApp/ThirdPartyNotices.txt)
+include the applicable license and copyright texts, including the separate Go
+protobuf, Go gRPC, and REALITY notices.
+
+### iOS 1.0.4 (9) GitHub prerelease
+
+The notices for the IPA with SHA-256
+`51122e62d34f09248140e364416d1251dbfa3cb5e6bbd609d85e890c6a60ce40`
+are supplemented by the [release-specific Access runtime notices](scripts/licenses/history/ios-1.0.4-9-access.txt).
+The supplement has SHA-256 `ab25d44d4b020ba6c661284f4a98cca53571c617e45f12cefbc70b3de2cefd45`.
+The prerelease's [Go module pins](https://github.com/gcsagroup/aegis-browser/blob/c5b4257a221b7d4434a113d2c13d870139b8d6fa/apps/ios/EmbeddedCore/bridge/go.mod)
+identify the corresponding Go dependency sources. The supplement includes
+pinned source links for Xray-core and REALITY.
 
 `python3 -B scripts/licenses/third_party_notices.py check` rejects stale generated
 notices or changed SDK pins. The iOS export verifier requires the notices and

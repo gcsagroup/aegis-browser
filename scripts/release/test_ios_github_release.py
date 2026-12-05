@@ -91,6 +91,77 @@ def valid_evidence(profile='beta', version='1.1.0', build='8'):
 
 
 class CandidateEvidenceTests(unittest.TestCase):
+    def test_historical_ipa_uses_the_producer_verifier_without_requiring_embedded_core(self):
+        self.assert_historical_ipa_verifier_starts(with_node_helpers=False)
+
+    def test_historical_ipa_loads_both_node_helpers_from_the_producer(self):
+        self.assert_historical_ipa_verifier_starts(with_node_helpers=True)
+
+    def assert_historical_ipa_verifier_starts(self, *, with_node_helpers):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp)
+            fixtures = (
+                'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared/vendor/NOTICE.txt',
+                'apps/browser/overlay/chrome/browser/resources/aegis_agent/local_ai/bergamot/LICENSE',
+                'apps/ios/BrowserKit/Resources/FILTER-LICENSE.txt',
+                'apps/ios/AegisPolicyKit/Resources/public_suffix_list.dat',
+                'apps/ios/AegisApp/ThirdPartyNotices.txt',
+                'apps/ios/Aegis.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved',
+                'scripts/licenses/third_party_notices.py',
+                'scripts/release/safari_manifest.py',
+                'scripts/release/verify-ipa.py',
+            )
+            node_helpers = (
+                'apps/ios/scripts/external_beta_nodes.py',
+                'apps/ios/scripts/private_alpha_nodes.py',
+            )
+            verifier_sources = (
+                *node_helpers,
+                'scripts/licenses/third_party_notices.py',
+                'scripts/release/safari_manifest.py',
+                'scripts/release/verify-ipa.py',
+            ) if with_node_helpers else ()
+            for name in fixtures:
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('# fixture\n')
+            for name in verifier_sources:
+                path = repo / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((ROOT / name).read_bytes())
+            check = subprocess.check_output
+            run_git = subprocess.run
+
+            def git(*args):
+                return check(['git', '-C', repo, *args], text=True).strip()
+
+            git('init', '--quiet')
+            git('add', '.')
+            git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'pre-core producer')
+            producer, tree = git('rev-parse', 'HEAD', 'HEAD^{tree}').splitlines()
+            invoked = []
+
+            def run(command, **kwargs):
+                if command[:2] == ['git', 'fetch']:
+                    self.assertEqual(command[-1], producer)
+                    return None
+                if command[0] == 'git':
+                    return run_git(command, cwd=repo, **kwargs)
+                archive_root = Path(command[1]).parents[2]
+                self.assertTrue(all((archive_root / name).is_file() for name in fixtures))
+                self.assertFalse((archive_root / 'apps/ios/EmbeddedCore').exists())
+                for name in node_helpers:
+                    self.assertEqual((archive_root / name).is_file(), with_node_helpers, name)
+                invoked.append(command[-3:])
+                invocation = [*command[:2], '--help'] if with_node_helpers else command
+                return run_git(invocation, capture_output=True, **kwargs)
+
+            with (patch.object(release.subprocess, 'run', side_effect=run),
+                  patch.object(release.subprocess, 'check_output', side_effect=lambda command, **_: git(*command[1:]))):
+                release._verify_packaged_ipa(repo / 'fixture.ipa', '1.0.3', '20', 'release', producer, tree, SHA)
+            self.assertEqual(invoked, [['1.0.3', '20', 'release']])
+
     def test_repository_root_has_no_trailing_slash(self):
         result = subprocess.CompletedProcess([], 0, '{}', '')
         with patch.object(release.subprocess, 'run', return_value=result) as command:
