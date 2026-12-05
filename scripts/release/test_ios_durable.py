@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -101,6 +102,24 @@ class IosDurableTests(unittest.TestCase):
                         self.assertRaises(ValueError):
                     durable.seal(Path(temporary), {})
                 self.assertIsNone(self.store.read('package', durable.key('1.0.0', '20')))
+
+    def test_legacy_upload_journal_writes_and_checks_result_without_a_snapshot(self):
+        with (tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {}, clear=True),
+              patch.object(durable, 'records', return_value=self.store)):
+            root = Path(temporary)
+            origin = self.package(root)
+            intent = dict(operation='apple-upload', platform='ios', applicationId='com.gcsa.aegis',
+                          version='1.0.0', build='20', profile='alpha', format='ipa',
+                          manifestSha256=origin['manifestSha256'], parameters={})
+            result = dict(intent=intent, result=dict(status='uploaded_processing_unverified'))
+            (root / 'apple-upload-started.json').write_text(json.dumps(dict(intent, startedAt='fixture', outcome='unknown')))
+            (root / 'apple-upload-result.json').write_text(json.dumps(result))
+            for operation in ('upload-start', 'upload-result', 'upload-check'):
+                with patch.object(sys, 'argv', ['ios-durable.py', operation, '--directory', temporary]):
+                    durable.main()
+            budget = durable.key('1.0.0', '20')
+            self.assertEqual(self.store.read('upload-start', budget), intent)
+            self.assertEqual(self.store.read('upload-result', budget), result)
 
     def test_failed_combined_run_imports_the_original_sealed_artifact_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:

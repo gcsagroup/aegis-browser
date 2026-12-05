@@ -2,6 +2,7 @@
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../lib/release'
+require_relative '../../scripts/release/ios-private-alpha'
 
 class ReleaseFixture < Minitest::Test
   def setup
@@ -113,7 +114,7 @@ class ReleaseTest < ReleaseFixture
 
   def test_private_beta_inputs_are_opt_in_manual_only_and_scrubbed_before_build
     keys = %w[AEGIS_IOS_BETA_TEST_NODE_ENABLED AEGIS_IOS_TEST_NODE_BASE64 AEGIS_IOS_TEST_SUBSCRIPTION_BASE64
-              AEGIS_IOS_BETA_CATALOGUE_BASE64]
+              AEGIS_IOS_BETA_CATALOGUE_BASE64 AEGIS_IOS_EXTERNAL_BETA]
     previous = keys.to_h { |key| [key, ENV[key]] }
     [%w[release manual], %w[alpha manual], %w[beta cloud]].each do |profile, mode|
       keys.each { |key| ENV[key] = key.end_with?('ENABLED') ? 'true' : 'private-fixture' }
@@ -123,8 +124,13 @@ class ReleaseTest < ReleaseFixture
       keys.each { |key| refute ENV.key?(key) }
     end
     keys.drop(1).each { |key| ENV.delete(key) }
+    ENV['AEGIS_IOS_BETA_TEST_NODE_ENABLED'] = 'true'
+    flow = AegisRelease::Pipeline.new(request(profile: 'beta', signing_mode: 'manual', destination: 'testflight'), Object.new)
+    error = assert_raises(AegisRelease::Error) { flow.package_ios }
+    assert_match(/uses Alpha/, error.message)
     [false, true].each do |fail_verification|
       ENV['AEGIS_IOS_BETA_TEST_NODE_ENABLED'] = 'true'
+      ENV['AEGIS_IOS_EXTERNAL_BETA'] = 'true'
       req = request(profile: 'beta', destination: 'testflight', signing_mode: 'manual', run_id: "sealed-#{fail_verification}")
       flow = AegisRelease::Pipeline.new(req, Object.new)
       checks = self
@@ -135,12 +141,11 @@ class ReleaseTest < ReleaseFixture
         private_path = args[args.index('--directory') + 1]
         checks.assert(File.directory?(private_path))
         checks.assert_empty(env)
-        File.write(File.join(private_path, 'quota-state'), 'verified') if args[2] == 'stage-internal'
-        raise AegisRelease::Error, 'verification failed' if fail_verification && args[2] == 'verify-internal'
+        raise AegisRelease::Error, 'verification failed' if fail_verification && args[2] == 'verify-external'
       end
       flow.define_singleton_method(:package_ios_impl) do |_|
         keys.each { |key| checks.refute ENV.key?(key) }
-        checks.assert_equal ["AEGIS_INTERNAL_BETA_ENVELOPE_FILE=#{private_path}/nodes.sealed"], Shellwords.split(@private_beta_xcargs)
+        checks.assert_equal ["AEGIS_EXTERNAL_BETA_NODES_FILE=#{private_path}/nodes.sealed"], Shellwords.split(@private_beta_xcargs)
         [['fixture.ipa'], {}]
       end
       if fail_verification
@@ -148,13 +153,37 @@ class ReleaseTest < ReleaseFixture
       else
         _paths, details = flow.package_ios
         assert_equal true, details.fetch('privateBetaTestNode')
-        assert_equal true, details.fetch('privateBetaQuota')
-        assert_equal true, details.fetch('privateBetaTestCatalogue')
+        assert_equal true, details.fetch('externalBetaNodes')
       end
-      assert_equal %w[stage-internal verify-internal], calls
+      assert_equal %w[stage-external verify-external], calls
       refute File.exist?(private_path)
       assert_nil flow.instance_variable_get(:@private_beta_xcargs)
     end
+  ensure
+    previous&.each { |key, value| value ? ENV[key] = value : ENV.delete(key) }
+  end
+
+  def test_recoverable_external_beta_stages_approved_inputs_outside_the_export
+    pending = File.join(@root, '.artifacts', 'pending')
+    export_dir = File.join(pending, 'export')
+    ciphertext = 'sealed fixture'
+    settings = { 'RELEASE_STAGE' => 'package', 'RELEASE_RECOVERABLE' => 'true',
+                 'AEGIS_IOS_MANUAL_ARCHIVE_DIR' => export_dir, 'AEGIS_IOS_BETA_TEST_NODE_ENABLED' => 'true',
+                 'AEGIS_IOS_EXTERNAL_BETA' => 'true', 'AEGIS_IOS_MANUAL_INPUT_SHA256' => Digest::SHA256.hexdigest(ciphertext) }
+    previous = settings.keys.to_h { |key| [key, ENV[key]] }
+    ENV.update(settings)
+    pipeline = AegisRelease::Pipeline.new(request(profile: 'beta', destination: 'testflight', signing_mode: 'manual'), Object.new)
+    staged = []
+    pipeline.define_singleton_method(:run) do |*args|
+      directory = args.fetch(args.index('--directory') + 1)
+      staged << [args.fetch(2), directory]
+      File.write(File.join(directory, 'nodes.sealed'), ciphertext)
+    end
+    pipeline.define_singleton_method(:package_ios_impl) { |_| raise AegisRelease::Error, 'archive interrupted' }
+    assert_match(/archive interrupted/, assert_raises(AegisRelease::Error) { pipeline.package_ios }.message)
+    assert_equal ['stage-external'], staged.map(&:first)
+    assert_equal pending, File.dirname(staged.first.last)
+    assert_empty Dir.children(export_dir)
   ensure
     previous&.each { |key, value| value ? ENV[key] = value : ENV.delete(key) }
   end
@@ -601,6 +630,61 @@ class ReleaseTest < ReleaseFixture
     RbConfig::CONFIG['host_os'] = original_host
   end
 
+  def test_recoverable_standard_and_private_alpha_recheck_archive_after_staging
+    previous = ENV.to_h
+    original_host = RbConfig::CONFIG['host_os']
+    RbConfig::CONFIG['host_os'] = 'darwin'
+    ENV.update(
+      'GITHUB_ACTIONS' => 'true', 'GITHUB_SHA' => git('rev-parse', 'HEAD').strip,
+      'RELEASE_RECOVERABLE' => 'true', 'RELEASE_STAGE' => 'package',
+      'RELEASE_VERSION' => '3.2', 'RELEASE_BUILD' => '69', 'RELEASE_RUN_ID' => 'ios-gh-1-1',
+      'AEGIS_APPLE_TEAM_ID' => 'ABCDEFGHIJ', 'AEGIS_IOS_CERT_SHA1' => 'A' * 40,
+      'AEGIS_IOS_PROFILES' => AegisRelease::IOS_TARGETS.values.to_h { |id| [id, 'fixture'] }.to_json,
+      'AEGIS_IOS_BETA_TEST_NODE_ENABLED' => nil, 'AEGIS_IOS_EXTERNAL_BETA' => nil
+    )
+    [:standard, :private_alpha].product([false, true]).each do |route, deny_late|
+      private_root = File.join(@root, '.artifacts', "#{route}-#{deny_late}")
+      ENV['AEGIS_IOS_MANUAL_ARCHIVE_DIR'] = File.join(private_root, 'export')
+      FileUtils.mkdir_p(private_root)
+      events = []
+      builder = Object.new
+      builder.define_singleton_method(:update_code_signing_settings) { |**_options| events << :signing }
+      builder.define_singleton_method(:build_app) do |**_options|
+        events << :build
+        raise AegisRelease::Error, 'fixture Fastlane boundary'
+      end
+      root = @root
+      if route == :standard
+        flow = AegisRelease::Pipeline.new(request(signing_mode: 'manual', destination: 'testflight'), builder)
+        archive = -> { flow.package }
+      else
+        flow = AegisPrivateAlpha::Pipeline.new(private_root, builder)
+        flow.request.define_singleton_method(:root) { root }
+        archive = -> { flow.package_private }
+      end
+      flow.define_singleton_method(:admit_source!) { events << :source }
+      flow.define_singleton_method(:run) do |*args, **_options|
+        case args[2]
+        when 'check-manual-archive'
+          events << :guard
+          raise AegisRelease::Error, 'late archive guard rejected the run' if deny_late && events.include?(:core)
+        when 'stage'
+          events << :firebase
+        else
+          events << :core if File.basename(args[1]) == 'prepare-ios-package-core.sh'
+        end
+      end
+      error = assert_raises(AegisRelease::Error, &archive)
+      assert_equal(deny_late ? 'late archive guard rejected the run' : 'fixture Fastlane boundary', error.message)
+      expected = [:source, :guard, :firebase, :core] + [:signing] * 4 + [:source, :guard]
+      expected << :build unless deny_late
+      assert_equal expected, events
+    end
+  ensure
+    ENV.replace(previous)
+    RbConfig::CONFIG['host_os'] = original_host
+  end
+
   class FakeApple
     attr_reader :uploads
     attr_accessor :fail_upload
@@ -632,7 +716,7 @@ class ReleaseTest < ReleaseFixture
     AegisRelease::Pipeline.new(req, fastlane).extend(PipelineStub)
   end
 
-  def test_ios_export_limits_alpha_and_private_beta_to_internal_testing
+  def test_ios_export_limits_only_alpha_to_internal_testing
     routes = [%w[alpha artifacts], %w[alpha github-draft], %w[beta artifacts], %w[release artifacts],
               ['beta', 'testflight', true]]
     routes.each do |profile, destination, private_beta|
@@ -642,7 +726,7 @@ class ReleaseTest < ReleaseFixture
       builder = Object.new
       builder.define_singleton_method(:update_code_signing_settings) { |**_options| }
       checks = self
-      internal_only = profile == 'alpha' || private_beta == true
+      internal_only = profile == 'alpha'
       builder.define_singleton_method(:build_app) do |**build_options|
         checks.assert_equal(internal_only, build_options.fetch(:export_options).fetch(:testFlightInternalTestingOnly))
         checks.assert_includes(build_options.fetch(:xcargs).split, "AEGIS_FIREBASE_CHANNEL=#{profile}")
@@ -650,18 +734,19 @@ class ReleaseTest < ReleaseFixture
         File.write(File.join(build_options.fetch(:output_directory), build_options.fetch(:output_name)), 'fixture IPA')
       end
       keys = %w[AEGIS_APPLE_TEAM_ID AEGIS_IOS_PROFILES AEGIS_IOS_CERT_SHA1 AEGIS_IOS_BETA_TEST_NODE_ENABLED
-                AEGIS_IOS_TEST_NODE_BASE64 AEGIS_IOS_TEST_SUBSCRIPTION_BASE64]
+                AEGIS_IOS_TEST_NODE_BASE64 AEGIS_IOS_TEST_SUBSCRIPTION_BASE64 AEGIS_IOS_EXTERNAL_BETA]
       previous = keys.to_h { |key| [key, ENV[key]] }
       ENV['AEGIS_APPLE_TEAM_ID'] = 'ABCDEFGHIJ'
       ENV['AEGIS_IOS_CERT_SHA1'] = 'A' * 40
       ENV['AEGIS_IOS_PROFILES'] = AegisRelease::IOS_TARGETS.values.to_h { |id| [id, 'fixture'] }.to_json
       if private_beta
         ENV['AEGIS_IOS_BETA_TEST_NODE_ENABLED'] = 'true'
+        ENV['AEGIS_IOS_EXTERNAL_BETA'] = 'true'
       end
       FileUtils.mkdir_p(req.directory)
       _paths, details = fixture_pipeline(req, builder).package_ios
       assert_equal internal_only, details.fetch('testFlightInternalTestingOnly')
-      assert_equal 'unavailable', details.fetch('privateBetaQuotaState') if private_beta
+      assert_equal true, details.fetch('externalBetaNodes') if private_beta
       assert_equal 'ABCDEFGHIJ', details['appleTeamId']
       assert_equal 'A' * 40, details['certificateSha1']
     ensure

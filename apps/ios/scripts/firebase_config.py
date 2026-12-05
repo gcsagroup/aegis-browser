@@ -72,8 +72,8 @@ def source_paths(root, channel):
     return root / 'identities.json', root / environment(channel) / UPSTREAM_NAME
 
 
-def stage(root, channel):
-    identities_path, config_path = source_paths(root, channel)
+def configured_registration(root, channel):
+    identities_path, _ = source_paths(root, channel)
     key = f'AEGIS_IOS_FIREBASE_{environment(channel).upper()}_PLIST_BASE64'
     encoded = os.environ.get(key, '')
     if not encoded or len(encoded) > (MAX_PLIST_BYTES + 2) // 3 * 4:
@@ -81,6 +81,12 @@ def stage(root, channel):
     raw = base64.b64decode(encoded, validate=True)
     identities = json.loads(read(identities_path))
     validate(raw, identities, channel)
+    return raw
+
+
+def stage(root, channel):
+    _, config_path = source_paths(root, channel)
+    raw = configured_registration(root, channel)
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_bytes(raw)
 
@@ -97,11 +103,7 @@ def install(root, destination, channel):
     destination.write_bytes(raw)
 
 
-def verify_ipa(root, ipa, channel):
-    identities, source = source_paths(root, channel)
-    expected = read(source)
-    validate(expected, json.loads(read(identities)), channel)
-
+def ipa_registration(ipa, channel):
     with zipfile.ZipFile(ipa) as archive:
         names = archive.namelist()
         infos = [name for name in names if name.startswith('Payload/') and
@@ -122,8 +124,19 @@ def verify_ipa(root, ipa, channel):
         ):
             raise ValueError('IPA app identity or Firebase channel mismatch')
         with archive.open(resources[0]) as resource:
-            if resource.read(MAX_PLIST_BYTES + 1) != expected:
-                raise ValueError('IPA Firebase registration differs from the selected input')
+            registration = resource.read(MAX_PLIST_BYTES + 1)
+        if len(registration) > MAX_PLIST_BYTES:
+            raise ValueError('IPA Firebase registration is oversized')
+        return info, registration
+
+
+def verify_ipa(root, ipa, channel):
+    identities, source = source_paths(root, channel)
+    expected = read(source)
+    validate(expected, json.loads(read(identities)), channel)
+    _, registration = ipa_registration(ipa, channel)
+    if registration != expected:
+        raise ValueError('IPA Firebase registration differs from the selected input')
 
 
 def main():

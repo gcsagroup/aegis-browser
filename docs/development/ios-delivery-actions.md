@@ -39,17 +39,15 @@ Enter **Version** and **Build** separately. For a new package, choose **Product*
 
 **Status** 和不使用凭据的 **Wait** 均为只读查询，只需填写准确的版本和构建号。
 
-For an authorized internal test-node Beta, select **Beta**, **manual**, **Package and upload**
-and **private_beta → yes**. The signing environment supplies the private node and subscription
-descriptor. Before uploading, the exported IPA must contain the exact validated resources,
-and its HTTPS quota endpoint must return the matching client, expected allowance, enabled
-state, unexpired access and positive remaining traffic. Redirects and invalid responses stop
-delivery. Private inputs and the IPA are not published as Actions artifacts.
+Use **Alpha** for an internal-only build. Choose **private_alpha: yes** for the
+protected Alpha subscription list or **private_alpha: presets** for the shared
+install-ready test nodes. An authorized external test-node **Beta** uses
+**manual / Package and upload / private_beta: external**. The encrypted catalogue
+stays on the signing Mac and its approved digest is checked again before upload.
 
-已授权的内置测试节点 Beta 使用 **Beta / manual / Package and upload / private_beta → yes**。
-节点及额度描述由签名环境注入。上传前核对 IPA 内资源与输入完全一致，并通过包内 HTTPS
-入口验证客户端身份、额度、启用状态、有效期和剩余流量。重定向或无效响应会停止交付；
-私密配置及 IPA 不作为 Actions artifact 公开。
+仅限内测的构建使用 **Alpha**。需要保护订阅节点的 Alpha 使用 **private_alpha: yes**，
+即用测试节点使用 **private_alpha: presets**。带授权外测目录的 **Beta** 使用
+**manual / Package and upload / private_beta: external**，签名和上传沿用原密文批准。
 
 If **Wait** times out, the run fails and retains the last observed Apple state in its Summary and status artifact. Use **Status** or **Wait** again to check that same build; do not upload it again.
 
@@ -131,20 +129,11 @@ traffic counts per route requires a device test.
 The signing job verifies the exported IPA has one main-app copy of each of
 `AegisAlphaTestNodes.json`, `AegisPrivateTestNode.vless` and
 `AegisPrivateTestSubscription.json`, byte for byte, and has the internal-only
-TestFlight marker. After removing the signing material, the job retains the
-IPA, its manifest and checksum, and the three verification inputs in the
-runner account's owner-only `~/.local/share/aegis-private-alpha` directory.
-The handoff binds the repository, run, first attempt, runner name, source
-commit and tree, and manifest digest. The store job rechecks those bindings,
-the exact IPA and live quota before its upload step receives ASC credentials.
+TestFlight marker. The handoff binds the repository, original run and attempt, runner, source,
+and manifest digest. Private Alpha stays on the dedicated runner and retains
+the original IPA, dSYM, manifest and verification inputs. The Store job repeats
+the package checks and live quota validation before getting ASC credentials.
 Private Alpha publishes zero Actions artifacts.
-
-The signing job removes the build workspace under `RUNNER_TEMP`. The store
-job uses the exact-source checkout to clean up its own handoff, including
-after a failed preflight or upload. If the store job never reaches checkout
-or its runner is lost, the runner operator must reconcile the run and remove
-its retained copy and any remaining temporary files. Permanent upload
-records contain only package identity.
 
 Do not rerun a private Alpha upload. If upload started but did not return a
 confirmed result, reconcile the exact version/build in App Store Connect
@@ -160,7 +149,7 @@ HTTPS 源和路径提供明文或 Base64 的四个节点，移除 `format=info` 
 计数仍须真机验证。
 
 签名作业在同一受信任 runner 上保留仅当前用户可访问的交接目录。
-`private-alpha-store` 通过 `aegis-ios-store` 审批，重新核对同一次运行的交接、
+`private-alpha-store` 通过 `aegis-ios-store` 审批，重新核对原生产作业、
 IPA 和实时额度后加载 ASC 凭据，直传内部 TestFlight。失败或中断后先核对同一版本
 和构建号的 Apple 状态，不要直接重跑。
 
@@ -181,18 +170,17 @@ uses the dedicated test parameters without a subscription lookup. The existing
 
 Private Beta uses manual signing and the protected TestFlight handoff.
 The signing Mac receives the sealed catalogue over SSH in the signing user's
-`~/.config/aegis-browser/private-access/`. Internal Beta reads `internal-beta.sealed`.
-External Beta uses the shared `test-presets.sealed` file. Both files are owned by
-that user with mode 0600. The operator keeps the encryption keys in the Keychain
-of a separate trusted Mac. Actions receipts contain build identity and upload state.
+`~/.config/aegis-browser/private-access/`. External Beta uses the shared
+`test-presets.sealed` file, owned by that user with mode 0600. Legacy internal
+Beta inputs are kept for historical verification. The operator keeps the
+encryption keys in the Keychain of a separate trusted Mac. Actions receipts
+contain build identity and upload state.
 
 On the operator Mac, build `catalogue-delivery` from
 `scripts/release/ios-beta-catalogue-vault.swift` and
 `apps/ios/AegisApp/AccessExternalBetaEnvelope.swift` together with `xcrun swiftc`.
 Install it in `~/Library/Application Support/Aegis/PrivateAccess/bin/`. Read
 connection data through private pipes.
-
-For internal Beta, pipe a JSON object containing `routes` into `prepare-internal`, then pipe its output into `catalogue-delivery package-internal`. Without a subscription descriptor, the app enables the provisioned routes and shows `--` for usage. With a descriptor, supply `anchor`, `subscription` and `routes`, binding `nodeSHA256` to the new client's exact route. On the private authority Mac keep the corresponding `internal-beta.sealed` at the same relative location. Configure the signing account's SSH alias `aegis-ios-beta-quota` to run only `python3 -B scripts/release/private-beta-inputs.py serve-quota` from the trusted checkout. Pin the SSH host key and restrict the authorized key to that command without forwarding. Signing and upload submit only the sealed catalogue digest. The authority verifies live allowance and that the subscription publishes the relay. A configured account that is exhausted or revoked cannot authorize the metered route.
 
 #### Shared install-ready catalogue / 共用即用节点清单
 
@@ -234,42 +222,81 @@ for their signed catalogue.
 
 For the per-device grant catalogues, each installation generates a P-256 private key in its device-only iOS Keychain. In the ordinary profile, open Settings → Usage, then share the device authorization request privately. Verify the intended tester and run the following command on the operator Mac for that exact signed catalogue. Return the encrypted response separately to the same tester. They paste it into the authorization field and restart Aegis. A managed deployment can also supply that response under `AegisBetaDeviceGrant` in the Apple managed app configuration.
 
-For internal Beta, run `approve-internal` on the operator Mac with the sealed
-file on stdin. Set the `internal` key in `AEGIS_IOS_BETA_APPROVED_CATALOGUES` to
-the validated digest. Supply the same variable for local Fastlane delivery.
-Packaging and upload check that digest. A live quota query is required only for
-a configured internal account.
-
 ```sh
 "$HOME/Library/Application Support/Aegis/PrivateAccess/bin/catalogue-delivery" grant device-request.txt < external-beta.sealed > device-grant.txt
 ```
 
 The response is bound to one installation and the signed resource digest. The device opens it with HPKE, authenticates the catalogue with AES-GCM and saves the validated key using `WhenUnlockedThisDeviceOnly`. Grants for a different device or catalogue fail authentication. Reissuing a catalogue creates a new delivery key.
 
-即用内测 Alpha 和外测 Beta 使用同一份密封清单，安装后可直接使用测试节点。使用历史逐设备授权构建时，测试者在普通窗口的“设置 → 流量管理”分享本机授权请求，输入单独下发的授权码后启用配置。旧内测 Beta 缺少额度描述时，已授权的线路可用，流量显示 `--`。有账户描述时，签名、上传及应用内选路会核验额度。
+即用内测 Alpha 和外测 Beta 使用同一份密封清单，安装后可直接使用测试节点。使用历史逐设备授权构建时，测试者在普通窗口的“设置 → 流量管理”分享本机授权请求，输入单独下发的授权码后启用配置。已发布构建保留该构建原有的目录和授权方式。
 
-The private handoff is bound to the repository, run, first attempt, runner, source
-and manifest. It is removed after upload processing. If the store job never starts,
-the owner-only copy remains for reconciliation. A cancelled restore cleans its
-run-bound staging or restored workspace copy and retains that original copy. Cleanup
-checks the directory identity recorded before copying and keeps its ownership marker
-until the private copy is removed, including after an interrupted cleanup. It is not a public artifact or a
-reusable upload token. Runner admission must explicitly allow `private-beta-store`.
+#### Recover delivery / 恢复交付
 
-私有交接绑定仓库、run、首次 attempt、runner、源码与清单，上传处理后清除。若商店
-作业未能启动，私有副本保留用于核对，不作为公开工件或可复用上传令牌。runner 准入
-须明确允许 `private-beta-store`。
+Start **Package and upload** with manual signing on upstream `main`. **Alpha**,
+**Beta**, and **Release** share **恢复交付** under **iOS Delivery · Simple**.
+Enter Version, Build, and the original GitHub run ID. The allocation determines
+the product, signing Mac and protected input type. Subscription private Alpha
+stays on its dedicated runner; preset Alpha uses the shared signing Mac.
+
+Before enabling manual **Package and upload**, set the repository variables
+`AEGIS_IOS_MANUAL_SIGNING_RUNNER_NAME` for the shared signing Mac and
+`AEGIS_IOS_PRIVATE_ALPHA_RUNNER_NAME` for the dedicated private Alpha Mac.
+On each named runner, keep its existing labels and add the following label
+exactly once across the pool. Use the runner name as displayed in GitHub.
+
+```bash
+printf 'aegis-ios-delivery-%s\n' "$(printf '%s' "$runner_name" | shasum -a 256 | cut -c1-32)"
+```
+
+Keep the runner name, label and local storage available for outstanding
+allocations when changing either repository variable. Recovery uses the
+runner recorded by the original attempt.
+
+- A terminated archive with a complete job inventory, no export and no upload can
+  compete for one same-build rebuild. The source SHA/tree and inputs must match.
+  The original GeoSite policy settings and the selected Firebase configuration
+  are bound to the allocation.
+  Fastlane stages exports inside the attempt directory so recovery can detect a
+  signed or partial IPA left behind by an interrupted move.
+  An unassigned Store job cancelled before any steps can qualify. GeoSite
+  freshness is checked before compiling a rebuild.
+  If the Store readback expires while awaiting signing approval, start recovery
+  again to get a fresh Apple observation.
+- A signed package can resume from its exact original IPA, dSYM and manifest.
+  The Store verifies the original bytes, signature, audience and applicable
+  inputs, then records the sole upload intent after the Apple availability check.
+  The archive allocation binds the protected team, certificate and profile names
+  before compilation, including when a later run repairs a missing seal.
+  A standard delivery also requires the successful original seal and its live,
+  immutable `ios-package` artifact. If that evidence is unavailable, the
+  original IPA remains on the signing Mac and the upload is blocked.
+- Once the intent exists, the recovery run reads Apple only. A temporarily absent
+  Apple upload gets a bounded wait with the last observation in the Summary.
+  A missing Apple IPA SHA-256 leaves package provenance unverified.
+
+只供内测的构建统一使用 **Alpha**。选择 Alpha、Beta 或 Release 后，从 **Package and
+upload / manual** 开始。恢复只需填写版本、build 和首次占号的 run ID。当前源码必须与
+原交付完全一致才允许归档或上传。已开始上传的旧源码交付仍可只读对账。
+
+Sealed packages are retained under
+`~/.local/share/aegis-ios-manual-delivery/VERSION/BUILD/UTC-runID-ATTEMPT/package/`
+on the original signing Mac. The local operator may remove private files after
+verified delivery and retrieval under the host retention policy. Ordinary packages
+retain the existing Actions artifact; downstream publication still requires the
+original sealed artifact and successful independent Apple status evidence.
+
+See the [delivery recovery SDD](../plans/ios-delivery-recovery-sdd/SDD.zh-CN.md).
 
 ## Full / 分阶段交付
 
-**Full** includes the **Simple** operations and adds the following stages. **Auto** uses **Alpha** for new packages and the receipt's profile for existing packages.
+**Full** provides the standard delivery operations and the following stages. Recovery is available in Simple. **Auto** uses **Alpha** for new packages and the receipt's profile for existing packages.
 
-**Full** 包含 **Simple** 的操作，并提供下列阶段。**Auto** 为新包选择 **Alpha**，为已有包沿用凭据记录的包型。
+**Full** 提供日常交付和下列阶段。恢复入口在 Simple 中。**Auto** 为新包选择 **Alpha**，为已有包沿用凭据记录的包型。
 
 | Operation | English | 中文 |
 | --- | --- | --- |
 | **Draft** | Use **Version**, **Build** and **Product** that match an existing `candidate/ios/<version>-<profile>.<build>` tag on current `main`. Pushing the tag also triggers packaging and private Draft creation. | 填写与当前 `main` 上已有 `candidate/ios/<version>-<profile>.<build>` 标签匹配的 **Version**、**Build** 和 **Product**。推送该标签也会触发打包并创建私有草稿。 |
-| **Upload** | Upload an existing signed package using its **Delivery receipt**. | 用 **Delivery receipt** 上传已有签名包。 |
+| **Upload** | Upload an existing signed package using its **Delivery receipt**. | 用 **Delivery receipt** 上传旧流程或单独 Package 生成的签名包。已占号的手动 Package and upload 中断时使用 **恢复交付**。 |
 | **Wait** with a receipt | Track processing using the package's pinned **Delivery receipt**. | 用 **Delivery receipt** 跟踪已有包的处理状态。 |
 | **Metadata** or **Compliance** | Supply the **Delivery receipt** and the reviewed **Stage JSON**. | 填写 **Delivery receipt** 和已审核的 **Stage JSON**。 |
 | **Distribute internal** or **Distribute external** | Supply the **Delivery receipt** and existing **Existing TestFlight groups**. External distribution requests Beta App Review and requires separate authorization. | 填写 **Delivery receipt** 和已有的 **Existing TestFlight groups**。外测分发会发起 Beta App Review，须另行授权。 |

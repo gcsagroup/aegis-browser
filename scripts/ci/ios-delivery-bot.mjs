@@ -70,7 +70,7 @@ function requestInputs(environment) {
   if (operation === 'Publish prerelease' || operation === 'Promote to stable') {
     requireValue(!(version === '1.1.0' && build === '8'), 'The current 1.1.0 (8) package is preview-only');
   }
-  return {operation, version, build, product, signing_mode, archive_signing, private_beta: 'no', approved_source_sha: environment.GITHUB_SHA};
+  return {operation, version, build, product, signing_mode, archive_signing, approved_source_sha: environment.GITHUB_SHA};
 }
 
 export async function driveDelivery({environment = process.env, api, quality, recordRun = () => {}, recordReleaseDispatch = () => {}, sleep = ms => new Promise(resolve => globalThis.setTimeout(resolve, ms)), maxPolls = 240, pollMs = 15000}) {
@@ -93,9 +93,11 @@ export async function driveDelivery({environment = process.env, api, quality, re
   const dispatch = async operation => {
     await assertSource();
     const workflow = operation === 'Draft' ? 'ios-delivery-full' : 'ios-delivery';
+    const dispatchInputs = {...inputs, operation};
+    if (workflow === 'ios-delivery') dispatchInputs.private_beta = 'no';
     let receipt;
     try {
-      receipt = await api(PREFIX+'/actions/workflows/'+workflow+'.yml/dispatches', {method: 'POST', body: {ref: 'main', inputs: {...inputs, operation}}});
+      receipt = await api(PREFIX+'/actions/workflows/'+workflow+'.yml/dispatches', {method: 'POST', body: {ref: 'main', inputs: dispatchInputs}});
     } catch { throw new Error('Dispatch outcome unknown for '+inputs.version+'('+inputs.build+'); reconcile before another request'); }
     requireValue(positiveId(receipt?.workflow_run_id), 'Dispatch run identity unknown; reconcile without retrying');
     const id = receipt.workflow_run_id;

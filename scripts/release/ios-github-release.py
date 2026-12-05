@@ -19,6 +19,7 @@ import time
 from urllib.parse import quote
 import zipfile
 
+from ios_manual_delivery import RECOVERY, SCHEMA as MANUAL_DELIVERY_SCHEMA
 from product_delivery import GitHub, Records, allocation
 
 REPOSITORY = 'gcsagroup/aegis-browser'
@@ -134,10 +135,10 @@ def _require_fresh_observation(value, max_age_seconds=1800):
     require(-120 <= age <= max_age_seconds, 'Apple VALID status is stale; run Wait again before release approval/publication')
 
 
-def _run_identity(run, expected_id, expected_sha, path):
+def _run_identity(run, expected_id, expected_sha, path, *, successful=True):
     return (run.get('id') == expected_id and run.get('run_attempt') == 1
             and run.get('head_sha') == expected_sha and run.get('head_branch') == 'main'
-            and run.get('status') == 'completed' and run.get('conclusion') == 'success'
+            and run.get('status') == 'completed' and (not successful or run.get('conclusion') == 'success')
             and run.get('event') == 'workflow_dispatch' and run.get('path') == path
             and run.get('repository', {}).get('id') == REPOSITORY_ID
             and run.get('repository', {}).get('full_name') == REPOSITORY
@@ -158,14 +159,31 @@ def _successful_job(run, name):
     return job
 
 
-def _package_jobs(run, run_id, sha):
+def _package_jobs(run, run_id, sha, *, local_upload=True):
     path = run.get('path')
     prefixes = {'.github/workflows/ios-delivery.yml': '',
                 '.github/workflows/ios-delivery-full.yml': 'delivery / '}
-    require(path in prefixes and _run_identity(run, run_id, sha, path),
+    require(path in prefixes and _run_identity(run, run_id, sha, path, successful=local_upload),
             'Package producer run identity/source differs')
-    return {name: _successful_job(run, prefixes[path] + name)
-            for name in ('ios-package', 'seal-package', 'upload-new')}
+    names = ('ios-package', 'seal-package', 'upload-new') if local_upload else ('ios-package', 'seal-package')
+    return {name: _successful_job(run, prefixes[path] + name) for name in names}
+
+
+def _manual_upload_id(intent):
+    parameters = intent.get('parameters')
+    if not isinstance(parameters, dict) or parameters.get('manualDeliverySchema') != MANUAL_DELIVERY_SCHEMA:
+        return None
+    run_id = parameters.get('uploadRun')
+    require(isinstance(run_id, str) and re.fullmatch(r'[1-9][0-9]{0,19}', run_id),
+            'Invalid manual upload run')
+    return int(run_id)
+
+
+def _separate_upload_job(run, run_id, source_sha, version, build):
+    require(_run_identity(run, run_id, source_sha, '.github/workflows/ios-delivery.yml')
+            and run.get('display_title') == f'iOS Delivery {RECOVERY} {version}({build})',
+            'Separate upload run did not complete the admitted recovery workflow')
+    return _successful_job(run, 'upload-new')
 
 
 def _exact_artifact(value, artifact_id, name, digest):
@@ -211,7 +229,12 @@ def validate_delivery_evidence(evidence, release_type, *, preview=False):
             and origin.get('sourceTree') == source_tree and origin.get('runIdLocal') == f'ios-gh-{package_id}-1',
             'Package origin is not bound to current main and producer run')
     require(is_sha(origin.get('manifestSha256'), 64), 'Package manifest digest is invalid')
-    jobs = _package_jobs(package_run, package_id, source_sha)
+    intent = evidence.get('upload_start', {})
+    upload_run_id = _manual_upload_id(intent)
+    separate = upload_run_id is not None and upload_run_id != package_id
+    jobs = _package_jobs(package_run, package_id, source_sha, local_upload=not separate)
+    if separate:
+        _separate_upload_job(evidence.get('upload_run', {}), upload_run_id, source_sha, version, build)
     package_record = evidence.get('package_record', {})
     require(package_record.get('profile') == profile,
             'Recorded package profile differs from requested release channel')
@@ -248,11 +271,17 @@ def validate_delivery_evidence(evidence, release_type, *, preview=False):
             and sum(isinstance(asset, dict) and asset.get('name', '').endswith('.ipa') for asset in assets) == 1,
             'Package assets do not match the exact public iOS release inventory')
 
-    intent = evidence.get('upload_start', {})
     terminal = evidence.get('upload_result', {})
+    parameters = {}
+    if upload_run_id is not None:
+        ipa = next(asset for asset in assets if asset['name'] == expected_ipa)
+        require(signing_mode == 'manual' and is_sha(ipa.get('sha256'), 64),
+                'Manual delivery must identify the sealed IPA hash')
+        parameters = dict(manualDeliverySchema=MANUAL_DELIVERY_SCHEMA, producerRun=str(package_id), producerAttempt='1',
+                          uploadRun=str(upload_run_id), uploadAttempt='1', ipaSha256=ipa['sha256'], inputSha256=None)
     expected_identity = {'operation': 'apple-upload', 'platform': 'ios', 'applicationId': APPLICATION_ID,
                          'version': version, 'build': build, 'profile': profile, 'format': 'ipa',
-                         'manifestSha256': origin['manifestSha256'], 'parameters': {}}
+                         'manifestSha256': origin['manifestSha256'], 'parameters': parameters}
     require(intent == expected_identity and terminal.get('intent') == intent
             and terminal.get('result', {}).get('status') == 'uploaded_processing_unverified'
             and terminal.get('result', {}).get('appId') is not None,
@@ -502,7 +531,15 @@ def extract_package(version, build, release_type, archive, destination, *, previ
     run_id = locator['package_run_id']
     producer = _get_run(run_id)
     producer['jobs'] = _get_jobs(run_id)
-    _package_jobs(producer, run_id, package_sha)
+    store = Records(GitHub(REPOSITORY), REPOSITORY_ID, APPLICATION)
+    intent = store.read('upload-start', allocation(APPLICATION, version, build)) or {}
+    upload_run_id = _manual_upload_id(intent)
+    separate = upload_run_id is not None and upload_run_id != run_id
+    _package_jobs(producer, run_id, package_sha, local_upload=not separate)
+    if separate:
+        upload_run = _get_run(upload_run_id)
+        upload_run['jobs'] = _get_jobs(upload_run_id)
+        _separate_upload_job(upload_run, upload_run_id, package_sha, version, build)
     directory = Path(destination)
     require(not directory.exists() and not directory.is_symlink(), 'Package extraction destination must be new')
     transport.extract_flat(Path(archive), directory)
@@ -598,6 +635,11 @@ def _collect_evidence(version, build, release_type, status_run_id, package_dir, 
         'manifest_sha256': manifest_digest, 'status_run': status_run,
         'status_artifact': status_artifact, 'status': status,
     }
+    upload_run_id = _manual_upload_id(upload_start)
+    if upload_run_id is not None and upload_run_id != package_locator['package_run_id']:
+        upload_run = _get_run(upload_run_id)
+        upload_run['jobs'] = _get_jobs(upload_run_id)
+        evidence['upload_run'] = upload_run
     candidate = validate_delivery_evidence(evidence, release_type, preview=preview)
     _verify_packaged_ipa(package_dir / ipa, version, build, PROFILE_FOR[release_type],
                          origin['sourceSha'], origin['sourceTree'], current_sha)

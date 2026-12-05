@@ -91,6 +91,26 @@ def valid_evidence(profile='beta', version='1.1.0', build='8'):
 
 
 class CandidateEvidenceTests(unittest.TestCase):
+    def test_release_accepts_only_a_separately_verified_recovery_upload(self):
+        info = valid_evidence(profile='release')
+        upload = PACKAGE_RUN + 99
+        parameters = dict(manualDeliverySchema=release.MANUAL_DELIVERY_SCHEMA, producerRun=str(PACKAGE_RUN),
+                          producerAttempt='1', uploadRun=str(upload), uploadAttempt='1', ipaSha256='1' * 64,
+                          inputSha256=None)
+        info['upload_start']['parameters'] = parameters
+        info['package_run']['conclusion'] = 'failure'
+        info['package_run']['jobs'][-1]['conclusion'] = 'failure'
+        info['upload_run'] = run(upload, '.github/workflows/ios-delivery.yml', [job('upload-new', upload)])
+        info['upload_run']['display_title'] = 'iOS Delivery 恢复交付 1.1.0(8)'
+        self.assertEqual(release.validate_delivery_evidence(info, 'stable')['packageRunId'], PACKAGE_RUN)
+        for section, change in [('upload_run', dict(conclusion='failure')), ('upload_run', dict(head_sha='d' * 40)),
+                                ('upload_start', dict(parameters=parameters | dict(ipaSha256='2' * 64)))]:
+            with self.subTest(section=section, change=change):
+                wrong = copy.deepcopy(info)
+                wrong[section].update(change)
+                with self.assertRaises(ValueError):
+                    release.validate_delivery_evidence(wrong, 'stable')
+
     def test_historical_ipa_uses_the_producer_verifier_without_requiring_embedded_core(self):
         self.assert_historical_ipa_verifier_starts(with_node_helpers=False)
 

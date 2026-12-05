@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {generateKeyPairSync, verify} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {parse} from 'yaml';
 
 const repository = 'gcsagroup/aegis-browser';
 const sha = 'a'.repeat(40);
@@ -119,6 +121,10 @@ test('Draft uses the existing Full workflow without granting tag or release writ
   await driveDelivery({...f, environment: {...environment, BOT_INPUTS: JSON.stringify(inputs)}});
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0].path, '/repos/gcsagroup/aegis-browser/actions/workflows/ios-delivery-full.yml/dispatches');
+  const submitted = f.requests[0].body.inputs;
+  const declared = parse(readFileSync('.github/workflows/ios-delivery-full.yml', 'utf8')).on.workflow_dispatch.inputs;
+  assert(Object.keys(submitted).every(name => Object.hasOwn(declared, name)));
+  assert.equal(submitted.operation, 'Draft');
 });
 test('source movement after upload prevents a new dispatch and retains the producer identity', async () => {
   const {driveDelivery} = await load();

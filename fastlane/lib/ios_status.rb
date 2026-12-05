@@ -1,11 +1,16 @@
 # frozen_string_literal: true
 require_relative 'release'
 require 'base64'
+require 'timeout'
 
 module AegisRelease
   # Lookup identity is deliberately independent of package profiles and retained artifacts.
   class BuildStatus
     WAIT_TIMEOUT = 1800
+
+    # The inventory deadline must pass through AscApi's transport timeout handling.
+    class DeliveryReadTimeout < StandardError; end
+    private_constant :DeliveryReadTimeout
 
     class WaitTimeout < Error
       attr_reader :status, :timeout
@@ -36,12 +41,56 @@ module AegisRelease
       @identity, @api = Identity.new(version: version, build: build), api
     end
 
-    def call
+    def apple_store
       apps = @api.collection('apps', 'filter[bundleId]' => APP_ID).fetch('data')
       AegisRelease.require!(apps.size == 1 && apps.first.dig('attributes', 'bundleId') == APP_ID,
                             'Unique ASC application required for the exact bundle ID')
       app_id = apps.first.fetch('id')
-      remote = AppleStore.new(@identity, nil, api: @api, app_id: app_id).status
+      AppleStore.new(@identity, nil, api: @api, app_id: app_id)
+    end
+
+    def delivery_inventory(checksum: false)
+      apple_store.manual_delivery_inventory(checksum: checksum)
+    end
+
+    def delivery_occupied?
+      apple_store.manual_delivery_occupied?
+    end
+
+    def wait_for_delivery_visibility(timeout: 120, interval: 15,
+                                 clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) },
+                                 sleeper: ->(seconds) { sleep(seconds) })
+      deadline = clock.call + timeout
+      value = nil
+      incomplete = false
+      loop do
+        remaining = deadline - clock.call
+        break unless remaining.positive?
+
+        begin
+          inventory = Timeout.timeout(remaining, DeliveryReadTimeout) { delivery_inventory(checksum: true) }
+          raise DeliveryReadTimeout if clock.call > deadline
+
+          value = inventory
+        rescue DeliveryReadTimeout
+          incomplete = true
+          break
+        end
+        return value if value['buildId'] || !value.fetch('uploads').empty?
+        remaining = deadline - clock.call
+        break unless remaining.positive?
+
+        sleeper.call([interval, remaining].min)
+      end
+      evidence = (value || { 'version' => @identity.version, 'build' => @identity.build }).merge(
+        'waitOutcome' => 'timed_out', 'waitTimeoutSeconds' => timeout
+      )
+      evidence['waitReadIncomplete'] = true if incomplete || value.nil?
+      evidence
+    end
+
+    def call
+      remote = apple_store.status
       { 'platform' => 'ios', 'applicationId' => APP_ID, 'version' => @identity.version, 'build' => @identity.build,
         'readOnly' => true, 'packageProvenanceVerified' => false, 'remote' => remote }
     end
