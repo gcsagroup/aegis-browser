@@ -194,7 +194,7 @@ class RecoveryFixture(unittest.TestCase):
         target.write_text(json.dumps(manifest))
         (path / 'ios-manifest.json.sha256').write_text(action.transport.digest(target) + '  ios-manifest.json\n')
 
-    def publish_fixture(self, root, *, lose_receipt=False):
+    def publish_fixture(self, root, *, lose_receipt=False, before_authorize=None):
         """The Apple transport boundary. Execute the real Python durable CLI before the fake send."""
         params = action.manual_upload_parameters()
         manifest_path = root / 'ios-manifest.json'
@@ -204,6 +204,11 @@ class RecoveryFixture(unittest.TestCase):
         (root / 'apple-upload-started.json').write_text(json.dumps(dict(intent, startedAt='fixture', outcome='unknown')))
         real_writer = durable.manual_delivery_writer
         with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-start', '--directory', str(root)]),
+              patch.object(durable, 'manual_delivery_writer', side_effect=lambda *args: real_writer(*args, action=action))):
+            durable.main()
+        if before_authorize is not None:
+            before_authorize()
+        with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-authorize', '--directory', str(root)]),
               patch.object(durable, 'manual_delivery_writer', side_effect=lambda *args: real_writer(*args, action=action))):
             durable.main()
         ipa = next(root.glob('*.ipa'))
@@ -885,14 +890,21 @@ class RecoveryFixture(unittest.TestCase):
         _, owner = delivery.owners()
         sealed = delivery.sealed(owner)
         self.seal_public_artifact(delivery, owner)
-        with self.context(3702, origin=3701, manifest=sealed['manifestSha256'], stage='upload') as workspace:
+        self.assertFalse(old_work.exists())
+        old_work.mkdir(mode=0o700)
+        self.assertFalse(delivery.pending(owner).exists())
+        self.api.runs[3702]['status'] = 'completed'
+        self.add_run(3703, recovery=True)
+        with self.context(3703, origin=3701, manifest=sealed['manifestSha256'], stage='upload') as workspace:
+            action.recover_manual_delivery()
+            self.assertFalse(old_work.exists())
             action.restore_private_beta()
             action.manual_preflight()
             os.environ['AEGIS_IOS_VERIFIED_MANIFEST_SHA256'] = sealed['manifestSha256']
             with patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(workspace)):
                 action.manual_upload()
         params = delivery.journal()[0]['parameters']
-        self.assertEqual((params['producerRun'], params['uploadRun']), ('3702', '3702'))
+        self.assertEqual((params['producerRun'], params['uploadRun']), ('3702', '3703'))
         self.assertEqual(len(self.compile_calls), 1)
         self.assertEqual(self.transport_calls[0][1], sealed['ipa']['sha256'])
         self.assertFalse(old_work.exists())
@@ -956,6 +968,30 @@ class RecoveryFixture(unittest.TestCase):
         self.assertEqual(self.transport_calls, [])
         self.assertTrue((original.attempt(owner) / 'package' / receipt['ipa']['name']).exists())
 
+    def test_late_original_export_after_intent_blocks_transport(self):
+        self.profile, self.kind = 'beta', 'external-beta'
+        self.add_run(3701)
+        original = self.delivery(3701)
+        old_owner = self.reserve(original, CATALOGUE)
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702, recovery=True)
+        with self.context(3702, origin=3701):
+            action.package()
+        self.api.jobs[3702][0]['conclusion'] = 'success'
+        _, owner = self.delivery(3702, origin=3701).owners()
+        receipt = original.sealed(owner)
+        with self.context(3702, origin=3701, stage='upload', manifest=receipt['manifestSha256']) as workspace:
+            action.restore_private_beta()
+            action.manual_preflight()
+            os.environ['AEGIS_IOS_VERIFIED_MANIFEST_SHA256'] = receipt['manifestSha256']
+            with (patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(
+                    workspace, before_authorize=lambda: self.write_export(original.pending(old_owner) / 'export', '37'))),
+                  self.assertRaisesRegex(ValueError, 'original export appeared')):
+                action.manual_upload()
+        self.assertIsNotNone(original.journal()[0])
+        self.assertIsNone(original.journal()[1])
+        self.assertEqual(self.transport_calls, [])
+
     def test_missing_or_wrong_firebase_registration_does_not_reserve_build(self):
         self.add_run(3701)
         delivery = self.delivery(3701)
@@ -967,6 +1003,51 @@ class RecoveryFixture(unittest.TestCase):
                     action.package()
         self.assertIsNone(self.records.read('export-start', delivery.key))
         self.assertEqual(self.compile_calls, [])
+
+    def test_private_alpha_can_redispatch_after_preallocation_firebase_failure(self):
+        self.kind = 'private-alpha'
+        self.add_run(3701)
+        key = next(name for name in FIREBASE_ENV if '_DEV_' in name)
+        with self.context(3701):
+            os.environ[key] = ''
+            with self.assertRaisesRegex(ValueError, 'Missing or oversized'):
+                action.package_manual_delivery(self.delivery(3701), self.fail)
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702)
+        with (self.context(3702), patch.object(action.alpha, 'checked_inputs', return_value=({}, None)),
+              patch.object(action.alpha, 'input_digest', return_value=CATALOGUE)):
+            action.check_new_upload_runs()
+            action.package_manual_delivery(self.delivery(3702),
+                                           lambda env: self.fixture_command(action.ROOT/'release', 'ios', 'package', '37', environment=env))
+        self.assertEqual(self.records.read('export-start', self.delivery(3702).key)['run_id'], '3702')
+        self.assertEqual(len(self.compile_calls), 1)
+
+    def test_cleanup_keeps_pending_private_alpha_inputs_when_the_retained_copy_is_damaged(self):
+        self.kind = 'private-alpha'
+        self.add_run(3801, build='38')
+        original = self.delivery(3801, build='38')
+        inputs = {'fixture-node': b'original private fixture'}
+
+        def read_inputs(path):
+            return ({name: (path / name).read_bytes() for name in inputs}, None)
+
+        with (self.context(3801, build='38'), patch.object(action.alpha, 'checked_inputs', return_value=(inputs, None)),
+              patch.object(action.alpha, 'input_digest', return_value=CATALOGUE)):
+            action.package_manual_delivery(original, lambda env: self.fixture_command(
+                action.ROOT/'release', 'ios', 'package', '38', environment=env))
+        owner, _ = original.owners()
+        original.pending(owner).mkdir(mode=0o700)
+        pending_inputs = original.pending(owner) / 'inputs'
+        pending_inputs.mkdir(mode=0o700)
+        (pending_inputs / 'fixture-node').write_bytes(inputs['fixture-node'])
+        (original.attempt(owner) / 'inputs' / 'fixture-node').write_bytes(b'wrong')
+        self.api.runs[3801]['status'] = 'completed'
+        self.add_run(3802, build='38', recovery=True)
+        with (self.context(3802, build='38', origin=3801), patch.object(action.alpha, 'checked_inputs', side_effect=read_inputs),
+              patch.object(action.alpha, 'input_digest', return_value='d' * 64),
+              self.assertRaisesRegex(ValueError, 'preserve original scratch')):
+            action.recover_manual_delivery()
+        self.assertEqual((pending_inputs / 'fixture-node').read_bytes(), inputs['fixture-node'])
 
     def test_lost_seal_acknowledgement_resumes_verified_local_cleanup(self):
         self.profile, self.kind = 'beta', 'external-beta'

@@ -243,6 +243,26 @@ class IosLifecycleTest < ReleaseFixture
     end
   end
 
+  def test_delivery_visibility_does_not_hide_a_failed_inventory_read
+    query = AegisRelease::BuildStatus.new(version: '3.2', build: '69', api: Object.new)
+    now = 0
+    reads = 0
+    inventory = lambda do |**_options|
+      reads += 1
+      now += 110 if reads == 2
+      raise AegisRelease::Error, 'Ambiguous exact ASC build' if reads == 2
+
+      { 'buildId' => nil, 'uploads' => [], 'observedAt' => 'fixture-observation' }
+    end
+    query.stub(:delivery_inventory, inventory) do
+      error = assert_raises(AegisRelease::Error) do
+        query.wait_for_delivery_visibility(timeout: 120, interval: 15, clock: -> { now },
+                                           sleeper: ->(seconds) { now += seconds })
+      end
+      assert_match(/Ambiguous exact ASC build/, error.message)
+    end
+  end
+
   def test_metadata_validates_every_locale_before_any_mutation
     api = Api.new { |_path, _| raw_build }
     assert_raises(AegisRelease::Error) do

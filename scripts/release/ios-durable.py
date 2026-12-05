@@ -132,7 +132,7 @@ def manual_delivery_writer(store, budget, directory, intent, *, action=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['export-start', 'seal', 'upload-start', 'upload-result', 'upload-check'])
+    parser.add_argument('operation', choices=['export-start', 'seal', 'upload-start', 'upload-authorize', 'upload-result', 'upload-check'])
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--version')
     parser.add_argument('--build')
@@ -149,9 +149,10 @@ def main():
         return
     manifest = json.loads((args.directory / 'ios-manifest.json').read_text())
     budget = key(manifest['version'], manifest['build'])
-    filename = 'apple-upload-started.json' if args.operation == 'upload-start' else 'apple-upload-result.json'
+    started = args.operation in {'upload-start', 'upload-authorize'}
+    filename = 'apple-upload-started.json' if started else 'apple-upload-result.json'
     value = json.loads((args.directory / filename).read_text())
-    if args.operation == 'upload-start':
+    if started:
         value = {name: item for name, item in value.items() if name not in {'startedAt', 'outcome'}}
     if args.operation in {'upload-result', 'upload-check'}:
         if store.read('upload-start', budget) != value['intent']:
@@ -164,6 +165,17 @@ def main():
     if args.operation == 'upload-check':
         if store.read('upload-result', budget) != value:
             raise ValueError('Permanent upload terminal unavailable; reconcile read-only')
+    elif args.operation == 'upload-authorize':
+        if (store.read('upload-start', budget) != intent or store.read('upload-result', budget) is not None):
+            raise ValueError('No unresolved permanent intent for this transfer')
+        writer = manual_delivery_writer(store, budget, args.directory, intent)
+        if writer is None:
+            raise ValueError('Final transfer authorization requires an enrolled manual package')
+        delivery, owner, _ = writer
+        original, current = delivery.owners()
+        if current != owner:
+            raise ValueError('Manual delivery owner changed before transfer')
+        delivery.check_replaced_export(original, owner)
     else:
         writer = manual_delivery_writer(store, budget, args.directory, intent)
         if writer and args.operation == 'upload-start':

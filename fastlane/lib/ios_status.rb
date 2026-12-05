@@ -60,13 +60,7 @@ module AegisRelease
       loop do
         break if value && clock.call >= deadline
 
-        begin
-          value = delivery_inventory(checksum: true)
-        rescue StandardError
-          raise unless value && clock.call >= deadline
-
-          break
-        end
+        value = delivery_inventory(checksum: true)
         return value if value['buildId'] || !value.fetch('uploads').empty?
         remaining = deadline - clock.call
         break unless remaining.positive?

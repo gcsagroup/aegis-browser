@@ -83,7 +83,7 @@ module AegisRelease
       upload_result
     end
 
-    def upload_manual_delivery(ipa, expected_sha256)
+    def upload_manual_delivery(ipa, expected_sha256, before_send: nil)
       inventory = manual_delivery_inventory
       AegisRelease.require!(inventory['buildId'].nil? && inventory.fetch('uploads').empty?,
                             'ASC already contains this iOS build or upload; reconcile read-only')
@@ -112,6 +112,7 @@ module AegisRelease
         transfer = lambda do
           AegisRelease.require!(AegisRelease.digest(ipa) == expected_sha256, 'IPA bytes changed after upload intent')
           @admission&.call
+          before_send&.call
           AegisRelease.command('xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios',
                                '--apiKey', key_id, '--apiIssuer', issuer, '--p8-file-path', key_path,
                                '--output-format', 'json', cwd: @request.root)

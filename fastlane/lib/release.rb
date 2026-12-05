@@ -590,7 +590,8 @@ module AegisRelease
                                                        'manual-upload-parameters', cwd: request.root))
           # Apple checks run before creating the permanent intent. The block can
           # invoke the transport only after the create-only record was read back.
-          result = client.upload_manual_delivery(path, parameters.fetch('ipaSha256')) do |transfer|
+          result = client.upload_manual_delivery(path, parameters.fetch('ipaSha256'),
+                                                before_send: -> { journal.durable('upload-authorize') }) do |transfer|
             journal.perform('apple-upload', parameters, &transfer)
           end
         else

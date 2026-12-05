@@ -373,11 +373,15 @@ def seal_manual_delivery(delivery, owner):
 def finish_sealed_archive_cleanup(delivery, owner):
     delivery.assert_current(owner, recovering=bool(delivery.original_run))
     pending = delivery.pending(owner)
-    if recovery.exists(pending):
-        shutil.rmtree(recovery.private(pending))
     original, _ = delivery.owners()
     if original != owner:
         cleanup_replaced_archive_scratch(delivery, original)
+    if recovery.exists(pending):
+        if delivery.kind == 'private-alpha':
+            inputs, _ = alpha.checked_inputs(delivery.attempt(owner) / 'inputs')
+            if alpha.input_digest(inputs) != owner['input_sha256']:
+                raise ValueError('Retained private Alpha inputs differ from the allocation; preserve original scratch')
+        shutil.rmtree(recovery.private(pending))
 
 
 def cleanup_replaced_archive_scratch(delivery, original):
@@ -522,7 +526,8 @@ def recover_manual_delivery():
         receipt = delivery.sealed(owner)
         if receipt is None:
             receipt = seal_manual_delivery(delivery, owner)
-        elif recovery.exists(delivery.pending(owner)):
+        elif (recovery.exists(delivery.pending(owner))
+              or (original != owner and recovery.exists(delivery.pending(original)))):
             package = recovery.private(delivery.attempt(owner)) / 'package'
             if manual_package_receipt(delivery, owner, package) != receipt:
                 raise ValueError('Retained package differs from the permanent seal; preserve original scratch')
@@ -1057,6 +1062,8 @@ def unstarted_store_run(row):
             if job.get('run_id') != record['id'] or job.get('run_attempt') != attempt or job.get('head_sha') != record['head_sha']:
                 return False
             name = str(job.get('name', '')).rsplit(' / ', 1)[-1]
+            if name == 'private-alpha-package' and private_alpha_stopped_before_allocation(record, job):
+                continue
             if name in {'store', 'upload-new', 'private-beta-store', 'private-alpha',
                         'private-alpha-package', 'private-alpha-store'}:
                 if name == 'private-beta-store' and private_beta_stopped_before_upload(record, job, attempt):
@@ -1069,6 +1076,16 @@ def unstarted_store_run(row):
                 return False
     final = api(f'actions/runs/{row["id"]}')
     return final.get('run_attempt') == attempts and final.get('status') == 'completed' and final.get('head_sha') == record['head_sha']
+
+
+def private_alpha_stopped_before_allocation(record, job):
+    if (job.get('status') != 'completed' or job.get('conclusion') != 'failure'
+            or record.get('path') != '.github/workflows/ios-delivery.yml' or record.get('head_branch') != 'main'
+            or record.get('event') != 'workflow_dispatch' or record.get('head_sha') != os.environ.get('GITHUB_SHA')
+            or any(record.get(key, {}).get('id') != durable.REPOSITORY_ID for key in ('repository', 'head_repository'))):
+        return False
+    budget = durable.key(os.environ['RELEASE_VERSION'], os.environ['RELEASE_BUILD'])
+    return durable.records().read('export-start', budget) is None
 
 
 def import_package():
