@@ -67,10 +67,15 @@ class PrivateBetaTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 beta.prepare_internal_ready(record(rows))
         box = beta.external_beta_nodes.READY_HEADER + bytes(90)
-        with patch.object(beta.sys.stdin, 'isatty', return_value=False), patch.object(beta.subprocess, 'run') as open_box:
+        env = {key: value for key, value in os.environ.items() if key != 'GITHUB_ACTIONS'}
+        with (patch.dict(os.environ, env, clear=True),
+              patch.object(beta.sys.stdin, 'isatty', return_value=False),
+              patch.object(beta.subprocess, 'run') as open_box):
             open_box.return_value.stdout = clear
             self.assertEqual(beta.approved_digest(box, True), hashlib.sha256(box).hexdigest())
             self.assertEqual(beta.approved_digest(box, False), hashlib.sha256(box).hexdigest())
+            with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true'}), self.assertRaises(ValueError):
+                beta.approved_digest(box, True)
             open_box.return_value.stdout = record(invalid[3])
             with self.assertRaises(ValueError):
                 beta.approved_digest(box, True)
