@@ -86,12 +86,18 @@ class IosLifecycleTest < ReleaseFixture
     ipa = File.join(@root, 'Aegis-beta-3.2-69-ios.ipa')
     File.binwrite(ipa, 'signed IPA bytes')
     sha = AegisRelease.digest(ipa)
+    runner_temp = File.join(@root, 'runner-temp')
+    Dir.mkdir(runner_temp, 0o700)
+    previous_temp = ENV['RUNNER_TEMP']
+    ENV['RUNNER_TEMP'] = runner_temp
     key_path = nil
     transport = lambda do |*argv, **_env|
       ordering << 'transport'
       assert_equal ['xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios'], argv.first(7)
       assert_equal sha, AegisRelease.digest(argv[4])
       key_path = argv[argv.index('--p8-file-path') + 1]
+      assert_equal runner_temp, File.dirname(File.dirname(key_path))
+      assert_equal 0o700, File.stat(File.dirname(key_path)).mode & 0o777
       assert_equal 'fixture key', File.binread(key_path)
       assert_equal 0o600, File.stat(key_path).mode & 0o777
     end
@@ -103,6 +109,7 @@ class IosLifecycleTest < ReleaseFixture
         end
       end
       assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent'], ordering
+      assert_empty Dir.children(runner_temp)
       ordering.clear
       store.upload_manual_delivery(ipa, sha) do |send|
         ordering << 'create intent'
@@ -110,6 +117,13 @@ class IosLifecycleTest < ReleaseFixture
       end
       assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent', 'transport'], ordering
       refute File.exist?(key_path)
+      assert_empty Dir.children(runner_temp)
+      ordering.clear
+      File.chmod(0o777, runner_temp)
+      error = assert_raises(AegisRelease::Error) { store.upload_manual_delivery(ipa, sha) { flunk 'Insecure runner temp must precede intent' } }
+      assert_match(/runner-owned temporary storage/, error.message)
+      assert_empty Dir.children(runner_temp)
+      File.chmod(0o700, runner_temp)
       ordering.clear
       uploads << { 'id' => 'old-upload', 'attributes' => {
         'cfBundleVersion' => '69', 'cfBundleShortVersionString' => '3.2.0',
@@ -117,6 +131,8 @@ class IosLifecycleTest < ReleaseFixture
       assert_raises(AegisRelease::Error) { store.upload_manual_delivery(ipa, sha) { flunk 'Apple conflict must precede intent' } }
       assert_equal ['builds', "apps/#{app}/buildUploads"], ordering
     end
+  ensure
+    previous_temp ? ENV['RUNNER_TEMP'] = previous_temp : ENV.delete('RUNNER_TEMP')
   end
 
   def test_internal_beta_wait_retries_a_temporarily_empty_read_only_inventory

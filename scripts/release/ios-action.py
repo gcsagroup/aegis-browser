@@ -210,12 +210,15 @@ def package_manual_delivery(delivery, compile_package, *, alpha_inputs=None):
     else:
         digest = None
     run('node', ROOT/'scripts/ci/ios-release-preflight.mjs', '--sha', delivery.source['sha'])
-    owner = delivery.reserve(digest, durable.jobs, check_new_upload_runs,
+    owner = delivery.reserve(digest, durable.jobs, lambda ignored: check_new_upload_runs(ignored, delivery=delivery),
                              not delivery.original_run or recovery.recent_apple_absence(beta_apple()))
     pending = delivery.pending(owner)
+    temp = pending / 'tmp'
+    temp.mkdir(mode=0o700)
+    recovery.private(temp)
     if delivery.kind == 'private-alpha':
         stage_alpha_inputs(inputs, pending / 'inputs')
-    compile_package(dict(os.environ, AEGIS_IOS_MANUAL_ARCHIVE_DIR=str(pending / 'export'),
+    compile_package(dict(os.environ, TMPDIR=str(temp), AEGIS_IOS_MANUAL_ARCHIVE_DIR=str(pending / 'export'),
                          AEGIS_IOS_MANUAL_INPUT_SHA256=digest or ''))
     sealed = seal_manual_delivery(delivery, owner)
     return delivery.attempt(owner) / 'package', sealed
@@ -849,7 +852,7 @@ def check_new_upload_runs(manual_delivery_owners=(), *, delivery=None):
                     selected = 'package-upload' if operation == recovery.RECOVERY else receipt_codec.canonical(
                         operation, receipt_codec.OPERATION_LABELS)
                     if selected == 'package-upload':
-                        match = re.fullmatch(r'(\d{1,10}\.\d{1,10}(?:\.\d{1,10})?)\(([1-9]\d{0,9})\)', identity)
+                        match = recovery.COORDINATE.fullmatch(identity)
                         matches = bool(match and durable.key(*match.groups()) == durable.key(version, build))
                     elif selected == 'upload':
                         pinned = receipt_codec.decode(identity)

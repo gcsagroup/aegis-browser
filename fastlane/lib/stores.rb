@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 require_relative 'cloud_reservations'
 require 'base64'
+require 'open3'
 
 module AegisRelease
   # A process lock plus an immutable intent survives a lost network response. Never
@@ -95,7 +96,17 @@ module AegisRelease
       key = Base64.strict_decode64(key) if @api_key[:is_key_content_base64]
       # Pilot gives the file a random name. altool accepts the verified IPA directly
       # and performs only the binary upload, without a submission or distribution.
-      Dir.mktmpdir('aegis-ios-asc-') do |directory|
+      # GitHub Actions cleans RUNNER_TEMP at job boundaries even if Ruby cannot unwind.
+      runner_temp = File.realpath(ENV.fetch('RUNNER_TEMP'))
+      info = File.stat(runner_temp)
+      AegisRelease.require!(info.directory? && info.uid == Process.uid && (info.mode & 0o022).zero?,
+                            'Store credentials need runner-owned temporary storage')
+      Dir.mktmpdir('aegis-ios-asc-', runner_temp) do |directory|
+        if RUBY_PLATFORM.include?('darwin')
+          permissions, status = Open3.capture2('/bin/ls', '-lde', '--', directory)
+          AegisRelease.require!(status.success? && permissions.lines.drop(1).none? { |line| /\A\s*\d+:\s/.match?(line) },
+                                'Store credentials need a temporary directory without extended ACLs')
+        end
         key_path = File.join(directory, "AuthKey_#{key_id}.p8")
         File.open(key_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |file| file.write(key) }
         transfer = lambda do

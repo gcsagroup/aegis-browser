@@ -22,6 +22,7 @@ WORKFLOWS = {'.github/workflows/ios-delivery.yml', '.github/workflows/ios-delive
 PRIMARY = 'Package and upload'
 RECOVERY = '恢复交付'
 TRANSFER_JOBS = {'store', 'upload-new', 'private-beta-store', 'private-alpha-store'}
+COORDINATE = re.compile(r'([0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?)\(([1-9][0-9]{0,9})\)')
 
 
 def seal_key(budget, run, attempt):
@@ -143,9 +144,12 @@ class Delivery:
         if not exists(pending):
             return False
         export = private(pending) / 'export'
-        if not exists(export):
-            return False
-        return any(path.name != 'work' for path in private(export).iterdir())
+        if exists(export) and any(path.name != 'work' for path in private(export).iterdir()):
+            return True
+        # Gym exports to a temporary gym_output directory before moving files
+        # to output_directory. Any files there may be a complete or partial export.
+        temp = pending / 'tmp'
+        return exists(temp) and any(any(private(path).iterdir()) for path in private(temp).glob('gym_output*'))
 
     def seal_key(self, owner):
         return seal_key(self.key, owner['run_id'], owner['attempt'])
@@ -160,13 +164,18 @@ class Delivery:
             raise ValueError('Upload result contradicts its permanent intent')
         return intent, result
 
-    def workflow(self, run_id, operation, status):
+    def workflow(self, run_id, operation, status, *, prior_recovery=False):
         run = self.store.api.request(f'actions/runs/{run_id}')
-        title = f'iOS Delivery {operation} {self.version}({self.build})'
+        prefix = f'iOS Delivery {operation} '
+        title = run.get('display_title')
+        matches_title = title == f'{prefix}{self.version}({self.build})'
+        if prior_recovery and isinstance(title, str) and title.startswith(prefix):
+            match = COORDINATE.fullmatch(title[len(prefix):])
+            matches_title = match is not None and allocation(self.store.application, *match.groups()) == self.key
         if (run.get('id') != int(run_id) or run.get('run_attempt') != 1 or run.get('head_sha') != self.source['sha']
                 or (status is not None and run.get('status') != status) or run.get('head_branch') != 'main'
                 or run.get('event') != 'workflow_dispatch' or run.get('path') not in WORKFLOWS
-                or run.get('display_title') != title
+                or not matches_title
                 or any(run.get(k, {}).get('id') != self.store.repository_id for k in ('repository', 'head_repository'))):
             raise ValueError(f'GitHub run {run_id} is missing, changed, or still active')
         if operation == RECOVERY and run['path'] != '.github/workflows/ios-delivery.yml':
@@ -198,19 +207,23 @@ class Delivery:
             self.prove_no_transfer(run_id, operation, jobs, sealed=self.sealed(owner) is not None)
         return matches[0]
 
-    def prove_no_transfer(self, run_id, operation, jobs, *, sealed):
-        self.workflow(run_id, operation, 'completed')
+    def prove_no_transfer(self, run_id, operation, jobs, *, sealed, prior_recovery=False):
+        self.workflow(run_id, operation, 'completed', prior_recovery=prior_recovery)
         stores = [job for job in jobs if job_name(job) == STORES[self.kind]]
-        if (len(stores) != 1 or not never_uploaded(jobs, STORES[self.kind], sealed=sealed)
+        admission_rejected = False
+        if prior_recovery and not stores:
+            executed = [job for job in jobs if job['conclusion'] != 'skipped']
+            admission_rejected = (len(executed) == 1 and job_name(executed[0]) == 'admission'
+                                  and executed[0]['conclusion'] in {'failure', 'cancelled'})
+        if ((len(stores) != 1 and not admission_rejected) or not never_uploaded(jobs, STORES[self.kind], sealed=sealed)
                 or self.journal() != (None, None)):
             raise ValueError('Cannot prove a prior delivery run terminated before upload')
 
     def prior_recovery_stopped(self, run_id, read_jobs):
         run_id = str(run_id)
-        self.workflow(run_id, RECOVERY, 'completed')
         jobs = self.job_inventory(run_id, read_jobs, terminal=True)
         _, owner = self.owners()
-        self.prove_no_transfer(run_id, RECOVERY, jobs, sealed=self.sealed(owner) is not None)
+        self.prove_no_transfer(run_id, RECOVERY, jobs, sealed=self.sealed(owner) is not None, prior_recovery=True)
 
     def assert_current(self, owner, *, recovering, producer=False):
         self.workflow(self.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')

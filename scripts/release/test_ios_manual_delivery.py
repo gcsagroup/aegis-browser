@@ -120,8 +120,9 @@ class RecoveryFixture(unittest.TestCase):
             self.assertEqual(parts[1:3], ['ios', 'package'])
             self.assertIn(os.environ['RELEASE_BUILD'], parts)
             self.compile_calls.append(parts)
-            self.write_export(Path(options['environment']['AEGIS_IOS_MANUAL_ARCHIVE_DIR']),
-                              os.environ['RELEASE_BUILD'])
+            export = Path(options['environment']['AEGIS_IOS_MANUAL_ARCHIVE_DIR'])
+            self.assertEqual(Path(options['environment']['TMPDIR']), export.parent / 'tmp')
+            self.write_export(export, os.environ['RELEASE_BUILD'])
             return
         if 'digest-external' in parts:
             return CATALOGUE
@@ -430,6 +431,79 @@ class RecoveryFixture(unittest.TestCase):
                 action.package()
         self.assertIsNone(self.records.read('archive-recovery', delivery.key))
         self.assertEqual(self.compile_calls, [])
+
+    def test_fastlane_staged_partial_ipa_blocks_rebuild_for_each_product(self):
+        for profile, kind in (('alpha', 'private-alpha'), ('beta', 'external-beta'), ('release', 'standard')):
+            with self.subTest(profile=profile):
+                self.setUp()
+                self.profile, self.kind = profile, kind
+                self.add_run(3701)
+                self.add_run(3702, recovery=True)
+                original = self.delivery(3701)
+                owner = original.reserve(self.input_digest, durable.jobs, lambda _: None, True)
+                temp = original.pending(owner) / 'tmp'
+                temp.mkdir(mode=0o700)
+                gym = temp / 'gym_output-fixture'
+                gym.mkdir(mode=0o700)
+                self.api.runs[3701]['status'] = 'completed'
+                self.assertEqual(original.recovery_route(owner, owner, durable.jobs, True), 'rebuild')
+                staged = gym / 'partial.ipa'
+                staged.touch()
+                recovery = self.delivery(3702, origin=3701)
+                with self.assertRaisesRegex(ValueError, 'no longer qualifies'):
+                    recovery.reserve(self.input_digest, durable.jobs, lambda _: None, True)
+                self.assertTrue(staged.exists())
+                self.assertIsNone(self.records.read('archive-recovery', original.key))
+
+    def test_private_alpha_rebuild_reuses_recovery_history_after_stale_approval(self):
+        self.kind = 'private-alpha'
+        self.add_run(3701)
+        original = self.delivery(3701)
+        original.reserve(CATALOGUE, durable.jobs, lambda _: None, True)
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702, recovery=True)
+        self.add_run(3703, recovery=True)
+        private_inputs = self.home / 'private-inputs'
+        stale = self.apple('37', observedAt='2000-01-01T00:00:00Z')
+        with (patch.object(action.alpha, 'checked_inputs', return_value=({}, None)),
+              patch.object(action.alpha, 'input_digest', return_value=CATALOGUE)):
+            with self.context(3702, origin=3701, apple=stale):
+                with self.assertRaisesRegex(ValueError, 'observation expired'):
+                    action.package_manual_delivery(self.delivery(3702, origin=3701), self.fail, alpha_inputs=private_inputs)
+            self.api.runs[3702]['status'] = 'completed'
+            self.assertIsNone(self.records.read('archive-recovery', original.key))
+            with self.context(3703, origin=3701):
+                action.package_manual_delivery(self.delivery(3703, origin=3701),
+                                               lambda env: self.fixture_command(action.ROOT/'release', 'ios', 'package', '37', environment=env),
+                                               alpha_inputs=private_inputs)
+        self.assertEqual(self.records.read('archive-recovery', original.key)['run_id'], '3703')
+        self.assertEqual(len(self.compile_calls), 1)
+        self.assertEqual(self.transport_calls, [])
+
+    def test_equivalent_failed_recovery_title_does_not_block_the_exact_retry(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        original.reserve(None, durable.jobs, lambda _: None, True)
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702, recovery=True, completed=True)
+        self.add_run(3703, recovery=True)
+        prior = self.api.runs[3702]
+        prior['display_title'] = f'iOS Delivery {beta.RECOVERY} 1.1(37)'
+        admission = dict(self.api.jobs[3702][0], name='admission', conclusion='success', steps=[])
+        self.api.jobs[3702] = [admission]
+        recovery = self.delivery(3703, origin=3701)
+        with self.assertRaisesRegex(ValueError, 'terminated before upload'):
+            recovery.prior_recovery_stopped(3702, durable.jobs)
+        admission['conclusion'] = 'failure'
+        prior['display_title'] = f'iOS Delivery {beta.RECOVERY} 1.2(37)'
+        with self.assertRaisesRegex(ValueError, 'missing, changed, or still active'):
+            recovery.prior_recovery_stopped(3702, durable.jobs)
+        prior['display_title'] = f'iOS Delivery {beta.RECOVERY} 1.1(37)'
+        with self.context(3703, origin=3701):
+            action.package()
+        self.assertEqual(self.records.read('archive-recovery', original.key)['run_id'], '3703')
+        self.assertEqual(len(self.compile_calls), 1)
+        self.assertEqual(self.transport_calls, [])
 
     def test_rebuilt_release_is_the_only_new_producer(self):
         self.profile = 'release'
