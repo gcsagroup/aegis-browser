@@ -3,6 +3,7 @@
 #define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_PROXY_ROUTE_H_
 
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "base/memory/raw_ptr.h"
@@ -20,6 +21,8 @@ class ProxyRoute {
   ~ProxyRoute();
   // direct、auto 或 global。非直连模式下空配置表示授权待复核，禁止降级。
   void Apply(std::string mode, std::string outbound);
+  // 仅更新自动分流，复用当前出口，不启动或恢复已撤销的核心。
+  void SetAutomaticRules(net::ProxyHostMatchingRules&& rules);
   // 与网络服务使用相同的规则，供菜单显示当前网址的路由。
   bool Matches(const GURL& url) const;
   // 网络层生效的模式。未授权时可与已保存的偏好不同。
@@ -37,6 +40,8 @@ class ProxyRoute {
   std::string mode_ = "direct";
   std::string status_ = "direct";
   net::ProxyConfig::ProxyRules rules_;
+  net::ProxyHostMatchingRules automatic_;
+  std::optional<access::AccessLocalCoreReady> endpoint_;
   base::WeakPtrFactory<ProxyRoute> weak_{this};
 };
 

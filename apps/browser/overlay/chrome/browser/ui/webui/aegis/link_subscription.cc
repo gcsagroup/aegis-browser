@@ -15,6 +15,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/browser/ui/webui/aegis/link_proxy_route.h"
+#include "chrome/browser/ui/webui/aegis/link_rules.h"
 #include "chrome/common/aegis/link_account.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
@@ -105,7 +106,9 @@ std::optional<Node> ParseNode(const base::DictValue& row) {
 class Subscription final : public base::SupportsUserData::Data,
                            public network::mojom::CookieChangeListener {
  public:
-  explicit Subscription(Profile* profile) : profile_(profile) {}
+  explicit Subscription(Profile* profile) : profile_(profile) {
+    rule_version_ = RestoreRules(profile, route_);
+  }
 
   void Bind(const std::string& account) {
     if (account_ == account)
@@ -113,6 +116,7 @@ class Subscription final : public base::SupportsUserData::Data,
     timer_.Stop();
     listener_.reset();
     loader_.reset();
+    rule_loader_.reset();
     nodes_.clear();
     node_.clear();
     preferred_mode_ = "auto";
@@ -228,11 +232,11 @@ class Subscription final : public base::SupportsUserData::Data,
     }
   }
 
-  void Refresh() {
-    timer_.Stop();
+  // 两个入口均绑定同一会话和固定门户，不跟随重定向或附带访问目标。
+  std::unique_ptr<network::ResourceRequest> PortalRequest(const char* path) {
     auto request = std::make_unique<network::ResourceRequest>();
     auto origin = url::Origin::Create(portal_);
-    request->url = portal_.Resolve("/api/v1/me/browser-proxies");
+    request->url = portal_.Resolve(path);
     request->headers.SetHeader("X-Aegis-Browser-Account", account_);
     request->load_flags = net::LOAD_DISABLE_CACHE;
     request->redirect_mode = network::mojom::RedirectMode::kError;
@@ -242,6 +246,12 @@ class Subscription final : public base::SupportsUserData::Data,
     request->trusted_params.emplace();
     request->trusted_params->isolation_info =
         net::IsolationInfo::CreateForInternalRequest(origin);
+    return request;
+  }
+
+  void Refresh() {
+    timer_.Stop();
+    auto request = PortalRequest("/api/v1/me/browser-proxies");
     constexpr auto annotation =
         net::DefineNetworkTrafficAnnotation("aegis_link_proxy_list", R"(
         semantics { sender: "Aegis subscription" description: "Check available proxy bindings."
@@ -298,8 +308,49 @@ class Subscription final : public base::SupportsUserData::Data,
       Save();
     }
     Apply();
+    // 旧门户无版本头时继续使用现有规则。无可用节点不下载规则。
+    if (!nodes_.empty()) {
+      SyncRules(info->headers->GetNormalizedHeader(kRuleVersionHeader).value_or(""));
+    } else {
+      rule_loader_.reset();
+    }
     // 空订阅也定期复核，购买或恢复服务后无需重新登录。
     timer_.Start(FROM_HERE, base::Seconds(60), this, &Subscription::Refresh);
+  }
+
+  // 授权复核与规则下载独立。版本改变时取消旧请求，失败等下次复核再试。
+  void SyncRules(const std::string& version) {
+    if (rule_loader_ && pending_version_ == version)
+      return;
+    rule_loader_.reset();
+    if (!ValidRuleVersion(version) || version == rule_version_)
+      return;
+    pending_version_ = version;
+    constexpr auto annotation = net::DefineNetworkTrafficAnnotation(
+        "aegis_link_proxy_rules", R"(
+        semantics { sender: "Aegis subscription" description: "Download domain rules."
+          trigger: "The subscribed portal advertises a new rule version."
+          data: "Session cookie and account ID. No browsing targets."
+          destination: OTHER destination_other: "Configured Aegis Link portal" }
+        policy { cookies_allowed: YES cookies_store: "Regular profile"
+          setting: "Sign out to stop." policy_exception_justification: "Account feature" })");
+    rule_loader_ = network::SimpleURLLoader::Create(
+        PortalRequest("/api/v1/me/browser-rules"), annotation);
+    rule_loader_->SetTimeoutDuration(base::Seconds(15));
+    rule_loader_->DownloadToString(
+        profile_->GetDefaultStoragePartition()->GetURLLoaderFactoryForBrowserProcess().get(),
+        base::BindOnce(&Subscription::RulesReceived, base::Unretained(this)),
+        kMaxRuleBytes);
+  }
+
+  void RulesReceived(std::optional<std::string> body) {
+    auto loader = std::move(rule_loader_);
+    const auto* info = loader->ResponseInfo();
+    if (body && info && info->headers && info->headers->response_code() == 200 &&
+        info->headers->GetNormalizedHeader(kRuleVersionHeader) == pending_version_ &&
+        InstallRules(profile_, route_, pending_version_, *body)) {
+      rule_version_ = pending_version_;
+    }
   }
 
   raw_ptr<Profile> profile_;
@@ -313,6 +364,9 @@ class Subscription final : public base::SupportsUserData::Data,
   base::OneShotTimer timer_;
   mojo::Receiver<network::mojom::CookieChangeListener> listener_{this};
   std::unique_ptr<network::SimpleURLLoader> loader_;
+  std::string rule_version_;
+  std::string pending_version_;
+  std::unique_ptr<network::SimpleURLLoader> rule_loader_;
 };
 
 Subscription* Get(Profile* profile) {

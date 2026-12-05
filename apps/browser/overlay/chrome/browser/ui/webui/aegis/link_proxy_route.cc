@@ -16,7 +16,7 @@
 namespace aegis::link {
 namespace {
 
-// 自动模式按请求目标匹配域名及其子域。未命中直连，不下载脚本、不上传网址。
+// 新资料尚无有效 Link 快照时使用原有规则。未命中直连，不下载脚本、不上传网址。
 // 同时覆盖常用站点的静态资源和登录域，避免把未知链接或内网入口交给节点。
 constexpr const char* kProxyDomains[] = {"google.com",
                                          "googleapis.com",
@@ -64,7 +64,8 @@ void AddDomain(net::ProxyHostMatchingRules& rules, const std::string& host) {
   rules.AddRuleFromString("*." + host + ".");
 }
 
-net::ProxyConfig::ProxyRules MakeRules(bool automatic, uint16_t port) {
+net::ProxyConfig::ProxyRules MakeRules(bool automatic, uint16_t port,
+                                       const net::ProxyHostMatchingRules& snapshot) {
   net::ProxyConfig::ProxyRules rules;
   rules.type = net::ProxyConfig::ProxyRules::Type::PROXY_LIST;
   rules.single_proxies.SetSingleProxyServer(
@@ -74,7 +75,9 @@ net::ProxyConfig::ProxyRules MakeRules(bool automatic, uint16_t port) {
   const auto portal =
       net::SchemefulSite(GURL(AEGIS_LINK_PORTAL_ORIGIN)).GetURL();
   rules.reverse_bypass = automatic;
-  if (automatic) {
+  if (automatic && !snapshot.rules().empty()) {
+    rules.bypass_rules = snapshot;
+  } else if (automatic) {
     for (const char* domain : kProxyDomains) {
       if (!portal.DomainIs(domain))
         AddDomain(rules.bypass_rules, domain);
@@ -96,6 +99,12 @@ net::ProxyConfig::ProxyRules MakeRules(bool automatic, uint16_t port) {
 ProxyRoute::ProxyRoute(Profile* profile) : profile_(profile) {}
 ProxyRoute::~ProxyRoute() = default;
 
+void ProxyRoute::SetAutomaticRules(net::ProxyHostMatchingRules&& rules) {
+  automatic_ = std::move(rules);
+  if (mode_ == "auto")
+    Publish(endpoint_ ? &*endpoint_ : nullptr);
+}
+
 bool ProxyRoute::Matches(const GURL& url) const {
   if (mode_ == "direct" || !url.SchemeIsHTTPOrHTTPS())
     return false;
@@ -112,6 +121,7 @@ void ProxyRoute::Apply(std::string mode, std::string outbound) {
   mode_ = std::move(mode);
   outbound_ = std::move(outbound);
   status_ = "connecting";
+  endpoint_.reset();
   Publish(nullptr);
   core_.reset();
   if (mode_ == "direct")
@@ -129,6 +139,7 @@ void ProxyRoute::Apply(std::string mode, std::string outbound) {
 
 void ProxyRoute::Stopped(std::string registration) {
   weak_.InvalidateWeakPtrs();
+  endpoint_.reset();
   status_ = "error";
   Publish(nullptr);
 }
@@ -138,7 +149,8 @@ void ProxyRoute::Prepared(access::AccessLocalCoreReady endpoint) {
     status_ = "error";
     return;
   }
-  Publish(&endpoint);
+  endpoint_ = std::move(endpoint);
+  Publish(&*endpoint_);
 }
 
 void ProxyRoute::Publish(const access::AccessLocalCoreReady* endpoint) {
@@ -152,7 +164,7 @@ void ProxyRoute::Publish(const access::AccessLocalCoreReady* endpoint) {
   if (mode_ != "direct") {
     config = network::mojom::CustomProxyConfig::New();
     // 空认证标记不可用的隧道。网络服务禁止发送 CONNECT，也没有 DIRECT 后备。
-    rules_ = MakeRules(mode_ == "auto", endpoint ? endpoint->port : 1);
+    rules_ = MakeRules(mode_ == "auto", endpoint ? endpoint->port : 1, automatic_);
     config->rules = rules_;
     config->allow_non_idempotent_methods = true;
     std::string auth;

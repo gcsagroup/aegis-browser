@@ -15,7 +15,7 @@ export function proxyPanel(call, zh, invalidated) {
   el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
   el("proxyRefresh").textContent = t("刷新", "Refresh");
   el("proxyHint").textContent = t(
-    "切换节点不改变模式。自动模式仅代理命中内置规则的请求。全局代理仍对账号服务和本地地址直连。",
+    "切换节点不改变模式。自动模式按域名规则分流。全局代理仍对账号服务和本地地址直连。",
     "Changing nodes keeps the mode. Auto proxies matching requests only. Global still connects directly to account services and local addresses."
   );
   let account, timer, signature;

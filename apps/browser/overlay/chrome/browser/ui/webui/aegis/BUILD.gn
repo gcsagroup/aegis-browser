@@ -66,6 +66,8 @@ if (is_win && current_cpu == "x64") {
     sources = [
       "link_proxy_route.cc",
       "link_proxy_route.h",
+      "link_rules.cc",
+      "link_rules.h",
       "link_subscription.cc",
       "link_subscription.h",
     ]
@@ -78,6 +80,7 @@ if (is_win && current_cpu == "x64") {
       "//chrome/common/aegis",
       "//components/prefs",
       "//content/public/browser",
+      "//crypto",
       "//mojo/public/cpp/bindings",
       "//net",
       "//services/network/public/cpp",

@@ -1,0 +1,609 @@
+From 47f4a47633c7fab27af24a6ab52c9f54c36f295e Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Sat, 5 Dec 2026 23:43:52 +0800
+Subject: [PATCH] Sync verified Link domain rules for automatic subscription
+ routing
+
+---
+ chrome/browser/aegis/aegis_prefs.cc           |   1 +
+ .../browser/resources/aegis/account_proxy.js  |   2 +-
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   3 +
+ .../ui/webui/aegis/link_proxy_route.cc        |  22 +++-
+ .../browser/ui/webui/aegis/link_proxy_route.h |   5 +
+ chrome/browser/ui/webui/aegis/link_rules.cc   |  70 +++++++++++
+ chrome/browser/ui/webui/aegis/link_rules.h    |  25 ++++
+ .../ui/webui/aegis/link_subscription.cc       |  62 +++++++++-
+ chrome/common/aegis/link_account.h            |   2 +
+ .../proxy_host_matching_rules.cc              | 115 ++++++++++++++++++
+ .../proxy_host_matching_rules_unittest.cc     |  34 ++++++
+ 11 files changed, 331 insertions(+), 10 deletions(-)
+ create mode 100644 chrome/browser/ui/webui/aegis/link_rules.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/link_rules.h
+
+diff --git a/chrome/browser/aegis/aegis_prefs.cc b/chrome/browser/aegis/aegis_prefs.cc
+index 8c3c77f..2611773 100644
+--- a/chrome/browser/aegis/aegis_prefs.cc
++++ b/chrome/browser/aegis/aegis_prefs.cc
+@@ -18,6 +18,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   // 账号标识和书签映射只属于本机 Profile，不参与 Chromium 的云偏好同步。
+   // 节点选择限定本 Profile，不同步到其他设备。
+   registry->RegisterDictionaryPref(link::kProxyChoices);
++  registry->RegisterDictionaryPref(link::kProxyRuleCache);
+   registry->RegisterStringPref(link::kEmail, "");
+   registry->RegisterStringPref(link::kDisplayName, "");
+   registry->RegisterBooleanPref(link::kWelcomeSeen, false);
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 735e8cc..f90a762 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -15,7 +15,7 @@ export function proxyPanel(call, zh, invalidated) {
+   el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
+   el("proxyRefresh").textContent = t("刷新", "Refresh");
+   el("proxyHint").textContent = t(
+-    "切换节点不改变模式。自动模式仅代理命中内置规则的请求。全局代理仍对账号服务和本地地址直连。",
++    "切换节点不改变模式。自动模式按域名规则分流。全局代理仍对账号服务和本地地址直连。",
+     "Changing nodes keeps the mode. Auto proxies matching requests only. Global still connects directly to account services and local addresses."
+   );
+   let account, timer, signature;
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index fa74071..7467446 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -66,6 +66,8 @@ if (is_win && current_cpu == "x64") {
+     sources = [
+       "link_proxy_route.cc",
+       "link_proxy_route.h",
++      "link_rules.cc",
++      "link_rules.h",
+       "link_subscription.cc",
+       "link_subscription.h",
+     ]
+@@ -78,6 +80,7 @@ if (is_win && current_cpu == "x64") {
+       "//chrome/common/aegis",
+       "//components/prefs",
+       "//content/public/browser",
++      "//crypto",
+       "//mojo/public/cpp/bindings",
+       "//net",
+       "//services/network/public/cpp",
+diff --git a/chrome/browser/ui/webui/aegis/link_proxy_route.cc b/chrome/browser/ui/webui/aegis/link_proxy_route.cc
+index 127dca4..eace634 100644
+--- a/chrome/browser/ui/webui/aegis/link_proxy_route.cc
++++ b/chrome/browser/ui/webui/aegis/link_proxy_route.cc
+@@ -16,7 +16,7 @@
+ namespace aegis::link {
+ namespace {
+ 
+-// 自动模式按请求目标匹配域名及其子域。未命中直连，不下载脚本、不上传网址。
++// 新资料尚无有效 Link 快照时使用原有规则。未命中直连，不下载脚本、不上传网址。
+ // 同时覆盖常用站点的静态资源和登录域，避免把未知链接或内网入口交给节点。
+ constexpr const char* kProxyDomains[] = {"google.com",
+                                          "googleapis.com",
+@@ -64,7 +64,8 @@ void AddDomain(net::ProxyHostMatchingRules& rules, const std::string& host) {
+   rules.AddRuleFromString("*." + host + ".");
+ }
+ 
+-net::ProxyConfig::ProxyRules MakeRules(bool automatic, uint16_t port) {
++net::ProxyConfig::ProxyRules MakeRules(bool automatic, uint16_t port,
++                                       const net::ProxyHostMatchingRules& snapshot) {
+   net::ProxyConfig::ProxyRules rules;
+   rules.type = net::ProxyConfig::ProxyRules::Type::PROXY_LIST;
+   rules.single_proxies.SetSingleProxyServer(
+@@ -74,7 +75,9 @@ net::ProxyConfig::ProxyRules MakeRules(bool automatic, uint16_t port) {
+   const auto portal =
+       net::SchemefulSite(GURL(AEGIS_LINK_PORTAL_ORIGIN)).GetURL();
+   rules.reverse_bypass = automatic;
+-  if (automatic) {
++  if (automatic && !snapshot.rules().empty()) {
++    rules.bypass_rules = snapshot;
++  } else if (automatic) {
+     for (const char* domain : kProxyDomains) {
+       if (!portal.DomainIs(domain))
+         AddDomain(rules.bypass_rules, domain);
+@@ -96,6 +99,12 @@ net::ProxyConfig::ProxyRules MakeRules(bool automatic, uint16_t port) {
+ ProxyRoute::ProxyRoute(Profile* profile) : profile_(profile) {}
+ ProxyRoute::~ProxyRoute() = default;
+ 
++void ProxyRoute::SetAutomaticRules(net::ProxyHostMatchingRules&& rules) {
++  automatic_ = std::move(rules);
++  if (mode_ == "auto")
++    Publish(endpoint_ ? &*endpoint_ : nullptr);
++}
++
+ bool ProxyRoute::Matches(const GURL& url) const {
+   if (mode_ == "direct" || !url.SchemeIsHTTPOrHTTPS())
+     return false;
+@@ -112,6 +121,7 @@ void ProxyRoute::Apply(std::string mode, std::string outbound) {
+   mode_ = std::move(mode);
+   outbound_ = std::move(outbound);
+   status_ = "connecting";
++  endpoint_.reset();
+   Publish(nullptr);
+   core_.reset();
+   if (mode_ == "direct")
+@@ -129,6 +139,7 @@ void ProxyRoute::Apply(std::string mode, std::string outbound) {
+ 
+ void ProxyRoute::Stopped(std::string registration) {
+   weak_.InvalidateWeakPtrs();
++  endpoint_.reset();
+   status_ = "error";
+   Publish(nullptr);
+ }
+@@ -138,7 +149,8 @@ void ProxyRoute::Prepared(access::AccessLocalCoreReady endpoint) {
+     status_ = "error";
+     return;
+   }
+-  Publish(&endpoint);
++  endpoint_ = std::move(endpoint);
++  Publish(&*endpoint_);
+ }
+ 
+ void ProxyRoute::Publish(const access::AccessLocalCoreReady* endpoint) {
+@@ -152,7 +164,7 @@ void ProxyRoute::Publish(const access::AccessLocalCoreReady* endpoint) {
+   if (mode_ != "direct") {
+     config = network::mojom::CustomProxyConfig::New();
+     // 空认证标记不可用的隧道。网络服务禁止发送 CONNECT，也没有 DIRECT 后备。
+-    rules_ = MakeRules(mode_ == "auto", endpoint ? endpoint->port : 1);
++    rules_ = MakeRules(mode_ == "auto", endpoint ? endpoint->port : 1, automatic_);
+     config->rules = rules_;
+     config->allow_non_idempotent_methods = true;
+     std::string auth;
+diff --git a/chrome/browser/ui/webui/aegis/link_proxy_route.h b/chrome/browser/ui/webui/aegis/link_proxy_route.h
+index 16f6473..4cfc2bc 100644
+--- a/chrome/browser/ui/webui/aegis/link_proxy_route.h
++++ b/chrome/browser/ui/webui/aegis/link_proxy_route.h
+@@ -3,6 +3,7 @@
+ #define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_PROXY_ROUTE_H_
+ 
+ #include <memory>
++#include <optional>
+ #include <string>
+ 
+ #include "base/memory/raw_ptr.h"
+@@ -20,6 +21,8 @@ class ProxyRoute {
+   ~ProxyRoute();
+   // direct、auto 或 global。非直连模式下空配置表示授权待复核，禁止降级。
+   void Apply(std::string mode, std::string outbound);
++  // 仅更新自动分流，复用当前出口，不启动或恢复已撤销的核心。
++  void SetAutomaticRules(net::ProxyHostMatchingRules&& rules);
+   // 与网络服务使用相同的规则，供菜单显示当前网址的路由。
+   bool Matches(const GURL& url) const;
+   // 网络层生效的模式。未授权时可与已保存的偏好不同。
+@@ -37,6 +40,8 @@ class ProxyRoute {
+   std::string mode_ = "direct";
+   std::string status_ = "direct";
+   net::ProxyConfig::ProxyRules rules_;
++  net::ProxyHostMatchingRules automatic_;
++  std::optional<access::AccessLocalCoreReady> endpoint_;
+   base::WeakPtrFactory<ProxyRoute> weak_{this};
+ };
+ 
+diff --git a/chrome/browser/ui/webui/aegis/link_rules.cc b/chrome/browser/ui/webui/aegis/link_rules.cc
+new file mode 100644
+index 0000000..636702d
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_rules.cc
+@@ -0,0 +1,70 @@
++// 规则属于门户，不含账号或节点数据。缓存和网络内容经过同一校验路径。
++#include "chrome/browser/ui/webui/aegis/link_rules.h"
++
++#include <algorithm>
++#include <utility>
++
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
++#include "chrome/browser/ui/webui/aegis/link_proxy_route.h"
++#include "chrome/common/aegis/link_account.h"
++#include "components/prefs/pref_service.h"
++#include "crypto/hash.h"
++#include "net/base/schemeful_site.h"
++
++namespace aegis::link {
++namespace {
++// 摘要用于发现错版、截断和缓存损坏。来源认证依赖固定门户与正式环境的 HTTPS。
++// Chromium 拷贝规则时重新解析，使用不会被规则列表分隔的 | 替换 LF。
++bool ApplySnapshot(ProxyRoute& route,
++                   std::string_view version,
++                   std::string_view body) {
++  if (!ValidRuleVersion(version) || body.size() > kMaxRuleBytes ||
++      !body.ends_with('\n') || body.find('|') != body.npos ||
++      base::HexEncodeLower(crypto::hash::Sha256(body)) != version.substr(3))
++    return false;
++  const GURL site = net::SchemefulSite(GURL(AEGIS_LINK_PORTAL_ORIGIN)).GetURL();
++  std::string rule = "<aegis-link-v1:" + std::string(site.host()) + "|";
++  rule.append(body);
++  std::replace(rule.begin(), rule.end(), '\n', '|');
++  rule += '>';
++  net::ProxyHostMatchingRules checked;
++  if (!checked.AddRuleFromString(rule))
++    return false;
++  route.SetAutomaticRules(std::move(checked));
++  return true;
++}
++}  // namespace
++
++bool ValidRuleVersion(std::string_view version) {
++  return version.size() == 67 && version.starts_with("v1-") &&
++         base::ContainsOnlyChars(version.substr(3), "0123456789abcdef");
++}
++
++std::string RestoreRules(Profile* profile, ProxyRoute& route) {
++  const auto& saved = profile->GetPrefs()->GetDict(kProxyRuleCache);
++  const auto* origin = saved.FindString("origin");
++  const auto* version = saved.FindString("version");
++  const auto* body = saved.FindString("body");
++  if (!origin || *origin != AEGIS_LINK_PORTAL_ORIGIN || !version || !body ||
++      !ApplySnapshot(route, *version, *body))
++    return {};
++  return *version;
++}
++
++bool InstallRules(Profile* profile,
++                  ProxyRoute& route,
++                  const std::string& version,
++                  const std::string& body) {
++  if (!ApplySnapshot(route, version, body))
++    return false;
++  profile->GetPrefs()->SetDict(kProxyRuleCache,
++                               base::DictValue()
++                                   .Set("origin", AEGIS_LINK_PORTAL_ORIGIN)
++                                   .Set("version", version)
++                                   .Set("body", body));
++  return true;
++}
++}  // namespace aegis::link
+diff --git a/chrome/browser/ui/webui/aegis/link_rules.h b/chrome/browser/ui/webui/aegis/link_rules.h
+new file mode 100644
+index 0000000..ddae27b
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_rules.h
+@@ -0,0 +1,25 @@
++// Windows 普通资料中的自动分流规则。接口只接受完整快照，不接受单站指令。
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_RULES_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_RULES_H_
++
++#include <string>
++#include <string_view>
++
++class Profile;
++
++namespace aegis::link {
++class ProxyRoute;
++inline constexpr size_t kMaxRuleBytes = 512 * 1024;
++inline constexpr char kRuleVersionHeader[] = "X-Aegis-Rules-Version";
++
++// 固定版本前缀和摘要长度，拒绝未知协议。
++bool ValidRuleVersion(std::string_view version);
++// 只恢复同一门户的有效缓存，返回空串表示继续使用内置规则。
++std::string RestoreRules(Profile* profile, ProxyRoute& route);
++// 整批通过校验才更新路由与本机偏好，失败保持旧版本。
++bool InstallRules(Profile* profile,
++                  ProxyRoute& route,
++                  const std::string& version,
++                  const std::string& body);
++}  // namespace aegis::link
++#endif
+diff --git a/chrome/browser/ui/webui/aegis/link_subscription.cc b/chrome/browser/ui/webui/aegis/link_subscription.cc
+index 9329d81..b4fdb14 100644
+--- a/chrome/browser/ui/webui/aegis/link_subscription.cc
++++ b/chrome/browser/ui/webui/aegis/link_subscription.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+ #include "chrome/browser/ui/webui/aegis/link_proxy_route.h"
++#include "chrome/browser/ui/webui/aegis/link_rules.h"
+ #include "chrome/common/aegis/link_account.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/prefs/scoped_user_pref_update.h"
+@@ -105,7 +106,9 @@ std::optional<Node> ParseNode(const base::DictValue& row) {
+ class Subscription final : public base::SupportsUserData::Data,
+                            public network::mojom::CookieChangeListener {
+  public:
+-  explicit Subscription(Profile* profile) : profile_(profile) {}
++  explicit Subscription(Profile* profile) : profile_(profile) {
++    rule_version_ = RestoreRules(profile, route_);
++  }
+ 
+   void Bind(const std::string& account) {
+     if (account_ == account)
+@@ -113,6 +116,7 @@ class Subscription final : public base::SupportsUserData::Data,
+     timer_.Stop();
+     listener_.reset();
+     loader_.reset();
++    rule_loader_.reset();
+     nodes_.clear();
+     node_.clear();
+     preferred_mode_ = "auto";
+@@ -228,11 +232,11 @@ class Subscription final : public base::SupportsUserData::Data,
+     }
+   }
+ 
+-  void Refresh() {
+-    timer_.Stop();
++  // 两个入口均绑定同一会话和固定门户，不跟随重定向或附带访问目标。
++  std::unique_ptr<network::ResourceRequest> PortalRequest(const char* path) {
+     auto request = std::make_unique<network::ResourceRequest>();
+     auto origin = url::Origin::Create(portal_);
+-    request->url = portal_.Resolve("/api/v1/me/browser-proxies");
++    request->url = portal_.Resolve(path);
+     request->headers.SetHeader("X-Aegis-Browser-Account", account_);
+     request->load_flags = net::LOAD_DISABLE_CACHE;
+     request->redirect_mode = network::mojom::RedirectMode::kError;
+@@ -242,6 +246,12 @@ class Subscription final : public base::SupportsUserData::Data,
+     request->trusted_params.emplace();
+     request->trusted_params->isolation_info =
+         net::IsolationInfo::CreateForInternalRequest(origin);
++    return request;
++  }
++
++  void Refresh() {
++    timer_.Stop();
++    auto request = PortalRequest("/api/v1/me/browser-proxies");
+     constexpr auto annotation =
+         net::DefineNetworkTrafficAnnotation("aegis_link_proxy_list", R"(
+         semantics { sender: "Aegis subscription" description: "Check available proxy bindings."
+@@ -298,10 +308,51 @@ class Subscription final : public base::SupportsUserData::Data,
+       Save();
+     }
+     Apply();
++    // 旧门户无版本头时继续使用现有规则。无可用节点不下载规则。
++    if (!nodes_.empty()) {
++      SyncRules(info->headers->GetNormalizedHeader(kRuleVersionHeader).value_or(""));
++    } else {
++      rule_loader_.reset();
++    }
+     // 空订阅也定期复核，购买或恢复服务后无需重新登录。
+     timer_.Start(FROM_HERE, base::Seconds(60), this, &Subscription::Refresh);
+   }
+ 
++  // 授权复核与规则下载独立。版本改变时取消旧请求，失败等下次复核再试。
++  void SyncRules(const std::string& version) {
++    if (rule_loader_ && pending_version_ == version)
++      return;
++    rule_loader_.reset();
++    if (!ValidRuleVersion(version) || version == rule_version_)
++      return;
++    pending_version_ = version;
++    constexpr auto annotation = net::DefineNetworkTrafficAnnotation(
++        "aegis_link_proxy_rules", R"(
++        semantics { sender: "Aegis subscription" description: "Download domain rules."
++          trigger: "The subscribed portal advertises a new rule version."
++          data: "Session cookie and account ID. No browsing targets."
++          destination: OTHER destination_other: "Configured Aegis Link portal" }
++        policy { cookies_allowed: YES cookies_store: "Regular profile"
++          setting: "Sign out to stop." policy_exception_justification: "Account feature" })");
++    rule_loader_ = network::SimpleURLLoader::Create(
++        PortalRequest("/api/v1/me/browser-rules"), annotation);
++    rule_loader_->SetTimeoutDuration(base::Seconds(15));
++    rule_loader_->DownloadToString(
++        profile_->GetDefaultStoragePartition()->GetURLLoaderFactoryForBrowserProcess().get(),
++        base::BindOnce(&Subscription::RulesReceived, base::Unretained(this)),
++        kMaxRuleBytes);
++  }
++
++  void RulesReceived(std::optional<std::string> body) {
++    auto loader = std::move(rule_loader_);
++    const auto* info = loader->ResponseInfo();
++    if (body && info && info->headers && info->headers->response_code() == 200 &&
++        info->headers->GetNormalizedHeader(kRuleVersionHeader) == pending_version_ &&
++        InstallRules(profile_, route_, pending_version_, *body)) {
++      rule_version_ = pending_version_;
++    }
++  }
++
+   raw_ptr<Profile> profile_;
+   const GURL portal_{AEGIS_LINK_PORTAL_ORIGIN};
+   std::string account_;
+@@ -313,6 +364,9 @@ class Subscription final : public base::SupportsUserData::Data,
+   base::OneShotTimer timer_;
+   mojo::Receiver<network::mojom::CookieChangeListener> listener_{this};
+   std::unique_ptr<network::SimpleURLLoader> loader_;
++  std::string rule_version_;
++  std::string pending_version_;
++  std::unique_ptr<network::SimpleURLLoader> rule_loader_;
+ };
+ 
+ Subscription* Get(Profile* profile) {
+diff --git a/chrome/common/aegis/link_account.h b/chrome/common/aegis/link_account.h
+index 43f1de1..e08c50f 100644
+--- a/chrome/common/aegis/link_account.h
++++ b/chrome/common/aegis/link_account.h
+@@ -16,6 +16,8 @@ inline constexpr char kWelcomePage[] = "chrome://aegis/account.html#welcome";
+ inline constexpr char kWelcomePending[] = "aegis.link.welcome_pending";
+ // 仅保存各门户账号的模式和入站 ID，绝不保存协议凭证。
+ inline constexpr char kProxyChoices[] = "aegis.link.proxy_choices";
++// 当前门户的公共域名规则，独立于账号和同步集合。
++inline constexpr char kProxyRuleCache[] = "aegis.link.proxy_rules";
+ inline constexpr char kEmail[] = "aegis.link.email";
+ // 仅作本机头像菜单的展示缓存，授权仍以真实门户会话为准。
+ inline constexpr char kDisplayName[] = "aegis.link.display_name";
+diff --git a/net/proxy_resolution/proxy_host_matching_rules.cc b/net/proxy_resolution/proxy_host_matching_rules.cc
+index ffb0c30..5f06a56 100644
+--- a/net/proxy_resolution/proxy_host_matching_rules.cc
++++ b/net/proxy_resolution/proxy_host_matching_rules.cc
+@@ -4,9 +4,13 @@
+ 
+ #include "net/proxy_resolution/proxy_host_matching_rules.h"
+ 
++#include <algorithm>
++#include <vector>
++
+ #include "base/strings/string_tokenizer.h"
+ #include "base/strings/string_util.h"
+ #include "build/build_config.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "net/base/url_util.h"
+ 
+ namespace net {
+@@ -92,6 +96,114 @@ class AegisExactSiteRule final : public SchemeHostPortMatcherRule {
+   const std::string host_;
+ };
+ 
++// 自动模式用一个可经 Mojo 往返的规则保存整份快照。按动作分成有序数组，
++// 查找次数仅与主机名的标签数有关，不逐请求扫描几千条通配符。
++constexpr std::string_view kLinkPrefix = "<aegis-link-v1:";
++class LinkDomainRule final : public SchemeHostPortMatcherRule {
++ public:
++  // 门户由浏览器构造；其后的动作与域名必须整批通过校验。
++  static std::unique_ptr<LinkDomainRule> Parse(std::string_view raw) {
++    if (!raw.ends_with('>') || raw.size() > 513 * 1024)
++      return nullptr;
++    auto result = std::make_unique<LinkDomainRule>();
++    result->serialized_ = raw;
++    raw.remove_prefix(kLinkPrefix.size());
++    raw.remove_suffix(1);
++    auto sep = raw.find('|');
++    if (sep == raw.npos || !sep || sep > 253)
++      return nullptr;
++    result->portal_ = raw.substr(0, sep);
++    raw.remove_prefix(sep + 1);
++    std::string_view previous;
++    size_t count = 0;
++    while (!raw.empty()) {
++      sep = raw.find('|');
++      if (sep == raw.npos || ++count > 20000)
++        return nullptr;
++      auto entry = raw.substr(0, sep);
++      raw.remove_prefix(sep + 1);
++      if (entry <= previous || !ValidHost(entry.substr(1)))
++        return nullptr;
++      previous = entry;
++      switch (entry.front()) {
++        case '+':
++          result->proxy_.emplace_back(entry.substr(1));
++          break;
++        case '=':
++          result->exact_proxy_.emplace_back(entry.substr(1));
++          break;
++        case '-':
++          result->direct_.emplace_back(entry.substr(1));
++          break;
++        case '!':
++          result->exact_direct_.emplace_back(entry.substr(1));
++          break;
++        default:
++          return nullptr;
++      }
++    }
++    if (result->proxy_.empty() && result->exact_proxy_.empty())
++      return nullptr;
++    return result;
++  }
++
++  // reverse_bypass 下只有 kInclude 走代理。直连例外优先于所有代理规则，
++  // 门户及其子域无条件豁免，保证节点故障时仍能登录或撤回授权。
++  SchemeHostPortMatcherResult Evaluate(const GURL& url) const override {
++    using Result = SchemeHostPortMatcherResult;
++    std::string_view host =
++        base::TrimString(url.host(), ".", base::TRIM_TRAILING);
++    if (url.HostIsIPAddress() || host.size() > 253 ||
++        std::binary_search(exact_direct_.begin(), exact_direct_.end(), host))
++      return Result::kNoMatch;
++    bool match =
++        std::binary_search(exact_proxy_.begin(), exact_proxy_.end(), host);
++    while (!host.empty()) {
++      if (host == portal_ ||
++          std::binary_search(direct_.begin(), direct_.end(), host))
++        return Result::kNoMatch;
++      match = match || std::binary_search(proxy_.begin(), proxy_.end(), host);
++      auto dot = host.find('.');
++      if (dot == host.npos)
++        break;
++      host.remove_prefix(dot + 1);
++    }
++    return match ? Result::kInclude : Result::kNoMatch;
++  }
++
++  std::string ToString() const override { return serialized_; }
++
++ private:
++  // 不允许上游注入 Chromium 规则语法、IP、公共后缀或保留的本地域名。
++  static bool ValidHost(std::string_view host) {
++    if (host.size() > 253 || host.find('.') == host.npos ||
++        !base::ContainsOnlyChars(host,
++                                 "abcdefghijklmnopqrstuvwxyz0123456789.-") ||
++        registry_controlled_domains::GetDomainAndRegistry(
++            host, registry_controlled_domains::EXCLUDE_PRIVATE_REGISTRIES)
++            .empty())
++      return false;
++    while (true) {
++      auto dot = host.find('.');
++      auto part = host.substr(0, dot);
++      if (part.empty() || part.size() > 63 || part.front() == '-' ||
++          part.back() == '-')
++        return false;
++      if (dot == host.npos)
++        break;
++      host.remove_prefix(dot + 1);
++    }
++    return host.find_first_of("0123456789") == host.npos &&
++           host != "localhost" && host != "local" && host != "internal" &&
++           host != "lan" && host != "arpa" && host != "test" &&
++           host != "invalid" && host != "example" && host != "onion";
++  }
++
++  std::string serialized_;
++  std::string portal_;
++  std::vector<std::string> proxy_, direct_, exact_proxy_, exact_direct_;
++};
++
+ class BypassSimpleHostnamesRule : public SchemeHostPortMatcherRule {
+  public:
+   BypassSimpleHostnamesRule() = default;
+@@ -141,6 +253,9 @@ std::unique_ptr<SchemeHostPortMatcherRule> ParseRule(
+     return std::make_unique<SubtractImplicitBypassesRule>();
+   }
+ 
++  if (raw.starts_with(kLinkPrefix))
++    return LinkDomainRule::Parse(raw);
++
+   if (raw.starts_with(kAegisExactSitePrefix)) {
+     raw.remove_prefix(kAegisExactSitePrefix.size());
+     if (!raw.ends_with('>') || raw.size() <= 1) return nullptr;
+diff --git a/net/proxy_resolution/proxy_host_matching_rules_unittest.cc b/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
+index 1a4e1c4..f13158c 100644
+--- a/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
++++ b/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
+@@ -20,6 +20,40 @@
+ 
+ namespace net {
+ 
++// 经过 Mojo 等价的字符串往返后，直连例外、门户和标签边界仍必须生效。
++TEST(ProxyHostMatchingRulesTest, LinkAutomaticSnapshot) {
++  ProxyHostMatchingRules rules;
++  ASSERT_TRUE(rules.AddRuleFromString(
++      "<aegis-link-v1:link.site.com|!img.site.com|+site.com|"
++      "-dl.site.com|=exact.net|>"));
++  ProxyHostMatchingRules copy(rules);
++  const auto proxied = [&copy](const char* url) {
++    return !copy.Matches(GURL(url), true);
++  };
++  EXPECT_TRUE(proxied("https://site.com./"));
++  EXPECT_TRUE(proxied("https://foo.img.site.com/"));
++  EXPECT_TRUE(proxied("https://exact.net/"));
++  EXPECT_FALSE(proxied("https://child.exact.net/"));
++  EXPECT_FALSE(proxied("https://img.site.com/"));
++  EXPECT_FALSE(proxied("https://x.dl.site.com/"));
++  EXPECT_FALSE(proxied("https://login.link.site.com/"));
++  EXPECT_FALSE(proxied("https://notsite.com/"));
++  EXPECT_FALSE(proxied("https://site.com.other.net/"));
++  EXPECT_FALSE(proxied("http://192.168.1.1/"));
++}
++
++// 无效条目不能变成部分更新，尤其不能用公共后缀或通配符代理整个互联网。
++TEST(ProxyHostMatchingRulesTest, RejectInvalidLinkSnapshot) {
++  ProxyHostMatchingRules rules;
++  for (const char* invalid :
++       {"", "+*|", "+co.uk|", "+127.0.0.1|", "+router.local|", "+a.com|+a.com|",
++        "+a.com|+b.com/path|", "+a.com", "-a.com|"}) {
++    EXPECT_FALSE(rules.AddRuleFromString(
++        std::string("<aegis-link-v1:localhost|") + invalid + ">"));
++  }
++  EXPECT_TRUE(rules.rules().empty());
++}
++
+ namespace {
+ 
+ // Calls |rules.Matches()| for each name in |hosts| (for various URL schemes),
