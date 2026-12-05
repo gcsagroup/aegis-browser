@@ -91,6 +91,9 @@ module AegisRelease
       checksum = files.first.dig('sourceFileChecksums', 'file')
       hash = checksum && checksum['hash']
       hash.downcase if checksum && checksum['algorithm'] == 'SHA_256' && /\A[0-9a-fA-F]{64}\z/.match?(hash)
+    rescue AegisRelease::Error
+      # A missing or unreadable Apple file receipt leaves provenance unverified.
+      nil
     end
 
     def processed_build

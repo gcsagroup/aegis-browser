@@ -108,6 +108,7 @@ class IosLifecycleTest < ReleaseFixture
     observed = 0
     app = AegisRelease::IOS_ASC_APPLICATION_ID
     upload_id = '87654321-9999-2222-1111-123456789101'
+    checksum_visible = true
     api = Api.new do |path, _query|
       case path
       when 'apps'
@@ -121,6 +122,7 @@ class IosLifecycleTest < ReleaseFixture
                                     'platform' => 'IOS', 'state' => { 'state' => 'PROCESSING' } } }]
         { 'data' => observed == 1 ? [] : rows }
       when "buildUploads/#{upload_id}/buildUploadFiles"
+        raise AegisRelease::Error, 'Apple file receipt unavailable' unless checksum_visible
         { 'data' => [{ 'attributes' => { 'assetType' => 'ASSET', 'uti' => 'com.apple.ipa',
                                        'sourceFileChecksums' => { 'file' => { 'algorithm' => 'SHA_256', 'hash' => 'A' * 64 } } } }] }
       else
@@ -134,6 +136,10 @@ class IosLifecycleTest < ReleaseFixture
     assert_equal 'VALID', result['processingState']
     assert_equal 'PROCESSING', result['uploads'].first['state']
     assert_equal 'a' * 64, result['uploads'].first['ipaSha256']
+    checksum_visible = false
+    partial = query.beta_inventory(checksum: true)
+    assert_equal 'VALID', partial['processingState']
+    assert_nil partial['uploads'].first['ipaSha256']
     assert(api.calls.all? { |call| call.first == :get })
   end
 

@@ -404,20 +404,20 @@ test('Bot summary confinement and failure receipts execute through the real shel
   execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'scripts/release', '-p', 'test_ios_delivery_bot_summary.py'], {stdio: 'pipe'});
 });
 
-test('Simple and Full expose bounded English forms and share the same exact-source engine', () => {
+test('Simple and Full expose bounded forms and share the same exact-source engine', () => {
   const workflow = name => parse(readFileSync(`.github/workflows/${name}.yml`, 'utf8'));
   const simple = workflow('ios-delivery');
   const full = workflow('ios-delivery-full');
   const inputs = simple.on.workflow_dispatch.inputs;
   assert.deepEqual(Object.keys(inputs), ['operation', 'version', 'build', 'product', 'signing_mode', 'archive_signing',
-    'private_alpha', 'private_beta', 'approved_source_sha']);
+    'private_alpha', 'private_beta', 'original_beta_run_id', 'approved_source_sha']);
   assert.equal(inputs.signing_mode.default, 'cloud');
   assert.deepEqual(inputs.signing_mode.options, ['cloud', 'manual']);
   assert.equal(inputs.archive_signing.default, 'development');
   assert.deepEqual(inputs.archive_signing.options, ['development', 'ad-hoc', 'unsigned']);
   assert.equal(simple.name, 'iOS Delivery · Simple');
   assert.equal(full.name, 'iOS Delivery · Full');
-  assert.deepEqual(inputs.operation.options, ['Package', 'Package and upload', 'Status', 'Wait', 'Release Wait']);
+  assert.deepEqual(inputs.operation.options, ['Package', 'Package and upload', '恢复内测 Beta', 'Status', 'Wait', 'Release Wait']);
   assert.deepEqual(inputs.product.options, ['Alpha', 'Beta', 'Release']);
   assert.equal(inputs.product.default, 'Alpha');
   const fullInputs = full.on.workflow_dispatch.inputs;
