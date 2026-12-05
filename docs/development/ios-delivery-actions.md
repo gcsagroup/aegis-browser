@@ -167,6 +167,9 @@ IPA 和实时额度后加载 ASC 凭据，直传内部 TestFlight。失败或中
 ### Install-ready private Alpha / 内测 Alpha 即用节点
 
 Choose **Simple / Package and upload / Alpha / manual / private_alpha: presets**.
+Install-ready Alpha and external Beta use the same signing Mac selected by
+`AEGIS_IOS_RUNNER_LABEL` for packaging and upload. The dedicated private Alpha
+group and label apply to the subscription mode (`private_alpha: yes`).
 This Alpha route uses the shared test catalogue described below. Approve it
 independently for Alpha by setting `AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256`
 to the approved digest. Signing and upload both check this approval, the

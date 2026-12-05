@@ -131,8 +131,7 @@ jobs:
       alpha_presets: ${{ steps.plan.outputs.alpha_presets }}
       private_beta: ${{ steps.plan.outputs.private_beta }}
       external_beta: ${{ steps.plan.outputs.external_beta }}
-      private_alpha_runner_group: ${{ steps.private-alpha-runner.outputs.group }}
-      private_alpha_runner_label: ${{ steps.private-alpha-runner.outputs.label }}
+      private_alpha_runner: ${{ steps.private-alpha-runner.outputs.runner }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -188,13 +187,19 @@ jobs:
           private_label=$(printf '%s' "$PRIVATE_ALPHA_LABEL" | tr '[:upper:]' '[:lower:]')
           [[ -z "$private_label" || "$private_label" != "$shared_label" ]] || reject_shared
       - id: private-alpha-runner
-        name: Require a dedicated runner for private Alpha
+        name: Select the signing Mac for private Alpha
         if: ${{ steps.plan.outputs.private_alpha == 'true' }}
         env:
+          ALPHA_PRESETS: ${{ steps.plan.outputs.alpha_presets }}
           PRIVATE_ALPHA_GROUP: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_GROUP }}
           PRIVATE_ALPHA_LABEL: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_LABEL }}
           SHARED_IOS_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
         run: |
+          # shared-runner already validated this label for the Beta signing route.
+          if [[ "$ALPHA_PRESETS" == true ]]; then
+            jq -cnr --arg label "$SHARED_IOS_LABEL" '"runner=" + (["self-hosted","macOS","ARM64",$label] | tojson)' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           reject_runner() {
             printf '%s\n' 'Configure a dedicated private Alpha runner group and unique runner label.' >&2
             exit 1
@@ -221,7 +226,8 @@ jobs:
               self-hosted|macos|linux|windows|x64|arm|arm64) reject_runner ;;
             esac
           done
-          printf 'group=%s\nlabel=%s\n' "$PRIVATE_ALPHA_GROUP" "$PRIVATE_ALPHA_LABEL" >> "$GITHUB_OUTPUT"
+          jq -cnr --arg group "$PRIVATE_ALPHA_GROUP" --arg label "$PRIVATE_ALPHA_LABEL" \
+            '"runner=" + ({group: $group, labels: ["self-hosted","macOS","ARM64",$label]} | tojson)' >> "$GITHUB_OUTPUT"
       - name: Reject an earlier unresolved upload for this version and build
         if: ${{ steps.plan.outputs.operation == 'package-upload' }}
         env:
@@ -447,9 +453,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    runs-on:
-      group: ${{ needs.admission.outputs.private_alpha_runner_group }}
-      labels: [self-hosted, macOS, ARM64, '${{ needs.admission.outputs.private_alpha_runner_label }}']
+    runs-on: ${{ fromJSON(needs.admission.outputs.private_alpha_runner) }}
     environment: aegis-ios-signing
     timeout-minutes: 70
     outputs:
@@ -543,9 +547,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    runs-on:
-      group: ${{ needs.admission.outputs.private_alpha_runner_group }}
-      labels: [self-hosted, macOS, ARM64, '${{ needs.admission.outputs.private_alpha_runner_label }}']
+    runs-on: ${{ fromJSON(needs.admission.outputs.private_alpha_runner) }}
     environment: aegis-ios-store
     timeout-minutes: 45
     env:

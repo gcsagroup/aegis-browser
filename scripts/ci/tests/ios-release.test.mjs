@@ -38,11 +38,9 @@ test('private Alpha hands off to the protected store without publishing artifact
   const job = jobs['private-alpha'];
   const store = jobs['private-alpha-store'];
   assert.equal(job.environment, 'aegis-ios-signing');
-  assert.deepEqual(job['runs-on'], {
-    group: '${{ needs.admission.outputs.private_alpha_runner_group }}',
-    labels: ['self-hosted', 'macOS', 'ARM64', '${{ needs.admission.outputs.private_alpha_runner_label }}'],
-  });
-  const runnerAdmission = jobs.admission.steps.find(step => step.name === 'Require a dedicated runner for private Alpha');
+  assert.equal(job['runs-on'], '${{ fromJSON(needs.admission.outputs.private_alpha_runner) }}');
+  const runnerAdmission = jobs.admission.steps.find(step => step.id === 'private-alpha-runner');
+  assert.equal(runnerAdmission.env.ALPHA_PRESETS, '${{ steps.plan.outputs.alpha_presets }}');
   assert(runnerAdmission.if.includes("steps.plan.outputs.private_alpha == 'true'"));
   const sharedAdmission = jobs.admission.steps.find(step => step.id === 'shared-runner');
   assert.equal(sharedAdmission.if, "${{ !startsWith(steps.plan.outputs.operation, 'status-') }}",
@@ -61,12 +59,11 @@ test('private Alpha hands off to the protected store without publishing artifact
   }
   assert(!readFileSync('.github/workflows/ios-delivery.yml', 'utf8').includes('fromJSON(format('),
     'delivery runner selectors must not be built through fromJSON');
-  assert.equal(jobs.admission.outputs.private_alpha_runner_group, '${{ steps.private-alpha-runner.outputs.group }}');
-  assert.equal(jobs.admission.outputs.private_alpha_runner_label, '${{ steps.private-alpha-runner.outputs.label }}');
+  assert.equal(jobs.admission.outputs.private_alpha_runner, '${{ steps.private-alpha-runner.outputs.runner }}');
   const directory = mkdtempSync(join(tmpdir(), 'private-alpha-runner-'));
   context.after(() => rmSync(directory, {recursive: true, force: true}));
   const output = join(directory, 'output');
-  const dedicated = {PRIVATE_ALPHA_GROUP: 'Private Group', PRIVATE_ALPHA_LABEL: 'Private-Runner', SHARED_IOS_LABEL: 'shared'};
+  const dedicated = {ALPHA_PRESETS: 'false', PRIVATE_ALPHA_GROUP: 'Private Group', PRIVATE_ALPHA_LABEL: 'Private-Runner', SHARED_IOS_LABEL: 'shared'};
   const utf8Locale = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8';
   // Hosted Ubuntu runs a modern Bash; stock macOS /bin/bash is 3.2.
   for (const shell of ['bash', ...(existsSync('/bin/bash') ? ['/bin/bash'] : [])]) {
@@ -95,7 +92,13 @@ test('private Alpha hands off to the protected store without publishing artifact
         {env: {...process.env, LC_ALL: utf8Locale, ...dedicated, ...env, GITHUB_OUTPUT: output}});
     };
     assert.equal(admitRunner({}).status, 0, shell);
-    assert.equal(readFileSync(output, 'utf8'), 'group=Private Group\nlabel=Private-Runner\n');
+    const selector = () => JSON.parse(readFileSync(output, 'utf8').trim().replace(/^runner=/, ''));
+    assert.deepEqual(selector(), {group: 'Private Group', labels: ['self-hosted', 'macOS', 'ARM64', 'Private-Runner']});
+    assert.equal(admitRunner({ALPHA_PRESETS: 'true', PRIVATE_ALPHA_GROUP: '', PRIVATE_ALPHA_LABEL: ''}).status, 0);
+    for (const id of ['ios-package', 'private-beta-store']) {
+      assert.deepEqual(jobs[id]['runs-on'], ['self-hosted', 'macOS', 'ARM64', '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']);
+      assert.deepEqual(selector(), ['self-hosted', 'macOS', 'ARM64', dedicated.SHARED_IOS_LABEL]);
+    }
     for (const invalid of [
       {PRIVATE_ALPHA_GROUP: ''}, {PRIVATE_ALPHA_GROUP: 'DeFaUlT'}, {PRIVATE_ALPHA_GROUP: 'private\nlabel=shared'},
       {PRIVATE_ALPHA_GROUP: '\u2003'}, {PRIVATE_ALPHA_GROUP: '\u2003Private'}, {PRIVATE_ALPHA_GROUP: 'Private\u2003'},
