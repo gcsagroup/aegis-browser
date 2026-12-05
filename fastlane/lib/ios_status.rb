@@ -48,6 +48,10 @@ module AegisRelease
       apple_store.manual_delivery_inventory(checksum: checksum)
     end
 
+    def delivery_occupied?
+      apple_store.manual_delivery_occupied?
+    end
+
     def wait_for_delivery_visibility(timeout: 120, interval: 15,
                                  clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) },
                                  sleeper: ->(seconds) { sleep(seconds) })

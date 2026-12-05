@@ -12,10 +12,12 @@ begin
   token = Spaceship::ConnectAPI::Token.create(**AegisRelease::BuildStatus.token_options)
   api = AegisRelease::AscApi.new(token: token, read_only: true)
   query = AegisRelease::BuildStatus.new(version: ENV.fetch('RELEASE_VERSION'), build: ENV.fetch('RELEASE_BUILD'), api: api)
-  if mode == 'manual-recovery' && ENV['RELEASE_WAIT_FOR_UPLOAD_VISIBILITY'] == 'true'
+  if mode == 'manual-precheck'
+    occupied = query.delivery_occupied?
+  elsif mode == 'manual-recovery' && ENV['RELEASE_WAIT_FOR_UPLOAD_VISIBILITY'] == 'true'
     inventory = query.wait_for_delivery_visibility
-  elsif mode.start_with?('manual-')
-    inventory = query.delivery_inventory(checksum: mode == 'manual-recovery')
+  elsif mode == 'manual-recovery'
+    inventory = query.delivery_inventory(checksum: true)
   end
 rescue StandardError
   raise unless mode == 'manual-precheck'
@@ -23,7 +25,7 @@ rescue StandardError
   exit
 end
 if mode == 'manual-precheck'
-  abort 'Apple already has this build or upload; use Status or Recover delivery.' if inventory['buildId'] || !inventory.fetch('uploads').empty?
+  abort 'Apple already has this build or upload; use Status or Recover delivery.' if occupied
   exit
 elsif mode == 'manual-recovery'
   File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |f| f.puts("inventory=#{JSON.generate(inventory)}") }

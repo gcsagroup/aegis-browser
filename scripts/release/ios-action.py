@@ -187,12 +187,18 @@ def beta_verifier(*arguments, **options):
                environment=env, **options)
 
 
+def current_signing_identity():
+    return recovery.signing_identity_digest(os.environ.get('AEGIS_APPLE_TEAM_ID'), os.environ.get('AEGIS_IOS_CERT_SHA1'),
+                                            json.loads(os.environ.get('AEGIS_IOS_PROFILES') or 'null'))
+
+
 def check_manual_archive():
     delivery = recoverable_delivery()
     original, owner = delivery.owners()
     delivery.assert_current(owner, recovering=bool(delivery.original_run), producer=True)
     if (Path(os.environ['AEGIS_IOS_MANUAL_ARCHIVE_DIR']) != recovery.private(delivery.pending(owner)) / 'export'
             or os.environ['AEGIS_IOS_MANUAL_INPUT_SHA256'] != (owner['input_sha256'] or '')
+            or current_signing_identity() != owner['signing_sha256']
             or delivery.sealed(owner) is not None):
         raise ValueError('Archive path or input differs from the approved run allocation')
 
@@ -211,7 +217,8 @@ def package_manual_delivery(delivery, compile_package, *, alpha_inputs=None):
         digest = None
     run('node', ROOT/'scripts/ci/ios-release-preflight.mjs', '--sha', delivery.source['sha'])
     owner = delivery.reserve(digest, durable.jobs, lambda ignored: check_new_upload_runs(ignored, delivery=delivery),
-                             not delivery.original_run or recovery.recent_apple_absence(beta_apple()))
+                             not delivery.original_run or recovery.recent_apple_absence(beta_apple()),
+                             signing_sha256=current_signing_identity())
     pending = delivery.pending(owner)
     temp = pending / 'tmp'
     temp.mkdir(mode=0o700)
@@ -253,6 +260,9 @@ def manual_package_receipt(delivery, owner, package, *, verify_binary=False):
             or bool(details.get('externalBetaNodes')) != external_beta
             or details.get('recoveryInputSha256') != owner['input_sha256']):
         raise ValueError('Package differs from the signed delivery allocation')
+    if recovery.signing_identity_digest(details.get('appleTeamId'), details.get('certificateSha1'),
+                                        details.get('provisioningProfiles')) != owner['signing_sha256']:
+        raise ValueError('Package signing identity differs from the original allocation')
     stem = f"Aegis-{delivery.profile}-{delivery.version}-{delivery.build}-ios"
     assets = {item['name']: item for item in manifest['assets']}
     ipa, symbols = stem + '.ipa', stem + '.app.dSYM.zip'
@@ -542,9 +552,13 @@ def private_beta_restore_staging():
     if root.parent.resolve() != root.parent:
         raise ValueError('Aliased private Beta workspace')
     if manual_delivery():
-        delivery = recoverable_delivery()
-        _, owner = delivery.owners()
-        identity = dict(uploadRun=delivery.run_id, manifestSha256=os.environ['RELEASE_MANIFEST_SHA256'], archive=owner)
+        run_id, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
+        digest = os.environ['RELEASE_MANIFEST_SHA256']
+        if (attempt != '1' or not re.fullmatch('[1-9][0-9]{0,19}', run_id)
+                or os.environ['RELEASE_RUN_ID'] != f'ios-gh-{run_id}-{attempt}'
+                or not re.fullmatch('[a-f0-9]{64}', digest)):
+            raise ValueError('Private restore requires the local upload run and manifest')
+        identity = dict(uploadRun=run_id, attempt=attempt, manifestSha256=digest)
     else:
         _, identity = private_beta_handoff(os.environ['RELEASE_MANIFEST_SHA256'])
     return root.parent / ('.private-beta-restore-' + os.environ['RELEASE_RUN_ID']), identity
@@ -863,7 +877,8 @@ def check_new_upload_runs(manual_delivery_owners=(), *, delivery=None):
                     matches = False
                 if not matches:
                     continue
-                if (delivery and operation == recovery.RECOVERY and row.get('head_sha') == delivery.source['sha']
+                if (delivery and operation == recovery.RECOVERY and workflow == 'ios-delivery.yml'
+                        and row.get('head_branch') == 'main' and row.get('head_sha') == delivery.source['sha']
                         and row.get('status') == 'completed'):
                     delivery.prior_recovery_stopped(row['id'], durable.jobs)
                 elif not unstarted_store_run(row):

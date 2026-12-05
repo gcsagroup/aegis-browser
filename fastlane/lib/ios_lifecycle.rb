@@ -27,7 +27,7 @@ module AegisRelease
                        'include' => 'preReleaseVersion,buildBetaDetail,betaGroups,betaAppReviewSubmission,appStoreVersion', 'limit' => '100')
     end
 
-    def exact_build(strict: false)
+    def exact_build(strict: false, first_match: false)
       doc = exact_build_document
       versions = doc.fetch('included', []).select { |r| r['type'] == 'preReleaseVersions' }.to_h { |r| [r['id'], r['attributes']] }
       rows = doc.fetch('data').select do |r|
@@ -36,7 +36,9 @@ module AegisRelease
           AegisRelease.require!(r['id'].is_a?(String) && !r['id'].empty? && r.dig('attributes', 'version') == @request.build,
                                 'ASC returned an unexpected build identity')
           AegisRelease.require!(train && train['platform'].is_a?(String), 'ASC is missing a candidate build train')
-          train['platform'] == 'IOS' && delivery_version_key(train.fetch('version')) == delivery_version_key(@request.version)
+          matches = train['platform'] == 'IOS' && delivery_version_key(train.fetch('version')) == delivery_version_key(@request.version)
+          return r if first_match && matches
+          matches
         else
           r.dig('attributes', 'version') == @request.build && train && train['version'] == @request.version && train['platform'] == 'IOS'
         end
@@ -52,21 +54,35 @@ module AegisRelease
       parts.fill(0, parts.length...3)
     end
 
-    def manual_delivery_inventory(checksum: false)
+    def manual_delivery_app!
       AegisRelease.require!(app_id.to_s == IOS_ASC_APPLICATION_ID, 'Unexpected ASC application for manual delivery')
-      observed = Time.now.utc.iso8601
-      build = exact_build(strict: true)
-      related = @related
+    end
+
+    def manual_delivery_uploads(first_match: false)
       # Include records from every state, including failed uploads and empty reservations.
       records = @http.collection("apps/#{app_id}/buildUploads", 'filter[cfBundleVersion]' => @request.build,
                                  'filter[platform]' => 'IOS', 'include' => 'build').fetch('data')
-      rows = records.select do |row|
+      records.select do |row|
         attrs = row.fetch('attributes')
         AegisRelease.require!(attrs['cfBundleVersion'] == @request.build && attrs['platform'] == 'IOS',
                               'ASC returned an unexpected upload identity')
-        delivery_version_key(attrs.fetch('cfBundleShortVersionString')) == delivery_version_key(@request.version)
+        matches = delivery_version_key(attrs.fetch('cfBundleShortVersionString')) == delivery_version_key(@request.version)
+        return [row] if first_match && matches
+        matches
       end
-      uploads = rows.map do |row|
+    end
+
+    def manual_delivery_occupied?
+      manual_delivery_app!
+      !exact_build(strict: true, first_match: true).nil? || !manual_delivery_uploads(first_match: true).empty?
+    end
+
+    def manual_delivery_inventory(checksum: false)
+      manual_delivery_app!
+      observed = Time.now.utc.iso8601
+      build = exact_build(strict: true)
+      related = @related
+      uploads = manual_delivery_uploads.map do |row|
         id = row.fetch('id')
         linked = row.dig('relationships', 'build', 'data', 'id')
         attrs = row.fetch('attributes')

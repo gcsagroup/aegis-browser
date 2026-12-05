@@ -21,6 +21,8 @@ class IosStatusCliTest < Minitest::Test
         require preload
         load File.join(ROOT, 'scripts/release/ios-status.rb')
         exit_code = 0
+      rescue SystemExit => result
+        exit_code = result.status
       rescue StandardError => error
         warn error.full_message
       ensure
@@ -61,6 +63,30 @@ class IosStatusCliTest < Minitest::Test
             raise Error, 'Admin required' if ENV['STATUS_TEST_FAILURE'] == 'preflight'
             ''
           end
+          class AscApi
+            def collection(path, *)
+              raise Error, 'Unexpected fixture lookup mode' unless ENV['RELEASE_QUERY_MODE'] == 'manual-precheck'
+              case path
+              when 'apps'
+                { 'data' => [{ 'id' => IOS_ASC_APPLICATION_ID, 'attributes' => { 'bundleId' => APP_ID } }] }
+              when 'builds'
+                if ENV['STATUS_TEST_FAILURE'] == 'upload-lookup-after-build'
+                  build = { 'id' => 'known-build', 'attributes' => { 'version' => '14' },
+                            'relationships' => { 'preReleaseVersion' => { 'data' => { 'id' => 'train' } } } }
+                  train = { 'type' => 'preReleaseVersions', 'id' => 'train',
+                            'attributes' => { 'version' => '1.0.1', 'platform' => 'IOS' } }
+                  { 'data' => [build], 'included' => [train] }
+                else
+                  { 'data' => [] }
+                end
+              when "apps/#{IOS_ASC_APPLICATION_ID}/buildUploads"
+                File.write(File.join(ENV.fetch('STATUS_TEST_ROOT'), 'upload-lookup'), 'fixture')
+                raise Error, 'Upload lookups unavailable'
+              else
+                raise Error, 'Unexpected fixture endpoint'
+              end
+            end
+          end
           class BuildStatus
             alias_method :original_wait, :wait
             def wait
@@ -87,7 +113,21 @@ class IosStatusCliTest < Minitest::Test
       yield({ text: text, error: error, process: process,
               report: File.file?(report_path) ? JSON.parse(File.read(report_path)) : nil,
               summary: File.file?(summary_path) ? File.read(summary_path) : nil,
-              token_created: File.file?(File.join(directory, 'token-created')) })
+              token_created: File.file?(File.join(directory, 'token-created')),
+              upload_lookup: File.file?(File.join(directory, 'upload-lookup')) })
+    end
+  end
+
+  def test_manual_precheck_blocks_known_build_even_if_upload_lookup_would_fail
+    run_query(mode: 'manual-precheck', failure: 'upload-lookup-after-build') do |result|
+      refute result[:process].success?
+      assert_match(/Apple already has this build/, result[:error])
+      refute result[:upload_lookup]
+    end
+    run_query(mode: 'manual-precheck') do |result|
+      assert result[:process].success?
+      assert_match(/could not confirm build availability/, result[:error])
+      assert result[:upload_lookup]
     end
   end
 

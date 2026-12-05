@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import secrets
 
-from product_delivery import allocation
+from product_delivery import allocation, canonical
 from private_alpha_inputs import acl_entries
 
 SCHEMA = 'ios-manual-delivery-v1'
@@ -23,6 +23,7 @@ PRIMARY = 'Package and upload'
 RECOVERY = '恢复交付'
 TRANSFER_JOBS = {'store', 'upload-new', 'private-beta-store', 'private-alpha-store'}
 COORDINATE = re.compile(r'([0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?)\(([1-9][0-9]{0,9})\)')
+PROFILE_APPS = {'com.gcsa.aegis', 'com.gcsa.aegis.safari', 'com.gcsa.aegis.share'}
 
 
 def seal_key(budget, run, attempt):
@@ -39,6 +40,15 @@ def signing_runner_label(name):
     return 'aegis-ios-delivery-' + hashlib.sha256(name.encode()).hexdigest()[:32]
 
 
+def signing_identity_digest(team, certificate, profiles):
+    if (not isinstance(team, str) or not re.fullmatch('[A-Z0-9]{10}', team)
+            or not isinstance(certificate, str) or not re.fullmatch('[a-fA-F0-9]{40}', certificate)
+            or not isinstance(profiles, dict) or set(profiles) != PROFILE_APPS
+            or any(not isinstance(profile, str) or not profile.strip() for profile in profiles.values())):
+        raise ValueError('Expected the protected Apple team, certificate and three App Store signing profiles')
+    return hashlib.sha256(canonical([team, certificate.upper(), profiles]).encode()).hexdigest()
+
+
 def never_uploaded(jobs, store, *, sealed=False):
     """Require skipped transport, or an empty permanent journal after enrolled sealed preflight."""
     for job in jobs:
@@ -50,7 +60,7 @@ def never_uploaded(jobs, store, *, sealed=False):
             continue
         if name != store:
             return False
-        if (job['status'] == 'completed' and job['conclusion'] == 'cancelled' and not steps
+        if (job['status'] == 'completed' and job['conclusion'] in {'cancelled', 'failure'} and not steps
                 and 'runner_id' in job and job['runner_id'] in (None, 0)
                 and 'runner_name' in job and job['runner_name'] in (None, '')):
             continue
@@ -113,6 +123,7 @@ class Delivery:
                 or any(not re.fullmatch('[a-f0-9]{40}', rev) for rev in record['source'].values())
                 or not re.fullmatch('[1-9][0-9]{0,19}', record.get('run_id', ''))
                 or not re.fullmatch('[0-9]{8}T[0-9]{6}Z', record.get('archive_utc', ''))
+                or not re.fullmatch('[a-f0-9]{64}', record.get('signing_sha256', ''))
                 or (record.get('input_sha256') is not None if self.kind == 'standard' else
                     not re.fullmatch('[a-f0-9]{64}', record.get('input_sha256', '')))
                 or record.get('runner') != self.runner or record.get('host') != self.host()):
@@ -128,6 +139,7 @@ class Delivery:
             self.validate(recovery)
             if (recovery.get('original_run') != original['run_id'] or recovery['run_id'] == original['run_id']
                     or recovery['source'] != original['source']
+                    or recovery['signing_sha256'] != original['signing_sha256']
                     or recovery['input_sha256'] != original['input_sha256']):
                 raise ValueError('Recovery owner contradicts the original export allocation')
         return original, recovery or original
@@ -149,7 +161,8 @@ class Delivery:
         # Gym exports to a temporary gym_output directory before moving files
         # to output_directory. Any files there may be a complete or partial export.
         temp = pending / 'tmp'
-        return exists(temp) and any(any(private(path).iterdir()) for path in private(temp).glob('gym_output*'))
+        return exists(temp) and any(any(private(path).iterdir()) for path in private(temp).iterdir()
+                                    if path.name.startswith('gym_output'))
 
     def seal_key(self, owner):
         return seal_key(self.key, owner['run_id'], owner['attempt'])
@@ -231,14 +244,16 @@ class Delivery:
                 or (producer and owner['run_id'] != self.run_id)):
             raise ValueError('iOS archive ownership or upload state changed; reconcile before writing')
 
-    def reserve(self, input_digest, read_jobs, check_prior, apple_absent):
+    def reserve(self, input_digest, read_jobs, check_prior, apple_absent, *, signing_sha256):
         recovering = self.original_run is not None
         if (input_digest is not None if self.kind == 'standard' else
                 not re.fullmatch('[a-f0-9]{64}', input_digest or '')):
             raise ValueError('Invalid approved catalogue digest')
+        if not re.fullmatch('[a-f0-9]{64}', signing_sha256):
+            raise ValueError('Invalid approved signing identity digest')
         self.workflow(self.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
         value = dict(schema=SCHEMA, version=self.version, build=self.build, profile=self.profile, kind=self.kind,
-                     audience=self.audience, source=self.source, input_sha256=input_digest,
+                     audience=self.audience, source=self.source, input_sha256=input_digest, signing_sha256=signing_sha256,
                      run_id=self.run_id, attempt='1', runner=self.runner, host=self.host(initialize=not recovering),
                      archive_utc=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
         if recovering:
@@ -247,6 +262,8 @@ class Delivery:
                 raise ValueError('iOS delivery recovery no longer qualifies for a new archive')
             if input_digest != original['input_sha256']:
                 raise ValueError('Approved node catalogue changed; use a new build')
+            if signing_sha256 != original['signing_sha256']:
+                raise ValueError('Approved signing identity changed; use a new build')
             check_prior((original['run_id'],))
             value['original_run'] = original['run_id']
             self.store.create('archive-recovery', self.key, value)

@@ -210,6 +210,8 @@ runner recorded by the original attempt.
 - A signed package can resume from its exact original IPA, dSYM and manifest.
   The Store verifies the original bytes, signature, audience and applicable
   inputs, then records the sole upload intent after the Apple availability check.
+  The archive allocation binds the protected team, certificate and profile names
+  before compilation, including when a later run repairs a missing seal.
   A standard delivery also requires the successful original seal and its live,
   immutable `ios-package` artifact. If that evidence is unavailable, the
   original IPA remains on the signing Mac and the upload is blocked.

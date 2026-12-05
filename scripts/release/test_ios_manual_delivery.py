@@ -21,6 +21,10 @@ beta, durable = action.recovery, action.durable
 SOURCE = dict(sha='a' * 40, tree='b' * 40)
 CATALOGUE = 'c' * 64
 VERSION = '1.1.0'
+TEAM = 'TEST1234AA'
+CERTIFICATE = '0' * 40
+PROFILES = {app: 'Fixture ' + app for app in beta.PROFILE_APPS}
+SIGNING_SHA = beta.signing_identity_digest(TEAM, CERTIFICATE, PROFILES)
 
 
 class WorkflowApi(FakeGitHub):
@@ -93,6 +97,7 @@ class RecoveryFixture(unittest.TestCase):
                    RELEASE_RUN_ID=run, RUNNER_ENVIRONMENT='self-hosted', RUNNER_OS='macOS', RUNNER_NAME='fixture-mac',
                    RELEASE_SIGNING_RUNNER_NAME='fixture-mac',
                    RELEASE_RECOVERABLE='true', RELEASE_RECOVERY_KIND=self.kind, RELEASE_SIGNING_MODE='manual',
+                   AEGIS_APPLE_TEAM_ID=TEAM, AEGIS_IOS_CERT_SHA1=CERTIFICATE, AEGIS_IOS_PROFILES=json.dumps(PROFILES),
                    AEGIS_IOS_BETA_TEST_NODE_ENABLED=str(self.kind == 'external-beta').lower(),
                    AEGIS_IOS_EXTERNAL_BETA=str(self.kind == 'external-beta').lower(),
                    AEGIS_IOS_ALPHA_NODES_ENABLED=str(self.kind == 'private-alpha').lower(),
@@ -146,8 +151,8 @@ class RecoveryFixture(unittest.TestCase):
                         details=dict(signing='app-store-export', signingMode='manual',
                                      privateBetaTestNode=self.kind == 'external-beta', externalBetaNodes=self.kind == 'external-beta',
                                      privateAlphaNodes=self.kind == 'private-alpha', testFlightInternalTestingOnly=self.profile == 'alpha',
-                                     recoveryInputSha256=self.input_digest, appleTeamId='fixture',
-                                     certificateSha1='0' * 40, provisioningProfiles={}))
+                                     recoveryInputSha256=self.input_digest, appleTeamId=TEAM,
+                                     certificateSha1=CERTIFICATE, provisioningProfiles=PROFILES))
         target = path / 'ios-manifest.json'
         target.write_text(json.dumps(manifest))
         (path / 'ios-manifest.json.sha256').write_text(action.transport.digest(target) + '  ios-manifest.json\n')
@@ -181,7 +186,7 @@ class RecoveryFixture(unittest.TestCase):
     def scenario_archive_failure_two_recovery_claims_compile_same_build_once(self):
         self.add_run(3701)
         original = self.delivery(3701)
-        original.reserve(self.input_digest, durable.jobs, lambda _: None, True)  # Xcode failed before creating an export.
+        original.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)  # Xcode failed before creating an export.
         self.api.jobs[3701][1].update(conclusion='cancelled', runner_id=None, runner_name=None)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
@@ -191,7 +196,7 @@ class RecoveryFixture(unittest.TestCase):
         def claim(run_id):
             delivery = self.delivery(run_id, origin=3701)
             try:
-                value = delivery.reserve(self.input_digest, durable.jobs, lambda _: barrier.wait(timeout=5), True)
+                value = delivery.reserve(self.input_digest, durable.jobs, lambda _: barrier.wait(timeout=5), True, signing_sha256=SIGNING_SHA)
             except ValueError:
                 return None
             self.compile_calls.append(value)
@@ -303,21 +308,24 @@ class RecoveryFixture(unittest.TestCase):
     def test_cancelled_store_must_be_unassigned_to_allow_rebuild(self):
         self.add_run(3701)
         original = self.delivery(3701)
-        owner = original.reserve(None, durable.jobs, lambda _: None, True)
+        owner = original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
         self.api.runs[3701]['status'] = 'completed'
         store = self.api.jobs[3701][1]
-        for assignment in ({}, dict(runner_id=8, runner_name='fixture-mac'), dict(runner_id=None)):
-            with self.subTest(assignment=assignment):
-                store.update(conclusion='cancelled', **assignment)
-                with self.assertRaisesRegex(ValueError, 'terminated before upload'):
-                    original.recovery_route(owner, owner, durable.jobs, True)
+        for conclusion in ('cancelled', 'failure'):
+            for assignment in ({}, dict(runner_id=8, runner_name='fixture-mac'), dict(runner_id=None)):
+                with self.subTest(conclusion=conclusion, assignment=assignment):
+                    self.api.jobs[3701][1] = dict(store, conclusion=conclusion, **assignment)
+                    with self.assertRaisesRegex(ValueError, 'terminated before upload'):
+                        original.recovery_route(owner, owner, durable.jobs, True)
+            self.api.jobs[3701][1] = dict(store, conclusion=conclusion, runner_id=None, runner_name=None)
+            self.assertEqual(original.recovery_route(owner, owner, durable.jobs, True), 'rebuild')
         self.assertEqual(self.transport_calls, [])
 
     def test_external_beta_interrupted_input_staging_does_not_count_as_an_export(self):
         self.profile, self.kind = 'beta', 'external-beta'
         self.add_run(3701)
         original = self.delivery(3701)
-        owner = original.reserve(CATALOGUE, durable.jobs, lambda _: None, True)
+        owner = original.reserve(CATALOGUE, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
         pending = original.pending(owner)
         (pending / 'private-beta-interrupted').mkdir(mode=0o700)
         (pending / 'export').mkdir(mode=0o700)
@@ -374,6 +382,19 @@ class RecoveryFixture(unittest.TestCase):
             self.assertEqual(list(workspace.parent.iterdir()), [])
         self.assertTrue((delivery.attempt(owner) / 'package' / sealed['ipa']['name']).is_file())
 
+    def test_restore_cleanup_removes_only_its_copy_without_git_hub(self):
+        self.profile, self.kind = 'beta', 'external-beta'
+        delivery, owner, sealed = self.packaged('38')
+        self.add_run(3802, build='38', recovery=True)
+        with self.context(3802, build='38', origin=3801, manifest=sealed['manifestSha256']) as workspace:
+            action.restore_private_beta()
+            self.assertTrue(workspace.is_dir())
+            with patch.object(self.records, 'read', side_effect=ConnectionError('GitHub unavailable')) as read:
+                action.cleanup_private_beta_restore()
+                read.assert_not_called()
+            self.assertFalse(workspace.exists())
+        self.assertTrue((delivery.attempt(owner) / 'package' / sealed['ipa']['name']).is_file())
+
     def test_external_beta_rechecks_the_allocated_catalogue(self):
         self.profile, self.kind = 'beta', 'external-beta'
         self.scenario_new_run_uploads_original_mac_ipa_without_compiling()
@@ -422,7 +443,7 @@ class RecoveryFixture(unittest.TestCase):
     def test_delayed_signing_approval_requires_fresh_apple_absence(self):
         self.add_run(3701)
         delivery = self.delivery(3701)
-        delivery.reserve(None, durable.jobs, lambda _: None, True)
+        delivery.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         stale = self.apple('37', observedAt='2000-01-01T00:00:00Z')
@@ -440,7 +461,7 @@ class RecoveryFixture(unittest.TestCase):
                 self.add_run(3701)
                 self.add_run(3702, recovery=True)
                 original = self.delivery(3701)
-                owner = original.reserve(self.input_digest, durable.jobs, lambda _: None, True)
+                owner = original.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
                 temp = original.pending(owner) / 'tmp'
                 temp.mkdir(mode=0o700)
                 gym = temp / 'gym_output-fixture'
@@ -451,15 +472,34 @@ class RecoveryFixture(unittest.TestCase):
                 staged.touch()
                 recovery = self.delivery(3702, origin=3701)
                 with self.assertRaisesRegex(ValueError, 'no longer qualifies'):
-                    recovery.reserve(self.input_digest, durable.jobs, lambda _: None, True)
+                    recovery.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
                 self.assertTrue(staged.exists())
                 self.assertIsNone(self.records.read('archive-recovery', original.key))
+
+    def test_unreadable_gym_inventory_cannot_authorize_a_rebuild(self):
+        self.add_run(3701)
+        self.add_run(3702, recovery=True)
+        original = self.delivery(3701)
+        owner = original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        self.api.runs[3701]['status'] = 'completed'
+        temp = original.pending(owner) / 'tmp'
+        temp.mkdir(mode=0o700)
+        iterdir = Path.iterdir
+
+        def unreadable(path):
+            if path == temp:
+                raise PermissionError('export inventory unavailable')
+            return iterdir(path)
+
+        with patch.object(Path, 'iterdir', unreadable), self.assertRaisesRegex(PermissionError, 'inventory unavailable'):
+            self.delivery(3702, origin=3701).reserve(None, durable.jobs, self.fail, True, signing_sha256=SIGNING_SHA)
+        self.assertIsNone(self.records.read('archive-recovery', original.key))
 
     def test_private_alpha_rebuild_reuses_recovery_history_after_stale_approval(self):
         self.kind = 'private-alpha'
         self.add_run(3701)
         original = self.delivery(3701)
-        original.reserve(CATALOGUE, durable.jobs, lambda _: None, True)
+        original.reserve(CATALOGUE, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         self.add_run(3703, recovery=True)
@@ -483,7 +523,7 @@ class RecoveryFixture(unittest.TestCase):
     def test_equivalent_failed_recovery_title_does_not_block_the_exact_retry(self):
         self.add_run(3701)
         original = self.delivery(3701)
-        original.reserve(None, durable.jobs, lambda _: None, True)
+        original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True, completed=True)
         self.add_run(3703, recovery=True)
@@ -505,11 +545,52 @@ class RecoveryFixture(unittest.TestCase):
         self.assertEqual(len(self.compile_calls), 1)
         self.assertEqual(self.transport_calls, [])
 
+    def test_rejected_off_main_recovery_must_prove_store_did_not_run(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702, recovery=True, completed=True)
+        self.api.runs[3702]['head_branch'] = 'other-branch'
+        self.add_run(3703, recovery=True)
+        prior = self.api.jobs[3702]
+        with self.context(3703, origin=3701):
+            prior[1].update(conclusion='failure', steps=[dict(name=beta.UPLOAD_STEPS['upload-new'], conclusion='failure')])
+            with self.assertRaisesRegex(ValueError, 'Earlier upload for this version/build'):
+                action.package()
+            self.assertIsNone(self.records.read('archive-recovery', original.key))
+            self.api.jobs[3702] = [dict(prior[0], name='admission', steps=[])]
+            action.package()
+        self.assertEqual(self.records.read('archive-recovery', original.key)['run_id'], '3703')
+        self.assertEqual(len(self.compile_calls), 1)
+
+    def test_repair_requires_the_signer_and_profiles_bound_before_compile(self):
+        self.profile, self.kind = 'beta', 'external-beta'
+        self.add_run(3801, build='38')
+        original = self.delivery(3801, build='38')
+        owner = original.reserve(CATALOGUE, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        pending = original.pending(owner) / 'export'
+        self.write_export(pending, '38')
+        self.api.runs[3801]['status'] = 'completed'
+        self.add_run(3802, build='38', recovery=True)
+        manifest = pending / 'ios-manifest.json'
+        payload = json.loads(manifest.read_text())
+        for changed in (dict(appleTeamId='BADT1234AA'), dict(certificateSha1='e' * 40),
+                        dict(provisioningProfiles={app: 'Unexpected ' + app for app in PROFILES})):
+            with self.subTest(changed=changed), self.context(3802, build='38', origin=3801):
+                manifest.write_text(json.dumps(dict(payload, details=payload['details'] | changed)))
+                (pending / 'ios-manifest.json.sha256').write_text(action.transport.digest(manifest) + '  ios-manifest.json\n')
+                with self.assertRaisesRegex(ValueError, 'signing identity differs from the original allocation'):
+                    action.recover_manual_delivery()
+                self.assertIsNone(original.sealed(owner))
+        self.assertEqual(self.verifier_calls, [])
+        self.assertEqual(self.transport_calls, [])
+
     def test_rebuilt_release_is_the_only_new_producer(self):
         self.profile = 'release'
         self.add_run(3701)
         original = self.delivery(3701)
-        original.reserve(None, durable.jobs, lambda _: None, True)
+        original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         with self.context(3702, origin=3701):
@@ -535,7 +616,7 @@ class RecoveryFixture(unittest.TestCase):
     def test_unsealed_signed_export_is_repaired_and_tampering_never_falls_back_to_rebuild(self):
         self.add_run(3801, build='38')
         delivery = self.delivery(3801, build='38')
-        owner = delivery.reserve(self.input_digest, durable.jobs, lambda _: None, True)
+        owner = delivery.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
         self.write_export(delivery.pending(owner) / 'export', '38')
         self.api.runs[3801]['status'] = 'completed'
         self.add_run(3802, build='38', recovery=True)
@@ -566,7 +647,7 @@ class RecoveryFixture(unittest.TestCase):
                 action.recover_manual_delivery()
         self.add_run(3701)
         origin = self.delivery(3701)
-        origin.reserve(self.input_digest, durable.jobs, lambda _: None, True)
+        origin.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         self.api.lose_ack = True
