@@ -99,7 +99,8 @@ enum AccessExternalBetaEnvelope {
         })
     }
 
-    /// Opens the signed-package test format shared by Alpha and Beta.
+    /// Opens the signed-package catalogue shared by internal Alpha and external Beta.
+    /// The preset key ships with the app distributed through TestFlight.
     static func openReadyInternal(_ bytes: Data) throws -> Data {
         let prefixSize = readyHeader.count + 32
         guard bytes.starts(with: readyHeader), bytes.count > prefixSize + 28,

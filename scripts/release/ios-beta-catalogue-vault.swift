@@ -55,11 +55,25 @@ private func run() throws {
     let args = Array(CommandLine.arguments.dropFirst())
     guard let mode = args.first,
           (mode == "grant" ? args.count == 2 : args.count == 1),
-          ["seal", "open", "verify", "package", "package-internal", "verify-package", "open-internal", "open-external", "grant"].contains(mode),
+          ["seal", "open", "verify", "package", "package-internal", "package-internal-ready", "verify-package", "open-internal", "open-external", "grant"].contains(mode),
           ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == nil,
           isatty(STDIN_FILENO) == 0,
           ["verify", "verify-package"].contains(args[0]) || isatty(STDOUT_FILENO) == 0 else { throw VaultFailure.refused }
     let delivery = !["seal", "open", "verify"].contains(mode)
+    if mode == "package-internal-ready" {
+        let clear = try readInput(limit: AccessExternalBetaEnvelope.internalPlaintextLimit)
+        guard let record = try JSONSerialization.jsonObject(with: clear) as? [String: Any],
+              Set(record.keys) == ["routes", "quota"], record["quota"] as? String == "unknown",
+              let routes = record["routes"] as? [[String: Any]], routes.count == 7,
+              routes.allSatisfy({ Set($0.keys) == ["uri"] && $0["uri"] is String })
+        else { throw VaultFailure.malformed }
+        let key = SymmetricKey(size: .bits256)
+        let prefix = AccessExternalBetaEnvelope.readyHeader + key.withUnsafeBytes { Data($0) }
+        let sealed = try AES.GCM.seal(clear, using: key, authenticating: prefix)
+        guard let box = sealed.combined else { throw VaultFailure.malformed }
+        try FileHandle.standardOutput.write(contentsOf: prefix + box)
+        return
+    }
     if ["seal", "package", "package-internal"].contains(mode) {
         let internalBeta = mode == "package-internal"
         let data = try readInput(limit: internalBeta ? 150_000 : maximum)
@@ -87,6 +101,11 @@ private func run() throws {
         try FileHandle.standardOutput.write(contentsOf: prefix + box)
     } else {
         let data = try readInput(limit: AccessExternalBetaEnvelope.maximumSize)
+        if data.starts(with: AccessExternalBetaEnvelope.readyHeader) {
+            guard ["open-internal", "open-external"].contains(mode) else { throw VaultFailure.refused }
+            try FileHandle.standardOutput.write(contentsOf: AccessExternalBetaEnvelope.openReadyInternal(data))
+            return
+        }
         let unknownQuota = data.starts(with: AccessExternalBetaEnvelope.unknownQuotaHeader)
         let internalBeta = unknownQuota || data.starts(with: AccessExternalBetaEnvelope.internalHeader)
         let deviceHeader = unknownQuota ? AccessExternalBetaEnvelope.unknownQuotaHeader :

@@ -125,9 +125,9 @@ def quota_config(raw, validator):
 
 
 def checked_preset(path, digest):
-    validator = legacy().external_beta_nodes
-    raw = validator.preset_envelope(alpha_nodes().read_private(path, validator.MAX_PRESET_BYTES))
-    if hashlib.sha256(raw).hexdigest() != digest:
+    beta_inputs = legacy()
+    raw = alpha_nodes().read_private(path, beta_inputs.external_beta_nodes.MAX_READY_BYTES)
+    if beta_inputs.require_shared_presets(raw) != digest:
         raise ValueError('The test catalogue is outside the approved Alpha digest')
     return raw
 
@@ -165,7 +165,8 @@ def stage(env):
         if env.get('AEGIS_IOS_ALPHA_PRESETS_ENABLED') == 'true':
             if any(env.get(key) for key in INPUTS):
                 raise ValueError('Preset Alpha cannot include subscription inputs')
-            path = legacy().private_input_root() / 'alpha-presets.sealed'
+            beta_inputs = legacy()
+            path = beta_inputs.private_input_root() / beta_inputs.SHARED_PRESETS_FILE
             if path.parent.resolve() != path.parent:
                 raise ValueError('Aliased private test catalogue root')
             require_private_dir(path.parent)

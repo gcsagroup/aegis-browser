@@ -57,7 +57,7 @@ def install_sealed_inputs(environment):
                 or environment.get('SCRIPT_INPUT_FILE_9', '/dev/null') != '/dev/null'
                 or any(environment[f'SCRIPT_INPUT_FILE_{index}'] != '/dev/null' for index in (3, 4))):
             raise ValueError('Invalid signed Alpha test configuration')
-        data = external_beta_nodes.preset_envelope(read_private(alpha, external_beta_nodes.MAX_PRESET_BYTES))
+        data = external_beta_nodes.preset_envelope(read_private(alpha, external_beta_nodes.MAX_READY_BYTES))
         Path(environment['SCRIPT_OUTPUT_FILE_4']).write_bytes(data)
         return
     if internal == external == '/dev/null':
@@ -67,7 +67,7 @@ def install_sealed_inputs(environment):
             or any(environment[f'SCRIPT_INPUT_FILE_{index}'] != '/dev/null' for index in (3, 4))):
         raise ValueError('Invalid sealed Beta configuration')
     is_internal = internal != '/dev/null'
-    maximum = external_beta_nodes.MAX_INTERNAL_BYTES if is_internal else external_beta_nodes.MAX_SEALED_BYTES
+    maximum = external_beta_nodes.MAX_INTERNAL_BYTES if is_internal else external_beta_nodes.MAX_EXTERNAL_BYTES
     data = read_private(internal if is_internal else external, maximum)
     output = Path(environment['SCRIPT_OUTPUT_FILE_3' if is_internal else 'SCRIPT_OUTPUT_FILE_1'])
     output.write_bytes(external_beta_nodes.envelope(data, internal=is_internal))

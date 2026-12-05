@@ -87,19 +87,41 @@ class PrivateAlphaInputsTests(unittest.TestCase):
     def test_opt_in_preset_stages_and_verifies_the_shared_catalogue_without_subscription(self):
         directory = self.home / '.config/aegis-browser/private-access'
         directory.mkdir(mode=0o700, parents=True)
-        source = directory / 'alpha-presets.sealed'
-        catalogue = alpha.legacy().external_beta_nodes.READY_HEADER + b'fixture' * 12
+        beta = alpha.legacy()
+        source = directory / beta.SHARED_PRESETS_FILE
+        catalogue = beta.external_beta_nodes.READY_HEADER + b'fixture' * 12
         alpha.alpha_nodes().write_private(source, catalogue)
+        pin = self.root / 'ios-test-presets.sha256'
+        digest = hashlib.sha256(catalogue).hexdigest()
+        pin.write_text(digest + '\n')
         env = dict(self.env, AEGIS_IOS_ALPHA_PRESETS_ENABLED='true',
-                   AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256=hashlib.sha256(catalogue).hexdigest())
-        result = self.cli([HELPER, 'stage'], env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        staged = Path(self.output.read_text().strip().removeprefix('directory=')) / 'inputs'
-        self.assertEqual([p.name for p in staged.iterdir()], [alpha.PRESET])
-        with patch.dict(os.environ, env, clear=True):
-            inputs, subscription = alpha.checked_inputs(staged)
-            self.assertEqual(inputs, {alpha.PRESET: catalogue})
-            self.assertIsNone(subscription)
+                   AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256=digest)
+        beta_stage = self.root / 'beta-stage'
+        beta_stage.mkdir(mode=0o700)
+        with patch.dict(os.environ, env, clear=True), patch.object(alpha, 'legacy', return_value=beta), \
+             patch.object(beta, 'SHARED_PRESETS_PIN', pin):
+            with self.assertRaisesRegex(ValueError, 'approved by the operator'):
+                beta.stage_sealed(beta_stage, internal=False)
+            with patch.dict(os.environ, {'AEGIS_IOS_BETA_APPROVED_CATALOGUES': json.dumps({'external': digest})}):
+                with self.assertRaisesRegex(ValueError, 'approved Alpha digest'):
+                    alpha.stage(dict(env, AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256=''))
+                with self.assertRaisesRegex(ValueError, 'cannot include subscription inputs'):
+                    alpha.stage(dict(env, **secrets()))
+                pin.write_text('0' * 64)
+                with self.assertRaisesRegex(ValueError, 'shared iOS test presets'):
+                    alpha.stage(env)
+                with self.assertRaisesRegex(ValueError, 'shared iOS test presets'):
+                    beta.stage_sealed(beta_stage, internal=False)
+
+                pin.write_text(digest + '\n')
+                self.output.write_text('')
+                alpha.stage(env)
+                staged = Path(self.output.read_text().strip().removeprefix('directory=')) / 'inputs'
+                self.assertEqual([p.name for p in staged.iterdir()], [alpha.PRESET])
+                beta.stage_sealed(beta_stage, internal=False)
+                inputs, subscription = alpha.checked_inputs(staged)
+                self.assertEqual(inputs, {alpha.PRESET: (beta_stage / 'nodes.sealed').read_bytes()})
+                self.assertIsNone(subscription)
             plist = dict(AegisAccessReleaseChannel='alpha', AegisReleaseProfile='alpha',
                          TFInternalTestingOnly=True)
             for extra, internal in ((None, True), (QUOTA, True), (None, False)):
@@ -115,9 +137,10 @@ class PrivateAlphaInputsTests(unittest.TestCase):
                                 alpha.verify_resources(archive, 'Payload/Aegis.app/', info, staged)
                         else:
                             alpha.verify_resources(archive, 'Payload/Aegis.app/', info, staged)
-        wrong_digest = dict(env, AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256='0' * 64)
-        self.assertNotEqual(self.cli([HELPER, 'stage'], wrong_digest).returncode, 0)
-        self.assertNotEqual(self.cli([HELPER, 'stage'], dict(env, **secrets())).returncode, 0)
+                            pin.write_text('0' * 64)
+                            with self.assertRaisesRegex(ValueError, 'shared iOS test presets'):
+                                alpha.verify_resources(archive, 'Payload/Aegis.app/', info, staged)
+                            pin.write_text(digest + '\n')
 
     def test_hook_preserves_order_and_bytes_then_removes_stale_output(self):
         source = self.root / 'input'
