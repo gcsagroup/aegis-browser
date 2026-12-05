@@ -74,36 +74,45 @@ class DeliveryPlanTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 planner.normalize('workflow_dispatch', 'refs/heads/main', dict(base, operation=operation, signing_mode='fallback'))
 
-    def test_private_beta_is_an_explicit_manual_testflight_route(self):
+    def test_external_beta_requires_simple_manual_testflight_and_internal_beta_is_rejected(self):
         inputs = dict(operation='Package and upload', product='Beta', signing_mode='manual',
-                      version='1.0.3', build='13', private_beta='yes')
-        for mode in ('simple', 'full'):
-            plan = planner.normalize('workflow_dispatch', 'refs/heads/main', inputs, mode)
-            self.assertEqual((plan['private_beta'], plan['destination']), ('true', 'testflight'))
-            self.assertEqual(planner.normalize('workflow_dispatch', 'refs/heads/main',
-                                              dict(inputs, private_beta='no'), mode)['private_beta'], 'false')
-            for invalid in (dict(signing_mode='cloud'), dict(product='Release'), dict(operation='Package'),
-                            dict(operation='Status'), dict(private_beta='maybe')):
-                with self.assertRaises(ValueError):
-                    planner.normalize('workflow_dispatch', 'refs/heads/main', dict(inputs, **invalid), mode)
+                      version='1.0.3', build='13', private_beta='external')
+        plan = planner.normalize('workflow_dispatch', 'refs/heads/main', inputs)
+        self.assertEqual((plan['external_beta'], plan['destination'], plan['recovery_kind']),
+                         ('true', 'testflight', 'external-beta'))
+        with self.assertRaises(ValueError):
+            planner.normalize('workflow_dispatch', 'refs/heads/main', inputs, 'full')
+        for invalid in (dict(signing_mode='cloud'), dict(product='Release'), dict(operation='Package'),
+                        dict(operation='Status'), dict(private_beta='yes')):
+            with self.assertRaises(ValueError):
+                planner.normalize('workflow_dispatch', 'refs/heads/main', inputs | invalid)
 
-    def test_recovery_only_normalizes_a_first_party_simple_internal_beta_request(self):
-        inputs = dict(operation='恢复内测 Beta', version='1.1.0', build='37', original_beta_run_id='3701')
+    def test_recovery_infers_product_and_runner_from_the_original_allocation(self):
+        from product_delivery import Records
+        from test_product_delivery import FakeGitHub
+        inputs = dict(operation='恢复交付', version='1.1.0', build='37', original_run_id='3701')
         planned = planner.normalize('workflow_dispatch', 'refs/heads/main', inputs)
-        self.assertEqual({key: planned[key] for key in ('operation', 'profile', 'signing_mode', 'destination',
-                                                       'internal_beta', 'original_beta_run_id')},
-                         dict(operation='recover-internal-beta', profile='beta', signing_mode='manual',
-                              destination='testflight', internal_beta='true', original_beta_run_id='3701'))
-        for change in (dict(original_beta_run_id=''), dict(original_beta_run_id='37/1'),
-                       dict(private_beta='external'), dict(private_alpha='yes'), dict(build='037')):
+        self.assertEqual((planned['operation'], planned['signing_mode'], planned['destination'], planned['recoverable']),
+                         ('recover-delivery', 'manual', 'testflight', 'true'))
+        for change in (dict(original_run_id=''), dict(original_run_id='37/1'), dict(build='037')):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 planner.normalize('workflow_dispatch', 'refs/heads/main', inputs | change)
         with self.assertRaises(ValueError):
             planner.normalize('workflow_dispatch', 'refs/heads/main', inputs, 'full')
-        normal = dict(operation='Package and upload', product='Beta', signing_mode='manual', version='1.1.0', build='37')
-        for audience, enrollment in (('no', 'false'), ('external', 'false'), ('yes', 'true')):
-            self.assertEqual(planner.normalize('workflow_dispatch', 'refs/heads/main',
-                                              normal | dict(private_beta=audience))['internal_beta'], enrollment)
+        for profile, kind in (('alpha', 'standard'), ('beta', 'standard'), ('release', 'standard'),
+                              ('alpha', 'private-alpha'), ('beta', 'external-beta')):
+            store = Records(FakeGitHub(), 123, '456')
+            store.create('export-start', planner.allocation('456', '1.1.0', '37'),
+                         dict(schema=planner.recovery.SCHEMA, version='1.1.0', build='37', run_id='3701',
+                              kind=kind, profile=profile))
+            resolved = dict(planned)
+            planner.resolve_recovery(resolved, store)
+            self.assertEqual((resolved['profile'], resolved['recovery_kind']), (profile, kind))
+            normal = dict(operation='Package and upload', product=profile.title(), signing_mode='manual',
+                          version='1.1.0', build='37', private_alpha='yes' if kind == 'private-alpha' else 'no',
+                          private_beta='external' if kind == 'external-beta' else 'no')
+            request = planner.normalize('workflow_dispatch', 'refs/heads/main', normal)
+            self.assertEqual((request['recoverable'], request['recovery_kind']), ('true', kind))
 
     def test_private_alpha_requires_explicit_manual_simple_upload_from_main(self):
         inputs = dict(operation='Package and upload', product='Alpha', signing_mode='manual',

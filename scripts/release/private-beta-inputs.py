@@ -286,7 +286,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=('quota', 'stage-external', 'verify-external',
                                               'rotate-external', 'prepare-internal', 'stage-internal',
-                                              'verify-internal', 'digest-internal', 'serve-quota', 'approve-internal', 'approve-external'))
+                                              'verify-internal', 'digest-internal', 'digest-external', 'serve-quota', 'approve-internal', 'approve-external'))
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--ipa', type=Path)
     parser.add_argument('--expected-quota', choices=('verified', 'unavailable'))
@@ -310,8 +310,8 @@ if __name__ == '__main__':
                 raise ValueError('IPA required')
             verify_sealed(args.ipa, args.directory, args.operation == 'verify-internal', args.expected_quota,
                           args.expected_sha256)
-        elif args.operation == 'digest-internal':
-            print(hashlib.sha256(approved_sealed(True)).hexdigest())
+        elif args.operation in ('digest-internal', 'digest-external'):
+            print(hashlib.sha256(approved_sealed(args.operation == 'digest-internal')).hexdigest())
         elif args.operation == 'serve-quota':
             serve_quota()
         elif args.operation == 'quota':

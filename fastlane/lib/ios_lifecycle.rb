@@ -36,7 +36,7 @@ module AegisRelease
           AegisRelease.require!(r['id'].is_a?(String) && !r['id'].empty? && r.dig('attributes', 'version') == @request.build,
                                 'ASC returned an unexpected build identity')
           AegisRelease.require!(train && train['platform'].is_a?(String), 'ASC is missing a candidate build train')
-          train['platform'] == 'IOS' && beta_version_key(train.fetch('version')) == beta_version_key(@request.version)
+          train['platform'] == 'IOS' && delivery_version_key(train.fetch('version')) == delivery_version_key(@request.version)
         else
           r.dig('attributes', 'version') == @request.build && train && train['version'] == @request.version && train['platform'] == 'IOS'
         end
@@ -46,14 +46,14 @@ module AegisRelease
       rows.first
     end
 
-    def beta_version_key(value)
+    def delivery_version_key(value)
       AegisRelease.require!(/\A[0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?\z/.match?(value), 'Invalid ASC version train')
       parts = value.split('.').map(&:to_i)
       parts.fill(0, parts.length...3)
     end
 
-    def internal_beta_inventory(checksum: false)
-      AegisRelease.require!(app_id.to_s == IOS_ASC_APPLICATION_ID, 'Unexpected ASC application for internal Beta')
+    def manual_delivery_inventory(checksum: false)
+      AegisRelease.require!(app_id.to_s == IOS_ASC_APPLICATION_ID, 'Unexpected ASC application for manual delivery')
       observed = Time.now.utc.iso8601
       build = exact_build(strict: true)
       related = @related
@@ -64,13 +64,13 @@ module AegisRelease
         attrs = row.fetch('attributes')
         AegisRelease.require!(attrs['cfBundleVersion'] == @request.build && attrs['platform'] == 'IOS',
                               'ASC returned an unexpected upload identity')
-        beta_version_key(attrs.fetch('cfBundleShortVersionString')) == beta_version_key(@request.version)
+        delivery_version_key(attrs.fetch('cfBundleShortVersionString')) == delivery_version_key(@request.version)
       end
       uploads = rows.map do |row|
         id = row.fetch('id')
         linked = row.dig('relationships', 'build', 'data', 'id')
         attrs = row.fetch('attributes')
-        sha = checksum && build && linked == build.fetch('id') ? internal_beta_ipa_checksum(id) : nil
+        sha = checksum && build && linked == build.fetch('id') ? delivery_ipa_checksum(id) : nil
         { 'id' => id, 'state' => attrs.dig('state', 'state'), 'buildId' => linked, 'ipaSha256' => sha,
           'errors' => Array(attrs.dig('state', 'errors')).map { |error| error.slice('code', 'title') } }
       end
@@ -83,7 +83,7 @@ module AegisRelease
         'internalState' => detail&.dig('attributes', 'internalBuildState'), 'uploads' => uploads, 'observedAt' => observed }
     end
 
-    def internal_beta_ipa_checksum(upload_id)
+    def delivery_ipa_checksum(upload_id)
       files = upload_files(upload_id).map { |row| row.fetch('attributes') }.select do |attrs|
         attrs['assetType'] == 'ASSET' && attrs['uti'] == 'com.apple.ipa'
       end

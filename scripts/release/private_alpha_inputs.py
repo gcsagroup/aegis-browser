@@ -56,7 +56,10 @@ def legacy():
 
 
 def require_route(env):
-    if (any(env.get(key) != value for key, value in ROUTE.items())
+    route = ROUTE
+    if env.get('RELEASE_RECOVERABLE') == 'true' and env.get('RELEASE_RECOVERY_KIND') == 'private-alpha' and env.get('RELEASE_OPERATION') == 'recover-delivery':
+        route = dict(ROUTE, RELEASE_OPERATION='recover-delivery')
+    if (any(env.get(key) != value for key, value in route.items())
             or not re.fullmatch(r'[1-9][0-9]{0,19}', env.get('GITHUB_RUN_ID', ''))
             or env.get('RELEASE_RUN_ID') != f"ios-gh-{env['GITHUB_RUN_ID']}-1"
             or not re.fullmatch(r'[0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?', env.get('RELEASE_VERSION', ''))
@@ -171,6 +174,11 @@ def checked_inputs(directory):
     return expected, configuration
 
 
+def input_digest(inputs):
+    hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in inputs.items()}
+    return hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 def verify_resources(archive, root, info, directory):
     if (root != 'Payload/Aegis.app/' or info.get('AegisAccessReleaseChannel') != 'alpha'
             or info.get('AegisReleaseProfile') != 'alpha' or info.get('TFInternalTestingOnly') is not True):
@@ -187,8 +195,8 @@ def verify_resources(archive, root, info, directory):
             raise ValueError('Private Alpha resource bytes differ from verified input')
 
 
-def run_private(operation, directory):
-    environment = os.environ.copy()
+def run_private(operation, directory, environment=None):
+    environment = os.environ.copy() if environment is None else environment
     temp = directory / 'tmp'
     temp.mkdir(mode=0o700, exist_ok=True)
     require_private_dir(temp)
@@ -334,11 +342,19 @@ def main():
                     pass  # Staging may already have removed its own directory after validation failed.
         elif operation == 'package':
             directory = existing_directory(os.environ)
-            checked_inputs(directory / 'inputs')
-            run_private(operation, directory)
-            digest = hashlib.sha256(alpha_nodes().read_private(directory / 'package' / MANIFEST, 65536)).hexdigest()
-            checked_package(directory, digest)
-            output('manifest_sha256', digest)
+            if os.environ.get('RELEASE_RECOVERABLE') == 'true':
+                action = load('ios_action', RELEASE / 'ios-action.py')
+                _, sealed = action.package_manual_delivery(
+                    action.recoverable_delivery(),
+                    lambda env: run_private(operation, Path(env['AEGIS_IOS_MANUAL_ARCHIVE_DIR']).parent, env),
+                    alpha_inputs=directory / 'inputs')
+                output('manifest_sha256', sealed['manifestSha256'])
+            else:
+                checked_inputs(directory / 'inputs')
+                run_private(operation, directory)
+                digest = hashlib.sha256(alpha_nodes().read_private(directory / 'package' / MANIFEST, 65536)).hexdigest()
+                checked_package(directory, digest)
+                output('manifest_sha256', digest)
             print('Private Alpha signed IPA and exact bundle resources verified.')
         else:
             digest = os.environ['RELEASE_MANIFEST_SHA256']

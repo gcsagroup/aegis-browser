@@ -1,4 +1,4 @@
-"""Create-only recovery for the protected, manually signed internal TestFlight Beta."""
+"""Create-only recovery for protected, manually signed iOS TestFlight delivery."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -9,45 +9,51 @@ import secrets
 
 from product_delivery import allocation
 
-SCHEMA = 'ios-internal-beta-v1'
-UPLOAD_STEP = 'Upload private Beta inside the store environment'
+SCHEMA = 'ios-manual-delivery-v1'
+UPLOAD_STEPS = {'private-beta-store': 'Upload sealed private package to TestFlight',
+                'private-alpha-store': 'Upload sealed private package to TestFlight',
+                'upload-new': 'Execute only the selected stage with protected ASC credentials'}
+PRODUCERS = {'standard': 'ios-package', 'external-beta': 'ios-package', 'private-alpha': 'private-alpha-package'}
+ARCHIVE_STEPS = {'standard': 'Package iOS delivery', 'external-beta': 'Package iOS delivery',
+                 'private-alpha': 'Build and verify the exact signed internal-only Alpha IPA'}
+STORES = {'standard': 'upload-new', 'external-beta': 'private-beta-store', 'private-alpha': 'private-alpha-store'}
 WORKFLOWS = {'.github/workflows/ios-delivery.yml', '.github/workflows/ios-delivery-full.yml'}
 PRIMARY = 'Package and upload'
-RECOVERY = '恢复内测 Beta'
-TRANSFER_JOBS = {'store', 'upload-new', 'private-alpha', 'private-alpha-package', 'private-alpha-store'}
+RECOVERY = '恢复交付'
+TRANSFER_JOBS = {'store', 'upload-new', 'private-beta-store', 'private-alpha-store'}
+
+
+def seal_key(budget, run, attempt):
+    return hashlib.sha256(f"{budget}:{run}:{attempt}".encode()).hexdigest()
 
 
 def job_name(job):
     return job['name'].rsplit(' / ', 1)[-1]
 
 
-def never_uploaded(jobs, *, sealed=False):
-    """The caller has already verified a complete terminal job inventory."""
+def never_uploaded(jobs, store, *, sealed=False):
+    """Require skipped transport, or an empty permanent journal after enrolled sealed preflight."""
     for job in jobs:
         steps = job['steps']
         name = job_name(job)
-        if name in TRANSFER_JOBS and (job['conclusion'] != 'skipped' or steps):
+        if name not in TRANSFER_JOBS:
+            continue
+        if job['conclusion'] == 'skipped' and not steps:
+            continue
+        if name != store:
             return False
-        if name == 'private-beta-store':
-            if job['conclusion'] == 'skipped' and not steps:
-                continue
-            transfer = [step['conclusion'] for step in steps if step['name'] == UPLOAD_STEP]
-            # Enrolled sealed uploads write intent before transport. For those
-            # attempts the caller also verifies the permanent journal is empty.
-            if transfer != ['skipped'] and not (sealed and transfer in (['failure'], ['cancelled'])):
-                return False
-        if name == 'ios-package' and any(step['name'] == 'Upload private Beta directly to TestFlight'
-                                         and step['conclusion'] != 'skipped' for step in steps):
+        transfer = [step['conclusion'] for step in steps if step['name'] == UPLOAD_STEPS[name]]
+        if transfer != ['skipped'] and not (sealed and transfer in (['failure'], ['cancelled'])):
             return False
     return True
 
 
 def private(path, *, file=False, confined=False):
     if path.resolve() != path or not (path.is_file() if file else path.is_dir()):
-        raise ValueError('Private Beta path unavailable on the original signing Mac')
+        raise ValueError('iOS delivery path unavailable on the original signing Mac')
     info = path.stat()
     if info.st_uid != os.getuid() or (not confined and info.st_mode & 0o077):
-        raise ValueError('Private Beta path must be owner-only')
+        raise ValueError('iOS delivery path must be owner-only')
     return path
 
 
@@ -56,15 +62,20 @@ def exists(path):
 
 
 class Delivery:
-    def __init__(self, store, version, build, source, run_id, runner, root, original_run=None):
+    def __init__(self, store, version, build, source, run_id, runner, root, original_run=None, *, profile='alpha', kind='standard'):
         self.store, self.source, self.run_id, self.runner, self.root = store, source, run_id, runner, root
         self.key = allocation(store.application, version, build)
+        allowed = {'alpha': {'standard', 'private-alpha'}, 'beta': {'standard', 'external-beta'}, 'release': {'standard'}}
+        if kind not in allowed.get(profile, ()):
+            raise ValueError('Invalid manual iOS delivery product or input kind')
         self.version, self.build, self.original_run = version, build, original_run
+        self.profile, self.kind = profile, kind
+        self.audience = 'INTERNAL_ONLY' if profile == 'alpha' else 'APP_STORE_ELIGIBLE'
 
     def host(self, initialize=False):
         marker = self.root / 'host-id'
         if self.root.resolve() != self.root:
-            raise ValueError('Private Beta storage path is aliased')
+            raise ValueError('iOS delivery storage path is aliased')
         if initialize:
             self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
             private(self.root)
@@ -79,32 +90,33 @@ class Delivery:
         private(self.root)
         value = private(marker, file=True).read_text()
         if not re.fullmatch('[a-f0-9]{64}', value):
-            raise ValueError('Invalid private Beta signing host identity')
+            raise ValueError('Invalid signing host identity')
         return value
 
     def validate(self, record):
-        expected = dict(schema=SCHEMA, profile='beta', version=self.version, build=self.build,
-                        audience='INTERNAL_ONLY', attempt='1')
+        expected = dict(schema=SCHEMA, profile=self.profile, kind=self.kind, version=self.version, build=self.build,
+                        audience=self.audience, attempt='1')
         if (not isinstance(record, dict) or any(record.get(k) != v for k, v in expected.items())
                 or set(record.get('source', {})) != {'sha', 'tree'}
                 or any(not re.fullmatch('[a-f0-9]{40}', rev) for rev in record['source'].values())
                 or not re.fullmatch('[1-9][0-9]{0,19}', record.get('run_id', ''))
                 or not re.fullmatch('[0-9]{8}T[0-9]{6}Z', record.get('archive_utc', ''))
-                or not re.fullmatch('[a-f0-9]{64}', record.get('catalogue_sha256', ''))
+                or (record.get('input_sha256') is not None if self.kind == 'standard' else
+                    not re.fullmatch('[a-f0-9]{64}', record.get('input_sha256', '')))
                 or record.get('runner') != self.runner or record.get('host') != self.host()):
-            raise ValueError('Requires an enrolled internal Beta with the exact source and original signing Mac')
+            raise ValueError('Requires an enrolled manual iOS delivery with the exact source and original signing Mac')
         return record
 
     def owners(self):
         original = self.validate(self.store.read('export-start', self.key))
         if original['run_id'] != (self.original_run or self.run_id):
-            raise ValueError('Original Beta run ID differs from the export allocation')
-        recovery = self.store.read('beta-recovery', self.key)
+            raise ValueError('Original delivery run ID differs from the export allocation')
+        recovery = self.store.read('archive-recovery', self.key)
         if recovery is not None:
             self.validate(recovery)
             if (recovery.get('original_run') != original['run_id'] or recovery['run_id'] == original['run_id']
                     or recovery['source'] != original['source']
-                    or recovery['catalogue_sha256'] != original['catalogue_sha256']):
+                    or recovery['input_sha256'] != original['input_sha256']):
                 raise ValueError('Recovery owner contradicts the original export allocation')
         return original, recovery or original
 
@@ -125,16 +137,16 @@ class Delivery:
         return any(path.name != 'work' for path in private(export).iterdir())
 
     def seal_key(self, owner):
-        return hashlib.sha256(f"{self.key}:{owner['run_id']}:{owner['attempt']}".encode()).hexdigest()
+        return seal_key(self.key, owner['run_id'], owner['attempt'])
 
     def sealed(self, owner):
-        return self.store.read('beta-sealed', self.seal_key(owner))
+        return self.store.read('manual-sealed', self.seal_key(owner))
 
     def journal(self):
         intent = self.store.read('upload-start', self.key)
         result = self.store.read('upload-result', self.key)
         if result is not None and (intent is None or result.get('intent') != intent):
-            raise ValueError('Internal Beta upload result contradicts its permanent intent')
+            raise ValueError('Upload result contradicts its permanent intent')
         return intent, result
 
     def workflow(self, run_id, operation, status):
@@ -147,59 +159,73 @@ class Delivery:
                 or any(run.get(k, {}).get('id') != self.store.repository_id for k in ('repository', 'head_repository'))):
             raise ValueError(f'GitHub run {run_id} is missing, changed, or still active')
         if operation == RECOVERY and run['path'] != '.github/workflows/ios-delivery.yml':
-            raise ValueError('Internal Beta recovery requires the Simple workflow on main')
+            raise ValueError('iOS delivery recovery requires the Simple workflow on main')
         return run
 
-    def producer_jobs(self, owner, origin, read_jobs, *, terminal):
-        run_id = owner['run_id']
-        operation = PRIMARY if owner == origin else RECOVERY
-        status = 'completed' if terminal else None
-        before = self.workflow(run_id, operation, status)
+    def job_inventory(self, run_id, read_jobs, *, terminal):
         jobs = read_jobs(self.store.api, int(run_id), 1)
         if (not jobs or len({job['id'] for job in jobs}) != len(jobs)
                 or any(job.get('run_id') != int(run_id) or job.get('run_attempt') != 1
                        or job.get('head_sha') != self.source['sha'] or not isinstance(job.get('steps'), list)
                        or (terminal and job['status'] != 'completed') for job in jobs)):
-            raise ValueError('Original Beta job inventory is incomplete')
-        matches = [job for job in jobs if job_name(job) == 'ios-package']
+            raise ValueError('Original delivery job inventory is incomplete')
+        return jobs
+
+    def producer_jobs(self, owner, origin, read_jobs, *, terminal):
+        run_id = owner['run_id']
+        operation = PRIMARY if owner == origin else RECOVERY
+        status = 'completed' if terminal else None
+        self.workflow(run_id, operation, status)
+        jobs = self.job_inventory(run_id, read_jobs, terminal=terminal)
+        matches = [job for job in jobs if job_name(job) == PRODUCERS[self.kind]]
         if (len(matches) != 1 or matches[0]['status'] != 'completed'
                 or matches[0].get('runner_name') != owner['runner']
-                or not any(step['name'] == 'Package iOS delivery' and step.get('started_at') is not None
+                or not any(step['name'] == ARCHIVE_STEPS[self.kind] and step.get('started_at') is not None
                            for step in matches[0]['steps'])):
             raise ValueError('No completed archive producer on the original signing Mac')
         if terminal:
-            stores = [job for job in jobs if job_name(job) == 'private-beta-store']
-            if (len(stores) != 1 or before != self.workflow(run_id, operation, status)
-                    or not never_uploaded(jobs, sealed=self.sealed(owner) is not None)
-                    or self.journal() != (None, None)):
-                raise ValueError('Cannot prove the original Beta terminated before upload')
+            self.prove_no_transfer(run_id, operation, jobs, sealed=self.sealed(owner) is not None)
         return matches[0]
+
+    def prove_no_transfer(self, run_id, operation, jobs, *, sealed):
+        self.workflow(run_id, operation, 'completed')
+        stores = [job for job in jobs if job_name(job) == STORES[self.kind]]
+        if (len(stores) != 1 or not never_uploaded(jobs, STORES[self.kind], sealed=sealed)
+                or self.journal() != (None, None)):
+            raise ValueError('Cannot prove a prior delivery run terminated before upload')
+
+    def prior_recovery_stopped(self, run_id, read_jobs):
+        run_id = str(run_id)
+        self.workflow(run_id, RECOVERY, 'completed')
+        jobs = self.job_inventory(run_id, read_jobs, terminal=True)
+        _, owner = self.owners()
+        self.prove_no_transfer(run_id, RECOVERY, jobs, sealed=self.sealed(owner) is not None)
 
     def assert_current(self, owner, *, recovering, producer=False):
         self.workflow(self.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
         if (owner['source'] != self.source or self.owners()[1] != owner or self.journal() != (None, None)
-                or self.store.read('package', self.key) is not None
                 or (producer and owner['run_id'] != self.run_id)):
-            raise ValueError('Beta archive ownership or upload state changed; reconcile before writing')
+            raise ValueError('iOS archive ownership or upload state changed; reconcile before writing')
 
-    def reserve(self, catalogue, read_jobs, check_prior, apple_absent):
+    def reserve(self, input_digest, read_jobs, check_prior, apple_absent):
         recovering = self.original_run is not None
-        if not re.fullmatch('[a-f0-9]{64}', catalogue):
+        if (input_digest is not None if self.kind == 'standard' else
+                not re.fullmatch('[a-f0-9]{64}', input_digest or '')):
             raise ValueError('Invalid approved catalogue digest')
         self.workflow(self.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
-        value = dict(schema=SCHEMA, version=self.version, build=self.build, profile='beta',
-                     audience='INTERNAL_ONLY', source=self.source, catalogue_sha256=catalogue,
+        value = dict(schema=SCHEMA, version=self.version, build=self.build, profile=self.profile, kind=self.kind,
+                     audience=self.audience, source=self.source, input_sha256=input_digest,
                      run_id=self.run_id, attempt='1', runner=self.runner, host=self.host(initialize=not recovering),
                      archive_utc=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
         if recovering:
             original, owner = self.owners()
             if self.recovery_route(original, owner, read_jobs, apple_absent) != 'rebuild':
-                raise ValueError('Beta recovery no longer qualifies for a new archive')
-            if catalogue != original['catalogue_sha256']:
+                raise ValueError('iOS delivery recovery no longer qualifies for a new archive')
+            if input_digest != original['input_sha256']:
                 raise ValueError('Approved node catalogue changed; use a new build')
             check_prior((original['run_id'],))
             value['original_run'] = original['run_id']
-            self.store.create('beta-recovery', self.key, value)
+            self.store.create('archive-recovery', self.key, value)
             self.assert_current(value, recovering=True, producer=True)
             if self.sealed(original) is not None or exists(self.attempt(original)) or self.has_export_evidence(original):
                 raise ValueError('The original package appeared while recovery was claiming the build')
@@ -220,11 +246,13 @@ class Delivery:
     def recovery_route(self, origin, owner, read_jobs, apple_absent):
         if self.journal() != (None, None) or not apple_absent:
             return 'reconcile'
-        if owner['source'] != self.source or self.store.read('package', self.key) is not None:
-            raise ValueError('Current source or package allocation differs from the original Beta')
+        if owner['source'] != self.source:
+            raise ValueError('Current source or package allocation differs from the original delivery')
         job = self.producer_jobs(owner, origin, read_jobs, terminal=True)
         if self.sealed(owner) is not None or exists(self.attempt(owner)):
             return 'upload'
+        if self.store.read('package', self.key) is not None:
+            raise ValueError('A published package exists but the original signing Mac seal is missing')
         if self.has_export_evidence(owner):
             return 'repair'
         if job['conclusion'] == 'success':
@@ -247,7 +275,17 @@ def apple_absent(value):
     return value['buildId'] is None and value['processingState'] == 'NOT_FOUND' and value['uploads'] == []
 
 
-def reconcile(value, sealed, intent, result):
+def recent_apple_absence(value):
+    if not apple_absent(value):
+        return False
+    observed = datetime.fromisoformat(value['observedAt'].replace('Z', '+00:00'))
+    age = (datetime.now(timezone.utc) - observed).total_seconds()
+    if not -120 <= age <= 900:
+        raise ValueError('Apple observation expired while awaiting signing; start recovery with fresh readback')
+    return True
+
+
+def reconcile(value, sealed, intent, result, audience):
     # The build relationship + byte checksum, not version/build or timing, proves linkage.
     receipt = dict(apple=value, delivery=sealed, uploadIntent=intent, uploadResult=result)
     if apple_absent(value):
@@ -262,7 +300,7 @@ def reconcile(value, sealed, intent, result):
     if intent is None or len(matches) != 1:
         return dict(receipt, state='apple_build_conflict_or_provenance_unverified')
     ready = (value['processingState'] == 'VALID' and value['expired'] is False
-             and value['buildAudienceType'] == 'INTERNAL_ONLY'
+             and value['buildAudienceType'] == audience
              and value['internalState'] in ('READY_FOR_BETA_TESTING', 'IN_BETA_TESTING'))
-    return dict(receipt, state='internal_beta_available' if ready else 'apple_build_not_ready',
+    return dict(receipt, state='testflight_build_available' if ready else 'apple_build_not_ready',
                 appleUploadId=matches[0]['id'])

@@ -7,25 +7,25 @@ source = AegisRelease.source
 AegisRelease.command('node', File.join(AegisRelease::ROOT, 'scripts/ci/ios-release-preflight.mjs'), '--sha', source.fetch('sha'))
 require 'spaceship'
 mode = ENV.fetch('RELEASE_QUERY_MODE', 'status')
-AegisRelease.require!(%w[status wait release-wait unused beta-precheck beta-recovery].include?(mode), 'Unknown read-only query mode')
+AegisRelease.require!(%w[status wait release-wait unused manual-precheck manual-recovery].include?(mode), 'Unknown read-only query mode')
 begin
   token = Spaceship::ConnectAPI::Token.create(**AegisRelease::BuildStatus.token_options)
   api = AegisRelease::AscApi.new(token: token, read_only: true)
   query = AegisRelease::BuildStatus.new(version: ENV.fetch('RELEASE_VERSION'), build: ENV.fetch('RELEASE_BUILD'), api: api)
-  if mode == 'beta-recovery' && ENV['RELEASE_BETA_WAIT_FOR_UPLOAD'] == 'true'
-    inventory = query.wait_for_beta_visibility
-  elsif mode.start_with?('beta-')
-    inventory = query.beta_inventory(checksum: mode == 'beta-recovery')
+  if mode == 'manual-recovery' && ENV['RELEASE_WAIT_FOR_UPLOAD_VISIBILITY'] == 'true'
+    inventory = query.wait_for_delivery_visibility
+  elsif mode.start_with?('manual-')
+    inventory = query.delivery_inventory(checksum: mode == 'manual-recovery')
   end
 rescue StandardError
-  raise unless mode == 'beta-precheck'
+  raise unless mode == 'manual-precheck'
   warn '::warning::Apple could not confirm build availability. Packaging can proceed; the upload gate still requires Apple readback.'
   exit
 end
-if mode == 'beta-precheck'
-  abort 'Apple already has this build or upload; use Status or Recover internal Beta.' if inventory['buildId'] || !inventory.fetch('uploads').empty?
+if mode == 'manual-precheck'
+  abort 'Apple already has this build or upload; use Status or Recover delivery.' if inventory['buildId'] || !inventory.fetch('uploads').empty?
   exit
-elsif mode == 'beta-recovery'
+elsif mode == 'manual-recovery'
   File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |f| f.puts("inventory=#{JSON.generate(inventory)}") }
   exit
 end

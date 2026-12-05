@@ -13,7 +13,7 @@ module AegisPrivateAlpha
     end
 
     def directory
-      File.join(@private_root, 'package')
+      ENV['RELEASE_RECOVERABLE'] == 'true' ? ENV.fetch('AEGIS_IOS_MANUAL_ARCHIVE_DIR') : File.join(@private_root, 'package')
     end
   end
 
@@ -35,7 +35,12 @@ module AegisPrivateAlpha
       run('python3', File.join(request.root, 'scripts/release/safari_manifest.py'),
           File.join(request.root, 'apps/ios/SharedWebExtension'))
       inputs = File.join(@private_root, 'inputs')
-      work = File.join(@private_root, 'work')
+      recoverable = ENV['RELEASE_RECOVERABLE'] == 'true'
+      if recoverable
+        run('python3', File.join(request.root, 'scripts/release/ios-action.py'), 'check-manual-archive')
+        Dir.mkdir(request.directory, 0o700)
+      end
+      work = recoverable ? File.join(request.directory, 'work') : File.join(@private_root, 'work')
       project = File.join(work, 'apps/ios/Aegis.xcodeproj')
       firebase = File.join(work, 'apps/ios/scripts/firebase_config.py')
       firebase_args = ['--root', File.join(work, 'apps/ios/Firebase'), '--channel', 'alpha']
@@ -48,9 +53,11 @@ module AegisPrivateAlpha
       end
 
       admit_source!
-      run('python3', File.join(request.root, 'scripts/release/ios-durable.py'), 'export-start',
-          '--version', request.version, '--build', request.build, '--profile', 'alpha')
-      Dir.mkdir(request.directory, 0o700)
+      unless recoverable
+        run('python3', File.join(request.root, 'scripts/release/ios-durable.py'), 'export-start',
+            '--version', request.version, '--build', request.build, '--profile', 'alpha')
+        Dir.mkdir(request.directory, 0o700)
+      end
       name = "Aegis-alpha-#{request.version}-#{request.build}-ios.ipa"
       xcargs = [
         "MARKETING_VERSION=#{request.version}", "CURRENT_PROJECT_VERSION=#{request.build}",
@@ -60,7 +67,7 @@ module AegisPrivateAlpha
         "AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE=#{File.join(inputs, 'AegisPrivateTestSubscription.json')}"
       ].concat(geosite_policy_xcode_arguments).shelljoin
       @fastlane.build_app(project: project, scheme: 'Aegis-Release', configuration: 'Release', clean: true,
-                          destination: 'generic/platform=iOS', output_directory: work, output_name: name,
+                          destination: 'generic/platform=iOS', output_directory: recoverable ? request.directory : work, output_name: name,
                           archive_path: File.join(work, 'Aegis.xcarchive'), derived_data_path: File.join(work, 'DerivedData'),
                           buildlog_path: File.join(work, 'logs'), export_method: 'app-store', suppress_xcode_output: true,
                           skip_profile_detection: true, disable_package_automatic_updates: true, xcargs: xcargs,
@@ -69,15 +76,21 @@ module AegisPrivateAlpha
                                             testFlightInternalTestingOnly: true })
       verify_bundled_geosite(work)
       ipa = File.join(request.directory, name)
-      File.rename(AegisRelease.file!(File.join(work, name)), ipa)
+      File.rename(AegisRelease.file!(File.join(work, name)), ipa) unless recoverable
       run('python3', firebase, 'verify-ipa', *firebase_args, '--artifact', ipa)
       run('python3', File.join(request.root, 'scripts/release/verify-signed-ios.py'), ipa, request.version,
           request.build, 'alpha', '--team', team, '--certificate-sha1', certificate,
           '--profiles-json', JSON.generate(profiles), '--source-root', request.root,
           '--private-alpha-directory', inputs)
-      AegisRelease::Receipt.create(request, [ipa], source,
-                                  'signingMode' => 'manual', 'privateAlphaNodes' => true,
-                                  'testFlightInternalTestingOnly' => true, 'deviceAcceptance' => 'not_verified')
+      paths = [ipa]
+      details = { 'signingMode' => 'manual', 'privateAlphaNodes' => true,
+                  'testFlightInternalTestingOnly' => true, 'deviceAcceptance' => 'not_verified' }
+      if recoverable
+        paths << manual_delivery_symbols(ipa, work)
+        details.merge!('signing' => 'app-store-export', 'appleTeamId' => team, 'certificateSha1' => certificate,
+                       'provisioningProfiles' => profiles, 'recoveryInputSha256' => ENV.fetch('AEGIS_IOS_MANUAL_INPUT_SHA256'))
+      end
+      AegisRelease::Receipt.create(request, paths, source, details)
     end
 
     def upload_private

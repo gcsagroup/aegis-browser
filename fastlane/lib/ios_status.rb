@@ -44,16 +44,16 @@ module AegisRelease
       AppleStore.new(@identity, nil, api: @api, app_id: app_id)
     end
 
-    def beta_inventory(checksum: false)
-      apple_store.internal_beta_inventory(checksum: checksum)
+    def delivery_inventory(checksum: false)
+      apple_store.manual_delivery_inventory(checksum: checksum)
     end
 
-    def wait_for_beta_visibility(timeout: 120, interval: 15,
+    def wait_for_delivery_visibility(timeout: 120, interval: 15,
                                  clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) },
                                  sleeper: ->(seconds) { sleep(seconds) })
       deadline = clock.call + timeout
       loop do
-        value = beta_inventory(checksum: true)
+        value = delivery_inventory(checksum: true)
         return value if value['buildId'] || !value.fetch('uploads').empty?
         remaining = deadline - clock.call
         return value.merge('waitOutcome' => 'timed_out', 'waitTimeoutSeconds' => timeout) unless remaining.positive?

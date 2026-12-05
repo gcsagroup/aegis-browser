@@ -80,7 +80,7 @@ class IosLifecycleTest < ReleaseFixture
       ordering << path
       { 'data' => path == "apps/#{app}/buildUploads" ? uploads : [] }
     end
-    store = AegisRelease::AppleStore.new(request, Object.new, api: api, app_id: app)
+    store = AegisRelease::AppleStore.new(request(profile: 'beta'), Object.new, api: api, app_id: app)
     store.instance_variable_set(:@api_key, { key_id: 'TESTKEY', issuer_id: '87654321-9999-2222-1111-123456789101',
                                             key: Base64.strict_encode64('fixture key'), is_key_content_base64: true })
     ipa = File.join(@root, 'Aegis-beta-3.2-69-ios.ipa')
@@ -97,14 +97,14 @@ class IosLifecycleTest < ReleaseFixture
     end
     AegisRelease.stub(:command, transport) do
       assert_raises(AegisRelease::Error) do
-        store.upload_internal_beta(ipa, sha) do |_send|
+        store.upload_manual_delivery(ipa, sha) do |_send|
           ordering << 'create intent'
           raise AegisRelease::Error, 'create result lost'
         end
       end
       assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent'], ordering
       ordering.clear
-      store.upload_internal_beta(ipa, sha) do |send|
+      store.upload_manual_delivery(ipa, sha) do |send|
         ordering << 'create intent'
         send.call
       end
@@ -114,7 +114,7 @@ class IosLifecycleTest < ReleaseFixture
       uploads << { 'id' => 'old-upload', 'attributes' => {
         'cfBundleVersion' => '69', 'cfBundleShortVersionString' => '3.2.0',
         'platform' => 'IOS', 'state' => { 'state' => 'FAILED' } } }
-      assert_raises(AegisRelease::Error) { store.upload_internal_beta(ipa, sha) { flunk 'Apple conflict must precede intent' } }
+      assert_raises(AegisRelease::Error) { store.upload_manual_delivery(ipa, sha) { flunk 'Apple conflict must precede intent' } }
       assert_equal ['builds', "apps/#{app}/buildUploads"], ordering
     end
   end
@@ -146,13 +146,13 @@ class IosLifecycleTest < ReleaseFixture
     end
     query = AegisRelease::BuildStatus.new(version: '3.2', build: '69', api: api)
     sleeps = []
-    result = query.wait_for_beta_visibility(clock: -> { 0 }, sleeper: ->(seconds) { sleeps << seconds })
+    result = query.wait_for_delivery_visibility(clock: -> { 0 }, sleeper: ->(seconds) { sleeps << seconds })
     assert_equal [15], sleeps
     assert_equal 'VALID', result['processingState']
     assert_equal 'PROCESSING', result['uploads'].first['state']
     assert_equal 'a' * 64, result['uploads'].first['ipaSha256']
     checksum_visible = false
-    partial = query.beta_inventory(checksum: true)
+    partial = query.delivery_inventory(checksum: true)
     assert_equal 'VALID', partial['processingState']
     assert_nil partial['uploads'].first['ipaSha256']
     assert(api.calls.all? { |call| call.first == :get })

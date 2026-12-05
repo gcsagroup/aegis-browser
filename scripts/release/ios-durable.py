@@ -89,7 +89,15 @@ def seal(directory, environment):
                 or origin['attempt'] != int(environment['GITHUB_RUN_ATTEMPT'])
                 or origin['manifestSha256'] != environment['RELEASE_MANIFEST_SHA256']):
             raise ValueError('Sealing request differs from this workflow allocation')
+    from ios_manual_delivery import SCHEMA, seal_key
     start = store.read('export-start', budget)
+    if start is not None and start.get('schema') == SCHEMA:
+        owner = store.read('archive-recovery', budget) or start
+        manual = store.read('manual-sealed', seal_key(budget, owner['run_id'], owner['attempt']))
+        if (owner.get('kind') != 'standard' or manual is None or manual.get('archive') != owner
+                or manual.get('manifestSha256') != origin['manifestSha256']):
+            raise ValueError('Public artifact differs from the original manual delivery seal')
+        start = owner
     if (start is None or start['source'] != dict(sha=origin['sourceSha'], tree=origin['sourceTree'])
             or start['profile'] != manifest['profile'] or start['run_id'] != str(origin['runId'])
             or start['attempt'] != str(origin['attempt'])):
@@ -97,28 +105,28 @@ def seal(directory, environment):
     store.create('package', budget, payload)
 
 
-def internal_beta_writer(store, budget, directory, intent, *, action=None):
-    from ios_internal_beta import SCHEMA, RECOVERY, PRIMARY
+def manual_delivery_writer(store, budget, directory, intent, *, action=None):
+    from ios_manual_delivery import SCHEMA, RECOVERY, PRIMARY
     enrolled = (store.read('export-start', budget) or {}).get('schema') == SCHEMA
-    enabled = os.environ.get('RELEASE_INTERNAL_BETA') == 'true'
+    enabled = os.environ.get('RELEASE_RECOVERABLE') == 'true'
     if enabled != enrolled:
-        raise ValueError('Internal Beta allocation requires the protected upload path')
+        raise ValueError('Use Recover delivery for this manual package; reconcile existing upload state')
     if not enabled:
         return None
     if action is None:
         spec = importlib.util.spec_from_file_location('ios_beta_action', Path(__file__).with_name('ios-action.py'))
         action = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(action)
-    delivery = action.internal_delivery(store)
+    delivery = action.recoverable_delivery(store)
     _, owner = delivery.owners()
     recovering = bool(delivery.original_run)
     delivery.workflow(delivery.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
-    params = action.internal_upload_parameters(delivery, unstarted=False)
+    params = action.manual_upload_parameters(delivery, unstarted=False)
     sealed = delivery.sealed(owner)
-    ipa = action.beta.private(directory / sealed['ipa']['name'], file=True)
+    ipa = action.recovery.private(directory / sealed['ipa']['name'], file=True)
     if (directory != action.directory() or delivery.key != budget or intent.get('parameters') != params
             or action.transport.digest(ipa) != sealed['ipa']['sha256']):
-        raise ValueError('Internal Beta upload does not identify the sealed bytes and current writer')
+        raise ValueError('Manual delivery upload does not identify the sealed bytes and current writer')
     return delivery, owner, recovering
 
 
@@ -153,20 +161,20 @@ def main():
             or any(intent.get(name) != manifest.get(name)
                    for name in ['platform', 'applicationId', 'version', 'build', 'profile', 'format'])):
         raise ValueError('Upload record does not identify this package')
-    writer = internal_beta_writer(store, budget, args.directory, intent)
     if args.operation == 'upload-check':
         if store.read('upload-result', budget) != value:
             raise ValueError('Permanent upload terminal unavailable; reconcile read-only')
     else:
+        writer = manual_delivery_writer(store, budget, args.directory, intent)
         if writer and args.operation == 'upload-start':
             delivery, owner, recovering = writer
             delivery.assert_current(owner, recovering=recovering)
         store.create(args.operation, budget, value)
         if writer and args.operation == 'upload-start':
-            from ios_internal_beta import RECOVERY, PRIMARY
+            from ios_manual_delivery import RECOVERY, PRIMARY
             delivery.workflow(delivery.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
             if delivery.owners()[1] != owner:
-                raise ValueError('Internal Beta owner changed after intent; reconcile without sending')
+                raise ValueError('Manual delivery owner changed after intent; reconcile without sending')
 
 
 if __name__ == '__main__':

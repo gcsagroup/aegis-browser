@@ -82,20 +82,20 @@ module AegisRelease
       upload_result
     end
 
-    def upload_internal_beta(ipa, expected_sha256)
-      inventory = internal_beta_inventory
+    def upload_manual_delivery(ipa, expected_sha256)
+      inventory = manual_delivery_inventory
       AegisRelease.require!(inventory['buildId'].nil? && inventory.fetch('uploads').empty?,
-                            'ASC already contains this internal Beta build or upload; reconcile read-only')
+                            'ASC already contains this iOS build or upload; reconcile read-only')
       @admission&.call
-      name = "Aegis-beta-#{@request.version}-#{@request.build}-ios.ipa"
-      AegisRelease.require!(File.basename(ipa) == name, 'Unexpected internal Beta upload filename')
+      name = "Aegis-#{@request.profile}-#{@request.version}-#{@request.build}-ios.ipa"
+      AegisRelease.require!(File.basename(ipa) == name, 'Unexpected iOS upload filename')
       key_id, issuer, key = @api_key.values_at(:key_id, :issuer_id, :key)
       AegisRelease.require!(/\A[A-Za-z0-9]{1,64}\z/.match?(key_id) && /\A[0-9a-fA-F-]{36}\z/.match?(issuer),
-                            'Internal Beta requires the Store environment API key and issuer')
+                            'Manual delivery requires the Store environment API key and issuer')
       key = Base64.strict_decode64(key) if @api_key[:is_key_content_base64]
       # Pilot gives the file a random name. altool accepts the verified IPA directly
       # and performs only the binary upload, without a submission or distribution.
-      Dir.mktmpdir('aegis-beta-asc-') do |directory|
+      Dir.mktmpdir('aegis-ios-asc-') do |directory|
         key_path = File.join(directory, "AuthKey_#{key_id}.p8")
         File.open(key_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |file| file.write(key) }
         transfer = lambda do
