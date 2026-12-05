@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>代理设置</title>
+  <link rel="stylesheet" href="proxy.css">
+  <script type="module" src="proxy.js"></script>
+</head>
+<body>
+  <!-- 套餐状态与线路可用性分别展示，页面不加载同步模块。 -->
+  <main>
+    <header>
+      <img src="account_icon.png" width="36" height="36" alt="">
+      <h1 id="proxyLabel"></h1>
+      <button id="proxyRefresh" type="button"></button>
+    </header>
+    <section class="summary">
+      <h2 id="identity"></h2>
+      <p id="plan" role="status"></p>
+      <a href="account.html#signin" id="login" target="_blank" rel="noopener" hidden></a>
+    </section>
+    <section id="proxies" hidden>
+      <div class="controls">
+        <label>
+          <span id="proxyModeLabel"></span>
+          <select id="proxyMode" aria-describedby="proxyHint"></select>
+        </label>
+        <label>
+          <span id="proxyNodeLabel"></span>
+          <select id="proxyNodes" aria-describedby="proxyHint"></select>
+        </label>
+      </div>
+      <p id="proxyState" role="status"></p>
+      <p id="proxyHint"></p>
+    </section>
+  </main>
+</body>
+</html>

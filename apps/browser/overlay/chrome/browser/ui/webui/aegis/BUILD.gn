@@ -60,7 +60,7 @@ if (!is_android) {
   }
 }
 
-# 工具栏与账号页共享订阅服务，两者之间没有 UI 依赖。
+# 工具栏与代理页共享订阅服务，两者之间没有 UI 依赖。
 if (is_win && current_cpu == "x64") {
   source_set("link_subscription") {
     sources = [

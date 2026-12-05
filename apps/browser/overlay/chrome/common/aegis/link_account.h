@@ -3,6 +3,8 @@
 #define CHROME_COMMON_AEGIS_LINK_ACCOUNT_H_
 namespace aegis::link {
 inline constexpr char kDeferredStartup[] = "aegis-deferred-first-run";
+// 独立代理页面不载入同步脚本，原生消息按完整路径隔离。
+inline constexpr char kProxyPage[] = "chrome://aegis/proxy.html";
 inline constexpr char kPage[] = "chrome://aegis/account.html";
 inline constexpr char kBackgroundPage[] = "chrome://aegis/account.html#autosync";
 inline constexpr char kSigninPage[] = "chrome://aegis/account.html#signin";

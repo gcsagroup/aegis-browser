@@ -66,6 +66,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   const auto page = contents->GetLastCommittedURL().GetWithoutRef();
   if (!profile->IsRegularProfile() || profile->IsOffTheRecord() ||
       (page != GURL(aegis::link::kPage) &&
+       page != GURL(aegis::link::kProxyPage) &&
        page != GURL(aegis::link::kPortalProfilePage) &&
        page != GURL(aegis::link::kSignoutPage)) ||
       args.size() != 3 || !args[0].is_string() || !args[1].is_string() ||
@@ -76,14 +77,31 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   const auto& callback = args[0];
   const auto& action = args[1].GetString();
   const auto& input = args[2].GetDict();
+  // 两个 WebUI 只共享会话。代理页没有读取本地资料、同步密钥和发布同步的权限。
+  if (page == GURL(aegis::link::kProxyPage)) {
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
-  // 只允许原生账号页修改代理选择，门户标签和后台同步页不能代替用户作选择。
-  if (action == "proxy" && page == GURL(aegis::link::kPage) &&
-      contents->GetLastCommittedURL().ref() != "autosync") {
-    ResolveJavascriptCallback(callback, aegis::link::ProxyAction(profile, user_id_, input));
+    if (action == "proxy") {
+      ResolveJavascriptCallback(callback,
+          aegis::link::ProxyAction(profile, user_id_, input));
+      return;
+    }
+    if (!request_ && action == "session") {
+      Fetch(callback.GetString(), action, "/api/v1/auth/session", input);
+      return;
+    }
+    if (!request_ && action == "subscription" && !user_id_.empty() &&
+        Field(input, "account") == user_id_) {
+      Fetch(callback.GetString(), action, "/api/v1/me/subscription", input);
+      return;
+    }
+#endif
+    RejectJavascriptCallback(callback, base::Value("unavailable"));
     return;
   }
-#endif
+  if (action == "proxy" || action == "subscription") {
+    RejectJavascriptCallback(callback, base::Value("unavailable"));
+    return;
+  }
   if (action == "finishAutoSync") {
     ResolveJavascriptCallback(callback, base::Value(true));
     aegis::link::FinishBackgroundSync(profile, contents);
@@ -309,6 +327,24 @@ void LinkAccountHandler::Received(std::string callback,
     RejectJavascriptCallback(id, base::Value("network"));
     return;
   }
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+  if (action == "subscription") {
+    // 换号或删除 Cookie 后不再显示旧套餐。前端只接收状态、套餐名和到期时间。
+    const auto session = aegis::link::ProxyMenuState(Profile::FromWebUI(web_ui()), GURL());
+    if (user_id_.empty() || Field(session, "account") != user_id_) {
+      RejectJavascriptCallback(id, base::Value("signin"));
+      return;
+    }
+    base::DictValue summary;
+    summary.Set("state", Field(*data, "state"));
+    if (const auto* period = data->FindDict("current_period")) {
+      summary.Set("plan", Field(*period, "plan_name"));
+      summary.Set("end", Field(*period, "end_at"));
+    }
+    ResolveJavascriptCallback(id, summary);
+    return;
+  }
+#endif
   if (action == "session") {
     const auto* principal = data->FindDict("principal");
     if (!principal || Field(*principal, "kind") != "user" ||
@@ -333,7 +369,6 @@ void LinkAccountHandler::Received(std::string callback,
     base::DictValue result;
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
     aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), user_id_);
-    result.Set("subscriptions", true);
 #endif
     result.Set("id", user_id_);
     result.Set("email", Field(*principal, "email"));

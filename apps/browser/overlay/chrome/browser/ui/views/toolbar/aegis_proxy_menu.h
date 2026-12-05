@@ -18,10 +18,8 @@ void AppendProxyMenu(
     views::View* panel,
     const base::DictValue& state,
     const GURL& page,
-    bool regular,
     bool chinese,
     base::RepeatingCallback<void(std::string, std::string)> select,
-    base::RepeatingClosure website,
-    base::RepeatingClosure account);
+    base::RepeatingClosure settings);
 }  // namespace aegis::link
 #endif

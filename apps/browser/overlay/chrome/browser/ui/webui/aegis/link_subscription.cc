@@ -145,7 +145,7 @@ class Subscription final : public base::SupportsUserData::Data,
     Refresh();
   }
 
-  // 原生菜单与账号页共用公开状态和选择入口，过期账号的点击不能修改新会话。
+  // 原生菜单与代理页共用公开状态和选择入口，过期账号的点击不能修改新会话。
   base::DictValue Action(const std::string& account,
                          const base::DictValue& input) {
     if (account.empty() || account != account_ ||

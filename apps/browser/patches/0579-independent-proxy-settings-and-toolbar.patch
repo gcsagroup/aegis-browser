@@ -1,0 +1,960 @@
+From 2d27156765c88106227f8329a2224e78b0cf4d94 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Sat, 5 Dec 2026 21:08:40 +0800
+Subject: [PATCH] Separate proxy settings and the toolbar selector from sync
+ and site protection
+
+---
+ chrome/browser/resources/aegis/BUILD.gn       |   4 +
+ chrome/browser/resources/aegis/account.css    |  25 ---
+ chrome/browser/resources/aegis/account.html   |  17 --
+ chrome/browser/resources/aegis/account.js     |   3 -
+ .../browser/resources/aegis/account_proxy.js  |  41 +++--
+ chrome/browser/resources/aegis/proxy.css      |  46 +++++
+ chrome/browser/resources/aegis/proxy.html     |  39 ++++
+ chrome/browser/resources/aegis/proxy.js       |  60 +++++++
+ chrome/browser/ui/views/toolbar/BUILD.gn      |   4 +-
+ .../ui/views/toolbar/aegis_proxy_button.cc    | 168 ++++++++++++++++++
+ .../ui/views/toolbar/aegis_proxy_button.h     |  15 ++
+ .../ui/views/toolbar/aegis_proxy_menu.cc      |  24 +--
+ .../ui/views/toolbar/aegis_proxy_menu.h       |   4 +-
+ .../ui/views/toolbar/aegis_toolbar_button.cc  |  73 +-------
+ .../browser/ui/views/toolbar/toolbar_view.cc  |   7 +
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   2 +-
+ .../ui/webui/aegis/link_account_handler.cc    |  47 ++++-
+ .../ui/webui/aegis/link_subscription.cc       |   2 +-
+ .../ui/webui/aegis/link_subscription.h        |   2 +-
+ chrome/common/aegis/link_account.h            |   2 +
+ 20 files changed, 426 insertions(+), 159 deletions(-)
+ create mode 100644 chrome/browser/resources/aegis/proxy.css
+ create mode 100644 chrome/browser/resources/aegis/proxy.html
+ create mode 100644 chrome/browser/resources/aegis/proxy.js
+ create mode 100644 chrome/browser/ui/views/toolbar/aegis_proxy_button.cc
+ create mode 100644 chrome/browser/ui/views/toolbar/aegis_proxy_button.h
+
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index 8c24645..e9a33fb 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -15,6 +15,10 @@ generate_grd("enhancement_resources") {
+     "account_crypto.js",
+     "account_bookmarks.js",
+     "account_catalog.js",
++    # 代理是独立 WebUI，不随账号同步页或后台同步任务载入。
++    "proxy.html",
++    "proxy.js",
++    "proxy.css",
+     "account_proxy.js",
+     "account_base.js",
+     "account_merge.js",
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index ca94964..cdfe7f7 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -32,31 +32,6 @@ main {
+   width: min(820px, 100%);
+   text-align: center;
+ }
+-/* 与账号卡片共用主题色，模式和节点分别标注，窄窗中逐项换行。 */
+-#proxies {
+-  margin: 18px auto;
+-  padding: 20px;
+-  text-align: start;
+-  background: var(--paper);
+-  border: 1px solid var(--line);
+-  border-radius: 18px;
+-}
+-#proxyLabel { font-weight: 650; }
+-#proxies p { margin-top: 6px; font-size: 0.9rem; overflow-wrap: anywhere; }
+-#proxyState:empty { display: none; }
+-#proxies div { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin-top: 12px; }
+-#proxies label { display: grid; gap: 6px; flex: 1 1 160px; min-width: 0; }
+-#proxies select {
+-  width: 100%;
+-  min-width: 0;
+-  font: inherit;
+-  color: inherit;
+-  background: var(--paper);
+-  padding: 8px 12px;
+-  border: 1px solid var(--line);
+-  border-radius: 10px;
+-}
+-#proxies button { min-width: 118px; }
+ .brand {
+   object-fit: contain;
+   vertical-align: middle;
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index 2b14125..e9365af 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -99,23 +99,6 @@
+         </div>
+         <p id="later" data-copy="later" hidden></p>
+       </section>
+-      <!-- 代理操作独立于同步表单，切换节点不会触发资料同步。 -->
+-      <section id="proxies" hidden>
+-        <strong id="proxyLabel"></strong>
+-        <p id="proxyHint"></p>
+-        <div>
+-          <label>
+-            <span id="proxyModeLabel"></span>
+-            <select id="proxyMode" aria-describedby="proxyHint"></select>
+-          </label>
+-          <label>
+-            <span id="proxyNodeLabel"></span>
+-            <select id="proxyNodes" aria-describedby="proxyHint"></select>
+-          </label>
+-          <button id="proxyRefresh" type="button"></button>
+-        </div>
+-        <p id="proxyState" role="status"></p>
+-      </section>
+       <form id="sync" hidden>
+         <fieldset aria-describedby="syncHint">
+           <legend data-copy="choose"></legend>
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 0255280..dfea10a 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -1,6 +1,5 @@
+ // WebUI 只调用本机编译的账号消息；门户地址、Cookie 和 CSRF 均由浏览器进程处理。
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+-import { proxyPanel } from "./account_proxy.js";
+ import { importAccountKey } from "./account_crypto.js";
+ import { synchronize } from "./account_sync.js";
+ import {
+@@ -192,9 +191,7 @@ if (welcomeWindow) {
+   el("retry").textContent = tr("reconnect");
+ }
+ // 后台同步和首启欢迎窗不管理网站开关。
+-const showProxy = proxyPanel(call, zh);
+ function show(account) {
+-  showProxy(!background && !welcomeWindow && !menuView() ? account : null);
+   const changed = account?.epoch !== user?.epoch;
+   user = account;
+   const signout = !!user && menuView() === "signout";
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index a20cc58..735e8cc 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -1,5 +1,5 @@
+-// 内置账号页只交换模式、节点 ID 和公开状态，凭证与分流由普通 Profile 独占。
+-export function proxyPanel(call, zh) {
++// 独立代理页只交换模式、节点 ID 和公开状态，凭证与分流由普通 Profile 独占。
++export function proxyPanel(call, zh, invalidated) {
+   const el = (id) => document.getElementById(id);
+   const panel = el("proxies");
+   const modes = el("proxyMode");
+@@ -10,10 +10,10 @@ export function proxyPanel(call, zh) {
+   const auto = new Option(t("自动 · 按规则分流", "Auto · By rule"), "auto");
+   const global = new Option(t("全局代理", "Global proxy"), "global");
+   modes.replaceChildren(new Option(direct, "direct"), auto, global);
+-  el("proxyLabel").textContent = t("浏览器代理", "Browser proxy");
++  el("proxyLabel").textContent = t("代理设置", "Proxy settings");
+   el("proxyModeLabel").textContent = t("代理模式", "Proxy mode");
+   el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
+-  el("proxyRefresh").textContent = t("刷新节点", "Refresh nodes");
++  el("proxyRefresh").textContent = t("刷新", "Refresh");
+   el("proxyHint").textContent = t(
+     "切换节点不改变模式。自动模式仅代理命中内置规则的请求。全局代理仍对账号服务和本地地址直连。",
+     "Changing nodes keeps the mode. Auto proxies matching requests only. Global still connects directly to account services and local addresses."
+@@ -41,7 +41,7 @@ export function proxyPanel(call, zh) {
+     if (state.status === "error") return t("节点连接失败，请刷新或切换节点。", "Connection failed. Refresh or switch nodes.");
+     if (state.status === "connecting") return t("正在切换连接…", "Switching connection…");
+     if (state.loading && !nodes.length) return t("正在读取订阅…", "Loading subscription…");
+-    if (!nodes.length) return t("当前无可用订阅节点，使用直连。", "No active nodes. Using direct connection.");
++    if (!nodes.length) return t("暂无可用节点，当前直连。", "No active nodes. Using direct connection.");
+     if (mode === "direct") return t("直连 · 预选节点暂不使用", "Direct · Selected node is inactive");
+     const label = mode === "auto"
+       ? t("规则节点 · ", "Rule node · ")
+@@ -57,14 +57,18 @@ export function proxyPanel(call, zh) {
+     try {
+       const state = await call("proxy", { account, ...change });
+       if (seq !== sequence) return;
+-      if (state.account !== account || !state.nodes) throw Error();
++      if (state.account !== account) {
++        invalidated();
++        return;
++      }
++      if (!state.nodes) throw Error();
+       const text = paint(state);
+       if (status.textContent !== text) status.textContent = text;
+       timer = setTimeout(update, state.loading || state.status === "connecting" ? 350 : 2000);
+     } catch {
+       if (seq !== sequence) return;
+       reset();
+-      status.textContent = t("无法读取代理状态，请刷新账号页。", "Cannot read proxy status. Reload the account page.");
++      status.textContent = t("无法读取代理状态，请刷新页面。", "Cannot read proxy status. Reload this page.");
+     }
+   }
+ 
+@@ -79,12 +83,27 @@ export function proxyPanel(call, zh) {
+   document.addEventListener("visibilitychange", () => update());
+   modes.onchange = () => update({ mode: modes.value });
+   choices.onchange = () => update({ node: choices.value });
+-  el("proxyRefresh").onclick = () => update({ refresh: true });
+-  return (user) => {
+-    const id = user?.subscriptions ? user.id : undefined;
++  return (user, refresh = false) => {
++    const id = user?.id;
+     if (id !== account) reset();
+     account = id;
+     panel.hidden = !id;
+-    void update();
++    void update(refresh ? { refresh: true } : {});
+   };
+ }
++
++// 节点列表为空不等于套餐失效，套餐名和到期时间以门户返回的当前周期为准。
++export function planText(summary, zh) {
++  if (summary.plan) {
++    const end = new Date(summary.end);
++    const date = Number.isFinite(end.getTime())
++      ? end.toLocaleString(zh ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" })
++      : "";
++    const active = zh ? "订阅有效" : "Active";
++    return [summary.plan, active, date && (zh ? date + " 到期" : "Expires " + date)]
++      .filter(Boolean).join(" · ");
++  }
++  if (summary.state === "expired") return zh ? "订阅已到期" : "Subscription expired";
++  if (summary.state === "no_period") return zh ? "暂无有效订阅" : "No active subscription";
++  return zh ? "订阅尚未生效" : "Subscription pending";
++}
+diff --git a/chrome/browser/resources/aegis/proxy.css b/chrome/browser/resources/aegis/proxy.css
+new file mode 100644
+index 0000000..8e720ff
+--- /dev/null
++++ b/chrome/browser/resources/aegis/proxy.css
+@@ -0,0 +1,46 @@
++/* 独立代理页跟随系统明暗主题，窄窗将两个选择框按顺序换行。 */
++:root {
++  color-scheme: light dark;
++  font: 15px/1.55 system-ui, sans-serif;
++  color: light-dark(#1d2838, #ebf2fc);
++  background: light-dark(#f4f7fc, #17191e);
++  --paper: light-dark(white, #24272e);
++  --line: light-dark(#d9e1ef, #414957);
++  --muted: light-dark(#516078, #b5c2d6);
++  --accent: light-dark(#135ad9, #aacaff);
++}
++* { box-sizing: border-box; }
++[hidden] { display: none !important; }
++body { margin: 0; padding: clamp(24px, 10vh, 100px) 16px 32px; }
++main {
++  max-width: 600px;
++  margin: auto;
++  background: var(--paper);
++  border: 1px solid var(--line);
++  border-radius: 20px;
++  box-shadow: 0 12px 36px #223c6710;
++  overflow-wrap: anywhere;
++}
++header, section { padding: 22px clamp(18px, 5vw, 32px); }
++header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
++h1, h2, p { margin: 0; }
++h1 { font-size: 20px; }
++h2, label { font-size: 15px; font-weight: 600; }
++section { border-top: 1px solid var(--line); }
++#plan, #proxyHint { color: var(--muted); margin-top: 6px; font-size: 14px; }
++#login, button { color: var(--accent); }
++.controls { display: flex; flex-wrap: wrap; gap: 16px; }
++label { display: grid; gap: 8px; flex: 1 1 190px; min-width: 0; }
++button, select {
++  font: inherit;
++  font-weight: 400;
++  border: 1px solid var(--line);
++  background: var(--paper);
++  border-radius: 10px;
++  padding: 9px 12px;
++}
++button { margin-inline-start: auto; cursor: pointer; padding-inline: 16px; }
++button:hover { border-color: var(--accent); }
++select { width: 100%; min-width: 0; color: inherit; }
++select:disabled { opacity: 1; color: var(--muted); }
++#proxyState { margin-top: 20px; font-weight: 600; }
+diff --git a/chrome/browser/resources/aegis/proxy.html b/chrome/browser/resources/aegis/proxy.html
+new file mode 100644
+index 0000000..7f85a8e
+--- /dev/null
++++ b/chrome/browser/resources/aegis/proxy.html
+@@ -0,0 +1,39 @@
++<!doctype html>
++<html lang="zh-CN">
++<head>
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1">
++  <title>代理设置</title>
++  <link rel="stylesheet" href="proxy.css">
++  <script type="module" src="proxy.js"></script>
++</head>
++<body>
++  <!-- 套餐状态与线路可用性分别展示，页面不加载同步模块。 -->
++  <main>
++    <header>
++      <img src="account_icon.png" width="36" height="36" alt="">
++      <h1 id="proxyLabel"></h1>
++      <button id="proxyRefresh" type="button"></button>
++    </header>
++    <section class="summary">
++      <h2 id="identity"></h2>
++      <p id="plan" role="status"></p>
++      <a href="account.html#signin" id="login" target="_blank" rel="noopener" hidden></a>
++    </section>
++    <section id="proxies" hidden>
++      <div class="controls">
++        <label>
++          <span id="proxyModeLabel"></span>
++          <select id="proxyMode" aria-describedby="proxyHint"></select>
++        </label>
++        <label>
++          <span id="proxyNodeLabel"></span>
++          <select id="proxyNodes" aria-describedby="proxyHint"></select>
++        </label>
++      </div>
++      <p id="proxyState" role="status"></p>
++      <p id="proxyHint"></p>
++    </section>
++  </main>
++</body>
++</html>
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+new file mode 100644
+index 0000000..8d3081b
+--- /dev/null
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -0,0 +1,60 @@
++// 独立代理页只读取会话和套餐，选择操作由原生订阅服务复核。没有同步权限。
++import { sendWithPromise } from "chrome://resources/js/cr.js";
++import { proxyPanel, planText } from "./account_proxy.js";
++
++const zh = navigator.language.startsWith("zh");
++const el = (id) => document.getElementById(id);
++const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
++const identity = el("identity");
++const plan = el("plan");
++const login = el("login");
++const show = proxyPanel(call, zh, () => {
++  clear();
++  plan.textContent = zh ? "登录状态已改变，请刷新。" : "Session changed. Refresh to continue.";
++});
++document.documentElement.lang = zh ? "zh-CN" : "en";
++document.title = el("proxyLabel").textContent;
++login.textContent = zh ? "登录账号" : "Sign in";
++
++let account;
++let pending = false;
++let timer;
++
++function clear() {
++  account = undefined;
++  identity.textContent = "";
++  plan.textContent = "";
++  show(null);
++}
++
++// 绑定套餐读取开始时的会话。切回页面重新核验，不依赖同步任务是否开启。
++async function refresh(force) {
++  if (pending || document.hidden) return;
++  clearTimeout(timer);
++  pending = true;
++  try {
++    const user = await call("session");
++    if (user.id !== account) clear();
++    account = user.id;
++    identity.textContent = user.email;
++    login.hidden = true;
++    show(user, force);
++    const summary = await call("subscription", { account });
++    if (user.id === account) plan.textContent = planText(summary, zh);
++  } catch (error) {
++    if (error === "signin") {
++      clear();
++      identity.textContent = zh ? "未登录 · 直连" : "Signed out · Direct";
++      login.hidden = false;
++    } else {
++      plan.textContent = zh ? "暂时无法读取套餐，请刷新。" : "Cannot read subscription. Try refreshing.";
++    }
++  } finally {
++    pending = false;
++    timer = setTimeout(() => refresh(false), 60000);
++  }
++}
++
++el("proxyRefresh").onclick = () => refresh(true);
++document.addEventListener("visibilitychange", () => refresh(false));
++void refresh(false);
+diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
+index 2270cf2..8fa3d75 100644
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -387,9 +387,11 @@ source_set("impl") {
+     "//ui/views/controls/webview",
+   ]
+ 
+-  # 与账号页共享普通窗口的代理模式及授权列表。
++  # 与代理页共享普通窗口的代理模式及授权列表。
+   if (is_win && current_cpu == "x64") {
+     sources += [
++      "aegis_proxy_button.cc",
++      "aegis_proxy_button.h",
+       "aegis_proxy_menu.cc",
+       "aegis_proxy_menu.h",
+     ]
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_button.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_button.cc
+new file mode 100644
+index 0000000..2e762e4
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_button.cc
+@@ -0,0 +1,168 @@
++// 浏览器代理入口只操作所属 Profile。当前网址仅用来显示分流结果。
++#include "chrome/browser/ui/views/toolbar/aegis_proxy_button.h"
++
++#include "base/functional/bind.h"
++#include "base/timer/timer.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/views/location_bar/location_bar_bubble_delegate_view.h"
++#include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
++#include "chrome/browser/ui/views/toolbar/toolbar_button.h"
++#include "chrome/browser/ui/webui/aegis/link_subscription.h"
++#include "chrome/common/aegis/link_account.h"
++#include "components/vector_icons/vector_icons.h"
++#include "content/public/browser/page_navigator.h"
++#include "content/public/browser/web_contents.h"
++#include "ui/accessibility/ax_enums.mojom.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/controls/scroll_view.h"
++#include "ui/views/layout/box_layout.h"
++#include "ui/views/view_tracker.h"
++#include "ui/views/widget/widget.h"
++
++namespace aegis::link {
++namespace {
++bool Chinese() {
++  return g_browser_process->GetApplicationLocale().starts_with("zh");
++}
++std::u16string Title() {
++  return Chinese() ? u"浏览器代理" : u"Browser proxy";
++}
++
++// 弹窗跟随当前标签，切换标签或导航后关闭。失效的行也无法更改另一账号的选择。
++class ProxyBubble : public LocationBarBubbleDelegateView {
++  METADATA_HEADER(ProxyBubble, LocationBarBubbleDelegateView)
++ public:
++  ProxyBubble(ToolbarButton* anchor,
++              BrowserWindowInterface* browser,
++              content::WebContents* tab)
++      : LocationBarBubbleDelegateView(views::BubbleAnchor(anchor), tab, true),
++        browser_(browser),
++        tab_(tab->GetWeakPtr()),
++        url_(tab->GetLastCommittedURL()) {
++    SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
++    SetShowCloseButton(true);
++    SetTitle(Title());
++    SetAccessibleTitle(Title());
++    set_fixed_width(320);
++    set_margins(gfx::Insets::VH(16, 18));
++  }
++
++ private:
++  void Init() override {
++    SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kVertical));
++    auto scroll = std::make_unique<views::ScrollView>();
++    scroll->SetHorizontalScrollBarMode(
++        views::ScrollView::ScrollBarMode::kDisabled);
++    scroll->ClipHeightTo(80, 550);
++    rows_ = scroll->SetContents(std::make_unique<views::View>());
++    rows_->SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 10));
++    AddChildView(std::move(scroll));
++    Refresh();
++    timer_.Start(FROM_HERE, base::Milliseconds(350), this,
++                 &ProxyBubble::Refresh);
++  }
++
++  bool Valid() const {
++    return tab_ &&
++           browser_->GetTabStripModel()->GetActiveWebContents() == tab_.get() &&
++           url_ == tab_->GetLastCommittedURL();
++  }
++
++  void Refresh() {
++    if (!Valid()) {
++      GetWidget()->Close();
++      return;
++    }
++    auto* profile = browser_->GetProfile();
++    auto state = ProxyMenuState(profile, url_);
++    if (state_ == state)
++      return;
++    state_ = std::move(state);
++    rows_->RemoveAllChildViews();
++    AppendProxyMenu(
++        rows_, state_, url_, Chinese(),
++        base::BindRepeating(&ProxyBubble::Select, weak_.GetWeakPtr()),
++        base::BindRepeating(&ProxyBubble::OpenSettings, weak_.GetWeakPtr()));
++    if (GetWidget())
++      SizeToContents();
++  }
++
++  // 不重放可能带有 POST 的页面，也不在点击回调中销毁按钮。
++  void Select(std::string owner, std::string choice) {
++    if (Valid())
++      SelectProxy(browser_->GetProfile(), owner, choice);
++  }
++  void OpenSettings() {
++    if (!Valid())
++      return;
++    tab_->OpenURL(
++        content::OpenURLParams(GURL(kProxyPage), content::Referrer(),
++                               WindowOpenDisposition::kNewForegroundTab,
++                               ui::PAGE_TRANSITION_LINK, false),
++        {});
++    if (GetWidget())
++      GetWidget()->Close();
++  }
++
++  raw_ptr<BrowserWindowInterface> browser_;
++  base::WeakPtr<content::WebContents> tab_;
++  GURL url_;
++  base::DictValue state_;
++  raw_ptr<views::View> rows_ = nullptr;
++  base::RepeatingTimer timer_;
++  base::WeakPtrFactory<ProxyBubble> weak_{this};
++};
++BEGIN_METADATA(ProxyBubble)
++END_METADATA
++
++class ProxyButton : public ToolbarButton {
++  METADATA_HEADER(ProxyButton, ToolbarButton)
++ public:
++  explicit ProxyButton(BrowserWindowInterface* browser)
++      : ToolbarButton(
++            base::BindRepeating(&ProxyButton::Open, base::Unretained(this))),
++        browser_(browser) {
++    SetVectorIcon(vector_icons::kGlobeIcon);
++    SetTooltipText(Title());
++    GetViewAccessibility().SetName(Title());
++    GetViewAccessibility().SetHasPopup(ax::mojom::HasPopup::kDialog);
++    SetVisible(browser->GetProfile()->IsRegularProfile());
++  }
++  ~ProxyButton() override {
++    if (popup_.view() && popup_.view()->GetWidget())
++      popup_.view()->GetWidget()->Close();
++  }
++
++ private:
++  void Open() {
++    if (popup_.view() && popup_.view()->GetWidget()) {
++      popup_.view()->GetWidget()->Close();
++      return;
++    }
++    auto* tab = browser_->GetTabStripModel()->GetActiveWebContents();
++    if (!tab || !browser_->GetProfile()->IsRegularProfile())
++      return;
++    auto bubble = std::make_unique<ProxyBubble>(this, browser_, tab);
++    auto* view = bubble.get();
++    popup_.SetView(view);
++    views::BubbleDialogDelegateView::CreateBubble(std::move(bubble));
++    view->ShowForReason(LocationBarBubbleDelegateView::USER_GESTURE);
++  }
++  raw_ptr<BrowserWindowInterface> browser_;
++  views::ViewTracker popup_;
++};
++BEGIN_METADATA(ProxyButton)
++END_METADATA
++}  // namespace
++
++std::unique_ptr<ToolbarButton> CreateProxyButton(
++    BrowserWindowInterface* browser) {
++  return std::make_unique<ProxyButton>(browser);
++}
++}  // namespace aegis::link
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_button.h b/chrome/browser/ui/views/toolbar/aegis_proxy_button.h
+new file mode 100644
+index 0000000..68fcaa8
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_button.h
+@@ -0,0 +1,15 @@
++// Windows x64 浏览器代理入口，与逐站保护的盾牌并列。
++#ifndef CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_PROXY_BUTTON_H_
++#define CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_PROXY_BUTTON_H_
++
++#include <memory>
++
++class BrowserWindowInterface;
++class ToolbarButton;
++
++namespace aegis::link {
++// 按钮归所属窗口工具栏持有，关闭窗口时同步撤销弹窗。
++std::unique_ptr<ToolbarButton> CreateProxyButton(
++    BrowserWindowInterface* browser);
++}  // namespace aegis::link
++#endif
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 5e07ff8..8293dcc 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -1,4 +1,4 @@
+-// 订阅选择和当前网站详情分层显示。节点名称是外部文本，单行截断并保留提示。
++// 此菜单只展示代理模式、节点和设置入口。节点名称是外部文本，单行截断并保留提示。
+ #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
+ 
+ #include <memory>
+@@ -49,11 +49,9 @@ void AppendProxyMenu(
+     views::View* panel,
+     const base::DictValue& state,
+     const GURL& page,
+-    bool regular,
+     bool chinese,
+     base::RepeatingCallback<void(std::string, std::string)> select,
+-    base::RepeatingClosure website,
+-    base::RepeatingClosure account) {
++    base::RepeatingClosure settings) {
+   const auto owner = Read(state, "account");
+   const auto mode = Read(state, "mode");
+   const auto node = Read(state, "node");
+@@ -100,10 +98,7 @@ void AppendProxyMenu(
+     }
+   }
+   std::u16string hint;
+-  if (!regular)
+-    hint = chinese ? u"私密窗口不使用账号节点"
+-                   : u"Private windows do not use account nodes";
+-  else if (owner.empty())
++  if (owner.empty())
+     hint = chinese ? u"登录后可使用订阅节点"
+                    : u"Sign in to use subscription nodes";
+   else if (state.FindBool("failed").value_or(false))
+@@ -117,7 +112,7 @@ void AppendProxyMenu(
+   else if (!available)
+     hint = state.FindBool("loading").value_or(false)
+                ? (chinese ? u"正在读取订阅…" : u"Loading nodes…")
+-               : (chinese ? u"当前无可用订阅节点"
++               : (chinese ? u"暂无可用节点，可在代理设置中查看套餐"
+                           : u"No active subscription nodes");
+   else if (page.SchemeIsHTTPOrHTTPS())
+     // 先显示路由，长域名截断时也能看出是直连还是走哪个节点。
+@@ -129,15 +124,8 @@ void AppendProxyMenu(
+     label->SetTooltipText(hint);
+   }
+   panel->AddChildView(std::make_unique<views::Separator>());
+-  Row(panel, vector_icons::kShieldIcon,
+-      chinese ? u"隐私保护与网站设置" : u"Protection and site settings",
+-      website);
+-  if (regular) {
+-    Row(panel, vector_icons::kSettingsIcon,
+-        owner.empty() ? (chinese ? u"登录账号" : u"Sign in")
+-                      : (chinese ? u"账号与订阅" : u"Account and subscription"),
+-        account);
+-  }
++  Row(panel, vector_icons::kSettingsIcon,
++      chinese ? u"代理设置" : u"Proxy settings", settings);
+ }
+ 
+ }  // namespace aegis::link
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+index 567ab77..f7f4a09 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+@@ -18,10 +18,8 @@ void AppendProxyMenu(
+     views::View* panel,
+     const base::DictValue& state,
+     const GURL& page,
+-    bool regular,
+     bool chinese,
+     base::RepeatingCallback<void(std::string, std::string)> select,
+-    base::RepeatingClosure website,
+-    base::RepeatingClosure account);
++    base::RepeatingClosure settings);
+ }  // namespace aegis::link
+ #endif
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 848c2a3..b6823fa 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -16,11 +16,6 @@
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "build/build_config.h"
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-#include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
+-#include "chrome/browser/ui/webui/aegis/link_subscription.h"
+-#include "chrome/common/aegis/link_account.h"
+-#endif
+ #include "chrome/browser/aegis/access/access_site_dev_allow_block_panel.h"
+ #include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+@@ -220,6 +215,7 @@ std::unique_ptr<views::View> CreatePanel() {
+   return panel;
+ }
+ 
++// Windows x64 的盾牌只管理保护与增强，全局线路由独立工具栏按钮管理。
+ // 面板始终绑定打开时的文档；切换标签或导航后关闭，避免操作落到别的网页。
+ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   METADATA_HEADER(AegisPageBubble, LocationBarBubbleDelegateView)
+@@ -234,11 +230,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
+     SetShowCloseButton(true);
+     set_margins(gfx::Insets::VH(16, 18));
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-    const auto title = Copy(u"代理与网站", u"Proxy and site", u"代理與網站");
+-#else
+     const auto title = Copy(u"当前网站", u"Current website", u"目前網站");
+-#endif
+     SetTitle(title);
+     SetAccessibleTitle(title);
+     set_fixed_width(kBubbleWidth);
+@@ -292,14 +284,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+       if (GetWidget()) GetWidget()->Close();
+       return;
+     }
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-    if (!expanded_.contains("website")) {
+-      if (proxy_state_ !=
+-          aegis::link::ProxyMenuState(browser_->GetProfile(), address_))
+-        Build();
+-      return;
+-    }
+-#endif
+     auto* store = aegis::EnhancementStore::Get(browser_->GetProfile());
+     const auto snapshot = Helper() ? Helper()->Snapshot() : base::DictValue();
+     const int revision = store->state().FindInt("revision").value_or(0);
+@@ -872,32 +856,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                   u"Host intent preview. Use the site proxy switch to change routing.",
+                   u"此處僅預覽主機意圖；請用網站代理開關改變請求路由。"));
+   }
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-  base::DictValue proxy_state_;
+-
+-  // 不重放正在浏览的页面（可能是 POST）。切换只改变后续请求的路由。
+-  void SelectRoute(std::string account, std::string choice) {
+-    if (!Valid())
+-      return;
+-    aegis::link::SelectProxy(browser_->GetProfile(), account, choice);
+-    RefreshSoon();
+-  }
+-
+-  void OpenProxyAccount() {
+-    if (!Valid())
+-      return;
+-    const auto* account = proxy_state_.FindString("account");
+-    source_->OpenURL(
+-        content::OpenURLParams(
+-            GURL(account && !account->empty() ? aegis::link::kPage
+-                                              : aegis::link::kSigninPage),
+-            content::Referrer(), WindowOpenDisposition::kNewForegroundTab,
+-            ui::PAGE_TRANSITION_LINK, false),
+-        {});
+-    if (GetWidget())
+-      GetWidget()->Close();
+-  }
+-#endif
+ 
+   void Build() {
+     if (!Valid()) return;
+@@ -915,31 +873,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     quota_freshness_ = nullptr;
+ #endif
+     panel_->RemoveAllChildViews();
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-    // 首层只放全局代理，保留原有保护与脚本操作在当前网站详情中。
+-    auto website = base::BindRepeating(&AegisPageBubble::Expand,
+-                                       weak_.GetWeakPtr(), "website");
+-    if (!expanded_.contains("website")) {
+-      set_fixed_width(320);
+-      auto* profile = browser_->GetProfile();
+-      proxy_state_ = aegis::link::ProxyMenuState(profile, address_);
+-      aegis::link::AppendProxyMenu(
+-          panel_, proxy_state_, address_, profile->IsRegularProfile(),
+-          UseChinese(),
+-          base::BindRepeating(&AegisPageBubble::SelectRoute,
+-                              weak_.GetWeakPtr()),
+-          website,
+-          base::BindRepeating(&AegisPageBubble::OpenProxyAccount,
+-                              weak_.GetWeakPtr()));
+-      if (GetWidget())
+-        SizeToContents();
+-      return;
+-    }
+-    set_fixed_width(kBubbleWidth);
+-    Button(panel_,
+-           Copy(u"返回代理菜单", u"Back to proxy menu", u"返回代理選單"),
+-           website);
+-#endif
+     if (!address_.SchemeIsHTTPOrHTTPS()) {
+       AddLabel(panel_, Copy(u"浏览器内部页面", u"Browser internal page", u"瀏覽器內部頁面"), views::style::CONTEXT_DIALOG_TITLE);
+ #if !BUILDFLAG(IS_WIN) || !defined(ARCH_CPU_X86_64)
+@@ -1229,10 +1162,6 @@ void AegisToolbarButton::Refresh() {
+                  u"Aegis：本站有防護歷史，未計入本頁")
+           : Copy(u"Aegis：防护正常", u"Aegis: protection active",
+                  u"Aegis：防護正常");
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-  status =
+-      Copy(u"代理与网站 · ", u"Proxy and site · ", u"代理與網站 · ") + status;
+-#endif
+   SetTooltipText(status);
+   GetViewAccessibility().SetName(status);
+   PreferredSizeChanged();
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+index c1468d8..2108a16 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -97,6 +97,9 @@
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip_controller.h"
+ #include "chrome/browser/ui/views/toolbar/aegis_toolbar_button.h"
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++#include "chrome/browser/ui/views/toolbar/aegis_proxy_button.h"
++#endif
+ #include "chrome/browser/ui/views/toolbar/app_menu.h"
+ #include "chrome/browser/ui/views/toolbar/app_menu_control.h"
+ #include "chrome/browser/ui/views/toolbar/avatar_toolbar_button_interface.h"
+@@ -487,6 +490,10 @@ void ToolbarView::Init() {
+   }
+ 
+   aegis_button_ = AddChildView(std::make_unique<AegisToolbarButton>(browser_));
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  // 订阅代理是整个窗口资料的设置，不占用当前网站的保护入口。
++  AddChildView(aegis::link::CreateProxyButton(browser_));
++#endif
+ 
+   bool is_glic_left_of_profile =
+       features::kGlicToolbarButtonLocationParam.Get() ==
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 0b6d158..fa74071 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -60,7 +60,7 @@ if (!is_android) {
+   }
+ }
+ 
+-# 工具栏与账号页共享订阅服务，两者之间没有 UI 依赖。
++# 工具栏与代理页共享订阅服务，两者之间没有 UI 依赖。
+ if (is_win && current_cpu == "x64") {
+   source_set("link_subscription") {
+     sources = [
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 1b9161f..ce55326 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -66,6 +66,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+   const auto page = contents->GetLastCommittedURL().GetWithoutRef();
+   if (!profile->IsRegularProfile() || profile->IsOffTheRecord() ||
+       (page != GURL(aegis::link::kPage) &&
++       page != GURL(aegis::link::kProxyPage) &&
+        page != GURL(aegis::link::kPortalProfilePage) &&
+        page != GURL(aegis::link::kSignoutPage)) ||
+       args.size() != 3 || !args[0].is_string() || !args[1].is_string() ||
+@@ -76,14 +77,31 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+   const auto& callback = args[0];
+   const auto& action = args[1].GetString();
+   const auto& input = args[2].GetDict();
++  // 两个 WebUI 只共享会话。代理页没有读取本地资料、同步密钥和发布同步的权限。
++  if (page == GURL(aegis::link::kProxyPage)) {
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-  // 只允许原生账号页修改代理选择，门户标签和后台同步页不能代替用户作选择。
+-  if (action == "proxy" && page == GURL(aegis::link::kPage) &&
+-      contents->GetLastCommittedURL().ref() != "autosync") {
+-    ResolveJavascriptCallback(callback, aegis::link::ProxyAction(profile, user_id_, input));
++    if (action == "proxy") {
++      ResolveJavascriptCallback(callback,
++          aegis::link::ProxyAction(profile, user_id_, input));
++      return;
++    }
++    if (!request_ && action == "session") {
++      Fetch(callback.GetString(), action, "/api/v1/auth/session", input);
++      return;
++    }
++    if (!request_ && action == "subscription" && !user_id_.empty() &&
++        Field(input, "account") == user_id_) {
++      Fetch(callback.GetString(), action, "/api/v1/me/subscription", input);
++      return;
++    }
++#endif
++    RejectJavascriptCallback(callback, base::Value("unavailable"));
++    return;
++  }
++  if (action == "proxy" || action == "subscription") {
++    RejectJavascriptCallback(callback, base::Value("unavailable"));
+     return;
+   }
+-#endif
+   if (action == "finishAutoSync") {
+     ResolveJavascriptCallback(callback, base::Value(true));
+     aegis::link::FinishBackgroundSync(profile, contents);
+@@ -309,6 +327,24 @@ void LinkAccountHandler::Received(std::string callback,
+     RejectJavascriptCallback(id, base::Value("network"));
+     return;
+   }
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  if (action == "subscription") {
++    // 换号或删除 Cookie 后不再显示旧套餐。前端只接收状态、套餐名和到期时间。
++    const auto session = aegis::link::ProxyMenuState(Profile::FromWebUI(web_ui()), GURL());
++    if (user_id_.empty() || Field(session, "account") != user_id_) {
++      RejectJavascriptCallback(id, base::Value("signin"));
++      return;
++    }
++    base::DictValue summary;
++    summary.Set("state", Field(*data, "state"));
++    if (const auto* period = data->FindDict("current_period")) {
++      summary.Set("plan", Field(*period, "plan_name"));
++      summary.Set("end", Field(*period, "end_at"));
++    }
++    ResolveJavascriptCallback(id, summary);
++    return;
++  }
++#endif
+   if (action == "session") {
+     const auto* principal = data->FindDict("principal");
+     if (!principal || Field(*principal, "kind") != "user" ||
+@@ -333,7 +369,6 @@ void LinkAccountHandler::Received(std::string callback,
+     base::DictValue result;
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+     aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), user_id_);
+-    result.Set("subscriptions", true);
+ #endif
+     result.Set("id", user_id_);
+     result.Set("email", Field(*principal, "email"));
+diff --git a/chrome/browser/ui/webui/aegis/link_subscription.cc b/chrome/browser/ui/webui/aegis/link_subscription.cc
+index 885efe5..9329d81 100644
+--- a/chrome/browser/ui/webui/aegis/link_subscription.cc
++++ b/chrome/browser/ui/webui/aegis/link_subscription.cc
+@@ -145,7 +145,7 @@ class Subscription final : public base::SupportsUserData::Data,
+     Refresh();
+   }
+ 
+-  // 原生菜单与账号页共用公开状态和选择入口，过期账号的点击不能修改新会话。
++  // 原生菜单与代理页共用公开状态和选择入口，过期账号的点击不能修改新会话。
+   base::DictValue Action(const std::string& account,
+                          const base::DictValue& input) {
+     if (account.empty() || account != account_ ||
+diff --git a/chrome/browser/ui/webui/aegis/link_subscription.h b/chrome/browser/ui/webui/aegis/link_subscription.h
+index 2dd7425..c9264da 100644
+--- a/chrome/browser/ui/webui/aegis/link_subscription.h
++++ b/chrome/browser/ui/webui/aegis/link_subscription.h
+@@ -15,7 +15,7 @@ base::DictValue ProxyMenuState(Profile* profile, const GURL& url);
+ void SelectProxy(Profile* profile,
+                  const std::string& account,
+                  const std::string& choice);
+-// 内置账号页只可读取公开状态、刷新列表或独立选择模式和已授权节点。
++// 内置代理页只可读取公开状态、刷新列表或独立选择模式和已授权节点。
+ base::DictValue ProxyAction(Profile* profile,
+                             const std::string& account,
+                             const base::DictValue& input);
+diff --git a/chrome/common/aegis/link_account.h b/chrome/common/aegis/link_account.h
+index 48b9db6..43f1de1 100644
+--- a/chrome/common/aegis/link_account.h
++++ b/chrome/common/aegis/link_account.h
+@@ -3,6 +3,8 @@
+ #define CHROME_COMMON_AEGIS_LINK_ACCOUNT_H_
+ namespace aegis::link {
+ inline constexpr char kDeferredStartup[] = "aegis-deferred-first-run";
++// 独立代理页面不载入同步脚本，原生消息按完整路径隔离。
++inline constexpr char kProxyPage[] = "chrome://aegis/proxy.html";
+ inline constexpr char kPage[] = "chrome://aegis/account.html";
+ inline constexpr char kBackgroundPage[] = "chrome://aegis/account.html#autosync";
+ inline constexpr char kSigninPage[] = "chrome://aegis/account.html#signin";

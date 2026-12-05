@@ -1,0 +1,46 @@
+/* 独立代理页跟随系统明暗主题，窄窗将两个选择框按顺序换行。 */
+:root {
+  color-scheme: light dark;
+  font: 15px/1.55 system-ui, sans-serif;
+  color: light-dark(#1d2838, #ebf2fc);
+  background: light-dark(#f4f7fc, #17191e);
+  --paper: light-dark(white, #24272e);
+  --line: light-dark(#d9e1ef, #414957);
+  --muted: light-dark(#516078, #b5c2d6);
+  --accent: light-dark(#135ad9, #aacaff);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: clamp(24px, 10vh, 100px) 16px 32px; }
+main {
+  max-width: 600px;
+  margin: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 12px 36px #223c6710;
+  overflow-wrap: anywhere;
+}
+header, section { padding: 22px clamp(18px, 5vw, 32px); }
+header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 20px; }
+h2, label { font-size: 15px; font-weight: 600; }
+section { border-top: 1px solid var(--line); }
+#plan, #proxyHint { color: var(--muted); margin-top: 6px; font-size: 14px; }
+#login, button { color: var(--accent); }
+.controls { display: flex; flex-wrap: wrap; gap: 16px; }
+label { display: grid; gap: 8px; flex: 1 1 190px; min-width: 0; }
+button, select {
+  font: inherit;
+  font-weight: 400;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+button { margin-inline-start: auto; cursor: pointer; padding-inline: 16px; }
+button:hover { border-color: var(--accent); }
+select { width: 100%; min-width: 0; color: inherit; }
+select:disabled { opacity: 1; color: var(--muted); }
+#proxyState { margin-top: 20px; font-weight: 600; }

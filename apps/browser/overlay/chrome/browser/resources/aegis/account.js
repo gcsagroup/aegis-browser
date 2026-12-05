@@ -1,6 +1,5 @@
 // WebUI 只调用本机编译的账号消息；门户地址、Cookie 和 CSRF 均由浏览器进程处理。
 import { sendWithPromise } from "chrome://resources/js/cr.js";
-import { proxyPanel } from "./account_proxy.js";
 import { importAccountKey } from "./account_crypto.js";
 import { synchronize } from "./account_sync.js";
 import {
@@ -192,9 +191,7 @@ if (welcomeWindow) {
   el("retry").textContent = tr("reconnect");
 }
 // 后台同步和首启欢迎窗不管理网站开关。
-const showProxy = proxyPanel(call, zh);
 function show(account) {
-  showProxy(!background && !welcomeWindow && !menuView() ? account : null);
   const changed = account?.epoch !== user?.epoch;
   user = account;
   const signout = !!user && menuView() === "signout";

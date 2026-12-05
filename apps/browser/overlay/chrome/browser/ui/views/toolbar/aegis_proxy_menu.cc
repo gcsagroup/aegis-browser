@@ -1,4 +1,4 @@
-// 订阅选择和当前网站详情分层显示。节点名称是外部文本，单行截断并保留提示。
+// 此菜单只展示代理模式、节点和设置入口。节点名称是外部文本，单行截断并保留提示。
 #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
 
 #include <memory>
@@ -49,11 +49,9 @@ void AppendProxyMenu(
     views::View* panel,
     const base::DictValue& state,
     const GURL& page,
-    bool regular,
     bool chinese,
     base::RepeatingCallback<void(std::string, std::string)> select,
-    base::RepeatingClosure website,
-    base::RepeatingClosure account) {
+    base::RepeatingClosure settings) {
   const auto owner = Read(state, "account");
   const auto mode = Read(state, "mode");
   const auto node = Read(state, "node");
@@ -100,10 +98,7 @@ void AppendProxyMenu(
     }
   }
   std::u16string hint;
-  if (!regular)
-    hint = chinese ? u"私密窗口不使用账号节点"
-                   : u"Private windows do not use account nodes";
-  else if (owner.empty())
+  if (owner.empty())
     hint = chinese ? u"登录后可使用订阅节点"
                    : u"Sign in to use subscription nodes";
   else if (state.FindBool("failed").value_or(false))
@@ -117,7 +112,7 @@ void AppendProxyMenu(
   else if (!available)
     hint = state.FindBool("loading").value_or(false)
                ? (chinese ? u"正在读取订阅…" : u"Loading nodes…")
-               : (chinese ? u"当前无可用订阅节点"
+               : (chinese ? u"暂无可用节点，可在代理设置中查看套餐"
                           : u"No active subscription nodes");
   else if (page.SchemeIsHTTPOrHTTPS())
     // 先显示路由，长域名截断时也能看出是直连还是走哪个节点。
@@ -129,15 +124,8 @@ void AppendProxyMenu(
     label->SetTooltipText(hint);
   }
   panel->AddChildView(std::make_unique<views::Separator>());
-  Row(panel, vector_icons::kShieldIcon,
-      chinese ? u"隐私保护与网站设置" : u"Protection and site settings",
-      website);
-  if (regular) {
-    Row(panel, vector_icons::kSettingsIcon,
-        owner.empty() ? (chinese ? u"登录账号" : u"Sign in")
-                      : (chinese ? u"账号与订阅" : u"Account and subscription"),
-        account);
-  }
+  Row(panel, vector_icons::kSettingsIcon,
+      chinese ? u"代理设置" : u"Proxy settings", settings);
 }
 
 }  // namespace aegis::link
