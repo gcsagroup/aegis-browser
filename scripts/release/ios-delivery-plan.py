@@ -14,7 +14,8 @@ spec.loader.exec_module(receipt)
 STAGE_INPUTS = {'operation', 'product', 'version', 'source', 'groups', 'stage_input'}
 FIELDS = {'operation', 'profile', 'version', 'build', 'destination', 'tag', 'package_run_id',
           'upload_run_id', 'source_attempt', 'manifest_sha256', 'groups', 'stage_input', 'signing_mode',
-          'archive_signing', 'package_entrypoint', 'private_alpha', 'private_beta', 'external_beta'}
+          'archive_signing', 'package_entrypoint', 'private_alpha', 'private_beta', 'external_beta',
+          'internal_beta', 'original_beta_run_id'}
 ARCHIVE_SIGNING = {'development', 'ad-hoc', 'unsigned'}
 
 
@@ -51,7 +52,7 @@ def reject_constant(_value):
 def normalize(event, ref, inputs, mode='simple', source_sha=None):
     allowed = {'operation', 'product', 'version', 'build', 'signing_mode', 'archive_signing', 'private_beta', 'approved_source_sha'}
     if mode == 'simple':
-        allowed.add('private_alpha')
+        allowed.update({'private_alpha', 'original_beta_run_id'})
     if mode == 'full':
         allowed |= {'source', 'groups', 'stage_input', 'package_entrypoint'}
     require(mode in {'simple', 'full'}, 'Unknown delivery mode')
@@ -68,6 +69,24 @@ def normalize(event, ref, inputs, mode='simple', source_sha=None):
     release_wait = inputs.get('operation') == 'Release Wait'
     require(not release_wait or (mode == 'simple' and ref == 'refs/heads/main'),
             'Release Wait is limited to Simple on canonical main')
+    original_beta_run = inputs.get('original_beta_run_id', '')
+    if inputs.get('operation') == '恢复内测 Beta':
+        version, build = inputs.get('version', ''), inputs.get('build', '')
+        require(mode == 'simple' and ref == 'refs/heads/main' and not approved
+                and inputs.get('private_alpha', 'no') in ('', 'no')
+                and inputs.get('private_beta', 'no') in ('', 'no', 'yes'),
+                'Recover internal Beta requires a direct Simple dispatch on main')
+        require(re.fullmatch(r'[1-9][0-9]{0,19}', original_beta_run) is not None
+                and re.fullmatch(r'[0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?', version) is not None
+                and re.fullmatch(r'[1-9][0-9]{0,9}', build) is not None,
+                'Recovery requires version, build and original GitHub run ID')
+        values = dict.fromkeys(FIELDS, '')
+        values.update(operation='recover-internal-beta', version=version, build=build, profile='beta',
+                      signing_mode='manual', destination='testflight', private_beta='true', private_alpha='false',
+                      external_beta='false', internal_beta='true', original_beta_run_id=original_beta_run,
+                      package_entrypoint='actions')
+        return values
+    require(not original_beta_run, 'Original run ID applies only to internal Beta recovery')
     operation = 'wait' if release_wait else receipt.canonical(inputs.get('operation') or 'status', receipt.OPERATION_LABELS)
     new_package = operation in {'package', 'package-upload', 'draft'}
     signing_mode = inputs.get('signing_mode') or 'cloud'
@@ -136,6 +155,7 @@ def normalize(event, ref, inputs, mode='simple', source_sha=None):
     values['external_beta'] = 'true' if private_beta == 'external' else 'false'
     if package_upload:
         values.update(operation='package-upload', destination='testflight')
+    values['internal_beta'] = str(private_beta == 'yes' and ref == 'refs/heads/main').lower()
     return values
 
 
@@ -243,7 +263,7 @@ if __name__ == '__main__':
             require(result.returncode == 0, 'Cannot read candidate signing annotation')
             return json.loads(result.stdout)
         values['signing_mode'] = tag_signing_mode(os.environ['GITHUB_REPOSITORY'], values['tag'], os.environ['GITHUB_SHA'], github)
-    require(values['operation'] != 'package-upload' or os.environ.get('GITHUB_RUN_ATTEMPT', '1') == '1',
+    require(values['operation'] not in {'package-upload', 'recover-internal-beta'} or os.environ.get('GITHUB_RUN_ATTEMPT', '1') == '1',
             'New package upload cannot be rerun; reconcile the original run before selecting a new build')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         for key, value in sorted(values.items()):

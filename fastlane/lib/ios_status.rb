@@ -36,12 +36,33 @@ module AegisRelease
       @identity, @api = Identity.new(version: version, build: build), api
     end
 
-    def call
+    def apple_store
       apps = @api.collection('apps', 'filter[bundleId]' => APP_ID).fetch('data')
       AegisRelease.require!(apps.size == 1 && apps.first.dig('attributes', 'bundleId') == APP_ID,
                             'Unique ASC application required for the exact bundle ID')
       app_id = apps.first.fetch('id')
-      remote = AppleStore.new(@identity, nil, api: @api, app_id: app_id).status
+      AppleStore.new(@identity, nil, api: @api, app_id: app_id)
+    end
+
+    def beta_inventory(checksum: false)
+      apple_store.internal_beta_inventory(checksum: checksum)
+    end
+
+    def wait_for_beta_visibility(timeout: 120, interval: 15,
+                                 clock: -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) },
+                                 sleeper: ->(seconds) { sleep(seconds) })
+      deadline = clock.call + timeout
+      loop do
+        value = beta_inventory(checksum: true)
+        return value if value['buildId'] || !value.fetch('uploads').empty?
+        remaining = deadline - clock.call
+        return value.merge('waitOutcome' => 'timed_out', 'waitTimeoutSeconds' => timeout) unless remaining.positive?
+        sleeper.call([interval, remaining].min)
+      end
+    end
+
+    def call
+      remote = apple_store.status
       { 'platform' => 'ios', 'applicationId' => APP_ID, 'version' => @identity.version, 'build' => @identity.build,
         'readOnly' => true, 'packageProvenanceVerified' => false, 'remote' => remote }
     end

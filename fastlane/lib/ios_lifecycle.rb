@@ -12,6 +12,8 @@ module AegisRelease
     value.hexdigest
   end
 
+  IOS_ASC_APPLICATION_ID = '6827988433'
+
   class AppleStore
     def app_id = @app_id || @app.id
 
@@ -25,16 +27,70 @@ module AegisRelease
                        'include' => 'preReleaseVersion,buildBetaDetail,betaGroups,betaAppReviewSubmission,appStoreVersion', 'limit' => '100')
     end
 
-    def exact_build
+    def exact_build(strict: false)
       doc = exact_build_document
       versions = doc.fetch('included', []).select { |r| r['type'] == 'preReleaseVersions' }.to_h { |r| [r['id'], r['attributes']] }
       rows = doc.fetch('data').select do |r|
         train = versions[r.dig('relationships', 'preReleaseVersion', 'data', 'id')]
-        r.dig('attributes', 'version') == @request.build && train && train['version'] == @request.version && train['platform'] == 'IOS'
+        if strict
+          AegisRelease.require!(r['id'].is_a?(String) && !r['id'].empty? && r.dig('attributes', 'version') == @request.build,
+                                'ASC returned an unexpected build identity')
+          AegisRelease.require!(train && train['platform'].is_a?(String), 'ASC is missing a candidate build train')
+          train['platform'] == 'IOS' && beta_version_key(train.fetch('version')) == beta_version_key(@request.version)
+        else
+          r.dig('attributes', 'version') == @request.build && train && train['version'] == @request.version && train['platform'] == 'IOS'
+        end
       end
       AegisRelease.require!(rows.size <= 1, 'Ambiguous exact ASC build')
       @related = doc.fetch('included', [])
       rows.first
+    end
+
+    def beta_version_key(value)
+      AegisRelease.require!(/\A[0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?\z/.match?(value), 'Invalid ASC version train')
+      parts = value.split('.').map(&:to_i)
+      parts.fill(0, parts.length...3)
+    end
+
+    def internal_beta_inventory(checksum: false)
+      AegisRelease.require!(app_id.to_s == IOS_ASC_APPLICATION_ID, 'Unexpected ASC application for internal Beta')
+      observed = Time.now.utc.iso8601
+      build = exact_build(strict: true)
+      related = @related
+      # Include records from every state, including failed uploads and empty reservations.
+      records = @http.collection("apps/#{app_id}/buildUploads", 'filter[cfBundleVersion]' => @request.build,
+                                 'filter[platform]' => 'IOS', 'include' => 'build').fetch('data')
+      rows = records.select do |row|
+        attrs = row.fetch('attributes')
+        AegisRelease.require!(attrs['cfBundleVersion'] == @request.build && attrs['platform'] == 'IOS',
+                              'ASC returned an unexpected upload identity')
+        beta_version_key(attrs.fetch('cfBundleShortVersionString')) == beta_version_key(@request.version)
+      end
+      uploads = rows.map do |row|
+        id = row.fetch('id')
+        linked = row.dig('relationships', 'build', 'data', 'id')
+        attrs = row.fetch('attributes')
+        sha = checksum && build && linked == build.fetch('id') ? internal_beta_ipa_checksum(id) : nil
+        { 'id' => id, 'state' => attrs.dig('state', 'state'), 'buildId' => linked, 'ipaSha256' => sha,
+          'errors' => Array(attrs.dig('state', 'errors')).map { |error| error.slice('code', 'title') } }
+      end
+      attrs = build ? build.fetch('attributes') : {}
+      detail_id = build&.dig('relationships', 'buildBetaDetail', 'data', 'id')
+      detail = related.find { |row| row['type'] == 'buildBetaDetails' && row['id'] == detail_id }
+      { 'version' => @request.version, 'build' => @request.build, 'appId' => app_id.to_s,
+        'buildId' => build&.fetch('id'), 'processingState' => attrs.fetch('processingState', 'NOT_FOUND'),
+        'expired' => attrs['expired'], 'buildAudienceType' => attrs['buildAudienceType'],
+        'internalState' => detail&.dig('attributes', 'internalBuildState'), 'uploads' => uploads, 'observedAt' => observed }
+    end
+
+    def internal_beta_ipa_checksum(upload_id)
+      files = upload_files(upload_id).map { |row| row.fetch('attributes') }.select do |attrs|
+        attrs['assetType'] == 'ASSET' && attrs['uti'] == 'com.apple.ipa'
+      end
+      return nil unless files.size == 1
+      checksum = files.first.dig('sourceFileChecksums', 'file')
+      hash = checksum && checksum['hash']
+      hash.downcase if checksum && checksum['algorithm'] == 'SHA_256' && /\A[0-9a-fA-F]{64}\z/.match?(hash)
     end
 
     def processed_build

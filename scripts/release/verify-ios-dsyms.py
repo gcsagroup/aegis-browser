@@ -95,5 +95,13 @@ if __name__ == '__main__':
     parser.add_argument('archive', type=Path)
     parser.add_argument('version')
     parser.add_argument('build')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--delivered-symbols', type=Path)
+    mode.add_argument('--export-symbols', type=Path)
     options = parser.parse_args()
-    print(json.dumps(verify(options.archive, options.version, options.build), indent=2))
+    if options.delivered_symbols:
+        print(json.dumps(verify_delivered(options.archive, options.delivered_symbols, options.version, options.build), indent=2))
+    else:
+        print(json.dumps(verify(options.archive, options.version, options.build), indent=2))
+        if options.export_symbols:
+            export_zip(options.archive, options.export_symbols)

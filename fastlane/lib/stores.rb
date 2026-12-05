@@ -71,14 +71,21 @@ module AegisRelease
     def upload(ipa, cloud_reservations: nil, source: nil)
       if cloud_reservations
         CloudReservations.verify!(self, @request, source, cloud_reservations)
+      elsif block_given?
+        inventory = internal_beta_inventory
+        AegisRelease.require!(inventory['buildId'].nil? && inventory.fetch('uploads').empty?,
+                              'ASC already contains this internal Beta build or upload; reconcile read-only')
       else
         AegisRelease.require!(exact_build.nil? && upload_records.empty?, 'ASC already contains this build or upload; inspect status instead of uploading again')
       end
       @admission&.call
-      @fastlane.upload_to_testflight(api_key: @api_key, app_identifier: APP_ID, ipa: ipa,
-                                    skip_submission: true, skip_waiting_for_build_processing: true,
-                                    distribute_external: false)
-      { 'status' => 'uploaded_processing_unverified', 'appId' => app_id, 'reviewSubmitted' => false }
+      transfer = lambda do
+        @fastlane.upload_to_testflight(api_key: @api_key, app_identifier: APP_ID, ipa: ipa,
+                                      skip_submission: true, skip_waiting_for_build_processing: true,
+                                      distribute_external: false)
+        { 'status' => 'uploaded_processing_unverified', 'appId' => app_id, 'reviewSubmitted' => false }
+      end
+      block_given? ? yield(transfer) : transfer.call
     end
 
     def submit

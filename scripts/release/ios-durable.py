@@ -97,6 +97,31 @@ def seal(directory, environment):
     store.create('package', budget, payload)
 
 
+def internal_beta_writer(store, budget, directory, intent, *, action=None):
+    from ios_internal_beta import SCHEMA, RECOVERY, PRIMARY
+    enrolled = (store.read('export-start', budget) or {}).get('schema') == SCHEMA
+    enabled = os.environ.get('RELEASE_INTERNAL_BETA') == 'true'
+    if enabled != enrolled:
+        raise ValueError('Internal Beta allocation requires the protected upload path')
+    if not enabled:
+        return None
+    if action is None:
+        spec = importlib.util.spec_from_file_location('ios_beta_action', Path(__file__).with_name('ios-action.py'))
+        action = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(action)
+    delivery = action.internal_delivery(store)
+    _, owner = delivery.owners()
+    recovering = bool(delivery.original_run)
+    delivery.workflow(delivery.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
+    params = action.internal_upload_parameters(delivery, unstarted=False)
+    sealed = delivery.sealed(owner)
+    ipa = action.beta.private(directory / sealed['ipa']['name'], file=True)
+    if (directory != action.directory() or delivery.key != budget or intent.get('parameters') != params
+            or action.transport.digest(ipa) != sealed['ipa']['sha256']):
+        raise ValueError('Internal Beta upload does not identify the sealed bytes and current writer')
+    return delivery, owner, recovering
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=['export-start', 'seal', 'upload-start', 'upload-result', 'upload-check'])
@@ -128,11 +153,20 @@ def main():
             or any(intent.get(name) != manifest.get(name)
                    for name in ['platform', 'applicationId', 'version', 'build', 'profile', 'format'])):
         raise ValueError('Upload record does not identify this package')
+    writer = internal_beta_writer(store, budget, args.directory, intent)
     if args.operation == 'upload-check':
         if store.read('upload-result', budget) != value:
             raise ValueError('Permanent upload terminal unavailable; reconcile read-only')
     else:
+        if writer and args.operation == 'upload-start':
+            delivery, owner, recovering = writer
+            delivery.assert_current(owner, recovering=recovering)
         store.create(args.operation, budget, value)
+        if writer and args.operation == 'upload-start':
+            from ios_internal_beta import RECOVERY, PRIMARY
+            delivery.workflow(delivery.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
+            if delivery.owners()[1] != owner:
+                raise ValueError('Internal Beta owner changed after intent; reconcile without sending')
 
 
 if __name__ == '__main__':

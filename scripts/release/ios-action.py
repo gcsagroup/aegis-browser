@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+import ios_internal_beta as beta
+
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('artifact_transport', Path(__file__).with_name('artifact-transport.py'))
 transport = importlib.util.module_from_spec(spec)
@@ -79,13 +81,16 @@ def package():
                        '--signing-mode', os.environ.get('RELEASE_SIGNING_MODE', 'cloud')]
     if os.environ.get('RELEASE_DESTINATION') == 'github-draft':
         args += ['--tag', os.environ['RELEASE_TAG'], '--repository', os.environ['GITHUB_REPOSITORY']]
+    command = [ROOT/'release', 'ios', 'package', *args]
     if os.environ.get('RELEASE_PACKAGE_ENTRYPOINT', 'actions') == 'fastlane':
         names = {'--profile': 'profile', '--version': 'version', '--build': 'build', '--run-id': 'run_id',
                  '--destination': 'destination', '--signing-mode': 'signing_mode', '--tag': 'tag', '--repository': 'repository'}
         pairs = [names[args[i]] + ':' + args[i+1] for i in range(0, len(args), 2)]
-        run('bundle', 'exec', 'fastlane', 'ios', 'package', *pairs)
-    else:
-        run(ROOT/'release', 'ios', 'package', *args)
+        command = ['bundle', 'exec', 'fastlane', 'ios', 'package', *pairs]
+    if internal_beta():
+        package_internal_beta(internal_delivery(), lambda env: run(*command, environment=env))
+        return
+    run(*command)
     sha, tree = source()
     origin = dict(repository=os.environ['GITHUB_REPOSITORY'], runId=int(os.environ['GITHUB_RUN_ID']),
                   attempt=int(os.environ['GITHUB_RUN_ATTEMPT']), sourceSha=sha, sourceTree=tree,
@@ -102,7 +107,8 @@ def package():
 
 def require_private_beta_upload():
     if (os.environ.get('GITHUB_REPOSITORY') != durable.REPOSITORY
-            or os.environ.get('RELEASE_OPERATION') != 'package-upload'
+            or (os.environ.get('RELEASE_OPERATION') != 'package-upload'
+                and not (internal_beta() and os.environ.get('RELEASE_OPERATION') == 'recover-internal-beta'))
             or os.environ.get('RELEASE_DESTINATION') != 'testflight'
             or os.environ.get('RELEASE_PROFILE') != 'beta'
             or os.environ.get('RELEASE_SIGNING_MODE') != 'manual'
@@ -134,6 +140,255 @@ def private_beta_manifest(digest, root=None):
             or not protected_beta_audience_matches(manifest['details'])):
         raise ValueError('Private Beta manifest identity differs')
     return manifest
+
+
+def internal_beta():
+    return os.environ.get('RELEASE_INTERNAL_BETA') == 'true'
+
+
+def internal_delivery(store=None):
+    require_private_beta_upload()
+    if (not internal_beta() or os.environ.get('AEGIS_IOS_EXTERNAL_BETA') == 'true'
+            or os.environ.get('GITHUB_REF') != 'refs/heads/main'
+            or os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
+            or os.environ.get('RUNNER_ENVIRONMENT') != 'self-hosted' or os.environ.get('RUNNER_OS') != 'macOS'
+            or not os.environ.get('RUNNER_NAME')):
+        raise ValueError('Internal Beta recovery requires the protected main workflow on the signing Mac')
+    recovering = os.environ['RELEASE_OPERATION'] == 'recover-internal-beta'
+    original = os.environ.get('RELEASE_ORIGINAL_BETA_RUN_ID') or None
+    if recovering != bool(original):
+        raise ValueError('Internal Beta recovery requires the original allocation run')
+    sha, tree = source()
+    return beta.Delivery(store if store is not None else durable.records(), os.environ['RELEASE_VERSION'],
+                         os.environ['RELEASE_BUILD'], dict(sha=sha, tree=tree), os.environ['GITHUB_RUN_ID'],
+                         os.environ['RUNNER_NAME'], Path.home() / '.local/share/aegis-internal-beta', original)
+
+
+def beta_apple():
+    return beta.unpack_apple(os.environ['RELEASE_BETA_APPLE'], os.environ['RELEASE_VERSION'], os.environ['RELEASE_BUILD'])
+
+
+def beta_verifier(*arguments, **options):
+    env = {key: os.environ[key] for key in ('SSH_AUTH_SOCK', 'AEGIS_IOS_BETA_APPROVED_CATALOGUES')
+           if key in os.environ}
+    return run(sys.executable, Path(__file__).with_name('private-beta-inputs.py'), *arguments,
+               environment=env, **options)
+
+
+def check_internal_archive():
+    delivery = internal_delivery()
+    original, owner = delivery.owners()
+    delivery.assert_current(owner, recovering=bool(delivery.original_run), producer=True)
+    if (Path(os.environ['AEGIS_IOS_INTERNAL_BETA_ARCHIVE_DIR']) != beta.private(delivery.pending(owner)) / 'export'
+            or os.environ['AEGIS_IOS_INTERNAL_BETA_CATALOGUE_SHA256'] != owner['catalogue_sha256']
+            or delivery.sealed(owner) is not None):
+        raise ValueError('Archive path or input differs from the approved run allocation')
+
+    if original != owner and (delivery.sealed(original) is not None or beta.exists(delivery.attempt(original))
+                              or delivery.has_export_evidence(original)):
+        raise ValueError('An original export appeared after recovery took ownership')
+
+
+def package_internal_beta(delivery, compile_package):
+    catalogue = beta_verifier('digest-internal', capture=True)
+    run('node', ROOT/'scripts/ci/ios-release-preflight.mjs', '--sha', delivery.source['sha'])
+    owner = delivery.reserve(catalogue, durable.jobs, check_new_upload_runs,
+                             not delivery.original_run or beta.apple_absent(beta_apple()))
+    path = delivery.pending(owner) / 'export'
+    compile_package(dict(os.environ, AEGIS_IOS_INTERNAL_BETA_ARCHIVE_DIR=str(path),
+                         AEGIS_IOS_INTERNAL_BETA_CATALOGUE_SHA256=owner['catalogue_sha256']))
+    sealed = seal_internal_beta(delivery, owner)
+    output('manifest_sha256', sealed['manifestSha256'])
+    output('private_beta', 'true')
+
+
+def internal_package_receipt(delivery, owner, package, *, verify_binary=False):
+    beta.private(package)
+    for item in package.iterdir():
+        beta.private(item, file=True)
+    digest = transport.digest(package / 'ios-manifest.json')
+    manifest = private_beta_manifest(digest, root=package)
+    transport.verify_package(package, owner['source']['sha'], owner['source']['tree'], digest)
+    details = manifest['details']
+    if (manifest.get('applicationId') != 'com.gcsa.aegis' or manifest.get('format') != 'ipa'
+            or details.get('signingMode') != 'manual' or details.get('signing') != 'app-store-export'
+            or details.get('privateBetaCatalogueSha256') != owner['catalogue_sha256']):
+        raise ValueError('Package differs from the manual internal Beta archive allocation')
+    stem = f"Aegis-beta-{delivery.version}-{delivery.build}-ios"
+    assets = {item['name']: item for item in manifest['assets']}
+    ipa, symbols = stem + '.ipa', stem + '.app.dSYM.zip'
+    if set(assets) != {ipa, symbols}:
+        raise ValueError('Original Beta IPA or dSYM is missing or misnamed')
+    producer = dict(repository=durable.REPOSITORY, runId=int(owner['run_id']), attempt=1,
+                    sourceSha=owner['source']['sha'], sourceTree=owner['source']['tree'],
+                    runIdLocal=f"ios-gh-{owner['run_id']}-1", manifestSha256=digest)
+    if json.loads((package / 'package-origin.json').read_text()) != producer:
+        raise ValueError('Private Beta package origin differs from its producer')
+    if verify_binary:
+        scripts = Path(__file__).parent
+        identity_args = (package / ipa, delivery.version, delivery.build)
+        run(sys.executable, scripts / 'verify-signed-ios.py', *identity_args, 'beta', '--private-beta',
+            '--team', details['appleTeamId'], '--certificate-sha1', details['certificateSha1'],
+            '--profiles-json', json.dumps(details['provisioningProfiles']), '--source-root', ROOT)
+        run(sys.executable, scripts / 'verify-ios-dsyms.py', *identity_args, '--delivered-symbols', package / symbols)
+        beta_verifier('verify-internal', '--ipa', package / ipa, '--expected-sha256', owner['catalogue_sha256'],
+                      '--expected-quota', details['privateBetaQuotaState'])
+    return dict(archive=owner, manifestSha256=digest, ipa=assets[ipa], dsym=assets[symbols],
+                privateDirectory=str(delivery.attempt(owner).relative_to(delivery.root)))
+
+
+def seal_internal_beta(delivery, owner):
+    delivery.assert_current(owner, recovering=bool(delivery.original_run))
+    final = delivery.attempt(owner)
+    pending = delivery.pending(owner)
+    if not beta.exists(final):
+        export_dir = beta.private(pending / 'export')
+        names = [p.name for p in export_dir.iterdir()
+                 if p.name.endswith(('.ipa', '.dSYM.zip')) or p.name in {'ios-manifest.json', 'ios-manifest.json.sha256'}]
+        digest = transport.digest(beta.private(export_dir / 'ios-manifest.json', file=True, confined=True))
+        origin = dict(repository=durable.REPOSITORY, runId=int(owner['run_id']), attempt=1,
+                      sourceSha=owner['source']['sha'], sourceTree=owner['source']['tree'],
+                      runIdLocal=f"ios-gh-{owner['run_id']}-1", manifestSha256=digest)
+        with tempfile.TemporaryDirectory(prefix='.seal-', dir=final.parent) as temp:
+            stage = Path(temp) / 'sealed'
+            package = stage / 'package'
+            package.mkdir(mode=0o700, parents=True)
+            stage.chmod(0o700)
+            for name in names:
+                shutil.copyfile(beta.private(export_dir / name, file=True, confined=True), package / name)
+            (package / 'package-origin.json').write_text(json.dumps(origin))
+            for item in package.iterdir():
+                item.chmod(0o600)
+                with item.open('rb') as handle:
+                    os.fsync(handle.fileno())
+            receipt = internal_package_receipt(delivery, owner, package, verify_binary=True)
+            delivery.assert_current(owner, recovering=bool(delivery.original_run))
+            sync_directory(package)
+            sync_directory(stage)
+            stage.rename(final)
+            sync_directory(final.parent)
+    else:
+        receipt = internal_package_receipt(delivery, owner, beta.private(final) / 'package', verify_binary=True)
+    delivery.assert_current(owner, recovering=bool(delivery.original_run))
+    recorded = delivery.sealed(owner)
+    if recorded is None:
+        delivery.store.create('beta-sealed', delivery.seal_key(owner), receipt)
+    elif recorded != receipt:
+        raise ValueError('Sealed package does not match its permanent receipt')
+    delivery.assert_current(owner, recovering=bool(delivery.original_run))
+    if beta.exists(pending):
+        shutil.rmtree(beta.private(pending))
+    return receipt
+
+
+def sync_directory(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def internal_handoff(delivery):
+    original, owner = delivery.owners()
+    delivery.assert_current(owner, recovering=bool(delivery.original_run))
+    delivery.producer_jobs(owner, original, durable.jobs, terminal=(owner['run_id'] != delivery.run_id))
+    root = beta.private(delivery.attempt(owner))
+    receipt = internal_package_receipt(delivery, owner, root / 'package')
+    if receipt != delivery.sealed(owner) or receipt['manifestSha256'] != os.environ['RELEASE_MANIFEST_SHA256']:
+        raise ValueError('Original Beta handoff differs from its permanent seal or requested manifest')
+    return root, receipt
+
+
+def internal_upload_parameters(delivery=None, *, unstarted=True):
+    delivery = internal_delivery() if delivery is None else delivery
+    _, owner = delivery.owners()
+    sealed = delivery.sealed(owner)
+    if sealed is None or sealed['archive'] != owner or sealed['manifestSha256'] != os.environ['RELEASE_MANIFEST_SHA256']:
+        raise ValueError('Internal Beta upload requires the original sealed manifest')
+    if unstarted:
+        delivery.assert_current(owner, recovering=bool(delivery.original_run))
+        restored = internal_package_receipt(delivery, owner, directory())
+        if restored != sealed:
+            raise ValueError('Restored Beta differs from the sealed original')
+    return dict(internalBetaSchema=beta.SCHEMA, producerRun=owner['run_id'], producerAttempt=owner['attempt'],
+                uploadRun=delivery.run_id, uploadAttempt='1', ipaSha256=sealed['ipa']['sha256'],
+                catalogueSha256=owner['catalogue_sha256'])
+
+
+def check_internal_upload_runs():
+    delivery = internal_delivery()
+    original, owner = delivery.owners()
+    for prior in (original, owner) if original != owner else (owner,):
+        if prior['run_id'] != delivery.run_id:
+            delivery.producer_jobs(prior, original, durable.jobs, terminal=True)
+    check_new_upload_runs(tuple(record['run_id'] for record in (original, owner)))
+
+
+def internal_beta_reconciliation(delivery, owner):
+    sealed = delivery.sealed(owner)
+    intent, result = delivery.journal()
+    if intent is not None:
+        expected = dict(operation='apple-upload', platform='ios', applicationId='com.gcsa.aegis', format='ipa',
+                        profile='beta', version=delivery.version, build=delivery.build)
+        parameters = intent.get('parameters', {})
+        if (sealed is None or sealed.get('archive') != owner or intent.get('manifestSha256') != sealed['manifestSha256']
+                or any(intent.get(name) != value for name, value in expected.items())
+                or parameters.get('internalBetaSchema') != beta.SCHEMA
+                or parameters.get('producerRun') != owner['run_id'] or parameters.get('producerAttempt') != owner['attempt']
+                or parameters.get('ipaSha256') != sealed['ipa']['sha256']
+                or parameters.get('catalogueSha256') != owner['catalogue_sha256']
+                or parameters.get('uploadAttempt') != '1' or not re.fullmatch('[1-9][0-9]{0,19}', parameters.get('uploadRun', ''))):
+            raise ValueError('Permanent upload intent differs from the current sealed Beta')
+    if result is not None and result.get('result', {}).get('status') != 'uploaded_processing_unverified':
+        raise ValueError('Permanent internal Beta upload result is invalid')
+    return sealed, intent, result
+
+
+def read_internal_beta_intent():
+    delivery = internal_delivery()
+    _, owner = delivery.owners()
+    _, intent, _ = internal_beta_reconciliation(delivery, owner)
+    output('started', str(intent is not None).lower())
+
+
+def recover_internal_beta():
+    delivery = internal_delivery()
+    original, owner = delivery.owners()
+    apple = beta_apple()
+    route = delivery.recovery_route(original, owner, durable.jobs, beta.apple_absent(apple))
+    if route == 'reconcile':
+        sealed, intent, result = internal_beta_reconciliation(delivery, owner)
+        report = beta.reconcile(apple, sealed, intent, result)
+        print(json.dumps(report))
+        write_beta_recovery_summary(report['state'], original, owner, apple)
+        if report['state'] in {'apple_failed_use_new_build', 'apple_build_conflict_or_provenance_unverified'}:
+            raise ValueError(report['state'])
+        output('route', route)
+        return
+    check_internal_upload_runs()
+    if route in {'repair', 'upload'}:
+        if delivery.sealed(owner) is None:
+            seal_internal_beta(delivery, owner)
+        receipt = delivery.sealed(owner)
+        if receipt is None or receipt.get('archive') != owner:
+            raise ValueError('Private Beta seal owner differs')
+        output('manifest_sha256', receipt['manifestSha256'])
+        route = 'upload'
+    output('route', route)
+    write_beta_recovery_summary(route, original, owner, apple)
+
+
+def write_beta_recovery_summary(state, original, owner, apple):
+    message = (f"Internal Beta {owner['version']} ({owner['build']}), original run {original['run_id']}, "
+               f"archive owner {owner['run_id']}, recovery run {os.environ['GITHUB_RUN_ID']}: {state}."
+               f" Apple last observed at {apple['observedAt']}.")
+    if apple.get('waitOutcome') == 'timed_out':
+        message += f" No Apple upload became visible after {apple['waitTimeoutSeconds']} seconds."
+    print(message)
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+            summary.write(message + '\n')
 
 
 def private_beta_handoff(digest):
@@ -200,7 +455,12 @@ def private_beta_restore_staging():
     root = directory()
     if root.parent.resolve() != root.parent:
         raise ValueError('Aliased private Beta workspace')
-    _, identity = private_beta_handoff(os.environ['RELEASE_MANIFEST_SHA256'])
+    if internal_beta():
+        delivery = internal_delivery()
+        _, owner = delivery.owners()
+        identity = dict(uploadRun=delivery.run_id, manifestSha256=os.environ['RELEASE_MANIFEST_SHA256'], archive=owner)
+    else:
+        _, identity = private_beta_handoff(os.environ['RELEASE_MANIFEST_SHA256'])
     return root.parent / ('.private-beta-restore-' + os.environ['RELEASE_RUN_ID']), identity
 
 
@@ -236,7 +496,7 @@ def cleanup_private_beta_restore():
 
 
 def restore_private_beta():
-    retained = checked_private_beta_handoff()
+    retained = internal_handoff(internal_delivery())[0] if internal_beta() else checked_private_beta_handoff()
     root = directory()
     if root.exists() or root.is_symlink() or root.resolve() != root:
         raise ValueError('Refuse to overwrite or alias a private Beta workspace')
@@ -280,7 +540,10 @@ def private_beta_preflight():
     manifest = private_beta_manifest(digest)
     sha, tree = source()
     transport.verify_package(directory(), sha, tree, digest)
-    check_new_upload_runs()
+    if internal_beta():
+        check_internal_upload_runs()
+    else:
+        check_new_upload_runs()
     if os.environ.get('RELEASE_STAGE') != 'upload':
         raise ValueError('Private Beta can only run the Apple upload stage')
     ipa = next(asset['name'] for asset in manifest['assets'] if asset['name'].endswith('.ipa'))
@@ -288,10 +551,10 @@ def private_beta_preflight():
     operation = 'verify-external' if manifest['details'].get('externalBetaNodes') else 'verify-internal'
     if operation == 'verify-internal':
         verify_args = ['--expected-quota', manifest['details'].get('privateBetaQuotaState', 'verified')]
-    verifier_env = {key: os.environ[key] for key in ('SSH_AUTH_SOCK', 'AEGIS_IOS_BETA_APPROVED_CATALOGUES')
-                    if key in os.environ}
-    run(sys.executable, Path(__file__).with_name('private-beta-inputs.py'), operation,
-        '--ipa', directory() / ipa, *verify_args, environment=verifier_env)
+        if internal_beta():
+            params = internal_upload_parameters()
+            verify_args += ['--expected-sha256', params['catalogueSha256']]
+    beta_verifier(operation, '--ipa', directory() / ipa, *verify_args)
     output('manifest_sha256', digest)
 
 
@@ -309,7 +572,10 @@ def private_beta_upload():
     private_beta_manifest(digest)
     sha, tree = source()
     transport.verify_package(directory(), sha, tree, digest)
-    check_new_upload_runs()
+    if internal_beta():
+        check_internal_upload_runs()
+    else:
+        check_new_upload_runs()
     if os.environ.get('RELEASE_STAGE') != 'upload':
         raise ValueError('Private Beta can only run the Apple upload stage')
     stage()
@@ -336,6 +602,10 @@ def private_beta_evidence():
                   uploadState=('uploaded_processing_unverified' if finished is not None else
                                'unknown_reconcile_with_apple' if started is not None else 'not_started'))
     path = Path(os.environ['RUNNER_TEMP'])/f"aegis-private-beta-{record['runId']}-{record['attempt']}.json"
+    if internal_beta():
+        delivery = internal_delivery(store)
+        _, owner = delivery.owners()
+        record.update(archive=owner, seal=delivery.sealed(owner), uploadIntent=started, uploadResult=finished)
     with path.open('x') as out:
         json.dump(record, out, indent=2)
     output('receipt_path', path)
@@ -429,7 +699,7 @@ def check_prior_stage_runs(stage, state_run):
             raise ValueError('Cannot prove complete prior-stage inventory')
 
 
-def check_new_upload_runs():
+def check_new_upload_runs(internal_beta_owners=()):
     current = int(os.environ['GITHUB_RUN_ID'])
     if int(os.environ['GITHUB_RUN_ATTEMPT']) != 1:
         raise ValueError('New-package upload cannot be rerun; reconcile the original run')
@@ -438,19 +708,21 @@ def check_new_upload_runs():
         for page in range(1, 21):
             rows = api(f'actions/workflows/{workflow}/runs?per_page=100&page={page}')['workflow_runs']
             for row in rows:
-                if row['id'] == current:
+                if row['id'] == current or str(row['id']) in internal_beta_owners:
                     continue
                 title = row.get('display_title')
                 if not isinstance(title, str) or not title.startswith('iOS Delivery '):
                     continue
                 operation, _, identity = title[len('iOS Delivery '):].rpartition(' ')
                 try:
-                    selected = receipt_codec.canonical(operation, receipt_codec.OPERATION_LABELS)
+                    selected = 'package-upload' if operation == beta.RECOVERY else receipt_codec.canonical(
+                        operation, receipt_codec.OPERATION_LABELS)
                     if selected == 'package-upload':
-                        matches = identity == f'{version}({build})'
+                        match = re.fullmatch(r'(\d{1,10}\.\d{1,10}(?:\.\d{1,10})?)\(([1-9]\d{0,9})\)', identity)
+                        matches = bool(match and durable.key(*match.groups()) == durable.key(version, build))
                     elif selected == 'upload':
                         pinned = receipt_codec.decode(identity)
-                        matches = (pinned['version'], pinned['build']) == (version, build)
+                        matches = durable.key(pinned['version'], pinned['build']) == durable.key(version, build)
                     else:
                         matches = False
                 except ValueError:
@@ -506,6 +778,8 @@ def external_beta_export_start():
     payload = dict(source=durable.source(), profile='beta', run_id=os.environ['GITHUB_RUN_ID'], attempt='1')
     original = store.read('export-start', key)
     if original is not None:
+        if original.get('schema') == beta.SCHEMA:
+            raise ValueError('Internal Beta allocation cannot be used for External Beta')
         prior_id = int(original['run_id'])
         record = api(f'actions/runs/{prior_id}')
         if (prior_id == int(payload['run_id']) or original['profile'] != 'beta' or original['attempt'] != '1'
@@ -671,6 +945,9 @@ def stage():
 if __name__ == '__main__':
     {'package': package, 'export': export, 'import': import_package, 'stage': stage, 'receipt': receipt,
      'check-new-upload': check_new_upload_runs, 'private-beta-upload': private_beta_upload,
+     'recover-internal-beta': recover_internal_beta, 'check-internal-beta-archive': check_internal_archive,
+     'read-internal-beta-intent': read_internal_beta_intent,
+     'internal-beta-upload-parameters': lambda: print(json.dumps(internal_upload_parameters())),
      'external-beta-export-start': external_beta_export_start, 'private-beta-preflight': private_beta_preflight,
      'require-private-beta-preflight': require_private_beta_preflight,
      'cleanup-private-beta-restore': cleanup_private_beta_restore,

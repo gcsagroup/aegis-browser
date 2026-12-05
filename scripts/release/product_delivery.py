@@ -54,7 +54,7 @@ class Records:
             raise ValueError('Delivery repository identity differs')
 
     def path(self, kind, key):
-        if kind not in {'export-start', 'package', 'upload-start', 'upload-result'} or not re.fullmatch(r'[0-9a-f]{64}', key):
+        if kind not in {'export-start', 'package', 'upload-start', 'upload-result', 'beta-recovery', 'beta-sealed'} or not re.fullmatch(r'[0-9a-f]{64}', key):
             raise ValueError('Invalid delivery record path')
         return 'heads/ios-delivery/' + kind + '/' + key
 

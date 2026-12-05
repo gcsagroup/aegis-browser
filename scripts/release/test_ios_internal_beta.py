@@ -1,0 +1,299 @@
+"""Offline fixture for the real archive claim, private handoff and durable upload gate."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, redirect_stdout
+from copy import deepcopy
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+from product_delivery import Records
+from test_ios_action import action
+from test_product_delivery import FakeGitHub
+
+beta, durable = action.beta, action.durable
+SOURCE = dict(sha='a' * 40, tree='b' * 40)
+CATALOGUE = 'c' * 64
+VERSION = '1.1.0'
+
+
+class WorkflowApi(FakeGitHub):
+    def __init__(self):
+        super().__init__()
+        self.runs = {}
+        self.jobs = {}
+
+    def request(self, path, payload=None, missing=False):
+        if path == '':
+            return {'id': durable.REPOSITORY_ID}
+        if path.startswith('actions/workflows/'):
+            return {'workflow_runs': list(self.runs.values()) if 'ios-delivery.yml' in path else []}
+        if path.startswith('actions/runs/'):
+            run_id = int(path.split('/')[2])
+            if '/jobs?' in path:
+                rows = self.jobs[run_id]
+                return deepcopy(dict(total_count=len(rows), jobs=rows))
+            return deepcopy(self.runs[run_id])
+        return super().request(path, payload, missing)
+
+
+class RecoveryFixture(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name).resolve()
+        self.host_store = self.home / '.local/share/aegis-internal-beta'
+        self.api = WorkflowApi()
+        self.records = Records(self.api, durable.REPOSITORY_ID, durable.APPLICATION)
+        self.compile_calls = []
+        self.transport_calls = []
+        self.verifier_calls = []
+        self.output_path = self.home / 'outputs'
+
+    def add_run(self, run_id, *, recovery=False, completed=False, build='37'):
+        repo = {'id': durable.REPOSITORY_ID}
+        operation = beta.RECOVERY if recovery else beta.PRIMARY
+        self.api.runs[run_id] = dict(id=run_id, run_attempt=1, head_sha=SOURCE['sha'],
+                                     repository=repo, head_repository=repo, head_branch='main',
+                                     path='.github/workflows/ios-delivery.yml', event='workflow_dispatch',
+                                     display_title=f'iOS Delivery {operation} {VERSION}({build})',
+                                     status='completed' if completed else 'in_progress')
+        common = dict(run_id=run_id, run_attempt=1, head_sha=SOURCE['sha'], status='completed')
+        self.api.jobs[run_id] = [
+            dict(common, id=run_id * 10 + 1, name='ios-package', runner_name='fixture-mac',
+                 conclusion='failure', steps=[dict(name='Package iOS delivery', started_at='2026-12-05T00:00:00Z')]),
+            dict(common, id=run_id * 10 + 2, name='private-beta-store', conclusion='skipped', steps=[]),
+        ]
+
+    def apple(self, build, **changes):
+        return dict(version=VERSION, build=build, appId=durable.APPLICATION, buildId=None,
+                    processingState='NOT_FOUND', uploads=[], observedAt='2026-12-05T00:01:00Z',
+                    expired=None, buildAudienceType=None, internalState=None) | changes
+
+    def delivery(self, run_id, *, origin=None, build='37'):
+        return beta.Delivery(self.records, VERSION, build, SOURCE, str(run_id), 'fixture-mac',
+                             self.host_store, str(origin) if origin else None)
+
+    @contextmanager
+    def context(self, run_id, *, build='37', origin=None, apple=None, manifest='', stage='package'):
+        run = f'ios-gh-{run_id}-1'
+        env = dict(GITHUB_REPOSITORY=durable.REPOSITORY, GITHUB_RUN_ID=str(run_id), GITHUB_RUN_ATTEMPT='1',
+                   GITHUB_REF='refs/heads/main', GITHUB_EVENT_NAME='workflow_dispatch',
+                   RELEASE_RUN_ID=run, RUNNER_ENVIRONMENT='self-hosted', RUNNER_OS='macOS', RUNNER_NAME='fixture-mac',
+                   RELEASE_INTERNAL_BETA='true', AEGIS_IOS_BETA_TEST_NODE_ENABLED='true', RELEASE_SIGNING_MODE='manual',
+                   RELEASE_PROFILE='beta', RELEASE_VERSION=VERSION, RELEASE_BUILD=build, RELEASE_DESTINATION='testflight',
+                   RELEASE_OPERATION='recover-internal-beta' if origin else 'package-upload',
+                   RELEASE_ORIGINAL_BETA_RUN_ID=str(origin or ''), RELEASE_MANIFEST_SHA256=manifest,
+                   RELEASE_BETA_APPLE=json.dumps(apple or self.apple(build)), RELEASE_STAGE=stage,
+                   GITHUB_OUTPUT=str(self.output_path))
+        workspace = self.home / 'workspace' / run
+        self.output_path.write_text('')
+        with (patch.dict(os.environ, env, clear=True), patch.object(action.Path, 'home', return_value=self.home),
+              patch.object(action, 'directory', return_value=workspace),
+              patch.object(action, 'source', return_value=tuple(SOURCE.values())),
+              patch.object(durable, 'records', return_value=self.records),
+              patch.object(action, 'api', side_effect=self.api.request),
+              patch.object(action, 'run', side_effect=self.fixture_command)):
+            yield workspace
+
+    def fixture_command(self, *command, **options):
+        parts = list(map(str, command))
+        if parts[0].endswith('/release'):
+            self.assertEqual(parts[1:3], ['ios', 'package'])
+            self.assertIn(os.environ['RELEASE_BUILD'], parts)
+            self.compile_calls.append(parts)
+            self.write_export(Path(options['environment']['AEGIS_IOS_INTERNAL_BETA_ARCHIVE_DIR']),
+                              os.environ['RELEASE_BUILD'])
+            return
+        if 'digest-internal' in parts:
+            return CATALOGUE
+        if parts[0] == 'node':
+            self.assertEqual(parts[2:], ['--sha', SOURCE['sha']])
+            return
+        self.assertTrue(any(Path(part).name in {'verify-signed-ios.py', 'verify-ios-dsyms.py', 'private-beta-inputs.py'}
+                            for part in parts), parts)
+        self.verifier_calls.append(parts)
+
+    def write_export(self, path, build):
+        path.mkdir(mode=0o700)
+        stem = f'Aegis-beta-{VERSION}-{build}-ios'
+        assets = []
+        for name, raw in ((stem + '.ipa', b'fixture signed IPA bytes'), (stem + '.app.dSYM.zip', b'fixture dSYM')):
+            asset = path / name
+            asset.write_bytes(raw)
+            assets.append(dict(name=name, sha256=action.transport.digest(asset), size=len(raw)))
+        manifest = dict(repository=durable.REPOSITORY, applicationId='com.gcsa.aegis', platform='ios', format='ipa',
+                        profile='beta', version=VERSION, build=build, source=dict(SOURCE, dirty=False), assets=assets,
+                        details=dict(signing='app-store-export', signingMode='manual', privateBetaTestNode=True,
+                                     testFlightInternalTestingOnly=True, privateBetaQuota=False, privateBetaQuotaState='unavailable',
+                                     privateBetaTestCatalogue=True, privateBetaCatalogueSha256=CATALOGUE,
+                                     appleTeamId='fixture', certificateSha1='0' * 40, provisioningProfiles={}))
+        target = path / 'ios-manifest.json'
+        target.write_text(json.dumps(manifest))
+        (path / 'ios-manifest.json.sha256').write_text(action.transport.digest(target) + '  ios-manifest.json\n')
+
+    def publish_fixture(self, root, *, lose_receipt=False):
+        """The Apple transport boundary. Execute the real Python durable CLI before the fake send."""
+        params = action.internal_upload_parameters()
+        manifest_path = root / 'ios-manifest.json'
+        manifest = json.loads(manifest_path.read_text())
+        intent = {key: manifest[key] for key in ('platform', 'applicationId', 'version', 'build', 'profile', 'format')}
+        intent.update(operation='apple-upload', manifestSha256=action.transport.digest(manifest_path), parameters=params)
+        (root / 'apple-upload-started.json').write_text(json.dumps(dict(intent, startedAt='fixture', outcome='unknown')))
+        real_writer = durable.internal_beta_writer
+        with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-start', '--directory', str(root)]),
+              patch.object(durable, 'internal_beta_writer', side_effect=lambda *args: real_writer(*args, action=action))):
+            durable.main()
+        ipa = next(root.glob('*.ipa'))
+        self.transport_calls.append((os.environ['GITHUB_RUN_ID'], action.transport.digest(ipa), ipa.read_bytes()))
+        if lose_receipt:
+            raise ConnectionError('transport response lost')
+        result = dict(intent=intent, result=dict(status='uploaded_processing_unverified'), completedAt='fixture')
+        (root / 'apple-upload-result.json').write_text(json.dumps(result))
+        with (patch.object(sys, 'argv', ['ios-durable.py', 'upload-result', '--directory', str(root)]),
+              patch.object(durable, 'internal_beta_writer', side_effect=lambda *args: real_writer(*args, action=action))):
+            durable.main()
+
+    def test_archive_failure_two_recovery_claims_compile_same_build_once(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        original.reserve(CATALOGUE, durable.jobs, lambda _: None, True)  # Xcode failed before creating an export.
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702, recovery=True)
+        self.add_run(3703, recovery=True)
+        barrier = threading.Barrier(2)
+
+        def claim(run_id):
+            delivery = self.delivery(run_id, origin=3701)
+            try:
+                value = delivery.reserve(CATALOGUE, durable.jobs, lambda _: barrier.wait(timeout=5), True)
+            except ValueError:
+                return None
+            self.compile_calls.append(value)
+            self.write_export(delivery.pending(value) / 'export', value['build'])
+            return value
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            winners = [owner for owner in pool.map(claim, (3702, 3703)) if owner]
+        self.assertEqual(len(winners), 1)
+        self.assertEqual(len(self.compile_calls), 1)
+        self.assertEqual(winners[0]['build'], '37')
+        self.assertEqual(self.records.read('beta-recovery', original.key), winners[0])
+        self.assertEqual(self.records.read('export-start', original.key)['run_id'], '3701')
+        self.assertRegex(original.attempt(winners[0]).name, r'^\d{8}T\d{6}Z-run370[23]-1$')
+        self.api.runs[3701]['status'] = 'in_progress'  # A delayed old task still cannot write.
+        with self.assertRaisesRegex(ValueError, 'ownership'):
+            original.assert_current(self.records.read('export-start', original.key), recovering=False, producer=True)
+        self.assertEqual(self.transport_calls, [])
+
+    def packaged(self, build):
+        self.add_run(3801, build=build)
+        with self.context(3801, build=build):
+            action.package()
+        self.api.jobs[3801][0]['conclusion'] = 'success'
+        self.api.runs[3801]['status'] = 'completed'
+        delivery = self.delivery(3801, build=build)
+        _, owner = delivery.owners()
+        return delivery, owner, delivery.sealed(owner)
+
+    def recover(self, run_id, build, manifest, *, lose_receipt=False):
+        self.add_run(run_id, build=build, recovery=True)
+        with self.context(run_id, build=build, origin=3801, manifest=manifest, stage='upload') as workspace:
+            action.recover_internal_beta()
+            self.assertIn('route=upload', self.output_path.read_text())
+            action.restore_private_beta()
+            action.private_beta_preflight()
+            os.environ['AEGIS_PRIVATE_BETA_VERIFIED_MANIFEST_SHA256'] = manifest
+            with patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(workspace, lose_receipt=lose_receipt)):
+                action.private_beta_upload()
+            action.cleanup_private_beta_restore()
+            self.assertFalse(workspace.exists())
+
+    def test_new_run_uploads_original_mac_ipa_without_compiling(self):
+        delivery, owner, sealed = self.packaged('38')
+        package = delivery.attempt(owner) / 'package'
+        ipa = package / sealed['ipa']['name']
+        original_bytes = ipa.read_bytes()
+        self.recover(3802, '38', sealed['manifestSha256'])
+        self.assertEqual(len(self.compile_calls), 1)
+        self.assertEqual(self.transport_calls, [('3802', sealed['ipa']['sha256'], original_bytes)])
+        intent, result = delivery.journal()
+        self.assertEqual(intent['parameters']['producerRun'], '3801')
+        self.assertEqual(intent['parameters']['uploadRun'], '3802')
+        self.assertEqual(result['intent'], intent)
+        self.assertEqual(ipa.read_bytes(), original_bytes)
+        self.assertTrue(any('--expected-sha256' in args for args in self.verifier_calls))
+
+    def test_lost_receipt_reconciles_not_found_then_valid_without_another_send(self):
+        delivery, _, sealed = self.packaged('38')
+        with self.assertRaisesRegex(ConnectionError, 'transport response lost'):
+            self.recover(3802, '38', sealed['manifestSha256'], lose_receipt=True)
+        _, terminal = delivery.journal()
+        self.assertIsNone(terminal)
+        valid = self.apple('38', buildId='exact-build', processingState='VALID', expired=False,
+                           buildAudienceType='INTERNAL_ONLY', internalState='IN_BETA_TESTING',
+                           uploads=[dict(id='apple-upload', state='PROCESSING', buildId='exact-build',
+                                         ipaSha256=sealed['ipa']['sha256'])])
+        for number, inventory, expected in ((3803, self.apple('38'), 'upload_outcome_unknown'),
+                                             (3804, valid, 'internal_beta_available')):
+            self.add_run(number, build='38', recovery=True)
+            with self.context(number, build='38', origin=3801, apple=inventory):
+                with redirect_stdout(io.StringIO()) as report:
+                    action.recover_internal_beta()
+                self.assertIn(expected, report.getvalue())
+                self.assertIn('route=reconcile', self.output_path.read_text())
+        self.assertEqual(len(self.transport_calls), 1)
+        self.assertEqual(len(self.compile_calls), 1)
+
+    def test_unsealed_signed_export_is_repaired_and_tampering_never_falls_back_to_rebuild(self):
+        self.add_run(3801, build='38')
+        delivery = self.delivery(3801, build='38')
+        owner = delivery.reserve(CATALOGUE, durable.jobs, lambda _: None, True)
+        self.write_export(delivery.pending(owner) / 'export', '38')
+        self.api.runs[3801]['status'] = 'completed'
+        self.add_run(3802, build='38', recovery=True)
+        with self.context(3802, build='38', origin=3801):
+            action.recover_internal_beta()
+            self.assertIn('route=upload', self.output_path.read_text())
+        sealed = delivery.sealed(owner)
+        self.assertIsNotNone(sealed)
+        self.assertEqual(len(self.compile_calls), 0)
+        self.assertEqual(len(self.transport_calls), 0)
+        ipa = delivery.attempt(owner) / 'package' / sealed['ipa']['name']
+        ipa.write_bytes(b'changed')
+        self.add_run(3803, build='38', recovery=True)
+        self.api.runs[3802]['status'] = 'completed'
+        with self.context(3803, build='38', origin=3801, manifest=sealed['manifestSha256']):
+            with self.assertRaisesRegex(ValueError, 'Artifact content mismatch'):
+                action.restore_private_beta()
+        self.assertEqual(len(self.transport_calls), 0)
+        self.assertIsNone(self.records.read('beta-recovery', delivery.key))
+
+    def test_legacy_34_never_grants_recovery_and_lost_claim_ack_never_compiles(self):
+        self.add_run(3401, build='34', completed=True)
+        self.add_run(3402, build='34', recovery=True)
+        with self.context(3402, build='34', origin=3401):
+            delivery = self.delivery(3402, origin=3401, build='34')
+            self.records.create('export-start', delivery.key, dict(source=SOURCE, profile='beta', run_id='3401', attempt='1'))
+            with self.assertRaisesRegex(ValueError, 'enrolled internal Beta'):
+                action.recover_internal_beta()
+        self.add_run(3701)
+        origin = self.delivery(3701)
+        origin.reserve(CATALOGUE, durable.jobs, lambda _: None, True)
+        self.api.runs[3701]['status'] = 'completed'
+        self.add_run(3702, recovery=True)
+        self.api.lose_ack = True
+        with self.context(3702, origin=3701):
+            with self.assertRaisesRegex(ValueError, 'lost acknowledgement'):
+                action.package()
+        self.assertEqual(self.records.read('beta-recovery', origin.key)['run_id'], '3702')
+        self.assertEqual(self.compile_calls, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

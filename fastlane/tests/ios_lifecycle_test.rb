@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 require_relative 'release_test'
+require_relative '../lib/ios_status'
 
 class IosLifecycleTest < ReleaseFixture
   class Api
@@ -69,6 +70,71 @@ class IosLifecycleTest < ReleaseFixture
   def test_existing_processing_upload_blocks_duplicate_binary_before_pilot
     api = Api.new { |path, _| { 'data' => path == 'builds' ? [] : [{ 'id' => 'u' }] } }
     assert_raises(AegisRelease::Error) { client(api).upload('unused.ipa') }
+  end
+
+  def test_internal_beta_checks_apple_before_intent_and_blocks_transport_if_intent_fails
+    app = AegisRelease::IOS_ASC_APPLICATION_ID
+    ordering = []
+    uploads = []
+    api = Api.new do |path, _query|
+      ordering << path
+      { 'data' => path == "apps/#{app}/buildUploads" ? uploads : [] }
+    end
+    fastlane = Object.new
+    fastlane.define_singleton_method(:upload_to_testflight) { |**| ordering << 'transport' }
+    store = AegisRelease::AppleStore.new(request, fastlane, api: api, app_id: app)
+    assert_raises(AegisRelease::Error) do
+      store.upload('fixture.ipa') do |_send|
+        ordering << 'create intent'
+        raise AegisRelease::Error, 'create result lost'
+      end
+    end
+    assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent'], ordering
+    ordering.clear
+    store.upload('fixture.ipa') do |send|
+      ordering << 'create intent'
+      send.call
+    end
+    assert_equal ['builds', "apps/#{app}/buildUploads", 'create intent', 'transport'], ordering
+    ordering.clear
+    uploads << { 'id' => 'old-upload', 'attributes' => {
+      'cfBundleVersion' => '69', 'cfBundleShortVersionString' => '3.2.0',
+      'platform' => 'IOS', 'state' => { 'state' => 'FAILED' } } }
+    assert_raises(AegisRelease::Error) { store.upload('fixture.ipa') { flunk 'Apple conflict must precede intent' } }
+    assert_equal ['builds', "apps/#{app}/buildUploads"], ordering
+  end
+
+  def test_internal_beta_wait_retries_a_temporarily_empty_read_only_inventory
+    observed = 0
+    app = AegisRelease::IOS_ASC_APPLICATION_ID
+    upload_id = '87654321-9999-2222-1111-123456789101'
+    api = Api.new do |path, _query|
+      case path
+      when 'apps'
+        { 'data' => [{ 'id' => app, 'attributes' => { 'bundleId' => AegisRelease::APP_ID } }] }
+      when 'builds'
+        observed += 1
+        observed == 1 ? { 'data' => [] } : raw_build(audience: 'INTERNAL_ONLY')
+      when "apps/#{app}/buildUploads"
+        rows = [{ 'id' => upload_id, 'relationships' => { 'build' => { 'data' => { 'id' => 'exact-build' } } },
+                  'attributes' => { 'cfBundleVersion' => '69', 'cfBundleShortVersionString' => '3.2',
+                                    'platform' => 'IOS', 'state' => { 'state' => 'PROCESSING' } } }]
+        { 'data' => observed == 1 ? [] : rows }
+      when "buildUploads/#{upload_id}/buildUploadFiles"
+        { 'data' => [{ 'attributes' => { 'assetType' => 'ASSET', 'uti' => 'com.apple.ipa',
+                                       'sourceFileChecksums' => { 'file' => { 'algorithm' => 'SHA_256', 'hash' => 'A' * 64 } } } }] }
+      else
+        flunk path
+      end
+    end
+    query = AegisRelease::BuildStatus.new(version: '3.2', build: '69', api: api)
+    sleeps = []
+    result = query.wait_for_beta_visibility(clock: -> { 0 }, sleeper: ->(seconds) { sleeps << seconds })
+    assert_equal [15], sleeps
+    assert_equal 'VALID', result['processingState']
+    assert_equal 'PROCESSING', result['uploads'].first['state']
+    assert_equal 'a' * 64, result['uploads'].first['ipaSha256']
+    assert(api.calls.all? { |call| call.first == :get })
   end
 
   def test_metadata_validates_every_locale_before_any_mutation

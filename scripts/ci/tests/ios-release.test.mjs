@@ -526,7 +526,7 @@ test('public package upload is bound to the successful same-run producer', () =>
   assert(!JSON.stringify(packageJob.env).includes('AEGIS_ASC'));
   assert(packageJob.steps.find(s => s.name === 'Install signing material on the ephemeral runner').if.includes("== 'manual'"));
   const fresh = doc.jobs['check-unused'];
-  assert.equal(fresh.env.RELEASE_QUERY_MODE, 'unused');
+  assert.equal(fresh.env.RELEASE_QUERY_MODE, "${{ needs.admission.outputs.internal_beta == 'true' && 'beta-precheck' || 'unused' }}");
   assert.equal(fresh.environment, 'aegis-ios-store');
   const upload = doc.jobs['upload-new'];
   assert.deepEqual(upload.needs, ['admission', 'ios-package', 'seal-package']);
@@ -575,7 +575,7 @@ test('private Beta crosses the store gate without publishing its package', () =>
   assert(store.needs.includes('ios-package'));
   assert(store.if.includes("needs.ios-package.result == 'success'"));
   assert(store.if.includes("needs.ios-package.outputs.private_beta == 'true'"));
-  assert.equal(store.env.RELEASE_MANIFEST_SHA256, '${{ needs.ios-package.outputs.manifest_sha256 }}');
+  assert.equal(store.env.RELEASE_MANIFEST_SHA256, '${{ needs.ios-package.outputs.manifest_sha256 || needs.internal-beta-recovery.outputs.manifest_sha256 }}');
   const restore = store.steps.findIndex(s => s.run === 'python3 scripts/release/ios-action.py restore-private-beta');
   const upload = store.steps.findIndex(s => s.run === 'python3 scripts/release/ios-action.py private-beta-upload');
   const quota = store.steps.findIndex(s => s.run === 'python3 scripts/release/ios-action.py private-beta-preflight');
@@ -602,6 +602,36 @@ test('private Beta crosses the store gate without publishing its package', () =>
   assert(store.steps.find(s => s.run === 'python3 scripts/release/ios-action.py cleanup-private-beta-handoff').if.includes("steps.restore-cleanup.outcome == 'success'"));
   for (const job of ['seal-package', 'upload-new', 'ios-draft']) {
     assert(jobs[job].if.includes("needs.ios-package.outputs.private_beta == 'false'"));
+  }
+});
+
+test('internal Beta recovery routes mutually exclusive archive and private upload jobs', () => {
+  const workflow = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
+  const {jobs} = workflow;
+  assert(workflow.on.workflow_dispatch.inputs.operation.options.includes('恢复内测 Beta'));
+  assert.equal(jobs['internal-beta-recovery'].environment, 'aegis-ios-store');
+  assert(!workflow.concurrency.group.includes('恢复内测 Beta'));
+  assert(jobs.import.if.includes("!= 'recover-internal-beta'"));
+  assert(jobs.store.if.includes("!= 'recover-internal-beta'"));
+  const eligible = (job, needs, cancelled = false) => {
+    const condition = jobs[job].if.slice(3, -2).replace(/needs\.([a-z-]+)/gu, 'needs["$1"]');
+    return new Function('needs', 'cancelled', `return (${condition})`)(needs, () => cancelled);
+  };
+  for (const route of ['rebuild', 'upload', 'reconcile']) {
+    const needs = {
+      admission: {result: 'success', outputs: {operation: 'recover-internal-beta', private_alpha: 'false', signing_mode: 'manual'}},
+      'internal-beta-recovery': {result: 'success', outputs: {route}},
+      'check-unused': {result: 'skipped'},
+      'ios-archive': {result: 'skipped'},
+      'ios-package': {result: 'skipped'},
+    };
+    assert.equal(eligible('ios-package', needs), route === 'rebuild');
+    assert.equal(eligible('private-beta-store', needs), route === 'upload');
+    if (route === 'rebuild') {
+      needs['ios-package'] = {result: 'success', outputs: {private_beta: 'true'}};
+      assert(eligible('private-beta-store', needs));
+      assert(!eligible('private-beta-store', needs, true));
+    }
   }
 });
 

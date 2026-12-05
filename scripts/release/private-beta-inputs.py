@@ -229,13 +229,18 @@ def approved_digest(raw, internal):
     return hashlib.sha256(sealed).hexdigest()
 
 
-def stage_sealed(directory, internal):
-    if not directory or directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077:
-        raise ValueError('Private directory required')
+def approved_sealed(internal):
     filename = 'internal-beta.sealed' if internal else 'external-beta.sealed'
     limit = external_beta_nodes.MAX_INTERNAL_BYTES if internal else external_beta_nodes.MAX_SEALED_BYTES
     raw = external_beta_nodes.envelope(catalogue.read_private(private_input_root() / filename, limit), internal)
     require_approved_catalogue(raw, internal)
+    return raw
+
+
+def stage_sealed(directory, internal):
+    if not directory or directory.is_symlink() or not directory.is_dir() or directory.stat().st_mode & 0o077:
+        raise ValueError('Private directory required')
+    raw = approved_sealed(internal)
     if internal:
         mode = 'unavailable' if raw.startswith(external_beta_nodes.UNKNOWN_QUOTA_HEADER) else 'verified'
         if mode == 'verified':
@@ -253,7 +258,7 @@ def stage_sealed(directory, internal):
             raise
 
 
-def verify_sealed(ipa, directory, internal, expected_quota=None):
+def verify_sealed(ipa, directory, internal, expected_quota=None, expected_sha256=None):
     root = 'Payload/Aegis.app/'
     with zipfile.ZipFile(ipa) as archive:
         names = archive.namelist()
@@ -265,6 +270,8 @@ def verify_sealed(ipa, directory, internal, expected_quota=None):
             raise ValueError('Incorrect Beta audience')
         data = external_beta_nodes.verify_archive(archive, root, not internal, internal=internal)
     require_approved_catalogue(data, internal)
+    if expected_sha256 is not None and hashlib.sha256(data).hexdigest() != expected_sha256:
+        raise ValueError('Signed Beta catalogue differs from the archive allocation')
     if directory and data != (directory / 'nodes.sealed').read_bytes():
         raise ValueError('Beta catalogue differs from signing input')
     if internal:
@@ -279,10 +286,11 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('operation', choices=('quota', 'stage-external', 'verify-external',
                                               'rotate-external', 'prepare-internal', 'stage-internal',
-                                              'verify-internal', 'serve-quota', 'approve-internal', 'approve-external'))
+                                              'verify-internal', 'digest-internal', 'serve-quota', 'approve-internal', 'approve-external'))
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--ipa', type=Path)
     parser.add_argument('--expected-quota', choices=('verified', 'unavailable'))
+    parser.add_argument('--expected-sha256')
     args = parser.parse_args()
     try:
         if args.operation in ('rotate-external', 'prepare-internal'):
@@ -300,7 +308,10 @@ if __name__ == '__main__':
         elif args.operation in ('verify-external', 'verify-internal'):
             if args.ipa is None:
                 raise ValueError('IPA required')
-            verify_sealed(args.ipa, args.directory, args.operation == 'verify-internal', args.expected_quota)
+            verify_sealed(args.ipa, args.directory, args.operation == 'verify-internal', args.expected_quota,
+                          args.expected_sha256)
+        elif args.operation == 'digest-internal':
+            print(hashlib.sha256(approved_sealed(True)).hexdigest())
         elif args.operation == 'serve-quota':
             serve_quota()
         elif args.operation == 'quota':

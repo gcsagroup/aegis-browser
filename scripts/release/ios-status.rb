@@ -6,11 +6,29 @@ require 'digest'
 source = AegisRelease.source
 AegisRelease.command('node', File.join(AegisRelease::ROOT, 'scripts/ci/ios-release-preflight.mjs'), '--sha', source.fetch('sha'))
 require 'spaceship'
-token = Spaceship::ConnectAPI::Token.create(**AegisRelease::BuildStatus.token_options)
-api = AegisRelease::AscApi.new(token: token, read_only: true)
-query = AegisRelease::BuildStatus.new(version: ENV.fetch('RELEASE_VERSION'), build: ENV.fetch('RELEASE_BUILD'), api: api)
 mode = ENV.fetch('RELEASE_QUERY_MODE', 'status')
-AegisRelease.require!(%w[status wait release-wait unused].include?(mode), 'Unknown read-only query mode')
+AegisRelease.require!(%w[status wait release-wait unused beta-precheck beta-recovery].include?(mode), 'Unknown read-only query mode')
+begin
+  token = Spaceship::ConnectAPI::Token.create(**AegisRelease::BuildStatus.token_options)
+  api = AegisRelease::AscApi.new(token: token, read_only: true)
+  query = AegisRelease::BuildStatus.new(version: ENV.fetch('RELEASE_VERSION'), build: ENV.fetch('RELEASE_BUILD'), api: api)
+  if mode == 'beta-recovery' && ENV['RELEASE_BETA_WAIT_FOR_UPLOAD'] == 'true'
+    inventory = query.wait_for_beta_visibility
+  elsif mode.start_with?('beta-')
+    inventory = query.beta_inventory(checksum: mode == 'beta-recovery')
+  end
+rescue StandardError
+  raise unless mode == 'beta-precheck'
+  warn '::warning::Apple could not confirm build availability. Packaging can proceed; the upload gate still requires Apple readback.'
+  exit
+end
+if mode == 'beta-precheck'
+  abort 'Apple already has this build or upload; use Status or Recover internal Beta.' if inventory['buildId'] || !inventory.fetch('uploads').empty?
+  exit
+elsif mode == 'beta-recovery'
+  File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |f| f.puts("inventory=#{JSON.generate(inventory)}") }
+  exit
+end
 wait_error = nil
 begin
   value = %w[wait release-wait].include?(mode) ? query.wait : query.call

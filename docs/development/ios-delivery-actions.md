@@ -191,17 +191,53 @@ The response is bound to one installation and the signed resource digest. The de
 
 内外测目录由操作员通过 SSH 配置。测试者在普通窗口的“设置 → 流量管理”分享本机授权请求，接收单独下发的授权码后启用配置。内测缺少新账户额度描述时，已授权的线路可用，流量显示 `--`。提供了新账户描述时，签名、上传及应用内选路分别核验额度。已发布构建保留该构建原有的目录和授权方式。
 
-The private handoff is bound to the repository, run, first attempt, runner, source
-and manifest. It is removed after upload processing. If the store job never starts,
-the owner-only copy remains for reconciliation. A cancelled restore cleans its
-run-bound staging or restored workspace copy and retains that original copy. Cleanup
-checks the directory identity recorded before copying and keeps its ownership marker
-until the private copy is removed, including after an interrupted cleanup. It is not a public artifact or a
-reusable upload token. Runner admission must explicitly allow `private-beta-store`.
+#### Recover internal Beta / 恢复内测 Beta
 
-私有交接绑定仓库、run、首次 attempt、runner、源码与清单，上传处理后清除。若商店
-作业未能启动，私有副本保留用于核对，不作为公开工件或可复用上传令牌。runner 准入
-须明确允许 `private-beta-store`。
+Start as usual with **Package and upload / Beta / manual / private_beta: yes** on
+upstream `main`. To resume, choose **恢复内测 Beta** under **iOS Delivery · Simple**
+and enter **Version**, **Build**, and **Original GitHub run ID**. Use the run that
+first reserved the build, including after a recovery archive. Both jobs still
+require their existing Signing and Store environment approvals. Runner admission
+must allow `internal-beta-recovery` and `private-beta-store` on the original signing
+Mac. The workflow checks the runner name and the original private-storage identity.
+
+The recovery run uses the following evidence.
+
+- When the original archive terminated before uploading, Apple confirms neither a
+  build nor an upload, and the host holds no complete or partial export, one run
+  may claim a same-build archive. It must use the original source SHA/tree and
+  approved catalogue.
+- When a signed package is available, the Store job restores the original IPA,
+  dSYM and manifest, verifies their hashes, signature, audience, catalogue and
+  applicable quota, and checks Apple again before creating the upload intent.
+- Once the upload intent exists, recovery only checks Apple. A temporarily absent
+  upload gets a bounded read-only wait with the last observation in the run
+  summary. Apple readiness and upload processing are reported separately. Receipt
+  correlation requires the Apple build-to-upload relationship and the IPA SHA-256.
+  Some uploads may lack that checksum in Apple's response, leaving provenance
+  pending or unverified. If Apple reports failure, deliver the fix with a new build.
+
+操作员继续从上游 `main` 使用 **Package and upload / Beta / manual / private_beta: yes**
+开始。中断后在 Simple 选择 **恢复内测 Beta**，填写版本、整数 build 和首次占号的
+GitHub run ID。原包存在时从原签名 Mac 继续，同号重建最多一次，已登记上传意向时只对账。
+写入要求当前主线仍是原包源码。后续如已切换源码，已开始上传的交付仍可只读对账。
+历史占号缺少新格式证据时，用 **Status** 或 **Wait** 查看 Apple 状态。
+
+Internal Beta archives are retained under
+`~/.local/share/aegis-internal-beta/VERSION/BUILD/UTC-runID-ATTEMPT/` on the signing Mac.
+The timestamp and run identity are part of the private path and receipt. The IPA
+filename and all three bundle versions use the formal integer build. Retrieve the
+original IPA, dSYM, manifest and checksum over the approved private host channel.
+The Store job cleans its workspace copy. The signing-host operator may remove the
+sealed directory after verified internal delivery and confirmed private retrieval,
+according to the host's retention policy. Keep the host identity and permanent
+receipts. Preserve interrupted staging and exports for reconciliation.
+
+External Beta retains its existing same-run handoff. Runner admission must allow
+`private-beta-store`. Its owner-only copy is cleaned after Store processing, or
+left for manual inspection if the Store job never starts.
+
+See the [internal Beta delivery SDD](../plans/ios-beta-delivery-sdd/SDD.zh-CN.md).
 
 ## Full / 分阶段交付
 

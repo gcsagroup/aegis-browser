@@ -87,6 +87,24 @@ class DeliveryPlanTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     planner.normalize('workflow_dispatch', 'refs/heads/main', dict(inputs, **invalid), mode)
 
+    def test_recovery_only_normalizes_a_first_party_simple_internal_beta_request(self):
+        inputs = dict(operation='恢复内测 Beta', version='1.1.0', build='37', original_beta_run_id='3701')
+        planned = planner.normalize('workflow_dispatch', 'refs/heads/main', inputs)
+        self.assertEqual({key: planned[key] for key in ('operation', 'profile', 'signing_mode', 'destination',
+                                                       'internal_beta', 'original_beta_run_id')},
+                         dict(operation='recover-internal-beta', profile='beta', signing_mode='manual',
+                              destination='testflight', internal_beta='true', original_beta_run_id='3701'))
+        for change in (dict(original_beta_run_id=''), dict(original_beta_run_id='37/1'),
+                       dict(private_beta='external'), dict(private_alpha='yes'), dict(build='037')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                planner.normalize('workflow_dispatch', 'refs/heads/main', inputs | change)
+        with self.assertRaises(ValueError):
+            planner.normalize('workflow_dispatch', 'refs/heads/main', inputs, 'full')
+        normal = dict(operation='Package and upload', product='Beta', signing_mode='manual', version='1.1.0', build='37')
+        for audience, enrollment in (('no', 'false'), ('external', 'false'), ('yes', 'true')):
+            self.assertEqual(planner.normalize('workflow_dispatch', 'refs/heads/main',
+                                              normal | dict(private_beta=audience))['internal_beta'], enrollment)
+
     def test_private_alpha_requires_explicit_manual_simple_upload_from_main(self):
         inputs = dict(operation='Package and upload', product='Alpha', signing_mode='manual',
                       version='1.0.3', build='13', private_alpha='yes')
