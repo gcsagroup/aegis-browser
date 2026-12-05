@@ -28,6 +28,7 @@ class WorkflowApi(FakeGitHub):
         super().__init__()
         self.runs = {}
         self.jobs = {}
+        self.artifacts = {}
 
     def request(self, path, payload=None, missing=False):
         if path == '':
@@ -39,6 +40,9 @@ class WorkflowApi(FakeGitHub):
             if '/jobs?' in path:
                 rows = self.jobs[run_id]
                 return deepcopy(dict(total_count=len(rows), jobs=rows))
+            if '/artifacts?' in path:
+                rows = self.artifacts.get(run_id, [])
+                return deepcopy(dict(total_count=len(rows), artifacts=rows))
             return deepcopy(self.runs[run_id])
         return super().request(path, payload, missing)
 
@@ -87,6 +91,7 @@ class RecoveryFixture(unittest.TestCase):
         env = dict(GITHUB_REPOSITORY=durable.REPOSITORY, GITHUB_RUN_ID=str(run_id), GITHUB_RUN_ATTEMPT='1',
                    GITHUB_REF='refs/heads/main', GITHUB_EVENT_NAME='workflow_dispatch',
                    RELEASE_RUN_ID=run, RUNNER_ENVIRONMENT='self-hosted', RUNNER_OS='macOS', RUNNER_NAME='fixture-mac',
+                   RELEASE_SIGNING_RUNNER_NAME='fixture-mac',
                    RELEASE_RECOVERABLE='true', RELEASE_RECOVERY_KIND=self.kind, RELEASE_SIGNING_MODE='manual',
                    AEGIS_IOS_BETA_TEST_NODE_ENABLED=str(self.kind == 'external-beta').lower(),
                    AEGIS_IOS_EXTERNAL_BETA=str(self.kind == 'external-beta').lower(),
@@ -176,6 +181,7 @@ class RecoveryFixture(unittest.TestCase):
         self.add_run(3701)
         original = self.delivery(3701)
         original.reserve(self.input_digest, durable.jobs, lambda _: None, True)  # Xcode failed before creating an export.
+        self.api.jobs[3701][1].update(conclusion='cancelled', runner_id=None, runner_name=None)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         self.add_run(3703, recovery=True)
@@ -204,6 +210,17 @@ class RecoveryFixture(unittest.TestCase):
             original.assert_current(self.records.read('export-start', original.key), recovering=False, producer=True)
         self.assertEqual(self.transport_calls, [])
 
+    def seal_public_artifact(self, delivery, owner):
+        run_id = int(owner['run_id'])
+        package_job = self.api.jobs[run_id][0]
+        package_job['conclusion'] = 'success'
+        self.api.jobs[run_id].append(dict(package_job, id=run_id * 10 + 3, name='seal-package', steps=[]))
+        self.api.artifacts[run_id] = [dict(id=run_id * 10 + 4, name=f'ios-package-{run_id}-1', expired=False,
+                                           digest='sha256:' + 'd' * 64)]
+        with (patch.object(durable, 'records', return_value=self.records),
+              patch.object(durable, 'source', return_value=SOURCE)):
+            durable.seal(delivery.attempt(owner) / 'package', {})
+
     def packaged(self, build):
         self.add_run(3801, build=build)
         with self.context(3801, build=build):
@@ -212,6 +229,8 @@ class RecoveryFixture(unittest.TestCase):
         self.api.runs[3801]['status'] = 'completed'
         delivery = self.delivery(3801, build=build)
         _, owner = delivery.owners()
+        if self.kind == 'standard':
+            self.seal_public_artifact(delivery, owner)
         return delivery, owner, delivery.sealed(owner)
 
     def recover(self, run_id, build, manifest, *, lose_receipt=False):
@@ -279,6 +298,80 @@ class RecoveryFixture(unittest.TestCase):
 
     def test_lost_receipt_stays_read_only_for_each_product(self):
         self.exercise_products(self.scenario_lost_receipt_reconciles_not_found_then_valid_without_another_send)
+
+    def test_cancelled_store_must_be_unassigned_to_allow_rebuild(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        owner = original.reserve(None, durable.jobs, lambda _: None, True)
+        self.api.runs[3701]['status'] = 'completed'
+        store = self.api.jobs[3701][1]
+        for assignment in ({}, dict(runner_id=8, runner_name='fixture-mac'), dict(runner_id=None)):
+            with self.subTest(assignment=assignment):
+                store.update(conclusion='cancelled', **assignment)
+                with self.assertRaisesRegex(ValueError, 'terminated before upload'):
+                    original.recovery_route(owner, owner, durable.jobs, True)
+        self.assertEqual(self.transport_calls, [])
+
+    def test_external_beta_interrupted_input_staging_does_not_count_as_an_export(self):
+        self.profile, self.kind = 'beta', 'external-beta'
+        self.add_run(3701)
+        original = self.delivery(3701)
+        owner = original.reserve(CATALOGUE, durable.jobs, lambda _: None, True)
+        pending = original.pending(owner)
+        (pending / 'private-beta-interrupted').mkdir(mode=0o700)
+        (pending / 'export').mkdir(mode=0o700)
+        self.api.runs[3701]['status'] = 'completed'
+        self.assertEqual(original.recovery_route(owner, owner, durable.jobs, True), 'rebuild')
+        (pending / 'export' / 'partial.ipa').touch()
+        self.assertEqual(original.recovery_route(owner, owner, durable.jobs, True), 'repair')
+
+    def test_wrong_scheduled_runner_cannot_allocate_a_build(self):
+        self.add_run(3701)
+        delivery = self.delivery(3701)
+        with self.context(3701):
+            os.environ['RUNNER_NAME'] = 'other-mac'
+            with self.assertRaisesRegex(ValueError, 'protected main workflow on the signing Mac'):
+                action.package()
+        self.assertIsNone(self.records.read('export-start', delivery.key))
+        self.assertEqual(self.compile_calls, [])
+
+    def test_standard_handoff_blocks_missing_or_invalid_public_provenance_before_transport(self):
+        self.profile = 'release'
+        delivery, owner, sealed = self.packaged('38')
+        self.add_run(3802, build='38', recovery=True)
+        original_read = self.records.read
+        with self.context(3802, build='38', origin=3801, manifest=sealed['manifestSha256'], stage='upload') as workspace:
+            for record in (None, {**original_read('package', delivery.key), 'artifact_name': 'ios-delivery-3801-1'}):
+                with (patch.object(self.records, 'read', side_effect=lambda kind, key: record if kind == 'package' else original_read(kind, key)),
+                      self.assertRaisesRegex(ValueError, 'permanent original public package locator')):
+                    action.restore_private_beta()
+            artifact = self.api.artifacts[3801][0]
+            artifact['expired'] = True
+            with self.assertRaisesRegex(ValueError, 'missing, expired'):
+                action.restore_private_beta()
+            artifact['expired'] = False
+            self.api.jobs[3801][-1]['conclusion'] = 'failure'
+            with self.assertRaisesRegex(ValueError, 'successful original package and seal'):
+                action.restore_private_beta()
+            self.assertFalse(workspace.exists())
+        self.assertTrue((delivery.attempt(owner) / 'package' / sealed['ipa']['name']).is_file())
+        self.assertEqual(delivery.journal(), (None, None))
+        self.assertEqual(self.transport_calls, [])
+
+    def test_restore_rejects_staging_acl_before_copying_ipa(self):
+        delivery, owner, sealed = self.packaged('38')
+        self.add_run(3802, build='38', recovery=True)
+        with self.context(3802, build='38', origin=3801, manifest=sealed['manifestSha256']) as workspace:
+            def acl(path):
+                return ['inherited allow read'] if path.parent.name == '.private-beta-restore-ios-gh-3802-1' else []
+
+            with (patch.object(beta, 'acl_entries', side_effect=acl),
+                  patch.object(action.shutil, 'copytree') as copy, self.assertRaisesRegex(ValueError, 'owner-only')):
+                action.restore_private_beta()
+            copy.assert_not_called()
+            self.assertFalse(workspace.exists())
+            self.assertEqual(list(workspace.parent.iterdir()), [])
+        self.assertTrue((delivery.attempt(owner) / 'package' / sealed['ipa']['name']).is_file())
 
     def test_external_beta_rechecks_the_allocated_catalogue(self):
         self.profile, self.kind = 'beta', 'external-beta'
@@ -353,6 +446,7 @@ class RecoveryFixture(unittest.TestCase):
         delivery = self.delivery(3702, origin=3701)
         _, owner = delivery.owners()
         sealed = delivery.sealed(owner)
+        self.seal_public_artifact(delivery, owner)
         with self.context(3702, origin=3701, manifest=sealed['manifestSha256'], stage='upload') as workspace:
             action.restore_private_beta()
             action.manual_preflight()

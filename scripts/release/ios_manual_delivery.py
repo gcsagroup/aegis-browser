@@ -8,6 +8,7 @@ import re
 import secrets
 
 from product_delivery import allocation
+from private_alpha_inputs import acl_entries
 
 SCHEMA = 'ios-manual-delivery-v1'
 UPLOAD_STEPS = {'private-beta-store': 'Upload sealed private package to TestFlight',
@@ -31,6 +32,12 @@ def job_name(job):
     return job['name'].rsplit(' / ', 1)[-1]
 
 
+def signing_runner_label(name):
+    if not isinstance(name, str) or not re.fullmatch(r'[ -~]{1,64}', name) or name != name.strip():
+        raise ValueError('Configure the exact GitHub Actions signing runner name')
+    return 'aegis-ios-delivery-' + hashlib.sha256(name.encode()).hexdigest()[:32]
+
+
 def never_uploaded(jobs, store, *, sealed=False):
     """Require skipped transport, or an empty permanent journal after enrolled sealed preflight."""
     for job in jobs:
@@ -42,6 +49,10 @@ def never_uploaded(jobs, store, *, sealed=False):
             continue
         if name != store:
             return False
+        if (job['status'] == 'completed' and job['conclusion'] == 'cancelled' and not steps
+                and 'runner_id' in job and job['runner_id'] in (None, 0)
+                and 'runner_name' in job and job['runner_name'] in (None, '')):
+            continue
         transfer = [step['conclusion'] for step in steps if step['name'] == UPLOAD_STEPS[name]]
         if transfer != ['skipped'] and not (sealed and transfer in (['failure'], ['cancelled'])):
             return False
@@ -52,7 +63,7 @@ def private(path, *, file=False, confined=False):
     if path.resolve() != path or not (path.is_file() if file else path.is_dir()):
         raise ValueError('iOS delivery path unavailable on the original signing Mac')
     info = path.stat()
-    if info.st_uid != os.getuid() or (not confined and info.st_mode & 0o077):
+    if info.st_uid != os.getuid() or (not confined and info.st_mode & 0o077) or acl_entries(path):
         raise ValueError('iOS delivery path must be owner-only')
     return path
 
@@ -241,6 +252,7 @@ class Delivery:
         self.attempt(value).parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         private(self.attempt(value).parent)
         pending.mkdir(mode=0o700)
+        private(pending)
         return value
 
     def recovery_route(self, origin, owner, read_jobs, apple_absent):

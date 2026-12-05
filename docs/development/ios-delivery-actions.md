@@ -185,13 +185,32 @@ Enter Version, Build, and the original GitHub run ID. The allocation determines
 the product, signing Mac and protected input type. Private Alpha stays on its
 dedicated runner.
 
+Before enabling manual **Package and upload**, set the repository variables
+`AEGIS_IOS_MANUAL_SIGNING_RUNNER_NAME` for the shared signing Mac and
+`AEGIS_IOS_PRIVATE_ALPHA_RUNNER_NAME` for the dedicated private Alpha Mac.
+On each named runner, keep its existing labels and add the following label
+exactly once across the pool. Use the runner name as displayed in GitHub.
+
+```bash
+printf 'aegis-ios-delivery-%s\n' "$(printf '%s' "$runner_name" | shasum -a 256 | cut -c1-32)"
+```
+
+Keep the runner name, label and local storage available for outstanding
+allocations when changing either repository variable. Recovery uses the
+runner recorded by the original attempt.
+
 - A terminated archive with a complete job inventory, no export and no upload can
   compete for one same-build rebuild. The source SHA/tree and inputs must match.
+  An unassigned Store job cancelled before any steps can qualify. GeoSite
+  freshness is checked before compiling a rebuild.
   If the Store readback expires while awaiting signing approval, start recovery
   again to get a fresh Apple observation.
 - A signed package can resume from its exact original IPA, dSYM and manifest.
   The Store verifies the original bytes, signature, audience and applicable
   inputs, then records the sole upload intent after the Apple availability check.
+  A standard delivery also requires the successful original seal and its live,
+  immutable `ios-package` artifact. If that evidence is unavailable, the
+  original IPA remains on the signing Mac and the upload is blocked.
 - Once the intent exists, the recovery run reads Apple only. A temporarily absent
   Apple upload gets a bounded wait with the last observation in the Summary.
   A missing Apple IPA SHA-256 leaves package provenance unverified.

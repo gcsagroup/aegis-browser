@@ -138,7 +138,8 @@ jobs:
       recovery_kind: ${{ steps.plan.outputs.recovery_kind }}
       original_run_id: ${{ steps.plan.outputs.original_run_id }}
       private_alpha_runner_group: ${{ steps.private-alpha-runner.outputs.group }}
-      private_alpha_runner_label: ${{ steps.private-alpha-runner.outputs.label }}
+      signing_runner_name: ${{ steps.plan.outputs.signing_runner_name }}
+      signing_runner_labels: ${{ steps.plan.outputs.signing_runner_labels }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -152,17 +153,15 @@ jobs:
         run: node scripts/ci/ios-operator.mjs --context delivery
       - id: plan
         name: Normalize exact package or existing-state route
+        env:
+          SHARED_IOS_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
+          PRIVATE_ALPHA_LABEL: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_LABEL }}
+          SHARED_IOS_RUNNER_NAME: ${{ vars.AEGIS_IOS_MANUAL_SIGNING_RUNNER_NAME }}
+          PRIVATE_ALPHA_RUNNER_NAME: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_NAME }}
         run: python3 scripts/release/ios-delivery-plan.py
       - name: Verify bundled GeoSite release
-        if: ${{ steps.plan.outputs.operation == 'package' || steps.plan.outputs.operation == 'package-upload' || steps.plan.outputs.operation == 'recover-delivery' }}
-        run: |
-          # Authenticity is checked against the bundled tag; latest only bounds how far the bundle trails.
-          tag=$(jq -er .tag_name apps/ios/AegisApp/GeoSite/geosite-release.json)
-          [[ "$tag" =~ ^[0-9]{14}$ ]] || { echo '::error::Invalid bundled GeoSite tag' >&2; exit 1; }
-          gh api "repos/XTLS/Xray-rules-dat/releases/tags/$tag" > "$RUNNER_TEMP/aegis-geosite-official.json"
-          gh api repos/XTLS/Xray-rules-dat/releases/latest > "$RUNNER_TEMP/aegis-geosite-latest.json"
-          python3 -B scripts/release/verify-geosite-release.py --official "$RUNNER_TEMP/aegis-geosite-official.json" \
-            --latest "$RUNNER_TEMP/aegis-geosite-latest.json"
+        if: ${{ steps.plan.outputs.operation == 'package' || steps.plan.outputs.operation == 'package-upload' }}
+        run: bash scripts/ci/verify-ios-delivery-geosite.sh
       - id: shared-runner
         name: Require a shared iOS runner label that excludes the private Alpha runner
         # Status, receipt-free Wait and Release Wait run only on ubuntu-24.04.
@@ -171,7 +170,7 @@ jobs:
           PRIVATE_ALPHA_LABEL: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_LABEL }}
           SHARED_IOS_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
         run: |
-          # Every macOS delivery job selects [self-hosted, macOS, ARM64, shared].
+          # Shared macOS jobs must keep the shared runner label.
           # A built-in, empty or private label would let those jobs land on the
           # dedicated private Alpha runner, whose group admits this workflow.
           reject_shared() {
@@ -227,7 +226,7 @@ jobs:
               self-hosted|macos|linux|windows|x64|arm|arm64) reject_runner ;;
             esac
           done
-          printf 'group=%s\nlabel=%s\n' "$PRIVATE_ALPHA_GROUP" "$PRIVATE_ALPHA_LABEL" >> "$GITHUB_OUTPUT"
+          printf 'group=%s\n' "$PRIVATE_ALPHA_GROUP" >> "$GITHUB_OUTPUT"
       - name: Reject an earlier unresolved upload for this version and build
         if: ${{ steps.plan.outputs.operation == 'package-upload' }}
         env:
@@ -330,7 +329,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    runs-on: [self-hosted, macOS, ARM64, '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']
+    runs-on: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
     environment: aegis-ios-store
     timeout-minutes: 15
     outputs: &delivery-recovery-outputs
@@ -341,6 +340,7 @@ jobs:
     env: &delivery-recovery-env
       RELEASE_OPERATION: recover-delivery
       RELEASE_RECOVERABLE: 'true'
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
       RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
       AEGIS_IOS_ALPHA_NODES_ENABLED: ${{ needs.admission.outputs.private_alpha }}
       RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
@@ -354,6 +354,14 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       GH_TOKEN: ${{ github.token }}
     steps: &delivery-recovery-steps
+      - &require-signing-runner
+        name: Require the admitted signing runner
+        if: ${{ env.RELEASE_RECOVERABLE == 'true' }}
+        run: |
+          if [[ -z "$RUNNER_NAME" || "$RUNNER_NAME" != "$RELEASE_SIGNING_RUNNER_NAME" ]]; then
+            echo '::error::Job landed on a different runner than the admitted signing Mac' >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -388,7 +396,7 @@ jobs:
       actions: read
     runs-on:
       group: ${{ needs.admission.outputs.private_alpha_runner_group }}
-      labels: [self-hosted, macOS, ARM64, '${{ needs.admission.outputs.private_alpha_runner_label }}']
+      labels: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
     environment: aegis-ios-store
     timeout-minutes: 15
     outputs: *delivery-recovery-outputs
@@ -404,7 +412,7 @@ jobs:
       - check-unused
       - ios-archive
       - delivery-recovery
-    runs-on: [self-hosted, macOS, ARM64, '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']
+    runs-on: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
     environment: aegis-ios-signing
     timeout-minutes: 50
     outputs:
@@ -414,6 +422,7 @@ jobs:
       RELEASE_STAGE: package
       RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
       RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
       RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
       RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
       RELEASE_RECOVERY_APPLE: ${{ needs.delivery-recovery.outputs.apple }}
@@ -439,6 +448,7 @@ jobs:
       AEGIS_IOS_PROFILES: ${{ vars.AEGIS_IOS_PROFILES }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - *require-signing-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -447,6 +457,9 @@ jobs:
           node-version: 22.23.1
       - name: Ensure Ruby 3.3.6 and gems
         uses: ./.github/actions/ensure-ios-ruby
+      - name: Verify bundled GeoSite release before rebuilding
+        if: ${{ env.RELEASE_OPERATION == 'recover-delivery' }}
+        run: bash scripts/ci/verify-ios-delivery-geosite.sh
       - name: Revalidate source and locked runtime
         run: |
           node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
@@ -511,7 +524,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ steps.package.outputs.private_beta == 'false' }}
         with:
-          name: ${{ needs.admission.outputs.operation == 'package-upload' && format('ios-package-{0}-{1}', github.run_id, github.run_attempt) || format('ios-delivery-{0}-{1}', github.run_id, github.run_attempt) }}
+          name: &public-package-artifact ${{ (needs.admission.outputs.operation == 'package-upload' || needs.admission.outputs.operation == 'recover-delivery') && format('ios-package-{0}-{1}', github.run_id, github.run_attempt) || format('ios-delivery-{0}-{1}', github.run_id, github.run_attempt) }}
           path: .artifacts/ios-delivery/package.zip
           if-no-files-found: error
           retention-days: 30
@@ -534,7 +547,7 @@ jobs:
       actions: read
     runs-on:
       group: ${{ needs.admission.outputs.private_alpha_runner_group }}
-      labels: [self-hosted, macOS, ARM64, '${{ needs.admission.outputs.private_alpha_runner_label }}']
+      labels: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
     environment: aegis-ios-signing
     timeout-minutes: 70
     outputs:
@@ -542,6 +555,7 @@ jobs:
     env:
       RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
       RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
       RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
       RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
       RELEASE_RECOVERY_APPLE: ${{ needs.private-alpha-recovery.outputs.apple }}
@@ -554,6 +568,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       GH_TOKEN: ${{ github.token }}
     steps:
+      - *require-signing-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
@@ -568,6 +583,9 @@ jobs:
         with:
           go-version: '1.27.3'
           cache: false
+      - name: Verify bundled GeoSite release before rebuilding
+        if: ${{ env.RELEASE_OPERATION == 'recover-delivery' }}
+        run: bash scripts/ci/verify-ios-delivery-geosite.sh
       - name: Revalidate operator and exact source before loading private inputs
         run: |
           node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
@@ -621,13 +639,14 @@ jobs:
       actions: read
     runs-on:
       group: ${{ needs.admission.outputs.private_alpha_runner_group }}
-      labels: [self-hosted, macOS, ARM64, '${{ needs.admission.outputs.private_alpha_runner_label }}']
+      labels: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
     environment: aegis-ios-store
     timeout-minutes: 45
     env:
       RELEASE_STAGE: upload
       RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
       RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
       RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
       RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
       RELEASE_SIGNING_MODE: ${{ needs.admission.outputs.signing_mode }}
@@ -640,6 +659,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       GH_TOKEN: ${{ github.token }}
     steps: &private-ios-store-steps
+      - *require-signing-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -688,13 +708,14 @@ jobs:
     permissions:
       contents: write
       actions: read
-    runs-on: [self-hosted, macOS, ARM64, '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']
+    runs-on: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
     environment: aegis-ios-store
     timeout-minutes: 45
     env:
       RELEASE_STAGE: upload
       RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
       RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
       RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
       RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
       RELEASE_SIGNING_MODE: ${{ needs.admission.outputs.signing_mode }}
@@ -731,7 +752,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ${{ needs.admission.outputs.operation == 'package-upload' && format('ios-package-{0}-{1}', github.run_id, github.run_attempt) || format('ios-delivery-{0}-{1}', github.run_id, github.run_attempt) }}
+          name: *public-package-artifact
           path: .artifacts/download
       - name: Verify original bytes and publish the permanent package locator
         run: |
@@ -903,13 +924,14 @@ jobs:
       - ios-package
       - seal-package
       - delivery-recovery
-    runs-on: [self-hosted, macOS, ARM64, '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']
+    runs-on: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
     environment: aegis-ios-store
     timeout-minutes: 45
     env:
       RELEASE_STAGE: upload
       RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
       RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
       RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
       RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
       RELEASE_SIGNING_MODE: ${{ needs.admission.outputs.signing_mode }}
@@ -928,6 +950,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       IMPORT_KIND: new-upload
     steps:
+      - *require-signing-runner
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false

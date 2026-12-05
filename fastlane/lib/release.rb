@@ -346,7 +346,8 @@ module AegisRelease
                             'Private Beta inputs require Beta with explicit manual signing')
       AegisRelease.require!(request.destination == 'testflight', 'Private Beta inputs require TestFlight upload')
       FileUtils.mkdir_p(request.directory)
-      Dir.mktmpdir('private-beta-', request.directory) do |private_dir|
+      input_parent = ENV['RELEASE_RECOVERABLE'] == 'true' ? File.dirname(request.directory) : request.directory
+      Dir.mktmpdir('private-beta-', input_parent) do |private_dir|
         helper = File.join(request.root, 'scripts/release/private-beta-inputs.py')
         run('python3', helper, 'stage-external', '--directory', private_dir)
         allocated_catalogue = ENV['AEGIS_IOS_MANUAL_INPUT_SHA256'] if ENV['RELEASE_RECOVERABLE'] == 'true'

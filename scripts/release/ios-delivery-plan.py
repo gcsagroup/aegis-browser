@@ -239,7 +239,23 @@ def resolve_recovery(values, store):
             'Original run did not reserve this version/build in the manual recovery workflow')
     private_alpha, external_beta = kind == 'private-alpha', kind == 'external-beta'
     values.update(profile=profile, recovery_kind=kind, private_alpha=str(private_alpha).lower(),
-                  private_beta=str(external_beta).lower(), external_beta=str(external_beta).lower())
+                  private_beta=str(external_beta).lower(), external_beta=str(external_beta).lower(),
+                  signing_runner_name=record.get('runner'))
+
+
+def signing_runner(values, environment):
+    private_alpha = values.get('private_alpha') == 'true'
+    label_variable = 'PRIVATE_ALPHA_LABEL' if private_alpha else 'SHARED_IOS_LABEL'
+    labels = ['self-hosted', 'macOS', 'ARM64', environment.get(label_variable, '')]
+    if values.get('recoverable') == 'true':
+        if values['operation'] == 'recover-delivery':
+            name = values['signing_runner_name']
+        else:
+            name_variable = 'PRIVATE_ALPHA_RUNNER_NAME' if private_alpha else 'SHARED_IOS_RUNNER_NAME'
+            name = environment.get(name_variable)
+        labels.append(recovery.signing_runner_label(name))
+        values['signing_runner_name'] = name
+    values['signing_runner_labels'] = json.dumps(labels)
 
 
 def tag_signing_mode(repository, tag, sha, api):
@@ -283,6 +299,7 @@ if __name__ == '__main__':
             'New package upload cannot be rerun; reconcile the original run before selecting a new build')
     if values['operation'] == 'recover-delivery':
         resolve_recovery(values, Records(GitHub('gcsagroup/aegis-browser'), 1348409663, '6827988433'))
+    signing_runner(values, os.environ)
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         for key, value in sorted(values.items()):
             output.write(key+'='+value+'\n')

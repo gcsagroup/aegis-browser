@@ -99,12 +99,14 @@ class DeliveryPlanTests(unittest.TestCase):
                 planner.normalize('workflow_dispatch', 'refs/heads/main', inputs | change)
         with self.assertRaises(ValueError):
             planner.normalize('workflow_dispatch', 'refs/heads/main', inputs, 'full')
+        runner_env = dict(SHARED_IOS_LABEL='shared-signing', PRIVATE_ALPHA_LABEL='private-signing',
+                          SHARED_IOS_RUNNER_NAME='new shared runner', PRIVATE_ALPHA_RUNNER_NAME='new alpha runner')
         for profile, kind in (('alpha', 'standard'), ('beta', 'standard'), ('release', 'standard'),
                               ('alpha', 'private-alpha'), ('beta', 'external-beta')):
             store = Records(FakeGitHub(), 123, '456')
             store.create('export-start', planner.allocation('456', '1.1.0', '37'),
                          dict(schema=planner.recovery.SCHEMA, version='1.1.0', build='37', run_id='3701',
-                              kind=kind, profile=profile))
+                              kind=kind, profile=profile, runner='original runner'))
             resolved = dict(planned)
             planner.resolve_recovery(resolved, store)
             self.assertEqual((resolved['profile'], resolved['recovery_kind']), (profile, kind))
@@ -113,6 +115,27 @@ class DeliveryPlanTests(unittest.TestCase):
                           private_beta='external' if kind == 'external-beta' else 'no')
             request = planner.normalize('workflow_dispatch', 'refs/heads/main', normal)
             self.assertEqual((request['recoverable'], request['recovery_kind']), ('true', kind))
+            base_labels = ['self-hosted', 'macOS', 'ARM64', 'private-signing' if kind == 'private-alpha' else 'shared-signing']
+            planner.signing_runner(resolved, runner_env)
+            self.assertEqual(resolved['signing_runner_name'], 'original runner')
+            self.assertEqual(json.loads(resolved['signing_runner_labels']),
+                             base_labels + [planner.recovery.signing_runner_label('original runner')])
+            planner.signing_runner(request, runner_env)
+            selected = 'new alpha runner' if kind == 'private-alpha' else 'new shared runner'
+            self.assertEqual(request['signing_runner_name'], selected)
+            self.assertEqual(json.loads(request['signing_runner_labels']),
+                             base_labels + [planner.recovery.signing_runner_label(selected)])
+
+    def test_runner_affinity_is_required_only_for_enrolled_packages(self):
+        normal = dict(operation='Package and upload', signing_mode='manual', version='1.1.0', build='37')
+        for name in ('', 'mac\nforged=value', ' mac'):
+            request = planner.normalize('workflow_dispatch', 'refs/heads/main', normal)
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'exact GitHub Actions signing runner name'):
+                planner.signing_runner(request, {'SHARED_IOS_RUNNER_NAME': name})
+        request = planner.normalize('workflow_dispatch', 'refs/heads/main', normal | {'signing_mode': 'cloud'})
+        planner.signing_runner(request, {'SHARED_IOS_LABEL': 'shared-signing'})
+        self.assertEqual(json.loads(request['signing_runner_labels']), ['self-hosted', 'macOS', 'ARM64', 'shared-signing'])
+        self.assertFalse(request.get('signing_runner_name'))
 
     def test_private_alpha_requires_explicit_manual_simple_upload_from_main(self):
         inputs = dict(operation='Package and upload', product='Alpha', signing_mode='manual',

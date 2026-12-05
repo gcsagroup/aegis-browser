@@ -162,6 +162,31 @@ class ReleaseTest < ReleaseFixture
     previous&.each { |key, value| value ? ENV[key] = value : ENV.delete(key) }
   end
 
+  def test_recoverable_external_beta_stages_approved_inputs_outside_the_export
+    pending = File.join(@root, '.artifacts', 'pending')
+    export_dir = File.join(pending, 'export')
+    ciphertext = 'sealed fixture'
+    settings = { 'RELEASE_STAGE' => 'package', 'RELEASE_RECOVERABLE' => 'true',
+                 'AEGIS_IOS_MANUAL_ARCHIVE_DIR' => export_dir, 'AEGIS_IOS_BETA_TEST_NODE_ENABLED' => 'true',
+                 'AEGIS_IOS_EXTERNAL_BETA' => 'true', 'AEGIS_IOS_MANUAL_INPUT_SHA256' => Digest::SHA256.hexdigest(ciphertext) }
+    previous = settings.keys.to_h { |key| [key, ENV[key]] }
+    ENV.update(settings)
+    pipeline = AegisRelease::Pipeline.new(request(profile: 'beta', destination: 'testflight', signing_mode: 'manual'), Object.new)
+    staged = []
+    pipeline.define_singleton_method(:run) do |*args|
+      directory = args.fetch(args.index('--directory') + 1)
+      staged << [args.fetch(2), directory]
+      File.write(File.join(directory, 'nodes.sealed'), ciphertext)
+    end
+    pipeline.define_singleton_method(:package_ios_impl) { |_| raise AegisRelease::Error, 'archive interrupted' }
+    assert_match(/archive interrupted/, assert_raises(AegisRelease::Error) { pipeline.package_ios }.message)
+    assert_equal ['stage-external'], staged.map(&:first)
+    assert_equal pending, File.dirname(staged.first.last)
+    assert_empty Dir.children(export_dir)
+  ensure
+    previous&.each { |key, value| value ? ENV[key] = value : ENV.delete(key) }
+  end
+
   def test_both_upload_verifiers_use_the_receipted_private_beta_audience
     [true, false].each do |private_beta|
       req = request(profile: 'beta', destination: 'testflight', run_id: "verify-#{private_beta}")

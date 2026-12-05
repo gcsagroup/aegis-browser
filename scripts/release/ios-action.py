@@ -160,6 +160,7 @@ def recoverable_delivery(store=None):
             or os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch'
             or os.environ.get('RUNNER_ENVIRONMENT') != 'self-hosted' or os.environ.get('RUNNER_OS') != 'macOS'
             or os.environ.get('GITHUB_RUN_ATTEMPT') != '1' or not os.environ.get('RUNNER_NAME')
+            or os.environ.get('RUNNER_NAME') != os.environ.get('RELEASE_SIGNING_RUNNER_NAME')
             or os.environ.get('RELEASE_RUN_ID') != f"ios-gh-{os.environ.get('GITHUB_RUN_ID')}-1"):
         raise ValueError('Manual delivery recovery requires the protected main workflow on the signing Mac')
     operation = os.environ['RELEASE_OPERATION']
@@ -293,10 +294,12 @@ def seal_manual_delivery(delivery, owner):
                       sourceSha=owner['source']['sha'], sourceTree=owner['source']['tree'],
                       runIdLocal=f"ios-gh-{owner['run_id']}-1", manifestSha256=digest)
         with tempfile.TemporaryDirectory(prefix='.seal-', dir=final.parent) as temp:
-            stage = Path(temp) / 'sealed'
+            stage = recovery.private(Path(temp)) / 'sealed'
             package = stage / 'package'
             package.mkdir(mode=0o700, parents=True)
             stage.chmod(0o700)
+            recovery.private(stage)
+            recovery.private(package)
             if delivery.kind == 'private-alpha':
                 inputs, _ = alpha.checked_inputs(pending / 'inputs')
                 stage_alpha_inputs(inputs, stage / 'inputs')
@@ -335,19 +338,47 @@ def sync_directory(path):
         os.close(fd)
 
 
+def require_manual_package_locator(delivery, owner, receipt):
+    locator = delivery.store.read('package', delivery.key)
+    if delivery.kind != 'standard':
+        if locator is not None:
+            raise ValueError('Public package locator contradicts the private signed package')
+        return
+    run_id = int(owner['run_id'])
+    name = f'ios-package-{run_id}-1'
+    origin = dict(repository=durable.REPOSITORY, runId=run_id, attempt=1, runIdLocal=f'ios-gh-{run_id}-1',
+                  sourceSha=owner['source']['sha'], sourceTree=owner['source']['tree'],
+                  manifestSha256=receipt['manifestSha256'])
+    expected = dict(origin=origin, artifact_name=name, version=delivery.version, build=delivery.build,
+                    profile=delivery.profile)
+    if (not isinstance(locator, dict) or any(locator.get(key) != value for key, value in expected.items())
+            or type(locator.get('artifact_id')) is not int or locator['artifact_id'] <= 0
+            or not isinstance(locator.get('artifact_digest'), str)
+            or re.fullmatch(r'sha256:[0-9a-f]{64}', locator['artifact_digest']) is None):
+        raise ValueError('Standard delivery requires the permanent original public package locator')
+    jobs = delivery.job_inventory(run_id, durable.jobs, terminal=False)
+    for required in ('ios-package', 'seal-package'):
+        matches = [job for job in jobs if recovery.job_name(job) == required]
+        if (len(matches) != 1 or matches[0]['status'] != 'completed' or matches[0]['conclusion'] != 'success'
+                or (required == 'ios-package' and matches[0]['id'] != locator.get('package_job_id'))):
+            raise ValueError('Standard delivery requires successful original package and seal jobs')
+    artifacts = delivery.store.api.request(f'actions/runs/{run_id}/artifacts?per_page=100')
+    matches = [row for row in artifacts['artifacts'] if row.get('name') == name]
+    if (artifacts['total_count'] != len(artifacts['artifacts']) or len(matches) != 1
+            or matches[0].get('id') != locator['artifact_id'] or matches[0].get('expired') is not False
+            or matches[0].get('digest') != locator['artifact_digest']):
+        raise ValueError('Original public package artifact is missing, expired, or differs from its immutable locator')
+
+
 def manual_handoff(delivery):
     original, owner = delivery.owners()
     delivery.assert_current(owner, recovering=bool(delivery.original_run))
     delivery.producer_jobs(owner, original, durable.jobs, terminal=(owner['run_id'] != delivery.run_id))
     root = recovery.private(delivery.attempt(owner))
     receipt = manual_package_receipt(delivery, owner, root / 'package')
-    locator = delivery.store.read('package', delivery.key)
-    if locator is not None and (delivery.kind != 'standard'
-            or locator.get('origin', {}).get('runId') != int(owner['run_id'])
-            or locator.get('origin', {}).get('manifestSha256') != receipt['manifestSha256']):
-        raise ValueError('Public package locator contradicts the original signed package')
     if receipt != delivery.sealed(owner) or receipt['manifestSha256'] != os.environ['RELEASE_MANIFEST_SHA256']:
         raise ValueError('Original signed handoff differs from its permanent seal or requested manifest')
+    require_manual_package_locator(delivery, owner, receipt)
     return root, receipt
 
 
@@ -553,10 +584,21 @@ def restore_private_beta():
     if root.exists() or root.is_symlink() or root.resolve() != root:
         raise ValueError('Refuse to overwrite or alias a private Beta workspace')
     root.parent.mkdir(parents=True, exist_ok=True)
+    recovery.private(root.parent, confined=True)
     staging, identity = private_beta_restore_staging()
     staging.mkdir(mode=0o700)
     pending = staging / 'package'
-    pending.mkdir(mode=0o700)
+    try:
+        recovery.private(staging)
+        pending.mkdir(mode=0o700)
+        try:
+            recovery.private(pending)
+        except Exception:
+            pending.rmdir()
+            raise
+    except Exception:
+        staging.rmdir()
+        raise
     owner = dict(identity=identity, device=pending.stat().st_dev, inode=pending.stat().st_ino)
     marker = staging / 'owner.json'
     with marker.open('x') as output_file:
@@ -577,6 +619,7 @@ def restore_private_beta():
         if root.exists() or root.is_symlink():
             raise ValueError('Private Beta workspace appeared during restoration')
         pending.rename(root)
+        recovery.private(root)
     except Exception:
         cleanup_private_beta_restore()
         raise
@@ -610,6 +653,8 @@ def manual_upload():
         raise ValueError('Manual upload needs the matching credential-free preflight')
     check_manual_upload_runs()
     manual_upload_parameters(delivery)
+    _, owner = delivery.owners()
+    require_manual_package_locator(delivery, owner, delivery.sealed(owner))
     stage()
 
 

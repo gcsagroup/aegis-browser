@@ -38,10 +38,23 @@ test('private Alpha hands off to the protected store without publishing artifact
   const job = jobs['private-alpha'];
   const store = jobs['private-alpha-store'];
   assert.equal(job.environment, 'aegis-ios-signing');
-  assert.deepEqual(job['runs-on'], {
-    group: '${{ needs.admission.outputs.private_alpha_runner_group }}',
-    labels: ['self-hosted', 'macOS', 'ARM64', '${{ needs.admission.outputs.private_alpha_runner_label }}'],
-  });
+  const admittedLabels = '${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}';
+  for (const name of ['private-alpha', 'private-alpha-store', 'private-alpha-recovery']) {
+    assert.deepEqual(jobs[name]['runs-on'], {group: '${{ needs.admission.outputs.private_alpha_runner_group }}', labels: admittedLabels});
+  }
+  for (const name of ['ios-package', 'delivery-recovery', 'upload-new', 'private-beta-store']) {
+    assert.equal(jobs[name]['runs-on'], admittedLabels, name);
+  }
+  for (const name of ['ios-package', 'delivery-recovery', 'private-alpha-recovery', 'upload-new', 'private-beta-store', 'private-alpha', 'private-alpha-store']) {
+    assert.equal(jobs[name].env.RELEASE_SIGNING_RUNNER_NAME, '${{ needs.admission.outputs.signing_runner_name }}', name);
+    assert.equal(jobs[name].steps[0].name, 'Require the admitted signing runner', name);
+    assert.equal(jobs[name].steps[0].if, "${{ env.RELEASE_RECOVERABLE == 'true' }}", name);
+  }
+  const runnerGuard = job.steps[0].run;
+  const checkRunner = name => spawnSync('bash', ['-c', runnerGuard],
+    {env: {...process.env, RUNNER_NAME: name, RELEASE_SIGNING_RUNNER_NAME: 'fixture-mac'}});
+  assert.equal(checkRunner('fixture-mac').status, 0);
+  assert.equal(checkRunner('Fixture-Mac').status, 1);
   const runnerAdmission = jobs.admission.steps.find(step => step.name === 'Require a dedicated runner for private Alpha');
   assert(runnerAdmission.if.includes("steps.plan.outputs.private_alpha == 'true'"));
   const sharedAdmission = jobs.admission.steps.find(step => step.id === 'shared-runner');
@@ -53,16 +66,19 @@ test('private Alpha hands off to the protected store without publishing artifact
   assert(admissionIds.indexOf('shared-runner') < admissionIds.indexOf('private-alpha-runner'));
   assert.equal(sharedAdmission.env.SHARED_IOS_LABEL, '${{ vars.AEGIS_IOS_RUNNER_LABEL }}');
   assert.equal(sharedAdmission.env.PRIVATE_ALPHA_LABEL, '${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_LABEL }}');
-  // Scheduling must use the literal label admission checked; a JSON round trip could decode escapes.
+  // Jobs outside manual recovery retain their exact shared selector.
   const sharedJobs = Object.entries(jobs).filter(([, value]) => JSON.stringify(value['runs-on'] ?? '').includes('AEGIS_IOS_RUNNER_LABEL'));
-  assert(sharedJobs.length >= 5, 'expected the shared macOS delivery jobs');
+  assert.deepEqual(sharedJobs.map(([name]) => name), ['ios-archive', 'store']);
   for (const [name, value] of sharedJobs) {
     assert.deepEqual(value['runs-on'], ['self-hosted', 'macOS', 'ARM64', '${{ vars.AEGIS_IOS_RUNNER_LABEL }}'], name);
   }
   assert(!readFileSync('.github/workflows/ios-delivery.yml', 'utf8').includes('fromJSON(format('),
-    'delivery runner selectors must not be built through fromJSON');
+    'delivery runner selectors must be serialized from structured values');
   assert.equal(jobs.admission.outputs.private_alpha_runner_group, '${{ steps.private-alpha-runner.outputs.group }}');
-  assert.equal(jobs.admission.outputs.private_alpha_runner_label, '${{ steps.private-alpha-runner.outputs.label }}');
+  assert.equal(jobs.admission.outputs.signing_runner_labels, '${{ steps.plan.outputs.signing_runner_labels }}');
+  const planner = jobs.admission.steps.find(step => step.id === 'plan');
+  assert.equal(planner.env.SHARED_IOS_LABEL, sharedAdmission.env.SHARED_IOS_LABEL);
+  assert.equal(planner.env.PRIVATE_ALPHA_LABEL, runnerAdmission.env.PRIVATE_ALPHA_LABEL);
   const directory = mkdtempSync(join(tmpdir(), 'private-alpha-runner-'));
   context.after(() => rmSync(directory, {recursive: true, force: true}));
   const output = join(directory, 'output');
@@ -95,7 +111,7 @@ test('private Alpha hands off to the protected store without publishing artifact
         {env: {...process.env, LC_ALL: utf8Locale, ...dedicated, ...env, GITHUB_OUTPUT: output}});
     };
     assert.equal(admitRunner({}).status, 0, shell);
-    assert.equal(readFileSync(output, 'utf8'), 'group=Private Group\nlabel=Private-Runner\n');
+    assert.equal(readFileSync(output, 'utf8'), 'group=Private Group\n');
     for (const invalid of [
       {PRIVATE_ALPHA_GROUP: ''}, {PRIVATE_ALPHA_GROUP: 'DeFaUlT'}, {PRIVATE_ALPHA_GROUP: 'private\nlabel=shared'},
       {PRIVATE_ALPHA_GROUP: '\u2003'}, {PRIVATE_ALPHA_GROUP: '\u2003Private'}, {PRIVATE_ALPHA_GROUP: 'Private\u2003'},
@@ -542,6 +558,33 @@ test('public package upload is bound to the successful same-run producer', () =>
   assert(upload.steps.find(s => s.run?.includes('ios-restore.py')));
   assert(upload.steps.find(s => s.run === 'python3 scripts/release/ios-action.py export').if.includes('always()'));
   assert.equal(upload.steps.find(s => s.run === 'python3 scripts/release/ios-action.py receipt').if, undefined);
+  const packageName = packageJob.steps.find(step => step.with?.path === '.artifacts/ios-delivery/package.zip').with.name;
+  const sealName = doc.jobs['seal-package'].steps.find(step => step.uses?.startsWith('actions/download-artifact@')).with.name;
+  const uploadState = upload.steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).with.name;
+  assert.equal(packageName, sealName);
+  for (const [operation, expected] of [['package', 'ios-delivery-37-1'], ['package-upload', 'ios-package-37-1'],
+    ['recover-delivery', 'ios-package-37-1']]) {
+    const resolved = runInNewContext(packageName.slice(3, -2), {needs: {admission: {outputs: {operation}}},
+      github: {run_id: 37, run_attempt: 1}, format: (pattern, ...args) => pattern.replace(/\{(\d)\}/gu, (_match, index) => args[index])});
+    assert.equal(resolved, expected);
+  }
+  assert.equal(uploadState, 'ios-delivery-${{ github.run_id }}-${{ github.run_attempt }}');
+});
+
+test('GeoSite freshness gates new archives and same-build rebuilds, while original-byte routes bypass it', () => {
+  const {jobs} = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
+  const script = 'bash scripts/ci/verify-ios-delivery-geosite.sh';
+  const admission = jobs.admission.steps.find(step => step.run === script);
+  assert.equal(admission.if, "${{ steps.plan.outputs.operation == 'package' || steps.plan.outputs.operation == 'package-upload' }}");
+  for (const name of ['ios-package', 'private-alpha']) {
+    const freshness = jobs[name].steps.findIndex(step => step.run === script);
+    const signing = jobs[name].steps.findIndex(step => step.name === 'Install signing material on the ephemeral runner' || step.id === 'inputs');
+    assert(freshness >= 0 && freshness < signing, name);
+    assert.equal(jobs[name].steps[freshness].if, "${{ env.RELEASE_OPERATION == 'recover-delivery' }}");
+  }
+  for (const name of ['delivery-recovery', 'private-alpha-recovery', 'upload-new', 'private-beta-store', 'private-alpha-store']) {
+    assert(!jobs[name].steps.some(step => step.run === script), name);
+  }
 });
 
 test('new upload survives an optional skipped ancestor but rejects failed prerequisites and cancellation', () => {
@@ -673,7 +716,7 @@ test('Full explicitly forwards named secrets while protected jobs resolve enviro
 test('hosted signing loads only environment secrets after source admission and cleans up before artifact upload', () => {
   const doc = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
   const job = doc.jobs['ios-package'];
-  assert.deepEqual(job['runs-on'], ['self-hosted', 'macOS', 'ARM64', '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']);
+  assert.equal(job['runs-on'], '${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}');
   assert.equal(job.environment, 'aegis-ios-signing');
   assert.equal(job.env.DEVELOPER_DIR, '/Applications/Xcode.app/Contents/Developer');
   const ruby = job.steps.findIndex(s => s.uses === './.github/actions/ensure-ios-ruby');
