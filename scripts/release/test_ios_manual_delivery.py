@@ -917,6 +917,54 @@ class RecoveryFixture(unittest.TestCase):
         self.assertTrue(diagnostic.is_file())
         self.assertEqual(self.records.read('export-start', original.key), old_owner)
 
+    def test_sealed_standard_replacement_exports_when_original_scratch_inspection_fails(self):
+        cleanup = action.cleanup_replaced_archive_scratch
+        exists = beta.exists
+        for failing_probe in ('attempt', 'export evidence'):
+            with self.subTest(probe=failing_probe):
+                self.setUp()
+                self.profile = 'release'
+                self.add_run(3701)
+                original = self.delivery(3701)
+                old_owner = self.reserve(original, None)
+                work = original.pending(old_owner) / 'export' / 'work'
+                work.parent.mkdir(mode=0o700)
+                work.mkdir(mode=0o700)
+                original_bytes = work / 'original-build'
+                original_bytes.write_bytes(b'original archive scratch fixture')
+                self.api.runs[3701]['status'] = 'completed'
+                self.add_run(3702, recovery=True)
+
+                def check_attempt(path):
+                    if path == original.attempt(old_owner):
+                        raise ValueError('fixture attempt inspection failed')
+                    return exists(path)
+
+                def cleanup_with_fault(delivery, prior, owner):
+                    self.assertIsNotNone(delivery.sealed(owner))
+                    probe = (patch.object(beta, 'exists', side_effect=check_attempt) if failing_probe == 'attempt' else
+                             patch.object(delivery, 'has_export_evidence', side_effect=OSError('fixture scan failed')))
+                    with probe:
+                        cleanup(delivery, prior, owner)
+
+                log = io.StringIO()
+                delivery = self.delivery(3702, origin=3701)
+                with (self.context(3702, origin=3701), redirect_stdout(log),
+                      patch.object(action, 'cleanup_replaced_archive_scratch', side_effect=cleanup_with_fault)):
+                    action.package()
+                    _, owner = delivery.owners()
+                    sealed = delivery.sealed(owner)
+                    package = delivery.attempt(owner) / 'package'
+                    action.export.assert_called_once_with(package)
+                    action.receipt.assert_called_once_with(package)
+                self.assertIn('::warning::The original archive scratch could not be inspected', log.getvalue())
+                self.assertEqual(original_bytes.read_bytes(), b'original archive scratch fixture')
+                self.assertFalse(delivery.pending(owner).exists())
+                self.assertIn(f"manifest_sha256={sealed['manifestSha256']}", self.output_path.read_text())
+                self.assertEqual(action.transport.digest(package / sealed['ipa']['name']), sealed['ipa']['sha256'])
+                self.seal_public_artifact(delivery, owner)
+                action.require_manual_package_locator(delivery, owner, sealed)
+
     def test_late_original_export_blocks_replacement_seal_and_preserves_both_attempts(self):
         self.profile = 'release'
         self.add_run(3701)

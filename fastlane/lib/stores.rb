@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 require_relative 'cloud_reservations'
 require 'base64'
-require 'digest'
 require 'open3'
 
 module AegisRelease
@@ -90,9 +89,7 @@ module AegisRelease
     end
 
     def upload_manual_delivery(ipa, expected_sha256, prepare_transfer: nil, authorize_transfer: nil)
-      inventory = manual_delivery_inventory
-      AegisRelease.require!(inventory['buildId'].nil? && inventory.fetch('uploads').empty?,
-                            'ASC already contains this iOS build or upload; reconcile read-only')
+      require_manual_delivery_unoccupied!
       @admission&.call
       name = "Aegis-#{@request.profile}-#{@request.version}-#{@request.build}-ios.ipa"
       AegisRelease.require!(File.basename(ipa) == name, 'Unexpected iOS upload filename')
@@ -100,8 +97,8 @@ module AegisRelease
       AegisRelease.require!(/\A[A-Za-z0-9]{1,64}\z/.match?(key_id) && /\A[0-9a-fA-F-]{36}\z/.match?(issuer),
                             'Manual delivery requires the Store environment API key and issuer')
       key = Base64.strict_decode64(key) if @api_key[:is_key_content_base64]
-      # Pilot gives the file a random name. altool accepts the verified IPA directly
-      # and performs only the binary upload, without a submission or distribution.
+      # altool uploads the verified snapshot with its formal name and leaves
+      # submission and distribution to their own stages.
       # GitHub Actions cleans RUNNER_TEMP at job boundaries even if Ruby cannot unwind.
       runner_temp = File.realpath(ENV.fetch('RUNNER_TEMP'))
       info = File.stat(runner_temp)
@@ -115,28 +112,49 @@ module AegisRelease
         end
         key_path = File.join(directory, "AuthKey_#{key_id}.p8")
         File.open(key_path, File::WRONLY | File::CREAT | File::EXCL, 0o600) { |file| file.write(key) }
+        snapshot = File.join(directory, name)
+        identity = copy_ipa_snapshot(ipa, snapshot)
+        snapshot_identity = ipa_file_identity(File.lstat(snapshot))
+        AegisRelease.require!(AegisRelease.digest(snapshot) == expected_sha256, 'IPA snapshot differs from the sealed digest')
+        # Staging can take time. Refresh Apple absence before the journal creates the intent.
+        require_manual_delivery_unoccupied!
         transfer = lambda do
           local_check = prepare_transfer&.call
-          File.open(ipa, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |input|
-            input.binmode
-            identity = ipa_file_identity(input.stat)
-            digest = Digest::SHA256.new
-            while (chunk = input.read(1024 * 1024))
-              digest.update(chunk)
-            end
-            AegisRelease.require!(digest.hexdigest == expected_sha256, 'IPA bytes changed after upload intent')
-            (authorize_transfer || @admission)&.call
-            local_check&.call
-            AegisRelease.require!(ipa_file_identity(File.lstat(ipa)) == identity, 'IPA bytes changed after upload intent')
-            AegisRelease.command('xcrun', 'altool', '--upload-app', '-f', ipa, '-t', 'ios',
-                                 '--apiKey', key_id, '--apiIssuer', issuer, '--p8-file-path', key_path,
-                                 '--output-format', 'json', cwd: @request.root)
-          end
+          (authorize_transfer || @admission)&.call
+          local_check&.call
+          AegisRelease.file!(snapshot)
+          AegisRelease.require!(ipa_file_identity(File.lstat(snapshot)) == snapshot_identity, 'IPA snapshot changed after verification')
+          AegisRelease.file!(ipa)
+          AegisRelease.require!(ipa_file_identity(File.lstat(ipa)) == identity, 'IPA bytes changed after upload intent')
+          AegisRelease.command('xcrun', 'altool', '--upload-app', '-f', snapshot, '-t', 'ios',
+                               '--apiKey', key_id, '--apiIssuer', issuer, '--p8-file-path', key_path,
+                               '--output-format', 'json', cwd: @request.root)
           upload_result
         end
         yield transfer
       end
     end
+
+    def require_manual_delivery_unoccupied!
+      inventory = manual_delivery_inventory
+      AegisRelease.require!(inventory['buildId'].nil? && inventory.fetch('uploads').empty?,
+                            'ASC already contains this iOS build or upload; reconcile read-only')
+    end
+    private :require_manual_delivery_unoccupied!
+
+    def copy_ipa_snapshot(ipa, snapshot)
+      File.open(AegisRelease.file!(ipa), File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |input|
+        input.binmode
+        identity = ipa_file_identity(input.stat)
+        File.open(snapshot, File::WRONLY | File::CREAT | File::EXCL, 0o400) do |output|
+          output.binmode
+          IO.copy_stream(input, output)
+          output.chmod(0o400)
+        end
+        identity
+      end
+    end
+    private :copy_ipa_snapshot
 
     def ipa_file_identity(info)
       AegisRelease.require!(info.file?, 'Upload IPA must be a regular file')
