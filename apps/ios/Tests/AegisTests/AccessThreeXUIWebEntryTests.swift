@@ -11,6 +11,213 @@ import XCTest
 final class AccessThreeXUIWebEntryTests: XCTestCase {
     private let userID = "550e8400-e29b-41d4-a716-446655440000"
 
+    private func readyPresetLinks(host: String = "test.webbash.eu.org", port: Int = 443) throws -> [String] {
+        let vless = "vless://\(userID)@\(host):\(port)?sni=\(host)&"
+        let reality = "pbk=" + String(repeating: "A", count: 43) + "&sid=abcd"
+        let vmess = try JSONEncoder().encode(["add": host, "port": String(port), "net": "ws", "tls": "tls", "id": userID])
+        return [
+            vless + "type=tcp&security=reality&flow=xtls-rprx-vision&" + reality,
+            vless + "type=tcp&security=tls&flow=xtls-rprx-vision",
+            vless + "type=ws&security=tls",
+            "vmess://" + vmess.base64EncodedString(),
+            "trojan://\(userID)@\(host):\(port)?sni=\(host)",
+            "hysteria2://\(userID)@\(host):\(port)?sni=\(host)",
+            vless + "type=grpc&security=reality&serviceName=relay&" + reality
+        ]
+    }
+
+    private func readyCatalogueData(_ links: [String]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["quota": "unknown", "routes": links.map { ["uri": $0] }])
+    }
+
+    func testReadyBetaOpensWithoutGrantInApprovedTestBundles() throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let key = SymmetricKey(size: .bits256)
+        let prefix = AccessExternalBetaEnvelope.readyHeader + key.withUnsafeBytes { Data($0) }
+        let clear = try readyCatalogueData(readyPresetLinks())
+        let bytes = prefix + (try XCTUnwrap(AES.GCM.seal(clear, using: key, authenticating: prefix).combined))
+        XCTAssertEqual(try AccessExternalBetaEnvelope.openReadyInternal(bytes), clear)
+        var damaged = bytes
+        damaged[damaged.count - 1] ^= 1
+        XCTAssertThrowsError(try AccessExternalBetaEnvelope.openReadyInternal(damaged))
+        let storage = AccessReadyBetaNodeStorage(load: { .init() }, save: { _ in XCTFail("Opening should require no write") })
+        let internalFile = "AegisInternalBetaNodes.sealed"
+        let externalFile = "AegisExternalBetaNodes.sealed"
+        let fixtures = [
+            (true, "beta", internalFile, bytes, 7),
+            (false, "beta", externalFile, bytes, 7),
+            (false, "beta", internalFile, bytes, 0),
+            (true, "beta", externalFile, bytes, 0),
+            (false, "release", externalFile, bytes, 0),
+            (false, "beta", externalFile, damaged, 0)
+        ]
+        for (index, test) in fixtures.enumerated() {
+            let directory = root.appendingPathComponent("Fixture\(index).bundle")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let plist: [String: Any] = ["CFBundleIdentifier": "com.gcsa.aegis", "AegisReleaseProfile": test.1,
+                                       "AegisAccessReleaseChannel": test.1, "TFInternalTestingOnly": test.0]
+            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+                .write(to: directory.appendingPathComponent("Info.plist"))
+            try test.3.write(to: directory.appendingPathComponent(test.2))
+            let bundle = try XCTUnwrap(Bundle(url: directory))
+            let nodes = AccessAlphaNodeCatalogue.product(bundle: bundle, defaults: defaults, readyStorage: storage)
+            XCTAssertEqual(nodes.entries.count, test.4)
+            XCTAssertEqual(nodes.managesReadyNodes, test.4 > 0)
+            XCTAssertNil(nodes.enrollmentResource)
+            if test.4 > 0 {
+                XCTAssertEqual(nodes.routes.first?.profileKey, .vlessRawReality)
+                XCTAssertEqual(nodes.selectedIndex, 0)
+            }
+        }
+    }
+
+    func testReadyInternalBetaImportsSupportedNodesAndPersistsBuiltInDeletion() throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let presets = try readyPresetLinks()
+        let clear = try readyCatalogueData(presets)
+        var saved = AccessReadyBetaNodeState()
+        var allowWrites = true
+        let storage = AccessReadyBetaNodeStorage(load: { saved }, save: {
+            guard allowWrites else { throw AccessTestNodeError.storageUnavailable }
+            saved = $0
+        })
+        func catalogue(_ bytes: Data = clear) -> AccessAlphaNodeCatalogue {
+            .init(channel: "beta", profile: "beta", bundleID: "com.gcsa.aegis", data: nil, privateBetaData: bytes,
+                  internalTesting: true, defaults: defaults, privateBetaQuotaUnknown: true, readyStorage: storage)
+        }
+        let nodes = catalogue()
+        let imports = try readyPresetLinks(host: "manual.example", port: 8443)
+        for link in imports { try nodes.importReadyNode(link) }
+        let upgrade = try JSONEncoder().encode(["add": "manual.example", "port": "8443", "net": "httpupgrade",
+                                                "path": "/upgrade", "tls": "tls", "id": userID])
+        try nodes.importReadyNode("vmess://" + upgrade.base64EncodedString())
+        XCTAssertEqual(nodes.routes.last?.profileKey, .vmessHTTPUpgradeTLS)
+        XCTAssertThrowsError(try nodes.importReadyNode(imports[0]))
+        XCTAssertThrowsError(try nodes.importReadyNode("unsupported://example"))
+        XCTAssertEqual(nodes.entries.count, 15)
+
+        nodes.select(7)
+        allowWrites = false
+        nodes.removeReadyNode(7)
+        XCTAssertTrue(nodes.readyNodeSaveFailed)
+        XCTAssertEqual(nodes.selectedIndex, 7)
+        XCTAssertTrue(nodes.entries.contains { $0.id == 7 })
+        allowWrites = true
+        nodes.removeReadyNode(7)
+        XCTAssertEqual(nodes.selectedIndex, 0)
+        nodes.removeReadyNode(0)
+        let relaunched = catalogue()
+        XCTAssertNil(relaunched.selectedIndex)
+        XCTAssertFalse(relaunched.entries.contains { $0.id == 0 || $0.id == 7 })
+        XCTAssertTrue(relaunched.canRestoreReadyPresets)
+        XCTAssertNil(defaults.object(forKey: "access.alpha.nodes.selection.v1"))
+        relaunched.restoreReadyPresets()
+        XCTAssertEqual(catalogue().selectedIndex, 0)
+        XCTAssertEqual(catalogue().entries.count, 14)
+
+        let wrongHost = try readyCatalogueData(readyPresetLinks(host: "other.example"))
+        XCTAssertTrue(catalogue(wrongHost).entries.isEmpty)
+        let missing = try readyCatalogueData(Array(presets.dropLast()))
+        XCTAssertTrue(catalogue(missing).entries.isEmpty)
+    }
+
+    func testReadyInternalBetaUpgradeCoalescesImportsAndPreservesSelectionAndRemovedPresets() throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var saved = AccessReadyBetaNodeState()
+        var writes = 0
+        var allowWrites = true
+        let storage = AccessReadyBetaNodeStorage(load: { saved }, save: {
+            guard allowWrites else { throw AccessTestNodeError.storageUnavailable }
+            saved = $0
+            writes += 1
+        })
+        func catalogue(_ links: [String]) throws -> AccessAlphaNodeCatalogue {
+            .init(channel: "beta", profile: "beta", bundleID: "com.gcsa.aegis", data: nil,
+                  privateBetaData: try readyCatalogueData(links), internalTesting: true, defaults: defaults,
+                  privateBetaQuotaUnknown: true, readyStorage: storage)
+        }
+
+        let original = try readyPresetLinks()
+        let replacements = try readyPresetLinks(port: 8443)
+        var upgraded = original
+        upgraded[1] = replacements[1]
+        upgraded[2] = replacements[2]
+        let previous = try catalogue(original)
+        previous.removeReadyNode(2)
+        previous.removeReadyNode(4)
+        try previous.importReadyNode(replacements[1])
+        try previous.importReadyNode(replacements[2])
+        try previous.importReadyNode(readyPresetLinks(host: "manual.example")[0])
+        previous.select(7)
+
+        allowWrites = false
+        let temporary = try catalogue(upgraded)
+        XCTAssertTrue(temporary.managesReadyNodes)
+        XCTAssertTrue(temporary.readyNodeSaveFailed)
+        XCTAssertEqual(temporary.selectedIndex, 1)
+        XCTAssertEqual(saved.selectedID, 7)
+
+        allowWrites = true
+        let beforeUpgrade = writes
+        let migrated = try catalogue(upgraded)
+        XCTAssertTrue(migrated.managesReadyNodes)
+        XCTAssertEqual(migrated.selectedIndex, 1)
+        XCTAssertEqual(migrated.entries.map(\.id), [0, 1, 3, 5, 6, 8, 9])
+        XCTAssertEqual(saved.removedPresets, [2, 4])
+        XCTAssertEqual(saved.imports.map(\.id), [8, 9])
+        XCTAssertEqual(writes, beforeUpgrade + 1)
+
+        let relaunched = try catalogue(upgraded)
+        XCTAssertEqual(relaunched.selectedIndex, 1)
+        XCTAssertEqual(relaunched.entries, migrated.entries)
+        XCTAssertEqual(writes, beforeUpgrade + 1)
+
+        relaunched.select(8)
+        relaunched.restoreReadyPresets()
+        XCTAssertEqual(relaunched.selectedIndex, 2)
+        XCTAssertEqual(saved.imports.map(\.id), [9])
+        XCTAssertTrue(saved.removedPresets.isEmpty)
+    }
+
+    func testRemovingTheActivePresetRevokesWebEntryAndRestoreCanStartAfterDeletingAll() async throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let clear = try readyCatalogueData(readyPresetLinks())
+        var saved = AccessReadyBetaNodeState()
+        let storage = AccessReadyBetaNodeStorage(load: { saved }, save: { saved = $0 })
+        func catalogue() -> AccessAlphaNodeCatalogue {
+            .init(channel: "beta", profile: "beta", bundleID: "com.gcsa.aegis", data: nil, privateBetaData: clear,
+                  internalTesting: true, defaults: defaults, privateBetaQuotaUnknown: true, readyStorage: storage)
+        }
+        let nodes = catalogue()
+        let usage = AccessSubscriptionUsageSession(isSelected: false, configuration: nil)
+        let core = EntryRecordingCore()
+        let initialPublisher = publisher(for: usage, core: core, alphaNodes: nodes)
+        let initialID = UUID()
+        defer { initialPublisher.cancel(operationID: initialID) }
+        let initial = try await initialPublisher.prepare(.init(operationID: initialID, deadline: .seconds(5)))
+        XCTAssertTrue(initialPublisher.validateReady(initial))
+        nodes.removeReadyNode(0)
+        XCTAssertFalse(initialPublisher.validateReady(initial))
+        for id in nodes.entries.map(\.id) { nodes.removeReadyNode(id) }
+        initialPublisher.cancel(operationID: initialID)
+
+        let relaunched = catalogue()
+        XCTAssertTrue(relaunched.entries.isEmpty)
+        let nextPublisher = publisher(for: usage, core: EntryRecordingCore(), alphaNodes: relaunched)
+        relaunched.restoreReadyPresets()
+        let retryID = UUID()
+        defer { nextPublisher.cancel(operationID: retryID) }
+        let restored = try await nextPublisher.prepare(.init(operationID: retryID, deadline: .seconds(5)))
+        XCTAssertTrue(nextPublisher.validateReady(restored))
+    }
+
     func testBetaDeviceGrantBindsTheInstallationAudienceAndAuthenticatedCatalogue() throws {
         let recipient = P256.KeyAgreement.PrivateKey()
         let other = P256.KeyAgreement.PrivateKey()
