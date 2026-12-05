@@ -2,6 +2,57 @@ import AccessKit
 import Combine
 import CryptoKit
 import Foundation
+import Security
+
+struct AccessReadyBetaNodeState: Codable {
+    struct Imported: Codable {
+        let id: Int
+        let uri: String
+    }
+
+    var removedPresets: Set<Int> = []
+    var imports: [Imported] = []
+    var selectedID: Int? = 0
+}
+
+struct AccessReadyBetaNodeStorage {
+    let load: () throws -> AccessReadyBetaNodeState
+    let save: (AccessReadyBetaNodeState) throws -> Void
+
+    static var keychain: Self {
+        let item: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.gcsa.aegis.ios.internal-beta-test-nodes.v1",
+            kSecAttrAccount as String: "catalogue",
+            kSecAttrSynchronizable as String: false
+        ]
+        return Self(load: {
+            var request = item
+            request[kSecReturnData as String] = true
+            request[kSecMatchLimit as String] = kSecMatchLimitOne
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(request as CFDictionary, &result)
+            if status == errSecItemNotFound { return AccessReadyBetaNodeState() }
+            guard status == errSecSuccess, let data = result as? Data, data.count <= 160_000
+            else { throw AccessTestNodeError.storageUnavailable }
+            return try JSONDecoder().decode(AccessReadyBetaNodeState.self, from: data)
+        }, save: { state in
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            let data = try encoder.encode(state)
+            guard data.count <= 160_000 else { throw AccessTestNodeError.storageUnavailable }
+            let attributes: [String: Any] = [
+                kSecValueData as String: data,
+                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            ]
+            var status = SecItemUpdate(item as CFDictionary, attributes as CFDictionary)
+            if status == errSecItemNotFound {
+                status = SecItemAdd(item.merging(attributes) { _, value in value } as CFDictionary, nil)
+            }
+            guard status == errSecSuccess else { throw AccessTestNodeError.storageUnavailable }
+        })
+    }
+}
 
 /// Bounded catalogue of test routes packaged for internal distribution.
 @MainActor
@@ -19,6 +70,7 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
 
     private struct InternalBetaRecord: Decodable {
         let routes: [PackagedRoute]
+        let quota: String?
     }
 
     struct Entry: Identifiable, Equatable {
@@ -42,18 +94,26 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
     var isBetaCatalogue: Bool { isPrivateBeta || isExternalBeta }
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var selectedIndex: Int?
+    @Published private(set) var readyNodeSaveFailed = false
     private let defaults: UserDefaults
     private var candidates: [AccessInternalTestNode] = []
     private var fingerprint = ""
     private var revision = UUID()
     private var activeRevision: UUID?
+    private let readyStorage: AccessReadyBetaNodeStorage?
+    private var readyPresets: [AccessInternalTestNode] = []
+    private var readyState: AccessReadyBetaNodeState?
+    private var readyImportIDs: Range<Int> { readyPresets.count..<(readyPresets.count + 16) }
     fileprivate var selectionDidChange: (() -> Void)?
 
     var enablesWebsiteAcceleration: Bool { isConfigured && !entries.isEmpty }
     var routes: [AccessInternalTestNode] { candidates }
-    var selectedEntry: Entry? { selectedIndex.map { entries[$0] } }
+    var selectedEntry: Entry? { entries.first { $0.id == selectedIndex } }
+    var managesReadyNodes: Bool { readyState != nil }
+    var canRestoreReadyPresets: Bool { readyState?.removedPresets.isEmpty == false }
 
-    static func product(bundle: Bundle = .main, defaults: UserDefaults = .standard) -> AccessAlphaNodeCatalogue {
+    static func product(bundle: Bundle = .main, defaults: UserDefaults = .standard,
+                        readyStorage: AccessReadyBetaNodeStorage = .keychain) -> AccessAlphaNodeCatalogue {
         let channel = bundle.object(forInfoDictionaryKey: "AegisAccessReleaseChannel") as? String
         let profile = bundle.object(forInfoDictionaryKey: "AegisReleaseProfile") as? String
         let bundleID = bundle.bundleIdentifier
@@ -63,9 +123,11 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         let url = (external || beta) ? bundle.url(forResource: beta ? "AegisInternalBetaNodes" : "AegisExternalBetaNodes",
                                                    withExtension: "sealed") : nil
         let sealed = url.map { (try? AccessExternalBetaEnvelope.resource($0)) ?? Data() }
+        let ready = beta && sealed?.starts(with: AccessExternalBetaEnvelope.readyHeader) == true
         let managed = defaults.dictionary(forKey: "com.apple.configuration.managed")
-        let clear = sealed.flatMap {
-            try? AccessExternalBetaEnvelope.read($0, internalBeta: beta, grant: managed?["AegisBetaDeviceGrant"] as? String)
+        let clear: Data? = sealed.flatMap {
+            if ready { return try? AccessExternalBetaEnvelope.openReadyInternal($0) }
+            return try? AccessExternalBetaEnvelope.read($0, internalBeta: beta, grant: managed?["AegisBetaDeviceGrant"] as? String)
         }
         let alpha = allowsPackagedNodes(channel: channel, profile: profile, bundleID: bundleID)
             ? bundle.url(forResource: "AegisAlphaTestNodes", withExtension: "json") : nil
@@ -75,8 +137,9 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         let result = AccessAlphaNodeCatalogue(channel: channel, profile: profile, bundleID: bundleID, data: alphaData,
                                               privateBetaData: beta ? available : nil, externalBetaData: external ? available : nil,
                                               internalTesting: internalTesting, defaults: defaults,
-                                              privateBetaQuotaUnknown: beta && sealed?.starts(with: AccessExternalBetaEnvelope.unknownQuotaHeader) == true)
-        result.enrollmentResource = sealed
+                                              privateBetaQuotaUnknown: ready || (beta && sealed?.starts(with: AccessExternalBetaEnvelope.unknownQuotaHeader) == true),
+                                              readyStorage: ready ? readyStorage : nil)
+        result.enrollmentResource = ready ? nil : sealed
         return result
     }
 
@@ -103,12 +166,14 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
     }
 
     init(channel: String?, profile: String?, bundleID: String?, data: Data?, privateBetaData: Data? = nil, externalBetaData: Data? = nil,
-         internalTesting: Bool = false, defaults: UserDefaults, privateBetaQuotaUnknown: Bool = false) {
+         internalTesting: Bool = false, defaults: UserDefaults, privateBetaQuotaUnknown: Bool = false,
+         readyStorage: AccessReadyBetaNodeStorage? = nil) {
         self.defaults = defaults
         isPrivateBeta = Self.allowsBetaNodes(channel: channel, profile: profile, bundleID: bundleID,
                                            internalTesting: internalTesting) && privateBetaData != nil
         isExternalBeta = !internalTesting && channel == "beta" && profile == "beta" && bundleID == "com.gcsa.aegis" && externalBetaData != nil
         self.privateBetaQuotaUnknown = isPrivateBeta && privateBetaQuotaUnknown
+        self.readyStorage = isPrivateBeta && privateBetaQuotaUnknown ? readyStorage : nil
         let alphaData = Self.allowsPackagedNodes(channel: channel, profile: profile, bundleID: bundleID) ? data : nil
         let resource = isExternalBeta ? externalBetaData : (isPrivateBeta ? privateBetaData : alphaData)
         isConfigured = resource != nil
@@ -117,10 +182,12 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         let decoder = JSONDecoder()
         let inputs: [PackagedRoute]
         if isBetaCatalogue {
-            let decoded = isPrivateBeta
-                ? try? decoder.decode(InternalBetaRecord.self, from: resource).routes
-                : try? decoder.decode([PackagedRoute].self, from: resource)
+            let record = isPrivateBeta ? try? decoder.decode(InternalBetaRecord.self, from: resource) : nil
+            let decoded = isPrivateBeta ? record?.routes : try? decoder.decode([PackagedRoute].self, from: resource)
             guard let routes = decoded else { return }
+            if self.readyStorage != nil {
+                guard record?.quota == "unknown", routes.allSatisfy({ $0.quotaBytes == nil }) else { return }
+            }
             if isPrivateBeta && !self.privateBetaQuotaUnknown {
                 guard routes.first?.source == .panel, routes.allSatisfy({ $0.source != nil }) else { return }
             } else {
@@ -154,6 +221,16 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
             displayed.append(Entry(id: index, protocolName: node.protocolDisplayName, source: input.source,
                                    usesSubscription: usesSubscription,
                                    quotaBytes: isExternalBeta || self.privateBetaQuotaUnknown ? input.quotaBytes : nil))
+        }
+        if let storage = self.readyStorage {
+            let profiles: [AccessOutboundProfileKey] = [.vlessRawReality, .vlessRawTls, .vlessWsTls, .vmessWsTls,
+                                                       .trojanRawTLS, .hysteria2, .vlessGrpcReality]
+            guard loaded.map(\.profileKey) == profiles,
+                  loaded.allSatisfy({ $0.endpoint.address.lowercased() == "test.webbash.eu.org" }) else { return }
+            readyPresets = loaded
+            do { try applyReadyState(storage.load(), persist: false) }
+            catch { readyNodeSaveFailed = true }
+            return
         }
         let selectionData: Data
         if isPrivateBeta {
@@ -190,13 +267,87 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
     }
 
     func select(_ index: Int) {
-        guard candidates.indices.contains(index), index != selectedIndex else { return }
-        selectedIndex = index
+        guard entries.contains(where: { $0.id == index }), index != selectedIndex else { return }
+        if var next = readyState {
+            next.selectedID = index
+            updateReadyState(next)
+        } else {
+            updateSelection(index)
+            defaults.set(fingerprint, forKey: Self.fingerprintKey)
+            defaults.set(index, forKey: Self.selectionKey)
+        }
+    }
+
+    private func updateSelection(_ id: Int?) {
+        guard selectedIndex != id else { return }
+        selectedIndex = id
         revision = UUID()
         activeRevision = nil
         selectionDidChange?()
-        defaults.set(fingerprint, forKey: Self.fingerprintKey)
-        defaults.set(index, forKey: Self.selectionKey)
+    }
+
+    func importReadyNode(_ uri: String) throws {
+        guard var next = readyState else { throw AccessTestNodeError.unavailable }
+        let node = try AccessInternalTestNode.parseSingleShareURI(uri)
+        guard !candidates.contains(where: { $0.isWireIdentical(to: node) }) else { throw AccessTestNodeError.conflict }
+        if let preset = readyPresets.firstIndex(where: { $0.isWireIdentical(to: node) }) {
+            next.removedPresets.remove(preset)
+            if next.selectedID == nil { next.selectedID = preset }
+        } else {
+            let id = readyImportIDs.first { id in !next.imports.contains { $0.id == id } }
+            guard let id else { throw AccessTestNodeError.unavailable }
+            next.imports.append(.init(id: id, uri: uri))
+            if next.selectedID == nil { next.selectedID = id }
+        }
+        try applyReadyState(next, persist: true)
+    }
+
+    func removeReadyNode(_ id: Int) {
+        guard var next = readyState, entries.contains(where: { $0.id == id }) else { return }
+        if readyPresets.indices.contains(id) {
+            next.removedPresets.insert(id)
+        } else {
+            next.imports.removeAll { $0.id == id }
+        }
+        if next.selectedID == id { next.selectedID = next.removedPresets.contains(0) ? nil : 0 }
+        updateReadyState(next)
+    }
+
+    func restoreReadyPresets() {
+        guard var next = readyState, !next.removedPresets.isEmpty else { return }
+        next.removedPresets = []
+        if next.selectedID == nil { next.selectedID = 0 }
+        updateReadyState(next)
+    }
+
+    private func updateReadyState(_ next: AccessReadyBetaNodeState) {
+        do { try applyReadyState(next, persist: true) }
+        catch { readyNodeSaveFailed = true }
+    }
+
+    private func applyReadyState(_ next: AccessReadyBetaNodeState, persist: Bool) throws {
+        guard let readyStorage, next.removedPresets.isSubset(of: Set(readyPresets.indices)),
+              next.imports.count <= readyImportIDs.count
+        else { throw AccessTestNodeError.storageUnavailable }
+        var ids = readyPresets.indices.filter { !next.removedPresets.contains($0) }
+        var nodes = ids.map { readyPresets[$0] }
+        for item in next.imports {
+            guard readyImportIDs.contains(item.id), !ids.contains(item.id),
+                  let node = try? AccessInternalTestNode.parseSingleShareURI(item.uri),
+                  !readyPresets.contains(where: { $0.isWireIdentical(to: node) }),
+                  !nodes.contains(where: { $0.isWireIdentical(to: node) }) else { throw AccessTestNodeError.storageUnavailable }
+            ids.append(item.id)
+            nodes.append(node)
+        }
+        if let selectedID = next.selectedID, !ids.contains(selectedID) { throw AccessTestNodeError.storageUnavailable }
+        if persist { try readyStorage.save(next) }
+        readyState = next
+        candidates = nodes
+        entries = zip(ids, nodes).map { id, node in
+            Entry(id: id, protocolName: node.protocolDisplayName, source: nil, usesSubscription: false)
+        }
+        updateSelection(next.selectedID)
+        readyNodeSaveFailed = false
     }
 
     func canSelect(_ entry: Entry, subscription: AccessSubscriptionUsageSession) -> Bool {
@@ -204,7 +355,7 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
     }
 
     fileprivate func selected() throws -> (node: AccessInternalTestNode, revision: UUID, usesSubscription: Bool) {
-        guard let index = selectedIndex, candidates.indices.contains(index) else { throw AccessSubscriptionQueryError.unavailable }
+        guard let index = entries.firstIndex(where: { $0.id == selectedIndex }) else { throw AccessSubscriptionQueryError.unavailable }
         return (candidates[index], revision, entries[index].usesSubscription)
     }
 
@@ -231,7 +382,7 @@ enum AccessThreeXUIWebEntry {
         guard alphaNodes?.isExternalBeta == true || alphaNodes?.privateBetaQuotaUnknown == true
                 || (usage.isSelected && usage.managesConnections) else { return AccessFailClosedProxyEntryPublisher() }
         if let alphaNodes, alphaNodes.isConfigured {
-            guard alphaNodes.enablesWebsiteAcceleration,
+            guard alphaNodes.enablesWebsiteAcceleration || alphaNodes.managesReadyNodes,
                   let core = verifiedCore ?? (try? AccessGoEmbeddedCore()) else {
                 return AccessFailClosedProxyEntryPublisher()
             }

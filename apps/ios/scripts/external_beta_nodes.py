@@ -11,10 +11,11 @@ LEGACY_RESOURCE = 'AegisExternalBetaNodes.json'
 HEADER = b'Aegis iOS Beta distribution\x00v1\x00'
 INTERNAL_HEADER = b'Aegis iOS internal Beta distribution\x00v1\x00'
 UNKNOWN_QUOTA_HEADER = b'Aegis iOS internal Beta unknown quota\x00v1\x00'
-# 32-byte release ID, 12-byte AES-GCM nonce and 16-byte authentication tag.
+READY_HEADER = b'Aegis iOS internal Beta preset nodes\x00v1\x00'
+# 32-byte release ID or preset key, 12-byte AES-GCM nonce and 16-byte authentication tag.
 OVERHEAD = len(HEADER) + 32 + 12 + 16
 MAX_SEALED_BYTES = OVERHEAD + MAX_RESOURCE_BYTES
-MAX_INTERNAL_BYTES = 150_000 + max(len(INTERNAL_HEADER), len(UNKNOWN_QUOTA_HEADER)) + 60
+MAX_INTERNAL_BYTES = 150_000 + max(map(len, (INTERNAL_HEADER, UNKNOWN_QUOTA_HEADER, READY_HEADER))) + 60
 PRIVATE_RESOURCES = {'AegisPrivateTestNode.vless', 'AegisPrivateTestSubscription.json',
                      'AegisPrivateBetaTestNodes.json', 'AegisAlphaTestNodes.json'}
 
@@ -84,9 +85,10 @@ def rotate_test_default(raw):
 
 
 def envelope(data, internal=False):
-    header = (UNKNOWN_QUOTA_HEADER if data.startswith(UNKNOWN_QUOTA_HEADER) else INTERNAL_HEADER) if internal else HEADER
+    headers = (INTERNAL_HEADER, UNKNOWN_QUOTA_HEADER, READY_HEADER) if internal else (HEADER,)
+    header = next((candidate for candidate in headers if data.startswith(candidate)), None)
     maximum = MAX_INTERNAL_BYTES if internal else MAX_SEALED_BYTES
-    if not len(header) + 60 < len(data) <= maximum or not data.startswith(header):
+    if header is None or not len(header) + 60 < len(data) <= maximum:
         raise ValueError('Expected a sealed catalogue for this Beta audience')
     return data
 
