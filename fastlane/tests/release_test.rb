@@ -656,11 +656,11 @@ class ReleaseTest < ReleaseFixture
       root = @root
       if route == :standard
         flow = AegisRelease::Pipeline.new(request(signing_mode: 'manual', destination: 'testflight'), builder)
-        entry = :package
+        archive = -> { flow.package }
       else
         flow = AegisPrivateAlpha::Pipeline.new(private_root, builder)
         flow.request.define_singleton_method(:root) { root }
-        entry = :package_private
+        archive = -> { flow.package_private }
       end
       flow.define_singleton_method(:admit_source!) { events << :source }
       flow.define_singleton_method(:run) do |*args, **_options|
@@ -674,7 +674,7 @@ class ReleaseTest < ReleaseFixture
           events << :core if File.basename(args[1]) == 'prepare-ios-package-core.sh'
         end
       end
-      error = assert_raises(AegisRelease::Error) { flow.public_send(entry) }
+      error = assert_raises(AegisRelease::Error, &archive)
       assert_equal(deny_late ? 'late archive guard rejected the run' : 'fixture Fastlane boundary', error.message)
       expected = [:source, :guard, :firebase, :core] + [:signing] * 4 + [:source, :guard]
       expected << :build unless deny_late
