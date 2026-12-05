@@ -74,7 +74,16 @@ module AegisRelease
 
     def manual_delivery_occupied?
       manual_delivery_app!
-      !exact_build(strict: true, first_match: true).nil? || !manual_delivery_uploads(first_match: true).empty?
+      build_error = nil
+      begin
+        return true if exact_build(strict: true, first_match: true)
+      rescue StandardError => error
+        build_error = error
+      end
+      return true unless manual_delivery_uploads(first_match: true).empty?
+      raise build_error if build_error
+
+      false
     end
 
     def manual_delivery_inventory(checksum: false)

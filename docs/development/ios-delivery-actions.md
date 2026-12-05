@@ -201,6 +201,8 @@ runner recorded by the original attempt.
 
 - A terminated archive with a complete job inventory, no export and no upload can
   compete for one same-build rebuild. The source SHA/tree and inputs must match.
+  The original GeoSite policy settings and the selected Firebase configuration
+  are bound to the allocation.
   Fastlane stages exports inside the attempt directory so recovery can detect a
   signed or partial IPA left behind by an interrupted move.
   An unassigned Store job cancelled before any steps can qualify. GeoSite

@@ -25,6 +25,7 @@ TEAM = 'TEST1234AA'
 CERTIFICATE = '0' * 40
 PROFILES = {app: 'Fixture ' + app for app in beta.PROFILE_APPS}
 SIGNING_SHA = beta.signing_identity_digest(TEAM, CERTIFICATE, PROFILES)
+ARCHIVE_SETTINGS_SHA = beta.archive_settings_digest('alpha', {})
 
 
 class WorkflowApi(FakeGitHub):
@@ -33,6 +34,8 @@ class WorkflowApi(FakeGitHub):
         self.runs = {}
         self.jobs = {}
         self.artifacts = {}
+        self.attempt_runs = {}
+        self.attempt_jobs = {}
 
     def request(self, path, payload=None, missing=False):
         if path == '':
@@ -40,14 +43,16 @@ class WorkflowApi(FakeGitHub):
         if path.startswith('actions/workflows/'):
             return {'workflow_runs': list(self.runs.values()) if 'ios-delivery.yml' in path else []}
         if path.startswith('actions/runs/'):
-            run_id = int(path.split('/')[2])
+            parts = path.split('/')
+            run_id = int(parts[2])
+            coordinate = (run_id, int(parts[4])) if len(parts) > 4 and parts[3] == 'attempts' else None
             if '/jobs?' in path:
-                rows = self.jobs[run_id]
+                rows = self.attempt_jobs.get(coordinate, self.jobs[run_id])
                 return deepcopy(dict(total_count=len(rows), jobs=rows))
             if '/artifacts?' in path:
                 rows = self.artifacts.get(run_id, [])
                 return deepcopy(dict(total_count=len(rows), artifacts=rows))
-            return deepcopy(self.runs[run_id])
+            return deepcopy(self.attempt_runs.get(coordinate, self.runs[run_id]))
         return super().request(path, payload, missing)
 
 
@@ -68,7 +73,7 @@ class RecoveryFixture(unittest.TestCase):
     def add_run(self, run_id, *, recovery=False, completed=False, build='37'):
         repo = {'id': durable.REPOSITORY_ID}
         operation = beta.RECOVERY if recovery else beta.PRIMARY
-        self.api.runs[run_id] = dict(id=run_id, run_attempt=1, head_sha=SOURCE['sha'],
+        self.api.runs[run_id] = dict(id=run_id, run_attempt=1, run_number=run_id, head_sha=SOURCE['sha'],
                                      repository=repo, head_repository=repo, head_branch='main',
                                      path='.github/workflows/ios-delivery.yml', event='workflow_dispatch',
                                      display_title=f'iOS Delivery {operation} {VERSION}({build})',
@@ -186,7 +191,7 @@ class RecoveryFixture(unittest.TestCase):
     def scenario_archive_failure_two_recovery_claims_compile_same_build_once(self):
         self.add_run(3701)
         original = self.delivery(3701)
-        original.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)  # Xcode failed before creating an export.
+        self.reserve(original, self.input_digest)  # Xcode failed before creating an export.
         self.api.jobs[3701][1].update(conclusion='cancelled', runner_id=None, runner_name=None)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
@@ -196,7 +201,7 @@ class RecoveryFixture(unittest.TestCase):
         def claim(run_id):
             delivery = self.delivery(run_id, origin=3701)
             try:
-                value = delivery.reserve(self.input_digest, durable.jobs, lambda _: barrier.wait(timeout=5), True, signing_sha256=SIGNING_SHA)
+                value = self.reserve(delivery, self.input_digest, lambda _: barrier.wait(timeout=5))
             except ValueError:
                 return None
             self.compile_calls.append(value)
@@ -277,7 +282,8 @@ class RecoveryFixture(unittest.TestCase):
                            buildAudienceType='INTERNAL_ONLY' if self.profile == 'alpha' else 'APP_STORE_ELIGIBLE',
                            internalState='IN_BETA_TESTING',
                            uploads=[dict(id='apple-upload', state='PROCESSING', buildId='exact-build',
-                                         ipaSha256=sealed['ipa']['sha256'])])
+                                         ipaSha256=sealed['ipa']['sha256']),
+                                    dict(id='unrelated-upload', state='FAILED', buildId=None, ipaSha256=None)])
         for number, inventory, expected in ((3803, self.apple('38'), 'upload_outcome_unknown'),
                                              (3804, valid, 'testflight_build_available')):
             self.add_run(number, build='38', recovery=True)
@@ -285,6 +291,8 @@ class RecoveryFixture(unittest.TestCase):
                 with redirect_stdout(io.StringIO()) as report:
                     action.recover_manual_delivery()
                 self.assertIn(expected, report.getvalue())
+                if expected == 'testflight_build_available':
+                    self.assertIn('"unrelatedFailedUploadIds": ["unrelated-upload"]', report.getvalue())
                 self.assertIn('route=reconcile', self.output_path.read_text())
         self.assertEqual(len(self.transport_calls), 1)
         self.assertEqual(len(self.compile_calls), 1)
@@ -308,7 +316,7 @@ class RecoveryFixture(unittest.TestCase):
     def test_cancelled_store_must_be_unassigned_to_allow_rebuild(self):
         self.add_run(3701)
         original = self.delivery(3701)
-        owner = original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        owner = self.reserve(original, None)
         self.api.runs[3701]['status'] = 'completed'
         store = self.api.jobs[3701][1]
         for conclusion in ('cancelled', 'failure'):
@@ -325,7 +333,7 @@ class RecoveryFixture(unittest.TestCase):
         self.profile, self.kind = 'beta', 'external-beta'
         self.add_run(3701)
         original = self.delivery(3701)
-        owner = original.reserve(CATALOGUE, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        owner = self.reserve(original, CATALOGUE)
         pending = original.pending(owner)
         (pending / 'private-beta-interrupted').mkdir(mode=0o700)
         (pending / 'export').mkdir(mode=0o700)
@@ -443,7 +451,7 @@ class RecoveryFixture(unittest.TestCase):
     def test_delayed_signing_approval_requires_fresh_apple_absence(self):
         self.add_run(3701)
         delivery = self.delivery(3701)
-        delivery.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        self.reserve(delivery, None)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         stale = self.apple('37', observedAt='2000-01-01T00:00:00Z')
@@ -461,7 +469,7 @@ class RecoveryFixture(unittest.TestCase):
                 self.add_run(3701)
                 self.add_run(3702, recovery=True)
                 original = self.delivery(3701)
-                owner = original.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+                owner = self.reserve(original, self.input_digest)
                 temp = original.pending(owner) / 'tmp'
                 temp.mkdir(mode=0o700)
                 gym = temp / 'gym_output-fixture'
@@ -472,7 +480,7 @@ class RecoveryFixture(unittest.TestCase):
                 staged.touch()
                 recovery = self.delivery(3702, origin=3701)
                 with self.assertRaisesRegex(ValueError, 'no longer qualifies'):
-                    recovery.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+                    self.reserve(recovery, self.input_digest)
                 self.assertTrue(staged.exists())
                 self.assertIsNone(self.records.read('archive-recovery', original.key))
 
@@ -480,7 +488,7 @@ class RecoveryFixture(unittest.TestCase):
         self.add_run(3701)
         self.add_run(3702, recovery=True)
         original = self.delivery(3701)
-        owner = original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        owner = self.reserve(original, None)
         self.api.runs[3701]['status'] = 'completed'
         temp = original.pending(owner) / 'tmp'
         temp.mkdir(mode=0o700)
@@ -492,14 +500,14 @@ class RecoveryFixture(unittest.TestCase):
             return iterdir(path)
 
         with patch.object(Path, 'iterdir', unreadable), self.assertRaisesRegex(PermissionError, 'inventory unavailable'):
-            self.delivery(3702, origin=3701).reserve(None, durable.jobs, self.fail, True, signing_sha256=SIGNING_SHA)
+            self.reserve(self.delivery(3702, origin=3701), None, self.fail)
         self.assertIsNone(self.records.read('archive-recovery', original.key))
 
     def test_private_alpha_rebuild_reuses_recovery_history_after_stale_approval(self):
         self.kind = 'private-alpha'
         self.add_run(3701)
         original = self.delivery(3701)
-        original.reserve(CATALOGUE, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        self.reserve(original, CATALOGUE)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         self.add_run(3703, recovery=True)
@@ -523,7 +531,7 @@ class RecoveryFixture(unittest.TestCase):
     def test_equivalent_failed_recovery_title_does_not_block_the_exact_retry(self):
         self.add_run(3701)
         original = self.delivery(3701)
-        original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        self.reserve(original, None)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True, completed=True)
         self.add_run(3703, recovery=True)
@@ -548,7 +556,7 @@ class RecoveryFixture(unittest.TestCase):
     def test_rejected_off_main_recovery_must_prove_store_did_not_run(self):
         self.add_run(3701)
         original = self.delivery(3701)
-        original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        self.reserve(original, None)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True, completed=True)
         self.api.runs[3702]['head_branch'] = 'other-branch'
@@ -564,11 +572,87 @@ class RecoveryFixture(unittest.TestCase):
         self.assertEqual(self.records.read('archive-recovery', original.key)['run_id'], '3703')
         self.assertEqual(len(self.compile_calls), 1)
 
+    def test_cancelled_recovery_with_no_jobs_requires_terminal_cancellation(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        self.claim_original(original, None)
+        self.add_run(3702, recovery=True, completed=True)
+        self.api.jobs[3702] = []
+        self.add_run(3703, recovery=True)
+        with self.context(3703, origin=3701):
+            with self.assertRaisesRegex(ValueError, 'terminated before upload'):
+                action.package()
+            self.assertIsNone(self.records.read('archive-recovery', original.key))
+            self.api.runs[3702]['conclusion'] = 'cancelled'
+            action.package()
+        self.assertEqual(len(self.compile_calls), 1)
+
+    def test_later_queued_recovery_does_not_interrupt_the_current_store(self):
+        delivery, _, sealed = self.packaged('38')
+        self.api.runs[3801]['status'] = 'in_progress'
+        self.add_run(3802, build='38', recovery=True)
+        self.api.jobs[3802] = []
+        digest = sealed['manifestSha256']
+        with self.context(3801, build='38', manifest=digest, stage='upload') as workspace:
+            action.restore_private_beta()
+            action.manual_preflight()
+            os.environ['AEGIS_IOS_VERIFIED_MANIFEST_SHA256'] = digest
+            with patch.object(action, 'stage', side_effect=lambda: self.publish_fixture(workspace)):
+                with self.assertRaisesRegex(ValueError, 'Earlier upload for this version/build'):
+                    action.manual_upload()
+                self.assertEqual(delivery.journal(), (None, None))
+                self.api.runs[3802]['status'] = 'pending'
+                action.manual_upload()
+        self.assertEqual(len(self.transport_calls), 1)
+
+    def test_rejected_rerun_does_not_replace_original_attempt_evidence(self):
+        self.add_run(3701)
+        original = self.delivery(3701)
+        self.claim_original(original, None)
+        first = deepcopy(self.api.runs[3701])
+        self.api.attempt_runs[(3701, 1)] = first
+        self.api.runs[3701].update(run_attempt=2, conclusion='failure')
+        row = dict(self.api.jobs[3701][0], run_attempt=2, id=999, conclusion='failure')
+        self.api.attempt_jobs[(3701, 2)] = [row]
+        self.add_run(3702, recovery=True)
+        with self.context(3702, origin=3701):
+            with self.assertRaisesRegex(ValueError, 'later attempt'):
+                action.package()
+            self.assertIsNone(self.records.read('archive-recovery', original.key))
+            row.update(name='admission', steps=[])
+            action.package()
+        self.assertEqual(len(self.compile_calls), 1)
+
+    def reserve(self, delivery, catalogue, check_prior=lambda _: None):
+        return delivery.reserve(catalogue, durable.jobs, check_prior, True, signing_sha256=SIGNING_SHA,
+                                archive_settings_sha256=ARCHIVE_SETTINGS_SHA)
+
+    def claim_original(self, original, catalogue):
+        self.reserve(original, catalogue)
+        self.api.runs[int(original.run_id)]['status'] = 'completed'
+
+    def test_geosite_and_effective_firebase_settings_are_pinned_for_standard_rebuild(self):
+        self.profile = 'release'
+        self.add_run(3701)
+        original = self.delivery(3701)
+        self.claim_original(original, None)
+        self.add_run(3702, recovery=True)
+        for key in ('AEGIS_GEOSITE_POLICY_URL', 'AEGIS_GEOSITE_POLICY_PUBLIC_KEY', 'AEGIS_IOS_FIREBASE_PROD_PLIST_BASE64'):
+            with self.subTest(key=key), self.context(3702, origin=3701):
+                os.environ[key] = 'changed-fixture'
+                with self.assertRaisesRegex(ValueError, 'archive settings changed'):
+                    action.package()
+                self.assertIsNone(self.records.read('archive-recovery', original.key))
+        with self.context(3702, origin=3701):
+            os.environ['AEGIS_IOS_FIREBASE_DEV_PLIST_BASE64'] = 'different-but-unused'
+            action.package()
+        self.assertEqual(len(self.compile_calls), 1)
+
     def test_repair_requires_the_signer_and_profiles_bound_before_compile(self):
         self.profile, self.kind = 'beta', 'external-beta'
         self.add_run(3801, build='38')
         original = self.delivery(3801, build='38')
-        owner = original.reserve(CATALOGUE, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        owner = self.reserve(original, CATALOGUE)
         pending = original.pending(owner) / 'export'
         self.write_export(pending, '38')
         self.api.runs[3801]['status'] = 'completed'
@@ -590,7 +674,7 @@ class RecoveryFixture(unittest.TestCase):
         self.profile = 'release'
         self.add_run(3701)
         original = self.delivery(3701)
-        original.reserve(None, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        self.reserve(original, None)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         with self.context(3702, origin=3701):
@@ -616,7 +700,7 @@ class RecoveryFixture(unittest.TestCase):
     def test_unsealed_signed_export_is_repaired_and_tampering_never_falls_back_to_rebuild(self):
         self.add_run(3801, build='38')
         delivery = self.delivery(3801, build='38')
-        owner = delivery.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        owner = self.reserve(delivery, self.input_digest)
         self.write_export(delivery.pending(owner) / 'export', '38')
         self.api.runs[3801]['status'] = 'completed'
         self.add_run(3802, build='38', recovery=True)
@@ -647,7 +731,7 @@ class RecoveryFixture(unittest.TestCase):
                 action.recover_manual_delivery()
         self.add_run(3701)
         origin = self.delivery(3701)
-        origin.reserve(self.input_digest, durable.jobs, lambda _: None, True, signing_sha256=SIGNING_SHA)
+        self.reserve(origin, self.input_digest)
         self.api.runs[3701]['status'] = 'completed'
         self.add_run(3702, recovery=True)
         self.api.lose_ack = True

@@ -199,6 +199,7 @@ def check_manual_archive():
     if (Path(os.environ['AEGIS_IOS_MANUAL_ARCHIVE_DIR']) != recovery.private(delivery.pending(owner)) / 'export'
             or os.environ['AEGIS_IOS_MANUAL_INPUT_SHA256'] != (owner['input_sha256'] or '')
             or current_signing_identity() != owner['signing_sha256']
+            or recovery.archive_settings_digest(delivery.profile, os.environ) != owner['archive_settings_sha256']
             or delivery.sealed(owner) is not None):
         raise ValueError('Archive path or input differs from the approved run allocation')
 
@@ -218,7 +219,8 @@ def package_manual_delivery(delivery, compile_package, *, alpha_inputs=None):
     run('node', ROOT/'scripts/ci/ios-release-preflight.mjs', '--sha', delivery.source['sha'])
     owner = delivery.reserve(digest, durable.jobs, lambda ignored: check_new_upload_runs(ignored, delivery=delivery),
                              not delivery.original_run or recovery.recent_apple_absence(beta_apple()),
-                             signing_sha256=current_signing_identity())
+                             signing_sha256=current_signing_identity(),
+                             archive_settings_sha256=recovery.archive_settings_digest(delivery.profile, os.environ))
     pending = delivery.pending(owner)
     temp = pending / 'tmp'
     temp.mkdir(mode=0o700)
@@ -878,15 +880,35 @@ def check_new_upload_runs(manual_delivery_owners=(), *, delivery=None):
                 if not matches:
                     continue
                 if (delivery and operation == recovery.RECOVERY and workflow == 'ios-delivery.yml'
-                        and row.get('head_branch') == 'main' and row.get('head_sha') == delivery.source['sha']
-                        and row.get('status') == 'completed'):
-                    delivery.prior_recovery_stopped(row['id'], durable.jobs)
-                elif not unstarted_store_run(row):
+                        and row.get('head_branch') == 'main' and row.get('head_sha') == delivery.source['sha']):
+                    if row.get('status') == 'completed':
+                        delivery.prior_recovery_stopped(row['id'], durable.jobs)
+                        continue
+                    if recovery_queued_behind_writer(row, delivery):
+                        continue
+                if not unstarted_store_run(row):
                     raise ValueError('Earlier upload for this version/build may have executed; reconcile it before rebuilding')
             if len(rows) < 100:
                 break
         else:
             raise ValueError('Cannot prove complete new-package upload inventory')
+
+
+def recovery_queued_behind_writer(row, delivery):
+    if (row.get('status') not in {'queued', 'pending'} or row.get('run_attempt') != 1
+            or row.get('event') != 'workflow_dispatch'
+            or row.get('path') != '.github/workflows/ios-delivery.yml'
+            or any(row.get(field, {}).get('id') != durable.REPOSITORY_ID for field in ('head_repository', 'repository'))):
+        return False
+    operation = recovery.RECOVERY if delivery.original_run else recovery.PRIMARY
+    writer = delivery.workflow(delivery.run_id, operation, 'in_progress')
+    if writer['path'] == row['path']:
+        older, newer = writer.get('run_number'), row.get('run_number')
+        return type(older) is int and type(newer) is int and older < newer
+    # The Full caller and Simple share the same protected delivery concurrency group.
+    dates = writer.get('run_started_at'), row.get('created_at')
+    return (all(isinstance(value, str) and re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z', value)
+                for value in dates) and dates[0] < dates[1])
 
 
 def private_beta_stopped_before_upload(record, job, attempt):

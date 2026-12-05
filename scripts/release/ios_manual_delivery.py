@@ -34,6 +34,14 @@ def job_name(job):
     return job['name'].rsplit(' / ', 1)[-1]
 
 
+def stopped_in_admission(run, jobs):
+    executed = [job for job in jobs if job['conclusion'] != 'skipped']
+    if not executed:
+        return run.get('conclusion') == 'cancelled'
+    return (len(executed) == 1 and job_name(executed[0]) == 'admission'
+            and executed[0]['conclusion'] in {'failure', 'cancelled'})
+
+
 def signing_runner_label(name):
     if not isinstance(name, str) or not re.fullmatch(r'[ -~]{1,64}', name) or name != name.strip():
         raise ValueError('Configure the exact GitHub Actions signing runner name')
@@ -47,6 +55,12 @@ def signing_identity_digest(team, certificate, profiles):
             or any(not isinstance(profile, str) or not profile.strip() for profile in profiles.values())):
         raise ValueError('Expected the protected Apple team, certificate and three App Store signing profiles')
     return hashlib.sha256(canonical([team, certificate.upper(), profiles]).encode()).hexdigest()
+
+
+def archive_settings_digest(profile, environment):
+    tier = 'PROD' if profile == 'release' else 'DEV'
+    keys = ('AEGIS_GEOSITE_POLICY_URL', 'AEGIS_GEOSITE_POLICY_PUBLIC_KEY', f'AEGIS_IOS_FIREBASE_{tier}_PLIST_BASE64')
+    return hashlib.sha256(canonical([environment.get(key, '') for key in keys]).encode()).hexdigest()
 
 
 def never_uploaded(jobs, store, *, sealed=False):
@@ -124,6 +138,7 @@ class Delivery:
                 or not re.fullmatch('[1-9][0-9]{0,19}', record.get('run_id', ''))
                 or not re.fullmatch('[0-9]{8}T[0-9]{6}Z', record.get('archive_utc', ''))
                 or not re.fullmatch('[a-f0-9]{64}', record.get('signing_sha256', ''))
+                or not re.fullmatch('[a-f0-9]{64}', record.get('archive_settings_sha256', ''))
                 or (record.get('input_sha256') is not None if self.kind == 'standard' else
                     not re.fullmatch('[a-f0-9]{64}', record.get('input_sha256', '')))
                 or record.get('runner') != self.runner or record.get('host') != self.host()):
@@ -140,6 +155,7 @@ class Delivery:
             if (recovery.get('original_run') != original['run_id'] or recovery['run_id'] == original['run_id']
                     or recovery['source'] != original['source']
                     or recovery['signing_sha256'] != original['signing_sha256']
+                    or recovery['archive_settings_sha256'] != original['archive_settings_sha256']
                     or recovery['input_sha256'] != original['input_sha256']):
                 raise ValueError('Recovery owner contradicts the original export allocation')
         return original, recovery or original
@@ -177,15 +193,16 @@ class Delivery:
             raise ValueError('Upload result contradicts its permanent intent')
         return intent, result
 
-    def workflow(self, run_id, operation, status, *, prior_recovery=False):
-        run = self.store.api.request(f'actions/runs/{run_id}')
+    def workflow(self, run_id, operation, status, *, attempt=None, prior_recovery=False):
+        path = f'actions/runs/{run_id}'
+        run = self.store.api.request(path if attempt is None else f'{path}/attempts/{attempt}')
         prefix = f'iOS Delivery {operation} '
         title = run.get('display_title')
         matches_title = title == f'{prefix}{self.version}({self.build})'
         if prior_recovery and isinstance(title, str) and title.startswith(prefix):
             match = COORDINATE.fullmatch(title[len(prefix):])
             matches_title = match is not None and allocation(self.store.application, *match.groups()) == self.key
-        if (run.get('id') != int(run_id) or run.get('run_attempt') != 1 or run.get('head_sha') != self.source['sha']
+        if (run.get('id') != int(run_id) or run.get('run_attempt') != (attempt or 1) or run.get('head_sha') != self.source['sha']
                 or (status is not None and run.get('status') != status) or run.get('head_branch') != 'main'
                 or run.get('event') != 'workflow_dispatch' or run.get('path') not in WORKFLOWS
                 or not matches_title
@@ -195,10 +212,10 @@ class Delivery:
             raise ValueError('iOS delivery recovery requires the Simple workflow on main')
         return run
 
-    def job_inventory(self, run_id, read_jobs, *, terminal):
-        jobs = read_jobs(self.store.api, int(run_id), 1)
-        if (not jobs or len({job['id'] for job in jobs}) != len(jobs)
-                or any(job.get('run_id') != int(run_id) or job.get('run_attempt') != 1
+    def job_inventory(self, run_id, read_jobs, *, terminal, attempt=1, allow_empty=False):
+        jobs = read_jobs(self.store.api, int(run_id), attempt)
+        if ((not jobs and not allow_empty) or len({job['id'] for job in jobs}) != len(jobs)
+                or any(job.get('run_id') != int(run_id) or job.get('run_attempt') != attempt
                        or job.get('head_sha') != self.source['sha'] or not isinstance(job.get('steps'), list)
                        or (terminal and job['status'] != 'completed') for job in jobs)):
             raise ValueError('Original delivery job inventory is incomplete')
@@ -208,7 +225,7 @@ class Delivery:
         run_id = owner['run_id']
         operation = PRIMARY if owner == origin else RECOVERY
         status = 'completed' if terminal else None
-        self.workflow(run_id, operation, status)
+        self.workflow(run_id, operation, status, attempt=1)
         jobs = self.job_inventory(run_id, read_jobs, terminal=terminal)
         matches = [job for job in jobs if job_name(job) == PRODUCERS[self.kind]]
         if (len(matches) != 1 or matches[0]['status'] != 'completed'
@@ -217,26 +234,37 @@ class Delivery:
                            for step in matches[0]['steps'])):
             raise ValueError('No completed archive producer on the original signing Mac')
         if terminal:
-            self.prove_no_transfer(run_id, operation, jobs, sealed=self.sealed(owner) is not None)
+            self.prove_no_transfer(run_id, operation, jobs, read_jobs, sealed=self.sealed(owner) is not None)
         return matches[0]
 
-    def prove_no_transfer(self, run_id, operation, jobs, *, sealed, prior_recovery=False):
-        self.workflow(run_id, operation, 'completed', prior_recovery=prior_recovery)
+    def prove_no_transfer(self, run_id, operation, jobs, read_jobs, *, sealed, prior_recovery=False):
+        first = self.workflow(run_id, operation, 'completed', attempt=1, prior_recovery=prior_recovery)
         stores = [job for job in jobs if job_name(job) == STORES[self.kind]]
-        admission_rejected = False
-        if prior_recovery and not stores:
-            executed = [job for job in jobs if job['conclusion'] != 'skipped']
-            admission_rejected = (len(executed) == 1 and job_name(executed[0]) == 'admission'
-                                  and executed[0]['conclusion'] in {'failure', 'cancelled'})
+        admission_rejected = prior_recovery and not stores and stopped_in_admission(first, jobs)
         if ((len(stores) != 1 and not admission_rejected) or not never_uploaded(jobs, STORES[self.kind], sealed=sealed)
                 or self.journal() != (None, None)):
             raise ValueError('Cannot prove a prior delivery run terminated before upload')
+        path = f'actions/runs/{run_id}'
+        latest = self.store.api.request(path)
+        attempt = latest.get('run_attempt')
+        if (latest.get('id') != first['id'] or latest.get('head_sha') != first['head_sha']
+                or latest.get('status') != 'completed' or type(attempt) is not int or not 1 <= attempt <= 20):
+            raise ValueError('Current history of the original delivery run is unavailable or still active')
+        for number in range(2, attempt + 1):
+            attempt_run = self.workflow(run_id, operation, 'completed', attempt=number, prior_recovery=prior_recovery)
+            attempt_jobs = self.job_inventory(run_id, read_jobs, terminal=True, attempt=number, allow_empty=True)
+            if not stopped_in_admission(attempt_run, attempt_jobs):
+                raise ValueError('A later attempt of the original run was not rejected before delivery jobs')
+        if attempt > 1:
+            final = self.store.api.request(path)
+            if any(final.get(key) != latest.get(key) for key in ('id', 'head_sha', 'status', 'run_attempt')):
+                raise ValueError('Original delivery attempt changed while inspecting job history')
 
     def prior_recovery_stopped(self, run_id, read_jobs):
         run_id = str(run_id)
-        jobs = self.job_inventory(run_id, read_jobs, terminal=True)
+        jobs = self.job_inventory(run_id, read_jobs, terminal=True, allow_empty=True)
         _, owner = self.owners()
-        self.prove_no_transfer(run_id, RECOVERY, jobs, sealed=self.sealed(owner) is not None, prior_recovery=True)
+        self.prove_no_transfer(run_id, RECOVERY, jobs, read_jobs, sealed=self.sealed(owner) is not None, prior_recovery=True)
 
     def assert_current(self, owner, *, recovering, producer=False):
         self.workflow(self.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
@@ -244,16 +272,17 @@ class Delivery:
                 or (producer and owner['run_id'] != self.run_id)):
             raise ValueError('iOS archive ownership or upload state changed; reconcile before writing')
 
-    def reserve(self, input_digest, read_jobs, check_prior, apple_absent, *, signing_sha256):
+    def reserve(self, input_digest, read_jobs, check_prior, apple_absent, *, signing_sha256, archive_settings_sha256):
         recovering = self.original_run is not None
         if (input_digest is not None if self.kind == 'standard' else
                 not re.fullmatch('[a-f0-9]{64}', input_digest or '')):
             raise ValueError('Invalid approved catalogue digest')
-        if not re.fullmatch('[a-f0-9]{64}', signing_sha256):
-            raise ValueError('Invalid approved signing identity digest')
+        if any(not re.fullmatch('[a-f0-9]{64}', item) for item in (signing_sha256, archive_settings_sha256)):
+            raise ValueError('Invalid approved signing or archive settings digest')
         self.workflow(self.run_id, RECOVERY if recovering else PRIMARY, 'in_progress')
         value = dict(schema=SCHEMA, version=self.version, build=self.build, profile=self.profile, kind=self.kind,
                      audience=self.audience, source=self.source, input_sha256=input_digest, signing_sha256=signing_sha256,
+                     archive_settings_sha256=archive_settings_sha256,
                      run_id=self.run_id, attempt='1', runner=self.runner, host=self.host(initialize=not recovering),
                      archive_utc=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ'))
         if recovering:
@@ -264,6 +293,8 @@ class Delivery:
                 raise ValueError('Approved node catalogue changed; use a new build')
             if signing_sha256 != original['signing_sha256']:
                 raise ValueError('Approved signing identity changed; use a new build')
+            if archive_settings_sha256 != original['archive_settings_sha256']:
+                raise ValueError('Approved archive settings changed; use a new build')
             check_prior((original['run_id'],))
             value['original_run'] = original['run_id']
             self.store.create('archive-recovery', self.key, value)
@@ -332,17 +363,23 @@ def reconcile(value, sealed, intent, result, audience):
     receipt = dict(apple=value, delivery=sealed, uploadIntent=intent, uploadResult=result)
     if apple_absent(value):
         return dict(receipt, state='upload_outcome_unknown' if intent is not None else 'not_found')
-    if value['processingState'] in ('FAILED', 'INVALID') or any(row['state'] == 'FAILED' for row in value['uploads']):
+    if value['processingState'] in ('FAILED', 'INVALID'):
         return dict(receipt, state='apple_failed_use_new_build')
     if value['buildId'] is None:
+        if value['uploads'] and all(row['state'] == 'FAILED' for row in value['uploads']):
+            return dict(receipt, state='apple_failed_use_new_build')
         return dict(receipt, state='apple_upload_in_progress')
     matches = [] if sealed is None else [
         row for row in value['uploads'] if row['buildId'] == value['buildId']
         and row['ipaSha256'] == sealed['ipa']['sha256']]
     if intent is None or len(matches) != 1:
         return dict(receipt, state='apple_build_conflict_or_provenance_unverified')
+    matched = matches[0]
+    if matched['state'] == 'FAILED':
+        return dict(receipt, state='apple_failed_use_new_build')
+    unrelated_failures = [row['id'] for row in value['uploads'] if row['id'] != matched['id'] and row['state'] == 'FAILED']
     ready = (value['processingState'] == 'VALID' and value['expired'] is False
              and value['buildAudienceType'] == audience
              and value['internalState'] in ('READY_FOR_BETA_TESTING', 'IN_BETA_TESTING'))
     return dict(receipt, state='testflight_build_available' if ready else 'apple_build_not_ready',
-                appleUploadId=matches[0]['id'])
+                appleUploadId=matched['id'], unrelatedFailedUploadIds=unrelated_failures)

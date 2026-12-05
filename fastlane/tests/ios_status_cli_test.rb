@@ -70,6 +70,7 @@ class IosStatusCliTest < Minitest::Test
               when 'apps'
                 { 'data' => [{ 'id' => IOS_ASC_APPLICATION_ID, 'attributes' => { 'bundleId' => APP_ID } }] }
               when 'builds'
+                raise Error, 'Build lookups unavailable' if ENV['STATUS_TEST_FAILURE'] == 'build-lookup-with-reservation'
                 if ENV['STATUS_TEST_FAILURE'] == 'upload-lookup-after-build'
                   build = { 'id' => 'known-build', 'attributes' => { 'version' => '14' },
                             'relationships' => { 'preReleaseVersion' => { 'data' => { 'id' => 'train' } } } }
@@ -81,6 +82,13 @@ class IosStatusCliTest < Minitest::Test
                 end
               when "apps/#{IOS_ASC_APPLICATION_ID}/buildUploads"
                 File.write(File.join(ENV.fetch('STATUS_TEST_ROOT'), 'upload-lookup'), 'fixture')
+                if ENV['STATUS_TEST_FAILURE'] == 'build-lookup-with-reservation'
+                  upload = { 'id' => 'known-upload', 'attributes' => {
+                    'cfBundleVersion' => '14', 'cfBundleShortVersionString' => '1.0.1',
+                    'platform' => 'IOS', 'state' => { 'state' => 'AWAITING_UPLOAD' }
+                  } }
+                  return { 'data' => [upload] }
+                end
                 raise Error, 'Upload lookups unavailable'
               else
                 raise Error, 'Unexpected fixture endpoint'
@@ -127,6 +135,11 @@ class IosStatusCliTest < Minitest::Test
     run_query(mode: 'manual-precheck') do |result|
       assert result[:process].success?
       assert_match(/could not confirm build availability/, result[:error])
+      assert result[:upload_lookup]
+    end
+    run_query(mode: 'manual-precheck', failure: 'build-lookup-with-reservation') do |result|
+      refute result[:process].success?
+      assert_match(/Apple already has this build or upload/, result[:error])
       assert result[:upload_lookup]
     end
   end
