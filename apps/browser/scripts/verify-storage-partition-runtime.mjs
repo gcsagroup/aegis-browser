@@ -141,6 +141,19 @@ async function startFixture() {
     close: () => new Promise(done => server.close(done))};
 }
 
+async function requestStep(page, role, step, {headers = {}, body} = {}) {
+  const key = page.pathname.split('/')[1];
+  const response = await new Promise((accept, reject) => {
+    const req = request({hostname: '127.0.0.1', port: page.port, path: `/${key}/${role}/${step}`,
+      method: body ? 'POST' : 'GET', headers: {host: page.host, ...headers}}, accept);
+    req.on('error', error => { reject(error); });
+    req.end(body);
+  });
+  const parts = [];
+  for await (const part of response) parts.push(part);
+  return {status: response.statusCode, body: Buffer.concat(parts).toString()};
+}
+
 async function selfTest() {
   const isolated = ['T', 'T', 'empty', 'A', 'A', 'empty', 'B', 'B', 'A'];
   assert.equal(classify(isolated), 'partitioned');
@@ -180,17 +193,7 @@ async function selfTest() {
   try {
     const page = new URL(fixture.urls[0]);
     const key = page.pathname.split('/')[1];
-    async function hit(role, step, {headers = {}, body} = {}) {
-      const response = await new Promise((accept, reject) => {
-        const req = request({hostname: '127.0.0.1', port: page.port, path: `/${key}/${role}/${step}`,
-          method: body ? 'POST' : 'GET', headers: {host: page.host, ...headers}}, accept);
-        req.on('error', error => { reject(error); });
-        req.end(body);
-      });
-      const parts = [];
-      for await (const part of response) parts.push(part);
-      return {status: response.statusCode, body: Buffer.concat(parts).toString()};
-    }
+    const hit = (role, step, options) => requestStep(page, role, step, options);
     for (const role of ['page', 'frame']) {
       const reply = await hit(role, 0);
       assert.equal(reply.status, 200);

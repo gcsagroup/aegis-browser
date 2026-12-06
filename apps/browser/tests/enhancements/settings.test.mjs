@@ -147,17 +147,24 @@ test('分类页错误显示在当前可见区域，不藏到摘要表单里', ()
   dom.window.close();
 });
 
-test('隐私分类在三种语言下都指向原生第三方 Cookie 例外和网站数据页面', () => {
-  const dom = new JSDOM(read('settings/aegis_page/aegis_page.html'), {
-    url: 'chrome://settings/aegisPrivacy', runScripts: 'outside-only',
-  });
+test('隐私分类在三种语言下都指向原生第三方 Cookie 例外和网站数据页面', async () => {
+  // 设置模板只作解析；独立空白文档只通过常规 script 元素加载仓库固定的翻译资源。
+  const settings = new JSDOM(read('settings/aegis_page/aegis_page.html'));
+  const dom = new JSDOM('', {url: 'chrome://settings/aegisPrivacy', runScripts: 'dangerously', resources: 'usable'});
   const w = dom.window;
   try {
-    const privacy = [...w.document.querySelectorAll('template')].find(template =>
+    const privacy = [...settings.window.document.querySelectorAll('template')].find(template =>
       template.getAttribute('if') === "[[isMode_(mode, 'privacy')]]");
     const section = w.document.importNode(privacy.content.querySelector('section'), true);
     w.document.body.replaceChildren(section);
-    w.eval(read('aegis/enhancements_shared/i18n.js'));
+    const script = w.document.createElement('script');
+    const loaded = new Promise((resolve, reject) => {
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('本地翻译资源未载入'));
+    });
+    script.src = new URL('aegis/enhancements_shared/i18n.js', root).href;
+    w.document.head.append(script);
+    await loaded;
     const links = [...section.querySelectorAll('a')];
     assert.deepEqual(links.map(link => link.href), ['chrome://settings/cookies', 'chrome://settings/content/all']);
     for (const [locale, label] of [['zh-CN', '第三方 Cookie 与网站例外'],
@@ -169,6 +176,7 @@ test('隐私分类在三种语言下都指向原生第三方 Cookie 例外和网
     assert(read('settings/route.ts').includes("r.COOKIES = r.PRIVACY.createChild('/cookies')"));
   } finally {
     w.close();
+    settings.window.close();
   }
 });
 
