@@ -28,20 +28,28 @@ const configuredFrameHost = 'beta.test';
 async function startFixture() {
   const observations = [];
   const embedded = {};
+  const hosts = [...new Set([...pages.map(([host]) => host), frameHost])];
   const server = createServer((request, response) => {
-    const target = new URL(request.url, 'http://' + request.headers.host);
+    const port = server.address().port;
+    const host = hosts.find(name => request.headers.host === name + ':' + port);
+    if (!host || !request.url?.startsWith('/')) {
+      response.writeHead(404).end();
+      return;
+    }
+    // 请求仅用于匹配已知路由，响应中的地址全部来自本地测试服务。
+    const target = new URL('http://127.0.0.1' + request.url);
     const language = request.headers['accept-language'] ?? null;
-    if (target.hostname === contentHost && target.pathname === '/scope') {
+    if (host === contentHost && target.pathname === '/scope') {
       embedded.document = language;
       response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}).end(
         '<!doctype html><title>' + marker + '</title><img id="sample">' +
         '<script>document.getElementById("sample").src="/pixel?ui="+encodeURIComponent(navigator.language)+'+
         '"&list="+encodeURIComponent(JSON.stringify(navigator.languages))</script>' +
-        '<iframe src="http://' + frameHost + ':' + target.port + '/embed"></iframe>' +
-        '<iframe src="http://' + configuredFrameHost + ':' + target.port + '/configured-frame"></iframe>');
+        '<iframe src="http://' + frameHost + ':' + port + '/embed"></iframe>' +
+        '<iframe src="http://' + configuredFrameHost + ':' + port + '/configured-frame"></iframe>');
       return;
     }
-    if (target.hostname === contentHost && target.pathname === '/pixel') {
+    if (host === contentHost && target.pathname === '/pixel') {
       embedded.imageRequest = language;
       embedded.navigatorLanguage = target.searchParams.get('ui');
       const list = target.searchParams.get('list');
@@ -49,12 +57,12 @@ async function startFixture() {
       response.writeHead(200, {'Content-Type': 'image/svg+xml'}).end('<svg xmlns="http://www.w3.org/2000/svg"/>');
       return;
     }
-    if (target.hostname === frameHost && target.pathname === '/embed') {
+    if (host === frameHost && target.pathname === '/embed') {
       embedded.frameRequest = language;
       response.writeHead(200, {'Content-Type': 'text/html'}).end('<title>embedded</title>');
       return;
     }
-    if (target.hostname === configuredFrameHost && target.pathname === '/configured-frame') {
+    if (host === configuredFrameHost && target.pathname === '/configured-frame') {
       embedded.configuredFrameRequest = language;
       response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(
         '<!doctype html><img id="sample"><script>document.getElementById("sample").src=' +
@@ -62,21 +70,19 @@ async function startFixture() {
         '"&list="+encodeURIComponent(JSON.stringify(navigator.languages))</script>');
       return;
     }
-    if (target.hostname === configuredFrameHost && target.pathname === '/configured-read') {
+    if (host === configuredFrameHost && target.pathname === '/configured-read') {
       embedded.configuredFrameLanguage = target.searchParams.get('ui');
       try { embedded.configuredFrameLanguages = JSON.parse(target.searchParams.get('list')); }
       catch { embedded.configuredFrameLanguages = null; }
       response.writeHead(200, {'Content-Type': 'image/svg+xml'}).end('<svg xmlns="http://www.w3.org/2000/svg"/>');
       return;
     }
-    const index = pages.findIndex(([host, path]) =>
-      request.headers.host === host + ':' + server.address().port && request.url === path);
+    const index = pages.findIndex(([name, path]) => name === host && request.url === path);
     if (index < 0) {
       response.writeHead(404).end();
       return;
     }
-    const [host, path] = pages[index];
-    observations.push({host, path, language: request.headers['accept-language'] ?? null});
+    observations.push({host, path: pages[index][1], language});
     response.setHeader('Cache-Control', 'no-store');
     if (index > 0 && index < pages.length - 1) {
       response.writeHead(302, {Location: url(index + 1)}).end();
@@ -158,6 +164,13 @@ async function runBrowser(fixture, executable) {
 async function selfTest(fixture) {
   const english = 'en-US,en;q=0.9';
   const values = [english, 'fr', 'de', 'ja', english, 'ja', english];
+  const localPort = new URL(fixture.scope).port;
+  for (const host of ['other.test:' + localPort, contentHost + ':0']) {
+    const status = await new Promise((done, fail) =>
+      get({hostname: '127.0.0.1', port: localPort, path: '/scope', headers: {Host: host}},
+        response => { response.resume(); done(response.statusCode); }).on('error', fail));
+    assert.equal(status, 404, '服务只接受已知主机与实际监听端口');
+  }
   let target = fixture.url(0);
   for (const [index, language] of values.entries()) {
     if (index === 1) target = fixture.url(1);
