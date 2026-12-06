@@ -5,19 +5,17 @@ export function proxyPanel(call, zh, invalidated) {
   const modes = el("proxyMode");
   const choices = el("proxyNodes");
   const status = el("proxyState");
+  const hint = el("proxyHint");
   const t = (cn, en) => zh ? cn : en;
   const direct = t("直连", "Direct");
-  const auto = new Option(t("自动 · 按规则分流", "Auto · By rule"), "auto");
+  const auto = new Option(t("自动", "Auto"), "auto");
   const global = new Option(t("全局代理", "Global proxy"), "global");
   modes.replaceChildren(new Option(direct, "direct"), auto, global);
   el("proxyLabel").textContent = t("代理设置", "Proxy settings");
   el("proxyModeLabel").textContent = t("代理模式", "Proxy mode");
   el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
-  el("proxyRefresh").textContent = t("刷新", "Refresh");
-  el("proxyHint").textContent = t(
-    "切换节点不改变模式。自动模式按域名规则分流。全局代理仍对账号服务和本地地址直连。",
-    "Changing nodes keeps the mode. Auto proxies matching requests only. Global still connects directly to account services and local addresses."
-  );
+  el("refreshLabel").textContent = t("刷新", "Refresh");
+  hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly");
   let account, timer, signature;
   let sequence = 0;
 
@@ -31,12 +29,16 @@ export function proxyPanel(call, zh, invalidated) {
     const key = JSON.stringify(nodes);
     if (signature !== key) {
       signature = key;
-      choices.replaceChildren();
+      // 只更新选项，保留原生选择框用于截断长名称的 selectedcontent。
+      choices.options.length = 0;
       for (const item of nodes) choices.add(new Option(item.name, item.id));
       if (!nodes.length) choices.add(new Option(t("暂无可用节点", "No active nodes"), ""));
     }
     if (choices.value !== node) choices.value = node;
     choices.disabled = !nodes.length;
+    // 颜色和状态文字依据原生连接结果。只有全局模式需要提示直连例外。
+    hint.hidden = mode !== "global";
+    status.dataset.state = state.failed ? "error" : state.status;
     if (state.failed) return t("订阅核验失败，请刷新节点。", "Verification failed. Refresh nodes.");
     if (state.status === "error") return t("节点连接失败，请刷新或切换节点。", "Connection failed. Refresh or switch nodes.");
     if (state.status === "connecting") return t("正在切换连接…", "Switching connection…");
@@ -44,7 +46,7 @@ export function proxyPanel(call, zh, invalidated) {
     if (!nodes.length) return t("暂无可用节点，当前直连。", "No active nodes. Using direct connection.");
     if (mode === "direct") return t("直连 · 预选节点暂不使用", "Direct · Selected node is inactive");
     const label = mode === "auto"
-      ? t("规则节点 · ", "Rule node · ")
+      ? t("已连接 · ", "Connected · ")
       : t("全局代理 · ", "Global proxy · ");
     return label + nodes.find((item) => item.id === node).name;
   }
@@ -68,6 +70,7 @@ export function proxyPanel(call, zh, invalidated) {
     } catch {
       if (seq !== sequence) return;
       reset();
+      status.dataset.state = "error";
       status.textContent = t("无法读取代理状态，请刷新页面。", "Cannot read proxy status. Reload this page.");
     }
   }
@@ -76,8 +79,10 @@ export function proxyPanel(call, zh, invalidated) {
     signature = undefined;
     modes.value = "direct";
     modes.disabled = true;
-    choices.replaceChildren();
+    choices.options.length = 0;
     choices.disabled = true;
+    hint.hidden = true;
+    delete status.dataset.state;
     status.textContent = "";
   }
   document.addEventListener("visibilitychange", () => update());
@@ -93,17 +98,21 @@ export function proxyPanel(call, zh, invalidated) {
 }
 
 // 节点列表为空不等于套餐失效，套餐名和到期时间以门户返回的当前周期为准。
-export function planText(summary, zh) {
+export function planDetails(summary, zh) {
   if (summary.plan) {
     const end = new Date(summary.end);
     const date = Number.isFinite(end.getTime())
       ? end.toLocaleString(zh ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" })
       : "";
-    const active = zh ? "订阅有效" : "Active";
-    return [summary.plan, active, date && (zh ? date + " 到期" : "Expires " + date)]
-      .filter(Boolean).join(" · ");
+    return {
+      active: true,
+      status: zh ? "订阅有效" : "Active",
+      details: [summary.plan, date && (zh ? date + " 到期" : "Expires " + date)]
+        .filter(Boolean).join(" · "),
+    };
   }
-  if (summary.state === "expired") return zh ? "订阅已到期" : "Subscription expired";
-  if (summary.state === "no_period") return zh ? "暂无有效订阅" : "No active subscription";
-  return zh ? "订阅尚未生效" : "Subscription pending";
+  let status = zh ? "订阅尚未生效" : "Subscription pending";
+  if (summary.state === "expired") status = zh ? "订阅已到期" : "Subscription expired";
+  if (summary.state === "no_period") status = zh ? "暂无有效订阅" : "No active subscription";
+  return { active: false, status, details: "" };
 }

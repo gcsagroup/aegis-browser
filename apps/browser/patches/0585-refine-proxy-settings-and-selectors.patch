@@ -1,0 +1,480 @@
+From a9b51bd3b61dcc80f2046c2e216997c4ecce8544 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Sun, 6 Dec 2026 16:04:10 +0800
+Subject: [PATCH] Refine the subscription panel and mode and node selectors
+
+---
+ .../browser/resources/aegis/account_proxy.js  |  41 ++--
+ chrome/browser/resources/aegis/proxy.css      | 201 ++++++++++++++----
+ chrome/browser/resources/aegis/proxy.html     |  55 +++--
+ chrome/browser/resources/aegis/proxy.js       |  18 +-
+ .../ui/views/toolbar/aegis_proxy_menu.cc      |   3 +-
+ 5 files changed, 239 insertions(+), 79 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index f90a762..71199d2 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -5,19 +5,17 @@ export function proxyPanel(call, zh, invalidated) {
+   const modes = el("proxyMode");
+   const choices = el("proxyNodes");
+   const status = el("proxyState");
++  const hint = el("proxyHint");
+   const t = (cn, en) => zh ? cn : en;
+   const direct = t("直连", "Direct");
+-  const auto = new Option(t("自动 · 按规则分流", "Auto · By rule"), "auto");
++  const auto = new Option(t("自动", "Auto"), "auto");
+   const global = new Option(t("全局代理", "Global proxy"), "global");
+   modes.replaceChildren(new Option(direct, "direct"), auto, global);
+   el("proxyLabel").textContent = t("代理设置", "Proxy settings");
+   el("proxyModeLabel").textContent = t("代理模式", "Proxy mode");
+   el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
+-  el("proxyRefresh").textContent = t("刷新", "Refresh");
+-  el("proxyHint").textContent = t(
+-    "切换节点不改变模式。自动模式按域名规则分流。全局代理仍对账号服务和本地地址直连。",
+-    "Changing nodes keeps the mode. Auto proxies matching requests only. Global still connects directly to account services and local addresses."
+-  );
++  el("refreshLabel").textContent = t("刷新", "Refresh");
++  hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly");
+   let account, timer, signature;
+   let sequence = 0;
+ 
+@@ -31,12 +29,16 @@ export function proxyPanel(call, zh, invalidated) {
+     const key = JSON.stringify(nodes);
+     if (signature !== key) {
+       signature = key;
+-      choices.replaceChildren();
++      // 只更新选项，保留原生选择框用于截断长名称的 selectedcontent。
++      choices.options.length = 0;
+       for (const item of nodes) choices.add(new Option(item.name, item.id));
+       if (!nodes.length) choices.add(new Option(t("暂无可用节点", "No active nodes"), ""));
+     }
+     if (choices.value !== node) choices.value = node;
+     choices.disabled = !nodes.length;
++    // 颜色和状态文字依据原生连接结果。只有全局模式需要提示直连例外。
++    hint.hidden = mode !== "global";
++    status.dataset.state = state.failed ? "error" : state.status;
+     if (state.failed) return t("订阅核验失败，请刷新节点。", "Verification failed. Refresh nodes.");
+     if (state.status === "error") return t("节点连接失败，请刷新或切换节点。", "Connection failed. Refresh or switch nodes.");
+     if (state.status === "connecting") return t("正在切换连接…", "Switching connection…");
+@@ -44,7 +46,7 @@ export function proxyPanel(call, zh, invalidated) {
+     if (!nodes.length) return t("暂无可用节点，当前直连。", "No active nodes. Using direct connection.");
+     if (mode === "direct") return t("直连 · 预选节点暂不使用", "Direct · Selected node is inactive");
+     const label = mode === "auto"
+-      ? t("规则节点 · ", "Rule node · ")
++      ? t("已连接 · ", "Connected · ")
+       : t("全局代理 · ", "Global proxy · ");
+     return label + nodes.find((item) => item.id === node).name;
+   }
+@@ -68,6 +70,7 @@ export function proxyPanel(call, zh, invalidated) {
+     } catch {
+       if (seq !== sequence) return;
+       reset();
++      status.dataset.state = "error";
+       status.textContent = t("无法读取代理状态，请刷新页面。", "Cannot read proxy status. Reload this page.");
+     }
+   }
+@@ -76,8 +79,10 @@ export function proxyPanel(call, zh, invalidated) {
+     signature = undefined;
+     modes.value = "direct";
+     modes.disabled = true;
+-    choices.replaceChildren();
++    choices.options.length = 0;
+     choices.disabled = true;
++    hint.hidden = true;
++    delete status.dataset.state;
+     status.textContent = "";
+   }
+   document.addEventListener("visibilitychange", () => update());
+@@ -93,17 +98,21 @@ export function proxyPanel(call, zh, invalidated) {
+ }
+ 
+ // 节点列表为空不等于套餐失效，套餐名和到期时间以门户返回的当前周期为准。
+-export function planText(summary, zh) {
++export function planDetails(summary, zh) {
+   if (summary.plan) {
+     const end = new Date(summary.end);
+     const date = Number.isFinite(end.getTime())
+       ? end.toLocaleString(zh ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" })
+       : "";
+-    const active = zh ? "订阅有效" : "Active";
+-    return [summary.plan, active, date && (zh ? date + " 到期" : "Expires " + date)]
+-      .filter(Boolean).join(" · ");
++    return {
++      active: true,
++      status: zh ? "订阅有效" : "Active",
++      details: [summary.plan, date && (zh ? date + " 到期" : "Expires " + date)]
++        .filter(Boolean).join(" · "),
++    };
+   }
+-  if (summary.state === "expired") return zh ? "订阅已到期" : "Subscription expired";
+-  if (summary.state === "no_period") return zh ? "暂无有效订阅" : "No active subscription";
+-  return zh ? "订阅尚未生效" : "Subscription pending";
++  let status = zh ? "订阅尚未生效" : "Subscription pending";
++  if (summary.state === "expired") status = zh ? "订阅已到期" : "Subscription expired";
++  if (summary.state === "no_period") status = zh ? "暂无有效订阅" : "No active subscription";
++  return { active: false, status, details: "" };
+ }
+diff --git a/chrome/browser/resources/aegis/proxy.css b/chrome/browser/resources/aegis/proxy.css
+index 8e720ff..c29b0d2 100644
+--- a/chrome/browser/resources/aegis/proxy.css
++++ b/chrome/browser/resources/aegis/proxy.css
+@@ -1,46 +1,171 @@
+-/* 独立代理页跟随系统明暗主题，窄窗将两个选择框按顺序换行。 */
++/* 桌面代理设置页随系统主题变化。套餐信息与实际连接状态分别展示。 */
+ :root {
+   color-scheme: light dark;
+-  font: 15px/1.55 system-ui, sans-serif;
+-  color: light-dark(#1d2838, #ebf2fc);
+-  background: light-dark(#f4f7fc, #17191e);
+-  --paper: light-dark(white, #24272e);
+-  --line: light-dark(#d9e1ef, #414957);
+-  --muted: light-dark(#516078, #b5c2d6);
+-  --accent: light-dark(#135ad9, #aacaff);
++  font: 14px/1.5 system-ui, sans-serif;
++  color: light-dark(#17273e, #edf3fc);
++  background: light-dark(#f4f7fb, #151a22);
++  --paper: light-dark(#fff, #212936);
++  --soft: light-dark(#f7f9fc, #273241);
++  --line: light-dark(#e1e7ef, #384555);
++  --edge: light-dark(#c5d1e1, #52657c);
++  --muted: light-dark(#586b82, #b1c1d5);
++  --accent: light-dark(#165cce, #98c4ff);
++  --selected: light-dark(#eaf2ff, #283f60);
++  --success: light-dark(#087154, #7ae0bb);
++  --error: light-dark(#b33130, #ffb1aa);
+ }
+ * { box-sizing: border-box; }
+-[hidden] { display: none !important; }
+-body { margin: 0; padding: clamp(24px, 10vh, 100px) 16px 32px; }
+-main {
+-  max-width: 600px;
+-  margin: auto;
+-  background: var(--paper);
+-  border: 1px solid var(--line);
+-  border-radius: 20px;
+-  box-shadow: 0 12px 36px #223c6710;
+-  overflow-wrap: anywhere;
+-}
+-header, section { padding: 22px clamp(18px, 5vw, 32px); }
+-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
++[hidden], #plan:empty, #planStatus:empty, #proxyState:empty { display: none; }
++body { margin: 0; padding: clamp(24px, 9vh, 88px) 16px 36px; }
++main { max-width: 580px; margin-inline: auto; overflow-wrap: anywhere; }
+ h1, h2, p { margin: 0; }
+-h1 { font-size: 20px; }
+-h2, label { font-size: 15px; font-weight: 600; }
+-section { border-top: 1px solid var(--line); }
+-#plan, #proxyHint { color: var(--muted); margin-top: 6px; font-size: 14px; }
+-#login, button { color: var(--accent); }
+-.controls { display: flex; flex-wrap: wrap; gap: 16px; }
+-label { display: grid; gap: 8px; flex: 1 1 190px; min-width: 0; }
+-button, select {
++header, .account-row, .connection {
++  display: flex;
++  align-items: center;
++  flex-wrap: wrap;
++  gap: 8px 12px;
++}
++header { margin-bottom: 18px; }
++h1 { font-size: 22px; font-weight: 650; }
++h2 { font-size: 16px; font-weight: 600; }
++#login { margin-inline-start: auto; color: var(--accent); }
++#proxyRefresh, select {
+   font: inherit;
+-  font-weight: 400;
+-  border: 1px solid var(--line);
+-  background: var(--paper);
++  color: inherit;
++  border: 1px solid var(--edge);
+   border-radius: 10px;
+-  padding: 9px 12px;
++  background: var(--paper);
++  cursor: pointer;
++}
++#proxyRefresh {
++  margin-inline-start: auto;
++  display: inline-flex;
++  align-items: center;
++  gap: 7px;
++  padding: 7px 13px;
++}
++#proxyRefresh svg {
++  width: 16px;
++  height: 16px;
++  fill: none;
++  stroke: currentColor;
++  stroke-width: 2;
++  stroke-linecap: round;
++  stroke-linejoin: round;
++}
++#proxyRefresh:enabled:hover { color: var(--accent); border-color: currentColor; }
++#proxyRefresh:disabled, select:disabled { color: var(--muted); cursor: default; }
++:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
++.card {
++  background: var(--paper);
++  border: 1px solid var(--line);
++  border-radius: 18px;
++  box-shadow: 0 10px 32px #17273e0a, 0 2px 5px #17273e06;
++}
++section { padding: 24px clamp(18px, 5vw, 28px); }
++#planStatus {
++  padding: 3px 10px;
++  border-radius: 99px;
++  background: var(--soft);
++  color: var(--muted);
++  font-size: 13px;
++}
++#planStatus[data-active="true"] {
++  background: light-dark(#e6f6ef, #1b443b);
++  color: var(--success);
++}
++#plan { margin-top: 8px; color: var(--muted); }
++#proxies { border-top: 1px solid var(--line); }
++.controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
++label { display: grid; gap: 8px; min-width: 0; font-weight: 600; }
++select {
++  width: 100%;
++  min-width: 0;
++  min-height: 44px;
++  padding: 10px 16px;
++  font-weight: 450;
++  font-size: 15px;
++}
++select:enabled:hover, select:open { border-color: var(--accent); }
++select:open { box-shadow: 0 0 0 3px var(--selected); }
++select:disabled { background: var(--soft); }
++/* 让 Chromium 继续管理弹层定位和键盘选择。高对比度模式沿用系统控件。 */
++@media (forced-colors: none) {
++  select, select::picker(select) { appearance: base-select; }
++  select { align-items: center; gap: 14px; }
++  selectedcontent {
++    overflow: hidden;
++    text-overflow: ellipsis;
++    white-space: nowrap;
++  }
++  select::picker-icon {
++    content: "";
++    flex: none;
++    width: 7px;
++    height: 7px;
++    margin-inline-start: auto;
++    border: solid var(--muted);
++    border-width: 0 1.75px 1.75px 0;
++    transform: translateY(-2px) rotate(45deg);
++  }
++  select:open::picker-icon {
++    border-color: var(--accent);
++    transform: translateY(2px) rotate(225deg);
++  }
++  /* 菜单与选择框等宽。长节点名换行，多节点在弹层内滚动。 */
++  select::picker(select) {
++    position-try-order: normal;
++    width: anchor-size(width);
++    max-height: min(320px, 50vh);
++    margin-block: 5px;
++    padding: 5px;
++    overflow: auto;
++    overscroll-behavior: contain;
++    border: 1px solid var(--line);
++    border-radius: 12px;
++    background: var(--paper);
++    color: inherit;
++    box-shadow: 0 10px 32px #17273e22, 0 2px 6px #17273e12;
++  }
++  option {
++    min-height: 38px;
++    padding: 8px 11px;
++    border-radius: 7px;
++    white-space: normal;
++    overflow-wrap: anywhere;
++    cursor: pointer;
++  }
++  option:checked { color: var(--accent); background: var(--selected); font-weight: 600; }
++  option:enabled:hover:not(:checked) { background: var(--soft); }
++  option:focus-visible { outline-offset: -2px; }
++  option:disabled { color: var(--muted); cursor: default; }
++  option::checkmark { order: 1; margin-inline-start: auto; }
++}
++.connection { margin-top: 18px; justify-content: space-between; }
++#proxyHint, #proxyState { color: var(--muted); font-size: 13px; }
++#proxyState[data-state="ready"] {
++  color: var(--success);
++  overflow: hidden;
++  white-space: nowrap;
++  text-overflow: ellipsis;
++}
++#proxyState::before {
++  content: "";
++  display: inline-block;
++  margin-inline-end: 9px;
++  vertical-align: 1px;
++  width: 8px;
++  height: 8px;
++  border-radius: 50%;
++  background: currentColor;
++}
++#proxyState[data-state="connecting"] { color: var(--accent); }
++#proxyState[data-state="error"] { color: var(--error); }
++@media (max-width: 470px) {
++  .controls { grid-template-columns: minmax(0, 1fr); }
++  section { padding-block: 20px; }
++}
++@media (prefers-reduced-motion: no-preference) {
++  #proxyRefresh:disabled svg { animation: turn 900ms linear infinite; }
++  @keyframes turn { to { transform: rotate(1turn); } }
+ }
+-button { margin-inline-start: auto; cursor: pointer; padding-inline: 16px; }
+-button:hover { border-color: var(--accent); }
+-select { width: 100%; min-width: 0; color: inherit; }
+-select:disabled { opacity: 1; color: var(--muted); }
+-#proxyState { margin-top: 20px; font-weight: 600; }
+diff --git a/chrome/browser/resources/aegis/proxy.html b/chrome/browser/resources/aegis/proxy.html
+index 7f85a8e..1949406 100644
+--- a/chrome/browser/resources/aegis/proxy.html
++++ b/chrome/browser/resources/aegis/proxy.html
+@@ -13,27 +13,42 @@
+     <header>
+       <img src="account_icon.png" width="36" height="36" alt="">
+       <h1 id="proxyLabel"></h1>
+-      <button id="proxyRefresh" type="button"></button>
++      <button id="proxyRefresh" type="button">
++        <svg aria-hidden="true" viewBox="0 0 24 24">
++          <path d="M20 10a8 8 0 1 0-1.8 7.2M20 4v6h-6"/>
++        </svg>
++        <span id="refreshLabel"></span>
++      </button>
+     </header>
+-    <section class="summary">
+-      <h2 id="identity"></h2>
+-      <p id="plan" role="status"></p>
+-      <a href="account.html#signin" id="login" target="_blank" rel="noopener" hidden></a>
+-    </section>
+-    <section id="proxies" hidden>
+-      <div class="controls">
+-        <label>
+-          <span id="proxyModeLabel"></span>
+-          <select id="proxyMode" aria-describedby="proxyHint"></select>
+-        </label>
+-        <label>
+-          <span id="proxyNodeLabel"></span>
+-          <select id="proxyNodes" aria-describedby="proxyHint"></select>
+-        </label>
+-      </div>
+-      <p id="proxyState" role="status"></p>
+-      <p id="proxyHint"></p>
+-    </section>
++    <div class="card">
++      <section class="summary">
++        <div class="account-row">
++          <h2 id="identity"></h2>
++          <span id="planStatus" role="status"></span>
++          <a href="account.html#signin" id="login" target="_blank" rel="noopener" hidden></a>
++        </div>
++        <p id="plan" role="status"></p>
++      </section>
++      <section id="proxies" hidden>
++        <!-- 原生 select 负责键盘、读屏和弹层关闭；模式和节点始终独立选择。 -->
++        <div class="controls">
++          <label>
++            <span id="proxyModeLabel"></span>
++            <select id="proxyMode"></select>
++          </label>
++          <label>
++            <span id="proxyNodeLabel"></span>
++            <select id="proxyNodes">
++              <button><selectedcontent></selectedcontent></button>
++            </select>
++          </label>
++        </div>
++        <div class="connection">
++          <p id="proxyState" role="status"></p>
++          <p id="proxyHint" hidden></p>
++        </div>
++      </section>
++    </div>
+   </main>
+ </body>
+ </html>
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index 8d3081b..3d6295b 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -1,12 +1,14 @@
+ // 独立代理页只读取会话和套餐，选择操作由原生订阅服务复核。没有同步权限。
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+-import { proxyPanel, planText } from "./account_proxy.js";
++import { proxyPanel, planDetails } from "./account_proxy.js";
+ 
+ const zh = navigator.language.startsWith("zh");
+ const el = (id) => document.getElementById(id);
+ const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
+ const identity = el("identity");
+ const plan = el("plan");
++const planStatus = el("planStatus");
++const refreshButton = el("proxyRefresh");
+ const login = el("login");
+ const show = proxyPanel(call, zh, () => {
+   clear();
+@@ -23,6 +25,7 @@ let timer;
+ function clear() {
+   account = undefined;
+   identity.textContent = "";
++  planStatus.textContent = "";
+   plan.textContent = "";
+   show(null);
+ }
+@@ -32,6 +35,7 @@ async function refresh(force) {
+   if (pending || document.hidden) return;
+   clearTimeout(timer);
+   pending = true;
++  refreshButton.disabled = true;
+   try {
+     const user = await call("session");
+     if (user.id !== account) clear();
+@@ -40,21 +44,29 @@ async function refresh(force) {
+     login.hidden = true;
+     show(user, force);
+     const summary = await call("subscription", { account });
+-    if (user.id === account) plan.textContent = planText(summary, zh);
++    if (user.id === account) {
++      const { active, status, details } = planDetails(summary, zh);
++      planStatus.dataset.active = String(active);
++      planStatus.textContent = status;
++      plan.textContent = details;
++    }
+   } catch (error) {
+     if (error === "signin") {
+       clear();
+       identity.textContent = zh ? "未登录 · 直连" : "Signed out · Direct";
+       login.hidden = false;
+     } else {
++      // 本次未能确认套餐时收起旧标记，避免把过期的核验结果显示为有效。
++      planStatus.textContent = "";
+       plan.textContent = zh ? "暂时无法读取套餐，请刷新。" : "Cannot read subscription. Try refreshing.";
+     }
+   } finally {
+     pending = false;
++    refreshButton.disabled = false;
+     timer = setTimeout(() => refresh(false), 60000);
+   }
+ }
+ 
+-el("proxyRefresh").onclick = () => refresh(true);
++refreshButton.onclick = () => refresh(true);
+ document.addEventListener("visibilitychange", () => refresh(false));
+ void refresh(false);
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 8293dcc..039a84e 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -75,8 +75,7 @@ void AppendProxyMenu(
+   heading(chinese ? u"代理模式" : u"Proxy mode");
+   option(vector_icons::kGlobeIcon, direct, "direct", mode == "direct");
+   if (available || mode == "auto")
+-    option(vector_icons::kSyncIcon,
+-           chinese ? u"自动 · 按规则分流" : u"Auto · By rule", "auto",
++    option(vector_icons::kSyncIcon, chinese ? u"自动" : u"Auto", "auto",
+            mode == "auto");
+   if (available || mode == "global")
+     option(vector_icons::kLinkIcon, chinese ? u"全局代理" : u"Global proxy",

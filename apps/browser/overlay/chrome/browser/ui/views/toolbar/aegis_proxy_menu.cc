@@ -75,8 +75,7 @@ void AppendProxyMenu(
   heading(chinese ? u"代理模式" : u"Proxy mode");
   option(vector_icons::kGlobeIcon, direct, "direct", mode == "direct");
   if (available || mode == "auto")
-    option(vector_icons::kSyncIcon,
-           chinese ? u"自动 · 按规则分流" : u"Auto · By rule", "auto",
+    option(vector_icons::kSyncIcon, chinese ? u"自动" : u"Auto", "auto",
            mode == "auto");
   if (available || mode == "global")
     option(vector_icons::kLinkIcon, chinese ? u"全局代理" : u"Global proxy",

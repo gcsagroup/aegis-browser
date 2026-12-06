@@ -13,27 +13,42 @@
     <header>
       <img src="account_icon.png" width="36" height="36" alt="">
       <h1 id="proxyLabel"></h1>
-      <button id="proxyRefresh" type="button"></button>
+      <button id="proxyRefresh" type="button">
+        <svg aria-hidden="true" viewBox="0 0 24 24">
+          <path d="M20 10a8 8 0 1 0-1.8 7.2M20 4v6h-6"/>
+        </svg>
+        <span id="refreshLabel"></span>
+      </button>
     </header>
-    <section class="summary">
-      <h2 id="identity"></h2>
-      <p id="plan" role="status"></p>
-      <a href="account.html#signin" id="login" target="_blank" rel="noopener" hidden></a>
-    </section>
-    <section id="proxies" hidden>
-      <div class="controls">
-        <label>
-          <span id="proxyModeLabel"></span>
-          <select id="proxyMode" aria-describedby="proxyHint"></select>
-        </label>
-        <label>
-          <span id="proxyNodeLabel"></span>
-          <select id="proxyNodes" aria-describedby="proxyHint"></select>
-        </label>
-      </div>
-      <p id="proxyState" role="status"></p>
-      <p id="proxyHint"></p>
-    </section>
+    <div class="card">
+      <section class="summary">
+        <div class="account-row">
+          <h2 id="identity"></h2>
+          <span id="planStatus" role="status"></span>
+          <a href="account.html#signin" id="login" target="_blank" rel="noopener" hidden></a>
+        </div>
+        <p id="plan" role="status"></p>
+      </section>
+      <section id="proxies" hidden>
+        <!-- 原生 select 负责键盘、读屏和弹层关闭；模式和节点始终独立选择。 -->
+        <div class="controls">
+          <label>
+            <span id="proxyModeLabel"></span>
+            <select id="proxyMode"></select>
+          </label>
+          <label>
+            <span id="proxyNodeLabel"></span>
+            <select id="proxyNodes">
+              <button><selectedcontent></selectedcontent></button>
+            </select>
+          </label>
+        </div>
+        <div class="connection">
+          <p id="proxyState" role="status"></p>
+          <p id="proxyHint" hidden></p>
+        </div>
+      </section>
+    </div>
   </main>
 </body>
 </html>

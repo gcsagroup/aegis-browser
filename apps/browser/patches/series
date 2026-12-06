@@ -582,3 +582,4 @@
 0582-remove-first-run-profile-hint.patch
 0583-verify-native-login-on-success-receipt.patch
 0584-clarify-first-run-sync-copy.patch
+0585-refine-proxy-settings-and-selectors.patch

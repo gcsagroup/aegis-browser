@@ -1,17 +1,18 @@
 // 代理页只选择普通资料的模式，不能创建网站规则或把旧会话结果带给新用户。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { planText, proxyPanel } from "../overlay/chrome/browser/resources/aegis/account_proxy.js";
+import { planDetails, proxyPanel } from "../overlay/chrome/browser/resources/aegis/account_proxy.js";
 
 test("节点与模式独立写入，失去订阅和换号会移除旧节点", async (t) => {
   const fields = Object.fromEntries(
-    ["proxies", "proxyMode", "proxyNodes", "proxyState", "proxyLabel", "proxyModeLabel", "proxyNodeLabel", "proxyRefresh", "proxyHint"].map(
-      (id) => [id, {}],
+    ["proxies", "proxyMode", "proxyNodes", "proxyState", "proxyLabel", "proxyModeLabel", "proxyNodeLabel", "refreshLabel", "proxyHint"].map(
+      (id) => [id, { dataset: {} }],
     ),
   );
   const select = fields.proxyNodes;
   const modes = fields.proxyMode;
   for (const field of [select, modes]) {
+    field.options = [];
     field.replaceChildren = (...options) => {
       field.options = options;
       field.value = options[0]?.value ?? "";
@@ -62,6 +63,9 @@ test("节点与模式独立写入，失去订阅和换号会移除旧节点", as
   assert.deepEqual(modes.options.map((item) => item.value), ["direct", "auto", "global"]);
   assert.deepEqual(select.options.map((item) => item.value), ["@node:a", "@node:b"]);
   assert.equal(modes.value, "auto");
+  // 自动只显示名称，直连例外仅在全局模式下出现。
+  assert.equal(modes.options[1].text, "自动");
+  assert.equal(fields.proxyHint.hidden, true);
   assert.equal(select.value, "@node:a");
 
   // 代理页只发送被修改的维度，不能意外覆盖工具栏或另一窗口的最新选择。
@@ -70,7 +74,8 @@ test("节点与模式独立写入，失去订阅和换号会移除旧节点", as
   const switched = { ...granted, node: "@node:b" };
   assert.deepEqual(await answer(switched), { account: "first", node: "@node:b" });
   assert.equal(modes.value, "auto");
-  assert.match(fields.proxyState.textContent, /规则节点 · 入口 B/);
+  assert.match(fields.proxyState.textContent, /已连接 · 入口 B/);
+  assert.equal(fields.proxyState.dataset.state, "ready");
   modes.value = "global";
   modes.onchange();
   assert.deepEqual(await answer({ ...switched, mode: "global" }), {
@@ -78,11 +83,13 @@ test("节点与模式独立写入，失去订阅和换号会移除旧节点", as
   });
   assert.equal(select.value, "@node:b");
   assert.match(fields.proxyState.textContent, /全局代理 · 入口 B/);
+  assert.equal(fields.proxyHint.hidden, false);
 
   // 暂时失去核验时不可冒称直连，但用户仍可主动选择直连。
   panel({ id: "first" }, true);
   await answer({ ...empty, mode: "global", failed: true, status: "error" });
   assert.match(fields.proxyState.textContent, /核验失败/);
+  assert.equal(fields.proxyState.dataset.state, "error");
   assert.equal(modes.value, "global");
   assert.equal(modes.disabled, false);
   assert.equal(select.disabled, true);
@@ -103,9 +110,14 @@ test("节点与模式独立写入，失去订阅和换号会移除旧节点", as
 
 // 在线节点可能因时钟、版本或协议不满足条件而暂时不可用，不能误报套餐过期。
 test("独立显示当前套餐和节点可用性", () => {
-  assert.match(planText({
+  const result = planDetails({
     state: "nodes_unavailable", plan: "开发套餐", end: "2026-12-15T05:54:31Z",
-  }, true), /开发套餐 · 订阅有效 · .*到期/);
-  assert.equal(planText({ state: "expired" }, true), "订阅已到期");
-  assert.equal(planText({ state: "no_period" }, true), "暂无有效订阅");
+  }, true);
+  assert.equal(result.status, "订阅有效");
+  assert.equal(result.active, true);
+  assert.match(result.details, /开发套餐 · .*到期/);
+  assert.deepEqual(planDetails({ state: "expired" }, true), {
+    active: false, status: "订阅已到期", details: "",
+  });
+  assert.equal(planDetails({ state: "no_period" }, true).status, "暂无有效订阅");
 });
