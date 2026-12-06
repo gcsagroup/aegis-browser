@@ -605,7 +605,8 @@ struct RegionalAccelerationSettingsView: View {
 
     private var ruleUpdatePresentation: GeoSiteRuleUpdatePresentation {
         let state = hostStores.displayedRuleUpdateState
-        return .init(state: state, awaitsConfirmation: state == .updated && hostStores.overseasSettings.awaitingExpansion)
+        let finished = state == .updated || state == .current
+        return .init(state: state, awaitsConfirmation: finished && hostStores.overseasSettings.awaitingExpansion)
     }
 
     private var ruleUpdateHUDStatus: GeoSiteRuleUpdateHUD.Status? {
