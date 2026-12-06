@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Import a Developer ID identity into a job-local keychain.
-
-Does not replace the user keychain search list and does not notarize.
-"""
+"""选择发布机的 Developer ID，或将既有 P12 导入作业专用钥匙串。"""
 import base64
 import os
 from pathlib import Path
@@ -42,14 +39,16 @@ def decode_p12(value):
     return decoded
 
 
-def identity_from_find_output(text, team):
-    matches = re.findall(r'"((?:Developer ID Application:) [^"]+)"', text)
-    require(len(matches) == 1, 'Expected exactly one Developer ID Application identity')
-    identity = matches[0]
+def developer_id(text, team):
+    # security 的有效身份列表有时仍列出吊销项，错误标记出现在引号后面。
+    rows = re.findall(r'^\s*\d+\) ([0-9a-fA-F]{40}) "(Developer ID Application: [^"\r\n]+)"[ \t]*$', text, re.M)
+    require(len(rows) == 1, 'Expected exactly one valid Developer ID Application identity')
+    fingerprint, identity = rows[0]
+    subject_team = re.search(r' \(([A-Z0-9]{10})\)$', identity)
+    require(subject_team is not None, 'Invalid Developer ID team')
     if team:
-        require(re.fullmatch(r'[A-Z0-9]{10}', team) is not None, 'Invalid Apple team id')
-        require(f'({team})' in identity, 'Developer ID identity is not for the configured team')
-    return identity
+        require(subject_team[1] == team, 'Developer ID identity is not for the configured team')
+    return fingerprint, identity
 
 
 def _run(args):
@@ -59,9 +58,43 @@ def _run(args):
     return result.stdout
 
 
+def keychain_identity(keychain, environment, runner):
+    require(keychain.is_absolute() and keychain.is_file() and not keychain.is_symlink()
+            and not any(c in str(keychain) for c in '\r\n'),
+            '需要本次 Developer ID 签名作业的钥匙串')
+    found = runner(['security', 'find-identity', '-v', '-p', 'codesigning', str(keychain)]).decode()
+    fingerprint, identity = developer_id(found, environment.get('AEGIS_APPLE_TEAM_ID', ''))
+    if environment.get('GITHUB_REPOSITORY') == 'gcsagroup/aegis-browser':
+        require(identity.endswith(' (R3JK7R29AC)'), '上游正式包需要 GCSA 团队的 Developer ID')
+    return fingerprint, identity
+
+
+def build_fingerprint(environment, runner=_run):
+    keychain = Path(environment.get('AEGIS_MACOS_SIGNING_KEYCHAIN', ''))
+    fingerprint, identity = keychain_identity(keychain, environment, runner)
+    require(identity == environment.get('AEGIS_MACOS_DEVELOPER_ID'), 'Developer ID 与本次作业选定的身份不符')
+    expected = environment.get('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT')
+    require(not expected or expected == fingerprint, 'Developer ID 指纹在作业期间发生变化')
+    return fingerprint
+
+
+def select_identity(keychain, environment, runner):
+    fingerprint, identity = keychain_identity(keychain, environment, runner)
+    output = environment.get('GITHUB_OUTPUT')
+    if output:
+        with Path(output).open('a') as handle:
+            handle.write(f'identity={identity}\nkeychain={keychain}\nfingerprint={fingerprint}\n')
+    return {'identity': identity, 'keychain': str(keychain), 'fingerprint': fingerprint}
+
+
 def setup(environment=None, runner=_run):
     environment = dict(os.environ if environment is None else environment)
     check_host(environment)
+    installed = environment.get('AEGIS_MACOS_RELEASE_KEYCHAIN')
+    if installed:
+        require(environment.get('RUNNER_ENVIRONMENT') == 'self-hosted',
+                '既有发行钥匙串仅允许在自托管 macOS 签名机上使用')
+        return select_identity(Path(installed), environment, runner)
     material = decode_p12(environment.get('AEGIS_MACOS_DEVELOPER_ID_P12_BASE64', ''))
     password = environment.get('AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD', '')
     require(password and '\n' not in password and '\x00' not in password, 'Missing Developer ID P12 password')
@@ -83,12 +116,7 @@ def setup(environment=None, runner=_run):
         runner(['security', 'import', str(p12), '-k', str(keychain), '-P', password, '-T', '/usr/bin/codesign'])
         p12.unlink()
         runner(['security', 'set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', keychain_password, str(keychain)])
-        found = runner(['security', 'find-identity', '-v', '-p', 'codesigning', str(keychain)]).decode()
-        identity = identity_from_find_output(found, environment.get('AEGIS_APPLE_TEAM_ID', ''))
-        output = environment.get('GITHUB_OUTPUT')
-        if output:
-            Path(output).write_text(f'identity={identity}\nkeychain={keychain}\n')
-        return {'identity': identity, 'keychain': str(keychain)}
+        return select_identity(keychain, environment, runner)
     except BaseException:
         cleanup(environment, runner)
         raise
@@ -96,6 +124,8 @@ def setup(environment=None, runner=_run):
 
 def cleanup(environment=None, runner=_run):
     environment = os.environ if environment is None else environment
+    if environment.get('AEGIS_MACOS_RELEASE_KEYCHAIN'):
+        return
     root = Path(environment.get('RUNNER_TEMP', '')) / 'aegis-macos-developer-id'
     keychain = root / 'developer-id.keychain-db'
     if keychain.exists():
@@ -108,13 +138,16 @@ def cleanup(environment=None, runner=_run):
 
 def main(argv):
     try:
+        if argv == ['build-fingerprint']:
+            print(build_fingerprint(os.environ))
+            return 0
         if argv == ['setup']:
             setup()
             return 0
         if argv == ['cleanup']:
             cleanup()
             return 0
-        raise SigningError('Expected setup or cleanup')
+        raise SigningError('Expected setup, build-fingerprint or cleanup')
     except (SigningError, OSError) as error:
         print(str(error), file=sys.stderr)
         return 1

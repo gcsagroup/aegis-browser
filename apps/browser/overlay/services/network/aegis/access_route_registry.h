@@ -39,6 +39,7 @@ class AccessRouteRegistry {
     aegis_access::GenerationTuple generations;
     // Empty for native or an unavailable group; never interpreted as an endpoint.
     std::string registration_id;
+    GURL required_proxy_source = {};
   };
   struct Result {
     int net_error = net::ERR_BLOCKED_BY_CLIENT;
@@ -60,6 +61,8 @@ class AccessRouteRegistry {
   // fence must wait behind these tasks before acknowledging consumer removal.
   std::optional<base::CallbackListSubscription> ObserveRegistrationRevocation(
       const net::AccessRouteIsolationKey& witness, base::RepeatingClosure callback);
+  base::CallbackListSubscription ObservePolicyChanges(
+      base::RepeatingCallback<void(uint64_t)> callback);
   // An observed local-listener fault revokes only that installed registration,
   // including earlier policy snapshots of the same listener. It cannot be
   // revived under the same registration ID. Foreign/stale instances reject.
@@ -92,6 +95,7 @@ class AccessRouteRegistry {
   std::set<std::string> failed_registrations_;
   std::map<net::AccessRouteIsolationKey, std::shared_ptr<base::RepeatingClosureList>>
       revocation_observers_;
+  base::RepeatingCallbackList<void(uint64_t)> policy_observers_;
   uint64_t restoration_epoch_ = 1;
   bool restoration_epoch_exhausted_ = false;
   SEQUENCE_CHECKER(sequence_checker_);

@@ -367,16 +367,23 @@ function mappedTreeEvidence(sourceRoot, targetRoot) {
   };
 }
 
-function buildDriverEvidence() {
-  return [
+function buildDriverEvidence(android) {
+  const names = [
     'config/source-identity-excludes',
     'scripts/apply-patches.sh',
-    'scripts/build-release.sh',
+    android ? 'scripts/build-android.sh' : 'scripts/build-release.sh',
     'scripts/common.sh',
     'scripts/patch-lineage.mjs',
+    'scripts/ci/candidate.py',
+    'scripts/release-contract.py',
     'scripts/status.sh',
+    'scripts/verify-build-source.py',
     'scripts/write-build-identity.mjs',
-  ].map((name) => ({name, ...fileEvidence(join(browserRoot, name))}));
+  ];
+  if (android) {
+    names.push('ci-pins/android.json', 'scripts/package-android.sh');
+  }
+  return names.map((name) => ({name, ...fileEvidence(join(browserRoot, name))}));
 }
 
 function gnToolPath(chromiumSrc) {
@@ -393,6 +400,18 @@ function normalizedGnArgs(gnPath, value) {
   return runWithInput(gnPath, ['format', '--stdin'], repoRoot, value);
 }
 
+function androidManifest(badging, pin) {
+  const records = badging.split(/\r?\n/u);
+  const packages = records.filter((line) => line.startsWith('package: '));
+  const native = records.filter((line) => line.startsWith('native-code:'));
+  assert(packages.length === 1 && native.length === 1 && native[0].trim() === "native-code: 'arm64-v8a'",
+    'APK 必须含有唯一包清单及 ARM64 原生库');
+  const fields = /^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'(?: |$)/u.exec(packages[0]);
+  assert(fields && fields[1] === 'com.gcsa.aegis' && fields[2] === String(pin.versionCode) &&
+    fields[3] === pin.versionName, 'APK 内的包名、版本名称或 versionCode 与候选不一致');
+  return {applicationId: fields[1], versionName: fields[3], versionCode: pin.versionCode, abi: 'arm64-v8a'};
+}
+
 function collectSourceSnapshot(outDir) {
   const resolvedOutDir = realpathSync(outDir);
   const chromiumSrc = configuredChromiumSource();
@@ -400,24 +419,32 @@ function collectSourceSnapshot(outDir) {
     pathIsInside(chromiumSrc, resolvedOutDir),
     `out-dir must be inside Chromium source: ${resolvedOutDir}`,
   );
-  const chromiumBase = readFileSync(join(browserRoot, 'CHROMIUM_COMMIT'), 'utf8').trim();
-  assert(/^[0-9a-f]{40}$/u.test(chromiumBase), 'CHROMIUM_COMMIT is invalid');
+  const identityTarget = process.env.AEGIS_IDENTITY_TARGET || 'desktop';
+  assert(['desktop', 'android'].includes(identityTarget), 'unsupported identity target');
+  const android = identityTarget === 'android';
+  const pinArgs = android ? ['--android-package-inputs', 'json'] : ['--desktop-identity-inputs'];
+  const pin = JSON.parse(run(process.platform === 'win32' ? 'python' : 'python3',
+    [join(scriptDir, 'verify-build-source.py'), ...pinArgs], repoRoot));
+  const {chromiumBase, chromiumVersion} = pin;
+  const patches = join(browserRoot, pin.patchDirectory);
+  assert(/^[0-9a-f]{40}$/u.test(chromiumBase), 'Chromium 基线提交无效');
   const v8Source = realpathSync(join(chromiumSrc, 'v8'));
   const v8Base = run('git', ['rev-parse', `${chromiumBase}:v8`], chromiumSrc);
   assert(/^[0-9a-f]{40}$/u.test(v8Base), 'pinned Chromium commit has no V8 gitlink');
   const gnPath = gnToolPath(chromiumSrc);
-  const identityTarget = process.env.AEGIS_IDENTITY_TARGET || 'desktop';
-  assert(['desktop', 'android'].includes(identityTarget), 'unsupported identity target');
   const releaseArgsPath = join(browserRoot, 'args',
       identityTarget === 'android' ? 'aegis-android.gn' : 'aegis-release.gn');
   const releaseArgs = readFileSync(releaseArgsPath, 'utf8');
   const expectedGnArgs = normalizedGnArgs(gnPath, releaseArgs);
-  const overlayRepository = treeEvidence(join(browserRoot, 'overlay'));
-  const overlayApplied = mappedTreeEvidence(join(browserRoot, 'overlay'), chromiumSrc);
-  assert(
-    canonical(overlayRepository) === canonical(overlayApplied),
-    'Chromium checkout does not exactly contain the repository overlay',
-  );
+  // Android 的构建输入是独立补丁序列，完整源码与 V8 均在下方按提交逐项重放。
+  let overlay = {applies: false, exactCheckoutMatch: null};
+  if (!android) {
+    const repository = treeEvidence(join(browserRoot, 'overlay'));
+    const applied = mappedTreeEvidence(join(browserRoot, 'overlay'), chromiumSrc);
+    assert(canonical(repository) === canonical(applied),
+      'Chromium checkout does not exactly contain the repository overlay');
+    overlay = {repository, applied, exactCheckoutMatch: true};
+  }
   const source = {
     root: gitIdentity(repoRoot),
     // Chromium's V8 gitlink is intentionally advanced by a separately
@@ -429,20 +456,17 @@ function collectSourceSnapshot(outDir) {
       patches: collectPatchEvidence(
         v8Source,
         v8Base,
-        join(browserRoot, 'patches', 'v8'),
+        join(patches, 'v8'),
         'V8',
       ),
     },
     chromiumBase,
-    chromiumVersion: readFileSync(join(browserRoot, 'CHROMIUM_VERSION'), 'utf8').trim(),
-    patches: collectPatchEvidence(chromiumSrc, chromiumBase, join(browserRoot, 'patches')),
-    overlay: {
-      repository: overlayRepository,
-      applied: overlayApplied,
-      exactCheckoutMatch: true,
-    },
+    chromiumVersion,
+    ...(android ? {androidPackage: pin} : {}),
+    patches: collectPatchEvidence(chromiumSrc, chromiumBase, patches),
+    overlay,
     releaseArgsTemplate: fileEvidence(releaseArgsPath),
-    buildDrivers: buildDriverEvidence(),
+    buildDrivers: buildDriverEvidence(android),
   };
   const build = {
     target: identityTarget === 'android' ? 'chrome_public_apk' : 'chrome',
@@ -1020,7 +1044,7 @@ function verifyBuild(args) {
       patchLineageMatches:
         isVerifiedPatchLineage(manifest.source.patches.lineage) &&
         isVerifiedPatchLineage(manifest.source.v8.patches.lineage),
-      overlayMatches: manifest.source.overlay.exactCheckoutMatch === true,
+      overlayMatches: manifest.source.overlay.exactCheckoutMatch,
       gnArgsMatch: manifest.build.expectedGnArgsMatch === true,
       localWorkflowConstructionObserved: true,
       trustedBuildAttestation: false,
@@ -1041,6 +1065,28 @@ function snapshotArtifacts(args) {
   const artifactRoot = args.artifactRoot ?? args.outDir;
   const artifacts = args.artifacts.map((path) => artifactEvidence(artifactRoot, path));
   ensureUniqueArtifacts(artifacts);
+  const android = snapshot.source.androidPackage;
+  if (android) {
+    const name = `GCSA-aegis-${android.productVersion}-chromium-${android.chromiumVersion}-android-arm64.apk`;
+    const apks = artifacts.filter((item) => item.name.endsWith('.apk'));
+    const alias = apks.find((item) => item.name === 'GCSA-aegis.apk');
+    if (alias && apks.length > 1) {
+      assert(apks.find((item) => item.name === name)?.sha256 === alias.sha256,
+        'Android 具名包与侧载副本必须对应同一份 APK');
+    }
+    const manifests = new Map();
+    const pinnedAapt = join(configuredChromiumSource(), 'third_party/android_build_tools/aapt2/cipd/aapt2');
+    const aapt = existsSync(pinnedAapt) ? pinnedAapt : 'aapt2';
+    for (const apk of apks) {
+      const path = join(artifactRoot, apk.relativePath);
+      if (!manifests.has(apk.sha256)) {
+        const observed = androidManifest(run(aapt, ['dump', 'badging', path], repoRoot), android);
+        manifests.set(apk.sha256, observed);
+      }
+      assert(sha256File(path) === apk.sha256, 'APK 在安装清单校验期间发生变化');
+      apk.androidManifest = manifests.get(apk.sha256);
+    }
+  }
   let parentBuild = null;
   if (args.parentManifest) {
     const parent = readDocument(args.parentManifest, args.parentManifestSha256);
@@ -1104,6 +1150,19 @@ function runSelfTest() {
     }
   };
   try {
+    record('APK 安装包名、版本名称、versionCode 和单一 ARM64 架构均须匹配', () => {
+      const pin = {versionName: 'Ver 7.5 (346)', versionCode: 2007000346};
+      const valid = "package: name='com.gcsa.aegis' versionCode='2007000346' versionName='Ver 7.5 (346)'\n" +
+        "native-code: 'arm64-v8a'";
+      assert(androidManifest(valid, pin).versionCode === pin.versionCode, '有效安装版本必须通过');
+      for (const [from, to] of [['com.gcsa.aegis', 'com.example.other'], ['2007000346', '2007000345'],
+        ['(346)', '(345)'], ["'arm64-v8a'", "'x86_64'"], ["'arm64-v8a'", "'arm64-v8a' 'x86_64'"],
+        ['native-code:', 'unused:']]) {
+        let rejected = false;
+        try { androidManifest(valid.replace(from, to), pin); } catch (error) { rejected = error instanceof IdentityError; }
+        assert(rejected, 'APK 安装元数据不匹配时必须拒绝');
+      }
+    });
     record('链接器入口名保留，真实二进制变化可被检测', () => {
       const directory = join(root, 'linker');
       mkdirSync(join(directory, 'bin'), {recursive: true});

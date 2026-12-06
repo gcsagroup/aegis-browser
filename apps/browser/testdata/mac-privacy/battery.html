@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>本机电池隐私验收</title><body><script>
+if (location.hostname === 'battery-page.localhost') {
+  const frame = document.createElement('iframe');
+  const target = new URL('/', location.href);
+  target.hostname = 'battery-embed.localhost';
+  frame.allow = 'battery';
+  frame.src = target.href;
+  const hold = document.createElement('img');
+  hold.src = '/hold';
+  hold.alt = '';
+  document.body.append(frame, hold);
+}
+
+// 此函数也在两个网页内运行。只回传分类，不回传电量、充电状态或剩余时间。
+async function readBattery() {
+  if (!globalThis.isSecureContext) return 'insecure';
+  if (typeof navigator.getBattery !== 'function') return 'missing';
+  try {
+    const battery = await navigator.getBattery();
+    return typeof battery.charging === 'boolean' &&
+      Number.isFinite(battery.level) && battery.level >= 0 && battery.level <= 1 ?
+      'readable' : 'invalid';
+  } catch (error) {
+    return error.name === 'NotAllowedError' ? 'denied' : 'unexpected-error';
+  }
+}
+
+readBattery().then(result => fetch('/result/' + result, {method: 'POST'}));
+</script>

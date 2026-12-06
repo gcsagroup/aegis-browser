@@ -31,6 +31,8 @@
 | 網絡訪問規則和權限 | 原始碼接入 | 原始碼接入 | 原始碼接入 | 部分 |
 | 舊資料、隱私模式和重啓兼容 | 原始碼接入 | 原始碼接入 | 原始碼接入 | 部分 |
 | 已有更新入口、摘要校驗和失敗恢復 | 原始碼接入 | 原始碼接入 | 原始碼接入 | 系統 |
+| Mac 手動升級與 Sparkle 更新 | 原始碼接入 | 未移植 | 未移植 | 系統 |
+| Aegis Link 桌面帳號與設定檔同步 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
 | 桌面右鍵手勢、配置持久化、練習區與PDF動作 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
 | 搜索、主頁與啓動 | 原始碼接入 | 原始碼接入 | 原始碼接入 | 原始碼接入 |
 | 網頁顯示與網站權限 | 原始碼接入 | 原始碼接入 | 原始碼接入 | 部分 |
@@ -247,6 +249,22 @@ iOS 模擬器證據：[docs/audit/ios-portable-features-2026-10-11.zh-CN.md](../
 `release-update` — 安裝和更新依賴 iOS 分發資格；無桌面式自更新器。
 
 原始碼：[apps/ios/AegisApp/Info.plist](../apps/ios/AegisApp/Info.plist)
+
+本項未完成本輪執行驗收。
+
+### Mac 手動升級與 Sparkle 更新
+
+`macos-sparkle-update` — iOS 安裝和更新遵循系統分發流程。
+
+原始碼：[apps/ios/AegisApp/Info.plist](../apps/ios/AegisApp/Info.plist) · [apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本項未完成本輪執行驗收。
+
+### Aegis Link 桌面帳號與設定檔同步
+
+`aegis-link-desktop-sync` — 目前 Aegis Link 帳號與設定檔同步的發行範圍涵蓋 Mac 與 Windows。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
 
 本項未完成本輪執行驗收。
 

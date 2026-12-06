@@ -27,7 +27,10 @@
 class GURL;
 class Profile;
 
+namespace net { class NetworkAnonymizationKey; class SchemefulSite; }
+
 namespace content {
+class BrowserContext;
 class RenderFrameHost;
 class StoragePartition;
 class WebContents;
@@ -62,6 +65,17 @@ class AccessProxyingURLTrackedRequest;
 // previously committed document identity.
 class AccessProxyingURLLoaderFactory : public network::mojom::URLLoaderFactory {
  public:
+#if BUILDFLAG(IS_MAC)
+  static bool HandleNavigationPreconnect(
+      content::RenderFrameHost* frame, content::RenderFrameHost* parent,
+      const GURL& target, const net::NetworkAnonymizationKey& key);
+  static network::mojom::AegisAccessWebSocketGrantPtr GrantRequiredDocumentConnection(
+      content::RenderFrameHost* frame, const GURL& target);
+  static bool MustBlockUnproxiedTransport(content::BrowserContext* context,
+                                         content::RenderFrameHost* frame,
+                                         const GURL& owner_url,
+                                         const net::SchemefulSite* worker_site);
+#endif
   using DisconnectCallback =
       base::OnceCallback<void(AccessProxyingURLLoaderFactory*)>;
 
@@ -78,7 +92,8 @@ class AccessProxyingURLLoaderFactory : public network::mojom::URLLoaderFactory {
       std::optional<content::WeakDocumentPtr> document,
       DisconnectCallback on_disconnect,
       mojo::PendingRemote<network::mojom::AegisAccessURLLoaderFactory> private_target = {},
-      std::shared_ptr<AccessPrivateContextClient> private_context = nullptr);
+      std::shared_ptr<AccessPrivateContextClient> private_context = nullptr,
+      GURL background_source = {});
   AccessProxyingURLLoaderFactory(const AccessProxyingURLLoaderFactory&) =
       delete;
   AccessProxyingURLLoaderFactory& operator=(
@@ -155,6 +170,7 @@ class AccessProxyingURLLoaderFactory : public network::mojom::URLLoaderFactory {
   void OnRequestPolicyReady(
       base::WeakPtr<PendingStart> pending,
       aegis_access::GenerationTuple expected, bool accepted);
+  GURL RequiredSourceForRequest(const GURL& target);
   std::optional<std::string> SelectedLocalCoreGroup(const GURL& target);
   void OnRequestCoreReady(
       base::WeakPtr<PendingStart> pending,
@@ -241,6 +257,7 @@ class AccessProxyingURLLoaderFactory : public network::mojom::URLLoaderFactory {
   const aegis_access::OwnershipKey factory_owner_;
   const std::optional<aegis_access::BrowserOwnedRequestMetadata>
       factory_metadata_;
+  const GURL background_source_;
   const std::optional<content::WeakDocumentPtr> document_;
   // Factory admission may close while existing private request/control pipes
   // remain live. Their redirect policy must keep the original routing mode.

@@ -21,6 +21,17 @@ case "${1:-}" in
   *) printf 'Unknown release build option.\n' >&2; exit 2 ;;
 esac
 
+# 在占用构建目录前核对正式身份，后续验签使用同一张证书的指纹。
+distribution_fingerprint=""
+if [[ "${AEGIS_MACOS_PACKAGE_AFTER_BUILD:-0}" == 1 && "${MACOS_SIGNING_MODE:-}" == developer-id ]]; then
+  if [[ "${AEGIS_MACOS_LOCAL_ACCEPTANCE:-0}" != 0 ]]; then
+    echo "Developer ID 发行不能同时选择本地验收身份" >&2
+    exit 2
+  fi
+  distribution_fingerprint="$(python3 "$ROOT_DIR/../../scripts/release/macos-developer-id.py" build-fingerprint)"
+  export AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT="$distribution_fingerprint"
+fi
+
 ensure_depot_tools_on_path
 detect_and_export_proxy >/dev/null 2>&1 || true
 
@@ -180,7 +191,7 @@ echo "Building chrome at $OUT (this can take a long time)…"
 # 固定证书签名会修改 App 内的 Mach-O 字节，必须发生在身份清单
 # finalize 之前。启动流程不得再对已绑定产物做任何签名或修补。
 if [[ "$(uname -s)" == Darwin && "${1:-}" != --ad-hoc-dmg && "${1:-}" != --stable-input ]]; then
-  bash "$ROOT_DIR/scripts/sign-chromium-app.sh" "$APP" "$OUT"
+  bash "$ROOT_DIR/scripts/sign-chromium-app.sh" "$APP" "$OUT" "$distribution_fingerprint"
 fi
 
 echo "Finalizing source-to-artifact identity…"

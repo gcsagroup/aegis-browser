@@ -31,6 +31,11 @@
 #include "content/public/browser/web_contents.h"
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/aegis/access/access_options_service.h"
+#include "chrome/common/aegis/pref_names.h"
+#include "components/prefs/scoped_user_pref_update.h"
+#include "net/base/net_errors.h"
+#include "net/base/schemeful_site.h"
+#include "net/http/access_proxy_route.h"
 #include "third_party/blink/public/mojom/webshare/webshare.mojom.h"
 #else
 #include "chrome/browser/aegis/access/access_log_export_win.h"
@@ -48,6 +53,14 @@ const void* const kAccessSiteProxyBubbleControllerKey =
 #if BUILDFLAG(IS_MAC)
 constexpr std::string_view kTestProfileGroupPrefix = "internal-test-profile:";
 constexpr base::TimeDelta kTestProfilePublicationTimeout = base::Seconds(30);
+
+std::optional<std::string> FixedGroupForEndpoint(const GURL& endpoint) {
+  if (!endpoint.is_valid() || !endpoint.SchemeIs("https") || !endpoint.has_host() ||
+      endpoint.has_username() || endpoint.has_password() || endpoint.has_query() ||
+      endpoint.has_ref() || endpoint.path() != "/" || endpoint.EffectiveIntPort() <= 0)
+    return std::nullopt;
+  return net::FixedHttpsProxyGroup(endpoint.HostNoBrackets(), endpoint.EffectiveIntPort());
+}
 
 const char* TestProfileSwitchCompletionMessage(
     AccessMutationTransactionStatus status) {
@@ -208,6 +221,37 @@ std::string MutationStatusReadableMessage(
 
 }  // namespace
 
+#if BUILDFLAG(IS_MAC)
+std::optional<std::string> StrictSiteProxyGroupForUrl(Profile* profile,
+                                                      const GURL& url) {
+  if (!profile || !profile->IsRegularProfile()) return std::nullopt;
+  const auto host = ResolveTrustedNavigationHost(url).host;
+  if (!host) return std::nullopt;
+  const auto* prefs = profile->GetPrefs();
+  if (!prefs || !prefs->FindPreference(aegis::prefs::kStrictSiteProxyNodes))
+    return std::nullopt;
+  const auto* value = prefs->GetDict(aegis::prefs::kStrictSiteProxyNodes)
+                          .Find(host->value);
+  if (!value) return std::nullopt;
+  // 损坏的绑定仍受保护，找不到对应的运行节点时请求会被拒绝。
+  return value->is_string() && !value->GetString().empty()
+             ? value->GetString() : std::string("invalid-strict-site-binding");
+}
+
+bool StrictSiteProxyMayOwnSite(Profile* profile, const net::SchemefulSite& site) {
+  if (!profile || !profile->IsRegularProfile() || site.opaque()) return false;
+  const auto* prefs = profile->GetPrefs();
+  if (!prefs || !prefs->FindPreference(aegis::prefs::kStrictSiteProxyNodes))
+    return false;
+  const auto site_url = site.GetURL();
+  for (const auto [host, unused] : prefs->GetDict(aegis::prefs::kStrictSiteProxyNodes)) {
+    if (net::SchemefulSite(GURL(std::string(site_url.scheme()) + "://" + std::string(host))) == site)
+      return true;
+  }
+  return false;
+}
+#endif
+
 AccessSiteProxyBubbleController::AccessSiteProxyBubbleController(
     Profile* profile)
     : profile_(profile) {
@@ -337,10 +381,22 @@ AccessSiteProxyBubbleController::SnapshotForCommittedUrl(
 #endif
   AccessSiteIntentStore presentation;
   if (host.host && key) presentation.Set(*host.host, intent_store_.Get(*key));
-  return BuildSiteProxyBubbleSnapshot(
+  auto snapshot = BuildSiteProxyBubbleSnapshot(
       committed_url, presentation, state.connection,
       state.failure_reason.empty() ? state.operation_failure_reason
                                    : state.failure_reason);
+#if BUILDFLAG(IS_MAC)
+  if (host.host && profile_->IsRegularProfile()) {
+    snapshot.strict_group = StrictSiteProxyGroupForUrl(profile_, committed_url);
+    if (snapshot.strict_group) {
+      snapshot.strict_binding_ready = IsStrictBindingReady(*host.host, *snapshot.strict_group);
+      snapshot.strict_last_proxy_error = unavailable_fixed_groups_.contains(*snapshot.strict_group);
+    } else {
+      snapshot.selectable_strict_group = SelectableStrictProxyGroup();
+    }
+  }
+#endif
+  return snapshot;
 }
 
 bool AccessSiteProxyBubbleController::ApplyHostProxyToggle(
@@ -646,6 +702,288 @@ std::string AccessSiteProxyBubbleController::LocalProxyGroup(
 bool AccessSiteProxyBubbleController::IsTestProfileProxyGroup(
     std::string_view group) {
   return ParseTestProfileGroup(group).has_value();
+}
+
+std::optional<std::string>
+AccessSiteProxyBubbleController::SelectableStrictProxyGroup() const {
+  if (!profile_->IsRegularProfile() || publication_in_flight_ ||
+      restoring_core_ || saved_test_profile_restore_) return std::nullopt;
+  auto* options = AccessOptionsService::GetOrCreate(profile_);
+  if (options) {
+    if (const auto prepared = options->PreparedTestNode())
+      return TestProfileGroup(prepared->second);
+  }
+  const auto active = AcknowledgedTestProfileListener();
+  return active ? std::make_optional(TestProfileGroup(*active)) : std::nullopt;
+}
+
+bool AccessSiteProxyBubbleController::IsStrictBindingReady(
+    const AccessSiteHost& host, const std::string& group) const {
+  auto* transport = AccessNetworkContextTransport::Get(profile_);
+  auto* runtime = AccessPublishedRequestRuntime::Get(profile_);
+  const auto owner = transport
+      ? transport->OwnerForPartition(AccessChannelForCurrentBuild(), {})
+      : std::nullopt;
+  const auto* policy = runtime && owner
+      ? runtime->GetPublishedPolicySnapshot(*owner) : nullptr;
+  const auto common = owner ? CaptureTestProfilePolicy(*owner, group) : std::nullopt;
+  if (!policy || !common) return false;
+  if (group.starts_with("fixed-https:")) {
+    const auto endpoint = transport->PreparedProxyForGroup(*owner, group);
+    if (!endpoint || !transport->HasAcknowledgedFixedHttpsProxy(*endpoint) ||
+        unavailable_fixed_groups_.contains(group)) return false;
+  } else if (!IsActiveTestProfileGroup(*owner, group, *common)) {
+    return false;
+  }
+  const std::string prefix = "strict-site:" + host.value + ":";
+  const auto matches = [&](const char* scheme) {
+    return std::ranges::any_of(policy->rules, [&](const auto& rule) {
+      return rule.rule_id == prefix + scheme && rule.proxy_group_id == group &&
+             rule.mode == AccessMode::kProxy && rule.destination_host == host.value;
+    });
+  };
+  return matches("http") && matches("https");
+}
+
+bool AccessSiteProxyBubbleController::SetStrictSiteProxy(
+    const AccessSiteHost& host, const std::optional<std::string>& group,
+    base::OnceClosure reload) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (!profile_->IsRegularProfile() || !MakeAccessSiteHost(host.value).host)
+    return false;
+  if (!group) {
+    {
+      ScopedDictPrefUpdate pins(profile_->GetPrefs(), aegis::prefs::kStrictSiteProxyNodes);
+      if (!pins->Remove(host.value)) return false;
+    }
+    ++state_revision_;
+    profile_->GetPrefs()->CommitPendingWrite(std::move(reload));
+    return true;
+  }
+  if (SelectableStrictProxyGroup() != group) return false;
+  auto* options = AccessOptionsService::GetOrCreate(profile_);
+  auto* transport = AccessNetworkContextTransport::Get(profile_);
+  auto* coordinator = AccessServiceCoordinator::GetOrCreate(profile_);
+  const auto owner = transport
+      ? transport->OwnerForPartition(AccessChannelForCurrentBuild(), {})
+      : std::nullopt;
+  if (!options || !coordinator || !owner || !transport->OwnsConfiguredPartition(*owner))
+    return false;
+  const auto prepared = options->PreparedTestNode();
+  const auto selected = prepared ? std::make_optional(prepared->second)
+                                 : AcknowledgedTestProfileListener();
+  if (!selected || TestProfileGroup(*selected) != *group) return false;
+  {
+    ScopedDictPrefUpdate pins(profile_->GetPrefs(), aegis::prefs::kStrictSiteProxyNodes);
+    pins->Set(host.value, *group);
+  }
+  publication_in_flight_ = true;
+  ++state_revision_;
+  FlushStrictPinAndInitialize(*owner, base::BindOnce(
+      &AccessSiteProxyBubbleController::PublishStrictSiteProxy,
+      weak_factory_.GetWeakPtr(), host, *owner, *selected,
+      prepared ? std::make_optional(prepared->first) : std::nullopt, std::move(reload)));
+  return true;
+}
+
+void AccessSiteProxyBubbleController::FlushStrictPinAndInitialize(
+    const OwnershipKey& owner, base::OnceCallback<void(bool)> publish) {
+  // 下次启动在规则库恢复前依赖此偏好阻断请求，先完成偏好写入再发布。
+  profile_->GetPrefs()->CommitPendingWrite(base::BindOnce(
+      [](base::WeakPtr<AccessSiteProxyBubbleController> self, OwnershipKey owner,
+         base::OnceCallback<void(bool)> publish) {
+        if (!self) return;
+        auto* coordinator = AccessServiceCoordinator::Get(self->profile_);
+        if (coordinator) coordinator->InitializeForProfile(owner, std::move(publish));
+        else std::move(publish).Run(false);
+      }, weak_factory_.GetWeakPtr(), owner, std::move(publish)));
+}
+
+std::optional<GURL> AccessSiteProxyBubbleController::SavedFixedHttpsProxy(
+    const std::string& group) const {
+  const auto* saved = profile_->GetPrefs()->GetDict(aegis::prefs::kStrictHttpsProxyEndpoints)
+                          .FindString(group);
+  if (!saved) return std::nullopt;
+  GURL endpoint(*saved);
+  return FixedGroupForEndpoint(endpoint) == group ? std::make_optional(std::move(endpoint))
+                                                 : std::nullopt;
+}
+
+bool AccessSiteProxyBubbleController::SetFixedHttpsProxyForSite(
+    const AccessSiteHost& host, const GURL& endpoint, base::OnceClosure on_bound) {
+  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  const auto group = FixedGroupForEndpoint(endpoint);
+  if (!group || !profile_->IsRegularProfile() || publication_in_flight_ ||
+      !MakeAccessSiteHost(host.value).host) return false;
+  auto* transport = AccessNetworkContextTransport::Get(profile_);
+  auto* coordinator = AccessServiceCoordinator::GetOrCreate(profile_);
+  const auto owner = transport
+      ? transport->OwnerForPartition(AccessChannelForCurrentBuild(), {}) : std::nullopt;
+  if (!owner || !coordinator || !transport->OwnsConfiguredPartition(*owner)) return false;
+  {
+    ScopedDictPrefUpdate endpoints(profile_->GetPrefs(), aegis::prefs::kStrictHttpsProxyEndpoints);
+    endpoints->Set(*group, endpoint.spec());
+  }
+  {
+    ScopedDictPrefUpdate pins(profile_->GetPrefs(), aegis::prefs::kStrictSiteProxyNodes);
+    pins->Set(host.value, *group);
+  }
+  ++state_revision_;
+  publication_in_flight_ = true;
+  FlushStrictPinAndInitialize(*owner, base::BindOnce(
+      &AccessSiteProxyBubbleController::PublishFixedHttpsSite, weak_factory_.GetWeakPtr(),
+      host, *owner, *group, std::move(on_bound)));
+  return true;
+}
+
+std::optional<aegis_access::RegisteredProxyEndpoint>
+AccessSiteProxyBubbleController::RegisterFixedHttpsProxy(
+    const OwnershipKey& owner, const std::string& group,
+    const aegis_access::GenerationTuple& common) {
+  const auto url = SavedFixedHttpsProxy(group);
+  auto* transport = AccessNetworkContextTransport::Get(profile_);
+  auto* selections = AccessProxySelectionGenerationSource::GetOrCreate(profile_);
+  if (!url || !transport || !selections || !transport->OwnsConfiguredPartition(owner))
+    return std::nullopt;
+  const auto endpoint = transport->PreparedProxyForGroup(owner, group);
+  if (endpoint && endpoint->transport == aegis_access::RegisteredProxyTransport::kHttps &&
+      endpoint->host == url->HostNoBrackets() && endpoint->port == url->EffectiveIntPort() &&
+      endpoint->generations.identity_generation == common.identity_generation &&
+      endpoint->generations.network_epoch == common.network_epoch &&
+      endpoint->generations.base_proxy_config_generation == common.base_proxy_config_generation &&
+      endpoint->generations.selection_generation == selections->selection_generation(group)) {
+    return endpoint;
+  }
+  // 网络切换后沿用同一 HTTPS 服务器的注册标识，重新签发选择版本。
+  // 其他端点即使声称同组也不能取代已注册节点。
+  if (endpoint && (endpoint->transport != aegis_access::RegisteredProxyTransport::kHttps ||
+                   endpoint->host != url->HostNoBrackets() ||
+                   endpoint->port != url->EffectiveIntPort())) return std::nullopt;
+  const std::string id = endpoint ? endpoint->registration_id
+                                  : base::Uuid::GenerateRandomV4().AsLowercaseString();
+  const auto* old = selections->binding_for_group(group);
+  // 这里是用户保存的 TLS 代理，无账户租约。用绑定版本区分旧连接和当前注册。
+  const auto selected = selections->CommitSelection(
+      {group, id, group, group, old ? old->binding_revision + 1 : 1});
+  if (selected.status != aegis_access::ProxySelectionGenerationCommitStatus::kCommitted)
+    return std::nullopt;
+  auto generations = common;
+  generations.selection_generation = selected.generation;
+  aegis_access::RegisteredProxyEndpoint fixed{
+      id, group, owner, generations, aegis_access::RegisteredProxyTransport::kHttps,
+      url->HostNoBrackets(), static_cast<uint16_t>(url->EffectiveIntPort())};
+  if (!transport->RegisterPreparedProxy({fixed, std::nullopt, std::nullopt})) return std::nullopt;
+  return fixed;
+}
+
+void AccessSiteProxyBubbleController::PublishFixedHttpsSite(
+    AccessSiteHost host, OwnershipKey owner, std::string group,
+    base::OnceClosure on_bound, bool restored) {
+  auto* runtime = AccessPublishedRequestRuntime::Get(profile_);
+  const auto common = runtime ? runtime->CaptureCommonGenerationTupleOnUiThread(owner)
+                              : std::nullopt;
+  if (!restored || !common ||
+      StrictSiteProxyGroupForUrl(profile_, GURL("https://" + host.value)) != group ||
+      !RegisterFixedHttpsProxy(owner, group, *common)) {
+    publication_in_flight_ = false;
+    ++state_revision_;
+    return;
+  }
+  BeginEnablePublication(host, {owner, group}, base::BindOnce(
+      [](base::WeakPtr<AccessSiteProxyBubbleController> self, AccessSiteHost host,
+         std::string group, base::OnceClosure on_bound, AccessMutationTransactionResult result) {
+        if (!self) return;
+        self->publication_in_flight_ = false;
+        ++self->state_revision_;
+        if (result.status == AccessMutationTransactionStatus::kCommitted && on_bound &&
+            StrictSiteProxyGroupForUrl(self->profile_, GURL("https://" + host.value)) == group)
+          std::move(on_bound).Run();
+      }, weak_factory_.GetWeakPtr(), host, group, std::move(on_bound)), /*strict=*/true);
+}
+
+void AccessSiteProxyBubbleController::RestoreFixedHttpsProxy(
+    const OwnershipKey& owner, const std::string& group,
+    base::OnceCallback<void(bool)> completion) {
+  const auto common = CaptureTestProfilePolicy(owner, group);
+  auto* transport = AccessNetworkContextTransport::Get(profile_);
+  auto* runtime = AccessPublishedRequestRuntime::Get(profile_);
+  const auto* policy = runtime ? runtime->GetPublishedPolicySnapshot(owner) : nullptr;
+  auto endpoint = common ? RegisterFixedHttpsProxy(owner, group, *common) : std::nullopt;
+  if (!policy || !endpoint) {
+    std::move(completion).Run(false);
+    return;
+  }
+  if (transport->HasAcknowledgedFixedHttpsProxy(*endpoint)) {
+    std::move(completion).Run(true);
+    return;
+  }
+  auto& waiters = fixed_proxy_waiters_[group];
+  waiters.push_back(std::move(completion));
+  if (waiters.size() > 1) return;
+  transport->PublishPrivatePolicy(*policy, *common, base::BindOnce(
+      [](base::WeakPtr<AccessSiteProxyBubbleController> self, std::string group,
+         OwnershipKey owner, bool ack) {
+        if (!self) return;
+        auto waiters = self->fixed_proxy_waiters_.extract(group);
+        if (waiters.empty()) return;
+        auto* transport = AccessNetworkContextTransport::Get(self->profile_);
+        const auto live = transport ? transport->PreparedProxyForGroup(owner, group) : std::nullopt;
+        const bool ready = ack && live && transport->HasAcknowledgedFixedHttpsProxy(*live);
+        ++self->state_revision_;
+        for (auto& done : waiters.mapped()) std::move(done).Run(ready);
+      }, weak_factory_.GetWeakPtr(), group, owner));
+}
+
+void AccessSiteProxyBubbleController::ObserveFixedHttpsProxyResult(
+    const std::string& group, int error) {
+  if (!group.starts_with("fixed-https:")) return;
+  if (error == net::OK) {
+    if (unavailable_fixed_groups_.erase(group)) ++state_revision_;
+  } else if (error == net::ERR_PROXY_CONNECTION_FAILED ||
+             error == net::ERR_PROXY_CERTIFICATE_INVALID ||
+             error == net::ERR_PROXY_AUTH_REQUESTED ||
+             error == net::ERR_TUNNEL_CONNECTION_FAILED) {
+    if (unavailable_fixed_groups_.insert(group).second) ++state_revision_;
+  }
+}
+
+void AccessSiteProxyBubbleController::PublishStrictSiteProxy(
+    AccessSiteHost host, OwnershipKey owner, AccessLocalCoreReady selected,
+    std::optional<uint64_t> revision, base::OnceClosure reload, bool restored) {
+  const GURL url("https://" + host.value + "/");
+  const std::string group = TestProfileGroup(selected);
+  auto* options = AccessOptionsService::GetOrCreate(profile_);
+  auto* runtime = AccessPublishedRequestRuntime::Get(profile_);
+  const auto common = runtime
+      ? runtime->CaptureCommonGenerationTupleOnUiThread(owner) : std::nullopt;
+  if (!restored || !options || !common ||
+      StrictSiteProxyGroupForUrl(profile_, url) != group ||
+      (revision ? !RegisterTestProfileForPublication(*options, owner, *common,
+                                                       *revision, selected)
+                : !IsActiveTestProfileGroup(owner, group, *common))) {
+    publication_in_flight_ = false;
+    ++state_revision_;
+    return;
+  }
+  BeginEnablePublication(host, {owner, group}, base::BindOnce(
+      [](base::WeakPtr<AccessSiteProxyBubbleController> self,
+         base::WeakPtr<AccessOptionsService> options, AccessSiteHost host,
+         AccessLocalCoreReady selected, std::optional<uint64_t> revision,
+         base::OnceClosure reload, AccessMutationTransactionResult result) {
+        if (!self) return;
+        self->publication_in_flight_ = false;
+        ++self->state_revision_;
+        const bool committed = result.status == AccessMutationTransactionStatus::kCommitted;
+        if (revision && options) {
+          const bool matched = options->CompleteTestNodePublication(*revision, selected, committed);
+          if (matched && !committed) options->RevokeTestNodeProfile(base::DoNothing());
+        }
+        const std::string group = TestProfileGroup(selected);
+        if (committed && reload &&
+            StrictSiteProxyGroupForUrl(self->profile_, GURL("https://" + host.value)) == group &&
+            self->IsStrictBindingReady(host, group)) std::move(reload).Run();
+      }, weak_factory_.GetWeakPtr(), options->GetWeakPtr(), host, std::move(selected),
+      revision, std::move(reload)), /*strict=*/true);
 }
 
 bool AccessSiteProxyBubbleController::HasPreparedTestNode() const {
@@ -1444,6 +1782,10 @@ void AccessSiteProxyBubbleController::EnsureLocalCoreForRequest(
     const OwnershipKey& owner, const std::string& group,
     base::OnceCallback<void(bool)> completion) {
 #if BUILDFLAG(IS_MAC)
+  if (group.starts_with("fixed-https:")) {
+    RestoreFixedHttpsProxy(owner, group, std::move(completion));
+    return;
+  }
   if (IsTestProfileProxyGroup(group)) {
     RestoreTestProfileForRequest(owner, group, std::move(completion));
     return;
@@ -1727,7 +2069,8 @@ AccessSiteProxyBubbleController::OpenSessionStore(
 void AccessSiteProxyBubbleController::BeginEnablePublication(
     const AccessSiteHost& host,
     AccessSiteProxyLocalProxyReadyInfo ready,
-    base::OnceCallback<void(AccessMutationTransactionResult)> completion) {
+    base::OnceCallback<void(AccessMutationTransactionResult)> completion,
+    bool strict) {
   auto fail = [&](std::string message) {
     if (completion) {
       std::move(completion).Run({AccessMutationTransactionStatus::kPrepareFailed});
@@ -1769,7 +2112,8 @@ void AccessSiteProxyBubbleController::BeginEnablePublication(
   uint64_t expected_revision = 0;
   if (committed.value) {
     for (const auto& group : committed.value->site_groups) {
-      if (group.group.site_toggle_id == "bubble-site:" + host.value) {
+      if (group.group.site_toggle_id ==
+          (strict ? "strict-site:" : "bubble-site:") + host.value) {
         expected_revision = group.group.revision;
         break;
       }
@@ -1779,7 +2123,7 @@ void AccessSiteProxyBubbleController::BeginEnablePublication(
       BuildSiteProxySessionMutationPlan(host, AccessSiteIntent::kAllow,
                                         ready.owner, ready.proxy_group_id,
                                         base::Uuid::GenerateRandomV4().AsLowercaseString(),
-                                        expected_revision, /*website_context=*/true);
+                                        expected_revision, /*website_context=*/!strict, strict);
   if (plan.mutation.status != AccessSiteIntentMutationStatus::kReady ||
       !plan.mutation.request) {
     host_states_[host].connection = AccessSiteConnectionState::kUnavailable;

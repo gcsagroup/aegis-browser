@@ -325,6 +325,10 @@ test('the controller form packages or tags a DMG, and promotion is a separate ad
     if (kind !== 'ad-hoc') {
       const setup = packageJob.steps.find(step => step.id === 'identity');
       assert.equal(Number(setup.env.AEGIS_MACOS_SIGNING_KEYCHAIN_TIMEOUT_SECONDS), packageJob['timeout-minutes'] * 60);
+      assert.equal(packageJob.env.AEGIS_MACOS_RELEASE_KEYCHAIN, '${{ vars.AEGIS_MACOS_RELEASE_KEYCHAIN }}');
+      for (const suffix of ['BASE64', 'PASSWORD']) {
+        assert.match(setup.env['AEGIS_MACOS_DEVELOPER_ID_P12_'+suffix], /vars\.AEGIS_MACOS_RELEASE_KEYCHAIN == '' && secrets\./u);
+      }
     }
   }
   const signed = child.jobs['package-notarized'].steps.find(step => step.name === 'Rebuild the Developer ID arm64 DMG');
@@ -333,6 +337,39 @@ test('the controller form packages or tags a DMG, and promotion is a separate ad
   assert.match(child.jobs['call-bot'].steps.at(-1).run, /complete/u);
 });
 
+test('公证命令使用发布机 profile 或原有 Apple ID 并验证附票', () => {
+  const workflow = YAML.parse(readFileSync('.github/workflows/macos-dmg.yml', 'utf8'));
+  const step = workflow.jobs['package-notarized'].steps.find(item => item.run?.includes('xcrun notarytool submit'));
+  const run = step.run.replaceAll('${{ needs.admission.outputs.version }}', '7.5.0')
+    .replaceAll('${{ needs.admission.outputs.build }}', '349');
+  const environment = {PATH: '/usr/bin:/bin', MACOS_OUTPUT_DIR: '/fixture with spaces',
+    AEGIS_MACOS_NOTARY_PROFILE: '', AEGIS_MACOS_RELEASE_KEYCHAIN: ''};
+  const command = 'xcrun() { printf "%s\\n" "$@"; }\npython3() { echo seal; }\n' + run;
+  const execute = values => execFileSync('/bin/bash', ['-eu', '-c', command], {
+    env: {...environment, ...values}, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim().split('\n');
+  const dmg = environment.MACOS_OUTPUT_DIR+'/GCSA-aegis-7.5.0-mac-arm64.dmg';
+  const tail = ['--wait', 'stapler', 'staple', dmg, 'stapler', 'validate', dmg, 'seal'];
+  const profile = {AEGIS_MACOS_NOTARY_PROFILE: 'GCSA Notary', AEGIS_MACOS_RELEASE_KEYCHAIN: '/fixture/Release Keychain'};
+  assert.deepEqual(execute(profile), ['notarytool', 'submit', dmg, '--keychain-profile', 'GCSA Notary',
+    '--keychain', '/fixture/Release Keychain', ...tail]);
+  assert.deepEqual(execute({AEGIS_MACOS_NOTARY_APPLE_ID: 'test@example.invalid', AEGIS_APPLE_TEAM_ID: 'R3JK7R29AC',
+    AEGIS_MACOS_NOTARY_PASSWORD: 'fixture'}), ['notarytool', 'submit', dmg, '--apple-id', 'test@example.invalid',
+    '--team-id', 'R3JK7R29AC', '--password', 'fixture', ...tail]);
+  assert.throws(() => execute({}), /需要公证 Apple ID/u);
+});
+
 test('DMG summary confinement executes through the real shell adapter', () => {
   execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'scripts/release', '-p', 'test_macos_delivery_bot_summary.py'], {stdio: 'pipe'});
+});
+
+test('三平台封存操作保留正式验收且只有发布作业可写入仓库', () => {
+  const workflow = YAML.parse(readFileSync('.github/workflows/macos-stable.yml', 'utf8'));
+  const {plan, acceptance, publish} = workflow.jobs;
+  assert.ok(workflow.on.workflow_dispatch.inputs.operation.options.includes('stage'));
+  assert.ok(plan.if.includes("inputs.operation == 'stage' && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'stage-only'"));
+  assert.ok(plan.steps.some(step => step.run?.includes('macos-stable-publish.py plan-stage')));
+  assert.ok(acceptance.steps.some(step => step.with?.name?.startsWith('macos-validated-stable-')));
+  assert.deepEqual(Object.keys(workflow.jobs).filter(name => workflow.jobs[name].permissions?.contents === 'write'), ['publish']);
+  assert.ok(publish.if.includes("&& inputs.operation != 'stage' && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true' &&"));
 });

@@ -3,14 +3,19 @@
 #ifndef CHROME_BROWSER_AEGIS_ACCESS_ACCESS_NAVIGATION_RETRY_TAB_HELPER_H_
 #define CHROME_BROWSER_AEGIS_ACCESS_ACCESS_NAVIGATION_RETRY_TAB_HELPER_H_
 
+#include <map>
+
 #include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
+#include "build/build_config.h"
 #include "chrome/browser/aegis/access/access_navigation_retry_state.h"
+#include "url/gurl.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "content/public/browser/web_contents_user_data.h"
 
 namespace content {
 class NavigationEntry;
+class RenderFrameHost;
 }
 
 namespace aegis::access {
@@ -25,6 +30,13 @@ class AccessNavigationRetryTabHelper
   // a newly attached observer with that browser-owned navigation identity.
   static void ObservePendingNavigation(content::WebContents* contents,
                                        int64_t navigation_id);
+#if BUILDFLAG(IS_MAC)
+  static void TrackRequiredProxyNavigation(content::NavigationHandle& navigation);
+  static GURL RequiredProxySourceForFrame(content::RenderFrameHost* frame);
+  GURL RequiredProxySourceForNavigation(int64_t id, const GURL& target);
+  bool HasPendingRequiredProxyNavigation() const;
+  static bool IsRequiredProxyNavigation(content::NavigationHandle& navigation);
+#endif
   std::optional<AccessNavigationRetryTicket> FailureForRetry() const;
   base::OnceClosure CaptureRouteReadyCallback();
   // Captures the current safe GET document for a trusted toolbar action.
@@ -60,6 +72,9 @@ class AccessNavigationRetryTabHelper
   void CancelPendingPreparation();
   void UpdateStopControl();
 
+#if BUILDFLAG(IS_MAC)
+  std::map<int64_t, GURL> required_proxy_navigations_;
+#endif
   AccessNavigationRetryState state_;
   bool committed_safe_get_ = false;
   bool preparing_site_reload_ = false;

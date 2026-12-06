@@ -1050,6 +1050,10 @@ PagePrivacySummary AegisService::GetPageSummary(
   summary.site_history =
       privacy_events_.ForDocumentAndSite(std::string(), summary.site_key);
   summary.fingerprint_configured = IsFingerprintGuardEnabled();
+#if BUILDFLAG(IS_MAC)
+  summary.fingerprint_configured &=
+      !IsFingerprintGuardDisabledForHost(web_contents->GetLastCommittedURL());
+#endif
   for (const PrivacyEvent& event : summary.events) {
     if (event.kind == "miner") {
       summary.miner_alerts += event.count;
@@ -1080,7 +1084,7 @@ bool IsSupportedSiteLanguage(std::string_view language) {
 }
 
 // GURL 已将国际化域名和大小写规范为 ASCII。绝对域名的尾点不构成另一个主机。
-std::string ContentLanguageHost(const GURL& url) {
+std::string SitePreferenceHost(const GURL& url) {
   if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
     return {};
   }
@@ -1101,6 +1105,33 @@ std::string ContentLanguageHostKey(const std::string& host,
 
 }  // namespace
 
+#if BUILDFLAG(IS_MAC)
+bool AegisService::IsFingerprintGuardDisabledForHost(const GURL& url) const {
+  const std::string host = SitePreferenceHost(url);
+  return !host.empty() && profile_ && prefs_ &&
+         prefs_->GetList(prefs::FingerprintDisabledHostsPref(
+                             profile_->IsOffTheRecord())).contains(host);
+}
+
+bool AegisService::SetFingerprintGuardDisabledForHost(const GURL& url,
+                                                     bool disabled) {
+  const std::string host = SitePreferenceHost(url);
+  if (host.empty() || !profile_ || !prefs_) {
+    return false;
+  }
+  if (IsFingerprintGuardDisabledForHost(url) != disabled) {
+    ScopedListPrefUpdate hosts(
+        prefs_, prefs::FingerprintDisabledHostsPref(profile_->IsOffTheRecord()));
+    if (disabled) {
+      hosts->Append(host);
+    } else {
+      hosts->EraseValue(base::Value(host));
+    }
+  }
+  return true;
+}
+#endif
+
 std::optional<std::string> AegisService::ReadContentLanguageRule(
     const std::string& key) const {
   if (key.empty() || !profile_ || !prefs_) {
@@ -1117,7 +1148,7 @@ std::optional<std::string> AegisService::ReadContentLanguageRule(
 }
 
 std::string AegisService::SiteContentLanguage(const GURL& url) const {
-  const std::string host = ContentLanguageHost(url);
+  const std::string host = SitePreferenceHost(url);
   const std::string site = SiteKeyForHost(host);
   const std::string key = ContentLanguageHostKey(host, site);
   if (auto exact = ReadContentLanguageRule(key)) {
@@ -1127,14 +1158,14 @@ std::string AegisService::SiteContentLanguage(const GURL& url) const {
 }
 
 bool AegisService::CanInheritSiteContentLanguage(const GURL& url) {
-  const std::string host = ContentLanguageHost(url);
+  const std::string host = SitePreferenceHost(url);
   const std::string site = SiteKeyForHost(host);
   return !site.empty() && site != host;
 }
 
 std::optional<std::string> AegisService::HostContentLanguage(
     const GURL& url) const {
-  const std::string host = ContentLanguageHost(url);
+  const std::string host = SitePreferenceHost(url);
   const std::string site = SiteKeyForHost(host);
   auto value = ReadContentLanguageRule(ContentLanguageHostKey(host, site));
   if (!value && !host.empty() && host == site) {
@@ -1146,7 +1177,7 @@ std::optional<std::string> AegisService::HostContentLanguage(
 bool AegisService::SetHostContentLanguage(
     const GURL& url,
     std::optional<std::string> language) {
-  const std::string host = ContentLanguageHost(url);
+  const std::string host = SitePreferenceHost(url);
   const std::string site = SiteKeyForHost(host);
   if (site.empty()) {
     return false;
@@ -1162,7 +1193,7 @@ bool AegisService::SetHostContentLanguage(
 
 bool AegisService::SetSiteContentLanguage(const GURL& url,
                                           const std::string& language) {
-  return WriteContentLanguageRule(SiteKeyForHost(ContentLanguageHost(url)),
+  return WriteContentLanguageRule(SiteKeyForHost(SitePreferenceHost(url)),
                                   language.empty() ? std::nullopt
                                                    : std::make_optional(language));
 }

@@ -57,7 +57,10 @@ def digest_file(path):
 
 def parse_feed(data):
     require(len(data) < 65536, 'appcast 大小异常')
-    items = ET.fromstring(data).findall('./channel/item')
+    try:
+        items = ET.fromstring(data).findall('./channel/item')
+    except ET.ParseError as exc:
+        raise ValueError('appcast.xml 格式无效') from exc
     require(len(items) == 1, '稳定清单应恰好有一个更新版本')
     version = items[0].findtext(NS + 'shortVersionString', '')
     parts = version_parts(version)
@@ -230,19 +233,29 @@ def sync_published(version, sha):
             release['tag_name'] == tag, '缺少正式发行')
     files = release_files(release, version, sha)
     inventory(release, files, True)
+    return sync_release_channel(release, files, version, sha, make_latest=True)
+
+
+def channel_preflight(version, feed):
+    old_sha, old_feed = guard_versions(version)
+    if old_feed is not None and old_feed != feed:
+        require(parse_feed(old_feed)[0] != version, '拒绝覆盖同版本但内容不同的更新清单')
+    return old_sha, old_feed
+
+
+def sync_release_channel(release, files, version, sha, *, make_latest=False):
+    """用公开资产中的原始签名清单推进渠道，重试时复用同一发行。"""
     asset = next(a for a in release['assets'] if a['name'] == 'appcast.xml')
     feed = command('api', '-H', 'Accept: application/octet-stream', f'repos/{REPO}/releases/assets/{asset["id"]}')
     actual, filename, size = parse_feed(feed)
     require(actual == version and size == files[filename][0] and hashlib.sha256(feed).hexdigest() == files['appcast.xml'][1],
             '公开清单与发行资产不符')
-    old_sha, old_feed = guard_versions(version)
+    old_sha, old_feed = channel_preflight(version, feed)
     latest = api('releases/latest', optional=True)
-    if latest is None or latest['id'] != release['id']:
+    if make_latest and (latest is None or latest['id'] != release['id']):
         api('releases/' + str(release['id']), 'PATCH', {'make_latest': 'true'})
     require(api('releases/latest')['id'] == release['id'], '旧版客户端的 latest 回读失败')
     if old_feed != feed:
-        if old_feed is not None:
-            require(parse_feed(old_feed)[0] != version, '拒绝覆盖同版本但内容不同的更新清单')
         if not api('git/ref/heads/' + BRANCH, optional=True):
             api('git/refs', 'POST', {'ref': 'refs/heads/' + BRANCH, 'sha': sha})
         payload = {'message': '发布 macOS ' + version, 'branch': BRANCH,
@@ -254,7 +267,7 @@ def sync_published(version, sha):
     return feed, files
 
 
-def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=time.sleep):
+def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=time.sleep, *, release_id=None):
     # 验证旧客户端和新版 Sparkle 的实际匿名入口；原始内容 CDN 可以短暂保留旧缓存。
     feed_url = f'https://raw.githubusercontent.com/{REPO}/{BRANCH}/appcast.xml'
     latest_url = f'https://api.github.com/repos/{REPO}/releases/latest'
@@ -270,6 +283,11 @@ def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=ti
                     latest.get('draft') is False and latest.get('prerelease') is False, '匿名 latest 版本不符')
             # 与签名产物的完整清单对照。348 在下载前还要求安装包有精确的固定 URL。
             inventory(latest, files, True)
+            if release_id is not None:
+                require(latest.get('id') == release_id, '匿名 latest 发行身份不符')
+                page = f'https://github.com/{REPO}/releases/tag/v{version}'
+                with read(page, timeout=20) as response:
+                    require(response.status == 200 and response.geturl() == page, '公开发行页面回读失败')
             return
         except (OSError, ValueError) as error:
             if attempt == 15:
@@ -295,9 +313,10 @@ def original_source(version, head):
     return source
 
 
-def reusable_artifact(source):
+def reusable_artifact(source, required=True):
     # 只复用同次 attempt 中通过原生测试和最终 DMG 启动验收的官方归档。
     result = api(f'actions/workflows/macos-stable.yml/runs?branch=main&head_sha={source}&per_page=100')
+    seen_archive = False
     for run in sorted(result['workflow_runs'], key=lambda row: row['id']):
         if (run.get('head_sha') != source or run.get('head_branch') != 'main' or
                 run.get('path') != '.github/workflows/macos-stable.yml' or
@@ -306,8 +325,16 @@ def reusable_artifact(source):
             continue
         run_id = run['id']
         rows = api(f'actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
+        if not required and run.get('status') == 'completed' and not seen_archive:
+            # 归档过期删除后，成功的验收作业仍能证明该提交已经完成编译。
+            past_jobs = api(f'actions/runs/{run_id}/jobs?filter=all&per_page=100')['jobs']
+            seen_archive = any(j.get('name') == 'acceptance' and j.get('head_sha') == source
+                               and j.get('conclusion') == 'success' and j.get('labels') == ['macos-15']
+                               for j in past_jobs)
         for artifact in rows:
             name = re.fullmatch(f'macos-validated-stable-{run_id}-([1-9][0-9]*)', artifact.get('name', ''))
+            if name:
+                seen_archive = True
             if not name or artifact.get('expired') is not False or not re.fullmatch(r'sha256:[a-f0-9]{64}', artifact.get('digest') or ''):
                 continue
             attempt = int(name[1])
@@ -322,29 +349,33 @@ def reusable_artifact(source):
                     created, start, end = [datetime.fromisoformat(value.replace('Z', '+00:00')) for value in recorded]
                     if start <= created <= end:
                         return run_id, artifact['id']
-    raise ValueError('已分配此版本但缺少可核实的原始验收资产，请重跑原工作流的失败作业')
+    if required or seen_archive:
+        raise ValueError('已分配此版本但缺少可核实的原始验收资产，请重跑原工作流的失败作业')
+    return None
 
 
-def plan_release(version, head):
+def plan_release(version, head, stage_only=False):
     source = original_source(version, head)
     tag = 'v' + version
     release = tagged_release(tag)
     ref = check_ref(tag, source)
     if release:
         require(ref, '已有发行缺少源码标签')
+    if release and not stage_only:
         files = release_files(release, version, source)
         if not release['draft']:
             inventory(release, files, True)
             return {'mode': 'recover', 'source': source}
-    if ref:
-        run_id, artifact_id = reusable_artifact(source)
+    archive = reusable_artifact(source, required=bool(ref or release))
+    if archive:
+        run_id, artifact_id = archive
         return {'mode': 'reuse', 'source': source, 'signed_run': run_id, 'signed_artifact': artifact_id}
     return {'mode': 'build', 'source': source}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=['plan', 'publish', 'recover'])
+    parser.add_argument('operation', choices=['plan', 'plan-stage', 'publish', 'recover'])
     parser.add_argument('--version', required=True)
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--expected-source')
@@ -356,11 +387,14 @@ def main():
             os.environ.get('GITHUB_REF') == 'refs/heads/main' and os.environ.get('GITHUB_REF_PROTECTED') == 'true',
             '稳定发布只允许受保护的上游 main')
     guard_versions(version)
-    if args.operation == 'plan':
-        values = plan_release(version, sha)
+    if args.operation in ('plan', 'plan-stage'):
+        values = plan_release(version, sha, stage_only=args.operation == 'plan-stage')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
             for key, value in values.items():
                 stream.write(f'{key}={value}\n')
+        if args.operation == 'plan-stage' and 'signed_artifact' in values and os.environ.get('GITHUB_STEP_SUMMARY'):
+            with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                summary.write(f"已验收的 macOS 归档来自运行 {values['signed_run']}，资产编号 {values['signed_artifact']}。\n")
         return
     sha = original_source(version, sha)
     require(sha == args.expected_source, '计划后源码标签身份发生变化')

@@ -421,24 +421,16 @@ bool AccessNetworkContextTransport::RegisterPreparedProxy(
     const AccessPrivateEndpoint& entry) {
   const auto& endpoint = entry.registration;
   const auto& g = endpoint.generations;
-  const bool no_auth = entry.listener_binding &&
-      aegis_access::IsValidAccessPreparedListenerBinding(*entry.listener_binding) &&
-      !entry.local_credentials;
-  const bool legacy_http = !entry.listener_binding &&
-      endpoint.transport == aegis_access::RegisteredProxyTransport::kHttp &&
-      entry.local_credentials && !entry.local_credentials->username().empty() &&
-      !entry.local_credentials->password().empty();
-  if (!OwnsConfiguredPartition(endpoint.owner) ||
-      (endpoint.transport != aegis_access::RegisteredProxyTransport::kHttp &&
-       endpoint.transport != aegis_access::RegisteredProxyTransport::kSocks5) ||
-      (endpoint.transport == aegis_access::RegisteredProxyTransport::kSocks5 && endpoint.port == 1080) ||
-      (endpoint.host != "127.0.0.1" && endpoint.host != "::1") || !endpoint.port ||
+  using Transport = aegis_access::RegisteredProxyTransport;
+  const bool fixed_https = endpoint.transport == Transport::kHttps;
+  if (!OwnsConfiguredPartition(endpoint.owner) || !entry.HasValidAdmission() ||
       endpoint.proxy_group_id.empty() || endpoint.registration_id.empty() ||
       !g.policy_generation || !g.identity_generation || !g.selection_generation ||
-      g.network_epoch != network_epoch_ || !g.base_proxy_config_generation ||
-      (!no_auth && !legacy_http)) return false;
+      g.network_epoch != network_epoch_ || !g.base_proxy_config_generation) {
+    return false;
+  }
   auto& state = partitions_.at(endpoint.owner.storage_partition_token);
-  if (no_auth) {
+  if (entry.listener_binding || fixed_https) {
     if (!state.private_routing) return false;
     const auto live = state.private_endpoints.find(endpoint.proxy_group_id);
     if (live != state.private_endpoints.end() &&
@@ -463,7 +455,7 @@ bool AccessNetworkContextTransport::RegisterPreparedProxy(
   }
   state.private_endpoints.insert_or_assign(endpoint.proxy_group_id, entry);
   state.private_unavailable_generations.erase(endpoint.proxy_group_id);
-  if (!no_auth) state.endpoint = endpoint;
+  if (!entry.listener_binding && !fixed_https) state.endpoint = endpoint;
   return true;
 }
 std::vector<AccessPrivateEndpoint> AccessNetworkContextTransport::PrivateEndpoints(
@@ -600,6 +592,16 @@ bool AccessNetworkContextTransport::HasReadyPrivateContext(
       });
 }
 
+AccessNetworkContextTransport::PrivateContext
+AccessNetworkContextTransport::CurrentWebSocketContext(
+    const aegis_access::OwnershipKey& owner,
+    const aegis_access::GenerationTuple& common) const {
+  if (!HasCurrentPrivatePolicy(owner, common)) return {};
+  const auto& contexts = partitions_.at(owner.storage_partition_token).private_contexts;
+  // 进程恢复或换代中若有多份副本，等网络上下文重新稳定后由页面发起新握手。
+  return contexts.size() == 1 ? contexts.begin()->second.client : nullptr;
+}
+
 bool AccessNetworkContextTransport::HasCurrentPrivatePolicy(
     const aegis_access::OwnershipKey& owner,
     const aegis_access::GenerationTuple& common) const {
@@ -616,6 +618,21 @@ bool AccessNetworkContextTransport::HasAcknowledgedTestListener(
     const std::string& registration_id) const {
   return HasAcknowledgedPrivateProxy(owner, common, group, registration_id,
                                      /*test_listener=*/true);
+}
+
+bool AccessNetworkContextTransport::HasAcknowledgedFixedHttpsProxy(
+    const aegis_access::RegisteredProxyEndpoint& endpoint) const {
+  if (endpoint.transport != aegis_access::RegisteredProxyTransport::kHttps ||
+      !OwnsConfiguredPartition(endpoint.owner)) return false;
+  const auto& state = partitions_.at(endpoint.owner.storage_partition_token);
+  const auto live = state.private_endpoints.find(endpoint.proxy_group_id);
+  if (live == state.private_endpoints.end() || live->second.registration != endpoint ||
+      !state.private_publication ||
+      !HasCurrentPrivatePolicy(endpoint.owner, state.private_publication->common)) {
+    return false;
+  }
+  return std::ranges::any_of(state.private_publication->endpoints,
+      [&](const auto& published) { return published.registration == endpoint; });
 }
 
 bool AccessNetworkContextTransport::HasAcknowledgedLegacyProxy(
@@ -637,6 +654,7 @@ bool AccessNetworkContextTransport::HasAcknowledgedPrivateProxy(
   const auto& state = partitions_.at(owner.storage_partition_token);
   const auto live = state.private_endpoints.find(group);
   if (live == state.private_endpoints.end() ||
+      live->second.registration.transport == aegis_access::RegisteredProxyTransport::kHttps ||
       live->second.listener_binding.has_value() != test_listener ||
       live->second.registration.owner != owner ||
       live->second.registration.registration_id != registration_id) {

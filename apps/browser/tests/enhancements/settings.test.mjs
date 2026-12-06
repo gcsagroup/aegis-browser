@@ -17,15 +17,16 @@ const legacyGroups = {
   downloads: [],
   tools: ['ai-control'],
 };
-function legacy() {
+function legacy({isMac = false, lang = 'zh-CN'} = {}) {
   const dom = new JSDOM(read('aegis/aegis.html'), {url: 'https://aegis.invalid/', runScripts: 'outside-only'});
-  dom.window.document.documentElement.lang = 'zh-CN';
+  dom.window.document.documentElement.lang = lang;
   const w = dom.window;
   const calls = [];
   const saved = {profileAvailable: true, enabled: true, trackerBlocking: false, phishInterstitial: true, fingerprintGuard: true, minerGuard: false, linkSanitize: true, cookieJanitor: false, cnameUncloak: true, bounceTracking: false, policyWorker: true, privacyAi: true, browserAgentAvailable: true, browserAgentEnabled: false, aiControl: false, aiControlAvailable: true, filterListAutoUpdate: false, filterListHostCount: 123, modelProvider: 'remote-openai', modelBaseUrl: 'https://model.invalid/v1', modelName: 'saved-model', modelApiKeyConfigured: true, recentEvents: []};
   w.getRequiredElement = id => w.document.getElementById(id);
   w.addWebUiListener = () => {};
   w.embeddedSettings = false;
+  w.isMac = isMac;
   w.sendWithPromise = async (op, ...args) => {
     calls.push([op, ...args]);
     if (op === 'setModuleEnabled') saved[args[0]] = args[1];
@@ -70,6 +71,43 @@ test('打开旧配置只读取状态，混合开关、模型地址和密钥状�
   dom.window.close();
 });
 
+test('macOS 站点隔离策略沿用指纹防护布尔值，保留三语、保存反馈和失败回滚', async () => {
+  for (const [lang, site, off] of [
+    ['zh-CN', '按站点隔离（推荐）', '关闭'], ['zh-TW', '按網站隔離（建議）', '關閉'],
+    ['en-US', 'Isolate by site (recommended)', 'Off'],
+  ]) {
+    const {dom, w, calls, saved} = legacy({isMac: true, lang});
+    try {
+      saved.fingerprintGuard = false;
+      await w.init();
+      const mode = w.document.getElementById('fingerprint');
+      assert.equal(mode.tagName, 'SELECT');
+      assert.equal(mode.value, 'off');
+      assert.equal(mode.getAttribute('aria-labelledby'), 'fingerprint-label');
+      assert.equal(mode.getAttribute('aria-describedby'), 'fingerprint-hint');
+      assert.deepEqual([...mode.options].map(o => o.text), [site, off]);
+      assert.deepEqual(calls, [['getStatus']]);
+      mode.value = 'site';
+      mode.dispatchEvent(new w.Event('change'));
+      assert(mode.disabled);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(calls.at(-1), ['setModuleEnabled', 'fingerprintGuard', true]);
+      assert.equal(saved.fingerprintGuard, true);
+      assert.equal(mode.disabled, false);
+      w.sendWithPromise = async () => { throw Error('unavailable'); };
+      mode.value = 'off';
+      mode.dispatchEvent(new w.Event('change'));
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(mode.value, 'site');
+      assert.equal(w.document.getElementById('fingerprint-feedback').getAttribute('role'), 'status');
+      w.applyStatus({...saved, profileAvailable: false});
+      assert(mode.disabled);
+    } finally {
+      dom.window.close();
+    }
+  }
+});
+
 test('仅修改选中的开关，不覆盖其他开关、模型或授权状态', async () => {
   const {dom, w, calls, saved} = legacy();
   const before = {...saved};
@@ -107,6 +145,39 @@ test('分类页错误显示在当前可见区域，不藏到摘要表单里', ()
   w.showResult('摘要已完成');
   assert.equal(w.document.getElementById('privacy-result').textContent, '摘要已完成');
   dom.window.close();
+});
+
+test('隐私分类在三种语言下都指向原生第三方 Cookie 例外和网站数据页面', async () => {
+  // 设置模板只作解析；独立空白文档只通过常规 script 元素加载仓库固定的翻译资源。
+  const settings = new JSDOM(read('settings/aegis_page/aegis_page.html'));
+  const dom = new JSDOM('', {url: 'chrome://settings/aegisPrivacy', runScripts: 'dangerously', resources: 'usable'});
+  const w = dom.window;
+  try {
+    const privacy = [...settings.window.document.querySelectorAll('template')].find(template =>
+      template.getAttribute('if') === "[[isMode_(mode, 'privacy')]]");
+    const section = w.document.importNode(privacy.content.querySelector('section'), true);
+    w.document.body.replaceChildren(section);
+    const script = w.document.createElement('script');
+    const loaded = new Promise((resolve, reject) => {
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('本地翻译资源未载入'));
+    });
+    script.src = new URL('aegis/enhancements_shared/i18n.js', root).href;
+    w.document.head.append(script);
+    await loaded;
+    const links = [...section.querySelectorAll('a')];
+    assert.deepEqual(links.map(link => link.href), ['chrome://settings/cookies', 'chrome://settings/content/all']);
+    for (const [locale, label] of [['zh-CN', '第三方 Cookie 与网站例外'],
+      ['zh-TW', '第三方 Cookie 與網站例外'], ['en-US', 'Third-party cookies and site exceptions']]) {
+      w.AegisI18n.setLocale(locale);
+      w.AegisI18n.translate(section);
+      assert.equal(links[0].textContent, label);
+    }
+    assert(read('settings/route.ts').includes("r.COOKIES = r.PRIVACY.createChild('/cookies')"));
+  } finally {
+    w.close();
+    settings.window.close();
+  }
 });
 
 test('设置侧栏只有一个入口，八个分类及原来的四个设置地址均可到达', () => {

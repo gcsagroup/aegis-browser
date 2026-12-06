@@ -13,6 +13,32 @@ import XCTest
 /// Failed page reloads through the app HTTP CONNECT listener, not a test-only proxy socket.
 @MainActor
 final class AccessHostRecoveryWebKitTests: XCTestCase {
+    func testNativeSiteGeolocationDenialReachesWebKitPage() async throws {
+        guard BrowserTab.supportsSiteLocationPrivacy else { throw XCTSkip("需要 iOS 27 的 WebKit 定位权限回调") }
+        let server = OriginReceipt(port: 18_289, body: "<html><title>Location</title></html>")
+        try await server.start(); defer { server.stop() }
+        let home = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/"))
+        let suite = "site-location-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = BrowserPreferences(defaults: defaults)
+        try prefs.setGeolocationBlocked(true, for: home)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), preferences: prefs)
+        defer { browser.closeWindow() }
+        let tab = try XCTUnwrap(browser.activeTab)
+        let view = tab.webView, window = show(view)
+        defer { window.isHidden = true }
+        tab.load(home)
+        try await waitUntil({ tab.liveCommittedDocumentURL == home && !tab.isLoading }, message: "本机定位测试页已提交")
+        let result = try await view.callAsyncJavaScript("""
+            return await new Promise(resolve => navigator.geolocation.getCurrentPosition(
+              () => resolve(0), e => resolve(e.code), {timeout: 3000}));
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(result as? Int, 1)
+        try prefs.setGeolocationBlocked(false, for: home)
+        // 恢复后旧页面需重新打开，这也证明上述拒绝确实经过我们的原生权限决定。
+        XCTAssertFalse(tab.isResident)
+    }
     func testSameDocumentHistoryUpdatesVisibleAddressWithoutReauthorizingRoute() async throws {
         let server = OriginReceipt(port: 18_291, body: "<html><title>History</title><p>Home</p></html>")
         try await server.start()

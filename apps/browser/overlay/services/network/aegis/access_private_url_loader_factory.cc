@@ -1,6 +1,11 @@
 // Copyright 2026 GCSA
 #include "services/network/aegis/access_private_url_loader_factory.h"
 
+#include "net/base/network_anonymization_key.h"
+#include "net/http/access_proxy_route.h"
+#include "services/network/public/cpp/constants.h"
+#include "services/network/network_context.h"
+
 #include "base/check.h"
 #include "base/functional/bind.h"
 #include "base/time/time.h"
@@ -23,7 +28,7 @@ AccessRouteRegistry::Expectation Expected(
   return {envelope.incarnation,
           {g.policy_generation, g.identity_generation, g.selection_generation,
            g.network_epoch, g.base_proxy_config_generation},
-          envelope.registration_id};
+          envelope.registration_id, envelope.required_proxy_source.value_or(GURL())};
 }
 void Reject(mojo::PendingRemote<mojom::URLLoaderClient> pending,
             int error = net::ERR_BLOCKED_BY_CLIENT) {
@@ -153,7 +158,7 @@ AccessPrivateURLLoaderFactory::AccessPrivateURLLoaderFactory(
     aegis_access::BrowserOwnedRequestMetadata binding, std::string incarnation,
     mojo::PendingReceiver<mojom::AegisAccessURLLoaderFactory> receiver,
     base::OnceCallback<void(AccessPrivateURLLoaderFactory*)> on_destroy)
-    : registry_(std::move(registry)), binding_(std::move(binding)),
+    : context_(context), registry_(std::move(registry)), binding_(std::move(binding)),
       ignore_factory_reset_(params->ignore_factory_reset),
       incarnation_(std::move(incarnation)), on_destroy_(std::move(on_destroy)),
       cors_factory_(std::make_unique<cors::CorsURLLoaderFactory>(context,
@@ -207,6 +212,36 @@ void AccessPrivateURLLoaderFactory::CreateLoaderAndStartWithRoute(
       request_id, options, request->request, std::move(inner_client), annotation,
       std::move(state));
 }
+void AccessPrivateURLLoaderFactory::PreconnectNavigation(
+    mojom::AegisAccessRequestEnvelopePtr request,
+    const net::NetworkAnonymizationKey& key) {
+  if (!request || !request->generations || !request->required_proxy_source ||
+      !request->target.SchemeIsHTTPOrHTTPS() || request->method != "GET" ||
+      request->hop != 0 || request->registration_id.empty() ||
+      request->request_token.empty() || request->incarnation != incarnation_ ||
+      binding_.attribution_kind != aegis_access::RequestAttributionKind::kDocument ||
+      !binding_.top_frame_site || binding_.top_frame_site != key.GetTopFrameSite() ||
+      used_tokens_.contains(request->request_token)) {
+    return;
+  }
+  auto metadata = binding_;
+  metadata.request_id = request->request_token;
+  auto state = AccessRequestRouteState::Create(
+      registry_, std::move(metadata), request->target, request->method, Expected(*request));
+  if (!state || !state->uses_fixed_https_route()) {
+    return;
+  }
+  auto decision = state->BeginSend(request->target, request->method, false);
+  if (decision.net_error != net::OK || !decision.route) {
+    return;
+  }
+  used_tokens_.insert(request->request_token);
+  context_->PreconnectSocketsWithRoute(
+      1, request->target, mojom::CredentialsMode::kInclude, key,
+      GetNoOpNetworkRestrictionsId(), net::MutableNetworkTrafficAnnotationTag(),
+      std::nullopt, mojo::NullRemote(), std::move(decision.route));
+}
+
 void AccessPrivateURLLoaderFactory::Clone(
     mojo::PendingReceiver<mojom::AegisAccessURLLoaderFactory> receiver) {
   receivers_.Add(this, std::move(receiver));

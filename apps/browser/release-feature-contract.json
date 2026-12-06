@@ -251,6 +251,23 @@
       "additionalChecks": "保留原有更新入口全部验收；另验 Google 翻译和登录服务缺凭据提示仅由用户操作触发。"
     },
     {
+      "id": "macos-sparkle-update",
+      "name": "macOS 旧版手动升级和 Sparkle 后台更新",
+      "platforms": ["mac-arm64"],
+      "regressionScripts": ["scripts/macos_sparkle_test.py"],
+      "additionalChecks": "用仍在使用旧更新协议的客户端从正式渠道下载桥接包，验证 Developer ID、公证、原路径安装和启动。再用带 Sparkle 的旧客户端验证后台下载、用户确认、同路径重启、版本与资料回读，以及新版本继续检查更新。覆盖无更新、断网、缺包、损坏、拒签和拒绝降级，收据须标明实际渠道和产物。"
+    },
+    {
+      "id": "aegis-link-desktop-sync",
+      "name": "Aegis Link 桌面账号登录与资料同步",
+      "platforms": ["mac-arm64", "win-x64"],
+      "regressionScripts": [
+        "scripts/aegis-link-sync_test.mjs",
+        "scripts/aegis_link_environment_test.py"
+      ],
+      "additionalChecks": "在两个独立测试资料中通过目标包的账号入口登录，验证书签跨资料同步、旧口令资料迁移和账号隔离。验证禁用登录或同步的策略，以及退出登录后的本地资料和登录状态。正式包必须指向既有正式 Portal。"
+    },
+    {
       "id": "MouseGestures",
       "name": "桌面右键手势、配置持久化、练习区与PDF动作",
       "platforms": [
@@ -262,6 +279,10 @@
         "AegisGestureSettingsTest.*",
         "AegisGestureBrowserTest.*",
         "*AegisGesturePdfTest.*"
+      ],
+      "nativeTargets": [
+        "aegis_gesture_unittests",
+        "interactive_ui_tests"
       ]
     },
     {
@@ -592,13 +613,17 @@
         "AccessTestNodeNativeConfigTest.*",
         "AccessTestNodeVaultMacTest.*"
       ],
+      "regressionScripts": [
+        "scripts/access-options-ui_test.mjs",
+        "scripts/test-aegis-access-native.sh"
+      ],
       "sourceRegressionTests": [
         "apps/browser/overlay/chrome/browser/aegis/access/prepare_alpha_access_resources_test.py",
         "apps/browser/overlay/chrome/browser/aegis/access/verify_access_build_identity_test.py",
         "apps/browser/scripts/access-options-ui_test.mjs",
         "apps/browser/scripts/test-aegis-access-native.sh"
       ],
-      "additionalChecks": "真实App验证内部渠道允许、公开渠道拒绝、直接导航和消息同样受原生准入控制；验证不同资料与隐私会话隔离、旧配置迁移、写入中断恢复和私有资源暂存。不能为发行测试打开内部准入。 测试节点配置导入、二维码、Keychain归属与恢复、保存版本冲突、激活前撤销、子进程回收、监听实例退役、Network Service断开与重建均须在本次Mac产物验证；覆盖不同资料和同CDN异组并发，确认受保护请求失败时不直连、迟到回执不重新放行。真实节点与受控出口条件不具备时明确记为未验收，DEV夹具不得冒充正式配置。",
+      "additionalChecks": "真实App验证内部渠道允许、公开渠道拒绝、直接导航和消息同样受原生准入控制；验证不同资料与隐私会话隔离、旧配置迁移、写入中断恢复和私有资源暂存。不能为发行测试打开内部准入。 测试节点配置导入、二维码、Keychain归属与恢复、保存版本冲突、激活前撤销、子进程回收、监听实例退役、Network Service断开与重建均须在本次Mac产物验证；覆盖不同资料和同CDN异组并发，确认受保护请求失败时不直连、迟到回执不重新放行。真实节点与受控出口条件不具备时明确记为未验收，DEV夹具不得冒充正式配置。内部渠道用相同边界样本核对文本及二维码导入，超限输入应在预览前拒绝。正式渠道单独验证准入限制。",
       "nativeTargets": [
         "access_options_store_unittests",
         "access_options_service_unittests",

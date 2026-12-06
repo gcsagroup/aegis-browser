@@ -383,7 +383,8 @@ std::optional<AccessMutationTransactionResult>
 AccessServiceCoordinator::ValidateTransportScope(
     const MutationTransaction& transaction,
     AccessMode mode) const {
-  if (transaction.pending.candidate.group.website_context) {
+  if (transaction.pending.candidate.group.website_context ||
+      transaction.pending.candidate.group.site_toggle_id.starts_with("strict-site:")) {
     auto* transport = AccessNetworkContextTransport::Get(profile_);
     return transport && transport->HasReadyPrivateContext(transaction.pending.owner)
         ? std::nullopt
@@ -400,7 +401,8 @@ AccessServiceCoordinator::ValidateTransportScope(
       transaction.pending.candidate.members.front().policy.proxy_group_id};
   const bool incompatible = std::ranges::any_of(
       matcher.value->rules, [&](const AccessPolicyRule& rule) {
-        return !aegis_access::IsSiteProxyTransportCompatible(
+        return !rule.rule_id.starts_with("strict-site:") &&
+               !aegis_access::IsSiteProxyTransportCompatible(
             candidate, {rule.destination_host, rule.include_subdomains,
                         rule.mode, rule.proxy_group_id});
       });

@@ -202,7 +202,8 @@ AccessSiteProxySessionMutationPlan BuildSiteProxySessionMutationPlan(
     std::string_view proxy_group_id,
     std::string_view operation_id,
     uint64_t expected_revision,
-    bool website_context = false);
+    bool website_context = false,
+    bool strict = false);
 
 }  // namespace aegis::access
 

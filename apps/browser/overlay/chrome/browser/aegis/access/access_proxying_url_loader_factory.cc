@@ -88,6 +88,20 @@ MatchedPolicyDisposition ClassifyPolicyMatch(
   return MatchedPolicyDisposition::kBlock;
 }
 
+aegis_access::PolicyMatchResult MatchPagePolicy(
+    Profile* profile, const aegis_access::RequestPolicyContext& context,
+    const aegis_access::PublishedAccessPolicySnapshot& snapshot,
+    const GURL& required_source) {
+  auto result = aegis_access::EvaluateRequiredSiteProxy(context, snapshot, required_source);
+#if BUILDFLAG(IS_MAC)
+  if (!required_source.is_empty() && result.effective_mode == aegis_access::AccessMode::kProxy &&
+      StrictSiteProxyGroupForUrl(profile, required_source) != result.effective_proxy_group_id) {
+    return {};
+  }
+#endif
+  return result;
+}
+
 int NetErrorForDispatchResult(
     const aegis_access::PublishedRequestRuntimeResult& result) {
   return result.status == aegis_access::PublishedRequestRuntimeStatus::kDeny ||
@@ -229,6 +243,7 @@ struct PrivateTerminal : public std::enable_shared_from_this<PrivateTerminal> {
   mojo::PendingReceiver<network::mojom::URLLoaderFactory> receiver;
   network::mojom::URLLoaderFactoryParamsPtr params;
   std::shared_ptr<AccessPrivateContextClient> context;
+  GURL background_source;
   bool restoration_done = false;
   bool document_done = false;
   bool failed = false;
@@ -395,6 +410,12 @@ class BrowserContextData : public base::SupportsUserData::Data {
         }, self->weak_factory_.GetWeakPtr(), owner, terminal));
   }
 
+  static const BrowserContextData* GetExisting(Profile* profile) {
+    return static_cast<const BrowserContextData*>(profile->GetUserData(kBrowserContextDataKey));
+  }
+
+  const auto& proxies() const { return proxies_; }
+
   void RemoveProxy(AccessProxyingURLLoaderFactory* proxy) {
     auto it = proxies_.find(proxy);
     CHECK(it != proxies_.end());
@@ -422,6 +443,9 @@ class BrowserContextData : public base::SupportsUserData::Data {
     auto terminal = std::make_shared<PrivateTerminal>();
     terminal->receiver = std::move(receiver);
     terminal->params = std::move(params);
+    if (!frame_id && terminal->params->isolation_info.top_frame_origin()) {
+      terminal->background_source = terminal->params->isolation_info.top_frame_origin()->GetURL();
+    }
     terminal->document_done = true;
     terminal->on_ready = base::BindOnce(&BrowserContextData::PublishAndCreateFactory,
         weak_factory_.GetWeakPtr(), frame_id, navigation_id, process, partition,
@@ -552,7 +576,7 @@ class BrowserContextData : public base::SupportsUserData::Data {
                   std::move(metadata), std::move(terminal->receiver),
                   mojo::PendingRemote<network::mojom::URLLoaderFactory>(), std::move(document),
                   base::BindOnce(&BrowserContextData::RemoveProxy, self),
-                  std::move(target), terminal->context);
+                  std::move(target), terminal->context, terminal->background_source);
               self->proxies_.emplace(std::move(proxy));
             }, weak_factory_.GetWeakPtr(), frame_id, navigation_id, process, partition,
             owner, std::move(metadata), std::move(document), terminal, std::move(target)));
@@ -564,6 +588,19 @@ class BrowserContextData : public base::SupportsUserData::Data {
   uint64_t next_pending_id_ = 0;
   base::WeakPtrFactory<BrowserContextData> weak_factory_{this};
 };
+
+void CloseUnattributedFactoryForProtectedPage(
+    content::RenderFrameHost* frame, network::URLLoaderFactoryBuilder& builder) {
+#if BUILDFLAG(IS_MAC)
+  if (!frame) return;
+  auto* tab = content::WebContents::FromRenderFrameHost(frame);
+  auto* helper = tab ? AccessNavigationRetryTabHelper::FromWebContents(tab) : nullptr;
+  if (AccessNavigationRetryTabHelper::RequiredProxySourceForFrame(frame).is_valid() ||
+      (helper && helper->HasPendingRequiredProxyNavigation())) {
+    (void)builder.Append();
+  }
+#endif
+}
 
 void MaybeProxyFrameOwnedFactory(
     Profile* profile,
@@ -579,6 +616,7 @@ void MaybeProxyFrameOwnedFactory(
   if (!metadata.has_value() ||
       metadata->attribution_kind !=
           aegis_access::RequestAttributionKind::kDocument) {
+    CloseUnattributedFactoryForProtectedPage(frame, factory_builder);
     return;
   }
 
@@ -686,7 +724,8 @@ AccessProxyingURLLoaderFactory::AccessProxyingURLLoaderFactory(
     std::optional<content::WeakDocumentPtr> document,
     DisconnectCallback on_disconnect,
     mojo::PendingRemote<network::mojom::AegisAccessURLLoaderFactory> private_target,
-    std::shared_ptr<AccessPrivateContextClient> private_context)
+    std::shared_ptr<AccessPrivateContextClient> private_context,
+    GURL background_source)
     : profile_(profile),
       frame_tree_node_id_(frame_tree_node_id),
       navigation_id_(navigation_id),
@@ -694,6 +733,7 @@ AccessProxyingURLLoaderFactory::AccessProxyingURLLoaderFactory(
       profile_only_storage_partition_(profile_only_storage_partition),
       factory_owner_(std::move(factory_owner)),
       factory_metadata_(std::move(factory_metadata)),
+      background_source_(std::move(background_source)),
       document_(std::move(document)),
       is_private_factory_(private_target.is_valid()),
       private_context_(std::move(private_context)),
@@ -778,6 +818,7 @@ void AccessProxyingURLLoaderFactory::MaybeProxyDocumentSubresource(
                                               frame->GetStoragePartition());
   if (partition_metadata.status != AccessBrowserRequestMetadataStatus::kOk ||
       !partition_metadata.metadata.has_value()) {
+    CloseUnattributedFactoryForProtectedPage(frame, factory_builder);
     return;
   }
   aegis_access::OwnershipKey owner = partition_metadata.metadata->owner;
@@ -789,6 +830,7 @@ void AccessProxyingURLLoaderFactory::MaybeProxyDocumentSubresource(
         !frame->GetMainFrame() || !contents->GetPrimaryMainFrame() ||
         frame->GetMainFrame()->GetFrameTreeNodeId() !=
             contents->GetPrimaryMainFrame()->GetFrameTreeNodeId()) {
+      CloseUnattributedFactoryForProtectedPage(frame, factory_builder);
       return;
     }
     BrowserContextData::StartPendingDocument(
@@ -797,6 +839,7 @@ void AccessProxyingURLLoaderFactory::MaybeProxyDocumentSubresource(
     return;
   }
   if (!frame->GetPage().IsPrimary()) {
+    CloseUnattributedFactoryForProtectedPage(frame, factory_builder);
     return;
   }
   std::optional<aegis_access::BrowserOwnedRequestMetadata> metadata =
@@ -892,6 +935,123 @@ bool AccessProxyingURLLoaderFactory::CanOfferProxyRetry(
 }
 
 // static
+#if BUILDFLAG(IS_MAC)
+network::mojom::AegisAccessWebSocketGrantPtr
+AccessProxyingURLLoaderFactory::GrantRequiredDocumentConnection(
+    content::RenderFrameHost* frame, const GURL& target) {
+  if (!frame || !frame->GetPage().IsPrimary()) return nullptr;
+  auto* profile = Profile::FromBrowserContext(frame->GetBrowserContext());
+  const auto source = AccessNavigationRetryTabHelper::RequiredProxySourceForFrame(frame);
+  const auto metadata = CaptureProxyFactoryMetadata(profile, frame, std::nullopt);
+  if (!metadata || !metadata->top_frame_site || !source.is_valid()) return nullptr;
+  auto* transport = AccessNetworkContextTransport::Get(profile);
+  auto* runtime = AccessPublishedRequestRuntime::Get(profile);
+  auto* coordinator = AccessServiceCoordinator::Get(profile);
+  if (!transport || !runtime || !coordinator || !coordinator->CanDispatch(metadata->owner))
+    return nullptr;
+  const auto* policy = runtime->GetPublishedPolicySnapshot(metadata->owner);
+  const auto common = runtime->CaptureCommonGenerationTupleOnUiThread(metadata->owner);
+  const auto context = common ? transport->CurrentWebSocketContext(metadata->owner, *common) : nullptr;
+  const auto canonical = aegis_access::CanonicalizeBrowserOwnedRequest(*metadata, target);
+  if (!policy || !context || !canonical.context) return nullptr;
+  const auto match = MatchPagePolicy(profile, *canonical.context, *policy, source);
+  if (match.effective_mode != aegis_access::AccessMode::kProxy ||
+      !match.effective_proxy_group_id.starts_with("fixed-https:")) return nullptr;
+  const auto endpoint = transport->CaptureSelectedProxyEndpoint(
+      metadata->owner, match.effective_proxy_group_id, canonical.context->exact_host());
+  const auto live = runtime->CaptureProxyGenerationTupleOnUiThread(
+      metadata->owner, match.effective_proxy_group_id);
+  if (!endpoint || !live.generations || *live.generations != endpoint->generations)
+    return nullptr;
+
+  auto grant = network::mojom::AegisAccessWebSocketGrant::New();
+  grant->binding = network::mojom::AegisAccessFactoryBinding::New();
+  grant->binding->owner = context->owner_for_binding();
+  grant->binding->incarnation = context->incarnation();
+  grant->binding->attribution = network::mojom::AegisAccessAttribution::kDocument;
+  grant->binding->document_token = metadata->document_token;
+  grant->binding->top_frame_site = metadata->top_frame_site->GetURL();
+  grant->request = network::mojom::AegisAccessRequestEnvelope::New();
+  grant->request->target = target;
+  grant->request->method = "GET";
+  grant->request->request_token = metadata->request_id;
+  grant->request->incarnation = context->incarnation();
+  const auto& g = *live.generations;
+  grant->request->generations = network::mojom::AegisAccessGenerations::New(
+      g.policy_generation, g.identity_generation, g.selection_generation,
+      g.network_epoch, g.base_proxy_config_generation);
+  grant->request->registration_id = endpoint->registration_id;
+  grant->request->required_proxy_source = source;
+  return grant;
+}
+
+bool AccessProxyingURLLoaderFactory::HandleNavigationPreconnect(
+    content::RenderFrameHost* frame, content::RenderFrameHost* parent,
+    const GURL& target, const net::NetworkAnonymizationKey& key) {
+  auto* owner = parent ? parent : frame;
+  auto* profile = Profile::FromBrowserContext(owner->GetBrowserContext());
+  if (!MustBlockUnproxiedTransport(profile, owner, target, nullptr)) {
+    return false;
+  }
+
+  // 顶层导航在提交前没有目标文档授权。子框架仅使用父文档的可信工厂。
+  if (!parent || parent->GetStoragePartition() != frame->GetStoragePartition()) {
+    return true;
+  }
+  const auto* data = BrowserContextData::GetExisting(profile);
+  if (!data) {
+    return true;
+  }
+  auto grant = GrantRequiredDocumentConnection(parent, target);
+  if (!grant) {
+    return true;
+  }
+  for (const auto& factory : data->proxies()) {
+    if (factory->document_ &&
+        factory->document_->AsRenderFrameHostIfValid() == parent &&
+        factory->factory_metadata_ &&
+        factory->factory_metadata_->document_token == grant->binding->document_token &&
+        factory->private_context_ &&
+        factory->private_context_->incarnation() == grant->binding->incarnation &&
+        factory->private_target_factory_.is_bound() &&
+        factory->private_target_factory_.is_connected()) {
+      factory->private_target_factory_->PreconnectNavigation(
+          std::move(grant->request), key);
+      break;
+    }
+  }
+  return true;
+}
+
+bool AccessProxyingURLLoaderFactory::MustBlockUnproxiedTransport(
+    content::BrowserContext* context,
+    content::RenderFrameHost* frame,
+    const GURL& owner_url,
+    const net::SchemefulSite* worker_site) {
+  auto* profile = Profile::FromBrowserContext(context);
+  if (!aegis::IsAegisProfileSupported(profile)) {
+    return false;
+  }
+  if (StrictSiteProxyGroupForUrl(profile, owner_url)) {
+    return true;
+  }
+  if (frame) {
+    auto* contents = content::WebContents::FromRenderFrameHost(frame);
+    auto* tab = contents ? AccessNavigationRetryTabHelper::FromWebContents(contents) : nullptr;
+    if ((tab && tab->HasPendingRequiredProxyNavigation()) ||
+        AccessNavigationRetryTabHelper::RequiredProxySourceForFrame(frame).is_valid()) {
+      return true;
+    }
+    // 预连接可能早于提交，读取浏览器记录的待提交顶层来源。
+    auto isolation = frame->GetPendingIsolationInfoForSubresources();
+    return isolation.top_frame_origin() &&
+           StrictSiteProxyGroupForUrl(
+               profile, isolation.top_frame_origin()->GetURL()).has_value();
+  }
+  return worker_site && StrictSiteProxyMayOwnSite(profile, *worker_site);
+}
+#endif
+
 void AccessProxyingURLLoaderFactory::MaybeProxyNavigation(
     Profile* profile,
     content::RenderFrameHost* frame,
@@ -918,6 +1078,7 @@ void AccessProxyingURLLoaderFactory::MaybeProxyNavigation(
   if (!metadata.has_value() ||
       metadata->attribution_kind !=
           aegis_access::RequestAttributionKind::kPendingNavigation) {
+    CloseUnattributedFactoryForProtectedPage(frame, factory_builder);
     return;
   }
   if (auto* controller = AccessSiteProxyBubbleController::GetOrCreate(profile))
@@ -1076,7 +1237,8 @@ AccessProxyingURLLoaderFactory::EvaluatePreparedMetadata(
   }
 
   const aegis_access::PolicyMatchResult match =
-      aegis_access::EvaluateAccessPolicy(*context_result.context, *snapshot);
+      MatchPagePolicy(profile_, *context_result.context, *snapshot,
+                      RequiredSourceForRequest(request_url));
   const MatchedPolicyDisposition policy_disposition =
       ClassifyPolicyMatch(match);
   if (policy_disposition == MatchedPolicyDisposition::kPreserveNative) {
@@ -1123,6 +1285,11 @@ void AccessProxyingURLLoaderFactory::CreateLoaderAndStart(
     mojo::PendingRemote<network::mojom::URLLoaderClient> client,
     const net::MutableNetworkTrafficAnnotationTag& traffic_annotation) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (!RequiredSourceForRequest(request.url).is_empty() &&
+      (!private_target_factory_.is_bound() || !factory_metadata_)) {
+    BlockRequest(std::move(loader_receiver), std::move(client), net::ERR_BLOCKED_BY_CLIENT);
+    return;
+  }
   if (!target_factory_.is_bound() && !private_target_factory_.is_bound()) {
     BlockRequest(std::move(loader_receiver), std::move(client),
                  net::ERR_FAILED);
@@ -1158,6 +1325,26 @@ void AccessProxyingURLLoaderFactory::CreateLoaderAndStart(
                          std::move(client), traffic_annotation);
 }
 
+GURL AccessProxyingURLLoaderFactory::RequiredSourceForRequest(const GURL& target) {
+#if BUILDFLAG(IS_MAC)
+  if (!frame_tree_node_id_) {
+    return StrictSiteProxyGroupForUrl(profile_, background_source_) ? background_source_ : GURL();
+  }
+  auto* tab = content::WebContents::FromFrameTreeNodeId(frame_tree_node_id_);
+  if (!tab || tab->GetBrowserContext() != profile_) return {};
+  auto* frame = tab->UnsafeFindFrameByFrameTreeNodeId(frame_tree_node_id_);
+  if (navigation_id_ && frame && frame->IsInPrimaryMainFrame()) {
+    if (auto* helper = AccessNavigationRetryTabHelper::FromWebContents(tab)) {
+      return helper->RequiredProxySourceForNavigation(*navigation_id_, target);
+    }
+    if (StrictSiteProxyGroupForUrl(profile_, target)) return url::Origin::Create(target).GetURL();
+  }
+  return AccessNavigationRetryTabHelper::RequiredProxySourceForFrame(frame);
+#else
+  return {};
+#endif
+}
+
 std::optional<std::string> AccessProxyingURLLoaderFactory::SelectedLocalCoreGroup(
     const GURL& target) {
   if (!factory_metadata_ || (document_ && !document_->AsRenderFrameHostIfValid()))
@@ -1169,14 +1356,18 @@ std::optional<std::string> AccessProxyingURLLoaderFactory::SelectedLocalCoreGrou
   const auto* policy = runtime ? runtime->GetPublishedPolicySnapshot(factory_owner_) : nullptr;
   const auto request = aegis_access::CanonicalizeBrowserOwnedRequest(*metadata.metadata, target);
   if (!policy || !request.context) return std::nullopt;
-  const auto match = aegis_access::EvaluateAccessPolicy(*request.context, *policy);
+  const auto match = MatchPagePolicy(profile_, *request.context, *policy,
+                                     RequiredSourceForRequest(target));
   if (ClassifyPolicyMatch(match) != MatchedPolicyDisposition::kProxy)
     return std::nullopt;
   const auto& group = match.effective_proxy_group_id;
   if (group == AccessSiteProxyBubbleController::LocalProxyGroup(factory_owner_))
     return group;
 #if BUILDFLAG(IS_MAC)
-  if (AccessSiteProxyBubbleController::IsTestProfileProxyGroup(group)) return group;
+  if (AccessSiteProxyBubbleController::IsTestProfileProxyGroup(group) ||
+      group.starts_with("fixed-https:")) {
+    return group;
+  }
 #endif
   return std::nullopt;
 }
@@ -1470,8 +1661,10 @@ network::mojom::AegisAccessRequestEnvelopePtr AccessProxyingURLLoaderFactory::Bu
     metadata.top_frame_site = net::SchemefulSite(GURL(ownership.top_level_site));
   auto canonical = aegis_access::CanonicalizeBrowserOwnedRequest(metadata, target);
   if (!canonical.context) return nullptr;
-  const auto match = aegis_access::EvaluateAccessPolicy(*canonical.context, *policy);
+  const GURL required_source = RequiredSourceForRequest(target);
+  const auto match = MatchPagePolicy(profile_, *canonical.context, *policy, required_source);
   auto envelope = network::mojom::AegisAccessRequestEnvelope::New();
+  if (!required_source.is_empty()) envelope->required_proxy_source = required_source;
   envelope->request_token = ownership.request_id;
   envelope->incarnation = private_context_->incarnation();
   envelope->hop = hop;

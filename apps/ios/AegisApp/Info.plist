@@ -40,6 +40,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>当网站请求使用相机，或你扫描测试节点二维码时，Aegis 会先征求你的许可。</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>在你使用 Aegis 期间，经你允许的网站可以使用你的设备位置。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>在你明确同意后，向当前网站提供麦克风音频。</string>
 	<key>NSAppTransportSecurity</key>

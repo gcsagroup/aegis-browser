@@ -408,6 +408,19 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     }
 
     private weak var protectedRealm: WKWebView?
+    private var consultedLocationOrigins = [String: Bool]()
+    private var pausedLocationDocument: (epoch: UInt64, url: URL)?
+    public var siteLocationControlURL: URL? {
+        guard !isDisposed, !profile.isPrivate else { return nil }
+        if let paused = pausedLocationDocument, paused.epoch == navigationEpoch { return paused.url }
+        return liveCommittedDocumentURL
+    }
+    public func setSiteLocationBlocked(_ blocked: Bool, for url: URL) throws {
+        guard let current = siteLocationControlURL, let origin = BrowserPreferences.origin(current),
+              origin == BrowserPreferences.origin(url), Self.supportsSiteLocationPrivacy,
+              !hasCommittedLocationProtection else { throw BrowserPreferenceError.invalidSite }
+        try preferences.setGeolocationBlocked(blocked, for: current)
+    }
     public var hasCommittedLocationProtection: Bool {
         liveCommittedDocumentURL != nil && loadedWebView != nil && loadedWebView === protectedRealm
     }
@@ -416,9 +429,36 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     @available(iOS 27, *)
     public func webView(_ webView: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
                         initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
-        decisionHandler(isDisposed || webView !== loadedWebView || webView === protectedRealm ? .deny : .prompt)
+        guard !isDisposed, webView === loadedWebView, webView !== protectedRealm else { decisionHandler(.deny); return }
+        let frameOrigin = frame.securityOrigin
+        decisionHandler(siteLocationDecision(
+            top: liveCommittedDocumentURL,
+            requester: Self.securityOriginURL(scheme: origin.protocol, host: origin.host, port: origin.port),
+            frame: Self.securityOriginURL(scheme: frameOrigin.protocol, host: frameOrigin.host, port: frameOrigin.port)))
     }
 #endif
+
+    func siteLocationDecision(top: URL?, requester: URL?, frame: URL?) -> WKPermissionDecision {
+        guard let top = top.flatMap(BrowserPreferences.origin),
+              let requester = requester.flatMap(BrowserPreferences.origin),
+              requester == frame.flatMap(BrowserPreferences.origin) else { return .deny }
+        for origin in [top, requester] {
+            consultedLocationOrigins[origin] = preferences.values.sites[origin]?.blocksGeolocation == true
+        }
+        return consultedLocationOrigins[top] == true || consultedLocationOrigins[requester] == true ? .deny : .prompt
+    }
+
+    func applySiteLocationChanges(_ values: BrowserPreferenceValues) {
+        guard !isDisposed, loadedWebView != nil,
+              consultedLocationOrigins.contains(where: { (values.sites[$0.key]?.blocksGeolocation == true) != $0.value })
+        else { return }
+        // 结束用过定位的旧文档及其持续订阅；留给用户重新打开，避免重放表单。
+        let previous = liveCommittedDocumentURL
+        stop()
+        terminateCurrentDocument()
+        if let previous { pausedLocationDocument = (navigationEpoch, previous) }
+        loadingErrorPresentation = .resource("网页定位权限已更改，请重新打开此页面。")
+    }
     private var loadedWebView: WKWebView?
     public private(set) var isDisposed = false
     private var closedPlaceholder: BrowserContentWebView?
@@ -1484,6 +1524,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     }
 
     private func detachWebView(keepTerminalDelegate: Bool = false) {
+        consultedLocationOrigins.removeAll()
         cancelJavaScriptDialog()
         provisionalDeadline?.cancel()
         userScripts?.navigated()
@@ -2872,7 +2913,8 @@ public final class BrowserSession: ObservableObject {
             guard let self else { return }
             bookmarkIsActive = bookmarks.contains { $0.url == activeTab?.url?.absoluteString }
         }
-        preferenceChanges = preferences.$values.dropFirst().sink { [weak self] _ in
+        preferenceChanges = preferences.$values.dropFirst().sink { [weak self] next in
+            if let self { (standardTabs + privateTabs).forEach { $0.applySiteLocationChanges(next) } }
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 (standardTabs + privateTabs).forEach { $0.applyDisplayPreferences() }

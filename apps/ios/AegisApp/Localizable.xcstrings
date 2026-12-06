@@ -120917,6 +120917,184 @@
           }
         }
       }
+    },
+    "跟随系统时，由系统决定是否询问。更改权限后，用过定位的页面需要重新打开。": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Systemvorgabe überlässt dem System die Entscheidung, ob es nachfragt. Seiten, die den Standort verwendet haben, müssen nach einer Änderung erneut geöffnet werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With the system default, the system decides when to ask. Reopen pages that used location after changing this permission."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con el ajuste del sistema, el sistema decide cuándo preguntar. Si cambias el permiso, vuelve a abrir las páginas que usaron la ubicación."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avec le réglage système, le système décide quand demander. Après un changement, rouvrez les pages qui ont utilisé la localisation."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dengan pengaturan sistem, sistem menentukan kapan perlu bertanya. Buka kembali halaman yang menggunakan lokasi setelah izin diubah."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Con l’impostazione di sistema, il sistema decide quando chiedere. Dopo una modifica, riapri le pagine che hanno usato la posizione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "システムに従う場合、確認のタイミングはシステムが決めます。権限を変更した後は、位置情報を使用したページを開き直してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시스템 설정을 따르면 시스템이 권한을 요청할 시점을 결정합니다. 권한을 변경한 후에는 위치를 사용한 페이지를 다시 여세요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dengan tetapan sistem, sistem menentukan bila hendak meminta izin. Buka semula halaman yang menggunakan lokasi selepas menukar kebenaran ini."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Com a predefinição do sistema, o sistema decide quando pedir autorização. Após uma alteração, reabra as páginas que usaram a localização."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อใช้ค่าเริ่มต้นของระบบ ระบบจะกำหนดว่าเมื่อใดควรขออนุญาต หลังเปลี่ยนสิทธิ์ ให้เปิดหน้าที่ใช้ตำแหน่งอีกครั้ง"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi dùng cài đặt hệ thống, hệ thống quyết định khi nào cần hỏi. Sau khi đổi quyền, hãy mở lại các trang đã dùng vị trí."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随系统时，由系统决定是否询问。更改权限后，用过定位的页面需要重新打开。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟隨系統時，由系統決定何時詢問。更改權限後，使用過定位的頁面需要重新開啟。"
+          }
+        }
+      }
+    },
+    "网页定位权限已更改，请重新打开此页面。": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Standortberechtigung wurde geändert. Öffne diese Seite erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location permission changed. Reopen this page."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El permiso de ubicación ha cambiado. Vuelve a abrir esta página."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’autorisation de localisation a changé. Rouvrez cette page."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izin lokasi berubah. Buka kembali halaman ini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’autorizzazione alla posizione è cambiata. Riapri questa pagina."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "位置情報の権限が変更されました。このページを開き直してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위치 권한이 변경되었습니다. 이 페이지를 다시 여세요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kebenaran lokasi telah berubah. Buka semula halaman ini."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A permissão de localização mudou. Reabra esta página."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สิทธิ์เข้าถึงตำแหน่งเปลี่ยนไป โปรดเปิดหน้านี้อีกครั้ง"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quyền vị trí đã thay đổi. Hãy mở lại trang này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网页定位权限已更改，请重新打开此页面。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網頁定位權限已更改，請重新開啟此頁面。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

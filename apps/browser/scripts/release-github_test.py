@@ -1,5 +1,6 @@
 """发行编排状态机回归；全部上传/公开操作使用本地替身，不是线上验收。"""
 import copy
+import base64
 import contextlib
 import importlib.util
 import io
@@ -65,9 +66,24 @@ class FakeGitHub:
 
 
 class ReleaseGitHubTests(unittest.TestCase):
-    setUp = fixtures.ReleaseAssetsTests.setUp
     local = fixtures.ReleaseAssetsTests.local
-    remote = fixtures.ReleaseAssetsTests.remote
+
+    def setUp(self):
+        fixtures.ReleaseAssetsTests.setUp(self)
+        self.stage = self.root / 'macos-validated-stable'
+        self.stage.mkdir()
+        for name in ('channel_preflight', 'sync_release_channel', 'verify_public_channel'):
+            patcher = mock.patch.object(module.stable, name)
+            setattr(self, name, patcher.start())
+            self.addCleanup(patcher.stop)
+
+    def remote(self):
+        row = fixtures.ReleaseAssetsTests.remote(self)
+        path = self.stage / 'appcast.xml'
+        row['assets'].append({'name': path.name, 'id': 18, 'state': 'uploaded', 'size': path.stat().st_size,
+                              'digest': 'sha256:' + module.assets.sha256(path), 'browser_download_url':
+                              f'https://github.com/{module.REPO}/releases/download/{row["tag_name"]}/{path.name}'})
+        return row
 
     def setup_receipts(self):
         self.notes = self.root / 'notes.md'
@@ -79,6 +95,28 @@ class ReleaseGitHubTests(unittest.TestCase):
         self.receipt = {'schemaVersion': 1, 'productCommit': 'a' * 40, 'productVersion': '2.0.0.106',
                         'platforms': {a['platform']: {'artifactSha256': a['sha256'], 'checks': {c: dict(evidence) for c in checks}}
                                       for a in self.local()['assets']}}
+        dmg = self.local()['assets'][0]
+        (self.stage / dmg['name']).write_bytes((self.root / dmg['name']).read_bytes())
+        common = {'source': self.receipt['productCommit'], 'version': self.receipt['productVersion'],
+                  'chromiumVersion': '154.0.8037.126', 'code': {'launcher': 'b' * 64, 'framework': 'c' * 64}}
+        measures = {'passed': 1, 'summarySha256': 'd' * 64, 'binarySha256': 'e' * 64}
+        (self.stage / 'native.json').write_text(json.dumps(dict(common, schema='aegis-macos-native-v1',
+            tests={name: measures for name in ('aegis_agent_core_unittests', 'aegis_github_update_unittests')})))
+        (self.stage / 'smoke.json').write_text(json.dumps(dict(common, schema='aegis-macos-smoke-v1',
+            rendered=True, browserReported=common['chromiumVersion'], dmgSha256=dmg['sha256'])))
+        feed = self.stage / 'appcast.xml'
+        signature = base64.b64encode(bytes(64)).decode()
+        feed.write_text(f'<rss xmlns:sparkle="{module.stable.NS[1:-1]}"><channel><item>'
+            f'<sparkle:shortVersionString>{common["version"]}</sparkle:shortVersionString>'
+            f'<sparkle:version>9000.1.6</sparkle:version><enclosure length="{dmg["size"]}" '
+            f'sparkle:edSignature="{signature}" url="https://github.com/{module.REPO}/releases/download/'
+            f'v{common["version"]}/{dmg["name"]}"/></item></channel></rss>')
+        seal = self.stage / 'sparkle-seal.json'
+        seal.write_text(json.dumps({'schema': 'aegis-sparkle-seal-v1', 'source': common['source'],
+            'version': common['version'], 'dmgSha256': dmg['sha256'], 'appcastSha256': module.assets.sha256(feed)}))
+        self.receipt['platforms']['mac-arm64']['checks']['sparkle_seal'] = {
+            'status': 'passed', 'file': str(seal.relative_to(self.root)), 'sha256': module.assets.sha256(seal)}
+        self.sync_release_channel.return_value = (feed.read_bytes(), {})
         features, feature_hash = module.contract.load(module.BROWSER)
         self.receipt['featureContractSha256'] = feature_hash
         for platform, row in self.receipt['platforms'].items():
@@ -93,7 +131,7 @@ class ReleaseGitHubTests(unittest.TestCase):
         self.receipt_path.write_text(json.dumps(self.receipt))
 
     def run_stage(self, stage):
-        return module.execute(self.manifest, self.root, self.receipt_path, self.notes, stage, self.gh)
+        return module.execute(self.manifest, self.root, self.receipt_path, self.notes, stage, self.gh, self.stage)
 
     def test_new_function_missing_or_stale_receipt_blocks_publication(self):
         self.setup_receipts()
@@ -119,7 +157,7 @@ class ReleaseGitHubTests(unittest.TestCase):
     def test_prepare_publish_and_idempotent_resume(self):
         self.setup_receipts()
         self.assertEqual(self.run_stage('prepare')['status'], 'draft_assets_verified')
-        self.assertEqual([c[0] for c in self.gh.calls], ['create', 'upload', 'upload', 'upload'])
+        self.assertEqual([c[0] for c in self.gh.calls], ['create'] + ['upload'] * 4)
         count = len(self.gh.calls)
         self.run_stage('prepare')
         self.assertEqual(len(self.gh.calls), count)
@@ -131,6 +169,55 @@ class ReleaseGitHubTests(unittest.TestCase):
         self.assertEqual(self.run_stage('publish')['status'], 'published_existing_verified')
         self.assertEqual(len(self.gh.calls), count)
         self.assertNotIn('--clobber', str(self.gh.calls))
+
+    def test_channel_failure_after_publication_can_resume_without_republishing(self):
+        self.setup_receipts()
+        self.run_stage('prepare')
+        self.verify_public_channel.side_effect = ValueError('匿名渠道仍是旧版')
+        with self.assertRaisesRegex(ValueError, '匿名渠道'):
+            self.run_stage('publish')
+        self.assertFalse(self.gh.rows[0]['draft'])
+        calls = copy.deepcopy(self.gh.calls)
+        self.sync_release_channel.reset_mock()
+        for stage in ('preflight', 'prepare'):
+            self.assertFalse(self.run_stage(stage)['publicUpdateChannelVerified'])
+        self.sync_release_channel.assert_not_called()
+        self.gh.compare = 'diverged'
+        with self.assertRaisesRegex(ValueError, '默认分支'):
+            self.run_stage('publish')
+        self.gh.compare = 'ahead'
+        self.verify_public_channel.side_effect = None
+        self.assertTrue(self.run_stage('publish')['publicUpdateChannelVerified'])
+        self.assertEqual(self.gh.calls, calls)
+        self.assertEqual(self.verify_public_channel.call_args.kwargs['release_id'], 17)
+        self.assertEqual(len(self.verify_public_channel.call_args.args[1]), 4)
+
+    def test_feed_must_match_seal_version_url_signature_and_dmg_size(self):
+        self.setup_receipts()
+        feed = self.stage / 'appcast.xml'
+        good = feed.read_bytes()
+        for old, new in ((b'<rss', b'!'), (b'9000.1.6', b'9000.1.7'), (b'2.0.0.106', b'2.0.0.107'),
+                         (b'github.com', b'example.org'), (b'length="', b'length="2'),
+                         (b'edSignature="A', b'edSignature="!'), (b'</rss>', b'</rss>\n')):
+            with self.subTest(old=old):
+                feed.write_bytes(good.replace(old, new))
+                with self.assertRaises(ValueError):
+                    self.run_stage('prepare')
+        self.assertEqual(self.gh.calls, [])
+
+    def test_mac_acceptance_stage_and_signing_receipt_cannot_be_substituted(self):
+        self.setup_receipts()
+        for name in ('sparkle-seal.json', 'native.json', 'smoke.json', self.local()['assets'][0]['name']):
+            with self.subTest(name=name):
+                path = self.stage / name
+                data = path.read_bytes()
+                path.write_bytes(b'{}')
+                with self.assertRaises(ValueError):
+                    self.run_stage('prepare')
+                path.write_bytes(data)
+        with self.assertRaisesRegex(ValueError, 'Mac 受验收件缺失'):
+            module.execute(self.manifest, self.root, self.receipt_path, self.notes, 'prepare', self.gh)
+        self.assertEqual(self.gh.calls, [])
 
     def test_upload_interruption_resumes_same_draft(self):
         self.setup_receipts()
@@ -265,7 +352,8 @@ class ReleaseGitHubTests(unittest.TestCase):
         path.write_text(json.dumps(self.manifest))
         out = self.root / 'result.json'
         args = [module.__file__, '--manifest', str(path), '--asset-dir', str(self.root), '--qualification',
-                str(self.receipt_path), '--notes', str(self.notes), '--stage', 'prepare', '--output', str(out)]
+                str(self.receipt_path), '--macos-stage', str(self.stage), '--notes', str(self.notes),
+                '--stage', 'prepare', '--output', str(out)]
         with mock.patch.object(sys, 'argv', args), mock.patch.object(module, 'GitHub', return_value=self.gh), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(), 0)
         self.assertEqual(json.loads(out.read_text())['status'], 'draft_assets_verified')

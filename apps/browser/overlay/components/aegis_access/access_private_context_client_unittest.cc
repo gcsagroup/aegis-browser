@@ -68,7 +68,7 @@ mojom::AegisAccessSnapshotPtr WireSnapshot() {
   endpoint->proxy_group_id = "group";
   endpoint->registration_id = "registration";
   endpoint->selection_generation = 1;
-  endpoint->numeric_loopback_host = "127.0.0.1";
+  endpoint->canonical_host = "127.0.0.1";
   endpoint->port = 12345;
   endpoint->credentials = net::AuthCredentials(u"local-user", u"local-secret");
   s->endpoints.push_back(std::move(endpoint));
@@ -98,7 +98,7 @@ class AckContext final : public TestNetworkContext,
       ack->registrations.push_back(mojom::AegisAccessRegistrationAck::New(
           endpoint->proxy_group_id, endpoint->registration_id,
           endpoint->selection_generation, endpoint->transport,
-              endpoint->numeric_loopback_host, endpoint->port, endpoint->listener_binding.Clone()));
+              endpoint->canonical_host, endpoint->port, endpoint->listener_binding.Clone()));
     }
     for (const auto& group : snapshot->unavailable_groups) {
       ack->unavailable_groups.push_back(group.Clone());
@@ -122,7 +122,7 @@ class AckContext final : public TestNetworkContext,
       case 15: ++ack->unavailable_groups[0]->selection_generation; break;
       case 16: ack->unavailable_groups.clear(); break;
       case 17: ack->registrations[0]->transport = mojom::AegisAccessProxyTransport::kSocks5; break;
-      case 18: ack->registrations[0]->numeric_loopback_host = "::1"; break;
+      case 18: ack->registrations[0]->canonical_host = "::1"; break;
       case 19: ++ack->registrations[0]->port; break;
       case 20: ack->registrations[0]->listener_binding.reset(); break;
       case 21: ++ack->registrations[0]->listener_binding->wire_version; break;
