@@ -16,7 +16,7 @@ struct AccessReadyBetaNodeState: Codable {
 }
 
 struct AccessReadyBetaNodeStorage {
-    let load: () throws -> AccessReadyBetaNodeState
+    let load: () throws -> AccessReadyBetaNodeState?
     let save: (AccessReadyBetaNodeState) throws -> Void
 
     static var keychain: Self {
@@ -32,7 +32,7 @@ struct AccessReadyBetaNodeStorage {
             request[kSecMatchLimit as String] = kSecMatchLimitOne
             var result: CFTypeRef?
             let status = SecItemCopyMatching(request as CFDictionary, &result)
-            if status == errSecItemNotFound { return AccessReadyBetaNodeState() }
+            if status == errSecItemNotFound { return nil }
             guard status == errSecSuccess, let data = result as? Data, data.count <= 160_000
             else { throw AccessTestNodeError.storageUnavailable }
             return try JSONDecoder().decode(AccessReadyBetaNodeState.self, from: data)
@@ -148,7 +148,7 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
                                               privateBetaData: beta ? available : nil, externalBetaData: external ? available : nil,
                                               internalTesting: internalTesting, defaults: defaults,
                                               privateBetaQuotaUnknown: ready || (beta && sealed?.starts(with: AccessExternalBetaEnvelope.unknownQuotaHeader) == true),
-                                              readyStorage: ready ? readyStorage : nil, readyAlphaData: presetData)
+                                              readyStorage: (ready || preset != nil) ? readyStorage : nil, readyAlphaData: presetData)
         result.enrollmentResource = ready ? nil : sealed
         return result
     }
@@ -189,7 +189,7 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         self.privateBetaQuotaUnknown = isPrivateBeta && privateBetaQuotaUnknown
         isReadyAlpha = Self.allowsReadyAlpha(channel: channel, profile: profile, bundleID: bundleID,
                                             internalTesting: internalTesting) && readyAlphaData != nil
-        self.readyStorage = (isPrivateBeta && privateBetaQuotaUnknown) || isExternalBeta ? readyStorage : nil
+        self.readyStorage = (isReadyAlpha || (isPrivateBeta && privateBetaQuotaUnknown) || isExternalBeta) ? readyStorage : nil
         let alphaData = Self.allowsPackagedNodes(channel: channel, profile: profile, bundleID: bundleID) ? data : nil
         let resource = isReadyAlpha ? readyAlphaData : (isExternalBeta ? externalBetaData : (isPrivateBeta ? privateBetaData : alphaData))
         isConfigured = resource != nil
@@ -249,8 +249,19 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         }
         if let storage = self.readyStorage {
             readyPresets = loaded
-            do { try applyReadyState(storage.load(), persist: false) }
-            catch { readyNodeSaveFailed = true }
+            do {
+                if let saved = try storage.load() {
+                    try applyReadyState(saved, persist: false)
+                } else if isReadyAlpha,
+                          let selection = legacySelection(fingerprint: Self.catalogueFingerprint(resource), count: loaded.count) {
+                    let migrated = AccessReadyBetaNodeState(selectedID: selection)
+                    try applyReadyState(migrated, persist: false)
+                    do { try storage.save(migrated) }
+                    catch { readyNodeSaveFailed = true }
+                } else {
+                    try applyReadyState(.init(), persist: false)
+                }
+            } catch { readyNodeSaveFailed = true }
             return
         }
         let selectionData: Data
@@ -263,15 +274,20 @@ final class AccessAlphaNodeCatalogue: ObservableObject {
         } else {
             selectionData = resource
         }
-        fingerprint = SHA256.hash(data: selectionData).map { String(format: "%02x", $0) }.joined()
+        fingerprint = Self.catalogueFingerprint(selectionData)
         candidates = loaded
         entries = displayed
-        if defaults.string(forKey: Self.fingerprintKey) == fingerprint,
-           let stored = defaults.object(forKey: Self.selectionKey) as? Int, loaded.indices.contains(stored) {
-            selectedIndex = stored
-        } else {
-            selectedIndex = 0
-        }
+        selectedIndex = legacySelection(fingerprint: fingerprint, count: loaded.count) ?? 0
+    }
+
+    private static func catalogueFingerprint(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func legacySelection(fingerprint: String, count: Int) -> Int? {
+        guard defaults.string(forKey: Self.fingerprintKey) == fingerprint,
+              let stored = defaults.object(forKey: Self.selectionKey) as? Int, (0..<count).contains(stored) else { return nil }
+        return stored
     }
 
     private static func protocolName(_ items: [URLQueryItem]) -> String? {
