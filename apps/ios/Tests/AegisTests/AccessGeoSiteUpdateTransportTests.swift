@@ -198,7 +198,7 @@ final class AccessGeoSiteUpdateTransportTests: XCTestCase {
         let now = Date()
         for (mode, version, sameRelease, requestCount) in [
             ("resume", 0, true, 1), ("resume-ignore", 0, true, 1),
-            ("resume-416", 0, true, 2), ("resume-mismatch", 0, true, 2),
+            ("resume-416", 0, true, 2), ("resume-mismatch", 0, true, 2), ("resume-short-length", 0, true, 2),
             ("resume", 1, false, 1)
         ] {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -308,10 +308,37 @@ final class AccessGeoSiteUpdateTransportTests: XCTestCase {
             XCTAssertEqual(contacts.last?.path, "/blobs/geosite.dat")
         }
     }
+
+    func testPacedRuleDownloadContinuesPastOriginalDeadline() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let download = AccessGeoSiteDownload(directory: directory, owner: UUID())
+        let now = Date()
+        try await fixture.select("paced", reset: true)
+
+        let start = ContinuousClock.now
+        let results: (AccessGeoSiteUpdateTransport.Result, AccessGeoSiteUpdateTransport.Result)
+        do {
+            async let stored = fixture.transport().load(etag: nil, highWater: nil, now: now, download: download)
+            async let memory = fixture.transport().load(etag: nil, highWater: nil, now: now)
+            results = try await (stored, memory)
+        } catch {
+            return XCTFail("Paced transfer stopped at \(download.checkpoint(now: now)?.count ?? 0) bytes: \(error)")
+        }
+
+        guard case .candidate(let admitted, _) = results.0, case .candidate(let inMemory, _) = results.1 else {
+            return XCTFail("Expected verified rules from both download paths")
+        }
+        XCTAssertGreaterThan(start.duration(to: .now), .seconds(30))
+        XCTAssertEqual(download.checkpoint(now: now)?.count, admitted.receipt.database.byteCount)
+        XCTAssertEqual(inMemory.receipt, admitted.receipt)
+        XCTAssertEqual(admitted.catalogue.groups, AccessGeoSiteCatalogue.originalConsentGroups)
+    }
 }
 
 extension GeoSiteHTTPSFixture {
-    func transport(budget: Duration = .seconds(30), trustFixture: Bool = true,
+    func transport(budget: Duration? = nil, trustFixture: Bool = true,
                    mismatchedHostname: Bool = false) -> AccessGeoSiteUpdateTransport {
         var origin = URLComponents(url: metadata, resolvingAgainstBaseURL: false)!
         if mismatchedHostname { origin.host = "127.0.0.1" }
