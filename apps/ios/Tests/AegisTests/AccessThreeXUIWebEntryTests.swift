@@ -67,7 +67,7 @@ final class AccessThreeXUIWebEntryTests: XCTestCase {
         damaged[damaged.count - 1] ^= 1
         XCTAssertThrowsError(try AccessExternalBetaEnvelope.openReadyInternal(damaged))
 
-        let storage = AccessReadyBetaNodeStorage(load: { .init() }, save: { _ in XCTFail("Opening should require no write") })
+        let storage = AccessReadyBetaNodeStorage(load: { nil }, save: { _ in XCTFail("Opening should require no write") })
         let alphaFile = "AegisInternalAlphaNodes.sealed"
         let internalFile = "AegisInternalBetaNodes.sealed"
         let externalFile = "AegisExternalBetaNodes.sealed"
@@ -89,7 +89,7 @@ final class AccessThreeXUIWebEntryTests: XCTestCase {
                                                        internalOnly: internalOnly, defaults: defaults,
                                                        storage: storage, mixed: mixed)
             XCTAssertEqual(nodes.entries.count, expectedCount)
-            XCTAssertEqual(nodes.managesReadyNodes, expectedCount > 0 && profile == "beta")
+            XCTAssertEqual(nodes.managesReadyNodes, expectedCount > 0)
             XCTAssertNil(nodes.enrollmentResource)
             XCTAssertThrowsError(try nodes.enrollmentRequest())
             guard expectedCount > 0 else { continue }
@@ -163,6 +163,50 @@ final class AccessThreeXUIWebEntryTests: XCTestCase {
         XCTAssertTrue(catalogue(wrongHost).entries.isEmpty)
         let missing = try readyCatalogueData(Array(presets.dropLast()))
         XCTAssertTrue(catalogue(missing).entries.isEmpty)
+    }
+
+    func testReadyAlphaMigratesSelectionAndSharesManagedChangesWithBeta() throws {
+        let (defaults, suite) = try isolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let links = try readyPresetLinks()
+        let clear = try readyCatalogueData(links)
+        let sealed = try sealedPresets(clear)
+        var saved: AccessReadyBetaNodeState?
+        var allowWrites = false
+        let storage = AccessReadyBetaNodeStorage(load: { saved }, save: {
+            guard allowWrites else { throw AccessTestNodeError.storageUnavailable }
+            saved = $0
+        })
+
+        func alpha() throws -> AccessAlphaNodeCatalogue {
+            try packagedCatalogue(sealed, filename: "AegisInternalAlphaNodes.sealed", profile: "alpha",
+                                  internalOnly: true, defaults: defaults, storage: storage).nodes
+        }
+        let legacy = AccessAlphaNodeCatalogue(channel: "alpha", profile: "alpha", bundleID: "com.gcsa.aegis",
+                                              data: nil, internalTesting: true, defaults: defaults, readyAlphaData: clear)
+        legacy.select(3)
+        XCTAssertEqual(try alpha().selectedIndex, 3)
+        XCTAssertTrue(try alpha().readyNodeSaveFailed)
+        XCTAssertNil(saved)
+
+        allowWrites = true
+        let managed = try alpha()
+        XCTAssertTrue(managed.managesReadyNodes)
+        XCTAssertEqual(managed.selectedIndex, 3)
+        XCTAssertEqual(saved?.selectedID, 3)
+        try managed.importReadyNode(readyPresetLinks(host: "manual.example")[0])
+        managed.removeReadyNode(0)
+        managed.select(7)
+
+        let external = try packagedCatalogue(sealed, filename: "AegisExternalBetaNodes.sealed", profile: "beta",
+                                             internalOnly: false, defaults: defaults, storage: storage).nodes
+        XCTAssertTrue(external.managesReadyNodes)
+        XCTAssertFalse(external.entries.contains { $0.id == 0 })
+        XCTAssertEqual(external.selectedIndex, 7)
+        external.restoreReadyPresets()
+        let updatedAlpha = try alpha()
+        XCTAssertEqual(updatedAlpha.selectedIndex, 7)
+        XCTAssertTrue(updatedAlpha.entries.contains { $0.id == 0 })
     }
 
     func testReadyBetaUpgradeCoalescesImportsAndPreservesSelectionAndRemovedPresets() throws {
