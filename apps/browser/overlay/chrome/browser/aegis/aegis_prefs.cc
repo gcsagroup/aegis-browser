@@ -72,6 +72,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterStringPref("aegis.reading_library", std::string());
   registry->RegisterBooleanPref("aegis.research_minim_enabled", false);
   registry->RegisterBooleanPref("aegis.research_phishlang_enabled", false);
+  registry->RegisterDictionaryPref(prefs::kSiteContentLanguages);
   registry->RegisterStringPref(prefs::kPausedSites, std::string());
   registry->RegisterBooleanPref(prefs::kAwarenessIntroShown, false);
   registry->RegisterBooleanPref(prefs::kTorrentDisclosureAcknowledged, false);

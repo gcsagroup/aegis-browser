@@ -57,6 +57,7 @@ inline constexpr char kAgentEnabled[] = "aegis.agent_enabled";
 inline constexpr char kAgentTaskRetentionDays[] =
     "aegis.agent_task_retention_days";
 inline constexpr char kAgentWorkspaces[] = "aegis.agent_workspaces";
+inline constexpr char kSiteContentLanguages[] = "aegis.site_content_languages";
 inline constexpr char kPausedSites[] = "aegis.paused_sites";
 inline constexpr char kAwarenessIntroShown[] = "aegis.awareness_intro_shown";
 inline constexpr char kTorrentDisclosureAcknowledged[] =

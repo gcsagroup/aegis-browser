@@ -1,0 +1,10 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>已配置站点语言</title>
+<img id="sample" alt="">
+<script>
+  const sample = new URL('/configured-read', location.href);
+  sample.searchParams.set('ui', navigator.language);
+  sample.searchParams.set('list', JSON.stringify(navigator.languages));
+  document.getElementById('sample').src = sample.href;
+</script>

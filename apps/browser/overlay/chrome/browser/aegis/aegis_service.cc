@@ -1071,6 +1071,125 @@ PagePrivacySummary AegisService::GetPageSummary(
   return summary;
 }
 
+namespace {
+
+bool IsSupportedSiteLanguage(std::string_view language) {
+  return std::ranges::find(AegisService::kSiteLanguages, language,
+                           &AegisService::SiteLanguage::tag) !=
+         std::end(AegisService::kSiteLanguages);
+}
+
+// GURL 已将国际化域名和大小写规范为 ASCII。绝对域名的尾点不构成另一个主机。
+std::string ContentLanguageHost(const GURL& url) {
+  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
+    return {};
+  }
+  return std::string(base::TrimString(url.host(), ".", base::TRIM_TRAILING));
+}
+
+std::string ContentLanguageHostKey(const std::string& host,
+                                   const std::string& site) {
+#if BUILDFLAG(IS_MAC)
+  // 旧版用注册域键保存供子域继承的语言。盾牌新选的语言只属于当前主机。
+  // 主机名不含斜杠，因此两条规则可以共存，旧资料无需迁移。
+  if (!host.empty() && host == site) {
+    return "host/" + host;
+  }
+#endif
+  return host;
+}
+
+}  // namespace
+
+std::optional<std::string> AegisService::ReadContentLanguageRule(
+    const std::string& key) const {
+  if (key.empty() || !profile_ || !prefs_) {
+    return std::nullopt;
+  }
+  const auto& rules = profile_->IsOffTheRecord()
+                          ? private_site_languages_
+                          : prefs_->GetDict(prefs::kSiteContentLanguages);
+  const auto* value = rules.FindString(key);
+  if (value && (value->empty() || IsSupportedSiteLanguage(*value))) {
+    return *value;
+  }
+  return std::nullopt;
+}
+
+std::string AegisService::SiteContentLanguage(const GURL& url) const {
+  const std::string host = ContentLanguageHost(url);
+  const std::string site = SiteKeyForHost(host);
+  const std::string key = ContentLanguageHostKey(host, site);
+  if (auto exact = ReadContentLanguageRule(key)) {
+    return *exact;
+  }
+  return key == site ? std::string() : ReadContentLanguageRule(site).value_or("");
+}
+
+bool AegisService::CanInheritSiteContentLanguage(const GURL& url) {
+  const std::string host = ContentLanguageHost(url);
+  const std::string site = SiteKeyForHost(host);
+  return !site.empty() && site != host;
+}
+
+std::optional<std::string> AegisService::HostContentLanguage(
+    const GURL& url) const {
+  const std::string host = ContentLanguageHost(url);
+  const std::string site = SiteKeyForHost(host);
+  auto value = ReadContentLanguageRule(ContentLanguageHostKey(host, site));
+  if (!value && !host.empty() && host == site) {
+    return ReadContentLanguageRule(site).value_or("");
+  }
+  return value;
+}
+
+bool AegisService::SetHostContentLanguage(
+    const GURL& url,
+    std::optional<std::string> language) {
+  const std::string host = ContentLanguageHost(url);
+  const std::string site = SiteKeyForHost(host);
+  if (site.empty()) {
+    return false;
+  }
+  const std::string key = ContentLanguageHostKey(host, site);
+  // 若有独立的旧主域规则，需保存空值才能让当前主机单独跟随浏览器。
+  if (host == site && language && language->empty() &&
+      (key == site || ReadContentLanguageRule(site).value_or("").empty())) {
+    language.reset();
+  }
+  return WriteContentLanguageRule(key, language);
+}
+
+bool AegisService::SetSiteContentLanguage(const GURL& url,
+                                          const std::string& language) {
+  return WriteContentLanguageRule(SiteKeyForHost(ContentLanguageHost(url)),
+                                  language.empty() ? std::nullopt
+                                                   : std::make_optional(language));
+}
+
+bool AegisService::WriteContentLanguageRule(
+    const std::string& key,
+    const std::optional<std::string>& language) {
+  if (!profile_ || !prefs_ || key.empty() ||
+      (language && !language->empty() && !IsSupportedSiteLanguage(*language))) {
+    return false;
+  }
+  const auto update = [&](base::DictValue& rules) {
+    if (language) {
+      rules.Set(key, *language);
+    } else {
+      rules.Remove(key);
+    }
+  };
+  if (profile_->IsOffTheRecord()) {
+    update(private_site_languages_);
+  } else {
+    ScopedDictPrefUpdate rules(prefs_, prefs::kSiteContentLanguages);
+    update(rules.Get());
+  }
+  return true;
+}
+
 bool AegisService::IsSitePaused(const std::string& host) const {
   return prefs_ && aegis::IsSitePaused(prefs_->GetString(prefs::kPausedSites),
                                        host, NowUnixSeconds());

@@ -1,0 +1,742 @@
+From cc5ac447b8a7696ada5c2417dff11613a939d981 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 15:57:14 +0800
+Subject: [PATCH] =?UTF-8?q?macOS=EF=BC=9A=E4=BF=9D=E7=95=99=E5=BD=93?=
+ =?UTF-8?q?=E5=89=8D=E4=B8=BB=E6=9C=BA=E7=9A=84=E9=A1=B5=E9=9D=A2=E5=86=85?=
+ =?UTF-8?q?=E5=AE=B9=E8=AF=AD=E8=A8=80=E5=81=8F=E5=A5=BD?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_prefs.cc           |   1 +
+ chrome/browser/aegis/aegis_service.cc         | 119 ++++++++++++++++++
+ chrome/browser/aegis/aegis_service.h          |  21 ++++
+ .../browser/aegis/aegis_service_unittest.cc   | 111 ++++++++++++++++
+ .../browser/reduce_accept_language/BUILD.gn   |   3 +
+ .../reduce_accept_language_factory.cc         |  37 ++++++
+ .../ui/views/toolbar/aegis_toolbar_button.cc  |  80 ++++++++++++
+ chrome/common/aegis/pref_names.h              |   1 +
+ .../renderer_host/navigation_request.cc       |  55 ++++++++
+ .../renderer_host/navigation_request.h        |   3 +
+ ...duce_accept_language_controller_delegate.h |   3 +
+ .../browser/reduce_accept_language_utils.cc   |   5 +
+ .../common/navigation/navigation_params.cc    |   7 +-
+ .../renderer_content_settings.mojom           |   4 +
+ .../blink/renderer/core/frame/navigator.cc    |  13 +-
+ 15 files changed, 458 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_prefs.cc b/chrome/browser/aegis/aegis_prefs.cc
+index d355fa8b1eec9e6f2faf87e885b76140e081863b..d3e29b65a13d77423e8e09236f289e4afe8bf22e 100644
+--- a/chrome/browser/aegis/aegis_prefs.cc
++++ b/chrome/browser/aegis/aegis_prefs.cc
+@@ -72,6 +72,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterStringPref("aegis.reading_library", std::string());
+   registry->RegisterBooleanPref("aegis.research_minim_enabled", false);
+   registry->RegisterBooleanPref("aegis.research_phishlang_enabled", false);
++  registry->RegisterDictionaryPref(prefs::kSiteContentLanguages);
+   registry->RegisterStringPref(prefs::kPausedSites, std::string());
+   registry->RegisterBooleanPref(prefs::kAwarenessIntroShown, false);
+   registry->RegisterBooleanPref(prefs::kTorrentDisclosureAcknowledged, false);
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index d45d7b6c493a988ed672b6b856a397f4fb80ce33..392483bcabdf7f2c4efb3fbe0489174865124aca 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -1071,6 +1071,125 @@ PagePrivacySummary AegisService::GetPageSummary(
+   return summary;
+ }
+ 
++namespace {
++
++bool IsSupportedSiteLanguage(std::string_view language) {
++  return std::ranges::find(AegisService::kSiteLanguages, language,
++                           &AegisService::SiteLanguage::tag) !=
++         std::end(AegisService::kSiteLanguages);
++}
++
++// GURL 已将国际化域名和大小写规范为 ASCII。绝对域名的尾点不构成另一个主机。
++std::string ContentLanguageHost(const GURL& url) {
++  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
++    return {};
++  }
++  return std::string(base::TrimString(url.host(), ".", base::TRIM_TRAILING));
++}
++
++std::string ContentLanguageHostKey(const std::string& host,
++                                   const std::string& site) {
++#if BUILDFLAG(IS_MAC)
++  // 旧版用注册域键保存供子域继承的语言。盾牌新选的语言只属于当前主机。
++  // 主机名不含斜杠，因此两条规则可以共存，旧资料无需迁移。
++  if (!host.empty() && host == site) {
++    return "host/" + host;
++  }
++#endif
++  return host;
++}
++
++}  // namespace
++
++std::optional<std::string> AegisService::ReadContentLanguageRule(
++    const std::string& key) const {
++  if (key.empty() || !profile_ || !prefs_) {
++    return std::nullopt;
++  }
++  const auto& rules = profile_->IsOffTheRecord()
++                          ? private_site_languages_
++                          : prefs_->GetDict(prefs::kSiteContentLanguages);
++  const auto* value = rules.FindString(key);
++  if (value && (value->empty() || IsSupportedSiteLanguage(*value))) {
++    return *value;
++  }
++  return std::nullopt;
++}
++
++std::string AegisService::SiteContentLanguage(const GURL& url) const {
++  const std::string host = ContentLanguageHost(url);
++  const std::string site = SiteKeyForHost(host);
++  const std::string key = ContentLanguageHostKey(host, site);
++  if (auto exact = ReadContentLanguageRule(key)) {
++    return *exact;
++  }
++  return key == site ? std::string() : ReadContentLanguageRule(site).value_or("");
++}
++
++bool AegisService::CanInheritSiteContentLanguage(const GURL& url) {
++  const std::string host = ContentLanguageHost(url);
++  const std::string site = SiteKeyForHost(host);
++  return !site.empty() && site != host;
++}
++
++std::optional<std::string> AegisService::HostContentLanguage(
++    const GURL& url) const {
++  const std::string host = ContentLanguageHost(url);
++  const std::string site = SiteKeyForHost(host);
++  auto value = ReadContentLanguageRule(ContentLanguageHostKey(host, site));
++  if (!value && !host.empty() && host == site) {
++    return ReadContentLanguageRule(site).value_or("");
++  }
++  return value;
++}
++
++bool AegisService::SetHostContentLanguage(
++    const GURL& url,
++    std::optional<std::string> language) {
++  const std::string host = ContentLanguageHost(url);
++  const std::string site = SiteKeyForHost(host);
++  if (site.empty()) {
++    return false;
++  }
++  const std::string key = ContentLanguageHostKey(host, site);
++  // 若有独立的旧主域规则，需保存空值才能让当前主机单独跟随浏览器。
++  if (host == site && language && language->empty() &&
++      (key == site || ReadContentLanguageRule(site).value_or("").empty())) {
++    language.reset();
++  }
++  return WriteContentLanguageRule(key, language);
++}
++
++bool AegisService::SetSiteContentLanguage(const GURL& url,
++                                          const std::string& language) {
++  return WriteContentLanguageRule(SiteKeyForHost(ContentLanguageHost(url)),
++                                  language.empty() ? std::nullopt
++                                                   : std::make_optional(language));
++}
++
++bool AegisService::WriteContentLanguageRule(
++    const std::string& key,
++    const std::optional<std::string>& language) {
++  if (!profile_ || !prefs_ || key.empty() ||
++      (language && !language->empty() && !IsSupportedSiteLanguage(*language))) {
++    return false;
++  }
++  const auto update = [&](base::DictValue& rules) {
++    if (language) {
++      rules.Set(key, *language);
++    } else {
++      rules.Remove(key);
++    }
++  };
++  if (profile_->IsOffTheRecord()) {
++    update(private_site_languages_);
++  } else {
++    ScopedDictPrefUpdate rules(prefs_, prefs::kSiteContentLanguages);
++    update(rules.Get());
++  }
++  return true;
++}
++
+ bool AegisService::IsSitePaused(const std::string& host) const {
+   return prefs_ && aegis::IsSitePaused(prefs_->GetString(prefs::kPausedSites),
+                                        host, NowUnixSeconds());
+diff --git a/chrome/browser/aegis/aegis_service.h b/chrome/browser/aegis/aegis_service.h
+index 42cb34d86d079d71e4e11ec0af526e13c325f23c..fb0ee8124b2a803708ae4de84ead38e42dde2036 100644
+--- a/chrome/browser/aegis/aegis_service.h
++++ b/chrome/browser/aegis/aegis_service.h
+@@ -10,6 +10,7 @@
+ #include <memory>
+ #include <optional>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ #include "base/functional/callback.h"
+@@ -175,6 +176,22 @@ class AegisService : public KeyedService,
+   void RemoveObserver(AegisServiceObserver* observer);
+ 
+   PagePrivacySummary GetPageSummary(content::WebContents* web_contents) const;
++  struct SiteLanguage {
++    std::string_view tag;
++    std::u16string_view name;
++  };
++  // 站点面板与顶层文档请求共用这组有效语言。
++  static constexpr SiteLanguage kSiteLanguages[] = {
++      {"zh-CN", u"简体中文"}, {"zh-TW", u"繁體中文"}, {"en", u"English"},
++      {"ja", u"日本語"},      {"ko", u"한국어"},      {"de", u"Deutsch"},
++      {"fr", u"Français"},    {"es", u"Español"}};
++  std::string SiteContentLanguage(const GURL& url) const;
++  bool SetSiteContentLanguage(const GURL& url, const std::string& language);
++  // 子域可继承主域规则，显式空值表示跟随浏览器。Mac 盾牌的手选仅作用于当前主机。
++  static bool CanInheritSiteContentLanguage(const GURL& url);
++  std::optional<std::string> HostContentLanguage(const GURL& url) const;
++  bool SetHostContentLanguage(const GURL& url,
++                              std::optional<std::string> language);
+   bool IsSitePaused(const std::string& host) const;
+   void SetSitePaused(const std::string& host,
+                      bool paused,
+@@ -349,6 +366,10 @@ class AegisService : public KeyedService,
+   const std::string torrent_owner_id_;
+   raw_ptr<PrefService> prefs_ = nullptr;
+   raw_ptr<Profile> profile_ = nullptr;
++  std::optional<std::string> ReadContentLanguageRule(const std::string& key) const;
++  bool WriteContentLanguageRule(const std::string& key,
++                                const std::optional<std::string>& language);
++  base::DictValue private_site_languages_;
+   PrivacyEventStore privacy_events_;
+   std::unique_ptr<FilterListUpdater> filter_list_updater_;
+   std::unique_ptr<ThreatFeedUpdater> threat_feed_updater_;
+diff --git a/chrome/browser/aegis/aegis_service_unittest.cc b/chrome/browser/aegis/aegis_service_unittest.cc
+index ea9064e8e7090a434d4fb17926d96d0bc8e24c27..fdbefc15a9dd019df37ea19d5dd88665881be749 100644
+--- a/chrome/browser/aegis/aegis_service_unittest.cc
++++ b/chrome/browser/aegis/aegis_service_unittest.cc
+@@ -9,6 +9,7 @@
+ #include "base/run_loop.h"
+ #include "base/test/test_future.h"
+ #include "base/values.h"
++#include "build/build_config.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/common/aegis/cdp_target_filter.h"
+ #include "chrome/common/aegis/pref_names.h"
+@@ -86,6 +87,116 @@ class AegisServiceModelSettingsTest : public ChromeRenderViewHostTestHarness {
+   network::TestURLLoaderFactory test_url_loader_factory_;
+ };
+ 
++TEST_F(AegisServiceModelSettingsTest,
++       SiteContentLanguageFollowsSiteAndPrivateProfile) {
++  const GURL shop("https://shop.example.com/cart");
++  const GURL docs("https://docs.example.com/");
++  const GURL other("https://other.test/");
++  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
++  ASSERT_TRUE(service()->SetSiteContentLanguage(shop, "ja"));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(docs));
++  EXPECT_TRUE(service()->SiteContentLanguage(other).empty());
++  EXPECT_FALSE(service()->SetSiteContentLanguage(shop, "en\r\nX-Bad: true"));
++  EXPECT_FALSE(
++      service()->SetSiteContentLanguage(GURL("chrome://settings"), "ja"));
++
++  Profile* otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
++  auto* private_service = AegisServiceFactory::GetForProfile(otr);
++  ASSERT_TRUE(private_service);
++  EXPECT_TRUE(private_service->SiteContentLanguage(shop).empty());
++  ASSERT_TRUE(private_service->SetSiteContentLanguage(shop, "de"));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
++  EXPECT_EQ("de", private_service->SiteContentLanguage(shop));
++  profile()->DestroyOffTheRecordProfile(otr);
++  otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
++  EXPECT_TRUE(AegisServiceFactory::GetForProfile(otr)
++                  ->SiteContentLanguage(shop)
++                  .empty());
++  EXPECT_TRUE(service()->SetSiteContentLanguage(docs, ""));
++  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
++}
++
++TEST_F(AegisServiceModelSettingsTest, HostLanguageOverridesExistingSiteDefault) {
++  const GURL site("https://example.com");
++  const GURL shop("https://shop.example.com");
++  const GURL news("https://news.example.com");
++  const GURL nested("https://img.shop.example.com");
++  EXPECT_FALSE(AegisService::CanInheritSiteContentLanguage(site));
++  EXPECT_TRUE(AegisService::CanInheritSiteContentLanguage(shop));
++  EXPECT_EQ("", service()->HostContentLanguage(site));
++  EXPECT_EQ(std::nullopt, service()->HostContentLanguage(shop));
++  ASSERT_TRUE(service()->SetSiteContentLanguage(news, "ja"));
++  ASSERT_TRUE(service()->SetHostContentLanguage(
++      GURL("https://SHOP.EXAMPLE.COM.:9443/cart"), "de"));
++  EXPECT_EQ("de", service()->HostContentLanguage(shop));
++  EXPECT_EQ("de", service()->SiteContentLanguage(shop));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(news));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(nested));
++  ASSERT_TRUE(service()->SetHostContentLanguage(shop, ""));
++  EXPECT_EQ("", service()->HostContentLanguage(shop));
++  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
++  ASSERT_TRUE(service()->SetHostContentLanguage(shop, std::nullopt));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
++  ASSERT_TRUE(service()->SetHostContentLanguage(site, "fr"));
++#if BUILDFLAG(IS_MAC)
++  EXPECT_EQ("fr", service()->HostContentLanguage(site));
++  EXPECT_EQ("fr", service()->SiteContentLanguage(site));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
++  ASSERT_TRUE(service()->SetHostContentLanguage(site, ""));
++  EXPECT_TRUE(service()->SiteContentLanguage(site).empty());
++  EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
++#else
++  EXPECT_EQ("fr", service()->SiteContentLanguage(shop));
++  ASSERT_TRUE(service()->SetHostContentLanguage(site, ""));
++  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
++  EXPECT_TRUE(profile()->GetPrefs()->GetDict(prefs::kSiteContentLanguages).empty());
++#endif
++}
++
++#if BUILDFLAG(IS_MAC)
++TEST_F(AegisServiceModelSettingsTest, NewHostLanguageDoesNotSetParentDefault) {
++  const GURL site("https://example.com/");
++  const GURL shop("https://shop.example.com/");
++  ASSERT_TRUE(service()->SetHostContentLanguage(site, "fr"));
++  EXPECT_EQ("fr", service()->SiteContentLanguage(site));
++  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
++  EXPECT_EQ(std::nullopt, service()->HostContentLanguage(shop));
++  ASSERT_TRUE(service()->SetHostContentLanguage(site, ""));
++  EXPECT_TRUE(service()->SiteContentLanguage(site).empty());
++  EXPECT_TRUE(profile()->GetPrefs()->GetDict(prefs::kSiteContentLanguages).empty());
++}
++#endif
++
++TEST_F(AegisServiceModelSettingsTest, HostLanguageChecksPrivateSitesAndInvalidData) {
++  const GURL host("https://docs.first.github.io");
++  const GURL other("https://docs.second.github.io");
++  EXPECT_TRUE(AegisService::CanInheritSiteContentLanguage(host));
++  EXPECT_FALSE(AegisService::CanInheritSiteContentLanguage(GURL("http://localhost")));
++  EXPECT_FALSE(AegisService::CanInheritSiteContentLanguage(GURL("https://[::1]")));
++  base::DictValue old;
++  old.Set("first.github.io", "ja");
++  old.Set("docs.first.github.io", 123);
++  profile()->GetPrefs()->SetDict(prefs::kSiteContentLanguages, std::move(old));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(host));
++  EXPECT_TRUE(service()->SiteContentLanguage(other).empty());
++  EXPECT_EQ(std::nullopt, service()->HostContentLanguage(host));
++  EXPECT_FALSE(service()->SetHostContentLanguage(GURL("chrome://settings"), "de"));
++  EXPECT_FALSE(service()->SetHostContentLanguage(GURL(), "de"));
++  EXPECT_FALSE(service()->SetHostContentLanguage(host, "en\r\nX-Test: bad"));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(host));
++  Profile* otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
++  auto* private_service = AegisServiceFactory::GetForProfile(otr);
++  ASSERT_TRUE(private_service);
++  EXPECT_TRUE(private_service->SiteContentLanguage(host).empty());
++  ASSERT_TRUE(private_service->SetHostContentLanguage(host, "fr"));
++  EXPECT_EQ("fr", private_service->SiteContentLanguage(host));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(host));
++  profile()->DestroyOffTheRecordProfile(otr);
++  otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
++  EXPECT_EQ(std::nullopt,
++            AegisServiceFactory::GetForProfile(otr)->HostContentLanguage(host));
++}
++
+ class CountingAegisServiceObserver : public AegisServiceObserver {
+  public:
+   void OnAegisStateChanged() override { ++change_count_; }
+diff --git a/chrome/browser/reduce_accept_language/BUILD.gn b/chrome/browser/reduce_accept_language/BUILD.gn
+index fe9467c10f423d0a0e5eb879a378efb7bbddbc8a..691a05d0adf9150a5bc5d285739848ae7bd06c18 100644
+--- a/chrome/browser/reduce_accept_language/BUILD.gn
++++ b/chrome/browser/reduce_accept_language/BUILD.gn
+@@ -30,6 +30,9 @@ source_set("impl") {
+     "//components/reduce_accept_language/browser",
+     "//content/public/browser",
+   ]
++  if (is_mac) {
++    deps += [ "//chrome/browser/aegis" ]
++  }
+ }
+ 
+ source_set("unit_tests") {
+diff --git a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+index 75fa9570bca1587637c89c881d84621eb4d3e361..b636c771abee3b45d12e30277e267981fd5b2ba2 100644
+--- a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
++++ b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+@@ -4,12 +4,44 @@
+ 
+ #include "chrome/browser/reduce_accept_language/reduce_accept_language_factory.h"
+ 
++#include "build/build_config.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/reduce_accept_language/browser/reduce_accept_language_service.h"
+ #include "content/public/browser/browser_context.h"
+ 
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/aegis/aegis_service.h"
++#include "chrome/browser/aegis/aegis_service_factory.h"
++
++namespace {
++
++// 按网页选择的语言独立于 Chromium 自动协商产生的短期缓存。
++class ChromeSiteLanguageService final
++    : public reduce_accept_language::ReduceAcceptLanguageService {
++ public:
++  ChromeSiteLanguageService(Profile* profile,
++                            HostContentSettingsMap* settings_map)
++      : ReduceAcceptLanguageService(
++            settings_map,
++            profile->GetPrefs(),
++            profile->IsPrimaryOTRProfileWithRegularParent()),
++        profile_(profile) {}
++
++  std::string GetSiteContentLanguage(const url::Origin& origin) override {
++    auto* service = aegis::AegisServiceFactory::GetForProfile(profile_);
++    return service ? service->SiteContentLanguage(origin.GetURL())
++                   : std::string();
++  }
++
++ private:
++  raw_ptr<Profile> profile_;
++};
++
++}  // namespace
++#endif  // BUILDFLAG(IS_MAC)
++
+ // static
+ reduce_accept_language::ReduceAcceptLanguageService*
+ ReduceAcceptLanguageFactory::GetForProfile(Profile* profile) {
+@@ -44,8 +76,13 @@ std::unique_ptr<KeyedService>
+ ReduceAcceptLanguageFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
+   Profile* profile = Profile::FromBrowserContext(context);
++#if BUILDFLAG(IS_MAC)
++  return std::make_unique<ChromeSiteLanguageService>(
++      profile, HostContentSettingsMapFactory::GetForProfile(context));
++#else
+   PrefService* prefs = profile->GetPrefs();
+   return std::make_unique<reduce_accept_language::ReduceAcceptLanguageService>(
+       HostContentSettingsMapFactory::GetForProfile(context), prefs,
+       profile->IsPrimaryOTRProfileWithRegularParent());
++#endif
+ }
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 38260890220d1341bc2e9e63cd74ba46fde56fcd..25b3ea303a3ea721e78352ad77d376440ff7e1e4 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -27,7 +27,10 @@
+ #include "url/origin.h"
+ #include "chrome/browser/browser_process.h"
+ #if BUILDFLAG(IS_MAC)
++#include "base/containers/span.h"
+ #include "chrome/browser/aegis/access/access_build_channel.h"  // nogncheck
++#include "ui/base/models/simple_combobox_model.h"
++#include "ui/views/controls/combobox/combobox.h"
+ #endif
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "chrome/browser/aegis/access/access_account_refresh.h"
+@@ -433,6 +436,70 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (GetWidget()) GetWidget()->Close();
+     chrome::Reload(browser_, WindowOpenDisposition::kCurrentTab);
+   }
++#if BUILDFLAG(IS_MAC)
++  void AddSiteLanguageControl(views::View* parent) {
++    auto* service = ServiceForWebContents(browser_, source_.get());
++    if (!service || !address_.SchemeIsHTTPOrHTTPS()) {
++      return;
++    }
++    const auto title =
++        Copy(u"网站内容语言", u"Website content language", u"網站內容語言");
++    AddLabel(parent, title + u" · " + base::UTF8ToUTF16(address_.host()));
++    std::vector<ui::SimpleComboboxModel::Item> items;
++    if (aegis::AegisService::CanInheritSiteContentLanguage(address_)) {
++      items.emplace_back(Copy(u"继承主域设置", u"Use parent site setting",
++                              u"繼承主網域設定"));
++    }
++    const size_t browser_default_index = items.size();
++    items.emplace_back(Copy(u"跟随浏览器", u"Browser default", u"跟隨瀏覽器"));
++    const auto saved = service->HostContentLanguage(address_);
++    size_t selected = saved.has_value() ? browser_default_index : 0;
++    for (const auto& language : aegis::AegisService::kSiteLanguages) {
++      if (saved && language.tag == *saved) {
++        selected = items.size();
++      }
++      items.emplace_back(std::u16string(language.name));
++    }
++    auto* select = parent->AddChildView(std::make_unique<views::Combobox>(
++        std::make_unique<ui::SimpleComboboxModel>(std::move(items))));
++    select->GetViewAccessibility().SetName(title);
++    select->SetSelectedIndex(selected);
++    select->SetCallback(base::BindRepeating(&AegisPageBubble::SaveSiteLanguage,
++                                            base::Unretained(this), select,
++                                            browser_default_index));
++    AddLabel(parent,
++             Copy(u"刷新后，页面请求和页面的 Navigator 将使用所选语言。"
++                  u"后台脚本和默认格式语言不变。",
++                  u"Reload to use this language for the document request and "
++                  u"its Navigator. Workers and default formatting keep their "
++                  u"usual language.",
++                  u"重新載入後，頁面請求和頁面的 Navigator 會使用所選語言。"
++                  u"背景指令碼與預設格式語言不變。"));
++  }
++
++  void SaveSiteLanguage(views::Combobox* select, size_t browser_default_index) {
++    if (!Valid() || !select->GetSelectedIndex()) {
++      return;
++    }
++    const size_t index = *select->GetSelectedIndex();
++    const auto languages = base::span(aegis::AegisService::kSiteLanguages);
++    auto* service = ServiceForWebContents(browser_, source_.get());
++    if (!service || index > browser_default_index + languages.size()) {
++      return;
++    }
++    std::optional<std::string> value;
++    if (index == browser_default_index) {
++      value.emplace();
++    } else if (index > browser_default_index) {
++      value.emplace(languages[index - browser_default_index - 1].tag);
++    }
++    if (service->SetHostContentLanguage(address_, std::move(value))) {
++      site_language_reload_pending_ = true;
++      RefreshSoon();
++    }
++  }
++#endif  // BUILDFLAG(IS_MAC)
++
+   void Pause() {
+     if (!Valid()) return;
+     if (auto* service = ServiceForWebContents(browser_, source_.get())) {
+@@ -946,6 +1013,16 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                          base::NumberToString16(summary_.total) + Copy(u" 项处理", u" actions", u" 項處理"));
+     if (summary_.miner_alerts > 0)
+       AddLabel(panel_, Copy(u"发现挖矿风险（仅观察）", u"Mining risk detected (observe-only)", u"發現挖礦風險（僅觀察）"));
++#if BUILDFLAG(IS_MAC)
++    AddSiteLanguageControl(panel_);
++    if (site_language_reload_pending_) {
++      Button(panel_, Copy(u"重新加载本站", u"Reload this site", u"重新載入本站"),
++             base::BindRepeating(&AegisPageBubble::Reload, base::Unretained(this)));
++      AddLabel(panel_, Copy(u"重新加载后，尚未提交的输入可能丢失。",
++                            u"Unsent input may be lost when reloading.",
++                            u"重新載入後，尚未送出的輸入可能遺失。"));
++    }
++#endif
+     Button(panel_, Copy(u"保护明细", u"Protection details", u"保護明細"),
+            base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this), "privacy"));
+     if (expanded_.contains("privacy")) {
+@@ -1062,6 +1139,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   int revision_ = -1;
+   uint64_t access_revision_ = 0;
+   std::optional<aegis::access::AccessSiteProxyBubbleSnapshot> access_snapshot_;
++#if BUILDFLAG(IS_MAC)
++  bool site_language_reload_pending_ = false;
++#endif
+   std::set<std::string> expanded_;
+   std::u16string notice_;
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+diff --git a/chrome/common/aegis/pref_names.h b/chrome/common/aegis/pref_names.h
+index 019cef9cb2e18360392591636744fa2870b4d979..b262977d10733f49dae9b49ec7b1cd33e4a9673a 100644
+--- a/chrome/common/aegis/pref_names.h
++++ b/chrome/common/aegis/pref_names.h
+@@ -57,6 +57,7 @@ inline constexpr char kAgentEnabled[] = "aegis.agent_enabled";
+ inline constexpr char kAgentTaskRetentionDays[] =
+     "aegis.agent_task_retention_days";
+ inline constexpr char kAgentWorkspaces[] = "aegis.agent_workspaces";
++inline constexpr char kSiteContentLanguages[] = "aegis.site_content_languages";
+ inline constexpr char kPausedSites[] = "aegis.paused_sites";
+ inline constexpr char kAwarenessIntroShown[] = "aegis.awareness_intro_shown";
+ inline constexpr char kTorrentDisclosureAcknowledged[] =
+diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
+index afff0f6f29cbcc724b1fc5911126170505d1aec1..115a2ab1362a4b78c1fe230fc20a760b86bbb15f 100644
+--- a/content/browser/renderer_host/navigation_request.cc
++++ b/content/browser/renderer_host/navigation_request.cc
+@@ -344,6 +344,25 @@ void UpdateLoadFlagsWithCacheFlags(int* load_flags,
+   }
+ }
+ 
++bool UsesSiteContentLanguage(const FrameTreeNode& frame_tree_node) {
++#if BUILDFLAG(IS_MAC)
++  // 普通子文档按自己的请求域名选择语言，不从外层页面继承。
++  return !frame_tree_node.IsInFencedFrameTree();
++#else
++  return false;
++#endif
++}
++
++std::string SelectedSiteContentLanguage(BrowserContext* browser_context,
++                                        const GURL& url) {
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return {};
++  }
++  auto* delegate = browser_context->GetReduceAcceptLanguageControllerDelegate();
++  return delegate ? delegate->GetSiteContentLanguage(url::Origin::Create(url))
++                  : std::string();
++}
++
+ // This should match blink::ResourceRequest::needsHTTPOrigin.
+ bool NeedsHTTPOrigin(const std::string& method) {
+   // Blink version of this function checks if the Origin header might have
+@@ -2154,6 +2173,18 @@ NavigationRequest::NavigationRequest(
+     }
+ 
+     headers.AddHeadersFromString(begin_params_->headers);
++    if (UsesSiteContentLanguage(*frame_tree_node_) &&
++        !devtools_accept_language_override_) {
++      const std::string selected =
++          SelectedSiteContentLanguage(browser_context, common_params_->url);
++#if BUILDFLAG(IS_MAC)
++      commit_params_->content_settings->site_content_language = selected;
++#endif
++      if (!selected.empty()) {
++        headers.SetHeader(net::HttpRequestHeaders::kAcceptLanguage, selected);
++        has_site_content_language_ = true;
++      }
++    }
+     AddAdditionalRequestHeaders(
+         &headers, common_params_->url, common_params_->navigation_type,
+         ui::PageTransitionFromInt(common_params_->transition),
+@@ -4184,6 +4215,11 @@ bool NavigationRequest::ExistingDocumentWasDiscarded() const {
+ 
+ void NavigationRequest::SetContentSettings(
+     blink::mojom::RendererContentSettingsPtr content_settings) {
++#if BUILDFLAG(IS_MAC)
++  // 提交前另行填入权限规则，保留本次请求已经使用的内容语言。
++  content_settings->site_content_language =
++      commit_params_->content_settings->site_content_language;
++#endif
+   commit_params_->content_settings = std::move(content_settings);
+ }
+ 
+@@ -6843,6 +6879,25 @@ void NavigationRequest::OnRedirectChecksComplete(
+     headers_update_params.modified_headers.MergeFrom(accept_language_headers);
+   }
+ 
++  if (UsesSiteContentLanguage(*frame_tree_node_) &&
++      !devtools_accept_language_override_) {
++    const std::string selected =
++        SelectedSiteContentLanguage(browser_context, common_params_->url);
++#if BUILDFLAG(IS_MAC)
++    commit_params_->content_settings->site_content_language = selected;
++#endif
++    if (!selected.empty()) {
++      headers_update_params.SetHeader(net::HttpRequestHeaders::kAcceptLanguage,
++                                      selected);
++    } else if (has_site_content_language_ &&
++               !headers_update_params.modified_headers.HasHeader(
++                   net::HttpRequestHeaders::kAcceptLanguage)) {
++      headers_update_params.RemoveHeader(
++          net::HttpRequestHeaders::kAcceptLanguage);
++    }
++    has_site_content_language_ = !selected.empty();
++  }
++
+   loader_->FollowRedirect(std::move(headers_update_params));
+ }
+ 
+diff --git a/content/browser/renderer_host/navigation_request.h b/content/browser/renderer_host/navigation_request.h
+index 30f56a1bacbaa91167de38b54f57a14bc944b748..812e403c8572d0429cefae7a09f0641778a0cd42 100644
+--- a/content/browser/renderer_host/navigation_request.h
++++ b/content/browser/renderer_host/navigation_request.h
+@@ -3008,6 +3008,9 @@ class CONTENT_EXPORT NavigationRequest
+   // header.
+   bool devtools_accept_language_override_ = false;
+ 
++  // 在跨站跳转时移除上一跳的站点语言，并允许网络栈补上默认值。
++  bool has_site_content_language_ = false;
++
+   // The request headers before devtools overrides were applied, used to revert
+   // them on redirects to URLs the overriding session may not attach to.
+   std::string headers_before_devtools_overrides_;
+diff --git a/content/public/browser/reduce_accept_language_controller_delegate.h b/content/public/browser/reduce_accept_language_controller_delegate.h
+index 2c1195fcc328a1422fc531a4804ad412e9874a1e..711fced58494d94f3c8b266e9d9abbf5c542bb9d 100644
+--- a/content/public/browser/reduce_accept_language_controller_delegate.h
++++ b/content/public/browser/reduce_accept_language_controller_delegate.h
+@@ -17,6 +17,9 @@ class CONTENT_EXPORT ReduceAcceptLanguageControllerDelegate {
+  public:
+   virtual ~ReduceAcceptLanguageControllerDelegate() = default;
+ 
++  // 用户为顶层网页明确选择的内容语言；空值保留默认协商行为。
++  virtual std::string GetSiteContentLanguage(const url::Origin& origin);
++
+   // Get which language was persisted for the given origin, if any.
+   virtual std::optional<std::string> GetReducedLanguage(
+       const url::Origin& origin) = 0;
+diff --git a/content/public/browser/reduce_accept_language_utils.cc b/content/public/browser/reduce_accept_language_utils.cc
+index 8f2a39d69199b0c4ec1a24af1db1eca23b71f773..06768880662e1d197fc41909c362530a8f0adbad 100644
+--- a/content/public/browser/reduce_accept_language_utils.cc
++++ b/content/public/browser/reduce_accept_language_utils.cc
+@@ -42,6 +42,11 @@ bool ReduceAcceptLanguageFeatureEnabled() {
+ 
+ }  // namespace
+ 
++std::string ReduceAcceptLanguageControllerDelegate::GetSiteContentLanguage(
++    const url::Origin& origin) {
++  return {};
++}
++
+ ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult() =
+     default;
+ ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult(
+diff --git a/third_party/blink/common/navigation/navigation_params.cc b/third_party/blink/common/navigation/navigation_params.cc
+index ee5525154194b9612542141408fe594fd8abd7b5..0af55e2102e88b94487e245f71813b130ce70b5d 100644
+--- a/third_party/blink/common/navigation/navigation_params.cc
++++ b/third_party/blink/common/navigation/navigation_params.cc
+@@ -41,9 +41,10 @@ mojom::RendererContentSettingsPtr CreateDefaultRendererContentSettings() {
+   //   always want to allow regardless of the user's content settings.
+   //   (3) When content settings are not supported on a given platform (e.g.
+   //   allow_image is not supported on Android), then these defaults are used.
+-  return mojom::RendererContentSettings::New(
+-      /*allow_script=*/true, /*allow_image=*/true, /*allow_popup=*/false,
+-      /*allow_mixed_content=*/false, /*allow_controlled_frame=*/false);
++  auto settings = mojom::RendererContentSettings::New();
++  settings->allow_script = true;
++  settings->allow_image = true;
++  return settings;
+ }
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/public/mojom/navigation/renderer_content_settings.mojom b/third_party/blink/public/mojom/navigation/renderer_content_settings.mojom
+index 5a40e83edd0360d7b5d53b6afb485885db299aee..ed2cb310a370d078779687ad3fbe4292d85ffcf4 100644
+--- a/third_party/blink/public/mojom/navigation/renderer_content_settings.mojom
++++ b/third_party/blink/public/mojom/navigation/renderer_content_settings.mojom
+@@ -12,4 +12,8 @@ struct RendererContentSettings {
+   bool allow_popup;
+   bool allow_mixed_content;
+   bool allow_controlled_frame;
++
++  // 用户为本次文档导航选定的内容语言。空值沿用浏览器语言列表。
++  [EnableIf=is_mac]
++  string site_content_language;
+ };
+diff --git a/third_party/blink/renderer/core/frame/navigator.cc b/third_party/blink/renderer/core/frame/navigator.cc
+index 72964f48db103e3588dd5d118c5252af121f737d..589af3ed31ecc42ec5f898306cbbe6d6fe5fa282 100644
+--- a/third_party/blink/renderer/core/frame/navigator.cc
++++ b/third_party/blink/renderer/core/frame/navigator.cc
+@@ -23,6 +23,7 @@
+ 
+ #include "third_party/blink/renderer/core/frame/navigator.h"
+ 
++#include "build/build_config.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/execution_context/navigator_base.h"
+@@ -88,10 +89,18 @@ bool Navigator::webdriver() const {
+ }
+ 
+ String Navigator::GetAcceptLanguages() {
+-  if (!DomWindow())
++  LocalFrame* frame = DomWindow() ? DomWindow()->GetFrame() : nullptr;
++  if (!frame)
+     return DefaultLanguage();
+ 
+-  return DomWindow()->GetFrame()->GetPage()->GetSettings().GetAcceptLanguages();
++#if BUILDFLAG(IS_MAC)
++  if (frame->Loader().GetDocumentLoader()) {
++    const auto& settings = frame->GetContentSettings();
++    if (settings && !settings->site_content_language.empty())
++      return String::FromUtf8(settings->site_content_language);
++  }
++#endif
++  return frame->GetPage()->GetSettings().GetAcceptLanguages();
+ }
+ 
+ void Navigator::Trace(Visitor* visitor) const {
