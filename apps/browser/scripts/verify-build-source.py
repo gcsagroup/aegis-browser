@@ -2,9 +2,23 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 
-from ci.candidate import BROWSER, git, verify_tree
+from ci.candidate import BROWSER, contract, git, read_candidate_pin, verify_tree
+
+
+def android_package_inputs(browser=BROWSER):
+    """打包名称和身份记录共同使用 Android 的实际补丁序列与独立 pin。"""
+    pin, patches = read_candidate_pin('android', browser, require_override=True)
+    if (not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}', pin['version'])
+            or not re.fullmatch(r'[0-9a-f]{40}', pin['commit'])):
+        raise ValueError('Android 的 Chromium 版本或提交无效')
+    header = contract.android_version_header(browser, patches)
+    version, _, label, code = contract.android_install_version(browser, header)
+    return {'chromiumVersion': pin['version'], 'chromiumBase': pin['commit'],
+            'patchDirectory': patches.relative_to(browser.resolve()).as_posix(),
+            'productVersion': version, 'versionName': label, 'versionCode': code}
 
 
 def verify_source(source, browser=BROWSER, platform='desktop'):
@@ -14,11 +28,8 @@ def verify_source(source, browser=BROWSER, platform='desktop'):
         if Path(git(repository, 'rev-parse', '--show-toplevel')).resolve() != repository:
             raise ValueError('构建依赖缺少独立 Git 来源，不能借用父仓库身份：' + str(repository))
     if platform == 'android':
-        pin = json.loads((browser / 'ci-pins/android.json').read_text())
+        pin, patches = read_candidate_pin('android', browser, require_override=True)
         base = pin['commit']
-        patches = (browser / pin['patchDirectory']).resolve(strict=True)
-        if not patches.is_relative_to(browser):
-            raise ValueError('Android 补丁目录必须位于 apps/browser 内')
     elif platform == 'desktop':
         base = (browser / 'CHROMIUM_COMMIT').read_text().strip()
         patches = browser / 'patches'
@@ -52,11 +63,26 @@ def verify_source(source, browser=BROWSER, platform='desktop'):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', type=Path, required=True)
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument('--source', type=Path)
+    action.add_argument('--android-package-inputs', choices=['json', 'versions'],
+                        help='读取独立 Android 打包输入。versions 依次输出内核与产品版本')
+    action.add_argument('--desktop-identity-inputs', action='store_true', help='读取桌面共享内核版本及补丁目录')
     parser.add_argument('--platform', choices=['desktop', 'android'], default='desktop')
     args = parser.parse_args()
     try:
-        print(json.dumps(verify_source(args.source, platform=args.platform), ensure_ascii=False, indent=2))
+        if args.android_package_inputs:
+            inputs = android_package_inputs()
+            if args.android_package_inputs == 'versions':
+                print(inputs['chromiumVersion'], inputs['productVersion'])
+            else:
+                print(json.dumps(inputs, ensure_ascii=False))
+        elif args.desktop_identity_inputs:
+            print(json.dumps({'chromiumBase': (BROWSER / 'CHROMIUM_COMMIT').read_text().strip(),
+                              'chromiumVersion': (BROWSER / 'CHROMIUM_VERSION').read_text().strip(),
+                              'patchDirectory': 'patches'}))
+        else:
+            print(json.dumps(verify_source(args.source, platform=args.platform), ensure_ascii=False, indent=2))
     except Exception as error:
         print('构建前源码核对未通过：' + str(error), file=sys.stderr)
         sys.exit(1)

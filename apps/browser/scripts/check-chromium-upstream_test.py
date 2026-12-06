@@ -101,6 +101,47 @@ class UpstreamTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             upstream.announcements({"feed": {"entry": []}})
 
+    def test_pending_disclosure_survives_missing_feed_then_resolves_from_linked_desktop_post(self):
+        desktop_url = "https://chromereleases.googleblog.com/2026/12/stable-channel-update-for-desktop.html"
+        android_url = "https://chromereleases.googleblog.com/2026/12/chrome-for-android-update.html"
+        desktop = entry("Stable Channel Update for Desktop",
+                        "Chrome 158.0.8127.107/.108. Security changes will be updated shortly.")
+        desktop["link"][0]["href"] = desktop_url
+        android = entry("Chrome for Android Update", f'Chrome 158.0.8127.107. Android releases contain the same '
+                        f'security fixes as their corresponding <a href="{desktop_url}">Desktop releases</a> '
+                        '(Windows and Mac 158.0.8127.108) unless otherwise noted.')
+        android["link"][0]["href"] = android_url
+
+        def observe(out, entries):
+            posts = upstream.announcements({"feed": {"entry": entries}}) if entries else []
+            report = {"errors": [], "local": {}, "unresolvedExploited": [], "securityUpdates": [],
+                      "candidates": {p: {"version": "158.0.8127.107" if p == "Android" else "158.0.8127.108"}
+                                     for p in upstream.PLATFORMS}}
+            upstream.reconcile_security_state(report, out, posts)
+            upstream.atomic_json(out / "latest.json", report)
+            return report
+
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            first = observe(out, [android, desktop])
+            for candidate in first["candidates"].values():
+                self.assertEqual(candidate["advisory"]["disclosure"], "pending")
+                self.assertIsNone(candidate["advisory"]["reportedExploited"])
+            self.assertEqual(first["candidates"]["Android"]["advisory"]["url"], android_url)
+            self.assertEqual(observe(out, [])["pendingSecurityDisclosures"], first["pendingSecurityDisclosures"])
+            desktop["content"]["$t"] = ("Chrome 158.0.8127.107/.108. Security Fixes. "
+                                        "An exploit for CVE-2026-12345 exists in the wild.")
+            updated = observe(out, [android, desktop])
+            self.assertEqual(updated["pendingSecurityDisclosures"], [])
+            for candidate in updated["candidates"].values():
+                self.assertEqual(candidate["advisory"]["disclosure"], "published")
+                self.assertEqual(candidate["advisory"]["reportedCves"], ["CVE-2026-12345"])
+                self.assertEqual(candidate["advisory"]["reportedExploited"], ["CVE-2026-12345"])
+            android["content"]["$t"] = android["content"]["$t"].replace(desktop_url, desktop_url.replace("/12/", "/11/"))
+            unlinked = observe(out, [android, desktop])["candidates"]["Android"]["advisory"]
+            self.assertEqual(unlinked["disclosure"], "unspecified")
+            self.assertIsNone(unlinked["reportedCves"])
+
     def test_lock_is_nonblocking_and_exclusive(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'lock'
@@ -227,6 +268,28 @@ class UpstreamTests(unittest.TestCase):
                 report = upstream.check(Path(directory), Path(directory))
                 self.assertEqual(report["status"], "checked")
             self.assertEqual(len(calls), 4)  # 每轮桌面一次、Android 一次，不跨轮复用。
+
+    def test_unchanged_candidate_keeps_each_referenced_source_including_tag(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+                upstream, "local_identity", return_value={"pinnedVersion": "151.0.7922.77", "artifacts": []}):
+            out = Path(directory)
+            with patch.object(upstream, "fetch_json", side_effect=self.fixture_fetch):
+                first = upstream.check(out, out)
+
+            def changed_history(url):
+                data = self.fixture_fetch(url)
+                if "versionhistory" in url:
+                    data["versions"].append({"version": "151.0.7922.77"})
+                return data
+
+            with patch.object(upstream, "fetch_json", side_effect=changed_history):
+                second = upstream.check(out, out)
+            self.assertFalse(second["notification"]["changed"])
+            self.assertNotEqual(first["sources"]["MacHistory"]["sha256"], second["sources"]["MacHistory"]["sha256"])
+            for report in (first, second):
+                for source in report["sources"].values():
+                    path = out / "sources" / (source["sha256"] + ".json")
+                    self.assertEqual(upstream.digest(upstream.json.loads(path.read_bytes())), source["sha256"])
 
 
     def test_cached_tag_still_checks_each_platform_commit(self):

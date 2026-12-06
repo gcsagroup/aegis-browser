@@ -11,6 +11,9 @@
 #include "build/build_config.h"
 #include "chrome/browser/aegis/access/access_proxying_url_loader_factory.h"
 #include "chrome/browser/aegis/access/access_request_dispatch_state.h"
+#if BUILDFLAG(IS_MAC)
+#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
+#endif
 #include "content/public/browser/browser_thread.h"
 #include "net/base/net_errors.h"
 #include "services/network/public/cpp/resource_request.h"
@@ -102,6 +105,12 @@ void AccessProxyingURLTrackedRequest::Start(
         &AccessProxyingURLTrackedRequest::OnTargetLoaderDisconnected,
         weak_factory_.GetWeakPtr()));
   }
+#if BUILDFLAG(IS_MAC)
+  if (private_route_) {
+    const auto group = factory_->SelectedLocalCoreGroup(request.url);
+    if (group && group->starts_with("fixed-https:")) fixed_proxy_group_ = *group;
+  }
+#endif
   dispatched_registration_id_ = factory_->StartTargetRequest(
       target_loader_.BindNewPipeAndPassReceiver(), request_id, options, request,
       std::move(proxy_client), traffic_annotation, ownership_record_, std::move(control));
@@ -257,6 +266,13 @@ void AccessProxyingURLTrackedRequest::OnComplete(
     const network::URLLoaderCompletionStatus& status) {
   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
 #if BUILDFLAG(IS_MAC)
+  if (!fixed_proxy_group_.empty() && !dispatched_registration_id_.empty()) {
+    if (auto* controller = AccessSiteProxyBubbleController::Get(factory_->profile_)) {
+      const auto alive = GetWeakPtr();
+      controller->ObserveFixedHttpsProxyResult(fixed_proxy_group_, status.error_code);
+      if (!alive) return;
+    }
+  }
   if (private_route_ && status.error_code == net::ERR_PROXY_AUTH_UNSUPPORTED &&
       !dispatched_registration_id_.empty()) {
     auto alive = GetWeakPtr();

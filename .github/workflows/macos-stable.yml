@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: 发布或只核对自托管编译机
+        description: 发布、仅封存签名验收产物，或检查编译机
         type: choice
-        options: [release, runner-check]
+        options: [release, stage, runner-check]
         default: release
 
 permissions:
@@ -21,7 +21,11 @@ concurrency:
 
 jobs:
   plan:
-    if: github.repository == 'gcsagroup/aegis-browser' && github.ref == 'refs/heads/main' && github.ref_protected && (vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'runner-check'))
+    if: >-
+      github.repository == 'gcsagroup/aegis-browser' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      (vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.operation == 'runner-check' ||
+      (inputs.operation == 'stage' && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'stage-only'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -66,7 +70,11 @@ jobs:
             exit 0
           fi
           version="$(python3 -B scripts/release/macos-stable-package.py version)"
-          python3 -B scripts/release/macos-stable-publish.py plan --version "$version"
+          if [[ "$OPERATION" == stage ]]; then
+            python3 -B scripts/release/macos-stable-publish.py plan-stage --version "$version"
+          else
+            python3 -B scripts/release/macos-stable-publish.py plan --version "$version"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   build:
@@ -206,6 +214,7 @@ jobs:
           path: |
             ${{ runner.temp }}/macos-stable/*.dmg
             ${{ runner.temp }}/macos-stable/appcast.xml
+            ${{ runner.temp }}/macos-stable/sparkle-seal.json
           compression-level: 0
           if-no-files-found: error
           retention-days: 30
@@ -253,7 +262,10 @@ jobs:
 
   publish:
     needs: [plan, acceptance]
-    if: always() && !cancelled() && needs.plan.result == 'success' && (needs.acceptance.result == 'success' || needs.plan.outputs.mode == 'recover' || needs.plan.outputs.mode == 'reuse')
+    if: >-
+      always() && !cancelled() && inputs.operation != 'stage' && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true' &&
+      needs.plan.result == 'success' && (needs.acceptance.result == 'success' ||
+      needs.plan.outputs.mode == 'recover' || needs.plan.outputs.mode == 'reuse')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

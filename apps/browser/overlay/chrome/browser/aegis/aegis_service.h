@@ -143,6 +143,10 @@ class AegisService : public KeyedService,
   bool IsTrackerBlockingEnabled() const;
   bool IsPhishInterstitialEnabled() const;
   bool IsFingerprintGuardEnabled() const;
+#if BUILDFLAG(IS_MAC)
+  bool IsFingerprintGuardDisabledForHost(const GURL& url) const;
+  bool SetFingerprintGuardDisabledForHost(const GURL& url, bool disabled);
+#endif
   bool IsMinerGuardEnabled() const;
   bool IsFilterListAutoUpdateEnabled() const;
   bool IsLinkSanitizeEnabled() const;

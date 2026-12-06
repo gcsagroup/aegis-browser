@@ -5,6 +5,9 @@
 #include "mojo/core/embedder/embedder.h"
 #include "mojo/public/cpp/test_support/test_utils.h"
 #include "mojo/public/cpp/test_support/fake_message_dispatch_context.h"
+#include "net/reporting/reporting_report.h"
+#include "net/reporting/reporting_service.h"
+#include "net/url_request/url_request_context.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
 #include "net/test/embedded_test_server/http_response.h"
 #include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
@@ -46,7 +49,7 @@ mojom::AegisAccessSnapshotPtr WireSnapshot() {
   endpoint->proxy_group_id = "group";
   endpoint->registration_id = "registration";
   endpoint->selection_generation = 1;
-  endpoint->numeric_loopback_host = "127.0.0.1";
+  endpoint->canonical_host = "127.0.0.1";
   endpoint->port = 12345;
   endpoint->credentials = net::AuthCredentials(u"local-user", u"local-secret");
   s->endpoints.push_back(std::move(endpoint));
@@ -184,6 +187,125 @@ class AccessNetworkContextStateTest : public testing::Test {
   mojo::Remote<mojom::URLLoader> loader_;
   std::unique_ptr<TestURLLoaderClient> client_;
 };
+TEST_F(AccessNetworkContextStateTest, WebSocketGrantBindsDocumentNodeAndRevocation) {
+  auto snapshot = Snapshot();
+  snapshot->sequence = 2;
+  snapshot->common_generations->policy_generation = 2;
+  auto& endpoint = *snapshot->endpoints.front();
+  endpoint.transport = mojom::AegisAccessProxyTransport::kHttps;
+  endpoint.proxy_group_id = net::FixedHttpsProxyGroup("127.0.0.1", endpoint.port).value();
+  endpoint.registration_id = "fixed-registration";
+  endpoint.listener_binding.reset();
+  auto& rule = *snapshot->rules.front();
+  rule.rule_id = "strict-site:secure.page.test:https";
+  rule.destination_host = "secure.page.test";
+  rule.top_level_site = "https://page.test";
+  rule.scope = mojom::AegisAccessRuleScope::kSite;
+  rule.schemes = {mojom::AegisAccessScheme::kWss};
+  rule.proxy_group_id = endpoint.proxy_group_id;
+  auto other_rule = rule.Clone();
+  other_rule->rule_id = "strict-site:other.page.test:https";
+  other_rule->destination_host = "other.page.test";
+  snapshot->rules.push_back(std::move(other_rule));
+  ASSERT_TRUE(owner_->Install(*snapshot));
+
+  const GURL target("wss://chat.test/ws");
+  const auto page = url::Origin::Create(GURL("https://secure.page.test"));
+  const auto isolation = net::IsolationInfo::CreateForInternalRequest(page);
+  auto grant = mojom::AegisAccessWebSocketGrant::New();
+  grant->binding = mojom::AegisAccessFactoryBinding::New();
+  grant->binding->owner = snapshot->owner.Clone();
+  grant->binding->incarnation = snapshot->incarnation;
+  grant->binding->attribution = mojom::AegisAccessAttribution::kDocument;
+  grant->binding->document_token = "trusted-document";
+  grant->binding->top_frame_site = net::SchemefulSite(page).GetURL();
+  grant->request = mojom::AegisAccessRequestEnvelope::New();
+  grant->request->target = target;
+  grant->request->method = "GET";
+  grant->request->request_token = "socket1";
+  grant->request->incarnation = snapshot->incarnation;
+  grant->request->required_proxy_source = page.GetURL();
+  grant->request->registration_id = endpoint.registration_id;
+  grant->request->generations = mojom::AegisAccessGenerations::New(2,1,1,1,1);
+  auto first = owner_->CreateWebSocketRoute(*grant, target, isolation);
+  ASSERT_TRUE(first);
+  grant->request->request_token = "socket2";
+  auto second = owner_->CreateWebSocketRoute(*grant, target, isolation);
+  ASSERT_TRUE(second);
+  EXPECT_FALSE(owner_->CreateWebSocketRoute(*grant, GURL("wss://different.test/"), isolation));
+  EXPECT_FALSE(owner_->CreateWebSocketRoute(*grant, target, net::IsolationInfo::CreateForInternalRequest(
+      url::Origin::Create(GURL("https://another.test")))));
+  grant->request->registration_id = "other-node";
+  EXPECT_FALSE(owner_->CreateWebSocketRoute(*grant, target, isolation));
+  grant->request->registration_id = endpoint.registration_id;
+  ASSERT_TRUE(first->BeginSend(target, "GET", false).route);
+  int revoked = 0;
+  auto one = first->ObserveRegistrationRevocation(base::BindRepeating(
+      [](int* count) { ++*count; }, &revoked));
+  auto two = second->ObserveRegistrationRevocation(base::BindRepeating(
+      [](int* count) { ++*count; }, &revoked));
+  const auto other_page = url::Origin::Create(GURL("https://other.page.test"));
+  auto other_grant = grant.Clone();
+  other_grant->request->request_token = "other-socket";
+  other_grant->request->required_proxy_source = other_page.GetURL();
+  auto other = owner_->CreateWebSocketRoute(*other_grant, target,
+      net::IsolationInfo::CreateForInternalRequest(other_page));
+  ASSERT_TRUE(other);
+  ASSERT_TRUE(other->BeginSend(target, "GET", false).route);
+  int other_revoked = 0;
+  auto other_subscription = other->ObserveRegistrationRevocation(base::BindRepeating(
+      [](int* count) { ++*count; }, &other_revoked));
+
+  // 两个站点共用一个节点。撤销第一个站点时，它的旧连接立即停发。
+  snapshot->rules.erase(snapshot->rules.begin());
+  ++snapshot->sequence;
+  ++snapshot->common_generations->policy_generation;
+  ASSERT_TRUE(owner_->Install(*snapshot));
+  EXPECT_FALSE(first->IsCurrentRouteLive());
+  EXPECT_FALSE(second->IsCurrentRouteLive());
+  EXPECT_TRUE(other->IsCurrentRouteLive());
+  int late_revoked = 0;
+  auto late_subscription = first->ObserveRegistrationRevocation(base::BindRepeating(
+      [](int* count) { ++*count; }, &late_revoked));
+  environment_.RunUntilIdle();
+  EXPECT_EQ(revoked, 2);
+  EXPECT_EQ(late_revoked, 1);
+  EXPECT_EQ(other_revoked, 0);
+
+  ASSERT_TRUE(owner_->EnterRestoring(key_, snapshot->incarnation));
+  environment_.RunUntilIdle();
+  EXPECT_EQ(revoked, 2);
+  EXPECT_EQ(other_revoked, 1);
+  EXPECT_FALSE(second->BeginSend(target, "GET", false).route);
+  EXPECT_FALSE(owner_->CreateWebSocketRoute(*grant, target, isolation));
+}
+
+#if BUILDFLAG(ENABLE_REPORTING)
+TEST_F(AccessNetworkContextStateTest, DisablesOnlyReportsFromProtectedDocument) {
+  const auto strict_source = base::UnguessableToken::Create();
+  const auto ordinary_source = base::UnguessableToken::Create();
+  const GURL embedded("https://third-party.test/frame");
+  const auto origin = url::Origin::Create(embedded);
+  const auto isolation = net::IsolationInfo::CreateForInternalRequest(origin);
+  const auto& nak = isolation.network_anonymization_key();
+  const base::flat_map<std::string, std::string> endpoints{
+      {"default", "https://reports.test/collector"}};
+  auto* reporting = context_->url_request_context()->reporting_service();
+  ASSERT_TRUE(reporting);
+  context_->DisableWebReportingForSource(strict_source);
+  context_->SetDocumentReportingEndpoints(strict_source, origin, isolation, endpoints);
+  EXPECT_TRUE(reporting->GetV1ReportingEndpointsByOrigin().empty());
+  context_->SetDocumentReportingEndpoints(ordinary_source, origin, isolation, endpoints);
+  EXPECT_FALSE(reporting->GetV1ReportingEndpointsByOrigin().empty());
+  context_->QueueReport("strict", "default", embedded, strict_source, nak, base::DictValue());
+  context_->QueueReport("ordinary", "default", embedded, ordinary_source, nak, base::DictValue());
+  const auto reports = reporting->GetReports();
+  ASSERT_EQ(reports.size(), 1u);
+  EXPECT_EQ(reports.front()->type, "ordinary");
+  context_->SendReportsAndRemoveSource(strict_source);
+}
+#endif
+
 TEST_F(AccessNetworkContextStateTest, PreflightAndActualUseSameRegisteredProxy) {
   Start();
   client_->RunUntilComplete();

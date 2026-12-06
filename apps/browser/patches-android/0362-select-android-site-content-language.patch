@@ -1,0 +1,723 @@
+From ceb88cc980cf4b63c3a648704c734a71e50739cf Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <build@localhost>
+Date: Sun, 6 Dec 2026 14:32:19 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E5=BD=93=E5=89=8D=E7=BD=91=E7=AB=99?=
+ =?UTF-8?q?=E5=86=85=E5=AE=B9=E8=AF=AD=E8=A8=80=E4=BD=BF=E7=94=A8=E5=8E=9F?=
+ =?UTF-8?q?=E7=94=9F=20HTTP=20=E5=8D=8F=E5=95=86?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ChromeSiteSettingsDelegate.java           | 26 ++++++++++
+ .../browser/page_info/PageInfoViewTest.java   | 37 +++++++++++---
+ chrome/browser/aegis/aegis_prefs.cc           |  1 +
+ chrome/browser/aegis/aegis_service.cc         | 48 +++++++++++++++++++
+ chrome/browser/aegis/aegis_service.h          | 10 +++-
+ .../browser/aegis/aegis_service_unittest.cc   | 33 +++++++++++++
+ .../chrome_site_settings_delegate.cc          | 37 ++++++++++++++
+ .../browser/reduce_accept_language/BUILD.gn   |  1 +
+ .../reduce_accept_language_factory.cc         | 35 ++++++++++++--
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ chrome/common/aegis/pref_names.h              |  1 +
+ .../browser_ui/site_settings/android/BUILD.gn |  3 ++
+ .../aegis_site_content_language.xml           |  5 ++
+ .../aegis_site_content_language.xml           |  5 ++
+ .../values/aegis_site_content_language.xml    |  5 ++
+ .../res/xml/single_website_preferences.xml    |  4 ++
+ .../site_settings/SingleWebsiteSettings.java  | 47 ++++++++++++++++++
+ .../site_settings/SiteSettingsDelegate.java   | 13 +++++
+ .../PageInfoPermissionsController.java        |  8 +++-
+ .../renderer_host/navigation_request.cc       | 35 ++++++++++++++
+ .../renderer_host/navigation_request.h        |  3 ++
+ ...duce_accept_language_controller_delegate.h |  3 ++
+ .../browser/reduce_accept_language_utils.cc   |  5 ++
+ 23 files changed, 353 insertions(+), 16 deletions(-)
+ create mode 100644 components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
+ create mode 100644 components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
+ create mode 100644 components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
+index 0fdcdea91ebf257c366647ac33e706678a62273c..f5f10120310e2c560c92fa6e08553525bf51ee92 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
+@@ -378,8 +378,34 @@ public class ChromeSiteSettingsDelegate implements SiteSettingsDelegate {
+                 .setBoolean(Pref.UNUSED_SITE_PERMISSIONS_REVOCATION_ENABLED, isEnabled);
+     }
+ 
++    @Override
++    public @Nullable String getSiteContentLanguage(String url) {
++        return ChromeSiteSettingsDelegateJni.get().getSiteContentLanguage(mProfile, url);
++    }
++
++    @Override
++    public List<String> getSiteContentLanguageTags() {
++        return ChromeSiteSettingsDelegateJni.get().getSiteContentLanguageTags();
++    }
++
++    @Override
++    public boolean setSiteContentLanguage(String url, String tag) {
++        return ChromeSiteSettingsDelegateJni.get().setSiteContentLanguage(mProfile, url, tag);
++    }
++
+     @NativeMethods
+     public interface Natives {
++        @Nullable String getSiteContentLanguage(
++                Profile profile, @JniType("std::string") String url);
++
++        @JniType("std::vector<std::string>")
++        List<String> getSiteContentLanguageTags();
++
++        boolean setSiteContentLanguage(
++                Profile profile,
++                @JniType("std::string") String url,
++                @JniType("std::string") String tag);
++
+         @JniType("std::vector<std::string>")
+         List<String> getOriginsWithFileSystemAccessGrants(Profile profile);
+ 
+diff --git a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
+index 428efadc7949fb3dcfc4e4de4ab52e6699ffdfae..73de3d613e688e39f14f525e121e2b0183cd6b19 100644
+--- a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
++++ b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
+@@ -1073,15 +1073,38 @@ public class PageInfoViewTest {
+         mRenderTestRule.render(getPageInfoView(), "PageInfo_HistorySubpage");
+     }
+ 
+-    /**
+-     * Tests that the permissions page of the PageInfo UI is gone when there are no permissions set.
+-     */
++    // 尚未授权的网站也能从正常入口选择内容语言，并在服务端读回。
+     @Test
+     @MediumTest
+-    public void testNoPermissionsSubpage() throws IOException {
+-        loadUrlAndOpenPageInfo(mTestServerRule.getServer().getURL(sSimpleHtml));
+-        onView(withId(R.id.page_info_permissions_row))
+-                .check(matches(withEffectiveVisibility(GONE)));
++    public void testSiteContentLanguageFromPageInfo() {
++        mTestServerRule.setServerUsesHttps(false);
++        var server = mTestServerRule.getServer();
++        String host = "a.languages.test";
++        String sibling = "b.languages.test";
++        String beforePath = sSimpleHtml + "?language-baseline";
++        String selectedPath = sSimpleHtml + "?language-selected";
++        String afterPath = sSimpleHtml + "?language-redirect";
++        mActivityTestRule.loadUrl(server.getURLWithHostName(sibling, beforePath));
++        String before = server.getRequestHeadersForUrl(beforePath).get("Accept-Language");
++        assertNotNull(before);
++
++        loadUrlAndOpenPageInfo(server.getURLWithHostName(host, sSimpleHtml));
++        onViewWaiting(allOf(withId(R.id.page_info_permissions_row), isDisplayed()))
++                .perform(click());
++        onViewWaiting(allOf(withText(R.string.aegis_site_content_language), isDisplayed()))
++                .perform(click());
++        String chosen = before.equals("de") ? "ja" : "de";
++        var locale = java.util.Locale.forLanguageTag(chosen);
++        onView(withText(locale.getDisplayName(locale))).inRoot(isDialog()).perform(click());
++        ThreadUtils.runOnUiThreadBlocking(
++                () -> PageInfoController.getLastPageInfoController().dismiss());
++
++        mActivityTestRule.loadUrl(server.getURLWithHostName(host, selectedPath));
++        assertEquals(chosen, server.getRequestHeadersForUrl(selectedPath).get("Accept-Language"));
++        String redirect = "/server-redirect-302?" + server.getURLWithHostName(sibling, afterPath);
++        mActivityTestRule.loadUrl(server.getURLWithHostName(host, redirect));
++        assertEquals(chosen, server.getRequestHeadersForUrl(redirect).get("Accept-Language"));
++        assertEquals(before, server.getRequestHeadersForUrl(afterPath).get("Accept-Language"));
+     }
+ 
+     /** Tests clearing cookies on the cookies page of the PageInfo UI. */
+diff --git a/chrome/browser/aegis/aegis_prefs.cc b/chrome/browser/aegis/aegis_prefs.cc
+index 86abc0b846da4533784b40f6225f420121bd4180..a2e24ab43f0e396c92655613274246a245c754b6 100644
+--- a/chrome/browser/aegis/aegis_prefs.cc
++++ b/chrome/browser/aegis/aegis_prefs.cc
+@@ -61,6 +61,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterStringPref("aegis.reading_library", std::string());
+   registry->RegisterBooleanPref("aegis.research_minim_enabled", false);
+   registry->RegisterBooleanPref("aegis.research_phishlang_enabled", false);
++  registry->RegisterDictionaryPref(prefs::kSiteContentLanguages);
+   registry->RegisterStringPref(prefs::kPausedSites, std::string());
+   registry->RegisterBooleanPref(prefs::kAwarenessIntroShown, false);
+   registry->RegisterBooleanPref(prefs::kTorrentDisclosureAcknowledged, false);
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index 09ad60ba98d59a515d2fe27023428546139aa33f..930a49399fe210cb823d9f5466b7ac8d60454ab2 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -1065,6 +1065,54 @@ PagePrivacySummary AegisService::GetPageSummary(
+   return summary;
+ }
+ 
++namespace {
++
++bool IsSupportedSiteLanguage(std::string_view language) {
++  return std::ranges::contains(AegisService::kSiteLanguages, language);
++}
++
++}  // namespace
++
++std::string AegisService::SiteContentLanguage(const GURL& url) const {
++  if (!profile_ || !prefs_ || !url.SchemeIsHTTPOrHTTPS()) {
++    return {};
++  }
++  const auto& rules = profile_->IsOffTheRecord()
++                          ? private_site_languages_
++                          : prefs_->GetDict(prefs::kSiteContentLanguages);
++  if (rules.empty()) {
++    return {};
++  }
++  const auto* value = rules.FindString(url.host());
++  return value && IsSupportedSiteLanguage(*value) ? *value : std::string();
++}
++
++bool AegisService::SetSiteContentLanguage(const GURL& url,
++                                          const std::string& language) {
++  if (!profile_ || !prefs_ || !url.SchemeIsHTTPOrHTTPS() ||
++      (!language.empty() && !IsSupportedSiteLanguage(language))) {
++    return false;
++  }
++  const std::string site(url.host());
++  if (site.empty()) {
++    return false;
++  }
++  const auto update = [&](base::DictValue& rules) {
++    if (language.empty()) {
++      rules.Remove(site);
++    } else {
++      rules.Set(site, language);
++    }
++  };
++  if (profile_->IsOffTheRecord()) {
++    update(private_site_languages_);
++  } else {
++    ScopedDictPrefUpdate rules(prefs_, prefs::kSiteContentLanguages);
++    update(rules.Get());
++  }
++  return true;
++}
++
+ bool AegisService::IsSitePaused(const std::string& host) const {
+   return prefs_ && aegis::IsSitePaused(prefs_->GetString(prefs::kPausedSites),
+                                        host, NowUnixSeconds());
+diff --git a/chrome/browser/aegis/aegis_service.h b/chrome/browser/aegis/aegis_service.h
+index 6645050cc06dc05c6e071f4726d8f33304ea7277..3ba4f36e62af4ec3f7b525670aa7487cef65f202 100644
+--- a/chrome/browser/aegis/aegis_service.h
++++ b/chrome/browser/aegis/aegis_service.h
+@@ -10,6 +10,7 @@
+ #include <memory>
+ #include <optional>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ #include "base/functional/callback.h"
+@@ -21,9 +22,10 @@
+ #include "base/scoped_observation.h"
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
++#include "base/values.h"
++#include "chrome/browser/aegis/agent/agent_model_router.h"
+ #include "chrome/browser/aegis/privacy_event_store.h"
+ #include "chrome/browser/aegis/summary_policy.h"
+-#include "chrome/browser/aegis/agent/agent_model_router.h"
+ #include "chrome/browser/profiles/profile_observer.h"
+ #include "chrome/common/aegis/miner_guard_model.h"
+ #include "chrome/common/aegis/phish_score.h"
+@@ -162,6 +164,11 @@ class AegisService : public KeyedService,
+   void RemoveObserver(AegisServiceObserver* observer);
+ 
+   PagePrivacySummary GetPageSummary(content::WebContents* web_contents) const;
++  // 空串表示跟随浏览器；其他值必须来自这份网络层与界面共用的列表。
++  static constexpr std::string_view kSiteLanguages[] = {
++      "zh-CN", "zh-TW", "en", "ja", "ko", "de", "fr", "es"};
++  std::string SiteContentLanguage(const GURL& url) const;
++  bool SetSiteContentLanguage(const GURL& url, const std::string& language);
+   bool IsSitePaused(const std::string& host) const;
+   void SetSitePaused(const std::string& host,
+                      bool paused,
+@@ -311,6 +318,7 @@ class AegisService : public KeyedService,
+   const std::string torrent_owner_id_;
+   raw_ptr<PrefService> prefs_ = nullptr;
+   raw_ptr<Profile> profile_ = nullptr;
++  base::DictValue private_site_languages_;
+   PrivacyEventStore privacy_events_;
+   std::unique_ptr<FilterListUpdater> filter_list_updater_;
+   std::unique_ptr<ThreatFeedUpdater> threat_feed_updater_;
+diff --git a/chrome/browser/aegis/aegis_service_unittest.cc b/chrome/browser/aegis/aegis_service_unittest.cc
+index ea9064e8e7090a434d4fb17926d96d0bc8e24c27..372c8774a3d9686d5d8ea3aa4e071bdca86e44ef 100644
+--- a/chrome/browser/aegis/aegis_service_unittest.cc
++++ b/chrome/browser/aegis/aegis_service_unittest.cc
+@@ -86,6 +86,39 @@ class AegisServiceModelSettingsTest : public ChromeRenderViewHostTestHarness {
+   network::TestURLLoaderFactory test_url_loader_factory_;
+ };
+ 
++TEST_F(AegisServiceModelSettingsTest,
++       SiteContentLanguageIsolatesExactHostAndPrivateProfile) {
++  const GURL shop("https://shop.example.com/cart");
++  const GURL docs("https://docs.example.com/");
++  const GURL other("https://other.test/");
++  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
++  ASSERT_TRUE(service()->SetSiteContentLanguage(shop, "ja"));
++  EXPECT_TRUE(service()->SiteContentLanguage(docs).empty());
++  EXPECT_EQ("ja", service()->SiteContentLanguage(
++                      GURL("http://shop.example.com:8080/")));
++  EXPECT_TRUE(service()->SiteContentLanguage(other).empty());
++  EXPECT_FALSE(service()->SetSiteContentLanguage(shop, "en\r\nX-Bad: true"));
++  EXPECT_FALSE(
++      service()->SetSiteContentLanguage(GURL("chrome://settings"), "ja"));
++
++  Profile* otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
++  auto* private_service = AegisServiceFactory::GetForProfile(otr);
++  ASSERT_TRUE(private_service);
++  EXPECT_TRUE(private_service->SiteContentLanguage(shop).empty());
++  ASSERT_TRUE(private_service->SetSiteContentLanguage(shop, "de"));
++  EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
++  EXPECT_EQ("de", private_service->SiteContentLanguage(shop));
++  profile()->DestroyOffTheRecordProfile(otr);
++  otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
++  EXPECT_TRUE(AegisServiceFactory::GetForProfile(otr)
++                  ->SiteContentLanguage(shop)
++                  .empty());
++  ASSERT_TRUE(service()->SetSiteContentLanguage(docs, "fr"));
++  EXPECT_TRUE(service()->SetSiteContentLanguage(shop, ""));
++  EXPECT_EQ("fr", service()->SiteContentLanguage(docs));
++  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
++}
++
+ class CountingAegisServiceObserver : public AegisServiceObserver {
+  public:
+   void OnAegisStateChanged() override { ++change_count_; }
+diff --git a/chrome/browser/android/site_settings/chrome_site_settings_delegate.cc b/chrome/browser/android/site_settings/chrome_site_settings_delegate.cc
+index fff576b8469e8a412402a1369b61e2c2ce50e9c3..3218940ab89a4ad1017fc013a46790fb7ab48b73 100644
+--- a/chrome/browser/android/site_settings/chrome_site_settings_delegate.cc
++++ b/chrome/browser/android/site_settings/chrome_site_settings_delegate.cc
+@@ -9,6 +9,8 @@
+ 
+ #include "base/android/jni_array.h"
+ #include "base/android/jni_string.h"
++#include "chrome/browser/aegis/aegis_service.h"
++#include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/file_system_access/chrome_file_system_access_permission_context.h"
+ #include "chrome/browser/file_system_access/file_system_access_permission_context_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -93,4 +95,39 @@ static void JNI_ChromeSiteSettingsDelegate_RevokeFileSystemAccessGrant(
+   }
+ }
+ 
++static jni_zero::ScopedJavaLocalRef<jstring>
++JNI_ChromeSiteSettingsDelegate_GetSiteContentLanguage(
++    JNIEnv* env,
++    const jni_zero::JavaRef<jobject>& j_profile,
++    const std::string& url) {
++  const GURL site(url);
++  if (!site.SchemeIsHTTPOrHTTPS() || !site.has_host()) {
++    return {};
++  }
++  auto* service = aegis::AegisServiceFactory::GetForProfile(
++      Profile::FromJavaObject(j_profile));
++  return service ? base::android::ConvertUTF8ToJavaString(
++                       env, service->SiteContentLanguage(site))
++                 : jni_zero::ScopedJavaLocalRef<jstring>();
++}
++
++static std::vector<std::string>
++JNI_ChromeSiteSettingsDelegate_GetSiteContentLanguageTags(JNIEnv* env) {
++  std::vector<std::string> tags;
++  for (const auto& language : aegis::AegisService::kSiteLanguages) {
++    tags.emplace_back(language);
++  }
++  return tags;
++}
++
++static bool JNI_ChromeSiteSettingsDelegate_SetSiteContentLanguage(
++    JNIEnv* env,
++    const jni_zero::JavaRef<jobject>& j_profile,
++    const std::string& url,
++    const std::string& tag) {
++  auto* service = aegis::AegisServiceFactory::GetForProfile(
++      Profile::FromJavaObject(j_profile));
++  return service && service->SetSiteContentLanguage(GURL(url), tag);
++}
++
+ DEFINE_JNI(ChromeSiteSettingsDelegate)
+diff --git a/chrome/browser/reduce_accept_language/BUILD.gn b/chrome/browser/reduce_accept_language/BUILD.gn
+index fe9467c10f423d0a0e5eb879a378efb7bbddbc8a..2ae5e8681dfa1abe456f34d4c01dad219c068a40 100644
+--- a/chrome/browser/reduce_accept_language/BUILD.gn
++++ b/chrome/browser/reduce_accept_language/BUILD.gn
+@@ -24,6 +24,7 @@ source_set("impl") {
+   public_deps = [ ":reduce_accept_language" ]
+ 
+   deps = [
++    "//chrome/browser/aegis",
+     "//chrome/browser/content_settings:content_settings_factory",
+     "//chrome/browser/profiles:profile",
+     "//components/prefs",
+diff --git a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+index 75fa9570bca1587637c89c881d84621eb4d3e361..60cec3720ba4836d0194d70d4799d56a2e359961 100644
+--- a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
++++ b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+@@ -4,12 +4,39 @@
+ 
+ #include "chrome/browser/reduce_accept_language/reduce_accept_language_factory.h"
+ 
++#include "chrome/browser/aegis/aegis_service.h"
++#include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+-#include "components/prefs/pref_service.h"
+ #include "components/reduce_accept_language/browser/reduce_accept_language_service.h"
+ #include "content/public/browser/browser_context.h"
+ 
++namespace {
++
++// 按网页选择的语言独立于 Chromium 自动协商产生的短期缓存。
++class ChromeSiteLanguageService final
++    : public reduce_accept_language::ReduceAcceptLanguageService {
++ public:
++  ChromeSiteLanguageService(Profile* profile,
++                            HostContentSettingsMap* settings_map)
++      : ReduceAcceptLanguageService(
++            settings_map,
++            profile->GetPrefs(),
++            profile->IsPrimaryOTRProfileWithRegularParent()),
++        profile_(profile) {}
++
++  std::string GetSiteContentLanguage(const url::Origin& origin) override {
++    auto* service = aegis::AegisServiceFactory::GetForProfile(profile_);
++    return service ? service->SiteContentLanguage(origin.GetURL())
++                   : std::string();
++  }
++
++ private:
++  raw_ptr<Profile> profile_;
++};
++
++}  // namespace
++
+ // static
+ reduce_accept_language::ReduceAcceptLanguageService*
+ ReduceAcceptLanguageFactory::GetForProfile(Profile* profile) {
+@@ -44,8 +71,6 @@ std::unique_ptr<KeyedService>
+ ReduceAcceptLanguageFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
+   Profile* profile = Profile::FromBrowserContext(context);
+-  PrefService* prefs = profile->GetPrefs();
+-  return std::make_unique<reduce_accept_language::ReduceAcceptLanguageService>(
+-      HostContentSettingsMapFactory::GetForProfile(context), prefs,
+-      profile->IsPrimaryOTRProfileWithRegularParent());
++  return std::make_unique<ChromeSiteLanguageService>(
++      profile, HostContentSettingsMapFactory::GetForProfile(context));
+ }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 1f3ff7118abb3d2951cee65bf6bb143a9455b914..593efd3e5845d8b202d76f81b2ac20da0893333a 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "7.5.0.346";
+-inline constexpr char kProductVersionLabel[] = "Ver 7.5 (346)";
++inline constexpr char kProductVersion[] = "7.10.0.361";
++inline constexpr char kProductVersionLabel[] = "Ver 7.10 (361)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/chrome/common/aegis/pref_names.h b/chrome/common/aegis/pref_names.h
+index 019cef9cb2e18360392591636744fa2870b4d979..b262977d10733f49dae9b49ec7b1cd33e4a9673a 100644
+--- a/chrome/common/aegis/pref_names.h
++++ b/chrome/common/aegis/pref_names.h
+@@ -57,6 +57,7 @@ inline constexpr char kAgentEnabled[] = "aegis.agent_enabled";
+ inline constexpr char kAgentTaskRetentionDays[] =
+     "aegis.agent_task_retention_days";
+ inline constexpr char kAgentWorkspaces[] = "aegis.agent_workspaces";
++inline constexpr char kSiteContentLanguages[] = "aegis.site_content_languages";
+ inline constexpr char kPausedSites[] = "aegis.paused_sites";
+ inline constexpr char kAwarenessIntroShown[] = "aegis.awareness_intro_shown";
+ inline constexpr char kTorrentDisclosureAcknowledged[] =
+diff --git a/components/browser_ui/site_settings/android/BUILD.gn b/components/browser_ui/site_settings/android/BUILD.gn
+index d831092dd6aa944fa1a6094cc2f62e094d519876..56527399005f9df0f99c866227f2de8be1f53c41 100644
+--- a/components/browser_ui/site_settings/android/BUILD.gn
++++ b/components/browser_ui/site_settings/android/BUILD.gn
+@@ -263,6 +263,9 @@ android_resources("java_resources") {
+     "java/res/layout/website_features.xml",
+     "java/res/layout/zoom_preferences_view.xml",
+     "java/res/menu/website_preferences_menu.xml",
++    "java/res/values-zh-rCN/aegis_site_content_language.xml",
++    "java/res/values-zh-rTW/aegis_site_content_language.xml",
++    "java/res/values/aegis_site_content_language.xml",
+     "java/res/values/dimens.xml",
+     "java/res/values/ids.xml",
+     "java/res/xml/all_site_preferences.xml",
+diff --git a/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..92b6f4ff3cf7cd860f4058a8af575095d20f8059
+--- /dev/null
++++ b/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="aegis_site_content_language">网站内容语言</string>
++    <string name="aegis_site_content_language_default">跟随浏览器</string>
++</resources>
+diff --git a/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..b37509a9df28c5fac8dbee004f0d588539b96d0a
+--- /dev/null
++++ b/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="aegis_site_content_language">網站內容語言</string>
++    <string name="aegis_site_content_language_default">跟隨瀏覽器</string>
++</resources>
+diff --git a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..5557c964a5d5fc5bb2f9a6ac1b618a4c801d4274
+--- /dev/null
++++ b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+@@ -0,0 +1,5 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="aegis_site_content_language">Site content language</string>
++    <string name="aegis_site_content_language_default">Browser default</string>
++</resources>
+diff --git a/components/browser_ui/site_settings/android/java/res/xml/single_website_preferences.xml b/components/browser_ui/site_settings/android/java/res/xml/single_website_preferences.xml
+index 6efeb0bd18377c85959e562a51648a7164fe81c8..1e29f2ecb1b884e81d39729814013e96884dfbf9 100644
+--- a/components/browser_ui/site_settings/android/java/res/xml/single_website_preferences.xml
++++ b/components/browser_ui/site_settings/android/java/res/xml/single_website_preferences.xml
+@@ -35,6 +35,10 @@ found in the LICENSE file.
+         android:title="@string/website_settings_site_category" />
+     <org.chromium.components.browser_ui.settings.TextMessagePreference
+         android:key="site_title" />
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:key="aegis_site_content_language"
++        android:title="@string/aegis_site_content_language"
++        android:persistent="false" />
+     <org.chromium.components.browser_ui.settings.ChromeBasePreferenceCategory
+         android:key="site_usage"
+         android:title="@string/website_settings_usage_category" />
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+index 6f0fc2b211e85dac59c84fdeedeafded0301d086..d1ff8fe8800799da961d32dd2ea05f48a2a2d56b 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+@@ -60,6 +60,7 @@ import java.util.ArrayList;
+ import java.util.Collection;
+ import java.util.HashMap;
+ import java.util.List;
++import java.util.Locale;
+ import java.util.Map;
+ 
+ /** Shows the permissions and other settings for a particular website. */
+@@ -641,6 +642,7 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+ 
+         SiteSettingsCategory categoryWithWarning = getWarningCategory();
+ 
++        setUpSiteContentLanguage();
+         setupContentSettingsPreferences();
+         setUpEmbeddedContentSettingPreferences();
+         setUpChosenObjectPreferences();
+@@ -670,6 +672,50 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+         }
+     }
+ 
++    @RequiresNonNull({"mSite"})
++    private void setUpSiteContentLanguage() {
++        String site = mSite.getAddress().getOrigin();
++        SiteSettingsDelegate delegate = getSiteSettingsDelegate();
++        String selected = delegate.getSiteContentLanguage(site);
++        Preference row = findPreference("aegis_site_content_language");
++        if (selected == null) {
++            removePreferenceSafely("aegis_site_content_language");
++            return;
++        }
++        List<String> tags = new ArrayList<>(delegate.getSiteContentLanguageTags());
++        tags.add(0, "");
++        String[] labels = new String[tags.size()];
++        labels[0] = getString(R.string.aegis_site_content_language_default);
++        for (int i = 1; i < tags.size(); i++) {
++            Locale locale = Locale.forLanguageTag(tags.get(i));
++            labels[i] = locale.getDisplayName(locale);
++        }
++        int selectedIndex = Math.max(0, tags.indexOf(selected));
++        row.setSummary(labels[selectedIndex]);
++        row.setOnPreferenceClickListener(
++                unused -> {
++                    int current = Math.max(0, tags.indexOf(delegate.getSiteContentLanguage(site)));
++                    mConfirmationDialog =
++                            new AlertDialog.Builder(
++                                            requireContext(),
++                                            R.style.ThemeOverlay_BrowserUI_AlertDialog)
++                                    .setTitle(R.string.aegis_site_content_language)
++                                    .setSingleChoiceItems(
++                                            labels,
++                                            current,
++                                            (dialog, which) -> {
++                                                if (delegate.setSiteContentLanguage(
++                                                        site, tags.get(which))) {
++                                                    row.setSummary(labels[which]);
++                                                }
++                                                dialog.dismiss();
++                                            })
++                                    .setNegativeButton(R.string.cancel, null)
++                                    .show();
++                    return true;
++                });
++    }
++
+     @RequiresNonNull({"mSite"})
+     private void setupContentSettingsPreferences() {
+         Preference permissionsHeaderPref = findPreference(PREF_PERMISSIONS_HEADER);
+@@ -1929,6 +1975,7 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+                 assumeNonNull(mSite).getTotalUsage() == 0 && !hasManagedChooserPermissions();
+ 
+         SiteDataCleaner.resetPermissions(getBrowserContextHandle(), mSite);
++        getSiteSettingsDelegate().setSiteContentLanguage(mSite.getAddress().getOrigin(), "");
+         SiteDataCleaner.clearData(getSiteSettingsDelegate(), mSite, mDataClearedCallback);
+ 
+         RecordHistogram.recordEnumeratedHistogram(
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
+index c97b6e5363ae6cb30a390d9c722006b713c3c88b..2e100527e3ff8dc4d94a9e8240de31a859cc3216 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
+@@ -33,6 +33,19 @@ public interface SiteSettingsDelegate {
+      */
+     BrowserContextHandle getBrowserContextHandle();
+ 
++    /** 空串表示沿用浏览器，null 表示当前网址或宿主不支持本站语言。 */
++    default @Nullable String getSiteContentLanguage(String url) {
++        return null;
++    }
++
++    default List<String> getSiteContentLanguageTags() {
++        return List.of();
++    }
++
++    default boolean setSiteContentLanguage(String url, String tag) {
++        return false;
++    }
++
+     /**
+      * @return the ManagedPreferenceDelegate instance that should be used when rendering
+      *     Preferences.
+diff --git a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoPermissionsController.java b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoPermissionsController.java
+index 4afa9e1a404c8e066c6472d21cd4c961baf07a13..3d84cca011bf98a998bd12ce6d3e04e489c3eca3 100644
+--- a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoPermissionsController.java
++++ b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoPermissionsController.java
+@@ -169,7 +169,13 @@ public class PageInfoPermissionsController extends PageInfoPreferenceSubpageCont
+         rowParams.decreaseIconSize = true;
+         rowParams.clickCallback = this::launchSubpage;
+         rowParams.subtitle = getPermissionSummaryString(permissions, resources);
+-        rowParams.visible = getDelegate().isSiteSettingsAvailable() && rowParams.subtitle != null;
++        rowParams.visible =
++                getDelegate().isSiteSettingsAvailable()
++                        && (rowParams.subtitle != null
++                                || getDelegate()
++                                                .getSiteSettingsDelegate()
++                                                .getSiteContentLanguage(mPageUrl.getSpec())
++                                        != null);
+         if (mHighlightedPermission != ContentSettingsType.DEFAULT) {
+             rowParams.rowTint = mHighlightColor;
+         }
+diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
+index afff0f6f29cbcc724b1fc5911126170505d1aec1..1a62109ebeb815c9e99ff00f38b63ee64a42c2c0 100644
+--- a/content/browser/renderer_host/navigation_request.cc
++++ b/content/browser/renderer_host/navigation_request.cc
+@@ -344,6 +344,16 @@ void UpdateLoadFlagsWithCacheFlags(int* load_flags,
+   }
+ }
+ 
++std::string SelectedSiteContentLanguage(BrowserContext* browser_context,
++                                        const GURL& url) {
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return {};
++  }
++  auto* delegate = browser_context->GetReduceAcceptLanguageControllerDelegate();
++  return delegate ? delegate->GetSiteContentLanguage(url::Origin::Create(url))
++                  : std::string();
++}
++
+ // This should match blink::ResourceRequest::needsHTTPOrigin.
+ bool NeedsHTTPOrigin(const std::string& method) {
+   // Blink version of this function checks if the Origin header might have
+@@ -2154,6 +2164,15 @@ NavigationRequest::NavigationRequest(
+     }
+ 
+     headers.AddHeadersFromString(begin_params_->headers);
++    if (frame_tree_node_->IsOutermostMainFrame() &&
++        !devtools_accept_language_override_) {
++      const std::string selected =
++          SelectedSiteContentLanguage(browser_context, common_params_->url);
++      if (!selected.empty()) {
++        headers.SetHeader(net::HttpRequestHeaders::kAcceptLanguage, selected);
++        has_site_content_language_ = true;
++      }
++    }
+     AddAdditionalRequestHeaders(
+         &headers, common_params_->url, common_params_->navigation_type,
+         ui::PageTransitionFromInt(common_params_->transition),
+@@ -6843,6 +6862,22 @@ void NavigationRequest::OnRedirectChecksComplete(
+     headers_update_params.modified_headers.MergeFrom(accept_language_headers);
+   }
+ 
++  if (frame_tree_node_->IsOutermostMainFrame() &&
++      !devtools_accept_language_override_) {
++    const std::string selected =
++        SelectedSiteContentLanguage(browser_context, common_params_->url);
++    if (!selected.empty()) {
++      headers_update_params.SetHeader(net::HttpRequestHeaders::kAcceptLanguage,
++                                      selected);
++    } else if (has_site_content_language_ &&
++               !headers_update_params.modified_headers.HasHeader(
++                   net::HttpRequestHeaders::kAcceptLanguage)) {
++      headers_update_params.RemoveHeader(
++          net::HttpRequestHeaders::kAcceptLanguage);
++    }
++    has_site_content_language_ = !selected.empty();
++  }
++
+   loader_->FollowRedirect(std::move(headers_update_params));
+ }
+ 
+diff --git a/content/browser/renderer_host/navigation_request.h b/content/browser/renderer_host/navigation_request.h
+index 30f56a1bacbaa91167de38b54f57a14bc944b748..812e403c8572d0429cefae7a09f0641778a0cd42 100644
+--- a/content/browser/renderer_host/navigation_request.h
++++ b/content/browser/renderer_host/navigation_request.h
+@@ -3008,6 +3008,9 @@ class CONTENT_EXPORT NavigationRequest
+   // header.
+   bool devtools_accept_language_override_ = false;
+ 
++  // 在跨站跳转时移除上一跳的站点语言，并允许网络栈补上默认值。
++  bool has_site_content_language_ = false;
++
+   // The request headers before devtools overrides were applied, used to revert
+   // them on redirects to URLs the overriding session may not attach to.
+   std::string headers_before_devtools_overrides_;
+diff --git a/content/public/browser/reduce_accept_language_controller_delegate.h b/content/public/browser/reduce_accept_language_controller_delegate.h
+index 2c1195fcc328a1422fc531a4804ad412e9874a1e..711fced58494d94f3c8b266e9d9abbf5c542bb9d 100644
+--- a/content/public/browser/reduce_accept_language_controller_delegate.h
++++ b/content/public/browser/reduce_accept_language_controller_delegate.h
+@@ -17,6 +17,9 @@ class CONTENT_EXPORT ReduceAcceptLanguageControllerDelegate {
+  public:
+   virtual ~ReduceAcceptLanguageControllerDelegate() = default;
+ 
++  // 用户为顶层网页明确选择的内容语言；空值保留默认协商行为。
++  virtual std::string GetSiteContentLanguage(const url::Origin& origin);
++
+   // Get which language was persisted for the given origin, if any.
+   virtual std::optional<std::string> GetReducedLanguage(
+       const url::Origin& origin) = 0;
+diff --git a/content/public/browser/reduce_accept_language_utils.cc b/content/public/browser/reduce_accept_language_utils.cc
+index 8f2a39d69199b0c4ec1a24af1db1eca23b71f773..06768880662e1d197fc41909c362530a8f0adbad 100644
+--- a/content/public/browser/reduce_accept_language_utils.cc
++++ b/content/public/browser/reduce_accept_language_utils.cc
+@@ -42,6 +42,11 @@ bool ReduceAcceptLanguageFeatureEnabled() {
+ 
+ }  // namespace
+ 
++std::string ReduceAcceptLanguageControllerDelegate::GetSiteContentLanguage(
++    const url::Origin& origin) {
++  return {};
++}
++
+ ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult() =
+     default;
+ ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult(

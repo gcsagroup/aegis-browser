@@ -4,6 +4,7 @@ module network.mojom;
 import "services/network/public/mojom/aegis_access_route_types.mojom";
 import "services/network/public/mojom/http_request_headers.mojom";
 import "services/network/public/mojom/mutable_network_traffic_annotation_tag.mojom";
+import "services/network/public/mojom/network_anonymization_key.mojom";
 import "services/network/public/mojom/url_loader.mojom";
 import "url/mojom/url.mojom";
 
@@ -21,5 +22,8 @@ interface AegisAccessURLLoaderFactory {
       int32 request_id, uint32 options, AegisAccessRoutedRequest request,
       pending_remote<URLLoaderClient> client,
       MutableNetworkTrafficAnnotationTag traffic_annotation);
+  // 仅由浏览器在已绑定父文档的私有工厂上发送。
+  PreconnectNavigation(AegisAccessRequestEnvelope request,
+                       NetworkAnonymizationKey network_anonymization_key);
   Clone(pending_receiver<AegisAccessURLLoaderFactory> receiver);
 };

@@ -2,6 +2,7 @@
 
 import '/strings.m.js';
 import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
+import {isMac} from 'chrome://resources/js/platform.js';
 import './policy_worker.js';
 import {initializeMobileSettings} from './mobile_settings.js';
 import 'chrome://resources/cr_components/aegis_downloads/aegis_download_panel.js';
@@ -671,6 +672,37 @@ function isCurrentModelSnapshot(snapshot: ModelFormSnapshot): boolean {
 function settingsText(zh: string, en: string, tw: string) {
   return localeCode() === 'en' ? en : localeCode() === 'zh-TW' ? tw : zh;
 }
+// macOS 已验证按顶层站点隔离。两档策略沿用原有布尔设置。
+function initializeFingerprintMode() {
+  if (!isMac) return;
+  const selector = document.createElement('select');
+  selector.id = 'fingerprint';
+  selector.setAttribute('aria-labelledby', 'fingerprint-label');
+  selector.setAttribute('aria-describedby', 'fingerprint-hint');
+  selector.add(new Option(settingsText('按站点隔离（推荐）', 'Isolate by site (recommended)', '按網站隔離（建議）'), 'site'));
+  selector.add(new Option(settingsText('关闭', 'Off', '關閉'), 'off'));
+  getRequiredElement('fingerprint-hint').textContent = settingsText(
+      '按站点分别保护画布和音频等部分设备特征。重新加载网页后生效。',
+      'Protects selected device characteristics, including canvas and audio, separately for each site. Reload pages to apply.',
+      '按網站分別保護畫布和音訊等部分裝置特徵。重新載入網頁後生效。');
+  checkbox('fingerprint').replaceWith(selector);
+}
+
+type ToggleControl = HTMLInputElement|HTMLSelectElement;
+
+function toggleValue(el: ToggleControl): boolean {
+  return el instanceof HTMLSelectElement ? el.value === 'site' : el.checked;
+}
+
+function setToggleValue(id: string, enabled: boolean) {
+  const el = getRequiredElement<ToggleControl>(id);
+  if (el instanceof HTMLSelectElement) {
+    el.value = enabled ? 'site' : 'off';
+  } else {
+    el.checked = enabled;
+  }
+}
+
 const pendingToggles = new Map<string, boolean>();
 let latestStatus: AegisStatus|undefined;
 let toolsStartingAt = 0;
@@ -680,7 +712,7 @@ function toggleStatus(id: string): HTMLElement {
   if (!status) {
     status = document.createElement('p'); status.id = id + '-feedback'; status.className = 'setting-feedback';
     status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
-    const label = checkbox(id).closest('label');
+    const label = getRequiredElement(id).closest('label');
     if (!label) throw Error('缺少设置标签：' + id);
     label.after(status);
   }
@@ -701,7 +733,7 @@ function applyStatus(status: AegisStatus) {
   latestStatus = status;
   checkbox('tracker').checked = status.trackerBlocking;
   checkbox('phish').checked = status.phishInterstitial;
-  checkbox('fingerprint').checked = status.fingerprintGuard;
+  setToggleValue('fingerprint', status.fingerprintGuard);
   checkbox('miner-guard').checked = status.minerGuard;
   checkbox('link-sanitize').checked = status.linkSanitize;
   checkbox('cookie-janitor').checked = status.cookieJanitor;
@@ -734,7 +766,7 @@ function applyStatus(status: AegisStatus) {
   }
   fillBrowserAgent(status);
   checkbox('filter-auto').checked = status.filterListAutoUpdate;
-  for (const [id, value] of pendingToggles) checkbox(id).checked = value;
+  for (const [id, value] of pendingToggles) setToggleValue(id, value);
   showDependencies(status);
   getRequiredElement('filter-meta').textContent = formatMeta(status);
   getRequiredElement('filter-details-label').textContent = settingsText('规则详情', 'Rule details', '規則詳情');
@@ -766,15 +798,15 @@ async function setModule(module: ModuleName, enabled: boolean) {
 }
 
 function bindToggle(id: string, module: ModuleName) {
-  const el = checkbox(id);
+  const el = getRequiredElement<ToggleControl>(id);
   el.addEventListener('change', () => {
-    const requested = el.checked;
+    const requested = toggleValue(el);
     el.disabled = true; pendingToggles.set(id, requested);
     toggleStatus(id).textContent = settingsText('保存中…', 'Saving…', '儲存中…');
     void setModule(module, requested).then(() => {
       toggleStatus(id).textContent = settingsText('已保存。', 'Saved.', '已儲存。') + (['fingerprint', 'cookie-janitor'].includes(id) ? settingsText('对重新加载的网页生效。', 'Applies when a page is reloaded.', '對重新載入的網頁生效。') : '');
     }).catch(() => {
-      el.checked = !requested;
+      setToggleValue(id, !requested);
       toggleStatus(id).textContent = settingsText('保存失败，已恢复原值，请重试。', 'Save failed; the previous value is restored. Retry.', '儲存失敗，已還原原值，請重試。');
     }).finally(() => {
       pendingToggles.delete(id); el.disabled = latestStatus?.profileAvailable === false || (id === 'ai-control' && latestStatus?.aiControlAvailable === false);
@@ -1221,7 +1253,7 @@ async function probeWebGPU(): Promise<{line: string, marked: boolean}> {
 async function probeFingerprint() {
   const result = getRequiredElement('fp-result');
   const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
-  const on = checkbox('fingerprint').checked;
+  const on = toggleValue(getRequiredElement<ToggleControl>('fingerprint'));
   actionButton('fp-probe').disabled = true;
   result.textContent = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '正在讀取本頁指紋…' : '正在读取本页指纹…') : 'Reading this page…';
   try {
@@ -1567,6 +1599,7 @@ async function init() {
     await initializeImageOcrSettings();
     return;
   }
+  initializeFingerprintMode();
   const status: AegisStatus =
       withRendererPolicyWorkerStatus(await requestSettings('getStatus'));
   applyStatus(status);

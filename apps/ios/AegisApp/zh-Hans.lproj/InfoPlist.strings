@@ -1,3 +1,4 @@
 "NSCameraUsageDescription" = "当网站请求使用相机，或你扫描测试节点二维码时，Aegis 会先征求你的许可。";
 "NSMicrophoneUsageDescription" = "网站请求使用麦克风时，Aegis 会先征求你的许可。";
 "Markdown 文档" = "Markdown 文档";
+"NSLocationWhenInUseUsageDescription" = "在你使用 Aegis 期间，经你允许的网站可以使用你的设备位置。";

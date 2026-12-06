@@ -617,21 +617,27 @@ final class SettingsLayoutUITests: XCTestCase {
         let confirmationForm = try XCTUnwrap(app.collectionViews.allElementsBoundByIndex.last)
         let overseasHeading = confirmationForm.staticTexts["大陆以外网站"]
         XCTAssertTrue(reveal(overseasHeading, app))
-        XCTAssertGreaterThanOrEqual(confirmationForm.staticTexts.matching(identifier: "变更前").count, 2)
+        let overseasBefore = confirmationForm.staticTexts["regional-confirm-overseas-before"]
+        XCTAssertTrue(reveal(overseasBefore, app))
+        XCTAssertEqual(overseasBefore.label, "变更前")
         XCTAssertTrue(reveal(confirmationForm.staticTexts["全量"].firstMatch, app))
         XCTAssertTrue(reveal(confirmationForm.staticTexts[reviewedVersion].firstMatch, app))
-        XCTAssertTrue(reveal(confirmationForm.staticTexts["变更后"].firstMatch, app))
+        let overseasAfter = confirmationForm.staticTexts["regional-confirm-overseas-after"]
+        XCTAssertTrue(reveal(overseasAfter, app))
+        XCTAssertEqual(overseasAfter.label, "变更后")
         XCTAssertTrue(reveal(confirmationForm.staticTexts["按分类"].firstMatch, app))
         XCTAssertTrue(reveal(confirmationForm.staticTexts["AI 工具"].firstMatch, app))
         let mainlandHeading = confirmationForm.staticTexts["中国大陆网站"]
         XCTAssertTrue(reveal(mainlandHeading, app))
-        let mainlandTop = mainlandHeading.frame.maxY
-        XCTAssertTrue(confirmationForm.staticTexts.matching(identifier: "变更前").allElementsBoundByIndex
-            .contains { $0.frame.minY >= mainlandTop })
-        XCTAssertTrue(confirmationForm.staticTexts.matching(identifier: "变更后").allElementsBoundByIndex
-            .contains { $0.frame.minY >= mainlandTop })
-        XCTAssertGreaterThanOrEqual(confirmationForm.staticTexts.matching(identifier: "未启用").allElementsBoundByIndex
-            .filter { $0.frame.minY >= mainlandTop }.count, 2)
+        // iPad 的确认浮层会分批加载表单行。按顺序滚动并核对两个方向各自的状态。
+        for (id, label) in [("regional-confirm-mainland-before", "变更前"),
+                            ("regional-confirm-mainland-before-disabled", "未启用"),
+                            ("regional-confirm-mainland-after", "变更后"),
+                            ("regional-confirm-mainland-after-disabled", "未启用")] {
+            let row = confirmationForm.staticTexts[id]
+            XCTAssertTrue(reveal(row, app), id)
+            XCTAssertEqual(row.label, label, id)
+        }
         app.navigationBars["确认启用"].buttons["取消"].tap()
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
         XCTAssertEqual(domestic.value as? String, "0")

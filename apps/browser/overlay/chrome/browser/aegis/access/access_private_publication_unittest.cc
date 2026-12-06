@@ -78,7 +78,7 @@ class HeldPrivateContext final : public network::TestNetworkContext,
           network::mojom::AegisAccessRegistrationAck::New(
               endpoint->proxy_group_id, endpoint->registration_id,
               endpoint->selection_generation, endpoint->transport,
-              endpoint->numeric_loopback_host, endpoint->port, endpoint->listener_binding.Clone()));
+              endpoint->canonical_host, endpoint->port, endpoint->listener_binding.Clone()));
     }
     for (const auto& unavailable : snapshot->unavailable_groups)
       ack->unavailable_groups.push_back(unavailable.Clone());

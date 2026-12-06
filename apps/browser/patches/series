@@ -611,3 +611,4 @@
 0611-access-verify-dev-share-cap.patch
 0612-access-reject-oversize-share-before-preview.patch
 0613-mac-site-content-language.patch
+0614-integrate-macos-362.patch

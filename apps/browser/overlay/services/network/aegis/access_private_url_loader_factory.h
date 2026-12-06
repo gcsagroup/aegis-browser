@@ -46,6 +46,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) AccessPrivateURLLoaderFactory final
       mojom::AegisAccessRoutedRequestPtr request,
       mojo::PendingRemote<mojom::URLLoaderClient> client,
       const net::MutableNetworkTrafficAnnotationTag& annotation) override;
+  void PreconnectNavigation(
+      mojom::AegisAccessRequestEnvelopePtr request,
+      const net::NetworkAnonymizationKey& key) override;
   void Clone(mojo::PendingReceiver<mojom::AegisAccessURLLoaderFactory> receiver)
       override;
   bool HasAdditionalReferences() const override;
@@ -57,6 +60,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) AccessPrivateURLLoaderFactory final
   class Request;
   void RemoveRequest(const std::string& token);
   void OnDisconnect();
+  const raw_ptr<NetworkContext> context_;
   const base::WeakPtr<AccessRouteRegistry> registry_;
   const aegis_access::BrowserOwnedRequestMetadata binding_;
   const bool ignore_factory_reset_;

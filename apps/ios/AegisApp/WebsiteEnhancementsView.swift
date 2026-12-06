@@ -520,6 +520,35 @@ struct CurrentWebsiteView: View {
   }
 }
 
+private struct SiteLocationPicker: View {
+  @ObservedObject var preferences: BrowserPreferences
+  let url: URL
+  let origin: String
+  let protected: Bool
+  let save: (Bool) throws -> Void
+  let onError: (Error) -> Void
+
+  var body: some View {
+    Picker("网页定位", selection: Binding(
+      get: { protected || preferences.site(for: url).blocksGeolocation == true },
+      set: { value in
+        do { try save(value) } catch { onError(error) }
+      })) {
+        Text("跟随系统").tag(false)
+        Text("阻止").tag(true)
+      }
+      .disabled(protected)
+      .accessibilityIdentifier("site-location-permission")
+    Text(verbatim: origin).font(.caption).foregroundStyle(.secondary)
+    if protected {
+      Text("已隐藏 IP 位置并阻止网页定位").font(.footnote).foregroundStyle(.secondary)
+    } else {
+      Text("跟随系统时，由系统决定是否询问。更改权限后，用过定位的页面需要重新打开。")
+        .font(.footnote).foregroundStyle(.secondary)
+    }
+  }
+}
+
 private struct CurrentWebsitePanel: View {
   @ObservedObject var tab: BrowserTab
   @ObservedObject var store: WebsiteEnhancementStore
@@ -541,6 +570,12 @@ private struct CurrentWebsitePanel: View {
       Section("隐私保护") {
         Label(!TrackingProtection.enabled ? "广告过滤已关闭" : paused ? "此网站已暂停过滤" : "广告与跟踪过滤已开启", systemImage: "shield.lefthalf.filled")
           .accessibilityIdentifier("site-privacy-status")
+        if BrowserTab.supportsSiteLocationPrivacy, !isPrivate, let url = tab.siteLocationControlURL,
+           let origin = BrowserPreferences.origin(url) {
+          SiteLocationPicker(preferences: tab.preferences, url: url, origin: origin,
+                             protected: tab.hasCommittedLocationProtection,
+                             save: { try tab.setSiteLocationBlocked($0, for: url) }) { message = .error($0) }
+        }
         if let url = tab.url, ScriptMatch.origin(url) != nil, !isPrivate {
           Button(paused ? "恢复本站过滤" : "暂停本站过滤") {
             TrackingProtection.setException(!paused, for: url)

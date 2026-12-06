@@ -2,6 +2,7 @@
 
 #include "chrome/browser/aegis/access/access_proxying_url_loader_factory.h"
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <limits>
@@ -17,6 +18,7 @@
 #include "base/files/file_path.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/path_service.h"
@@ -27,9 +29,17 @@
 #include "base/test/run_until.h"
 #include "base/test/scoped_feature_list.h"
 #include "base/test/scoped_run_loop_timeout.h"
+#include "base/test/simple_test_tick_clock.h"
 #include "base/test/test_future.h"
+#include "base/time/default_tick_clock.h"
 #include "base/time/time.h"
 #include "build/chromeos_buildflags.h"
+#if BUILDFLAG(IS_MAC)
+#include <arpa/inet.h>
+#include <sys/socket.h>
+
+#include "base/files/scoped_file.h"
+#endif
 #include "chrome/browser/aegis/access/access_browser_request_adapter.h"
 #include "chrome/browser/aegis/access/access_identity_generation_source.h"
 #include "chrome/browser/aegis/access/access_network_context_transport.h"
@@ -38,7 +48,11 @@
 #include "chrome/browser/aegis/access/access_published_request_runtime.h"
 #include "chrome/browser/aegis/access/access_request_dispatch_state.h"
 #include "chrome/browser/aegis/access/access_service_coordinator.h"
+#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
+#include "chrome/common/aegis/pref_names.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/browser/navigation_predictor/search_engine_preconnector.h"
+#include "chrome/browser/navigation_predictor/search_engine_preconnector_keyed_service_factory.h"
 #include "chrome/browser/net/profile_network_context_service.h"
 #include "chrome/browser/net/profile_network_context_service_factory.h"
 #include "chrome/browser/predictors/predictors_features.h"
@@ -52,12 +66,14 @@
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/chrome_paths.h"
+#include "chrome/common/chrome_switches.h"
 #include "chrome/test/base/in_process_browser_test.h"
 #include "chrome/test/base/testing_profile.h"
 #include "chrome/test/base/ui_test_utils.h"
 #include "components/aegis_access/access_identity_generation_state.h"
 #include "components/aegis_access/access_proxy_selection_generation_state.h"
 #include "components/aegis_access/request_policy_context.h"
+#include "components/prefs/pref_service.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/render_frame_host.h"
@@ -74,15 +90,18 @@
 #include "mojo/public/cpp/bindings/receiver_set.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "net/base/auth.h"
+#include "net/base/host_port_pair.h"
 #include "net/base/load_flags.h"
 #include "net/base/net_errors.h"
 #include "net/dns/mock_host_resolver.h"
 #include "net/http/http_status_code.h"
 #include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
+#include "net/test/embedded_test_server/connection_tracker.h"
 #include "net/test/embedded_test_server/controllable_http_response.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
 #include "net/test/embedded_test_server/http_request.h"
 #include "net/test/embedded_test_server/http_response.h"
+#include "services/network/public/cpp/network_switches.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "services/network/public/cpp/wrapper_shared_url_loader_factory.h"
@@ -557,6 +576,8 @@ class PrivateRelayTestFactory final
                                    request->request, std::move(client), annotation);
   }
 
+  void PreconnectNavigation(network::mojom::AegisAccessRequestEnvelopePtr,
+                            const net::NetworkAnonymizationKey&) override {}
   void Clone(mojo::PendingReceiver<network::mojom::AegisAccessURLLoaderFactory>
                  receiver) override {
     receivers_.Add(this, std::move(receiver));
@@ -1409,6 +1430,387 @@ class AccessProxyingURLLoaderFactoryBrowserTest : public InProcessBrowserTest {
   raw_ptr<AccessNetworkContextTransport> transport_ = nullptr;
   std::optional<aegis_access::OwnershipKey> owner_;
 };
+
+#if BUILDFLAG(IS_MAC)
+// 两个独立 HTTPS 接收端使用同一域名和端口。浏览器的普通解析指向
+// ::1，受控 HTTP CONNECT 节点只转发到 127.0.0.1。断开节点时，两台
+// HTTPS 接收端继续运行，普通标签页可立即对同一资源做正对照。
+class AccessStrictSiteProxyBrowserTest
+    : public AccessProxyingURLLoaderFactoryBrowserTest {
+ protected:
+  static constexpr char kProtected[] = "secure.a.test";
+  static constexpr char kSibling[] = "ordinary.a.test";
+  static constexpr char kCdn[] = "b.test";
+
+  void TearDownOnMainThread() override {
+    regular_page_ = nullptr;
+    AccessProxyingURLLoaderFactoryBrowserTest::TearDownOnMainThread();
+  }
+
+  void SetUpCommandLine(base::CommandLine* command_line) override {
+    AccessProxyingURLLoaderFactoryBrowserTest::SetUpCommandLine(command_line);
+    // 普通接收端由本用例提供，避免将测试域名交给机器上的系统代理。
+    command_line->AppendSwitch(switches::kNoProxyServer);
+    // 三个测试域名的普通路径都固定到回环，不依赖机器是否有公网 IPv6。
+    command_line->AppendSwitchASCII(network::switches::kHostResolverRules,
+        "MAP secure.a.test [::1], MAP ordinary.a.test [::1], MAP b.test [::1]");
+  }
+
+  void StartReceivers() {
+    for (auto* receiver : {&via_node_, &ordinary_}) {
+      receiver->SetSSLConfig(net::EmbeddedTestServer::CERT_TEST_NAMES);
+      receiver->RegisterRequestHandler(
+          base::BindRepeating(&AccessStrictSiteProxyBrowserTest::RecordRequest,
+                              base::Unretained(this), receiver == &via_node_));
+    }
+    ASSERT_TRUE(via_node_.Start());
+    ASSERT_TRUE(ordinary_.Start(via_node_.port(), "::1"));
+  }
+
+  std::unique_ptr<net::test_server::HttpResponse> RecordRequest(
+      bool via_node,
+      const net::test_server::HttpRequest& request) {
+    const std::string path(request.GetURL().path());
+    const std::string body = via_node ? "node" : "ordinary";
+    {
+      base::AutoLock lock(lock_);
+      ++(via_node ? node_paths_ : ordinary_paths_)[path];
+    }
+    auto response = std::make_unique<net::test_server::BasicHttpResponse>();
+    response->set_code(net::HTTP_OK);
+    response->AddCustomHeader("Cache-Control", "no-store");
+    response->AddCustomHeader("Access-Control-Allow-Origin", "*");
+    if (path == "/page") {
+      response->set_content_type("text/html");
+      response->set_content("<!doctype html><title>" + body + "</title>");
+    } else {
+      response->set_content_type("text/plain");
+      response->set_content(body);
+    }
+    return response;
+  }
+
+  void StartNode(int port = 0,
+                 net::EmbeddedTestServer::ServerCertificate cert =
+                     net::EmbeddedTestServer::CERT_OK) {
+    tunnel_ = std::make_unique<net::EmbeddedTestServer>(
+        net::EmbeddedTestServer::TYPE_HTTPS);
+    tunnel_->SetSSLConfig(cert);
+    std::vector<net::HostPortPair> allowed;
+    for (const char* host : {kProtected, kCdn})
+      allowed.emplace_back(host, via_node_.port());
+    tunnel_->EnableConnectProxy(allowed);
+    tunnel_->RegisterRequestMonitor(base::BindLambdaForTesting(
+        [this](const net::test_server::HttpRequest& request) {
+          if (request.method == net::test_server::METHOD_CONNECT) {
+            base::AutoLock lock(lock_);
+            ++connects_[net::HostPortPair::FromString(request.relative_url)
+                            .host()];
+          }
+        }));
+    ASSERT_TRUE(tunnel_->Start(port));
+  }
+
+  void InstallPin() {
+    Profile* profile = browser()->GetProfile();
+    auto* controller = AccessSiteProxyBubbleController::GetOrCreate(profile);
+    base::test::TestFuture<void> bound;
+    ASSERT_TRUE(controller->SetFixedHttpsProxyForSite(
+        {kProtected}, tunnel_->GetURL("/"), bound.GetCallback()));
+    ASSERT_TRUE(bound.Wait());
+    const auto& pins =
+        profile->GetPrefs()->GetDict(aegis::prefs::kStrictSiteProxyNodes);
+    const std::string* group = pins.FindString(kProtected);
+    ASSERT_TRUE(group);
+    ASSERT_TRUE(group->starts_with("fixed-https:"));
+    ASSERT_FALSE(pins.Find(kSibling));
+    const auto snapshot =
+        AccessServiceCoordinator::Get(profile)->ReadCommittedSnapshot(
+            owner_->storage_partition_token);
+    ASSERT_TRUE(snapshot.value);
+    ASSERT_EQ(snapshot.value->site_groups.size(), 1u);
+    const auto& rules = snapshot.value->site_groups.front().members;
+    ASSERT_EQ(rules.size(), 2u);
+    for (const auto& rule : rules) {
+      EXPECT_EQ(rule.policy.proxy_group_id, *group);
+      EXPECT_EQ(rule.policy.destination_host, kProtected);
+    }
+  }
+
+  void CheckFetch(content::RenderFrameHost* page,
+                  const std::string& path,
+                  const std::string& expected,
+                  int node_hits,
+                  int ordinary_hits) {
+    const auto resource = via_node_.GetURL(kCdn, path);
+    const auto value = content::EvalJs(
+        page,
+        content::JsReplace(
+            "fetch($1, {cache:'no-store'}).then(r=>r.text(), ()=>'blocked')",
+            resource));
+    EXPECT_EQ(value, expected) << path;
+    base::AutoLock lock(lock_);
+    EXPECT_EQ(node_paths_[path], node_hits) << path;
+    EXPECT_EQ(ordinary_paths_[path], ordinary_hits) << path;
+  }
+
+  void OpenOrdinaryPage() {
+    ASSERT_TRUE(ui_test_utils::NavigateToURL(
+        browser(), via_node_.GetURL(kSibling, "/page")));
+    regular_page_ = web_contents()->GetPrimaryMainFrame();
+    ASSERT_EQ(content::EvalJs(regular_page_, "document.title"), "ordinary");
+  }
+
+  base::Lock lock_;
+  std::map<std::string, int> node_paths_;
+  std::map<std::string, int> ordinary_paths_;
+  std::map<std::string, int> connects_;
+  // 服务器销毁后再释放其套接字监听器。
+  std::unique_ptr<net::test_server::ConnectionTracker> ordinary_connections_;
+  net::EmbeddedTestServer via_node_{net::EmbeddedTestServer::TYPE_HTTPS};
+  net::EmbeddedTestServer ordinary_{net::EmbeddedTestServer::TYPE_HTTPS};
+  std::unique_ptr<net::EmbeddedTestServer> tunnel_;
+  raw_ptr<content::RenderFrameHost> regular_page_ = nullptr;
+};
+
+class AccessSearchPreconnectBrowserTest : public AccessStrictSiteProxyBrowserTest {
+ protected:
+  AccessSearchPreconnectBrowserTest() {
+    features_.InitAndEnableFeature(features::kPreconnectFromKeyedService);
+  }
+
+ private:
+  base::test::ScopedFeatureList features_;
+};
+
+IN_PROC_BROWSER_TEST_F(AccessSearchPreconnectBrowserTest,
+                       ProtectedNavigationDoesNotRefreshSearchActivity) {
+  ASSERT_NO_FATAL_FAILURE(StartReceivers());
+  ASSERT_NO_FATAL_FAILURE(StartNode());
+  ASSERT_NO_FATAL_FAILURE(InstallPin());
+  auto* search = SearchEnginePreconnectorKeyedServiceFactory::GetForProfile(
+      browser()->GetProfile());
+  ASSERT_TRUE(search);
+  base::SimpleTestTickClock clock;
+  clock.SetNowTicks(base::TimeTicks::Now());
+  search->SetTickClockForTesting(&clock);
+  base::ScopedClosureRunner restore_clock(base::BindOnce(
+      &SearchEnginePreconnector::SetTickClockForTesting, base::Unretained(search),
+      base::DefaultTickClock::GetInstance()));
+
+  const GURL ordinary = via_node_.GetURL(kSibling, "/page");
+  const GURL pinned = via_node_.GetURL(kProtected, "/page");
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), ordinary));
+  EXPECT_TRUE(search->IsBrowserAppLikelyInForeground());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), pinned));
+  ASSERT_EQ(content::EvalJs(web_contents(), "document.title"), "node");
+  // 普通页退到后台后有一秒宽限期，受保护标签应已从可见集合移除。
+  clock.Advance(base::Seconds(2));
+  EXPECT_FALSE(search->IsBrowserAppLikelyInForeground());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), pinned.Resolve("#online")));
+  EXPECT_FALSE(search->IsBrowserAppLikelyInForeground());
+
+  // iframe 的导航结束也会通知同一个 WebContentsObserver。
+  ASSERT_TRUE(content::ExecJs(web_contents(),
+      "document.body.appendChild(document.createElement('iframe')).id='child'"));
+  ASSERT_TRUE(content::NavigateIframeToURL(
+      web_contents(), "child", via_node_.GetURL(kCdn, "/page")));
+  EXPECT_FALSE(search->IsBrowserAppLikelyInForeground());
+
+  ASSERT_TRUE(tunnel_->ShutdownAndWaitUntilComplete());
+  ASSERT_TRUE(content::NavigateIframeToURL(
+      web_contents(), "child", via_node_.GetURL(kCdn, "/offline-child")));
+  auto* child = content::ChildFrameAt(web_contents()->GetPrimaryMainFrame(), 0);
+  ASSERT_TRUE(child);
+  EXPECT_TRUE(child->IsErrorDocument());
+  EXPECT_FALSE(search->IsBrowserAppLikelyInForeground());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), pinned.Resolve("#offline")));
+  EXPECT_FALSE(search->IsBrowserAppLikelyInForeground());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), pinned.Resolve("/stopped")));
+  ASSERT_TRUE(web_contents()->GetPrimaryMainFrame()->IsErrorDocument());
+  EXPECT_FALSE(search->IsBrowserAppLikelyInForeground());
+
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), ordinary));
+  EXPECT_EQ(content::EvalJs(web_contents(), "document.title"), "ordinary");
+  EXPECT_TRUE(search->IsBrowserAppLikelyInForeground());
+}
+
+IN_PROC_BROWSER_TEST_F(AccessStrictSiteProxyBrowserTest,
+                       CrossSiteIframePreconnectUsesPinnedNode) {
+  ordinary_connections_ =
+      std::make_unique<net::test_server::ConnectionTracker>(&ordinary_);
+  ASSERT_NO_FATAL_FAILURE(StartReceivers());
+  ASSERT_NO_FATAL_FAILURE(StartNode());
+  ASSERT_NO_FATAL_FAILURE(InstallPin());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(
+      browser(), via_node_.GetURL(kProtected, "/page")));
+  ASSERT_EQ(content::EvalJs(web_contents(), "document.title"), "node");
+
+  // 在发出 URL 请求前暂停导航。接收端此时只能看见导航的预连接。
+  const GURL child = via_node_.GetURL(kCdn, "/iframe-preconnect");
+  content::TestNavigationManager navigation(web_contents(), child);
+  const size_t initial_ordinary =
+      ordinary_connections_->GetAcceptedSocketCount();
+  auto node_tunnels = [&] {
+    base::AutoLock lock(lock_);
+    return connects_[kCdn];
+  };
+  const int initial_tunnels = node_tunnels();
+  ASSERT_TRUE(content::ExecJs(
+      web_contents(),
+      content::JsReplace("const f = document.createElement('iframe');"
+                         "f.src = $1; document.body.appendChild(f);", child)));
+  ASSERT_TRUE(navigation.WaitForRequestStart());
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return node_tunnels() > initial_tunnels ||
+           ordinary_connections_->GetAcceptedSocketCount() > initial_ordinary;
+  }));
+  EXPECT_GT(node_tunnels(), initial_tunnels);
+  EXPECT_EQ(ordinary_connections_->GetAcceptedSocketCount(), initial_ordinary);
+  navigation.ResumeNavigation();
+  ASSERT_TRUE(navigation.WaitForNavigationFinished());
+}
+
+IN_PROC_BROWSER_TEST_F(AccessStrictSiteProxyBrowserTest,
+                       TaggedThirdPartyFetchFailsClosedWhenNodeStops) {
+  ASSERT_NO_FATAL_FAILURE(StartReceivers());
+  ASSERT_NO_FATAL_FAILURE(StartNode());
+  const auto port = tunnel_->port();
+  ASSERT_NO_FATAL_FAILURE(InstallPin());
+  ASSERT_NO_FATAL_FAILURE(OpenOrdinaryPage());
+  const std::string prefix = "/" + base::UnguessableToken::Create().ToString();
+  CheckFetch(regular_page_, prefix + "/before", "ordinary", 0, 1);
+  auto* protected_page = ui_test_utils::NavigateToURLWithDisposition(
+      browser(), via_node_.GetURL(kProtected, "/page"),
+      WindowOpenDisposition::kNewForegroundTab,
+      ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP);
+  ASSERT_TRUE(protected_page);
+  ASSERT_EQ(content::EvalJs(protected_page, "document.title"), "node");
+  CheckFetch(protected_page, prefix + "/on", "node", 1, 0);
+  {
+    base::AutoLock lock(lock_);
+    EXPECT_GT(connects_[kProtected], 0);
+    EXPECT_GT(connects_[kCdn], 0);
+    EXPECT_EQ(connects_[kSibling], 0);
+  }
+  ASSERT_TRUE(tunnel_->ShutdownAndWaitUntilComplete());
+  // 析构 HTTPS 测试服务器会清空共享测试根证书。关闭监听即可模拟节点断线。
+  auto stopped_node = std::move(tunnel_);
+  CheckFetch(protected_page, prefix + "/offline", "blocked", 0, 0);
+  CheckFetch(regular_page_, prefix + "/control", "ordinary", 0, 1);
+  ASSERT_NO_FATAL_FAILURE(StartNode(port));
+  CheckFetch(protected_page, prefix + "/back", "node", 1, 0);
+  // 正常对照完成后再次核对离线标记，检测迟到的传输或重试。
+  base::AutoLock lock(lock_);
+  EXPECT_EQ(node_paths_[prefix + "/offline"], 0);
+  EXPECT_EQ(ordinary_paths_[prefix + "/offline"], 0);
+}
+
+IN_PROC_BROWSER_TEST_F(
+    AccessStrictSiteProxyBrowserTest,
+    OfflineNodeBeforeFirstNavigationPreservesSiblingControl) {
+  ASSERT_NO_FATAL_FAILURE(StartReceivers());
+  ASSERT_NO_FATAL_FAILURE(StartNode());
+  ASSERT_NO_FATAL_FAILURE(InstallPin());
+  ASSERT_TRUE(tunnel_->ShutdownAndWaitUntilComplete());
+  ASSERT_NO_FATAL_FAILURE(OpenOrdinaryPage());
+  const std::string prefix = "/" + base::UnguessableToken::Create().ToString();
+  const auto blocked = via_node_.GetURL(kProtected, prefix + "/first");
+  auto* frame = ui_test_utils::NavigateToURLWithDisposition(
+      browser(), blocked, WindowOpenDisposition::kNewForegroundTab,
+      ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP);
+  ASSERT_TRUE(frame);
+  EXPECT_TRUE(frame->IsErrorDocument());
+  CheckFetch(regular_page_, prefix + "/control", "ordinary", 0, 1);
+  base::AutoLock lock(lock_);
+  EXPECT_EQ(node_paths_[prefix + "/first"], 0);
+  EXPECT_EQ(ordinary_paths_[prefix + "/first"], 0);
+}
+
+IN_PROC_BROWSER_TEST_F(AccessStrictSiteProxyBrowserTest,
+                       InvalidNodeCertificatePreventsOriginAccess) {
+  ASSERT_NO_FATAL_FAILURE(StartReceivers());
+  ASSERT_NO_FATAL_FAILURE(
+      StartNode(0, net::EmbeddedTestServer::CERT_MISMATCHED_NAME));
+  ASSERT_NO_FATAL_FAILURE(InstallPin());
+  ASSERT_NO_FATAL_FAILURE(OpenOrdinaryPage());
+  const std::string prefix = "/" + base::UnguessableToken::Create().ToString();
+  auto* frame = ui_test_utils::NavigateToURLWithDisposition(
+      browser(), via_node_.GetURL(kProtected, prefix + "/bad-cert"),
+      WindowOpenDisposition::kNewForegroundTab,
+      ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP);
+  ASSERT_TRUE(frame);
+  EXPECT_TRUE(frame->IsErrorDocument());
+  CheckFetch(regular_page_, prefix + "/control", "ordinary", 0, 1);
+  base::AutoLock lock(lock_);
+  EXPECT_EQ(connects_[kProtected], 0);
+  EXPECT_EQ(node_paths_[prefix + "/bad-cert"], 0);
+  EXPECT_EQ(ordinary_paths_[prefix + "/bad-cert"], 0);
+}
+
+// 用每次新分配的 UDP 端口给该页单独计数。检查到包的接收端验证 STUN
+// Binding 的消息类型与 magic cookie，不把 JS 回报、超时或候选列表当作接收回执。
+IN_PROC_BROWSER_TEST_F(AccessStrictSiteProxyBrowserTest,
+                       StrictPageBlocksStunWhileSiblingReachesUdpReceiver) {
+  ASSERT_NO_FATAL_FAILURE(StartReceivers());
+  ASSERT_NO_FATAL_FAILURE(StartNode());
+  ASSERT_NO_FATAL_FAILURE(InstallPin());
+  ASSERT_NO_FATAL_FAILURE(OpenOrdinaryPage());
+  auto* protected_page = ui_test_utils::NavigateToURLWithDisposition(
+      browser(), via_node_.GetURL(kProtected, "/page"),
+      WindowOpenDisposition::kNewForegroundTab,
+      ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP);
+  ASSERT_TRUE(protected_page);
+  ASSERT_EQ(content::EvalJs(protected_page, "document.title"), "node");
+  auto probe = [&](content::RenderFrameHost* page, bool expect_udp) {
+    base::ScopedFD fd(socket(AF_INET, SOCK_DGRAM, 0));
+    ASSERT_TRUE(fd.is_valid());
+    sockaddr_in address{};
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    ASSERT_EQ(bind(fd.get(), reinterpret_cast<const sockaddr*>(&address),
+                   sizeof(address)),
+              0);
+    socklen_t size = sizeof(address);
+    ASSERT_EQ(
+        getsockname(fd.get(), reinterpret_cast<sockaddr*>(&address), &size), 0);
+    ASSERT_TRUE(
+        content::EvalJs(page, content::JsReplace(R"(
+      (async () => {
+        let pc;
+        try {
+          pc = new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:' + $1}]});
+          pc.createDataChannel('probe');
+          await pc.setLocalDescription(await pc.createOffer());
+          await new Promise(r => setTimeout(r, 2000));
+        } catch {} finally { pc?.close(); }
+        return true;
+      })()
+    )",
+                                                 ntohs(address.sin_port)))
+            .ExtractBool());
+    std::array<uint8_t, 2048> packet{};
+    size_t received = 0;
+    for (;;) {
+      const ssize_t bytes =
+          recv(fd.get(), packet.data(), packet.size(), MSG_DONTWAIT);
+      if (bytes < 0) {
+        ASSERT_EQ(errno, EAGAIN);
+        break;
+      }
+      if (bytes >= 20 && packet[0] == 0 && packet[1] == 1 &&
+          packet[4] == 0x21 && packet[5] == 0x12 && packet[6] == 0xa4 &&
+          packet[7] == 0x42)
+        ++received;
+    }
+    EXPECT_EQ(received > 0, expect_udp)
+        << "STUN Binding requests received: " << received;
+  };
+  ASSERT_NO_FATAL_FAILURE(probe(regular_page_, true));
+  ASSERT_NO_FATAL_FAILURE(probe(protected_page, false));
+  ASSERT_NO_FATAL_FAILURE(probe(regular_page_, true));
+}
+#endif  // BUILDFLAG(IS_MAC)
 
 // P-mac-5 browser fixture: controlled node/runtime fault must not open the
 // origin via DIRECT; recovery restores the PROXY path; OFF returns native.

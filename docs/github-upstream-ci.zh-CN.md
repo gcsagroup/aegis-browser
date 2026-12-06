@@ -93,6 +93,8 @@ Windows 使用相应 Windows 路径，Android 使用 Linux 路径。`minFreeGiB`
 
 ## 真实验收接口
 
+候选会按平台编译功能清单声明的 `nativeTargets`，并把目标列表写入 `feature-baseline.json`。Mac 和 Windows 会串行运行手势单元测试及原生交互测试，分别核对 GuestView 和 OOPIF 两种 PDF 模式。每次调用保留独立的 Chromium 测试摘要。`result.json` 中的 `gestureTests` 记录用例、摘要路径和 SHA-256。平台包装器仍须启动本次产物，完成其余功能和权限验收。
+
 `acceptanceCommand` 是由维护者在专用机器配置的参数数组，不经过 shell，也不接受 PR 文本作为命令。首项必须是专用机器上已存在、可执行的**绝对路径**；执行器禁止对该首项做 PATH 查找，以免本机 PATH 污染把验收替换成其他程序。执行器会追加：
 
 ```text
@@ -100,6 +102,8 @@ Windows 使用相应 Windows 路径，Android 使用 Linux 路径。`minFreeGiB`
 --evidence <本次证据目录> --receipt <acceptance.json> --run-id <本次运行ID>
 --baseline <feature-baseline.json>
 ```
+
+每次调用都会得到新的证据目录。包装器从 `--baseline` 指定的文件读取基线，在 `--evidence` 下写实际日志，并把相对日志路径写入 `--receipt`。执行器在包装器返回后复核安装包和基线，保留原始收据，并在 `result.json` 的 `runtimeReceipt` 中记录其路径和摘要。顶层 `acceptance.json` 使用相对整个证据目录的日志路径。
 
 该程序必须实际执行平台验收，输出本次产物的记录：
 

@@ -2,14 +2,38 @@
 
 #include "net/http/access_proxy_route.h"
 
+#include <algorithm>
 #include <utility>
 
+#include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
+#include "crypto/hash.h"
+#include "net/base/host_port_pair.h"
 #include "net/base/ip_address.h"
 #include "net/http/http_auth_controller.h"
 #include "url/scheme_host_port.h"
 #include "url/url_constants.h"
 
 namespace net {
+
+std::optional<std::string> FixedHttpsProxyGroup(std::string_view host,
+                                               uint16_t port) {
+  if (host.empty() || host.size() > 253 || !port ||
+      !std::ranges::all_of(host, [](char c) {
+        return base::IsAsciiAlphaNumeric(c) || c == '.' || c == '-' ||
+               c == ':' || c == '_';
+      })) {
+    return std::nullopt;
+  }
+  const HostPortPair endpoint(std::string(host), port);
+  const url::SchemeHostPort origin(url::kHttpsScheme, endpoint.HostForURL(), port);
+  const GURL url = origin.GetURL();
+  if (!url.is_valid() || url.HostNoBracketsPiece() != host ||
+      url.EffectiveIntPort() != port) {
+    return std::nullopt;
+  }
+  return "fixed-https:" + base::HexEncodeLower(crypto::hash::Sha256(url.spec()));
+}
 
 scoped_refptr<AccessProxyRoute> AccessProxyRoute::Create(
     AccessRouteIsolationKey isolation_key,
@@ -18,18 +42,23 @@ scoped_refptr<AccessProxyRoute> AccessProxyRoute::Create(
     return nullptr;
   }
   const auto& proxy = proxy_chain.GetProxyServer(0);
-  if (!proxy.is_valid() ||
-      (proxy.scheme() != ProxyServer::SCHEME_HTTP &&
-       proxy.scheme() != ProxyServer::SCHEME_SOCKS5) ||
-      proxy.host_port_pair().port() == 0 ||
-      (proxy.scheme() == ProxyServer::SCHEME_SOCKS5 &&
-       proxy.host_port_pair().port() == 1080)) {
+  if (!proxy.is_valid()) {
     return nullptr;
   }
-  IPAddress address;
-  if (!address.AssignFromIPLiteral(proxy.host_port_pair().host()) ||
-      !address.IsLoopback()) {
-    return nullptr;
+  const auto& endpoint = proxy.host_port_pair();
+  if (proxy.is_https()) {
+    if (FixedHttpsProxyGroup(endpoint.host(), endpoint.port()) != isolation_key.group) {
+      return nullptr;
+    }
+  } else {
+    IPAddress address;
+    if (isolation_key.group.starts_with("fixed-https:") || !endpoint.port() ||
+        (proxy.scheme() != ProxyServer::SCHEME_HTTP &&
+         proxy.scheme() != ProxyServer::SCHEME_SOCKS5) ||
+        (proxy.scheme() == ProxyServer::SCHEME_SOCKS5 && endpoint.port() == 1080) ||
+        !address.AssignFromIPLiteral(endpoint.host()) || !address.IsLoopback()) {
+      return nullptr;
+    }
   }
   return base::WrapRefCounted(new AccessProxyRoute(std::move(isolation_key),
                                                  std::move(proxy_chain)));

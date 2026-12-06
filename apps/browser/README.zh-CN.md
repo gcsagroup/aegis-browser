@@ -146,6 +146,35 @@ Windows 界面验收使用共享的 [验收脚本](./scripts/windows-agent-ui-ac
 
 跨站跳转和内嵌页面分别按目标主机取值。选择「跟随浏览器」并刷新，可以恢复浏览器默认语言。此设置不更改 macOS 的语言、后台 Worker 的语言或 `Intl` 的默认格式语言。
 
+### macOS 本站指定代理
+
+在普通窗口打开要保护的网站，点地址栏盾牌，在「本站代理」下点「指定 HTTPS 代理」，填入无需密码、证书受浏览器信任的 HTTPS CONNECT 节点地址，然后点「保存并用于本站」。盾牌显示「此站必须使用指定代理」已开启。开关按地址栏中的完整主机名保存，其他子域可单独设置。
+
+受保护页面加载第三方脚本、图片、内嵌页面或建立 WebSocket 时，沿用本站指定的节点。单独打开另一个普通网站，即使它访问同一第三方，也使用自己的网络设置。节点断开、证书校验失败或节点尚未就绪时，受保护请求会失败。盾牌会显示节点绑定状态和最近的连接失败提示。
+
+### macOS 盾牌里的四项网站隐私设置
+
+在「设置 → 隐私防护 → 指纹防护」中可选择「按站点隔离（推荐）」或「关闭」。升级后保留原来的开关选择。此设置控制画布、音频等部分设备特征的站点隔离。
+
+如果某个网站在防护开启时无法正常工作，可以在盾牌的「指纹防护」里只为当前主机关闭它。选回「跟随全局」即可移除这条例外。这样不会暂停广告拦截、放开定位或改变其他网站的设置。更改后可在同一面板重新加载本站。
+
+在同一处打开「网站定位权限」，可以选择「询问」「阻止」或「使用默认设置」。选「询问」后，网站仍须通过浏览器的定位授权流程。选「阻止」后，网站申请设备定位会收到权限错误。定位权限按来源保存，协议、域名或端口变化都会区分处理。企业策略和操作系统的权限限制仍然有效。
+
+「时区」显示当前系统时区的名称，在此面板只读。上述选择不会更改 macOS 或浏览器界面的语言，也不会更改时区或设备位置。拒绝定位后，网站仍可能根据连接的公网 IP 估计大致地区。
+
+macOS 默认阻止未分区的第三方 Cookie。已明确保存的用户选择与企业策略优先。嵌入登录或内容需要例外时，可在 `chrome://settings/aegisPrivacy` 打开「第三方 Cookie 与网站例外」，使用 Chromium 自带的站点设置。
+
+从 Ver 7.7（353）起，macOS 的「指纹防护」也限制网页读取设备电量和充电状态。保护开启时，网页调用 `navigator.getBattery()` 会收到 `NotAllowedError`。嵌入页面遵循地址栏中顶层站点的保护设置。需要使用电池信息的网站可从盾牌菜单选择「暂停本站保护 10 分钟」并重新加载。此操作会暂停该站的其他相关保护。
+
+本机验收使用两个独立站点嵌入同一来源，另由回环服务器读取跨站跳转每一跳的实际语言。下列命令使用临时浏览器资料。将参数替换为本次候选的实际路径。
+
+```sh
+pnpm browser:verify:storage-partition --chromium "/path/to/Aegis Browser.app" --headless
+pnpm browser:verify:storage-partition --chromium "/path/to/Aegis Browser.app" --headless --existing-cookie-allow
+pnpm browser:verify:site-language --executable "/path/to/Aegis Browser.app/Contents/MacOS/Aegis Browser"
+pnpm browser:verify:web-battery --executable "/path/to/Aegis Browser.app/Contents/MacOS/Aegis Browser"
+```
+
 ## 发布边界
 
 桌面发布前，同一候选必须完成：

@@ -1567,10 +1567,10 @@ TEST(AccessRuleStoreTest, UnsupportedIndependentFixtureShapeIsRejected) {
 
 SiteGroupMutationRequest BubbleWebsiteFixture(std::string operation,
     std::string host, bool website, AccessMode mode = AccessMode::kProxy,
-    uint64_t revision = 0) {
+    uint64_t revision = 0, bool strict = false) {
   auto request = Mutation(std::move(operation), mode, revision, Owner(), host);
   const std::string site(net::SchemefulSite(GURL("https://" + host)).GetURL().host());
-  const std::string id = (website ? "bubble-site:" : "bubble:") + host;
+  const std::string id = (strict ? "strict-site:" : website ? "bubble-site:" : "bubble:") + host;
   request.candidate_group.site_toggle_id = id;
   request.candidate_group.website_context = website;
   request.candidate_group.member_rule_ids = {id + ":http", id + ":https"};
@@ -1582,6 +1582,29 @@ SiteGroupMutationRequest BubbleWebsiteFixture(std::string operation,
     member.scope = website ? PolicyScope::kWebsite : PolicyScope::kSite;
   }
   return request;
+}
+
+TEST(AccessRuleStoreTest, ExactStrictBindingSurvivesOrdinaryWebsiteChanges) {
+  base::ScopedTempDir directory;
+  ASSERT_TRUE(directory.CreateUniqueTempDir());
+  const auto binding = AccessRuleStoreTestPeer::Persistent(directory.GetPath());
+  AccessRuleStore store(binding);
+  ASSERT_EQ(store.Open(), StoreStatus::kValid);
+  Commit(&store, Prepare(&store, BubbleWebsiteFixture("ordinary", "app.example.com", false)));
+  Commit(&store, Prepare(&store, BubbleWebsiteFixture("strict", "app.example.com", false,
+                                                       AccessMode::kProxy, 0, true)));
+  Commit(&store, Prepare(&store, BubbleWebsiteFixture("website", "example.com", true)));
+  AccessRuleStoreTestPeer::Close(&store);
+  AccessRuleStore reopened(binding);
+  ASSERT_EQ(reopened.Open(), StoreStatus::kValid);
+  const auto durable = reopened.ReadCommittedSnapshot("partition-A");
+  ASSERT_TRUE(durable.value);
+  ASSERT_EQ(durable.value->site_groups.size(), 2u);
+  const auto& strict = durable.value->site_groups.back();
+  EXPECT_EQ(strict.group.site_toggle_id, "strict-site:app.example.com");
+  EXPECT_EQ(strict.group.canonical_host, "app.example.com");
+  EXPECT_EQ(strict.group.revision, 1u);
+  ASSERT_TRUE(AccessRuleStore::AdaptMatcherSnapshot(*durable.value).value);
 }
 
 TEST(AccessRuleStoreTest, ExplicitWebsiteMutationAtomicallyCoalescesLegacyAliases) {

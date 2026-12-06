@@ -2,6 +2,10 @@
 
 #include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
 
+#include <algorithm>
+#include <memory>
+#include <utility>
+
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/logging.h"
@@ -15,9 +19,130 @@
 #include "content/public/common/page_type.h"
 #include "ui/base/page_transition_types.h"
 
+#if BUILDFLAG(IS_MAC)
+#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
+#include "chrome/browser/profiles/profile.h"
+#include "content/public/browser/page.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/reload_type.h"
+#include "url/origin.h"
+#endif
+
 namespace aegis::access {
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(AccessNavigationRetryTabHelper);
+#if BUILDFLAG(IS_MAC)
+namespace {
+const char kRequiredProxyPageKey = 0;
+
+class RequiredProxyPageSource final : public base::SupportsUserData::Data {
+ public:
+  explicit RequiredProxyPageSource(GURL source) : source(std::move(source)) {}
+  const GURL source;
+};
+
+GURL PinnedOrigin(Profile* profile, const GURL& url) {
+  return url.SchemeIsHTTPOrHTTPS() && StrictSiteProxyGroupForUrl(profile, url)
+             ? url::Origin::Create(url).GetURL()
+             : GURL();
+}
+}  // namespace
+
+GURL AccessNavigationRetryTabHelper::RequiredProxySourceForFrame(
+    content::RenderFrameHost* frame) {
+  if (!frame) return {};
+  auto* top = frame->GetOutermostMainFrame();
+  auto* profile = Profile::FromBrowserContext(top->GetBrowserContext());
+  const auto* attached = static_cast<const RequiredProxyPageSource*>(
+      top->GetPage().GetUserData(&kRequiredProxyPageKey));
+  if (attached && StrictSiteProxyGroupForUrl(profile, attached->source)) {
+    return attached->source;
+  }
+  return PinnedOrigin(profile, top->GetLastCommittedURL());
+}
+
+void AccessNavigationRetryTabHelper::TrackRequiredProxyNavigation(
+    content::NavigationHandle& navigation) {
+  if (!navigation.IsInPrimaryMainFrame() || navigation.IsSameDocument()) return;
+  auto* tab = navigation.GetWebContents();
+  ObservePendingNavigation(tab, navigation.GetNavigationId());
+  auto* self = FromWebContents(tab);
+  GURL inherited;
+  if (const auto& token = navigation.GetInitiatorFrameToken(); token) {
+    auto* initiator = content::RenderFrameHost::FromFrameToken(
+        {navigation.GetInitiatorProcessId(), *token});
+    if (initiator && initiator->GetBrowserContext() == tab->GetBrowserContext()) {
+      inherited = RequiredProxySourceForFrame(initiator);
+    }
+  }
+  if (inherited.is_empty() && navigation.IsRendererInitiated()) {
+    inherited = RequiredProxySourceForFrame(tab->GetPrimaryMainFrame());
+    if (inherited.is_empty()) inherited = RequiredProxySourceForFrame(tab->GetOpener());
+  }
+  if (inherited.is_empty() && navigation.IsHistory() && navigation.GetNavigationEntry()) {
+    const auto* previous = static_cast<const RequiredProxyPageSource*>(
+        navigation.GetNavigationEntry()->GetUserData(&kRequiredProxyPageKey));
+    if (previous) {
+      inherited = PinnedOrigin(Profile::FromBrowserContext(tab->GetBrowserContext()), previous->source);
+    }
+  }
+  if (inherited.is_empty() &&
+      (navigation.GetReloadType() != content::ReloadType::NONE ||
+       navigation.GetURL() == tab->GetLastCommittedURL())) {
+    inherited = RequiredProxySourceForFrame(tab->GetPrimaryMainFrame());
+  }
+  if (inherited.is_empty()) {
+    inherited = PinnedOrigin(Profile::FromBrowserContext(tab->GetBrowserContext()),
+                             navigation.GetURL());
+  }
+  self->required_proxy_navigations_.try_emplace(navigation.GetNavigationId(), inherited);
+}
+
+bool AccessNavigationRetryTabHelper::IsRequiredProxyNavigation(
+    content::NavigationHandle& navigation) {
+  if (auto* parent = navigation.GetParentFrameOrOuterDocument()) {
+    return !RequiredProxySourceForFrame(parent).is_empty();
+  }
+  if (navigation.HasCommitted() &&
+      !RequiredProxySourceForFrame(navigation.GetRenderFrameHost())
+           .is_empty()) {
+    return true;
+  }
+  // 完成回调的观察者没有固定顺序。请求交还绑定后，导航对象仍保留其标记。
+  if (navigation.GetUserData(&kRequiredProxyPageKey)) {
+    return true;
+  }
+  auto* tab = navigation.GetWebContents();
+  if (auto* helper = FromWebContents(tab)) {
+    auto it =
+        helper->required_proxy_navigations_.find(navigation.GetNavigationId());
+    if (it != helper->required_proxy_navigations_.end() &&
+        !it->second.is_empty()) {
+      return true;
+    }
+  }
+  return !PinnedOrigin(Profile::FromBrowserContext(tab->GetBrowserContext()),
+                       navigation.GetURL())
+              .is_empty();
+}
+
+bool AccessNavigationRetryTabHelper::HasPendingRequiredProxyNavigation() const {
+  return std::ranges::any_of(required_proxy_navigations_, [](const auto& item) {
+    return !item.second.is_empty();
+  });
+}
+
+GURL AccessNavigationRetryTabHelper::RequiredProxySourceForNavigation(
+    int64_t id, const GURL& target) {
+  auto& source = required_proxy_navigations_[id];
+  if (source.is_empty()) {
+    source = PinnedOrigin(Profile::FromBrowserContext(web_contents()->GetBrowserContext()),
+                          target);
+  }
+  return source;
+}
+#endif
+
 
 AccessNavigationRetryTabHelper::AccessNavigationRetryTabHelper(
     content::WebContents* contents)
@@ -200,6 +325,24 @@ void AccessNavigationRetryTabHelper::DidFinishNavigation(
   if (!navigation->IsInPrimaryMainFrame()) {
     return;
   }
+#if BUILDFLAG(IS_MAC)
+  const auto binding = required_proxy_navigations_.extract(navigation->GetNavigationId());
+  if (!binding.empty() && !binding.mapped().is_empty()) {
+    navigation->SetUserData(
+        &kRequiredProxyPageKey,
+        std::make_unique<RequiredProxyPageSource>(binding.mapped()));
+    if (navigation->HasCommitted() && !navigation->IsSameDocument()) {
+      navigation->GetRenderFrameHost()->GetPage().SetUserData(
+          &kRequiredProxyPageKey,
+          std::make_unique<RequiredProxyPageSource>(binding.mapped()));
+      if (auto* entry = navigation->GetNavigationEntry()) {
+        entry->SetUserData(
+            &kRequiredProxyPageKey,
+            std::make_unique<RequiredProxyPageSource>(binding.mapped()));
+      }
+    }
+  }
+#endif
   if (navigation->HasCommitted() && !navigation->IsSameDocument()) {
     committed_safe_get_ = !navigation->IsErrorPage() &&
                           !navigation->IsPageActivation() &&

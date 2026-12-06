@@ -154,6 +154,31 @@ TEST_F(AegisServiceModelSettingsTest, HostLanguageOverridesExistingSiteDefault) 
 }
 
 #if BUILDFLAG(IS_MAC)
+TEST_F(AegisServiceModelSettingsTest, FingerprintExceptionUsesExactHostAndProfile) {
+  const GURL site("https://Shop.Example.com.:443/page");
+  const GURL same("http://shop.example.com:81/");
+  const GURL other("https://example.com/");
+  const GURL nested("https://img.shop.example.com/");
+  ASSERT_TRUE(service()->SetFingerprintGuardDisabledForHost(site, true));
+  EXPECT_TRUE(service()->IsFingerprintGuardDisabledForHost(same));
+  EXPECT_FALSE(service()->IsFingerprintGuardDisabledForHost(other));
+  EXPECT_FALSE(service()->IsFingerprintGuardDisabledForHost(nested));
+  EXPECT_FALSE(service()->IsSitePaused("shop.example.com"));
+  EXPECT_FALSE(service()->SetFingerprintGuardDisabledForHost(GURL("chrome://settings"), true));
+
+  Profile* otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
+  auto* private_service = AegisServiceFactory::GetForProfile(otr);
+  EXPECT_FALSE(private_service->IsFingerprintGuardDisabledForHost(site));
+  ASSERT_TRUE(private_service->SetFingerprintGuardDisabledForHost(other, true));
+  EXPECT_FALSE(service()->IsFingerprintGuardDisabledForHost(other));
+  EXPECT_TRUE(profile()->GetPrefs()->GetList(prefs::FingerprintDisabledHostsPref(true)).empty());
+  profile()->DestroyOffTheRecordProfile(otr);
+  otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
+  EXPECT_FALSE(AegisServiceFactory::GetForProfile(otr)->IsFingerprintGuardDisabledForHost(other));
+
+  ASSERT_TRUE(service()->SetFingerprintGuardDisabledForHost(site, false));
+  EXPECT_FALSE(service()->IsFingerprintGuardDisabledForHost(site));
+}
 TEST_F(AegisServiceModelSettingsTest, NewHostLanguageDoesNotSetParentDefault) {
   const GURL site("https://example.com/");
   const GURL shop("https://shop.example.com/");

@@ -28,7 +28,7 @@ class DeveloperIdTests(unittest.TestCase):
                     if args[1] == 'delete-keychain':
                         Path(args[-1]).unlink()
                     if args[1] == 'find-identity':
-                        return b'1) ABC "Developer ID Application: GCSA (R3JK7R29AC)"\n'
+                        return b'1) 0123456789012345678901234567890123456789 "Developer ID Application: GCSA (R3JK7R29AC)"\n'
                     return b''
 
                 signing.setup(env, runner)
@@ -50,16 +50,76 @@ class DeveloperIdTests(unittest.TestCase):
             signing.check_host({'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted', 'RUNNER_OS': 'macOS'})
 
     def test_exactly_one_developer_id_for_the_team(self):
-        text = '1) ABC "Developer ID Application: GCSA (R3JK7R29AC)"\n'
-        self.assertIn('R3JK7R29AC', signing.identity_from_find_output(text, 'R3JK7R29AC'))
+        text = '1) 0123456789012345678901234567890123456789 "Developer ID Application: GCSA (R3JK7R29AC)"\n'
+        self.assertIn('R3JK7R29AC', signing.developer_id(text, 'R3JK7R29AC')[1])
         with self.assertRaises(signing.SigningError):
-            signing.identity_from_find_output(text + text, 'R3JK7R29AC')
+            signing.developer_id(text + text, 'R3JK7R29AC')
         with self.assertRaises(signing.SigningError):
-            signing.identity_from_find_output(text, 'AAAAAAAAAA')
+            signing.developer_id(text, 'AAAAAAAAAA')
+
+    def test_protected_hosted_job_uses_job_scoped_keychain(self):
+        env = {'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted', 'RUNNER_OS': 'macOS',
+               'GITHUB_WORKFLOW_REF': 'gcsagroup/aegis-browser/.github/workflows/macos-stable.yml@refs/heads/main',
+               'GITHUB_REF_PROTECTED': 'true', 'GITHUB_EVENT_NAME': 'push'}
+        signing.check_host(env)
+        with self.assertRaisesRegex(signing.SigningError, '自托管'):
+            signing.setup(dict(env, AEGIS_MACOS_RELEASE_KEYCHAIN='/tmp/release.keychain-db'),
+                          lambda _: self.fail('不应访问任何钥匙串'))
+
+    def test_build_uses_the_admitted_identity_and_rejects_revocation_and_wrong_team(self):
+        with tempfile.TemporaryDirectory() as directory:
+            keychain = Path(directory, 'release.keychain-db')
+            keychain.touch()
+            name = 'Developer ID Application: GCSA (R3JK7R29AC)'
+            fingerprint = 'A' * 40
+            env = {'AEGIS_MACOS_DEVELOPER_ID': name, 'AEGIS_MACOS_SIGNING_KEYCHAIN': str(keychain),
+                   'GITHUB_REPOSITORY': 'gcsagroup/aegis-browser'}
+
+            def listing(subject, status=''):
+                def runner(args):
+                    self.assertEqual(args[-1], str(keychain))
+                    return f'  1) {fingerprint} "{subject}"{status}\n'.encode()
+                return runner
+
+            self.assertEqual(signing.build_fingerprint(env, listing(name)), fingerprint)
+            with self.assertRaises(signing.SigningError):
+                signing.build_fingerprint(env, listing(name, ' (CSSMERR_TP_CERT_REVOKED)'))
+            other = name.replace('R3JK7R29AC', 'AAAAAAAAAA')
+            with self.assertRaises(signing.SigningError):
+                signing.build_fingerprint(dict(env, AEGIS_MACOS_DEVELOPER_ID=other), listing(other))
+            with self.assertRaises(signing.SigningError):
+                signing.build_fingerprint(env, listing(name.replace('GCSA', 'Different')))
 
     def test_rejects_non_pkcs12_payload(self):
         with self.assertRaises(signing.SigningError):
             signing.decode_p12('bm90LWEjZXJ0')
+
+    def test_preconfigured_release_keychain_is_only_queried_and_survives_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            keychain = root / 'GCSA Release.keychain-db'
+            keychain.write_bytes(b'fixture')
+            env = {'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'self-hosted', 'RUNNER_OS': 'macOS',
+                   'RUNNER_TEMP': str(root / 'job'), 'GITHUB_OUTPUT': str(root / 'output'),
+                   'GITHUB_REPOSITORY': 'gcsagroup/aegis-browser', 'AEGIS_MACOS_RELEASE_KEYCHAIN': str(keychain)}
+            name = 'Developer ID Application: GCSA (R3JK7R29AC)'
+            fingerprint = 'A' * 40
+            def runner(args):
+                self.assertEqual(args, ['security', 'find-identity', '-v', '-p', 'codesigning', str(keychain)])
+                return f'  1) {fingerprint} "{name}"\n'.encode()
+
+            self.assertEqual(signing.setup(env, runner), {'identity': name, 'keychain': str(keychain), 'fingerprint': fingerprint})
+            self.assertIn(f'fingerprint={fingerprint}\n', (root / 'output').read_text())
+            signing.cleanup(env, runner)
+            self.assertEqual(keychain.read_bytes(), b'fixture')
+            self.assertFalse((root / 'job').exists())
+            env.update(AEGIS_MACOS_DEVELOPER_ID=name, AEGIS_MACOS_SIGNING_KEYCHAIN=str(keychain),
+                       AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT='B' * 40)
+            with self.assertRaisesRegex(signing.SigningError, '指纹'):
+                signing.build_fingerprint(env, runner)
+            env['AEGIS_MACOS_RELEASE_KEYCHAIN'] = str(root / 'missing.keychain-db')
+            with self.assertRaisesRegex(signing.SigningError, '钥匙串'):
+                signing.setup(env, runner)
 
 
 if __name__ == '__main__':

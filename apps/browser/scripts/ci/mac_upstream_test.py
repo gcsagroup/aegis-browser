@@ -205,7 +205,7 @@ class PullRequestTest(unittest.TestCase):
             try:
                 with patch.object(pr, "gh", side_effect=api), patch.object(pr, "receipt", return_value=False), \
                         patch.object(pr, "output", side_effect=lambda **kw: results.append(kw)), \
-                        patch.dict(os.environ, {"GH_TOKEN": os.urandom(16).hex()}):
+                        patch.dict(os.environ, {"GH_TOKEN": os.urandom(16).hex(), "GITHUB_EVENT_NAME": "schedule"}):
                     git(repo, "checkout", "--detach", "main")
                     pr.ensure_pr(report("1.0.0.1", old))
                     self.assertEqual(results[-1], {"changed": "false"})

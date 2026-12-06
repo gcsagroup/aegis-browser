@@ -124,7 +124,15 @@
     </section>
     <p id="status" role="status" aria-live="polite">正在加载设置…</p><button id="reloadSettings" type="button" hidden>重新读取设置</button>
   </template>
-<template is="dom-if" if="[[isMode_(mode, 'privacy')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=privacy" title="$i18n{aegisPrivacyTitle}"></iframe><section><h2>网站权限</h2><p>临时暂停防护请使用当前网站盾牌；浏览器网站权限在下方管理。</p><a href="/content/all">网站权限与数据</a></section><p><a href="chrome://aegis/?workspace=protection">查看防护详情与诊断 →</a></p></template>
+<template is="dom-if" if="[[isMode_(mode, 'privacy')]]">
+  <iframe class="legacy-frame" src="chrome://aegis/?settings=privacy" title="$i18n{aegisPrivacyTitle}"></iframe>
+  <section>
+    <h2>网站权限</h2><p>临时暂停防护请使用当前网站盾牌；浏览器网站权限在下方管理。</p>
+    <p><a href="/cookies">第三方 Cookie 与网站例外</a></p>
+    <p><a href="/content/all">网站权限与数据</a></p>
+  </section>
+  <p><a href="chrome://aegis/?workspace=protection">查看防护详情与诊断 →</a></p>
+</template>
 <template is="dom-if" if="[[isMode_(mode, 'downloads')]]"><settings-downloads-page aegis-only></settings-downloads-page><section class="launch-row"><div><h2>下载任务</h2><p>新建镜像、种子或磁力下载，查看下载记录。</p></div><a href="chrome://aegis/?workspace=downloads">打开下载中心 →</a></section></template>
 <template is="dom-if" if="[[isMode_(mode, 'tools')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe></template>
 <template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe></template>

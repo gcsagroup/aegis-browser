@@ -147,6 +147,7 @@ private struct AccessRegionDetectionDisclosure: View {
 struct AccessRegionSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var layoutDirection
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @ObservedObject var tab: BrowserTab
@@ -222,7 +223,23 @@ struct AccessRegionSettingsView: View {
         }
         .localizedNavigationTitle("网络环境")
         .navigationBarBackButtonHidden(true)
-        .background(AccessRegionBackSwipe().frame(width: 0, height: 0))
+        .background {
+            if UIDevice.current.userInterfaceIdiom != .pad {
+                AccessRegionBackSwipe().frame(width: 0, height: 0)
+            }
+        }
+        .overlay(alignment: .leading) {
+            // iPad 设置浮层的前缘位于屏幕内部，系统的屏幕边缘手势收不到这段拖动。
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                Color.clear.frame(width: 16)
+                    .accessibilityHidden(true)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 20).onEnded { drag in
+                        let distance = layoutDirection == .rightToLeft ? -drag.translation.width : drag.translation.width
+                        if distance >= 80 && distance > 2 * abs(drag.translation.height) { dismiss() }
+                    })
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("取消") { dismiss() }.accessibilityIdentifier("access-region-cancel")
@@ -847,7 +864,7 @@ struct RegionalAccelerationSettingsView: View {
         Section("大陆以外网站") {
             let offeredSelection = confirmation.offer?.selection ?? confirmation.overseas
             if (sharedScopeChanged || overseasChanged(confirmation)), let previousOverseas {
-                Text("变更前")
+                Text("变更前").accessibilityIdentifier("regional-confirm-overseas-before")
                 if previousOverseas.enabled {
                     Text(previousOverseas.mode == .all ? "全量" : "按分类")
                     if let previousOverseasVersion { LabeledContent("版本", value: previousOverseasVersion) }
@@ -856,7 +873,7 @@ struct RegionalAccelerationSettingsView: View {
                         ForEach(previousOverseas.categories, id: \.self) { Text($0.localizedTitle) }
                     }
                 } else { Text("未启用") }
-                Text("变更后")
+                Text("变更后").accessibilityIdentifier("regional-confirm-overseas-after")
             }
             if offeredSelection.enabled {
                 Text(offeredSelection.mode == .all ? "全量" : "按分类")
@@ -883,7 +900,7 @@ struct RegionalAccelerationSettingsView: View {
     private func mainlandConfirmation(_ confirmation: AccessHostStoreCoordinator.RegionalConfirmation) -> some View {
         Section("中国大陆网站") {
             if (sharedScopeChanged || mainlandChanged(confirmation)), let previousWebsite {
-                Text("变更前")
+                Text("变更前").accessibilityIdentifier("regional-confirm-mainland-before")
                 if Self.mainlandWasEnabled(previousWebsite) {
                     Text(previousWebsite.automaticScope == .all ? "全量" : "按分类")
                     if previousWebsite.selectedMainlandCategories.isEmpty { Text("未选择") }
@@ -893,8 +910,10 @@ struct RegionalAccelerationSettingsView: View {
                             else { Text("暂不可用") }
                         } label: { Text(String(localized: category.displayName)) }
                     }
-                } else { Text("未启用") }
-                Text("变更后")
+                } else {
+                    Text("未启用").accessibilityIdentifier("regional-confirm-mainland-before-disabled")
+                }
+                Text("变更后").accessibilityIdentifier("regional-confirm-mainland-after")
             }
             if confirmation.website.mainlandEnabled != false {
                 Text(confirmation.website.automaticScope == .all ? "全量" : "按分类")
@@ -905,7 +924,9 @@ struct RegionalAccelerationSettingsView: View {
                         else { Text("暂不可用") }
                     } label: { Text(String(localized: category.displayName)) }
                 }
-            } else { Text("未启用") }
+            } else {
+                Text("未启用").accessibilityIdentifier("regional-confirm-mainland-after-disabled")
+            }
         }
     }
 }

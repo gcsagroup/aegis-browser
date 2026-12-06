@@ -21,8 +21,8 @@
 namespace aegis::access {
 namespace {
 
-constexpr int kSchemaVersion = 2;
-constexpr int kCompatibleVersion = 2;
+constexpr int kSchemaVersion = 3;
+constexpr int kCompatibleVersion = 3;
 constexpr int kPrepared = 0;
 constexpr int kCommitted = 1;
 constexpr int kSuperseded = 2;
@@ -62,9 +62,12 @@ constexpr char kCreateGroupsSql[] = R"sql(
     last_operation_sequence INTEGER NOT NULL,
     committed_policy_generation INTEGER NOT NULL,
     website_context INTEGER NOT NULL DEFAULT 0 CHECK(website_context IN (0,1)),
-    PRIMARY KEY(storage_partition_token, site_toggle_id),
-    UNIQUE(storage_partition_token, canonical_host)
+    PRIMARY KEY(storage_partition_token, site_toggle_id)
   ))sql";
+
+constexpr char kCreateGroupHostIndexSql[] =
+    "CREATE UNIQUE INDEX access_group_host_kind ON access_site_groups("
+    "storage_partition_token,canonical_host,(site_toggle_id GLOB 'strict-site:*'))";
 
 constexpr char kCreateRulesSql[] = R"sql(
   CREATE TABLE access_rules(
@@ -692,7 +695,7 @@ StoreStatus AccessRuleStore::Open() {
     }
     stored_version = version.ColumnInt(0);
     const int stored_compatible = compatible.ColumnInt(0);
-    if ((stored_version != 1 && stored_version != kSchemaVersion) ||
+    if ((stored_version < 1 || stored_version > kSchemaVersion) ||
         stored_compatible != stored_version) {
       terminal_status_ = StoreStatus::kIncompatible;
       return terminal_status_;
@@ -713,6 +716,7 @@ StoreStatus AccessRuleStore::Open() {
   if (initialize_schema && (!database_.Execute(kCreateIdentitySql) ||
                             !database_.Execute(kCreateCountersSql) ||
                             !database_.Execute(kCreateGroupsSql) ||
+                            !database_.Execute(kCreateGroupHostIndexSql) ||
                             !database_.Execute(kCreateRulesSql) ||
                             !database_.Execute(kCreateJournalSql))) {
     terminal_status_ = StoreStatus::kIoError;
@@ -777,7 +781,20 @@ StoreStatus AccessRuleStore::Open() {
         !database_.Execute("ALTER TABLE access_mutation_journal ADD COLUMN "
           "website_context INTEGER NOT NULL DEFAULT 0") ||
         !database_.Execute("UPDATE access_store_identity SET schema_version=2 WHERE schema_version=1") ||
-        !database_.Execute("UPDATE access_mutation_journal SET schema_version=2 WHERE schema_version=1") ||
+        !database_.Execute("UPDATE access_mutation_journal SET schema_version=2 WHERE schema_version=1")) {
+      terminal_status_ = StoreStatus::kIoError;
+      return terminal_status_;
+    }
+  }
+  if (stored_version < 3) {
+    // 已有网站选择和精确节点绑定可共存。迁移与日志版本共用当前事务。
+    if (!database_.Execute("ALTER TABLE access_site_groups RENAME TO access_site_groups_old") ||
+        !database_.Execute(kCreateGroupsSql) ||
+        !database_.Execute("INSERT INTO access_site_groups SELECT * FROM access_site_groups_old") ||
+        !database_.Execute("DROP TABLE access_site_groups_old") ||
+        !database_.Execute(kCreateGroupHostIndexSql) ||
+        !database_.Execute("UPDATE access_store_identity SET schema_version=3 WHERE schema_version=2") ||
+        !database_.Execute("UPDATE access_mutation_journal SET schema_version=3 WHERE schema_version=2") ||
         !meta_table.SetVersionNumber(kSchemaVersion) ||
         !meta_table.SetCompatibleVersionNumber(kCompatibleVersion)) {
       terminal_status_ = StoreStatus::kIoError;
@@ -1203,6 +1220,8 @@ StoreResult<PendingMutationRecord> AccessRuleStore::PrepareSiteGroupMutation(
   const StoredSiteGroup* before = nullptr;
   if (current.value.has_value()) {
     for (const StoredSiteGroup& group : current.value->site_groups) {
+      if (request.candidate_group.site_toggle_id.starts_with("strict-site:") !=
+          group.group.site_toggle_id.starts_with("strict-site:")) continue;
       if (ReplacedLegacyAlias(request.candidate_group, group.group)) continue;
       if (!request.candidate_group.website_context && group.group.website_context &&
           group.group.http_top_level_site == request.candidate_group.http_top_level_site &&
@@ -1799,6 +1818,7 @@ StoreResult<MatcherRuleSetCandidate> AccessRuleStore::AdaptMatcherSnapshot(
         std::to_string(SchemeMask(rule.policy.schemes)) + "\n" +
         std::to_string(static_cast<int>(rule.policy.ports.scope)) + "\n" +
         SerializePorts(rule.policy.ports.explicit_ports);
+    if (rule.site_toggle_id.starts_with("strict-site:")) key += "\nstrict";
     if (!rule_ids.insert(rule.policy.rule_id).second ||
         !normalized_keys.insert(std::move(key)).second) {
       return StoreStatus::kConflict;

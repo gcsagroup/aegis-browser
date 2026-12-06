@@ -232,6 +232,8 @@ class CountingPrivateFactory final
     Clone(remote.InitWithNewPipeAndPassReceiver());
     return remote;
   }
+  void PreconnectNavigation(network::mojom::AegisAccessRequestEnvelopePtr,
+                            const net::NetworkAnonymizationKey&) override {}
   void Clone(mojo::PendingReceiver<network::mojom::AegisAccessURLLoaderFactory>
                  receiver) override {
     receivers_.Add(this, std::move(receiver));
@@ -299,6 +301,8 @@ class RedirectingPrivateFactory final
     Clone(remote.InitWithNewPipeAndPassReceiver());
     return remote;
   }
+  void PreconnectNavigation(network::mojom::AegisAccessRequestEnvelopePtr,
+                            const net::NetworkAnonymizationKey&) override {}
   void Clone(mojo::PendingReceiver<network::mojom::AegisAccessURLLoaderFactory>
                  receiver) override {
     factories_.Add(this, std::move(receiver));
@@ -410,7 +414,7 @@ class ProductAckContext final : public network::TestNetworkContext,
           network::mojom::AegisAccessRegistrationAck::New(
               endpoint->proxy_group_id, endpoint->registration_id,
               endpoint->selection_generation, endpoint->transport,
-              endpoint->numeric_loopback_host, endpoint->port, endpoint->listener_binding.Clone()));
+              endpoint->canonical_host, endpoint->port, endpoint->listener_binding.Clone()));
     for (const auto& group : snapshot->unavailable_groups)
       ack->unavailable_groups.push_back(group.Clone());
     if (hold_next ||
@@ -579,6 +583,44 @@ class AccessSiteProxyProductTest : public testing::Test {
 
 #if BUILDFLAG(IS_MAC)
 namespace {
+class AccessFixedHttpsSiteProductTest : public AccessSiteProxyProductTest {
+ protected:
+  void SetUp() override { SetUpProfile(); }
+};
+
+TEST_F(AccessFixedHttpsSiteProductTest, RequiresExplicitHttpsServerWithoutCredentials) {
+  const AccessSiteHost host{"app.example"};
+  for (const char* text : {"http://127.0.0.1:6152", "socks5://localhost:1080",
+                           "https://user:password@node.example/",
+                           "https://node.example/proxy.pac", "https://node.example/?q=1",
+                           "https://node.example/#fragment", "https://node.example:0/"}) {
+    SCOPED_TRACE(text);
+    EXPECT_FALSE(bubble_->SetFixedHttpsProxyForSite(host, GURL(text), {}));
+    EXPECT_FALSE(StrictSiteProxyGroupForUrl(profile_.get(), GURL("https://app.example/")));
+  }
+}
+
+TEST_F(AccessFixedHttpsSiteProductTest, SavesExactHostAndKeepsPinAfterProxyFault) {
+  const AccessSiteHost host{"app.example.com"};
+  const GURL site("https://app.example.com/");
+  const GURL endpoint("https://node.example:8443/");
+  base::test::TestFuture<void> bound;
+  ASSERT_TRUE(bubble_->SetFixedHttpsProxyForSite(host, endpoint, bound.GetCallback()));
+  const auto group = StrictSiteProxyGroupForUrl(profile_.get(), site);
+  ASSERT_TRUE(group);
+  EXPECT_EQ(bubble_->SavedFixedHttpsProxy(*group), endpoint);
+  EXPECT_FALSE(StrictSiteProxyGroupForUrl(profile_.get(), GURL("https://other.example.com/")));
+  ASSERT_TRUE(bound.Wait());
+  ASSERT_TRUE(bubble_->SnapshotForCommittedUrl(site).strict_binding_ready);
+  bubble_->ObserveFixedHttpsProxyResult(*group, net::ERR_PROXY_CONNECTION_FAILED);
+  EXPECT_EQ(StrictSiteProxyGroupForUrl(profile_.get(), site), group);
+  EXPECT_TRUE(bubble_->SnapshotForCommittedUrl(site).strict_last_proxy_error);
+  bubble_->ObserveFixedHttpsProxyResult(*group, net::OK);
+  EXPECT_TRUE(bubble_->SnapshotForCommittedUrl(site).strict_binding_ready);
+  EXPECT_TRUE(bubble_->SetStrictSiteProxy(host, std::nullopt, {}));
+  EXPECT_FALSE(StrictSiteProxyGroupForUrl(profile_.get(), site));
+}
+
 class SavedProfileTestVault final : public AccessTestNodeVaultMac::Backend {
  public:
   using Rows = std::map<std::pair<std::string, std::string>, std::string>;
@@ -1380,6 +1422,31 @@ TEST_F(AccessSavedTestProfileProductTest, NetworkChangeHidesActiveListenerButKee
   EXPECT_FALSE(
       options->TestNodeRevocationTokenAtRevision(options_before_.revision).empty());
   EXPECT_EQ(Snapshot().connection, AccessSiteConnectionState::kUnavailable);
+}
+
+TEST_F(AccessSavedTestProfileProductTest,
+       StrictPinRequiresSelectedNodeAndKeepsSubdomainsIndependent) {
+  const AccessSiteHost host{"www.news.example"};
+  const GURL site("https://www.news.example/page");
+  const GURL sibling("https://other.news.example/page");
+  EXPECT_FALSE(bubble_->SetStrictSiteProxy(host, std::string("unselected"), {}));
+  EXPECT_FALSE(StrictSiteProxyGroupForUrl(profile_.get(), site));
+  base::test::TestFuture<bool> restored;
+  bubble_->EnsureLocalCoreForRequest(owner_, group_, restored.GetCallback());
+  ASSERT_TRUE(restored.Get());
+  ASSERT_EQ(bubble_->SelectableStrictProxyGroup(), group_);
+  base::test::TestFuture<void> reload;
+  ASSERT_TRUE(bubble_->SetStrictSiteProxy(host, group_, reload.GetCallback()));
+  EXPECT_EQ(StrictSiteProxyGroupForUrl(profile_.get(), site), group_);
+  EXPECT_FALSE(StrictSiteProxyGroupForUrl(profile_.get(), sibling));
+  ASSERT_TRUE(reload.Wait());
+  EXPECT_TRUE(bubble_->IsStrictBindingReady(host, group_));
+  EXPECT_FALSE(bubble_->IsStrictBindingReady({"other.news.example"}, group_));
+  AccessNetworkContextTransportTestPeer::AdvanceNetwork(transport_);
+  EXPECT_EQ(StrictSiteProxyGroupForUrl(profile_.get(), site), group_);
+  EXPECT_FALSE(bubble_->IsStrictBindingReady(host, group_));
+  EXPECT_TRUE(bubble_->SetStrictSiteProxy(host, std::nullopt, {}));
+  EXPECT_FALSE(StrictSiteProxyGroupForUrl(profile_.get(), site));
 }
 
 TEST_F(AccessSavedTestProfileProductTest,

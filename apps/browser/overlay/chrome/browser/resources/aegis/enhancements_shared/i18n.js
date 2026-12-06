@@ -743,6 +743,10 @@
     "Site enhancements and scripts",
     "網站增強與腳本"
   ],
+  "第三方 Cookie 与网站例外": [
+    "Third-party cookies and site exceptions",
+    "第三方 Cookie 與網站例外"
+  ],
   "网站权限与数据": [
     "Site permissions and data",
     "網站權限與數據"

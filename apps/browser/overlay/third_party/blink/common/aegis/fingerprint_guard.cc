@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "base/containers/flat_set.h"
 #include "base/containers/span.h"
 #include "base/no_destructor.h"
 #include "base/rand_util.h"
@@ -30,6 +31,7 @@ struct FingerprintGuardState {
   bool enabled = false;
   std::vector<uint8_t> secret;
   std::string paused_sites;
+  base::flat_set<std::string> disabled_hosts;
 };
 
 FingerprintGuardState& State() {
@@ -110,13 +112,16 @@ std::vector<uint8_t> SnapshotSecret() {
 
 void SetFingerprintGuardConfiguration(bool enabled,
                                       base::span<const uint8_t> profile_secret,
-                                      std::string_view paused_sites) {
+                                      std::string_view paused_sites,
+                                      base::span<const std::string> disabled_hosts) {
   FingerprintGuardState& state = State();
   base::AutoLock lock(state.lock);
   const bool valid_secret = profile_secret.size() == kFarblingSecretSize;
   state.enabled = enabled && valid_secret;
   state.secret.assign(profile_secret.begin(), profile_secret.end());
   state.paused_sites.assign(paused_sites);
+  state.disabled_hosts = base::flat_set<std::string>(disabled_hosts.begin(),
+                                                    disabled_hosts.end());
 }
 
 void SetFingerprintGuardEnabled(bool enabled) {
@@ -148,6 +153,12 @@ bool IsFingerprintGuardEnabledForSite(std::string_view top_level_host) {
   std::string paused_sites;
   {
     base::AutoLock lock(state.lock);
+    // 兼容例外仅匹配顶层完整主机。旧的临时暂停仍由下方的主域规则决定。
+    if (!state.disabled_hosts.empty() &&
+        state.disabled_hosts.contains(base::ToLowerASCII(
+            base::TrimString(top_level_host, ".", base::TRIM_TRAILING)))) {
+      return false;
+    }
     enabled = state.enabled && state.secret.size() == kFarblingSecretSize;
     paused_sites = state.paused_sites;
   }

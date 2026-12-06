@@ -95,7 +95,10 @@ bool AccessRouteRegistry::Install(uint64_t sequence, Snapshot snapshot) {
     const auto& key = route->isolation_key();
     const auto binding = ListenerBinding(snapshot, group);
     const auto credentials = LocalCredentials(route);
-    const bool no_auth = binding &&
+    const auto& proxy = route->proxy_chain().GetProxyServer(0);
+    const bool fixed_https = proxy.is_https() && !binding && !credentials &&
+        net::FixedHttpsProxyGroup(proxy.host_port_pair().host(), proxy.host_port_pair().port()) == group;
+    const bool no_auth = !proxy.is_https() && binding &&
         aegis_access::IsValidAccessPreparedListenerBinding(*binding) && !credentials;
     const bool legacy_http = !binding && route->proxy_chain().GetProxyServer(0).is_http() &&
         credentials && !credentials->username().empty() && !credentials->password().empty();
@@ -106,9 +109,7 @@ bool AccessRouteRegistry::Install(uint64_t sequence, Snapshot snapshot) {
         key.incarnation != incarnation_ ||
         !SameCommon(Generations(key), common) ||
         !route->proxy_chain().is_single_proxy() ||
-        (!route->proxy_chain().GetProxyServer(0).is_http() &&
-         route->proxy_chain().GetProxyServer(0).scheme() != net::ProxyServer::SCHEME_SOCKS5) ||
-        (!no_auth && !legacy_http)) {
+        (!fixed_https && !no_auth && !legacy_http)) {
       return false;
     }
   }
@@ -166,12 +167,22 @@ bool AccessRouteRegistry::Install(uint64_t sequence, Snapshot snapshot) {
         key.registration, RegistrationBinding{group, route->proxy_chain(),
             LocalCredentials(route), ListenerBinding(snapshot, group)});
   }
+  const bool policy_changed = !last_policy_ ||
+      last_policy_->policy_generation != snapshot.policy.policy_generation;
   last_policy_ = snapshot.policy;
   installed_sequence_ = sequence;
   high_water_generations_ = common;
   snapshot_ = std::move(snapshot);
   for (const auto& key : retired) NotifyRegistrationRevoked(key);
+  if (policy_changed)
+    policy_observers_.Notify(snapshot_->policy.policy_generation);
   return true;
+}
+
+base::CallbackListSubscription AccessRouteRegistry::ObservePolicyChanges(
+    base::RepeatingCallback<void(uint64_t)> callback) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  return policy_observers_.Add(std::move(callback));
 }
 
 void AccessRouteRegistry::EnterRestoring() {
@@ -261,8 +272,8 @@ AccessRouteRegistry::Result AccessRouteRegistry::Resolve(
   if (!canonical.context) {
     return {};
   }
-  const auto match = aegis_access::EvaluateAccessPolicy(*canonical.context,
-                                                       snapshot_->policy);
+  const auto match = aegis_access::EvaluateRequiredSiteProxy(
+      *canonical.context, snapshot_->policy, expected.required_proxy_source);
   if (match.policy_state != aegis_access::PolicyState::kValid &&
       match.policy_state != aegis_access::PolicyState::kAbsent) {
     return {};

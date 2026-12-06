@@ -142,12 +142,17 @@ class AccessNetworkContextTransport
       const aegis_access::OwnershipKey& owner,
       const aegis_access::GenerationTuple& common, const std::string& group,
       const std::string& registration_id) const;
+  bool HasAcknowledgedFixedHttpsProxy(
+      const aegis_access::RegisteredProxyEndpoint& endpoint) const;
   bool HasAcknowledgedLegacyProxy(
       const aegis_access::OwnershipKey& owner,
       const aegis_access::GenerationTuple& common, const std::string& group,
       const std::string& registration_id) const;
 #endif
   using PrivateContext = std::shared_ptr<AccessPrivateContextClient>;
+  PrivateContext CurrentWebSocketContext(const aegis_access::OwnershipKey& owner,
+                                         const aegis_access::GenerationTuple& common) const;
+
   void SetNetworkServiceLookupForTesting(
       base::RepeatingCallback<std::optional<content::ServiceProcessId>(uint64_t)>
           lookup) {
