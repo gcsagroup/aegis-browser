@@ -5,7 +5,6 @@
 
 #include "base/functional/bind.h"
 #include "base/task/single_thread_task_runner.h"
-#include "chrome/browser/ui/webui/aegis/link_first_run_choice.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/common/aegis/link_account.h"
 #include "content/public/browser/navigation_controller.h"
@@ -71,11 +70,11 @@ class LoginReturn : public content::WebContentsObserver,
                   tab->GetLastCommittedURL() == Portal().Resolve("/account")) {
                 // 只给本次登录标签留下一次性回跳标记，手动打开账号页仍可管理同步。
                 LoginReturn::FromWebContents(tab.get())->completed_ = true;
+                // 首启身份仍挂在 WebContents 上。回跳不带 #welcome，
+                // 避免核验会话时重画登录前的欢迎界面。
                 tab->GetController().LoadURL(
-                    GURL(aegis::link::FirstRunChoice::From(tab.get())
-                             ? aegis::link::kWelcomePage
-                             : aegis::link::kPage),
-                    content::Referrer(), ui::PAGE_TRANSITION_AUTO_BOOKMARK, {});
+                    GURL(aegis::link::kPage), content::Referrer(),
+                    ui::PAGE_TRANSITION_AUTO_BOOKMARK, {});
               }
             },
             web_contents()->GetWeakPtr()));

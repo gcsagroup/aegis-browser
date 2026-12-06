@@ -1,0 +1,66 @@
+From 6b07c4cbaa340f36f528754eb79185dcb756182a Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Sun, 6 Dec 2026 12:03:57 +0800
+Subject: [PATCH] Keep the first-run login return in session verification until
+ startup resumes
+
+---
+ chrome/browser/resources/aegis/account.js           | 8 +++++---
+ chrome/browser/ui/webui/aegis/link_browser_login.cc | 9 ++++-----
+ 2 files changed, 9 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index dfea10a..6704343 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -242,9 +242,10 @@ async function refresh(mode = "identity", imports = []) {
+         throw error;
+       }
+     });
++    // 首启会话确认后由原生窗口恢复启动，此时也无需绘制同步设置。
++    if (welcomeWindow) return;
+     show(current);
+     el("status").textContent = "";
+-    if (welcomeWindow) return;
+     if (menuView() === "portal-profile") {
+       await call("portalProfile", { account: current.id });
+       return;
+@@ -449,7 +450,8 @@ window.addEventListener("hashchange", () => {
+ document.addEventListener("visibilitychange", () => {
+   if (!document.hidden && !background) void refresh();
+ });
+-// 会话尚未确认时不先渲染登录按钮，避免打开已登录账号页时闪过访客界面。
+-if (welcomeWindow) show(null);
++// 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
++// 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
++if (welcomeWindow && location.hash === "#welcome") show(null);
+ else el("heading").textContent = tr("checking");
+ void refresh();
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+index 2ea98c0..0d14551 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+@@ -5,7 +5,6 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/task/single_thread_task_runner.h"
+-#include "chrome/browser/ui/webui/aegis/link_first_run_choice.h"
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+ #include "chrome/common/aegis/link_account.h"
+ #include "content/public/browser/navigation_controller.h"
+@@ -71,11 +70,11 @@ class LoginReturn : public content::WebContentsObserver,
+                   tab->GetLastCommittedURL() == Portal().Resolve("/account")) {
+                 // 只给本次登录标签留下一次性回跳标记，手动打开账号页仍可管理同步。
+                 LoginReturn::FromWebContents(tab.get())->completed_ = true;
++                // 首启身份仍挂在 WebContents 上。回跳不带 #welcome，
++                // 避免核验会话时重画登录前的欢迎界面。
+                 tab->GetController().LoadURL(
+-                    GURL(aegis::link::FirstRunChoice::From(tab.get())
+-                             ? aegis::link::kWelcomePage
+-                             : aegis::link::kPage),
+-                    content::Referrer(), ui::PAGE_TRANSITION_AUTO_BOOKMARK, {});
++                    GURL(aegis::link::kPage), content::Referrer(),
++                    ui::PAGE_TRANSITION_AUTO_BOOKMARK, {});
+               }
+             },
+             web_contents()->GetWeakPtr()));

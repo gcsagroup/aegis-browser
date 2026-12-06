@@ -242,9 +242,10 @@ async function refresh(mode = "identity", imports = []) {
         throw error;
       }
     });
+    // 首启会话确认后由原生窗口恢复启动，此时也无需绘制同步设置。
+    if (welcomeWindow) return;
     show(current);
     el("status").textContent = "";
-    if (welcomeWindow) return;
     if (menuView() === "portal-profile") {
       await call("portalProfile", { account: current.id });
       return;
@@ -449,7 +450,8 @@ window.addEventListener("hashchange", () => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !background) void refresh();
 });
-// 会话尚未确认时不先渲染登录按钮，避免打开已登录账号页时闪过访客界面。
-if (welcomeWindow) show(null);
+// 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
+// 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
+if (welcomeWindow && location.hash === "#welcome") show(null);
 else el("heading").textContent = tr("checking");
 void refresh();
