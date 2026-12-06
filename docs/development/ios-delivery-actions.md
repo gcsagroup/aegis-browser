@@ -214,11 +214,12 @@ Choose `private_alpha: presets` or
 upload jobs require a match to the reviewed digest and the audience's approval.
 The approved input file and its connection parameters stay outside the repository.
 
-In external Beta, **Settings → Network acceleration → Test nodes** opens the
-catalogue. Testers can import and delete supported nodes, including the built-ins.
-The device-only Keychain keeps local imports, selection and deleted built-ins
-across upgrades. Previously distributed grant-based apps still accept grants
-for their signed catalogue.
+With the install-ready catalogue loaded on Alpha or Beta, **Settings → Network
+acceleration → Test nodes** opens the catalogue from an ordinary window. Testers
+can import supported nodes, delete any node and restore built-in nodes. The
+device-only Keychain retains imports, selection and deletions across upgrades.
+Previously distributed grant-based apps still accept grants for their signed
+catalogue.
 
 For the per-device grant catalogues, each installation generates a P-256 private key in its device-only iOS Keychain. In the ordinary profile, open Settings → Usage, then share the device authorization request privately. Verify the intended tester and run the following command on the operator Mac for that exact signed catalogue. Return the encrypted response separately to the same tester. They paste it into the authorization field and restart Aegis. A managed deployment can also supply that response under `AegisBetaDeviceGrant` in the Apple managed app configuration.
 
