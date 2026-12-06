@@ -4,7 +4,7 @@
 
 ## 需求来源与基线
 
-用户要求 Chromium Access 参考 SwitchyOmega 的功能，账号管理参考最新 iOS 的界面和配置。内部 Debug 和 Alpha 允许提供完整 Options 配置能力，Beta 及以上按照项目需求定义提供功能。日志能力对齐参考项目。参考项目的鸣谢目前仅放在仓库 README。
+用户要求 Chromium Access 参考 SwitchyOmega 的功能，账号管理参考最新 iOS 的界面和配置。内部 Debug 和 Alpha 允许提供完整 Options 配置能力，Beta 及以上按照项目需求定义提供功能。日志能力对齐参考项目。参考项目的鸣谢见[第三方声明](../../../THIRD_PARTY_NOTICES.md#design-acknowledgements)。
 
 这里的 Options 是截图中的设置页。它包含 Interface、General、Import/Export、Theme、Builtin、代理 Profile、auto switch、New profile、Apply changes、Discard changes 和 About 中的错误日志导出、选项重置。
 

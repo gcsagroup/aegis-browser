@@ -10,19 +10,13 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md) | **繁體中文**
 
-[![CI](https://github.com/gcsagroup/aegis-browser/actions/workflows/quality.yml/badge.svg?branch=main&event=push)](https://github.com/gcsagroup/aegis-browser/actions/workflows/quality.yml) [![C++ 單元測試](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml/badge.svg?branch=main&event=push)](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml) [![Codacy Grade](https://app.codacy.com/project/badge/Grade/7b3008e649154ca0a7d5906c514488cc?branch=main)](https://app.codacy.com/gh/gcsagroup/aegis-browser/dashboard?branch=main) [![License: Apache-2.0](assets/badges/license.svg)](LICENSE) [![App Store (HK) 1.0.0](https://img.shields.io/badge/App_Store_HK-1.0.0-007AFF?logo=apple&logoColor=white)](https://apps.apple.com/hk/app/gcsa-aegis/id6827988433)
+[![CI](https://github.com/gcsagroup/aegis-browser/actions/workflows/quality.yml/badge.svg?branch=main&event=push)](https://github.com/gcsagroup/aegis-browser/actions/workflows/quality.yml) [![C++ 單元測試](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml/badge.svg?branch=main&event=push)](https://github.com/gcsagroup/aegis-browser/actions/workflows/cpp-unit-tests.yml) [![Codacy Grade](https://app.codacy.com/project/badge/Grade/7b3008e649154ca0a7d5906c514488cc?branch=main)](https://app.codacy.com/gh/gcsagroup/aegis-browser/dashboard?branch=main) [![License: Apache-2.0](assets/badges/license.svg)](LICENSE) [![App Store (HK) 1.0.3](https://img.shields.io/badge/App_Store_HK-1.0.3-007AFF?logo=apple&logoColor=white)](https://apps.apple.com/hk/app/gcsa-aegis/id6827988433)
 
 **一個本機優先的隱私與安全瀏覽器，內建可控的 AI Agent。**
 
 [開始參與](#開始參與) · [平台進度](#平台進度) · [路線圖](docs/roadmap.zh-TW.md) · [文件](docs/README.zh-TW.md)
 
-Aegis Browser 1.0.0 已在 App Store 上架，支援 iPhone 和 iPad。外部 Beta 可透過 [TestFlight](https://testflight.apple.com/join/EwUW1VDx) 加入。先前的開發里程碑見[變更日誌](CHANGELOG.zh-TW.md)。
-
-iOS 1.0.1 候選版在設定中新增「開源授權與鳴謝」。組建狀態請見[變更日誌](CHANGELOG.zh-TW.md#ios--ipados-101--testflight)。
-
-## 桌面帳號與同步
-
-在設定開啟 Aegis Link，輸入服務商的 HTTPS 入口網址，登入後保留分頁。回到同步頁，勾選書籤或字級，輸入至少 12 個字元的獨立同步密語，再按下立即同步。另一台裝置使用相同的入口、帳號和密語。將網頁存入書籤列上以帳號電子郵件命名的 Aegis Link 資料夾。字級包含預設和最小字級。若兩台裝置均有修改，可選擇要保留的副本。服務商無法找回同步密語。
+Aegis Browser 1.0.3 已在 App Store 上架，支援 iPhone 和 iPad。本次維護更新調整了「設定 → 關於」中的網站、技術支援和隱私權政策連結。開放原始碼授權與致謝也可在此離線檢視。[發布說明](https://github.com/gcsagroup/aegis-browser/releases/tag/ios/1.0.3-release.20)
 
 ## 核心能力
 
@@ -34,6 +28,12 @@ iOS 1.0.1 候選版在設定中新增「開源授權與鳴謝」。組建狀態�
 | 存取策略 | 透過原生代理元件路由選定流量；必要路徑不可用時按 fail-closed 處理。 | macOS：原始碼已包含，整合與真實網路驗收待完成。 |
 
 ## 開始參與
+
+### 桌面帳號與同步
+
+首次啟動時，在歡迎視窗選擇「登入」或「保持未登入狀態」。登入後，點選工具列上的頭像即可查看帳號名稱和電子郵件地址。「管理您的 Aegis Link 帳號」會開啟入口網站的個人資料頁面，「您在 Aegis Browser 中的帳號」可選擇要同步的項目。選擇「立即同步」後，瀏覽器會開啟首頁，並在背景同步。
+
+將要同步的書籤儲存在書籤列的「Aegis Link · 電子郵件」資料夾。同步的字級包含預設和最小字級。請在另一台裝置登入同一個帳號。如果兩端都有修改，請開啟瀏覽器的帳號頁面，選擇「處理同步問題」，再選擇要保留的副本。舊版加密的資料在移轉時需要輸入一次原始密語。
 
 ### 準備開發環境
 
@@ -54,6 +54,10 @@ mise exec -- pnpm run quality:fast
 
 [Browser 指南](apps/browser/README.zh-TW.md)包含主機相依項目、`depot_tools`、獨立 Chromium 原始碼、補丁重放、建置與驗證步驟。
 
+### 為桌面建置設定 Aegis Link
+
+開發版會連線至 `http://localhost:5176`。打包時，使用 GN 參數 `aegis_link_environment` 選擇環境，並用 `aegis_link_portal` 指定入口網站。測試版和正式版必須明確指定 HTTPS 網域。Windows 和 macOS 的正式版預設組態會在 GN 產生建置檔案時讀取 `AEGIS_LINK_PRODUCTION_PORTAL`。
+
 ### 開啟 iOS 專案
 
 開啟 `apps/ios/Aegis.xcodeproj`；Xcode 和 iPhone/iPad Simulator 設定見 [iOS 指南](apps/ios/README.zh-TW.md)。僅重新產生專案時需要 XcodeGen。
@@ -62,10 +66,11 @@ mise exec -- pnpm run quality:fast
 
 | 平台 | 階段 | 狀態 |
 | --- | --- | --- |
-| iOS / iPadOS | 已上架維護 | App Store 1.0.0 已公開。目前維護這條已發布線，並驗收 Access。[美國](https://apps.apple.com/us/app/gcsa-aegis/id6827988433) · [香港](https://apps.apple.com/hk/app/gcsa-aegis/id6827988433) · [TestFlight Beta](https://testflight.apple.com/join/EwUW1VDx) |
-| macOS | 爭發布資格 | Chromium 整合已在原始碼中。執行驗收和散布資格仍未完成。 |
+| iOS / iPadOS | 已上架維護 | GeoSite 規則復原與網址列修正已合併至上游 main。[原始碼變更](https://github.com/gcsagroup/aegis-browser/pull/287) · [美國 App Store](https://apps.apple.com/us/app/gcsa-aegis/id6827988433) · [香港 App Store](https://apps.apple.com/hk/app/gcsa-aegis/id6827988433) |
+| macOS | 發布驗收 | Apple Silicon 測試 DMG 0.8.0（組建 1）已發布，採用臨時簽署。App 內更新已透過本機 Sparkle 更新來源驗證。正式 Developer ID 簽署和公證散布仍待完成。[測試 DMG](https://github.com/gcsagroup/aegis-browser/releases/tag/candidate/macos/0.8.0-ad-hoc.1) · [更新驗收](https://github.com/gcsagroup/aegis-browser/pull/309) |
 | Windows | 同事負責 · 原生驗收暫停 | 同事負責 Windows 原始碼移植和原生驗收。runner 准入及原生建置、測試、瀏覽器和安裝器驗收按既有決定保持暫停。這條線不阻塞 iOS 或 macOS。 |
-| Android / Linux | 後續 | 已有原始碼和評估入口；目前不承諾近期發布。 |
+| Android | 封裝驗證 | 交付流程已將 Chromium 編譯與簽署拆開。Alpha 0.8.0（組建 1）的封裝嘗試[於 2026 年 12 月 1 日失敗](https://github.com/gcsagroup/aegis-browser/actions/runs/46476949318)。12 月 2 日的[重試失敗](https://github.com/gcsagroup/aegis-browser/actions/runs/46828744951)，[隨後一次嘗試遭取消](https://github.com/gcsagroup/aegis-browser/actions/runs/46881472053)。截至 12 月 4 日，上游尚未發布此組建的封裝產物。 [交付流程變更](https://github.com/gcsagroup/aegis-browser/pull/310) |
+| Linux | 評估 | 已有原始碼和評估入口。 |
 
 iOS 維護與 macOS 發布資格並行。Windows 保持在負責該軌道的同事手上。Access 順序和完成標準見[路線圖](docs/roadmap.zh-TW.md)。
 
@@ -94,8 +99,6 @@ Fork [`gcsagroup/aegis-browser`](https://github.com/gcsagroup/aegis-browser)，�
 ### 授權與致謝
 
 GCSA 原創原始碼採用 [Apache-2.0](LICENSE)。第三方元件保留各自授權，見[第三方聲明](THIRD_PARTY_NOTICES.md)。
-
-感謝 SwitchyOmega 作者為 Access 設計提供 Proxy 設定與切換規則的參考，也感謝 ZeroOmega 作者提供 Options 設定介面的參考。兩個專案均採用 GPL-3.0-or-later 授權。[SwitchyOmega](https://github.com/FelisCatus/SwitchyOmega) · [ZeroOmega](https://github.com/zero-peak/ZeroOmega)
 
 <details>
 <summary>徽章說明</summary>
