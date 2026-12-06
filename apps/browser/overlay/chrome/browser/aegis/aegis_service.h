@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/functional/callback.h"
@@ -175,6 +176,22 @@ class AegisService : public KeyedService,
   void RemoveObserver(AegisServiceObserver* observer);
 
   PagePrivacySummary GetPageSummary(content::WebContents* web_contents) const;
+  struct SiteLanguage {
+    std::string_view tag;
+    std::u16string_view name;
+  };
+  // 站点面板与顶层文档请求共用这组有效语言。
+  static constexpr SiteLanguage kSiteLanguages[] = {
+      {"zh-CN", u"简体中文"}, {"zh-TW", u"繁體中文"}, {"en", u"English"},
+      {"ja", u"日本語"},      {"ko", u"한국어"},      {"de", u"Deutsch"},
+      {"fr", u"Français"},    {"es", u"Español"}};
+  std::string SiteContentLanguage(const GURL& url) const;
+  bool SetSiteContentLanguage(const GURL& url, const std::string& language);
+  // 子域可继承主域规则，显式空值表示跟随浏览器。Mac 盾牌的手选仅作用于当前主机。
+  static bool CanInheritSiteContentLanguage(const GURL& url);
+  std::optional<std::string> HostContentLanguage(const GURL& url) const;
+  bool SetHostContentLanguage(const GURL& url,
+                              std::optional<std::string> language);
   bool IsSitePaused(const std::string& host) const;
   void SetSitePaused(const std::string& host,
                      bool paused,
@@ -349,6 +366,10 @@ class AegisService : public KeyedService,
   const std::string torrent_owner_id_;
   raw_ptr<PrefService> prefs_ = nullptr;
   raw_ptr<Profile> profile_ = nullptr;
+  std::optional<std::string> ReadContentLanguageRule(const std::string& key) const;
+  bool WriteContentLanguageRule(const std::string& key,
+                                const std::optional<std::string>& language);
+  base::DictValue private_site_languages_;
   PrivacyEventStore privacy_events_;
   std::unique_ptr<FilterListUpdater> filter_list_updater_;
   std::unique_ptr<ThreatFeedUpdater> threat_feed_updater_;

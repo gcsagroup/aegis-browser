@@ -140,6 +140,12 @@ Windows 界面验收使用共享的 [验收脚本](./scripts/windows-agent-ui-ac
 
 下载功能位于 Chromium 原生 `chrome://downloads` 和 `chrome://settings/downloads`。视频提取、媒体转换、FFmpeg 和预装下载扩展不属于产品范围。
 
+### macOS 网站内容语言
+
+打开网站后，点击地址栏盾牌，在「网站内容语言」中为当前主机选择语言，然后刷新页面。浏览器在主文档请求中发送这项语言偏好，页面脚本也能通过 `navigator.language` 和 `navigator.languages` 读取它。网站自行决定提供哪些语言的内容。
+
+跨站跳转和内嵌页面分别按目标主机取值。选择「跟随浏览器」并刷新，可以恢复浏览器默认语言。此设置不更改 macOS 的语言、后台 Worker 的语言或 `Intl` 的默认格式语言。
+
 ## 发布边界
 
 桌面发布前，同一候选必须完成：

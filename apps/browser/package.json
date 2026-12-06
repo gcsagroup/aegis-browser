@@ -36,6 +36,7 @@
     "verify:fingerprint-runtime": "node ./scripts/verify-fingerprint-runtime.mjs --require-webgpu",
     "verify:miner-runtime": "node ./scripts/verify-miner-runtime.mjs",
     "verify:multisite-runtime": "bash ./scripts/verify-multisite-runtime.sh",
+    "verify:site-language": "node ./scripts/verify-site-language-runtime.mjs",
     "android:gclient": "bash ./scripts/enable-android-gclient.sh",
     "android:keystore": "bash ./scripts/android-keystore.sh",
     "sign": "bash ./scripts/sign-chromium-app.sh",

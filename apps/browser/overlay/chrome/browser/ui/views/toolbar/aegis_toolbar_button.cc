@@ -27,7 +27,10 @@
 #include "url/origin.h"
 #include "chrome/browser/browser_process.h"
 #if BUILDFLAG(IS_MAC)
+#include "base/containers/span.h"
 #include "chrome/browser/aegis/access/access_build_channel.h"  // nogncheck
+#include "ui/base/models/simple_combobox_model.h"
+#include "ui/views/controls/combobox/combobox.h"
 #endif
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 #include "chrome/browser/aegis/access/access_account_refresh.h"
@@ -433,6 +436,70 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     if (GetWidget()) GetWidget()->Close();
     chrome::Reload(browser_, WindowOpenDisposition::kCurrentTab);
   }
+#if BUILDFLAG(IS_MAC)
+  void AddSiteLanguageControl(views::View* parent) {
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service || !address_.SchemeIsHTTPOrHTTPS()) {
+      return;
+    }
+    const auto title =
+        Copy(u"网站内容语言", u"Website content language", u"網站內容語言");
+    AddLabel(parent, title + u" · " + base::UTF8ToUTF16(address_.host()));
+    std::vector<ui::SimpleComboboxModel::Item> items;
+    if (aegis::AegisService::CanInheritSiteContentLanguage(address_)) {
+      items.emplace_back(Copy(u"继承主域设置", u"Use parent site setting",
+                              u"繼承主網域設定"));
+    }
+    const size_t browser_default_index = items.size();
+    items.emplace_back(Copy(u"跟随浏览器", u"Browser default", u"跟隨瀏覽器"));
+    const auto saved = service->HostContentLanguage(address_);
+    size_t selected = saved.has_value() ? browser_default_index : 0;
+    for (const auto& language : aegis::AegisService::kSiteLanguages) {
+      if (saved && language.tag == *saved) {
+        selected = items.size();
+      }
+      items.emplace_back(std::u16string(language.name));
+    }
+    auto* select = parent->AddChildView(std::make_unique<views::Combobox>(
+        std::make_unique<ui::SimpleComboboxModel>(std::move(items))));
+    select->GetViewAccessibility().SetName(title);
+    select->SetSelectedIndex(selected);
+    select->SetCallback(base::BindRepeating(&AegisPageBubble::SaveSiteLanguage,
+                                            base::Unretained(this), select,
+                                            browser_default_index));
+    AddLabel(parent,
+             Copy(u"刷新后，页面请求和页面的 Navigator 将使用所选语言。"
+                  u"后台脚本和默认格式语言不变。",
+                  u"Reload to use this language for the document request and "
+                  u"its Navigator. Workers and default formatting keep their "
+                  u"usual language.",
+                  u"重新載入後，頁面請求和頁面的 Navigator 會使用所選語言。"
+                  u"背景指令碼與預設格式語言不變。"));
+  }
+
+  void SaveSiteLanguage(views::Combobox* select, size_t browser_default_index) {
+    if (!Valid() || !select->GetSelectedIndex()) {
+      return;
+    }
+    const size_t index = *select->GetSelectedIndex();
+    const auto languages = base::span(aegis::AegisService::kSiteLanguages);
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service || index > browser_default_index + languages.size()) {
+      return;
+    }
+    std::optional<std::string> value;
+    if (index == browser_default_index) {
+      value.emplace();
+    } else if (index > browser_default_index) {
+      value.emplace(languages[index - browser_default_index - 1].tag);
+    }
+    if (service->SetHostContentLanguage(address_, std::move(value))) {
+      site_language_reload_pending_ = true;
+      RefreshSoon();
+    }
+  }
+#endif  // BUILDFLAG(IS_MAC)
+
   void Pause() {
     if (!Valid()) return;
     if (auto* service = ServiceForWebContents(browser_, source_.get())) {
@@ -946,6 +1013,16 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
                          base::NumberToString16(summary_.total) + Copy(u" 项处理", u" actions", u" 項處理"));
     if (summary_.miner_alerts > 0)
       AddLabel(panel_, Copy(u"发现挖矿风险（仅观察）", u"Mining risk detected (observe-only)", u"發現挖礦風險（僅觀察）"));
+#if BUILDFLAG(IS_MAC)
+    AddSiteLanguageControl(panel_);
+    if (site_language_reload_pending_) {
+      Button(panel_, Copy(u"重新加载本站", u"Reload this site", u"重新載入本站"),
+             base::BindRepeating(&AegisPageBubble::Reload, base::Unretained(this)));
+      AddLabel(panel_, Copy(u"重新加载后，尚未提交的输入可能丢失。",
+                            u"Unsent input may be lost when reloading.",
+                            u"重新載入後，尚未送出的輸入可能遺失。"));
+    }
+#endif
     Button(panel_, Copy(u"保护明细", u"Protection details", u"保護明細"),
            base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this), "privacy"));
     if (expanded_.contains("privacy")) {
@@ -1062,6 +1139,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   int revision_ = -1;
   uint64_t access_revision_ = 0;
   std::optional<aegis::access::AccessSiteProxyBubbleSnapshot> access_snapshot_;
+#if BUILDFLAG(IS_MAC)
+  bool site_language_reload_pending_ = false;
+#endif
   std::set<std::string> expanded_;
   std::u16string notice_;
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
