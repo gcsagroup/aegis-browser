@@ -155,6 +155,8 @@ async function runBrowser(fixture, executable) {
       assert.ok(stdout.includes(marker), '浏览器必须成功加载本机测试页');
     }
     verifyContentScope(fixture.embedded, fixture.observations[0]?.language);
+  } catch (error) {
+    throw new Error('独立浏览器的语言检查失败：' + error.message, {cause: error});
   } finally {
     await rm(profile, {recursive: true, force: true, maxRetries: 3, retryDelay: 100});
   }
@@ -168,7 +170,7 @@ async function selfTest(fixture) {
   for (const host of ['other.test:' + localPort, contentHost + ':0']) {
     const status = await new Promise((done, fail) =>
       get({hostname: '127.0.0.1', port: localPort, path: '/scope', headers: {Host: host}},
-        response => { response.resume(); done(response.statusCode); }).on('error', fail));
+        response => { response.resume(); done(response.statusCode); }).on('error', error => { fail(error); }));
     assert.equal(status, 404, '服务只接受已知主机与实际监听端口');
   }
   let target = fixture.url(0);
@@ -177,7 +179,7 @@ async function selfTest(fixture) {
     const url = new URL(target);
     const response = await new Promise((success, failure) =>
       get({hostname: '127.0.0.1', port: url.port, path: url.pathname,
-        headers: {Host: url.host, 'Accept-Language': language}}, success).on('error', failure));
+        headers: {Host: url.host, 'Accept-Language': language}}, success).on('error', error => { failure(error); }));
     const chunks = [];
     for await (const chunk of response) chunks.push(chunk);
     if (index > 0 && index < pages.length - 1) {
