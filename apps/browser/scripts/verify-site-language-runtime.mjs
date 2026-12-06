@@ -37,7 +37,11 @@ async function startFixture() {
   const embedded = {};
   const routes = pages.map(([host, path], index) => ({host, path, index}));
   const hosts = [...new Set([...routes.map(route => route.host), frameHost])];
-  const html = {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'};
+  const documentHeaders = Object.freeze({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  });
   const server = createServer((request, response) => {
     const port = server.address().port;
     const host = hosts.find(name => request.headers.host === name + ':' + port);
@@ -50,7 +54,7 @@ async function startFixture() {
     const language = request.headers['accept-language'] ?? null;
     if (host === contentHost && target.pathname === '/scope') {
       embedded.document = language;
-      response.writeHead(200, html).end(scopePage);
+      response.writeHead(200, documentHeaders).end(scopePage);
       return;
     }
     if (host === contentHost && target.pathname === '/pixel') {
@@ -63,12 +67,12 @@ async function startFixture() {
     }
     if (host === frameHost && target.pathname === '/embed') {
       embedded.frameRequest = language;
-      response.writeHead(200, html).end(baselinePage);
+      response.writeHead(200, documentHeaders).end(baselinePage);
       return;
     }
     if (host === configuredFrameHost && target.pathname === '/configured-frame') {
       embedded.configuredFrameRequest = language;
-      response.writeHead(200, html).end(configuredPage);
+      response.writeHead(200, documentHeaders).end(configuredPage);
       return;
     }
     if (host === configuredFrameHost && target.pathname === '/configured-read') {
@@ -87,7 +91,7 @@ async function startFixture() {
     if (route.index > 0 && route.index < routes.length - 1) {
       response.writeHead(302, {Location: url(route.index + 1), 'Cache-Control': 'no-store'}).end();
     } else {
-      response.writeHead(200, html).end(baselinePage);
+      response.writeHead(200, documentHeaders).end(baselinePage);
     }
   });
   server.listen(0, '127.0.0.1');
