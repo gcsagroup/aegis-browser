@@ -6,11 +6,13 @@
 
 ## 技术决定
 
-三端采用应用内按站点保护。浏览器根据受信的站点归属和账户授权决定出口，把受保护流量交给本应用持有的回环监听，由锁定版本的 Xray 使用获准上游转发。普通导航保留用户原有网络配置。盾牌、设置页和失败页重试入口调用同一套平台路由服务。系统全局代理和 VPN 权限均不属于这条网页链路。
+三端采用应用内按站点保护。浏览器根据受信的站点归属和账户授权决定出口，把受保护流量交给本应用持有的回环监听，由选定的包内核心使用获准上游转发。普通导航保留用户原有网络配置。盾牌、设置页和失败页重试入口调用同一套平台路由服务。系统全局代理和 VPN 权限均不属于这条网页链路。
 
-三端共用 Xray 源码版本与升级记录、授权和监听登记合同、同一组行为验收用例。iOS 与 Android 还可共用已有 Go 运行时代码。macOS 保留独立核心进程及其监听租约补丁。三端各自产生和验证平台制品。[iOS 核心](../../../apps/ios/EmbeddedCore/README.md) · [macOS 核心](../../../apps/browser/access-owned-core/README.md) · [Android 核心跟踪](https://github.com/gcsagroup/aegis-browser/issues/259)
+三端分别维护 Xray 与 sing-box 的源码锁和升级记录，共用授权和监听登记合同、同一组行为验收用例。iOS 与 Android 还可共用已有 Go 运行时代码。macOS 保留独立核心进程及其监听租约补丁。三端各自产生和验证平台制品。[iOS 核心](../../../apps/ios/EmbeddedCore/README.md) · [macOS 核心](../../../apps/browser/access-owned-core/README.md) · [Android 核心跟踪](https://github.com/gcsagroup/aegis-browser/issues/259)
 
 V2rayU 提供了版本明确的参照。v4.2.8 将可执行文件安装到用户目录，v5.4.1 将核心放到 `/usr/local/v2rayu`，用户目录保存配置等可变数据。Aegis 采用代码与数据分离，核心随浏览器整包升级，站点代理由应用管理。Gatekeeper 结论以 Aegis 自己的交付候选为准。[v4 安装](https://github.com/yanue/V2rayU/blob/v4.2.8/V2rayU/install.sh) · [v5 安装](https://github.com/yanue/V2rayU/blob/v5.4.1/Build/install.sh)
+
+下表列出 Xray 基线与现有平台接线。第二核心的包布局、运行接口和验收见下文。
 
 | 平台 | 核心如何运行 | 浏览器如何使用它 | 首个需要补齐的环节 |
 | --- | --- | --- | --- |
@@ -29,17 +31,47 @@ V2rayU 提供了版本明确的参照。v4.2.8 将可执行文件安装到用户
 
 跨端合同落在三个边界。设置端只提交站点、意图和节点来源引用；原生控制面使用受信渠道与 Profile 解析引用，生成单一获准出站的配置，秘密只交给核心。核心返回已准备的本地监听及可撤销租约；浏览器确认绑定后，UI 才展示「已连接」。端点登记、生命周期事件和失败原因共用字段含义与兼容用例，Swift、JNI、Mojo 各用现有类型承载。运行时拒绝未知合同版本，保留原保护意图等待恢复。
 
-## Xray 与 sing-box 分别能测什么
+## sing-box 第二内置核心接入方案
 
 本提案以仓库锁定的 Xray 为首轮产品候选。上游 `8a28e6eb` 与 fork `32e9ef1a` 的构建基线中，尚未发现把完整 sing-box 可执行文件或库编入 Aegis 的入口。开发工具支持从 sing-box 客户端导出文件中提取获准的 VLESS REALITY/Vision 字段；该用例验证配置兼容性，运行时身份仍由实际启动或链接的核心决定。[macOS Xray 锁](../../../apps/browser/access-owned-core/owned-core-lock.json) · [iOS 核心锁](../../../apps/ios/EmbeddedCore/embedded-core-lock.json) · [导入范围](../ios-access-local-v2ray-config-NOTES.md)
 
 | 测试对象 | 开发阶段可执行的验证 | 通过条件与证据边界 |
 | --- | --- | --- |
-| Aegis 锁定的 Xray | 先执行下节的启动回归，再用开发 App 跑 SG01 单条及 A89 四组合 | 回归核对锁定摘要、stdin 和 FD 3 租约。真 App 按对应构建核对授权、指定出口收件及断流 |
+| Aegis 锁定的 Xray | 先执行后文的 macOS 启动回归，再用开发 App 跑 SG01 单条及 A89 四组合 | 回归核对锁定摘要、stdin 和 FD 3 租约。真 App 按对应构建核对授权、指定出口收件及断流 |
 | 独立 sing-box 对照 | 在开发机以独立进程绑定数值回环地址，使用 SOCKS5 向受控 HTTP 源站发送一次唯一标记 | 对照客户端收到回显，源站收到同一标记一次。记录实际 sing-box 版本和入出站协议。这一层可以独立复现 |
 | 拟内置的 sing-box | 待单个平台有可识别的包内核心或链接库后，显式选择该核心，沿用同一组浏览器行为用例 | 在回执中绑定包标识、核心版本及摘要、实际进程或库身份。覆盖启动、监听所有权、首包、DNS、撤销和宿主退出；按该核心明确支持的协议组合记录通过、失败或未覆盖 |
 
-若决定引入第二核心，需评审来源锁、构建产物与许可、各平台宿主接口，以及与默认 Xray 共存时的选择规则。一个核心启动失败时保持原站点保护意图，防止静默换核掩盖故障。开发对照和包内功能验收均可先于发行公证开展。[现有 iOS 出站协议设计](ios-egress-protocols-groups-sdd.zh-CN.md)
+### 三端的包内形态
+
+本提案选定 **Xray 为兼容默认核心，sing-box 为第二内置核心**。首批在 DEV／内部 Alpha 的独立测试 Profile 开放显式选核。两个核心分别锁定上游版本、提交、补丁、Go 工具链、模块图和构建标签；包内能力清单按平台、架构、核心和协议列出实际编入的组合。本机安装的 CLI 只用于独立对照。协议按核心分别登记；新增 sing-box 专属协议时另列准入用例。[现有 iOS 出站协议设计](ios-egress-protocols-groups-sdd.zh-CN.md)
+
+| 平台 | 打包与宿主接口 | 如何证明包内实际运行了所选核心 |
+| --- | --- | --- |
+| macOS | 在同一 Framework 的实际版本目录并列放置 `Helpers/xray` 和 `Helpers/sing-box`，后者由锁定的 sing-box 和 Aegis 宿主适配代码构建。浏览器从随包清单中的两个固定相对路径选取一个，按核心生成配置，经 stdin 传入。sing-box 适配层须实现父进程退出监视、回环端口 0、经 FD 3 交回实际监听租约，以及关闭活动流。完整移植这些语义前，该候选保持未准入 | 记录浏览器实际拉起的子进程身份、固定包内路径、签名后或开发构建摘要、监听代次。核对收到的 FD 对应此子进程的监听，退出后端口释放。逐个 helper 校验摘要与许可；发行阶段再逐个签名、公证核对 |
+| iOS | 扩展已有 Go bridge，在**一个** `AegisEmbeddedCore.xcframework` 中编入两套后端和一个 Go runtime。分别生成设备 arm64 与受支持的模拟器 slice；设备包只链接设备 slice。Swift 按实例选择后端，沿用应用持有的回环监听和 DataStore 代理，由所选实例承担拨号、取消和关闭。不要求 VPN 或 Network Extension | 核对归档中实际链接的 slice、桥接符号和最终载体，再由该实例回报核心标识、构建身份及本代流计数。在开发签名的 iPhone 上用 WKWebView 取证，模拟器另记 |
+| Android | 在现有 arm64 `c-shared` 模块中编入两个后端，共用一个 Go runtime，随签名 APK 交付 `lib/arm64-v8a/libaegis_android_access_core.so`。扩展版本化 C ABI，以核心标识创建句柄，保留旧入口的 Xray 默认语义。JNI 按句柄执行 Prepare、Activate、Revoke、Destroy，继续使用浏览器的 Network Service 登记 | 从实际安装的 APK 或 ABI split 核对库摘要、ABI 版本与后端清单。在 Android 设备上对照加载库的构建身份、所选句柄的核心标识、流计数和监听代次 |
+
+移动端先用同一模块图构建双后端，检查传递依赖能否选出兼容版本，再对原 Xray 路径做协议回归，记录安装包增量、冷启动及内存。构建或回归失败时，该平台继续提供原 Xray 候选。公开分发前按最终锁定提交和链接方式核对许可、对应源码、修改说明、命名条款及渠道条件；开发机对照所用 v1.14.4 的许可文本给出了 GPL v3 或更高版本及命名条款。[sing-box v1.14.4 许可](https://github.com/SagerNet/sing-box/blob/v1.14.4/LICENSE) · [现有 iOS 构建及链接验证](../../../apps/ios/EmbeddedCore/README.md) · [Android 核心跟踪](https://github.com/gcsagroup/aegis-browser/issues/259)
+
+### 选核、换核与恢复
+
+1. **保存意图。** 设置页在当前 Profile 提供“自动、Xray、sing-box”。持久化核心偏好和受信节点引用；普通与私密分开。旧配置缺少新字段时按既有 Xray 语义恢复。未知核心标识保留站点保护意图并提示重选。网页、分享链接及导入 JSON 只贡献获准的节点字段，不能指定可执行路径、强制切核或扩大授权。
+2. **启动前决定一次。** 原生控制面取包内实际编入的能力、渠道准入、账户或测试 Profile 授权、节点协议和所选入站的交集。显式模式只接受指定核心；不可用时显示原因并阻断。自动模式在交集内优先 Xray，只有 sing-box 已获准且 Xray 不支持该组合时才预选 sing-box。两个核心均不可用时保持阻断。创建实例之后发生 TLS、探活、超时或配额失败时，结束该次操作；切换内核需要新的选择与授权检查。
+3. **把决定绑定到流。** 由原生层将同一份受信节点模型分别映射为两套白名单配置。实例复用键及每站登记增加实际核心标识、构建身份和配置修订；探测、发布和撤销回调须匹配实例与代次。两个后端都编入包时，只有被选中的实例接收该登记的请求。诊断展示“偏好、实际核心、版本、入站、代次、失败原因”，不输出节点秘密。
+4. **切换与降级。** Xray → sing-box 与反向切换均先栅住受影响站点，再依现有合同结束旧流、核验新端点并登记。保留未撤销的其他消费者，拒绝旧代回调。重新启动或网络切换后重取授权，绝不恢复旧端口。若回滚版本不识别显式 sing-box 绑定，迁移必须让该站保持待重绑；无法保证此行为时，先停用该作用域的版本回滚。[应用级回环入站合同](app-inbound-contract.zh-CN.md)
+
+### 公证前的双核心真流量验收
+
+**前提。** 每个平台使用一份同时编入两个核心的开发包，保留构建提交、包摘要和清单。macOS 使用正常开发环境可运行的本地开发 App，iOS 使用开发签名的设备包，Android 使用开发签名 APK。在本应用的浏览器 UI 中显式选核、Apply，并用隔离测试 Profile 访问受控 HTTPS 源站。测试使用有独立收件日志的授权节点及可区分的保护出口与原连接；系统全局代理和默认安全策略保持原样。macOS 公证及离线 Finder 首启另行验证。
+
+| 用例 | 操作与可判定的结果 |
+| --- | --- |
+| 同条件对测 | 先锁 Xray，再锁 sing-box。使用同包、同站点、同一已授权节点与同一入站，给每次导航单独生成 nonce。先测 SOCKS5 → SG01 WS/TLS；再按两个核心各自声明的能力补 HTTP／SOCKS5 × REALITY/Vision／WS-TLS。没有准入的格子记为未覆盖并验证显式选择受阻 |
+| 证明实际走了该核心 | 对齐实际子进程或库实例身份、当前登记、浏览器路由记录、该实例的流增量、受控上游转发记录，以及源站收到的 nonce 和出口。由测试页面校验响应回显。设备侧取 WKWebView／Chromium 各自可观测的绑定证据。单看出口 IP 分不出同节点上的两套核心；仅配置检查、监听就绪或独立 CLI 成功均不足以给本行记通过 |
+| 防止旁路 | 另用明确选择原连接的独立对照访问源站，确认原连接确实可观测。随后撤销所选核心的授权或终止实例，用新 nonce 发起受保护请求，检验原连接和备用核心均无新增转发，源站未收到该请求；同时检查既有网页 WS/WSS 关闭。用唯一域名另验 DNS，区分网站解析与节点引导解析 |
+| 切换、重启及恢复 | 两个方向各切换一次。核验旧连接结束、新首包在新登记确认之后发出、写请求没有重放；重启后显式选择仍按原意恢复。iOS 加测换网与 DataStore 退役，Android 加测进程回收与 Network Service 重建，Mac 加测宿主退出和 helper 回收 |
+
+回执按「平台／系统、包摘要、显式选择、实际核心及构建身份、入站、出站、代次、nonce、出口和收件结果」逐行保存。功能验收以同一行的浏览器与源站证据为准。一端或一个核心通过只开放对应组合；内置 sing-box 的三端实测结果在后续实现 PR 填写。
 
 ## macOS 开发阶段怎样跑通
 
@@ -104,6 +136,6 @@ python3 apps/browser/access-owned-core/test_startup.py "$PWD/.artifacts/access-d
 ## 实施顺序与放行条件
 
 1. **先交一套三端共用的行为样例。** 对每例记录输入渠道、站点与 Profile、授权状态、预期选择、允许派发时点、撤销动作和预期源站收件。首批覆盖正常保护、显式原连接、缺少订阅、切账户、额度耗尽、启动恢复、私密隔离、迟到回调及不重放写请求。各端测试驱动消费相同预期，核心 ABI 和系统代理 API 由平台适配。
-2. **按依赖交付。** Mac 先取得 SG01 单条开发回执，再补同候选四组合、故障与包内原地执行。共享实例快切在基础链路稳定后独立验证。后续发行候选执行 #277。移动端可并行准备共用用例，按 iOS、Android 分别取得真机回执。每个平台按本端已通过的组合决定开放范围。[iOS 入口](ios-app-inbound-sdd.zh-CN.md) · [macOS 验收](https://github.com/gcsagroup/aegis-browser/issues/209) · [Android 验收](https://github.com/gcsagroup/aegis-browser/issues/210)
+2. **按依赖交付。** Mac 先取得 SG01 单条开发回执，再补同候选四组合、故障与包内原地执行。共享实例快切在基础链路稳定后独立验证。后续发行候选执行 #277。移动端可并行准备共用用例，按 iOS、Android 分别取得真机回执。每个平台先保留 Xray 对照，再用同包的 sing-box 补齐相应组合，按核心分别开放。[iOS 入口](ios-app-inbound-sdd.zh-CN.md) · [macOS 验收](https://github.com/gcsagroup/aegis-browser/issues/209) · [Android 验收](https://github.com/gcsagroup/aegis-browser/issues/210)
 3. **按平台、渠道和组合放行。** A89 基线为 HTTP／SOCKS5 入站分别搭配 VLESS REALITY/Vision、VLESS WS/TLS 出站，共四组。每组在同一候选记录受保护标记经指定出口收件、独立原连接对照收件、强制保护失效后原连接新增收件为零，并检查上传、下载、网页 WS/WSS 和撤销。其他协议及 HTTP/3 如有产品声明，各取相应证据。候选还应覆盖 iOS 旧 DataStore 退役、Mac 默认 Gatekeeper、Android 进程回收与 Wi-Fi／蜂窝切换。Beta／Release 另验同一订阅授权、真实计量与截止。记录源码与制品身份、系统和实际路由，脱敏保存；只对已通过的组合开放。[冻结验收矩阵](spec.zh-CN.md) · [Android 恢复验收](https://github.com/gcsagroup/aegis-browser/issues/262)
 4. **出现回归时按能力撤回。** 停止发布受影响平台、渠道、入站和出站组合的新登记。涉及错误出口或授权失效时立即封锁并退役活动连接；只有重新核验通过才能恢复。回退到旧客户端前验证它能识别现有保护意图；无法读取新规则库的版本不得承接该 Profile 的受保护流量。[迁移和回滚合同](app-inbound-contract.zh-CN.md)
