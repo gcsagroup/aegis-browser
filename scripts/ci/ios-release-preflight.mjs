@@ -65,6 +65,17 @@ export async function iosReleasePreflight(sha, {environment = process.env, api =
   const line = await assertLine();
   await assertTag();
   if (!await quality(repository, line.name, sha, token, api)) throw new Error('Latest exact-source upstream quality has not passed');
+  if (environment.RELEASE_REQUIRE_ACTIVE_UPLOAD === 'true') {
+    const runId = environment.GITHUB_RUN_ID;
+    if (!/^[1-9][0-9]{0,19}$/u.test(runId ?? '') || environment.GITHUB_ACTIONS !== 'true') {
+      throw new Error('Final upload admission requires a protected GitHub run');
+    }
+    const run = await api(repository, `/actions/runs/${runId}`, {token});
+    if (String(run?.id) !== runId || run?.run_attempt !== 1 || run.status !== 'in_progress'
+        || run.head_sha !== sha || run.head_branch !== line.name || run.event !== 'workflow_dispatch') {
+      throw new Error('The admitted upload run is no longer active');
+    }
+  }
   if ((await assertLine()).name !== line.name) throw new Error('Source must equal the admitted release line tip');
   await assertTag();
   return {repository, sha, line: line.name, admission: 'upstream_quality_verified', releaseReady: false};

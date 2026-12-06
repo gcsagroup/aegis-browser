@@ -54,7 +54,7 @@ class Records:
             raise ValueError('Delivery repository identity differs')
 
     def path(self, kind, key):
-        if kind not in {'export-start', 'package', 'upload-start', 'upload-result'} or not re.fullmatch(r'[0-9a-f]{64}', key):
+        if kind not in {'export-start', 'package', 'upload-start', 'upload-result', 'archive-recovery', 'manual-sealed'} or not re.fullmatch(r'[0-9a-f]{64}', key):
             raise ValueError('Invalid delivery record path')
         return 'heads/ios-delivery/' + kind + '/' + key
 
@@ -78,7 +78,7 @@ class Records:
             raise ValueError('Delivery record identity differs')
         return value['payload']
 
-    def create(self, kind, key, payload):
+    def create(self, kind, key, payload, *, before_ref=None):
         """Read, create without update, then compare the original committed bytes."""
         if self.read(kind, key) is not None:
             raise ValueError('Allocation already recorded; reconcile instead of replaying')
@@ -90,6 +90,8 @@ class Records:
         commit = self.api.request('git/commits', dict(message=message, tree=EMPTY_TREE, parents=[]))
         if not re.fullmatch(r'[0-9a-f]{40}', commit.get('sha', '')):
             raise ValueError('Unknown record creation outcome')
+        if before_ref is not None:
+            before_ref()
         self.api.request('git/refs', dict(ref='refs/' + self.path(kind, key), sha=commit['sha']))
         if self.read(kind, key) != payload:
             raise ValueError('Unknown record readback; no side effect is authorized')

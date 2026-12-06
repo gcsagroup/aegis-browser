@@ -6,11 +6,31 @@ require 'digest'
 source = AegisRelease.source
 AegisRelease.command('node', File.join(AegisRelease::ROOT, 'scripts/ci/ios-release-preflight.mjs'), '--sha', source.fetch('sha'))
 require 'spaceship'
-token = Spaceship::ConnectAPI::Token.create(**AegisRelease::BuildStatus.token_options)
-api = AegisRelease::AscApi.new(token: token, read_only: true)
-query = AegisRelease::BuildStatus.new(version: ENV.fetch('RELEASE_VERSION'), build: ENV.fetch('RELEASE_BUILD'), api: api)
 mode = ENV.fetch('RELEASE_QUERY_MODE', 'status')
-AegisRelease.require!(%w[status wait release-wait unused].include?(mode), 'Unknown read-only query mode')
+AegisRelease.require!(%w[status wait release-wait unused manual-precheck manual-recovery].include?(mode), 'Unknown read-only query mode')
+begin
+  token = Spaceship::ConnectAPI::Token.create(**AegisRelease::BuildStatus.token_options)
+  api = AegisRelease::AscApi.new(token: token, read_only: true)
+  query = AegisRelease::BuildStatus.new(version: ENV.fetch('RELEASE_VERSION'), build: ENV.fetch('RELEASE_BUILD'), api: api)
+  if mode == 'manual-precheck'
+    occupied = query.delivery_occupied?
+  elsif mode == 'manual-recovery' && ENV['RELEASE_WAIT_FOR_UPLOAD_VISIBILITY'] == 'true'
+    inventory = query.wait_for_delivery_visibility
+  elsif mode == 'manual-recovery'
+    inventory = query.delivery_inventory(checksum: true)
+  end
+rescue StandardError
+  raise unless mode == 'manual-precheck'
+  warn '::warning::Apple could not confirm build availability. Packaging can proceed; the upload gate still requires Apple readback.'
+  exit
+end
+if mode == 'manual-precheck'
+  abort 'Apple already has this build or upload; use Status or Recover delivery.' if occupied
+  exit
+elsif mode == 'manual-recovery'
+  File.open(ENV.fetch('GITHUB_OUTPUT'), 'a') { |f| f.puts("inventory=#{JSON.generate(inventory)}") }
+  exit
+end
 wait_error = nil
 begin
   value = %w[wait release-wait].include?(mode) ? query.wait : query.call

@@ -1,30 +1,30 @@
 {
-  "id": 461209706,
-  "tag_name": "20261128011702",
+  "id": 468237915,
+  "tag_name": "20261203192555",
   "draft": false,
   "prerelease": false,
-  "published_at": "2026-11-28T01:18:08Z",
-  "url": "https://api.github.com/repos/XTLS/Xray-rules-dat/releases/461209706",
-  "html_url": "https://github.com/XTLS/Xray-rules-dat/releases/tag/20261128011702",
-  "assets_url": "https://api.github.com/repos/XTLS/Xray-rules-dat/releases/461209706/assets",
+  "published_at": "2026-12-03T19:27:16Z",
+  "url": "https://api.github.com/repos/XTLS/Xray-rules-dat/releases/468237915",
+  "html_url": "https://github.com/XTLS/Xray-rules-dat/releases/tag/20261203192555",
+  "assets_url": "https://api.github.com/repos/XTLS/Xray-rules-dat/releases/468237915/assets",
   "assets": [
     {
       "name": "geosite.dat",
-      "id": 802715391,
-      "size": 7734685,
+      "id": 828682939,
+      "size": 7745377,
       "state": "uploaded",
-      "digest": "sha256:ff32ecaf4a8c1d010fe89e1228fdd77f5f4d8e540ee0160b853cb13d6c2423a2",
-      "url": "https://api.github.com/repos/XTLS/Xray-rules-dat/releases/assets/802715391",
-      "browser_download_url": "https://github.com/XTLS/Xray-rules-dat/releases/download/20261128011702/geosite.dat"
+      "digest": "sha256:b4e9c9c0d30a1cf63c837235d8fd573ea8e16f68af4fc4ac70a4664546f8231d",
+      "url": "https://api.github.com/repos/XTLS/Xray-rules-dat/releases/assets/828682939",
+      "browser_download_url": "https://github.com/XTLS/Xray-rules-dat/releases/download/20261203192555/geosite.dat"
     },
     {
       "name": "geosite.dat.sha256sum",
-      "id": 802715571,
+      "id": 828683167,
       "size": 78,
       "state": "uploaded",
-      "digest": "sha256:70e2409dc1772b00fb4e43c82d17246443dff75fd577d004e22b13af010f098d",
-      "url": "https://api.github.com/repos/XTLS/Xray-rules-dat/releases/assets/802715571",
-      "browser_download_url": "https://github.com/XTLS/Xray-rules-dat/releases/download/20261128011702/geosite.dat.sha256sum"
+      "digest": "sha256:ad540d3bf482d6a380a7d9e9443c539b4545023532313cb66bbe1d1e29cdc4fb",
+      "url": "https://api.github.com/repos/XTLS/Xray-rules-dat/releases/assets/828683167",
+      "browser_download_url": "https://github.com/XTLS/Xray-rules-dat/releases/download/20261203192555/geosite.dat.sha256sum"
     }
   ]
 }

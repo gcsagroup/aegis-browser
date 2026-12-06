@@ -227,7 +227,8 @@ final class AccessSubscriptionUsageSession: ObservableObject {
             }
             do {
                 let bytes = try AccessExternalBetaEnvelope.resource(url)
-                if bytes.starts(with: AccessExternalBetaEnvelope.unknownQuotaHeader) {
+                if bytes.starts(with: AccessExternalBetaEnvelope.unknownQuotaHeader)
+                    || bytes.starts(with: AccessExternalBetaEnvelope.readyHeader) {
                     return .init(isSelected: false, configuration: nil)
                 }
                 let managed = UserDefaults.standard.dictionary(forKey: "com.apple.configuration.managed")

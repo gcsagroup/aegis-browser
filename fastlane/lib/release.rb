@@ -177,6 +177,9 @@ module AegisRelease
     private :native_yaml_value, :native_scalar
 
     def directory
+      if platform == 'ios' && ENV['RELEASE_RECOVERABLE'] == 'true' && ENV['RELEASE_STAGE'] == 'package'
+        return ENV.fetch('AEGIS_IOS_MANUAL_ARCHIVE_DIR')
+      end
       File.join(root, ".artifacts/release", platform, run_id)
     end
 
@@ -275,6 +278,10 @@ module AegisRelease
       true
     end
 
+    def check_manual_archive!
+      run('python3', File.join(request.root, 'scripts/release/ios-action.py'), 'check-manual-archive')
+    end
+
     def package
       AegisRelease.require!(RbConfig::CONFIG['host_os'].include?('darwin'), 'iOS packaging requires macOS')
       source = AegisRelease.source(request.root)
@@ -290,7 +297,9 @@ module AegisRelease
       end
       run('python3', File.join(request.root, 'scripts/release/safari_manifest.py'), File.join(request.root, 'apps/ios/SharedWebExtension'))
       if ENV['GITHUB_ACTIONS'] == 'true'
-        if ENV['AEGIS_IOS_EXTERNAL_BETA'] == 'true'
+        if ENV['RELEASE_RECOVERABLE'] == 'true'
+          check_manual_archive!
+        elsif ENV['AEGIS_IOS_EXTERNAL_BETA'] == 'true'
           run('python3', File.join(request.root, 'scripts/release/ios-action.py'), 'external-beta-export-start')
         else
           run('python3', File.join(request.root, 'scripts/release/ios-durable.py'), 'export-start',
@@ -336,30 +345,28 @@ module AegisRelease
       AegisRelease.require!(secrets.values.all?(&:empty?), 'Private Beta nodes and quota must be provisioned outside GitHub')
       AegisRelease.require!(!external || enabled == 'true', 'External Beta requires the private release route')
       return package_ios_impl(archive_args) unless enabled == 'true'
+      AegisRelease.require!(external, 'Internal-only TestFlight delivery uses Alpha')
       AegisRelease.require!(request.profile == 'beta' && request.signing_mode == 'manual',
                             'Private Beta inputs require Beta with explicit manual signing')
       AegisRelease.require!(request.destination == 'testflight', 'Private Beta inputs require TestFlight upload')
       FileUtils.mkdir_p(request.directory)
-      Dir.mktmpdir('private-beta-', request.directory) do |private_dir|
+      input_parent = ENV['RELEASE_RECOVERABLE'] == 'true' ? File.dirname(request.directory) : request.directory
+      Dir.mktmpdir('private-beta-', input_parent) do |private_dir|
         helper = File.join(request.root, 'scripts/release/private-beta-inputs.py')
-        audience = external ? 'external' : 'internal'
-        setting = external ? 'AEGIS_EXTERNAL_BETA_NODES_FILE' : 'AEGIS_INTERNAL_BETA_ENVELOPE_FILE'
-        run('python3', helper, "stage-#{audience}", '--directory', private_dir)
-        @external_beta = external
-        @private_beta_xcargs = [setting + '=' + File.join(private_dir, 'nodes.sealed')].shelljoin
+        run('python3', helper, 'stage-external', '--directory', private_dir)
+        allocated_catalogue = ENV['AEGIS_IOS_MANUAL_INPUT_SHA256'] if ENV['RELEASE_RECOVERABLE'] == 'true'
+        if allocated_catalogue
+          AegisRelease.require!(AegisRelease.digest(File.join(private_dir, 'nodes.sealed')) == allocated_catalogue,
+                                'Signing catalogue differs from the archive allocation')
+        end
+        @private_beta_xcargs = ["AEGIS_EXTERNAL_BETA_NODES_FILE=#{File.join(private_dir, 'nodes.sealed')}"].shelljoin
         paths, details = package_ios_impl(archive_args)
-        run('python3', helper, "verify-#{audience}", '--directory', private_dir, '--ipa', paths.first)
-        markers = if external
-                    { 'externalBetaNodes' => true }
-                  else
-                    mode = File.read(File.join(private_dir, 'quota-state'))
-                    AegisRelease.require!(%w[verified unavailable].include?(mode), 'Unknown private Beta quota receipt')
-                    { 'privateBetaQuota' => mode == 'verified', 'privateBetaQuotaState' => mode, 'privateBetaTestCatalogue' => true }
-                  end
+        run('python3', helper, 'verify-external', '--directory', private_dir, '--ipa', paths.first)
+        markers = { 'externalBetaNodes' => true }
+        markers['recoveryInputSha256'] = allocated_catalogue if allocated_catalogue
         [paths, details.merge('privateBetaTestNode' => true).merge(markers)]
       ensure
         @private_beta_xcargs = nil
-        @external_beta = false
       end
     end
 
@@ -380,8 +387,9 @@ module AegisRelease
       end
       name = "Aegis-#{request.profile}-#{request.version}-#{request.build}-ios.ipa"
       private_beta = !@private_beta_xcargs.nil?
-      internal_testing_only = request.profile == 'alpha' || (private_beta && !@external_beta)
+      internal_testing_only = request.profile == 'alpha'
       admit_source!
+      check_manual_archive! if ENV['GITHUB_ACTIONS'] == 'true' && ENV['RELEASE_RECOVERABLE'] == 'true'
       @fastlane.build_app(project: project, scheme: 'Aegis-Release', configuration: 'Release', clean: true,
                          destination: 'generic/platform=iOS', output_directory: request.directory, output_name: name,
                          archive_path: File.join(work, 'Aegis.xcarchive'), derived_data_path: File.join(work, 'DerivedData'),
@@ -396,17 +404,33 @@ module AegisRelease
       verify_bundled_geosite(work)
       ipa = File.join(request.directory, name)
       run('python3', firebase_script, 'verify-ipa', *firebase_args, '--artifact', ipa)
-      audience_args = private_beta ? [@external_beta ? '--external-beta' : '--private-beta'] : []
+      audience_args = private_beta ? ['--external-beta'] : []
       run('python3', File.join(request.root, 'scripts/release/verify-ipa.py'), ipa, request.version, request.build,
           request.profile, *audience_args)
       certificate = required('AEGIS_IOS_CERT_SHA1')
       run('python3', File.join(request.root, 'scripts/release/verify-signed-ios.py'), ipa, request.version, request.build, request.profile,
           '--team', team, '--certificate-sha1', certificate, '--profiles-json', JSON.generate(profiles),
           '--source-root', request.root, *audience_args)
-      paths = [ipa] + Dir.glob(File.join(request.directory, '*.dSYM.zip'))
+      symbols = if ENV['RELEASE_RECOVERABLE'] == 'true'
+                  [manual_delivery_symbols(ipa, work)]
+                else
+                  Dir.glob(File.join(request.directory, '*.dSYM.zip'))
+                end
+      paths = [ipa] + symbols
       [paths, { 'signing' => 'app-store-export', 'signingMode' => 'manual', 'appleTeamId' => team, 'certificateSha1' => certificate.upcase,
                 'provisioningProfiles' => profiles, 'testflight' => 'not_uploaded', 'deviceAcceptance' => 'not_verified',
                 'testFlightInternalTestingOnly' => internal_testing_only }]
+    end
+
+    def manual_delivery_symbols(ipa, work)
+      # Export the exact three verified symbol bundles using the delivery filename.
+      output = ipa.delete_suffix('.ipa') + '.app.dSYM.zip'
+      verified = File.join(work, 'verified-symbols.zip')
+      run('python3', File.join(request.root, 'scripts/release/verify-ios-dsyms.py'),
+          File.join(work, 'Aegis.xcarchive'), request.version, request.build, '--export-symbols', verified)
+      Dir.glob(File.join(request.directory, '*.dSYM.zip')).each { |generated| File.unlink(generated) }
+      File.rename(verified, output)
+      output
     end
 
     def verify_bundled_geosite(work)
@@ -533,7 +557,19 @@ module AegisRelease
         asset = receipt.fetch('assets').find { |a| a['name'].end_with?('.ipa') }
         path = File.join(request.directory, asset.fetch('name'))
         details = receipt.fetch('details')
-        audience = details['privateBetaTestNode'] == true ? [details['externalBetaNodes'] ? '--external-beta' : '--private-beta'] : []
+        private_beta = details['privateBetaTestNode'] == true
+        audience = if private_beta
+                     [details['externalBetaNodes'] ? '--external-beta' : '--private-beta']
+                   elsif details['privateAlphaNodes'] == true
+                     presets = details['privateAlphaPresets'] == true
+                     expected_kind = presets ? 'private-alpha-presets' : 'private-alpha'
+                     AegisRelease.require!(ENV['RELEASE_RECOVERABLE'] == 'true' && ENV['RELEASE_RECOVERY_KIND'] == expected_kind &&
+                                           presets == (ENV['AEGIS_IOS_ALPHA_PRESETS_ENABLED'] == 'true'),
+                                           'Private Alpha upload requires the admitted signing runner')
+                     ['--private-alpha-directory', ENV.fetch('AEGIS_IOS_MANUAL_ALPHA_INPUTS')]
+                   else
+                     []
+                   end
         run('python3', File.join(request.root, 'scripts/release/verify-ipa.py'), path, request.version, request.build,
             request.profile, *audience)
         verification_args = ['--team', details.fetch('appleTeamId'), '--source-root', request.root]
@@ -544,7 +580,7 @@ module AegisRelease
           verification_args.concat(audience)
         end
         run('python3', File.join(request.root, 'scripts/release/verify-signed-ios.py'), path, request.version, request.build, request.profile, *verification_args)
-        unless audience.empty?
+        if private_beta
           verifier = File.join(request.root, 'scripts/release/private-beta-inputs.py')
           opts = if details['externalBetaNodes']
                    ['verify-external']
@@ -556,12 +592,25 @@ module AegisRelease
         end
         client = store
         client.authenticate
-        result = Journal.new(request, expected_digest).perform('apple-upload') do
-          if details.fetch('signingMode', 'manual') == 'cloud'
-            proof = JSON.parse(File.read(AegisRelease.file!(File.join(request.directory, details.fetch('cloudReservation')))))
-            client.upload(path, cloud_reservations: proof, source: receipt.fetch('source'))
-          else
-            client.upload(path)
+        journal = Journal.new(request, expected_digest)
+        if ENV['RELEASE_RECOVERABLE'] == 'true'
+          parameters = JSON.parse(AegisRelease.command('python3', File.join(request.root, 'scripts/release/ios-action.py'),
+                                                       'manual-upload-parameters', cwd: request.root))
+          # Apple checks run before creating the permanent intent. The block can
+          # invoke the transport only after the create-only record was read back.
+          result = client.upload_manual_delivery(path, parameters.fetch('ipaSha256'),
+                                                prepare_transfer: journal.method(:prepare_manual_transfer),
+                                                authorize_transfer: -> { admit_source!(require_active_upload: true) }) do |transfer, snapshot|
+            journal.perform('apple-upload', parameters, uploaded_ipa: snapshot, &transfer)
+          end
+        else
+          result = journal.perform('apple-upload') do
+            if details.fetch('signingMode', 'manual') == 'cloud'
+              proof = JSON.parse(File.read(AegisRelease.file!(File.join(request.directory, details.fetch('cloudReservation')))))
+              client.upload(path, cloud_reservations: proof, source: receipt.fetch('source'))
+            else
+              client.upload(path)
+            end
           end
         end
       end
@@ -574,10 +623,12 @@ module AegisRelease
       admit_source!
     end
 
-    def admit_source!
+    def admit_source!(require_active_upload: false)
       sha = AegisRelease.source(request.root).fetch('sha')
+      env = { 'RELEASE_DESTINATION' => request.destination, 'RELEASE_TAG' => request.tag }
+      env['RELEASE_REQUIRE_ACTIVE_UPLOAD'] = 'true' if require_active_upload
       run('node', File.join(request.root, 'scripts/ci/ios-release-preflight.mjs'), '--sha', sha,
-            env: { 'RELEASE_DESTINATION' => request.destination, 'RELEASE_TAG' => request.tag })
+          env: env)
     end
 
     def store

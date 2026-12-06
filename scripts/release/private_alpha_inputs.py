@@ -18,6 +18,8 @@ RELEASE = Path(__file__).resolve().parent
 ROOT = RELEASE.parents[1]
 NODE = 'AegisPrivateTestNode.vless'
 QUOTA = 'AegisPrivateTestSubscription.json'
+PRESET = 'AegisInternalAlphaNodes.sealed'
+PRESET_DIGEST = 'AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256'
 INPUTS = ('AEGIS_IOS_ALPHA_NODES_BASE64', 'AEGIS_IOS_TEST_NODE_BASE64', 'AEGIS_IOS_TEST_SUBSCRIPTION_BASE64')
 ASC = ('AEGIS_ASC_KEY_ID', 'AEGIS_ASC_ISSUER_ID', 'AEGIS_ASC_KEY_BASE64', 'AEGIS_ASC_KEY_PATH')
 MANIFEST = 'ios-manifest.json'
@@ -56,11 +58,20 @@ def legacy():
 
 
 def require_route(env):
-    if (any(env.get(key) != value for key, value in ROUTE.items())
+    route = ROUTE
+    recoverable = env.get('RELEASE_RECOVERABLE') == 'true'
+    recovery_kind = env.get('RELEASE_RECOVERY_KIND')
+    presets = env.get('AEGIS_IOS_ALPHA_PRESETS_ENABLED', 'false')
+    if recoverable and recovery_kind in ('private-alpha', 'private-alpha-presets') and env.get('RELEASE_OPERATION') == 'recover-delivery':
+        route = dict(ROUTE, RELEASE_OPERATION='recover-delivery')
+    if (any(env.get(key) != value for key, value in route.items())
             or not re.fullmatch(r'[1-9][0-9]{0,19}', env.get('GITHUB_RUN_ID', ''))
             or env.get('RELEASE_RUN_ID') != f"ios-gh-{env['GITHUB_RUN_ID']}-1"
             or not re.fullmatch(r'[0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?', env.get('RELEASE_VERSION', ''))
-            or not re.fullmatch(r'[1-9][0-9]{0,9}', env.get('RELEASE_BUILD', ''))):
+            or not re.fullmatch(r'[1-9][0-9]{0,9}', env.get('RELEASE_BUILD', ''))
+            or presets not in ('true', 'false')
+            or (recoverable and (recovery_kind not in ('private-alpha', 'private-alpha-presets')
+                                 or (presets == 'true') != (recovery_kind == 'private-alpha-presets')))):
         raise ValueError('Private Alpha route refused')
 
 
@@ -121,11 +132,34 @@ def quota_config(raw, validator):
     return value
 
 
-def stage(env):
+def checked_preset(path, digest):
+    beta_inputs = legacy()
+    raw = alpha_nodes().read_private(path, beta_inputs.external_beta_nodes.MAX_READY_BYTES)
+    if beta_inputs.require_shared_presets(raw) != digest:
+        raise ValueError('The test catalogue is outside the approved Alpha digest')
+    return raw
+
+
+def stage_subscription(env, directory, inputs):
     nodes, validator = alpha_nodes(), legacy()
     raw_list, raw_node, raw_quota = (decode(env.pop(key, ''), maximum)
                                    for key, maximum in zip(INPUTS, (nodes.MAX_JSON_BYTES, 8192, 8192)))
     source_quota = quota_config(raw_quota, validator)
+    with tempfile.TemporaryDirectory(dir=directory, prefix='decode-') as work:
+        require_private_dir(Path(work))
+        node, quota = Path(work) / 'node', Path(work) / 'quota'
+        nodes.write_private(node, raw_node)
+        nodes.write_private(quota, raw_quota)
+        validator.module('private_test_node').install('alpha', str(node), inputs / NODE)
+        validator.module('private_test_subscription').install('alpha', str(quota), str(node), inputs / QUOTA)
+    anchor = nodes.read_private(inputs / NODE, 8192)
+    if 'nodeSHA256' in source_quota and source_quota['nodeSHA256'] != hashlib.sha256(anchor).hexdigest():
+        raise ValueError('Private Alpha descriptor does not bind the anchored node')
+    anchor_identity = nodes.validate_transport(anchor.decode('utf-8'), anchor=True)
+    nodes.write_private(inputs / nodes.RESOURCE, nodes.canonicalize(raw_list, anchor_identity))
+
+
+def stage(env):
     parent, prefix = runner_location(env)
     directory = Path(tempfile.mkdtemp(dir=parent, prefix=prefix))
     try:
@@ -136,29 +170,33 @@ def stage(env):
         inputs = directory / 'inputs'
         inputs.mkdir(mode=0o700)
         require_private_dir(inputs)
-        with tempfile.TemporaryDirectory(dir=directory, prefix='decode-') as work:
-            require_private_dir(Path(work))
-            node, quota = Path(work) / 'node', Path(work) / 'quota'
-            nodes.write_private(node, raw_node)
-            nodes.write_private(quota, raw_quota)
-            # Use the same product validators as Beta and the Xcode phases.
-            validator.module('private_test_node').install('alpha', str(node), inputs / NODE)
-            validator.module('private_test_subscription').install('alpha', str(quota), str(node), inputs / QUOTA)
-        anchor = nodes.read_private(inputs / NODE, 8192)
-        if 'nodeSHA256' in source_quota and source_quota['nodeSHA256'] != hashlib.sha256(anchor).hexdigest():
-            raise ValueError('Private Alpha descriptor does not bind the anchored node')
-        anchor_identity = nodes.validate_transport(anchor.decode('utf-8'), anchor=True)
-        canonical = nodes.canonicalize(raw_list, anchor_identity)
-        nodes.write_private(inputs / nodes.RESOURCE, canonical)
-        checked_inputs(inputs)
+        if env.get('AEGIS_IOS_ALPHA_PRESETS_ENABLED') == 'true':
+            if any(env.get(key) for key in INPUTS):
+                raise ValueError('Preset Alpha cannot include subscription inputs')
+            beta_inputs = legacy()
+            path = beta_inputs.private_input_root() / beta_inputs.SHARED_PRESETS_FILE
+            if path.parent.resolve() != path.parent:
+                raise ValueError('Aliased private test catalogue root')
+            require_private_dir(path.parent)
+            alpha_nodes().write_private(inputs / PRESET, checked_preset(path, env[PRESET_DIGEST]))
+        else:
+            stage_subscription(env, directory, inputs)
+        checked_inputs(inputs, env)
     except BaseException:
         shutil.rmtree(directory)
         raise
 
 
-def checked_inputs(directory):
+def checked_inputs(directory, env=None):
+    env = os.environ if env is None else env
     require_private_dir(directory)
     nodes = alpha_nodes()
+    if env.get('AEGIS_IOS_ALPHA_PRESETS_ENABLED') == 'true':
+        if {path.name for path in directory.iterdir()} != {PRESET}:
+            raise ValueError('Preset Alpha requires exactly one private input')
+        return {PRESET: checked_preset(directory / PRESET, env[PRESET_DIGEST])}, None
+    if (directory / PRESET).exists() or (directory / PRESET).is_symlink():
+        raise ValueError('Preset catalogue is outside its authorized signing route')
     expected = {name: nodes.read_private(directory / name, maximum) for name, maximum in
                 ((NODE, 8192), (QUOTA, 8192), (nodes.RESOURCE, nodes.MAX_RESOURCE_BYTES))}
     expected_list = expected[nodes.RESOURCE]
@@ -171,11 +209,21 @@ def checked_inputs(directory):
     return expected, configuration
 
 
+def input_digest(inputs):
+    hashes = {name: hashlib.sha256(raw).hexdigest() for name, raw in inputs.items()}
+    return hashlib.sha256(json.dumps(hashes, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
 def verify_resources(archive, root, info, directory):
     if (root != 'Payload/Aegis.app/' or info.get('AegisAccessReleaseChannel') != 'alpha'
             or info.get('AegisReleaseProfile') != 'alpha' or info.get('TFInternalTestingOnly') is not True):
         raise ValueError('Private Alpha requires an internal-only Alpha IPA')
     expected, _ = checked_inputs(directory)
+    private_names = {name.casefold() for name in (PRESET, NODE, QUOTA, alpha_nodes().RESOURCE)}
+    expected_names = {name.casefold() for name in expected}
+    names = [item.filename.replace('\\', '/').rstrip('/').rsplit('/', 1)[-1].casefold() for item in archive.infolist()]
+    if (private_names - expected_names).intersection(names):
+        raise ValueError('Unexpected private resource for the selected Alpha mode')
     for resource, raw in expected.items():
         matches = [item for item in archive.infolist() if
                    item.filename.replace('\\', '/').rstrip('/').rsplit('/', 1)[-1].casefold() == resource.casefold()]
@@ -187,8 +235,8 @@ def verify_resources(archive, root, info, directory):
             raise ValueError('Private Alpha resource bytes differ from verified input')
 
 
-def run_private(operation, directory):
-    environment = os.environ.copy()
+def run_private(operation, directory, environment=None):
+    environment = os.environ.copy() if environment is None else environment
     temp = directory / 'tmp'
     temp.mkdir(mode=0o700, exist_ok=True)
     require_private_dir(temp)
@@ -225,6 +273,7 @@ def checked_package(directory, expected_digest, *, retained=False):
                 ('alpha', os.environ['RELEASE_VERSION'], os.environ['RELEASE_BUILD'])
             or len(manifest['assets']) != 1 or details.get('privateAlphaNodes') is not True
             or details.get('signingMode') != 'manual'
+            or details.get('privateAlphaPresets', False) is not (os.environ.get('AEGIS_IOS_ALPHA_PRESETS_ENABLED') == 'true')
             or details.get('testFlightInternalTestingOnly') is not True):
         raise ValueError('Private Alpha manifest identity differs')
     ipa = package / manifest['assets'][0]['name']
@@ -308,7 +357,7 @@ def cleanup_handoff(digest):
 def require_preflight(digest):
     if (not re.fullmatch(r'[0-9a-f]{64}', digest)
             or os.environ.get('AEGIS_PRIVATE_ALPHA_VERIFIED_MANIFEST_SHA256') != digest):
-        raise ValueError('Private Alpha requires completed quota verification for this IPA')
+        raise ValueError('Private Alpha requires completed input verification for this IPA')
 
 
 def main():
@@ -334,11 +383,19 @@ def main():
                     pass  # Staging may already have removed its own directory after validation failed.
         elif operation == 'package':
             directory = existing_directory(os.environ)
-            checked_inputs(directory / 'inputs')
-            run_private(operation, directory)
-            digest = hashlib.sha256(alpha_nodes().read_private(directory / 'package' / MANIFEST, 65536)).hexdigest()
-            checked_package(directory, digest)
-            output('manifest_sha256', digest)
+            if os.environ.get('RELEASE_RECOVERABLE') == 'true':
+                action = load('ios_action', RELEASE / 'ios-action.py')
+                _, sealed = action.package_manual_delivery(
+                    action.recoverable_delivery(),
+                    lambda env: run_private(operation, Path(env['AEGIS_IOS_MANUAL_ARCHIVE_DIR']).parent, env),
+                    alpha_inputs=directory / 'inputs')
+                output('manifest_sha256', sealed['manifestSha256'])
+            else:
+                checked_inputs(directory / 'inputs')
+                run_private(operation, directory)
+                digest = hashlib.sha256(alpha_nodes().read_private(directory / 'package' / MANIFEST, 65536)).hexdigest()
+                checked_package(directory, digest)
+                output('manifest_sha256', digest)
             print('Private Alpha signed IPA and exact bundle resources verified.')
         else:
             digest = os.environ['RELEASE_MANIFEST_SHA256']
@@ -359,9 +416,10 @@ def main():
                 action.check_new_upload_runs()
                 if operation == 'preflight':
                     _, configuration = checked_inputs(directory / 'inputs')
-                    legacy().run_live_quota(configuration)
+                    if configuration is not None:
+                        legacy().run_live_quota(configuration)
                     output('manifest_sha256', digest)
-                    print('Private Alpha live quota and identity verified.')
+                    print('Private Alpha approved catalogue and delivery mode verified.')
                 else:
                     run_private(operation, directory)
                     print('Private Alpha upload accepted for processing; processing remains unverified.')

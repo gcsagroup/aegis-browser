@@ -38,11 +38,28 @@ test('private Alpha hands off to the protected store without publishing artifact
   const job = jobs['private-alpha'];
   const store = jobs['private-alpha-store'];
   assert.equal(job.environment, 'aegis-ios-signing');
-  assert.deepEqual(job['runs-on'], {
-    group: '${{ needs.admission.outputs.private_alpha_runner_group }}',
-    labels: ['self-hosted', 'macOS', 'ARM64', '${{ needs.admission.outputs.private_alpha_runner_label }}'],
-  });
-  const runnerAdmission = jobs.admission.steps.find(step => step.name === 'Require a dedicated runner for private Alpha');
+  const admittedLabels = '${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}';
+  const alphaRunner = '${{ fromJSON(needs.admission.outputs.private_alpha_runner) }}';
+  for (const name of ['private-alpha', 'private-alpha-store', 'private-alpha-recovery']) {
+    assert.equal(jobs[name]['runs-on'], alphaRunner, name);
+  }
+  for (const name of ['ios-package', 'delivery-recovery', 'upload-new', 'private-beta-store']) {
+    assert.equal(jobs[name]['runs-on'], admittedLabels, name);
+  }
+  for (const name of ['ios-package', 'delivery-recovery', 'private-alpha-recovery', 'upload-new', 'private-beta-store', 'private-alpha', 'private-alpha-store']) {
+    assert.equal(jobs[name].env.RELEASE_SIGNING_RUNNER_NAME, '${{ needs.admission.outputs.signing_runner_name }}', name);
+    assert.equal(jobs[name].steps[0].name, 'Require the admitted signing runner', name);
+    assert.equal(jobs[name].steps[0].if, "${{ env.RELEASE_RECOVERABLE == 'true' }}", name);
+  }
+  const runnerGuard = job.steps[0].run;
+  const checkRunner = (name, attempt = '1') => spawnSync('bash', ['-c', runnerGuard],
+    {env: {...process.env, GITHUB_RUN_ATTEMPT: attempt, RUNNER_NAME: name, RELEASE_SIGNING_RUNNER_NAME: 'fixture-mac'}});
+  assert.equal(checkRunner('fixture-mac').status, 0);
+  assert.equal(checkRunner('Fixture-Mac').status, 1);
+  assert.equal(checkRunner('fixture-mac', '2').status, 1);
+  const runnerAdmission = jobs.admission.steps.find(step => step.id === 'private-alpha-runner');
+  assert.equal(runnerAdmission.env.ALPHA_PRESETS, '${{ steps.plan.outputs.alpha_presets }}');
+  assert.equal(runnerAdmission.env.SIGNING_RUNNER_LABELS, '${{ steps.plan.outputs.signing_runner_labels }}');
   assert(runnerAdmission.if.includes("steps.plan.outputs.private_alpha == 'true'"));
   const sharedAdmission = jobs.admission.steps.find(step => step.id === 'shared-runner');
   assert.equal(sharedAdmission.if, "${{ !startsWith(steps.plan.outputs.operation, 'status-') }}",
@@ -53,20 +70,26 @@ test('private Alpha hands off to the protected store without publishing artifact
   assert(admissionIds.indexOf('shared-runner') < admissionIds.indexOf('private-alpha-runner'));
   assert.equal(sharedAdmission.env.SHARED_IOS_LABEL, '${{ vars.AEGIS_IOS_RUNNER_LABEL }}');
   assert.equal(sharedAdmission.env.PRIVATE_ALPHA_LABEL, '${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_LABEL }}');
-  // Scheduling must use the literal label admission checked; a JSON round trip could decode escapes.
+  // Jobs outside manual recovery retain their exact shared selector.
   const sharedJobs = Object.entries(jobs).filter(([, value]) => JSON.stringify(value['runs-on'] ?? '').includes('AEGIS_IOS_RUNNER_LABEL'));
-  assert(sharedJobs.length >= 5, 'expected the shared macOS delivery jobs');
+  assert.deepEqual(sharedJobs.map(([name]) => name), ['ios-archive', 'store']);
   for (const [name, value] of sharedJobs) {
     assert.deepEqual(value['runs-on'], ['self-hosted', 'macOS', 'ARM64', '${{ vars.AEGIS_IOS_RUNNER_LABEL }}'], name);
   }
   assert(!readFileSync('.github/workflows/ios-delivery.yml', 'utf8').includes('fromJSON(format('),
-    'delivery runner selectors must not be built through fromJSON');
-  assert.equal(jobs.admission.outputs.private_alpha_runner_group, '${{ steps.private-alpha-runner.outputs.group }}');
-  assert.equal(jobs.admission.outputs.private_alpha_runner_label, '${{ steps.private-alpha-runner.outputs.label }}');
+    'delivery runner selectors must be serialized from structured values');
+  assert.equal(jobs.admission.outputs.private_alpha_runner, '${{ steps.private-alpha-runner.outputs.runner }}');
+  assert.equal(jobs.admission.outputs.signing_runner_labels, '${{ steps.plan.outputs.signing_runner_labels }}');
+  const planner = jobs.admission.steps.find(step => step.id === 'plan');
+  assert.equal(planner.env.SHARED_IOS_LABEL, sharedAdmission.env.SHARED_IOS_LABEL);
+  assert.equal(planner.env.PRIVATE_ALPHA_LABEL, runnerAdmission.env.PRIVATE_ALPHA_LABEL);
   const directory = mkdtempSync(join(tmpdir(), 'private-alpha-runner-'));
   context.after(() => rmSync(directory, {recursive: true, force: true}));
   const output = join(directory, 'output');
-  const dedicated = {PRIVATE_ALPHA_GROUP: 'Private Group', PRIVATE_ALPHA_LABEL: 'Private-Runner', SHARED_IOS_LABEL: 'shared'};
+  const dedicatedLabels = ['self-hosted', 'macOS', 'ARM64', 'Private-Runner', 'aegis-ios-delivery-fixture'];
+  const sharedLabels = ['self-hosted', 'macOS', 'ARM64', 'shared', 'aegis-ios-delivery-shared'];
+  const dedicated = {ALPHA_PRESETS: 'false', PRIVATE_ALPHA_GROUP: 'Private Group', PRIVATE_ALPHA_LABEL: 'Private-Runner',
+    SHARED_IOS_LABEL: 'shared', SIGNING_RUNNER_LABELS: JSON.stringify(dedicatedLabels)};
   const utf8Locale = process.platform === 'darwin' ? 'en_US.UTF-8' : 'C.UTF-8';
   // Hosted Ubuntu runs a modern Bash; stock macOS /bin/bash is 3.2.
   for (const shell of ['bash', ...(existsSync('/bin/bash') ? ['/bin/bash'] : [])]) {
@@ -95,7 +118,17 @@ test('private Alpha hands off to the protected store without publishing artifact
         {env: {...process.env, LC_ALL: utf8Locale, ...dedicated, ...env, GITHUB_OUTPUT: output}});
     };
     assert.equal(admitRunner({}).status, 0, shell);
-    assert.equal(readFileSync(output, 'utf8'), 'group=Private Group\nlabel=Private-Runner\n');
+    const selector = () => JSON.parse(readFileSync(output, 'utf8').trim().replace(/^runner=/, ''));
+    assert.deepEqual(selector(), {group: 'Private Group', labels: dedicatedLabels});
+    assert.equal(admitRunner({ALPHA_PRESETS: 'true', PRIVATE_ALPHA_GROUP: '', PRIVATE_ALPHA_LABEL: '',
+      SIGNING_RUNNER_LABELS: JSON.stringify(sharedLabels)}).status, 0);
+    assert.deepEqual(selector(), sharedLabels);
+    for (const badLabels of ['', 'not-json', '{}', '["self-hosted","macOS","ARM64"]']) {
+      assert.notEqual(admitRunner({SIGNING_RUNNER_LABELS: badLabels}).status, 0);
+      assert.equal(readFileSync(output, 'utf8'), '');
+      assert.notEqual(admitRunner({ALPHA_PRESETS: 'true', SIGNING_RUNNER_LABELS: badLabels}).status, 0);
+      assert.equal(readFileSync(output, 'utf8'), '');
+    }
     for (const invalid of [
       {PRIVATE_ALPHA_GROUP: ''}, {PRIVATE_ALPHA_GROUP: 'DeFaUlT'}, {PRIVATE_ALPHA_GROUP: 'private\nlabel=shared'},
       {PRIVATE_ALPHA_GROUP: '\u2003'}, {PRIVATE_ALPHA_GROUP: '\u2003Private'}, {PRIVATE_ALPHA_GROUP: 'Private\u2003'},
@@ -109,7 +142,7 @@ test('private Alpha hands off to the protected store without publishing artifact
       assert.equal(readFileSync(output, 'utf8'), '');
     }
   }
-  assert.deepEqual(job.needs, ['admission', 'check-unused']);
+  assert.deepEqual(job.needs, ['admission', 'check-unused', 'private-alpha-recovery']);
   for (const condition of ["private_alpha == 'true'", "private_beta == 'false'", "profile == 'alpha'",
     "signing_mode == 'manual'", "operation == 'package-upload'", "destination == 'testflight'",
     "github.ref == 'refs/heads/main'", "github.event_name == 'workflow_dispatch'", 'github.run_attempt == 1']) {
@@ -125,41 +158,51 @@ test('private Alpha hands off to the protected store without publishing artifact
   const inputs = steps.find(step => step.id === 'inputs');
   const names = ['AEGIS_IOS_ALPHA_NODES_BASE64', 'AEGIS_IOS_TEST_NODE_BASE64', 'AEGIS_IOS_TEST_SUBSCRIPTION_BASE64'];
   assert.deepEqual(Object.keys(inputs.env), names);
-  for (const name of names) assert.equal(inputs.env[name], '${{ secrets.' + name + ' }}');
+  for (const name of names) {
+    assert.equal(inputs.env[name], "${{ needs.admission.outputs.alpha_presets == 'false' && secrets." + name + " || '' }}");
+  }
+  assert(simple.on.workflow_dispatch.inputs.private_alpha.options.includes('presets'));
+  assert.equal(job.env.AEGIS_IOS_ALPHA_PRESETS_ENABLED, '${{ needs.admission.outputs.alpha_presets }}');
+  assert.equal(jobs['private-alpha-recovery'].env.AEGIS_IOS_ALPHA_PRESETS_ENABLED, job.env.AEGIS_IOS_ALPHA_PRESETS_ENABLED);
+  assert.equal(jobs['private-alpha-recovery'].env.AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256, job.env.AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256);
+  assert.equal(store.env.AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256, job.env.AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256);
   assert(!JSON.stringify({...job, steps: steps.filter(step => step !== inputs)}).includes('AEGIS_IOS_ALPHA_NODES_BASE64'));
   assert(!JSON.stringify(full).includes('AEGIS_IOS_ALPHA_NODES_BASE64'));
   assert(!JSON.stringify(job).includes('AEGIS_ASC_'));
   const removeSigning = steps.findIndex(step => step.run?.endsWith('hosted-signing.py cleanup'));
-  const retain = steps.findIndex(step => step.run?.endsWith('private_alpha_inputs.py retain'));
-  assert(removeSigning >= 0 && removeSigning < retain);
-  assert.equal(job.outputs.manifest_sha256, '${{ steps.retain.outputs.manifest_sha256 }}');
+  const pack = steps.findIndex(step => step.run?.endsWith('private_alpha_inputs.py package'));
+  assert(pack >= 0 && removeSigning > pack);
+  assert.equal(job.outputs.manifest_sha256, '${{ steps.package.outputs.manifest_sha256 }}');
   assert.equal(store.environment, 'aegis-ios-store');
   assert.equal(job.name, 'private-alpha-package');
   assert.deepEqual(store['runs-on'], job['runs-on']);
-  assert.deepEqual(store.needs, ['admission', 'private-alpha']);
+  assert.deepEqual(jobs['private-alpha-recovery']['runs-on'], job['runs-on']);
+  assert.deepEqual(store.needs, ['admission', 'private-alpha', 'private-alpha-recovery']);
   assert(store.if.includes("needs.private-alpha.result == 'success'"));
-  assert(store.if.includes('github.run_attempt == 1'));
-  assert.equal(store.env.RELEASE_MANIFEST_SHA256, '${{ needs.private-alpha.outputs.manifest_sha256 }}');
+  assert.equal(store.env.RELEASE_MANIFEST_SHA256, '${{ needs.private-alpha.outputs.manifest_sha256 || needs.private-alpha-recovery.outputs.manifest_sha256 }}');
   assert(!names.some(name => JSON.stringify(store).includes(name)));
   assert(!JSON.stringify(store).includes('DISTRIBUTION'));
   const quota = store.steps.find(step => step.id === 'quota');
-  const authorize = store.steps.find(step => step.run?.endsWith('private_alpha_inputs.py require-preflight'));
-  const upload = store.steps.find(step => step.run?.endsWith('private_alpha_inputs.py upload'));
-  assert(store.steps.indexOf(quota) < store.steps.indexOf(authorize));
-  assert(store.steps.indexOf(authorize) < store.steps.indexOf(upload));
-  assert.equal(authorize.env.AEGIS_PRIVATE_ALPHA_VERIFIED_MANIFEST_SHA256, '${{ steps.quota.outputs.manifest_sha256 }}');
-  assert.equal(upload.env.AEGIS_PRIVATE_ALPHA_VERIFIED_MANIFEST_SHA256, '${{ steps.quota.outputs.manifest_sha256 }}');
+  const upload = store.steps.find(step => step.run?.endsWith('ios-action.py manual-upload'));
+  assert(store.steps.indexOf(quota) < store.steps.indexOf(upload));
+  assert(upload.if.includes('steps.quota.outputs.manifest_sha256 == env.RELEASE_MANIFEST_SHA256'));
+  assert.equal(upload.env.AEGIS_IOS_VERIFIED_MANIFEST_SHA256, '${{ steps.quota.outputs.manifest_sha256 }}');
   assert.equal(upload.env.AEGIS_ASC_KEY_BASE64, '${{ secrets.AEGIS_ASC_KEY_BASE64 }}');
   assert(!JSON.stringify({...store, steps: store.steps.filter(step => step !== upload)}).includes('AEGIS_ASC_'));
-  assert(![...steps, ...store.steps].some(step => /(?:upload|download)-artifact/u.test(step.uses || '')));
+  assert(!steps.some(step => /(?:upload|download)-artifact/u.test(step.uses || '')));
+  for (const step of store.steps.filter(step => step.uses?.includes('upload-artifact'))) {
+    const evidence = store.steps.find(candidate => candidate.id === 'private-evidence');
+    assert(step.if.includes("steps.private-evidence.outcome == 'success'"));
+    assert(evidence.if.includes("env.RELEASE_RECOVERY_KIND == 'external-beta'"));
+  }
   assert(jobs['check-unused'].steps.find(step => step.uses?.startsWith('actions/upload-artifact@'))
     .if.includes("needs.admission.outputs.private_alpha == 'false'"));
   const cleanup = steps.find(step => step.run?.endsWith('private_alpha_inputs.py cleanup'));
   assert(cleanup.if.includes('always()'));
   assert.equal(cleanup.env.AEGIS_PRIVATE_ALPHA_DIRECTORY, '${{ steps.inputs.outputs.directory }}');
-  assert.equal(store.steps.find(step => step.id === 'checkout').with.ref, '${{ github.sha }}');
-  const cleanupHandoff = store.steps.find(step => step.run?.endsWith('private_alpha_inputs.py cleanup-handoff'));
-  assert.equal(cleanupHandoff.if, "${{ always() && steps.checkout.outcome == 'success' }}");
+  const cleanupHandoff = store.steps.find(step => step.run?.endsWith('ios-action.py cleanup-manual-restore'));
+  assert(cleanupHandoff.if.includes("steps.checkout.outcome == 'success'"));
+
 });
 
 test('archive gets only non-secret settings from the existing environment', () => {
@@ -263,6 +306,25 @@ test('iOS workflow credentials and permissions stay in their protected stage', (
     assert(!JSON.stringify(doc).includes('secrets:inherit'));
     assert(!JSON.stringify(doc).includes('pull_request_target'));
   }
+});
+
+test('final upload admission checks run liveness before checking the current main tip', async () => {
+  const {iosReleasePreflight} = await load();
+  const env = {...environment, GITHUB_RUN_ID: '7', RELEASE_REQUIRE_ACTIVE_UPLOAD: 'true', RELEASE_DESTINATION: 'testflight'};
+  const calls = [];
+  const api = status => {
+    const fixture = apiFixture();
+    return async (repo, path, options) => {
+      calls.push(path);
+      if (path === '/actions/runs/7') return {id: 7, run_attempt: 1, status, head_sha: sha, head_branch: 'main', event: 'workflow_dispatch'};
+      return fixture(repo, path, options);
+    };
+  };
+  await assert.rejects(iosReleasePreflight(sha, {environment: env, api: api('completed'), quality: async () => true}), /no longer active/u);
+  assert.equal(calls.at(-1), '/actions/runs/7');
+  calls.length = 0;
+  await iosReleasePreflight(sha, {environment: env, api: api('in_progress'), quality: async () => true});
+  assert.deepEqual(calls.slice(-2), ['/actions/runs/7', '/git/ref/heads/main']);
 });
 
 test('unsigned archive isolates fork PRs and tolerates missing runner labels', () => {
@@ -404,20 +466,20 @@ test('Bot summary confinement and failure receipts execute through the real shel
   execFileSync('python3', ['-B', '-m', 'unittest', 'discover', '-s', 'scripts/release', '-p', 'test_ios_delivery_bot_summary.py'], {stdio: 'pipe'});
 });
 
-test('Simple and Full expose bounded English forms and share the same exact-source engine', () => {
+test('Simple and Full expose bounded forms and share the same exact-source engine', () => {
   const workflow = name => parse(readFileSync(`.github/workflows/${name}.yml`, 'utf8'));
   const simple = workflow('ios-delivery');
   const full = workflow('ios-delivery-full');
   const inputs = simple.on.workflow_dispatch.inputs;
   assert.deepEqual(Object.keys(inputs), ['operation', 'version', 'build', 'product', 'signing_mode', 'archive_signing',
-    'private_alpha', 'private_beta', 'approved_source_sha']);
+    'private_alpha', 'private_beta', 'original_run_id', 'approved_source_sha']);
   assert.equal(inputs.signing_mode.default, 'cloud');
   assert.deepEqual(inputs.signing_mode.options, ['cloud', 'manual']);
   assert.equal(inputs.archive_signing.default, 'development');
   assert.deepEqual(inputs.archive_signing.options, ['development', 'ad-hoc', 'unsigned']);
   assert.equal(simple.name, 'iOS Delivery · Simple');
   assert.equal(full.name, 'iOS Delivery · Full');
-  assert.deepEqual(inputs.operation.options, ['Package', 'Package and upload', 'Status', 'Wait', 'Release Wait']);
+  assert.deepEqual(inputs.operation.options, ['Package', 'Package and upload', '恢复交付', 'Status', 'Wait', 'Release Wait']);
   assert.deepEqual(inputs.product.options, ['Alpha', 'Beta', 'Release']);
   assert.equal(inputs.product.default, 'Alpha');
   const fullInputs = full.on.workflow_dispatch.inputs;
@@ -433,7 +495,7 @@ test('Simple and Full expose bounded English forms and share the same exact-sour
   assert.equal(inputs.version.required, true);
   assert.equal(inputs.build.required, true);
   assert(!inputs.source && !inputs.advanced);
-  assert.deepEqual(Object.keys(full.on.workflow_dispatch.inputs), ['operation', 'version', 'build', 'product', 'source', 'signing_mode', 'archive_signing', 'private_beta', 'package_entrypoint', 'groups', 'stage_input', 'approved_source_sha']);
+  assert.deepEqual(Object.keys(full.on.workflow_dispatch.inputs), ['operation', 'version', 'build', 'product', 'source', 'signing_mode', 'archive_signing', 'package_entrypoint', 'groups', 'stage_input', 'approved_source_sha']);
   assert.deepEqual(Object.keys(full.jobs), ['delivery']);
   assert.equal(full.jobs.delivery.uses, './.github/workflows/ios-delivery.yml');
   assert.equal(full.jobs.delivery.with.delivery_mode, 'full');
@@ -442,7 +504,8 @@ test('Simple and Full expose bounded English forms and share the same exact-sour
   assert.equal(full.permissions.contents, 'write', 'caller must allow the protected Draft job; inner jobs reduce permissions');
   for (const doc of [simple, full]) {
     assert.equal(doc.on.workflow_dispatch.inputs.operation.default, 'Status');
-    assert.doesNotMatch(JSON.stringify(doc.on.workflow_dispatch.inputs), /\p{Script=Han}/u);
+    const form = JSON.stringify(doc.on.workflow_dispatch.inputs);
+    assert.doesNotMatch(form.replace('"恢复交付",', ''), /\p{Script=Han}/u);
     assert(!JSON.stringify(doc).includes('secrets:inherit'));
     assert(!JSON.stringify(doc.on).includes('submit'));
   }
@@ -451,7 +514,7 @@ test('Simple and Full expose bounded English forms and share the same exact-sour
     const emit = steps.findIndex(s => s.run === 'python3 scripts/release/ios-action.py receipt');
     assert(emit > 0);
     assert.equal(steps[emit].if, id === 'ios-package'
-      ? "${{ steps.package.outputs.private_beta == 'false' }}" : undefined);
+      ? "${{ steps.package.outputs.private_beta == 'false' && env.RELEASE_RECOVERABLE != 'true' }}" : undefined);
   }
 });
 
@@ -526,67 +589,87 @@ test('public package upload is bound to the successful same-run producer', () =>
   assert(!JSON.stringify(packageJob.env).includes('AEGIS_ASC'));
   assert(packageJob.steps.find(s => s.name === 'Install signing material on the ephemeral runner').if.includes("== 'manual'"));
   const fresh = doc.jobs['check-unused'];
-  assert.equal(fresh.env.RELEASE_QUERY_MODE, 'unused');
+  assert.equal(fresh.env.RELEASE_QUERY_MODE, "${{ needs.admission.outputs.recoverable == 'true' && 'manual-precheck' || 'unused' }}");
   assert.equal(fresh.environment, 'aegis-ios-store');
   const upload = doc.jobs['upload-new'];
-  assert.deepEqual(upload.needs, ['admission', 'ios-package', 'seal-package']);
+  assert.deepEqual(upload.needs, ['admission', 'ios-package', 'seal-package', 'delivery-recovery']);
   assert(upload.if.includes("needs.admission.outputs.operation == 'package-upload'"));
-  assert.equal(upload.env.RELEASE_MANIFEST_SHA256, '${{ needs.ios-package.outputs.manifest_sha256 }}');
-  assert.equal(upload.env.PACKAGE_RUN_ID, '${{ github.run_id }}');
+  assert.equal(upload.env.RELEASE_MANIFEST_SHA256, '${{ needs.ios-package.outputs.manifest_sha256 || needs.delivery-recovery.outputs.manifest_sha256 }}');
+  assert.equal(upload.env.PACKAGE_RUN_ID, '${{ needs.delivery-recovery.outputs.producer_run_id || github.run_id }}');
   assert.equal(upload.env.IMPORT_KIND, 'new-upload');
   assert.equal(upload.env.RELEASE_STAGE, 'upload');
   assert(upload.steps.find(s => s.run?.includes('ios-restore.py')));
   assert(upload.steps.find(s => s.run === 'python3 scripts/release/ios-action.py export').if.includes('always()'));
   assert.equal(upload.steps.find(s => s.run === 'python3 scripts/release/ios-action.py receipt').if, undefined);
+  const packageName = packageJob.steps.find(step => step.with?.path === '.artifacts/ios-delivery/package.zip').with.name;
+  const sealName = doc.jobs['seal-package'].steps.find(step => step.uses?.startsWith('actions/download-artifact@')).with.name;
+  const uploadState = upload.steps.find(step => step.uses?.startsWith('actions/upload-artifact@')).with.name;
+  assert.equal(packageName, sealName);
+  for (const [operation, expected] of [['package', 'ios-delivery-37-1'], ['package-upload', 'ios-package-37-1'],
+    ['recover-delivery', 'ios-package-37-1']]) {
+    const resolved = runInNewContext(packageName.slice(3, -2), {needs: {admission: {outputs: {operation}}},
+      github: {run_id: 37, run_attempt: 1}, format: (pattern, ...args) => pattern.replace(/\{(\d)\}/gu, (_match, index) => args[index])});
+    assert.equal(resolved, expected);
+  }
+  assert.equal(uploadState, 'ios-delivery-${{ github.run_id }}-${{ github.run_attempt }}');
+});
+
+test('GeoSite freshness gates new archives and same-build rebuilds, while original-byte routes bypass it', () => {
+  const {jobs} = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
+  const script = 'bash scripts/ci/ios-verify-delivery-geosite.sh';
+  const admission = jobs.admission.steps.find(step => step.run === script);
+  assert.equal(admission.if, "${{ steps.plan.outputs.operation == 'package' || steps.plan.outputs.operation == 'package-upload' }}");
+  for (const name of ['ios-package', 'private-alpha']) {
+    const freshness = jobs[name].steps.findIndex(step => step.run === script);
+    const signing = jobs[name].steps.findIndex(step => step.name === 'Install signing material on the ephemeral runner' || step.id === 'inputs');
+    assert(freshness >= 0 && freshness < signing, name);
+    assert.equal(jobs[name].steps[freshness].if, "${{ env.RELEASE_OPERATION == 'recover-delivery' }}");
+  }
+  for (const name of ['delivery-recovery', 'private-alpha-recovery', 'upload-new', 'private-beta-store', 'private-alpha-store']) {
+    assert(!jobs[name].steps.some(step => step.run === script), name);
+  }
 });
 
 test('new upload survives an optional skipped ancestor but rejects failed prerequisites and cancellation', () => {
   const {jobs} = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
-  const expression = jobs['upload-new'].if.slice(3, -2).replace(/needs\.([a-z-]+)/gu, 'needs["$1"]');
+  const expression = jobs['upload-new'].if.trim().slice(3, -2).replace(/needs\.([a-z-]+)/gu, 'needs["$1"]');
   const eligible = (patch = {}, cancelled = false) => {
-    const needs = {admission: {result: 'success', outputs: {operation: 'package-upload'}},
-      'ios-package': {result: 'success', outputs: {private_beta: 'false'}}, 'seal-package': {result: 'success'}, ...patch};
+    const needs = {admission: {result: 'success', outputs: {operation: 'package-upload', private_alpha: 'false', private_beta: 'false'}},
+      'ios-package': {result: 'success', outputs: {private_beta: 'false'}},
+      'seal-package': {result: 'success'}, 'delivery-recovery': {result: 'skipped'}, ...patch};
     // GitHub adds success() unless the condition explicitly uses a status function.
     const implicitSuccess = !/\b(?:always|cancelled|failure|success)\(/u.test(expression);
     return !implicitSuccess && runInNewContext(expression, {needs, cancelled: () => cancelled});
   };
   assert.equal(eligible(), true, 'manual signing skips cloud archive ancestors');
   assert.equal(eligible({}, true), false);
-  for (const name of jobs['upload-new'].needs) {
+  for (const name of jobs['upload-new'].needs.filter(name => name !== 'delivery-recovery')) {
     for (const result of ['failure', 'cancelled', 'skipped']) {
       const outputs = name === 'admission' ? {operation: 'package-upload'} : {private_beta: 'false'};
       assert.equal(eligible({[name]: {result, outputs}}), false, `${name}: ${result}`);
     }
   }
-  assert.equal(eligible({admission: {result: 'success', outputs: {operation: 'package'}}}), false);
+  assert.equal(eligible({admission: {result: 'success', outputs: {operation: 'package', private_alpha: 'false', private_beta: 'false'}}}), false);
   assert.equal(eligible({'ios-package': {result: 'success', outputs: {private_beta: 'true'}}}), false);
 });
 
-test('private Beta crosses the store gate without publishing its package', () => {
+test('external Beta crosses the protected store gate without publishing signed bytes', () => {
   const {jobs} = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
   const steps = jobs['ios-package'].steps;
-  const pack = steps.findIndex(s => s.id === 'package');
-  const cleanup = steps.findIndex(s => s.run === 'python3 scripts/release/hosted-signing.py cleanup');
-  const retain = steps.findIndex(s => s.run === 'python3 scripts/release/ios-action.py retain-private-beta');
-  assert(pack >= 0 && pack < cleanup && cleanup < retain);
-  assert(!steps.some(s => s.run === 'python3 scripts/release/ios-action.py private-beta-upload'));
+  assert(!steps.some(s => s.run === 'python3 scripts/release/ios-action.py manual-upload'));
   const store = jobs['private-beta-store'];
   assert.equal(store.environment, 'aegis-ios-store');
   assert(store.needs.includes('ios-package'));
   assert(store.if.includes("needs.ios-package.result == 'success'"));
   assert(store.if.includes("needs.ios-package.outputs.private_beta == 'true'"));
-  assert.equal(store.env.RELEASE_MANIFEST_SHA256, '${{ needs.ios-package.outputs.manifest_sha256 }}');
-  const restore = store.steps.findIndex(s => s.run === 'python3 scripts/release/ios-action.py restore-private-beta');
-  const upload = store.steps.findIndex(s => s.run === 'python3 scripts/release/ios-action.py private-beta-upload');
-  const quota = store.steps.findIndex(s => s.run === 'python3 scripts/release/ios-action.py private-beta-preflight');
+  assert.equal(store.env.RELEASE_MANIFEST_SHA256, '${{ needs.ios-package.outputs.manifest_sha256 || needs.delivery-recovery.outputs.manifest_sha256 }}');
+  const restore = store.steps.findIndex(s => s.run?.endsWith('ios-action.py restore-manual-package'));
+  const quota = store.steps.findIndex(s => s.run?.endsWith('ios-action.py manual-preflight'));
+  const upload = store.steps.findIndex(s => s.run?.endsWith('ios-action.py manual-upload'));
   assert(restore >= 0 && restore < quota && quota < upload);
   assert.equal(store.steps[quota].env, undefined);
-  const authorize = store.steps.findIndex(s => s.run === 'python3 scripts/release/ios-action.py require-private-beta-preflight');
-  assert(quota < authorize && authorize < upload);
-  assert.equal(store.steps[authorize].env.AEGIS_PRIVATE_BETA_VERIFIED_MANIFEST_SHA256, '${{ steps.quota.outputs.manifest_sha256 }}');
-  assert(!Object.keys(store.steps[authorize].env).some(key => key.startsWith('AEGIS_ASC_')));
-  assert.equal(store.steps[upload].if, undefined);
-  assert.equal(store.steps[upload].env.AEGIS_PRIVATE_BETA_VERIFIED_MANIFEST_SHA256, '${{ steps.quota.outputs.manifest_sha256 }}');
+  assert(store.steps[upload].if.includes('steps.quota.outputs.manifest_sha256 == env.RELEASE_MANIFEST_SHA256'));
+  assert.equal(store.steps[upload].env.AEGIS_IOS_VERIFIED_MANIFEST_SHA256, '${{ steps.quota.outputs.manifest_sha256 }}');
   assert.equal(store.steps[upload].env.AEGIS_ASC_KEY_BASE64, '${{ secrets.AEGIS_ASC_KEY_BASE64 }}');
   assert(!Object.keys(store.steps[upload].env).some(key => key.includes('TEST_NODE') || key.includes('DISTRIBUTION')));
   const archive = steps.find(s => s.with?.path === '.artifacts/ios-delivery/package.zip');
@@ -594,14 +677,57 @@ test('private Beta crosses the store gate without publishing its package', () =>
   const uploads = store.steps.filter(s => s.uses?.startsWith('actions/upload-artifact@'));
   assert.equal(uploads.length, 1);
   assert.equal(uploads[0].with.path, '${{ steps.private-evidence.outputs.receipt_path }}');
-  assert(store.steps.some(s => s.run === 'python3 scripts/release/ios-action.py cleanup-private-beta-handoff'));
-  const cancelledRestoreCleanup = store.steps.find(s => s.run === 'python3 scripts/release/ios-action.py cleanup-private-beta-restore');
-  assert.equal(cancelledRestoreCleanup.if, "${{ always() && steps.restore.outcome != 'skipped' }}");
-  assert.equal(cancelledRestoreCleanup.id, 'restore-cleanup');
-  assert(!store.steps.some(s => s.run === 'python3 scripts/release/ios-action.py cleanup-private-beta'));
-  assert(store.steps.find(s => s.run === 'python3 scripts/release/ios-action.py cleanup-private-beta-handoff').if.includes("steps.restore-cleanup.outcome == 'success'"));
+  const cleanup = store.steps.find(s => s.run?.endsWith('ios-action.py cleanup-manual-restore'));
+  assert(cleanup.if.includes("steps.checkout.outcome == 'success'"));
   for (const job of ['seal-package', 'upload-new', 'ios-draft']) {
     assert(jobs[job].if.includes("needs.ios-package.outputs.private_beta == 'false'"));
+  }
+});
+
+test('manual recovery routes each product to its admitted archive and Store jobs', () => {
+  const workflow = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
+  const {jobs} = workflow;
+  const {inputs} = workflow.on.workflow_dispatch;
+  assert(inputs.operation.options.includes('恢复交付'));
+  assert.deepEqual(inputs.private_beta.options, ['no', 'external']);
+  assert(!workflow.concurrency.group.includes('恢复交付'));
+  assert(jobs.import.if.includes("!= 'recover-delivery'"));
+  assert(jobs.store.if.includes("!= 'recover-delivery'"));
+  const eligible = (job, needs, cancelled = false) => {
+    const condition = jobs[job].if.trim().slice(3, -2).replace(/needs\.([a-z-]+)/gu, 'needs["$1"]');
+    const github = {event_name: 'workflow_dispatch', ref: 'refs/heads/main', run_attempt: 1,
+      workflow_ref: 'gcsagroup/aegis-browser/.github/workflows/ios-delivery.yml@refs/heads/main'};
+    return runInNewContext(condition, {needs, github, cancelled: () => cancelled}, {
+      contextCodeGeneration: {strings: false, wasm: false},
+      timeout: 1000,
+    });
+  };
+  for (const [profile, kind, store, pack] of [
+    ['alpha', 'standard', 'upload-new', 'ios-package'], ['beta', 'standard', 'upload-new', 'ios-package'],
+    ['release', 'standard', 'upload-new', 'ios-package'], ['beta', 'external-beta', 'private-beta-store', 'ios-package'],
+    ['alpha', 'private-alpha', 'private-alpha-store', 'private-alpha'],
+    ['alpha', 'private-alpha-presets', 'private-alpha-store', 'private-alpha'],
+  ]) {
+    for (const route of ['rebuild', 'upload', 'reconcile']) {
+      const privateAlpha = kind === 'private-alpha' || kind === 'private-alpha-presets';
+      const needs = {
+        admission: {result: 'success', outputs: {operation: 'recover-delivery', destination: 'testflight',
+          profile, private_alpha: String(privateAlpha), alpha_presets: String(kind === 'private-alpha-presets'),
+          private_beta: String(kind === 'external-beta'), signing_mode: 'manual'}},
+        'delivery-recovery': privateAlpha ? {result: 'skipped'} : {result: 'success', outputs: {route}},
+        'private-alpha-recovery': privateAlpha ? {result: 'success', outputs: {route}} : {result: 'skipped'},
+        'check-unused': {result: 'skipped'}, 'ios-archive': {result: 'skipped'}, 'ios-package': {result: 'skipped'},
+        'seal-package': {result: 'skipped'}, 'private-alpha': {result: 'skipped'},
+      };
+      assert.equal(eligible(pack, needs), route === 'rebuild', `${profile} ${kind} ${route}`);
+      assert.equal(eligible(store, needs), route === 'upload', `${profile} ${kind} ${route}`);
+      if (route === 'rebuild') {
+        needs[pack] = {result: 'success', outputs: {private_beta: String(kind === 'external-beta'), manifest_sha256: sha}};
+        needs['seal-package'] = {result: 'success'};
+        assert(eligible(store, needs));
+        assert(!eligible(store, needs, true));
+      }
+    }
   }
 });
 
@@ -635,7 +761,7 @@ test('Full explicitly forwards named secrets while protected jobs resolve enviro
 test('hosted signing loads only environment secrets after source admission and cleans up before artifact upload', () => {
   const doc = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
   const job = doc.jobs['ios-package'];
-  assert.deepEqual(job['runs-on'], ['self-hosted', 'macOS', 'ARM64', '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']);
+  assert.equal(job['runs-on'], '${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}');
   assert.equal(job.environment, 'aegis-ios-signing');
   assert.equal(job.env.DEVELOPER_DIR, '/Applications/Xcode.app/Contents/Developer');
   const ruby = job.steps.findIndex(s => s.uses === './.github/actions/ensure-ios-ruby');
@@ -648,10 +774,29 @@ test('hosted signing loads only environment secrets after source admission and c
   const cleanup = job.steps.findIndex(s => s.run === 'python3 scripts/release/hosted-signing.py cleanup');
   const upload = job.steps.findIndex(s => s.uses?.startsWith('actions/upload-artifact@'));
   assert(ruby < source && source >= 0 && source < setup && setup < pack && pack < cleanup && cleanup < upload);
-  assert.equal(job.steps[cleanup].if, "${{ always() && needs.admission.outputs.signing_mode == 'manual' }}");
+  assert(job.steps[cleanup].if.includes("steps.checkout.outcome == 'success'"));
+  assert(job.steps[cleanup].if.includes("steps.signing.outcome == 'failure'"));
   assert.equal(Object.keys(job.steps[setup].env).length, 5);
   assert(Object.values(job.steps[setup].env).every(v => v.startsWith('${{ secrets.AEGIS_IOS_')));
   assert(!JSON.stringify(doc.jobs.admission).includes('secrets.'));
+});
+
+test('rejected signing runner cannot export stale state or run cleanup from an old checkout', () => {
+  const {jobs} = parse(readFileSync('.github/workflows/ios-delivery.yml', 'utf8'));
+  const job = jobs['upload-new'];
+  const evaluate = (step, outcomes) => runInNewContext(step.if.slice(3, -2).replace(/steps\.([\w-]+)\.outcome/gu, 'outcomes["$1"]'),
+    {always: () => true, outcomes, env: {RELEASE_RECOVERABLE: 'true'}});
+  const exportStep = job.steps.find(step => step.id === 'export');
+  const artifact = job.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  const cleanup = job.steps.find(step => step.run?.endsWith('cleanup-manual-restore'));
+  for (const step of [exportStep, artifact, cleanup]) {
+    assert.equal(evaluate(step, {checkout: 'skipped', 'manual-restore': 'success', export: 'success'}), false);
+  }
+  assert.equal(evaluate(exportStep, {checkout: 'success', 'manual-restore': 'failure'}), false);
+  assert.equal(evaluate(exportStep, {checkout: 'success', 'manual-restore': 'success'}), true);
+  assert.equal(evaluate(artifact, {checkout: 'success', export: 'failure'}), false);
+  assert.equal(evaluate(artifact, {checkout: 'success', export: 'success'}), true);
+  assert.equal(evaluate(cleanup, {checkout: 'success', 'manual-restore': 'failure'}), true);
 });
 
 test('public release workflow limits write permission to the serialized publisher', () => {

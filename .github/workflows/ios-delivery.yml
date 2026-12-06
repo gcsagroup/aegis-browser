@@ -9,6 +9,7 @@ on:
         options:
           - Package
           - Package and upload
+          - 恢复交付
           - Status
           - Wait
           - Release Wait
@@ -40,15 +41,18 @@ on:
         options: [development, ad-hoc, unsigned]
         default: development
       private_alpha:
-        description: "Embed protected node list and quota (Alpha/manual/internal TestFlight only)"
+        description: "Private Alpha: yes for subscription, presets for install-ready test nodes"
         type: choice
-        options: ['no', 'yes']
+        options: ['no', 'yes', 'presets']
         default: 'no'
       private_beta:
-        description: "Beta nodes: yes for internal subscription, external for nodes and quota limit only (manual signing)"
+        description: "Approved external Beta catalogue for manual TestFlight delivery"
         type: choice
-        options: ['no', 'yes', 'external']
+        options: ['no', 'external']
         default: 'no'
+      original_run_id:
+        description: "Original GitHub run ID (Recover delivery only)"
+        type: string
       approved_source_sha:
         description: "Approved full source SHA (required for Bot dispatch)"
         type: string
@@ -128,10 +132,15 @@ jobs:
       archive_signing: ${{ steps.plan.outputs.archive_signing }}
       package_entrypoint: ${{ steps.plan.outputs.package_entrypoint }}
       private_alpha: ${{ steps.plan.outputs.private_alpha }}
+      alpha_presets: ${{ steps.plan.outputs.alpha_presets }}
       private_beta: ${{ steps.plan.outputs.private_beta }}
       external_beta: ${{ steps.plan.outputs.external_beta }}
-      private_alpha_runner_group: ${{ steps.private-alpha-runner.outputs.group }}
-      private_alpha_runner_label: ${{ steps.private-alpha-runner.outputs.label }}
+      recoverable: ${{ steps.plan.outputs.recoverable }}
+      recovery_kind: ${{ steps.plan.outputs.recovery_kind }}
+      original_run_id: ${{ steps.plan.outputs.original_run_id }}
+      private_alpha_runner: ${{ steps.private-alpha-runner.outputs.runner }}
+      signing_runner_name: ${{ steps.plan.outputs.signing_runner_name }}
+      signing_runner_labels: ${{ steps.plan.outputs.signing_runner_labels }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -145,17 +154,15 @@ jobs:
         run: node scripts/ci/ios-operator.mjs --context delivery
       - id: plan
         name: Normalize exact package or existing-state route
+        env:
+          SHARED_IOS_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
+          PRIVATE_ALPHA_LABEL: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_LABEL }}
+          SHARED_IOS_RUNNER_NAME: ${{ vars.AEGIS_IOS_MANUAL_SIGNING_RUNNER_NAME }}
+          PRIVATE_ALPHA_RUNNER_NAME: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_NAME }}
         run: python3 scripts/release/ios-delivery-plan.py
       - name: Verify bundled GeoSite release
         if: ${{ steps.plan.outputs.operation == 'package' || steps.plan.outputs.operation == 'package-upload' }}
-        run: |
-          # Authenticity is checked against the bundled tag; latest only bounds how far the bundle trails.
-          tag=$(jq -er .tag_name apps/ios/AegisApp/GeoSite/geosite-release.json)
-          [[ "$tag" =~ ^[0-9]{14}$ ]] || { echo '::error::Invalid bundled GeoSite tag' >&2; exit 1; }
-          gh api "repos/XTLS/Xray-rules-dat/releases/tags/$tag" > "$RUNNER_TEMP/aegis-geosite-official.json"
-          gh api repos/XTLS/Xray-rules-dat/releases/latest > "$RUNNER_TEMP/aegis-geosite-latest.json"
-          python3 -B scripts/release/verify-geosite-release.py --official "$RUNNER_TEMP/aegis-geosite-official.json" \
-            --latest "$RUNNER_TEMP/aegis-geosite-latest.json"
+        run: bash scripts/ci/ios-verify-delivery-geosite.sh
       - id: shared-runner
         name: Require a shared iOS runner label that excludes the private Alpha runner
         # Status, receipt-free Wait and Release Wait run only on ubuntu-24.04.
@@ -164,7 +171,7 @@ jobs:
           PRIVATE_ALPHA_LABEL: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_LABEL }}
           SHARED_IOS_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
         run: |
-          # Every macOS delivery job selects [self-hosted, macOS, ARM64, shared].
+          # Shared macOS jobs must keep the shared runner label.
           # A built-in, empty or private label would let those jobs land on the
           # dedicated private Alpha runner, whose group admits this workflow.
           reject_shared() {
@@ -187,13 +194,22 @@ jobs:
           private_label=$(printf '%s' "$PRIVATE_ALPHA_LABEL" | tr '[:upper:]' '[:lower:]')
           [[ -z "$private_label" || "$private_label" != "$shared_label" ]] || reject_shared
       - id: private-alpha-runner
-        name: Require a dedicated runner for private Alpha
+        name: Select the signing Mac for private Alpha
         if: ${{ steps.plan.outputs.private_alpha == 'true' }}
         env:
+          ALPHA_PRESETS: ${{ steps.plan.outputs.alpha_presets }}
           PRIVATE_ALPHA_GROUP: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_GROUP }}
           PRIVATE_ALPHA_LABEL: ${{ vars.AEGIS_IOS_PRIVATE_ALPHA_RUNNER_LABEL }}
           SHARED_IOS_LABEL: ${{ vars.AEGIS_IOS_RUNNER_LABEL }}
+          SIGNING_RUNNER_LABELS: ${{ steps.plan.outputs.signing_runner_labels }}
         run: |
+          # shared-runner already validated this label for the Beta signing route.
+          if [[ "$ALPHA_PRESETS" == true ]]; then
+            runner_output=$(jq -cenr --argjson labels "$SIGNING_RUNNER_LABELS" \
+              'if ($labels | type) == "array" and ($labels | length) >= 4 then "runner=" + ($labels | tojson) else error("invalid runner labels") end') || exit 1
+            printf '%s\n' "$runner_output" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           reject_runner() {
             printf '%s\n' 'Configure a dedicated private Alpha runner group and unique runner label.' >&2
             exit 1
@@ -220,7 +236,9 @@ jobs:
               self-hosted|macos|linux|windows|x64|arm|arm64) reject_runner ;;
             esac
           done
-          printf 'group=%s\nlabel=%s\n' "$PRIVATE_ALPHA_GROUP" "$PRIVATE_ALPHA_LABEL" >> "$GITHUB_OUTPUT"
+          runner_output=$(jq -cenr --arg group "$PRIVATE_ALPHA_GROUP" --argjson labels "$SIGNING_RUNNER_LABELS" \
+            'if ($labels | type) == "array" and ($labels | length) >= 4 then "runner=" + ({group: $group, labels: $labels} | tojson) else error("invalid runner labels") end') || exit 1
+          printf '%s\n' "$runner_output" >> "$GITHUB_OUTPUT"
       - name: Reject an earlier unresolved upload for this version and build
         if: ${{ steps.plan.outputs.operation == 'package-upload' }}
         env:
@@ -317,6 +335,89 @@ jobs:
             ${{ runner.temp }}/aegis-development-archive/archive-manifest.json
           if-no-files-found: error
           retention-days: 7
+  delivery-recovery:
+    needs: admission
+    if: ${{ needs.admission.outputs.operation == 'recover-delivery' && needs.admission.outputs.private_alpha == 'false' }}
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
+    environment: aegis-ios-store
+    timeout-minutes: 15
+    outputs: &delivery-recovery-outputs
+      route: ${{ steps.recovery.outputs.route }}
+      manifest_sha256: ${{ steps.recovery.outputs.manifest_sha256 }}
+      producer_run_id: ${{ steps.recovery.outputs.producer_run_id }}
+      apple: ${{ steps.apple.outputs.inventory }}
+    env: &delivery-recovery-env
+      RELEASE_OPERATION: recover-delivery
+      RELEASE_RECOVERABLE: 'true'
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
+      RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
+      AEGIS_IOS_ALPHA_NODES_ENABLED: ${{ needs.admission.outputs.private_alpha }}
+      AEGIS_IOS_ALPHA_PRESETS_ENABLED: ${{ needs.admission.outputs.alpha_presets }}
+      AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256: ${{ vars.AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256 }}
+      RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
+      RELEASE_SIGNING_MODE: manual
+      RELEASE_PROFILE: ${{ needs.admission.outputs.profile }}
+      RELEASE_DESTINATION: testflight
+      RELEASE_VERSION: ${{ needs.admission.outputs.version }}
+      RELEASE_BUILD: ${{ needs.admission.outputs.build }}
+      RELEASE_QUERY_MODE: manual-recovery
+      AEGIS_IOS_BETA_APPROVED_CATALOGUES: ${{ vars.AEGIS_IOS_BETA_APPROVED_CATALOGUES }}
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      GH_TOKEN: ${{ github.token }}
+    steps: &delivery-recovery-steps
+      - &require-signing-runner
+        name: Require the admitted signing runner
+        if: ${{ env.RELEASE_RECOVERABLE == 'true' }}
+        run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo '::error::Start a new Recover delivery run for this build.' >&2
+            exit 1
+          fi
+          if [[ -z "$RUNNER_NAME" || "$RUNNER_NAME" != "$RELEASE_SIGNING_RUNNER_NAME" ]]; then
+            echo '::error::Job landed on a different runner than the admitted signing Mac' >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 22.23.1
+      - name: Ensure Ruby 3.3.6 and gems
+        uses: ./.github/actions/ensure-ios-ruby
+      - name: Revalidate Admin and current source
+        run: node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
+      - id: intent
+        name: Read the existing upload intent
+        run: python3 scripts/release/ios-action.py read-manual-upload-intent
+      - id: apple
+        name: Read the exact Apple build and upload inventory
+        env:
+          RELEASE_WAIT_FOR_UPLOAD_VISIBILITY: ${{ steps.intent.outputs.started }}
+          AEGIS_ASC_KEY_ID: ${{ secrets.AEGIS_ASC_KEY_ID }}
+          AEGIS_ASC_ISSUER_ID: ${{ secrets.AEGIS_ASC_ISSUER_ID }}
+          AEGIS_ASC_KEY_BASE64: ${{ secrets.AEGIS_ASC_KEY_BASE64 }}
+        run: bundle exec ruby scripts/release/ios-status.rb
+      - id: recovery
+        name: Inspect original producer and choose a recovery route
+        env:
+          RELEASE_RECOVERY_APPLE: ${{ steps.apple.outputs.inventory }}
+        run: python3 scripts/release/ios-action.py recover-delivery
+  private-alpha-recovery:
+    needs: admission
+    if: ${{ needs.admission.outputs.operation == 'recover-delivery' && needs.admission.outputs.private_alpha == 'true' }}
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ${{ fromJSON(needs.admission.outputs.private_alpha_runner) }}
+    environment: aegis-ios-store
+    timeout-minutes: 15
+    outputs: *delivery-recovery-outputs
+    env: *delivery-recovery-env
+    steps: *delivery-recovery-steps
   ios-package:
     name: ios-package
     permissions:
@@ -326,7 +427,8 @@ jobs:
       - admission
       - check-unused
       - ios-archive
-    runs-on: [self-hosted, macOS, ARM64, '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']
+      - delivery-recovery
+    runs-on: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
     environment: aegis-ios-signing
     timeout-minutes: 50
     outputs:
@@ -335,6 +437,11 @@ jobs:
     env:
       RELEASE_STAGE: package
       RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
+      RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
+      RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
+      RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
+      RELEASE_RECOVERY_APPLE: ${{ needs.delivery-recovery.outputs.apple }}
       AEGIS_IOS_BETA_TEST_NODE_ENABLED: ${{ needs.admission.outputs.private_beta }}
       AEGIS_IOS_BETA_APPROVED_CATALOGUES: ${{ vars.AEGIS_IOS_BETA_APPROVED_CATALOGUES }}
       AEGIS_IOS_EXTERNAL_BETA: ${{ needs.admission.outputs.external_beta }}
@@ -357,7 +464,9 @@ jobs:
       AEGIS_IOS_PROFILES: ${{ vars.AEGIS_IOS_PROFILES }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *require-signing-runner
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -365,6 +474,9 @@ jobs:
           node-version: 22.23.1
       - name: Ensure Ruby 3.3.6 and gems
         uses: ./.github/actions/ensure-ios-ruby
+      - name: Verify bundled GeoSite release before rebuilding
+        if: ${{ env.RELEASE_OPERATION == 'recover-delivery' }}
+        run: bash scripts/ci/ios-verify-delivery-geosite.sh
       - name: Revalidate source and locked runtime
         run: |
           node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
@@ -382,7 +494,8 @@ jobs:
         with:
           go-version: '1.27.3'
           cache: false
-      - name: Install signing material on the ephemeral runner
+      - id: signing
+        name: Install signing material on the ephemeral runner
         if: ${{ needs.admission.outputs.signing_mode == 'manual' }}
         env:
           AEGIS_IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.AEGIS_IOS_DISTRIBUTION_P12_BASE64 }}
@@ -392,6 +505,7 @@ jobs:
           AEGIS_IOS_SHARE_PROFILE_BASE64: ${{ secrets.AEGIS_IOS_SHARE_PROFILE_BASE64 }}
         run: python3 scripts/release/hosted-signing.py setup
       - id: package
+        name: Package iOS delivery
         env:
           AEGIS_CLOUD_ARCHIVE_INPUT: ${{ needs.admission.outputs.signing_mode == 'cloud' && format('{0}/aegis-development-input', runner.temp) || '' }}
           AEGIS_CLOUD_ARCHIVE_MANIFEST_SHA256: ${{ needs.ios-archive.outputs.manifest_sha256 }}
@@ -402,10 +516,10 @@ jobs:
           AEGIS_IOS_FIREBASE_PROD_PLIST_BASE64: ${{ vars.AEGIS_IOS_FIREBASE_PROD_PLIST_BASE64 }}
         run: python3 scripts/release/ios-action.py package
       - name: Remove temporary signing material
-        if: ${{ always() && needs.admission.outputs.signing_mode == 'manual' }}
+        if: ${{ always() && steps.checkout.outcome == 'success' && (steps.signing.outcome == 'success' || steps.signing.outcome == 'failure' || steps.signing.outcome == 'cancelled') }}
         run: python3 scripts/release/hosted-signing.py cleanup
       - name: Preserve cloud signing diagnostics without credential files
-        if: ${{ always() && needs.admission.outputs.signing_mode == 'cloud' }}
+        if: ${{ always() && steps.checkout.outcome == 'success' && needs.admission.outputs.signing_mode == 'cloud' && (steps.package.outcome == 'success' || steps.package.outcome == 'failure' || steps.package.outcome == 'cancelled') }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: ios-cloud-signing-evidence-${{ github.run_id }}-${{ github.run_attempt }}
@@ -415,56 +529,66 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Retain private Beta on the admitted runner for the store gate
-        if: ${{ steps.package.outputs.private_beta == 'true' }}
+        if: ${{ steps.package.outputs.private_beta == 'true' && env.RELEASE_RECOVERABLE != 'true' }}
         env:
           RELEASE_MANIFEST_SHA256: ${{ steps.package.outputs.manifest_sha256 }}
         run: python3 scripts/release/ios-action.py retain-private-beta
       - name: Clean private Beta workspace
-        if: ${{ always() && env.AEGIS_IOS_BETA_TEST_NODE_ENABLED == 'true' && env.RELEASE_OPERATION == 'package-upload' && env.RELEASE_SIGNING_MODE == 'manual' && github.run_attempt == 1 }}
+        if: ${{ always() && steps.checkout.outcome == 'success' && (steps.package.outcome == 'success' || steps.package.outcome == 'failure' || steps.package.outcome == 'cancelled') && env.AEGIS_IOS_BETA_TEST_NODE_ENABLED == 'true' && env.RELEASE_RECOVERABLE != 'true' && env.RELEASE_OPERATION == 'package-upload' && env.RELEASE_SIGNING_MODE == 'manual' && github.run_attempt == 1 }}
         run: python3 scripts/release/ios-action.py cleanup-private-beta
       - name: Copy the delivery receipt for the next operation
-        if: ${{ steps.package.outputs.private_beta == 'false' }}
+        if: ${{ steps.package.outputs.private_beta == 'false' && env.RELEASE_RECOVERABLE != 'true' }}
         run: python3 scripts/release/ios-action.py receipt
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ steps.package.outputs.private_beta == 'false' }}
         with:
-          name: ${{ needs.admission.outputs.operation == 'package-upload' && format('ios-package-{0}-{1}', github.run_id, github.run_attempt) || format('ios-delivery-{0}-{1}', github.run_id, github.run_attempt) }}
+          name: &public-package-artifact ${{ (needs.admission.outputs.operation == 'package-upload' || needs.admission.outputs.operation == 'recover-delivery') && format('ios-package-{0}-{1}', github.run_id, github.run_attempt) || format('ios-delivery-{0}-{1}', github.run_id, github.run_attempt) }}
           path: .artifacts/ios-delivery/package.zip
           if-no-files-found: error
           retention-days: 30
-    if: ${{ !cancelled() && needs.admission.result == 'success' && needs.admission.outputs.private_alpha == 'false' && (needs.admission.outputs.signing_mode != 'cloud' || needs.ios-archive.result == 'success') && (needs.admission.outputs.operation == 'package' || (needs.admission.outputs.operation == 'package-upload' && needs.check-unused.result == 'success')) }}
+    if: ${{ !cancelled() && needs.admission.result == 'success' && needs.admission.outputs.private_alpha == 'false' && (needs.admission.outputs.signing_mode != 'cloud' || needs.ios-archive.result == 'success') && (needs.admission.outputs.operation == 'package' || (needs.admission.outputs.operation == 'package-upload' && needs.check-unused.result == 'success') || (needs.admission.outputs.operation == 'recover-delivery' && needs.delivery-recovery.result == 'success' && needs.delivery-recovery.outputs.route == 'rebuild')) }}
   private-alpha:
     name: private-alpha-package
-    needs: [admission, check-unused]
+    needs: [admission, check-unused, private-alpha-recovery]
     if: >-
-      ${{ !cancelled() && needs.admission.result == 'success' && needs.check-unused.result == 'success'
+      ${{ !cancelled() && needs.admission.result == 'success'
       && needs.admission.outputs.private_alpha == 'true' && needs.admission.outputs.private_beta == 'false'
-      && needs.admission.outputs.operation == 'package-upload' && needs.admission.outputs.profile == 'alpha' && needs.admission.outputs.signing_mode == 'manual'
+      && ((needs.admission.outputs.operation == 'package-upload' && needs.check-unused.result == 'success')
+      || (needs.admission.outputs.operation == 'recover-delivery' && needs.private-alpha-recovery.result == 'success'
+      && needs.private-alpha-recovery.outputs.route == 'rebuild'))
+      && needs.admission.outputs.profile == 'alpha' && needs.admission.outputs.signing_mode == 'manual'
       && needs.admission.outputs.destination == 'testflight' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
       && github.workflow_ref == 'gcsagroup/aegis-browser/.github/workflows/ios-delivery.yml@refs/heads/main'
       && github.run_attempt == 1 }}
     permissions:
       contents: write
       actions: read
-    runs-on:
-      group: ${{ needs.admission.outputs.private_alpha_runner_group }}
-      labels: [self-hosted, macOS, ARM64, '${{ needs.admission.outputs.private_alpha_runner_label }}']
+    runs-on: ${{ fromJSON(needs.admission.outputs.private_alpha_runner) }}
     environment: aegis-ios-signing
     timeout-minutes: 70
     outputs:
-      manifest_sha256: ${{ steps.retain.outputs.manifest_sha256 }}
+      manifest_sha256: ${{ steps.package.outputs.manifest_sha256 }}
     env:
       RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
+      RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
+      RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
+      RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
+      RELEASE_RECOVERY_APPLE: ${{ needs.private-alpha-recovery.outputs.apple }}
       RELEASE_SIGNING_MODE: ${{ needs.admission.outputs.signing_mode }}
       RELEASE_PROFILE: ${{ needs.admission.outputs.profile }}
       RELEASE_VERSION: ${{ needs.admission.outputs.version }}
       RELEASE_BUILD: ${{ needs.admission.outputs.build }}
       RELEASE_DESTINATION: ${{ needs.admission.outputs.destination }}
       AEGIS_IOS_ALPHA_NODES_ENABLED: ${{ needs.admission.outputs.private_alpha }}
+      AEGIS_IOS_ALPHA_PRESETS_ENABLED: ${{ needs.admission.outputs.alpha_presets }}
+      AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256: ${{ vars.AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256 }}
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *require-signing-runner
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -478,17 +602,20 @@ jobs:
         with:
           go-version: '1.27.3'
           cache: false
+      - name: Verify bundled GeoSite release before rebuilding
+        if: ${{ env.RELEASE_OPERATION == 'recover-delivery' }}
+        run: bash scripts/ci/ios-verify-delivery-geosite.sh
       - name: Revalidate operator and exact source before loading private inputs
         run: |
           node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
           bundle check
           xcodebuild -version
       - id: inputs
-        name: Stage and verify the three protected Alpha inputs
+        name: Stage the approved Alpha catalogue and any subscription inputs
         env:
-          AEGIS_IOS_ALPHA_NODES_BASE64: ${{ secrets.AEGIS_IOS_ALPHA_NODES_BASE64 }}
-          AEGIS_IOS_TEST_NODE_BASE64: ${{ secrets.AEGIS_IOS_TEST_NODE_BASE64 }}
-          AEGIS_IOS_TEST_SUBSCRIPTION_BASE64: ${{ secrets.AEGIS_IOS_TEST_SUBSCRIPTION_BASE64 }}
+          AEGIS_IOS_ALPHA_NODES_BASE64: ${{ needs.admission.outputs.alpha_presets == 'false' && secrets.AEGIS_IOS_ALPHA_NODES_BASE64 || '' }}
+          AEGIS_IOS_TEST_NODE_BASE64: ${{ needs.admission.outputs.alpha_presets == 'false' && secrets.AEGIS_IOS_TEST_NODE_BASE64 || '' }}
+          AEGIS_IOS_TEST_SUBSCRIPTION_BASE64: ${{ needs.admission.outputs.alpha_presets == 'false' && secrets.AEGIS_IOS_TEST_SUBSCRIPTION_BASE64 || '' }}
         run: python3 -B scripts/release/private_alpha_inputs.py stage
       - id: signing
         name: Install manual signing material
@@ -513,105 +640,47 @@ jobs:
           AEGIS_IOS_FIREBASE_PROD_PLIST_BASE64: ${{ vars.AEGIS_IOS_FIREBASE_PROD_PLIST_BASE64 }}
         run: python3 -B scripts/release/private_alpha_inputs.py package
       - name: Remove temporary signing material
-        if: ${{ always() && (steps.signing.outcome == 'success' || steps.signing.outcome == 'failure' || steps.signing.outcome == 'cancelled') }}
+        if: ${{ always() && steps.checkout.outcome == 'success' && (steps.signing.outcome == 'success' || steps.signing.outcome == 'failure' || steps.signing.outcome == 'cancelled') }}
         run: python3 scripts/release/hosted-signing.py cleanup
-      - id: retain
-        name: Retain the verified IPA on the trusted runner for the store job
-        env:
-          AEGIS_PRIVATE_ALPHA_DIRECTORY: ${{ steps.inputs.outputs.directory }}
-          RELEASE_MANIFEST_SHA256: ${{ steps.package.outputs.manifest_sha256 }}
-        run: python3 -B scripts/release/private_alpha_inputs.py retain
       - name: Remove signing-job inputs, archive, IPA and logs
-        if: ${{ always() && steps.inputs.outputs.directory != '' }}
+        if: ${{ always() && steps.checkout.outcome == 'success' && steps.inputs.outputs.directory != '' }}
         env:
           AEGIS_PRIVATE_ALPHA_DIRECTORY: ${{ steps.inputs.outputs.directory }}
         run: python3 -B scripts/release/private_alpha_inputs.py cleanup
-      - name: Remove the retained package if signing-job handoff failed
-        if: ${{ always() && (failure() || cancelled()) && steps.retain.outcome != 'skipped' && steps.package.outputs.manifest_sha256 != '' }}
-        env:
-          RELEASE_MANIFEST_SHA256: ${{ steps.package.outputs.manifest_sha256 }}
-        run: python3 -B scripts/release/private_alpha_inputs.py cleanup-handoff
   private-alpha-store:
-    needs: [admission, private-alpha]
+    needs: [admission, private-alpha, private-alpha-recovery]
     if: >-
-      ${{ !cancelled() && needs.admission.result == 'success' && needs.private-alpha.result == 'success'
-      && needs.admission.outputs.private_alpha == 'true' && needs.admission.outputs.operation == 'package-upload'
-      && needs.private-alpha.outputs.manifest_sha256 != '' && github.run_attempt == 1 }}
+      ${{ !cancelled() && needs.admission.result == 'success' && needs.admission.outputs.private_alpha == 'true'
+      && ((needs.private-alpha.result == 'success' && needs.private-alpha.outputs.manifest_sha256 != '')
+      || (needs.private-alpha-recovery.result == 'success' && needs.private-alpha-recovery.outputs.route == 'upload')) }}
     permissions:
       contents: write
       actions: read
-    runs-on:
-      group: ${{ needs.admission.outputs.private_alpha_runner_group }}
-      labels: [self-hosted, macOS, ARM64, '${{ needs.admission.outputs.private_alpha_runner_label }}']
+    runs-on: ${{ fromJSON(needs.admission.outputs.private_alpha_runner) }}
     environment: aegis-ios-store
     timeout-minutes: 45
     env:
+      RELEASE_STAGE: upload
       RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
+      RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
+      RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
+      RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
       RELEASE_SIGNING_MODE: ${{ needs.admission.outputs.signing_mode }}
       RELEASE_PROFILE: ${{ needs.admission.outputs.profile }}
       RELEASE_VERSION: ${{ needs.admission.outputs.version }}
       RELEASE_BUILD: ${{ needs.admission.outputs.build }}
-      RELEASE_DESTINATION: ${{ needs.admission.outputs.destination }}
-      RELEASE_MANIFEST_SHA256: ${{ needs.private-alpha.outputs.manifest_sha256 }}
+      RELEASE_DESTINATION: testflight
+      RELEASE_MANIFEST_SHA256: ${{ needs.private-alpha.outputs.manifest_sha256 || needs.private-alpha-recovery.outputs.manifest_sha256 }}
       AEGIS_IOS_ALPHA_NODES_ENABLED: ${{ needs.admission.outputs.private_alpha }}
+      AEGIS_IOS_ALPHA_PRESETS_ENABLED: ${{ needs.admission.outputs.alpha_presets }}
+      AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256: ${{ vars.AEGIS_IOS_ALPHA_PRESET_CATALOGUE_SHA256 }}
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       GH_TOKEN: ${{ github.token }}
-    steps:
+    steps: &private-ios-store-steps
+      - *require-signing-runner
       - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: 22.23.1
-      - name: Ensure Ruby 3.3.6 and gems
-        uses: ./.github/actions/ensure-ios-ruby
-      - name: Revalidate current source before accessing the private package
-        run: node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
-      - id: quota
-        name: Verify same-run handoff, exact IPA and live quota without ASC credentials
-        run: python3 -B scripts/release/private_alpha_inputs.py preflight
-      - name: Require matching quota verification before loading ASC credentials
-        env:
-          AEGIS_PRIVATE_ALPHA_VERIFIED_MANIFEST_SHA256: ${{ steps.quota.outputs.manifest_sha256 }}
-        run: python3 -B scripts/release/private_alpha_inputs.py require-preflight
-      - name: Upload private Alpha directly to internal TestFlight
-        env:
-          AEGIS_PRIVATE_ALPHA_VERIFIED_MANIFEST_SHA256: ${{ steps.quota.outputs.manifest_sha256 }}
-          AEGIS_ASC_KEY_ID: ${{ secrets.AEGIS_ASC_KEY_ID }}
-          AEGIS_ASC_ISSUER_ID: ${{ secrets.AEGIS_ASC_ISSUER_ID }}
-          AEGIS_ASC_KEY_BASE64: ${{ secrets.AEGIS_ASC_KEY_BASE64 }}
-        run: python3 -B scripts/release/private_alpha_inputs.py upload
-      - name: Remove the verified same-run private handoff
-        if: ${{ always() && steps.checkout.outcome == 'success' }}
-        run: python3 -B scripts/release/private_alpha_inputs.py cleanup-handoff
-  private-beta-store:
-    needs: [admission, ios-package]
-    if: ${{ !cancelled() && needs.ios-package.result == 'success' && needs.ios-package.outputs.private_beta == 'true' }}
-    permissions:
-      contents: write
-      actions: read
-    runs-on: [self-hosted, macOS, ARM64, '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']
-    environment: aegis-ios-store
-    timeout-minutes: 45
-    env:
-      AEGIS_IOS_EXTERNAL_BETA: ${{ needs.admission.outputs.external_beta }}
-      RELEASE_STAGE: upload
-      RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
-      RELEASE_SIGNING_MODE: manual
-      RELEASE_PROFILE: beta
-      RELEASE_VERSION: ${{ needs.admission.outputs.version }}
-      RELEASE_BUILD: ${{ needs.admission.outputs.build }}
-      RELEASE_DESTINATION: testflight
-      RELEASE_MANIFEST_SHA256: ${{ needs.ios-package.outputs.manifest_sha256 }}
-      PACKAGE_RUN_ID: ${{ github.run_id }}
-      AEGIS_IOS_BETA_APPROVED_CATALOGUES: ${{ vars.AEGIS_IOS_BETA_APPROVED_CATALOGUES }}
-      UPLOAD_RUN_ID: ${{ github.run_id }}
-      SOURCE_ATTEMPT: ${{ github.run_attempt }}
-      GH_TOKEN: ${{ github.token }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -622,33 +691,26 @@ jobs:
       - name: Revalidate current source before accessing the private package
         run: node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
       - id: restore
-        name: Verify the private package and the original runner identity
-        run: python3 scripts/release/ios-action.py restore-private-beta
+        name: Restore the original private IPA from the signing Mac
+        run: python3 scripts/release/ios-action.py restore-manual-package
       - id: quota
-        name: Verify private Beta and live quota without ASC credentials
-        run: python3 scripts/release/ios-action.py private-beta-preflight
-      - name: Require matching quota verification before loading ASC credentials
+        name: Verify the exact private package and applicable quota without ASC credentials
+        run: python3 scripts/release/ios-action.py manual-preflight
+      - name: Upload sealed private package to TestFlight
+        if: ${{ steps.quota.outputs.manifest_sha256 == env.RELEASE_MANIFEST_SHA256 && env.RELEASE_MANIFEST_SHA256 != '' }}
         env:
-          AEGIS_PRIVATE_BETA_VERIFIED_MANIFEST_SHA256: ${{ steps.quota.outputs.manifest_sha256 }}
-        run: python3 scripts/release/ios-action.py require-private-beta-preflight
-      - name: Upload private Beta inside the store environment
-        env:
-          AEGIS_PRIVATE_BETA_VERIFIED_MANIFEST_SHA256: ${{ steps.quota.outputs.manifest_sha256 }}
+          AEGIS_IOS_VERIFIED_MANIFEST_SHA256: ${{ steps.quota.outputs.manifest_sha256 }}
           AEGIS_ASC_KEY_ID: ${{ secrets.AEGIS_ASC_KEY_ID }}
           AEGIS_ASC_ISSUER_ID: ${{ secrets.AEGIS_ASC_ISSUER_ID }}
           AEGIS_ASC_KEY_BASE64: ${{ secrets.AEGIS_ASC_KEY_BASE64 }}
-        run: python3 scripts/release/ios-action.py private-beta-upload
+        run: python3 scripts/release/ios-action.py manual-upload
       - id: private-evidence
         name: Read permanent upload state for private Beta
-        if: ${{ always() && steps.restore.outcome == 'success' }}
+        if: ${{ always() && steps.restore.outcome == 'success' && env.RELEASE_RECOVERY_KIND == 'external-beta' }}
         run: python3 scripts/release/ios-action.py private-beta-evidence
-      - id: restore-cleanup
-        name: Clean this attempt's owned private copies
-        if: ${{ always() && steps.restore.outcome != 'skipped' }}
-        run: python3 scripts/release/ios-action.py cleanup-private-beta-restore
-      - name: Clean verified private handoff
-        if: ${{ always() && steps.restore.outcome == 'success' && steps.restore-cleanup.outcome == 'success' }}
-        run: python3 scripts/release/ios-action.py cleanup-private-beta-handoff
+      - name: Clean this attempt's owned private copies
+        if: ${{ always() && steps.checkout.outcome == 'success' && (steps.restore.outcome == 'success' || steps.restore.outcome == 'failure' || steps.restore.outcome == 'cancelled') }}
+        run: python3 scripts/release/ios-action.py cleanup-manual-restore
       - name: Preserve private Beta upload receipt
         if: ${{ always() && steps.private-evidence.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -657,6 +719,36 @@ jobs:
           path: ${{ steps.private-evidence.outputs.receipt_path }}
           if-no-files-found: error
           retention-days: 30
+  private-beta-store:
+    needs: [admission, ios-package, delivery-recovery]
+    if: >-
+      ${{ !cancelled() && needs.admission.result == 'success' && needs.admission.outputs.private_beta == 'true'
+      && ((needs.ios-package.result == 'success' && needs.ios-package.outputs.private_beta == 'true')
+      || (needs.delivery-recovery.result == 'success' && needs.delivery-recovery.outputs.route == 'upload')) }}
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
+    environment: aegis-ios-store
+    timeout-minutes: 45
+    env:
+      RELEASE_STAGE: upload
+      RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
+      RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
+      RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
+      RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
+      RELEASE_SIGNING_MODE: ${{ needs.admission.outputs.signing_mode }}
+      RELEASE_PROFILE: ${{ needs.admission.outputs.profile }}
+      RELEASE_VERSION: ${{ needs.admission.outputs.version }}
+      RELEASE_BUILD: ${{ needs.admission.outputs.build }}
+      RELEASE_DESTINATION: testflight
+      RELEASE_MANIFEST_SHA256: ${{ needs.ios-package.outputs.manifest_sha256 || needs.delivery-recovery.outputs.manifest_sha256 }}
+      AEGIS_IOS_EXTERNAL_BETA: ${{ needs.admission.outputs.external_beta }}
+      AEGIS_IOS_BETA_APPROVED_CATALOGUES: ${{ vars.AEGIS_IOS_BETA_APPROVED_CATALOGUES }}
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      GH_TOKEN: ${{ github.token }}
+    steps: *private-ios-store-steps
   seal-package:
     needs: [admission, ios-package]
     if: ${{ !cancelled() && needs.ios-package.result == 'success' && needs.ios-package.outputs.private_beta == 'false' }}
@@ -680,7 +772,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ${{ needs.admission.outputs.operation == 'package-upload' && format('ios-package-{0}-{1}', github.run_id, github.run_attempt) || format('ios-delivery-{0}-{1}', github.run_id, github.run_attempt) }}
+          name: *public-package-artifact
           path: .artifacts/download
       - name: Verify original bytes and publish the permanent package locator
         run: |
@@ -780,7 +872,7 @@ jobs:
           retention-days: 14
     needs:
       - admission
-    if: ${{ needs.admission.outputs.operation != 'package' && needs.admission.outputs.operation != 'package-upload' && needs.admission.outputs.operation != 'status-query' && needs.admission.outputs.operation != 'status-wait' && needs.admission.outputs.operation != 'status-release-wait' }}
+    if: ${{ needs.admission.outputs.operation != 'package' && needs.admission.outputs.operation != 'package-upload' && needs.admission.outputs.operation != 'recover-delivery' && needs.admission.outputs.operation != 'status-query' && needs.admission.outputs.operation != 'status-wait' && needs.admission.outputs.operation != 'status-release-wait' }}
   store:
     permissions:
       contents: write
@@ -842,7 +934,7 @@ jobs:
           path: .artifacts/ios-delivery/package.zip
           if-no-files-found: error
           retention-days: 30
-    if: ${{ needs.admission.outputs.operation != 'package' && needs.admission.outputs.operation != 'package-upload' && needs.admission.outputs.operation != 'status-query' && needs.admission.outputs.operation != 'status-wait' && needs.admission.outputs.operation != 'status-release-wait' }}
+    if: ${{ needs.admission.outputs.operation != 'package' && needs.admission.outputs.operation != 'package-upload' && needs.admission.outputs.operation != 'recover-delivery' && needs.admission.outputs.operation != 'status-query' && needs.admission.outputs.operation != 'status-wait' && needs.admission.outputs.operation != 'status-release-wait' }}
   upload-new:
     permissions:
       contents: write
@@ -851,26 +943,36 @@ jobs:
       - admission
       - ios-package
       - seal-package
-    runs-on: [self-hosted, macOS, ARM64, '${{ vars.AEGIS_IOS_RUNNER_LABEL }}']
+      - delivery-recovery
+    runs-on: ${{ fromJSON(needs.admission.outputs.signing_runner_labels) }}
     environment: aegis-ios-store
     timeout-minutes: 45
     env:
       RELEASE_STAGE: upload
+      RELEASE_OPERATION: ${{ needs.admission.outputs.operation }}
+      RELEASE_RECOVERABLE: ${{ needs.admission.outputs.recoverable }}
+      RELEASE_SIGNING_RUNNER_NAME: ${{ needs.admission.outputs.signing_runner_name }}
+      RELEASE_RECOVERY_KIND: ${{ needs.admission.outputs.recovery_kind }}
+      RELEASE_ORIGINAL_RUN_ID: ${{ needs.admission.outputs.original_run_id }}
+      RELEASE_SIGNING_MODE: ${{ needs.admission.outputs.signing_mode }}
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       RELEASE_PROFILE: ${{ needs.admission.outputs.profile }}
       RELEASE_VERSION: ${{ needs.admission.outputs.version }}
       RELEASE_BUILD: ${{ needs.admission.outputs.build }}
       RELEASE_DESTINATION: ${{ needs.admission.outputs.destination }}
       RELEASE_TAG: ${{ needs.admission.outputs.tag }}
-      PACKAGE_RUN_ID: ${{ github.run_id }}
+      PACKAGE_RUN_ID: ${{ needs.delivery-recovery.outputs.producer_run_id || github.run_id }}
       UPLOAD_RUN_ID: ${{ needs.admission.outputs.upload_run_id }}
       SOURCE_ATTEMPT: ${{ github.run_attempt }}
-      RELEASE_MANIFEST_SHA256: ${{ needs.ios-package.outputs.manifest_sha256 }}
+      RELEASE_MANIFEST_SHA256: ${{ needs.ios-package.outputs.manifest_sha256 || needs.delivery-recovery.outputs.manifest_sha256 }}
       RELEASE_GROUPS: ${{ needs.admission.outputs.groups }}
       RELEASE_INPUT: ${{ needs.admission.outputs.stage_input }}
       GH_TOKEN: ${{ github.token }}
       IMPORT_KIND: new-upload
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - *require-signing-runner
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -879,32 +981,61 @@ jobs:
       - name: Ensure Ruby 3.3.6 and gems
         uses: ./.github/actions/ensure-ios-ruby
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: ${{ env.RELEASE_RECOVERABLE != 'true' }}
         with:
           name: ios-package-${{ github.run_id }}-${{ github.run_attempt }}
           path: .artifacts/download
-      - name: Reverify source and immutable package before loading ASC credentials
+      - id: restore-public
+        name: Reverify source and immutable package before loading ASC credentials
+        if: ${{ env.RELEASE_RECOVERABLE != 'true' }}
         run: |
           python3 scripts/release/ios-restore.py
           node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
+      - id: manual-restore
+        name: Revalidate source and restore the original signed IPA
+        if: ${{ env.RELEASE_RECOVERABLE == 'true' }}
+        run: |
+          node scripts/ci/ios-release-preflight.mjs --sha "$GITHUB_SHA"
+          python3 scripts/release/ios-action.py restore-manual-package
+      - id: manual-preflight
+        name: Verify the signed IPA without ASC credentials
+        if: ${{ env.RELEASE_RECOVERABLE == 'true' }}
+        run: python3 scripts/release/ios-action.py manual-preflight
       - name: Execute only the selected stage with protected ASC credentials
         env:
+          AEGIS_IOS_VERIFIED_MANIFEST_SHA256: ${{ steps.manual-preflight.outputs.manifest_sha256 }}
           AEGIS_ASC_KEY_ID: ${{ secrets.AEGIS_ASC_KEY_ID }}
           AEGIS_ASC_ISSUER_ID: ${{ secrets.AEGIS_ASC_ISSUER_ID }}
           AEGIS_ASC_KEY_BASE64: ${{ secrets.AEGIS_ASC_KEY_BASE64 }}
-        run: python3 scripts/release/ios-action.py stage
-      - name: Preserve stage intent even when a response is lost
-        if: ${{ always() }}
+        run: |
+          if [[ "$RELEASE_RECOVERABLE" == true ]]; then
+            python3 scripts/release/ios-action.py manual-upload
+          else
+            python3 scripts/release/ios-action.py stage
+          fi
+      - id: export
+        name: Preserve stage intent even when a response is lost
+        if: ${{ always() && steps.checkout.outcome == 'success' && (steps.manual-restore.outcome == 'success' || steps.restore-public.outcome == 'success') }}
         run: python3 scripts/release/ios-action.py export
       - name: Copy the delivery receipt after a successful stage
         run: python3 scripts/release/ios-action.py receipt
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: ${{ always() }}
+        if: ${{ always() && steps.checkout.outcome == 'success' && steps.export.outcome == 'success' }}
         with:
           name: ios-delivery-${{ github.run_id }}-${{ github.run_attempt }}
           path: .artifacts/ios-delivery/package.zip
           if-no-files-found: error
           retention-days: 30
-    if: ${{ !cancelled() && needs.admission.result == 'success' && needs.ios-package.result == 'success' && needs.seal-package.result == 'success' && needs.admission.outputs.operation == 'package-upload' && needs.ios-package.outputs.private_beta == 'false' }}
+      - name: Clean this attempt's restored manual delivery copy
+        if: ${{ always() && steps.checkout.outcome == 'success' && (steps.manual-restore.outcome == 'success' || steps.manual-restore.outcome == 'failure' || steps.manual-restore.outcome == 'cancelled') && env.RELEASE_RECOVERABLE == 'true' }}
+        run: python3 scripts/release/ios-action.py cleanup-manual-restore
+    if: >-
+      ${{ !cancelled() && needs.admission.result == 'success' && needs.admission.outputs.private_alpha == 'false'
+      && needs.admission.outputs.private_beta == 'false'
+      && ((needs.ios-package.result == 'success' && needs.seal-package.result == 'success'
+      && (needs.admission.outputs.operation == 'package-upload' || needs.admission.outputs.operation == 'recover-delivery')
+      && needs.ios-package.outputs.private_beta == 'false')
+      || (needs.delivery-recovery.result == 'success' && needs.delivery-recovery.outputs.route == 'upload')) }}
   status-query:
     name: status-query
     needs: admission
@@ -951,7 +1082,7 @@ jobs:
     env:
       RELEASE_VERSION: ${{ needs.admission.outputs.version }}
       RELEASE_BUILD: ${{ needs.admission.outputs.build }}
-      RELEASE_QUERY_MODE: unused
+      RELEASE_QUERY_MODE: ${{ needs.admission.outputs.recoverable == 'true' && 'manual-precheck' || 'unused' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -970,7 +1101,7 @@ jobs:
           AEGIS_ASC_ISSUER_ID: ${{ secrets.AEGIS_ASC_ISSUER_ID }}
           AEGIS_ASC_KEY_BASE64: ${{ secrets.AEGIS_ASC_KEY_BASE64 }}
         run: bundle exec ruby scripts/release/ios-status.rb
-      - if: ${{ needs.admission.outputs.private_alpha == 'false' }}
+      - if: ${{ needs.admission.outputs.private_alpha == 'false' && needs.admission.outputs.recoverable != 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: ios-unused-build-${{ github.run_id }}-${{ github.run_attempt }}

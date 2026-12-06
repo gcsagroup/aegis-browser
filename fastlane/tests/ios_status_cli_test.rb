@@ -21,6 +21,8 @@ class IosStatusCliTest < Minitest::Test
         require preload
         load File.join(ROOT, 'scripts/release/ios-status.rb')
         exit_code = 0
+      rescue SystemExit => result
+        exit_code = result.status
       rescue StandardError => error
         warn error.full_message
       ensure
@@ -61,6 +63,42 @@ class IosStatusCliTest < Minitest::Test
             raise Error, 'Admin required' if ENV['STATUS_TEST_FAILURE'] == 'preflight'
             ''
           end
+          class AscApi
+            def collection(path, *)
+              raise Error, 'Unexpected fixture lookup mode' unless ENV['RELEASE_QUERY_MODE'] == 'manual-precheck'
+              case path
+              when 'apps'
+                { 'data' => [{ 'id' => IOS_ASC_APPLICATION_ID, 'attributes' => { 'bundleId' => APP_ID } }] }
+              when 'builds'
+                raise Error, 'Build lookups unavailable' if ENV['STATUS_TEST_FAILURE'] == 'build-lookup-with-reservation'
+                if %w[upload-lookup-after-build malformed-before-build-match].include?(ENV['STATUS_TEST_FAILURE'])
+                  build = { 'id' => 'known-build', 'attributes' => { 'version' => '14' },
+                            'relationships' => { 'preReleaseVersion' => { 'data' => { 'id' => 'train' } } } }
+                  train = { 'type' => 'preReleaseVersions', 'id' => 'train',
+                            'attributes' => { 'version' => '1.0.1', 'platform' => 'IOS' } }
+                  incomplete = { 'id' => 'missing-train', 'attributes' => { 'version' => '14' } }
+                  rows = ENV['STATUS_TEST_FAILURE'] == 'malformed-before-build-match' ? [incomplete, build] : [build]
+                  { 'data' => rows, 'included' => [train] }
+                else
+                  { 'data' => [] }
+                end
+              when "apps/#{IOS_ASC_APPLICATION_ID}/buildUploads"
+                File.write(File.join(ENV.fetch('STATUS_TEST_ROOT'), 'upload-lookup'), 'fixture')
+                if %w[build-lookup-with-reservation malformed-before-upload-match].include?(ENV['STATUS_TEST_FAILURE'])
+                  upload = { 'id' => 'known-upload', 'attributes' => {
+                    'cfBundleVersion' => '14', 'cfBundleShortVersionString' => '1.0.1',
+                    'platform' => 'IOS', 'state' => { 'state' => 'AWAITING_UPLOAD' }
+                  } }
+                  incomplete = { 'id' => 'missing-version', 'attributes' => { 'cfBundleVersion' => '14', 'platform' => 'IOS' } }
+                  rows = ENV['STATUS_TEST_FAILURE'] == 'malformed-before-upload-match' ? [incomplete, upload] : [upload]
+                  return { 'data' => rows }
+                end
+                raise Error, 'Upload lookups unavailable'
+              else
+                raise Error, 'Unexpected fixture endpoint'
+              end
+            end
+          end
           class BuildStatus
             alias_method :original_wait, :wait
             def wait
@@ -87,7 +125,36 @@ class IosStatusCliTest < Minitest::Test
       yield({ text: text, error: error, process: process,
               report: File.file?(report_path) ? JSON.parse(File.read(report_path)) : nil,
               summary: File.file?(summary_path) ? File.read(summary_path) : nil,
-              token_created: File.file?(File.join(directory, 'token-created')) })
+              token_created: File.file?(File.join(directory, 'token-created')),
+              upload_lookup: File.file?(File.join(directory, 'upload-lookup')) })
+    end
+  end
+
+  def test_manual_precheck_blocks_known_build_even_if_upload_lookup_would_fail
+    run_query(mode: 'manual-precheck', failure: 'upload-lookup-after-build') do |result|
+      refute result[:process].success?
+      assert_match(/Apple already has this build/, result[:error])
+      refute result[:upload_lookup]
+    end
+    run_query(mode: 'manual-precheck') do |result|
+      assert result[:process].success?
+      assert_match(/could not confirm build availability/, result[:error])
+      assert result[:upload_lookup]
+    end
+    run_query(mode: 'manual-precheck', failure: 'build-lookup-with-reservation') do |result|
+      refute result[:process].success?
+      assert_match(/Apple already has this build or upload/, result[:error])
+      assert result[:upload_lookup]
+    end
+  end
+
+  def test_manual_precheck_preserves_a_positive_match_after_an_incomplete_candidate
+    %w[malformed-before-build-match malformed-before-upload-match].each do |mode|
+      run_query(mode: 'manual-precheck', failure: mode) do |result|
+        refute result[:process].success?
+        assert_match(/Apple already has this build or upload/, result[:error])
+        assert_equal mode == 'malformed-before-upload-match', result[:upload_lookup]
+      end
     end
   end
 

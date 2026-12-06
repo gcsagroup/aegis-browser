@@ -12,6 +12,8 @@ module AegisRelease
     value.hexdigest
   end
 
+  IOS_ASC_APPLICATION_ID = '6827988433'
+
   class AppleStore
     def app_id = @app_id || @app.id
 
@@ -20,21 +22,154 @@ module AegisRelease
                        'filter[cfBundleVersion]' => @request.build, 'filter[platform]' => 'IOS')['data']
     end
 
-    def exact_build_document
+    def exact_build_document(&pages)
       @http.collection('builds', 'filter[app]' => app_id, 'filter[version]' => @request.build,
-                       'include' => 'preReleaseVersion,buildBetaDetail,betaGroups,betaAppReviewSubmission,appStoreVersion', 'limit' => '100')
+                       'include' => 'preReleaseVersion,buildBetaDetail,betaGroups,betaAppReviewSubmission,appStoreVersion', 'limit' => '100', &pages)
     end
 
-    def exact_build
-      doc = exact_build_document
-      versions = doc.fetch('included', []).select { |r| r['type'] == 'preReleaseVersions' }.to_h { |r| [r['id'], r['attributes']] }
-      rows = doc.fetch('data').select do |r|
-        train = versions[r.dig('relationships', 'preReleaseVersion', 'data', 'id')]
-        r.dig('attributes', 'version') == @request.build && train && train['version'] == @request.version && train['platform'] == 'IOS'
+    def matching_candidates(rows, first_match:, partial: false)
+      unverified = nil
+      matches = rows.select do |row|
+        match = yield row
+        return [row] if first_match && match
+
+        match
+      rescue KeyError, TypeError, NoMethodError, AegisRelease::Error => error
+        raise unless first_match
+
+        unverified ||= error
+        false
       end
+      raise unverified if unverified && !partial
+
+      matches
+    end
+    private :matching_candidates
+
+    def exact_build(strict: false, first_match: false)
+      doc = exact_build_document do |page|
+        next unless first_match
+
+        match = build_candidates(page, strict: strict, first_match: true, partial: true).first
+        return match if match
+      end
+      rows = build_candidates(doc, strict: strict, first_match: first_match)
       AegisRelease.require!(rows.size <= 1, 'Ambiguous exact ASC build')
       @related = doc.fetch('included', [])
       rows.first
+    end
+
+    def build_candidates(doc, strict:, first_match:, partial: false)
+      versions = doc.fetch('included', []).select { |r| r['type'] == 'preReleaseVersions' }.to_h { |r| [r['id'], r['attributes']] }
+      matching_candidates(doc.fetch('data'), first_match: first_match, partial: partial) do |r|
+        train = versions[r.dig('relationships', 'preReleaseVersion', 'data', 'id')]
+        if strict
+          AegisRelease.require!(r['id'].is_a?(String) && !r['id'].empty? && r.dig('attributes', 'version') == @request.build,
+                                'ASC returned an unexpected build identity')
+          AegisRelease.require!(train && train['platform'].is_a?(String), 'ASC is missing a candidate build train')
+          train['platform'] == 'IOS' && delivery_version_key(train.fetch('version')) == delivery_version_key(@request.version)
+        else
+          r.dig('attributes', 'version') == @request.build && train && train['version'] == @request.version && train['platform'] == 'IOS'
+        end
+      end
+    end
+    private :build_candidates
+
+    def delivery_version_key(value)
+      AegisRelease.require!(/\A[0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?\z/.match?(value), 'Invalid ASC version train')
+      parts = value.split('.').map(&:to_i)
+      parts.fill(0, parts.length...3)
+    end
+
+    def manual_delivery_app!
+      AegisRelease.require!(app_id.to_s == IOS_ASC_APPLICATION_ID, 'Unexpected ASC application for manual delivery')
+    end
+
+    def manual_delivery_uploads(first_match: false)
+      # Include records from every state, including failed uploads and empty reservations.
+      response = @http.collection("apps/#{app_id}/buildUploads", 'filter[cfBundleVersion]' => @request.build,
+                                  'filter[platform]' => 'IOS', 'include' => 'build') do |page|
+        next unless first_match
+
+        matches = upload_candidates(page, first_match: true, partial: true)
+        return matches unless matches.empty?
+      end
+      upload_candidates(response, first_match: first_match)
+    end
+
+    def upload_candidates(document, first_match:, partial: false)
+      matching_candidates(document.fetch('data'), first_match: first_match, partial: partial) do |row|
+        attrs = row.fetch('attributes')
+        AegisRelease.require!(attrs['cfBundleVersion'] == @request.build && attrs['platform'] == 'IOS',
+                              'ASC returned an unexpected upload identity')
+        delivery_version_key(attrs.fetch('cfBundleShortVersionString')) == delivery_version_key(@request.version)
+      end
+    end
+    private :upload_candidates
+
+    def manual_delivery_occupied?
+      manual_delivery_app!
+      build_error = nil
+      begin
+        return true if exact_build(strict: true, first_match: true)
+      rescue StandardError => error
+        build_error = error
+      end
+      return true unless manual_delivery_uploads(first_match: true).empty?
+      raise build_error if build_error
+
+      false
+    end
+
+    def manual_delivery_inventory(checksum: false)
+      manual_delivery_app!
+      observed = Time.now.utc.iso8601
+      build = exact_build(strict: true)
+      related = @related
+      uploads = manual_delivery_uploads.map do |row|
+        id = row.fetch('id')
+        linked = row.dig('relationships', 'build', 'data', 'id')
+        attrs = row.fetch('attributes')
+        file = checksum && build && linked == build.fetch('id') ? delivery_ipa_file(id) : {}
+        entry = { 'id' => id, 'state' => attrs.dig('state', 'state'), 'buildId' => linked,
+                  'ipaSha256' => file[:sha256],
+                  'errors' => Array(attrs.dig('state', 'errors')).map { |error| error.slice('code', 'title') } }
+        entry['ipaMd5'] = file[:md5] if file[:md5]
+        entry['ipaFileName'] = file[:name] if file[:name]
+        entry['ipaFileSize'] = file[:size] if file[:size]
+        entry
+      end
+      attrs = build ? build.fetch('attributes') : {}
+      detail_id = build&.dig('relationships', 'buildBetaDetail', 'data', 'id')
+      detail = related.find { |row| row['type'] == 'buildBetaDetails' && row['id'] == detail_id }
+      { 'version' => @request.version, 'build' => @request.build, 'appId' => app_id.to_s,
+        'buildId' => build&.fetch('id'), 'processingState' => attrs.fetch('processingState', 'NOT_FOUND'),
+        'expired' => attrs['expired'], 'buildAudienceType' => attrs['buildAudienceType'],
+        'internalState' => detail&.dig('attributes', 'internalBuildState'), 'uploads' => uploads, 'observedAt' => observed }
+    end
+
+    def delivery_ipa_file(upload_id)
+      files = upload_files(upload_id).map { |row| row.fetch('attributes') }.select do |attrs|
+        attrs['assetType'] == 'ASSET' && attrs['uti'] == 'com.apple.ipa'
+      end
+      return {} unless files.size == 1
+      file = files.first
+      checksum = file.dig('sourceFileChecksums', 'file')
+      algorithm = checksum && checksum['algorithm']
+      hash = checksum && checksum['hash']
+      result = {}
+      result[:sha256] = hash.downcase if algorithm == 'SHA_256' && /\A[0-9a-fA-F]{64}\z/.match?(hash)
+      result[:md5] = hash.downcase if algorithm == 'MD5' && /\A[0-9a-fA-F]{32}\z/.match?(hash)
+      result[:name] = file['fileName'] if file['fileName'].is_a?(String) && !file['fileName'].empty?
+      result[:size] = file['fileSize'] if file['fileSize'].is_a?(Integer) && file['fileSize'].positive?
+      result
+    rescue AegisRelease::Error
+      # A missing or unreadable Apple file receipt leaves provenance unverified.
+      {}
+    end
+
+    def delivery_ipa_checksum(upload_id)
+      delivery_ipa_file(upload_id)[:sha256]
     end
 
     def processed_build

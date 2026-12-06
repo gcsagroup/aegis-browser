@@ -162,6 +162,23 @@ final class SettingsLayoutUITests: XCTestCase {
         inspectAccountUsage(language: "zh-Hans", largeText: false)
     }
 
+    func testLogDiagnosticsIsListedWithNetworkAcceleration() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(zh-Hans)",
+                               "-AppleLocale", "zh_CN"]
+        app.launch()
+        defer { app.terminate() }
+
+        let diagnostics = app.buttons["access-diagnostics-settings"]
+        XCTAssertTrue(reveal(diagnostics, app))
+        XCTAssertEqual(diagnostics.label, "日志诊断")
+        XCTAssertLessThan(app.buttons["access-usage-link"].frame.midY, diagnostics.frame.midY)
+        XCTAssertLessThan(diagnostics.frame.midY, app.buttons["site-location-privacy-link"].frame.midY)
+
+        diagnostics.tap()
+        XCTAssertTrue(app.navigationBars["日志诊断"].waitForExistence(timeout: 5))
+    }
+
     func testAccountUsageEntryIsReachableInEnglishAtLargestTextSize() {
         inspectAccountUsage(language: "en", largeText: true)
     }

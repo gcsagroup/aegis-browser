@@ -2160,6 +2160,8 @@
 				"$(SRCROOT)/scripts/external_beta_nodes.py",
 				"$(AEGIS_EXTERNAL_BETA_NODES_FILE)",
 				"$(AEGIS_INTERNAL_BETA_ENVELOPE_FILE)",
+				"$(AEGIS_PRIVATE_ALPHA_PRESET_FILE)",
+				"$(AEGIS_PRIVATE_ALPHA_NODES_FILE)",
 			);
 			name = "Select private Beta test nodes";
 			outputFileListPaths = (
@@ -2169,6 +2171,7 @@
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisExternalBetaNodes.sealed",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisExternalBetaNodes.json",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisInternalBetaNodes.sealed",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AegisInternalAlphaNodes.sealed",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -2901,6 +2904,7 @@
 				AEGIS_FIREBASE_CHANNEL = dev;
 				AEGIS_INTERNAL_BETA_ENVELOPE_FILE = /dev/null;
 				AEGIS_PRIVATE_ALPHA_NODES_FILE = /dev/null;
+				AEGIS_PRIVATE_ALPHA_PRESET_FILE = /dev/null;
 				AEGIS_PRIVATE_BETA_NODES_FILE = /dev/null;
 				AEGIS_PRIVATE_TEST_NODE_FILE = /dev/null;
 				AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE = /dev/null;
@@ -3163,6 +3167,7 @@
 				AEGIS_FIREBASE_CHANNEL = disabled;
 				AEGIS_INTERNAL_BETA_ENVELOPE_FILE = /dev/null;
 				AEGIS_PRIVATE_ALPHA_NODES_FILE = /dev/null;
+				AEGIS_PRIVATE_ALPHA_PRESET_FILE = /dev/null;
 				AEGIS_PRIVATE_BETA_NODES_FILE = /dev/null;
 				AEGIS_PRIVATE_TEST_NODE_FILE = /dev/null;
 				AEGIS_PRIVATE_TEST_SUBSCRIPTION_FILE = /dev/null;

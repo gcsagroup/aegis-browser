@@ -6,9 +6,10 @@ enum AccessExternalBetaEnvelope {
     static let header = Data("Aegis iOS Beta distribution\u{0}v1\u{0}".utf8)
     static let internalHeader = Data("Aegis iOS internal Beta distribution\u{0}v1\u{0}".utf8)
     static let unknownQuotaHeader = Data("Aegis iOS internal Beta unknown quota\u{0}v1\u{0}".utf8)
+    static let readyHeader = Data("Aegis iOS internal Beta preset nodes\u{0}v1\u{0}".utf8)
     static let internalPlaintextLimit = 150_000
     static let cataloguePlaintextLimit = 131_500
-    static let maximumSize = max(internalHeader.count, unknownQuotaHeader.count) + 32 + 28 + internalPlaintextLimit
+    static let maximumSize = max(internalHeader.count, unknownQuotaHeader.count, readyHeader.count) + 32 + 28 + internalPlaintextLimit
 
     enum Failure: Error { case invalid, unavailable }
 
@@ -96,6 +97,18 @@ enum AccessExternalBetaEnvelope {
             guard let grant else { return nil }
             return try? AccessBetaDeviceGrant.receive(grant, resource: bytes, key: pairingKey())
         })
+    }
+
+    /// Opens the signed-package catalogue shared by internal Alpha and external Beta.
+    /// The preset key ships with the app distributed through TestFlight.
+    static func openReadyInternal(_ bytes: Data) throws -> Data {
+        let prefixSize = readyHeader.count + 32
+        guard bytes.starts(with: readyHeader), bytes.count > prefixSize + 28,
+              bytes.count <= prefixSize + 28 + internalPlaintextLimit else { throw Failure.invalid }
+        let prefix = bytes.prefix(prefixSize)
+        let key = SymmetricKey(data: prefix.suffix(32))
+        let box = try AES.GCM.SealedBox(combined: bytes.dropFirst(prefixSize))
+        return try AES.GCM.open(box, using: key, authenticating: prefix)
     }
 }
 
