@@ -1,5 +1,7 @@
 import AccessKit
 import BrowserKit
+import Combine
+import CryptoKit
 import Foundation
 import os
 import Security
@@ -339,6 +341,438 @@ extension GeoSiteHTTPSFixture {
 
 @MainActor
 final class AccessGeoSiteEligibilityTests: XCTestCase {
+    func testUpdateNowUsesFreshValidatorAndVerifiedSameReleaseButRepairsMissingData() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        try await fixture.select("base", reset: true)
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore()
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        let original = try XCTUnwrap(cache.highWater)
+        let etag = try XCTUnwrap(cache.refreshState.etag)
+        let active = try XCTUnwrap(cache.activeFileSHA256)
+
+        try await fixture.select("base", reset: true)
+        try coordinator.requestRuleUpdateNow(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .current }
+        var contacts = try await fixture.contacts()
+        XCTAssertEqual(contacts.map(\.role), ["metadata"])
+        XCTAssertEqual(contacts.first?.ifNoneMatch, etag)
+        XCTAssertEqual(cache.activeFileSHA256, active)
+
+        try await fixture.select("etag-conflict", reset: true)
+        try coordinator.requestRuleUpdateNow(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .failed }
+        XCTAssertEqual(cache.refreshState.failureCount, 1)
+        XCTAssertNil(cache.refreshState.etag)
+
+        // With no validator the fixture must return 200. Receipt identity and
+        // intact cached scopes are sufficient to avoid both asset requests.
+        try await fixture.select("base", reset: true)
+        try coordinator.requestRuleUpdateNow(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .current }
+        contacts = try await fixture.contacts()
+        XCTAssertEqual(contacts.map(\.role), ["metadata"])
+        XCTAssertNil(contacts.first?.ifNoneMatch)
+        XCTAssertEqual(cache.refreshState.failureCount, 0)
+        XCTAssertEqual(cache.highWater, original)
+        XCTAssertEqual(cache.activeFileSHA256, active)
+
+        try FileManager.default.removeItem(at: install.storage.blobURL(.active, active))
+        try await fixture.select("base", reset: true)
+        try coordinator.requestRuleUpdateNow(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        contacts = try await fixture.contacts()
+        XCTAssertNil(contacts.first?.ifNoneMatch)
+        XCTAssertEqual(contacts.map(\.role), ["metadata", "asset", "cdn", "asset", "cdn"])
+        XCTAssertEqual(cache.highWater, original)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: install.storage.blobURL(.active, active).path))
+
+        try await fixture.select("expand", version: 1)
+        try coordinator.requestRuleUpdateNow(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        XCTAssertTrue(coordinator.ruleUpdateAwaitsConfirmation)
+        XCTAssertFalse(coordinator.ruleUpdateExpansionTooLarge)
+        XCTAssertNotNil(coordinator.websiteCategoryProposal(.douban, for: browser))
+        XCTAssertEqual(cache.match(URL(string: "https://expanded.example.com/")!), .original)
+    }
+
+    func testRecheckFromCurrentNotificationStartsAnotherMetadataRequest() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        try await fixture.select("base", reset: true)
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init(mode: .manual, categories: []))
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        try coordinator.requestRuleUpdateNow(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+
+        for useValidator in [true, false] {
+            if !useValidator {
+                try await fixture.select("etag-conflict", reset: true)
+                try coordinator.requestRuleUpdateNow(for: browser)
+                try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .failed }
+                XCTAssertNil(cache.refreshState.etag)
+            }
+            try await fixture.select("base", reset: true)
+            var retry: Result<Void, Error>?
+            // Invoke from the terminal notification itself. A poll after the
+            // refresh stops cannot observe a request swallowed by its cleanup.
+            let observer = coordinator.$ruleUpdateState.sink { state in
+                guard state == .current, retry == nil else { return }
+                retry = Result { try coordinator.requestRuleUpdateNow(for: browser) }
+            }
+            defer { observer.cancel() }
+            try coordinator.requestRuleUpdateNow(for: browser)
+            try await install.wait { retry != nil && !coordinator.isRefreshingGeoSite }
+            try XCTUnwrap(retry).get()
+            let contacts = try await fixture.contacts()
+            XCTAssertEqual(contacts.map(\.role), ["metadata", "metadata"])
+            XCTAssertEqual(contacts.first?.ifNoneMatch != nil, useValidator)
+            XCTAssertNotNil(contacts.last?.ifNoneMatch)
+            XCTAssertEqual(coordinator.ruleUpdateState, .current)
+        }
+    }
+
+    func testUpdateNowCoalescesWindowsAndKeepsManualAndEmptySelectionsSilent() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        try await fixture.select("slow", reset: true)
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init(mode: .manual, categories: []))
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let first = GeoSiteTestInstall.window(coordinator)
+        let second = GeoSiteTestInstall.window(coordinator)
+        defer { first.closeWindow(); second.closeWindow() }
+
+        XCTAssertFalse(coordinator.canRequestRuleUpdateNow(for: first))
+        XCTAssertThrowsError(try coordinator.requestRuleUpdateNow(for: first))
+        first.setWindowForeground(true)
+        second.setWindowForeground(true)
+        XCTAssertNil(cache.updateContext())
+        try coordinator.requestRuleUpdateNow(for: first)
+        try await waitForDatabaseRequest(fixture)
+        XCTAssertFalse(coordinator.canCancelRuleUpdateNow(for: second))
+        try coordinator.requestRuleUpdateNow(for: second)
+        coordinator.cancelRuleUpdateNow(for: first)
+        first.setWindowForeground(false)
+        XCTAssertTrue(coordinator.canCancelRuleUpdateNow(for: second))
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        let contacts = try await fixture.contacts()
+        XCTAssertEqual(contacts.map(\.role), ["metadata", "asset", "cdn", "asset", "cdn"])
+        XCTAssertEqual(cache.highWater?.releaseID, 1000)
+        XCTAssertNil(cache.updateContext())
+        XCTAssertEqual(cache.selection?.mode, .manual)
+
+        try cache.setSelection(.init(mode: .smart, categories: []))
+        XCTAssertNil(cache.updateContext())
+        XCTAssertTrue(coordinator.canRequestRuleUpdateNow(for: second))
+        try await fixture.select("base", reset: true)
+        try coordinator.requestRuleUpdateNow(for: second)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .current }
+        let recheck = try await fixture.contacts()
+        XCTAssertEqual(recheck.map(\.role), ["metadata"])
+        XCTAssertNotNil(recheck.first?.ifNoneMatch)
+        install.advance(4 * 86_400)
+        coordinator.checkpointGeoSiteClock()
+        XCTAssertFalse(coordinator.isRefreshingGeoSite)
+        XCTAssertNil(cache.updateContext())
+        let afterSweep = try await fixture.contacts()
+        XCTAssertEqual(afterSweep, recheck)
+
+        second.switchProfile(to: .privateMode)
+        XCTAssertFalse(coordinator.canRequestRuleUpdateNow(for: second))
+        XCTAssertThrowsError(try coordinator.requestRuleUpdateNow(for: second))
+    }
+
+    func testUpdateNowFailureAndRevocationDoNotLeaveOneShotDemand() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init(mode: .manual, categories: []))
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        let other = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow(); other.closeWindow() }
+        browser.setWindowForeground(true)
+        other.setWindowForeground(true)
+
+        try await fixture.select("rate-limit", reset: true)
+        for failures in 1...2 {
+            try coordinator.requestRuleUpdateNow(for: browser)
+            try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .failed }
+            XCTAssertEqual(cache.refreshState.failureCount, failures)
+        }
+        let failures = try await fixture.contacts()
+        XCTAssertEqual(failures.map(\.role), ["metadata", "metadata"])
+        XCTAssertNil(cache.updateContext())
+        let beforeCancellation = cache.refreshState
+
+        let otherCoordinator = AccessHostStoreCoordinator(channel: .dev)
+        let revocations: [@MainActor () -> Void] = [
+            { coordinator.cancelRuleUpdateNow(for: browser) },
+            { browser.setWindowForeground(false) },
+            { _ = browser.newTab() },
+            { browser.hostCoordinator = otherCoordinator }
+        ]
+        for revoke in revocations {
+            browser.setWindowForeground(true)
+            try await fixture.select("slow", reset: true)
+            try coordinator.requestRuleUpdateNow(for: browser)
+            try await waitForDatabaseRequest(fixture)
+            revoke()
+            try await install.wait { !coordinator.isRefreshingGeoSite }
+            XCTAssertNil(cache.highWater)
+            XCTAssertEqual(cache.refreshState, beforeCancellation)
+            browser.hostCoordinator = coordinator
+            browser.setWindowForeground(true)
+            coordinator.checkpointGeoSiteClock()
+            XCTAssertFalse(coordinator.isRefreshingGeoSite)
+            let contacts = try await fixture.contacts()
+            XCTAssertEqual(contacts.filter { $0.role == "metadata" }.count, 1)
+        }
+    }
+
+    func testUpdateNowSkipsPausedOverseasWithoutBlockingDomestic() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        try await fixture.select("overseas", reset: true)
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init(mode: .manual, categories: []))
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        try coordinator.requestOverseasPreview(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        let scope = AccessOverseasSelection(enabled: true, mode: .all)
+        let approval = try await cache.overseasConfirmation(for: scope)
+        try await cache.confirmOverseas(approval) { true }
+        let overseasTag = try XCTUnwrap(cache.view.overseas.activeTag)
+
+        let now = install.now
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "schema": 1, "version": 1, "issuedAt": now.timeIntervalSince1970,
+            "expiresAt": now.addingTimeInterval(86_400).timeIntervalSince1970,
+            "overseasPaused": true, "blockedTags": []
+        ])
+        let key = Curve25519.Signing.PrivateKey()
+        let envelope = try JSONSerialization.data(withJSONObject: [
+            "payload": payload.base64EncodedString(), "signature": key.signature(for: payload).base64EncodedString()
+        ])
+        try cache.acceptRemotePolicy(AccessGeoSiteRemotePolicy.verify(envelope, key: key.publicKey, now: now))
+        try await fixture.select("expand", version: 1, reset: true)
+        XCTAssertFalse(coordinator.canRequestRuleUpdateNow(for: browser))
+        XCTAssertThrowsError(try coordinator.requestRuleUpdateNow(for: browser))
+        XCTAssertFalse(coordinator.isRefreshingGeoSite)
+        let paused = try await fixture.contacts()
+        XCTAssertTrue(paused.isEmpty)
+
+        try cache.setSelection(.init(mode: .smart, categories: [.douban]))
+        try coordinator.requestRuleUpdateNow(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        XCTAssertEqual(cache.highWater?.releaseID, 1001)
+        XCTAssertTrue(cache.view.overseas.remotelyPaused)
+        XCTAssertEqual(cache.view.overseas.selection, scope)
+        XCTAssertEqual(cache.view.overseas.activeTag, overseasTag)
+        XCTAssertTrue(coordinator.ruleUpdateAwaitsConfirmation)
+        let reopened = await install.restore()
+        XCTAssertEqual(reopened.view.overseas.selection, scope)
+        XCTAssertEqual(reopened.view.overseas.activeTag, overseasTag)
+    }
+
+    func testUpdateNowKeepsVerifiedWithdrawalWhenWindowLeavesBeforePublication() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        try await fixture.select("overseas", reset: true)
+        let writeGate = OSAllocatedUnfairLock(initialState: (armed: false, reached: false))
+        let releaseWrite = DispatchSemaphore(value: 0)
+        let install = GeoSiteTestInstall { step in
+            guard step == .afterFileSync else { return }
+            let shouldPause = writeGate.withLock { gate in
+                guard gate.armed, !gate.reached else { return false }
+                gate.reached = true
+                return true
+            }
+            if shouldPause { _ = releaseWrite.wait(timeout: .now() + 8) }
+        }
+        defer { releaseWrite.signal(); install.clean() }
+        let cache = await install.restore(migrating: .init(mode: .smart, categories: [.douban]))
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        try coordinator.requestOverseasPreview(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        let approval = try await cache.overseasConfirmation(for: .init(enabled: true, mode: .all))
+        try await cache.confirmOverseas(approval) { true }
+        let overseas = try XCTUnwrap(URL(string: "https://youtube.com/"))
+        let extraDomestic = try XCTUnwrap(URL(string: "https://expanded.example.com/"))
+        XCTAssertEqual(cache.view.overseas.match(overseas), .managed)
+        let original = try XCTUnwrap(cache.highWater)
+
+        try await fixture.select("expand", version: 1, reset: true)
+        writeGate.withLock { $0.armed = true }
+        try coordinator.requestRuleUpdateNow(for: browser)
+        try await install.wait { writeGate.withLock { $0.reached } }
+        XCTAssertEqual(cache.view.overseas.match(overseas), .indeterminate)
+        browser.setWindowForeground(false)
+        releaseWrite.signal()
+        try await install.wait { !coordinator.isRefreshingGeoSite }
+        XCTAssertEqual(cache.highWater, original)
+        XCTAssertEqual(cache.match(extraDomestic), .original)
+        XCTAssertNil(coordinator.websiteCategoryProposal(.douban, for: browser))
+        let reopened = await install.restore()
+        XCTAssertEqual(reopened.highWater, original)
+        XCTAssertEqual(reopened.view.overseas.match(overseas), .indeterminate)
+        XCTAssertEqual(reopened.match(extraDomestic), .original)
+        browser.setWindowForeground(true)
+        XCTAssertFalse(coordinator.isRefreshingGeoSite)
+    }
+
+    func testRegionalReviewLosesItsDownloadWhenOriginIsCancelledOrInvalidated() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        let website = AccessGeoSiteCache.Selection(mode: .smart, categories: [.douban], region: .mainland,
+                                                    automaticScope: .categories)
+        let overseas = AccessOverseasSelection(enabled: true, mode: .categories, categories: [.video])
+
+        for invalidation in ["cancel", "background", "tab", "close"] {
+            try await fixture.select("slow", reset: true)
+            let install = GeoSiteTestInstall()
+            defer { install.clean() }
+            let cache = await install.restore(migrating: .init(mode: .manual, categories: []))
+            let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                         geoSiteTransport: fixture.transport())
+            let first = GeoSiteTestInstall.window(coordinator)
+            let second = GeoSiteTestInstall.window(coordinator)
+            defer { first.closeWindow(); second.closeWindow() }
+            first.setWindowForeground(true)
+            second.setWindowForeground(true)
+
+            let review = Task { @MainActor in
+                try await coordinator.regionalConfirmation(website, overseas: overseas, for: first)
+            }
+            defer { review.cancel() }
+            try await waitForDatabaseRequest(fixture)
+            XCTAssertFalse(coordinator.canCancelOverseasPreview(for: second))
+            switch invalidation {
+            case "cancel": review.cancel()
+            case "background": first.setWindowForeground(false)
+            case "tab": _ = first.newTab()
+            default: first.closeWindow()
+            }
+            // The fixture holds the DAT response for three seconds.
+            try await install.wait(attempts: 30) { !coordinator.isRefreshingGeoSite }
+            do {
+                _ = try await review.value
+                XCTFail("Invalidated regional review produced a confirmation: \(invalidation)")
+            } catch is CancellationError {
+            } catch AccessGeoSiteCache.Failure.stale {
+            }
+            XCTAssertEqual(coordinator.ruleUpdateState, .idle)
+            XCTAssertNil(cache.highWater)
+            XCTAssertNil(cache.overseasPreview)
+            let contacts = try await fixture.contacts()
+            XCTAssertEqual(contacts.filter { $0.role == "metadata" }.count, 1)
+        }
+    }
+
+    func testCancellingReviewKeepsAnotherWindowsPreviewOnTheSameFlight() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        try await fixture.select("overseas", reset: true)
+        let writeGate = OSAllocatedUnfairLock(initialState: (armed: false, reached: false))
+        let releaseWrite = DispatchSemaphore(value: 0)
+        let install = GeoSiteTestInstall { step in
+            guard step == .afterFileSync else { return }
+            let firstWrite = writeGate.withLock { gate in
+                guard gate.armed, !gate.reached else { return false }
+                gate.reached = true
+                return true
+            }
+            if firstWrite { _ = releaseWrite.wait(timeout: .now() + 8) }
+        }
+        defer { releaseWrite.signal(); install.clean() }
+        let cache = await install.restore(migrating: .init(mode: .manual, categories: []))
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let first = GeoSiteTestInstall.window(coordinator)
+        let second = GeoSiteTestInstall.window(coordinator)
+        defer { first.closeWindow(); second.closeWindow() }
+        first.setWindowForeground(true)
+        second.setWindowForeground(true)
+        let website = AccessGeoSiteCache.Selection(mode: .smart, categories: [.douban], region: .mainland,
+                                                    automaticScope: .categories)
+        let overseas = AccessOverseasSelection(enabled: true, mode: .categories, categories: [.video])
+        writeGate.withLock { $0.armed = true }
+        let review = Task { @MainActor in
+            try await coordinator.regionalConfirmation(website, overseas: overseas, for: first)
+        }
+        defer { review.cancel() }
+
+        try await install.wait { writeGate.withLock { $0.reached } }
+        XCTAssertFalse(coordinator.canCancelOverseasPreview(for: second))
+        try coordinator.requestOverseasPreview(for: second)
+        XCTAssertTrue(coordinator.canCancelOverseasPreview(for: second))
+        first.setWindowForeground(false)
+        do {
+            _ = try await review.value
+            XCTFail("Backgrounded review produced a confirmation while the second window was still downloading")
+        } catch AccessGeoSiteCache.Failure.stale {
+        }
+        XCTAssertTrue(coordinator.isRefreshingGeoSite)
+        releaseWrite.signal()
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        XCTAssertEqual(coordinator.overseasPreview?.release, cache.highWater?.tag)
+        let contacts = try await fixture.contacts()
+        XCTAssertEqual(contacts.map(\.role), ["metadata", "asset", "cdn", "asset", "cdn"])
+    }
+
+    func testOrdinaryPreviewStopsWhenItsWindowLeavesEvenWithAnotherForegroundWindow() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        try await fixture.select("slow", reset: true)
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init(mode: .manual, categories: []))
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let first = GeoSiteTestInstall.window(coordinator)
+        let second = GeoSiteTestInstall.window(coordinator)
+        defer { first.closeWindow(); second.closeWindow() }
+        first.setWindowForeground(true)
+        second.setWindowForeground(true)
+        try coordinator.requestOverseasPreview(for: first)
+        try await waitForDatabaseRequest(fixture)
+        XCTAssertTrue(coordinator.canCancelOverseasPreview(for: first))
+        XCTAssertFalse(coordinator.canCancelOverseasPreview(for: second))
+        first.setWindowForeground(false)
+        try await install.wait(attempts: 30) { !coordinator.isRefreshingGeoSite }
+        XCTAssertNil(cache.highWater)
+        XCTAssertNil(cache.overseasPreview)
+        XCTAssertEqual(coordinator.ruleUpdateState, .idle)
+    }
+
+    private func waitForDatabaseRequest(_ fixture: GeoSiteHTTPSFixture, file: StaticString = #filePath,
+                                        line: UInt = #line) async throws {
+        for _ in 0..<80 {
+            if try await fixture.contacts().contains(where: { $0.role == "cdn" && $0.path == "/blobs/geosite.dat" }) { return }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTFail("GeoSite database request did not start", file: file, line: line)
+        throw CocoaError(.featureUnsupported)
+    }
+
     func testManualRuleDownloadRestoresAfterRestartAndResumesOnDemand() async throws {
         let fixture = try GeoSiteHTTPSFixture()
         let install = GeoSiteTestInstall()
@@ -349,7 +783,7 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
         let browser = GeoSiteTestInstall.window(coordinator)
         browser.setWindowForeground(true)
         try await fixture.select("resume-cut", reset: true)
-        try coordinator.requestOverseasPreview(for: XCTUnwrap(browser.activeTab))
+        try coordinator.requestOverseasPreview(for: browser)
         XCTAssertEqual(coordinator.ruleUpdateState, .checking)
         try await install.wait { coordinator.ruleUpdateState.isInterrupted && !coordinator.isRefreshingGeoSite }
         let state = coordinator.ruleUpdateState
@@ -370,7 +804,7 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
         let beforeContinue = try await fixture.contacts()
         XCTAssertTrue(beforeContinue.isEmpty)
 
-        try next.requestOverseasPreview(for: XCTUnwrap(reopenedBrowser.activeTab))
+        try next.requestOverseasPreview(for: reopenedBrowser)
         try await install.wait { !next.isRefreshingGeoSite && next.ruleUpdateState == .updated }
         XCTAssertNotNil(reopened.overseasPreview)
         let afterContinue = try await fixture.contacts()
@@ -388,11 +822,10 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
         let browser = GeoSiteTestInstall.window(coordinator)
         defer { browser.closeWindow() }
         browser.setWindowForeground(true)
-        let tab = try XCTUnwrap(browser.activeTab)
         try await fixture.select("overseas", version: 1, reset: true)
-        try coordinator.requestOverseasPreview(for: tab)
-        coordinator.cancelOverseasPreview(for: tab)
-        try coordinator.requestOverseasPreview(for: tab)
+        try coordinator.requestOverseasPreview(for: browser)
+        coordinator.cancelOverseasPreview(for: browser)
+        try coordinator.requestOverseasPreview(for: browser)
         try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.displayedRuleUpdateState == .updated }
         XCTAssertNotNil(coordinator.overseasPreview)
         install.advance(90 * 86_400)
@@ -409,16 +842,15 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
                                                      geoSiteTransport: fixture.transport())
         let browser = GeoSiteTestInstall.window(coordinator)
         defer { browser.closeWindow() }
-        let tab = try XCTUnwrap(browser.activeTab)
         browser.setWindowForeground(true)
         try await fixture.select("resume-cut", reset: true)
-        try coordinator.requestOverseasPreview(for: tab)
+        try coordinator.requestOverseasPreview(for: browser)
         try await install.wait { coordinator.ruleUpdateState.isInterrupted && !coordinator.isRefreshingGeoSite }
         let contactsBeforeCancel = try await fixture.contacts()
 
-        coordinator.cancelOverseasPreview(for: tab)
+        coordinator.cancelOverseasPreview(for: browser)
         XCTAssertEqual(coordinator.ruleUpdateState, .idle)
-        XCTAssertFalse(coordinator.canCancelRuleUpdate)
+        XCTAssertFalse(coordinator.canCancelOverseasPreview(for: browser))
         try await install.wait { cache.ruleDownload?.checkpoint(now: install.now) == nil }
         await coordinator.restoreRuleDownloadStatus()
         XCTAssertEqual(coordinator.ruleUpdateState, .idle)
@@ -436,10 +868,9 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
         let browser = GeoSiteTestInstall.window(coordinator)
         defer { browser.closeWindow() }
         browser.setWindowForeground(true)
-        let tab = try XCTUnwrap(browser.activeTab)
 
         try await fixture.select("rate-limit", reset: true)
-        try coordinator.requestOverseasPreview(for: tab)
+        try coordinator.requestOverseasPreview(for: browser)
         try await install.wait { cache.refreshState.failureCount == 1 && !coordinator.isRefreshingGeoSite }
         XCTAssertGreaterThan(try XCTUnwrap(cache.refreshState.nextAttempt), install.now)
         XCTAssertNil(cache.overseasPreview)
@@ -507,6 +938,55 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
         attachWitness(after, name: "Weak 304 and offline restored receipt")
     }
 
+    func testScheduledLedgerWriteFailureBacksOffAndStillAllowsExplicitRetry() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        try await fixture.select("base", reset: true)
+        let failing = OSAllocatedUnfairLock(initialState: false)
+        let writeFailures = OSAllocatedUnfairLock(initialState: 0)
+        let install = GeoSiteTestInstall { step in
+            guard step == .writeLedger, failing.withLock({ $0 }) else { return }
+            writeFailures.withLock { $0 += 1 }
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        defer { install.clean() }
+        let cache = await install.restore()
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        let observer = coordinator.$ruleUpdateState.sink { state in
+            if state == .checking { failing.withLock { $0 = true } }
+        }
+        browser.setWindowForeground(true)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .failed }
+        observer.cancel()
+
+        XCTAssertEqual(writeFailures.withLock { $0 }, 2)
+        XCTAssertNil(cache.refreshState.nextAttempt)
+        let blocked = try await fixture.contacts()
+        XCTAssertTrue(blocked.isEmpty)
+
+        // An explicit request can retry before the deadline. Leave the
+        // failpoint active so the verified download remains resumable and
+        // the second failure extends the backoff.
+        try coordinator.requestRuleUpdateNow(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState.isInterrupted }
+        XCTAssertNil(cache.refreshState.nextAttempt)
+        let retried = try await fixture.contacts()
+        XCTAssertEqual(retried.filter { $0.role == "metadata" }.count, 1)
+
+        failing.withLock { $0 = false }
+        install.advance(61)
+        coordinator.checkpointGeoSiteClock()
+        XCTAssertFalse(coordinator.isRefreshingGeoSite)
+        install.advance(240)
+        coordinator.checkpointGeoSiteClock()
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        let recovered = try await fixture.contacts()
+        XCTAssertEqual(recovered.filter { $0.role == "metadata" }.count, 2)
+        XCTAssertEqual(cache.refreshState.failureCount, 0)
+    }
+
     func testTransientErrorsBackOffAndOnlyCompleteNewerRemovalPersists() async throws {
         let fixture = try GeoSiteHTTPSFixture()
         try await fixture.select("base", reset: true)
@@ -520,14 +1000,20 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
         defer { browser.closeWindow() }
         browser.setWindowForeground(true)
         try await install.wait { cache.highWater?.releaseID == 1000 }
-        install.advance(86_401)
+        var elapsed = 86_401.0
         let target = URL(string: "https://www.douban.com/")!
         for (index, delay) in [60.0, 300, 1_800, 21_600, 21_600].enumerated() {
+            // Set the response before advancing the clock. The previous flight
+            // can reconcile a newly due refresh as soon as it finishes cleanup.
             try await fixture.select(index == 0 ? "missing-metadata" : "rate-limit", version: 1)
             let previousRequest = cache.refreshState.lastRequest
+            install.advance(elapsed)
             coordinator.checkpointGeoSiteClock()
             try await install.wait {
-                cache.refreshState.lastRequest != previousRequest && cache.refreshState.failureCount == min(index + 1, 4)
+                // At the backoff cap the reservation and recorded failure can
+                // have the same count and delay. Wait for the actual response.
+                !coordinator.isRefreshingGeoSite && cache.refreshState.lastRequest != previousRequest
+                    && cache.refreshState.failureCount == min(index + 1, 4)
                     && abs((cache.refreshState.nextAttempt?.timeIntervalSince(install.now) ?? 0) - delay) < 3
             }
             XCTAssertEqual(cache.match(target), .managed)
@@ -539,9 +1025,10 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
             browser.setWindowForeground(false)
             browser.setWindowForeground(true)
             XCTAssertEqual(cache.refreshState.lastRequest, last)
-            install.advance(delay + 1)
+            elapsed = delay + 1
         }
         try await fixture.select("removed", version: 2)
+        install.advance(elapsed)
         coordinator.checkpointGeoSiteClock()
         try await install.wait { cache.highWater?.releaseID == 1002 }
         XCTAssertEqual(cache.match(target), .original)
@@ -556,6 +1043,71 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
         XCTAssertEqual(contacts.filter { $0.role == "metadata" }.count, 7)
         XCTAssertEqual(contacts.filter { $0.role == "cdn" }.count, 4)
         attachWitness(contacts, name: "Transient errors, capped backoff and official removal")
+    }
+
+    func testScheduledPartialOverseasRejectionCommitsDomesticAndBacksOff() async throws {
+        let fixture = try GeoSiteHTTPSFixture()
+        try await fixture.select("overseas", reset: true)
+        let install = GeoSiteTestInstall()
+        defer { install.clean() }
+        let cache = await install.restore(migrating: .init(mode: .manual, categories: []))
+        try cache.setRefreshInterval(days: 1)
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache,
+                                                     geoSiteTransport: fixture.transport())
+        let browser = GeoSiteTestInstall.window(coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        try coordinator.requestOverseasPreview(for: browser)
+        try await install.wait { !coordinator.isRefreshingGeoSite && coordinator.ruleUpdateState == .updated }
+        let all = AccessOverseasSelection(enabled: true, mode: .all)
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: all)) { true }
+        try cache.setSelection(.init(mode: .smart, categories: [.douban]))
+        XCTAssertTrue(cache.wantsOverseasRules)
+        let domestic = try XCTUnwrap(URL(string: "https://www.douban.com/"))
+        let overseas = try XCTUnwrap(URL(string: "https://www.youtube.com/"))
+        XCTAssertEqual(cache.match(domestic), .managed)
+        XCTAssertEqual(cache.runtimeView().overseas.match(overseas), .managed)
+
+        try await fixture.select("removed", version: 1, reset: true)
+        install.advance(86_401)
+        coordinator.checkpointGeoSiteClock()
+        try await install.wait { !coordinator.isRefreshingGeoSite && cache.highWater?.releaseID == 1001 }
+        XCTAssertEqual(coordinator.ruleUpdateState, .failed)
+        XCTAssertEqual(cache.match(domestic), .original)
+        XCTAssertEqual(cache.view.groups[.douban], .withdrawn(try XCTUnwrap(cache.highWater).tag))
+        XCTAssertNotEqual(cache.runtimeView().overseas.match(overseas), .managed)
+        XCTAssertEqual(cache.refreshState.failureCount, 1)
+        XCTAssertNil(cache.refreshState.checkedAt)
+        let firstRetry = try XCTUnwrap(cache.refreshState.nextAttempt)
+        XCTAssertEqual(firstRetry.timeIntervalSince(install.now), 60, accuracy: 3)
+        let cold = await install.restore()
+        XCTAssertEqual(cold.refreshState, cache.refreshState)
+        XCTAssertEqual(cold.match(domestic), .original)
+
+        browser.setWindowForeground(false)
+        browser.setWindowForeground(true)
+        XCTAssertFalse(coordinator.isRefreshingGeoSite)
+        let firstContacts = try await fixture.contacts()
+        XCTAssertEqual(firstContacts.filter { $0.role == "metadata" }.count, 1)
+
+        install.advance(61)
+        coordinator.checkpointGeoSiteClock()
+        try await install.wait { !coordinator.isRefreshingGeoSite && cache.refreshState.lastRequest != cold.refreshState.lastRequest }
+        XCTAssertEqual(coordinator.ruleUpdateState, .failed)
+        XCTAssertEqual(cache.refreshState.failureCount, 2)
+        let secondRetry = try XCTUnwrap(cache.refreshState.nextAttempt)
+        XCTAssertEqual(secondRetry.timeIntervalSince(install.now), 300, accuracy: 3)
+        let retryMetadata = try await fixture.contacts().filter { $0.role == "metadata" }
+        XCTAssertEqual(retryMetadata.count, 2)
+        XCTAssertNil(retryMetadata.last?.ifNoneMatch)
+
+        try await fixture.select("overseas", version: 2)
+        install.advance(301)
+        coordinator.checkpointGeoSiteClock()
+        try await install.wait { !coordinator.isRefreshingGeoSite && cache.highWater?.releaseID == 1002 }
+        XCTAssertEqual(coordinator.ruleUpdateState, .updated)
+        XCTAssertEqual(cache.refreshState.failureCount, 0)
+        XCTAssertNotNil(cache.refreshState.checkedAt)
     }
 
     func testConflicting304AndMissingOrExpiredActiveRequireUnconditionalRecovery() async throws {
@@ -603,8 +1155,8 @@ final class AccessGeoSiteEligibilityTests: XCTestCase {
         install.advance(61)
         coordinator.checkpointGeoSiteClock()
         try await install.wait { cache.refreshState.etag == etag }
-        install.advance(7 * 86_400)
         try await fixture.select("stale-304")
+        install.advance(7 * 86_400)
         coordinator.checkpointGeoSiteClock()
         try await install.wait { cache.refreshState.failureCount == 1 }
         contacts = try await fixture.contacts()
@@ -719,6 +1271,8 @@ final class AccessGeoSiteLiveTransportTests: XCTestCase {
         case .candidate(let publishedDuringRun, _):
             XCTAssertGreaterThan(publishedDuringRun.receipt.tag, latest.receipt.tag)
             second = "next_metadata_status=200\n" + geoSiteReceipt(publishedDuringRun)
+        case .verifiedRelease:
+            return XCTFail("A metadata-only replay requires a supplied verified receipt")
         }
         attachGeoSiteWitness(geoSiteReceipt(latest) + "\n" + second, name: "Canonical GitHub native HTTPS and admission")
     }
@@ -745,9 +1299,13 @@ private extension XCTestCase {
 
 @MainActor
 private struct GeoSiteTestInstall {
-    let storage = AccessGeoSiteStorage(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
-                                       service: "geosite-native." + UUID().uuidString)
+    let storage: AccessGeoSiteStorage
     private let offset = OSAllocatedUnfairLock(initialState: 0.0)
+
+    init(failpoint: @escaping @Sendable (AccessGeoSiteStorage.Step) throws -> Void = { _ in }) {
+        storage = AccessGeoSiteStorage(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                                        service: "geosite-native." + UUID().uuidString, failpoint: failpoint)
+    }
 
     var now: Date { Date().addingTimeInterval(offset.withLock { $0 }) }
     func advance(_ seconds: TimeInterval) { offset.withLock { $0 += seconds } }

@@ -135,8 +135,18 @@ private struct AccessRegionBackSwipe: UIViewControllerRepresentable {
     }
 }
 
+private struct AccessRegionDetectionDisclosure: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("GCSA 会看到当前网络的公网 IP。使用系统 VPN 时，检测到的是 VPN 出口。")
+            Text("自动检测无需设备定位权限。")
+        }
+    }
+}
+
 struct AccessRegionSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @ObservedObject var tab: BrowserTab
@@ -153,27 +163,33 @@ struct AccessRegionSettingsView: View {
         Form {
             if browser.activeTab === tab, let edit {
                 Section {
-                    sourceChoice(.automatic, title: "自动检测")
+                    sourceChoice(.automatic, title: hostStores.showsNetworkRegionBeta ? "自动检测 Beta" : "自动检测")
                     sourceChoice(.manual, title: "手动选择")
                 } footer: {
-                    Text("GCSA 会看到当前网络的公网 IP。使用系统 VPN 时，检测到的是 VPN 出口。")
+                    AccessRegionDetectionDisclosure()
                 }
                 Section {
                     if source == .automatic {
                         if edit.selection.usesAutomaticRegion {
                             AccessRegionSummary(selection: edit.selection, state: hostStores.networkRegionState)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Button("重新检测") { hostStores.retryNetworkRegion(for: edit, browser: browser) }
-                                .disabled(hostStores.isRegionDetectionBlockedByLocationProtection(for: tab))
-                                .accessibilityIdentifier("access-region-retry")
+                            Button("重新检测") {
+                                withRevalidatedEdit { hostStores.retryNetworkRegion(for: $0, browser: browser) }
+                            }
+                            .disabled(!canDetect)
+                            .accessibilityIdentifier("access-region-retry")
                         } else {
-                            Text("确认后自动检测")
+                            Text("检测一次仅预览结果，不保存设置。")
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("access-region-preview-disclosure")
                             AccessRegionSummary(selection: previewSelection(edit.selection),
                                                 state: hostStores.regionPreviewState(for: edit))
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                            Button("检测一次") { hostStores.previewRegion(for: edit, browser: browser) }
-                                .disabled(hostStores.isRegionDetectionBlockedByLocationProtection(for: tab))
-                                .accessibilityIdentifier("access-region-preview")
+                            Button("检测一次") {
+                                withRevalidatedEdit { hostStores.previewRegion(for: $0, browser: browser) }
+                            }
+                            .disabled(!canDetect)
+                            .accessibilityIdentifier("access-region-preview")
                         }
                         if hostStores.isRegionDetectionBlockedByLocationProtection(for: tab) {
                             Text("为保护此网站的位置隐私，请在普通新标签页检测，或手动选择网络环境。")
@@ -187,6 +203,11 @@ struct AccessRegionSettingsView: View {
                     }
                 } footer: {
                     if source == .manual { Text("港澳台请选择中国大陆以外。") }
+                    if stageChange != nil {
+                        Text("此处确认只暂存选择，请在「检查并应用」中确认保存。")
+                    } else if source == .automatic && !edit.selection.usesAutomaticRegion {
+                        Text("保存自动检测后，符合条件时会自动检测。")
+                    }
                 }
             }
             if editIsStale {
@@ -226,10 +247,22 @@ struct AccessRegionSettingsView: View {
             if let edit { hostStores.cancelRegionEdit(edit, for: browser) }
             hostStores.setRegionSettingsVisible(false, window: browser.standardProfileID)
         }
+        .onChange(of: browser.tabSelectionRevision) { _, _ in
+            if edit != nil { editIsStale = true }
+        }
+    }
+
+    private var canInteract: Bool {
+        scenePhase == .active && !editIsStale && browser.activeTab === tab
+            && hostStores.isRegionEditWindowForeground(browser.standardProfileID)
+    }
+
+    private var canDetect: Bool {
+        canInteract && !hostStores.isRegionDetectionBlockedByLocationProtection(for: tab)
     }
 
     private var canSave: Bool {
-        guard let edit, !editIsStale, browser.activeTab === tab else { return false }
+        guard let edit, canInteract else { return false }
         guard source != .manual || region != nil else { return false }
         let startingSource = initialDraft?.source ?? edit.selection.regionSource ?? .manual
         let startingRegion = initialDraft?.region ?? edit.selection.region
@@ -243,6 +276,7 @@ struct AccessRegionSettingsView: View {
         } label: {
             HStack {
                 Text(title)
+                    .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 if source == choice { Image(systemName: "checkmark").accessibilityHidden(true) }
             }
@@ -259,21 +293,31 @@ struct AccessRegionSettingsView: View {
     }
 
     private func save() {
-        guard let edit, !editIsStale else { return }
-        if let stageChange {
-            stageChange(AccessRegionDraft(source: source, region: source == .manual ? region : edit.selection.region))
-            hostStores.cancelRegionEdit(edit, for: browser)
-            dismiss()
-            return
-        }
-        do {
-            let committed = try hostStores.commitRegionEdit(edit, source: source, region: region, for: browser)
-            didCommit?(edit.selection, committed)
+        guard canSave else { return }
+        withRevalidatedEdit { edit in
+            if let stageChange {
+                stageChange(AccessRegionDraft(source: source, region: source == .manual ? region : edit.selection.region))
+                hostStores.cancelRegionEdit(edit, for: browser)
+            } else {
+                let committed = try hostStores.commitRegionEdit(edit, source: source, region: region, for: browser)
+                didCommit?(edit.selection, committed)
+            }
             saveFailed = false
             dismiss()
+        }
+    }
+
+    private func withRevalidatedEdit(_ action: (AccessHostStoreCoordinator.RegionEdit) throws -> Void) {
+        guard let edit, canInteract else { return }
+        do {
+            let renewed = try hostStores.revalidateRegionEdit(edit, for: browser)
+            self.edit = renewed
+            try action(renewed)
         } catch AccessGeoSiteCache.Failure.stale {
             editIsStale = true
             saveFailed = false
+        } catch AccessGeoSiteCache.Failure.ineligible {
+            // The parent scene may still be reporting the window as inactive.
         } catch { saveFailed = true }
     }
 }
@@ -295,6 +339,7 @@ struct RegionalAccelerationSettingsView: View {
     @State private var operation: Task<Void, Never>?
     @State private var message: LocalizedStringKey?
     @State private var populated = false
+    @State private var isVisible = false
     @State private var reviewedRegion: AccessGeoSiteCache.Region?
     @State private var lastEditingRegion: AccessGeoSiteCache.Region?
     @State private var reviewedRegionState: AccessNetworkRegionResolver.State = .idle
@@ -340,6 +385,21 @@ struct RegionalAccelerationSettingsView: View {
     private var hasScopeChanges: Bool {
         scope != initialScope || overseasEnabled != initialOverseasEnabled || mainlandEnabled != initialMainlandEnabled
             || overseas != initialOverseas || mainland != initialMainland
+    }
+
+    private struct ReviewDraft: Equatable {
+        let website: AccessGeoSiteCache.Selection
+        let overseas: AccessOverseasSelection
+    }
+
+    private var reviewDraft: ReviewDraft? {
+        guard let selection = hostStores.websiteSelection else { return nil }
+        let website = AccessGeoSiteCache.Selection(
+            mode: .smart, categories: mainland, region: pendingRegion?.region ?? selection.region,
+            automaticScope: scope, mainlandEnabled: mainlandEnabled,
+            regionSource: pendingRegion?.source ?? selection.regionSource
+        )
+        return ReviewDraft(website: website, overseas: .init(enabled: overseasEnabled, mode: scope, categories: overseas))
     }
 
     private var regionEditor: some View {
@@ -429,7 +489,7 @@ struct RegionalAccelerationSettingsView: View {
         }
         .overlay {
             let status = ruleUpdateHUDStatus
-            GeoSiteRuleUpdateHUD(status: status) { hostStores.cancelOverseasPreview(for: tab) }
+            GeoSiteRuleUpdateHUD(status: status) { hostStores.cancelOverseasPreview(for: browser) }
                 .allowsHitTesting(status != nil)
         }
         .localizedNavigationTitle("自动")
@@ -450,15 +510,22 @@ struct RegionalAccelerationSettingsView: View {
                 await hostStores.restoreRuleDownloadStatus()
             }
         }
-        .onChange(of: ruleUpdateAnnouncement) { _, announcement in
-            if canEdit, let announcement { AccessibilityNotification.Announcement(announcement).post() }
+        .onChange(of: ruleUpdatePresentation.announcement) { _, announcement in
+            if isVisible, canEdit, scenePhase == .active, confirmation == nil, let announcement {
+                AccessibilityNotification.Announcement(announcement).post()
+            }
         }
+        .onChange(of: reviewDraft) { _, _ in invalidateConfirmation() }
         .onChange(of: browser.tabSelectionRevision) { _, _ in invalidateConfirmation() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { invalidateConfirmation() } }
         .onChange(of: confirmation?.id) { _, id in
             if id != nil { noticeConfirmationPresented.wrappedValue = true }
         }
-        .onDisappear(perform: invalidateConfirmation)
+        .onAppear { isVisible = true }
+        .onDisappear {
+            isVisible = false
+            invalidateConfirmation()
+        }
         .sheet(item: $confirmation, onDismiss: {
             noticeConfirmationPresented.wrappedValue = false
             operation?.cancel()
@@ -512,87 +579,46 @@ struct RegionalAccelerationSettingsView: View {
     @ViewBuilder
     private var ruleUpdateRow: some View {
         let showingHUD = ruleUpdateHUDStatus != nil
-        switch hostStores.displayedRuleUpdateState {
-        case .idle:
-            if hostStores.overseasPreview?.bundled != false {
+        if !showingHUD {
+            if effectiveRegion != .mainland || !ruleUpdatePresentation.awaitsConfirmation {
+                GeoSiteRuleUpdateFeedback(presentation: ruleUpdatePresentation)
+            }
+            switch ruleUpdatePresentation.state {
+            case .idle where hostStores.overseasPreview?.bundled != false:
                 Button("检查规则更新", action: fetchOfficialRules)
                     .accessibilityIdentifier("geosite-check-update")
+            case .interrupted:
+                Button("继续下载", action: fetchOfficialRules)
+                    .accessibilityIdentifier("geosite-continue-update")
+            case .failed:
+                Button("重试", action: fetchOfficialRules)
+                    .accessibilityIdentifier("geosite-retry-update")
+            default:
+                EmptyView()
             }
-        case .checking:
-            if !showingHUD { ruleActivity("正在检查更新…") }
-        case .downloading(let received, let total):
-            if !showingHUD {
-                ProgressView(value: Double(received), total: Double(total)) {
-                    Text("正在下载规则…")
-                } currentValueLabel: {
-                    Text(verbatim: downloadSize(received: received, total: total))
-                }
-                .accessibilityIdentifier("geosite-download-progress")
-            }
-        case .verifying:
-            if !showingHUD { ruleActivity("正在校验规则…") }
-        case .interrupted(let saved):
-            Text("下载已中断")
-            Text("已保存 \(megabytesLabel(saved)) MB").foregroundStyle(.secondary)
-            Button("继续下载", action: fetchOfficialRules)
-                .accessibilityIdentifier("geosite-continue-update")
-        case .failed:
-            Text("规则更新失败")
-            Button("重试", action: fetchOfficialRules)
-                .accessibilityIdentifier("geosite-retry-update")
-        case .current:
-            Text("已是最新版本").foregroundStyle(.secondary)
-        case .updated:
-            if !hostStores.overseasSettings.awaitingExpansion {
-                Text("规则已更新").foregroundStyle(.secondary)
+            if hostStores.canCancelOverseasPreview(for: browser) {
+                Button("取消") { hostStores.cancelOverseasPreview(for: browser) }
+                    .accessibilityIdentifier("geosite-cancel-update")
             }
         }
-        if hostStores.canCancelRuleUpdate && !showingHUD {
-            Button("取消") { hostStores.cancelOverseasPreview(for: tab) }
-                .accessibilityIdentifier("geosite-cancel-update")
-        }
+    }
+
+    private var ruleUpdatePresentation: GeoSiteRuleUpdatePresentation {
+        let state = hostStores.displayedRuleUpdateState
+        return .init(state: state, awaitsConfirmation: state == .updated && hostStores.overseasSettings.awaitingExpansion)
     }
 
     private var ruleUpdateHUDStatus: GeoSiteRuleUpdateHUD.Status? {
         guard canEdit, scenePhase == .active, confirmation == nil, hostStores.canFetchOverseasPreview,
-              !hostStores.overseasSettings.remotelyPaused, hostStores.canCancelRuleUpdate else { return nil }
-        switch hostStores.displayedRuleUpdateState {
+              !hostStores.overseasSettings.remotelyPaused, hostStores.canCancelOverseasPreview(for: browser) else { return nil }
+        switch ruleUpdatePresentation.state {
         case .checking: return .checking
         case .downloading(let received, let total):
-            return .downloading(fraction: Double(received) / Double(total), size: downloadSize(received: received, total: total))
+            let download = GeoSiteRuleUpdatePresentation.DownloadProgress(received: received, total: total)
+            return .downloading(fraction: download.fraction, size: download.size(locale: locale))
         case .verifying: return .verifying
-        case .idle, .interrupted, .failed, .current, .updated: return nil
+        default: return nil
         }
-    }
-
-    private func downloadSize(received: Int, total: Int) -> String {
-        "\(megabytesLabel(received)) / \(megabytesLabel(total)) MB"
-    }
-
-    private var ruleUpdateAnnouncement: String? {
-        switch hostStores.displayedRuleUpdateState {
-        case .checking: String(localized: "正在检查更新…")
-        case .downloading: String(localized: "正在下载规则…")
-        case .verifying: String(localized: "正在校验规则…")
-        case .interrupted: String(localized: "下载已中断")
-        case .failed: String(localized: "规则更新失败")
-        case .current: String(localized: "已是最新版本")
-        case .updated:
-            hostStores.overseasSettings.awaitingExpansion ? String(localized: "等待确认") : String(localized: "规则已更新")
-        case .idle: nil
-        }
-    }
-
-    private func megabytesLabel(_ bytes: Int) -> String {
-        (Double(bytes) / 1_000_000).formatted(.number.precision(.fractionLength(1)).locale(locale))
-    }
-
-    private func ruleActivity(_ title: LocalizedStringKey) -> some View {
-        HStack {
-            ProgressView().accessibilityHidden(true)
-            Text(title)
-        }
-        .accessibilityIdentifier("geosite-update-activity")
     }
 
     private var mainlandSection: some View {
@@ -660,7 +686,7 @@ struct RegionalAccelerationSettingsView: View {
 
     private func fetchOfficialRules() {
         do {
-            try hostStores.requestOverseasPreview(for: tab)
+            try hostStores.requestOverseasPreview(for: browser)
             message = nil
         } catch {
             message = "暂不可用"
@@ -668,7 +694,7 @@ struct RegionalAccelerationSettingsView: View {
     }
 
     private func prepare() {
-        guard let selection = hostStores.websiteSelection,
+        guard let selection = hostStores.websiteSelection, let draft = reviewDraft,
               canEdit, canReview, operation == nil, scenePhase == .active else { return }
         guard configurationStillCurrent else {
             message = "设置已更改，请重新查看。"
@@ -684,19 +710,13 @@ struct RegionalAccelerationSettingsView: View {
                 versions[category] = version?.release.tag ?? AccessGeoSiteCatalogue.bundled.tag
             }
         }
-        let website = AccessGeoSiteCache.Selection(mode: .smart, categories: mainland, region: pendingRegion?.region ?? selection.region,
-                                                   automaticScope: scope, mainlandEnabled: mainlandEnabled,
-                                                   regionSource: pendingRegion?.source ?? selection.regionSource)
-        let choice = AccessOverseasSelection(enabled: overseasEnabled, mode: scope, categories: overseas)
         operation = Task { @MainActor in
             defer { operation = nil }
             do {
-                let result = try await hostStores.regionalConfirmation(website, overseas: choice, for: browser,
+                let result = try await hostStores.regionalConfirmation(draft.website, overseas: draft.overseas, for: browser,
                                                                        reviewOverseasExpansion: currentRegionAtReview == .mainland)
                 try Task.checkCancellation()
-                guard hostStores.websiteSelection == selection, scope == choice.mode, overseasEnabled == choice.enabled,
-                      overseas == Set(choice.categories), mainland == website.categories, mainlandEnabled == website.mainlandEnabled
-                else { return }
+                guard hostStores.websiteSelection == selection, reviewDraft == draft else { return }
                 reviewedRegion = regionAtReview
                 reviewedRegionState = regionStateAtReview
                 previousRegionState = previousRegionStateAtReview
@@ -774,11 +794,15 @@ struct RegionalAccelerationSettingsView: View {
                         }
                     }
                 }
-                if reviewedRegion == nil {
+                if confirmation.website.usesAutomaticRegion {
+                    Section {
+                        AccessRegionDetectionDisclosure()
+                        if pendingRegion?.source == .automatic || reviewedRegion == nil {
+                            Text("保存自动检测后，符合条件时会自动检测。")
+                        }
+                    }
+                } else if reviewedRegion == nil {
                     Text("请设置网络环境以应用地区规则。")
-                }
-                Section {
-                    Text("GCSA 会看到当前网络的公网 IP。使用系统 VPN 时，检测到的是 VPN 出口。")
                 }
             }
             .localizedNavigationTitle("确认启用")

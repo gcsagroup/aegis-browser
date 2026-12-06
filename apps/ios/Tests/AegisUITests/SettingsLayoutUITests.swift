@@ -233,6 +233,10 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(reveal(automatic, app))
         automatic.tap()
         openRegionFromAutomatic(app)
+        let automaticRegion = app.buttons["access-region-source-automatic"]
+        XCTAssertTrue(reveal(automaticRegion, app))
+        XCTAssertEqual(automaticRegion.label, "Detect automatically")
+        assertInsideWindow(automaticRegion, app)
         app.buttons["access-region-source-manual"].tap()
         let outside = app.buttons["access-region-outsideMainland"]
         XCTAssertTrue(reveal(outside, app))
@@ -455,12 +459,21 @@ final class SettingsLayoutUITests: XCTestCase {
         app.launchEnvironment["AEGIS_ACCESS_LOCAL_V2RAY_CONFIG"] = ""
         defer { app.terminate() }
 
-        func open() {
+        func open(expectAwaitingConfirmation: Bool) {
             app.launch()
             XCTAssertTrue(app.navigationBars["设置"].waitForExistence(timeout: 10))
             let entry = app.buttons["domestic-acceleration-link"]
             XCTAssertTrue(reveal(entry, app))
             entry.tap()
+            let update = app.buttons["geosite-update-now"]
+            XCTAssertTrue(reveal(update, app))
+            let status = app.staticTexts["geosite-update-status"]
+            if expectAwaitingConfirmation {
+                XCTAssertTrue(reveal(status, app))
+                XCTAssertEqual(status.label, "等待确认")
+            } else {
+                XCTAssertFalse(status.exists)
+            }
             let automatic = app.buttons["website-acceleration-automatic"]
             XCTAssertTrue(reveal(automatic, app))
             automatic.tap()
@@ -483,7 +496,7 @@ final class SettingsLayoutUITests: XCTestCase {
             app.descendants(matching: .any).matching(identifier: identifier).firstMatch
         }
 
-        open()
+        open(expectAwaitingConfirmation: true)
         let details = app.buttons["website-acceleration-details-DOUBAN"]
         let candidate = control("website-acceleration-candidate-DOUBAN")
         let approve = app.buttons["website-acceleration-approve-DOUBAN"]
@@ -499,7 +512,7 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertFalse(candidate.exists)
 
         app.terminate()
-        open()
+        open(expectAwaitingConfirmation: false)
         XCTAssertTrue(reveal(details, app))
         details.tap()
         XCTAssertFalse(approve.exists)
@@ -653,6 +666,25 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertFalse(overseas.exists)
     }
 
+
+    func testRuleUpdateActionIsAccessibleAtLargestTextSize() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--ui-testing-settings", "-AppleLanguages", "(en)",
+                               "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        defer { app.terminate() }
+
+        let entry = app.buttons["domestic-acceleration-link"]
+        XCTAssertTrue(reveal(entry, app))
+        entry.tap()
+
+        let update = app.buttons["geosite-update-now"]
+        XCTAssertTrue(reveal(update, app))
+        XCTAssertEqual(update.label, "Update now")
+        assertInsideWindow(update, app)
+        XCTAssertFalse(update.isEnabled, "The UI-test launch disables the real rules transport")
+        XCTAssertFalse(app.buttons["geosite-cancel-update"].exists)
+    }
 
     func testWebsiteAccelerationModesInDevSettings() {
         let app = XCUIApplication()
@@ -1397,7 +1429,9 @@ final class SettingsLayoutUITests: XCTestCase {
         let confirm = app.buttons["access-region-confirm"]
         let cancel = app.buttons["access-region-cancel"]
         XCTAssertFalse(confirm.isEnabled)
+        XCTAssertEqual(automatic.label, "自动检测")
         XCTAssertTrue(app.staticTexts["GCSA 会看到当前网络的公网 IP。使用系统 VPN 时，检测到的是 VPN 出口。"].exists)
+        XCTAssertTrue(app.staticTexts["自动检测无需设备定位权限。"].exists)
         manual.tap()
         XCTAssertFalse(confirm.isEnabled)
         let mainland = app.buttons["access-region-mainland"]
@@ -1417,8 +1451,11 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertTrue(mainland.waitForExistence(timeout: 5))
         XCTAssertTrue(mainland.isSelected)
         automatic.tap()
-        XCTAssertTrue(app.staticTexts["确认后自动检测"].exists)
-        XCTAssertTrue(app.buttons["access-region-preview"].exists)
+        let previewDisclosure = app.staticTexts["access-region-preview-disclosure"]
+        XCTAssertTrue(reveal(previewDisclosure, app))
+        XCTAssertEqual(previewDisclosure.label, "检测一次仅预览结果，不保存设置。")
+        XCTAssertTrue(reveal(app.buttons["access-region-preview"], app))
+        XCTAssertTrue(reveal(app.staticTexts["保存自动检测后，符合条件时会自动检测。"], app))
         cancel.tap()
 
         app.terminate()
@@ -1512,13 +1549,19 @@ final class SettingsLayoutUITests: XCTestCase {
         openRegionFromAutomatic(app)
         XCTAssertTrue(app.buttons["access-region-source-manual"].isSelected)
         app.buttons["access-region-source-automatic"].tap()
+        XCTAssertTrue(reveal(app.staticTexts["此处确认只暂存选择，请在「检查并应用」中确认保存。"], app))
         app.buttons["access-region-confirm"].tap()
+        let pending = app.descendants(matching: .any)["regional-region-pending"].firstMatch
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        XCTAssertTrue(pending.label.contains("自动检测"))
         let review = app.buttons["regional-review-choice"]
         XCTAssertTrue(reveal(review, app))
         XCTAssertTrue(review.isEnabled)
         review.tap()
         let confirm = app.buttons["regional-confirm"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(reveal(app.staticTexts["自动检测无需设备定位权限。"], app))
+        XCTAssertTrue(reveal(app.staticTexts["保存自动检测后，符合条件时会自动检测。"], app))
         confirm.tap()
         XCTAssertTrue(app.navigationBars["网站加速"].waitForExistence(timeout: 10))
         XCTAssertTrue(automatic.isSelected)
