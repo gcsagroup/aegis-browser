@@ -23,8 +23,8 @@ GROUPS = {"DEBIAN": ["debian.org", "dotdeb.org"], "DOUBAN": ["douban.com", "doub
 META = "/repos/XTLS/Xray-rules-dat/releases/latest"
 ASSET_NAMES = ("geosite.dat", "geosite.dat.sha256sum")
 CASES = {"base", "expand", "narrow", "removed", "missing-metadata", "bad-group", "bad-checksum", "bad-body",
-         "partial", "compressed", "compressed-valid", "over-limit", "wrong-length", "chunked", "slow", "redirect-twice", "wrong-origin", "metadata-redirect",
-         "stale-304", "etag-conflict", "rate-limit", "frozen-official", "empty-group", "equivocate", "overseas", "resume-cut", "resume", "resume-ignore", "resume-416", "resume-mismatch"}
+         "partial", "compressed", "compressed-valid", "over-limit", "wrong-length", "chunked", "slow", "paced", "redirect-twice", "wrong-origin", "metadata-redirect",
+         "stale-304", "etag-conflict", "rate-limit", "frozen-official", "empty-group", "equivocate", "overseas", "resume-cut", "resume", "resume-ignore", "resume-416", "resume-mismatch", "resume-short-length"}
 
 def proto_varint(value):
     result = bytearray()
@@ -121,6 +121,8 @@ class State:
         if self.case.startswith("resume"):
             # A legal unknown field exercises streamed checkpoints beyond one receive buffer.
             data += field(15, bytes(768 * 1024))
+        if self.case == "paced":
+            data += field(15, bytes(3_000_000))
         pair_hash = "0" * 64 if self.case == "bad-checksum" else digest(data)
         pair = (pair_hash+"  geosite.dat\n").encode()
         payloads = dict(zip(ASSET_NAMES,(data,pair)))
@@ -194,6 +196,21 @@ class Handler(BaseHTTPRequestHandler):
         if role!="cdn" or self.path!="/blobs/"+name: self.send_bytes(404);return
         body=payloads[name]
         if name=="geosite.dat":
+            if case == "paced":
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("ETag", '"' + digest(body) + '"')
+                self.end_headers()
+                try:
+                    # Continuous progress reaches 2.5 MB just before the old deadline.
+                    for offset in range(0, len(body), 250_000):
+                        if offset:
+                            time.sleep(3)
+                        self.wfile.write(body[offset:offset + 250_000])
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
             if case.startswith("resume"):
                 asset_etag = '"' + digest(body) + '"'
                 requested_range = self.headers.get("Range")
@@ -215,7 +232,8 @@ class Handler(BaseHTTPRequestHandler):
                     offset = int(requested_range.removeprefix("bytes=").removesuffix("-"))
                     if self.headers.get("If-Range") == asset_etag and 0 < offset < len(body):
                         first = offset - (case == "resume-mismatch")
-                        self.send_bytes(206, body[offset:], {
+                        segment = body[offset:-1] if case == "resume-short-length" else body[offset:]
+                        self.send_bytes(206, segment, {
                             "ETag": asset_etag, "Content-Range": f"bytes {first}-{len(body)-1}/{len(body)}"
                         })
                         return
