@@ -3,11 +3,12 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {once} from 'node:events';
-import {access, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {access, cp, mkdtemp, readFile, rm} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import {createServer, get} from 'node:http';
 import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {parseArgs, promisify} from 'node:util';
 
 const exec = promisify(execFile);
@@ -26,9 +27,17 @@ const frameHost = 'frame.default.test';
 const configuredFrameHost = 'beta.test';
 
 async function startFixture() {
+  const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'testdata', 'site-language', 'pages');
+  const [baselinePage, scopePage, configuredPage] = await Promise.all([
+    readFile(join(fixtureDir, 'baseline.html')),
+    readFile(join(fixtureDir, 'scope.html')),
+    readFile(join(fixtureDir, 'configured-frame.html')),
+  ]);
   const observations = [];
   const embedded = {};
-  const hosts = [...new Set([...pages.map(([host]) => host), frameHost])];
+  const routes = pages.map(([host, path], index) => ({host, path, index}));
+  const hosts = [...new Set([...routes.map(route => route.host), frameHost])];
+  const html = {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'};
   const server = createServer((request, response) => {
     const port = server.address().port;
     const host = hosts.find(name => request.headers.host === name + ':' + port);
@@ -36,72 +45,62 @@ async function startFixture() {
       response.writeHead(404).end();
       return;
     }
-    // 请求仅用于匹配已知路由，响应中的地址全部来自本地测试服务。
+    // 客户端传回的值只用于断言，返回的网页始终是固定文件。
     const target = new URL('http://127.0.0.1' + request.url);
     const language = request.headers['accept-language'] ?? null;
     if (host === contentHost && target.pathname === '/scope') {
       embedded.document = language;
-      response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}).end(
-        '<!doctype html><title>' + marker + '</title><img id="sample">' +
-        '<script>document.getElementById("sample").src="/pixel?ui="+encodeURIComponent(navigator.language)+'+
-        '"&list="+encodeURIComponent(JSON.stringify(navigator.languages))</script>' +
-        '<iframe src="http://' + frameHost + ':' + port + '/embed"></iframe>' +
-        '<iframe src="http://' + configuredFrameHost + ':' + port + '/configured-frame"></iframe>');
+      response.writeHead(200, html).end(scopePage);
       return;
     }
     if (host === contentHost && target.pathname === '/pixel') {
       embedded.imageRequest = language;
       embedded.navigatorLanguage = target.searchParams.get('ui');
-      const list = target.searchParams.get('list');
-      try { embedded.navigatorLanguages = JSON.parse(list); } catch { embedded.navigatorLanguages = null; }
-      response.writeHead(200, {'Content-Type': 'image/svg+xml'}).end('<svg xmlns="http://www.w3.org/2000/svg"/>');
+      try { embedded.navigatorLanguages = JSON.parse(target.searchParams.get('list')); }
+      catch { embedded.navigatorLanguages = null; }
+      response.writeHead(204).end();
       return;
     }
     if (host === frameHost && target.pathname === '/embed') {
       embedded.frameRequest = language;
-      response.writeHead(200, {'Content-Type': 'text/html'}).end('<title>embedded</title>');
+      response.writeHead(200, html).end(baselinePage);
       return;
     }
     if (host === configuredFrameHost && target.pathname === '/configured-frame') {
       embedded.configuredFrameRequest = language;
-      response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(
-        '<!doctype html><img id="sample"><script>document.getElementById("sample").src=' +
-        '"/configured-read?ui="+encodeURIComponent(navigator.language)+' +
-        '"&list="+encodeURIComponent(JSON.stringify(navigator.languages))</script>');
+      response.writeHead(200, html).end(configuredPage);
       return;
     }
     if (host === configuredFrameHost && target.pathname === '/configured-read') {
       embedded.configuredFrameLanguage = target.searchParams.get('ui');
       try { embedded.configuredFrameLanguages = JSON.parse(target.searchParams.get('list')); }
       catch { embedded.configuredFrameLanguages = null; }
-      response.writeHead(200, {'Content-Type': 'image/svg+xml'}).end('<svg xmlns="http://www.w3.org/2000/svg"/>');
+      response.writeHead(204).end();
       return;
     }
-    const index = pages.findIndex(([name, path]) => name === host && request.url === path);
-    if (index < 0) {
+    const route = routes.find(entry => entry.host === host && entry.path === request.url);
+    if (!route) {
       response.writeHead(404).end();
       return;
     }
-    observations.push({host, path: pages[index][1], language});
-    response.setHeader('Cache-Control', 'no-store');
-    if (index > 0 && index < pages.length - 1) {
-      response.writeHead(302, {Location: url(index + 1)}).end();
+    observations.push({host, path: route.path, language});
+    if (route.index > 0 && route.index < routes.length - 1) {
+      response.writeHead(302, {Location: url(route.index + 1), 'Cache-Control': 'no-store'}).end();
     } else {
-      response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'}).end(
-        '<!doctype html><title>' + marker + '</title><p>' + marker + '</p>');
+      response.writeHead(200, html).end(baselinePage);
     }
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   function url(index) {
-    const [host, path] = pages[index];
-    return 'http://' + host + ':' + server.address().port + path;
+    const route = routes.at(index);
+    return 'http://' + route.host + ':' + server.address().port + route.path;
   }
   return {observations, embedded, url, scope: 'http://' + contentHost + ':' + server.address().port + '/scope',
     close: () => new Promise(resolveClose => {
-    server.close(resolveClose);
-    server.closeAllConnections();
-  })};
+      server.close(resolveClose);
+      server.closeAllConnections();
+    })};
 }
 
 function verifyContentScope(values, baseline) {
@@ -111,9 +110,8 @@ function verifyContentScope(values, baseline) {
   assert.equal(values.configuredFrameRequest, 'de', '已设置跨站子文档的请求必须采用该站点自己的德语');
   assert.equal(values.configuredFrameLanguage, 'de', '已设置跨站子文档的脚本必须读取自己的德语');
   assert.deepEqual(values.configuredFrameLanguages, ['de'], '已设置跨站子文档必须使用自己的语言列表');
-  for (const field of ['imageRequest', 'frameRequest']) {
-    assert.equal(values[field], baseline, field + ' 应保留对照请求完整的浏览器语言列表');
-  }
+  assert.equal(values.imageRequest, baseline, '图片请求应保留对照请求完整的浏览器语言列表');
+  assert.equal(values.frameRequest, baseline, '未配置的跨站子文档请求应保留浏览器语言列表');
 }
 
 function verify(observations) {
@@ -134,15 +132,8 @@ async function runBrowser(fixture, executable) {
   await access(binary, constants.X_OK);
   const profile = await mkdtemp(join(tmpdir(), 'aegis-language-test-'));
   try {
-    // 每次运行分配新的私有目录，仅写合成站点，保留浏览器原有协商特性开关。
-    await mkdir(join(profile, 'Default'));
-    await writeFile(join(profile, 'First Run'), '');
-    await writeFile(join(profile, 'Default/Preferences'), JSON.stringify({
-      intl: {accept_languages: 'en-US,en', selected_languages: 'en-US,en'},
-      aegis: {site_content_languages: {
-        'alpha.test': 'ja', 'beta.test': 'de', 'shop.alpha.test': 'fr', 'follow.alpha.test': '',
-      }},
-    }));
+    // 每份浏览器资料由仓库的合成样本复制到新建的私有临时目录。
+    await cp(new URL('../testdata/site-language/profile/', import.meta.url), profile, {recursive: true});
     for (const url of [fixture.url(0), fixture.url(1), fixture.scope]) {
       const {stdout} = await exec(binary, [
         '--user-data-dir=' + profile, '--headless=new', '--dump-dom',
@@ -168,18 +159,18 @@ async function selfTest(fixture) {
   const values = [english, 'fr', 'de', 'ja', english, 'ja', english];
   const localPort = new URL(fixture.scope).port;
   for (const host of ['other.test:' + localPort, contentHost + ':0']) {
-    const status = await new Promise((done, fail) =>
-      get({hostname: '127.0.0.1', port: localPort, path: '/scope', headers: {Host: host}},
-        response => { response.resume(); done(response.statusCode); }).on('error', error => { fail(error); }));
-    assert.equal(status, 404, '服务只接受已知主机与实际监听端口');
+    const request = get({hostname: '127.0.0.1', port: localPort, path: '/scope', headers: {Host: host}});
+    const [response] = await once(request, 'response');
+    response.resume();
+    assert.equal(response.statusCode, 404, '服务只接受已知主机与实际监听端口');
   }
   let target = fixture.url(0);
   for (const [index, language] of values.entries()) {
     if (index === 1) target = fixture.url(1);
     const url = new URL(target);
-    const response = await new Promise((success, failure) =>
-      get({hostname: '127.0.0.1', port: url.port, path: url.pathname,
-        headers: {Host: url.host, 'Accept-Language': language}}, success).on('error', error => { failure(error); }));
+    const request = get({hostname: '127.0.0.1', port: url.port, path: url.pathname,
+      headers: {Host: url.host, 'Accept-Language': language}});
+    const [response] = await once(request, 'response');
     const chunks = [];
     for await (const chunk of response) chunks.push(chunk);
     if (index > 0 && index < pages.length - 1) {
@@ -199,15 +190,19 @@ async function selfTest(fixture) {
     configuredFrameRequest: 'de', configuredFrameLanguage: 'de', configuredFrameLanguages: ['de'],
   };
   verifyContentScope(scope, english);
-  for (const field of Object.keys(scope)) {
-    const wrong = Array.isArray(scope[field]) ? [...scope[field], 'en-US'] :
-      scope[field] === english ? 'en-US,fr;q=0.9' : scope[field] === 'fr' ? 'de' : 'fr';
-    assert.throws(() => verifyContentScope({...scope, [field]: wrong}, english), assert.AssertionError);
+  const wrongDefault = 'en-US,fr;q=0.9';
+  for (const wrong of [
+    {document: 'de'}, {imageRequest: wrongDefault}, {frameRequest: wrongDefault},
+    {navigatorLanguage: 'de'}, {navigatorLanguages: ['fr', 'en-US']},
+    {configuredFrameRequest: 'fr'}, {configuredFrameLanguage: 'fr'},
+    {configuredFrameLanguages: ['de', 'en-US']},
+  ]) {
+    assert.throws(() => verifyContentScope({...scope, ...wrong}, english), assert.AssertionError);
   }
   for (const [index, wrong] of [[0, null], [1, 'ja'], [2, 'ja'], [3, 'fr'],
     [4, 'ja'], [5, 'fr'], [6, 'ja']]) {
-    const rows = structuredClone(fixture.observations);
-    rows[index].language = wrong;
+    const rows = fixture.observations.map((row, position) =>
+      position === index ? {...row, language: wrong} : row);
     assert.throws(() => verify(rows), assert.AssertionError);
   }
 }
@@ -223,11 +218,11 @@ async function main() {
     if (values['self-test']) await selfTest(fixture);
     else await runBrowser(fixture, values.executable);
     verify(fixture.observations);
-    console.log(JSON.stringify({
+    process.stdout.write(JSON.stringify({
       mode: values['self-test'] ? 'fixture-self-test' : 'browser-network',
       passed: true, observations: fixture.observations,
       ...(values.executable ? {contentScope: fixture.embedded} : {}),
-    }, null, 2));
+    }, null, 2) + '\n');
   } catch (error) {
     console.error(JSON.stringify({passed: false, observations: fixture.observations, contentScope: fixture.embedded}, null, 2));
     throw error;
@@ -237,6 +232,6 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error(error.message);
+  process.stderr.write(JSON.stringify({error: error.message}) + '\n');
   process.exitCode = 1;
 });
