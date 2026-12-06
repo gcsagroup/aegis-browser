@@ -3247,6 +3247,57 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         }
     }
 
+    func testRecoveredVideoApprovalOffersGoogleSignInWithoutAutomaticallyGrantingIt() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: smartAll)
+        try cache.requestOverseasPreview()
+
+        let videoHost = "www.youtube.com"
+        let accountHost = "accounts.google.com"
+        let videoURL = try XCTUnwrap(URL(string: "https://\(videoHost)/"))
+        let accountURL = try XCTUnwrap(URL(string: "https://\(accountHost)/ServiceLogin?service=youtube"))
+        let videoRule = Vector.rule(3, videoHost)
+        let accountRule = Vector.rule(3, accountHost)
+        let videoProof = Vector.group("YOUTUBE", rules: [videoRule])
+        let exclusions = Vector.group("GFWLIST-CN-EXCLUDE", rules: [])
+        let originalBytes = Vector.group("GFWLIST-CN", rules: [videoRule]) + exclusions + videoProof
+        let currentBytes = Vector.group("GFWLIST-CN", rules: [videoRule, accountRule]) + exclusions
+            + videoProof + Vector.group("GOOGLE", rules: [accountRule])
+        let original = try Self.candidate(1, database: originalBytes, includeOverseas: true)
+        let current = try Self.candidate(2, database: currentBytes, includeOverseas: true)
+        let video = AccessOverseasSelection(enabled: true, categories: [.video])
+
+        try await cache.apply(current, using: XCTUnwrap(cache.updateContext()))
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: video)) { true }
+        let previousApproval = try AccessOverseasCacheSnapshot(original).approving(video)
+        let preUpgradeApproval = try XCTUnwrap(
+            AccessOverseasCacheSnapshot(current).narrowed(to: video, retaining: previousApproval)
+        )
+        let legacyReference = try preUpgradeApproval.seal(owner: XCTUnwrap(cache.selectionOwner), storage: fixture.storage)
+        let ledgerBytes = try XCTUnwrap(fixture.storage.readLedger())
+        var ledger = try XCTUnwrap(JSONSerialization.jsonObject(with: ledgerBytes) as? [String: Any])
+        ledger["overseasActive"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacyReference))
+        ledger["overseasExpansionPending"] = false
+        try fixture.storage.writeLedger(JSONSerialization.data(withJSONObject: ledger))
+
+        let recovered = fixture.cache()
+        await recovered.restore()
+        XCTAssertEqual(recovered.view.overseas.match(videoURL), .managed)
+        XCTAssertEqual(recovered.view.overseas.match(accountURL), .original)
+        XCTAssertTrue(recovered.view.overseas.awaitingExpansion)
+        let offer = try await recovered.overseasConfirmation(for: video)
+        XCTAssertEqual(offer.newRules.map(\.value), [accountHost])
+        try await recovered.confirmOverseas(offer) { true }
+        XCTAssertEqual(recovered.view.overseas.match(accountURL), .managed)
+
+        let restarted = fixture.cache()
+        await restarted.restore()
+        XCTAssertEqual(restarted.view.overseas.match(accountURL), .managed)
+        XCTAssertFalse(restarted.view.overseas.awaitingExpansion)
+    }
+
     private func expectFailure(_ operation: () async throws -> Void, file: StaticString = #filePath, line: UInt = #line) async {
         do {
             try await operation()

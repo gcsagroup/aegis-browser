@@ -1880,6 +1880,16 @@ final class AccessGeoSiteCache {
             try? AccessOverseasCacheSnapshot.recover(reference, owner: record.owner, approved: nil,
                                                      storage: storage, now: clockFloor, verified: overseasActive)
         }
+        // The same DAT can offer a new category host after an app update.
+        // Keep the sealed approval and expose the verified difference for review.
+        if record.overseasSelection?.enabled == true, let approved, approved.mode == .categories,
+           let overseasActive, let offer = overseasStaged ?? (record.overseasApprovedFromBundle == true ? overseasActive : nil),
+           let proposed = try? offer.approving(approved) {
+            let delta = proposed.policy.expansion(over: overseasActive.policy)
+            if !delta.rules.isEmpty || !delta.removedExclusions.isEmpty {
+                record.overseasExpansionPending = true
+            }
+        }
         storage.prune(keep: record.files)
         return Snapshot(ledger: record, active: active, staged: staged,
                         overseasActive: overseasActive, overseasStaged: overseasStaged,
