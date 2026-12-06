@@ -7,18 +7,18 @@
 #include "base/functional/callback.h"
 #include "base/values.h"
 
-class GURL;
 namespace views {
 class View;
 }
 
 namespace aegis::link {
-// 选择回调携带生成这一行时的账号，实际授权由订阅服务重新检查。
-void AppendProxyMenu(
+// 选择和测速回调均携带生成菜单时的账号，实际授权由订阅服务重新检查。
+// 仅用于普通窗口。返回当前域名的本地分流结果，未就绪时不推断出口。
+std::u16string AppendProxyMenu(
     views::View* panel,
     const base::DictValue& state,
-    const GURL& page,
-    bool chinese,
+    base::RepeatingCallback<void(std::string)> measure,
+    std::u16string (*copy)(std::u16string, std::u16string, std::u16string),
     base::RepeatingCallback<void(std::string, std::string)> select,
     base::RepeatingClosure settings);
 }  // namespace aegis::link

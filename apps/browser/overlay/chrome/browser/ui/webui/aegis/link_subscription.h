@@ -15,6 +15,8 @@ base::DictValue ProxyMenuState(Profile* profile, const GURL& url);
 void SelectProxy(Profile* profile,
                  const std::string& account,
                  const std::string& choice);
+// 仅限普通窗口的手动测速，重新核验账号，使用现有订阅节点，不修改线路。
+void TestProxyLatency(Profile* profile, const std::string& account);
 // 内置代理页只可读取公开状态、刷新列表或独立选择模式和已授权节点。
 base::DictValue ProxyAction(Profile* profile,
                             const std::string& account,

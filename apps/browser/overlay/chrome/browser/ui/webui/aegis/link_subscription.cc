@@ -13,6 +13,7 @@
 #include "base/timer/timer.h"
 #include "base/uuid.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/webui/aegis/link_node_latency.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/browser/ui/webui/aegis/link_proxy_route.h"
 #include "chrome/browser/ui/webui/aegis/link_rules.h"
@@ -44,6 +45,7 @@ std::string Field(const base::DictValue& row, std::string_view key) {
 struct Node {
   std::string name;
   std::string config;
+  net::HostPortPair target;
 };
 
 // 不导入服务器提供的 JSON 配置、路径或路由，只从已校验的字段构造固定协议。
@@ -99,7 +101,8 @@ std::optional<Node> ParseNode(const base::DictValue& row) {
   constexpr std::string_view suffix = " · VLESS + REALITY + Vision";
   if (name.ends_with(suffix) && name.size() > suffix.size())
     name.resize(name.size() - suffix.size());
-  return Node{std::move(name), std::move(*json)};
+  return Node{std::move(name), std::move(*json),
+              net::HostPortPair(host, static_cast<uint16_t>(port))};
 }
 
 // 全部回调在 UI 序列执行。换号销毁 loader，旧响应不能再恢复上一账号的核心。
@@ -117,6 +120,7 @@ class Subscription final : public base::SupportsUserData::Data,
     listener_.reset();
     loader_.reset();
     rule_loader_.reset();
+    latency_.reset();
     nodes_.clear();
     node_.clear();
     preferred_mode_ = "auto";
@@ -183,6 +187,24 @@ class Subscription final : public base::SupportsUserData::Data,
     Apply();
   }
 
+  // 只有原生菜单能发起测试。入口不接受地址、端口或凭据，重入复用进行中的批次。
+  void TestLatency(const std::string& owner) {
+    if (owner.empty() || owner != account_ || nodes_.empty() ||
+        (latency_ && latency_->running()))
+      return;
+    latency_ = std::make_unique<NodeLatency>(profile_, Targets());
+  }
+
+  // 仅向本资料的原生面板公开耗时，不进入 WebUI、偏好或门户请求。
+  base::DictValue MenuState(const GURL& url) const {
+    auto state = Snapshot(url);
+    if (latency_) {
+      state.Set("latencies", latency_->results().Clone());
+      state.Set("testing", latency_->running());
+    }
+    return state;
+  }
+
   base::DictValue Snapshot(const GURL& url) const {
     base::ListValue labels;
     for (const auto& [id, node] : nodes_)
@@ -211,6 +233,13 @@ class Subscription final : public base::SupportsUserData::Data,
     if (change.cookie.Name() == "aegis_dev_user" ||
         change.cookie.Name() == "__Host-aegis_user")
       Bind("");
+  }
+
+  NodeLatency::Targets Targets() const {
+    NodeLatency::Targets targets;
+    for (const auto& [id, node] : nodes_)
+      targets.emplace(id, node.target);
+    return targets;
   }
 
   void Save() {
@@ -302,6 +331,9 @@ class Subscription final : public base::SupportsUserData::Data,
           first = "@node:" + id;
       }
     }
+    // 节点撤销、同 ID 更换地址或授权失败时取消测试和旧结果。
+    if (latency_ && latency_->targets() != Targets())
+      latency_.reset();
     // 初次授权或节点移除时选服务端首项；列表重排不改变已选出口。
     if (!nodes_.empty() && !nodes_.contains(node_)) {
       node_ = std::move(first);
@@ -360,6 +392,7 @@ class Subscription final : public base::SupportsUserData::Data,
   std::string node_;
   ProxyRoute route_{profile_};
   std::map<std::string, Node> nodes_;
+  std::unique_ptr<NodeLatency> latency_;
   bool failed_ = false;
   base::OneShotTimer timer_;
   mojo::Receiver<network::mojom::CookieChangeListener> listener_{this};
@@ -388,8 +421,15 @@ void SetProxyAccount(Profile* profile, const std::string& account) {
 
 base::DictValue ProxyMenuState(Profile* profile, const GURL& url) {
   auto* service = Get(profile);
-  return service ? service->Snapshot(url)
+  return service ? service->MenuState(url)
                  : base::DictValue().Set("mode", "direct");
+}
+
+void TestProxyLatency(Profile* profile, const std::string& account) {
+  if (!profile->IsRegularProfile() || profile->IsOffTheRecord())
+    return;
+  if (auto* service = Get(profile))
+    service->TestLatency(account);
 }
 
 void SelectProxy(Profile* profile,

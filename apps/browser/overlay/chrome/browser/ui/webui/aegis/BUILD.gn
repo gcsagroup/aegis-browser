@@ -77,6 +77,8 @@ if (!is_android) {
 if (is_win && current_cpu == "x64") {
   source_set("link_subscription") {
     sources = [
+      "link_node_latency.cc",
+      "link_node_latency.h",
       "link_proxy_route.cc",
       "link_proxy_route.h",
       "link_rules.cc",

@@ -70,7 +70,7 @@ mise exec -- pnpm run quality:fast
 
 Chromium 基线由 `apps/browser/CHROMIUM_COMMIT` 固定。即使源码版本相同，Visual Studio 工具集更新也会改变编译命令，Ninja 会重新编译受影响的目标。
 
-Windows Access 的本地核心只接收 Windows API 返回的 `SystemRoot`，用于初始化 Winsock；不会继承父进程中的 `PATH`、代理变量或密钥。完全清空环境会导致核心报 `The requested service provider could not be loaded or initialized`。本地核心回归测试目标为 `access_local_core_manager_unittests`，其中环境隔离用例会实际创建套接字。Windows x64 普通窗口登录并取得可用订阅后，地球菜单和独立代理设置页默认按 Link 的域名规则在本地分流。节点接口附带版本，首次使用或版本变化时下载并校验完整快照。下载失败沿用当前门户的本机缓存，无缓存时沿用内置表。直连例外优先，切换节点不改变模式。直连时仅预选节点，全局代理需单独选择。无有效订阅时直连。验收需同时检查规则命中、未命中、切换节点和退出后的实际出口。
+Windows Access 的本地核心只接收 Windows API 返回的 `SystemRoot`，用于初始化 Winsock；不会继承父进程中的 `PATH`、代理变量或密钥。完全清空环境会导致核心报 `The requested service provider could not be loaded or initialized`。本地核心回归测试目标为 `access_local_core_manager_unittests`，其中环境隔离用例会实际创建套接字。Windows x64 普通窗口登录并取得可用订阅后，浏览器默认按 Link 的域名规则在本地分流。点击工具栏盾牌可切换普通资料的代理模式和节点。节点每行一个，点击即可选择。「测速」手动测量到各节点的 TCP 建连耗时，结果只保留在当前资料内存中，不自动换线。齿轮打开独立代理设置页。域名下的防护与增强只管理本站。节点接口附带版本，首次使用或版本变化时下载并校验完整快照。下载失败沿用当前门户的本机缓存，无缓存时沿用内置表。直连例外优先，切换节点不改变模式。直连时仅预选节点，全局代理需单独选择。无有效订阅时直连。验收需同时检查规则命中、未命中、切换节点和退出后的实际出口。
 
 ### 从源码构建 macOS 浏览器
 
