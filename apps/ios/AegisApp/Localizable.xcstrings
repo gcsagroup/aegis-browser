@@ -120294,6 +120294,629 @@
           }
         }
       }
+    },
+    "立即更新": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt aktualisieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update now"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar ahora"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre à jour maintenant"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui sekarang"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna ora"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今すぐ更新"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금 업데이트"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kemas kini sekarang"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar agora"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อัปเดตตอนนี้"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cập nhật ngay"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即更新"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即更新"
+          }
+        }
+      }
+    },
+    "自动检测 Beta": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch erkennen (Beta)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detect automatically (Beta)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detectar automáticamente (Beta)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détecter automatiquement (bêta)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deteksi otomatis (Beta)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rileva automaticamente (Beta)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動検出（ベータ）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 감지(베타)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kesan secara automatik (Beta)"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detetar automaticamente (Beta)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจหาอัตโนมัติ (เบต้า)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động phát hiện (Beta)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动检测 Beta"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動偵測 Beta"
+          }
+        }
+      }
+    },
+    "自动检测无需设备定位权限。": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die automatische Erkennung benötigt keinen Zugriff auf den Gerätestandort."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic detection does not require device location permission."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La detección automática no necesita permiso para acceder a la ubicación del dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La détection automatique ne demande pas l’autorisation d’accéder à la position de l’appareil."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deteksi otomatis tidak memerlukan izin lokasi perangkat."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il rilevamento automatico non richiede l’accesso alla posizione del dispositivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動検出にデバイスの位置情報へのアクセス許可は不要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 감지에는 기기 위치 권한이 필요하지 않습니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengesanan automatik tidak memerlukan kebenaran lokasi peranti."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A deteção automática não requer permissão de acesso à localização do dispositivo."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การตรวจหาอัตโนมัติไม่ต้องใช้สิทธิ์เข้าถึงตำแหน่งของอุปกรณ์"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động phát hiện không cần quyền truy cập vị trí thiết bị."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动检测无需设备定位权限。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動偵測無需裝置定位權限。"
+          }
+        }
+      }
+    },
+    "检测一次仅预览结果，不保存设置。": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Einmal erkennen“ zeigt eine Vorschau. Die Einstellungen bleiben unverändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detect once previews the result without saving your settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Detectar una vez» muestra una vista previa del resultado sin guardar los ajustes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Détecter une fois » affiche un aperçu du résultat sans enregistrer les réglages."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deteksi sekali hanya menampilkan pratinjau hasil tanpa menyimpan pengaturan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Rileva una volta» mostra un’anteprima del risultato senza salvare le impostazioni."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「一度検出」は結果のプレビューのみを表示し、設定は保存しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘한 번 감지’는 결과만 미리 보여 주며 설정은 저장하지 않습니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kesan sekali memaparkan pratonton hasil tanpa menyimpan tetapan."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Detetar uma vez» apresenta uma pré-visualização do resultado sem guardar as definições."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การตรวจหาหนึ่งครั้งจะแสดงตัวอย่างผลลัพธ์โดยไม่บันทึกการตั้งค่า"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phát hiện một lần chỉ hiển thị trước kết quả mà không lưu cài đặt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测一次仅预览结果，不保存设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "偵測一次僅預覽結果，不儲存設定。"
+          }
+        }
+      }
+    },
+    "此处确认只暂存选择，请在「检查并应用」中确认保存。": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Bestätigen hier merkt die Auswahl vor. Speichere sie unter „Prüfen und anwenden“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirming here keeps your choice as a draft. Confirm it in Review and apply to save."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al confirmar aquí, tu selección queda como borrador. Confírmala en «Revisar y aplicar» para guardarla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La confirmation conserve votre choix en brouillon. Confirmez-le dans « Vérifier et appliquer » pour l’enregistrer."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfirmasi di sini menjadikan pilihan sebagai draf. Konfirmasi di «Tinjau dan terapkan» untuk menyimpannya."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La conferma qui mantiene la scelta come bozza. Confermala in «Controlla e applica» per salvarla."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここでの確認は選択を一時保存します。「確認して適用」で確定すると保存されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기서 확인하면 선택이 임시로 유지됩니다. ‘검토 후 적용’에서 확인하면 저장됩니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengesahan di sini menyimpan pilihan sebagai draf. Sahkan dalam «Semak dan guna» untuk menyimpannya."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao confirmar aqui, a escolha fica em rascunho. Confirme-a em «Rever e aplicar» para a guardar."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การยืนยันที่นี่จะเก็บตัวเลือกไว้เป็นฉบับร่าง ให้ยืนยันใน «ตรวจสอบและนำไปใช้» เพื่อบันทึก"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác nhận tại đây chỉ giữ lựa chọn dưới dạng bản nháp. Hãy xác nhận trong «Xem lại và áp dụng» để lưu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此处确认只暂存选择，请在「检查并应用」中确认保存。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此處確認只會暫存選擇，請在「檢查並套用」中確認儲存。"
+          }
+        }
+      }
+    },
+    "保存自动检测后，符合条件时会自动检测。": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach dem Speichern erfolgt die automatische Erkennung, sobald die Voraussetzungen erfüllt sind."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "After saving automatic detection, it runs when the requirements are met."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tras guardar la detección automática, se ejecutará cuando se cumplan los requisitos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Après l’enregistrement, la détection automatique se lance lorsque les conditions sont remplies."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setelah deteksi otomatis disimpan, deteksi akan berjalan jika persyaratan terpenuhi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dopo il salvataggio, il rilevamento automatico si avvia quando sono soddisfatti i requisiti."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動検出を保存すると、条件を満たしたときに自動で検出します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 감지를 저장하면 조건을 충족할 때 자동으로 감지합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selepas pengesanan automatik disimpan, pengesanan berjalan apabila syarat dipenuhi."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois de guardar, a deteção automática é executada quando os requisitos forem cumpridos."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หลังจากบันทึกการตรวจหาอัตโนมัติ ระบบจะตรวจหาเมื่อเป็นไปตามเงื่อนไข"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sau khi lưu chế độ tự động phát hiện, hệ thống sẽ phát hiện khi đáp ứng các điều kiện."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存自动检测后，符合条件时会自动检测。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存自動偵測後，符合條件時會自動偵測。"
+          }
+        }
+      }
+    },
+    "已启用的海外规则已暂停，暂时无法更新。": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die aktivierten Regeln für Websites außerhalb Festlandchinas sind pausiert und können derzeit nicht aktualisiert werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The enabled rules for sites outside mainland China are paused and can’t be updated right now."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las reglas activadas para sitios fuera de China continental están en pausa y no se pueden actualizar por ahora."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les règles activées pour les sites hors de Chine continentale sont suspendues et ne peuvent pas être mises à jour pour le moment."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aturan aktif untuk situs di luar Tiongkok daratan sedang dijeda dan belum dapat diperbarui."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le regole attive per i siti fuori dalla Cina continentale sono sospese e al momento non si possono aggiornare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有効な中国本土以外のサイト向けルールは一時停止中のため、現在は更新できません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용 중인 중국 본토 외 사이트 규칙이 일시 중지되어 현재 업데이트할 수 없습니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peraturan yang didayakan untuk laman di luar Tanah Besar China dijeda dan tidak dapat dikemas kini buat masa ini."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As regras ativas para sites fora da China continental estão em pausa e não podem ser atualizadas de momento."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กฎที่เปิดใช้สำหรับเว็บไซต์นอกจีนแผ่นดินใหญ่ถูกพักไว้และยังอัปเดตไม่ได้ในขณะนี้"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Các quy tắc đang bật cho trang web ngoài Trung Quốc đại lục đã tạm dừng và hiện chưa thể cập nhật."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已启用的海外规则已暂停，暂时无法更新。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已啟用的海外規則已暫停，目前無法更新。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

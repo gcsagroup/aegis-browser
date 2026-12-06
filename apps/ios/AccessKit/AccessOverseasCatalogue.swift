@@ -65,6 +65,7 @@ public struct AccessOverseasCatalogue: Sendable {
         // WebKit on iPhone is redirected to these hosts from the entries above.
         // Each is still proven by GFWLIST-CN and its own service group.
         .init(category: .video, host: "m.youtube.com", source: "YOUTUBE"),
+        .init(category: .video, host: "accounts.google.com", source: "GOOGLE"),
         .init(category: .video, host: "m.twitch.tv", source: "TWITCH"),
         .init(category: .ai, host: "chatgpt.com", source: "OPENAI"),
         .init(category: .ai, host: "openai.com", source: "OPENAI"),

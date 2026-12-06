@@ -8,6 +8,7 @@ struct AccessGeoSiteUpdateTransport: Sendable {
     enum Result: Sendable {
         case candidate(AccessGeoSiteAdmission.Candidate, etag: String?)
         case notModified(etag: String?)
+        case verifiedRelease(AccessGeoSiteAdmission.Receipt, etag: String?)
     }
 
     enum Progress: Sendable, Equatable {
@@ -58,13 +59,15 @@ struct AccessGeoSiteUpdateTransport: Sendable {
 
     func load(etag: String?, highWater: AccessGeoSiteAdmission.Receipt?, now: Date,
               includeOverseas: Bool = false, download: AccessGeoSiteDownload? = nil,
+              verifiedReceipt: AccessGeoSiteAdmission.Receipt? = nil,
               allowsReceipt: @escaping @Sendable (AccessGeoSiteAdmission.Receipt) -> Bool = { _ in true },
               progress: @escaping @Sendable (Progress) -> Void = { _ in },
               onLateAdmission: @Sendable (AccessGeoSiteAdmission.Candidate) async -> Void = { _ in }) async throws -> Result {
         try await withThrowingTaskGroup(of: Result.self) { work in
             work.addTask {
                 try await loadRelease(etag: etag, highWater: highWater, now: now, includeOverseas: includeOverseas,
-                                      download: download, allowsReceipt: allowsReceipt, progress: progress)
+                                      download: download, verifiedReceipt: verifiedReceipt,
+                                      allowsReceipt: allowsReceipt, progress: progress)
             }
             work.addTask {
                 try await Task.sleep(for: budget)
@@ -88,6 +91,7 @@ struct AccessGeoSiteUpdateTransport: Sendable {
 
     private func loadRelease(etag: String?, highWater: AccessGeoSiteAdmission.Receipt?, now: Date,
                              includeOverseas: Bool, download: AccessGeoSiteDownload?,
+                             verifiedReceipt: AccessGeoSiteAdmission.Receipt?,
                              allowsReceipt: @Sendable (AccessGeoSiteAdmission.Receipt) -> Bool,
                              progress: @escaping @Sendable (Progress) -> Void) async throws -> Result {
         progress(.checking)
@@ -103,6 +107,9 @@ struct AccessGeoSiteUpdateTransport: Sendable {
         guard allowsReceipt(receipt) else {
             try download?.discard()
             throw Failure.response
+        }
+        if receipt == verifiedReceipt {
+            return .verifiedRelease(receipt, etag: Self.validETag(metadata.etag))
         }
         let pair = try await get(source.requestAssetURL(receipt.checksumURL), asset: receipt.checksum,
                                  limit: AccessGeoSiteAdmission.maximumChecksumBytes)

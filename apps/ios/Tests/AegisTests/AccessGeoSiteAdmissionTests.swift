@@ -19,6 +19,20 @@ final class AccessGeoSiteAdmissionTests: XCTestCase {
         XCTAssertEqual(result.suffixListSHA256, "ba7d836c0ea57a8bcf9f1fcb868066a7554bed029b441ecc6204ad8494a32612")
     }
 
+    func testBundledRulesAdmitTheExactGoogleAccountsLandingForVideo() throws {
+        let resources = try XCTUnwrap(Bundle.main.resourceURL)
+        let release = try AccessGeoSiteAdmission.admitBundled(resources: resources)
+        let catalogue = try XCTUnwrap(release.overseas)
+        let account = try XCTUnwrap(URL(string: "https://accounts.google.com/ServiceLogin?service=youtube"))
+        let child = try XCTUnwrap(URL(string: "https://child.accounts.google.com/"))
+        let search = try XCTUnwrap(URL(string: "https://www.google.com/"))
+        XCTAssertTrue(catalogue.matches(account, scope: .categories([.video])))
+        XCTAssertTrue(catalogue.matches(account, scope: .categories([.cloud])))
+        XCTAssertFalse(catalogue.matches(account, scope: .categories([.ai])))
+        XCTAssertFalse(catalogue.matches(child, scope: .categories([.video])))
+        XCTAssertFalse(catalogue.matches(search, scope: .categories([.video])))
+    }
+
     func testTypedRulesUseDNSLabelBoundariesAndCanFollowUnselectedWireRecords() throws {
         let attribute = Vector.field(1, Data("cn".utf8)) + Vector.scalar(2, 1)
         let unselected = Vector.group("CATEGORY-AI-!CN", rules: [
@@ -198,9 +212,9 @@ final class AccessGeoSiteFullFrozenAdmissionTests: XCTestCase {
         XCTAssertEqual(overseas.counts.rejected, 36)
         XCTAssertEqual(overseas.counts.unsupported, 13)
         XCTAssertEqual(overseas.counts.exclusions, 32)
-        XCTAssertEqual(overseas.hosts.values.reduce(0) { $0 + $1.count }, 42)
+        XCTAssertEqual(overseas.hosts.values.reduce(0) { $0 + $1.count }, 43)
         XCTAssertEqual(overseas.hosts, [
-            .video: ["www.youtube.com", "www.netflix.com", "vimeo.com", "www.twitch.tv", "m.youtube.com", "m.twitch.tv"],
+            .video: ["www.youtube.com", "www.netflix.com", "vimeo.com", "www.twitch.tv", "m.youtube.com", "m.twitch.tv", "accounts.google.com"],
             .ai: ["openai.com", "www.anthropic.com", "chatgpt.com", "claude.ai", "gemini.google.com", "www.perplexity.ai"],
             .web: ["www.google.com.hk", "www.google.com", "duckduckgo.com", "search.yahoo.com"],
             .social: ["web.telegram.org", "x.com", "www.instagram.com", "t.me", "discord.com", "telegram.org"],
@@ -210,9 +224,10 @@ final class AccessGeoSiteFullFrozenAdmissionTests: XCTestCase {
             .cloud: ["drive.google.com", "docs.google.com", "www.dropbox.com", "onedrive.live.com", "accounts.google.com"],
         ])
         // iPhone WebKit lands on these hosts after the first hop of a listed entry.
-        // Category mode must keep them on the overseas route, and only in their own category.
+        // Category mode keeps them on the overseas route for their proven categories.
         for (entry, landing, category, other) in [
             ("www.youtube.com", "m.youtube.com", AccessOverseasCategory.video, AccessOverseasCategory.ai),
+            ("www.youtube.com", "accounts.google.com", .video, .ai),
             ("www.twitch.tv", "m.twitch.tv", .video, .social),
             ("drive.google.com", "accounts.google.com", .cloud, .web),
             ("docs.google.com", "accounts.google.com", .cloud, .ai),
