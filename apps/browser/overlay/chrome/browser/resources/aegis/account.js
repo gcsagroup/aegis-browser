@@ -17,8 +17,8 @@ const words = new Map(
     signed: ["Aegis Browser", "Aegis Browser"],
     welcomeTitle: ["Welcome to Aegis Browser", "欢迎使用 Aegis Browser"],
     intro: [
-      "Sign in to Aegis Link to sync across devices.",
-      "登录 Aegis Link，在设备间同步浏览器资料。",
+      "Sign in to Aegis Link to sync bookmarks, browsing history and settings across devices.",
+      "登录 Aegis Link，在不同设备上同步书签、浏览记录和设置。",
     ],
     automatic: ["Automatic encrypted sync", "自动加密同步"],
     automaticHint: [
@@ -29,14 +29,10 @@ const words = new Map(
       "Browsing history syncs by default. Turn this off in your browser account.",
       "默认同步浏览记录，可在浏览器账号页关闭。",
     ],
-    existing: ["Data already on this device", "本机已有资料"],
+    existing: ["First sign-in", "首次登录"],
     existingHint: [
-      "Your first sign-in merges bookmarks and history. Choose what else to save.",
-      "首次登录自动合并书签和历史记录，其他资料由你选择保存。",
-    ],
-    later: [
-      "You can sign in later from the profile menu.",
-      "稍后也可以点击右上角的头像登录。",
+      "Bookmarks and browsing history on this device automatically merge with those in your account. You choose what else to sync.",
+      "自动合并这台设备和账号中的书签与浏览记录。其他已有内容由你选择是否同步。",
     ],
     welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link"],
     reconnect: ["Retry connection", "重试连接"],
@@ -204,7 +200,6 @@ function show(account) {
   el("heading").textContent = tr(heading);
   document.querySelector(".benefits").hidden = !firstRun;
   el("skip").hidden = !firstRun;
-  el("later").hidden = !firstRun;
   el("login").textContent = tr(firstRun ? "welcomeLogin" : "signIn");
   el("identity").hidden = !user;
   el("identity").textContent = user?.email || "";
@@ -323,7 +318,6 @@ async function refresh(mode = "identity", imports = []) {
     el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
     if (welcomeWindow) {
       el("login").hidden = !el("retry").hidden;
-      el("later").hidden = !el("retry").hidden;
       if (key === "network") el("status").textContent = tr("offline");
     }
   } finally {

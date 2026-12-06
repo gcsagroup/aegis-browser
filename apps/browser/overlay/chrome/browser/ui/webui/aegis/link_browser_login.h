@@ -6,11 +6,11 @@ namespace content {
 class WebContents;
 }
 namespace aegis::link {
-// 打开编译进包的登录入口，账号桥接随后核对门户会话并完成返回。
+// 打开固定门户，成功回执留在前台，由原生窗口核验会话后直接完成登录。
 void BeginBrowserLogin(content::WebContents* tab);
 // 密码管理器在展示保存或更新提示前用此函数核对本次凭据的来源。
 bool IsBrowserLoginCredential(content::WebContents* tab, const GURL& form);
-// 原生账号页确认会话后消费标记；同一标签内的一次登录只触发一次新标签页导航。
+// 后台核验失败后，原生恢复页重试成功时消费一次性返回标记。
 bool TakeCompletedBrowserLogin(content::WebContents* tab);
 }  // namespace aegis::link
 #endif

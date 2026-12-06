@@ -197,10 +197,6 @@ body.first-run {
     font-size: 0.9375rem;
     padding: 10px 20px;
   }
-  #later {
-    margin-top: 14px;
-    font-size: 0.8125rem;
-  }
   #status:empty {
     margin: 0;
   }

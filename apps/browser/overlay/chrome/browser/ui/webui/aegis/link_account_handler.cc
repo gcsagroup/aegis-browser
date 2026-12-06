@@ -14,8 +14,8 @@
 #include "chrome/browser/ui/webui/aegis/link_history.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/browser/ui/webui/aegis/link_profile_data.h"
+#include "chrome/browser/ui/webui/aegis/link_session.h"
 #include "chrome/common/aegis/link_account.h"
-#include "chrome/common/webui_url_constants.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/common/pref_names.h"
 #include "components/prefs/pref_service.h"
@@ -23,8 +23,6 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_ui.h"
-#include "net/base/isolation_info.h"
-#include "net/base/load_flags.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/simple_url_loader.h"
@@ -229,17 +227,8 @@ void LinkAccountHandler::Fetch(std::string callback,
                                std::string action,
                                std::string path,
                                const base::DictValue& input) {
-  auto request = std::make_unique<network::ResourceRequest>();
+  auto request = aegis::link::PortalRequest(path);
   const auto origin = url::Origin::Create(Portal());
-  request->url = Portal().Resolve(path);
-  request->credentials_mode = network::mojom::CredentialsMode::kInclude;
-  request->redirect_mode = network::mojom::RedirectMode::kError;
-  request->load_flags = net::LOAD_DISABLE_CACHE;
-  request->site_for_cookies = net::SiteForCookies::FromOrigin(origin);
-  request->request_initiator = origin;
-  request->trusted_params.emplace();
-  request->trusted_params->isolation_info =
-      net::IsolationInfo::CreateForInternalRequest(origin);
   std::string payload;
   if (action != "session") {
     request->headers.SetHeader("X-Aegis-Browser-Account", user_id_);
@@ -293,26 +282,17 @@ void LinkAccountHandler::Received(std::string callback,
   auto loader = std::move(request_);
   const auto* info = loader->ResponseInfo();
   const int status = info && info->headers ? info->headers->response_code() : 0;
-  auto* prefs = Profile::FromWebUI(web_ui())->GetPrefs();
+  auto* profile = Profile::FromWebUI(web_ui());
   const base::Value id(callback);
-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
-  if (status == 401 || status == 403 || (action == "logout" && status == 200))
-    aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), "");
-#endif
-  if (status == 401 || status == 403) {
+  const bool signed_out = action == "logout" && status == 200;
+  if (status == 401 || status == 403 || signed_out) {
     user_id_.clear();
     csrf_.clear();
-    prefs->ClearPref(aegis::link::kEmail);
-    prefs->ClearPref(aegis::link::kDisplayName);
-    RejectJavascriptCallback(id, base::Value("signin"));
-    return;
-  }
-  if (action == "logout" && status == 200) {
-    user_id_.clear();
-    csrf_.clear();
-    prefs->ClearPref(aegis::link::kEmail);
-    prefs->ClearPref(aegis::link::kDisplayName);
-    ResolveJavascriptCallback(id, base::Value(true));
+    aegis::link::ClearSession(profile);
+    if (signed_out)
+      ResolveJavascriptCallback(id, base::Value(true));
+    else
+      RejectJavascriptCallback(id, base::Value("signin"));
     return;
   }
   if (status == 409) {
@@ -346,48 +326,26 @@ void LinkAccountHandler::Received(std::string callback,
   }
 #endif
   if (action == "session") {
-    const auto* principal = data->FindDict("principal");
-    if (!principal || Field(*principal, "kind") != "user" ||
-        Field(*principal, "id").empty() || Field(*principal, "email").empty() ||
-        Field(*data, "csrf_token").empty()) {
-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
-      aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), "");
-#endif
+    if (!aegis::link::AcceptSession(profile, *data)) {
       user_id_.clear();
       csrf_.clear();
-      prefs->ClearPref(aegis::link::kEmail);
-      prefs->ClearPref(aegis::link::kDisplayName);
+      aegis::link::ClearSession(profile);
       RejectJavascriptCallback(id, base::Value("signin"));
       return;
     }
+    const auto* principal = data->FindDict("principal");
     user_id_ = Field(*principal, "id");
     csrf_ = Field(*data, "csrf_token");
-    prefs->SetString(aegis::link::kEmail, Field(*principal, "email"));
-    prefs->SetString(aegis::link::kDisplayName,
-                     Field(*principal, "display_name"));
-
     base::DictValue result;
-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
-    aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), user_id_);
-#endif
     result.Set("id", user_id_);
     result.Set("email", Field(*principal, "email"));
     result.Set("origin", url::Origin::Create(Portal()).Serialize());
     ResolveJavascriptCallback(id, result);
     // 会话和 CSRF 由门户验证成功后，首启窗口才能恢复启动请求。
     auto* contents = web_ui()->GetWebContents();
-    if (auto* choice = aegis::link::FirstRunChoice::From(contents)) {
-      aegis::link::RequestBackgroundSync(Profile::FromWebUI(web_ui()));
-      choice->Complete();
-    } else if (aegis::link::TakeCompletedBrowserLogin(contents)) {
-      // 邮箱与上次相同时偏好观察器不会触发，仍须在验证登录后启动同步。
-      aegis::link::RequestBackgroundSync(Profile::FromWebUI(web_ui()));
-      // 头像菜单登录复用当前标签，打开带有默认搜索和快捷方式的新标签页。
-      content::NavigationController::LoadURLParams target(
-          chrome::ChromeUINewTabURLAsGURL());
-      target.should_replace_current_entry = true;
-      target.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
-      contents->GetController().LoadURLWithParams(target);
+    if (aegis::link::FirstRunChoice::From(contents) ||
+        aegis::link::TakeCompletedBrowserLogin(contents)) {
+      aegis::link::FinishBrowserLogin(contents);
     }
     return;
   }

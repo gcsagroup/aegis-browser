@@ -29,15 +29,28 @@ if (!is_android) {
     sources = [
       "link_browser_login.cc",
       "link_browser_login.h",
+      "link_session.cc",
+      "link_session.h",
     ]
     deps = [
+      ":link_background_sync",
       ":link_configuration",
       ":link_first_run_choice",
       "//base",
+      "//chrome/browser/profiles:profile",
+      "//chrome/common",
       "//chrome/common/aegis",
+      "//components/prefs",
       "//content/public/browser",
+      "//net",
+      "//services/network/public/cpp",
+      "//services/network/public/mojom",
       "//url",
     ]
+    # Windows 的订阅绑定和头像使用同一份已验证的身份。
+    if (is_win && current_cpu == "x64") {
+      deps += [ ":link_subscription" ]
+    }
   }
 
   source_set("link_first_run_choice") {

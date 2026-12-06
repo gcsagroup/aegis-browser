@@ -1,0 +1,496 @@
+From 8c60a792e5a7d24035fbcc86cc561ed404106753 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Sun, 6 Dec 2026 15:38:11 +0800
+Subject: [PATCH] Verify native sign-in on the success receipt and resume
+ browsing directly
+
+---
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  13 +++
+ .../ui/webui/aegis/link_account_handler.cc    |  74 +++----------
+ .../ui/webui/aegis/link_browser_login.cc      | 101 +++++++++++++-----
+ .../ui/webui/aegis/link_browser_login.h       |   4 +-
+ chrome/browser/ui/webui/aegis/link_session.cc |  86 +++++++++++++++
+ chrome/browser/ui/webui/aegis/link_session.h  |  29 +++++
+ 6 files changed, 222 insertions(+), 85 deletions(-)
+ create mode 100644 chrome/browser/ui/webui/aegis/link_session.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/link_session.h
+
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 7467446..b1e9d64 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -29,15 +29,28 @@ if (!is_android) {
+     sources = [
+       "link_browser_login.cc",
+       "link_browser_login.h",
++      "link_session.cc",
++      "link_session.h",
+     ]
+     deps = [
++      ":link_background_sync",
+       ":link_configuration",
+       ":link_first_run_choice",
+       "//base",
++      "//chrome/browser/profiles:profile",
++      "//chrome/common",
+       "//chrome/common/aegis",
++      "//components/prefs",
+       "//content/public/browser",
++      "//net",
++      "//services/network/public/cpp",
++      "//services/network/public/mojom",
+       "//url",
+     ]
++    # Windows 的订阅绑定和头像使用同一份已验证的身份。
++    if (is_win && current_cpu == "x64") {
++      deps += [ ":link_subscription" ]
++    }
+   }
+ 
+   source_set("link_first_run_choice") {
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index ce55326..012ed52 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -14,8 +14,8 @@
+ #include "chrome/browser/ui/webui/aegis/link_history.h"
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+ #include "chrome/browser/ui/webui/aegis/link_profile_data.h"
++#include "chrome/browser/ui/webui/aegis/link_session.h"
+ #include "chrome/common/aegis/link_account.h"
+-#include "chrome/common/webui_url_constants.h"
+ #include "components/history/core/browser/history_service.h"
+ #include "components/history/core/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
+@@ -23,8 +23,6 @@
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_ui.h"
+-#include "net/base/isolation_info.h"
+-#include "net/base/load_flags.h"
+ #include "net/traffic_annotation/network_traffic_annotation.h"
+ #include "services/network/public/cpp/resource_request.h"
+ #include "services/network/public/cpp/simple_url_loader.h"
+@@ -229,17 +227,8 @@ void LinkAccountHandler::Fetch(std::string callback,
+                                std::string action,
+                                std::string path,
+                                const base::DictValue& input) {
+-  auto request = std::make_unique<network::ResourceRequest>();
++  auto request = aegis::link::PortalRequest(path);
+   const auto origin = url::Origin::Create(Portal());
+-  request->url = Portal().Resolve(path);
+-  request->credentials_mode = network::mojom::CredentialsMode::kInclude;
+-  request->redirect_mode = network::mojom::RedirectMode::kError;
+-  request->load_flags = net::LOAD_DISABLE_CACHE;
+-  request->site_for_cookies = net::SiteForCookies::FromOrigin(origin);
+-  request->request_initiator = origin;
+-  request->trusted_params.emplace();
+-  request->trusted_params->isolation_info =
+-      net::IsolationInfo::CreateForInternalRequest(origin);
+   std::string payload;
+   if (action != "session") {
+     request->headers.SetHeader("X-Aegis-Browser-Account", user_id_);
+@@ -293,26 +282,17 @@ void LinkAccountHandler::Received(std::string callback,
+   auto loader = std::move(request_);
+   const auto* info = loader->ResponseInfo();
+   const int status = info && info->headers ? info->headers->response_code() : 0;
+-  auto* prefs = Profile::FromWebUI(web_ui())->GetPrefs();
++  auto* profile = Profile::FromWebUI(web_ui());
+   const base::Value id(callback);
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-  if (status == 401 || status == 403 || (action == "logout" && status == 200))
+-    aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), "");
+-#endif
+-  if (status == 401 || status == 403) {
++  const bool signed_out = action == "logout" && status == 200;
++  if (status == 401 || status == 403 || signed_out) {
+     user_id_.clear();
+     csrf_.clear();
+-    prefs->ClearPref(aegis::link::kEmail);
+-    prefs->ClearPref(aegis::link::kDisplayName);
+-    RejectJavascriptCallback(id, base::Value("signin"));
+-    return;
+-  }
+-  if (action == "logout" && status == 200) {
+-    user_id_.clear();
+-    csrf_.clear();
+-    prefs->ClearPref(aegis::link::kEmail);
+-    prefs->ClearPref(aegis::link::kDisplayName);
+-    ResolveJavascriptCallback(id, base::Value(true));
++    aegis::link::ClearSession(profile);
++    if (signed_out)
++      ResolveJavascriptCallback(id, base::Value(true));
++    else
++      RejectJavascriptCallback(id, base::Value("signin"));
+     return;
+   }
+   if (status == 409) {
+@@ -346,48 +326,26 @@ void LinkAccountHandler::Received(std::string callback,
+   }
+ #endif
+   if (action == "session") {
+-    const auto* principal = data->FindDict("principal");
+-    if (!principal || Field(*principal, "kind") != "user" ||
+-        Field(*principal, "id").empty() || Field(*principal, "email").empty() ||
+-        Field(*data, "csrf_token").empty()) {
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-      aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), "");
+-#endif
++    if (!aegis::link::AcceptSession(profile, *data)) {
+       user_id_.clear();
+       csrf_.clear();
+-      prefs->ClearPref(aegis::link::kEmail);
+-      prefs->ClearPref(aegis::link::kDisplayName);
++      aegis::link::ClearSession(profile);
+       RejectJavascriptCallback(id, base::Value("signin"));
+       return;
+     }
++    const auto* principal = data->FindDict("principal");
+     user_id_ = Field(*principal, "id");
+     csrf_ = Field(*data, "csrf_token");
+-    prefs->SetString(aegis::link::kEmail, Field(*principal, "email"));
+-    prefs->SetString(aegis::link::kDisplayName,
+-                     Field(*principal, "display_name"));
+-
+     base::DictValue result;
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-    aegis::link::SetProxyAccount(Profile::FromWebUI(web_ui()), user_id_);
+-#endif
+     result.Set("id", user_id_);
+     result.Set("email", Field(*principal, "email"));
+     result.Set("origin", url::Origin::Create(Portal()).Serialize());
+     ResolveJavascriptCallback(id, result);
+     // 会话和 CSRF 由门户验证成功后，首启窗口才能恢复启动请求。
+     auto* contents = web_ui()->GetWebContents();
+-    if (auto* choice = aegis::link::FirstRunChoice::From(contents)) {
+-      aegis::link::RequestBackgroundSync(Profile::FromWebUI(web_ui()));
+-      choice->Complete();
+-    } else if (aegis::link::TakeCompletedBrowserLogin(contents)) {
+-      // 邮箱与上次相同时偏好观察器不会触发，仍须在验证登录后启动同步。
+-      aegis::link::RequestBackgroundSync(Profile::FromWebUI(web_ui()));
+-      // 头像菜单登录复用当前标签，打开带有默认搜索和快捷方式的新标签页。
+-      content::NavigationController::LoadURLParams target(
+-          chrome::ChromeUINewTabURLAsGURL());
+-      target.should_replace_current_entry = true;
+-      target.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+-      contents->GetController().LoadURLWithParams(target);
++    if (aegis::link::FirstRunChoice::From(contents) ||
++        aegis::link::TakeCompletedBrowserLogin(contents)) {
++      aegis::link::FinishBrowserLogin(contents);
+     }
+     return;
+   }
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+index 0d14551..0d8dff5 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+@@ -4,19 +4,27 @@
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
+-#include "base/task/single_thread_task_runner.h"
++#include "base/json/json_reader.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
++#include "chrome/browser/ui/webui/aegis/link_session.h"
+ #include "chrome/common/aegis/link_account.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/browser/web_contents_user_data.h"
++#include "net/traffic_annotation/network_traffic_annotation.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "services/network/public/cpp/simple_url_loader.h"
++#include "services/network/public/mojom/url_response_head.mojom.h"
+ #include "url/origin.h"
+ 
+ namespace {
+ // 专用页面仅提供账号登录；是否来自原生操作仍由当前标签的 LoginReturn 状态判定。
+ constexpr char kLoginPath[] = "/login/browser";
++constexpr char kEntry[] = "/login/browser#aegis-native";
+ constexpr char kRegisterPath[] = "/login/browser/register";
+ GURL Portal() {
+   return GURL(AEGIS_LINK_PORTAL_ORIGIN);
+@@ -26,14 +34,21 @@ class LoginReturn : public content::WebContentsObserver,
+                     public content::WebContentsUserData<LoginReturn> {
+  public:
+   void Begin() {
++    request_.reset();
+     waiting_ = true;
+     completed_ = false;
+     opening_login_ = true;
+     submitted_here_ = false;
+     web_contents()->GetController().LoadURL(
+-        Portal().Resolve(kLoginPath), content::Referrer(),
++        Portal().Resolve(kEntry), content::Referrer(),
+         ui::PAGE_TRANSITION_AUTO_BOOKMARK, {});
+   }
++  // 离开回执就撤销本次核验，迟到的响应不能覆盖新的页面或登录。
++  void DidStartNavigation(content::NavigationHandle* nav) override {
++    if (nav->IsInPrimaryMainFrame() && request_) {
++      request_.reset();
++    }
++  }
+   void DidFinishNavigation(content::NavigationHandle* nav) override {
+     if (!nav->IsInPrimaryMainFrame() || !nav->HasCommitted()) {
+       return;
+@@ -41,11 +56,11 @@ class LoginReturn : public content::WebContentsObserver,
+     const auto& url = nav->GetURL();
+     if (opening_login_) {
+       opening_login_ = false;
+-      submitted_here_ =
+-          !nav->IsErrorPage() && url == Portal().Resolve(kLoginPath);
++      submitted_here_ = !nav->IsErrorPage() &&
++                        url.GetWithoutRef() == Portal().Resolve(kLoginPath);
+     }
+-    // SPA 切到 /account
+-    // 后密码管理器可能才收到提交结果，保留到原生账号页完成返回。
++    // 回执出现后密码管理器可能才收到表单提交结果，保留本窗口的凭据标记
++    // 直到离开认证流程。普通网页登录仍由密码管理器处理。
+     const bool login_page =
+         url::Origin::Create(url) == url::Origin::Create(Portal()) &&
+         (url.path() == kLoginPath || url.path().starts_with("/login/browser/"));
+@@ -57,27 +72,14 @@ class LoginReturn : public content::WebContentsObserver,
+     if (!waiting_ || nav->IsErrorPage()) {
+       return;
+     }
+-    if (nav->GetURL() != Portal().Resolve("/account")) {
++    // 新门户只改变成功回执的片段。旧门户仍可返回固定账号地址。
++    // 完成信号自身不携带身份，普通标签手动输入地址也没有 waiting_。
++    if (url != Portal().Resolve("/login/browser/success#aegis-complete") &&
++        url != Portal().Resolve("/login/browser/registered#aegis-complete") &&
++        url != Portal().Resolve("/account")) {
+       return;
+     }
+-    waiting_ = false;
+-    // 同文档 SPA 登录回跳也会到这里。延迟导航避免在提交回调内重入。
+-    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+-        FROM_HERE,
+-        base::BindOnce(
+-            [](base::WeakPtr<content::WebContents> tab) {
+-              if (tab &&
+-                  tab->GetLastCommittedURL() == Portal().Resolve("/account")) {
+-                // 只给本次登录标签留下一次性回跳标记，手动打开账号页仍可管理同步。
+-                LoginReturn::FromWebContents(tab.get())->completed_ = true;
+-                // 首启身份仍挂在 WebContents 上。回跳不带 #welcome，
+-                // 避免核验会话时重画登录前的欢迎界面。
+-                tab->GetController().LoadURL(
+-                    GURL(aegis::link::kPage), content::Referrer(),
+-                    ui::PAGE_TRANSITION_AUTO_BOOKMARK, {});
+-              }
+-            },
+-            web_contents()->GetWeakPtr()));
++    Verify(url);
+   }
+ 
+   bool Matches(const GURL& form) const {
+@@ -90,6 +92,54 @@ class LoginReturn : public content::WebContentsObserver,
+   bool TakeCompletion() { return std::exchange(completed_, false); }
+ 
+  private:
++  // 请求跟随本标签销毁。网络回调异步执行，核验期间保持当前成功画面，
++  // 无需加载 chrome:// 账号文档或把 CSRF 交给网页。
++  void Verify(const GURL& receipt) {
++    constexpr auto annotation =
++        net::DefineNetworkTrafficAnnotation("aegis_native_login", R"(
++        semantics { sender: "Aegis Browser Account" description: "Verify the portal session."
++          trigger: "Completion of native sign-in." data: "Session cookie."
++          destination: OTHER destination_other: "Configured Aegis Link portal" }
++        policy { cookies_allowed: YES cookies_store: "Regular profile"
++          setting: "Optional sign-in." policy_exception_justification: "Account feature" })");
++    request_ = network::SimpleURLLoader::Create(
++        aegis::link::PortalRequest("/api/v1/auth/session"), annotation);
++    request_->SetTimeoutDuration(base::Seconds(15));
++    request_->DownloadToString(
++        web_contents()
++            ->GetBrowserContext()
++            ->GetDefaultStoragePartition()
++            ->GetURLLoaderFactoryForBrowserProcess()
++            .get(),
++        base::BindOnce(&LoginReturn::Verified, base::Unretained(this), receipt),
++        256 * 1024);
++  }
++
++  void Verified(GURL receipt, std::optional<std::string> body) {
++    auto loader = std::move(request_);
++    auto* tab = web_contents();
++    if (!tab || tab->GetLastCommittedURL() != receipt)
++      return;
++    waiting_ = false;
++    auto* profile = Profile::FromBrowserContext(tab->GetBrowserContext());
++    const auto* info = loader->ResponseInfo();
++    const int code = info && info->headers ? info->headers->response_code() : 0;
++    auto json = code == 200 && body
++                    ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC)
++                    : std::nullopt;
++    const auto* data = json ? json->FindDict("data") : nullptr;
++    if (data && aegis::link::AcceptSession(profile, *data)) {
++      aegis::link::FinishBrowserLogin(tab);
++      return;
++    }
++    // 失败才打开原生恢复入口。身份无效立即撤回绑定，临时离线允许重试。
++    if (code == 401 || code == 403 || data)
++      aegis::link::ClearSession(profile);
++    completed_ = true;
++    tab->GetController().LoadURL(GURL(aegis::link::kPage), content::Referrer(),
++                                 ui::PAGE_TRANSITION_AUTO_BOOKMARK, {});
++  }
++
+   friend class content::WebContentsUserData<LoginReturn>;
+   explicit LoginReturn(content::WebContents* tab)
+       : content::WebContentsObserver(tab),
+@@ -98,6 +148,7 @@ class LoginReturn : public content::WebContentsObserver,
+   bool opening_login_ = false;
+   bool submitted_here_ = false;
+   bool completed_ = false;
++  std::unique_ptr<network::SimpleURLLoader> request_;
+   WEB_CONTENTS_USER_DATA_KEY_DECL();
+ };
+ WEB_CONTENTS_USER_DATA_KEY_IMPL(LoginReturn);
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.h b/chrome/browser/ui/webui/aegis/link_browser_login.h
+index 6711b02..d2f9bc2 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.h
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.h
+@@ -6,11 +6,11 @@ namespace content {
+ class WebContents;
+ }
+ namespace aegis::link {
+-// 打开编译进包的登录入口，账号桥接随后核对门户会话并完成返回。
++// 打开固定门户，成功回执留在前台，由原生窗口核验会话后直接完成登录。
+ void BeginBrowserLogin(content::WebContents* tab);
+ // 密码管理器在展示保存或更新提示前用此函数核对本次凭据的来源。
+ bool IsBrowserLoginCredential(content::WebContents* tab, const GURL& form);
+-// 原生账号页确认会话后消费标记；同一标签内的一次登录只触发一次新标签页导航。
++// 后台核验失败后，原生恢复页重试成功时消费一次性返回标记。
+ bool TakeCompletedBrowserLogin(content::WebContents* tab);
+ }  // namespace aegis::link
+ #endif
+diff --git a/chrome/browser/ui/webui/aegis/link_session.cc b/chrome/browser/ui/webui/aegis/link_session.cc
+new file mode 100644
+index 0000000..797117e
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_session.cc
+@@ -0,0 +1,86 @@
++// 原生登录与账号页共享会话验证，身份只取自固定门户的 session 接口。
++#include "chrome/browser/ui/webui/aegis/link_session.h"
++
++#include "base/check.h"
++#include "base/values.h"
++#include "build/build_config.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/webui/aegis/link_background_sync.h"
++#include "chrome/browser/ui/webui/aegis/link_first_run_choice.h"
++#include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
++#include "chrome/common/aegis/link_account.h"
++#include "chrome/common/webui_url_constants.h"
++#include "components/prefs/pref_service.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/web_contents.h"
++#include "net/base/isolation_info.h"
++#include "net/base/load_flags.h"
++#include "services/network/public/cpp/resource_request.h"
++#include "url/origin.h"
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++#include "chrome/browser/ui/webui/aegis/link_subscription.h"
++#endif
++
++namespace aegis::link {
++std::unique_ptr<network::ResourceRequest> PortalRequest(std::string_view path) {
++  const GURL portal(AEGIS_LINK_PORTAL_ORIGIN);
++  const auto origin = url::Origin::Create(portal);
++  auto request = std::make_unique<network::ResourceRequest>();
++  request->url = portal.Resolve(path);
++  CHECK(origin.IsSameOriginWith(request->url));
++  // 禁止重定向和缓存，避免把会话携带到其他来源或复用过期授权。
++  request->credentials_mode = network::mojom::CredentialsMode::kInclude;
++  request->redirect_mode = network::mojom::RedirectMode::kError;
++  request->load_flags = net::LOAD_DISABLE_CACHE;
++  request->site_for_cookies = net::SiteForCookies::FromOrigin(origin);
++  request->request_initiator = origin;
++  request->trusted_params.emplace();
++  request->trusted_params->isolation_info =
++      net::IsolationInfo::CreateForInternalRequest(origin);
++  return request;
++}
++
++bool AcceptSession(Profile* profile, const base::DictValue& data) {
++  const auto* principal = data.FindDict("principal");
++  const auto* csrf = data.FindString("csrf_token");
++  if (!profile->IsRegularProfile() || profile->IsOffTheRecord() || !principal ||
++      !csrf || csrf->empty())
++    return false;
++  const auto* kind = principal->FindString("kind");
++  const auto* id = principal->FindString("id");
++  const auto* email = principal->FindString("email");
++  if (!kind || *kind != "user" || !id || id->empty() || !email ||
++      email->empty())
++    return false;
++  const auto* name = principal->FindString("display_name");
++  profile->GetPrefs()->SetString(kEmail, *email);
++  profile->GetPrefs()->SetString(kDisplayName, name ? *name : "");
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  SetProxyAccount(profile, *id);
++#endif
++  return true;
++}
++
++void ClearSession(Profile* profile) {
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  SetProxyAccount(profile, "");
++#endif
++  profile->GetPrefs()->ClearPref(kEmail);
++  profile->GetPrefs()->ClearPref(kDisplayName);
++}
++
++void FinishBrowserLogin(content::WebContents* contents) {
++  // 同账号再次登录时邮箱偏好不变，仍需显式恢复同步。
++  RequestBackgroundSync(
++      Profile::FromBrowserContext(contents->GetBrowserContext()));
++  if (auto* choice = FirstRunChoice::From(contents)) {
++    choice->Complete();
++    return;
++  }
++  content::NavigationController::LoadURLParams target(
++      chrome::ChromeUINewTabURLAsGURL());
++  target.should_replace_current_entry = true;
++  target.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
++  contents->GetController().LoadURLWithParams(target);
++}
++}  // namespace aegis::link
+diff --git a/chrome/browser/ui/webui/aegis/link_session.h b/chrome/browser/ui/webui/aegis/link_session.h
+new file mode 100644
+index 0000000..8e19c9a
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_session.h
+@@ -0,0 +1,29 @@
++// 原生登录与账号 WebUI 共用的会话边界，限普通 Profile 的 UI 序列。
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SESSION_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SESSION_H_
++
++#include <memory>
++#include <string_view>
++
++class Profile;
++namespace base {
++class DictValue;
++}
++namespace content {
++class WebContents;
++}
++namespace network {
++struct ResourceRequest;
++}
++
++namespace aegis::link {
++// path 必须是浏览器内置的门户 API 路径，使用当前资料的第一方 Cookie。
++std::unique_ptr<network::ResourceRequest> PortalRequest(std::string_view path);
++// 只接受用户会话和非空 CSRF，验证通过后更新头像及订阅绑定。
++bool AcceptSession(Profile* profile, const base::DictValue& data);
++// 退出或身份失效时同时撤回订阅授权和展示缓存。
++void ClearSession(Profile* profile);
++// 仅用于已验证的原生登录，恢复首启请求或在当前标签打开新标签页。
++void FinishBrowserLogin(content::WebContents* contents);
++}  // namespace aegis::link
++#endif

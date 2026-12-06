@@ -579,3 +579,6 @@
 0579-independent-proxy-settings-and-toolbar.patch
 0580-sync-link-domain-rules.patch
 0581-avoid-welcome-flash-after-login.patch
+0582-remove-first-run-profile-hint.patch
+0583-verify-native-login-on-success-receipt.patch
+0584-clarify-first-run-sync-copy.patch
