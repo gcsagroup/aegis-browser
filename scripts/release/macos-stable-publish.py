@@ -57,7 +57,10 @@ def digest_file(path):
 
 def parse_feed(data):
     require(len(data) < 65536, 'appcast 大小异常')
-    items = ET.fromstring(data).findall('./channel/item')
+    try:
+        items = ET.fromstring(data).findall('./channel/item')
+    except ET.ParseError as exc:
+        raise ValueError('appcast.xml 格式无效') from exc
     require(len(items) == 1, '稳定清单应恰好有一个更新版本')
     version = items[0].findtext(NS + 'shortVersionString', '')
     parts = version_parts(version)
@@ -230,19 +233,29 @@ def sync_published(version, sha):
             release['tag_name'] == tag, '缺少正式发行')
     files = release_files(release, version, sha)
     inventory(release, files, True)
+    return sync_release_channel(release, files, version, sha, make_latest=True)
+
+
+def channel_preflight(version, feed):
+    old_sha, old_feed = guard_versions(version)
+    if old_feed is not None and old_feed != feed:
+        require(parse_feed(old_feed)[0] != version, '拒绝覆盖同版本但内容不同的更新清单')
+    return old_sha, old_feed
+
+
+def sync_release_channel(release, files, version, sha, *, make_latest=False):
+    """用公开资产中的原始签名清单推进渠道，重试时复用同一发行。"""
     asset = next(a for a in release['assets'] if a['name'] == 'appcast.xml')
     feed = command('api', '-H', 'Accept: application/octet-stream', f'repos/{REPO}/releases/assets/{asset["id"]}')
     actual, filename, size = parse_feed(feed)
     require(actual == version and size == files[filename][0] and hashlib.sha256(feed).hexdigest() == files['appcast.xml'][1],
             '公开清单与发行资产不符')
-    old_sha, old_feed = guard_versions(version)
+    old_sha, old_feed = channel_preflight(version, feed)
     latest = api('releases/latest', optional=True)
-    if latest is None or latest['id'] != release['id']:
+    if make_latest and (latest is None or latest['id'] != release['id']):
         api('releases/' + str(release['id']), 'PATCH', {'make_latest': 'true'})
     require(api('releases/latest')['id'] == release['id'], '旧版客户端的 latest 回读失败')
     if old_feed != feed:
-        if old_feed is not None:
-            require(parse_feed(old_feed)[0] != version, '拒绝覆盖同版本但内容不同的更新清单')
         if not api('git/ref/heads/' + BRANCH, optional=True):
             api('git/refs', 'POST', {'ref': 'refs/heads/' + BRANCH, 'sha': sha})
         payload = {'message': '发布 macOS ' + version, 'branch': BRANCH,
@@ -254,7 +267,7 @@ def sync_published(version, sha):
     return feed, files
 
 
-def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=time.sleep):
+def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=time.sleep, *, release_id=None):
     # 验证旧客户端和新版 Sparkle 的实际匿名入口；原始内容 CDN 可以短暂保留旧缓存。
     feed_url = f'https://raw.githubusercontent.com/{REPO}/{BRANCH}/appcast.xml'
     latest_url = f'https://api.github.com/repos/{REPO}/releases/latest'
@@ -270,6 +283,11 @@ def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=ti
                     latest.get('draft') is False and latest.get('prerelease') is False, '匿名 latest 版本不符')
             # 与签名产物的完整清单对照。348 在下载前还要求安装包有精确的固定 URL。
             inventory(latest, files, True)
+            if release_id is not None:
+                require(latest.get('id') == release_id, '匿名 latest 发行身份不符')
+                page = f'https://github.com/{REPO}/releases/tag/v{version}'
+                with read(page, timeout=20) as response:
+                    require(response.status == 200 and response.geturl() == page, '公开发行页面回读失败')
             return
         except (OSError, ValueError) as error:
             if attempt == 15:

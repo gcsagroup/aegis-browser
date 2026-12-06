@@ -214,6 +214,7 @@ jobs:
           path: |
             ${{ runner.temp }}/macos-stable/*.dmg
             ${{ runner.temp }}/macos-stable/appcast.xml
+            ${{ runner.temp }}/macos-stable/sparkle-seal.json
           compression-level: 0
           if-no-files-found: error
           retention-days: 30

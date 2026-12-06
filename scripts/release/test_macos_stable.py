@@ -349,6 +349,39 @@ class StableChannelTests(unittest.TestCase):
                     pub.verify_public_channel(feed, files, lambda url, timeout: io.BytesIO(next(responses)),
                                               lambda _: None)
 
+    def test_multiplatform_channel_preserves_latest_and_checks_anonymous_release_page(self):
+        feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
+        payloads = {DMG: b'dmg', 'windows.exe': b'win', 'android.apk': b'apk', 'appcast.xml': feed}
+        files = {name: (len(data), hashlib.sha256(data).hexdigest()) for name, data in payloads.items()}
+        base = f'https://github.com/{pub.REPO}/releases'
+        state = Repository()
+        release = {'id': 19, 'tag_name': TAG, 'draft': False, 'prerelease': False, 'assets': []}
+        for aid, (name, (size, digest)) in enumerate(files.items(), 1):
+            state.bytes[aid] = payloads[name]
+            release['assets'].append({'id': aid, 'name': name, 'state': 'uploaded', 'size': size,
+                'digest': 'sha256:' + digest, 'browser_download_url': f'{base}/download/{TAG}/{name}'})
+        with patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+            with self.assertRaisesRegex(ValueError, 'latest'):
+                pub.sync_release_channel(release, files, VERSION, SOURCE)
+            self.assertEqual(state.writes, 0)
+            state.latest = release
+            pub.sync_release_channel(release, files, VERSION, SOURCE)
+            self.assertEqual(pub.read_channel()[1], feed)
+            writes = state.writes
+            pub.sync_release_channel(release, files, VERSION, SOURCE)
+            self.assertEqual(state.writes, writes)
+        urls = []
+        def fetch(url, timeout):
+            urls.append(url)
+            response = io.BytesIO(feed if url.endswith('.xml') else json.dumps(release).encode())
+            response.status = 200
+            response.geturl = lambda: url
+            return response
+        pub.verify_public_channel(feed, files, fetch, lambda _: None, release_id=19)
+        self.assertEqual(urls[-1], f'{base}/tag/{TAG}')
+        with self.assertRaisesRegex(ValueError, '公开更新源'):
+            pub.verify_public_channel(feed, files, fetch, lambda _: None, release_id=20)
+
     def test_rejects_product_and_independent_sparkle_downgrades(self):
         for old in ('7.7.0.350', '7.5.0.375'):
             with self.assertRaisesRegex(ValueError, '回退'):
@@ -408,10 +441,13 @@ print(key.rawRepresentation.base64EncodedString())
 print(key.publicKey.rawRepresentation.base64EncodedString())
 """
             seed, public = pkg.run('/usr/bin/swift', '-', input_data=key_script).splitlines()
-            with patch.dict(os.environ, {'AEGIS_SPARKLE_PRIVATE_KEY': seed}):
+            with patch.dict(os.environ, {'AEGIS_SPARKLE_PRIVATE_KEY': seed, 'GITHUB_SHA': SOURCE}):
                 pkg.seal(image, distribution, public, VERSION, pkg.sparkle.bundle_version(VERSION))
                 self.assertNotIn('AEGIS_SPARKLE_PRIVATE_KEY', os.environ)
             feed = root / 'appcast.xml'
+            self.assertEqual(json.loads((root / 'sparkle-seal.json').read_text()),
+                             {'schema': 'aegis-sparkle-seal-v1', 'source': SOURCE, 'version': VERSION,
+                              'dmgSha256': pkg.hash_file(image), 'appcastSha256': pkg.hash_file(feed)})
             self.assertEqual(pub.parse_feed(feed.read_bytes()), (VERSION, DMG, image.stat().st_size))
             # 对封存后的字节独立执行官方验签，随后修改 XML 必须被同一签名器拒绝。
             signer = pkg.sparkle.copy_verified_signer(distribution, root)

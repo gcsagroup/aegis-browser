@@ -210,6 +210,8 @@ def seal(dmg, distribution, public_key, version, bundle):
     with tempfile.TemporaryDirectory(prefix='seal-', dir=dmg.parent) as temporary:
         scratch = Path(temporary)
         signer = sparkle.copy_verified_signer(distribution, scratch)
+        source = os.environ.get('GITHUB_SHA', '')
+        require(re.fullmatch('[0-9a-f]{40}', source), '缺少封存产品提交')
         private_key = (os.environ.pop('AEGIS_SPARKLE_PRIVATE_KEY') + '\n').encode()
         signature = run(signer, '--ed-key-file', '-', '-p', dmg, input_data=private_key)
         run('/usr/bin/swift', Path(__file__).with_name('verify-sparkle-signature.swift'), dmg, public_key, signature)
@@ -217,7 +219,13 @@ def seal(dmg, distribution, public_key, version, bundle):
         feed.write_bytes(appcast(version, bundle, dmg.name, size, signature))
         run(signer, '--ed-key-file', '-', '-p', feed, input_data=private_key)
         run(signer, '--ed-key-file', '-', '--verify', feed, input_data=private_key)
+        # 下游发布机只接收经过验签的字节和摘要，无需持有签名种子。
+        record = {'schema': 'aegis-sparkle-seal-v1', 'source': source, 'version': version,
+                  'dmgSha256': hash_file(dmg), 'appcastSha256': hash_file(feed)}
+        receipt = scratch / 'sparkle-seal.json'
+        receipt.write_text(json.dumps(record, sort_keys=True) + '\n')
         os.replace(feed, dmg.parent / 'appcast.xml')
+        os.replace(receipt, dmg.parent / receipt.name)
 
 
 
