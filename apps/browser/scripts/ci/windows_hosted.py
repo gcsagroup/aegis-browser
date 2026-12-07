@@ -37,6 +37,8 @@ ENHANCEMENT_CASES = frozenset('EnhancementBrowserTest.' + name for name in [
     'EarlyRulesIsolationStorageAndRevocation',
     'TrialDoesNotPersistAndPrivateProfileStartsEmpty',
     'CrossProcessFramesAreMatchedIndividually',
+    # 阅读器源码响应是原生用例，托管试运行必须收到它的成功回执。
+    'MarkdownReaderSourceResponses',
     'MarkdownFirstBrowserOpenRendersWithoutReload',
     'MarkdownFirstLocalLinkRendersWithoutReload',
     'MarkdownFirstFileDropRendersWithoutReload',
