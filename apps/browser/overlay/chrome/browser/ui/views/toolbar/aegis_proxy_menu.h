@@ -17,7 +17,7 @@ bool UpdateLatencyOnly(views::View* panel,
                        const base::DictValue& previous,
                        const base::DictValue& current);
 // 选择和测速回调均携带生成菜单时的账号，实际授权由订阅服务重新检查。
-// 仅用于普通窗口。返回当前域名的本地分流结果，未就绪时不推断出口。
+// 仅用于普通窗口。返回自动模式下可确定的本站分流标签；空串表示省略域名行。
 std::u16string AppendProxyMenu(
     views::View* panel,
     const base::DictValue& state,

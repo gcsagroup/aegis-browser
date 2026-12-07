@@ -585,3 +585,9 @@
 0585-refine-proxy-settings-and-selectors.patch
 0586-unify-shield-and-browser-proxy.patch
 0587-test-subscription-https-and-refine-shield.patch
+0588-refine-protection-and-proxy-views.patch
+0589-flatten-shield-site-controls.patch
+0590-persist-site-protection-choice.patch
+0591-use-shield-switch-and-actionable-stats.patch
+0592-simplify-shield-section-headers.patch
+0593-follow-site-enhancement-switch.patch

@@ -37,6 +37,30 @@ function legacy() {
   return {dom, w, calls, saved};
 }
 
+// 域名、来源和次数各自可读；不可信描述按文本显示，清空会话后不留下旧记录。
+test('防护详情按原顺序显示记录，支持缺省字段、聚合次数和空会话', () => {
+  const {dom, w} = legacy();
+  const doc = w.document;
+  const unsafe = '<example>规则</example>';
+  w.fillActivityLog([
+    {kind: 'block', site: 'page.test', domain: 'asset.test', reason: unsafe, details: ['a', 'b'], count: 4},
+    {kind: 'cookie', site: 'page.test', count: 1},
+    {kind: 'param', count: 1},
+  ]);
+  const rows = doc.querySelectorAll('#activity-log li');
+  assert.deepEqual([...rows].map(row => row.querySelector('.event-target').textContent),
+                   ['asset.test', 'page.test', '当前页面']);
+  assert.equal(rows[0].querySelector('.event-reason').textContent, unsafe + ' · a, b');
+  assert.equal(rows[0].querySelector('example'), null);
+  assert.equal(rows[0].querySelector('.event-repeat').textContent, '×4');
+  assert.equal(rows[1].querySelector('.event-repeat, .event-reason'), null);
+  assert.equal(doc.getElementById('activity-empty').hidden, true);
+  w.fillActivityLog([]);
+  assert.equal(doc.querySelector('#activity-log li'), null);
+  assert.equal(doc.getElementById('activity-empty').hidden, false);
+  dom.window.close();
+});
+
 test('完整迁移防护、摘要、工具和下载控件，没有重复 ID 或丢失旧设置', () => {
   const dom = new JSDOM(read('aegis/aegis.html'));
   const doc = dom.window.document;

@@ -1,0 +1,159 @@
+From 133b137d6e285fc5b46ef422a34e89172f4bc18a Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 11:01:36 +0800
+Subject: [PATCH] Simplify shield headings and move site enhancements switch to
+ the header
+
+---
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 78 +++++++++++++------
+ 1 file changed, 55 insertions(+), 23 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 0a714f9..9e13301 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -523,18 +523,24 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+           self->RefreshSoon();
+         }, weak_.GetWeakPtr()));
+   }
+-  void ChangeRule(std::string key) {
++  void SetSiteRuleFlag(std::string key, bool value) {
+     if (!Valid()) return;
+     auto* store = aegis::EnhancementStore::Get(browser_->GetProfile());
+     // 快捷开关只写当前精确来源；不意外改变父域名已有的子域规则。
+-    base::DictValue rule = store->Rule(address_) ? store->Rule(address_)->Clone() : base::DictValue();
++    if (!store->ready() || !store->error().empty()) return;
++    const auto* saved = store->Rule(address_);
++    base::DictValue rule = saved ? saved->Clone() : base::DictValue();
+     const auto origin = url::Origin::Create(address_).Serialize();
+-    if (aegis::EnhancementField(rule, "origin") != origin) rule.Set("subdomains", false);
++    const bool exact = saved && aegis::EnhancementField(*saved, "origin") == origin;
++    if (!exact) rule.Set("subdomains", false);
+     rule.Set("origin", origin);
+     for (const auto* field : {"menu", "copy", "debug", "subdomains", "disabled"})
+       if (!rule.FindBool(field)) rule.Set(field, false);
+-    rule.Set(key, !rule.FindBool(key).value_or(false));
+-    Mutate(base::DictValue().Set("op", "site-save").Set("rule", std::move(rule)));
++    rule.Set(key, value);
++    // 对精确来源校验写入基线，避免并发保存时覆盖其他选项。
++    Mutate(base::DictValue().Set("op", "site-save")
++               .Set("expected", exact ? base::Value(saved->Clone()) : base::Value())
++               .Set("rule", std::move(rule)));
+   }
+   void SiteScript(std::string id) {
+     if (!Valid()) return;
+@@ -1311,21 +1317,25 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         ServiceForWebContents(browser_, source_.get()), source_.get(), summary_);
+     auto* icon = heading->AddChildView(std::make_unique<views::ImageView>());
+     if (auto* anchor = GetAnchorView(); anchor && anchor->GetColorProvider())
+-      icon->SetImage(aegis::ShieldImage(state, summary_.total, 20,
++      icon->SetImage(aegis::ShieldImage(state, /*count=*/0, 20,
+                                        *anchor->GetColorProvider()));
+-    icon->GetViewAccessibility().SetIsIgnored(true);
+-    auto* title = AddLabel(heading, ShieldMessage(state, summary_.total));
++    // 标题只标识本站防护，风险说明由告警图标提供，计数集中在下方统计行。
++    using State = aegis::ShieldStatus;
++    if (state == State::kWarning || state == State::kMiner ||
++        state == State::kLimited) {
++      icon->SetTooltipText(ShieldMessage(state, 0));
++    }
++    auto* title = AddLabel(
++        heading, Copy(u"本站防护", u"Site protection", u"本站防護"));
+     title->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+     layout->SetFlexForView(title, 1);
+ 
+-    // 开关反映本站选择；标题仍可优先显示当前文档的安全告警。
+     auto* toggle = heading->AddChildView(std::make_unique<views::ToggleButton>(
+         base::BindRepeating(&AegisPageBubble::SetSiteProtectionEnabled,
+                             weak_.GetWeakPtr(), summary_.paused)));
+     toggle->SetIsOn(!summary_.paused);
+     toggle->SetTooltipText(SiteProtectionAction());
+-    toggle->GetViewAccessibility().SetName(
+-        Copy(u"本站防护", u"Site protection", u"本站防護"));
++    toggle->GetViewAccessibility().SetName(*title);
+     toggle->GetViewAccessibility().SetDescription(SiteProtectionHint());
+     card->AddChildView(std::make_unique<ProtectionStatsButton>(
+         base::BindRepeating(&AegisPageBubble::OpenDetails, weak_.GetWeakPtr()),
+@@ -1383,18 +1393,37 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                                   weak_.GetWeakPtr(), std::string()));
+   }
+ 
+-  // 网站开关与脚本共用一个区域；标题与内容由同一父视图同步创建和销毁。
++  // 点击标题只收展选项；右侧开关单独保存本站增强状态。
+   void AppendToolsSection(aegis::EnhancementStore* store) {
+-    auto* button = panel_->AddChildView(std::make_unique<views::MdTextButton>(
++    auto* heading = panel_->AddChildView(std::make_unique<views::View>());
++    heading->SetBackground(
++        views::CreateRoundedRectBackground(ui::kColorSysSurface2, 8));
++    auto* layout = heading->SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kHorizontal,
++        gfx::Insets::TLBR(0, 0, 0, 12), 8));
++    auto* button = heading->AddChildView(std::make_unique<views::MdTextButton>(
+         views::Button::PressedCallback(),
+-        Copy(u"网站增强与脚本", u"Site tools and scripts", u"網站增強與腳本")));
++        Copy(u"网站增强", u"Site enhancements", u"網站增強")));
+     button->SetStyle(ui::ButtonStyle::kText);
++    button->SetBgColorIdOverride(ui::kColorSysSurface2);
+     button->SetEnabledTextColors(ui::kColorLabelForeground);
+     button->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+     button->SetCornerRadius(8);
+     button->SetCustomPadding(gfx::Insets::VH(6, 8));
+     button->SetImageLabelSpacing(8);
+     button->SetLabelStyle(views::style::STYLE_BODY_2_BOLD);
++    layout->SetFlexForView(button, 1);
++    const bool ready = store->ready() && store->error().empty();
++    const auto* rule = ready ? store->Rule(address_) : nullptr;
++    const bool enabled = !rule || !rule->FindBool("disabled").value_or(false);
++    // 读取旧规则的 disabled 位；关闭只改变这一位，重新开启即沿用原有选项。
++    auto* toggle = heading->AddChildView(std::make_unique<views::ToggleButton>(
++        base::BindRepeating(&AegisPageBubble::SetSiteRuleFlag,
++                            weak_.GetWeakPtr(), "disabled", enabled)));
++    toggle->SetEnabled(ready);
++    toggle->SetIsOn(ready && enabled);
++    toggle->GetViewAccessibility().SetName(
++        Copy(u"启用本站增强", u"Enable site enhancements", u"啟用本站增強"));
+     auto* content = panel_->AddChildView(CreatePanel());
+     AppendTools(content, store);
+     ShowTools(button, content, tools_expanded_);
+@@ -1418,13 +1447,15 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+     const auto* rule = store->Rule(address_);
+     const auto flag = [&](const char* key) { return rule && rule->FindBool(key).value_or(false); };
++    auto change = [&](const char* key) {
++      return base::BindRepeating(&AegisPageBubble::SetSiteRuleFlag,
++                                 weak_.GetWeakPtr(), std::string(key), !flag(key));
++    };
+     Toggle(parent, Copy(u"恢复右键菜单", u"Restore context menu", u"恢復右鍵選單"), flag("menu"),
+-           base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "menu"));
++           change("menu"));
+     Toggle(parent, Copy(u"允许选取和复制", u"Allow selection and copy", u"允許選取與複製"), flag("copy"),
+-           base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "copy"));
++           change("copy"));
+     if (!kUnifiedShield) {
+-      if (flag("disabled"))
+-        AddLabel(parent, Copy(u"本站增强已暂停", u"Enhancements paused for this site", u"本站增強已暫停"));
+       Button(parent,
+              Copy(u"更多选项与适用范围", u"More options and scope",
+                   u"更多選項與適用範圍"),
+@@ -1437,15 +1468,16 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                                    u"處理部分網頁的偵錯干擾，保留一般中斷點。");
+       const auto origin = base::UTF8ToUTF16(url::Origin::Create(address_).Serialize());
+       Toggle(parent, Copy(u"网页调试兼容", u"Web debugging compatibility", u"網頁偵錯相容"), flag("debug"),
+-             base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "debug"), debug_hint);
++             change("debug"), debug_hint);
+       if (!kUnifiedShield)
+         AddLabel(parent, debug_hint);
+       Toggle(parent, Copy(u"将当前网站规则也用于其子域名", u"Also apply this site's rules to its subdomains", u"將目前網站規則也用於其子網域"), flag("subdomains"),
+-             base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "subdomains"), origin);
+-      Toggle(parent, Copy(u"暂停本站增强", u"Pause site enhancements", u"暫停本站增強"), flag("disabled"),
+-             base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "disabled"));
+-      if (!kUnifiedShield)
++             change("subdomains"), origin);
++      if (!kUnifiedShield) {
++        Toggle(parent, Copy(u"启用本站增强", u"Enable site enhancements", u"啟用本站增強"),
++               !flag("disabled"), change("disabled"));
+         AddLabel(parent, origin);
++      }
+     }
+     if (!kUnifiedShield)
+       AddLabel(parent, Copy(u"本页脚本", u"Scripts on this page", u"本頁腳本"),

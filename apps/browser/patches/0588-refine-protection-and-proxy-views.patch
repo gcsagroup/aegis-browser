@@ -1,0 +1,680 @@
+From 84d5fe715e4bdb70be95327451338b0240b16495 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 09:34:46 +0800
+Subject: [PATCH] Refine protection details, signed-out proxy settings and site
+ route visibility
+
+---
+ .../browser/resources/aegis/account_proxy.js  |  12 +-
+ chrome/browser/resources/aegis/aegis.css      | 171 +++++++++++++++++-
+ chrome/browser/resources/aegis/aegis.html     |  29 ++-
+ chrome/browser/resources/aegis/aegis.ts       |  31 +++-
+ chrome/browser/resources/aegis/proxy.css      |  68 ++++---
+ chrome/browser/resources/aegis/proxy.html     |  18 +-
+ chrome/browser/resources/aegis/proxy.js       |  90 ++++++---
+ .../ui/views/toolbar/aegis_proxy_menu.cc      |   9 +-
+ .../ui/views/toolbar/aegis_proxy_menu.h       |   2 +-
+ .../ui/views/toolbar/aegis_toolbar_button.cc  |   6 +-
+ 10 files changed, 345 insertions(+), 91 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 71199d2..95d86f7 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -14,7 +14,6 @@ export function proxyPanel(call, zh, invalidated) {
+   el("proxyLabel").textContent = t("代理设置", "Proxy settings");
+   el("proxyModeLabel").textContent = t("代理模式", "Proxy mode");
+   el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
+-  el("refreshLabel").textContent = t("刷新", "Refresh");
+   hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly");
+   let account, timer, signature;
+   let sequence = 0;
+@@ -39,8 +38,8 @@ export function proxyPanel(call, zh, invalidated) {
+     // 颜色和状态文字依据原生连接结果。只有全局模式需要提示直连例外。
+     hint.hidden = mode !== "global";
+     status.dataset.state = state.failed ? "error" : state.status;
+-    if (state.failed) return t("订阅核验失败，请刷新节点。", "Verification failed. Refresh nodes.");
+-    if (state.status === "error") return t("节点连接失败，请刷新或切换节点。", "Connection failed. Refresh or switch nodes.");
++    if (state.failed) return t("订阅核验失败，稍后会自动重试。", "Subscription verification failed. It will retry automatically.");
++    if (state.status === "error") return t("节点连接失败，可切换节点。", "Connection failed. Try another node.");
+     if (state.status === "connecting") return t("正在切换连接…", "Switching connection…");
+     if (state.loading && !nodes.length) return t("正在读取订阅…", "Loading subscription…");
+     if (!nodes.length) return t("暂无可用节点，当前直连。", "No active nodes. Using direct connection.");
+@@ -71,7 +70,8 @@ export function proxyPanel(call, zh, invalidated) {
+       if (seq !== sequence) return;
+       reset();
+       status.dataset.state = "error";
+-      status.textContent = t("无法读取代理状态，请刷新页面。", "Cannot read proxy status. Reload this page.");
++      status.textContent = t("暂时无法读取代理状态，稍后会自动重试。", "Proxy status is unavailable. Retrying shortly.");
++      timer = setTimeout(update, 5000);
+     }
+   }
+ 
+@@ -88,12 +88,12 @@ export function proxyPanel(call, zh, invalidated) {
+   document.addEventListener("visibilitychange", () => update());
+   modes.onchange = () => update({ mode: modes.value });
+   choices.onchange = () => update({ node: choices.value });
+-  return (user, refresh = false) => {
++  return (user) => {
+     const id = user?.id;
+     if (id !== account) reset();
+     account = id;
+     panel.hidden = !id;
+-    void update(refresh ? { refresh: true } : {});
++    void update();
+   };
+ }
+ 
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 990afd6..797a713 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -1,3 +1,4 @@
++/* 内置设置与独立工作区共用基础控件，各工作区的布局按页面标记限定。 */
+ :root {
+   color-scheme: light dark;
+   --bg: #f4f6f8;
+@@ -778,7 +779,7 @@ body[data-workspace] .page > section {
+   background: var(--bg);
+ }
+ 
+-body[data-workspace] #enhancement-navigation {
++body[data-workspace] #enhancement-navigation:not([hidden]) {
+   display: flex;
+   flex-wrap: wrap;
+   gap: 8px 20px;
+@@ -809,6 +810,174 @@ body[data-workspace='reading'] .page > .reading-workspace {
+   body[data-workspace='reading'] .page > .reading-workspace { padding: 0; }
+ }
+ 
++/* 防护详情按状态、计数、事件排列；状态由原生回执决定，盾牌装饰不表示站点可信。 */
++body[data-workspace='protection'] {
++  --bg: light-dark(#fff, #1b2733);
++  --fg: light-dark(#192f42, #e7eff6);
++  --muted: light-dark(#546779, #b0c0cf);
++  --line: light-dark(#dce5eb, #354552);
++  --accent: light-dark(#006984, #83d8ee);
++  --soft: light-dark(#f0f5f8, #243542);
++  --inset: clamp(18px, 3.5vw, 32px);
++  background: light-dark(#f4f7f9, #121c25);
++  font-family: system-ui, 'Microsoft YaHei UI', sans-serif;
++
++  .page {
++    max-width: 1008px;
++    gap: 18px;
++    padding-block: 12px 40px;
++  }
++  .workspace-links, #enhancement-navigation:not([hidden]) {
++    display: flex;
++    flex-wrap: wrap;
++    align-items: center;
++    gap: 0 18px;
++  }
++  .workspace-links {
++    justify-content: space-between;
++    padding-block: 2px 8px;
++    border-bottom: 1px solid var(--line);
++  }
++  #workspace-navigation a {
++    display: inline-flex;
++    align-items: center;
++    gap: 8px;
++    min-height: 44px;
++    margin: 0;
++    color: var(--muted);
++    font-weight: 550;
++    text-decoration: none;
++  }
++  #workspace-navigation a:hover { color: var(--accent); text-decoration: underline; }
++  #workspace-settings-link::before, summary::after {
++    content: '';
++    width: 7px;
++    height: 7px;
++    border: solid currentColor;
++    border-width: 0 1.5px 1.5px 0;
++    transform: rotate(135deg);
++  }
++  h1 { margin-block: 24px 2px; font-size: clamp(28px, 4vw, 36px); font-weight: 680; }
++  .page > section {
++    border-radius: 16px;
++    padding: 22px var(--inset);
++    box-shadow: 0 3px 12px rgb(22 48 65 / 4%);
++  }
++  .page > .overview { padding: 0; overflow: hidden; }
++  .health {
++    position: relative;
++    isolation: isolate;
++    overflow: hidden;
++    padding: 24px var(--inset);
++    padding-inline-end: clamp(92px, 20%, 172px);
++    background: linear-gradient(110deg, #162f43 30%, #154752);
++    color: #f4fbff;
++  }
++  .health::after {
++    content: '';
++    position: absolute;
++    z-index: -1;
++    inset-block: 0;
++    inset-inline-end: 0;
++    width: clamp(90px, 22%, 190px);
++    background:
++      url('product_logo.svg') center / auto 92% no-repeat,
++      repeating-radial-gradient(circle at center, transparent 0 24px, #80dfdf24 25px, transparent 26px 39px);
++  }
++  .health h2 { color: #c7e0e8; font-size: 13px; letter-spacing: .04em; }
++  .health-state { margin-top: 4px; font-size: clamp(20px, 3vw, 27px); line-height: 1.4; }
++  .health-dot {
++    width: 9px;
++    height: 9px;
++    align-self: flex-start;
++    margin-block-start: 6px;
++    color: #b4c3cd;
++    background: currentColor;
++    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 16%, transparent);
++  }
++  .health-dot[data-state='ok'] { color: #67e1ba; }
++  .health-dot[data-state='warning'] { color: #ffd183; }
++  .metrics {
++    grid-template-columns: repeat(3, minmax(0, 1fr));
++    margin: 0;
++    padding: 22px var(--inset) 18px;
++    gap: 0;
++  }
++  .metric { padding: 0; gap: 4px; border-radius: 0; background: transparent; }
++  .metric + .metric { padding-inline-start: var(--inset); border-inline-start: 1px solid var(--line); }
++  .metric-value {
++    color: var(--fg);
++    font: 650 clamp(24px, 3.5vw, 32px)/1.15 system-ui, sans-serif;
++    font-variant-numeric: tabular-nums;
++  }
++  .metric-label, .scope-note { color: var(--muted); font-size: 13px; }
++  .scope-note { margin: 0; padding: 11px var(--inset); border-top: 1px solid var(--line); }
++
++  .activity h2 { margin: 0; font-size: 20px; }
++  .activity > .meta, .diagnostics .meta { margin: 6px 0 16px; line-height: 1.65; }
++  .log { border: 0; }
++  .log li {
++    display: grid;
++    grid-template-columns: 5.5rem minmax(0, 1.15fr) minmax(0, 1fr) minmax(3rem, auto);
++    align-items: baseline;
++    gap: 4px 12px;
++    padding: 13px 0;
++    border: 0;
++    border-top: 1px solid var(--line);
++  }
++  .log li:last-child { padding-bottom: 2px; }
++  .kind, .event-repeat {
++    justify-self: start;
++    margin: 0;
++    padding: 3px 10px;
++    border-radius: 6px;
++    font-size: 12px;
++    font-weight: 600;
++    color: var(--muted);
++    background: var(--soft);
++  }
++  .kind[data-kind='block'], .kind[data-kind='phish'] {
++    background: light-dark(#e8f2fa, #213f53);
++    color: light-dark(#175b83, #acd9f8);
++  }
++  .kind[data-kind='cookie'], .kind[data-kind='bounce'] {
++    background: light-dark(#f2edf9, #392e48);
++    color: light-dark(#6b438d, #d8b9f0);
++  }
++  .event-target { font-weight: 600; }
++  .event-reason { color: var(--muted); font-size: 13px; }
++  .event-repeat { grid-column: 4; justify-self: end; font-variant-numeric: tabular-nums; }
++  #activity-empty { margin-bottom: 0; padding: 16px; border-radius: 8px; background: var(--soft); }
++
++  .page > .diagnostics { padding-block: 6px; }
++  summary { display: flex; align-items: center; gap: 12px; min-height: 52px; font-weight: 650; font-size: 16px; }
++  summary::before { content: '</>' / ''; color: var(--accent); font: 600 15px/1 monospace; }
++  summary::after { margin-inline-start: auto; transform: rotate(45deg); }
++  details[open] > summary::after { transform: rotate(225deg); }
++  summary:hover { color: var(--accent); }
++  .probe { border: 0; gap: 12px; }
++  #fp-probe { border-color: transparent; border-radius: 8px; background: var(--soft); color: var(--accent); font-weight: 600; }
++  #fp-probe:hover { border-color: currentColor; }
++  #fp-result { margin: 0; }
++  #fp-result:empty { display: none; }
++
++  @media (max-width: 600px) {
++    .page { gap: 12px; }
++    h1 { margin-top: 16px; }
++    .metric + .metric { padding-inline-start: 10px; }
++    .metric { padding-inline-end: 5px; }
++    .log li { grid-template-columns: 4.6rem minmax(0, 1fr) auto; gap: 2px 8px; }
++    .event-reason { grid-column: 2; }
++    .event-repeat { grid-area: 1 / 3; }
++  }
++  @media (forced-colors: active) {
++    .health { border-bottom: 1px solid CanvasText; }
++    .health::after { display: none; }
++    .health-dot { border: 1px solid CanvasText; }
++    .kind, #fp-probe { border: 1px solid ButtonText; }
++  }
++}
++
+ /* 与桌面保持同一分组，手机使用整行触控目标和独立子页。 */
+ .mobile-settings { gap: 20px; }
+ 
+diff --git a/chrome/browser/resources/aegis/aegis.html b/chrome/browser/resources/aegis/aegis.html
+index 69b1b63..35b7ba0 100644
+--- a/chrome/browser/resources/aegis/aegis.html
++++ b/chrome/browser/resources/aegis/aegis.html
+@@ -8,8 +8,17 @@
+   </head>
+   <body>
+     <main class="page">
+-      <nav id="enhancement-navigation" hidden><a id="enhancement-link" href="enhancements.html">网站增强与用户脚本</a><a id="markdown-link" href="markdown.html">Markdown 阅读</a></nav>
+-      <nav id="workspace-navigation" hidden><a href="chrome://settings/aegis" id="workspace-settings-link">Aegis 功能设置</a><h1 id="workspace-title"></h1></nav>
++      <!-- 独立工作区共用导航，增强与阅读入口由平台状态控制。 -->
++      <header id="workspace-navigation" hidden>
++        <nav class="workspace-links">
++          <a href="chrome://settings/aegis" id="workspace-settings-link">Aegis 功能设置</a>
++          <span id="enhancement-navigation" hidden>
++            <a id="enhancement-link" href="enhancements.html">网站增强与用户脚本</a>
++            <a id="markdown-link" href="markdown.html">Markdown 阅读</a>
++          </span>
++        </nav>
++        <h1 id="workspace-title"></h1>
++      </header>
+       <section class="reading-workspace" hidden><iframe id="reading-workspace-frame" title="阅读工作区"></iframe></section>
+       <pre class="result" id="settings-result" role="status" hidden></pre>
+       <header class="page-header">
+@@ -116,15 +125,17 @@
+         </label>
+ 
+       </section>
+-      <section class="diagnostics">        <details>
++      <section class="diagnostics">
++        <details>
+           <summary>$i18n{technicalDetails}</summary>
+           <p class="meta">$i18n{fingerprintDetails}</p>
+-        <div class="probe">
+-          <button id="fp-probe" type="button">$i18n{fingerprintProbe}</button>
+-          <canvas id="fp-canvas" width="220" height="48" hidden></canvas>
+-          <p class="meta" id="fp-result"></p>
+-        </div>
+-        </details></section>
++          <div class="probe">
++            <button id="fp-probe" type="button">$i18n{fingerprintProbe}</button>
++            <canvas id="fp-canvas" width="220" height="48" hidden></canvas>
++            <p class="meta" id="fp-result" role="status"></p>
++          </div>
++        </details>
++      </section>
+       <section class="filters" aria-label="$i18n{filterListTitle}">
+         <h2>$i18n{filterListTitle}</h2>
+         <p class="meta" id="filter-meta">$i18n{filterListMeta}</p>
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index 034955c..d7d3027 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1,4 +1,5 @@
+ // Copyright 2026 GCSA
++// 内置设置与工作区共用浏览器提供的状态，页面负责展示和用户操作。
+ 
+ import '/strings.m.js';
+ import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
+@@ -1063,6 +1064,7 @@ function fillBrowserAgent(status: AegisStatus) {
+   }
+ }
+ 
++// 按浏览器提供的顺序展示聚合记录。站点与规则描述可能来自网页，只写入文本节点。
+ function fillActivityLog(events: PrivacyEvent[]) {
+   const list = getRequiredElement('activity-log');
+   const empty = getRequiredElement('activity-empty');
+@@ -1078,15 +1080,26 @@ function fillActivityLog(events: PrivacyEvent[]) {
+     const kind = document.createElement('span');
+     kind.className = 'kind';
+     kind.textContent = kindLabel(event.kind, zh);
+-    li.appendChild(kind);
+-    const target =
+-        event.domain || event.site || (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '當前頁面' : '当前页面') : 'this page');
+-    const reason = event.reason ? ` · ${event.reason}` : '';
+-    const details =
+-        event.details?.length ? ` · ${event.details.join(', ')}` : '';
+-    const count = event.count > 1 ? ` ×${event.count}` : '';
+-    li.appendChild(
+-        document.createTextNode(`${target}${reason}${details}${count}`));
++    kind.dataset['kind'] = event.kind;
++    const target = document.createElement('bdi');
++    target.className = 'event-target';
++    target.textContent = event.domain || event.site ||
++        settingsText('当前页面', 'this page', '當前頁面');
++    li.append(kind, ' ', target);
++
++    const description = [event.reason, event.details?.join(', ')].filter(Boolean).join(' · ');
++    if (description) {
++      const reason = document.createElement('span');
++      reason.className = 'event-reason';
++      reason.textContent = description;
++      li.append(' ', reason);
++    }
++    if (event.count > 1) {
++      const repeat = document.createElement('span');
++      repeat.className = 'event-repeat';
++      repeat.textContent = `×${event.count}`;
++      li.append(' ', repeat);
++    }
+     list.appendChild(li);
+   }
+ }
+diff --git a/chrome/browser/resources/aegis/proxy.css b/chrome/browser/resources/aegis/proxy.css
+index c29b0d2..65c1dcd 100644
+--- a/chrome/browser/resources/aegis/proxy.css
++++ b/chrome/browser/resources/aegis/proxy.css
+@@ -28,8 +28,7 @@ header, .account-row, .connection {
+ header { margin-bottom: 18px; }
+ h1 { font-size: 22px; font-weight: 650; }
+ h2 { font-size: 16px; font-weight: 600; }
+-#login { margin-inline-start: auto; color: var(--accent); }
+-#proxyRefresh, select {
++select {
+   font: inherit;
+   color: inherit;
+   border: 1px solid var(--edge);
+@@ -37,24 +36,7 @@ h2 { font-size: 16px; font-weight: 600; }
+   background: var(--paper);
+   cursor: pointer;
+ }
+-#proxyRefresh {
+-  margin-inline-start: auto;
+-  display: inline-flex;
+-  align-items: center;
+-  gap: 7px;
+-  padding: 7px 13px;
+-}
+-#proxyRefresh svg {
+-  width: 16px;
+-  height: 16px;
+-  fill: none;
+-  stroke: currentColor;
+-  stroke-width: 2;
+-  stroke-linecap: round;
+-  stroke-linejoin: round;
+-}
+-#proxyRefresh:enabled:hover { color: var(--accent); border-color: currentColor; }
+-#proxyRefresh:disabled, select:disabled { color: var(--muted); cursor: default; }
++select:disabled { color: var(--muted); cursor: default; }
+ :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+ .card {
+   background: var(--paper);
+@@ -63,6 +45,47 @@ h2 { font-size: 16px; font-weight: 600; }
+   box-shadow: 0 10px 32px #17273e0a, 0 2px 5px #17273e06;
+ }
+ section { padding: 24px clamp(18px, 5vw, 28px); }
++/* 未登录页以连接方式为标题，按钮沿用账号登录入口，键盘焦点与链接语义保留。 */
++#signedOut:not([hidden]) { display: flex; align-items: flex-start; gap: 16px; padding-block: 32px; }
++#directTitle { font-size: 22px; line-height: 1.4; }
++#directHint { margin: 6px 0 20px; color: var(--muted); line-height: 1.7; }
++.direct-icon {
++  flex: none;
++  display: grid;
++  place-items: center;
++  width: 44px;
++  height: 44px;
++  border: 1px solid var(--line);
++  border-radius: 13px;
++  color: var(--accent);
++  background: var(--selected);
++}
++.direct-icon span { position: relative; width: 22px; border-top: 2px solid; transform: rotate(-32deg); }
++.direct-icon span::before, .direct-icon span::after {
++  content: '';
++  position: absolute;
++  top: -4px;
++  width: 4px;
++  height: 4px;
++  border: 1.5px solid;
++  border-radius: 50%;
++  background: var(--paper);
++}
++.direct-icon span::after { right: 0; }
++#login {
++  display: inline-flex;
++  justify-content: center;
++  align-items: center;
++  min-height: 44px;
++  padding: 0 20px;
++  border: 1px solid transparent;
++  border-radius: 9px;
++  background: var(--accent);
++  color: light-dark(white, #10263c);
++  font-weight: 600;
++  text-decoration: none;
++}
++#login:hover { background: light-dark(#104eb2, #b4d4ff); }
+ #planStatus {
+   padding: 3px 10px;
+   border-radius: 99px;
+@@ -164,8 +187,5 @@ select:disabled { background: var(--soft); }
+ @media (max-width: 470px) {
+   .controls { grid-template-columns: minmax(0, 1fr); }
+   section { padding-block: 20px; }
+-}
+-@media (prefers-reduced-motion: no-preference) {
+-  #proxyRefresh:disabled svg { animation: turn 900ms linear infinite; }
+-  @keyframes turn { to { transform: rotate(1turn); } }
++  #signedOut:not([hidden]) { flex-direction: column; gap: 12px; padding-block: 24px; }
+ }
+diff --git a/chrome/browser/resources/aegis/proxy.html b/chrome/browser/resources/aegis/proxy.html
+index 1949406..4c76722 100644
+--- a/chrome/browser/resources/aegis/proxy.html
++++ b/chrome/browser/resources/aegis/proxy.html
+@@ -13,19 +13,21 @@
+     <header>
+       <img src="account_icon.png" width="36" height="36" alt="">
+       <h1 id="proxyLabel"></h1>
+-      <button id="proxyRefresh" type="button">
+-        <svg aria-hidden="true" viewBox="0 0 24 24">
+-          <path d="M20 10a8 8 0 1 0-1.8 7.2M20 4v6h-6"/>
+-        </svg>
+-        <span id="refreshLabel"></span>
+-      </button>
+     </header>
+     <div class="card">
+-      <section class="summary">
++      <!-- 仅在原生会话明确返回未登录时展示直连说明。 -->
++      <section id="signedOut" aria-labelledby="directTitle" hidden>
++        <span class="direct-icon" aria-hidden="true"><span></span></span>
++        <div>
++          <h2 id="directTitle"></h2>
++          <p id="directHint"></p>
++          <a href="account.html#signin" id="login" target="_blank" rel="noopener"></a>
++        </div>
++      </section>
++      <section class="summary" id="summary">
+         <div class="account-row">
+           <h2 id="identity"></h2>
+           <span id="planStatus" role="status"></span>
+-          <a href="account.html#signin" id="login" target="_blank" rel="noopener" hidden></a>
+         </div>
+         <p id="plan" role="status"></p>
+       </section>
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index 3d6295b..03e7f64 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -8,18 +8,21 @@ const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action,
+ const identity = el("identity");
+ const plan = el("plan");
+ const planStatus = el("planStatus");
+-const refreshButton = el("proxyRefresh");
+-const login = el("login");
+-const show = proxyPanel(call, zh, () => {
+-  clear();
+-  plan.textContent = zh ? "登录状态已改变，请刷新。" : "Session changed. Refresh to continue.";
+-});
++const signedOut = el("signedOut");
++const summary = el("summary");
++const checking = zh ? "正在确认登录状态…" : "Checking sign-in status…";
++const show = proxyPanel(call, zh, () => recheckSession(2000));
+ document.documentElement.lang = zh ? "zh-CN" : "en";
+ document.title = el("proxyLabel").textContent;
+-login.textContent = zh ? "登录账号" : "Sign in";
++el("directTitle").textContent = zh ? "当前使用直连" : "Connected directly";
++el("directHint").textContent = zh ? "尚未登录。登录后可查看订阅节点，选择代理模式。" :
++    "You’re signed out. Sign in to see your subscription nodes and choose a proxy mode.";
++el("login").textContent = zh ? "登录 Aegis Link" : "Sign in to Aegis Link";
+ 
+ let account;
+ let pending = false;
++let queued = false;
++let revision = 0;
+ let timer;
+ 
+ function clear() {
+@@ -27,46 +30,75 @@ function clear() {
+   identity.textContent = "";
+   planStatus.textContent = "";
+   plan.textContent = "";
++  signedOut.hidden = true;
++  summary.hidden = false;
+   show(null);
+ }
+ 
+-// 绑定套餐读取开始时的会话。切回页面重新核验，不依赖同步任务是否开启。
+-async function refresh(force) {
+-  if (pending || document.hidden) return;
++function schedule(delay) {
+   clearTimeout(timer);
++  if (!document.hidden) timer = setTimeout(refresh, delay);
++}
++
++// 标签失焦隐藏或节点服务报告换号时，先撤下旧资料，使晚到的回执失效。
++function recheckSession(delay) {
++  revision++;
++  clear();
++  plan.textContent = checking;
++  schedule(delay);
++}
++
++// 原生会话和套餐读取共用一个请求槽；切回标签时合并待执行的核验。
++async function refresh() {
++  if (document.hidden) return;
++  if (pending) {
++    queued = true;
++    return;
++  }
+   pending = true;
+-  refreshButton.disabled = true;
++  const request = revision;
++  let delay = 60000;
++  let verified = false;
+   try {
+     const user = await call("session");
++    if (request !== revision) return;
+     if (user.id !== account) clear();
++    verified = true;
+     account = user.id;
+     identity.textContent = user.email;
+-    login.hidden = true;
+-    show(user, force);
+-    const summary = await call("subscription", { account });
+-    if (user.id === account) {
+-      const { active, status, details } = planDetails(summary, zh);
+-      planStatus.dataset.active = String(active);
+-      planStatus.textContent = status;
+-      plan.textContent = details;
+-    }
++    show(user);
++    const subscription = await call("subscription", { account });
++    if (request !== revision) return;
++    const { active, status, details } = planDetails(subscription, zh);
++    planStatus.dataset.active = String(active);
++    planStatus.textContent = status;
++    plan.textContent = details;
+   } catch (error) {
++    if (request !== revision) return;
+     if (error === "signin") {
+       clear();
+-      identity.textContent = zh ? "未登录 · 直连" : "Signed out · Direct";
+-      login.hidden = false;
++      summary.hidden = true;
++      signedOut.hidden = false;
+     } else {
+-      // 本次未能确认套餐时收起旧标记，避免把过期的核验结果显示为有效。
++      // 服务不可达与已退出是两种状态。仅已核验的账号可以继续看到节点控件。
++      if (!verified) clear();
+       planStatus.textContent = "";
+-      plan.textContent = zh ? "暂时无法读取套餐，请刷新。" : "Cannot read subscription. Try refreshing.";
++      plan.textContent = verified
++        ? (zh ? "暂时无法读取套餐，稍后会自动重试。" : "Subscription unavailable. Retrying shortly.")
++        : (zh ? "暂时无法确认登录状态，稍后会自动重试。" : "Cannot verify sign-in. Retrying shortly.");
++      delay = 10000;
+     }
+   } finally {
+     pending = false;
+-    refreshButton.disabled = false;
+-    timer = setTimeout(() => refresh(false), 60000);
++    if (queued) {
++      queued = false;
++      schedule(0);
++    } else if (request === revision) {
++      schedule(delay);
++    }
+   }
+ }
+ 
+-refreshButton.onclick = () => refresh(true);
+-document.addEventListener("visibilitychange", () => refresh(false));
+-void refresh(false);
++document.addEventListener("visibilitychange", () => recheckSession(0));
++plan.textContent = checking;
++void refresh();
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 5ae945d..fcef02d 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -405,9 +405,12 @@ std::u16string AppendProxyMenu(
+     return {};
+   }
+   if (available && state.FindBool("failed").value_or(false))
+-    Caption(panel, copy(u"订阅核验失败，请刷新",
+-                        u"Subscription check failed. Refresh nodes.",
+-                        u"訂閱核驗失敗，請重新整理"));
++    Caption(panel, copy(u"暂时无法核验订阅",
++                        u"Subscription verification is unavailable.",
++                        u"暫時無法核驗訂閱"));
++  // 固定模式已在上方说明。仅自动分流需要逐站展示规则结果。
++  if (mode != "auto")
++    return {};
+   if (!state.FindBool("matched").value_or(false))
+     return direct;
+   if (status != "ready" || !selected_node)
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+index cc58ad7..914f11f 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+@@ -17,7 +17,7 @@ bool UpdateLatencyOnly(views::View* panel,
+                        const base::DictValue& previous,
+                        const base::DictValue& current);
+ // 选择和测速回调均携带生成菜单时的账号，实际授权由订阅服务重新检查。
+-// 仅用于普通窗口。返回当前域名的本地分流结果，未就绪时不推断出口。
++// 仅用于普通窗口。返回自动模式下可确定的本站分流标签；空串表示省略域名行。
+ std::u16string AppendProxyMenu(
+     views::View* panel,
+     const base::DictValue& state,
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index ce1591f..6d6fd6c 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -1060,11 +1060,15 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   void SiteCard(const std::u16string& route) {
+     if (!panel_)
+       panel_ = body_->AddChildView(CreatePanel());
+-    if (HasBrowserProxy(browser_))
++    if (HasBrowserProxy(browser_)) {
+       panel_->SetBorder(views::CreatePaddedBorder(
+           views::CreateSolidSidedBorder(gfx::Insets::TLBR(1, 0, 0, 0),
+                                         ui::kColorSeparator),
+           gfx::Insets::TLBR(10, 0, 0, 0)));
++      // 隐去重复或尚未确定的分流行，下面的本站防护和脚本仍属于当前标签页。
++      if (route.empty())
++        return;
++    }
+     auto* row = panel_->AddChildView(std::make_unique<views::View>());
+     auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+         views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 12));

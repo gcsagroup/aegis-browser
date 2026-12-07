@@ -50,10 +50,9 @@ class MarkedShield : public gfx::CanvasImageSource {
                       .detach();
     canvas->DrawPath(shield, fill);
     const SkColor foreground = color_utils::GetColorWithMaxContrast(color_);
-    // 暂停符号用两条等宽竖线，避免字体衬线在小尺寸下连成方框。
-    if (mark_ == u"Ⅱ") {
-      canvas->FillRect(gfx::Rect(7, 5, 2, 9), foreground);
-      canvas->FillRect(gfx::Rect(11, 5, 2, 9), foreground);
+    // 停止状态使用实心方块，小尺寸和系统强制配色下也能辨认。
+    if (mark_ == u"■") {
+      canvas->FillRect(gfx::Rect(7, 6, 6, 6), foreground);
       return;
     }
     gfx::FontList normal;
@@ -91,7 +90,7 @@ SkColor ShieldColor(ShieldStatus state,
                    : gfx::kGoogleBlue700;
       }
       return colors.GetColor(ui::kColorAlertLowSeverity);
-    case ShieldStatus::kPaused:
+    case ShieldStatus::kStopped:
     case ShieldStatus::kLimited:
     case ShieldStatus::kMiner:
       return colors.GetColor(ui::kColorAlertMediumSeverityIcon);
@@ -120,7 +119,7 @@ ShieldStatus GetShieldStatus(AegisService* service,
   if (summary.miner_alerts > 0)
     return ShieldStatus::kMiner;
   if (summary.paused)
-    return ShieldStatus::kPaused;
+    return ShieldStatus::kStopped;
   if (!service->IsTrackerBlockingEnabled() ||
       !service->IsPhishInterstitialEnabled())
     return ShieldStatus::kLimited;
@@ -133,8 +132,8 @@ ui::ImageModel ShieldImage(ShieldStatus status,
                            const ui::ColorProvider& colors) {
   const SkColor color = ShieldColor(status, count, colors);
   std::u16string mark;
-  if (status == ShieldStatus::kPaused)
-    mark = u"Ⅱ";
+  if (status == ShieldStatus::kStopped)
+    mark = u"■";
   else if (status == ShieldStatus::kWarning || status == ShieldStatus::kMiner)
     mark = u"!";
   else if (count > 0)

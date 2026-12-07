@@ -405,9 +405,12 @@ std::u16string AppendProxyMenu(
     return {};
   }
   if (available && state.FindBool("failed").value_or(false))
-    Caption(panel, copy(u"订阅核验失败，请刷新",
-                        u"Subscription check failed. Refresh nodes.",
-                        u"訂閱核驗失敗，請重新整理"));
+    Caption(panel, copy(u"暂时无法核验订阅",
+                        u"Subscription verification is unavailable.",
+                        u"暫時無法核驗訂閱"));
+  // 固定模式已在上方说明。仅自动分流需要逐站展示规则结果。
+  if (mode != "auto")
+    return {};
   if (!state.FindBool("matched").value_or(false))
     return direct;
   if (status != "ready" || !selected_node)

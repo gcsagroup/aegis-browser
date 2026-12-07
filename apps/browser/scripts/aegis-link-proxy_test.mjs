@@ -5,7 +5,7 @@ import { planDetails, proxyPanel } from "../overlay/chrome/browser/resources/aeg
 
 test("节点与模式独立写入，失去订阅和换号会移除旧节点", async (t) => {
   const fields = Object.fromEntries(
-    ["proxies", "proxyMode", "proxyNodes", "proxyState", "proxyLabel", "proxyModeLabel", "proxyNodeLabel", "refreshLabel", "proxyHint"].map(
+    ["proxies", "proxyMode", "proxyNodes", "proxyState", "proxyLabel", "proxyModeLabel", "proxyNodeLabel", "proxyHint"].map(
       (id) => [id, { dataset: {} }],
     ),
   );
@@ -58,7 +58,7 @@ test("节点与模式独立写入，失去订阅和换号会移除旧节点", as
   await answer(empty);
   assert.equal(select.disabled, true);
   assert.equal(modes.value, "direct");
-  panel({ id: "first" }, true);
+  panel({ id: "first" });
   await answer(granted);
   assert.deepEqual(modes.options.map((item) => item.value), ["direct", "auto", "global"]);
   assert.deepEqual(select.options.map((item) => item.value), ["@node:a", "@node:b"]);
@@ -86,24 +86,24 @@ test("节点与模式独立写入，失去订阅和换号会移除旧节点", as
   assert.equal(fields.proxyHint.hidden, false);
 
   // 暂时失去核验时不可冒称直连，但用户仍可主动选择直连。
-  panel({ id: "first" }, true);
+  panel({ id: "first" });
   await answer({ ...empty, mode: "global", failed: true, status: "error" });
   assert.match(fields.proxyState.textContent, /核验失败/);
   assert.equal(fields.proxyState.dataset.state, "error");
   assert.equal(modes.value, "global");
   assert.equal(modes.disabled, false);
   assert.equal(select.disabled, true);
-  panel({ id: "first" }, true);
+  panel({ id: "first" });
   await answer(empty);
   assert.equal(modes.value, "direct");
   assert.equal(select.value, "");
 
-  panel({ id: "first" }, true);
+  panel({ id: "first" });
   panel({ id: "second" });
   await answer(granted);
   assert.equal(select.options.length, 0);
   await answer(empty);
-  panel({ id: "second" }, true);
+  panel({ id: "second" });
   await answer({ ...empty, account: "another" });
   assert.equal(fields.proxies.hidden, true);
 });

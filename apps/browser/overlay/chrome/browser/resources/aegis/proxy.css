@@ -28,8 +28,7 @@ header, .account-row, .connection {
 header { margin-bottom: 18px; }
 h1 { font-size: 22px; font-weight: 650; }
 h2 { font-size: 16px; font-weight: 600; }
-#login { margin-inline-start: auto; color: var(--accent); }
-#proxyRefresh, select {
+select {
   font: inherit;
   color: inherit;
   border: 1px solid var(--edge);
@@ -37,24 +36,7 @@ h2 { font-size: 16px; font-weight: 600; }
   background: var(--paper);
   cursor: pointer;
 }
-#proxyRefresh {
-  margin-inline-start: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 13px;
-}
-#proxyRefresh svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-#proxyRefresh:enabled:hover { color: var(--accent); border-color: currentColor; }
-#proxyRefresh:disabled, select:disabled { color: var(--muted); cursor: default; }
+select:disabled { color: var(--muted); cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .card {
   background: var(--paper);
@@ -63,6 +45,47 @@ h2 { font-size: 16px; font-weight: 600; }
   box-shadow: 0 10px 32px #17273e0a, 0 2px 5px #17273e06;
 }
 section { padding: 24px clamp(18px, 5vw, 28px); }
+/* 未登录页以连接方式为标题，按钮沿用账号登录入口，键盘焦点与链接语义保留。 */
+#signedOut:not([hidden]) { display: flex; align-items: flex-start; gap: 16px; padding-block: 32px; }
+#directTitle { font-size: 22px; line-height: 1.4; }
+#directHint { margin: 6px 0 20px; color: var(--muted); line-height: 1.7; }
+.direct-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  color: var(--accent);
+  background: var(--selected);
+}
+.direct-icon span { position: relative; width: 22px; border-top: 2px solid; transform: rotate(-32deg); }
+.direct-icon span::before, .direct-icon span::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  width: 4px;
+  height: 4px;
+  border: 1.5px solid;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.direct-icon span::after { right: 0; }
+#login {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: var(--accent);
+  color: light-dark(white, #10263c);
+  font-weight: 600;
+  text-decoration: none;
+}
+#login:hover { background: light-dark(#104eb2, #b4d4ff); }
 #planStatus {
   padding: 3px 10px;
   border-radius: 99px;
@@ -164,8 +187,5 @@ select:disabled { background: var(--soft); }
 @media (max-width: 470px) {
   .controls { grid-template-columns: minmax(0, 1fr); }
   section { padding-block: 20px; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  #proxyRefresh:disabled svg { animation: turn 900ms linear infinite; }
-  @keyframes turn { to { transform: rotate(1turn); } }
+  #signedOut:not([hidden]) { flex-direction: column; gap: 12px; padding-block: 24px; }
 }

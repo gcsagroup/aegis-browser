@@ -1,0 +1,265 @@
+From 4e0469b6addec2ac733664f3ae47bd05e31c449f Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 11:10:02 +0800
+Subject: [PATCH] Show site rule controls only while enhancements are enabled
+
+---
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 140 +++++++++---------
+ 1 file changed, 69 insertions(+), 71 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 9e13301..5334ce1 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -10,6 +10,7 @@
+ #include <string>
+ #include <utility>
+ 
++#include "base/auto_reset.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/i18n/time_formatting.h"
+@@ -48,6 +49,7 @@
+ #include "components/vector_icons/vector_icons.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_entry.h"
++#include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/page_navigator.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/referrer.h"
+@@ -337,7 +339,7 @@ BEGIN_METADATA(ProtectionStatsButton)
+ END_METADATA
+ 
+ // Windows x64 共享入口但隔离操作：代理回调绑定账号，网站操作绑定文档。
+-// 面板始终绑定打开时的文档；切换标签或导航后关闭，避免操作落到别的网页。
++// 面板绑定当前文档，仅在增强总开关发起的同页重载上延续。
+ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   METADATA_HEADER(AegisPageBubble, LocationBarBubbleDelegateView)
+  public:
+@@ -508,20 +510,22 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+ #endif
+     RefreshSoon();
+   }
+-  void Mutate(base::DictValue request) {
++  void Mutate(base::DictValue request, bool keep_open = false) {
+     if (!Valid()) return;
+     aegis::EnhancementStore::Get(browser_->GetProfile())->Mutate(
+-        request, base::BindOnce([](base::WeakPtr<AegisPageBubble> self, std::string error) {
++        request, base::BindOnce([](base::WeakPtr<AegisPageBubble> self,
++                                   bool keep_open, std::string error) {
+           if (!self || !self->Valid()) return;
+           if (kUnifiedShield && error.empty()) {
+-            self->ApplySiteChange();
++            self->notice_.clear();
++            self->ApplySiteChange(keep_open);
+             return;
+           }
+           self->notice_ = error.empty()
+               ? Copy(u"已保存，重新加载后生效。", u"Saved. Reload to apply.", u"已儲存，重新載入後生效。")
+               : base::UTF8ToUTF16(error);
+           self->RefreshSoon();
+-        }, weak_.GetWeakPtr()));
++        }, weak_.GetWeakPtr(), keep_open));
+   }
+   void SetSiteRuleFlag(std::string key, bool value) {
+     if (!Valid()) return;
+@@ -540,7 +544,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     // 对精确来源校验写入基线，避免并发保存时覆盖其他选项。
+     Mutate(base::DictValue().Set("op", "site-save")
+                .Set("expected", exact ? base::Value(saved->Clone()) : base::Value())
+-               .Set("rule", std::move(rule)));
++               .Set("rule", std::move(rule)), /*keep_open=*/key == "disabled");
+   }
+   void SiteScript(std::string id) {
+     if (!Valid()) return;
+@@ -594,17 +598,40 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   }
+   // 保存回执只能重载发起修改的当前文档，不打断新导航或自动重发 POST。
+   // 使用单个标签的控制器，避免浏览器的多选标签刷新命令波及其他页面。
+-  void ApplySiteChange() {
++  void ApplySiteChange(bool keep_open = false) {
+     if (!Valid())
+       return;
++    if (keep_open)
++      Build();
+     auto& controller = source_->GetController();
+     auto* entry = controller.GetLastCommittedEntry();
+     if (entry && !entry->GetHasPostData() && !controller.GetPendingEntry() &&
+-        !source_->HasUncommittedNavigationInPrimaryMainFrame())
++        !source_->HasUncommittedNavigationInPrimaryMainFrame()) {
++      base::AutoReset<bool> starting(&starting_tools_reload_, keep_open);
+       controller.Reload(content::ReloadType::NORMAL, true);
+-    if (GetWidget())
++    }
++    if (!keep_open && GetWidget())
+       GetWidget()->Close();
+   }
++
++  // 只接续当前开关同步触发的主文档重载。独立导航仍受 Valid 的文档校验约束。
++  void DidStartNavigation(content::NavigationHandle* navigation) override {
++    if (starting_tools_reload_ && navigation->IsInPrimaryMainFrame() &&
++        !navigation->IsRendererInitiated() && navigation->GetURL() == address_ &&
++        navigation->GetReloadType() == content::ReloadType::NORMAL) {
++      document_ = base::NumberToString(navigation->GetNavigationId());
++    }
++  }
++
++  void DidFinishNavigation(content::NavigationHandle* navigation) override {
++    LocationBarBubbleDelegateView::DidFinishNavigation(navigation);
++    if (navigation->IsInPrimaryMainFrame() && !navigation->IsSameDocument() &&
++        base::NumberToString(navigation->GetNavigationId()) == document_ &&
++        (!navigation->HasCommitted() || navigation->IsErrorPage() || !Valid()) &&
++        GetWidget()) {
++      GetWidget()->Close();
++    }
++  }
+   // 按按钮上显示的动作写入目标状态，重复点击不会反转其他标签刚保存的选择。
+   void SetSiteProtectionEnabled(bool enabled) {
+     if (!Valid()) return;
+@@ -1151,24 +1178,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+   }
+ 
+-  // 增强区只有一个展开状态。原地更新可见性，键盘焦点留在标题按钮上。
+-  void ShowTools(views::MdTextButton* button, views::View* content, bool open) {
+-    tools_expanded_ = open;
+-    content->SetVisible(open);
+-    button->SetImageModel(
+-        views::Button::STATE_NORMAL,
+-        ui::ImageModel::FromVectorIcon(
+-            open ? vector_icons::kKeyboardArrowDownIcon
+-                 : vector_icons::kKeyboardArrowRightFlippableIcon,
+-            ui::kColorIconSecondary, 16));
+-    if (open)
+-      button->GetViewAccessibility().SetIsExpanded();
+-    else
+-      button->GetViewAccessibility().SetIsCollapsed();
+-  }
+-
+   void Build() {
+     if (!Valid()) return;
++    // 保存回执和重载都可能重绘菜单，键盘焦点跟随原本聚焦的总开关。
++    const bool refocus_tools = tools_toggle_.view() && tools_toggle_.view()->HasFocus();
+     auto* store = aegis::EnhancementStore::Get(browser_->GetProfile());
+     snapshot_ = Helper() ? Helper()->Snapshot() : base::DictValue();
+     revision_ = store->state().FindInt("revision").value_or(0);
+@@ -1235,12 +1248,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     AppendDevAllowBlockSection(panel_);
+ #endif
+     AppendProtection();
+-    if (kUnifiedShield) {
+-      AppendToolsSection(store);
+-    } else {
+-      AppendTools(panel_, store);
+-    }
++    AppendTools(panel_, store);
+     AppendNotice();
++    if (refocus_tools && tools_toggle_.view())
++      tools_toggle_.view()->RequestFocus();
+     InvalidateLayout();
+     if (GetWidget())
+       SizeToContents();
+@@ -1393,59 +1404,29 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                                   weak_.GetWeakPtr(), std::string()));
+   }
+ 
+-  // 点击标题只收展选项；右侧开关单独保存本站增强状态。
+-  void AppendToolsSection(aegis::EnhancementStore* store) {
+-    auto* heading = panel_->AddChildView(std::make_unique<views::View>());
++  // 标题是静态文本；总开关同时控制本站规则的启用和四项设置的可见性。
++  void AppendToolsHeader(views::View* parent, bool ready, bool enabled) {
++    auto* heading = parent->AddChildView(std::make_unique<views::View>());
+     heading->SetBackground(
+         views::CreateRoundedRectBackground(ui::kColorSysSurface2, 8));
+     auto* layout = heading->SetLayoutManager(std::make_unique<views::BoxLayout>(
+         views::BoxLayout::Orientation::kHorizontal,
+-        gfx::Insets::TLBR(0, 0, 0, 12), 8));
+-    auto* button = heading->AddChildView(std::make_unique<views::MdTextButton>(
+-        views::Button::PressedCallback(),
+-        Copy(u"网站增强", u"Site enhancements", u"網站增強")));
+-    button->SetStyle(ui::ButtonStyle::kText);
+-    button->SetBgColorIdOverride(ui::kColorSysSurface2);
+-    button->SetEnabledTextColors(ui::kColorLabelForeground);
+-    button->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+-    button->SetCornerRadius(8);
+-    button->SetCustomPadding(gfx::Insets::VH(6, 8));
+-    button->SetImageLabelSpacing(8);
+-    button->SetLabelStyle(views::style::STYLE_BODY_2_BOLD);
+-    layout->SetFlexForView(button, 1);
+-    const bool ready = store->ready() && store->error().empty();
+-    const auto* rule = ready ? store->Rule(address_) : nullptr;
+-    const bool enabled = !rule || !rule->FindBool("disabled").value_or(false);
++        gfx::Insets::VH(6, 12), 8));
++    auto* title = AddLabel(heading, Copy(u"网站增强", u"Site enhancements", u"網站增強"));
++    title->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
++    layout->SetFlexForView(title, 1);
+     // 读取旧规则的 disabled 位；关闭只改变这一位，重新开启即沿用原有选项。
+     auto* toggle = heading->AddChildView(std::make_unique<views::ToggleButton>(
+         base::BindRepeating(&AegisPageBubble::SetSiteRuleFlag,
+                             weak_.GetWeakPtr(), "disabled", enabled)));
+     toggle->SetEnabled(ready);
+     toggle->SetIsOn(ready && enabled);
++    tools_toggle_.SetView(toggle);
+     toggle->GetViewAccessibility().SetName(
+         Copy(u"启用本站增强", u"Enable site enhancements", u"啟用本站增強"));
+-    auto* content = panel_->AddChildView(CreatePanel());
+-    AppendTools(content, store);
+-    ShowTools(button, content, tools_expanded_);
+-    button->SetCallback(base::BindRepeating(
+-        [](AegisPageBubble* bubble, views::MdTextButton* header,
+-           views::View* options) {
+-          bubble->ShowTools(header, options, !options->GetVisible());
+-          bubble->SizeToContents();
+-        },
+-        base::Unretained(this), base::Unretained(button),
+-        base::Unretained(content)));
+   }
+ 
+-  void AppendTools(views::View* parent, aegis::EnhancementStore* store) {
+-    if (!kUnifiedShield)
+-      AddLabel(parent, Copy(u"网站增强", u"Website enhancements", u"網站增強"),
+-               views::style::CONTEXT_DIALOG_TITLE);
+-    if (!store->ready() || !store->error().empty()) {
+-      AddLabel(parent, base::UTF8ToUTF16(store->error().empty() ? "正在读取设置…" : store->error()));
+-      return;
+-    }
+-    const auto* rule = store->Rule(address_);
++  void AppendSiteRuleControls(views::View* parent, const base::DictValue* rule) {
+     const auto flag = [&](const char* key) { return rule && rule->FindBool(key).value_or(false); };
+     auto change = [&](const char* key) {
+       return base::BindRepeating(&AegisPageBubble::SetSiteRuleFlag,
+@@ -1479,6 +1460,23 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         AddLabel(parent, origin);
+       }
+     }
++  }
++
++  void AppendTools(views::View* parent, aegis::EnhancementStore* store) {
++    const bool ready = store->ready() && store->error().empty();
++    const auto* rule = ready ? store->Rule(address_) : nullptr;
++    const bool tools_enabled = !rule || !rule->FindBool("disabled").value_or(false);
++    if (kUnifiedShield)
++      AppendToolsHeader(parent, ready, tools_enabled);
++    else
++      AddLabel(parent, Copy(u"网站增强", u"Website enhancements", u"網站增強"),
++               views::style::CONTEXT_DIALOG_TITLE);
++    if (!ready) {
++      AddLabel(parent, base::UTF8ToUTF16(store->error().empty() ? "正在读取设置…" : store->error()));
++      return;
++    }
++    if (!kUnifiedShield || tools_enabled)
++      AppendSiteRuleControls(parent, rule);
+     if (!kUnifiedShield)
+       AddLabel(parent, Copy(u"本页脚本", u"Scripts on this page", u"本頁腳本"),
+                views::style::CONTEXT_DIALOG_TITLE);
+@@ -1566,8 +1564,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   std::optional<aegis::access::AccessSiteProxyBubbleSnapshot> access_snapshot_;
+ #endif
+   std::set<std::string> expanded_;
+-  // 每次打开盾牌先展示全部本站开关；同一弹窗后台更新时记住手动收起状态。
+-  bool tools_expanded_ = true;
++  bool starting_tools_reload_ = false;
++  views::ViewTracker tools_toggle_;
+   std::u16string notice_;
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   base::ScopedClosureRunner quota_visibility_;

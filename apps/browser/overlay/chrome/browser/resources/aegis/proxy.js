@@ -8,18 +8,21 @@ const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action,
 const identity = el("identity");
 const plan = el("plan");
 const planStatus = el("planStatus");
-const refreshButton = el("proxyRefresh");
-const login = el("login");
-const show = proxyPanel(call, zh, () => {
-  clear();
-  plan.textContent = zh ? "登录状态已改变，请刷新。" : "Session changed. Refresh to continue.";
-});
+const signedOut = el("signedOut");
+const summary = el("summary");
+const checking = zh ? "正在确认登录状态…" : "Checking sign-in status…";
+const show = proxyPanel(call, zh, () => recheckSession(2000));
 document.documentElement.lang = zh ? "zh-CN" : "en";
 document.title = el("proxyLabel").textContent;
-login.textContent = zh ? "登录账号" : "Sign in";
+el("directTitle").textContent = zh ? "当前使用直连" : "Connected directly";
+el("directHint").textContent = zh ? "尚未登录。登录后可查看订阅节点，选择代理模式。" :
+    "You’re signed out. Sign in to see your subscription nodes and choose a proxy mode.";
+el("login").textContent = zh ? "登录 Aegis Link" : "Sign in to Aegis Link";
 
 let account;
 let pending = false;
+let queued = false;
+let revision = 0;
 let timer;
 
 function clear() {
@@ -27,46 +30,75 @@ function clear() {
   identity.textContent = "";
   planStatus.textContent = "";
   plan.textContent = "";
+  signedOut.hidden = true;
+  summary.hidden = false;
   show(null);
 }
 
-// 绑定套餐读取开始时的会话。切回页面重新核验，不依赖同步任务是否开启。
-async function refresh(force) {
-  if (pending || document.hidden) return;
+function schedule(delay) {
   clearTimeout(timer);
+  if (!document.hidden) timer = setTimeout(refresh, delay);
+}
+
+// 标签失焦隐藏或节点服务报告换号时，先撤下旧资料，使晚到的回执失效。
+function recheckSession(delay) {
+  revision++;
+  clear();
+  plan.textContent = checking;
+  schedule(delay);
+}
+
+// 原生会话和套餐读取共用一个请求槽；切回标签时合并待执行的核验。
+async function refresh() {
+  if (document.hidden) return;
+  if (pending) {
+    queued = true;
+    return;
+  }
   pending = true;
-  refreshButton.disabled = true;
+  const request = revision;
+  let delay = 60000;
+  let verified = false;
   try {
     const user = await call("session");
+    if (request !== revision) return;
     if (user.id !== account) clear();
+    verified = true;
     account = user.id;
     identity.textContent = user.email;
-    login.hidden = true;
-    show(user, force);
-    const summary = await call("subscription", { account });
-    if (user.id === account) {
-      const { active, status, details } = planDetails(summary, zh);
-      planStatus.dataset.active = String(active);
-      planStatus.textContent = status;
-      plan.textContent = details;
-    }
+    show(user);
+    const subscription = await call("subscription", { account });
+    if (request !== revision) return;
+    const { active, status, details } = planDetails(subscription, zh);
+    planStatus.dataset.active = String(active);
+    planStatus.textContent = status;
+    plan.textContent = details;
   } catch (error) {
+    if (request !== revision) return;
     if (error === "signin") {
       clear();
-      identity.textContent = zh ? "未登录 · 直连" : "Signed out · Direct";
-      login.hidden = false;
+      summary.hidden = true;
+      signedOut.hidden = false;
     } else {
-      // 本次未能确认套餐时收起旧标记，避免把过期的核验结果显示为有效。
+      // 服务不可达与已退出是两种状态。仅已核验的账号可以继续看到节点控件。
+      if (!verified) clear();
       planStatus.textContent = "";
-      plan.textContent = zh ? "暂时无法读取套餐，请刷新。" : "Cannot read subscription. Try refreshing.";
+      plan.textContent = verified
+        ? (zh ? "暂时无法读取套餐，稍后会自动重试。" : "Subscription unavailable. Retrying shortly.")
+        : (zh ? "暂时无法确认登录状态，稍后会自动重试。" : "Cannot verify sign-in. Retrying shortly.");
+      delay = 10000;
     }
   } finally {
     pending = false;
-    refreshButton.disabled = false;
-    timer = setTimeout(() => refresh(false), 60000);
+    if (queued) {
+      queued = false;
+      schedule(0);
+    } else if (request === revision) {
+      schedule(delay);
+    }
   }
 }
 
-refreshButton.onclick = () => refresh(true);
-document.addEventListener("visibilitychange", () => refresh(false));
-void refresh(false);
+document.addEventListener("visibilitychange", () => recheckSession(0));
+plan.textContent = checking;
+void refresh();

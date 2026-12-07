@@ -18,17 +18,17 @@ enum class ShieldStatus {
   kNeutral,
   kActive,
   kLimited,
-  kPaused,
+  kStopped,
   kMiner,
   kWarning
 };
 
-// 仅在 UI 序列查询当前文档，安全拦截优先于暂停和普通防护。
+// 仅在 UI 序列查询当前文档，安全拦截优先于本站停止或普通防护状态。
 ShieldStatus GetShieldStatus(AegisService* service,
                              content::WebContents* tab,
                              const PagePrivacySummary& summary);
 
-// 按工具栏尺寸与当前主题生成盾牌，告警或暂停可使用符号辅助辨识。
+// 按工具栏尺寸与当前主题生成盾牌，告警与停止状态各有对应的图形标识。
 ui::ImageModel ShieldImage(ShieldStatus status,
                            int count,
                            int size,

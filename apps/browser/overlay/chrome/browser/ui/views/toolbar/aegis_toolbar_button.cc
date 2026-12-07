@@ -10,6 +10,7 @@
 #include <string>
 #include <utility>
 
+#include "base/auto_reset.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/i18n/time_formatting.h"
@@ -48,6 +49,7 @@
 #include "components/vector_icons/vector_icons.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/page_navigator.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/referrer.h"
@@ -60,9 +62,13 @@
 #include "ui/color/color_id.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/views/accessibility/view_accessibility.h"
+#include "ui/views/animation/ink_drop.h"
 #include "ui/views/bubble/bubble_dialog_delegate_view.h"
+#include "ui/views/controls/button/button.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/button/toggle_button.h"
+#include "ui/views/controls/highlight_path_generator.h"
+#include "ui/views/controls/image_view.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
@@ -260,9 +266,9 @@ std::u16string ShieldMessage(aegis::ShieldStatus state, int total) {
       message = Copy(u"部分防护已关闭", u"Some protections are off",
                      u"部分防護已關閉");
       break;
-    case State::kPaused:
-      message =
-          Copy(u"本站保护已暂停", u"Protection paused", u"本站保護已暫停");
+    case State::kStopped:
+      message = Copy(u"本站防护已停止", u"Site protection is off",
+                     u"本站防護已停止");
       break;
     case State::kMiner:
       message = Copy(u"挖矿风险（仅观察）", u"Mining risk (observe-only)",
@@ -280,8 +286,60 @@ std::u16string ShieldMessage(aegis::ShieldStatus state, int total) {
   return message;
 }
 
+// 三项计数共享同一个详情入口。子视图只绘制内容，点击和键盘焦点均归整行。
+class ProtectionStatsButton : public views::Button {
+  METADATA_HEADER(ProtectionStatsButton, views::Button)
+
+ public:
+  ProtectionStatsButton(PressedCallback open_details,
+                        const aegis::PagePrivacySummary& summary)
+      : views::Button(std::move(open_details)) {
+    SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6, 4)));
+    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(), 8);
+    auto* ink = views::InkDrop::Get(this);
+    ink->SetMode(views::InkDropHost::InkDropMode::ON);
+    ink->SetBaseColor(ui::kColorSysOnSurface);
+    views::InkDrop::UseInkDropForFloodFillRipple(ink);
+
+    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal));
+    const auto details =
+        Copy(u"查看防护详情", u"View protection details", u"查看防護詳情");
+    std::u16string accessible_name = details;
+    auto add_counter = [&](std::u16string name, int count) {
+      auto* cell = AddChildView(std::make_unique<views::View>());
+      cell->SetCanProcessEventsWithinSubtree(false);
+      cell->SetLayoutManager(std::make_unique<views::BoxLayout>(
+          views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
+      const auto value = base::NumberToString16(count);
+      auto* number = cell->AddChildView(std::make_unique<views::Label>(value));
+      number->SetTextStyle(views::style::STYLE_HEADLINE_4_BOLD);
+      auto* caption = cell->AddChildView(std::make_unique<views::Label>(name));
+      caption->SetTextStyle(views::style::STYLE_BODY_4);
+      caption->SetEnabledColor(ui::kColorLabelForegroundSecondary);
+      cell->SetPreferredSize(gfx::Size(84, cell->GetPreferredSize().height()));
+      layout->SetFlexForView(cell, 1);
+      accessible_name += u" · " + name + u" " + value;
+    };
+    add_counter(Copy(u"拦截请求", u"Blocked", u"攔截請求"), summary.blocked);
+    add_counter(Copy(u"参数清理", u"Parameters", u"參數清理"), summary.params);
+    add_counter(Copy(u"Cookie 清理", u"Cookies", u"Cookie 清理"), summary.cookies);
+    auto* arrow = AddChildView(std::make_unique<views::ImageView>());
+    arrow->SetImage(ui::ImageModel::FromVectorIcon(
+        vector_icons::kKeyboardArrowRightFlippableIcon,
+        ui::kColorIconSecondary, 16));
+    arrow->SetCanProcessEventsWithinSubtree(false);
+    SetTooltipText(details);
+    GetViewAccessibility().SetIsLeaf(true);
+    GetViewAccessibility().SetName(accessible_name);
+  }
+};
+
+BEGIN_METADATA(ProtectionStatsButton)
+END_METADATA
+
 // Windows x64 共享入口但隔离操作：代理回调绑定账号，网站操作绑定文档。
-// 面板始终绑定打开时的文档；切换标签或导航后关闭，避免操作落到别的网页。
+// 面板绑定当前文档，仅在增强总开关发起的同页重载上延续。
 class AegisPageBubble : public LocationBarBubbleDelegateView {
   METADATA_HEADER(AegisPageBubble, LocationBarBubbleDelegateView)
  public:
@@ -418,22 +476,26 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     }
   }
   void Toggle(views::View* parent, std::u16string title, bool value,
-              base::RepeatingClosure action) {
+              base::RepeatingClosure action, std::u16string hint = {}) {
     if (kUnifiedShield) {
       // 说明与开关共用一行。读屏只聚焦具名开关，长标题保留悬浮全文。
       auto* row = parent->AddChildView(std::make_unique<views::View>());
       auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(0, 12),
+          views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(2, 12),
           8));
       auto* label = row->AddChildView(std::make_unique<views::Label>(title));
       label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-      label->SetTooltipText(title);
+      label->SetTooltipText(hint.empty() ? title : hint);
       label->GetViewAccessibility().SetIsIgnored(true);
       layout->SetFlexForView(label, 1);
       auto* toggle = row->AddChildView(
           std::make_unique<views::ToggleButton>(std::move(action)));
       toggle->SetIsOn(value);
       toggle->GetViewAccessibility().SetName(title);
+      if (!hint.empty()) {
+        toggle->SetTooltipText(hint);
+        toggle->GetViewAccessibility().SetDescription(hint);
+      }
       return;
     }
     auto checkbox = std::make_unique<views::Checkbox>(std::move(title), std::move(action));
@@ -441,9 +503,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     parent->AddChildView(std::move(checkbox));
   }
   void Expand(const std::string& key) {
-    // 盾牌的本站明细互斥展开，避免常用操作落到滚动区域外。
-    if (kUnifiedShield && (key == "privacy" || key == "tools"))
-      expanded_.erase(key == "privacy" ? "tools" : "privacy");
     if (!expanded_.erase(key)) expanded_.insert(key);
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
     if (key == "core-logs")
@@ -451,33 +510,41 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
 #endif
     RefreshSoon();
   }
-  void Mutate(base::DictValue request) {
+  void Mutate(base::DictValue request, bool keep_open = false) {
     if (!Valid()) return;
     aegis::EnhancementStore::Get(browser_->GetProfile())->Mutate(
-        request, base::BindOnce([](base::WeakPtr<AegisPageBubble> self, std::string error) {
+        request, base::BindOnce([](base::WeakPtr<AegisPageBubble> self,
+                                   bool keep_open, std::string error) {
           if (!self || !self->Valid()) return;
           if (kUnifiedShield && error.empty()) {
-            self->ApplySiteChange();
+            self->notice_.clear();
+            self->ApplySiteChange(keep_open);
             return;
           }
           self->notice_ = error.empty()
               ? Copy(u"已保存，重新加载后生效。", u"Saved. Reload to apply.", u"已儲存，重新載入後生效。")
               : base::UTF8ToUTF16(error);
           self->RefreshSoon();
-        }, weak_.GetWeakPtr()));
+        }, weak_.GetWeakPtr(), keep_open));
   }
-  void ChangeRule(std::string key) {
+  void SetSiteRuleFlag(std::string key, bool value) {
     if (!Valid()) return;
     auto* store = aegis::EnhancementStore::Get(browser_->GetProfile());
     // 快捷开关只写当前精确来源；不意外改变父域名已有的子域规则。
-    base::DictValue rule = store->Rule(address_) ? store->Rule(address_)->Clone() : base::DictValue();
+    if (!store->ready() || !store->error().empty()) return;
+    const auto* saved = store->Rule(address_);
+    base::DictValue rule = saved ? saved->Clone() : base::DictValue();
     const auto origin = url::Origin::Create(address_).Serialize();
-    if (aegis::EnhancementField(rule, "origin") != origin) rule.Set("subdomains", false);
+    const bool exact = saved && aegis::EnhancementField(*saved, "origin") == origin;
+    if (!exact) rule.Set("subdomains", false);
     rule.Set("origin", origin);
     for (const auto* field : {"menu", "copy", "debug", "subdomains", "disabled"})
       if (!rule.FindBool(field)) rule.Set(field, false);
-    rule.Set(key, !rule.FindBool(key).value_or(false));
-    Mutate(base::DictValue().Set("op", "site-save").Set("rule", std::move(rule)));
+    rule.Set(key, value);
+    // 对精确来源校验写入基线，避免并发保存时覆盖其他选项。
+    Mutate(base::DictValue().Set("op", "site-save")
+               .Set("expected", exact ? base::Value(saved->Clone()) : base::Value())
+               .Set("rule", std::move(rule)), /*keep_open=*/key == "disabled");
   }
   void SiteScript(std::string id) {
     if (!Valid()) return;
@@ -501,7 +568,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     }, weak_.GetWeakPtr()));
   }
   void OpenDetails() {
-    if (!source_) return;
+    if (!Valid()) return;
     source_->OpenURL(content::OpenURLParams(GURL("chrome://aegis/?workspace=protection"),
         content::Referrer(), WindowOpenDisposition::kNewForegroundTab,
         ui::PAGE_TRANSITION_LINK, false), {});
@@ -531,21 +598,45 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   }
   // 保存回执只能重载发起修改的当前文档，不打断新导航或自动重发 POST。
   // 使用单个标签的控制器，避免浏览器的多选标签刷新命令波及其他页面。
-  void ApplySiteChange() {
+  void ApplySiteChange(bool keep_open = false) {
     if (!Valid())
       return;
+    if (keep_open)
+      Build();
     auto& controller = source_->GetController();
     auto* entry = controller.GetLastCommittedEntry();
     if (entry && !entry->GetHasPostData() && !controller.GetPendingEntry() &&
-        !source_->HasUncommittedNavigationInPrimaryMainFrame())
+        !source_->HasUncommittedNavigationInPrimaryMainFrame()) {
+      base::AutoReset<bool> starting(&starting_tools_reload_, keep_open);
       controller.Reload(content::ReloadType::NORMAL, true);
-    if (GetWidget())
+    }
+    if (!keep_open && GetWidget())
       GetWidget()->Close();
   }
-  void Pause() {
+
+  // 只接续当前开关同步触发的主文档重载。独立导航仍受 Valid 的文档校验约束。
+  void DidStartNavigation(content::NavigationHandle* navigation) override {
+    if (starting_tools_reload_ && navigation->IsInPrimaryMainFrame() &&
+        !navigation->IsRendererInitiated() && navigation->GetURL() == address_ &&
+        navigation->GetReloadType() == content::ReloadType::NORMAL) {
+      document_ = base::NumberToString(navigation->GetNavigationId());
+    }
+  }
+
+  void DidFinishNavigation(content::NavigationHandle* navigation) override {
+    LocationBarBubbleDelegateView::DidFinishNavigation(navigation);
+    if (navigation->IsInPrimaryMainFrame() && !navigation->IsSameDocument() &&
+        base::NumberToString(navigation->GetNavigationId()) == document_ &&
+        (!navigation->HasCommitted() || navigation->IsErrorPage() || !Valid()) &&
+        GetWidget()) {
+      GetWidget()->Close();
+    }
+  }
+  // 按按钮上显示的动作写入目标状态，重复点击不会反转其他标签刚保存的选择。
+  void SetSiteProtectionEnabled(bool enabled) {
     if (!Valid()) return;
     if (auto* service = ServiceForWebContents(browser_, source_.get())) {
-      service->SetSitePaused(summary_.site_key, !summary_.paused, base::Minutes(10));
+      service->SetSiteProtectionEnabled(summary_.site_key, enabled);
       if (kUnifiedShield) {
         ApplySiteChange();
         return;
@@ -1060,11 +1151,12 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   void SiteCard(const std::u16string& route) {
     if (!panel_)
       panel_ = body_->AddChildView(CreatePanel());
-    if (HasBrowserProxy(browser_))
-      panel_->SetBorder(views::CreatePaddedBorder(
-          views::CreateSolidSidedBorder(gfx::Insets::TLBR(1, 0, 0, 0),
-                                        ui::kColorSeparator),
-          gfx::Insets::TLBR(10, 0, 0, 0)));
+    if (HasBrowserProxy(browser_)) {
+      panel_->SetBorder(views::CreateEmptyBorder(gfx::Insets::TLBR(6, 0, 0, 0)));
+      // 隐去重复或尚未确定的分流行，下面的本站防护和脚本仍属于当前标签页。
+      if (route.empty())
+        return;
+    }
     auto* row = panel_->AddChildView(std::make_unique<views::View>());
     auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 12));
@@ -1086,33 +1178,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     }
   }
 
-  bool Disclosure(std::string key, std::u16string label) {
-    const bool open = expanded_.contains(key);
-    auto* button = panel_->AddChildView(std::make_unique<views::MdTextButton>(
-        base::BindRepeating(&AegisPageBubble::Expand, weak_.GetWeakPtr(), key),
-        label));
-    button->SetCornerRadius(9);
-    button->SetStyle(ui::ButtonStyle::kText);
-    button->SetEnabledTextColors(ui::kColorLabelForeground);
-    button->SetBgColorIdOverride(ui::kColorSysSurface2);
-    button->SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    button->SetCustomPadding(gfx::Insets::VH(8, 10));
-    button->SetImageLabelSpacing(8);
-    button->SetImageModel(
-        views::Button::STATE_NORMAL,
-        ui::ImageModel::FromVectorIcon(
-            open ? vector_icons::kKeyboardArrowDownIcon
-                 : vector_icons::kKeyboardArrowRightFlippableIcon,
-            ui::kColorIconSecondary, 16));
-    if (open)
-      button->GetViewAccessibility().SetIsExpanded();
-    else
-      button->GetViewAccessibility().SetIsCollapsed();
-    return open;
-  }
-
   void Build() {
     if (!Valid()) return;
+    // 保存回执和重载都可能重绘菜单，键盘焦点跟随原本聚焦的总开关。
+    const bool refocus_tools = tools_toggle_.view() && tools_toggle_.view()->HasFocus();
     auto* store = aegis::EnhancementStore::Get(browser_->GetProfile());
     snapshot_ = Helper() ? Helper()->Snapshot() : base::DictValue();
     revision_ = store->state().FindInt("revision").value_or(0);
@@ -1179,12 +1248,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     AppendDevAllowBlockSection(panel_);
 #endif
     AppendProtection();
-    if (!kUnifiedShield ||
-        Disclosure("tools", Copy(u"网站增强与脚本", u"Site tools and scripts",
-                                 u"網站增強與腳本"))) {
-      AppendTools(store);
-    }
+    AppendTools(panel_, store);
     AppendNotice();
+    if (refocus_tools && tools_toggle_.view())
+      tools_toggle_.view()->RequestFocus();
     InvalidateLayout();
     if (GetWidget())
       SizeToContents();
@@ -1192,15 +1259,12 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
 
   void AppendProtection() {
     if (kUnifiedShield) {
-      auto* service = ServiceForWebContents(browser_, source_.get());
-      auto state = aegis::GetShieldStatus(service, source_.get(), summary_);
-      if (Disclosure("privacy", ShieldMessage(state, summary_.total)))
-        AppendProtectionSummary();
+      AppendProtectionSummary();
       return;
     }
     auto status =
         (summary_.paused
-             ? Copy(u"本站保护已暂停", u"Protection paused", u"本站保護已暫停")
+             ? Copy(u"本站防护已停止", u"Site protection is off", u"本站防護已停止")
              : Copy(u"保护已开启", u"Protection on", u"保護已開啟"));
     status += Copy(u"  ·  已处理 ", u"  ·  ", u"  ·  已處理 ") +
               base::NumberToString16(summary_.total) +
@@ -1226,17 +1290,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
         AddLabel(panel_,
                  EventKind(summary_.events[i].kind) + u" · " +
                      base::UTF8ToUTF16(summary_.events[i].display_domain));
-      Button(
-          panel_,
-          summary_.paused
-              ? Copy(u"恢复本站保护", u"Resume protection", u"恢復本站保護")
-              : Copy(u"暂停本站保护 10 分钟",
-                     u"Pause protection for 10 minutes",
-                     u"暫停本站保護 10 分鐘"),
-          base::BindRepeating(&AegisPageBubble::Pause, base::Unretained(this)));
-      AddLabel(panel_, Copy(u"临时暂停不关闭钓鱼保护。",
-                            u"Temporary pause keeps phishing protection on.",
-                            u"臨時暫停不關閉釣魚保護。"));
+      Button(panel_, SiteProtectionAction(), base::BindRepeating(
+          &AegisPageBubble::SetSiteProtectionEnabled, weak_.GetWeakPtr(),
+          summary_.paused));
+      AddLabel(panel_, SiteProtectionHint());
     }
     Button(panel_,
            Copy(u"防护详情与本次浏览记录",
@@ -1246,51 +1303,54 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
                                base::Unretained(this)));
   }
 
-  // 盾牌只显示本站汇总与操作，单条事件及其域名留在防护详情页。
-  void AppendProtectionSummary() {
-    AppendCounters();
-    auto* row = ActionRow();
-    const auto tip =
-        Copy(u"暂停期间仍保留钓鱼保护", u"Phishing protection stays on",
-             u"暫停期間仍保留釣魚保護");
-    auto* pause = RowAction(
-        row,
-        summary_.paused
-            ? Copy(u"恢复本站保护", u"Resume protection", u"恢復本站保護")
-            : Copy(u"暂停 10 分钟", u"Pause for 10 min", u"暫停 10 分鐘"),
-        base::BindRepeating(&AegisPageBubble::Pause, weak_.GetWeakPtr()));
-    if (!summary_.paused) {
-      pause->SetTooltipText(tip);
-      pause->GetViewAccessibility().SetName(std::u16string(pause->GetText()));
-      pause->GetViewAccessibility().SetDescription(tip);
-    }
-    RowAction(
-        row, Copy(u"防护详情", u"View details", u"防護詳情"),
-        base::BindRepeating(&AegisPageBubble::OpenDetails, weak_.GetWeakPtr()));
+  std::u16string SiteProtectionAction() const {
+    return summary_.paused
+               ? Copy(u"开启本站防护", u"Turn on protection", u"開啟本站防護")
+               : Copy(u"停止本站防护", u"Stop protection", u"停止本站防護");
   }
 
-  // 三个常用分类只统计当前文档；总数还可能包含跳转清理等其他事件。
-  void AppendCounters() {
-    auto* row = panel_->AddChildView(std::make_unique<views::View>());
-    auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal));
-    auto counter = [&](std::u16string name, int count) {
-      auto* cell = row->AddChildView(std::make_unique<views::View>());
-      cell->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-      auto* number = cell->AddChildView(
-          std::make_unique<views::Label>(base::NumberToString16(count)));
-      number->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
-      auto* caption = cell->AddChildView(std::make_unique<views::Label>(name));
-      caption->SetTextStyle(views::style::STYLE_BODY_4);
-      caption->SetEnabledColor(ui::kColorLabelForegroundSecondary);
-      caption->SetTooltipText(name);
-      cell->SetPreferredSize(gfx::Size(90, cell->GetPreferredSize().height()));
-      layout->SetFlexForView(cell, 1);
-    };
-    counter(Copy(u"拦截请求", u"Blocked", u"攔截請求"), summary_.blocked);
-    counter(Copy(u"参数清理", u"Parameters", u"參數清理"), summary_.params);
-    counter(Copy(u"Cookie 清理", u"Cookies", u"Cookie 清理"), summary_.cookies);
+  std::u16string SiteProtectionHint() const {
+    return Copy(u"停止后可手动开启，钓鱼防护仍按浏览器设置生效。",
+                u"Turn it back on at any time. Phishing protection follows your browser settings.",
+                u"停止後可手動開啟，釣魚防護仍依瀏覽器設定生效。");
+  }
+
+  // 盾牌只显示本站汇总与操作，单条事件及其域名留在防护详情页。
+  void AppendProtectionSummary() {
+    auto* card = panel_->AddChildView(CreatePanel());
+    card->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(10, 12)));
+    card->SetBackground(
+        views::CreateRoundedRectBackground(ui::kColorSysSurface2, 12));
+    auto* heading = card->AddChildView(std::make_unique<views::View>());
+    auto* layout = heading->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
+    const auto state = aegis::GetShieldStatus(
+        ServiceForWebContents(browser_, source_.get()), source_.get(), summary_);
+    auto* icon = heading->AddChildView(std::make_unique<views::ImageView>());
+    if (auto* anchor = GetAnchorView(); anchor && anchor->GetColorProvider())
+      icon->SetImage(aegis::ShieldImage(state, /*count=*/0, 20,
+                                       *anchor->GetColorProvider()));
+    // 标题只标识本站防护，风险说明由告警图标提供，计数集中在下方统计行。
+    using State = aegis::ShieldStatus;
+    if (state == State::kWarning || state == State::kMiner ||
+        state == State::kLimited) {
+      icon->SetTooltipText(ShieldMessage(state, 0));
+    }
+    auto* title = AddLabel(
+        heading, Copy(u"本站防护", u"Site protection", u"本站防護"));
+    title->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+    layout->SetFlexForView(title, 1);
+
+    auto* toggle = heading->AddChildView(std::make_unique<views::ToggleButton>(
+        base::BindRepeating(&AegisPageBubble::SetSiteProtectionEnabled,
+                            weak_.GetWeakPtr(), summary_.paused)));
+    toggle->SetIsOn(!summary_.paused);
+    toggle->SetTooltipText(SiteProtectionAction());
+    toggle->GetViewAccessibility().SetName(*title);
+    toggle->GetViewAccessibility().SetDescription(SiteProtectionHint());
+    card->AddChildView(std::make_unique<ProtectionStatsButton>(
+        base::BindRepeating(&AegisPageBubble::OpenDetails, weak_.GetWeakPtr()),
+        summary_));
   }
 
   void AppendNotice() {
@@ -1309,8 +1369,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   }
 
   // 同组次要操作等宽并列，不再堆叠整行描边按钮。
-  views::View* ActionRow() {
-    auto* row = panel_->AddChildView(std::make_unique<views::View>());
+  views::View* ActionRow(views::View* parent) {
+    auto* row = parent->AddChildView(std::make_unique<views::View>());
     row->SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
     return row;
@@ -1331,8 +1391,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     return button;
   }
 
-  void AppendToolActions() {
-    auto* row = ActionRow();
+  void AppendToolActions(views::View* parent) {
+    auto* row = ActionRow(parent);
     RowAction(row, Copy(u"新建脚本", u"New script", u"新增腳本"),
               base::BindRepeating(&AegisPageBubble::OpenManager,
                                   weak_.GetWeakPtr(), std::string("new")));
@@ -1344,41 +1404,81 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
                                   weak_.GetWeakPtr(), std::string()));
   }
 
-  void AppendTools(aegis::EnhancementStore* store) {
-    if (!kUnifiedShield)
-      AddLabel(panel_, Copy(u"网站增强", u"Website enhancements", u"網站增強"),
-               views::style::CONTEXT_DIALOG_TITLE);
-    if (!store->ready() || !store->error().empty()) {
-      AddLabel(panel_, base::UTF8ToUTF16(store->error().empty() ? "正在读取设置…" : store->error()));
-      return;
-    }
-    const auto* rule = store->Rule(address_);
+  // 标题是静态文本；总开关同时控制本站规则的启用和四项设置的可见性。
+  void AppendToolsHeader(views::View* parent, bool ready, bool enabled) {
+    auto* heading = parent->AddChildView(std::make_unique<views::View>());
+    heading->SetBackground(
+        views::CreateRoundedRectBackground(ui::kColorSysSurface2, 8));
+    auto* layout = heading->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal,
+        gfx::Insets::VH(6, 12), 8));
+    auto* title = AddLabel(heading, Copy(u"网站增强", u"Site enhancements", u"網站增強"));
+    title->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+    layout->SetFlexForView(title, 1);
+    // 读取旧规则的 disabled 位；关闭只改变这一位，重新开启即沿用原有选项。
+    auto* toggle = heading->AddChildView(std::make_unique<views::ToggleButton>(
+        base::BindRepeating(&AegisPageBubble::SetSiteRuleFlag,
+                            weak_.GetWeakPtr(), "disabled", enabled)));
+    toggle->SetEnabled(ready);
+    toggle->SetIsOn(ready && enabled);
+    tools_toggle_.SetView(toggle);
+    toggle->GetViewAccessibility().SetName(
+        Copy(u"启用本站增强", u"Enable site enhancements", u"啟用本站增強"));
+  }
+
+  void AppendSiteRuleControls(views::View* parent, const base::DictValue* rule) {
     const auto flag = [&](const char* key) { return rule && rule->FindBool(key).value_or(false); };
-    Toggle(panel_, Copy(u"恢复右键菜单", u"Restore context menu", u"恢復右鍵選單"), flag("menu"),
-           base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "menu"));
-    Toggle(panel_, Copy(u"允许选取和复制", u"Allow selection and copy", u"允許選取與複製"), flag("copy"),
-           base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "copy"));
-    if (flag("disabled")) AddLabel(panel_, Copy(u"本站增强已暂停", u"Enhancements paused for this site", u"本站增強已暫停"));
-    if (kUnifiedShield)
-      Disclosure("scope", Copy(u"更多选项", u"More options", u"更多選項"));
-    else
-      Button(panel_,
+    auto change = [&](const char* key) {
+      return base::BindRepeating(&AegisPageBubble::SetSiteRuleFlag,
+                                 weak_.GetWeakPtr(), std::string(key), !flag(key));
+    };
+    Toggle(parent, Copy(u"恢复右键菜单", u"Restore context menu", u"恢復右鍵選單"), flag("menu"),
+           change("menu"));
+    Toggle(parent, Copy(u"允许选取和复制", u"Allow selection and copy", u"允許選取與複製"), flag("copy"),
+           change("copy"));
+    if (!kUnifiedShield) {
+      Button(parent,
              Copy(u"更多选项与适用范围", u"More options and scope",
                   u"更多選項與適用範圍"),
              base::BindRepeating(&AegisPageBubble::Expand,
                                  base::Unretained(this), "scope"));
-    if (expanded_.contains("scope")) {
-      Toggle(panel_, Copy(u"网页调试兼容", u"Web debugging compatibility", u"網頁偵錯相容"), flag("debug"),
-             base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "debug"));
-      AddLabel(panel_, Copy(u"处理部分网页的调试干扰，不关闭普通断点。", u"Handles some page debugging interference; keeps normal breakpoints.", u"處理部分網頁的偵錯干擾，保留一般中斷點。"));
-      Toggle(panel_, Copy(u"将当前网站规则也用于其子域名", u"Also apply this site's rules to its subdomains", u"將目前網站規則也用於其子網域"), flag("subdomains"),
-             base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "subdomains"));
-      Toggle(panel_, Copy(u"暂停本站增强", u"Pause site enhancements", u"暫停本站增強"), flag("disabled"),
-             base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "disabled"));
-      AddLabel(panel_, base::UTF8ToUTF16(url::Origin::Create(address_).Serialize()));
     }
+    if (kUnifiedShield || expanded_.contains("scope")) {
+      const auto debug_hint = Copy(u"处理部分网页的调试干扰，不关闭普通断点。",
+                                   u"Handles some page debugging interference; keeps normal breakpoints.",
+                                   u"處理部分網頁的偵錯干擾，保留一般中斷點。");
+      const auto origin = base::UTF8ToUTF16(url::Origin::Create(address_).Serialize());
+      Toggle(parent, Copy(u"网页调试兼容", u"Web debugging compatibility", u"網頁偵錯相容"), flag("debug"),
+             change("debug"), debug_hint);
+      if (!kUnifiedShield)
+        AddLabel(parent, debug_hint);
+      Toggle(parent, Copy(u"将当前网站规则也用于其子域名", u"Also apply this site's rules to its subdomains", u"將目前網站規則也用於其子網域"), flag("subdomains"),
+             change("subdomains"), origin);
+      if (!kUnifiedShield) {
+        Toggle(parent, Copy(u"启用本站增强", u"Enable site enhancements", u"啟用本站增強"),
+               !flag("disabled"), change("disabled"));
+        AddLabel(parent, origin);
+      }
+    }
+  }
+
+  void AppendTools(views::View* parent, aegis::EnhancementStore* store) {
+    const bool ready = store->ready() && store->error().empty();
+    const auto* rule = ready ? store->Rule(address_) : nullptr;
+    const bool tools_enabled = !rule || !rule->FindBool("disabled").value_or(false);
+    if (kUnifiedShield)
+      AppendToolsHeader(parent, ready, tools_enabled);
+    else
+      AddLabel(parent, Copy(u"网站增强", u"Website enhancements", u"網站增強"),
+               views::style::CONTEXT_DIALOG_TITLE);
+    if (!ready) {
+      AddLabel(parent, base::UTF8ToUTF16(store->error().empty() ? "正在读取设置…" : store->error()));
+      return;
+    }
+    if (!kUnifiedShield || tools_enabled)
+      AppendSiteRuleControls(parent, rule);
     if (!kUnifiedShield)
-      AddLabel(panel_, Copy(u"本页脚本", u"Scripts on this page", u"本頁腳本"),
+      AddLabel(parent, Copy(u"本页脚本", u"Scripts on this page", u"本頁腳本"),
                views::style::CONTEXT_DIALOG_TITLE);
     const auto* statuses = snapshot_.FindDict("statuses");
     const auto* menus = snapshot_.FindList("menus");
@@ -1405,46 +1505,46 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
                  : Copy(u"等待重新加载", u"Waiting for reload", u"等待重新載入");
       if (status && !status->FindBool("mainFrame").value_or(true))
         state += Copy(u"（子框架）", u" (subframe)", u"（子框架）");
-      Button(panel_, base::UTF8ToUTF16(aegis::EnhancementField(*script.FindDict("metadata"), "name")) + u" · " + state,
+      Button(parent, base::UTF8ToUTF16(aegis::EnhancementField(*script.FindDict("metadata"), "name")) + u" · " + state,
              base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this), id));
       if (expanded_.contains(id)) {
         if (status && !aegis::EnhancementField(*status, "error").empty())
-          AddLabel(panel_, base::UTF8ToUTF16(aegis::EnhancementField(*status, "error")));
+          AddLabel(parent, base::UTF8ToUTF16(aegis::EnhancementField(*status, "error")));
         if (enabled)
-          Toggle(panel_, Copy(u"在本站启用", u"Enable on this site", u"在本站啟用"), !paused,
+          Toggle(parent, Copy(u"在本站启用", u"Enable on this site", u"在本站啟用"), !paused,
                  base::BindRepeating(&AegisPageBubble::SiteScript, base::Unretained(this), id));
-        Button(panel_, Copy(u"源码、权限与全局设置", u"Source, permissions and global settings", u"原始碼、權限與全域設定"),
+        Button(parent, Copy(u"源码、权限与全局设置", u"Source, permissions and global settings", u"原始碼、權限與全域設定"),
                base::BindRepeating(&AegisPageBubble::OpenManager, base::Unretained(this), id));
         if (menus) for (const auto& item : *menus) {
           const auto& menu = item.GetDict();
           if (aegis::EnhancementField(menu, "script") == id)
-            Button(panel_, base::UTF8ToUTF16(aegis::EnhancementField(menu, "label")),
+            Button(parent, base::UTF8ToUTF16(aegis::EnhancementField(menu, "label")),
                    base::BindRepeating(&AegisPageBubble::Menu, base::Unretained(this), aegis::EnhancementField(menu, "id")));
         }
       }
     }
     if (!visible && !kUnifiedShield)
-      AddLabel(panel_,
+      AddLabel(parent,
                Copy(u"此页面没有适用脚本。", u"No scripts apply to this page.",
                     u"此頁面沒有適用腳本。"));
     if (visible > 4)
-      Button(panel_, Copy(u"查看全部脚本", u"Show all scripts", u"查看全部腳本"),
+      Button(parent, Copy(u"查看全部脚本", u"Show all scripts", u"查看全部腳本"),
              base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this), "all"));
     if (kUnifiedShield) {
       const auto error = aegis::EnhancementField(snapshot_, "error");
       if (!error.empty())
-        AddLabel(panel_, base::UTF8ToUTF16(error));
-      AppendToolActions();
+        AddLabel(parent, base::UTF8ToUTF16(error));
+      AppendToolActions(parent);
       return;
     }
-    Button(panel_, Copy(u"新建或用 AI 编写脚本", u"Create a script or write with AI", u"新增或用 AI 編寫腳本"),
+    Button(parent, Copy(u"新建或用 AI 编写脚本", u"Create a script or write with AI", u"新增或用 AI 編寫腳本"),
            base::BindRepeating(&AegisPageBubble::OpenManager, base::Unretained(this), std::string("new")));
     const auto runtime_error = aegis::EnhancementField(snapshot_, "error");
-    if (!runtime_error.empty()) AddLabel(panel_, base::UTF8ToUTF16(runtime_error));
+    if (!runtime_error.empty()) AddLabel(parent, base::UTF8ToUTF16(runtime_error));
     if (address_.SchemeIsHTTPOrHTTPS())
-      Button(panel_, Copy(u"将本页原文作为 Markdown 阅读", u"Read this page as Markdown", u"將本頁原文作為 Markdown 閱讀"),
+      Button(parent, Copy(u"将本页原文作为 Markdown 阅读", u"Read this page as Markdown", u"將本頁原文作為 Markdown 閱讀"),
              base::BindRepeating(&AegisPageBubble::OpenReading, base::Unretained(this)));
-    Button(panel_, Copy(u"此网站的全部设置", u"All settings for this site", u"此網站的全部設定"),
+    Button(parent, Copy(u"此网站的全部设置", u"All settings for this site", u"此網站的全部設定"),
            base::BindRepeating(&AegisPageBubble::OpenManager, base::Unretained(this), std::string()));
   }
   raw_ptr<BrowserWindowInterface> browser_;
@@ -1464,6 +1564,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   std::optional<aegis::access::AccessSiteProxyBubbleSnapshot> access_snapshot_;
 #endif
   std::set<std::string> expanded_;
+  bool starting_tools_reload_ = false;
+  views::ViewTracker tools_toggle_;
   std::u16string notice_;
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   base::ScopedClosureRunner quota_visibility_;

@@ -251,10 +251,6 @@
     "Chinese",
     "中文"
   ],
-  "临时暂停由当前网站盾牌控制，保留钓鱼防护。": [
-    "Pause protection from the current site's shield. Phishing protection stays active.",
-    "臨時暫停由當前網站盾牌控制，保留釣魚防護。"
-  ],
   "也应用于子域名": [
     "Also apply to subdomains",
     "也應用於子域名"
@@ -1299,9 +1295,9 @@
     "No action runs. Draw a clear horizontal or vertical direction.",
     "不執行操作；請畫清楚的水平或垂直方向。"
   ],
-  "临时暂停防护请使用当前网站盾牌；浏览器网站权限在下方管理。": [
-    "Use the current site's shield to pause protection. Manage browser site permissions below.",
-    "暫時停止防護請使用目前網站盾牌；瀏覽器網站權限在下方管理。"
+  "使用地址栏旁的盾牌开启或停止本站防护。": [
+    "Use the shield next to the address bar to turn site protection on or off.",
+    "使用網址列旁的盾牌開啟或停止本站防護。"
   ],
   "为指定网站恢复右键菜单、选取和复制。保存后重新加载网页生效。": [
     "Restore context menus, selection and copying on selected sites. Reload the site after saving.",

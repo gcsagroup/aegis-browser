@@ -1,0 +1,373 @@
+From 1bf792d2b8b18522350e38d95f643e4bdf48b0a3 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 10:25:28 +0800
+Subject: [PATCH] Keep site protection off until explicitly enabled
+
+---
+ chrome/browser/aegis/aegis_service.cc         | 16 ++---
+ chrome/browser/aegis/aegis_service.h          |  5 +-
+ .../browser/aegis/aegis_service_unittest.cc   | 29 ++++++++-
+ .../aegis/agent/aegis_agent_browsertest.cc    |  4 +-
+ .../aegis/enhancements_shared/i18n.js         | 10 +--
+ .../settings/aegis_page/aegis_page.html       |  2 +-
+ .../ui/views/toolbar/aegis_shield_icon.cc     | 15 +++--
+ .../ui/views/toolbar/aegis_shield_icon.h      |  6 +-
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 62 +++++++++----------
+ 9 files changed, 85 insertions(+), 64 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index d45d7b6..d513b83 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -1076,24 +1076,24 @@ bool AegisService::IsSitePaused(const std::string& host) const {
+                                        host, NowUnixSeconds());
+ }
+ 
+-void AegisService::SetSitePaused(const std::string& host,
+-                                 bool paused,
+-                                 base::TimeDelta duration) {
++void AegisService::SetSiteProtectionEnabled(const std::string& host,
++                                            bool enabled) {
+   if (!prefs_) {
+     return;
+   }
+   const std::string current = prefs_->GetString(prefs::kPausedSites);
+   const int64_t now = NowUnixSeconds();
++  // 浏览器和渲染进程共用“站点|到期秒数”格式。最大值表示手动停止，
++  // 旧版写入的有限期限仍按原时间到期，避免升级时扩大既有例外。
+   const std::string next =
+-      paused ? aegis::SetSitePaused(
+-                   current, host,
+-                   now + std::max<int64_t>(1, duration.InSeconds()), now)
+-             : ResumeSite(current, host, now);
++      enabled ? ResumeSite(current, host, now)
++              : aegis::SetSitePaused(current, host,
++                                     std::numeric_limits<int64_t>::max(), now);
+   if (next == current) {
+     return;
+   }
+   prefs_->SetString(prefs::kPausedSites, next);
+-  if (paused) {
++  if (!enabled) {
+     std::erase_if(miner_documents_, [&host](const auto& entry) {
+       return entry.first.ends_with("|" + SiteKeyForHost(host));
+     });
+diff --git a/chrome/browser/aegis/aegis_service.h b/chrome/browser/aegis/aegis_service.h
+index 42cb34d..1e92e8b 100644
+--- a/chrome/browser/aegis/aegis_service.h
++++ b/chrome/browser/aegis/aegis_service.h
+@@ -176,9 +176,8 @@ class AegisService : public KeyedService,
+ 
+   PagePrivacySummary GetPageSummary(content::WebContents* web_contents) const;
+   bool IsSitePaused(const std::string& host) const;
+-  void SetSitePaused(const std::string& host,
+-                     bool paused,
+-                     base::TimeDelta duration = base::Minutes(10));
++  // 保存当前资料的站点级防护选择，直到手动开启；钓鱼告警继续遵循独立设置。
++  void SetSiteProtectionEnabled(const std::string& host, bool enabled);
+   bool ShouldShowAwarenessIntro() const;
+   void MarkAwarenessIntroShown();
+ 
+diff --git a/chrome/browser/aegis/aegis_service_unittest.cc b/chrome/browser/aegis/aegis_service_unittest.cc
+index ea9064e..03930d1 100644
+--- a/chrome/browser/aegis/aegis_service_unittest.cc
++++ b/chrome/browser/aegis/aegis_service_unittest.cc
+@@ -8,10 +8,12 @@
+ 
+ #include "base/run_loop.h"
+ #include "base/test/test_future.h"
++#include "base/time/time.h"
+ #include "base/values.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/common/aegis/cdp_target_filter.h"
+ #include "chrome/common/aegis/pref_names.h"
++#include "chrome/common/aegis/site_control.h"
+ #include "chrome/test/base/chrome_render_view_host_test_harness.h"
+ #include "chrome/test/base/testing_browser_process.h"
+ #include "components/prefs/pref_service.h"
+@@ -188,6 +190,31 @@ TEST_F(AegisServiceModelSettingsTest,
+                    ->HasUserSetting());
+ }
+ 
++// 新选择一直保留到手动开启；写入其他站点时不能扩大旧版的限时例外。
++TEST_F(AegisServiceModelSettingsTest, SiteProtectionStaysOffUntilTurnedOn) {
++  auto* profile_prefs = profile()->GetPrefs();
++  const int64_t now = (base::Time::Now() - base::Time::UnixEpoch()).InSeconds();
++  const auto legacy = SetSitePaused("", "legacy.test", now + 600, now);
++  profile_prefs->SetString(prefs::kPausedSites, legacy);
++
++  auto* current = service();
++  const bool phishing = current->IsPhishInterstitialEnabled();
++  current->SetSiteProtectionEnabled("www.example.com", false);
++  const auto saved = profile_prefs->GetString(prefs::kPausedSites);
++  EXPECT_TRUE(IsSitePaused(saved, "cdn.example.com", now + 600));
++  EXPECT_TRUE(IsSitePaused(saved, "example.com", now + 86400 * 365));
++  EXPECT_FALSE(IsSitePaused(saved, "elsewhere.test", now));
++  EXPECT_TRUE(IsSitePaused(saved, "legacy.test", now + 599));
++  EXPECT_FALSE(IsSitePaused(saved, "legacy.test", now + 600));
++  EXPECT_EQ(phishing, current->IsPhishInterstitialEnabled());
++
++  current->SetSiteProtectionEnabled("cdn.example.com", false);
++  EXPECT_EQ(saved, profile_prefs->GetString(prefs::kPausedSites));
++  current->SetSiteProtectionEnabled("example.com", true);
++  EXPECT_FALSE(current->IsSitePaused("www.example.com"));
++  EXPECT_EQ(legacy, profile_prefs->GetString(prefs::kPausedSites));
++}
++
+ TEST_F(AegisServiceModelSettingsTest,
+        RegularAndIncognitoServicesAreIndependent) {
+   AegisService* service = this->service();
+@@ -216,7 +243,7 @@ TEST_F(AegisServiceModelSettingsTest,
+   EXPECT_FALSE(off_the_record_service->IsInitializedForProfile(profile()));
+ 
+   off_the_record_service->SetTrackerBlockingEnabled(false);
+-  off_the_record_service->SetSitePaused("private.test", true);
++  off_the_record_service->SetSiteProtectionEnabled("private.test", false);
+   off_the_record_service->SetAiControlEnabled(true);
+   EXPECT_FALSE(off_the_record_service->IsTrackerBlockingEnabled());
+   EXPECT_TRUE(service->IsTrackerBlockingEnabled());
+diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+index 518d76c..3092949 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+@@ -5925,7 +5925,7 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+   EXPECT_TRUE(found_event);
+ }
+ 
+-// 计数和站点历史不决定告警级别，当前文档的明确风险优先于暂停状态。
++// 计数和站点历史不决定告警级别，当前文档的明确风险优先于本站防护停止状态。
+ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+                        ShieldSeparatesActivityFromCurrentRisk) {
+   ASSERT_TRUE(embedded_test_server()->Start());
+@@ -5940,7 +5940,7 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+   summary.site_history.emplace_back().kind = "phish";
+   EXPECT_EQ(normal, GetShieldStatus(service, tab, summary));
+   summary.paused = true;
+-  EXPECT_EQ(ShieldStatus::kPaused, GetShieldStatus(service, tab, summary));
++  EXPECT_EQ(ShieldStatus::kStopped, GetShieldStatus(service, tab, summary));
+   summary.miner_alerts = 1;
+   EXPECT_EQ(ShieldStatus::kMiner, GetShieldStatus(service, tab, summary));
+   summary.phishing = 1;
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index c3b09cc..f40f3c8 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -251,10 +251,6 @@
+     "Chinese",
+     "中文"
+   ],
+-  "临时暂停由当前网站盾牌控制，保留钓鱼防护。": [
+-    "Pause protection from the current site's shield. Phishing protection stays active.",
+-    "臨時暫停由當前網站盾牌控制，保留釣魚防護。"
+-  ],
+   "也应用于子域名": [
+     "Also apply to subdomains",
+     "也應用於子域名"
+@@ -1299,9 +1295,9 @@
+     "No action runs. Draw a clear horizontal or vertical direction.",
+     "不執行操作；請畫清楚的水平或垂直方向。"
+   ],
+-  "临时暂停防护请使用当前网站盾牌；浏览器网站权限在下方管理。": [
+-    "Use the current site's shield to pause protection. Manage browser site permissions below.",
+-    "暫時停止防護請使用目前網站盾牌；瀏覽器網站權限在下方管理。"
++  "使用地址栏旁的盾牌开启或停止本站防护。": [
++    "Use the shield next to the address bar to turn site protection on or off.",
++    "使用網址列旁的盾牌開啟或停止本站防護。"
+   ],
+   "为指定网站恢复右键菜单、选取和复制。保存后重新加载网页生效。": [
+     "Restore context menus, selection and copying on selected sites. Reload the site after saving.",
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index d64dbb6..d4ac6fc 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -124,7 +124,7 @@
+     </section>
+     <p id="status" role="status" aria-live="polite">正在加载设置…</p><button id="reloadSettings" type="button" hidden>重新读取设置</button>
+   </template>
+-<template is="dom-if" if="[[isMode_(mode, 'privacy')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=privacy" title="$i18n{aegisPrivacyTitle}"></iframe><section><h2>网站权限</h2><p>临时暂停防护请使用当前网站盾牌；浏览器网站权限在下方管理。</p><a href="/content/all">网站权限与数据</a></section><p><a href="chrome://aegis/?workspace=protection">查看防护详情与诊断 →</a></p></template>
++<template is="dom-if" if="[[isMode_(mode, 'privacy')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=privacy" title="$i18n{aegisPrivacyTitle}"></iframe><section><h2>网站权限</h2><p>使用地址栏旁的盾牌开启或停止本站防护。</p><a href="/content/all">网站权限与数据</a></section><p><a href="chrome://aegis/?workspace=protection">查看防护详情与诊断 →</a></p></template>
+ <template is="dom-if" if="[[isMode_(mode, 'downloads')]]"><settings-downloads-page aegis-only></settings-downloads-page><section class="launch-row"><div><h2>下载任务</h2><p>新建镜像、种子或磁力下载，查看下载记录。</p></div><a href="chrome://aegis/?workspace=downloads">打开下载中心 →</a></section></template>
+ <template is="dom-if" if="[[isMode_(mode, 'tools')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe></template>
+ <template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe></template>
+diff --git a/chrome/browser/ui/views/toolbar/aegis_shield_icon.cc b/chrome/browser/ui/views/toolbar/aegis_shield_icon.cc
+index 310d48f..4930e78 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_shield_icon.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_shield_icon.cc
+@@ -50,10 +50,9 @@ class MarkedShield : public gfx::CanvasImageSource {
+                       .detach();
+     canvas->DrawPath(shield, fill);
+     const SkColor foreground = color_utils::GetColorWithMaxContrast(color_);
+-    // 暂停符号用两条等宽竖线，避免字体衬线在小尺寸下连成方框。
+-    if (mark_ == u"Ⅱ") {
+-      canvas->FillRect(gfx::Rect(7, 5, 2, 9), foreground);
+-      canvas->FillRect(gfx::Rect(11, 5, 2, 9), foreground);
++    // 停止状态使用实心方块，小尺寸和系统强制配色下也能辨认。
++    if (mark_ == u"■") {
++      canvas->FillRect(gfx::Rect(7, 6, 6, 6), foreground);
+       return;
+     }
+     gfx::FontList normal;
+@@ -91,7 +90,7 @@ SkColor ShieldColor(ShieldStatus state,
+                    : gfx::kGoogleBlue700;
+       }
+       return colors.GetColor(ui::kColorAlertLowSeverity);
+-    case ShieldStatus::kPaused:
++    case ShieldStatus::kStopped:
+     case ShieldStatus::kLimited:
+     case ShieldStatus::kMiner:
+       return colors.GetColor(ui::kColorAlertMediumSeverityIcon);
+@@ -120,7 +119,7 @@ ShieldStatus GetShieldStatus(AegisService* service,
+   if (summary.miner_alerts > 0)
+     return ShieldStatus::kMiner;
+   if (summary.paused)
+-    return ShieldStatus::kPaused;
++    return ShieldStatus::kStopped;
+   if (!service->IsTrackerBlockingEnabled() ||
+       !service->IsPhishInterstitialEnabled())
+     return ShieldStatus::kLimited;
+@@ -133,8 +132,8 @@ ui::ImageModel ShieldImage(ShieldStatus status,
+                            const ui::ColorProvider& colors) {
+   const SkColor color = ShieldColor(status, count, colors);
+   std::u16string mark;
+-  if (status == ShieldStatus::kPaused)
+-    mark = u"Ⅱ";
++  if (status == ShieldStatus::kStopped)
++    mark = u"■";
+   else if (status == ShieldStatus::kWarning || status == ShieldStatus::kMiner)
+     mark = u"!";
+   else if (count > 0)
+diff --git a/chrome/browser/ui/views/toolbar/aegis_shield_icon.h b/chrome/browser/ui/views/toolbar/aegis_shield_icon.h
+index c712b81..fd3c928 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_shield_icon.h
++++ b/chrome/browser/ui/views/toolbar/aegis_shield_icon.h
+@@ -18,17 +18,17 @@ enum class ShieldStatus {
+   kNeutral,
+   kActive,
+   kLimited,
+-  kPaused,
++  kStopped,
+   kMiner,
+   kWarning
+ };
+ 
+-// 仅在 UI 序列查询当前文档，安全拦截优先于暂停和普通防护。
++// 仅在 UI 序列查询当前文档，安全拦截优先于本站停止或普通防护状态。
+ ShieldStatus GetShieldStatus(AegisService* service,
+                              content::WebContents* tab,
+                              const PagePrivacySummary& summary);
+ 
+-// 按工具栏尺寸与当前主题生成盾牌，告警或暂停可使用符号辅助辨识。
++// 按工具栏尺寸与当前主题生成盾牌，告警与停止状态各有对应的图形标识。
+ ui::ImageModel ShieldImage(ShieldStatus status,
+                            int count,
+                            int size,
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 7ad2a06..5de4700 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -261,9 +261,9 @@ std::u16string ShieldMessage(aegis::ShieldStatus state, int total) {
+       message = Copy(u"部分防护已关闭", u"Some protections are off",
+                      u"部分防護已關閉");
+       break;
+-    case State::kPaused:
+-      message =
+-          Copy(u"本站保护已暂停", u"Protection paused", u"本站保護已暫停");
++    case State::kStopped:
++      message = Copy(u"本站防护已停止", u"Site protection is off",
++                     u"本站防護已停止");
+       break;
+     case State::kMiner:
+       message = Copy(u"挖矿风险（仅观察）", u"Mining risk (observe-only)",
+@@ -544,10 +544,11 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (GetWidget())
+       GetWidget()->Close();
+   }
+-  void Pause() {
++  // 按按钮上显示的动作写入目标状态，重复点击不会反转其他标签刚保存的选择。
++  void SetSiteProtectionEnabled(bool enabled) {
+     if (!Valid()) return;
+     if (auto* service = ServiceForWebContents(browser_, source_.get())) {
+-      service->SetSitePaused(summary_.site_key, !summary_.paused, base::Minutes(10));
++      service->SetSiteProtectionEnabled(summary_.site_key, enabled);
+       if (kUnifiedShield) {
+         ApplySiteChange();
+         return;
+@@ -1191,7 +1192,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+     auto status =
+         (summary_.paused
+-             ? Copy(u"本站保护已暂停", u"Protection paused", u"本站保護已暫停")
++             ? Copy(u"本站防护已停止", u"Site protection is off", u"本站防護已停止")
+              : Copy(u"保护已开启", u"Protection on", u"保護已開啟"));
+     status += Copy(u"  ·  已处理 ", u"  ·  ", u"  ·  已處理 ") +
+               base::NumberToString16(summary_.total) +
+@@ -1217,17 +1218,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         AddLabel(panel_,
+                  EventKind(summary_.events[i].kind) + u" · " +
+                      base::UTF8ToUTF16(summary_.events[i].display_domain));
+-      Button(
+-          panel_,
+-          summary_.paused
+-              ? Copy(u"恢复本站保护", u"Resume protection", u"恢復本站保護")
+-              : Copy(u"暂停本站保护 10 分钟",
+-                     u"Pause protection for 10 minutes",
+-                     u"暫停本站保護 10 分鐘"),
+-          base::BindRepeating(&AegisPageBubble::Pause, base::Unretained(this)));
+-      AddLabel(panel_, Copy(u"临时暂停不关闭钓鱼保护。",
+-                            u"Temporary pause keeps phishing protection on.",
+-                            u"臨時暫停不關閉釣魚保護。"));
++      Button(panel_, SiteProtectionAction(), base::BindRepeating(
++          &AegisPageBubble::SetSiteProtectionEnabled, weak_.GetWeakPtr(),
++          summary_.paused));
++      AddLabel(panel_, SiteProtectionHint());
+     }
+     Button(panel_,
+            Copy(u"防护详情与本次浏览记录",
+@@ -1237,6 +1231,18 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                                base::Unretained(this)));
+   }
+ 
++  std::u16string SiteProtectionAction() const {
++    return summary_.paused
++               ? Copy(u"开启本站防护", u"Turn on protection", u"開啟本站防護")
++               : Copy(u"停止本站防护", u"Stop protection", u"停止本站防護");
++  }
++
++  std::u16string SiteProtectionHint() const {
++    return Copy(u"停止后可手动开启，钓鱼防护仍按浏览器设置生效。",
++                u"Turn it back on at any time. Phishing protection follows your browser settings.",
++                u"停止後可手動開啟，釣魚防護仍依瀏覽器設定生效。");
++  }
++
+   // 盾牌只显示本站汇总与操作，单条事件及其域名留在防护详情页。
+   void AppendProtectionSummary() {
+     auto* card = panel_->AddChildView(CreatePanel());
+@@ -1259,20 +1265,14 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+ 
+     AppendCounters(card);
+     auto* row = ActionRow(card);
+-    const auto tip =
+-        Copy(u"暂停期间仍保留钓鱼保护", u"Phishing protection stays on",
+-             u"暫停期間仍保留釣魚保護");
+-    auto* pause = RowAction(
+-        row,
+-        summary_.paused
+-            ? Copy(u"恢复本站保护", u"Resume protection", u"恢復本站保護")
+-            : Copy(u"暂停 10 分钟", u"Pause for 10 min", u"暫停 10 分鐘"),
+-        base::BindRepeating(&AegisPageBubble::Pause, weak_.GetWeakPtr()));
+-    if (!summary_.paused) {
+-      pause->SetTooltipText(tip);
+-      pause->GetViewAccessibility().SetName(std::u16string(pause->GetText()));
+-      pause->GetViewAccessibility().SetDescription(tip);
+-    }
++    const auto action = SiteProtectionAction();
++    auto* control = RowAction(
++        row, action, base::BindRepeating(&AegisPageBubble::SetSiteProtectionEnabled,
++                                         weak_.GetWeakPtr(), summary_.paused));
++    const auto hint = SiteProtectionHint();
++    control->SetTooltipText(hint);
++    control->GetViewAccessibility().SetName(action);
++    control->GetViewAccessibility().SetDescription(hint);
+     RowAction(
+         row, Copy(u"防护详情", u"View details", u"防護詳情"),
+         base::BindRepeating(&AegisPageBubble::OpenDetails, weak_.GetWeakPtr()));

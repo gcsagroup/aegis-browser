@@ -1,0 +1,152 @@
+From 04af998f64349eab1c88bf3b476e3321d2dcc335 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 10:52:54 +0800
+Subject: [PATCH] Place site protection toggle in heading and open details from
+ statistics
+
+---
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 107 +++++++++++-------
+ 1 file changed, 68 insertions(+), 39 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 5de4700..0a714f9 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -60,9 +60,12 @@
+ #include "ui/color/color_id.h"
+ #include "ui/gfx/geometry/insets.h"
+ #include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/animation/ink_drop.h"
+ #include "ui/views/bubble/bubble_dialog_delegate_view.h"
++#include "ui/views/controls/button/button.h"
+ #include "ui/views/controls/button/md_text_button.h"
+ #include "ui/views/controls/button/toggle_button.h"
++#include "ui/views/controls/highlight_path_generator.h"
+ #include "ui/views/controls/image_view.h"
+ #include "ui/views/controls/label.h"
+ #include "ui/views/controls/scroll_view.h"
+@@ -281,6 +284,58 @@ std::u16string ShieldMessage(aegis::ShieldStatus state, int total) {
+   return message;
+ }
+ 
++// 三项计数共享同一个详情入口。子视图只绘制内容，点击和键盘焦点均归整行。
++class ProtectionStatsButton : public views::Button {
++  METADATA_HEADER(ProtectionStatsButton, views::Button)
++
++ public:
++  ProtectionStatsButton(PressedCallback open_details,
++                        const aegis::PagePrivacySummary& summary)
++      : views::Button(std::move(open_details)) {
++    SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6, 4)));
++    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(), 8);
++    auto* ink = views::InkDrop::Get(this);
++    ink->SetMode(views::InkDropHost::InkDropMode::ON);
++    ink->SetBaseColor(ui::kColorSysOnSurface);
++    views::InkDrop::UseInkDropForFloodFillRipple(ink);
++
++    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kHorizontal));
++    const auto details =
++        Copy(u"查看防护详情", u"View protection details", u"查看防護詳情");
++    std::u16string accessible_name = details;
++    auto add_counter = [&](std::u16string name, int count) {
++      auto* cell = AddChildView(std::make_unique<views::View>());
++      cell->SetCanProcessEventsWithinSubtree(false);
++      cell->SetLayoutManager(std::make_unique<views::BoxLayout>(
++          views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
++      const auto value = base::NumberToString16(count);
++      auto* number = cell->AddChildView(std::make_unique<views::Label>(value));
++      number->SetTextStyle(views::style::STYLE_HEADLINE_4_BOLD);
++      auto* caption = cell->AddChildView(std::make_unique<views::Label>(name));
++      caption->SetTextStyle(views::style::STYLE_BODY_4);
++      caption->SetEnabledColor(ui::kColorLabelForegroundSecondary);
++      cell->SetPreferredSize(gfx::Size(84, cell->GetPreferredSize().height()));
++      layout->SetFlexForView(cell, 1);
++      accessible_name += u" · " + name + u" " + value;
++    };
++    add_counter(Copy(u"拦截请求", u"Blocked", u"攔截請求"), summary.blocked);
++    add_counter(Copy(u"参数清理", u"Parameters", u"參數清理"), summary.params);
++    add_counter(Copy(u"Cookie 清理", u"Cookies", u"Cookie 清理"), summary.cookies);
++    auto* arrow = AddChildView(std::make_unique<views::ImageView>());
++    arrow->SetImage(ui::ImageModel::FromVectorIcon(
++        vector_icons::kKeyboardArrowRightFlippableIcon,
++        ui::kColorIconSecondary, 16));
++    arrow->SetCanProcessEventsWithinSubtree(false);
++    SetTooltipText(details);
++    GetViewAccessibility().SetIsLeaf(true);
++    GetViewAccessibility().SetName(accessible_name);
++  }
++};
++
++BEGIN_METADATA(ProtectionStatsButton)
++END_METADATA
++
+ // Windows x64 共享入口但隔离操作：代理回调绑定账号，网站操作绑定文档。
+ // 面板始终绑定打开时的文档；切换标签或导航后关闭，避免操作落到别的网页。
+ class AegisPageBubble : public LocationBarBubbleDelegateView {
+@@ -503,7 +558,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }, weak_.GetWeakPtr()));
+   }
+   void OpenDetails() {
+-    if (!source_) return;
++    if (!Valid()) return;
+     source_->OpenURL(content::OpenURLParams(GURL("chrome://aegis/?workspace=protection"),
+         content::Referrer(), WindowOpenDisposition::kNewForegroundTab,
+         ui::PAGE_TRANSITION_LINK, false), {});
+@@ -1263,44 +1318,18 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     title->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+     layout->SetFlexForView(title, 1);
+ 
+-    AppendCounters(card);
+-    auto* row = ActionRow(card);
+-    const auto action = SiteProtectionAction();
+-    auto* control = RowAction(
+-        row, action, base::BindRepeating(&AegisPageBubble::SetSiteProtectionEnabled,
+-                                         weak_.GetWeakPtr(), summary_.paused));
+-    const auto hint = SiteProtectionHint();
+-    control->SetTooltipText(hint);
+-    control->GetViewAccessibility().SetName(action);
+-    control->GetViewAccessibility().SetDescription(hint);
+-    RowAction(
+-        row, Copy(u"防护详情", u"View details", u"防護詳情"),
+-        base::BindRepeating(&AegisPageBubble::OpenDetails, weak_.GetWeakPtr()));
+-  }
+-
+-  // 三个常用分类只统计当前文档；总数还可能包含跳转清理等其他事件。
+-  void AppendCounters(views::View* card) {
+-    auto* row = card->AddChildView(std::make_unique<views::View>());
+-    row->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4, 0)));
+-    auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+-        views::BoxLayout::Orientation::kHorizontal));
+-    auto counter = [&](std::u16string name, int count) {
+-      auto* cell = row->AddChildView(std::make_unique<views::View>());
+-      cell->SetLayoutManager(std::make_unique<views::BoxLayout>(
+-          views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
+-      auto* number = cell->AddChildView(
+-          std::make_unique<views::Label>(base::NumberToString16(count)));
+-      number->SetTextStyle(views::style::STYLE_HEADLINE_4_BOLD);
+-      auto* caption = cell->AddChildView(std::make_unique<views::Label>(name));
+-      caption->SetTextStyle(views::style::STYLE_BODY_4);
+-      caption->SetEnabledColor(ui::kColorLabelForegroundSecondary);
+-      caption->SetTooltipText(name);
+-      cell->SetPreferredSize(gfx::Size(90, cell->GetPreferredSize().height()));
+-      layout->SetFlexForView(cell, 1);
+-    };
+-    counter(Copy(u"拦截请求", u"Blocked", u"攔截請求"), summary_.blocked);
+-    counter(Copy(u"参数清理", u"Parameters", u"參數清理"), summary_.params);
+-    counter(Copy(u"Cookie 清理", u"Cookies", u"Cookie 清理"), summary_.cookies);
++    // 开关反映本站选择；标题仍可优先显示当前文档的安全告警。
++    auto* toggle = heading->AddChildView(std::make_unique<views::ToggleButton>(
++        base::BindRepeating(&AegisPageBubble::SetSiteProtectionEnabled,
++                            weak_.GetWeakPtr(), summary_.paused)));
++    toggle->SetIsOn(!summary_.paused);
++    toggle->SetTooltipText(SiteProtectionAction());
++    toggle->GetViewAccessibility().SetName(
++        Copy(u"本站防护", u"Site protection", u"本站防護"));
++    toggle->GetViewAccessibility().SetDescription(SiteProtectionHint());
++    card->AddChildView(std::make_unique<ProtectionStatsButton>(
++        base::BindRepeating(&AegisPageBubble::OpenDetails, weak_.GetWeakPtr()),
++        summary_));
+   }
+ 
+   void AppendNotice() {

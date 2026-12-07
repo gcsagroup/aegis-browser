@@ -14,7 +14,6 @@ export function proxyPanel(call, zh, invalidated) {
   el("proxyLabel").textContent = t("代理设置", "Proxy settings");
   el("proxyModeLabel").textContent = t("代理模式", "Proxy mode");
   el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
-  el("refreshLabel").textContent = t("刷新", "Refresh");
   hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly");
   let account, timer, signature;
   let sequence = 0;
@@ -39,8 +38,8 @@ export function proxyPanel(call, zh, invalidated) {
     // 颜色和状态文字依据原生连接结果。只有全局模式需要提示直连例外。
     hint.hidden = mode !== "global";
     status.dataset.state = state.failed ? "error" : state.status;
-    if (state.failed) return t("订阅核验失败，请刷新节点。", "Verification failed. Refresh nodes.");
-    if (state.status === "error") return t("节点连接失败，请刷新或切换节点。", "Connection failed. Refresh or switch nodes.");
+    if (state.failed) return t("订阅核验失败，稍后会自动重试。", "Subscription verification failed. It will retry automatically.");
+    if (state.status === "error") return t("节点连接失败，可切换节点。", "Connection failed. Try another node.");
     if (state.status === "connecting") return t("正在切换连接…", "Switching connection…");
     if (state.loading && !nodes.length) return t("正在读取订阅…", "Loading subscription…");
     if (!nodes.length) return t("暂无可用节点，当前直连。", "No active nodes. Using direct connection.");
@@ -71,7 +70,8 @@ export function proxyPanel(call, zh, invalidated) {
       if (seq !== sequence) return;
       reset();
       status.dataset.state = "error";
-      status.textContent = t("无法读取代理状态，请刷新页面。", "Cannot read proxy status. Reload this page.");
+      status.textContent = t("暂时无法读取代理状态，稍后会自动重试。", "Proxy status is unavailable. Retrying shortly.");
+      timer = setTimeout(update, 5000);
     }
   }
 
@@ -88,12 +88,12 @@ export function proxyPanel(call, zh, invalidated) {
   document.addEventListener("visibilitychange", () => update());
   modes.onchange = () => update({ mode: modes.value });
   choices.onchange = () => update({ node: choices.value });
-  return (user, refresh = false) => {
+  return (user) => {
     const id = user?.id;
     if (id !== account) reset();
     account = id;
     panel.hidden = !id;
-    void update(refresh ? { refresh: true } : {});
+    void update();
   };
 }
 

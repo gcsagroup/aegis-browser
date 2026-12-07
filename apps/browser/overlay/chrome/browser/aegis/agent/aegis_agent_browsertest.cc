@@ -5925,7 +5925,7 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
   EXPECT_TRUE(found_event);
 }
 
-// 计数和站点历史不决定告警级别，当前文档的明确风险优先于暂停状态。
+// 计数和站点历史不决定告警级别，当前文档的明确风险优先于本站防护停止状态。
 IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
                        ShieldSeparatesActivityFromCurrentRisk) {
   ASSERT_TRUE(embedded_test_server()->Start());
@@ -5940,7 +5940,7 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
   summary.site_history.emplace_back().kind = "phish";
   EXPECT_EQ(normal, GetShieldStatus(service, tab, summary));
   summary.paused = true;
-  EXPECT_EQ(ShieldStatus::kPaused, GetShieldStatus(service, tab, summary));
+  EXPECT_EQ(ShieldStatus::kStopped, GetShieldStatus(service, tab, summary));
   summary.miner_alerts = 1;
   EXPECT_EQ(ShieldStatus::kMiner, GetShieldStatus(service, tab, summary));
   summary.phishing = 1;

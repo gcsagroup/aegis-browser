@@ -8,8 +8,17 @@
   </head>
   <body>
     <main class="page">
-      <nav id="enhancement-navigation" hidden><a id="enhancement-link" href="enhancements.html">网站增强与用户脚本</a><a id="markdown-link" href="markdown.html">Markdown 阅读</a></nav>
-      <nav id="workspace-navigation" hidden><a href="chrome://settings/aegis" id="workspace-settings-link">Aegis 功能设置</a><h1 id="workspace-title"></h1></nav>
+      <!-- 独立工作区共用导航，增强与阅读入口由平台状态控制。 -->
+      <header id="workspace-navigation" hidden>
+        <nav class="workspace-links">
+          <a href="chrome://settings/aegis" id="workspace-settings-link">Aegis 功能设置</a>
+          <span id="enhancement-navigation" hidden>
+            <a id="enhancement-link" href="enhancements.html">网站增强与用户脚本</a>
+            <a id="markdown-link" href="markdown.html">Markdown 阅读</a>
+          </span>
+        </nav>
+        <h1 id="workspace-title"></h1>
+      </header>
       <section class="reading-workspace" hidden><iframe id="reading-workspace-frame" title="阅读工作区"></iframe></section>
       <pre class="result" id="settings-result" role="status" hidden></pre>
       <header class="page-header">
@@ -116,15 +125,17 @@
         </label>
 
       </section>
-      <section class="diagnostics">        <details>
+      <section class="diagnostics">
+        <details>
           <summary>$i18n{technicalDetails}</summary>
           <p class="meta">$i18n{fingerprintDetails}</p>
-        <div class="probe">
-          <button id="fp-probe" type="button">$i18n{fingerprintProbe}</button>
-          <canvas id="fp-canvas" width="220" height="48" hidden></canvas>
-          <p class="meta" id="fp-result"></p>
-        </div>
-        </details></section>
+          <div class="probe">
+            <button id="fp-probe" type="button">$i18n{fingerprintProbe}</button>
+            <canvas id="fp-canvas" width="220" height="48" hidden></canvas>
+            <p class="meta" id="fp-result" role="status"></p>
+          </div>
+        </details>
+      </section>
       <section class="filters" aria-label="$i18n{filterListTitle}">
         <h2>$i18n{filterListTitle}</h2>
         <p class="meta" id="filter-meta">$i18n{filterListMeta}</p>
