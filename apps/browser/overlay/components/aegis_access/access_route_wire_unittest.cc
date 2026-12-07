@@ -31,7 +31,7 @@ mojom::AegisAccessSnapshotPtr WireSnapshot() {
   endpoint->proxy_group_id = "group";
   endpoint->registration_id = "registration";
   endpoint->selection_generation = 1;
-  endpoint->numeric_loopback_host = "127.0.0.1";
+  endpoint->canonical_host = "127.0.0.1";
   endpoint->port = 12345;
   endpoint->credentials = net::AuthCredentials(u"local-user", u"local-secret");
   s->endpoints.push_back(std::move(endpoint));
@@ -47,6 +47,35 @@ mojom::AegisAccessSnapshotPtr NoAuthSnapshot(mojom::AegisAccessProxyTransport tr
       "11111111-2222-4333-8444-555555555555", 9007199254740993ULL, 3, 4);
   return wire;
 }
+TEST(AccessRouteWireTest, FixedHttpsBindsExactPeerWithoutLocalCredentials) {
+  auto wire = WireSnapshot();
+  auto& endpoint = wire->endpoints.front();
+  endpoint->transport = mojom::AegisAccessProxyTransport::kHttps;
+  endpoint->canonical_host = "node.example";
+  endpoint->port = 8443;
+  endpoint->credentials.reset();
+  auto group = net::FixedHttpsProxyGroup(endpoint->canonical_host, endpoint->port);
+  ASSERT_TRUE(group);
+  wire->rules.front()->proxy_group_id = *group;
+  endpoint->proxy_group_id = *group;
+  auto decoded = DecodeAccessRouteSnapshot(*wire);
+  ASSERT_TRUE(decoded);
+  ASSERT_TRUE(decoded->snapshot.routes.at(*group)->proxy_chain().First().is_https());
+  EXPECT_FALSE(net::AccessProxyRouteAllowsLegacyAuthentication(
+      *decoded->snapshot.routes.at(*group)));
+
+  endpoint->canonical_host = "other.example";
+  EXPECT_FALSE(DecodeAccessRouteSnapshot(*wire));
+  endpoint->canonical_host = "node.example";
+  endpoint->credentials = net::AuthCredentials(u"local", u"password");
+  EXPECT_FALSE(DecodeAccessRouteSnapshot(*wire));
+  endpoint->credentials.reset();
+  endpoint->transport = mojom::AegisAccessProxyTransport::kHttp;
+  endpoint->canonical_host = "127.0.0.1";
+  endpoint->credentials = net::AuthCredentials(u"local", u"password");
+  EXPECT_FALSE(DecodeAccessRouteSnapshot(*wire));
+}
+
 TEST(AccessRouteWireTest, ExplicitNoAuthHttpAndSocksKeepTheirActualSingleChain) {
   for (const auto transport : {mojom::AegisAccessProxyTransport::kHttp,
                                mojom::AegisAccessProxyTransport::kSocks5}) {
@@ -160,7 +189,7 @@ TEST(AccessRouteWireTest, CompleteSnapshotInstallsWithPrivateLocalCredentials) {
 TEST(AccessRouteWireTest, RejectsNonLoopbackAndDuplicateGroups) {
   auto s = WireSnapshot();
   for (const auto* host : {"example.test", "127.1", "8.8.8.8"}) {
-    s->endpoints[0]->numeric_loopback_host = host;
+    s->endpoints[0]->canonical_host = host;
     EXPECT_FALSE(DecodeAccessRouteSnapshot(*s));
   }
   s = WireSnapshot();

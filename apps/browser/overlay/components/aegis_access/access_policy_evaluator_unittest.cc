@@ -67,6 +67,32 @@ PublishedAccessPolicySnapshot Snapshot(std::vector<AccessPolicyRule> rules) {
   return PublishedAccessPolicySnapshot{TestOwner(), 7, std::move(rules)};
 }
 
+TEST(AccessPolicyEvaluatorTest, RequiredNodeFollowsPageAcrossDestinations) {
+  auto strict = Rule("strict-site:www.example.test:https", PolicyScope::kSite,
+                     "www.example.test", AccessMode::kProxy);
+  auto http_source = strict;
+  http_source.rule_id = "strict-site:www.example.test:http";
+  http_source.top_level_site = "http://example.test";
+  const auto policy = Snapshot({strict, http_source});
+  const GURL source("https://www.example.test/");
+  const auto cdn = DocumentContext("https://outside.test/asset");
+  EXPECT_EQ(AccessMode::kProxy, EvaluateRequiredSiteProxy(cdn, policy, source).effective_mode);
+  EXPECT_EQ(AccessMode::kProxy, EvaluateRequiredSiteProxy(
+      DocumentContext("https://outside.test/asset", "http://www.example.test/"),
+      policy, GURL("http://www.example.test/")).effective_mode);
+  EXPECT_EQ(AccessMode::kNone, EvaluateRequiredSiteProxy(cdn, policy, GURL()).effective_mode);
+  EXPECT_EQ(AccessMode::kInvalid, EvaluateRequiredSiteProxy(
+      cdn, policy, GURL("https://sibling.example.test/")).effective_mode);
+  EXPECT_EQ(AccessMode::kNone, EvaluateAccessPolicy(
+      DocumentContext("https://www.example.test/asset", "https://sibling.example.test/"),
+      policy).effective_mode);
+  EXPECT_EQ(AccessMode::kInvalid, EvaluateRequiredSiteProxy(ProfileOnlyContext(), policy,
+                                                             source).effective_mode);
+  EXPECT_EQ(AccessMode::kReject, EvaluateRequiredSiteProxy(cdn,
+      Snapshot({strict, Rule("deny", PolicyScope::kProfile, "outside.test", AccessMode::kReject)}),
+      source).effective_mode);
+}
+
 struct GoldenPolicyVector {
   std::string name;
   std::string target_url;

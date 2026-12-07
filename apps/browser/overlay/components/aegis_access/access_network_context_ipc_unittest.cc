@@ -65,7 +65,7 @@ mojom::AegisAccessSnapshotPtr WireSnapshot() {
   endpoint->proxy_group_id = "group";
   endpoint->registration_id = "registration";
   endpoint->selection_generation = 1;
-  endpoint->numeric_loopback_host = "127.0.0.1";
+  endpoint->canonical_host = "127.0.0.1";
   endpoint->port = 12345;
   endpoint->credentials = net::AuthCredentials(u"local-user", u"local-secret");
   s->endpoints.push_back(std::move(endpoint));
@@ -498,7 +498,7 @@ TEST_F(AccessNetworkContextIPCTest, AckBindsCompleteInstalledIdentityWithoutSecr
   EXPECT_EQ(last_ack_->registrations[0]->selection_generation, 1u);
   const auto& registration = *last_ack_->registrations[0];
   EXPECT_EQ(registration.transport, mojom::AegisAccessProxyTransport::kHttp);
-  EXPECT_EQ(registration.numeric_loopback_host, "127.0.0.1");
+  EXPECT_EQ(registration.canonical_host, "127.0.0.1");
   EXPECT_EQ(registration.port, server_.port());
   EXPECT_EQ(registration.listener_binding, Snapshot()->endpoints[0]->listener_binding);
   auto old = Snapshot();

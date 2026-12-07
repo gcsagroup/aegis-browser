@@ -156,16 +156,42 @@ struct BrowserSettingsView: View {
 
 
 private struct WebsiteAccelerationSettingsView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @ObservedObject var tab: BrowserTab
     @State private var refreshSaveFailed = false
+    @State private var ruleUpdateRequestRejected = false
+    @State private var isVisible = false
     @State private var modeSaveFailed = false
     @State private var confirmsOriginal = false
 
+    private var canEdit: Bool {
+        browser.activeTab === tab && hostStores.offersWebsiteAcceleration(for: tab)
+    }
+
+    private var ruleUpdatePresentation: GeoSiteRuleUpdatePresentation {
+        .init(state: hostStores.ruleUpdateState, awaitsConfirmation: hostStores.ruleUpdateAwaitsConfirmation)
+    }
+
+    private var ruleUpdatePaused: Bool {
+        guard hostStores.overseasSettings.remotelyPaused, let cache = hostStores.geoSiteCache,
+              cache.runtimeStatus == .ready else { return false }
+        return cache.ruleUpdateNowContext() == nil
+    }
+
+    private var ruleUpdateActionTitle: LocalizedStringKey {
+        if ruleUpdatePaused { return "立即更新" }
+        return switch hostStores.ruleUpdateState {
+        case .interrupted: "继续下载"
+        case .failed: "重试"
+        default: "立即更新"
+        }
+    }
+
     var body: some View {
         Form {
-            if browser.activeTab === tab, hostStores.offersWebsiteAcceleration(for: tab) {
+            if canEdit {
                 Section {
                     choiceButton("手动", selected: !hostStores.automaticSelected) {
                         do {
@@ -199,30 +225,7 @@ private struct WebsiteAccelerationSettingsView: View {
                         Text("设置未保存，请重试。")
                     }
                 }
-                if hostStores.geoSiteCache != nil {
-                    Section {
-                        SettingsPicker("规则更新周期", selection: Binding(
-                            get: { hostStores.geoSiteRefreshDays },
-                            set: { days in
-                                do {
-                                    try hostStores.setGeoSiteRefreshDays(days, for: tab)
-                                    refreshSaveFailed = false
-                                } catch {
-                                    refreshSaveFailed = true
-                                }
-                            }), value: refreshIntervalLabel(hostStores.geoSiteRefreshDays)) {
-                            ForEach(AccessGeoSiteRefreshPolicy.supportedDays, id: \.self) { days in
-                                Text(LocalizedStringKey(refreshIntervalLabel(days))).tag(days)
-                            }
-                        }
-                        .accessibilityLabel("规则更新周期")
-                        .accessibilityValue(LocalizedStringKey(refreshIntervalLabel(hostStores.geoSiteRefreshDays)))
-                        .accessibilityIdentifier("geosite-refresh-interval")
-                    } footer: {
-                        if refreshSaveFailed { Text("设置未保存，请重试。") }
-                        if hostStores.geoSiteRefreshDays == 7 { Text("为保证规则有效，可能会提前更新。") }
-                    }
-                }
+                if hostStores.geoSiteCache != nil { ruleUpdateSection }
                 if let host = hostStores.websiteAccelerationHost(for: tab) {
                     Section {
                         LabeledContent("当前网站", value: host.rawValue)
@@ -255,6 +258,81 @@ private struct WebsiteAccelerationSettingsView: View {
             }
         }
         .localizedNavigationTitle("网站加速")
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
+        .task(id: canEdit && scenePhase == .active) {
+            if canEdit && scenePhase == .active { await hostStores.restoreRuleDownloadStatus() }
+        }
+        .onChange(of: ruleUpdateAnnouncement) { _, announcement in
+            ruleUpdateRequestRejected = false
+            if isVisible, canEdit, scenePhase == .active, let announcement {
+                AccessibilityNotification.Announcement(announcement).post()
+            }
+        }
+        .onChange(of: browser.tabSelectionRevision) { _, _ in ruleUpdateRequestRejected = false }
+    }
+
+    private var ruleUpdateAnnouncement: String? {
+        if ruleUpdatePaused {
+            return AegisLocalization.string("已启用的海外规则已暂停，暂时无法更新。")
+        }
+        return ruleUpdatePresentation.announcement
+    }
+
+    private var ruleUpdateSection: some View {
+        Section {
+            SettingsPicker("规则更新周期", selection: Binding(
+                get: { hostStores.geoSiteRefreshDays },
+                set: { days in
+                    do {
+                        try hostStores.setGeoSiteRefreshDays(days, for: tab)
+                        refreshSaveFailed = false
+                    } catch {
+                        refreshSaveFailed = true
+                    }
+                }), value: refreshIntervalLabel(hostStores.geoSiteRefreshDays)) {
+                ForEach(AccessGeoSiteRefreshPolicy.supportedDays, id: \.self) { days in
+                    Text(LocalizedStringKey(refreshIntervalLabel(days))).tag(days)
+                }
+            }
+            .accessibilityLabel("规则更新周期")
+            .accessibilityValue(LocalizedStringKey(refreshIntervalLabel(hostStores.geoSiteRefreshDays)))
+            .accessibilityIdentifier("geosite-refresh-interval")
+            Button(ruleUpdateActionTitle, action: requestRuleUpdate)
+                .disabled(ruleUpdatePresentation.isRunning || !hostStores.canRequestRuleUpdateNow(for: browser))
+                .accessibilityIdentifier("geosite-update-now")
+            if ruleUpdatePaused {
+                Text("已启用的海外规则已暂停，暂时无法更新。")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("geosite-update-paused")
+            } else {
+                GeoSiteRuleUpdateFeedback(presentation: ruleUpdatePresentation)
+                if hostStores.ruleUpdateExpansionTooLarge {
+                    Text("新增范围过大，无法批准。")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("geosite-update-expansion-too-large")
+                }
+                if hostStores.canCancelRuleUpdateNow(for: browser) {
+                    Button("取消") { hostStores.cancelRuleUpdateNow(for: browser) }
+                        .accessibilityIdentifier("geosite-cancel-update")
+                }
+                if ruleUpdateRequestRejected {
+                    Text("暂不可用").foregroundStyle(.secondary)
+                }
+            }
+        } footer: {
+            if refreshSaveFailed { Text("设置未保存，请重试。") }
+            if hostStores.geoSiteRefreshDays == 7 { Text("为保证规则有效，可能会提前更新。") }
+        }
+    }
+
+    private func requestRuleUpdate() {
+        do {
+            try hostStores.requestRuleUpdateNow(for: browser)
+            ruleUpdateRequestRejected = false
+        } catch {
+            ruleUpdateRequestRejected = true
+        }
     }
 
     private func refreshIntervalLabel(_ days: Int) -> String {

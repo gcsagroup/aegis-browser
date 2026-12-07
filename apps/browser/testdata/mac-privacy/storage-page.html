@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>存储隔离</title><body><script>
+const frame = document.createElement('iframe');
+const child = new URL(location.href);
+child.hostname = 'storage-probe.localhost';
+child.pathname = child.pathname.replace('/page/', '/frame/');
+frame.hidden = true;
+window.addEventListener('message', async event => {
+  if (event.source !== frame.contentWindow || event.origin !== child.origin) return;
+  const seen = new URL(location.href);
+  seen.pathname = seen.pathname.replace('/page/', '/seen/');
+  const reply = await fetch(seen, {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(event.data),
+  });
+  document.body.append(reply.ok ? '已记录存储观测' : '观测上报失败');
+});
+frame.src = child.href;
+document.body.append(frame);
+</script>

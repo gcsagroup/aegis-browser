@@ -139,6 +139,59 @@ final class PortableFeatureTests: XCTestCase {
         XCTAssertTrue(prefs.values.sites.isEmpty)
     }
 
+    func testSiteGeolocationPolicyRespectsBothOriginsAndRestoresOnlyLocation() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let tab = try XCTUnwrap(session(prefs).activeTab)
+        let top = URL(string: "https://a.example.test")!, child = URL(string: "https://b.example.test:8443")!
+        let otherPort = URL(string: "https://b.example.test")!
+        var preserved = SitePreferences(); preserved.camera = .deny
+        try prefs.setSite(preserved, for: child)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: child), .prompt)
+        try prefs.setGeolocationBlocked(true, for: child)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: child), .deny)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: otherPort, frame: otherPort), .prompt)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: top), .deny)
+        XCTAssertEqual(tab.siteLocationDecision(top: nil, requester: child, frame: child), .deny)
+        try prefs.setGeolocationBlocked(false, for: child)
+        XCTAssertEqual(BrowserPreferences(defaults: defaults).site(for: child), preserved)
+        try prefs.setGeolocationBlocked(true, for: top)
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: child), .deny)
+        try prefs.setGeolocationBlocked(false, for: top)
+        XCTAssertNil(prefs.values.sites[BrowserPreferences.origin(top)!])
+        XCTAssertEqual(tab.siteLocationDecision(top: top, requester: child, frame: child), .prompt)
+    }
+
+    func testLocationPermissionChangeEndsAnExistingWebViewWithoutReplayingItsRequest() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let tab = try XCTUnwrap(session(prefs).activeTab)
+        let oldView = tab.webView
+        let url = URL(string: "https://a.example.test")!
+        XCTAssertEqual(tab.siteLocationDecision(top: url, requester: url, frame: url), .prompt)
+        try prefs.setGeolocationBlocked(true, for: URL(string: "https://b.example.test")!)
+        XCTAssertTrue(tab.webView === oldView)
+        try prefs.setGeolocationBlocked(true, for: url)
+        XCTAssertFalse(tab.isResident)
+        XCTAssertNotNil(tab.loadingError)
+    }
+
+    func testPrivateTabHonorsAnExistingLocationBlockWithoutWritingSiteHistory() throws {
+        let prefs = BrowserPreferences(defaults: defaults), browser = session(prefs)
+        let normal = URL(string: "https://normal.example.test")!
+        let privateOnly = URL(string: "https://private.example.test")!
+        try prefs.setGeolocationBlocked(true, for: normal)
+        let bytes = defaults.data(forKey: "browser.preferences.v1")
+        browser.switchProfile(to: .privateMode)
+        let tab = try XCTUnwrap(browser.activeTab)
+        XCTAssertTrue(tab.profile.isPrivate)
+        XCTAssertNil(tab.siteLocationControlURL)
+        XCTAssertEqual(tab.siteLocationDecision(top: privateOnly, requester: normal, frame: normal), .deny)
+        XCTAssertEqual(tab.siteLocationDecision(top: privateOnly, requester: privateOnly, frame: privateOnly), .prompt)
+        XCTAssertThrowsError(try tab.setSiteLocationBlocked(true, for: privateOnly))
+        XCTAssertThrowsError(try tab.setSiteLocationBlocked(false, for: normal))
+        XCTAssertNil(prefs.values.sites[BrowserPreferences.origin(privateOnly)!])
+        XCTAssertEqual(bytes, defaults.data(forKey: "browser.preferences.v1"))
+    }
+
     func testCorruptPreferencesRemainUntouchedUntilExplicitSave() throws {
         let damaged = Data("unreadable".utf8)
         defaults.set(damaged, forKey: "browser.preferences.v1")

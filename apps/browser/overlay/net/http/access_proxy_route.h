@@ -3,6 +3,11 @@
 #ifndef NET_HTTP_ACCESS_PROXY_ROUTE_H_
 #define NET_HTTP_ACCESS_PROXY_ROUTE_H_
 
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
 #include "base/memory/ref_counted.h"
 #include "base/sequence_checker.h"
 #include "net/base/access_route_isolation_key.h"
@@ -13,6 +18,10 @@
 namespace net {
 
 class HttpAuthController;
+
+// 同一规范 HTTPS 端点在重启后保留组 ID。host 为不带方括号的规范主机名。
+NET_EXPORT std::optional<std::string> FixedHttpsProxyGroup(
+    std::string_view host, uint16_t port);
 
 // Network-sequence transport state for one installed Access route. The private
 // Network Service registry must authorize owner, incarnation, policy and

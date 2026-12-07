@@ -1,3 +1,4 @@
 "NSCameraUsageDescription" = "Aegis yêu cầu quyền trước khi trang web dùng camera hoặc khi bạn quét mã QR của nút thử nghiệm.";
 "NSMicrophoneUsageDescription" = "Aegis yêu cầu quyền trước khi trang web sử dụng micrô của bạn.";
 "Markdown 文档" = "Tài liệu Markdown";
+"NSLocationWhenInUseUsageDescription" = "Nếu được bạn cho phép, trang web có thể dùng vị trí của bạn khi bạn sử dụng Aegis.";

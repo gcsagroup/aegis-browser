@@ -47,6 +47,18 @@ void Add(net::HttpAuthCache* cache, const net::AuthCredentials& credentials) {
              "Basic realm=\"access\"", credentials, "");
 }
 
+TEST(AccessProxyRouteContextTest, FixedTlsGroupUsesCanonicalPeerAndPort) {
+  auto first = net::FixedHttpsProxyGroup("node.test", 443);
+  ASSERT_TRUE(first);
+  EXPECT_NE(first, net::FixedHttpsProxyGroup("node.test", 444));
+  EXPECT_NE(first, net::FixedHttpsProxyGroup("other.test", 443));
+  EXPECT_TRUE(net::FixedHttpsProxyGroup("::1", 8443));
+  EXPECT_FALSE(net::FixedHttpsProxyGroup("[::1]", 8443));
+  EXPECT_FALSE(net::FixedHttpsProxyGroup("user@node.test", 443));
+  EXPECT_FALSE(net::FixedHttpsProxyGroup("node.test/path", 443));
+  EXPECT_FALSE(net::FixedHttpsProxyGroup("node.test", 0));
+}
+
 TEST(AccessProxyRouteContextTest, AcceptsOnlyCompleteLoopbackProxyValues) {
   for (auto scheme : {net::ProxyServer::SCHEME_HTTP,
                       net::ProxyServer::SCHEME_SOCKS5}) {

@@ -53,6 +53,33 @@ class AccessRequestRouteStateTest : public testing::Test {
         GURL("https://cdn.test/start"), "GET", ManagedExpectation(group));
   }
 };
+TEST_F(AccessRequestRouteStateTest, StrictRedirectKeepsItsOriginalRegistration) {
+  registry_ = std::make_unique<AccessRouteRegistry>(owner_, "incarnation");
+  auto policy = ManagedSnapshot();
+  policy.policy.rules.push_back({"strict-site:a.test:https", owner_, PolicyScope::kSite,
+      "https://a.test", "a.test", false, {RequestScheme::kHttps},
+      {PortScope::kAllBrowserPermitted, {}}, AccessMode::kProxy, "x",
+      ProtectionOverride::kNone, 1, 1});
+  ASSERT_TRUE(registry_->Install(1, std::move(policy)));
+  const GURL endpoint("https://outside.test/api");
+  const GURL redirect("https://another.test/redirect");
+  auto required = ManagedExpectation("x");
+  required.required_proxy_source = GURL("https://a.test/");
+  auto state = AccessRequestRouteState::Create(registry_->GetWeakPtr(), metadata_, endpoint, "GET",
+                                                required);
+  ASSERT_TRUE(state);
+  ASSERT_TRUE(state->BeginSend(endpoint, "GET", false).route);
+  ASSERT_TRUE(state->ObserveRedirect(redirect, "GET"));
+  EXPECT_FALSE(state->ApproveRedirect(1, redirect, "GET", expectation_));
+  auto other = ManagedExpectation("y");
+  other.required_proxy_source = required.required_proxy_source;
+  EXPECT_FALSE(state->ApproveRedirect(1, redirect, "GET", other));
+  ASSERT_TRUE(state->ApproveRedirect(1, redirect, "GET", required));
+  const auto next = state->BeginSend(redirect, "GET", false);
+  ASSERT_TRUE(next.route);
+  EXPECT_EQ(next.route->isolation_key().registration, required.registration_id);
+}
+
 TEST_F(AccessRequestRouteStateTest, PreflightDoesNotConsumeActualRequest) {
   auto state = Create("POST");
   ASSERT_TRUE(state);

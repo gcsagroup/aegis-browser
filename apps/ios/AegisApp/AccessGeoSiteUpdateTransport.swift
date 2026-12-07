@@ -8,6 +8,7 @@ struct AccessGeoSiteUpdateTransport: Sendable {
     enum Result: Sendable {
         case candidate(AccessGeoSiteAdmission.Candidate, etag: String?)
         case notModified(etag: String?)
+        case verifiedRelease(AccessGeoSiteAdmission.Receipt, etag: String?)
     }
 
     enum Progress: Sendable, Equatable {
@@ -37,34 +38,39 @@ struct AccessGeoSiteUpdateTransport: Sendable {
 
     private let source: Source
     private let budget: Duration
+    private static let requestIdleTimeout: TimeInterval = 30
+    private static let databaseResourceTimeout: TimeInterval = 5 * 60
+    private static let refreshBudget: Duration = .seconds(6 * 60)
 
     init() {
         source = Source(metadataURL: AccessGeoSiteAdmission.metadataURL, allowsCDN: { url in
             url.host(percentEncoded: true) == "release-assets.githubusercontent.com" && url.port == nil
         })
-        budget = .seconds(30)
+        budget = Self.refreshBudget
     }
 
 #if DEBUG && targetEnvironment(simulator)
     init(metadataURL: URL, assetURL: @escaping @Sendable (URL) -> URL, cdnOrigin: URL,
          canonicalMetadata: @escaping @Sendable (Data) throws -> Data, authenticate: @escaping Authentication,
-         budget: Duration = .seconds(30)) {
+         budget: Duration? = nil) {
         source = Source(metadataURL: metadataURL, requestAssetURL: assetURL, allowsCDN: {
             $0.host(percentEncoded: true) == cdnOrigin.host(percentEncoded: true) && $0.port == cdnOrigin.port
         }, canonicalMetadata: canonicalMetadata, authenticate: authenticate)
-        self.budget = budget
+        self.budget = budget ?? Self.refreshBudget
     }
 #endif
 
     func load(etag: String?, highWater: AccessGeoSiteAdmission.Receipt?, now: Date,
               includeOverseas: Bool = false, download: AccessGeoSiteDownload? = nil,
+              verifiedReceipt: AccessGeoSiteAdmission.Receipt? = nil,
               allowsReceipt: @escaping @Sendable (AccessGeoSiteAdmission.Receipt) -> Bool = { _ in true },
               progress: @escaping @Sendable (Progress) -> Void = { _ in },
               onLateAdmission: @Sendable (AccessGeoSiteAdmission.Candidate) async -> Void = { _ in }) async throws -> Result {
         try await withThrowingTaskGroup(of: Result.self) { work in
             work.addTask {
                 try await loadRelease(etag: etag, highWater: highWater, now: now, includeOverseas: includeOverseas,
-                                      download: download, allowsReceipt: allowsReceipt, progress: progress)
+                                      download: download, verifiedReceipt: verifiedReceipt,
+                                      allowsReceipt: allowsReceipt, progress: progress)
             }
             work.addTask {
                 try await Task.sleep(for: budget)
@@ -88,6 +94,7 @@ struct AccessGeoSiteUpdateTransport: Sendable {
 
     private func loadRelease(etag: String?, highWater: AccessGeoSiteAdmission.Receipt?, now: Date,
                              includeOverseas: Bool, download: AccessGeoSiteDownload?,
+                             verifiedReceipt: AccessGeoSiteAdmission.Receipt?,
                              allowsReceipt: @Sendable (AccessGeoSiteAdmission.Receipt) -> Bool,
                              progress: @escaping @Sendable (Progress) -> Void) async throws -> Result {
         progress(.checking)
@@ -104,6 +111,9 @@ struct AccessGeoSiteUpdateTransport: Sendable {
             try download?.discard()
             throw Failure.response
         }
+        if receipt == verifiedReceipt {
+            return .verifiedRelease(receipt, etag: Self.validETag(metadata.etag))
+        }
         let pair = try await get(source.requestAssetURL(receipt.checksumURL), asset: receipt.checksum,
                                  limit: AccessGeoSiteAdmission.maximumChecksumBytes)
         try AccessGeoSiteAdmission.validateChecksum(pair.bytes, receipt: receipt)
@@ -115,18 +125,21 @@ struct AccessGeoSiteUpdateTransport: Sendable {
                 let file = FileTransfer(store: download, receipt: receipt, saved: checkpoint, now: now, progress: progress)
                 let url = source.requestAssetURL(receipt.databaseURL)
                 do {
-                    _ = try await get(url, asset: receipt.database, limit: receipt.database.byteCount, file: file)
+                    _ = try await get(url, asset: receipt.database, limit: receipt.database.byteCount, file: file,
+                                      resourceTimeout: Self.databaseResourceTimeout)
                 } catch Failure.range where checkpoint != nil {
                     try download.discard()
                     _ = try await get(url, asset: receipt.database, limit: receipt.database.byteCount,
-                                      file: FileTransfer(store: download, receipt: receipt, saved: nil, now: now, progress: progress))
+                                      file: FileTransfer(store: download, receipt: receipt, saved: nil, now: now, progress: progress),
+                                      resourceTimeout: Self.databaseResourceTimeout)
                 }
             }
             progress(.verifying)
             database = try download.read(length: receipt.database.byteCount)
         } else {
             database = try await get(source.requestAssetURL(receipt.databaseURL), asset: receipt.database,
-                                     limit: AccessGeoSiteAdmission.maximumDatabaseBytes).bytes
+                                     limit: AccessGeoSiteAdmission.maximumDatabaseBytes,
+                                     resourceTimeout: Self.databaseResourceTimeout).bytes
             progress(.verifying)
         }
         let candidate: AccessGeoSiteAdmission.Candidate
@@ -163,7 +176,8 @@ struct AccessGeoSiteUpdateTransport: Sendable {
     }
 
     private static func request(_ url: URL, etag: String? = nil, file: FileTransfer? = nil) -> URLRequest {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: requestIdleTimeout)
         request.httpMethod = "GET"
         request.httpShouldHandleCookies = false
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -183,7 +197,8 @@ struct AccessGeoSiteUpdateTransport: Sendable {
     }
 
     private func get(_ url: URL, etag: String? = nil, asset: AccessGeoSiteAdmission.Asset? = nil,
-                     limit: Int, file: FileTransfer? = nil) async throws -> Response {
+                     limit: Int, file: FileTransfer? = nil,
+                     resourceTimeout: TimeInterval = AccessGeoSiteUpdateTransport.requestIdleTimeout) async throws -> Response {
         guard Self.isHTTPS(url) else { throw Failure.invalidURL }
         try Task.checkCancellation()
         let config = URLSessionConfiguration.ephemeral
@@ -193,8 +208,8 @@ struct AccessGeoSiteUpdateTransport: Sendable {
         config.urlCredentialStorage = nil
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 30
+        config.timeoutIntervalForRequest = Self.requestIdleTimeout
+        config.timeoutIntervalForResource = resourceTimeout
 
         let (stream, result) = AsyncThrowingStream<Response, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let receiver = Receiver(url: url, asset: asset, limit: limit, source: source, file: file, result: result)
@@ -335,9 +350,11 @@ struct AccessGeoSiteUpdateTransport: Sendable {
             // CFNetwork removes transfer framing before delivering the body.
             if code != 304, let rawLength = http.value(forHTTPHeaderField: "Content-Length") {
                 guard rawLength.utf8.allSatisfy({ (48...57).contains($0) }),
-                      let length = Int(rawLength), (1...(limit - offset)).contains(length),
-                      asset.map({ $0.byteCount - offset == length }) != false,
+                      let length = Int(rawLength), length <= limit - offset,
                       http.value(forHTTPHeaderField: "Transfer-Encoding") == nil else { return .length }
+                // An undersized resume response is incompatible with the saved offset.
+                if code == 206, length < limit - offset { return .range }
+                guard length > 0, asset.map({ $0.byteCount - offset == length }) != false else { return .length }
                 contentLength = length
             }
             status = code

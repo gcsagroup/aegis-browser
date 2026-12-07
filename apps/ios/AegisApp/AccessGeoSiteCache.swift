@@ -519,6 +519,12 @@ final class AccessGeoSiteCache {
         }
     }
 
+    private struct DomesticApplication: Codable, Equatable, Sendable {
+        let receipt: AccessGeoSiteAdmission.Receipt
+        let admissionVersion: Int
+        let suffixListSHA256: String
+    }
+
     private struct Ledger: Codable, Equatable, Sendable {
         var schema: Int
         let owner: UUID
@@ -526,6 +532,7 @@ final class AccessGeoSiteCache {
         var clockFloor: Date
         var decisions: [String: GroupDecision]
         var highWater: AccessGeoSiteAdmission.Receipt?
+        var domesticApplication: DomesticApplication?
         var activeFile: String?
         var stagedFile: String?
         var refresh = RefreshState()
@@ -542,13 +549,22 @@ final class AccessGeoSiteCache {
         var overseasIntersectionUnavailable: Bool?
         var overseasPublication: UUID?
         var overseasReceiptFloor: AccessGeoSiteAdmission.Receipt?
+        var overseasNeedsRevalidation: Bool?
+
+        var needsOverseasRevalidation: Bool {
+            if let overseasNeedsRevalidation { return overseasNeedsRevalidation }
+            // Older ledgers did not record a skipped overseas admission.
+            guard let approved = overseasActive, let highWater else { return false }
+            return approved.receipt.tag < highWater.tag
+        }
 
         static func initial(selection: Selection, time: Date, usesLegacyBundledConsent: Bool) -> Self {
             let groups = usesLegacyBundledConsent
                 ? AccessGeoSiteCatalogue.originalConsentGroups : AccessGeoSiteCatalogue.bundled.groups
             return Self(schema: selection.regionSource == nil ? 1 : 2, owner: UUID(), selection: selection, clockFloor: time,
                  decisions: Dictionary(uniqueKeysWithValues: AccessGeoSiteCategory.allCases.map { ($0.rawValue, .bundled) }),
-                 bundledConsent: Dictionary(uniqueKeysWithValues: groups.map { ($0.key.rawValue, $0.value) }))
+                 bundledConsent: Dictionary(uniqueKeysWithValues: groups.map { ($0.key.rawValue, $0.value) }),
+                 overseasNeedsRevalidation: false)
         }
 
         mutating func setSelection(_ choice: Selection) {
@@ -590,14 +606,13 @@ final class AccessGeoSiteCache {
             guard ledger.highWater.map({ $0.tag < receipt.tag }) != false else { return }
             ledger.highWater = receipt
             ledger.refresh.etag = nil
-            // Domestic staged groups are attributed to the high-water receipt.
+            // Earlier domestic offers are no longer eligible after the version floor moves.
             staged.removeAll()
             ledger.stagedFile = nil
         }
     }
 
-    /// A verified withdrawal closes the old approval even if the batch is
-    /// cancelled between sealing its blobs and committing the main ledger.
+    /// Holds overseas approval until the main ledger can publish the verified batch.
     private struct OverseasWithdrawal: Codable, Sendable {
         let owner: UUID
         let publication: UUID?
@@ -605,6 +620,8 @@ final class AccessGeoSiteCache {
         let receipt: AccessGeoSiteAdmission.Receipt
         let firstReceipt: AccessGeoSiteAdmission.Receipt
         let requiresFreshApproval: Bool
+        // Missing on older journals. Only a hold with no known overseas outcome can use this watermark.
+        let domesticOnly: Bool?
 
         func protects(_ ledger: Ledger) -> Bool { owner == ledger.owner && publication == ledger.overseasPublication }
     }
@@ -629,6 +646,7 @@ final class AccessGeoSiteCache {
     private let useProductBaseline: Bool
     private var bundledOverseas: AccessOverseasCacheSnapshot?
     private var cachedOverseasFallback: (reference: AccessOverseasCacheSnapshot.Reference, policy: AccessOverseasCatalogue.Policy?)?
+    private var cachedOverseasExpansion: (key: OverseasExpansionKey, review: ExpansionReview)?
     private let session = UUID()
     private(set) var revision: UInt64 = 0
     private var current: Snapshot?
@@ -660,6 +678,11 @@ final class AccessGeoSiteCache {
             refresh.nextAttempt.map { (86_400...86_430).contains($0.timeIntervalSince(requestedAt)) } == true
         } == true
         if let checkedAt = refresh.checkedAt ?? (legacySuccess ? refresh.lastRequest : nil) {
+            if refresh.failureCount == 0, current.ledger.needsOverseasRevalidation, wantsOverseasRules {
+                // A domestic-only success cannot defer revalidation once overseas rules are needed.
+                refresh.nextAttempt = nil
+                return refresh
+            }
             let policy = refreshPolicy(current.ledger, at: effectiveTime)
             let versions = current.ledger.selection.mode == .smart
                 ? current.ledger.selection.configuredCategories.compactMap { current.ledger.decisions[$0.rawValue]?.version } : []
@@ -683,7 +706,7 @@ final class AccessGeoSiteCache {
     }
     var effectiveTime: Date { readClock().date }
     var wantsOverseasRules: Bool {
-        requestedOverseasPreview || wantsAutomaticOverseasRules
+        !overseasRulesPaused && (requestedOverseasPreview || wantsAutomaticOverseasRules)
     }
 
     private var wantsAutomaticOverseasRules: Bool {
@@ -775,11 +798,68 @@ final class AccessGeoSiteCache {
         }
     }
 
-    var hasAutomaticRefreshDemand: Bool {
+    private var overseasRulesPaused: Bool { current?.ledger.remotePolicy?.rules.overseasPaused == true }
+
+    private var hasDomesticRefreshDemand: Bool {
         guard let selection = current?.ledger.selection else { return false }
         let categories = selection.usesAutomaticRegion
             ? selection.configuredCategories : selection.activeCategories(automaticRegion: nil)
-        return !categories.isEmpty || wantsAutomaticOverseasRules
+        return !categories.isEmpty
+    }
+
+    var hasAutomaticRefreshDemand: Bool {
+        hasDomesticRefreshDemand || (wantsAutomaticOverseasRules && !overseasRulesPaused)
+    }
+
+    var hasOverseasPreviewDemand: Bool { requestedOverseasPreview && !overseasRulesPaused }
+
+    func ruleUpdateNowContext() -> Context? {
+        if overseasRulesPaused, current?.ledger.overseasSelection?.hasEnabledScope == true,
+           !hasDomesticRefreshDemand { return nil }
+        return readyUpdateContext()
+    }
+
+    private enum ExpansionReview: Equatable {
+        case none, reviewable, tooLarge
+
+        init(count: Int) {
+            if count == 0 { self = .none }
+            else { self = count <= 32 ? .reviewable : .tooLarge }
+        }
+    }
+
+    private struct OverseasExpansionKey: Equatable {
+        let choice: AccessOverseasSelection
+        let active: AccessOverseasCacheSnapshot.Reference?
+        let offered: AccessGeoSiteAdmission.Receipt
+    }
+
+    var ruleUpdateAwaitsConfirmation: Bool { hasRuleUpdateExpansion(.reviewable) }
+    var ruleUpdateExpansionTooLarge: Bool { hasRuleUpdateExpansion(.tooLarge) }
+
+    private func hasRuleUpdateExpansion(_ review: ExpansionReview) -> Bool {
+        guard runtimeStatus == .ready, !selectionUnsaved, let snapshot = current else { return false }
+        let now = readClock().date
+        let domestic = updateContext() != nil && snapshot.ledger.selection.configuredCategories.contains { category in
+            let scope = Self.scope(category, in: snapshot, at: now)
+            guard let staged = Self.stagedScope(category, in: snapshot, over: scope, at: now) else { return false }
+            return ExpansionReview(count: staged.addedRules.count) == review
+        }
+        return domestic || overseasExpansionReview(in: snapshot, at: now) == review
+    }
+
+    private func overseasExpansionReview(in snapshot: Snapshot, at now: Date) -> ExpansionReview {
+        guard let choice = snapshot.ledger.overseasSelection, choice.hasEnabledScope,
+              snapshot.ledger.overseasExpansionPending == true,
+              let offer = offeredOverseas(snapshot, at: now) else { return .none }
+        if Self.overseasExpansionUnavailable(in: snapshot) { return .tooLarge }
+        let key = OverseasExpansionKey(choice: choice, active: snapshot.ledger.overseasActive, offered: offer.snapshot.receipt)
+        if let cachedOverseasExpansion, cachedOverseasExpansion.key == key { return cachedOverseasExpansion.review }
+        guard let approved = try? offer.snapshot.approving(choice) else { return .none }
+        let delta = Self.overseasExpansion(for: approved, in: snapshot)
+        let review = ExpansionReview(count: delta.rules.count + delta.removedExclusions.count)
+        cachedOverseasExpansion = (key, review)
+        return review
     }
 
     var ruleDownload: AccessGeoSiteDownload? {
@@ -803,8 +883,12 @@ final class AccessGeoSiteCache {
     }
 
     func updateContext() -> Context? {
-        guard !selectionUnsaved, let record = current?.ledger, status == .ready, !readClock().rollback,
-              hasAutomaticRefreshDemand || requestedOverseasPreview else { return nil }
+        guard hasAutomaticRefreshDemand || hasOverseasPreviewDemand else { return nil }
+        return readyUpdateContext()
+    }
+
+    private func readyUpdateContext() -> Context? {
+        guard !selectionUnsaved, let record = current?.ledger, status == .ready, !readClock().rollback else { return nil }
         return Context(owner: record.owner, revision: revision, session: session)
     }
 
@@ -870,16 +954,23 @@ final class AccessGeoSiteCache {
     }
 
     func beginOverseasRefresh(using context: Context, required: Bool = false, allowUnavailableJournal: Bool = false) throws -> UUID? {
-        guard var snapshot = current, required || wantsOverseasRules || snapshot.ledger.overseasStaged != nil
+        guard required || !overseasRulesPaused, var snapshot = current,
+              required || wantsOverseasRules || snapshot.ledger.overseasStaged != nil
             || snapshot.ledger.overseasReceiptFloor != nil
             || snapshot.overseasWithdrawal != nil || snapshot.overseasRecoveryHeld else { return nil }
         guard context.owner == snapshot.ledger.owner, context.session == session, overseasFlight == nil else { throw Failure.stale }
         if snapshot.bundledOverseasSealPending, !allowUnavailableJournal {
-            guard !writing, context == updateContext() else { throw Failure.stale }
+            // Retry the pending seal when a refresh needs overseas rules.
+            guard required || wantsOverseasRules else { return nil }
+            guard !writing, context == readyUpdateContext() else { throw Failure.stale }
             snapshot = try retryBundledOverseasSeal(snapshot)
         }
+        return try journalOverseasRefresh(snapshot, allowUnavailableJournal: allowUnavailableJournal)
+    }
+
+    private func journalOverseasRefresh(_ snapshot: Snapshot, allowUnavailableJournal: Bool) throws -> UUID {
         let id = UUID()
-        let flight = OverseasFlight(owner: context.owner, publication: snapshot.ledger.overseasPublication,
+        let flight = OverseasFlight(owner: snapshot.ledger.owner, publication: snapshot.ledger.overseasPublication,
                                     id: id, inherited: snapshot.overseasWithdrawal, admitted: nil,
                                     unresolved: snapshot.overseasRecoveryHeld && !snapshot.overseasInterruptedBeforeAdmission,
                                     resumingInterrupted: snapshot.overseasRecoveryHeld && snapshot.overseasInterruptedBeforeAdmission)
@@ -915,13 +1006,16 @@ final class AccessGeoSiteCache {
 
     private func retainOverseasWithdrawal(_ receipt: AccessGeoSiteAdmission.Receipt,
                                           requiresFreshApproval: Bool = false,
-                                          ceiling: OverseasView.Ceiling? = nil) throws {
+                                          domesticOnly: Bool = false,
+                                          ceiling: OverseasView.Ceiling? = nil) throws -> OverseasWithdrawal {
         guard let snapshot = current, var flight = overseasFlight else { throw Failure.stale }
-        let first = snapshot.overseasWithdrawal?.firstReceipt ?? receipt
+        let prior = snapshot.overseasWithdrawal
+        let needsApproval = requiresFreshApproval || snapshot.overseasRecoveryHeld || prior?.requiresFreshApproval == true
+        let watermark = domesticOnly && !needsApproval && (prior == nil || prior?.domesticOnly == true)
+        let first = prior?.domesticOnly == true && !watermark ? receipt : (prior?.firstReceipt ?? receipt)
         let hold = OverseasWithdrawal(owner: snapshot.ledger.owner, publication: snapshot.ledger.overseasPublication,
             flight: flight.record.id, receipt: receipt, firstReceipt: first,
-            requiresFreshApproval: requiresFreshApproval || snapshot.overseasRecoveryHeld
-                || snapshot.overseasWithdrawal?.requiresFreshApproval == true)
+            requiresFreshApproval: needsApproval, domesticOnly: watermark ? true : nil)
         current?.overseasWithdrawal = hold
         pendingOverseasPolicy = nil
         overseasCeiling = ceiling
@@ -938,11 +1032,12 @@ final class AccessGeoSiteCache {
                 display(status)
                 throw error
             }
-            return
+            return hold
         }
         // The independently fsynced journal already protects this receipt
         // when the Keychain record cannot be updated.
         try? storage.writeOverseasWithdrawal(Self.encode(hold))
+        return hold
     }
 
     var overseasPreview: OverseasPreview? {
@@ -962,28 +1057,36 @@ final class AccessGeoSiteCache {
               let snapshot = current,
               let offer = offeredOverseas(snapshot, at: clock.date) else { throw Failure.ineligible }
         let prior = snapshot.ledger.overseasSelection
-        let missingApproval = snapshot.ledger.overseasActive != nil && snapshot.overseasActive == nil
-        if prior?.enabled == true, prior?.scope == choice.scope,
-           missingApproval || snapshot.ledger.overseasIntersectionUnavailable == true {
+        if prior?.enabled == true, prior?.scope == choice.scope, Self.overseasExpansionUnavailable(in: snapshot) {
             throw Failure.expansionTooLarge
         }
         return (snapshot, offer.snapshot, offer.reference, Context(owner: snapshot.ledger.owner, revision: revision, session: session))
+    }
+
+    private nonisolated static func overseasExpansionUnavailable(in snapshot: Snapshot) -> Bool {
+        (snapshot.ledger.overseasActive != nil && snapshot.overseasActive == nil)
+            || snapshot.ledger.overseasIntersectionUnavailable == true
+    }
+
+    private nonisolated static func overseasExpansion(for approved: AccessOverseasCacheSnapshot, in snapshot: Snapshot)
+        -> (rules: [AccessOverseasCatalogue.Record], removedExclusions: [AccessOverseasCatalogue.Record]) {
+        if let prior = snapshot.overseasActive { return approved.policy.expansion(over: prior.policy) }
+        return (snapshot.ledger.overseasSelection?.enabled == true ? approved.policy.effectiveRules : [], [])
     }
 
     func overseasConfirmation(for choice: AccessOverseasSelection) async throws -> OverseasConfirmation {
         let input = try overseasApprovalInput(for: choice)
         let confirmation = try await Task.detached(priority: .utility) {
             let approved = try input.offered.approving(choice)
-            let policy = approved.policy
             let prior = input.prior.ledger.overseasSelection
-            let expansion = input.prior.overseasActive.map { policy.expansion(over: $0.policy) }
-            let rules = expansion?.rules ?? (prior?.enabled == true ? policy.effectiveRules : [])
-            let removed = expansion?.removedExclusions ?? []
-            if prior?.enabled == true, prior?.scope == choice.scope, rules.count + removed.count > 32 {
+            let delta = Self.overseasExpansion(for: approved, in: input.prior)
+            if prior?.enabled == true, prior?.scope == choice.scope,
+               ExpansionReview(count: delta.rules.count + delta.removedExclusions.count) == .tooLarge {
                 throw Failure.expansionTooLarge
             }
             return OverseasConfirmation(selection: choice, release: approved.receipt.tag, bundled: input.reference == nil,
-                newRules: rules, removedExclusions: removed, context: input.context, reference: input.reference, approved: approved)
+                newRules: delta.rules, removedExclusions: delta.removedExclusions,
+                context: input.context, reference: input.reference, approved: approved)
         }.value
         try Task.checkCancellation()
         _ = try verifiedOverseasConfirmation(confirmation)
@@ -1056,7 +1159,7 @@ final class AccessGeoSiteCache {
             }
             if let receipt = [observedReceipt, next.overseasWithdrawal?.receipt, next.ledger.highWater, next.ledger.overseasReceiptFloor]
                 .compactMap({ $0 }).max(by: { $0.tag < $1.tag }) {
-                try? retainOverseasWithdrawal(receipt, requiresFreshApproval: true)
+                _ = try? retainOverseasWithdrawal(receipt, requiresFreshApproval: true)
                 next.ledger.overseasReceiptFloor = receipt
             }
             if next.overseasRecoveryHeld || next.overseasStaged.map({
@@ -1084,7 +1187,7 @@ final class AccessGeoSiteCache {
         -> (snapshot: AccessOverseasCacheSnapshot, reference: AccessOverseasCacheSnapshot.Reference?)? {
         let rules = snapshot.ledger.remotePolicy?.rules
         guard snapshot.overseasWithdrawal == nil, !snapshot.overseasRecoveryHeld,
-              rules?.overseasPaused != true else { return nil }
+              !snapshot.ledger.needsOverseasRevalidation, rules?.overseasPaused != true else { return nil }
         if let staged = snapshot.overseasStaged, let reference = snapshot.ledger.overseasStaged,
            rules?.blocks(staged.receipt.tag) != true,
            staged.receipt == snapshot.ledger.highWater, staged.expiresAt > date,
@@ -1102,8 +1205,10 @@ final class AccessGeoSiteCache {
                refreshed: RefreshState? = nil, whileValid: @MainActor () -> Bool = { true }) async throws {
         guard var next = current, context.owner == next.ledger.owner, context.session == session else { throw Failure.ineligible }
         let ownsWrite = !writing
-        if next.bundledOverseasSealPending {
-            guard ownsWrite, overseasFlight == nil, context == updateContext(), whileValid() else { throw Failure.ineligible }
+        let includesOverseas = candidate.overseas != nil
+        let hasOverseasOutcome = includesOverseas || candidate.overseasRejected
+        if hasOverseasOutcome, next.bundledOverseasSealPending, !overseasRulesPaused {
+            guard ownsWrite, overseasFlight == nil, context == readyUpdateContext(), whileValid() else { throw Failure.ineligible }
             next = try retryBundledOverseasSeal(next)
         }
         if ownsWrite { writing = true }
@@ -1126,18 +1231,33 @@ final class AccessGeoSiteCache {
         try candidate.receipt.validateSuccessor(of: observedReceipt)
         observedReceipt = candidate.receipt
         markTime(clock.date, in: &next.ledger)
+        let skippedNewerOverseas = next.ledger.overseasActive.map {
+            $0.receipt.tag < candidate.receipt.tag
+        } == true
+        next.ledger.overseasNeedsRevalidation = !hasOverseasOutcome
+            && (next.ledger.needsOverseasRevalidation || skippedNewerOverseas)
+        // A pending bundled seal already has a verified floor at the bundled receipt.
+        let heldReceiptTag = next.overseasWithdrawal?.receipt.tag ?? [
+            next.ledger.highWater?.tag, next.ledger.overseasReceiptFloor?.tag,
+            next.bundledOverseasSealPending ? bundledOverseas?.receipt.tag : nil
+        ].compactMap { $0 }.max()
         next.ledger.highWater = candidate.receipt
-        let includesOverseas = candidate.overseas != nil
         let supersedesOffer = next.ledger.overseasStaged.map { candidate.receipt.tag > $0.receipt.tag } == true
-        let committedReplay = next.overseasStaged?.receipt == candidate.receipt
-            && next.overseasWithdrawal == nil && !next.overseasRecoveryHeld
-        let capturesOverseas = includesOverseas || candidate.overseasRejected || supersedesOffer || wantsOverseasRules || next.ledger.overseasReceiptFloor != nil
-            || next.overseasWithdrawal != nil || next.overseasRecoveryHeld
-        if !ownsWrite, capturesOverseas { revision &+= 1 }
-        if capturesOverseas, overseasFlight == nil {
-            ownedFlight = try beginOverseasRefresh(using: context, required: true)
+        let hasOverseasHold = next.overseasWithdrawal != nil || next.overseasRecoveryHeld
+        let committedReplay = next.overseasStaged?.receipt == candidate.receipt && !hasOverseasHold
+        let updatesOverseasPublication = hasOverseasOutcome || (!overseasRulesPaused && !hasOverseasHold
+            && (supersedesOffer || wantsOverseasRules || next.ledger.overseasReceiptFloor != nil))
+        // A domestic-only admission must advance the durable floor even during a signed pause.
+        let pausedRevalidation = overseasRulesPaused && next.ledger.needsOverseasRevalidation
+        let advancesOverseasHold = !hasOverseasOutcome && (hasOverseasHold || pausedRevalidation)
+            && heldReceiptTag.map { $0 < candidate.receipt.tag } != false
+        let journalsOverseasReceipt = updatesOverseasPublication || advancesOverseasHold
+        if !ownsWrite, journalsOverseasReceipt { revision &+= 1 }
+        if journalsOverseasReceipt, overseasFlight == nil {
+            ownedFlight = try journalOverseasRefresh(next, allowUnavailableJournal: advancesOverseasHold)
         }
-        if capturesOverseas, !committedReplay {
+        let interruptedReplay = includesOverseas && Self.interruptedOverseasReplay(next, for: candidate.receipt) != nil
+        if journalsOverseasReceipt, !committedReplay, !interruptedReplay {
             let ceiling: OverseasView.Ceiling?
             if let catalogue = candidate.overseas,
                let scope = Self.retainedOverseasScope(next, for: candidate.receipt, now: clock.date,
@@ -1146,7 +1266,8 @@ final class AccessGeoSiteCache {
             } else {
                 ceiling = nil
             }
-            try retainOverseasWithdrawal(candidate.receipt, ceiling: ceiling)
+            let hold = try retainOverseasWithdrawal(candidate.receipt, domesticOnly: !hasOverseasOutcome, ceiling: ceiling)
+            if advancesOverseasHold { next.overseasWithdrawal = hold }
         }
         if includesOverseas {
             let prior = next
@@ -1176,18 +1297,18 @@ final class AccessGeoSiteCache {
             next.ledger.overseasStaged = nil
             next.ledger.overseasAdmissionFailed = true
             next.ledger.overseasExpansionPending = next.ledger.overseasSelection?.enabled == true
-        } else if supersedesOffer {
+        } else if supersedesOffer && updatesOverseasPublication {
             next.overseasStaged = nil
             next.ledger.overseasStaged = nil
         }
-        guard includesOverseas || candidate.overseasRejected || !wantsOverseasRules else { throw Failure.ineligible }
-        if capturesOverseas {
+        guard hasOverseasOutcome || !wantsOverseasRules else { throw Failure.ineligible }
+        if updatesOverseasPublication {
             next.ledger.overseasPublication = UUID()
             next.ledger.overseasReceiptFloor = candidate.receipt
             next.overseasWithdrawal = nil
             next.overseasRecoveryHeld = false
         }
-        guard ownsWrite, context == updateContext(), whileValid() else { throw Failure.ineligible }
+        guard ownsWrite, context == readyUpdateContext(), whileValid() else { throw Failure.ineligible }
         next.staged = [:]
         for category in AccessGeoSiteCategory.allCases {
             let key = category.rawValue
@@ -1204,29 +1325,28 @@ final class AccessGeoSiteCache {
                 next.active[key] = offered
             } else {
                 next.staged[key] = offered
-                if let old {
-                    let retained = Self.intersection(offered, old)
-                    if let group = try? AccessGeoSiteAdmission.checkedGroup(retained) {
-                        next.active[key] = group
-                        next.ledger.decisions[key] = .accepted(Version(
-                            release: candidate.receipt, scope: group.typedSHA256, expiry: candidate.expiresAt))
-                    } else {
-                        next.active[key] = nil
-                        next.ledger.decisions[key] = .withdrawn(candidate.receipt.tag)
-                    }
+                if let old, let group = try? AccessGeoSiteAdmission.checkedGroup(Self.intersection(offered, old)) {
+                    next.active[key] = group
+                    next.ledger.decisions[key] = .accepted(Version(
+                        release: candidate.receipt, scope: group.typedSHA256, expiry: candidate.expiresAt))
+                } else {
+                    next.active[key] = nil
+                    next.ledger.decisions[key] = .withdrawn(candidate.receipt.tag)
                 }
             }
         }
+        next.ledger.domesticApplication = DomesticApplication(receipt: candidate.receipt,
+            admissionVersion: AccessGeoSiteAdmission.formatVersion, suffixListSHA256: candidate.suffixListSHA256)
         try Task.checkCancellation()
         try await publish(next, context: context, expiresAt: candidate.expiresAt,
                           suffixSHA: candidate.suffixListSHA256, refreshed: refreshed, writeOverseas: includesOverseas) {
             whileValid() && self.observedReceipt == candidate.receipt
         }
-        if includesOverseas || candidate.overseasRejected, requestedOverseasPreview {
+        if hasOverseasOutcome, requestedOverseasPreview {
             requestedOverseasPreview = false
             display(status)
         }
-        if capturesOverseas {
+        if updatesOverseasPublication {
             pendingOverseasPolicy = nil
             overseasCeiling = nil
             overseasFlight?.keepJournal = false
@@ -1241,9 +1361,22 @@ final class AccessGeoSiteCache {
               let active = prior.overseasActive, !prior.overseasRecoveryHeld else { return nil }
         let usesCurrentBundle = prior.ledger.overseasApprovedFromBundle == true && active.receipt == bundledReceipt
         guard usesCurrentBundle || now.map({ active.expiresAt > $0 }) != false else { return nil }
-        if let hold = prior.overseasWithdrawal,
-           hold.requiresFreshApproval || hold.firstReceipt != receipt || hold.receipt != receipt { return nil }
+        if let hold = prior.overseasWithdrawal {
+            guard !hold.requiresFreshApproval,
+                  hold.domesticOnly == true || (hold.firstReceipt == receipt && hold.receipt == receipt) else { return nil }
+        }
         return selection.scope
+    }
+
+    // A failed exact replay must leave the interruption retryable. Both committed snapshots
+    // must match the verified receipt before the pre-crash intersection can be reused.
+    private nonisolated static func interruptedOverseasReplay(_ prior: Snapshot, for receipt: AccessGeoSiteAdmission.Receipt)
+        -> AccessOverseasCacheSnapshot? {
+        guard prior.overseasRecoveryHeld, prior.overseasInterruptedBeforeAdmission, prior.overseasWithdrawal == nil,
+              prior.ledger.overseasSelection?.enabled == true,
+              let active = prior.overseasActive, active.receipt == receipt,
+              prior.overseasStaged?.receipt == receipt else { return nil }
+        return active
     }
 
     private nonisolated static func prepareOverseas(_ candidate: AccessGeoSiteAdmission.Candidate,
@@ -1256,9 +1389,7 @@ final class AccessGeoSiteCache {
         }
         // An exact replay can retain a reverified approval, including any
         // restriction from an expansion that was pending before the crash.
-        if prior.overseasRecoveryHeld, prior.overseasInterruptedBeforeAdmission, prior.overseasWithdrawal == nil,
-           let active = prior.overseasActive, active.receipt == incoming.receipt,
-           prior.overseasStaged?.receipt == incoming.receipt {
+        if let active = interruptedOverseasReplay(prior, for: incoming.receipt) {
             return (incoming, active, prior.ledger.overseasExpansionPending == true,
                     prior.ledger.overseasIntersectionUnavailable == true)
         }
@@ -1280,7 +1411,7 @@ final class AccessGeoSiteCache {
         let now = readClock().date
         let old = Self.scope(category, in: current, at: now)
         guard let staged = Self.stagedScope(category, in: current, over: old, at: now),
-              (1...32).contains(staged.addedRules.count) else { return nil }
+              ExpansionReview(count: staged.addedRules.count) == .reviewable else { return nil }
         let text = staged.addedRules.map { "\($0.kind.rawValue):\($0.host)\n" }.joined()
         return Proposal(owner: context.owner, category: category, revision: context.revision, version: staged.release.tag,
             group: staged.group, addedRules: staged.addedRules, session: session, candidate: staged.release,
@@ -1324,7 +1455,7 @@ final class AccessGeoSiteCache {
     }
 
     func setRefreshState(_ state: RefreshState, using context: Context) throws {
-        guard var next = current, context == updateContext(), Self.validRefreshState(state)
+        guard var next = current, context == readyUpdateContext(), Self.validRefreshState(state)
         else { throw Failure.ineligible }
         let date = readClock().date
         markTime(date, in: &next.ledger)
@@ -1336,27 +1467,38 @@ final class AccessGeoSiteCache {
     /// A metadata validator is useful only while its durable receipt and
     /// selected, authorized active data can still be recovered.
     func conditionalReceipt(using context: Context) async -> ConditionalReceipt? {
-        guard context == updateContext(), let snapshot = current,
-              let etag = snapshot.ledger.refresh.etag, let receipt = snapshot.ledger.highWater,
-              hasValidActive(snapshot, receipt: receipt) else { return nil }
+        guard let proof = await verifiedRefreshReceipt(using: context, includeOverseas: wantsOverseasRules),
+              let etag = proof.etag else { return nil }
+        return ConditionalReceipt(etag: etag, receipt: proof.receipt, activeFile: proof.activeFile, stagedFile: proof.stagedFile)
+    }
+
+    struct VerifiedRefreshReceipt: Equatable, Sendable {
+        let receipt: AccessGeoSiteAdmission.Receipt
+        let etag: String?
+        fileprivate let activeFile: String?
+        fileprivate let stagedFile: String?
+    }
+
+    func verifiedRefreshReceipt(using context: Context, includeOverseas: Bool,
+                                explicit _: Bool = false) async -> VerifiedRefreshReceipt? {
+        guard context == readyUpdateContext(), let snapshot = current,
+              let application = snapshot.ledger.domesticApplication,
+              hasValidRefreshSnapshot(snapshot, application: application) else { return nil }
+        let receipt = application.receipt
         let record = snapshot.ledger
+        let etag = record.refresh.etag
         let activeFile = record.activeFile
-        let includeOverseas = wantsOverseasRules
-        if includeOverseas {
-            guard record.overseasStaged?.receipt == receipt,
-                  offeredOverseas(snapshot, at: readClock().date)?.reference == record.overseasStaged,
-                  record.overseasSelection?.enabled != true
-                    || snapshot.overseasActive.map({ $0.expiresAt > readClock().date }) == true else { return nil }
-        }
+        guard !includeOverseas || hasValidOverseasRefreshSnapshot(snapshot, receipt: receipt) else { return nil }
         let store = storage
         let intact = await Task.detached(priority: .utility) {
             guard let bytes = try? store.readLedger(), let disk = try? JSONDecoder().decode(Ledger.self, from: bytes),
                   disk.owner == record.owner, disk.selection == record.selection,
-                  disk.highWater == receipt, disk.refresh.etag == etag,
+                  disk.highWater == receipt, disk.domesticApplication == application, disk.refresh.etag == etag,
                   disk.activeFile == activeFile, disk.stagedFile == record.stagedFile,
                   disk.decisions == record.decisions, disk.overseasSelection == record.overseasSelection,
                   disk.overseasActive == record.overseasActive, disk.overseasStaged == record.overseasStaged,
-                  Self.loadBlob(.active, digest: activeFile, storage: store) == snapshot.active else { return false }
+                  Self.loadBlob(.active, digest: activeFile, storage: store) == snapshot.active,
+                  activeFile == nil || !snapshot.active.isEmpty else { return false }
             if includeOverseas {
                 for reference in [record.overseasActive, record.overseasStaged].compactMap({ $0 }) {
                     let asset = reference.receipt.database
@@ -1370,32 +1512,46 @@ final class AccessGeoSiteCache {
             }
             return true
         }.value
-        guard intact, !Task.isCancelled, context == updateContext(), let latest = current,
-              latest.ledger.highWater == receipt, latest.ledger.activeFile == activeFile,
+        guard intact, !Task.isCancelled, context == readyUpdateContext(), let latest = current,
+              latest.ledger.domesticApplication == application, latest.ledger.activeFile == activeFile,
               latest.ledger.stagedFile == record.stagedFile, latest.ledger.refresh.etag == etag,
-              !includeOverseas || offeredOverseas(latest, at: readClock().date)?.reference == record.overseasStaged,
-              hasValidActive(latest, receipt: receipt) else { return nil }
-        return ConditionalReceipt(etag: etag, receipt: receipt, activeFile: activeFile, stagedFile: record.stagedFile)
+              !includeOverseas || (latest.ledger.overseasActive == record.overseasActive
+                && latest.ledger.overseasStaged == record.overseasStaged
+                && hasValidOverseasRefreshSnapshot(latest, receipt: receipt)),
+              hasValidRefreshSnapshot(latest, application: application) else { return nil }
+        return VerifiedRefreshReceipt(receipt: receipt, etag: etag, activeFile: activeFile, stagedFile: record.stagedFile)
     }
 
-    private func hasValidActive(_ snapshot: Snapshot, receipt: AccessGeoSiteAdmission.Receipt) -> Bool {
+    private func hasValidOverseasRefreshSnapshot(_ snapshot: Snapshot, receipt: AccessGeoSiteAdmission.Receipt) -> Bool {
         let now = readClock().date
-        guard (try? receipt.expiry(at: now)) != nil else { return false }
-        // Manual mode keeps domestic categories but neither routes nor refreshes them.
-        let domestic = snapshot.ledger.selection.configuredCategories
-        let selected = domestic.map { Self.scope($0, in: snapshot, at: now) }
-        // An enabled, unexpired overseas snapshot proves the stored release too,
-        // including when every domestic category is bundled or awaiting approval.
-        let overseasCurrent = snapshot.ledger.overseasSelection?.enabled == true && snapshot.overseasWithdrawal == nil
-            && snapshot.overseasActive.map { $0.expiresAt > now } == true
-        if selected.isEmpty { return overseasCurrent }
-        return (overseasCurrent || selected.contains { if case .available(_, .some) = $0 { return true }; return false })
-            && selected.allSatisfy {
-                switch $0 {
-                case .available, .withdrawn: true
-                case .expired, .unavailable: false
-                }
+        guard let staged = snapshot.ledger.overseasStaged, staged.receipt == receipt,
+              offeredOverseas(snapshot, at: now)?.reference == staged else { return false }
+        // A verified offer can be current even when its approved intersection is empty.
+        // A missing active blob with a nonempty pointer still needs repair.
+        if snapshot.ledger.overseasSelection?.enabled == true, snapshot.ledger.overseasActive != nil {
+            return snapshot.overseasActive.map { $0.receipt == receipt && $0.expiresAt > now } == true
+        }
+        return true
+    }
+
+    private func hasValidRefreshSnapshot(_ snapshot: Snapshot, application: DomesticApplication) -> Bool {
+        let receipt = application.receipt
+        guard snapshot.ledger.highWater == receipt,
+              application.admissionVersion == AccessGeoSiteAdmission.formatVersion,
+              application.suffixListSHA256 == RegisteredDomain.verifiedGeoSiteSuffixListSHA256,
+              downloadAdmission()(receipt), (try? receipt.expiry(at: readClock().date)) != nil else { return false }
+        // A complete admission must account for every category, including those
+        // with a pending offer or no authorized rules, regardless of selection.
+        return snapshot.ledger.decisions.allSatisfy { key, decision in
+            switch decision {
+            case .accepted(let version), .expired(let version):
+                return version.release == receipt && snapshot.active[key]?.typedSHA256 == version.scope
+            case .withdrawn(let tag):
+                return tag == receipt.tag && snapshot.active[key] == nil
+            case .bundled:
+                return false
             }
+        }
     }
 
     func match(_ url: URL) -> Match { runtimeView().match(url, automaticRegion: automaticRegion) }
@@ -1430,7 +1586,7 @@ final class AccessGeoSiteCache {
         }.value
         try Task.checkCancellation()
         let clock = readClock()
-        guard context == updateContext(), expiresAt > clock.date, whileValid(),
+        guard context == readyUpdateContext(), expiresAt > clock.date, whileValid(),
               RegisteredDomain.verifiedGeoSiteSuffixListSHA256 == suffixSHA else { throw Failure.stale }
         if let latest = current?.ledger {
             next.ledger.refreshIntervalDays = latest.refreshIntervalDays
@@ -1520,7 +1676,8 @@ final class AccessGeoSiteCache {
         let restrictions = current.ledger.remotePolicy?.rules
         let paused = restrictions?.overseasPaused == true
         let rejected = approved.map { restrictions?.blocks($0.receipt.tag) == true } ?? false
-        let held = current.overseasRecoveryHeld || current.overseasWithdrawal != nil
+        let needsRevalidation = current.ledger.needsOverseasRevalidation
+        let held = needsRevalidation || current.overseasRecoveryHeld || current.overseasWithdrawal != nil
         let approvedFromBundle = current.ledger.overseasApprovedFromBundle == true
         let currentBundleApproved = approvedFromBundle && approved != nil && approved?.receipt == bundledOverseas?.receipt
         let expired = approved.map { $0.expiresAt <= date } ?? false
@@ -1552,7 +1709,7 @@ final class AccessGeoSiteCache {
         view.refreshDays = refreshPolicy(current.ledger, at: date).days
         view.overseas = OverseasView(selection: overseas, hasSavedSelection: current.ledger.overseasSelection != nil, policy: fallback ?? approved?.policy, pendingPolicy: pending, ceiling: ceiling,
             verifiedScopeWhileHeld: verifiedWhileHeld,
-            ready: status == .ready && !overseasSelectionUnsaved && !current.overseasRecoveryHeld
+            ready: status == .ready && !overseasSelectionUnsaved && !current.overseasRecoveryHeld && !needsRevalidation
                 && (current.overseasWithdrawal == nil || pending != nil || ceiling != nil)
                 && !paused && (fallback != nil || (!needsFallback && approved != nil)),
             activeTag: approved?.receipt.tag,
@@ -1562,8 +1719,10 @@ final class AccessGeoSiteCache {
             awaitingExpansion: includeStaged && overseas.enabled
                 && (current.overseasWithdrawal != nil || approved == nil || (needsFallback && fallback == nil)
                     || current.ledger.overseasExpansionPending == true),
-            remotelyPaused: paused, usingBundledRules: !paused && (fallback != nil || (currentBundleApproved && !rejected)),
-            bundledTag: fallback != nil || (currentBundleApproved && !rejected) ? bundledOverseas?.receipt.tag : nil,
+            remotelyPaused: paused, usingBundledRules: !paused && !needsRevalidation
+                && (fallback != nil || (currentBundleApproved && !rejected)),
+            bundledTag: !needsRevalidation && (fallback != nil || (currentBundleApproved && !rejected))
+                ? bundledOverseas?.receipt.tag : nil,
             unsaved: overseasSelectionUnsaved, refreshFailed: current.ledger.refresh.failureCount > 0 || current.ledger.overseasAdmissionFailed == true,
             previewRequested: requestedOverseasPreview)
         if includeStaged, status == .ready {
@@ -1576,7 +1735,8 @@ final class AccessGeoSiteCache {
 
     private nonisolated static func stagedScope(_ category: AccessGeoSiteCategory, in snapshot: Snapshot,
                                                 over scope: Scope, at now: Date) -> StagedScope? {
-        guard let receipt = snapshot.ledger.highWater, let expiry = try? receipt.expiry(at: now),
+        guard let receipt = snapshot.ledger.domesticApplication?.receipt ?? snapshot.ledger.highWater,
+              receipt == snapshot.ledger.highWater, let expiry = try? receipt.expiry(at: now),
               snapshot.ledger.remotePolicy?.rules.blocks(receipt.tag) != true,
               let group = snapshot.staged[category.rawValue] else { return nil }
         let added: [AccessGeoSiteCatalogue.Rule]
@@ -1667,6 +1827,9 @@ final class AccessGeoSiteCache {
             try storage.writeLedger(encode(record), creating: true)
         }
 
+        if record.overseasNeedsRevalidation == nil, record.needsOverseasRevalidation {
+            record.overseasNeedsRevalidation = true
+        }
         let rawActive = loadBlob(.active, digest: record.activeFile, storage: storage)
         let active = rawActive.filter { key, group in record.decisions[key]?.version?.scope == group.typedSHA256 }
         let staged = loadBlob(.staged, digest: record.stagedFile, storage: storage)
@@ -1717,6 +1880,16 @@ final class AccessGeoSiteCache {
             try? AccessOverseasCacheSnapshot.recover(reference, owner: record.owner, approved: nil,
                                                      storage: storage, now: clockFloor, verified: overseasActive)
         }
+        // The same DAT can offer a new category host after an app update.
+        // Keep the sealed approval and expose the verified difference for review.
+        if record.overseasSelection?.enabled == true, let approved, approved.mode == .categories,
+           let overseasActive, let offer = overseasStaged ?? (record.overseasApprovedFromBundle == true ? overseasActive : nil),
+           let proposed = try? offer.approving(approved) {
+            let delta = proposed.policy.expansion(over: overseasActive.policy)
+            if !delta.rules.isEmpty || !delta.removedExclusions.isEmpty {
+                record.overseasExpansionPending = true
+            }
+        }
         storage.prune(keep: record.files)
         return Snapshot(ledger: record, active: active, staged: staged,
                         overseasActive: overseasActive, overseasStaged: overseasStaged,
@@ -1733,7 +1906,13 @@ final class AccessGeoSiteCache {
               let retained = try bundled.narrowed(to: selection, retaining: previous)
         else { return snapshot }
 
+        if snapshot.ledger.needsOverseasRevalidation {
+            guard (try? bundled.receipt.validateSuccessor(of: snapshot.ledger.highWater)) != nil,
+                  (try? bundled.receipt.validateSuccessor(of: snapshot.ledger.overseasReceiptFloor)) != nil,
+                  snapshot.ledger.remotePolicy?.rules.blocks(bundled.receipt.tag) != true else { return snapshot }
+        }
         var next = snapshot
+        next.ledger.overseasNeedsRevalidation = false
         next.overseasActive = retained
         next.ledger.overseasActive = try retained.seal(owner: next.ledger.owner, storage: storage)
         next.advanceHighWater(toBundledReceipt: bundled.receipt)
@@ -1752,10 +1931,19 @@ final class AccessGeoSiteCache {
         guard let existing else { return next }
         if next.receipt.tag == existing.receipt.tag { try next.receipt.validateSuccessor(of: existing.receipt) }
         let latest = existing.receipt.tag > next.receipt.tag ? existing : next
-        let first = existing.firstReceipt.tag < next.firstReceipt.tag ? existing.firstReceipt : next.firstReceipt
+        let domesticOnly = existing.domesticOnly == true && next.domesticOnly == true
+        let first: AccessGeoSiteAdmission.Receipt
+        if existing.domesticOnly == true, !domesticOnly {
+            first = next.firstReceipt
+        } else if next.domesticOnly == true, !domesticOnly {
+            first = existing.firstReceipt
+        } else {
+            first = existing.firstReceipt.tag < next.firstReceipt.tag ? existing.firstReceipt : next.firstReceipt
+        }
         return OverseasWithdrawal(owner: latest.owner, publication: latest.publication, flight: latest.flight,
             receipt: latest.receipt, firstReceipt: first,
-            requiresFreshApproval: existing.requiresFreshApproval || next.requiresFreshApproval)
+            requiresFreshApproval: existing.requiresFreshApproval || next.requiresFreshApproval,
+            domesticOnly: domesticOnly ? true : nil)
     }
 
     private nonisolated static func validRefreshState(_ state: RefreshState) -> Bool {
@@ -1791,6 +1979,12 @@ final class AccessGeoSiteCache {
             guard (try? highest.validityDeadline()) != nil,
                   highest.tag != AccessGeoSiteCatalogue.bundled.tag
                   || highest.database.sha256 == AccessGeoSiteCatalogue.bundled.rawSHA256 else { return false }
+        }
+        if let application = record.domesticApplication {
+            guard let highest = record.highWater, application.admissionVersion > 0,
+                  AccessGeoSiteAdmission.isSHA256(application.suffixListSHA256),
+                  (try? application.receipt.validityDeadline()) != nil,
+                  (try? highest.validateSuccessor(of: application.receipt)) != nil else { return false }
         }
         if let floor = record.overseasReceiptFloor {
             guard (try? floor.validityDeadline()) != nil else { return false }

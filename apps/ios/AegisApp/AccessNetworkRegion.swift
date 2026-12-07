@@ -2,10 +2,30 @@ import AccessKit
 import Foundation
 import CoreText
 import Network
+import os
 
 // A separate session uses the system route, outside Aegis's WebKit stores and Access proxy.
 enum AccessNetworkRegionLookup {
-    enum Failure: Error { case unavailable, rateLimited(TimeInterval?) }
+    enum Failure: Error {
+        case unavailable
+        case rateLimited(untilEndpointUptime: TimeInterval)
+        case injectedRateLimit(retryAfter: TimeInterval?)
+        case coolingDown
+    }
+    private static let timeout: TimeInterval = 6
+    fileprivate static let failureCooldown: TimeInterval = 30
+    private static let processClockStart = ContinuousClock().now
+    private static let endpointDeadlines = OSAllocatedUnfairLock(initialState: [String: TimeInterval]())
+
+    fileprivate static var endpointUptime: TimeInterval {
+        let elapsed = processClockStart.duration(to: ContinuousClock().now).components
+        return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+    }
+
+    fileprivate static func rateLimitDuration(_ delay: TimeInterval?) -> TimeInterval {
+        guard let delay, delay.isFinite else { return failureCooldown }
+        return max(failureCooldown, delay)
+    }
 
     struct Detection: Equatable, Sendable {
         let region: AccessGeoSiteCache.Region
@@ -94,14 +114,27 @@ enum AccessNetworkRegionLookup {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 6
-        configuration.timeoutIntervalForResource = 6
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
         let session = URLSession(configuration: configuration, delegate: Delegate(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
+        try Task.checkCancellation()
+        let blockedUntil = endpointDeadlines.withLock { deadlines -> TimeInterval? in
+            guard let deadline = deadlines[host], endpointUptime < deadline else { return nil }
+            return deadline
+        }
+        if let blockedUntil { throw Failure.rateLimited(untilEndpointUptime: blockedUntil) }
         let (bytes, response) = try await session.bytes(from: url)
         guard let http = response as? HTTPURLResponse else { throw Failure.unavailable }
         if http.statusCode == 429 {
-            throw Failure.rateLimited(retryDelay(http.value(forHTTPHeaderField: "Retry-After")))
+            let observedAt = endpointUptime
+            let delay = retryDelay(http.value(forHTTPHeaderField: "Retry-After"))
+            let deadline = endpointDeadlines.withLock { deadlines in
+                let deadline = max(deadlines[host] ?? 0, observedAt + rateLimitDuration(delay))
+                deadlines[host] = deadline
+                return deadline
+            }
+            throw Failure.rateLimited(untilEndpointUptime: deadline)
         }
         guard http.statusCode == 200 else { throw Failure.unavailable }
         var body = Data()
@@ -112,14 +145,28 @@ enum AccessNetworkRegionLookup {
         return try detection(in: body)
     }
 
-    private static func retryDelay(_ header: String?) -> TimeInterval? {
-        guard let value = header?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
-        if let seconds = UInt(value) { return TimeInterval(seconds) }
+    static func retryDelay(_ header: String?, now: Date = .now) -> TimeInterval? {
+        guard let value = header?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        if value.utf8.allSatisfy({ (48...57).contains($0) }) {
+            guard let seconds = TimeInterval(value), seconds.isFinite else { return nil }
+            return seconds
+        }
         let date = DateFormatter()
         date.locale = Locale(identifier: "en_US_POSIX")
         date.timeZone = TimeZone(secondsFromGMT: 0)
-        date.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        return date.date(from: value).map { max(0, $0.timeIntervalSinceNow) }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = date.timeZone
+        date.calendar = calendar
+        // RFC 9110 HTTP-date also accepts the older RFC 850 and asctime forms.
+        date.twoDigitStartDate = calendar.date(byAdding: .year, value: -50, to: now)
+        for format in ["EEE, dd MMM yyyy HH:mm:ss 'GMT'", "EEEE, dd-MMM-yy HH:mm:ss 'GMT'",
+                       "EEE MMM dd HH:mm:ss yyyy", "EEE MMM  d HH:mm:ss yyyy"] {
+            date.dateFormat = format
+            if let parsed = date.date(from: value), date.string(from: parsed) == value {
+                return max(0, parsed.timeIntervalSince(now))
+            }
+        }
+        return nil
     }
 }
 
@@ -129,19 +176,22 @@ final class AccessNetworkRegionResolver {
     enum State: Equatable { case idle, checking, resolved(AccessGeoSiteCache.Region), unavailable }
     enum Change: Equatable { case state, invalidated, resolved, lookupFailed }
 
+    private static let cacheLifetime = 180
+    private static let failureCooldown = AccessNetworkRegionLookup.failureCooldown
     private let lookup: Lookup
     private let uptime: () -> TimeInterval
+    private let endpointUptime: () -> TimeInterval
     private let monitor: NWPathMonitor?
     private var path: NWPath?
     private var connected = false
     private var demand: () -> Bool = { false }
     private var nextAttempt: TimeInterval = 0
-    private var rateLimit: TimeInterval = 0
+    private var endpointRateLimit: TimeInterval = 0
+    private var injectedRateLimit: TimeInterval = 0
     private var expires: TimeInterval = 0
     private var request: UUID?
     private var task: Task<Void, Never>?
-    private var previewRequest: UUID?
-    private var previewOwnsTask = false
+    private var servesFormalDemand = false
     private struct Preview {
         let eligible: () -> Bool
         let changed: (State) -> Void
@@ -165,14 +215,17 @@ final class AccessNetworkRegionResolver {
     }
 
     var currentRegion: AccessGeoSiteCache.Region? { uptime() < expires ? appliedRegion : nil }
+    var isRateLimited: Bool { endpointUptime() < endpointRateLimit || uptime() < injectedRateLimit }
     var currentState: State {
         if case .resolved = state, currentRegion == nil { return .idle }
         return state
     }
 
     init(lookup: @escaping Lookup, uptime: (() -> TimeInterval)? = nil,
+         endpointUptime: (() -> TimeInterval)? = nil,
          monitorNetwork: Bool = true) {
         self.lookup = lookup
+        self.endpointUptime = endpointUptime ?? { AccessNetworkRegionLookup.endpointUptime }
         let clock = ContinuousClock()
         let start = clock.now
         self.uptime = uptime ?? {
@@ -200,26 +253,26 @@ final class AccessNetworkRegionResolver {
 
     func networkChanged(connected: Bool) {
         self.connected = connected
-        cancelPreview()
         cancel()
         invalidateExpiry()
+        cancelPreview()
         nextAttempt = 0
-        publish(nil, state: demand() && !connected ? .unavailable : .idle,
+        let blocked = !connected || isRateLimited
+        publish(nil, state: demand() && blocked ? .unavailable : .idle,
                 change: appliedRegion == nil ? .state : .invalidated)
         start()
     }
 
     func setDemand(startIfNeeded: Bool = true, _ needed: @escaping () -> Bool) {
         demand = needed
-        if !demand(), task != nil, !(request == previewRequest && hasEligiblePreview) {
-            cancel()
-            publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle)
-        } else if startIfNeeded { start() }
+        if !demand() { discardUnneededRequest() }
+        else if startIfNeeded { start() }
     }
 
     func reset() {
         demand = { false }
-        if !(request == previewRequest && hasEligiblePreview) { cancel() }
+        servesFormalDemand = false
+        if !hasEligiblePreview { cancel() }
         invalidateExpiry()
         nextAttempt = 0
         publish(nil, state: .idle)
@@ -229,31 +282,11 @@ final class AccessNetworkRegionResolver {
 
     func preview(id: UUID = UUID(), eligible: @escaping () -> Bool, changed: @escaping (State) -> Void) {
         guard eligible() else { changed(.unavailable); return }
-        if pendingPreviewIDs.contains(id), task != nil, previewRequest == request { return }
+        if pendingPreviewIDs.contains(id) { return }
         previews[id] = Preview(eligible: eligible, changed: changed)
-        if let request, task != nil {
-            if previewRequest != request { previewOwnsTask = false }
-            previewRequest = request
-            pendingPreviewIDs.insert(id)
-            changed(.checking)
-            return
-        }
-        guard connected, uptime() >= rateLimit else { changed(.unavailable); return }
+        guard connected, !isRateLimited else { changed(.unavailable); return }
         pendingPreviewIDs.insert(id)
-        let requestID = UUID()
-        previewRequest = requestID
-        previewOwnsTask = true
-        request = requestID
-        let lookup = self.lookup
-        task = Task { [weak self] in
-            guard !Task.isCancelled else { return }
-            guard self?.hasEligiblePreview == true else { self?.validatePreview(); return }
-            let result: Result<AccessNetworkRegionLookup.Detection, Error>
-            do { result = .success(try await lookup()) }
-            catch { result = .failure(error) }
-            guard !Task.isCancelled else { return }
-            self?.completePreview(result, request: requestID)
-        }
+        if task == nil { launch() }
         changed(.checking)
     }
 
@@ -261,22 +294,13 @@ final class AccessNetworkRegionResolver {
         guard let preview = previews.removeValue(forKey: id) else { return }
         pendingPreviewIDs.remove(id)
         preview.changed(.idle)
-        if pendingPreviewIDs.isEmpty {
-            let wasRunning = request == previewRequest && (previewOwnsTask || !demand())
-            previewRequest = nil
-            previewOwnsTask = false
-            if wasRunning { cancel() }
-        }
+        discardUnneededRequest()
     }
 
-    func cancelPreview() {
+    private func cancelPreview() {
         let old = Array(previews.values)
         previews.removeAll()
         pendingPreviewIDs.removeAll()
-        let wasRunning = request == previewRequest && (previewOwnsTask || !demand())
-        previewRequest = nil
-        previewOwnsTask = false
-        if wasRunning { cancel() }
         for preview in old { preview.changed(.idle) }
     }
 
@@ -284,79 +308,105 @@ final class AccessNetworkRegionResolver {
         for (id, preview) in previews where !preview.eligible() { cancelPreview(id: id) }
     }
 
-    private func completePreview(_ result: Result<AccessNetworkRegionLookup.Detection, Error>, request id: UUID) {
-        guard previewRequest == id, request == id else { return }
-        task = nil
-        request = nil
-        publishPreview(result)
-        start()
-    }
-
     private func publishPreview(_ result: Result<AccessNetworkRegionLookup.Detection, Error>) {
-        if case .failure(let error) = result,
-           case AccessNetworkRegionLookup.Failure.rateLimited(let delay) = error {
-            rateLimit = uptime() + max(30, delay ?? 30)
-        }
-        validatePreview()
-        for id in pendingPreviewIDs {
-            guard let preview = previews[id] else { continue }
+        let completed = pendingPreviewIDs
+        pendingPreviewIDs.removeAll()
+        for id in completed {
+            guard let preview = previews[id], preview.eligible() else {
+                cancelPreview(id: id)
+                continue
+            }
             switch result {
             case .success(let detection): preview.changed(.resolved(detection.region))
-            case .failure:
-                nextAttempt = uptime() + 30
-                preview.changed(.unavailable)
+            case .failure: preview.changed(.unavailable)
             }
         }
-        pendingPreviewIDs.removeAll()
     }
 
     private func start(force: Bool = false) {
-        guard task == nil, demand() else { return }
-        guard connected else { publish(nil, state: .unavailable); return }
+        guard !servesFormalDemand, demand(), force || currentRegion == nil else { return }
         let now = uptime()
-        guard now >= rateLimit, force || (currentRegion == nil && now >= nextAttempt) else { return }
+        guard connected, !isRateLimited else {
+            invalidateExpiry()
+            // A rate-limited path has no pending lookup to wait for. An offline
+            // page can still wait for reconnection unless this was a manual retry.
+            let change: Change = connected || force ? .lookupFailed : .state
+            publish(appliedRegion, state: .unavailable, change: change)
+            return
+        }
+        guard force || now >= nextAttempt else { return }
         invalidateExpiry()
+        servesFormalDemand = true
+        if task == nil { launch() }
+        publish(appliedRegion, state: .checking)
+    }
+
+    private func launch() {
         let id = UUID()
         request = id
         let lookup = self.lookup
         task = Task { [weak self] in
             guard !Task.isCancelled else { return }
-            guard self?.demand() == true || self?.hasEligiblePreview == true else {
-                self?.complete(.failure(AccessNetworkRegionLookup.Failure.unavailable), request: id)
-                return
-            }
+            if let self {
+                self.validatePreview()
+                self.discardUnneededRequest()
+                guard self.request == id, !Task.isCancelled else { return }
+                // A cancelled lookup may have observed a 429 after this task was queued.
+                guard !self.isRateLimited else {
+                    self.complete(.failure(AccessNetworkRegionLookup.Failure.coolingDown), request: id)
+                    return
+                }
+            } else { return }
             let result: Result<AccessNetworkRegionLookup.Detection, Error>
             do { result = .success(try await lookup()) }
             catch { result = .failure(error) }
+            // A reply can lose publication eligibility while still rate-limiting the endpoint.
+            if case .failure(let error) = result { self?.recordRateLimit(error) }
             guard !Task.isCancelled else { return }
             self?.complete(result, request: id)
         }
-        publish(appliedRegion, state: .checking)
+    }
+
+    private func recordRateLimit(_ error: Error) {
+        switch error as? AccessNetworkRegionLookup.Failure {
+        case .rateLimited(let deadline)?:
+            endpointRateLimit = max(endpointRateLimit, deadline)
+        case .injectedRateLimit(let delay)?:
+            let deadline = uptime() + AccessNetworkRegionLookup.rateLimitDuration(delay)
+            injectedRateLimit = max(injectedRateLimit, deadline)
+        default:
+            break
+        }
     }
 
     private func complete(_ result: Result<AccessNetworkRegionLookup.Detection, Error>, request id: UUID) {
         guard request == id else { return }
+        let formalResult = servesFormalDemand && demand()
         task = nil
         request = nil
-        if previewRequest == id { publishPreview(result) }
-        guard demand() else {
-            publish(appliedRegion, state: currentRegion.map(State.resolved) ?? .idle)
+        servesFormalDemand = false
+        let now = uptime()
+        publishPreview(result)
+        guard formalResult else {
+            if state == .checking { publish(appliedRegion, state: .idle) }
             return
         }
-        let now = uptime()
         switch result {
         case .success(let value):
-            expires = now + 180
+            expires = now + TimeInterval(Self.cacheLifetime)
             expiryTask = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(180)) } catch { return }
+                do { try await Task.sleep(for: .seconds(Self.cacheLifetime)) } catch { return }
                 guard let self, self.currentRegion == nil, case .resolved = self.state else { return }
                 self.publish(self.appliedRegion, state: .idle)
             }
             publish(value.region, state: .resolved(value.region), change: .resolved, countryCode: value.countryCode)
         case .failure(let error):
-            nextAttempt = now + 30
-            if case AccessNetworkRegionLookup.Failure.rateLimited(let delay) = error {
-                rateLimit = now + max(30, delay ?? 30)
+            // A refused send must not prolong the wait across the 429 boundary.
+            switch error as? AccessNetworkRegionLookup.Failure {
+            case .rateLimited?, .injectedRateLimit?, .coolingDown?:
+                break
+            default:
+                nextAttempt = now + Self.failureCooldown
             }
             // A same-path failure makes new routes unknown. Keep the last
             // applied policy for comparing already committed documents.
@@ -364,10 +414,23 @@ final class AccessNetworkRegionResolver {
         }
     }
 
+    private func discardUnneededRequest() {
+        guard task != nil else { return }
+        if servesFormalDemand && !demand() {
+            servesFormalDemand = false
+            publish(appliedRegion, state: .idle)
+        }
+        if !servesFormalDemand && !hasEligiblePreview {
+            cancel()
+            validatePreview()
+        }
+    }
+
     private func cancel() {
         task?.cancel()
         task = nil
         request = nil
+        servesFormalDemand = false
     }
 
     private func invalidateExpiry() {
@@ -379,7 +442,9 @@ final class AccessNetworkRegionResolver {
 
     private func publish(_ region: AccessGeoSiteCache.Region?, state: State, change: Change = .state,
                          countryCode: String? = nil) {
-        guard self.state != state || appliedRegion != region || self.countryCode != countryCode else { return }
+        // A refused request can finish coordinator demand without a state change.
+        guard change == .lookupFailed || self.state != state || appliedRegion != region || self.countryCode != countryCode
+        else { return }
         self.countryCode = countryCode
         appliedRegion = region
         self.state = state

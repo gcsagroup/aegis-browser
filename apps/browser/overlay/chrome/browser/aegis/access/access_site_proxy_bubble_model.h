@@ -3,6 +3,7 @@
 #ifndef CHROME_BROWSER_AEGIS_ACCESS_ACCESS_SITE_PROXY_BUBBLE_MODEL_H_
 #define CHROME_BROWSER_AEGIS_ACCESS_ACCESS_SITE_PROXY_BUBBLE_MODEL_H_
 
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -53,6 +54,10 @@ struct AccessSiteProxyBubbleSnapshot {
       AccessSiteProxyConnectionStatusId::kIdle;
   // Readable publication/session failure from P-mac-3. Empty when healthy.
   std::string failure_reason;
+  std::optional<std::string> strict_group;
+  std::optional<std::string> selectable_strict_group;
+  bool strict_binding_ready = false;
+  bool strict_last_proxy_error = false;
 
   friend bool operator==(const AccessSiteProxyBubbleSnapshot&,
                          const AccessSiteProxyBubbleSnapshot&) = default;

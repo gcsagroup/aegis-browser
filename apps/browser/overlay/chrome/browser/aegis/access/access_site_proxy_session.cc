@@ -164,14 +164,17 @@ AccessSiteProxySessionMutationPlan BuildSiteProxySessionMutationPlan(
     std::string_view proxy_group_id,
     std::string_view operation_id,
     uint64_t expected_revision,
-    bool website_context) {
+    bool website_context,
+    bool strict) {
   AccessSiteProxySessionMutationPlan plan;
   AccessSiteIntentMutationInput input;
   input.intent = intent;
   input.host = host;
   input.owner = owner;
   input.website_context = website_context;
-  input.site_toggle_id = AppendMessage(website_context ? "bubble-site:" : "bubble:", host.value);
+  input.site_toggle_id = AppendMessage(
+      strict ? "strict-site:" : website_context ? "bubble-site:" : "bubble:",
+      host.value);
   input.operation_id = std::string(operation_id);
   input.expected_revision = expected_revision;
   // Length-prefixed fields make the fingerprint unambiguous even when owner
@@ -181,7 +184,8 @@ AccessSiteProxySessionMutationPlan BuildSiteProxySessionMutationPlan(
     input.request_fingerprint += std::to_string(value.size()) + ":";
     input.request_fingerprint.append(value);
   };
-  append_field(website_context ? "bubble-website-session-v1" : "bubble-session-v1");
+  append_field(strict ? "strict-site-session-v1" :
+               website_context ? "bubble-website-session-v1" : "bubble-session-v1");
   append_field(host.value);
   append_field(std::to_string(static_cast<int>(intent)));
   append_field(std::to_string(static_cast<int>(owner.channel)));

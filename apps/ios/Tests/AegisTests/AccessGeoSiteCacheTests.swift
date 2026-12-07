@@ -18,6 +18,45 @@ final class AccessGeoSiteCacheTests: XCTestCase {
     private let outside = URL(string: "https://example.net/")!
     private let smartAll = Cache.Selection(mode: .smart, categories: [.debian, .douban, .meituan])
 
+    func testRegionBetaEntryUsesExistingChannelAndOrdinaryScopeGates() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        func check(_ channel: AccessReleaseChannel, alpha: Bool = false, beta: Bool = false,
+                   offered: Bool, showsBeta: Bool = false, context: String) throws {
+            let coordinator = AccessHostStoreCoordinator(channel: channel, alphaWebsiteAcceleration: alpha,
+                                                         privateBetaWebsiteAcceleration: beta)
+            let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+            defer { browser.closeWindow() }
+            XCTAssertEqual(coordinator.showsNetworkRegionBeta, showsBeta, context)
+            XCTAssertEqual(coordinator.offersWebsiteAcceleration(for: try XCTUnwrap(browser.activeTab)), offered, context)
+            browser.switchProfile(to: .privateMode)
+            XCTAssertFalse(coordinator.offersWebsiteAcceleration(for: try XCTUnwrap(browser.activeTab)), context)
+        }
+
+        for internalBeta in [true, false] {
+            for hasCatalogue in [true, false] {
+                let catalogue = AccessAlphaNodeCatalogue(channel: "beta", profile: "beta", bundleID: "com.gcsa.aegis",
+                    data: nil, privateBetaData: internalBeta && hasCatalogue ? Data() : nil,
+                    externalBetaData: !internalBeta && hasCatalogue ? Data() : nil,
+                    internalTesting: internalBeta, defaults: defaults)
+                let context = "Beta internal=\(internalBeta) catalogue=\(hasCatalogue)"
+                // A present but locked catalogue still qualifies for the settings entry.
+                XCTAssertEqual(catalogue.isBetaCatalogue, hasCatalogue, context)
+                XCTAssertFalse(catalogue.enablesWebsiteAcceleration, context)
+                try check(.beta, beta: catalogue.isBetaCatalogue, offered: hasCatalogue, showsBeta: hasCatalogue,
+                          context: context)
+            }
+        }
+        try check(.dev, offered: true, context: "Dev")
+        try check(.alpha, alpha: true, offered: true, context: "Qualified Alpha")
+        try check(.alpha, offered: false, context: "Unqualified Alpha")
+        for channel in [AccessReleaseChannel.release, .unknown] {
+            try check(channel, alpha: true, beta: true, offered: false, context: channel.rawValue)
+        }
+    }
+
     func testFreshCoordinatorDefaultsToAutomaticRegionAndManualWebsites() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
@@ -134,6 +173,56 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(requestCount, 1)
     }
 
+    func testManualRegionCancelsOtherWindowsExplicitDemandBeforeAutomaticIsRestored() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: .init(mode: .manual, automaticScope: .all, regionSource: .automatic))
+        let calls = RegionLookupCalls()
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let protectedURL = try XCTUnwrap(URL(string: "https://protected.example.invalid/"))
+        let protectedHost = try XCTUnwrap(protectedURL.host)
+        defaults.set([protectedHost: "privacy"], forKey: "browser.websiteAcceleration.siteChoices.v1")
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, locationPreferences: defaults,
+                                                     geoSiteCache: cache, networkRegion: resolver)
+        let first = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        let second = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { first.closeWindow(); second.closeWindow() }
+        first.setWindowForeground(true)
+        second.setWindowForeground(true)
+        let protectedTab = try XCTUnwrap(second.activeTab)
+        protectedTab.loadFromAddressBar(protectedURL)
+        XCTAssertTrue(coordinator.isRegionDetectionBlockedByLocationProtection(for: protectedTab))
+
+        let firstEdit = try coordinator.beginRegionEdit(for: first)
+        coordinator.retryNetworkRegion(for: firstEdit, browser: first)
+        try await waitForRegion { await calls.count == 1 }
+        let manualEdit = try coordinator.beginRegionEdit(for: second)
+        try coordinator.commitRegionEdit(manualEdit, source: .manual, region: .outsideMainland, for: second)
+        XCTAssertEqual(resolver.currentState, .idle)
+
+        // Saving from this protected tab cannot create a new explicit demand.
+        XCTAssertTrue(coordinator.isRegionDetectionBlockedByLocationProtection(for: protectedTab))
+        let automaticEdit = try coordinator.beginRegionEdit(for: second)
+        try coordinator.commitRegionEdit(automaticEdit, source: .automatic, region: nil, for: second)
+        XCTAssertEqual(cache.selection?.regionSource, .automatic)
+        XCTAssertEqual(resolver.currentState, .idle, "Restoring automatic mode must not revive the other window's retry")
+        await calls.finish(0, with: .success(.outsideMainland))
+        let countAfterRestoringAutomatic = await calls.count
+        XCTAssertEqual(countAfterRestoringAutomatic, 1)
+        XCTAssertNil(resolver.currentRegion)
+
+        let newEdit = try coordinator.beginRegionEdit(for: first)
+        coordinator.retryNetworkRegion(for: newEdit, browser: first)
+        try await waitForRegion { await calls.count == 2 }
+        await calls.finish(1, with: .success(.mainland))
+        try await waitForRegion { resolver.currentRegion == .mainland }
+    }
+
     func testRegionalConfirmationStartsDetectionOnlyAfterAutomaticSourceIsCommitted() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
@@ -205,6 +294,102 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(cache.selection?.region, .outsideMainland)
         second.switchProfile(to: .privateMode)
         XCTAssertThrowsError(try coordinator.beginRegionEdit(for: second))
+    }
+
+    func testRegionEditRenewsOnActionAfterForegroundWithoutRestartingPreview() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        let saved = Cache.Selection(mode: .manual, region: .mainland, automaticScope: .all, regionSource: .manual)
+        await cache.restore(migrating: saved)
+        let calls = RegionLookupCalls()
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let edit = try coordinator.beginRegionEdit(for: browser)
+        let draft = AccessRegionDraft(source: .manual, region: .outsideMainland)
+        coordinator.previewRegion(for: edit, browser: browser)
+        try await waitForRegion { await calls.count == 1 }
+
+        browser.setWindowForeground(false)
+        XCTAssertEqual(coordinator.regionPreviewState(for: edit), .idle)
+        XCTAssertThrowsError(try coordinator.revalidateRegionEdit(edit, for: browser)) {
+            XCTAssertEqual($0 as? Cache.Failure, .ineligible)
+        }
+        browser.setWindowForeground(true)
+        let renewed = try coordinator.revalidateRegionEdit(edit, for: browser)
+        XCTAssertEqual(renewed.id, edit.id)
+        XCTAssertEqual(renewed.selection, saved)
+        coordinator.previewRegion(for: edit, browser: browser)
+        await calls.finish(0, with: .success(.mainland))
+        let countAfterResume = await calls.count
+        XCTAssertEqual(countAfterResume, 1)
+        XCTAssertEqual(coordinator.regionPreviewState(for: renewed), .idle)
+        XCTAssertThrowsError(try coordinator.commitRegionEdit(edit, source: draft.source, region: draft.region, for: browser))
+
+        coordinator.previewRegion(for: renewed, browser: browser)
+        try await waitForRegion { await calls.count == 2 }
+        await calls.finish(1, with: .success(.mainland))
+        try await waitForRegion { coordinator.regionPreviewState(for: renewed) == .resolved(.mainland) }
+        XCTAssertNil(resolver.currentRegion)
+        XCTAssertEqual(cache.selection, saved)
+        try coordinator.commitRegionEdit(renewed, source: draft.source, region: draft.region, for: browser)
+        XCTAssertEqual(cache.selection?.region, draft.region)
+    }
+
+    func testRegionEditRenewalRejectsSelectionConflictAndTabRoundTripAndRespectsPrivacy() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        var saved = Cache.Selection(mode: .manual, region: .mainland, automaticScope: .all, regionSource: .automatic)
+        await cache.restore(migrating: saved)
+        let calls = RegionLookupCalls()
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["protected.example.invalid": "privacy"], forKey: "browser.websiteAcceleration.siteChoices.v1")
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, locationPreferences: defaults,
+                                                     geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+
+        let edit = try coordinator.beginRegionEdit(for: browser)
+        browser.setWindowForeground(false)
+        let originalTab = try XCTUnwrap(browser.activeTab)
+        browser.newTab()
+        browser.activeTabID = originalTab.id
+        browser.setWindowForeground(true)
+        XCTAssertThrowsError(try coordinator.revalidateRegionEdit(edit, for: browser)) {
+            XCTAssertEqual($0 as? Cache.Failure, .stale)
+        }
+
+        let conflictingEdit = try coordinator.beginRegionEdit(for: browser)
+        browser.setWindowForeground(false)
+        saved.region = .outsideMainland
+        try cache.setSelection(saved)
+        browser.setWindowForeground(true)
+        XCTAssertThrowsError(try coordinator.revalidateRegionEdit(conflictingEdit, for: browser)) {
+            XCTAssertEqual($0 as? Cache.Failure, .stale)
+        }
+
+        let resumableEdit = try coordinator.beginRegionEdit(for: browser)
+        browser.setWindowForeground(false)
+        originalTab.adoptPolicyMainFrameNavigationForTests(url: URL(string: "https://protected.example.invalid/")!)
+        browser.setWindowForeground(true)
+        let renewed = try coordinator.revalidateRegionEdit(resumableEdit, for: browser)
+        XCTAssertTrue(coordinator.isRegionDetectionBlockedByLocationProtection(for: originalTab))
+        coordinator.retryNetworkRegion(for: renewed, browser: browser)
+        coordinator.previewRegion(for: renewed, browser: browser)
+        XCTAssertEqual(resolver.currentState, .idle)
+        XCTAssertEqual(coordinator.regionPreviewState(for: renewed), .idle)
+        let count = await calls.count
+        XCTAssertEqual(count, 0)
     }
 
     func testRegionChangeNoticeRequiresApprovedDestinationAndSkipsFirstAndSameResult() async throws {
@@ -301,6 +486,153 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         manual.regionSource = .manual
         try cold.setSelection(manual)
         XCTAssertEqual(cold.match(douban), .managed)
+    }
+
+    func testPassiveRegionLookupRequiresLiveDomesticApprovalAndAllowsExplicitRetryWithoutIt() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        let selection = Cache.Selection(mode: .smart, categories: [.douban], automaticScope: .categories,
+                                        mainlandEnabled: true, regionSource: .automatic)
+        await cache.restore(migrating: selection)
+        let withdrawn = try Self.candidate(1, database: combined(debian: bundled(.debian),
+            douban: [], meituan: bundled(.meituan)))
+        try await cache.apply(withdrawn, using: XCTUnwrap(cache.updateContext()))
+        guard case .withdrawn? = cache.runtimeView().groups[.douban] else {
+            return XCTFail("The only selected category must be withdrawn")
+        }
+        let calls = RegionLookupCalls()
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        tab.adoptPolicyMainFrameNavigationForTests(url: outside)
+        coordinator.mainFrameRouteApproved(tab: tab, url: outside, sequence: 0)
+        XCTAssertEqual(resolver.currentState, .idle)
+
+        let offered = try Self.candidate(2, database: combined(debian: bundled(.debian),
+            douban: [Vector.rule(2, "new-coverage.example.com")], meituan: bundled(.meituan)))
+        try await cache.apply(offered, using: XCTUnwrap(cache.updateContext()))
+        let proposal = try XCTUnwrap(cache.proposal(for: .douban))
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.currentState, .idle, "A proposed scope cannot trigger detection")
+        let countBeforeApproval = await calls.count
+        XCTAssertEqual(countBeforeApproval, 0)
+
+        try await cache.confirm(proposal)
+        try await waitForRegion { await calls.count == 1 }
+        await calls.finish(0, with: .success(.outsideMainland))
+        try await waitForRegion { resolver.currentRegion == .outsideMainland }
+        tab.adoptPolicyMainFrameNavigationForTests(url: outside)
+        coordinator.mainFrameRouteApproved(tab: tab, url: outside, sequence: 0)
+        fixture.clock.advance(by: offered.expiresAt.timeIntervalSince(fixture.clock.wall) + 1)
+        guard case .available? = cache.view.groups[.douban], case .withdrawn? = cache.runtimeView().groups[.douban] else {
+            return XCTFail("Runtime expiry must take effect before the published cache checkpoint")
+        }
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.currentState, .idle)
+        let countAfterExpiry = await calls.count
+        XCTAssertEqual(countAfterExpiry, 1)
+
+        let edit = try coordinator.beginRegionEdit(for: browser)
+        coordinator.retryNetworkRegion(for: edit, browser: browser)
+        try await waitForRegion { await calls.count == 2 }
+        await calls.finish(1, with: .success(.mainland))
+        try await waitForRegion { resolver.currentRegion == .mainland }
+    }
+
+    func testPassiveRegionLookupRequiresLiveApprovedOverseasPolicy() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        let selection = Cache.Selection(mode: .smart, categories: [], automaticScope: .all,
+                                        mainlandEnabled: false, regionSource: .automatic)
+        await cache.restore(migrating: selection)
+        let calls = RegionLookupCalls()
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        tab.adoptPolicyMainFrameNavigationForTests(url: outside)
+        coordinator.mainFrameRouteApproved(tab: tab, url: outside, sequence: 0)
+
+        try cache.requestOverseasPreview()
+        let offered = try Self.overseas(1, positive: ["google.com"], excluding: [])
+        try await cache.apply(offered, using: XCTUnwrap(cache.updateContext()))
+        XCTAssertNotNil(cache.overseasPreview)
+        XCTAssertEqual(resolver.currentState, .idle)
+        let countBeforeApproval = await calls.count
+        XCTAssertEqual(countBeforeApproval, 0)
+
+        let choice = AccessOverseasSelection(enabled: true, mode: .all)
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: choice)) { true }
+        XCTAssertEqual(cache.runtimeView().overseas.match(URL(string: "https://google.com/")!), .managed)
+        try await waitForRegion { await calls.count == 1 }
+        await calls.finish(0, with: .success(.mainland))
+        try await waitForRegion { resolver.currentRegion == .mainland }
+        tab.adoptPolicyMainFrameNavigationForTests(url: outside)
+        coordinator.mainFrameRouteApproved(tab: tab, url: outside, sequence: 0)
+        fixture.clock.advance(by: offered.expiresAt.timeIntervalSince(fixture.clock.wall) + 1)
+        XCTAssertTrue(cache.view.overseas.ready)
+        XCTAssertTrue(cache.runtimeView().overseas.selection.hasEnabledScope)
+        XCTAssertFalse(cache.runtimeView().overseas.ready)
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.currentState, .idle)
+        let countAfterExpiry = await calls.count
+        XCTAssertEqual(countAfterExpiry, 1)
+    }
+
+    func testPassiveRegionLookupRechecksCoverageWhenApprovedOverseasPolicyChanges() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        let selection = Cache.Selection(mode: .smart, categories: [], automaticScope: .all,
+                                        mainlandEnabled: false, regionSource: .automatic)
+        await cache.restore(migrating: selection)
+        try cache.requestOverseasPreview()
+        let empty = try Self.overseas(1, positive: ["google.com"], excluding: ["google.com"])
+        try await cache.apply(empty, using: XCTUnwrap(cache.updateContext()))
+        let choice = AccessOverseasSelection(enabled: true, mode: .all)
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: choice)) { true }
+        XCTAssertTrue(cache.runtimeView().overseas.ready)
+        XCTAssertEqual(cache.runtimeView().overseas.match(URL(string: "https://google.com/")!), .original)
+
+        let calls = RegionLookupCalls()
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        let tab = try XCTUnwrap(browser.activeTab)
+        tab.adoptPolicyMainFrameNavigationForTests(url: outside)
+        coordinator.mainFrameRouteApproved(tab: tab, url: outside, sequence: 0)
+        XCTAssertEqual(resolver.currentState, .idle)
+
+        let expanded = try Self.overseas(2, positive: ["google.com"], excluding: [])
+        try await cache.apply(expanded, using: XCTUnwrap(cache.updateContext()))
+        XCTAssertTrue(cache.view.overseas.awaitingExpansion)
+        XCTAssertEqual(resolver.currentState, .idle)
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: choice)) { true }
+        try await waitForRegion { await calls.count == 1 }
+        await calls.finish(0, with: .success(.mainland))
+        try await waitForRegion { resolver.currentRegion == .mainland }
+
+        let narrowed = try Self.overseas(3, positive: ["google.com"], excluding: ["google.com"])
+        try await cache.apply(narrowed, using: XCTUnwrap(cache.updateContext()))
+        tab.adoptPolicyMainFrameNavigationForTests(url: outside)
+        coordinator.mainFrameRouteApproved(tab: tab, url: outside, sequence: 0)
+        resolver.networkChanged(connected: true)
+        XCTAssertTrue(cache.runtimeView().overseas.ready)
+        XCTAssertEqual(resolver.currentState, .idle)
+        let count = await calls.count
+        XCTAssertEqual(count, 1)
     }
 
     func testUnknownAutomaticRegionPreservesRuleLedgerHolds() async throws {
@@ -458,10 +790,18 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         try await waitFor { preview == .resolved(.outsideMainland) }
         XCTAssertEqual(resolver.currentCountryCode, "SG", "Preview must not replace committed country")
         resolver.cancelPreview(id: previewID)
-        now += 180
+        now += 179
+        resolver.setDemand { true }
+        XCTAssertEqual(resolver.currentCountryCode, "SG")
+        XCTAssertEqual(resolver.currentState, .resolved(.outsideMainland))
+        let countBeforeExpiry = await calls.count
+        XCTAssertEqual(countBeforeExpiry, 2)
+        now += 1
         XCTAssertNil(resolver.currentCountryCode)
         XCTAssertEqual(resolver.appliedRegion, .outsideMainland)
         XCTAssertEqual(resolver.currentState, .idle)
+        let countAtExpiry = await calls.count
+        XCTAssertEqual(countAtExpiry, 2, "Expiry cannot start a request")
         resolver.setDemand { true }
         try await waitFor { await calls.count == 3 }
         XCTAssertNil(resolver.currentCountryCode)
@@ -571,7 +911,7 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertNil(resolver.currentRegion)
         resolver.setDemand { true }
         try await waitFor { await calls.count == 3 }
-        await calls.finish(2, with: .failure(AccessNetworkRegionLookup.Failure.rateLimited(120)))
+        await calls.finish(2, with: .failure(AccessNetworkRegionLookup.Failure.injectedRateLimit(retryAfter: 120)))
         try await waitFor { resolver.state == .unavailable }
         resolver.retry()
         let limitedCount = await calls.count
@@ -587,6 +927,301 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(manualCount, 4)
         XCTAssertNil(resolver.currentRegion)
         XCTAssertEqual(resolver.state, .idle)
+    }
+
+    func testAutomaticCooldownEndsAtThirtySecondsAndExplicitDemandCanJoinPreview() async throws {
+        let calls = RegionLookupCalls()
+        var now: TimeInterval = 0
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() },
+                                                   uptime: { now }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        resolver.setDemand { true }
+        try await waitForRegion { await calls.count == 1 }
+        await calls.finish(0, with: .failure(URLError(.timedOut)))
+        try await waitForRegion { resolver.currentState == .unavailable }
+        now = 29
+        resolver.setDemand { true }
+        XCTAssertEqual(resolver.currentState, .unavailable)
+        now = 30
+        resolver.setDemand { true }
+        XCTAssertEqual(resolver.currentState, .checking)
+        try await waitForRegion { await calls.count == 2 }
+        await calls.finish(1, with: .failure(AccessNetworkRegionLookup.Failure.unavailable))
+        try await waitForRegion { resolver.currentState == .unavailable }
+
+        var preview: AccessNetworkRegionResolver.State = .idle
+        resolver.preview(eligible: { true }, changed: { preview = $0 })
+        XCTAssertEqual(preview, .checking)
+        resolver.retry()
+        resolver.retry()
+        XCTAssertEqual(resolver.currentState, .checking)
+        try await waitForRegion { await calls.count == 3 }
+        await calls.finish(2, with: .success(.mainland))
+        try await waitForRegion { resolver.currentRegion == .mainland && preview == .resolved(.mainland) }
+        let count = await calls.count
+        XCTAssertEqual(count, 3)
+    }
+
+    func testRetryAfterAcceptsSecondsAndHTTPDates() {
+        let now = Date(timeIntervalSince1970: 784_111_717) // 1994-11-06 08:48:37 UTC
+        let delay = AccessNetworkRegionLookup.retryDelay
+        XCTAssertEqual(delay(" 120 ", now), 120)
+        XCTAssertEqual(delay("0", now), 0)
+        XCTAssertEqual(delay("Sun, 06 Nov 1994 08:49:37 GMT", now), 60)
+        XCTAssertEqual(delay("Sunday, 06-Nov-94 08:49:37 GMT", now), 60)
+        XCTAssertEqual(delay("Sun Nov  6 08:49:37 1994", now), 60)
+        XCTAssertEqual(delay("Sun, 06 Nov 1994 08:48:00 GMT", now), 0)
+        for value in [nil, "", "-1", "+60", "1.5", "NaN", "Sun, 06 Nov 1994 08:49:37 GMT junk"] {
+            XCTAssertNil(delay(value, now), String(describing: value))
+        }
+        XCTAssertNil(delay(String(repeating: "9", count: 400), now))
+    }
+
+    func testFormalRateLimitSurvivesGoingOfflineChangingNetworkAndLosingDemand() async throws {
+        let calls = RegionLookupCalls()
+        var now: TimeInterval = 0
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() },
+                                                   uptime: { now }, monitorNetwork: false)
+        var preview: AccessNetworkRegionResolver.State = .idle
+        let previewID = UUID()
+        var lastChange: AccessNetworkRegionResolver.Change?
+        resolver.onChange = { lastChange = $0 }
+        func tryPreview() {
+            resolver.preview(id: previewID, eligible: { true }, changed: { preview = $0 })
+        }
+        resolver.networkChanged(connected: true)
+        resolver.setDemand { true }
+        try await waitForRegion { await calls.count == 1 }
+        await calls.finish(0, with: .failure(AccessNetworkRegionLookup.Failure.injectedRateLimit(retryAfter: 120)))
+        try await waitForRegion { resolver.currentState == .unavailable }
+        resolver.setDemand { false }
+        resolver.networkChanged(connected: false)
+        XCTAssertEqual(resolver.currentState, .idle)
+        tryPreview()
+        XCTAssertEqual(preview, .unavailable)
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(preview, .idle)
+        XCTAssertEqual(resolver.currentState, .idle)
+        now = 119
+        resolver.setDemand { true }
+        XCTAssertEqual(lastChange, .lookupFailed, "A rate-limited path cannot keep navigation waiting for a lookup")
+        resolver.retry()
+        tryPreview()
+        XCTAssertEqual(resolver.currentState, .unavailable)
+        XCTAssertEqual(preview, .unavailable)
+        let blockedCount = await calls.count
+        XCTAssertEqual(blockedCount, 1)
+        now = 120
+        resolver.setDemand { false }
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(resolver.currentState, .idle)
+        let noDemandCount = await calls.count
+        XCTAssertEqual(noDemandCount, 1)
+        resolver.setDemand { true }
+        tryPreview()
+        try await waitForRegion { await calls.count == 2 }
+        await calls.finish(1, with: .success(.outsideMainland))
+        try await waitForRegion { resolver.currentRegion == .outsideMainland && preview == .resolved(.outsideMainland) }
+    }
+
+    func testLateRateLimitAfterClosingOnlyWindowBlocksTheNextWindow() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: .init(mode: .manual, automaticScope: .all, regionSource: .automatic))
+        let calls = RegionLookupCalls()
+        var now: TimeInterval = 0
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() },
+                                                   uptime: { now }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
+        let first = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        first.setWindowForeground(true)
+        let firstEdit = try coordinator.beginRegionEdit(for: first)
+        coordinator.retryNetworkRegion(for: firstEdit, browser: first)
+        try await waitForRegion { await calls.count == 1 }
+        first.closeWindow()
+        XCTAssertEqual(resolver.currentState, .idle)
+        await calls.finish(0, with: .failure(AccessNetworkRegionLookup.Failure.injectedRateLimit(retryAfter: 120)))
+        try await waitForRegion { resolver.isRateLimited }
+        XCTAssertEqual(resolver.currentState, .idle, "A reply to a cancelled edit cannot publish its state")
+        XCTAssertNil(resolver.currentRegion)
+
+        let next = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { next.closeWindow() }
+        next.setWindowForeground(true)
+        let nextEdit = try coordinator.beginRegionEdit(for: next)
+        now = 119
+        coordinator.retryNetworkRegion(for: nextEdit, browser: next)
+        XCTAssertEqual(resolver.currentState, .unavailable)
+        let blockedCount = await calls.count
+        XCTAssertEqual(blockedCount, 1)
+        now = 120
+        coordinator.retryNetworkRegion(for: nextEdit, browser: next)
+        try await waitForRegion { await calls.count == 2 }
+        await calls.finish(1, with: .success(.mainland))
+        try await waitForRegion { resolver.currentRegion == .mainland }
+    }
+
+    func testLateRateLimitBlocksQueuedReplacementAndKeepsLongestDeadline() async throws {
+        let calls = RegionLookupCalls()
+        var now: TimeInterval = 0
+        var onClockRead: (() -> Void)?
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() }, uptime: {
+            let action = onClockRead
+            onClockRead = nil
+            action?()
+            return now
+        }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        resolver.setDemand { true }
+        try await waitForRegion { await calls.count == 1 }
+        resolver.networkChanged(connected: true)
+        try await waitForRegion { await calls.count == 2 }
+        resolver.setDemand { false }
+        resolver.networkChanged(connected: true)
+
+        // Queue the replacement just before the old reply's deadline is recorded.
+        onClockRead = { resolver.setDemand { true } }
+        await calls.finish(1, with: .failure(AccessNetworkRegionLookup.Failure.injectedRateLimit(retryAfter: 120)))
+        try await waitForRegion { resolver.currentState == .unavailable }
+        XCTAssertNil(resolver.currentRegion)
+        let queuedCount = await calls.count
+        XCTAssertEqual(queuedCount, 2)
+
+        now = 1
+        var shorterReplyObserved = false
+        onClockRead = { shorterReplyObserved = true }
+        await calls.finish(0, with: .failure(AccessNetworkRegionLookup.Failure.injectedRateLimit(retryAfter: 30)))
+        try await waitForRegion { shorterReplyObserved }
+        now = 119
+        resolver.retry()
+        XCTAssertEqual(resolver.currentState, .unavailable)
+        let blockedCount = await calls.count
+        XCTAssertEqual(blockedCount, 2)
+        now = 120
+        resolver.setDemand { true }
+        try await waitForRegion { await calls.count == 3 }
+        await calls.finish(2, with: .success(.outsideMainland))
+        try await waitForRegion { resolver.currentRegion == .outsideMainland }
+    }
+
+    func testEndpointRateLimitUsesObservedDeadlineEvenWhenResolverReceivesReplyLate() async throws {
+        for replyAt: TimeInterval in [1_119, 1_130] {
+            let calls = RegionLookupCalls()
+            let resolverUptime: TimeInterval = 50_000
+            var endpointUptime: TimeInterval = 1_000
+            let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() },
+                                                       uptime: { resolverUptime },
+                                                       endpointUptime: { endpointUptime }, monitorNetwork: false)
+            resolver.networkChanged(connected: true)
+            resolver.setDemand { true }
+            try await waitForRegion { await calls.count == 1 }
+
+            // The transport observed 429 at 1000 with Retry-After: 120.
+            // Its result can reach the resolver before or after the absolute deadline.
+            endpointUptime = replyAt
+            await calls.finish(0, with: .failure(AccessNetworkRegionLookup.Failure.rateLimited(untilEndpointUptime: 1_120)))
+            try await waitForRegion { resolver.currentState == .unavailable }
+            XCTAssertNil(resolver.currentRegion)
+            XCTAssertEqual(resolver.isRateLimited, replyAt == 1_119)
+            if replyAt == 1_119 {
+                resolver.setDemand { true }
+                XCTAssertEqual(resolver.currentState, .unavailable)
+                endpointUptime = 1_120
+            }
+
+            resolver.setDemand { true }
+            XCTAssertEqual(resolver.currentState, .checking, "The endpoint deadline must add no ordinary failure cooldown")
+            try await waitForRegion { await calls.count == 2 }
+            await calls.finish(1, with: .success(.mainland))
+            try await waitForRegion { resolver.currentRegion == .mainland }
+        }
+    }
+
+    func testPreviewRateLimitAppliesToFormalRequestsWithDateAndFallbackBoundaries() async throws {
+        let wallTime = Date(timeIntervalSince1970: 784_111_717)
+        for (header, delay): (String?, TimeInterval) in [
+            ("Sun, 06 Nov 1994 08:49:37 GMT", 60), ("1", 30), ("garbage", 30), (nil, 30),
+            (String(repeating: "9", count: 400), 30)
+        ] {
+            let calls = RegionLookupCalls()
+            var now: TimeInterval = 0
+            let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() },
+                                                       uptime: { now }, monitorNetwork: false)
+            var preview: AccessNetworkRegionResolver.State = .idle
+            let previewID = UUID()
+            func tryPreview() {
+                resolver.preview(id: previewID, eligible: { true }, changed: { preview = $0 })
+            }
+            resolver.networkChanged(connected: true)
+            tryPreview()
+            try await waitForRegion { await calls.count == 1 }
+            let retryAfter = AccessNetworkRegionLookup.retryDelay(header, now: wallTime)
+            await calls.finish(0, with: .failure(AccessNetworkRegionLookup.Failure.injectedRateLimit(retryAfter: retryAfter)))
+            try await waitForRegion { preview == .unavailable }
+            XCTAssertEqual(resolver.currentState, .idle)
+            resolver.reset()
+            now = delay - 1
+            resolver.setDemand { true }
+            resolver.retry()
+            tryPreview()
+            XCTAssertEqual(resolver.currentState, .unavailable)
+            XCTAssertEqual(preview, .unavailable)
+            let blockedCount = await calls.count
+            XCTAssertEqual(blockedCount, 1)
+            now = delay
+            resolver.setDemand { true }
+            try await waitForRegion { await calls.count == 2 }
+            await calls.finish(1, with: .success(.mainland))
+            try await waitForRegion { resolver.currentRegion == .mainland }
+        }
+    }
+
+    func testRateLimitedExplicitRetryDoesNotQueueDetectionForTheNextNetwork() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: .init(mode: .manual, automaticScope: .all, regionSource: .automatic))
+        let calls = RegionLookupCalls()
+        var now: TimeInterval = 0
+        let resolver = AccessNetworkRegionResolver(lookup: { try await calls.next() },
+                                                   uptime: { now }, monitorNetwork: false)
+        resolver.networkChanged(connected: true)
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, geoSiteCache: cache, networkRegion: resolver)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        defer { browser.closeWindow() }
+        browser.setWindowForeground(true)
+        coordinator.setRegionSettingsVisible(true, window: browser.standardProfileID)
+        coordinator.retryNetworkRegion()
+        try await waitForRegion { await calls.count == 1 }
+        await calls.finish(0, with: .failure(AccessNetworkRegionLookup.Failure.injectedRateLimit(retryAfter: nil)))
+        try await waitForRegion { coordinator.networkRegionState == .unavailable }
+
+        browser.setWindowForeground(false)
+        resolver.networkChanged(connected: true)
+        browser.setWindowForeground(true)
+        now = 29
+        coordinator.retryNetworkRegion()
+        XCTAssertEqual(coordinator.networkRegionState, .unavailable)
+        now = 30
+        resolver.networkChanged(connected: true)
+        XCTAssertEqual(coordinator.networkRegionState, .idle)
+        let blockedCount = await calls.count
+        XCTAssertEqual(blockedCount, 1)
+        coordinator.retryNetworkRegion()
+        try await waitForRegion { await calls.count == 2 }
+        await calls.finish(1, with: .success(.mainland))
+        try await waitForRegion { coordinator.networkRegionState == .resolved(.mainland) }
+    }
+
+    private func waitForRegion(_ condition: () async -> Bool, file: StaticString = #filePath,
+                               line: UInt = #line) async throws {
+        for _ in 0..<100 {
+            if await condition() { return }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTFail("Region lookup did not reach its expected state", file: file, line: line)
     }
 
     private actor RegionLookupCalls {
@@ -840,6 +1475,208 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(reopened.runtimeView().overseas.match(target), .managed)
     }
 
+    func testDomesticRefreshWhilePausedHoldsOverseasUntilCompleteRevalidation() async throws {
+        for legacyLedger in [false, true] {
+            let fixture = Fixture()
+            defer { fixture.clean() }
+            let cache = fixture.cache()
+            await cache.restore(migrating: smartAll)
+            try cache.requestOverseasPreview()
+            let retained = try XCTUnwrap(URL(string: "https://google.com/"))
+            let retired = try XCTUnwrap(URL(string: "https://retired.example.net/"))
+            let added = try XCTUnwrap(URL(string: "https://added.example.net/"))
+            let base = combined(debian: bundled(.debian), douban: bundled(.douban), meituan: bundled(.meituan))
+            let first = try Self.overseas(1, positive: ["google.com", "retired.example.net"], excluding: [], domestic: base)
+            try await cache.apply(first, using: XCTUnwrap(cache.updateContext()))
+            let all = AccessOverseasSelection(enabled: true, mode: .all)
+            try await cache.confirmOverseas(cache.overseasConfirmation(for: all)) { true }
+            XCTAssertEqual(cache.runtimeView().overseas.match(retired), .managed)
+
+            let key = Curve25519.Signing.PrivateKey()
+            let now = fixture.clock.wall
+            try cache.acceptRemotePolicy(signedOverseasPause(version: 1, paused: true, now: now, key: key))
+            let newDatabase = base + Vector.group("GFWLIST-CN", rules: [
+                Vector.rule(2, "google.com"), Vector.rule(2, "added.example.net")
+            ]) + Vector.group("GFWLIST-CN-EXCLUDE", rules: [])
+            let domestic = try Self.candidate(2, database: newDatabase)
+            let full = try Self.candidate(2, database: newDatabase, includeOverseas: true)
+            XCTAssertEqual(domestic.receipt, full.receipt)
+            try await cache.apply(domestic, using: XCTUnwrap(cache.updateContext()),
+                                  refreshed: .init(etag: "\"domestic\"", checkedAt: fixture.clock.wall))
+            XCTAssertEqual(cache.view.overseas.activeTag, first.receipt.tag)
+            XCTAssertEqual(cache.runtimeView().overseas.match(retired), .original)
+            let domesticProof = await cache.conditionalReceipt(using: try XCTUnwrap(cache.updateContext()))
+            XCTAssertEqual(domesticProof?.receipt, domestic.receipt)
+
+            func removeNewLedgerFields() throws {
+                let bytes = try XCTUnwrap(fixture.storage.readLedger())
+                var ledger = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+                ledger["overseasNeedsRevalidation"] = nil
+                ledger["domesticApplication"] = nil
+                try fixture.storage.writeLedger(JSONSerialization.data(withJSONObject: ledger))
+            }
+
+            if legacyLedger { try removeNewLedgerFields() }
+            let paused = fixture.cache()
+            await paused.restore()
+            XCTAssertTrue(paused.view.overseas.remotelyPaused)
+            try paused.acceptRemotePolicy(signedOverseasPause(version: 2, paused: false, now: now, key: key))
+            XCTAssertFalse(paused.view.overseas.remotelyPaused)
+            XCTAssertEqual(paused.runtimeView().overseas.match(retired), .indeterminate)
+            XCTAssertNil(paused.overseasPreview)
+            XCTAssertNil(paused.refreshState.nextAttempt)
+            let unpausedProof = await paused.conditionalReceipt(using: try XCTUnwrap(paused.updateContext()))
+            XCTAssertNil(unpausedProof, "A domestic ETag cannot validate overseas after a pause")
+
+            if legacyLedger { try removeNewLedgerFields() }
+            let reopened = fixture.cache()
+            await reopened.restore()
+            XCTAssertEqual(reopened.runtimeView().overseas.match(retired), .indeterminate)
+            let replayProof = await reopened.verifiedRefreshReceipt(using: try XCTUnwrap(reopened.ruleUpdateNowContext()),
+                                                                   includeOverseas: true, explicit: true)
+            XCTAssertNil(replayProof, "The same metadata receipt must still download and admit overseas rules")
+            try await reopened.apply(full, using: XCTUnwrap(reopened.updateContext()),
+                                     refreshed: .init(etag: "\"full\""))
+            XCTAssertEqual(reopened.runtimeView().overseas.match(retired), .original)
+            XCTAssertEqual(reopened.runtimeView().overseas.match(retained), .managed)
+            XCTAssertEqual(reopened.runtimeView().overseas.match(added), .original)
+            XCTAssertTrue(reopened.ruleUpdateAwaitsConfirmation)
+            let verified = await reopened.conditionalReceipt(using: try XCTUnwrap(reopened.updateContext()))
+            XCTAssertEqual(verified?.receipt, full.receipt)
+            let coldVerified = fixture.cache()
+            await coldVerified.restore()
+            XCTAssertEqual(coldVerified.runtimeView().overseas.match(retired), .original)
+            XCTAssertEqual(coldVerified.runtimeView().overseas.match(retained), .managed)
+            XCTAssertEqual(coldVerified.runtimeView().overseas.match(added), .original)
+        }
+    }
+
+    func testFailedDomesticUpdateWhilePausedKeepsLatestReceiptForFullRevalidation() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: smartAll)
+        try cache.requestOverseasPreview()
+        let retained = try XCTUnwrap(URL(string: "https://google.com/"))
+        let retired = try XCTUnwrap(URL(string: "https://retired.example.net/"))
+        let added = try XCTUnwrap(URL(string: "https://added.example.net/"))
+        let base = combined(debian: bundled(.debian), douban: bundled(.douban), meituan: bundled(.meituan))
+        let v1 = try Self.overseas(1, positive: ["google.com", "retired.example.net"], excluding: [], domestic: base)
+        try await cache.apply(v1, using: XCTUnwrap(cache.updateContext()))
+        let all = AccessOverseasSelection(enabled: true, mode: .all)
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: all)) { true }
+        XCTAssertEqual(cache.runtimeView().overseas.match(retired), .managed)
+
+        let key = Curve25519.Signing.PrivateKey()
+        let now = fixture.clock.wall
+        try cache.acceptRemotePolicy(signedOverseasPause(version: 1, paused: true, now: now, key: key))
+        let v2 = try Self.overseas(2, positive: ["google.com", "retired.example.net"], excluding: [], domestic: base)
+        let v3 = try Self.overseas(3, positive: ["google.com", "added.example.net"], excluding: [], domestic: base)
+        let assets2 = try XCTUnwrap(v2.overseasSource)
+        let assets3 = try XCTUnwrap(v3.overseasSource)
+        let domestic2 = try AccessGeoSiteAdmission.admit(receipt: v2.receipt, database: assets2.database,
+                                                         checksum: assets2.checksum, now: now)
+        let domestic3 = try AccessGeoSiteAdmission.admit(receipt: v3.receipt, database: assets3.database,
+                                                         checksum: assets3.checksum, now: now)
+        try await cache.apply(domestic2, using: XCTUnwrap(cache.updateContext()))
+        do {
+            fixture.fault.withLock { $0 = .writeLedger }
+            defer { fixture.fault.withLock { $0 = nil } }
+            try await cache.apply(domestic3, using: XCTUnwrap(cache.updateContext()))
+            XCTFail("Expected the domestic v3 ledger write to fail")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileWriteUnknown)
+        }
+
+        let cold = fixture.cache()
+        await cold.restore()
+        XCTAssertEqual(cold.highWater, v2.receipt)
+        XCTAssertTrue(cold.view.overseas.remotelyPaused)
+        XCTAssertFalse(cold.downloadAdmission()(v2.receipt))
+        XCTAssertTrue(cold.downloadAdmission()(v3.receipt))
+        try cold.acceptRemotePolicy(signedOverseasPause(version: 2, paused: false, now: now, key: key))
+        XCTAssertEqual(cold.runtimeView().overseas.match(retained), .indeterminate)
+        XCTAssertNil(cold.overseasPreview)
+        do {
+            try await cold.apply(v2, using: XCTUnwrap(cold.updateContext()))
+            XCTFail("Expected the journal to reject a complete v2 replay")
+        } catch AccessGeoSiteAdmission.Failure.rollback {}
+        try await cold.apply(v3, using: XCTUnwrap(cold.updateContext()))
+
+        let reopened = fixture.cache()
+        await reopened.restore()
+        XCTAssertEqual(reopened.highWater, v3.receipt)
+        XCTAssertEqual(reopened.runtimeView().overseas.match(retained), .managed)
+        XCTAssertEqual(reopened.runtimeView().overseas.match(retired), .original)
+        XCTAssertEqual(reopened.runtimeView().overseas.match(added), .original)
+        let expansion = try await reopened.overseasConfirmation(for: all)
+        XCTAssertEqual(expansion.newRules.map(\.value), ["added.example.net"])
+    }
+
+    private func signedOverseasPause(version: Int, paused: Bool, now: Date, key: Curve25519.Signing.PrivateKey) throws
+        -> AccessGeoSiteRemotePolicy {
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "schema": 1, "version": version, "issuedAt": now.timeIntervalSince1970,
+            "expiresAt": now.addingTimeInterval(3_600).timeIntervalSince1970,
+            "overseasPaused": paused, "blockedTags": []
+        ])
+        let envelope = try JSONSerialization.data(withJSONObject: [
+            "payload": payload.base64EncodedString(), "signature": key.signature(for: payload).base64EncodedString()
+        ])
+        return try AccessGeoSiteRemotePolicy.verify(envelope, key: key.publicKey, now: now)
+    }
+
+    func testManualDomesticUpdateHoldsSavedOverseasRulesUntilFullAdmission() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        let automatic = Cache.Selection(mode: .smart, categories: [], region: .mainland, automaticScope: .all)
+        await cache.restore(migrating: automatic)
+        try cache.requestOverseasPreview()
+        let all = AccessOverseasSelection(enabled: true, mode: .all)
+        let retired = try XCTUnwrap(URL(string: "https://retired.example.net/"))
+        let retained = try XCTUnwrap(URL(string: "https://google.com/"))
+        let added = try XCTUnwrap(URL(string: "https://added.example.net/"))
+        let first = try Self.overseas(1, positive: ["google.com", "retired.example.net"], excluding: [])
+        try await cache.apply(first, using: XCTUnwrap(cache.updateContext()))
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: all)) { true }
+        XCTAssertEqual(cache.runtimeView().overseasRoute(retired, automaticRegion: nil).match, .managed)
+
+        var manual = automatic
+        manual.mode = .manual
+        try cache.setSelection(manual)
+        XCTAssertNil(cache.updateContext())
+        XCTAssertFalse(cache.wantsOverseasRules)
+        XCTAssertFalse(cache.view.overseas.remotelyPaused)
+
+        let full = try Self.overseas(2, positive: ["google.com", "added.example.net"], excluding: [])
+        let source = try XCTUnwrap(full.overseasSource)
+        let domestic = try AccessGeoSiteAdmission.admit(receipt: full.receipt, database: source.database,
+                                                        checksum: source.checksum, now: fixture.clock.wall)
+        try await cache.apply(domestic, using: XCTUnwrap(cache.ruleUpdateNowContext()),
+                              refreshed: .init(etag: "\"domestic\"", checkedAt: fixture.clock.wall))
+        XCTAssertEqual(cache.highWater, full.receipt)
+        XCTAssertEqual(cache.view.overseas.activeTag, first.receipt.tag)
+        XCTAssertEqual(cache.view.overseas.selection, all)
+        try cache.setSelection(automatic)
+        XCTAssertEqual(cache.runtimeView().overseasRoute(retired, automaticRegion: nil).match, .indeterminate)
+        XCTAssertEqual(cache.runtimeView().overseasRoute(retained, automaticRegion: nil).match, .indeterminate)
+        XCTAssertNil(cache.refreshState.nextAttempt)
+
+        let cold = fixture.cache()
+        await cold.restore()
+        XCTAssertEqual(cold.runtimeView().overseasRoute(retired, automaticRegion: nil).match, .indeterminate)
+        XCTAssertNil(cold.overseasPreview)
+        let validator = await cold.conditionalReceipt(using: try XCTUnwrap(cold.updateContext()))
+        XCTAssertNil(validator)
+
+        try await cold.apply(full, using: XCTUnwrap(cold.updateContext()))
+        XCTAssertEqual(cold.runtimeView().overseasRoute(retired, automaticRegion: nil).match, .original)
+        XCTAssertEqual(cold.runtimeView().overseasRoute(retained, automaticRegion: nil).match, .managed)
+        XCTAssertEqual(cold.runtimeView().overseasRoute(added, automaticRegion: nil).match, .original)
+        XCTAssertTrue(cold.ruleUpdateAwaitsConfirmation)
+    }
+
     func testSameReleaseCategoryExpansionRequiresNewConsentAfterRestore() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
@@ -916,6 +1753,17 @@ final class AccessGeoSiteCacheTests: XCTestCase {
 
         let resources = try XCTUnwrap(Bundle.main.resourceURL)
         let downloaded = try AccessGeoSiteAdmission.admitBundled(resources: resources)
+        try duringFailure.setSelection(.init(mode: .manual, categories: [], automaticScope: .all))
+        let domesticContext = try XCTUnwrap(duringFailure.ruleUpdateNowContext())
+        XCTAssertNil(try duringFailure.beginOverseasRefresh(using: domesticContext))
+        let assets = try XCTUnwrap(downloaded.overseasSource)
+        let domestic = try AccessGeoSiteAdmission.admit(receipt: downloaded.receipt, database: assets.database,
+                                                        checksum: assets.checksum, now: fixture.clock.wall)
+        try await duringFailure.apply(domestic, using: domesticContext)
+        XCTAssertEqual(duringFailure.highWater, downloaded.receipt)
+        XCTAssertEqual(duringFailure.runtimeView().overseas.match(retained), .indeterminate)
+
+        try duringFailure.setSelection(smartAll)
         let context = try XCTUnwrap(duringFailure.updateContext())
         let flight = try duringFailure.beginOverseasRefresh(using: context)
         do {
@@ -1031,6 +1879,118 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         }
     }
 
+    func testBundledOverseasApprovalAndUpgradeCannotAttestDomesticApplication() async throws {
+        let downloaded = try AccessGeoSiteAdmission.admitBundled(resources: XCTUnwrap(Bundle.main.resourceURL))
+        let published = try XCTUnwrap(ISO8601DateFormatter().date(from: downloaded.receipt.publishedAt))
+        let choice = AccessOverseasSelection(enabled: true, mode: .all)
+
+        for adoptExistingApproval in [false, true] {
+            let fixture = Fixture()
+            defer { fixture.clean() }
+            fixture.clock.setWall(published.addingTimeInterval(-2 * 86_400))
+            let previous = fixture.cache()
+            await previous.restore(migrating: smartAll)
+            let database = combined(debian: bundled(.debian), douban: bundled(.douban), meituan: [])
+            let domestic = try Self.candidate(1, database: database, now: fixture.clock.wall)
+            if adoptExistingApproval {
+                try previous.requestOverseasPreview()
+                let old = try Self.overseas(1, positive: ["google.com"], excluding: [],
+                                            now: fixture.clock.wall, domestic: database)
+                try await previous.apply(old, using: XCTUnwrap(previous.updateContext()))
+                try await previous.confirmOverseas(previous.overseasConfirmation(for: choice)) { true }
+                let bytes = try XCTUnwrap(fixture.storage.readLedger())
+                var ledger = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+                ledger["overseasApprovedFromBundle"] = true
+                try fixture.storage.writeLedger(JSONSerialization.data(withJSONObject: ledger))
+            } else {
+                try await previous.apply(domestic, using: XCTUnwrap(previous.updateContext()))
+            }
+
+            fixture.clock.setWall(published)
+            let cache = fixture.cache(useProductBaseline: true)
+            await cache.restore()
+            if !adoptExistingApproval {
+                try await cache.confirmOverseas(cache.overseasConfirmation(for: choice)) { true }
+            }
+            XCTAssertEqual(cache.highWater, downloaded.receipt)
+            guard case .available(_, let active) = cache.view.groups[.douban] else {
+                return XCTFail("The overseas bundle should not replace the prior domestic application")
+            }
+            XCTAssertLessThan(try XCTUnwrap(active?.release.tag), downloaded.receipt.tag)
+
+            let context = try XCTUnwrap(cache.ruleUpdateNowContext())
+            let withoutETag = await cache.verifiedRefreshReceipt(using: context, includeOverseas: false, explicit: true)
+            XCTAssertNil(withoutETag)
+            try cache.setRefreshState(.init(etag: "\"bundle\""), using: context)
+            let withETag = await cache.conditionalReceipt(using: try XCTUnwrap(cache.updateContext()))
+            let domesticOnly = await cache.verifiedRefreshReceipt(using: context, includeOverseas: false, explicit: true)
+            XCTAssertNil(withETag)
+            XCTAssertNil(domesticOnly)
+            try cache.setSelection(.init(mode: .manual, categories: []))
+            let emptyContext = try XCTUnwrap(cache.ruleUpdateNowContext())
+            let empty = await cache.verifiedRefreshReceipt(using: emptyContext, includeOverseas: false, explicit: true)
+            XCTAssertNil(empty)
+
+            try await cache.apply(downloaded, using: emptyContext, refreshed: .init(etag: "\"bundle\""))
+            let reopened = fixture.cache(useProductBaseline: true)
+            await reopened.restore()
+            let proof = await reopened.verifiedRefreshReceipt(using: try XCTUnwrap(reopened.ruleUpdateNowContext()),
+                                                             includeOverseas: false, explicit: true)
+            XCTAssertEqual(proof?.receipt, downloaded.receipt)
+            XCTAssertEqual(proof?.etag, "\"bundle\"")
+            guard case .available(_, let updated) = reopened.view.groups[.douban] else {
+                return XCTFail("Full admission should update the domestic snapshot")
+            }
+            XCTAssertEqual(updated?.release, downloaded.receipt)
+        }
+    }
+
+    func testDomesticReceiptRequiresCompletePersistentApplicationWithStagedOffers() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: .init(mode: .manual, categories: []))
+        let data = combined(debian: bundled(.debian),
+                            douban: bundled(.douban) + [Vector.rule(2, "added.example.net")], meituan: [])
+        let release = try Self.candidate(1, database: data)
+        let refreshed = Cache.RefreshState(etag: "\"domestic\"")
+        try await cache.apply(release, using: XCTUnwrap(cache.ruleUpdateNowContext()), refreshed: refreshed)
+        let emptyProof = await cache.verifiedRefreshReceipt(using: try XCTUnwrap(cache.ruleUpdateNowContext()),
+                                                            includeOverseas: false, explicit: true)
+        XCTAssertEqual(emptyProof?.receipt, release.receipt)
+
+        try cache.setSelection(.init(mode: .smart, categories: [.douban]))
+        XCTAssertNotNil(cache.proposal(for: .douban))
+        let selectedProof = await cache.conditionalReceipt(using: try XCTUnwrap(cache.updateContext()))
+        XCTAssertEqual(selectedProof?.receipt, release.receipt)
+
+        let bytes = try XCTUnwrap(fixture.storage.readLedger())
+        var ledger = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        ledger["domesticApplication"] = nil
+        try fixture.storage.writeLedger(JSONSerialization.data(withJSONObject: ledger))
+        let legacy = fixture.cache()
+        await legacy.restore()
+        XCTAssertNotNil(legacy.proposal(for: .douban))
+        let unproven = await legacy.conditionalReceipt(using: try XCTUnwrap(legacy.updateContext()))
+        XCTAssertNil(unproven)
+        try await legacy.apply(release, using: XCTUnwrap(legacy.updateContext()), refreshed: refreshed)
+        let proven = await legacy.conditionalReceipt(using: try XCTUnwrap(legacy.updateContext()))
+        XCTAssertEqual(proven?.receipt, release.receipt)
+
+        for (kind, digest) in [(AccessGeoSiteStorage.BlobKind.staged, legacy.stagedFileSHA256),
+                               (.active, legacy.activeFileSHA256)] {
+            try FileManager.default.removeItem(at: fixture.storage.blobURL(kind, try XCTUnwrap(digest)))
+            let damaged = fixture.cache()
+            await damaged.restore()
+            let proof = await damaged.verifiedRefreshReceipt(using: try XCTUnwrap(damaged.ruleUpdateNowContext()),
+                                                             includeOverseas: false, explicit: true)
+            XCTAssertNil(proof)
+            try await damaged.apply(release, using: XCTUnwrap(damaged.ruleUpdateNowContext()), refreshed: refreshed)
+            let repaired = await damaged.conditionalReceipt(using: try XCTUnwrap(damaged.updateContext()))
+            XCTAssertEqual(repaired?.receipt, release.receipt)
+        }
+    }
+
     func testAgedBundledOverseasApprovalStaysRoutedWhileApplyingUnchangedRules() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
@@ -1129,13 +2089,21 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         let gemini = URL(string: "https://gemini.google.com")!
         XCTAssertEqual(cache.runtimeView().overseas.match(gemini), .managed)
 
+        fixture.fault.withLock { $0 = .writeLedger }
+        XCTAssertThrowsError(try cache.disableOverseas())
+        fixture.fault.withLock { $0 = nil }
+        let held = fixture.cache()
+        await held.restore()
+        XCTAssertEqual(held.runtimeView().overseas.match(gemini), .indeterminate)
+        XCTAssertEqual(held.view.overseas.activeTag, initial.receipt.tag)
+
         let database = Vector.group("DEBIAN", rules: [Vector.rule(3, "debian.org")])
         let receipt = try Self.candidate(2, database: database).receipt
         let checksum = try Vector.release(database).checksum
         let candidate = try AccessGeoSiteAdmission.admit(receipt: receipt, database: database, checksum: checksum,
             now: Vector.now, includeOverseas: true, allowDomesticFallback: true)
         XCTAssertTrue(candidate.overseasRejected)
-        try await cache.apply(candidate, using: XCTUnwrap(cache.updateContext()), refreshed: .init(etag: "\"domestic\""))
+        try await held.apply(candidate, using: XCTUnwrap(held.updateContext()), refreshed: .init(etag: "\"domestic\""))
         let cold = fixture.cache()
         await cold.restore()
         XCTAssertEqual(cold.highWater, receipt)
@@ -1143,6 +2111,7 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         try await cold.confirm(domestic)
         XCTAssertEqual(cold.match(URL(string: "https://debian.org")!), .managed)
         XCTAssertTrue(cold.view.overseas.refreshFailed)
+        XCTAssertNil(cold.view.overseas.activeTag)
         XCTAssertNil(cold.overseasPreview)
         XCTAssertNotEqual(cold.runtimeView().overseas.match(gemini), .managed)
         let conditional = try await cold.conditionalReceipt(using: XCTUnwrap(cold.updateContext()))
@@ -1632,6 +2601,8 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         XCTAssertEqual(cold.runtimeView().overseas.match(URL(string: "https://old-1.example.com")!), .original)
         XCTAssertEqual(cold.runtimeView().overseas.match(URL(string: "https://new-1.example.com")!), .original)
         XCTAssertEqual(cold.runtimeView().overseas.match(URL(string: "https://example.org")!), .original)
+        XCTAssertFalse(cold.ruleUpdateAwaitsConfirmation)
+        XCTAssertTrue(cold.ruleUpdateExpansionTooLarge)
         await expectExpansionTooLarge { try await cold.overseasConfirmation(for: all) }
         let flight = try cold.beginOverseasRefresh(using: XCTUnwrap(cold.updateContext()))
         defer { cold.endOverseasRefresh(flight) }
@@ -1646,6 +2617,52 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         fixture.clock.setWall(fixture.clock.wall.addingTimeInterval(-600))
         XCTAssertEqual(interrupted.runtimeView().status, .clockRollback)
         XCTAssertEqual(interrupted.runtimeView().overseas.match(URL(string: "https://example.org")!), .original)
+    }
+
+    func testRuleUpdateReviewSeparatesApprovableAndOverLimitDomesticAndOverseasChanges() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: smartAll)
+        try cache.requestOverseasPreview()
+        let exceptions = (1...33).map { "blocked-\($0).example.com" }
+        let base = combined(debian: bundled(.debian), douban: bundled(.douban), meituan: bundled(.meituan))
+        let first = try Self.overseas(1, positive: ["example.com"], excluding: exceptions, domestic: base)
+        try await cache.apply(first, using: XCTUnwrap(cache.updateContext()))
+        let choice = AccessOverseasSelection(enabled: true, mode: .all)
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: choice)) { true }
+        let domesticAdditions = (1...32).map { Vector.rule(2, "douban-\($0).example.net") }
+        let oversized = (1...33).map { Vector.rule(2, "meituan-\($0).example.net") }
+        let expanded = combined(debian: bundled(.debian), douban: bundled(.douban) + domesticAdditions,
+                                meituan: bundled(.meituan) + oversized)
+        let second = try Self.overseas(2, positive: ["example.com"], excluding: [], domestic: expanded)
+        try await cache.apply(second, using: XCTUnwrap(cache.updateContext()))
+        XCTAssertTrue(cache.ruleUpdateAwaitsConfirmation)
+        XCTAssertTrue(cache.ruleUpdateExpansionTooLarge)
+        XCTAssertNil(cache.proposal(for: .meituan))
+        await expectExpansionTooLarge { try await cache.overseasConfirmation(for: choice) }
+        let proposal = try XCTUnwrap(cache.proposal(for: .douban))
+        XCTAssertEqual(proposal.addedRules.count, 32)
+        try await cache.confirm(proposal)
+        XCTAssertFalse(cache.ruleUpdateAwaitsConfirmation)
+        XCTAssertTrue(cache.ruleUpdateExpansionTooLarge)
+
+        let cold = fixture.cache()
+        await cold.restore()
+        XCTAssertFalse(cold.ruleUpdateAwaitsConfirmation)
+        XCTAssertTrue(cold.ruleUpdateExpansionTooLarge)
+        let retainedDomestic = combined(debian: bundled(.debian), douban: bundled(.douban) + domesticAdditions,
+                                        meituan: bundled(.meituan))
+        let third = try Self.overseas(3, positive: ["example.com"], excluding: [try XCTUnwrap(exceptions.last)],
+                                     domestic: retainedDomestic)
+        try await cold.apply(third, using: XCTUnwrap(cold.updateContext()))
+        XCTAssertTrue(cold.ruleUpdateAwaitsConfirmation)
+        XCTAssertFalse(cold.ruleUpdateExpansionTooLarge)
+        let confirmation = try await cold.overseasConfirmation(for: choice)
+        XCTAssertEqual(confirmation.removedExclusions.count, 32)
+        try await cold.confirmOverseas(confirmation) { true }
+        XCTAssertFalse(cold.ruleUpdateAwaitsConfirmation)
+        XCTAssertFalse(cold.ruleUpdateExpansionTooLarge)
     }
 
     func testOverseasExpansionLimitSurvivesExpiryOfThePreviouslyNarrowedSnapshot() async throws {
@@ -1748,6 +2765,49 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         let newApproval = try await reopened.overseasConfirmation(for: all)
         try await reopened.confirmOverseas(newApproval) { true }
         XCTAssertEqual(reopened.runtimeView().overseas.match(target), .managed)
+    }
+
+    func testManualDomesticUpdatePreservesPendingOverseasWithdrawal() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        let automatic = Cache.Selection(mode: .smart, categories: [], region: .mainland, automaticScope: .all)
+        await cache.restore(migrating: automatic)
+        try cache.requestOverseasPreview()
+        let first = try Self.overseas(1, positive: ["google.com"], excluding: [])
+        try await cache.apply(first, using: XCTUnwrap(cache.updateContext()))
+        let all = AccessOverseasSelection(enabled: true, mode: .all)
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: all)) { true }
+
+        let target = try XCTUnwrap(URL(string: "https://gemini.google.com/"))
+        XCTAssertEqual(cache.runtimeView().overseasRoute(target, automaticRegion: nil).match, .managed)
+        let withdrawal = try Self.overseas(2, positive: ["google.com"], excluding: ["gemini.google.com"])
+        fixture.fault.withLock { $0 = .writeLedger }
+        await expectFailure { try await cache.apply(withdrawal, using: XCTUnwrap(cache.updateContext())) }
+        fixture.fault.withLock { $0 = nil }
+
+        var manual = automatic
+        manual.mode = .manual
+        try cache.setSelection(manual)
+        let relisted = try Self.overseas(3, positive: ["google.com"], excluding: [])
+        let source = try XCTUnwrap(relisted.overseasSource)
+        let domestic = try AccessGeoSiteAdmission.admit(receipt: relisted.receipt, database: source.database,
+                                                        checksum: source.checksum, now: fixture.clock.wall)
+        try await cache.apply(domestic, using: XCTUnwrap(cache.ruleUpdateNowContext()))
+        XCTAssertEqual(cache.highWater, relisted.receipt)
+        let journalBytes = try XCTUnwrap(fixture.storage.readOverseasFlight())
+        let journal = try XCTUnwrap(JSONSerialization.jsonObject(with: journalBytes) as? [String: Any])
+        let hold = try XCTUnwrap(journal["admitted"] as? [String: Any])
+        XCTAssertEqual((hold["firstReceipt"] as? [String: Any])?["tag"] as? String, withdrawal.receipt.tag)
+        XCTAssertEqual((hold["receipt"] as? [String: Any])?["tag"] as? String, relisted.receipt.tag)
+        XCTAssertEqual(hold["requiresFreshApproval"] as? Bool, false)
+        try cache.setSelection(automatic)
+
+        let cold = fixture.cache()
+        await cold.restore()
+        try await cold.apply(relisted, using: XCTUnwrap(cold.updateContext()))
+        XCTAssertEqual(cold.runtimeView().overseasRoute(target, automaticRegion: nil).match, .indeterminate)
+        await expectExpansionTooLarge { try await cold.overseasConfirmation(for: all) }
     }
 
     func testVerifiedOverseasWithdrawalSurvivesCancellationDuringDiskPublish() async throws {
@@ -1868,6 +2928,10 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         fixture.fault.withLock { $0 = nil }
         let retried = fixture.cache()
         await retried.restore()
+        XCTAssertNil(retried.highWater, "Neither failed ledger write committed the verified receipt")
+        let admission = retried.downloadAdmission()
+        XCTAssertFalse(admission(newer.receipt), "The journal must reject the earlier complete overseas receipt")
+        XCTAssertTrue(admission(newerLegacy.receipt), "The higher receipt remains eligible for retry")
         try retried.requestOverseasPreview()
         await expectFailure { try await retried.apply(newer, using: XCTUnwrap(retried.updateContext())) }
         XCTAssertNil(retried.overseasPreview)
@@ -1877,23 +2941,58 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         let fixture = Fixture()
         defer { fixture.clean() }
         let cache = fixture.cache()
-        await cache.restore(migrating: .init(mode: .smart, categories: []))
+        let automatic = Cache.Selection(mode: .smart, categories: [], region: .mainland, automaticScope: .all)
+        await cache.restore(migrating: automatic)
         try cache.requestOverseasPreview()
         let source = try Self.overseas(1, positive: ["google.com"], excluding: [])
         try await cache.apply(source, using: XCTUnwrap(cache.updateContext()))
         let all = AccessOverseasSelection(enabled: true, mode: .all)
         try await cache.confirmOverseas(cache.overseasConfirmation(for: all)) { true }
-        let target = URL(string: "https://gemini.google.com")!
+        let target = try XCTUnwrap(URL(string: "https://gemini.google.com"))
+        XCTAssertEqual(cache.runtimeView().overseasRoute(target, automaticRegion: nil).match, .managed)
         fixture.fault.withLock { $0 = .writeLedger }
         XCTAssertThrowsError(try cache.disableOverseas())
         fixture.fault.withLock { $0 = nil }
+
+        let bytes = try XCTUnwrap(fixture.storage.readLedger())
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        legacy["domesticApplication"] = nil
+        try fixture.storage.writeLedger(JSONSerialization.data(withJSONObject: legacy))
+
         let cold = fixture.cache()
         await cold.restore()
-        XCTAssertEqual(cold.runtimeView().overseas.match(target), .indeterminate)
-        try await cold.apply(source, using: XCTUnwrap(cold.updateContext()))
-        XCTAssertEqual(cold.runtimeView().overseas.match(target), .indeterminate)
-        try cold.disableOverseas()
-        XCTAssertEqual(cold.runtimeView().overseas.match(target), .original)
+        XCTAssertEqual(cold.runtimeView().overseasRoute(target, automaticRegion: nil).match, .indeterminate)
+        var manual = automatic
+        manual.mode = .manual
+        try cold.setSelection(manual)
+        XCTAssertFalse(cold.wantsOverseasRules)
+        let context = try XCTUnwrap(cold.ruleUpdateNowContext())
+        let legacyProof = await cold.verifiedRefreshReceipt(using: context, includeOverseas: false, explicit: true)
+        XCTAssertNil(legacyProof)
+
+        let assets = try XCTUnwrap(source.overseasSource)
+        let domestic = try AccessGeoSiteAdmission.admit(receipt: source.receipt, database: assets.database,
+                                                        checksum: assets.checksum, now: fixture.clock.wall)
+        let flight = try XCTUnwrap(cold.beginOverseasRefresh(using: context))
+        do {
+            defer { cold.endOverseasRefresh(flight) }
+            try await cold.apply(domestic, using: context)
+        }
+        let repairedProof = await cold.verifiedRefreshReceipt(using: try XCTUnwrap(cold.ruleUpdateNowContext()),
+                                                            includeOverseas: false, explicit: true)
+        XCTAssertEqual(repairedProof?.receipt, source.receipt)
+        try cold.setSelection(automatic)
+        XCTAssertEqual(cold.runtimeView().overseasRoute(target, automaticRegion: nil).match, .indeterminate)
+
+        let reopened = fixture.cache()
+        await reopened.restore()
+        XCTAssertEqual(reopened.runtimeView().overseasRoute(target, automaticRegion: nil).match, .indeterminate)
+        XCTAssertNil(reopened.overseasPreview)
+        try await reopened.apply(source, using: XCTUnwrap(reopened.updateContext()))
+        XCTAssertEqual(reopened.runtimeView().overseasRoute(target, automaticRegion: nil).match, .indeterminate)
+        await expectExpansionTooLarge { try await reopened.overseasConfirmation(for: all) }
+        try reopened.disableOverseas()
+        XCTAssertEqual(reopened.runtimeView().overseasRoute(target, automaticRegion: nil).match, .original)
     }
 
     func testInterruptedOverseasRefreshRestoresPriorIntersectionAfterExactReplay() async throws {
@@ -1923,7 +3022,24 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         let resumed = fixture.cache()
         await resumed.restore()
         XCTAssertEqual(resumed.runtimeView().overseas.match(approved), .indeterminate)
-        try await resumed.apply(v2, using: XCTUnwrap(resumed.updateContext()))
+        let context = try XCTUnwrap(resumed.updateContext())
+        let replayFlight = try XCTUnwrap(resumed.beginOverseasRefresh(using: context))
+        do {
+            defer { resumed.endOverseasRefresh(replayFlight) }
+            fixture.fault.withLock { $0 = .writeLedger }
+            defer { fixture.fault.withLock { $0 = nil } }
+            try await resumed.apply(v2, using: context)
+            XCTFail("Expected the first exact replay ledger write to fail")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileWriteUnknown)
+        }
+
+        let afterFailure = fixture.cache()
+        await afterFailure.restore()
+        XCTAssertEqual(afterFailure.runtimeView().overseas.match(approved), .indeterminate)
+        XCTAssertNil(afterFailure.overseasPreview)
+        XCTAssertFalse(afterFailure.downloadAdmission()(v1.receipt))
+        try await afterFailure.apply(v2, using: XCTUnwrap(afterFailure.updateContext()))
 
         let reopened = fixture.cache()
         await reopened.restore()
@@ -2129,6 +3245,57 @@ final class AccessGeoSiteCacheTests: XCTestCase {
         } catch {
             XCTFail("Unexpected error: \(error)", file: file, line: line)
         }
+    }
+
+    func testRecoveredVideoApprovalOffersGoogleSignInWithoutAutomaticallyGrantingIt() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let cache = fixture.cache()
+        await cache.restore(migrating: smartAll)
+        try cache.requestOverseasPreview()
+
+        let videoHost = "www.youtube.com"
+        let accountHost = "accounts.google.com"
+        let videoURL = try XCTUnwrap(URL(string: "https://\(videoHost)/"))
+        let accountURL = try XCTUnwrap(URL(string: "https://\(accountHost)/ServiceLogin?service=youtube"))
+        let videoRule = Vector.rule(3, videoHost)
+        let accountRule = Vector.rule(3, accountHost)
+        let videoProof = Vector.group("YOUTUBE", rules: [videoRule])
+        let exclusions = Vector.group("GFWLIST-CN-EXCLUDE", rules: [])
+        let originalBytes = Vector.group("GFWLIST-CN", rules: [videoRule]) + exclusions + videoProof
+        let currentBytes = Vector.group("GFWLIST-CN", rules: [videoRule, accountRule]) + exclusions
+            + videoProof + Vector.group("GOOGLE", rules: [accountRule])
+        let original = try Self.candidate(1, database: originalBytes, includeOverseas: true)
+        let current = try Self.candidate(2, database: currentBytes, includeOverseas: true)
+        let video = AccessOverseasSelection(enabled: true, categories: [.video])
+
+        try await cache.apply(current, using: XCTUnwrap(cache.updateContext()))
+        try await cache.confirmOverseas(cache.overseasConfirmation(for: video)) { true }
+        let previousApproval = try AccessOverseasCacheSnapshot(original).approving(video)
+        let preUpgradeApproval = try XCTUnwrap(
+            AccessOverseasCacheSnapshot(current).narrowed(to: video, retaining: previousApproval)
+        )
+        let legacyReference = try preUpgradeApproval.seal(owner: XCTUnwrap(cache.selectionOwner), storage: fixture.storage)
+        let ledgerBytes = try XCTUnwrap(fixture.storage.readLedger())
+        var ledger = try XCTUnwrap(JSONSerialization.jsonObject(with: ledgerBytes) as? [String: Any])
+        ledger["overseasActive"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacyReference))
+        ledger["overseasExpansionPending"] = false
+        try fixture.storage.writeLedger(JSONSerialization.data(withJSONObject: ledger))
+
+        let recovered = fixture.cache()
+        await recovered.restore()
+        XCTAssertEqual(recovered.view.overseas.match(videoURL), .managed)
+        XCTAssertEqual(recovered.view.overseas.match(accountURL), .original)
+        XCTAssertTrue(recovered.view.overseas.awaitingExpansion)
+        let offer = try await recovered.overseasConfirmation(for: video)
+        XCTAssertEqual(offer.newRules.map(\.value), [accountHost])
+        try await recovered.confirmOverseas(offer) { true }
+        XCTAssertEqual(recovered.view.overseas.match(accountURL), .managed)
+
+        let restarted = fixture.cache()
+        await restarted.restore()
+        XCTAssertEqual(restarted.view.overseas.match(accountURL), .managed)
+        XCTAssertFalse(restarted.view.overseas.awaitingExpansion)
     }
 
     private func expectFailure(_ operation: () async throws -> Void, file: StaticString = #filePath, line: UInt = #line) async {

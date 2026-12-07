@@ -13,6 +13,32 @@ import XCTest
 /// Failed page reloads through the app HTTP CONNECT listener, not a test-only proxy socket.
 @MainActor
 final class AccessHostRecoveryWebKitTests: XCTestCase {
+    func testNativeSiteGeolocationDenialReachesWebKitPage() async throws {
+        guard BrowserTab.supportsSiteLocationPrivacy else { throw XCTSkip("需要 iOS 27 的 WebKit 定位权限回调") }
+        let server = OriginReceipt(port: 18_289, body: "<html><title>Location</title></html>")
+        try await server.start(); defer { server.stop() }
+        let home = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/"))
+        let suite = "site-location-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = BrowserPreferences(defaults: defaults)
+        try prefs.setGeolocationBlocked(true, for: home)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), preferences: prefs)
+        defer { browser.closeWindow() }
+        let tab = try XCTUnwrap(browser.activeTab)
+        let view = tab.webView, window = show(view)
+        defer { window.isHidden = true }
+        tab.load(home)
+        try await waitUntil({ tab.liveCommittedDocumentURL == home && !tab.isLoading }, message: "本机定位测试页已提交")
+        let result = try await view.callAsyncJavaScript("""
+            return await new Promise(resolve => navigator.geolocation.getCurrentPosition(
+              () => resolve(0), e => resolve(e.code), {timeout: 3000}));
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(result as? Int, 1)
+        try prefs.setGeolocationBlocked(false, for: home)
+        // 恢复后旧页面需重新打开，这也证明上述拒绝确实经过我们的原生权限决定。
+        XCTAssertFalse(tab.isResident)
+    }
     func testSameDocumentHistoryUpdatesVisibleAddressWithoutReauthorizingRoute() async throws {
         let server = OriginReceipt(port: 18_291, body: "<html><title>History</title><p>Home</p></html>")
         try await server.start()
@@ -4188,8 +4214,12 @@ extension AccessHostRecoveryWebKitTests {
         try await checkOverseasCategoryExits(.signedPause)
     }
 
+    func testYouTubeSignInKeepsGoogleAccountLandingOnTheApprovedVideoRoute() async throws {
+        try await checkOverseasCategoryExits(.youtubeSignIn)
+    }
+
     private enum OverseasExitScenario {
-        case categories, officialCategories, legacyReuse, canonicalLanding, domesticOverlap, domesticManual, signedPause
+        case categories, officialCategories, legacyReuse, canonicalLanding, domesticOverlap, domesticManual, signedPause, youtubeSignIn
     }
 
     private func checkOverseasCategoryExits(_ scenario: OverseasExitScenario) async throws {
@@ -4202,7 +4232,9 @@ extension AccessHostRecoveryWebKitTests {
             (.reference, "archive.org", "ARCHIVE"), (.cloud, "www.dropbox.com", "DROPBOX")
         ]
         let domesticHost = "www.debian.org"
-        let hosts = Set(choices.map(\.host)).union(["google.com", domesticHost])
+        let googleAccountHost = "accounts.google.com"
+        var hosts = Set(choices.map(\.host)).union(["google.com", domesticHost])
+        if scenario == .youtubeSignIn { hosts.insert(googleAccountHost) }
         let candidate: AccessGeoSiteAdmission.Candidate
         if scenario == .officialCategories {
             let (metadata, database, checksum) = try await Vector.frozenOfficialAssets()
@@ -4212,11 +4244,16 @@ extension AccessHostRecoveryWebKitTests {
             XCTAssertEqual(candidate.receipt.tag, "20261120235103")
         } else {
             let domestic = scenario == .domesticOverlap ? Vector.selectedProjection : Data()
-            let positives = choices.map { Vector.rule(3, $0.host) } + [Vector.rule(3, domesticHost)]
+            var positives = choices.map { Vector.rule(3, $0.host) } + [Vector.rule(3, domesticHost)]
+            if scenario == .youtubeSignIn { positives.append(Vector.rule(3, googleAccountHost)) }
             let data = domestic + Vector.group("GFWLIST-CN", rules: positives)
                 + Vector.group("GFWLIST-CN-EXCLUDE", rules: [])
                 + choices.reduce(into: Data()) { data, entry in
-                    data.append(Vector.group(entry.source, rules: [Vector.rule(3, entry.host)]))
+                    var rules = [Vector.rule(3, entry.host)]
+                    if scenario == .youtubeSignIn && entry.source == "GOOGLE" {
+                        rules.append(Vector.rule(3, googleAccountHost))
+                    }
+                    data.append(Vector.group(entry.source, rules: rules))
                 }
             candidate = try Vector.admit(data, newer: true, includeOverseas: true)
         }
@@ -4237,8 +4274,10 @@ extension AccessHostRecoveryWebKitTests {
               if (location.pathname === '/selected-DEV') history.replaceState({}, '', '/repo');
             </script>
             """ : "<title>Managed category</title>"
-        let managed = OriginReceipt(port: 0, body: managedBody, tls: managedTLS,
-                                    redirects: ["/web-apex": landing])
+        let googleSignIn = try XCTUnwrap(URL(string: "https://\(googleAccountHost)/ServiceLogin?service=youtube"))
+        var redirects = ["/web-apex": landing]
+        if scenario == .youtubeSignIn { redirects["/youtube-sign-in"] = googleSignIn }
+        let managed = OriginReceipt(port: 0, body: managedBody, tls: managedTLS, redirects: redirects)
         let original = OriginReceipt(port: 0, body: "<title>Original category</title>", tls: originalTLS)
         try await managed.start()
         defer { managed.stop() }
@@ -4252,6 +4291,7 @@ extension AccessHostRecoveryWebKitTests {
         case .officialCategories: 18_708
         case .domesticManual: 18_710
         case .signedPause: 18_712
+        case .youtubeSignIn: 18_714
         }
         let originalPort = managedPort + 1
         let proxy = try await makeListener(port: managedPort, tunnels: FixtureOriginTunnels(port: managed.port, hosts: hosts, connectDelay: .milliseconds(350)))
@@ -4296,6 +4336,31 @@ extension AccessHostRecoveryWebKitTests {
             XCTAssertFalse(other.transcript.contains(marker))
         }
 
+        if scenario == .youtubeSignIn {
+            try await choose(.ai)
+            try await witness(googleAccountHost, path: "unapproved-google-account", managed: false)
+            try await choose(.video)
+            try await witness("www.youtube.com", path: "youtube-home", managed: true)
+            _ = try await tab.webView.evaluateJavaScript("""
+                const login = document.createElement('a');
+                login.href = '/youtube-sign-in';
+                login.textContent = 'Sign in';
+                document.body.appendChild(login);
+                login.click();
+                true;
+                """)
+            try await waitUntil(seconds: 45, {
+                let view = tab.webView
+                if view.navigationDelegate !== navigation { view.navigationDelegate = navigation }
+                attach(view, to: window)
+                return tab.liveCommittedDocumentURL == googleSignIn && !tab.isLoading
+            }, message: "Expected the YouTube sign-in link to reach Google Accounts")
+            XCTAssertTrue(managed.transcript.contains("GET /youtube-sign-in "))
+            XCTAssertTrue(managed.transcript.contains("GET /ServiceLogin?service=youtube "))
+            XCTAssertFalse(original.transcript.contains("GET /ServiceLogin?service=youtube "))
+            XCTAssertEqual(coordinator.snapshot(for: tab).overseasGrant, .categories([.video], release: candidate.receipt.tag))
+            return
+        }
         if scenario == .domesticOverlap {
             try await witness(domesticHost, path: "domestic-only", managed: true)
             XCTAssertNil(coordinator.snapshot(for: tab).overseasGrant)

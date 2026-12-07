@@ -84,6 +84,13 @@ PolicyMatchResult EvaluateAccessPolicy(
     const RequestPolicyContext& request,
     const PublishedAccessPolicySnapshot& snapshot);
 
+// source 来自浏览器私有通道。严格规则以发起页的完整主机名定位，
+// 资源目标自身的拒绝和冲突仍然有效。
+PolicyMatchResult EvaluateRequiredSiteProxy(
+    const RequestPolicyContext& request,
+    const PublishedAccessPolicySnapshot& snapshot,
+    const GURL& source);
+
 }  // namespace aegis_access
 
 #endif  // COMPONENTS_AEGIS_ACCESS_ACCESS_POLICY_EVALUATOR_H_

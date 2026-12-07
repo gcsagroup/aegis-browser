@@ -110,7 +110,7 @@ def validate_sources(contract, catalog, probes):
         require(plist(ROOT / target / "Info.plist")["CFBundleDevelopmentRegion"] == "zh-Hans", 'Guard failed: plist(ROOT / target / "Info.plist")["CFBundleDevelopmentRegion"] == "zh-Hans"')
         for locale in locales:
             values = plist(ROOT / target / f"{locale}.lproj/InfoPlist.strings")
-            expected = {"NSCameraUsageDescription", "NSMicrophoneUsageDescription", "Markdown 文档"} if target == "AegisApp" else {"CFBundleDisplayName"}
+            expected = {"NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSLocationWhenInUseUsageDescription", "Markdown 文档"} if target == "AegisApp" else {"CFBundleDisplayName"}
             require(set(values) == expected and all(values.values()), (target, locale))
 
 

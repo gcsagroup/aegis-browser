@@ -9,6 +9,7 @@
 #include "base/run_loop.h"
 #include "base/test/test_future.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "chrome/browser/aegis/aegis_service_factory.h"
 #include "chrome/common/aegis/cdp_target_filter.h"
 #include "chrome/common/aegis/pref_names.h"
@@ -85,6 +86,141 @@ class AegisServiceModelSettingsTest : public ChromeRenderViewHostTestHarness {
 
   network::TestURLLoaderFactory test_url_loader_factory_;
 };
+
+TEST_F(AegisServiceModelSettingsTest,
+       SiteContentLanguageFollowsSiteAndPrivateProfile) {
+  const GURL shop("https://shop.example.com/cart");
+  const GURL docs("https://docs.example.com/");
+  const GURL other("https://other.test/");
+  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
+  ASSERT_TRUE(service()->SetSiteContentLanguage(shop, "ja"));
+  EXPECT_EQ("ja", service()->SiteContentLanguage(docs));
+  EXPECT_TRUE(service()->SiteContentLanguage(other).empty());
+  EXPECT_FALSE(service()->SetSiteContentLanguage(shop, "en\r\nX-Bad: true"));
+  EXPECT_FALSE(
+      service()->SetSiteContentLanguage(GURL("chrome://settings"), "ja"));
+
+  Profile* otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
+  auto* private_service = AegisServiceFactory::GetForProfile(otr);
+  ASSERT_TRUE(private_service);
+  EXPECT_TRUE(private_service->SiteContentLanguage(shop).empty());
+  ASSERT_TRUE(private_service->SetSiteContentLanguage(shop, "de"));
+  EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
+  EXPECT_EQ("de", private_service->SiteContentLanguage(shop));
+  profile()->DestroyOffTheRecordProfile(otr);
+  otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
+  EXPECT_TRUE(AegisServiceFactory::GetForProfile(otr)
+                  ->SiteContentLanguage(shop)
+                  .empty());
+  EXPECT_TRUE(service()->SetSiteContentLanguage(docs, ""));
+  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
+}
+
+TEST_F(AegisServiceModelSettingsTest, HostLanguageOverridesExistingSiteDefault) {
+  const GURL site("https://example.com");
+  const GURL shop("https://shop.example.com");
+  const GURL news("https://news.example.com");
+  const GURL nested("https://img.shop.example.com");
+  EXPECT_FALSE(AegisService::CanInheritSiteContentLanguage(site));
+  EXPECT_TRUE(AegisService::CanInheritSiteContentLanguage(shop));
+  EXPECT_EQ("", service()->HostContentLanguage(site));
+  EXPECT_EQ(std::nullopt, service()->HostContentLanguage(shop));
+  ASSERT_TRUE(service()->SetSiteContentLanguage(news, "ja"));
+  ASSERT_TRUE(service()->SetHostContentLanguage(
+      GURL("https://SHOP.EXAMPLE.COM.:9443/cart"), "de"));
+  EXPECT_EQ("de", service()->HostContentLanguage(shop));
+  EXPECT_EQ("de", service()->SiteContentLanguage(shop));
+  EXPECT_EQ("ja", service()->SiteContentLanguage(news));
+  EXPECT_EQ("ja", service()->SiteContentLanguage(nested));
+  ASSERT_TRUE(service()->SetHostContentLanguage(shop, ""));
+  EXPECT_EQ("", service()->HostContentLanguage(shop));
+  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
+  ASSERT_TRUE(service()->SetHostContentLanguage(shop, std::nullopt));
+  EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
+  ASSERT_TRUE(service()->SetHostContentLanguage(site, "fr"));
+#if BUILDFLAG(IS_MAC)
+  EXPECT_EQ("fr", service()->HostContentLanguage(site));
+  EXPECT_EQ("fr", service()->SiteContentLanguage(site));
+  EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
+  ASSERT_TRUE(service()->SetHostContentLanguage(site, ""));
+  EXPECT_TRUE(service()->SiteContentLanguage(site).empty());
+  EXPECT_EQ("ja", service()->SiteContentLanguage(shop));
+#else
+  EXPECT_EQ("fr", service()->SiteContentLanguage(shop));
+  ASSERT_TRUE(service()->SetHostContentLanguage(site, ""));
+  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
+  EXPECT_TRUE(profile()->GetPrefs()->GetDict(prefs::kSiteContentLanguages).empty());
+#endif
+}
+
+#if BUILDFLAG(IS_MAC)
+TEST_F(AegisServiceModelSettingsTest, FingerprintExceptionUsesExactHostAndProfile) {
+  const GURL site("https://Shop.Example.com.:443/page");
+  const GURL same("http://shop.example.com:81/");
+  const GURL other("https://example.com/");
+  const GURL nested("https://img.shop.example.com/");
+  ASSERT_TRUE(service()->SetFingerprintGuardDisabledForHost(site, true));
+  EXPECT_TRUE(service()->IsFingerprintGuardDisabledForHost(same));
+  EXPECT_FALSE(service()->IsFingerprintGuardDisabledForHost(other));
+  EXPECT_FALSE(service()->IsFingerprintGuardDisabledForHost(nested));
+  EXPECT_FALSE(service()->IsSitePaused("shop.example.com"));
+  EXPECT_FALSE(service()->SetFingerprintGuardDisabledForHost(GURL("chrome://settings"), true));
+
+  Profile* otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
+  auto* private_service = AegisServiceFactory::GetForProfile(otr);
+  EXPECT_FALSE(private_service->IsFingerprintGuardDisabledForHost(site));
+  ASSERT_TRUE(private_service->SetFingerprintGuardDisabledForHost(other, true));
+  EXPECT_FALSE(service()->IsFingerprintGuardDisabledForHost(other));
+  EXPECT_TRUE(profile()->GetPrefs()->GetList(prefs::FingerprintDisabledHostsPref(true)).empty());
+  profile()->DestroyOffTheRecordProfile(otr);
+  otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
+  EXPECT_FALSE(AegisServiceFactory::GetForProfile(otr)->IsFingerprintGuardDisabledForHost(other));
+
+  ASSERT_TRUE(service()->SetFingerprintGuardDisabledForHost(site, false));
+  EXPECT_FALSE(service()->IsFingerprintGuardDisabledForHost(site));
+}
+TEST_F(AegisServiceModelSettingsTest, NewHostLanguageDoesNotSetParentDefault) {
+  const GURL site("https://example.com/");
+  const GURL shop("https://shop.example.com/");
+  ASSERT_TRUE(service()->SetHostContentLanguage(site, "fr"));
+  EXPECT_EQ("fr", service()->SiteContentLanguage(site));
+  EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
+  EXPECT_EQ(std::nullopt, service()->HostContentLanguage(shop));
+  ASSERT_TRUE(service()->SetHostContentLanguage(site, ""));
+  EXPECT_TRUE(service()->SiteContentLanguage(site).empty());
+  EXPECT_TRUE(profile()->GetPrefs()->GetDict(prefs::kSiteContentLanguages).empty());
+}
+#endif
+
+TEST_F(AegisServiceModelSettingsTest, HostLanguageChecksPrivateSitesAndInvalidData) {
+  const GURL host("https://docs.first.github.io");
+  const GURL other("https://docs.second.github.io");
+  EXPECT_TRUE(AegisService::CanInheritSiteContentLanguage(host));
+  EXPECT_FALSE(AegisService::CanInheritSiteContentLanguage(GURL("http://localhost")));
+  EXPECT_FALSE(AegisService::CanInheritSiteContentLanguage(GURL("https://[::1]")));
+  base::DictValue old;
+  old.Set("first.github.io", "ja");
+  old.Set("docs.first.github.io", 123);
+  profile()->GetPrefs()->SetDict(prefs::kSiteContentLanguages, std::move(old));
+  EXPECT_EQ("ja", service()->SiteContentLanguage(host));
+  EXPECT_TRUE(service()->SiteContentLanguage(other).empty());
+  EXPECT_EQ(std::nullopt, service()->HostContentLanguage(host));
+  EXPECT_FALSE(service()->SetHostContentLanguage(GURL("chrome://settings"), "de"));
+  EXPECT_FALSE(service()->SetHostContentLanguage(GURL(), "de"));
+  EXPECT_FALSE(service()->SetHostContentLanguage(host, "en\r\nX-Test: bad"));
+  EXPECT_EQ("ja", service()->SiteContentLanguage(host));
+  Profile* otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
+  auto* private_service = AegisServiceFactory::GetForProfile(otr);
+  ASSERT_TRUE(private_service);
+  EXPECT_TRUE(private_service->SiteContentLanguage(host).empty());
+  ASSERT_TRUE(private_service->SetHostContentLanguage(host, "fr"));
+  EXPECT_EQ("fr", private_service->SiteContentLanguage(host));
+  EXPECT_EQ("ja", service()->SiteContentLanguage(host));
+  profile()->DestroyOffTheRecordProfile(otr);
+  otr = profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true);
+  EXPECT_EQ(std::nullopt,
+            AegisServiceFactory::GetForProfile(otr)->HostContentLanguage(host));
+}
 
 class CountingAegisServiceObserver : public AegisServiceObserver {
  public:

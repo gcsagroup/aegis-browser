@@ -4,6 +4,24 @@ import Vision
 
 @MainActor
 final class AegisUITests: XCTestCase {
+    func testCurrentSiteLocationPermissionMatchesRuntime() throws {
+        let app = launchApp()
+        navigate(app, to: "http://127.0.0.1:8768/article")
+        XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].firstMatch.waitForExistence(timeout: 12))
+        tapBrowserButton("page-protection", in: app)
+        XCTAssertTrue(app.staticTexts["site-privacy-status"].waitForExistence(timeout: 6))
+        let control = app.buttons["site-location-permission"]
+        if #available(iOS 27, *) {
+            XCTAssertTrue(control.isHittable)
+            control.tap(); app.buttons["阻止"].tap()
+            XCTAssertTrue(control.label.contains("阻止") || (control.value as? String)?.contains("阻止") == true)
+            control.tap(); app.buttons["跟随系统"].tap()
+        } else {
+            XCTAssertFalse(control.exists)
+        }
+        attachScreenshot("当前网站定位权限与系统版本", app)
+    }
+
     override func setUpWithError() throws {
         continueAfterFailure = false
     }

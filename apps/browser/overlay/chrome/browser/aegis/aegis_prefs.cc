@@ -5,6 +5,8 @@
 
 #include <string>
 
+#include "build/build_config.h"
+
 #include "chrome/browser/aegis/access/access_build_channel.h"
 #include "chrome/browser/aegis/gestures/gesture_settings.h"
 #include "chrome/common/aegis/features.h"
@@ -24,12 +26,18 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   const std::string core_log_level(access::DefaultCoreLogLevelForCurrentBuild());
   registry->RegisterStringPref(kAccessCoreLogLevel, core_log_level);
   registry->RegisterStringPref(kAccessPrivateCoreLogLevel, core_log_level);
+  registry->RegisterDictionaryPref(prefs::kStrictSiteProxyNodes);
+  registry->RegisterDictionaryPref(prefs::kStrictHttpsProxyEndpoints);
   registry->RegisterDictionaryPref(kMouseGesturesPref,
                                    GestureSettings::Defaults().ToValue());
   registry->RegisterBooleanPref(prefs::kTrackerBlockingEnabled, true);
   registry->RegisterBooleanPref(prefs::kPhishInterstitialEnabled, true);
   // FingerprintGuard on by default when the feature is enabled.
   registry->RegisterBooleanPref(prefs::kFingerprintGuardEnabled, true);
+#if BUILDFLAG(IS_MAC)
+  registry->RegisterListPref(prefs::FingerprintDisabledHostsPref(false));
+  registry->RegisterListPref(prefs::FingerprintDisabledHostsPref(true));
+#endif
   registry->RegisterBooleanPref(prefs::kMinerGuardEnabled, true);
   // Profile 本地密钥；不设置 SYNCABLE_PREF，避免跨设备同步。
   registry->RegisterStringPref(prefs::kFingerprintFarblingSecret,
@@ -72,6 +80,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterStringPref("aegis.reading_library", std::string());
   registry->RegisterBooleanPref("aegis.research_minim_enabled", false);
   registry->RegisterBooleanPref("aegis.research_phishlang_enabled", false);
+  registry->RegisterDictionaryPref(prefs::kSiteContentLanguages);
   registry->RegisterStringPref(prefs::kPausedSites, std::string());
   registry->RegisterBooleanPref(prefs::kAwarenessIntroShown, false);
   registry->RegisterBooleanPref(prefs::kTorrentDisclosureAcknowledged, false);

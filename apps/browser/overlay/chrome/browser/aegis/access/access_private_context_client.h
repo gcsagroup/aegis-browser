@@ -26,6 +26,8 @@ struct AccessPrivateEndpoint {
   aegis_access::RegisteredProxyEndpoint registration;
   std::optional<net::AuthCredentials> local_credentials;
   std::optional<aegis_access::AccessPreparedListenerBinding> listener_binding;
+
+  bool HasValidAdmission() const;
 };
 
 // Browser-owned capability for the exact terminal NetworkContext. The raw

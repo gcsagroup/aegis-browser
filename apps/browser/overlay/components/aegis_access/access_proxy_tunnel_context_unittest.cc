@@ -8,6 +8,7 @@
 
 #include "base/test/gtest_util.h"
 #include "net/socket/connect_job_params_factory.h"
+#include "net/socket/ssl_connect_job.h"
 #include "net/socket/transport_connect_job.h"
 #include "net/traffic_annotation/network_traffic_annotation_test_helper.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -37,12 +38,31 @@ scoped_refptr<net::HttpProxySocketParams> Tunnel(
       net::NetworkAnonymizationKey(), net::SecureDnsPolicy::kAllow,
       net::handles::kInvalidNetworkHandle, net::OnHostResolutionCallback(),
       base::flat_set<std::string>());
+  net::ConnectJobParams nested(std::move(transport));
+  if (chain.First().is_https()) {
+    nested = net::ConnectJobParams(base::MakeRefCounted<net::SSLSocketParams>(
+        std::move(nested), chain.First().host_port_pair(), net::SSLConfig(),
+        net::NetworkAnonymizationKey()));
+  }
   return base::MakeRefCounted<net::HttpProxySocketParams>(
-      net::ConnectJobParams(std::move(transport)),
+      std::move(nested),
       net::HostPortPair("destination.test", 443), chain, 0, true,
       TRAFFIC_ANNOTATION_FOR_TESTS, net::NetworkAnonymizationKey(),
       net::SecureDnsPolicy::kAllow, net::handles::kInvalidNetworkHandle,
       std::move(route));
+}
+
+TEST(AccessProxyTunnelContextTest, FixedHttpsTunnelAuthenticatesTheRegisteredPeer) {
+  auto key = Route()->isolation_key();
+  key.group = net::FixedHttpsProxyGroup("node.test", 8443).value();
+  auto proxy = net::ProxyChain::FromSchemeHostAndPort(
+      net::ProxyServer::SCHEME_HTTPS, "node.test", 8443);
+  auto route = net::AccessProxyRoute::Create(key, proxy);
+  ASSERT_TRUE(route);
+  auto params = Tunnel(route, proxy);
+  ASSERT_TRUE(params->is_over_ssl());
+  EXPECT_EQ(params->ssl_params()->host_and_port(), proxy.First().host_port_pair());
+  EXPECT_CHECK_DEATH(Tunnel(route, proxy, net::HostPortPair("wrong.test", 8443)));
 }
 
 TEST(AccessProxyTunnelContextTest, TunnelRetainsOriginalRoute) {

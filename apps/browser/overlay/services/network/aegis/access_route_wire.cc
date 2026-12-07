@@ -85,9 +85,16 @@ std::optional<DecodedAccessRouteSnapshot> DecodeAccessRouteSnapshot(
   for (const auto& endpoint : wire.endpoints) {
     if (!endpoint) return std::nullopt;
     net::IPAddress address;
-    if (!address.AssignFromIPLiteral(endpoint->numeric_loopback_host) ||
-        !address.IsLoopback() || address.ToString() != endpoint->numeric_loopback_host ||
-        endpoint->port == 0) return std::nullopt;
+    const bool fixed_https = endpoint->transport == mojom::AegisAccessProxyTransport::kHttps;
+    if (!endpoint->port) return std::nullopt;
+    if (fixed_https) {
+      if (endpoint->credentials || endpoint->listener_binding ||
+          net::FixedHttpsProxyGroup(endpoint->canonical_host, endpoint->port) !=
+              endpoint->proxy_group_id) return std::nullopt;
+    } else if (!address.AssignFromIPLiteral(endpoint->canonical_host) ||
+               !address.IsLoopback() || address.ToString() != endpoint->canonical_host) {
+      return std::nullopt;
+    }
     net::AccessRouteIsolationKey key{static_cast<uint8_t>(owner.channel),
         owner.profile_token, owner.storage_partition_token, endpoint->proxy_group_id,
         endpoint->registration_id, wire.incarnation, g.policy_generation,
@@ -95,6 +102,7 @@ std::optional<DecodedAccessRouteSnapshot> DecodeAccessRouteSnapshot(
         g.base_proxy_config_generation};
     net::ProxyServer::Scheme scheme;
     switch (endpoint->transport) {
+      case mojom::AegisAccessProxyTransport::kHttps: scheme = net::ProxyServer::SCHEME_HTTPS; break;
       case mojom::AegisAccessProxyTransport::kHttp: scheme = net::ProxyServer::SCHEME_HTTP; break;
       case mojom::AegisAccessProxyTransport::kSocks5: scheme = net::ProxyServer::SCHEME_SOCKS5; break;
       default: return std::nullopt;
@@ -106,12 +114,12 @@ std::optional<DecodedAccessRouteSnapshot> DecodeAccessRouteSnapshot(
       if (endpoint->credentials || !IsValidAccessPreparedListenerBinding(binding) ||
           !snapshot.listener_bindings.emplace(endpoint->proxy_group_id, std::move(binding)).second)
         return std::nullopt;
-    } else if (scheme != net::ProxyServer::SCHEME_HTTP || !endpoint->credentials) {
+    } else if (!fixed_https && (scheme != net::ProxyServer::SCHEME_HTTP || !endpoint->credentials)) {
       // Old host/port-only records cannot become new no-auth registrations.
       return std::nullopt;
     }
     auto proxy = net::ProxyServer::FromSchemeHostAndPort(
-        scheme, endpoint->numeric_loopback_host, endpoint->port);
+        scheme, endpoint->canonical_host, endpoint->port);
     auto route = net::AccessProxyRoute::Create(std::move(key), net::ProxyChain(proxy));
     if (!route) return std::nullopt;
     if (endpoint->credentials) {

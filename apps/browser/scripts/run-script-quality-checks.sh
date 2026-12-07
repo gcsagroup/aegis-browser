@@ -56,7 +56,7 @@ run_check 'paired model routing evaluation' node --test ./scripts/evaluate-agent
 run_check 'vector generators' bash ./scripts/vector-generators_test.sh
 run_check 'iOS Access phase-1 evidence pack' node --test ./scripts/ios-access-phase1-evidence_test.mjs
 run_check 'Access GN wiring' bash ./scripts/aegis-access-gn-wiring_test.sh
-run_check 'macOS Access phase-1 evidence pack' node --test ./scripts/macos-access-phase1-evidence_test.mjs
+run_check 'macOS Access phase-1 evidence pack' node --test ./scripts/macos-access-phase1-evidence_test.mjs ./scripts/observe-access-loopback_test.mjs
 run_check 'macOS delivery contracts' python3 -B ../../scripts/release/test_macos_dmg.py
 run_covered_python 'macOS 产品构建号与补丁' ./scripts/bump-mac-product_test.py
 run_covered_python 'macOS 后台更新与渠道隔离' ./scripts/macos_sparkle_test.py
@@ -99,6 +99,9 @@ run_check 'fingerprint runtime verifier self-test' node ./scripts/verify-fingerp
 run_check 'miner runtime verifier syntax' node --check ./scripts/verify-miner-runtime.mjs
 run_check 'miner runtime verifier self-test' node ./scripts/verify-miner-runtime.mjs --self-test
 run_check 'multisite runtime verifier syntax' node --check ./scripts/verify-multisite-runtime.mjs
+run_check '跨站存储隔离验收自测' node ./scripts/verify-storage-partition-runtime.mjs --self-test
+run_check '网站内容语言验收自测' node ./scripts/verify-site-language-runtime.mjs --self-test
+run_check '网页电池隐私验收自测' node ./scripts/verify-web-battery-runtime.mjs --self-test
 run_check 'Aegis Link profile sync' node --test ./scripts/aegis-link-sync_test.mjs
 run_check 'Aegis Link package environment' python3 ./scripts/aegis_link_environment_test.py
 run_check 'Access account usage view' node --test ./scripts/access-account-usage_test.mjs

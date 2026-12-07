@@ -136,7 +136,7 @@ bool Matches(const mojom::AegisAccessSnapshot& expected,
         registration->registration_id != endpoint->registration_id ||
         registration->selection_generation != endpoint->selection_generation ||
         registration->transport != endpoint->transport ||
-        registration->numeric_loopback_host != endpoint->numeric_loopback_host ||
+        registration->canonical_host != endpoint->canonical_host ||
         registration->port != endpoint->port ||
         registration->listener_binding.is_null() != endpoint->listener_binding.is_null() ||
         (registration->listener_binding &&
@@ -150,6 +150,22 @@ bool Matches(const mojom::AegisAccessSnapshot& expected,
   return true;
 }
 }  // namespace
+bool AccessPrivateEndpoint::HasValidAdmission() const {
+  using Transport = aegis_access::RegisteredProxyTransport;
+  if (!registration.HasValidProxyAddress()) {
+    return false;
+  }
+  if (registration.transport == Transport::kHttps) {
+    return !local_credentials && !listener_binding;
+  }
+  if (listener_binding) {
+    return !local_credentials &&
+           aegis_access::IsValidAccessPreparedListenerBinding(*listener_binding);
+  }
+  return registration.transport == Transport::kHttp && local_credentials &&
+         !local_credentials->username().empty() && !local_credentials->password().empty();
+}
+
 AccessPrivateContextClient::AccessPrivateContextClient(
     aegis_access::OwnershipKey owner) {
   CHECK(aegis_access::IsCompleteOwner(owner));
@@ -309,17 +325,7 @@ void AccessPrivateContextClient::PublishPolicy(
     const auto& registration = endpoint.registration;
     const auto& g = registration.generations;
     using Transport = aegis_access::RegisteredProxyTransport;
-    const bool no_auth = endpoint.listener_binding &&
-        aegis_access::IsValidAccessPreparedListenerBinding(*endpoint.listener_binding) &&
-        !endpoint.local_credentials;
-    const bool legacy_http = !endpoint.listener_binding && registration.transport == Transport::kHttp &&
-        endpoint.local_credentials && !endpoint.local_credentials->username().empty() &&
-        !endpoint.local_credentials->password().empty();
-    if (registration.owner != policy.owner ||
-        (!no_auth && !legacy_http) ||
-        (registration.transport != Transport::kHttp && registration.transport != Transport::kSocks5) ||
-        (registration.host != "127.0.0.1" && registration.host != "::1") || !registration.port ||
-        (registration.transport == Transport::kSocks5 && registration.port == 1080) ||
+    if (registration.owner != policy.owner || !endpoint.HasValidAdmission() ||
         g.policy_generation != common.policy_generation ||
         g.identity_generation != common.identity_generation ||
         g.network_epoch != common.network_epoch ||
@@ -332,10 +338,14 @@ void AccessPrivateContextClient::PublishPolicy(
     encoded->proxy_group_id = registration.proxy_group_id;
     encoded->registration_id = registration.registration_id;
     encoded->selection_generation = g.selection_generation;
-    encoded->numeric_loopback_host = registration.host;
+    encoded->canonical_host = registration.host;
     encoded->port = registration.port;
-    encoded->transport = registration.transport == Transport::kSocks5
-        ? mojom::AegisAccessProxyTransport::kSocks5 : mojom::AegisAccessProxyTransport::kHttp;
+    switch (registration.transport) {
+      case Transport::kHttp: encoded->transport = mojom::AegisAccessProxyTransport::kHttp; break;
+      case Transport::kHttps: encoded->transport = mojom::AegisAccessProxyTransport::kHttps; break;
+      case Transport::kSocks5: encoded->transport = mojom::AegisAccessProxyTransport::kSocks5; break;
+      case Transport::kInvalid: NOTREACHED();
+    }
     if (endpoint.listener_binding) {
       const auto& binding = *endpoint.listener_binding;
       encoded->listener_binding = mojom::AegisAccessPreparedListenerBinding::New(

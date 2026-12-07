@@ -22,6 +22,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) AccessNetworkContextState {
   bool Install(const mojom::AegisAccessSnapshot& snapshot);
   bool EnterRestoring(const aegis_access::OwnershipKey& owner,
                       std::string_view incarnation);
+  scoped_refptr<AccessRequestRouteState> CreateWebSocketRoute(
+      const mojom::AegisAccessWebSocketGrant& grant, const GURL& target,
+      const net::IsolationInfo& isolation_info);
   bool CreateFactory(mojom::URLLoaderFactoryParamsPtr params,
       scoped_refptr<ResourceSchedulerClient> scheduler,
       mojom::AegisAccessFactoryBindingPtr binding,

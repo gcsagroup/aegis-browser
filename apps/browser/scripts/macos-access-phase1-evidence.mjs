@@ -5,6 +5,7 @@ import {openAsBlob} from 'node:fs';
 import {access, constants, opendir, realpath} from 'node:fs/promises';
 import {dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {reportNetworkObservations} from './access-network-observations.mjs';
 
 const STEP_NAMES = ['on', 'load', 'fault', 'recovery', 'off'];
 const STEP_IDS = ['B2-1', 'B2-2', 'B2-3', 'B2-4', 'B2-5'];
@@ -41,18 +42,14 @@ async function readBinaryFile(path) {
 }
 
 async function loadJson(path) {
-  try {
-    return JSON.parse(await readTextFile(path));
-  } catch (error) {
-    throw error;
-  }
+  return JSON.parse(await readTextFile(path));
 }
 
 async function pathExists(path) {
   try {
     await access(path, constants.F_OK);
     return true;
-  } catch (error) {
+  } catch {
     return false;
   }
 }
@@ -130,6 +127,7 @@ export async function validatePhase1EvidencePack(packDirectory, options = {}) {
   });
 
   const manifestPath = join(root, 'manifest.json');
+  const networkReceipts = [];
   let manifest = null;
   let manifestPresent = false;
   if (await pathExists(manifestPath)) {
@@ -177,6 +175,9 @@ export async function validatePhase1EvidencePack(packDirectory, options = {}) {
         const bytes = await assertRegularFile(absolute);
         requireValue(sha256(bytes) === artifact.sha256,
             `artifact digest mismatch for ${step.id}`);
+        if (artifact.kind === 'network-observation') {
+          networkReceipts.push({step, receipt: JSON.parse(bytes.toString('utf8'))});
+        }
       }
     }
 
@@ -207,11 +208,17 @@ export async function validatePhase1EvidencePack(packDirectory, options = {}) {
     'without manifest.json, pack status cannot be PASS');
   }
 
+  const networkPaths = reportNetworkObservations(networkReceipts);
+  const observed = Object.values(networkPaths).map(row => row.status);
+  const networkPathStatus = ['DIRECT_CONTROL_MATCH', 'UNVERIFIED', 'EXPECTED_PATH_OBSERVED']
+      .find(verdict => observed.includes(verdict));
   return {
-    ok: true,
+    ok: networkPathStatus !== 'DIRECT_CONTROL_MATCH',
     status: status.status,
     manifestPresent,
     manifestStatus: manifest?.status ?? null,
+    networkPathStatus,
+    networkPaths,
     exitCriteria: status.exitCriteria,
     excludedFromExitClaim: status.excludedFromExitClaim,
   };
@@ -244,6 +251,7 @@ export async function main(argv = process.argv.slice(2)) {
   const repoRoot = resolve(scriptDir, '../../..');
   await assertOverlayFixturePresent(repoRoot);
   console.log(JSON.stringify(result, null, 2));
+  if (!result.ok) process.exitCode = 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -27,7 +27,8 @@ enum class FarblingSurface : uint8_t {
 BLINK_COMMON_EXPORT void SetFingerprintGuardConfiguration(
     bool enabled,
     base::span<const uint8_t> profile_secret,
-    std::string_view paused_sites);
+    std::string_view paused_sites,
+    base::span<const std::string> disabled_hosts = {});
 
 // 兼容测试和早期初始化；生产代码应使用 SetFingerprintGuardConfiguration()。
 BLINK_COMMON_EXPORT void SetFingerprintGuardEnabled(bool enabled);

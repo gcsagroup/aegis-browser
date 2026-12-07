@@ -156,12 +156,36 @@ class ContractTests(unittest.TestCase):
                 tests.add(fixture + '.' + name)
         for key in ['reading-library', 'reading-translation', 'pdf-text-notes',
                     'foreground-page-watch', 'kAegisWebsiteEnhancements',
-                    'kAegisUserScripts', 'kAegisMarkdownReader']:
+                    'kAegisUserScripts', 'kAegisMarkdownReader',
+                    'mac-site-content-language', 'mac-site-fingerprint-exceptions',
+                    'mac-strict-site-proxy']:
             row = by_id[key]
-            for platform in ['mac-arm64', 'win-x64']:
-                for pattern in row['testFiltersByPlatform'][platform]:
+            platforms = ['mac-arm64'] if key.startswith('mac-') else ['mac-arm64', 'win-x64']
+            for platform in platforms:
+                patterns = row['testFiltersByPlatform'][platform]
+                self.assertTrue(patterns, key)
+                for pattern in patterns:
                     self.assertTrue(any(fnmatch.fnmatchcase(name, pattern) for name in tests), pattern)
         self.assertNotIn('android-arm64', by_id['kAegisMarkdownReader']['platforms'])
+
+    def test_site_language_and_privacy_regressions_use_their_own_platform(self):
+        browser = Path(__file__).resolve().parents[1]
+        features, _ = contract.load(browser)
+        rows = {row['id']: row for row in features['features']}
+        quality = (browser / 'scripts/run-script-quality-checks.sh').read_text()
+        for key, script in [('mac-site-content-language', 'verify-site-language-runtime.mjs'),
+                            ('mac-storage-partition', 'verify-storage-partition-runtime.mjs'),
+                            ('mac-web-battery', 'verify-web-battery-runtime.mjs')]:
+            self.assertEqual(rows[key]['platforms'], ['mac-arm64'])
+            self.assertIn('scripts/' + script, rows[key]['regressionScripts'])
+            self.assertIn('./scripts/' + script + ' --self-test', quality)
+        row = rows['android-site-content-language']
+        self.assertEqual(row['platforms'], ['android-arm64'])
+        filters = row['testFiltersByPlatform']['android-arm64']
+        self.assertIn('org.chromium.chrome.browser.page_info.PageInfoViewTest.'
+                      'testSiteContentLanguageFromPageInfo', filters)
+        self.assertIn('AegisServiceModelSettingsTest.'
+                      'SiteContentLanguageIsolatesExactHostAndPrivateProfile', filters)
 
     def test_desktop_sync_and_mac_update_have_scheduled_regressions(self):
         browser = Path(__file__).resolve().parents[1]

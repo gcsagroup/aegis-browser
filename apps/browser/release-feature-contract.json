@@ -665,6 +665,106 @@
         ]
       },
       "additionalChecks": "使用本次真实产物和独立测试资料，串行验证 Views 与 WebUI 地址栏的权限提示创建失败回滚、原提示锁不被其他请求释放、取消后焦点恢复、语音请求及跨窗口切换；Mac 另运行原生窗口隐藏、重新呈现和全屏场景。按各平台实际编译的测试列表核对非零选择并保留失败记录，源码匹配或旧二进制不能替代本次运行。"
+    },
+    {
+      "id": "mac-site-content-language",
+      "name": "Mac 站点内容语言与重定向范围",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "nativeTargets": [
+        "aegis_browser_unittests"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageFollowsSiteAndPrivateProfile",
+          "AegisServiceModelSettingsTest.HostLanguageOverridesExistingSiteDefault",
+          "AegisServiceModelSettingsTest.NewHostLanguageDoesNotSetParentDefault",
+          "AegisServiceModelSettingsTest.HostLanguageChecksPrivateSitesAndInvalidData"
+        ]
+      },
+      "regressionScripts": [
+        "scripts/verify-site-language-runtime.mjs"
+      ],
+      "additionalChecks": "用本次应用验证精确主机、已有站点默认值、隐私资料和无效规则。核对重定向每一跳、父页、子框架和图片的真实请求头。脚本自测不能代替浏览器请求。"
+    },
+    {
+      "id": "android-site-content-language",
+      "name": "Android 网页信息中的站点内容语言",
+      "platforms": [
+        "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "android-arm64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageIsolatesExactHostAndPrivateProfile",
+          "org.chromium.chrome.browser.page_info.PageInfoViewTest.testSiteContentLanguageFromPageInfo"
+        ]
+      },
+      "additionalChecks": "用当前补丁构建对应单元测试和页面信息测试。ARM64 真机从网页信息选择、修改并清除内容语言，验证同站其他主机及隐私资料隔离，核对持久化与实际请求头。"
+    },
+    {
+      "id": "mac-site-fingerprint-exceptions",
+      "name": "Mac 精确主机指纹防护例外",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "nativeTargets": [
+        "aegis_browser_unittests",
+        "aegis_unittests"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AegisServiceModelSettingsTest.FingerprintExceptionUsesExactHostAndProfile",
+          "FingerprintGuardTest.ExactHostExceptionDoesNotPauseOtherSites"
+        ]
+      },
+      "additionalChecks": "分别在普通及隐私资料中验证单个主机的例外，核对其他主机仍受保护，移除后恢复默认防护。"
+    },
+    {
+      "id": "mac-storage-partition",
+      "name": "Mac 跨站存储隔离",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "regressionScripts": [
+        "scripts/verify-storage-partition-runtime.mjs"
+      ],
+      "additionalChecks": "在本次浏览器内验证两个顶层站点嵌入同一第三方时的双向隔离。保留第一方读写和分区 Cookie 成功对照，写入失败不能算隔离通过。"
+    },
+    {
+      "id": "mac-web-battery",
+      "name": "Mac 网页电池信息保护",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "regressionScripts": [
+        "scripts/verify-web-battery-runtime.mjs"
+      ],
+      "additionalChecks": "本次浏览器默认拒绝顶层页面及跨站框架读取电池信息。在独立资料中关闭保护后两处都应可读，恢复默认保护后再检查。"
+    },
+    {
+      "id": "mac-strict-site-proxy",
+      "name": "Mac 严格站点代理与预连接隔离",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "nativeTargets": [
+        "access_service_coordinator_unittests",
+        "browser_tests"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AccessFixedHttpsSiteProductTest.*",
+          "AccessSavedTestProfileProductTest.*",
+          "AccessStrictSiteProxyBrowserTest.*",
+          "AccessSearchPreconnectBrowserTest.ProtectedNavigationDoesNotRefreshSearchActivity"
+        ]
+      },
+      "regressionScripts": [
+        "scripts/macos-access-phase1-evidence.mjs",
+        "scripts/observe-access-loopback.mjs"
+      ],
+      "additionalChecks": "在本次浏览器中实际核对预连接、重定向、证书错误、实时通信和代理断开。保留普通页面直连对照与节点接收记录，核对恢复后绑定仍然有效。"
     }
   ]
 }

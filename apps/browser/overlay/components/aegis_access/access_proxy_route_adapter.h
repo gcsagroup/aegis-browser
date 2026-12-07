@@ -19,12 +19,11 @@ enum class RegisteredProxyTransport {
   // No-auth SOCKS5 loopback inbound. Username/password is not admitted.
   kSocks5,
   kInvalid,
+  kHttps,
 };
 
 // Resolved by a trusted browser/network adapter from the opaque registration
-// id carried by RoutePlan. V1's first network slice intentionally accepts only
-// numeric loopback endpoints so policy decisions cannot inject arbitrary proxy
-// destinations before the managed proxy runtime exists.
+// id carried by RoutePlan. 本机传输仅接受回环地址；显式 TLS 节点须与其固定组匹配。
 struct RegisteredProxyEndpoint {
   std::string registration_id;
   std::string proxy_group_id;
@@ -33,6 +32,8 @@ struct RegisteredProxyEndpoint {
   RegisteredProxyTransport transport = RegisteredProxyTransport::kInvalid;
   std::string host;
   uint16_t port = 0;
+
+  bool HasValidProxyAddress() const;
 
   friend bool operator==(const RegisteredProxyEndpoint&,
                          const RegisteredProxyEndpoint&) = default;
@@ -49,15 +50,14 @@ enum class ProxyRouteApplyStatus {
 //
 // - kPreserveNative does not mutate |proxy_info|.
 // - kUseRegisteredProxy replaces its proxy list with exactly one registered
-//   loopback proxy, so there is no implicit DIRECT fallback.
+//   proxy, so there is no implicit DIRECT fallback.
 // - kWait/kDeny/kFail clear the proxy list as a secondary no-DIRECT guard and
 //   return kMustAbort. The caller must stop the request before network send;
 //   ProxyDelegate callbacks cannot themselves surface a route-policy error.
 //   A higher-level dispatcher may retry kWait after state changes.
 //
 // The endpoint is separately supplied by trusted registration state. Opaque
-// ids in RoutePlan are never interpreted as host/port values. This slice
-// accepts numeric-loopback HTTP and no-auth SOCKS5 endpoints only.
+// ids in RoutePlan are never interpreted as host/port values.
 ProxyRouteApplyStatus ApplyRoutePlanToProxyInfo(
     const RoutePlan& plan,
     const RegisteredProxyEndpoint* endpoint,

@@ -30,6 +30,11 @@ class AccessRequestRouteState : public base::RefCounted<AccessRequestRouteState>
   uint32_t hop() const { return hop_; }
   // Cache policy only; BeginSend still validates authority at dispatch.
   bool uses_managed_route() const { return !expected_.registration_id.empty(); }
+  bool uses_fixed_https_route() const {
+    return current_route_key_ && current_route_key_->group.starts_with("fixed-https:");
+  }
+  bool IsCurrentRouteLive() const;
+  bool requires_site_proxy() const { return !expected_.required_proxy_source.is_empty(); }
   base::CallbackListSubscription ObserveRegistrationRevocation(base::RepeatingClosure callback);
   bool InvalidateCurrentListener();
 
@@ -42,6 +47,8 @@ class AccessRequestRouteState : public base::RefCounted<AccessRequestRouteState>
   bool IsCurrentRestorationEpoch() const;
   void UpdateRegistryRevocationSubscription();
   void OnRegistrationRevoked();
+  void OnStrictPolicyChanged(uint64_t generation);
+  void ScheduleRevocation();
 
   base::WeakPtr<AccessRouteRegistry> registry_;
   const uint64_t restoration_epoch_;
@@ -60,6 +67,7 @@ class AccessRequestRouteState : public base::RefCounted<AccessRequestRouteState>
   bool listener_revoked_ = false;
   std::shared_ptr<base::RepeatingClosureList> revocation_observers_;
   std::optional<base::CallbackListSubscription> registry_revocation_subscription_;
+  std::optional<base::CallbackListSubscription> strict_policy_subscription_;
   SEQUENCE_CHECKER(sequence_checker_);
 };
 }  // namespace network

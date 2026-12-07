@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>site-language-fixture-complete</title>
+<img id="sample" alt="">
+<iframe id="default-frame" title="浏览器默认语言"></iframe>
+<iframe id="configured-frame" title="已配置站点语言"></iframe>
+<script>
+  const sample = new URL('/pixel', location.href);
+  sample.searchParams.set('ui', navigator.language);
+  sample.searchParams.set('list', JSON.stringify(navigator.languages));
+  document.getElementById('sample').src = sample.href;
+
+  const defaultFrame = new URL('/embed', location.href);
+  defaultFrame.hostname = 'frame.default.test';
+  document.getElementById('default-frame').src = defaultFrame.href;
+  const configuredFrame = new URL('/configured-frame', location.href);
+  configuredFrame.hostname = 'beta.test';
+  document.getElementById('configured-frame').src = configuredFrame.href;
+</script>

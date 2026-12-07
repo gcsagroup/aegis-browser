@@ -25,7 +25,6 @@
 		098347746D915F47A09BBA28 /* AccessOutboundProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = B98D531DE803E5B9336A16DB /* AccessOutboundProfile.swift */; };
 		0A421F28BB9416326ED8C14F /* AegisUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2EE4B19F40D50A254F73400 /* AegisUITests.swift */; };
 		0A5D2417E5C3DD374F22D850 /* MarkdownShareInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9964165FF742839CF32C32D /* MarkdownShareInbox.swift */; };
-		0C49C62E9552DB51AB02B4C1 /* share-links in Resources */ = {isa = PBXBuildFile; fileRef = B625F9AA412DB0D7F7752E96 /* share-links */; };
 		0C658D1B64536667B12FFB4A /* PIIScannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64D2BFEF59B3EFF8EE72A6DC /* PIIScannerTests.swift */; };
 		0CE5714F43AC5503C8AA2454 /* AgentContractTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C34171E4342B874705C4B95 /* AgentContractTests.swift */; };
 		0CE8140B92FDC5BE379CF5FB /* AccessXrayAssetKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCA7AEB1B5BC8BB28B46A10E /* AccessXrayAssetKind.swift */; };
@@ -36,6 +35,7 @@
 		11517EB0A25824C32515B58C /* AccessHTTPTunnelBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C829F5D33327282F332DD53 /* AccessHTTPTunnelBridge.swift */; };
 		122C921DC9E6ED12216E138F /* AppLanguageUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF3934DABD87BA8ED23A4A40 /* AppLanguageUITests.swift */; };
 		122D22FAB5CBA5A4452FCD19 /* AccessHTTPRealityPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D3FD32CB43DF1561D037997 /* AccessHTTPRealityPath.swift */; };
+		12A686AE937B6CBF5506D274 /* agent-contract-v1.vectors.json in Resources */ = {isa = PBXBuildFile; fileRef = FC9CADD043B0A766E75264E2 /* agent-contract-v1.vectors.json */; };
 		12E677EB13BE096EC976AED4 /* AccessGeoSiteRemotePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3B488D9A29BC4FC61090644 /* AccessGeoSiteRemotePolicy.swift */; };
 		13271F422203DE4F620A039C /* BookmarkLinkChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89D135F0DAB9E50F1F170FD0 /* BookmarkLinkChecker.swift */; };
 		133CF92846A3D8F238ECABA4 /* AppLanguageSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8779F8FBFBC494A635B5AADA /* AppLanguageSettings.swift */; };
@@ -217,6 +217,7 @@
 		86BF60B407B9E218F98DCAE5 /* ModelClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1246D801533AFA1F4A96EBA5 /* ModelClientTests.swift */; };
 		8737C05B9B3E268BA1D39DFD /* MarkdownDocumentLimits.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91BE16DC7A5F4E9784D356AD /* MarkdownDocumentLimits.swift */; };
 		8783373417B125F59C243517 /* AegisRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABC674B39EE41277890C67F8 /* AegisRootView.swift */; };
+		88B6A53B95C8435BE0898C68 /* share-links in Resources */ = {isa = PBXBuildFile; fileRef = 63F58C828428668482CE0E30 /* share-links */; };
 		8946A639356E25B573D8FE76 /* AccessGoEmbeddedCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E32CFDCF103DF2CE4B825E4E /* AccessGoEmbeddedCore.swift */; };
 		8C5A69E987FB2C116FF4D298 /* AccessXrayProcessControlling.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DC9A904F664DD967BCAD139 /* AccessXrayProcessControlling.swift */; };
 		8C62DE4513C296C37692E06F /* AegisFirebase.swift in Sources */ = {isa = PBXBuildFile; fileRef = C485534B4976D4BE952AF1A6 /* AegisFirebase.swift */; };
@@ -294,7 +295,6 @@
 		B5565A2C2BA929602423178D /* BrowserWindowsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB170DE68954D6F73F5CC161 /* BrowserWindowsView.swift */; };
 		B5ED66F92E491CDDC6984660 /* SafariReadOnlyGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97F1508E0BB36F8EDAA83DB8 /* SafariReadOnlyGate.swift */; };
 		B5FC7E9D04726219BC07D764 /* AccessNavigationRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51650295C2C053281E6666CC /* AccessNavigationRecoveryTests.swift */; };
-		B703193C14D69F055D433BA8 /* agent-contract-v1.vectors.json in Resources */ = {isa = PBXBuildFile; fileRef = DA245E2DBEF96BAA62A597CA /* agent-contract-v1.vectors.json */; };
 		B7D72312D025EA11548BB6D6 /* AccessSiteSessionFault.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68F5C2D2136ADB70ABA81C8F /* AccessSiteSessionFault.swift */; };
 		B9B75E526C8F2D85476A19E7 /* AccessInternalTestNode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0B1425D481624E85A5DE5EC /* AccessInternalTestNode.swift */; };
 		B9F51A266D55AECD80F09DE4 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41FD6289F9399C3B8DA673D0 /* ShareViewController.swift */; };
@@ -723,6 +723,7 @@
 		614955B474654A3F4433E4DA /* DownloadPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadPlan.swift; sourceTree = "<group>"; };
 		618996D7018F409B5626616B /* AccessHTTPSRealityPathError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessHTTPSRealityPathError.swift; sourceTree = "<group>"; };
 		62A67BBCC5CBC75EB7B5D522 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		63F58C828428668482CE0E30 /* share-links */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "share-links"; path = "../../fixtures/access/share-links"; sourceTree = SOURCE_ROOT; };
 		63FD48CD8E64788934A253F8 /* AccessXrayRuntimeError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessXrayRuntimeError.swift; sourceTree = "<group>"; };
 		64D2BFEF59B3EFF8EE72A6DC /* PIIScannerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PIIScannerTests.swift; sourceTree = "<group>"; };
 		660CBFFCF5B233BB1EB17FA5 /* AccessSiteIntentStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessSiteIntentStore.swift; sourceTree = "<group>"; };
@@ -867,7 +868,6 @@
 		B4A8633750111F2B4CD82ABA /* AegisTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = AegisTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B52979D54FA15FCCECDDEE26 /* th */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = th; path = th.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		B5DFA8B92557D78E2EFD667C /* WebsiteEnhancementsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteEnhancementsView.swift; sourceTree = "<group>"; };
-		B625F9AA412DB0D7F7752E96 /* share-links */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "share-links"; path = "../../fixtures/access/share-links"; sourceTree = SOURCE_ROOT; };
 		B6ACB6005A464DF3215AFD90 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		B8315EF54BE5E3BCC9937209 /* AccessOutboundNode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessOutboundNode.swift; sourceTree = "<group>"; };
 		B953D0FA16C857B4161F1341 /* BrowserSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSettings.swift; sourceTree = "<group>"; };
@@ -924,7 +924,6 @@
 		D836A476E0FD58999A2BBBBD /* BrowserDataStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserDataStore.swift; sourceTree = "<group>"; };
 		D9AA2751CA8E3CDE65D7779D /* AccessHTTPSInboundFrontPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessHTTPSInboundFrontPlan.swift; sourceTree = "<group>"; };
 		DA0DA9F3DA9CF9D087B20D97 /* MarkdownDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownDocument.swift; sourceTree = "<group>"; };
-		DA245E2DBEF96BAA62A597CA /* agent-contract-v1.vectors.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "agent-contract-v1.vectors.json"; sourceTree = "<group>"; };
 		DA8804A2D0B751FBE59682A2 /* MarkdownAssistantView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownAssistantView.swift; sourceTree = "<group>"; };
 		DAE0CA05715F3CBE5D0B9326 /* AccessGeoSiteUpdateTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessGeoSiteUpdateTransport.swift; sourceTree = "<group>"; };
 		DC56926562D9076C19AFB2B2 /* AccessAccountSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessAccountSessionTests.swift; sourceTree = "<group>"; };
@@ -986,6 +985,7 @@
 		F9594C0B3C26733D2849ABD0 /* ReadingLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingLibraryView.swift; sourceTree = "<group>"; };
 		FB0BDB1071C646F6F85D5065 /* ShareInboxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareInboxTests.swift; sourceTree = "<group>"; };
 		FC3FF8FFFFB7624BE852E341 /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		FC9CADD043B0A766E75264E2 /* agent-contract-v1.vectors.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "agent-contract-v1.vectors.json"; sourceTree = "<group>"; };
 		FDD2FCA82FA95816988BFBFD /* AgentCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentCenterView.swift; sourceTree = "<group>"; };
 		FDEB860E4BF7C92C09B917CB /* BrowserOperationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserOperationsView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -1068,12 +1068,12 @@
 			path = AgentKit;
 			sourceTree = "<group>";
 		};
-		3C78A8C1E43D518571966884 /* contracts */ = {
+		1020A17406BD696E128689C1 /* agent */ = {
 			isa = PBXGroup;
 			children = (
-				AD7320903B7ED30CF1130B15 /* v1 */,
+				4930EA734DFB3B2AB8D3C55D /* contracts */,
 			);
-			path = contracts;
+			path = agent;
 			sourceTree = "<group>";
 		};
 		3C7C7C95A3C79D9763C9EC3F /* Shared */ = {
@@ -1087,6 +1087,14 @@
 				0D70A73F99051BB71BD7B95D /* ShareInbox.swift */,
 			);
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		3D1209A02BB168DADE115E6D /* src */ = {
+			isa = PBXGroup;
+			children = (
+				1020A17406BD696E128689C1 /* agent */,
+			);
+			path = src;
 			sourceTree = "<group>";
 		};
 		3E290F3990C330CC3F94E4C6 /* AegisPolicyKitTests */ = {
@@ -1106,14 +1114,6 @@
 				D20F1097E4E5F2507C25CE34 /* resources */,
 			);
 			path = browser;
-			sourceTree = "<group>";
-		};
-		425E17E9EC95A12342DE28A5 /* access */ = {
-			isa = PBXGroup;
-			children = (
-				B625F9AA412DB0D7F7752E96 /* share-links */,
-			);
-			path = access;
 			sourceTree = "<group>";
 		};
 		42EE7F8922C9AAA1867D5858 /* ShareExtension */ = {
@@ -1153,6 +1153,14 @@
 				0193749B7636A106F72F9642 /* WorkflowTests.swift */,
 			);
 			path = AgentKitTests;
+			sourceTree = "<group>";
+		};
+		4930EA734DFB3B2AB8D3C55D /* contracts */ = {
+			isa = PBXGroup;
+			children = (
+				EE2481C2D8BB253A99966449 /* v1 */,
+			);
+			path = contracts;
 			sourceTree = "<group>";
 		};
 		4ADCFF329C09E659F5C1930E /* Frameworks */ = {
@@ -1250,14 +1258,6 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		526BAE8C417C353E991FEC1C /* core */ = {
-			isa = PBXGroup;
-			children = (
-				A983B743106B039B1ACB9008 /* src */,
-			);
-			path = core;
-			sourceTree = "<group>";
-		};
 		55B254DA272EAA2FA59DC9F7 /* SafariWebExtension */ = {
 			isa = PBXGroup;
 			children = (
@@ -1302,7 +1302,7 @@
 				781D743A48E43EEE2EED5DB4 /* apps */,
 				9757AE58F18E890CD0DBC09B /* BrowserKit */,
 				6B3F99701998DE4F14D266E2 /* EmbeddedCore */,
-				DE9643AB7F32DB63DF97C7F3 /* GCSA-aegis */,
+				BE68BC4540BFD58371282C52 /* mac-362-integrate-20261206 */,
 				55B254DA272EAA2FA59DC9F7 /* SafariWebExtension */,
 				3C7C7C95A3C79D9763C9EC3F /* Shared */,
 				9CFA2C11BDDB9BE918F17C4C /* SharedWebExtension */,
@@ -1315,14 +1315,6 @@
 			sourceTree = "<group>";
 			tabWidth = 2;
 		};
-		77F5D595720CB02497AA694E /* packages */ = {
-			isa = PBXGroup;
-			children = (
-				526BAE8C417C353E991FEC1C /* core */,
-			);
-			path = packages;
-			sourceTree = "<group>";
-		};
 		781D743A48E43EEE2EED5DB4 /* apps */ = {
 			isa = PBXGroup;
 			children = (
@@ -1330,6 +1322,14 @@
 			);
 			name = apps;
 			path = ..;
+			sourceTree = "<group>";
+		};
+		7B562ED1CA7E37007F223C14 /* packages */ = {
+			isa = PBXGroup;
+			children = (
+				9B7C177E4EAD41371E683A09 /* core */,
+			);
+			path = packages;
 			sourceTree = "<group>";
 		};
 		7E7CF1ADEFE54F3C65BAEA96 /* overlay */ = {
@@ -1385,6 +1385,14 @@
 			path = BrowserKit;
 			sourceTree = "<group>";
 		};
+		9B7C177E4EAD41371E683A09 /* core */ = {
+			isa = PBXGroup;
+			children = (
+				3D1209A02BB168DADE115E6D /* src */,
+			);
+			path = core;
+			sourceTree = "<group>";
+		};
 		9CFA2C11BDDB9BE918F17C4C /* SharedWebExtension */ = {
 			isa = PBXGroup;
 			children = (
@@ -1400,6 +1408,14 @@
 				B97844B59A1122231CA84A1B /* read-only.js */,
 			);
 			path = SharedWebExtension;
+			sourceTree = "<group>";
+		};
+		A2B82D956BB5653831B324E7 /* fixtures */ = {
+			isa = PBXGroup;
+			children = (
+				C69F48999F2AC273B91DD2BD /* access */,
+			);
+			path = fixtures;
 			sourceTree = "<group>";
 		};
 		A4290A723B7D84922F576427 /* AccessKit */ = {
@@ -1510,36 +1526,14 @@
 			path = AccessKit;
 			sourceTree = "<group>";
 		};
-		A983B743106B039B1ACB9008 /* src */ = {
+		BE68BC4540BFD58371282C52 /* mac-362-integrate-20261206 */ = {
 			isa = PBXGroup;
 			children = (
-				AB50DA9EAB0FCB41E2C90821 /* agent */,
+				A2B82D956BB5653831B324E7 /* fixtures */,
+				7B562ED1CA7E37007F223C14 /* packages */,
 			);
-			path = src;
-			sourceTree = "<group>";
-		};
-		AB50DA9EAB0FCB41E2C90821 /* agent */ = {
-			isa = PBXGroup;
-			children = (
-				3C78A8C1E43D518571966884 /* contracts */,
-			);
-			path = agent;
-			sourceTree = "<group>";
-		};
-		AD7320903B7ED30CF1130B15 /* v1 */ = {
-			isa = PBXGroup;
-			children = (
-				DA245E2DBEF96BAA62A597CA /* agent-contract-v1.vectors.json */,
-			);
-			path = v1;
-			sourceTree = "<group>";
-		};
-		B773DA3C18208E62A2386F89 /* fixtures */ = {
-			isa = PBXGroup;
-			children = (
-				425E17E9EC95A12342DE28A5 /* access */,
-			);
-			path = fixtures;
+			name = "mac-362-integrate-20261206";
+			path = ../..;
 			sourceTree = "<group>";
 		};
 		C115E751BCC2D63FADEE1B51 /* AccessKitTests */ = {
@@ -1577,6 +1571,14 @@
 				BC37BC70C998AA68EED91497 /* AccessXrayRuntimeTests.swift */,
 			);
 			path = AccessKitTests;
+			sourceTree = "<group>";
+		};
+		C69F48999F2AC273B91DD2BD /* access */ = {
+			isa = PBXGroup;
+			children = (
+				63F58C828428668482CE0E30 /* share-links */,
+			);
+			path = access;
 			sourceTree = "<group>";
 		};
 		C7CD882477A02565A54EFBC2 /* AegisApp */ = {
@@ -1694,16 +1696,6 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
-		DE9643AB7F32DB63DF97C7F3 /* GCSA-aegis */ = {
-			isa = PBXGroup;
-			children = (
-				B773DA3C18208E62A2386F89 /* fixtures */,
-				77F5D595720CB02497AA694E /* packages */,
-			);
-			name = "GCSA-aegis";
-			path = ../..;
-			sourceTree = "<group>";
-		};
 		E67231F275D5A3D002D8FF59 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
@@ -1715,6 +1707,14 @@
 				4757EE6B2FA4F6F21DA9EF32 /* AgentKitTests */,
 			);
 			path = Tests;
+			sourceTree = "<group>";
+		};
+		EE2481C2D8BB253A99966449 /* v1 */ = {
+			isa = PBXGroup;
+			children = (
+				FC9CADD043B0A766E75264E2 /* agent-contract-v1.vectors.json */,
+			);
+			path = v1;
 			sourceTree = "<group>";
 		};
 		FD2415BE51F4F845D47FEFF3 /* Resources */ = {
@@ -1993,8 +1993,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				29739518D29D84A07EAD73CE /* Fixtures in Resources */,
-				B703193C14D69F055D433BA8 /* agent-contract-v1.vectors.json in Resources */,
-				0C49C62E9552DB51AB02B4C1 /* share-links in Resources */,
+				12A686AE937B6CBF5506D274 /* agent-contract-v1.vectors.json in Resources */,
+				88B6A53B95C8435BE0898C68 /* share-links in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -2998,7 +2998,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 171;
+				CURRENT_PROJECT_VERSION = 172;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -3012,7 +3012,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.4;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -3063,7 +3063,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 171;
+				CURRENT_PROJECT_VERSION = 172;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -3083,7 +3083,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.4;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

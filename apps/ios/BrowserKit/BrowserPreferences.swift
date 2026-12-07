@@ -37,6 +37,7 @@ public struct SitePreferences: Codable, Equatable, Sendable {
     public var markdownPreview: Bool? = nil
     public var hardenedSecurity: Bool? = nil
     public var strictFingerprinting: Bool? = nil
+    public var blocksGeolocation: Bool? = nil
     public var camera: SitePermission = .ask
     public var microphone: SitePermission = .ask
     public init() { }
@@ -164,6 +165,7 @@ public final class BrowserPreferences: ObservableObject {
         }
         apply(\.zoom); apply(\.desktop); apply(\.javaScript); apply(\.markdownPreview)
         apply(\.hardenedSecurity); apply(\.strictFingerprinting); apply(\.camera); apply(\.microphone)
+        apply(\.blocksGeolocation)
         return next
     }
 
@@ -177,6 +179,12 @@ public final class BrowserPreferences: ObservableObject {
     public func site(for url: URL?) -> SitePreferences {
         guard let url, let origin = Self.origin(url) else { return SitePreferences() }
         return values.sites[origin] ?? SitePreferences()
+    }
+
+    func setGeolocationBlocked(_ blocked: Bool, for url: URL) throws {
+        var site = self.site(for: url)
+        site.blocksGeolocation = blocked ? true : nil
+        try setSite(site == SitePreferences() ? nil : site, for: url)
     }
 
     /// 设置按来源隔离，HTTP、HTTPS 和不同端口不共享相机、麦克风及脚本规则。
