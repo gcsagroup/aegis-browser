@@ -109,6 +109,45 @@ input[type="password"] {
 #status {
   margin: 16px 0;
 }
+/* 菜单弹窗借用原生遮罩与圆角；设置页内由 dialog 管理遮罩、焦点和返回。 */
+body.signout-window {
+  display: block;
+  padding: 0;
+  min-height: 0;
+  background: var(--paper);
+}
+.signout-window main { display: none; }
+#signout {
+  box-sizing: border-box;
+  width: min(448px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100vh - 24px);
+  padding: 22px 24px 18px;
+  text-align: start;
+  font: 14px/1.5 system-ui, sans-serif;
+  color: light-dark(#202124, #e3e3e3);
+  background: var(--paper);
+  border: 0;
+  border-radius: 12px;
+}
+.signout-window #signout {
+  position: static;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+}
+#signout h2 { margin: 0 0 12px; font-size: 19px; font-weight: 500; }
+#signout-options { margin-top: 14px; padding: 14px 16px; border-radius: 9px; background: light-dark(#eff3fa, #2d3541); }
+#signout-options label { display: flex; align-items: baseline; gap: 8px; }
+#signout-options input { margin: 0; }
+#signout-options details { margin: 6px 0 0 22px; }
+#signout-options summary { cursor: pointer; }
+#signout-extensions { max-height: 7em; overflow: auto; overflow-wrap: anywhere; margin: 6px 0 0; padding-inline-start: 20px; }
+#signout-message:not(:empty) { margin-top: 12px; }
+#signout .actions { justify-content: flex-end; gap: 8px; margin: 16px 0 0; }
+#signout button { font-size: 14px; min-height: 36px; padding: 6px 16px; }
+#signout #confirmLogout { color: light-dark(white, #062e6f); background: light-dark(#0b57d0, #a8c7fa); }
+#signout #cancelLogout { color: light-dark(#0842a0, #d3e3fd); background: light-dark(#d3e3fd, #384760); border-color: transparent; }
 dialog {
   color: inherit;
   max-width: min(90vw, 500px);

@@ -2,6 +2,7 @@
 import { sendWithPromise } from "chrome://resources/js/cr.js";
 import { importAccountKey } from "./account_crypto.js";
 import { synchronize } from "./account_sync.js";
+import { setupSignout } from "./account_signout.js";
 import {
   catalog,
   bindAccount,
@@ -182,14 +183,14 @@ document
   .querySelectorAll("[data-copy]")
   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
 // 原生首启窗口拥有自己的引导布局，普通账号设置与设置中心共用导航和操作组件。
-if (!welcomeWindow) {
+if (!welcomeWindow && menuView() !== "signout") {
   document.body.classList.add("settings-surface", "account-settings");
   const back = el("account-back");
   back.title = tr("back");
   back.setAttribute("aria-label", tr("back"));
   back.hidden = false;
   document.querySelector("main > header").classList.add("settings-page-heading");
-  for (const id of ["welcome", "sync", "signout"]) el(id).classList.add("settings-card");
+  for (const id of ["welcome", "sync"]) el(id).classList.add("settings-card");
   for (const id of ["login", "run", "confirmLogout"]) el(id).classList.add("primary");
   for (const id of ["logout", "retry"]) el(id).classList.add("settings-action");
 }
@@ -203,22 +204,19 @@ if (welcomeWindow) {
 function show(account) {
   const changed = account?.epoch !== user?.epoch;
   user = account;
-  const signout = !!user && menuView() === "signout";
   // 首启布局和跳过操作仅属于原生欢迎窗，普通账号页和退出确认不受影响。
   const firstRun = welcomeWindow && !user;
   document.body.classList.toggle("first-run", firstRun);
   let heading = user ? "signed" : "heading";
   if (firstRun) heading = "welcomeTitle";
-  if (signout) heading = "logout";
   el("heading").textContent = tr(heading);
   document.querySelector(".benefits").hidden = !firstRun;
   el("skip").hidden = !firstRun;
   el("login").textContent = tr(firstRun ? "welcomeLogin" : "signIn");
   el("identity").hidden = !user;
   el("identity").textContent = user?.email || "";
-  el("sync").hidden = !user || signout;
+  el("sync").hidden = !user;
   el("logout").hidden = el("sync").hidden;
-  el("signout").hidden = !signout;
   el("welcome").hidden = !!user;
   renderSelection();
   if (changed) resetFeedback();
@@ -350,23 +348,9 @@ el("login").onclick = () => call("login");
 el("skip").onclick = () => call("skip");
 el("retry").onclick = () => refresh();
 el("resolve").onclick = () => refresh("resolve");
-el("confirmLogout").onclick = el("logout").onclick = async () => {
-  if (busy) return;
-  busy = true;
-  try {
-    await navigator.locks.request("aegis-session", async () => {
-      await call("logout");
-      unbindAccount();
-    });
-    history.replaceState(null, "", location.pathname);
-    show(null);
-    el("status").textContent = "";
-  } catch (error) {
-    feedback(error?.message || error);
-  } finally {
-    busy = false;
-  }
-};
+const dedicatedSignout = menuView() === "signout";
+const signout = setupSignout({ call, zh, dedicated: dedicatedSignout, signedOut: () => show(null) });
+el("logout").onclick = () => { if (!busy && user) void signout(user); };
 async function decision(dialog) {
   if (background) throw new Error("attention");
   dialog.returnValue = "cancel";
@@ -441,7 +425,18 @@ el("sync").onsubmit = (event) => {
   event.preventDefault();
   if (user) void refresh("now");
 };
+let refreshAfterSignout = false;
+el("signout").addEventListener("close", () => {
+  // 弹窗内保持用户确认时的账号，取消后补读其他页面更改的身份和开关。
+  if (refreshAfterSignout && user) void refresh();
+  refreshAfterSignout = false;
+});
 window.addEventListener("storage", ({ key }) => {
+  if (dedicatedSignout) return;
+  if (el("signout").open) {
+    refreshAfterSignout = true;
+    return;
+  }
   if (key === null || key.startsWith("sync-profile-")) {
     renderSelection();
     resetFeedback();
@@ -452,13 +447,18 @@ window.addEventListener("storage", ({ key }) => {
   }
 });
 window.addEventListener("hashchange", () => {
-  if (!background) void refresh();
+  if (!background && !dedicatedSignout && !el("signout").open) void refresh();
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !background) void refresh();
+  if (!document.hidden && !background && !dedicatedSignout && !el("signout").open) void refresh();
 });
 // 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
 // 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
-if (welcomeWindow && location.hash === "#welcome") show(null);
-else el("heading").textContent = tr("checking");
-void refresh();
+if (dedicatedSignout) {
+  document.body.classList.add("signout-window");
+  void signout();
+} else {
+  if (welcomeWindow && location.hash === "#welcome") show(null);
+  else el("heading").textContent = tr("checking");
+  void refresh();
+}

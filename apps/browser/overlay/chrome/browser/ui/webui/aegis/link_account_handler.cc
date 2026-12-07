@@ -15,6 +15,8 @@
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "chrome/browser/ui/webui/aegis/link_profile_data.h"
 #include "chrome/browser/ui/webui/aegis/link_session.h"
+#include "chrome/browser/ui/webui/aegis/link_signout_dialog.h"
+#include "chrome/browser/ui/webui/aegis/link_signout_extensions.h"
 #include "chrome/common/aegis/link_account.h"
 #include "components/history/core/browser/history_service.h"
 #include "components/history/core/common/pref_names.h"
@@ -121,6 +123,12 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     }
     return;
   }
+  // 取消可发生在会话核验或扩展列表仍在加载时。关闭仅作用于这个模态窗口。
+  if (action == "closeSignout" && page == GURL(aegis::link::kSignoutPage)) {
+    if (!aegis::link::SignoutDialog::Close(contents))
+      ResolveJavascriptCallback(callback, base::Value(false));
+    return;
+  }
   if (request_) {
     RejectJavascriptCallback(callback, base::Value("busy"));
     return;
@@ -137,9 +145,9 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
       ResolveJavascriptCallback(callback, base::Value(true));
       return;
     }
-    // 只有管理门户资料会离开当前标签，跳转目标固定为打包来源。
+    // 头像菜单打开打包门户的账号概览，页面不能传入其他跳转地址。
     content::NavigationController::LoadURLParams navigation(
-        Portal().Resolve("/profile"));
+        Portal().Resolve("/account"));
     navigation.should_replace_current_entry = true;
     navigation.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
     ResolveJavascriptCallback(callback, base::Value(true));
@@ -150,7 +158,23 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     Fetch(callback.GetString(), action, "/api/v1/auth/session", input);
     return;
   }
-  if (action == "logout" && !user_id_.empty() && !csrf_.empty()) {
+  if (action == "logout" || action == "signoutExtensions") {
+    if ((page != GURL(aegis::link::kSignoutPage) && page != GURL(aegis::link::kPage)) ||
+        user_id_.empty() || csrf_.empty() || Field(input, "account") != user_id_) {
+      RejectJavascriptCallback(callback, base::Value("account"));
+      return;
+    }
+    if (action == "signoutExtensions") {
+      ResolveJavascriptCallback(callback, aegis::link::PreviewSignoutExtensions(
+          contents, user_id_, input.FindList("ids")));
+      return;
+    }
+    // 退出只接受对本弹窗快照的选择，不能在提交阶段追加待卸载 ID。
+    if (!aegis::link::SelectSignoutExtensions(
+            contents, user_id_, input.FindBool("removeExtensions").value_or(false))) {
+      RejectJavascriptCallback(callback, base::Value("account"));
+      return;
+    }
     Fetch(callback.GetString(), action, "/api/v1/auth/logout", input);
     return;
   }
@@ -294,12 +318,19 @@ void LinkAccountHandler::Received(std::string callback,
   auto* profile = Profile::FromWebUI(web_ui());
   const base::Value id(callback);
   const bool signed_out = action == "logout" && status == 200;
+  if (action == "logout" && !signed_out && status != 401) {
+    // 请求被拒绝或断网时保留会话与扩展，允许用户重新核验后重试。
+    RejectJavascriptCallback(id, base::Value("network"));
+    return;
+  }
   if (status == 401 || status == 403 || signed_out) {
+    const bool cleaned = !signed_out || aegis::link::FinishSignoutExtensions(
+        web_ui()->GetWebContents(), user_id_);
     user_id_.clear();
     csrf_.clear();
     aegis::link::ClearSession(profile);
     if (signed_out)
-      ResolveJavascriptCallback(id, base::Value(true));
+      ResolveJavascriptCallback(id, base::Value(cleaned));
     else
       RejectJavascriptCallback(id, base::Value("signin"));
     return;

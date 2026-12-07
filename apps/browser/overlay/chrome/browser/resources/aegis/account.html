@@ -136,12 +136,23 @@
           <button id="run" data-copy="sync"></button>
         </div>
       </form>
-      <section id="signout" hidden>
-        <button id="confirmLogout" data-copy="logout"></button>
-      </section>
       <p role="status" id="status"></p>
       <button class="secondary" id="retry" data-copy="retry" hidden></button>
     </main>
+    <!-- 头像菜单由原生标签页模态窗口承载；账号设置复用同一份确认表单。 -->
+    <dialog id="signout" aria-labelledby="signout-title" aria-describedby="signout-description">
+      <h2 id="signout-title"></h2>
+      <p id="signout-description"></p>
+      <div id="signout-options" hidden>
+        <label><input type="checkbox" id="removeExtensions"><span id="remove-label"></span></label>
+        <details><summary id="extension-summary"></summary><ul id="signout-extensions"></ul></details>
+      </div>
+      <p id="signout-message" role="status"></p>
+      <div class="actions">
+        <button class="secondary" id="cancelLogout"></button>
+        <button id="confirmLogout"></button>
+      </div>
+    </dialog>
     <!-- 装饰图标随本地资源打包，开关的无障碍名称始终取自可见的类别名称。 -->
     <template id="typeIcons">
       <svg data-icon="history_tabs" aria-hidden="true" viewBox="0 0 24 24">

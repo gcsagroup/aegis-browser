@@ -61,6 +61,15 @@ if (!is_android) {
     public_deps = [ "//base", "//content/public/browser" ]
   }
 
+  # 原生头像菜单和 WebUI 通过弹窗自己的 WebContents 协调关闭。
+  source_set("link_signout_dialog") {
+    sources = [
+      "link_signout_dialog.cc",
+      "link_signout_dialog.h",
+    ]
+    public_deps = [ "//base", "//content/public/browser" ]
+  }
+
   # 显式生成依赖保证切换环境后重新编译账号网络客户端。
   action("link_configuration") {
     script = "link_environment.py"
@@ -157,15 +166,18 @@ source_set("aegis") {
       "link_history.cc",
       "link_history.h",
       "link_personal_data.cc",
-      "link_software_data.cc",
       "link_profile_data.cc",
       "link_profile_data.h",
+      "link_software_data.cc",
+      "link_signout_extensions.cc",
+      "link_signout_extensions.h",
     ]
     deps += [
       ":link_background_sync",
       ":link_browser_login",
       ":link_configuration",
       ":link_first_run_choice",
+      ":link_signout_dialog",
       "//chrome/browser/autofill",
       "//chrome/browser/bookmarks",
       "//chrome/browser/extensions",

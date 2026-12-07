@@ -11,6 +11,7 @@ import {
   unseal,
 } from "../overlay/chrome/browser/resources/aegis/account_crypto.js";
 import { synchronize } from "../overlay/chrome/browser/resources/aegis/account_sync.js";
+import { signoutExtensionIDs, submitSignout } from "../overlay/chrome/browser/resources/aegis/account_signout.js";
 import { combineBookmarks } from "../overlay/chrome/browser/resources/aegis/account_bookmarks.js";
 import { mergeTree } from "../overlay/chrome/browser/resources/aegis/account_merge.js";
 import {
@@ -48,6 +49,42 @@ function mockStorage(t, databases = []) {
     delete globalThis.indexedDB;
   });
 }
+
+// 退出清单只能来自本次登录的、已同步的账号扩展。本机保留项以及旧关联都不可选。
+test("退出清理排除本机扩展、旧基线和无效 ID", () => {
+  const synced = "a".repeat(32), local = "b".repeat(32);
+  const base = { version: "3", epoch: "current", ids: [local], value: { [synced]: {}, [local]: {}, invalid: {} } };
+  assert.deepEqual(signoutExtensionIDs(base, "current"), [synced]);
+  assert.deepEqual(signoutExtensionIDs(base, "new"), []);
+  assert.deepEqual(signoutExtensionIDs({ ...base, epoch: undefined }, undefined), []);
+  assert.deepEqual(signoutExtensionIDs({ ...base, ids: null }, "current"), []);
+});
+
+// 失败保留身份，换号使旧确认失效。只有明确选择并成功注销才将清理意图交给原生端。
+test("退出确认绑定账号，网络失败可重试，按用户选择提交扩展清理", async (t) => {
+  mockStorage(t);
+  const owner = { origin: "https://portal.example", id: "one" };
+  const first = await bindAccount(owner);
+  let session = owner, offline = true;
+  const requests = [];
+  async function call(action, input) {
+    if (action === "session") return session;
+    assert.equal(action, "logout");
+    requests.push(input);
+    if (offline) throw new Error("network");
+    return true;
+  }
+  await assert.rejects(submitSignout(call, first, false), /network/);
+  assert.equal((await bindAccount(owner)).epoch, first.epoch);
+  session = { ...owner, id: "two" };
+  await assert.rejects(submitSignout(call, first, true), /account/);
+  assert.deepEqual(requests, [{ account: "one", removeExtensions: false }]);
+  const second = await bindAccount(session);
+  offline = false;
+  assert.equal(await submitSignout(call, second, true), true);
+  assert.deepEqual(requests.at(-1), { account: "two", removeExtensions: true });
+  assert.deepEqual(syncKinds(second), []);
+});
 
 test("首次默认同步八类，历史关闭后保留选择，损坏配置不能扩大同步范围", async (t) => {
   mockStorage(t);

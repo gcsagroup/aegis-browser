@@ -12,6 +12,7 @@ generate_grd("enhancement_resources") {
     "account.js",
     "account.css",
     "account_sync.js",
+    "account_signout.js",
     "account_crypto.js",
     "account_bookmarks.js",
     "account_catalog.js",

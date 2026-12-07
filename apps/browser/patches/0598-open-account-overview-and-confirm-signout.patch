@@ -1,0 +1,779 @@
+From 934fbde2fa8083e0f98ac999727172f5c41fca02 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 15:15:42 +0800
+Subject: [PATCH] Open the portal account overview and confirm browser sign-out
+ in place
+
+---
+ chrome/browser/resources/aegis/BUILD.gn       |   1 +
+ chrome/browser/resources/aegis/account.css    |  39 +++++
+ chrome/browser/resources/aegis/account.html   |  17 +-
+ chrome/browser/resources/aegis/account.js     |  56 +++----
+ .../resources/aegis/account_signout.js        | 148 ++++++++++++++++++
+ chrome/browser/ui/views/profiles/BUILD.gn     |   4 +
+ .../ui/views/profiles/profile_menu_view.cc    |  34 +++-
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  14 +-
+ .../ui/webui/aegis/link_account_handler.cc    |  39 ++++-
+ .../ui/webui/aegis/link_signout_dialog.cc     |   7 +
+ .../ui/webui/aegis/link_signout_dialog.h      |  30 ++++
+ .../ui/webui/aegis/link_signout_extensions.cc |  94 +++++++++++
+ .../ui/webui/aegis/link_signout_extensions.h  |  16 ++
+ 13 files changed, 462 insertions(+), 37 deletions(-)
+ create mode 100644 chrome/browser/resources/aegis/account_signout.js
+ create mode 100644 chrome/browser/ui/webui/aegis/link_signout_dialog.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/link_signout_dialog.h
+ create mode 100644 chrome/browser/ui/webui/aegis/link_signout_extensions.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/link_signout_extensions.h
+
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index 9bdc360b9c8996d51b41a6e6da9dd48eb50398d6..bf8af08b0018bc5465591f575c2bc3f1809b4f87 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -12,6 +12,7 @@ generate_grd("enhancement_resources") {
+     "account.js",
+     "account.css",
+     "account_sync.js",
++    "account_signout.js",
+     "account_crypto.js",
+     "account_bookmarks.js",
+     "account_catalog.js",
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index 2f9fb53ca9f0327fdcc4d7ba75a17d9c40eb5622..c974a2f04a93e2dfb3e6a7477d0bd77b00d20b3c 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -109,6 +109,45 @@ input[type="password"] {
+ #status {
+   margin: 16px 0;
+ }
++/* 菜单弹窗借用原生遮罩与圆角；设置页内由 dialog 管理遮罩、焦点和返回。 */
++body.signout-window {
++  display: block;
++  padding: 0;
++  min-height: 0;
++  background: var(--paper);
++}
++.signout-window main { display: none; }
++#signout {
++  box-sizing: border-box;
++  width: min(448px, calc(100vw - 24px));
++  max-width: none;
++  max-height: calc(100vh - 24px);
++  padding: 22px 24px 18px;
++  text-align: start;
++  font: 14px/1.5 system-ui, sans-serif;
++  color: light-dark(#202124, #e3e3e3);
++  background: var(--paper);
++  border: 0;
++  border-radius: 12px;
++}
++.signout-window #signout {
++  position: static;
++  width: 100%;
++  max-height: none;
++  margin: 0;
++}
++#signout h2 { margin: 0 0 12px; font-size: 19px; font-weight: 500; }
++#signout-options { margin-top: 14px; padding: 14px 16px; border-radius: 9px; background: light-dark(#eff3fa, #2d3541); }
++#signout-options label { display: flex; align-items: baseline; gap: 8px; }
++#signout-options input { margin: 0; }
++#signout-options details { margin: 6px 0 0 22px; }
++#signout-options summary { cursor: pointer; }
++#signout-extensions { max-height: 7em; overflow: auto; overflow-wrap: anywhere; margin: 6px 0 0; padding-inline-start: 20px; }
++#signout-message:not(:empty) { margin-top: 12px; }
++#signout .actions { justify-content: flex-end; gap: 8px; margin: 16px 0 0; }
++#signout button { font-size: 14px; min-height: 36px; padding: 6px 16px; }
++#signout #confirmLogout { color: light-dark(white, #062e6f); background: light-dark(#0b57d0, #a8c7fa); }
++#signout #cancelLogout { color: light-dark(#0842a0, #d3e3fd); background: light-dark(#d3e3fd, #384760); border-color: transparent; }
+ dialog {
+   color: inherit;
+   max-width: min(90vw, 500px);
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index f9735165c69dec982eb61343205a88efe8b1b71f..351202b894ff91b6fd86cd5bb269ad9ff5e2c4e3 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -136,12 +136,23 @@
+           <button id="run" data-copy="sync"></button>
+         </div>
+       </form>
+-      <section id="signout" hidden>
+-        <button id="confirmLogout" data-copy="logout"></button>
+-      </section>
+       <p role="status" id="status"></p>
+       <button class="secondary" id="retry" data-copy="retry" hidden></button>
+     </main>
++    <!-- 头像菜单由原生标签页模态窗口承载；账号设置复用同一份确认表单。 -->
++    <dialog id="signout" aria-labelledby="signout-title" aria-describedby="signout-description">
++      <h2 id="signout-title"></h2>
++      <p id="signout-description"></p>
++      <div id="signout-options" hidden>
++        <label><input type="checkbox" id="removeExtensions"><span id="remove-label"></span></label>
++        <details><summary id="extension-summary"></summary><ul id="signout-extensions"></ul></details>
++      </div>
++      <p id="signout-message" role="status"></p>
++      <div class="actions">
++        <button class="secondary" id="cancelLogout"></button>
++        <button id="confirmLogout"></button>
++      </div>
++    </dialog>
+     <!-- 装饰图标随本地资源打包，开关的无障碍名称始终取自可见的类别名称。 -->
+     <template id="typeIcons">
+       <svg data-icon="history_tabs" aria-hidden="true" viewBox="0 0 24 24">
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index dfe19336b264e83620c70a528eabb2a292b6600b..6815f0d83525db91e1a0edf2ebee91c89a4c7df5 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -2,6 +2,7 @@
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { importAccountKey } from "./account_crypto.js";
+ import { synchronize } from "./account_sync.js";
++import { setupSignout } from "./account_signout.js";
+ import {
+   catalog,
+   bindAccount,
+@@ -182,14 +183,14 @@ document
+   .querySelectorAll("[data-copy]")
+   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
+ // 原生首启窗口拥有自己的引导布局，普通账号设置与设置中心共用导航和操作组件。
+-if (!welcomeWindow) {
++if (!welcomeWindow && menuView() !== "signout") {
+   document.body.classList.add("settings-surface", "account-settings");
+   const back = el("account-back");
+   back.title = tr("back");
+   back.setAttribute("aria-label", tr("back"));
+   back.hidden = false;
+   document.querySelector("main > header").classList.add("settings-page-heading");
+-  for (const id of ["welcome", "sync", "signout"]) el(id).classList.add("settings-card");
++  for (const id of ["welcome", "sync"]) el(id).classList.add("settings-card");
+   for (const id of ["login", "run", "confirmLogout"]) el(id).classList.add("primary");
+   for (const id of ["logout", "retry"]) el(id).classList.add("settings-action");
+ }
+@@ -203,22 +204,19 @@ if (welcomeWindow) {
+ function show(account) {
+   const changed = account?.epoch !== user?.epoch;
+   user = account;
+-  const signout = !!user && menuView() === "signout";
+   // 首启布局和跳过操作仅属于原生欢迎窗，普通账号页和退出确认不受影响。
+   const firstRun = welcomeWindow && !user;
+   document.body.classList.toggle("first-run", firstRun);
+   let heading = user ? "signed" : "heading";
+   if (firstRun) heading = "welcomeTitle";
+-  if (signout) heading = "logout";
+   el("heading").textContent = tr(heading);
+   document.querySelector(".benefits").hidden = !firstRun;
+   el("skip").hidden = !firstRun;
+   el("login").textContent = tr(firstRun ? "welcomeLogin" : "signIn");
+   el("identity").hidden = !user;
+   el("identity").textContent = user?.email || "";
+-  el("sync").hidden = !user || signout;
++  el("sync").hidden = !user;
+   el("logout").hidden = el("sync").hidden;
+-  el("signout").hidden = !signout;
+   el("welcome").hidden = !!user;
+   renderSelection();
+   if (changed) resetFeedback();
+@@ -350,23 +348,9 @@ el("login").onclick = () => call("login");
+ el("skip").onclick = () => call("skip");
+ el("retry").onclick = () => refresh();
+ el("resolve").onclick = () => refresh("resolve");
+-el("confirmLogout").onclick = el("logout").onclick = async () => {
+-  if (busy) return;
+-  busy = true;
+-  try {
+-    await navigator.locks.request("aegis-session", async () => {
+-      await call("logout");
+-      unbindAccount();
+-    });
+-    history.replaceState(null, "", location.pathname);
+-    show(null);
+-    el("status").textContent = "";
+-  } catch (error) {
+-    feedback(error?.message || error);
+-  } finally {
+-    busy = false;
+-  }
+-};
++const dedicatedSignout = menuView() === "signout";
++const signout = setupSignout({ call, zh, dedicated: dedicatedSignout, signedOut: () => show(null) });
++el("logout").onclick = () => { if (!busy && user) void signout(user); };
+ async function decision(dialog) {
+   if (background) throw new Error("attention");
+   dialog.returnValue = "cancel";
+@@ -441,7 +425,18 @@ el("sync").onsubmit = (event) => {
+   event.preventDefault();
+   if (user) void refresh("now");
+ };
++let refreshAfterSignout = false;
++el("signout").addEventListener("close", () => {
++  // 弹窗内保持用户确认时的账号，取消后补读其他页面更改的身份和开关。
++  if (refreshAfterSignout && user) void refresh();
++  refreshAfterSignout = false;
++});
+ window.addEventListener("storage", ({ key }) => {
++  if (dedicatedSignout) return;
++  if (el("signout").open) {
++    refreshAfterSignout = true;
++    return;
++  }
+   if (key === null || key.startsWith("sync-profile-")) {
+     renderSelection();
+     resetFeedback();
+@@ -452,13 +447,18 @@ window.addEventListener("storage", ({ key }) => {
+   }
+ });
+ window.addEventListener("hashchange", () => {
+-  if (!background) void refresh();
++  if (!background && !dedicatedSignout && !el("signout").open) void refresh();
+ });
+ document.addEventListener("visibilitychange", () => {
+-  if (!document.hidden && !background) void refresh();
++  if (!document.hidden && !background && !dedicatedSignout && !el("signout").open) void refresh();
+ });
+ // 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
+ // 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
+-if (welcomeWindow && location.hash === "#welcome") show(null);
+-else el("heading").textContent = tr("checking");
+-void refresh();
++if (dedicatedSignout) {
++  document.body.classList.add("signout-window");
++  void signout();
++} else {
++  if (welcomeWindow && location.hash === "#welcome") show(null);
++  else el("heading").textContent = tr("checking");
++  void refresh();
++}
+diff --git a/chrome/browser/resources/aegis/account_signout.js b/chrome/browser/resources/aegis/account_signout.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..44742f9ceb946e6dd2901b9e4757d986a80e2ffc
+--- /dev/null
++++ b/chrome/browser/resources/aegis/account_signout.js
+@@ -0,0 +1,148 @@
++// 头像菜单与账号设置共用退出确认。只在用户确认后注销，扩展清理默认关闭。
++import { bindAccount, unbindAccount } from "./account_catalog.js";
++import { importAccountKey } from "./account_crypto.js";
++import { readBase } from "./account_base.js";
++
++/** 仅本次账号关联成功同步过的扩展可供选择。旧基线或本机保留清单均不授权卸载。 */
++export function signoutExtensionIDs(base, epoch) {
++  if (!epoch || !base?.version || base.epoch !== epoch || !Array.isArray(base.ids) ||
++      !base.value || typeof base.value !== "object" || Array.isArray(base.value)) return [];
++  const local = new Set(base.ids);
++  return Object.keys(base.value).filter((id) => /^[a-p]{32}$/.test(id) && !local.has(id));
++}
++
++// 调用方持有会话锁。服务端已确认会话失效时使本机关联过期，断网时保留它。
++async function withSession(call, action, input) {
++  try {
++    return await call(action, input);
++  } catch (error) {
++    if ((error?.message || error) === "signin") unbindAccount();
++    throw error;
++  }
++}
++
++/** 在会话锁内重新核验账号。注销失败时保留本机关联，允许原弹窗重试。 */
++export async function submitSignout(call, account, removeExtensions) {
++  return navigator.locks.request("aegis-session", async () => {
++    const current = await bindAccount(await withSession(call, "session"));
++    if (current.epoch !== account.epoch) throw new Error("account");
++    const cleaned = await withSession(call, "logout", { account: account.id, removeExtensions });
++    unbindAccount();
++    return cleaned;
++  });
++}
++
++/** dedicated 表示头像菜单的独立原生弹窗。设置页关闭弹窗后将焦点交回退出按钮。 */
++export function setupSignout({ call, zh, dedicated, signedOut }) {
++  const byId = (id) => document.getElementById(id);
++  const dialog = byId("signout"), confirm = byId("confirmLogout"), cancel = byId("cancelLogout");
++  const remove = byId("removeExtensions"), options = byId("signout-options");
++  const message = byId("signout-message");
++  const t = (chinese, english) => zh ? chinese : english;
++  const title = t("要在 Aegis Browser 中退出账号吗？", "Sign out of Aegis Browser?");
++  const confirmLabel = t("退出账号", "Sign out");
++  const closeLabel = t("关闭", "Close");
++  byId("signout-title").textContent = title;
++  byId("signout-description").textContent = t(
++    "退出后，这台设备将停止与 Aegis Link 账号同步。再次登录即可访问已同步的账号数据。",
++    "This device will stop syncing with your Aegis Link account. Sign in again to access your synced data.",
++  );
++  byId("extension-summary").textContent = t("查看扩展程序", "Show extensions");
++  let attempt = 0, account, submitting = false, finished = false;
++
++  async function close() {
++    if (submitting) return;
++    ++attempt;
++    dialog.close();
++    if (dedicated && !(await call("closeSignout"))) location.replace(location.pathname);
++    else if (!finished) byId("logout").focus();
++  }
++  cancel.onclick = close;
++  dialog.oncancel = (event) => { event.preventDefault(); close(); };
++
++  // 每次打开均重置勾选。读取候选失败时，仍允许用户单纯退出账号。
++  async function open(expected) {
++    const ticket = ++attempt;
++    account = undefined;
++    finished = false;
++    remove.checked = false;
++    options.hidden = true;
++    options.querySelector("details").open = false;
++    confirm.hidden = false;
++    confirm.disabled = true;
++    confirm.textContent = confirmLabel;
++    cancel.textContent = t("取消", "Cancel");
++    message.textContent = t("正在确认账号…", "Checking account…");
++    if (!dialog.open) dedicated ? dialog.show() : dialog.showModal();
++    try {
++      const current = await navigator.locks.request("aegis-session", async () =>
++        bindAccount(await withSession(call, "session")));
++      if (ticket !== attempt) return;
++      if (expected && expected.epoch !== current.epoch) throw new Error("account");
++      account = current;
++      // 读取和同步使用相同的加密基线键。密钥和本机安装清单均不进入页面持久化。
++      const binding = JSON.stringify(["aegis-link-v1", current.origin, current.id, "extensions"]);
++      const master = await importAccountKey((await call("key", { account: current.id })).key);
++      if (ticket !== attempt) return;
++      const ids = signoutExtensionIDs(await readBase(binding, master), current.epoch);
++      if (ticket !== attempt) return;
++      const names = await call("signoutExtensions", { account: current.id, ids });
++      if (ticket !== attempt) return;
++      byId("signout-extensions").replaceChildren(...names.map((name) => {
++        const item = document.createElement("li");
++        item.textContent = name;
++        return item;
++      }));
++      byId("remove-label").textContent = t(
++        `移除 ${names.length} 个扩展程序及其保存在此设备上的数据`,
++        `Remove ${names.length} extension${names.length === 1 ? "" : "s"} and their data from this device`,
++      );
++      options.hidden = names.length === 0;
++      message.textContent = "";
++    } catch (error) {
++      if (ticket !== attempt) return;
++      message.textContent = account
++        ? t("暂时无法读取扩展列表。你仍可退出并保留本机扩展。", "Extensions could not be listed. You can still sign out and keep them.")
++        : t("无法确认当前账号。请关闭后重试。", "Could not verify this account. Close and try again.");
++    } finally {
++      if (ticket === attempt) {
++        confirm.disabled = !account;
++        if (document.activeElement === dialog || document.activeElement === document.body) {
++          (account ? confirm : cancel).focus();
++        }
++      }
++    }
++  }
++
++  confirm.onclick = async () => {
++    if (submitting || !account || finished) return;
++    submitting = true;
++    cancel.disabled = confirm.disabled = remove.disabled = true;
++    try {
++      const cleaned = await submitSignout(call, account, !options.hidden && remove.checked);
++      finished = true;
++      if (!dedicated) signedOut();
++      if (!cleaned) {
++        message.textContent = t("已退出账号。部分扩展未能移除，请在扩展管理页查看。",
++          "Signed out. Some extensions could not be removed. Check the extensions page.");
++        options.hidden = confirm.hidden = true;
++        cancel.textContent = closeLabel;
++      } else {
++        submitting = false;
++        close();
++      }
++    } catch (error) {
++      if ((error?.message || error) === "account" || (error?.message || error) === "signin") {
++        account = undefined;
++        options.hidden = true;
++        message.textContent = t("账号已变更或会话已结束。请关闭后重新打开。", "The account changed or the session ended. Close and reopen.");
++      } else {
++        message.textContent = t("退出失败，请重试。", "Couldn't sign out. Try again.");
++      }
++    } finally {
++      submitting = cancel.disabled = remove.disabled = false;
++      confirm.disabled = !account || finished;
++    }
++  };
++  return open;
++}
+diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
+index 25451affe8f5be5dbb6464495bd2a4b5dfe0c5eb..0cea5d772665c33d71bfea7678c6fa3b65d66fe8 100644
+--- a/chrome/browser/ui/views/profiles/BUILD.gn
++++ b/chrome/browser/ui/views/profiles/BUILD.gn
+@@ -433,6 +433,8 @@ if (is_win || is_mac || is_linux) {
+       "//chrome/browser/ui/views:color_provider_browser_helper",
+       "//chrome/browser/ui/views/controls",
+       "//chrome/browser/ui/web_applications",
++      "//chrome/browser/ui/webui",
++      "//chrome/browser/ui/webui/aegis:link_signout_dialog",
+       "//chrome/browser/ui/webui/signin",
+       "//chrome/browser/ui/webui/signin:signin_ui_error",
+       "//chrome/browser/user_education",
+@@ -446,12 +448,14 @@ if (is_win || is_mac || is_linux) {
+       "//components/subscription_eligibility",
+       "//components/subscription_eligibility:tier_names",
+       "//components/sync/base:features",
++      "//components/tabs:public",
+       "//components/user_education/common",
+       "//components/vector_icons",
+       "//ui/base",
+       "//ui/color:color_headers",
+       "//ui/gfx",
+       "//ui/strings:ui_strings",
++      "//ui/web_dialogs",
+     ]
+     if (is_mac) {
+       deps += [
+diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+index 86226c2e602dd7b1bc4643a663036a4145b543cb..d277566d2d9891b65a7db3b4eeedc26797bc59c7 100644
+--- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
++++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+@@ -77,6 +77,10 @@
+ #include "components/feature_engagement/public/feature_constants.h"
+ #include "chrome/common/aegis/link_account.h"
+ #include "chrome/browser/ui/singleton_tabs.h"
++#include "chrome/browser/ui/webui/constrained_web_dialog_ui.h"
++#include "chrome/browser/ui/webui/aegis/link_signout_dialog.h"
++#include "components/tabs/public/tab_interface.h"
++#include "ui/web_dialogs/web_dialog_delegate.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/signin/core/browser/account_preview_data_service.h"
+ #include "components/signin/public/base/consent_level.h"
+@@ -117,6 +121,25 @@
+ 
+ namespace {
+ 
++// 在发起操作的标签上显示确认框。宿主独占弹窗，关闭后焦点返回原页面。
++void ShowAegisSignoutDialog(content::WebContents* contents) {
++  auto dialog = std::make_unique<ui::WebDialogDelegate>();
++  dialog->set_dialog_content_url(GURL(aegis::link::kSignoutPage));
++  dialog->set_show_dialog_title(false);
++  dialog->set_accessible_dialog_title(
++      g_browser_process->GetApplicationLocale().starts_with("zh")
++          ? u"退出 Aegis Browser 账号"
++          : u"Sign out of Aegis Browser");
++  dialog->set_delete_on_close(false);
++  auto* host = ShowConstrainedWebDialogWithAutoResize(
++      contents->GetBrowserContext(), std::move(dialog), contents,
++      gfx::Size(448, 165), gfx::Size(448, 430));
++  aegis::link::SignoutDialog::Attach(
++      host->GetWebContents(),
++      base::BindOnce(&ConstrainedWebDialogDelegate::OnDialogCloseFromWebUI,
++                     base::Unretained(host)));
++}
++
+ // 菜单只读取本机显示缓存；打开账号操作后仍由 WebUI 核验当前门户会话。
+ bool HasAegisAccount(Profile& profile) {
+   if (!profile.IsRegularProfile() || profile.IsOffTheRecord() || profile.IsChild() ||
+@@ -1265,7 +1288,16 @@ void ProfileMenuView::BuildFeatureButtons() {
+     AddFeatureButton(zh ? u"您在 Aegis Browser 中的账号" : u"Your account in Aegis Browser",
+                      open(aegis::link::kPage), vector_icons::kSettingsIcon);
+     AddFeatureButton(zh ? u"在 Aegis Browser 中退出账号" : u"Sign out of Aegis Browser",
+-                     open(aegis::link::kSignoutPage), kLogoutIcon);
++                     base::BindRepeating([](ProfileMenuView* menu) {
++                       if (!menu->perform_menu_actions())
++                         return;
++                       auto* tab = menu->browser().GetActiveTabInterface();
++                       if (!tab)
++                         return;
++                       auto* contents = tab->GetContents();
++                       menu->GetWidget()->CloseWithReason(views::Widget::ClosedReason::kUnspecified);
++                       ShowAegisSignoutDialog(contents);
++                     }, base::Unretained(this)), kLogoutIcon);
+     return;
+   }
+   // May add the button asynchronously, order is not be guaranteed.
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 19fdef3e43dd2a45cf0af48477ebf65ad24844bc..948f3b1a628e21ab63e4321c5d7a15ce308b18e3 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -61,6 +61,15 @@ if (!is_android) {
+     public_deps = [ "//base", "//content/public/browser" ]
+   }
+ 
++  # 原生头像菜单和 WebUI 通过弹窗自己的 WebContents 协调关闭。
++  source_set("link_signout_dialog") {
++    sources = [
++      "link_signout_dialog.cc",
++      "link_signout_dialog.h",
++    ]
++    public_deps = [ "//base", "//content/public/browser" ]
++  }
++
+   # 显式生成依赖保证切换环境后重新编译账号网络客户端。
+   action("link_configuration") {
+     script = "link_environment.py"
+@@ -157,15 +166,18 @@ source_set("aegis") {
+       "link_history.cc",
+       "link_history.h",
+       "link_personal_data.cc",
+-      "link_software_data.cc",
+       "link_profile_data.cc",
+       "link_profile_data.h",
++      "link_software_data.cc",
++      "link_signout_extensions.cc",
++      "link_signout_extensions.h",
+     ]
+     deps += [
+       ":link_background_sync",
+       ":link_browser_login",
+       ":link_configuration",
+       ":link_first_run_choice",
++      ":link_signout_dialog",
+       "//chrome/browser/autofill",
+       "//chrome/browser/bookmarks",
+       "//chrome/browser/extensions",
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 250e73d7785b027871454dcfe4e982c590c73803..b61b586dd054233a8f9dbe394b23f378a7f40615 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -15,6 +15,8 @@
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+ #include "chrome/browser/ui/webui/aegis/link_profile_data.h"
+ #include "chrome/browser/ui/webui/aegis/link_session.h"
++#include "chrome/browser/ui/webui/aegis/link_signout_dialog.h"
++#include "chrome/browser/ui/webui/aegis/link_signout_extensions.h"
+ #include "chrome/common/aegis/link_account.h"
+ #include "components/history/core/browser/history_service.h"
+ #include "components/history/core/common/pref_names.h"
+@@ -121,6 +123,12 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     }
+     return;
+   }
++  // 取消可发生在会话核验或扩展列表仍在加载时。关闭仅作用于这个模态窗口。
++  if (action == "closeSignout" && page == GURL(aegis::link::kSignoutPage)) {
++    if (!aegis::link::SignoutDialog::Close(contents))
++      ResolveJavascriptCallback(callback, base::Value(false));
++    return;
++  }
+   if (request_) {
+     RejectJavascriptCallback(callback, base::Value("busy"));
+     return;
+@@ -137,9 +145,9 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+       ResolveJavascriptCallback(callback, base::Value(true));
+       return;
+     }
+-    // 只有管理门户资料会离开当前标签，跳转目标固定为打包来源。
++    // 头像菜单打开打包门户的账号概览，页面不能传入其他跳转地址。
+     content::NavigationController::LoadURLParams navigation(
+-        Portal().Resolve("/profile"));
++        Portal().Resolve("/account"));
+     navigation.should_replace_current_entry = true;
+     navigation.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
+     ResolveJavascriptCallback(callback, base::Value(true));
+@@ -150,7 +158,23 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     Fetch(callback.GetString(), action, "/api/v1/auth/session", input);
+     return;
+   }
+-  if (action == "logout" && !user_id_.empty() && !csrf_.empty()) {
++  if (action == "logout" || action == "signoutExtensions") {
++    if ((page != GURL(aegis::link::kSignoutPage) && page != GURL(aegis::link::kPage)) ||
++        user_id_.empty() || csrf_.empty() || Field(input, "account") != user_id_) {
++      RejectJavascriptCallback(callback, base::Value("account"));
++      return;
++    }
++    if (action == "signoutExtensions") {
++      ResolveJavascriptCallback(callback, aegis::link::PreviewSignoutExtensions(
++          contents, user_id_, input.FindList("ids")));
++      return;
++    }
++    // 退出只接受对本弹窗快照的选择，不能在提交阶段追加待卸载 ID。
++    if (!aegis::link::SelectSignoutExtensions(
++            contents, user_id_, input.FindBool("removeExtensions").value_or(false))) {
++      RejectJavascriptCallback(callback, base::Value("account"));
++      return;
++    }
+     Fetch(callback.GetString(), action, "/api/v1/auth/logout", input);
+     return;
+   }
+@@ -294,12 +318,19 @@ void LinkAccountHandler::Received(std::string callback,
+   auto* profile = Profile::FromWebUI(web_ui());
+   const base::Value id(callback);
+   const bool signed_out = action == "logout" && status == 200;
++  if (action == "logout" && !signed_out && status != 401) {
++    // 请求被拒绝或断网时保留会话与扩展，允许用户重新核验后重试。
++    RejectJavascriptCallback(id, base::Value("network"));
++    return;
++  }
+   if (status == 401 || status == 403 || signed_out) {
++    const bool cleaned = !signed_out || aegis::link::FinishSignoutExtensions(
++        web_ui()->GetWebContents(), user_id_);
+     user_id_.clear();
+     csrf_.clear();
+     aegis::link::ClearSession(profile);
+     if (signed_out)
+-      ResolveJavascriptCallback(id, base::Value(true));
++      ResolveJavascriptCallback(id, base::Value(cleaned));
+     else
+       RejectJavascriptCallback(id, base::Value("signin"));
+     return;
+diff --git a/chrome/browser/ui/webui/aegis/link_signout_dialog.cc b/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d46e0195049f74d1fccc6b798a932af65bb87e3
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
+@@ -0,0 +1,7 @@
++// 回调随模态窗口的 WebContents 释放，关闭父标签时无需另外清理。
++#include "chrome/browser/ui/webui/aegis/link_signout_dialog.h"
++
++namespace aegis::link {
++SignoutDialog::SignoutDialog(base::OnceClosure close) : close_(std::move(close)) {}
++SignoutDialog::~SignoutDialog() = default;
++}  // namespace aegis::link
+diff --git a/chrome/browser/ui/webui/aegis/link_signout_dialog.h b/chrome/browser/ui/webui/aegis/link_signout_dialog.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..11e022bc9b36d882f97621d7b700c45f8842fa82
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_signout_dialog.h
+@@ -0,0 +1,30 @@
++// 只有头像菜单创建的模态 WebContents 持有关闭其宿主的一次性回调。
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SIGNOUT_DIALOG_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SIGNOUT_DIALOG_H_
++#include <memory>
++#include <utility>
++#include "base/functional/callback.h"
++#include "base/supports_user_data.h"
++#include "content/public/browser/web_contents.h"
++namespace aegis::link {
++class SignoutDialog : public base::SupportsUserData::Data {
++ public:
++  explicit SignoutDialog(base::OnceClosure close);
++  ~SignoutDialog() override;
++  // 宿主管理 WebContents 的生命周期，关闭回调不可转移到其他标签页。
++  static void Attach(content::WebContents* contents, base::OnceClosure close) {
++    contents->SetUserData(&kKey, std::make_unique<SignoutDialog>(std::move(close)));
++  }
++  // 普通标签也能打开历史退出地址，但不能据此关闭浏览器窗口。
++  static bool Close(content::WebContents* contents) {
++    auto data = contents->TakeUserData(&kKey);
++    if (!data) return false;
++    std::move(static_cast<SignoutDialog*>(data.get())->close_).Run();
++    return true;
++  }
++ private:
++  inline static constexpr char kKey = 0;
++  base::OnceClosure close_;
++};
++}  // namespace aegis::link
++#endif
+diff --git a/chrome/browser/ui/webui/aegis/link_signout_extensions.cc b/chrome/browser/ui/webui/aegis/link_signout_extensions.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..7935d81fdb3b7df8df8a08c9d5385d828b77852f
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_signout_extensions.cc
+@@ -0,0 +1,94 @@
++// 保存本次可见的扩展列表；账号权属来自已解密的同步基线，卸载权限由 Chromium 决定。
++#include "chrome/browser/ui/webui/aegis/link_signout_extensions.h"
++
++#include <map>
++#include "base/supports_user_data.h"
++#include "base/time/time.h"
++#include "content/public/browser/web_contents.h"
++#include "extensions/browser/extension_prefs.h"
++#include "extensions/browser/extension_registrar.h"
++#include "extensions/browser/extension_registry.h"
++#include "extensions/browser/extension_system.h"
++#include "extensions/browser/install_prefs_helper.h"
++#include "extensions/browser/management_policy.h"
++#include "extensions/common/extension.h"
++
++namespace aegis::link {
++namespace {
++const char kSnapshotKey = 0;
++struct Snapshot : base::SupportsUserData::Data {
++  std::string account;
++  std::map<std::string, base::Time> installations;
++  bool remove = false;
++};
++
++// 组件、非商店扩展以及管理员要求保留的安装均不提供清理入口。
++bool CanRemove(content::BrowserContext* context, const extensions::Extension& item) {
++  auto* system = extensions::ExtensionSystem::Get(context);
++  if (!system || !system->is_ready() || !item.is_extension() || !item.from_webstore() ||
++      item.location() != extensions::mojom::ManifestLocation::kInternal)
++    return false;
++  auto* policy = system->management_policy();
++  return policy && policy->UserMayModifySettings(&item, nullptr) &&
++         !policy->MustRemainInstalled(&item, nullptr);
++}
++}  // namespace
++
++base::ListValue PreviewSignoutExtensions(content::WebContents* contents,
++                                         const std::string& account,
++                                         const base::ListValue* ids) {
++  auto snapshot = std::make_unique<Snapshot>();
++  snapshot->account = account;
++  base::ListValue names;
++  auto* context = contents->GetBrowserContext();
++  auto* registry = extensions::ExtensionRegistry::Get(context);
++  auto* prefs = extensions::ExtensionPrefs::Get(context);
++  if (ids && registry && prefs) {
++    for (const auto& value : *ids) {
++      const auto* id = value.GetIfString();
++      const auto* item = id ? registry->GetInstalledExtension(*id) : nullptr;
++      if (!item || !CanRemove(context, *item))
++        continue;
++      auto installed = extensions::GetFirstInstallTime(prefs, *id);
++      if (!installed.is_null() && snapshot->installations.emplace(*id, installed).second)
++        names.Append(item->name());
++    }
++  }
++  contents->SetUserData(&kSnapshotKey, std::move(snapshot));
++  return names;
++}
++
++bool SelectSignoutExtensions(content::WebContents* contents, const std::string& account,
++                             bool remove) {
++  auto* snapshot = static_cast<Snapshot*>(contents->GetUserData(&kSnapshotKey));
++  if (snapshot)
++    snapshot->remove = remove && snapshot->account == account;
++  return !remove || (snapshot && snapshot->remove && !snapshot->installations.empty());
++}
++
++bool FinishSignoutExtensions(content::WebContents* contents, const std::string& account) {
++  auto owned = contents->TakeUserData(&kSnapshotKey);
++  auto* snapshot = static_cast<Snapshot*>(owned.get());
++  if (!snapshot || !snapshot->remove)
++    return true;
++  if (snapshot->account != account)
++    return false;
++  auto* context = contents->GetBrowserContext();
++  auto* registry = extensions::ExtensionRegistry::Get(context);
++  auto* prefs = extensions::ExtensionPrefs::Get(context);
++  auto* registrar = extensions::ExtensionRegistrar::Get(context);
++  if (!registry || !prefs || !registrar)
++    return false;
++  bool complete = true;
++  for (const auto& [id, installed] : snapshot->installations) {
++    const auto* item = registry->GetInstalledExtension(id);
++    if (!item)
++      continue;
++    // 弹窗打开后可能重装、换策略。由注册器清理扩展数据，绝不按路径自行删除。
++    if (installed != extensions::GetFirstInstallTime(prefs, id) || !CanRemove(context, *item) ||
++        !registrar->UninstallExtension(id, extensions::UNINSTALL_REASON_USER_INITIATED, nullptr))
++      complete = false;
++  }
++  return complete;
++}
++}  // namespace aegis::link
+diff --git a/chrome/browser/ui/webui/aegis/link_signout_extensions.h b/chrome/browser/ui/webui/aegis/link_signout_extensions.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a47fbd43c1058254e0e572e66d7c1e551fc9179
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_signout_extensions.h
+@@ -0,0 +1,16 @@
++// 退出确认只处理这个 WebContents 已展示、且属于当前 Aegis Link 账号的扩展。
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SIGNOUT_EXTENSIONS_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SIGNOUT_EXTENSIONS_H_
++#include <string>
++#include "base/values.h"
++namespace content { class WebContents; }
++namespace aegis::link {
++// 将账号同步基线的候选 ID 与当前可卸载的安装实例取交集，回传显示名称。
++base::ListValue PreviewSignoutExtensions(content::WebContents*, const std::string& account,
++                                         const base::ListValue* ids);
++// 默认保留扩展。勾选清理时要求快照仍属于此账号。
++bool SelectSignoutExtensions(content::WebContents*, const std::string& account, bool remove);
++// 仅在服务端确认退出后调用；跳过已替换的实例并报告未能清理的项目。
++bool FinishSignoutExtensions(content::WebContents*, const std::string& account);
++}  // namespace aegis::link
++#endif
