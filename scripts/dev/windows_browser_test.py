@@ -234,39 +234,43 @@ class Tool {
         self.assertNotIn("chrome --user-data-dir", trace.read_text())
 
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell preview")
-    def test_preview_uses_browser_checkout_or_unpacked_build(self):
-        # 启动参数由夹具捕获，验证资料隔离及路径优先级，不打开开发者的浏览器。
+    def test_preview_defaults_to_packaged_browser(self):
+        # 即使有 Chromium 构建配置，从其他目录启动也应打开仓库预览包并复用独立资料目录。
         shutil.copyfile(launcher.PROJECT / "preview.ps1", self.project / "preview.ps1")
         packaged = self.project / ".artifacts/browser-preview/chrome.exe"
         built = self.src / "out/AegisRelease/chrome.exe"
         for executable in (packaged, built):
             executable.parent.mkdir(parents=True, exist_ok=True)
             executable.touch()
+        (self.browser / ".chromium-root").write_text(str(self.checkout), encoding="utf-8")
         env = dict(os.environ, LOCALAPPDATA=str(self.root / "User Data"),
-                   AEGIS_NATIVE_BROWSER_EXECUTABLE="", CHROMIUM_ROOT="")
+                   AEGIS_NATIVE_BROWSER_EXECUTABLE=str(built), CHROMIUM_ROOT=str(self.checkout),
+                   PREVIEW_SCRIPT=str(self.project / "preview.ps1"))
         shell = [tool("powershell.exe", env), "-NoProfile", "-Command"]
         capture = r"""
             function Start-Process($FilePath, $ArgumentList) { $FilePath; $ArgumentList }
-            $launch = @(& .\preview.ps1)
+            $options = @{}
+            if ($env:PREVIEW_OVERRIDE) { $options.BrowserExecutable = $env:PREVIEW_OVERRIDE }
+            $launch = @(& $env:PREVIEW_SCRIPT @options)
             $profileArg = '"--user-data-dir=' + $env:LOCALAPPDATA + '\AegisBrowserTest\ShieldLinksPreview"'
             if ($launch[0] -ne $env:EXPECTED_PREVIEW_EXE -or $launch -notcontains $profileArg) { exit 1 }
         """
 
-        def expect_launch(executable):
-            run_process([*shell, capture], cwd=self.project, env=dict(env, EXPECTED_PREVIEW_EXE=str(executable)))
+        for override, expected in (("", packaged), (str(built), built)):
+            run_process([*shell, capture], cwd=self.root,
+                        env=dict(env, PREVIEW_OVERRIDE=override, EXPECTED_PREVIEW_EXE=str(expected)))
 
-        expect_launch(packaged)
-        (self.browser / ".chromium-root").write_text(str(self.checkout), encoding="utf-8")
-        expect_launch(built)
-        env["AEGIS_NATIVE_BROWSER_EXECUTABLE"] = str(packaged)
-        expect_launch(packaged)
-        # 明确指定的文件不存在时应报错，不能悄悄启动另一份构建。
+        # 预览包缺失时，错误应指出预期位置，不能回退到开发构建。
+        packaged.unlink()
         missing = r"""
-            try { & .\preview.ps1 -BrowserExecutable .\missing.exe } catch {
-                if ($_.Exception.Message -like '*missing.exe*') { exit 9 }
+            function Start-Process { throw 'unexpected launch' }
+            try { & $env:PREVIEW_SCRIPT } catch {
+                if ($_.Exception.Message.Contains($env:EXPECTED_PREVIEW_EXE)) { exit 9 }
             }
         """
-        self.assertEqual(run_process([*shell, missing], cwd=self.project, env=env, check=False).returncode, 9)
+        result = run_process([*shell, missing], cwd=self.root,
+                             env=dict(env, EXPECTED_PREVIEW_EXE=str(packaged)), check=False)
+        self.assertEqual(result.returncode, 9)
 
 
 if __name__ == "__main__":

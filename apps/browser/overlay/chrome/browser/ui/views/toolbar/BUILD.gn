@@ -795,6 +795,12 @@ if (toolkit_views) {
       "//ui/views/controls/webview",
     ]
 
+    # 原生订阅代理菜单仅随 Windows x64 构建。
+    if (is_win && current_cpu == "x64") {
+      sources += [ "aegis_proxy_menu_unittest.cc" ]
+      deps += [ ":impl" ]
+    }
+
     if (is_chromeos) {
       deps += [
         "//ash/constants",

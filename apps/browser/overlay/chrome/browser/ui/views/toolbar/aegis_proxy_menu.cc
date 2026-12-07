@@ -1,4 +1,4 @@
-// 此菜单只展示代理模式、节点和设置入口。节点名称是外部文本，单行截断并保留提示。
+// 普通窗口的代理菜单显示模式、本站分流状态和节点。域名仅用于读屏说明。
 #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
 
 #include <algorithm>
@@ -23,6 +23,7 @@
 #include "ui/gfx/paint_throbber.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
+#include "ui/views/border.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/focus_ring.h"
 #include "ui/views/controls/image_view.h"
@@ -103,10 +104,6 @@ views::MdTextButton* IconAction(views::View* row,
   button->GetViewAccessibility().SetName(name);
   return button;
 }
-
-using CopyText = std::u16string (*)(std::u16string,
-                                    std::u16string,
-                                    std::u16string);
 
 // 节点左侧显示连接切换，右侧显示独立的测速进度。减少动态效果时
 // 使用固定相位，读屏状态由节点按钮统一提供。
@@ -338,11 +335,12 @@ bool UpdateLatencyOnly(views::View* panel,
   return true;
 }
 
-std::u16string AppendProxyMenu(
+void AppendProxyMenu(
     views::View* panel,
     const base::DictValue& state,
+    std::string_view site_host,
     base::RepeatingCallback<void(std::string)> measure,
-    std::u16string (*copy)(std::u16string, std::u16string, std::u16string),
+    CopyText copy,
     base::RepeatingCallback<void(std::string, std::string)> select,
     base::RepeatingClosure settings) {
   const auto owner = Read(state, "account");
@@ -357,6 +355,8 @@ std::u16string AppendProxyMenu(
       copy(u"适用于所有普通标签页", u"Applies to all regular tabs",
            u"適用於所有一般分頁");
   auto* header = Row(panel);
+  static_cast<views::BoxLayout*>(header->GetLayoutManager())
+      ->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
   const auto title = copy(u"代理模式", u"Proxy mode", u"代理模式");
   auto* heading = Heading(header, title, vector_icons::kGlobeIcon);
   heading->SetTooltipText(scope);
@@ -389,7 +389,7 @@ std::u16string AppendProxyMenu(
     if (available || mode == "auto")
       option(copy(u"自动", u"Auto", u"自動"), "auto");
     if (available || mode == "global")
-      option(copy(u"全局代理", u"Global", u"全域代理"), "global");
+      option(copy(u"全局", u"Global", u"全域"), "global");
   } else {
     auto hint =
         owner.empty()
@@ -407,12 +407,6 @@ std::u16string AppendProxyMenu(
     status_label->SetElideBehavior(gfx::ELIDE_TAIL);
     Flex(header, status_label);
   }
-  const auto settings_name = copy(u"代理设置", u"Proxy settings", u"代理設定");
-  IconAction(header, settings_name,
-             ui::ImageModel::FromVectorIcon(vector_icons::kSettingsIcon,
-                                            ui::kColorIconSecondary, 18),
-             settings);
-
   bool selected_node = false;
   const bool switching = status == "connecting";
   const bool failed = status == "error";
@@ -473,20 +467,33 @@ std::u16string AppendProxyMenu(
     }
   }
 
-  // 切换中或失败时，匹配结果不能证明连接已生效。
-  if (switching || failed)
-    return {};
-  if (available && state.FindBool("failed").value_or(false))
+  if (!switching && !failed && available &&
+      state.FindBool("failed").value_or(false)) {
     Caption(panel, copy(u"暂时无法核验订阅",
                         u"Subscription verification is unavailable.",
                         u"暫時無法核驗訂閱"));
-  // 固定模式已在上方说明。仅自动分流需要逐站展示规则结果。
-  if (mode != "auto")
-    return {};
-  if (!state.FindBool("matched").value_or(false))
-    return direct;
-  if (status != "ready" || !selected_node)
-    return {};
-  return copy(u"代理", u"Proxy", u"代理");
+  }
+  // 标题只显示本站的规则结果。命中代理规则时，还需确认选中的节点已就绪。
+  const auto matched = state.FindBool("matched");
+  if (mode == "auto" && !site_host.empty() && !switching && !failed &&
+      matched && (!*matched || (selected_node && status == "ready"))) {
+    auto* badge = header->AddChildView(std::make_unique<views::Label>(
+        *matched ? copy(u"代理", u"Proxy", u"代理") : direct));
+    // 文字和底色成对跟随主题；保留两字状态，色觉差异不影响辨认。
+    const auto fill = *matched ? ui::kColorSysPrimaryContainer
+                               : ui::kColorSysTertiaryContainer;
+    badge->SetTextStyle(views::style::STYLE_BODY_4_MEDIUM);
+    badge->SetEnabledColor(*matched ? ui::kColorSysOnPrimaryContainer
+                                    : ui::kColorSysOnTertiaryContainer);
+    badge->SetBackgroundColor(fill);
+    badge->SetBackground(views::CreateRoundedRectBackground(fill, 8));
+    badge->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(1, 6)));
+    badge->SetHandlesTooltips(false);
+    badge->GetViewAccessibility().SetDescription(base::UTF8ToUTF16(site_host));
+  }
+  IconAction(header, copy(u"代理设置", u"Proxy settings", u"代理設定"),
+             ui::ImageModel::FromVectorIcon(vector_icons::kSettingsIcon,
+                                            ui::kColorIconSecondary, 18),
+             settings);
 }
 }  // namespace aegis::link

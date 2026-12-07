@@ -1,0 +1,306 @@
+From 914a3b1a619951fe48435d6202c8aed2b957226e Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 21:34:19 +0800
+Subject: [PATCH] Show the automatic site route in the proxy mode heading
+
+
+diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
+index 95823b55cf2469fd402dfdcb81a2e434ef5250ed..a1ef003ff0bea1e78cc3cb6298454e52a742b9da 100644
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -795,6 +795,12 @@ if (toolkit_views) {
+       "//ui/views/controls/webview",
+     ]
+ 
++    # 原生订阅代理菜单仅随 Windows x64 构建。
++    if (is_win && current_cpu == "x64") {
++      sources += [ "aegis_proxy_menu_unittest.cc" ]
++      deps += [ ":impl" ]
++    }
++
+     if (is_chromeos) {
+       deps += [
+         "//ash/constants",
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 7dbf84a65b9911098ac1bdcdf13c72bddb77d3d3..f4229f18eb5416509e91c78ff677a51c946a363f 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -1,4 +1,4 @@
+-// 此菜单只展示代理模式、节点和设置入口。节点名称是外部文本，单行截断并保留提示。
++// 普通窗口的代理菜单显示模式、本站分流状态和节点。完整域名只用于本站状态提示。
+ #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
+ 
+ #include <algorithm>
+@@ -338,9 +338,10 @@ bool UpdateLatencyOnly(views::View* panel,
+   return true;
+ }
+ 
+-std::u16string AppendProxyMenu(
++void AppendProxyMenu(
+     views::View* panel,
+     const base::DictValue& state,
++    std::string_view site_host,
+     base::RepeatingCallback<void(std::string)> measure,
+     std::u16string (*copy)(std::u16string, std::u16string, std::u16string),
+     base::RepeatingCallback<void(std::string, std::string)> select,
+@@ -389,7 +390,7 @@ std::u16string AppendProxyMenu(
+     if (available || mode == "auto")
+       option(copy(u"自动", u"Auto", u"自動"), "auto");
+     if (available || mode == "global")
+-      option(copy(u"全局代理", u"Global", u"全域代理"), "global");
++      option(copy(u"全局", u"Global", u"全域"), "global");
+   } else {
+     auto hint =
+         owner.empty()
+@@ -407,12 +408,6 @@ std::u16string AppendProxyMenu(
+     status_label->SetElideBehavior(gfx::ELIDE_TAIL);
+     Flex(header, status_label);
+   }
+-  const auto settings_name = copy(u"代理设置", u"Proxy settings", u"代理設定");
+-  IconAction(header, settings_name,
+-             ui::ImageModel::FromVectorIcon(vector_icons::kSettingsIcon,
+-                                            ui::kColorIconSecondary, 18),
+-             settings);
+-
+   bool selected_node = false;
+   const bool switching = status == "connecting";
+   const bool failed = status == "error";
+@@ -473,20 +468,35 @@ std::u16string AppendProxyMenu(
+     }
+   }
+ 
+-  // 切换中或失败时，匹配结果不能证明连接已生效。
+-  if (switching || failed)
+-    return {};
+-  if (available && state.FindBool("failed").value_or(false))
++  if (!switching && !failed && available &&
++      state.FindBool("failed").value_or(false)) {
+     Caption(panel, copy(u"暂时无法核验订阅",
+                         u"Subscription verification is unavailable.",
+                         u"暫時無法核驗訂閱"));
+-  // 固定模式已在上方说明。仅自动分流需要逐站展示规则结果。
+-  if (mode != "auto")
+-    return {};
+-  if (!state.FindBool("matched").value_or(false))
+-    return direct;
+-  if (status != "ready" || !selected_node)
+-    return {};
+-  return copy(u"代理", u"Proxy", u"代理");
++  }
++  // 标题只显示本站的规则结果。命中代理规则时，还需确认选中的节点已就绪。
++  const auto matched = state.FindBool("matched");
++  if (mode == "auto" && !site_host.empty() && !switching && !failed &&
++      matched && (!*matched || (selected_node && status == "ready"))) {
++    auto* label = Caption(
++        header,
++        *matched ? copy(u"本站走代理", u"Proxied for this site", u"本站走代理")
++                 : copy(u"本站直连", u"Direct for this site", u"本站直連"));
++    label->SetTextStyle(views::style::STYLE_BODY_4);
++    const auto detail =
++        base::UTF8ToUTF16(site_host) +
++        (*matched ? copy(u" 按自动分流规则使用代理",
++                         u" uses the proxy under automatic routing rules.",
++                         u" 按自動分流規則使用代理")
++                  : copy(u" 按自动分流规则直连",
++                         u" connects directly under automatic routing rules.",
++                         u" 按自動分流規則直連"));
++    label->SetCustomTooltipText(detail);
++    label->GetViewAccessibility().SetDescription(detail);
++  }
++  IconAction(header, copy(u"代理设置", u"Proxy settings", u"代理設定"),
++             ui::ImageModel::FromVectorIcon(vector_icons::kSettingsIcon,
++                                            ui::kColorIconSecondary, 18),
++             settings);
+ }
+ }  // namespace aegis::link
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+index 914f11fecd007723a42231affac9cc7c6e45d37b..c706619a107e72df63a3f04e63630bfe7485abfc 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+@@ -3,6 +3,7 @@
+ #define CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_PROXY_MENU_H_
+ 
+ #include <string>
++#include <string_view>
+ 
+ #include "base/functional/callback.h"
+ #include "base/values.h"
+@@ -17,10 +18,11 @@ bool UpdateLatencyOnly(views::View* panel,
+                        const base::DictValue& previous,
+                        const base::DictValue& current);
+ // 选择和测速回调均携带生成菜单时的账号，实际授权由订阅服务重新检查。
+-// 仅用于普通窗口。返回自动模式下可确定的本站分流标签；空串表示省略域名行。
+-std::u16string AppendProxyMenu(
++// 普通窗口传入当前 HTTP(S) 页的主机名，其他页面传空。标题只展示可确定的自动分流结果。
++void AppendProxyMenu(
+     views::View* panel,
+     const base::DictValue& state,
++    std::string_view site_host,
+     base::RepeatingCallback<void(std::string)> measure,
+     std::u16string (*copy)(std::u16string, std::u16string, std::u16string),
+     base::RepeatingCallback<void(std::string, std::string)> select,
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fe4140c12f81c036da764aa44c5efb3d9ffd6dd
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+@@ -0,0 +1,81 @@
++// 在原生 Views 控件树中验证本站状态的位置、文案与隐藏条件，不访问订阅服务。
++#include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
++
++#include <optional>
++
++#include "base/functional/callback_helpers.h"
++#include "testing/gtest/include/gtest/gtest.h"
++#include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/controls/button/md_text_button.h"
++#include "ui/views/controls/label.h"
++#include "ui/views/test/views_test_base.h"
++#include "ui/views/view_utils.h"
++
++namespace aegis::link {
++namespace {
++using AegisProxyMenuTest = views::ViewsTestBase;
++
++TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
++  // 两种自动分流结果都要解释完整域名；固定模式、内部页和无法确认的连接不显示本站状态。
++  constexpr char kHost[] = "ip.example.test";
++  const struct {
++    const char* mode;
++    const char* host;
++    std::optional<bool> matched;
++    const char* status;
++    const char* node;
++    std::u16string_view caption;
++  } cases[] = {
++      {"auto", kHost, false, "ready", "hk", u"本站直连"},
++      {"auto", kHost, true, "ready", "hk", u"本站走代理"},
++      {"direct", kHost, false, "ready", "hk", u""},
++      {"global", kHost, true, "ready", "hk", u""},
++      {"auto", "", false, "ready", "hk", u""},
++      {"auto", kHost, std::nullopt, "ready", "hk", u""},
++      {"auto", kHost, false, "connecting", "hk", u""},
++      {"auto", kHost, true, "error", "hk", u""},
++      {"auto", kHost, true, "ready", "missing", u""},
++  };
++  for (const auto& item : cases) {
++    SCOPED_TRACE(::testing::Message() << item.mode << " " << item.host << " "
++                                      << item.status << " " << item.node);
++    auto state =
++        base::DictValue()
++            .Set("mode", item.mode)
++            .Set("status", item.status)
++            .Set("node", item.node)
++            .Set("nodes",
++                 base::ListValue().Append(
++                     base::DictValue().Set("id", "hk").Set("name", "V001HK")));
++    if (item.matched)
++      state.Set("matched", *item.matched);
++    views::View panel;
++    AppendProxyMenu(
++        &panel, state, item.host, base::DoNothing(),
++        [](std::u16string zh, std::u16string, std::u16string) { return zh; },
++        base::DoNothing(), base::DoNothing());
++
++    // 标题、模式、节点标题、节点列表共四行，域名不会额外占据列表底部。
++    ASSERT_EQ(panel.children().size(), 4u);
++    const auto& header = panel.children()[0]->children();
++    ASSERT_EQ(header.size(), item.caption.empty() ? 3u : 4u);
++    EXPECT_EQ(header.back()->GetTooltipText(), u"代理设置");
++    const auto& modes = panel.children()[1]->children();
++    ASSERT_EQ(modes.size(), 3u);
++    auto* global = views::AsViewClass<views::MdTextButton>(modes.back());
++    ASSERT_TRUE(global);
++    EXPECT_EQ(global->GetText(), u"全局");
++    if (item.caption.empty())
++      continue;
++    auto* label = views::AsViewClass<views::Label>(header[2]);
++    ASSERT_TRUE(label);
++    EXPECT_EQ(label->GetText(), item.caption);
++    const auto* detail = *item.matched
++                             ? u"ip.example.test 按自动分流规则使用代理"
++                             : u"ip.example.test 按自动分流规则直连";
++    EXPECT_EQ(label->GetTooltipText(), detail);
++    EXPECT_EQ(label->GetViewAccessibility().GetCachedDescription(), detail);
++  }
++}
++}  // namespace
++}  // namespace aegis::link
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index e033f7faa48f3dc703ea00f9996c5c5d68d71dfa..ccefc56e48d702f36e2ce2cba16820eebeafd552 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -8,6 +8,7 @@
+ #include <optional>
+ #include <set>
+ #include <string>
++#include <string_view>
+ #include <utility>
+ 
+ #include "base/containers/span.h"
+@@ -33,8 +34,6 @@
+ #include "chrome/browser/aegis/enhancements/enhancement_store.h"
+ #include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
+ #include "chrome/browser/browser_process.h"
+-#include "ui/views/background.h"
+-#include "ui/views/border.h"
+ #include "ui/views/controls/button/checkbox.h"
+ #include "url/origin.h"
+ #if BUILDFLAG(IS_MAC)
+@@ -1687,42 +1686,28 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+     proxy_state_ = std::move(state);
+     proxy_panel_->RemoveAllChildViews();
+-    const auto route = aegis::link::AppendProxyMenu(
++    aegis::link::AppendProxyMenu(
+         proxy_panel_, proxy_state_,
++        address_.SchemeIsHTTPOrHTTPS() ? address_.host() : std::string_view(),
+         base::BindRepeating(&AegisPageBubble::TestLatency, weak_.GetWeakPtr()),
+         &Copy,
+         base::BindRepeating(&AegisPageBubble::SelectProxy, weak_.GetWeakPtr()),
+         base::BindRepeating(&AegisPageBubble::OpenProxySettings,
+                             weak_.GetWeakPtr()));
+-    if (address_.SchemeIsHTTPOrHTTPS() && !route.empty())
+-      AppendHostRow(proxy_panel_, route);
+   }
+   raw_ptr<views::View> proxy_panel_ = nullptr;
+   base::DictValue proxy_state_;
+ #endif
+ 
+-  // 普通窗口将域名和分流结果归入代理分组；私密窗口只在本站操作上方显示域名。
+-  void AppendHostRow(views::View* parent, const std::u16string& route) {
+-    auto* row = parent->AddChildView(std::make_unique<views::View>());
+-    auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
++  // 无浏览器代理菜单时，域名仍在本站操作上方标明这些操作的作用范围。
++  void AppendSiteHost(views::View* parent) {
+     auto host = base::UTF8ToUTF16(address_.host());
+-    auto* label = row->AddChildView(std::make_unique<views::Label>(host));
++    auto* label = parent->AddChildView(std::make_unique<views::Label>(host));
+     label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+     label->SetTooltipText(host);
+     label->SetElideBehavior(gfx::ELIDE_MIDDLE);
+     label->SetTextStyle(views::style::STYLE_BODY_4);
+     label->SetEnabledColor(ui::kColorLabelForegroundSecondary);
+-    layout->SetFlexForView(label, 1);
+-    if (!route.empty()) {
+-      auto* badge = row->AddChildView(std::make_unique<views::Label>(route));
+-      badge->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4, 10)));
+-      badge->SetTextStyle(views::style::STYLE_BODY_4_MEDIUM);
+-      badge->SetBackground(
+-          views::CreateRoundedRectBackground(ui::kColorSysSurface2, 12));
+-      badge->SetEnabledColor(ui::kColorLabelForegroundSecondary);
+-      badge->SetTooltipText(route);
+-    }
+   }
+ 
+   void Build() {
+@@ -1791,7 +1776,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+     if (kUnifiedShield) {
+       if (!HasBrowserProxy(browser_))
+-        AppendHostRow(panel_, {});
++        AppendSiteHost(panel_);
+     } else {
+       AddLabel(panel_, base::UTF8ToUTF16(address_.host()),
+                views::style::CONTEXT_DIALOG_TITLE);

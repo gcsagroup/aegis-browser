@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "base/containers/span.h"
@@ -33,8 +34,6 @@
 #include "chrome/browser/aegis/enhancements/enhancement_store.h"
 #include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
 #include "chrome/browser/browser_process.h"
-#include "ui/views/background.h"
-#include "ui/views/border.h"
 #include "ui/views/controls/button/checkbox.h"
 #include "url/origin.h"
 #if BUILDFLAG(IS_MAC)
@@ -117,8 +116,8 @@ constexpr int kSectionSpacing = kUnifiedShield ? 16 : 10;
 constexpr base::TimeDelta kIntroDuration = base::Seconds(4);
 
 #if BUILDFLAG(IS_MAC)
-std::u16string Copy(std::u16string chinese, std::u16string english,
-                    std::u16string traditional);
+std::u16string Copy(std::u16string_view chinese, std::u16string_view english,
+                    std::u16string_view traditional);
 
 struct StrictReloadTab {
   base::WeakPtr<BrowserWindowInterface> window;
@@ -265,14 +264,14 @@ bool UseChinese() {
                           base::CompareCase::INSENSITIVE_ASCII);
 }
 
-std::u16string Copy(std::u16string chinese,
-                    std::u16string english,
-                    std::u16string traditional) {
+std::u16string Copy(std::u16string_view chinese,
+                    std::u16string_view english,
+                    std::u16string_view traditional) {
   const auto& locale = g_browser_process->GetApplicationLocale();
   if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
-    return traditional;
+    return std::u16string(traditional);
   }
-  return UseChinese() ? std::move(chinese) : std::move(english);
+  return std::u16string(UseChinese() ? chinese : english);
 }
 
 std::u16string DevAllowBlockStatusCopy(
@@ -1687,42 +1686,28 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     }
     proxy_state_ = std::move(state);
     proxy_panel_->RemoveAllChildViews();
-    const auto route = aegis::link::AppendProxyMenu(
+    aegis::link::AppendProxyMenu(
         proxy_panel_, proxy_state_,
+        address_.SchemeIsHTTPOrHTTPS() ? address_.host() : std::string_view(),
         base::BindRepeating(&AegisPageBubble::TestLatency, weak_.GetWeakPtr()),
         &Copy,
         base::BindRepeating(&AegisPageBubble::SelectProxy, weak_.GetWeakPtr()),
         base::BindRepeating(&AegisPageBubble::OpenProxySettings,
                             weak_.GetWeakPtr()));
-    if (address_.SchemeIsHTTPOrHTTPS() && !route.empty())
-      AppendHostRow(proxy_panel_, route);
   }
   raw_ptr<views::View> proxy_panel_ = nullptr;
   base::DictValue proxy_state_;
 #endif
 
-  // 普通窗口将域名和分流结果归入代理分组；私密窗口只在本站操作上方显示域名。
-  void AppendHostRow(views::View* parent, const std::u16string& route) {
-    auto* row = parent->AddChildView(std::make_unique<views::View>());
-    auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
+  // 无浏览器代理菜单时，域名仍在本站操作上方标明这些操作的作用范围。
+  void AppendSiteHost(views::View* parent) {
     auto host = base::UTF8ToUTF16(address_.host());
-    auto* label = row->AddChildView(std::make_unique<views::Label>(host));
+    auto* label = parent->AddChildView(std::make_unique<views::Label>(host));
     label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
     label->SetTooltipText(host);
     label->SetElideBehavior(gfx::ELIDE_MIDDLE);
     label->SetTextStyle(views::style::STYLE_BODY_4);
     label->SetEnabledColor(ui::kColorLabelForegroundSecondary);
-    layout->SetFlexForView(label, 1);
-    if (!route.empty()) {
-      auto* badge = row->AddChildView(std::make_unique<views::Label>(route));
-      badge->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4, 10)));
-      badge->SetTextStyle(views::style::STYLE_BODY_4_MEDIUM);
-      badge->SetBackground(
-          views::CreateRoundedRectBackground(ui::kColorSysSurface2, 12));
-      badge->SetEnabledColor(ui::kColorLabelForegroundSecondary);
-      badge->SetTooltipText(route);
-    }
   }
 
   void Build() {
@@ -1791,7 +1776,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     }
     if (kUnifiedShield) {
       if (!HasBrowserProxy(browser_))
-        AppendHostRow(panel_, {});
+        AppendSiteHost(panel_);
     } else {
       AddLabel(panel_, base::UTF8ToUTF16(address_.host()),
                views::style::CONTEXT_DIALOG_TITLE);

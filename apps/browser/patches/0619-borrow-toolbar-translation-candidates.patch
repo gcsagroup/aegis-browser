@@ -1,0 +1,105 @@
+From 1e756199e17a28068635b3660dfd01f37db21617 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 21:46:49 +0800
+Subject: [PATCH] Borrow candidate strings for toolbar localization
+
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 1925f4aca899dd2a3bd14be8296f2abc93b798c4..5dcfe48a35a4f2dff83c58d1189f932a88e3b012 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -105,10 +105,6 @@ views::MdTextButton* IconAction(views::View* row,
+   return button;
+ }
+ 
+-using CopyText = std::u16string (*)(std::u16string,
+-                                    std::u16string,
+-                                    std::u16string);
+-
+ // 节点左侧显示连接切换，右侧显示独立的测速进度。减少动态效果时
+ // 使用固定相位，读屏状态由节点按钮统一提供。
+ class ProxyActivityIndicator : public views::Throbber {
+@@ -344,7 +340,7 @@ void AppendProxyMenu(
+     const base::DictValue& state,
+     std::string_view site_host,
+     base::RepeatingCallback<void(std::string)> measure,
+-    std::u16string (*copy)(std::u16string, std::u16string, std::u16string),
++    CopyText copy,
+     base::RepeatingCallback<void(std::string, std::string)> select,
+     base::RepeatingClosure settings) {
+   const auto owner = Read(state, "account");
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+index c706619a107e72df63a3f04e63630bfe7485abfc..01a74885c5f58e89d313173ca179290879536fb9 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+@@ -13,6 +13,11 @@ class View;
+ }
+ 
+ namespace aegis::link {
++// 三种候选文案只在调用时借用，返回值由菜单控件持有。
++using CopyText = std::u16string (*)(std::u16string_view,
++                                    std::u16string_view,
++                                    std::u16string_view);
++
+ // 仅当两份快照的差异限于测速时更新原控件；其余变化由调用者重建菜单。
+ bool UpdateLatencyOnly(views::View* panel,
+                        const base::DictValue& previous,
+@@ -24,7 +29,7 @@ void AppendProxyMenu(
+     const base::DictValue& state,
+     std::string_view site_host,
+     base::RepeatingCallback<void(std::string)> measure,
+-    std::u16string (*copy)(std::u16string, std::u16string, std::u16string),
++    CopyText copy,
+     base::RepeatingCallback<void(std::string, std::string)> select,
+     base::RepeatingClosure settings);
+ }  // namespace aegis::link
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+index f994882904141c2754f3d71b37dc88dbed6b5bb4..b42a208dfe1357c2408fb03a117407d52189bd03 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+@@ -54,7 +54,9 @@ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
+     views::View panel;
+     AppendProxyMenu(
+         &panel, state, item.host, base::DoNothing(),
+-        [](std::u16string zh, std::u16string, std::u16string) { return zh; },
++        [](std::u16string_view zh, std::u16string_view, std::u16string_view) {
++          return std::u16string(zh);
++        },
+         base::DoNothing(), base::DoNothing());
+ 
+     // 标题、模式、节点标题、节点列表共四行，域名不会额外占据列表底部。
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index ccefc56e48d702f36e2ce2cba16820eebeafd552..4862e3efd7a271e39fd28b121b8ce3f76dd6e481 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -116,8 +116,8 @@ constexpr int kSectionSpacing = kUnifiedShield ? 16 : 10;
+ constexpr base::TimeDelta kIntroDuration = base::Seconds(4);
+ 
+ #if BUILDFLAG(IS_MAC)
+-std::u16string Copy(std::u16string chinese, std::u16string english,
+-                    std::u16string traditional);
++std::u16string Copy(std::u16string_view chinese, std::u16string_view english,
++                    std::u16string_view traditional);
+ 
+ struct StrictReloadTab {
+   base::WeakPtr<BrowserWindowInterface> window;
+@@ -264,14 +264,14 @@ bool UseChinese() {
+                           base::CompareCase::INSENSITIVE_ASCII);
+ }
+ 
+-std::u16string Copy(std::u16string chinese,
+-                    std::u16string english,
+-                    std::u16string traditional) {
++std::u16string Copy(std::u16string_view chinese,
++                    std::u16string_view english,
++                    std::u16string_view traditional) {
+   const auto& locale = g_browser_process->GetApplicationLocale();
+   if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
+-    return traditional;
++    return std::u16string(traditional);
+   }
+-  return UseChinese() ? std::move(chinese) : std::move(english);
++  return std::u16string(UseChinese() ? chinese : english);
+ }
+ 
+ std::u16string DevAllowBlockStatusCopy(
