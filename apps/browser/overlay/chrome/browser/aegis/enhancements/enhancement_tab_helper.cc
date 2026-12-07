@@ -1,4 +1,5 @@
 // Copyright 2026 GCSA
+// 管理当前标签的增强会话与文档读取；跨导航的异步操作须核对来源。
 #include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
 #include <memory>
 #include "base/containers/span.h"
@@ -30,6 +31,17 @@
 namespace aegis {
 namespace {
 constexpr int kMarkdownMaximumBytes = 16 * 1024 * 1024;
+
+// 在线原文需同时满足来源与响应类型约束，避免把以 .md 结尾的 HTML 当作文档。
+bool IsOnlineMarkdown(const GURL& url, std::string_view mime) {
+  if (!url.SchemeIsHTTPOrHTTPS())
+    return false;
+  if (mime == "text/markdown" || mime == "text/x-markdown")
+    return true;
+  return mime == "text/plain" &&
+         (base::EndsWith(url.path(), ".md", base::CompareCase::INSENSITIVE_ASCII) ||
+          base::EndsWith(url.path(), ".markdown", base::CompareCase::INSENSITIVE_ASCII));
+}
 
 std::map<std::string, EnhancementTabHelper*>& Helpers() {
   static base::NoDestructor<std::map<std::string, EnhancementTabHelper*>> h;
@@ -667,6 +679,16 @@ void EnhancementTabHelper::DidFinishNavigation(
   if (!host_)
     Rebuild();
 }
+GURL EnhancementTabHelper::MarkdownReaderURL() const {
+  auto* contents = web_contents();
+  if (!MainContext() || contents->GetPrimaryMainFrame()->IsErrorDocument() ||
+      contents->GetController().GetPendingEntry() ||
+      !IsOnlineMarkdown(contents->GetLastCommittedURL(), contents->GetContentsMimeType())) {
+    return GURL();
+  }
+  return GURL("chrome://aegis/markdown.html#tab=" + id_ + "&document=" +
+              base::NumberToString(navigation_id_));
+}
 base::DictValue EnhancementTabHelper::TakeMarkdown() {
   return std::move(markdown_);
 }
@@ -738,11 +760,7 @@ void EnhancementTabHelper::DidFinishLoad(content::RenderFrameHost* frame,
             weak_.GetWeakPtr(), navigation_id_, url));
     return;
   }
-  if (!url.SchemeIsHTTPOrHTTPS())
-    return;
-  const std::string path = base::ToLowerASCII(std::string(url.path()));
-  if (!path.ends_with(".md") && !path.ends_with(".markdown") &&
-      web_contents()->GetContentsMimeType() != "text/markdown")
+  if (!IsOnlineMarkdown(url, web_contents()->GetContentsMimeType()))
     return;
   // 首次导航时，加载完成可能早于增强会话的执行环境事件。记录文档，
   // 等主框架与执行环境都可用再读取；后续导航立即取消，避免预览串页。

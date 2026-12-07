@@ -1,5 +1,7 @@
 // Copyright 2026 GCSA
 // 浏览器进程验收：真实文档注入、授权撤销与无特权 Markdown 渲染。
+#include <utility>
+
 #include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/files/scoped_temp_dir.h"
@@ -262,6 +264,42 @@ IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
   helper->RunMenu(menu, denied.GetCallback());
   EXPECT_TRUE(denied.Get().Find("error"));
 }
+// 从实际响应识别原文；HTML 的文件名和查询参数都不能单独触发阅读入口。
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, MarkdownReaderSourceResponses) {
+  net::EmbeddedTestServer server;
+  server.RegisterRequestHandler(base::BindLambdaForTesting(
+      [](const net::test_server::HttpRequest& request)
+          -> std::unique_ptr<net::test_server::HttpResponse> {
+        auto response = std::make_unique<net::test_server::BasicHttpResponse>();
+        const std::string& path = request.relative_url;
+        if (path.starts_with("/plain/"))
+          response->set_content_type("text/plain");
+        else if (path == "/raw")
+          response->set_content_type("text/markdown");
+        else
+          response->set_content_type("text/html");
+        response->set_content("# Markdown");
+        return response;
+      }));
+  ASSERT_TRUE(server.Start());
+  for (const auto& [path, readable] : {
+           std::pair{"/plain/README.MD?version=1", true},
+           std::pair{"/plain/notes.markdown", true}, std::pair{"/raw", true},
+           std::pair{"/rendered/README.md", false},
+           std::pair{"/plain/notes.txt?name=README.md", false}}) {
+    SCOPED_TRACE(path);
+    ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), server.GetURL(path)));
+    auto* helper = EnhancementTabHelper::FromWebContents(contents());
+    ASSERT_TRUE(helper);
+    if (readable) {
+      ASSERT_TRUE(base::test::RunUntil(
+          [&] { return helper->MarkdownReaderURL().is_valid(); }));
+    } else {
+      EXPECT_TRUE(helper->MarkdownReaderURL().is_empty());
+    }
+  }
+}
+
 // 使用真实文件和浏览器导航，不能仅向预览框架直接注入待渲染文本。
 IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
                        MarkdownFirstBrowserOpenRendersWithoutReload) {

@@ -1,0 +1,360 @@
+From 2365683051e617ef46bef0c85a76c13844652b12 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 12:01:28 +0800
+Subject: [PATCH] Simplify shield links and offer Markdown reading on source
+ pages
+
+---
+ .../enhancements/enhancement_browsertest.cc   | 38 ++++++++++++++++
+ .../enhancements/enhancement_tab_helper.cc    | 28 +++++++++---
+ .../enhancements/enhancement_tab_helper.h     |  2 +
+ .../render_view_context_menu.cc               | 40 ++++++++++++++++-
+ .../aegis/enhancements_shared/i18n.js         |  4 ++
+ chrome/browser/resources/aegis/markdown.js    |  3 ++
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 43 +++++--------------
+ .../metrics/histograms/metadata/ui/enums.xml  |  1 +
+ 8 files changed, 119 insertions(+), 40 deletions(-)
+
+diff --git a/chrome/browser/aegis/enhancements/enhancement_browsertest.cc b/chrome/browser/aegis/enhancements/enhancement_browsertest.cc
+index 9488426..70b44c4 100644
+--- a/chrome/browser/aegis/enhancements/enhancement_browsertest.cc
++++ b/chrome/browser/aegis/enhancements/enhancement_browsertest.cc
+@@ -1,5 +1,7 @@
+ // Copyright 2026 GCSA
+ // 浏览器进程验收：真实文档注入、授权撤销与无特权 Markdown 渲染。
++#include <utility>
++
+ #include "base/command_line.h"
+ #include "base/files/file_util.h"
+ #include "base/files/scoped_temp_dir.h"
+@@ -262,6 +264,42 @@ IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
+   helper->RunMenu(menu, denied.GetCallback());
+   EXPECT_TRUE(denied.Get().Find("error"));
+ }
++// 从实际响应识别原文；HTML 的文件名和查询参数都不能单独触发阅读入口。
++IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, MarkdownReaderSourceResponses) {
++  net::EmbeddedTestServer server;
++  server.RegisterRequestHandler(base::BindLambdaForTesting(
++      [](const net::test_server::HttpRequest& request)
++          -> std::unique_ptr<net::test_server::HttpResponse> {
++        auto response = std::make_unique<net::test_server::BasicHttpResponse>();
++        const std::string& path = request.relative_url;
++        if (path.starts_with("/plain/"))
++          response->set_content_type("text/plain");
++        else if (path == "/raw")
++          response->set_content_type("text/markdown");
++        else
++          response->set_content_type("text/html");
++        response->set_content("# Markdown");
++        return response;
++      }));
++  ASSERT_TRUE(server.Start());
++  for (const auto& [path, readable] : {
++           std::pair{"/plain/README.MD?version=1", true},
++           std::pair{"/plain/notes.markdown", true}, std::pair{"/raw", true},
++           std::pair{"/rendered/README.md", false},
++           std::pair{"/plain/notes.txt?name=README.md", false}}) {
++    SCOPED_TRACE(path);
++    ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), server.GetURL(path)));
++    auto* helper = EnhancementTabHelper::FromWebContents(contents());
++    ASSERT_TRUE(helper);
++    if (readable) {
++      ASSERT_TRUE(base::test::RunUntil(
++          [&] { return helper->MarkdownReaderURL().is_valid(); }));
++    } else {
++      EXPECT_TRUE(helper->MarkdownReaderURL().is_empty());
++    }
++  }
++}
++
+ // 使用真实文件和浏览器导航，不能仅向预览框架直接注入待渲染文本。
+ IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
+                        MarkdownFirstBrowserOpenRendersWithoutReload) {
+diff --git a/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc b/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc
+index ebdb2f5..6765846 100644
+--- a/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc
++++ b/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc
+@@ -1,4 +1,5 @@
+ // Copyright 2026 GCSA
++// 管理当前标签的增强会话与文档读取；跨导航的异步操作须核对来源。
+ #include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
+ #include <memory>
+ #include "base/containers/span.h"
+@@ -31,6 +32,17 @@ namespace aegis {
+ namespace {
+ constexpr int kMarkdownMaximumBytes = 16 * 1024 * 1024;
+ 
++// 在线原文需同时满足来源与响应类型约束，避免把以 .md 结尾的 HTML 当作文档。
++bool IsOnlineMarkdown(const GURL& url, std::string_view mime) {
++  if (!url.SchemeIsHTTPOrHTTPS())
++    return false;
++  if (mime == "text/markdown" || mime == "text/x-markdown")
++    return true;
++  return mime == "text/plain" &&
++         (base::EndsWith(url.path(), ".md", base::CompareCase::INSENSITIVE_ASCII) ||
++          base::EndsWith(url.path(), ".markdown", base::CompareCase::INSENSITIVE_ASCII));
++}
++
+ std::map<std::string, EnhancementTabHelper*>& Helpers() {
+   static base::NoDestructor<std::map<std::string, EnhancementTabHelper*>> h;
+   return *h;
+@@ -667,6 +679,16 @@ void EnhancementTabHelper::DidFinishNavigation(
+   if (!host_)
+     Rebuild();
+ }
++GURL EnhancementTabHelper::MarkdownReaderURL() const {
++  auto* contents = web_contents();
++  if (!MainContext() || contents->GetPrimaryMainFrame()->IsErrorDocument() ||
++      contents->GetController().GetPendingEntry() ||
++      !IsOnlineMarkdown(contents->GetLastCommittedURL(), contents->GetContentsMimeType())) {
++    return GURL();
++  }
++  return GURL("chrome://aegis/markdown.html#tab=" + id_ + "&document=" +
++              base::NumberToString(navigation_id_));
++}
+ base::DictValue EnhancementTabHelper::TakeMarkdown() {
+   return std::move(markdown_);
+ }
+@@ -738,11 +760,7 @@ void EnhancementTabHelper::DidFinishLoad(content::RenderFrameHost* frame,
+             weak_.GetWeakPtr(), navigation_id_, url));
+     return;
+   }
+-  if (!url.SchemeIsHTTPOrHTTPS())
+-    return;
+-  const std::string path = base::ToLowerASCII(std::string(url.path()));
+-  if (!path.ends_with(".md") && !path.ends_with(".markdown") &&
+-      web_contents()->GetContentsMimeType() != "text/markdown")
++  if (!IsOnlineMarkdown(url, web_contents()->GetContentsMimeType()))
+     return;
+   // 首次导航时，加载完成可能早于增强会话的执行环境事件。记录文档，
+   // 等主框架与执行环境都可用再读取；后续导航立即取消，避免预览串页。
+diff --git a/chrome/browser/aegis/enhancements/enhancement_tab_helper.h b/chrome/browser/aegis/enhancements/enhancement_tab_helper.h
+index 1ec74a5..ca0aa4d 100644
+--- a/chrome/browser/aegis/enhancements/enhancement_tab_helper.h
++++ b/chrome/browser/aegis/enhancements/enhancement_tab_helper.h
+@@ -32,6 +32,8 @@ class EnhancementTabHelper
+   void ReadPage(bool markdown, Reply reply);
+   void Recover(Reply reply);
+   void Inspect();
++  // 返回绑定当前文档的阅读地址；非在线 Markdown 原文或导航中返回空地址。
++  GURL MarkdownReaderURL() const;
+   base::DictValue TakeMarkdown();
+   static void ReadMarkdownFile(base::FilePath path,
+                                GURL source,
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index b351a84..98cd790 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -44,6 +44,7 @@
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/aegis/agent/aegis_agent_service.h"
+ #include "chrome/browser/aegis/agent/aegis_agent_service_factory.h"
++#include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
+ #include "chrome/browser/app_mode/app_mode_utils.h"
+ #include "chrome/browser/apps/app_service/app_service_proxy.h"
+ #include "chrome/browser/apps/app_service/app_service_proxy_factory.h"
+@@ -472,6 +473,22 @@ std::u16string AegisContextMenuLabel() {
+       LocalizedAegisText("Send to Aegis", "交给 Aegis", "交給 Aegis"));
+ }
+ 
++// 此操作读取当前标签的主文档，仅在原文页的页面菜单中提供。
++GURL MarkdownReaderForContext(WebContents* contents,
++                              RenderFrameHost* frame,
++                              const content::ContextMenuParams& params) {
++  if (frame != contents->GetPrimaryMainFrame() || params.is_editable ||
++      !params.link_url.is_empty() || !params.selection_text.empty() ||
++      params.media_type != ContextMenuDataMediaType::kNone ||
++      params.page_url != contents->GetLastCommittedURL() ||
++      !aegis::IsAegisProfileSupported(
++          Profile::FromBrowserContext(contents->GetBrowserContext()))) {
++    return GURL();
++  }
++  auto* helper = aegis::EnhancementTabHelper::FromWebContents(contents);
++  return helper ? helper->MarkdownReaderURL() : GURL();
++}
++
+ bool LooksLikeDownloadLink(const content::ContextMenuParams& params) {
+   if (!params.suggested_filename.empty()) {
+     return true;
+@@ -727,13 +744,14 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
+        {IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE, 172},
+        {IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION, 173},
+        {IDC_CONTENT_CONTEXT_INDIGO, 174},
++       {IDC_AEGIS_MARKDOWN, 175},
+        // To add new items:
+        //   - Add one more line above this comment block, using the UMA value
+        //     from the line below this comment block.
+        //   - Increment the UMA value in that latter line.
+        //   - Add the new item to the RenderViewContextMenuItem enum in
+        //     tools/metrics/histograms/metadata/ui/enums.xml.
+-       {kUmaMaxValueKey, 175}});
++       {kUmaMaxValueKey, 176}});
+   // LINT.ThenChange(//tools/metrics/histograms/metadata/ui/enums.xml:RenderViewContextMenuItem)
+ 
+   // LINT.IfChange(ContextMenuOptionDesktop)
+@@ -1592,6 +1610,10 @@ void RenderViewContextMenu::InitMenu() {
+     AppendCurrentExtensionItems();
+   }
+ 
++  if (IsCommandIdEnabled(IDC_AEGIS_MARKDOWN)) {
++    menu_model_.AddItem(IDC_AEGIS_MARKDOWN, base::UTF8ToUTF16(LocalizedAegisText(
++        "Read as Markdown", "用 Markdown 阅读", "用 Markdown 閱讀")));
++  }
+   AppendAegisAgentItem();
+ 
+   // Accessibility label items are appended to all menus (with the exception of
+@@ -3717,6 +3739,9 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+       enterprise_isolated_mode::IsolatedModeReplacesIncognito(GetProfile());
+ 
+   switch (id) {
++    case IDC_AEGIS_MARKDOWN:
++      return MarkdownReaderForContext(source_web_contents_, GetRenderFrameHost(),
++                                      params_).is_valid();
+     case IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT:
+       return aegis::IsAegisProfileSupported(GetProfile()) && GetBrowser() &&
+              source_web_contents_->GetLastCommittedURL()
+@@ -4041,7 +4066,7 @@ ui::ImageModel RenderViewContextMenu::GetIconForCommandId(
+ }
+ 
+ bool RenderViewContextMenu::IsCommandIdVisible(int id) const {
+-  if (id == IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT) {
++  if (id == IDC_AEGIS_MARKDOWN || id == IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT) {
+     return true;
+   }
+   if (ContextMenuMatcher::IsExtensionsCustomCommandId(id)) {
+@@ -4096,6 +4121,17 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+   }
+ 
+   switch (id) {
++    case IDC_AEGIS_MARKDOWN: {
++      const GURL reader = MarkdownReaderForContext(source_web_contents_,
++                                                   GetRenderFrameHost(), params_);
++      if (reader.is_valid()) {
++        source_web_contents_->OpenURL(
++            OpenURLParams(reader, content::Referrer(),
++                          WindowOpenDisposition::kNewForegroundTab,
++                          ui::PAGE_TRANSITION_LINK, false), {});
++      }
++      break;
++    }
+     case IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT:
+       ExecuteAegisAgentContext();
+       break;
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index f40f3c8..9235a76 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -1251,6 +1251,10 @@
+     "Preview preference saved. It applies the next time you visit a Markdown source.",
+     "網站預覽設置已保存，下次訪問 Markdown 原文時應用。"
+   ],
++  "原文页已关闭或已跳转，请重新选择文档。": [
++    "The source page was closed or changed. Select the document again.",
++    "原文頁已關閉或已跳轉，請重新選擇文件。"
++  ],
+   "请先打开在线 Markdown 原文页。": [
+     "Open an online Markdown source page first.",
+     "請先打開在線 Markdown 原文頁。"
+diff --git a/chrome/browser/resources/aegis/markdown.js b/chrome/browser/resources/aegis/markdown.js
+index 92d05fd..11d482b 100644
+--- a/chrome/browser/resources/aegis/markdown.js
++++ b/chrome/browser/resources/aegis/markdown.js
+@@ -290,6 +290,9 @@ try {
+       load({text: record.text, title: record.title, baseURL: /^https?:/.test(record.url || "") ? record.url : "", resources: {}}, !/^https?:/.test(record.url || ""));
+     }
+     const t = state.tabs.find(tab => tab.id === params.get("tab"));
++    // 从右键菜单打开时只读取点击时的文档，兼容旧入口仅传标签编号。
++    if (params.has("document") && t?.document !== params.get("document"))
++      throw Error(uiText("原文页已关闭或已跳转，请重新选择文档。"));
+     if (t) { $("tabs").value = t.id; $("read-page").click(); }
+   }
+ } catch (e) {
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 5334ce1..5914b68 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -70,6 +70,7 @@
+ #include "ui/views/controls/highlight_path_generator.h"
+ #include "ui/views/controls/image_view.h"
+ #include "ui/views/controls/label.h"
++#include "ui/views/controls/link.h"
+ #include "ui/views/controls/scroll_view.h"
+ #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
+ #include "ui/views/controls/throbber.h"
+@@ -1249,6 +1250,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+ #endif
+     AppendProtection();
+     AppendTools(panel_, store);
++    if (kUnifiedShield)
++      AppendSiteRulesLink(panel_);
+     AppendNotice();
+     if (refocus_tools && tools_toggle_.view())
+       tools_toggle_.view()->RequestFocus();
+@@ -1368,40 +1371,15 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+   }
+ 
+-  // 同组次要操作等宽并列，不再堆叠整行描边按钮。
+-  views::View* ActionRow(views::View* parent) {
++  // 底部链接打开所有网站的增强规则，保留当前标签供设置页定位来源。
++  void AppendSiteRulesLink(views::View* parent) {
+     auto* row = parent->AddChildView(std::make_unique<views::View>());
+     row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
+-    return row;
+-  }
+-
+-  views::MdTextButton* RowAction(views::View* row,
+-                                 std::u16string text,
+-                                 base::RepeatingClosure callback) {
+-    auto* button = row->AddChildView(
+-        std::make_unique<views::MdTextButton>(std::move(callback), text));
+-    button->SetStyle(ui::ButtonStyle::kText);
+-    button->SetCornerRadius(8);
+-    button->SetCustomPadding(gfx::Insets::VH(6, 4));
+-    button->SetTooltipText(text);
+-    button->SetPreferredSize(gfx::Size(90, 32));
+-    static_cast<views::BoxLayout*>(row->GetLayoutManager())
+-        ->SetFlexForView(button, 1);
+-    return button;
+-  }
+-
+-  void AppendToolActions(views::View* parent) {
+-    auto* row = ActionRow(parent);
+-    RowAction(row, Copy(u"新建脚本", u"New script", u"新增腳本"),
+-              base::BindRepeating(&AegisPageBubble::OpenManager,
+-                                  weak_.GetWeakPtr(), std::string("new")));
+-    RowAction(
+-        row, u"Markdown",
+-        base::BindRepeating(&AegisPageBubble::OpenReading, weak_.GetWeakPtr()));
+-    RowAction(row, Copy(u"本站设置", u"Site settings", u"本站設定"),
+-              base::BindRepeating(&AegisPageBubble::OpenManager,
+-                                  weak_.GetWeakPtr(), std::string()));
++        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 12)));
++    auto* link = row->AddChildView(std::make_unique<views::Link>(
++        Copy(u"网站规则", u"Site rules", u"網站規則")));
++    link->SetCallback(base::BindRepeating(&AegisPageBubble::OpenManager,
++                                          weak_.GetWeakPtr(), std::string()));
+   }
+ 
+   // 标题是静态文本；总开关同时控制本站规则的启用和四项设置的可见性。
+@@ -1534,7 +1512,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+       const auto error = aegis::EnhancementField(snapshot_, "error");
+       if (!error.empty())
+         AddLabel(parent, base::UTF8ToUTF16(error));
+-      AppendToolActions(parent);
+       return;
+     }
+     Button(parent, Copy(u"新建或用 AI 编写脚本", u"Create a script or write with AI", u"新增或用 AI 編寫腳本"),
+diff --git a/tools/metrics/histograms/metadata/ui/enums.xml b/tools/metrics/histograms/metadata/ui/enums.xml
+index 2995971..8f8c85a 100644
+--- a/tools/metrics/histograms/metadata/ui/enums.xml
++++ b/tools/metrics/histograms/metadata/ui/enums.xml
+@@ -454,6 +454,7 @@ chromium-metrics-reviews@google.com.
+   <int value="172" label="IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE"/>
+   <int value="173" label="IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION"/>
+   <int value="174" label="IDC_CONTENT_CONTEXT_INDIGO"/>
++  <int value="175" label="IDC_AEGIS_MARKDOWN"/>
+ </enum>
+ 
+ <!-- LINT.ThenChange(//chrome/browser/renderer_context_menu/render_view_context_menu.cc:RenderViewContextMenuItem) -->

@@ -1251,6 +1251,10 @@
     "Preview preference saved. It applies the next time you visit a Markdown source.",
     "網站預覽設置已保存，下次訪問 Markdown 原文時應用。"
   ],
+  "原文页已关闭或已跳转，请重新选择文档。": [
+    "The source page was closed or changed. Select the document again.",
+    "原文頁已關閉或已跳轉，請重新選擇文件。"
+  ],
   "请先打开在线 Markdown 原文页。": [
     "Open an online Markdown source page first.",
     "請先打開在線 Markdown 原文頁。"

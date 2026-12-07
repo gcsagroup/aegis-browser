@@ -70,6 +70,7 @@
 #include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/controls/image_view.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/controls/link.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
 #include "ui/views/controls/throbber.h"
@@ -1249,6 +1250,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
 #endif
     AppendProtection();
     AppendTools(panel_, store);
+    if (kUnifiedShield)
+      AppendSiteRulesLink(panel_);
     AppendNotice();
     if (refocus_tools && tools_toggle_.view())
       tools_toggle_.view()->RequestFocus();
@@ -1368,40 +1371,15 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     }
   }
 
-  // 同组次要操作等宽并列，不再堆叠整行描边按钮。
-  views::View* ActionRow(views::View* parent) {
+  // 底部链接打开所有网站的增强规则，保留当前标签供设置页定位来源。
+  void AppendSiteRulesLink(views::View* parent) {
     auto* row = parent->AddChildView(std::make_unique<views::View>());
     row->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
-    return row;
-  }
-
-  views::MdTextButton* RowAction(views::View* row,
-                                 std::u16string text,
-                                 base::RepeatingClosure callback) {
-    auto* button = row->AddChildView(
-        std::make_unique<views::MdTextButton>(std::move(callback), text));
-    button->SetStyle(ui::ButtonStyle::kText);
-    button->SetCornerRadius(8);
-    button->SetCustomPadding(gfx::Insets::VH(6, 4));
-    button->SetTooltipText(text);
-    button->SetPreferredSize(gfx::Size(90, 32));
-    static_cast<views::BoxLayout*>(row->GetLayoutManager())
-        ->SetFlexForView(button, 1);
-    return button;
-  }
-
-  void AppendToolActions(views::View* parent) {
-    auto* row = ActionRow(parent);
-    RowAction(row, Copy(u"新建脚本", u"New script", u"新增腳本"),
-              base::BindRepeating(&AegisPageBubble::OpenManager,
-                                  weak_.GetWeakPtr(), std::string("new")));
-    RowAction(
-        row, u"Markdown",
-        base::BindRepeating(&AegisPageBubble::OpenReading, weak_.GetWeakPtr()));
-    RowAction(row, Copy(u"本站设置", u"Site settings", u"本站設定"),
-              base::BindRepeating(&AegisPageBubble::OpenManager,
-                                  weak_.GetWeakPtr(), std::string()));
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 12)));
+    auto* link = row->AddChildView(std::make_unique<views::Link>(
+        Copy(u"网站规则", u"Site rules", u"網站規則")));
+    link->SetCallback(base::BindRepeating(&AegisPageBubble::OpenManager,
+                                          weak_.GetWeakPtr(), std::string()));
   }
 
   // 标题是静态文本；总开关同时控制本站规则的启用和四项设置的可见性。
@@ -1534,7 +1512,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       const auto error = aegis::EnhancementField(snapshot_, "error");
       if (!error.empty())
         AddLabel(parent, base::UTF8ToUTF16(error));
-      AppendToolActions(parent);
       return;
     }
     Button(parent, Copy(u"新建或用 AI 编写脚本", u"Create a script or write with AI", u"新增或用 AI 編寫腳本"),
