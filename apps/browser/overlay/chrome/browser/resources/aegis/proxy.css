@@ -1,0 +1,46 @@
+/* 连接状态属于代理页；页头、卡片、下拉框和登录操作使用共享设置组件。 */
+[hidden], #plan:empty, #planStatus:empty, #proxyState:empty { display: none; }
+.proxy-card > section { padding: 0; margin: 0; border: 0; background: transparent; }
+/* 仅在相邻的可见分组间留白，隐藏的访客区不占首行空间。 */
+.proxy-card > section:not([hidden]) + section:not([hidden]) { margin-top: 16px; }
+#directTitle, .account-row h2 { margin: 0; font-size: 16px; font-weight: 600; }
+#directHint { margin: 4px 0 16px; color: var(--settings-muted); }
+.account-row, .connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.controls select { width: 100%; }
+#planStatus {
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: var(--settings-soft);
+  color: var(--settings-muted);
+  font-size: 13px;
+}
+#planStatus[data-active="true"] {
+  background: light-dark(#e6f6ef, #1b443b);
+  color: light-dark(#087154,#7ae0bb);
+}
+#plan { margin-top: 8px; color: var(--settings-muted); }
+.controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
+label { display: grid; gap: 8px; min-width: 0; font-weight: 600; }
+.connection { margin-top: 18px; justify-content: space-between; }
+#proxyHint, #proxyState { color: var(--settings-muted); font-size: 13px; }
+#proxyState[data-state="ready"] {
+  color: light-dark(#087154,#7ae0bb);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#proxyState::before {
+  content: "";
+  display: inline-block;
+  margin-inline-end: 9px;
+  vertical-align: 1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#proxyState[data-state="connecting"] { color: var(--settings-accent); }
+#proxyState[data-state="error"] { color: light-dark(#b33130,#ffb1aa); }
+@media (max-width: 470px) {
+  .controls { grid-template-columns: minmax(0, 1fr); }
+}

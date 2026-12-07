@@ -1,3 +1,4 @@
+import {settingsToolHtml} from './settings-tools-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -70,7 +71,7 @@ test('阅读器拒绝非受信来源命令，并按需展开查找和目录', ()
   dom.window.close();
 });
 async function manager(locale = 'zh-CN', enabled = false) {
-  const dom = new JSDOM(read('enhancements.html'), {url: 'https://settings.invalid/#tab=second&script=script-1', runScripts: 'outside-only'});
+  const dom = new JSDOM(settingsToolHtml('enhancement-root'), {url: 'https://settings.invalid/#tab=second&script=script-1', runScripts: 'outside-only'});
   const w = dom.window;
   w.TextEncoder = TextEncoder;
   w.confirm = () => true;
@@ -84,10 +85,11 @@ async function manager(locale = 'zh-CN', enabled = false) {
   const state = {sites: [], scripts: [script], tabs: [{id: 'first', url: 'https://first.test/', document: 'old'}, {id: 'second', url: 'https://second.test/', document: 'new', statuses: {'script-1': {status: 'completed', trial: true}}, menus: [{id: 'menu-1', script: 'script-1', label: '<img src=x>切换'}]}]};
   const requests = [];
   w.sendWithPromise = async (_, request) => { requests.push(request); return state; };
-  const code = read('enhancements.js').replace(/^import .*;\n/gm, '').replace('export async function initializeEnhancements', 'globalThis.initializeEnhancements = async function').split('if (document.getElementById("enhancement-root"))')[0];
+  const code = read('enhancements.js').replace(/^import .*;\r?\n/gm, '').replace('export async function initializeEnhancements', 'globalThis.initializeEnhancements = async function');
   w.eval(code);
-  await w.initializeEnhancements(w.document);
-  return {dom, requests, state};
+  const lifecycle = new w.AbortController();
+  await w.initializeEnhancements(w.document.getElementById('enhancement-root'), lifecycle.signal);
+  return {dom, requests, state, lifecycle};
 }
 
 for (const change of ['unchanged', 'selection', 'navigation', 'same-url-document', 'closed', 'save-error']) {
@@ -178,4 +180,42 @@ test('脚本管理界面跟随应用语言，保留脚本名称与源码', async
   assert.doesNotMatch(doc.getElementById('scripts').textContent, /已启用|停用/);
   assert.match(doc.getElementById('source').value, /我的网页增强/);
   dom.window.close();
+});
+
+// 搜索无匹配结果仍可继续筛选。删空后再次渲染，过期的查询和状态不能影响新导入的脚本。
+test('脚本管理器按脚本列表切换筛选区并清除过期筛选', async () => {
+  const {dom, state} = await manager();
+  try {
+    const el = id => dom.window.document.getElementById(id);
+    assert.equal(el('script-filters').hidden, false);
+    el('script-search').value = 'missing';
+    el('script-search').dispatchEvent(new dom.window.Event('input'));
+    assert.match(el('scripts').textContent, /没有匹配/);
+    assert.equal(el('script-filters').hidden, false);
+    state.scripts.length = 0;
+    el('script-filter').value = 'disabled';
+    el('script-filter').dispatchEvent(new dom.window.Event('change'));
+    assert.equal(el('script-filters').hidden, true);
+    assert.equal(el('script-filter').value, 'all');
+    assert.equal(el('script-search').value, '');
+  } finally {
+    dom.window.close();
+  }
+});
+
+// 从编辑器通过设置侧栏离开时保护当前草稿，卸载后原分区不再拦截导航。
+test('设置侧栏离开脚本草稿时尊重取消选择，卸载后移除路由监听', async () => {
+  const {dom, lifecycle} = await manager();
+  try {
+    const w = dom.window;
+    const source = w.document.getElementById('source');
+    source.value += '\n// 草稿修改';
+    w.confirm = () => false;
+    const leave = () => w.dispatchEvent(new w.Event('aegis-settings-before-route', {cancelable: true}));
+    assert.equal(leave(), false);
+    lifecycle.abort();
+    assert.equal(leave(), true);
+  } finally {
+    dom.window.close();
+  }
 });

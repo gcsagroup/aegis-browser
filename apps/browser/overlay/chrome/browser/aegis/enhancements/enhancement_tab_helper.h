@@ -32,6 +32,8 @@ class EnhancementTabHelper
   void ReadPage(bool markdown, Reply reply);
   void Recover(Reply reply);
   void Inspect();
+  // 返回绑定当前文档的阅读地址；非在线 Markdown 原文或导航中返回空地址。
+  GURL MarkdownReaderURL() const;
   base::DictValue TakeMarkdown();
   static void ReadMarkdownFile(base::FilePath path,
                                GURL source,

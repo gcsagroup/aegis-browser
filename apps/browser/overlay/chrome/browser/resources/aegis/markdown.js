@@ -290,6 +290,9 @@ try {
       load({text: record.text, title: record.title, baseURL: /^https?:/.test(record.url || "") ? record.url : "", resources: {}}, !/^https?:/.test(record.url || ""));
     }
     const t = state.tabs.find(tab => tab.id === params.get("tab"));
+    // 从右键菜单打开时只读取点击时的文档，兼容旧入口仅传标签编号。
+    if (params.has("document") && t?.document !== params.get("document"))
+      throw Error(uiText("原文页已关闭或已跳转，请重新选择文档。"));
     if (t) { $("tabs").value = t.id; $("read-page").click(); }
   }
 } catch (e) {

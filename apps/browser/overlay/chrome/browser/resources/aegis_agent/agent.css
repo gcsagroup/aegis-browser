@@ -181,8 +181,9 @@ label {
   font-weight: 650;
 }
 
+select.aegis-select { width: 100%; }
+
 textarea,
-select,
 input:not([type='checkbox'], [type='radio']) {
   background: var(--surface-strong);
   border: 1px solid var(--line);
@@ -224,7 +225,6 @@ button:hover:not(:disabled) {
 
 button:focus-visible,
 textarea:focus-visible,
-select:focus-visible,
 input:focus-visible,
 summary:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--primary) 40%, transparent);
@@ -430,7 +430,6 @@ summary {
 }
 
 .task-details {
-  border-top: 1px solid var(--line);
   padding-top: 9px;
 }
 
@@ -733,7 +732,6 @@ input[type='radio'] {
 }
 
 .saved-research {
-  border-top: 1px solid var(--border-color, #ddd);
   margin-top: 12px;
   padding-top: 12px;
   overflow-wrap: anywhere;
@@ -764,14 +762,12 @@ input[type='radio'] {
 
   button,
   .monitor-actions button,
-  input:not([type='checkbox']),
-  select {
+  input:not([type='checkbox']) {
     min-height: 48px;
   }
 
   button,
   input,
-  select,
   textarea {
     font-size: 16px;
   }
@@ -954,7 +950,7 @@ body.settings-only {
 }
 
 body.settings-only main {
-  gap: 24px;
+  gap: 16px;
   max-width: none;
   padding: 0;
   margin: 0;
@@ -973,8 +969,11 @@ body.settings-only[data-settings-section='experiments'] main > #reading-research
 
 body.settings-only .card {
   margin: 0;
-  padding: 20px;
-  border-radius: 12px;
+  padding: var(--settings-pad);
+  color: var(--settings-text);
+  background: var(--settings-paper);
+  border: 1px solid var(--settings-border);
+  border-radius: var(--settings-radius);
   box-shadow: none;
 }
 
@@ -989,7 +988,6 @@ body.settings-only .language-pack-filters label {
 }
 
 body.settings-only .language-pack-filters select {
-  display: block;
   margin-top: 8px;
 }
 
@@ -1121,8 +1119,7 @@ body.mobile-agent-shell summary {
 }
 
 body.mobile-agent-shell button,
-body.mobile-agent-shell input:not([type='checkbox']),
-body.mobile-agent-shell select {
+body.mobile-agent-shell input:not([type='checkbox']) {
   min-height: 48px;
   font-size: 16px;
 }

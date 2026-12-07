@@ -12,7 +12,10 @@ const languageNames = new Map([['en', 'English'], ['zh', '简体中文'], ['ja',
 const name = (code: string) => languageNames.get(code) || code;
 const mb = (bytes: number) => (bytes / 1000000).toFixed(1) + ' MB';
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
-  const node = document.createElement(tag); node.textContent = text; return node;
+  const node = document.createElement(tag);
+  if (tag === 'select') node.className = 'aegis-select';
+  node.textContent = text;
+  return node;
 };
 export class LanguagePacks {
   private packs: LanguagePack[] = [];

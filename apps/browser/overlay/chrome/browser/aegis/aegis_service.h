@@ -197,9 +197,8 @@ class AegisService : public KeyedService,
   bool SetHostContentLanguage(const GURL& url,
                               std::optional<std::string> language);
   bool IsSitePaused(const std::string& host) const;
-  void SetSitePaused(const std::string& host,
-                     bool paused,
-                     base::TimeDelta duration = base::Minutes(10));
+  // 保存当前资料的站点级防护选择，直到手动开启；钓鱼告警继续遵循独立设置。
+  void SetSiteProtectionEnabled(const std::string& host, bool enabled);
   bool ShouldShowAwarenessIntro() const;
   void MarkAwarenessIntroShown();
 

@@ -6,7 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>$i18n{title}</title>
     <link rel="stylesheet" href="agent.css">
-  </head>
+    <link rel="stylesheet" href="settings_shared.css">
+</head>
   <body class="initializing">
     <section id="startup-state" role="status"><p id="startup-status"></p><button id="startup-retry" type="button" hidden></button></section>
     <main>
@@ -30,7 +31,7 @@
       </nav>
       <div class="workspace-tools">
         <a id="aegis-settings-link" href="chrome://settings/aegisAi" target="_blank" rel="noopener" hidden></a>
-        <a id="enhancement-link" hidden href="chrome://aegis/enhancements.html" target="_blank" rel="noopener">网站增强与脚本</a>
+        <a id="enhancement-link" hidden href="chrome://settings/aegisEnhancements" target="_blank" rel="noopener">网站增强与脚本</a>
         <a id="markdown-link" hidden href="chrome://aegis/markdown.html" target="_blank" rel="noopener">Markdown 阅读</a>
         <button id="automation-view-button" type="button" aria-selected="false"></button>
       </div>
@@ -98,7 +99,7 @@
           <textarea id="automation-goal" rows="4" maxlength="3000"></textarea>
           <div class="schedule-row">
             <label id="schedule-label" for="automation-schedule"></label>
-            <select id="automation-schedule"></select>
+            <select class="aegis-select" id="automation-schedule"></select>
           </div>
           <p id="schedule-help" class="help"></p>
           <p id="automation-target" class="help"></p>
@@ -147,7 +148,7 @@
           <p id="model-hint" class="help"></p>
           <div class="field-grid">
             <label for="model-provider" id="provider-label"></label>
-            <select id="model-provider">
+            <select class="aegis-select" id="model-provider">
               <option value="openai">$i18n{openaiCompatible}</option>
               <option value="anthropic">Anthropic</option>
               <option value="gemini">Gemini</option>
@@ -157,7 +158,7 @@
             <label for="model-name" id="model-name-label"></label>
             <input id="model-name" type="text" maxlength="256" spellcheck="false">
             <label for="model-options" id="model-options-label" hidden></label>
-            <select id="model-options" hidden></select>
+            <select class="aegis-select" id="model-options" hidden></select>
             <label for="model-api-key" id="api-key-label"></label>
             <input id="model-api-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false">
           </div>
@@ -172,7 +173,7 @@
           <h3 id="model-pool-title"></h3>
           <p id="model-pool-help" class="help"></p>
           <div class="field-grid">            <label for="model-routing-mode" id="model-routing-mode-label"></label>
-            <select id="model-routing-mode">
+            <select class="aegis-select" id="model-routing-mode">
               <option value="0">$i18n{modelRoutingFixed}</option>
               <option value="1">$i18n{modelRoutingBalanced}</option>
               <option value="2">$i18n{modelRoutingQuality}</option>
@@ -187,7 +188,7 @@
             <p id="model-pool-save-help" class="help"></p>
             <div class="field-grid" id="model-pool-editor">
               <label for="pool-provider" id="pool-provider-label"></label>
-              <select id="pool-provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select>
+              <select class="aegis-select" id="pool-provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select>
               <label for="pool-base-url" id="pool-base-label"></label><input id="pool-base-url" type="url" maxlength="2048">
               <label for="pool-name" id="pool-name-label"></label><input id="pool-name" maxlength="256">
 
@@ -202,19 +203,19 @@
             <label for="model-profile-default">$i18n{defaultProfile}</label>
             <div class="profile-fields">
               <input id="model-profile-default" type="hidden">
-              <select id="model-profile-default-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
+              <select class="aegis-select" id="model-profile-default-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
               <input id="model-profile-default-tokens" type="number" min="0" max="1048576" step="1">
             </div>
             <label for="model-profile-basic">$i18n{basicProfile}</label>
             <div class="profile-fields">
               <input id="model-profile-basic" type="hidden">
-              <select id="model-profile-basic-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
+              <select class="aegis-select" id="model-profile-basic-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
               <input id="model-profile-basic-tokens" type="number" min="0" max="1048576" step="1">
             </div>
             <label for="model-profile-strong">$i18n{strongProfile}</label>
             <div class="profile-fields">
               <input id="model-profile-strong" type="hidden">
-              <select id="model-profile-strong-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
+              <select class="aegis-select" id="model-profile-strong-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
               <input id="model-profile-strong-tokens" type="number" min="0" max="1048576" step="1">
             </div>
             <label for="model-input-price">$i18n{inputTokenPrice}</label>

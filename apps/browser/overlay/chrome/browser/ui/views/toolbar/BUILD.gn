@@ -9,6 +9,7 @@ import("//ui/webui/webui_features.gni")
 
 source_set("toolbar") {
   public = [
+    "aegis_shield_icon.h",
     "aegis_toolbar_button.h",
     "ai_overlay_toolbar_button.h",
     "app_menu.h",
@@ -168,6 +169,7 @@ source_set("toolbar_button") {
 
 source_set("impl") {
   sources = [
+    "aegis_shield_icon.cc",
     "aegis_toolbar_button.cc",
     "ai_overlay_toolbar_button.cc",
     "app_menu.cc",
@@ -359,6 +361,7 @@ source_set("impl") {
     "//components/safe_browsing/core/common",
     "//components/send_tab_to_self",
     "//components/permissions",
+    "//components/security_interstitials/content:security_interstitial_page",
     "//components/sessions",
     "//components/signin/public/base:signin_buildflags",
     "//components/signin/public/base:signin_switches",
@@ -392,6 +395,18 @@ source_set("impl") {
   ]
   if (is_mac) {
     deps += [ "//chrome/browser/aegis/access:access_build_channel" ]
+  }
+
+  # 与代理页共享普通窗口的代理模式及授权列表。
+  if (is_win && current_cpu == "x64") {
+    sources += [
+      "aegis_proxy_menu.cc",
+      "aegis_proxy_menu.h",
+    ]
+    deps += [
+      "//chrome/browser/ui/webui/aegis:link_subscription",
+      "//chrome/common/aegis",
+    ]
   }
 
   if (use_aura) {

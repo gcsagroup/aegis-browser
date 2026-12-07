@@ -30,15 +30,6 @@ main {
   padding:0 24px;
 }
 
-.back {
-  color:var(--muted);
-  text-decoration:none;
-}
-
-.back:hover {
-  text-decoration:underline;
-}
-
 header {
   margin:28px 0;
 }
@@ -211,7 +202,6 @@ polyline {
 
 button,
 input:not([type=range], [type=checkbox]),
-select,
 textarea {
   font:inherit;
   border:1px solid var(--line);
@@ -254,7 +244,6 @@ button.remove {
 }
 
 input:focus-visible,
-select:focus-visible,
 button:focus-visible,
 textarea:focus-visible,
 #practice:focus-visible {
@@ -309,8 +298,7 @@ footer {
     width:100%;
   }
   button,
-input:not([type=range], [type=checkbox]),
-select {
+input:not([type=range], [type=checkbox]) {
     padding:8px;
   }
   .section-head {

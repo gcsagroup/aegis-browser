@@ -1,5 +1,4 @@
-// 在浏览器 UI
-// 线程读写当前账号的专用书签目录及两项字号；恢复前核对完整本地快照。
+// 在浏览器 UI 线程读写普通个人资料的同步数据；恢复前核对完整本地快照。
 #ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_PROFILE_DATA_H_
 #define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_PROFILE_DATA_H_
 #include <string_view>
