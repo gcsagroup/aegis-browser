@@ -32,8 +32,8 @@ export async function submitSignout(call, account, removeExtensions) {
   });
 }
 
-/** dedicated 表示头像菜单的独立原生弹窗。设置页关闭弹窗后将焦点交回退出按钮。 */
-export function setupSignout({ call, zh, dedicated, signedOut }) {
+/** 在原生弹窗内核对会话、显示可选清理项，关闭后由宿主恢复焦点。 */
+export function openSignoutDialog({ call, zh }) {
   const byId = (id) => document.getElementById(id);
   const dialog = byId("signout"), confirm = byId("confirmLogout"), cancel = byId("cancelLogout");
   const remove = byId("removeExtensions"), options = byId("signout-options");
@@ -54,14 +54,13 @@ export function setupSignout({ call, zh, dedicated, signedOut }) {
     if (submitting) return;
     ++attempt;
     dialog.close();
-    if (dedicated && !(await call("closeSignout"))) location.replace(location.pathname);
-    else if (!finished) byId("logout").focus();
+    if (!(await call("closeSignout"))) location.replace(location.pathname);
   }
   cancel.onclick = close;
   dialog.oncancel = (event) => { event.preventDefault(); close(); };
 
   // 每次打开均重置勾选。读取候选失败时，仍允许用户单纯退出账号。
-  async function open(expected) {
+  async function open() {
     const ticket = ++attempt;
     account = undefined;
     finished = false;
@@ -73,12 +72,12 @@ export function setupSignout({ call, zh, dedicated, signedOut }) {
     confirm.textContent = confirmLabel;
     cancel.textContent = t("取消", "Cancel");
     message.textContent = t("正在确认账号…", "Checking account…");
-    if (!dialog.open) dedicated ? dialog.show() : dialog.showModal();
+    if (!dialog.open) dialog.show();
     try {
       const current = await navigator.locks.request("aegis-session", async () =>
         bindAccount(await withSession(call, "session")));
       if (ticket !== attempt) return;
-      if (expected && expected.epoch !== current.epoch) throw new Error("account");
+      if (current.expectedEpoch && current.expectedEpoch !== current.epoch) throw new Error("account");
       account = current;
       // 读取和同步使用相同的加密基线键。密钥和本机安装清单均不进入页面持久化。
       const binding = JSON.stringify(["aegis-link-v1", current.origin, current.id, "extensions"]);
@@ -121,7 +120,6 @@ export function setupSignout({ call, zh, dedicated, signedOut }) {
     try {
       const cleaned = await submitSignout(call, account, !options.hidden && remove.checked);
       finished = true;
-      if (!dedicated) signedOut();
       if (!cleaned) {
         message.textContent = t("已退出账号。部分扩展未能移除，请在扩展管理页查看。",
           "Signed out. Some extensions could not be removed. Check the extensions page.");
@@ -144,5 +142,5 @@ export function setupSignout({ call, zh, dedicated, signedOut }) {
       confirm.disabled = !account || finished;
     }
   };
-  return open;
+  return open();
 }

@@ -596,3 +596,5 @@
 0596-unify-aegis-settings-components.patch
 0597-host-script-and-proxy-pages-in-settings.patch
 0598-open-account-overview-and-confirm-signout.patch
+0599-group-shield-controls-by-scope.patch
+0600-refine-shield-and-silent-account-settings.patch

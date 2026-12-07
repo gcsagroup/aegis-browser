@@ -1,0 +1,1818 @@
+From 708cbd805ab9535f27fbaed0f0b84894bed4d995 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 18:00:29 +0800
+Subject: [PATCH] Refine shield controls, silent sync and shared sign-out
+
+---
+ chrome/browser/resources/aegis/account.css    | 134 ++-------
+ chrome/browser/resources/aegis/account.html   |  55 ++--
+ chrome/browser/resources/aegis/account.js     | 212 ++++-----------
+ .../resources/aegis/account_catalog.js        |  15 +-
+ .../browser/resources/aegis/account_local.js  |   7 +-
+ .../resources/aegis/account_signout.js        |  16 +-
+ .../browser/resources/aegis/account_sync.js   |  18 +-
+ chrome/browser/resources/aegis/aegis.css      |   3 +-
+ .../aegis/enhancements_shared/viewer.css      |   1 -
+ chrome/browser/resources/aegis/markdown.css   |   2 +-
+ chrome/browser/resources/aegis/proxy.css      |   4 +-
+ .../browser/resources/aegis_agent/agent.css   |   2 -
+ .../settings/settings_menu/settings_menu.css  |  33 ++-
+ .../settings/settings_menu/settings_menu.html |   2 +-
+ chrome/browser/ui/views/profiles/BUILD.gn     |   2 -
+ .../ui/views/profiles/profile_menu_view.cc    |  25 +-
+ .../ui/views/toolbar/aegis_proxy_menu.cc      | 254 +++++++++++-------
+ .../ui/views/toolbar/aegis_toolbar_button.cc  |  37 +--
+ chrome/browser/ui/webui/aegis/BUILD.gn        |  11 +-
+ .../ui/webui/aegis/link_account_handler.cc    |  21 +-
+ .../ui/webui/aegis/link_signout_dialog.cc     |  39 ++-
+ .../ui/webui/aegis/link_signout_dialog.h      |  15 +-
+ 22 files changed, 384 insertions(+), 524 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index c974a2f04a93e2dfb3e6a7477d0bd77b00d20b3c..fabf172bd8cd894b7221594f311c0d5c63386752 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -309,13 +309,12 @@ main:has(#sync:not([hidden])) {
+   border-radius: 20px;
+   box-shadow: 0 12px 36px -16px #16385636;
+ 
+-  header {
++  header:not(.settings-page-heading) {
+     display: grid;
+     grid-template-columns: 44px minmax(0, 1fr) auto;
+     gap: 12px;
+     align-items: center;
+     padding: 18px var(--inset);
+-    border-bottom: 1px solid var(--line);
+   }
+   .brand {
+     width: 44px;
+@@ -332,9 +331,6 @@ main:has(#sync:not([hidden])) {
+   button {
+     padding: 8px 16px;
+   }
+-  #run {
+-    padding-inline: 20px;
+-  }
+   /* 校验会话和同步时仍阻止重复操作，但不让整张卡片瞬间变灰。 */
+   button:disabled {
+     opacity: 1;
+@@ -347,7 +343,7 @@ main:has(#sync:not([hidden])) {
+     margin: 0 var(--inset) 16px;
+   }
+   @media (max-width: 380px) {
+-    header {
++    header:not(.settings-page-heading) {
+       grid-template-columns: 44px minmax(0, 1fr);
+     }
+     #logout {
+@@ -373,51 +369,6 @@ main:has(#sync:not([hidden])) {
+ #syncHint {
+   margin: 4px 0 14px;
+ }
+-/* 未经确认的本机资料单独展示，不把开关的启用混同于导入授权。 */
+-#localNotice {
+-  display: flex;
+-  align-items: center;
+-  justify-content: space-between;
+-  flex-wrap: wrap;
+-  padding: 8px 12px;
+-  margin-bottom: 10px;
+-  border-radius: 12px;
+-  background: var(--tint);
+-}
+-#review {
+-  background: transparent;
+-  color: var(--action);
+-  padding: 6px 2px;
+-}
+-#localData {
+-  width: min(90vw, 420px);
+-  padding: 24px;
+-  font-size: 14px;
+-  --action: light-dark(#145ccc, #91bfff);
+-  --on-action: light-dark(white, #0f315e);
+-}
+-#destination {
+-  color: var(--action);
+-  overflow-wrap: anywhere;
+-  margin: 6px 0 14px;
+-}
+-#imports label {
+-  display: flex;
+-  gap: 12px;
+-  align-items: center;
+-  min-height: 44px;
+-  cursor: pointer;
+-}
+-#imports input {
+-  accent-color: var(--action);
+-}
+-#localData .actions {
+-  justify-content: flex-end;
+-  margin-top: 16px;
+-}
+-#saveLocal:disabled {
+-  cursor: default;
+-}
+ #types label {
+   display: grid;
+   grid-template-columns: 20px minmax(0, 1fr) auto;
+@@ -490,71 +441,8 @@ main:has(#sync:not([hidden])) {
+     color: HighlightText;
+   }
+ }
+-#sync .actions {
+-  margin-top: 8px;
+-  padding-top: 16px;
+-  border-top: 1px solid var(--line);
+-  justify-content: flex-end;
+-}
+-/* 状态文字和时间占用同一块空间。长错误提示可换行，窄窗口允许操作按钮另起一行。 */
+-#syncFeedback {
+-  flex: 1 0 min(100%, 142px);
+-  display: flex;
+-  align-items: center;
+-  gap: 10px;
+-  min-height: 40px;
+-  color: light-dark(#48616d, #b6cbd3);
+-  font-weight: 550;
+-  overflow-wrap: anywhere;
+-  svg {
+-    flex: none;
+-    width: 32px;
+-    height: 32px;
+-    padding: 7px;
+-    border-radius: 50%;
+-    background: color-mix(in srgb, currentColor 11%, transparent);
+-    fill: none;
+-    stroke: currentColor;
+-    stroke-linecap: round;
+-    stroke-linejoin: round;
+-    stroke-width: 2.2;
+-  }
+-  path {
+-    display: none;
+-  }
+-  &[data-state="idle"] .cycle,
+-  &[data-state="working"] .cycle,
+-  &[data-state="done"] .check,
+-  &[data-state="error"] .alert {
+-    display: block;
+-  }
+-  &[data-state="working"] {
+-    color: var(--action);
+-  }
+-  &[data-state="done"] {
+-    color: light-dark(#08745b, #78dec0);
+-  }
+-  &[data-state="error"] {
+-    color: light-dark(#ad382d, #ffb4a8);
+-  }
+-}
+-#syncTime {
+-  display: block;
+-  font-size: 12px;
+-  font-weight: 400;
+-  font-variant-numeric: tabular-nums;
+-  color: light-dark(#48616d, #b6cbd3);
+-}
+-@media (prefers-reduced-motion: no-preference) {
+-  #syncFeedback[data-state="working"] svg {
+-    animation: sync-turn 1s linear infinite;
+-  }
+-  @keyframes sync-turn {
+-    to {
+-      transform: rotate(-1turn);
+-    }
+-  }
+-}
++/* 静默同步只在需要用户处理时显示恢复入口。 */
++#resolve { margin-top: 14px; }
+ 
+ /* 首启插画由欢迎窗口持有，设置标签页按设置中心的页头、卡片和操作行排列。 */
+ body.account-settings { display: block; }
+@@ -570,10 +458,22 @@ body.account-settings { display: block; }
+ }
+ .account-settings main > header.settings-page-heading {
+   display: flex;
++  flex-wrap: wrap;
+   padding: 0;
+   border: 0;
+ }
+ .account-settings main > header .brand-panel { display: none; }
+-.account-settings main > header #logout { margin-inline-start: auto; }
++/* 入口沿用头像菜单的图标与名称。窄窗口可将整项换到下一行。 */
++.account-settings main > header #logout {
++  display: inline-flex;
++  align-items: center;
++  gap: 8px;
++  margin-inline-start: auto;
++  border: 0;
++  color: var(--settings-text);
++  background: transparent;
++  font-weight: 400;
++}
++.account-settings main > header #logout:enabled:hover { background: var(--settings-soft); }
+ .account-settings #sync { padding: var(--settings-pad); }
+ .account-settings #welcome .actions { margin: 0; justify-content: start; }
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index 351202b894ff91b6fd86cd5bb269ad9ff5e2c4e3..7535da8c111b15884413acde4427573e65402166 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -63,7 +63,12 @@
+           <h1 id="heading">Aegis Browser</h1>
+           <p id="identity" hidden></p>
+         </div>
+-        <button class="secondary" id="logout" data-copy="logout" hidden></button>
++        <button type="button" class="secondary" id="logout" hidden>
++          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
++            <path d="M11 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h6m5-11.5 3.5 3.5-3.5 3.5M10 12h9"/>
++          </svg>
++          <span id="logout-label"></span>
++        </button>
+       </header>
+       <section id="welcome" hidden>
+         <div class="benefits" hidden>
+@@ -100,46 +105,19 @@
+           <button class="secondary" id="skip" data-copy="skip" hidden></button>
+         </div>
+       </section>
+-      <form id="sync" hidden>
++      <section id="sync" hidden>
+         <fieldset aria-describedby="syncHint">
+           <legend data-copy="choose"></legend>
+           <p id="syncHint" data-copy="activeHint"></p>
+-          <div id="localNotice" hidden>
+-            <span data-copy="localNotice"></span>
+-            <button type="button" id="review" data-copy="review"></button>
+-          </div>
+           <div id="types"></div>
+         </fieldset>
+-        <!-- 同步反馈与操作共用页脚，切换状态时保留位置。图标仅作辅助，读屏播报文字。 -->
+-        <div class="actions">
+-          <div id="syncFeedback" role="status" aria-atomic="true">
+-            <svg aria-hidden="true" viewBox="0 0 24 24">
+-              <path
+-                class="cycle"
+-                d="M20 11a8 8 0 0 0-14-4L4 9m0-5v5h5m-5 4a8 8 0 0 0 14 4l2-2m0 5v-5h-5"
+-              />
+-              <path class="check" d="m5 12 5 5 9-10" />
+-              <path class="alert" d="M12 5v9m0 4v1" />
+-            </svg>
+-            <div>
+-              <span id="syncMessage"></span>
+-              <time id="syncTime" hidden></time>
+-            </div>
+-          </div>
+-          <button
+-            class="secondary"
+-            type="button"
+-            id="resolve"
+-            data-copy="resolve"
+-            hidden
+-          ></button>
+-          <button id="run" data-copy="sync"></button>
+-        </div>
+-      </form>
++        <!-- 只有后台无法自行处理的类别才提供恢复入口。 -->
++        <button class="secondary" type="button" id="resolve" data-copy="resolve" hidden></button>
++      </section>
+       <p role="status" id="status"></p>
+       <button class="secondary" id="retry" data-copy="retry" hidden></button>
+     </main>
+-    <!-- 头像菜单由原生标签页模态窗口承载；账号设置复用同一份确认表单。 -->
++    <!-- 两个出口均在所属标签的原生模态窗口内呈现此确认表单。 -->
+     <dialog id="signout" aria-labelledby="signout-title" aria-describedby="signout-description">
+       <h2 id="signout-title"></h2>
+       <p id="signout-description"></p>
+@@ -192,15 +170,14 @@
+       </svg>
+     </template>
+     <!-- 点击保存前只展示类别和数量，不把本机资料发给门户。 -->
+-    <dialog id="localData" aria-labelledby="localTitle">
++    <!-- 跨账号的旧本机资料只有在用户处理具体冲突时才允许合并。 -->
++    <dialog id="localConflict" aria-labelledby="localConflictTitle">
+       <form method="dialog">
+-        <h2 id="localTitle" data-copy="saveLocal"></h2>
+-        <p id="destination"></p>
+-        <p data-copy="importHint"></p>
+-        <div id="imports"></div>
++        <h2 id="localConflictTitle" data-copy="localConflict"></h2>
++        <p id="localSubject"></p>
+         <div class="actions">
+           <button class="secondary" value="cancel" data-copy="cancel"></button>
+-          <button id="saveLocal" value="save" data-copy="saveLocal" disabled></button>
++          <button value="merge" data-copy="mergeLocal"></button>
+         </div>
+       </form>
+     </dialog>
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 6815f0d83525db91e1a0edf2ebee91c89a4c7df5..0f2a0a762b99bcbe1af02e1af47a9a30b4b86c5e 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -2,14 +2,13 @@
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { importAccountKey } from "./account_crypto.js";
+ import { synchronize } from "./account_sync.js";
+-import { setupSignout } from "./account_signout.js";
++import { openSignoutDialog } from "./account_signout.js";
+ import {
+   catalog,
+   bindAccount,
+   unbindAccount,
+   syncKinds,
+   toggleKind,
+-  localCount,
+ } from "./account_catalog.js";
+ const zh = navigator.language.startsWith("zh");
+ const words = new Map(
+@@ -33,8 +32,8 @@ const words = new Map(
+     ],
+     existing: ["First sign-in", "首次登录"],
+     existingHint: [
+-      "Bookmarks and browsing history on this device automatically merge with those in your account. You choose what else to sync.",
+-      "自动合并这台设备和账号中的书签与浏览记录。其他已有内容由你选择是否同步。",
++      "Enabled categories sync automatically with this account. You can change them in account settings.",
++      "已开启的类别会自动同步到此账号，可在账号设置中调整。",
+     ],
+     welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link"],
+     reconnect: ["Retry connection", "重试连接"],
+@@ -44,27 +43,13 @@ const words = new Map(
+     ],
+     signIn: ["Sign in", "登录"],
+     skip: ["Not now", "暂不登录"],
+-    logout: ["Sign out", "退出账号"],
+     choose: ["Sync on this device", "在此设备同步"],
+     activeHint: [
+       "Enabled items sync automatically with your account and are encrypted.",
+       "已开启的项目会自动加密同步到你的账号。",
+     ],
+-    localNotice: [
+-      "Some existing data is only on this device",
+-      "部分已有资料仅保存在此设备",
+-    ],
+-    review: ["Choose what to save", "选择保存内容"],
+-    saveLocal: ["Save to account", "保存到账号"],
+-    importHint: [
+-      "Only the categories you select will be merged into this account.",
+-      "只有选中的本机资料会合并到此账号。",
+-    ],
+-    localConflict: [
+-      "Review existing data before merging this category.",
+-      "本机与账号中有重叠的条目，请先选择要保存的资料。",
+-    ],
+-    enabledDone: ["Selected items synced", "已同步所选项目"],
++    localConflict: ["Merge existing device data with this account?", "将此设备的已有资料合并到当前账号？"],
++    mergeLocal: ["Merge this category", "合并此类别"],
+     storage: ["Could not save your selection.", "无法保存本机选择，请重试。"],
+     legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步"],
+     legacyHint: [
+@@ -73,12 +58,7 @@ const words = new Map(
+     ],
+     oldPass: ["Previous passphrase", "旧同步口令"],
+     migrate: ["Migrate", "迁移"],
+-    sync: ["Sync now", "立即同步"],
+-    ready: ["Auto-sync on", "自动同步已开启"],
+-    attention: ["Needs attention", "有同步问题待处理"],
+-    completedAt: ["Finished at", "完成于"],
+     checking: ["Checking account…", "正在确认账号…"],
+-    done: ["Synced", "已同步"],
+     resolve: ["Resolve sync issues", "处理同步问题"],
+     retry: ["Retry", "重试"],
+     conflictTitle: ["Both copies have changes", "两台设备的资料都发生了变化"],
+@@ -105,8 +85,6 @@ const words = new Map(
+       "请在浏览器的扩展管理页确认安装或启用。",
+     ],
+     ...catalog,
+-    none: ["Select what to sync.", "请选择同步内容。"],
+-    working: ["Syncing…", "正在同步…"],
+   }),
+ );
+ const tr = (key) => (words.get(key) ?? words.get("network"))[zh ? 1 : 0];
+@@ -142,31 +120,10 @@ function pendingKinds(u) {
+ }
+ function updateAttention() {
+   el("resolve").hidden = !user || !pendingKinds(user).length;
+-  el("localNotice").hidden = !syncKinds(user).some((kind) => localCount(user, kind));
+ }
+-// 欢迎页和退出页仍使用独立提示。完成时间只属于本页这次操作，不作为后台同步时间。
+-function feedback(key, state = "error", finished) {
+-  if (el("sync").hidden) {
+-    el("status").textContent = key ? tr(key) : "";
+-    return;
+-  }
+-  el("syncFeedback").dataset.state = state;
+-  el("syncMessage").textContent = tr(key);
+-  const time = el("syncTime");
+-  time.hidden = !finished;
+-  if (finished) {
+-    time.dateTime = finished.toISOString();
+-    time.textContent =
+-      tr("completedAt") +
+-      " " +
+-      finished.toLocaleTimeString(document.documentElement.lang, { hour12: false });
+-  }
+-}
+-// 账号或同步范围变化后，不再沿用上次的成功提示。
+-function resetFeedback() {
+-  if (el("sync").hidden) return;
+-  if (pendingKinds(user).length) feedback("attention");
+-  else feedback(syncKinds(user).length ? "ready" : "none", "idle");
++// 后台成功和自动重试不打断页面。前台只解释当前操作的失败原因。
++function feedback(key) {
++  el("status").textContent = key ? tr(key) : "";
+ }
+ // 其他账号标签页修改开关后也要刷新，不能用过期的界面选择覆盖已关闭的项目。
+ function renderSelection() {
+@@ -191,7 +148,7 @@ if (!welcomeWindow && menuView() !== "signout") {
+   back.hidden = false;
+   document.querySelector("main > header").classList.add("settings-page-heading");
+   for (const id of ["welcome", "sync"]) el(id).classList.add("settings-card");
+-  for (const id of ["login", "run", "confirmLogout"]) el(id).classList.add("primary");
++  for (const id of ["login", "confirmLogout"]) el(id).classList.add("primary");
+   for (const id of ["logout", "retry"]) el(id).classList.add("settings-action");
+ }
+ if (welcomeWindow) {
+@@ -216,27 +173,23 @@ function show(account) {
+   el("identity").hidden = !user;
+   el("identity").textContent = user?.email || "";
+   el("sync").hidden = !user;
++  el("logout-label").textContent = user?.signoutLabel || "";
+   el("logout").hidden = el("sync").hidden;
+   el("welcome").hidden = !!user;
+   renderSelection();
+-  if (changed) resetFeedback();
++  if (changed) feedback();
+ }
+-// 会话检查、换号与退出串行执行。只有后台自动任务、手动刷新和用户确认的导入取密钥。
+-async function refresh(mode = "identity", imports = []) {
++// 打开设置仅复核身份。后台同步与前台异常恢复沿用同一账号、类别锁和加密基线。
++async function refresh(mode = "identity") {
+   const expected = user?.epoch;
+   if (busy) return;
+   busy = true;
+-  const manual = !background && mode !== "identity";
+-  const retrying = !el("retry").hidden;
+-  const started = performance.now();
+-  if (manual && syncKinds(user).length) feedback("working", "working");
+   if (welcomeWindow) {
+     el("retry").disabled = true;
+     el("login").disabled = true;
+   } else {
+     el("retry").hidden = true;
+   }
+-  el("run").disabled = true;
+   el("logout").disabled = true;
+   el("sync").querySelector("fieldset").disabled = true;
+   try {
+@@ -256,22 +209,10 @@ async function refresh(mode = "identity", imports = []) {
+       await call("portalProfile", { account: current.id });
+       return;
+     }
+-    if (!background && mode === "identity") {
+-      // 返回标签页只复核账号，保留同一账号刚完成的反馈。连接恢复后清理旧错误。
+-      if (retrying) resetFeedback();
+-      return;
+-    }
++    if (!background && mode === "identity") return;
+     if (!background && current.epoch !== expected) throw new Error("account");
+-    const selected =
+-      mode === "resolve"
+-        ? pendingKinds(current)
+-        : mode === "import"
+-          ? syncKinds(current).filter((kind) => imports.includes(kind))
+-          : syncKinds(current);
+-    if (!selected.length) {
+-      if (manual) resetFeedback();
+-      return;
+-    }
++    const selected = mode === "resolve" ? pendingKinds(current) : syncKinds(current);
++    if (!selected.length) return;
+     const master = await importAccountKey(
+       (await call("key", { account: current.id })).key,
+     );
+@@ -285,47 +226,37 @@ async function refresh(mode = "identity", imports = []) {
+           if (!syncKinds(current).includes(kind)) throw new Error("cancelled");
+           return call(action, input);
+         };
+-        await synchronize(guardedCall, current, kind, master, choose, requestLegacy, {
+-          epoch: current.epoch,
+-          migrating: current.migrating,
+-          importLocal: imports.includes(kind),
+-          report: (count) => localCount(current, kind, count),
+-        });
++        const sync = (importLocal = false) =>
++          synchronize(guardedCall, current, kind, master, choose, requestLegacy, {
++            epoch: current.epoch, migrating: current.migrating, importLocal,
++          });
++        try {
++          await sync();
++        } catch (error) {
++          if (mode !== "resolve" || error.message !== "localConflict") throw error;
++          // 明示类别及目标账号，确认后仍由类别锁和会话标记校验此次合并。
++          el("localSubject").textContent =
++            tr(kind === "preferences" ? "settings" : kind) + " · " + current.email;
++          if (await decision(el("localConflict")) !== "merge") throw new Error("cancelled");
++          await sync(true);
++        }
+         localStorage.removeItem(attentionKey(current, kind));
+       } catch (error) {
+         if (!syncKinds(current).includes(kind)) continue;
++        // 连接中断、版本竞争和模型未就绪由下一轮重试，保留已有的待处理标记。
++        if (background && ["network", "conflict", "unavailable", "cancelled"].includes(error?.message || error)) continue;
+         firstError ??= error;
+         localStorage.setItem(attentionKey(current, kind), "1");
+       }
+     }
+-    if (manual) {
+-      if (firstError) throw firstError;
+-      // 读写已完成且锁已释放。只为前台快速成功保留可读的反馈时长，
+-      // 后台调度、故障提示及用户确认不等待动画。
+-      const finished = new Date();
+-      const remaining = 800 - (performance.now() - started);
+-      if (remaining > 0 && !document.hidden)
+-        await new Promise((resolve) => setTimeout(resolve, remaining));
+-      updateAttention();
+-      const enabled = syncKinds(current);
+-      if (
+-        pendingKinds(current).length ||
+-        !selected.every((kind) => enabled.includes(kind))
+-      ) {
+-        resetFeedback();
+-      } else {
+-        const all = el("localNotice").hidden && enabled.length === selected.length;
+-        feedback(all ? "done" : "enabledDone", "done", finished);
+-      }
+-    }
++    if (!background && firstError) throw firstError;
+   } catch (error) {
+     const key = error?.message || error;
+     if (key === "signin" || !user) {
+       show(null);
+       if (key === "signin" && location.hash === "#signin") await call("login");
+     }
+-    if (key === "cancelled") resetFeedback();
+-    else feedback(key === "signin" ? "" : key);
++    feedback(["cancelled", "signin"].includes(key) ? "" : key);
+     el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
+     if (welcomeWindow) {
+       el("login").hidden = !el("retry").hidden;
+@@ -339,7 +270,6 @@ async function refresh(mode = "identity", imports = []) {
+     }
+     updateAttention();
+     el("sync").querySelector("fieldset").disabled = false;
+-    el("run").disabled = false;
+     el("logout").disabled = false;
+     if (background) await call("finishAutoSync");
+   }
+@@ -349,8 +279,15 @@ el("skip").onclick = () => call("skip");
+ el("retry").onclick = () => refresh();
+ el("resolve").onclick = () => refresh("resolve");
+ const dedicatedSignout = menuView() === "signout";
+-const signout = setupSignout({ call, zh, dedicated: dedicatedSignout, signedOut: () => show(null) });
+-el("logout").onclick = () => { if (!busy && user) void signout(user); };
++// 两个入口都由原生标签弹窗确认。设置页传递显示中的账号，防止换号后误退。
++el("logout").onclick = async () => {
++  if (busy || !user) return;
++  try {
++    await call("openSignout", { account: user.id, epoch: user.epoch });
++  } catch (error) {
++    feedback(error?.message || error);
++  }
++};
+ async function decision(dialog) {
+   if (background) throw new Error("attention");
+   dialog.returnValue = "cancel";
+@@ -374,89 +311,40 @@ async function requestLegacy() {
+     el("oldPass").value = "";
+   }
+ }
+-// 对话框只为当前账号、当前列出的类别授权。关闭或取消均保持原来的本机边界。
+-el("review").onclick = async () => {
+-  if (!user || busy) return;
+-  const account = user;
+-  const available = syncKinds(account).filter((kind) => localCount(account, kind));
+-  const group = (kind) => (kind === "preferences" ? "settings" : kind);
+-  el("destination").textContent = account.email;
+-  el("imports").replaceChildren();
+-  for (const name of new Set(available.map(group))) {
+-    const label = document.createElement("label");
+-    const check = document.createElement("input");
+-    check.type = "checkbox";
+-    check.id = "import-" + name;
+-    const count = localCount(account, name);
+-    label.append(
+-      check,
+-      tr(name) + (count && name !== "settings" ? " (" + count + ")" : ""),
+-    );
+-    el("imports").append(label);
+-  }
+-  el("saveLocal").disabled = true;
+-  try {
+-    if ((await decision(el("localData"))) !== "save") return;
+-    if (account.epoch !== user?.epoch) throw new Error("account");
+-    await refresh(
+-      "import",
+-      available.filter((kind) => el("import-" + group(kind)).checked),
+-    );
+-  } catch (error) {
+-    if (error.message !== "cancelled") feedback(error.message);
+-  }
+-};
+-el("imports").onchange = () => {
+-  el("saveLocal").disabled = !el("imports").querySelector(":checked");
+-};
+ el("sync").onchange = async ({ target }) => {
+   if (!user || !kinds.includes(target.id)) return;
+   try {
+     toggleKind(user, target.id, target.checked);
+     renderSelection();
+-    resetFeedback();
++    feedback();
+     if (target.checked) await call("requestSync", { account: user.id });
+   } catch (error) {
+     renderSelection();
+     feedback(error instanceof DOMException ? "storage" : error.message || error);
+   }
+ };
+-el("sync").onsubmit = (event) => {
+-  event.preventDefault();
+-  if (user) void refresh("now");
+-};
+-let refreshAfterSignout = false;
+-el("signout").addEventListener("close", () => {
+-  // 弹窗内保持用户确认时的账号，取消后补读其他页面更改的身份和开关。
+-  if (refreshAfterSignout && user) void refresh();
+-  refreshAfterSignout = false;
+-});
+ window.addEventListener("storage", ({ key }) => {
+   if (dedicatedSignout) return;
+-  if (el("signout").open) {
+-    refreshAfterSignout = true;
+-    return;
+-  }
+   if (key === null || key.startsWith("sync-profile-")) {
+     renderSelection();
+-    resetFeedback();
++    feedback();
+     if (key === "sync-profile-active" && !background) void refresh();
+-  } else if (key.startsWith("sync-attention:") || key.startsWith("sync-local:")) {
++  } else if (key.startsWith("sync-attention:")) {
+     updateAttention();
+-    if (!busy && key.startsWith("sync-attention:")) resetFeedback();
++    if (!busy && !pendingKinds(user).length) feedback();
+   }
+ });
+ window.addEventListener("hashchange", () => {
+-  if (!background && !dedicatedSignout && !el("signout").open) void refresh();
++  if (!background && !dedicatedSignout) void refresh();
+ });
+ document.addEventListener("visibilitychange", () => {
+-  if (!document.hidden && !background && !dedicatedSignout && !el("signout").open) void refresh();
++  if (!document.hidden && !background && !dedicatedSignout) void refresh();
+ });
+ // 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
+ // 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
+ if (dedicatedSignout) {
+   document.body.classList.add("signout-window");
+-  void signout();
++  void openSignoutDialog({ call, zh });
+ } else {
+   if (welcomeWindow && location.hash === "#welcome") show(null);
+   else el("heading").textContent = tr("checking");
+diff --git a/chrome/browser/resources/aegis/account_catalog.js b/chrome/browser/resources/aegis/account_catalog.js
+index c106a9a6eb89fada9fd1d4d04fd304ff7985169d..2c6865afb5f38fdcf50cb49968e5302e958fa8e3 100644
+--- a/chrome/browser/resources/aegis/account_catalog.js
++++ b/chrome/browser/resources/aegis/account_catalog.js
+@@ -48,7 +48,7 @@ function activeAccount() {
+   return null;
+ }
+ 
+-// 调用方持有会话锁。首次关联标记随本次登录保存，后台重试可继续合并书签。
++// 调用方持有会话锁。首次关联标记随本次登录保存，后台重试可继续合并已开启的类别。
+ // 退出后各账号的开关仍在，即使关联标记丢失或换站点，也不能当作首次登录。
+ export async function bindAccount(user) {
+   const active = activeAccount();
+@@ -60,7 +60,7 @@ export async function bindAccount(user) {
+       firstLink: active.firstLink === true,
+     };
+   // 原生账号页的本机存储和加密基线库都无记录时才自动合并。
+-  // 旧版关联缺少 firstLink，或仅清掉了开关而保留了数据库，都沿用手动确认。
++  // 旧版关联缺少 firstLink，或仅清掉了开关而保留了数据库，均保留原有账号边界。
+   const firstLink =
+     localStorage.length === 0 && (await indexedDB.databases()).length === 0;
+   const oldOwner = "sync-profile-owner:" + user.origin;
+@@ -107,14 +107,3 @@ export function toggleKind(user, kind, checked) {
+     ),
+   );
+ }
+-
+-// 提示区只记录数量与关联标记，条目标识和内容留在加密基线中。
+-export function localCount(user, kind, count) {
+-  const key = "sync-local:" + identity(user) + kind;
+-  if (count !== undefined) {
+-    if (count) localStorage.setItem(key, JSON.stringify({ epoch: user.epoch, count }));
+-    else localStorage.removeItem(key);
+-  }
+-  const saved = JSON.parse(localStorage.getItem(key));
+-  return saved?.epoch === user.epoch ? saved.count : 0;
+-}
+diff --git a/chrome/browser/resources/aegis/account_local.js b/chrome/browser/resources/aegis/account_local.js
+index 8b4e3f9befcf28b91f9144f122747be1c31d84d5..603cf4db62dd06b2d8d83e06dd77176801f21567 100644
+--- a/chrome/browser/resources/aegis/account_local.js
++++ b/chrome/browser/resources/aegis/account_local.js
+@@ -65,13 +65,13 @@ function splitTree(tree, hidden) {
+     }
+     return result;
+   }
+-  return { value, restore, count: privateIDs.size };
++  return { value, restore };
+ }
+ 
+ // 合并前隐藏本机条目，写回原生模型前恢复。单值设置不能拆分，确认前保持本机原值。
+ export function partitionLocal(kind, local, ids) {
+-  if (!ids.length) return { value: local, count: 0, restore: (value) => value };
+-  if (["settings", "preferences", "themes"].includes(kind)) return { count: 1 };
++  if (!ids.length) return { value: local, restore: (value) => value };
++  if (["settings", "preferences", "themes"].includes(kind)) return { value: undefined };
+   const hidden = new Set(ids);
+   if (kind === "bookmark_tree") return splitTree(local, hidden);
+   const value = { ...local };
+@@ -83,7 +83,6 @@ export function partitionLocal(kind, local, ids) {
+   }
+   return {
+     value,
+-    count: Object.keys(retained).length,
+     restore(merged) {
+       for (const id of Object.keys(retained)) {
+         if (Object.hasOwn(merged, id)) throw new Error("localConflict");
+diff --git a/chrome/browser/resources/aegis/account_signout.js b/chrome/browser/resources/aegis/account_signout.js
+index 44742f9ceb946e6dd2901b9e4757d986a80e2ffc..f4c1787528dce9696aaa6fe1e0944fa9e945746c 100644
+--- a/chrome/browser/resources/aegis/account_signout.js
++++ b/chrome/browser/resources/aegis/account_signout.js
+@@ -32,8 +32,8 @@ export async function submitSignout(call, account, removeExtensions) {
+   });
+ }
+ 
+-/** dedicated 表示头像菜单的独立原生弹窗。设置页关闭弹窗后将焦点交回退出按钮。 */
+-export function setupSignout({ call, zh, dedicated, signedOut }) {
++/** 在原生弹窗内核对会话、显示可选清理项，关闭后由宿主恢复焦点。 */
++export function openSignoutDialog({ call, zh }) {
+   const byId = (id) => document.getElementById(id);
+   const dialog = byId("signout"), confirm = byId("confirmLogout"), cancel = byId("cancelLogout");
+   const remove = byId("removeExtensions"), options = byId("signout-options");
+@@ -54,14 +54,13 @@ export function setupSignout({ call, zh, dedicated, signedOut }) {
+     if (submitting) return;
+     ++attempt;
+     dialog.close();
+-    if (dedicated && !(await call("closeSignout"))) location.replace(location.pathname);
+-    else if (!finished) byId("logout").focus();
++    if (!(await call("closeSignout"))) location.replace(location.pathname);
+   }
+   cancel.onclick = close;
+   dialog.oncancel = (event) => { event.preventDefault(); close(); };
+ 
+   // 每次打开均重置勾选。读取候选失败时，仍允许用户单纯退出账号。
+-  async function open(expected) {
++  async function open() {
+     const ticket = ++attempt;
+     account = undefined;
+     finished = false;
+@@ -73,12 +72,12 @@ export function setupSignout({ call, zh, dedicated, signedOut }) {
+     confirm.textContent = confirmLabel;
+     cancel.textContent = t("取消", "Cancel");
+     message.textContent = t("正在确认账号…", "Checking account…");
+-    if (!dialog.open) dedicated ? dialog.show() : dialog.showModal();
++    if (!dialog.open) dialog.show();
+     try {
+       const current = await navigator.locks.request("aegis-session", async () =>
+         bindAccount(await withSession(call, "session")));
+       if (ticket !== attempt) return;
+-      if (expected && expected.epoch !== current.epoch) throw new Error("account");
++      if (current.expectedEpoch && current.expectedEpoch !== current.epoch) throw new Error("account");
+       account = current;
+       // 读取和同步使用相同的加密基线键。密钥和本机安装清单均不进入页面持久化。
+       const binding = JSON.stringify(["aegis-link-v1", current.origin, current.id, "extensions"]);
+@@ -121,7 +120,6 @@ export function setupSignout({ call, zh, dedicated, signedOut }) {
+     try {
+       const cleaned = await submitSignout(call, account, !options.hidden && remove.checked);
+       finished = true;
+-      if (!dedicated) signedOut();
+       if (!cleaned) {
+         message.textContent = t("已退出账号。部分扩展未能移除，请在扩展管理页查看。",
+           "Signed out. Some extensions could not be removed. Check the extensions page.");
+@@ -144,5 +142,5 @@ export function setupSignout({ call, zh, dedicated, signedOut }) {
+       confirm.disabled = !account || finished;
+     }
+   };
+-  return open;
++  return open();
+ }
+diff --git a/chrome/browser/resources/aegis/account_sync.js b/chrome/browser/resources/aegis/account_sync.js
+index 15944c182127899e3b61295d36c5cfb5bd27a312..578c673d127beedf5fb5f877d7655aa3d3de01a5 100644
+--- a/chrome/browser/resources/aegis/account_sync.js
++++ b/chrome/browser/resources/aegis/account_sync.js
+@@ -55,8 +55,8 @@ export async function synchronize(
+         );
+       if (migrating || unchanged) {
+         base = { ...base, epoch: scope.epoch, ids: base.ids ?? [] };
+-      } else if ((kind === "bookmark_tree" || historic) && user.firstLink && !base) {
+-        // 首次登录可自动合并书签和历史，不推翻旧版保留清单。
++      } else if (user.firstLink && !base) {
++        // 首次关联的已启用类别共用开关授权。已有加密基线和换号前的私有条目仍保持隔离。
+         base = { epoch: scope.epoch, ids: [] };
+       } else if (historic) {
+         // 换号或重新登录时只认当前账号已同步的访问。其他旧记录留在本机，
+@@ -75,16 +75,21 @@ export async function synchronize(
+     const importing = scope.importLocal && base.ids.length > 0;
+     const ids = importing ? [] : base.ids;
+     const part = partitionLocal(kind, entries, ids);
+-    if (!importing) scope.report(part.count);
+-    // 可拆分的集合继续同步新条目，既有单值偏好则等待用户确认。
+-    if (!part.value) return;
+-    const left = part.value;
+     const raw = await call("read", input);
++    // 换号前整类保留的偏好不能静默上传。云端尚无副本时也没有冲突要提示。
++    if (part.value === undefined && raw.version === "0") return;
+     const remote =
+       raw.version === "0"
+         ? undefined
+         : await unseal(raw.envelope, master, binding, requestLegacy);
+     const cloud = remote?.value;
++    if (part.value === undefined) {
++      if (!same(entries, cloud)) throw new Error("localConflict");
++      // 两端已经相同即可接续同一账号的基线，无需写入任一端或弹出确认。
++      await store.save(binding, master, { version: raw.version, value: cloud, epoch: scope.epoch, ids: [] });
++      return;
++    }
++    const left = part.value;
+     const revisionKey = "revision:" + binding;
+     const revision = scope.migrating
+       ? JSON.parse(localStorage.getItem(revisionKey) || "null")
+@@ -170,7 +175,6 @@ export async function synchronize(
+     }
+     if (importing || base.version !== version || !same(prior, value))
+       await store.save(binding, master, { version, value, epoch: scope.epoch, ids });
+-    if (importing) scope.report(0);
+     if (revision) localStorage.removeItem(revisionKey);
+     return "same";
+   });
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index ef74a800a90f9ac6dd14e004b69d0132d09f779b..c96900fd5ea601a995bd048475faa1e813a8c059 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -246,7 +246,6 @@ h1 {
+   display: grid;
+   gap: 0.35rem;
+   padding: 0 0 0.9rem;
+-  border-bottom: 1px solid var(--line);
+ }
+ 
+ .probe button {
+@@ -909,7 +908,7 @@ body[data-workspace='protection'] {
+     font-variant-numeric: tabular-nums;
+   }
+   .metric-label, .scope-note { color: var(--muted); font-size: 13px; }
+-  .scope-note { margin: 0; padding: 11px var(--inset); border-top: 1px solid var(--line); }
++  .scope-note { margin: 0; padding: 11px var(--inset); }
+ 
+   .activity h2 { margin: 0; font-size: 20px; }
+   .activity > .meta, .diagnostics .meta { margin: 6px 0 16px; line-height: 1.65; }
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/viewer.css b/chrome/browser/resources/aegis/enhancements_shared/viewer.css
+index 5ba3f6ebedfbb2038def02854e13d46186437cc2..37bc8eec0761f416c1694f13176ea69a0c357fb6 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/viewer.css
++++ b/chrome/browser/resources/aegis/enhancements_shared/viewer.css
+@@ -25,7 +25,6 @@ header {
+   align-items: center;
+   justify-content: space-between;
+   padding: 18px 28px;
+-  border-bottom: 1px solid var(--line);
+   background: var(--paper);
+ }
+ header strong {
+diff --git a/chrome/browser/resources/aegis/markdown.css b/chrome/browser/resources/aegis/markdown.css
+index 6f1156af74907b456eb2acf940da539bb22b215c..fea25b1d2c23210d06dddd4f82a85ee941992d2c 100644
+--- a/chrome/browser/resources/aegis/markdown.css
++++ b/chrome/browser/resources/aegis/markdown.css
+@@ -1,5 +1,5 @@
+ body.reading { padding: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+-.reader-toolbar { display: flex; align-items: center; gap: 20px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--surface); }
++.reader-toolbar { display: flex; align-items: center; gap: 20px; padding: 12px 20px; background: var(--surface); }
+ .reader-toolbar > a { white-space: nowrap; text-decoration: none; }
+ .document-heading { flex: 1; min-width: 80px; }
+ .document-heading strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+diff --git a/chrome/browser/resources/aegis/proxy.css b/chrome/browser/resources/aegis/proxy.css
+index d00bc5e60c1de7f1dd033d03ee7c15c03cb25e4e..a4bb97fb8928d909723b4dd48fe2738bf006ad10 100644
+--- a/chrome/browser/resources/aegis/proxy.css
++++ b/chrome/browser/resources/aegis/proxy.css
+@@ -1,7 +1,8 @@
+ /* 连接状态属于代理页；页头、卡片、下拉框和登录操作使用共享设置组件。 */
+ [hidden], #plan:empty, #planStatus:empty, #proxyState:empty { display: none; }
+ .proxy-card > section { padding: 0; margin: 0; border: 0; background: transparent; }
+-.proxy-card > section + section:not([hidden]) { margin-top: 16px; }
++/* 仅在相邻的可见分组间留白，隐藏的访客区不占首行空间。 */
++.proxy-card > section:not([hidden]) + section:not([hidden]) { margin-top: 16px; }
+ #directTitle, .account-row h2 { margin: 0; font-size: 16px; font-weight: 600; }
+ #directHint { margin: 4px 0 16px; color: var(--settings-muted); }
+ .account-row, .connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+@@ -18,7 +19,6 @@
+   color: light-dark(#087154,#7ae0bb);
+ }
+ #plan { margin-top: 8px; color: var(--settings-muted); }
+-#proxies { padding-top: 16px; border-top: 1px solid var(--settings-border); }
+ .controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
+ label { display: grid; gap: 8px; min-width: 0; font-weight: 600; }
+ .connection { margin-top: 18px; justify-content: space-between; }
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index 28e6f93feb10201f8f77b2d129c1d37bb9518225..2d8d514a63150376cc76b8dd3fe797208e31073e 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -430,7 +430,6 @@ summary {
+ }
+ 
+ .task-details {
+-  border-top: 1px solid var(--line);
+   padding-top: 9px;
+ }
+ 
+@@ -733,7 +732,6 @@ input[type='radio'] {
+ }
+ 
+ .saved-research {
+-  border-top: 1px solid var(--border-color, #ddd);
+   margin-top: 12px;
+   padding-top: 12px;
+   overflow-wrap: anywhere;
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.css b/chrome/browser/resources/settings/settings_menu/settings_menu.css
+index 6e6a63e1ef51a27ce73e6f5abe9c5a450deae2bb..ddca5045cd19a743b6a67a0ad60caf0391f59789 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.css
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.css
+@@ -21,11 +21,10 @@
+ 
+ :host-context([settings-refresh-2026]) .cr-nav-menu-item {
+   --cr-nav-menu-item-content-height: 20px;
+-  border-radius: 100px;
+   line-height: var(--cr-nav-menu-item-content-height);
+   padding-block: 14px;
+-  padding-inline-end: 24px;
+-  padding-inline-start: 16px;
++  padding-inline-end: 16px;
++  padding-inline-start: 8px;
+ 
+   /* Colors */
+   --cr-nav-menu-item-background-color-selected: var(--color-settings-nav-menu-item-background);
+@@ -35,15 +34,35 @@
+   --cr-nav-menu-item-icon-color-selected: var(--color-settings-nav-menu-item-foreground-selected);
+ }
+ 
+-:host-context([settings-refresh-2026]) .cr-nav-menu-item:focus {
+-  border-radius: 100px;
++/* 选中项沿用主题底色。左右留白计入原有图标缩进，键盘焦点画在行内。 */
++#menu .cr-nav-menu-item {
++  margin-inline: 8px;
++  border-radius: 6px;
+ }
+ 
+-:host-context([settings-refresh-2026]) .cr-nav-menu-item:focus:not(:focus-visible) {
++.cr-nav-menu-item {
++  padding-inline-start: 16px;
++}
++
++#menu .cr-nav-menu-item:focus:not(:focus-visible) {
+   outline: none;
+ }
+ 
+-:host-context([settings-refresh-2026]) .cr-nav-menu-item cr-icon {
++#menu .cr-nav-menu-item:focus-visible {
++  outline: 2px solid var(--cr-focus-outline-color);
++  outline-offset: -2px;
++}
++
++#menu .cr-nav-menu-item[selected]:focus-visible {
++  outline-color: currentColor;
++}
++
++.cr-nav-menu-item img {
++  flex-shrink: 0;
++  margin-inline-end: 20px;
++}
++
++:host-context([settings-refresh-2026]) .cr-nav-menu-item :is(cr-icon, img) {
+   height: var(--cr-nav-menu-item-content-height);
+   width: var(--cr-nav-menu-item-content-height);
+   margin-inline-end: 16px;
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html b/chrome/browser/resources/settings/settings_menu/settings_menu.html
+index cffbf848475d6918902dc9fafac97003c13fe1c7..2a1d8f9b26f5b228b65427e5f1eb96720a59d703 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
+@@ -3,7 +3,7 @@
+           attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+           @click="${this.onLinkClick_}" selected-attribute="selected">
+         <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
+-          <img src="chrome://theme/current-channel-logo@1x" srcset="chrome://theme/current-channel-logo@2x 2x" width="20" height="20" alt="" style="margin-inline-end:16px">
++          <img src="chrome://theme/current-channel-logo@1x" srcset="chrome://theme/current-channel-logo@2x 2x" width="20" height="20" alt="">
+           <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
+         </a>
+         <a role="menuitem"
+diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
+index 0cea5d772665c33d71bfea7678c6fa3b65d66fe8..d618f98bcc75728330a06a89131c59d5cecc104a 100644
+--- a/chrome/browser/ui/views/profiles/BUILD.gn
++++ b/chrome/browser/ui/views/profiles/BUILD.gn
+@@ -433,7 +433,6 @@ if (is_win || is_mac || is_linux) {
+       "//chrome/browser/ui/views:color_provider_browser_helper",
+       "//chrome/browser/ui/views/controls",
+       "//chrome/browser/ui/web_applications",
+-      "//chrome/browser/ui/webui",
+       "//chrome/browser/ui/webui/aegis:link_signout_dialog",
+       "//chrome/browser/ui/webui/signin",
+       "//chrome/browser/ui/webui/signin:signin_ui_error",
+@@ -455,7 +454,6 @@ if (is_win || is_mac || is_linux) {
+       "//ui/color:color_headers",
+       "//ui/gfx",
+       "//ui/strings:ui_strings",
+-      "//ui/web_dialogs",
+     ]
+     if (is_mac) {
+       deps += [
+diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+index d277566d2d9891b65a7db3b4eeedc26797bc59c7..6269d2e4b6fe7e926f5a82e00e26d3b355921246 100644
+--- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
++++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+@@ -77,10 +77,8 @@
+ #include "components/feature_engagement/public/feature_constants.h"
+ #include "chrome/common/aegis/link_account.h"
+ #include "chrome/browser/ui/singleton_tabs.h"
+-#include "chrome/browser/ui/webui/constrained_web_dialog_ui.h"
+ #include "chrome/browser/ui/webui/aegis/link_signout_dialog.h"
+ #include "components/tabs/public/tab_interface.h"
+-#include "ui/web_dialogs/web_dialog_delegate.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/signin/core/browser/account_preview_data_service.h"
+ #include "components/signin/public/base/consent_level.h"
+@@ -121,25 +119,6 @@
+ 
+ namespace {
+ 
+-// 在发起操作的标签上显示确认框。宿主独占弹窗，关闭后焦点返回原页面。
+-void ShowAegisSignoutDialog(content::WebContents* contents) {
+-  auto dialog = std::make_unique<ui::WebDialogDelegate>();
+-  dialog->set_dialog_content_url(GURL(aegis::link::kSignoutPage));
+-  dialog->set_show_dialog_title(false);
+-  dialog->set_accessible_dialog_title(
+-      g_browser_process->GetApplicationLocale().starts_with("zh")
+-          ? u"退出 Aegis Browser 账号"
+-          : u"Sign out of Aegis Browser");
+-  dialog->set_delete_on_close(false);
+-  auto* host = ShowConstrainedWebDialogWithAutoResize(
+-      contents->GetBrowserContext(), std::move(dialog), contents,
+-      gfx::Size(448, 165), gfx::Size(448, 430));
+-  aegis::link::SignoutDialog::Attach(
+-      host->GetWebContents(),
+-      base::BindOnce(&ConstrainedWebDialogDelegate::OnDialogCloseFromWebUI,
+-                     base::Unretained(host)));
+-}
+-
+ // 菜单只读取本机显示缓存；打开账号操作后仍由 WebUI 核验当前门户会话。
+ bool HasAegisAccount(Profile& profile) {
+   if (!profile.IsRegularProfile() || profile.IsOffTheRecord() || profile.IsChild() ||
+@@ -1287,7 +1266,7 @@ void ProfileMenuView::BuildFeatureButtons() {
+     BuildCustomizeProfileButton();
+     AddFeatureButton(zh ? u"您在 Aegis Browser 中的账号" : u"Your account in Aegis Browser",
+                      open(aegis::link::kPage), vector_icons::kSettingsIcon);
+-    AddFeatureButton(zh ? u"在 Aegis Browser 中退出账号" : u"Sign out of Aegis Browser",
++    AddFeatureButton(aegis::link::SignoutDialog::Label(),
+                      base::BindRepeating([](ProfileMenuView* menu) {
+                        if (!menu->perform_menu_actions())
+                          return;
+@@ -1296,7 +1275,7 @@ void ProfileMenuView::BuildFeatureButtons() {
+                          return;
+                        auto* contents = tab->GetContents();
+                        menu->GetWidget()->CloseWithReason(views::Widget::ClosedReason::kUnspecified);
+-                       ShowAegisSignoutDialog(contents);
++                       aegis::link::SignoutDialog::Show(contents);
+                      }, base::Unretained(this)), kLogoutIcon);
+     return;
+   }
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 96d5abd4f4be1cc930319395923fc8da6c3aeff7..7dbf84a65b9911098ac1bdcdf13c72bddb77d3d3 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -9,13 +9,18 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "base/time/time.h"
+ #include "cc/paint/paint_flags.h"
++#include "chrome/app/vector_icons/vector_icons.h"
+ #include "components/vector_icons/vector_icons.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/models/image_model.h"
+ #include "ui/color/color_id.h"
++#include "ui/gfx/animation/animation.h"
++#include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/paint_throbber.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/background.h"
+ #include "ui/views/controls/button/md_text_button.h"
+@@ -28,6 +33,7 @@
+ #include "ui/views/layout/box_layout.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/style/typography.h"
++#include "ui/views/view_utils.h"
+ 
+ namespace aegis::link {
+ namespace {
+@@ -36,7 +42,12 @@ std::string Read(const base::DictValue& state, std::string_view key) {
+   return value ? *value : "";
+ }
+ 
+-constexpr int kRowGap = 6;
++constexpr int kHeadingGap = 8;
++constexpr int kIconButtonSize = 28;
++constexpr int kNodeIndicatorSize = 14;
++constexpr int kNodeHeight = 32;
++constexpr int kNodeSpacing = 4;
++constexpr int kVisibleNodes = 5;
+ // 仅在代理子树内查找由本菜单创建的控件。
+ constexpr int kTestButtonId = 1;
+ constexpr int kNodeListId = 2;
+@@ -45,7 +56,7 @@ views::View* Row(views::View* parent, bool segmented = false) {
+   auto* row = parent->AddChildView(std::make_unique<views::View>());
+   row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+       views::BoxLayout::Orientation::kHorizontal,
+-      gfx::Insets(segmented ? 4 : 0), segmented ? 4 : kRowGap));
++      gfx::Insets(segmented ? 4 : 0), segmented ? 4 : kHeadingGap));
+   if (segmented)
+     row->SetBackground(
+         views::CreateRoundedRectBackground(ui::kColorSysSurface2, 12));
+@@ -78,43 +89,70 @@ views::MdTextButton* Action(views::View* row,
+   return button;
+ }
+ 
+-void SetOption(views::MdTextButton* button, bool checked) {
+-  button->GetViewAccessibility().SetCheckedState(
+-      checked ? ax::mojom::CheckedState::kTrue
+-              : ax::mojom::CheckedState::kFalse);
+-  if (checked) {
+-    button->SetImageLabelSpacing(4);
+-    button->SetImageModel(
+-        views::Button::STATE_NORMAL,
+-        ui::ImageModel::FromVectorIcon(vector_icons::kCheckCircleFilledIcon,
+-                                       ui::kColorSysPrimary, 14));
+-  }
++// 图标操作共用点击区域。名称用于悬停提示和读屏，不占用面板的文字空间。
++views::MdTextButton* IconAction(views::View* row,
++                                const std::u16string& name,
++                                const ui::ImageModel& icon,
++                                base::RepeatingClosure action) {
++  auto* button = Action(row, {}, std::move(action));
++  button->SetImageModel(views::Button::STATE_NORMAL, icon);
++  button->SetMinSize(gfx::Size());
++  button->SetPreferredSize(gfx::Size(kIconButtonSize, kIconButtonSize));
++  button->SetCustomPadding(gfx::Insets(4));
++  button->SetTooltipText(name);
++  button->GetViewAccessibility().SetName(name);
++  return button;
+ }
+ 
+ using CopyText = std::u16string (*)(std::u16string,
+                                     std::u16string,
+                                     std::u16string);
+ 
+-// 原生动画的圆弧会周期性收缩到一点。先画淡色轨道，短请求也能看清进度圈。
+-class LatencySpinner : public views::Throbber {
+-  METADATA_HEADER(LatencySpinner, views::Throbber)
++// 节点左侧显示连接切换，右侧显示独立的测速进度。减少动态效果时
++// 使用固定相位，读屏状态由节点按钮统一提供。
++class ProxyActivityIndicator : public views::Throbber {
++  METADATA_HEADER(ProxyActivityIndicator, views::Throbber)
+  public:
+-  LatencySpinner() : views::Throbber(16) {
+-    SetColorId(ui::kColorSysPrimary);
+-    Start();
++  enum class Kind { kSwitching, kMeasuring };
++  explicit ProxyActivityIndicator(Kind kind)
++      : views::Throbber(kNodeIndicatorSize), kind_(kind) {
++    GetViewAccessibility().SetIsIgnored(true);
++    if (!gfx::Animation::PrefersReducedMotion()) Start();
+   }
++
+   void OnPaint(gfx::Canvas* canvas) override {
+-    cc::PaintFlags track;
+-    track.setColor(GetColorProvider()->GetColor(ui::kColorSysPrimary));
+-    track.setAlphaf(0.24f);
+-    track.setAntiAlias(true);
+-    track.setStyle(cc::PaintFlags::kStroke_Style);
+-    track.setStrokeWidth(2);
+-    canvas->DrawCircle(GetContentsBounds().CenterPoint(), 6, track);
+-    views::Throbber::OnPaint(canvas);
++    const auto elapsed = IsRunning() ? base::TimeTicks::Now().since_origin()
++                                     : base::Milliseconds(400);
++    const auto bounds = GetContentsBounds();
++    cc::PaintFlags paint;
++    paint.setAntiAlias(true);
++    if (kind_ == Kind::kSwitching) {
++      const double phase = (elapsed.InMilliseconds() % 1500) / 1500.0;
++      const float spread = static_cast<float>(
++          gfx::Tween::CalculateValue(gfx::Tween::EASE_OUT, phase));
++      paint.setColor(GetColorProvider()->GetColor(ui::kColorSysPrimary));
++      const gfx::PointF center(bounds.CenterPoint());
++      canvas->DrawCircle(center, 2.25f, paint);
++      paint.setStyle(cc::PaintFlags::kStroke_Style);
++      paint.setStrokeWidth(1.15f);
++      paint.setAlphaf(0.75f * (1.0f - spread));
++      canvas->DrawCircle(center, 3.0f + 3.25f * spread, paint);
++      return;
++    }
++    const auto ink = GetColorProvider()->GetColor(ui::kColorSysOnSurfaceSubtle);
++    constexpr float kStroke = 1.25f;
++    paint.setColor(ink);
++    paint.setAlphaf(0.14f);
++    paint.setStyle(cc::PaintFlags::kStroke_Style);
++    paint.setStrokeWidth(kStroke);
++    canvas->DrawCircle(bounds.CenterPoint(), bounds.width() / 2 - 1, paint);
++    gfx::PaintThrobberSpinning(canvas, bounds, SkColorSetA(ink, 0xc4),
++                               elapsed, kStroke);
+   }
++ private:
++  const Kind kind_;
+ };
+-BEGIN_METADATA(LatencySpinner)
++BEGIN_METADATA(ProxyActivityIndicator)
+ END_METADATA
+ 
+ // 延迟是行内只读状态。整行包括右侧数字都可选择，键盘和读屏只聚焦一次。
+@@ -124,25 +162,47 @@ class NodeButton : public views::MdTextButton {
+   NodeButton(base::RepeatingClosure select,
+              const std::u16string& name,
+              bool selected,
++             bool connecting,
+              const base::Value* value,
+              bool testing,
+              CopyText copy)
+       : views::MdTextButton(std::move(select), name),
+         selected_(selected),
++        switching_hint_(selected && connecting
++                            ? copy(u"切换中", u"Switching", u"切換中")
++                            : std::u16string()),
+         copy_(copy) {
+-    SetStyle(selected ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kText);
++    SetStyle(selected ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kDefault);
+     label()->SetTextStyle(views::style::STYLE_BODY_3_MEDIUM);
+-    if (!selected)
++    GetViewAccessibility().SetCheckedState(selected ? ax::mojom::CheckedState::kTrue
++                                                  : ax::mojom::CheckedState::kFalse);
++    // 共用原生按钮的前置图标槽。换节点时只有新目标用光圈替代勾号，文字不移位。
++    if (selected) {
++      SetImageLabelSpacing(4);
++      if (switching_hint_.empty()) {
++        SetImageModel(views::Button::STATE_NORMAL,
++                      ui::ImageModel::FromVectorIcon(vector_icons::kCheckCircleFilledIcon,
++                                                     ui::kColorSysPrimary, kNodeIndicatorSize));
++      } else {
++        auto* slot = image_container_view();
++        slot->SetPreferredSize(gfx::Size(kNodeIndicatorSize, kNodeIndicatorSize));
++        slot->SetUseDefaultFillLayout(true);
++        slot->AddChildView(std::make_unique<ProxyActivityIndicator>(
++            ProxyActivityIndicator::Kind::kSwitching));
++      }
++    } else {
++      SetBgColorIdOverride(ui::kColorSysSurface2);
+       SetEnabledTextColors(ui::kColorLabelForeground);
+-    SetOption(this, selected);
++    }
+     SetCornerRadius(8);
+     // 列表边缘与滚动视口重合，键盘焦点圈内收以免被裁掉。
+     if (auto* ring = views::FocusRing::Get(this))
+       ring->SetHaloInset(2);
+     SetHorizontalAlignment(gfx::ALIGN_LEFT);
+-    SetTooltipText(name);
++    SetTooltipText(switching_hint_.empty() ? name : name + u" · " + switching_hint_);
++    GetViewAccessibility().SetName(name);
+     SetElideBehavior(gfx::ELIDE_TAIL);
+-    SetPreferredSize(gfx::Size(200, 32));
++    SetPreferredSize(gfx::Size(200, kNodeHeight));
+     UpdateResult(value, testing);
+   }
+ 
+@@ -152,9 +212,9 @@ class NodeButton : public views::MdTextButton {
+       auto* old = latency_.get();
+       latency_ = nullptr;
+       RemoveChildViewT(old);
+-      GetViewAccessibility().RemoveDescription();
+     }
+     std::u16string result;
++    std::u16string description = switching_hint_;
+     if (value && value->is_int()) {
+       result = value->GetInt() == 0
+                    ? u"<1 ms"
+@@ -170,9 +230,8 @@ class NodeButton : public views::MdTextButton {
+         result = copy_(u"连接失败", u"Failed", u"連線失敗");
+     } else if (testing) {
+       // 进度只画在结果列，读屏仍可获知状态，节点在测速期间仍然可选。
+-      latency_ = AddChildView(std::make_unique<LatencySpinner>());
+-      GetViewAccessibility().SetDescription(
+-          copy_(u"正在测速", u"Testing latency", u"正在測速"));
++      latency_ = AddChildView(std::make_unique<ProxyActivityIndicator>(
++          ProxyActivityIndicator::Kind::kMeasuring));
+     }
+     if (!result.empty()) {
+       auto* label = AddChildView(std::make_unique<views::Label>(result));
+@@ -182,12 +241,18 @@ class NodeButton : public views::MdTextButton {
+                              : selected_ ? ui::kColorSysOnPrimaryContainer
+                                          : ui::kColorLabelForegroundSecondary);
+       latency_ = label;
+-      GetViewAccessibility().SetDescription(result);
+     }
+     if (latency_) {
++      if (!description.empty()) description += u" · ";
++      description += result.empty() ? copy_(u"正在测速", u"Testing latency", u"正在測速")
++                                    : result;
+       latency_->SetCanProcessEventsWithinSubtree(false);
+       latency_->GetViewAccessibility().SetIsIgnored(true);
+     }
++    if (description.empty())
++      GetViewAccessibility().RemoveDescription();
++    else
++      GetViewAccessibility().SetDescription(description);
+     SetCustomPadding(gfx::Insets::TLBR(6, selected_ ? 12 : 30, 6,
+                                        latency_ ? kResultWidth + 20 : 12));
+     InvalidateLayout();
+@@ -198,7 +263,11 @@ class NodeButton : public views::MdTextButton {
+       const views::SizeBounds& bounds) const override {
+     auto layout = views::MdTextButton::CalculateProposedLayout(bounds);
+     if (latency_ && bounds.is_fully_bounded()) {
+-      int right = std::max(0, layout.host_size.width() - 12);
++      // 测速圈的圆心与上方闪电按钮的中心共线，数值仍按行末对齐。
++      const int inset = views::IsViewClass<ProxyActivityIndicator>(latency_)
++                            ? (kIconButtonSize - kNodeIndicatorSize) / 2
++                            : 12;
++      int right = std::max(0, layout.host_size.width() - inset);
+       // Throbber 按内容矩形绘制；保持原生直径与行高中线，避免圆弧被拉伸。
+       const auto size = latency_->GetPreferredSize();
+       int width = std::min({kResultWidth, right, size.width()});
+@@ -212,6 +281,7 @@ class NodeButton : public views::MdTextButton {
+     return layout;
+   }
+   const bool selected_;
++  const std::u16string switching_hint_;
+   const CopyText copy_;
+   static constexpr int kResultWidth = 74;
+   raw_ptr<views::View> latency_ = nullptr;
+@@ -219,12 +289,15 @@ class NodeButton : public views::MdTextButton {
+ BEGIN_METADATA(NodeButton)
+ END_METADATA
+ 
+-views::Label* Heading(views::View* row, std::u16string text) {
++// 代理分区沿用本站防护和网站增强的标题样式，右侧空间留给状态与操作。
++views::Label* Heading(views::View* row, std::u16string text,
++                      const gfx::VectorIcon& symbol) {
++  auto* icon = row->AddChildView(std::make_unique<views::ImageView>());
++  icon->SetImage(ui::ImageModel::FromVectorIcon(symbol, ui::kColorIconSecondary,
++                                                20));
+   auto* label = Caption(row, text);
+-  // 分组标题用较小的常规字重和主题次要色，突出可点击的模式与节点。
+-  label->SetTextStyle(views::style::STYLE_BODY_4);
+-  label->SetEnabledColor(ui::kColorMenuItemForegroundSecondary);
+-  Flex(row, label);
++  label->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
++  label->SetEnabledColor(ui::kColorLabelForeground);
+   return label;
+ }
+ 
+@@ -242,19 +315,14 @@ bool UpdateLatencyOnly(views::View* panel,
+   if (!panel || structure(previous) != structure(current))
+     return false;
+   auto* list = panel->GetViewByID(kNodeListId);
+-  auto* test =
+-      static_cast<views::MdTextButton*>(panel->GetViewByID(kTestButtonId));
++  auto* test = panel->GetViewByID(kTestButtonId);
+   const auto* nodes = current.FindList("nodes");
+   if (!test || !list || !nodes || nodes->size() != list->children().size())
+     return false;
+   const bool testing = current.FindBool("testing").value_or(false);
+   const bool was_testing = previous.FindBool("testing").value_or(false);
+-  if (testing != was_testing) {
+-    const auto name = test->GetViewAccessibility().GetCachedName();
+-    test->SetText(testing ? std::u16string() : name);
+-    test->GetViewAccessibility().SetName(name);
++  if (testing != was_testing)
+     test->SetEnabled(!testing);
+-  }
+   const auto* before = previous.FindDict("latencies");
+   const auto* after = current.FindDict("latencies");
+   // 结构相同保证顺序、账号与节点 ID 一致，list 的直接子项全部为 NodeButton。
+@@ -289,16 +357,11 @@ std::u16string AppendProxyMenu(
+       copy(u"适用于所有普通标签页", u"Applies to all regular tabs",
+            u"適用於所有一般分頁");
+   auto* header = Row(panel);
+-  auto* icon = header->AddChildView(std::make_unique<views::ImageView>());
+-  icon->SetImage(ui::ImageModel::FromVectorIcon(vector_icons::kGlobeIcon,
+-                                                ui::kColorIconSecondary, 20));
+   const auto title = copy(u"代理模式", u"Proxy mode", u"代理模式");
+-  auto* heading = Caption(header, title);
+-  heading->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+-  heading->SetEnabledColor(ui::kColorLabelForeground);
++  auto* heading = Heading(header, title, vector_icons::kGlobeIcon);
+   heading->SetTooltipText(scope);
+-  Flex(header, heading);
+   if (available || mode != "direct") {
++    Flex(header, heading);
+     auto* modes = Row(panel, true);
+     modes->GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
+     modes->GetViewAccessibility().SetName(title);
+@@ -337,83 +400,82 @@ std::u16string AppendProxyMenu(
+             ? copy(u"订阅核验失败", u"Subscription check failed",
+                    u"訂閱核驗失敗")
+             : copy(u"暂无可用节点", u"No active nodes", u"目前沒有可用節點");
+-    Caption(panel, direct + u" · " + hint);
++    // 无可选节点时把状态收在标题行，给下方的本站设置让出空间。
++    auto* status_label = Caption(header, direct + u" · " + hint);
++    status_label->SetHorizontalAlignment(gfx::ALIGN_RIGHT);
++    status_label->SetTextStyle(views::style::STYLE_BODY_4);
++    status_label->SetElideBehavior(gfx::ELIDE_TAIL);
++    Flex(header, status_label);
+   }
+   const auto settings_name = copy(u"代理设置", u"Proxy settings", u"代理設定");
+-  auto* gear = Action(header, {}, settings);
+-  gear->SetImageModel(
+-      views::Button::STATE_NORMAL,
+-      ui::ImageModel::FromVectorIcon(vector_icons::kSettingsIcon,
+-                                     ui::kColorIconSecondary, 18));
+-  gear->SetMinSize(gfx::Size());
+-  gear->SetPreferredSize(gfx::Size(28, 28));
+-  gear->SetCustomPadding(gfx::Insets(4));
+-  gear->SetTooltipText(settings_name);
+-  gear->GetViewAccessibility().SetName(settings_name);
++  IconAction(header, settings_name,
++             ui::ImageModel::FromVectorIcon(vector_icons::kSettingsIcon,
++                                            ui::kColorIconSecondary, 18),
++             settings);
+ 
+   bool selected_node = false;
++  const bool switching = status == "connecting";
++  const bool failed = status == "error";
++  auto* bar = available || failed ? Row(panel) : nullptr;
++  if (available) {
++    const auto nodes_title = mode == "direct"
++                                 ? copy(u"预选节点", u"Preset nodes", u"預選節點")
++                                 : copy(u"代理节点", u"Proxy nodes", u"代理節點");
++    Flex(bar, Heading(bar, nodes_title, vector_icons::kRouterIcon));
++  }
++  if (failed) {
++    auto* state_label = Caption(bar, copy(u"连接失败", u"Connection failed", u"連線失敗"));
++    state_label->SetTextStyle(views::style::STYLE_BODY_4);
++    const auto hint = copy(u"请重试或切换节点", u"Retry or switch nodes",
++                           u"請重試或切換節點");
++    state_label->SetTooltipText(hint);
++    state_label->GetViewAccessibility().SetDescription(hint);
++  }
+   if (available) {
+-    auto* bar = Row(panel);
+-    Heading(bar, mode == "direct"
+-                     ? copy(u"预选节点", u"Preset nodes", u"預選節點")
+-                     : copy(u"代理节点", u"Proxy nodes", u"代理節點"));
+     const auto* results = state.FindDict("latencies");
+     const bool testing = state.FindBool("testing").value_or(false);
+     const auto test_name = copy(u"测速", u"Test", u"測速");
+-    auto* test = Action(bar, testing ? std::u16string() : test_name,
+-                        base::BindRepeating(measure, owner));
++    auto* test = IconAction(
++        bar, test_name,
++        ui::ImageModel::FromVectorIcon(kBoltIcon, ui::kColorSysPrimary, 16),
++        base::BindRepeating(measure, owner));
+     test->SetID(kTestButtonId);
+-    test->SetImageLabelSpacing(4);
+-    test->SetImageModel(
+-        views::Button::STATE_NORMAL,
+-        ui::ImageModel::FromVectorIcon(vector_icons::kRefreshIcon,
+-                                       ui::kColorSysPrimary, 14));
+-    test->SetMinSize(gfx::Size());
+-    test->SetPreferredSize(gfx::Size(64, 28));
+-    test->SetCustomPadding(gfx::Insets::VH(4, 6));
+     const auto tip = copy(u"通过各节点测量 HTTPS 响应延迟",
+                           u"Test HTTPS latency through each node",
+                           u"透過各節點測量 HTTPS 回應延遲");
+-    test->SetTooltipText(tip);
+-    test->GetViewAccessibility().SetName(test_name);
+     test->GetViewAccessibility().SetDescription(tip);
+     test->SetEnabled(!testing);
+     // 长订阅单独滚动，本站功能不会被几十个节点挤到弹窗底部。
+     views::View* list;
+-    if (nodes->size() > 5) {
++    if (nodes->size() > kVisibleNodes) {
+       auto* scroll = panel->AddChildView(std::make_unique<views::ScrollView>());
+       scroll->SetHorizontalScrollBarMode(
+           views::ScrollView::ScrollBarMode::kDisabled);
+       scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
+           views::ScrollBar::Orientation::kVertical));
+-      scroll->ClipHeightTo(0, 5 * 32 + 4 * 2);
++      scroll->ClipHeightTo(0, kVisibleNodes * kNodeHeight +
++                                  (kVisibleNodes - 1) * kNodeSpacing);
+       list = scroll->SetContents(std::make_unique<views::View>());
+     } else {
+       list = panel->AddChildView(std::make_unique<views::View>());
+     }
+     list->SetID(kNodeListId);
+     list->SetLayoutManager(std::make_unique<views::BoxLayout>(
+-        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
++        views::BoxLayout::Orientation::kVertical, gfx::Insets(), kNodeSpacing));
+     for (const auto& item : *nodes) {
+       auto id = Read(item.GetDict(), "id");
+       selected_node |= id == node;
+       list->AddChildView(std::make_unique<NodeButton>(
+           base::BindRepeating(select, owner, id),
+           base::UTF8ToUTF16(Read(item.GetDict(), "name")), id == node,
++          mode != "direct" && switching,
+           results ? results->Find(id) : nullptr, testing, copy));
+     }
+   }
+ 
+   // 切换中或失败时，匹配结果不能证明连接已生效。
+-  if (status == "connecting" || status == "error") {
+-    Caption(panel, status == "connecting"
+-                       ? copy(u"正在切换连接…", u"Switching connection…",
+-                              u"正在切換連線…")
+-                       : copy(u"连接失败，请重试或切换节点",
+-                              u"Connection failed. Retry or switch nodes.",
+-                              u"連線失敗，請重試或切換節點"));
++  if (switching || failed)
+     return {};
+-  }
+   if (available && state.FindBool("failed").value_or(false))
+     Caption(panel, copy(u"暂时无法核验订阅",
+                         u"Subscription verification is unavailable.",
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 18fc27096ae836babf652f68b1eb5ac17a5d3ca3..b25731f94d07b46f52324964582424554776a031 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -85,7 +85,7 @@ constexpr bool kUnifiedShield = true;
+ constexpr bool kUnifiedShield = false;
+ #endif
+ constexpr int kBubbleWidth = kUnifiedShield ? 360 : 440;
+-constexpr int kSectionSpacing = 10;
++constexpr int kSectionSpacing = kUnifiedShield ? 16 : 10;
+ constexpr base::TimeDelta kIntroDuration = base::Seconds(4);
+ 
+ aegis::AegisService* ServiceForBrowser(BrowserWindowInterface* browser) {
+@@ -238,21 +238,9 @@ std::unique_ptr<views::View> CreatePanel(int spacing = kUnifiedShield ? 6 : 10)
+   return panel;
+ }
+ 
+-enum class SectionStyle { kOutlined, kTonal };
+-
+-// 控件与所属功能共用一个可朗读的卡片；配置区描边，本站防护统计使用主题底色。
+-views::View* AddShieldSection(views::View* parent, const std::u16string& title,
+-                              SectionStyle style = SectionStyle::kOutlined) {
++// 分组共用弹窗的内容边界，用标题和组间距区分作用域。读屏仍可按组导航。
++views::View* AddShieldSection(views::View* parent, const std::u16string& title) {
+   auto* section = parent->AddChildView(CreatePanel());
+-  if (style == SectionStyle::kTonal) {
+-    section->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(8, 12)));
+-    section->SetBackground(
+-        views::CreateRoundedRectBackground(ui::kColorSysSurface2, 12));
+-  } else {
+-    section->SetBorder(views::CreatePaddedBorder(
+-        views::CreateRoundedRectBorder(1, 12, ui::kColorSeparator),
+-        gfx::Insets::VH(7, 11)));
+-  }
+   section->GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
+   section->GetViewAccessibility().SetName(title);
+   return section;
+@@ -1165,7 +1153,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   base::DictValue proxy_state_;
+ #endif
+ 
+-  // 普通窗口将域名和分流结果放在代理卡内；私密窗口只在本站操作上方显示域名。
++  // 普通窗口将域名和分流结果归入代理分组；私密窗口只在本站操作上方显示域名。
+   void AppendHostRow(views::View* parent, const std::u16string& route) {
+     auto* row = parent->AddChildView(std::make_unique<views::View>());
+     auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+@@ -1335,8 +1323,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   // 盾牌只显示本站汇总与操作，单条事件及其域名留在防护详情页。
+   void AppendProtectionSummary() {
+     const auto name = Copy(u"本站防护", u"Site protection", u"本站防護");
+-    auto* card = AddShieldSection(panel_, name, SectionStyle::kTonal);
+-    auto* heading = card->AddChildView(std::make_unique<views::View>());
++    auto* section = AddShieldSection(panel_, name);
++    auto* heading = section->AddChildView(std::make_unique<views::View>());
+     auto* layout = heading->SetLayoutManager(std::make_unique<views::BoxLayout>(
+         views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
+     const auto state = aegis::GetShieldStatus(
+@@ -1362,7 +1350,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     toggle->SetTooltipText(SiteProtectionAction());
+     toggle->GetViewAccessibility().SetName(*title);
+     toggle->GetViewAccessibility().SetDescription(SiteProtectionHint());
+-    auto* stats = card->AddChildView(std::make_unique<views::View>());
++    auto* stats = section->AddChildView(std::make_unique<views::View>());
+     auto* columns = stats->SetLayoutManager(std::make_unique<views::BoxLayout>(
+         views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
+     auto add_stat = [&](const std::u16string& name, int count) {
+@@ -1392,13 +1380,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+   }
+ 
+-  // 增强分组末尾的链接打开所有网站的规则，关闭本站增强后仍可管理其他网站。
++  // 规则管理入口与总开关同列，收起本站选项后仍然可达。
+   void AppendSiteRulesLink(views::View* parent) {
+-    auto* row = parent->AddChildView(std::make_unique<views::View>());
+-    row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+-        views::BoxLayout::Orientation::kHorizontal,
+-        gfx::Insets::TLBR(0, 20, 0, 0)));
+-    auto* link = row->AddChildView(std::make_unique<views::MdTextButton>(
++    auto* link = parent->AddChildView(std::make_unique<views::MdTextButton>(
+         base::BindRepeating(&AegisPageBubble::OpenManager, weak_.GetWeakPtr(),
+                             std::string()),
+         Copy(u"网站规则", u"Site rules", u"網站規則")));
+@@ -1419,6 +1403,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     auto* title = AddLabel(heading, name);
+     title->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+     layout->SetFlexForView(title, 1);
++    AppendSiteRulesLink(heading);
+     // 读取旧规则的 disabled 位；关闭只改变这一位，重新开启即沿用原有选项。
+     auto* toggle = heading->AddChildView(std::make_unique<views::ToggleButton>(
+         base::BindRepeating(&AegisPageBubble::SetSiteRuleFlag,
+@@ -1486,8 +1471,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     } else if (!kUnifiedShield || tools_enabled) {
+       AppendSiteRuleControls(rules, rule);
+     }
+-    if (kUnifiedShield)
+-      AppendSiteRulesLink(rules);
+     if (!ready)
+       return;
+     AppendScripts(parent, store);
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 948f3b1a628e21ab63e4321c5d7a15ce308b18e3..62db1b5ad819a495d98849318d0dc905d852b4ec 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -61,13 +61,22 @@ if (!is_android) {
+     public_deps = [ "//base", "//content/public/browser" ]
+   }
+ 
+-  # 原生头像菜单和 WebUI 通过弹窗自己的 WebContents 协调关闭。
++  # 头像菜单和账号页共用宿主，关闭回调只属于它创建的 WebContents。
+   source_set("link_signout_dialog") {
+     sources = [
+       "link_signout_dialog.cc",
+       "link_signout_dialog.h",
+     ]
+     public_deps = [ "//base", "//content/public/browser" ]
++    deps = [
++      "//chrome/browser:browser_process",
++      "//chrome/browser/ui/webui",
++      "//chrome/common/aegis",
++      "//components/web_modal",
++      "//ui/gfx/geometry",
++      "//ui/web_dialogs",
++      "//url",
++    ]
+   }
+ 
+   # 显式生成依赖保证切换环境后重新编译账号网络客户端。
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index b61b586dd054233a8f9dbe394b23f378a7f40615..eb46e934b4bbdf22ef2db5dbdc15f32978028afe 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -5,6 +5,7 @@
+ #include "base/functional/bind.h"
+ #include "base/json/json_reader.h"
+ #include "base/json/json_writer.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/history/history_service_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/aegis/link_background_sync.h"
+@@ -133,6 +134,20 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     RejectJavascriptCallback(callback, base::Value("busy"));
+     return;
+   }
++  if (action == "openSignout") {
++    const auto& url = contents->GetLastCommittedURL();
++    const auto epoch = Field(input, "epoch");
++    // 只有显示当前账号的设置标签可发起，首启页和隐藏的自动同步页都不能打开弹窗。
++    if (page != GURL(aegis::link::kPage) || url == GURL(aegis::link::kBackgroundPage) ||
++        aegis::link::FirstRunChoice::From(contents) || user_id_.empty() ||
++        Field(input, "account") != user_id_ || epoch.empty()) {
++      RejectJavascriptCallback(callback, base::Value("account"));
++      return;
++    }
++    aegis::link::SignoutDialog::Show(contents, epoch);
++    ResolveJavascriptCallback(callback, base::Value(true));
++    return;
++  }
+   if (action == "requestSync" || action == "portalProfile") {
+     if (user_id_.empty() || Field(input, "account") != user_id_ ||
+         aegis::link::FirstRunChoice::From(contents)) {
+@@ -159,7 +174,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     return;
+   }
+   if (action == "logout" || action == "signoutExtensions") {
+-    if ((page != GURL(aegis::link::kSignoutPage) && page != GURL(aegis::link::kPage)) ||
++    if (page != GURL(aegis::link::kSignoutPage) ||
+         user_id_.empty() || csrf_.empty() || Field(input, "account") != user_id_) {
+       RejectJavascriptCallback(callback, base::Value("account"));
+       return;
+@@ -378,6 +393,10 @@ void LinkAccountHandler::Received(std::string callback,
+     csrf_ = Field(*data, "csrf_token");
+     base::DictValue result;
+     result.Set("id", user_id_);
++    if (page == GURL(aegis::link::kPage))
++      result.Set("signoutLabel", base::UTF16ToUTF8(aegis::link::SignoutDialog::Label()));
++    if (page == GURL(aegis::link::kSignoutPage))
++      result.Set("expectedEpoch", aegis::link::SignoutDialog::ExpectedEpoch(web_ui()->GetWebContents()));
+     result.Set("email", Field(*principal, "email"));
+     result.Set("origin", url::Origin::Create(Portal()).Serialize());
+     ResolveJavascriptCallback(id, result);
+diff --git a/chrome/browser/ui/webui/aegis/link_signout_dialog.cc b/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
+index 8d46e0195049f74d1fccc6b798a932af65bb87e3..0b9f6a86a4903b2d50b284422a4135b5f5e7293d 100644
+--- a/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
++++ b/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
+@@ -1,7 +1,44 @@
+ // 回调随模态窗口的 WebContents 释放，关闭父标签时无需另外清理。
+ #include "chrome/browser/ui/webui/aegis/link_signout_dialog.h"
+ 
++#include "base/functional/bind.h"
++#include "chrome/browser/browser_process.h"
++#include "chrome/browser/ui/webui/constrained_web_dialog_ui.h"
++#include "chrome/common/aegis/link_account.h"
++#include "components/web_modal/web_contents_modal_dialog_manager.h"
++#include "ui/gfx/geometry/size.h"
++#include "ui/web_dialogs/web_dialog_delegate.h"
++#include "url/gurl.h"
++
+ namespace aegis::link {
+-SignoutDialog::SignoutDialog(base::OnceClosure close) : close_(std::move(close)) {}
++std::u16string SignoutDialog::Label() {
++  return g_browser_process->GetApplicationLocale().starts_with("zh")
++             ? u"在 Aegis Browser 中退出账号" : u"Sign out of Aegis Browser";
++}
++
++void SignoutDialog::Show(content::WebContents* parent, std::string expected_epoch) {
++  // 快速重复触发时将焦点留在现有模态窗，不叠加第二次退出操作。
++  auto* manager = web_modal::WebContentsModalDialogManager::FromWebContents(parent);
++  if (!manager || manager->IsDialogActive()) return;
++  auto dialog = std::make_unique<ui::WebDialogDelegate>();
++  dialog->set_dialog_content_url(GURL(kSignoutPage));
++  dialog->set_show_dialog_title(false);
++  dialog->set_accessible_dialog_title(Label());
++  dialog->set_delete_on_close(false);
++  auto* host = ShowConstrainedWebDialogWithAutoResize(
++      parent->GetBrowserContext(), std::move(dialog), parent,
++      gfx::Size(448, 165), gfx::Size(448, 430));
++  host->GetWebContents()->SetUserData(&kKey, std::make_unique<SignoutDialog>(
++      base::BindOnce(&ConstrainedWebDialogDelegate::OnDialogCloseFromWebUI,
++                     base::Unretained(host)), std::move(expected_epoch)));
++}
++
++std::string SignoutDialog::ExpectedEpoch(content::WebContents* contents) {
++  const auto* data = static_cast<SignoutDialog*>(contents->GetUserData(&kKey));
++  return data ? data->expected_epoch_ : std::string();
++}
++
++SignoutDialog::SignoutDialog(base::OnceClosure close, std::string expected_epoch)
++    : close_(std::move(close)), expected_epoch_(std::move(expected_epoch)) {}
+ SignoutDialog::~SignoutDialog() = default;
+ }  // namespace aegis::link
+diff --git a/chrome/browser/ui/webui/aegis/link_signout_dialog.h b/chrome/browser/ui/webui/aegis/link_signout_dialog.h
+index 11e022bc9b36d882f97621d7b700c45f8842fa82..de303c45aad74c4611aabef6d36954c0f4f27c7f 100644
+--- a/chrome/browser/ui/webui/aegis/link_signout_dialog.h
++++ b/chrome/browser/ui/webui/aegis/link_signout_dialog.h
+@@ -1,7 +1,8 @@
+-// 只有头像菜单创建的模态 WebContents 持有关闭其宿主的一次性回调。
++// 头像菜单与账号页共用当前标签的退出窗口。只有弹窗自身可关闭原生宿主。
+ #ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SIGNOUT_DIALOG_H_
+ #define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_SIGNOUT_DIALOG_H_
+ #include <memory>
++#include <string>
+ #include <utility>
+ #include "base/functional/callback.h"
+ #include "base/supports_user_data.h"
+@@ -9,12 +10,13 @@
+ namespace aegis::link {
+ class SignoutDialog : public base::SupportsUserData::Data {
+  public:
+-  explicit SignoutDialog(base::OnceClosure close);
++  // 为两个入口和弹窗的无障碍标题提供同一份本地化名称。
++  static std::u16string Label();
++  // 账号页传入显示中的关联标记，核验期间换号时不能改为退出新账号。
++  static void Show(content::WebContents* parent, std::string expected_epoch = {});
++  static std::string ExpectedEpoch(content::WebContents* contents);
++  SignoutDialog(base::OnceClosure close, std::string expected_epoch);
+   ~SignoutDialog() override;
+-  // 宿主管理 WebContents 的生命周期，关闭回调不可转移到其他标签页。
+-  static void Attach(content::WebContents* contents, base::OnceClosure close) {
+-    contents->SetUserData(&kKey, std::make_unique<SignoutDialog>(std::move(close)));
+-  }
+   // 普通标签也能打开历史退出地址，但不能据此关闭浏览器窗口。
+   static bool Close(content::WebContents* contents) {
+     auto data = contents->TakeUserData(&kKey);
+@@ -25,6 +27,7 @@ class SignoutDialog : public base::SupportsUserData::Data {
+  private:
+   inline static constexpr char kKey = 0;
+   base::OnceClosure close_;
++  const std::string expected_epoch_;
+ };
+ }  // namespace aegis::link
+ #endif

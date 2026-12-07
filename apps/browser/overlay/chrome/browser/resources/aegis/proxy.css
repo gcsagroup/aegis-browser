@@ -1,7 +1,8 @@
 /* 连接状态属于代理页；页头、卡片、下拉框和登录操作使用共享设置组件。 */
 [hidden], #plan:empty, #planStatus:empty, #proxyState:empty { display: none; }
 .proxy-card > section { padding: 0; margin: 0; border: 0; background: transparent; }
-.proxy-card > section + section:not([hidden]) { margin-top: 16px; }
+/* 仅在相邻的可见分组间留白，隐藏的访客区不占首行空间。 */
+.proxy-card > section:not([hidden]) + section:not([hidden]) { margin-top: 16px; }
 #directTitle, .account-row h2 { margin: 0; font-size: 16px; font-weight: 600; }
 #directHint { margin: 4px 0 16px; color: var(--settings-muted); }
 .account-row, .connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -18,7 +19,6 @@
   color: light-dark(#087154,#7ae0bb);
 }
 #plan { margin-top: 8px; color: var(--settings-muted); }
-#proxies { padding-top: 16px; border-top: 1px solid var(--settings-border); }
 .controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
 label { display: grid; gap: 8px; min-width: 0; font-weight: 600; }
 .connection { margin-top: 18px; justify-content: space-between; }

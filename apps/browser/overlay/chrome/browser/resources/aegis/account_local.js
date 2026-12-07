@@ -65,13 +65,13 @@ function splitTree(tree, hidden) {
     }
     return result;
   }
-  return { value, restore, count: privateIDs.size };
+  return { value, restore };
 }
 
 // 合并前隐藏本机条目，写回原生模型前恢复。单值设置不能拆分，确认前保持本机原值。
 export function partitionLocal(kind, local, ids) {
-  if (!ids.length) return { value: local, count: 0, restore: (value) => value };
-  if (["settings", "preferences", "themes"].includes(kind)) return { count: 1 };
+  if (!ids.length) return { value: local, restore: (value) => value };
+  if (["settings", "preferences", "themes"].includes(kind)) return { value: undefined };
   const hidden = new Set(ids);
   if (kind === "bookmark_tree") return splitTree(local, hidden);
   const value = { ...local };
@@ -83,7 +83,6 @@ export function partitionLocal(kind, local, ids) {
   }
   return {
     value,
-    count: Object.keys(retained).length,
     restore(merged) {
       for (const id of Object.keys(retained)) {
         if (Object.hasOwn(merged, id)) throw new Error("localConflict");

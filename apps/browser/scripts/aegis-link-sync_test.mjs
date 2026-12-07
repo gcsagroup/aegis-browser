@@ -144,7 +144,6 @@ test("本机书签保留顺序和子树，重叠 UUID 或丢失父级时拒绝�
   tree.bar.push({ id: "new" });
   const view = partitionLocal("bookmark_tree", tree, ids);
   assert.deepEqual(view.value.bar, [{ id: "new" }]);
-  assert.equal(view.count, 3);
   assert.deepEqual(view.restore(view.value), tree);
   assert.throws(
     () => view.restore({ ...view.value, other: [{ id: "old" }] }),
@@ -158,14 +157,14 @@ test("本机书签保留顺序和子树，重叠 UUID 或丢失父级时拒绝�
   assert.throws(() => moved.restore({ ...view.value, bar: [] }), /localConflict/);
 });
 
-test("新地址自动上传，旧地址须明确保存，写入失败不丢失保护，换号后重建边界", async (t) => {
+test("换号后的新地址自动上传，旧地址单独授权且失败可重试", async (t) => {
   mockStorage(t);
   const user = await bindAccount({ origin: "https://portal.example", id: "one" });
+  user.firstLink = false;  // 模拟此前关联过其他账号的个人资料。
   const master = await newKey();
   const kind = "addresses";
   const binding = JSON.stringify(["aegis-link-v1", user.origin, user.id, kind]);
   let base,
-    count,
     fail = false;
   const store = {
     read: async () => base,
@@ -197,29 +196,26 @@ test("新地址自动上传，旧地址须明确保存，写入失败不丢失�
       {
         epoch,
         importLocal,
-        report: (n) => {
-          count = n;
-        },
       },
       store,
     );
   await run();
-  assert.equal(count, 1);
+  assert.deepEqual(base.ids, ["old"]);
   assert.deepEqual(local, { old: "private", remote: "saved" });
   local.next = "new";
   await run();
   assert.deepEqual(cloud, { remote: "saved", next: "new" });
   fail = true;
   await assert.rejects(run(true), /network/);
-  assert.equal(count, 1);
+  assert.deepEqual(base.ids, ["old"]);
   fail = false;
   await run();
   assert.ok(!cloud.old);
   await run(true);
   assert.equal(cloud.old, "private");
-  assert.equal(count, 0);
+  assert.deepEqual(base.ids, []);
   await run(false, "same-data");
-  assert.equal(count, 0);
+  assert.deepEqual(base.ids, []);
   await assert.rejects(run(true, "stale-confirmation"), /account/);
   local = { other: "different account" };
   await run(false, "after-switch");
@@ -236,7 +232,7 @@ test("出厂偏好可自动下载，已有个性化设置等待确认", async ()
   }
   const local = { defaultSize: 22 };
   const ids = await existingIDs("preferences", local, () => ({ defaultSize: 16 }));
-  assert.deepEqual(partitionLocal("preferences", local, ids), { count: 1 });
+  assert.equal(partitionLocal("preferences", local, ids).value, undefined);
 });
 
 const never = () => assert.fail("不应要求用户交互");
@@ -262,6 +258,7 @@ async function syncFixture(owner, kind, local, cloud) {
       return state.local;
     }
     const version = String(state.writes + 1);
+    if (action === "read" && state.cloud === undefined) return { version: "0" };
     if (action === "read")
       return { version, envelope: await seal(state.cloud, master, binding) };
     assert.equal(action, "write");
@@ -279,11 +276,52 @@ async function syncFixture(owner, kind, local, cloud) {
       master,
       never,
       never,
-      { epoch: state.user.epoch, report: () => {} },
+      { epoch: state.user.epoch },
       store,
     );
   return state;
 }
+
+// 首次关联按已开启的类别合并已有条目。失败后自动重试，同一结果不重复上传。
+test("首次登录静默合并已有地址", async (t) => {
+  mockStorage(t);
+  const state = await syncFixture(
+    { origin: "https://portal.example", id: "one" }, "addresses",
+    { local: "本机地址" }, { remote: "账号地址" },
+  );
+  state.fail = true;
+  await assert.rejects(state.run(), /conflict/);
+  assert.deepEqual(state.local, { local: "本机地址" });
+  state.fail = false;
+  await state.run();
+  assert.deepEqual(state.cloud, { local: "本机地址", remote: "账号地址" });
+  assert.deepEqual({ ...state.local }, state.cloud);
+  await state.run();
+  assert.equal(state.writes, 1);
+});
+
+// 旧版留下的整类私有偏好不随换号上传。仅有确实不同的两份数据才要求处理。
+test("旧字号在云端无副本时静默保留，两端相同时自动接续", async (t) => {
+  mockStorage(t);
+  const state = await syncFixture(
+    { origin: "https://portal.example", id: "two" }, "preferences",
+    { defaultSize: 22 }, undefined,
+  );
+  state.base = { epoch: state.user.epoch, ids: ["preferences"] };
+  await state.run();
+  assert.deepEqual(state.base.ids, ["preferences"]);
+  state.cloud = { defaultSize: 18 };
+  await assert.rejects(state.run(), /localConflict/);
+  assert.equal(state.writes, 0);
+  assert.equal(state.local.defaultSize, 22);
+  state.cloud = { defaultSize: 22 };
+  await state.run();
+  assert.deepEqual(state.base.ids, []);
+  assert.equal(state.writes, 0);
+  state.local = { defaultSize: 24 };
+  await state.run();
+  assert.equal(state.cloud.defaultSize, 24);
+});
 
 // 模拟旧信封和旧原生桥，验证升级后写入的明文只含访问记录。
 test("两端旧访问无日期限制，移除旧标签，换号保护上一账号的历史", async (t) => {
@@ -497,7 +535,7 @@ test("旧口令迁移成功一次后，其他设备仅凭账号即可读回同�
       key,
       never,
       old,
-      { epoch: "first", report: () => {} },
+      { epoch: "first" },
       store,
     );
   await assert.rejects(

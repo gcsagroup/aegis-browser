@@ -55,8 +55,8 @@ export async function synchronize(
         );
       if (migrating || unchanged) {
         base = { ...base, epoch: scope.epoch, ids: base.ids ?? [] };
-      } else if ((kind === "bookmark_tree" || historic) && user.firstLink && !base) {
-        // 首次登录可自动合并书签和历史，不推翻旧版保留清单。
+      } else if (user.firstLink && !base) {
+        // 首次关联的已启用类别共用开关授权。已有加密基线和换号前的私有条目仍保持隔离。
         base = { epoch: scope.epoch, ids: [] };
       } else if (historic) {
         // 换号或重新登录时只认当前账号已同步的访问。其他旧记录留在本机，
@@ -75,16 +75,21 @@ export async function synchronize(
     const importing = scope.importLocal && base.ids.length > 0;
     const ids = importing ? [] : base.ids;
     const part = partitionLocal(kind, entries, ids);
-    if (!importing) scope.report(part.count);
-    // 可拆分的集合继续同步新条目，既有单值偏好则等待用户确认。
-    if (!part.value) return;
-    const left = part.value;
     const raw = await call("read", input);
+    // 换号前整类保留的偏好不能静默上传。云端尚无副本时也没有冲突要提示。
+    if (part.value === undefined && raw.version === "0") return;
     const remote =
       raw.version === "0"
         ? undefined
         : await unseal(raw.envelope, master, binding, requestLegacy);
     const cloud = remote?.value;
+    if (part.value === undefined) {
+      if (!same(entries, cloud)) throw new Error("localConflict");
+      // 两端已经相同即可接续同一账号的基线，无需写入任一端或弹出确认。
+      await store.save(binding, master, { version: raw.version, value: cloud, epoch: scope.epoch, ids: [] });
+      return;
+    }
+    const left = part.value;
     const revisionKey = "revision:" + binding;
     const revision = scope.migrating
       ? JSON.parse(localStorage.getItem(revisionKey) || "null")
@@ -170,7 +175,6 @@ export async function synchronize(
     }
     if (importing || base.version !== version || !same(prior, value))
       await store.save(binding, master, { version, value, epoch: scope.epoch, ids });
-    if (importing) scope.report(0);
     if (revision) localStorage.removeItem(revisionKey);
     return "same";
   });

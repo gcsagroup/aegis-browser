@@ -48,7 +48,7 @@ function activeAccount() {
   return null;
 }
 
-// 调用方持有会话锁。首次关联标记随本次登录保存，后台重试可继续合并书签。
+// 调用方持有会话锁。首次关联标记随本次登录保存，后台重试可继续合并已开启的类别。
 // 退出后各账号的开关仍在，即使关联标记丢失或换站点，也不能当作首次登录。
 export async function bindAccount(user) {
   const active = activeAccount();
@@ -60,7 +60,7 @@ export async function bindAccount(user) {
       firstLink: active.firstLink === true,
     };
   // 原生账号页的本机存储和加密基线库都无记录时才自动合并。
-  // 旧版关联缺少 firstLink，或仅清掉了开关而保留了数据库，都沿用手动确认。
+  // 旧版关联缺少 firstLink，或仅清掉了开关而保留了数据库，均保留原有账号边界。
   const firstLink =
     localStorage.length === 0 && (await indexedDB.databases()).length === 0;
   const oldOwner = "sync-profile-owner:" + user.origin;
@@ -106,15 +106,4 @@ export function toggleKind(user, kind, checked) {
       ),
     ),
   );
-}
-
-// 提示区只记录数量与关联标记，条目标识和内容留在加密基线中。
-export function localCount(user, kind, count) {
-  const key = "sync-local:" + identity(user) + kind;
-  if (count !== undefined) {
-    if (count) localStorage.setItem(key, JSON.stringify({ epoch: user.epoch, count }));
-    else localStorage.removeItem(key);
-  }
-  const saved = JSON.parse(localStorage.getItem(key));
-  return saved?.epoch === user.epoch ? saved.count : 0;
 }

@@ -309,13 +309,12 @@ main:has(#sync:not([hidden])) {
   border-radius: 20px;
   box-shadow: 0 12px 36px -16px #16385636;
 
-  header {
+  header:not(.settings-page-heading) {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) auto;
     gap: 12px;
     align-items: center;
     padding: 18px var(--inset);
-    border-bottom: 1px solid var(--line);
   }
   .brand {
     width: 44px;
@@ -332,9 +331,6 @@ main:has(#sync:not([hidden])) {
   button {
     padding: 8px 16px;
   }
-  #run {
-    padding-inline: 20px;
-  }
   /* 校验会话和同步时仍阻止重复操作，但不让整张卡片瞬间变灰。 */
   button:disabled {
     opacity: 1;
@@ -347,7 +343,7 @@ main:has(#sync:not([hidden])) {
     margin: 0 var(--inset) 16px;
   }
   @media (max-width: 380px) {
-    header {
+    header:not(.settings-page-heading) {
       grid-template-columns: 44px minmax(0, 1fr);
     }
     #logout {
@@ -372,51 +368,6 @@ main:has(#sync:not([hidden])) {
 }
 #syncHint {
   margin: 4px 0 14px;
-}
-/* 未经确认的本机资料单独展示，不把开关的启用混同于导入授权。 */
-#localNotice {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  padding: 8px 12px;
-  margin-bottom: 10px;
-  border-radius: 12px;
-  background: var(--tint);
-}
-#review {
-  background: transparent;
-  color: var(--action);
-  padding: 6px 2px;
-}
-#localData {
-  width: min(90vw, 420px);
-  padding: 24px;
-  font-size: 14px;
-  --action: light-dark(#145ccc, #91bfff);
-  --on-action: light-dark(white, #0f315e);
-}
-#destination {
-  color: var(--action);
-  overflow-wrap: anywhere;
-  margin: 6px 0 14px;
-}
-#imports label {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  min-height: 44px;
-  cursor: pointer;
-}
-#imports input {
-  accent-color: var(--action);
-}
-#localData .actions {
-  justify-content: flex-end;
-  margin-top: 16px;
-}
-#saveLocal:disabled {
-  cursor: default;
 }
 #types label {
   display: grid;
@@ -490,71 +441,8 @@ main:has(#sync:not([hidden])) {
     color: HighlightText;
   }
 }
-#sync .actions {
-  margin-top: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-  justify-content: flex-end;
-}
-/* 状态文字和时间占用同一块空间。长错误提示可换行，窄窗口允许操作按钮另起一行。 */
-#syncFeedback {
-  flex: 1 0 min(100%, 142px);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  color: light-dark(#48616d, #b6cbd3);
-  font-weight: 550;
-  overflow-wrap: anywhere;
-  svg {
-    flex: none;
-    width: 32px;
-    height: 32px;
-    padding: 7px;
-    border-radius: 50%;
-    background: color-mix(in srgb, currentColor 11%, transparent);
-    fill: none;
-    stroke: currentColor;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    stroke-width: 2.2;
-  }
-  path {
-    display: none;
-  }
-  &[data-state="idle"] .cycle,
-  &[data-state="working"] .cycle,
-  &[data-state="done"] .check,
-  &[data-state="error"] .alert {
-    display: block;
-  }
-  &[data-state="working"] {
-    color: var(--action);
-  }
-  &[data-state="done"] {
-    color: light-dark(#08745b, #78dec0);
-  }
-  &[data-state="error"] {
-    color: light-dark(#ad382d, #ffb4a8);
-  }
-}
-#syncTime {
-  display: block;
-  font-size: 12px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  color: light-dark(#48616d, #b6cbd3);
-}
-@media (prefers-reduced-motion: no-preference) {
-  #syncFeedback[data-state="working"] svg {
-    animation: sync-turn 1s linear infinite;
-  }
-  @keyframes sync-turn {
-    to {
-      transform: rotate(-1turn);
-    }
-  }
-}
+/* 静默同步只在需要用户处理时显示恢复入口。 */
+#resolve { margin-top: 14px; }
 
 /* 首启插画由欢迎窗口持有，设置标签页按设置中心的页头、卡片和操作行排列。 */
 body.account-settings { display: block; }
@@ -570,10 +458,22 @@ body.account-settings { display: block; }
 }
 .account-settings main > header.settings-page-heading {
   display: flex;
+  flex-wrap: wrap;
   padding: 0;
   border: 0;
 }
 .account-settings main > header .brand-panel { display: none; }
-.account-settings main > header #logout { margin-inline-start: auto; }
+/* 入口沿用头像菜单的图标与名称。窄窗口可将整项换到下一行。 */
+.account-settings main > header #logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+  border: 0;
+  color: var(--settings-text);
+  background: transparent;
+  font-weight: 400;
+}
+.account-settings main > header #logout:enabled:hover { background: var(--settings-soft); }
 .account-settings #sync { padding: var(--settings-pad); }
 .account-settings #welcome .actions { margin: 0; justify-content: start; }

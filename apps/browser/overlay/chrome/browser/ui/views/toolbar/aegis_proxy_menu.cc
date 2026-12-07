@@ -9,17 +9,23 @@
 #include "base/memory/raw_ptr.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/time/time.h"
 #include "cc/paint/paint_flags.h"
+#include "chrome/app/vector_icons/vector_icons.h"
 #include "components/vector_icons/vector_icons.h"
 #include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/base/models/image_model.h"
 #include "ui/color/color_id.h"
+#include "ui/gfx/animation/animation.h"
+#include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
+#include "ui/gfx/paint_throbber.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/focus_ring.h"
+#include "ui/views/controls/image_view.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
@@ -27,6 +33,7 @@
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/layout/proposed_layout.h"
 #include "ui/views/style/typography.h"
+#include "ui/views/view_utils.h"
 
 namespace aegis::link {
 namespace {
@@ -35,7 +42,12 @@ std::string Read(const base::DictValue& state, std::string_view key) {
   return value ? *value : "";
 }
 
-constexpr int kRowGap = 6;
+constexpr int kHeadingGap = 8;
+constexpr int kIconButtonSize = 28;
+constexpr int kNodeIndicatorSize = 14;
+constexpr int kNodeHeight = 32;
+constexpr int kNodeSpacing = 4;
+constexpr int kVisibleNodes = 5;
 // 仅在代理子树内查找由本菜单创建的控件。
 constexpr int kTestButtonId = 1;
 constexpr int kNodeListId = 2;
@@ -44,7 +56,7 @@ views::View* Row(views::View* parent, bool segmented = false) {
   auto* row = parent->AddChildView(std::make_unique<views::View>());
   row->SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kHorizontal,
-      gfx::Insets(segmented ? 4 : 0), segmented ? 4 : kRowGap));
+      gfx::Insets(segmented ? 4 : 0), segmented ? 4 : kHeadingGap));
   if (segmented)
     row->SetBackground(
         views::CreateRoundedRectBackground(ui::kColorSysSurface2, 12));
@@ -77,43 +89,70 @@ views::MdTextButton* Action(views::View* row,
   return button;
 }
 
-void SetOption(views::MdTextButton* button, bool checked) {
-  button->GetViewAccessibility().SetCheckedState(
-      checked ? ax::mojom::CheckedState::kTrue
-              : ax::mojom::CheckedState::kFalse);
-  if (checked) {
-    button->SetImageLabelSpacing(4);
-    button->SetImageModel(
-        views::Button::STATE_NORMAL,
-        ui::ImageModel::FromVectorIcon(vector_icons::kCheckCircleFilledIcon,
-                                       ui::kColorSysPrimary, 14));
-  }
+// 图标操作共用点击区域。名称用于悬停提示和读屏，不占用面板的文字空间。
+views::MdTextButton* IconAction(views::View* row,
+                                const std::u16string& name,
+                                const ui::ImageModel& icon,
+                                base::RepeatingClosure action) {
+  auto* button = Action(row, {}, std::move(action));
+  button->SetImageModel(views::Button::STATE_NORMAL, icon);
+  button->SetMinSize(gfx::Size());
+  button->SetPreferredSize(gfx::Size(kIconButtonSize, kIconButtonSize));
+  button->SetCustomPadding(gfx::Insets(4));
+  button->SetTooltipText(name);
+  button->GetViewAccessibility().SetName(name);
+  return button;
 }
 
 using CopyText = std::u16string (*)(std::u16string,
                                     std::u16string,
                                     std::u16string);
 
-// 原生动画的圆弧会周期性收缩到一点。先画淡色轨道，短请求也能看清进度圈。
-class LatencySpinner : public views::Throbber {
-  METADATA_HEADER(LatencySpinner, views::Throbber)
+// 节点左侧显示连接切换，右侧显示独立的测速进度。减少动态效果时
+// 使用固定相位，读屏状态由节点按钮统一提供。
+class ProxyActivityIndicator : public views::Throbber {
+  METADATA_HEADER(ProxyActivityIndicator, views::Throbber)
  public:
-  LatencySpinner() : views::Throbber(16) {
-    SetColorId(ui::kColorSysPrimary);
-    Start();
+  enum class Kind { kSwitching, kMeasuring };
+  explicit ProxyActivityIndicator(Kind kind)
+      : views::Throbber(kNodeIndicatorSize), kind_(kind) {
+    GetViewAccessibility().SetIsIgnored(true);
+    if (!gfx::Animation::PrefersReducedMotion()) Start();
   }
+
   void OnPaint(gfx::Canvas* canvas) override {
-    cc::PaintFlags track;
-    track.setColor(GetColorProvider()->GetColor(ui::kColorSysPrimary));
-    track.setAlphaf(0.24f);
-    track.setAntiAlias(true);
-    track.setStyle(cc::PaintFlags::kStroke_Style);
-    track.setStrokeWidth(2);
-    canvas->DrawCircle(GetContentsBounds().CenterPoint(), 6, track);
-    views::Throbber::OnPaint(canvas);
+    const auto elapsed = IsRunning() ? base::TimeTicks::Now().since_origin()
+                                     : base::Milliseconds(400);
+    const auto bounds = GetContentsBounds();
+    cc::PaintFlags paint;
+    paint.setAntiAlias(true);
+    if (kind_ == Kind::kSwitching) {
+      const double phase = (elapsed.InMilliseconds() % 1500) / 1500.0;
+      const float spread = static_cast<float>(
+          gfx::Tween::CalculateValue(gfx::Tween::EASE_OUT, phase));
+      paint.setColor(GetColorProvider()->GetColor(ui::kColorSysPrimary));
+      const gfx::PointF center(bounds.CenterPoint());
+      canvas->DrawCircle(center, 2.25f, paint);
+      paint.setStyle(cc::PaintFlags::kStroke_Style);
+      paint.setStrokeWidth(1.15f);
+      paint.setAlphaf(0.75f * (1.0f - spread));
+      canvas->DrawCircle(center, 3.0f + 3.25f * spread, paint);
+      return;
+    }
+    const auto ink = GetColorProvider()->GetColor(ui::kColorSysOnSurfaceSubtle);
+    constexpr float kStroke = 1.25f;
+    paint.setColor(ink);
+    paint.setAlphaf(0.14f);
+    paint.setStyle(cc::PaintFlags::kStroke_Style);
+    paint.setStrokeWidth(kStroke);
+    canvas->DrawCircle(bounds.CenterPoint(), bounds.width() / 2 - 1, paint);
+    gfx::PaintThrobberSpinning(canvas, bounds, SkColorSetA(ink, 0xc4),
+                               elapsed, kStroke);
   }
+ private:
+  const Kind kind_;
 };
-BEGIN_METADATA(LatencySpinner)
+BEGIN_METADATA(ProxyActivityIndicator)
 END_METADATA
 
 // 延迟是行内只读状态。整行包括右侧数字都可选择，键盘和读屏只聚焦一次。
@@ -123,25 +162,47 @@ class NodeButton : public views::MdTextButton {
   NodeButton(base::RepeatingClosure select,
              const std::u16string& name,
              bool selected,
+             bool connecting,
              const base::Value* value,
              bool testing,
              CopyText copy)
       : views::MdTextButton(std::move(select), name),
         selected_(selected),
+        switching_hint_(selected && connecting
+                            ? copy(u"切换中", u"Switching", u"切換中")
+                            : std::u16string()),
         copy_(copy) {
-    SetStyle(selected ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kText);
+    SetStyle(selected ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kDefault);
     label()->SetTextStyle(views::style::STYLE_BODY_3_MEDIUM);
-    if (!selected)
+    GetViewAccessibility().SetCheckedState(selected ? ax::mojom::CheckedState::kTrue
+                                                  : ax::mojom::CheckedState::kFalse);
+    // 共用原生按钮的前置图标槽。换节点时只有新目标用光圈替代勾号，文字不移位。
+    if (selected) {
+      SetImageLabelSpacing(4);
+      if (switching_hint_.empty()) {
+        SetImageModel(views::Button::STATE_NORMAL,
+                      ui::ImageModel::FromVectorIcon(vector_icons::kCheckCircleFilledIcon,
+                                                     ui::kColorSysPrimary, kNodeIndicatorSize));
+      } else {
+        auto* slot = image_container_view();
+        slot->SetPreferredSize(gfx::Size(kNodeIndicatorSize, kNodeIndicatorSize));
+        slot->SetUseDefaultFillLayout(true);
+        slot->AddChildView(std::make_unique<ProxyActivityIndicator>(
+            ProxyActivityIndicator::Kind::kSwitching));
+      }
+    } else {
+      SetBgColorIdOverride(ui::kColorSysSurface2);
       SetEnabledTextColors(ui::kColorLabelForeground);
-    SetOption(this, selected);
+    }
     SetCornerRadius(8);
     // 列表边缘与滚动视口重合，键盘焦点圈内收以免被裁掉。
     if (auto* ring = views::FocusRing::Get(this))
       ring->SetHaloInset(2);
     SetHorizontalAlignment(gfx::ALIGN_LEFT);
-    SetTooltipText(name);
+    SetTooltipText(switching_hint_.empty() ? name : name + u" · " + switching_hint_);
+    GetViewAccessibility().SetName(name);
     SetElideBehavior(gfx::ELIDE_TAIL);
-    SetPreferredSize(gfx::Size(200, 32));
+    SetPreferredSize(gfx::Size(200, kNodeHeight));
     UpdateResult(value, testing);
   }
 
@@ -151,9 +212,9 @@ class NodeButton : public views::MdTextButton {
       auto* old = latency_.get();
       latency_ = nullptr;
       RemoveChildViewT(old);
-      GetViewAccessibility().RemoveDescription();
     }
     std::u16string result;
+    std::u16string description = switching_hint_;
     if (value && value->is_int()) {
       result = value->GetInt() == 0
                    ? u"<1 ms"
@@ -169,9 +230,8 @@ class NodeButton : public views::MdTextButton {
         result = copy_(u"连接失败", u"Failed", u"連線失敗");
     } else if (testing) {
       // 进度只画在结果列，读屏仍可获知状态，节点在测速期间仍然可选。
-      latency_ = AddChildView(std::make_unique<LatencySpinner>());
-      GetViewAccessibility().SetDescription(
-          copy_(u"正在测速", u"Testing latency", u"正在測速"));
+      latency_ = AddChildView(std::make_unique<ProxyActivityIndicator>(
+          ProxyActivityIndicator::Kind::kMeasuring));
     }
     if (!result.empty()) {
       auto* label = AddChildView(std::make_unique<views::Label>(result));
@@ -181,12 +241,18 @@ class NodeButton : public views::MdTextButton {
                              : selected_ ? ui::kColorSysOnPrimaryContainer
                                          : ui::kColorLabelForegroundSecondary);
       latency_ = label;
-      GetViewAccessibility().SetDescription(result);
     }
     if (latency_) {
+      if (!description.empty()) description += u" · ";
+      description += result.empty() ? copy_(u"正在测速", u"Testing latency", u"正在測速")
+                                    : result;
       latency_->SetCanProcessEventsWithinSubtree(false);
       latency_->GetViewAccessibility().SetIsIgnored(true);
     }
+    if (description.empty())
+      GetViewAccessibility().RemoveDescription();
+    else
+      GetViewAccessibility().SetDescription(description);
     SetCustomPadding(gfx::Insets::TLBR(6, selected_ ? 12 : 30, 6,
                                        latency_ ? kResultWidth + 20 : 12));
     InvalidateLayout();
@@ -197,7 +263,11 @@ class NodeButton : public views::MdTextButton {
       const views::SizeBounds& bounds) const override {
     auto layout = views::MdTextButton::CalculateProposedLayout(bounds);
     if (latency_ && bounds.is_fully_bounded()) {
-      int right = std::max(0, layout.host_size.width() - 12);
+      // 测速圈的圆心与上方闪电按钮的中心共线，数值仍按行末对齐。
+      const int inset = views::IsViewClass<ProxyActivityIndicator>(latency_)
+                            ? (kIconButtonSize - kNodeIndicatorSize) / 2
+                            : 12;
+      int right = std::max(0, layout.host_size.width() - inset);
       // Throbber 按内容矩形绘制；保持原生直径与行高中线，避免圆弧被拉伸。
       const auto size = latency_->GetPreferredSize();
       int width = std::min({kResultWidth, right, size.width()});
@@ -211,6 +281,7 @@ class NodeButton : public views::MdTextButton {
     return layout;
   }
   const bool selected_;
+  const std::u16string switching_hint_;
   const CopyText copy_;
   static constexpr int kResultWidth = 74;
   raw_ptr<views::View> latency_ = nullptr;
@@ -218,12 +289,15 @@ class NodeButton : public views::MdTextButton {
 BEGIN_METADATA(NodeButton)
 END_METADATA
 
-views::Label* Heading(views::View* row, std::u16string text) {
+// 代理分区沿用本站防护和网站增强的标题样式，右侧空间留给状态与操作。
+views::Label* Heading(views::View* row, std::u16string text,
+                      const gfx::VectorIcon& symbol) {
+  auto* icon = row->AddChildView(std::make_unique<views::ImageView>());
+  icon->SetImage(ui::ImageModel::FromVectorIcon(symbol, ui::kColorIconSecondary,
+                                                20));
   auto* label = Caption(row, text);
-  // 分组标题用较小的常规字重和主题次要色，突出可点击的模式与节点。
-  label->SetTextStyle(views::style::STYLE_BODY_4);
-  label->SetEnabledColor(ui::kColorMenuItemForegroundSecondary);
-  Flex(row, label);
+  label->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+  label->SetEnabledColor(ui::kColorLabelForeground);
   return label;
 }
 
@@ -241,19 +315,14 @@ bool UpdateLatencyOnly(views::View* panel,
   if (!panel || structure(previous) != structure(current))
     return false;
   auto* list = panel->GetViewByID(kNodeListId);
-  auto* test =
-      static_cast<views::MdTextButton*>(panel->GetViewByID(kTestButtonId));
+  auto* test = panel->GetViewByID(kTestButtonId);
   const auto* nodes = current.FindList("nodes");
   if (!test || !list || !nodes || nodes->size() != list->children().size())
     return false;
   const bool testing = current.FindBool("testing").value_or(false);
   const bool was_testing = previous.FindBool("testing").value_or(false);
-  if (testing != was_testing) {
-    const auto name = test->GetViewAccessibility().GetCachedName();
-    test->SetText(testing ? std::u16string() : name);
-    test->GetViewAccessibility().SetName(name);
+  if (testing != was_testing)
     test->SetEnabled(!testing);
-  }
   const auto* before = previous.FindDict("latencies");
   const auto* after = current.FindDict("latencies");
   // 结构相同保证顺序、账号与节点 ID 一致，list 的直接子项全部为 NodeButton。
@@ -288,10 +357,14 @@ std::u16string AppendProxyMenu(
       copy(u"适用于所有普通标签页", u"Applies to all regular tabs",
            u"適用於所有一般分頁");
   auto* header = Row(panel);
-  Heading(header, copy(u"代理模式", u"Proxy mode", u"代理模式"))
-      ->SetTooltipText(scope);
+  const auto title = copy(u"代理模式", u"Proxy mode", u"代理模式");
+  auto* heading = Heading(header, title, vector_icons::kGlobeIcon);
+  heading->SetTooltipText(scope);
   if (available || mode != "direct") {
+    Flex(header, heading);
     auto* modes = Row(panel, true);
+    modes->GetViewAccessibility().SetRole(ax::mojom::Role::kGroup);
+    modes->GetViewAccessibility().SetName(title);
     auto option = [&](std::u16string name, std::string id) {
       auto* button =
           Action(modes, name, base::BindRepeating(select, owner, id));
@@ -327,83 +400,82 @@ std::u16string AppendProxyMenu(
             ? copy(u"订阅核验失败", u"Subscription check failed",
                    u"訂閱核驗失敗")
             : copy(u"暂无可用节点", u"No active nodes", u"目前沒有可用節點");
-    Caption(panel, direct + u" · " + hint);
+    // 无可选节点时把状态收在标题行，给下方的本站设置让出空间。
+    auto* status_label = Caption(header, direct + u" · " + hint);
+    status_label->SetHorizontalAlignment(gfx::ALIGN_RIGHT);
+    status_label->SetTextStyle(views::style::STYLE_BODY_4);
+    status_label->SetElideBehavior(gfx::ELIDE_TAIL);
+    Flex(header, status_label);
   }
   const auto settings_name = copy(u"代理设置", u"Proxy settings", u"代理設定");
-  auto* gear = Action(header, {}, settings);
-  gear->SetImageModel(
-      views::Button::STATE_NORMAL,
-      ui::ImageModel::FromVectorIcon(vector_icons::kSettingsIcon,
-                                     ui::kColorIconSecondary, 18));
-  gear->SetMinSize(gfx::Size());
-  gear->SetPreferredSize(gfx::Size(28, 28));
-  gear->SetCustomPadding(gfx::Insets(4));
-  gear->SetTooltipText(settings_name);
-  gear->GetViewAccessibility().SetName(settings_name);
+  IconAction(header, settings_name,
+             ui::ImageModel::FromVectorIcon(vector_icons::kSettingsIcon,
+                                            ui::kColorIconSecondary, 18),
+             settings);
 
   bool selected_node = false;
+  const bool switching = status == "connecting";
+  const bool failed = status == "error";
+  auto* bar = available || failed ? Row(panel) : nullptr;
   if (available) {
-    auto* bar = Row(panel);
-    Heading(bar, mode == "direct"
-                     ? copy(u"预选节点", u"Preset nodes", u"預選節點")
-                     : copy(u"代理节点", u"Proxy nodes", u"代理節點"));
+    const auto nodes_title = mode == "direct"
+                                 ? copy(u"预选节点", u"Preset nodes", u"預選節點")
+                                 : copy(u"代理节点", u"Proxy nodes", u"代理節點");
+    Flex(bar, Heading(bar, nodes_title, vector_icons::kRouterIcon));
+  }
+  if (failed) {
+    auto* state_label = Caption(bar, copy(u"连接失败", u"Connection failed", u"連線失敗"));
+    state_label->SetTextStyle(views::style::STYLE_BODY_4);
+    const auto hint = copy(u"请重试或切换节点", u"Retry or switch nodes",
+                           u"請重試或切換節點");
+    state_label->SetTooltipText(hint);
+    state_label->GetViewAccessibility().SetDescription(hint);
+  }
+  if (available) {
     const auto* results = state.FindDict("latencies");
     const bool testing = state.FindBool("testing").value_or(false);
     const auto test_name = copy(u"测速", u"Test", u"測速");
-    auto* test = Action(bar, testing ? std::u16string() : test_name,
-                        base::BindRepeating(measure, owner));
+    auto* test = IconAction(
+        bar, test_name,
+        ui::ImageModel::FromVectorIcon(kBoltIcon, ui::kColorSysPrimary, 16),
+        base::BindRepeating(measure, owner));
     test->SetID(kTestButtonId);
-    test->SetImageLabelSpacing(4);
-    test->SetImageModel(
-        views::Button::STATE_NORMAL,
-        ui::ImageModel::FromVectorIcon(vector_icons::kRefreshIcon,
-                                       ui::kColorSysPrimary, 14));
-    test->SetMinSize(gfx::Size());
-    test->SetPreferredSize(gfx::Size(64, 28));
-    test->SetCustomPadding(gfx::Insets::VH(4, 6));
     const auto tip = copy(u"通过各节点测量 HTTPS 响应延迟",
                           u"Test HTTPS latency through each node",
                           u"透過各節點測量 HTTPS 回應延遲");
-    test->SetTooltipText(tip);
-    test->GetViewAccessibility().SetName(test_name);
     test->GetViewAccessibility().SetDescription(tip);
     test->SetEnabled(!testing);
     // 长订阅单独滚动，本站功能不会被几十个节点挤到弹窗底部。
     views::View* list;
-    if (nodes->size() > 5) {
+    if (nodes->size() > kVisibleNodes) {
       auto* scroll = panel->AddChildView(std::make_unique<views::ScrollView>());
       scroll->SetHorizontalScrollBarMode(
           views::ScrollView::ScrollBarMode::kDisabled);
       scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
           views::ScrollBar::Orientation::kVertical));
-      scroll->ClipHeightTo(0, 5 * 32 + 4 * 2);
+      scroll->ClipHeightTo(0, kVisibleNodes * kNodeHeight +
+                                  (kVisibleNodes - 1) * kNodeSpacing);
       list = scroll->SetContents(std::make_unique<views::View>());
     } else {
       list = panel->AddChildView(std::make_unique<views::View>());
     }
     list->SetID(kNodeListId);
     list->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(), kNodeSpacing));
     for (const auto& item : *nodes) {
       auto id = Read(item.GetDict(), "id");
       selected_node |= id == node;
       list->AddChildView(std::make_unique<NodeButton>(
           base::BindRepeating(select, owner, id),
           base::UTF8ToUTF16(Read(item.GetDict(), "name")), id == node,
+          mode != "direct" && switching,
           results ? results->Find(id) : nullptr, testing, copy));
     }
   }
 
   // 切换中或失败时，匹配结果不能证明连接已生效。
-  if (status == "connecting" || status == "error") {
-    Caption(panel, status == "connecting"
-                       ? copy(u"正在切换连接…", u"Switching connection…",
-                              u"正在切換連線…")
-                       : copy(u"连接失败，请重试或切换节点",
-                              u"Connection failed. Retry or switch nodes.",
-                              u"連線失敗，請重試或切換節點"));
+  if (switching || failed)
     return {};
-  }
   if (available && state.FindBool("failed").value_or(false))
     Caption(panel, copy(u"暂时无法核验订阅",
                         u"Subscription verification is unavailable.",

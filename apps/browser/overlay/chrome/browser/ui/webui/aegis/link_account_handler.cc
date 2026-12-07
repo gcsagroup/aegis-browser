@@ -5,6 +5,7 @@
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
+#include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis/link_background_sync.h"
@@ -133,6 +134,20 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     RejectJavascriptCallback(callback, base::Value("busy"));
     return;
   }
+  if (action == "openSignout") {
+    const auto& url = contents->GetLastCommittedURL();
+    const auto epoch = Field(input, "epoch");
+    // 只有显示当前账号的设置标签可发起，首启页和隐藏的自动同步页都不能打开弹窗。
+    if (page != GURL(aegis::link::kPage) || url == GURL(aegis::link::kBackgroundPage) ||
+        aegis::link::FirstRunChoice::From(contents) || user_id_.empty() ||
+        Field(input, "account") != user_id_ || epoch.empty()) {
+      RejectJavascriptCallback(callback, base::Value("account"));
+      return;
+    }
+    aegis::link::SignoutDialog::Show(contents, epoch);
+    ResolveJavascriptCallback(callback, base::Value(true));
+    return;
+  }
   if (action == "requestSync" || action == "portalProfile") {
     if (user_id_.empty() || Field(input, "account") != user_id_ ||
         aegis::link::FirstRunChoice::From(contents)) {
@@ -159,7 +174,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     return;
   }
   if (action == "logout" || action == "signoutExtensions") {
-    if ((page != GURL(aegis::link::kSignoutPage) && page != GURL(aegis::link::kPage)) ||
+    if (page != GURL(aegis::link::kSignoutPage) ||
         user_id_.empty() || csrf_.empty() || Field(input, "account") != user_id_) {
       RejectJavascriptCallback(callback, base::Value("account"));
       return;
@@ -378,6 +393,10 @@ void LinkAccountHandler::Received(std::string callback,
     csrf_ = Field(*data, "csrf_token");
     base::DictValue result;
     result.Set("id", user_id_);
+    if (page == GURL(aegis::link::kPage))
+      result.Set("signoutLabel", base::UTF16ToUTF8(aegis::link::SignoutDialog::Label()));
+    if (page == GURL(aegis::link::kSignoutPage))
+      result.Set("expectedEpoch", aegis::link::SignoutDialog::ExpectedEpoch(web_ui()->GetWebContents()));
     result.Set("email", Field(*principal, "email"));
     result.Set("origin", url::Origin::Create(Portal()).Serialize());
     ResolveJavascriptCallback(id, result);

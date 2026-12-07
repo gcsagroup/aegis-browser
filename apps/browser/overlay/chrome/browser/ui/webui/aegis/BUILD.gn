@@ -61,13 +61,22 @@ if (!is_android) {
     public_deps = [ "//base", "//content/public/browser" ]
   }
 
-  # 原生头像菜单和 WebUI 通过弹窗自己的 WebContents 协调关闭。
+  # 头像菜单和账号页共用宿主，关闭回调只属于它创建的 WebContents。
   source_set("link_signout_dialog") {
     sources = [
       "link_signout_dialog.cc",
       "link_signout_dialog.h",
     ]
     public_deps = [ "//base", "//content/public/browser" ]
+    deps = [
+      "//chrome/browser:browser_process",
+      "//chrome/browser/ui/webui",
+      "//chrome/common/aegis",
+      "//components/web_modal",
+      "//ui/gfx/geometry",
+      "//ui/web_dialogs",
+      "//url",
+    ]
   }
 
   # 显式生成依赖保证切换环境后重新编译账号网络客户端。

@@ -246,7 +246,6 @@ h1 {
   display: grid;
   gap: 0.35rem;
   padding: 0 0 0.9rem;
-  border-bottom: 1px solid var(--line);
 }
 
 .probe button {
@@ -909,7 +908,7 @@ body[data-workspace='protection'] {
     font-variant-numeric: tabular-nums;
   }
   .metric-label, .scope-note { color: var(--muted); font-size: 13px; }
-  .scope-note { margin: 0; padding: 11px var(--inset); border-top: 1px solid var(--line); }
+  .scope-note { margin: 0; padding: 11px var(--inset); }
 
   .activity h2 { margin: 0; font-size: 20px; }
   .activity > .meta, .diagnostics .meta { margin: 6px 0 16px; line-height: 1.65; }

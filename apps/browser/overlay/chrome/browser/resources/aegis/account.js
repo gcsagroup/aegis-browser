@@ -2,14 +2,13 @@
 import { sendWithPromise } from "chrome://resources/js/cr.js";
 import { importAccountKey } from "./account_crypto.js";
 import { synchronize } from "./account_sync.js";
-import { setupSignout } from "./account_signout.js";
+import { openSignoutDialog } from "./account_signout.js";
 import {
   catalog,
   bindAccount,
   unbindAccount,
   syncKinds,
   toggleKind,
-  localCount,
 } from "./account_catalog.js";
 const zh = navigator.language.startsWith("zh");
 const words = new Map(
@@ -33,8 +32,8 @@ const words = new Map(
     ],
     existing: ["First sign-in", "首次登录"],
     existingHint: [
-      "Bookmarks and browsing history on this device automatically merge with those in your account. You choose what else to sync.",
-      "自动合并这台设备和账号中的书签与浏览记录。其他已有内容由你选择是否同步。",
+      "Enabled categories sync automatically with this account. You can change them in account settings.",
+      "已开启的类别会自动同步到此账号，可在账号设置中调整。",
     ],
     welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link"],
     reconnect: ["Retry connection", "重试连接"],
@@ -44,27 +43,13 @@ const words = new Map(
     ],
     signIn: ["Sign in", "登录"],
     skip: ["Not now", "暂不登录"],
-    logout: ["Sign out", "退出账号"],
     choose: ["Sync on this device", "在此设备同步"],
     activeHint: [
       "Enabled items sync automatically with your account and are encrypted.",
       "已开启的项目会自动加密同步到你的账号。",
     ],
-    localNotice: [
-      "Some existing data is only on this device",
-      "部分已有资料仅保存在此设备",
-    ],
-    review: ["Choose what to save", "选择保存内容"],
-    saveLocal: ["Save to account", "保存到账号"],
-    importHint: [
-      "Only the categories you select will be merged into this account.",
-      "只有选中的本机资料会合并到此账号。",
-    ],
-    localConflict: [
-      "Review existing data before merging this category.",
-      "本机与账号中有重叠的条目，请先选择要保存的资料。",
-    ],
-    enabledDone: ["Selected items synced", "已同步所选项目"],
+    localConflict: ["Merge existing device data with this account?", "将此设备的已有资料合并到当前账号？"],
+    mergeLocal: ["Merge this category", "合并此类别"],
     storage: ["Could not save your selection.", "无法保存本机选择，请重试。"],
     legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步"],
     legacyHint: [
@@ -73,12 +58,7 @@ const words = new Map(
     ],
     oldPass: ["Previous passphrase", "旧同步口令"],
     migrate: ["Migrate", "迁移"],
-    sync: ["Sync now", "立即同步"],
-    ready: ["Auto-sync on", "自动同步已开启"],
-    attention: ["Needs attention", "有同步问题待处理"],
-    completedAt: ["Finished at", "完成于"],
     checking: ["Checking account…", "正在确认账号…"],
-    done: ["Synced", "已同步"],
     resolve: ["Resolve sync issues", "处理同步问题"],
     retry: ["Retry", "重试"],
     conflictTitle: ["Both copies have changes", "两台设备的资料都发生了变化"],
@@ -105,8 +85,6 @@ const words = new Map(
       "请在浏览器的扩展管理页确认安装或启用。",
     ],
     ...catalog,
-    none: ["Select what to sync.", "请选择同步内容。"],
-    working: ["Syncing…", "正在同步…"],
   }),
 );
 const tr = (key) => (words.get(key) ?? words.get("network"))[zh ? 1 : 0];
@@ -142,31 +120,10 @@ function pendingKinds(u) {
 }
 function updateAttention() {
   el("resolve").hidden = !user || !pendingKinds(user).length;
-  el("localNotice").hidden = !syncKinds(user).some((kind) => localCount(user, kind));
 }
-// 欢迎页和退出页仍使用独立提示。完成时间只属于本页这次操作，不作为后台同步时间。
-function feedback(key, state = "error", finished) {
-  if (el("sync").hidden) {
-    el("status").textContent = key ? tr(key) : "";
-    return;
-  }
-  el("syncFeedback").dataset.state = state;
-  el("syncMessage").textContent = tr(key);
-  const time = el("syncTime");
-  time.hidden = !finished;
-  if (finished) {
-    time.dateTime = finished.toISOString();
-    time.textContent =
-      tr("completedAt") +
-      " " +
-      finished.toLocaleTimeString(document.documentElement.lang, { hour12: false });
-  }
-}
-// 账号或同步范围变化后，不再沿用上次的成功提示。
-function resetFeedback() {
-  if (el("sync").hidden) return;
-  if (pendingKinds(user).length) feedback("attention");
-  else feedback(syncKinds(user).length ? "ready" : "none", "idle");
+// 后台成功和自动重试不打断页面。前台只解释当前操作的失败原因。
+function feedback(key) {
+  el("status").textContent = key ? tr(key) : "";
 }
 // 其他账号标签页修改开关后也要刷新，不能用过期的界面选择覆盖已关闭的项目。
 function renderSelection() {
@@ -191,7 +148,7 @@ if (!welcomeWindow && menuView() !== "signout") {
   back.hidden = false;
   document.querySelector("main > header").classList.add("settings-page-heading");
   for (const id of ["welcome", "sync"]) el(id).classList.add("settings-card");
-  for (const id of ["login", "run", "confirmLogout"]) el(id).classList.add("primary");
+  for (const id of ["login", "confirmLogout"]) el(id).classList.add("primary");
   for (const id of ["logout", "retry"]) el(id).classList.add("settings-action");
 }
 if (welcomeWindow) {
@@ -216,27 +173,23 @@ function show(account) {
   el("identity").hidden = !user;
   el("identity").textContent = user?.email || "";
   el("sync").hidden = !user;
+  el("logout-label").textContent = user?.signoutLabel || "";
   el("logout").hidden = el("sync").hidden;
   el("welcome").hidden = !!user;
   renderSelection();
-  if (changed) resetFeedback();
+  if (changed) feedback();
 }
-// 会话检查、换号与退出串行执行。只有后台自动任务、手动刷新和用户确认的导入取密钥。
-async function refresh(mode = "identity", imports = []) {
+// 打开设置仅复核身份。后台同步与前台异常恢复沿用同一账号、类别锁和加密基线。
+async function refresh(mode = "identity") {
   const expected = user?.epoch;
   if (busy) return;
   busy = true;
-  const manual = !background && mode !== "identity";
-  const retrying = !el("retry").hidden;
-  const started = performance.now();
-  if (manual && syncKinds(user).length) feedback("working", "working");
   if (welcomeWindow) {
     el("retry").disabled = true;
     el("login").disabled = true;
   } else {
     el("retry").hidden = true;
   }
-  el("run").disabled = true;
   el("logout").disabled = true;
   el("sync").querySelector("fieldset").disabled = true;
   try {
@@ -256,22 +209,10 @@ async function refresh(mode = "identity", imports = []) {
       await call("portalProfile", { account: current.id });
       return;
     }
-    if (!background && mode === "identity") {
-      // 返回标签页只复核账号，保留同一账号刚完成的反馈。连接恢复后清理旧错误。
-      if (retrying) resetFeedback();
-      return;
-    }
+    if (!background && mode === "identity") return;
     if (!background && current.epoch !== expected) throw new Error("account");
-    const selected =
-      mode === "resolve"
-        ? pendingKinds(current)
-        : mode === "import"
-          ? syncKinds(current).filter((kind) => imports.includes(kind))
-          : syncKinds(current);
-    if (!selected.length) {
-      if (manual) resetFeedback();
-      return;
-    }
+    const selected = mode === "resolve" ? pendingKinds(current) : syncKinds(current);
+    if (!selected.length) return;
     const master = await importAccountKey(
       (await call("key", { account: current.id })).key,
     );
@@ -285,47 +226,37 @@ async function refresh(mode = "identity", imports = []) {
           if (!syncKinds(current).includes(kind)) throw new Error("cancelled");
           return call(action, input);
         };
-        await synchronize(guardedCall, current, kind, master, choose, requestLegacy, {
-          epoch: current.epoch,
-          migrating: current.migrating,
-          importLocal: imports.includes(kind),
-          report: (count) => localCount(current, kind, count),
-        });
+        const sync = (importLocal = false) =>
+          synchronize(guardedCall, current, kind, master, choose, requestLegacy, {
+            epoch: current.epoch, migrating: current.migrating, importLocal,
+          });
+        try {
+          await sync();
+        } catch (error) {
+          if (mode !== "resolve" || error.message !== "localConflict") throw error;
+          // 明示类别及目标账号，确认后仍由类别锁和会话标记校验此次合并。
+          el("localSubject").textContent =
+            tr(kind === "preferences" ? "settings" : kind) + " · " + current.email;
+          if (await decision(el("localConflict")) !== "merge") throw new Error("cancelled");
+          await sync(true);
+        }
         localStorage.removeItem(attentionKey(current, kind));
       } catch (error) {
         if (!syncKinds(current).includes(kind)) continue;
+        // 连接中断、版本竞争和模型未就绪由下一轮重试，保留已有的待处理标记。
+        if (background && ["network", "conflict", "unavailable", "cancelled"].includes(error?.message || error)) continue;
         firstError ??= error;
         localStorage.setItem(attentionKey(current, kind), "1");
       }
     }
-    if (manual) {
-      if (firstError) throw firstError;
-      // 读写已完成且锁已释放。只为前台快速成功保留可读的反馈时长，
-      // 后台调度、故障提示及用户确认不等待动画。
-      const finished = new Date();
-      const remaining = 800 - (performance.now() - started);
-      if (remaining > 0 && !document.hidden)
-        await new Promise((resolve) => setTimeout(resolve, remaining));
-      updateAttention();
-      const enabled = syncKinds(current);
-      if (
-        pendingKinds(current).length ||
-        !selected.every((kind) => enabled.includes(kind))
-      ) {
-        resetFeedback();
-      } else {
-        const all = el("localNotice").hidden && enabled.length === selected.length;
-        feedback(all ? "done" : "enabledDone", "done", finished);
-      }
-    }
+    if (!background && firstError) throw firstError;
   } catch (error) {
     const key = error?.message || error;
     if (key === "signin" || !user) {
       show(null);
       if (key === "signin" && location.hash === "#signin") await call("login");
     }
-    if (key === "cancelled") resetFeedback();
-    else feedback(key === "signin" ? "" : key);
+    feedback(["cancelled", "signin"].includes(key) ? "" : key);
     el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
     if (welcomeWindow) {
       el("login").hidden = !el("retry").hidden;
@@ -339,7 +270,6 @@ async function refresh(mode = "identity", imports = []) {
     }
     updateAttention();
     el("sync").querySelector("fieldset").disabled = false;
-    el("run").disabled = false;
     el("logout").disabled = false;
     if (background) await call("finishAutoSync");
   }
@@ -349,8 +279,15 @@ el("skip").onclick = () => call("skip");
 el("retry").onclick = () => refresh();
 el("resolve").onclick = () => refresh("resolve");
 const dedicatedSignout = menuView() === "signout";
-const signout = setupSignout({ call, zh, dedicated: dedicatedSignout, signedOut: () => show(null) });
-el("logout").onclick = () => { if (!busy && user) void signout(user); };
+// 两个入口都由原生标签弹窗确认。设置页传递显示中的账号，防止换号后误退。
+el("logout").onclick = async () => {
+  if (busy || !user) return;
+  try {
+    await call("openSignout", { account: user.id, epoch: user.epoch });
+  } catch (error) {
+    feedback(error?.message || error);
+  }
+};
 async function decision(dialog) {
   if (background) throw new Error("attention");
   dialog.returnValue = "cancel";
@@ -374,89 +311,40 @@ async function requestLegacy() {
     el("oldPass").value = "";
   }
 }
-// 对话框只为当前账号、当前列出的类别授权。关闭或取消均保持原来的本机边界。
-el("review").onclick = async () => {
-  if (!user || busy) return;
-  const account = user;
-  const available = syncKinds(account).filter((kind) => localCount(account, kind));
-  const group = (kind) => (kind === "preferences" ? "settings" : kind);
-  el("destination").textContent = account.email;
-  el("imports").replaceChildren();
-  for (const name of new Set(available.map(group))) {
-    const label = document.createElement("label");
-    const check = document.createElement("input");
-    check.type = "checkbox";
-    check.id = "import-" + name;
-    const count = localCount(account, name);
-    label.append(
-      check,
-      tr(name) + (count && name !== "settings" ? " (" + count + ")" : ""),
-    );
-    el("imports").append(label);
-  }
-  el("saveLocal").disabled = true;
-  try {
-    if ((await decision(el("localData"))) !== "save") return;
-    if (account.epoch !== user?.epoch) throw new Error("account");
-    await refresh(
-      "import",
-      available.filter((kind) => el("import-" + group(kind)).checked),
-    );
-  } catch (error) {
-    if (error.message !== "cancelled") feedback(error.message);
-  }
-};
-el("imports").onchange = () => {
-  el("saveLocal").disabled = !el("imports").querySelector(":checked");
-};
 el("sync").onchange = async ({ target }) => {
   if (!user || !kinds.includes(target.id)) return;
   try {
     toggleKind(user, target.id, target.checked);
     renderSelection();
-    resetFeedback();
+    feedback();
     if (target.checked) await call("requestSync", { account: user.id });
   } catch (error) {
     renderSelection();
     feedback(error instanceof DOMException ? "storage" : error.message || error);
   }
 };
-el("sync").onsubmit = (event) => {
-  event.preventDefault();
-  if (user) void refresh("now");
-};
-let refreshAfterSignout = false;
-el("signout").addEventListener("close", () => {
-  // 弹窗内保持用户确认时的账号，取消后补读其他页面更改的身份和开关。
-  if (refreshAfterSignout && user) void refresh();
-  refreshAfterSignout = false;
-});
 window.addEventListener("storage", ({ key }) => {
   if (dedicatedSignout) return;
-  if (el("signout").open) {
-    refreshAfterSignout = true;
-    return;
-  }
   if (key === null || key.startsWith("sync-profile-")) {
     renderSelection();
-    resetFeedback();
+    feedback();
     if (key === "sync-profile-active" && !background) void refresh();
-  } else if (key.startsWith("sync-attention:") || key.startsWith("sync-local:")) {
+  } else if (key.startsWith("sync-attention:")) {
     updateAttention();
-    if (!busy && key.startsWith("sync-attention:")) resetFeedback();
+    if (!busy && !pendingKinds(user).length) feedback();
   }
 });
 window.addEventListener("hashchange", () => {
-  if (!background && !dedicatedSignout && !el("signout").open) void refresh();
+  if (!background && !dedicatedSignout) void refresh();
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !background && !dedicatedSignout && !el("signout").open) void refresh();
+  if (!document.hidden && !background && !dedicatedSignout) void refresh();
 });
 // 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
 // 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
 if (dedicatedSignout) {
   document.body.classList.add("signout-window");
-  void signout();
+  void openSignoutDialog({ call, zh });
 } else {
   if (welcomeWindow && location.hash === "#welcome") show(null);
   else el("heading").textContent = tr("checking");
