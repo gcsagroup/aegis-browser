@@ -233,6 +233,41 @@ class Tool {
         self.assertNotEqual(failed.returncode, 0)
         self.assertNotIn("chrome --user-data-dir", trace.read_text())
 
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell preview")
+    def test_preview_uses_browser_checkout_or_unpacked_build(self):
+        # 启动参数由夹具捕获，验证资料隔离及路径优先级，不打开开发者的浏览器。
+        shutil.copyfile(launcher.PROJECT / "preview.ps1", self.project / "preview.ps1")
+        packaged = self.project / ".artifacts/browser-preview/chrome.exe"
+        built = self.src / "out/AegisRelease/chrome.exe"
+        for executable in (packaged, built):
+            executable.parent.mkdir(parents=True, exist_ok=True)
+            executable.touch()
+        env = dict(os.environ, LOCALAPPDATA=str(self.root / "User Data"),
+                   AEGIS_NATIVE_BROWSER_EXECUTABLE="", CHROMIUM_ROOT="")
+        shell = [tool("powershell.exe", env), "-NoProfile", "-Command"]
+        capture = r"""
+            function Start-Process($FilePath, $ArgumentList) { $FilePath; $ArgumentList }
+            $launch = @(& .\preview.ps1)
+            $profileArg = '"--user-data-dir=' + $env:LOCALAPPDATA + '\AegisBrowserTest\ShieldLinksPreview"'
+            if ($launch[0] -ne $env:EXPECTED_PREVIEW_EXE -or $launch -notcontains $profileArg) { exit 1 }
+        """
+
+        def expect_launch(executable):
+            run_process([*shell, capture], cwd=self.project, env=dict(env, EXPECTED_PREVIEW_EXE=str(executable)))
+
+        expect_launch(packaged)
+        (self.browser / ".chromium-root").write_text(str(self.checkout), encoding="utf-8")
+        expect_launch(built)
+        env["AEGIS_NATIVE_BROWSER_EXECUTABLE"] = str(packaged)
+        expect_launch(packaged)
+        # 明确指定的文件不存在时应报错，不能悄悄启动另一份构建。
+        missing = r"""
+            try { & .\preview.ps1 -BrowserExecutable .\missing.exe } catch {
+                if ($_.Exception.Message -like '*missing.exe*') { exit 9 }
+            }
+        """
+        self.assertEqual(run_process([*shell, missing], cwd=self.project, env=env, check=False).returncode, 9)
+
 
 if __name__ == "__main__":
     unittest.main()
