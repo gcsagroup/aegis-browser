@@ -613,3 +613,4 @@
 0613-mac-site-content-language.patch
 0614-integrate-macos-362.patch
 0615-integrate-desktop-account-sync-and-shield.patch
+0616-preserve-settings-lifecycle-for-desktop-tools.patch

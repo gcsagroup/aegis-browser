@@ -292,11 +292,20 @@ export class SettingsMainElement extends SettingsMainElementBase {
     this.eventTracker_.add(this.$.switcher, 'change', notifyInteraction);
   }
 
-  protected renderAegisPlugin_(route: Route): boolean {
-    // Aegis pages own route guards, listeners and embedded tool pages. Keep
-    // their previous restamp lifecycle while upstream plugins remain cached.
-    return this.inSearchMode_ ||
-        (!!this.lastRoute_ && route.contains(this.lastRoute_));
+  protected renderAegisPlugin_(route: Route|undefined): boolean {
+    if (!route) {
+      return false;
+    }
+    // 搜索时保留普通分区的可检索内容，编辑器和代理会话仅在主动进入时挂载。
+    const tool = route === this.routes_.AEGIS_SCRIPTS || route === this.routes_.AEGIS_PROXY;
+    if (this.inSearchMode_) {
+      return !tool;
+    }
+    // 脚本分区是网站增强的子路由，打开脚本时应卸载父页的监听器。
+    if (tool || route === this.routes_.AEGIS_ENHANCEMENTS) {
+      return route === this.lastRoute_;
+    }
+    return !!this.lastRoute_ && route.contains(this.lastRoute_);
   }
 
   protected renderPlugin_(route: Route): boolean {

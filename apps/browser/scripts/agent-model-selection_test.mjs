@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import vm from 'node:vm';
+import {JSDOM} from 'jsdom';
 
 // 运行真实产品函数与事件绑定；该测试不替代 macOS 侧栏实机验收。
 const ts = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('typescript');
 const root = new URL('../overlay/chrome/browser/resources/aegis_agent/', import.meta.url);
 const source = readFileSync(new URL('agent.ts', root), 'utf8');
 const html = readFileSync(new URL('agent.html', root), 'utf8');
-assert.match(html, /<select id="model-options" hidden>/);
+// 检查实际控件及初始隐藏状态，允许原生设置样式添加 class。
+assert.ok(JSDOM.fragment(html).querySelector('select#model-options[hidden]'));
 assert(!html.includes('<datalist') && !html.includes('list="model-options"'));
 const tree = ts.createSourceFile('agent.ts', source, ts.ScriptTarget.Latest, true);
 const names = ['renderModelKeyState', 'beginPoolEdit', 'option', 'renderModelPoolDraft', 'renderModel', 'resetDetectedModels', 'selectDetectedModel',
