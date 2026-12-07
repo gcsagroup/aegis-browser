@@ -3,6 +3,7 @@
 #define CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_PROXY_MENU_H_
 
 #include <string>
+#include <string_view>
 
 #include "base/functional/callback.h"
 #include "base/values.h"
@@ -17,10 +18,11 @@ bool UpdateLatencyOnly(views::View* panel,
                        const base::DictValue& previous,
                        const base::DictValue& current);
 // 选择和测速回调均携带生成菜单时的账号，实际授权由订阅服务重新检查。
-// 仅用于普通窗口。返回自动模式下可确定的本站分流标签；空串表示省略域名行。
-std::u16string AppendProxyMenu(
+// 普通窗口传入当前 HTTP(S) 页的主机名，其他页面传空。标题只展示可确定的自动分流结果。
+void AppendProxyMenu(
     views::View* panel,
     const base::DictValue& state,
+    std::string_view site_host,
     base::RepeatingCallback<void(std::string)> measure,
     std::u16string (*copy)(std::u16string, std::u16string, std::u16string),
     base::RepeatingCallback<void(std::string, std::string)> select,

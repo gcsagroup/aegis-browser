@@ -1,7 +1,7 @@
-﻿# Windows 预览入口。启动已有的 Aegis Browser 开发包，复用专用的预览资料目录。
+﻿# Windows 预览入口。默认启动仓库中的当前预览包，复用专用的预览资料目录。
 [CmdletBinding()]
 param(
-    [string]$BrowserExecutable = $env:AEGIS_NATIVE_BROWSER_EXECUTABLE
+    [string]$BrowserExecutable = (Join-Path $PSScriptRoot '.artifacts\browser-preview\chrome.exe')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,21 +9,8 @@ if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw '此预览脚本适用于 Windows。'
 }
 
-# 显式选择的开发包优先，其次使用 Chromium 开发构建或本仓库的预览包。
-if (-not $BrowserExecutable) {
-    $checkout = $env:CHROMIUM_ROOT
-    $marker = Join-Path $PSScriptRoot 'apps/browser/.chromium-root'
-    if (-not $checkout -and (Test-Path -LiteralPath $marker -PathType Leaf)) {
-        $checkout = (Get-Content -LiteralPath $marker -Raw).Trim()
-    }
-    $BrowserExecutable = if ($checkout) {
-        Join-Path $checkout 'src\out\AegisRelease\chrome.exe'
-    } else {
-        Join-Path $PSScriptRoot '.artifacts\browser-preview\chrome.exe'
-    }
-}
 if (-not (Test-Path -LiteralPath $BrowserExecutable -PathType Leaf)) {
-    throw "找不到浏览器：$BrowserExecutable。请先构建或解压 Aegis Browser 开发包，再用 -BrowserExecutable 指定其中的 chrome.exe。"
+    throw "找不到浏览器：$BrowserExecutable。请确认完整的预览包已解压到该程序所在的目录。"
 }
 
 $executable = (Resolve-Path -LiteralPath $BrowserExecutable).ProviderPath

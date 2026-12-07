@@ -614,3 +614,5 @@
 0614-integrate-macos-362.patch
 0615-integrate-desktop-account-sync-and-shield.patch
 0616-preserve-settings-lifecycle-for-desktop-tools.patch
+0617-show-site-route-in-proxy-heading.patch
+0618-use-compact-site-route-badges.patch

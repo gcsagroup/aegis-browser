@@ -74,10 +74,10 @@ mise exec -- pnpm run quality:fast
 
 运行 `.\Start-Aegis.ps1 -CheckOnly` 可预览同步数量并定位编译树中的本地修改冲突。默认使用 4 个编译任务，可通过 `-Jobs` 调整。
 
-已有 Windows 开发包时，在仓库根目录运行 `.\preview.ps1` 即可预览。脚本优先使用 `AEGIS_NATIVE_BROWSER_EXECUTABLE`，其次按上述 Chromium 配置查找 `src\out\AegisRelease\chrome.exe`。没有配置 Chromium 目录时，可将完整开发包解压到 `.artifacts\browser-preview\`。也可以直接指定程序：
+在仓库根目录运行以下命令即可启动当前 Windows 预览版。更新预览时，将新版完整解压到 `.artifacts\browser-preview\`。
 
 ```powershell
-.\preview.ps1 -BrowserExecutable 'D:\Aegis Browser\chrome.exe'
+.\preview.ps1
 ```
 
 预览沿用独立资料目录 `%LOCALAPPDATA%\AegisBrowserTest\ShieldLinksPreview`。
