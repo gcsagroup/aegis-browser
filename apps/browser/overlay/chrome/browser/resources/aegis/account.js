@@ -13,6 +13,7 @@ import {
 const zh = navigator.language.startsWith("zh");
 const words = new Map(
   Object.entries({
+    back: ["Back to settings", "返回设置"],
     heading: ["Sign in to Aegis Browser", "登录 Aegis Browser"],
     signed: ["Aegis Browser", "Aegis Browser"],
     welcomeTitle: ["Welcome to Aegis Browser", "欢迎使用 Aegis Browser"],
@@ -180,6 +181,18 @@ document.documentElement.lang = zh ? "zh-CN" : "en";
 document
   .querySelectorAll("[data-copy]")
   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
+// 原生首启窗口拥有自己的引导布局，普通账号设置与设置中心共用导航和操作组件。
+if (!welcomeWindow) {
+  document.body.classList.add("settings-surface", "account-settings");
+  const back = el("account-back");
+  back.title = tr("back");
+  back.setAttribute("aria-label", tr("back"));
+  back.hidden = false;
+  document.querySelector("main > header").classList.add("settings-page-heading");
+  for (const id of ["welcome", "sync", "signout"]) el(id).classList.add("settings-card");
+  for (const id of ["login", "run", "confirmLogout"]) el(id).classList.add("primary");
+  for (const id of ["logout", "retry"]) el(id).classList.add("settings-action");
+}
 if (welcomeWindow) {
   // 离线时在登录按钮的原位置重试，始终保留跳过入口，不跳入无法返回的登录页。
   el("login").before(el("retry"));

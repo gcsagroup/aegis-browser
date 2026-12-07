@@ -54,23 +54,20 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/referrer.h"
 #include "ui/accessibility/ax_enums.mojom.h"
+#include "ui/base/cursor/cursor.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
-#include "ui/base/models/image_model.h"
 #include "ui/base/mojom/dialog_button.mojom.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/base/window_open_disposition.h"
 #include "ui/color/color_id.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/views/accessibility/view_accessibility.h"
-#include "ui/views/animation/ink_drop.h"
 #include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/controls/button/button.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/button/toggle_button.h"
-#include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/controls/image_view.h"
 #include "ui/views/controls/label.h"
-#include "ui/views/controls/link.h"
 #include "ui/views/controls/scroll_view.h"
 #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
 #include "ui/views/controls/throbber.h"
@@ -287,56 +284,52 @@ std::u16string ShieldMessage(aegis::ShieldStatus state, int total) {
   return message;
 }
 
-// 三项计数共享同一个详情入口。子视图只绘制内容，点击和键盘焦点均归整行。
-class ProtectionStatsButton : public views::Button {
-  METADATA_HEADER(ProtectionStatsButton, views::Button)
+// 每项统计都是独立的详情链接。数字和说明共用一个焦点，列间留白不响应点击。
+class ProtectionStatLink : public views::Button {
+  METADATA_HEADER(ProtectionStatLink, views::Button)
 
  public:
-  ProtectionStatsButton(PressedCallback open_details,
-                        const aegis::PagePrivacySummary& summary)
+  ProtectionStatLink(const std::u16string& name,
+                     int count,
+                     PressedCallback open_details)
       : views::Button(std::move(open_details)) {
-    SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(6, 4)));
-    views::InstallRoundRectHighlightPathGenerator(this, gfx::Insets(), 8);
-    auto* ink = views::InkDrop::Get(this);
-    ink->SetMode(views::InkDropHost::InkDropMode::ON);
-    ink->SetBaseColor(ui::kColorSysOnSurface);
-    views::InkDrop::UseInkDropForFloodFillRipple(ink);
+    SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets::VH(4, 0), 2));
+    const auto value = base::NumberToString16(count);
+    number_ = AddChildView(std::make_unique<views::Label>(value));
+    number_->SetTextStyle(views::style::STYLE_HEADLINE_4_BOLD);
+    number_->SetCanProcessEventsWithinSubtree(false);
+    auto* caption = AddChildView(std::make_unique<views::Label>(name));
+    caption->SetTextStyle(views::style::STYLE_BODY_4);
+    caption->SetEnabledColor(ui::kColorLabelForegroundSecondary);
+    caption->SetCanProcessEventsWithinSubtree(false);
 
-    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal));
     const auto details =
         Copy(u"查看防护详情", u"View protection details", u"查看防護詳情");
-    std::u16string accessible_name = details;
-    auto add_counter = [&](std::u16string name, int count) {
-      auto* cell = AddChildView(std::make_unique<views::View>());
-      cell->SetCanProcessEventsWithinSubtree(false);
-      cell->SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
-      const auto value = base::NumberToString16(count);
-      auto* number = cell->AddChildView(std::make_unique<views::Label>(value));
-      number->SetTextStyle(views::style::STYLE_HEADLINE_4_BOLD);
-      auto* caption = cell->AddChildView(std::make_unique<views::Label>(name));
-      caption->SetTextStyle(views::style::STYLE_BODY_4);
-      caption->SetEnabledColor(ui::kColorLabelForegroundSecondary);
-      cell->SetPreferredSize(gfx::Size(84, cell->GetPreferredSize().height()));
-      layout->SetFlexForView(cell, 1);
-      accessible_name += u" · " + name + u" " + value;
-    };
-    add_counter(Copy(u"拦截请求", u"Blocked", u"攔截請求"), summary.blocked);
-    add_counter(Copy(u"参数清理", u"Parameters", u"參數清理"), summary.params);
-    add_counter(Copy(u"Cookie 清理", u"Cookies", u"Cookie 清理"), summary.cookies);
-    auto* arrow = AddChildView(std::make_unique<views::ImageView>());
-    arrow->SetImage(ui::ImageModel::FromVectorIcon(
-        vector_icons::kKeyboardArrowRightFlippableIcon,
-        ui::kColorIconSecondary, 16));
-    arrow->SetCanProcessEventsWithinSubtree(false);
     SetTooltipText(details);
-    GetViewAccessibility().SetIsLeaf(true);
-    GetViewAccessibility().SetName(accessible_name);
+    auto& accessibility = GetViewAccessibility();
+    accessibility.SetRole(ax::mojom::Role::kLink);
+    accessibility.SetIsLeaf(true);
+    accessibility.SetName(name + u" " + value);
+    accessibility.SetDescription(details);
   }
+
+  ui::Cursor GetCursor(const ui::MouseEvent& event) override {
+    return ui::mojom::CursorType::kHand;
+  }
+
+ private:
+  void StateChanged(ButtonState old_state) override {
+    views::Button::StateChanged(old_state);
+    const bool active = GetState() == STATE_HOVERED || GetState() == STATE_PRESSED;
+    number_->SetEnabledColor(active ? ui::kColorLinkForeground
+                                    : ui::kColorLabelForeground);
+  }
+
+  raw_ptr<views::Label> number_ = nullptr;
 };
 
-BEGIN_METADATA(ProtectionStatsButton)
+BEGIN_METADATA(ProtectionStatLink)
 END_METADATA
 
 // Windows x64 共享入口但隔离操作：代理回调绑定账号，网站操作绑定文档。
@@ -586,7 +579,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   void OpenManager(std::string script) {
     if (!Valid()) return;
     content::OpenURLParams params(
-        GURL((script.empty() ? "chrome://settings/aegisEnhancements#tab=" : "chrome://aegis/enhancements.html#tab=") + tab_ + "&script=" + script),
+        GURL((script.empty() ? "chrome://settings/aegisEnhancements#tab=" : "chrome://settings/aegisScripts#tab=") + tab_ + "&script=" + script),
         content::Referrer(), WindowOpenDisposition::kNewForegroundTab,
         ui::PAGE_TRANSITION_LINK, false);
     source_->OpenURL(params, {});
@@ -1351,9 +1344,19 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     toggle->SetTooltipText(SiteProtectionAction());
     toggle->GetViewAccessibility().SetName(*title);
     toggle->GetViewAccessibility().SetDescription(SiteProtectionHint());
-    card->AddChildView(std::make_unique<ProtectionStatsButton>(
-        base::BindRepeating(&AegisPageBubble::OpenDetails, weak_.GetWeakPtr()),
-        summary_));
+    auto* stats = card->AddChildView(std::make_unique<views::View>());
+    auto* columns = stats->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 8));
+    auto add_stat = [&](const std::u16string& name, int count) {
+      auto* link = stats->AddChildView(std::make_unique<ProtectionStatLink>(
+          name, count,
+          base::BindRepeating(&AegisPageBubble::OpenDetails, weak_.GetWeakPtr())));
+      link->SetPreferredSize(gfx::Size(84, link->GetPreferredSize().height()));
+      columns->SetFlexForView(link, 1);
+    };
+    add_stat(Copy(u"拦截请求", u"Blocked", u"攔截請求"), summary_.blocked);
+    add_stat(Copy(u"参数清理", u"Parameters", u"參數清理"), summary_.params);
+    add_stat(Copy(u"Cookie 清理", u"Cookies", u"Cookie 清理"), summary_.cookies);
   }
 
   void AppendNotice() {
@@ -1375,11 +1378,14 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   void AppendSiteRulesLink(views::View* parent) {
     auto* row = parent->AddChildView(std::make_unique<views::View>());
     row->SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 12)));
-    auto* link = row->AddChildView(std::make_unique<views::Link>(
+        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(2, 4)));
+    auto* link = row->AddChildView(std::make_unique<views::MdTextButton>(
+        base::BindRepeating(&AegisPageBubble::OpenManager, weak_.GetWeakPtr(),
+                            std::string()),
         Copy(u"网站规则", u"Site rules", u"網站規則")));
-    link->SetCallback(base::BindRepeating(&AegisPageBubble::OpenManager,
-                                          weak_.GetWeakPtr(), std::string()));
+    link->SetStyle(ui::ButtonStyle::kText);
+    link->SetCustomPadding(gfx::Insets::VH(4, 8));
+    link->GetViewAccessibility().SetRole(ax::mojom::Role::kLink);
   }
 
   // 标题是静态文本；总开关同时控制本站规则的启用和四项设置的可见性。

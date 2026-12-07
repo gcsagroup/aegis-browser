@@ -149,15 +149,23 @@ test('设置侧栏只有一个入口，八个分类及原来的四个设置地�
   menu.window.close();
 });
 
-test('脚本管理器独立打开并保留目标与脚本定位参数', async () => {
-  const source = read('aegis/enhancements.js').split('if (document.getElementById("enhancement-root"))')[1];
-  let initialized = 0;
-  const run = new Function('document', 'initializeEnhancements', `return (async () => { if (document.getElementById("enhancement-root"))${source} })();`);
-  await run({getElementById: () => ({})}, async () => { initialized++; });
-  assert.equal(initialized, 1);
-  assert(!source.includes('location.replace'));
-  assert(read('aegis/enhancements.js').includes('new URLSearchParams(location.hash.slice(1)).get("tab")'));
-  assert(read('aegis/enhancements.js').includes('get("script")'));
+// 两个旧书签均替换为原生设置路由。脚本标识只作为片段，不能改变跳转来源。
+test('代理与脚本使用设置侧栏，旧脚本深链接保留目标标签与草稿', () => {
+  const main = read('settings/settings_main/settings_main.html');
+  const path = read('settings/route.ts');
+  const page = read('settings/aegis_page/aegis_page.html');
+  for (const [file, route, mode] of [['enhancements', 'aegisScripts', 'scripts'], ['proxy', 'aegisProxy', 'proxy']]) {
+    assert.ok(path.includes("createSection('/" + route + "'"));
+    assert.ok(main.includes('id="' + route + '"'));
+    assert.ok(main.includes('<settings-aegis-page mode="' + mode + '">'));
+    assert.ok(page.includes('href="/' + route + '"'));
+    const module = read('aegis/' + file + '.js');
+    const redirect = module.slice(module.lastIndexOf('if (location.origin'));
+    let target;
+    const hash = '#tab=target&script=new';
+    new Function('location', redirect)({origin: 'chrome://aegis', pathname: '/' + file + '.html', hash, replace: url => target = url});
+    assert.equal(target, 'chrome://settings/' + route + (mode === 'scripts' ? hash : ''));
+  }
 });
 
 test('设置模式显示完整助手配置，移除隐藏任务输入焦点，侧栏只保留统一入口', () => {
@@ -475,4 +483,29 @@ test('新任务预览使用后台刚读取的下载默认值，不沿用页面�
   run.call(owner, {ok: true, requestId: 'second', defaultDhtEnabled: true, defaultPexEnabled: true, defaultDownloadLimitKib: 0, defaultUploadLimitKib: 256}, true);
   assert.equal(owner.torrentDownloadLimitDefault_, 0);
   assert.equal(owner.torrentUploadLimitDefault_, 256);
+});
+
+// 直接对各来源的真实模板验收：只有一种下拉外观，交互继续使用原生 select。
+// 下载页由 Lit 生成动态选项，手势与语言包列表则在收到数据后创建控件。
+test('Aegis 设置页的原生选择器共用同一份样式', () => {
+  const pages = [
+    'aegis/aegis.html', 'aegis/markdown.html',
+    'aegis/gestures.html', 'aegis_agent/agent.html',
+    'settings/aegis_page/aegis_page.html', 'settings/downloads_page/downloads_page.html.ts',
+  ];
+  for (const page of pages) {
+    const source = read(page);
+    assert.match(source, /href="(?:aegis\/)?settings_shared\.css"/, page);
+    const selects = [...source.matchAll(/<select\b[^>]*>/g)];
+    assert.ok(selects.length, page);
+    for (const [element] of selects) assert.match(element, /class="[^"]*\baegis-select\b/, page);
+  }
+  for (const page of ['aegis/gestures.ts', 'aegis_agent/language_packs.ts', 'aegis_agent/reading_workspace.ts']) {
+    assert.match(read(page), /className = 'aegis-select'/, page);
+  }
+  const css = read('aegis/settings_shared.css');
+  assert.match(css, /@media \(forced-colors: none\)[\s\S]*::picker\(select\)/);
+  assert.match(css, /select\.aegis-select:focus-visible/);
+  assert.match(read('aegis/BUILD.gn'), /"settings_shared\.css"/);
+  assert.match(read('aegis_agent/BUILD.gn'), /input_files_base_dir = rebase_path\("\.\.\/aegis", "\/\/"\)\s*input_files = \[ "settings_shared\.css" \]/);
 });

@@ -516,3 +516,25 @@ main:has(#sync:not([hidden])) {
     }
   }
 }
+
+/* 首启插画由欢迎窗口持有，设置标签页按设置中心的页头、卡片和操作行排列。 */
+body.account-settings { display: block; }
+.account-settings > main, .account-settings main:has(#sync:not([hidden])) {
+  --inset: var(--settings-pad);
+  --line: var(--settings-border);
+  --action: var(--settings-accent);
+  max-width: var(--settings-width);
+  text-align: start;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.account-settings main > header.settings-page-heading {
+  display: flex;
+  padding: 0;
+  border: 0;
+}
+.account-settings main > header .brand-panel { display: none; }
+.account-settings main > header #logout { margin-inline-start: auto; }
+.account-settings #sync { padding: var(--settings-pad); }
+.account-settings #welcome .actions { margin: 0; justify-content: start; }

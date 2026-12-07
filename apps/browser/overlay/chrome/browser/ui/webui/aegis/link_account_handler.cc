@@ -75,7 +75,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   const auto& callback = args[0];
   const auto& action = args[1].GetString();
   const auto& input = args[2].GetDict();
-  // 两个 WebUI 只共享会话。代理页没有读取本地资料、同步密钥和发布同步的权限。
+  // 仅精确的代理设置路由可查询会话、套餐和节点；设置中心的其他路由不取得账号权限。
   if (page == GURL(aegis::link::kProxyPage)) {
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
     if (action == "proxy") {
@@ -280,6 +280,15 @@ void LinkAccountHandler::Received(std::string callback,
                                   std::string action,
                                   std::optional<std::string> body) {
   auto loader = std::move(request_);
+  // 设置侧栏切换分区不会销毁 WebUI。离开代理路由后丢弃迟到的会话资料。
+  const auto page = web_ui()->GetWebContents()->GetLastCommittedURL().GetWithoutRef();
+  if (page.SchemeIs("chrome") && page.host() == "settings" &&
+      page != GURL(aegis::link::kProxyPage)) {
+    user_id_.clear();
+    csrf_.clear();
+    RejectJavascriptCallback(base::Value(callback), base::Value("unavailable"));
+    return;
+  }
   const auto* info = loader->ResponseInfo();
   const int status = info && info->headers ? info->headers->response_code() : 0;
   auto* profile = Profile::FromWebUI(web_ui());

@@ -49,6 +49,7 @@ generate_grd("enhancement_resources") {
     "enhancements_shared/vendor/highlight.min.js",
     "enhancements_shared/vendor/markdown-it.min.js",
     "enhancements_shared/vendor/highlight-LICENSE",
+    "settings_shared.css",
   ]
 }
 

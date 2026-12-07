@@ -1,4 +1,5 @@
-// 代理页使用自己的 WebUI 入口。以可控的原生回执检查切回标签、失联和旧会话竞争。
+import {settingsToolHtml} from './settings-tools-fixture.mjs';
+// 代理设置由设置路由挂载。以可控的原生回执检查切回标签、失联和旧会话竞争。
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -9,7 +10,7 @@ const read = name => readFileSync(new URL(name, root), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 test('未登录、暂时失联和有效订阅各有对应界面，返回页面自动核验', async t => {
-  const dom = new JSDOM(read('proxy.html'), {runScripts: 'outside-only', pretendToBeVisual: true});
+  const dom = new JSDOM(settingsToolHtml('proxy-root'), {runScripts: 'outside-only', pretendToBeVisual: true});
   t.after(() => dom.window.close());
   const w = dom.window;
   const doc = w.document;
@@ -43,13 +44,13 @@ test('未登录、暂时失联和有效订阅各有对应界面，返回页面�
     doc.dispatchEvent(new w.Event('visibilitychange'));
   }
   w.eval(read('account_proxy.js').replaceAll('export function', 'function') +
-         '\n' + read('proxy.js').replace(/^import .*;$/gm, ''));
+         '\n' + read('proxy.js').replace(/^import .*;$/gm, '').replace('export function', 'function') + '\nwindow.lifecycle = new AbortController(); initializeProxy(document.getElementById(\'proxy-root\'), lifecycle.signal);');
   await settle();
   assert.deepEqual(calls, ['session']);
   assert.equal(el('proxyRefresh'), null);
   assert.equal(el('signedOut').hidden, false);
   assert.equal(el('proxies').hidden, true);
-  assert.equal(el('login').getAttribute('href'), 'account.html#signin');
+  assert.equal(el('login').getAttribute('href'), 'chrome://aegis/account.html#signin');
 
   // 失联不能宣称直连；服务恢复后无需用户操作就能展示新账号和套餐。
   session = 'network';
@@ -79,4 +80,12 @@ test('未登录、暂时失联和有效订阅各有对应界面，返回页面�
   await runTimer(0);
   assert.equal(el('identity').textContent, session.email);
   assert.equal(el('plan').textContent, 'Current');
+  // 切换设置侧栏不触发文档隐藏。路由卸载后不可继续轮询或响应可见性变化。
+  w.lifecycle.abort();
+  const callCount = calls.length;
+  visibility(true);
+  visibility(false);
+  await settle();
+  assert.equal(timers.size, 0);
+  assert.equal(calls.length, callCount);
 });

@@ -1729,7 +1729,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const title = names[workspace];
     if (!title) throw Error('缺少工作区标题：' + workspace);
     getRequiredElement('workspace-title').textContent = title;
-    getRequiredElement('workspace-settings-link').textContent = settingsText('Aegis 功能设置', 'Aegis settings', 'Aegis 功能設定');
+    const back = getRequiredElement('workspace-settings-link');
+    back.title = settingsText('Aegis 功能设置', 'Aegis settings', 'Aegis 功能設定');
+    back.setAttribute('aria-label', back.title);
     document.title = title;
     getRequiredElement('workspace-navigation').hidden = false;
     if (workspace === 'reading') {

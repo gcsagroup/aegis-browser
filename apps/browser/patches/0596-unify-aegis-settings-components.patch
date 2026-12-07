@@ -1,0 +1,1876 @@
+From 088882398beb6e629b55c9be1aad19a3770cb520 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 13:17:59 +0800
+Subject: [PATCH] Unify Aegis settings controls and navigation across WebUI
+ surfaces
+
+---
+ chrome/browser/resources/aegis/BUILD.gn       |   1 +
+ chrome/browser/resources/aegis/account.css    |  22 +++
+ chrome/browser/resources/aegis/account.html   |   2 +
+ chrome/browser/resources/aegis/account.js     |  13 ++
+ chrome/browser/resources/aegis/aegis.css      |  55 ++++--
+ chrome/browser/resources/aegis/aegis.html     |  36 ++--
+ chrome/browser/resources/aegis/aegis.ts       |   4 +-
+ .../browser/resources/aegis/enhancements.css  |   6 +-
+ .../browser/resources/aegis/enhancements.html |  34 ++--
+ .../browser/resources/aegis/enhancements.js   |  18 +-
+ .../aegis/enhancements_shared/i18n.js         |  66 +++----
+ chrome/browser/resources/aegis/gestures.css   |  14 +-
+ chrome/browser/resources/aegis/gestures.html  |  13 +-
+ chrome/browser/resources/aegis/gestures.ts    |   5 +-
+ chrome/browser/resources/aegis/markdown.html  |  15 +-
+ .../resources/aegis/mobile_settings.ts        |   7 +-
+ chrome/browser/resources/aegis/proxy.css      | 177 ++----------------
+ chrome/browser/resources/aegis/proxy.html     |  16 +-
+ chrome/browser/resources/aegis/proxy.js       |   4 +
+ .../resources/aegis/settings_shared.css       | 142 ++++++++++++++
+ chrome/browser/resources/aegis_agent/BUILD.gn |  18 +-
+ .../browser/resources/aegis_agent/agent.css   |  21 +--
+ .../browser/resources/aegis_agent/agent.html  |  19 +-
+ .../resources/aegis_agent/language_packs.ts   |   5 +-
+ .../resources/aegis_agent/mobile_settings.ts  |   5 +-
+ .../aegis_agent/reading_workspace.ts          |   1 +
+ .../settings/aegis_page/aegis_page.html       |  78 ++++----
+ .../settings/aegis_page/aegis_page.ts         |  18 +-
+ .../downloads_page/downloads_page.css         |   8 -
+ .../downloads_page/downloads_page.html.ts     |   1 +
+ .../settings/settings_menu/settings_menu.html |   2 +-
+ .../ui/views/toolbar/aegis_toolbar_button.cc  |  12 +-
+ 32 files changed, 471 insertions(+), 367 deletions(-)
+ create mode 100644 chrome/browser/resources/aegis/settings_shared.css
+
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index e9a33fb..9bdc360 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -49,6 +49,7 @@ generate_grd("enhancement_resources") {
+     "enhancements_shared/vendor/highlight.min.js",
+     "enhancements_shared/vendor/markdown-it.min.js",
+     "enhancements_shared/vendor/highlight-LICENSE",
++    "settings_shared.css",
+   ]
+ }
+ 
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index 0028ab7..2f9fb53 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -516,3 +516,25 @@ main:has(#sync:not([hidden])) {
+     }
+   }
+ }
++
++/* 首启插画由欢迎窗口持有，设置标签页按设置中心的页头、卡片和操作行排列。 */
++body.account-settings { display: block; }
++.account-settings > main, .account-settings main:has(#sync:not([hidden])) {
++  --inset: var(--settings-pad);
++  --line: var(--settings-border);
++  --action: var(--settings-accent);
++  max-width: var(--settings-width);
++  text-align: start;
++  background: transparent;
++  border: 0;
++  box-shadow: none;
++}
++.account-settings main > header.settings-page-heading {
++  display: flex;
++  padding: 0;
++  border: 0;
++}
++.account-settings main > header .brand-panel { display: none; }
++.account-settings main > header #logout { margin-inline-start: auto; }
++.account-settings #sync { padding: var(--settings-pad); }
++.account-settings #welcome .actions { margin: 0; justify-content: start; }
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index 61dec00..f973516 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -7,10 +7,12 @@
+     <title>Aegis Browser</title>
+     <link rel="stylesheet" href="account.css" />
+     <script type="module" src="account.js"></script>
++    <link rel="stylesheet" href="settings_shared.css">
+   </head>
+   <body>
+     <main aria-labelledby="heading">
+       <header>
++        <a class="settings-back" id="account-back" href="chrome://settings/aegis" hidden></a>
+         <!-- 首启插图只用本地矢量和应用图标，其他账号视图只显示图标。 -->
+         <div class="brand-panel" aria-hidden="true">
+           <svg class="orbit" viewBox="-200 -200 400 400" fill="none">
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 0af075e..dfe1933 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -13,6 +13,7 @@ import {
+ const zh = navigator.language.startsWith("zh");
+ const words = new Map(
+   Object.entries({
++    back: ["Back to settings", "返回设置"],
+     heading: ["Sign in to Aegis Browser", "登录 Aegis Browser"],
+     signed: ["Aegis Browser", "Aegis Browser"],
+     welcomeTitle: ["Welcome to Aegis Browser", "欢迎使用 Aegis Browser"],
+@@ -180,6 +181,18 @@ document.documentElement.lang = zh ? "zh-CN" : "en";
+ document
+   .querySelectorAll("[data-copy]")
+   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
++// 原生首启窗口拥有自己的引导布局，普通账号设置与设置中心共用导航和操作组件。
++if (!welcomeWindow) {
++  document.body.classList.add("settings-surface", "account-settings");
++  const back = el("account-back");
++  back.title = tr("back");
++  back.setAttribute("aria-label", tr("back"));
++  back.hidden = false;
++  document.querySelector("main > header").classList.add("settings-page-heading");
++  for (const id of ["welcome", "sync", "signout"]) el(id).classList.add("settings-card");
++  for (const id of ["login", "run", "confirmLogout"]) el(id).classList.add("primary");
++  for (const id of ["logout", "retry"]) el(id).classList.add("settings-action");
++}
+ if (welcomeWindow) {
+   // 离线时在登录按钮的原位置重试，始终保留跳过入口，不跳入无法返回的登录页。
+   el("login").before(el("retry"));
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 797a713..ef74a80 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -295,11 +295,12 @@ button:disabled {
+   margin-top: 1rem;
+ }
+ 
++.field select { width: 100%; }
++
+ .field input[type='text'],
+ .field input[type='url'],
+ .field input[type='password'],
+ .field input[type='file'],
+-.field select,
+ .field textarea,
+ .compact-field input[type='number'] {
+   width: 100%;
+@@ -519,7 +520,6 @@ button:focus-visible,
+ summary:focus-visible,
+ a:focus-visible,
+ input:focus-visible,
+-select:focus-visible,
+ textarea:focus-visible {
+   outline: 2px solid var(--accent);
+   outline-offset: 3px;
+@@ -602,7 +602,6 @@ textarea {
+   }
+ 
+   .field input,
+-  .field select,
+   .field textarea {
+     font-size: 16px;
+     min-height: 48px;
+@@ -661,10 +660,10 @@ body[data-settings='tools'] .page > .ai-control:not([hidden]) {
+   min-width: 0;
+ }
+ 
++#image-ocr-endpoint { display: block; }
+ #image-ocr-mode,
+ #image-ocr-endpoint {
+   box-sizing: border-box;
+-  display: block;
+   width: min(100%, 32rem);
+   margin: 6px 0 12px;
+ }
+@@ -718,8 +717,7 @@ body[data-workspace='reading'] .reading-workspace { display:block; }
+ 
+ body[data-workspace='downloads'] .downloads > h2 { display:none; }
+ 
+-#workspace-navigation a { display:inline-block;
+- margin-bottom:18px; }
++
+ 
+ #reading-workspace-frame { width:100%;
+  border:0;
+@@ -791,7 +789,7 @@ body[data-workspace] h1 { font-size: 24px;
+ body[data-workspace] h2 { font-size: 17px;
+  font-weight: 600; }
+ 
+-body[data-workspace] #workspace-navigation a { margin-bottom: 12px; }
++
+ 
+ body[data-workspace] #enhancement-navigation a { color: var(--accent); }
+ 
+@@ -836,9 +834,9 @@ body[data-workspace='protection'] {
+   .workspace-links {
+     justify-content: space-between;
+     padding-block: 2px 8px;
+-    border-bottom: 1px solid var(--line);
++
+   }
+-  #workspace-navigation a {
++  .workspace-links a {
+     display: inline-flex;
+     align-items: center;
+     gap: 8px;
+@@ -848,8 +846,8 @@ body[data-workspace='protection'] {
+     font-weight: 550;
+     text-decoration: none;
+   }
+-  #workspace-navigation a:hover { color: var(--accent); text-decoration: underline; }
+-  #workspace-settings-link::before, summary::after {
++  .workspace-links a:hover { color: var(--accent); background: var(--settings-soft); }
++  summary::after {
+     content: '';
+     width: 7px;
+     height: 7px;
+@@ -857,7 +855,7 @@ body[data-workspace='protection'] {
+     border-width: 0 1.5px 1.5px 0;
+     transform: rotate(135deg);
+   }
+-  h1 { margin-block: 24px 2px; font-size: clamp(28px, 4vw, 36px); font-weight: 680; }
++
+   .page > section {
+     border-radius: 16px;
+     padding: 22px var(--inset);
+@@ -1061,3 +1059,36 @@ body.mobile-settings-shell {
+  --accent: #8ab4f8;
+   }
+ }
++
++/* 嵌入页由外层提供页头，独立工作区复用相同的内容宽度与卡片边界。 */
++body[data-workspace], body[data-settings] {
++  --bg: var(--settings-paper);
++  --fg: var(--settings-text);
++  --muted: var(--settings-muted);
++  --accent: var(--settings-accent);
++  --line: var(--settings-border);
++}
++body[data-workspace] { background: var(--settings-bg); }
++body[data-workspace] .page {
++  box-sizing: content-box;
++  max-width: var(--settings-width);
++  gap: 16px;
++  padding: 32px var(--settings-pad);
++}
++body[data-settings] .page { gap: 16px; }
++body[data-settings] .page > section,
++body[data-workspace] .page > section:not(.reading-workspace) {
++  border: 1px solid var(--settings-border);
++  border-radius: var(--settings-radius);
++  padding: var(--settings-pad);
++  background: var(--settings-paper);
++  box-shadow: none;
++}
++body[data-workspace='protection'] .page > .overview { padding: 0; }
++body[data-workspace] .settings-page-heading { margin: 0; }
++body[data-workspace] .workspace-links a {
++  border-radius: 8px;
++  padding-inline: 8px;
++  color: var(--settings-accent);
++  text-decoration: none;
++}
+diff --git a/chrome/browser/resources/aegis/aegis.html b/chrome/browser/resources/aegis/aegis.html
+index 35b7ba0..ca35ad0 100644
+--- a/chrome/browser/resources/aegis/aegis.html
++++ b/chrome/browser/resources/aegis/aegis.html
+@@ -5,19 +5,19 @@
+     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+     <title>$i18n{title}</title>
+     <link rel="stylesheet" href="aegis.css">
++    <link rel="stylesheet" href="settings_shared.css">
+   </head>
+   <body>
+     <main class="page">
+       <!-- 独立工作区共用导航，增强与阅读入口由平台状态控制。 -->
+       <header id="workspace-navigation" hidden>
++        <div class="settings-page-heading"><a class="settings-back" href="chrome://settings/aegis" id="workspace-settings-link" aria-label="Aegis 功能设置" title="Aegis 功能设置"></a><h1 id="workspace-title"></h1></div>
+         <nav class="workspace-links">
+-          <a href="chrome://settings/aegis" id="workspace-settings-link">Aegis 功能设置</a>
+           <span id="enhancement-navigation" hidden>
+             <a id="enhancement-link" href="enhancements.html">网站增强与用户脚本</a>
+             <a id="markdown-link" href="markdown.html">Markdown 阅读</a>
+           </span>
+         </nav>
+-        <h1 id="workspace-title"></h1>
+       </header>
+       <section class="reading-workspace" hidden><iframe id="reading-workspace-frame" title="阅读工作区"></iframe></section>
+       <pre class="result" id="settings-result" role="status" hidden></pre>
+@@ -59,21 +59,21 @@
+       </section>
+       <section class="modules" aria-label="$i18n{modulesTitle}">
+         <h2>$i18n{modulesTitle}</h2>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{trackerLabel}</span>
+             <span class="hint">$i18n{trackerHint}</span>
+           </span>
+           <input id="tracker" type="checkbox">
+         </label>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{phishLabel}</span>
+             <span class="hint">$i18n{phishHint}</span>
+           </span>
+           <input id="phish" type="checkbox">
+         </label>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{fingerprintLabel}</span>
+             <span class="hint">$i18n{fingerprintHint}</span>
+@@ -81,42 +81,42 @@
+           <input id="fingerprint" type="checkbox">
+         </label>
+ 
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{minerGuardLabel}</span>
+             <span class="hint">$i18n{minerGuardHint}</span>
+           </span>
+           <input id="miner-guard" type="checkbox">
+         </label>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{linkSanitizeLabel}</span>
+             <span class="hint">$i18n{linkSanitizeHint}</span>
+           </span>
+           <input id="link-sanitize" type="checkbox">
+         </label>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{cookieJanitorLabel}</span>
+             <span class="hint">$i18n{cookieJanitorHint}</span>
+           </span>
+           <input id="cookie-janitor" type="checkbox">
+         </label>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{cnameUncloakLabel}</span>
+             <span class="hint">$i18n{cnameUncloakHint}</span>
+           </span>
+           <input id="cname-uncloak" type="checkbox">
+         </label>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{bounceTrackingLabel}</span>
+             <span class="hint">$i18n{bounceTrackingHint}</span>
+           </span>
+           <input id="bounce-tracking" type="checkbox">
+         </label>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{policyWorkerLabel}</span>
+             <span class="hint">$i18n{policyWorkerHint}</span>
+@@ -140,7 +140,7 @@
+         <h2>$i18n{filterListTitle}</h2>
+         <p class="meta" id="filter-meta">$i18n{filterListMeta}</p>
+         <details><summary id="filter-details-label"></summary><p id="filter-count-detail"></p></details>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{filterListAutoUpdate}</span>
+             <span class="hint">$i18n{filterListAutoUpdateHint}</span>
+@@ -163,7 +163,7 @@
+         <form id="image-ocr-form">
+           <fieldset id="image-ocr-fields" disabled>
+             <label for="image-ocr-mode" id="image-ocr-mode-label"></label>
+-            <select id="image-ocr-mode">
++            <select class="aegis-select" id="image-ocr-mode">
+               <option value="official" id="image-ocr-official"></option>
+               <option value="custom" id="image-ocr-custom"></option>
+               <option value="local" id="image-ocr-local"></option>
+@@ -182,7 +182,7 @@
+       <section class="privacy" aria-label="$i18n{privacyAiTitle}">
+         <h2>$i18n{privacyAiTitle}</h2>
+         <p class="meta" id="privacy-meta">$i18n{privacyAiMeta}</p>
+-        <label class="row" id="summary-toggle">
++        <label class="row settings-row" id="summary-toggle">
+           <span class="copy">
+             <span class="name">$i18n{privacyAiLabel}</span>
+             <span class="hint">$i18n{privacyAiHint}</span>
+@@ -194,7 +194,7 @@
+           <p class="meta" id="model-data-note">$i18n{modelDataNote}</p>
+           <label class="field">
+             <span class="name">$i18n{modelProviderLabel}</span>
+-            <select id="model-provider">
++            <select class="aegis-select" id="model-provider">
+               <option value="openai">$i18n{modelOpenAiCompatible}</option>
+               <option value="anthropic">$i18n{modelAnthropicCompatible}</option>
+               <option value="gemini">$i18n{modelGeminiCompatible}</option>
+@@ -215,7 +215,7 @@
+           </label>
+           <label class="field">
+             <span class="name">$i18n{modelSelectLabel}</span>
+-            <select id="model-select" aria-describedby="model-status">
++            <select class="aegis-select" id="model-select" aria-describedby="model-status">
+               <option value="">$i18n{modelSelectLabel}</option>
+             </select>
+           </label>
+@@ -238,7 +238,7 @@
+       <section class="browser-agent" id="browser-agent-section"
+                aria-label="$i18n{browserAgentTitle}">
+         <h2>$i18n{browserAgentTitle}</h2>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{browserAgentLabel}</span>
+             <span class="hint">$i18n{browserAgentHint}</span>
+@@ -254,7 +254,7 @@
+       </section>
+       <section class="ai-control" id="ai-control-section" aria-label="$i18n{aiControlTitle}">
+         <h2>$i18n{aiControlTitle}</h2>
+-        <label class="row">
++        <label class="row settings-row">
+           <span class="copy">
+             <span class="name">$i18n{aiControlLabel}</span>
+             <span class="hint">$i18n{aiControlHint}</span>
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index d7d3027..49cabff 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1729,7 +1729,9 @@ document.addEventListener('DOMContentLoaded', () => {
+     const title = names[workspace];
+     if (!title) throw Error('缺少工作区标题：' + workspace);
+     getRequiredElement('workspace-title').textContent = title;
+-    getRequiredElement('workspace-settings-link').textContent = settingsText('Aegis 功能设置', 'Aegis settings', 'Aegis 功能設定');
++    const back = getRequiredElement('workspace-settings-link');
++    back.title = settingsText('Aegis 功能设置', 'Aegis settings', 'Aegis 功能設定');
++    back.setAttribute('aria-label', back.title);
+     document.title = title;
+     getRequiredElement('workspace-navigation').hidden = false;
+     if (workspace === 'reading') {
+diff --git a/chrome/browser/resources/aegis/enhancements.css b/chrome/browser/resources/aegis/enhancements.css
+index 798b49c..92f2a71 100644
+--- a/chrome/browser/resources/aegis/enhancements.css
++++ b/chrome/browser/resources/aegis/enhancements.css
+@@ -24,7 +24,7 @@ p { color: var(--muted); }
+ .section-heading h2 { flex: 1; }
+ label { display: block; margin: 10px 0; }
+ .toggle { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 8px 0; }
+-input:not([type=checkbox]), select, textarea { font: inherit; max-width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
++input:not([type=checkbox]), textarea { font: inherit; max-width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
+ textarea { display: block; width: 100%; resize: vertical; }
+ #source { font: 13px/1.6 ui-monospace, monospace; tab-size: 2; }
+ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); vertical-align: middle; }
+@@ -71,8 +71,8 @@ input[type=checkbox] { flex: none; }
+ @media (max-width: 650px) {
+   body { padding: 16px; }
+   section { padding: 16px; margin: 16px 0; }
+-  input:not([type=checkbox]), select, textarea { font-size: 16px; }
++  input:not([type=checkbox]), textarea { font-size: 16px; }
+ }
+ @media (pointer: coarse) {
+-  button, .file, summary, input:not([type=checkbox]), select { min-height: 44px; }
++  button, .file, summary, input:not([type=checkbox]) { min-height: 44px; }
+ }
+diff --git a/chrome/browser/resources/aegis/enhancements.html b/chrome/browser/resources/aegis/enhancements.html
+index bc2d679..23debcd 100644
+--- a/chrome/browser/resources/aegis/enhancements.html
++++ b/chrome/browser/resources/aegis/enhancements.html
+@@ -7,40 +7,48 @@
+   <script src="enhancements_shared/core.js" defer></script>
+   <script src="enhancements_shared/vendor/acorn.js" defer></script>
+   <script type="module" src="enhancements.js"></script>
++  <link rel="stylesheet" href="settings_shared.css">
+ </head>
+-<body>
++<body class="settings-surface">
+   <main id="enhancement-root">
+-    <header class="page-heading" data-standalone><a href="chrome://settings/aegisEnhancements">← 返回设置</a><h1>用户脚本管理器</h1></header>
++    <header class="settings-page-heading" id="manager-heading" data-standalone><a class="settings-back" href="chrome://settings/aegisEnhancements" aria-label="返回设置" title="返回设置"></a><h1>用户脚本管理器</h1></header>
+     <p id="notice" role="status" aria-live="polite">正在读取设置…</p>
+     <section class="target-summary" id="target-panel" hidden>
+-      <div class="row"><label for="tabs">当前操作的网页</label><select id="tabs" aria-label="目标网页"></select><button id="refresh">刷新状态</button></div>
++      <div class="row"><label for="tabs">当前操作的网页</label><select class="aegis-select" id="tabs" aria-label="目标网页"></select><button id="refresh">刷新状态</button></div>
+       <p id="scope"></p><p id="private" class="hint"></p>
+     </section>
+     <div id="manager">
+-      <div class="row section-heading"><h2>已安装脚本</h2><button id="new" class="primary">手动编写</button><button id="new-ai">AI 编写</button><label class="file">导入 .user.js<input type="file" id="import" aria-label="导入 .user.js" accept=".js,.user.js,text/javascript" /></label></div>
+-      <section><div class="row"><label>搜索脚本<input id="script-search" type="search" /></label><label>状态<select id="script-filter"><option value="all">全部</option><option value="enabled">已启用</option><option value="disabled">未启用</option></select></label></div><div id="scripts"></div></section>
++      <section class="settings-card">
++        <div class="settings-section-head"><div><h2>已安装脚本</h2></div>
++          <div class="settings-actions"><button id="new" class="primary">手动编写</button><button id="new-ai">AI 编写</button><label class="file">导入 .user.js<input type="file" id="import" aria-label="导入 .user.js" accept=".js,.user.js,text/javascript" /></label></div>
++        </div>
++        <div class="settings-filters" id="script-filters" hidden><label>搜索脚本<input id="script-search" type="search" /></label><label>状态<select class="aegis-select" id="script-filter"><option value="all">全部</option><option value="enabled">已启用</option><option value="disabled">未启用</option></select></label></div>
++        <div id="scripts"></div>
++      </section>
+       <details id="site-manager" hidden><summary>网站规则 · 右键、选取和复制</summary>
+         <section><div id="sites"></div>
+           <details id="site-editor"><summary>编辑所选网站规则</summary>
+             <label>网站来源<input id="origin" placeholder="https://example.com" /></label>
+-            <label class="toggle"><span>恢复右键菜单</span><input type="checkbox" id="menu" /></label>
+-            <label class="toggle"><span>允许选取和复制</span><input type="checkbox" id="copy" /></label>
++            <label class="toggle settings-row"><span>恢复右键菜单</span><input type="checkbox" id="menu" /></label>
++            <label class="toggle settings-row"><span>允许选取和复制</span><input type="checkbox" id="copy" /></label>
+             <details><summary>更多选项与适用范围</summary>
+-              <label class="toggle"><span>网页调试兼容</span><input type="checkbox" id="debug" /></label>
++              <label class="toggle settings-row"><span>网页调试兼容</span><input type="checkbox" id="debug" /></label>
+               <p class="hint">处理部分网页的调试干扰，保留普通断点和导航。</p>
+-              <label class="toggle"><span>也应用于子域名</span><input type="checkbox" id="subdomains" /></label>
+-              <label class="toggle"><span>暂停本站增强</span><input type="checkbox" id="disabled" /></label>
++              <label class="toggle settings-row"><span>也应用于子域名</span><input type="checkbox" id="subdomains" /></label>
++              <label class="toggle settings-row"><span>关闭本站增强</span><input type="checkbox" id="disabled" /></label>
+               <button id="inspect">打开网页调试工具</button>
+             </details>
+             <button id="save-site">保存网站规则</button><p class="hint">设置保存后不自动刷新。也可直接从地址栏盾牌调整当前网站。</p>
+           </details>
+         </section>
+       </details>
++      <div class="settings-card settings-support">
+       <details id="runtime-panel"><summary>查看网页运行详情</summary><section><div id="runtime"></div><button id="reload">重新加载当前页</button></section></details>
+       <details><summary>恢复操作</summary><section><p>停用此配置中的全部脚本，并重新载入目标页。未提交的输入可能丢失；已发出的请求无法撤销。</p><button id="recover" class="danger">停用全部脚本并恢复当前页</button></section></details>
++      </div>
+     </div>
+-    <section id="editor" class="editor" hidden>
+-      <div class="row section-heading"><button id="back-list">← 返回脚本列表</button><h2 id="editor-title">脚本草稿</h2></div>
++    <section id="editor" class="editor settings-card" hidden>
++      <div class="settings-page-heading"><button class="settings-back" id="back-list" type="button" aria-label="返回脚本列表" title="返回脚本列表"></button><h2 id="editor-title">脚本草稿</h2></div>
+       <p class="steps">1 描述需求 → 2 检查草稿与权限 → 3 试运行 → 4 确认启用</p>
+       <details id="ai-editor"><summary>AI 编写与修复</summary>
+         <label>需求或错误反馈<textarea id="goal" rows="3" placeholder="例如：隐藏右侧栏并加宽正文"></textarea></label>
+@@ -48,7 +56,7 @@
+         <details><summary>发送内容与当前模型</summary><p id="model"></p><button id="context">读取当前页结构供检查</button><pre id="context-preview"></pre><p class="hint">发送需求、编辑器源码及已预览的结构。不会读取密码、Cookie 或表单值。</p></details>
+       </details>
+       <label>源码<textarea id="source" spellcheck="false" rows="18"></textarea></label>
+-      <details><summary>执行环境与子框架</summary><label>执行环境<select id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label><input type="checkbox" id="frames" />在匹配的子框架运行</label></details>
++      <details><summary>执行环境与子框架</summary><label>执行环境<select class="aegis-select" id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label><input type="checkbox" id="frames" />在匹配的子框架运行</label></details>
+       <p id="permissions" role="status"></p>
+       <div class="row"><button id="check">检查权限与语法</button><button id="save">保存草稿</button><button id="trial">试运行</button><button id="enable-reviewed" class="primary">确认启用</button><details><summary>更多操作</summary><button id="export">导出源码</button><button id="rollback">回退上一版</button></details></div>
+       <p id="editor-runtime" role="status" aria-live="polite"></p><button id="refresh-trial" hidden>刷新状态</button>
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index d802805..4ef8be3 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -60,6 +60,7 @@ function edit(script) {
+   generation++;
+   record = script;
+   $("manager").hidden = true;
++  $("manager-heading").hidden = true;
+   $("editor").hidden = false;
+   $("source").value = script?.source || core.template(target()?.url);
+   $("world").value = script?.world || "isolated";
+@@ -109,6 +110,12 @@ function render(next) {
+     " · " +
+     (state.destination || uiText("请在防护中心配置"));
+   $("scripts").replaceChildren();
++  const noScripts = !state.scripts?.length;
++  $("script-filters").hidden = noScripts;
++  if (noScripts) {
++    $("script-search").value = "";
++    $("script-filter").value = "all";
++  }
+   for (const script of state.scripts || []) {
+     const query = $("script-search")?.value.trim().toLocaleLowerCase() || "";
+     const filter = $("script-filter")?.value || "all";
+@@ -165,13 +172,15 @@ function render(next) {
+     );
+     $("scripts").append(row);
+   }
+-  if (!$("scripts").childElementCount) $("scripts").textContent = uiText(state.scripts?.length ? "没有匹配的脚本。" : "还没有脚本。可以手动编写、AI 编写或导入。");
++  const empty = !$("scripts").childElementCount;
++  $("scripts").classList.toggle("settings-empty", empty);
++  if (empty) $("scripts").textContent = uiText(noScripts ? "尚未安装用户脚本" : "没有匹配的脚本。");
+   $("sites").replaceChildren();
+   for (const site of state.sites || []) {
+     const row = document.createElement("div");
+     row.className = "item";
+     row.append(
+-      button(site.origin + (site.disabled ? uiText("（暂停）") : ""), () => { showRule(site); $("site-editor").open = true; }),
++      button(site.origin + (site.disabled ? " · " + uiText("已停用") : ""), () => { showRule(site); $("site-editor").open = true; }),
+       button(uiText("删除"), async () =>
+         render(await request({ op: "site-remove", origin: site.origin })),
+       ),
+@@ -282,6 +291,8 @@ action("back-list", () => {
+   generation++;
+   $("editor").hidden = true;
+   $("manager").hidden = false;
++  $("manager-heading").hidden = false;
++  $("new").focus();
+ });
+ action("enable-reviewed", async () => {
+   const metadata = check();
+@@ -442,8 +453,7 @@ try {
+   const deepScript = new URLSearchParams(location.hash.slice(1)).get("script");
+   if (deepScript === "new") edit(null);
+   else if (deepScript) { const saved = state.scripts.find(script => script.id === deepScript); if (saved) edit(saved); }
+-  if (!state.scripts?.length) $("scripts").textContent = uiText("还没有脚本。导入或新建后，先检查草稿和权限。");
+-  notify(state.error || uiText("管理已安装脚本，或新建与导入；试运行时再选择网页。"));
++  notify(state.error || "");
+ } catch (e) {
+   notify(e.message);
+ }
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index 9235a76..cf0cea4 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -227,13 +227,13 @@
+     "PDF actions work only in the built-in PDF viewer. Other actions keep their usual behavior.",
+     "PDF 專用動作僅在內置 PDF 閱讀器內生效。普通動作在 PDF 中含義不變。"
+   ],
+-  "← 返回脚本列表": [
+-    "← Back to scripts",
+-    "← 返回腳本列表"
++  "返回脚本列表": [
++    "Back to scripts",
++    "返回腳本列表"
+   ],
+-  "← 返回设置": [
+-    "← Back to settings",
+-    "← 返回設定"
++  "返回设置": [
++    "Back to settings",
++    "返回設定"
+   ],
+   "← 阅读库": [
+     "← Reading library",
+@@ -595,9 +595,9 @@
+     "Show trail and action hints",
+     "顯示軌跡與動作提示"
+   ],
+-  "暂停本站增强": [
+-    "Pause enhancements on this site",
+-    "暫停本站增強"
++  "关闭本站增强": [
++    "Turn off enhancements on this site",
++    "關閉本站增強"
+   ],
+   "更多文档操作": [
+     "More document actions",
+@@ -1471,21 +1471,21 @@
+     "Enter directions manually",
+     "手動輸入方向"
+   ],
+-  "打开 Markdown 文件 →": [
+-    "Open a Markdown file →",
+-    "開啟 Markdown 檔案 →"
++  "打开 Markdown 文件": [
++    "Open a Markdown file",
++    "開啟 Markdown 檔案"
+   ],
+-  "打开下载中心 →": [
+-    "Open Downloads →",
+-    "開啟下載中心 →"
++  "打开下载中心": [
++    "Open Downloads",
++    "開啟下載中心"
+   ],
+   "打开文档、管理阅读库、翻译和批注。": [
+     "Open documents, manage your library, translate and annotate.",
+     "開啟文件、管理閱讀庫、翻譯及批註。"
+   ],
+-  "打开阅读工作区 →": [
+-    "Open reading workspace →",
+-    "開啟閱讀工作區 →"
++  "打开阅读工作区": [
++    "Open reading workspace",
++    "開啟閱讀工作區"
+   ],
+   "执行动作": [
+     "Action",
+@@ -1555,9 +1555,9 @@
+     "View page execution details",
+     "查看網頁執行詳情"
+   ],
+-  "查看防护详情与诊断 →": [
+-    "View protection details and diagnostics →",
+-    "查看防護詳情與診斷 →"
++  "查看防护详情与诊断": [
++    "View protection details and diagnostics",
++    "查看防護詳情與診斷"
+   ],
+   "标签页": [
+     "Tabs",
+@@ -1647,17 +1647,17 @@
+     "Manage installed scripts, create or import. Select a page when you test a script.",
+     "管理已安裝腳本，或新增及匯入；試執行時再選擇網頁。"
+   ],
+-  "管理用户脚本 →": [
+-    "Manage user scripts →",
+-    "管理使用者腳本 →"
++  "管理脚本": [
++    "Manage scripts",
++    "管理腳本"
+   ],
+   "绘制并设置手势": [
+     "Draw and configure a gesture",
+     "繪製並設定手勢"
+   ],
+-  "编写、导入和管理脚本；试运行时再选择目标网页。": [
+-    "Write, import and manage scripts; select a target page when testing.",
+-    "編寫、匯入及管理腳本；試執行時再選擇目標網頁。"
++  "编写、导入和试运行用户脚本。": [
++    "Write, import and test user scripts.",
++    "編寫、匯入及試執行使用者腳本。"
+   ],
+   "编辑继承的父网站规则": [
+     "Edit the inherited parent-site rule",
+@@ -1759,13 +1759,13 @@
+     "Enter a hostname",
+     "輸入網域"
+   ],
+-  "还没有网站规则。点击“添加网站”开始。": [
+-    "No site rules yet. Choose Add site to begin.",
+-    "尚無網站規則。點選「新增網站」開始。"
++  "尚未添加网站规则": [
++    "No site rules yet",
++    "尚未新增網站規則"
+   ],
+-  "还没有脚本。可以手动编写、AI 编写或导入。": [
+-    "No scripts yet. Write manually, use AI, or import a script.",
+-    "尚無腳本。可以手動編寫、AI 編寫或匯入。"
++  "尚未安装用户脚本": [
++    "No user scripts installed",
++    "尚未安裝使用者腳本"
+   ],
+   "这个方向已重新绑定，请先检查现有动作。": [
+     "This direction has been rebound. Check its current action first.",
+diff --git a/chrome/browser/resources/aegis/gestures.css b/chrome/browser/resources/aegis/gestures.css
+index 15a82a3..3378ea8 100644
+--- a/chrome/browser/resources/aegis/gestures.css
++++ b/chrome/browser/resources/aegis/gestures.css
+@@ -30,15 +30,6 @@ main {
+   padding:0 24px;
+ }
+ 
+-.back {
+-  color:var(--muted);
+-  text-decoration:none;
+-}
+-
+-.back:hover {
+-  text-decoration:underline;
+-}
+-
+ header {
+   margin:28px 0;
+ }
+@@ -211,7 +202,6 @@ polyline {
+ 
+ button,
+ input:not([type=range], [type=checkbox]),
+-select,
+ textarea {
+   font:inherit;
+   border:1px solid var(--line);
+@@ -254,7 +244,6 @@ button.remove {
+ }
+ 
+ input:focus-visible,
+-select:focus-visible,
+ button:focus-visible,
+ textarea:focus-visible,
+ #practice:focus-visible {
+@@ -309,8 +298,7 @@ footer {
+     width:100%;
+   }
+   button,
+-input:not([type=range], [type=checkbox]),
+-select {
++input:not([type=range], [type=checkbox]) {
+     padding:8px;
+   }
+   .section-head {
+diff --git a/chrome/browser/resources/aegis/gestures.html b/chrome/browser/resources/aegis/gestures.html
+index 0bb4301..9061883 100644
+--- a/chrome/browser/resources/aegis/gestures.html
++++ b/chrome/browser/resources/aegis/gestures.html
+@@ -5,14 +5,15 @@
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+   <title>鼠标手势 · Aegis Browser</title>
+   <link rel="stylesheet" href="gestures.css">
++  <link rel="stylesheet" href="settings_shared.css">
+ </head>
+-<body>
++<body class="settings-surface">
+   <main>
+ 
+     <header>
+       <p>按住鼠标右键画出方向，松开执行。支持网页、设置页和内置 PDF 阅读器。</p>
+     </header>
+-    <section aria-labelledby="options-title">
++    <section class="settings-card" aria-labelledby="options-title">
+       <h2 id="options-title">基本设置</h2>
+       <label class="switch-row"><span><strong>启用鼠标手势</strong><small>右键轻点仍打开菜单。按住 Shift 再右键可临时跳过手势。</small></span><input id="enabled" type="checkbox"></label>
+       <label class="switch-row"><span><strong>显示轨迹与动作提示</strong><small>画到哪里、将执行什么，一眼看清。</small></span><input id="showTrail" type="checkbox"></label>
+@@ -20,22 +21,22 @@
+       <input id="threshold" type="range" min="8" max="64" value="16">
+       <p class="hint">距离越大，越不容易被小幅抖动触发。斜线方向不明确时不执行；按 Esc 或切换窗口可取消。</p><p id="options-status" role="status" aria-live="polite"></p><button id="resetOptions" type="button">恢复默认基本选项</button>
+     </section>
+-    <section aria-labelledby="practice-title">
++    <section class="settings-card" aria-labelledby="practice-title">
+       <div class="section-head"><h2 id="practice-title">绘制并设置手势</h2><span class="badge">练习不执行操作</span></div>
+       <div id="practice" tabindex="0" role="group" aria-label="手势练习区：按住右键画方向，松开查看结果">
+         <svg id="practiceSvg" aria-hidden="true"><polyline id="practiceLine"></polyline></svg>
+         <div class="practice-copy"><strong id="practicePattern">按住右键，在这里画一笔</strong><span id="practiceResult" aria-live="polite">上下左右可以组合；松开后查看匹配结果。</span></div>
+       </div>
+       <div class="direction-buttons" aria-label="使用方向按钮绘制"><button data-direction="L" type="button" aria-label="向左">←</button><button data-direction="R" type="button" aria-label="向右">→</button><button data-direction="U" type="button" aria-label="向上">↑</button><button data-direction="D" type="button" aria-label="向下">↓</button><button id="redraw" type="button">重画</button></div>
+-      <div id="practice-editor" hidden><label for="practiceAction">执行动作</label><select id="practiceAction"></select><div class="row"><button id="savePractice" type="button" class="primary" disabled>添加并保存</button><button id="cancelPractice" type="button">取消</button></div><p id="practice-status" role="status" aria-live="polite"></p></div>
++      <div id="practice-editor" hidden><label for="practiceAction">执行动作</label><select class="aegis-select" id="practiceAction"></select><div class="row"><button id="savePractice" type="button" class="primary" disabled>添加并保存</button><button id="cancelPractice" type="button">取消</button></div><p id="practice-status" role="status" aria-live="polite"></p></div>
+       <details><summary>手动输入方向</summary><label for="manualPattern">使用 L / R / U / D，最多 8 个方向</label><input id="manualPattern" maxlength="8" placeholder="例如 DR" /><button id="usePattern" type="button">使用这个方向</button></details>
+     </section>
+-    <section aria-labelledby="bindings-title">
++    <section class="settings-card" aria-labelledby="bindings-title">
+       <div class="section-head"><div><h2 id="bindings-title">手势与动作</h2><p class="hint">每条独立保存，最多 64 条。PDF 动作仅在内置阅读器中使用。</p></div><button id="resetBindings" type="button">恢复默认绑定</button></div>
+       <div id="bindings"></div><p id="binding-status" role="status" aria-live="polite"></p><button id="undoBinding" type="button" hidden>撤销移除</button>
+       <p class="hint">PDF 专用动作仅在内置 PDF 阅读器内生效。普通动作在 PDF 中含义不变。</p>
+     </section>
+-    <section aria-labelledby="sites-title">
++    <section class="settings-card" aria-labelledby="sites-title">
+       <h2 id="sites-title">这些网站不使用手势</h2>
+       <p class="hint">子域名需要单独添加。可以粘贴网址，保存前会提取域名。</p>
+       <form id="add-site-form"><label for="newSite">网站域名或地址</label><div class="row"><input id="newSite" placeholder="example.com" required /><button type="submit">添加网站</button></div></form>
+diff --git a/chrome/browser/resources/aegis/gestures.ts b/chrome/browser/resources/aegis/gestures.ts
+index a7f77a4..c96841a 100644
+--- a/chrome/browser/resources/aegis/gestures.ts
++++ b/chrome/browser/resources/aegis/gestures.ts
+@@ -108,7 +108,10 @@ function renderBindings() {
+     const label = document.createElement('span'); label.textContent = t(actions.find(item => item.id === action)?.label || action);
+     const controls = document.createElement('div'); controls.className = 'binding-controls';
+     const editor = document.createElement('div'); editor.className = 'binding-edit'; editor.hidden = !drafts.has(pattern);
+-    const select = document.createElement('select'); select.setAttribute('aria-label', t('执行动作') + ' ' + arrows(pattern)); actionSelect(select, drafts.get(pattern) || action);
++    const select = document.createElement('select');
++    select.className = 'aegis-select';
++    select.setAttribute('aria-label', t('执行动作') + ' ' + arrows(pattern));
++    actionSelect(select, drafts.get(pattern) || action);
+     select.onchange = () => drafts.set(pattern, select.value);
+     const status = document.createElement('p'); status.setAttribute('role', 'status'); status.id = 'edit-' + pattern;
+     editor.append(select, button('保存', async () => {
+diff --git a/chrome/browser/resources/aegis/markdown.html b/chrome/browser/resources/aegis/markdown.html
+index fdfcea3..b7b5def 100644
+--- a/chrome/browser/resources/aegis/markdown.html
++++ b/chrome/browser/resources/aegis/markdown.html
+@@ -5,10 +5,11 @@
+   <meta name="color-scheme" content="light dark" /><title>Markdown 阅读</title>
+   <link rel="stylesheet" href="enhancements.css" /><link rel="stylesheet" href="markdown.css" />
+   <script type="module" src="markdown.js"></script>
++  <link rel="stylesheet" href="settings_shared.css">
+ </head>
+ <body class="reading">
+   <header class="reader-toolbar">
+-    <a href="chrome://aegis/?workspace=reading" aria-label="返回阅读库">← 阅读库</a>
++    <a class="settings-back" href="chrome://aegis/?workspace=reading" aria-label="返回阅读库" title="返回阅读库"></a>
+     <div class="document-heading"><strong id="document-title">Markdown 阅读</strong><button id="source-info" class="text-button" popovertarget="source-panel">打开文档后查看来源</button></div>
+     <nav id="document-tools" aria-label="阅读工具" hidden>
+       <button id="outline-toggle" aria-expanded="true">目录</button><button id="find-toggle">查找</button>
+@@ -20,7 +21,7 @@
+   <section id="start" class="reader-start">
+     <h1>打开 Markdown 文档</h1><p>拖入文件，或打开正在浏览的在线原文。</p>
+     <div class="row"><label class="file">打开文件<input id="file" type="file" accept=".md,.markdown,text/markdown,text/plain" /></label><a href="chrome://aegis/?workspace=reading">阅读库</a></div>
+-    <details id="online-open"><summary>打开在线原文</summary><div class="row"><select id="tabs" aria-label="在线文本页面"></select><button id="refresh">刷新列表</button><button id="read-page">打开所选原文</button></div></details>
++    <details id="online-open"><summary>打开在线原文</summary><div class="row"><select class="aegis-select" id="tabs" aria-label="在线文本页面"></select><button id="refresh">刷新列表</button><button id="read-page">打开所选原文</button></div></details>
+   </section>
+   <div class="reader-workspace" id="workspace" hidden>
+     <iframe id="reader" class="reader" title="Markdown 阅读内容" src="chrome-untrusted://aegis-markdown/viewer.html"></iframe>
+@@ -28,16 +29,16 @@
+       <div class="row section-heading"><h2>文档助手</h2><button id="close" aria-label="关闭文档助手">关闭</button></div>
+       <p id="model"></p><label>发送内容<textarea id="ai-input" rows="8"></textarea></label>
+       <p class="hint">只发送上方可编辑的内容，最多 32 KiB。</p>
+-      <select id="ai-goal" aria-label="文档助手任务"><option value="用中文总结">用中文总结</option><option value="完整翻译为简体中文">翻译为简体中文</option><option value="完整翻译为英语">翻译为英语</option></select>
++      <select class="aegis-select" id="ai-goal" aria-label="文档助手任务"><option value="用中文总结">用中文总结</option><option value="完整翻译为简体中文">翻译为简体中文</option><option value="完整翻译为英语">翻译为英语</option></select>
+       <div class="row"><button id="generate" class="primary">确认发送并生成</button><button id="cancel">取消</button></div><pre id="ai-output" role="status"></pre>
+     </aside>
+   </div>
+   <div id="appearance" popover class="reader-popover"><h2>阅读外观</h2>
+-    <label>主题<select id="reading-theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+-    <label>字体<select id="reading-family"><option value="sans">系统字体</option><option value="serif">衬线字体</option></select></label>
++    <label>主题<select class="aegis-select" id="reading-theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
++    <label>字体<select class="aegis-select" id="reading-family"><option value="sans">系统字体</option><option value="serif">衬线字体</option></select></label>
+     <label>字号<input id="reading-font" type="number" min="12" max="28" value="17" /></label>
+-    <label>行距<select id="reading-spacing"><option value="150">紧凑</option><option value="180">标准</option><option value="210">宽松</option></select></label>
+-    <label>正文宽度<select id="reading-width"><option value="680">窄</option><option value="820">标准</option><option value="1100">宽</option></select></label>
++    <label>行距<select class="aegis-select" id="reading-spacing"><option value="150">紧凑</option><option value="180">标准</option><option value="210">宽松</option></select></label>
++    <label>正文宽度<select class="aegis-select" id="reading-width"><option value="680">窄</option><option value="820">标准</option><option value="1100">宽</option></select></label>
+   </div>
+   <div id="document-actions" popover class="reader-popover action-menu"><button id="open-another">打开其他文件</button><button id="source-toggle" aria-pressed="false">查看源码</button><button id="copy-source">复制原文</button><button id="save-reading">保存到阅读库</button><button id="print">打印 / 导出 PDF</button><details><summary>文档图片权限</summary><label class="file">选择本地图片目录<input id="directory" type="file" webkitdirectory multiple /></label><button id="remote-images">加载 / 停用外部图片</button><p class="hint">仅对此次打开的文档生效。</p></details></div>
+   <div id="source-panel" popover class="reader-popover"><h2>文档来源</h2><p id="source-address"></p><label><input id="auto-preview" type="checkbox" />此网站自动预览 Markdown</label></div>
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index fcc98db..82cdfa9 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -37,9 +37,10 @@ export function initializeMobileSettings(
+       'Manage downloads, Metalink mirrors and download history. Torrents and magnet links are not supported on Android.',
+       '管理一般下載、Metalink 鏡像下載與下載記錄。Android 版暫不支援種子或磁力連結。');
+   const back = document.createElement('a');
+-  back.className = 'mobile-settings-back';
++  back.className = 'mobile-settings-back settings-back';
+   back.href = '#home';
+-  back.textContent = '← ' + title;
++  back.title = title;
++  back.setAttribute('aria-label', title);
+   header.before(back);
+   const nav = document.createElement('nav');
+   nav.className = 'mobile-settings-nav';
+@@ -63,7 +64,7 @@ export function initializeMobileSettings(
+       for (const node of main.querySelectorAll(group.selectors)) page.append(node);
+     } else {
+       const card = document.createElement('section');
+-      card.className = 'mobile-settings-card';
++      card.className = 'mobile-settings-card settings-card';
+       const description = document.createElement('p');
+       description.textContent = group.id === 'reading' ? text(
+           '整理已打开网页、保存阅读资料和批注，或管理本机翻译语言包。',
+diff --git a/chrome/browser/resources/aegis/proxy.css b/chrome/browser/resources/aegis/proxy.css
+index 65c1dcd..55fcd31 100644
+--- a/chrome/browser/resources/aegis/proxy.css
++++ b/chrome/browser/resources/aegis/proxy.css
+@@ -1,173 +1,30 @@
+-/* 桌面代理设置页随系统主题变化。套餐信息与实际连接状态分别展示。 */
+-:root {
+-  color-scheme: light dark;
+-  font: 14px/1.5 system-ui, sans-serif;
+-  color: light-dark(#17273e, #edf3fc);
+-  background: light-dark(#f4f7fb, #151a22);
+-  --paper: light-dark(#fff, #212936);
+-  --soft: light-dark(#f7f9fc, #273241);
+-  --line: light-dark(#e1e7ef, #384555);
+-  --edge: light-dark(#c5d1e1, #52657c);
+-  --muted: light-dark(#586b82, #b1c1d5);
+-  --accent: light-dark(#165cce, #98c4ff);
+-  --selected: light-dark(#eaf2ff, #283f60);
+-  --success: light-dark(#087154, #7ae0bb);
+-  --error: light-dark(#b33130, #ffb1aa);
+-}
+-* { box-sizing: border-box; }
++/* 连接状态属于代理页；页头、卡片、下拉框和登录操作使用共享设置组件。 */
+ [hidden], #plan:empty, #planStatus:empty, #proxyState:empty { display: none; }
+-body { margin: 0; padding: clamp(24px, 9vh, 88px) 16px 36px; }
+-main { max-width: 580px; margin-inline: auto; overflow-wrap: anywhere; }
+-h1, h2, p { margin: 0; }
+-header, .account-row, .connection {
+-  display: flex;
+-  align-items: center;
+-  flex-wrap: wrap;
+-  gap: 8px 12px;
+-}
+-header { margin-bottom: 18px; }
+-h1 { font-size: 22px; font-weight: 650; }
+-h2 { font-size: 16px; font-weight: 600; }
+-select {
+-  font: inherit;
+-  color: inherit;
+-  border: 1px solid var(--edge);
+-  border-radius: 10px;
+-  background: var(--paper);
+-  cursor: pointer;
+-}
+-select:disabled { color: var(--muted); cursor: default; }
+-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+-.card {
+-  background: var(--paper);
+-  border: 1px solid var(--line);
+-  border-radius: 18px;
+-  box-shadow: 0 10px 32px #17273e0a, 0 2px 5px #17273e06;
+-}
+-section { padding: 24px clamp(18px, 5vw, 28px); }
+-/* 未登录页以连接方式为标题，按钮沿用账号登录入口，键盘焦点与链接语义保留。 */
+-#signedOut:not([hidden]) { display: flex; align-items: flex-start; gap: 16px; padding-block: 32px; }
+-#directTitle { font-size: 22px; line-height: 1.4; }
+-#directHint { margin: 6px 0 20px; color: var(--muted); line-height: 1.7; }
+-.direct-icon {
+-  flex: none;
+-  display: grid;
+-  place-items: center;
+-  width: 44px;
+-  height: 44px;
+-  border: 1px solid var(--line);
+-  border-radius: 13px;
+-  color: var(--accent);
+-  background: var(--selected);
+-}
+-.direct-icon span { position: relative; width: 22px; border-top: 2px solid; transform: rotate(-32deg); }
+-.direct-icon span::before, .direct-icon span::after {
+-  content: '';
+-  position: absolute;
+-  top: -4px;
+-  width: 4px;
+-  height: 4px;
+-  border: 1.5px solid;
+-  border-radius: 50%;
+-  background: var(--paper);
+-}
+-.direct-icon span::after { right: 0; }
+-#login {
+-  display: inline-flex;
+-  justify-content: center;
+-  align-items: center;
+-  min-height: 44px;
+-  padding: 0 20px;
+-  border: 1px solid transparent;
+-  border-radius: 9px;
+-  background: var(--accent);
+-  color: light-dark(white, #10263c);
+-  font-weight: 600;
+-  text-decoration: none;
+-}
+-#login:hover { background: light-dark(#104eb2, #b4d4ff); }
++.proxy-card > section { padding: 0; margin: 0; }
++.proxy-card > section + section:not([hidden]) { margin-top: 16px; }
++#directTitle, .account-row h2 { margin: 0; font-size: 16px; font-weight: 600; }
++#directHint { margin: 4px 0 16px; color: var(--settings-muted); }
++.account-row, .connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
++.controls select { width: 100%; }
+ #planStatus {
+   padding: 3px 10px;
+   border-radius: 99px;
+-  background: var(--soft);
+-  color: var(--muted);
++  background: var(--settings-soft);
++  color: var(--settings-muted);
+   font-size: 13px;
+ }
+ #planStatus[data-active="true"] {
+   background: light-dark(#e6f6ef, #1b443b);
+-  color: var(--success);
++  color: light-dark(#087154,#7ae0bb);
+ }
+-#plan { margin-top: 8px; color: var(--muted); }
+-#proxies { border-top: 1px solid var(--line); }
++#plan { margin-top: 8px; color: var(--settings-muted); }
++#proxies { padding-top: 16px; border-top: 1px solid var(--settings-border); }
+ .controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
+ label { display: grid; gap: 8px; min-width: 0; font-weight: 600; }
+-select {
+-  width: 100%;
+-  min-width: 0;
+-  min-height: 44px;
+-  padding: 10px 16px;
+-  font-weight: 450;
+-  font-size: 15px;
+-}
+-select:enabled:hover, select:open { border-color: var(--accent); }
+-select:open { box-shadow: 0 0 0 3px var(--selected); }
+-select:disabled { background: var(--soft); }
+-/* 让 Chromium 继续管理弹层定位和键盘选择。高对比度模式沿用系统控件。 */
+-@media (forced-colors: none) {
+-  select, select::picker(select) { appearance: base-select; }
+-  select { align-items: center; gap: 14px; }
+-  selectedcontent {
+-    overflow: hidden;
+-    text-overflow: ellipsis;
+-    white-space: nowrap;
+-  }
+-  select::picker-icon {
+-    content: "";
+-    flex: none;
+-    width: 7px;
+-    height: 7px;
+-    margin-inline-start: auto;
+-    border: solid var(--muted);
+-    border-width: 0 1.75px 1.75px 0;
+-    transform: translateY(-2px) rotate(45deg);
+-  }
+-  select:open::picker-icon {
+-    border-color: var(--accent);
+-    transform: translateY(2px) rotate(225deg);
+-  }
+-  /* 菜单与选择框等宽。长节点名换行，多节点在弹层内滚动。 */
+-  select::picker(select) {
+-    position-try-order: normal;
+-    width: anchor-size(width);
+-    max-height: min(320px, 50vh);
+-    margin-block: 5px;
+-    padding: 5px;
+-    overflow: auto;
+-    overscroll-behavior: contain;
+-    border: 1px solid var(--line);
+-    border-radius: 12px;
+-    background: var(--paper);
+-    color: inherit;
+-    box-shadow: 0 10px 32px #17273e22, 0 2px 6px #17273e12;
+-  }
+-  option {
+-    min-height: 38px;
+-    padding: 8px 11px;
+-    border-radius: 7px;
+-    white-space: normal;
+-    overflow-wrap: anywhere;
+-    cursor: pointer;
+-  }
+-  option:checked { color: var(--accent); background: var(--selected); font-weight: 600; }
+-  option:enabled:hover:not(:checked) { background: var(--soft); }
+-  option:focus-visible { outline-offset: -2px; }
+-  option:disabled { color: var(--muted); cursor: default; }
+-  option::checkmark { order: 1; margin-inline-start: auto; }
+-}
+ .connection { margin-top: 18px; justify-content: space-between; }
+-#proxyHint, #proxyState { color: var(--muted); font-size: 13px; }
++#proxyHint, #proxyState { color: var(--settings-muted); font-size: 13px; }
+ #proxyState[data-state="ready"] {
+-  color: var(--success);
++  color: light-dark(#087154,#7ae0bb);
+   overflow: hidden;
+   white-space: nowrap;
+   text-overflow: ellipsis;
+@@ -182,10 +39,8 @@ select:disabled { background: var(--soft); }
+   border-radius: 50%;
+   background: currentColor;
+ }
+-#proxyState[data-state="connecting"] { color: var(--accent); }
+-#proxyState[data-state="error"] { color: var(--error); }
++#proxyState[data-state="connecting"] { color: var(--settings-accent); }
++#proxyState[data-state="error"] { color: light-dark(#b33130,#ffb1aa); }
+ @media (max-width: 470px) {
+   .controls { grid-template-columns: minmax(0, 1fr); }
+-  section { padding-block: 20px; }
+-  #signedOut:not([hidden]) { flex-direction: column; gap: 12px; padding-block: 24px; }
+ }
+diff --git a/chrome/browser/resources/aegis/proxy.html b/chrome/browser/resources/aegis/proxy.html
+index 4c76722..2379659 100644
+--- a/chrome/browser/resources/aegis/proxy.html
++++ b/chrome/browser/resources/aegis/proxy.html
+@@ -6,22 +6,22 @@
+   <title>代理设置</title>
+   <link rel="stylesheet" href="proxy.css">
+   <script type="module" src="proxy.js"></script>
++  <link rel="stylesheet" href="settings_shared.css">
+ </head>
+-<body>
++<body class="settings-surface">
+   <!-- 套餐状态与线路可用性分别展示，页面不加载同步模块。 -->
+   <main>
+-    <header>
+-      <img src="account_icon.png" width="36" height="36" alt="">
++    <header class="settings-page-heading">
++      <a class="settings-back" href="chrome://settings/aegis" aria-label="返回设置" title="返回设置"></a>
+       <h1 id="proxyLabel"></h1>
+     </header>
+-    <div class="card">
++    <div class="settings-card proxy-card">
+       <!-- 仅在原生会话明确返回未登录时展示直连说明。 -->
+       <section id="signedOut" aria-labelledby="directTitle" hidden>
+-        <span class="direct-icon" aria-hidden="true"><span></span></span>
+         <div>
+           <h2 id="directTitle"></h2>
+           <p id="directHint"></p>
+-          <a href="account.html#signin" id="login" target="_blank" rel="noopener"></a>
++          <a href="account.html#signin" class="settings-action primary" id="login" target="_blank" rel="noopener"></a>
+         </div>
+       </section>
+       <section class="summary" id="summary">
+@@ -36,11 +36,11 @@
+         <div class="controls">
+           <label>
+             <span id="proxyModeLabel"></span>
+-            <select id="proxyMode"></select>
++            <select class="aegis-select" id="proxyMode"></select>
+           </label>
+           <label>
+             <span id="proxyNodeLabel"></span>
+-            <select id="proxyNodes">
++            <select class="aegis-select" id="proxyNodes">
+               <button><selectedcontent></selectedcontent></button>
+             </select>
+           </label>
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index 03e7f64..0f389d8 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -5,6 +5,10 @@ import { proxyPanel, planDetails } from "./account_proxy.js";
+ const zh = navigator.language.startsWith("zh");
+ const el = (id) => document.getElementById(id);
+ const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
++const back = document.querySelector(".settings-back");
++const backLabel = !zh ? "Back to settings" : /^zh-(TW|HK|Hant)/i.test(navigator.language) ? "返回設定" : "返回设置";
++back.title = backLabel;
++back.setAttribute("aria-label", backLabel);
+ const identity = el("identity");
+ const plan = el("plan");
+ const planStatus = el("planStatus");
+diff --git a/chrome/browser/resources/aegis/settings_shared.css b/chrome/browser/resources/aegis/settings_shared.css
+new file mode 100644
+index 0000000..8c26c7d
+--- /dev/null
++++ b/chrome/browser/resources/aegis/settings_shared.css
+@@ -0,0 +1,142 @@
++/* Aegis 设置界面的公共组件。各 WebUI 在自己的来源加载同一份样式，
++   选择、校验、焦点和键盘导航交给原生 HTML 控件。 */
++:root, :host {
++  color-scheme: light dark;
++  --settings-text: var(--cr-primary-text-color, light-dark(#202938, #e4eaf2));
++  --settings-muted: var(--cr-secondary-text-color, light-dark(#536375, #b4c0d0));
++  --settings-paper: var(--cr-card-background-color, light-dark(#fff, #212832));
++  --settings-bg: light-dark(#f5f7fa, #171c24);
++  --settings-soft: light-dark(#f2f5fa, #293342);
++  --settings-border: light-dark(#d9e1ea, #404b59);
++  --settings-accent: light-dark(#165bc3, #a6c8ff);
++  --settings-on-accent: light-dark(#fff, #102d52);
++  --settings-selected: light-dark(#e8f0ff, #2f4361);
++  --settings-width: 840px;
++  --settings-radius: 14px;
++  --settings-pad: clamp(16px, 3vw, 24px);
++}
++body.settings-surface {
++  box-sizing: border-box; min-height: 100dvh; margin: 0; padding: 32px var(--settings-pad);
++  color: var(--settings-text); background: var(--settings-bg); font: 14px/1.5 system-ui,sans-serif;
++}
++body.settings-surface > main, body.settings-surface > #enhancement-root { width: 100%; max-width: var(--settings-width); min-width: 0; margin-inline: auto; }
++/* 条件区域由原有状态模型控制，组件布局须尊重 hidden。 */
++:is(.settings-back,.settings-page-heading,.settings-card,.settings-filters,.settings-action)[hidden] { display: none !important; }
++.settings-row {
++  display: flex; align-items: center; justify-content: space-between; gap: 16px;
++  min-width: 0; padding-block: 12px; border-bottom: 1px solid var(--settings-border);
++}
++.settings-row:last-child { border-bottom: 0; }
++.settings-row > :is(input,select) { flex: none; max-width: 55%; }
++.settings-page-heading {
++  display: flex; align-items: center; flex-wrap: nowrap; gap: 12px; margin: 0 0 20px;
++}
++.settings-page-heading :is(h1,h2), .settings-page-heading [id='workspace-title'] {
++  font: 600 22px/1.35 system-ui,sans-serif; color: var(--settings-text); margin: 0; overflow-wrap: anywhere;
++}
++.settings-page-heading > img { width: 32px; height: 32px; object-fit: contain; }
++.settings-back, button.settings-back {
++  flex: none; box-sizing: border-box; width: 36px; height: 36px; min-height: 36px; padding: 0; margin: 0;
++  display: inline-grid; place-items: center; border: 0; border-radius: 50%; text-decoration: none;
++  color: var(--settings-muted); background: transparent; cursor: pointer;
++}
++.settings-back::before {
++  content: ''; width: 20px; height: 20px; background-color: currentColor;
++  /* 纯 CSS 箭头也可在隔离的助手来源显示，无需申请跨来源图标权限。 */
++  clip-path: polygon(14% 50%, 48% 16%, 55% 23%, 32% 46%, 87% 46%, 87% 55%, 32% 55%, 55% 78%, 48% 85%);
++}
++.settings-back:dir(rtl)::before { transform: scaleX(-1); }
++.settings-back:hover, button.settings-back:hover { color: var(--settings-text); background: var(--settings-soft); }
++.settings-back:focus-visible, .settings-page-heading :focus-visible, .settings-card :focus-visible, select.aegis-select:focus-visible {
++  outline: 2px solid var(--settings-accent); outline-offset: 2px;
++}
++.settings-card, :host section.settings-card {
++  box-sizing: border-box; min-width: 0; margin: 0 0 16px; padding: var(--settings-pad);
++  border: 1px solid var(--settings-border); border-radius: var(--settings-radius);
++  background: var(--settings-paper); color: var(--settings-text); box-shadow: none;
++}
++.settings-card a:any-link:not(.settings-action,.settings-back) {
++  color: var(--settings-accent); text-decoration: none; border-radius: 4px;
++}
++.settings-card a:any-link:not(.settings-action,.settings-back):hover { background: var(--settings-selected); }
++.settings-section-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
++.settings-section-head > div:first-child { flex: 1 1 220px; min-width: 0; }
++.settings-section-head h2, .settings-card > h2 { margin: 0; font: 600 16px/1.45 system-ui,sans-serif; }
++.settings-section-head p, .settings-note { margin: 4px 0 0; color: var(--settings-muted); line-height: 1.55; }
++.settings-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
++.settings-action, .settings-card button:not(.settings-back, select button), .settings-card label.file {
++  box-sizing: border-box; min-height: 36px; margin: 0; padding: 7px 14px;
++  border: 1px solid var(--settings-border); border-radius: 8px; background: var(--settings-paper);
++  color: var(--settings-accent); font: 550 14px/1.4 system-ui,sans-serif; cursor: pointer; text-decoration: none;
++}
++a.settings-action, .settings-card .file { display: inline-flex; align-items: center; justify-content: center; }
++.settings-action:hover, .settings-card button:enabled:not(select button):hover, .settings-card label.file:hover { background: var(--settings-soft); }
++.settings-action.primary, .settings-card button.primary {
++  background: var(--settings-accent); border-color: transparent; color: var(--settings-on-accent);
++}
++.settings-action.primary:hover, .settings-card button.primary:enabled:hover {
++  background: color-mix(in srgb, var(--settings-accent) 90%, var(--settings-text));
++}
++.settings-card button:disabled { opacity: .55; cursor: default; }
++.settings-card button.danger { color: light-dark(#ad302a,#ffb4ab); }
++.settings-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 16px 0 0; }
++.settings-filters > label { margin: 0; }
++.settings-filters > label:first-child { flex: 1 1 220px; }
++.settings-filters > label:last-child:not(:first-child) { flex: 0 1 160px; }
++.settings-card :is(input[type=search],input[type=url],input[type=text],input[type=number],input:not([type]),textarea) {
++  box-sizing: border-box; min-height: 38px; border: 1px solid var(--settings-border);
++  border-radius: 8px; padding: 8px 12px; background: var(--settings-paper); color: var(--settings-text); font: inherit;
++}
++.settings-empty {
++  margin-top: 16px; padding: 14px 16px; border-radius: 8px; background: var(--settings-soft); color: var(--settings-muted);
++}
++.settings-support { padding-block: 0; }
++.settings-support > details { margin: 0; }
++.settings-support > details + details { border-top: 1px solid var(--settings-border); }
++.settings-support summary { padding-block: 14px; font-weight: 550; cursor: pointer; }
++.settings-support details > section { margin: 0; padding: 0 0 16px; border: 0; background: transparent; }
++
++/* 所有设置下拉使用同一个原生选择组件。弹层支持长选项、键盘操作、高对比度与原生回退。 */
++select.aegis-select {
++  box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 38px; padding: 7px 12px;
++  border: 1px solid var(--settings-border); border-radius: 8px; background: var(--settings-paper);
++  color: var(--settings-text); font: 400 14px/1.5 system-ui,sans-serif; cursor: pointer;
++}
++select.aegis-select:disabled { color: var(--settings-muted); background: var(--settings-soft); cursor: default; }
++select.aegis-select:enabled:hover, select.aegis-select:open { border-color: var(--settings-accent); }
++@supports (appearance: base-select) {
++  @media (forced-colors: none) {
++    select.aegis-select, select.aegis-select::picker(select) { appearance: base-select; }
++    select.aegis-select:not([hidden]) { display: inline-flex; align-items: center; gap: 12px; }
++    .aegis-select selectedcontent { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++    select.aegis-select::picker-icon {
++      content: ''; flex: none; width: 7px; height: 7px; margin-inline-start: auto;
++      border: solid var(--settings-muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg);
++    }
++    select.aegis-select:open::picker-icon { transform: translateY(2px) rotate(225deg); }
++    select.aegis-select::picker(select) {
++      box-sizing: border-box; width: anchor-size(width); max-height: min(320px,50vh); overflow: auto;
++      overscroll-behavior: contain; margin-block: 4px; padding: 4px; border: 1px solid var(--settings-border);
++      border-radius: 10px; background: var(--settings-paper); color: var(--settings-text); box-shadow: 0 6px 20px #17273e22;
++    }
++    .aegis-select option { min-height: 36px; padding: 7px 10px; border-radius: 6px; white-space: normal; overflow-wrap: anywhere; }
++    .aegis-select option:enabled:hover { background: var(--settings-soft); }
++    .aegis-select option:checked { background: var(--settings-selected); color: var(--settings-accent); font-weight: 600; }
++    .aegis-select option:disabled { color: var(--settings-muted); }
++    .aegis-select option::checkmark { order: 1; margin-inline-start: auto; }
++  }
++}
++@media (pointer: coarse) {
++  select.aegis-select { min-height: 48px; font-size: 16px; }
++  .settings-action { min-height: 44px; }
++  button.settings-back, a.settings-back { width: 44px; height: 44px; }
++}
++@media (forced-colors: active) {
++  .settings-back::before { background: ButtonText; forced-color-adjust: none; }
++}
++@media (max-width: 620px) {
++  body.settings-surface { padding: 20px 12px; }
++  .settings-page-heading { margin-bottom: 14px; }
++  .settings-page-heading h1 { font-size: 20px; }
++  .settings-filters > label:last-child:not(:first-child) { flex: 1 1 120px; }
++}
+diff --git a/chrome/browser/resources/aegis_agent/BUILD.gn b/chrome/browser/resources/aegis_agent/BUILD.gn
+index 7c68791..d470e92 100644
+--- a/chrome/browser/resources/aegis_agent/BUILD.gn
++++ b/chrome/browser/resources/aegis_agent/BUILD.gn
+@@ -30,9 +30,23 @@ generate_grd("local_ai_resources") {
+   ]
+ }
+ 
++# 设置组件复用受信页面的样式源码。Agent 从自己的来源读取静态 CSS。
++generate_grd("settings_style") {
++  grd_prefix = "aegis_agent_settings"
++  out_grd = "$target_gen_dir/settings_style.grdp"
++  input_files_base_dir = rebase_path("../aegis", "//")
++  input_files = [ "settings_shared.css" ]
++}
++
+ build_webui("build") {
+-  extra_grdp_deps = [ ":local_ai_resources" ]
+-  extra_grdp_files = [ "$target_gen_dir/local_ai_resources.grdp" ]
++  extra_grdp_deps = [
++    ":local_ai_resources",
++    ":settings_style",
++  ]
++  extra_grdp_files = [
++    "$target_gen_dir/local_ai_resources.grdp",
++    "$target_gen_dir/settings_style.grdp",
++  ]
+   grd_prefix = "aegis_agent"
+   ts_composite = true
+   ts_definitions = [ "local_ai/catalog.d.ts" ]
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index 0938005..28e6f93 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -181,8 +181,9 @@ label {
+   font-weight: 650;
+ }
+ 
++select.aegis-select { width: 100%; }
++
+ textarea,
+-select,
+ input:not([type='checkbox'], [type='radio']) {
+   background: var(--surface-strong);
+   border: 1px solid var(--line);
+@@ -224,7 +225,6 @@ button:hover:not(:disabled) {
+ 
+ button:focus-visible,
+ textarea:focus-visible,
+-select:focus-visible,
+ input:focus-visible,
+ summary:focus-visible {
+   outline: 3px solid color-mix(in srgb, var(--primary) 40%, transparent);
+@@ -764,14 +764,12 @@ input[type='radio'] {
+ 
+   button,
+   .monitor-actions button,
+-  input:not([type='checkbox']),
+-  select {
++  input:not([type='checkbox']) {
+     min-height: 48px;
+   }
+ 
+   button,
+   input,
+-  select,
+   textarea {
+     font-size: 16px;
+   }
+@@ -954,7 +952,7 @@ body.settings-only {
+ }
+ 
+ body.settings-only main {
+-  gap: 24px;
++  gap: 16px;
+   max-width: none;
+   padding: 0;
+   margin: 0;
+@@ -973,8 +971,11 @@ body.settings-only[data-settings-section='experiments'] main > #reading-research
+ 
+ body.settings-only .card {
+   margin: 0;
+-  padding: 20px;
+-  border-radius: 12px;
++  padding: var(--settings-pad);
++  color: var(--settings-text);
++  background: var(--settings-paper);
++  border: 1px solid var(--settings-border);
++  border-radius: var(--settings-radius);
+   box-shadow: none;
+ }
+ 
+@@ -989,7 +990,6 @@ body.settings-only .language-pack-filters label {
+ }
+ 
+ body.settings-only .language-pack-filters select {
+-  display: block;
+   margin-top: 8px;
+ }
+ 
+@@ -1121,8 +1121,7 @@ body.mobile-agent-shell summary {
+ }
+ 
+ body.mobile-agent-shell button,
+-body.mobile-agent-shell input:not([type='checkbox']),
+-body.mobile-agent-shell select {
++body.mobile-agent-shell input:not([type='checkbox']) {
+   min-height: 48px;
+   font-size: 16px;
+ }
+diff --git a/chrome/browser/resources/aegis_agent/agent.html b/chrome/browser/resources/aegis_agent/agent.html
+index ed33279..2176a8a 100644
+--- a/chrome/browser/resources/aegis_agent/agent.html
++++ b/chrome/browser/resources/aegis_agent/agent.html
+@@ -6,7 +6,8 @@
+     <meta name="viewport" content="width=device-width, initial-scale=1">
+     <title>$i18n{title}</title>
+     <link rel="stylesheet" href="agent.css">
+-  </head>
++    <link rel="stylesheet" href="settings_shared.css">
++</head>
+   <body class="initializing">
+     <section id="startup-state" role="status"><p id="startup-status"></p><button id="startup-retry" type="button" hidden></button></section>
+     <main>
+@@ -98,7 +99,7 @@
+           <textarea id="automation-goal" rows="4" maxlength="3000"></textarea>
+           <div class="schedule-row">
+             <label id="schedule-label" for="automation-schedule"></label>
+-            <select id="automation-schedule"></select>
++            <select class="aegis-select" id="automation-schedule"></select>
+           </div>
+           <p id="schedule-help" class="help"></p>
+           <p id="automation-target" class="help"></p>
+@@ -147,7 +148,7 @@
+           <p id="model-hint" class="help"></p>
+           <div class="field-grid">
+             <label for="model-provider" id="provider-label"></label>
+-            <select id="model-provider">
++            <select class="aegis-select" id="model-provider">
+               <option value="openai">$i18n{openaiCompatible}</option>
+               <option value="anthropic">Anthropic</option>
+               <option value="gemini">Gemini</option>
+@@ -157,7 +158,7 @@
+             <label for="model-name" id="model-name-label"></label>
+             <input id="model-name" type="text" maxlength="256" spellcheck="false">
+             <label for="model-options" id="model-options-label" hidden></label>
+-            <select id="model-options" hidden></select>
++            <select class="aegis-select" id="model-options" hidden></select>
+             <label for="model-api-key" id="api-key-label"></label>
+             <input id="model-api-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false">
+           </div>
+@@ -172,7 +173,7 @@
+           <h3 id="model-pool-title"></h3>
+           <p id="model-pool-help" class="help"></p>
+           <div class="field-grid">            <label for="model-routing-mode" id="model-routing-mode-label"></label>
+-            <select id="model-routing-mode">
++            <select class="aegis-select" id="model-routing-mode">
+               <option value="0">$i18n{modelRoutingFixed}</option>
+               <option value="1">$i18n{modelRoutingBalanced}</option>
+               <option value="2">$i18n{modelRoutingQuality}</option>
+@@ -187,7 +188,7 @@
+             <p id="model-pool-save-help" class="help"></p>
+             <div class="field-grid" id="model-pool-editor">
+               <label for="pool-provider" id="pool-provider-label"></label>
+-              <select id="pool-provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select>
++              <select class="aegis-select" id="pool-provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select>
+               <label for="pool-base-url" id="pool-base-label"></label><input id="pool-base-url" type="url" maxlength="2048">
+               <label for="pool-name" id="pool-name-label"></label><input id="pool-name" maxlength="256">
+ 
+@@ -202,19 +203,19 @@
+             <label for="model-profile-default">$i18n{defaultProfile}</label>
+             <div class="profile-fields">
+               <input id="model-profile-default" type="hidden">
+-              <select id="model-profile-default-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
++              <select class="aegis-select" id="model-profile-default-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
+               <input id="model-profile-default-tokens" type="number" min="0" max="1048576" step="1">
+             </div>
+             <label for="model-profile-basic">$i18n{basicProfile}</label>
+             <div class="profile-fields">
+               <input id="model-profile-basic" type="hidden">
+-              <select id="model-profile-basic-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
++              <select class="aegis-select" id="model-profile-basic-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
+               <input id="model-profile-basic-tokens" type="number" min="0" max="1048576" step="1">
+             </div>
+             <label for="model-profile-strong">$i18n{strongProfile}</label>
+             <div class="profile-fields">
+               <input id="model-profile-strong" type="hidden">
+-              <select id="model-profile-strong-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
++              <select class="aegis-select" id="model-profile-strong-effort"><option value=""></option><option value="none">none</option><option value="minimal">minimal</option><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select>
+               <input id="model-profile-strong-tokens" type="number" min="0" max="1048576" step="1">
+             </div>
+             <label for="model-input-price">$i18n{inputTokenPrice}</label>
+diff --git a/chrome/browser/resources/aegis_agent/language_packs.ts b/chrome/browser/resources/aegis_agent/language_packs.ts
+index 7caded3..91a64a2 100644
+--- a/chrome/browser/resources/aegis_agent/language_packs.ts
++++ b/chrome/browser/resources/aegis_agent/language_packs.ts
+@@ -12,7 +12,10 @@ const languageNames = new Map([['en', 'English'], ['zh', '简体中文'], ['ja',
+ const name = (code: string) => languageNames.get(code) || code;
+ const mb = (bytes: number) => (bytes / 1000000).toFixed(1) + ' MB';
+ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
+-  const node = document.createElement(tag); node.textContent = text; return node;
++  const node = document.createElement(tag);
++  if (tag === 'select') node.className = 'aegis-select';
++  node.textContent = text;
++  return node;
+ };
+ export class LanguagePacks {
+   private packs: LanguagePack[] = [];
+diff --git a/chrome/browser/resources/aegis_agent/mobile_settings.ts b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+index bae8da1..c2f130a 100644
+--- a/chrome/browser/resources/aegis_agent/mobile_settings.ts
++++ b/chrome/browser/resources/aegis_agent/mobile_settings.ts
+@@ -12,9 +12,10 @@ export function initializeMobileAgentSettings(
+   if (!main) throw Error('缺少移动助手主区域');
+   document.body.classList.add('mobile-agent-shell');
+   const back = document.createElement('a');
+-  back.className = 'mobile-settings-back';
++  back.className = 'mobile-settings-back settings-back';
+   back.href = 'chrome://aegis/';
+-  back.textContent = '← ' + text('Aegis 设置', 'Aegis settings', 'Aegis 設定');
++  back.title = text('返回设置', 'Back to settings', '返回設定');
++  back.setAttribute('aria-label', back.title);
+   // 不受信任页面不能直接跳转 chrome://，沿用仅打开固定设置页的原生入口。
+   back.addEventListener('click', event => {
+     event.preventDefault();
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index b1f9c0a..a8c0382 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -26,6 +26,7 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
+ function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = ''):
+     HTMLElementTagNameMap[K] {
+   const result = document.createElement(tag);
++  if (tag === 'select') result.className = 'aegis-select';
+   result.textContent = text;
+   return result;
+ }
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index d4ac6fc..1398691 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -1,6 +1,6 @@
+ <link rel="stylesheet" href="aegis/enhancements.css">
+ <style>
+- :host { display:block; margin: 24px auto; max-width: 1000px; padding: 0 24px; background: transparent; }
++ :host { display:block; margin: 24px auto; max-width: var(--settings-width); padding: 0 var(--settings-pad); background: transparent; }
+  iframe { display:block; width:100%; min-height:320px; border:0; color-scheme:light dark; }
+  settings-downloads-page { display:block; margin-bottom:24px; }
+  .hub { display:grid; grid-auto-rows:1fr; gap:12px; }
+@@ -10,13 +10,9 @@
+  .hub cr-icon { flex:none; width:24px; height:24px; }
+  .hub a > span { min-width:0; overflow-wrap:anywhere; }
+  .hub small { display:block; margin-top:4px; color:var(--cr-secondary-text-color); }
+- .back { display:inline-block; margin-bottom:20px; }
+- .page-title { font-size: 20px; font-weight: 500; margin: 0 0 20px; }
+- .setting-row { display:flex; gap:20px; align-items:center; justify-content:space-between; padding:12px 0; border-bottom:1px solid var(--line); }
+- .setting-row:last-child { border-bottom:0; }
+  :host section { margin:0 0 24px; padding:20px; }
+- .setting-row select { max-width:55%; }
+- label:not(.setting-row) > input:not([type='checkbox']), label:not(.setting-row) > select { display:block; width:100%; margin-top:8px; }
++ .settings-row select { max-width:55%; }
++ label:not(.settings-row) > input:not([type='checkbox']), label:not(.settings-row) > select { display:block; width:100%; margin-top:8px; }
+  .section-heading > h2 { min-width:0; }
+  #events { padding-left:20px; }
+  .launch-row { display:flex; align-items:center; flex-wrap:wrap; gap:16px; }
+@@ -24,7 +20,7 @@
+  .launch-row h2 { margin-bottom:8px; }
+  .reading-layout { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr)); gap:24px; }
+  .reading-layout > * { min-width:0; }
+- .reading-layout .setting-row > select, .reading-layout .setting-row > input { width:140px; max-width:55%; min-width:0; flex:none; }
++ .reading-layout .settings-row > select, .reading-layout .settings-row > input { width:140px; max-width:55%; min-width:0; flex:none; }
+  .reading-preview-frame { padding:20px; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  #reading-preview { margin:0 auto; overflow-wrap:anywhere; }
+  #reading-preview pre { white-space:pre-wrap; }
+@@ -36,10 +32,13 @@
+  form { margin-top:16px; padding:16px; border:1px solid var(--line); border-radius:10px; }
+  [data-search-match] { outline:2px solid #3986ec; outline-offset:4px; }
+  [role='alert'] { color:var(--google-red-700); }
+- @media(max-width:700px) { .setting-row { flex-wrap:wrap; gap:10px; } }
++ @media(max-width:700px) { .settings-row { flex-wrap:wrap; gap:10px; } }
+ </style>
+-<template is="dom-if" if="[[!isMode_(mode, 'home')]]"><a class="back" href="/aegis">← $i18n{aegisSettingsTitle}</a></template>
+-<h1 class="page-title">[[pageTitle_(mode)]]</h1>
++<link rel="stylesheet" href="aegis/settings_shared.css">
++<header class="settings-page-heading">
++  <template is="dom-if" if="[[!isMode_(mode, 'home')]]"><a class="settings-back" href="/aegis" aria-label="$i18n{aegisSettingsTitle}" title="$i18n{aegisSettingsTitle}"></a></template>
++  <h1>[[pageTitle_(mode)]]</h1>
++</header>
+ <template is="dom-if" if="[[isMode_(mode, 'home')]]"><p>$i18n{aegisSettingsDescription}</p><nav class="hub" aria-label="$i18n{aegisSettingsTitle}">
+   <a href="/aegisPrivacy"><cr-icon icon="settings:security"></cr-icon><span><strong>$i18n{aegisPrivacyTitle}</strong><small>$i18n{aegisPrivacyDescription}</small></span></a>
+   <if expr="is_win or is_macosx or is_linux"><a href="chrome://aegis/account.html" target="_blank" rel="noopener"><cr-icon icon="settings:person"></cr-icon><span><strong>Aegis Link</strong></span></a></if>
+@@ -53,7 +52,7 @@
+   <a href="/aegisExperiments"><cr-icon icon="settings20:insight-spark"></cr-icon><span><strong>$i18n{aegisExperimentsTitle}</strong><small>$i18n{aegisExperimentsDescription}</small></span></a>
+ </nav></template>
+ <if expr="is_macosx or is_win">
+-<section id="access-account-usage" hidden$="[[!isMode_(mode, 'home')]]">
++<section class="settings-card" id="access-account-usage" hidden$="[[!isMode_(mode, 'home')]]">
+   <h2 data-usage="heading"></h2>
+   <p data-usage="status" role="status"></p>
+   <div data-usage="values"></div>
+@@ -64,35 +63,38 @@
+ </if>
+ <template is="dom-if" if="[[isMode_(mode, 'enhancements')]]">
+   <p id="result" role="status" aria-live="polite"></p>
+-  <section><div class="section-heading row"><h2>网站规则</h2><button id="rule-new" class="primary">添加网站</button></div>
+-    <p>为指定网站恢复右键菜单、选取和复制。保存后重新加载网页生效。</p>
+-    <label>搜索网站<input id="rule-search" type="search" placeholder="输入域名" /></label>
++  <section class="settings-card">
++    <div class="settings-section-head"><div><h2>网站规则</h2>
++      <p>为指定网站恢复右键菜单、选取和复制。保存后重新加载网页生效。</p></div>
++      <button id="rule-new" class="primary">添加网站</button>
++    </div>
++    <div class="settings-filters" id="rule-filters" hidden><label>搜索网站<input id="rule-search" type="search" placeholder="输入域名" /></label></div>
+     <div id="rules"></div>
+     <form id="rule-editor" hidden>
+       <h3 id="rule-title">添加网站</h3>
+-      <label>从已打开网页选择<select id="rule-tab"><option value="">选择网页（可选）</option></select></label>
++      <label>从已打开网页选择<select class="aegis-select" id="rule-tab"><option value="">选择网页（可选）</option></select></label>
+       <label>网站地址<input id="rule-origin" type="url" required placeholder="https://example.com" /></label>
+       <p id="rule-scope" class="hint"></p><button id="rule-inherited" type="button" hidden>编辑继承的父网站规则</button>
+-      <label class="setting-row">恢复右键菜单<input id="rule-menu" type="checkbox" /></label>
+-      <label class="setting-row">允许选取和复制<input id="rule-copy" type="checkbox" /></label>
++      <label class="settings-row">恢复右键菜单<input id="rule-menu" type="checkbox" /></label>
++      <label class="settings-row">允许选取和复制<input id="rule-copy" type="checkbox" /></label>
+       <details><summary>高级选项</summary>
+-        <label class="setting-row">网页调试兼容<input id="rule-debug" type="checkbox" /></label>
+-        <label class="setting-row">也应用于子域名<input id="rule-subdomains" type="checkbox" /></label>
+-        <label class="setting-row">暂停本站增强<input id="rule-disabled" type="checkbox" /></label>
++        <label class="settings-row">网页调试兼容<input id="rule-debug" type="checkbox" /></label>
++        <label class="settings-row">也应用于子域名<input id="rule-subdomains" type="checkbox" /></label>
++        <label class="settings-row">关闭本站增强<input id="rule-disabled" type="checkbox" /></label>
+         <p class="hint">子域名规则优先于继承的父域规则。此处修改的是上方显示的网站来源。</p>
+       </details>
+       <p id="rule-error" role="alert"></p>
+       <div class="row"><button id="rule-save" class="primary" type="submit">保存网站规则</button><button id="rule-cancel" type="button">取消</button></div>
+     </form>
+   </section>
+-  <section class="launch-row"><div><h2>用户脚本</h2><p>编写、导入和管理脚本；试运行时再选择目标网页。</p></div><a href="chrome://aegis/enhancements.html">管理用户脚本 →</a></section>
++  <section class="settings-card settings-section-head"><div><h2>用户脚本</h2><p>编写、导入和试运行用户脚本。</p></div><a class="settings-action" href="chrome://aegis/enhancements.html">管理脚本</a></section>
+ </template>
+ <template is="dom-if" if="[[isMode_(mode, 'gestures')]]"><link rel="stylesheet" href="aegis/gestures.css">
+ 
+     <header>
+       <p>按住鼠标右键画出方向，松开执行。支持网页、设置页和内置 PDF 阅读器。</p>
+     </header>
+-    <section aria-labelledby="options-title">
++    <section class="settings-card" aria-labelledby="options-title">
+       <h2 id="options-title">基本设置</h2>
+       <label class="switch-row"><span><strong>启用鼠标手势</strong><small>右键轻点仍打开菜单。按住 Shift 再右键可临时跳过手势。</small></span><input id="enabled" type="checkbox"></label>
+       <label class="switch-row"><span><strong>显示轨迹与动作提示</strong><small>画到哪里、将执行什么，一眼看清。</small></span><input id="showTrail" type="checkbox"></label>
+@@ -100,22 +102,22 @@
+       <input id="threshold" type="range" min="8" max="64" value="16">
+       <p class="hint">距离越大，越不容易被小幅抖动触发。斜线方向不明确时不执行；按 Esc 或切换窗口可取消。</p><p id="options-status" role="status" aria-live="polite"></p><button id="resetOptions" type="button">恢复默认基本选项</button>
+     </section>
+-    <section aria-labelledby="practice-title">
++    <section class="settings-card" aria-labelledby="practice-title">
+       <div class="section-head"><h2 id="practice-title">绘制并设置手势</h2><span class="badge">练习不执行操作</span></div>
+       <div id="practice" tabindex="0" role="group" aria-label="手势练习区：按住右键画方向，松开查看结果">
+         <svg id="practiceSvg" aria-hidden="true"><polyline id="practiceLine"></polyline></svg>
+         <div class="practice-copy"><strong id="practicePattern">按住右键，在这里画一笔</strong><span id="practiceResult" aria-live="polite">上下左右可以组合；松开后查看匹配结果。</span></div>
+       </div>
+       <div class="direction-buttons" aria-label="使用方向按钮绘制"><button data-direction="L" type="button" aria-label="向左">←</button><button data-direction="R" type="button" aria-label="向右">→</button><button data-direction="U" type="button" aria-label="向上">↑</button><button data-direction="D" type="button" aria-label="向下">↓</button><button id="redraw" type="button">重画</button></div>
+-      <div id="practice-editor" hidden><label for="practiceAction">执行动作</label><select id="practiceAction"></select><div class="row"><button id="savePractice" type="button" class="primary" disabled>添加并保存</button><button id="cancelPractice" type="button">取消</button></div><p id="practice-status" role="status" aria-live="polite"></p></div>
++      <div id="practice-editor" hidden><label for="practiceAction">执行动作</label><select class="aegis-select" id="practiceAction"></select><div class="row"><button id="savePractice" type="button" class="primary" disabled>添加并保存</button><button id="cancelPractice" type="button">取消</button></div><p id="practice-status" role="status" aria-live="polite"></p></div>
+       <details><summary>手动输入方向</summary><label for="manualPattern">使用 L / R / U / D，最多 8 个方向</label><input id="manualPattern" maxlength="8" placeholder="例如 DR" /><button id="usePattern" type="button">使用这个方向</button></details>
+     </section>
+-    <section aria-labelledby="bindings-title">
++    <section class="settings-card" aria-labelledby="bindings-title">
+       <div class="section-head"><div><h2 id="bindings-title">手势与动作</h2><p class="hint">每条独立保存，最多 64 条。PDF 动作仅在内置阅读器中使用。</p></div><button id="resetBindings" type="button">恢复默认绑定</button></div>
+       <div id="bindings"></div><p id="binding-status" role="status" aria-live="polite"></p><button id="undoBinding" type="button" hidden>撤销移除</button>
+       <p class="hint">PDF 专用动作仅在内置 PDF 阅读器内生效。普通动作在 PDF 中含义不变。</p>
+     </section>
+-    <section aria-labelledby="sites-title">
++    <section class="settings-card" aria-labelledby="sites-title">
+       <h2 id="sites-title">这些网站不使用手势</h2>
+       <p class="hint">子域名需要单独添加。可以粘贴网址，保存前会提取域名。</p>
+       <form id="add-site-form"><label for="newSite">网站域名或地址</label><div class="row"><input id="newSite" placeholder="example.com" required /><button type="submit">添加网站</button></div></form>
+@@ -124,35 +126,35 @@
+     </section>
+     <p id="status" role="status" aria-live="polite">正在加载设置…</p><button id="reloadSettings" type="button" hidden>重新读取设置</button>
+   </template>
+-<template is="dom-if" if="[[isMode_(mode, 'privacy')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=privacy" title="$i18n{aegisPrivacyTitle}"></iframe><section><h2>网站权限</h2><p>使用地址栏旁的盾牌开启或停止本站防护。</p><a href="/content/all">网站权限与数据</a></section><p><a href="chrome://aegis/?workspace=protection">查看防护详情与诊断 →</a></p></template>
+-<template is="dom-if" if="[[isMode_(mode, 'downloads')]]"><settings-downloads-page aegis-only></settings-downloads-page><section class="launch-row"><div><h2>下载任务</h2><p>新建镜像、种子或磁力下载，查看下载记录。</p></div><a href="chrome://aegis/?workspace=downloads">打开下载中心 →</a></section></template>
++<template is="dom-if" if="[[isMode_(mode, 'privacy')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=privacy" title="$i18n{aegisPrivacyTitle}"></iframe><section class="settings-card"><h2>网站权限</h2><p>使用地址栏旁的盾牌开启或停止本站防护。</p><a class="settings-action" href="/content/all">网站权限与数据</a></section><p><a class="settings-action" href="chrome://aegis/?workspace=protection">查看防护详情与诊断</a></p></template>
++<template is="dom-if" if="[[isMode_(mode, 'downloads')]]"><settings-downloads-page aegis-only></settings-downloads-page><section class="settings-card launch-row"><div><h2>下载任务</h2><p>新建镜像、种子或磁力下载，查看下载记录。</p></div><a class="settings-action" href="chrome://aegis/?workspace=downloads">打开下载中心</a></section></template>
+ <template is="dom-if" if="[[isMode_(mode, 'tools')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe></template>
+ <template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe></template>
+ <template is="dom-if" if="[[isMode_(mode, 'ai')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ai" title="$i18n{aegisAiTitle}"></iframe>
+ <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=1" title="$i18n{aegisAgentSettingsTitle}"></iframe></template>
+ <template is="dom-if" if="[[isMode_(mode, 'experiments')]]">
+   <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=experiments" title="$i18n{aegisExperimentsTitle}"></iframe>
+-  <section class="launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a href="chrome://aegis/?workspace=reading">打开阅读工作区 →</a></section>
++  <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a></section>
+ </template>
+ <template is="dom-if" if="[[isMode_(mode, 'reading')]]">
+   <p id="result" role="status" aria-live="polite"></p>
+-  <section><div class="section-heading row"><h2>默认阅读外观</h2><button id="reading-reset">恢复默认外观</button></div>
++  <section class="settings-card"><div class="section-heading row"><h2>默认阅读外观</h2><button id="reading-reset">恢复默认外观</button></div>
+     <p>自动保存，作为新打开文档的默认外观；不会改变已打开的其他文档。</p>
+     <div class="reading-layout"><div>
+-      <label class="setting-row">主题<select id="reading-theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+-      <label class="setting-row">字体<select id="reading-family"><option value="sans">系统字体</option><option value="serif">衬线字体</option></select></label>
+-      <label class="setting-row">字号（12–28 像素）<input id="reading-font" type="number" min="12" max="28" value="17" /></label>
+-      <label class="setting-row">行距<select id="reading-spacing"><option value="150">紧凑</option><option value="180">标准</option><option value="210">宽松</option></select></label>
+-      <label class="setting-row">正文宽度<select id="reading-width"><option value="680">窄</option><option value="820">标准</option><option value="1100">宽</option></select></label>
++      <label class="settings-row">主题<select class="aegis-select" id="reading-theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
++      <label class="settings-row">字体<select class="aegis-select" id="reading-family"><option value="sans">系统字体</option><option value="serif">衬线字体</option></select></label>
++      <label class="settings-row">字号（12–28 像素）<input id="reading-font" type="number" min="12" max="28" value="17" /></label>
++      <label class="settings-row">行距<select class="aegis-select" id="reading-spacing"><option value="150">紧凑</option><option value="180">标准</option><option value="210">宽松</option></select></label>
++      <label class="settings-row">正文宽度<select class="aegis-select" id="reading-width"><option value="680">窄</option><option value="820">标准</option><option value="1100">宽</option></select></label>
+       <p id="reading-status" role="status" aria-live="polite"></p><button id="reading-retry" hidden>重试保存</button>
+     </div><div class="reading-preview-frame"><article id="reading-preview" aria-label="阅读外观预览"><h3>阅读外观预览</h3><p>用舒适的字号和行距阅读，让注意力留在内容上。</p><p>Reading should feel clear and comfortable.</p><ul><li>正文和列表</li><li><a href="#" id="preview-link">链接样式</a></li></ul><pre><code>const message = 'Hello';</code></pre></article></div></div>
+   </section>
+-  <section><div class="section-heading row"><h2>Markdown 自动预览网站</h2><button id="markdown-add">添加网站</button></div>
++  <section class="settings-card"><div class="section-heading row"><h2>Markdown 自动预览网站</h2><button id="markdown-add">添加网站</button></div>
+     <p>只在下一次访问该来源的 Markdown 原文时自动预览；不会转换普通网页，也不会授予图片权限。</p>
+     <label>搜索网站<input id="markdown-search" type="search" placeholder="输入域名" /></label>
+     <form id="markdown-form" hidden><label>网站地址<input id="markdown-origin" type="url" required placeholder="https://example.com" /></label><p id="markdown-scope" class="hint"></p><p id="markdown-error" role="alert"></p><div class="row"><button type="submit" class="primary">添加并开启</button><button type="button" id="markdown-cancel">取消</button></div></form>
+     <div id="markdown-sites"></div><p id="markdown-status" role="status" aria-live="polite"></p>
+   </section>
+   <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=reading" title="本机翻译语言包"></iframe>
+-  <section class="launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a href="chrome://aegis/?workspace=reading">打开阅读工作区 →</a><a href="chrome://aegis/markdown.html">打开 Markdown 文件 →</a></section>
++  <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a><a class="settings-action" href="chrome://aegis/markdown.html">打开 Markdown 文件</a></section>
+ </template>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 964db7c..9dd7bce 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -359,8 +359,6 @@ export class SettingsAegisPageElement extends PolymerElement {
+     };
+     this.element_<HTMLFormElement>('rule-editor').onsubmit = event => { event.preventDefault(); void this.saveRule_(); };
+     this.renderRules_();
+-    const tab = new URLSearchParams(location.hash.slice(1)).get('tab');
+-    if (tab) this.message_(this.translate_('网站规则在此管理；脚本操作请打开用户脚本管理器。'));
+   }
+   private ruleScope_() {
+     this.element_('rule-inherited').hidden = true;
+@@ -413,15 +411,20 @@ export class SettingsAegisPageElement extends PolymerElement {
+   }
+   private renderRules_() {
+     const list = this.element_('rules'); list.replaceChildren();
+-    const query = this.input_('rule-search').value.trim().toLocaleLowerCase();
+-    for (const rule of this.state_.sites || []) {
++    // 最后一条规则删除后清除旧筛选；搜索无结果时仍保留输入框。
++    const sites = this.state_.sites || [];
++    const search = this.input_('rule-search');
++    this.element_('rule-filters').hidden = sites.length === 0;
++    if (!sites.length) search.value = '';
++    const query = search.value.trim().toLocaleLowerCase();
++    for (const rule of sites) {
+       if (!rule.origin.toLocaleLowerCase().includes(query)) continue;
+       const row = document.createElement('div'); row.className = 'managed-row';
+       const title = document.createElement('span'); title.textContent = rule.origin;
+       const detail = document.createElement('small');
+-      const labels = rule.disabled ? ['已暂停'] : [rule.menu ? '恢复右键' : '', rule.copy ? '选取和复制' : '', rule.debug ? '调试兼容' : '', rule.subdomains ? '含子域名' : ''].filter(Boolean);
++      const labels = rule.disabled ? ['已停用'] : [rule.menu ? '恢复右键' : '', rule.copy ? '选取和复制' : '', rule.debug ? '调试兼容' : '', rule.subdomains ? '含子域名' : ''].filter(Boolean);
+       detail.textContent = labels.map(value => this.translate_(value)).join(' · ') || this.translate_('未启用增强选项'); title.append(detail);
+-      row.append(title, this.button_('编辑', () => { this.editRule_(rule); }), this.button_(rule.disabled ? '恢复' : '暂停', async () => {
++      row.append(title, this.button_('编辑', () => { this.editRule_(rule); }), this.button_(rule.disabled ? '开启' : '停用', async () => {
+         this.state_ = await this.request_({op: 'site-save', rule: {...rule, disabled: !rule.disabled}, expected: rule}); this.renderRules_(); this.message_(this.translate_('已保存，重新加载对应网页后生效。'));
+       }), this.button_('移除', async () => {
+         if (!confirm(this.translate_('移除此网站规则？不会删除用户脚本，也不会刷新网页。') + '\n' + rule.origin)) return;
+@@ -429,7 +432,8 @@ export class SettingsAegisPageElement extends PolymerElement {
+       }));
+       list.append(row);
+     }
+-    if (!list.childElementCount) list.textContent = this.translate_(query ? '没有匹配的网站。' : '还没有网站规则。点击“添加网站”开始。');
++    list.classList.toggle('settings-empty', !list.childElementCount);
++    if (!list.childElementCount) list.textContent = this.translate_(query ? '没有匹配的网站。' : '尚未添加网站规则');
+   }
+ 
+ }
+diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.css b/chrome/browser/resources/settings/downloads_page/downloads_page.css
+index f6bac9c..500835f 100644
+--- a/chrome/browser/resources/settings/downloads_page/downloads_page.css
++++ b/chrome/browser/resources/settings/downloads_page/downloads_page.css
+@@ -35,14 +35,6 @@
+   font-weight: 500;
+ }
+ 
+-.aegis-select {
+-  background: var(--cr-card-background-color);
+-  border: 1px solid var(--cr-separator-color);
+-  border-radius: 8px;
+-  color: var(--cr-primary-text-color);
+-  min-height: 36px;
+-  padding: 0 12px;
+-}
+ 
+ .aegis-rate-row {
+   align-items: start;
+diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
+index 04d2fc9..d171988 100644
+--- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
++++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
+@@ -8,6 +8,7 @@ import type {SettingsDownloadsPageElement} from './downloads_page.js';
+ 
+ export function getHtml(this: SettingsDownloadsPageElement) {
+   return html`<!--_html_template_start_-->
++<link rel="stylesheet" href="aegis/settings_shared.css">
+ <settings-section ?hidden="${this.aegisOnly}" page-title="$i18n{downloadsPageTitle}"
+     class="cr-centered-card-container">
+   <div class="cr-row first">
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html b/chrome/browser/resources/settings/settings_menu/settings_menu.html
+index b65cf60..cffbf84 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
+@@ -3,7 +3,7 @@
+           attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+           @click="${this.onLinkClick_}" selected-attribute="selected">
+         <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
+-          <img src="aegis/product_logo.svg" width="20" height="20" alt="" style="margin-inline-end:16px">
++          <img src="chrome://theme/current-channel-logo@1x" srcset="chrome://theme/current-channel-logo@2x 2x" width="20" height="20" alt="" style="margin-inline-end:16px">
+           <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
+         </a>
+         <a role="menuitem"
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index cfc0921..435dc9a 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -68,7 +68,6 @@
+ #include "ui/views/controls/button/toggle_button.h"
+ #include "ui/views/controls/image_view.h"
+ #include "ui/views/controls/label.h"
+-#include "ui/views/controls/link.h"
+ #include "ui/views/controls/scroll_view.h"
+ #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
+ #include "ui/views/controls/throbber.h"
+@@ -1379,11 +1378,14 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   void AppendSiteRulesLink(views::View* parent) {
+     auto* row = parent->AddChildView(std::make_unique<views::View>());
+     row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+-        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 12)));
+-    auto* link = row->AddChildView(std::make_unique<views::Link>(
++        views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(2, 4)));
++    auto* link = row->AddChildView(std::make_unique<views::MdTextButton>(
++        base::BindRepeating(&AegisPageBubble::OpenManager, weak_.GetWeakPtr(),
++                            std::string()),
+         Copy(u"网站规则", u"Site rules", u"網站規則")));
+-    link->SetCallback(base::BindRepeating(&AegisPageBubble::OpenManager,
+-                                          weak_.GetWeakPtr(), std::string()));
++    link->SetStyle(ui::ButtonStyle::kText);
++    link->SetCustomPadding(gfx::Insets::VH(4, 8));
++    link->GetViewAccessibility().SetRole(ax::mojom::Role::kLink);
+   }
+ 
+   // 标题是静态文本；总开关同时控制本站规则的启用和四项设置的可见性。

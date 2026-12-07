@@ -24,7 +24,7 @@ p { color: var(--muted); }
 .section-heading h2 { flex: 1; }
 label { display: block; margin: 10px 0; }
 .toggle { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 8px 0; }
-input:not([type=checkbox]), select, textarea { font: inherit; max-width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
+input:not([type=checkbox]), textarea { font: inherit; max-width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
 textarea { display: block; width: 100%; resize: vertical; }
 #source { font: 13px/1.6 ui-monospace, monospace; tab-size: 2; }
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); vertical-align: middle; }
@@ -71,8 +71,8 @@ input[type=checkbox] { flex: none; }
 @media (max-width: 650px) {
   body { padding: 16px; }
   section { padding: 16px; margin: 16px 0; }
-  input:not([type=checkbox]), select, textarea { font-size: 16px; }
+  input:not([type=checkbox]), textarea { font-size: 16px; }
 }
 @media (pointer: coarse) {
-  button, .file, summary, input:not([type=checkbox]), select { min-height: 44px; }
+  button, .file, summary, input:not([type=checkbox]) { min-height: 44px; }
 }

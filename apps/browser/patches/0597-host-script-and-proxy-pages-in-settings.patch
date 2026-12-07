@@ -1,0 +1,962 @@
+From 4a3f106274947071a620c262ec80d970427775d0 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 14:02:18 +0800
+Subject: [PATCH] Host script management and proxy controls in the native
+ settings shell
+
+---
+ .../enhancements/enhancement_browsertest.cc   |  32 ++-
+ .../browser/resources/aegis/account_proxy.js  |  11 +-
+ chrome/browser/resources/aegis/aegis.html     |   2 +-
+ .../browser/resources/aegis/enhancements.html |  65 +-----
+ .../browser/resources/aegis/enhancements.js   |  21 +-
+ chrome/browser/resources/aegis/proxy.css      |   2 +-
+ chrome/browser/resources/aegis/proxy.html     |  50 +----
+ chrome/browser/resources/aegis/proxy.js       | 195 +++++++++---------
+ .../browser/resources/aegis_agent/agent.html  |   2 +-
+ .../settings/aegis_page/aegis_page.html       | 101 ++++++++-
+ .../settings/aegis_page/aegis_page.ts         |  22 +-
+ chrome/browser/resources/settings/route.ts    |   4 +
+ chrome/browser/resources/settings/router.ts   |   2 +
+ .../settings/settings_main/settings_main.html |  13 +-
+ .../ui/views/toolbar/aegis_toolbar_button.cc  |   2 +-
+ .../webui/aegis/aegis_enhancement_handler.cc  |   5 +-
+ .../ui/webui/aegis/link_account_handler.cc    |  11 +-
+ .../browser/ui/webui/settings/settings_ui.cc  |  14 ++
+ chrome/common/aegis/link_account.h            |   2 +-
+ 19 files changed, 317 insertions(+), 239 deletions(-)
+
+diff --git a/chrome/browser/aegis/enhancements/enhancement_browsertest.cc b/chrome/browser/aegis/enhancements/enhancement_browsertest.cc
+index 70b44c4..70b1f12 100644
+--- a/chrome/browser/aegis/enhancements/enhancement_browsertest.cc
++++ b/chrome/browser/aegis/enhancements/enhancement_browsertest.cc
+@@ -466,7 +466,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
+             nullptr);
+   auto* b = contents();
+   ASSERT_NE(ui_test_utils::NavigateToURLWithDisposition(
+-                browser(), GURL("chrome://aegis/enhancements.html"),
++                browser(), GURL("chrome://settings/aegisScripts"),
+                 WindowOpenDisposition::kNewForegroundTab,
+                 ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP),
+             nullptr);
+@@ -479,7 +479,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
+     EXPECT_EQ(true, content::EvalJs(weak_page.get(), R"JS(
+       (() => {
+         window.confirm = () => true;
+-        document.getElementById('back-list')?.click();
++        window.__managerRoot?.querySelector('#back-list')?.click();
+         return true;
+       })()
+     )JS"));
+@@ -498,9 +498,21 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
+         const check = () => predicate() ? resolve() : setTimeout(check, 10);
+         check();
+       });
++      // 从实际设置窗口定位编辑器，保留浏览器设置的 Shadow DOM 封装。
++      const findManager = root => {
++        const manager = root.querySelector('settings-aegis-page[mode="scripts"]')?.shadowRoot;
++        if (manager) return manager;
++        for (const element of root.querySelectorAll('*')) {
++          if (element.shadowRoot) {
++            const found = findManager(element.shadowRoot);
++            if (found) return found;
++          }
++        }
++      };
++      await waitFor(() => (window.__managerRoot = findManager(document)));
+       await waitFor(() => [$1, $2].every(url =>
+-        [...document.querySelectorAll('#tabs option')].some(o => o.title === url)));
+-      const tabs = document.getElementById('tabs');
++        [...window.__managerRoot.querySelectorAll('#tabs option')].some(o => o.title === url)));
++      const tabs = window.__managerRoot.querySelector('#tabs');
+       const options = [...tabs.options];
+       window.__mac02 = {
+         requests: [], responses: [], confirmations: [], held: null,
+@@ -511,8 +523,8 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
+       const state = window.__mac02;
+       tabs.value = state.a;
+       tabs.dispatchEvent(new Event('change'));
+-      document.getElementById('new').click();
+-      document.getElementById('source').value = state.source;
++      window.__managerRoot.querySelector('#new').click();
++      window.__managerRoot.querySelector('#source').value = state.source;
+       const metadata = AegisEnhancementsCore.parse(state.source);
+       if (![ $1, $2 ].every(url =>
+           AegisEnhancementsCore.applies(metadata, url, true, false)))
+@@ -538,7 +550,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
+         }
+         return state.originalSend(name, args);
+       };
+-      document.getElementById('trial').click();
++      window.__managerRoot.querySelector('#trial').click();
+       await waitFor(() => state.held !== null);
+       if (state.confirmations.length !== 1 ||
+           !state.confirmations[0].includes($1) ||
+@@ -552,7 +564,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
+   if (change == "selection") {
+     ASSERT_EQ(true, content::EvalJs(page, R"JS(
+       (() => {
+-        const tabs = document.getElementById('tabs');
++        const tabs = window.__managerRoot.querySelector('#tabs');
+         tabs.value = __mac02.b;
+         tabs.dispatchEvent(new Event('change'));
+         return true;
+@@ -591,14 +603,14 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
+         held.args[1].source = '';
+       state.releasedSave = structuredClone(held.args[1]);
+       state.originalSend(held.name, held.args);
+-      await state.waitFor(() => !document.getElementById('trial').disabled);
++      await state.waitFor(() => !window.__managerRoot.querySelector('#trial').disabled);
+       const saved = state.responses.find(reply => reply.id === held.args[0]);
+       if (!saved || saved.success !== true)
+         throw Error('Missing successful native transport response');
+       const nativeError = typeof saved.response.error === 'string'
+         ? saved.response.error : saved.response.error?.message;
+       const trials = state.requests.filter(request => request.op === 'trial');
+-      const notice = document.getElementById('notice').textContent;
++      const notice = window.__managerRoot.querySelector('#notice').textContent;
+       if ($1 === 'save_error') {
+         if (nativeError !== '脚本元数据、网址或权限不受支持。' ||
+             notice !== nativeError || trials.length !== 0)
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 95d86f7..563ee6c 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -1,6 +1,6 @@
+ // 独立代理页只交换模式、节点 ID 和公开状态，凭证与分流由普通 Profile 独占。
+-export function proxyPanel(call, zh, invalidated) {
+-  const el = (id) => document.getElementById(id);
++export function proxyPanel(root, signal, call, zh, invalidated) {
++  const el = (id) => root.querySelector("#" + id);
+   const panel = el("proxies");
+   const modes = el("proxyMode");
+   const choices = el("proxyNodes");
+@@ -11,7 +11,6 @@ export function proxyPanel(call, zh, invalidated) {
+   const auto = new Option(t("自动", "Auto"), "auto");
+   const global = new Option(t("全局代理", "Global proxy"), "global");
+   modes.replaceChildren(new Option(direct, "direct"), auto, global);
+-  el("proxyLabel").textContent = t("代理设置", "Proxy settings");
+   el("proxyModeLabel").textContent = t("代理模式", "Proxy mode");
+   el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
+   hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly");
+@@ -85,7 +84,11 @@ export function proxyPanel(call, zh, invalidated) {
+     delete status.dataset.state;
+     status.textContent = "";
+   }
+-  document.addEventListener("visibilitychange", () => update());
++  signal.addEventListener("abort", () => {
++    sequence++;
++    clearTimeout(timer);
++  }, {once: true});
++  document.addEventListener("visibilitychange", () => update(), {signal});
+   modes.onchange = () => update({ mode: modes.value });
+   choices.onchange = () => update({ node: choices.value });
+   return (user) => {
+diff --git a/chrome/browser/resources/aegis/aegis.html b/chrome/browser/resources/aegis/aegis.html
+index ca35ad0..41a8d3b 100644
+--- a/chrome/browser/resources/aegis/aegis.html
++++ b/chrome/browser/resources/aegis/aegis.html
+@@ -14,7 +14,7 @@
+         <div class="settings-page-heading"><a class="settings-back" href="chrome://settings/aegis" id="workspace-settings-link" aria-label="Aegis 功能设置" title="Aegis 功能设置"></a><h1 id="workspace-title"></h1></div>
+         <nav class="workspace-links">
+           <span id="enhancement-navigation" hidden>
+-            <a id="enhancement-link" href="enhancements.html">网站增强与用户脚本</a>
++            <a id="enhancement-link" href="chrome://settings/aegisEnhancements">网站增强与用户脚本</a>
+             <a id="markdown-link" href="markdown.html">Markdown 阅读</a>
+           </span>
+         </nav>
+diff --git a/chrome/browser/resources/aegis/enhancements.html b/chrome/browser/resources/aegis/enhancements.html
+index 23debcd..023108a 100644
+--- a/chrome/browser/resources/aegis/enhancements.html
++++ b/chrome/browser/resources/aegis/enhancements.html
+@@ -1,67 +1,10 @@
+ <!doctype html>
++<!-- 兼容旧书签：模块将当前标签替换为设置中心内的对应分区。 -->
+ <html lang="zh-CN">
+ <head>
+-  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+-  <meta name="color-scheme" content="light dark" /><title>用户脚本管理器</title>
+-  <link rel="stylesheet" href="enhancements.css" />
+-  <script src="enhancements_shared/core.js" defer></script>
+-  <script src="enhancements_shared/vendor/acorn.js" defer></script>
++  <meta charset="utf-8">
++  <title>用户脚本管理器</title>
+   <script type="module" src="enhancements.js"></script>
+-  <link rel="stylesheet" href="settings_shared.css">
+ </head>
+-<body class="settings-surface">
+-  <main id="enhancement-root">
+-    <header class="settings-page-heading" id="manager-heading" data-standalone><a class="settings-back" href="chrome://settings/aegisEnhancements" aria-label="返回设置" title="返回设置"></a><h1>用户脚本管理器</h1></header>
+-    <p id="notice" role="status" aria-live="polite">正在读取设置…</p>
+-    <section class="target-summary" id="target-panel" hidden>
+-      <div class="row"><label for="tabs">当前操作的网页</label><select class="aegis-select" id="tabs" aria-label="目标网页"></select><button id="refresh">刷新状态</button></div>
+-      <p id="scope"></p><p id="private" class="hint"></p>
+-    </section>
+-    <div id="manager">
+-      <section class="settings-card">
+-        <div class="settings-section-head"><div><h2>已安装脚本</h2></div>
+-          <div class="settings-actions"><button id="new" class="primary">手动编写</button><button id="new-ai">AI 编写</button><label class="file">导入 .user.js<input type="file" id="import" aria-label="导入 .user.js" accept=".js,.user.js,text/javascript" /></label></div>
+-        </div>
+-        <div class="settings-filters" id="script-filters" hidden><label>搜索脚本<input id="script-search" type="search" /></label><label>状态<select class="aegis-select" id="script-filter"><option value="all">全部</option><option value="enabled">已启用</option><option value="disabled">未启用</option></select></label></div>
+-        <div id="scripts"></div>
+-      </section>
+-      <details id="site-manager" hidden><summary>网站规则 · 右键、选取和复制</summary>
+-        <section><div id="sites"></div>
+-          <details id="site-editor"><summary>编辑所选网站规则</summary>
+-            <label>网站来源<input id="origin" placeholder="https://example.com" /></label>
+-            <label class="toggle settings-row"><span>恢复右键菜单</span><input type="checkbox" id="menu" /></label>
+-            <label class="toggle settings-row"><span>允许选取和复制</span><input type="checkbox" id="copy" /></label>
+-            <details><summary>更多选项与适用范围</summary>
+-              <label class="toggle settings-row"><span>网页调试兼容</span><input type="checkbox" id="debug" /></label>
+-              <p class="hint">处理部分网页的调试干扰，保留普通断点和导航。</p>
+-              <label class="toggle settings-row"><span>也应用于子域名</span><input type="checkbox" id="subdomains" /></label>
+-              <label class="toggle settings-row"><span>关闭本站增强</span><input type="checkbox" id="disabled" /></label>
+-              <button id="inspect">打开网页调试工具</button>
+-            </details>
+-            <button id="save-site">保存网站规则</button><p class="hint">设置保存后不自动刷新。也可直接从地址栏盾牌调整当前网站。</p>
+-          </details>
+-        </section>
+-      </details>
+-      <div class="settings-card settings-support">
+-      <details id="runtime-panel"><summary>查看网页运行详情</summary><section><div id="runtime"></div><button id="reload">重新加载当前页</button></section></details>
+-      <details><summary>恢复操作</summary><section><p>停用此配置中的全部脚本，并重新载入目标页。未提交的输入可能丢失；已发出的请求无法撤销。</p><button id="recover" class="danger">停用全部脚本并恢复当前页</button></section></details>
+-      </div>
+-    </div>
+-    <section id="editor" class="editor settings-card" hidden>
+-      <div class="settings-page-heading"><button class="settings-back" id="back-list" type="button" aria-label="返回脚本列表" title="返回脚本列表"></button><h2 id="editor-title">脚本草稿</h2></div>
+-      <p class="steps">1 描述需求 → 2 检查草稿与权限 → 3 试运行 → 4 确认启用</p>
+-      <details id="ai-editor"><summary>AI 编写与修复</summary>
+-        <label>需求或错误反馈<textarea id="goal" rows="3" placeholder="例如：隐藏右侧栏并加宽正文"></textarea></label>
+-        <div class="row"><button id="generate" class="primary">生成或修复草稿</button><button id="cancel">取消生成</button></div>
+-        <details><summary>发送内容与当前模型</summary><p id="model"></p><button id="context">读取当前页结构供检查</button><pre id="context-preview"></pre><p class="hint">发送需求、编辑器源码及已预览的结构。不会读取密码、Cookie 或表单值。</p></details>
+-      </details>
+-      <label>源码<textarea id="source" spellcheck="false" rows="18"></textarea></label>
+-      <details><summary>执行环境与子框架</summary><label>执行环境<select class="aegis-select" id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label><input type="checkbox" id="frames" />在匹配的子框架运行</label></details>
+-      <p id="permissions" role="status"></p>
+-      <div class="row"><button id="check">检查权限与语法</button><button id="save">保存草稿</button><button id="trial">试运行</button><button id="enable-reviewed" class="primary">确认启用</button><details><summary>更多操作</summary><button id="export">导出源码</button><button id="rollback">回退上一版</button></details></div>
+-      <p id="editor-runtime" role="status" aria-live="polite"></p><button id="refresh-trial" hidden>刷新状态</button>
+-      <p class="hint">保存修改会撤销旧授权。试运行只使用临时存储；启用前再次确认网址和权限。</p>
+-    </section>
+-  </main>
+-</body>
++<body></body>
+ </html>
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index 4ef8be3..fb8374f 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -1,10 +1,13 @@
++// 脚本编辑器随设置路由挂载。旧书签及工具栏深链接可保留目标标签与脚本。
+ import "/strings.m.js";
+ import { loadTimeData } from "chrome://resources/js/load_time_data.js";
+ import "./enhancements_shared/i18n.js";
++import "./enhancements_shared/core.js";
++import "./enhancements_shared/vendor/acorn.js";
+ const uiText = value => globalThis.AegisI18n.t(value);
+ // Copyright 2026 GCSA
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+-export async function initializeEnhancements(root = document) {
++export async function initializeEnhancements(root, signal) {
+   globalThis.AegisI18n.setLocale(loadTimeData.getString("aegisLocale"));
+   globalThis.AegisI18n.translate(root);
+ const $ = (id) => root.querySelector("#" + id),
+@@ -19,7 +22,10 @@ const notify = (text) => {
+   $("notice").textContent = text;
+ };
+ async function request(value) {
++  // 用户离开设置后，旧请求不得继续触发后续编辑器操作。
++  signal.throwIfAborted();
+   const r = await sendWithPromise("aegisEnhancements", value);
++  signal.throwIfAborted();
+   if (r.error) throw Error(typeof r.error === "string" ? r.error : r.error.message);
+   if (r.result?.exceptionDetails)
+     throw Error(
+@@ -60,7 +66,6 @@ function edit(script) {
+   generation++;
+   record = script;
+   $("manager").hidden = true;
+-  $("manager-heading").hidden = true;
+   $("editor").hidden = false;
+   $("source").value = script?.source || core.template(target()?.url);
+   $("world").value = script?.world || "isolated";
+@@ -73,7 +78,12 @@ function edit(script) {
+   renderEditorRuntime();
+ }
+ const hasDraft = () => !$("editor").hidden && editBaseline !== JSON.stringify([$("source").value, $("world").value, $("frames").checked]);
+-window.addEventListener("beforeunload", event => { if (hasDraft()) { event.preventDefault(); event.returnValue = ""; } });
++window.addEventListener("beforeunload", event => {
++  if (hasDraft()) { event.preventDefault(); event.returnValue = ""; }
++}, {signal});
++window.addEventListener("aegis-settings-before-route", event => {
++  if (hasDraft() && !confirm(uiText("返回列表将关闭未保存的编辑内容，继续？"))) event.preventDefault();
++}, {signal});
+ function check() {
+   const source = $("source").value,
+     m = core.parse(source);
+@@ -291,7 +301,6 @@ action("back-list", () => {
+   generation++;
+   $("editor").hidden = true;
+   $("manager").hidden = false;
+-  $("manager-heading").hidden = false;
+   $("new").focus();
+ });
+ action("enable-reviewed", async () => {
+@@ -459,6 +468,6 @@ try {
+ }
+ 
+ }
+-if (document.getElementById("enhancement-root")) {
+-  await initializeEnhancements();
++if (location.origin === "chrome://aegis" && location.pathname === "/enhancements.html") {
++  location.replace("chrome://settings/aegisScripts" + location.hash);
+ }
+diff --git a/chrome/browser/resources/aegis/proxy.css b/chrome/browser/resources/aegis/proxy.css
+index 55fcd31..d00bc5e 100644
+--- a/chrome/browser/resources/aegis/proxy.css
++++ b/chrome/browser/resources/aegis/proxy.css
+@@ -1,6 +1,6 @@
+ /* 连接状态属于代理页；页头、卡片、下拉框和登录操作使用共享设置组件。 */
+ [hidden], #plan:empty, #planStatus:empty, #proxyState:empty { display: none; }
+-.proxy-card > section { padding: 0; margin: 0; }
++.proxy-card > section { padding: 0; margin: 0; border: 0; background: transparent; }
+ .proxy-card > section + section:not([hidden]) { margin-top: 16px; }
+ #directTitle, .account-row h2 { margin: 0; font-size: 16px; font-weight: 600; }
+ #directHint { margin: 4px 0 16px; color: var(--settings-muted); }
+diff --git a/chrome/browser/resources/aegis/proxy.html b/chrome/browser/resources/aegis/proxy.html
+index 2379659..720578c 100644
+--- a/chrome/browser/resources/aegis/proxy.html
++++ b/chrome/browser/resources/aegis/proxy.html
+@@ -1,56 +1,10 @@
+ <!doctype html>
++<!-- 兼容旧书签：模块将当前标签替换为设置中心内的对应分区。 -->
+ <html lang="zh-CN">
+ <head>
+   <meta charset="utf-8">
+-  <meta name="viewport" content="width=device-width, initial-scale=1">
+   <title>代理设置</title>
+-  <link rel="stylesheet" href="proxy.css">
+   <script type="module" src="proxy.js"></script>
+-  <link rel="stylesheet" href="settings_shared.css">
+ </head>
+-<body class="settings-surface">
+-  <!-- 套餐状态与线路可用性分别展示，页面不加载同步模块。 -->
+-  <main>
+-    <header class="settings-page-heading">
+-      <a class="settings-back" href="chrome://settings/aegis" aria-label="返回设置" title="返回设置"></a>
+-      <h1 id="proxyLabel"></h1>
+-    </header>
+-    <div class="settings-card proxy-card">
+-      <!-- 仅在原生会话明确返回未登录时展示直连说明。 -->
+-      <section id="signedOut" aria-labelledby="directTitle" hidden>
+-        <div>
+-          <h2 id="directTitle"></h2>
+-          <p id="directHint"></p>
+-          <a href="account.html#signin" class="settings-action primary" id="login" target="_blank" rel="noopener"></a>
+-        </div>
+-      </section>
+-      <section class="summary" id="summary">
+-        <div class="account-row">
+-          <h2 id="identity"></h2>
+-          <span id="planStatus" role="status"></span>
+-        </div>
+-        <p id="plan" role="status"></p>
+-      </section>
+-      <section id="proxies" hidden>
+-        <!-- 原生 select 负责键盘、读屏和弹层关闭；模式和节点始终独立选择。 -->
+-        <div class="controls">
+-          <label>
+-            <span id="proxyModeLabel"></span>
+-            <select class="aegis-select" id="proxyMode"></select>
+-          </label>
+-          <label>
+-            <span id="proxyNodeLabel"></span>
+-            <select class="aegis-select" id="proxyNodes">
+-              <button><selectedcontent></selectedcontent></button>
+-            </select>
+-          </label>
+-        </div>
+-        <div class="connection">
+-          <p id="proxyState" role="status"></p>
+-          <p id="proxyHint" hidden></p>
+-        </div>
+-      </section>
+-    </div>
+-  </main>
+-</body>
++<body></body>
+ </html>
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index 0f389d8..941330e 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -1,108 +1,113 @@
+-// 独立代理页只读取会话和套餐，选择操作由原生订阅服务复核。没有同步权限。
++// 代理设置只查询当前会话、套餐和节点；生命周期随原生设置分区结束。
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { proxyPanel, planDetails } from "./account_proxy.js";
+ 
+-const zh = navigator.language.startsWith("zh");
+-const el = (id) => document.getElementById(id);
+-const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
+-const back = document.querySelector(".settings-back");
+-const backLabel = !zh ? "Back to settings" : /^zh-(TW|HK|Hant)/i.test(navigator.language) ? "返回設定" : "返回设置";
+-back.title = backLabel;
+-back.setAttribute("aria-label", backLabel);
+-const identity = el("identity");
+-const plan = el("plan");
+-const planStatus = el("planStatus");
+-const signedOut = el("signedOut");
+-const summary = el("summary");
+-const checking = zh ? "正在确认登录状态…" : "Checking sign-in status…";
+-const show = proxyPanel(call, zh, () => recheckSession(2000));
+-document.documentElement.lang = zh ? "zh-CN" : "en";
+-document.title = el("proxyLabel").textContent;
+-el("directTitle").textContent = zh ? "当前使用直连" : "Connected directly";
+-el("directHint").textContent = zh ? "尚未登录。登录后可查看订阅节点，选择代理模式。" :
+-    "You’re signed out. Sign in to see your subscription nodes and choose a proxy mode.";
+-el("login").textContent = zh ? "登录 Aegis Link" : "Sign in to Aegis Link";
++export function initializeProxy(root, signal) {
++  const zh = navigator.language.startsWith("zh");
++  const el = (id) => root.querySelector("#" + id);
++  const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
++  const identity = el("identity");
++  const plan = el("plan");
++  const planStatus = el("planStatus");
++  const signedOut = el("signedOut");
++  const summary = el("summary");
++  const checking = zh ? "正在确认登录状态…" : "Checking sign-in status…";
++  const show = proxyPanel(root, signal, call, zh, () => recheckSession(2000));
++  el("directTitle").textContent = zh ? "当前使用直连" : "Connected directly";
++  el("directHint").textContent = zh ? "尚未登录。登录后可查看订阅节点，选择代理模式。" :
++      "You’re signed out. Sign in to see your subscription nodes and choose a proxy mode.";
++  el("login").textContent = zh ? "登录 Aegis Link" : "Sign in to Aegis Link";
+ 
+-let account;
+-let pending = false;
+-let queued = false;
+-let revision = 0;
+-let timer;
++  let account;
++  let pending = false;
++  let queued = false;
++  let revision = 0;
++  let timer;
+ 
+-function clear() {
+-  account = undefined;
+-  identity.textContent = "";
+-  planStatus.textContent = "";
+-  plan.textContent = "";
+-  signedOut.hidden = true;
+-  summary.hidden = false;
+-  show(null);
+-}
+-
+-function schedule(delay) {
+-  clearTimeout(timer);
+-  if (!document.hidden) timer = setTimeout(refresh, delay);
+-}
++  function clear() {
++    account = undefined;
++    identity.textContent = "";
++    planStatus.textContent = "";
++    plan.textContent = "";
++    signedOut.hidden = true;
++    summary.hidden = false;
++    show(null);
++  }
+ 
+-// 标签失焦隐藏或节点服务报告换号时，先撤下旧资料，使晚到的回执失效。
+-function recheckSession(delay) {
+-  revision++;
+-  clear();
+-  plan.textContent = checking;
+-  schedule(delay);
+-}
++  function schedule(delay) {
++    clearTimeout(timer);
++    if (!signal.aborted && !document.hidden) timer = setTimeout(refresh, delay);
++  }
+ 
+-// 原生会话和套餐读取共用一个请求槽；切回标签时合并待执行的核验。
+-async function refresh() {
+-  if (document.hidden) return;
+-  if (pending) {
+-    queued = true;
+-    return;
++  // 标签失焦隐藏或节点服务报告换号时，先撤下旧资料，使晚到的回执失效。
++  function recheckSession(delay) {
++    revision++;
++    clear();
++    plan.textContent = checking;
++    schedule(delay);
+   }
+-  pending = true;
+-  const request = revision;
+-  let delay = 60000;
+-  let verified = false;
+-  try {
+-    const user = await call("session");
+-    if (request !== revision) return;
+-    if (user.id !== account) clear();
+-    verified = true;
+-    account = user.id;
+-    identity.textContent = user.email;
+-    show(user);
+-    const subscription = await call("subscription", { account });
+-    if (request !== revision) return;
+-    const { active, status, details } = planDetails(subscription, zh);
+-    planStatus.dataset.active = String(active);
+-    planStatus.textContent = status;
+-    plan.textContent = details;
+-  } catch (error) {
+-    if (request !== revision) return;
+-    if (error === "signin") {
+-      clear();
+-      summary.hidden = true;
+-      signedOut.hidden = false;
+-    } else {
+-      // 服务不可达与已退出是两种状态。仅已核验的账号可以继续看到节点控件。
+-      if (!verified) clear();
+-      planStatus.textContent = "";
+-      plan.textContent = verified
+-        ? (zh ? "暂时无法读取套餐，稍后会自动重试。" : "Subscription unavailable. Retrying shortly.")
+-        : (zh ? "暂时无法确认登录状态，稍后会自动重试。" : "Cannot verify sign-in. Retrying shortly.");
+-      delay = 10000;
++
++  // 原生会话和套餐读取共用一个请求槽；切回标签时合并待执行的核验。
++  async function refresh() {
++    if (signal.aborted || document.hidden) return;
++    if (pending) {
++      queued = true;
++      return;
+     }
+-  } finally {
+-    pending = false;
+-    if (queued) {
+-      queued = false;
+-      schedule(0);
+-    } else if (request === revision) {
+-      schedule(delay);
++    pending = true;
++    const request = revision;
++    let delay = 60000;
++    let verified = false;
++    try {
++      const user = await call("session");
++      if (request !== revision) return;
++      if (user.id !== account) clear();
++      verified = true;
++      account = user.id;
++      identity.textContent = user.email;
++      show(user);
++      const subscription = await call("subscription", { account });
++      if (request !== revision) return;
++      const { active, status, details } = planDetails(subscription, zh);
++      planStatus.dataset.active = String(active);
++      planStatus.textContent = status;
++      plan.textContent = details;
++    } catch (error) {
++      if (request !== revision) return;
++      if (error === "signin") {
++        clear();
++        summary.hidden = true;
++        signedOut.hidden = false;
++      } else {
++        // 服务不可达与已退出是两种状态。仅已核验的账号可以继续看到节点控件。
++        if (!verified) clear();
++        planStatus.textContent = "";
++        plan.textContent = verified
++          ? (zh ? "暂时无法读取套餐，稍后会自动重试。" : "Subscription unavailable. Retrying shortly.")
++          : (zh ? "暂时无法确认登录状态，稍后会自动重试。" : "Cannot verify sign-in. Retrying shortly.");
++        delay = 10000;
++      }
++    } finally {
++      pending = false;
++      if (queued) {
++        queued = false;
++        schedule(0);
++      } else if (request === revision) {
++        schedule(delay);
++      }
+     }
+   }
++
++  // 切走原生设置分区时文档仍可见，必须像关闭标签页一样撤销回包和定时器。
++  signal.addEventListener("abort", () => {
++    revision++;
++    clearTimeout(timer);
++  }, {once: true});
++  document.addEventListener("visibilitychange", () => recheckSession(0), {signal});
++  plan.textContent = checking;
++  void refresh();
+ }
+ 
+-document.addEventListener("visibilitychange", () => recheckSession(0));
+-plan.textContent = checking;
+-void refresh();
++if (location.origin === "chrome://aegis" && location.pathname === "/proxy.html") {
++  location.replace("chrome://settings/aegisProxy");
++}
+diff --git a/chrome/browser/resources/aegis_agent/agent.html b/chrome/browser/resources/aegis_agent/agent.html
+index 2176a8a..581c1e8 100644
+--- a/chrome/browser/resources/aegis_agent/agent.html
++++ b/chrome/browser/resources/aegis_agent/agent.html
+@@ -31,7 +31,7 @@
+       </nav>
+       <div class="workspace-tools">
+         <a id="aegis-settings-link" href="chrome://settings/aegisAi" target="_blank" rel="noopener" hidden></a>
+-        <a id="enhancement-link" hidden href="chrome://aegis/enhancements.html" target="_blank" rel="noopener">网站增强与脚本</a>
++        <a id="enhancement-link" hidden href="chrome://settings/aegisEnhancements" target="_blank" rel="noopener">网站增强与脚本</a>
+         <a id="markdown-link" hidden href="chrome://aegis/markdown.html" target="_blank" rel="noopener">Markdown 阅读</a>
+         <button id="automation-view-button" type="button" aria-selected="false"></button>
+       </div>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 1398691..bb15f54 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -36,13 +36,14 @@
+ </style>
+ <link rel="stylesheet" href="aegis/settings_shared.css">
+ <header class="settings-page-heading">
+-  <template is="dom-if" if="[[!isMode_(mode, 'home')]]"><a class="settings-back" href="/aegis" aria-label="$i18n{aegisSettingsTitle}" title="$i18n{aegisSettingsTitle}"></a></template>
++  <template is="dom-if" if="[[!isMode_(mode, 'home')]]"><a class="settings-back" href$="[[backPath_(mode)]]" aria-label$="[[backTitle_(mode)]]" title$="[[backTitle_(mode)]]"></a></template>
+   <h1>[[pageTitle_(mode)]]</h1>
+ </header>
+ <template is="dom-if" if="[[isMode_(mode, 'home')]]"><p>$i18n{aegisSettingsDescription}</p><nav class="hub" aria-label="$i18n{aegisSettingsTitle}">
+   <a href="/aegisPrivacy"><cr-icon icon="settings:security"></cr-icon><span><strong>$i18n{aegisPrivacyTitle}</strong><small>$i18n{aegisPrivacyDescription}</small></span></a>
+   <if expr="is_win or is_macosx or is_linux"><a href="chrome://aegis/account.html" target="_blank" rel="noopener"><cr-icon icon="settings:person"></cr-icon><span><strong>Aegis Link</strong></span></a></if>
+   <a href="/aegisEnhancements"><cr-icon icon="settings:chrome-extension"></cr-icon><span><strong>$i18n{aegisEnhancementsTitle}</strong><small>$i18n{aegisEnhancementsDescription}</small></span></a>
++  <template is="dom-if" if="[[proxyAvailable_]]"><a href="/aegisProxy"><cr-icon icon="settings20:router"></cr-icon><span><strong>$i18n{aegisProxyTitle}</strong></span></a></template>
+   <a href="/aegisReading"><cr-icon icon="settings:translate"></cr-icon><span><strong>$i18n{aegisReadingTitle}</strong><small>$i18n{aegisReadingDescription}</small></span></a>
+   <a href="/aegisGestures"><cr-icon icon="settings:touchpad-mouse"></cr-icon><span><strong>$i18n{aegisGesturesTitle}</strong><small>$i18n{aegisGesturesDescription}</small></span></a>
+   <a href="/aegisAi"><cr-icon icon="settings:person"></cr-icon><span><strong>$i18n{aegisAiTitle}</strong><small>$i18n{aegisAiDescription}</small></span></a>
+@@ -61,6 +62,102 @@
+   <p class="hint" data-usage="note"></p>
+ </section>
+ </if>
++<!-- 两个工具使用同一设置页头；表单、草稿和原生轮询仅在选中该分区时创建。 -->
++<template is="dom-if" if="[[isMode_(mode, 'scripts')]]">
++  <div id="enhancement-root">
++    <p id="notice" role="status" aria-live="polite">正在读取设置…</p>
++    <section class="target-summary" id="target-panel" hidden>
++      <div class="row"><label for="tabs">当前操作的网页</label><select class="aegis-select" id="tabs" aria-label="目标网页"></select><button id="refresh">刷新状态</button></div>
++      <p id="scope"></p><p id="private" class="hint"></p>
++    </section>
++    <div id="manager">
++      <section class="settings-card">
++        <div class="settings-section-head"><div><h2>已安装脚本</h2></div>
++          <div class="settings-actions"><button id="new" class="primary">手动编写</button><button id="new-ai">AI 编写</button><label class="file">导入 .user.js<input type="file" id="import" aria-label="导入 .user.js" accept=".js,.user.js,text/javascript" /></label></div>
++        </div>
++        <div class="settings-filters" id="script-filters" hidden><label>搜索脚本<input id="script-search" type="search" /></label><label>状态<select class="aegis-select" id="script-filter"><option value="all">全部</option><option value="enabled">已启用</option><option value="disabled">未启用</option></select></label></div>
++        <div id="scripts"></div>
++      </section>
++      <details id="site-manager" hidden><summary>网站规则 · 右键、选取和复制</summary>
++        <section><div id="sites"></div>
++          <details id="site-editor"><summary>编辑所选网站规则</summary>
++            <label>网站来源<input id="origin" placeholder="https://example.com" /></label>
++            <label class="toggle settings-row"><span>恢复右键菜单</span><input type="checkbox" id="menu" /></label>
++            <label class="toggle settings-row"><span>允许选取和复制</span><input type="checkbox" id="copy" /></label>
++            <details><summary>更多选项与适用范围</summary>
++              <label class="toggle settings-row"><span>网页调试兼容</span><input type="checkbox" id="debug" /></label>
++              <p class="hint">处理部分网页的调试干扰，保留普通断点和导航。</p>
++              <label class="toggle settings-row"><span>也应用于子域名</span><input type="checkbox" id="subdomains" /></label>
++              <label class="toggle settings-row"><span>关闭本站增强</span><input type="checkbox" id="disabled" /></label>
++              <button id="inspect">打开网页调试工具</button>
++            </details>
++            <button id="save-site">保存网站规则</button><p class="hint">设置保存后不自动刷新。也可直接从地址栏盾牌调整当前网站。</p>
++          </details>
++        </section>
++      </details>
++      <div class="settings-card settings-support">
++      <details id="runtime-panel"><summary>查看网页运行详情</summary><section><div id="runtime"></div><button id="reload">重新加载当前页</button></section></details>
++      <details><summary>恢复操作</summary><section><p>停用此配置中的全部脚本，并重新载入目标页。未提交的输入可能丢失；已发出的请求无法撤销。</p><button id="recover" class="danger">停用全部脚本并恢复当前页</button></section></details>
++      </div>
++    </div>
++    <section id="editor" class="editor settings-card" hidden>
++      <div class="settings-page-heading"><button class="settings-back" id="back-list" type="button" aria-label="返回脚本列表" title="返回脚本列表"></button><h2 id="editor-title">脚本草稿</h2></div>
++      <p class="steps">1 描述需求 → 2 检查草稿与权限 → 3 试运行 → 4 确认启用</p>
++      <details id="ai-editor"><summary>AI 编写与修复</summary>
++        <label>需求或错误反馈<textarea id="goal" rows="3" placeholder="例如：隐藏右侧栏并加宽正文"></textarea></label>
++        <div class="row"><button id="generate" class="primary">生成或修复草稿</button><button id="cancel">取消生成</button></div>
++        <details><summary>发送内容与当前模型</summary><p id="model"></p><button id="context">读取当前页结构供检查</button><pre id="context-preview"></pre><p class="hint">发送需求、编辑器源码及已预览的结构。不会读取密码、Cookie 或表单值。</p></details>
++      </details>
++      <label>源码<textarea id="source" spellcheck="false" rows="18"></textarea></label>
++      <details><summary>执行环境与子框架</summary><label>执行环境<select class="aegis-select" id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label><input type="checkbox" id="frames" />在匹配的子框架运行</label></details>
++      <p id="permissions" role="status"></p>
++      <div class="row"><button id="check">检查权限与语法</button><button id="save">保存草稿</button><button id="trial">试运行</button><button id="enable-reviewed" class="primary">确认启用</button><details><summary>更多操作</summary><button id="export">导出源码</button><button id="rollback">回退上一版</button></details></div>
++      <p id="editor-runtime" role="status" aria-live="polite"></p><button id="refresh-trial" hidden>刷新状态</button>
++      <p class="hint">保存修改会撤销旧授权。试运行只使用临时存储；启用前再次确认网址和权限。</p>
++    </section>
++  </div>
++</template>
++<template is="dom-if" if="[[isMode_(mode, 'proxy')]]">
++  <link rel="stylesheet" href="aegis/proxy.css">
++  <div id="proxy-root">
++    <div class="settings-card proxy-card">
++      <!-- 仅在原生会话明确返回未登录时展示直连说明。 -->
++      <section id="signedOut" aria-labelledby="directTitle" hidden>
++        <div>
++          <h2 id="directTitle"></h2>
++          <p id="directHint"></p>
++          <a href="chrome://aegis/account.html#signin" class="settings-action primary" id="login" target="_blank" rel="noopener"></a>
++        </div>
++      </section>
++      <section class="summary" id="summary">
++        <div class="account-row">
++          <h2 id="identity"></h2>
++          <span id="planStatus" role="status"></span>
++        </div>
++        <p id="plan" role="status"></p>
++      </section>
++      <section id="proxies" hidden>
++        <!-- 原生 select 负责键盘、读屏和弹层关闭；模式和节点始终独立选择。 -->
++        <div class="controls">
++          <label>
++            <span id="proxyModeLabel"></span>
++            <select class="aegis-select" id="proxyMode"></select>
++          </label>
++          <label>
++            <span id="proxyNodeLabel"></span>
++            <select class="aegis-select" id="proxyNodes">
++              <button><selectedcontent></selectedcontent></button>
++            </select>
++          </label>
++        </div>
++        <div class="connection">
++          <p id="proxyState" role="status"></p>
++          <p id="proxyHint" hidden></p>
++        </div>
++      </section>
++    </div>
++  </div>
++</template>
+ <template is="dom-if" if="[[isMode_(mode, 'enhancements')]]">
+   <p id="result" role="status" aria-live="polite"></p>
+   <section class="settings-card">
+@@ -87,7 +184,7 @@
+       <div class="row"><button id="rule-save" class="primary" type="submit">保存网站规则</button><button id="rule-cancel" type="button">取消</button></div>
+     </form>
+   </section>
+-  <section class="settings-card settings-section-head"><div><h2>用户脚本</h2><p>编写、导入和试运行用户脚本。</p></div><a class="settings-action" href="chrome://aegis/enhancements.html">管理脚本</a></section>
++  <section class="settings-card settings-section-head"><div><h2>用户脚本</h2><p>编写、导入和试运行用户脚本。</p></div><a class="settings-action" href="/aegisScripts">管理脚本</a></section>
+ </template>
+ <template is="dom-if" if="[[isMode_(mode, 'gestures')]]"><link rel="stylesheet" href="aegis/gestures.css">
+ 
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 9dd7bce..87c99a6 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -20,8 +20,9 @@ const defaultReading: ReadingPreferences = {theme: 'system', family: 'sans', fon
+ export class SettingsAegisPageElement extends PolymerElement {
+   static get is() { return 'settings-aegis-page'; }
+   static get template() { return getTemplate(); }
+-  static get properties() { return {mode: {type: String}}; }
++  static get properties() { return {mode: {type: String}, proxyAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisProxyAvailable')}}; }
+   declare mode: string;
++  declare protected proxyAvailable_: boolean;
+   private statusListener_: WebUiListener|undefined;
+   private translate_: (value: string) => string = value => value;
+   private cleanup_: (() => void)|undefined;
+@@ -46,11 +47,15 @@ export class SettingsAegisPageElement extends PolymerElement {
+     if (this.formDirty_ || this.readingDirty_ || this.frameDirty_.size || this.savesPending_) { event.preventDefault(); event.returnValue = ''; }
+   };
+   protected isMode_(mode: string, expected: string): boolean { return mode === expected; }
++  protected backPath_(mode: string): string { return mode === 'scripts' ? '/aegisEnhancements' : '/aegis'; }
++  protected backTitle_(mode: string): string {
++    return loadTimeData.getString(mode === 'scripts' ? 'aegisEnhancementsTitle' : 'aegisSettingsTitle');
++  }
+   protected pageTitle_(mode: string): string {
+     const titles = new Map([
+       ['home', 'aegisSettingsTitle'], ['ai', 'aegisAiTitle'], ['experiments', 'aegisExperimentsTitle'],
+       ['downloads', 'aegisDownloadsTitle'], ['tools', 'aegisToolsTitle'], ['enhancements', 'aegisEnhancementsTitle'],
+-      ['ocr', 'aegisOcrTitle'],
++      ['ocr', 'aegisOcrTitle'], ['scripts', 'aegisScriptsTitle'], ['proxy', 'aegisProxyTitle'],
+       ['reading', 'aegisReadingTitle'], ['gestures', 'aegisGesturesTitle'], ['privacy', 'aegisPrivacyTitle'],
+     ]);
+     return loadTimeData.getString(titles.get(mode) || 'aegisEnhancementsTitle');
+@@ -205,7 +210,18 @@ export class SettingsAegisPageElement extends PolymerElement {
+     i18n.setLocale(loadTimeData.getString('aegisLocale'));
+     this.translate_ = i18n.t;
+     i18n.translate(this.checkedRoot_());
+-    if (this.mode === 'gestures') {
++    if (this.mode === 'scripts' || this.mode === 'proxy') {
++      // 路由卸载会撤销事件订阅、轮询和过期回包，返回时重新读取本次会话。
++      const lifecycle = new AbortController();
++      this.cleanup_ = () => lifecycle.abort();
++      if (this.mode === 'scripts') {
++        const scripts = await import('/' + 'aegis/enhancements.js');
++        if (!lifecycle.signal.aborted) await scripts.initializeEnhancements(this.element_('enhancement-root'), lifecycle.signal);
++      } else {
++        const proxy = await import('/' + 'aegis/proxy.js');
++        if (!lifecycle.signal.aborted) proxy.initializeProxy(this.element_('proxy-root'), lifecycle.signal);
++      }
++    } else if (this.mode === 'gestures') {
+       const module = await import('/' + 'aegis/gestures.js');
+       if (!this.isConnected) return;
+       this.cleanup_ = module.initializeGestures(this.shadowRoot);
+diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
+index d628702..e2c80d6 100644
+--- a/chrome/browser/resources/settings/route.ts
++++ b/chrome/browser/resources/settings/route.ts
+@@ -144,6 +144,10 @@ function createRoutes(): SettingsRoutes {
+   r.BASIC = new Route('/');
+   r.AEGIS = r.BASIC.createSection('/aegis', 'aegis', loadTimeData.getString('aegisSettingsTitle'));
+   r.AEGIS_ENHANCEMENTS = r.AEGIS.createSection('/aegisEnhancements', 'aegisEnhancements', loadTimeData.getString('aegisEnhancementsTitle'));
++  r.AEGIS_SCRIPTS = r.AEGIS_ENHANCEMENTS.createSection('/aegisScripts', 'aegisScripts', loadTimeData.getString('aegisScriptsTitle'));
++  if (loadTimeData.getBoolean('aegisProxyAvailable')) {
++    r.AEGIS_PROXY = r.AEGIS.createSection('/aegisProxy', 'aegisProxy', loadTimeData.getString('aegisProxyTitle'));
++  }
+   r.AEGIS_READING = r.AEGIS.createSection('/aegisReading', 'aegisReading', loadTimeData.getString('aegisReadingTitle'));
+   r.AEGIS_GESTURES = r.AEGIS.createSection('/aegisGestures', 'aegisGestures', loadTimeData.getString('aegisGesturesTitle'));
+   r.AEGIS_PRIVACY = r.AEGIS.createSection('/aegisPrivacy', 'aegisPrivacy', loadTimeData.getString('aegisPrivacyTitle'));
+diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
+index a6c1c7c..78ea214 100644
+--- a/chrome/browser/resources/settings/router.ts
++++ b/chrome/browser/resources/settings/router.ts
+@@ -20,6 +20,8 @@ export interface SettingsRoutes {
+   AEGIS_DOWNLOADS: Route;
+   AEGIS_OCR: Route;
+   AEGIS_TOOLS: Route;
++  AEGIS_SCRIPTS: Route;
++  AEGIS_PROXY?: Route;
+   AEGIS_ENHANCEMENTS: Route;
+   AEGIS_READING: Route;
+   AEGIS_GESTURES: Route;
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
+index 1756c7d..df6e982 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html
+@@ -43,10 +43,21 @@ ${this.showResetProfileBanner_ ? html`
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisEnhancements">
+-    ${this.renderAegisPlugin_(this.routes_.AEGIS_ENHANCEMENTS) ? html`
++    ${(this.inSearchMode_ || this.lastRoute_ === this.routes_.AEGIS_ENHANCEMENTS) ? html`
+       <settings-aegis-page mode="enhancements"></settings-aegis-page>
+     ` : ''}
+   </div>
++  <!-- 全局搜索可通过入口定位这两个工具；编辑器和代理会话仅在自己的路由运行。 -->
++  <div slot="view" id="aegisScripts">
++    ${!this.inSearchMode_ && this.lastRoute_ === this.routes_.AEGIS_SCRIPTS ? html`
++      <settings-aegis-page mode="scripts"></settings-aegis-page>
++    ` : ''}
++  </div>
++  <div slot="view" id="aegisProxy">
++    ${this.routes_.AEGIS_PROXY && !this.inSearchMode_ && this.lastRoute_ === this.routes_.AEGIS_PROXY ? html`
++      <settings-aegis-page mode="proxy"></settings-aegis-page>
++    ` : ''}
++  </div>
+   <div slot="view" id="aegisReading">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_READING) ? html`
+       <settings-aegis-page mode="reading"></settings-aegis-page>
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 435dc9a..487e8eb 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -579,7 +579,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   void OpenManager(std::string script) {
+     if (!Valid()) return;
+     content::OpenURLParams params(
+-        GURL((script.empty() ? "chrome://settings/aegisEnhancements#tab=" : "chrome://aegis/enhancements.html#tab=") + tab_ + "&script=" + script),
++        GURL((script.empty() ? "chrome://settings/aegisEnhancements#tab=" : "chrome://settings/aegisScripts#tab=") + tab_ + "&script=" + script),
+         content::Referrer(), WindowOpenDisposition::kNewForegroundTab,
+         ui::PAGE_TRANSITION_LINK, false);
+     source_->OpenURL(params, {});
+diff --git a/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc b/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc
+index 1d6a8b4..c0dfa16 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_enhancement_handler.cc
+@@ -64,8 +64,7 @@ void AegisEnhancementHandler::Request(const base::ListValue& args) {
+   // 原生设置搜索会在根路径呈现同一批设置控件。
+   const bool settings_search = settings && url.path() == "/" &&
+                                url.query().starts_with("search=");
+-  if ((url != GURL("chrome://aegis/enhancements.html") &&
+-       url != GURL("chrome://aegis/markdown.html") && !settings) ||
++  if ((url != GURL("chrome://aegis/markdown.html") && !settings) ||
+       args.size() != 2 || !args[0].is_string() || !args[1].is_dict())
+     return;
+   AllowJavascript();
+@@ -286,7 +285,7 @@ void AegisEnhancementHandler::Request(const base::ListValue& args) {
+     }
+     return;
+   }
+-  if (url != GURL("chrome://aegis/enhancements.html") &&
++  if (url != GURL("chrome://settings/aegisScripts") &&
+       !(settings && (url.path() == "/aegisEnhancements" || settings_search))) {
+     Reply(std::move(callback), Error("此界面不能修改脚本。"));
+     return;
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 012ed52..250e73d 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -75,7 +75,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+   const auto& callback = args[0];
+   const auto& action = args[1].GetString();
+   const auto& input = args[2].GetDict();
+-  // 两个 WebUI 只共享会话。代理页没有读取本地资料、同步密钥和发布同步的权限。
++  // 仅精确的代理设置路由可查询会话、套餐和节点；设置中心的其他路由不取得账号权限。
+   if (page == GURL(aegis::link::kProxyPage)) {
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+     if (action == "proxy") {
+@@ -280,6 +280,15 @@ void LinkAccountHandler::Received(std::string callback,
+                                   std::string action,
+                                   std::optional<std::string> body) {
+   auto loader = std::move(request_);
++  // 设置侧栏切换分区不会销毁 WebUI。离开代理路由后丢弃迟到的会话资料。
++  const auto page = web_ui()->GetWebContents()->GetLastCommittedURL().GetWithoutRef();
++  if (page.SchemeIs("chrome") && page.host() == "settings" &&
++      page != GURL(aegis::link::kProxyPage)) {
++    user_id_.clear();
++    csrf_.clear();
++    RejectJavascriptCallback(base::Value(callback), base::Value("unavailable"));
++    return;
++  }
+   const auto* info = loader->ResponseInfo();
+   const int status = info && info->headers ? info->headers->response_code() : 0;
+   auto* profile = Profile::FromWebUI(web_ui());
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index 5e163c8..88b4c85 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -22,6 +22,9 @@
+ #include "base/values.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++#include "chrome/browser/ui/webui/aegis/link_account_handler.h"
++#endif
+ #include "chrome/browser/browser_features.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/commerce/shopping_service_factory.h"
+@@ -300,6 +303,17 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+   html_source->AddString("aegisAiDescription", chinese ? (traditional ? "助手、摘要、共用連線與模型池" : "助手、摘要、共用连接与模型池") : "Assistant, summaries, shared connection and model pool");
+   html_source->AddString("aegisDownloadsDescription", chinese ? (traditional ? "並行下載策略與種子新任務預設值" : "并行下载策略与种子新任务默认值") : "Parallel download policy and torrent task defaults");
+   html_source->AddString("aegisToolsDescription", chinese ? (traditional ? "本機 AI 工具連線、權限與連線狀態" : "本机 AI 工具连接、权限与连接状态") : "Local AI tool access, permissions and connection status");
++  // 代理功能由 Windows x64 的本地订阅服务提供；普通设置搜索不发起账号请求。
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  const bool proxy_available = profile->IsRegularProfile() && !profile->IsOffTheRecord();
++  html_source->AddBoolean("aegisProxyAvailable", proxy_available);
++  if (proxy_available)
++    web_ui->AddMessageHandler(std::make_unique<LinkAccountHandler>());
++#else
++  html_source->AddBoolean("aegisProxyAvailable", false);
++#endif
++  html_source->AddString("aegisScriptsTitle", chinese ? (traditional ? "使用者腳本管理員" : "用户脚本管理器") : "User script manager");
++  html_source->AddString("aegisProxyTitle", chinese ? (traditional ? "代理設定" : "代理设置") : "Proxy settings");
+   html_source->AddString("aegisEnhancementsTitle", chinese ? (traditional ? "網站增強與腳本" : "网站增强与脚本") : "Website enhancements and scripts");
+   html_source->AddString("aegisReadingTitle", chinese ? (traditional ? "閱讀與 Markdown" : "阅读与 Markdown") : "Reading and Markdown");
+   html_source->AddString("aegisGesturesTitle", chinese ? (traditional ? "滑鼠手勢" : "鼠标手势") : "Mouse gestures");
+diff --git a/chrome/common/aegis/link_account.h b/chrome/common/aegis/link_account.h
+index e08c50f..3c6793c 100644
+--- a/chrome/common/aegis/link_account.h
++++ b/chrome/common/aegis/link_account.h
+@@ -4,7 +4,7 @@
+ namespace aegis::link {
+ inline constexpr char kDeferredStartup[] = "aegis-deferred-first-run";
+ // 独立代理页面不载入同步脚本，原生消息按完整路径隔离。
+-inline constexpr char kProxyPage[] = "chrome://aegis/proxy.html";
++inline constexpr char kProxyPage[] = "chrome://settings/aegisProxy";
+ inline constexpr char kPage[] = "chrome://aegis/account.html";
+ inline constexpr char kBackgroundPage[] = "chrome://aegis/account.html#autosync";
+ inline constexpr char kSigninPage[] = "chrome://aegis/account.html#signin";

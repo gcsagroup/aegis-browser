@@ -466,7 +466,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
             nullptr);
   auto* b = contents();
   ASSERT_NE(ui_test_utils::NavigateToURLWithDisposition(
-                browser(), GURL("chrome://aegis/enhancements.html"),
+                browser(), GURL("chrome://settings/aegisScripts"),
                 WindowOpenDisposition::kNewForegroundTab,
                 ui_test_utils::BROWSER_TEST_WAIT_FOR_LOAD_STOP),
             nullptr);
@@ -479,7 +479,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
     EXPECT_EQ(true, content::EvalJs(weak_page.get(), R"JS(
       (() => {
         window.confirm = () => true;
-        document.getElementById('back-list')?.click();
+        window.__managerRoot?.querySelector('#back-list')?.click();
         return true;
       })()
     )JS"));
@@ -498,9 +498,21 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
         const check = () => predicate() ? resolve() : setTimeout(check, 10);
         check();
       });
+      // 从实际设置窗口定位编辑器，保留浏览器设置的 Shadow DOM 封装。
+      const findManager = root => {
+        const manager = root.querySelector('settings-aegis-page[mode="scripts"]')?.shadowRoot;
+        if (manager) return manager;
+        for (const element of root.querySelectorAll('*')) {
+          if (element.shadowRoot) {
+            const found = findManager(element.shadowRoot);
+            if (found) return found;
+          }
+        }
+      };
+      await waitFor(() => (window.__managerRoot = findManager(document)));
       await waitFor(() => [$1, $2].every(url =>
-        [...document.querySelectorAll('#tabs option')].some(o => o.title === url)));
-      const tabs = document.getElementById('tabs');
+        [...window.__managerRoot.querySelectorAll('#tabs option')].some(o => o.title === url)));
+      const tabs = window.__managerRoot.querySelector('#tabs');
       const options = [...tabs.options];
       window.__mac02 = {
         requests: [], responses: [], confirmations: [], held: null,
@@ -511,8 +523,8 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
       const state = window.__mac02;
       tabs.value = state.a;
       tabs.dispatchEvent(new Event('change'));
-      document.getElementById('new').click();
-      document.getElementById('source').value = state.source;
+      window.__managerRoot.querySelector('#new').click();
+      window.__managerRoot.querySelector('#source').value = state.source;
       const metadata = AegisEnhancementsCore.parse(state.source);
       if (![ $1, $2 ].every(url =>
           AegisEnhancementsCore.applies(metadata, url, true, false)))
@@ -538,7 +550,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
         }
         return state.originalSend(name, args);
       };
-      document.getElementById('trial').click();
+      window.__managerRoot.querySelector('#trial').click();
       await waitFor(() => state.held !== null);
       if (state.confirmations.length !== 1 ||
           !state.confirmations[0].includes($1) ||
@@ -552,7 +564,7 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
   if (change == "selection") {
     ASSERT_EQ(true, content::EvalJs(page, R"JS(
       (() => {
-        const tabs = document.getElementById('tabs');
+        const tabs = window.__managerRoot.querySelector('#tabs');
         tabs.value = __mac02.b;
         tabs.dispatchEvent(new Event('change'));
         return true;
@@ -591,14 +603,14 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
         held.args[1].source = '';
       state.releasedSave = structuredClone(held.args[1]);
       state.originalSend(held.name, held.args);
-      await state.waitFor(() => !document.getElementById('trial').disabled);
+      await state.waitFor(() => !window.__managerRoot.querySelector('#trial').disabled);
       const saved = state.responses.find(reply => reply.id === held.args[0]);
       if (!saved || saved.success !== true)
         throw Error('Missing successful native transport response');
       const nativeError = typeof saved.response.error === 'string'
         ? saved.response.error : saved.response.error?.message;
       const trials = state.requests.filter(request => request.op === 'trial');
-      const notice = document.getElementById('notice').textContent;
+      const notice = window.__managerRoot.querySelector('#notice').textContent;
       if ($1 === 'save_error') {
         if (nativeError !== '脚本元数据、网址或权限不受支持。' ||
             notice !== nativeError || trials.length !== 0)

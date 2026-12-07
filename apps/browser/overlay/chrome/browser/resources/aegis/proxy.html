@@ -1,56 +1,10 @@
 <!doctype html>
+<!-- 兼容旧书签：模块将当前标签替换为设置中心内的对应分区。 -->
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>代理设置</title>
-  <link rel="stylesheet" href="proxy.css">
   <script type="module" src="proxy.js"></script>
 </head>
-<body>
-  <!-- 套餐状态与线路可用性分别展示，页面不加载同步模块。 -->
-  <main>
-    <header>
-      <img src="account_icon.png" width="36" height="36" alt="">
-      <h1 id="proxyLabel"></h1>
-    </header>
-    <div class="card">
-      <!-- 仅在原生会话明确返回未登录时展示直连说明。 -->
-      <section id="signedOut" aria-labelledby="directTitle" hidden>
-        <span class="direct-icon" aria-hidden="true"><span></span></span>
-        <div>
-          <h2 id="directTitle"></h2>
-          <p id="directHint"></p>
-          <a href="account.html#signin" id="login" target="_blank" rel="noopener"></a>
-        </div>
-      </section>
-      <section class="summary" id="summary">
-        <div class="account-row">
-          <h2 id="identity"></h2>
-          <span id="planStatus" role="status"></span>
-        </div>
-        <p id="plan" role="status"></p>
-      </section>
-      <section id="proxies" hidden>
-        <!-- 原生 select 负责键盘、读屏和弹层关闭；模式和节点始终独立选择。 -->
-        <div class="controls">
-          <label>
-            <span id="proxyModeLabel"></span>
-            <select id="proxyMode"></select>
-          </label>
-          <label>
-            <span id="proxyNodeLabel"></span>
-            <select id="proxyNodes">
-              <button><selectedcontent></selectedcontent></button>
-            </select>
-          </label>
-        </div>
-        <div class="connection">
-          <p id="proxyState" role="status"></p>
-          <p id="proxyHint" hidden></p>
-        </div>
-      </section>
-    </div>
-  </main>
-</body>
+<body></body>
 </html>

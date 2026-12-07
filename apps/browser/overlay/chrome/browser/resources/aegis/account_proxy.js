@@ -1,6 +1,6 @@
 // 独立代理页只交换模式、节点 ID 和公开状态，凭证与分流由普通 Profile 独占。
-export function proxyPanel(call, zh, invalidated) {
-  const el = (id) => document.getElementById(id);
+export function proxyPanel(root, signal, call, zh, invalidated) {
+  const el = (id) => root.querySelector("#" + id);
   const panel = el("proxies");
   const modes = el("proxyMode");
   const choices = el("proxyNodes");
@@ -11,7 +11,6 @@ export function proxyPanel(call, zh, invalidated) {
   const auto = new Option(t("自动", "Auto"), "auto");
   const global = new Option(t("全局代理", "Global proxy"), "global");
   modes.replaceChildren(new Option(direct, "direct"), auto, global);
-  el("proxyLabel").textContent = t("代理设置", "Proxy settings");
   el("proxyModeLabel").textContent = t("代理模式", "Proxy mode");
   el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
   hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly");
@@ -85,7 +84,11 @@ export function proxyPanel(call, zh, invalidated) {
     delete status.dataset.state;
     status.textContent = "";
   }
-  document.addEventListener("visibilitychange", () => update());
+  signal.addEventListener("abort", () => {
+    sequence++;
+    clearTimeout(timer);
+  }, {once: true});
+  document.addEventListener("visibilitychange", () => update(), {signal});
   modes.onchange = () => update({ mode: modes.value });
   choices.onchange = () => update({ node: choices.value });
   return (user) => {

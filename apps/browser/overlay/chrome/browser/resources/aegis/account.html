@@ -7,10 +7,12 @@
     <title>Aegis Browser</title>
     <link rel="stylesheet" href="account.css" />
     <script type="module" src="account.js"></script>
+    <link rel="stylesheet" href="settings_shared.css">
   </head>
   <body>
     <main aria-labelledby="heading">
       <header>
+        <a class="settings-back" id="account-back" href="chrome://settings/aegis" hidden></a>
         <!-- 首启插图只用本地矢量和应用图标，其他账号视图只显示图标。 -->
         <div class="brand-panel" aria-hidden="true">
           <svg class="orbit" viewBox="-200 -200 400 400" fill="none">

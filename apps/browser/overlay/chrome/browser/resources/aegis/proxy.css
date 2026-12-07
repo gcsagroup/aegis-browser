@@ -1,173 +1,30 @@
-/* 桌面代理设置页随系统主题变化。套餐信息与实际连接状态分别展示。 */
-:root {
-  color-scheme: light dark;
-  font: 14px/1.5 system-ui, sans-serif;
-  color: light-dark(#17273e, #edf3fc);
-  background: light-dark(#f4f7fb, #151a22);
-  --paper: light-dark(#fff, #212936);
-  --soft: light-dark(#f7f9fc, #273241);
-  --line: light-dark(#e1e7ef, #384555);
-  --edge: light-dark(#c5d1e1, #52657c);
-  --muted: light-dark(#586b82, #b1c1d5);
-  --accent: light-dark(#165cce, #98c4ff);
-  --selected: light-dark(#eaf2ff, #283f60);
-  --success: light-dark(#087154, #7ae0bb);
-  --error: light-dark(#b33130, #ffb1aa);
-}
-* { box-sizing: border-box; }
+/* 连接状态属于代理页；页头、卡片、下拉框和登录操作使用共享设置组件。 */
 [hidden], #plan:empty, #planStatus:empty, #proxyState:empty { display: none; }
-body { margin: 0; padding: clamp(24px, 9vh, 88px) 16px 36px; }
-main { max-width: 580px; margin-inline: auto; overflow-wrap: anywhere; }
-h1, h2, p { margin: 0; }
-header, .account-row, .connection {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-header { margin-bottom: 18px; }
-h1 { font-size: 22px; font-weight: 650; }
-h2 { font-size: 16px; font-weight: 600; }
-select {
-  font: inherit;
-  color: inherit;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: var(--paper);
-  cursor: pointer;
-}
-select:disabled { color: var(--muted); cursor: default; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.card {
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  box-shadow: 0 10px 32px #17273e0a, 0 2px 5px #17273e06;
-}
-section { padding: 24px clamp(18px, 5vw, 28px); }
-/* 未登录页以连接方式为标题，按钮沿用账号登录入口，键盘焦点与链接语义保留。 */
-#signedOut:not([hidden]) { display: flex; align-items: flex-start; gap: 16px; padding-block: 32px; }
-#directTitle { font-size: 22px; line-height: 1.4; }
-#directHint { margin: 6px 0 20px; color: var(--muted); line-height: 1.7; }
-.direct-icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--line);
-  border-radius: 13px;
-  color: var(--accent);
-  background: var(--selected);
-}
-.direct-icon span { position: relative; width: 22px; border-top: 2px solid; transform: rotate(-32deg); }
-.direct-icon span::before, .direct-icon span::after {
-  content: '';
-  position: absolute;
-  top: -4px;
-  width: 4px;
-  height: 4px;
-  border: 1.5px solid;
-  border-radius: 50%;
-  background: var(--paper);
-}
-.direct-icon span::after { right: 0; }
-#login {
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 20px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  background: var(--accent);
-  color: light-dark(white, #10263c);
-  font-weight: 600;
-  text-decoration: none;
-}
-#login:hover { background: light-dark(#104eb2, #b4d4ff); }
+.proxy-card > section { padding: 0; margin: 0; border: 0; background: transparent; }
+.proxy-card > section + section:not([hidden]) { margin-top: 16px; }
+#directTitle, .account-row h2 { margin: 0; font-size: 16px; font-weight: 600; }
+#directHint { margin: 4px 0 16px; color: var(--settings-muted); }
+.account-row, .connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.controls select { width: 100%; }
 #planStatus {
   padding: 3px 10px;
   border-radius: 99px;
-  background: var(--soft);
-  color: var(--muted);
+  background: var(--settings-soft);
+  color: var(--settings-muted);
   font-size: 13px;
 }
 #planStatus[data-active="true"] {
   background: light-dark(#e6f6ef, #1b443b);
-  color: var(--success);
+  color: light-dark(#087154,#7ae0bb);
 }
-#plan { margin-top: 8px; color: var(--muted); }
-#proxies { border-top: 1px solid var(--line); }
+#plan { margin-top: 8px; color: var(--settings-muted); }
+#proxies { padding-top: 16px; border-top: 1px solid var(--settings-border); }
 .controls { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 16px; }
 label { display: grid; gap: 8px; min-width: 0; font-weight: 600; }
-select {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  padding: 10px 16px;
-  font-weight: 450;
-  font-size: 15px;
-}
-select:enabled:hover, select:open { border-color: var(--accent); }
-select:open { box-shadow: 0 0 0 3px var(--selected); }
-select:disabled { background: var(--soft); }
-/* 让 Chromium 继续管理弹层定位和键盘选择。高对比度模式沿用系统控件。 */
-@media (forced-colors: none) {
-  select, select::picker(select) { appearance: base-select; }
-  select { align-items: center; gap: 14px; }
-  selectedcontent {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  select::picker-icon {
-    content: "";
-    flex: none;
-    width: 7px;
-    height: 7px;
-    margin-inline-start: auto;
-    border: solid var(--muted);
-    border-width: 0 1.75px 1.75px 0;
-    transform: translateY(-2px) rotate(45deg);
-  }
-  select:open::picker-icon {
-    border-color: var(--accent);
-    transform: translateY(2px) rotate(225deg);
-  }
-  /* 菜单与选择框等宽。长节点名换行，多节点在弹层内滚动。 */
-  select::picker(select) {
-    position-try-order: normal;
-    width: anchor-size(width);
-    max-height: min(320px, 50vh);
-    margin-block: 5px;
-    padding: 5px;
-    overflow: auto;
-    overscroll-behavior: contain;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--paper);
-    color: inherit;
-    box-shadow: 0 10px 32px #17273e22, 0 2px 6px #17273e12;
-  }
-  option {
-    min-height: 38px;
-    padding: 8px 11px;
-    border-radius: 7px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    cursor: pointer;
-  }
-  option:checked { color: var(--accent); background: var(--selected); font-weight: 600; }
-  option:enabled:hover:not(:checked) { background: var(--soft); }
-  option:focus-visible { outline-offset: -2px; }
-  option:disabled { color: var(--muted); cursor: default; }
-  option::checkmark { order: 1; margin-inline-start: auto; }
-}
 .connection { margin-top: 18px; justify-content: space-between; }
-#proxyHint, #proxyState { color: var(--muted); font-size: 13px; }
+#proxyHint, #proxyState { color: var(--settings-muted); font-size: 13px; }
 #proxyState[data-state="ready"] {
-  color: var(--success);
+  color: light-dark(#087154,#7ae0bb);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -182,10 +39,8 @@ select:disabled { background: var(--soft); }
   border-radius: 50%;
   background: currentColor;
 }
-#proxyState[data-state="connecting"] { color: var(--accent); }
-#proxyState[data-state="error"] { color: var(--error); }
+#proxyState[data-state="connecting"] { color: var(--settings-accent); }
+#proxyState[data-state="error"] { color: light-dark(#b33130,#ffb1aa); }
 @media (max-width: 470px) {
   .controls { grid-template-columns: minmax(0, 1fr); }
-  section { padding-block: 20px; }
-  #signedOut:not([hidden]) { flex-direction: column; gap: 12px; padding-block: 24px; }
 }

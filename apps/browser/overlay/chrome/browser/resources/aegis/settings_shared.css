@@ -1,0 +1,142 @@
+/* Aegis 设置界面的公共组件。各 WebUI 在自己的来源加载同一份样式，
+   选择、校验、焦点和键盘导航交给原生 HTML 控件。 */
+:root, :host {
+  color-scheme: light dark;
+  --settings-text: var(--cr-primary-text-color, light-dark(#202938, #e4eaf2));
+  --settings-muted: var(--cr-secondary-text-color, light-dark(#536375, #b4c0d0));
+  --settings-paper: var(--cr-card-background-color, light-dark(#fff, #212832));
+  --settings-bg: light-dark(#f5f7fa, #171c24);
+  --settings-soft: light-dark(#f2f5fa, #293342);
+  --settings-border: light-dark(#d9e1ea, #404b59);
+  --settings-accent: light-dark(#165bc3, #a6c8ff);
+  --settings-on-accent: light-dark(#fff, #102d52);
+  --settings-selected: light-dark(#e8f0ff, #2f4361);
+  --settings-width: 840px;
+  --settings-radius: 14px;
+  --settings-pad: clamp(16px, 3vw, 24px);
+}
+body.settings-surface {
+  box-sizing: border-box; min-height: 100dvh; margin: 0; padding: 32px var(--settings-pad);
+  color: var(--settings-text); background: var(--settings-bg); font: 14px/1.5 system-ui,sans-serif;
+}
+body.settings-surface > main, body.settings-surface > #enhancement-root { width: 100%; max-width: var(--settings-width); min-width: 0; margin-inline: auto; }
+/* 条件区域由原有状态模型控制，组件布局须尊重 hidden。 */
+:is(.settings-back,.settings-page-heading,.settings-card,.settings-filters,.settings-action)[hidden] { display: none !important; }
+.settings-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  min-width: 0; padding-block: 12px; border-bottom: 1px solid var(--settings-border);
+}
+.settings-row:last-child { border-bottom: 0; }
+.settings-row > :is(input,select) { flex: none; max-width: 55%; }
+.settings-page-heading {
+  display: flex; align-items: center; flex-wrap: nowrap; gap: 12px; margin: 0 0 20px;
+}
+.settings-page-heading :is(h1,h2), .settings-page-heading [id='workspace-title'] {
+  font: 600 22px/1.35 system-ui,sans-serif; color: var(--settings-text); margin: 0; overflow-wrap: anywhere;
+}
+.settings-page-heading > img { width: 32px; height: 32px; object-fit: contain; }
+.settings-back, button.settings-back {
+  flex: none; box-sizing: border-box; width: 36px; height: 36px; min-height: 36px; padding: 0; margin: 0;
+  display: inline-grid; place-items: center; border: 0; border-radius: 50%; text-decoration: none;
+  color: var(--settings-muted); background: transparent; cursor: pointer;
+}
+.settings-back::before {
+  content: ''; width: 20px; height: 20px; background-color: currentColor;
+  /* 纯 CSS 箭头也可在隔离的助手来源显示，无需申请跨来源图标权限。 */
+  clip-path: polygon(14% 50%, 48% 16%, 55% 23%, 32% 46%, 87% 46%, 87% 55%, 32% 55%, 55% 78%, 48% 85%);
+}
+.settings-back:dir(rtl)::before { transform: scaleX(-1); }
+.settings-back:hover, button.settings-back:hover { color: var(--settings-text); background: var(--settings-soft); }
+.settings-back:focus-visible, .settings-page-heading :focus-visible, .settings-card :focus-visible, select.aegis-select:focus-visible {
+  outline: 2px solid var(--settings-accent); outline-offset: 2px;
+}
+.settings-card, :host section.settings-card {
+  box-sizing: border-box; min-width: 0; margin: 0 0 16px; padding: var(--settings-pad);
+  border: 1px solid var(--settings-border); border-radius: var(--settings-radius);
+  background: var(--settings-paper); color: var(--settings-text); box-shadow: none;
+}
+.settings-card a:any-link:not(.settings-action,.settings-back) {
+  color: var(--settings-accent); text-decoration: none; border-radius: 4px;
+}
+.settings-card a:any-link:not(.settings-action,.settings-back):hover { background: var(--settings-selected); }
+.settings-section-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.settings-section-head > div:first-child { flex: 1 1 220px; min-width: 0; }
+.settings-section-head h2, .settings-card > h2 { margin: 0; font: 600 16px/1.45 system-ui,sans-serif; }
+.settings-section-head p, .settings-note { margin: 4px 0 0; color: var(--settings-muted); line-height: 1.55; }
+.settings-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.settings-action, .settings-card button:not(.settings-back, select button), .settings-card label.file {
+  box-sizing: border-box; min-height: 36px; margin: 0; padding: 7px 14px;
+  border: 1px solid var(--settings-border); border-radius: 8px; background: var(--settings-paper);
+  color: var(--settings-accent); font: 550 14px/1.4 system-ui,sans-serif; cursor: pointer; text-decoration: none;
+}
+a.settings-action, .settings-card .file { display: inline-flex; align-items: center; justify-content: center; }
+.settings-action:hover, .settings-card button:enabled:not(select button):hover, .settings-card label.file:hover { background: var(--settings-soft); }
+.settings-action.primary, .settings-card button.primary {
+  background: var(--settings-accent); border-color: transparent; color: var(--settings-on-accent);
+}
+.settings-action.primary:hover, .settings-card button.primary:enabled:hover {
+  background: color-mix(in srgb, var(--settings-accent) 90%, var(--settings-text));
+}
+.settings-card button:disabled { opacity: .55; cursor: default; }
+.settings-card button.danger { color: light-dark(#ad302a,#ffb4ab); }
+.settings-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 16px 0 0; }
+.settings-filters > label { margin: 0; }
+.settings-filters > label:first-child { flex: 1 1 220px; }
+.settings-filters > label:last-child:not(:first-child) { flex: 0 1 160px; }
+.settings-card :is(input[type=search],input[type=url],input[type=text],input[type=number],input:not([type]),textarea) {
+  box-sizing: border-box; min-height: 38px; border: 1px solid var(--settings-border);
+  border-radius: 8px; padding: 8px 12px; background: var(--settings-paper); color: var(--settings-text); font: inherit;
+}
+.settings-empty {
+  margin-top: 16px; padding: 14px 16px; border-radius: 8px; background: var(--settings-soft); color: var(--settings-muted);
+}
+.settings-support { padding-block: 0; }
+.settings-support > details { margin: 0; }
+.settings-support > details + details { border-top: 1px solid var(--settings-border); }
+.settings-support summary { padding-block: 14px; font-weight: 550; cursor: pointer; }
+.settings-support details > section { margin: 0; padding: 0 0 16px; border: 0; background: transparent; }
+
+/* 所有设置下拉使用同一个原生选择组件。弹层支持长选项、键盘操作、高对比度与原生回退。 */
+select.aegis-select {
+  box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 38px; padding: 7px 12px;
+  border: 1px solid var(--settings-border); border-radius: 8px; background: var(--settings-paper);
+  color: var(--settings-text); font: 400 14px/1.5 system-ui,sans-serif; cursor: pointer;
+}
+select.aegis-select:disabled { color: var(--settings-muted); background: var(--settings-soft); cursor: default; }
+select.aegis-select:enabled:hover, select.aegis-select:open { border-color: var(--settings-accent); }
+@supports (appearance: base-select) {
+  @media (forced-colors: none) {
+    select.aegis-select, select.aegis-select::picker(select) { appearance: base-select; }
+    select.aegis-select:not([hidden]) { display: inline-flex; align-items: center; gap: 12px; }
+    .aegis-select selectedcontent { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    select.aegis-select::picker-icon {
+      content: ''; flex: none; width: 7px; height: 7px; margin-inline-start: auto;
+      border: solid var(--settings-muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg);
+    }
+    select.aegis-select:open::picker-icon { transform: translateY(2px) rotate(225deg); }
+    select.aegis-select::picker(select) {
+      box-sizing: border-box; width: anchor-size(width); max-height: min(320px,50vh); overflow: auto;
+      overscroll-behavior: contain; margin-block: 4px; padding: 4px; border: 1px solid var(--settings-border);
+      border-radius: 10px; background: var(--settings-paper); color: var(--settings-text); box-shadow: 0 6px 20px #17273e22;
+    }
+    .aegis-select option { min-height: 36px; padding: 7px 10px; border-radius: 6px; white-space: normal; overflow-wrap: anywhere; }
+    .aegis-select option:enabled:hover { background: var(--settings-soft); }
+    .aegis-select option:checked { background: var(--settings-selected); color: var(--settings-accent); font-weight: 600; }
+    .aegis-select option:disabled { color: var(--settings-muted); }
+    .aegis-select option::checkmark { order: 1; margin-inline-start: auto; }
+  }
+}
+@media (pointer: coarse) {
+  select.aegis-select { min-height: 48px; font-size: 16px; }
+  .settings-action { min-height: 44px; }
+  button.settings-back, a.settings-back { width: 44px; height: 44px; }
+}
+@media (forced-colors: active) {
+  .settings-back::before { background: ButtonText; forced-color-adjust: none; }
+}
+@media (max-width: 620px) {
+  body.settings-surface { padding: 20px 12px; }
+  .settings-page-heading { margin-bottom: 14px; }
+  .settings-page-heading h1 { font-size: 20px; }
+  .settings-filters > label:last-child:not(:first-child) { flex: 1 1 120px; }
+}

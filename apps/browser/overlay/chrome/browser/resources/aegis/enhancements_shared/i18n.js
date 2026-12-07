@@ -227,13 +227,13 @@
     "PDF actions work only in the built-in PDF viewer. Other actions keep their usual behavior.",
     "PDF 專用動作僅在內置 PDF 閱讀器內生效。普通動作在 PDF 中含義不變。"
   ],
-  "← 返回脚本列表": [
-    "← Back to scripts",
-    "← 返回腳本列表"
+  "返回脚本列表": [
+    "Back to scripts",
+    "返回腳本列表"
   ],
-  "← 返回设置": [
-    "← Back to settings",
-    "← 返回設定"
+  "返回设置": [
+    "Back to settings",
+    "返回設定"
   ],
   "← 阅读库": [
     "← Reading library",
@@ -595,9 +595,9 @@
     "Show trail and action hints",
     "顯示軌跡與動作提示"
   ],
-  "暂停本站增强": [
-    "Pause enhancements on this site",
-    "暫停本站增強"
+  "关闭本站增强": [
+    "Turn off enhancements on this site",
+    "關閉本站增強"
   ],
   "更多文档操作": [
     "More document actions",
@@ -1471,21 +1471,21 @@
     "Enter directions manually",
     "手動輸入方向"
   ],
-  "打开 Markdown 文件 →": [
-    "Open a Markdown file →",
-    "開啟 Markdown 檔案 →"
+  "打开 Markdown 文件": [
+    "Open a Markdown file",
+    "開啟 Markdown 檔案"
   ],
-  "打开下载中心 →": [
-    "Open Downloads →",
-    "開啟下載中心 →"
+  "打开下载中心": [
+    "Open Downloads",
+    "開啟下載中心"
   ],
   "打开文档、管理阅读库、翻译和批注。": [
     "Open documents, manage your library, translate and annotate.",
     "開啟文件、管理閱讀庫、翻譯及批註。"
   ],
-  "打开阅读工作区 →": [
-    "Open reading workspace →",
-    "開啟閱讀工作區 →"
+  "打开阅读工作区": [
+    "Open reading workspace",
+    "開啟閱讀工作區"
   ],
   "执行动作": [
     "Action",
@@ -1555,9 +1555,9 @@
     "View page execution details",
     "查看網頁執行詳情"
   ],
-  "查看防护详情与诊断 →": [
-    "View protection details and diagnostics →",
-    "查看防護詳情與診斷 →"
+  "查看防护详情与诊断": [
+    "View protection details and diagnostics",
+    "查看防護詳情與診斷"
   ],
   "标签页": [
     "Tabs",
@@ -1647,17 +1647,17 @@
     "Manage installed scripts, create or import. Select a page when you test a script.",
     "管理已安裝腳本，或新增及匯入；試執行時再選擇網頁。"
   ],
-  "管理用户脚本 →": [
-    "Manage user scripts →",
-    "管理使用者腳本 →"
+  "管理脚本": [
+    "Manage scripts",
+    "管理腳本"
   ],
   "绘制并设置手势": [
     "Draw and configure a gesture",
     "繪製並設定手勢"
   ],
-  "编写、导入和管理脚本；试运行时再选择目标网页。": [
-    "Write, import and manage scripts; select a target page when testing.",
-    "編寫、匯入及管理腳本；試執行時再選擇目標網頁。"
+  "编写、导入和试运行用户脚本。": [
+    "Write, import and test user scripts.",
+    "編寫、匯入及試執行使用者腳本。"
   ],
   "编辑继承的父网站规则": [
     "Edit the inherited parent-site rule",
@@ -1759,13 +1759,13 @@
     "Enter a hostname",
     "輸入網域"
   ],
-  "还没有网站规则。点击“添加网站”开始。": [
-    "No site rules yet. Choose Add site to begin.",
-    "尚無網站規則。點選「新增網站」開始。"
+  "尚未添加网站规则": [
+    "No site rules yet",
+    "尚未新增網站規則"
   ],
-  "还没有脚本。可以手动编写、AI 编写或导入。": [
-    "No scripts yet. Write manually, use AI, or import a script.",
-    "尚無腳本。可以手動編寫、AI 編寫或匯入。"
+  "尚未安装用户脚本": [
+    "No user scripts installed",
+    "尚未安裝使用者腳本"
   ],
   "这个方向已重新绑定，请先检查现有动作。": [
     "This direction has been rebound. Check its current action first.",
