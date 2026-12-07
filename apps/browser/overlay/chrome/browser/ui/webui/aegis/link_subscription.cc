@@ -238,7 +238,7 @@ class Subscription final : public base::SupportsUserData::Data,
   NodeLatency::Targets Targets() const {
     NodeLatency::Targets targets;
     for (const auto& [id, node] : nodes_)
-      targets.emplace(id, node.target);
+      targets.emplace(id, NodeLatency::Target{node.target, node.config});
     return targets;
   }
 
@@ -331,7 +331,7 @@ class Subscription final : public base::SupportsUserData::Data,
           first = "@node:" + id;
       }
     }
-    // 节点撤销、同 ID 更换地址或授权失败时取消测试和旧结果。
+    // 节点撤销、同 ID 更换地址或密钥或授权失败时取消测试和旧结果。
     if (latency_ && latency_->targets() != Targets())
       latency_.reset();
     // 初次授权或节点移除时选服务端首项；列表重排不改变已选出口。

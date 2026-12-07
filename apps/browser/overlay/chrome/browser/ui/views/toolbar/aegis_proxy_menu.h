@@ -12,6 +12,10 @@ class View;
 }
 
 namespace aegis::link {
+// 仅当两份快照的差异限于测速时更新原控件；其余变化由调用者重建菜单。
+bool UpdateLatencyOnly(views::View* panel,
+                       const base::DictValue& previous,
+                       const base::DictValue& current);
 // 选择和测速回调均携带生成菜单时的账号，实际授权由订阅服务重新检查。
 // 仅用于普通窗口。返回当前域名的本地分流结果，未就绪时不推断出口。
 std::u16string AppendProxyMenu(

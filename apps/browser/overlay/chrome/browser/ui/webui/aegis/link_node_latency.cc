@@ -1,119 +1,148 @@
-// 测量浏览器到订阅节点的 TCP 建连耗时，不经过当前代理，不发应用数据。
+// 普通资料的手动测速。订阅节点使用独立核心，绝不改写网页或系统代理。
 #include "chrome/browser/ui/webui/aegis/link_node_latency.h"
 
 #include <optional>
 #include <utility>
+#include <vector>
+
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "chrome/browser/aegis/access/access_local_core_manager.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
 #include "content/public/browser/storage_partition.h"
-#include "mojo/public/cpp/bindings/remote.h"
 #include "net/base/address_list.h"
 #include "net/base/net_errors.h"
 #include "net/base/network_anonymization_key.h"
-#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/simple_host_resolver.h"
 #include "services/network/public/mojom/network_context.mojom.h"
-#include "services/network/public/mojom/tcp_socket.mojom.h"
 #include "url/gurl.h"
 
 namespace aegis::link {
+namespace {
+// 开发门户可明确下发局域网测试节点。域名解析到内网、链路本地、
+// 非标准回环写法或生产门户的私网节点一律不能借测速探测本地服务。
+bool Allowed(const net::IPAddress& ip, const std::string& host) {
+  if (!ip.IsValid() || ip.IsMulticast())
+    return false;
+  if (ip.IsPubliclyRoutable())
+    return true;
+  if (GURL(AEGIS_LINK_PORTAL_ORIGIN).host() != "localhost" || !ip.IsIPv4() ||
+      ip.ToString() != host)
+    return false;
+  const auto& b = ip.bytes();
+  return host == "127.0.0.1" || b[0] == 10 ||
+         (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+         (b[0] == 192 && b[1] == 168);
+}
+}  // namespace
 
-// DNS 与连接共享五秒上限，报告值只计连接阶段。每个探测拥有独立的取消边界。
+// 节点 DNS、核心启动和网络检查共用上限。销毁探测即撤销迟到回调。
 class NodeLatency::Probe {
  public:
   void Start(Profile* profile,
-             const net::HostPortPair& target,
+             const Target& target,
              base::OnceCallback<void(base::Value)> done) {
     done_ = std::move(done);
-    timeout_.Start(FROM_HERE, base::Seconds(5),
+    timeout_.Start(FROM_HERE, base::Seconds(12),
                    base::BindOnce(&Probe::Finish, weak_.GetWeakPtr(),
                                   base::Value("timeout")));
     resolver_ = network::SimpleHostResolver::Create(
         profile->GetDefaultStoragePartition()->GetNetworkContext());
     resolver_->ResolveHost(
-        network::mojom::HostResolverHost::NewHostPortPair(target),
+        network::mojom::HostResolverHost::NewHostPortPair(target.address),
         net::NetworkAnonymizationKey::CreateTransient(), nullptr,
-        base::BindOnce(&Probe::Resolved, weak_.GetWeakPtr(), profile, target));
+        base::BindOnce(&Probe::Resolved, weak_.GetWeakPtr(), target));
   }
 
  private:
-  void Resolved(Profile* profile,
-                const net::HostPortPair& target,
+  void Resolved(const Target& target,
                 int result,
                 const net::ResolveErrorInfo&,
                 const net::AddressList& addresses,
                 const net::HostResolverEndpointResults&) {
     if (result != net::OK || addresses.empty()) {
-      Finish(base::Value("failed"));
+      Finish(base::Value("dns"));
       return;
     }
-    // 固定已核验的 IP 和订阅端口，防止二次解析或恶意订阅探测内网。
-    // 仅本机开发门户允许明确写为 127.0.0.1 的回环测试节点。
-    const bool local_test =
-        GURL(AEGIS_LINK_PORTAL_ORIGIN).host() == "localhost" &&
-        target.host() == "127.0.0.1";
-    net::AddressList allowed;
+    // 固定核验过的 IP，保留原 REALITY SNI，避免核心二次解析绕过限制。
+    // 每族最多尝试一个地址，避免异常 DNS 答案导致反复启动进程。
+    bool v4 = false, v6 = false;
     for (const auto& endpoint : addresses) {
       const auto& ip = endpoint.address();
-      if ((ip.IsValid() && ip.IsPubliclyRoutable() && !ip.IsMulticast()) ||
-          (local_test && ip.IsLoopback()))
-        allowed.push_back(net::IPEndPoint(ip, target.port()));
+      bool& seen = ip.IsIPv4() ? v4 : v6;
+      if (!seen && Allowed(ip, target.address.host())) {
+        ips_.push_back(ip.ToString());
+        seen = true;
+      }
     }
-    if (allowed.empty()) {
+    if (ips_.empty()) {
       Finish(base::Value("blocked"));
       return;
     }
-    constexpr auto annotation =
-        net::DefineNetworkTrafficAnnotation("aegis_link_node_latency", R"(
-        semantics { sender: "Aegis node latency" description: "Measure TCP connection time."
-          trigger: "User selects Test in the shield menu."
-          data: "TCP handshake only. No credentials, cookies or browsing targets."
-          destination: OTHER destination_other: "Authorized subscription nodes" }
-        policy { cookies_allowed: NO setting: "Manual action only."
-          policy_exception_justification: "User initiated diagnostic" })");
-    auto* network = profile->GetDefaultStoragePartition()->GetNetworkContext();
-    start_ = base::TimeTicks::Now();
-    network->CreateTCPConnectedSocket(
-        std::nullopt, allowed, nullptr,
-        net::MutableNetworkTrafficAnnotationTag(annotation),
-        socket_.BindNewPipeAndPassReceiver(), mojo::NullRemote(),
-        base::BindOnce(&Probe::Connected, weak_.GetWeakPtr()));
+    // 仅解析 ParseNode 生成的固定单出站结构，不接受外部配置。
+    config_ = base::JSONReader::ReadDict(target.outbound, base::JSON_PARSE_RFC);
+    TryAddress();
   }
 
-  void Connected(int result,
-                 const std::optional<net::IPEndPoint>&,
-                 const std::optional<net::IPEndPoint>&,
-                 mojo::ScopedDataPipeConsumerHandle,
-                 mojo::ScopedDataPipeProducerHandle) {
-    if (result == net::OK) {
-      Finish(base::Value(static_cast<int>(
-          (base::TimeTicks::Now() - start_).InMilliseconds())));
-    } else {
-      Finish(base::Value(result == net::ERR_TIMED_OUT ||
-                                 result == net::ERR_CONNECTION_TIMED_OUT
-                             ? "timeout"
-                             : "failed"));
+  void TryAddress() {
+    auto* out = config_ ? config_->FindList("outbounds") : nullptr;
+    auto* servers =
+        out && out->size() == 1 && out->front().is_dict()
+            ? out->front().GetDict().FindListByDottedPath("settings.vnext")
+            : nullptr;
+    if (!servers || servers->size() != 1 || !servers->front().is_dict()) {
+      Finish(base::Value("failed"));
+      return;
     }
+    servers->front().GetDict().Set("address", ips_[attempt_++]);
+    auto json = base::WriteJson(*config_);
+    if (!json) {
+      Finish(base::Value("failed"));
+      return;
+    }
+    core_ = std::make_unique<access::AccessLocalCoreManager>(
+        access::AccessLocalCoreInput{}, std::move(*json));
+    // 首个地址无响应时留出另一地址族的机会。旧核心回执不能覆盖新结果。
+    if (attempt_ < ips_.size())
+      fallback_.Start(FROM_HERE, base::Seconds(5),
+                      base::BindOnce(&Probe::TryAddress, weak_.GetWeakPtr()));
+    core_->Measure(
+        base::BindOnce(&Probe::Measured, weak_.GetWeakPtr(), attempt_));
   }
 
-  // 完成回调从活动表移除本对象。弱引用使迟到的网络响应和超时互斥。
+  void Measured(size_t attempt, std::optional<int> delay) {
+    if (attempt != attempt_)
+      return;
+    fallback_.Stop();
+    if (!delay && attempt_ < ips_.size()) {
+      TryAddress();
+      return;
+    }
+    Finish(delay ? base::Value(*delay) : base::Value("failed"));
+  }
+
+  // 回调会从活动表移除本对象，随后独立核心在自己的 IO 序列退出。
   void Finish(base::Value result) { std::move(done_).Run(std::move(result)); }
 
   base::OnceCallback<void(base::Value)> done_;
   std::unique_ptr<network::SimpleHostResolver> resolver_;
-  mojo::Remote<network::mojom::TCPConnectedSocket> socket_;
+  std::unique_ptr<access::AccessLocalCoreManager> core_;
+  std::optional<base::DictValue> config_;
+  std::vector<std::string> ips_;
+  size_t attempt_ = 0;
   base::OneShotTimer timeout_;
-  base::TimeTicks start_;
+  base::OneShotTimer fallback_;
   base::WeakPtrFactory<Probe> weak_{this};
 };
 
 NodeLatency::NodeLatency(Profile* profile, Targets targets)
     : profile_(profile), targets_(std::move(targets)), next_(targets_.begin()) {
   // 限制并发，避免大量节点同时占用连接或扰动日常浏览。
-  for (int i = 0; i < 4; ++i)
+  for (int i = 0; i < 2; ++i)
     StartNext();
 }
 NodeLatency::~NodeLatency() = default;

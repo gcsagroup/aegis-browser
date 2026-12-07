@@ -60,6 +60,9 @@ class AccessLocalCoreManager {
   AccessLocalCoreManager& operator=(const AccessLocalCoreManager&) = delete;
 
   void Prepare(base::OnceCallback<void(AccessLocalCoreReady)> completion);
+  // 仅供独立订阅测速实例使用。返回 HTTPS 204 耗时（毫秒），失败为空；
+  // 核心和临时配置在回调前释放，不向调用方发布本地端口或认证信息。
+  void Measure(base::OnceCallback<void(std::optional<int>)> completion);
   void Verify(base::OnceCallback<void(AccessLocalCoreReady)> completion);
   void Stop(base::OnceClosure completion);
   // Called on the owning Browser sequence before the session-ending rundown

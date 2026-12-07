@@ -1,0 +1,1558 @@
+From 670c1d01507f9a416e526660bd3a0a3804723996 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Sun, 6 Dec 2026 22:14:59 +0800
+Subject: [PATCH] Measure HTTPS through subscription nodes and reload site
+ changes from the shield
+
+---
+ .../aegis/access/access_local_core_manager.cc |  37 +-
+ .../aegis/access/access_local_core_manager.h  |   3 +
+ .../aegis/agent/aegis_agent_browsertest.cc    |  28 ++
+ chrome/browser/ui/views/toolbar/BUILD.gn      |   3 +
+ .../ui/views/toolbar/aegis_proxy_menu.cc      | 181 +++++++--
+ .../ui/views/toolbar/aegis_proxy_menu.h       |   4 +
+ .../ui/views/toolbar/aegis_shield_icon.cc     | 150 +++++++
+ .../ui/views/toolbar/aegis_shield_icon.h      |  37 ++
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 374 ++++++++++++------
+ .../ui/views/toolbar/aegis_toolbar_button.h   |  10 +-
+ .../ui/webui/aegis/link_node_latency.cc       | 137 ++++---
+ .../ui/webui/aegis/link_node_latency.h        |  14 +-
+ .../ui/webui/aegis/link_subscription.cc       |   4 +-
+ 13 files changed, 778 insertions(+), 204 deletions(-)
+ create mode 100644 chrome/browser/ui/views/toolbar/aegis_shield_icon.cc
+ create mode 100644 chrome/browser/ui/views/toolbar/aegis_shield_icon.h
+
+diff --git a/chrome/browser/aegis/access/access_local_core_manager.cc b/chrome/browser/aegis/access/access_local_core_manager.cc
+index ec0f2e8..3c45c2b 100644
+--- a/chrome/browser/aegis/access/access_local_core_manager.cc
++++ b/chrome/browser/aegis/access/access_local_core_manager.cc
+@@ -1,4 +1,5 @@
+ // Copyright 2026 GCSA
++// 本地核心在独立 IO 线程启动、校验并清理，网页代理和手动测速各自持有实例。
+ #include "chrome/browser/aegis/access/access_local_core_manager.h"
+ 
+ #include <algorithm>
+@@ -122,12 +123,12 @@ std::string ReadConfiguredAccessNodeId(const AccessLocalCoreInput& input) {
+ }
+ 
+ namespace {
+-constexpr auto kCanaryAnnotation = net::DefineNetworkTrafficAnnotation(
+-    "aegis_access_local_core_canary", R"(
++constexpr auto kCanaryAnnotation =
++    net::DefineNetworkTrafficAnnotation("aegis_access_local_core_canary", R"(
+       semantics {
+         sender: "Aegis Access local core"
+-        description: "Validates the selected proxy when starting a site connection."
+-        trigger: "User enables site proxy or visits an enabled site."
++        description: "Validates a proxy connection or measures subscription latency."
++        trigger: "User enables site proxy, visits an enabled site or tests nodes."
+         data: "A fixed HTTPS connectivity request and process-local proxy authentication. No browsing URL or cookies."
+         destination: OTHER
+         destination_other: "Huawei connectivity check for subscription nodes, Google for test nodes"
+@@ -266,6 +267,25 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+     StartProbe();
+   }
+ 
++  // 复用正式连接的校验与清理流程，拒绝在已经服务网页的核心上测速。
++  void Measure(base::OnceCallback<void(std::optional<int>)> done) {
++    if (subscription_.empty() || completion_ || Running()) {
++      std::move(done).Run(std::nullopt);
++      return;
++    }
++    Prepare(base::BindOnce(
++        [](Worker* worker, base::OnceCallback<void(std::optional<int>)> done,
++           AccessLocalCoreReady result) {
++          std::optional<int> delay;
++          if (result.ready) {
++            delay = worker->probe_delay_ms_;
++            worker->StopChild();
++          }
++          std::move(done).Run(delay);
++        },
++        base::Unretained(this), std::move(done)));
++  }
++
+   void Verify(base::OnceCallback<void(AccessLocalCoreReady)> completion) {
+     if (shutdown_->stop_requested()) {
+       std::move(completion).Run({.error = "The local proxy is shutting down."});
+@@ -572,6 +592,9 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+                    base::BindOnce(&Worker::StartProbe, base::Unretained(this)));
+       return;
+     }
++    // 每次重试都会新建请求，只计最终请求到响应头的时间，排除核心启动和等待。
++    probe_delay_ms_ = static_cast<int>(
++        (base::TimeTicks::Now() - request->creation_time()).InMilliseconds());
+     Complete(error == net::OK && request->GetResponseCode() == 204 && authenticated_,
+               "The authorized proxy could not complete the HTTPS check.");
+   }
+@@ -686,6 +709,7 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
+   std::string registration_;
+   std::optional<net::AuthCredentials> credentials_;
+   bool authenticated_ = false;
++  int probe_delay_ms_ = 0;
+   int auth_attempts_ = 0;
+   base::TimeTicks started_;
+   base::OneShotTimer timeout_;
+@@ -736,6 +760,11 @@ void AccessLocalCoreManager::Prepare(
+   worker_.AsyncCall(&Worker::Prepare).WithArgs(
+       base::BindPostTaskToCurrentDefault(std::move(completion)));
+ }
++void AccessLocalCoreManager::Measure(
++    base::OnceCallback<void(std::optional<int>)> completion) {
++  worker_.AsyncCall(&Worker::Measure)
++      .WithArgs(base::BindPostTaskToCurrentDefault(std::move(completion)));
++}
+ void AccessLocalCoreManager::Verify(
+     base::OnceCallback<void(AccessLocalCoreReady)> completion) {
+   worker_.AsyncCall(&Worker::Verify).WithArgs(
+diff --git a/chrome/browser/aegis/access/access_local_core_manager.h b/chrome/browser/aegis/access/access_local_core_manager.h
+index 944178b..1298bdd 100644
+--- a/chrome/browser/aegis/access/access_local_core_manager.h
++++ b/chrome/browser/aegis/access/access_local_core_manager.h
+@@ -60,6 +60,9 @@ class AccessLocalCoreManager {
+   AccessLocalCoreManager& operator=(const AccessLocalCoreManager&) = delete;
+ 
+   void Prepare(base::OnceCallback<void(AccessLocalCoreReady)> completion);
++  // 仅供独立订阅测速实例使用。返回 HTTPS 204 耗时（毫秒），失败为空；
++  // 核心和临时配置在回调前释放，不向调用方发布本地端口或认证信息。
++  void Measure(base::OnceCallback<void(std::optional<int>)> completion);
+   void Verify(base::OnceCallback<void(AccessLocalCoreReady)> completion);
+   void Stop(base::OnceClosure completion);
+   // Called on the owning Browser sequence before the session-ending rundown
+diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+index fe011b2..518d76c 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+@@ -5899,6 +5899,11 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+       helper->GetBlockingPageForCurrentlyCommittedNavigationForTesting();
+   ASSERT_TRUE(page);
+   EXPECT_EQ(page->GetTypeForTesting(), AegisPhishBlockingPage::kTypeForTesting);
++  // 拦截发生在提交之前，当前安全警告页即使没有文档事件也应显示红色盾牌。
++  EXPECT_EQ(ShieldStatus::kWarning,
++            GetShieldStatus(
++                AegisServiceFactory::GetForProfile(browser()->GetProfile()),
++                contents, PagePrivacySummary{}));
+   const bool chinese_locale =
+       base::StartsWith(g_browser_process->GetApplicationLocale(), "zh",
+                        base::CompareCase::INSENSITIVE_ASCII);
+@@ -5920,6 +5925,29 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+   EXPECT_TRUE(found_event);
+ }
+ 
++// 计数和站点历史不决定告警级别，当前文档的明确风险优先于暂停状态。
++IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
++                       ShieldSeparatesActivityFromCurrentRisk) {
++  ASSERT_TRUE(embedded_test_server()->Start());
++  ASSERT_TRUE(ui_test_utils::NavigateToURL(
++      browser(), embedded_test_server()->GetURL("/title1.html")));
++  auto* tab = browser()->GetTabStripModel()->GetActiveWebContents();
++  auto* service = AegisServiceFactory::GetForProfile(browser()->GetProfile());
++  ASSERT_TRUE(service);
++  PagePrivacySummary summary;
++  const auto normal = GetShieldStatus(service, tab, summary);
++  summary.total = summary.blocked = 101;
++  summary.site_history.emplace_back().kind = "phish";
++  EXPECT_EQ(normal, GetShieldStatus(service, tab, summary));
++  summary.paused = true;
++  EXPECT_EQ(ShieldStatus::kPaused, GetShieldStatus(service, tab, summary));
++  summary.miner_alerts = 1;
++  EXPECT_EQ(ShieldStatus::kMiner, GetShieldStatus(service, tab, summary));
++  summary.phishing = 1;
++  EXPECT_EQ(ShieldStatus::kWarning, GetShieldStatus(service, tab, summary));
++  EXPECT_EQ(ShieldStatus::kNeutral, GetShieldStatus(service, nullptr, summary));
++}
++
+ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+                        ToolbarSurvivesObservedPageDestroyedBeforeButton) {
+   BrowserWindowInterface* browser_window = browser();
+diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
+index eb536b1..d4c126d 100644
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -9,6 +9,7 @@ import("//ui/webui/webui_features.gni")
+ 
+ source_set("toolbar") {
+   public = [
++    "aegis_shield_icon.h",
+     "aegis_toolbar_button.h",
+     "ai_overlay_toolbar_button.h",
+     "app_menu.h",
+@@ -168,6 +169,7 @@ source_set("toolbar_button") {
+ 
+ source_set("impl") {
+   sources = [
++    "aegis_shield_icon.cc",
+     "aegis_toolbar_button.cc",
+     "ai_overlay_toolbar_button.cc",
+     "app_menu.cc",
+@@ -356,6 +358,7 @@ source_set("impl") {
+     "//components/performance_manager",
+     "//components/safe_browsing/core/common",
+     "//components/send_tab_to_self",
++    "//components/security_interstitials/content:security_interstitial_page",
+     "//components/sessions",
+     "//components/signin/public/base:signin_buildflags",
+     "//components/signin/public/base:signin_switches",
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 32f2ed7..5ae945d 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -9,15 +9,21 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "cc/paint/paint_flags.h"
+ #include "components/vector_icons/vector_icons.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/models/image_model.h"
+ #include "ui/color/color_id.h"
++#include "ui/gfx/canvas.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/background.h"
+ #include "ui/views/controls/button/md_text_button.h"
++#include "ui/views/controls/focus_ring.h"
+ #include "ui/views/controls/label.h"
++#include "ui/views/controls/scroll_view.h"
++#include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
++#include "ui/views/controls/throbber.h"
+ #include "ui/views/layout/box_layout.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/style/typography.h"
+@@ -30,6 +36,9 @@ std::string Read(const base::DictValue& state, std::string_view key) {
+ }
+ 
+ constexpr int kRowGap = 6;
++// 仅在代理子树内查找由本菜单创建的控件。
++constexpr int kTestButtonId = 1;
++constexpr int kNodeListId = 2;
+ 
+ views::View* Row(views::View* parent, bool segmented = false) {
+   auto* row = parent->AddChildView(std::make_unique<views::View>());
+@@ -85,6 +94,28 @@ using CopyText = std::u16string (*)(std::u16string,
+                                     std::u16string,
+                                     std::u16string);
+ 
++// 原生动画的圆弧会周期性收缩到一点。先画淡色轨道，短请求也能看清进度圈。
++class LatencySpinner : public views::Throbber {
++  METADATA_HEADER(LatencySpinner, views::Throbber)
++ public:
++  LatencySpinner() : views::Throbber(16) {
++    SetColorId(ui::kColorSysPrimary);
++    Start();
++  }
++  void OnPaint(gfx::Canvas* canvas) override {
++    cc::PaintFlags track;
++    track.setColor(GetColorProvider()->GetColor(ui::kColorSysPrimary));
++    track.setAlphaf(0.24f);
++    track.setAntiAlias(true);
++    track.setStyle(cc::PaintFlags::kStroke_Style);
++    track.setStrokeWidth(2);
++    canvas->DrawCircle(GetContentsBounds().CenterPoint(), 6, track);
++    views::Throbber::OnPaint(canvas);
++  }
++};
++BEGIN_METADATA(LatencySpinner)
++END_METADATA
++
+ // 延迟是行内只读状态。整行包括右侧数字都可选择，键盘和读屏只聚焦一次。
+ class NodeButton : public views::MdTextButton {
+   METADATA_HEADER(NodeButton, views::MdTextButton)
+@@ -95,16 +126,33 @@ class NodeButton : public views::MdTextButton {
+              const base::Value* value,
+              bool testing,
+              CopyText copy)
+-      : views::MdTextButton(std::move(select), name) {
++      : views::MdTextButton(std::move(select), name),
++        selected_(selected),
++        copy_(copy) {
+     SetStyle(selected ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kText);
+-    label()->SetTextStyle(views::style::STYLE_BODY_2_MEDIUM);
++    label()->SetTextStyle(views::style::STYLE_BODY_3_MEDIUM);
+     if (!selected)
+       SetEnabledTextColors(ui::kColorLabelForeground);
+     SetOption(this, selected);
+     SetCornerRadius(8);
++    // 列表边缘与滚动视口重合，键盘焦点圈内收以免被裁掉。
++    if (auto* ring = views::FocusRing::Get(this))
++      ring->SetHaloInset(2);
+     SetHorizontalAlignment(gfx::ALIGN_LEFT);
+     SetTooltipText(name);
+     SetElideBehavior(gfx::ELIDE_TAIL);
++    SetPreferredSize(gfx::Size(200, 32));
++    UpdateResult(value, testing);
++  }
++
++  // 只更新发生变化的行；等待中的其他节点保留动画和焦点。
++  void UpdateResult(const base::Value* value, bool testing) {
++    if (latency_) {
++      auto* old = latency_.get();
++      latency_ = nullptr;
++      RemoveChildViewT(old);
++      GetViewAccessibility().RemoveDescription();
++    }
+     std::u16string result;
+     if (value && value->is_int()) {
+       result = value->GetInt() == 0
+@@ -112,28 +160,36 @@ class NodeButton : public views::MdTextButton {
+                    : base::NumberToString16(value->GetInt()) + u" ms";
+     } else if (value && value->is_string()) {
+       if (value->GetString() == "timeout")
+-        result = copy(u"超时", u"Timed out", u"逾時");
++        result = copy_(u"超时", u"Timed out", u"逾時");
+       else if (value->GetString() == "blocked")
+-        result = copy(u"不可测", u"Blocked", u"無法測試");
++        result = copy_(u"地址受限", u"Restricted", u"位址受限");
++      else if (value->GetString() == "dns")
++        result = copy_(u"解析失败", u"DNS error", u"解析失敗");
+       else
+-        result = copy(u"连接失败", u"Failed", u"連線失敗");
+-    } else if (testing)
+-      result = copy(u"测速中…", u"Testing…", u"測速中…");
+-
+-    // 勾选与未勾选行使用相同的文字起点，右侧优先保证测试结果可见。
++        result = copy_(u"连接失败", u"Failed", u"連線失敗");
++    } else if (testing) {
++      // 进度只画在结果列，读屏仍可获知状态，节点在测速期间仍然可选。
++      latency_ = AddChildView(std::make_unique<LatencySpinner>());
++      GetViewAccessibility().SetDescription(
++          copy_(u"正在测速", u"Testing latency", u"正在測速"));
++    }
+     if (!result.empty()) {
+-      latency_ = AddChildView(std::make_unique<views::Label>(result));
+-      latency_->SetHorizontalAlignment(gfx::ALIGN_RIGHT);
+-      latency_->SetEnabledColor(value && value->is_string() ? ui::kColorSysError
+-                                : selected
+-                                    ? ui::kColorSysOnPrimaryContainer
+-                                    : ui::kColorLabelForegroundSecondary);
+-      latency_->SetCanProcessEventsWithinSubtree(false);
++      auto* label = AddChildView(std::make_unique<views::Label>(result));
++      label->SetHorizontalAlignment(gfx::ALIGN_RIGHT);
++      label->SetTextStyle(views::style::STYLE_BODY_4_MEDIUM);
++      label->SetEnabledColor(value->is_string() ? ui::kColorSysError
++                             : selected_ ? ui::kColorSysOnPrimaryContainer
++                                         : ui::kColorLabelForegroundSecondary);
++      latency_ = label;
+       GetViewAccessibility().SetDescription(result);
+     }
+-    SetCustomPadding(gfx::Insets::TLBR(6, selected ? 12 : 30, 6,
++    if (latency_) {
++      latency_->SetCanProcessEventsWithinSubtree(false);
++      latency_->GetViewAccessibility().SetIsIgnored(true);
++    }
++    SetCustomPadding(gfx::Insets::TLBR(6, selected_ ? 12 : 30, 6,
+                                        latency_ ? kResultWidth + 20 : 12));
+-    SetPreferredSize(gfx::Size(200, 32));
++    InvalidateLayout();
+   }
+ 
+  private:
+@@ -142,16 +198,22 @@ class NodeButton : public views::MdTextButton {
+     auto layout = views::MdTextButton::CalculateProposedLayout(bounds);
+     if (latency_ && bounds.is_fully_bounded()) {
+       int right = std::max(0, layout.host_size.width() - 12);
+-      int width = std::min(kResultWidth, right);
++      // Throbber 按内容矩形绘制；保持原生直径与行高中线，避免圆弧被拉伸。
++      const auto size = latency_->GetPreferredSize();
++      int width = std::min({kResultWidth, right, size.width()});
++      int height = std::min(layout.host_size.height(), size.height());
+       layout.child_layouts.emplace_back(
+           latency_.get(), true,
+-          gfx::Rect(right - width, 0, width, layout.host_size.height()),
++          gfx::Rect(right - width, (layout.host_size.height() - height) / 2,
++                    width, height),
+           views::SizeBounds());
+     }
+     return layout;
+   }
++  const bool selected_;
++  const CopyText copy_;
+   static constexpr int kResultWidth = 74;
+-  raw_ptr<views::Label> latency_ = nullptr;
++  raw_ptr<views::View> latency_ = nullptr;
+ };
+ BEGIN_METADATA(NodeButton)
+ END_METADATA
+@@ -167,6 +229,46 @@ views::Label* Heading(views::View* row, std::u16string text) {
+ 
+ }  // namespace
+ 
++bool UpdateLatencyOnly(views::View* panel,
++                       const base::DictValue& previous,
++                       const base::DictValue& current) {
++  auto structure = [](const base::DictValue& state) {
++    auto copy = state.Clone();
++    copy.Remove("latencies");
++    copy.Remove("testing");
++    return copy;
++  };
++  if (!panel || structure(previous) != structure(current))
++    return false;
++  auto* list = panel->GetViewByID(kNodeListId);
++  auto* test =
++      static_cast<views::MdTextButton*>(panel->GetViewByID(kTestButtonId));
++  const auto* nodes = current.FindList("nodes");
++  if (!test || !list || !nodes || nodes->size() != list->children().size())
++    return false;
++  const bool testing = current.FindBool("testing").value_or(false);
++  const bool was_testing = previous.FindBool("testing").value_or(false);
++  if (testing != was_testing) {
++    const auto name = test->GetViewAccessibility().GetCachedName();
++    test->SetText(testing ? std::u16string() : name);
++    test->GetViewAccessibility().SetName(name);
++    test->SetEnabled(!testing);
++  }
++  const auto* before = previous.FindDict("latencies");
++  const auto* after = current.FindDict("latencies");
++  // 结构相同保证顺序、账号与节点 ID 一致，list 的直接子项全部为 NodeButton。
++  for (size_t i = 0; i < nodes->size(); ++i) {
++    auto id = Read((*nodes)[i].GetDict(), "id");
++    const auto* old = before ? before->Find(id) : nullptr;
++    const auto* value = after ? after->Find(id) : nullptr;
++    if ((old && value && *old == *value) ||
++        (!old && !value && testing == was_testing))
++      continue;
++    static_cast<NodeButton*>(list->children()[i])->UpdateResult(value, testing);
++  }
++  return true;
++}
++
+ std::u16string AppendProxyMenu(
+     views::View* panel,
+     const base::DictValue& state,
+@@ -199,7 +301,10 @@ std::u16string AppendProxyMenu(
+         button->SetEnabledTextColors(ui::kColorLabelForeground);
+         button->SetBgColorIdOverride(ui::kColorSysSurface2);
+       }
+-      SetOption(button, id == mode);
++      // 分段底色已标出当前模式，避免勾号挤动文字，保留读屏选中态。
++      button->GetViewAccessibility().SetCheckedState(
++          id == mode ? ax::mojom::CheckedState::kTrue
++                     : ax::mojom::CheckedState::kFalse);
+       button->SetCustomPadding(gfx::Insets::VH(5, 4));
+       button->SetTooltipText(scope);
+       button->GetViewAccessibility().SetName(name);
+@@ -245,18 +350,38 @@ std::u16string AppendProxyMenu(
+     const auto* results = state.FindDict("latencies");
+     const bool testing = state.FindBool("testing").value_or(false);
+     const auto test_name = copy(u"测速", u"Test", u"測速");
+-    auto* test = Action(bar, test_name, base::BindRepeating(measure, owner));
++    auto* test = Action(bar, testing ? std::u16string() : test_name,
++                        base::BindRepeating(measure, owner));
++    test->SetID(kTestButtonId);
++    test->SetImageLabelSpacing(4);
++    test->SetImageModel(
++        views::Button::STATE_NORMAL,
++        ui::ImageModel::FromVectorIcon(vector_icons::kRefreshIcon,
++                                       ui::kColorSysPrimary, 14));
+     test->SetMinSize(gfx::Size());
+-    test->SetPreferredSize(gfx::Size(52, 28));
++    test->SetPreferredSize(gfx::Size(64, 28));
+     test->SetCustomPadding(gfx::Insets::VH(4, 6));
+-    const auto tip =
+-        copy(u"测试所有节点的 TCP 连接延迟", u"Test TCP latency to all nodes",
+-             u"測試所有節點的 TCP 連線延遲");
++    const auto tip = copy(u"通过各节点测量 HTTPS 响应延迟",
++                          u"Test HTTPS latency through each node",
++                          u"透過各節點測量 HTTPS 回應延遲");
+     test->SetTooltipText(tip);
+     test->GetViewAccessibility().SetName(test_name);
+     test->GetViewAccessibility().SetDescription(tip);
+     test->SetEnabled(!testing);
+-    auto* list = panel->AddChildView(std::make_unique<views::View>());
++    // 长订阅单独滚动，本站功能不会被几十个节点挤到弹窗底部。
++    views::View* list;
++    if (nodes->size() > 5) {
++      auto* scroll = panel->AddChildView(std::make_unique<views::ScrollView>());
++      scroll->SetHorizontalScrollBarMode(
++          views::ScrollView::ScrollBarMode::kDisabled);
++      scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
++          views::ScrollBar::Orientation::kVertical));
++      scroll->ClipHeightTo(0, 5 * 32 + 4 * 2);
++      list = scroll->SetContents(std::make_unique<views::View>());
++    } else {
++      list = panel->AddChildView(std::make_unique<views::View>());
++    }
++    list->SetID(kNodeListId);
+     list->SetLayoutManager(std::make_unique<views::BoxLayout>(
+         views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
+     for (const auto& item : *nodes) {
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+index 0869f74..cc58ad7 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+@@ -12,6 +12,10 @@ class View;
+ }
+ 
+ namespace aegis::link {
++// 仅当两份快照的差异限于测速时更新原控件；其余变化由调用者重建菜单。
++bool UpdateLatencyOnly(views::View* panel,
++                       const base::DictValue& previous,
++                       const base::DictValue& current);
+ // 选择和测速回调均携带生成菜单时的账号，实际授权由订阅服务重新检查。
+ // 仅用于普通窗口。返回当前域名的本地分流结果，未就绪时不推断出口。
+ std::u16string AppendProxyMenu(
+diff --git a/chrome/browser/ui/views/toolbar/aegis_shield_icon.cc b/chrome/browser/ui/views/toolbar/aegis_shield_icon.cc
+new file mode 100644
+index 0000000..310d48f
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/aegis_shield_icon.cc
+@@ -0,0 +1,150 @@
++// 原生盾牌只显示当前文档的风险和汇总，不读取域名历史或网络代理状态。
++#include "chrome/browser/ui/views/toolbar/aegis_shield_icon.h"
++
++#include <algorithm>
++#include <string>
++
++#include "base/strings/string_number_conversions.h"
++#include "cc/paint/paint_flags.h"
++#include "chrome/browser/aegis/aegis_service.h"
++#include "components/security_interstitials/content/security_interstitial_tab_helper.h"
++#include "components/vector_icons/vector_icons.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
++#include "content/public/browser/web_contents.h"
++#include "third_party/skia/include/core/SkPathBuilder.h"
++#include "ui/base/models/image_model.h"
++#include "ui/color/color_id.h"
++#include "ui/color/color_provider.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/color_palette.h"
++#include "ui/gfx/color_utils.h"
++#include "ui/gfx/font_list.h"
++#include "ui/gfx/image/canvas_image_source.h"
++#include "ui/gfx/text_utils.h"
++#include "ui/native_theme/native_theme.h"
++
++namespace aegis {
++namespace {
++// 用与普通图标同大的画布，实心盾牌为数字提供稳定的对比度。
++// CanvasImageSource 按屏幕缩放比例栅格化，不缓存低分辨率截图。
++class MarkedShield : public gfx::CanvasImageSource {
++ public:
++  MarkedShield(int size, SkColor color, const std::u16string& mark)
++      : CanvasImageSource(gfx::Size(size, size)), color_(color), mark_(mark) {}
++
++  void Draw(gfx::Canvas* canvas) override {
++    // 以 20 DIP 为基准，文字中心上移一像素，避开下方收窄的盾尖。
++    canvas->Scale(size().width() / 20.f, size().height() / 20.f);
++    cc::PaintFlags fill;
++    fill.setColor(color_);
++    fill.setAntiAlias(true);
++    auto shield = SkPathBuilder()
++                      .moveTo(10, 1)
++                      .lineTo(18.5f, 4)
++                      .lineTo(18.5f, 9.5f)
++                      .cubicTo(18.5f, 14, 15, 17.5f, 10, 19)
++                      .cubicTo(5, 17.5f, 1.5f, 14, 1.5f, 9.5f)
++                      .lineTo(1.5f, 4)
++                      .close()
++                      .detach();
++    canvas->DrawPath(shield, fill);
++    const SkColor foreground = color_utils::GetColorWithMaxContrast(color_);
++    // 暂停符号用两条等宽竖线，避免字体衬线在小尺寸下连成方框。
++    if (mark_ == u"Ⅱ") {
++      canvas->FillRect(gfx::Rect(7, 5, 2, 9), foreground);
++      canvas->FillRect(gfx::Rect(11, 5, 2, 9), foreground);
++      return;
++    }
++    gfx::FontList normal;
++    const int pixels = mark_.size() == 1 ? 12 : mark_.size() == 2 ? 10 : 9;
++    const auto font = normal.Derive(pixels - normal.GetFontSize(),
++                                    gfx::Font::NORMAL, gfx::Font::Weight::BOLD);
++    // “99+”和宽字体按实际字宽压入盾身，保留完整字符和两侧间距。
++    const int width = std::max(14, gfx::GetStringWidth(mark_, font));
++    canvas->Translate(gfx::Vector2d(3, 0));
++    canvas->Scale(14.f / width, 1.f);
++    canvas->DrawStringRectWithFlags(
++        mark_, font, foreground, gfx::Rect(0, 0, width, 18),
++        gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_SUBPIXEL_RENDERING);
++  }
++
++ private:
++  const SkColor color_;
++  const std::u16string mark_;
++};
++
++// 仅正常状态以蓝色区分“已处理”和绿色的“无记录”。不使用任意系统强调色，
++// 避免红色主题被误读为告警。系统强制配色时保留原生警示色与图形标记。
++SkColor ShieldColor(ShieldStatus state,
++                    int count,
++                    const ui::ColorProvider& colors) {
++  switch (state) {
++    case ShieldStatus::kNeutral:
++      return colors.GetColor(ui::kColorIcon);
++    case ShieldStatus::kActive:
++      if (count > 0 &&
++          ui::NativeTheme::GetInstanceForNativeUi()->forced_colors() ==
++              ui::ColorProviderKey::ForcedColors::kNone) {
++        return color_utils::IsDark(colors.GetColor(ui::kColorPrimaryBackground))
++                   ? gfx::kGoogleBlue300
++                   : gfx::kGoogleBlue700;
++      }
++      return colors.GetColor(ui::kColorAlertLowSeverity);
++    case ShieldStatus::kPaused:
++    case ShieldStatus::kLimited:
++    case ShieldStatus::kMiner:
++      return colors.GetColor(ui::kColorAlertMediumSeverityIcon);
++    case ShieldStatus::kWarning:
++      return colors.GetColor(ui::kColorAlertHighSeverity);
++  }
++}
++}  // namespace
++
++ShieldStatus GetShieldStatus(AegisService* service,
++                             content::WebContents* tab,
++                             const PagePrivacySummary& summary) {
++  if (!tab || !service)
++    return ShieldStatus::kNeutral;
++  // 钓鱼拦截发生在文档提交之前，记录可能只有站点身份。直接查询当前
++  // 安全警告页，避免把同域旧告警套到新的正常页面。
++  const auto* helper =
++      security_interstitials::SecurityInterstitialTabHelper::FromWebContents(
++          tab);
++  if ((helper && helper->IsDisplayingInterstitial()) || summary.phishing > 0)
++    return ShieldStatus::kWarning;
++  const auto* entry = tab->GetController().GetLastCommittedEntry();
++  if (!entry || entry->GetPageType() != content::PAGE_TYPE_NORMAL ||
++      !tab->GetLastCommittedURL().SchemeIsHTTPOrHTTPS())
++    return ShieldStatus::kNeutral;
++  if (summary.miner_alerts > 0)
++    return ShieldStatus::kMiner;
++  if (summary.paused)
++    return ShieldStatus::kPaused;
++  if (!service->IsTrackerBlockingEnabled() ||
++      !service->IsPhishInterstitialEnabled())
++    return ShieldStatus::kLimited;
++  return ShieldStatus::kActive;
++}
++
++ui::ImageModel ShieldImage(ShieldStatus status,
++                           int count,
++                           int size,
++                           const ui::ColorProvider& colors) {
++  const SkColor color = ShieldColor(status, count, colors);
++  std::u16string mark;
++  if (status == ShieldStatus::kPaused)
++    mark = u"Ⅱ";
++  else if (status == ShieldStatus::kWarning || status == ShieldStatus::kMiner)
++    mark = u"!";
++  else if (count > 0)
++    mark = count > 99 ? u"99+" : base::NumberToString16(count);
++  else if (status == ShieldStatus::kLimited)
++    mark = u"!";
++  if (mark.empty())
++    return ui::ImageModel::FromVectorIcon(vector_icons::kShieldIcon, color,
++                                          size);
++  return ui::ImageModel::FromImageSkia(
++      gfx::CanvasImageSource::MakeImageSkia<MarkedShield>(size, color, mark));
++}
++}  // namespace aegis
+diff --git a/chrome/browser/ui/views/toolbar/aegis_shield_icon.h b/chrome/browser/ui/views/toolbar/aegis_shield_icon.h
+new file mode 100644
+index 0000000..c712b81
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/aegis_shield_icon.h
+@@ -0,0 +1,37 @@
++// 工具栏防护状态与图像，不持有标签或历史记录。
++#ifndef CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_SHIELD_ICON_H_
++#define CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_SHIELD_ICON_H_
++
++namespace content {
++class WebContents;
++}
++namespace ui {
++class ColorProvider;
++class ImageModel;
++}  // namespace ui
++namespace aegis {
++class AegisService;
++struct PagePrivacySummary;
++
++// 只描述当前页的防护与告警，不是网站信誉评分。
++enum class ShieldStatus {
++  kNeutral,
++  kActive,
++  kLimited,
++  kPaused,
++  kMiner,
++  kWarning
++};
++
++// 仅在 UI 序列查询当前文档，安全拦截优先于暂停和普通防护。
++ShieldStatus GetShieldStatus(AegisService* service,
++                             content::WebContents* tab,
++                             const PagePrivacySummary& summary);
++
++// 按工具栏尺寸与当前主题生成盾牌，告警或暂停可使用符号辅助辨识。
++ui::ImageModel ShieldImage(ShieldStatus status,
++                           int count,
++                           int size,
++                           const ui::ColorProvider& colors);
++}  // namespace aegis
++#endif
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 6abd3f4..ce1591f 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -1,4 +1,5 @@
+ // Copyright 2026 GCSA
++// 原生盾牌按当前文档管理本站操作；Windows x64 普通资料另展示订阅代理。
+ 
+ #include "chrome/browser/ui/views/toolbar/aegis_toolbar_button.h"
+ 
+@@ -45,6 +46,8 @@
+ #include "chrome/browser/ui/views/location_bar/location_bar_bubble_delegate_view.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "components/vector_icons/vector_icons.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/page_navigator.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/referrer.h"
+@@ -59,6 +62,7 @@
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/bubble/bubble_dialog_delegate_view.h"
+ #include "ui/views/controls/button/md_text_button.h"
++#include "ui/views/controls/button/toggle_button.h"
+ #include "ui/views/controls/label.h"
+ #include "ui/views/controls/scroll_view.h"
+ #include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
+@@ -241,6 +245,41 @@ std::u16string PanelTitle(BrowserWindowInterface* browser) {
+              : Copy(u"当前网站", u"Current website", u"目前網站");
+ }
+ 
++// 图标、悬浮提示、读屏与弹窗共用同一风险解释，不把防护动作数当作风险分数。
++std::u16string ShieldMessage(aegis::ShieldStatus state, int total) {
++  using State = aegis::ShieldStatus;
++  std::u16string message;
++  switch (state) {
++    case State::kNeutral:
++      return Copy(u"无本站防护状态", u"No site protection status",
++                  u"無本站防護狀態");
++    case State::kActive:
++      message = Copy(u"保护已开启", u"Protection on", u"保護已開啟");
++      break;
++    case State::kLimited:
++      message = Copy(u"部分防护已关闭", u"Some protections are off",
++                     u"部分防護已關閉");
++      break;
++    case State::kPaused:
++      message =
++          Copy(u"本站保护已暂停", u"Protection paused", u"本站保護已暫停");
++      break;
++    case State::kMiner:
++      message = Copy(u"挖矿风险（仅观察）", u"Mining risk (observe-only)",
++                     u"挖礦風險（僅觀察）");
++      break;
++    case State::kWarning:
++      message = Copy(u"浏览器安全警告", u"Browser security warning",
++                     u"瀏覽器安全警告");
++      break;
++  }
++  if (total > 0)
++    message += Copy(u"  ·  已处理 ", u"  ·  ", u"  ·  已處理 ") +
++               base::NumberToString16(total) +
++               Copy(u" 项", u" actions", u" 項");
++  return message;
++}
++
+ // Windows x64 共享入口但隔离操作：代理回调绑定账号，网站操作绑定文档。
+ // 面板始终绑定打开时的文档；切换标签或导航后关闭，避免操作落到别的网页。
+ class AegisPageBubble : public LocationBarBubbleDelegateView {
+@@ -319,9 +358,16 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     const auto snapshot = Helper() ? Helper()->Snapshot() : base::DictValue();
+     const int revision = store->state().FindInt("revision").value_or(0);
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-    if (HasBrowserProxy(browser_) && proxy_state_ != ProxyState()) {
+-      Build();
+-      return;
++    if (HasBrowserProxy(browser_)) {
++      auto state = ProxyState();
++      if (proxy_state_ != state) {
++        if (!aegis::link::UpdateLatencyOnly(proxy_panel_, proxy_state_,
++                                            state)) {
++          Build();
++          return;
++        }
++        proxy_state_ = std::move(state);
++      }
+     }
+     if (auto* service = ServiceForWebContents(browser_, source_.get())) {
+       auto current = service->GetPageSummary(source_.get());
+@@ -373,11 +419,31 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   }
+   void Toggle(views::View* parent, std::u16string title, bool value,
+               base::RepeatingClosure action) {
++    if (kUnifiedShield) {
++      // 说明与开关共用一行。读屏只聚焦具名开关，长标题保留悬浮全文。
++      auto* row = parent->AddChildView(std::make_unique<views::View>());
++      auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
++          views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(0, 12),
++          8));
++      auto* label = row->AddChildView(std::make_unique<views::Label>(title));
++      label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
++      label->SetTooltipText(title);
++      label->GetViewAccessibility().SetIsIgnored(true);
++      layout->SetFlexForView(label, 1);
++      auto* toggle = row->AddChildView(
++          std::make_unique<views::ToggleButton>(std::move(action)));
++      toggle->SetIsOn(value);
++      toggle->GetViewAccessibility().SetName(title);
++      return;
++    }
+     auto checkbox = std::make_unique<views::Checkbox>(std::move(title), std::move(action));
+     checkbox->SetChecked(value);
+     parent->AddChildView(std::move(checkbox));
+   }
+   void Expand(const std::string& key) {
++    // 盾牌的本站明细互斥展开，避免常用操作落到滚动区域外。
++    if (kUnifiedShield && (key == "privacy" || key == "tools"))
++      expanded_.erase(key == "privacy" ? "tools" : "privacy");
+     if (!expanded_.erase(key)) expanded_.insert(key);
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     if (key == "core-logs")
+@@ -390,6 +456,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     aegis::EnhancementStore::Get(browser_->GetProfile())->Mutate(
+         request, base::BindOnce([](base::WeakPtr<AegisPageBubble> self, std::string error) {
+           if (!self || !self->Valid()) return;
++          if (kUnifiedShield && error.empty()) {
++            self->ApplySiteChange();
++            return;
++          }
+           self->notice_ = error.empty()
+               ? Copy(u"已保存，重新加载后生效。", u"Saved. Reload to apply.", u"已儲存，重新載入後生效。")
+               : base::UTF8ToUTF16(error);
+@@ -459,10 +529,27 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (GetWidget()) GetWidget()->Close();
+     chrome::Reload(browser_, WindowOpenDisposition::kCurrentTab);
+   }
++  // 保存回执只能重载发起修改的当前文档，不打断新导航或自动重发 POST。
++  // 使用单个标签的控制器，避免浏览器的多选标签刷新命令波及其他页面。
++  void ApplySiteChange() {
++    if (!Valid())
++      return;
++    auto& controller = source_->GetController();
++    auto* entry = controller.GetLastCommittedEntry();
++    if (entry && !entry->GetHasPostData() && !controller.GetPendingEntry() &&
++        !source_->HasUncommittedNavigationInPrimaryMainFrame())
++      controller.Reload(content::ReloadType::NORMAL, true);
++    if (GetWidget())
++      GetWidget()->Close();
++  }
+   void Pause() {
+     if (!Valid()) return;
+     if (auto* service = ServiceForWebContents(browser_, source_.get())) {
+       service->SetSitePaused(summary_.site_key, !summary_.paused, base::Minutes(10));
++      if (kUnifiedShield) {
++        ApplySiteChange();
++        return;
++      }
+       summary_ = service->GetPageSummary(source_.get());
+       notice_ = Copy(u"保护设置已保存，重新加载后应用。", u"Protection saved. Reload to apply.", u"保護設定已儲存，重新載入後套用。");
+       RefreshSoon();
+@@ -926,7 +1013,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (!Valid() || !HasBrowserProxy(browser_))
+       return;
+     aegis::link::TestProxyLatency(browser_->GetProfile(), owner);
+-    RefreshSoon();
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&AegisPageBubble::Poll, weak_.GetWeakPtr()));
+   }
+   void OpenProxySettings() {
+     if (!Valid() || !HasBrowserProxy(browser_))
+@@ -972,9 +1060,11 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   void SiteCard(const std::u16string& route) {
+     if (!panel_)
+       panel_ = body_->AddChildView(CreatePanel());
+-    panel_->SetBackground(
+-        views::CreateRoundedRectBackground(ui::kColorSysSurface2, 14));
+-    panel_->SetBorder(views::CreateEmptyBorder(gfx::Insets(10)));
++    if (HasBrowserProxy(browser_))
++      panel_->SetBorder(views::CreatePaddedBorder(
++          views::CreateSolidSidedBorder(gfx::Insets::TLBR(1, 0, 0, 0),
++                                        ui::kColorSeparator),
++          gfx::Insets::TLBR(10, 0, 0, 0)));
+     auto* row = panel_->AddChildView(std::make_unique<views::View>());
+     auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+         views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 12));
+@@ -988,9 +1078,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (!route.empty()) {
+       auto* badge = row->AddChildView(std::make_unique<views::Label>(route));
+       badge->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(4, 10)));
+-      badge->SetBackground(views::CreateRoundedRectBackground(
+-          ui::kColorSysPrimaryContainer, 10));
+-      badge->SetEnabledColor(ui::kColorSysOnPrimaryContainer);
++      badge->SetTextStyle(views::style::STYLE_BODY_4_MEDIUM);
++      badge->SetBackground(
++          views::CreateRoundedRectBackground(ui::kColorSysSurface2, 12));
++      badge->SetEnabledColor(ui::kColorLabelForegroundSecondary);
+       badge->SetTooltipText(route);
+     }
+   }
+@@ -1002,9 +1093,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         label));
+     button->SetCornerRadius(9);
+     button->SetStyle(ui::ButtonStyle::kText);
+-    button->SetEnabledTextColors(open ? ui::kColorSysPrimary
+-                                      : ui::kColorLabelForeground);
+-    button->SetBgColorIdOverride(ui::kColorSysSurface);
++    button->SetEnabledTextColors(ui::kColorLabelForeground);
++    button->SetBgColorIdOverride(ui::kColorSysSurface2);
+     button->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+     button->SetCustomPadding(gfx::Insets::VH(8, 10));
+     button->SetImageLabelSpacing(8);
+@@ -1101,50 +1191,82 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   }
+ 
+   void AppendProtection() {
++    if (kUnifiedShield) {
++      auto* service = ServiceForWebContents(browser_, source_.get());
++      auto state = aegis::GetShieldStatus(service, source_.get(), summary_);
++      if (Disclosure("privacy", ShieldMessage(state, summary_.total)))
++        AppendProtectionSummary();
++      return;
++    }
+     auto status =
+         (summary_.paused
+              ? Copy(u"本站保护已暂停", u"Protection paused", u"本站保護已暫停")
+              : Copy(u"保护已开启", u"Protection on", u"保護已開啟"));
+-    if (!kUnifiedShield || summary_.total > 0)
+-      status += Copy(u"  ·  已处理 ", u"  ·  ", u"  ·  已處理 ") +
+-                base::NumberToString16(summary_.total) +
+-                Copy(u" 项", u" actions", u" 項");
++    status += Copy(u"  ·  已处理 ", u"  ·  ", u"  ·  已處理 ") +
++              base::NumberToString16(summary_.total) +
++              Copy(u" 项", u" actions", u" 項");
+     if (summary_.miner_alerts > 0)
+-      AddLabel(panel_, Copy(u"发现挖矿风险（仅观察）", u"Mining risk detected (observe-only)", u"發現挖礦風險（僅觀察）"));
+-    if (kUnifiedShield) {
+-      Disclosure("privacy", status);
+-    } else {
+-      AddLabel(panel_, Copy(u"隐私保护", u"Privacy protection", u"隱私保護"),
+-               views::style::CONTEXT_DIALOG_TITLE);
+-      AddLabel(panel_, status);
+-      Button(panel_, Copy(u"保护明细", u"Protection details", u"保護明細"),
+-             base::BindRepeating(&AegisPageBubble::Expand,
+-                                 base::Unretained(this), "privacy"));
+-    }
++      AddLabel(panel_, Copy(u"发现挖矿风险（仅观察）",
++                            u"Mining risk detected (observe-only)",
++                            u"發現挖礦風險（僅觀察）"));
++    AddLabel(panel_, Copy(u"隐私保护", u"Privacy protection", u"隱私保護"),
++             views::style::CONTEXT_DIALOG_TITLE);
++    AddLabel(panel_, status);
++    Button(panel_, Copy(u"保护明细", u"Protection details", u"保護明細"),
++           base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this),
++                               "privacy"));
+     if (expanded_.contains("privacy")) {
+-      if (kUnifiedShield)
+-        AppendCounters();
+-      else
+-        AddLabel(panel_, Copy(u"拦截请求 / 参数清理 / Cookie：",
+-                              u"Blocked / parameters / cookies: ",
+-                              u"攔截請求 / 參數清理 / Cookie：") +
+-                             base::NumberToString16(summary_.blocked) + u" / " +
+-                             base::NumberToString16(summary_.params) + u" / " +
+-                             base::NumberToString16(summary_.cookies));
++      AddLabel(panel_, Copy(u"拦截请求 / 参数清理 / Cookie：",
++                            u"Blocked / parameters / cookies: ",
++                            u"攔截請求 / 參數清理 / Cookie：") +
++                           base::NumberToString16(summary_.blocked) + u" / " +
++                           base::NumberToString16(summary_.params) + u" / " +
++                           base::NumberToString16(summary_.cookies));
+       for (size_t i = 0; i < std::min<size_t>(3, summary_.events.size()); ++i)
+-        AddLabel(panel_, EventKind(summary_.events[i].kind) + u" · " + base::UTF8ToUTF16(summary_.events[i].display_domain));
+-      Button(panel_, summary_.paused ? Copy(u"恢复本站保护", u"Resume protection", u"恢復本站保護")
+-                                     : Copy(u"暂停本站保护 10 分钟", u"Pause protection for 10 minutes", u"暫停本站保護 10 分鐘"),
+-             base::BindRepeating(&AegisPageBubble::Pause, base::Unretained(this)));
+-      AddLabel(panel_, Copy(u"临时暂停不关闭钓鱼保护。", u"Temporary pause keeps phishing protection on.", u"臨時暫停不關閉釣魚保護。"));
++        AddLabel(panel_,
++                 EventKind(summary_.events[i].kind) + u" · " +
++                     base::UTF8ToUTF16(summary_.events[i].display_domain));
++      Button(
++          panel_,
++          summary_.paused
++              ? Copy(u"恢复本站保护", u"Resume protection", u"恢復本站保護")
++              : Copy(u"暂停本站保护 10 分钟",
++                     u"Pause protection for 10 minutes",
++                     u"暫停本站保護 10 分鐘"),
++          base::BindRepeating(&AegisPageBubble::Pause, base::Unretained(this)));
++      AddLabel(panel_, Copy(u"临时暂停不关闭钓鱼保护。",
++                            u"Temporary pause keeps phishing protection on.",
++                            u"臨時暫停不關閉釣魚保護。"));
+     }
+-    if (!kUnifiedShield || expanded_.contains("privacy"))
+-      Button(panel_,
+-             Copy(u"防护详情与本次浏览记录",
+-                  u"Protection details and browsing events",
+-                  u"防護詳情與本次瀏覽記錄"),
+-             base::BindRepeating(&AegisPageBubble::OpenDetails,
+-                                 base::Unretained(this)));
++    Button(panel_,
++           Copy(u"防护详情与本次浏览记录",
++                u"Protection details and browsing events",
++                u"防護詳情與本次瀏覽記錄"),
++           base::BindRepeating(&AegisPageBubble::OpenDetails,
++                               base::Unretained(this)));
++  }
++
++  // 盾牌只显示本站汇总与操作，单条事件及其域名留在防护详情页。
++  void AppendProtectionSummary() {
++    AppendCounters();
++    auto* row = ActionRow();
++    const auto tip =
++        Copy(u"暂停期间仍保留钓鱼保护", u"Phishing protection stays on",
++             u"暫停期間仍保留釣魚保護");
++    auto* pause = RowAction(
++        row,
++        summary_.paused
++            ? Copy(u"恢复本站保护", u"Resume protection", u"恢復本站保護")
++            : Copy(u"暂停 10 分钟", u"Pause for 10 min", u"暫停 10 分鐘"),
++        base::BindRepeating(&AegisPageBubble::Pause, weak_.GetWeakPtr()));
++    if (!summary_.paused) {
++      pause->SetTooltipText(tip);
++      pause->GetViewAccessibility().SetName(std::u16string(pause->GetText()));
++      pause->GetViewAccessibility().SetDescription(tip);
++    }
++    RowAction(
++        row, Copy(u"防护详情", u"View details", u"防護詳情"),
++        base::BindRepeating(&AegisPageBubble::OpenDetails, weak_.GetWeakPtr()));
+   }
+ 
+   // 三个常用分类只统计当前文档；总数还可能包含跳转清理等其他事件。
+@@ -1160,6 +1282,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+           std::make_unique<views::Label>(base::NumberToString16(count)));
+       number->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+       auto* caption = cell->AddChildView(std::make_unique<views::Label>(name));
++      caption->SetTextStyle(views::style::STYLE_BODY_4);
+       caption->SetEnabledColor(ui::kColorLabelForegroundSecondary);
+       caption->SetTooltipText(name);
+       cell->SetPreferredSize(gfx::Size(90, cell->GetPreferredSize().height()));
+@@ -1173,6 +1296,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   void AppendNotice() {
+     if (!notice_.empty()) {
+       AddLabel(panel_, notice_);
++      if (kUnifiedShield)
++        return;
+       Button(panel_, Copy(u"重新加载", u"Reload", u"重新載入"),
+              base::BindRepeating(&AegisPageBubble::Reload,
+                                  base::Unretained(this)));
+@@ -1183,29 +1308,40 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+   }
+ 
+-  // 低频操作合并为同一行，各自仍打开原有页面。
+-  void AppendToolActions() {
++  // 同组次要操作等宽并列，不再堆叠整行描边按钮。
++  views::View* ActionRow() {
+     auto* row = panel_->AddChildView(std::make_unique<views::View>());
+-    auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
++    row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+         views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 4));
+-    auto action = [&](std::u16string text, base::RepeatingClosure callback) {
+-      auto* button = row->AddChildView(
+-          std::make_unique<views::MdTextButton>(callback, text));
+-      button->SetStyle(ui::ButtonStyle::kText);
+-      button->SetCornerRadius(8);
+-      button->SetCustomPadding(gfx::Insets::VH(6, 4));
+-      button->SetTooltipText(text);
+-      button->SetPreferredSize(gfx::Size(90, 32));
+-      layout->SetFlexForView(button, 1);
+-    };
+-    action(Copy(u"新建脚本", u"New script", u"新增腳本"),
+-           base::BindRepeating(&AegisPageBubble::OpenManager,
+-                               weak_.GetWeakPtr(), std::string("new")));
+-    action(u"Markdown", base::BindRepeating(&AegisPageBubble::OpenReading,
+-                                            weak_.GetWeakPtr()));
+-    action(Copy(u"本站设置", u"Site settings", u"本站設定"),
+-           base::BindRepeating(&AegisPageBubble::OpenManager,
+-                               weak_.GetWeakPtr(), std::string()));
++    return row;
++  }
++
++  views::MdTextButton* RowAction(views::View* row,
++                                 std::u16string text,
++                                 base::RepeatingClosure callback) {
++    auto* button = row->AddChildView(
++        std::make_unique<views::MdTextButton>(std::move(callback), text));
++    button->SetStyle(ui::ButtonStyle::kText);
++    button->SetCornerRadius(8);
++    button->SetCustomPadding(gfx::Insets::VH(6, 4));
++    button->SetTooltipText(text);
++    button->SetPreferredSize(gfx::Size(90, 32));
++    static_cast<views::BoxLayout*>(row->GetLayoutManager())
++        ->SetFlexForView(button, 1);
++    return button;
++  }
++
++  void AppendToolActions() {
++    auto* row = ActionRow();
++    RowAction(row, Copy(u"新建脚本", u"New script", u"新增腳本"),
++              base::BindRepeating(&AegisPageBubble::OpenManager,
++                                  weak_.GetWeakPtr(), std::string("new")));
++    RowAction(
++        row, u"Markdown",
++        base::BindRepeating(&AegisPageBubble::OpenReading, weak_.GetWeakPtr()));
++    RowAction(row, Copy(u"本站设置", u"Site settings", u"本站設定"),
++              base::BindRepeating(&AegisPageBubble::OpenManager,
++                                  weak_.GetWeakPtr(), std::string()));
+   }
+ 
+   void AppendTools(aegis::EnhancementStore* store) {
+@@ -1223,13 +1359,14 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     Toggle(panel_, Copy(u"允许选取和复制", u"Allow selection and copy", u"允許選取與複製"), flag("copy"),
+            base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "copy"));
+     if (flag("disabled")) AddLabel(panel_, Copy(u"本站增强已暂停", u"Enhancements paused for this site", u"本站增強已暫停"));
+-    Button(panel_,
+-           kUnifiedShield
+-               ? Copy(u"更多选项", u"More options", u"更多選項")
+-               : Copy(u"更多选项与适用范围", u"More options and scope",
+-                      u"更多選項與適用範圍"),
+-           base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this),
+-                               "scope"));
++    if (kUnifiedShield)
++      Disclosure("scope", Copy(u"更多选项", u"More options", u"更多選項"));
++    else
++      Button(panel_,
++             Copy(u"更多选项与适用范围", u"More options and scope",
++                  u"更多選項與適用範圍"),
++             base::BindRepeating(&AegisPageBubble::Expand,
++                                 base::Unretained(this), "scope"));
+     if (expanded_.contains("scope")) {
+       Toggle(panel_, Copy(u"网页调试兼容", u"Web debugging compatibility", u"網頁偵錯相容"), flag("debug"),
+              base::BindRepeating(&AegisPageBubble::ChangeRule, base::Unretained(this), "debug"));
+@@ -1408,6 +1545,29 @@ void AegisToolbarButton::OnPressed() {
+   bubble_view->ShowForReason(LocationBarBubbleDelegateView::USER_GESTURE);
+ }
+ 
++void AegisToolbarButton::SetShield(aegis::ShieldStatus status, int count) {
++  // 达到 99+ 后图形不再变化，完整数值仍随提示和读屏说明更新。
++  count = std::clamp(count, 0, 100);
++  if (status_ == status && icon_count_ == count)
++    return;
++  status_ = status;
++  icon_count_ = count;
++  if (GetColorProvider())
++    UpdateIcon();
++}
++
++void AegisToolbarButton::UpdateIcon() {
++  if (status_ == aegis::ShieldStatus::kNeutral) {
++    ToolbarButton::UpdateIcon();
++    return;
++  }
++  // 悬停和按下仍由原生按钮绘制背景，风险颜色与标记保持一致。
++  const auto image = aegis::ShieldImage(status_, icon_count_, GetIconSize(),
++                                        *GetColorProvider());
++  for (auto state : {STATE_NORMAL, STATE_HOVERED, STATE_PRESSED})
++    SetImageModel(state, image);
++}
++
+ void AegisToolbarButton::Refresh() {
+   const bool profile_supported =
+       aegis::IsAegisProfileSupported(browser_->GetProfile());
+@@ -1415,6 +1575,7 @@ void AegisToolbarButton::Refresh() {
+   SetEnabled(profile_supported);
+   if (!profile_supported) {
+     intro_timer_.Stop();
++    SetShield(aegis::ShieldStatus::kNeutral, 0);
+     SetHighlight(std::u16string(), std::nullopt);
+     SetText(std::u16string());
+     PreferredSizeChanged();
+@@ -1425,6 +1586,7 @@ void AegisToolbarButton::Refresh() {
+   aegis::AegisService* service = ServiceForWebContents(browser_, contents);
+   if (!service) {
+     intro_timer_.Stop();
++    SetShield(aegis::ShieldStatus::kNeutral, 0);
+     SetHighlight(std::u16string(), std::nullopt);
+     SetText(std::u16string());
+     const std::u16string status =
+@@ -1437,42 +1599,28 @@ void AegisToolbarButton::Refresh() {
+   }
+   const aegis::PagePrivacySummary summary = service->GetPageSummary(contents);
+ 
+-  std::u16string label;
+-  if (summary.paused) {
+-    label = Copy(u"暂停", u"Paused", u"暫停");
+-  } else if (summary.miner_alerts > 0) {
+-    label = u"!";
+-  } else if (summary.total > 0) {
+-    label = summary.total > 99 ? u"99+" : base::NumberToString16(summary.total);
+-  }
+-  SetText(label);
+-
+-  std::u16string status =
+-      summary.paused ? Copy(u"Aegis：此站保护已临时暂停",
+-                            u"Aegis: protection paused for this site",
+-                            u"Aegis：此站保護已臨時暫停")
+-      : summary.miner_alerts > 0
+-          ? Copy(u"Aegis：本页有挖矿风险历史提醒（仅观察，未阻断）",
+-                 u"Aegis: prior mining-risk alert (observe-only)",
+-                 u"Aegis：本頁有挖礦風險歷史提醒（僅觀察，未阻斷）")
+-      : summary.total > 0 ? Copy(u"Aegis：本页已处理 ", u"Aegis: handled ",
+-                                 u"Aegis：本頁已處理 ") +
+-                                base::NumberToString16(summary.total) +
+-                                Copy(u" 项", u" items on this page", u" 項")
+-      : !summary.site_history.empty()
+-          ? Copy(u"Aegis：本站有保护历史，未计入本页",
+-                 u"Aegis: site history is separate from this page",
+-                 u"Aegis：本站有防護歷史，未計入本頁")
+-          : Copy(u"Aegis：防护正常", u"Aegis: protection active",
+-                 u"Aegis：防護正常");
+-  const auto title = HasBrowserProxy(browser_) ? PanelTitle(browser_) : status;
+-  SetTooltipText(title);
+-  GetViewAccessibility().SetName(title);
++  const auto state = aegis::GetShieldStatus(service, contents, summary);
++  SetShield(state, summary.total);
++  auto status = ShieldMessage(state, summary.total);
++  if (state == aegis::ShieldStatus::kActive && !summary.total &&
++      !summary.site_history.empty())
++    status += Copy(u"（本站历史未计入）", u" (site history excluded)",
++                   u"（本站歷史未計入）");
++  const auto title = PanelTitle(browser_);
++  SetTooltipText(title + u" · " + status);
++  GetViewAccessibility().SetName(HasBrowserProxy(browser_) ? title : status);
+   if (HasBrowserProxy(browser_))
+     GetViewAccessibility().SetDescription(status);
+-  PreferredSizeChanged();
+ 
+-  if (summary.total > 0 && service->ShouldShowAwarenessIntro() && GetWidget()) {
++  // 风险提示优先，切到其他页面时也不能残留上页的首次防护介绍。
++  if (state != aegis::ShieldStatus::kActive || !summary.total) {
++    if (intro_timer_.IsRunning()) {
++      intro_timer_.Stop();
++      ClearIntroHighlight();
++    }
++    return;
++  }
++  if (service->ShouldShowAwarenessIntro() && GetWidget()) {
+     SetHighlight(Copy(u"Aegis 已保护本页", u"Aegis protected this page",
+                       u"Aegis 已保護本頁"),
+                  std::nullopt);
+@@ -1485,6 +1633,12 @@ void AegisToolbarButton::Refresh() {
+ 
+ void AegisToolbarButton::ClearIntroHighlight() {
+   SetHighlight(std::u16string(), std::nullopt);
++  // 默认收缩动画会在稍后清空按钮的读屏名称，让整段动态提示顶替入口名。
++  // 同步收起介绍并恢复固定名称，动态状态仍由读屏描述提供。
++  if (HasBrowserProxy(browser_)) {
++    SetText({});
++    GetViewAccessibility().SetName(PanelTitle(browser_));
++  }
+ }
+ 
+ BEGIN_METADATA(AegisToolbarButton)
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.h b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.h
+index b2c9991..502182c 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.h
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.h
+@@ -7,6 +7,7 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/timer/timer.h"
+ #include "chrome/browser/aegis/aegis_service.h"  // nogncheck
++#include "chrome/browser/ui/views/toolbar/aegis_shield_icon.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_button.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
+ #include "ui/views/view_tracker.h"
+@@ -17,8 +18,7 @@ namespace content {
+ class WebContents;
+ }
+ 
+-// Browser-native Aegis entry point. It intentionally lives in the toolbar
+-// instead of a page injection or extension surface.
++// 原生工具栏入口，按当前标签的防护摘要更新图标，不向网页注入 UI。
+ class AegisToolbarButton : public ToolbarButton,
+                            public aegis::AegisServiceObserver {
+   METADATA_HEADER(AegisToolbarButton, ToolbarButton)
+@@ -29,7 +29,10 @@ class AegisToolbarButton : public ToolbarButton,
+   AegisToolbarButton& operator=(const AegisToolbarButton&) = delete;
+   ~AegisToolbarButton() override;
+ 
++  // 跟随活动标签切换。空页或已销毁页面不得沿用上一页的计数。
+   void Update(content::WebContents* web_contents);
++  // 主题、触控尺寸或计数变化时，用当前工具栏颜色重建各状态的图像。
++  void UpdateIcon() override;
+ 
+   // aegis::AegisServiceObserver:
+   void OnAegisStateChanged() override;
+@@ -38,6 +41,7 @@ class AegisToolbarButton : public ToolbarButton,
+   void OnPressed();
+   void Refresh();
+   void ClearIntroHighlight();
++  void SetShield(aegis::ShieldStatus status, int count);
+ 
+   const raw_ptr<BrowserWindowInterface> browser_;
+   // 页面可先于窗口及工具栏销毁；缓存引用必须随页面生命周期自动失效。
+@@ -45,6 +49,8 @@ class AegisToolbarButton : public ToolbarButton,
+   raw_ptr<aegis::AegisService> observed_service_ = nullptr;
+   views::ViewTracker bubble_tracker_;
+   base::OneShotTimer intro_timer_;
++  aegis::ShieldStatus status_ = aegis::ShieldStatus::kNeutral;
++  int icon_count_ = 0;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_TOOLBAR_BUTTON_H_
+diff --git a/chrome/browser/ui/webui/aegis/link_node_latency.cc b/chrome/browser/ui/webui/aegis/link_node_latency.cc
+index aec65be..48e7431 100644
+--- a/chrome/browser/ui/webui/aegis/link_node_latency.cc
++++ b/chrome/browser/ui/webui/aegis/link_node_latency.cc
+@@ -1,119 +1,148 @@
+-// 测量浏览器到订阅节点的 TCP 建连耗时，不经过当前代理，不发应用数据。
++// 普通资料的手动测速。订阅节点使用独立核心，绝不改写网页或系统代理。
+ #include "chrome/browser/ui/webui/aegis/link_node_latency.h"
+ 
+ #include <optional>
+ #include <utility>
++#include <vector>
++
+ #include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
++#include "chrome/browser/aegis/access/access_local_core_manager.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+ #include "content/public/browser/storage_partition.h"
+-#include "mojo/public/cpp/bindings/remote.h"
+ #include "net/base/address_list.h"
+ #include "net/base/net_errors.h"
+ #include "net/base/network_anonymization_key.h"
+-#include "net/traffic_annotation/network_traffic_annotation.h"
+ #include "services/network/public/cpp/simple_host_resolver.h"
+ #include "services/network/public/mojom/network_context.mojom.h"
+-#include "services/network/public/mojom/tcp_socket.mojom.h"
+ #include "url/gurl.h"
+ 
+ namespace aegis::link {
++namespace {
++// 开发门户可明确下发局域网测试节点。域名解析到内网、链路本地、
++// 非标准回环写法或生产门户的私网节点一律不能借测速探测本地服务。
++bool Allowed(const net::IPAddress& ip, const std::string& host) {
++  if (!ip.IsValid() || ip.IsMulticast())
++    return false;
++  if (ip.IsPubliclyRoutable())
++    return true;
++  if (GURL(AEGIS_LINK_PORTAL_ORIGIN).host() != "localhost" || !ip.IsIPv4() ||
++      ip.ToString() != host)
++    return false;
++  const auto& b = ip.bytes();
++  return host == "127.0.0.1" || b[0] == 10 ||
++         (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
++         (b[0] == 192 && b[1] == 168);
++}
++}  // namespace
+ 
+-// DNS 与连接共享五秒上限，报告值只计连接阶段。每个探测拥有独立的取消边界。
++// 节点 DNS、核心启动和网络检查共用上限。销毁探测即撤销迟到回调。
+ class NodeLatency::Probe {
+  public:
+   void Start(Profile* profile,
+-             const net::HostPortPair& target,
++             const Target& target,
+              base::OnceCallback<void(base::Value)> done) {
+     done_ = std::move(done);
+-    timeout_.Start(FROM_HERE, base::Seconds(5),
++    timeout_.Start(FROM_HERE, base::Seconds(12),
+                    base::BindOnce(&Probe::Finish, weak_.GetWeakPtr(),
+                                   base::Value("timeout")));
+     resolver_ = network::SimpleHostResolver::Create(
+         profile->GetDefaultStoragePartition()->GetNetworkContext());
+     resolver_->ResolveHost(
+-        network::mojom::HostResolverHost::NewHostPortPair(target),
++        network::mojom::HostResolverHost::NewHostPortPair(target.address),
+         net::NetworkAnonymizationKey::CreateTransient(), nullptr,
+-        base::BindOnce(&Probe::Resolved, weak_.GetWeakPtr(), profile, target));
++        base::BindOnce(&Probe::Resolved, weak_.GetWeakPtr(), target));
+   }
+ 
+  private:
+-  void Resolved(Profile* profile,
+-                const net::HostPortPair& target,
++  void Resolved(const Target& target,
+                 int result,
+                 const net::ResolveErrorInfo&,
+                 const net::AddressList& addresses,
+                 const net::HostResolverEndpointResults&) {
+     if (result != net::OK || addresses.empty()) {
+-      Finish(base::Value("failed"));
++      Finish(base::Value("dns"));
+       return;
+     }
+-    // 固定已核验的 IP 和订阅端口，防止二次解析或恶意订阅探测内网。
+-    // 仅本机开发门户允许明确写为 127.0.0.1 的回环测试节点。
+-    const bool local_test =
+-        GURL(AEGIS_LINK_PORTAL_ORIGIN).host() == "localhost" &&
+-        target.host() == "127.0.0.1";
+-    net::AddressList allowed;
++    // 固定核验过的 IP，保留原 REALITY SNI，避免核心二次解析绕过限制。
++    // 每族最多尝试一个地址，避免异常 DNS 答案导致反复启动进程。
++    bool v4 = false, v6 = false;
+     for (const auto& endpoint : addresses) {
+       const auto& ip = endpoint.address();
+-      if ((ip.IsValid() && ip.IsPubliclyRoutable() && !ip.IsMulticast()) ||
+-          (local_test && ip.IsLoopback()))
+-        allowed.push_back(net::IPEndPoint(ip, target.port()));
++      bool& seen = ip.IsIPv4() ? v4 : v6;
++      if (!seen && Allowed(ip, target.address.host())) {
++        ips_.push_back(ip.ToString());
++        seen = true;
++      }
+     }
+-    if (allowed.empty()) {
++    if (ips_.empty()) {
+       Finish(base::Value("blocked"));
+       return;
+     }
+-    constexpr auto annotation =
+-        net::DefineNetworkTrafficAnnotation("aegis_link_node_latency", R"(
+-        semantics { sender: "Aegis node latency" description: "Measure TCP connection time."
+-          trigger: "User selects Test in the shield menu."
+-          data: "TCP handshake only. No credentials, cookies or browsing targets."
+-          destination: OTHER destination_other: "Authorized subscription nodes" }
+-        policy { cookies_allowed: NO setting: "Manual action only."
+-          policy_exception_justification: "User initiated diagnostic" })");
+-    auto* network = profile->GetDefaultStoragePartition()->GetNetworkContext();
+-    start_ = base::TimeTicks::Now();
+-    network->CreateTCPConnectedSocket(
+-        std::nullopt, allowed, nullptr,
+-        net::MutableNetworkTrafficAnnotationTag(annotation),
+-        socket_.BindNewPipeAndPassReceiver(), mojo::NullRemote(),
+-        base::BindOnce(&Probe::Connected, weak_.GetWeakPtr()));
++    // 仅解析 ParseNode 生成的固定单出站结构，不接受外部配置。
++    config_ = base::JSONReader::ReadDict(target.outbound, base::JSON_PARSE_RFC);
++    TryAddress();
+   }
+ 
+-  void Connected(int result,
+-                 const std::optional<net::IPEndPoint>&,
+-                 const std::optional<net::IPEndPoint>&,
+-                 mojo::ScopedDataPipeConsumerHandle,
+-                 mojo::ScopedDataPipeProducerHandle) {
+-    if (result == net::OK) {
+-      Finish(base::Value(static_cast<int>(
+-          (base::TimeTicks::Now() - start_).InMilliseconds())));
+-    } else {
+-      Finish(base::Value(result == net::ERR_TIMED_OUT ||
+-                                 result == net::ERR_CONNECTION_TIMED_OUT
+-                             ? "timeout"
+-                             : "failed"));
++  void TryAddress() {
++    auto* out = config_ ? config_->FindList("outbounds") : nullptr;
++    auto* servers =
++        out && out->size() == 1 && out->front().is_dict()
++            ? out->front().GetDict().FindListByDottedPath("settings.vnext")
++            : nullptr;
++    if (!servers || servers->size() != 1 || !servers->front().is_dict()) {
++      Finish(base::Value("failed"));
++      return;
++    }
++    servers->front().GetDict().Set("address", ips_[attempt_++]);
++    auto json = base::WriteJson(*config_);
++    if (!json) {
++      Finish(base::Value("failed"));
++      return;
++    }
++    core_ = std::make_unique<access::AccessLocalCoreManager>(
++        access::AccessLocalCoreInput{}, std::move(*json));
++    // 首个地址无响应时留出另一地址族的机会。旧核心回执不能覆盖新结果。
++    if (attempt_ < ips_.size())
++      fallback_.Start(FROM_HERE, base::Seconds(5),
++                      base::BindOnce(&Probe::TryAddress, weak_.GetWeakPtr()));
++    core_->Measure(
++        base::BindOnce(&Probe::Measured, weak_.GetWeakPtr(), attempt_));
++  }
++
++  void Measured(size_t attempt, std::optional<int> delay) {
++    if (attempt != attempt_)
++      return;
++    fallback_.Stop();
++    if (!delay && attempt_ < ips_.size()) {
++      TryAddress();
++      return;
+     }
++    Finish(delay ? base::Value(*delay) : base::Value("failed"));
+   }
+ 
+-  // 完成回调从活动表移除本对象。弱引用使迟到的网络响应和超时互斥。
++  // 回调会从活动表移除本对象，随后独立核心在自己的 IO 序列退出。
+   void Finish(base::Value result) { std::move(done_).Run(std::move(result)); }
+ 
+   base::OnceCallback<void(base::Value)> done_;
+   std::unique_ptr<network::SimpleHostResolver> resolver_;
+-  mojo::Remote<network::mojom::TCPConnectedSocket> socket_;
++  std::unique_ptr<access::AccessLocalCoreManager> core_;
++  std::optional<base::DictValue> config_;
++  std::vector<std::string> ips_;
++  size_t attempt_ = 0;
+   base::OneShotTimer timeout_;
+-  base::TimeTicks start_;
++  base::OneShotTimer fallback_;
+   base::WeakPtrFactory<Probe> weak_{this};
+ };
+ 
+ NodeLatency::NodeLatency(Profile* profile, Targets targets)
+     : profile_(profile), targets_(std::move(targets)), next_(targets_.begin()) {
+   // 限制并发，避免大量节点同时占用连接或扰动日常浏览。
+-  for (int i = 0; i < 4; ++i)
++  for (int i = 0; i < 2; ++i)
+     StartNext();
+ }
+ NodeLatency::~NodeLatency() = default;
+diff --git a/chrome/browser/ui/webui/aegis/link_node_latency.h b/chrome/browser/ui/webui/aegis/link_node_latency.h
+index bbd9527..836efc3 100644
+--- a/chrome/browser/ui/webui/aegis/link_node_latency.h
++++ b/chrome/browser/ui/webui/aegis/link_node_latency.h
+@@ -1,4 +1,4 @@
+-// Windows 普通资料的一次手动 TCP 延迟测试。所有状态和回调都属于 UI 序列。
++// Windows 普通资料的一次手动代理 HTTPS 延迟测试。所有状态和回调都属于 UI 序列。
+ #ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_NODE_LATENCY_H_
+ #define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_NODE_LATENCY_H_
+ 
+@@ -14,14 +14,20 @@
+ class Profile;
+ 
+ namespace aegis::link {
+-// 只接收已授权节点的地址，不接触认证密钥。销毁批次取消队列、解析和连接。
++// 仅接收原生订阅服务校验的出站，销毁时取消解析并释放每个独立核心。
+ class NodeLatency {
+  public:
+-  using Targets = std::map<std::string, net::HostPortPair>;
++  // 握手信息仅用于独立核心和判断授权是否轮换，严禁传到菜单或日志。
++  struct Target {
++    net::HostPortPair address;
++    std::string outbound;
++    bool operator==(const Target&) const = default;
++  };
++  using Targets = std::map<std::string, Target>;
+   NodeLatency(Profile* profile, Targets targets);
+   ~NodeLatency();
+ 
+-  // 授权地址变更后必须废弃整批结果。相同列表的例行刷新不打断测速。
++  // 授权地址或密钥变更后必须废弃整批结果。相同列表的例行刷新不打断测速。
+   const Targets& targets() const { return targets_; }
+   bool running() const { return !active_.empty(); }
+   // 结果以节点 ID 为键，整数为毫秒，字符串为失败原因，缺项表示仍在等待。
+diff --git a/chrome/browser/ui/webui/aegis/link_subscription.cc b/chrome/browser/ui/webui/aegis/link_subscription.cc
+index 85d2570..c426d06 100644
+--- a/chrome/browser/ui/webui/aegis/link_subscription.cc
++++ b/chrome/browser/ui/webui/aegis/link_subscription.cc
+@@ -238,7 +238,7 @@ class Subscription final : public base::SupportsUserData::Data,
+   NodeLatency::Targets Targets() const {
+     NodeLatency::Targets targets;
+     for (const auto& [id, node] : nodes_)
+-      targets.emplace(id, node.target);
++      targets.emplace(id, NodeLatency::Target{node.target, node.config});
+     return targets;
+   }
+ 
+@@ -331,7 +331,7 @@ class Subscription final : public base::SupportsUserData::Data,
+           first = "@node:" + id;
+       }
+     }
+-    // 节点撤销、同 ID 更换地址或授权失败时取消测试和旧结果。
++    // 节点撤销、同 ID 更换地址或密钥或授权失败时取消测试和旧结果。
+     if (latency_ && latency_->targets() != Targets())
+       latency_.reset();
+     // 初次授权或节点移除时选服务端首项；列表重排不改变已选出口。

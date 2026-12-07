@@ -584,3 +584,4 @@
 0584-clarify-first-run-sync-copy.patch
 0585-refine-proxy-settings-and-selectors.patch
 0586-unify-shield-and-browser-proxy.patch
+0587-test-subscription-https-and-refine-shield.patch

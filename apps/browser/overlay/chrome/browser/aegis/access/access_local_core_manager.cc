@@ -1,4 +1,5 @@
 // Copyright 2026 GCSA
+// 本地核心在独立 IO 线程启动、校验并清理，网页代理和手动测速各自持有实例。
 #include "chrome/browser/aegis/access/access_local_core_manager.h"
 
 #include <algorithm>
@@ -122,12 +123,12 @@ std::string ReadConfiguredAccessNodeId(const AccessLocalCoreInput& input) {
 }
 
 namespace {
-constexpr auto kCanaryAnnotation = net::DefineNetworkTrafficAnnotation(
-    "aegis_access_local_core_canary", R"(
+constexpr auto kCanaryAnnotation =
+    net::DefineNetworkTrafficAnnotation("aegis_access_local_core_canary", R"(
       semantics {
         sender: "Aegis Access local core"
-        description: "Validates the selected proxy when starting a site connection."
-        trigger: "User enables site proxy or visits an enabled site."
+        description: "Validates a proxy connection or measures subscription latency."
+        trigger: "User enables site proxy, visits an enabled site or tests nodes."
         data: "A fixed HTTPS connectivity request and process-local proxy authentication. No browsing URL or cookies."
         destination: OTHER
         destination_other: "Huawei connectivity check for subscription nodes, Google for test nodes"
@@ -264,6 +265,25 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
         &Worker::Complete, base::Unretained(this), false,
         "Proxy connectivity check timed out."));
     StartProbe();
+  }
+
+  // 复用正式连接的校验与清理流程，拒绝在已经服务网页的核心上测速。
+  void Measure(base::OnceCallback<void(std::optional<int>)> done) {
+    if (subscription_.empty() || completion_ || Running()) {
+      std::move(done).Run(std::nullopt);
+      return;
+    }
+    Prepare(base::BindOnce(
+        [](Worker* worker, base::OnceCallback<void(std::optional<int>)> done,
+           AccessLocalCoreReady result) {
+          std::optional<int> delay;
+          if (result.ready) {
+            delay = worker->probe_delay_ms_;
+            worker->StopChild();
+          }
+          std::move(done).Run(delay);
+        },
+        base::Unretained(this), std::move(done)));
   }
 
   void Verify(base::OnceCallback<void(AccessLocalCoreReady)> completion) {
@@ -572,6 +592,9 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
                    base::BindOnce(&Worker::StartProbe, base::Unretained(this)));
       return;
     }
+    // 每次重试都会新建请求，只计最终请求到响应头的时间，排除核心启动和等待。
+    probe_delay_ms_ = static_cast<int>(
+        (base::TimeTicks::Now() - request->creation_time()).InMilliseconds());
     Complete(error == net::OK && request->GetResponseCode() == 204 && authenticated_,
               "The authorized proxy could not complete the HTTPS check.");
   }
@@ -686,6 +709,7 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
   std::string registration_;
   std::optional<net::AuthCredentials> credentials_;
   bool authenticated_ = false;
+  int probe_delay_ms_ = 0;
   int auth_attempts_ = 0;
   base::TimeTicks started_;
   base::OneShotTimer timeout_;
@@ -735,6 +759,11 @@ void AccessLocalCoreManager::Prepare(
     base::OnceCallback<void(AccessLocalCoreReady)> completion) {
   worker_.AsyncCall(&Worker::Prepare).WithArgs(
       base::BindPostTaskToCurrentDefault(std::move(completion)));
+}
+void AccessLocalCoreManager::Measure(
+    base::OnceCallback<void(std::optional<int>)> completion) {
+  worker_.AsyncCall(&Worker::Measure)
+      .WithArgs(base::BindPostTaskToCurrentDefault(std::move(completion)));
 }
 void AccessLocalCoreManager::Verify(
     base::OnceCallback<void(AccessLocalCoreReady)> completion) {
