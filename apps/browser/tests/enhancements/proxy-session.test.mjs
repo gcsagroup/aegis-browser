@@ -3,6 +3,7 @@ import {settingsToolHtml} from './settings-tools-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {runInContext} from 'node:vm';
 import {JSDOM} from 'jsdom';
 
 const root = new URL('../../overlay/chrome/browser/resources/aegis/', import.meta.url);
@@ -43,8 +44,9 @@ test('未登录、暂时失联和有效订阅各有对应界面，返回页面�
     Object.defineProperty(doc, 'hidden', {value: hidden, configurable: true});
     doc.dispatchEvent(new w.Event('visibilitychange'));
   }
-  w.eval(read('account_proxy.js').replaceAll('export function', 'function') +
-         '\n' + read('proxy.js').replace(/^import .*;$/gm, '').replace('export function', 'function') + '\nwindow.lifecycle = new AbortController(); initializeProxy(document.getElementById(\'proxy-root\'), lifecycle.signal);');
+  // 在 jsdom 的独立上下文加载仓库内的代理资源，使事件与计时器属于同一测试窗口。
+  runInContext(read('account_proxy.js').replaceAll('export function', 'function') +
+         '\n' + read('proxy.js').replace(/^import .*;$/gm, '').replace('export function', 'function') + '\nwindow.lifecycle = new AbortController(); initializeProxy(document.getElementById(\'proxy-root\'), lifecycle.signal);', dom.getInternalVMContext(), {filename: 'proxy-fixture.js'});
   await settle();
   assert.deepEqual(calls, ['session']);
   assert.equal(el('proxyRefresh'), null);

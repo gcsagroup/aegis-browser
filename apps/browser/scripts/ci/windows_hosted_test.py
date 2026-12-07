@@ -74,6 +74,7 @@ class HostedTrialTest(unittest.TestCase):
                 process.poll.return_value = None
                 self.runner.deadline = 1
                 with patch.object(hosted.os, 'name', 'nt'), \
+                     patch.object(hosted.candidate, 'command_argv', return_value=['compiler']), \
                      patch.object(hosted.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
                      patch.object(hosted.subprocess, 'Popen', return_value=process), \
                      patch.object(hosted.time, 'monotonic', side_effect=[0, 0, 2]), \

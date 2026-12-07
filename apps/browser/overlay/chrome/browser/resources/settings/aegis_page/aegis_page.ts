@@ -189,7 +189,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     // 只展开命中项的祖先区域；嵌入内容各自定位，不展开无关高级选项。
     this.shadowRoot?.querySelectorAll('[data-search-match]').forEach(node => node.removeAttribute('data-search-match'));
     const needle = query.trim().toLocaleLowerCase();
-    const target = needle ? [...this.checkedRoot_().querySelectorAll<HTMLElement>('label, summary, h3, p, a, button')].find(node => node.textContent?.toLocaleLowerCase().includes(needle)) : null;
+    const target = needle ? [...this.checkedRoot_().querySelectorAll<HTMLElement>('label, summary, h3, p, a, button')].find(node => node.textContent.toLocaleLowerCase().includes(needle)) : null;
     if (target) {
       target.dataset['searchMatch'] = 'true';
       let parent = target.parentElement;
@@ -213,7 +213,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     if (this.mode === 'scripts' || this.mode === 'proxy') {
       // 路由卸载会撤销事件订阅、轮询和过期回包，返回时重新读取本次会话。
       const lifecycle = new AbortController();
-      this.cleanup_ = () => lifecycle.abort();
+      this.cleanup_ = () => { lifecycle.abort(); };
       if (this.mode === 'scripts') {
         const scripts = await import('/' + 'aegis/enhancements.js');
         if (!lifecycle.signal.aborted) await scripts.initializeEnhancements(this.element_('enhancement-root'), lifecycle.signal);

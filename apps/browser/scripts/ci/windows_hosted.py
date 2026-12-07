@@ -70,8 +70,10 @@ class Runner:
         with (self.evidence / (label + '.log')).open('w', encoding='utf-8') as log:
             options = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP}
                        if os.name == 'nt' else {'start_new_session': True})
-            process = subprocess.Popen([str(x) for x in command], cwd=cwd,
-                                       env=env, stdout=log, stderr=subprocess.STDOUT, **options)
+            # 可执行文件从可信 PATH 或现成绝对路径解析，参数逐项传递给子进程。
+            argv = candidate.command_argv(command)
+            process = subprocess.Popen(argv, cwd=cwd, env=env, shell=False,
+                                       stdout=log, stderr=subprocess.STDOUT, **options)
             last_progress = time.monotonic()
             try:
                 while process.poll() is None:

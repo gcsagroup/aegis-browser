@@ -1,7 +1,7 @@
 // 将登录前的本机条目与账号快照分开。私有标识只进入本机加密基线，不进入云端信封。
+import { bookmarkRoots } from "./account_bookmarks.js";
 import { equalValue } from "./account_merge.js";
 
-const roots = ["bar", "other", "mobile"];
 function walk(nodes, visit) {
   for (const node of nodes) {
     visit(node);
@@ -13,7 +13,7 @@ function walk(nodes, visit) {
 export async function existingIDs(kind, local, defaults) {
   if (kind === "bookmark_tree") {
     const ids = [];
-    for (const root of roots) walk(local[root], (node) => ids.push(node.id));
+    for (const [, nodes] of bookmarkRoots(local)) walk(nodes, (node) => ids.push(node.id));
     return ids;
   }
   if (kind === "settings" || kind === "preferences") {
@@ -47,12 +47,13 @@ function splitTree(tree, hidden) {
     });
     return visible;
   }
-  const value = Object.fromEntries(roots.map((root) => [root, split(tree[root], root)]));
+  const value = Object.fromEntries(bookmarkRoots(tree).map(([root, nodes]) => [root, split(nodes, root)]));
   function restore(merged) {
     const result = structuredClone(merged);
-    const folders = new Map(roots.map((root) => [root, result[root]]));
-    for (const root of roots) {
-      walk(result[root], (node) => {
+    const rootEntries = bookmarkRoots(result);
+    const folders = new Map(rootEntries);
+    for (const [, nodes] of rootEntries) {
+      walk(nodes, (node) => {
         if (privateIDs.has(node.id)) throw new Error("localConflict");
         if (node.children) folders.set(node.id, node.children);
       });
@@ -74,20 +75,19 @@ export function partitionLocal(kind, local, ids) {
   if (["settings", "preferences", "themes"].includes(kind)) return { value: undefined };
   const hidden = new Set(ids);
   if (kind === "bookmark_tree") return splitTree(local, hidden);
-  const value = { ...local };
-  const retained = Object.create(null);
-  for (const id of hidden) {
-    if (!Object.hasOwn(local, id)) continue;
-    retained[id] = local[id];
-    delete value[id];
+  // 标识可能与对象原型的属性同名，按快照自有条目拆分再写回。
+  const retained = new Map();
+  const visible = new Map();
+  for (const [id, item] of Object.entries(local)) {
+    (hidden.has(id) ? retained : visible).set(id, item);
   }
   return {
-    value,
+    value: Object.fromEntries(visible),
     restore(merged) {
-      for (const id of Object.keys(retained)) {
+      for (const id of retained.keys()) {
         if (Object.hasOwn(merged, id)) throw new Error("localConflict");
       }
-      return { ...merged, ...retained };
+      return { ...merged, ...Object.fromEntries(retained) };
     },
   };
 }

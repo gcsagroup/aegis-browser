@@ -14,7 +14,7 @@ import {
 import { synchronize } from "../overlay/chrome/browser/resources/aegis/account_sync.js";
 import { signoutExtensionIDs, submitSignout } from "../overlay/chrome/browser/resources/aegis/account_signout.js";
 import { combineBookmarks } from "../overlay/chrome/browser/resources/aegis/account_bookmarks.js";
-import { mergeTree } from "../overlay/chrome/browser/resources/aegis/account_merge.js";
+import { equalValue, mergeRows, mergeTree } from "../overlay/chrome/browser/resources/aegis/account_merge.js";
 import {
   bindAccount,
   unbindAccount,
@@ -166,6 +166,18 @@ test("本机书签保留顺序和子树，重叠 UUID 或丢失父级时拒绝�
     ids,
   );
   assert.throws(() => moved.restore({ ...view.value, bar: [] }), /localConflict/);
+});
+
+// 账号条目标识与对象原型重名时仍是普通资料；本机保留项不能被云端重名条目覆盖。
+test("合并和本机保留都只处理快照的自有条目", () => {
+  const local = Object.fromEntries([["__proto__", "本机"], ["constructor", "另一项"]]);
+  const merged = mergeRows(local, { toString: "云端" }, {});
+  assert.equal(Object.getPrototypeOf(merged), null);
+  assert.ok(equalValue(merged, { ...local, toString: "云端" }));
+  const part = partitionLocal("addresses", local, ["__proto__"]);
+  assert.deepEqual(part.value, { constructor: "另一项" });
+  assert.deepEqual(part.restore(part.value), local);
+  assert.throws(() => part.restore(local), /localConflict/);
 });
 
 test("换号后的新地址自动上传，旧地址单独授权且失败可重试", async (t) => {
@@ -396,9 +408,8 @@ test("历史按网址和访问时间去重，标题差异不触发冲突或重�
   assert.equal(state.local, original);
   assert.equal(state.writes, 1);
   assert.deepEqual(state.cloud.visits, { [earlier]: "云端", [later]: "第二次访问" });
-  delete state.cloud.visits[earlier];
-  delete state.local.visits[later];
-  state.cloud.visits[later] = "标题变化";
+  state.cloud.visits = { [later]: "标题变化" };
+  state.local.visits = { [earlier]: "本机" };
   await state.run();
   assert.deepEqual(state.local.visits, {});
   assert.deepEqual(state.cloud.visits, {});
@@ -580,12 +591,10 @@ test("旧口令迁移成功一次后，其他设备仅凭账号即可读回同�
   assert.equal(writeCount, 1);
 });
 test("账号页顶部展示随浏览器打包的应用图标", async () => {
-  const resources = new URL(
-    "../overlay/chrome/browser/resources/aegis/",
-    import.meta.url,
-  );
-  const html = await readFile(new URL("account.html", resources), "utf8");
-  const manifest = await readFile(new URL("account_icon.grdp", resources), "utf8");
+  const html = await readFile(
+    resolve(dirname(fileURLToPath(import.meta.url)), "../overlay/chrome/browser/resources/aegis/account.html"), "utf8");
+  const manifest = await readFile(
+    resolve(dirname(fileURLToPath(import.meta.url)), "../overlay/chrome/browser/resources/aegis/account_icon.grdp"), "utf8");
   // 两份图都可以成功加载，须验证页面实际展示的是安装图标对应的资源。
   const icon = manifest.match(
     /<include name="IDR_AEGIS_ACCOUNT_ICON" resource_path="([^"]+)"/u,

@@ -1,4 +1,4 @@
-From 1d827ab37fd89405d0c1f70cbf00366861efd142 Mon Sep 17 00:00:00 2001
+From 0b85c5083733d96a6539a77ce06fbbf37383b0a1 Mon Sep 17 00:00:00 2001
 From: Aegis Browser <dev@localhost>
 Date: Mon, 7 Dec 2026 18:13:48 +0800
 Subject: [PATCH] Integrate desktop account sync and shield with macOS site
@@ -2301,12 +2301,15 @@ index 0000000000000000000000000000000000000000..82d234c085585c7085af608554288733
 +}
 diff --git a/chrome/browser/resources/aegis/account_bookmarks.js b/chrome/browser/resources/aegis/account_bookmarks.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..8da78d5bf38d95a75fbdfce82df4b33a44c76aa1
+index 0000000000000000000000000000000000000000..35176877e70f8497923559a20b88dd54c3be5b35
 --- /dev/null
 +++ b/chrome/browser/resources/aegis/account_bookmarks.js
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,100 @@
 +// 全量书签保留 Chromium 的永久根、顺序与节点 UUID。旧版目录快照只在首次导入时按内容匹配。
-+const roots = ["bar", "other", "mobile"];
++/** 按 Chromium 的固定顺序枚举永久书签根，忽略快照的其他字段。 */
++export function bookmarkRoots(tree) {
++  return [["bar", tree.bar], ["other", tree.other], ["mobile", tree.mobile]];
++}
 +
 +/** 首次关联先按 UUID 归并移动过的节点，再在同一父目录匹配标题、类型和网址。
 + * 采用云端已知的 UUID，重复的同名节点按出现次数一对一匹配，与后续改名或移动使用同一身份。 */
@@ -2328,12 +2331,14 @@ index 0000000000000000000000000000000000000000..8da78d5bf38d95a75fbdfce82df4b33a
 +      if (row.children) walk(row.children, depth + 1, visit);
 +    }
 +  }
-+  for (const root of roots) {
-+    walk(merged[root], 0, (row) => {
++  const localRoots = new Map(bookmarkRoots(merged));
++  const cloudRoots = bookmarkRoots(cloud);
++  for (const [root, remoteNodes] of cloudRoots) {
++    walk(localRoots.get(root), 0, (row) => {
 +      if (localById.has(row.id)) throw new Error("invalid");
 +      localById.set(row.id, row);
 +    });
-+    walk(cloud[root], 0, (row) => {
++    walk(remoteNodes, 0, (row) => {
 +      if (cloudIds.has(row.id)) throw new Error("invalid");
 +      cloudIds.add(row.id);
 +    });
@@ -2366,7 +2371,7 @@ index 0000000000000000000000000000000000000000..8da78d5bf38d95a75fbdfce82df4b33a
 +      if (row.children) add(row.children, match.children);
 +    }
 +  }
-+  for (const root of roots) add(cloud[root], merged[root]);
++  for (const [root, nodes] of cloudRoots) add(nodes, localRoots.get(root));
 +  return merged;
 +}
 +/** 老客户端没有 UUID。每层按名称、类型、URL 一对一匹配，重复收藏的数量不会被折叠。 */
@@ -2517,14 +2522,14 @@ index 0000000000000000000000000000000000000000..2c6865afb5f38fdcf50cb49968e5302e
 +}
 diff --git a/chrome/browser/resources/aegis/account_local.js b/chrome/browser/resources/aegis/account_local.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..603cf4db62dd06b2d8d83e06dd77176801f21567
+index 0000000000000000000000000000000000000000..075613b8f05123699998077775f5c4334de2324d
 --- /dev/null
 +++ b/chrome/browser/resources/aegis/account_local.js
 @@ -0,0 +1,93 @@
 +// 将登录前的本机条目与账号快照分开。私有标识只进入本机加密基线，不进入云端信封。
++import { bookmarkRoots } from "./account_bookmarks.js";
 +import { equalValue } from "./account_merge.js";
 +
-+const roots = ["bar", "other", "mobile"];
 +function walk(nodes, visit) {
 +  for (const node of nodes) {
 +    visit(node);
@@ -2536,7 +2541,7 @@ index 0000000000000000000000000000000000000000..603cf4db62dd06b2d8d83e06dd771768
 +export async function existingIDs(kind, local, defaults) {
 +  if (kind === "bookmark_tree") {
 +    const ids = [];
-+    for (const root of roots) walk(local[root], (node) => ids.push(node.id));
++    for (const [, nodes] of bookmarkRoots(local)) walk(nodes, (node) => ids.push(node.id));
 +    return ids;
 +  }
 +  if (kind === "settings" || kind === "preferences") {
@@ -2570,12 +2575,13 @@ index 0000000000000000000000000000000000000000..603cf4db62dd06b2d8d83e06dd771768
 +    });
 +    return visible;
 +  }
-+  const value = Object.fromEntries(roots.map((root) => [root, split(tree[root], root)]));
++  const value = Object.fromEntries(bookmarkRoots(tree).map(([root, nodes]) => [root, split(nodes, root)]));
 +  function restore(merged) {
 +    const result = structuredClone(merged);
-+    const folders = new Map(roots.map((root) => [root, result[root]]));
-+    for (const root of roots) {
-+      walk(result[root], (node) => {
++    const rootEntries = bookmarkRoots(result);
++    const folders = new Map(rootEntries);
++    for (const [, nodes] of rootEntries) {
++      walk(nodes, (node) => {
 +        if (privateIDs.has(node.id)) throw new Error("localConflict");
 +        if (node.children) folders.set(node.id, node.children);
 +      });
@@ -2597,30 +2603,31 @@ index 0000000000000000000000000000000000000000..603cf4db62dd06b2d8d83e06dd771768
 +  if (["settings", "preferences", "themes"].includes(kind)) return { value: undefined };
 +  const hidden = new Set(ids);
 +  if (kind === "bookmark_tree") return splitTree(local, hidden);
-+  const value = { ...local };
-+  const retained = Object.create(null);
-+  for (const id of hidden) {
-+    if (!Object.hasOwn(local, id)) continue;
-+    retained[id] = local[id];
-+    delete value[id];
++  // 标识可能与对象原型的属性同名，按快照自有条目拆分再写回。
++  const retained = new Map();
++  const visible = new Map();
++  for (const [id, item] of Object.entries(local)) {
++    (hidden.has(id) ? retained : visible).set(id, item);
 +  }
 +  return {
-+    value,
++    value: Object.fromEntries(visible),
 +    restore(merged) {
-+      for (const id of Object.keys(retained)) {
++      for (const id of retained.keys()) {
 +        if (Object.hasOwn(merged, id)) throw new Error("localConflict");
 +      }
-+      return { ...merged, ...retained };
++      return { ...merged, ...Object.fromEntries(retained) };
 +    },
 +  };
 +}
 diff --git a/chrome/browser/resources/aegis/account_merge.js b/chrome/browser/resources/aegis/account_merge.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..614ba6e5a4c07ca071092b11fb3e6fff08e148cd
+index 0000000000000000000000000000000000000000..9e446de029e027d7f95da468bf533be17a2c8a7e
 --- /dev/null
 +++ b/chrome/browser/resources/aegis/account_merge.js
 @@ -0,0 +1,112 @@
 +// 在已认证的账号快照间合并资料。访问记录按键去重，书签等可编辑资料的冲突交由本人选择。
++import { bookmarkRoots } from "./account_bookmarks.js";
++
 +/** JSON 对象的字段次序不表达资料变化，数组顺序表达书签的位置。 */
 +export function equalValue(a, b) {
 +  if (a === b) return true;
@@ -2632,11 +2639,10 @@ index 0000000000000000000000000000000000000000..614ba6e5a4c07ca071092b11fb3e6fff
 +    Array.isArray(a) !== Array.isArray(b)
 +  )
 +    return false;
-+  const keys = Object.keys(a);
-+  return (
-+    keys.length === Object.keys(b).length &&
-+    keys.every((key) => Object.hasOwn(b, key) && equalValue(a[key], b[key]))
-+  );
++  const left = Object.entries(a);
++  const right = new Map(Object.entries(b));
++  return left.length === right.size &&
++      left.every(([key, value]) => right.has(key) && equalValue(value, right.get(key)));
 +}
 +/** 网址和精确访问时间共同标识一次访问。标题由 Chromium 按网址更新，不代表用户修改。 */
 +export function sameVisits(a, b) {
@@ -2649,24 +2655,23 @@ index 0000000000000000000000000000000000000000..614ba6e5a4c07ca071092b11fb3e6fff
 +/** 新访问取并集；只有双方上次同步过的访问，才允许一端删除传到另一端。
 + * 相同访问沿用云端标题，避免不同设备的网页标题反复覆盖或触发冲突。 */
 +export function mergeVisits(local, cloud, prior) {
-+  const merged = { ...local, ...cloud };
++  const merged = new Map([...Object.entries(local), ...Object.entries(cloud)]);
 +  for (const key of Object.keys(prior ?? {})) {
-+    if (!Object.hasOwn(local, key) || !Object.hasOwn(cloud, key)) delete merged[key];
++    if (!Object.hasOwn(local, key) || !Object.hasOwn(cloud, key)) merged.delete(key);
 +  }
-+  return merged;
++  return Object.fromEntries(merged);
 +}
 +
 +/** 对同一主键的增删改执行三方合并；偏好只处理确实发生冲突的条目。 */
 +export function mergeRows(local, cloud, prior, prefer, mergeExisting) {
-+  const result = Object.create(null);
-+  for (const key of new Set([
-+    ...Object.keys(local),
-+    ...Object.keys(cloud),
-+    ...Object.keys(prior ?? {}),
-+  ])) {
-+    const a = Object.hasOwn(local, key) ? local[key] : undefined;
-+    const b = Object.hasOwn(cloud, key) ? cloud[key] : undefined;
-+    const old = prior && Object.hasOwn(prior, key) ? prior[key] : undefined;
++  const left = new Map(Object.entries(local));
++  const right = new Map(Object.entries(cloud));
++  const baseline = new Map(Object.entries(prior ?? {}));
++  const result = new Map();
++  for (const key of new Set([...left.keys(), ...right.keys(), ...baseline.keys()])) {
++    const a = left.get(key);
++    const b = right.get(key);
++    const old = baseline.get(key);
 +    let chosen;
 +    if (equalValue(a, b) || equalValue(b, old)) chosen = a;
 +    else if (equalValue(a, old)) chosen = b;
@@ -2674,30 +2679,30 @@ index 0000000000000000000000000000000000000000..614ba6e5a4c07ca071092b11fb3e6fff
 +    else if (prefer === "local") chosen = a;
 +    else if (prefer === "cloud") chosen = b;
 +    else throw new Error("choice");
-+    if (chosen !== undefined) result[key] = chosen;
++    if (chosen !== undefined) result.set(key, chosen);
 +  }
-+  return result;
++  // 维持无原型的结果字典，保留与原型属性同名的同步键。
++  return Object.assign(Object.create(null), Object.fromEntries(result));
 +}
-+const roots = ["bar", "other", "mobile"];
 +function flatten(tree) {
-+  const entries = Object.create(null);
++  const entries = new Map();
 +  function add(rows, parent, depth) {
 +    if (!Array.isArray(rows) || depth > 128) throw new Error("invalid");
 +    let index = 0;
 +    for (const row of rows) {
-+      if (!row || typeof row.id !== "string" || Object.hasOwn(entries, row.id))
++      if (!row || typeof row.id !== "string" || entries.has(row.id))
 +        throw new Error("invalid");
-+      entries[row.id] = {
++      entries.set(row.id, {
 +        parent,
 +        index: index++,
 +        title: row.title,
 +        ...(row.children ? {} : { url: row.url }),
-+      };
++      });
 +      if (row.children) add(row.children, row.id, depth + 1);
 +    }
 +  }
-+  for (const root of roots) add(tree[root], root, 0);
-+  return entries;
++  for (const [root, nodes] of bookmarkRoots(tree)) add(nodes, root, 0);
++  return Object.fromEntries(entries);
 +}
 +/** 父目录、顺序、名称与地址参与三方比较；未发生冲突的新增和删除不随用户的冲突选择丢失。 */
 +export function mergeTree(local, cloud, prior, prefer) {
@@ -2710,7 +2715,7 @@ index 0000000000000000000000000000000000000000..614ba6e5a4c07ca071092b11fb3e6fff
 +    mergeRows,
 +  );
 +  const result = { bar: [], other: [], mobile: [] };
-+  const children = new Map(roots.map((root) => [root, result[root]]));
++  const children = new Map(bookmarkRoots(result));
 +  const items = Object.entries(rows).sort(
 +    ([id, a], [other, b]) => a.index - b.index || id.localeCompare(other),
 +  );
@@ -3728,7 +3733,7 @@ index cc225e0cef9c09d5b07b7f6f9f63b2f91711b6f5..5ec93b15640b9a39cb900b70cf10e3df
              <span class="name">$i18n{aiControlLabel}</span>
              <span class="hint">$i18n{aiControlHint}</span>
 diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
-index e6717719d8c88d7b378154f18d23fdc9352ae911..cd4c6f8977e9c29a65885d2fb1e55c586a1becf1 100644
+index e6717719d8c88d7b378154f18d23fdc9352ae911..126cfbfd84d77f185bb1763ee05f4ef47d2fb498 100644
 --- a/chrome/browser/resources/aegis/aegis.ts
 +++ b/chrome/browser/resources/aegis/aegis.ts
 @@ -1,4 +1,5 @@
@@ -3737,7 +3742,17 @@ index e6717719d8c88d7b378154f18d23fdc9352ae911..cd4c6f8977e9c29a65885d2fb1e55c58
  
  import '/strings.m.js';
  import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
-@@ -1095,6 +1096,7 @@ function fillBrowserAgent(status: AegisStatus) {
+@@ -20,7 +21,8 @@ interface PrivacyEvent {
+   count: number;
+   firstTime: number;
+   lastTime: number;
+-  details: string[];
++  // 旧记录可能只含原因和次数。
++  details?: string[];
+ }
+ 
+ type ModelApiFormat = 'openai'|'anthropic'|'gemini';
+@@ -1095,6 +1097,7 @@ function fillBrowserAgent(status: AegisStatus) {
    }
  }
  
@@ -3745,7 +3760,7 @@ index e6717719d8c88d7b378154f18d23fdc9352ae911..cd4c6f8977e9c29a65885d2fb1e55c58
  function fillActivityLog(events: PrivacyEvent[]) {
    const list = getRequiredElement('activity-log');
    const empty = getRequiredElement('activity-empty');
-@@ -1110,15 +1112,26 @@ function fillActivityLog(events: PrivacyEvent[]) {
+@@ -1110,15 +1113,26 @@ function fillActivityLog(events: PrivacyEvent[]) {
      const kind = document.createElement('span');
      kind.className = 'kind';
      kind.textContent = kindLabel(event.kind, zh);
@@ -3781,7 +3796,7 @@ index e6717719d8c88d7b378154f18d23fdc9352ae911..cd4c6f8977e9c29a65885d2fb1e55c58
      list.appendChild(li);
    }
  }
-@@ -1749,7 +1762,9 @@ document.addEventListener('DOMContentLoaded', () => {
+@@ -1749,7 +1763,9 @@ document.addEventListener('DOMContentLoaded', () => {
      const title = names[workspace];
      if (!title) throw Error('缺少工作区标题：' + workspace);
      getRequiredElement('workspace-title').textContent = title;
@@ -3985,7 +4000,7 @@ index d80280584131d73c33ba21250df1c1ba0cc19c18..fb8374fa807d4ec1fca510faa9efa240
 +  location.replace("chrome://settings/aegisScripts" + location.hash);
  }
 diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
-index d88cdbe523319b19d14e1cac6052aaaeb12e2a58..b0290bf4339da9612656b503820950489c810a6b 100644
+index d88cdbe523319b19d14e1cac6052aaaeb12e2a58..8b531df5c75c1ad38734f0cce362a80bdb57f02a 100644
 --- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
 +++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
 @@ -227,13 +227,13 @@
@@ -4019,7 +4034,18 @@ index d88cdbe523319b19d14e1cac6052aaaeb12e2a58..b0290bf4339da9612656b50382095048
    "也应用于子域名": [
      "Also apply to subdomains",
      "也應用於子域名"
-@@ -599,9 +595,9 @@
+@@ -507,10 +503,6 @@
+     "Print / export PDF",
+     "打印 / 導出 PDF"
+   ],
+-  "打开 Markdown 文件": [
+-    "Open Markdown file",
+-    "打開 Markdown 檔案"
+-  ],
+   "打开 Markdown 文档": [
+     "Open Markdown document",
+     "打開 Markdown 文檔"
+@@ -599,9 +591,9 @@
      "Show trail and action hints",
      "顯示軌跡與動作提示"
    ],
@@ -4032,7 +4058,7 @@ index d88cdbe523319b19d14e1cac6052aaaeb12e2a58..b0290bf4339da9612656b50382095048
    ],
    "更多文档操作": [
      "More document actions",
-@@ -1259,6 +1255,10 @@
+@@ -1259,6 +1251,10 @@
      "Preview preference saved. It applies the next time you visit a Markdown source.",
      "網站預覽設置已保存，下次訪問 Markdown 原文時應用。"
    ],
@@ -4043,7 +4069,7 @@ index d88cdbe523319b19d14e1cac6052aaaeb12e2a58..b0290bf4339da9612656b50382095048
    "请先打开在线 Markdown 原文页。": [
      "Open an online Markdown source page first.",
      "請先打開在線 Markdown 原文頁。"
-@@ -1303,9 +1303,9 @@
+@@ -1303,9 +1299,9 @@
      "No action runs. Draw a clear horizontal or vertical direction.",
      "不執行操作；請畫清楚的水平或垂直方向。"
    ],
@@ -4056,7 +4082,7 @@ index d88cdbe523319b19d14e1cac6052aaaeb12e2a58..b0290bf4339da9612656b50382095048
    ],
    "为指定网站恢复右键菜单、选取和复制。保存后重新加载网页生效。": [
      "Restore context menus, selection and copying on selected sites. Reload the site after saving.",
-@@ -1475,21 +1475,21 @@
+@@ -1475,21 +1471,21 @@
      "Enter directions manually",
      "手動輸入方向"
    ],
@@ -4087,7 +4113,7 @@ index d88cdbe523319b19d14e1cac6052aaaeb12e2a58..b0290bf4339da9612656b50382095048
    ],
    "执行动作": [
      "Action",
-@@ -1559,9 +1559,9 @@
+@@ -1559,9 +1555,9 @@
      "View page execution details",
      "查看網頁執行詳情"
    ],
@@ -4100,7 +4126,7 @@ index d88cdbe523319b19d14e1cac6052aaaeb12e2a58..b0290bf4339da9612656b50382095048
    ],
    "标签页": [
      "Tabs",
-@@ -1651,17 +1651,17 @@
+@@ -1651,17 +1647,17 @@
      "Manage installed scripts, create or import. Select a page when you test a script.",
      "管理已安裝腳本，或新增及匯入；試執行時再選擇網頁。"
    ],
@@ -4124,7 +4150,7 @@ index d88cdbe523319b19d14e1cac6052aaaeb12e2a58..b0290bf4339da9612656b50382095048
    ],
    "编辑继承的父网站规则": [
      "Edit the inherited parent-site rule",
-@@ -1763,13 +1763,13 @@
+@@ -1763,13 +1759,13 @@
      "Enter a hostname",
      "輸入網域"
    ],
@@ -5262,7 +5288,7 @@ index 6c6208ccc947d8d4b7e076c1a4d01edd6b280f95..f12cbc522ce97c0a92a282c57dedd90a
 +  <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a><a class="settings-action" href="chrome://aegis/markdown.html">打开 Markdown 文件</a></section>
  </template>
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
-index 964db7c03cc610156a2a65b565ad87cb3e3ad287..87c99a60b4f7db2841fa1fc802f3659e6671b63a 100644
+index 964db7c03cc610156a2a65b565ad87cb3e3ad287..ab585c1e77436beee92fe5b5dd8f1f813c63d872 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
 @@ -20,8 +20,9 @@ const defaultReading: ReadingPreferences = {theme: 'system', family: 'sans', fon
@@ -5293,6 +5319,15 @@ index 964db7c03cc610156a2a65b565ad87cb3e3ad287..87c99a60b4f7db2841fa1fc802f3659e
        ['reading', 'aegisReadingTitle'], ['gestures', 'aegisGesturesTitle'], ['privacy', 'aegisPrivacyTitle'],
      ]);
      return loadTimeData.getString(titles.get(mode) || 'aegisEnhancementsTitle');
+@@ -184,7 +189,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+     // 只展开命中项的祖先区域；嵌入内容各自定位，不展开无关高级选项。
+     this.shadowRoot?.querySelectorAll('[data-search-match]').forEach(node => node.removeAttribute('data-search-match'));
+     const needle = query.trim().toLocaleLowerCase();
+-    const target = needle ? [...this.checkedRoot_().querySelectorAll<HTMLElement>('label, summary, h3, p, a, button')].find(node => node.textContent?.toLocaleLowerCase().includes(needle)) : null;
++    const target = needle ? [...this.checkedRoot_().querySelectorAll<HTMLElement>('label, summary, h3, p, a, button')].find(node => node.textContent.toLocaleLowerCase().includes(needle)) : null;
+     if (target) {
+       target.dataset['searchMatch'] = 'true';
+       let parent = target.parentElement;
 @@ -205,7 +210,18 @@ export class SettingsAegisPageElement extends PolymerElement {
      i18n.setLocale(loadTimeData.getString('aegisLocale'));
      this.translate_ = i18n.t;
@@ -5301,7 +5336,7 @@ index 964db7c03cc610156a2a65b565ad87cb3e3ad287..87c99a60b4f7db2841fa1fc802f3659e
 +    if (this.mode === 'scripts' || this.mode === 'proxy') {
 +      // 路由卸载会撤销事件订阅、轮询和过期回包，返回时重新读取本次会话。
 +      const lifecycle = new AbortController();
-+      this.cleanup_ = () => lifecycle.abort();
++      this.cleanup_ = () => { lifecycle.abort(); };
 +      if (this.mode === 'scripts') {
 +        const scripts = await import('/' + 'aegis/enhancements.js');
 +        if (!lifecycle.signal.aborted) await scripts.initializeEnhancements(this.element_('enhancement-root'), lifecycle.signal);

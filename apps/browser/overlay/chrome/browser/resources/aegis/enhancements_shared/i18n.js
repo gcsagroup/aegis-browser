@@ -503,10 +503,6 @@
     "Print / export PDF",
     "打印 / 導出 PDF"
   ],
-  "打开 Markdown 文件": [
-    "Open Markdown file",
-    "打開 Markdown 檔案"
-  ],
   "打开 Markdown 文档": [
     "Open Markdown document",
     "打開 Markdown 文檔"

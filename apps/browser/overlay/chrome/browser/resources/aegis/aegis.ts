@@ -21,7 +21,8 @@ interface PrivacyEvent {
   count: number;
   firstTime: number;
   lastTime: number;
-  details: string[];
+  // 旧记录可能只含原因和次数。
+  details?: string[];
 }
 
 type ModelApiFormat = 'openai'|'anthropic'|'gemini';
