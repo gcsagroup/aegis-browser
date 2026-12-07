@@ -1,4 +1,5 @@
 // Copyright 2026 GCSA
+// 本地核心在独立 IO 线程启动、校验并清理，网页代理和手动测速各自持有实例。
 #include "chrome/browser/aegis/access/access_local_core_manager.h"
 
 #include <algorithm>
@@ -55,6 +56,7 @@
 
 #if BUILDFLAG(IS_WIN)
 #include "chrome/browser/aegis/access/access_local_core_win.h"
+#include "chrome/browser/aegis/access/access_private_files_win.h"
 #else
 #include <signal.h>
 #include <unistd.h>
@@ -163,19 +165,20 @@ std::string ReadConfiguredAccessNodeId(const AccessLocalCoreInput& input) {
 }
 
 namespace {
-constexpr auto kCanaryAnnotation = net::DefineNetworkTrafficAnnotation(
-    "aegis_access_local_core_canary", R"(
+constexpr auto kCanaryAnnotation =
+    net::DefineNetworkTrafficAnnotation("aegis_access_local_core_canary", R"(
       semantics {
         sender: "Aegis Access local core"
-        description: "Checks the authorized Alpha or DEV proxy before retrying a failed navigation."
-        trigger: "User asks to retry through the proxy."
+        description: "Validates a proxy connection or measures subscription latency."
+        trigger: "User enables site proxy, visits an enabled site or tests nodes."
         data: "A fixed HTTPS connectivity request and process-local proxy authentication. No browsing URL or cookies."
-        destination: GOOGLE_OWNED_SERVICE
+        destination: OTHER
+        destination_other: "Huawei connectivity check for subscription nodes, Google for test nodes"
       }
       policy {
         cookies_allowed: NO
-        setting: "Only the explicitly enabled DEV local-node binding can start this check."
-        policy_exception_justification: "User-initiated DEV proxy validation."
+        setting: "Disable the site proxy or clear the selected node."
+        policy_exception_justification: "User-initiated site proxy validation."
       })");
 constexpr char kCanary[] = "https://www.gstatic.com/generate_204";
 constexpr auto kInternalCanaryAnnotation = net::DefineNetworkTrafficAnnotation(
@@ -288,11 +291,13 @@ class AccessLocalCoreManager::ShutdownHandle
 
 class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
  public:
-  Worker(AccessLocalCoreInput input, std::shared_ptr<ShutdownHandle> shutdown
+  Worker(AccessLocalCoreInput input, std::string subscription,
+         std::shared_ptr<ShutdownHandle> shutdown
 #if BUILDFLAG(IS_MAC)
       , std::shared_ptr<AccessTestNodeVaultMac::RuntimeLease> reference_lease
 #endif
-      ) : input_(std::move(input)), shutdown_(std::move(shutdown))
+      ) : input_(std::move(input)), subscription_(std::move(subscription)),
+          shutdown_(std::move(shutdown))
 #if BUILDFLAG(IS_MAC)
       , runtime_reference_lease_(std::move(reference_lease))
 #endif
@@ -300,9 +305,11 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
     shutdown_->SetWorker(this);
   }
   ~Worker() override {
-    const bool retired = StopChild();
+    // 各平台都要回收子进程；macOS 还需隔离无法确认退出的内部核心。
 #if BUILDFLAG(IS_MAC)
-    if (!retired) QuarantineInternalCore();
+    if (!StopChild()) QuarantineInternalCore();
+#else
+    StopChild();
 #endif
     shutdown_->SetWorker(nullptr);
     // The worker is going away. Record confirmed reap while its handle can
@@ -373,6 +380,25 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
           "Proxy connectivity check timed out."));
     }
     StartProbe();
+  }
+
+  // 复用正式连接的校验与清理流程，拒绝在已经服务网页的核心上测速。
+  void Measure(base::OnceCallback<void(std::optional<int>)> done) {
+    if (subscription_.empty() || completion_ || Running()) {
+      std::move(done).Run(std::nullopt);
+      return;
+    }
+    Prepare(base::BindOnce(
+        [](Worker* worker, base::OnceCallback<void(std::optional<int>)> done,
+           AccessLocalCoreReady result) {
+          std::optional<int> delay;
+          if (result.ready) {
+            delay = worker->probe_delay_ms_;
+            worker->StopChild();
+          }
+          std::move(done).Run(delay);
+        },
+        base::Unretained(this), std::move(done)));
   }
 
   void Verify(base::OnceCallback<void(AccessLocalCoreReady)> completion) {
@@ -493,7 +519,19 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
         input_.source != AccessLocalCoreSource::kPrivateTestBundle) return false;
     std::string manifest_json;
     std::string node_json;
-    if (!base::ReadFileToStringWithMaxSize(input_.manifest, &manifest_json, 65536) ||
+    // 订阅仅提供握手参数。路径与 Windows amd64 核心摘要由客户端固定，
+    // 后续沿用私有目录、精确字节校验和退出清理，不启动服务器指定的程序。
+    if (!subscription_.empty()) {
+      base::FilePath root;
+      if (!base::PathService::Get(base::DIR_EXE, &root)) return false;
+      base::DictValue bundled;
+      bundled.Set("binaryPath", root.AppendASCII("AegisLink")
+                                    .AppendASCII("xray.exe").AsUTF8Unsafe());
+      bundled.Set("binarySha256",
+                  "b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e");
+      manifest_json = base::WriteJson(bundled).value_or("");
+      node_json = subscription_;
+    } else if (!base::ReadFileToStringWithMaxSize(input_.manifest, &manifest_json, 65536) ||
         !base::ReadFileToStringWithMaxSize(input_.node_config, &node_json, 1024 * 1024))
       return false;
     auto manifest = base::JSONReader::ReadDict(manifest_json, base::JSON_PARSE_RFC);
@@ -540,7 +578,18 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
     // The selected outbound is copied privately; no subscription, system
     // routing, original V2Ray process or original input file is changed.
 #if BUILDFLAG(IS_WIN)
-    if (!CreatePrivateCoreDirectory(directory_)) return false;
+    if (!CreatePrivateCoreDirectory(directory_)) {
+      base::FilePath home;
+      if (subscription_.empty() || !base::PathService::Get(base::DIR_HOME, &home) ||
+          !IsSafeSubscriptionRoot(home)) return false;
+      // 只创建全新的当前用户独占目录，绝不复用已有路径。
+      const auto path = home.AppendASCII("AegisAccess-" + Token());
+      if (!CreatePrivateAccessDirectory(path)) return false;
+      if (!directory_.Set(path)) {
+        base::DeleteFile(path);
+        return false;
+      }
+    }
     // Launch the exact bytes that passed the pin, from the private directory.
     binary = directory_.GetPath().AppendASCII("xray.exe");
     {
@@ -757,7 +806,8 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
       context_ = builder.Build();
     }
     auth_attempts_ = 0;
-    GURL target(kCanary);
+    GURL target(subscription_.empty() ? kCanary :
+        "https://connectivitycheck.platform.hicloud.com/generate_204");
 #if BUILDFLAG(IS_MAC)
     if (IsInternal()) target = input_.internal_test_profile->canary_url;
 #endif
@@ -810,6 +860,9 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
                    base::BindOnce(&Worker::StartProbe, base::Unretained(this)));
       return;
     }
+    // 每次重试都会新建请求，只计最终请求到响应头的时间，排除核心启动和等待。
+    probe_delay_ms_ = static_cast<int>(
+        (base::TimeTicks::Now() - request->creation_time()).InMilliseconds());
     Complete(error == net::OK && request->GetResponseCode() == 204 && authenticated_,
               "The authorized proxy could not complete the HTTPS check.");
   }
@@ -849,6 +902,13 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
         AccessHeldListenerStillMatchesMac(held_listener_lease_.get(), *listener_proof_) &&
         AccessOwnedListenerStillMatchesMac(*owned_child_, *listener_proof_);
 #endif
+    // 首次认证成功说明进程已读取配置。立即移除磁盘上的握手资料，
+    // 后续复核不需要文件；删除失败就停止核心并清理整个私有目录。
+    if (ready && !subscription_.empty() &&
+        !base::DeleteFile(directory_.GetPath().AppendASCII("config.json"))) {
+      ready = false;
+      error = "Cannot remove the private proxy configuration.";
+    }
     timeout_.Stop();
     retry_.Stop();
     request_.reset();
@@ -1069,6 +1129,7 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
   }
 
   AccessLocalCoreInput input_;
+  const std::string subscription_;
   std::shared_ptr<ShutdownHandle> shutdown_;
 #if BUILDFLAG(IS_WIN)
   base::win::ScopedHandle job_;
@@ -1091,6 +1152,7 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
   bool authenticated_ = false;
   bool retirement_pending_ = false;
   bool child_reaped_ = false;
+  int probe_delay_ms_ = 0;
   int auth_attempts_ = 0;
   base::TimeTicks started_;
   base::TimeTicks probe_deadline_;
@@ -1129,7 +1191,10 @@ void AccessLocalCoreManager::ShutdownHandle::StopOnCoreThread() {
   }, shared_from_this()));
 }
 
-AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input) {
+AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input)
+    : AccessLocalCoreManager(std::move(input), {}) {}
+AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input,
+                                               std::string subscription) {
   base::Thread::Options options;
   options.message_pump_type = base::MessagePumpType::IO;
   thread_ = std::make_unique<base::Thread>("AccessLocalCore");
@@ -1152,7 +1217,7 @@ AccessLocalCoreManager::AccessLocalCoreManager(AccessLocalCoreInput input) {
   }
 #endif
   worker_ = base::SequenceBound<Worker>(thread_->task_runner(), std::move(input),
-                                      shutdown_
+                                      std::move(subscription), shutdown_
 #if BUILDFLAG(IS_MAC)
                                       , std::move(reference_lease)
 #endif
@@ -1171,6 +1236,11 @@ void AccessLocalCoreManager::Prepare(
     base::OnceCallback<void(AccessLocalCoreReady)> completion) {
   worker_.AsyncCall(&Worker::Prepare).WithArgs(
       base::BindPostTaskToCurrentDefault(std::move(completion)));
+}
+void AccessLocalCoreManager::Measure(
+    base::OnceCallback<void(std::optional<int>)> completion) {
+  worker_.AsyncCall(&Worker::Measure)
+      .WithArgs(base::BindPostTaskToCurrentDefault(std::move(completion)));
 }
 void AccessLocalCoreManager::Verify(
     base::OnceCallback<void(AccessLocalCoreReady)> completion) {

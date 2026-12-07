@@ -20,8 +20,9 @@ const defaultReading: ReadingPreferences = {theme: 'system', family: 'sans', fon
 export class SettingsAegisPageElement extends PolymerElement {
   static get is() { return 'settings-aegis-page'; }
   static get template() { return getTemplate(); }
-  static get properties() { return {mode: {type: String}}; }
+  static get properties() { return {mode: {type: String}, proxyAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisProxyAvailable')}}; }
   declare mode: string;
+  declare protected proxyAvailable_: boolean;
   private statusListener_: WebUiListener|undefined;
   private translate_: (value: string) => string = value => value;
   private cleanup_: (() => void)|undefined;
@@ -46,11 +47,15 @@ export class SettingsAegisPageElement extends PolymerElement {
     if (this.formDirty_ || this.readingDirty_ || this.frameDirty_.size || this.savesPending_) { event.preventDefault(); event.returnValue = ''; }
   };
   protected isMode_(mode: string, expected: string): boolean { return mode === expected; }
+  protected backPath_(mode: string): string { return mode === 'scripts' ? '/aegisEnhancements' : '/aegis'; }
+  protected backTitle_(mode: string): string {
+    return loadTimeData.getString(mode === 'scripts' ? 'aegisEnhancementsTitle' : 'aegisSettingsTitle');
+  }
   protected pageTitle_(mode: string): string {
     const titles = new Map([
       ['home', 'aegisSettingsTitle'], ['ai', 'aegisAiTitle'], ['experiments', 'aegisExperimentsTitle'],
       ['downloads', 'aegisDownloadsTitle'], ['tools', 'aegisToolsTitle'], ['enhancements', 'aegisEnhancementsTitle'],
-      ['ocr', 'aegisOcrTitle'],
+      ['ocr', 'aegisOcrTitle'], ['scripts', 'aegisScriptsTitle'], ['proxy', 'aegisProxyTitle'],
       ['reading', 'aegisReadingTitle'], ['gestures', 'aegisGesturesTitle'], ['privacy', 'aegisPrivacyTitle'],
     ]);
     return loadTimeData.getString(titles.get(mode) || 'aegisEnhancementsTitle');
@@ -184,7 +189,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     // 只展开命中项的祖先区域；嵌入内容各自定位，不展开无关高级选项。
     this.shadowRoot?.querySelectorAll('[data-search-match]').forEach(node => node.removeAttribute('data-search-match'));
     const needle = query.trim().toLocaleLowerCase();
-    const target = needle ? [...this.checkedRoot_().querySelectorAll<HTMLElement>('label, summary, h3, p, a, button')].find(node => node.textContent?.toLocaleLowerCase().includes(needle)) : null;
+    const target = needle ? [...this.checkedRoot_().querySelectorAll<HTMLElement>('label, summary, h3, p, a, button')].find(node => node.textContent.toLocaleLowerCase().includes(needle)) : null;
     if (target) {
       target.dataset['searchMatch'] = 'true';
       let parent = target.parentElement;
@@ -205,7 +210,18 @@ export class SettingsAegisPageElement extends PolymerElement {
     i18n.setLocale(loadTimeData.getString('aegisLocale'));
     this.translate_ = i18n.t;
     i18n.translate(this.checkedRoot_());
-    if (this.mode === 'gestures') {
+    if (this.mode === 'scripts' || this.mode === 'proxy') {
+      // 路由卸载会撤销事件订阅、轮询和过期回包，返回时重新读取本次会话。
+      const lifecycle = new AbortController();
+      this.cleanup_ = () => { lifecycle.abort(); };
+      if (this.mode === 'scripts') {
+        const scripts = await import('/' + 'aegis/enhancements.js');
+        if (!lifecycle.signal.aborted) await scripts.initializeEnhancements(this.element_('enhancement-root'), lifecycle.signal);
+      } else {
+        const proxy = await import('/' + 'aegis/proxy.js');
+        if (!lifecycle.signal.aborted) proxy.initializeProxy(this.element_('proxy-root'), lifecycle.signal);
+      }
+    } else if (this.mode === 'gestures') {
       const module = await import('/' + 'aegis/gestures.js');
       if (!this.isConnected) return;
       this.cleanup_ = module.initializeGestures(this.shadowRoot);
@@ -359,8 +375,6 @@ export class SettingsAegisPageElement extends PolymerElement {
     };
     this.element_<HTMLFormElement>('rule-editor').onsubmit = event => { event.preventDefault(); void this.saveRule_(); };
     this.renderRules_();
-    const tab = new URLSearchParams(location.hash.slice(1)).get('tab');
-    if (tab) this.message_(this.translate_('网站规则在此管理；脚本操作请打开用户脚本管理器。'));
   }
   private ruleScope_() {
     this.element_('rule-inherited').hidden = true;
@@ -413,15 +427,20 @@ export class SettingsAegisPageElement extends PolymerElement {
   }
   private renderRules_() {
     const list = this.element_('rules'); list.replaceChildren();
-    const query = this.input_('rule-search').value.trim().toLocaleLowerCase();
-    for (const rule of this.state_.sites || []) {
+    // 最后一条规则删除后清除旧筛选；搜索无结果时仍保留输入框。
+    const sites = this.state_.sites || [];
+    const search = this.input_('rule-search');
+    this.element_('rule-filters').hidden = sites.length === 0;
+    if (!sites.length) search.value = '';
+    const query = search.value.trim().toLocaleLowerCase();
+    for (const rule of sites) {
       if (!rule.origin.toLocaleLowerCase().includes(query)) continue;
       const row = document.createElement('div'); row.className = 'managed-row';
       const title = document.createElement('span'); title.textContent = rule.origin;
       const detail = document.createElement('small');
-      const labels = rule.disabled ? ['已暂停'] : [rule.menu ? '恢复右键' : '', rule.copy ? '选取和复制' : '', rule.debug ? '调试兼容' : '', rule.subdomains ? '含子域名' : ''].filter(Boolean);
+      const labels = rule.disabled ? ['已停用'] : [rule.menu ? '恢复右键' : '', rule.copy ? '选取和复制' : '', rule.debug ? '调试兼容' : '', rule.subdomains ? '含子域名' : ''].filter(Boolean);
       detail.textContent = labels.map(value => this.translate_(value)).join(' · ') || this.translate_('未启用增强选项'); title.append(detail);
-      row.append(title, this.button_('编辑', () => { this.editRule_(rule); }), this.button_(rule.disabled ? '恢复' : '暂停', async () => {
+      row.append(title, this.button_('编辑', () => { this.editRule_(rule); }), this.button_(rule.disabled ? '开启' : '停用', async () => {
         this.state_ = await this.request_({op: 'site-save', rule: {...rule, disabled: !rule.disabled}, expected: rule}); this.renderRules_(); this.message_(this.translate_('已保存，重新加载对应网页后生效。'));
       }), this.button_('移除', async () => {
         if (!confirm(this.translate_('移除此网站规则？不会删除用户脚本，也不会刷新网页。') + '\n' + rule.origin)) return;
@@ -429,7 +448,8 @@ export class SettingsAegisPageElement extends PolymerElement {
       }));
       list.append(row);
     }
-    if (!list.childElementCount) list.textContent = this.translate_(query ? '没有匹配的网站。' : '还没有网站规则。点击“添加网站”开始。');
+    list.classList.toggle('settings-empty', !list.childElementCount);
+    if (!list.childElementCount) list.textContent = this.translate_(query ? '没有匹配的网站。' : '尚未添加网站规则');
   }
 
 }

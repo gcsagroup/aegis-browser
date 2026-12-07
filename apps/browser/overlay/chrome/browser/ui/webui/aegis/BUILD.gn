@@ -29,15 +29,28 @@ if (!is_android) {
     sources = [
       "link_browser_login.cc",
       "link_browser_login.h",
+      "link_session.cc",
+      "link_session.h",
     ]
     deps = [
+      ":link_background_sync",
       ":link_configuration",
       ":link_first_run_choice",
       "//base",
+      "//chrome/browser/profiles:profile",
+      "//chrome/common",
       "//chrome/common/aegis",
+      "//components/prefs",
       "//content/public/browser",
+      "//net",
+      "//services/network/public/cpp",
+      "//services/network/public/mojom",
       "//url",
     ]
+    # Windows 的订阅绑定和头像使用同一份已验证的身份。
+    if (is_win && current_cpu == "x64") {
+      deps += [ ":link_subscription" ]
+    }
   }
 
   source_set("link_first_run_choice") {
@@ -48,6 +61,24 @@ if (!is_android) {
     public_deps = [ "//base", "//content/public/browser" ]
   }
 
+  # 头像菜单和账号页共用宿主，关闭回调只属于它创建的 WebContents。
+  source_set("link_signout_dialog") {
+    sources = [
+      "link_signout_dialog.cc",
+      "link_signout_dialog.h",
+    ]
+    public_deps = [ "//base", "//content/public/browser" ]
+    deps = [
+      "//chrome/browser:browser_process",
+      "//chrome/browser/ui/webui",
+      "//chrome/common/aegis",
+      "//components/web_modal",
+      "//ui/gfx/geometry",
+      "//ui/web_dialogs",
+      "//url",
+    ]
+  }
+
   # 显式生成依赖保证切换环境后重新编译账号网络客户端。
   action("link_configuration") {
     script = "link_environment.py"
@@ -56,6 +87,38 @@ if (!is_android) {
       "--environment=$aegis_link_environment",
       "--portal=$aegis_link_portal",
       "--output=" + rebase_path(outputs[0], root_build_dir),
+    ]
+  }
+}
+
+# 工具栏与代理页共享订阅服务，两者之间没有 UI 依赖。
+if (is_win && current_cpu == "x64") {
+  source_set("link_subscription") {
+    sources = [
+      "link_node_latency.cc",
+      "link_node_latency.h",
+      "link_proxy_route.cc",
+      "link_proxy_route.h",
+      "link_rules.cc",
+      "link_rules.h",
+      "link_subscription.cc",
+      "link_subscription.h",
+    ]
+    deps = [
+      ":link_configuration",
+      "//base",
+      "//chrome/browser/aegis/access:access_local_core_manager",
+      "//chrome/browser/aegis/access:access_network_context_transport",
+      "//chrome/browser/profiles:profile",
+      "//chrome/common/aegis",
+      "//components/prefs",
+      "//content/public/browser",
+      "//crypto",
+      "//mojo/public/cpp/bindings",
+      "//net",
+      "//services/network/public/cpp",
+      "//services/network/public/mojom",
+      "//url",
     ]
   }
 }
@@ -101,19 +164,44 @@ source_set("aegis") {
     sources += [ "aegis_capture_vision.mm" ]
     frameworks = [ "Vision.framework" ]
   }
+  if (is_win && current_cpu == "x64") {
+    deps += [ ":link_subscription" ]
+  }
   if (!is_android) {
     sources += [
       "link_account_handler.cc",
       "link_account_handler.h",
+      "link_collections.h",
+      "link_history.cc",
+      "link_history.h",
+      "link_personal_data.cc",
       "link_profile_data.cc",
       "link_profile_data.h",
+      "link_software_data.cc",
+      "link_signout_extensions.cc",
+      "link_signout_extensions.h",
     ]
     deps += [
       ":link_background_sync",
       ":link_browser_login",
       ":link_configuration",
       ":link_first_run_choice",
+      ":link_signout_dialog",
+      "//chrome/browser/autofill",
       "//chrome/browser/bookmarks",
+      "//chrome/browser/extensions",
+      "//chrome/browser/history",
+      "//chrome/browser/reading_list",
+      "//chrome/browser/themes",
+      "//chrome/browser/web_applications",
+      "//components/autofill/core/browser",
+      "//components/crx_file",
+      "//components/history/core/browser",
+      "//components/history/core/common",
+      "//components/reading_list/core",
+      "//components/sync",
+      "//extensions/browser",
+      "//extensions/common",
       "//components/bookmarks/browser",
     ]
     sources += [

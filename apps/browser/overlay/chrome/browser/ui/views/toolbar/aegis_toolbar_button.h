@@ -7,6 +7,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/aegis/aegis_service.h"  // nogncheck
+#include "chrome/browser/ui/views/toolbar/aegis_shield_icon.h"
 #include "chrome/browser/ui/views/toolbar/toolbar_button.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/views/view_tracker.h"
@@ -17,8 +18,7 @@ namespace content {
 class WebContents;
 }
 
-// Browser-native Aegis entry point. It intentionally lives in the toolbar
-// instead of a page injection or extension surface.
+// 原生工具栏入口，按当前标签的防护摘要更新图标，不向网页注入 UI。
 class AegisToolbarButton : public ToolbarButton,
                            public aegis::AegisServiceObserver {
   METADATA_HEADER(AegisToolbarButton, ToolbarButton)
@@ -29,7 +29,10 @@ class AegisToolbarButton : public ToolbarButton,
   AegisToolbarButton& operator=(const AegisToolbarButton&) = delete;
   ~AegisToolbarButton() override;
 
+  // 跟随活动标签切换。空页或已销毁页面不得沿用上一页的计数。
   void Update(content::WebContents* web_contents);
+  // 主题、触控尺寸或计数变化时，用当前工具栏颜色重建各状态的图像。
+  void UpdateIcon() override;
 
   // aegis::AegisServiceObserver:
   void OnAegisStateChanged() override;
@@ -38,6 +41,7 @@ class AegisToolbarButton : public ToolbarButton,
   void OnPressed();
   void Refresh();
   void ClearIntroHighlight();
+  void SetShield(aegis::ShieldStatus status, int count);
 
   const raw_ptr<BrowserWindowInterface> browser_;
   // 页面可先于窗口及工具栏销毁；缓存引用必须随页面生命周期自动失效。
@@ -45,6 +49,8 @@ class AegisToolbarButton : public ToolbarButton,
   raw_ptr<aegis::AegisService> observed_service_ = nullptr;
   views::ViewTracker bubble_tracker_;
   base::OneShotTimer intro_timer_;
+  aegis::ShieldStatus status_ = aegis::ShieldStatus::kNeutral;
+  int icon_count_ = 0;
 };
 
 #endif  // CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_TOOLBAR_BUTTON_H_

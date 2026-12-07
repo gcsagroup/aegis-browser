@@ -12,7 +12,18 @@ generate_grd("enhancement_resources") {
     "account.js",
     "account.css",
     "account_sync.js",
+    "account_signout.js",
     "account_crypto.js",
+    "account_bookmarks.js",
+    "account_catalog.js",
+    # 代理是独立 WebUI，不随账号同步页或后台同步任务载入。
+    "proxy.html",
+    "proxy.js",
+    "proxy.css",
+    "account_proxy.js",
+    "account_base.js",
+    "account_merge.js",
+    "account_local.js",
     "enhancements.html",
     "enhancements.css",
     "enhancements.js",
@@ -39,6 +50,7 @@ generate_grd("enhancement_resources") {
     "enhancements_shared/vendor/highlight.min.js",
     "enhancements_shared/vendor/markdown-it.min.js",
     "enhancements_shared/vendor/highlight-LICENSE",
+    "settings_shared.css",
   ]
 }
 

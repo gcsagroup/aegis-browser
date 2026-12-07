@@ -1,10 +1,13 @@
+// 脚本编辑器随设置路由挂载。旧书签及工具栏深链接可保留目标标签与脚本。
 import "/strings.m.js";
 import { loadTimeData } from "chrome://resources/js/load_time_data.js";
 import "./enhancements_shared/i18n.js";
+import "./enhancements_shared/core.js";
+import "./enhancements_shared/vendor/acorn.js";
 const uiText = value => globalThis.AegisI18n.t(value);
 // Copyright 2026 GCSA
 import { sendWithPromise } from "chrome://resources/js/cr.js";
-export async function initializeEnhancements(root = document) {
+export async function initializeEnhancements(root, signal) {
   globalThis.AegisI18n.setLocale(loadTimeData.getString("aegisLocale"));
   globalThis.AegisI18n.translate(root);
 const $ = (id) => root.querySelector("#" + id),
@@ -19,7 +22,10 @@ const notify = (text) => {
   $("notice").textContent = text;
 };
 async function request(value) {
+  // 用户离开设置后，旧请求不得继续触发后续编辑器操作。
+  signal.throwIfAborted();
   const r = await sendWithPromise("aegisEnhancements", value);
+  signal.throwIfAborted();
   if (r.error) throw Error(typeof r.error === "string" ? r.error : r.error.message);
   if (r.result?.exceptionDetails)
     throw Error(
@@ -72,7 +78,12 @@ function edit(script) {
   renderEditorRuntime();
 }
 const hasDraft = () => !$("editor").hidden && editBaseline !== JSON.stringify([$("source").value, $("world").value, $("frames").checked]);
-window.addEventListener("beforeunload", event => { if (hasDraft()) { event.preventDefault(); event.returnValue = ""; } });
+window.addEventListener("beforeunload", event => {
+  if (hasDraft()) { event.preventDefault(); event.returnValue = ""; }
+}, {signal});
+window.addEventListener("aegis-settings-before-route", event => {
+  if (hasDraft() && !confirm(uiText("返回列表将关闭未保存的编辑内容，继续？"))) event.preventDefault();
+}, {signal});
 function check() {
   const source = $("source").value,
     m = core.parse(source);
@@ -109,6 +120,12 @@ function render(next) {
     " · " +
     (state.destination || uiText("请在防护中心配置"));
   $("scripts").replaceChildren();
+  const noScripts = !state.scripts?.length;
+  $("script-filters").hidden = noScripts;
+  if (noScripts) {
+    $("script-search").value = "";
+    $("script-filter").value = "all";
+  }
   for (const script of state.scripts || []) {
     const query = $("script-search")?.value.trim().toLocaleLowerCase() || "";
     const filter = $("script-filter")?.value || "all";
@@ -165,13 +182,15 @@ function render(next) {
     );
     $("scripts").append(row);
   }
-  if (!$("scripts").childElementCount) $("scripts").textContent = uiText(state.scripts?.length ? "没有匹配的脚本。" : "还没有脚本。可以手动编写、AI 编写或导入。");
+  const empty = !$("scripts").childElementCount;
+  $("scripts").classList.toggle("settings-empty", empty);
+  if (empty) $("scripts").textContent = uiText(noScripts ? "尚未安装用户脚本" : "没有匹配的脚本。");
   $("sites").replaceChildren();
   for (const site of state.sites || []) {
     const row = document.createElement("div");
     row.className = "item";
     row.append(
-      button(site.origin + (site.disabled ? uiText("（暂停）") : ""), () => { showRule(site); $("site-editor").open = true; }),
+      button(site.origin + (site.disabled ? " · " + uiText("已停用") : ""), () => { showRule(site); $("site-editor").open = true; }),
       button(uiText("删除"), async () =>
         render(await request({ op: "site-remove", origin: site.origin })),
       ),
@@ -282,6 +301,7 @@ action("back-list", () => {
   generation++;
   $("editor").hidden = true;
   $("manager").hidden = false;
+  $("new").focus();
 });
 action("enable-reviewed", async () => {
   const metadata = check();
@@ -442,13 +462,12 @@ try {
   const deepScript = new URLSearchParams(location.hash.slice(1)).get("script");
   if (deepScript === "new") edit(null);
   else if (deepScript) { const saved = state.scripts.find(script => script.id === deepScript); if (saved) edit(saved); }
-  if (!state.scripts?.length) $("scripts").textContent = uiText("还没有脚本。导入或新建后，先检查草稿和权限。");
-  notify(state.error || uiText("管理已安装脚本，或新建与导入；试运行时再选择网页。"));
+  notify(state.error || "");
 } catch (e) {
   notify(e.message);
 }
 
 }
-if (document.getElementById("enhancement-root")) {
-  await initializeEnhancements();
+if (location.origin === "chrome://aegis" && location.pathname === "/enhancements.html") {
+  location.replace("chrome://settings/aegisScripts" + location.hash);
 }

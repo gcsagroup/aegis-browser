@@ -5,6 +5,8 @@
 #include <optional>
 #include <string>
 #include "base/memory/weak_ptr.h"
+#include "base/task/cancelable_task_tracker.h"
+#include "components/history/core/browser/history_types.h"
 #include "content/public/browser/web_ui_message_handler.h"
 namespace network {
 class SimpleURLLoader;
@@ -18,6 +20,12 @@ class LinkAccountHandler : public content::WebUIMessageHandler {
  private:
   void OnJavascriptDisallowed() override;
   void Dispatch(const base::ListValue& args);
+  // 查询返回时再次检查当前账号；离开可信页面后撤销未完成的历史读取。
+  void HistoryReady(std::string callback,
+                    std::string account,
+                    base::DictValue input,
+                    history::QueryResults rows);
+  base::CancelableTaskTracker history_tasks_;
   void Fetch(std::string callback,
              std::string action,
              std::string path,

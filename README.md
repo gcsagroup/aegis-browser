@@ -18,6 +18,16 @@
 
 Aegis Browser 1.0.3 is available for iPhone and iPad. This maintenance release updates the website, support and privacy policy links in Settings → About, where open source notices are also available offline. [Release notes](https://github.com/gcsagroup/aegis-browser/releases/tag/ios/1.0.3-release.20)
 
+## Desktop account and sync
+
+On first launch, choose **Sign in to Aegis Link** or **Not now** in the welcome window. Signing in from the welcome window or the toolbar avatar opens the browser’s New Tab page. If an external link started the browser, it opens that link after the welcome window closes. Open the toolbar avatar to see your account name and email. **Manage your Aegis Link account** opens the account overview in the portal (`/account`). Choose **Sign out of Aegis Browser** in the avatar menu or account settings to open the same confirmation dialog in the current tab. Extensions stay installed by default. You can review and choose to remove eligible account extensions and their data from this device. **Your account in Aegis Browser** lets you choose what to sync. Enabled items sync automatically after sign-in.
+
+Sign in to the same account on each device with **Bookmarks** enabled. On a profile’s first sign-in, its bookmarks bar, other bookmarks, mobile bookmarks and subfolders merge automatically with the account. Other enabled categories also sync automatically on first sign-in. Entries kept private across account changes or upgrades stay on the device. Later edits, moves and deletions sync by bookmark. On upgrade, bookmarks in the original account folder move back to the bookmarks bar. If two devices make conflicting edits, choose **Resolve sync issues** on the account page. Older passphrase-encrypted copies require their original passphrase once.
+
+All eight categories start on for a new account, including browsing history. History sync adds no date or visit-count limit and excludes open tabs. Browser retention policies and the 2 MiB encrypted collection limit still apply. Previously synced visits removed by a browser can also disappear from other devices. Switches take effect immediately and previously saved choices are preserved. After switching accounts or signing back in, older visits of uncertain ownership stay on this device. New visits follow the history switch.
+
+The development build connects to `http://localhost:5176`. Packagers select `aegis_link_environment` and `aegis_link_portal` with GN. Testing and production require an explicit HTTPS domain. The Windows and macOS release presets read `AEGIS_LINK_PRODUCTION_PORTAL` when GN generates the build.
+
 ## Core capabilities
 
 | Capability | What it does | Platform and current stage |

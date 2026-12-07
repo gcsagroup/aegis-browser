@@ -8,11 +8,13 @@
 
 #include "base/run_loop.h"
 #include "base/test/test_future.h"
+#include "base/time/time.h"
 #include "base/values.h"
 #include "build/build_config.h"
 #include "chrome/browser/aegis/aegis_service_factory.h"
 #include "chrome/common/aegis/cdp_target_filter.h"
 #include "chrome/common/aegis/pref_names.h"
+#include "chrome/common/aegis/site_control.h"
 #include "chrome/test/base/chrome_render_view_host_test_harness.h"
 #include "chrome/test/base/testing_browser_process.h"
 #include "components/prefs/pref_service.h"
@@ -324,6 +326,31 @@ TEST_F(AegisServiceModelSettingsTest,
                    ->HasUserSetting());
 }
 
+// 新选择一直保留到手动开启；写入其他站点时不能扩大旧版的限时例外。
+TEST_F(AegisServiceModelSettingsTest, SiteProtectionStaysOffUntilTurnedOn) {
+  auto* profile_prefs = profile()->GetPrefs();
+  const int64_t now = (base::Time::Now() - base::Time::UnixEpoch()).InSeconds();
+  const auto legacy = SetSitePaused("", "legacy.test", now + 600, now);
+  profile_prefs->SetString(prefs::kPausedSites, legacy);
+
+  auto* current = service();
+  const bool phishing = current->IsPhishInterstitialEnabled();
+  current->SetSiteProtectionEnabled("www.example.com", false);
+  const auto saved = profile_prefs->GetString(prefs::kPausedSites);
+  EXPECT_TRUE(IsSitePaused(saved, "cdn.example.com", now + 600));
+  EXPECT_TRUE(IsSitePaused(saved, "example.com", now + 86400 * 365));
+  EXPECT_FALSE(IsSitePaused(saved, "elsewhere.test", now));
+  EXPECT_TRUE(IsSitePaused(saved, "legacy.test", now + 599));
+  EXPECT_FALSE(IsSitePaused(saved, "legacy.test", now + 600));
+  EXPECT_EQ(phishing, current->IsPhishInterstitialEnabled());
+
+  current->SetSiteProtectionEnabled("cdn.example.com", false);
+  EXPECT_EQ(saved, profile_prefs->GetString(prefs::kPausedSites));
+  current->SetSiteProtectionEnabled("example.com", true);
+  EXPECT_FALSE(current->IsSitePaused("www.example.com"));
+  EXPECT_EQ(legacy, profile_prefs->GetString(prefs::kPausedSites));
+}
+
 TEST_F(AegisServiceModelSettingsTest,
        RegularAndIncognitoServicesAreIndependent) {
   AegisService* service = this->service();
@@ -352,7 +379,7 @@ TEST_F(AegisServiceModelSettingsTest,
   EXPECT_FALSE(off_the_record_service->IsInitializedForProfile(profile()));
 
   off_the_record_service->SetTrackerBlockingEnabled(false);
-  off_the_record_service->SetSitePaused("private.test", true);
+  off_the_record_service->SetSiteProtectionEnabled("private.test", false);
   off_the_record_service->SetAiControlEnabled(true);
   EXPECT_FALSE(off_the_record_service->IsTrackerBlockingEnabled());
   EXPECT_TRUE(service->IsTrackerBlockingEnabled());

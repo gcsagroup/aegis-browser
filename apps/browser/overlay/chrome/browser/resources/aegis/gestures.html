@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>鼠标手势 · Aegis Browser</title>
   <link rel="stylesheet" href="gestures.css">
+  <link rel="stylesheet" href="settings_shared.css">
 </head>
-<body>
+<body class="settings-surface">
   <main>
 
     <header>
       <p>按住鼠标右键画出方向，松开执行。支持网页、设置页和内置 PDF 阅读器。</p>
     </header>
-    <section aria-labelledby="options-title">
+    <section class="settings-card" aria-labelledby="options-title">
       <h2 id="options-title">基本设置</h2>
       <label class="switch-row"><span><strong>启用鼠标手势</strong><small>右键轻点仍打开菜单。按住 Shift 再右键可临时跳过手势。</small></span><input id="enabled" type="checkbox"></label>
       <label class="switch-row"><span><strong>显示轨迹与动作提示</strong><small>画到哪里、将执行什么，一眼看清。</small></span><input id="showTrail" type="checkbox"></label>
@@ -20,22 +21,22 @@
       <input id="threshold" type="range" min="8" max="64" value="16">
       <p class="hint">距离越大，越不容易被小幅抖动触发。斜线方向不明确时不执行；按 Esc 或切换窗口可取消。</p><p id="options-status" role="status" aria-live="polite"></p><button id="resetOptions" type="button">恢复默认基本选项</button>
     </section>
-    <section aria-labelledby="practice-title">
+    <section class="settings-card" aria-labelledby="practice-title">
       <div class="section-head"><h2 id="practice-title">绘制并设置手势</h2><span class="badge">练习不执行操作</span></div>
       <div id="practice" tabindex="0" role="group" aria-label="手势练习区：按住右键画方向，松开查看结果">
         <svg id="practiceSvg" aria-hidden="true"><polyline id="practiceLine"></polyline></svg>
         <div class="practice-copy"><strong id="practicePattern">按住右键，在这里画一笔</strong><span id="practiceResult" aria-live="polite">上下左右可以组合；松开后查看匹配结果。</span></div>
       </div>
       <div class="direction-buttons" aria-label="使用方向按钮绘制"><button data-direction="L" type="button" aria-label="向左">←</button><button data-direction="R" type="button" aria-label="向右">→</button><button data-direction="U" type="button" aria-label="向上">↑</button><button data-direction="D" type="button" aria-label="向下">↓</button><button id="redraw" type="button">重画</button></div>
-      <div id="practice-editor" hidden><label for="practiceAction">执行动作</label><select id="practiceAction"></select><div class="row"><button id="savePractice" type="button" class="primary" disabled>添加并保存</button><button id="cancelPractice" type="button">取消</button></div><p id="practice-status" role="status" aria-live="polite"></p></div>
+      <div id="practice-editor" hidden><label for="practiceAction">执行动作</label><select class="aegis-select" id="practiceAction"></select><div class="row"><button id="savePractice" type="button" class="primary" disabled>添加并保存</button><button id="cancelPractice" type="button">取消</button></div><p id="practice-status" role="status" aria-live="polite"></p></div>
       <details><summary>手动输入方向</summary><label for="manualPattern">使用 L / R / U / D，最多 8 个方向</label><input id="manualPattern" maxlength="8" placeholder="例如 DR" /><button id="usePattern" type="button">使用这个方向</button></details>
     </section>
-    <section aria-labelledby="bindings-title">
+    <section class="settings-card" aria-labelledby="bindings-title">
       <div class="section-head"><div><h2 id="bindings-title">手势与动作</h2><p class="hint">每条独立保存，最多 64 条。PDF 动作仅在内置阅读器中使用。</p></div><button id="resetBindings" type="button">恢复默认绑定</button></div>
       <div id="bindings"></div><p id="binding-status" role="status" aria-live="polite"></p><button id="undoBinding" type="button" hidden>撤销移除</button>
       <p class="hint">PDF 专用动作仅在内置 PDF 阅读器内生效。普通动作在 PDF 中含义不变。</p>
     </section>
-    <section aria-labelledby="sites-title">
+    <section class="settings-card" aria-labelledby="sites-title">
       <h2 id="sites-title">这些网站不使用手势</h2>
       <p class="hint">子域名需要单独添加。可以粘贴网址，保存前会提取域名。</p>
       <form id="add-site-form"><label for="newSite">网站域名或地址</label><div class="row"><input id="newSite" placeholder="example.com" required /><button type="submit">添加网站</button></div></form>

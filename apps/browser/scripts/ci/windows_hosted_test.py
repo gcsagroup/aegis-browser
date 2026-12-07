@@ -65,6 +65,14 @@ class HostedTrialTest(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             self.runner.run('timeout', [sys.executable, '-c', 'import time;time.sleep(30)'], self.root)
 
+    def test_runner_rejects_tool_names_from_working_directory(self):
+        # 同名程序即使在 checkout 内存在，也不能被当作托管机工具启动。
+        (self.root / 'compiler').write_text('fixture')
+        with patch.object(hosted.subprocess, 'Popen') as launch:
+            with self.assertRaisesRegex(ValueError, '绝对'):
+                self.runner.run('unexpected', ['compiler'], self.root)
+            launch.assert_not_called()
+
     def test_windows_cleanup_error_preserves_original_timeout(self):
         # 重现远端 taskkill 返回 255，以及清理命令本身无法启动两种情形。
         for cleanup_error in [subprocess.CalledProcessError(255, ['taskkill']),
@@ -74,6 +82,7 @@ class HostedTrialTest(unittest.TestCase):
                 process.poll.return_value = None
                 self.runner.deadline = 1
                 with patch.object(hosted.os, 'name', 'nt'), \
+                     patch.object(hosted.candidate, 'command_argv', return_value=['compiler']), \
                      patch.object(hosted.subprocess, 'CREATE_NEW_PROCESS_GROUP', 512, create=True), \
                      patch.object(hosted.subprocess, 'Popen', return_value=process), \
                      patch.object(hosted.time, 'monotonic', side_effect=[0, 0, 2]), \

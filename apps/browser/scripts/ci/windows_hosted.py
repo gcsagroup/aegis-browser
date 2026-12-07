@@ -37,6 +37,8 @@ ENHANCEMENT_CASES = frozenset('EnhancementBrowserTest.' + name for name in [
     'EarlyRulesIsolationStorageAndRevocation',
     'TrialDoesNotPersistAndPrivateProfileStartsEmpty',
     'CrossProcessFramesAreMatchedIndividually',
+    # 阅读器源码响应是原生用例，托管试运行必须收到它的成功回执。
+    'MarkdownReaderSourceResponses',
     'MarkdownFirstBrowserOpenRendersWithoutReload',
     'MarkdownFirstLocalLinkRendersWithoutReload',
     'MarkdownFirstFileDropRendersWithoutReload',
@@ -68,8 +70,14 @@ class Runner:
         with (self.evidence / (label + '.log')).open('w', encoding='utf-8') as log:
             options = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP}
                        if os.name == 'nt' else {'start_new_session': True})
-            process = subprocess.Popen([str(x) for x in command], cwd=cwd,
-                                       env=env, stdout=log, stderr=subprocess.STDOUT, **options)
+            # 只有构建机原生 Git 允许按名称定位。工具链及产物均使用调用方选定的绝对路径，
+            # 不从源码工作目录查找程序。参数来自固定构建步骤，独立传递，不接受外部命令文本。
+            if command and command[0] == 'git':
+                command = [candidate.git_executable(), *command[1:]]
+            argv = candidate.command_argv(command, allow_path_lookup=False)
+            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+            process = subprocess.Popen(argv, cwd=cwd, env=env, shell=False,  # nosec B603
+                                       stdout=log, stderr=subprocess.STDOUT, **options)
             last_progress = time.monotonic()
             try:
                 while process.poll() is None:

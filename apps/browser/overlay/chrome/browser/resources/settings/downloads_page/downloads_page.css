@@ -35,14 +35,6 @@
   font-weight: 500;
 }
 
-.aegis-select {
-  background: var(--cr-card-background-color);
-  border: 1px solid var(--cr-separator-color);
-  border-radius: 8px;
-  color: var(--cr-primary-text-color);
-  min-height: 36px;
-  padding: 0 12px;
-}
 
 .aegis-rate-row {
   align-items: start;

@@ -47,6 +47,17 @@ ${this.showResetProfileBanner_ ? html`
       <settings-aegis-page mode="enhancements"></settings-aegis-page>
     ` : ''}
   </div>
+  <!-- 全局搜索可通过入口定位这两个工具；编辑器和代理会话仅在自己的路由运行。 -->
+  <div slot="view" id="aegisScripts">
+    ${this.renderAegisPlugin_(this.routes_.AEGIS_SCRIPTS) ? html`
+      <settings-aegis-page mode="scripts"></settings-aegis-page>
+    ` : ''}
+  </div>
+  <div slot="view" id="aegisProxy">
+    ${this.renderAegisPlugin_(this.routes_.AEGIS_PROXY) ? html`
+      <settings-aegis-page mode="proxy"></settings-aegis-page>
+    ` : ''}
+  </div>
   <div slot="view" id="aegisReading">
     ${this.renderAegisPlugin_(this.routes_.AEGIS_READING) ? html`
       <settings-aegis-page mode="reading"></settings-aegis-page>

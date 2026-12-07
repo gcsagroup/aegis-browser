@@ -5899,6 +5899,11 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
       helper->GetBlockingPageForCurrentlyCommittedNavigationForTesting();
   ASSERT_TRUE(page);
   EXPECT_EQ(page->GetTypeForTesting(), AegisPhishBlockingPage::kTypeForTesting);
+  // 拦截发生在提交之前，当前安全警告页即使没有文档事件也应显示红色盾牌。
+  EXPECT_EQ(ShieldStatus::kWarning,
+            GetShieldStatus(
+                AegisServiceFactory::GetForProfile(browser()->GetProfile()),
+                contents, PagePrivacySummary{}));
   const bool chinese_locale =
       base::StartsWith(g_browser_process->GetApplicationLocale(), "zh",
                        base::CompareCase::INSENSITIVE_ASCII);
@@ -5918,6 +5923,29 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
                    event.display_domain == "paypal-secure-login.com";
   }
   EXPECT_TRUE(found_event);
+}
+
+// 计数和站点历史不决定告警级别，当前文档的明确风险优先于本站防护停止状态。
+IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+                       ShieldSeparatesActivityFromCurrentRisk) {
+  ASSERT_TRUE(embedded_test_server()->Start());
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(
+      browser(), embedded_test_server()->GetURL("/title1.html")));
+  auto* tab = browser()->GetTabStripModel()->GetActiveWebContents();
+  auto* service = AegisServiceFactory::GetForProfile(browser()->GetProfile());
+  ASSERT_TRUE(service);
+  PagePrivacySummary summary;
+  const auto normal = GetShieldStatus(service, tab, summary);
+  summary.total = summary.blocked = 101;
+  summary.site_history.emplace_back().kind = "phish";
+  EXPECT_EQ(normal, GetShieldStatus(service, tab, summary));
+  summary.paused = true;
+  EXPECT_EQ(ShieldStatus::kStopped, GetShieldStatus(service, tab, summary));
+  summary.miner_alerts = 1;
+  EXPECT_EQ(ShieldStatus::kMiner, GetShieldStatus(service, tab, summary));
+  summary.phishing = 1;
+  EXPECT_EQ(ShieldStatus::kWarning, GetShieldStatus(service, tab, summary));
+  EXPECT_EQ(ShieldStatus::kNeutral, GetShieldStatus(service, nullptr, summary));
 }
 
 IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,

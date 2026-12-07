@@ -26,6 +26,7 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = ''):
     HTMLElementTagNameMap[K] {
   const result = document.createElement(tag);
+  if (tag === 'select') result.className = 'aegis-select';
   result.textContent = text;
   return result;
 }

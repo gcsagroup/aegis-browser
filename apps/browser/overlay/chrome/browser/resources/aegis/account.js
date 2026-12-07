@@ -2,84 +2,135 @@
 import { sendWithPromise } from "chrome://resources/js/cr.js";
 import { importAccountKey } from "./account_crypto.js";
 import { synchronize } from "./account_sync.js";
+import { openSignoutDialog } from "./account_signout.js";
+import {
+  catalog,
+  bindAccount,
+  unbindAccount,
+  syncKinds,
+  toggleKind,
+} from "./account_catalog.js";
 const zh = navigator.language.startsWith("zh");
-const words = new Map(Object.entries({
-  heading: ["Sign in to Aegis Browser", "登录 Aegis Browser"],
-  signed: ["Your Aegis Browser", "你的 Aegis Browser"],
-  bookmarks: ["Bookmarks", "书签"],
-  bookmarkHint: [
-    "Take your Aegis Link folder to another device.",
-    "在其他设备上打开同一份 Aegis Link 书签。",
-  ],
-  fonts: ["Font sizes", "阅读字号"],
-  fontHint: [
-    "Use your preferred font sizes across devices.",
-    "在不同设备上使用习惯的字号。",
-  ],
-  privacy: ["Encrypted sync", "加密同步"],
-  privacyHint: [
-    "Sign in on another device to access your encrypted data.",
-    "在其他设备登录同一账号，即可同步加密保存的资料。",
-  ],
-  signIn: ["Sign in", "登录"],
-  skip: ["Continue without signing in", "保持未登录状态"],
-  logout: ["Sign out", "退出账号"],
-  choose: ["Sync on this device", "在此设备同步"],
-  legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步"],
-  legacyHint: [
-    "Enter the passphrase used to encrypt this copy. After migration, signing in is enough.",
-    "输入当时加密这份资料的口令。迁移后，在其他设备登录同一账号即可同步。",
-  ],
-  oldPass: ["Previous passphrase", "旧同步口令"],
-  migrate: ["Migrate", "迁移"],
-  sync: ["Sync now", "立即同步"],
-  done: ["Synced", "已同步"],
-  resolve: ["Resolve sync issues", "处理同步问题"],
-  retry: ["Retry", "重试"],
-  conflictTitle: ["Both copies have changes", "两台设备的资料都发生了变化"],
-  local: ["Use this device", "使用本机副本"],
-  cloud: ["Use cloud copy", "使用云端副本"],
-  cancel: ["Cancel", "取消"],
-  network: ["Cannot reach the account service. Try again.", "无法连接账号服务，请重试。"],
-  unlock: ["Incorrect sync passphrase.", "同步口令无法解开云端副本。"],
-  conflict: ["Data changed. Sync again to compare.", "资料已变更，请重新同步。"],
-  account: ["Your account changed. Sign in again.", "账号已变更，请重新登录。"],
-  invalid: ["Unsupported data in this collection.", "资料格式不受支持。"],
-  limit: ["This collection is too large.", "同步资料超出上限。"],
-  folder: ["Bookmarks are unavailable. Try again.", "书签暂不可用，请重试。"],
-  settings: ["Your administrator manages these font settings.", "这些字号由管理员管理。"],
-  none: ["Select what to sync.", "请选择同步内容。"],
-  working: ["Syncing…", "正在同步…"],
-}));
+const words = new Map(
+  Object.entries({
+    back: ["Back to settings", "返回设置"],
+    heading: ["Sign in to Aegis Browser", "登录 Aegis Browser"],
+    signed: ["Aegis Browser", "Aegis Browser"],
+    welcomeTitle: ["Welcome to Aegis Browser", "欢迎使用 Aegis Browser"],
+    intro: [
+      "Sign in to Aegis Link to sync bookmarks, browsing history and settings across devices.",
+      "登录 Aegis Link，在不同设备上同步书签、浏览记录和设置。",
+    ],
+    automatic: ["Automatic encrypted sync", "自动加密同步"],
+    automaticHint: [
+      "Bookmarks, reading list and settings sync by default.",
+      "书签、阅读清单和设置等默认开启同步。",
+    ],
+    historyChoice: [
+      "Browsing history syncs by default. Turn this off in your browser account.",
+      "默认同步浏览记录，可在浏览器账号页关闭。",
+    ],
+    existing: ["First sign-in", "首次登录"],
+    existingHint: [
+      "Enabled categories sync automatically with this account. You can change them in account settings.",
+      "已开启的类别会自动同步到此账号，可在账号设置中调整。",
+    ],
+    welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link"],
+    reconnect: ["Retry connection", "重试连接"],
+    offline: [
+      "Aegis Link is unavailable. Try again or continue without signing in.",
+      "暂时无法连接 Aegis Link。你可以重试或暂不登录。",
+    ],
+    signIn: ["Sign in", "登录"],
+    skip: ["Not now", "暂不登录"],
+    choose: ["Sync on this device", "在此设备同步"],
+    activeHint: [
+      "Enabled items sync automatically with your account and are encrypted.",
+      "已开启的项目会自动加密同步到你的账号。",
+    ],
+    localConflict: ["Merge existing device data with this account?", "将此设备的已有资料合并到当前账号？"],
+    mergeLocal: ["Merge this category", "合并此类别"],
+    storage: ["Could not save your selection.", "无法保存本机选择，请重试。"],
+    legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步"],
+    legacyHint: [
+      "Enter the passphrase used to encrypt this copy. After migration, signing in is enough.",
+      "输入当时加密这份资料的口令。迁移后，在其他设备登录同一账号即可同步。",
+    ],
+    oldPass: ["Previous passphrase", "旧同步口令"],
+    migrate: ["Migrate", "迁移"],
+    checking: ["Checking account…", "正在确认账号…"],
+    resolve: ["Resolve sync issues", "处理同步问题"],
+    retry: ["Retry", "重试"],
+    conflictTitle: ["Both copies have changes", "两台设备的资料都发生了变化"],
+    local: ["Use this device", "使用本机副本"],
+    cloud: ["Use cloud copy", "使用云端副本"],
+    cancel: ["Cancel", "取消"],
+    network: [
+      "Cannot reach the account service. Try again.",
+      "无法连接账号服务，请重试。",
+    ],
+    unlock: ["Incorrect sync passphrase.", "同步口令无法解开云端副本。"],
+    conflict: ["Data changed. Sync again to compare.", "资料已变更，请重新同步。"],
+    account: ["Your account changed. Sign in again.", "账号已变更，请重新登录。"],
+    invalid: ["Unsupported data in this collection.", "资料格式不受支持。"],
+    limit: ["This collection is too large.", "同步资料超出上限。"],
+    folder: ["Bookmarks are unavailable. Try again.", "书签暂不可用，请重试。"],
+    managed: ["Your administrator manages this setting.", "这项设置由管理员管理。"],
+    unavailable: [
+      "Browser data is not ready. Try again.",
+      "浏览器资料尚未就绪，请重试。",
+    ],
+    approval: [
+      "Review the item in your browser’s extensions manager.",
+      "请在浏览器的扩展管理页确认安装或启用。",
+    ],
+    ...catalog,
+  }),
+);
 const tr = (key) => (words.get(key) ?? words.get("network"))[zh ? 1 : 0];
 const el = (id) => document.getElementById(id);
 const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
-const kinds = ["bookmarks", "preferences"];
+const kinds = Object.keys(catalog);
+for (const kind of kinds) {
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.setAttribute("role", "switch");
+  input.id = kind;
+  const icon = el("typeIcons").content.querySelector(`[data-icon="${kind}"]`);
+  const text = document.createElement("span");
+  text.textContent = tr(kind);
+  label.append(icon.cloneNode(true), text, input);
+  el("types").append(label);
+}
 const background = location.hash === "#autosync";
 const menuView = () => new URLSearchParams(location.search).get("view");
 // 历史记录中已下线的入口返回普通账号页，未识别的页面没有桥接权限。
-if (location.search && !["?view=portal-profile", "?view=signout"].includes(location.search)) {
+if (
+  location.search &&
+  !["?view=portal-profile", "?view=signout"].includes(location.search)
+) {
   location.replace(location.pathname);
 }
-const selectionKey = (u) => "sync-types:" + JSON.stringify([u.origin, u.id]);
 // 每个账号、来源和数据类型分别记录需要用户选择的冲突，不存储任何同步内容。
-const attentionKey = (u, kind) => "sync-attention:" + JSON.stringify([u.origin, u.id, kind]);
+const attentionKey = (u, kind) =>
+  "sync-attention:" + JSON.stringify([u.origin, u.id, kind]);
 function pendingKinds(u) {
-  return selectedKinds(u).filter((kind) => localStorage.getItem(attentionKey(u, kind)));
+  return syncKinds(u).filter((kind) => localStorage.getItem(attentionKey(u, kind)));
 }
 function updateAttention() {
   el("resolve").hidden = !user || !pendingKinds(user).length;
 }
-function selectedKinds(u) {
-  const saved = localStorage.getItem(selectionKey(u));
-  if (saved === null) return ["bookmarks"];
-  // 损坏的本机选择不能默认为同意上传，用户可重新勾选。
-  try {
-    const value = JSON.parse(saved);
-    return Array.isArray(value) ? kinds.filter((kind) => value.includes(kind)) : [];
-  } catch {
-    return [];
-  }
+// 后台成功和自动重试不打断页面。前台只解释当前操作的失败原因。
+function feedback(key) {
+  el("status").textContent = key ? tr(key) : "";
+}
+// 其他账号标签页修改开关后也要刷新，不能用过期的界面选择覆盖已关闭的项目。
+function renderSelection() {
+  if (!user) return;
+  const enabled = syncKinds(user);
+  for (const kind of kinds) el(kind).checked = enabled.includes(kind);
+  updateAttention();
 }
 const welcomeWindow = await call("isWelcomeWindow");
 let user,
@@ -88,72 +139,137 @@ document.documentElement.lang = zh ? "zh-CN" : "en";
 document
   .querySelectorAll("[data-copy]")
   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
+// 原生首启窗口拥有自己的引导布局，普通账号设置与设置中心共用导航和操作组件。
+if (!welcomeWindow && menuView() !== "signout") {
+  document.body.classList.add("settings-surface", "account-settings");
+  const back = el("account-back");
+  back.title = tr("back");
+  back.setAttribute("aria-label", tr("back"));
+  back.hidden = false;
+  document.querySelector("main > header").classList.add("settings-page-heading");
+  for (const id of ["welcome", "sync"]) el(id).classList.add("settings-card");
+  for (const id of ["login", "confirmLogout"]) el(id).classList.add("primary");
+  for (const id of ["logout", "retry"]) el(id).classList.add("settings-action");
+}
+if (welcomeWindow) {
+  // 离线时在登录按钮的原位置重试，始终保留跳过入口，不跳入无法返回的登录页。
+  el("login").before(el("retry"));
+  el("retry").classList.remove("secondary");
+  el("retry").textContent = tr("reconnect");
+}
+// 后台同步和首启欢迎窗不管理网站开关。
 function show(account) {
-  if (account && account.id !== user?.id) {
-    const selected = selectedKinds(account);
-    for (const kind of kinds) el(kind).checked = selected.includes(kind);
-  }
+  const changed = account?.epoch !== user?.epoch;
   user = account;
-  const signout = !!user && menuView() === "signout";
-  let heading = welcomeWindow || !user ? "heading" : "signed";
-  if (signout) heading = "logout";
+  // 首启布局和跳过操作仅属于原生欢迎窗，普通账号页和退出确认不受影响。
+  const firstRun = welcomeWindow && !user;
+  document.body.classList.toggle("first-run", firstRun);
+  let heading = user ? "signed" : "heading";
+  if (firstRun) heading = "welcomeTitle";
   el("heading").textContent = tr(heading);
-  document.querySelector(".benefits").hidden = !welcomeWindow;
-  el("skip").hidden = !welcomeWindow;
+  document.querySelector(".benefits").hidden = !firstRun;
+  el("skip").hidden = !firstRun;
+  el("login").textContent = tr(firstRun ? "welcomeLogin" : "signIn");
   el("identity").hidden = !user;
   el("identity").textContent = user?.email || "";
-  el("sync").hidden = !user || signout;
-  el("signout").hidden = !signout;
+  el("sync").hidden = !user;
+  el("logout-label").textContent = user?.signoutLabel || "";
+  el("logout").hidden = el("sync").hidden;
   el("welcome").hidden = !!user;
-  updateAttention();
+  renderSelection();
+  if (changed) feedback();
 }
-// 普通账号页只读取身份。隐藏文档执行常规同步，前台仅在用户选择解决冲突时取密钥。
-async function refresh(resolvePending = false) {
+// 打开设置仅复核身份。后台同步与前台异常恢复沿用同一账号、类别锁和加密基线。
+async function refresh(mode = "identity") {
+  const expected = user?.epoch;
   if (busy) return;
   busy = true;
-  el("retry").hidden = true;
-  el("run").disabled = true;
+  if (welcomeWindow) {
+    el("retry").disabled = true;
+    el("login").disabled = true;
+  } else {
+    el("retry").hidden = true;
+  }
   el("logout").disabled = true;
   el("sync").querySelector("fieldset").disabled = true;
   try {
-    const current = await call("session");
-    show(current);
+    const current = await navigator.locks.request("aegis-session", async () => {
+      try {
+        return bindAccount(await call("session"));
+      } catch (error) {
+        if (error === "signin") unbindAccount();
+        throw error;
+      }
+    });
+    // 首启会话确认后由原生窗口恢复启动，此时也无需绘制同步设置。
     if (welcomeWindow) return;
+    show(current);
     el("status").textContent = "";
     if (menuView() === "portal-profile") {
       await call("portalProfile", { account: current.id });
       return;
     }
-    if (!background && !resolvePending) return;
-    const selected = background ? selectedKinds(current) : pendingKinds(current);
+    if (!background && mode === "identity") return;
+    if (!background && current.epoch !== expected) throw new Error("account");
+    const selected = mode === "resolve" ? pendingKinds(current) : syncKinds(current);
     if (!selected.length) return;
-    el("status").textContent = tr("working");
     const master = await importAccountKey(
       (await call("key", { account: current.id })).key,
     );
+    let firstError;
     for (const kind of selected) {
+      // 一轮同步可能跨越多个网络请求，尚未开始的类别要尊重期间关闭的开关。
+      if (!syncKinds(current).includes(kind)) continue;
       try {
-        await synchronize(call, current, kind, master, choose, requestLegacy);
+        // 关闭开关或换号后，连正在等待解密、冲突确认或锁的任务也不得发出新的写请求。
+        const guardedCall = (action, input) => {
+          if (!syncKinds(current).includes(kind)) throw new Error("cancelled");
+          return call(action, input);
+        };
+        const sync = (importLocal = false) =>
+          synchronize(guardedCall, current, kind, master, choose, requestLegacy, {
+            epoch: current.epoch, migrating: current.migrating, importLocal,
+          });
+        try {
+          await sync();
+        } catch (error) {
+          if (mode !== "resolve" || error.message !== "localConflict") throw error;
+          // 明示类别及目标账号，确认后仍由类别锁和会话标记校验此次合并。
+          el("localSubject").textContent =
+            tr(kind === "preferences" ? "settings" : kind) + " · " + current.email;
+          if (await decision(el("localConflict")) !== "merge") throw new Error("cancelled");
+          await sync(true);
+        }
         localStorage.removeItem(attentionKey(current, kind));
       } catch (error) {
-        if (!background || error?.message !== "attention") throw error;
+        if (!syncKinds(current).includes(kind)) continue;
+        // 连接中断、版本竞争和模型未就绪由下一轮重试，保留已有的待处理标记。
+        if (background && ["network", "conflict", "unavailable", "cancelled"].includes(error?.message || error)) continue;
+        firstError ??= error;
         localStorage.setItem(attentionKey(current, kind), "1");
       }
     }
-    if (!background) el("status").textContent = tr("done");
+    if (!background && firstError) throw firstError;
   } catch (error) {
     const key = error?.message || error;
-    if (key === "signin") {
+    if (key === "signin" || !user) {
       show(null);
-      if (location.hash === "#signin") await call("login");
+      if (key === "signin" && location.hash === "#signin") await call("login");
     }
-    el("status").textContent = ["signin", "cancelled"].includes(key) ? "" : tr(key);
-    el("retry").hidden = ["signin", "cancelled"].includes(key) || resolvePending;
+    feedback(["cancelled", "signin"].includes(key) ? "" : key);
+    el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
+    if (welcomeWindow) {
+      el("login").hidden = !el("retry").hidden;
+      if (key === "network") el("status").textContent = tr("offline");
+    }
   } finally {
     busy = false;
+    if (welcomeWindow) {
+      el("retry").disabled = false;
+      el("login").disabled = false;
+    }
     updateAttention();
     el("sync").querySelector("fieldset").disabled = false;
-    el("run").disabled = false;
     el("logout").disabled = false;
     if (background) await call("finishAutoSync");
   }
@@ -161,19 +277,15 @@ async function refresh(resolvePending = false) {
 el("login").onclick = () => call("login");
 el("skip").onclick = () => call("skip");
 el("retry").onclick = () => refresh();
-el("resolve").onclick = () => refresh(true);
-el("confirmLogout").onclick = el("logout").onclick = async () => {
-  if (busy) return;
-  busy = true;
+el("resolve").onclick = () => refresh("resolve");
+const dedicatedSignout = menuView() === "signout";
+// 两个入口都由原生标签弹窗确认。设置页传递显示中的账号，防止换号后误退。
+el("logout").onclick = async () => {
+  if (busy || !user) return;
   try {
-    await call("logout");
-    history.replaceState(null, "", location.pathname);
-    show(null);
-    el("status").textContent = "";
+    await call("openSignout", { account: user.id, epoch: user.epoch });
   } catch (error) {
-    el("status").textContent = tr(error);
-  } finally {
-    busy = false;
+    feedback(error?.message || error);
   }
 };
 async function decision(dialog) {
@@ -188,7 +300,7 @@ async function decision(dialog) {
   return answer;
 }
 async function choose(kind) {
-  el("subject").textContent = tr(kind === "preferences" ? "fonts" : "bookmarks");
+  el("subject").textContent = tr(kind === "preferences" ? "settings" : kind);
   return decision(el("decision"));
 }
 async function requestLegacy() {
@@ -199,34 +311,42 @@ async function requestLegacy() {
     el("oldPass").value = "";
   });
 }
-el("sync").onchange = (event) => {
-  if (!user || !kinds.includes(event.target.id)) return;
-  localStorage.setItem(
-    selectionKey(user),
-    JSON.stringify(kinds.filter((k) => el(k).checked)),
-  );
-  el("status").textContent = "";
-  updateAttention();
-};
-el("sync").onsubmit = async (event) => {
-  event.preventDefault();
-  if (!user || busy) return;
-  if (!selectedKinds(user).length) {
-    el("status").textContent = tr("none");
-    return;
-  }
-  el("run").disabled = true;
+el("sync").onchange = async ({ target }) => {
+  if (!user || !kinds.includes(target.id)) return;
   try {
-    await call("syncAndGoHome", { account: user.id });
+    toggleKind(user, target.id, target.checked);
+    renderSelection();
+    feedback();
+    if (target.checked) await call("requestSync", { account: user.id });
   } catch (error) {
-    el("status").textContent = tr(error);
-    el("run").disabled = false;
+    renderSelection();
+    feedback(error instanceof DOMException ? "storage" : error.message || error);
   }
 };
-window.addEventListener("storage", updateAttention);
-window.addEventListener("hashchange", () => { if (!background) void refresh(); });
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !background) void refresh();
+window.addEventListener("storage", ({ key }) => {
+  if (dedicatedSignout) return;
+  if (key === null || key.startsWith("sync-profile-")) {
+    renderSelection();
+    feedback();
+    if (key === "sync-profile-active" && !background) void refresh();
+  } else if (key.startsWith("sync-attention:")) {
+    updateAttention();
+    if (!busy && !pendingKinds(user).length) feedback();
+  }
 });
-show(null);
-void refresh();
+window.addEventListener("hashchange", () => {
+  if (!background && !dedicatedSignout) void refresh();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !background && !dedicatedSignout) void refresh();
+});
+// 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
+// 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
+if (dedicatedSignout) {
+  document.body.classList.add("signout-window");
+  void openSignoutDialog({ call, zh });
+} else {
+  if (welcomeWindow && location.hash === "#welcome") show(null);
+  else el("heading").textContent = tr("checking");
+  void refresh();
+}

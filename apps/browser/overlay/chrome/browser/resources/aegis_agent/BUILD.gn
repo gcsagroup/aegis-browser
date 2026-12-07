@@ -30,9 +30,23 @@ generate_grd("local_ai_resources") {
   ]
 }
 
+# 设置组件复用受信页面的样式源码。Agent 从自己的来源读取静态 CSS。
+generate_grd("settings_style") {
+  grd_prefix = "aegis_agent_settings"
+  out_grd = "$target_gen_dir/settings_style.grdp"
+  input_files_base_dir = rebase_path("../aegis", "//")
+  input_files = [ "settings_shared.css" ]
+}
+
 build_webui("build") {
-  extra_grdp_deps = [ ":local_ai_resources" ]
-  extra_grdp_files = [ "$target_gen_dir/local_ai_resources.grdp" ]
+  extra_grdp_deps = [
+    ":local_ai_resources",
+    ":settings_style",
+  ]
+  extra_grdp_files = [
+    "$target_gen_dir/local_ai_resources.grdp",
+    "$target_gen_dir/settings_style.grdp",
+  ]
   grd_prefix = "aegis_agent"
   ts_composite = true
   ts_definitions = [ "local_ai/catalog.d.ts" ]

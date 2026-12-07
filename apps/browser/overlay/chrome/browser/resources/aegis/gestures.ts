@@ -108,7 +108,10 @@ function renderBindings() {
     const label = document.createElement('span'); label.textContent = t(actions.find(item => item.id === action)?.label || action);
     const controls = document.createElement('div'); controls.className = 'binding-controls';
     const editor = document.createElement('div'); editor.className = 'binding-edit'; editor.hidden = !drafts.has(pattern);
-    const select = document.createElement('select'); select.setAttribute('aria-label', t('执行动作') + ' ' + arrows(pattern)); actionSelect(select, drafts.get(pattern) || action);
+    const select = document.createElement('select');
+    select.className = 'aegis-select';
+    select.setAttribute('aria-label', t('执行动作') + ' ' + arrows(pattern));
+    actionSelect(select, drafts.get(pattern) || action);
     select.onchange = () => drafts.set(pattern, select.value);
     const status = document.createElement('p'); status.setAttribute('role', 'status'); status.id = 'edit-' + pattern;
     editor.append(select, button('保存', async () => {

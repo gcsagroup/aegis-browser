@@ -20,6 +20,8 @@ export interface SettingsRoutes {
   AEGIS_DOWNLOADS: Route;
   AEGIS_OCR: Route;
   AEGIS_TOOLS: Route;
+  AEGIS_SCRIPTS: Route;
+  AEGIS_PROXY?: Route;
   AEGIS_ENHANCEMENTS: Route;
   AEGIS_READING: Route;
   AEGIS_GESTURES: Route;

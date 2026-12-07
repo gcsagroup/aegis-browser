@@ -1,4 +1,5 @@
 // Copyright 2026 GCSA
+// 内置设置与工作区共用浏览器提供的状态，页面负责展示和用户操作。
 
 import '/strings.m.js';
 import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
@@ -20,7 +21,8 @@ interface PrivacyEvent {
   count: number;
   firstTime: number;
   lastTime: number;
-  details: string[];
+  // 旧记录可能只含原因和次数。
+  details?: string[];
 }
 
 type ModelApiFormat = 'openai'|'anthropic'|'gemini';
@@ -1095,6 +1097,7 @@ function fillBrowserAgent(status: AegisStatus) {
   }
 }
 
+// 按浏览器提供的顺序展示聚合记录。站点与规则描述可能来自网页，只写入文本节点。
 function fillActivityLog(events: PrivacyEvent[]) {
   const list = getRequiredElement('activity-log');
   const empty = getRequiredElement('activity-empty');
@@ -1110,15 +1113,26 @@ function fillActivityLog(events: PrivacyEvent[]) {
     const kind = document.createElement('span');
     kind.className = 'kind';
     kind.textContent = kindLabel(event.kind, zh);
-    li.appendChild(kind);
-    const target =
-        event.domain || event.site || (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '當前頁面' : '当前页面') : 'this page');
-    const reason = event.reason ? ` · ${event.reason}` : '';
-    const details =
-        event.details?.length ? ` · ${event.details.join(', ')}` : '';
-    const count = event.count > 1 ? ` ×${event.count}` : '';
-    li.appendChild(
-        document.createTextNode(`${target}${reason}${details}${count}`));
+    kind.dataset['kind'] = event.kind;
+    const target = document.createElement('bdi');
+    target.className = 'event-target';
+    target.textContent = event.domain || event.site ||
+        settingsText('当前页面', 'this page', '當前頁面');
+    li.append(kind, ' ', target);
+
+    const description = [event.reason, event.details?.join(', ')].filter(Boolean).join(' · ');
+    if (description) {
+      const reason = document.createElement('span');
+      reason.className = 'event-reason';
+      reason.textContent = description;
+      li.append(' ', reason);
+    }
+    if (event.count > 1) {
+      const repeat = document.createElement('span');
+      repeat.className = 'event-repeat';
+      repeat.textContent = `×${event.count}`;
+      li.append(' ', repeat);
+    }
     list.appendChild(li);
   }
 }
@@ -1749,7 +1763,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const title = names[workspace];
     if (!title) throw Error('缺少工作区标题：' + workspace);
     getRequiredElement('workspace-title').textContent = title;
-    getRequiredElement('workspace-settings-link').textContent = settingsText('Aegis 功能设置', 'Aegis settings', 'Aegis 功能設定');
+    const back = getRequiredElement('workspace-settings-link');
+    back.title = settingsText('Aegis 功能设置', 'Aegis settings', 'Aegis 功能設定');
+    back.setAttribute('aria-label', back.title);
     document.title = title;
     getRequiredElement('workspace-navigation').hidden = false;
     if (workspace === 'reading') {

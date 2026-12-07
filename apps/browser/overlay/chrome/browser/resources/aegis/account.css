@@ -28,11 +28,16 @@ body {
     radial-gradient(ellipse at 100% 100%, light-dark(#e7effc, #203047), transparent 40%);
 }
 main {
+  min-width: 0;
   width: min(820px, 100%);
   text-align: center;
 }
 .brand {
   object-fit: contain;
+  vertical-align: middle;
+}
+.orbit {
+  display: none;
 }
 h1 {
   font-size: clamp(2rem, 5vw, 3rem);
@@ -44,30 +49,13 @@ h2,
 p {
   margin: 0;
 }
-.benefits {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 14px;
-}
-.benefits article,
-fieldset,
 dialog {
   border: 1px solid var(--line);
   border-radius: 18px;
   background: var(--paper);
   padding: 24px 18px;
 }
-.benefits article > span {
-  display: block;
-  font-size: 24px;
-  color: var(--action);
-  font-weight: 600;
-}
-.benefits h2 {
-  font-size: 16px;
-  margin: 10px 0 5px;
-}
-.benefits p,
+#syncHint,
 #identity {
   font-size: 14px;
   color: light-dark(#48616d, #b6cbd3);
@@ -106,25 +94,8 @@ button:disabled {
   outline: 3px solid var(--action);
   outline-offset: 3px;
 }
-#sync {
-  max-width: 420px;
-  margin: 20px auto;
-  text-align: start;
-}
-fieldset {
-  display: grid;
-  gap: 12px;
-  margin: 0 0 16px;
-}
-legend {
-  font-weight: 650;
-}
 label {
   display: block;
-}
-input[type="checkbox"] {
-  accent-color: var(--action);
-  margin-inline-end: 9px;
 }
 input[type="password"] {
   width: 100%;
@@ -138,6 +109,45 @@ input[type="password"] {
 #status {
   margin: 16px 0;
 }
+/* 菜单弹窗借用原生遮罩与圆角；设置页内由 dialog 管理遮罩、焦点和返回。 */
+body.signout-window {
+  display: block;
+  padding: 0;
+  min-height: 0;
+  background: var(--paper);
+}
+.signout-window main { display: none; }
+#signout {
+  box-sizing: border-box;
+  width: min(448px, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100vh - 24px);
+  padding: 22px 24px 18px;
+  text-align: start;
+  font: 14px/1.5 system-ui, sans-serif;
+  color: light-dark(#202124, #e3e3e3);
+  background: var(--paper);
+  border: 0;
+  border-radius: 12px;
+}
+.signout-window #signout {
+  position: static;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+}
+#signout h2 { margin: 0 0 12px; font-size: 19px; font-weight: 500; }
+#signout-options { margin-top: 14px; padding: 14px 16px; border-radius: 9px; background: light-dark(#eff3fa, #2d3541); }
+#signout-options label { display: flex; align-items: baseline; gap: 8px; }
+#signout-options input { margin: 0; }
+#signout-options details { margin: 6px 0 0 22px; }
+#signout-options summary { cursor: pointer; }
+#signout-extensions { max-height: 7em; overflow: auto; overflow-wrap: anywhere; margin: 6px 0 0; padding-inline-start: 20px; }
+#signout-message:not(:empty) { margin-top: 12px; }
+#signout .actions { justify-content: flex-end; gap: 8px; margin: 16px 0 0; }
+#signout button { font-size: 14px; min-height: 36px; padding: 6px 16px; }
+#signout #confirmLogout { color: light-dark(white, #062e6f); background: light-dark(#0b57d0, #a8c7fa); }
+#signout #cancelLogout { color: light-dark(#0842a0, #d3e3fd); background: light-dark(#d3e3fd, #384760); border-color: transparent; }
 dialog {
   color: inherit;
   max-width: min(90vw, 500px);
@@ -149,33 +159,321 @@ dialog::backdrop {
   body {
     padding: 24px 16px;
   }
-  .benefits {
-    grid-template-columns: 1fr;
-  }
-  .benefits article {
-    padding: 12px 18px;
-    display: grid;
-    grid-template-columns: 42px 1fr;
+}
+/* 首启窗口没有工具栏。窄窗口、放大字号或高对比度下省去背景插图，保留完整说明和操作。 */
+body.first-run {
+  --action: light-dark(#145ccc, #91bfff);
+  --on-action: light-dark(white, #0f315e);
+  --muted: light-dark(#506479, #b7cada);
+  background: var(--paper);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 28px clamp(20px, 5vw, 56px);
+}
+.first-run {
+  main {
+    max-width: 420px;
     text-align: start;
-    align-items: center;
   }
-  .benefits article > span {
+  .brand {
+    width: 54px;
+    height: auto;
+    margin-block-end: 16px;
+  }
+  h1 {
+    font-size: clamp(1.5rem, 3.25vw, 2.125rem);
+    line-height: 1.3;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+    margin: 0 0 10px;
+  }
+  p {
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.6;
+    text-wrap: balance;
+  }
+  .benefits > p {
+    font-size: 1rem;
+  }
+  .benefits ul {
+    display: grid;
+    gap: clamp(16px, 3.8vh, 26px);
+    margin: clamp(22px, 6vh, 42px) 0;
+    padding: 0;
+    list-style: none;
+  }
+  .benefits li {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 3px 16px;
+  }
+  .benefits svg {
     grid-row: span 2;
+    width: 42px;
+    padding: 10px;
+    border-radius: 14px;
+    background: light-dark(#edf4ff, #263e5a);
+    color: var(--action);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
-  .benefits h2 {
+  h2 {
+    font-size: 1rem;
+    font-weight: 650;
+  }
+  .actions {
+    margin: 0;
+    justify-content: start;
+    align-items: stretch;
+  }
+  .actions button {
+    flex: 1 0 auto;
+    min-height: 46px;
+    font-size: 0.9375rem;
+    padding: 10px 20px;
+  }
+  #status:empty {
     margin: 0;
   }
+  #status:not(:empty) {
+    color: light-dark(#a13324, #ffb4a8);
+  }
+}
+@media (min-width: 50rem) and (forced-colors: none) {
+  body.first-run {
+    --panel: 42%;
+    padding-inline-start: calc(var(--panel) + 5vw);
+  }
+  .first-run .brand-panel {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: var(--panel);
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(circle at 50% 50%, #1489d7, transparent 57%),
+      radial-gradient(ellipse at 100% 100%, #09b9c9, transparent 60%),
+      linear-gradient(145deg, #081c4a, #164ba2 58%, #075790);
+    .brand,
+    .orbit {
+      grid-area: 1 / 1;
+    }
+    .brand {
+      width: min(32%, 148px);
+      margin: 0;
+      filter: drop-shadow(0 16px 22px #02195170);
+    }
+    .orbit {
+      display: block;
+      width: min(98%, 460px);
+    }
+    .satellite {
+      stroke: white;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 2;
+      filter: drop-shadow(0 8px 10px #04235b50);
+    }
+    .satellite rect {
+      fill: url(#orbit-glass);
+      stroke-opacity: 0.55;
+      stroke-width: 1;
+    }
+  }
+}
+@media (max-width: 24rem) {
+  .first-run .actions {
+    flex-direction: column;
+  }
+}
+/* 仅已登录的同步页采用紧凑账号栏，欢迎窗口和退出确认保留独立布局。 */
+body:has(#sync:not([hidden])) {
+  padding-block: clamp(16px, 3vh, 32px);
+  grid-template-columns: minmax(0, 1fr);
+}
+main:has(#sync:not([hidden])) {
+  --inset: clamp(16px, 4vw, 28px);
+  --action: light-dark(#145ccc, #91bfff);
+  --on-action: light-dark(white, #0f315e);
+  --tint: light-dark(#f1f6fd, #253b50);
+  max-width: 580px;
+  text-align: start;
+  font-size: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 12px 36px -16px #16385636;
+
+  header:not(.settings-page-heading) {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: center;
+    padding: 18px var(--inset);
+  }
+  .brand {
+    width: 44px;
+    height: 44px;
+  }
+  h1 {
+    font-size: 18px;
+    letter-spacing: normal;
+    margin: 0 0 4px;
+  }
+  #identity {
+    overflow-wrap: anywhere;
+  }
+  button {
+    padding: 8px 16px;
+  }
+  /* 校验会话和同步时仍阻止重复操作，但不让整张卡片瞬间变灰。 */
+  button:disabled {
+    opacity: 1;
+  }
+  #status {
+    margin: 0;
+  }
+  #status:not(:empty),
+  #retry {
+    margin: 0 var(--inset) 16px;
+  }
+  @media (max-width: 380px) {
+    header:not(.settings-page-heading) {
+      grid-template-columns: 44px minmax(0, 1fr);
+    }
+    #logout {
+      grid-column: 2;
+      justify-self: start;
+    }
+  }
+}
+#sync {
+  padding: 20px var(--inset);
+}
+#sync fieldset {
+  min-inline-size: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+#sync legend {
+  padding: 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+#syncHint {
+  margin: 4px 0 14px;
+}
+#types label {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  min-height: 46px;
+  margin-inline: -8px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+#types label + label {
+  border-top: 1px solid var(--line);
+}
+#types label:hover,
+#types label:has(:focus-visible) {
+  background: var(--tint);
+  border-radius: 8px;
+}
+#types svg {
+  width: 20px;
+  fill: none;
+  stroke: light-dark(#536981, #b6cbd3);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 保留原生输入框的键盘、焦点和禁用行为。滑块位置也能区分开关状态。 */
+#types input {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  padding: 3px;
+  border-radius: 16px;
+  margin: 0;
+  background: light-dark(#738197, #8094aa);
+  color: var(--on-action);
+  cursor: inherit;
+}
+#types input::before {
+  content: "";
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: currentColor;
+}
+#types input:checked {
+  background: var(--action);
+}
+#types input:checked::before {
+  transform: translateX(16px);
+}
+#types label:has(:disabled) {
+  cursor: wait;
 }
 @media (prefers-reduced-motion: no-preference) {
-  main {
-    animation: enter 0.24s ease-out;
-  }
-  @keyframes enter {
-    from {
-      transform: translateY(5px);
-    }
-    to {
-      transform: none;
-    }
+  #types input::before {
+    transition: transform 0.16s ease;
   }
 }
+@media (forced-colors: active) {
+  #types input {
+    forced-color-adjust: none;
+    background: CanvasText;
+    color: Canvas;
+    outline-color: Highlight;
+  }
+  #types input:checked {
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+/* 静默同步只在需要用户处理时显示恢复入口。 */
+#resolve { margin-top: 14px; }
+
+/* 首启插画由欢迎窗口持有，设置标签页按设置中心的页头、卡片和操作行排列。 */
+body.account-settings { display: block; }
+.account-settings > main, .account-settings main:has(#sync:not([hidden])) {
+  --inset: var(--settings-pad);
+  --line: var(--settings-border);
+  --action: var(--settings-accent);
+  max-width: var(--settings-width);
+  text-align: start;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.account-settings main > header.settings-page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0;
+  border: 0;
+}
+.account-settings main > header .brand-panel { display: none; }
+/* 入口沿用头像菜单的图标与名称。窄窗口可将整项换到下一行。 */
+.account-settings main > header #logout {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+  border: 0;
+  color: var(--settings-text);
+  background: transparent;
+  font-weight: 400;
+}
+.account-settings main > header #logout:enabled:hover { background: var(--settings-soft); }
+.account-settings #sync { padding: var(--settings-pad); }
+.account-settings #welcome .actions { margin: 0; justify-content: start; }

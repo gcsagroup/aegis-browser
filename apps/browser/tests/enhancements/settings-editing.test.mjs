@@ -94,3 +94,27 @@ test('网站规则五个开关的全部组合编辑后原样保存，不串写�
     dom.window.close();
   }
 });
+
+// 没有规则时只展示添加入口。筛选无匹配项时必须保留输入，最后一条删除后清空旧查询。
+test('网站规则区分空列表与搜索无结果', () => {
+  const {dom, h, el} = harness({sites: []});
+  try {
+    h.initializeRules_();
+    assert.equal(el('rule-filters').hidden, true);
+    const rule = {origin: 'https://example.com', menu: true};
+    h.state_.sites = [rule];
+    el('rule-search').value = 'missing';
+    h.renderRules_();
+    assert.equal(el('rule-filters').hidden, false);
+    assert.match(el('rules').textContent, /没有匹配/);
+    el('rule-search').value = 'example';
+    h.renderRules_();
+    assert.equal(el('rules').classList.contains('settings-empty'), false);
+    h.state_.sites = [];
+    h.renderRules_();
+    assert.equal(el('rule-filters').hidden, true);
+    assert.equal(el('rule-search').value, '');
+  } finally {
+    dom.window.close();
+  }
+});

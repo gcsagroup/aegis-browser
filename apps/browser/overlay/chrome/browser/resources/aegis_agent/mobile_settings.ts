@@ -12,9 +12,10 @@ export function initializeMobileAgentSettings(
   if (!main) throw Error('缺少移动助手主区域');
   document.body.classList.add('mobile-agent-shell');
   const back = document.createElement('a');
-  back.className = 'mobile-settings-back';
+  back.className = 'mobile-settings-back settings-back';
   back.href = 'chrome://aegis/';
-  back.textContent = '← ' + text('Aegis 设置', 'Aegis settings', 'Aegis 設定');
+  back.title = text('返回设置', 'Back to settings', '返回設定');
+  back.setAttribute('aria-label', back.title);
   // 不受信任页面不能直接跳转 chrome://，沿用仅打开固定设置页的原生入口。
   back.addEventListener('click', event => {
     event.preventDefault();

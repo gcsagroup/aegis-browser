@@ -5,11 +5,20 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>$i18n{title}</title>
     <link rel="stylesheet" href="aegis.css">
+    <link rel="stylesheet" href="settings_shared.css">
   </head>
   <body>
     <main class="page">
-      <nav id="enhancement-navigation" hidden><a id="enhancement-link" href="enhancements.html">网站增强与用户脚本</a><a id="markdown-link" href="markdown.html">Markdown 阅读</a></nav>
-      <nav id="workspace-navigation" hidden><a href="chrome://settings/aegis" id="workspace-settings-link">Aegis 功能设置</a><h1 id="workspace-title"></h1></nav>
+      <!-- 独立工作区共用导航，增强与阅读入口由平台状态控制。 -->
+      <header id="workspace-navigation" hidden>
+        <div class="settings-page-heading"><a class="settings-back" href="chrome://settings/aegis" id="workspace-settings-link" aria-label="Aegis 功能设置" title="Aegis 功能设置"></a><h1 id="workspace-title"></h1></div>
+        <nav class="workspace-links">
+          <span id="enhancement-navigation" hidden>
+            <a id="enhancement-link" href="chrome://settings/aegisEnhancements">网站增强与用户脚本</a>
+            <a id="markdown-link" href="markdown.html">Markdown 阅读</a>
+          </span>
+        </nav>
+      </header>
       <section class="reading-workspace" hidden><iframe id="reading-workspace-frame" title="阅读工作区"></iframe></section>
       <pre class="result" id="settings-result" role="status" hidden></pre>
       <header class="page-header">
@@ -50,21 +59,21 @@
       </section>
       <section class="modules" aria-label="$i18n{modulesTitle}">
         <h2>$i18n{modulesTitle}</h2>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{trackerLabel}</span>
             <span class="hint">$i18n{trackerHint}</span>
           </span>
           <input id="tracker" type="checkbox">
         </label>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{phishLabel}</span>
             <span class="hint">$i18n{phishHint}</span>
           </span>
           <input id="phish" type="checkbox">
         </label>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name" id="fingerprint-label">$i18n{fingerprintLabel}</span>
             <span class="hint" id="fingerprint-hint">$i18n{fingerprintHint}</span>
@@ -72,42 +81,42 @@
           <input id="fingerprint" type="checkbox">
         </label>
 
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{minerGuardLabel}</span>
             <span class="hint">$i18n{minerGuardHint}</span>
           </span>
           <input id="miner-guard" type="checkbox">
         </label>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{linkSanitizeLabel}</span>
             <span class="hint">$i18n{linkSanitizeHint}</span>
           </span>
           <input id="link-sanitize" type="checkbox">
         </label>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{cookieJanitorLabel}</span>
             <span class="hint">$i18n{cookieJanitorHint}</span>
           </span>
           <input id="cookie-janitor" type="checkbox">
         </label>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{cnameUncloakLabel}</span>
             <span class="hint">$i18n{cnameUncloakHint}</span>
           </span>
           <input id="cname-uncloak" type="checkbox">
         </label>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{bounceTrackingLabel}</span>
             <span class="hint">$i18n{bounceTrackingHint}</span>
           </span>
           <input id="bounce-tracking" type="checkbox">
         </label>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{policyWorkerLabel}</span>
             <span class="hint">$i18n{policyWorkerHint}</span>
@@ -116,20 +125,22 @@
         </label>
 
       </section>
-      <section class="diagnostics">        <details>
+      <section class="diagnostics">
+        <details>
           <summary>$i18n{technicalDetails}</summary>
           <p class="meta">$i18n{fingerprintDetails}</p>
-        <div class="probe">
-          <button id="fp-probe" type="button">$i18n{fingerprintProbe}</button>
-          <canvas id="fp-canvas" width="220" height="48" hidden></canvas>
-          <p class="meta" id="fp-result"></p>
-        </div>
-        </details></section>
+          <div class="probe">
+            <button id="fp-probe" type="button">$i18n{fingerprintProbe}</button>
+            <canvas id="fp-canvas" width="220" height="48" hidden></canvas>
+            <p class="meta" id="fp-result" role="status"></p>
+          </div>
+        </details>
+      </section>
       <section class="filters" aria-label="$i18n{filterListTitle}">
         <h2>$i18n{filterListTitle}</h2>
         <p class="meta" id="filter-meta">$i18n{filterListMeta}</p>
         <details><summary id="filter-details-label"></summary><p id="filter-count-detail"></p></details>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{filterListAutoUpdate}</span>
             <span class="hint">$i18n{filterListAutoUpdateHint}</span>
@@ -152,7 +163,7 @@
         <form id="image-ocr-form">
           <fieldset id="image-ocr-fields" disabled>
             <label for="image-ocr-mode" id="image-ocr-mode-label"></label>
-            <select id="image-ocr-mode">
+            <select class="aegis-select" id="image-ocr-mode">
               <option value="official" id="image-ocr-official"></option>
               <option value="custom" id="image-ocr-custom"></option>
               <option value="local" id="image-ocr-local"></option>
@@ -171,7 +182,7 @@
       <section class="privacy" aria-label="$i18n{privacyAiTitle}">
         <h2>$i18n{privacyAiTitle}</h2>
         <p class="meta" id="privacy-meta">$i18n{privacyAiMeta}</p>
-        <label class="row" id="summary-toggle">
+        <label class="row settings-row" id="summary-toggle">
           <span class="copy">
             <span class="name">$i18n{privacyAiLabel}</span>
             <span class="hint">$i18n{privacyAiHint}</span>
@@ -183,7 +194,7 @@
           <p class="meta" id="model-data-note">$i18n{modelDataNote}</p>
           <label class="field">
             <span class="name">$i18n{modelProviderLabel}</span>
-            <select id="model-provider">
+            <select class="aegis-select" id="model-provider">
               <option value="openai">$i18n{modelOpenAiCompatible}</option>
               <option value="anthropic">$i18n{modelAnthropicCompatible}</option>
               <option value="gemini">$i18n{modelGeminiCompatible}</option>
@@ -204,7 +215,7 @@
           </label>
           <label class="field">
             <span class="name">$i18n{modelSelectLabel}</span>
-            <select id="model-select" aria-describedby="model-status">
+            <select class="aegis-select" id="model-select" aria-describedby="model-status">
               <option value="">$i18n{modelSelectLabel}</option>
             </select>
           </label>
@@ -227,7 +238,7 @@
       <section class="browser-agent" id="browser-agent-section"
                aria-label="$i18n{browserAgentTitle}">
         <h2>$i18n{browserAgentTitle}</h2>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{browserAgentLabel}</span>
             <span class="hint">$i18n{browserAgentHint}</span>
@@ -243,7 +254,7 @@
       </section>
       <section class="ai-control" id="ai-control-section" aria-label="$i18n{aiControlTitle}">
         <h2>$i18n{aiControlTitle}</h2>
-        <label class="row">
+        <label class="row settings-row">
           <span class="copy">
             <span class="name">$i18n{aiControlLabel}</span>
             <span class="hint">$i18n{aiControlHint}</span>
