@@ -13,6 +13,11 @@ class View;
 }
 
 namespace aegis::link {
+// 三种候选文案只在调用时借用，返回值由菜单控件持有。
+using CopyText = std::u16string (*)(std::u16string_view,
+                                    std::u16string_view,
+                                    std::u16string_view);
+
 // 仅当两份快照的差异限于测速时更新原控件；其余变化由调用者重建菜单。
 bool UpdateLatencyOnly(views::View* panel,
                        const base::DictValue& previous,
@@ -24,7 +29,7 @@ void AppendProxyMenu(
     const base::DictValue& state,
     std::string_view site_host,
     base::RepeatingCallback<void(std::string)> measure,
-    std::u16string (*copy)(std::u16string, std::u16string, std::u16string),
+    CopyText copy,
     base::RepeatingCallback<void(std::string, std::string)> select,
     base::RepeatingClosure settings);
 }  // namespace aegis::link

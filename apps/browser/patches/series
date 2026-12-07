@@ -616,3 +616,4 @@
 0616-preserve-settings-lifecycle-for-desktop-tools.patch
 0617-show-site-route-in-proxy-heading.patch
 0618-use-compact-site-route-badges.patch
+0621-borrow-toolbar-translation-candidates.patch

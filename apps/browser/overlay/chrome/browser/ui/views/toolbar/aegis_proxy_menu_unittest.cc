@@ -54,7 +54,9 @@ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
     views::View panel;
     AppendProxyMenu(
         &panel, state, item.host, base::DoNothing(),
-        [](std::u16string zh, std::u16string, std::u16string) { return zh; },
+        [](std::u16string_view zh, std::u16string_view, std::u16string_view) {
+          return std::u16string(zh);
+        },
         base::DoNothing(), base::DoNothing());
 
     // 标题、模式、节点标题、节点列表共四行，域名不会额外占据列表底部。

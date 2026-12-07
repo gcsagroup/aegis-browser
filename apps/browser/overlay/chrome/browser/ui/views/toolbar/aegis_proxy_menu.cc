@@ -105,10 +105,6 @@ views::MdTextButton* IconAction(views::View* row,
   return button;
 }
 
-using CopyText = std::u16string (*)(std::u16string,
-                                    std::u16string,
-                                    std::u16string);
-
 // 节点左侧显示连接切换，右侧显示独立的测速进度。减少动态效果时
 // 使用固定相位，读屏状态由节点按钮统一提供。
 class ProxyActivityIndicator : public views::Throbber {
@@ -344,7 +340,7 @@ void AppendProxyMenu(
     const base::DictValue& state,
     std::string_view site_host,
     base::RepeatingCallback<void(std::string)> measure,
-    std::u16string (*copy)(std::u16string, std::u16string, std::u16string),
+    CopyText copy,
     base::RepeatingCallback<void(std::string, std::string)> select,
     base::RepeatingClosure settings) {
   const auto owner = Read(state, "account");

@@ -116,8 +116,8 @@ constexpr int kSectionSpacing = kUnifiedShield ? 16 : 10;
 constexpr base::TimeDelta kIntroDuration = base::Seconds(4);
 
 #if BUILDFLAG(IS_MAC)
-std::u16string Copy(std::u16string chinese, std::u16string english,
-                    std::u16string traditional);
+std::u16string Copy(std::u16string_view chinese, std::u16string_view english,
+                    std::u16string_view traditional);
 
 struct StrictReloadTab {
   base::WeakPtr<BrowserWindowInterface> window;
@@ -264,14 +264,14 @@ bool UseChinese() {
                           base::CompareCase::INSENSITIVE_ASCII);
 }
 
-std::u16string Copy(std::u16string chinese,
-                    std::u16string english,
-                    std::u16string traditional) {
+std::u16string Copy(std::u16string_view chinese,
+                    std::u16string_view english,
+                    std::u16string_view traditional) {
   const auto& locale = g_browser_process->GetApplicationLocale();
   if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
-    return traditional;
+    return std::u16string(traditional);
   }
-  return UseChinese() ? std::move(chinese) : std::move(english);
+  return std::u16string(UseChinese() ? chinese : english);
 }
 
 std::u16string DevAllowBlockStatusCopy(
