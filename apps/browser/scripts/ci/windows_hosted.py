@@ -70,9 +70,13 @@ class Runner:
         with (self.evidence / (label + '.log')).open('w', encoding='utf-8') as log:
             options = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP}
                        if os.name == 'nt' else {'start_new_session': True})
-            # 可执行文件从可信 PATH 或现成绝对路径解析，参数逐项传递给子进程。
-            argv = candidate.command_argv(command)
-            process = subprocess.Popen(argv, cwd=cwd, env=env, shell=False,
+            # 只有构建机原生 Git 允许按名称定位。工具链及产物均使用调用方选定的绝对路径，
+            # 不从源码工作目录查找程序。参数来自固定构建步骤，独立传递，不接受外部命令文本。
+            if command and command[0] == 'git':
+                command = [candidate.git_executable(), *command[1:]]
+            argv = candidate.command_argv(command, allow_path_lookup=False)
+            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+            process = subprocess.Popen(argv, cwd=cwd, env=env, shell=False,  # nosec B603
                                        stdout=log, stderr=subprocess.STDOUT, **options)
             last_progress = time.monotonic()
             try:
