@@ -2,7 +2,9 @@
 #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
 
 #include <optional>
+#include <utility>
 
+#include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/color/color_id.h"
@@ -10,12 +12,69 @@
 #include "ui/views/background.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/test/button_test_api.h"
 #include "ui/views/test/views_test_base.h"
 #include "ui/views/view_utils.h"
 
 namespace aegis::link {
 namespace {
 using AegisProxyMenuTest = views::ViewsTestBase;
+
+std::u16string Chinese(std::u16string_view zh,
+                       std::u16string_view,
+                       std::u16string_view) {
+  return std::u16string(zh);
+}
+
+// 打开访客菜单只展示直连及说明；唯一的按钮须在点击后才打开登录。
+TEST_F(AegisProxyMenuTest, SignedOutShowsOnlyExplicitLoginAction) {
+  views::View panel;
+  int settings = 0;
+  int sign_ins = 0;
+  auto count = [](int* value) { ++*value; };
+  AppendProxyMenu(&panel, base::DictValue().Set("mode", "direct"), "",
+                  base::DoNothing(), &Chinese, base::DoNothing(),
+                  base::BindRepeating(count, &settings),
+                  base::BindRepeating(count, &sign_ins));
+  ASSERT_EQ(panel.children().size(), 2u);
+  const auto& header = panel.children().front()->children();
+  ASSERT_EQ(header.size(), 3u);
+  const auto* status = views::AsViewClass<views::Label>(header[2]);
+  ASSERT_TRUE(status);
+  EXPECT_EQ(status->GetText(), u"当前直连");
+  const auto& actions = panel.children().back()->children();
+  ASSERT_EQ(actions.size(), 2u);
+  auto* login = views::AsViewClass<views::MdTextButton>(actions.back());
+  ASSERT_TRUE(login);
+  EXPECT_EQ(login->GetText(), u"登录 Aegis Link");
+  EXPECT_EQ(settings, 0);
+  EXPECT_EQ(sign_ins, 0);
+  views::test::ButtonTestApi(login).NotifyDefaultMouseClick();
+  EXPECT_EQ(settings, 0);
+  EXPECT_EQ(sign_ins, 1);
+}
+
+// 已登录但尚无节点时，加载、订阅错误与空列表都保留订阅状态。
+TEST_F(AegisProxyMenuTest, AccountWithoutNodesKeepsSubscriptionStatus) {
+  for (const auto& [flag, text] :
+       {std::pair{"loading", u"直连 · 正在读取订阅…"},
+        std::pair{"failed", u"直连 · 订阅核验失败"},
+        std::pair{"", u"直连 · 暂无可用节点"}}) {
+    views::View panel;
+    auto state = base::DictValue().Set("account", "user").Set("mode", "direct");
+    if (*flag)
+      state.Set(flag, true);
+    AppendProxyMenu(&panel, state, "", base::DoNothing(), &Chinese,
+                    base::DoNothing(), base::DoNothing(), base::DoNothing());
+    ASSERT_EQ(panel.children().size(), 1u);
+    const auto& header = panel.children().front()->children();
+    ASSERT_EQ(header.size(), 4u);
+    EXPECT_EQ(header.back()->GetTooltipText(), u"代理设置");
+    auto* status = views::AsViewClass<views::Label>(header[2]);
+    ASSERT_TRUE(status);
+    EXPECT_EQ(status->GetText(), text);
+  }
+}
 
 TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
   // 固定模式、内部页和无法确认的连接不显示分流标签。
@@ -43,6 +102,7 @@ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
                                       << item.status << " " << item.node);
     auto state =
         base::DictValue()
+            .Set("account", "user")
             .Set("mode", item.mode)
             .Set("status", item.status)
             .Set("node", item.node)
@@ -52,12 +112,8 @@ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
     if (item.matched)
       state.Set("matched", *item.matched);
     views::View panel;
-    AppendProxyMenu(
-        &panel, state, item.host, base::DoNothing(),
-        [](std::u16string_view zh, std::u16string_view, std::u16string_view) {
-          return std::u16string(zh);
-        },
-        base::DoNothing(), base::DoNothing());
+    AppendProxyMenu(&panel, state, item.host, base::DoNothing(), &Chinese,
+                    base::DoNothing(), base::DoNothing(), base::DoNothing());
 
     // 标题、模式、节点标题、节点列表共四行，域名不会额外占据列表底部。
     ASSERT_EQ(panel.children().size(), 4u);

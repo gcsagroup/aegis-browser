@@ -342,7 +342,8 @@ void AppendProxyMenu(
     base::RepeatingCallback<void(std::string)> measure,
     CopyText copy,
     base::RepeatingCallback<void(std::string, std::string)> select,
-    base::RepeatingClosure settings) {
+    base::RepeatingClosure settings,
+    base::RepeatingClosure sign_in) {
   const auto owner = Read(state, "account");
   const auto mode = Read(state, "mode");
   const auto node = Read(state, "node");
@@ -360,6 +361,21 @@ void AppendProxyMenu(
   const auto title = copy(u"代理模式", u"Proxy mode", u"代理模式");
   auto* heading = Heading(header, title, vector_icons::kGlobeIcon);
   heading->SetTooltipText(scope);
+  if (owner.empty()) {
+    // 未绑定账号时路由使用直连。页首展示现状，第二行解释登录用途。
+    Flex(header, heading);
+    Caption(header, copy(u"当前直连", u"Direct connection", u"目前直連"));
+    auto* actions = Row(panel);
+    auto* hint = Caption(actions, copy(u"登录后可选择订阅节点。",
+                                      u"Sign in to choose proxy nodes.",
+                                      u"登入後可選擇訂閱節點。"));
+    hint->SetMultiLine(true);
+    Flex(actions, hint);
+    auto* button = Action(actions, copy(u"登录 Aegis Link", u"Sign in to Aegis Link",
+                                        u"登入 Aegis Link"), std::move(sign_in));
+    button->SetStyle(ui::ButtonStyle::kTonal);
+    return;
+  }
   if (available || mode != "direct") {
     Flex(header, heading);
     auto* modes = Row(panel, true);
@@ -392,9 +408,7 @@ void AppendProxyMenu(
       option(copy(u"全局", u"Global", u"全域"), "global");
   } else {
     auto hint =
-        owner.empty()
-            ? copy(u"登录后可用代理", u"Sign in for proxy", u"登入後可用代理")
-        : state.FindBool("loading").value_or(false)
+        state.FindBool("loading").value_or(false)
             ? copy(u"正在读取订阅…", u"Loading nodes…", u"正在讀取訂閱…")
         : state.FindBool("failed").value_or(false)
             ? copy(u"订阅核验失败", u"Subscription check failed",

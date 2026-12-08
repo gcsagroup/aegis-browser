@@ -404,6 +404,7 @@ source_set("impl") {
       "aegis_proxy_menu.h",
     ]
     deps += [
+      "//chrome/browser/ui/webui/aegis:link_login_tab",
       "//chrome/browser/ui/webui/aegis:link_subscription",
       "//chrome/common/aegis",
     ]

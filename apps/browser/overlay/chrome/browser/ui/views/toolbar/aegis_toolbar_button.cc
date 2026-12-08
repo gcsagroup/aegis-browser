@@ -23,6 +23,7 @@
 #include "build/build_config.h"
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
 #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
+#include "chrome/browser/ui/webui/aegis/link_login_tab.h"
 #include "chrome/browser/ui/webui/aegis/link_subscription.h"
 #include "chrome/common/aegis/link_account.h"
 #endif
@@ -1668,6 +1669,15 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     if (GetWidget())
       GetWidget()->Close();
   }
+  // 只有访客主动点击才打开登录；弹窗关闭后由窗口持有登录标签。
+  void OpenProxyLogin() {
+    if (!Valid() || !HasBrowserProxy(browser_))
+      return;
+    auto* browser = browser_.get();
+    if (GetWidget())
+      GetWidget()->Close();
+    aegis::link::OpenBrowserLoginTab(browser);
+  }
   // 可用节点不变时，后台刷新进度不影响显示，无需重建按钮。
   base::DictValue ProxyState() const {
     auto state = aegis::link::ProxyMenuState(browser_->GetProfile(), address_);
@@ -1693,6 +1703,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
         &Copy,
         base::BindRepeating(&AegisPageBubble::SelectProxy, weak_.GetWeakPtr()),
         base::BindRepeating(&AegisPageBubble::OpenProxySettings,
+                            weak_.GetWeakPtr()),
+        base::BindRepeating(&AegisPageBubble::OpenProxyLogin,
                             weak_.GetWeakPtr()));
   }
   raw_ptr<views::View> proxy_panel_ = nullptr;
