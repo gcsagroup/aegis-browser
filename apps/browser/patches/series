@@ -656,3 +656,4 @@
 0656-aegis-assistant-native-integration-158.patch
 0657-keep-component-version-logo-below-chrome.patch
 0658-adapt-158-gn-dependencies-and-public-test-interfaces.patch
+0659-format-download-panel-selector-list-for-stylelint.patch
