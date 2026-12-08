@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """选择发布机的 Developer ID，或将既有 P12 导入作业专用钥匙串。"""
 import base64
+from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import re
@@ -78,6 +79,56 @@ def build_fingerprint(environment, runner=_run):
     return fingerprint
 
 
+
+def parse_not_after(text):
+    match = re.search(r'^notAfter=(.+)$', text.strip(), re.M)
+    require(match is not None, '证书没有到期时间')
+    normalized = re.sub(r'\s+', ' ', match.group(1).strip())
+    try:
+        parsed = datetime.strptime(normalized, '%b %d %H:%M:%S %Y GMT')
+    except ValueError as error:
+        raise SigningError('证书到期时间无法解析') from error
+    return parsed.replace(tzinfo=timezone.utc)
+
+
+def certificate_status(not_after, now):
+    require(not_after.tzinfo is not None and now.tzinfo is not None, '证书时间需要时区')
+    remaining = not_after - now
+    if remaining < timedelta(days=7):
+        return 'refuse'
+    if remaining < timedelta(days=30):
+        return 'warn'
+    return 'ok'
+
+
+def check_certificate_lifetime(keychain, identity, runner, environment, now=None):
+    pem = runner(['security', 'find-certificate', '-c', identity, '-p', str(keychain)])
+    require(pem.count(b'-----BEGIN CERTIFICATE-----') == 1 and pem.strip().startswith(b'-----BEGIN CERTIFICATE-----'),
+            '钥匙串中的 Developer ID 证书不是唯一一张')
+    import tempfile
+    fd, name = tempfile.mkstemp(prefix='aegis-developer-id-', suffix='.pem')
+    os.close(fd)
+    certificate = Path(name)
+    try:
+        certificate.write_bytes(pem)
+        os.chmod(certificate, 0o600)
+        text = runner(['openssl', 'x509', '-noout', '-enddate', '-in', str(certificate)]).decode()
+    finally:
+        certificate.unlink(missing_ok=True)
+    not_after = parse_not_after(text)
+    status = certificate_status(not_after, now or datetime.now(timezone.utc))
+    if status == 'refuse':
+        raise SigningError('Developer ID 证书剩余不足 7 天，拒绝签名')
+    if status == 'warn':
+        line = f'警告：Developer ID 证书将于 {not_after:%Y-%m-%d} 到期，剩余不足 30 天。\n'
+        print(line, file=sys.stderr, end='')
+        summary = environment.get('GITHUB_STEP_SUMMARY')
+        if summary:
+            with open(summary, 'a', encoding='utf-8') as handle:
+                handle.write(line)
+    return status
+
+
 def select_identity(keychain, environment, runner):
     fingerprint, identity = keychain_identity(keychain, environment, runner)
     output = environment.get('GITHUB_OUTPUT')
@@ -94,7 +145,9 @@ def setup(environment=None, runner=_run):
     if installed:
         require(environment.get('RUNNER_ENVIRONMENT') == 'self-hosted',
                 '既有发行钥匙串仅允许在自托管 macOS 签名机上使用')
-        return select_identity(Path(installed), environment, runner)
+        selected = select_identity(Path(installed), environment, runner)
+        check_certificate_lifetime(Path(installed), selected['identity'], runner, environment)
+        return selected
     material = decode_p12(environment.get('AEGIS_MACOS_DEVELOPER_ID_P12_BASE64', ''))
     password = environment.get('AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD', '')
     require(password and '\n' not in password and '\x00' not in password, 'Missing Developer ID P12 password')
@@ -116,7 +169,9 @@ def setup(environment=None, runner=_run):
         runner(['security', 'import', str(p12), '-k', str(keychain), '-P', password, '-T', '/usr/bin/codesign'])
         p12.unlink()
         runner(['security', 'set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', keychain_password, str(keychain)])
-        return select_identity(keychain, environment, runner)
+        selected = select_identity(keychain, environment, runner)
+        check_certificate_lifetime(keychain, selected['identity'], runner, environment)
+        return selected
     except BaseException:
         cleanup(environment, runner)
         raise

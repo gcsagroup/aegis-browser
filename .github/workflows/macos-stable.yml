@@ -9,7 +9,7 @@ on:
       operation:
         description: 发布、仅封存签名验收产物，或检查编译机
         type: choice
-        options: [release, stage, runner-check]
+        options: [ad-hoc, release, candidate, stage, runner-check]
         default: release
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
     if: >-
       github.repository == 'gcsagroup/aegis-browser' && github.ref == 'refs/heads/main' && github.ref_protected &&
       (vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true' ||
-      (github.event_name == 'workflow_dispatch' && (inputs.operation == 'runner-check' ||
+      (github.event_name == 'workflow_dispatch' && (inputs.operation == 'runner-check' || inputs.operation == 'ad-hoc' ||
       (inputs.operation == 'stage' && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'stage-only'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -34,6 +34,7 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       mode: ${{ steps.plan.outputs.mode }}
+      intent: ${{ steps.plan.outputs.intent }}
       source: ${{ steps.plan.outputs.source }}
       signed_run: ${{ steps.plan.outputs.signed_run }}
       signed_artifact: ${{ steps.plan.outputs.signed_artifact }}
@@ -63,10 +64,22 @@ jobs:
         name: 核对四段产品版本与已有发行
         env:
           OPERATION: ${{ inputs.operation }}
+          AEGIS_MACOS_STABLE_RELEASE_ENABLED: ${{ vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          python3 -B scripts/release/macos-stable-matrix.py route
           if [[ "$OPERATION" == runner-check ]]; then
             echo "mode=runner-check" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$(awk -F= '$1 == "intent" { print $2 }' "$GITHUB_OUTPUT")" == ad-hoc ]]; then
+            version="$(python3 -B scripts/release/macos-stable-package.py version)"
+            echo "mode=build" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$(awk -F= '$1 == "intent" { print $2 }' "$GITHUB_OUTPUT")" == promote ]]; then
+            echo "mode=promote" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           version="$(python3 -B scripts/release/macos-stable-package.py version)"
@@ -151,7 +164,7 @@ jobs:
 
   package:
     needs: [plan, build]
-    if: needs.plan.outputs.mode == 'build'
+    if: needs.plan.outputs.mode == 'build' && needs.plan.outputs.intent != 'ad-hoc'
     runs-on: macos-15
     environment: aegis-macos-dmg-stable
     timeout-minutes: 350
@@ -192,6 +205,9 @@ jobs:
         env:
           AEGIS_MACOS_DEVELOPER_ID: ${{ steps.identity.outputs.identity }}
           AEGIS_MACOS_SIGNING_KEYCHAIN: ${{ steps.identity.outputs.keychain }}
+          AEGIS_MACOS_NOTARY_KEY_ID: ${{ vars.AEGIS_MACOS_NOTARY_KEY_ID }}
+          AEGIS_MACOS_NOTARY_ISSUER_ID: ${{ vars.AEGIS_MACOS_NOTARY_ISSUER_ID }}
+          AEGIS_MACOS_NOTARY_KEY_P8: ${{ secrets.AEGIS_MACOS_NOTARY_KEY_P8 }}
           AEGIS_MACOS_NOTARY_APPLE_ID: ${{ secrets.AEGIS_MACOS_NOTARY_APPLE_ID }}
           AEGIS_MACOS_NOTARY_PASSWORD: ${{ secrets.AEGIS_MACOS_NOTARY_PASSWORD }}
         run: |
@@ -219,9 +235,35 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  package-ad-hoc:
+    needs: [plan, build]
+    if: needs.plan.outputs.intent == 'ad-hoc' && needs.plan.outputs.mode == 'build'
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/unsigned
+          merge-multiple: true
+      - name: 用 ad-hoc 签名打包，不导入 Developer ID
+        run: python3 -B scripts/release/macos-stable-package.py package-ad-hoc --inputs "$RUNNER_TEMP/unsigned" --directory "$RUNNER_TEMP/macos-ad-hoc"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-ad-hoc-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/macos-ad-hoc
+          if-no-files-found: error
+          retention-days: 7
+
   acceptance:
     needs: [plan, build, package]
-    if: needs.plan.outputs.mode == 'build'
+    if: needs.plan.outputs.mode == 'build' && needs.plan.outputs.intent != 'ad-hoc'
     runs-on: macos-15
     timeout-minutes: 25
     permissions:
@@ -263,7 +305,7 @@ jobs:
   publish:
     needs: [plan, acceptance]
     if: >-
-      always() && !cancelled() && inputs.operation != 'stage' && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true' &&
+      always() && !cancelled() && needs.plan.outputs.intent == 'release' && inputs.operation != 'stage' && vars.AEGIS_MACOS_STABLE_RELEASE_ENABLED == 'true' &&
       needs.plan.result == 'success' && (needs.acceptance.result == 'success' ||
       needs.plan.outputs.mode == 'recover' || needs.plan.outputs.mode == 'reuse')
     runs-on: ubuntu-24.04
