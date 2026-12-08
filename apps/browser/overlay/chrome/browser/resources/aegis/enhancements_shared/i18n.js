@@ -3,6 +3,10 @@
 (function () {
   "use strict";
   const messages = {
+  "登录 Aegis Link": ["Sign in to Aegis Link", "登入 Aegis Link"],
+  "登录后可在设备间同步书签、浏览记录和设置。": ["Sign in to sync bookmarks, browsing history and settings across devices.", "登入後可在裝置間同步書籤、瀏覽記錄和設定。"],
+  "当前使用直连。登录后可查看订阅节点并选择代理模式。": ["You’re connected directly. Sign in to view subscription nodes and choose a proxy mode.", "目前使用直接連線。登入後可查看訂閱節點並選擇代理模式。"],
+  "无法打开登录页，请重试。": ["Couldn’t open the sign-in page. Try again.", "無法開啟登入頁，請重試。"],
   "为以下网址启用脚本？\n": [
     "Enable the script on these URLs?\n",
     "為以下網址啟用腳本？\n"

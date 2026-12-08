@@ -72,7 +72,7 @@ test('样式与数据均就绪才显示正文，加载失败可重试，已离�
   }
 });
 
-test('详情、脚本返回和登录链接共用当前文档，修饰键和未保存拦截照常生效', t => {
+test('详情与返回使用当前设置路由，未保存时拦截进入账号设置', t => {
   const dom = new JSDOM('<main></main>', {url: 'https://settings.test/aegis', runScripts: 'outside-only'});
   t.after(() => dom.window.close());
   const w = dom.window;
@@ -128,7 +128,8 @@ test('详情、脚本返回和登录链接共用当前文档，修饰键和未�
   assert.equal(w.location.pathname, '/aegisEnhancements');
   const before = w.history.length;
   w.addEventListener('aegis-settings-before-route', e => e.preventDefault(), {once: true});
-  assert.equal(click(root.querySelector('#login')), false);
+  // 离开草稿前先执行路由拦截，不能挂载账号页并触发其登录检查。
+  assert.equal(click(root.querySelector('a[href="/aegisLink"]')), false);
   assert.equal(w.history.length, before);
   assert.equal(w.location.pathname, '/aegisEnhancements');
 });

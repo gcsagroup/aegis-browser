@@ -33,6 +33,8 @@ class LinkAccountHandler : public content::WebUIMessageHandler {
              std::string path,
              const base::DictValue& input);
   void Received(std::string action, std::optional<std::string> body);
+  // 登录按钮发出的显式请求进入固定门户；查询会话只向调用页返回状态。
+  void StartLogin(const base::Value& callback);
   // 设置使用同一个 WebUI 切换分区，网络回调和已核验身份必须归属于同一路由。
   GURL active_page_;
   std::string pending_callback_;

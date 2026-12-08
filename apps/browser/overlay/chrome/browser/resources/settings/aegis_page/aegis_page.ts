@@ -27,15 +27,15 @@ export class SettingsAegisPageElement extends PolymerElement {
     return {
       mode: {type: String},
       linkAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisLinkAvailable')},
-      // 每次挂载只传递明确的登录意图，其他书签片段不能指定子页地址。
-      accountFrameUrl_: {type: String, value: () => location.hash === '#signin' ?
-          'chrome://aegis/account.html#settings-signin' : 'chrome://aegis/account.html#settings'},
+      needsSignin_: {type: Boolean, value: false},
+      signinFailed_: {type: Boolean, value: false},
       proxyAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisProxyAvailable')},
     };
   }
   declare mode: string;
   declare protected linkAvailable_: boolean;
-  declare protected accountFrameUrl_: string;
+  declare protected needsSignin_: boolean;
+  declare protected signinFailed_: boolean;
   declare protected proxyAvailable_: boolean;
   private statusListener_: WebUiListener|undefined;
   private translate_: (value: string) => string = value => value;
@@ -62,6 +62,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     if (this.formDirty_ || this.readingDirty_ || this.frameDirty_.size || this.savesPending_) { event.preventDefault(); event.returnValue = ''; }
   };
   protected isMode_(mode: string, expected: string): boolean { return mode === expected; }
+  protected isAccountMode_(mode: string): boolean { return mode === 'link' || mode === 'proxy'; }
   protected backPath_(mode: string): string {
     // 路由历史记录的是进入详情的设置页，刷新后也保留原入口。
     if (mode === 'downloads' && history.state === '/downloads') return '/downloads';
@@ -186,14 +187,15 @@ export class SettingsAegisPageElement extends PolymerElement {
   // 应答端口属于发起请求的文档。页面离开后丢弃结果，后续导航不能接收原账号的数据。
   private async forwardAccountRequest_(frame: HTMLIFrameElement, reply: MessagePort,
       data: {action?: unknown, input?: unknown}) {
-    const respond = (message: object) => {
+    const respond = (message: {result?: unknown, error?: string}) => {
       if (this.isConnected && frame.isConnected && location.pathname === '/aegisLink') {
+        if (data.action === 'session') this.needsSignin_ = message.error === 'signin';
         reply.postMessage(message);
       }
     };
     try {
       if (typeof data.action !== 'string' || !data.input || typeof data.input !== 'object' ||
-          Array.isArray(data.input) || !['session', 'login', 'openSignout', 'requestSync',
+          Array.isArray(data.input) || !['session', 'openSignout', 'requestSync',
             'key', 'profile', 'read', 'write'].includes(data.action)) {
         throw Error('unavailable');
       }
@@ -292,6 +294,21 @@ export class SettingsAegisPageElement extends PolymerElement {
   }
   protected reloadPage_() { location.reload(); }
 
+  /** 两个访客页面都在当前标签启动原生登录，后退可回到发起操作的详情。 */
+  protected async onSigninClick_(event: Event) {
+    const button = event.currentTarget as HTMLButtonElement;
+    if (!this.needsSignin_ || button.disabled) return;
+    button.disabled = true;
+    this.signinFailed_ = false;
+    try {
+      await sendWithPromise('aegisLinkAccount', 'login', {});
+    } catch {
+      this.signinFailed_ = true;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   /** 影子树中的外链样式不会阻止首次绘制。只等待本分区实际使用的样式和初次读取。 */
   private async prepareContent_(signal: AbortSignal) {
     const content = this.element_('feature-content');
@@ -328,7 +345,8 @@ export class SettingsAegisPageElement extends PolymerElement {
         if (!signal.aborted) await scripts.initializeEnhancements(this.element_('enhancement-root'), signal);
       } else {
         const proxy = await import('/' + 'aegis/proxy.js');
-        if (!signal.aborted) await proxy.initializeProxy(this.element_('proxy-root'), signal);
+        if (!signal.aborted) await proxy.initializeProxy(this.element_('proxy-root'), signal,
+            (required: boolean) => { this.needsSignin_ = required; });
       }
     } else if (this.mode === 'gestures') {
       const module = await import('/' + 'aegis/gestures.js');

@@ -90,7 +90,7 @@ const words = new Map(
 const tr = (key) => (words.get(key) ?? words.get("network"))[zh ? 1 : 0];
 const el = (id) => document.getElementById(id);
 // 只有原生设置页挂载的固定视图使用父页桥接；欢迎窗、退出窗和后台文档仍直接调用原生接口。
-const embedded = window.parent !== window && ["#settings", "#settings-signin"].includes(location.hash);
+const embedded = window.parent !== window && location.hash === "#settings";
 function call(action, input = {}) {
   if (!embedded) return sendWithPromise("aegisLinkAccount", action, input);
   return new Promise((resolve, reject) => {
@@ -150,7 +150,8 @@ function renderSelection() {
 }
 const welcomeWindow = !embedded && await call("isWelcomeWindow");
 // 普通旧入口替换为原生设置路由，专用窗口和后台任务继续使用原有文档及存储。
-const redirectToSettings = !embedded && !welcomeWindow && !background && !location.search;
+const redirectToSettings = !embedded && !welcomeWindow && !background && !location.search &&
+  location.hash !== "#login-recovery";
 let user,
   busy = false;
 document.documentElement.lang = zh ? "zh-CN" : "en";
@@ -197,7 +198,8 @@ function show(account) {
   el("sync").hidden = !user;
   el("logout-label").textContent = user?.signoutLabel || "";
   el("logout").hidden = el("sync").hidden;
-  el("welcome").hidden = !!user;
+  // 内嵌设置由父页显示共用登录卡片，欢迎窗和恢复页使用自己的按钮。
+  el("welcome").hidden = !!user || embedded;
   renderSelection();
   if (changed) feedback();
 }
@@ -214,6 +216,7 @@ async function refresh(mode = "identity") {
   }
   el("logout").disabled = true;
   el("sync").querySelector("fieldset").disabled = true;
+  let sessionVerified = false;
   try {
     const current = await navigator.locks.request("aegis-session", async () => {
       try {
@@ -223,6 +226,7 @@ async function refresh(mode = "identity") {
         throw error;
       }
     });
+    sessionVerified = true;
     // 首启会话确认后由原生窗口恢复启动，此时也无需绘制同步设置。
     if (welcomeWindow) return;
     show(current);
@@ -276,7 +280,8 @@ async function refresh(mode = "identity") {
     const key = error?.message || error;
     if (key === "signin" || !user) {
       show(null);
-      if (key === "signin" && ["#signin", "#settings-signin"].includes(location.hash)) await call("login");
+      // 同步期间会话可能过期；重新读取身份，让设置页显示对应状态。
+      if (embedded && key === "signin" && sessionVerified) queueMicrotask(() => refresh());
     }
     feedback(["cancelled", "signin"].includes(key) ? "" : key);
     el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
@@ -365,7 +370,9 @@ document.addEventListener("visibilitychange", () => {
 // 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
 // 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
 if (redirectToSettings) {
-  location.replace("chrome://settings/aegisLink" + (location.hash === "#signin" ? "#signin" : ""));
+  // 旧版头像菜单和书签的显式登录意图也直接交给浏览器，不再途经设置页。
+  if (location.hash === "#signin") await call("login");
+  else location.replace("chrome://settings/aegisLink");
 } else if (dedicatedSignout) {
   document.body.classList.add("signout-window");
   void openSignoutDialog({ call, zh });

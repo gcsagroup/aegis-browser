@@ -99,9 +99,13 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     RejectJavascriptCallback(callback, base::Value("unavailable"));
     return;
   }
-  // 仅精确的代理设置路由可查询会话、套餐和节点；设置中心的其他路由不取得账号权限。
+  // 代理详情只获得显式登录及代理相关操作权限，设置中心的其他路由不取得账号权限。
   if (page == GURL(aegis::link::kProxyPage)) {
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+    if (action == "login") {
+      StartLogin(callback);
+      return;
+    }
     if (action == "proxy") {
       ResolveJavascriptCallback(callback,
           aegis::link::ProxyAction(profile, user_id_, input));
@@ -136,11 +140,13 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
         base::Value(aegis::link::FirstRunChoice::From(contents) != nullptr));
     return;
   }
-  if (action == "login" || action == "skip") {
+  if (action == "login") {
+    StartLogin(callback);
+    return;
+  }
+  if (action == "skip") {
     ResolveJavascriptCallback(callback, base::Value(true));
-    if (action == "login") {
-      aegis::link::BeginBrowserLogin(contents);
-    } else if (auto* decision = aegis::link::FirstRunChoice::From(contents)) {
+    if (auto* decision = aegis::link::FirstRunChoice::From(contents)) {
       decision->Complete();
     }
     return;
@@ -341,6 +347,11 @@ void LinkAccountHandler::Fetch(std::string callback,
       base::BindOnce(&LinkAccountHandler::Received, weak_.GetWeakPtr(),
                      std::move(action)),
       3 * 1024 * 1024);
+}
+
+void LinkAccountHandler::StartLogin(const base::Value& callback) {
+  ResolveJavascriptCallback(callback, base::Value(true));
+  aegis::link::BeginBrowserLogin(web_ui()->GetWebContents());
 }
 
 void LinkAccountHandler::Received(std::string action,

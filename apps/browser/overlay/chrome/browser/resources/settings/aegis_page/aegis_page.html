@@ -3,6 +3,8 @@
  /* 标题和导航行继承设置外壳的字体，工具表单不覆盖原生字号。 */
  :host(.cr-centered-card-container) { font: inherit; color: var(--cr-primary-text-color); padding-block-end: 24px; background: transparent; }
  iframe { display:block; width:100%; min-height:320px; border:0; color-scheme:light dark; }
+ #account-frame[hidden] { display: none; }
+ #account-signin p { margin: 0 0 16px; }
  settings-downloads-page { display:block; margin-bottom:24px; }
  #feature-section[detail]::part(header) { justify-content: flex-start; align-items: baseline; gap: 8px; }
  #feature-section[detail]::part(card) { display: none; }
@@ -11,10 +13,10 @@
  /* 标题和返回入口立即可用。正文保持可测量，等样式、首份配置和子页高度齐备后一次显示。 */
  #feature-stage { position: relative; }
  #load-notice { display: none; position: absolute; inset-block-start: 0; margin: 0; }
- #feature-content[inert], #feature-content:has(:is(iframe, settings-downloads-page):not([data-first-layout])) {
+ #feature-content[inert], #feature-content:has(:is(iframe, settings-downloads-page):not([hidden], [data-first-layout])) {
    visibility: hidden;
  }
- #load-notice:has(+ #feature-content[inert], + #feature-content :is(iframe, settings-downloads-page):not([data-first-layout])) {
+ #load-notice:has(+ #feature-content[inert], + #feature-content :is(iframe, settings-downloads-page):not([hidden], [data-first-layout])) {
    display: block;
    animation: show-load-notice 0s 250ms backwards;
  }
@@ -125,8 +127,17 @@
 <p id="load-notice" role="status"><span id="load-message">正在读取设置…</span>
   <button id="load-retry" type="button" hidden on-click="reloadPage_">重试</button></p>
 <div id="feature-content" inert>
+<!-- 账号与代理共用访客卡片。会话只决定显示内容，按钮才发起登录。 -->
+<template is="dom-if" if="[[isAccountMode_(mode)]]">
+<section id="account-signin" class="settings-card" hidden$="[[!needsSignin_]]">
+  <p hidden$="[[!isMode_(mode, 'link')]]">登录后可在设备间同步书签、浏览记录和设置。</p>
+  <p hidden$="[[!isMode_(mode, 'proxy')]]">当前使用直连。登录后可查看订阅节点并选择代理模式。</p>
+  <button type="button" class="settings-action primary" on-click="onSigninClick_">登录 Aegis Link</button>
+  <span role="alert" hidden$="[[!signinFailed_]]">无法打开登录页，请重试。</span>
+</section>
+</template>
 <template is="dom-if" if="[[isMode_(mode, 'link')]]">
-  <iframe id="account-frame" name="aegisLinkAccount" src$="[[accountFrameUrl_]]" title="Aegis Link"></iframe>
+  <iframe id="account-frame" name="aegisLinkAccount" hidden$="[[needsSignin_]]" src="chrome://aegis/account.html#settings" title="Aegis Link"></iframe>
 </template>
 <if expr="is_macosx or is_win">
 <section class="settings-card" id="access-account-usage" hidden$="[[!isMode_(mode, 'home')]]">
@@ -197,15 +208,7 @@
   <link rel="stylesheet" href="aegis/proxy.css">
   <div id="proxy-root">
     <div class="settings-card proxy-card">
-      <!-- 仅在原生会话明确返回未登录时展示直连说明。 -->
-      <section id="signedOut" aria-labelledby="directTitle" hidden>
-        <div>
-          <h2 id="directTitle"></h2>
-          <p id="directHint"></p>
-          <a href="/aegisLink#signin" class="settings-action primary" id="login"></a>
-        </div>
-      </section>
-      <section class="summary" id="summary">
+      <section class="summary">
         <div class="account-row">
           <h2 id="identity"></h2>
           <span id="planStatus" role="status"></span>

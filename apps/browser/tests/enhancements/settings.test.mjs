@@ -419,30 +419,79 @@ test('Link 原生桥接校验来源、路由、操作及应答端口', async () 
   const frame = {id: 'account-frame', isConnected: true, contentWindow: {}, classList: {contains: () => false}};
   const owner = {mode: 'link', isConnected: true, shadowRoot: {querySelectorAll: () => [frame]}};
   const calls = [], replies = [];
-  let finish, closed = 0;
+  let finish, fail, closed = 0;
   const port = {postMessage: message => replies.push(message), close: () => ++closed};
   owner.forwardAccountRequest_ = new Function('location', 'sendWithPromise',
       compile(`return async function(frame, reply, data) ${member('forwardAccountRequest_').body.getText(tree)};`))(
-      location, (...args) => { calls.push(args); return new Promise(resolve => { finish = resolve; }); });
+      location, (...args) => {
+        calls.push(args);
+        return new Promise((resolve, reject) => { finish = resolve; fail = reject; });
+      });
   const receive = new Function('location', compile(`return ${member('onFrameMessage_').initializer.getText(tree)};`)).call(owner, location);
   const request = {type: 'aegis-link-request', action: 'session', input: {}};
   const send = (patch = {}) => receive({source: frame.contentWindow, origin: 'chrome://aegis', ports: [port], data: request, ...patch});
   send({origin: 'https://aegis'}); send({source: {}}); send({ports: []});
   send({data: {type: 'aegis-settings-request', method: 'getStatus'}});
   location.pathname = '/aegisProxy'; send(); location.pathname = '/aegisLink';
-  for (const change of [{action: 'logout'}, {action: 'finishAutoSync'}, {input: []}]) {
+  for (const change of [{action: 'login'}, {action: 'logout'}, {action: 'finishAutoSync'}, {input: []}]) {
     send({data: {...request, ...change}});
   }
   assert.equal(calls.length, 0);
-  assert.deepEqual(replies.splice(0), Array(3).fill({error: 'unavailable'}));
+  assert.deepEqual(replies.splice(0), Array(4).fill({error: 'unavailable'}));
   send(); finish({id: 'example'}); await new Promise(setImmediate);
   assert.deepEqual(calls, [['aegisLinkAccount', 'session', {}]]);
   assert.deepEqual(replies.splice(0), [{result: {id: 'example'}}]);
+  assert.equal(owner.needsSignin_, false);
+  send(); fail('signin'); await new Promise(setImmediate);
+  assert.deepEqual(replies.splice(0), [{error: 'signin'}]);
+  assert.equal(owner.needsSignin_, true);
   send(); frame.isConnected = false; finish({id: 'stale'}); await new Promise(setImmediate);
   send();
-  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(call => call[1]), ['session', 'session', 'session']);
+  assert.equal(owner.needsSignin_, true);
   assert.equal(replies.length, 0);
-  assert.equal(closed, 5);
+  assert.equal(closed, 7);
+});
+
+// 两个详情共用一个明确的登录操作，重复点击只启动一次，打开失败后可在原页重试。
+test('账号与代理的登录按钮仅在确认未登录时生效', async () => {
+  const tree = ts.createSourceFile('settings.ts', read('settings/aegis_page/aegis_page.ts'), ts.ScriptTarget.Latest, true);
+  const members = tree.statements.find(ts.isClassDeclaration).members;
+  const body = name => members.find(node => node.name?.getText(tree) === name).body.getText(tree);
+  const accountMode = new Function(compile(`return function(mode) ${body('isAccountMode_')};`))();
+  const template = read('settings/aegis_page/aegis_page.html');
+  const dom = new JSDOM(template.replace(/<template\b[^>]*>|<\/template>/g, ''));
+  const cards = dom.window.document.querySelectorAll('#account-signin');
+  assert.equal(cards.length, 1);
+  const button = cards[0].querySelector('button');
+  assert.equal(button.getAttribute('on-click'), 'onSigninClick_');
+  assert.equal(button.textContent.trim(), '登录 Aegis Link');
+  assert.equal(accountMode('home'), false);
+  for (const mode of ['link', 'proxy']) {
+    assert.equal(accountMode(mode), true);
+    const owner = {mode, needsSignin_: false};
+    const calls = [];
+    let finish, fail;
+    const click = new Function('sendWithPromise', compile(`return async function(event) ${body('onSigninClick_')};`))(
+        (...args) => {
+          calls.push(args);
+          return new Promise((resolve, reject) => { finish = resolve; fail = reject; });
+        }).bind(owner, {currentTarget: button});
+    await click();
+    assert.equal(calls.length, 0);
+    owner.needsSignin_ = true;
+    const pending = click();
+    await click();
+    assert.deepEqual(calls, [['aegisLinkAccount', 'login', {}]]);
+    fail('unavailable'); await pending;
+    assert.equal(owner.signinFailed_, true);
+    assert.equal(button.disabled, false);
+    const retry = click();
+    finish(true); await retry;
+    assert.equal(calls.length, 2);
+    assert.equal(owner.signinFailed_, false);
+  }
+  dom.window.close();
 });
 
 // 运行账号页入口，验证旧书签、专用窗口和嵌入表单均进入正确流程，访客会话仍会解绑。
@@ -450,14 +499,14 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
   const tree = ts.createSourceFile('account.js', read('aegis/account.js'), ts.ScriptTarget.Latest, true);
   const program = tree.statements.filter(node => !ts.isImportDeclaration(node)).map(node => node.getText(tree)).join('\n');
   const AsyncFunction = Object.getPrototypeOf(async function() {}).constructor;
-  async function open({hash = '', search = '', welcome = false, embedded = false} = {}) {
+  async function open({hash = '', search = '', welcome = false, embedded = false, error = 'signin'} = {}) {
     const dom = new JSDOM(read('aegis/account.html'));
     const calls = [], redirects = [];
     let unbound = 0;
     const dispatch = async (action) => {
       calls.push(action);
       if (action === 'isWelcomeWindow') return welcome;
-      if (action === 'session') throw 'signin';
+      if (action === 'session') throw error;
       return true;
     };
     const parent = {
@@ -488,12 +537,14 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
     };
     await new AsyncFunction(...Object.keys(globals), program)(...Object.values(globals));
     await new Promise(setImmediate);
+    const welcomeHidden = dom.window.document.getElementById('welcome').hidden;
+    const retryHidden = dom.window.document.getElementById('retry').hidden;
     dom.window.close();
-    return {calls, redirects, unbound};
+    return {calls, redirects, unbound, welcomeHidden, retryHidden};
   }
-  for (const hash of ['', '#signin', '#welcome']) {
+  for (const hash of ['', '#welcome']) {
     const result = await open({hash});
-    assert.deepEqual(result.redirects, ['chrome://settings/aegisLink' + (hash === '#signin' ? hash : '')]);
+    assert.deepEqual(result.redirects, ['chrome://settings/aegisLink']);
     assert.deepEqual(result.calls, ['isWelcomeWindow']);
   }
   for (const [options, actions] of [
@@ -501,14 +552,21 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
     [{search: '?view=signout'}, ['isWelcomeWindow', 'signoutDialog']],
     [{search: '?view=portal-profile'}, ['isWelcomeWindow', 'session']],
     [{hash: '#autosync'}, ['isWelcomeWindow', 'session', 'finishAutoSync']],
-    [{embedded: true, hash: '#settings-signin'}, ['session', 'login']],
+    [{hash: '#signin'}, ['isWelcomeWindow', 'login']],
+    [{hash: '#login-recovery'}, ['isWelcomeWindow', 'session']],
     [{embedded: true, hash: '#settings'}, ['session']],
   ]) {
     const result = await open(options);
     assert.deepEqual(result.redirects, []);
     assert.deepEqual(result.calls, actions);
     assert.equal(result.unbound, Number(actions.includes('session')));
+    if (options.embedded) assert.equal(result.welcomeHidden, true);
+    if (options.hash === '#login-recovery') assert.equal(result.welcomeHidden, false);
   }
+  const offline = await open({embedded: true, hash: '#settings', error: 'network'});
+  assert.deepEqual(offline.calls, ['session']);
+  assert.equal(offline.welcomeHidden, true);
+  assert.equal(offline.retryHidden, false);
 });
 
 test('子页通过父框架获取并保存设置，不直接调用无效的 chrome.send', async () => {

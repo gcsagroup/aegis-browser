@@ -1,10 +1,9 @@
 /* 连接状态属于代理页；页头、卡片、下拉框和登录操作使用共享设置组件。 */
 [hidden], #plan:empty, #planStatus:empty, #proxyState:empty { display: none; }
 .proxy-card > section { padding: 0; margin: 0; border: 0; background: transparent; }
-/* 仅在相邻的可见分组间留白，隐藏的访客区不占首行空间。 */
+/* 仅在相邻的可见分组间留白。 */
 .proxy-card > section:not([hidden]) + section:not([hidden]) { margin-top: 16px; }
-#directTitle, .account-row h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; }
-#directHint { margin: 4px 0 16px; color: var(--settings-muted); }
+.account-row h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; }
 .account-row, .connection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .controls select { width: 100%; }
 #planStatus {
