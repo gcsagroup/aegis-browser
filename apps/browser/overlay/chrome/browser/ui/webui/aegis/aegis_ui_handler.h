@@ -162,7 +162,6 @@ class AegisUIHandler : public content::WebUIMessageHandler,
   void HandleGetAccessAccountSnapshot(const base::ListValue& args);
   void HandleSetAccessAccountUsageVisible(const base::ListValue& args);
   void OnAccessAccountStatus(std::string callback_id, base::DictValue account);
-  void OnJavascriptDisallowed() override;
 #endif
 #if BUILDFLAG(IS_MAC)
   void OnTorrentValidated(std::string callback_id,

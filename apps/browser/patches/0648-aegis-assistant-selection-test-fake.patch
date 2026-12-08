@@ -4,31 +4,14 @@ Date: Tue, 8 Dec 2026 20:12:54 +0800
 Subject: [PATCH] aegis assistant selection test fake
 
 ---
- chrome/browser/geic/geic_tab_context_test_util.cc            | 5 +++++
- .../content_extraction/ai_page_content_agent_unittest.cc     | 4 ++--
- 2 files changed, 7 insertions(+), 2 deletions(-)
+ .../modules/content_extraction/ai_page_content_agent_unittest.cc      | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/chrome/browser/geic/geic_tab_context_test_util.cc b/chrome/browser/geic/geic_tab_context_test_util.cc
-index 6a44ede..85111d8 100644
---- a/chrome/browser/geic/geic_tab_context_test_util.cc
-+++ b/chrome/browser/geic/geic_tab_context_test_util.cc
-@@ -65,6 +65,11 @@ class TabContextTestHelper::FakeAIPageContentAgent
-     std::move(callback).Run(nullptr);
-   }
- 
-+  void GetAssistantTextSelection(
-+      GetAssistantTextSelectionCallback callback) override {
-+    std::move(callback).Run(std::string(), false);
-+  }
-+
-  private:
-   mojo::Receiver<blink::mojom::AIPageContentAgent> receiver_{this};
- };
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
-index 48e510c..176c901 100644
+index 27afc37a..9b07dd83 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
-@@ -4235,8 +4235,8 @@ TEST_F(AIPageContentAgentTest, AssistantSelectionSkipsUnselectableMiddle) {
+@@ -5306,8 +5306,8 @@ TEST_F(AIPageContentAgentTest, AssistantSelectionSkipsUnselectableMiddle) {
    auto* agent = AIPageContentAgent::GetOrCreateForTesting(*helper_.LocalMainFrame()->GetFrame()->GetDocument());
    bool called = false;
    agent->GetAssistantTextSelection(base::BindLambdaForTesting([&](const String& text, bool too_large) {
@@ -39,3 +22,5 @@ index 48e510c..176c901 100644
    }));
    EXPECT_TRUE(called);
  }
+-- 
+2.52.0.windows.1

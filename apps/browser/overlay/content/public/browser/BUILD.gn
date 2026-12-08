@@ -76,10 +76,12 @@ source_set("browser_sources") {
     "browser_main_parts.cc",
     "browser_main_parts.h",
     "browser_main_runner.h",
+    "browser_memory_coordinator.h",
     "browser_plugin_guest_delegate.cc",
     "browser_plugin_guest_delegate.h",
     "browser_plugin_guest_manager.cc",
     "browser_plugin_guest_manager.h",
+    "browser_process_url_loader_factory.h",
     "browser_task_traits.h",
     "browser_thread.h",
     "browser_url_handler.h",
@@ -151,6 +153,7 @@ source_set("browser_sources") {
     "devtools_frontend_host.h",
     "devtools_manager_delegate.cc",
     "devtools_manager_delegate.h",
+    "devtools_remote_extension_access.h",
     "devtools_network_transaction_factory.h",
     "devtools_socket_factory.h",
     "digital_credentials_cross_device.h",
@@ -189,7 +192,6 @@ source_set("browser_sources") {
     "file_system_access_write_item.cc",
     "file_system_access_write_item.h",
     "file_url_loader.h",
-    "first_party_sets_handler.h",
     "focused_node_details.h",
     "font_list_async.h",
     "frame_accept_header.cc",
@@ -201,6 +203,7 @@ source_set("browser_sources") {
     "frame_type.h",
     "fullscreen_types.h",
     "generated_code_cache_settings.h",
+    "global_dom_node_id.cc",
     "global_dom_node_id.h",
     "global_request_id.cc",
     "global_request_id.h",
@@ -438,6 +441,7 @@ source_set("browser_sources") {
     "speech_recognition_audio_forwarder_config.h",
     "speech_recognition_event_listener.h",
     "speech_recognition_manager.h",
+    "speech_recognition_manager_delegate.cc",
     "speech_recognition_manager_delegate.h",
     "speech_recognition_session_config.cc",
     "speech_recognition_session_config.h",
@@ -498,6 +502,7 @@ source_set("browser_sources") {
     "web_authentication_request_proxy.h",
     "web_contents.cc",
     "web_contents.h",
+    "web_contents_based_canceller.h",
     "web_contents_capability_type.h",
     "web_contents_delegate.cc",
     "web_contents_delegate.h",
@@ -555,7 +560,6 @@ source_set("browser_sources") {
   ]
   configs += [
     "//build/config:precompiled_headers",
-    "//build/config/compiler:wexit_time_destructors",
     "//content:content_implementation",
   ]
 
@@ -564,11 +568,7 @@ source_set("browser_sources") {
   }
 
   if (enable_cdm_provision_fetcher) {
-    sources += [
-      "provision_fetcher_factory.h",
-      "provision_fetcher_impl.cc",
-      "provision_fetcher_impl.h",
-    ]
+    sources += [ "provision_fetcher_factory.h" ]
   }
 
   if (is_linux || is_mac) {
@@ -628,6 +628,7 @@ source_set("browser_sources") {
     "//storage/browser",
     "//third_party/webrtc_overrides:webrtc_component",
     "//ui/base/dragdrop/mojom:mojom_headers",
+    "//ui/base/ime:text_input_types",
     "//ui/base/mojom:ui_base_types",
   ]
   deps = [

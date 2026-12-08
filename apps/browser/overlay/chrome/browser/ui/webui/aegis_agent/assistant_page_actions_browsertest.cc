@@ -38,6 +38,7 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/json/json_reader.h"
+#include "chrome/browser/actor/actor_surface_handle.h"
 #include "chrome/browser/actor/ui/actor_ui_tab_controller_interface.h"
 #include "base/json/json_writer.h"
 #include "base/memory/raw_ptr.h"
@@ -1819,7 +1820,7 @@ IN_PROC_BROWSER_TEST_F(AssistantRecoveryBrowserTest,
   content::OpenURLParams params(target,
       content::Referrer(GURL(root.spec() + "#private-bootstrap"),
                         network::mojom::ReferrerPolicy::kAlways),
-      WindowOpenDisposition::NEW_BACKGROUND_TAB, ui::PAGE_TRANSITION_LINK,
+      WindowOpenDisposition::kNewBackgroundTab, ui::PAGE_TRANSITION_LINK,
       /*is_renderer_initiated=*/false, /*started_from_context_menu=*/true);
   params.initiator_origin = url::Origin::Create(root);
   bool callback_called = false;
@@ -1835,7 +1836,7 @@ IN_PROC_BROWSER_TEST_F(AssistantRecoveryBrowserTest,
   EXPECT_TRUE(opened->GetController().GetLastCommittedEntry()->GetReferrer().url.is_empty());
   EXPECT_FALSE(opened->HasOpener());
 
-  params.disposition = WindowOpenDisposition::NEW_WINDOW;
+  params.disposition = WindowOpenDisposition::kNewWindow;
   content::TestNavigationObserver window_navigation(target);
   window_navigation.StartWatchingNewWebContents();
   auto* opened_window = carrier->OpenURL(params, {});
@@ -1852,9 +1853,9 @@ IN_PROC_BROWSER_TEST_F(AssistantRecoveryBrowserTest,
 
   // Browser-initiated navigation in the carrier and renderer popup/navigation
   // do not acquire the context menu's narrow capability.
-  params.disposition = WindowOpenDisposition::CURRENT_TAB;
+  params.disposition = WindowOpenDisposition::kCurrentTab;
   EXPECT_FALSE(carrier->OpenURL(params, {}));
-  params.disposition = WindowOpenDisposition::NEW_BACKGROUND_TAB;
+  params.disposition = WindowOpenDisposition::kNewBackgroundTab;
   params.is_renderer_initiated = true;
   EXPECT_FALSE(carrier->OpenURL(params, {}));
   params.is_renderer_initiated = false;
@@ -5172,24 +5173,24 @@ IN_PROC_BROWSER_TEST_F(AssistantOrdinaryBrowserTest,
     std::unique_ptr<actor::PageToolRequest> request;
     if (typing) {
       request = std::make_unique<actor::TypeToolRequest>(
-          tab->GetHandle(), target, "legacy", false,
+          actor::ActorSurfaceHandle::From(tab->GetHandle()), target, "legacy", false,
           actor::TypeToolRequest::Mode::kReplace);
       auto cloned = request->Clone()->ToMojoToolAction(
           *contents->GetPrimaryMainFrame());
       EXPECT_FALSE(cloned->get_type()->allow_native_value);
-      actor::TypeToolRequest opted_in(tab->GetHandle(), target, "legacy", false,
+      actor::TypeToolRequest opted_in(actor::ActorSurfaceHandle::From(tab->GetHandle()), target, "legacy", false,
           actor::TypeToolRequest::Mode::kReplace, true);
       EXPECT_TRUE(opted_in.Clone()->ToMojoToolAction(
           *contents->GetPrimaryMainFrame())->get_type()->allow_native_value);
     } else {
       request = std::make_unique<actor::ClickToolRequest>(
-          tab->GetHandle(), target, actor::mojom::ClickType::kLeft,
+          actor::ActorSurfaceHandle::From(tab->GetHandle()), target, actor::mojom::ClickType::kLeft,
           actor::mojom::ClickCount::kSingle);
       auto cloned = request->Clone()->ToMojoToolAction(
           *contents->GetPrimaryMainFrame());
       EXPECT_FALSE(cloned->get_click()->allow_text_node_target);
       EXPECT_FALSE(cloned->get_click()->enforce_non_submit_target);
-      actor::ClickToolRequest opted_in(tab->GetHandle(), target,
+      actor::ClickToolRequest opted_in(actor::ActorSurfaceHandle::From(tab->GetHandle()), target,
           actor::mojom::ClickType::kLeft, actor::mojom::ClickCount::kSingle,
           false, std::nullopt, true, true);
       auto enabled = opted_in.Clone()->ToMojoToolAction(
@@ -5732,7 +5733,7 @@ IN_PROC_BROWSER_TEST_F(AssistantInternalHtml5DragBrowserTest,
   }));
   std::vector<std::unique_ptr<actor::ToolRequest>> actions;
   actions.push_back(std::make_unique<actor::DragAndReleaseToolRequest>(
-      tab->GetHandle(), actor::PageTarget(actor::DomNode{from, token}),
+      actor::ActorSurfaceHandle::From(tab->GetHandle()), actor::PageTarget(actor::DomNode{from, token}),
       actor::PageTarget(actor::DomNode{to, token})));
   service->PerformActions(task_id, std::move(actions),
       actor::ActorTaskMetadata::WithAddedWritableMainframeOriginsForTesting(
@@ -7125,7 +7126,7 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
 IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
                        NativeValueFeedbackConfigIsExplicitAndClonePreservesIt) {
   const actor::PageTarget target(actor::DomNode{1, "configuration-only"});
-  actor::TypeToolRequest ordinary(tab().GetHandle(), target, "x", false,
+  actor::TypeToolRequest ordinary(actor::ActorSurfaceHandle::From(tab().GetHandle()), target, "x", false,
       actor::TypeToolRequest::Mode::kReplace);
   const auto defaults = ordinary.GetObservationPageStabilityConfig();
   EXPECT_TRUE(defaults.supports_paint_stability);
@@ -7137,7 +7138,7 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
   EXPECT_FALSE(ordinary.Clone()->GetObservationPageStabilityConfig()
                    .min_wait_override.has_value());
 
-  actor::TypeToolRequest default_native(tab().GetHandle(), target, "30", false,
+  actor::TypeToolRequest default_native(actor::ActorSurfaceHandle::From(tab().GetHandle()), target, "30", false,
       actor::TypeToolRequest::Mode::kReplace, true);
   EXPECT_EQ(defaults.start_delay,
       default_native.GetObservationPageStabilityConfig().start_delay);
@@ -7146,7 +7147,7 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
   EXPECT_FALSE(default_native.Clone()->GetObservationPageStabilityConfig()
                    .min_wait_override.has_value());
 
-  actor::TypeToolRequest selected(tab().GetHandle(), target, "30", false,
+  actor::TypeToolRequest selected(actor::ActorSurfaceHandle::From(tab().GetHandle()), target, "30", false,
       actor::TypeToolRequest::Mode::kReplace, true, true);
   for (const auto& config : {selected.GetObservationPageStabilityConfig(),
                              selected.Clone()->GetObservationPageStabilityConfig()}) {
@@ -7165,7 +7166,7 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
       InvalidMode{true, true, actor::TypeToolRequest::Mode::kReplace},
       InvalidMode{true, false, actor::TypeToolRequest::Mode::kAppend},
       InvalidMode{true, false, actor::TypeToolRequest::Mode::kPrepend}}) {
-    actor::TypeToolRequest unselected(tab().GetHandle(), target, "30",
+    actor::TypeToolRequest unselected(actor::ActorSurfaceHandle::From(tab().GetHandle()), target, "30",
         mode.follow_by_enter, mode.mode, mode.allow_native_value, true);
     for (const auto& config : {unselected.GetObservationPageStabilityConfig(),
                                unselected.Clone()->GetObservationPageStabilityConfig()}) {
@@ -8717,10 +8718,10 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
         ASSERT_TRUE(content::ExecJs(page(), "plan.options[1].style.visibility='hidden'"));
       if (!guarded) {
         const actor::PageTarget target(actor::DomNode{id, token});
-        auto request = std::make_unique<actor::SelectToolRequest>(tab().GetHandle(), target, "b");
+        auto request = std::make_unique<actor::SelectToolRequest>(actor::ActorSurfaceHandle::From(tab().GetHandle()), target, "b");
         EXPECT_FALSE(request->ToMojoToolAction(*page()->GetPrimaryMainFrame())
                          ->get_select()->require_unique_visible_option);
-        actor::SelectToolRequest opted_in(tab().GetHandle(), target, "b", true);
+        actor::SelectToolRequest opted_in(actor::ActorSurfaceHandle::From(tab().GetHandle()), target, "b", true);
         EXPECT_TRUE(opted_in.Clone()->ToMojoToolAction(*page()->GetPrimaryMainFrame())
                         ->get_select()->require_unique_visible_option);
         std::vector<std::unique_ptr<actor::ToolRequest>> actions;
@@ -17095,7 +17096,7 @@ void AssistantDurationBrowserTest::CheckRendererOpenedTab(
     base::WeakPtr<content::WebContents> child;
     bool source_is_primary = false;
     GURL requested_url;
-    WindowOpenDisposition requested_disposition = WindowOpenDisposition::UNKNOWN;
+    WindowOpenDisposition requested_disposition = WindowOpenDisposition::kUnknown;
     bool renderer_requested = false;
     base::OnceCallback<void(content::WebContents&)> on_opened;
   } popup(source);
@@ -17287,7 +17288,7 @@ void AssistantDurationBrowserTest::CheckRendererOpenedTab(
   EXPECT_TRUE(popup.source_is_primary);
   EXPECT_TRUE(popup.renderer_requested);
   EXPECT_EQ(destination, popup.requested_url);
-  EXPECT_EQ(WindowOpenDisposition::NEW_FOREGROUND_TAB, popup.requested_disposition);
+  EXPECT_EQ(WindowOpenDisposition::kNewForegroundTab, popup.requested_disposition);
   ASSERT_TRUE(base::test::RunUntil([&] {
     return !popup.child || tabs->GetIndexOfWebContents(popup.child.get()) >= 0;
   }));

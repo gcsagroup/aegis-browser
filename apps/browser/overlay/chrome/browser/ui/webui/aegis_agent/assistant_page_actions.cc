@@ -14,6 +14,7 @@
 #include "base/strings/to_string.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/uuid.h"
+#include "chrome/browser/actor/actor_surface_handle.h"
 #include "chrome/browser/actor/actor_task.h"
 #include "chrome/browser/actor/actor_task_metadata.h"
 #include "chrome/browser/actor/enterprise_policy_checker.h"
@@ -887,7 +888,7 @@ void AssistantPageActions::OpenTab(const std::string& rpc,
     // These are the same background-tab parameters used by AddAndReturnTabAt.
     // Keep the browser's actual initial navigation identity alongside the tab.
     NavigateParams params(window.get(), destination, ui::PAGE_TRANSITION_TYPED);
-    params.disposition = WindowOpenDisposition::NEW_BACKGROUND_TAB;
+    params.disposition = WindowOpenDisposition::kNewBackgroundTab;
     params.web_app_navigation_data.emplace();
     params.web_app_navigation_data->SetNavigationCapturingForceOff(true);
     initial_navigation = Navigate(&params);
@@ -1412,7 +1413,7 @@ void AssistantPageActions::Run(const std::string& rpc,
         frame->GetWeakDocumentPtr(), frame->GetLastCommittedURL(),
         current->GetUniqueID(), static_cast<int>(index), entry->GetUniqueID()};
     auto action = std::make_unique<actor::NavigateToolRequest>(
-        tab.GetHandle(), destination,
+        actor::ActorSurfaceHandle::From(tab.GetHandle()), destination,
         base::BindRepeating(&AssistantPageActions::ConfirmExplicitNavigationStart,
                             weak_factory_.GetWeakPtr()),
         target);
@@ -1442,7 +1443,7 @@ void AssistantPageActions::Run(const std::string& rpc,
                              .url = destination,
                              .explicitly_requested = true};
     auto action = std::make_unique<actor::NavigateToolRequest>(
-        tab.GetHandle(), destination,
+        actor::ActorSurfaceHandle::From(tab.GetHandle()), destination,
         base::BindRepeating(&AssistantPageActions::ConfirmExplicitNavigationStart,
                             weak_factory_.GetWeakPtr()));
     DispatchAction(rpc, tab, std::move(action), /*may_navigate=*/true,
@@ -1475,7 +1476,7 @@ void AssistantPageActions::Run(const std::string& rpc,
     if (approved->method == "POST")
       approved_post_destination_.emplace(approved->destination);
     if (enter_node_id) {
-      auto action = std::make_unique<actor::TypeToolRequest>(tab.GetHandle(),
+      auto action = std::make_unique<actor::TypeToolRequest>(actor::ActorSurfaceHandle::From(tab.GetHandle()),
           actor::PageTarget(actor::DomNode{enter_node_id, document_token_}),
           "", false, actor::TypeToolRequest::Mode::kAppend);
       action->aegis_enter_fingerprint = approved->fingerprint;
@@ -1485,7 +1486,7 @@ void AssistantPageActions::Run(const std::string& rpc,
     actor::ClickToolRequest::ApprovedSubmission binding{
         approved->submitter_node_id, approved->form_node_id,
         approved->document_token, approved->fingerprint};
-    auto action = std::make_unique<actor::ClickToolRequest>(tab.GetHandle(),
+    auto action = std::make_unique<actor::ClickToolRequest>(actor::ActorSurfaceHandle::From(tab.GetHandle()),
         actor::PageTarget(actor::DomNode{approved->submitter_node_id, document_token_}),
         actor::mojom::ClickType::kLeft, actor::mojom::ClickCount::kSingle,
         false, std::nullopt, false, true, std::move(binding));
@@ -1522,7 +1523,7 @@ void AssistantPageActions::Run(const std::string& rpc,
     // Hover the observed node itself. A click-target ancestor is a different
     // pointer location, and can reveal a different menu or trigger page code.
     action = std::make_unique<actor::MoveMouseToolRequest>(
-        tab.GetHandle(), actor::PageTarget(actor::DomNode{id, document_token_}));
+        actor::ActorSurfaceHandle::From(tab.GetHandle()), actor::PageTarget(actor::DomNode{id, document_token_}));
   } else if (*operation == "click" || preparing || preparing_enter || *operation == "fill" ||
       *operation == "select") {
     int id = *query.FindInt("nodeId");
@@ -1706,7 +1707,7 @@ void AssistantPageActions::Run(const std::string& rpc,
             window ? window->GetWeakPtr() : base::WeakPtr<BrowserWindowInterface>();
       }
       action = std::make_unique<actor::ClickToolRequest>(
-          tab.GetHandle(), target, right ? actor::mojom::ClickType::kRight
+          actor::ActorSurfaceHandle::From(tab.GetHandle()), target, right ? actor::mojom::ClickType::kRight
                                          : actor::mojom::ClickType::kLeft,
           actor::mojom::ClickCount::kSingle,
           /*requires_opening_web_contents=*/false, std::nullopt,
@@ -1733,7 +1734,7 @@ void AssistantPageActions::Run(const std::string& rpc,
           query.FindString("feedback") &&
           *query.FindString("feedback") == "current-native-value";
       auto type_action = std::make_unique<actor::TypeToolRequest>(
-          tab.GetHandle(), target, *query.FindString("text"), false,
+          actor::ActorSurfaceHandle::From(tab.GetHandle()), target, *query.FindString("text"), false,
           actor::TypeToolRequest::Mode::kReplace, native_value,
           current_native_value_feedback, std::move(expected_text));
       guarded_foreground_fill = !native_value && !background_value_control &&
@@ -1742,7 +1743,7 @@ void AssistantPageActions::Run(const std::string& rpc,
       action = std::move(type_action);
     } else {
       action = std::make_unique<actor::SelectToolRequest>(
-          tab.GetHandle(), target, *query.FindString("value"),
+          actor::ActorSurfaceHandle::From(tab.GetHandle()), target, *query.FindString("value"),
           /*require_unique_visible_option=*/true,
           std::move(expected_background_selection));
     }
@@ -1758,7 +1759,7 @@ void AssistantPageActions::Run(const std::string& rpc,
     actor::DragAndReleaseToolRequest::OwnedEndpoints endpoints{
         from->second, to->second};
     action = std::make_unique<actor::DragAndReleaseToolRequest>(
-        tab.GetHandle(), actor::PageTarget(actor::DomNode{from_id, document_token_}),
+        actor::ActorSurfaceHandle::From(tab.GetHandle()), actor::PageTarget(actor::DomNode{from_id, document_token_}),
         actor::PageTarget(actor::DomNode{to_id, document_token_}),
         std::move(endpoints));
   } else if (*operation == "scroll") {
@@ -1786,7 +1787,7 @@ void AssistantPageActions::Run(const std::string& rpc,
         : direction == "right" ? actor::ScrollToolRequest::Direction::kRight
                                : actor::ScrollToolRequest::Direction::kDown;
     action = std::make_unique<actor::ScrollToolRequest>(
-        tab.GetHandle(),
+        actor::ActorSurfaceHandle::From(tab.GetHandle()),
         actor::PageTarget(
             actor::DomNode{target_node, document_token_}),
         d, static_cast<float>(*query.FindInt("amount")));

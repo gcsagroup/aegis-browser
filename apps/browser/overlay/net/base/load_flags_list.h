@@ -123,8 +123,10 @@ LOAD_FLAG(SHOULD_BYPASS_HSTS, 1 << 18)
 // compromised renderer concern is acceptable.
 LOAD_FLAG(IS_MAIN_FRAME_ORIGIN_RECENTLY_ACCESSED, 1 << 19)
 
+// 该请求必须走文档指定的代理，不能派生使用默认网络的 Report-To 或 NEL 请求。
+LOAD_FLAG(DISABLE_WEB_REPORTING, 1 << 20)
 // Browser-owned policy for one form POST with an explicitly approved side
 // effect. Keep this outside the untrusted URLLoaderFactory flag allowlist.
-LOAD_FLAG(DISABLE_POST_RETRY_ON_IO_ERROR, 1 << 20)
+LOAD_FLAG(DISABLE_POST_RETRY_ON_IO_ERROR, 1 << 21)
 
 // See note at top of file about why adding LoadFlags is often a bad idea.

@@ -16,7 +16,6 @@
 #include "build/build_config.h"
 #include "chrome/browser/bookmarks/bookmark_model_factory.h"
 #include "chrome/browser/bookmarks/url_and_id.h"
-#include "chrome/browser/page_load_metrics/chrome_initiator_location.h"
 #include "chrome/browser/prefs/incognito_mode_prefs.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/renderer_host/chrome_navigation_ui_data.h"
@@ -98,8 +97,7 @@ OpenedWebContentsSet OpenAllHelper(
     BrowserWindowInterface* browser,
     std::vector<UrlAndId> bookmark_urls,
     WindowOpenDisposition initial_disposition,
-    page_load_metrics::NavigationHandleUserData::InitiatorLocation
-        navigation_type,
+    std::optional<page_load_metrics::NavigationInitiator> navigation_initiator,
     std::optional<BookmarkLaunchAction> launch_action) {
   OpenedWebContentsSet::container_type opened_tabs;
   WindowOpenDisposition disposition = initial_disposition;
@@ -116,16 +114,16 @@ OpenedWebContentsSet OpenAllHelper(
   bool opening_urls_in_incognito = false;
   if (profile) {
     opening_urls_in_incognito =
-        profile->IsIncognitoProfile() ||
-        initial_disposition == WindowOpenDisposition::OFF_THE_RECORD;
+        profile->IsPrimaryOTRProfileWithRegularParent() ||
+        initial_disposition == WindowOpenDisposition::kOffTheRecord;
   } else {
     opening_urls_in_incognito =
-        initial_disposition == WindowOpenDisposition::OFF_THE_RECORD;
+        initial_disposition == WindowOpenDisposition::kOffTheRecord;
   }
 
   for (const auto& bookmark_url : bookmark_urls) {
     // Javascript URLs should not open in a new tab. See crbug.com/528757894.
-    if (disposition != WindowOpenDisposition::CURRENT_TAB &&
+    if (disposition != WindowOpenDisposition::kCurrentTab &&
         bookmark_url.url.SchemeIs(url::kJavaScriptScheme)) {
       continue;
     }
@@ -158,9 +156,9 @@ OpenedWebContentsSet OpenAllHelper(
     base::WeakPtr<content::NavigationHandle> handle =
         nav_wrapper.NavigateTo(&params);
     if (aegis::assistant::AssistantTabData::Enabled() && handle &&
-        (params.disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB ||
-         params.disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB ||
-         params.disposition == WindowOpenDisposition::NEW_WINDOW)) {
+        (params.disposition == WindowOpenDisposition::kNewForegroundTab ||
+         params.disposition == WindowOpenDisposition::kNewBackgroundTab ||
+         params.disposition == WindowOpenDisposition::kNewWindow)) {
       // The weak navigation handle proves the returned contents is still live.
       // A null handle is conservatively unknown; never dereference a raw
       // navigated_or_inserted_contents pointer after observer callbacks.
@@ -174,11 +172,9 @@ OpenedWebContentsSet OpenAllHelper(
             opened)->MarkIndependent(creation_scope.conversation_snapshot());
       }
     }
-    if (handle) {
-      page_load_metrics::NavigationHandleUserData::CreateForNavigationHandle(
-          *handle, navigation_type,
-          StringifyChromeInitiatorLocation(
-              GetChromeInitiatorLocation(navigation_type)));
+    if (handle && navigation_initiator.has_value()) {
+      page_load_metrics::NavigationInitiatorHolder::CreateForNavigationHandle(
+          *handle, *navigation_initiator);
     }
     content::WebContents* opened_tab =
         handle ? handle->GetWebContents() : nullptr;
@@ -201,8 +197,8 @@ OpenedWebContentsSet OpenAllHelper(
     }
 
     bool opening_in_new_window =
-        disposition == WindowOpenDisposition::NEW_WINDOW ||
-        disposition == WindowOpenDisposition::OFF_THE_RECORD;
+        disposition == WindowOpenDisposition::kNewWindow ||
+        disposition == WindowOpenDisposition::kOffTheRecord;
     // If we are opening URLs in a new window we set the disposition to
     // `NEW_BACKGROUND_TAB` so that the rest of the URLs open in a new tab
     // instead of a new window.
@@ -213,7 +209,7 @@ OpenedWebContentsSet OpenAllHelper(
     // See crbug.com/40855833.
     if (opening_in_new_window) {
       if (!opening_urls_in_incognito || url_allowed_in_incognito) {
-        disposition = WindowOpenDisposition::NEW_BACKGROUND_TAB;
+        disposition = WindowOpenDisposition::kNewBackgroundTab;
       }
     }
 
@@ -221,7 +217,7 @@ OpenedWebContentsSet OpenAllHelper(
     // the disposition and the URL type.
     Profile* new_tab_profile =
         Profile::FromBrowserContext(opened_tab->GetBrowserContext());
-    if (new_tab_profile->IsIncognitoProfile()) {
+    if (new_tab_profile->IsPrimaryOTRProfileWithRegularParent()) {
       if (!incognito_browser) {
         incognito_browser =
             ProfileBrowserCollection::GetForProfile(new_tab_profile)
@@ -312,18 +308,18 @@ void GetURLsAndFoldersForOpenTabs(
 
 
 // Open a folder of bookmarks as tabs.
-void DoOpen(BrowserWindowInterface* browser,
-            std::vector<UrlAndId> url_and_ids_to_open,
-            WindowOpenDisposition initial_disposition,
-            std::optional<base::Uuid> bookmark_folder_node_id,
-            std::optional<std::u16string> folder_title,
-            bool add_to_split,
-            page_load_metrics::NavigationHandleUserData::InitiatorLocation
-                navigation_type,
-            std::optional<BookmarkLaunchAction> launch_action) {
+void DoOpen(
+    BrowserWindowInterface* browser,
+    std::vector<UrlAndId> url_and_ids_to_open,
+    WindowOpenDisposition initial_disposition,
+    std::optional<base::Uuid> bookmark_folder_node_id,
+    std::optional<std::u16string> folder_title,
+    bool add_to_split,
+    std::optional<page_load_metrics::NavigationInitiator> navigation_initiator,
+    std::optional<BookmarkLaunchAction> launch_action) {
   const auto opened_web_contents = OpenAllHelper(
       browser, std::move(url_and_ids_to_open), initial_disposition,
-      navigation_type, std::move(launch_action));
+      navigation_initiator, std::move(launch_action));
   if (add_to_split && opened_web_contents.size() == 1) {
     TabStripModel* model = browser->tab_strip_model();
     auto* const single_web_contents = *(opened_web_contents.begin());
@@ -383,8 +379,7 @@ void DoOpenPromptConfirm(
     std::optional<base::Uuid> bookmark_folder_node_id,
     std::optional<std::u16string> folder_title,
     bool add_to_split,
-    page_load_metrics::NavigationHandleUserData::InitiatorLocation
-        navigation_type,
+    std::optional<page_load_metrics::NavigationInitiator> navigation_initiator,
     std::optional<BookmarkLaunchAction> launch_action,
     chrome::MessageBoxResult result) {
   if (result != chrome::MESSAGE_BOX_RESULT_YES) {
@@ -392,8 +387,8 @@ void DoOpenPromptConfirm(
   }
 
   DoOpen(browser, std::move(url_and_ids_to_open), initial_disposition,
-         bookmark_folder_node_id, folder_title, add_to_split, navigation_type,
-         launch_action);
+         bookmark_folder_node_id, folder_title, add_to_split,
+         navigation_initiator, launch_action);
 }
 }  // namespace
 
@@ -403,11 +398,10 @@ void OpenAllIfAllowed(
         raw_ptr<const bookmarks::BookmarkNode, VectorExperimental>>& nodes,
     WindowOpenDisposition initial_disposition,
     bookmarks::OpenAllBookmarksContext context,
-    page_load_metrics::NavigationHandleUserData::InitiatorLocation
-        navigation_type,
+    std::optional<page_load_metrics::NavigationInitiator> navigation_initiator,
     std::optional<BookmarkLaunchAction> launch_action) {
   std::vector<UrlAndId> url_and_ids = GetURLsToOpen(
-      nodes, initial_disposition == WindowOpenDisposition::OFF_THE_RECORD);
+      nodes, initial_disposition == WindowOpenDisposition::kOffTheRecord);
 
   std::optional<base::Uuid> bookmark_folder_node_id;
   if (nodes.size() == 1 && nodes[0]->is_folder()) {
@@ -424,7 +418,7 @@ void OpenAllIfAllowed(
             ? std::optional<std::u16string>(nodes[0]->GetTitledUrlNodeTitle())
             : std::nullopt,
         context == bookmarks::OpenAllBookmarksContext::kInSplit,
-        navigation_type, std::move(launch_action),
+        navigation_initiator, std::move(launch_action),
         chrome::MESSAGE_BOX_RESULT_YES);
     return;
   }
@@ -445,7 +439,7 @@ void OpenAllIfAllowed(
               ? std::optional<std::u16string>(nodes[0]->GetTitledUrlNodeTitle())
               : std::nullopt,
           context == bookmarks::OpenAllBookmarksContext::kInSplit,
-          navigation_type, std::nullopt));
+          navigation_initiator, std::nullopt));
 }
 
 int OpenCount(const std::vector<raw_ptr<const bookmarks::BookmarkNode,
@@ -466,7 +460,8 @@ int OpenCount(const BookmarkNode* node,
 
 bool ConfirmDeleteBookmarkNode(gfx::NativeWindow window,
                                const BookmarkNode* node) {
-  DCHECK(node && node->is_folder() && !node->children().empty());
+  CHECK(node && node->is_folder() && !node->children().empty(),
+        base::NotFatalUntil::M162);
   return chrome::ShowQuestionMessageBoxSync(
              window, l10n_util::GetStringUTF16(IDS_PRODUCT_NAME),
              l10n_util::GetPluralStringFUTF16(
@@ -477,14 +472,14 @@ bool ConfirmDeleteBookmarkNode(gfx::NativeWindow window,
 void ShowBookmarkAllTabsDialog(BrowserWindowInterface* browser) {
   Profile* profile = browser->GetProfile();
   BookmarkModel* model = BookmarkModelFactory::GetForBrowserContext(profile);
-  DCHECK(model && model->loaded());
+  CHECK(model && model->loaded(), base::NotFatalUntil::M162);
 
   const BookmarkNode* parent = GetParentForNewNodes(model);
   BookmarkEditor::EditDetails details =
       BookmarkEditor::EditDetails::AddFolder(parent, parent->children().size());
 
   GetURLsAndFoldersForOpenTabs(browser, &(details.bookmark_data.children));
-  DCHECK(!details.bookmark_data.children.empty());
+  CHECK(!details.bookmark_data.children.empty(), base::NotFatalUntil::M162);
   BookmarkEditor::Show(browser->GetWindow()->GetNativeWindow(), profile,
                        details, BookmarkEditor::SHOW_TREE,
                        base::BindOnce(
@@ -513,7 +508,7 @@ bool IsOpenInIncognitoAllowed(
         raw_ptr<const bookmarks::BookmarkNode, VectorExperimental>>& selection,
     Profile* profile) {
   policy::IncognitoModeAvailability incognito_avail =
-      IncognitoModePrefs::GetAvailability(profile->GetPrefs());
+      IncognitoModePrefs::GetAvailability(profile);
   return HasBookmarkURLsAllowedInIncognitoMode(selection) &&
          !profile->IsOffTheRecord() &&
          incognito_avail != policy::IncognitoModeAvailability::kDisabled;

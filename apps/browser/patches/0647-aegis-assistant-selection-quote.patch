@@ -16,10 +16,10 @@ Subject: [PATCH] aegis assistant selection quote
  9 files changed, 201 insertions(+), 27 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index cd99321..2a553a0 100644
+index 27f8e826..87036202 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-@@ -75,6 +75,7 @@ source_set("impl") {
+@@ -76,6 +76,7 @@ source_set("impl") {
      "//crypto",
      "//net",
      "//services/network/public/cpp",
@@ -28,7 +28,7 @@ index cd99321..2a553a0 100644
      "//components/search_engines",
      "//components/tabs:public",
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index 35b0e37..ef4e700 100644
+index 35b0e371..ef4e700c 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -36,6 +36,8 @@
@@ -133,7 +133,7 @@ index 35b0e37..ef4e700 100644
 +}
  }  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
-index f4f7563..932d390 100644
+index f4f75630..932d390b 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 @@ -61,6 +61,7 @@ class AssistantBrowserBroker : public ProfileObserver {
@@ -145,7 +145,7 @@ index f4f7563..932d390 100644
  
    raw_ptr<Profile> profile_;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
-index 0ba39c3..97074a8 100644
+index 0ba39c3c..97074a87 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 @@ -130,6 +130,21 @@ TEST_F(AssistantConversationTest, FullGrantTableKeepsOldConversationUntouched) {
@@ -171,7 +171,7 @@ index 0ba39c3..97074a8 100644
    Open();
    auto empty = Call("context/pins", base::DictValue().Set("sessionId", "X")
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
-index d60bb79..485a26c 100644
+index d60bb794..485a26c8 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -56,7 +56,7 @@ bool FixedError(const std::string& error) {
@@ -193,10 +193,10 @@ index d60bb79..485a26c 100644
    incoming_ids_.insert(*id); incoming_order_.push_back(*id);
    if (incoming_order_.size() > 4096) {
 diff --git a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
-index a4b32e8..ebcc16f 100644
+index 6e4c8014..7ca11af7 100644
 --- a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 +++ b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
-@@ -780,4 +780,9 @@ interface AIPageContentAgent {
+@@ -806,4 +806,9 @@ interface AIPageContentAgent {
    // its DOM node ID. Returns null if the node is not found or is not an image.
    GetImageBytes(int32 dom_node_id)
        => (AIPageContentImageBytesResult? result);
@@ -207,29 +207,32 @@ index a4b32e8..ebcc16f 100644
 +  GetAssistantTextSelection() => (string selected_text, bool too_large);
  };
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-index 0d67bef..6f6900c 100644
+index 80ee9f2d..145b386a 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-@@ -33,7 +33,10 @@
+@@ -43,10 +43,13 @@
  #include "third_party/blink/renderer/core/dom/tree_scope.h"
  #include "third_party/blink/renderer/core/editing/editing_utilities.h"
  #include "third_party/blink/renderer/core/editing/frame_selection.h"
 +#include "third_party/blink/renderer/core/editing/ephemeral_range.h"
+ #include "third_party/blink/renderer/core/editing/ime/edit_context.h"
+ #include "third_party/blink/renderer/core/editing/ime/input_method_controller.h"
 +#include "third_party/blink/renderer/core/editing/iterators/text_iterator.h"
  #include "third_party/blink/renderer/core/editing/selection_template.h"
+ #include "third_party/blink/renderer/core/editing/serializers/markup_formatter.h"
 +#include "third_party/blink/renderer/core/editing/visible_selection.h"
  #include "third_party/blink/renderer/core/exported/web_view_impl.h"
  #include "third_party/blink/renderer/core/frame/local_dom_window.h"
  #include "third_party/blink/renderer/core/frame/local_frame.h"
-@@ -53,6 +56,7 @@
+@@ -67,6 +70,7 @@
  #include "third_party/blink/renderer/core/html/html_element.h"
  #include "third_party/blink/renderer/core/html/html_head_element.h"
  #include "third_party/blink/renderer/core/html/html_image_element.h"
 +#include "third_party/blink/renderer/core/html/html_iframe_element.h"
  #include "third_party/blink/renderer/core/html/html_meta_element.h"
+ #include "third_party/blink/renderer/core/html/html_summary_element.h"
  #include "third_party/blink/renderer/core/html/media/html_video_element.h"
- #include "third_party/blink/renderer/core/input/event_handler.h"
-@@ -1031,6 +1035,19 @@ bool ShouldSkipNonSalientNode(
+@@ -1070,6 +1074,19 @@ bool ShouldSkipNonSalientNode(
    return false;
  }
  
@@ -249,7 +252,7 @@ index 0d67bef..6f6900c 100644
  bool IsFormOrEditableSubtree(const LayoutObject& object) {
    // Anonymous layout objects and display:contents can omit the editing root
    // from the layout walk. Inspect the originating flat-tree ancestry instead
-@@ -1043,30 +1060,8 @@ bool IsFormOrEditableSubtree(const LayoutObject& object) {
+@@ -1082,30 +1099,8 @@ bool IsFormOrEditableSubtree(const LayoutObject& object) {
    if (!origin) {
      return false;
    }
@@ -282,7 +285,7 @@ index 0d67bef..6f6900c 100644
  }
  
  bool ShouldSkipSubtree(const LayoutObject& object,
-@@ -2102,6 +2097,40 @@ void AIPageContentAgent::GetImageBytes(int32_t dom_node_id,
+@@ -2578,6 +2573,40 @@ void AIPageContentAgent::GetImageBytes(int32_t dom_node_id,
    std::move(callback).Run(std::move(result));
  }
  
@@ -324,10 +327,10 @@ index 0d67bef..6f6900c 100644
      mojom::blink::AIPageContentOptionsPtr options,
      GetAIPageContentCallback callback,
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
-index ab787b9..3427377 100644
+index 704bc041..266c0ae7 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
-@@ -66,6 +66,7 @@ class MODULES_EXPORT AIPageContentAgent final
+@@ -67,6 +67,7 @@ class MODULES_EXPORT AIPageContentAgent final
    void Trace(Visitor* visitor) const override;
  
    // mojom::blink::AIPageContentAgent overrides.
@@ -336,10 +339,10 @@ index ab787b9..3427377 100644
                          GetAIPageContentCallback callback) override;
    void GetImageBytes(int32_t dom_node_id,
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
-index 7c1070a..48e510c 100644
+index 4f801fc2..27afc37a 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
-@@ -4191,6 +4191,69 @@ TEST_F(AIPageContentAgentTest, InteractiveElementsResizableDiv) {
+@@ -5262,6 +5262,69 @@ TEST_F(AIPageContentAgentTest, InteractiveElementsResizableDiv) {
    CheckHitTestableButNotInteractive(resize_text);
  }
  
@@ -409,3 +412,5 @@ index 7c1070a..48e510c 100644
  TEST_F(AIPageContentAgentTest, Selection) {
    frame_test_helpers::LoadHTMLString(
        helper_.LocalMainFrame(),
+-- 
+2.52.0.windows.1

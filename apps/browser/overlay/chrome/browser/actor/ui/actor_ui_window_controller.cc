@@ -137,6 +137,13 @@ void ActorUiContentsContainerController::OnWebContentsAttached(
                 base::BindRepeating(&ActorUiContentsContainerController::
                                         OnActorOverlayBackgroundChange,
                                     weak_ptr_factory_.GetWeakPtr())));
+        if (base::FeatureList::IsEnabled(
+                features::kGlicActorUiMagicCursorChip)) {
+          actor_ui_tab_controller_callback_runners_.push_back(
+              tab_controller->RegisterCursorChipTextChange(base::BindRepeating(
+                  &ActorUiContentsContainerController::OnCursorChipTextChanged,
+                  weak_ptr_factory_.GetWeakPtr())));
+        }
       }
 
       if (handoff_button_controller_) {
@@ -233,6 +240,14 @@ void ActorUiContentsContainerController::OnActorOverlayBackgroundChange(
     return;
   }
   overlay_->SetOverlayBackground(is_visible);
+}
+
+void ActorUiContentsContainerController::OnCursorChipTextChanged(
+    const std::string& text) {
+  if (!overlay_) {
+    return;
+  }
+  overlay_->SetCursorChip(text);
 }
 
 void ActorUiContentsContainerController::OnActorBorderGlowChanged(
@@ -332,6 +347,13 @@ void ActorUiContentsContainerController::ApplyOverlayState(
     return;
   }
   overlay_->SetBorderGlowVisibility(state.border_glow_visible);
+  // Re-send the attached tab's chip text. The overlay drops text sent before
+  // its WebUI exists, and is reused when the container switches tabs.
+  if (base::FeatureList::IsEnabled(features::kGlicActorUiMagicCursorChip)) {
+    if (auto* tab_controller = GetActorUiTabController()) {
+      overlay_->SetCursorChip(tab_controller->GetCursorChipText());
+    }
+  }
   auto* workspace_tab = web_contents() ? tabs::TabInterface::MaybeGetFromContents(web_contents()) : nullptr;
   auto* workspace_controller = ActorUiTabControllerInterface::From(workspace_tab);
   const auto workspace_epoch = workspace_controller ? workspace_controller->GetAegisWorkspaceControlEpoch() : std::string();
@@ -345,7 +367,7 @@ void ActorUiContentsContainerController::ApplyOverlayState(
     // If we have a mouse target, we should not ALSO have a mouse_down state.
     // This DCHECK ensures that the ActorOverlayState will only request a mouse
     // movement OR a click, never both.
-    DCHECK(!state.mouse_down);
+    CHECK(!state.mouse_down, base::NotFatalUntil::M161);
     overlay_->MoveCursorTo(state.mouse_target.value(), runner.Release());
     return;
   } else if (state.mouse_down) {

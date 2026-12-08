@@ -9,7 +9,9 @@
 #include <optional>
 #include "components/optimization_guide/proto/features/common_quality_data.pb.h"
 #include <string>
+#include <string_view>
 
+#include "chrome/browser/actor/actor_surface_handle.h"
 #include "chrome/browser/actor/tools/page_tool_request.h"
 #include "chrome/common/actor.mojom-forward.h"
 
@@ -22,18 +24,24 @@ class ToolRequestVisitorFunctor;
 class DragAndReleaseToolRequest : public PageToolRequest {
  public:
   static constexpr char kName[] = "DragAndRelease";
+  static constexpr std::string_view kModelFacingName = "drag_and_release";
+  static constexpr std::string_view kFromDomNodeIdParam = "from_dom_node_id";
+  static constexpr std::string_view kToDomNodeIdParam = "to_dom_node_id";
   // Value copies containing id/geometry only, never borrowed APC pointers.
   struct OwnedEndpoints {
     optimization_guide::proto::ContentAttributes source;
     optimization_guide::proto::ContentAttributes destination;
   };
 
-  DragAndReleaseToolRequest(tabs::TabHandle tab_handle,
+  DragAndReleaseToolRequest(ActorSurfaceHandle actor_surface_handle,
                             const PageTarget& from_target,
                             const PageTarget& to_target,
                             std::optional<OwnedEndpoints> owned_endpoints = std::nullopt);
   ~DragAndReleaseToolRequest() override;
   DragAndReleaseToolRequest(const DragAndReleaseToolRequest& other);
+
+  // Returns the `ToolId::kDragAndRelease` tool schema definition.
+  static std::optional<ToolDefinition> GetToolDefinition();
 
   void Apply(ToolRequestVisitorFunctor& f) const override;
 

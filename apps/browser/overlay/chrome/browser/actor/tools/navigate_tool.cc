@@ -9,6 +9,7 @@
 #include "base/feature_list.h"
 #include "base/functional/bind.h"
 #include "base/task/sequenced_task_runner.h"
+#include "chrome/browser/actor/actor_surface.h"
 #include "chrome/browser/actor/actor_task.h"
 #include "chrome/browser/actor/site_policy.h"
 #include "chrome/browser/actor/tools/observation_delay_controller.h"
@@ -20,7 +21,6 @@
 #include "components/actor/core/actor_features.h"
 #include "components/actor/core/journal_details_builder.h"
 #include "components/actor/public/mojom/actor_types.mojom.h"
-#include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_controller_with_handles.h"
@@ -36,7 +36,6 @@
 
 using content::NavigationHandle;
 using content::WebContents;
-using tabs::TabInterface;
 
 namespace actor {
 namespace {
@@ -65,7 +64,7 @@ void CancelPendingNavigation(base::WeakPtr<NavigationHandle> navigation) {
 
 }  // namespace
 
-bool HistoryNavigationRequiresForeground(TabInterface& tab) {
+bool HistoryNavigationRequiresForeground(tabs::TabInterface& tab) {
   auto* frame = tab.GetContents()->GetPrimaryMainFrame();
   if (!frame || tab.IsVisible())
     return false;
@@ -78,16 +77,16 @@ bool HistoryNavigationRequiresForeground(TabInterface& tab) {
 
 NavigateTool::NavigateTool(TaskId task_id,
                            ToolDelegate& tool_delegate,
-                           TabInterface& tab,
+                           ActorSurface& actor_surface,
                            const GURL& url,
                            base::RepeatingCallback<void(int64_t)> on_started,
                            std::optional<BrowserHistoryNavigation> history)
     : Tool(task_id, tool_delegate),
-      WebContentsObserver(tab.GetContents()),
+      WebContentsObserver(actor_surface.GetWebContents()),
       url_(url),
       on_started_(std::move(on_started)),
       history_(std::move(history)),
-      tab_handle_(tab.GetHandle()) {}
+      actor_surface_handle_(actor_surface.GetHandle()) {}
 
 NavigateTool::~NavigateTool() {
   if (invoke_callback_) {
@@ -146,7 +145,7 @@ void NavigateTool::Invoke(ToolCallback callback) {
   // NavigateUsingLoadURL path lands safely.
   content::OpenURLParams params =
       content::OpenURLParams::CreateBrowserInitiated(
-          url_, WindowOpenDisposition::CURRENT_TAB,
+          url_, WindowOpenDisposition::kCurrentTab,
           ::ui::PageTransition::PAGE_TRANSITION_AUTO_TOPLEVEL);
 
   // TODO(b/460113906): Alternate to the NavigateUsingLoadURL path to fix for
@@ -170,7 +169,7 @@ void NavigateTool::InvokeHistoryNavigation() {
   auto* contents = web_contents();
   auto& controller = contents->GetController();
   auto* frame = contents->GetPrimaryMainFrame();
-  auto* tab = tab_handle_.Get();
+  auto* tab = actor_surface_handle_.GetTabHandle().Get();
   const auto* current = controller.GetLastCommittedEntry();
   const auto* destination = controller.GetEntryAtIndex(target.destination_index);
   if (contents->IsLoading() || controller.GetPendingEntry() || !frame ||
@@ -232,13 +231,8 @@ std::unique_ptr<ObservationDelayController> NavigateTool::GetObservationDelayer(
       page_stability_config);
 }
 
-void NavigateTool::UpdateTaskBeforeInvoke(ActorTask& task,
-                                          ToolCallback callback) const {
-  task.AddTab(tab_handle_, /*stop_task_on_detach=*/true, std::move(callback));
-}
-
-tabs::TabHandle NavigateTool::GetTargetTab() const {
-  return tab_handle_;
+ActorSurfaceHandle NavigateTool::GetTargetActorSurface() const {
+  return actor_surface_handle_;
 }
 
 void NavigateTool::DidFinishNavigation(NavigationHandle* navigation_handle) {

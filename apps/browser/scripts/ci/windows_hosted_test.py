@@ -171,6 +171,43 @@ class HostedTrialTest(unittest.TestCase):
         })
         self.assertIn(hosted.ACCESS_CORE_TESTS, hosted.TARGETS)
 
+    def test_selected_assistant_gate_cases_exist_in_the_actual_native_sources(self):
+        source = hosted.BROWSER / 'overlay/chrome/browser/ui/webui/aegis_agent'
+        text = '\n'.join((source / name).read_text(encoding='utf-8') for name in (
+            'assistant_page_actions_browsertest.cc', 'assistant_workspace_browsertest.cc'))
+        actual = {suite + '.' + name for suite, name in re.findall(
+            r'IN_PROC_BROWSER_TEST_F\(\s*(\w+)\s*,\s*(\w+)\s*\)', text)}
+        self.assertTrue(hosted.ASSISTANT_NATIVE_CASES <= actual,
+                        hosted.ASSISTANT_NATIVE_CASES - actual)
+        self.assertIn('assistant_action_browsertests', hosted.TARGETS)
+        self.assertIn('assistant_page_text_tests', hosted.TARGETS)
+
+    def test_plain_gtest_receipt_rejects_missing_partial_duplicate_and_skipped_cases(self):
+        expected = {'Text.A', 'Text.B'}
+        receipt = self.root / 'gtest.json'
+        def report(names, **changes):
+            value = {'tests': len(names), 'failures': 0, 'disabled': 0, 'errors': 0,
+                     'testsuites': [{'name': 'Text', 'testsuite': [
+                         {'name': name, 'status': 'RUN', 'result': 'COMPLETED'} for name in names]}]}
+            value.update(changes)
+            return value
+        good = report(['A', 'B'])
+        receipt.write_text(json.dumps(good))
+        self.assertEqual(hosted.check_plain_gtest_summary(receipt, expected), 2)
+        skipped = report(['A', 'B']); skipped['testsuites'][0]['testsuite'][1]['status'] = 'NOTRUN'
+        late_error = report(['A', 'B']); late_error['testsuites'][0]['testsuite'][1]['failures'] = [{'failure': 'error'}]
+        for value in [report([]), report(['A']), report(['A', 'B', 'B']),
+                      report(['A', 'B'], tests=3), report(['A', 'B'], disabled=1),
+                      report(['A', 'B'], errors=1), skipped, late_error]:
+            receipt.write_text(json.dumps(value))
+            with self.assertRaises(RuntimeError):
+                hosted.check_plain_gtest_summary(receipt, expected)
+        with self.assertRaises(ValueError):
+            hosted.check_plain_gtest_summary(receipt, set())
+        receipt.unlink()
+        with self.assertRaises(FileNotFoundError):
+            hosted.check_plain_gtest_summary(receipt, expected)
+
     def test_windows_routing_regressions_are_in_the_execution_plan(self):
         source = hosted.BROWSER / 'overlay/chrome/browser/aegis/access'
         files = {

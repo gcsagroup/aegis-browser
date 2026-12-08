@@ -5,7 +5,11 @@
 #include "chrome/browser/actor/tools/click_tool_request.h"
 
 #include <optional>
+#include <string_view>
 
+#include "chrome/browser/actor/tools/registry/tool_definition.h"
+#include "chrome/browser/actor/tools/registry/tool_definition_builder.h"
+#include "chrome/browser/actor/tools/registry/tool_schema_builder.h"
 #include "chrome/browser/actor/tools/tool_request_visitor_functor.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/common/actor.mojom-shared.h"
@@ -16,10 +20,23 @@
 
 namespace actor {
 
+namespace {
+
+// Default description for the `click` tool.
+constexpr std::string_view kClickToolDescription =
+    "Click or toggle an interactive element (such as a button, radio button, "
+    "or checkbox) on the active webpage.";
+
+// Description for the `dom_node_id` parameter of the `click` tool.
+constexpr std::string_view kDomNodeIdParamDescription =
+    "The numeric DOM node ID of the target element (e.g. 101).";
+
+}  // namespace
+
 using ::tabs::TabHandle;
 
 ClickToolRequest::ClickToolRequest(
-    TabHandle tab_handle,
+    ActorSurfaceHandle actor_surface_handle,
     const PageTarget& target,
     mojom::ClickType type,
     mojom::ClickCount count,
@@ -31,7 +48,7 @@ ClickToolRequest::ClickToolRequest(
     std::optional<ApprovedSubmission> approved_submission,
     std::optional<base::UnguessableToken> window_open_action,
     std::optional<base::WeakPtr<BrowserWindowInterface>> foreground_window)
-    : PageToolRequest(tab_handle, target),
+    : PageToolRequest(actor_surface_handle, target),
       click_type_(type),
       click_count_(count),
       requires_opening_web_contents_(requires_opening_web_contents),
@@ -47,6 +64,15 @@ ClickToolRequest& ClickToolRequest::operator=(const ClickToolRequest& other) =
     default;
 
 ClickToolRequest::~ClickToolRequest() = default;
+
+// static
+std::optional<ToolDefinition> ClickToolRequest::GetToolDefinition() {
+  return ToolDefinitionBuilder(ToolId::kClick, kModelFacingName,
+                               kClickToolDescription)
+      .SetToolParameterSchema(ToolSchemaBuilder().AddIntegerProperty(
+          kDomNodeIdParam, kDomNodeIdParamDescription))
+      .Build();
+}
 
 void ClickToolRequest::Apply(ToolRequestVisitorFunctor& f) const {
   f.Apply(*this);
@@ -99,7 +125,7 @@ bool ClickToolRequest::CanDispatchToRenderer() const {
     return true;
   }
   auto* window = foreground_window_->get();
-  auto* tab = GetTabHandle().Get();
+  auto* tab = GetActorSurfaceHandle().GetTabHandle().Get();
   return window && tab && tab->GetBrowserWindowInterface() == window &&
          window->GetActiveTabInterface() == tab && window->IsActive() &&
          tab->IsVisible();

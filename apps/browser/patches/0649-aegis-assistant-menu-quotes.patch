@@ -4,35 +4,36 @@ Date: Tue, 8 Dec 2026 20:13:50 +0800
 Subject: [PATCH] aegis assistant menu quotes
 
 ---
- chrome/browser/renderer_context_menu/BUILD.gn |   1 +
- .../render_view_context_menu.cc               |  34 ++++
- .../render_view_context_menu.h                |   6 +
- chrome/browser/ui/webui/aegis_agent/BUILD.gn  |   3 +
- .../aegis_agent/assistant_browser_broker.cc   |  25 ++-
- .../aegis_agent/assistant_native_channel.cc   |   2 +-
- .../assistant_selection_intents.cc            | 162 ++++++++++++++++++
- .../aegis_agent/assistant_selection_intents.h |  50 ++++++
+ chrome/browser/renderer_context_menu/BUILD.gn      |   2 +
+ .../render_view_context_menu.cc                    |  34 +++++
+ .../render_view_context_menu.h                     |   5 +
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn       |   3 +
+ .../webui/aegis_agent/assistant_browser_broker.cc  |  25 +++-
+ .../webui/aegis_agent/assistant_native_channel.cc  |   2 +-
+ .../aegis_agent/assistant_selection_intents.cc     | 162 +++++++++++++++++++++
+ .../aegis_agent/assistant_selection_intents.h      |  50 +++++++
  8 files changed, 280 insertions(+), 3 deletions(-)
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h
 
 diff --git a/chrome/browser/renderer_context_menu/BUILD.gn b/chrome/browser/renderer_context_menu/BUILD.gn
-index b2e9ee8..b9ae23f 100644
+index e78c2c99..1a11769c 100644
 --- a/chrome/browser/renderer_context_menu/BUILD.gn
 +++ b/chrome/browser/renderer_context_menu/BUILD.gn
-@@ -83,6 +83,7 @@ source_set("impl") {
-     "//base:i18n",
+@@ -84,6 +84,8 @@ source_set("impl") {
      "//chrome/browser/app_mode",
-     "//chrome/browser/ui",
+     "//chrome/browser/plugins",
+     "//chrome/browser/policy",
++    "//chrome/browser/ui",
 +    "//chrome/browser/ui/webui/aegis_agent",
      "//chrome/common",
      "//components/renderer_context_menu",
      "//content/public/browser",
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index 918b661..0a4e047 100644
+index 98cd790a..dd2ecd2b 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-@@ -42,6 +42,9 @@
+@@ -43,6 +43,9 @@
  #include "chrome/app/vector_icons/vector_icons.h"
  #include "chrome/browser/aegis/aegis_service_factory.h"
  #include "chrome/browser/aegis/agent/aegis_agent_service.h"
@@ -40,9 +41,9 @@ index 918b661..0a4e047 100644
 +#include "chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h"
 +#include "chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.h"
  #include "chrome/browser/aegis/agent/aegis_agent_service_factory.h"
+ #include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
  #include "chrome/browser/app_mode/app_mode_utils.h"
- #include "chrome/browser/apps/app_service/app_service_proxy.h"
-@@ -1125,6 +1128,8 @@ RenderViewContextMenu::RenderViewContextMenu(
+@@ -1186,6 +1189,8 @@ RenderViewContextMenu::RenderViewContextMenu(
            base::BindRepeating(
                extensions::context_menu_helpers::MenuItemMatchesParams,
                params_)),
@@ -51,8 +52,8 @@ index 918b661..0a4e047 100644
        current_url_(render_frame_host.GetLastCommittedURL()),
        main_frame_url_(render_frame_host.GetMainFrame()->GetLastCommittedURL()),
        profile_link_submenu_model_(this),
-@@ -2937,7 +2942,25 @@ void RenderViewContextMenu::AppendSaveToMemoryBanksItem() {
-   }
+@@ -3054,7 +3059,25 @@ bool RenderViewContextMenu::CanSaveImageToMemoryBanks() const {
+          params_.has_image_contents && params_.src_url.SchemeIsHTTPOrHTTPS();
  }
  
 +bool RenderViewContextMenu::CanQuoteSelectionToAssistant() const {
@@ -77,7 +78,7 @@ index 918b661..0a4e047 100644
    Profile* profile = GetProfile();
    const GURL page_url = source_web_contents_->GetLastCommittedURL();
    if (!aegis::IsAegisProfileSupported(profile) || !GetBrowser() ||
-@@ -2956,6 +2979,16 @@ void RenderViewContextMenu::AppendAegisAgentItem() {
+@@ -3073,6 +3096,16 @@ void RenderViewContextMenu::AppendAegisAgentItem() {
  }
  
  void RenderViewContextMenu::ExecuteAegisAgentContext() {
@@ -94,27 +95,19 @@ index 918b661..0a4e047 100644
    Profile* profile = GetProfile();
    BrowserWindowInterface* browser = GetBrowser();
    tabs::TabInterface* tab =
-@@ -3573,6 +3606,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
- 
-   switch (id) {
+@@ -3743,6 +3776,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+       return MarkdownReaderForContext(source_web_contents_, GetRenderFrameHost(),
+                                       params_).is_valid();
      case IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT:
 +      if (aegis::assistant::IsAssistantMode()) return CanQuoteSelectionToAssistant();
        return aegis::IsAegisProfileSupported(GetProfile()) && GetBrowser() &&
               source_web_contents_->GetLastCommittedURL()
                   .SchemeIsHTTPOrHTTPS() &&
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.h b/chrome/browser/renderer_context_menu/render_view_context_menu.h
-index 5c201c4..d22d220 100644
+index bdff213d..3b09b5d5 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
-@@ -28,6 +28,7 @@
- #include "components/renderer_context_menu/render_view_context_menu_proxy.h"
- #include "components/supervised_user/core/browser/supervised_user_url_filtering_service.h"
- #include "content/public/browser/context_menu_params.h"
-+#include "content/public/browser/weak_document_ptr.h"
- #include "content/public/common/buildflags.h"
- #include "extensions/buildflags/buildflags.h"
- #include "mojo/public/cpp/bindings/associated_remote.h"
-@@ -330,6 +331,7 @@ class RenderViewContextMenu
+@@ -351,6 +351,7 @@ class RenderViewContextMenu
    void AppendMediaItems();
    void AppendPluginItems();
    void AppendPageItems();
@@ -122,7 +115,7 @@ index 5c201c4..d22d220 100644
    void AppendAegisAgentItem();
    void AppendExitFullscreenItem();
    void AppendCopyItem();
-@@ -533,6 +535,10 @@ class RenderViewContextMenu
+@@ -556,6 +557,10 @@ class RenderViewContextMenu
    GURL selection_navigation_url_;
  
    // URL of current page and current main frame url
@@ -134,7 +127,7 @@ index 5c201c4..d22d220 100644
    GURL main_frame_url_;
  
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index 2a553a0..5d0078b 100644
+index 87036202..3d82b1f1 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -12,6 +12,7 @@ mojom("mojo_bindings") {
@@ -155,7 +148,7 @@ index 2a553a0..5d0078b 100644
      "aegis_agent_ui.cc",
      "reading_workspace.cc",
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index ef4e700..95012ef 100644
+index ef4e700c..95012ef4 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -24,6 +24,7 @@
@@ -233,7 +226,7 @@ index ef4e700..95012ef 100644
      std::move(reply).Run(base::DictValue().Set("sessionId", *session), {}); return;
    }
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
-index 485a26c..e694ba6 100644
+index 485a26c8..e694ba66 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -306,7 +306,7 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
@@ -247,7 +240,7 @@ index 485a26c..e694ba6 100644
    if (incoming_order_.size() > 4096) {
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc
 new file mode 100644
-index 0000000..0b22700
+index 00000000..0b22700a
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc
 @@ -0,0 +1,162 @@
@@ -415,7 +408,7 @@ index 0000000..0b22700
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h
 new file mode 100644
-index 0000000..9183a6e
+index 00000000..9183a6e8
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h
 @@ -0,0 +1,50 @@
@@ -469,3 +462,5 @@ index 0000000..9183a6e
 +};
 +}  // namespace aegis::assistant
 +#endif
+-- 
+2.52.0.windows.1

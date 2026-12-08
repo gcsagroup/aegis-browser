@@ -15,27 +15,27 @@ Subject: [PATCH] aegis assistant new conversation
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index aa04a1d..5aa1620 100644
+index 0467c1d5..14be1a39 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
-@@ -4326,6 +4326,7 @@ source_set("unit_tests") {
-       "browser_window_state_unittest.cc",
+@@ -2143,6 +2143,7 @@ source_set("unit_tests") {
        "intent_picker_tab_helper_unittest.cc",
+       "managed_ui_for_supervised_user_unittest.cc",
        "webui/aegis_agent/assistant_tab_data_unittest.cc",
 +      "webui/aegis_agent/assistant_browser_broker_unittest.cc",
      ]
      deps += [
-       ":accelerator_table",
-@@ -4333,6 +4334,7 @@ source_set("unit_tests") {
-       "//chrome/browser/apps/intent_helper:intent_chip_display_prefs",
+       ":browser_manager_service",
+@@ -2153,6 +2154,7 @@ source_set("unit_tests") {
        "//chrome/browser/apps/link_capturing:test_support",
-       "//chrome/browser/ui/webui/aegis_agent:tab_data",
+       "//chrome/browser/supervised_user",
+       "//chrome/browser/ui/actions:actions_headers",
 +      "//chrome/browser/ui/webui/aegis_agent:impl",
        "//components/apps/link_capturing",
-       "//content/test:test_support",
-     ]
+       "//components/supervised_user/core/browser:test_support",
+       "//chrome/browser/ui/webui/aegis_agent:tab_data",
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index 8f9e0ac..35b0e37 100644
+index 8f9e0acd..35b0e371 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -561,6 +561,81 @@ void AssistantBrowserBroker::HandleRequest(
@@ -122,7 +122,7 @@ index 8f9e0ac..35b0e37 100644
      if (!Exact(payload, {"contextId", "tabId", "sessionId"}) || !Identifier(tab_id)) {
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 new file mode 100644
-index 0000000..0ba39c3
+index 00000000..0ba39c3c
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 @@ -0,0 +1,148 @@
@@ -275,7 +275,7 @@ index 0000000..0ba39c3
 +}  // namespace
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
-index 15b8105..d60bb79 100644
+index 15b81055..d60bb794 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -304,7 +304,7 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
@@ -288,7 +288,7 @@ index 15b8105..d60bb79 100644
         *method != "context/open-link" && *method != "context/read") || incoming_ids_.contains(*id) ||
        inbound_.size() >= kMaxPending) return false;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
-index 1a5c40e..7f63d1b 100644
+index 1a5c40ed..7f63d1b8 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 @@ -118,6 +118,13 @@ void AssistantTabData::SetBinding(const std::string& session) {
@@ -306,7 +306,7 @@ index 1a5c40e..7f63d1b 100644
    if (shared) {
      if (shared_.contains(session)) return;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
-index 91eb5ff..2812d80 100644
+index 91eb5ff6..2812d80b 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 @@ -52,6 +52,8 @@ class AssistantTabData : public content::WebContentsUserData<AssistantTabData> {
@@ -319,7 +319,7 @@ index 91eb5ff..2812d80 100644
    base::CallbackListSubscription Observe(base::RepeatingClosure callback);
    const Creation& creation() const { return creation_; }
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
-index 2e153b8..750d8b6 100644
+index 2e153b85..750d8b6f 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
 @@ -8,6 +8,7 @@
@@ -352,3 +352,5 @@ index 2e153b8..750d8b6 100644
  TEST_F(AssistantTabRestoreDataTest, RoundTripRestoresOnlyCIDBeforeNavigation) {
    auto* source = AssistantTabData::GetOrCreateForWebContents(web_contents());
    AssistantTabData::Creation creation;
+-- 
+2.52.0.windows.1

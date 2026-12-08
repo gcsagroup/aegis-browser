@@ -24,18 +24,18 @@ Subject: [PATCH] aegis dsh sidebar chat
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 
 diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index cba0d32..98cfaa6 100644
+index c3e513a9..f0f036d3 100644
 --- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-@@ -102,6 +102,7 @@
+@@ -109,6 +109,7 @@
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/lens/lens_overlay_side_panel_navigation_throttle.h"
  #include "chrome/browser/ui/read_anything/read_anything_side_panel_navigation_throttle.h"
- #include "chrome/browser/ui/search/chrome_search_navigation_throttle.h"
- #include "chrome/browser/ui/search/new_tab_page_navigation_throttle.h"
 +#include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h"
  #include "chrome/browser/ui/web_applications/tabbed_web_app_navigation_throttle.h"
  #include "chrome/browser/ui/web_applications/webui_web_app_navigation_throttle.h"
  #include "chrome/browser/ui/webui/image/image_navigation_throttle.h"
-@@ -634,6 +635,9 @@ void CreateAndAddChromeThrottlesForNavigation(
+@@ -646,6 +647,9 @@ void CreateAndAddChromeThrottlesForNavigation(
    glic::GlicGuestNavigationThrottle::MaybeCreateAndAdd(registry);
  
    pwc::PwcNavigationThrottle::MaybeCreateAndAdd(registry);
@@ -45,16 +45,18 @@ index cba0d32..98cfaa6 100644
  }
  
  void CreateAndAddChromeThrottlesForCommitWithoutUrlLoader(
-@@ -642,4 +646,7 @@ void CreateAndAddChromeThrottlesForCommitWithoutUrlLoader(
+@@ -662,6 +666,9 @@ void CreateAndAddChromeThrottlesForCommitWithoutUrlLoader(
    // navigations that commit without a URL loader (e.g. a subframe navigating
    // the main frame to about:blank), which never reach WillStartRequest().
    pwc::PwcNavigationThrottle::MaybeCreateAndAdd(registry);
 +#if !BUILDFLAG(IS_ANDROID)
 +  aegis::assistant::MaybeCreateAndAddAssistantPageNavigationThrottle(registry);
 +#endif
- }
+ 
+   glic::GlicGuestNavigationThrottle::MaybeCreateAndAdd(registry);
+ 
 diff --git a/chrome/browser/ui/views/side_panel/BUILD.gn b/chrome/browser/ui/views/side_panel/BUILD.gn
-index 28fdcf6..d8c6cf0 100644
+index 4594562f..65e9dabb 100644
 --- a/chrome/browser/ui/views/side_panel/BUILD.gn
 +++ b/chrome/browser/ui/views/side_panel/BUILD.gn
 @@ -11,6 +11,10 @@ source_set("side_panel") {
@@ -68,7 +70,7 @@ index 28fdcf6..d8c6cf0 100644
      "bookmarks/bookmarks_side_panel_coordinator.cc",
      "bookmarks/bookmarks_side_panel_coordinator.h",
      "comments/comments_side_panel_coordinator.cc",
-@@ -169,6 +173,7 @@ source_set("side_panel") {
+@@ -170,6 +174,7 @@ source_set("side_panel") {
      "//net",
      "//services/metrics/public/cpp:metrics_cpp",
      "//services/metrics/public/cpp:ukm_builders",
@@ -77,7 +79,7 @@ index 28fdcf6..d8c6cf0 100644
      "//third_party/abseil-cpp:absl",
      "//third_party/blink/public/common",
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
-index 49ed9a8..be512c6 100644
+index 49ed9a8c..be512c65 100644
 --- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 @@ -13,8 +13,10 @@
@@ -114,7 +116,7 @@ index 49ed9a8..be512c6 100644
  }
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.cc
 new file mode 100644
-index 0000000..75a55e4
+index 00000000..75a55e4b
 --- /dev/null
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.cc
 @@ -0,0 +1,165 @@
@@ -285,7 +287,7 @@ index 0000000..75a55e4
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h
 new file mode 100644
-index 0000000..2a80819
+index 00000000..2a808190
 --- /dev/null
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h
 @@ -0,0 +1,33 @@
@@ -324,7 +326,7 @@ index 0000000..2a80819
 +#endif  // CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_AEGIS_AGENT_ASSISTANT_PAGE_POLICY_H_
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
 new file mode 100644
-index 0000000..887d33a
+index 00000000..887d33af
 --- /dev/null
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
 @@ -0,0 +1,422 @@
@@ -752,7 +754,7 @@ index 0000000..887d33a
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
 new file mode 100644
-index 0000000..241e556
+index 00000000..241e5564
 --- /dev/null
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
 @@ -0,0 +1,124 @@
@@ -881,7 +883,7 @@ index 0000000..241e556
 +
 +#endif  // CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_AEGIS_AGENT_ASSISTANT_SIDE_PANEL_VIEW_H_
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index 2e85395..5f23c22 100644
+index 1c6bd6af..6a033ee8 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -11,6 +11,7 @@ mojom("mojo_bindings") {
@@ -902,7 +904,7 @@ index 2e85395..5f23c22 100644
      "aegis_agent_ui.cc",
      "reading_workspace.cc",
 diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
-index 2a3d2ad..c487351 100644
+index 349f5d71..f1337d45 100644
 --- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
 @@ -30,6 +30,7 @@
@@ -925,7 +927,7 @@ index 2a3d2ad..c487351 100644
    if (!base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 new file mode 100644
-index 0000000..bee233d
+index 00000000..bee233d6
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 @@ -0,0 +1,477 @@
@@ -1408,7 +1410,7 @@ index 0000000..bee233d
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 new file mode 100644
-index 0000000..15bc6b5
+index 00000000..15bc6b55
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 @@ -0,0 +1,145 @@
@@ -1557,3 +1559,5 @@ index 0000000..15bc6b5
 +}  // namespace aegis::assistant
 +
 +#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_RUNTIME_H_
+-- 
+2.52.0.windows.1

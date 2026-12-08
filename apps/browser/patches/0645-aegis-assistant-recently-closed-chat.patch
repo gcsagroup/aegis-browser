@@ -14,10 +14,10 @@ Subject: [PATCH] aegis assistant recently closed chat
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
 
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 82f3975..aa04a1d 100644
+index bdbfd395..0467c1d5 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
-@@ -410,6 +410,7 @@ if (!is_android) {
+@@ -514,6 +514,7 @@ if (!is_android) {
        "//chrome/browser/ui/tabs:tab_enums",
        "//chrome/browser/ui/tabs:tab_group",
        "//chrome/browser/ui/tabs:tab_strip",
@@ -25,28 +25,28 @@ index 82f3975..aa04a1d 100644
        "//chrome/browser/ui/webui_browser",
        "//chrome/common:buildflags",
        "//components/sessions",
-@@ -4324,13 +4325,16 @@ source_set("unit_tests") {
-       "browser_unittest.cc",
+@@ -2141,6 +2142,7 @@ source_set("unit_tests") {
        "browser_window_state_unittest.cc",
        "intent_picker_tab_helper_unittest.cc",
+       "managed_ui_for_supervised_user_unittest.cc",
 +      "webui/aegis_agent/assistant_tab_data_unittest.cc",
      ]
      deps += [
-       ":accelerator_table",
-       ":browser_window_state",
-       "//chrome/browser/apps/intent_helper:intent_chip_display_prefs",
-       "//chrome/browser/apps/link_capturing:test_support",
-+      "//chrome/browser/ui/webui/aegis_agent:tab_data",
+       ":browser_manager_service",
+@@ -2153,6 +2155,8 @@ source_set("unit_tests") {
+       "//chrome/browser/ui/actions:actions_headers",
        "//components/apps/link_capturing",
+       "//components/supervised_user/core/browser:test_support",
++      "//chrome/browser/ui/webui/aegis_agent:tab_data",
 +      "//content/test:test_support",
      ]
-   }
- 
+     if (is_chromeos) {
+       deps += [ "//ui/chromeos" ]
 diff --git a/chrome/browser/ui/browser_live_tab_context.cc b/chrome/browser/ui/browser_live_tab_context.cc
-index b220ba6..9de32ef 100644
+index cc8786f0..9e22b71e 100644
 --- a/chrome/browser/ui/browser_live_tab_context.cc
 +++ b/chrome/browser/ui/browser_live_tab_context.cc
-@@ -38,6 +38,7 @@
+@@ -40,6 +40,7 @@
  #include "chrome/browser/ui/tabs/tab_strip_model_selection_state.h"
  #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
  #include "chrome/browser/ui/ui_features.h"
@@ -54,9 +54,9 @@ index b220ba6..9de32ef 100644
  #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
  #include "chrome/browser/web_applications/web_app_helpers.h"
  #include "components/saved_tab_groups/public/features.h"
-@@ -173,6 +174,11 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
-   glic::PopulateGlicExtraData(tab_strip_model_->GetTabAtIndex(index),
-                               &extra_data);
+@@ -208,6 +209,11 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
+     extra_data.merge(contextual_tasks_controller->GetTabRestoreData(tab));
+   }
  
 +  if (profile_->IsRegularProfile()) {
 +    aegis::assistant::AssistantTabData::PopulateRestoreData(
@@ -67,10 +67,10 @@ index b220ba6..9de32ef 100644
  }
  
 diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
-index 6aca93a..3ca37a1 100644
+index f2a9542a..bedc975e 100644
 --- a/chrome/browser/ui/browser_tabrestore.cc
 +++ b/chrome/browser/ui/browser_tabrestore.cc
-@@ -24,6 +24,7 @@
+@@ -25,6 +25,7 @@
  #include "chrome/browser/ui/tabs/tab_enums.h"
  #include "chrome/browser/ui/tabs/tab_group_model.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -78,7 +78,7 @@ index 6aca93a..3ca37a1 100644
  #include "chrome/browser/ui/webui_browser/webui_browser.h"
  #include "chrome/common/buildflags.h"
  #include "components/sessions/content/content_serialized_navigation_builder.h"
-@@ -82,6 +83,12 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+@@ -83,6 +84,12 @@ std::unique_ptr<WebContents> CreateRestoredTab(
    apps::SetAppIdForWebContents(browser->GetProfile(), web_contents.get(),
                                 extension_app_id);
  
@@ -89,10 +89,10 @@ index 6aca93a..3ca37a1 100644
 +                                                      extra_data);
 +  }
    glic::RestoreGlicStateFromExtraData(web_contents.get(), extra_data);
-   send_tab_to_self::SendTabToSelfActivationTracker::RestoreFromExtraData(
+   contextual_tasks::ContextualTasksTabRestoreData::RestoreFromExtraData(
        web_contents.get(), extra_data);
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
-index 8f27926..1a5c40e 100644
+index 8f27926d..1a5c40ed 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 @@ -3,13 +3,25 @@
@@ -162,7 +162,7 @@ index 8f27926..1a5c40e 100644
      content::WebContents* source, bool user_gesture) {
    Creation result;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
-index cccb849..91eb5ff 100644
+index cccb8495..91eb5ff6 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 @@ -3,6 +3,7 @@
@@ -193,7 +193,7 @@ index cccb849..91eb5ff 100644
    void SetCreation(Creation creation);
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
 new file mode 100644
-index 0000000..2e153b8
+index 00000000..2e153b85
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
 @@ -0,0 +1,175 @@
@@ -372,3 +372,5 @@ index 0000000..2e153b8
 +}
 +}  // namespace
 +}  // namespace aegis::assistant
+-- 
+2.52.0.windows.1

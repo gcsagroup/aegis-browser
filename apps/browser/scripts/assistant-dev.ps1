@@ -24,7 +24,8 @@ param(
     [string[]]$VerificationTargets = @(),
     [switch]$CompileRestoreTestObject,
     [switch]$CompileConversationTestObject,
-    [switch]$CompileGeicTestObject
+    [Alias('CompileGeicTestObject')]
+    [switch]$CompilePageContentTestObject
 )
 
 Set-StrictMode -Version Latest
@@ -148,7 +149,6 @@ $nativeFiles = @(
     'chrome/browser/actor/tools/observation_delay_controller.cc',
     'chrome/browser/actor/execution_engine_unittest.cc',
     'chrome/browser/actor/tools/page_stability_test_util.cc',
-    'chrome/browser/password_manager/password_change/password_change_page_stability_waiter.cc',
     'chrome/browser/actor/actor_keyed_service_browsertest.cc',
     'chrome/common/actor.mojom',
     'components/actor/public/mojom/actor_types.mojom',
@@ -203,7 +203,6 @@ $nativeFiles = @(
     'chrome/browser/aegis/agent/agent_observation_unittest.cc',
     'chrome/browser/image_editor/screenshot_flow.cc',
     'chrome/browser/image_editor/screenshot_flow.h',
-    'chrome/browser/geic/geic_tab_context_test_util.cc',
     'chrome/browser/renderer_context_menu/BUILD.gn',
     'chrome/browser/renderer_context_menu/render_view_context_menu.cc',
     'chrome/browser/renderer_context_menu/render_view_context_menu.h',
@@ -281,7 +280,7 @@ $nativeFiles = @(
     'components/optimization_guide/content/browser/page_content_proto_util_unittest.cc',
     'components/optimization_guide/proto/features/common_quality_data.proto'
 )
-# Old receipts may describe these six prototype paths. They are read-only
+# Old receipts may describe these prototype or retired upstream paths. They are read-only
 # migration inputs, never deletion targets of this build entry. A separately
 # reviewed, hash-bound migration must restore their baseline before this runs.
 $retiredNativeFiles = @(
@@ -291,7 +290,21 @@ $retiredNativeFiles = @(
     'chrome/browser/resources/aegis_agent/assistant.ts',
     'chrome/browser/ui/webui/aegis_agent/assistant_page_handler.cc',
     'chrome/browser/ui/webui/aegis_agent/assistant_page_handler.h'
+    'chrome/browser/geic/geic_tab_context_test_util.cc'
+    'chrome/browser/password_manager/password_change/password_change_page_stability_waiter.cc'
 )
+# Overlay files follow this repository's pinned Chromium version. An explicitly
+# reviewed commit cannot make an old checkout compatible with newer APIs.
+$sourceVersionText = [System.IO.File]::ReadAllText((Get-ChildPath $sourceRoot 'chrome/VERSION'))
+$sourceVersionParts = foreach ($part in @('MAJOR', 'MINOR', 'BUILD', 'PATCH')) {
+    $match = [regex]::Match($sourceVersionText, "(?m)^$part=(\d+)\s*$")
+    if (-not $match.Success) { throw 'The Chromium source version is incomplete.' }
+    $match.Groups[1].Value
+}
+$wantedSourceVersion = [System.IO.File]::ReadAllText((Join-Path $repoRoot 'apps/browser/CHROMIUM_VERSION')).Trim()
+if (($sourceVersionParts -join '.') -cne $wantedSourceVersion) {
+    throw 'The Chromium checkout version does not match the repository pin; refusing to synchronize this overlay.'
+}
 $sourceCommit = Invoke-SourceGit @('rev-parse', 'HEAD')
 if ($sourceCommit -ne $ExpectedSourceCommit) {
     throw 'The Chromium development baseline changed; review it before updating ExpectedSourceCommit.'
@@ -483,7 +496,7 @@ $receipt = [ordered]@{
     verificationTargets = @($VerificationTargets | Select-Object -Unique)
     compileRestoreTestObject = [bool]$CompileRestoreTestObject
     compileConversationTestObject = [bool]$CompileConversationTestObject
-    compileGeicTestObject = [bool]$CompileGeicTestObject
+    compilePageContentTestObject = [bool]$CompilePageContentTestObject
     previousReceipt = $previousPath; previousReceiptSha256 = $previousSha
     skipGN = [bool]$SkipGN; gnProof = $gnProof; tools = [ordered]@{}
     createdAtUtc = [DateTime]::UtcNow.ToString('o'); controllerPid = $PID
@@ -651,14 +664,15 @@ try {
         if (-not $objectSha) { throw 'The requested conversation test object was not produced.' }
         $receipt['conversationTestObject'] = [ordered]@{ path = $conversationObject; sha256 = $objectSha; testsExecuted = $false }
     }
-    if ($CompileGeicTestObject) {
-        # Compile the existing Mojo fake against the extended interface. This
-        # does not link or execute the full chrome/browser unit_tests target.
-        $geicObject = 'obj/chrome/browser/geic/unit_tests/geic_tab_context_test_util.obj'
-        Invoke-BuildTool 'ninja-geic-test-object' (Join-Path $sourceRoot 'third_party\ninja\ninja.exe') @('-C', $outRoot, '-j', "$Jobs", $geicObject)
-        $objectSha = Get-Sha (Get-ChildPath $outRoot $geicObject)
+    if ($CompilePageContentTestObject) {
+        # Chromium 158 retired the GEIC helper. Compile the current APC
+        # interceptor against the generated Mojo interface, without claiming
+        # selection behavior or any executed tests from this object alone.
+        $pageContentObject = 'obj/components/optimization_guide/content/browser/test_support/no_response_ai_page_content_agent.obj'
+        Invoke-BuildTool 'ninja-page-content-test-object' (Join-Path $sourceRoot 'third_party\ninja\ninja.exe') @('-C', $outRoot, '-j', "$Jobs", $pageContentObject)
+        $objectSha = Get-Sha (Get-ChildPath $outRoot $pageContentObject)
         if (-not $objectSha) { throw 'The requested interface compatibility object was not produced.' }
-        $receipt['geicTestObject'] = [ordered]@{ path = $geicObject; sha256 = $objectSha; testsExecuted = $false }
+        $receipt['pageContentTestObject'] = [ordered]@{ path = $pageContentObject; sha256 = $objectSha; testsExecuted = $false }
     }
     Assert-NativeInputs $sourceRoot ($files + $preservedFiles)
     $receipt.status = 'built'

@@ -3297,7 +3297,7 @@ void AssistantBrowserBroker::StartBrowserNavigation(
     existing_tabs.insert(TabId(window->GetTabStripModel()->GetTabAtIndex(i)));
   NavigateParams params(window.get(), destination, ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
   params.source_contents = binding->Source().source_contents.get();
-  params.disposition = create ? WindowOpenDisposition::NEW_BACKGROUND_TAB : WindowOpenDisposition::CURRENT_TAB;
+  params.disposition = create ? WindowOpenDisposition::kNewBackgroundTab : WindowOpenDisposition::kCurrentTab;
   params.window_action = NavigateParams::WindowAction::kNoAction;
   if (auto* source = binding->Source().source_contents->GetPrimaryMainFrame()) {
     binding->pending_source_document = source->GetWeakDocumentPtr();

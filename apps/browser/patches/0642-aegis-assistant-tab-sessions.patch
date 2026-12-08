@@ -22,10 +22,10 @@ Subject: [PATCH] aegis assistant tab sessions
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 
 diff --git a/chrome/browser/ui/bookmarks/BUILD.gn b/chrome/browser/ui/bookmarks/BUILD.gn
-index b7e930f..2990daa 100644
+index 4f044b94..6eed7a47 100644
 --- a/chrome/browser/ui/bookmarks/BUILD.gn
 +++ b/chrome/browser/ui/bookmarks/BUILD.gn
-@@ -94,6 +94,7 @@ source_set("impl") {
+@@ -95,6 +95,7 @@ source_set("impl") {
      "//chrome/browser/ui/tabs:tab_strip",
      "//chrome/browser/ui/tabs/saved_tab_groups",
      "//chrome/browser/ui/user_education",
@@ -34,10 +34,10 @@ index b7e930f..2990daa 100644
      "//chrome/browser/ui/webui/new_tab_page_third_party",
      "//chrome/browser/ui/webui/ntp",
 diff --git a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
-index ea38216..991faa0 100644
+index 1ea324c9..153b46cb 100644
 --- a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
 +++ b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
-@@ -39,6 +39,7 @@
+@@ -38,6 +38,7 @@
  #include "chrome/browser/ui/tabs/tab_group_model.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
  #include "chrome/browser/ui/ui_features.h"
@@ -45,7 +45,7 @@ index ea38216..991faa0 100644
  #include "chrome/grit/branded_strings.h"
  #include "chrome/grit/generated_resources.h"
  #include "components/bookmarks/browser/bookmark_model.h"
-@@ -51,6 +52,7 @@
+@@ -50,6 +51,7 @@
  #include "components/split_tabs/split_tab_visual_data.h"
  #include "components/tab_groups/tab_group_id.h"
  #include "components/tabs/public/tab_group.h"
@@ -53,7 +53,7 @@ index ea38216..991faa0 100644
  #include "content/public/browser/navigation_handle.h"
  #include "content/public/browser/page_navigator.h"
  #include "content/public/browser/web_contents.h"
-@@ -152,8 +154,26 @@ OpenedWebContentsSet OpenAllHelper(
+@@ -150,8 +152,26 @@ OpenedWebContentsSet OpenAllHelper(
                            ui::PAGE_TRANSITION_AUTO_BOOKMARK);
      params.disposition = disposition;
      params.browser = browser_to_use;
@@ -77,11 +77,11 @@ index ea38216..991faa0 100644
 +            opened)->MarkIndependent();
 +      }
 +    }
-     if (handle) {
-       page_load_metrics::NavigationHandleUserData::CreateForNavigationHandle(
-           *handle, navigation_type,
+     if (handle && navigation_initiator.has_value()) {
+       page_load_metrics::NavigationInitiatorHolder::CreateForNavigationHandle(
+           *handle, *navigation_initiator);
 diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
-index 19b58e1..a3949ab 100644
+index 2e13a5b1..58ff0c12 100644
 --- a/chrome/browser/ui/browser_commands.cc
 +++ b/chrome/browser/ui/browser_commands.cc
 @@ -3,6 +3,7 @@
@@ -92,7 +92,7 @@ index 19b58e1..a3949ab 100644
  
  #include <algorithm>
  #include <memory>
-@@ -271,6 +272,34 @@
+@@ -290,6 +291,34 @@
  
  namespace {
  
@@ -127,7 +127,7 @@ index 19b58e1..a3949ab 100644
  const char kOsOverrideForTabletSite[] = "Linux; Android 9; Chrome tablet";
  const char kChPlatformOverrideForTabletSite[] = "Android";
  
-@@ -372,7 +401,12 @@ content::WebContents* DuplicateTabAt(BrowserWindowInterface* browser,
+@@ -395,7 +424,12 @@ content::WebContents* DuplicateTabAt(BrowserWindowInterface* browser,
    content::WebContents* contents =
        browser->GetTabStripModel()->GetWebContentsAt(index);
    CHECK(contents);
@@ -140,7 +140,7 @@ index 19b58e1..a3949ab 100644
    content::WebContents* raw_contents_dupe = contents_dupe.get();
  
    bool pinned = false;
-@@ -1365,6 +1399,7 @@ void OpenSizeWindow(BrowserWindowInterface* browser) {
+@@ -1373,6 +1407,7 @@ void OpenSizeWindow(BrowserWindowInterface* browser) {
  
  content::WebContents& NewTab(BrowserWindowInterface* browser,
                               NewTabTypes context) {
@@ -148,7 +148,7 @@ index 19b58e1..a3949ab 100644
    if (context != NewTabTypes::kNoUserAction) {
      base::RecordAction(base::UserMetricsAction("NewTab"));
    }
-@@ -1388,16 +1423,21 @@ content::WebContents& NewTab(BrowserWindowInterface* browser,
+@@ -1396,16 +1431,21 @@ content::WebContents& NewTab(BrowserWindowInterface* browser,
  
    if (WindowFeatureController::From(browser)->SupportsWindowFeature(
            WindowFeatureController::WindowFeature::kFeatureTabStrip)) {
@@ -173,11 +173,11 @@ index 19b58e1..a3949ab 100644
    // The call to AddBlankTabAt above did not set the focus to the tab as its
    // window was not active, so we have to do it explicitly.
 diff --git a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
-index d69f5af..f572d25 100644
+index 7dbf9fb2..7f089b3f 100644
 --- a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
 +++ b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
-@@ -34,6 +34,7 @@ if (!is_android) {
-       "//chrome/browser/ui/views:status_bubble",
+@@ -38,6 +38,7 @@ if (!is_android) {
+       "//chrome/browser/ui/views/frame:browser_view_header",
        "//chrome/browser/ui/views/frame:contents_web_view",
        "//chrome/browser/ui/web_applications",
 +      "//chrome/browser/ui/webui/aegis_agent:tab_data",
@@ -185,10 +185,10 @@ index d69f5af..f572d25 100644
        "//components/headless/console_message_logger",
        "//components/javascript_dialogs",
 diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-index d3fa7ee..9ca6668 100644
+index 3c3aaff4..0ac6390e 100644
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-@@ -30,6 +30,7 @@
+@@ -31,6 +31,7 @@
  #include "chrome/browser/ui/blocked_content/framebust_block_tab_helper.h"
  #include "chrome/browser/ui/browser_command_controller.h"
  #include "chrome/browser/ui/browser_commands.h"
@@ -196,7 +196,7 @@ index d3fa7ee..9ca6668 100644
  #include "chrome/browser/ui/browser_tabstrip.h"
  #include "chrome/browser/ui/browser_ui_controller/browser_ui_controller.h"
  #include "chrome/browser/ui/browser_window.h"
-@@ -77,6 +78,7 @@
+@@ -79,6 +80,7 @@
  #include "content/public/browser/keyboard_event_processing_result.h"
  #include "content/public/browser/navigation_controller.h"
  #include "content/public/browser/navigation_entry.h"
@@ -204,7 +204,7 @@ index d3fa7ee..9ca6668 100644
  #include "content/public/browser/page_navigator.h"
  #include "content/public/browser/render_process_host.h"
  #include "content/public/browser/render_widget_host_view.h"
-@@ -568,6 +570,19 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+@@ -601,6 +603,19 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
      }
    }
  
@@ -224,7 +224,7 @@ index d3fa7ee..9ca6668 100644
    NavigateParams nav_params(&*browser_, params.url, params.transition);
    nav_params.FillNavigateParamsFromOpenURLParams(params);
    nav_params.source_contents = source;
-@@ -597,6 +612,18 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+@@ -630,6 +645,18 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
    base::WeakPtr<content::NavigationHandle> navigation_handle =
        Navigate(popup_delegate->nav_params());
  
@@ -243,10 +243,10 @@ index d3fa7ee..9ca6668 100644
    if (navigation_handle_callback && navigation_handle) {
      std::move(navigation_handle_callback).Run(*navigation_handle);
    }
-@@ -672,6 +699,11 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
-     const blink::mojom::WindowFeatures& window_features,
-     bool user_gesture,
-     bool* was_blocked) {
+@@ -721,6 +748,11 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
+     }
+   }
+ 
 +  if (aegis::assistant::AssistantTabData::Enabled()) {
 +    aegis::assistant::AssistantTabData::GetOrCreateForWebContents(
 +        new_contents.get())->SetCreation(
@@ -256,7 +256,7 @@ index d3fa7ee..9ca6668 100644
        exclusive_access_manager_->fullscreen_controller();
  #if BUILDFLAG(IS_MAC)
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index aa85110..cd99321 100644
+index cc89a6ac..27f8e826 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -29,6 +29,12 @@ source_set("aegis_agent") {
@@ -272,21 +272,21 @@ index aa85110..cd99321 100644
  source_set("impl") {
    sources = [
      "assistant_browser_broker.cc",
-@@ -42,10 +48,11 @@ source_set("impl") {
+@@ -42,10 +48,12 @@ source_set("impl") {
      "reading_workspace.cc",
      "reading_workspace.h",
    ]
--  public_deps = [ "//chrome/browser:browser_public_dependencies" ]
-+  public_deps = [ ":tab_data", "//chrome/browser:browser_public_dependencies" ]
++  public_deps = [ ":tab_data" ]
    deps = [
      "//base:i18n",
      ":aegis_agent",
+     "//chrome/browser:browser_process",
 +    "//chrome/browser/ui/tabs:tab_strip",
      "//chrome/browser/aegis",
      "//chrome/browser/aegis:agent_core",
      "//chrome/browser/aegis:model_provider_policy",
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index a2cc284..d0a75d4 100644
+index a2cc2842..d0a75d48 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -4,6 +4,7 @@
@@ -1158,7 +1158,7 @@ index a2cc284..d0a75d4 100644
 +void AssistantBrowserBroker::CancelRequest(const std::string& id) { reads_.erase(id); }
  }  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
-index ec829be..f4f7563 100644
+index ec829be7..f4f75630 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 @@ -7,6 +7,7 @@
@@ -1212,7 +1212,7 @@ index ec829be..f4f7563 100644
    std::map<std::string, std::unique_ptr<Surface>> surfaces_;
    std::map<std::string, std::unique_ptr<WindowContext>> contexts_;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
-index 0763304..a2d913b 100644
+index 07633048..a2d913bc 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -207,16 +207,16 @@ void AssistantNativeChannel::Io::Request(const std::string& method,
@@ -1264,7 +1264,7 @@ index 0763304..a2d913b 100644
    if (error.empty()) frame.Set("result", std::move(result));
    else frame.Set("error", error);
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
-index d004c61..31bda9b 100644
+index d004c617..31bda9bb 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 @@ -195,11 +195,13 @@ AssistantRuntime::AssistantRuntime(Profile* profile)
@@ -1312,7 +1312,7 @@ index d004c61..31bda9b 100644
    if (native_channel) {
      child->pipes = CreateAssistantStdioPipes(options);
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
-index 61ff669..fcfc692 100644
+index 61ff6696..fcfc6924 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 @@ -148,6 +148,7 @@ class AssistantRuntime : public base::SupportsUserData::Data {
@@ -1325,7 +1325,7 @@ index 61ff669..fcfc692 100644
  
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 new file mode 100644
-index 0000000..8f27926
+index 00000000..8f27926d
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 @@ -0,0 +1,101 @@
@@ -1432,7 +1432,7 @@ index 0000000..8f27926
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 new file mode 100644
-index 0000000..cccb849
+index 00000000..cccb8495
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 @@ -0,0 +1,60 @@
@@ -1496,3 +1496,5 @@ index 0000000..cccb849
 +};
 +}  // namespace aegis::assistant
 +#endif
+-- 
+2.52.0.windows.1

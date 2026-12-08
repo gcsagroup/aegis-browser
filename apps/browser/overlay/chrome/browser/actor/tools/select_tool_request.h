@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 
+#include "chrome/browser/actor/actor_surface_handle.h"
 #include "chrome/browser/actor/tools/page_tool_request.h"
 #include "chrome/common/actor.mojom-forward.h"
 
@@ -21,8 +22,15 @@ class ToolRequestVisitorFunctor;
 class SelectToolRequest : public PageToolRequest {
  public:
   static constexpr char kName[] = "Select";
+  // Canonical model-facing name exposed in LLM prompt schemas and indexed by
+  // `ToolRegistry` for lookup and routing via `GetToolDefinition()`.
+  static constexpr std::string_view kModelFacingName = "select_option";
+  // JSON argument key for the DOM node ID of the target <select> element.
+  static constexpr std::string_view kDomNodeIdParam = "dom_node_id";
+  // JSON argument key for the value attribute of the <option> to select.
+  static constexpr std::string_view kValueParam = "value";
 
-  SelectToolRequest(tabs::TabHandle tab_handle,
+  SelectToolRequest(ActorSurfaceHandle actor_surface_handle,
                     const PageTarget& target,
                     std::string_view value,
                     bool require_unique_visible_option = false,
@@ -30,6 +38,9 @@ class SelectToolRequest : public PageToolRequest {
   SelectToolRequest(const SelectToolRequest& other);
   SelectToolRequest& operator=(const SelectToolRequest& other);
   ~SelectToolRequest() override;
+
+  // Returns the `ToolId::kSelectOption` tool schema definition.
+  static std::optional<ToolDefinition> GetToolDefinition();
 
   void Apply(ToolRequestVisitorFunctor& f) const override;
 

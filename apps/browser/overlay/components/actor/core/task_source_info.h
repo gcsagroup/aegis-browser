@@ -23,13 +23,18 @@ struct TaskSourceInfo {
     kUnknown = 0,
     // Used by internal tests.
     kTest = 1,
+    // Tasks created by the experimental_actor extension API.
     kExperimentalActor = 2,
+    // Tasks created by Glic.
     kGlic = 3,
     // 保留既有 Aegis 持久化值；新上游客户端使用尚未占用的值。
     // Aegis Browser Agent. This client does not imply Glic UI or a Google
     // model connection; it only identifies the owner of the ActorTask.
     kAegis = 4,
     kContextualTasks = 5,
+    kTtc = 6,
+    // Tasks created via the browser actuator transport layer.
+    kBrowserActuator = 7,
   };
 
   TaskSourceInfo(Client type, std::optional<SourceDefinedId> id);

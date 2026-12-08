@@ -21,7 +21,7 @@ Subject: [PATCH] aegis assistant native reading
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
 
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
-index be512c6..333179f 100644
+index be512c65..333179f9 100644
 --- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 @@ -34,7 +34,7 @@ std::unique_ptr<views::View> CreateAgentView(BrowserWindowInterface* browser,
@@ -34,7 +34,7 @@ index be512c6..333179f 100644
    return std::make_unique<SidePanelWebUIViewT<AegisAgentUI>>(
        scope, base::RepeatingClosure(), base::RepeatingClosure(),
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
-index 887d33a..44ebd09 100644
+index 887d33af..44ebd094 100644
 --- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
 @@ -12,7 +12,9 @@
@@ -102,7 +102,7 @@ index 887d33a..44ebd09 100644
    health_timer_.Stop();
    Observe(nullptr);
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
-index 241e556..5f4c582 100644
+index 241e5564..5f4c582b 100644
 --- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
 @@ -23,6 +23,7 @@
@@ -133,7 +133,7 @@ index 241e556..5f4c582 100644
    raw_ptr<views::Label> status_ = nullptr;
    raw_ptr<views::MdTextButton> retry_ = nullptr;
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index 5f23c22..aa85110 100644
+index 6a033ee8..cc89a6ac 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -31,6 +31,10 @@ source_set("aegis_agent") {
@@ -147,14 +147,14 @@ index 5f23c22..aa85110 100644
      "assistant_runtime.cc",
      "assistant_runtime.h",
      "aegis_agent_page_handler.cc",
-@@ -40,6 +44,7 @@ source_set("impl") {
+@@ -39,6 +43,7 @@ source_set("impl") {
+     "reading_workspace.h",
    ]
-   public_deps = [ "//chrome/browser:browser_public_dependencies" ]
    deps = [
 +    "//base:i18n",
      ":aegis_agent",
+     "//chrome/browser:browser_process",
      "//chrome/browser/aegis",
-     "//chrome/browser/aegis:agent_core",
 @@ -54,6 +59,9 @@ source_set("impl") {
      "//chrome/common",
      "//chrome/common/aegis",
@@ -175,7 +175,7 @@ index 5f23c22..aa85110 100644
      "//url",
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 new file mode 100644
-index 0000000..a2cc284
+index 00000000..a2cc2842
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -0,0 +1,506 @@
@@ -687,7 +687,7 @@ index 0000000..a2cc284
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 new file mode 100644
-index 0000000..ec829be
+index 00000000..ec829be7
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 @@ -0,0 +1,66 @@
@@ -759,7 +759,7 @@ index 0000000..ec829be
 +#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_BROWSER_BROKER_H_
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 new file mode 100644
-index 0000000..0763304
+index 00000000..07633048
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -0,0 +1,460 @@
@@ -1225,7 +1225,7 @@ index 0000000..0763304
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
 new file mode 100644
-index 0000000..d3623de
+index 00000000..d3623dee
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
 @@ -0,0 +1,60 @@
@@ -1290,7 +1290,7 @@ index 0000000..d3623de
 +}  // namespace aegis::assistant
 +#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_NATIVE_CHANNEL_H_
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
-index bee233d..d004c61 100644
+index bee233d6..d004c617 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 @@ -22,6 +22,8 @@
@@ -1547,7 +1547,7 @@ index bee233d..d004c61 100644
    ResolvePending();
  }
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
-index 15bc6b5..61ff669 100644
+index 15bc6b55..61ff6696 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 @@ -15,11 +15,16 @@
@@ -1638,3 +1638,5 @@ index 15bc6b5..61ff669 100644
    std::string token_;
    std::string token_digest_;
    std::string ready_origin_;
+-- 
+2.52.0.windows.1

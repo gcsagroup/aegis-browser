@@ -47,14 +47,20 @@ ClickDispatcher::ClickDispatcher(
     const ToolBase& tool,
     base::OnceCallback<void(mojom::ActionResultPtr)> on_complete,
     std::optional<base::UnguessableToken> window_open_action)
-    : target_(target),
+    : button_(button),
+      count_(count),
+      target_(target),
       tool_(tool),
       on_complete_(std::move(on_complete)),
-      window_open_action_(window_open_action) {
-  WebWidget* widget = target.GetWidget(*tool_);
+      window_open_action_(window_open_action) {}
+
+ClickDispatcher::~ClickDispatcher() = default;
+
+void ClickDispatcher::Start() {
+  WebWidget* widget = target_.GetWidget(*tool_);
   CHECK(widget);
-  if (window_open_action_ && button == WebMouseEvent::Button::kLeft &&
-      count == 1 && !target_.popup_handle) {
+  if (window_open_action_ && button_ == WebMouseEvent::Button::kLeft &&
+      count_ == 1 && !target_.popup_handle) {
     const auto document = tool_->frame()->GetWebFrame()->GetDocument();
     if (!document.IsNull())
       window_open_document_ = document.Token();
@@ -65,9 +71,9 @@ ClickDispatcher::ClickDispatcher(
                              ui::EventTimeForNow());
     // No button for move
     mouse_move.button = WebMouseEvent::Button::kNoButton;
-    mouse_move.SetPositionInWidget(target.widget_point);
+    mouse_move.SetPositionInWidget(target_.widget_point);
     mouse_move.SetPositionInScreen(
-        target.widget_point +
+        target_.widget_point +
         gfx::Vector2dF(widget->ViewRect().OffsetFromOrigin()));
 
     // Mouse move is considered optional, so we don't check this result.
@@ -83,14 +89,12 @@ ClickDispatcher::ClickDispatcher(
     base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
         FROM_HERE,
         base::BindOnce(&ClickDispatcher::DoMouseDown,
-                       weak_ptr_factory_.GetWeakPtr(), button, count, target),
+                       weak_ptr_factory_.GetWeakPtr()),
         delay);
   } else {
-    DoMouseDown(button, count, target);
+    DoMouseDown();
   }
 }
-
-ClickDispatcher::~ClickDispatcher() = default;
 
 void ClickDispatcher::Cancel() {
   weak_ptr_factory_.InvalidateWeakPtrs();
@@ -102,22 +106,19 @@ void ClickDispatcher::Cancel() {
   }
 }
 
-void ClickDispatcher::DoMouseDown(WebMouseEvent::Button button,
-                                  int count,
-                                  const ResolvedTarget& target) {
+void ClickDispatcher::DoMouseDown() {
   auto guarded_owner = weak_ptr_factory_.GetWeakPtr();
-  auto refusal = tool_->ValidateBeforeMouseDown(target);
+  auto refusal = tool_->ValidateBeforeMouseDown(target_);
   if (!guarded_owner)
     return;
   if (refusal) {
-    // Movement may already have produced hover effects, but mouse down/up have
-    // not started. Preserve the existing release-on-cancel contract below.
+    // Hover may already have run; mouse down/up have not started.
     refusal->requires_page_stabilization =
         base::FeatureList::IsEnabled(features::kGlicActorMoveBeforeClick);
     Finish(std::move(refusal));
     return;
   }
-  WebWidget* widget = target.GetWidget(*tool_);
+  WebWidget* widget = target_.GetWidget(*tool_);
   if (!widget) {
     Finish(MakeResult(mojom::ActionResultCode::kFrameWentAway,
                       /*requires_page_stabilization=*/true,
@@ -127,12 +128,12 @@ void ClickDispatcher::DoMouseDown(WebMouseEvent::Button button,
 
   WebMouseEvent mouse_down(WebInputEvent::Type::kMouseDown,
                            WebInputEvent::kNoModifiers, ui::EventTimeForNow());
-  mouse_down.button = button;
-  mouse_down.click_count = count;
-  mouse_down.SetPositionInWidget(target.widget_point);
+  mouse_down.button = button_;
+  mouse_down.click_count = count_;
+  mouse_down.SetPositionInWidget(target_.widget_point);
 
   gfx::PointF screen_point =
-      target.widget_point +
+      target_.widget_point +
       gfx::Vector2dF(widget->ViewRect().OffsetFromOrigin());
   mouse_down.SetPositionInScreen(screen_point);
   mouse_down.UpdateEventModifiersToMatchButton();

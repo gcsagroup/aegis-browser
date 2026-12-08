@@ -9,8 +9,10 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "base/functional/callback.h"
+#include "chrome/browser/actor/actor_surface_handle.h"
 #include "chrome/browser/actor/tools/tool_request.h"
 #include "content/public/browser/weak_document_ptr.h"
 #include "url/gurl.h"
@@ -35,14 +37,22 @@ bool HistoryNavigationRequiresForeground(tabs::TabInterface& tab);
 class NavigateToolRequest : public TabToolRequest {
  public:
   static constexpr char kName[] = "Navigate";
+  // Canonical model-facing name exposed in LLM prompt schemas and indexed by
+  // `ToolRegistry` for lookup and routing via `GetToolDefinition()`.
+  static constexpr std::string_view kModelFacingName = "navigate";
+  // JSON argument key for the destination URL parameter.
+  static constexpr std::string_view kUrlParam = "url";
 
-  NavigateToolRequest(tabs::TabHandle tab_handle,
+  NavigateToolRequest(ActorSurfaceHandle actor_surface_handle,
                       GURL url,
                       base::RepeatingCallback<void(int64_t)> on_started = {},
                       std::optional<BrowserHistoryNavigation> history = std::nullopt);
   ~NavigateToolRequest() override;
   NavigateToolRequest(const NavigateToolRequest&);
   NavigateToolRequest& operator=(const NavigateToolRequest&);
+
+  // Returns the `ToolId::kNavigate` tool schema definition.
+  static std::optional<ToolDefinition> GetToolDefinition();
 
   bool RequiresUrlCheckInCurrentTab() const override;
   void Apply(ToolRequestVisitorFunctor& f) const override;

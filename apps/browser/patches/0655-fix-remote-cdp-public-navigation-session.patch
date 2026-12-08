@@ -4,15 +4,15 @@ Date: Tue, 8 Dec 2026 20:14:33 +0800
 Subject: [PATCH] Keep remote public-navigation DevTools sessions attached
 
 ---
- .../protocol/devtools_protocol_browsertest.cc | 34 +++++++++++++++++++
- .../render_frame_devtools_agent_host.cc       | 21 +++++++++---
+ .../protocol/devtools_protocol_browsertest.cc      | 34 ++++++++++++++++++++++
+ .../devtools/render_frame_devtools_agent_host.cc   | 21 ++++++++++---
  2 files changed, 51 insertions(+), 4 deletions(-)
 
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index 813087a..2f0411b 100644
+index f314a88b..c499428e 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-@@ -653,6 +653,40 @@ IN_PROC_BROWSER_TEST_F(
+@@ -662,6 +662,40 @@ IN_PROC_BROWSER_TEST_F(
    EXPECT_EQ(public_url, target_contents->GetLastCommittedURL());
  }
  
@@ -54,10 +54,10 @@ index 813087a..2f0411b 100644
      AegisRemoteDevToolsProtocolTest,
      AegisCreatedPublicTargetCanAttachBeforeInitialNavigationCommits) {
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index 4ef8c88..fa190e8 100644
+index a9f18d30..4d3597a5 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
-@@ -1193,12 +1193,25 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
+@@ -1252,12 +1252,25 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
    if (manager->delegate() && !manager->delegate()->AllowRemoteDebugging()) {
      return false;
    }
@@ -86,12 +86,14 @@ index 4ef8c88..fa190e8 100644
    if (is_initial_blank_target &&
        session->GetClient()->IsRemoteDebuggingTargetCreationInProgress()) {
      session->GetClient()->RegisterRemoteDebuggingTarget(
-@@ -1212,7 +1225,7 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
-          (agent_host &&
-           manager->delegate()->AllowRemoteDebuggingTargetOperation(
+@@ -1273,7 +1286,7 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
+               manager->delegate(), session->GetClient(),
+               frame_host->GetBrowserContext(),
                DevToolsManagerDelegate::RemoteDebuggingTargetOperation::kAttach,
 -              agent_host->GetType(), frame_host->GetLastCommittedURL()));
 +              agent_host->GetType(), session_url));
  }
  
  bool RenderFrameDevToolsAgentHost::ShouldAllowSessionForNavigation(
+-- 
+2.52.0.windows.1

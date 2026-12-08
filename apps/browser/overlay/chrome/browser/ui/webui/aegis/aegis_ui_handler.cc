@@ -224,6 +224,14 @@ void AegisUIHandler::OnJavascriptDisallowed() {
   // A config write already handed to the official editor may still commit.
   assistant_settings_.clear();
   weak_factory_.InvalidateWeakPtrs();
+#if BUILDFLAG(IS_MAC)
+  ++access_test_node_preview_generation_;
+  CloseAccessTestNodeEditor();
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  access_usage_visibility_.RunAndReset();
+  account_weak_factory_.InvalidateWeakPtrs();
+#endif
 }
 
 void AegisUIHandler::FailAssistantSettings(const std::string& id,
@@ -1418,14 +1426,6 @@ void AegisUIHandler::OnAccessAccountStatus(std::string callback_id, base::DictVa
     ResolveJavascriptCallback(base::Value(callback_id), account);
 }
 
-void AegisUIHandler::OnJavascriptDisallowed() {
-#if BUILDFLAG(IS_MAC)
-  ++access_test_node_preview_generation_;
-  CloseAccessTestNodeEditor();
-#endif
-  access_usage_visibility_.RunAndReset();
-  account_weak_factory_.InvalidateWeakPtrs();
-}
 #endif
 
 void AegisUIHandler::HandleSetModuleEnabled(const base::ListValue& args) {

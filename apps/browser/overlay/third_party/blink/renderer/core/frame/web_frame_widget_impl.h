@@ -174,7 +174,7 @@ class CORE_EXPORT WebFrameWidgetImpl
       bool is_for_scalable_page);
   ~WebFrameWidgetImpl() override;
 
-  virtual void Trace(Visitor*) const;
+  void Trace(Visitor*) const override;
 
   // Shutdown the widget.
   void Close(DetachReason detach_reason);
@@ -360,6 +360,7 @@ class CORE_EXPORT WebFrameWidgetImpl
                               int relative_cursor_pos) override;
   void ImeFinishComposingTextForPlugin(bool keep_selection) override;
   float GetCompositingScaleFactor() override;
+  float GetExternalPageScaleFactor() const override;
   const cc::LayerTreeDebugState* GetLayerTreeDebugState() override;
   void SetLayerTreeDebugState(const cc::LayerTreeDebugState& state) override;
   void SetMayThrottleIfUndrawnFrames(
@@ -850,6 +851,7 @@ class CORE_EXPORT WebFrameWidgetImpl
   bool WillBeDestroyed() const;
 
   bool IsScrollGestureActive() const;
+  cc::ElementId ScrollLatchedElementId() const;
 
   // Request the compositor thread to tell the GPU process to generate a
   // screenshot of the current viewport. The screenshot is tagged with `token`.
@@ -1271,6 +1273,9 @@ class CORE_EXPORT WebFrameWidgetImpl
   bool is_pinch_gesture_active_in_mainframe_ = false;
 
   bool is_scroll_gesture_active_ = false;
+  // ElementId of the container currently latched for a gesture scroll on the
+  // compositor thread, if any. Otherwise, ElementId().
+  cc::ElementId scroll_latched_element_id_;
 
   // If set, the (plugin) element which has mouse capture.
   Member<HTMLPlugInElement> mouse_capture_element_;
@@ -1336,8 +1341,10 @@ class CORE_EXPORT WebFrameWidgetImpl
 
   std::optional<gfx::Point> host_context_menu_location_;
 
-  // Indicates whether tab-initiated fullscreen was granted.
+  // Indicates whether tab-initiated fullscreen was granted, and the browser's
+  // count of how many times fullscreen has been granted.
   bool is_fullscreen_granted_ = false;
+  uint64_t fullscreen_grant_count_ = 0;
 
   // Indicates whether we need to consume scroll gestures to move cursor.
   bool swipe_to_move_cursor_activated_ = false;
@@ -1508,6 +1515,17 @@ class CORE_EXPORT WebFrameWidgetImpl
     void OnDismissed() override {
       if (widget_ && widget_->unbounded_surface_state_.Get() == this) {
         widget_->OnDismissed();
+      }
+    }
+
+    // Called when the browser destroys the native surface window or refuses
+    // `RequestUnboundedSurface()` (e.g. while hidden). Unlike `OnDismissed()`,
+    // the surface is already gone on the browser side, so dismissal must not be
+    // cancelable by `beforetoggle`.
+    void OnClientDisconnected() {
+      if (widget_ && widget_->unbounded_surface_state_.Get() == this) {
+        widget_->DismissUnboundedSurfaceState(
+            UnboundedDismissReason::kProgrammatic);
       }
     }
 

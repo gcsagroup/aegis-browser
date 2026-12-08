@@ -4,6 +4,8 @@
 
 #include "net/http/http_network_transaction.h"
 
+#include "net/http/access_proxy_route.h"
+
 #include <deque>
 #include <optional>
 #include <queue>
@@ -360,6 +362,9 @@ HttpNetworkTransaction::~HttpNetworkTransaction() {
         kMaxRetryAttemptsOnConnectionErrors + 1);
   }
 
+  base::UmaHistogramEnumeration("Net.NetworkTransaction.TerminalState",
+                                terminal_state_);
+
 #if BUILDFLAG(ENABLE_REPORTING)
   // If no error or success report has been generated yet at this point, then
   // this network transaction was prematurely cancelled.
@@ -402,10 +407,12 @@ int HttpNetworkTransaction::Start(const HttpRequestInfo* request_info,
               NetLogWithSourceToFlow(net_log), "url", request_info->url);
 
   if (session_->power_suspended()) {
+    terminal_state_ = TerminalState::kOtherErrorBeforeSendingRequest;
     return ERR_NETWORK_IO_SUSPENDED;
   }
 
   if (request_info->load_flags & LOAD_ONLY_FROM_CACHE) {
+    terminal_state_ = TerminalState::kOtherErrorBeforeSendingRequest;
     return ERR_CACHE_MISS;
   }
 
@@ -413,10 +420,12 @@ int HttpNetworkTransaction::Start(const HttpRequestInfo* request_info,
   DCHECK(request_info->IsConsistent());
   net_log_ = net_log;
   request_ = request_info;
+  access_proxy_route_ = request_info->access_proxy_route;
   url_ = request_->url;
   network_anonymization_key_ = request_->network_anonymization_key;
   start_timeticks_ = base::TimeTicks::Now();
 #if BUILDFLAG(ENABLE_REPORTING)
+  web_reporting_disabled_ = (request_->load_flags & LOAD_DISABLE_WEB_REPORTING) != 0;
   // Store values for later use in NEL report generation.
   request_method_ = request_->method;
   if (std::optional<std::string> header =
@@ -471,6 +480,7 @@ int HttpNetworkTransaction::RestartIgnoringLastError(
   if (!CheckMaxRestarts())
     return ERR_TOO_MANY_RETRIES;
 
+  terminal_state_ = TerminalState::kAborted;
   next_state_ = STATE_CREATE_STREAM;
 
   int rv = DoLoop(OK);
@@ -662,6 +672,7 @@ int HttpNetworkTransaction::Read(IOBuffer* buf,
     DCHECK(proxy_info_.AnyProxyInChain(
         [](const ProxyServer& s) { return s.is_http_like(); }));
     DCHECK_EQ(headers->response_code(), HTTP_PROXY_AUTHENTICATION_REQUIRED);
+    terminal_state_ = TerminalState::kOtherErrorAfterSendingRequest;
     return ERR_TUNNEL_CONNECTION_FAILED;
   }
 
@@ -1007,6 +1018,15 @@ bool HttpNetworkTransaction::UsingHttpProxyWithoutTunnel() const {
          request_->url.SchemeIs("http");
 }
 
+SSLInfo HttpNetworkTransaction::GetStreamSSLInfo() {
+  CHECK(stream_);
+  SSLInfo ssl_info;
+  if (IsSecureRequest()) {
+    stream_->GetSSLInfo(&ssl_info);
+  }
+  return ssl_info;
+}
+
 void HttpNetworkTransaction::DoCallback(int rv) {
   DCHECK_NE(rv, ERR_IO_PENDING);
   DCHECK(!callback_.is_null());
@@ -1031,8 +1051,10 @@ int HttpNetworkTransaction::DoLoop(int result) {
   DCHECK(next_state_ != STATE_NONE);
 
   int rv = result;
+  State last_state = STATE_NONE;
   do {
     State state = next_state_;
+    last_state = state;
     next_state_ = STATE_NONE;
     switch (state) {
       case STATE_CREATE_STREAM:
@@ -1128,6 +1150,29 @@ int HttpNetworkTransaction::DoLoop(int result) {
         NOTREACHED() << "bad state";
     }
   } while (rv != ERR_IO_PENDING && next_state_ != STATE_NONE);
+
+  // Update `terminal_state_` on final states only.
+  if (rv <= 0 && rv != ERR_IO_PENDING) {
+    const bool sent_request = last_state >= STATE_SEND_REQUEST_COMPLETE;
+    switch (rv) {
+      case OK:
+        terminal_state_ = last_state == STATE_READ_BODY_COMPLETE
+                              ? TerminalState::kSuccess
+                              : TerminalState::kResponseOk;
+        break;
+
+      case ERR_NETWORK_CHANGED:
+        terminal_state_ =
+            sent_request ? TerminalState::kNetworkChangedAfterSendingRequest
+                         : TerminalState::kNetworkChangedBeforeSendingRequest;
+        break;
+
+      default:
+        terminal_state_ = sent_request
+                              ? TerminalState::kOtherErrorAfterSendingRequest
+                              : TerminalState::kOtherErrorBeforeSendingRequest;
+    }
+  }
 
   return rv;
 }
@@ -1335,8 +1380,14 @@ int HttpNetworkTransaction::DoInitStreamComplete(int result) {
 
 int HttpNetworkTransaction::DoGenerateProxyAuthToken() {
   next_state_ = STATE_GENERATE_PROXY_AUTH_TOKEN_COMPLETE;
-  if (!ShouldApplyProxyAuth())
+  if (access_proxy_route_ &&
+      proxy_info_.proxy_chain() != access_proxy_route_->proxy_chain()) {
+    // 凭据只属于已登记的代理端点，不能用于回退代理。
+    return ERR_PROXY_CONNECTION_FAILED;
+  }
+  if (!ShouldApplyProxyAuth()) {
     return OK;
+  }
   HttpAuth::Target target = HttpAuth::AUTH_PROXY;
   GURL auth_url = AuthURL(target);
   // The proxy may have changed (for example due to fallback to another proxy
@@ -1350,13 +1401,34 @@ int HttpNetworkTransaction::DoGenerateProxyAuthToken() {
           url::SchemeHostPort(auth_url))) {
     auth_controllers_[target] = nullptr;
   }
-  if (!auth_controllers_[target].get())
+  if (!auth_controllers_[target].get()) {
     auth_controllers_[target] = base::MakeRefCounted<HttpAuthController>(
         target, auth_url, request_->network_anonymization_key,
-        session_->http_auth_cache(), session_->http_auth_handler_factory(),
+        access_proxy_route_
+            ? access_proxy_route_->proxy_auth_cache()
+            : session_->http_auth_cache(),
+        session_->http_auth_handler_factory(),
         session_->host_resolver());
+  }
+  if (access_proxy_route_) {
+    RestrictAccessProxyAuthentication(*access_proxy_route_,
+                                     *auth_controllers_[target]);
+    if (!AccessProxyRouteAllowsLegacyAuthentication(*access_proxy_route_))
+      return OK;
+  }
+  // This is only reached for GET proxies (see ShouldApplyProxyAuth()); CONNECT
+  // proxy auth is handled by the proxy client sockets instead. GET proxy auth
+  // controllers are never given a certificate, so pass an empty SSLInfo.
+  //
+  // GetStreamSSLInfo() would also return an empty SSLInfo here, because a GET
+  // proxy is only used for "http" requests, so IsSecureRequest() is false. It
+  // is not used, to avoid implying that the proxy's certificate could show up
+  // here: GetStreamSSLInfo() only describes the destination server.
+  //
+  // As a result, GET proxy auth handlers derive no channel bindings and are not
+  // pinned to the proxy's certificate. This is legacy behavior.
   return auth_controllers_[target]->MaybeGenerateAuthToken(
-      request_, io_callback_, net_log_);
+      request_, SSLInfo(), io_callback_, net_log_);
 }
 
 int HttpNetworkTransaction::DoGenerateProxyAuthTokenComplete(int rv) {
@@ -1374,13 +1446,15 @@ int HttpNetworkTransaction::DoGenerateServerAuthToken() {
         target, AuthURL(target), request_->network_anonymization_key,
         session_->http_auth_cache(), session_->http_auth_handler_factory(),
         session_->host_resolver());
-    if (request_->load_flags & LOAD_DO_NOT_USE_EMBEDDED_IDENTITY)
+    if (request_->load_flags & LOAD_DO_NOT_USE_EMBEDDED_IDENTITY) {
       auth_controllers_[target]->DisableEmbeddedIdentity();
+    }
   }
-  if (!ShouldApplyServerAuth())
+  if (!ShouldApplyServerAuth()) {
     return OK;
+  }
   return auth_controllers_[target]->MaybeGenerateAuthToken(
-      request_, io_callback_, net_log_);
+      request_, GetStreamSSLInfo(), io_callback_, net_log_);
 }
 
 int HttpNetworkTransaction::DoGenerateServerAuthTokenComplete(int rv) {
@@ -1442,6 +1516,11 @@ int HttpNetworkTransaction::BuildRequestHeaders(
 
   if (modify_headers_callbacks_) {
     modify_headers_callbacks_.Run(&request_headers_);
+  }
+
+  if (access_proxy_route_ &&
+      !AccessProxyRouteAllowsLegacyAuthentication(*access_proxy_route_)) {
+    request_headers_.RemoveHeader(HttpRequestHeaders::kProxyAuthorization);
   }
 
   response_.did_use_server_http_auth =
@@ -1604,9 +1683,13 @@ int HttpNetworkTransaction::DoReadHeadersComplete(int result) {
       early_response_headers_callback_.Run(std::move(response_.headers));
     }
 
-    // Reset response headers for the final response.
-    response_.headers =
-        base::MakeRefCounted<HttpResponseHeaders>(std::string());
+    // Clear response headers before reading the final response, so that if the
+    // connection is closed before the final response is received, the
+    // ERR_CONNECTION_CLOSED logic above doesn't treat the request as
+    // successful. This also puts us in the same state whether we passed
+    // ownership of headers to `early_response_headers_callback_` or not.
+    response_.headers = nullptr;
+    received_informational_response_ = true;
     next_state_ = STATE_READ_HEADERS;
     return OK;
   }
@@ -1617,7 +1700,8 @@ int HttpNetworkTransaction::DoReadHeadersComplete(int result) {
   // On a 408 response from the server ("Request Timeout") on a stale socket,
   // retry the request for HTTP/1.1 but not HTTP/2 or QUIC because those
   // multiplex requests and have no need for 408.
-  if (response_.headers->response_code() == HTTP_REQUEST_TIMEOUT &&
+  if (!IsUnsafeFixedProxyResend() &&
+      response_.headers->response_code() == HTTP_REQUEST_TIMEOUT &&
       HttpConnectionInfoToCoarse(response_.connection_info) ==
           HttpConnectionInfoCoarse::kHTTP1 &&
       stream_->IsConnectionReused()) {
@@ -1665,8 +1749,10 @@ int HttpNetworkTransaction::DoReadHeadersComplete(int result) {
   //  * This is a WebSocket request, in which case we pass it on up.
   if (response_.headers->response_code() / 100 == 1 &&
       !ForWebSocketHandshake()) {
-    response_.headers =
-        base::MakeRefCounted<HttpResponseHeaders>(std::string());
+    // As in the 103 Early Hints case above, clear headers so a connection close
+    // before the final response results in an error.
+    response_.headers = nullptr;
+    received_informational_response_ = true;
     next_state_ = STATE_READ_HEADERS;
     return OK;
   }
@@ -1674,7 +1760,7 @@ int HttpNetworkTransaction::DoReadHeadersComplete(int result) {
   const bool has_body_with_null_source =
       request_->upload_data_stream &&
       request_->upload_data_stream->has_null_source();
-  if (response_.headers->response_code() == 421 &&
+  if (!IsUnsafeFixedProxyResend() && response_.headers->response_code() == 421 &&
       (enable_ip_based_pooling_for_h2_ || enable_alternative_services_) &&
       !has_body_with_null_source) {
 #if BUILDFLAG(ENABLE_REPORTING)
@@ -1848,6 +1934,7 @@ int HttpNetworkTransaction::DoDrainBodyForAuthRestartComplete(int result) {
 
 #if BUILDFLAG(ENABLE_REPORTING)
 void HttpNetworkTransaction::ProcessReportToHeader() {
+  if (web_reporting_disabled_) return;
   std::optional<std::string> value =
       response_.headers->GetNormalizedHeader("Report-To");
   if (!value) {
@@ -1870,6 +1957,7 @@ void HttpNetworkTransaction::ProcessReportToHeader() {
 }
 
 void HttpNetworkTransaction::ProcessNetworkErrorLoggingHeader() {
+  if (web_reporting_disabled_) return;
   std::optional<std::string> value = response_.headers->GetNormalizedHeader(
       NetworkErrorLoggingService::kHeaderName);
   if (!value) {
@@ -1908,6 +1996,7 @@ void HttpNetworkTransaction::GenerateNetworkErrorLoggingReportIfError(int rv) {
 }
 
 void HttpNetworkTransaction::GenerateNetworkErrorLoggingReport(int rv) {
+  if (web_reporting_disabled_) return;
   // |rv| should be a valid Error
   DCHECK_NE(rv, ERR_IO_PENDING);
   DCHECK_LE(rv, 0);
@@ -1991,6 +2080,7 @@ int HttpNetworkTransaction::HandleHttp11Required(int error) {
   DCHECK(error == ERR_HTTP_1_1_REQUIRED ||
          error == ERR_PROXY_HTTP_1_1_REQUIRED);
 
+  if (IsUnsafeFixedProxyResend()) return error;
   http_1_1_was_required_ = true;
 
   // HttpServerProperties should have been updated, so when the request is sent
@@ -2051,7 +2141,7 @@ int HttpNetworkTransaction::HandleSSLClientAuthError(int error) {
     // certificates. Ideally this would live at a lower level, common to both,
     // but |configured_client_cert_for_server_| is not accessible below the
     // socket pools.
-    if (is_server && error == ERR_SSL_CLIENT_AUTH_SIGNATURE_FAILED &&
+    if (!IsUnsafeFixedProxyResend() && is_server && error == ERR_SSL_CLIENT_AUTH_SIGNATURE_FAILED &&
         !configured_client_cert_for_server_ && !HasExceededMaxRetries()) {
       retry_attempts_++;
       net_log_.AddEventWithNetErrorCode(
@@ -2114,7 +2204,7 @@ int HttpNetworkTransaction::HandleIOError(int error) {
       GetRetryReasonForIOError(error);
   // No response does not establish that the peer did not apply the POST.
   // The embedder can decline transparent I/O retries for this request.
-  if (!retry_reason ||
+  if (!retry_reason || IsUnsafeFixedProxyResend() ||
       (request_ && request_->method == "POST" &&
        (request_->load_flags & LOAD_DISABLE_POST_RETRY_ON_IO_ERROR))) {
     return error;
@@ -2248,12 +2338,12 @@ int HttpNetworkTransaction::HandleIOError(int error) {
       ResetConnectionAndRequestForResend(*retry_reason);
       return OK;
     case RetryReason::kQuicProtocolError:
-      if (HasExceededMaxRetries() || GetResponseHeaders() != nullptr ||
+      if (HasExceededMaxRetries() || HasReceivedResponse() ||
           !stream_->GetAlternativeService(&retried_alternative_service_)) {
-        // If the response headers have already been received and passed up
-        // then the request can not be retried. Also, if there was no
-        // alternative service used for this request, then there is no
-        // alternative service to be disabled.
+        // If any response headers (including informational ones) have already
+        // been received and passed up then the request can not be retried.
+        // Also, if there was no alternative service used for this request,
+        // then there is no alternative service to be disabled.
         return error;
       }
 
@@ -2309,6 +2399,7 @@ void HttpNetworkTransaction::ResetStateForAuthRestart() {
   read_buf_ = nullptr;
   read_buf_len_ = 0;
   headers_valid_ = false;
+  received_informational_response_ = false;
   request_headers_.Clear();
   response_ = HttpResponseInfo();
   SetProxyInfoInResponse(proxy_info_, &response_);
@@ -2316,6 +2407,7 @@ void HttpNetworkTransaction::ResetStateForAuthRestart() {
   remote_endpoint_ = IPEndPoint();
   net_error_details_.quic_broken = false;
   net_error_details_.quic_connection_error = quic::QUIC_NO_ERROR;
+  terminal_state_ = TerminalState::kAborted;
 #if BUILDFLAG(ENABLE_REPORTING)
   network_error_logging_report_generated_ = false;
   start_timeticks_ = base::TimeTicks::Now();
@@ -2332,14 +2424,23 @@ HttpResponseHeaders* HttpNetworkTransaction::GetResponseHeaders() const {
   return response_.headers.get();
 }
 
+bool HttpNetworkTransaction::HasReceivedResponse() const {
+  return GetResponseHeaders() != nullptr || received_informational_response_;
+}
+
+bool HttpNetworkTransaction::IsUnsafeFixedProxyResend() const {
+  // 当节点已开始发送表单时，连接中断无法证明服务端是否已处理它。
+  return access_proxy_route_ && access_proxy_route_->isolation_key().group.starts_with("fixed-https:") &&
+         !send_start_time_.is_null() && request_ && !HttpUtil::IsMethodIdempotent(request_->method);
+}
+
 bool HttpNetworkTransaction::ShouldResendRequest() const {
   bool connection_is_proven = stream_->IsConnectionReused();
-  bool has_received_headers = GetResponseHeaders() != nullptr;
 
   // NOTE: we resend a request only if we reused a keep-alive connection.
   // This automatically prevents an infinite resend loop because we'll run
   // out of the cached keep-alive connections eventually.
-  return connection_is_proven && !has_received_headers;
+  return connection_is_proven && !HasReceivedResponse();
 }
 
 bool HttpNetworkTransaction::HasExceededMaxRetries() const {
@@ -2407,6 +2508,11 @@ int HttpNetworkTransaction::HandleAuthChallenge() {
     return OK;
   HttpAuth::Target target = status == HTTP_PROXY_AUTHENTICATION_REQUIRED ?
                             HttpAuth::AUTH_PROXY : HttpAuth::AUTH_SERVER;
+  if (target == HttpAuth::AUTH_PROXY && access_proxy_route_ &&
+      UsingHttpProxyWithoutTunnel() &&
+      !AccessProxyRouteAllowsLegacyAuthentication(*access_proxy_route_)) {
+    return ERR_PROXY_AUTH_UNSUPPORTED;
+  }
   if (target == HttpAuth::AUTH_PROXY && proxy_info_.is_direct())
     return ERR_UNEXPECTED_PROXY_AUTH;
 
@@ -2416,8 +2522,18 @@ int HttpNetworkTransaction::HandleAuthChallenge() {
   if (!auth_controllers_[target].get())
     return ERR_UNEXPECTED_PROXY_AUTH;
 
+  // CONNECT proxy auth challenges do not go through this path; they are
+  // handled by the proxy client sockets. Only challenges from GET proxies, or
+  // directly from servers, reach here. A proxy auth challenge sent by a server
+  // when there is no GET proxy results in ERR_UNEXPECTED_PROXY_AUTH above.
+  //
+  // GetStreamSSLInfo() describes the connection to the destination server, so
+  // only pass it to the server auth controller. The GET proxy auth controller
+  // gets an empty SSLInfo, matching DoGenerateProxyAuthToken().
+  const SSLInfo ssl_info =
+      target == HttpAuth::AUTH_SERVER ? GetStreamSSLInfo() : SSLInfo();
   int rv = auth_controllers_[target]->HandleAuthChallenge(
-      headers, response_.ssl_info, !ShouldApplyServerAuth(), false, net_log_);
+      headers, ssl_info, !ShouldApplyServerAuth(), false, net_log_);
   if (auth_controllers_[target]->HaveAuthHandler())
     pending_auth_target_ = target;
 
@@ -2556,21 +2672,31 @@ void HttpNetworkTransaction::RecordStreamRequestResult(int result) {
         create_stream_end_time_ - create_stream_start_time_;
 
     const std::string_view histogram_base_name =
-        ForWebSocketHandshake() ? "CreateWebSocketStreamTime4"
-                                : "CreateHttpStreamTime4";
+        ForWebSocketHandshake() ? "CreateWebSocketStreamTime"
+                                : "CreateHttpStreamTime";
     const std::string_view host_suffix =
         IsGoogleHostWithAlpnH3(url_.host()) ? ".GoogleHost" : "";
     const std::string_view protocol_suffix =
         NegotiatedProtocolToHistogramSuffixCoalesced(negotiated_protocol_);
-    std::string histogram_name =
-        base::StrCat({"Net.NetworkTransaction.", histogram_base_name,
-                      host_suffix, ".", protocol_suffix});
-    base::UmaHistogramTimes(histogram_name, create_time);
-
     const std::string_view address_suffix =
         AddressFamilyToString(endpoint.GetFamily());
-    base::UmaHistogramTimes(base::StrCat({histogram_name, ".", address_suffix}),
-                            create_time);
+
+    // TODO(crbug.com/531975349): Remove version 4 histograms once ongoing
+    // experiments have migrated to version 5.
+    std::string deprecated_histogram_name =
+        base::StrCat({"Net.NetworkTransaction.", histogram_base_name, "4",
+                      host_suffix, ".", protocol_suffix});
+    base::UmaHistogramTimes(deprecated_histogram_name, create_time);
+    base::UmaHistogramTimes(
+        base::StrCat({deprecated_histogram_name, ".", address_suffix}),
+        create_time);
+
+    std::string histogram_name =
+        base::StrCat({"Net.NetworkTransaction.", histogram_base_name, "5",
+                      host_suffix, ".", protocol_suffix});
+    base::UmaHistogramMediumTimes(histogram_name, create_time);
+    base::UmaHistogramMediumTimes(
+        base::StrCat({histogram_name, ".", address_suffix}), create_time);
 
     CHECK(stream_request_completion_details_.has_value());
     if (stream_request_completion_details_->session_source.has_value()) {
@@ -2610,7 +2736,9 @@ void HttpNetworkTransaction::RecordStreamRequestResult(int result) {
 void HttpNetworkTransaction::ProcessAltSvcHeader() {
   if (IsSecureRequest()) {
     stream_->GetSSLInfo(&response_.ssl_info);
-    if (response_.ssl_info.is_valid() &&
+    // Managed HTTPS still needs TLS metadata for HSTS and other consumers.
+    // Only native responses may update the session's alternative services.
+    if (!access_proxy_route_ && response_.ssl_info.is_valid() &&
         !IsCertStatusError(response_.ssl_info.cert_status)) {
       session_->http_stream_factory()->ProcessAlternativeServices(
           session_, network_anonymization_key_, response_.headers.get(),

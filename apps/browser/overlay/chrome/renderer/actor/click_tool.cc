@@ -235,6 +235,7 @@ void ClickTool::Execute(ToolFinishedCallback callback) {
                             std::move(callback),
                             action_->approved_submission ? std::nullopt
                                                          : action_->window_open_action);
+  click_dispatcher_->Start();
 }
 
 std::string ClickTool::DebugString() const {

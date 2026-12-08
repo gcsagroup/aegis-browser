@@ -620,10 +620,10 @@ content::WebContents* AssistantSidePanelView::OpenURLFromTab(
       contents_->GetLastCommittedURL().GetWithoutRef() != page_url_ ||
       !contents_->GetPrimaryMainFrame()->IsActive()) return nullptr;
   switch (params.disposition) {
-    case WindowOpenDisposition::NEW_FOREGROUND_TAB:
-    case WindowOpenDisposition::NEW_BACKGROUND_TAB:
-    case WindowOpenDisposition::NEW_WINDOW:
-    case WindowOpenDisposition::OFF_THE_RECORD:
+    case WindowOpenDisposition::kNewForegroundTab:
+    case WindowOpenDisposition::kNewBackgroundTab:
+    case WindowOpenDisposition::kNewWindow:
+    case WindowOpenDisposition::kOffTheRecord:
       break;
     default:
       return nullptr;

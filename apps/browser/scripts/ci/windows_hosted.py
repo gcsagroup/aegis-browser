@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """一次性 Windows 托管构建：固定基线、完整编译及原生测试，保留失败证据。"""
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -50,8 +51,23 @@ ROUTING_CASES = {
     'access_network_context_transport_unittests':
         'AccessPrivatePublicationTest.AccountSitesCoexistWithPrivateLocalSelection',
 }
+# These existing Native tests cover the migrated task/renderer boundary without
+# cloud credentials or a model fixture. Missing/skipped cases must fail the gate.
+ASSISTANT_NATIVE_CASES = frozenset([
+    'AssistantWorkspaceUiLifecycleBrowserTest.QueuedStartCannotRestoreEndedControl',
+    'AssistantWorkspaceUiLifecycleBrowserTest.QueuedMoveCannotRestoreEndedControl',
+    'AssistantWorkspaceUiLifecycleBrowserTest.QueuedClickCannotRestoreEndedControl',
+    'AssistantWorkspaceBrowserTest.WorkspaceHoverCannotDispatchAfterHumanTakeoverOrEnd',
+    'AssistantWorkspaceBrowserTest.WorkspaceNoActorTakeoverCanEndWithoutRevivingLateDone',
+    'AssistantWorkspaceBrowserTest.SettledHumanCompletionRetiresWithoutDoneAndRequiresFreshNextRequest',
+    'AssistantDurationBrowserTest.BackgroundSearchUsesExactValueWithoutTakingFocus',
+    'AssistantDurationBrowserTest.BackgroundTextDoesNotReplaceAChangedField',
+    'AssistantAttributedPopupBrowserTest.ActorWindowOpenCreatesExactRendererChildDespiteSameUrlTab',
+    'AssistantAttributedPopupBrowserTest.ActorWindowOpenChildLosesAuthorityOnCancelDuringInsertion',
+])
 TARGETS = ['chrome', 'mini_installer', 'aegis_browser_unittests',
-           ACCESS_CORE_TESTS, *ROUTING_CASES, 'browser_tests']
+           ACCESS_CORE_TESTS, *ROUTING_CASES, 'browser_tests',
+           'assistant_page_text_tests', 'assistant_action_browsertests']
 
 
 class Runner:
@@ -148,6 +164,18 @@ def check_test_summary(path, expected=None):
                for runs in iteration.values()):
             raise ValueError('测试包含失败或跳过项')
     return len(tests[0])
+
+
+def check_plain_gtest_summary(path, expected):
+    """Reuse the repository's strict validator for GoogleTest's native JSON."""
+    if not expected:
+        raise ValueError('测试清单为空，不能标记通过')
+    spec = importlib.util.spec_from_file_location(
+        'windows_installer_fixture', BROWSER / 'scripts/windows-installer-fixture.py')
+    fixture = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(fixture)
+    fixture.validate_results(json.loads(path.read_text(encoding='utf-8')), expected)
+    return len(expected)
 
 
 def prepare_depot(runner, work):
@@ -428,10 +456,25 @@ def build(work, evidence):
             (ACCESS_CORE_TESTS, ACCESS_CORE_CASES, []),
             ('browser_tests', ENHANCEMENT_CASES,
              ['--gtest_filter=EnhancementBrowserTest.*']),
+            ('assistant_page_text_tests', None, []),
+            ('assistant_action_browsertests', ASSISTANT_NATIVE_CASES,
+             ['--gtest_filter=' + ':'.join(sorted(ASSISTANT_NATIVE_CASES))]),
         ]
         for target, case in ROUTING_CASES.items():
             suites.append((target, {case}, ['--gtest_filter=' + case]))
         for target, expected_cases, extra in suites:
+            if target == 'assistant_page_text_tests':
+                # This target has its own InitGoogleTest/RUN_ALL_TESTS main, not
+                # Chromium's multiprocess launcher. Keep its native report ABI.
+                source_text = (BROWSER / 'overlay/chrome/browser/ui/webui/aegis_agent/'
+                               'assistant_page_text_unittest.cc').read_text(encoding='utf-8')
+                declared = {suite + '.' + name for suite, name in re.findall(
+                    r'TEST(?:_F)?\(\s*(\w+)\s*,\s*(\w+)\s*\)', source_text)}
+                summary = evidence / (target + '.gtest.json')
+                runner.run(target, [out / (target + '.exe'),
+                           '--gtest_output=json:' + str(summary)], source, env)
+                result[target] = {'passed': check_plain_gtest_summary(summary, declared)}
+                continue
             summary = evidence / (target + '.json')
             runner.run(target, [out / (target + '.exe'), '--test-launcher-jobs=4',
                        '--test-launcher-retry-limit=0', '--test-launcher-print-test-stdio=always',
