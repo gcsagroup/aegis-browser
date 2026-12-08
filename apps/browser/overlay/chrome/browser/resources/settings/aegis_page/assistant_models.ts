@@ -62,13 +62,14 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     if (old) void request({id: old.id, cancel: true}).catch(() => {});
     controls(); if (message) old?.op === 'discover' ? sayDiscovery(message) : say(message);
   }
-  async function run(op: string, body: object, accept: (value: Response) => void): Promise<number|undefined> {
+  async function run(op: string, body: object, accept: (value: Response) => void, testedModel?: string): Promise<number|undefined> {
     if (disposed || pending) return undefined;
     const value = {op, ...body};
     if (!fitsRequest(value)) {const message = '模型配置过大，请减少模型数量或缩短名称；草稿仍保留。'; if (op === 'discover') sayDiscovery(message); else say(message, true); return undefined;}
     closeChooser();
     const current = ++generation, id = doc.defaultView!.crypto.randomUUID(); pending = {id, op};
-    if (op === 'discover') sayDiscovery(''); else {recovery = undefined; say(op === 'state' ? '正在读取模型设置…' : op === 'test' ? '正在验证连接…' : '正在保存…');}
+    const testPrefix = testedModel ? `验证模型“${testedModel}”：` : '';
+    if (op === 'discover') sayDiscovery(''); else {recovery = undefined; say(op === 'state' ? '正在读取模型设置…' : op === 'test' ? `${testPrefix}正在验证连接…` : '正在保存…');}
     controls();
     let timer: ReturnType<typeof setTimeout>|undefined, timedOut = false;
     try {
@@ -83,7 +84,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
         // transport rejection below is never shown as its raw Error.message.
         if (op === 'discover') sayDiscovery(result.error || '未能获取模型列表，请核对配置后重试。');
         else {
-          say(result.error || '操作未完成，草稿仍保留。', true);
+          say(testPrefix + (result.error || '操作未完成，草稿仍保留。'), true);
         }
         return undefined;
       }
@@ -93,7 +94,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
         closeChooser();
         void request({id, cancel: true}).catch(() => {});
         if (op === 'discover') sayDiscovery(timedOut ? '获取模型列表超时，请重试；已有目录未改变。' : '获取模型列表时连接中断，请重试；已有目录未改变。');
-        else if (op === 'test') say(timedOut ? '验证连接超时，请重试。' : '验证连接时连接中断，请重试。', true);
+        else if (op === 'test') say(testPrefix + (timedOut ? '验证连接超时，请重试。' : '验证连接时连接中断，请重试。'), true);
         else {say(timedOut ? '操作超时，请重新载入设置核对；草稿仍保留。' : '连接已中断，请重试或重新载入设置核对；草稿仍保留。', true); recovery = op === 'state' ? 'retry' : 'reload';}
       }
     } finally {
@@ -259,7 +260,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     }
     if (!source || value.apiKey || source.baseURL !== value.baseURL || source.api !== value.api) {
       const model = value.models.find(model => sourceId === before?.default.provider && model.id === before?.default.model) ?? value.models[0];
-      const checked = await run('test', {draft: {...value, models: [model]}, model: model.id}, () => {});
+      const checked = await run('test', {draft: {...value, models: [model]}, model: model.id}, () => {}, model.id);
       if (checked === undefined || generation !== checked || disposed || form.hidden) return;
     }
     void run('save', {draft: value, revision: savedRevision}, result => {

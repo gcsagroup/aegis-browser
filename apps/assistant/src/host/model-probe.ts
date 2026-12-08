@@ -8,13 +8,14 @@ export interface ModelProbeDraft {
   readonly api: string; readonly baseURL: string; readonly model: string; readonly apiKey: string;
   readonly contextWindow: number;
 }
-export type ModelProbeCode = 'INVALID_CONFIG' | 'INVALID_CREDENTIAL' | 'MISSING_CREDENTIAL' | 'AUTH' | 'RATE_LIMIT' | 'TIMEOUT' | 'CANCELLED' | 'SERVER' | 'TRANSPORT' | 'EMPTY_RESPONSE';
+export type ModelProbeCode = 'INVALID_CONFIG' | 'REQUEST_REJECTED' | 'INVALID_CREDENTIAL' | 'MISSING_CREDENTIAL' | 'AUTH' | 'RATE_LIMIT' | 'TIMEOUT' | 'CANCELLED' | 'SERVER' | 'TRANSPORT' | 'EMPTY_RESPONSE';
 const messages: Record<ModelProbeCode, string> = {
   INVALID_CONFIG: '模型配置无效，请核对协议、地址和模型。',
+  REQUEST_REJECTED: '服务未接受本次验证请求，请核对协议、模型及请求选项。',
   INVALID_CREDENTIAL: 'API Key 格式无效，请检查连接配置并重新填写。', MISSING_CREDENTIAL: '未找到模型 API Key，请在连接设置中填写。', AUTH: '服务拒绝了访问，请核对 API Key 和模型权限。',
   RATE_LIMIT: '服务请求过于频繁，请稍后测试。', TIMEOUT: '连接测试超时，尚未确认模型可用。',
   CANCELLED: '连接测试已取消。', SERVER: '模型服务暂时不可用，请稍后测试。',
-  TRANSPORT: '未能取得模型回复，请检查服务地址或网络。', EMPTY_RESPONSE: '服务未返回回答正文，尚未确认模型可用。',
+  TRANSPORT: '未能取得模型回复，请检查服务地址或网络。', EMPTY_RESPONSE: '服务未返回有效内容，尚未确认连接可用。',
 };
 export class ModelProbeError extends Error {
   constructor(readonly code: ModelProbeCode) { super(messages[code]); }
@@ -22,7 +23,8 @@ export class ModelProbeError extends Error {
 const probeFailure = (code: unknown) => new ModelProbeError(code === 'INVALID_CREDENTIAL' || code === 'MISSING_CREDENTIAL' ? code : code === 'AUTH' ? 'AUTH'
   : code === 'RATE_LIMIT' ? 'RATE_LIMIT' : code === 'TIMEOUT' ? 'TIMEOUT'
     : code === 'SERVER' ? 'SERVER' : code === 'EMPTY_RESPONSE' ? 'EMPTY_RESPONSE'
-      : ['INVALID_CONFIG', 'UNKNOWN_MODEL', 'INVALID_REQUEST', 'CONTEXT_WINDOW_EXCEEDED'].includes(String(code)) ? 'INVALID_CONFIG' : 'TRANSPORT');
+      : ['UNKNOWN_MODEL', 'INVALID_REQUEST', 'UNSUPPORTED_OPTION', 'UNSUPPORTED_REASONING_EFFORT', 'CONTEXT_WINDOW_EXCEEDED'].includes(String(code)) ? 'REQUEST_REJECTED'
+          : code === 'INVALID_CONFIG' ? 'INVALID_CONFIG' : 'TRANSPORT');
 
 /** One official LLM call with a draft-only credential. No Session, saved route,
  * ambient auth, files or user history are mounted in this isolated context. */
@@ -71,14 +73,17 @@ export async function probeModel(draft: ModelProbeDraft, signal?: AbortSignal): 
     active.throwIfAborted();
     const call = await ctx.llm.prepareCall({ provider, model: draft.model, maxTokens: 64,
       ...effort ? { reasoningEffort: effort.id } : {} }, active);
-    let text = '', finished = false;
+    // This bounded request confirms a connection response, not full answer,
+    // tool or image support. A model may spend the probe budget on reasoning.
+    let responded = false, finished = false;
     for await (const chunk of call.stream({ ...call.config, signal: active,
       messages: [createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Reply with OK.' }] })] })) {
-      if (chunk.type === 'block-end' && chunk.block.type === 'text') text += chunk.block.text;
+      if (chunk.type === 'block-end' && (chunk.block.type === 'text' || chunk.block.type === 'reasoning') && chunk.block.text.trim()) responded = true;
       if (chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')) throw probeFailure(chunk.reason.failure.code);
       if (chunk.type === 'finish' && (chunk.reason.kind === 'stop' || chunk.reason.kind === 'max-tokens')) finished = true;
     }
-    if (!finished || !text.trim()) throw new ModelProbeError('EMPTY_RESPONSE');
+    active.throwIfAborted();
+    if (!finished || !responded) throw new ModelProbeError('EMPTY_RESPONSE');
     return { elapsedMs: Math.round(performance.now() - started) };
   } catch (error) {
     if (signal?.aborted) throw new ModelProbeError('CANCELLED');

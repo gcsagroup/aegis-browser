@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import {test, type TestContext} from 'node:test';
-import {readFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {join, resolve, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {setImmediate as tick, setTimeout as delay} from 'node:timers/promises';
 import {build} from 'esbuild';
 import {JSDOM} from 'jsdom';
 import {installDialogSupport} from './support/dialog.ts';
+import {startAssistantHost} from '../src/host/host.ts';
+import {createModelSettings} from '../src/host/model-settings.ts';
 import type {AssistantDiscoveredModel, AssistantModelSettings, AssistantProviderDraft, ModelSettingsRequest, ModelSettingsResponse} from '../src/model-settings.ts';
 
 type Envelope = {id: string; request: ModelSettingsRequest}|{id: string; cancel: true};
@@ -46,6 +50,55 @@ async function mount(t: TestContext, state: AssistantModelSettings, respond: (va
     applyDiscovery() {const dialog = element<HTMLDialogElement>('discovery-dialog'); assert.ok(dialog?.open, 'successful discovery must present a candidate dialog before adoption'); button('discovery-apply').click();},
     async submit() {element<HTMLFormElement>('editor').dispatchEvent(new dom.window.Event('submit', {bubbles: true, cancelable: true})); await idle();}};
 }
+
+test('the real settings form and Host save a reasoning-first catalog, while discover success never bypasses a rejected probe', {timeout: 30000}, async t => {
+  const base = fileURLToPath(new URL('../.artifacts/model-management/', import.meta.url)); await mkdir(base, {recursive: true});
+  let failure = 0;
+  const calls: {method: string|undefined; model?: string; maxTokens?: number}[] = [];
+  const server = createServer(async (request, response) => {
+    let raw = ''; for await (const chunk of request) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    calls.push({method: request.method, model: body.model, maxTokens: body.max_tokens ?? body.max_completion_tokens});
+    if (request.method === 'GET') {
+      response.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify({data: [{id: 'fixture-reason'}, {id: 'fixture-text'}]})); return;
+    }
+    if (failure) {response.writeHead(failure, {'content-type': 'application/json'}).end(JSON.stringify({error: {message: 'TEST_ONLY_PRIVATE_BODY'}})); return;}
+    response.writeHead(200, {'content-type': 'text/event-stream'}).end('data: ' + JSON.stringify({
+      id: 'probe', object: 'chat.completion.chunk', model: body.model,
+      choices: [{index: 0, delta: {role: 'assistant', reasoning_content: 'TEST_ONLY_PRIVATE_REASONING'}, finish_reason: 'length'}],
+    }) + '\n\ndata: [DONE]\n\n');
+  });
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done));
+  t.after(() => {server.closeAllConnections(); server.close();});
+  for (const status of [0, 401, 403, 400]) await t.test(status ? `HTTP ${status}` : 'reasoning-only normal completion', async t => {
+    failure = status; calls.length = 0;
+    const root = await mkdtemp(join(base, 'form-probe-'));
+    const host = await startAssistantHost({dataRoot: root, skills: false, contextualTitles: false}), settings = createModelSettings(host);
+    t.after(async () => {await host.fiber.dispose(); assert.equal(dirname(resolve(root)), resolve(base)); await rm(root, {recursive: true, force: true});});
+    const initial = await settings.handle({op: 'state'}); assert.ok(initial.ok && initial.state);
+    const h = await mount(t, initial.state, request => settings.handle(request), request => settings.handle(request));
+    h.open(); h.edit(h.input('name'), 'All selected');
+    h.edit(h.input('url'), `http://127.0.0.1:${(server.address() as {port: number}).port}/v1`);
+    h.edit(h.input('key'), 'TEST_ONLY_FORM_KEY');
+    await h.discover(); h.applyDiscovery(); assert.deepEqual(h.ids(), ['fixture-reason', 'fixture-text']);
+    await h.submit();
+    const saved = await settings.handle({op: 'state'}); assert.ok(saved.ok && saved.state);
+    assert.deepEqual(calls, [{method: 'GET', model: undefined, maxTokens: undefined}, {method: 'POST', model: 'fixture-reason', maxTokens: 64}], 'only the chosen probe model is called; no retry or automatic catalog walk');
+    if (!status) {
+      assert.equal(h.element<HTMLFormElement>('editor').hidden, true);
+      assert.deepEqual(saved.state.providers[0]!.models.map(model => model.id), ['fixture-reason', 'fixture-text']);
+      assert.equal(h.saves().length, 1); assert.equal(h.input('key').value, '');
+    } else {
+      assert.equal(saved.state.providers.length, 0); assert.equal(h.saves().length, 0);
+      assert.equal(h.element<HTMLFormElement>('editor').hidden, false);
+      assert.deepEqual(h.ids(), ['fixture-reason', 'fixture-text']); assert.equal(h.dirty, true);
+      assert.equal(h.input('key').value, 'TEST_ONLY_FORM_KEY');
+      assert.match(h.status(), /验证模型“fixture-reason”/);
+      assert.match(h.status(), status === 400 ? /本次验证请求/ : /拒绝了访问/);
+      assert.doesNotMatch(h.status(), /TEST_ONLY_PRIVATE|TEST_ONLY_FORM_KEY/);
+    }
+  });
+});
 
 test('a blank connection name permits repeated discovery and blocks saving through field validation, without fabricating a timeout',async t=>{
   const models:AssistantDiscoveredModel[]=Array.from({length:26},(_,i)=>({id:'model-'+i,contextWindow:8192}));
