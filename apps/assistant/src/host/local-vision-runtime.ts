@@ -140,7 +140,10 @@ export class LocalVisionRuntime implements VisionRuntime{
       await ctx.plugin(LocalCredentials);await ctx.plugin(LlmRuntime);signal.throwIfAborted();
       installModelRequestDiagnostics(ctx,this.observer);
       await ctx.plugin(PiAi,{providers:{[provider]:{api:'openai-completions',baseURL:endpoint.origin+'/v1',apiKeyEnv:ref,
-        timeoutMs:90000,streamIdleTimeoutMs:60000,retryPolicy:{mode:'normal',maxRetries:0},
+        // CPU image prefill can be silent beyond 60s. The Service/capture
+        // signal already bounds the entire operation to 90s; an earlier SDK
+        // semantic-idle timer must not discard that remaining budget.
+        timeoutMs:90000,streamIdleTimeoutMs:90000,retryPolicy:{mode:'normal',maxRetries:0},
         models:[{id:model,input:['text','image'],contextWindow,maxTokens:256,compat:{maxTokensField:'max_tokens'}}]}}});
       signal.throwIfAborted();return ctx;
     }catch(error){await ctx.fiber.dispose();throw error;}
