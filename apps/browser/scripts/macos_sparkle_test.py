@@ -20,7 +20,8 @@ class MacUpdatesTest(unittest.TestCase):
     test_url = 'http://127.0.0.1:18342/appcast.xml'
 
     def test_product_short_version_keeps_chromium_build(self):
-        self.assertEqual(client.short_version('8.0.0.362'), '8.0.0')
+        self.assertEqual(client.short_version('8.0.0.362'), '0.8.0')
+        self.assertEqual(client.short_version('7.6.0.349'), client.MARKETING_VERSION)
         self.assertEqual(client.bundle_version('8.0.0.362'), '9000.3.62')
         self.assertFalse(client.is_chromium_version('8.0.0.362'))
         self.assertFalse(client.is_chromium_version('8.0.0'))
@@ -29,7 +30,7 @@ class MacUpdatesTest(unittest.TestCase):
                 'CFBundleVersion': '8127.89'}
         client.apply_product_versions(info)
         self.assertEqual((info['CFBundleShortVersionString'], info['CFBundleVersion'], info[client.CHROMIUM_KEY]),
-                         ('8.0.0', '9000.3.62', '158.0.8127.89'))
+                         ('0.8.0', '9000.3.62', '158.0.8127.89'))
         client.apply_product_versions(info)
         self.assertEqual(info[client.CHROMIUM_KEY], '158.0.8127.89')
         with self.assertRaisesRegex(ValueError, 'Chromium'):
@@ -41,7 +42,7 @@ class MacUpdatesTest(unittest.TestCase):
                 'AegisProductVersion': '7.6.0.349', 'CFBundleShortVersionString': '158.0.8127.89'}))
             client.stamp_app(app)
             stamped = client.read_app(app)
-            self.assertEqual(stamped['CFBundleShortVersionString'], '7.6.0')
+            self.assertEqual(stamped['CFBundleShortVersionString'], '0.8.0')
             self.assertEqual(stamped['CFBundleVersion'], '9000.3.49')
             self.assertEqual(stamped[client.CHROMIUM_KEY], '158.0.8127.89')
             self.assertFalse((app / 'Contents/Info.plist.stamp').exists())
@@ -106,7 +107,7 @@ class MacUpdatesTest(unittest.TestCase):
                 client.embed(app, distribution, self.key, feed)
                 client.validate(app, self.key, feed)
                 staged = client.read_app(app)
-                self.assertEqual(staged['CFBundleShortVersionString'], '7.6.0')
+                self.assertEqual(staged['CFBundleShortVersionString'], '0.8.0')
                 self.assertEqual(staged[client.CHROMIUM_KEY], '158.0.8127.89')
                 self.assertEqual(staged['CFBundleVersion'], '9000.3.49')
                 with self.assertRaises(ValueError):

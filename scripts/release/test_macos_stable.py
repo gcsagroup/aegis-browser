@@ -178,7 +178,7 @@ class StableChannelTests(unittest.TestCase):
         def sign_plan(app, identity, *_):
             self.assertEqual(identity, '-')
             stamped = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
-            self.assertEqual(stamped['CFBundleShortVersionString'], '7.6.0')
+            self.assertEqual(stamped['CFBundleShortVersionString'], '0.8.0')
             self.assertEqual(stamped['CFBundleVersion'], pkg.sparkle.bundle_version(VERSION))
             self.assertEqual(stamped['AegisChromiumVersion'], '158.0.8127.89')
             self.assertNotIn('SUPublicEDKey', stamped)

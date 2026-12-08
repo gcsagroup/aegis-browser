@@ -44,10 +44,14 @@ def bundle_version(product):
     return f'{9000 + build // 10000}.{build // 100 % 100}.{build % 100}'
 
 
+# macOS 还没有 1.0.0。已发布的预览是 0.8.0，不能把内部 8.0.0.362 的前三段拿去当 Finder 版本。
+# 发 1.0.0 时再改这个常量。
+MARKETING_VERSION = '0.8.0'
+
+
 def short_version(product):
     bundle_version(product)
-    # Apple 要求短版本正好三段；第四段已由 CFBundleVersion 表达。
-    return '.'.join(product.split('.')[:3])
+    return MARKETING_VERSION
 
 
 def is_chromium_version(value):
@@ -59,7 +63,7 @@ def is_chromium_version(value):
 
 
 def apply_product_versions(info):
-    """把外层短版本改成产品前三段，并把原来的内核版本留在独立键。"""
+    """把外层短版本改成预览版 0.8.0，并把原来的内核版本留在独立键。"""
     product = info.get('AegisProductVersion')
     chromium = info.get(CHROMIUM_KEY)
     if not is_chromium_version(chromium):
@@ -170,7 +174,7 @@ def validate(app, public_key, test_feed):
         require(info.get('CrProductDirName') != TEST_PROFILE, '正式渠道混入测试用户目录')
     require(info['CFBundleVersion'] == bundle_version(info['AegisProductVersion']), 'App 构建序号不符')
     require(info.get('CFBundleShortVersionString') == short_version(info['AegisProductVersion']),
-            'App 短版本必须是产品版本前三段')
+            'App 短版本必须是预览版 0.8.0')
     require(is_chromium_version(info.get(CHROMIUM_KEY)), 'App 缺少 Chromium 版本')
     framework = app / FRAMEWORK
     with (framework / 'Resources/Info.plist').open('rb') as file:
