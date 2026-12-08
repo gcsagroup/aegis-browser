@@ -1,6 +1,6 @@
 # iOS Delivery Bot Implementation Plan
 
-> **For agentic workers:** Use superpowers:executing-plans inline with one owner and the repository's built-in independent review.
+> **For agentic workers:** Implement this plan inline with one owner and the repository's built-in independent review.
 
 **Goal:** Add a dedicated App operator to existing iOS delivery and upload 1.1.0 Beta to TestFlight.
 
@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node 22.23.1, Python 3.11.9, GitHub Actions and existing Fastlane delivery.
 
-**Spec:** `docs/superpowers/specs/2026-11-17-ios-delivery-bot-design.md`
+**Spec:** [Design specification](../specs/2026-11-17-ios-delivery-bot-design.md)
 
 ## Global Constraints
 

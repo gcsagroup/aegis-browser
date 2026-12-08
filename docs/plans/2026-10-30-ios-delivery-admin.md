@@ -1,6 +1,6 @@
 # iOS Delivery and Administrator Gate Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan inline. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Implement this plan inline. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace three iOS delivery workflows with one Admin-only entrypoint, retain distinct quality workflows, and persist/verify the approved OS-only export declaration.
 
@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node22.23.1, Python3.11+, Ruby3.3.6/Fastlane2.241.0, pinned Actions, existing installed Apple signing material and protected ASC credentials.
 
-**Spec:** docs/superpowers/specs/2026-10-30-ios-delivery-admin-design.md
+**Spec:** [Design specification](../specs/2026-10-30-ios-delivery-admin-design.md)
 
 ## Global Constraints
 

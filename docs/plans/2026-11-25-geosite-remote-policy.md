@@ -1,6 +1,6 @@
 # 网站加速与签名配置 TDD 计划
 
-执行顺序采用 Superpowers TDD。各项先补可重现的测试，再实现并重跑同一用例。
+执行顺序采用 TDD。各项先补可重现的测试，再实现并重跑同一用例。
 
 1. 在 `AccessGeoSiteCacheTests` 复现旧版海外批准和撤回账本升级后离线恢复失败。修订 `AccessGeoSiteCache` 与 `AccessOverseasCacheSnapshot` 对历史凭证的恢复，保持实际下载水位和同版本摘要校验。
 2. 用 XTLS 最新发布资产和两个 SHA-256 来源校验内置 DAT。用 `AccessGeoSiteAdmissionTests` 验证国内及海外投影、排除组、显式审批及离线恢复。同一文件版号用于国内和海外。用 `AccessGeoSiteCacheTests` 验证国内单域和海外排除项在过期、重启及更换内置版本后不会恢复。

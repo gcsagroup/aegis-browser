@@ -1,6 +1,6 @@
 # iOS Independent Release and Upstream Migration Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** Implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Ship an iOS-only release framework from the fork through a passed upstream PR, merge it, migrate iOS delivery upstream, and retest every delivery method/profile after merge.
 
@@ -8,7 +8,7 @@
 
 **Tech Stack:** Ruby 3.3.6, Bundler 2.5.22, Fastlane 2.241.0 (existing lock), Node 22.23.1, Python 3.11+, GitHub Actions, Xcode, existing installed Apple Distribution material and ASC API credentials.
 
-**Spec:** docs/superpowers/specs/2026-10-30-ios-release-upstream-design.md
+**Spec:** [Design specification](../specs/2026-10-30-ios-release-upstream-design.md)
 
 ## Global Constraints
 
