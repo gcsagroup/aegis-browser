@@ -298,6 +298,42 @@ views::Label* Heading(views::View* row, std::u16string text,
   return label;
 }
 
+// 访客只看到当前连接及一个登录操作。说明列可随窗口宽度换行，按钮保留自然宽度。
+void AppendSignedOutProxyRow(views::View* panel,
+                             CopyText copy,
+                             base::RepeatingClosure sign_in) {
+  auto* row = Row(panel);
+  auto* layout = static_cast<views::BoxLayout*>(row->GetLayoutManager());
+  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
+  layout->set_between_child_spacing(12);
+  layout->set_inside_border_insets(gfx::Insets::VH(4, 0));
+
+  auto* globe = row->AddChildView(std::make_unique<views::ImageView>(
+      ui::ImageModel::FromVectorIcon(vector_icons::kGlobeIcon,
+                                     ui::kColorIconSecondary, 20)));
+  globe->SetPreferredSize(gfx::Size(36, 36));
+  globe->SetBackground(views::CreateRoundedRectBackground(ui::kColorSysSurface2, 18));
+  globe->GetViewAccessibility().SetIsIgnored(true);
+
+  auto* details = row->AddChildView(std::make_unique<views::View>());
+  details->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
+  Flex(row, details);
+  auto* status = Caption(details, copy(u"当前直连", u"Direct connection", u"目前直連"));
+  status->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+  status->SetEnabledColor(ui::kColorLabelForeground);
+  auto* hint = Caption(details, copy(u"登录后可选择订阅节点", u"Sign in to choose proxy nodes",
+                                    u"登入後可選擇訂閱節點"));
+  hint->SetTextStyle(views::style::STYLE_BODY_4);
+  hint->SetMultiLine(true);
+
+  auto* login = Action(row, copy(u"登录 Aegis Link", u"Sign in to Aegis Link",
+                                u"登入 Aegis Link"), std::move(sign_in));
+  login->SetStyle(ui::ButtonStyle::kProminent);
+  login->SetCornerRadius(16);
+  login->SetCustomPadding(gfx::Insets::VH(7, 12));
+}
+
 }  // namespace
 
 bool UpdateLatencyOnly(views::View* panel,
@@ -342,8 +378,13 @@ void AppendProxyMenu(
     base::RepeatingCallback<void(std::string)> measure,
     CopyText copy,
     base::RepeatingCallback<void(std::string, std::string)> select,
-    base::RepeatingClosure settings) {
+    base::RepeatingClosure settings,
+    base::RepeatingClosure sign_in) {
   const auto owner = Read(state, "account");
+  if (owner.empty()) {
+    AppendSignedOutProxyRow(panel, copy, std::move(sign_in));
+    return;
+  }
   const auto mode = Read(state, "mode");
   const auto node = Read(state, "node");
   const auto status = Read(state, "status");
@@ -392,9 +433,7 @@ void AppendProxyMenu(
       option(copy(u"全局", u"Global", u"全域"), "global");
   } else {
     auto hint =
-        owner.empty()
-            ? copy(u"登录后可用代理", u"Sign in for proxy", u"登入後可用代理")
-        : state.FindBool("loading").value_or(false)
+        state.FindBool("loading").value_or(false)
             ? copy(u"正在读取订阅…", u"Loading nodes…", u"正在讀取訂閱…")
         : state.FindBool("failed").value_or(false)
             ? copy(u"订阅核验失败", u"Subscription check failed",

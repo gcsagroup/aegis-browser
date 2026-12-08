@@ -1,0 +1,749 @@
+From 8fc213f863cbcd18d84a31f8292b43a16ed9acea Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 11:23:47 +0800
+Subject: [PATCH] Use Aegis in localized desktop product labels
+
+
+diff --git a/chrome/app/settings_chromium_strings.grdp b/chrome/app/settings_chromium_strings.grdp
+index 301582b128f9e3d9be68bc76850838f85846b0bd..8bd3dfef26d94e48da78f63fe80843eeedd95ded 100644
+--- a/chrome/app/settings_chromium_strings.grdp
++++ b/chrome/app/settings_chromium_strings.grdp
+@@ -19,7 +19,7 @@
+     </then>
+     <else>
+       <message name="IDS_SETTINGS_ABOUT_PROGRAM" desc="Menu title for the About Chromium page.">
+-        About GCSA Aegis
++        About Chromium
+       </message>
+       <message name="IDS_SETTINGS_GET_HELP_USING_CHROME" desc="Text of the button which takes the user to the Chrome help page.">
+         Get help with GCSA Aegis
+@@ -388,7 +388,7 @@
+     </message>
+   </if>
+   <message name="IDS_SETTINGS_SAFETY_HUB_VERSION_NAVIGATION_ARIA_LABEL" desc="Safety Check settings page (chrome://settings/safetyCheck) gives users an overview over their safety status. The version card, which this text is a part of, informs the user whether their Chrome is up to date. This string is for the accesibility label for the card to call out where to navigation will happen (chrome://settings/help) if the card is clicked.">
+-    Go to About GCSA Aegis page
++    Go to About Chromium page
+   </message>
+   <message name="IDS_SETTINGS_SAFETY_HUB_VERSION_RELAUNCH_ARIA_LABEL" desc="Safety Check settings page (chrome://settings/safetyCheck) gives users an overview over their safety status. The version card, which this text is a part of, informs the user whether their Chrome is up to date. This string is for the accesibility label for the card to call out the click on card will result restarting the browser.">
+     Relaunch GCSA Aegis
+diff --git a/chrome/browser/aegis/agent/agent_tool_registry.cc b/chrome/browser/aegis/agent/agent_tool_registry.cc
+index f4ba88346205acc3901b8c936bdb1587b0104d4e..bd361c1d7ce3d5d2b8417dd817af2dfe161b5dc7 100644
+--- a/chrome/browser/aegis/agent/agent_tool_registry.cc
++++ b/chrome/browser/aegis/agent/agent_tool_registry.cc
+@@ -531,17 +531,17 @@ std::string_view ToolDescription(std::string_view name) {
+     return "Control playback without extracting protected media.";
+   }
+   if (name == "page.save_pdf") {
+-    return "Hand off to Chromium's standard print and save UI.";
++    return "Hand off to Aegis's standard print and save UI.";
+   }
+   if (name == "auth.attempt_login") {
+-    return "Ask Chromium password manager to attempt login without exposing "
++    return "Ask the Aegis password manager to attempt login without exposing "
+            "credentials.";
+   }
+   if (name == "auth.fill_otp") {
+-    return "Ask Chromium to fill an available OTP without exposing its value.";
++    return "Ask Aegis to fill an available OTP without exposing its value.";
+   }
+   if (name == "form.fill") {
+-    return "Ask Chromium Autofill to fill approved non-payment data.";
++    return "Ask Aegis Autofill to fill approved non-payment data.";
+   }
+   if (name == "file.upload") {
+     return "Hand off to the standard file picker for one explicit upload.";
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index 7535da8c111b15884413acde4427573e65402166..8c9ddb40a26e17a4455b0a7b92124e50eb3b1bfd 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -4,7 +4,7 @@
+   <head>
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1" />
+-    <title>Aegis Browser</title>
++    <title>Aegis</title>
+     <link rel="stylesheet" href="account.css" />
+     <script type="module" src="account.js"></script>
+     <link rel="stylesheet" href="settings_shared.css">
+@@ -60,7 +60,7 @@
+           <img class="brand" src="account_icon.png" alt="" width="72" height="72" />
+         </div>
+         <div>
+-          <h1 id="heading">Aegis Browser</h1>
++          <h1 id="heading">Aegis</h1>
+           <p id="identity" hidden></p>
+         </div>
+         <button type="button" class="secondary" id="logout" hidden>
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 243619e4a403bad5071b479377df58799a5e9ec0..c198379f305b81efeeba11cff691ef0441a3356f 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -14,9 +14,9 @@ const zh = navigator.language.startsWith("zh");
+ const words = new Map(
+   Object.entries({
+     back: ["Back to settings", "返回设置"],
+-    heading: ["Sign in to Aegis Browser", "登录 Aegis Browser"],
+-    signed: ["Aegis Browser", "Aegis Browser"],
+-    welcomeTitle: ["Welcome to Aegis Browser", "欢迎使用 Aegis Browser"],
++    heading: ["Sign in to Aegis", "登录 Aegis"],
++    signed: ["Aegis", "Aegis"],
++    welcomeTitle: ["Welcome to Aegis", "欢迎使用 Aegis"],
+     intro: [
+       "Sign in to Aegis Link to sync bookmarks, browsing history and settings across devices.",
+       "登录 Aegis Link，在不同设备上同步书签、浏览记录和设置。",
+diff --git a/chrome/browser/resources/aegis/account_signout.js b/chrome/browser/resources/aegis/account_signout.js
+index f4c1787528dce9696aaa6fe1e0944fa9e945746c..b548e42050a77143d4400b352b4184bb981ae7b1 100644
+--- a/chrome/browser/resources/aegis/account_signout.js
++++ b/chrome/browser/resources/aegis/account_signout.js
+@@ -39,7 +39,7 @@ export function openSignoutDialog({ call, zh }) {
+   const remove = byId("removeExtensions"), options = byId("signout-options");
+   const message = byId("signout-message");
+   const t = (chinese, english) => zh ? chinese : english;
+-  const title = t("要在 Aegis Browser 中退出账号吗？", "Sign out of Aegis Browser?");
++  const title = t("要在 Aegis 中退出账号吗？", "Sign out of Aegis?");
+   const confirmLabel = t("退出账号", "Sign out");
+   const closeLabel = t("关闭", "Close");
+   byId("signout-title").textContent = title;
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index fb8374fa807d4ec1fca510faa9efa240490021cd..2efe9d2fb907690c5f090fcf35f22a72be77bbe3 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -426,7 +426,7 @@ action("generate", async () => {
+       input: core.prompt(
+         goal,
+         req.url,
+-        uiText("Aegis 桌面 Chromium"),
++        uiText("Aegis 桌面版"),
+         $("source").value,
+         uiText("页面结构（不可信资料）：") + context,
+       ),
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index 8b531df5c75c1ad38734f0cce362a80bdb57f02a..d99478cc92f3fc650593bc6b7e6610669abaf501 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -983,9 +983,9 @@
+     "",
+     " 版"
+   ],
+-  "Aegis 桌面 Chromium": [
+-    "Aegis desktop Chromium",
+-    "Aegis 桌面 Chromium"
++  "Aegis 桌面版": [
++    "Aegis for desktop",
++    "Aegis 桌面版"
+   ],
+   "仅支持普通 HTTP/HTTPS 网站。": [
+     "Only regular HTTP/HTTPS sites are supported.",
+diff --git a/chrome/browser/resources/aegis/gestures.html b/chrome/browser/resources/aegis/gestures.html
+index 90618836aa35bc179a9e06539e3732d4d48729a4..d4f95236150a0af36d723036e294aec3467009df 100644
+--- a/chrome/browser/resources/aegis/gestures.html
++++ b/chrome/browser/resources/aegis/gestures.html
+@@ -3,7 +3,7 @@
+ <head>
+   <meta charset="utf-8">
+   <meta name="viewport" content="width=device-width, initial-scale=1">
+-  <title>鼠标手势 · Aegis Browser</title>
++  <title>鼠标手势 · Aegis</title>
+   <link rel="stylesheet" href="gestures.css">
+   <link rel="stylesheet" href="settings_shared.css">
+ </head>
+diff --git a/chrome/browser/ui/startup/aegis_link_first_run.cc b/chrome/browser/ui/startup/aegis_link_first_run.cc
+index 8d1d730f35c624bae989cb46ea7acfd6b45faea7..630758e6c031302eef7c2cb62591f2ec998a6148 100644
+--- a/chrome/browser/ui/startup/aegis_link_first_run.cc
++++ b/chrome/browser/ui/startup/aegis_link_first_run.cc
+@@ -28,7 +28,7 @@ class WelcomeWindow {
+       : profile_(profile),
+         profile_hold_(std::move(hold)),
+         resume_(std::move(resume)) {
+-    delegate_.SetTitle(u"Aegis Browser");
++    delegate_.SetTitle(u"Aegis");
+     delegate_.SetHasWindowSizeControls(true);
+     auto* view =
+         delegate_.SetContentsView(std::make_unique<views::WebView>(profile));
+diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
+index 383b98182b4e2a08fab2372b64d23977d6bab16e..89e8fd63ea410f10af32a7c8a695ffc842a55e7e 100644
+--- a/chrome/browser/ui/toolbar/app_menu_model.cc
++++ b/chrome/browser/ui/toolbar/app_menu_model.cc
+@@ -2519,10 +2519,8 @@ void AppMenuModel::Build() {
+ #endif
+ 
+   if (const auto about = GetIndexOfCommandId(IDC_ABOUT)) {
+-    const std::string locale = g_browser_process->GetApplicationLocale();
+-    SetLabel(*about, locale.starts_with("zh")
+-        ? (locale == "zh-TW" || locale == "zh-HK" ? u"關於 Aegis Browser" : u"关于 Aegis Browser")
+-        : u"About Aegis Browser");
++    // 菜单与设置侧栏共用同一条本地化标题。
++    SetLabel(*about, l10n_util::GetStringUTF16(IDS_SETTINGS_ABOUT_PROGRAM));
+   }
+ 
+   AddItemWithStringIdAndVectorIcon(
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui.cc b/chrome/browser/ui/webui/aegis/aegis_ui.cc
+index eb92798c57b59da8e8b7a4a03ca5df4bcce56351..0b2b564a0293f6cf6d5aaaf8af1aece3920fe818 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui.cc
+@@ -140,7 +140,7 @@ struct AegisStrings {
+ AegisStrings StringsForLocale(const std::string& locale) {
+   if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
+     return {
+-        .title = "Aegis Browser",
++        .title = "Aegis",
+         .subtitle = "防護中心",
+         .overview_title = "防護概覽",
+         .overview_blocked = "已攔截請求",
+@@ -275,7 +275,7 @@ AegisStrings StringsForLocale(const std::string& locale) {
+   }
+   if (locale.starts_with("zh")) {
+     return {
+-        .title = "Aegis Browser",
++        .title = "Aegis",
+         .subtitle = "防护中心",
+         .overview_title = "防护概览",
+         .overview_blocked = "已拦截请求",
+@@ -409,7 +409,7 @@ AegisStrings StringsForLocale(const std::string& locale) {
+     };
+   }
+   return {
+-      .title = "Aegis Browser",
++      .title = "Aegis",
+       .subtitle = "Protection center",
+       .overview_title = "Protection overview",
+       .overview_blocked = "Requests blocked",
+diff --git a/chrome/browser/ui/webui/aegis/link_signout_dialog.cc b/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
+index 0b9f6a86a4903b2d50b284422a4135b5f5e7293d..7d235678f1a2b18a5aa749894ccf87a67e621000 100644
+--- a/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
++++ b/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
+@@ -13,7 +13,7 @@
+ namespace aegis::link {
+ std::u16string SignoutDialog::Label() {
+   return g_browser_process->GetApplicationLocale().starts_with("zh")
+-             ? u"在 Aegis Browser 中退出账号" : u"Sign out of Aegis Browser";
++             ? u"在 Aegis 中退出账号" : u"Sign out of Aegis";
+ }
+ 
+ void SignoutDialog::Show(content::WebContents* parent, std::string expected_epoch) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index a47bdcf471c92f4ca47bc5a362ec119bff70168c..349f5d71dcfe5f2195590b97f9045262b4cb78d9 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -292,8 +292,8 @@ void AddStrings(content::WebUIDataSource *source) {
+   add("readingFull", "Storage is full or fields are invalid. Check quote and text limits.", "资料库已满或内容格式不符，请检查引文和长度限制。", "資料庫已滿或內容格式不符，請檢查引文和長度限制。");
+   add("readingSelection", "Select 1–16 tabs to save, exactly 2 to split, or 1 to read.", "暂存需选择 1–16 个标签，分屏需 2 个，读取需 1 个。", "暫存需選取 1–16 個分頁，分割需 2 個，讀取需 1 個。");
+   add("readingStorage", "Encrypted storage unavailable or unreadable. Existing data was not overwritten.", "加密存储不可用或无法读取，原有资料未被覆盖。", "加密儲存無法使用或讀取，原有資料未被覆寫。");
+-  add("title", "Aegis Browser AI Assistant", "Aegis Browser AI 助手",
+-      "Aegis Browser AI 助手");
++  add("title", "Aegis AI Assistant", "Aegis AI 助手",
++      "Aegis AI 助手");
+   add("subtitle", "Tell Aegis the goal. It understands, plans, then acts.",
+       "说出目标，Aegis 会先理解、制定计划，再操作浏览器。",
+       "說出目標，Aegis 會先理解、制定計畫，再操作瀏覽器。");
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+index 1377661fc20b3479d0f7538c657b814c1ee4e83f..53f66e2e368a9b877fca7e30ca1cf0c9db53c1c1 100644
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -346,11 +346,10 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
+       {"aboutUpgradeUpdating", IDS_SETTINGS_UPGRADE_UPDATING},
+       {"aboutUpgradeUpdatingPercent", IDS_SETTINGS_UPGRADE_UPDATING_PERCENT},
+       {"aboutGetHelpUsingChrome", IDS_SETTINGS_GET_HELP_USING_CHROME},
+-#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
+       {"aboutPageTitle", IDS_SETTINGS_ABOUT_PROGRAM},
++#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
+       {"aboutProductTitle", IDS_PRODUCT_NAME},
+ #else
+-      {"aboutPageTitle", IDS_AEGIS_SETTINGS_ABOUT_PROGRAM},
+       {"aboutProductTitle", IDS_AEGIS_SETTINGS_MENU},
+       {"aboutProductDescription", IDS_AEGIS_SETTINGS_ABOUT_DESCRIPTION},
+ #endif
+diff --git a/tools/grit/grit.pydeps b/tools/grit/grit.pydeps
+index 485ef42d9c9268c6383bd4149edc64449389eb45..45b73b47ff8ab9aae7324540afa57eca7a16118b 100644
+--- a/tools/grit/grit.pydeps
++++ b/tools/grit/grit.pydeps
+@@ -19,6 +19,7 @@
+ //third_party/catapult/third_party/typ/typ/version.py
+ //tools/grit/grit.py
+ //tools/grit/grit/__init__.py
++//tools/grit/grit/aegis_brand.py
+ //tools/grit/grit/clique.py
+ //tools/grit/grit/constants.py
+ //tools/grit/grit/exception.py
+diff --git a/tools/grit/grit/aegis_brand.py b/tools/grit/grit/aegis_brand.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff6366ef7b4db5f5506271fcbacb7a63acecbe27
+--- /dev/null
++++ b/tools/grit/grit/aegis_brand.py
+@@ -0,0 +1,407 @@
++"""桌面 GRIT 翻译输出使用 Aegis 短名称。此模块只处理内置界面文案。"""
++
++import re
++
++
++# Chrome 同时指第三方商店、操作系统及服务；仅这些已核对的消息用它指当前浏览器。
++_CHROME_LABELS = frozenset("""
++IDS_ABH_PROMPT_SITE_ENGAGEMENT_PRIMARY_PARAGRAPH
++IDS_ABH_PROMPT_TYPICALLY_SECURE_BROWSING_PRIMARY_PARAGRAPH
++IDS_ABOUT_CHROME_AUTOUPDATE_ALL
++IDS_ACCESS_CODE_CAST_ERROR_PROFILE_SYNC
++IDS_ACC_CHROME_TIP
++IDS_ACC_DISMISS_CHROME_TIP_BUTTON
++IDS_ACC_DISMISS_CHROME_TIP_FOCUSED_PREFIX
++IDS_ACC_DISMISS_CHROME_TIP_SUFFIX
++IDS_ACC_OMNIBOX_ACTION_HISTORY_CLUSTERS_SEARCH
++IDS_ACC_OMNIBOX_ACTION_HISTORY_CLUSTERS_SEARCH_SUFFIX
++IDS_ACC_OMNIBOX_IPH_LINK_SELECTED
++IDS_ACC_OMNIBOX_PEDAL_CLEAR_BROWSING_DATA
++IDS_ACC_OMNIBOX_PEDAL_CLEAR_BROWSING_DATA_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_CUSTOMIZE_CHROME_FONTS
++IDS_ACC_OMNIBOX_PEDAL_CUSTOMIZE_CHROME_FONTS_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_ADDRESSES
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_ADDRESSES_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_CHROME_ACCESSIBILITY
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_CHROME_ACCESSIBILITY_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_CHROME_DOWNLOADS
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_CHROME_DOWNLOADS_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_CHROME_SETTINGS
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_CHROME_SETTINGS_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_CHROME_THEMES
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_COOKIES
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_COOKIES_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_PASSWORDS
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_PASSWORDS_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_SECURITY_SETTINGS
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_SECURITY_SETTINGS_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_SITE_SETTINGS
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_SITE_SETTINGS_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_SYNC
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_SYNC_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_SYNC_SUFFIX_UPDATED
++IDS_ACC_OMNIBOX_PEDAL_MANAGE_SYNC_UPDATED
++IDS_ACC_OMNIBOX_PEDAL_PLAY_CHROME_DINO_GAME_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_RUN_CHROME_SAFETY_CHECK
++IDS_ACC_OMNIBOX_PEDAL_RUN_CHROME_SAFETY_CHECK_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_RUN_CHROME_SAFETY_CHECK_V2
++IDS_ACC_OMNIBOX_PEDAL_RUN_CHROME_SAFETY_CHECK_V2_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_SEE_CHROME_TIPS
++IDS_ACC_OMNIBOX_PEDAL_SEE_CHROME_TIPS_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_SET_CHROME_AS_DEFAULT_BROWSER
++IDS_ACC_OMNIBOX_PEDAL_SET_CHROME_AS_DEFAULT_BROWSER_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_UPDATE_CHROME
++IDS_ACC_OMNIBOX_PEDAL_UPDATE_CHROME_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_UPDATE_CREDIT_CARD
++IDS_ACC_OMNIBOX_PEDAL_UPDATE_CREDIT_CARD_SUFFIX
++IDS_ACC_OMNIBOX_PEDAL_VIEW_CHROME_HISTORY
++IDS_ACC_OMNIBOX_PEDAL_VIEW_CHROME_HISTORY_SUFFIX
++IDS_ACTOR_EXPERIMENTAL_TRIGGERING_NOTIFICATION_BODY
++IDS_ACTOR_EXPERIMENTAL_TRIGGERING_NOTIFICATION_BODY_FALLBACK
++IDS_ACTOR_NOTIFICATION_BODY_COMPLETE
++IDS_ACTOR_NOTIFICATION_BUTTON_GO_TO_CHROME
++IDS_APP_HOME_REMOVE_APP
++IDS_APP_MANAGEMENT_INTENT_SHARING_BROWSER_OPEN
++IDS_APP_MENU_BUTTON_UPDATE_ALT3
++IDS_APP_PAUSE_HEADING_FOR_WEB_APPS
++IDS_AUTOFILL_ADDRESS_HOME_AND_WORK_RECORD_TYPE_NOTICE
++IDS_AUTOFILL_AI_ENTITY_SUPPRESSION_CONFIRMATION_BODY
++IDS_AUTOFILL_AI_ENTITY_SUPPRESSION_CONFIRMATION_TITLE
++IDS_AUTOFILL_AI_FILLING_REAUTH
++IDS_AUTOFILL_AI_LOCAL_SAVE_NOTIFICATION_DESCRIPTION
++IDS_AUTOFILL_AI_PRIVATE_INFERENCE_NOTICE_SHEET_DESCRIPTION
++IDS_AUTOFILL_AI_SAVE_OR_UPDATE_ENTITY_FAILED_WALLET_SAVE_DIALOG_DESCRIPTION
++IDS_AUTOFILL_AI_SUPPRESSION_DIALOG_BODY
++IDS_AUTOFILL_AI_SUPPRESSION_DIALOG_SECONDARY_BUTTON
++IDS_AUTOFILL_AI_SUPPRESSION_UNDO_SNACKBAR_MESSAGE
++IDS_AUTOFILL_AI_UPDATE_REAUTH_REQUIREMENT
++IDS_AUTOFILL_AI_VIEWING_REAUTH
++IDS_AUTOFILL_AT_MEMORY_SEARCH_AFFORDANCE_TITLE
++IDS_AUTOFILL_CHROME_LOGO_ACCESSIBLE_NAME
++IDS_AUTOFILL_CHURNED_USERS_CONFIRMATION_BUBBLE_DESCRIPTION
++IDS_AUTOFILL_CREATE_FIRST_CREDIT_CARD_SUMMARY
++IDS_AUTOFILL_DELETE_AUTOCOMPLETE_SUGGESTION_CONFIRMATION_BODY
++IDS_AUTOFILL_DELETE_CREDIT_CARD_SUGGESTION_CONFIRMATION_BODY
++IDS_AUTOFILL_DELETE_PROFILE_SUGGESTION_CONFIRMATION_BODY
++IDS_AUTOFILL_GMAIL_OTP_FILLING_TOGGLE_DESCRIPTION
++IDS_AUTOFILL_MANDATORY_REAUTH_CONFIRMATION_EXPLANATION
++IDS_AUTOFILL_REMOVE_ACCOUNT_NAME_AND_EMAIL_PROFILE_SUGGESTION_CONFIRMATION_TITLE
++IDS_AUTOFILL_REMOVE_HOME_PROFILE_SUGGESTION_CONFIRMATION_TITLE
++IDS_AUTOFILL_REMOVE_VERIFIED_EMAIL_BODY
++IDS_AUTOFILL_REMOVE_WORK_PROFILE_SUGGESTION_CONFIRMATION_TITLE
++IDS_AUTOFILL_SAVE_AND_FILL_DIALOG_EXPLANATION_LOCAL
++IDS_AUTOFILL_SAVE_AND_FILL_DIALOG_EXPLANATION_UPLOAD
++IDS_AUTOFILL_SAVE_AND_FILL_TO_WALLET_DIALOG_EXPLANATION_UPLOAD
++IDS_AUTOFILL_SAVE_CARD_CONFIRMATION_FAILURE_DESCRIPTION_TEXT
++IDS_AUTOFILL_SAVE_CARD_ONLY_PROMPT_EXPLANATION_LOCAL
++IDS_AUTOFILL_SAVE_CARD_PROMPT_UPLOAD_EXPLANATION_AND_CARDHOLDER_NAME_TOOLTIP
++IDS_AUTOFILL_SAVE_CARD_PROMPT_UPLOAD_EXPLANATION_TOOLTIP
++IDS_AUTOFILL_SAVE_CARD_TO_WALLET_CONFIRMATION_FAILURE_DESCRIPTION_TEXT
++IDS_AUTOFILL_SAVE_IBAN_CONFIRMATION_FAILURE_DESCRIPTION_TEXT
++IDS_AUTOFILL_SAVE_IBAN_CONFIRMATION_FAILURE_HIT_MAX_STRIKE_DESCRIPTION_TEXT
++IDS_AUTOFILL_SAVE_IBAN_TO_WALLET_CONFIRMATION_FAILURE_DESCRIPTION_TEXT
++IDS_AUTOFILL_SAVE_IBAN_TO_WALLET_CONFIRMATION_FAILURE_HIT_MAX_STRIKE_DESCRIPTION_TEXT
++IDS_AUTOFILL_SYNCABLE_PROFILE_MIGRATION_PROMPT_NOTICE
++IDS_AUTOFILL_TAPJACKING_CREDIT_CARD_CONFIRMATION_DIALOG_DESCRIPTION
++IDS_AUTOFILL_THIRD_PARTY_FILLING_OPT_IN_DESCRIPTION
++IDS_AUTOFILL_THIRD_PARTY_FILLING_OPT_IN_DESCRIPTION_V2
++IDS_AUTOFILL_WALLET_REMINDER_NOTICE_TITLE
++IDS_BAD_FLAGS_FROM_FILE_WARNING_MESSAGE
++IDS_CERT_ERROR_AUTHORITY_INVALID_DETAILS
++IDS_CERT_ERROR_AUTHORITY_INVALID_DETAILS_V2
++IDS_CHROMELABS
++IDS_CHROME_FINDS_NOTIFICATIONS_HELPFUL_BUTTON_TEXT
++IDS_CHROME_NO_LONGER_SHOW_WARNINGS_NOTIFICATION_BODY
++IDS_CHROME_TIP
++IDS_CLEAR_BROWSING_DATA_HISTORY_NOTICE
++IDS_CLEAR_BROWSING_DATA_HISTORY_NOTICE_TITLE
++IDS_CLOCK_ERROR_EXPLANATION
++IDS_COLLABORATION_CHROME_OUT_OF_DATE_ERROR_DIALOG_CONTINUE_BODY
++IDS_COLLABORATION_CHROME_OUT_OF_DATE_ERROR_DIALOG_HEADER
++IDS_COLLABORATION_CHROME_OUT_OF_DATE_ERROR_DIALOG_UPDATE_BUTTON
++IDS_COLLABORATION_ENTREPRISE_SIGNIN_DISABLED_BODY
++IDS_COLLABORATION_ENTREPRISE_SIGNIN_DISABLED_SYNC_HISTORY_BODY
++IDS_COLLABORATION_JOIN_BUTTON_CHROME_OUT_OF_DATE_ERROR_DIALOG_BODY
++IDS_COLLABORATION_SHARED_TAB_GROUPS_PANEL_OUT_OF_DATE_MESSAGE_CELL_TEXT
++IDS_COLLABORATION_SHARE_BUTTON_CHROME_OUT_OF_DATE_ERROR_DIALOG_BODY
++IDS_COLLABORATION_SIGNED_OUT_BODY
++IDS_COLLABORATION_SIGNIN_BOTTOM_SHEET_TITLE
++IDS_COLLABORATION_SIGNIN_DESCRIPTION
++IDS_COMPARE_HISTORY_INFO
++IDS_COMPOSEBOX_DRIVE_CONTEXT_MENU_OPTION_SIGNIN_PROMO_TITLE
++IDS_CONNECTION_HELP_CONNECTION_NOT_PRIVATE_DETAILS
++IDS_CONNECTION_HELP_MITM_SOFTWARE_TITLE
++IDS_CONTEXTUAL_CUEING_SETTINGS_CONSIDER_1_NON_PRIVATE
++IDS_CONTEXTUAL_CUEING_SETTINGS_CONSIDER_1_PRIVATE
++IDS_CONTEXTUAL_CUEING_SETTINGS_CONSIDER_2
++IDS_CONTEXTUAL_CUEING_SETTINGS_WHEN_ON_2
++IDS_CONTROLLED_BY_AUTOMATION
++IDS_DATA_SHARING_NEED_SIGN_IN_AND_SYNC_HISTORY_BODY
++IDS_DATA_SHARING_ORGANIZATION_DISALLOW_SIGN_IN_BODY
++IDS_DATA_SHARING_SIGNED_OUT_BODY
++IDS_DEL_GOOGLE_COOKIES_SIGNOUT_LINK
++IDS_DEV_TOOLS_CONNECTION_DIALOG_MESSAGE_PART_1
++IDS_DOWNLOAD_BUBBLE_ESB_PROMO
++IDS_DOWNLOAD_LOCAL_DECRYPTION_PROMPT_ALERT
++IDS_DOWNLOAD_ROW_ESB_PROMOTION
++IDS_ENTERPRISE_CONTENT_ANALYSIS_COPY_KEPT_IN_MANAGED_CHROME_MESSAGE
++IDS_ENTERPRISE_PROXY_AUTHN_ERROR_HEADING
++IDS_ERRORPAGES_CANCEL_SAVE_PAGE_BUTTON
++IDS_EXTENSIONS_BLOCKLISTED_POTENTIALLY_UNWANTED
++IDS_EXTENSIONS_ZERO_STATE_CHIPS_IPH_DESCRIPTION
++IDS_EXTENSIONS_ZERO_STATE_CHIPS_WITH_LINK_IPH_DESCRIPTION
++IDS_EXTENSIONS_ZERO_STATE_PLAIN_LINK_IPH_DESCRIPTION
++IDS_EXTENSIONS_ZERO_STATE_PROMO_CUSTOM_ACTION_IPH_DESCRIPTION
++IDS_EXTENSION_EXTERNAL_INSTALL_ALERT_BUBBLE_HEADING_APP
++IDS_EXTENSION_EXTERNAL_INSTALL_ALERT_BUBBLE_HEADING_EXTENSION
++IDS_EXTENSION_EXTERNAL_INSTALL_ALERT_BUBBLE_HEADING_THEME
++IDS_EXTENSION_INSTALL_PROCESS_CRASHED
++IDS_GEOLOCATION_QUIET_PERMISSION_BUBBLE_PREDICTION_SERVICE_DESCRIPTION
++IDS_HARMFUL_V3_EXPLANATION_PARAGRAPH
++IDS_HARMFUL_V3_PRIMARY_PARAGRAPH
++IDS_HEAVY_AD_INTERVENTION_SUMMARY
++IDS_HISTORY_CRITICAL_ACTION_APP_MENU_IPH_BODY
++IDS_HISTORY_EMBEDDINGS_ANSWERS_PROMO_BODY
++IDS_HTTPS_ONLY_MODE_FOR_TYPICALLY_SECURE_BROWSING_PRIMARY_PARAGRAPH
++IDS_HTTPS_ONLY_MODE_WITH_SITE_ENGAGEMENT_PRIMARY_PARAGRAPH
++IDS_INTENT_PICKER_BUBBLE_VIEW_STAY_IN_CHROME
++IDS_KILLED_TAB_BY_OOM_MESSAGE
++IDS_KNOWN_INTERCEPTION_BODY2
++IDS_LOCATION_QUIET_PERMISSION_MESSAGE_UI_PREDICTION_SERVICE
++IDS_MALWARE_V3_EXPLANATION_PARAGRAPH
++IDS_MALWARE_V3_PRIMARY_PARAGRAPH
++IDS_MANAGEMENT_BROWSER_NOTICE
++IDS_MANAGEMENT_ENTERPRISE_REPORTING_VISIBLE_DATA
++IDS_MANAGEMENT_EXTENSION_REPORT_USERNAME
++IDS_MANAGEMENT_NOT_MANAGED_NOTICE
++IDS_MEDIA_ROUTER_FEEDBACK_PRIVACY_DATA_USAGE
++IDS_MEDIA_ROUTER_LOCAL_DISCOVERY_PERMISSION_REJECTED_LABEL
++IDS_MEDIA_TAB_CAPTURE_NOTIFICATION_TEXT
++IDS_MEDIA_TAB_CAPTURE_WITH_AUDIO_NOTIFICATION_TEXT
++IDS_MITM_SOFTWARE_HEADING
++IDS_MULTISTEP_FILTER_IPH_BODY
++IDS_MULTISTEP_FILTER_IPH_BODY_SCREENREADER
++IDS_NEAR_OOM_REDUCTION_MESSAGE_DESCRIPTION
++IDS_NEW_TAB_OTR_NOT_SAVED
++IDS_NON_MILESTONE_UPDATE_TOAST_BODY
++IDS_NOTIFICATIONS_QUIET_PERMISSION_BUBBLE_PREDICTION_SERVICE_DESCRIPTION
++IDS_NOTIFICATION_QUIET_PERMISSION_INFOBAR_PREDICTION_SERVICE_MESSAGE
++IDS_NTP_CUSTOMIZE_CHROME_RESET_TO_CLASSIC_CHROME_COMPLETE
++IDS_NTP_CUSTOMIZE_NO_BACKGROUND_LABEL
++IDS_NTP_MODULES_DRIVE_INFO
++IDS_NTP_MODULES_GOOGLE_CALENDAR_INFO
++IDS_NTP_MODULES_HISTORY_CLUSTERS_INFO
++IDS_NTP_MODULES_HISTORY_CLUSTERS_WITH_DISCOUNT_INFO
++IDS_NTP_MODULES_MICROSOFT_FILES_INFO
++IDS_NTP_MODULES_OUTLOOK_CALENDAR_INFO
++IDS_NTP_MODULES_SETUP_LIST_INFO
++IDS_NTP_MODULES_TAB_GROUPS_INFO
++IDS_NTP_MODULES_TAB_RESUMPTION_INFO
++IDS_OMNIBOX_ACTION_HISTORY_CLUSTERS_SEARCH_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_CLEAR_BROWSING_DATA_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_CUSTOMIZE_CHROME_FONTS_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_ADDRESSES_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_CHROME_ACCESSIBILITY_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_CHROME_DOWNLOADS_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_CHROME_SETTINGS_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_CHROME_THEMES_HINT
++IDS_OMNIBOX_PEDAL_MANAGE_COOKIES_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_PASSWORDS_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_SECURITY_SETTINGS_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_SITE_SETTINGS_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_SYNC_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_MANAGE_SYNC_SUGGESTION_CONTENTS_UPDATED
++IDS_OMNIBOX_PEDAL_PLAY_CHROME_DINO_GAME_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_RUN_CHROME_SAFETY_CHECK_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_RUN_CHROME_SAFETY_CHECK_V2_HINT
++IDS_OMNIBOX_PEDAL_RUN_CHROME_SAFETY_CHECK_V2_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_SEE_CHROME_TIPS_HINT
++IDS_OMNIBOX_PEDAL_SEE_CHROME_TIPS_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_SET_CHROME_AS_DEFAULT_BROWSER_HINT
++IDS_OMNIBOX_PEDAL_SET_CHROME_AS_DEFAULT_BROWSER_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_UPDATE_CHROME_HINT
++IDS_OMNIBOX_PEDAL_UPDATE_CHROME_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_UPDATE_CREDIT_CARD_SUGGESTION_CONTENTS
++IDS_OMNIBOX_PEDAL_VIEW_CHROME_HISTORY_HINT
++IDS_OMNIBOX_PEDAL_VIEW_CHROME_HISTORY_SUGGESTION_CONTENTS
++IDS_OMNIBOX_TRACK_PRICE_DIALOG_TITLE_FIRST_RUN
++IDS_PAGE_INFO_CAMERA_SYSTEM_SETTINGS_DESCRIPTION
++IDS_PAGE_INFO_CHANGE_PASSWORD_DETAILS
++IDS_PAGE_INFO_CHANGE_PASSWORD_DETAILS_ENTERPRISE
++IDS_PAGE_INFO_CHANGE_PASSWORD_DETAILS_ENTERPRISE_WITH_ORG_NAME
++IDS_PAGE_INFO_CHANGE_PASSWORD_DETAILS_SAVED
++IDS_PAGE_INFO_CHANGE_PASSWORD_DETAILS_SIGNED_IN_NON_SYNC
++IDS_PAGE_INFO_CHANGE_PASSWORD_DETAILS_SYNC
++IDS_PAGE_INFO_CLIPBOARD_SYSTEM_SETTINGS_DESCRIPTION
++IDS_PAGE_INFO_LOCATION_SYSTEM_SETTINGS_DESCRIPTION
++IDS_PAGE_INFO_MICROPHONE_SYSTEM_SETTINGS_DESCRIPTION
++IDS_PAGE_INFO_READER_MODE_PAGE
++IDS_PAGE_INFO_READER_MODE_PAGE_SECURE
++IDS_PAGE_INFO_SUSPICIOUS_SITE_DETAILS
++IDS_PASSWORDS_SAVE_PRIMING_PROMO_BODY_NOT_SIGNED_IN
++IDS_PASSWORDS_SAVE_PRIMING_PROMO_SCREENREADER
++IDS_PASSWORD_MANAGER_DEFAULT_EXPORT_FILENAME
++IDS_PASSWORD_MANAGER_FILLING_REAUTH
++IDS_PASSWORD_MANAGER_LEAK_HELP_MESSAGE
++IDS_PASSWORD_MANAGER_PASSKEY_FROM_CHROME_PROFILE
++IDS_PASSWORD_MANAGER_TURN_OFF_FILLING_REAUTH_WIN
++IDS_PASSWORD_MANAGER_TURN_ON_FILLING_REAUTH_WIN
++IDS_PASSWORD_MANAGER_UI_MANAGE_PASSKEYS_FROM_PROFILE_LABEL
++IDS_PASSWORD_MANAGER_UI_PASSWORD_CHANGE_SETTINGS_DESCRIPTION
++IDS_PASSWORD_MANAGER_UI_PASSWORD_CHANGE_SETTINGS_WITH_PRIVATE_INFERENCE_DESCRIPTION
++IDS_PASSWORD_MANAGER_UI_PASSWORD_CHANGE_TOAST_SIGN_IN_TO_CONTINUE
++IDS_PASSWORD_MANAGER_UI_RELAUNCH_CHROME_PROMO_CARD_ACTION
++IDS_PASSWORD_MANAGER_UI_RELAUNCH_CHROME_PROMO_CARD_DESCRIPTION
++IDS_PASSWORD_MANAGER_UI_RELAUNCH_CHROME_PROMO_CARD_DESCRIPTION_LINUX
++IDS_PASSWORD_MANAGER_UI_SHARE_PASSWORD_ERROR_DESCRIPTION
++IDS_PASSWORD_MANAGER_UI_USER_INTERVENTION_NEEDED_TITLE
++IDS_PAYMENTS_AUTOFILL_FILLING_MANDATORY_REAUTH
++IDS_PAYMENTS_CARD_AND_ADDRESS_SETTINGS_SIGNED_IN
++IDS_PAYMENTS_CARD_AND_ADDRESS_SETTINGS_SIGNED_OUT
++IDS_PDF_SEARCHIFY_IPH_TITLE
++IDS_PHISHING_V4_EXPLANATION_PARAGRAPH
++IDS_PHISHING_V4_PRIMARY_PARAGRAPH
++IDS_POLICY_COMMAND_LINE_FLAGS_WARNING
++IDS_POLICY_IGNORED_CHROME_PROFILE
++IDS_POLICY_IGNORED_UNAFFILIATED
++IDS_PRIVACY_GUIDE_COOKIE_SETTINGS_ALLOW_THINGS_TO_CONSIDER_BULLET_TWO
++IDS_PROFILES_DASHER_FEATURE_DISABLED_TITLE
++IDS_RESET_PASSWORD_EXPLANATION_PARAGRAPH
++IDS_RESET_PASSWORD_EXPLANATION_PARAGRAPH_WITH_ORG_NAME
++IDS_RESET_PASSWORD_LEARN_MORE
++IDS_RESET_PASSWORD_WARNING_EXPLANATION_PARAGRAPH_V2
++IDS_SAD_TAB_RELOAD_RESTART_BROWSER
++IDS_SAFE_BROWSING_ENHANCED_PROTECTION_MESSAGE
++IDS_SAFE_BROWSING_HATS_CUSTOM_INVITATION
++IDS_SEARCH_ENGINE_CHOICE_INFO_DIALOG_BODY_FIRST_PARAGRAPH
++IDS_SEARCH_ENGINE_CHOICE_INFO_DIALOG_BODY_SECOND_PARAGRAPH
++IDS_SEARCH_ENGINE_CHOICE_INFO_DIALOG_BODY_THIRD_PARAGRAPH
++IDS_SEARCH_ENGINE_CHOICE_INFO_DIALOG_BODY_THIRD_PARAGRAPH_INSTRUCTIVE
++IDS_SEARCH_ENGINE_CHOICE_INFO_DIALOG_TITLE
++IDS_SEARCH_ENGINE_CHOICE_PAGE_SUBTITLE_INFO_LINK_A11Y_LABEL
++IDS_SEND_TAB_TO_SELF_NO_TARGET_DEVICE_LABEL
++IDS_SEND_TAB_TO_SELF_POST_SEND_SUCCESS_TOAST
++IDS_SEND_TAB_TO_SELF_POST_SEND_SUCCESS_TOAST_ANDROID
++IDS_SEND_TAB_TO_SELF_POST_SEND_SUCCESS_TOAST_NO_EMAIL_ANDROID
++IDS_SEND_TAB_TO_SELF_POST_SEND_THROTTLED_TOAST
++IDS_SEND_TAB_TO_SELF_POST_SEND_THROTTLED_TOAST_ANDROID
++IDS_SEND_TAB_TO_SELF_SIGN_IN_PROMO_LABEL
++IDS_SERVICE_PROCESS_DOCUMENT_ANALYSIS_NAME
++IDS_SETTINGS_ACCESSIBLE_IMAGE_LABELS_SUBTITLE
++IDS_SETTINGS_AI_PAGE_MAIN_TITLE
++IDS_SETTINGS_AI_PAGE_TITLE
++IDS_SETTINGS_ANTI_ABUSE_WHEN_ON_SECTION_ONE
++IDS_SETTINGS_ANTI_ABUSE_WHEN_ON_SECTION_TWO
++IDS_SETTINGS_AUTOFILL_AI_TOGGLE_SUB_LABEL
++IDS_SETTINGS_AUTOFILL_AI_TOGGLE_SUB_LABEL_V2
++IDS_SETTINGS_AUTOFILL_AI_WHEN_ON_CAN_FILL_DIFFICULT_FIELDS
++IDS_SETTINGS_CAPTIONS_MANAGE_LANGUAGES_SUBTITLE
++IDS_SETTINGS_CAPTIONS_MANAGE_LANGUAGES_SUBTITLE_LIVE_CAPTION_ONLY
++IDS_SETTINGS_CERTIFICATE_MANAGER_V2_DELETE_SERVER_CERT_DESCRIPTION
++IDS_SETTINGS_CHROME_COLORS
++IDS_SETTINGS_COOKIES_BLOCK_THIRD_PARTY_SETTINGS_ALLOW_BULLET_THREE
++IDS_SETTINGS_ENABLE_LOGGING_PREF
++IDS_SETTINGS_ENCRYPT_WITH_SYNC_PASSPHRASE_LABEL
++IDS_SETTINGS_GLIC_INLINE_CUE_MENU_PREVIEW_TEXT
++IDS_SETTINGS_HISTORY_SEARCH_WITH_ANSWERS_CONSIDER_DATA_ENCRYPTED
++IDS_SETTINGS_HOME_ADDRESS_REMOVE_CONFIRMATION_DIALOG_TITLE
++IDS_SETTINGS_HOME_AND_WORK_ADDRESS_REMOVE
++IDS_SETTINGS_NAME_EMAIL_ADDRESS_REMOVE_CONFIRMATION_DIALOG_TITLE
++IDS_SETTINGS_PASSWORD_CHANGE_SUBLABEL
++IDS_SETTINGS_PASSWORD_CHANGE_SUBLABEL_WITH_LEARN_MORE
++IDS_SETTINGS_PEOPLE_SIGN_IN_PROMPT
++IDS_SETTINGS_PRIVACY_GUIDE_COMPLETION_CARD_AI_SETTINGS_LABEL
++IDS_SETTINGS_PRIVACY_GUIDE_SAFE_BROWSING_CARD_STANDARD_PROTECTION_PRIVACY_DESCRIPTION1_PROXY
++IDS_SETTINGS_RESET_AUTOMATED_DIALOG_V2_BODY
++IDS_SETTINGS_RESET_AUTOMATED_DIALOG_V2_TITLE
++IDS_SETTINGS_SAFEBROWSING_STANDARD_BULLET_TWO_PROXY
++IDS_SETTINGS_SAFEBROWSING_STANDARD_DESC_PROXY
++IDS_SETTINGS_SAFETY_HUB_REVOKED_PERMISSIONS_MENU_NOTIFICATION
++IDS_SETTINGS_SAFETY_HUB_SB_ON_ENHANCED_SUBHEADER
++IDS_SETTINGS_SEARCH_ENGINES_EXTENSION_ENGINES_EXPLANATION
++IDS_SETTINGS_SEARCH_ENGINES_SITE_SEARCH_EXPLANATION
++IDS_SETTINGS_SIDE_PANEL_ALIGNMENT_CHROME_PANELS
++IDS_SETTINGS_SITE_SETTINGS_BLOCK_AUTOPLAY
++IDS_SETTINGS_SITE_SETTINGS_PDF_DOWNLOAD_PDFS
++IDS_SETTINGS_SITE_SETTINGS_PROTECTED_CONTENT_IDENTIFIERS_ALLOWED_SUB_LABEL
++IDS_SETTINGS_SUGGESTIONS_FROM_GEMINI_WHEN_USED_1
++IDS_SETTINGS_SYSTEM_FEATURE_NOTIFICATIONS_LABEL
++IDS_SETTINGS_SYSTEM_FEATURE_ON_DEVICE_AI_ENABLED_SUB_LABEL
++IDS_SETTINGS_WORK_ADDRESS_REMOVE_CONFIRMATION_DIALOG_TITLE
++IDS_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL
++IDS_SKILLS_DISABLED_ERROR_PAGE_DESCRIPTION
++IDS_SKILLS_SIGN_IN_TO_CHROME
++IDS_SSL_NONOVERRIDABLE_INVALID
++IDS_SSL_NONOVERRIDABLE_MORE
++IDS_STS_IPH_DEFAULT_ON_BODY
++IDS_STS_IPH_PROMPT_FIRST_TIME_ADDING_CONTEXT_MESSAGE_BODY
++IDS_STS_IPH_TRY_IT_BODY
++IDS_STS_SETTINGS_OPTION_1_CHOOSE_HOW_RELEVANT_OPEN_TABS_CAN_BE_USED_V3
++IDS_SUPPORT_TOOL_CHROME_SYSTEM_INFO
++IDS_TAB_GROUP_DELETION_DIALOG_MISSING_EMAIL
++IDS_TAILORED_SECURITY_CONSENTED_ENABLE_MESSAGE_DESCRIPTION
++IDS_TAILORED_SECURITY_DIALOG_SETTINGS_BUTTON
++IDS_TAILORED_SECURITY_DISABLED_DIALOG_MAIN_TEXT
++IDS_TAILORED_SECURITY_ENABLED_DIALOG_MAIN_TEXT
++IDS_TAILORED_SECURITY_UNCONSENTED_MESSAGE_TITLE
++IDS_TAILORED_SECURITY_UNCONSENTED_MODAL_BODY
++IDS_TAILORED_SECURITY_UNCONSENTED_MODAL_TITLE
++IDS_TIPS_NOTIFICATIONS_ENHANCED_SAFE_BROWSING_TITLE
++IDS_TIPS_NOTIFICATIONS_HELPFUL_BUTTON_TEXT
++IDS_TIPS_NOTIFICATIONS_RECENT_TABS_SUBTITLE
++IDS_TIPS_NOTIFICATIONS_SIGNIN_TITLE
++IDS_TOOLBAR_BUTTON_SEND_TAB_TO_SELF_BUTTON_HINT_TEXT
++IDS_TRIGGERED_RESET_PROFILE_SETTINGS_EXPLANATION
++IDS_TUTORIAL_CUSTOMIZE_CHROME_OPEN_SIDE_PANEL
++IDS_TUTORIAL_CUSTOMIZE_CHROME_START_TUTORIAL_IPH
++IDS_TUTORIAL_CUSTOMIZE_CHROME_SUCCESS_BODY
++IDS_TUTORIAL_SEND_TAB_TO_SELF_SUCCESS_BODY
++IDS_UPDATED_CONNECTION_SECURITY_INDICATORS_PROMO
++IDS_UTILITY_PROCESS_FILE_UTILITY_NAME
++IDS_WEBAUTHN_BLUETOOTH_PERMISSION
++IDS_WEBAUTHN_SOURCE_CHROME_PROFILE
++IDS_WEBAUTHN_YOUR_CHROME_PROFILE
++IDS_ZOOMLEVELS_CHROME_ERROR_PAGES_LABEL
++""".split())
++
++# 同一段译文可能提到当前产品和上游项目；这些消息中的 Chromium 是署名或技术名称。
++_UPSTREAM = {
++    'IDS_ABOUT_VERSION_COMPANY_NAME', 'IDS_ABOUT_VERSION_COPYRIGHT',
++    'IDS_AEGIS_CREDITS_DESCRIPTION', 'IDS_INTERNAL_DEBUG_PAGES_DISABLED_BODY',
++    'IDS_SETTINGS_GLIC_INLINE_CUE_MENU_PREVIEW_TEXT',
++    'IDS_VERSION_UI_LICENSE', 'IDS_VERSION_UI_LICENSE_CHROMIUM',
++}
++
++_TOKEN = re.compile(
++    r'<[^>]+>|(?:[a-zA-Z][\w+.-]*://|www\.)[^\s<>]+|'
++    r'(?<![a-zA-Z_./\\])(?P<name>GCSA[ -](?i:Aegis)(?: Browser)?|'
++    r'Aegis Browser|Chromium|(?:Google )?Chrome(?![a-zA-Z0-9]))(?![_/\\]|\.[a-zA-Z])')
++
++
++def display_text(message_id, source, translation):
++    """使用源消息区分产品和外部品牌，仅替换译文中的可见名称，保留标记、地址和占位符。"""
++    if not any(word in translation for word in ('Chrom', 'GCSA', 'Aegis Browser')):
++        return translation
++    chrome = message_id in _CHROME_LABELS
++    chromium = ((chrome or 'Chromium' in source or 'Aegis' in source) and
++                message_id not in _UPSTREAM and 'Chromium OS' not in source)
++    if message_id in ('IDS_VERSION_UI_LICENSE', 'IDS_VERSION_UI_LICENSE_CHROMIUM'):
++        # 这两条消息以链接明确标记上游项目。各语言可重排链接和主语。
++        return ''.join(piece if piece.startswith('<') else piece.replace('Chromium', 'Aegis')
++                       for piece in re.split(r'(<a\b[^>]*>.*?</a>)', translation, flags=re.S))
++    # 安装名称会被系统窗口和卸载程序引用；短名称限于浏览器内的显示文案。
++    short_name = ('GCSA' in source or 'Aegis' in source) and not (
++        message_id.startswith(('IDS_UNINSTALL', 'IDS_INSTALL', 'IDS_SHORTCUT')) or
++        message_id == 'IDS_HELPER_NAME' or 'COPYRIGHT' in message_id)
++    if not (chrome or chromium or short_name):
++        return translation
++
++    def replace(match):
++        name = match['name']
++        if name == 'Chromium':
++            return 'Aegis' if chromium else name
++        if name in ('Chrome', 'Google Chrome'):
++            return 'Aegis' if chrome else name
++        return 'Aegis' if name and short_name else match[0]
++
++    return _TOKEN.sub(replace, translation)
+diff --git a/tools/grit/grit/node/message.py b/tools/grit/grit/node/message.py
+index 74413e10aaeef9a863af3b0a6087f62ae4abcada..20fda1457a62fe1bfcd9068588dd910dd0fe3bf4 100644
+--- a/tools/grit/grit/node/message.py
++++ b/tools/grit/grit/node/message.py
+@@ -6,6 +6,7 @@
+ 
+ import re
+ 
++from grit import aegis_brand
+ from grit.node import base
+ 
+ from grit import clique
+@@ -282,9 +283,14 @@ class MessageNode(base.ContentNode):
+   def Translate(self, lang, gender):
+     '''Returns a translated version of this message.'''
+     assert self.clique
+-    msg = self.clique.MessageForLanguageAndGender(
++    translation = self.clique.MessageForLanguageAndGender(
+       lang, gender, self.PseudoIsAllowed(), self.ShouldFallbackToEnglish()
+-    ).GetRealContent()
++    )
++    msg = translation.GetRealContent()
++    # 先按原消息 ID 取得译文，再只调整显示名称；资源编号、格式参数和 XTB 均保持有效。
++    if self.GetRoot().defines.get('aegis_desktop_brand'):
++      msg = aegis_brand.display_text(self.NameOrOffset(),
++                                     self.clique.GetMessage().GetRealContent(), msg)
+     # Optimization: Avoid the overhead of regular expression substitution if the
+     # string clearly does not contain the target '...'.
+     if self._replace_ellipsis and '...' in msg:
+diff --git a/tools/grit/grit_args.gni b/tools/grit/grit_args.gni
+index 5e32bd5ba10b45f34bda92e71b71fd77043b5970..ba367c81637145dbd2d8279509a478c1864341e1 100644
+--- a/tools/grit/grit_args.gni
++++ b/tools/grit/grit_args.gni
+@@ -38,6 +38,11 @@ _grit_defines = [
+   "is_desktop_android=${is_desktop_android}",
+ ]
+ 
++if (branding_path_component == "gcsa_aegis" && (is_win || is_mac || is_linux)) {
++  # 在翻译匹配完成后使用桌面短品牌名，保留上游翻译 ID。
++  _grit_defines += [ "aegis_desktop_brand" ]
++}
++
+ # Must match `enable_hidpi` in ui/base/ui_features.gni.
+ if (!is_android) {
+   _grit_defines += [ "scale_factors=2x" ]
+diff --git a/tools/grit/grit_info.pydeps b/tools/grit/grit_info.pydeps
+index bc4dfd8a326e1965f00f22dfa8f2bb57112745bd..a676b5c9e7d1ed75668bd24cbbbf2b8be6281578 100644
+--- a/tools/grit/grit_info.pydeps
++++ b/tools/grit/grit_info.pydeps
+@@ -1,6 +1,7 @@
+ # Generated by running:
+ #   build/print_python_deps.py --output tools/grit/grit_info.pydeps --gn-paths tools/grit/grit_info.py
+ //tools/grit/grit/__init__.py
++//tools/grit/grit/aegis_brand.py
+ //tools/grit/grit/clique.py
+ //tools/grit/grit/constants.py
+ //tools/grit/grit/exception.py
+diff --git a/tools/grit/pak_util.pydeps b/tools/grit/pak_util.pydeps
+index d081350b7ca8ff7a50b7897bfed755f6b1b15933..80aa27bd641a6a20e16a354ece09aafa0dbef803 100644
+--- a/tools/grit/pak_util.pydeps
++++ b/tools/grit/pak_util.pydeps
+@@ -1,6 +1,7 @@
+ # Generated by running:
+ #   build/print_python_deps.py --output tools/grit/pak_util.pydeps --gn-paths tools/grit/pak_util.py
+ //tools/grit/grit/__init__.py
++//tools/grit/grit/aegis_brand.py
+ //tools/grit/grit/clique.py
+ //tools/grit/grit/constants.py
+ //tools/grit/grit/exception.py

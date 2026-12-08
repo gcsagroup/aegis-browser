@@ -92,6 +92,27 @@ async function manager(locale = 'zh-CN', enabled = false) {
   return {dom, requests, state, lifecycle};
 }
 
+test('脚本开关只在用户确认权限后提交，保存失败恢复上一次状态', async t => {
+  const {dom, requests} = await manager();
+  t.after(() => dom.window.close());
+  const w = dom.window;
+  const toggle = w.document.querySelector('#scripts input[role="switch"]');
+  assert.equal(toggle.checked, false);
+  w.confirm = () => false;
+  toggle.click();
+  assert.equal(toggle.checked, false);
+  assert.ok(!requests.some(r => r.op === 'script-enable'));
+  let requested;
+  w.confirm = () => true;
+  w.sendWithPromise = async (_, r) => { requested = r; throw Error('save failed'); };
+  toggle.click();
+  assert.equal(toggle.disabled, true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requested.enabled, true);
+  assert.equal(toggle.checked, false);
+  assert.equal(toggle.disabled, false);
+});
+
 for (const change of ['unchanged', 'selection', 'navigation', 'same-url-document', 'closed', 'save-error']) {
   test(`试运行绑定确认时的标签和文档：${change}`, async () => {
     const {dom, requests, state} = await manager(), w = dom.window, doc = w.document;
@@ -176,7 +197,9 @@ test('三语切换只改变阅读控件，保留文档标题、正文、源码�
 test('脚本管理界面跟随应用语言，保留脚本名称与源码', async () => {
   const {dom} = await manager('en', true), doc = dom.window.document;
   assert.match(doc.getElementById('scripts').textContent, /Enabled/);
-  assert.match(doc.getElementById('scripts').textContent, /Disable/);
+  const toggle = doc.querySelector('#scripts input[role="switch"]');
+  assert.equal(toggle.checked, true);
+  assert.match(toggle.getAttribute('aria-label'), /^Enable /);
   assert.doesNotMatch(doc.getElementById('scripts').textContent, /已启用|停用/);
   assert.match(doc.getElementById('source').value, /我的网页增强/);
   dom.window.close();

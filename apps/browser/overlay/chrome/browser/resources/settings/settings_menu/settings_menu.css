@@ -21,10 +21,11 @@
 
 :host-context([settings-refresh-2026]) .cr-nav-menu-item {
   --cr-nav-menu-item-content-height: 20px;
+  border-radius: 100px;
   line-height: var(--cr-nav-menu-item-content-height);
   padding-block: 14px;
-  padding-inline-end: 16px;
-  padding-inline-start: 8px;
+  padding-inline-end: 24px;
+  padding-inline-start: 16px;
 
   /* Colors */
   --cr-nav-menu-item-background-color-selected: var(--color-settings-nav-menu-item-background);
@@ -34,35 +35,15 @@
   --cr-nav-menu-item-icon-color-selected: var(--color-settings-nav-menu-item-foreground-selected);
 }
 
-/* 选中项沿用主题底色。左右留白计入原有图标缩进，键盘焦点画在行内。 */
-#menu .cr-nav-menu-item {
-  margin-inline: 8px;
-  border-radius: 6px;
+:host-context([settings-refresh-2026]) .cr-nav-menu-item:focus {
+  border-radius: 100px;
 }
 
-.cr-nav-menu-item {
-  padding-inline-start: 16px;
-}
-
-#menu .cr-nav-menu-item:focus:not(:focus-visible) {
+:host-context([settings-refresh-2026]) .cr-nav-menu-item:focus:not(:focus-visible) {
   outline: none;
 }
 
-#menu .cr-nav-menu-item:focus-visible {
-  outline: 2px solid var(--cr-focus-outline-color);
-  outline-offset: -2px;
-}
-
-#menu .cr-nav-menu-item[selected]:focus-visible {
-  outline-color: currentColor;
-}
-
-.cr-nav-menu-item img {
-  flex-shrink: 0;
-  margin-inline-end: 20px;
-}
-
-:host-context([settings-refresh-2026]) .cr-nav-menu-item :is(cr-icon, img) {
+:host-context([settings-refresh-2026]) .cr-nav-menu-item cr-icon {
   height: var(--cr-nav-menu-item-content-height);
   width: var(--cr-nav-menu-item-content-height);
   margin-inline-end: 16px;

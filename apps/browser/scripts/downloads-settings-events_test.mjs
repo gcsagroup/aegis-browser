@@ -57,6 +57,8 @@ const proxy = {
 };
 class CrLitElementFixture extends dom.window.HTMLElement {}
 const imports = {
+  '../route.js': {routes: {AEGIS_DOWNLOADS: {path: '/aegisDownloads'}}},
+  '../router.js': {Router: {getInstance: () => ({navigateTo: route => { navigatedTo = route.path; }})}},
   'chrome://resources/lit/v3_0/lit.rollup.js': {html, CrLitElement: CrLitElementFixture},
   'chrome://resources/cr_elements/web_ui_listener_mixin_lit.js': {
     WebUiListenerMixinLit: base => base,
@@ -84,8 +86,9 @@ function load(filename) {
 imports['./downloads_page.html.js'] = load('downloads_page.html.ts');
 const {SettingsDownloadsPageElement} = load('downloads_page.ts');
 const calls = [];
+let navigatedTo;
 for (const name of ['onChangeDownloadsPathClick_', 'onClearAutoOpenFileTypesClick_',
-  'onAegisRetryClick_', 'onAegisParallelModeChange_', 'onAegisToggleChange_',
+  'onDownloadEnhancementsClick_', 'onAegisRetryClick_', 'onAegisParallelModeChange_', 'onAegisToggleChange_',
   'onAegisLimitModeChange_', 'onAegisLimitChange_']) {
   const original = SettingsDownloadsPageElement.prototype[name];
   assert.equal(typeof original, 'function');
@@ -110,7 +113,8 @@ function dispatch(selector, name, eventName, changes = {}, nested = false) {
   const element = control(selector);
   Object.assign(element, changes);
   const target = nested ? element.appendChild(document.createElement('span')) : element;
-  const event = new dom.window.Event(eventName, {bubbles: true});
+  const event = eventName === 'click' ? new dom.window.MouseEvent('click', {bubbles: true, cancelable: true}) :
+      new dom.window.Event(eventName, {bubbles: true});
   const before = calls.length;
   target.dispatchEvent(event);
   assert.equal(calls.length, before + 1);
@@ -127,6 +131,16 @@ async function settle() {
   redraw();
 }
 const retry = 'cr-button:not([id])';
+// 独立下载页的入口在原生卡片内，整行激活进入设置路由；增强页隐藏外层下载分组。
+page.aegisOnly = false;
+redraw();
+assert.ok(control('#downloadEnhancements').closest('settings-section.cr-centered-card-container'));
+assert.equal(control('#downloadEnhancements a').getAttribute('href'), '/aegisDownloads');
+dispatch('#downloadEnhancements', 'onDownloadEnhancementsClick_', 'click');
+assert.equal(navigatedTo, '/aegisDownloads');
+page.aegisOnly = true;
+redraw();
+assert.ok(control('#downloadEnhancements').closest('settings-section').hidden);
 dispatch('#changeDownloadsPath', 'onChangeDownloadsPathClick_', 'click');
 dispatch('#resetAutoOpenFileTypes', 'onClearAutoOpenFileTypesClick_', 'click');
 assert.equal(selections, 1);
@@ -200,7 +214,7 @@ await settle();
 assert.equal(stored.parallelMode, 1);
 assert.equal(page.aegisSaveStatus_, page.aegisStrings_.saved);
 console.log(JSON.stringify({status: 'PASS', eventDispatches: calls.length,
-  writes: writes.length, reads, coverage: ['three click bindings', 'select',
+  writes: writes.length, reads, coverage: ['four click bindings', 'select',
     'four toggles with bubbled target', 'Download and Upload mode/input',
     'invalid input', 'rapid selection', 'save/read failure', 'retry recovery'],
   nativeAcceptance: false}));

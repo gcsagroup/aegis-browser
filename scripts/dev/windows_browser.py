@@ -71,14 +71,20 @@ def synchronize(project, src, cache, state_file, check_only):
     return args_changed
 
 
-def run(project, checkout, jobs, check_only):
-    """复用固定 Windows 输出和独立开发资料目录；编译失败时将错误传回 PowerShell。"""
+def run(project, checkout, jobs, check_only, preview=False):
+    """共用 Windows 增量输出，成功后以所选资料目录启动；编译失败时将错误传回 PowerShell。"""
     src = checkout.resolve(strict=True) / "src"
     out = src / "out/AegisRelease"
     cache = src / "out/.aegis-dev-sync"
     for path in (src, src / "v8", src / "out", out, cache):
         if path.resolve() != path:
             raise ValueError(f"源码或构建目录经过链接：{path}")
+    # 旧预览机可能还保有另一版 Chromium。先核对工作树版本，再加锁和按提交校验、重放补丁。
+    expected = read_pin(project / "apps/browser/CHROMIUM_VERSION")
+    version = dict(line.split("=", 1) for line in (src / "chrome/VERSION").read_text().splitlines() if "=" in line)
+    actual = ".".join(version.get(key, "?") for key in ("MAJOR", "MINOR", "BUILD", "PATCH"))
+    if actual != expected:
+        raise ValueError(f"{src} 是 Chromium {actual}，当前工作区需要 {expected}。请用 -ChromiumRoot 指定匹配的源码目录。")
     state = cache / "state.json"
     ninja = src / "third_party/ninja/ninja.exe"
     gn = src / "buildtools/win/gn.exe"
@@ -98,8 +104,12 @@ def run(project, checkout, jobs, check_only):
             run_process([str(gn), "gen", "out/AegisRelease", "--check"], cwd=src, output=None)
         run_process([str(ninja), "-C", "out/AegisRelease", "-j", str(jobs), "chrome"], cwd=src, output=None)
         binary = out / "chrome.exe"
-        profile = Path(os.environ["LOCALAPPDATA"]) / "Aegis-Dev"
-        command = command_argv([str(binary), "--user-data-dir=" + str(profile)])
+        # 预览沿用原预览包的登录和设置，开发入口继续使用自己的资料目录。
+        profile = Path(os.environ["LOCALAPPDATA"]) / ("AegisBrowserTest/ShieldLinksPreview" if preview else "Aegis-Dev")
+        arguments = [str(binary), "--user-data-dir=" + str(profile)]
+        if preview:
+            arguments.extend(["--no-first-run", "--no-default-browser-check", "--lang=zh-CN"])
+        command = command_argv(arguments)
         # 路径来自开发者明确选择的本地源码树；校验绝对可执行文件和无 NUL 参数，
         # 禁用 shell，使资料目录中的空格及元字符保持字面值，不接受网页或远程工具选择。
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
@@ -110,14 +120,15 @@ def run(project, checkout, jobs, check_only):
 
 
 def main():
-    """PowerShell 仅传递本地工具链目录和构建选项，失败统一返回非零退出码。"""
+    """PowerShell 传入本地工具链、构建和预览选项，失败统一返回非零退出码。"""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkout", type=Path)
     parser.add_argument("--jobs", type=int, choices=range(1, 257), default=4, metavar="N")
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--preview", action="store_true", help="使用独立的中文预览资料目录")
     args = parser.parse_args()
     try:
-        run(PROJECT, args.checkout, args.jobs, args.check_only)
+        run(PROJECT, args.checkout, args.jobs, args.check_only, args.preview)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Aegis 启动失败：{error}", file=sys.stderr)
         return 1

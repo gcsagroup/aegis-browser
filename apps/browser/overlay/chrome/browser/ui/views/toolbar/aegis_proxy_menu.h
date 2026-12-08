@@ -24,6 +24,7 @@ bool UpdateLatencyOnly(views::View* panel,
                        const base::DictValue& current);
 // 选择和测速回调均携带生成菜单时的账号，实际授权由订阅服务重新检查。
 // 普通窗口传入当前 HTTP(S) 页的主机名，其他页面传空。标题只展示可确定的自动分流结果。
+// 访客菜单只提供显式登录；代理设置入口随账号显示。生成或刷新菜单不会触发导航。
 void AppendProxyMenu(
     views::View* panel,
     const base::DictValue& state,
@@ -31,6 +32,7 @@ void AppendProxyMenu(
     base::RepeatingCallback<void(std::string)> measure,
     CopyText copy,
     base::RepeatingCallback<void(std::string, std::string)> select,
-    base::RepeatingClosure settings);
+    base::RepeatingClosure settings,
+    base::RepeatingClosure sign_in);
 }  // namespace aegis::link
 #endif

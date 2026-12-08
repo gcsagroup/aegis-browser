@@ -1,4 +1,4 @@
-"""Read password-dialog and native menu resources using Chromium's real GRIT.
+"""用 Chromium GRIT 验证密码对话框、外观面板和「关于」入口的桌面译文。
 
 Install the pinned dependency from grit-test-requirements.txt before running.
 """
@@ -16,16 +16,20 @@ MESSAGES = (
     "IDS_PASSWORD_MANAGER_IMPORT_DIALOG_TITLE",
     "IDS_PASSWORD_MANAGER_EXPORT_DIALOG_TITLE",
     "IDS_AEGIS_SETTINGS_MENU",
+    "IDS_SIDE_PANEL_CUSTOMIZE_CHROME_TITLE",
+    "IDS_SETTINGS_ABOUT_PROGRAM",
 )
 EXPECTED = {
     "en": (
-        "Import Passwords To Aegis Browser",
-        "Export Passwords From Aegis Browser",
-        "Aegis Browser",
+        "Import Passwords To Aegis",
+        "Export Passwords From Aegis",
+        "Aegis",
+        "Customize Aegis",
+        "About Aegis",
     ),
-    "zh-CN": ("将密码导入 Aegis Browser", "从 Aegis Browser 导出密码", "Aegis Browser"),
-    "zh-HK": ("匯入密碼至 Aegis Browser", "從 Aegis Browser 匯出密碼", "Aegis Browser"),
-    "zh-TW": ("將密碼匯入 Aegis Browser", "從 Aegis Browser 匯出密碼", "Aegis Browser"),
+    "zh-CN": ("将密码导入 Aegis", "从 Aegis 导出密码", "Aegis", "自定义 Aegis", "关于 Aegis"),
+    "zh-HK": ("匯入密碼至 Aegis", "從 Aegis 匯出密碼", "Aegis", "自訂 Aegis", "關於 Aegis"),
+    "zh-TW": ("將密碼匯入 Aegis", "從 Aegis 匯出密碼", "Aegis", "自訂 Aegis", "關於 Aegis"),
 }
 
 
@@ -55,6 +59,7 @@ def main():
     app = args.src / "chrome/app"
     source = parse_source(app / "chromium_strings.grd")
     settings = parse_source(app / "settings_strings.grdp")
+    branded = parse_source(app / "settings_chromium_strings.grdp")
     # Retain production messages and translation paths. Isolating these desktop
     # labels avoids unrelated feature flags and resource IDs. The native menu
     # uses the product's untranslated proper name from settings_strings.grdp.
@@ -81,13 +86,19 @@ def main():
     for name in MESSAGES:
         matches = [node for document in (source, settings)
                    for node in document.iter("message") if node.get("name") == name]
+        if name == "IDS_SETTINGS_ABOUT_PROGRAM":
+            # 同一 ID 也用于 Chrome for Testing，桌面 Aegis 构建选择 else 分支。
+            matches = [node for node in branded.findall(".//else/message")
+                       if node.get("name") == name]
         if len(matches) != 1:
             raise AssertionError(f"Expected one production definition for {name}")
         messages.append(copy.deepcopy(matches[0]))
     document = ET.tostring(fixture, encoding="unicode")
     args.output.mkdir(parents=True, exist_ok=True)
     for lang, expected in EXPECTED.items():
-        root = grd_reader.Parse(io.StringIO(document), dir=str(app))
+        # 与桌面 GN 相同，先匹配原 XTB，再在输出阶段应用品牌名。
+        root = grd_reader.Parse(io.StringIO(document), dir=str(app),
+                                defines={"aegis_desktop_brand": True})
         root.SetOutputLanguage(lang)
         root.RunGatherers()
         root.InitializeIds()
@@ -98,7 +109,7 @@ def main():
             actual = resources[root.GetIdMap()[name]].decode("utf-8")
             if actual != text:
                 raise AssertionError(f"{lang} {name}: {actual!r} != {text!r}")
-    print("PASS: 12 password import/export and native menu strings in GRIT-generated language packs")
+    print("PASS: 20 desktop labels in GRIT-generated language packs")
 
 
 if __name__ == "__main__":

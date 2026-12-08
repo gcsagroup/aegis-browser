@@ -76,7 +76,7 @@ input::placeholder { color: var(--muted);
   align-items: center;
   gap: 12px;
   border-block-end: 1px solid var(--line);
-  padding: 18px max(24px, calc((100vw - 1040px) / 2));
+  padding-block: 18px;
   background: var(--surface);
 }
 
@@ -94,43 +94,36 @@ svg { inline-size: 22px;
  stroke-linejoin: round;
  flex: none; }
 
-h1 { margin: 0;
- font-size: 18px;
- font-weight: 550;
- letter-spacing: -.01em; }
-
 .channel { margin-inline-start: auto;
  font-size: 11px;
  color: var(--muted); }
 
-main { max-inline-size: 1040px;
- margin: 0 auto;
- padding: 32px 24px 48px; }
+/* 标题和表单的横向边界由共享设置栏控制。 */
+main { padding-block: 32px 48px; }
 
 .intro { margin-block-end: 26px; }
 
 h2 { margin: 0 0 6px;
- font-size: 24px;
- font-weight: 550;
- letter-spacing: -.02em; }
+ font-size: 14px;
+ font-weight: 500; }
 
 .intro > p { margin: 0;
  color: var(--muted);
  max-inline-size: 72ch; }
 
 .workspace { display: grid;
- grid-template-columns: minmax(0, 1fr) 260px;
- gap: 28px;
- align-items: start; }
+ grid-template-columns: minmax(0, 1fr);
+ gap: 26px; }
 
 form { min-inline-size: 0;
- background: var(--surface);
- border: 1px solid var(--line);
- border-radius: 12px; }
+ background: var(--settings-paper);
+ border: var(--settings-card-border, 0);
+ border-radius: var(--settings-radius);
+ box-shadow: var(--settings-card-shadow); }
 
 fieldset { min-inline-size: 0;
  border: 0;
- padding: 0 24px;
+ padding: 0 var(--settings-pad);
  margin: 0; }
 
 legend { padding: 20px 0 12px;
@@ -242,7 +235,7 @@ input[aria-invalid='true'] { border-color: var(--error); }
  border-color: var(--accent);
  color: var(--surface); }
 
-.connection { padding: 20px 0; }
+.connection { min-inline-size: 0; }
 
 .connection h3 { margin-block-end: 12px; }
 
@@ -292,14 +285,11 @@ input[aria-invalid='true'] { border-color: var(--error); }
  color: var(--muted);
  font-size: 12px; }
 @media (max-width: 760px) {
-  .workspace { grid-template-columns: 1fr;
- gap: 0; }
-  .connection { padding: 26px 0 0; }
-  .page-header { padding: 14px 16px;
+  .page-header { padding-block: 14px;
  flex-wrap: wrap;
  gap: 8px; }
   .channel { margin-inline-start: 0; }
-  main { padding: 24px 16px; }
+  main { padding-block: 24px; }
 }
 @media (max-width: 420px) {
   .field-grid { grid-template-columns: 1fr; }

@@ -3,7 +3,8 @@
 param(
     [string]$ChromiumRoot = $env:CHROMIUM_ROOT,
     [switch]$CheckOnly,
-    [ValidateRange(1, 256)][int]$Jobs = 4
+    [ValidateRange(1, 256)][int]$Jobs = 4,
+    [switch]$Preview
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,7 +24,7 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 # 工具链脚本会替换 PATH、TEMP 等进程变量。放在独立 PowerShell 中运行，
 # 让浏览器继承构建环境，同时使调用者的终端在脚本退出后继续使用原环境。
 $worker = {
-    param($project, $checkout, $python, $jobs, $mode)
+    param($project, $checkout, $python, $jobs, $mode, $profileMode)
     $ErrorActionPreference = 'Stop'
     $environmentScript = Join-Path (Split-Path -Parent $checkout) 'tools/build-env.ps1'
     if (Test-Path -LiteralPath $environmentScript -PathType Leaf) { . $environmentScript }
@@ -32,6 +33,7 @@ $worker = {
     $env:PYTHONUTF8 = '1'
     $arguments = @('-B', (Join-Path $project 'scripts/dev/windows_browser.py'), $checkout, '--jobs', $jobs)
     if ($mode -eq 'check') { $arguments += '--check-only' }
+    if ($profileMode -eq 'preview') { $arguments += '--preview' }
     & $python @arguments
     exit $LASTEXITCODE
 }
@@ -43,5 +45,6 @@ $shell = if ($PSVersionTable.PSEdition -eq 'Core') {
     if ($modernShell) { $modernShell.Source } else { Join-Path $PSHOME 'powershell.exe' }
 }
 $mode = if ($CheckOnly) { 'check' } else { 'run' }
-& $shell -NoLogo -NoProfile -NonInteractive -Command $worker -Args $PSScriptRoot,$checkout,$python,$Jobs,$mode
+$profileMode = if ($Preview) { 'preview' } else { 'development' }
+& $shell -NoLogo -NoProfile -NonInteractive -Command $worker -Args $PSScriptRoot,$checkout,$python,$Jobs,$mode,$profileMode
 exit $LASTEXITCODE

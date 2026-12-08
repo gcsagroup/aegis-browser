@@ -1,0 +1,101 @@
+From 8167a22eaddf3b53f1c0ce923e5efdb83190b4ae Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 21:48:27 +0800
+Subject: [PATCH] Align the Aegis content column with native settings pages
+
+
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 1a21b08f8f7fb9667e16f734d6ce82b8c5450426..810efe1c266b0a9456d698c9e95c91182962815d 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -1,6 +1,6 @@
+ <link rel="stylesheet" href="aegis/enhancements.css">
+ <style>
+- :host { display:block; margin: 24px auto; max-width: var(--settings-width); padding: 0 var(--settings-pad); background: transparent; }
++ :host { padding-block: 24px; background: transparent; }
+  iframe { display:block; width:100%; min-height:320px; border:0; color-scheme:light dark; }
+  settings-downloads-page { display:block; margin-bottom:24px; }
+  .hub { display:grid; grid-auto-rows:1fr; gap:12px; }
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
+index 55ecaa320303c39dfa5611d570b40ea6f5d3ffd1..3171c0b4673cec55ed90b71edb792dea2efbcd31 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html
+@@ -12,65 +12,66 @@ ${this.showResetProfileBanner_ ? html`
+ ` : ''}
+ 
+ <cr-view-manager id="switcher" ?show-all="${this.shouldShowAll_()}">
++  <!-- Aegis 各分区与原生设置共用居中内容栏，标题和卡片随窗口一起缩放。 -->
+   <div slot="view" id="aegis">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS) ? html`
+-      <settings-aegis-page mode="home"></settings-aegis-page>
++      <settings-aegis-page mode="home" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisAi">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_AI) ? html`
+-      <settings-aegis-page mode="ai"></settings-aegis-page>
++      <settings-aegis-page mode="ai" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisExperiments">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_EXPERIMENTS) ? html`
+-      <settings-aegis-page mode="experiments"></settings-aegis-page>
++      <settings-aegis-page mode="experiments" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisDownloads">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_DOWNLOADS) ? html`
+-      <settings-aegis-page mode="downloads"></settings-aegis-page>
++      <settings-aegis-page mode="downloads" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisOcr">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_OCR) ? html`
+-      <settings-aegis-page mode="ocr"></settings-aegis-page>
++      <settings-aegis-page mode="ocr" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisTools">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_TOOLS) ? html`
+-      <settings-aegis-page mode="tools"></settings-aegis-page>
++      <settings-aegis-page mode="tools" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisEnhancements">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_ENHANCEMENTS) ? html`
+-      <settings-aegis-page mode="enhancements"></settings-aegis-page>
++      <settings-aegis-page mode="enhancements" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <!-- 全局搜索可通过入口定位这两个工具；编辑器和代理会话仅在自己的路由运行。 -->
+   <div slot="view" id="aegisScripts">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_SCRIPTS) ? html`
+-      <settings-aegis-page mode="scripts"></settings-aegis-page>
++      <settings-aegis-page mode="scripts" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisProxy">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_PROXY) ? html`
+-      <settings-aegis-page mode="proxy"></settings-aegis-page>
++      <settings-aegis-page mode="proxy" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisReading">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_READING) ? html`
+-      <settings-aegis-page mode="reading"></settings-aegis-page>
++      <settings-aegis-page mode="reading" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisGestures">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_GESTURES) ? html`
+-      <settings-aegis-page mode="gestures"></settings-aegis-page>
++      <settings-aegis-page mode="gestures" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisPrivacy">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_PRIVACY) ? html`
+-      <settings-aegis-page mode="privacy"></settings-aegis-page>
++      <settings-aegis-page mode="privacy" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
+   ${this.showPage_(this.pageVisibility_?.people) ? html`

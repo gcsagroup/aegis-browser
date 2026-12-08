@@ -22,8 +22,7 @@ export function getHtml(this: SettingsAboutPageElement) {
 </if>
 <if expr="not _google_chrome and not _is_chrome_for_testing">
     <img id="productLogo" @click="${this.onProductLogoClick_}"
-        srcset="chrome://theme/current-channel-logo@1x 1x,
-                chrome://theme/current-channel-logo@2x 2x"
+        src="/aegis/account_icon.png"
         alt="$i18n{aboutProductLogoAlt}"
         role="presentation">
 </if>

@@ -1787,12 +1787,6 @@ document.addEventListener('DOMContentLoaded', () => {
       ?.setRequestHandler(requestSettings);
   const main = document.querySelector('main');
   if (!main) throw Error('缺少设置主区域');
-  if (embeddedSettings) {
-    const reportHeight = () => { parent.postMessage({type: 'aegis-settings-height',
-      height: main.getBoundingClientRect().height + 24}, 'chrome://settings'); };
-    new ResizeObserver(reportHeight).observe(main);
-    reportHeight();
-  }
   main.inert = true;
   const loading = document.createElement('section'); loading.setAttribute('role', 'status');
   loading.textContent = settingsText('正在读取配置…', 'Loading settings…', '正在讀取設定…');
@@ -1801,6 +1795,15 @@ document.addEventListener('DOMContentLoaded', () => {
     loading.textContent = settingsText('配置读取失败。请重试后再修改。', 'Settings could not be loaded. Retry before editing.', '設定讀取失敗。請重試後再修改。');
     const retry = document.createElement('button'); retry.type = 'button';
     retry.textContent = settingsText('重试', 'Retry', '重試'); retry.onclick = () => { location.reload(); }; loading.append(retry);
+    if (embeddedSettings) main.remove();
+  }).finally(() => {
+    if (!embeddedSettings) return;
+    // 首次回报包含已保存的控件状态或错误提示；后续只同步正文尺寸。
+    const surface = main.isConnected ? main : loading;
+    const reportHeight = () => parent.postMessage({type: 'aegis-settings-height',
+      height: surface.getBoundingClientRect().height + 24}, 'chrome://settings');
+    new ResizeObserver(reportHeight).observe(surface);
+    reportHeight();
   });
 });
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>鼠标手势 · Aegis Browser</title>
+  <title>鼠标手势 · Aegis</title>
   <link rel="stylesheet" href="gestures.css">
   <link rel="stylesheet" href="settings_shared.css">
 </head>
@@ -15,8 +15,8 @@
     </header>
     <section class="settings-card" aria-labelledby="options-title">
       <h2 id="options-title">基本设置</h2>
-      <label class="switch-row"><span><strong>启用鼠标手势</strong><small>右键轻点仍打开菜单。按住 Shift 再右键可临时跳过手势。</small></span><input id="enabled" type="checkbox"></label>
-      <label class="switch-row"><span><strong>显示轨迹与动作提示</strong><small>画到哪里、将执行什么，一眼看清。</small></span><input id="showTrail" type="checkbox"></label>
+      <label class="settings-row switch-row"><span><strong>启用鼠标手势</strong><small>右键轻点仍打开菜单。按住 Shift 再右键可临时跳过手势。</small></span><input id="enabled" type="checkbox" role="switch"></label>
+      <label class="settings-row switch-row"><span><strong>显示轨迹与动作提示</strong><small>画到哪里、将执行什么，一眼看清。</small></span><input id="showTrail" type="checkbox" role="switch"></label>
       <label class="threshold" for="threshold">识别距离 <output id="thresholdValue">16</output> 像素</label>
       <input id="threshold" type="range" min="8" max="64" value="16">
       <p class="hint">距离越大，越不容易被小幅抖动触发。斜线方向不明确时不执行；按 Esc 或切换窗口可取消。</p><p id="options-status" role="status" aria-live="polite"></p><button id="resetOptions" type="button">恢复默认基本选项</button>

@@ -1,0 +1,35 @@
+From 1aba9cd52b877f4fd590c9e9c1967d118c1bec66 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 21:44:03 +0800
+Subject: [PATCH] Add a localized sync subtitle to the Aegis Link settings card
+
+
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index f12cbc522ce97c0a92a282c57dedd90a153751f2..1e5b359490c2a59f987a24ebf2862d4de6919286 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -41,7 +41,7 @@
+ </header>
+ <template is="dom-if" if="[[isMode_(mode, 'home')]]"><p>$i18n{aegisSettingsDescription}</p><nav class="hub" aria-label="$i18n{aegisSettingsTitle}">
+   <a href="/aegisPrivacy"><cr-icon icon="settings:security"></cr-icon><span><strong>$i18n{aegisPrivacyTitle}</strong><small>$i18n{aegisPrivacyDescription}</small></span></a>
+-  <if expr="is_win or is_macosx or is_linux"><a href="chrome://aegis/account.html" target="_blank" rel="noopener"><cr-icon icon="settings:person"></cr-icon><span><strong>Aegis Link</strong></span></a></if>
++  <if expr="is_win or is_macosx or is_linux"><a href="chrome://aegis/account.html" target="_blank" rel="noopener"><cr-icon icon="settings:person"></cr-icon><span><strong>Aegis Link</strong><small>$i18n{aegisLinkDescription}</small></span></a></if>
+   <a href="/aegisEnhancements"><cr-icon icon="settings:chrome-extension"></cr-icon><span><strong>$i18n{aegisEnhancementsTitle}</strong><small>$i18n{aegisEnhancementsDescription}</small></span></a>
+   <template is="dom-if" if="[[proxyAvailable_]]"><a href="/aegisProxy"><cr-icon icon="settings20:router"></cr-icon><span><strong>$i18n{aegisProxyTitle}</strong></span></a></template>
+   <a href="/aegisReading"><cr-icon icon="settings:translate"></cr-icon><span><strong>$i18n{aegisReadingTitle}</strong><small>$i18n{aegisReadingDescription}</small></span></a>
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index 88b4c8513c36a6ec4876b974dbb93f77d83f7c00..45ca50841c22c60039b29b7d27b2ebf4d364432a 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -297,6 +297,11 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+   html_source->AddString("aegisToolsTitle", chinese ? (traditional ? "本機工具連線" : "本机工具连接") : "Local tool connections");
+   html_source->AddString("aegisAgentSettingsTitle", chinese ? (traditional ? "助手模型設定" : "助手模型设置") : "Assistant model settings");
+   html_source->AddString("aegisSharedModelDescription", chinese ? (traditional ? "摘要與助手共用基礎模型連線；儲存任一模型表單會更新這個連線。助手的模型池與路由、TypeSafe 金鑰另行管理。" : "摘要与助手共用基础模型连接；保存任一模型表单会更新这个连接。助手的模型池与路由、TypeSafe 密钥另行管理。") : "Summaries and the assistant share the base model connection. Saving either model form updates that connection. The assistant model pool, routing and TypeSafe key are managed separately.");
++  html_source->AddString(
++      "aegisLinkDescription",
++      chinese ? (traditional ? "跨裝置同步書籤、瀏覽記錄和設定"
++                             : "跨设备同步书签、浏览记录和设置")
++              : "Sync bookmarks, browsing history and settings across devices");
+   html_source->AddString("aegisEnhancementsDescription", chinese ? (traditional ? "網站規則與腳本管理入口" : "网站规则与脚本管理入口") : "Site rules and script manager");
+   html_source->AddString("aegisReadingDescription", chinese ? (traditional ? "預設外觀、自動預覽網站與翻譯語言包" : "默认外观、自动预览网站与翻译语言包") : "Default appearance, automatic previews and language packs");
+   html_source->AddString("aegisGesturesDescription", chinese ? (traditional ? "手勢動作、軌跡、網站例外與練習" : "手势动作、轨迹、网站例外与练习") : "Actions, trails, site exceptions and practice");

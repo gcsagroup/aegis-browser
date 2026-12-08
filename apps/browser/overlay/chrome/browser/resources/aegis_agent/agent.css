@@ -338,18 +338,6 @@ summary {
   gap: 6px;
 }
 
-.toggle-row {
-  align-items: center;
-  color: var(--text);
-  display: flex;
-  gap: 8px;
-}
-
-.toggle-row input[type='checkbox'] {
-  min-height: 18px;
-  width: 18px;
-}
-
 .count-badge {
   background: color-mix(in srgb, var(--primary) 12%, transparent);
   border-radius: 999px;
@@ -579,17 +567,9 @@ summary {
 }
 
 .model-capabilities {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
+  display: grid;
 }
 
-.model-capabilities label {
-  align-items: center;
-  display: inline-flex;
-  font-size: 12px;
-  gap: 6px;
-}
 
 input[type='checkbox'],
 input[type='radio'] {
@@ -861,15 +841,13 @@ input[type='radio'] {
   align-items: start;
 }
 
-#reading-view label:has(input[type='checkbox']),
-#reading-research-settings label:has(input[type='checkbox']) {
+#reading-view label:has(input[type='checkbox']:not([role='switch'])) {
   display: flex;
   align-items: start;
   gap: 8px;
 }
 
-#reading-view input[type='checkbox'],
-#reading-research-settings input[type='checkbox'] {
+#reading-view input[type='checkbox']:not([role='switch']) {
   flex: 0 0 16px;
   width: 16px;
   height: 16px;
@@ -972,9 +950,15 @@ body.settings-only .card {
   padding: var(--settings-pad);
   color: var(--settings-text);
   background: var(--settings-paper);
-  border: 1px solid var(--settings-border);
+  border: var(--settings-card-border, 0);
   border-radius: var(--settings-radius);
-  box-shadow: none;
+  box-shadow: var(--settings-card-shadow);
+}
+
+body.settings-only .card > summary {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
 }
 
 body.settings-only .language-pack-filters {
@@ -1089,7 +1073,7 @@ body[data-mobile-settings] details.card > label { display: flex;
  min-height: 48px;
  gap: 12px; }
 
-body[data-mobile-settings] details.card > label > input[type='checkbox'] { flex: none;
+body[data-mobile-settings] details.card > label > input[type='checkbox']:not([role='switch']) { flex: none;
  width: 20px; }
 
 body.mobile-agent-shell {

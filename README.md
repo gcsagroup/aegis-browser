@@ -20,6 +20,10 @@ Aegis Browser 1.0.3 is available for iPhone and iPad. This maintenance release u
 
 ## Desktop account and sync
 
+**Sign in to Aegis Browser** in the toolbar avatar menu opens the sign-in page directly. When signed out, you can open **Aegis Link** or **Proxy settings** to read about that feature. Select **Sign in to Aegis Link** on either page to sign in. Back returns to the settings page you opened.
+
+In a regular Windows x64 window, the shield menu shows **Direct connection** when signed out. Select **Sign in to Aegis Link** to open the sign-in tab. Once signed in, the gear opens proxy settings.
+
 On first launch, choose **Sign in to Aegis Link** or **Not now** in the welcome window. Signing in from the welcome window or the toolbar avatar opens the browser’s New Tab page. If an external link started the browser, it opens that link after the welcome window closes. Open the toolbar avatar to see your account name and email. **Manage your Aegis Link account** opens the account overview in the portal (`/account`). Choose **Sign out of Aegis Browser** in the avatar menu or account settings to open the same confirmation dialog in the current tab. Extensions stay installed by default. You can review and choose to remove eligible account extensions and their data from this device. **Your account in Aegis Browser** lets you choose what to sync. Enabled items sync automatically after sign-in.
 
 Sign in to the same account on each device with **Bookmarks** enabled. On a profile’s first sign-in, its bookmarks bar, other bookmarks, mobile bookmarks and subfolders merge automatically with the account. Other enabled categories also sync automatically on first sign-in. Entries kept private across account changes or upgrades stay on the device. Later edits, moves and deletions sync by bookmark. On upgrade, bookmarks in the original account folder move back to the bookmarks bar. If two devices make conflicting edits, choose **Resolve sync issues** on the account page. Older passphrase-encrypted copies require their original passphrase once.

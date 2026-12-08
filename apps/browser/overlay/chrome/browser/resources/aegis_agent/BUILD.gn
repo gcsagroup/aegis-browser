@@ -1,5 +1,6 @@
 # Copyright 2026 GCSA
 
+import("//chrome/app/theme/gcsa_aegis/desktop_icon.gni")
 import("//ui/webui/resources/tools/build_webui.gni")
 
 generate_grd("local_ai_resources") {
@@ -60,8 +61,13 @@ build_webui("build") {
   static_files = [
     "agent.css",
     "agent.html",
-    "product_logo.svg",
   ]
+  if (aegis_use_desktop_icon) {
+    extra_grdp_deps += [ "$aegis_icon_target:aegis_agent_logo" ]
+    extra_grdp_files += [ "$aegis_icon_gen_dir/aegis_agent_logo.grdp" ]
+  } else {
+    static_files += [ "product_logo.svg" ]
+  }
   ts_files = [
     "agent.ts",
     "mobile_settings.ts",

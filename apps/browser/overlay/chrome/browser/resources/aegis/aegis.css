@@ -782,9 +782,6 @@ body[data-workspace] #enhancement-navigation:not([hidden]) {
   gap: 8px 20px;
 }
 
-body[data-workspace] h1 { font-size: 24px;
- font-weight: 500; }
-
 body[data-workspace] h2 { font-size: 17px;
  font-weight: 600; }
 
@@ -1069,19 +1066,18 @@ body[data-workspace], body[data-settings] {
 }
 body[data-workspace] { background: var(--settings-bg); }
 body[data-workspace] .page {
-  box-sizing: content-box;
-  max-width: var(--settings-width);
   gap: 16px;
-  padding: 32px var(--settings-pad);
+  padding-block: 32px;
 }
 body[data-settings] .page { gap: 16px; }
+body[data-settings] .page > section > h2 { font: 500 14px/20px system-ui, sans-serif; }
 body[data-settings] .page > section,
 body[data-workspace] .page > section:not(.reading-workspace) {
-  border: 1px solid var(--settings-border);
+  border: var(--settings-card-border, 0);
   border-radius: var(--settings-radius);
   padding: var(--settings-pad);
   background: var(--settings-paper);
-  box-shadow: none;
+  box-shadow: var(--settings-card-shadow);
 }
 body[data-workspace='protection'] .page > .overview { padding: 0; }
 body[data-workspace] .settings-page-heading { margin: 0; }

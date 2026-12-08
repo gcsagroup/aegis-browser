@@ -28,7 +28,7 @@ class WelcomeWindow {
       : profile_(profile),
         profile_hold_(std::move(hold)),
         resume_(std::move(resume)) {
-    delegate_.SetTitle(u"Aegis Browser");
+    delegate_.SetTitle(u"Aegis");
     delegate_.SetHasWindowSizeControls(true);
     auto* view =
         delegate_.SetContentsView(std::make_unique<views::WebView>(profile));

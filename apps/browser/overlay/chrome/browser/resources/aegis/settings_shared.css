@@ -2,37 +2,104 @@
    选择、校验、焦点和键盘导航交给原生 HTML 控件。 */
 :root, :host {
   color-scheme: light dark;
-  --settings-text: var(--cr-primary-text-color, light-dark(#202938, #e4eaf2));
-  --settings-muted: var(--cr-secondary-text-color, light-dark(#536375, #b4c0d0));
-  --settings-paper: var(--cr-card-background-color, light-dark(#fff, #212832));
+  --settings-text: var(--cr-primary-text-color, light-dark(#202124, #e8eaed));
+  --settings-muted: var(--cr-secondary-text-color, light-dark(#5f6368, #bdc1c6));
+  --settings-paper: var(--cr-card-background-color, light-dark(#fff, #292a2d));
   --settings-bg: light-dark(#f5f7fa, #171c24);
   --settings-soft: light-dark(#f2f5fa, #293342);
   --settings-border: light-dark(#d9e1ea, #404b59);
   --settings-accent: light-dark(#165bc3, #a6c8ff);
   --settings-on-accent: light-dark(#fff, #102d52);
   --settings-selected: light-dark(#e8f0ff, #2f4361);
-  --settings-width: 840px;
-  --settings-radius: 14px;
-  --settings-pad: clamp(16px, 3vw, 24px);
+  /* 独立文档与设置外壳共用内容上限和两侧留白；嵌入表单直接铺满父栏。 */
+  --settings-width: var(--cr-centered-card-max-width, 840px);
+  --settings-column-width: calc(100% - 2 * var(--settings-column-inset, 20px));
+  --settings-radius: var(--cr-card-border-radius, 8px);
+  --settings-pad: var(--cr-section-padding, 20px);
+  --settings-card-shadow: var(--cr-card-shadow, 0 1px 2px rgb(0 0 0 / 30%), 0 2px 6px 2px rgb(0 0 0 / 15%));
+  /* 设置外壳与嵌入文档各自加载此值，为跨框架的卡片阴影和焦点环预留绘制空间。 */
+  --settings-frame-gutter: 8px;
+  --settings-divider: var(--cr-separator-line, 1px solid light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 12%)));
 }
 body.settings-surface {
-  box-sizing: border-box; min-height: 100dvh; margin: 0; padding: 32px var(--settings-pad);
+  box-sizing: border-box; min-height: 100dvh; margin: 0; padding: 32px 0;
   color: var(--settings-text); background: var(--settings-bg); font: 14px/1.5 system-ui,sans-serif;
 }
-body.settings-surface > main, body.settings-surface > #enhancement-root { width: 100%; max-width: var(--settings-width); min-width: 0; margin-inline: auto; }
+.settings-column, body.settings-surface > main, body.settings-surface > #enhancement-root, body[data-workspace] > main.page {
+  box-sizing: border-box; width: var(--settings-column-width); max-width: var(--settings-width);
+  min-width: 0; margin-inline: auto; padding-inline: 0;
+}
+/* 内边距属于上报高度的正文盒。卡片仍与父页同宽，首尾及两侧的阴影都在 iframe 内绘制。 */
+:is(body[data-settings], body.settings-only, body.settings-surface.embedded-account) > :is(main, section[role="status"]) {
+  box-sizing: border-box;
+  padding: var(--settings-frame-gutter);
+}
+/* 跨 WebUI 的表单保留 input 的标签、键盘和 checked/change 契约，外观与 cr-toggle 共用颜色和尺寸。 */
+input[type="checkbox"][role="switch"] {
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  vertical-align: middle;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: var(--color-toggle-button-track-off, light-dark(#e3e3e3, #444746));
+  color: var(--color-toggle-button-thumb-off, light-dark(#747775, #8e918f));
+  cursor: pointer;
+}
+input[role="switch"]::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  transform: translateY(-50%);
+}
+input[type="checkbox"][role="switch"]:checked {
+  background: var(--color-toggle-button-track-on, light-dark(#0b57d0, #a8c7fa));
+  border-color: transparent;
+  color: var(--color-toggle-button-thumb-on, light-dark(white, #062e6f));
+}
+input[role="switch"]:checked::before { inset-inline-start: 11px; width: 12px; height: 12px; }
+input[type="checkbox"][role="switch"]:focus-visible { outline: 2px solid var(--settings-accent); outline-offset: 2px; }
+input[type="checkbox"][role="switch"]:disabled { opacity: .38; cursor: default; }
+@media (prefers-reduced-motion: no-preference) {
+  input[role="switch"]::before { transition: inset-inline-start 80ms linear, width 80ms linear, height 80ms linear; }
+}
+@media (forced-colors: active) {
+  input[type="checkbox"][role="switch"] { forced-color-adjust: none; color: ButtonText; background: Canvas; }
+  input[type="checkbox"][role="switch"]:checked { color: HighlightText; background: Highlight; }
+  input[type="checkbox"][role="switch"]:disabled { border-color: GrayText; color: GrayText; background: Canvas; opacity: 1; }
+}
 /* 条件区域由原有状态模型控制，组件布局须尊重 hidden。 */
 :is(.settings-back,.settings-page-heading,.settings-card,.settings-filters,.settings-action)[hidden] { display: none !important; }
 .settings-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  min-width: 0; padding-block: 12px; border-bottom: 1px solid var(--settings-border);
+  box-sizing: border-box; min-width: 0; min-height: 48px; padding-block: 8px; border-bottom: var(--settings-divider);
 }
+.settings-row:has(.hint, small) { min-height: 64px; }
+.settings-row:has(> input[role="switch"]) { flex-wrap: nowrap; cursor: pointer; }
+.settings-row > input[role="switch"] { order: 1; margin-inline-start: auto; }
+.settings-row :is(.name, strong) { color: var(--settings-text); font-size: inherit; font-weight: 400; }
+.settings-row :is(.hint, small) { color: var(--settings-muted); font-size: inherit; line-height: 1.5; }
 .settings-row:last-child { border-bottom: 0; }
 .settings-row > :is(input,select) { flex: none; max-width: 55%; }
 .settings-page-heading {
-  display: flex; align-items: center; flex-wrap: nowrap; gap: 12px; margin: 0 0 20px;
+  display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; margin-block: 0 12px;
 }
+/* 独立 WebUI 和脚本编辑器沿用原生分组标题的字号、字重和字距。 */
 .settings-page-heading :is(h1,h2), .settings-page-heading [id='workspace-title'] {
-  font: 600 22px/1.35 system-ui,sans-serif; color: var(--settings-text); margin: 0; overflow-wrap: anywhere;
+  font-family: inherit; font-size: 14px; font-weight: 400; line-height: 20px;
+  letter-spacing: .25px; color: var(--settings-text); margin: 0; overflow-wrap: anywhere;
 }
 .settings-page-heading > img { width: 32px; height: 32px; object-fit: contain; }
 .settings-back, button.settings-back {
@@ -52,8 +119,8 @@ body.settings-surface > main, body.settings-surface > #enhancement-root { width:
 }
 .settings-card, :host section.settings-card {
   box-sizing: border-box; min-width: 0; margin: 0 0 16px; padding: var(--settings-pad);
-  border: 1px solid var(--settings-border); border-radius: var(--settings-radius);
-  background: var(--settings-paper); color: var(--settings-text); box-shadow: none;
+  border: 0; border-radius: var(--settings-radius);
+  background: var(--settings-paper); color: var(--settings-text); box-shadow: var(--settings-card-shadow);
 }
 .settings-card a:any-link:not(.settings-action,.settings-back) {
   color: var(--settings-accent); text-decoration: none; border-radius: 4px;
@@ -61,7 +128,7 @@ body.settings-surface > main, body.settings-surface > #enhancement-root { width:
 .settings-card a:any-link:not(.settings-action,.settings-back):hover { background: var(--settings-selected); }
 .settings-section-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .settings-section-head > div:first-child { flex: 1 1 220px; min-width: 0; }
-.settings-section-head h2, .settings-card > h2 { margin: 0; font: 600 16px/1.45 system-ui,sans-serif; }
+.settings-section-head h2, .settings-card h2 { margin: 0; font-family: inherit; font-size: 14px; font-weight: 500; line-height: 20px; }
 .settings-section-head p, .settings-note { margin: 4px 0 0; color: var(--settings-muted); line-height: 1.55; }
 .settings-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .settings-action, .settings-card button:not(.settings-back, select button), .settings-card label.file {
@@ -133,10 +200,10 @@ select.aegis-select:enabled:hover, select.aegis-select:open { border-color: var(
 }
 @media (forced-colors: active) {
   .settings-back::before { background: ButtonText; forced-color-adjust: none; }
+  :root, :host { --settings-card-border: 1px solid CanvasText; }
+  .settings-card, :host section.settings-card { border: 1px solid CanvasText; }
 }
 @media (max-width: 620px) {
-  body.settings-surface { padding: 20px 12px; }
-  .settings-page-heading { margin-bottom: 14px; }
-  .settings-page-heading h1 { font-size: 20px; }
+  body.settings-surface { padding-block: 20px; }
   .settings-filters > label:last-child:not(:first-child) { flex: 1 1 120px; }
 }

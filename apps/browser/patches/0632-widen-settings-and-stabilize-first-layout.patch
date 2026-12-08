@@ -1,0 +1,565 @@
+From b1b5660a7173ff71fc1231aaeab29d5153c9d030 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 13:26:04 +0800
+Subject: [PATCH] Widen settings columns and reveal each section after its
+ first layout
+
+
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index c198379f305b81efeeba11cff691ef0441a3356f..c8923a88495117ea6ad274ab8bed264f7fbdc78b 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -172,10 +172,6 @@ if (!welcomeWindow && menuView() !== "signout") {
+ if (embedded) {
+   document.body.classList.add("embedded-account");
+   el("account-back").hidden = true;
+-  const main = document.querySelector("main");
+-  new ResizeObserver(() => parent.postMessage({
+-    type: "aegis-settings-height", height: main.getBoundingClientRect().height,
+-  }, "chrome://settings")).observe(main);
+ }
+ if (welcomeWindow) {
+   // 离线时在登录按钮的原位置重试，始终保留跳过入口，不跳入无法返回的登录页。
+@@ -376,5 +372,14 @@ if (redirectToSettings) {
+ } else {
+   if (welcomeWindow && location.hash === "#welcome") show(null);
+   else el("heading").textContent = tr("checking");
+-  void refresh();
++  void refresh().finally(() => {
++    if (!embedded) return;
++    // 身份核验决定显示登录页还是同步表单，首次测量必须在该决定之后。
++    const main = document.querySelector("main");
++    const reportHeight = () => parent.postMessage({
++      type: "aegis-settings-height", height: main.getBoundingClientRect().height,
++    }, "chrome://settings");
++    new ResizeObserver(reportHeight).observe(main);
++    reportHeight();
++  });
+ }
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index 126cfbfd84d77f185bb1763ee05f4ef47d2fb498..a71aab7a53d85c46a941a2d282ff335019d5d45b 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1787,12 +1787,6 @@ document.addEventListener('DOMContentLoaded', () => {
+       ?.setRequestHandler(requestSettings);
+   const main = document.querySelector('main');
+   if (!main) throw Error('缺少设置主区域');
+-  if (embeddedSettings) {
+-    const reportHeight = () => { parent.postMessage({type: 'aegis-settings-height',
+-      height: main.getBoundingClientRect().height + 24}, 'chrome://settings'); };
+-    new ResizeObserver(reportHeight).observe(main);
+-    reportHeight();
+-  }
+   main.inert = true;
+   const loading = document.createElement('section'); loading.setAttribute('role', 'status');
+   loading.textContent = settingsText('正在读取配置…', 'Loading settings…', '正在讀取設定…');
+@@ -1801,6 +1795,15 @@ document.addEventListener('DOMContentLoaded', () => {
+     loading.textContent = settingsText('配置读取失败。请重试后再修改。', 'Settings could not be loaded. Retry before editing.', '設定讀取失敗。請重試後再修改。');
+     const retry = document.createElement('button'); retry.type = 'button';
+     retry.textContent = settingsText('重试', 'Retry', '重試'); retry.onclick = () => { location.reload(); }; loading.append(retry);
++    if (embeddedSettings) main.remove();
++  }).finally(() => {
++    if (!embeddedSettings) return;
++    // 首次回报包含已保存的控件状态或错误提示；后续只同步正文尺寸。
++    const surface = main.isConnected ? main : loading;
++    const reportHeight = () => parent.postMessage({type: 'aegis-settings-height',
++      height: surface.getBoundingClientRect().height + 24}, 'chrome://settings');
++    new ResizeObserver(reportHeight).observe(surface);
++    reportHeight();
+   });
+ });
+ 
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index d99478cc92f3fc650593bc6b7e6610669abaf501..b42ffc538dfc4fe19c72bb26219bb2df5da193be 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -647,6 +647,10 @@
+     "Loading settings…",
+     "正在讀取設定…"
+   ],
++  "配置读取失败。请重试后再修改。": [
++    "Settings could not be loaded. Retry before editing.",
++    "設定讀取失敗。請重試後再修改。"
++  ],
+   "正文宽度": [
+     "Text width",
+     "正文寬度"
+diff --git a/chrome/browser/resources/aegis/gestures.ts b/chrome/browser/resources/aegis/gestures.ts
+index c96841ae9a8b7cf4cea6f26ebb8fb905cbd13966..bb791e59653d086698d9bbdb28b64a0ae12c0db1 100644
+--- a/chrome/browser/resources/aegis/gestures.ts
++++ b/chrome/browser/resources/aegis/gestures.ts
+@@ -3,8 +3,10 @@ import {sendWithPromise} from 'chrome://resources/js/cr.js';
+ type Settings = {enabled: boolean, showTrail: boolean, threshold: number, bindings: Record<string, string>, disabledSites: string[]};
+ type Action = {id: string, label: string, pdfOnly: boolean};
+ type Snapshot = {settings: Settings, defaults: Settings, actions: Action[]};
+-export function initializeGestures(root: Document|ShadowRoot = document) {
++/** 绑定本分区的手势控件并返回清理函数。首份快照或可重试的错误就绪后才展示表单。 */
++export function initializeGestures(root: Document|ShadowRoot = document, onFirstLayout?: () => void) {
+ const events = new AbortController();
++const form = root.querySelector('#feature-content') || root;
+ const t = (text: string) => (globalThis as unknown as {AegisI18n?: {t: (value: string) => string}}).AegisI18n?.t(text) || text;
+ function element<T extends HTMLElement = HTMLElement>(id: string): T {
+   const result = root.querySelector<T>('#' + id); if (!result) throw Error('缺少设置控件：' + id); return result;
+@@ -87,14 +89,16 @@ function persist(change: (next: Settings) => void, status: string): Promise<bool
+ async function reload() {
+   try {
+     const snapshot = await sendWithPromise<Snapshot>('aegisGetGestureSettings');
++    if (events.signal.aborted) return;
+     saved = snapshot.settings; defaults = snapshot.defaults; actions = snapshot.actions;
+     enabled.checked = saved.enabled; trail.checked = saved.showTrail; threshold.value = String(saved.threshold);
+     element('thresholdValue').textContent = threshold.value; sites.value = saved.disabledSites.join('\n');
+     renderBindings(); renderSites(); clearPractice();
+-    for (const control of root.querySelectorAll<HTMLInputElement>('input,select,button,textarea')) control.disabled = false;
++    for (const control of form.querySelectorAll<HTMLInputElement>('input,select,button,textarea')) control.disabled = false;
+     element<HTMLButtonElement>('savePractice').disabled = true;
+     element('reloadSettings').hidden = true; message('设置已加载');
+   } catch (error) {
++    if (events.signal.aborted) return;
+     message(String(error), true);
+     element('reloadSettings').hidden = false;
+     element<HTMLButtonElement>('reloadSettings').disabled = false;
+@@ -217,7 +221,7 @@ element('saveSites').onclick = async () => {
+ element('cancelSites').onclick = () => { sites.value = saved?.disabledSites.join('\n') || ''; };
+ element('reloadSettings').onclick = () => { if (!confirm(t('重新读取会放弃当前未保存的手势编辑，继续？'))) return; drafts.clear(); void reload(); };
+ window.addEventListener('beforeunload', event => { if (hasDraft()) { event.preventDefault(); event.returnValue = ''; } }, {signal: events.signal});
+-for (const control of root.querySelectorAll<HTMLInputElement>('input,select,button,textarea')) control.disabled = true;
++for (const control of form.querySelectorAll<HTMLInputElement>('input,select,button,textarea')) control.disabled = true;
+ // 只在练习区处理页面事件；真实动作由浏览器原生输入层识别和执行。
+ let drawing = false;
+ let cancelled = false;
+@@ -346,7 +350,7 @@ window.addEventListener('keydown', event => {
+     clearPractice();
+   }
+ }, {signal: events.signal});
+-void reload();
++void reload().then(onFirstLayout);
+ return () => { events.abort(); observer.disconnect(); };
+ }
+ if (document.getElementById('practice')) {
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index 941330e8adb9e82d84e74da8ad5092160c170eae..7a5d1117741b9a7baa6d8204999b3c188c9fb6b7 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -105,7 +105,8 @@ export function initializeProxy(root, signal) {
+   }, {once: true});
+   document.addEventListener("visibilitychange", () => recheckSession(0), {signal});
+   plan.textContent = checking;
+-  void refresh();
++  // 设置外壳等待首次核验，后续轮询继续由本分区管理。
++  return refresh();
+ }
+ 
+ if (location.origin === "chrome://aegis" && location.pathname === "/proxy.html") {
+diff --git a/chrome/browser/resources/aegis/settings_shared.css b/chrome/browser/resources/aegis/settings_shared.css
+index c17f22628089b011f80085088828433508813417..157b3a462acc074e03e828a630a5678798883726 100644
+--- a/chrome/browser/resources/aegis/settings_shared.css
++++ b/chrome/browser/resources/aegis/settings_shared.css
+@@ -11,9 +11,9 @@
+   --settings-accent: light-dark(#165bc3, #a6c8ff);
+   --settings-on-accent: light-dark(#fff, #102d52);
+   --settings-selected: light-dark(#e8f0ff, #2f4361);
+-  /* 原生设置提供内容栏尺寸；独立 WebUI 在自己的文档中使用 Chromium 的默认值。 */
+-  --settings-width: var(--cr-centered-card-max-width, 680px);
+-  --settings-column-width: calc(100% * var(--cr-centered-card-width-percentage, .96));
++  /* 独立文档与设置外壳共用内容上限和两侧留白；嵌入表单直接铺满父栏。 */
++  --settings-width: var(--cr-centered-card-max-width, 840px);
++  --settings-column-width: calc(100% - 2 * var(--settings-column-inset, 20px));
+   --settings-radius: 14px;
+   --settings-pad: clamp(16px, 3vw, 24px);
+ }
+@@ -23,7 +23,7 @@ body.settings-surface {
+ }
+ .settings-column, body.settings-surface > main, body.settings-surface > #enhancement-root, body[data-workspace] > main.page {
+   box-sizing: border-box; width: var(--settings-column-width); max-width: var(--settings-width);
+-  min-width: min(100%, 550px); margin-inline: auto; padding-inline: 0;
++  min-width: 0; margin-inline: auto; padding-inline: 0;
+ }
+ /* 条件区域由原有状态模型控制，组件布局须尊重 hidden。 */
+ :is(.settings-back,.settings-page-heading,.settings-card,.settings-filters,.settings-action)[hidden] { display: none !important; }
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 767d92c92c6e9c73ac20ee1fcec92ae1e575d219..1ae6d58be741a17c9d024d6659b683b261cdc57e 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -90,6 +90,8 @@ function text(id: string, key: string) {
+ 
+ function showStartupError() {
+   document.body.classList.remove('initializing');
++  element('startup-state').hidden = false;
++  if (settingsMode && main) main.hidden = true;
+   element('startup-status').textContent = packText('配置读取失败。请重试后再修改。', 'Settings could not be loaded. Retry before editing.', '設定讀取失敗。請重試後再修改。');
+   element('startup-retry').hidden = false;
+   element('status').textContent = loadTimeData.getString('statusFailed');
+@@ -1464,11 +1466,16 @@ function initializeSettingsPresentation() {
+   for (const id of sections) {
+     element<HTMLDetailsElement>(id).open = true;
+   }
+-  const main = document.querySelector('main');
+-  if (!main) throw Error('缺少助手主区域');
++}
++
++/** 首次快照或错误提示完成后通知设置外壳，后续调整同一个嵌入区域的高度。 */
++function observeSettingsHeight() {
++  if (!settingsMode) return;
++  const surface = main?.hidden ? element('startup-state') : main;
++  if (!surface) return;
+   const reportHeight = () => { parent.postMessage({type: 'aegis-settings-height',
+-    height: main.getBoundingClientRect().height + 24}, 'chrome://settings'); };
+-  new ResizeObserver(reportHeight).observe(main);
++    height: surface.getBoundingClientRect().height + 24}, 'chrome://settings'); };
++  new ResizeObserver(reportHeight).observe(surface);
+   reportHeight();
+ }
+ 
+@@ -2123,6 +2130,7 @@ const main = document.querySelector('main');
+ if (!main) throw Error('缺少助手主区域');
+ main.inert = true;
+ try {
++  initializeSettingsPresentation();
+   proxy = BrowserProxy.getInstance();
+   bindActions();
+   const reading = new ReadingWorkspace(proxy);
+@@ -2131,7 +2139,6 @@ try {
+       activeView = 'reading'; renderView();
+     }, () => { void proxy.handler.showProtection(); });
+   }
+-  initializeSettingsPresentation();
+   window.addEventListener('beforeunload', event => {
+     const form = JSON.stringify([element<HTMLSelectElement>('model-provider').value, element<HTMLInputElement>('model-base-url').value, element<HTMLInputElement>('model-name').value]);
+     if (poolDraftDirty || (modelFormInitialized && form !== lastRenderedModelForm) || element<HTMLInputElement>('model-api-key').value || typesafeEnabledDirty || element<HTMLInputElement>('typesafe-api-key').value) { event.preventDefault(); event.returnValue = ''; }
+@@ -2157,9 +2164,10 @@ try {
+     if (launchAutoStart && initial.modelConfigured) {
+       element<HTMLButtonElement>('plan-button').click();
+     }
+-  }).catch(showStartupError);
++  }).catch(showStartupError).finally(observeSettingsHeight);
+ } catch {
+   showStartupError();
++  observeSettingsHeight();
+ }
+ 
+ // 只接受统一设置父页面的查找请求，不接受网页发送的消息。
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index d9cbf7c83d443b3ce6be9956cc64de6dfcbd6db4..fd6597371dbca45f0e0b6aa227bcf92772e88f21 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -8,6 +8,17 @@
+  #feature-section[detail]::part(card) { display: none; }
+  #feature-section:not([detail]) { margin-block-end: 16px; }
+  #feature-section nav { display: contents; }
++ /* 标题和返回入口立即可用。正文保持可测量，等样式、首份配置和子页高度齐备后一次显示。 */
++ #feature-stage { position: relative; }
++ #load-notice { display: none; position: absolute; inset-block-start: 0; margin: 0; }
++ #feature-content[inert], #feature-content:has(:is(iframe, settings-downloads-page):not([data-first-layout])) {
++   visibility: hidden;
++ }
++ #load-notice:has(+ #feature-content[inert], + #feature-content :is(iframe, settings-downloads-page):not([data-first-layout])) {
++   display: block;
++   animation: show-load-notice 0s 250ms backwards;
++ }
++ @keyframes show-load-notice { from { visibility: hidden; } to { visibility: visible; } }
+  /* 行内图标随文字基线居中，返回按钮仍保留完整的点击区域。 */
+  #feature-section .settings-back { display: block; text-align: center; align-content: center; }
+  #feature-section .settings-back::before { display: inline-block; vertical-align: middle; }
+@@ -111,6 +122,10 @@
+     </nav>
+   </template>
+ </settings-section>
++<div id="feature-stage">
++<p id="load-notice" role="status"><span id="load-message">正在读取设置…</span>
++  <button id="load-retry" type="button" hidden on-click="reloadPage_">重试</button></p>
++<div id="feature-content" inert>
+ <template is="dom-if" if="[[isMode_(mode, 'link')]]">
+   <iframe id="account-frame" name="aegisLinkAccount" src$="[[accountFrameUrl_]]" title="Aegis Link"></iframe>
+ </template>
+@@ -317,3 +332,5 @@
+   <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=reading" title="本机翻译语言包"></iframe>
+   <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a><a class="settings-action" href="chrome://aegis/markdown.html">打开 Markdown 文件</a></section>
+ </template>
++</div>
++</div>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 7d709789718c2119df14539d3060c420a9275c91..e0756a8a8f3f3b510beb2c615e0afd5e8f5eeac2 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -40,6 +40,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+   private statusListener_: WebUiListener|undefined;
+   private translate_: (value: string) => string = value => value;
+   private cleanup_: (() => void)|undefined;
++  private pageLoad_: AbortController|null = null;
+   // <if expr="is_macosx or is_win">
+   private usageCleanup_: (() => void)|undefined;
+   // </if>
+@@ -101,18 +102,22 @@ export class SettingsAegisPageElement extends PolymerElement {
+   }
+   override connectedCallback() {
+     super.connectedCallback();
++    const load = new AbortController();
++    this.pageLoad_ = load;
+     window.addEventListener('message', this.onFrameMessage_);
+     window.addEventListener('beforeunload', this.beforeUnload_);
+     window.addEventListener('aegis-settings-before-route', this.routeGuard_);
+-    this.addEventListener('aegis-form-dirty', event => { this.formDirty_ = !!(event as CustomEvent).detail; });
++    this.addEventListener('aegis-form-dirty', event => { this.formDirty_ = !!(event as CustomEvent).detail; }, {signal: load.signal});
+     this.statusListener_ = addWebUiListener('aegis-status-changed', (status: unknown) => {
+       this.shadowRoot?.querySelector<HTMLIFrameElement>('.legacy-frame')
+           ?.contentWindow?.postMessage({type: 'aegis-settings-status', status}, 'chrome://aegis');
+     });
+-    queueMicrotask(() => {
+-      if (!this.isConnected) return;
++    queueMicrotask(async () => {
++      if (load.signal.aborted) return;
+       flush();
++      await this.prepareContent_(load.signal);
+       // <if expr="is_macosx or is_win">
++      if (load.signal.aborted || this.mode !== 'home' || this.element_('feature-content').inert) return;
+       const usage = this.shadowRoot?.querySelector<HTMLElement>('#access-account-usage');
+       if (usage) this.usageCleanup_ = startAccessUsage(usage,
+           () => sendWithPromise('getAccessAccountSnapshot'),
+@@ -121,12 +126,10 @@ export class SettingsAegisPageElement extends PolymerElement {
+           () => this.isConnected && this.mode === 'home' &&
+               usage.checkVisibility({checkVisibilityCSS: true}));
+       // </if>
+-      void this.initialize_().catch(error => {
+-        this.message_(String(error));
+-      });
+     });
+   }
+   override disconnectedCallback() {
++    this.pageLoad_?.abort();
+     // <if expr="is_macosx or is_win">
+     this.usageCleanup_?.();
+     // </if>
+@@ -164,7 +167,11 @@ export class SettingsAegisPageElement extends PolymerElement {
+       }
+       if (event.data?.type !== 'aegis-settings-height') continue;
+       const height = event.data.height;
+-      if (typeof height === 'number' && Number.isFinite(height)) frame.style.height = Math.max(320, Math.min(24000, Math.ceil(height))) + 'px';
++      if (typeof height === 'number' && Number.isFinite(height)) {
++        frame.style.height = Math.max(320, Math.min(24000, Math.ceil(height))) + 'px';
++        // 来源和窗口均已核对，首个有效尺寸与正文显示在同一次布局生效。
++        frame.setAttribute('data-first-layout', '');
++      }
+     }
+   };
+   // 应答端口属于发起请求的文档。页面离开后丢弃结果，后续导航不能接收原账号的数据。
+@@ -274,46 +281,67 @@ export class SettingsAegisPageElement extends PolymerElement {
+     }
+     return Promise.resolve({canceled: false, matchCount: match ? 1 : 0, wasClearSearch: !query});
+   }
+-  private async initialize_() {
++  protected reloadPage_() { location.reload(); }
++
++  /** 影子树中的外链样式不会阻止首次绘制。只等待本分区实际使用的样式和初次读取。 */
++  private async prepareContent_(signal: AbortSignal) {
++    const content = this.element_('feature-content');
++    content.inert = true;
++    this.element_('load-retry').hidden = true;
++    this.element_('load-message').textContent = this.translate_('正在读取设置…');
++    const styleLoads = Array.from(this.checkedRoot_().querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'))
++        .filter(link => !link.sheet)
++        .map(link => new Promise<void>((resolve, reject) => {
++          link.addEventListener('load', () => resolve(), {once: true, signal});
++          link.addEventListener('error', () => reject(new Error(link.href)), {once: true, signal});
++        }));
++    try {
++      await Promise.all([...styleLoads, this.initialize_(signal)]);
++      if (!signal.aborted) content.inert = false;
++    } catch {
++      if (signal.aborted) return;
++      this.element_('load-message').textContent = this.translate_('配置读取失败。请重试后再修改。');
++      this.element_('load-retry').hidden = false;
++    }
++  }
++  private async initialize_(signal: AbortSignal) {
+     const i18nModule = await import('/' + 'aegis/enhancements_shared/i18n.js');
+     void i18nModule;
+-    if (!this.isConnected) return;
++    if (signal.aborted) return;
+     const i18n = (globalThis as unknown as {AegisI18n: {t: (value: string) => string, translate: (root: ShadowRoot) => void, setLocale: (value: string) => void}}).AegisI18n;
+     i18n.setLocale(loadTimeData.getString('aegisLocale'));
+     this.translate_ = i18n.t;
+     i18n.translate(this.checkedRoot_());
+     if (this.mode === 'scripts' || this.mode === 'proxy') {
+       // 路由卸载会撤销事件订阅、轮询和过期回包，返回时重新读取本次会话。
+-      const lifecycle = new AbortController();
+-      this.cleanup_ = () => { lifecycle.abort(); };
+       if (this.mode === 'scripts') {
+         const scripts = await import('/' + 'aegis/enhancements.js');
+-        if (!lifecycle.signal.aborted) await scripts.initializeEnhancements(this.element_('enhancement-root'), lifecycle.signal);
++        if (!signal.aborted) await scripts.initializeEnhancements(this.element_('enhancement-root'), signal);
+       } else {
+         const proxy = await import('/' + 'aegis/proxy.js');
+-        if (!lifecycle.signal.aborted) proxy.initializeProxy(this.element_('proxy-root'), lifecycle.signal);
++        if (!signal.aborted) await proxy.initializeProxy(this.element_('proxy-root'), signal);
+       }
+     } else if (this.mode === 'gestures') {
+       const module = await import('/' + 'aegis/gestures.js');
+-      if (!this.isConnected) return;
+-      this.cleanup_ = module.initializeGestures(this.shadowRoot);
++      if (signal.aborted) return;
++      await new Promise<void>(resolve => {
++        this.cleanup_ = module.initializeGestures(this.shadowRoot, resolve);
++      });
+     } else if (this.mode === 'reading' || this.mode === 'enhancements') {
+-      const controls = [...this.checkedRoot_().querySelectorAll<HTMLInputElement>('input, select, button')];
++      const controls = [...this.element_('feature-content').querySelectorAll<HTMLInputElement>('input, select, button')];
+       controls.forEach(control => control.disabled = true);
+       try {
+-        this.state_ = await this.request_({op: 'state'});
+-        if (!this.isConnected) return;
++        // 首次读取允许随时离页，只有写入操作启用保存中的导航保护。
++        const state = await sendWithPromise<State>('aegisEnhancements', {op: 'state'});
++        if (signal.aborted) return;
++        if (state.error) throw Error(state.error);
++        this.state_ = state;
+         if (this.mode === 'reading') this.initializeReading_();
+         else this.initializeRules_();
+         this.message_('');
+-      } catch (error) {
+-        this.message_(String(error));
+-        const retry = document.createElement('button'); retry.textContent = this.translate_('重新读取设置');
+-        retry.onclick = () => { location.reload(); };
+-        this.element_('result').append(' ', retry);
+-        return;
++      } finally {
++        if (!signal.aborted) controls.forEach(control => control.disabled = false);
+       }
+-      controls.forEach(control => control.disabled = false);
+     }
+   }
+   private status_(id: string, text: string) { this.element_(id).textContent = this.translate_(text); }
+diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
+index d171988a54cd581b8dc2d976354816ff750a3e2a..5d83b70ffb77b01f0e8c19180d68670611c16a3a 100644
+--- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
++++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
+@@ -59,7 +59,7 @@ export function getHtml(this: SettingsDownloadsPageElement) {
+ </settings-section>
+   <div class="cr-row" ?hidden="${this.aegisOnly}"><a href="/aegisDownloads">${this.aegisStrings_.link}</a></div>
+   <p role="status" aria-live="polite" ?hidden="${!this.aegisOnly}">${this.aegisSaveStatus_}</p>
+-  <cr-button ?hidden="${!this.aegisOnly || this.aegisSettingsReady_}" @click="${this.onAegisRetryClick_}">${this.aegisStrings_.retry}</cr-button>
++  <cr-button ?hidden="${!this.aegisOnly || this.aegisSettingsReady_ || !this.aegisSaveStatus_}" @click="${this.onAegisRetryClick_}">${this.aegisStrings_.retry}</cr-button>
+   <settings-section page-title="${this.aegisStrings_.title}"
+       class="cr-centered-card-container" ?hidden="${!this.aegisOnly || !this.aegisSettingsReady_}">
+     <div class="cr-row first">
+diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
+index deaeedc6e10b9243671de8067d44981f891cb180..d87f0bf38ec34c42653ccefbd26955a4e1208c7c 100644
+--- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
++++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
+@@ -225,7 +225,12 @@ export class SettingsDownloadsPageElement extends
+   }
+ 
+   protected onAegisRetryClick_() {
+-    void this.loadAegisDownloadSettings_().catch(() => { this.aegisSaveStatus_ = this.aegisStrings_.failed; });
++    void this.loadAegisDownloadSettings_().catch(() => {
++      this.aegisSaveStatus_ = this.aegisStrings_.failed;
++    }).finally(() => {
++      // 成功和失败都有确定的布局；初次读取期间不展示重试按钮。
++      this.setAttribute('data-first-layout', '');
++    });
+   }
+ 
+   private async loadAegisDownloadSettings_() {
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
+index eb4bfef50e4f763a2864bf15bcc5c2b4b019a0c6..4cc38a4cf8fd146162f972da07c9cf675c4e8cef 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
+@@ -302,11 +302,8 @@ export class SettingsMainElement extends SettingsMainElementBase {
+     if (this.inSearchMode_) {
+       return !tool;
+     }
+-    // 脚本分区是网站增强的子路由，打开脚本时应卸载父页的监听器。
+-    if (tool || route === this.routes_.AEGIS_ENHANCEMENTS) {
+-      return route === this.lastRoute_;
+-    }
+-    return !!this.lastRoute_ && route.contains(this.lastRoute_);
++    // 每个 Aegis 分区都有独立视图；只挂载当前分区，避免详情首帧同时启动首页或父页。
++    return route === this.lastRoute_;
+   }
+ 
+   protected renderPlugin_(route: Route): boolean {
+diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.css b/chrome/browser/resources/settings/settings_ui/settings_ui.css
+index 0c8671254d01c9efee58a56417ed11e0e48f84fd..f0162474cf9eb028e191f9358cb91ff4233ed68b 100644
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.css
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.css
+@@ -17,12 +17,12 @@
+   flex-direction: column;
+   height: 100%;
+   --settings-menu-width: 266px;
+-  /* Centered cards has a max-width of var(--cr-centered-card-max-width)
+-   * and a width of a certain percentage. Therefore, to make room for the
+-   * cards to be at their max width, the flex-basis of #main needs to be
+-   * whatever value the percentage of would equal to the max width. */
+-  --settings-main-basis: calc(var(--cr-centered-card-max-width) /
+-      var(--cr-centered-card-width-percentage));
++  /* 原生和 Aegis 分区共用设置外壳的宽度；左右留白只在外壳扣除一次。 */
++  --cr-centered-card-max-width: 840px;
++  --cr-centered-card-min-width: 0px;
++  --cr-centered-card-width-percentage: 1;
++  --settings-column-inset: 20px;
++  --settings-main-basis: calc(var(--cr-centered-card-max-width) + 2 * var(--settings-column-inset));
+ }
+ 
+ :host-context([settings-refresh-2026]) {
+@@ -53,6 +53,15 @@
+ cr-toolbar {
+   min-height: 56px;
+   --cr-toolbar-center-basis: var(--settings-main-basis);
++  --cr-toolbar-field-width: calc(100% - 2 * var(--settings-column-inset));
++  --cr-toolbar-field-max-width: var(--cr-centered-card-max-width);
++  /* Windows 经典滚动条也占据布局宽度，工具栏与正文预留同一侧的空间。 */
++  overflow: hidden;
++  scrollbar-gutter: stable;
++}
++
++cr-toolbar::part(search-field) {
++  box-sizing: border-box;
+ }
+ 
+ cr-toolbar:not([narrow]) {
+@@ -90,6 +99,11 @@ cr-toolbar[narrow] #settingsAppIcon {
+   flex: 1 1 0;
+ }
+ 
++/* 对齐原生工具栏 rightSpacer 的内边距，侧栏展开时搜索框与卡片共用左右边界。 */
++#right {
++  min-width: 12px;
++}
++
+ #left {
+   height: 100%;
+   position: sticky;
+@@ -108,17 +122,8 @@ cr-toolbar[narrow] #settingsAppIcon {
+ }
+ 
+ #main {
++  box-sizing: border-box;
+   flex-basis: var(--settings-main-basis);
+-}
+-
+-/* The breakpoint of 980px was decided on by the rounded sum of
+- * var(--settings-main-basis), var(--settings-menu-width), and
+- * var(--cr-section-padding). */
+-@media (max-width: 980px) {
+-  #main {
+-    min-width: auto;
+-    /* Add some padding to make room for borders and to prevent focus
+-     * indicators from being cropped. */
+-    padding: 0 3px;
+-  }
++  min-width: 0;
++  padding-inline: var(--settings-column-inset);
+ }
+diff --git a/ui/webui/resources/cr_elements/cr_shared_style_lit.css b/ui/webui/resources/cr_elements/cr_shared_style_lit.css
+index db892c21a9e32c9f9bb998d5ef9fd80a1e407739..0c04c9e4b80212b42f1e99a1d3dc9422189427a6 100644
+--- a/ui/webui/resources/cr_elements/cr_shared_style_lit.css
++++ b/ui/webui/resources/cr_elements/cr_shared_style_lit.css
+@@ -64,7 +64,8 @@
+   height: inherit;
+   margin: 0 auto;
+   max-width: var(--cr-centered-card-max-width);
+-  min-width: 550px;
++  /* 设置外壳可让窄窗口中的卡片收缩，其他 WebUI 继续使用默认下限。 */
++  min-width: var(--cr-centered-card-min-width, 550px);
+   position: relative;
+   width: calc(100% * var(--cr-centered-card-width-percentage));
+ }

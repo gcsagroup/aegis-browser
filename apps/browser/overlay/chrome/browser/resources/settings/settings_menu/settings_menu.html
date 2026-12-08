@@ -3,7 +3,7 @@
           attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
           @click="${this.onLinkClick_}" selected-attribute="selected">
         <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
-          <img src="chrome://theme/current-channel-logo@1x" srcset="chrome://theme/current-channel-logo@2x 2x" width="20" height="20" alt="">
+          <cr-icon icon="cr:settings-filled" aria-hidden="true"></cr-icon>
           <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
         </a>
         <a role="menuitem"
@@ -128,7 +128,7 @@
         <a role="menuitem" id="about-menu" href="/help"
             class="cr-nav-menu-item">
 <if expr="not _google_chrome and not _is_chrome_for_testing">
-          <cr-icon icon="cr:chrome-product"></cr-icon>
+          <cr-icon icon="cr:info" aria-hidden="true"></cr-icon>
 </if>
 <if expr="_google_chrome or _is_chrome_for_testing">
           <cr-icon icon="cr:chrome-product"></cr-icon>

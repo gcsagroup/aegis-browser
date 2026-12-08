@@ -41,6 +41,6 @@
     <label>正文宽度<select class="aegis-select" id="reading-width"><option value="680">窄</option><option value="820">标准</option><option value="1100">宽</option></select></label>
   </div>
   <div id="document-actions" popover class="reader-popover action-menu"><button id="open-another">打开其他文件</button><button id="source-toggle" aria-pressed="false">查看源码</button><button id="copy-source">复制原文</button><button id="save-reading">保存到阅读库</button><button id="print">打印 / 导出 PDF</button><details><summary>文档图片权限</summary><label class="file">选择本地图片目录<input id="directory" type="file" webkitdirectory multiple /></label><button id="remote-images">加载 / 停用外部图片</button><p class="hint">仅对此次打开的文档生效。</p></details></div>
-  <div id="source-panel" popover class="reader-popover"><h2>文档来源</h2><p id="source-address"></p><label><input id="auto-preview" type="checkbox" />此网站自动预览 Markdown</label></div>
+  <div id="source-panel" popover class="reader-popover"><h2>文档来源</h2><p id="source-address"></p><label class="settings-row"><input id="auto-preview" type="checkbox" role="switch" />此网站自动预览 Markdown</label></div>
 </body>
 </html>

@@ -1,0 +1,154 @@
+From d785e3d22cd7ba58a744d24bf306303ad3444088 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 12:34:08 +0800
+Subject: [PATCH] Restore native sidebar selection and align the extensions
+ toolbar icon
+
+
+diff --git a/chrome/browser/resources/extensions/toolbar.html.ts b/chrome/browser/resources/extensions/toolbar.html.ts
+index f2de5b086ddc9508c8cfac534482aa183e8a8359..e1cec61eb28c468158d6a1622e152871c8649827 100644
+--- a/chrome/browser/resources/extensions/toolbar.html.ts
++++ b/chrome/browser/resources/extensions/toolbar.html.ts
+@@ -26,11 +26,13 @@ export function getHtml(this: ToolbarElement) {
+         aria-labelledby="devModeLabel">
+     </cr-toggle>
+   </div>
+-<if expr="is_android">
++<if expr="is_android or is_win or is_macosx or is_linux">
+   <picture slot="product-logo">
++<if expr="is_android">
+     <source media="(prefers-color-scheme: dark)"
+         srcset="//resources/images/chrome_logo_dark.svg">
+-    <img srcset="images/product_logo.png" role="presentation">
++</if>
++    <img src="images/product_logo.png" width="24" height="24" alt="">
+   </picture>
+ </if>
+ </cr-toolbar>
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.css b/chrome/browser/resources/settings/settings_menu/settings_menu.css
+index ddca5045cd19a743b6a67a0ad60caf0391f59789..6e6a63e1ef51a27ce73e6f5abe9c5a450deae2bb 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.css
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.css
+@@ -21,10 +21,11 @@
+ 
+ :host-context([settings-refresh-2026]) .cr-nav-menu-item {
+   --cr-nav-menu-item-content-height: 20px;
++  border-radius: 100px;
+   line-height: var(--cr-nav-menu-item-content-height);
+   padding-block: 14px;
+-  padding-inline-end: 16px;
+-  padding-inline-start: 8px;
++  padding-inline-end: 24px;
++  padding-inline-start: 16px;
+ 
+   /* Colors */
+   --cr-nav-menu-item-background-color-selected: var(--color-settings-nav-menu-item-background);
+@@ -34,35 +35,15 @@
+   --cr-nav-menu-item-icon-color-selected: var(--color-settings-nav-menu-item-foreground-selected);
+ }
+ 
+-/* 选中项沿用主题底色。左右留白计入原有图标缩进，键盘焦点画在行内。 */
+-#menu .cr-nav-menu-item {
+-  margin-inline: 8px;
+-  border-radius: 6px;
++:host-context([settings-refresh-2026]) .cr-nav-menu-item:focus {
++  border-radius: 100px;
+ }
+ 
+-.cr-nav-menu-item {
+-  padding-inline-start: 16px;
+-}
+-
+-#menu .cr-nav-menu-item:focus:not(:focus-visible) {
++:host-context([settings-refresh-2026]) .cr-nav-menu-item:focus:not(:focus-visible) {
+   outline: none;
+ }
+ 
+-#menu .cr-nav-menu-item:focus-visible {
+-  outline: 2px solid var(--cr-focus-outline-color);
+-  outline-offset: -2px;
+-}
+-
+-#menu .cr-nav-menu-item[selected]:focus-visible {
+-  outline-color: currentColor;
+-}
+-
+-.cr-nav-menu-item img {
+-  flex-shrink: 0;
+-  margin-inline-end: 20px;
+-}
+-
+-:host-context([settings-refresh-2026]) .cr-nav-menu-item :is(cr-icon, img) {
++:host-context([settings-refresh-2026]) .cr-nav-menu-item cr-icon {
+   height: var(--cr-nav-menu-item-content-height);
+   width: var(--cr-nav-menu-item-content-height);
+   margin-inline-end: 16px;
+diff --git a/chrome/browser/ui/webui/extensions/BUILD.gn b/chrome/browser/ui/webui/extensions/BUILD.gn
+index 705813cd493ac291c487a455deb314b7f43f9283..270be48f89ca058d0617277192679cfa542cd58a 100644
+--- a/chrome/browser/ui/webui/extensions/BUILD.gn
++++ b/chrome/browser/ui/webui/extensions/BUILD.gn
+@@ -73,6 +73,9 @@ if (enable_extensions_core) {
+       "//ui/webui",
+       "//ui/webui/tracked_element",
+     ]
++    if (is_win || is_mac || is_linux) {
++      deps += [ "//chrome/browser/resources/aegis:resources" ]
++    }
+     if (!is_android) {
+       deps += [
+         "//chrome/browser/ui/user_education",
+diff --git a/chrome/browser/ui/webui/extensions/extensions_ui.cc b/chrome/browser/ui/webui/extensions/extensions_ui.cc
+index 453c88c973eeed6b3b0da09010e4f0210334addb..91ac227cf856add6a44efaf6f0316b6f06edb906 100644
+--- a/chrome/browser/ui/webui/extensions/extensions_ui.cc
++++ b/chrome/browser/ui/webui/extensions/extensions_ui.cc
+@@ -59,7 +59,9 @@
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/ui/webui/current_channel_logo.h"
+-#endif  // BUILDFLAG(IS_ANDROID)
++#elif BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++#include "chrome/grit/aegis_resources.h"
++#endif
+ 
+ namespace extensions {
+ 
+@@ -528,7 +530,10 @@ content::WebUIDataSource* CreateAndAddExtensionsSource(Profile* profile,
+ #if BUILDFLAG(IS_ANDROID)
+   source->AddResourcePath("images/product_logo.png",
+                           webui::CurrentChannelLogoResourceId());
+-#endif  // BUILDFLAG(IS_ANDROID)
++#elif BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++  // 与设置页共用应用图标，在扩展页自身的来源下提供图片。
++  source->AddResourcePath("images/product_logo.png", IDR_AEGIS_ACCOUNT_ICON);
++#endif
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+   source->AddString(
+diff --git a/chrome/test/data/webui/extensions/toolbar_test.ts b/chrome/test/data/webui/extensions/toolbar_test.ts
+index 1c8d5fa8e9cb4a8384370f068204269cd4b91f6f..ff2add7bda316f64f227f70081cf49cf5ccea14b 100644
+--- a/chrome/test/data/webui/extensions/toolbar_test.ts
++++ b/chrome/test/data/webui/extensions/toolbar_test.ts
+@@ -31,6 +31,23 @@ suite('ExtensionsToolbarTest', function() {
+     document.body.appendChild(toastManager);
+   });
+ 
++  // <if expr="is_win or is_macosx or is_linux">
++  // 实际解码当前扩展页提供的图标，验证桌面标题尺寸以及窄屏菜单接替图标的行为。
++  test('DesktopAppIcon', async () => {
++    const bar = toolbar.$.toolbar;
++    const image = bar.querySelector<HTMLImageElement>('picture[slot="product-logo"] img')!;
++    await image.decode();
++    assertEquals(256, image.naturalWidth);
++    bar.narrow = false;
++    await microtasksFinished();
++    assertEquals(24, image.getBoundingClientRect().width);
++    assertEquals(24, image.getBoundingClientRect().height);
++    bar.narrow = true;
++    await microtasksFinished();
++    assertEquals(0, image.getBoundingClientRect().width);
++  });
++  // </if>
++
+   test('Layout', async () => {
+     const boundTestVisible = testVisible.bind(null, toolbar);
+     boundTestVisible('#devMode', true);

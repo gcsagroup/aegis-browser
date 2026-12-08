@@ -2,21 +2,16 @@
 import { sendWithPromise } from "chrome://resources/js/cr.js";
 import { proxyPanel, planDetails } from "./account_proxy.js";
 
-export function initializeProxy(root, signal) {
+// 仅向设置外壳报告已确认的访客状态，外壳统一显示登录按钮并负责用户点击。
+export function initializeProxy(root, signal, setSigninRequired) {
   const zh = navigator.language.startsWith("zh");
   const el = (id) => root.querySelector("#" + id);
   const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
   const identity = el("identity");
   const plan = el("plan");
   const planStatus = el("planStatus");
-  const signedOut = el("signedOut");
-  const summary = el("summary");
   const checking = zh ? "正在确认登录状态…" : "Checking sign-in status…";
   const show = proxyPanel(root, signal, call, zh, () => recheckSession(2000));
-  el("directTitle").textContent = zh ? "当前使用直连" : "Connected directly";
-  el("directHint").textContent = zh ? "尚未登录。登录后可查看订阅节点，选择代理模式。" :
-      "You’re signed out. Sign in to see your subscription nodes and choose a proxy mode.";
-  el("login").textContent = zh ? "登录 Aegis Link" : "Sign in to Aegis Link";
 
   let account;
   let pending = false;
@@ -29,8 +24,6 @@ export function initializeProxy(root, signal) {
     identity.textContent = "";
     planStatus.textContent = "";
     plan.textContent = "";
-    signedOut.hidden = true;
-    summary.hidden = false;
     show(null);
   }
 
@@ -63,6 +56,8 @@ export function initializeProxy(root, signal) {
       if (request !== revision) return;
       if (user.id !== account) clear();
       verified = true;
+      setSigninRequired(false);
+      root.hidden = false;
       account = user.id;
       identity.textContent = user.email;
       show(user);
@@ -76,11 +71,18 @@ export function initializeProxy(root, signal) {
       if (request !== revision) return;
       if (error === "signin") {
         clear();
-        summary.hidden = true;
-        signedOut.hidden = false;
+        // 套餐失效时重新核验会话，不能把订阅错误当成退出账号。
+        setSigninRequired(!verified);
+        root.hidden = !verified;
+        if (verified) {
+          plan.textContent = checking;
+          delay = 10000;
+        }
       } else {
         // 服务不可达与已退出是两种状态。仅已核验的账号可以继续看到节点控件。
         if (!verified) clear();
+        setSigninRequired(false);
+        root.hidden = false;
         planStatus.textContent = "";
         plan.textContent = verified
           ? (zh ? "暂时无法读取套餐，稍后会自动重试。" : "Subscription unavailable. Retrying shortly.")
@@ -105,7 +107,8 @@ export function initializeProxy(root, signal) {
   }, {once: true});
   document.addEventListener("visibilitychange", () => recheckSession(0), {signal});
   plan.textContent = checking;
-  void refresh();
+  // 设置外壳等待首次核验，后续轮询继续由本分区管理。
+  return refresh();
 }
 
 if (location.origin === "chrome://aegis" && location.pathname === "/proxy.html") {

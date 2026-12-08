@@ -46,18 +46,21 @@ test('未登录、暂时失联和有效订阅各有对应界面，返回页面�
   }
   // 在 jsdom 的独立上下文加载仓库内的代理资源，使事件与计时器属于同一测试窗口。
   runInContext(read('account_proxy.js').replaceAll('export function', 'function') +
-         '\n' + read('proxy.js').replace(/^import .*;$/gm, '').replace('export function', 'function') + '\nwindow.lifecycle = new AbortController(); initializeProxy(document.getElementById(\'proxy-root\'), lifecycle.signal);', dom.getInternalVMContext(), {filename: 'proxy-fixture.js'});
+         '\n' + read('proxy.js').replace(/^import .*;$/gm, '').replace('export function', 'function') + '\nwindow.lifecycle = new AbortController(); initializeProxy(document.getElementById(\'proxy-root\'), lifecycle.signal, required => { window.needsSignin = required; });', dom.getInternalVMContext(), {filename: 'proxy-fixture.js'});
   await settle();
   assert.deepEqual(calls, ['session']);
   assert.equal(el('proxyRefresh'), null);
-  assert.equal(el('signedOut').hidden, false);
+  // 会话失效只通知父页展示共用登录卡片，轮询本身不能发起登录。
+  assert.equal(w.needsSignin, true);
+  assert.equal(el('proxy-root').hidden, true);
   assert.equal(el('proxies').hidden, true);
-  assert.equal(el('login').getAttribute('href'), 'chrome://aegis/account.html#signin');
+  assert.equal(el('proxy-root').querySelector('a[href*="signin"], #login'), null);
 
   // 失联不能宣称直连；服务恢复后无需用户操作就能展示新账号和套餐。
   session = 'network';
   await runTimer(60000);
-  assert.equal(el('signedOut').hidden, true);
+  assert.equal(w.needsSignin, false);
+  assert.equal(el('proxy-root').hidden, false);
   assert.match(el('plan').textContent, /Cannot verify sign-in/);
   session = {id: 'a', email: 'a@example.test'};
   await runTimer(10000);

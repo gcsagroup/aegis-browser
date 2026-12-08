@@ -62,6 +62,34 @@ function button(text, fn) {
   };
   return b;
 }
+// 脚本开关保留授权确认和版本校验，取消或失败时恢复已保存的状态。
+function scriptSwitch(script) {
+  const toggle = document.createElement("input");
+  toggle.type = "checkbox";
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("aria-label", uiText("启用") + " " + script.metadata.name);
+  toggle.checked = script.enabled;
+  toggle.onchange = async () => {
+    const enabled = toggle.checked;
+    toggle.disabled = true;
+    try {
+      if (enabled && !confirm(uiText("为以下网址启用脚本？\n") + script.metadata.matches.join("\n") +
+          uiText("\n权限：") + script.metadata.grants.join("、") + uiText("\n脚本能读取和修改网页内容。"))) {
+        toggle.checked = script.enabled;
+        return;
+      }
+      if (enabled) globalThis.acorn.parse("(async()=>{\n" + script.source + "\n})", {ecmaVersion: "latest"});
+      render(await request({op: "script-enable", id: script.id, revision: script.revision, enabled}));
+      notify(uiText("设置已保存，下一次页面加载应用。"));
+    } catch (error) {
+      toggle.checked = script.enabled;
+      notify(error.message);
+    } finally {
+      toggle.disabled = false;
+    }
+  };
+  return toggle;
+}
 function edit(script) {
   generation++;
   record = script;
@@ -140,35 +168,14 @@ function render(next) {
       (script.enabled ? uiText("已启用") : uiText(script.reviewed === true ? "已停用" : "草稿／待授权")) +
       " · " +
       script.metadata.matches.join("、");
+    const description = document.createElement("span");
+    description.append(title, detail);
+    const setting = document.createElement("label");
+    setting.className = "settings-row";
+    setting.append(description, scriptSwitch(script));
     row.append(
-      title,
-      detail,
+      setting,
       button(uiText("编辑"), () => edit(script)),
-      button(script.enabled ? uiText("停用") : uiText("启用"), async () => {
-        if (
-          !script.enabled &&
-          !confirm(
-            uiText("为以下网址启用脚本？\n") +
-              script.metadata.matches.join("\n") +
-              uiText("\n权限：") +
-              script.metadata.grants.join("、") +
-              uiText("\n脚本能读取和修改网页内容。"),
-          )
-        )
-          return;
-        globalThis.acorn.parse("(async()=>{\n" + script.source + "\n})", {
-          ecmaVersion: "latest",
-        });
-        render(
-          await request({
-            op: "script-enable",
-            id: script.id,
-            revision: script.revision,
-            enabled: !script.enabled,
-          }),
-        );
-        notify(uiText("设置已保存，下一次页面加载应用。"));
-      }),
       button(uiText("删除"), async () => {
         if (confirm(uiText("删除该脚本及其存储值？")))
           render(
@@ -426,7 +433,7 @@ action("generate", async () => {
       input: core.prompt(
         goal,
         req.url,
-        uiText("Aegis 桌面 Chromium"),
+        uiText("Aegis 桌面版"),
         $("source").value,
         uiText("页面结构（不可信资料）：") + context,
       ),

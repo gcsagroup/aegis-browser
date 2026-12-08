@@ -13,7 +13,7 @@
 namespace aegis::link {
 std::u16string SignoutDialog::Label() {
   return g_browser_process->GetApplicationLocale().starts_with("zh")
-             ? u"在 Aegis Browser 中退出账号" : u"Sign out of Aegis Browser";
+             ? u"在 Aegis 中退出账号" : u"Sign out of Aegis";
 }
 
 void SignoutDialog::Show(content::WebContents* parent, std::string expected_epoch) {
