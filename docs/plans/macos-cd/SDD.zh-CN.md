@@ -60,7 +60,12 @@ push main（kProductVersion 变更）→ candidate；手动 candidate | promote 
 | tag / Release | `v<四段>`，例如 `v8.0.0.362`；正式版并设为 Latest | `macos-stable-publish.py` |
 | DMG | `GCSA-aegis-<四段>-mac-arm64.dmg` | `.github/workflows/macos-stable.yml` |
 | `AegisProductVersion` | `Info.plist` 自定义键，等于四段产品版本，打包时校验 | `macos-stable-package.py:176` |
-| `CFBundleVersion` | 由第四段 `b` 换算：`(9000 + b // 10000).(b // 100 % 100).(b % 100)`。例如 `362` → `9000.3.62`，`348` → `9000.3.48`，`12345` → `9001.23.45`。三段整数，符合 Apple 规范，随 `b` 单调递增 | `macos_sparkle.py:36-42`，嵌入时写入，打包与校验各自重算比对 |
+| `CFBundleShortVersionString` | 四段产品版本的前三段，例如 `8.0.0`，符合 Apple 的三段规则。`embed()` 写入，`validate()` 校验。未经 `embed()` 的本地构建和 ad-hoc 包仍是 Chromium 写入的四段内核号 | `apps/browser/scripts/macos_sparkle.py` `short_version()` |
+| `AegisChromiumVersion` | `embed()` 把 Chromium 写入的原短版本（例如 `158.0.8127.89`）转存到这个键。补丁 0639 让 `CurrentlyInstalledVersion()` 优先读它，没有时回退到短版本。否则升级检测会拿 `8.0.0` 和运行中的 `158.x` 比较，判为回滚并提示重启 | `apps/browser/patches/0639-fix-macos-installed-version-reads-aegis-chromium-key.patch` |
+| `CFBundleVersion` | 由第四段 `b` 换算：`(9000 + b // 10000).(b // 100 % 100).(b % 100)`。例如 `362` → `9000.3.62`，`348` → `9000.3.48`，`12345` → `9001.23.45`。三段整数，符合 Apple 规范，随 `b` 单调递增 | `macos_sparkle.py` `bundle_version()`，正式包在 `embed()`，ad-hoc 在 `stamp_app()` |
+| `CFBundleShortVersionString` | 产品版本前三段。`8.0.0.362` → `8.0.0`。这是 Apple 的用户可见版本，不再填写 Chromium 的 `158.0.8127.89` | `macos_sparkle.py` `short_version()` |
+| `AegisChromiumVersion` | 打包前外层短版本里的 Chromium 四段版本，例如 `158.0.8127.89`。升级检测只比较这个键；缺失、三段产品版本或主号小于 100 时，回落到正在运行的内核版本，避免把 `8.0.0` 当成企业回滚 | 补丁 `0639` |
+| 框架路径 | 启动器使用编译期 `CHROME_VERSION_STRING` 定位 `Versions/<内核版本>`，不读 Info.plist | 固定提交的 `chrome/app/chrome_exe_main_mac.cc` |
 | appcast | `sparkle:shortVersionString` 为四段产品版本，`sparkle:version` 为换算后的 `CFBundleVersion`。Sparkle 以后者与已安装 App 比较 | `macos-stable-publish.py:65-68` |
 
 **构建号全局递增约束**：
@@ -68,7 +73,9 @@ push main（kProductVersion 变更）→ candidate；手动 candidate | promote 
 - 第四段是全渠道唯一的 Sparkle 构建序列，任何四段版本发布都必须比上一个已发布版本的第四段大，主、次、修订号变化时也不归零。例如 `8.0.0.362` 之后发 `8.1.0.362` 会被拒绝，应发 `8.1.0.363`。
 - 同一四段版本只能绑定同一源码与签名产物；重跑复用原资产，不重新编号。
 - 编号只增不复用：撤回或放弃的版本号不再使用，修复版取更高的第四段。
+- `CFBundleShortVersionString` 只能由 `short_version()` 取产品版本前三段。四段 tag、`AegisProductVersion` 和 `Ver 8.0 (362)` 保持不变。
 - `CFBundleVersion` 只能由 `bundle_version()` 生成，不得手写，也不得改用 Chromium 的 `BUILD.PATCH`（例如 `8127.89`）。`9000` 起点使其高于 Chromium 风格构建号；这一点是推断，代码注释只说明保持 4/2/2 长度。
+- 正式包和 ad-hoc 包都在签名前写入短版本、构建号和 `AegisChromiumVersion`。ad-hoc 不写 Sparkle 公钥。
 - 换算公式一旦有已发布版本即冻结，修改会破坏 Sparkle 的版本比较。
 - 递增由 `apps/browser/scripts/bump-mac-product.py` 修改 `kProductVersion` 与 `kProductVersionLabel`，经 PR 合入 `main` 触发发布。
 

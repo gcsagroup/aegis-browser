@@ -19,6 +19,33 @@ class MacUpdatesTest(unittest.TestCase):
     key = base64.b64encode(bytes(range(32))).decode()
     test_url = 'http://127.0.0.1:18342/appcast.xml'
 
+    def test_product_short_version_keeps_chromium_build(self):
+        self.assertEqual(client.short_version('8.0.0.362'), '8.0.0')
+        self.assertEqual(client.bundle_version('8.0.0.362'), '9000.3.62')
+        self.assertFalse(client.is_chromium_version('8.0.0.362'))
+        self.assertFalse(client.is_chromium_version('8.0.0'))
+        self.assertTrue(client.is_chromium_version('158.0.8127.89'))
+        info = {'AegisProductVersion': '8.0.0.362', 'CFBundleShortVersionString': '158.0.8127.89',
+                'CFBundleVersion': '8127.89'}
+        client.apply_product_versions(info)
+        self.assertEqual((info['CFBundleShortVersionString'], info['CFBundleVersion'], info[client.CHROMIUM_KEY]),
+                         ('8.0.0', '9000.3.62', '158.0.8127.89'))
+        client.apply_product_versions(info)
+        self.assertEqual(info[client.CHROMIUM_KEY], '158.0.8127.89')
+        with self.assertRaisesRegex(ValueError, 'Chromium'):
+            client.apply_product_versions({'AegisProductVersion': '8.0.0.362', 'CFBundleShortVersionString': '8.0.0'})
+        with tempfile.TemporaryDirectory() as temp:
+            app = Path(temp) / 'Aegis Browser.app'
+            (app / 'Contents').mkdir(parents=True)
+            (app / 'Contents/Info.plist').write_bytes(plistlib.dumps({
+                'AegisProductVersion': '7.6.0.349', 'CFBundleShortVersionString': '158.0.8127.89'}))
+            client.stamp_app(app)
+            stamped = client.read_app(app)
+            self.assertEqual(stamped['CFBundleShortVersionString'], '7.6.0')
+            self.assertEqual(stamped['CFBundleVersion'], '9000.3.49')
+            self.assertEqual(stamped[client.CHROMIUM_KEY], '158.0.8127.89')
+            self.assertFalse((app / 'Contents/Info.plist.stamp').exists())
+
     def test_same_engine_and_build_boundaries(self):
         products = (1, 348, 349, 350, 9999, 10000, 9999999)
         builds = [client.bundle_version(f'7.6.0.{n}') for n in products]
@@ -78,7 +105,10 @@ class MacUpdatesTest(unittest.TestCase):
                 (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
                 client.embed(app, distribution, self.key, feed)
                 client.validate(app, self.key, feed)
-                self.assertEqual(client.read_app(app)['CFBundleShortVersionString'], '158.0.8127.89')
+                staged = client.read_app(app)
+                self.assertEqual(staged['CFBundleShortVersionString'], '7.6.0')
+                self.assertEqual(staged[client.CHROMIUM_KEY], '158.0.8127.89')
+                self.assertEqual(staged['CFBundleVersion'], '9000.3.49')
                 with self.assertRaises(ValueError):
                     client.validate(app, self.key, None if feed else self.test_url)
                 with self.assertRaises(ValueError):

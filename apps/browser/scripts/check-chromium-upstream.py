@@ -180,10 +180,12 @@ def local_identity(root):
         info = app / "Contents/Info.plist"
         if info.exists():
             data = plistlib.loads(info.read_bytes())
+            short = data.get("CFBundleShortVersionString", "")
+            chromium = data.get("AegisChromiumVersion") or short
             result["artifacts"].append({"path": str(app),
-                "version": data.get("CFBundleShortVersionString"),
-                "chromiumVersion": data.get("CFBundleShortVersionString") if re.fullmatch(
-                    r"\d+\.\d+\.\d+\.\d+", data.get("CFBundleShortVersionString", "")) else None,
+                "version": data.get("AegisProductVersion") or short,
+                "chromiumVersion": chromium if re.fullmatch(
+                    r"\d+\.\d+\.\d+\.\d+", chromium) else None,
                 "build": data.get("CFBundleVersion"),
                 "evidence": "包元数据，未确认当前进程或补丁覆盖"})
     return result

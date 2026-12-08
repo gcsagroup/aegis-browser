@@ -36,7 +36,7 @@ Chromium 上游三平台任务使用 `stage`。首次成功后，从 `acceptance
 
 Ver 7.5（348）从仓库 Latest 下载严格按 `v主.次.修订.构建` 命名的 Release，第一次安装需要按旧版界面提示完成。该版包含 `GCSA-aegis-<四段版本>-mac-arm64.dmg` 和已签署的 `appcast.xml`。新版使用固定更新源 [macOS appcast](https://raw.githubusercontent.com/gcsagroup/aegis-browser/macos-stable/appcast.xml)。iOS、Android 和旧三段 Mac 发布流程保留各自的平台标签。
 
-发布器逐件回读资产下载地址、大小和 SHA-256，完成后通过 GitHub Contents API 的原文件 SHA 更新 `macos-stable` 分支。每次产品版本与第四段构建号都须递增。同版本绑定同一源码与签名产物。配置分支或 tag 规则时，应允许该工作流创建新的四段产品 tag 和更新渠道分支。
+发布器逐件回读资产下载地址、大小和 SHA-256，完成后通过 GitHub Contents API 的原文件 SHA 更新 `macos-stable` 分支。每次产品版本与第四段构建号都须递增。外层短版本只取前三段，构建号仍由第四段换算。同版本绑定同一源码与签名产物。配置分支或 tag 规则时，应允许该工作流创建新的四段产品 tag 和更新渠道分支。
 
 发布中断后，优先在原 Actions 运行选择 **Re-run failed jobs**。同次编译留下的封存资产保留 30 天，同名资产存在时会比对字节摘要。重新手动调度时，原标签对应的源码与独立 Mac 最终验收作业必须可核实，发布器按已通过验收的 artifact ID 取回产物。草稿里的零字节未完成上传可重新传输。正式 Release 已完成而更新源尚未更新时，对同一源码重跑会复用已经签名的公开资产。发现后续产品问题时，应从已知正常的源码生成更高构建号的修复版本。关闭仓库级开关可暂停后续发布。
 

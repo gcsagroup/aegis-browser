@@ -203,9 +203,12 @@ def stage_package(inputs, output, distribution, public_key, version):
         packager.install_macos(staged, ROOT)
         sparkle.embed(staged, distribution, public_key, None)
         info = plistlib.loads((staged / 'Contents/Info.plist').read_bytes())
-        require(info.get('CFBundleVersion') == bundle and info.get('SUPublicEDKey') == public_key and
+        require(info.get('CFBundleVersion') == bundle and
+                info.get('CFBundleShortVersionString') == sparkle.short_version(version) and
+                sparkle.is_chromium_version(info.get(sparkle.CHROMIUM_KEY)) and
+                info.get('SUPublicEDKey') == public_key and
                 info.get('SURequireSignedFeed') is True and info.get('SUVerifyUpdateBeforeExtraction') is True,
-                '正式更新公钥、构建序号或验签设置不一致')
+                '正式更新公钥、短版本、构建序号或验签设置不一致')
         identity_name = os.environ['AEGIS_MACOS_DEVELOPER_ID']
         keychain = os.environ['AEGIS_MACOS_SIGNING_KEYCHAIN']
         entitlements = {role: str(inputs / f'{role}.plist') for role in ('app', 'renderer', 'gpu')}
@@ -246,10 +249,18 @@ def stage_ad_hoc(inputs, output, version):
         require(plistlib.loads((staged / 'Contents/Info.plist').read_bytes()).get('AegisProductVersion') == version,
                 '包内产品版本不匹配')
         packager.install_macos(staged, ROOT)
+        sparkle.stamp_app(staged)
+        info = plistlib.loads((staged / 'Contents/Info.plist').read_bytes())
+        require(info.get('CFBundleShortVersionString') == sparkle.short_version(version) and
+                info.get('CFBundleVersion') == sparkle.bundle_version(version) and
+                sparkle.is_chromium_version(info.get(sparkle.CHROMIUM_KEY)) and
+                'SUPublicEDKey' not in info,
+                'ad-hoc 包的短版本、构建序号或 Chromium 版本不一致')
         commands = packager.sign_plan(staged, '-', '', False, None)
         require(all(command[command.index('--sign') + 1] == '-' for command in commands if '--sign' in command),
                 'ad-hoc 签名计划混入了证书身份')
-        packager.run_sign_commands(staged, commands, lambda command: run(*command), ROOT)
+        for command in commands:
+            run(*command)
         run('codesign', '--verify', '--strict', staged)
         (stage / 'Applications').symlink_to('/Applications')
         dmg = output / f'GCSA-aegis-{version}-mac-arm64-ad-hoc.dmg'
