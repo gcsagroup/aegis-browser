@@ -292,7 +292,7 @@ body.first-run {
   }
 }
 /* 仅已登录的同步页采用紧凑账号栏，欢迎窗口和退出确认保留独立布局。 */
-body:has(#sync:not([hidden])) {
+body:not(.embedded-account):has(#sync:not([hidden])) {
   padding-block: clamp(16px, 3vh, 32px);
   grid-template-columns: minmax(0, 1fr);
 }
@@ -395,52 +395,7 @@ main:has(#sync:not([hidden])) {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* 保留原生输入框的键盘、焦点和禁用行为。滑块位置也能区分开关状态。 */
-#types input {
-  appearance: none;
-  width: 38px;
-  height: 22px;
-  padding: 3px;
-  border-radius: 16px;
-  margin: 0;
-  background: light-dark(#738197, #8094aa);
-  color: var(--on-action);
-  cursor: inherit;
-}
-#types input::before {
-  content: "";
-  display: block;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: currentColor;
-}
-#types input:checked {
-  background: var(--action);
-}
-#types input:checked::before {
-  transform: translateX(16px);
-}
-#types label:has(:disabled) {
-  cursor: wait;
-}
-@media (prefers-reduced-motion: no-preference) {
-  #types input::before {
-    transition: transform 0.16s ease;
-  }
-}
-@media (forced-colors: active) {
-  #types input {
-    forced-color-adjust: none;
-    background: CanvasText;
-    color: Canvas;
-    outline-color: Highlight;
-  }
-  #types input:checked {
-    background: Highlight;
-    color: HighlightText;
-  }
-}
+#types label:has(:disabled) { cursor: default; }
 /* 静默同步只在需要用户处理时显示恢复入口。 */
 #resolve { margin-top: 14px; }
 
@@ -477,3 +432,17 @@ body.account-settings { display: block; }
 .account-settings main > header #logout:enabled:hover { background: var(--settings-soft); }
 .account-settings #sync { padding: var(--settings-pad); }
 .account-settings #welcome .actions { margin: 0; justify-content: start; }
+
+/* 设置外壳提供标题、返回和内容栏；账号文档只占据实际表单高度，避免嵌套留白。 */
+:root:has(.embedded-account) { background: transparent; }
+body.settings-surface.embedded-account { min-height: 0; padding: 0; background: transparent; }
+body.settings-surface.embedded-account > main {
+  /* 阻止卡片的外边距折叠到 main 之外，让上报给设置页的高度包含完整内容。 */
+  display: flow-root;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+body.embedded-account main:has(#sync:not([hidden])) { max-width: none; }
+.embedded-account main > header #heading { display: none; }
+.embedded-account main > header:has(#identity[hidden]) { display: none; }

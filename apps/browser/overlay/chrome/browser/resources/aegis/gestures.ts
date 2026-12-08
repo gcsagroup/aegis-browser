@@ -3,8 +3,10 @@ import {sendWithPromise} from 'chrome://resources/js/cr.js';
 type Settings = {enabled: boolean, showTrail: boolean, threshold: number, bindings: Record<string, string>, disabledSites: string[]};
 type Action = {id: string, label: string, pdfOnly: boolean};
 type Snapshot = {settings: Settings, defaults: Settings, actions: Action[]};
-export function initializeGestures(root: Document|ShadowRoot = document) {
+/** 绑定本分区的手势控件并返回清理函数。首份快照或可重试的错误就绪后才展示表单。 */
+export function initializeGestures(root: Document|ShadowRoot = document, onFirstLayout?: () => void) {
 const events = new AbortController();
+const form = root.querySelector('#feature-content') || root;
 const t = (text: string) => (globalThis as unknown as {AegisI18n?: {t: (value: string) => string}}).AegisI18n?.t(text) || text;
 function element<T extends HTMLElement = HTMLElement>(id: string): T {
   const result = root.querySelector<T>('#' + id); if (!result) throw Error('缺少设置控件：' + id); return result;
@@ -87,14 +89,16 @@ function persist(change: (next: Settings) => void, status: string): Promise<bool
 async function reload() {
   try {
     const snapshot = await sendWithPromise<Snapshot>('aegisGetGestureSettings');
+    if (events.signal.aborted) return;
     saved = snapshot.settings; defaults = snapshot.defaults; actions = snapshot.actions;
     enabled.checked = saved.enabled; trail.checked = saved.showTrail; threshold.value = String(saved.threshold);
     element('thresholdValue').textContent = threshold.value; sites.value = saved.disabledSites.join('\n');
     renderBindings(); renderSites(); clearPractice();
-    for (const control of root.querySelectorAll<HTMLInputElement>('input,select,button,textarea')) control.disabled = false;
+    for (const control of form.querySelectorAll<HTMLInputElement>('input,select,button,textarea')) control.disabled = false;
     element<HTMLButtonElement>('savePractice').disabled = true;
     element('reloadSettings').hidden = true; message('设置已加载');
   } catch (error) {
+    if (events.signal.aborted) return;
     message(String(error), true);
     element('reloadSettings').hidden = false;
     element<HTMLButtonElement>('reloadSettings').disabled = false;
@@ -217,7 +221,7 @@ element('saveSites').onclick = async () => {
 element('cancelSites').onclick = () => { sites.value = saved?.disabledSites.join('\n') || ''; };
 element('reloadSettings').onclick = () => { if (!confirm(t('重新读取会放弃当前未保存的手势编辑，继续？'))) return; drafts.clear(); void reload(); };
 window.addEventListener('beforeunload', event => { if (hasDraft()) { event.preventDefault(); event.returnValue = ''; } }, {signal: events.signal});
-for (const control of root.querySelectorAll<HTMLInputElement>('input,select,button,textarea')) control.disabled = true;
+for (const control of form.querySelectorAll<HTMLInputElement>('input,select,button,textarea')) control.disabled = true;
 // 只在练习区处理页面事件；真实动作由浏览器原生输入层识别和执行。
 let drawing = false;
 let cancelled = false;
@@ -346,7 +350,7 @@ window.addEventListener('keydown', event => {
     clearPractice();
   }
 }, {signal: events.signal});
-void reload();
+void reload().then(onFirstLayout);
 return () => { events.abort(); observer.disconnect(); };
 }
 if (document.getElementById('practice')) {

@@ -1,0 +1,286 @@
+From b6bb0b63b65f63c6e47f119500cbaca892df1589 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 12:50:43 +0800
+Subject: [PATCH] Use native settings rows and section headings for Aegis
+ features
+
+
+diff --git a/chrome/browser/resources/aegis/access_options.css b/chrome/browser/resources/aegis/access_options.css
+index 4db58b38f722b0179fe8a884ebac3dc43c1d8a97..bf6c895eda035031ad243a2d62a577bedbf0cf7e 100644
+--- a/chrome/browser/resources/aegis/access_options.css
++++ b/chrome/browser/resources/aegis/access_options.css
+@@ -94,11 +94,6 @@ svg { inline-size: 22px;
+  stroke-linejoin: round;
+  flex: none; }
+ 
+-h1 { margin: 0;
+- font-size: 18px;
+- font-weight: 550;
+- letter-spacing: -.01em; }
+-
+ .channel { margin-inline-start: auto;
+  font-size: 11px;
+  color: var(--muted); }
+diff --git a/chrome/browser/resources/aegis/access_options.html b/chrome/browser/resources/aegis/access_options.html
+index 977c9672cfe649461210135e299ba89a66399d87..a3a281503d5ce671d138ec0c8ea1b8027cde2982 100644
+--- a/chrome/browser/resources/aegis/access_options.html
++++ b/chrome/browser/resources/aegis/access_options.html
+@@ -9,7 +9,7 @@
+   <script type="module" src="access_options.js"></script>
+ </head>
+ <body>
+-  <header class="page-header settings-column">
++  <header class="page-header settings-column settings-page-heading">
+     <a class="back" href="chrome://settings/aegis" aria-label="Back to Aegis settings">
+       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>
+     </a>
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 862398af1b354771d4f7ecf1218b060575e42ee4..5d50ac44242d6e4eeeaf0bbcf73cf08045b3a84e 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -782,9 +782,6 @@ body[data-workspace] #enhancement-navigation:not([hidden]) {
+   gap: 8px 20px;
+ }
+ 
+-body[data-workspace] h1 { font-size: 24px;
+- font-weight: 500; }
+-
+ body[data-workspace] h2 { font-size: 17px;
+  font-weight: 600; }
+ 
+diff --git a/chrome/browser/resources/aegis/settings_shared.css b/chrome/browser/resources/aegis/settings_shared.css
+index bb2c7780eb918d67fcb83be7a0d47039fd62e032..c17f22628089b011f80085088828433508813417 100644
+--- a/chrome/browser/resources/aegis/settings_shared.css
++++ b/chrome/browser/resources/aegis/settings_shared.css
+@@ -34,10 +34,12 @@ body.settings-surface {
+ .settings-row:last-child { border-bottom: 0; }
+ .settings-row > :is(input,select) { flex: none; max-width: 55%; }
+ .settings-page-heading {
+-  display: flex; align-items: center; flex-wrap: nowrap; gap: 12px; margin: 0 0 20px;
++  display: flex; align-items: center; flex-wrap: nowrap; gap: 8px; margin-block: 0 12px;
+ }
++/* 独立 WebUI 和脚本编辑器沿用原生分组标题的字号、字重和字距。 */
+ .settings-page-heading :is(h1,h2), .settings-page-heading [id='workspace-title'] {
+-  font: 600 22px/1.35 system-ui,sans-serif; color: var(--settings-text); margin: 0; overflow-wrap: anywhere;
++  font-family: inherit; font-size: 14px; font-weight: 400; line-height: 20px;
++  letter-spacing: .25px; color: var(--settings-text); margin: 0; overflow-wrap: anywhere;
+ }
+ .settings-page-heading > img { width: 32px; height: 32px; object-fit: contain; }
+ .settings-back, button.settings-back {
+@@ -141,7 +143,5 @@ select.aegis-select:enabled:hover, select.aegis-select:open { border-color: var(
+ }
+ @media (max-width: 620px) {
+   body.settings-surface { padding-block: 20px; }
+-  .settings-page-heading { margin-bottom: 14px; }
+-  .settings-page-heading h1 { font-size: 20px; }
+   .settings-filters > label:last-child:not(:first-child) { flex: 1 1 120px; }
+ }
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 75b095b2034e1ffa8d81c4df0d4091cb9d42cbfc..d9cbf7c83d443b3ce6be9956cc64de6dfcbd6db4 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -1,15 +1,20 @@
+ <link rel="stylesheet" href="aegis/enhancements.css">
+ <style>
+- :host { padding-block: 24px; background: transparent; }
++ /* 标题和导航行继承设置外壳的字体，工具表单不覆盖原生字号。 */
++ :host(.cr-centered-card-container) { font: inherit; color: var(--cr-primary-text-color); padding-block-end: 24px; background: transparent; }
+  iframe { display:block; width:100%; min-height:320px; border:0; color-scheme:light dark; }
+  settings-downloads-page { display:block; margin-bottom:24px; }
+- .hub { display:grid; grid-auto-rows:1fr; gap:12px; }
+- .hub a { display:flex; align-items:center; gap:16px; padding:20px; border:1px solid var(--line); border-radius:12px; color:inherit; text-decoration:none; }
+- .hub a:hover { background:var(--cr-hover-background-color); }
+- .hub a::after { content:'›'; margin-inline-start:auto; font-size:24px; color:var(--cr-secondary-text-color); }
+- .hub cr-icon { flex:none; width:24px; height:24px; }
+- .hub a > span { min-width:0; overflow-wrap:anywhere; }
+- .hub small { display:block; margin-top:4px; color:var(--cr-secondary-text-color); }
++ #feature-section[detail]::part(header) { justify-content: flex-start; align-items: baseline; gap: 8px; }
++ #feature-section[detail]::part(card) { display: none; }
++ #feature-section:not([detail]) { margin-block-end: 16px; }
++ #feature-section nav { display: contents; }
++ /* 行内图标随文字基线居中，返回按钮仍保留完整的点击区域。 */
++ #feature-section .settings-back { display: block; text-align: center; align-content: center; }
++ #feature-section .settings-back::before { display: inline-block; vertical-align: middle; }
++ /* 原生行负责图标、焦点与悬停；真实链接保留整行的中键和上下文菜单。 */
++ cr-link-row { position: relative; border-block-start: var(--cr-separator-line); }
++ cr-link-row > a { color: inherit; text-decoration: none; }
++ cr-link-row > a::after { content: ''; position: absolute; inset: 0; z-index: 1; }
+  :host section { margin:0 0 24px; padding:20px; }
+  .settings-row select { max-width:55%; }
+  label:not(.settings-row) > input:not([type='checkbox']), label:not(.settings-row) > select { display:block; width:100%; margin-top:8px; }
+@@ -35,23 +40,77 @@
+  @media(max-width:700px) { .settings-row { flex-wrap:wrap; gap:10px; } }
+ </style>
+ <link rel="stylesheet" href="aegis/settings_shared.css">
+-<header class="settings-page-heading">
+-  <template is="dom-if" if="[[!isMode_(mode, 'home')]]"><a class="settings-back" href$="[[backPath_(mode)]]" aria-label$="[[backTitle_(mode)]]" title$="[[backTitle_(mode)]]"></a></template>
+-  <h1>[[pageTitle_(mode)]]</h1>
+-</header>
+-<template is="dom-if" if="[[isMode_(mode, 'home')]]"><p>$i18n{aegisSettingsDescription}</p><nav class="hub" aria-label="$i18n{aegisSettingsTitle}">
+-  <a href="/aegisPrivacy"><cr-icon icon="settings:security"></cr-icon><span><strong>$i18n{aegisPrivacyTitle}</strong><small>$i18n{aegisPrivacyDescription}</small></span></a>
+-  <template is="dom-if" if="[[linkAvailable_]]"><a href="/aegisLink"><cr-icon icon="settings:person"></cr-icon><span><strong>Aegis Link</strong><small>$i18n{aegisLinkDescription}</small></span></a></template>
+-  <a href="/aegisEnhancements"><cr-icon icon="settings:chrome-extension"></cr-icon><span><strong>$i18n{aegisEnhancementsTitle}</strong><small>$i18n{aegisEnhancementsDescription}</small></span></a>
+-  <template is="dom-if" if="[[proxyAvailable_]]"><a href="/aegisProxy"><cr-icon icon="settings20:router"></cr-icon><span><strong>$i18n{aegisProxyTitle}</strong><small>$i18n{aegisProxyDescription}</small></span></a></template>
+-  <a href="/aegisReading"><cr-icon icon="settings:translate"></cr-icon><span><strong>$i18n{aegisReadingTitle}</strong><small>$i18n{aegisReadingDescription}</small></span></a>
+-  <a href="/aegisGestures"><cr-icon icon="settings:touchpad-mouse"></cr-icon><span><strong>$i18n{aegisGesturesTitle}</strong><small>$i18n{aegisGesturesDescription}</small></span></a>
+-  <a href="/aegisAi"><cr-icon icon="settings:person"></cr-icon><span><strong>$i18n{aegisAiTitle}</strong><small>$i18n{aegisAiDescription}</small></span></a>
+-  <a href="/aegisDownloads"><cr-icon icon="settings:download"></cr-icon><span><strong>$i18n{aegisDownloadsTitle}</strong><small>$i18n{aegisDownloadsDescription}</small></span></a>
+-  <a href="/aegisOcr"><cr-icon icon="settings:translate"></cr-icon><span><strong>$i18n{aegisOcrTitle}</strong><small>$i18n{aegisOcrDescription}</small></span></a>
+-  <a href="/aegisTools"><cr-icon icon="settings:build"></cr-icon><span><strong>$i18n{aegisToolsTitle}</strong><small>$i18n{aegisToolsDescription}</small></span></a>
+-  <a href="/aegisExperiments"><cr-icon icon="settings20:insight-spark"></cr-icon><span><strong>$i18n{aegisExperimentsTitle}</strong><small>$i18n{aegisExperimentsDescription}</small></span></a>
+-</nav></template>
++<!-- 所有分区共用原生标题；首页由同一组件绘制列表卡片，详情保留各自的表单布局。 -->
++<settings-section id="feature-section" page-title="[[pageTitle_(mode)]]"
++    detail$="[[!isMode_(mode, 'home')]]">
++  <template is="dom-if" if="[[!isMode_(mode, 'home')]]">
++    <a slot="title-prefix" class="settings-back" href$="[[backPath_(mode)]]"
++        aria-label$="[[backTitle_(mode)]]" title$="[[backTitle_(mode)]]"></a>
++  </template>
++  <template is="dom-if" if="[[isMode_(mode, 'home')]]">
++    <nav aria-label="$i18n{aegisSettingsTitle}">
++      <cr-link-row start-icon="settings:security" using-slotted-label
++          role-description="$i18n{subpageArrowRoleDescription}">
++        <a slot="label" href="/aegisPrivacy" tabindex="-1">$i18n{aegisPrivacyTitle}</a>
++        <span slot="sub-label">$i18n{aegisPrivacyDescription}</span>
++      </cr-link-row>
++      <template is="dom-if" if="[[linkAvailable_]]">
++        <cr-link-row start-icon="settings:person" using-slotted-label
++            role-description="$i18n{subpageArrowRoleDescription}">
++          <a slot="label" href="/aegisLink" tabindex="-1">Aegis Link</a>
++          <span slot="sub-label">$i18n{aegisLinkDescription}</span>
++        </cr-link-row>
++      </template>
++      <cr-link-row start-icon="settings:chrome-extension" using-slotted-label
++          role-description="$i18n{subpageArrowRoleDescription}">
++        <a slot="label" href="/aegisEnhancements" tabindex="-1">$i18n{aegisEnhancementsTitle}</a>
++        <span slot="sub-label">$i18n{aegisEnhancementsDescription}</span>
++      </cr-link-row>
++      <template is="dom-if" if="[[proxyAvailable_]]">
++        <cr-link-row start-icon="settings20:router" using-slotted-label
++            role-description="$i18n{subpageArrowRoleDescription}">
++          <a slot="label" href="/aegisProxy" tabindex="-1">$i18n{aegisProxyTitle}</a>
++          <span slot="sub-label">$i18n{aegisProxyDescription}</span>
++        </cr-link-row>
++      </template>
++      <cr-link-row start-icon="settings:translate" using-slotted-label
++          role-description="$i18n{subpageArrowRoleDescription}">
++        <a slot="label" href="/aegisReading" tabindex="-1">$i18n{aegisReadingTitle}</a>
++        <span slot="sub-label">$i18n{aegisReadingDescription}</span>
++      </cr-link-row>
++      <cr-link-row start-icon="settings:touchpad-mouse" using-slotted-label
++          role-description="$i18n{subpageArrowRoleDescription}">
++        <a slot="label" href="/aegisGestures" tabindex="-1">$i18n{aegisGesturesTitle}</a>
++        <span slot="sub-label">$i18n{aegisGesturesDescription}</span>
++      </cr-link-row>
++      <cr-link-row start-icon="settings:person" using-slotted-label
++          role-description="$i18n{subpageArrowRoleDescription}">
++        <a slot="label" href="/aegisAi" tabindex="-1">$i18n{aegisAiTitle}</a>
++        <span slot="sub-label">$i18n{aegisAiDescription}</span>
++      </cr-link-row>
++      <cr-link-row start-icon="settings:download" using-slotted-label
++          role-description="$i18n{subpageArrowRoleDescription}">
++        <a slot="label" href="/aegisDownloads" tabindex="-1">$i18n{aegisDownloadsTitle}</a>
++        <span slot="sub-label">$i18n{aegisDownloadsDescription}</span>
++      </cr-link-row>
++      <cr-link-row start-icon="settings:translate" using-slotted-label
++          role-description="$i18n{subpageArrowRoleDescription}">
++        <a slot="label" href="/aegisOcr" tabindex="-1">$i18n{aegisOcrTitle}</a>
++        <span slot="sub-label">$i18n{aegisOcrDescription}</span>
++      </cr-link-row>
++      <cr-link-row start-icon="settings:build" using-slotted-label
++          role-description="$i18n{subpageArrowRoleDescription}">
++        <a slot="label" href="/aegisTools" tabindex="-1">$i18n{aegisToolsTitle}</a>
++        <span slot="sub-label">$i18n{aegisToolsDescription}</span>
++      </cr-link-row>
++      <cr-link-row start-icon="settings20:insight-spark" using-slotted-label
++          role-description="$i18n{subpageArrowRoleDescription}">
++        <a slot="label" href="/aegisExperiments" tabindex="-1">$i18n{aegisExperimentsTitle}</a>
++        <span slot="sub-label">$i18n{aegisExperimentsDescription}</span>
++      </cr-link-row>
++    </nav>
++  </template>
++</settings-section>
+ <template is="dom-if" if="[[isMode_(mode, 'link')]]">
+   <iframe id="account-frame" name="aegisLinkAccount" src$="[[accountFrameUrl_]]" title="Aegis Link"></iframe>
+ </template>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 2c6f7518d955fff4308d001acf881d72c606a96e..7d709789718c2119df14539d3060c420a9275c91 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -1,7 +1,8 @@
+ // Copyright 2026 GCSA
+-import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
++import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
+ import '../icons.html.js';
+ import '../downloads_page/downloads_page.js';
++import '../settings_page/settings_section.js';
+ import type {WebUiListener} from 'chrome://resources/js/cr.js';
+ import {addWebUiListener, removeWebUiListener, sendWithPromise} from 'chrome://resources/js/cr.js';
+ import {flush, PolymerElement} from 'chrome://resources/polymer/v3_0/polymer/polymer_bundled.min.js';
+@@ -82,8 +83,12 @@ export class SettingsAegisPageElement extends PolymerElement {
+   private onSettingsLinkClick_(event: MouseEvent) {
+     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
+         event.metaKey || event.shiftKey || event.altKey) return;
+-    const link = event.composedPath().find((node): node is HTMLAnchorElement =>
+-      node instanceof HTMLAnchorElement && node.getRootNode() === this.shadowRoot);
++    // 鼠标命中整行链接，键盘从原生箭头触发；两条路径使用同一个 href。
++    const entry = event.composedPath().find((node): node is HTMLElement =>
++      node instanceof HTMLElement && node.getRootNode() === this.shadowRoot &&
++      (node instanceof HTMLAnchorElement || node.localName === 'cr-link-row'));
++    const link = entry instanceof HTMLAnchorElement ? entry :
++        entry?.querySelector<HTMLAnchorElement>('a[slot="label"]');
+     // 只接管本组件指向当前设置页的路由。其他 WebUI、新标签页和下载沿用链接行为。
+     if (!link || !link.getAttribute('href')?.startsWith('/') ||
+         link.protocol !== location.protocol || link.host !== location.host ||
+@@ -250,12 +255,13 @@ export class SettingsAegisPageElement extends PolymerElement {
+       tools: '本机工具连接 允许本机 AI 工具读取和操作网页 连接状态 权限 本機工具連線 CDP AI tools connection permissions',
+     };
+     const keywords = categoryKeywords[this.mode] || (this.mode === 'enhancements' ? '复制 右键 脚本 user.js copy context menu scripts' : this.mode === 'reading' ? 'Markdown 阅读 字体 文档 自动预览 翻译 语言包 reading translation language packs' : this.mode === 'privacy' ? '跟踪 指纹 Cookie 隐私 privacy tracking fingerprint' : '鼠标 手势 mouse gestures');
+-    const text = (this.shadowRoot?.textContent || '') + keywords;
++    // 原生分组将标题渲染在自己的影子树中，设置搜索仍需匹配当前页面名称。
++    const text = this.pageTitle_(this.mode) + ' ' + (this.shadowRoot?.textContent || '') + keywords;
+     const match = !query || text.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+     // 只展开命中项的祖先区域；嵌入内容各自定位，不展开无关高级选项。
+     this.shadowRoot?.querySelectorAll('[data-search-match]').forEach(node => node.removeAttribute('data-search-match'));
+     const needle = query.trim().toLocaleLowerCase();
+-    const target = needle ? [...this.checkedRoot_().querySelectorAll<HTMLElement>('label, summary, h3, p, a, button')].find(node => node.textContent.toLocaleLowerCase().includes(needle)) : null;
++    const target = needle ? [...this.checkedRoot_().querySelectorAll<HTMLElement>('cr-link-row, label, summary, h3, p, a, button')].find(node => node.textContent.toLocaleLowerCase().includes(needle)) : null;
+     if (target) {
+       target.dataset['searchMatch'] = 'true';
+       let parent = target.parentElement;
+diff --git a/chrome/browser/resources/settings/settings_page/settings_section.html.ts b/chrome/browser/resources/settings/settings_page/settings_section.html.ts
+index a162857707319a412534bbeb0d2f1b90be2192d5..87b68bc405b3acf9b3ef244b242bc8de356c7e65 100644
+--- a/chrome/browser/resources/settings/settings_page/settings_section.html.ts
++++ b/chrome/browser/resources/settings/settings_page/settings_section.html.ts
+@@ -9,7 +9,9 @@ import type {SettingsSectionElement} from './settings_section.js';
+ export function getHtml(this: SettingsSectionElement) {
+   // clang-format off
+   return html`<!--_html_template_start_-->
+-<div id="header">
++<div id="header" part="header">
++  <!-- 子页可在标题前插入返回入口；普通设置分组使用默认布局。 -->
++  <slot name="title-prefix"></slot>
+   <h2 id="title" class="title" tabindex="-1"
+       aria-hidden="${this.getTitleHiddenStatus_() || nothing}">
+     ${this.pageTitle}
+@@ -22,7 +24,7 @@ export function getHtml(this: SettingsSectionElement) {
+     </cr-icon-button>
+   ` : ''}
+ </div>
+-<div id="card">
++<div id="card" part="card">
+   <slot></slot>
+ </div>
+ <!--_html_template_end_-->`;
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index f0d9e5cbae7e7e45019c6a613b01af32423917da..38ff9d1d0ab625d250fe77195e5c70c6a9a45a49 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -282,7 +282,6 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+   const bool chinese = locale.starts_with("zh");
+   const bool traditional = locale == "zh-TW" || locale == "zh-HK";
+   html_source->AddString("aegisSettingsTitle", chinese ? (traditional ? "Aegis 功能設定" : "Aegis 功能设置") : "Aegis settings");
+-  html_source->AddString("aegisSettingsDescription", chinese ? (traditional ? "集中管理 Aegis 的防護、網站增強、閱讀、手勢、AI 與下載功能。" : "集中管理 Aegis 的防护、网站增强、阅读、手势、AI 与下载功能。") : "Manage Aegis protection, website enhancements, reading, gestures, AI and downloads.");
+   html_source->AddString("aegisExperimentsTitle", chinese ? (traditional ? "實驗功能" : "实验功能") : "Experimental features");
+   html_source->AddString("aegisExperimentsDescription", chinese ? (traditional ? "MINIM、PhishLang 段落分析實驗，預設關閉" : "MINIM、PhishLang 段落分析实验，默认关闭") : "MINIM and PhishLang paragraph analysis experiments, off by default");
+   html_source->AddString("aegisAiTitle", chinese ? (traditional ? "AI 與模型" : "AI 与模型") : "AI and models");

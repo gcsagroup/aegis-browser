@@ -84,8 +84,16 @@
               <include name="IDR_PRODUCT_LOGO_128_CFT_SHORTCUTS" file="google_chrome/google_chrome_for_testing/product_logo_128.png" type="BINDATA" />
             </then>
             <else> <!-- not _is_chrome_for_testing_branded -->
-              <include name="IDR_PRODUCT_LOGO_SVG" file="${branding_path_component}/product_logo.svg" type="BINDATA" />
-              <include name="IDR_PRODUCT_LOGO_ANIMATION_SVG" file="${branding_path_component}/product_logo_animation.svg" type="BINDATA" />
+              <if expr="pp_ifdef('aegis_desktop_app_icon')">
+                <then>
+                  <include name="IDR_PRODUCT_LOGO_SVG" file="${root_gen_dir}/chrome/app/theme/gcsa_aegis/product_logo.svg" use_base_dir="false" type="BINDATA" />
+                  <include name="IDR_PRODUCT_LOGO_ANIMATION_SVG" file="${root_gen_dir}/chrome/app/theme/gcsa_aegis/product_logo_animation.svg" use_base_dir="false" type="BINDATA" />
+                </then>
+                <else>
+                  <include name="IDR_PRODUCT_LOGO_SVG" file="${branding_path_component}/product_logo.svg" type="BINDATA" />
+                  <include name="IDR_PRODUCT_LOGO_ANIMATION_SVG" file="${branding_path_component}/product_logo_animation.svg" type="BINDATA" />
+                </else>
+              </if>
             </else>
           </if> <!-- _is_chrome_for_testing_branded -->
             <include name="IDR_PRODUCT_LOGO_16_SHORTCUTS" file="${branding_path_component}/product_logo_16.png" type="BINDATA" />

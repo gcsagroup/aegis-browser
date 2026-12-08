@@ -27,7 +27,6 @@ label { display: block; margin: 10px 0; }
 input:not([type=checkbox]), textarea { font: inherit; max-width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
 textarea { display: block; width: 100%; resize: vertical; }
 #source { font: 13px/1.6 ui-monospace, monospace; tab-size: 2; }
-input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); vertical-align: middle; }
 button, .file, summary { font: inherit; cursor: pointer; }
 button, .file { padding: 8px 14px; min-height: 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--accent); }
 button:hover, .file:hover { background: light-dark(#f1f3f4, #303134); }

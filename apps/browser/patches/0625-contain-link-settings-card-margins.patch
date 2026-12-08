@@ -1,0 +1,25 @@
+From eae1e5c1c177fbe07c14a162668384feb3f28903 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 23:59:09 +0800
+Subject: [PATCH] Contain card margins in the embedded Link settings page
+
+
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index 712e31a741b028d2ea3286d0104097a92fea33f7..d32b517f961e1bfab2aaffa88797a3e4f5922cf0 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -481,7 +481,13 @@ body.account-settings { display: block; }
+ /* 设置外壳提供标题、返回和内容栏；账号文档只占据实际表单高度，避免嵌套留白。 */
+ :root:has(.embedded-account) { background: transparent; }
+ body.settings-surface.embedded-account { min-height: 0; padding: 0; background: transparent; }
+-body.settings-surface.embedded-account > main { width: 100%; min-width: 0; max-width: none; }
++body.settings-surface.embedded-account > main {
++  /* 阻止卡片的外边距折叠到 main 之外，让上报给设置页的高度包含完整内容。 */
++  display: flow-root;
++  width: 100%;
++  min-width: 0;
++  max-width: none;
++}
+ body.embedded-account main:has(#sync:not([hidden])) { max-width: none; }
+ .embedded-account main > header #heading { display: none; }
+ .embedded-account main > header:has(#identity[hidden]) { display: none; }

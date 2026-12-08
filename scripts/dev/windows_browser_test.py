@@ -44,6 +44,9 @@ class WindowsBrowserTests(unittest.TestCase):
         git(self.src, "update-index", "--add", "--cacheinfo", "160000," + self.v8_oid + ",v8")
         base = self.make_patch(self.src, "native", self.browser / "patches")
         (self.browser / "CHROMIUM_COMMIT").write_text(base)
+        (self.browser / "CHROMIUM_VERSION").write_text("158.0.0.1\n")
+        (self.src / "chrome").mkdir()
+        (self.src / "chrome/VERSION").write_text("MAJOR=158\nMINOR=0\nBUILD=0\nPATCH=1\n")
         args = self.project / launcher.GN_ARGS
         args.parent.mkdir()
         args.write_bytes(b"is_debug=false\n")
@@ -181,6 +184,16 @@ class WindowsBrowserTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 checked_path(self.src, path)
 
+    def test_preview_rejects_old_checkout_before_sync(self):
+        # 即使旧编译目录里存在程序，基线不符也应在写入源码或打开旧程序前停止。
+        (self.browser / "CHROMIUM_VERSION").write_text("159.0.0.2\n")
+        with patch.object(launcher, "synchronize") as sync, patch("windows_browser.subprocess.Popen") as start:
+            with self.assertRaisesRegex(ValueError, r"158\.0\.0\.1.*159\.0\.0\.2"):
+                launcher.run(self.project, self.checkout, 2, False, preview=True)
+            sync.assert_not_called()
+            start.assert_not_called()
+            self.assertFalse(self.cache.exists())
+
     @unittest.skipUnless(os.name == "nt", "Windows 入口集成测试")
     def test_root_powershell_entry(self):
         # 从真实根脚本运行控制流程；三个 Windows 进程替代昂贵的 Chromium 编译和图形窗口。
@@ -190,6 +203,8 @@ class WindowsBrowserTests(unittest.TestCase):
             shutil.copyfile(Path(__file__).with_name(name), runner / name)
         entry = self.project / "Start-Aegis.ps1"
         shutil.copyfile(launcher.PROJECT / entry.name, entry)
+        preview = self.project / "preview.ps1"
+        shutil.copyfile(launcher.PROJECT / preview.name, preview)
         (self.browser / ".chromium-root").write_text(str(self.checkout), encoding="utf-8")
         source = self.root / "Tool.cs"
         source.write_text("""
@@ -225,51 +240,56 @@ class Tool {
             "gn gen|out/AegisRelease|--check", "ninja -C|out/AegisRelease|-j|4|chrome",
             "chrome --user-data-dir=" + str(self.root / "Aegis-Dev")])
         self.assertEqual((self.src / "native").read_bytes(), b"tracked\n")
+        # 预览入口接收尚未提交的改动。预检不构建，随后复用增量产物和原预览资料目录。
+        (self.overlay / "native").write_bytes(b"preview edit\n")
+        (self.src / "out/AegisRelease/build.ninja").touch()
         trace.unlink()
-        # 沿用相同受控入口，仅切换夹具失败标记，确认构建失败不会启动浏览器。
+        preview_command = [*command[:-1], str(preview)]
+        run_process([*preview_command, "-CheckOnly"], cwd=self.root, env=env)
+        self.assertFalse(trace.exists())
+        self.assertEqual((self.src / "native").read_bytes(), b"tracked\n")
+        run_process([*preview_command, "-Jobs", "2"], cwd=self.root, env=env)
+        self.assertEqual((self.src / "native").read_bytes(), b"preview edit\n")
+        self.assertEqual(trace.read_text().splitlines(), [
+            "ninja -C|out/AegisRelease|-j|2|chrome",
+            "chrome --user-data-dir=" + str(self.root / "AegisBrowserTest/ShieldLinksPreview") +
+            "|--no-first-run|--no-default-browser-check|--lang=zh-CN"])
+        trace.unlink()
+        # 即使上次成功的 chrome.exe 仍在，Ninja 失败也必须向预览调用方返回错误。
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
-        failed = subprocess.run(command, cwd=self.project, env=dict(env, AEGIS_TEST_FAIL="1"),  # nosec B603
+        failed = subprocess.run(preview_command, cwd=self.project, env=dict(env, AEGIS_TEST_FAIL="1"),  # nosec B603
                                 capture_output=True, timeout=90, shell=False)
         self.assertNotEqual(failed.returncode, 0)
         self.assertNotIn("chrome --user-data-dir", trace.read_text())
 
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell preview")
-    def test_preview_defaults_to_packaged_browser(self):
-        # 即使有 Chromium 构建配置，从其他目录启动也应打开仓库预览包并复用独立资料目录。
+    def test_preview_explicit_binary(self):
+        # 显式打开预览包时无需构建环境，包含空格的资料路径作为单个参数传递。
         shutil.copyfile(launcher.PROJECT / "preview.ps1", self.project / "preview.ps1")
         packaged = self.project / ".artifacts/browser-preview/chrome.exe"
-        built = self.src / "out/AegisRelease/chrome.exe"
-        for executable in (packaged, built):
-            executable.parent.mkdir(parents=True, exist_ok=True)
-            executable.touch()
-        (self.browser / ".chromium-root").write_text(str(self.checkout), encoding="utf-8")
+        packaged.parent.mkdir(parents=True)
+        packaged.touch()
         env = dict(os.environ, LOCALAPPDATA=str(self.root / "User Data"),
-                   AEGIS_NATIVE_BROWSER_EXECUTABLE=str(built), CHROMIUM_ROOT=str(self.checkout),
-                   PREVIEW_SCRIPT=str(self.project / "preview.ps1"))
+                   PREVIEW_SCRIPT=str(self.project / "preview.ps1"), EXPECTED_PREVIEW_EXE=str(packaged))
         shell = [tool("powershell.exe", env), "-NoProfile", "-Command"]
         capture = r"""
             function Start-Process($FilePath, $ArgumentList) { $FilePath; $ArgumentList }
-            $options = @{}
-            if ($env:PREVIEW_OVERRIDE) { $options.BrowserExecutable = $env:PREVIEW_OVERRIDE }
-            $launch = @(& $env:PREVIEW_SCRIPT @options)
+            $launch = @(& $env:PREVIEW_SCRIPT -BrowserExecutable $env:EXPECTED_PREVIEW_EXE)
             $profileArg = '"--user-data-dir=' + $env:LOCALAPPDATA + '\AegisBrowserTest\ShieldLinksPreview"'
             if ($launch[0] -ne $env:EXPECTED_PREVIEW_EXE -or $launch -notcontains $profileArg) { exit 1 }
         """
 
-        for override, expected in (("", packaged), (str(built), built)):
-            run_process([*shell, capture], cwd=self.root,
-                        env=dict(env, PREVIEW_OVERRIDE=override, EXPECTED_PREVIEW_EXE=str(expected)))
+        run_process([*shell, capture], cwd=self.root, env=env)
 
         # 预览包缺失时，错误应指出预期位置，不能回退到开发构建。
         packaged.unlink()
         missing = r"""
             function Start-Process { throw 'unexpected launch' }
-            try { & $env:PREVIEW_SCRIPT } catch {
+            try { & $env:PREVIEW_SCRIPT -BrowserExecutable $env:EXPECTED_PREVIEW_EXE } catch {
                 if ($_.Exception.Message.Contains($env:EXPECTED_PREVIEW_EXE)) { exit 9 }
             }
         """
-        result = run_process([*shell, missing], cwd=self.root,
-                             env=dict(env, EXPECTED_PREVIEW_EXE=str(packaged)), check=False)
+        result = run_process([*shell, missing], cwd=self.root, env=env, check=False)
         self.assertEqual(result.returncode, 9)
 
 

@@ -65,7 +65,8 @@ class LoginReturn : public content::WebContentsObserver,
         url::Origin::Create(url) == url::Origin::Create(Portal()) &&
         (url.path() == kLoginPath || url.path().starts_with("/login/browser/"));
     if (!login_page && url != Portal().Resolve("/account") &&
-        url.GetWithoutRef() != GURL(aegis::link::kPage)) {
+        url.GetWithoutRef() != GURL(aegis::link::kPage) &&
+        url.GetWithoutRef() != GURL(aegis::link::kSettingsPage)) {
       submitted_here_ = false;
       completed_ = false;
     }

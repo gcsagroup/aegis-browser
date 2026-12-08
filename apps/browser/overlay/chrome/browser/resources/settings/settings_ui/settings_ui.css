@@ -1,0 +1,129 @@
+/* Copyright 2026 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #import=chrome://resources/cr_elements/cr_page_host_style_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_scrollable_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_shared_vars.css.js
+ * #import=../settings_shared_lit.css.js
+ * #import=../settings_vars.css.js
+ * #include=cr-page-host-style-lit cr-scrollable-lit settings-shared-lit
+ * #css_wrapper_metadata_end */
+
+:host {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  --settings-menu-width: 266px;
+  /* 原生和 Aegis 分区共用设置外壳的宽度；左右留白只在外壳扣除一次。 */
+  --cr-centered-card-max-width: 840px;
+  --cr-centered-card-min-width: 0px;
+  --cr-centered-card-width-percentage: 1;
+  --settings-column-inset: 20px;
+  --settings-main-basis: calc(var(--cr-centered-card-max-width) + 2 * var(--settings-column-inset));
+}
+
+:host-context([settings-refresh-2026]) {
+  --settings-menu-label-fade-collapse-time: 50ms;
+  --settings-menu-width: 250px;
+  --settings-menu-width-collapse-time: 100ms;
+}
+
+:host-context([settings-refresh-2026]) cr-toolbar::part(search-field) {
+  height: 28px;
+  padding: 4px 10px;
+}
+
+:host-context([settings-refresh-2026]) cr-toolbar::part(search-input) {
+  color: var(--color-toolbar-search-field-text-color);
+  font-weight: 400;
+  line-height: 167%;
+}
+
+:host-context([settings-refresh-2026]) #left settings-menu {
+  transition: width var(--settings-menu-width-collapse-time) ease;
+}
+
+:host-context([settings-refresh-2026]) #left[collapsed] settings-menu {
+  transition-delay: var(--settings-menu-label-fade-collapse-time);
+}
+
+cr-toolbar {
+  min-height: 56px;
+  --cr-toolbar-center-basis: var(--settings-main-basis);
+  --cr-toolbar-field-width: calc(100% - 2 * var(--settings-column-inset));
+  --cr-toolbar-field-max-width: var(--cr-centered-card-max-width);
+  /* Windows 经典滚动条也占据布局宽度，工具栏与正文预留同一侧的空间。 */
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+cr-toolbar::part(search-field) {
+  box-sizing: border-box;
+}
+
+cr-toolbar:not([narrow]) {
+  --cr-toolbar-left-spacer-width: var(--settings-menu-width);
+}
+
+/* 应用图标沿用原生工具栏的尺寸和标题间距，在同一行垂直居中。 */
+#settingsAppIcon {
+  display: block;
+  flex: none;
+  margin-inline-end: 16px;
+}
+
+cr-toolbar[narrow] #settingsAppIcon {
+  display: none;
+}
+
+@media (prefers-color-scheme: light) {
+  cr-toolbar {
+    --iron-icon-fill-color: white;
+  }
+}
+
+#container {
+  display: flex;
+  flex: 1;
+  overflow: auto;
+  position: relative;
+  scrollbar-gutter: stable;
+}
+
+#left,
+#main,
+#right {
+  flex: 1 1 0;
+}
+
+/* 对齐原生工具栏 rightSpacer 的内边距，侧栏展开时搜索框与卡片共用左右边界。 */
+#right {
+  min-width: 12px;
+}
+
+#left {
+  height: 100%;
+  position: sticky;
+  top: 0;
+}
+
+#left settings-menu {
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  width: var(--settings-menu-width);
+}
+
+#left[collapsed] settings-menu {
+  width: 55px;
+}
+
+#main {
+  box-sizing: border-box;
+  flex-basis: var(--settings-main-basis);
+  min-width: 0;
+  padding-inline: var(--settings-column-inset);
+}

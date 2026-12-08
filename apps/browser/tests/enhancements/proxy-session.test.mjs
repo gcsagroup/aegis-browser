@@ -52,7 +52,7 @@ test('未登录、暂时失联和有效订阅各有对应界面，返回页面�
   assert.equal(el('proxyRefresh'), null);
   assert.equal(el('signedOut').hidden, false);
   assert.equal(el('proxies').hidden, true);
-  assert.equal(el('login').getAttribute('href'), 'chrome://aegis/account.html#signin');
+  assert.equal(el('login').getAttribute('href'), '/aegisLink#signin');
 
   // 失联不能宣称直连；服务恢复后无需用户操作就能展示新账号和套餐。
   session = 'network';

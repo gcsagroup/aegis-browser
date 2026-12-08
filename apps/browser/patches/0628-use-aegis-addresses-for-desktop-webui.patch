@@ -1,0 +1,526 @@
+From 2132392b47f232049c9178d193bf2a0def4951c4 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 12:20:33 +0800
+Subject: [PATCH] Use Aegis addresses for desktop WebUI navigation and sharing
+
+
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 41b9617aecdd43ae7cd476027ae02489df868e74..2e13a5b1a48197a0685ab206c25764018b18dffc 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -194,6 +194,7 @@
+ #include "components/user_education/common/feature_promo/feature_promo_controller.h"
+ #include "components/web_modal/web_contents_modal_dialog_manager.h"
+ #include "components/webapps/common/web_app_id.h"
++#include "components/url_formatter/url_fixer.h"
+ #include "components/zoom/page_zoom.h"
+ #include "components/zoom/zoom_controller.h"
+ #include "content/public/browser/browsing_data_remover.h"
+@@ -2963,7 +2964,8 @@ bool IsDebuggerAttachedToCurrentTab(BrowserWindowInterface* browser) {
+ void CopyURL(BrowserWindowInterface* browser,
+              content::WebContents* web_contents) {
+   ui::ScopedClipboardWriter scw(ui::ClipboardBuffer::kCopyPaste);
+-  scw.WriteText(base::UTF8ToUTF16(web_contents->GetVisibleURL().spec()));
++  scw.WriteText(url_formatter::AegisWebUIDisplayText(
++      base::UTF8ToUTF16(web_contents->GetVisibleURL().spec())));
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+   if (toast_features::IsEnabled(toast_features::kLinkCopiedToast)) {
+diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
+index 335b892348183e78450ddfb32974bf26480f8037..c4324e388d7f7442b23f7a7b5ced12ea37567a7a 100644
+--- a/chrome/browser/ui/navigator/BUILD.gn
++++ b/chrome/browser/ui/navigator/BUILD.gn
+@@ -62,6 +62,7 @@ source_set("impl") {
+     "//components/omnibox/browser",
+     "//components/search_engines",
+     "//components/tabs:public",
++    "//components/url_formatter",
+     "//content/public/browser",
+     "//ui/base",
+     "//url",
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+index d5d5691f0b7dfdb1a8cc5671537826262c96addd..daccc4333b10fd385e8cea4fc86eeeff1ecc9f6e 100644
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -65,6 +65,7 @@
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tabs/public/split_tab_data.h"
+ #include "components/tabs/public/tab_interface.h"
++#include "components/url_formatter/url_fixer.h"
+ #include "content/public/browser/browser_url_handler.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_entry.h"
+@@ -669,6 +670,17 @@ base::WeakPtr<content::NavigationHandle> NavigateImpl(
+   TRACE_EVENT1("navigation", "chrome::Navigate", "disposition",
+                params->disposition);
+   CHECK(params);
++  // 导入的书签可能直接存储 aegis://；在无渲染器发起方的用户导航上还原目标，
++  // 让隐身限制、WebUI 权限检查和后续重定向都按原始 chrome:// 地址执行。
++  if (url_formatter::IsAegisWebUIScheme(params->url.scheme()) &&
++      !params->is_renderer_initiated && !params->initiator_origin &&
++      !params->initiator_frame_token &&
++      (ui::PageTransitionCoreTypeIs(params->transition,
++                                    ui::PAGE_TRANSITION_AUTO_BOOKMARK) ||
++       ui::PageTransitionCoreTypeIs(params->transition,
++                                    ui::PAGE_TRANSITION_TYPED))) {
++    params->url = url_formatter::FixupURL(params->url.spec());
++  }
+   BrowserWindowInterface* source_browser = params->browser;
+   if (source_browser) {
+     params->initiating_profile = source_browser->GetProfile();
+diff --git a/chrome/browser/ui/navigator/browser_navigator_browsertest.cc b/chrome/browser/ui/navigator/browser_navigator_browsertest.cc
+index ce1ecbab7020155d2f1d8f48e0832e15f71ecec9..9bb235d1e8cde460cfd2d1c30762708799d5292d 100644
+--- a/chrome/browser/ui/navigator/browser_navigator_browsertest.cc
++++ b/chrome/browser/ui/navigator/browser_navigator_browsertest.cc
+@@ -356,6 +356,25 @@ BrowserWindowInterface* BrowserNavigatorTest::NavigateHelper(
+ 
+ namespace {
+ 
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++// 用户打开导入书签时，两种拼写进入同一受信 WebUI，片段由原页面接收。
++IN_PROC_BROWSER_TEST_F(BrowserNavigatorTest, AegisWebUIBookmark) {
++  content::WebContents* tab =
++      browser()->GetTabStripModel()->GetActiveWebContents();
++  const GURL original("chrome://settings/aegis?from=bookmark#details");
++  for (const GURL& bookmark :
++       {GURL("aegis://settings/aegis?from=bookmark#details"), original}) {
++    NavigateParams params(browser(), bookmark,
++                          ui::PAGE_TRANSITION_AUTO_BOOKMARK);
++    params.disposition = WindowOpenDisposition::kCurrentTab;
++    Navigate(&params);
++    ASSERT_TRUE(content::WaitForLoadStop(tab));
++    EXPECT_EQ(original, tab->GetLastCommittedURL());
++    EXPECT_TRUE(tab->GetWebUI());
++  }
++}
++#endif
++
+ // This test verifies that when a navigation occurs within a tab, the tab count
+ // of the Browser remains the same and the current tab bears the loaded URL.
+ // Note that network URLs are not actually loaded in tests, so this also tests
+diff --git a/components/omnibox/browser/builtin_provider.cc b/components/omnibox/browser/builtin_provider.cc
+index ea54a7ac14fd7450bbcb4cc6409f7b3d8efb637d..d7f64fb82f7c84b42f907c10727b5cc620a093a6 100644
+--- a/components/omnibox/browser/builtin_provider.cc
++++ b/components/omnibox/browser/builtin_provider.cc
+@@ -49,16 +49,21 @@ void BuiltinProvider::DoBuiltinAutocompletion(const std::u16string& text) {
+   const size_t kAboutSchemeLength = strlen(url::kAboutScheme);
+   const std::u16string kAbout =
+       base::StrCat({url::kAboutScheme16, url::kStandardSchemeSeparator16});
+-  const std::u16string embedderAbout = base::StrCat(
++  const std::u16string originalAbout = base::StrCat(
+       {base::UTF8ToUTF16(client_->GetEmbedderRepresentationOfAboutScheme()),
+        url::kStandardSchemeSeparator16});
+ 
++  const std::u16string embedderAbout =
++      url_formatter::AegisWebUIDisplayText(originalAbout);
+   const int kUrl = ACMatchClassification::URL;
+   const int kMatch = kUrl | ACMatchClassification::MATCH;
+ 
+   bool starting_about = base::StartsWith(embedderAbout, text,
+                                          base::CompareCase::INSENSITIVE_ASCII);
++  // 两种输入共享同一份内部页候选，匹配范围按展示出来的前缀计算。
+   if (starting_about ||
++      base::StartsWith(originalAbout, text,
++                       base::CompareCase::INSENSITIVE_ASCII) ||
+       base::StartsWith(kAbout, text, base::CompareCase::INSENSITIVE_ASCII)) {
+     // Highlight the input portion matching |embedderAbout|; or if the user
+     // has input "about:" (with optional slashes), highlight the whole
+@@ -73,7 +78,7 @@ void BuiltinProvider::DoBuiltinAutocompletion(const std::u16string& text) {
+     // Include some common builtin URLs as the user types the scheme.
+     for (const std::u16string& url :
+          client_->GetBuiltinsToProvideAsUserTypes()) {
+-      AddBuiltinMatch(url, std::u16string(), styles);
++      AddBuiltinMatch(url_formatter::AegisWebUIDisplayText(url), {}, styles);
+     }
+   } else {
+     // Match input about: or |embedderAbout| URL input against builtin URLs.
+@@ -164,7 +169,8 @@ void BuiltinProvider::AddBuiltinMatch(const std::u16string& match_string,
+   match.suggest_type = omnibox::TYPE_NAVIGATION;
+   match.fill_into_edit = match_string;
+   match.inline_autocompletion = inline_completion;
+-  match.destination_url = GURL(match_string);
++  match.destination_url =
++      url_formatter::FixupURL(base::UTF16ToUTF8(match_string));
+   match.contents = match_string;
+   match.contents_class = styles;
+   matches_.push_back(match);
+diff --git a/components/omnibox/browser/builtin_provider_unittest.cc b/components/omnibox/browser/builtin_provider_unittest.cc
+index 19ac152130bcf406d7c5263b54d66297f6bfb3e7..9816ee03c0801262bd3269fc7c793f9497deda00 100644
+--- a/components/omnibox/browser/builtin_provider_unittest.cc
++++ b/components/omnibox/browser/builtin_provider_unittest.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "build/build_config.h"
+ #include "components/omnibox/browser/builtin_provider.h"
+ 
+ #include <stddef.h>
+@@ -133,6 +134,23 @@ class BuiltinProviderTest : public testing::Test {
+   scoped_refptr<BuiltinProvider> provider_;
+ };
+ 
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++// 两种拼写产生相同的导航目标和品牌候选；补全长度以当前展示文字为准。
++TEST_F(BuiltinProviderTest, AegisAndLegacySpelling) {
++  for (const auto* text : {u"aegis://med", u"chrome://med"}) {
++    AutocompleteInput input(text, metrics::OmniboxEventProto::OTHER,
++                            TestSchemeClassifier());
++    provider_->Start(input, false);
++    ASSERT_EQ(1u, provider_->matches().size());
++    const auto& match = provider_->matches().front();
++    EXPECT_EQ(GURL("chrome://media"), match.destination_url);
++    EXPECT_EQ(u"aegis://media", match.fill_into_edit);
++    EXPECT_EQ(match.fill_into_edit, match.contents);
++    EXPECT_EQ(u"ia", match.inline_autocompletion);
++  }
++}
++#endif
++
+ TEST_F(BuiltinProviderTest, TypingScheme) {
+   const std::u16string kAbout = url::kAboutScheme16;
+   const std::u16string kEmbedder = kEmbedderAboutScheme16;
+diff --git a/components/omnibox/browser/location_bar_model_impl.cc b/components/omnibox/browser/location_bar_model_impl.cc
+index 5445f8e5356969c240ef7c39e72cf064341b2c5b..bb8ac6dfbca8cd8c6eabcc7688c0636f515b4825 100644
+--- a/components/omnibox/browser/location_bar_model_impl.cc
++++ b/components/omnibox/browser/location_bar_model_impl.cc
+@@ -5,6 +5,7 @@
+ #include "components/omnibox/browser/location_bar_model_impl.h"
+ 
+ #include <string>
++#include <utility>
+ 
+ #include "base/check.h"
+ #include "base/feature_list.h"
+@@ -23,6 +24,7 @@
+ #include "components/search_engines/template_url_service.h"
+ #include "components/security_state/core/security_state.h"
+ #include "components/strings/grit/components_strings.h"
++#include "components/url_formatter/url_fixer.h"
+ #include "net/cert/cert_status_flags.h"
+ #include "net/cert/x509_certificate.h"
+ #include "net/ssl/ssl_connection_status_flags.h"
+@@ -147,12 +149,19 @@ std::u16string LocationBarModelImpl::GetFormattedURL(
+   // Note that we can't unescape spaces here, because if the user copies this
+   // and pastes it into another program, that program may think the URL ends at
+   // the space.
+-  const std::u16string formatted_text =
++  std::u16string formatted_text =
+       delegate_->FormattedStringWithEquivalentMeaning(
+           url, url_formatter::FormatUrl(url, format_types,
+                                         base::UnescapeRule::NORMAL, nullptr,
+                                         nullptr, nullptr));
+ 
++  // 在读取真实导航条目和完成原生格式化后才改显示前缀；站点身份仍由原始 URL
++  // 决定。
++  if (url.SchemeIs("chrome")) {
++    formatted_text =
++        url_formatter::AegisWebUIDisplayText(std::move(formatted_text));
++  }
++
+   // Truncating the URL breaks editing and then pressing enter, but hopefully
+   // people won't try to do much with such enormous URLs anyway. If this becomes
+   // a real problem, we could perhaps try to keep some sort of different "elided
+@@ -332,7 +341,9 @@ std::u16string LocationBarModelImpl::GetContextualTasksDisplayURL() const {
+   const auto inner_frame_url = delegate_->GetContextualTasksInnerFrameURL();
+   GURL display_url =
+       location_bar_model::GetContextualTasksDisplayURL(inner_frame_url);
+-  return display_url.is_valid() ? base::UTF8ToUTF16(display_url.spec()) : u"";
++  return display_url.is_valid() ? url_formatter::AegisWebUIDisplayText(
++                                      base::UTF8ToUTF16(display_url.spec()))
++                                : u"";
+ }
+ 
+ bool LocationBarModelImpl::ShouldDisplayURL() const {
+diff --git a/components/omnibox/browser/location_bar_model_impl_unittest.cc b/components/omnibox/browser/location_bar_model_impl_unittest.cc
+index c86568c2fef0d779b77021d89d36d3ce59e61338..7204058573f5a0d1cf601e5bb25d8fdf101c4516 100644
+--- a/components/omnibox/browser/location_bar_model_impl_unittest.cc
++++ b/components/omnibox/browser/location_bar_model_impl_unittest.cc
+@@ -16,6 +16,7 @@
+ #include "components/omnibox/common/omnibox_features.h"
+ #include "components/omnibox/common/omnibox_focus_state.h"
+ #include "components/search_engines/template_url_service.h"
++#include "components/url_formatter/url_fixer.h"
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "ui/base/ui_base_features.h"
+@@ -141,6 +142,18 @@ class LocationBarModelImplTest : public testing::Test {
+   LocationBarModelImpl model_;
+ };
+ 
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++// 地址栏展示与编辑使用同一个品牌前缀，底层导航条目仍是原始 WebUI 来源。
++TEST_F(LocationBarModelImplTest, AegisWebUIAddress) {
++  const GURL settings("chrome://settings/aegis?x=1#details");
++  delegate()->SetURL(settings);
++  EXPECT_EQ(settings, model()->GetURL());
++  EXPECT_EQ(u"aegis://settings/aegis?x=1#details/TestSuffix",
++            model()->GetURLForDisplay());
++  EXPECT_EQ(model()->GetURLForDisplay(), model()->GetFormattedFullURL());
++}
++#endif
++
+ TEST_F(LocationBarModelImplTest, FormatsReaderModeUrls) {
+   const GURL http_url("http://www.example.com/article.html");
+   // Get the real article's URL shown to the user.
+@@ -324,7 +337,8 @@ class LocationBarModelImplContextualTasksUrlTest
+ 
+ TEST_F(LocationBarModelImplContextualTasksUrlTest, DefaultDisplayUrl) {
+   feature_list()->InitAndEnableFeature(contextual_tasks::kContextualTasks);
+-  EXPECT_EQ(u"chrome://google.com/search?q=hello+world",
++  EXPECT_EQ(url_formatter::AegisWebUIDisplayText(
++                u"chrome://google.com/search?q=hello+world"),
+             model()->GetURLForDisplay());
+ }
+ 
+@@ -340,14 +354,17 @@ TEST_F(LocationBarModelImplContextualTasksUrlTest, CustomHost) {
+   feature_list()->InitAndEnableFeatureWithParameters(
+       contextual_tasks::kContextualTasks,
+       {{"ContextualTasksDisplayUrlHost", "test"}});
+-  EXPECT_EQ(u"chrome://test/search?q=hello+world", model()->GetURLForDisplay());
++  EXPECT_EQ(url_formatter::AegisWebUIDisplayText(
++                u"chrome://test/search?q=hello+world"),
++            model()->GetURLForDisplay());
+ }
+ 
+ TEST_F(LocationBarModelImplContextualTasksUrlTest, CustomPath) {
+   feature_list()->InitAndEnableFeatureWithParameters(
+       contextual_tasks::kContextualTasks,
+       {{"ContextualTasksDisplayUrlPath", "/test"}});
+-  EXPECT_EQ(u"chrome://google.com/test?q=hello+world",
++  EXPECT_EQ(url_formatter::AegisWebUIDisplayText(
++                u"chrome://google.com/test?q=hello+world"),
+             model()->GetURLForDisplay());
+ }
+ 
+diff --git a/components/omnibox/browser/omnibox_text_util.cc b/components/omnibox/browser/omnibox_text_util.cc
+index 58610fbc031d79a04512b8f148d1e48253cacd62..649f3fa743fc148a215efc4600082a1c3dd6ac1c 100644
+--- a/components/omnibox/browser/omnibox_text_util.cc
++++ b/components/omnibox/browser/omnibox_text_util.cc
+@@ -15,6 +15,7 @@
+ #include "components/omnibox/browser/autocomplete_match.h"
+ #include "components/omnibox/browser/location_bar_model_util.h"
+ #include "components/omnibox/browser/omnibox_client.h"
++#include "components/url_formatter/url_fixer.h"
+ #include "content/public/common/url_constants.h"
+ #include "third_party/metrics_proto/omnibox_event.pb.h"
+ #include "url/gurl.h"
+@@ -179,7 +180,12 @@ void AdjustTextForCopy(
+       *url_from_text = contextual_tasks_inner_frame_url;
+     }
+ 
+-    *text = base::UTF8ToUTF16(url_from_text->spec());
++    *text = url_formatter::AegisWebUIDisplayText(
++        base::UTF8ToUTF16(url_from_text->spec()));
++    // 剪贴板的超链接和纯文本使用同一地址，粘贴回地址栏时走原生 WebUI 规则。
++    if (url_from_text->SchemeIs("chrome")) {
++      *url_from_text = GURL(*text);
++    }
+     return;
+   }
+ 
+diff --git a/components/omnibox/browser/omnibox_text_util_unittest.cc b/components/omnibox/browser/omnibox_text_util_unittest.cc
+index 1efb5ec436c9b45c382c63d395f15fc8877e946e..0c452b24f10efab954475e80063e2acc56bf67b1 100644
+--- a/components/omnibox/browser/omnibox_text_util_unittest.cc
++++ b/components/omnibox/browser/omnibox_text_util_unittest.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "build/build_config.h"
+ #include "components/omnibox/browser/omnibox_text_util.h"
+ 
+ #include <stddef.h>
+@@ -329,6 +330,23 @@ TEST_F(OmniboxTextUtilTest, AdjustTextForCopy) {
+   }
+ }
+ 
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++// 复制整条地址时两种剪贴板格式一致，查询、百分号转义和片段都应保留。
++TEST_F(OmniboxTextUtilTest, CopyInternalPageAddress) {
++  const GURL settings("chrome://settings/aegis?q=%2F#signin");
++  std::u16string text;
++  GURL hyperlink;
++  bool write_url = false;
++  omnibox::AdjustTextForCopy(0, &text, false, false, std::nullopt, settings,
++                             client()->GetAutocompleteClassifier(),
++                             metrics::OmniboxEventProto::OTHER, GURL(),
++                             &hyperlink, &write_url);
++  EXPECT_TRUE(write_url);
++  EXPECT_EQ(u"aegis://settings/aegis?q=%2F#signin", text);
++  EXPECT_EQ(GURL(text), hyperlink);
++}
++#endif
++
+ // Tests that AdjustTextForCopy behaves properly for Reader Mode URLs.
+ TEST_F(OmniboxTextUtilTest, AdjustTextForCopyReaderMode) {
+   const GURL article_url("https://www.example.com/article.html");
+diff --git a/components/url_formatter/url_fixer.cc b/components/url_formatter/url_fixer.cc
+index f70743151995466fcbc69328f83c51d05dd1584c..e87a8cdb796eecea71eb78355d859cac3f0322de 100644
+--- a/components/url_formatter/url_fixer.cc
++++ b/components/url_formatter/url_fixer.cc
+@@ -39,6 +39,8 @@ namespace {
+ 
+ // Hardcode these constants to avoid dependences on //chrome and //content.
+ const char kChromeUIScheme[] = "chrome";
++constexpr bool kUseAegisWebUIAlias =
++    BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX);
+ const char kDevToolsScheme[] = "devtools";
+ const char kChromeUIDefaultHost[] = "version";
+ const char kViewSourceScheme[] = "view-source";
+@@ -459,6 +461,11 @@ std::string SegmentURLInternal(std::string* text, url::Parsed* parts) {
+     }
+   }
+ 
++  // 仅归一化返回的协议，解析位置仍指向原始输入，以便地址栏正确选中主机和路径。
++  if (IsAegisWebUIScheme(scheme)) {
++    scheme = kChromeUIScheme;
++  }
++
+   // Proceed with about, chrome, and devtools schemes,
+   // but not file or nonstandard schemes.
+   if ((scheme != url::kAboutScheme) && (scheme != kChromeUIScheme) &&
+@@ -738,8 +745,27 @@ void OffsetComponent(int offset, url::Component* part) {
+   }
+ }
+ 
++bool IsAegisWebUIScheme(std::string_view scheme) {
++  return kUseAegisWebUIAlias && scheme == "aegis";
++}
++
++std::u16string AegisWebUIDisplayText(std::u16string text) {
++  constexpr std::u16string_view prefix = u"chrome://";
++  if (kUseAegisWebUIAlias && text.starts_with(prefix)) {
++    text.replace(0, prefix.size(), u"aegis://");
++  }
++  return text;
++}
++
+ bool IsEquivalentScheme(const std::string& scheme1,
+                         const std::string& scheme2) {
++  if (IsAegisWebUIScheme(scheme1) || IsAegisWebUIScheme(scheme2)) {
++    const auto is_webui = [](const std::string& scheme) {
++      return scheme == kChromeUIScheme || scheme == url::kAboutScheme ||
++             IsAegisWebUIScheme(scheme);
++    };
++    return is_webui(scheme1) && is_webui(scheme2);
++  }
+   return scheme1 == scheme2 ||
+          (scheme1 == url::kAboutScheme && scheme2 == kChromeUIScheme) ||
+          (scheme1 == kChromeUIScheme && scheme2 == url::kAboutScheme);
+diff --git a/components/url_formatter/url_fixer.h b/components/url_formatter/url_fixer.h
+index beb105587531a683a0b82ab1407fe19c635274cd..ccdfc752b9f6fd10b6ee924be06febbedd4703f7 100644
+--- a/components/url_formatter/url_fixer.h
++++ b/components/url_formatter/url_fixer.h
+@@ -78,6 +78,13 @@ GURL FixupRelativeFile(const base::FilePath& base_dir,
+ // Does nothing if |part| is invalid.
+ void OffsetComponent(int offset, url::Component* part);
+ 
++// 桌面地址栏和复制入口统一使用 aegis://。只改内置页的协议前缀，
++// 保留路径、查询和片段；实际导航仍交给 Chromium 原有的 WebUI 处理。
++std::u16string AegisWebUIDisplayText(std::u16string text);
++
++// 浏览器控制的导航入口可用这个判断识别品牌别名；不会向网页注册新协议。
++bool IsAegisWebUIScheme(std::string_view scheme);
++
+ // Returns true if |scheme1| is equivalent to |scheme2|.
+ // Generally this is true if the two schemes are actually identical, but it's
+ // also true when one scheme is "about" and the other "chrome".
+diff --git a/components/url_formatter/url_fixer_unittest.cc b/components/url_formatter/url_fixer_unittest.cc
+index 4b523b3aed97b64b0f1b938362e7c2d3b7f3ca03..2bb27f77fe4d9bdd7527b891c0fc5b01de8efaaa 100644
+--- a/components/url_formatter/url_fixer_unittest.cc
++++ b/components/url_formatter/url_fixer_unittest.cc
+@@ -731,4 +731,30 @@ TEST(URLFixerTest, FixupHost) {
+   }
+ }
+ 
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++// 旧书签、新地址和粘贴的品牌地址应指向同一内部页；嵌入其他 URL 的文本保持原义。
++TEST(URLFixerTest, DesktopWebUIAliasRoundTrip) {
++  for (const char* host_path :
++       {"settings/aegis?r=%2F#signin", "downloads/", "history/", "extensions/",
++        "version/", "flags/"}) {
++    const GURL original(std::string("chrome://") + host_path);
++    const std::string alias = std::string("aegis://") + host_path;
++    EXPECT_EQ(original, FixupURL(alias));
++    EXPECT_EQ(original, FixupURL(original.spec()));
++    EXPECT_EQ(base::UTF8ToUTF16(alias),
++              AegisWebUIDisplayText(base::UTF8ToUTF16(original.spec())));
++  }
++  EXPECT_EQ(FixupURL("chrome://"), FixupURL("aegis://"));
++  EXPECT_EQ(GURL("chrome://settings/"), FixupURL("AEGIS://settings"));
++  EXPECT_EQ(GURL("about:blank"), FixupURL("about:blank"));
++  EXPECT_EQ(u"https://example.org/?u=chrome://settings",
++            AegisWebUIDisplayText(u"https://example.org/?u=chrome://settings"));
++  EXPECT_FALSE(IsEquivalentScheme("aegis", "chrome-untrusted"));
++  url::Parsed parts;
++  EXPECT_EQ("chrome", SegmentURL("aegis://settings/help", &parts));
++  EXPECT_EQ(5, parts.scheme.len);
++  EXPECT_EQ(8, parts.host.begin);
++}
++#endif
++
+ }  // namespace url_formatter
+diff --git a/components/webui/chrome_urls/resources/app.html.ts b/components/webui/chrome_urls/resources/app.html.ts
+index 1ea42f51009fb6f76242a3a3257d5f8018a6c0cd..8552a34d1a2ce118357d46d0dfc2d0bb6112cfc9 100644
+--- a/components/webui/chrome_urls/resources/app.html.ts
++++ b/components/webui/chrome_urls/resources/app.html.ts
+@@ -6,17 +6,22 @@ import {html} from '//resources/lit/v3_0/lit.rollup.js';
+ 
+ import type {ChromeUrlsAppElement} from './app.js';
+ 
++// 目录显示品牌地址，链接仍由当前 WebUI 在原有来源和权限下打开。
++function displayUrl(url: string): string {
++  return url.replace(/^chrome:\/\//, 'aegis://');
++}
++
+ export function getHtml(this: ChromeUrlsAppElement) {
+   // clang-format off
+   return html`
+-<h2>List of Chrome URLs</h2>
++<h2>List of Aegis URLs</h2>
+ <ul>
+   ${this.webuiUrlInfos_.map(info => html`
+     ${this.isChromeUrlsUrl_(info) ?
+-      html`<li><a href="#">chrome://chrome-urls</a></li>` :
++      html`<li><a href="#">aegis://chrome-urls</a></li>` :
+       html`${info.enabled ?
+-        html`<li><a href="${info.url}">${info.url}</a></li>` :
+-        html`<li>${info.url}</li>`
++        html`<li><a href="${info.url}">${displayUrl(info.url)}</a></li>` :
++        html`<li>${displayUrl(info.url)}</li>`
+       }`
+     }`)}
+ </ul>
+@@ -33,8 +38,8 @@ ${this.internalUrlInfos_.length ? html`
+   <ul>
+     ${this.internalUrlInfos_.map(info => html`
+       ${this.isInternalUiEnabled_(info) ?
+-        html`<li><a href="${info.url}">${info.url}</a></li>` :
+-        html`<li>${info.url}</li>`
++        html`<li><a href="${info.url}">${displayUrl(info.url)}</a></li>` :
++        html`<li>${displayUrl(info.url)}</li>`
+       }`)}
+   </ul>` : ''}
+ ${this.commandUrls_.length ? html`
+@@ -45,6 +50,6 @@ ${this.commandUrls_.length ? html`
+     address bar if you need them.
+   </p>
+   <ul>
+-    ${this.commandUrls_.map(url => html`<li>${url}</li>`)}
++    ${this.commandUrls_.map(url => html`<li>${displayUrl(url)}</li>`)}
+   </ul>` : ''}`;
+ }
+diff --git a/components/webui/chrome_urls/resources/chrome_urls.html b/components/webui/chrome_urls/resources/chrome_urls.html
+index b36a3ef9be1a807bcf00f9234bc2b3228f9d64fc..a84ae0cf16e8b04b50b69e67ef8f854e28266cb6 100644
+--- a/components/webui/chrome_urls/resources/chrome_urls.html
++++ b/components/webui/chrome_urls/resources/chrome_urls.html
+@@ -11,7 +11,7 @@
+   <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1, maximum-scale=1">
+   <link rel="stylesheet" href="chrome://resources/css/text_defaults.css">
+ </if>
+-    <title>Chrome URLs</title>
++    <title>Aegis URLs</title>
+ <if expr="is_ios">
+     <script src="chrome://resources/js/ios/mojo_api.js"></script>
+ </if>

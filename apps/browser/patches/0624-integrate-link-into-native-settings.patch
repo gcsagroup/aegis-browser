@@ -1,0 +1,650 @@
+From 6e48f74b3b130e4ce44df14e8fcd0d9e040f2010 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 22:26:51 +0800
+Subject: [PATCH] Keep the native settings sidebar on the Aegis Link page
+
+
+diff --git a/chrome/browser/aegis/aegis_ui_handler_unittest.cc b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+index 4f96324072c5c0a5f7368e2f598ce64c9268f5e4..08888d89ad68e1d70639947caa4aeccce71022c2 100644
+--- a/chrome/browser/aegis/aegis_ui_handler_unittest.cc
++++ b/chrome/browser/aegis/aegis_ui_handler_unittest.cc
+@@ -42,8 +42,12 @@
+ #include "components/tab_groups/tab_group_color.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+ #include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/site_instance.h"
+ #include "content/public/browser/web_contents.h"
++#include "content/public/test/test_renderer_host.h"
+ #include "content/public/test/test_web_ui.h"
++#include "content/public/test/web_contents_tester.h"
+ #include "net/test/embedded_test_server/embedded_test_server.h"
+ #include "net/test/embedded_test_server/http_response.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+@@ -121,6 +125,28 @@ TEST_F(AegisUIHandlerTest, SettingsKeepLocalPacksWithoutExemptingWebOrigins) {
+   EXPECT_FALSE(client.ShouldUseFirstPartyStorageKey(url::Origin()));
+ }
+ 
++// 既有账号存储只提供给正确路由下的直接账号文档，其他框架仍使用默认分区。
++TEST_F(AegisUIHandlerTest, LinkStorageBelongsToTheNativeAccountView) {
++  ChromeContentBrowserClient client;
++  auto contents = content::WebContentsTester::CreateTestWebContents(profile(), nullptr);
++  const auto account = url::Origin::Create(GURL("chrome://aegis"));
++  auto* tester = content::WebContentsTester::For(contents.get());
++  tester->NavigateAndCommit(GURL("chrome://settings/aegisLink#signin"));
++  auto* main = contents->GetPrimaryMainFrame();
++  auto* child = content::RenderFrameHostTester::For(main)->AppendChild("aegisLinkAccount");
++  EXPECT_TRUE(client.ShouldUseFirstPartyStorageKeyForFrame(child, account));
++  EXPECT_FALSE(client.ShouldUseFirstPartyStorageKeyForFrame(
++      child, url::Origin::Create(GURL("https://example.test"))));
++  EXPECT_FALSE(client.ShouldUseFirstPartyStorageKeyForFrame(
++      content::RenderFrameHostTester::For(main)->AppendChild("other"), account));
++  EXPECT_FALSE(client.ShouldUseFirstPartyStorageKeyForFrame(
++      content::RenderFrameHostTester::For(child)->AppendChild("aegisLinkAccount"), account));
++  tester->NavigateAndCommit(GURL("chrome://settings/aegisProxy"));
++  EXPECT_FALSE(client.ShouldUseFirstPartyStorageKeyForFrame(
++      content::RenderFrameHostTester::For(contents->GetPrimaryMainFrame())
++          ->AppendChild("aegisLinkAccount"), account));
++}
++
+ // 工作区恢复需要可编辑的标签栏；保留原测试窗口的明确覆盖。
+ class WorkspaceTestWindow : public TestBrowserWindow {
+  public:
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 05f4e2e5724192297b09e111ff07fd3fea28ed62..b1fa1810272e541905f9ac1536eeb39d28ded7fa 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -234,6 +234,7 @@
+ #include "chrome/browser/webauthn/webauthn_pref_names.h"
+ #include "chrome/common/aegis/aegis_net_throttle.h"
+ #include "chrome/common/aegis/features.h"
++#include "chrome/common/aegis/link_account.h"
+ #include "chrome/common/aegis/miner_guard_model.h"
+ #include "chrome/common/aegis/miner_guard_reporter.h"
+ #include "chrome/common/aegis/pref_names.h"
+@@ -9391,6 +9392,23 @@ base::FilePath ChromeContentBrowserClient::GetChildProcessPath(
+   return base::FilePath();
+ }
+ 
++// 账号设置的直接子文档与原账号标签及后台同步共享选择、锁和加密基线。
++// 只改变存储键；网络隔离、Cookie 和其他分区的嵌入规则沿用 Chromium。
++bool ChromeContentBrowserClient::ShouldUseFirstPartyStorageKeyForFrame(
++    content::RenderFrameHost* frame, const url::Origin& origin) {
++  if (origin.scheme() == content::kChromeUIScheme &&
++      origin == url::Origin::Create(GURL(aegis::link::kPage)) &&
++      frame->GetFrameName() == "aegisLinkAccount") {
++    auto* parent = frame->GetParent();
++    if (parent && parent->IsInPrimaryMainFrame() &&
++        parent->GetLastCommittedURL().GetWithoutRef() ==
++            GURL(aegis::link::kSettingsPage)) {
++      return true;
++    }
++  }
++  return ShouldUseFirstPartyStorageKey(origin);
++}
++
+ bool ChromeContentBrowserClient::ShouldUseFirstPartyStorageKey(
+     const url::Origin& origin) {
+   // Aegis 助手在侧栏和设置中复用同一份本机语言包。只对这个
+diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
+index 735d9e5c34654c27acfd89a93d49b32e04116723..96d189145702f81fcf27be9d7f6321c25e404b69 100644
+--- a/chrome/browser/chrome_content_browser_client.h
++++ b/chrome/browser/chrome_content_browser_client.h
+@@ -1110,6 +1110,8 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
+       content::WebContents* web_contents) override;
+ 
+   bool ShouldUseFirstPartyStorageKey(const url::Origin& origin) override;
++  bool ShouldUseFirstPartyStorageKeyForFrame(
++      content::RenderFrameHost* frame, const url::Origin& origin) override;
+   content::RenderFrameHost* GetEffectiveTopFrameForPartitioning(
+       content::RenderFrameHost* render_frame_host) override;
+   content::RenderFrameHost* GetPostMessageTargetOverride(
+diff --git a/chrome/browser/resources/aegis/account.css b/chrome/browser/resources/aegis/account.css
+index fabf172bd8cd894b7221594f311c0d5c63386752..712e31a741b028d2ea3286d0104097a92fea33f7 100644
+--- a/chrome/browser/resources/aegis/account.css
++++ b/chrome/browser/resources/aegis/account.css
+@@ -292,7 +292,7 @@ body.first-run {
+   }
+ }
+ /* 仅已登录的同步页采用紧凑账号栏，欢迎窗口和退出确认保留独立布局。 */
+-body:has(#sync:not([hidden])) {
++body:not(.embedded-account):has(#sync:not([hidden])) {
+   padding-block: clamp(16px, 3vh, 32px);
+   grid-template-columns: minmax(0, 1fr);
+ }
+@@ -477,3 +477,11 @@ body.account-settings { display: block; }
+ .account-settings main > header #logout:enabled:hover { background: var(--settings-soft); }
+ .account-settings #sync { padding: var(--settings-pad); }
+ .account-settings #welcome .actions { margin: 0; justify-content: start; }
++
++/* 设置外壳提供标题、返回和内容栏；账号文档只占据实际表单高度，避免嵌套留白。 */
++:root:has(.embedded-account) { background: transparent; }
++body.settings-surface.embedded-account { min-height: 0; padding: 0; background: transparent; }
++body.settings-surface.embedded-account > main { width: 100%; min-width: 0; max-width: none; }
++body.embedded-account main:has(#sync:not([hidden])) { max-width: none; }
++.embedded-account main > header #heading { display: none; }
++.embedded-account main > header:has(#identity[hidden]) { display: none; }
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index ad4dff6e524510f26a2ac3e19f57ad6c1e9db75c..243619e4a403bad5071b479377df58799a5e9ec0 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -89,7 +89,23 @@ const words = new Map(
+ );
+ const tr = (key) => (words.get(key) ?? words.get("network"))[zh ? 1 : 0];
+ const el = (id) => document.getElementById(id);
+-const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
++// 只有原生设置页挂载的固定视图使用父页桥接；欢迎窗、退出窗和后台文档仍直接调用原生接口。
++const embedded = window.parent !== window && ["#settings", "#settings-signin"].includes(location.hash);
++function call(action, input = {}) {
++  if (!embedded) return sendWithPromise("aegisLinkAccount", action, input);
++  return new Promise((resolve, reject) => {
++    const {port1, port2} = new MessageChannel();
++    const timer = setTimeout(() => { port1.close(); reject(new Error("network")); }, 180000);
++    port1.onmessage = ({data}) => {
++      clearTimeout(timer);
++      port1.close();
++      // 与原生 sendWithPromise 的失败值一致，失效会话必须触发本机解绑。
++      if (data.error) reject(data.error);
++      else resolve(data.result);
++    };
++    parent.postMessage({type: "aegis-link-request", action, input}, "chrome://settings", [port2]);
++  });
++}
+ const kinds = Object.keys(catalog);
+ for (const kind of kinds) {
+   const label = document.createElement("label");
+@@ -132,7 +148,9 @@ function renderSelection() {
+   for (const kind of kinds) el(kind).checked = enabled.includes(kind);
+   updateAttention();
+ }
+-const welcomeWindow = await call("isWelcomeWindow");
++const welcomeWindow = !embedded && await call("isWelcomeWindow");
++// 普通旧入口替换为原生设置路由，专用窗口和后台任务继续使用原有文档及存储。
++const redirectToSettings = !embedded && !welcomeWindow && !background && !location.search;
+ let user,
+   busy = false;
+ document.documentElement.lang = zh ? "zh-CN" : "en";
+@@ -151,6 +169,14 @@ if (!welcomeWindow && menuView() !== "signout") {
+   for (const id of ["login", "confirmLogout"]) el(id).classList.add("primary");
+   for (const id of ["logout", "retry"]) el(id).classList.add("settings-action");
+ }
++if (embedded) {
++  document.body.classList.add("embedded-account");
++  el("account-back").hidden = true;
++  const main = document.querySelector("main");
++  new ResizeObserver(() => parent.postMessage({
++    type: "aegis-settings-height", height: main.getBoundingClientRect().height,
++  }, "chrome://settings")).observe(main);
++}
+ if (welcomeWindow) {
+   // 离线时在登录按钮的原位置重试，始终保留跳过入口，不跳入无法返回的登录页。
+   el("login").before(el("retry"));
+@@ -254,7 +280,7 @@ async function refresh(mode = "identity") {
+     const key = error?.message || error;
+     if (key === "signin" || !user) {
+       show(null);
+-      if (key === "signin" && location.hash === "#signin") await call("login");
++      if (key === "signin" && ["#signin", "#settings-signin"].includes(location.hash)) await call("login");
+     }
+     feedback(["cancelled", "signin"].includes(key) ? "" : key);
+     el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
+@@ -342,7 +368,9 @@ document.addEventListener("visibilitychange", () => {
+ });
+ // 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
+ // 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
+-if (dedicatedSignout) {
++if (redirectToSettings) {
++  location.replace("chrome://settings/aegisLink" + (location.hash === "#signin" ? "#signin" : ""));
++} else if (dedicatedSignout) {
+   document.body.classList.add("signout-window");
+   void openSignoutDialog({ call, zh });
+ } else {
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 810efe1c266b0a9456d698c9e95c91182962815d..75b095b2034e1ffa8d81c4df0d4091cb9d42cbfc 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -41,7 +41,7 @@
+ </header>
+ <template is="dom-if" if="[[isMode_(mode, 'home')]]"><p>$i18n{aegisSettingsDescription}</p><nav class="hub" aria-label="$i18n{aegisSettingsTitle}">
+   <a href="/aegisPrivacy"><cr-icon icon="settings:security"></cr-icon><span><strong>$i18n{aegisPrivacyTitle}</strong><small>$i18n{aegisPrivacyDescription}</small></span></a>
+-  <if expr="is_win or is_macosx or is_linux"><a href="chrome://aegis/account.html" target="_blank" rel="noopener"><cr-icon icon="settings:person"></cr-icon><span><strong>Aegis Link</strong><small>$i18n{aegisLinkDescription}</small></span></a></if>
++  <template is="dom-if" if="[[linkAvailable_]]"><a href="/aegisLink"><cr-icon icon="settings:person"></cr-icon><span><strong>Aegis Link</strong><small>$i18n{aegisLinkDescription}</small></span></a></template>
+   <a href="/aegisEnhancements"><cr-icon icon="settings:chrome-extension"></cr-icon><span><strong>$i18n{aegisEnhancementsTitle}</strong><small>$i18n{aegisEnhancementsDescription}</small></span></a>
+   <template is="dom-if" if="[[proxyAvailable_]]"><a href="/aegisProxy"><cr-icon icon="settings20:router"></cr-icon><span><strong>$i18n{aegisProxyTitle}</strong><small>$i18n{aegisProxyDescription}</small></span></a></template>
+   <a href="/aegisReading"><cr-icon icon="settings:translate"></cr-icon><span><strong>$i18n{aegisReadingTitle}</strong><small>$i18n{aegisReadingDescription}</small></span></a>
+@@ -52,6 +52,9 @@
+   <a href="/aegisTools"><cr-icon icon="settings:build"></cr-icon><span><strong>$i18n{aegisToolsTitle}</strong><small>$i18n{aegisToolsDescription}</small></span></a>
+   <a href="/aegisExperiments"><cr-icon icon="settings20:insight-spark"></cr-icon><span><strong>$i18n{aegisExperimentsTitle}</strong><small>$i18n{aegisExperimentsDescription}</small></span></a>
+ </nav></template>
++<template is="dom-if" if="[[isMode_(mode, 'link')]]">
++  <iframe id="account-frame" name="aegisLinkAccount" src$="[[accountFrameUrl_]]" title="Aegis Link"></iframe>
++</template>
+ <if expr="is_macosx or is_win">
+ <section class="settings-card" id="access-account-usage" hidden$="[[!isMode_(mode, 'home')]]">
+   <h2 data-usage="heading"></h2>
+@@ -126,7 +129,7 @@
+         <div>
+           <h2 id="directTitle"></h2>
+           <p id="directHint"></p>
+-          <a href="chrome://aegis/account.html#signin" class="settings-action primary" id="login" target="_blank" rel="noopener"></a>
++          <a href="/aegisLink#signin" class="settings-action primary" id="login"></a>
+         </div>
+       </section>
+       <section class="summary" id="summary">
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index ab585c1e77436beee92fe5b5dd8f1f813c63d872..d88b32c3ab84d6ff7f124cb9c00105c6198c9fcf 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -20,8 +20,19 @@ const defaultReading: ReadingPreferences = {theme: 'system', family: 'sans', fon
+ export class SettingsAegisPageElement extends PolymerElement {
+   static get is() { return 'settings-aegis-page'; }
+   static get template() { return getTemplate(); }
+-  static get properties() { return {mode: {type: String}, proxyAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisProxyAvailable')}}; }
++  static get properties() {
++    return {
++      mode: {type: String},
++      linkAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisLinkAvailable')},
++      // 每次挂载只传递明确的登录意图，其他书签片段不能指定子页地址。
++      accountFrameUrl_: {type: String, value: () => location.hash === '#signin' ?
++          'chrome://aegis/account.html#settings-signin' : 'chrome://aegis/account.html#settings'},
++      proxyAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisProxyAvailable')},
++    };
++  }
+   declare mode: string;
++  declare protected linkAvailable_: boolean;
++  declare protected accountFrameUrl_: string;
+   declare protected proxyAvailable_: boolean;
+   private statusListener_: WebUiListener|undefined;
+   private translate_: (value: string) => string = value => value;
+@@ -52,6 +63,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+     return loadTimeData.getString(mode === 'scripts' ? 'aegisEnhancementsTitle' : 'aegisSettingsTitle');
+   }
+   protected pageTitle_(mode: string): string {
++    if (mode === 'link') return 'Aegis Link';
+     const titles = new Map([
+       ['home', 'aegisSettingsTitle'], ['ai', 'aegisAiTitle'], ['experiments', 'aegisExperimentsTitle'],
+       ['downloads', 'aegisDownloadsTitle'], ['tools', 'aegisToolsTitle'], ['enhancements', 'aegisEnhancementsTitle'],
+@@ -104,6 +116,16 @@ export class SettingsAegisPageElement extends PolymerElement {
+       const origin = frame.classList.contains('agent-frame') ? 'chrome-untrusted://aegis-agent' : 'chrome://aegis';
+       const source = frame.contentWindow;
+       if (!source || event.source !== source || event.origin !== origin) continue;
++      if (frame.id === 'account-frame' && event.data?.type === 'aegis-link-request') {
++        const [reply] = event.ports;
++        if (reply && this.isConnected && frame.isConnected &&
++            this.mode === 'link' && location.pathname === '/aegisLink') {
++          void this.forwardAccountRequest_(frame, reply, event.data);
++        }
++        return;
++      }
++      // 账号框架只可请求自己的接口和更新高度，不能借用其他设置分区的桥接。
++      if (frame.id === 'account-frame' && event.data?.type !== 'aegis-settings-height') return;
+       if (event.data?.type === 'aegis-settings-dirty') {
+         if (event.data.dirty === true) this.frameDirty_.add(source);
+         else if (event.data.dirty === false) this.frameDirty_.delete(source);
+@@ -118,6 +140,28 @@ export class SettingsAegisPageElement extends PolymerElement {
+       if (typeof height === 'number' && Number.isFinite(height)) frame.style.height = Math.max(320, Math.min(24000, Math.ceil(height))) + 'px';
+     }
+   };
++  // 应答端口属于发起请求的文档。页面离开后丢弃结果，后续导航不能接收原账号的数据。
++  private async forwardAccountRequest_(frame: HTMLIFrameElement, reply: MessagePort,
++      data: {action?: unknown, input?: unknown}) {
++    const respond = (message: object) => {
++      if (this.isConnected && frame.isConnected && location.pathname === '/aegisLink') {
++        reply.postMessage(message);
++      }
++    };
++    try {
++      if (typeof data.action !== 'string' || !data.input || typeof data.input !== 'object' ||
++          Array.isArray(data.input) || !['session', 'login', 'openSignout', 'requestSync',
++            'key', 'profile', 'read', 'write'].includes(data.action)) {
++        throw Error('unavailable');
++      }
++      const result = await sendWithPromise('aegisLinkAccount', data.action, data.input);
++      respond({result});
++    } catch (error) {
++      respond({error: error instanceof Error ? error.message : String(error)});
++    } finally {
++      reply.close();
++    }
++  }
+   private async forwardRequest_(frame: HTMLIFrameElement, data: {id?: unknown, method?: unknown, args?: unknown}) {
+     const {id, method, args} = data;
+     if (typeof id !== 'string' || !/^settings-\d+$/.test(id) || typeof method !== 'string' || !Array.isArray(args)) return;
+diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
+index e2c80d66888e41455b1c59c6913f96f102c0672c..e294cf7127dbbd56ce196853afaa110439066742 100644
+--- a/chrome/browser/resources/settings/route.ts
++++ b/chrome/browser/resources/settings/route.ts
+@@ -143,6 +143,9 @@ function createRoutes(): SettingsRoutes {
+   // Root page.
+   r.BASIC = new Route('/');
+   r.AEGIS = r.BASIC.createSection('/aegis', 'aegis', loadTimeData.getString('aegisSettingsTitle'));
++  if (loadTimeData.getBoolean('aegisLinkAvailable')) {
++    r.AEGIS_LINK = r.AEGIS.createSection('/aegisLink', 'aegisLink', 'Aegis Link');
++  }
+   r.AEGIS_ENHANCEMENTS = r.AEGIS.createSection('/aegisEnhancements', 'aegisEnhancements', loadTimeData.getString('aegisEnhancementsTitle'));
+   r.AEGIS_SCRIPTS = r.AEGIS_ENHANCEMENTS.createSection('/aegisScripts', 'aegisScripts', loadTimeData.getString('aegisScriptsTitle'));
+   if (loadTimeData.getBoolean('aegisProxyAvailable')) {
+diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
+index 78ea214cf5bff937a86f05c68ee8d05c1b630422..575c85e9fc7bd3c061c7703484fdcb0aeb33265a 100644
+--- a/chrome/browser/resources/settings/router.ts
++++ b/chrome/browser/resources/settings/router.ts
+@@ -15,6 +15,7 @@ import {loadTimeData} from './i18n_setup.js';
+  */
+ export interface SettingsRoutes {
+   AEGIS: Route;
++  AEGIS_LINK?: Route;
+   AEGIS_AI: Route;
+   AEGIS_EXPERIMENTS: Route;
+   AEGIS_DOWNLOADS: Route;
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
+index 3171c0b4673cec55ed90b71edb792dea2efbcd31..e62df78c53d17d74c3b20d3cfa95788ba9b0408d 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html
+@@ -18,6 +18,11 @@ ${this.showResetProfileBanner_ ? html`
+       <settings-aegis-page mode="home" class="cr-centered-card-container"></settings-aegis-page>
+     ` : ''}
+   </div>
++  <div slot="view" id="aegisLink">
++    ${this.renderAegisPlugin_(this.routes_.AEGIS_LINK) ? html`
++      <settings-aegis-page mode="link" class="cr-centered-card-container"></settings-aegis-page>
++    ` : ''}
++  </div>
+   <div slot="view" id="aegisAi">
+     ${this.renderAegisPlugin_(this.routes_.AEGIS_AI) ? html`
+       <settings-aegis-page mode="ai" class="cr-centered-card-container"></settings-aegis-page>
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
+index ab252bffbc04d95f3515c62fb47cba095ebcd1f2..eb4bfef50e4f763a2864bf15bcc5c2b4b019a0c6 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
+@@ -296,8 +296,9 @@ export class SettingsMainElement extends SettingsMainElementBase {
+     if (!route) {
+       return false;
+     }
+-    // 搜索时保留普通分区的可检索内容，编辑器和代理会话仅在主动进入时挂载。
+-    const tool = route === this.routes_.AEGIS_SCRIPTS || route === this.routes_.AEGIS_PROXY;
++    // 账号会话、编辑器和代理只在各自的活动路由挂载，搜索时仅展示首页的入口。
++    const tool = route === this.routes_.AEGIS_LINK || route === this.routes_.AEGIS_SCRIPTS ||
++        route === this.routes_.AEGIS_PROXY;
+     if (this.inSearchMode_) {
+       return !tool;
+     }
+diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+index 6269d2e4b6fe7e926f5a82e00e26d3b355921246..92d61668f5047c8e15dc20cb7caef68e702b5d4c 100644
+--- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
++++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+@@ -1265,7 +1265,7 @@ void ProfileMenuView::BuildFeatureButtons() {
+                      open(aegis::link::kPortalProfilePage), kManageAccountsIcon);
+     BuildCustomizeProfileButton();
+     AddFeatureButton(zh ? u"您在 Aegis Browser 中的账号" : u"Your account in Aegis Browser",
+-                     open(aegis::link::kPage), vector_icons::kSettingsIcon);
++                     open(aegis::link::kSettingsPage), vector_icons::kSettingsIcon);
+     AddFeatureButton(aegis::link::SignoutDialog::Label(),
+                      base::BindRepeating([](ProfileMenuView* menu) {
+                        if (!menu->perform_menu_actions())
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index eb46e934b4bbdf22ef2db5dbdc15f32978028afe..07101e705f886ef0a7ec236f1d933bfb5f9e341c 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -58,6 +58,8 @@ void LinkAccountHandler::OnJavascriptDisallowed() {
+   weak_.InvalidateWeakPtrs();
+   history_tasks_.TryCancelAll();
+   request_.reset();
++  active_page_ = GURL();
++  pending_callback_.clear();
+   csrf_.clear();
+   user_id_.clear();
+ }
+@@ -65,8 +67,9 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+   auto* contents = web_ui()->GetWebContents();
+   Profile* profile = Profile::FromWebUI(web_ui());
+   const auto page = contents->GetLastCommittedURL().GetWithoutRef();
++  const bool settings_account = page == GURL(aegis::link::kSettingsPage);
+   if (!profile->IsRegularProfile() || profile->IsOffTheRecord() ||
+-      (page != GURL(aegis::link::kPage) &&
++      (!settings_account && page != GURL(aegis::link::kPage) &&
+        page != GURL(aegis::link::kProxyPage) &&
+        page != GURL(aegis::link::kPortalProfilePage) &&
+        page != GURL(aegis::link::kSignoutPage)) ||
+@@ -75,9 +78,27 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     return;
+   }
+   AllowJavascript();
++  if (active_page_ != page) {
++    // 用户可以在账号和代理之间直接切换。结清旧请求，让新页面立即重新核验会话。
++    if (request_) {
++      request_.reset();
++      RejectJavascriptCallback(base::Value(std::move(pending_callback_)),
++                               base::Value("unavailable"));
++    }
++    user_id_.clear();
++    csrf_.clear();
++    active_page_ = page;
++  }
+   const auto& callback = args[0];
+   const auto& action = args[1].GetString();
+   const auto& input = args[2].GetDict();
++  // 原生设置路由仅承载前台账号表单。后台完成、专用退出窗和门户跳转各有自己的入口。
++  if (settings_account && action != "session" && action != "login" &&
++      action != "requestSync" && action != "openSignout" && action != "key" &&
++      action != "profile" && action != "read" && action != "write") {
++    RejectJavascriptCallback(callback, base::Value("unavailable"));
++    return;
++  }
+   // 仅精确的代理设置路由可查询会话、套餐和节点；设置中心的其他路由不取得账号权限。
+   if (page == GURL(aegis::link::kProxyPage)) {
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+@@ -138,7 +159,8 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     const auto& url = contents->GetLastCommittedURL();
+     const auto epoch = Field(input, "epoch");
+     // 只有显示当前账号的设置标签可发起，首启页和隐藏的自动同步页都不能打开弹窗。
+-    if (page != GURL(aegis::link::kPage) || url == GURL(aegis::link::kBackgroundPage) ||
++    if ((!settings_account && page != GURL(aegis::link::kPage)) ||
++        url == GURL(aegis::link::kBackgroundPage) ||
+         aegis::link::FirstRunChoice::From(contents) || user_id_.empty() ||
+         Field(input, "account") != user_id_ || epoch.empty()) {
+       RejectJavascriptCallback(callback, base::Value("account"));
+@@ -223,7 +245,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+       history->QueryHistory(
+           u"", options,
+           base::BindOnce(&LinkAccountHandler::HistoryReady, weak_.GetWeakPtr(),
+-                         callback.GetString(), user_id_, input.Clone()),
++                         callback.GetString(), page, user_id_, input.Clone()),
+           &history_tasks_);
+       return;
+     }
+@@ -244,10 +266,15 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+ }
+ 
+ void LinkAccountHandler::HistoryReady(std::string callback,
++                                      GURL source_page,
+                                       std::string account,
+                                       base::DictValue input,
+                                       history::QueryResults rows) {
+   const base::Value id(callback);
++  if (web_ui()->GetWebContents()->GetLastCommittedURL().GetWithoutRef() != source_page) {
++    RejectJavascriptCallback(id, base::Value("unavailable"));
++    return;
++  }
+   // 账号必须仍然有效，查询也必须到达历史起点。不完整的结果不得参与合并或写回。
+   if (account != user_id_ || !rows.reached_beginning()) {
+     RejectJavascriptCallback(
+@@ -299,6 +326,7 @@ void LinkAccountHandler::Fetch(std::string callback,
+     policy { cookies_allowed: YES cookies_store: "Current regular profile"
+       setting: "Select sync categories in Manage sync or sign out to stop."
+       policy_exception_justification: "Available to signed-in regular profiles." })");
++  pending_callback_ = std::move(callback);
+   request_ = network::SimpleURLLoader::Create(std::move(request), annotation);
+   request_->SetTimeoutDuration(base::Seconds(15));
+   request_->SetAllowHttpErrorResults(true);
+@@ -311,27 +339,25 @@ void LinkAccountHandler::Fetch(std::string callback,
+           ->GetURLLoaderFactoryForBrowserProcess()
+           .get(),
+       base::BindOnce(&LinkAccountHandler::Received, weak_.GetWeakPtr(),
+-                     std::move(callback), std::move(action)),
++                     std::move(action)),
+       3 * 1024 * 1024);
+ }
+ 
+-void LinkAccountHandler::Received(std::string callback,
+-                                  std::string action,
++void LinkAccountHandler::Received(std::string action,
+                                   std::optional<std::string> body) {
+   auto loader = std::move(request_);
+-  // 设置侧栏切换分区不会销毁 WebUI。离开代理路由后丢弃迟到的会话资料。
++  const base::Value id(std::move(pending_callback_));
++  // 侧栏切换不一定销毁 WebUI；回包只属于发起它的账号或代理路由。
+   const auto page = web_ui()->GetWebContents()->GetLastCommittedURL().GetWithoutRef();
+-  if (page.SchemeIs("chrome") && page.host() == "settings" &&
+-      page != GURL(aegis::link::kProxyPage)) {
++  if (page != active_page_) {
+     user_id_.clear();
+     csrf_.clear();
+-    RejectJavascriptCallback(base::Value(callback), base::Value("unavailable"));
++    RejectJavascriptCallback(id, base::Value("unavailable"));
+     return;
+   }
+   const auto* info = loader->ResponseInfo();
+   const int status = info && info->headers ? info->headers->response_code() : 0;
+   auto* profile = Profile::FromWebUI(web_ui());
+-  const base::Value id(callback);
+   const bool signed_out = action == "logout" && status == 200;
+   if (action == "logout" && !signed_out && status != 401) {
+     // 请求被拒绝或断网时保留会话与扩展，允许用户重新核验后重试。
+@@ -393,7 +419,7 @@ void LinkAccountHandler::Received(std::string callback,
+     csrf_ = Field(*data, "csrf_token");
+     base::DictValue result;
+     result.Set("id", user_id_);
+-    if (page == GURL(aegis::link::kPage))
++    if (page == GURL(aegis::link::kPage) || page == GURL(aegis::link::kSettingsPage))
+       result.Set("signoutLabel", base::UTF16ToUTF8(aegis::link::SignoutDialog::Label()));
+     if (page == GURL(aegis::link::kSignoutPage))
+       result.Set("expectedEpoch", aegis::link::SignoutDialog::ExpectedEpoch(web_ui()->GetWebContents()));
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.h b/chrome/browser/ui/webui/aegis/link_account_handler.h
+index 8458951f4a75f9550433d92e594dfc6bee5b1c88..ba33d27d189c50266715292c722416be7c83dfc6 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.h
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.h
+@@ -8,6 +8,7 @@
+ #include "base/task/cancelable_task_tracker.h"
+ #include "components/history/core/browser/history_types.h"
+ #include "content/public/browser/web_ui_message_handler.h"
++#include "url/gurl.h"
+ namespace network {
+ class SimpleURLLoader;
+ }
+@@ -22,6 +23,7 @@ class LinkAccountHandler : public content::WebUIMessageHandler {
+   void Dispatch(const base::ListValue& args);
+   // 查询返回时再次检查当前账号；离开可信页面后撤销未完成的历史读取。
+   void HistoryReady(std::string callback,
++                    GURL source_page,
+                     std::string account,
+                     base::DictValue input,
+                     history::QueryResults rows);
+@@ -30,9 +32,10 @@ class LinkAccountHandler : public content::WebUIMessageHandler {
+              std::string action,
+              std::string path,
+              const base::DictValue& input);
+-  void Received(std::string callback,
+-                std::string action,
+-                std::optional<std::string> body);
++  void Received(std::string action, std::optional<std::string> body);
++  // 设置使用同一个 WebUI 切换分区，网络回调和已核验身份必须归属于同一路由。
++  GURL active_page_;
++  std::string pending_callback_;
+   std::unique_ptr<network::SimpleURLLoader> request_;
+   std::string user_id_;
+   std::string csrf_;
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+index 0d8dff554a2d409965523a672f03a34c71c46909..50e041a47ab0bf04dbe6a700573146fd1d0c42de 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+@@ -65,7 +65,8 @@ class LoginReturn : public content::WebContentsObserver,
+         url::Origin::Create(url) == url::Origin::Create(Portal()) &&
+         (url.path() == kLoginPath || url.path().starts_with("/login/browser/"));
+     if (!login_page && url != Portal().Resolve("/account") &&
+-        url.GetWithoutRef() != GURL(aegis::link::kPage)) {
++        url.GetWithoutRef() != GURL(aegis::link::kPage) &&
++        url.GetWithoutRef() != GURL(aegis::link::kSettingsPage)) {
+       submitted_here_ = false;
+       completed_ = false;
+     }
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index 379dd6aa52e9f92b64a9c35fda54012f536821f0..f0d9e5cbae7e7e45019c6a613b01af32423917da 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -22,7 +22,7 @@
+ #include "base/values.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+ #include "chrome/browser/ui/webui/aegis/link_account_handler.h"
+ #endif
+ #include "chrome/browser/browser_features.h"
+@@ -308,12 +308,17 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+   html_source->AddString("aegisAiDescription", chinese ? (traditional ? "助手、摘要、共用連線與模型池" : "助手、摘要、共用连接与模型池") : "Assistant, summaries, shared connection and model pool");
+   html_source->AddString("aegisDownloadsDescription", chinese ? (traditional ? "並行下載策略與種子新任務預設值" : "并行下载策略与种子新任务默认值") : "Parallel download policy and torrent task defaults");
+   html_source->AddString("aegisToolsDescription", chinese ? (traditional ? "本機 AI 工具連線、權限與連線狀態" : "本机 AI 工具连接、权限与连接状态") : "Local AI tool access, permissions and connection status");
+-  // 代理功能由 Windows x64 的本地订阅服务提供；普通设置搜索不发起账号请求。
+-#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-  const bool proxy_available = profile->IsRegularProfile() && !profile->IsOffTheRecord();
+-  html_source->AddBoolean("aegisProxyAvailable", proxy_available);
+-  if (proxy_available)
++  // 桌面普通资料可管理账号；代理还要求 Windows x64 的本地订阅服务。
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++  const bool account_available = profile->IsRegularProfile() && !profile->IsOffTheRecord();
++  if (account_available)
+     web_ui->AddMessageHandler(std::make_unique<LinkAccountHandler>());
++#else
++  constexpr bool account_available = false;
++#endif
++  html_source->AddBoolean("aegisLinkAvailable", account_available);
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++  html_source->AddBoolean("aegisProxyAvailable", account_available);
+ #else
+   html_source->AddBoolean("aegisProxyAvailable", false);
+ #endif
+diff --git a/chrome/common/aegis/link_account.h b/chrome/common/aegis/link_account.h
+index 3c6793c30d1959609afbbb8b788207bb8b9795cd..d923ccf23c24ae60b0903e8518d2df4816cf0e6b 100644
+--- a/chrome/common/aegis/link_account.h
++++ b/chrome/common/aegis/link_account.h
+@@ -5,6 +5,8 @@ namespace aegis::link {
+ inline constexpr char kDeferredStartup[] = "aegis-deferred-first-run";
+ // 独立代理页面不载入同步脚本，原生消息按完整路径隔离。
+ inline constexpr char kProxyPage[] = "chrome://settings/aegisProxy";
++// 前台管理在原生设置中展示，旧账号文档继续持有首启、后台和退出流程。
++inline constexpr char kSettingsPage[] = "chrome://settings/aegisLink";
+ inline constexpr char kPage[] = "chrome://aegis/account.html";
+ inline constexpr char kBackgroundPage[] = "chrome://aegis/account.html#autosync";
+ inline constexpr char kSigninPage[] = "chrome://aegis/account.html#signin";
+diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+index 776cfed3d20c73d19de431ec1675500918968e65..564118740b0c4deae23b85202d20ce5bfdd19039 100644
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -5994,8 +5994,8 @@ blink::StorageKey RenderFrameHostImpl::CalculateStorageKey(
+     return blink::StorageKey::CreateWithNonce(new_rfh_origin, *nonce);
+   }
+ 
+-  if (GetContentClient()->browser()->ShouldUseFirstPartyStorageKey(
+-          new_rfh_origin)) {
++  if (GetContentClient()->browser()->ShouldUseFirstPartyStorageKeyForFrame(
++          this, new_rfh_origin)) {
+     // Extension subframes should not take their top-level site into account
+     // when determining storage access. Thus, we construct all extension frame
+     // StorageKeys as first-party using the extension origin.
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index 8c39e6df713acf0099255e4db986f6e710c7016b..71c75ba0fb1f4e4944037cde89be989abbaf1f5c 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -3068,6 +3068,12 @@ class CONTENT_EXPORT ContentBrowserClient {
+   // extension origins.
+   virtual bool ShouldUseFirstPartyStorageKey(const url::Origin& origin);
+ 
++  // 允许嵌入方按正在提交的来源和宿主框架细化存储键；默认沿用既有来源策略。
++  virtual bool ShouldUseFirstPartyStorageKeyForFrame(
++      RenderFrameHost* frame, const url::Origin& origin) {
++    return ShouldUseFirstPartyStorageKey(origin);
++  }
++
+   // Returns the RenderFrameHost that should act as the effective top-level
+   // frame for `render_frame_host`, or nullptr to fall back to the document
+   // tree. Used in:

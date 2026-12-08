@@ -60,15 +60,15 @@ export function downloadBindings(ts, source) {
   bindings.sort((a, b) => a.position - b.position);
   const expected = [
     ['click', 'onChangeDownloadsPathClick_'], ['click', 'onClearAutoOpenFileTypesClick_'],
+    ['click', 'onDownloadEnhancementsClick_'],
     ['click', 'onAegisRetryClick_'], ['change', 'onAegisParallelModeChange_'],
     ...Array.from({length: 4}, () => ['change', 'onAegisToggleChange_']),
     ['change', 'onAegisLimitModeChange_'], ['change', 'onAegisLimitChange_'],
   ];
-  assert.equal(bindings.length, 10, 'all ten syntactic event bindings');
-  assert.equal(new Set(bindings.map(b => b.method)).size, 7, 'all seven method targets');
   assert.deepEqual(bindings.map(b => [b.type, b.method]), expected, 'exact ordered event-to-method mapping');
   assert.deepEqual(bindings.map(b => [b.tag, b.id]), [
     ['controlled-button', 'changeDownloadsPath'], ['cr-button', 'resetAutoOpenFileTypes'],
+    ['cr-link-row', 'downloadEnhancements'],
     ['cr-button', ''], ['select', ''],
     ['cr-toggle', 'aegisReduceOnMetered'], ['cr-toggle', 'aegisReduceOnBattery'],
     ['cr-toggle', 'aegisTorrentDhtEnabled'], ['cr-toggle', 'aegisTorrentPexEnabled'],

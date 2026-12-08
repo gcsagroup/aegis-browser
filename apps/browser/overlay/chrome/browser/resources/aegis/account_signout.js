@@ -39,7 +39,7 @@ export function openSignoutDialog({ call, zh }) {
   const remove = byId("removeExtensions"), options = byId("signout-options");
   const message = byId("signout-message");
   const t = (chinese, english) => zh ? chinese : english;
-  const title = t("要在 Aegis Browser 中退出账号吗？", "Sign out of Aegis Browser?");
+  const title = t("要在 Aegis 中退出账号吗？", "Sign out of Aegis?");
   const confirmLabel = t("退出账号", "Sign out");
   const closeLabel = t("关闭", "Close");
   byId("signout-title").textContent = title;

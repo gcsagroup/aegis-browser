@@ -647,6 +647,10 @@
     "Loading settings…",
     "正在讀取設定…"
   ],
+  "配置读取失败。请重试后再修改。": [
+    "Settings could not be loaded. Retry before editing.",
+    "設定讀取失敗。請重試後再修改。"
+  ],
   "正文宽度": [
     "Text width",
     "正文寬度"
@@ -983,9 +987,9 @@
     "",
     " 版"
   ],
-  "Aegis 桌面 Chromium": [
-    "Aegis desktop Chromium",
-    "Aegis 桌面 Chromium"
+  "Aegis 桌面版": [
+    "Aegis for desktop",
+    "Aegis 桌面版"
   ],
   "仅支持普通 HTTP/HTTPS 网站。": [
     "Only regular HTTP/HTTPS sites are supported.",

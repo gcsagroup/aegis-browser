@@ -42,8 +42,12 @@
 #include "components/tab_groups/tab_group_color.h"
 #include "components/tab_groups/tab_group_visual_data.h"
 #include "components/tabs/public/tab_interface.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/site_instance.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/test/test_renderer_host.h"
 #include "content/public/test/test_web_ui.h"
+#include "content/public/test/web_contents_tester.h"
 #include "net/test/embedded_test_server/embedded_test_server.h"
 #include "net/test/embedded_test_server/http_response.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -119,6 +123,28 @@ TEST_F(AegisUIHandlerTest, SettingsKeepLocalPacksWithoutExemptingWebOrigins) {
         url::Origin::Create(GURL(url))));
   }
   EXPECT_FALSE(client.ShouldUseFirstPartyStorageKey(url::Origin()));
+}
+
+// 既有账号存储只提供给正确路由下的直接账号文档，其他框架仍使用默认分区。
+TEST_F(AegisUIHandlerTest, LinkStorageBelongsToTheNativeAccountView) {
+  ChromeContentBrowserClient client;
+  auto contents = content::WebContentsTester::CreateTestWebContents(profile(), nullptr);
+  const auto account = url::Origin::Create(GURL("chrome://aegis"));
+  auto* tester = content::WebContentsTester::For(contents.get());
+  tester->NavigateAndCommit(GURL("chrome://settings/aegisLink#signin"));
+  auto* main = contents->GetPrimaryMainFrame();
+  auto* child = content::RenderFrameHostTester::For(main)->AppendChild("aegisLinkAccount");
+  EXPECT_TRUE(client.ShouldUseFirstPartyStorageKeyForFrame(child, account));
+  EXPECT_FALSE(client.ShouldUseFirstPartyStorageKeyForFrame(
+      child, url::Origin::Create(GURL("https://example.test"))));
+  EXPECT_FALSE(client.ShouldUseFirstPartyStorageKeyForFrame(
+      content::RenderFrameHostTester::For(main)->AppendChild("other"), account));
+  EXPECT_FALSE(client.ShouldUseFirstPartyStorageKeyForFrame(
+      content::RenderFrameHostTester::For(child)->AppendChild("aegisLinkAccount"), account));
+  tester->NavigateAndCommit(GURL("chrome://settings/aegisProxy"));
+  EXPECT_FALSE(client.ShouldUseFirstPartyStorageKeyForFrame(
+      content::RenderFrameHostTester::For(contents->GetPrimaryMainFrame())
+          ->AppendChild("aegisLinkAccount"), account));
 }
 
 // 工作区恢复需要可编辑的标签栏；保留原测试窗口的明确覆盖。

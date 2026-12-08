@@ -2519,10 +2519,8 @@ void AppMenuModel::Build() {
 #endif
 
   if (const auto about = GetIndexOfCommandId(IDC_ABOUT)) {
-    const std::string locale = g_browser_process->GetApplicationLocale();
-    SetLabel(*about, locale.starts_with("zh")
-        ? (locale == "zh-TW" || locale == "zh-HK" ? u"關於 Aegis Browser" : u"关于 Aegis Browser")
-        : u"About Aegis Browser");
+    // 菜单与设置侧栏共用同一条本地化标题。
+    SetLabel(*about, l10n_util::GetStringUTF16(IDS_SETTINGS_ABOUT_PROGRAM));
   }
 
   AddItemWithStringIdAndVectorIcon(

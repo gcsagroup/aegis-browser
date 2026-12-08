@@ -71,25 +71,10 @@ section {
   margin:18px 0;
 }
 
-.switch-row {
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:16px;
-  padding:12px 0;
-  border-bottom:1px solid var(--line);
-}
-
 .switch-row small {
   display:block;
-  font-size:12px;
-  margin-top:3px;
-}
-
-input[type=checkbox] {
-  accent-color:var(--accent);
-  width:19px;
-  height:19px;
+  font-size:inherit;
+  margin-top:2px;
 }
 
 .threshold {
@@ -387,9 +372,6 @@ input:not([type=range], [type=checkbox]) {
   min-width:0;
 }
 
-.switch-row input[type=checkbox] {
-  flex:none;
-}
 
 .binding-edit select,
 #add-site-form input {

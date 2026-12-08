@@ -56,10 +56,15 @@ export function getHtml(this: SettingsDownloadsPageElement) {
         label="$i18n{showDownloadsWhenFinished}">
     </settings-toggle-button>
   ` : ''}
+  <cr-link-row id="downloadEnhancements" class="hr" using-slotted-label
+      sub-label="$i18n{aegisDownloadsDescription}"
+      role-description="$i18n{subpageArrowRoleDescription}"
+      @click="${this.onDownloadEnhancementsClick_}">
+    <a slot="label" href="/aegisDownloads" tabindex="-1">$i18n{aegisDownloadsTitle}</a>
+  </cr-link-row>
 </settings-section>
-  <div class="cr-row" ?hidden="${this.aegisOnly}"><a href="/aegisDownloads">${this.aegisStrings_.link}</a></div>
   <p role="status" aria-live="polite" ?hidden="${!this.aegisOnly}">${this.aegisSaveStatus_}</p>
-  <cr-button ?hidden="${!this.aegisOnly || this.aegisSettingsReady_}" @click="${this.onAegisRetryClick_}">${this.aegisStrings_.retry}</cr-button>
+  <cr-button ?hidden="${!this.aegisOnly || this.aegisSettingsReady_ || !this.aegisSaveStatus_}" @click="${this.onAegisRetryClick_}">${this.aegisStrings_.retry}</cr-button>
   <settings-section page-title="${this.aegisStrings_.title}"
       class="cr-centered-card-container" ?hidden="${!this.aegisOnly || !this.aegisSettingsReady_}">
     <div class="cr-row first">

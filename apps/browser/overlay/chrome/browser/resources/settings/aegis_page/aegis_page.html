@@ -1,15 +1,31 @@
 <link rel="stylesheet" href="aegis/enhancements.css">
 <style>
- :host { display:block; margin: 24px auto; max-width: var(--settings-width); padding: 0 var(--settings-pad); background: transparent; }
+ /* 标题和导航行继承设置外壳的字体，工具表单不覆盖原生字号。 */
+ :host(.cr-centered-card-container) { font: inherit; color: var(--cr-primary-text-color); padding-block-end: 24px; background: transparent; }
  iframe { display:block; width:100%; min-height:320px; border:0; color-scheme:light dark; }
  settings-downloads-page { display:block; margin-bottom:24px; }
- .hub { display:grid; grid-auto-rows:1fr; gap:12px; }
- .hub a { display:flex; align-items:center; gap:16px; padding:20px; border:1px solid var(--line); border-radius:12px; color:inherit; text-decoration:none; }
- .hub a:hover { background:var(--cr-hover-background-color); }
- .hub a::after { content:'›'; margin-inline-start:auto; font-size:24px; color:var(--cr-secondary-text-color); }
- .hub cr-icon { flex:none; width:24px; height:24px; }
- .hub a > span { min-width:0; overflow-wrap:anywhere; }
- .hub small { display:block; margin-top:4px; color:var(--cr-secondary-text-color); }
+ #feature-section[detail]::part(header) { justify-content: flex-start; align-items: baseline; gap: 8px; }
+ #feature-section[detail]::part(card) { display: none; }
+ #feature-section:not([detail]) { margin-block-end: 16px; }
+ #feature-section nav { display: contents; }
+ /* 标题和返回入口立即可用。正文保持可测量，等样式、首份配置和子页高度齐备后一次显示。 */
+ #feature-stage { position: relative; }
+ #load-notice { display: none; position: absolute; inset-block-start: 0; margin: 0; }
+ #feature-content[inert], #feature-content:has(:is(iframe, settings-downloads-page):not([data-first-layout])) {
+   visibility: hidden;
+ }
+ #load-notice:has(+ #feature-content[inert], + #feature-content :is(iframe, settings-downloads-page):not([data-first-layout])) {
+   display: block;
+   animation: show-load-notice 0s 250ms backwards;
+ }
+ @keyframes show-load-notice { from { visibility: hidden; } to { visibility: visible; } }
+ /* 行内图标随文字基线居中，返回按钮仍保留完整的点击区域。 */
+ #feature-section .settings-back { display: block; text-align: center; align-content: center; }
+ #feature-section .settings-back::before { display: inline-block; vertical-align: middle; }
+ /* 原生行负责图标、焦点与悬停；真实链接保留整行的中键和上下文菜单。 */
+ cr-link-row { position: relative; border-block-start: var(--cr-separator-line); }
+ cr-link-row > a { color: inherit; text-decoration: none; }
+ cr-link-row > a::after { content: ''; position: absolute; inset: 0; z-index: 1; }
  :host section { margin:0 0 24px; padding:20px; }
  .settings-row select { max-width:55%; }
  label:not(.settings-row) > input:not([type='checkbox']), label:not(.settings-row) > select { display:block; width:100%; margin-top:8px; }
@@ -25,7 +41,6 @@
  #reading-preview { margin:0 auto; overflow-wrap:anywhere; }
  #reading-preview pre { white-space:pre-wrap; }
  input[type='number'] { width:96px; }
- input[type='checkbox'] { width:18px; flex:none; }
  .managed-row { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:16px 0; border-bottom:1px solid var(--line); }
  .managed-row > span { flex:1; min-width:180px; overflow-wrap:anywhere; }
  .managed-row small { display:block; color:var(--cr-secondary-text-color); margin-top:6px; }
@@ -35,23 +50,84 @@
  @media(max-width:700px) { .settings-row { flex-wrap:wrap; gap:10px; } }
 </style>
 <link rel="stylesheet" href="aegis/settings_shared.css">
-<header class="settings-page-heading">
-  <template is="dom-if" if="[[!isMode_(mode, 'home')]]"><a class="settings-back" href$="[[backPath_(mode)]]" aria-label$="[[backTitle_(mode)]]" title$="[[backTitle_(mode)]]"></a></template>
-  <h1>[[pageTitle_(mode)]]</h1>
-</header>
-<template is="dom-if" if="[[isMode_(mode, 'home')]]"><p>$i18n{aegisSettingsDescription}</p><nav class="hub" aria-label="$i18n{aegisSettingsTitle}">
-  <a href="/aegisPrivacy"><cr-icon icon="settings:security"></cr-icon><span><strong>$i18n{aegisPrivacyTitle}</strong><small>$i18n{aegisPrivacyDescription}</small></span></a>
-  <if expr="is_win or is_macosx or is_linux"><a href="chrome://aegis/account.html" target="_blank" rel="noopener"><cr-icon icon="settings:person"></cr-icon><span><strong>Aegis Link</strong></span></a></if>
-  <a href="/aegisEnhancements"><cr-icon icon="settings:chrome-extension"></cr-icon><span><strong>$i18n{aegisEnhancementsTitle}</strong><small>$i18n{aegisEnhancementsDescription}</small></span></a>
-  <template is="dom-if" if="[[proxyAvailable_]]"><a href="/aegisProxy"><cr-icon icon="settings20:router"></cr-icon><span><strong>$i18n{aegisProxyTitle}</strong></span></a></template>
-  <a href="/aegisReading"><cr-icon icon="settings:translate"></cr-icon><span><strong>$i18n{aegisReadingTitle}</strong><small>$i18n{aegisReadingDescription}</small></span></a>
-  <a href="/aegisGestures"><cr-icon icon="settings:touchpad-mouse"></cr-icon><span><strong>$i18n{aegisGesturesTitle}</strong><small>$i18n{aegisGesturesDescription}</small></span></a>
-  <a href="/aegisAi"><cr-icon icon="settings:person"></cr-icon><span><strong>$i18n{aegisAiTitle}</strong><small>$i18n{aegisAiDescription}</small></span></a>
-  <a href="/aegisDownloads"><cr-icon icon="settings:download"></cr-icon><span><strong>$i18n{aegisDownloadsTitle}</strong><small>$i18n{aegisDownloadsDescription}</small></span></a>
-  <a href="/aegisOcr"><cr-icon icon="settings:translate"></cr-icon><span><strong>$i18n{aegisOcrTitle}</strong><small>$i18n{aegisOcrDescription}</small></span></a>
-  <a href="/aegisTools"><cr-icon icon="settings:build"></cr-icon><span><strong>$i18n{aegisToolsTitle}</strong><small>$i18n{aegisToolsDescription}</small></span></a>
-  <a href="/aegisExperiments"><cr-icon icon="settings20:insight-spark"></cr-icon><span><strong>$i18n{aegisExperimentsTitle}</strong><small>$i18n{aegisExperimentsDescription}</small></span></a>
-</nav></template>
+<!-- 所有分区共用原生标题；首页由同一组件绘制列表卡片，详情保留各自的表单布局。 -->
+<settings-section id="feature-section" page-title="[[pageTitle_(mode)]]"
+    detail$="[[!isMode_(mode, 'home')]]">
+  <template is="dom-if" if="[[!isMode_(mode, 'home')]]">
+    <a slot="title-prefix" class="settings-back" href$="[[backPath_(mode)]]"
+        aria-label$="[[backTitle_(mode)]]" title$="[[backTitle_(mode)]]"></a>
+  </template>
+  <template is="dom-if" if="[[isMode_(mode, 'home')]]">
+    <nav aria-label="$i18n{aegisSettingsTitle}">
+      <cr-link-row start-icon="settings:security" using-slotted-label
+          role-description="$i18n{subpageArrowRoleDescription}">
+        <a slot="label" href="/aegisPrivacy" tabindex="-1">$i18n{aegisPrivacyTitle}</a>
+        <span slot="sub-label">$i18n{aegisPrivacyDescription}</span>
+      </cr-link-row>
+      <template is="dom-if" if="[[linkAvailable_]]">
+        <cr-link-row start-icon="settings:person" using-slotted-label
+            role-description="$i18n{subpageArrowRoleDescription}">
+          <a slot="label" href="/aegisLink" tabindex="-1">Aegis Link</a>
+          <span slot="sub-label">$i18n{aegisLinkDescription}</span>
+        </cr-link-row>
+      </template>
+      <cr-link-row start-icon="settings:chrome-extension" using-slotted-label
+          role-description="$i18n{subpageArrowRoleDescription}">
+        <a slot="label" href="/aegisEnhancements" tabindex="-1">$i18n{aegisEnhancementsTitle}</a>
+        <span slot="sub-label">$i18n{aegisEnhancementsDescription}</span>
+      </cr-link-row>
+      <template is="dom-if" if="[[proxyAvailable_]]">
+        <cr-link-row start-icon="settings20:router" using-slotted-label
+            role-description="$i18n{subpageArrowRoleDescription}">
+          <a slot="label" href="/aegisProxy" tabindex="-1">$i18n{aegisProxyTitle}</a>
+          <span slot="sub-label">$i18n{aegisProxyDescription}</span>
+        </cr-link-row>
+      </template>
+      <cr-link-row start-icon="settings:translate" using-slotted-label
+          role-description="$i18n{subpageArrowRoleDescription}">
+        <a slot="label" href="/aegisReading" tabindex="-1">$i18n{aegisReadingTitle}</a>
+        <span slot="sub-label">$i18n{aegisReadingDescription}</span>
+      </cr-link-row>
+      <cr-link-row start-icon="settings:touchpad-mouse" using-slotted-label
+          role-description="$i18n{subpageArrowRoleDescription}">
+        <a slot="label" href="/aegisGestures" tabindex="-1">$i18n{aegisGesturesTitle}</a>
+        <span slot="sub-label">$i18n{aegisGesturesDescription}</span>
+      </cr-link-row>
+      <cr-link-row start-icon="settings:person" using-slotted-label
+          role-description="$i18n{subpageArrowRoleDescription}">
+        <a slot="label" href="/aegisAi" tabindex="-1">$i18n{aegisAiTitle}</a>
+        <span slot="sub-label">$i18n{aegisAiDescription}</span>
+      </cr-link-row>
+      <cr-link-row start-icon="settings:download" using-slotted-label
+          role-description="$i18n{subpageArrowRoleDescription}">
+        <a slot="label" href="/aegisDownloads" tabindex="-1">$i18n{aegisDownloadsTitle}</a>
+        <span slot="sub-label">$i18n{aegisDownloadsDescription}</span>
+      </cr-link-row>
+      <cr-link-row start-icon="settings:translate" using-slotted-label
+          role-description="$i18n{subpageArrowRoleDescription}">
+        <a slot="label" href="/aegisOcr" tabindex="-1">$i18n{aegisOcrTitle}</a>
+        <span slot="sub-label">$i18n{aegisOcrDescription}</span>
+      </cr-link-row>
+      <cr-link-row start-icon="settings:build" using-slotted-label
+          role-description="$i18n{subpageArrowRoleDescription}">
+        <a slot="label" href="/aegisTools" tabindex="-1">$i18n{aegisToolsTitle}</a>
+        <span slot="sub-label">$i18n{aegisToolsDescription}</span>
+      </cr-link-row>
+      <cr-link-row start-icon="settings20:insight-spark" using-slotted-label
+          role-description="$i18n{subpageArrowRoleDescription}">
+        <a slot="label" href="/aegisExperiments" tabindex="-1">$i18n{aegisExperimentsTitle}</a>
+        <span slot="sub-label">$i18n{aegisExperimentsDescription}</span>
+      </cr-link-row>
+    </nav>
+  </template>
+</settings-section>
+<div id="feature-stage">
+<p id="load-notice" role="status"><span id="load-message">正在读取设置…</span>
+  <button id="load-retry" type="button" hidden on-click="reloadPage_">重试</button></p>
+<div id="feature-content" inert>
+<template is="dom-if" if="[[isMode_(mode, 'link')]]">
+  <iframe id="account-frame" name="aegisLinkAccount" src$="[[accountFrameUrl_]]" title="Aegis Link"></iframe>
+</template>
 <if expr="is_macosx or is_win">
 <section class="settings-card" id="access-account-usage" hidden$="[[!isMode_(mode, 'home')]]">
   <h2 data-usage="heading"></h2>
@@ -82,13 +158,13 @@
         <section><div id="sites"></div>
           <details id="site-editor"><summary>编辑所选网站规则</summary>
             <label>网站来源<input id="origin" placeholder="https://example.com" /></label>
-            <label class="toggle settings-row"><span>恢复右键菜单</span><input type="checkbox" id="menu" /></label>
-            <label class="toggle settings-row"><span>允许选取和复制</span><input type="checkbox" id="copy" /></label>
+            <label class="toggle settings-row"><span>恢复右键菜单</span><input type="checkbox" role="switch" id="menu" /></label>
+            <label class="toggle settings-row"><span>允许选取和复制</span><input type="checkbox" role="switch" id="copy" /></label>
             <details><summary>更多选项与适用范围</summary>
-              <label class="toggle settings-row"><span>网页调试兼容</span><input type="checkbox" id="debug" /></label>
+              <label class="toggle settings-row"><span>网页调试兼容</span><input type="checkbox" role="switch" id="debug" /></label>
               <p class="hint">处理部分网页的调试干扰，保留普通断点和导航。</p>
-              <label class="toggle settings-row"><span>也应用于子域名</span><input type="checkbox" id="subdomains" /></label>
-              <label class="toggle settings-row"><span>关闭本站增强</span><input type="checkbox" id="disabled" /></label>
+              <label class="toggle settings-row"><span>也应用于子域名</span><input type="checkbox" role="switch" id="subdomains" /></label>
+              <label class="toggle settings-row"><span>关闭本站增强</span><input type="checkbox" role="switch" id="disabled" /></label>
               <button id="inspect">打开网页调试工具</button>
             </details>
             <button id="save-site">保存网站规则</button><p class="hint">设置保存后不自动刷新。也可直接从地址栏盾牌调整当前网站。</p>
@@ -109,7 +185,7 @@
         <details><summary>发送内容与当前模型</summary><p id="model"></p><button id="context">读取当前页结构供检查</button><pre id="context-preview"></pre><p class="hint">发送需求、编辑器源码及已预览的结构。不会读取密码、Cookie 或表单值。</p></details>
       </details>
       <label>源码<textarea id="source" spellcheck="false" rows="18"></textarea></label>
-      <details><summary>执行环境与子框架</summary><label>执行环境<select class="aegis-select" id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label><input type="checkbox" id="frames" />在匹配的子框架运行</label></details>
+      <details><summary>执行环境与子框架</summary><label>执行环境<select class="aegis-select" id="world"><option value="isolated">隔离环境</option><option value="page">页面环境（无 GM 权限）</option></select></label><label class="settings-row">在匹配的子框架运行<input type="checkbox" role="switch" id="frames" /></label></details>
       <p id="permissions" role="status"></p>
       <div class="row"><button id="check">检查权限与语法</button><button id="save">保存草稿</button><button id="trial">试运行</button><button id="enable-reviewed" class="primary">确认启用</button><details><summary>更多操作</summary><button id="export">导出源码</button><button id="rollback">回退上一版</button></details></div>
       <p id="editor-runtime" role="status" aria-live="polite"></p><button id="refresh-trial" hidden>刷新状态</button>
@@ -126,7 +202,7 @@
         <div>
           <h2 id="directTitle"></h2>
           <p id="directHint"></p>
-          <a href="chrome://aegis/account.html#signin" class="settings-action primary" id="login" target="_blank" rel="noopener"></a>
+          <a href="/aegisLink#signin" class="settings-action primary" id="login"></a>
         </div>
       </section>
       <section class="summary" id="summary">
@@ -172,12 +248,12 @@
       <label>从已打开网页选择<select class="aegis-select" id="rule-tab"><option value="">选择网页（可选）</option></select></label>
       <label>网站地址<input id="rule-origin" type="url" required placeholder="https://example.com" /></label>
       <p id="rule-scope" class="hint"></p><button id="rule-inherited" type="button" hidden>编辑继承的父网站规则</button>
-      <label class="settings-row">恢复右键菜单<input id="rule-menu" type="checkbox" /></label>
-      <label class="settings-row">允许选取和复制<input id="rule-copy" type="checkbox" /></label>
+      <label class="settings-row">恢复右键菜单<input id="rule-menu" type="checkbox" role="switch" /></label>
+      <label class="settings-row">允许选取和复制<input id="rule-copy" type="checkbox" role="switch" /></label>
       <details><summary>高级选项</summary>
-        <label class="settings-row">网页调试兼容<input id="rule-debug" type="checkbox" /></label>
-        <label class="settings-row">也应用于子域名<input id="rule-subdomains" type="checkbox" /></label>
-        <label class="settings-row">关闭本站增强<input id="rule-disabled" type="checkbox" /></label>
+        <label class="settings-row">网页调试兼容<input id="rule-debug" type="checkbox" role="switch" /></label>
+        <label class="settings-row">也应用于子域名<input id="rule-subdomains" type="checkbox" role="switch" /></label>
+        <label class="settings-row">关闭本站增强<input id="rule-disabled" type="checkbox" role="switch" /></label>
         <p class="hint">子域名规则优先于继承的父域规则。此处修改的是上方显示的网站来源。</p>
       </details>
       <p id="rule-error" role="alert"></p>
@@ -193,8 +269,8 @@
     </header>
     <section class="settings-card" aria-labelledby="options-title">
       <h2 id="options-title">基本设置</h2>
-      <label class="switch-row"><span><strong>启用鼠标手势</strong><small>右键轻点仍打开菜单。按住 Shift 再右键可临时跳过手势。</small></span><input id="enabled" type="checkbox"></label>
-      <label class="switch-row"><span><strong>显示轨迹与动作提示</strong><small>画到哪里、将执行什么，一眼看清。</small></span><input id="showTrail" type="checkbox"></label>
+      <label class="settings-row switch-row"><span><strong>启用鼠标手势</strong><small>右键轻点仍打开菜单。按住 Shift 再右键可临时跳过手势。</small></span><input id="enabled" type="checkbox" role="switch"></label>
+      <label class="settings-row switch-row"><span><strong>显示轨迹与动作提示</strong><small>画到哪里、将执行什么，一眼看清。</small></span><input id="showTrail" type="checkbox" role="switch"></label>
       <label class="threshold" for="threshold">识别距离 <output id="thresholdValue">16</output> 像素</label>
       <input id="threshold" type="range" min="8" max="64" value="16">
       <p class="hint">距离越大，越不容易被小幅抖动触发。斜线方向不明确时不执行；按 Esc 或切换窗口可取消。</p><p id="options-status" role="status" aria-live="polite"></p><button id="resetOptions" type="button">恢复默认基本选项</button>
@@ -255,3 +331,5 @@
   <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=reading" title="本机翻译语言包"></iframe>
   <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a><a class="settings-action" href="chrome://aegis/markdown.html">打开 Markdown 文件</a></section>
 </template>
+</div>
+</div>

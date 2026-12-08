@@ -23,7 +23,7 @@ function fixture() {
   const page = new context.Subject();
   page.inSearchMode_ = false;
   page.lastRoute_ = null;
-  page.routes_ = {AEGIS_ENHANCEMENTS: {}, AEGIS_SCRIPTS: {}, AEGIS_PROXY: {}};
+  page.routes_ = {AEGIS_ENHANCEMENTS: {}, AEGIS_LINK: {}, AEGIS_SCRIPTS: {}, AEGIS_PROXY: {}};
   // 上游会缓存访问过的页面；Aegis 页面不应因此留在隐藏 DOM 中。
   page.hasSearched_ = true;
   page.renderedRoutes_ = new Set();
@@ -35,8 +35,9 @@ function fixture() {
 test('离开 Aegis 页面后卸载，访问记录和历史搜索不延长页面生命周期', () => {
   const {page, route} = fixture();
   assert.equal(page.renderAegisPlugin_(route), false);
-  page.lastRoute_ = {section: 'ocr'};
+  page.lastRoute_ = route;
   assert.equal(page.renderAegisPlugin_(route), true);
+  assert.equal(page.renderAegisPlugin_({contains: () => true}), false);
   page.lastRoute_ = {section: 'privacy'};
   assert.equal(page.renderAegisPlugin_(route), false);
   page.lastRoute_ = null;
@@ -52,7 +53,7 @@ test('搜索期间挂载页面，退出搜索后恢复当前路由范围', () =>
   assert.equal(page.renderAegisPlugin_(route), false);
 });
 
-test('脚本与代理只在自己的路由挂载，搜索和不支持代理的平台均不会启动工具', () => {
+test('Link、脚本和代理只在各自可用的活动路由挂载', () => {
   const {page} = fixture();
   const {AEGIS_ENHANCEMENTS: parent, AEGIS_SCRIPTS: scripts, AEGIS_PROXY: proxy} = page.routes_;
   page.lastRoute_ = scripts;
@@ -61,7 +62,10 @@ test('脚本与代理只在自己的路由挂载，搜索和不支持代理的�
   assert.equal(page.renderAegisPlugin_(proxy), false);
   page.lastRoute_ = proxy;
   assert.equal(page.renderAegisPlugin_(proxy), true);
+  page.lastRoute_ = page.routes_.AEGIS_LINK;
+  assert.equal(page.renderAegisPlugin_(page.routes_.AEGIS_LINK), true);
   page.inSearchMode_ = true;
+  assert.equal(page.renderAegisPlugin_(page.routes_.AEGIS_LINK), false);
   assert.equal(page.renderAegisPlugin_(parent), true);
   assert.equal(page.renderAegisPlugin_(scripts), false);
   assert.equal(page.renderAegisPlugin_(proxy), false);
@@ -69,15 +73,15 @@ test('脚本与代理只在自己的路由挂载，搜索和不支持代理的�
   assert.equal(page.renderAegisPlugin_(undefined), false);
 });
 
-test('所有 Aegis 分组使用 Lit 条件渲染及相同生命周期入口', () => {
+test('所有 Aegis 分组按路由渲染，并与原生设置共用居中内容栏', () => {
   const expected = new Map([
-    ['AEGIS', 'home'], ['AEGIS_AI', 'ai'], ['AEGIS_EXPERIMENTS', 'experiments'],
+    ['AEGIS', 'home'], ['AEGIS_LINK', 'link'], ['AEGIS_AI', 'ai'], ['AEGIS_EXPERIMENTS', 'experiments'],
     ['AEGIS_DOWNLOADS', 'downloads'], ['AEGIS_OCR', 'ocr'], ['AEGIS_TOOLS', 'tools'],
     ['AEGIS_ENHANCEMENTS', 'enhancements'], ['AEGIS_READING', 'reading'],
     ['AEGIS_GESTURES', 'gestures'], ['AEGIS_PRIVACY', 'privacy'],
     ['AEGIS_SCRIPTS', 'scripts'], ['AEGIS_PROXY', 'proxy'],
   ]);
-  const branches = [...template.matchAll(/this\.renderAegisPlugin_\(this\.routes_\.(AEGIS(?:_[A-Z]+)?)\) \? html`\s*<settings-aegis-page mode="([^"]+)"><\/settings-aegis-page>\s*` : ''/g)];
+  const branches = [...template.matchAll(/this\.renderAegisPlugin_\(this\.routes_\.(AEGIS(?:_[A-Z]+)?)\) \? html`\s*<settings-aegis-page mode="([^"]+)" class="cr-centered-card-container"><\/settings-aegis-page>\s*` : ''/g)];
   assert.equal(branches.length, expected.size);
   assert.deepEqual(new Map(branches.map(match => [match[1], match[2]])), expected);
   assert.doesNotMatch(template, /this\.renderPlugin_\(this\.routes_\.AEGIS|\[\[|dom-if/);

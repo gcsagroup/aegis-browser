@@ -14,9 +14,9 @@ const zh = navigator.language.startsWith("zh");
 const words = new Map(
   Object.entries({
     back: ["Back to settings", "返回设置"],
-    heading: ["Sign in to Aegis Browser", "登录 Aegis Browser"],
-    signed: ["Aegis Browser", "Aegis Browser"],
-    welcomeTitle: ["Welcome to Aegis Browser", "欢迎使用 Aegis Browser"],
+    heading: ["Sign in to Aegis", "登录 Aegis"],
+    signed: ["Aegis", "Aegis"],
+    welcomeTitle: ["Welcome to Aegis", "欢迎使用 Aegis"],
     intro: [
       "Sign in to Aegis Link to sync bookmarks, browsing history and settings across devices.",
       "登录 Aegis Link，在不同设备上同步书签、浏览记录和设置。",
@@ -89,7 +89,23 @@ const words = new Map(
 );
 const tr = (key) => (words.get(key) ?? words.get("network"))[zh ? 1 : 0];
 const el = (id) => document.getElementById(id);
-const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
+// 只有原生设置页挂载的固定视图使用父页桥接；欢迎窗、退出窗和后台文档仍直接调用原生接口。
+const embedded = window.parent !== window && ["#settings", "#settings-signin"].includes(location.hash);
+function call(action, input = {}) {
+  if (!embedded) return sendWithPromise("aegisLinkAccount", action, input);
+  return new Promise((resolve, reject) => {
+    const {port1, port2} = new MessageChannel();
+    const timer = setTimeout(() => { port1.close(); reject(new Error("network")); }, 180000);
+    port1.onmessage = ({data}) => {
+      clearTimeout(timer);
+      port1.close();
+      // 与原生 sendWithPromise 的失败值一致，失效会话必须触发本机解绑。
+      if (data.error) reject(data.error);
+      else resolve(data.result);
+    };
+    parent.postMessage({type: "aegis-link-request", action, input}, "chrome://settings", [port2]);
+  });
+}
 const kinds = Object.keys(catalog);
 for (const kind of kinds) {
   const label = document.createElement("label");
@@ -132,7 +148,9 @@ function renderSelection() {
   for (const kind of kinds) el(kind).checked = enabled.includes(kind);
   updateAttention();
 }
-const welcomeWindow = await call("isWelcomeWindow");
+const welcomeWindow = !embedded && await call("isWelcomeWindow");
+// 普通旧入口替换为原生设置路由，专用窗口和后台任务继续使用原有文档及存储。
+const redirectToSettings = !embedded && !welcomeWindow && !background && !location.search;
 let user,
   busy = false;
 document.documentElement.lang = zh ? "zh-CN" : "en";
@@ -150,6 +168,10 @@ if (!welcomeWindow && menuView() !== "signout") {
   for (const id of ["welcome", "sync"]) el(id).classList.add("settings-card");
   for (const id of ["login", "confirmLogout"]) el(id).classList.add("primary");
   for (const id of ["logout", "retry"]) el(id).classList.add("settings-action");
+}
+if (embedded) {
+  document.body.classList.add("embedded-account");
+  el("account-back").hidden = true;
 }
 if (welcomeWindow) {
   // 离线时在登录按钮的原位置重试，始终保留跳过入口，不跳入无法返回的登录页。
@@ -254,7 +276,7 @@ async function refresh(mode = "identity") {
     const key = error?.message || error;
     if (key === "signin" || !user) {
       show(null);
-      if (key === "signin" && location.hash === "#signin") await call("login");
+      if (key === "signin" && ["#signin", "#settings-signin"].includes(location.hash)) await call("login");
     }
     feedback(["cancelled", "signin"].includes(key) ? "" : key);
     el("retry").hidden = ["signin", "cancelled"].includes(key) || mode !== "identity";
@@ -342,11 +364,22 @@ document.addEventListener("visibilitychange", () => {
 });
 // 首次展示时立即允许跳过。登录回跳仍在原生首启窗内，但只有核验失败
 // 才恢复访客或离线重试界面。URL 片段只影响首帧，不授予首启或登录权限。
-if (dedicatedSignout) {
+if (redirectToSettings) {
+  location.replace("chrome://settings/aegisLink" + (location.hash === "#signin" ? "#signin" : ""));
+} else if (dedicatedSignout) {
   document.body.classList.add("signout-window");
   void openSignoutDialog({ call, zh });
 } else {
   if (welcomeWindow && location.hash === "#welcome") show(null);
   else el("heading").textContent = tr("checking");
-  void refresh();
+  void refresh().finally(() => {
+    if (!embedded) return;
+    // 身份核验决定显示登录页还是同步表单，首次测量必须在该决定之后。
+    const main = document.querySelector("main");
+    const reportHeight = () => parent.postMessage({
+      type: "aegis-settings-height", height: main.getBoundingClientRect().height,
+    }, "chrome://settings");
+    new ResizeObserver(reportHeight).observe(main);
+    reportHeight();
+  });
 }

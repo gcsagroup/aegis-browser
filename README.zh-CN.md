@@ -74,13 +74,13 @@ mise exec -- pnpm run quality:fast
 
 运行 `.\Start-Aegis.ps1 -CheckOnly` 可预览同步数量并定位编译树中的本地修改冲突。默认使用 4 个编译任务，可通过 `-Jobs` 调整。
 
-在仓库根目录运行以下命令即可启动当前 Windows 预览版。更新预览时，将新版完整解压到 `.artifacts\browser-preview\`。
+在仓库根目录运行以下命令会同步当前工作区的源码、增量编译并打开中文预览。预览和开发入口共用 `out/AegisRelease`，可使用相同的 `-ChromiumRoot`、`-Jobs` 和 `-CheckOnly` 参数。
 
 ```powershell
 .\preview.ps1
 ```
 
-预览沿用独立资料目录 `%LOCALAPPDATA%\AegisBrowserTest\ShieldLinksPreview`。
+预览沿用独立资料目录 `%LOCALAPPDATA%\AegisBrowserTest\ShieldLinksPreview`。运行前请退出正在使用这份资料的旧预览，以免已有进程接管新窗口。要直接打开现成的预览包，可运行 `.\preview.ps1 -BrowserExecutable .\.artifacts\browser-preview\chrome.exe`。
 
 Chromium 基线由 `apps/browser/CHROMIUM_COMMIT` 固定。即使源码版本相同，Visual Studio 工具集更新也会改变编译命令，Ninja 会重新编译受影响的目标。
 

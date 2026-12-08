@@ -58,6 +58,8 @@ void LinkAccountHandler::OnJavascriptDisallowed() {
   weak_.InvalidateWeakPtrs();
   history_tasks_.TryCancelAll();
   request_.reset();
+  active_page_ = GURL();
+  pending_callback_.clear();
   csrf_.clear();
   user_id_.clear();
 }
@@ -65,8 +67,9 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
   auto* contents = web_ui()->GetWebContents();
   Profile* profile = Profile::FromWebUI(web_ui());
   const auto page = contents->GetLastCommittedURL().GetWithoutRef();
+  const bool settings_account = page == GURL(aegis::link::kSettingsPage);
   if (!profile->IsRegularProfile() || profile->IsOffTheRecord() ||
-      (page != GURL(aegis::link::kPage) &&
+      (!settings_account && page != GURL(aegis::link::kPage) &&
        page != GURL(aegis::link::kProxyPage) &&
        page != GURL(aegis::link::kPortalProfilePage) &&
        page != GURL(aegis::link::kSignoutPage)) ||
@@ -75,9 +78,27 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     return;
   }
   AllowJavascript();
+  if (active_page_ != page) {
+    // 用户可以在账号和代理之间直接切换。结清旧请求，让新页面立即重新核验会话。
+    if (request_) {
+      request_.reset();
+      RejectJavascriptCallback(base::Value(std::move(pending_callback_)),
+                               base::Value("unavailable"));
+    }
+    user_id_.clear();
+    csrf_.clear();
+    active_page_ = page;
+  }
   const auto& callback = args[0];
   const auto& action = args[1].GetString();
   const auto& input = args[2].GetDict();
+  // 原生设置路由仅承载前台账号表单。后台完成、专用退出窗和门户跳转各有自己的入口。
+  if (settings_account && action != "session" && action != "login" &&
+      action != "requestSync" && action != "openSignout" && action != "key" &&
+      action != "profile" && action != "read" && action != "write") {
+    RejectJavascriptCallback(callback, base::Value("unavailable"));
+    return;
+  }
   // 仅精确的代理设置路由可查询会话、套餐和节点；设置中心的其他路由不取得账号权限。
   if (page == GURL(aegis::link::kProxyPage)) {
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
@@ -138,7 +159,8 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
     const auto& url = contents->GetLastCommittedURL();
     const auto epoch = Field(input, "epoch");
     // 只有显示当前账号的设置标签可发起，首启页和隐藏的自动同步页都不能打开弹窗。
-    if (page != GURL(aegis::link::kPage) || url == GURL(aegis::link::kBackgroundPage) ||
+    if ((!settings_account && page != GURL(aegis::link::kPage)) ||
+        url == GURL(aegis::link::kBackgroundPage) ||
         aegis::link::FirstRunChoice::From(contents) || user_id_.empty() ||
         Field(input, "account") != user_id_ || epoch.empty()) {
       RejectJavascriptCallback(callback, base::Value("account"));
@@ -223,7 +245,7 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
       history->QueryHistory(
           u"", options,
           base::BindOnce(&LinkAccountHandler::HistoryReady, weak_.GetWeakPtr(),
-                         callback.GetString(), user_id_, input.Clone()),
+                         callback.GetString(), page, user_id_, input.Clone()),
           &history_tasks_);
       return;
     }
@@ -244,10 +266,15 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
 }
 
 void LinkAccountHandler::HistoryReady(std::string callback,
+                                      GURL source_page,
                                       std::string account,
                                       base::DictValue input,
                                       history::QueryResults rows) {
   const base::Value id(callback);
+  if (web_ui()->GetWebContents()->GetLastCommittedURL().GetWithoutRef() != source_page) {
+    RejectJavascriptCallback(id, base::Value("unavailable"));
+    return;
+  }
   // 账号必须仍然有效，查询也必须到达历史起点。不完整的结果不得参与合并或写回。
   if (account != user_id_ || !rows.reached_beginning()) {
     RejectJavascriptCallback(
@@ -299,6 +326,7 @@ void LinkAccountHandler::Fetch(std::string callback,
     policy { cookies_allowed: YES cookies_store: "Current regular profile"
       setting: "Select sync categories in Manage sync or sign out to stop."
       policy_exception_justification: "Available to signed-in regular profiles." })");
+  pending_callback_ = std::move(callback);
   request_ = network::SimpleURLLoader::Create(std::move(request), annotation);
   request_->SetTimeoutDuration(base::Seconds(15));
   request_->SetAllowHttpErrorResults(true);
@@ -311,27 +339,25 @@ void LinkAccountHandler::Fetch(std::string callback,
           ->GetURLLoaderFactoryForBrowserProcess()
           .get(),
       base::BindOnce(&LinkAccountHandler::Received, weak_.GetWeakPtr(),
-                     std::move(callback), std::move(action)),
+                     std::move(action)),
       3 * 1024 * 1024);
 }
 
-void LinkAccountHandler::Received(std::string callback,
-                                  std::string action,
+void LinkAccountHandler::Received(std::string action,
                                   std::optional<std::string> body) {
   auto loader = std::move(request_);
-  // 设置侧栏切换分区不会销毁 WebUI。离开代理路由后丢弃迟到的会话资料。
+  const base::Value id(std::move(pending_callback_));
+  // 侧栏切换不一定销毁 WebUI；回包只属于发起它的账号或代理路由。
   const auto page = web_ui()->GetWebContents()->GetLastCommittedURL().GetWithoutRef();
-  if (page.SchemeIs("chrome") && page.host() == "settings" &&
-      page != GURL(aegis::link::kProxyPage)) {
+  if (page != active_page_) {
     user_id_.clear();
     csrf_.clear();
-    RejectJavascriptCallback(base::Value(callback), base::Value("unavailable"));
+    RejectJavascriptCallback(id, base::Value("unavailable"));
     return;
   }
   const auto* info = loader->ResponseInfo();
   const int status = info && info->headers ? info->headers->response_code() : 0;
   auto* profile = Profile::FromWebUI(web_ui());
-  const base::Value id(callback);
   const bool signed_out = action == "logout" && status == 200;
   if (action == "logout" && !signed_out && status != 401) {
     // 请求被拒绝或断网时保留会话与扩展，允许用户重新核验后重试。
@@ -393,7 +419,7 @@ void LinkAccountHandler::Received(std::string callback,
     csrf_ = Field(*data, "csrf_token");
     base::DictValue result;
     result.Set("id", user_id_);
-    if (page == GURL(aegis::link::kPage))
+    if (page == GURL(aegis::link::kPage) || page == GURL(aegis::link::kSettingsPage))
       result.Set("signoutLabel", base::UTF16ToUTF8(aegis::link::SignoutDialog::Label()));
     if (page == GURL(aegis::link::kSignoutPage))
       result.Set("expectedEpoch", aegis::link::SignoutDialog::ExpectedEpoch(web_ui()->GetWebContents()));

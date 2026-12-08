@@ -9,6 +9,7 @@
  */
 import 'chrome://resources/cr_elements/cr_button/cr_button.js';
 import 'chrome://resources/cr_elements/cr_input/cr_input.js';
+import 'chrome://resources/cr_elements/cr_link_row/cr_link_row.js';
 import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
 import '../controls/controlled_button.js';
 import '../controls/settings_toggle_button.js';
@@ -20,6 +21,8 @@ import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_liste
 import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {loadTimeData} from '../i18n_setup.js';
+import {routes} from '../route.js';
+import {Router} from '../router.js';
 import {getSearchManager} from '../search_settings.js';
 import {PrefServiceObserverMixinLit} from '../settings.js';
 import type {SettingsPlugin} from '../settings_main/settings_plugin.js';
@@ -128,7 +131,7 @@ export class SettingsDownloadsPageElement extends
     const zh = document.documentElement.lang.startsWith('zh');
     return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? {
       unlimited: '不限速', custom: '自訂上限', invalidLimit: '請輸入 1–1000000 的整數；不限速請選擇「不限速」。', retry: '重新讀取',
-      title: '下載加速',
+      title: '新任務預設值',
       httpTitle: 'HTTP(S) 並行下載',
       httpDescription: '伺服器支援時使用多個連線，否則使用單連線。',
       mode: '連線策略',
@@ -146,10 +149,10 @@ export class SettingsDownloadsPageElement extends
       downloadLimit: '預設下載上限（KiB/s，1–1000000）',
       uploadLimit: '預設上傳上限（KiB/s，1–1000000）',
       stopSeeding: '下載完成後自動停止上傳',
-      saved: '已儲存，將應用於新下載。', saving: '正在儲存…', failed: '儲存失敗，請檢查目前設定後重試。', link: '開啟 Aegis 下載設定',
+      saved: '已儲存，將應用於新下載。', saving: '正在儲存…', failed: '儲存失敗，請檢查目前設定後重試。',
     } : {
       unlimited: '不限速', custom: '自定义上限', invalidLimit: '请输入 1–1000000 的整数；不限速请选择“不限速”。', retry: '重新读取',
-      title: '下载加速',
+      title: '新任务默认设置',
       httpTitle: 'HTTP(S) 并行下载',
       httpDescription: '服务器支持时使用多个连接，否则使用单连接。',
       mode: '连接策略',
@@ -167,10 +170,10 @@ export class SettingsDownloadsPageElement extends
       downloadLimit: '默认下载上限（KiB/s，1–1000000）',
       uploadLimit: '默认上传上限（KiB/s，1–1000000）',
       stopSeeding: '下载完成后自动停止上传',
-      saved: '已保存，将应用于新下载。', saving: '正在保存…', failed: '保存失败，请检查当前设置后重试。', link: '打开 Aegis 下载设置',
+      saved: '已保存，将应用于新下载。', saving: '正在保存…', failed: '保存失败，请检查当前设置后重试。',
     }) : {
       unlimited: 'Unlimited', custom: 'Custom limit', invalidLimit: 'Enter an integer from 1 to 1000000, or choose Unlimited.', retry: 'Reload',
-      title: 'Aegis download acceleration',
+      title: 'New download defaults',
       httpTitle: 'Parallel HTTP(S) downloads',
       httpDescription: 'Use multiple connections when supported by the server; otherwise use one connection.',
       mode: 'Connection policy',
@@ -188,7 +191,7 @@ export class SettingsDownloadsPageElement extends
       downloadLimit: 'Default download limit (KiB/s, 1–1000000)',
       uploadLimit: 'Default upload limit (KiB/s, 1–1000000)',
       stopSeeding: 'Automatically stop uploading when complete',
-      saved: 'Saved. Applies to new downloads.', saving: 'Saving…', failed: 'Could not save. Check the current settings and try again.', link: 'Open Aegis download settings',
+      saved: 'Saved. Applies to new downloads.', saving: 'Saving…', failed: 'Could not save. Check the current settings and try again.',
     };
   })();
 
@@ -225,7 +228,12 @@ export class SettingsDownloadsPageElement extends
   }
 
   protected onAegisRetryClick_() {
-    void this.loadAegisDownloadSettings_().catch(() => { this.aegisSaveStatus_ = this.aegisStrings_.failed; });
+    void this.loadAegisDownloadSettings_().catch(() => {
+      this.aegisSaveStatus_ = this.aegisStrings_.failed;
+    }).finally(() => {
+      // 成功和失败都有确定的布局；初次读取期间不展示重试按钮。
+      this.setAttribute('data-first-layout', '');
+    });
   }
 
   private async loadAegisDownloadSettings_() {
@@ -341,6 +349,14 @@ export class SettingsDownloadsPageElement extends
 
   protected onChangeDownloadsPathClick_() {
     this.browserProxy_.selectDownloadLocation();
+  }
+
+  /** 普通点击和键盘激活沿用设置路由；修饰键点击由真实链接处理。 */
+  protected onDownloadEnhancementsClick_(event: MouseEvent) {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey ||
+        event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    Router.getInstance().navigateTo(routes.AEGIS_DOWNLOADS);
   }
 
   protected onClearAutoOpenFileTypesClick_() {

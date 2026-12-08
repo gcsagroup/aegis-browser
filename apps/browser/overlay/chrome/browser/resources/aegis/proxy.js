@@ -105,7 +105,8 @@ export function initializeProxy(root, signal) {
   }, {once: true});
   document.addEventListener("visibilitychange", () => recheckSession(0), {signal});
   plan.textContent = checking;
-  void refresh();
+  // 设置外壳等待首次核验，后续轮询继续由本分区管理。
+  return refresh();
 }
 
 if (location.origin === "chrome://aegis" && location.pathname === "/proxy.html") {
