@@ -16,7 +16,7 @@
 
 .card {
   background: var(--cr-card-background-color, var(--bg, #fff));
-  border-radius: 12px;
+  border-radius: var(--cr-card-border-radius, 8px);
   box-shadow: var(--cr-card-shadow);
   color: var(--cr-primary-text-color, var(--fg, #202124));
   overflow: hidden;
@@ -81,13 +81,16 @@ input[type='number'] {
   margin-top: 14px;
 }
 
-.options label {
+.options label, .options .toggle {
   flex: 1 1 180px;
 }
 
 .toggle {
   align-items: center;
   display: flex;
+  justify-content: space-between;
+  min-height: 48px;
+  cursor: pointer;
   gap: 7px;
 }
 

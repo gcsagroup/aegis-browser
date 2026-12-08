@@ -1226,24 +1226,24 @@ bool AegisService::IsSitePaused(const std::string& host) const {
                                        host, NowUnixSeconds());
 }
 
-void AegisService::SetSitePaused(const std::string& host,
-                                 bool paused,
-                                 base::TimeDelta duration) {
+void AegisService::SetSiteProtectionEnabled(const std::string& host,
+                                            bool enabled) {
   if (!prefs_) {
     return;
   }
   const std::string current = prefs_->GetString(prefs::kPausedSites);
   const int64_t now = NowUnixSeconds();
+  // 浏览器和渲染进程共用“站点|到期秒数”格式。最大值表示手动停止，
+  // 旧版写入的有限期限仍按原时间到期，避免升级时扩大既有例外。
   const std::string next =
-      paused ? aegis::SetSitePaused(
-                   current, host,
-                   now + std::max<int64_t>(1, duration.InSeconds()), now)
-             : ResumeSite(current, host, now);
+      enabled ? ResumeSite(current, host, now)
+              : aegis::SetSitePaused(current, host,
+                                     std::numeric_limits<int64_t>::max(), now);
   if (next == current) {
     return;
   }
   prefs_->SetString(prefs::kPausedSites, next);
-  if (paused) {
+  if (!enabled) {
     std::erase_if(miner_documents_, [&host](const auto& entry) {
       return entry.first.ends_with("|" + SiteKeyForHost(host));
     });

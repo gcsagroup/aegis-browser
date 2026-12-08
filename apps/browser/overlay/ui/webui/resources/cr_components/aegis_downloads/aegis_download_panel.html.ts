@@ -73,12 +73,14 @@ export function getHtml(this: AegisDownloadPanelElement) {
               </label></li>`)}
           </ul>` : nothing}
         <div class="options">
-          <label class="toggle"><input id="dht" type="checkbox"
-              .checked="${this.torrentDhtDefault_}">
-            ${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '透過 DHT 查詢節點' : '通过 DHT 查找节点') : 'Enable DHT'}</label>
-          <label class="toggle"><input id="pex" type="checkbox"
-              .checked="${this.torrentPexDefault_}">
-            ${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '透過 PEX 交換節點' : '通过 PEX 交换节点') : 'Enable PEX'}</label>
+          <div class="toggle" @click="${this.onProtocolOptionClick_}">
+            <span id="dhtLabel">${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '透過 DHT 查詢節點' : '通过 DHT 查找节点') : 'Enable DHT'}</span>
+            <cr-toggle id="dht" aria-labelledby="dhtLabel" .checked="${this.torrentDhtDefault_}"></cr-toggle>
+          </div>
+          <div class="toggle" @click="${this.onProtocolOptionClick_}">
+            <span id="pexLabel">${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '透過 PEX 交換節點' : '通过 PEX 交换节点') : 'Enable PEX'}</span>
+            <cr-toggle id="pex" aria-labelledby="pexLabel" .checked="${this.torrentPexDefault_}"></cr-toggle>
+          </div>
           <label class="field">${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '下載上限（KiB/s，0 不限）' : '下载上限（KiB/s，0 不限）') :
                                      'Download limit (KiB/s, 0 unlimited)'}
             <input id="download-limit" type="number" min="0" max="1000000"

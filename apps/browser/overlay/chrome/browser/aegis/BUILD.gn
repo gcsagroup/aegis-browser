@@ -616,6 +616,7 @@ test("aegis_browser_unittests") {
       "//chrome/browser/ui:test_support",
       "//chrome/browser/ui/tabs:tab_strip",
       "//chrome/browser/ui/webui/aegis",
+      "//chrome/browser/ui/webui/aegis:link_browser_login",
       "//chrome/browser/ui/webui/aegis_agent",
       "//chrome/browser/ui/webui/aegis_agent:impl",
       "//chrome/common/aegis",

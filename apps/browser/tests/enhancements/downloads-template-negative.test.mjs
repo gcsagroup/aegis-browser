@@ -7,7 +7,7 @@ import {downloadBindings, assertDownloadDispatch} from './downloads-template-bin
 const ts = createRequire(new URL('../../../../packages/core/package.json', import.meta.url))('typescript');
 const source = fs.readFileSync(new URL('../../overlay/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts', import.meta.url), 'utf8');
 test('wrong receiver, binding, missing and extra callbacks are rejected', () => {
-  assert.equal(downloadBindings(ts, source).length, 10);
+  assert.equal(downloadBindings(ts, source).length, 11);
   for (const [name, changed] of [
     ['receiver', source.replace('this.onAegisRetryClick_', 'other.onAegisRetryClick_')],
     ['eager call', source.replace('this.onAegisRetryClick_', 'this.onAegisRetryClick_()')],
@@ -79,8 +79,8 @@ test('real id survives unrelated attributes, quoting and attribute order', t => 
     const changed = source.replace(original, replacement);
     assert.notEqual(changed, source, name);
     const bindings = downloadBindings(ts, changed);
-    assert.equal(bindings.length, 10, name);
-    assert.equal(bindings[4].id, 'aegisReduceOnMetered', name);
+    assert.equal(bindings.length, 11, name);
+    assert.equal(bindings[5].id, 'aegisReduceOnMetered', name);
     t.diagnostic(name);
   }
 });
@@ -115,7 +115,7 @@ test('valid event quoting forms retain exact real controls and dispatch', t => {
     ['unquoted change', source.replace(parallel, '@change=${this.onAegisParallelModeChange_}')],
     ['single-quoted event', source.replace(retry, "@click='${this.onAegisRetryClick_}'")],
     ['unquoted with HTML whitespace', source.replace(retry, '@click \n = \t ${this.onAegisRetryClick_}')],
-    ['all ten unquoted', source.replace(/@(click|change)="(\$\{this\.[A-Za-z0-9_]+\})"/g, '@$1=$2')],
+    ['all bindings unquoted', source.replace(/@(click|change)="(\$\{this\.[A-Za-z0-9_]+\})"/g, '@$1=$2')],
     ['event text in ordinary attribute', source.replace(parallel, parallel + ` title=" @click='${'${this.aegisStrings_.parallel}'}'"`)],
     ['event text in HTML text', source.replace('</settings-section>', `text @click="${'${this.aegisStrings_.parallel}'}"</settings-section>`) ],
     ['event text in comment', source.replace('</settings-section>', `<!-- @click="${'${this.aegisStrings_.parallel}'}" --></settings-section>`) ],

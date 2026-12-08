@@ -10,6 +10,8 @@ class FilePath;
 namespace aegis::access {
 
 bool CreatePrivateAccessDirectory(const base::FilePath& path);
+// 订阅核心备用父目录。允许系统持有的用户主目录，子目录仍必须独占。
+bool IsSafeSubscriptionRoot(const base::FilePath& path);
 bool IsOwnedAccessDirectory(const base::FilePath& path);
 bool IsPrivateAccessDirectory(const base::FilePath& path);
 bool IsPrivateAccessFile(base::PlatformFile file);

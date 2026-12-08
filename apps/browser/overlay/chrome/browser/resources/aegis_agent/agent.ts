@@ -90,6 +90,8 @@ function text(id: string, key: string) {
 
 function showStartupError() {
   document.body.classList.remove('initializing');
+  element('startup-state').hidden = false;
+  if (settingsMode && main) main.hidden = true;
   element('startup-status').textContent = packText('配置读取失败。请重试后再修改。', 'Settings could not be loaded. Retry before editing.', '設定讀取失敗。請重試後再修改。');
   element('startup-retry').hidden = false;
   element('status').textContent = loadTimeData.getString('statusFailed');
@@ -1464,11 +1466,16 @@ function initializeSettingsPresentation() {
   for (const id of sections) {
     element<HTMLDetailsElement>(id).open = true;
   }
-  const main = document.querySelector('main');
-  if (!main) throw Error('缺少助手主区域');
+}
+
+/** 首次快照或错误提示完成后通知设置外壳，后续调整同一个嵌入区域的高度。 */
+function observeSettingsHeight() {
+  if (!settingsMode) return;
+  const surface = main?.hidden ? element('startup-state') : main;
+  if (!surface) return;
   const reportHeight = () => { parent.postMessage({type: 'aegis-settings-height',
-    height: main.getBoundingClientRect().height + 24}, 'chrome://settings'); };
-  new ResizeObserver(reportHeight).observe(main);
+    height: surface.getBoundingClientRect().height + 24}, 'chrome://settings'); };
+  new ResizeObserver(reportHeight).observe(surface);
   reportHeight();
 }
 
@@ -2123,6 +2130,7 @@ const main = document.querySelector('main');
 if (!main) throw Error('缺少助手主区域');
 main.inert = true;
 try {
+  initializeSettingsPresentation();
   proxy = BrowserProxy.getInstance();
   bindActions();
   const reading = new ReadingWorkspace(proxy);
@@ -2131,7 +2139,6 @@ try {
       activeView = 'reading'; renderView();
     }, () => { void proxy.handler.showProtection(); });
   }
-  initializeSettingsPresentation();
   window.addEventListener('beforeunload', event => {
     const form = JSON.stringify([element<HTMLSelectElement>('model-provider').value, element<HTMLInputElement>('model-base-url').value, element<HTMLInputElement>('model-name').value]);
     if (poolDraftDirty || (modelFormInitialized && form !== lastRenderedModelForm) || element<HTMLInputElement>('model-api-key').value || typesafeEnabledDirty || element<HTMLInputElement>('typesafe-api-key').value) { event.preventDefault(); event.returnValue = ''; }
@@ -2157,9 +2164,10 @@ try {
     if (launchAutoStart && initial.modelConfigured) {
       element<HTMLButtonElement>('plan-button').click();
     }
-  }).catch(showStartupError);
+  }).catch(showStartupError).finally(observeSettingsHeight);
 } catch {
   showStartupError();
+  observeSettingsHeight();
 }
 
 // 只接受统一设置父页面的查找请求，不接受网页发送的消息。

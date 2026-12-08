@@ -1,5 +1,6 @@
 # Copyright 2026 GCSA
 
+import("//chrome/app/theme/gcsa_aegis/desktop_icon.gni")
 import("//ui/webui/resources/tools/build_webui.gni")
 
 generate_grd("local_ai_resources") {
@@ -30,9 +31,23 @@ generate_grd("local_ai_resources") {
   ]
 }
 
+# 设置组件复用受信页面的样式源码。Agent 从自己的来源读取静态 CSS。
+generate_grd("settings_style") {
+  grd_prefix = "aegis_agent_settings"
+  out_grd = "$target_gen_dir/settings_style.grdp"
+  input_files_base_dir = rebase_path("../aegis", "//")
+  input_files = [ "settings_shared.css" ]
+}
+
 build_webui("build") {
-  extra_grdp_deps = [ ":local_ai_resources" ]
-  extra_grdp_files = [ "$target_gen_dir/local_ai_resources.grdp" ]
+  extra_grdp_deps = [
+    ":local_ai_resources",
+    ":settings_style",
+  ]
+  extra_grdp_files = [
+    "$target_gen_dir/local_ai_resources.grdp",
+    "$target_gen_dir/settings_style.grdp",
+  ]
   grd_prefix = "aegis_agent"
   ts_composite = true
   ts_definitions = [ "local_ai/catalog.d.ts" ]
@@ -46,8 +61,13 @@ build_webui("build") {
   static_files = [
     "agent.css",
     "agent.html",
-    "product_logo.svg",
   ]
+  if (aegis_use_desktop_icon) {
+    extra_grdp_deps += [ "$aegis_icon_target:aegis_agent_logo" ]
+    extra_grdp_files += [ "$aegis_icon_gen_dir/aegis_agent_logo.grdp" ]
+  } else {
+    static_files += [ "product_logo.svg" ]
+  }
   ts_files = [
     "agent.ts",
     "mobile_settings.ts",

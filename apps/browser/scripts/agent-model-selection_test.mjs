@@ -1,15 +1,23 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
+import {JSDOM} from 'jsdom';
 
 // 运行真实产品函数与事件绑定；该测试不替代 macOS 侧栏实机验收。
 const ts = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('typescript');
 const root = new URL('../overlay/chrome/browser/resources/aegis_agent/', import.meta.url);
 const source = readFileSync(new URL('agent.ts', root), 'utf8');
-const html = readFileSync(new URL('agent.html', root), 'utf8');
-assert.match(html, /<select id="model-options" hidden>/);
-assert(!html.includes('<datalist') && !html.includes('list="model-options"'));
+// 只加载仓库中的模板，验证选择器的初始状态及旧补全控件的移除。
+const dom = await JSDOM.fromFile(fileURLToPath(new URL('agent.html', root)));
+try {
+  const doc = dom.window.document;
+  assert.ok(doc.querySelector('select#model-options[hidden]'));
+  assert.equal(doc.querySelector('datalist, [list="model-options"]'), null);
+} finally {
+  dom.window.close();
+}
 const tree = ts.createSourceFile('agent.ts', source, ts.ScriptTarget.Latest, true);
 const names = ['renderModelKeyState', 'beginPoolEdit', 'option', 'renderModelPoolDraft', 'renderModel', 'resetDetectedModels', 'selectDetectedModel',
   'syncDetectedModel', 'detectModels', 'friendlyModelError', 'bindActions',

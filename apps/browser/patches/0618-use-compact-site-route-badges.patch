@@ -1,0 +1,126 @@
+From d5849ebea796cf571147d776a180b40bd7d91b11 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 21:39:15 +0800
+Subject: [PATCH] Use compact themed badges for the automatic site route
+
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index f4229f18eb5416509e91c78ff677a51c946a363f..1925f4aca899dd2a3bd14be8296f2abc93b798c4 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -1,4 +1,4 @@
+-// 普通窗口的代理菜单显示模式、本站分流状态和节点。完整域名只用于本站状态提示。
++// 普通窗口的代理菜单显示模式、本站分流状态和节点。域名仅用于读屏说明。
+ #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
+ 
+ #include <algorithm>
+@@ -23,6 +23,7 @@
+ #include "ui/gfx/paint_throbber.h"
+ #include "ui/views/accessibility/view_accessibility.h"
+ #include "ui/views/background.h"
++#include "ui/views/border.h"
+ #include "ui/views/controls/button/md_text_button.h"
+ #include "ui/views/controls/focus_ring.h"
+ #include "ui/views/controls/image_view.h"
+@@ -358,6 +359,8 @@ void AppendProxyMenu(
+       copy(u"适用于所有普通标签页", u"Applies to all regular tabs",
+            u"適用於所有一般分頁");
+   auto* header = Row(panel);
++  static_cast<views::BoxLayout*>(header->GetLayoutManager())
++      ->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
+   const auto title = copy(u"代理模式", u"Proxy mode", u"代理模式");
+   auto* heading = Heading(header, title, vector_icons::kGlobeIcon);
+   heading->SetTooltipText(scope);
+@@ -478,21 +481,19 @@ void AppendProxyMenu(
+   const auto matched = state.FindBool("matched");
+   if (mode == "auto" && !site_host.empty() && !switching && !failed &&
+       matched && (!*matched || (selected_node && status == "ready"))) {
+-    auto* label = Caption(
+-        header,
+-        *matched ? copy(u"本站走代理", u"Proxied for this site", u"本站走代理")
+-                 : copy(u"本站直连", u"Direct for this site", u"本站直連"));
+-    label->SetTextStyle(views::style::STYLE_BODY_4);
+-    const auto detail =
+-        base::UTF8ToUTF16(site_host) +
+-        (*matched ? copy(u" 按自动分流规则使用代理",
+-                         u" uses the proxy under automatic routing rules.",
+-                         u" 按自動分流規則使用代理")
+-                  : copy(u" 按自动分流规则直连",
+-                         u" connects directly under automatic routing rules.",
+-                         u" 按自動分流規則直連"));
+-    label->SetCustomTooltipText(detail);
+-    label->GetViewAccessibility().SetDescription(detail);
++    auto* badge = header->AddChildView(std::make_unique<views::Label>(
++        *matched ? copy(u"代理", u"Proxy", u"代理") : direct));
++    // 文字和底色成对跟随主题；保留两字状态，色觉差异不影响辨认。
++    const auto fill = *matched ? ui::kColorSysPrimaryContainer
++                               : ui::kColorSysTertiaryContainer;
++    badge->SetTextStyle(views::style::STYLE_BODY_4_MEDIUM);
++    badge->SetEnabledColor(*matched ? ui::kColorSysOnPrimaryContainer
++                                    : ui::kColorSysOnTertiaryContainer);
++    badge->SetBackgroundColor(fill);
++    badge->SetBackground(views::CreateRoundedRectBackground(fill, 8));
++    badge->SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(1, 6)));
++    badge->SetHandlesTooltips(false);
++    badge->GetViewAccessibility().SetDescription(base::UTF8ToUTF16(site_host));
+   }
+   IconAction(header, copy(u"代理设置", u"Proxy settings", u"代理設定"),
+              ui::ImageModel::FromVectorIcon(vector_icons::kSettingsIcon,
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+index 3fe4140c12f81c036da764aa44c5efb3d9ffd6dd..f994882904141c2754f3d71b37dc88dbed6b5bb4 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+@@ -5,7 +5,9 @@
+ 
+ #include "base/functional/callback_helpers.h"
+ #include "testing/gtest/include/gtest/gtest.h"
++#include "ui/color/color_id.h"
+ #include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/background.h"
+ #include "ui/views/controls/button/md_text_button.h"
+ #include "ui/views/controls/label.h"
+ #include "ui/views/test/views_test_base.h"
+@@ -16,7 +18,7 @@ namespace {
+ using AegisProxyMenuTest = views::ViewsTestBase;
+ 
+ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
+-  // 两种自动分流结果都要解释完整域名；固定模式、内部页和无法确认的连接不显示本站状态。
++  // 固定模式、内部页和无法确认的连接不显示分流标签。
+   constexpr char kHost[] = "ip.example.test";
+   const struct {
+     const char* mode;
+@@ -26,8 +28,8 @@ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
+     const char* node;
+     std::u16string_view caption;
+   } cases[] = {
+-      {"auto", kHost, false, "ready", "hk", u"本站直连"},
+-      {"auto", kHost, true, "ready", "hk", u"本站走代理"},
++      {"auto", kHost, false, "ready", "hk", u"直连"},
++      {"auto", kHost, true, "ready", "hk", u"代理"},
+       {"direct", kHost, false, "ready", "hk", u""},
+       {"global", kHost, true, "ready", "hk", u""},
+       {"auto", "", false, "ready", "hk", u""},
+@@ -70,11 +72,18 @@ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
+     auto* label = views::AsViewClass<views::Label>(header[2]);
+     ASSERT_TRUE(label);
+     EXPECT_EQ(label->GetText(), item.caption);
+-    const auto* detail = *item.matched
+-                             ? u"ip.example.test 按自动分流规则使用代理"
+-                             : u"ip.example.test 按自动分流规则直连";
+-    EXPECT_EQ(label->GetTooltipText(), detail);
+-    EXPECT_EQ(label->GetViewAccessibility().GetCachedDescription(), detail);
++    // 两种状态的前景与底色均有区分。域名供读屏使用，悬停时不弹提示。
++    ASSERT_TRUE(label->background());
++    EXPECT_EQ(label->background()->color(),
++              *item.matched ? ui::kColorSysPrimaryContainer
++                            : ui::kColorSysTertiaryContainer);
++    EXPECT_EQ(label->GetRequestedEnabledColor(),
++              *item.matched ? ui::kColorSysOnPrimaryContainer
++                            : ui::kColorSysOnTertiaryContainer);
++    EXPECT_FALSE(label->GetHandlesTooltips());
++    EXPECT_TRUE(label->GetTooltipText().empty());
++    EXPECT_EQ(label->GetViewAccessibility().GetCachedDescription(),
++              u"ip.example.test");
+   }
+ }
+ }  // namespace

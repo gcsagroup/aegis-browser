@@ -1,0 +1,62 @@
+From a933c925595d5e3b399508c380a2f7408fac77f2 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Mon, 7 Dec 2026 18:54:16 +0800
+Subject: [PATCH] Keep settings tools scoped to their active route
+
+
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
+index df6e982e8bdaaef4559823c48772c182b3f13405..55ecaa320303c39dfa5611d570b40ea6f5d3ffd1 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html
+@@ -43,18 +43,18 @@ ${this.showResetProfileBanner_ ? html`
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisEnhancements">
+-    ${(this.inSearchMode_ || this.lastRoute_ === this.routes_.AEGIS_ENHANCEMENTS) ? html`
++    ${this.renderAegisPlugin_(this.routes_.AEGIS_ENHANCEMENTS) ? html`
+       <settings-aegis-page mode="enhancements"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <!-- 全局搜索可通过入口定位这两个工具；编辑器和代理会话仅在自己的路由运行。 -->
+   <div slot="view" id="aegisScripts">
+-    ${!this.inSearchMode_ && this.lastRoute_ === this.routes_.AEGIS_SCRIPTS ? html`
++    ${this.renderAegisPlugin_(this.routes_.AEGIS_SCRIPTS) ? html`
+       <settings-aegis-page mode="scripts"></settings-aegis-page>
+     ` : ''}
+   </div>
+   <div slot="view" id="aegisProxy">
+-    ${this.routes_.AEGIS_PROXY && !this.inSearchMode_ && this.lastRoute_ === this.routes_.AEGIS_PROXY ? html`
++    ${this.renderAegisPlugin_(this.routes_.AEGIS_PROXY) ? html`
+       <settings-aegis-page mode="proxy"></settings-aegis-page>
+     ` : ''}
+   </div>
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
+index 41eb2ca4c5336949b5f35c4a63325879ef966107..ab252bffbc04d95f3515c62fb47cba095ebcd1f2 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
+@@ -292,11 +292,20 @@ export class SettingsMainElement extends SettingsMainElementBase {
+     this.eventTracker_.add(this.$.switcher, 'change', notifyInteraction);
+   }
+ 
+-  protected renderAegisPlugin_(route: Route): boolean {
+-    // Aegis pages own route guards, listeners and embedded tool pages. Keep
+-    // their previous restamp lifecycle while upstream plugins remain cached.
+-    return this.inSearchMode_ ||
+-        (!!this.lastRoute_ && route.contains(this.lastRoute_));
++  protected renderAegisPlugin_(route: Route|undefined): boolean {
++    if (!route) {
++      return false;
++    }
++    // 搜索时保留普通分区的可检索内容，编辑器和代理会话仅在主动进入时挂载。
++    const tool = route === this.routes_.AEGIS_SCRIPTS || route === this.routes_.AEGIS_PROXY;
++    if (this.inSearchMode_) {
++      return !tool;
++    }
++    // 脚本分区是网站增强的子路由，打开脚本时应卸载父页的监听器。
++    if (tool || route === this.routes_.AEGIS_ENHANCEMENTS) {
++      return route === this.lastRoute_;
++    }
++    return !!this.lastRoute_ && route.contains(this.lastRoute_);
+   }
+ 
+   protected renderPlugin_(route: Route): boolean {

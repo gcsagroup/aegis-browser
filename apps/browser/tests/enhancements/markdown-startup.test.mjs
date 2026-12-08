@@ -14,7 +14,7 @@ function readResource(name) {
 
 const parentHTML = readResource('markdown.html');
 const childHTML = readResource('enhancements_shared/viewer.html');
-const parentScript = readResource('markdown.js').replace(/^import .*;\n/gm, '');
+const parentScript = readResource('markdown.js').replace(/^import .*;\r?\n/gm, '');
 const sharedScripts = [
   readResource('enhancements_shared/i18n.js'),
   readResource('enhancements_shared/core.js'),
@@ -29,10 +29,10 @@ const childScripts = [
 ];
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function harness({holdReadyRequest = false} = {}) {
+function harness({holdReadyRequest = false, sourceTab, hash = ''} = {}) {
   let pendingReadyRequest;
   const parent = new JSDOM(parentHTML, {
-    url: 'chrome://aegis/markdown.html', runScripts: 'outside-only',
+    url: 'chrome://aegis/markdown.html' + hash, runScripts: 'outside-only',
   });
   const child = new JSDOM(childHTML, {
     url: 'chrome-untrusted://aegis-markdown/viewer.html', runScripts: 'outside-only',
@@ -65,7 +65,13 @@ function harness({holdReadyRequest = false} = {}) {
   p.loadTimeData = {getString: () => 'zh-CN'};
   p.sendWithPromise = async (_, request) => {
     requests.push(request.op);
-    if (request.op === 'state') return {tabs: []};
+    if (request.op === 'state') return {tabs: sourceTab ? [sourceTab] : []};
+    if (hash && request.op === 'take-markdown') return {};
+    if (request.op === 'read-markdown') {
+      assert.deepEqual([request.tab, request.document, request.url],
+          [sourceTab.id, sourceTab.document, sourceTab.url]);
+      return {result: {result: {value: {text: '# 原文', baseURL: sourceTab.url}}}};
+    }
     if (request.op === 'take-markdown') return {
       title: 'first.md', text: '# 首次打开\n<script>window.unsafe=1</script>',
       baseURL: 'file:///first.md', local: true,
@@ -150,4 +156,24 @@ test('a delayed readiness reply preserves the open Markdown view', async () => {
     assert.equal(source.hidden, false);
     assert.equal(h.messages.filter(message => message.type === 'images').length, rendered);
   } finally { h.close(); }
+});
+
+// 右键入口只读取点击时的文档；标签关闭或同一标签已导航时，不能改读其他内容。
+test('Markdown menu opens the captured document and rejects a stale source', async () => {
+  const tab = {id: 'source', url: 'https://example.test/raw.md', document: '7'};
+  for (const sourceTab of [tab, {...tab, document: '8'}, undefined]) {
+    const h = harness({sourceTab, hash: '#tab=source&document=7'});
+    try {
+      h.startChild();
+      await h.startParent();
+      await tick();
+      const matches = sourceTab === tab;
+      assert.equal(h.requests.includes('read-markdown'), matches);
+      if (matches) {
+        assert.equal(h.c.document.querySelector('#document h1')?.textContent, '原文');
+      } else {
+        assert.match(h.p.document.getElementById('notice').textContent, /原文页已关闭或已跳转/);
+      }
+    } finally { h.close(); }
+  }
 });

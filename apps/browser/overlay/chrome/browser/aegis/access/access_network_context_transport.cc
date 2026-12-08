@@ -347,6 +347,19 @@ void AccessNetworkContextTransport::PublishAccountConfig(PartitionState& state) 
       }, weak_factory_.GetWeakPtr(), revision));
 }
 
+#if BUILDFLAG(IS_WIN)
+void AccessNetworkContextTransport::SetSubscriptionConfig(
+    network::mojom::CustomProxyConfigPtr config,
+    base::OnceCallback<void(bool)> done) {
+  auto& state = partitions_["<default>"];
+  ++state.account_publication;
+  state.account_sites.clear();
+  state.account_fenced.clear();
+  state.account_config = std::move(config);
+  UpdateClientConfigs(state, BuildConfig(state), std::move(done));
+}
+#endif
+
 bool AccessNetworkContextTransport::SetAccountNodeSites(
     const std::vector<std::string>& sites, const std::string& host, uint16_t port,
     const std::string& authorization) {
@@ -965,10 +978,15 @@ AccessNetworkConfigAckResult AccessNetworkContextTransport::PublishPrivatePolicy
     SettlePrivatePublication(state, false);
     return {AccessNetworkConfigAckStatus::kNoClients, 0};
   }
-  if (BUILDFLAG(IS_MAC) && std::ranges::any_of(state.private_contexts,
-      [now = base::TimeTicks::Now()](const auto& item) {
-        return item.second.InstallExpired(now);
-      })) {
+  // 只有 macOS 设定安装期限，其他平台直接加入发布等待队列。
+  bool has_expired_install = false;
+  if constexpr (BUILDFLAG(IS_MAC)) {
+    has_expired_install = std::ranges::any_of(state.private_contexts,
+        [now = base::TimeTicks::Now()](const auto& item) {
+          return item.second.InstallExpired(now);
+        });
+  }
+  if (has_expired_install) {
     // Keep the desired snapshot for catch-up, but fail callers while a live
     // Context still holds an expired install. Other Contexts can still catch up.
     SettlePrivatePublication(state, false);
@@ -996,7 +1014,7 @@ void AccessNetworkContextTransport::PublishPrivateContext(
       entry.possible_listeners.insert(endpoint.registration.registration_id);
   }
   entry.install_attempt = ++private_install_attempt_;
-  if (BUILDFLAG(IS_MAC)) {
+  if constexpr (BUILDFLAG(IS_MAC)) {
     entry.install_deadline = base::TimeTicks::Now() + kPrivateInstallTimeout;
     entry.install_timer.Start(FROM_HERE, kPrivateInstallTimeout, base::BindOnce(
         &AccessNetworkContextTransport::OnPrivateContextInstallTimeout,
@@ -1029,8 +1047,9 @@ void AccessNetworkContextTransport::OnPrivateContextPublished(
   if (entry == state.private_contexts.end() || entry->second.install_attempt != attempt)
     return;
   auto& install = entry->second;
-  const bool expired = BUILDFLAG(IS_MAC) &&
-      install.InstallExpired(base::TimeTicks::Now());
+  bool expired = false;
+  if constexpr (BUILDFLAG(IS_MAC))
+    expired = install.InstallExpired(base::TimeTicks::Now());
   install.install_timer.Stop();
   install.install_attempt = 0;
   install.install_deadline = {};

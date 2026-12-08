@@ -1,0 +1,626 @@
+From 6980ec82924238a647430fc10b4fe4c8e1443727 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 13:34:53 +0800
+Subject: [PATCH] Use Aegis product icons in remaining desktop identity
+ surfaces
+
+
+diff --git a/chrome/app/vector_icons/browser_logo_old.icon b/chrome/app/vector_icons/browser_logo_old.icon
+index 36957d19b5dc147cd16b667187005a45efc89a78..b840a357e1ff93643826a2189d2f674d99810c10 100644
+--- a/chrome/app/vector_icons/browser_logo_old.icon
++++ b/chrome/app/vector_icons/browser_logo_old.icon
+@@ -1,46 +1,28 @@
+-// Copyright 2023 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Copyright 2026 GCSA Aegis Authors
++// Use of this source code is governed by a BSD-style license.
+ 
++// 面向 Chromium 矢量图标界面的紧凑、可着色 GCSA 盾牌/G/网络标识。
+ CANVAS_DIMENSIONS, 16,
+-MOVE_TO, 5.5, 8.02,
+-R_CUBIC_TO, 0, 0.7, 0.24, 1.29, 0.73, 1.77,
+-R_ARC_TO, 2.41, 2.41, 0, 0, 0, 1.77, 0.73,
+-R_CUBIC_TO, 0.7, 0, 1.29, -0.24, 1.77, -0.73,
+-R_ARC_TO, 2.41, 2.41, 0, 0, 0, 0.73, -1.77,
+-R_CUBIC_TO, 0, -0.69, -0.24, -1.28, -0.73, -1.77,
+-ARC_TO, 2.41, 2.41, 0, 0, 0, 8, 5.52,
+-R_CUBIC_TO, -0.69, 0, -1.28, 0.24, -1.77, 0.73,
+-R_ARC_TO, 2.41, 2.41, 0, 0, 0, -0.73, 1.77,
+-CLOSE,
+-MOVE_TO, 8, 11.77,
+-R_CUBIC_TO, 0.13, 0, 0.25, 0, 0.39, -0.01,
+-R_CUBIC_TO, 0.14, -0.01, 0.26, -0.03, 0.39, -0.06,
+-LINE_TO, 7.09, 14.59,
+-R_CUBIC_TO, -1.66, -0.18, -3.03, -0.9, -4.11, -2.16,
+-R_CUBIC_TO, -1.08, -1.26, -1.62, -2.73, -1.62, -4.41,
+-R_ARC_TO, 6.54, 6.54, 0, 0, 1, 0.66, -2.86,
+-R_LINE_TO, 2.77, 4.73,
+-R_CUBIC_TO, 0.33, 0.59, 0.77, 1.05, 1.35, 1.38,
+-R_CUBIC_TO, 0.58, 0.33, 1.2, 0.5, 1.87, 0.5,
+-CLOSE,
+-MOVE_TO, 8, 4.27,
+-R_CUBIC_TO, -0.82, 0, -1.55, 0.24, -2.19, 0.73,
+-ARC_TO, 3.79, 3.79, 0, 0, 0, 4.46, 6.87,
+-LINE_TO, 2.77, 3.94,
+-R_ARC_TO, 6.2, 6.2, 0, 0, 1, 2.29, -1.9,
+-ARC_TO, 6.64, 6.64, 0, 0, 1, 8, 1.38,
+-R_CUBIC_TO, 1.09, 0, 2.13, 0.26, 3.09, 0.77,
+-R_ARC_TO, 6.72, 6.72, 0, 0, 1, 2.38, 2.12,
+-CLOSE,
+-R_MOVE_TO, 6.16, 1.25,
+-R_CUBIC_TO, 0.17, 0.41, 0.3, 0.82, 0.37, 1.23,
+-R_CUBIC_TO, 0.08, 0.42, 0.12, 0.84, 0.12, 1.27,
+-R_CUBIC_TO, 0, 1.79, -0.58, 3.29, -1.73, 4.5,
+-R_CUBIC_TO, -1.15, 1.22, -2.62, 1.93, -4.41, 2.12,
+-R_LINE_TO, 2.71, -4.75,
+-R_CUBIC_TO, 0.16, -0.29, 0.29, -0.59, 0.38, -0.9,
+-R_ARC_TO, 3.34, 3.34, 0, 0, 0, 0.14, -0.97,
+-R_CUBIC_TO, 0, -0.46, -0.09, -0.91, -0.26, -1.34,
+-R_ARC_TO, 4.12, 4.12, 0, 0, 0, -0.71, -1.16,
+-CLOSE
++CIRCLE, 3.3333, 7.6667, 0.8333,
++CIRCLE, 12.6667, 7.6667, 0.8333,
++CIRCLE, 8, 13.3333, 0.8333,
++NEW_PATH,
++STROKE, 1.1,
++MOVE_TO, 3.6667, 6.6667,
++V_LINE_TO, 4.2,
++CUBIC_TO, 5.2, 3.9333, 6.6667, 3.4, 8, 2.9333,
++CUBIC_TO, 9.3333, 3.4, 10.8, 3.9333, 12.3333, 4.2,
++V_LINE_TO, 6.6667,
++MOVE_TO, 3.7333, 8.7333,
++CUBIC_TO, 4.3333, 10.8, 5.8667, 12.2, 7.1333, 12.6667,
++MOVE_TO, 8.8667, 12.6667,
++CUBIC_TO, 10.1333, 12.2, 11.6667, 10.8, 12.2667, 8.7333,
++MOVE_TO, 3.8667, 8.1333,
++CUBIC_TO, 4.5333, 8.7333, 5.3333, 9.1333, 6.2667, 9.3333,
++MOVE_TO, 10.3333, 6.0667,
++CUBIC_TO, 9.7333, 5.4667, 8.9333, 5.2, 8.0667, 5.2,
++CUBIC_TO, 6.4667, 5.2, 5.2667, 6.4, 5.2667, 8,
++CUBIC_TO, 5.2667, 9.6, 6.4667, 10.8, 8.0667, 10.8,
++CUBIC_TO, 9.6, 10.8, 10.6, 9.8667, 10.8, 8.4667,
++MOVE_TO, 8.1333, 7.6667,
++H_LINE_TO, 12.6667
+diff --git a/chrome/app/vector_icons/chrome_product.icon b/chrome/app/vector_icons/chrome_product.icon
+index 31cb949b87c19fbbbb9833294cc9201e994a5504..b840a357e1ff93643826a2189d2f674d99810c10 100644
+--- a/chrome/app/vector_icons/chrome_product.icon
++++ b/chrome/app/vector_icons/chrome_product.icon
+@@ -1,47 +1,28 @@
+-// Copyright 2026 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Copyright 2026 GCSA Aegis Authors
++// Use of this source code is governed by a BSD-style license.
+ 
++// 面向 Chromium 矢量图标界面的紧凑、可着色 GCSA 盾牌/G/网络标识。
+ CANVAS_DIMENSIONS, 16,
+-FILL_RULE_NONZERO,
+-MOVE_TO, 6.23f, 9.79f,
+-R_ARC_TO, 2.41f, 2.41f, 0, 0, 0, 1.77f, 0.73f,
+-R_CUBIC_TO, 0.7f, 0, 1.29f, -0.24f, 1.77f, -0.73f,
+-R_ARC_TO, 2.41f, 2.41f, 0, 0, 0, 0.73f, -1.77f,
+-R_CUBIC_TO, 0, -0.69f, -0.24f, -1.28f, -0.73f, -1.77f,
+-ARC_TO, 2.41f, 2.41f, 0, 0, 0, 8, 5.52f,
+-R_CUBIC_TO, -0.69f, 0, -1.28f, 0.24f, -1.77f, 0.73f,
+-R_ARC_TO, 2.41f, 2.41f, 0, 0, 0, -0.73f, 1.77f,
+-R_CUBIC_TO, 0, 0.7f, 0.24f, 1.29f, 0.73f, 1.77f,
+-CLOSE,
+-MOVE_TO, 8, 11.77f,
+-R_CUBIC_TO, 0.13f, 0, 0.25f, 0, 0.39f, -0.01f,
+-R_CUBIC_TO, 0.14f, -0.01f, 0.26f, -0.03f, 0.39f, -0.06f,
+-LINE_TO, 7.09f, 14.59f,
+-R_CUBIC_TO, -1.66f, -0.18f, -3.03f, -0.9f, -4.11f, -2.16f,
+-R_CUBIC_TO, -1.08f, -1.26f, -1.62f, -2.73f, -1.62f, -4.42f,
+-R_ARC_TO, 6.54f, 6.54f, 0, 0, 1, 0.66f, -2.86f,
+-R_LINE_TO, 2.77f, 4.73f,
+-R_CUBIC_TO, 0.33f, 0.59f, 0.77f, 1.05f, 1.35f, 1.38f,
+-R_CUBIC_TO, 0.58f, 0.33f, 1.2f, 0.5f, 1.87f, 0.5f,
+-CLOSE,
+-MOVE_TO, 8, 4.27f,
+-R_ARC_TO, 3.56f, 3.56f, 0, 0, 0, -2.2f, 0.73f,
+-R_ARC_TO, 3.81f, 3.81f, 0, 0, 0, -1.34f, 1.88f,
+-R_LINE_TO, -1.69f, -2.93f,
+-R_ARC_TO, 6.2f, 6.2f, 0, 0, 1, 2.29f, -1.9f,
+-ARC_TO, 6.65f, 6.65f, 0, 0, 1, 8, 1.38f,
+-R_CUBIC_TO, 1.09f, 0, 2.13f, 0.26f, 3.09f, 0.77f,
+-R_ARC_TO, 6.72f, 6.72f, 0, 0, 1, 2.38f, 2.12f,
+-CLOSE,
+-R_MOVE_TO, 6.16f, 1.25f,
+-R_CUBIC_TO, 0.17f, 0.41f, 0.3f, 0.82f, 0.37f, 1.23f,
+-R_ARC_TO, 6.8f, 6.8f, 0, 0, 1, 0.12f, 1.26f,
+-R_CUBIC_TO, 0, 1.79f, -0.58f, 3.29f, -1.73f, 4.5f,
+-R_CUBIC_TO, -1.15f, 1.22f, -2.62f, 1.93f, -4.41f, 2.12f,
+-R_LINE_TO, 2.71f, -4.75f,
+-R_CUBIC_TO, 0.16f, -0.29f, 0.29f, -0.59f, 0.38f, -0.9f,
+-R_ARC_TO, 3.32f, 3.32f, 0, 0, 0, 0.14f, -0.97f,
+-R_CUBIC_TO, 0, -0.46f, -0.09f, -0.91f, -0.26f, -1.34f,
+-R_ARC_TO, 4.21f, 4.21f, 0, 0, 0, -0.71f, -1.16f,
+-CLOSE
++CIRCLE, 3.3333, 7.6667, 0.8333,
++CIRCLE, 12.6667, 7.6667, 0.8333,
++CIRCLE, 8, 13.3333, 0.8333,
++NEW_PATH,
++STROKE, 1.1,
++MOVE_TO, 3.6667, 6.6667,
++V_LINE_TO, 4.2,
++CUBIC_TO, 5.2, 3.9333, 6.6667, 3.4, 8, 2.9333,
++CUBIC_TO, 9.3333, 3.4, 10.8, 3.9333, 12.3333, 4.2,
++V_LINE_TO, 6.6667,
++MOVE_TO, 3.7333, 8.7333,
++CUBIC_TO, 4.3333, 10.8, 5.8667, 12.2, 7.1333, 12.6667,
++MOVE_TO, 8.8667, 12.6667,
++CUBIC_TO, 10.1333, 12.2, 11.6667, 10.8, 12.2667, 8.7333,
++MOVE_TO, 3.8667, 8.1333,
++CUBIC_TO, 4.5333, 8.7333, 5.3333, 9.1333, 6.2667, 9.3333,
++MOVE_TO, 10.3333, 6.0667,
++CUBIC_TO, 9.7333, 5.4667, 8.9333, 5.2, 8.0667, 5.2,
++CUBIC_TO, 6.4667, 5.2, 5.2667, 6.4, 5.2667, 8,
++CUBIC_TO, 5.2667, 9.6, 6.4667, 10.8, 8.0667, 10.8,
++CUBIC_TO, 9.6, 10.8, 10.6, 9.8667, 10.8, 8.4667,
++MOVE_TO, 8.1333, 7.6667,
++H_LINE_TO, 12.6667
+diff --git a/chrome/browser/default_browser/default_browser_notification_observer.cc b/chrome/browser/default_browser/default_browser_notification_observer.cc
+index b13c2806d3340f7b98451f069ee42d4aa80f7ba9..f8e05b2e3018c6d677fd2a0540c5975b4c650948 100644
+--- a/chrome/browser/default_browser/default_browser_notification_observer.cc
++++ b/chrome/browser/default_browser/default_browser_notification_observer.cc
+@@ -19,12 +19,10 @@
+ #include "chrome/browser/notifications/system_notification_helper.h"
+ #include "chrome/browser/shell_integration.h"
+ #include "chrome/grit/branded_strings.h"
++#include "chrome/grit/chrome_unscaled_resources.h"
+ #include "chrome/grit/generated_resources.h"
+-#include "components/vector_icons/vector_icons.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/models/image_model.h"
+-#include "ui/base/resource/resource_bundle.h"
+-#include "ui/color/color_id.h"
+ #include "ui/message_center/public/cpp/notification.h"
+ #include "ui/message_center/public/cpp/notification_types.h"
+ #include "ui/message_center/public/cpp/notifier_id.h"
+@@ -86,8 +84,7 @@ void DefaultBrowserNotificationObserver::OnDefaultBrowserStateChanged(
+       DefaultBrowserManager::kNotificationId,
+       l10n_util::GetStringUTF16(IDS_DEFAULT_BROWSER_CHANGED_TITLE),
+       l10n_util::GetStringUTF16(IDS_DEFAULT_BROWSER_CHANGED_MESSAGE),
+-      ui::ImageModel::FromVectorIcon(vector_icons::kProductRefreshIcon,
+-                                     ui::kColorMenuIcon, 128),
++      ui::ImageModel::FromResourceId(IDR_PRODUCT_LOGO_128),
+       l10n_util::GetStringUTF16(IDS_PRODUCT_NAME), GURL(),
+       message_center::NotifierId(message_center::NotifierType::SYSTEM_COMPONENT,
+                                  DefaultBrowserManager::kNotificationId),
+diff --git a/chrome/browser/resources/context_hub/app.html.ts b/chrome/browser/resources/context_hub/app.html.ts
+index 042272d58e9b6f6bc6606438eb16089280a71420..a294f5eb893b0c6810acaaadd64df42a78225004 100644
+--- a/chrome/browser/resources/context_hub/app.html.ts
++++ b/chrome/browser/resources/context_hub/app.html.ts
+@@ -13,7 +13,9 @@ export function getHtml(this: ContextHubAppElement) {
+       <div>
+         <!-- Logo Section -->
+         <div class="logo-section">
+-          <cr-icon icon="cr:chrome-product"></cr-icon>
++          <img width="24" height="24" alt=""
++              srcset="chrome://theme/current-channel-logo@1x 1x,
++                      chrome://theme/current-channel-logo@2x 2x">
+           <span id="sidebar-logo-text">Context Hub</span>
+         </div>
+ 
+diff --git a/chrome/browser/resources/side_panel/customize_chrome/icons/mini_new_tab_page.svg b/chrome/browser/resources/side_panel/customize_chrome/icons/mini_new_tab_page.svg
+index 83221a8e6f90f48946640ef05ed159423d7fdee6..ea8fd5e796eb3b2c646b52d749caefc32ea27ed2 100644
+--- a/chrome/browser/resources/side_panel/customize_chrome/icons/mini_new_tab_page.svg
++++ b/chrome/browser/resources/side_panel/customize_chrome/icons/mini_new_tab_page.svg
+@@ -1 +1 @@
+-<svg id="miniNewTabPage" width="240" height="126" viewBox="0 0 240 126" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#a)"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" d="M0 0h240v126H0z"/><path d="M0 0h240v40H0V0Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-tab-strip-background)"/><rect x="6" y="6" width="28" height="28" rx="10" fill="var(--color-side-panel-customize-chrome-mini-ntp-caron-container)"/><g clip-path="url(#b)"><path d="m24 19-4 4-4-4 1.06-1.06L20 20.88l2.94-2.94L24 19Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-caron)"/></g><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" d="M0 86h240v40H0zm0-38a8 8 0 0 1 8-8h224a8 8 0 0 1 8 8v38H0V48Z"/><g clip-path="url(#c)"><path d="M22 69.083 15.917 63 22 56.917l1.23 1.229-3.98 3.979h8.833v1.75H19.25l3.98 3.98L22 69.082Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-arrows-and-refresh-button)"/></g><g clip-path="url(#d)"><path d="m58 69.083-1.23-1.229 3.98-3.979h-8.833v-1.75h8.833l-3.98-3.98L58 56.918 64.083 63 58 69.083Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-arrows-and-refresh-button)"/></g><g clip-path="url(#e)"><path d="M93.98 69.167c-1.71 0-3.168-.598-4.376-1.792-1.194-1.208-1.791-2.667-1.791-4.375 0-1.708.597-3.16 1.791-4.354 1.209-1.209 2.667-1.813 4.375-1.813.93 0 1.792.195 2.584.584a6.203 6.203 0 0 1 2.041 1.541v-2.125h1.584v5.25h-5.25V60.5h2.708a4.378 4.378 0 0 0-3.667-1.938c-1.236 0-2.285.431-3.146 1.292-.86.861-1.291 1.91-1.291 3.146s.43 2.285 1.291 3.146c.861.86 1.91 1.291 3.146 1.291 1.153 0 2.14-.374 2.959-1.124a4.404 4.404 0 0 0 1.416-2.813h1.771c-.125 1.597-.778 2.944-1.958 4.042-1.167 1.083-2.563 1.625-4.188 1.625Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-arrows-and-refresh-button)"/></g><path d="M120 63c0-7.18 5.82-13 13-13h107v26H133c-7.18 0-13-5.82-13-13Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-omnibox)"/><path d="M40 16c0-5.523 4.477-10 10-10h190v34H40V16Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-background)"/><path fill-rule="evenodd" clip-rule="evenodd" d="M40 28v12H28c6.627 0 12-5.373 12-12Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-background)"/><g clip-path="url(#f)"><g clip-path="url(#g)"><path d="M53.25 20c0 .76.27 1.4.81 1.94s1.19.81 1.94.81 1.4-.27 1.94-.81.81-1.19.81-1.94-.27-1.4-.81-1.94-1.19-.81-1.94-.81-1.4.27-1.94.81-.81 1.19-.81 1.94ZM56 24.25c.15 0 .3 0 .44-.02.14-.01.28-.04.42-.07L55.22 27c-1.76-.2-3.24-.95-4.43-2.26C49.6 23.42 49 21.86 49 20.05c0-.49.05-.96.14-1.42.09-.47.23-.91.42-1.33l2.8 4.85c.36.63.86 1.14 1.5 1.52.64.38 1.35.58 2.14.58Zm0-8.4c-.93 0-1.76.27-2.48.82-.72.54-1.23 1.23-1.51 2.07l-1.65-2.84c.64-.86 1.45-1.55 2.42-2.07.98-.53 2.05-.79 3.22-.79 1.17 0 2.22.26 3.19.77.97.5 1.77 1.18 2.42 2.03h-5.6l-.01.01Zm6.41 1.4c.2.43.34.88.44 1.35.1.47.16.95.16 1.45 0 1.81-.59 3.37-1.79 4.67-1.18 1.31-2.64 2.06-4.37 2.27l2.8-4.85c.18-.3.31-.63.4-.98.1-.36.16-.74.16-1.12 0-.55-.1-1.06-.3-1.52-.19-.48-.45-.9-.79-1.28h3.29v.01Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-chrome-logo)"/></g></g><path fill="var(--color-side-panel-customize-chrome-mini-ntp-border)" d="M0 86h240v-1H0z"/></g><defs><clipPath id="a"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" d="M0 0h240v126H0z"/></clipPath><clipPath id="b"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="rotate(-90 20 8)" d="M0 0h16v16H0z"/></clipPath><clipPath id="c"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(12 53)" d="M0 0h20v20H0z"/></clipPath><clipPath id="d"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(48 53)" d="M0 0h20v20H0z"/></clipPath><clipPath id="e"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(84 53)" d="M0 0h20v20H0z"/></clipPath><clipPath id="f"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(48 12)" d="M0 0h16v16H0z"/></clipPath><clipPath id="g"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(48 12)" d="M0 0h16v16H0z"/></clipPath></defs></svg>
+\ No newline at end of file
++<svg id="miniNewTabPage" width="240" height="126" viewBox="0 0 240 126" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#a)"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" d="M0 0h240v126H0z"/><path d="M0 0h240v40H0V0Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-tab-strip-background)"/><rect x="6" y="6" width="28" height="28" rx="10" fill="var(--color-side-panel-customize-chrome-mini-ntp-caron-container)"/><g clip-path="url(#b)"><path d="m24 19-4 4-4-4 1.06-1.06L20 20.88l2.94-2.94L24 19Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-caron)"/></g><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" d="M0 86h240v40H0zm0-38a8 8 0 0 1 8-8h224a8 8 0 0 1 8 8v38H0V48Z"/><g clip-path="url(#c)"><path d="M22 69.083 15.917 63 22 56.917l1.23 1.229-3.98 3.979h8.833v1.75H19.25l3.98 3.98L22 69.082Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-arrows-and-refresh-button)"/></g><g clip-path="url(#d)"><path d="m58 69.083-1.23-1.229 3.98-3.979h-8.833v-1.75h8.833l-3.98-3.98L58 56.918 64.083 63 58 69.083Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-arrows-and-refresh-button)"/></g><g clip-path="url(#e)"><path d="M93.98 69.167c-1.71 0-3.168-.598-4.376-1.792-1.194-1.208-1.791-2.667-1.791-4.375 0-1.708.597-3.16 1.791-4.354 1.209-1.209 2.667-1.813 4.375-1.813.93 0 1.792.195 2.584.584a6.203 6.203 0 0 1 2.041 1.541v-2.125h1.584v5.25h-5.25V60.5h2.708a4.378 4.378 0 0 0-3.667-1.938c-1.236 0-2.285.431-3.146 1.292-.86.861-1.291 1.91-1.291 3.146s.43 2.285 1.291 3.146c.861.86 1.91 1.291 3.146 1.291 1.153 0 2.14-.374 2.959-1.124a4.404 4.404 0 0 0 1.416-2.813h1.771c-.125 1.597-.778 2.944-1.958 4.042-1.167 1.083-2.563 1.625-4.188 1.625Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-arrows-and-refresh-button)"/></g><path d="M120 63c0-7.18 5.82-13 13-13h107v26H133c-7.18 0-13-5.82-13-13Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-omnibox)"/><path d="M40 16c0-5.523 4.477-10 10-10h190v34H40V16Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-background)"/><path fill-rule="evenodd" clip-rule="evenodd" d="M40 28v12H28c6.627 0 12-5.373 12-12Z" fill="var(--color-side-panel-customize-chrome-mini-ntp-background)"/><g clip-path="url(#f)"><g clip-path="url(#g)"><g transform="translate(48 12) scale(.666667)" style="color:var(--color-side-panel-customize-chrome-mini-ntp-chrome-logo)" fill="currentColor"><circle cx="5" cy="11.5" r="1.25"/><circle cx="19" cy="11.5" r="1.25"/><circle cx="12" cy="20" r="1.25"/><path d="M5.5 10V6.3C7.8 5.9 10 5.1 12 4.4C14 5.1 16.2 5.9 18.5 6.3V10M5.6 13.1C6.5 16.2 8.8 18.3 10.7 19M13.3 19C15.2 18.3 17.5 16.2 18.4 13.1M5.8 12.2C6.8 13.1 8 13.7 9.4 14M15.5 9.1C14.6 8.2 13.4 7.8 12.1 7.8C9.7 7.8 7.9 9.6 7.9 12C7.9 14.4 9.7 16.2 12.1 16.2C14.4 16.2 15.9 14.8 16.2 12.7M12.2 11.5H19" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></g></g></g><path fill="var(--color-side-panel-customize-chrome-mini-ntp-border)" d="M0 86h240v-1H0z"/></g><defs><clipPath id="a"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" d="M0 0h240v126H0z"/></clipPath><clipPath id="b"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="rotate(-90 20 8)" d="M0 0h16v16H0z"/></clipPath><clipPath id="c"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(12 53)" d="M0 0h20v20H0z"/></clipPath><clipPath id="d"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(48 53)" d="M0 0h20v20H0z"/></clipPath><clipPath id="e"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(84 53)" d="M0 0h20v20H0z"/></clipPath><clipPath id="f"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(48 12)" d="M0 0h16v16H0z"/></clipPath><clipPath id="g"><path fill="var(--color-side-panel-customize-chrome-mini-ntp-background)" transform="translate(48 12)" d="M0 0h16v16H0z"/></clipPath></defs></svg>
+\ No newline at end of file
+diff --git a/chrome/browser/resources/webui_browser/icons.html.ts b/chrome/browser/resources/webui_browser/icons.html.ts
+index 06dfcf11fc081ce29cdff2660810644b35ef03fa..a45161664c74e3f92c880e9664c2ff3905ca5dad 100644
+--- a/chrome/browser/resources/webui_browser/icons.html.ts
++++ b/chrome/browser/resources/webui_browser/icons.html.ts
+@@ -48,9 +48,7 @@ if (document.documentElement.hasAttribute('webui-rounded-icons')) {
+       <g id="dangerous-filled" viewBox="0 0 16 16">
+         <path d="M6.184 13.602c-.157 0-.305-.032-.45-.086a1.182 1.182 0 0 1-.402-.266L2.75 10.648a1.174 1.174 0 0 1-.258-.39 1.167 1.167 0 0 1-.094-.457V6.184c0-.157.032-.305.086-.45.055-.144.145-.277.266-.402L5.332 2.75c.125-.121.258-.21.402-.266.145-.054.293-.086.45-.086h3.632c.157 0 .305.032.45.086.144.055.277.145.402.266l2.582 2.582c.121.125.21.258.266.402.054.145.086.293.086.45v3.632c0 .157-.032.305-.086.45a1.182 1.182 0 0 1-.266.402l-2.602 2.582c-.109.11-.238.195-.39.258-.149.062-.301.094-.457.094ZM8 8.852l1.367 1.347a.579.579 0 0 0 .418.184.577.577 0 0 0 .414-.184.577.577 0 0 0 .184-.414.579.579 0 0 0-.184-.418L8.852 8l1.347-1.367a.579.579 0 0 0 .184-.418.577.577 0 0 0-.184-.414.577.577 0 0 0-.414-.184.579.579 0 0 0-.418.184L8 7.148 6.633 5.801a.579.579 0 0 0-.418-.184.577.577 0 0 0-.414.184.577.577 0 0 0-.184.414c0 .156.063.297.184.418L7.148 8 5.801 9.367a.579.579 0 0 0-.184.418c0 .152.063.293.184.414a.577.577 0 0 0 .414.184.579.579 0 0 0 .418-.184Zm0 0"></path>
+       </g>
+-      <g id="chrome-product" viewBox="0 0 16 16">
+-        <path d="M6.3 9.715a2.303 2.303 0 0 0 1.7.703c.668 0 1.234-.234 1.7-.703a2.3 2.3 0 0 0 .698-1.7c0-.663-.23-1.23-.699-1.699A2.314 2.314 0 0 0 8 5.617c-.668 0-1.234.235-1.7.7a2.311 2.311 0 0 0-.698 1.699A2.3 2.3 0 0 0 6.3 9.715ZM8 11.617c.121 0 .246-.004.375-.008.129-.007.254-.027.375-.058l-1.633 2.8c-1.601-.18-2.922-.874-3.957-2.085-1.039-1.211-1.558-2.625-1.558-4.25a6.283 6.283 0 0 1 .632-2.766l2.664 4.566A3.366 3.366 0 0 0 6.2 11.141 3.579 3.579 0 0 0 8 11.617Zm0-7.199c-.79 0-1.492.23-2.11.7a3.627 3.627 0 0 0-1.288 1.8L2.965 4.082a5.994 5.994 0 0 1 2.21-1.824A6.42 6.42 0 0 1 8 1.618c1.055 0 2.05.25 2.984.75a6.49 6.49 0 0 1 2.301 2.05Zm5.934 1.2c.168.386.285.78.359 1.183.07.398.105.804.105 1.215 0 1.722-.554 3.171-1.664 4.343-1.113 1.172-2.527 1.852-4.25 2.04l2.618-4.583c.152-.277.277-.566.363-.867.09-.3.137-.61.137-.933 0-.446-.086-.871-.25-1.282a3.94 3.94 0 0 0-.684-1.117Zm0 0"></path>
+-      </g>
++      <g id="chrome-product" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="11.5" r="1.25"/><circle cx="19" cy="11.5" r="1.25"/><circle cx="12" cy="20" r="1.25"/><path d="M5.5 10V6.3C7.8 5.9 10 5.1 12 4.4C14 5.1 16.2 5.9 18.5 6.3V10M5.6 13.1C6.5 16.2 8.8 18.3 10.7 19M13.3 19C15.2 18.3 17.5 16.2 18.4 13.1M5.8 12.2C6.8 13.1 8 13.7 9.4 14M15.5 9.1C14.6 8.2 13.4 7.8 12.1 7.8C9.7 7.8 7.9 9.6 7.9 12C7.9 14.4 9.7 16.2 12.1 16.2C14.4 16.2 15.9 14.8 16.2 12.7M12.2 11.5H19" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></g>
+       <g id="chrome-extension" viewBox="0 0 16 16">
+         <path d="M3.602 13.602c-.332 0-.614-.118-.848-.356a1.142 1.142 0 0 1-.356-.848v-2.316c0-.145.047-.273.137-.387a.533.533 0 0 1 .348-.195c.324-.121.59-.316.8-.582C3.896 8.648 4 8.344 4 8c0-.344-.105-.648-.316-.918a1.814 1.814 0 0 0-.801-.582.512.512 0 0 1-.348-.203.624.624 0 0 1-.137-.399V3.602c0-.332.118-.614.356-.848.234-.238.516-.356.848-.356h2.796c0-.441.157-.82.465-1.132A1.545 1.545 0 0 1 7.996.8c.445 0 .824.152 1.137.465.312.308.469.687.469 1.132h2.796c.332 0 .614.118.848.356.238.234.356.516.356.848v2.796c.441 0 .82.157 1.132.465.309.309.465.688.465 1.133 0 .445-.152.824-.465 1.137a1.533 1.533 0 0 1-1.132.469v2.796c0 .332-.118.614-.356.848a1.142 1.142 0 0 1-.848.356Zm0-1.204h8.796V3.602H3.602v1.863c.5.223.89.566 1.171 1.027.286.461.426.965.426 1.508 0 .559-.14 1.066-.426 1.527a2.48 2.48 0 0 1-1.171 1.008ZM8 8Zm0 0"></path>
+       </g>
+@@ -98,9 +96,7 @@ if (document.documentElement.hasAttribute('webui-rounded-icons')) {
+       <g id="dangerous-filled" viewBox="0 0 16 16">
+         <path d="M 7.11 17 L 3 12.88 L 3 7.11 L 7.11 3 L 12.89 3 L 17 7.11 L 17 12.89 L 12.88 17 Z M 7.77 13.27 L 10 11.06 L 12.23 13.27 L 13.27 12.23 L 11.06 10 L 13.27 7.77 L 12.23 6.73 L 10 8.94 L 7.77 6.73 L 6.73 7.77 L 8.94 10 L 6.73 12.23 Z"/>
+       </g>
+-      <g id="chrome-product" viewBox="0 0 16 16">
+-        <path d="M 4.92 7.5 c 0 0.71 0.25 1.31 0.76 1.82 c 0.51 0.51 1.12 0.76 1.82 0.76 c 0.7 0 1.31 -0.25 1.82 -0.76 c 0.51 -0.51 0.76 -1.12 0.76 -1.82 c 0 -0.7 -0.25 -1.31 -0.76 -1.82 a 2.49 2.49 0 0 0 -1.82 -0.76 c -0.7 0 -1.31 0.25 -1.82 0.76 a 2.49 2.49 0 0 0 -0.76 1.82 Z M 7.5 11.48 c 0.14 0 0.28 0 0.41 -0.02 c 0.13 -0.01 0.26 -0.04 0.39 -0.07 L 6.77 14.06 c -1.65 -0.19 -3.04 -0.89 -4.15 -2.12 C 1.5 10.71 0.94 9.24 0.94 7.55 c 0 -0.46 0.05 -0.9 0.13 -1.33 c 0.08 -0.44 0.22 -0.85 0.39 -1.25 l 2.63 4.55 c 0.34 0.59 0.81 1.07 1.41 1.43 c 0.6 0.36 1.26 0.54 2.01 0.54 Z m 0 -7.87 c -0.87 0 -1.65 0.25 -2.33 0.77 a 3.95 3.95 0 0 0 -1.42 1.94 L 2.21 3.66 a 6.79 6.79 0 0 1 2.27 -1.94 C 5.4 1.22 6.4 0.98 7.5 0.98 c 1.1 0 2.08 0.24 2.99 0.72 A 6.66 6.66 0 0 1 12.76 3.6 H 7.51 l -0.01 0.01 Z m 6.01 1.31 c 0.19 0.4 0.32 0.83 0.41 1.27 c 0.09 0.44 0.15 0.89 0.15 1.36 c 0 1.7 -0.55 3.16 -1.68 4.38 c -1.11 1.23 -2.47 1.93 -4.1 2.13 l 2.63 -4.55 c 0.17 -0.28 0.29 -0.59 0.38 -0.92 c 0.09 -0.34 0.15 -0.69 0.15 -1.05 c 0 -0.52 -0.09 -0.99 -0.28 -1.42 a 3.96 3.96 0 0 0 -0.74 -1.2 h 3.08 v 0.01 Z"/>
+-      </g>
++      <g id="chrome-product" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="11.5" r="1.25"/><circle cx="19" cy="11.5" r="1.25"/><circle cx="12" cy="20" r="1.25"/><path d="M5.5 10V6.3C7.8 5.9 10 5.1 12 4.4C14 5.1 16.2 5.9 18.5 6.3V10M5.6 13.1C6.5 16.2 8.8 18.3 10.7 19M13.3 19C15.2 18.3 17.5 16.2 18.4 13.1M5.8 12.2C6.8 13.1 8 13.7 9.4 14M15.5 9.1C14.6 8.2 13.4 7.8 12.1 7.8C9.7 7.8 7.9 9.6 7.9 12C7.9 14.4 9.7 16.2 12.1 16.2C14.4 16.2 15.9 14.8 16.2 12.7M12.2 11.5H19" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></g>
+       <g id="chrome-extension" viewBox="0 0 16 16">
+         <path d="M 3.6 13.73 c -0.37 0 -0.69 -0.13 -0.95 -0.39 a 1.28 1.28 0 0 1 -0.39 -0.95 v -2.87 c 0.42 -0.02 0.77 -0.18 1.05 -0.47 A 1.46 1.46 0 0 0 3.75 8 c 0 -0.41 -0.14 -0.76 -0.43 -1.05 a 1.51 1.51 0 0 0 -1.05 -0.47 V 3.6 c 0 -0.37 0.13 -0.69 0.39 -0.95 c 0.26 -0.26 0.57 -0.39 0.95 -0.39 h 2.68 c 0.03 -0.46 0.21 -0.84 0.53 -1.16 a 1.63 1.63 0 0 1 1.18 -0.47 c 0.46 0 0.86 0.16 1.18 0.47 c 0.33 0.31 0.51 0.7 0.54 1.16 h 2.68 c 0.37 0 0.69 0.13 0.95 0.39 c 0.26 0.26 0.39 0.57 0.39 0.95 v 2.68 c 0.46 0.03 0.84 0.21 1.16 0.53 c 0.32 0.33 0.47 0.72 0.47 1.18 c 0 0.46 -0.16 0.86 -0.47 1.18 c -0.31 0.33 -0.7 0.51 -1.16 0.54 v 2.68 c 0 0.37 -0.13 0.69 -0.39 0.95 c -0.26 0.26 -0.57 0.39 -0.95 0.39 Z m 0.05 -1.38 h 8.7 V 3.65 H 3.65 v 1.81 c 0.47 0.25 0.83 0.61 1.09 1.07 c 0.26 0.46 0.39 0.95 0.39 1.48 c 0 0.54 -0.13 1.05 -0.39 1.5 a 2.58 2.58 0 0 1 -1.09 1.04 Z M 8 8 Z"/>
+       </g>
+diff --git a/chrome/browser/resources/webui_toolbar/icons.ts b/chrome/browser/resources/webui_toolbar/icons.ts
+index 7937440b12102ee92622e00302a23899077bfe03..f4042bc20ad33021b8c359bd9c47fbd52cc0daba 100644
+--- a/chrome/browser/resources/webui_toolbar/icons.ts
++++ b/chrome/browser/resources/webui_toolbar/icons.ts
+@@ -49,7 +49,7 @@ iconset.registerIcons(
+       'chrome_extension_off': () =>
+           getTrustedHTML`<svg><g id="chrome_extension_off" viewBox="0 0 20 20"><path d="M 15.48 17.58 L 2.4 4.52 a 0.73 0.73 0 0 1 -0.23 -0.53 c 0 -0.2 0.07 -0.38 0.23 -0.53 a 0.73 0.73 0 0 1 0.54 -0.23 a 0.71 0.71 0 0 1 0.53 0.23 l 13.08 13.08 c 0.16 0.16 0.23 0.33 0.23 0.53 a 0.69 0.69 0 0 1 -0.23 0.52 a 0.71 0.71 0 0 1 -0.53 0.23 a 0.75 0.75 0 0 1 -0.54 -0.23 Z M 19 10 c 0 0.56 -0.19 1.03 -0.58 1.42 A 1.94 1.94 0 0 1 17 12 v 1.25 c 0 0.25 -0.08 0.44 -0.23 0.56 a 0.81 0.81 0 0 1 -0.52 0.19 a 0.79 0.79 0 0 1 -0.52 -0.19 c -0.16 -0.13 -0.23 -0.32 -0.23 -0.56 V 4.5 H 6.75 c -0.25 0 -0.44 -0.08 -0.56 -0.23 a 0.81 0.81 0 0 1 0 -1.03 C 6.31 3.08 6.5 3 6.75 3 H 8 c 0 -0.56 0.19 -1.03 0.58 -1.42 c 0.39 -0.39 0.86 -0.58 1.42 -0.58 c 0.56 0 1.03 0.19 1.42 0.58 c 0.39 0.39 0.58 0.86 0.58 1.42 h 3.5 c 0.41 0 0.77 0.15 1.06 0.44 c 0.29 0.29 0.44 0.65 0.44 1.06 V 8 a 1.94 1.94 0 0 1 1.42 0.58 c 0.39 0.39 0.58 0.86 0.58 1.42 Z M 11.54 8.52 Z m -2.15 2.15 Z M 4.5 17 c -0.41 0 -0.77 -0.15 -1.06 -0.44 A 1.44 1.44 0 0 1 3 15.5 v -2.89 c 0 -0.18 0.06 -0.34 0.17 -0.48 a 0.65 0.65 0 0 1 0.44 -0.25 a 2.28 2.28 0 0 0 1 -0.73 C 4.87 10.81 5 10.43 5 10 c 0 -0.43 -0.13 -0.81 -0.39 -1.14 a 2.28 2.28 0 0 0 -1 -0.73 a 0.64 0.64 0 0 1 -0.44 -0.25 A 0.78 0.78 0 0 1 3 7.38 V 4.52 c 0 -0.2 0.05 -0.38 0.14 -0.56 c 0.09 -0.17 0.21 -0.32 0.36 -0.46 l 1 1 v 2.33 a 3.23 3.23 0 0 1 1.47 1.28 C 6.32 8.69 6.5 9.32 6.5 10 c 0 0.7 -0.18 1.33 -0.53 1.91 A 3.12 3.12 0 0 1 4.5 13.17 V 15.5 h 11 l 1 1 c -0.15 0.14 -0.32 0.25 -0.49 0.33 c -0.18 0.09 -0.36 0.14 -0.56 0.17 Z" fill="currentColor"/></g></svg>`,
+       'chrome_product': () =>
+-          getTrustedHTML`<svg><g id="chrome_product" viewBox="0 0 24 24"><path d="M 9.18 14.9 c 0.78 0.79 1.72 1.18 2.82 1.18 c 1.1 0 2.04 -0.39 2.82 -1.18 c 0.79 -0.78 1.18 -1.72 1.18 -2.82 c 0 -1.1 -0.39 -2.04 -1.18 -2.82 c -0.78 -0.78 -1.72 -1.18 -2.82 -1.18 c -1.1 0 -2.04 0.39 -2.82 1.18 C 8.39 10.04 8 10.98 8 12.07 c 0 1.1 0.39 2.04 1.18 2.82 Z M 12 18.07 c 0.22 0 0.43 -0.01 0.63 -0.02 c 0.2 -0.02 0.4 -0.05 0.6 -0.1 L 10.88 22 c -2.52 -0.28 -4.62 -1.36 -6.32 -3.24 C 2.85 16.89 2 14.66 2 12.07 c 0 -0.7 0.07 -1.38 0.2 -2.03 c 0.13 -0.66 0.34 -1.29 0.6 -1.89 l 4 6.93 a 5.97 5.97 0 0 0 2.15 2.18 c 0.92 0.55 1.93 0.82 3.05 0.82 Z m 0 -12 c -1.33 0 -2.52 0.39 -3.55 1.16 C 7.42 8.01 6.7 9 6.3 10.2 L 3.95 6.15 a 10.3 10.3 0 0 1 3.46 -2.96 c 1.39 -0.74 2.92 -1.11 4.59 -1.11 c 1.65 0 3.17 0.36 4.55 1.09 A 10.17 10.17 0 0 1 20 6.07 Z m 9.15 2 c 0.29 0.62 0.5 1.26 0.64 1.93 c 0.14 0.67 0.21 1.36 0.21 2.07 c 0 2.59 -0.85 4.81 -2.54 6.68 c -1.69 1.87 -3.78 2.95 -6.26 3.25 l 4 -6.93 c 0.25 -0.43 0.45 -0.9 0.59 -1.41 c 0.14 -0.51 0.21 -1.04 0.21 -1.59 c 0 -0.78 -0.14 -1.51 -0.41 -2.19 a 6.07 6.07 0 0 0 -1.14 -1.81 Z" fill="currentColor"/></g></svg>`,
++          getTrustedHTML`<svg><g id="chrome_product" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="11.5" r="1.25"/><circle cx="19" cy="11.5" r="1.25"/><circle cx="12" cy="20" r="1.25"/><path d="M5.5 10V6.3C7.8 5.9 10 5.1 12 4.4C14 5.1 16.2 5.9 18.5 6.3V10M5.6 13.1C6.5 16.2 8.8 18.3 10.7 19M13.3 19C15.2 18.3 17.5 16.2 18.4 13.1M5.8 12.2C6.8 13.1 8 13.7 9.4 14M15.5 9.1C14.6 8.2 13.4 7.8 12.1 7.8C9.7 7.8 7.9 9.6 7.9 12C7.9 14.4 9.7 16.2 12.1 16.2C14.4 16.2 15.9 14.8 16.2 12.7M12.2 11.5H19" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></g></svg>`,
+       'close': () =>
+           getTrustedHTML`<svg><g id="close" viewBox="0 0 24 24"><path d="m 12 13.4 l -4.9 4.9 a 0.95 0.95 0 0 1 -0.7 0.27 a 0.95 0.95 0 0 1 -0.7 -0.27 a 0.95 0.95 0 0 1 -0.27 -0.7 c 0 -0.28 0.09 -0.52 0.27 -0.7 L 10.6 12 L 5.7 7.1 a 0.95 0.95 0 0 1 -0.27 -0.7 c 0 -0.28 0.09 -0.51 0.27 -0.7 a 0.95 0.95 0 0 1 0.7 -0.27 c 0.28 0 0.52 0.09 0.7 0.27 L 12 10.6 l 4.9 -4.9 a 0.95 0.95 0 0 1 0.7 -0.27 c 0.28 0 0.52 0.09 0.7 0.27 a 0.95 0.95 0 0 1 0.27 0.7 a 0.95 0.95 0 0 1 -0.27 0.7 L 13.4 12 l 4.9 4.9 a 0.95 0.95 0 0 1 0.27 0.7 c 0 0.28 -0.09 0.52 -0.27 0.7 a 0.95 0.95 0 0 1 -0.7 0.27 a 0.95 0.95 0 0 1 -0.7 -0.27 Z" fill="currentColor"/></g></svg>`,
+       'code_16': () =>
+diff --git a/chrome/browser/ui/startup/default_browser_prompt/default_browser_bubble_dialog.cc b/chrome/browser/ui/startup/default_browser_prompt/default_browser_bubble_dialog.cc
+index b1eb43e0a917c3366bdeb18458fe4e9eb4dbe0f7..50401886f7462553338f060cc90ba4e608c35d0f 100644
+--- a/chrome/browser/ui/startup/default_browser_prompt/default_browser_bubble_dialog.cc
++++ b/chrome/browser/ui/startup/default_browser_prompt/default_browser_bubble_dialog.cc
+@@ -8,12 +8,12 @@
+ #include <utility>
+ 
+ #include "chrome/grit/branded_strings.h"
++#include "chrome/grit/chrome_unscaled_resources.h"
+ #include "chrome/grit/generated_resources.h"
+-#include "components/vector_icons/vector_icons.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/models/dialog_model.h"
+-#include "ui/base/resource/resource_bundle.h"
+-#include "ui/color/color_id.h"
++#include "ui/base/models/image_model.h"
++#include "ui/gfx/geometry/size.h"
+ #include "ui/views/bubble/bubble_dialog_model_host.h"
+ #include "ui/views/controls/button/md_text_button.h"
+ #include "ui/views/controls/image_view.h"
+@@ -26,10 +26,9 @@ namespace {
+ std::unique_ptr<views::ImageView> CreateTitleImage() {
+   auto title_image = std::make_unique<views::ImageView>();
+ 
+-  // The design spec calls for 67.5px but since gfx::Size has to be integer
+-  // based, rounding up here.
+-  title_image->SetImage(ui::ImageModel::FromVectorIcon(
+-      vector_icons::kProductRefreshIcon, ui::kColorMenuIcon, 68));
++  // 独立的标题图读取大尺寸应用图标，68 DIP 的布局由视图控制。
++  title_image->SetImage(ui::ImageModel::FromResourceId(IDR_PRODUCT_LOGO_256));
++  title_image->SetImageSize(gfx::Size(68, 68));
+   title_image->SetHorizontalAlignment(views::ImageView::Alignment::kCenter);
+   title_image->SetBorder(
+       views::CreateEmptyBorder(gfx::Insets::TLBR(0, 0, 16, 0)));
+diff --git a/chrome/installer/setup/setup.rc b/chrome/installer/setup/setup.rc
+index 920109c69cea5b2ae48a75ce07570ed72b55348b..8100a981636fd814ac5e6b58ef168f1344372c8e 100644
+--- a/chrome/installer/setup/setup.rc
++++ b/chrome/installer/setup/setup.rc
+@@ -54,7 +54,7 @@ END
+ 
+ // Icon with lowest ID value placed first to ensure application icon
+ // remains consistent on all systems.
+-IDI_SETUP               ICON                    "setup.ico"
++IDI_SETUP               ICON                    "../../app/theme/gcsa_aegis/win/chromium.ico"
+ #endif    // English (U.S.) resources
+ /////////////////////////////////////////////////////////////////////////////
+ 
+diff --git a/components/omnibox/browser/vector_icons/chrome_product.icon b/components/omnibox/browser/vector_icons/chrome_product.icon
+index bf0481342d68e85ab057b6ae121f328000eedcbf..13878c1c1e3cdc07bb854aa61d7e74dc8aa1166d 100644
+--- a/components/omnibox/browser/vector_icons/chrome_product.icon
++++ b/components/omnibox/browser/vector_icons/chrome_product.icon
+@@ -1,48 +1,28 @@
+-// Copyright 2026 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Copyright 2026 GCSA Aegis Authors
++// Use of this source code is governed by a BSD-style license.
+ 
++// 面向 Chromium 矢量图标界面的紧凑、可着色 GCSA 盾牌/G/网络标识。
+ CANVAS_DIMENSIONS, 24,
+-FILL_RULE_NONZERO,
+-MOVE_TO, 9.18f, 14.9f,
+-R_CUBIC_TO, 0.78f, 0.79f, 1.72f, 1.18f, 2.82f, 1.18f,
+-R_CUBIC_TO, 1.1f, 0, 2.04f, -0.39f, 2.82f, -1.18f,
+-R_CUBIC_TO, 0.79f, -0.78f, 1.18f, -1.72f, 1.18f, -2.82f,
+-R_CUBIC_TO, 0, -1.1f, -0.39f, -2.04f, -1.18f, -2.82f,
+-R_CUBIC_TO, -0.78f, -0.78f, -1.72f, -1.18f, -2.82f, -1.18f,
+-R_CUBIC_TO, -1.1f, 0, -2.04f, 0.39f, -2.82f, 1.18f,
+-CUBIC_TO, 8.39f, 10.04f, 8, 10.98f, 8, 12.07f,
+-R_CUBIC_TO, 0, 1.1f, 0.39f, 2.04f, 1.18f, 2.82f,
+-CLOSE,
+-MOVE_TO, 12, 18.07f,
+-R_CUBIC_TO, 0.22f, 0, 0.43f, -0.01f, 0.63f, -0.02f,
+-R_CUBIC_TO, 0.2f, -0.02f, 0.4f, -0.05f, 0.6f, -0.1f,
+-LINE_TO, 10.88f, 22,
+-R_CUBIC_TO, -2.52f, -0.28f, -4.62f, -1.36f, -6.32f, -3.24f,
+-CUBIC_TO, 2.85f, 16.89f, 2, 14.66f, 2, 12.07f,
+-R_CUBIC_TO, 0, -0.7f, 0.07f, -1.38f, 0.2f, -2.03f,
+-R_CUBIC_TO, 0.13f, -0.66f, 0.34f, -1.29f, 0.6f, -1.89f,
+-R_LINE_TO, 4, 6.93f,
+-R_ARC_TO, 5.97f, 5.97f, 0, 0, 0, 2.15f, 2.18f,
+-R_CUBIC_TO, 0.92f, 0.55f, 1.93f, 0.82f, 3.05f, 0.82f,
+-CLOSE,
+-R_MOVE_TO, 0, -12,
+-R_CUBIC_TO, -1.33f, 0, -2.52f, 0.39f, -3.55f, 1.16f,
+-CUBIC_TO, 7.42f, 8.01f, 6.7f, 9, 6.3f, 10.2f,
+-LINE_TO, 3.95f, 6.15f,
+-R_ARC_TO, 10.3f, 10.3f, 0, 0, 1, 3.46f, -2.96f,
+-R_CUBIC_TO, 1.39f, -0.74f, 2.92f, -1.11f, 4.59f, -1.11f,
+-R_CUBIC_TO, 1.65f, 0, 3.17f, 0.36f, 4.55f, 1.09f,
+-ARC_TO, 10.17f, 10.17f, 0, 0, 1, 20, 6.07f,
+-CLOSE,
+-R_MOVE_TO, 9.15f, 2,
+-R_CUBIC_TO, 0.29f, 0.62f, 0.5f, 1.26f, 0.64f, 1.93f,
+-R_CUBIC_TO, 0.14f, 0.67f, 0.21f, 1.36f, 0.21f, 2.07f,
+-R_CUBIC_TO, 0, 2.59f, -0.85f, 4.81f, -2.54f, 6.68f,
+-R_CUBIC_TO, -1.69f, 1.87f, -3.78f, 2.95f, -6.26f, 3.25f,
+-R_LINE_TO, 4, -6.93f,
+-R_CUBIC_TO, 0.25f, -0.43f, 0.45f, -0.9f, 0.59f, -1.41f,
+-R_CUBIC_TO, 0.14f, -0.51f, 0.21f, -1.04f, 0.21f, -1.59f,
+-R_CUBIC_TO, 0, -0.78f, -0.14f, -1.51f, -0.41f, -2.19f,
+-R_ARC_TO, 6.07f, 6.07f, 0, 0, 0, -1.14f, -1.81f,
+-CLOSE
++CIRCLE, 5, 11.5, 1.25,
++CIRCLE, 19, 11.5, 1.25,
++CIRCLE, 12, 20, 1.25,
++NEW_PATH,
++STROKE, 1.65,
++MOVE_TO, 5.5, 10,
++V_LINE_TO, 6.3,
++CUBIC_TO, 7.8, 5.9, 10, 5.1, 12, 4.4,
++CUBIC_TO, 14, 5.1, 16.2, 5.9, 18.5, 6.3,
++V_LINE_TO, 10,
++MOVE_TO, 5.6, 13.1,
++CUBIC_TO, 6.5, 16.2, 8.8, 18.3, 10.7, 19,
++MOVE_TO, 13.3, 19,
++CUBIC_TO, 15.2, 18.3, 17.5, 16.2, 18.4, 13.1,
++MOVE_TO, 5.8, 12.2,
++CUBIC_TO, 6.8, 13.1, 8, 13.7, 9.4, 14,
++MOVE_TO, 15.5, 9.1,
++CUBIC_TO, 14.6, 8.2, 13.4, 7.8, 12.1, 7.8,
++CUBIC_TO, 9.7, 7.8, 7.9, 9.6, 7.9, 12,
++CUBIC_TO, 7.9, 14.4, 9.7, 16.2, 12.1, 16.2,
++CUBIC_TO, 14.4, 16.2, 15.9, 14.8, 16.2, 12.7,
++MOVE_TO, 12.2, 11.5,
++H_LINE_TO, 19
+diff --git a/components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon b/components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon
+index 5c35bda0d736b6b257da1544e0326fddca944c50..9d545aed07d4db1f73615dffa94f74c21dafc6ce 100644
+--- a/components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon
++++ b/components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon
+@@ -1,51 +1,28 @@
+-// Copyright 2023 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Copyright 2026 GCSA Aegis Authors
++// Use of this source code is governed by a BSD-style license.
+ 
++// 面向 Chromium 矢量图标界面的紧凑、可着色 GCSA 盾牌/G/网络标识。
+ CANVAS_DIMENSIONS, 15,
+-MOVE_TO, 4.92, 7.5,
+-R_CUBIC_TO, 0, 0.71, 0.25, 1.31, 0.76, 1.82,
+-R_CUBIC_TO, 0.51, 0.51, 1.12, 0.76, 1.82, 0.76,
+-R_CUBIC_TO, 0.7, 0, 1.31, -0.25, 1.82, -0.76,
+-R_CUBIC_TO, 0.51, -0.51, 0.76, -1.12, 0.76, -1.82,
+-R_CUBIC_TO, 0, -0.7, -0.25, -1.31, -0.76, -1.82,
+-R_ARC_TO, 2.49, 2.49, 0, 0, 0, -1.82, -0.76,
+-R_CUBIC_TO, -0.7, 0, -1.31, 0.25, -1.82, 0.76,
+-R_ARC_TO, 2.49, 2.49, 0, 0, 0, -0.76, 1.82,
+-CLOSE,
+-MOVE_TO, 7.5, 11.48,
+-R_CUBIC_TO, 0.14, 0, 0.28, 0, 0.41, -0.02,
+-R_CUBIC_TO, 0.13, -0.01, 0.26, -0.04, 0.39, -0.07,
+-LINE_TO, 6.77, 14.06,
+-R_CUBIC_TO, -1.65, -0.19, -3.04, -0.89, -4.15, -2.12,
+-CUBIC_TO, 1.5, 10.71, 0.94, 9.24, 0.94, 7.55,
+-R_CUBIC_TO, 0, -0.46, 0.05, -0.9, 0.13, -1.33,
+-R_CUBIC_TO, 0.08, -0.44, 0.22, -0.85, 0.39, -1.25,
+-R_LINE_TO, 2.63, 4.55,
+-R_CUBIC_TO, 0.34, 0.59, 0.81, 1.07, 1.41, 1.43,
+-R_CUBIC_TO, 0.6, 0.36, 1.26, 0.54, 2.01, 0.54,
+-CLOSE,
+-R_MOVE_TO, 0, -7.87,
+-R_CUBIC_TO, -0.87, 0, -1.65, 0.25, -2.33, 0.77,
+-R_ARC_TO, 3.95, 3.95, 0, 0, 0, -1.42, 1.94,
+-LINE_TO, 2.21, 3.66,
+-R_ARC_TO, 6.79, 6.79, 0, 0, 1, 2.27, -1.94,
+-CUBIC_TO, 5.4, 1.22, 6.4, 0.98, 7.5, 0.98,
+-R_CUBIC_TO, 1.1, 0, 2.08, 0.24, 2.99, 0.72,
+-ARC_TO, 6.66, 6.66, 0, 0, 1, 12.76, 3.6,
+-H_LINE_TO, 7.51,
+-R_LINE_TO, -0.01, 0.01,
+-CLOSE,
+-R_MOVE_TO, 6.01, 1.31,
+-R_CUBIC_TO, 0.19, 0.4, 0.32, 0.83, 0.41, 1.27,
+-R_CUBIC_TO, 0.09, 0.44, 0.15, 0.89, 0.15, 1.36,
+-R_CUBIC_TO, 0, 1.7, -0.55, 3.16, -1.68, 4.38,
+-R_CUBIC_TO, -1.11, 1.23, -2.47, 1.93, -4.1, 2.13,
+-R_LINE_TO, 2.63, -4.55,
+-R_CUBIC_TO, 0.17, -0.28, 0.29, -0.59, 0.38, -0.92,
+-R_CUBIC_TO, 0.09, -0.34, 0.15, -0.69, 0.15, -1.05,
+-R_CUBIC_TO, 0, -0.52, -0.09, -0.99, -0.28, -1.42,
+-R_ARC_TO, 3.96, 3.96, 0, 0, 0, -0.74, -1.2,
+-R_H_LINE_TO, 3.08,
+-R_V_LINE_TO, 0.01,
+-CLOSE
++CIRCLE, 3.125, 7.1875, 0.7812,
++CIRCLE, 11.875, 7.1875, 0.7812,
++CIRCLE, 7.5, 12.5, 0.7812,
++NEW_PATH,
++STROKE, 1.0312,
++MOVE_TO, 3.4375, 6.25,
++V_LINE_TO, 3.9375,
++CUBIC_TO, 4.875, 3.6875, 6.25, 3.1875, 7.5, 2.75,
++CUBIC_TO, 8.75, 3.1875, 10.125, 3.6875, 11.5625, 3.9375,
++V_LINE_TO, 6.25,
++MOVE_TO, 3.5, 8.1875,
++CUBIC_TO, 4.0625, 10.125, 5.5, 11.4375, 6.6875, 11.875,
++MOVE_TO, 8.3125, 11.875,
++CUBIC_TO, 9.5, 11.4375, 10.9375, 10.125, 11.5, 8.1875,
++MOVE_TO, 3.625, 7.625,
++CUBIC_TO, 4.25, 8.1875, 5, 8.5625, 5.875, 8.75,
++MOVE_TO, 9.6875, 5.6875,
++CUBIC_TO, 9.125, 5.125, 8.375, 4.875, 7.5625, 4.875,
++CUBIC_TO, 6.0625, 4.875, 4.9375, 6, 4.9375, 7.5,
++CUBIC_TO, 4.9375, 9, 6.0625, 10.125, 7.5625, 10.125,
++CUBIC_TO, 9, 10.125, 9.9375, 9.25, 10.125, 7.9375,
++MOVE_TO, 7.625, 7.1875,
++H_LINE_TO, 11.875
+diff --git a/components/omnibox/browser/vector_icons/product_old.icon b/components/omnibox/browser/vector_icons/product_old.icon
+index 89336fe434558a8e1d19b91dbaeedfb0e4244462..719144e2c4ad8185ad38d6624676fac2c81f8747 100644
+--- a/components/omnibox/browser/vector_icons/product_old.icon
++++ b/components/omnibox/browser/vector_icons/product_old.icon
+@@ -1,91 +1,53 @@
+-// Copyright 2017 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Copyright 2026 GCSA Aegis Authors
++// Use of this source code is governed by a BSD-style license.
+ 
++// 面向 Chromium 矢量图标界面的紧凑、可着色 GCSA 盾牌/G/网络标识。
+ CANVAS_DIMENSIONS, 32,
+-MOVE_TO, 8.82, 14.1,
+-CUBIC_TO, 9.25, 12.52, 10.18, 11.12, 11.48, 10.13,
+-CUBIC_TO, 12.77, 9.13, 14.36, 8.59, 16, 8.59,
+-H_LINE_TO, 27.85,
+-CUBIC_TO, 26.65, 6.68, 25.02, 5.09, 23.08, 3.95,
+-CUBIC_TO, 21.14, 2.81, 18.96, 2.16, 16.71, 2.04,
+-CUBIC_TO, 14.47, 1.93, 12.23, 2.36, 10.18, 3.3,
+-CUBIC_TO, 8.14, 4.23, 6.35, 5.65, 4.97, 7.43,
+-LINE_TO, 8.82, 14.1,
+-CLOSE,
++CIRCLE, 6.6667, 15.3333, 1.6667,
++CIRCLE, 25.3333, 15.3333, 1.6667,
++CIRCLE, 16, 26.6667, 1.6667,
+ NEW_PATH,
+-MOVE_TO, 17.92, 23.2,
+-CUBIC_TO, 16.34, 23.63, 14.66, 23.53, 13.15, 22.9,
+-CUBIC_TO, 11.64, 22.28, 10.38, 21.16, 9.56, 19.74,
+-LINE_TO, 9.56, 19.75,
+-LINE_TO, 3.63, 9.48,
+-CUBIC_TO, 2.58, 11.47, 2.02, 13.68, 2, 15.93,
+-CUBIC_TO, 1.98, 18.18, 2.51, 20.4, 3.54, 22.4,
+-CUBIC_TO, 4.56, 24.4, 6.05, 26.13, 7.89, 27.43,
+-CUBIC_TO, 9.72, 28.73, 11.84, 29.57, 14.07, 29.88,
+-LINE_TO, 17.92, 23.2,
+-CLOSE,
+-NEW_PATH,
+-MOVE_TO, 21.27, 10.78,
+-CUBIC_TO, 22.42, 11.93, 23.16, 13.44, 23.38, 15.06,
+-CUBIC_TO, 23.59, 16.68, 23.26, 18.33, 22.44, 19.74,
+-LINE_TO, 22.44, 19.75,
+-LINE_TO, 16.52, 30,
+-CUBIC_TO, 18.77, 29.92, 20.97, 29.3, 22.92, 28.19,
+-CUBIC_TO, 24.88, 27.08, 26.53, 25.52, 27.76, 23.63,
+-CUBIC_TO, 28.98, 21.74, 29.73, 19.59, 29.94, 17.35,
+-CUBIC_TO, 30.15, 15.11, 29.82, 12.86, 28.97, 10.78,
+-H_LINE_TO, 21.27,
+-CLOSE,
+-NEW_PATH,
+-MOVE_TO, 16, 21.28,
+-CUBIC_TO, 18.9, 21.28, 21.25, 18.93, 21.25, 16.03,
+-CUBIC_TO, 21.25, 13.13, 18.9, 10.78, 16, 10.78,
+-CUBIC_TO, 13.1, 10.78, 10.75, 13.13, 10.75, 16.03,
+-CUBIC_TO, 10.75, 18.93, 13.1, 21.28, 16, 21.28,
+-CLOSE,
+-NEW_PATH
++STROKE, 2.2,
++MOVE_TO, 7.3333, 13.3333,
++V_LINE_TO, 8.4,
++CUBIC_TO, 10.4, 7.8667, 13.3333, 6.8, 16, 5.8667,
++CUBIC_TO, 18.6667, 6.8, 21.6, 7.8667, 24.6667, 8.4,
++V_LINE_TO, 13.3333,
++MOVE_TO, 7.4667, 17.4667,
++CUBIC_TO, 8.6667, 21.6, 11.7333, 24.4, 14.2667, 25.3333,
++MOVE_TO, 17.7333, 25.3333,
++CUBIC_TO, 20.2667, 24.4, 23.3333, 21.6, 24.5333, 17.4667,
++MOVE_TO, 7.7333, 16.2667,
++CUBIC_TO, 9.0667, 17.4667, 10.6667, 18.2667, 12.5333, 18.6667,
++MOVE_TO, 20.6667, 12.1333,
++CUBIC_TO, 19.4667, 10.9333, 17.8667, 10.4, 16.1333, 10.4,
++CUBIC_TO, 12.9333, 10.4, 10.5333, 12.8, 10.5333, 16,
++CUBIC_TO, 10.5333, 19.2, 12.9333, 21.6, 16.1333, 21.6,
++CUBIC_TO, 19.2, 21.6, 21.2, 19.7333, 21.6, 16.9333,
++MOVE_TO, 16.2667, 15.3333,
++H_LINE_TO, 25.3333,
+ 
+ CANVAS_DIMENSIONS, 16,
+-MOVE_TO, 10.93, 5.38,
+-CUBIC_TO, 11.49, 5.99, 11.83, 6.77, 11.92, 7.59,
+-CUBIC_TO, 12, 8.42, 11.82, 9.25, 11.41, 9.97,
+-H_LINE_TO, 11.41,
+-LINE_TO, 8.52, 14.98,
+-CUBIC_TO, 9.62, 14.9, 10.68, 14.56, 11.62, 13.99,
+-CUBIC_TO, 12.57, 13.42, 13.36, 12.63, 13.94, 11.7,
+-CUBIC_TO, 14.53, 10.76, 14.88, 9.7, 14.97, 8.6,
+-CUBIC_TO, 15.07, 7.5, 14.9, 6.4, 14.49, 5.38,
+-H_LINE_TO, 10.93,
+-CLOSE,
+-NEW_PATH,
+-MOVE_TO, 4.26, 6.77,
+-CUBIC_TO, 4.52, 5.98, 5.02, 5.3, 5.69, 4.81,
+-CUBIC_TO, 6.36, 4.32, 7.17, 4.06, 8, 4.06,
+-H_LINE_TO, 13.79,
+-CUBIC_TO, 13.17, 3.15, 12.34, 2.4, 11.37, 1.87,
+-CUBIC_TO, 10.41, 1.34, 9.33, 1.04, 8.23, 1,
+-CUBIC_TO, 7.13, 0.97, 6.03, 1.19, 5.03, 1.66,
+-CUBIC_TO, 4.04, 2.13, 3.16, 2.82, 2.48, 3.69,
+-LINE_TO, 4.26, 6.77,
+-CLOSE,
+-NEW_PATH,
+-MOVE_TO, 8.81, 11.85,
+-CUBIC_TO, 7.99, 12.02, 7.15, 11.93, 6.39, 11.59,
+-CUBIC_TO, 5.64, 11.26, 5.01, 10.69, 4.59, 9.97,
+-V_LINE_TO, 9.97,
+-LINE_TO, 1.7, 4.96,
+-CUBIC_TO, 1.22, 5.95, 0.98, 7.04, 1, 8.14,
+-CUBIC_TO, 1.02, 9.25, 1.31, 10.33, 1.83, 11.3,
+-CUBIC_TO, 2.35, 12.27, 3.09, 13.11, 3.99, 13.74,
+-CUBIC_TO, 4.9, 14.37, 5.94, 14.78, 7.03, 14.93,
+-LINE_TO, 8.81, 11.85,
+-CLOSE,
++CIRCLE, 3.3333, 7.6667, 0.8333,
++CIRCLE, 12.6667, 7.6667, 0.8333,
++CIRCLE, 8, 13.3333, 0.8333,
+ NEW_PATH,
+-MOVE_TO, 8, 10.63,
+-CUBIC_TO, 9.45, 10.63, 10.63, 9.45, 10.63, 8,
+-CUBIC_TO, 10.63, 6.55, 9.45, 5.38, 8, 5.38,
+-CUBIC_TO, 6.55, 5.38, 5.38, 6.55, 5.38, 8,
+-CUBIC_TO, 5.38, 9.45, 6.55, 10.63, 8, 10.63,
+-CLOSE,
+-NEW_PATH
++STROKE, 1.1,
++MOVE_TO, 3.6667, 6.6667,
++V_LINE_TO, 4.2,
++CUBIC_TO, 5.2, 3.9333, 6.6667, 3.4, 8, 2.9333,
++CUBIC_TO, 9.3333, 3.4, 10.8, 3.9333, 12.3333, 4.2,
++V_LINE_TO, 6.6667,
++MOVE_TO, 3.7333, 8.7333,
++CUBIC_TO, 4.3333, 10.8, 5.8667, 12.2, 7.1333, 12.6667,
++MOVE_TO, 8.8667, 12.6667,
++CUBIC_TO, 10.1333, 12.2, 11.6667, 10.8, 12.2667, 8.7333,
++MOVE_TO, 3.8667, 8.1333,
++CUBIC_TO, 4.5333, 8.7333, 5.3333, 9.1333, 6.2667, 9.3333,
++MOVE_TO, 10.3333, 6.0667,
++CUBIC_TO, 9.7333, 5.4667, 8.9333, 5.2, 8.0667, 5.2,
++CUBIC_TO, 6.4667, 5.2, 5.2667, 6.4, 5.2667, 8,
++CUBIC_TO, 5.2667, 9.6, 6.4667, 10.8, 8.0667, 10.8,
++CUBIC_TO, 9.6, 10.8, 10.6, 9.8667, 10.8, 8.4667,
++MOVE_TO, 8.1333, 7.6667,
++H_LINE_TO, 12.6667
+diff --git a/ui/webui/resources/cr_components/searchbox/icons/chrome_product_cr23.svg b/ui/webui/resources/cr_components/searchbox/icons/chrome_product_cr23.svg
+index 94d7f791dd4eb7e9bef94ebbefe641ffc3794ef3..b45c8c51106436f997a6e6e54c955becb3c3f1d8 100644
+--- a/ui/webui/resources/cr_components/searchbox/icons/chrome_product_cr23.svg
++++ b/ui/webui/resources/cr_components/searchbox/icons/chrome_product_cr23.svg
+@@ -1 +1,4 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path d="M6.3 9.715a2.303 2.303 0 0 0 1.7.703c.668 0 1.234-.234 1.7-.703a2.3 2.3 0 0 0 .698-1.7c0-.663-.23-1.23-.699-1.699A2.314 2.314 0 0 0 8 5.617c-.668 0-1.234.235-1.7.7a2.311 2.311 0 0 0-.698 1.699A2.3 2.3 0 0 0 6.3 9.715ZM8 11.617c.121 0 .246-.004.375-.008.129-.007.254-.027.375-.058l-1.633 2.8c-1.601-.18-2.922-.874-3.957-2.085-1.039-1.211-1.558-2.625-1.558-4.25a6.283 6.283 0 0 1 .632-2.766l2.664 4.566A3.366 3.366 0 0 0 6.2 11.141 3.579 3.579 0 0 0 8 11.617Zm0-7.199c-.79 0-1.492.23-2.11.7a3.627 3.627 0 0 0-1.288 1.8L2.965 4.082a5.994 5.994 0 0 1 2.21-1.824A6.42 6.42 0 0 1 8 1.618c1.055 0 2.05.25 2.984.75a6.49 6.49 0 0 1 2.301 2.05Zm5.934 1.2c.168.386.285.78.359 1.183.07.398.105.804.105 1.215 0 1.722-.554 3.171-1.664 4.343-1.113 1.172-2.527 1.852-4.25 2.04l2.618-4.583c.152-.277.277-.566.363-.867.09-.3.137-.61.137-.933 0-.446-.086-.871-.25-1.282a3.94 3.94 0 0 0-.684-1.117Zm0 0"/></svg>
+\ No newline at end of file
++<!-- 地址栏搜索操作使用 CSS 蒙版，颜色由当前主题提供。 -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
++  <circle cx="5" cy="11.5" r="1.25"/><circle cx="19" cy="11.5" r="1.25"/><circle cx="12" cy="20" r="1.25"/><path d="M5.5 10V6.3C7.8 5.9 10 5.1 12 4.4C14 5.1 16.2 5.9 18.5 6.3V10M5.6 13.1C6.5 16.2 8.8 18.3 10.7 19M13.3 19C15.2 18.3 17.5 16.2 18.4 13.1M5.8 12.2C6.8 13.1 8 13.7 9.4 14M15.5 9.1C14.6 8.2 13.4 7.8 12.1 7.8C9.7 7.8 7.9 9.6 7.9 12C7.9 14.4 9.7 16.2 12.1 16.2C14.4 16.2 15.9 14.8 16.2 12.7M12.2 11.5H19" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
++</svg>
+diff --git a/ui/webui/resources/cr_components/searchbox/icons/chrome_product_cr23_old.svg b/ui/webui/resources/cr_components/searchbox/icons/chrome_product_cr23_old.svg
+index ac57a12af991b1826b0640be241daf329a7e7df2..b45c8c51106436f997a6e6e54c955becb3c3f1d8 100644
+--- a/ui/webui/resources/cr_components/searchbox/icons/chrome_product_cr23_old.svg
++++ b/ui/webui/resources/cr_components/searchbox/icons/chrome_product_cr23_old.svg
+@@ -1 +1,4 @@
+-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 16 16"><g clip-path="url(#a)"><path fill="#000" d="M5.25 8c0 .76.27 1.4.81 1.94s1.19.81 1.94.81 1.4-.27 1.94-.81.81-1.19.81-1.94-.27-1.4-.81-1.94S8.75 5.25 8 5.25s-1.4.27-1.94.81S5.25 7.25 5.25 8ZM8 12.25c.15 0 .3 0 .44-.02.14-.01.28-.04.42-.07L7.22 15c-1.76-.2-3.24-.95-4.43-2.26C1.6 11.42 1 9.86 1 8.05c0-.49.05-.96.14-1.42.09-.47.23-.91.42-1.33l2.8 4.85c.36.63.86 1.14 1.5 1.52.64.38 1.35.58 2.14.58Zm0-8.4c-.93 0-1.76.27-2.48.82-.72.54-1.23 1.23-1.51 2.07L2.36 3.9C3 3.04 3.81 2.35 4.78 1.83c.98-.53 2.05-.79 3.22-.79 1.17 0 2.22.26 3.19.77.97.5 1.77 1.18 2.42 2.03h-5.6L8 3.85Zm6.41 1.4c.2.43.34.88.44 1.35.1.47.16.95.16 1.45 0 1.81-.59 3.37-1.79 4.67-1.18 1.31-2.64 2.06-4.37 2.27l2.8-4.85c.18-.3.31-.63.4-.98.1-.36.16-.74.16-1.12 0-.55-.1-1.06-.3-1.52-.19-.48-.45-.9-.79-1.28h3.29v.01Z"/></g><defs><clipPath id="a"><path fill="#fff" d="M0 0h16v16H0z"/></clipPath></defs></svg>
+\ No newline at end of file
++<!-- 地址栏搜索操作使用 CSS 蒙版，颜色由当前主题提供。 -->
++<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24">
++  <circle cx="5" cy="11.5" r="1.25"/><circle cx="19" cy="11.5" r="1.25"/><circle cx="12" cy="20" r="1.25"/><path d="M5.5 10V6.3C7.8 5.9 10 5.1 12 4.4C14 5.1 16.2 5.9 18.5 6.3V10M5.6 13.1C6.5 16.2 8.8 18.3 10.7 19M13.3 19C15.2 18.3 17.5 16.2 18.4 13.1M5.8 12.2C6.8 13.1 8 13.7 9.4 14M15.5 9.1C14.6 8.2 13.4 7.8 12.1 7.8C9.7 7.8 7.9 9.6 7.9 12C7.9 14.4 9.7 16.2 12.1 16.2C14.4 16.2 15.9 14.8 16.2 12.7M12.2 11.5H19" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/>
++</svg>

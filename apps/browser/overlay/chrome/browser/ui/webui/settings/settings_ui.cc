@@ -22,6 +22,9 @@
 #include "base/values.h"
 #include "build/branding_buildflags.h"
 #include "build/build_config.h"
+#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+#include "chrome/browser/ui/webui/aegis/link_account_handler.h"
+#endif
 #include "chrome/browser/browser_features.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/commerce/shopping_service_factory.h"
@@ -279,7 +282,6 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   const bool chinese = locale.starts_with("zh");
   const bool traditional = locale == "zh-TW" || locale == "zh-HK";
   html_source->AddString("aegisSettingsTitle", chinese ? (traditional ? "Aegis 功能設定" : "Aegis 功能设置") : "Aegis settings");
-  html_source->AddString("aegisSettingsDescription", chinese ? (traditional ? "集中管理 Aegis 的防護、網站增強、閱讀、手勢、AI 與下載功能。" : "集中管理 Aegis 的防护、网站增强、阅读、手势、AI 与下载功能。") : "Manage Aegis protection, website enhancements, reading, gestures, AI and downloads.");
   html_source->AddString("aegisExperimentsTitle", chinese ? (traditional ? "實驗功能" : "实验功能") : "Experimental features");
   html_source->AddString("aegisExperimentsDescription", chinese ? (traditional ? "MINIM、PhishLang 段落分析實驗，預設關閉" : "MINIM、PhishLang 段落分析实验，默认关闭") : "MINIM and PhishLang paragraph analysis experiments, off by default");
   html_source->AddString("aegisAiTitle", chinese ? (traditional ? "AI 與模型" : "AI 与模型") : "AI and models");
@@ -294,12 +296,38 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   html_source->AddString("aegisToolsTitle", chinese ? (traditional ? "本機工具連線" : "本机工具连接") : "Local tool connections");
   html_source->AddString("aegisAgentSettingsTitle", chinese ? (traditional ? "助手模型設定" : "助手模型设置") : "Assistant model settings");
   html_source->AddString("aegisSharedModelDescription", chinese ? (traditional ? "摘要與助手共用基礎模型連線；儲存任一模型表單會更新這個連線。助手的模型池與路由、TypeSafe 金鑰另行管理。" : "摘要与助手共用基础模型连接；保存任一模型表单会更新这个连接。助手的模型池与路由、TypeSafe 密钥另行管理。") : "Summaries and the assistant share the base model connection. Saving either model form updates that connection. The assistant model pool, routing and TypeSafe key are managed separately.");
+  html_source->AddString(
+      "aegisLinkDescription",
+      chinese ? (traditional ? "跨裝置同步書籤、瀏覽記錄和設定"
+                             : "跨设备同步书签、浏览记录和设置")
+              : "Sync bookmarks, browsing history and settings across devices");
   html_source->AddString("aegisEnhancementsDescription", chinese ? (traditional ? "網站規則與腳本管理入口" : "网站规则与脚本管理入口") : "Site rules and script manager");
   html_source->AddString("aegisReadingDescription", chinese ? (traditional ? "預設外觀、自動預覽網站與翻譯語言包" : "默认外观、自动预览网站与翻译语言包") : "Default appearance, automatic previews and language packs");
   html_source->AddString("aegisGesturesDescription", chinese ? (traditional ? "手勢動作、軌跡、網站例外與練習" : "手势动作、轨迹、网站例外与练习") : "Actions, trails, site exceptions and practice");
   html_source->AddString("aegisAiDescription", chinese ? (traditional ? "助手、摘要、共用連線與模型池" : "助手、摘要、共用连接与模型池") : "Assistant, summaries, shared connection and model pool");
   html_source->AddString("aegisDownloadsDescription", chinese ? (traditional ? "並行下載策略與種子新任務預設值" : "并行下载策略与种子新任务默认值") : "Parallel download policy and torrent task defaults");
   html_source->AddString("aegisToolsDescription", chinese ? (traditional ? "本機 AI 工具連線、權限與連線狀態" : "本机 AI 工具连接、权限与连接状态") : "Local AI tool access, permissions and connection status");
+  // 桌面普通资料可管理账号；代理还要求 Windows x64 的本地订阅服务。
+#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+  const bool account_available = profile->IsRegularProfile() && !profile->IsOffTheRecord();
+  if (account_available)
+    web_ui->AddMessageHandler(std::make_unique<LinkAccountHandler>());
+#else
+  constexpr bool account_available = false;
+#endif
+  html_source->AddBoolean("aegisLinkAvailable", account_available);
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+  html_source->AddBoolean("aegisProxyAvailable", account_available);
+#else
+  html_source->AddBoolean("aegisProxyAvailable", false);
+#endif
+  html_source->AddString("aegisScriptsTitle", chinese ? (traditional ? "使用者腳本管理員" : "用户脚本管理器") : "User script manager");
+  html_source->AddString("aegisProxyTitle", chinese ? (traditional ? "代理設定" : "代理设置") : "Proxy settings");
+  html_source->AddString(
+      "aegisProxyDescription",
+      chinese ? (traditional ? "選擇代理模式和節點，查看連線狀態"
+                             : "选择代理模式和节点，查看连接状态")
+              : "Choose a proxy mode and node, and check connection status");
   html_source->AddString("aegisEnhancementsTitle", chinese ? (traditional ? "網站增強與腳本" : "网站增强与脚本") : "Website enhancements and scripts");
   html_source->AddString("aegisReadingTitle", chinese ? (traditional ? "閱讀與 Markdown" : "阅读与 Markdown") : "Reading and Markdown");
   html_source->AddString("aegisGesturesTitle", chinese ? (traditional ? "滑鼠手勢" : "鼠标手势") : "Mouse gestures");

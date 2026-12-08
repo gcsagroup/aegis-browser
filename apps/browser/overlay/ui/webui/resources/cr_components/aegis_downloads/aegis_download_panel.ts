@@ -1,5 +1,6 @@
 // Copyright 2026 GCSA
 
+import {CrToggleElement} from '//resources/cr_elements/cr_toggle/cr_toggle.js';
 import {loadTimeData} from '//resources/js/load_time_data.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 
@@ -396,6 +397,12 @@ export class AegisDownloadPanelElement extends CrLitElement {
     ].join('\n');
   }
 
+  /** 点击选项文字与点击原生开关等效，开关自身的点击只处理一次。 */
+  protected onProtocolOptionClick_(event: MouseEvent) {
+    const toggle = (event.currentTarget as HTMLElement).querySelector('cr-toggle');
+    if (toggle instanceof CrToggleElement && !event.composedPath().includes(toggle)) toggle.click();
+  }
+
   protected onFileSelectionChange_(event: Event) {
     const input = event.target as HTMLInputElement;
     const index = Number(input.dataset['fileIndex']);
@@ -476,9 +483,9 @@ export class AegisDownloadPanelElement extends CrLitElement {
     try {
       const result: TorrentStartResult = await this.request_(
           'startTorrent', requestId, [...this.selectedFiles_], {
-            enableDht: this.shadowRoot.querySelector<HTMLInputElement>('#dht')
+            enableDht: this.shadowRoot.querySelector<CrToggleElement>('#dht')
                            ?.checked === true,
-            enablePex: this.shadowRoot.querySelector<HTMLInputElement>('#pex')
+            enablePex: this.shadowRoot.querySelector<CrToggleElement>('#pex')
                            ?.checked === true,
             downloadLimitKib: downloadLimit,
             uploadLimitKib: uploadLimit,

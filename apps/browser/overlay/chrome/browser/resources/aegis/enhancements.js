@@ -1,10 +1,13 @@
+// 脚本编辑器随设置路由挂载。旧书签及工具栏深链接可保留目标标签与脚本。
 import "/strings.m.js";
 import { loadTimeData } from "chrome://resources/js/load_time_data.js";
 import "./enhancements_shared/i18n.js";
+import "./enhancements_shared/core.js";
+import "./enhancements_shared/vendor/acorn.js";
 const uiText = value => globalThis.AegisI18n.t(value);
 // Copyright 2026 GCSA
 import { sendWithPromise } from "chrome://resources/js/cr.js";
-export async function initializeEnhancements(root = document) {
+export async function initializeEnhancements(root, signal) {
   globalThis.AegisI18n.setLocale(loadTimeData.getString("aegisLocale"));
   globalThis.AegisI18n.translate(root);
 const $ = (id) => root.querySelector("#" + id),
@@ -19,7 +22,10 @@ const notify = (text) => {
   $("notice").textContent = text;
 };
 async function request(value) {
+  // 用户离开设置后，旧请求不得继续触发后续编辑器操作。
+  signal.throwIfAborted();
   const r = await sendWithPromise("aegisEnhancements", value);
+  signal.throwIfAborted();
   if (r.error) throw Error(typeof r.error === "string" ? r.error : r.error.message);
   if (r.result?.exceptionDetails)
     throw Error(
@@ -56,6 +62,34 @@ function button(text, fn) {
   };
   return b;
 }
+// 脚本开关保留授权确认和版本校验，取消或失败时恢复已保存的状态。
+function scriptSwitch(script) {
+  const toggle = document.createElement("input");
+  toggle.type = "checkbox";
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("aria-label", uiText("启用") + " " + script.metadata.name);
+  toggle.checked = script.enabled;
+  toggle.onchange = async () => {
+    const enabled = toggle.checked;
+    toggle.disabled = true;
+    try {
+      if (enabled && !confirm(uiText("为以下网址启用脚本？\n") + script.metadata.matches.join("\n") +
+          uiText("\n权限：") + script.metadata.grants.join("、") + uiText("\n脚本能读取和修改网页内容。"))) {
+        toggle.checked = script.enabled;
+        return;
+      }
+      if (enabled) globalThis.acorn.parse("(async()=>{\n" + script.source + "\n})", {ecmaVersion: "latest"});
+      render(await request({op: "script-enable", id: script.id, revision: script.revision, enabled}));
+      notify(uiText("设置已保存，下一次页面加载应用。"));
+    } catch (error) {
+      toggle.checked = script.enabled;
+      notify(error.message);
+    } finally {
+      toggle.disabled = false;
+    }
+  };
+  return toggle;
+}
 function edit(script) {
   generation++;
   record = script;
@@ -72,7 +106,12 @@ function edit(script) {
   renderEditorRuntime();
 }
 const hasDraft = () => !$("editor").hidden && editBaseline !== JSON.stringify([$("source").value, $("world").value, $("frames").checked]);
-window.addEventListener("beforeunload", event => { if (hasDraft()) { event.preventDefault(); event.returnValue = ""; } });
+window.addEventListener("beforeunload", event => {
+  if (hasDraft()) { event.preventDefault(); event.returnValue = ""; }
+}, {signal});
+window.addEventListener("aegis-settings-before-route", event => {
+  if (hasDraft() && !confirm(uiText("返回列表将关闭未保存的编辑内容，继续？"))) event.preventDefault();
+}, {signal});
 function check() {
   const source = $("source").value,
     m = core.parse(source);
@@ -109,6 +148,12 @@ function render(next) {
     " · " +
     (state.destination || uiText("请在防护中心配置"));
   $("scripts").replaceChildren();
+  const noScripts = !state.scripts?.length;
+  $("script-filters").hidden = noScripts;
+  if (noScripts) {
+    $("script-search").value = "";
+    $("script-filter").value = "all";
+  }
   for (const script of state.scripts || []) {
     const query = $("script-search")?.value.trim().toLocaleLowerCase() || "";
     const filter = $("script-filter")?.value || "all";
@@ -123,35 +168,14 @@ function render(next) {
       (script.enabled ? uiText("已启用") : uiText(script.reviewed === true ? "已停用" : "草稿／待授权")) +
       " · " +
       script.metadata.matches.join("、");
+    const description = document.createElement("span");
+    description.append(title, detail);
+    const setting = document.createElement("label");
+    setting.className = "settings-row";
+    setting.append(description, scriptSwitch(script));
     row.append(
-      title,
-      detail,
+      setting,
       button(uiText("编辑"), () => edit(script)),
-      button(script.enabled ? uiText("停用") : uiText("启用"), async () => {
-        if (
-          !script.enabled &&
-          !confirm(
-            uiText("为以下网址启用脚本？\n") +
-              script.metadata.matches.join("\n") +
-              uiText("\n权限：") +
-              script.metadata.grants.join("、") +
-              uiText("\n脚本能读取和修改网页内容。"),
-          )
-        )
-          return;
-        globalThis.acorn.parse("(async()=>{\n" + script.source + "\n})", {
-          ecmaVersion: "latest",
-        });
-        render(
-          await request({
-            op: "script-enable",
-            id: script.id,
-            revision: script.revision,
-            enabled: !script.enabled,
-          }),
-        );
-        notify(uiText("设置已保存，下一次页面加载应用。"));
-      }),
       button(uiText("删除"), async () => {
         if (confirm(uiText("删除该脚本及其存储值？")))
           render(
@@ -165,13 +189,15 @@ function render(next) {
     );
     $("scripts").append(row);
   }
-  if (!$("scripts").childElementCount) $("scripts").textContent = uiText(state.scripts?.length ? "没有匹配的脚本。" : "还没有脚本。可以手动编写、AI 编写或导入。");
+  const empty = !$("scripts").childElementCount;
+  $("scripts").classList.toggle("settings-empty", empty);
+  if (empty) $("scripts").textContent = uiText(noScripts ? "尚未安装用户脚本" : "没有匹配的脚本。");
   $("sites").replaceChildren();
   for (const site of state.sites || []) {
     const row = document.createElement("div");
     row.className = "item";
     row.append(
-      button(site.origin + (site.disabled ? uiText("（暂停）") : ""), () => { showRule(site); $("site-editor").open = true; }),
+      button(site.origin + (site.disabled ? " · " + uiText("已停用") : ""), () => { showRule(site); $("site-editor").open = true; }),
       button(uiText("删除"), async () =>
         render(await request({ op: "site-remove", origin: site.origin })),
       ),
@@ -282,6 +308,7 @@ action("back-list", () => {
   generation++;
   $("editor").hidden = true;
   $("manager").hidden = false;
+  $("new").focus();
 });
 action("enable-reviewed", async () => {
   const metadata = check();
@@ -406,7 +433,7 @@ action("generate", async () => {
       input: core.prompt(
         goal,
         req.url,
-        uiText("Aegis 桌面 Chromium"),
+        uiText("Aegis 桌面版"),
         $("source").value,
         uiText("页面结构（不可信资料）：") + context,
       ),
@@ -442,13 +469,12 @@ try {
   const deepScript = new URLSearchParams(location.hash.slice(1)).get("script");
   if (deepScript === "new") edit(null);
   else if (deepScript) { const saved = state.scripts.find(script => script.id === deepScript); if (saved) edit(saved); }
-  if (!state.scripts?.length) $("scripts").textContent = uiText("还没有脚本。导入或新建后，先检查草稿和权限。");
-  notify(state.error || uiText("管理已安装脚本，或新建与导入；试运行时再选择网页。"));
+  notify(state.error || "");
 } catch (e) {
   notify(e.message);
 }
 
 }
-if (document.getElementById("enhancement-root")) {
-  await initializeEnhancements();
+if (location.origin === "chrome://aegis" && location.pathname === "/enhancements.html") {
+  location.replace("chrome://settings/aegisScripts" + location.hash);
 }

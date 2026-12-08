@@ -30,15 +30,6 @@ main {
   padding:0 24px;
 }
 
-.back {
-  color:var(--muted);
-  text-decoration:none;
-}
-
-.back:hover {
-  text-decoration:underline;
-}
-
 header {
   margin:28px 0;
 }
@@ -80,25 +71,10 @@ section {
   margin:18px 0;
 }
 
-.switch-row {
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:16px;
-  padding:12px 0;
-  border-bottom:1px solid var(--line);
-}
-
 .switch-row small {
   display:block;
-  font-size:12px;
-  margin-top:3px;
-}
-
-input[type=checkbox] {
-  accent-color:var(--accent);
-  width:19px;
-  height:19px;
+  font-size:inherit;
+  margin-top:2px;
 }
 
 .threshold {
@@ -211,7 +187,6 @@ polyline {
 
 button,
 input:not([type=range], [type=checkbox]),
-select,
 textarea {
   font:inherit;
   border:1px solid var(--line);
@@ -254,7 +229,6 @@ button.remove {
 }
 
 input:focus-visible,
-select:focus-visible,
 button:focus-visible,
 textarea:focus-visible,
 #practice:focus-visible {
@@ -309,8 +283,7 @@ footer {
     width:100%;
   }
   button,
-input:not([type=range], [type=checkbox]),
-select {
+input:not([type=range], [type=checkbox]) {
     padding:8px;
   }
   .section-head {
@@ -399,9 +372,6 @@ select {
   min-width:0;
 }
 
-.switch-row input[type=checkbox] {
-  flex:none;
-}
 
 .binding-edit select,
 #add-site-form input {

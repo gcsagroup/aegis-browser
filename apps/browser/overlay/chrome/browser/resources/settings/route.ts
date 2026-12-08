@@ -143,7 +143,14 @@ function createRoutes(): SettingsRoutes {
   // Root page.
   r.BASIC = new Route('/');
   r.AEGIS = r.BASIC.createSection('/aegis', 'aegis', loadTimeData.getString('aegisSettingsTitle'));
+  if (loadTimeData.getBoolean('aegisLinkAvailable')) {
+    r.AEGIS_LINK = r.AEGIS.createSection('/aegisLink', 'aegisLink', 'Aegis Link');
+  }
   r.AEGIS_ENHANCEMENTS = r.AEGIS.createSection('/aegisEnhancements', 'aegisEnhancements', loadTimeData.getString('aegisEnhancementsTitle'));
+  r.AEGIS_SCRIPTS = r.AEGIS_ENHANCEMENTS.createSection('/aegisScripts', 'aegisScripts', loadTimeData.getString('aegisScriptsTitle'));
+  if (loadTimeData.getBoolean('aegisProxyAvailable')) {
+    r.AEGIS_PROXY = r.AEGIS.createSection('/aegisProxy', 'aegisProxy', loadTimeData.getString('aegisProxyTitle'));
+  }
   r.AEGIS_READING = r.AEGIS.createSection('/aegisReading', 'aegisReading', loadTimeData.getString('aegisReadingTitle'));
   r.AEGIS_GESTURES = r.AEGIS.createSection('/aegisGestures', 'aegisGestures', loadTimeData.getString('aegisGesturesTitle'));
   r.AEGIS_PRIVACY = r.AEGIS.createSection('/aegisPrivacy', 'aegisPrivacy', loadTimeData.getString('aegisPrivacyTitle'));

@@ -37,9 +37,10 @@ export function initializeMobileSettings(
       'Manage downloads, Metalink mirrors and download history. Torrents and magnet links are not supported on Android.',
       '管理一般下載、Metalink 鏡像下載與下載記錄。Android 版暫不支援種子或磁力連結。');
   const back = document.createElement('a');
-  back.className = 'mobile-settings-back';
+  back.className = 'mobile-settings-back settings-back';
   back.href = '#home';
-  back.textContent = '← ' + title;
+  back.title = title;
+  back.setAttribute('aria-label', title);
   header.before(back);
   const nav = document.createElement('nav');
   nav.className = 'mobile-settings-nav';
@@ -63,7 +64,7 @@ export function initializeMobileSettings(
       for (const node of main.querySelectorAll(group.selectors)) page.append(node);
     } else {
       const card = document.createElement('section');
-      card.className = 'mobile-settings-card';
+      card.className = 'mobile-settings-card settings-card';
       const description = document.createElement('p');
       description.textContent = group.id === 'reading' ? text(
           '整理已打开网页、保存阅读资料和批注，或管理本机翻译语言包。',

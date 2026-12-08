@@ -1,0 +1,154 @@
+From 03725fd89b204ff190fc3e6b66bc582ef47d4820 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 15:30:43 +0800
+Subject: [PATCH] Give the signed-out proxy menu a compact connection summary
+
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 868811c7846a52a039a453cc8c148d4cb26c6457..d4b350cb08b4fa9dbd34ba8378c4930bb0e4b0a8 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -298,6 +298,42 @@ views::Label* Heading(views::View* row, std::u16string text,
+   return label;
+ }
+ 
++// 访客只看到当前连接及一个登录操作。说明列可随窗口宽度换行，按钮保留自然宽度。
++void AppendSignedOutProxyRow(views::View* panel,
++                             CopyText copy,
++                             base::RepeatingClosure sign_in) {
++  auto* row = Row(panel);
++  auto* layout = static_cast<views::BoxLayout*>(row->GetLayoutManager());
++  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
++  layout->set_between_child_spacing(12);
++  layout->set_inside_border_insets(gfx::Insets::VH(4, 0));
++
++  auto* globe = row->AddChildView(std::make_unique<views::ImageView>(
++      ui::ImageModel::FromVectorIcon(vector_icons::kGlobeIcon,
++                                     ui::kColorIconSecondary, 20)));
++  globe->SetPreferredSize(gfx::Size(36, 36));
++  globe->SetBackground(views::CreateRoundedRectBackground(ui::kColorSysSurface2, 18));
++  globe->GetViewAccessibility().SetIsIgnored(true);
++
++  auto* details = row->AddChildView(std::make_unique<views::View>());
++  details->SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
++  Flex(row, details);
++  auto* status = Caption(details, copy(u"当前直连", u"Direct connection", u"目前直連"));
++  status->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
++  status->SetEnabledColor(ui::kColorLabelForeground);
++  auto* hint = Caption(details, copy(u"登录后可选择订阅节点", u"Sign in to choose proxy nodes",
++                                    u"登入後可選擇訂閱節點"));
++  hint->SetTextStyle(views::style::STYLE_BODY_4);
++  hint->SetMultiLine(true);
++
++  auto* login = Action(row, copy(u"登录 Aegis Link", u"Sign in to Aegis Link",
++                                u"登入 Aegis Link"), std::move(sign_in));
++  login->SetStyle(ui::ButtonStyle::kProminent);
++  login->SetCornerRadius(16);
++  login->SetCustomPadding(gfx::Insets::VH(7, 12));
++}
++
+ }  // namespace
+ 
+ bool UpdateLatencyOnly(views::View* panel,
+@@ -345,6 +381,10 @@ void AppendProxyMenu(
+     base::RepeatingClosure settings,
+     base::RepeatingClosure sign_in) {
+   const auto owner = Read(state, "account");
++  if (owner.empty()) {
++    AppendSignedOutProxyRow(panel, copy, std::move(sign_in));
++    return;
++  }
+   const auto mode = Read(state, "mode");
+   const auto node = Read(state, "node");
+   const auto status = Read(state, "status");
+@@ -361,21 +401,6 @@ void AppendProxyMenu(
+   const auto title = copy(u"代理模式", u"Proxy mode", u"代理模式");
+   auto* heading = Heading(header, title, vector_icons::kGlobeIcon);
+   heading->SetTooltipText(scope);
+-  if (owner.empty()) {
+-    // 未绑定账号时路由使用直连。页首展示现状，第二行解释登录用途。
+-    Flex(header, heading);
+-    Caption(header, copy(u"当前直连", u"Direct connection", u"目前直連"));
+-    auto* actions = Row(panel);
+-    auto* hint = Caption(actions, copy(u"登录后可选择订阅节点。",
+-                                      u"Sign in to choose proxy nodes.",
+-                                      u"登入後可選擇訂閱節點。"));
+-    hint->SetMultiLine(true);
+-    Flex(actions, hint);
+-    auto* button = Action(actions, copy(u"登录 Aegis Link", u"Sign in to Aegis Link",
+-                                        u"登入 Aegis Link"), std::move(sign_in));
+-    button->SetStyle(ui::ButtonStyle::kTonal);
+-    return;
+-  }
+   if (available || mode != "direct") {
+     Flex(header, heading);
+     auto* modes = Row(panel, true);
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+index 3b8891f135f621dd7b3f7ac2f8a8cc5f99ce228e..8e2db60f8a789c50f9d9a8448311c270a662f12b 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+@@ -15,6 +15,7 @@
+ #include "ui/views/test/button_test_api.h"
+ #include "ui/views/test/views_test_base.h"
+ #include "ui/views/view_utils.h"
++#include "ui/views/widget/widget.h"
+ 
+ namespace aegis::link {
+ namespace {
+@@ -36,15 +37,18 @@ TEST_F(AegisProxyMenuTest, SignedOutShowsOnlyExplicitLoginAction) {
+                   base::DoNothing(), &Chinese, base::DoNothing(),
+                   base::BindRepeating(count, &settings),
+                   base::BindRepeating(count, &sign_ins));
+-  ASSERT_EQ(panel.children().size(), 2u);
+-  const auto& header = panel.children().front()->children();
+-  ASSERT_EQ(header.size(), 3u);
+-  const auto* status = views::AsViewClass<views::Label>(header[2]);
++  ASSERT_EQ(panel.children().size(), 1u);
++  const auto& row = panel.children().front()->children();
++  ASSERT_EQ(row.size(), 3u);
++  const auto& details = row[1]->children();
++  ASSERT_EQ(details.size(), 2u);
++  const auto* status = views::AsViewClass<views::Label>(details.front());
+   ASSERT_TRUE(status);
+   EXPECT_EQ(status->GetText(), u"当前直连");
+-  const auto& actions = panel.children().back()->children();
+-  ASSERT_EQ(actions.size(), 2u);
+-  auto* login = views::AsViewClass<views::MdTextButton>(actions.back());
++  const auto* hint = views::AsViewClass<views::Label>(details.back());
++  ASSERT_TRUE(hint);
++  EXPECT_EQ(hint->GetText(), u"登录后可选择订阅节点");
++  auto* login = views::AsViewClass<views::MdTextButton>(row.back());
+   ASSERT_TRUE(login);
+   EXPECT_EQ(login->GetText(), u"登录 Aegis Link");
+   EXPECT_EQ(settings, 0);
+@@ -54,6 +58,29 @@ TEST_F(AegisProxyMenuTest, SignedOutShowsOnlyExplicitLoginAction) {
+   EXPECT_EQ(sign_ins, 1);
+ }
+ 
++// 英文按钮较长，在标准弹窗及更窄的内容区都完整显示，说明文字在剩余宽度内换行。
++TEST_F(AegisProxyMenuTest, SignedOutTextFitsBesideLogin) {
++  auto widget = CreateTestWidget(views::Widget::InitParams::CLIENT_OWNS_WIDGET);
++  auto* panel = widget->SetContentsView(std::make_unique<views::View>());
++  panel->SetUseDefaultFillLayout(true);
++  AppendProxyMenu(panel, base::DictValue(), "", base::DoNothing(),
++                  [](std::u16string_view, std::u16string_view en,
++                     std::u16string_view) { return std::u16string(en); },
++                  base::DoNothing(), base::DoNothing(), base::DoNothing());
++  auto* row = panel->children().front().get();
++  const auto* details = row->children()[1].get();
++  const auto* hint = details->children().back().get();
++  const auto* login = row->children().back().get();
++  for (int width : {336, 304}) {
++    widget->SetBounds(gfx::Rect(0, 0, width, row->GetHeightForWidth(width)));
++    widget->LayoutRootViewIfNecessary();
++    EXPECT_LE(details->bounds().right(), login->x());
++    EXPECT_EQ(login->GetPreferredSize().width(), login->width());
++    EXPECT_LE(login->bounds().right(), width);
++    EXPECT_GE(hint->height(), hint->GetHeightForWidth(hint->width()));
++  }
++}
++
+ // 已登录但尚无节点时，加载、订阅错误与空列表都保留订阅状态。
+ TEST_F(AegisProxyMenuTest, AccountWithoutNodesKeepsSubscriptionStatus) {
+   for (const auto& [flag, text] :

@@ -3,6 +3,10 @@
 (function () {
   "use strict";
   const messages = {
+  "登录 Aegis Link": ["Sign in to Aegis Link", "登入 Aegis Link"],
+  "登录后可在设备间同步书签、浏览记录和设置。": ["Sign in to sync bookmarks, browsing history and settings across devices.", "登入後可在裝置間同步書籤、瀏覽記錄和設定。"],
+  "当前使用直连。登录后可查看订阅节点并选择代理模式。": ["You’re connected directly. Sign in to view subscription nodes and choose a proxy mode.", "目前使用直接連線。登入後可查看訂閱節點並選擇代理模式。"],
+  "无法打开登录页，请重试。": ["Couldn’t open the sign-in page. Try again.", "無法開啟登入頁，請重試。"],
   "为以下网址启用脚本？\n": [
     "Enable the script on these URLs?\n",
     "為以下網址啟用腳本？\n"
@@ -227,13 +231,13 @@
     "PDF actions work only in the built-in PDF viewer. Other actions keep their usual behavior.",
     "PDF 專用動作僅在內置 PDF 閱讀器內生效。普通動作在 PDF 中含義不變。"
   ],
-  "← 返回脚本列表": [
-    "← Back to scripts",
-    "← 返回腳本列表"
+  "返回脚本列表": [
+    "Back to scripts",
+    "返回腳本列表"
   ],
-  "← 返回设置": [
-    "← Back to settings",
-    "← 返回設定"
+  "返回设置": [
+    "Back to settings",
+    "返回設定"
   ],
   "← 阅读库": [
     "← Reading library",
@@ -250,10 +254,6 @@
   "中文": [
     "Chinese",
     "中文"
-  ],
-  "临时暂停由当前网站盾牌控制，保留钓鱼防护。": [
-    "Pause protection from the current site's shield. Phishing protection stays active.",
-    "臨時暫停由當前網站盾牌控制，保留釣魚防護。"
   ],
   "也应用于子域名": [
     "Also apply to subdomains",
@@ -507,10 +507,6 @@
     "Print / export PDF",
     "打印 / 導出 PDF"
   ],
-  "打开 Markdown 文件": [
-    "Open Markdown file",
-    "打開 Markdown 檔案"
-  ],
   "打开 Markdown 文档": [
     "Open Markdown document",
     "打開 Markdown 文檔"
@@ -599,9 +595,9 @@
     "Show trail and action hints",
     "顯示軌跡與動作提示"
   ],
-  "暂停本站增强": [
-    "Pause enhancements on this site",
-    "暫停本站增強"
+  "关闭本站增强": [
+    "Turn off enhancements on this site",
+    "關閉本站增強"
   ],
   "更多文档操作": [
     "More document actions",
@@ -654,6 +650,10 @@
   "正在读取设置…": [
     "Loading settings…",
     "正在讀取設定…"
+  ],
+  "配置读取失败。请重试后再修改。": [
+    "Settings could not be loaded. Retry before editing.",
+    "設定讀取失敗。請重試後再修改。"
   ],
   "正文宽度": [
     "Text width",
@@ -991,9 +991,9 @@
     "",
     " 版"
   ],
-  "Aegis 桌面 Chromium": [
-    "Aegis desktop Chromium",
-    "Aegis 桌面 Chromium"
+  "Aegis 桌面版": [
+    "Aegis for desktop",
+    "Aegis 桌面版"
   ],
   "仅支持普通 HTTP/HTTPS 网站。": [
     "Only regular HTTP/HTTPS sites are supported.",
@@ -1259,6 +1259,10 @@
     "Preview preference saved. It applies the next time you visit a Markdown source.",
     "網站預覽設置已保存，下次訪問 Markdown 原文時應用。"
   ],
+  "原文页已关闭或已跳转，请重新选择文档。": [
+    "The source page was closed or changed. Select the document again.",
+    "原文頁已關閉或已跳轉，請重新選擇文件。"
+  ],
   "请先打开在线 Markdown 原文页。": [
     "Open an online Markdown source page first.",
     "請先打開在線 Markdown 原文頁。"
@@ -1303,9 +1307,9 @@
     "No action runs. Draw a clear horizontal or vertical direction.",
     "不執行操作；請畫清楚的水平或垂直方向。"
   ],
-  "临时暂停防护请使用当前网站盾牌；浏览器网站权限在下方管理。": [
-    "Use the current site's shield to pause protection. Manage browser site permissions below.",
-    "暫時停止防護請使用目前網站盾牌；瀏覽器網站權限在下方管理。"
+  "使用地址栏旁的盾牌开启或停止本站防护。": [
+    "Use the shield next to the address bar to turn site protection on or off.",
+    "使用網址列旁的盾牌開啟或停止本站防護。"
   ],
   "为指定网站恢复右键菜单、选取和复制。保存后重新加载网页生效。": [
     "Restore context menus, selection and copying on selected sites. Reload the site after saving.",
@@ -1475,21 +1479,21 @@
     "Enter directions manually",
     "手動輸入方向"
   ],
-  "打开 Markdown 文件 →": [
-    "Open a Markdown file →",
-    "開啟 Markdown 檔案 →"
+  "打开 Markdown 文件": [
+    "Open a Markdown file",
+    "開啟 Markdown 檔案"
   ],
-  "打开下载中心 →": [
-    "Open Downloads →",
-    "開啟下載中心 →"
+  "打开下载中心": [
+    "Open Downloads",
+    "開啟下載中心"
   ],
   "打开文档、管理阅读库、翻译和批注。": [
     "Open documents, manage your library, translate and annotate.",
     "開啟文件、管理閱讀庫、翻譯及批註。"
   ],
-  "打开阅读工作区 →": [
-    "Open reading workspace →",
-    "開啟閱讀工作區 →"
+  "打开阅读工作区": [
+    "Open reading workspace",
+    "開啟閱讀工作區"
   ],
   "执行动作": [
     "Action",
@@ -1559,9 +1563,9 @@
     "View page execution details",
     "查看網頁執行詳情"
   ],
-  "查看防护详情与诊断 →": [
-    "View protection details and diagnostics →",
-    "查看防護詳情與診斷 →"
+  "查看防护详情与诊断": [
+    "View protection details and diagnostics",
+    "查看防護詳情與診斷"
   ],
   "标签页": [
     "Tabs",
@@ -1651,17 +1655,17 @@
     "Manage installed scripts, create or import. Select a page when you test a script.",
     "管理已安裝腳本，或新增及匯入；試執行時再選擇網頁。"
   ],
-  "管理用户脚本 →": [
-    "Manage user scripts →",
-    "管理使用者腳本 →"
+  "管理脚本": [
+    "Manage scripts",
+    "管理腳本"
   ],
   "绘制并设置手势": [
     "Draw and configure a gesture",
     "繪製並設定手勢"
   ],
-  "编写、导入和管理脚本；试运行时再选择目标网页。": [
-    "Write, import and manage scripts; select a target page when testing.",
-    "編寫、匯入及管理腳本；試執行時再選擇目標網頁。"
+  "编写、导入和试运行用户脚本。": [
+    "Write, import and test user scripts.",
+    "編寫、匯入及試執行使用者腳本。"
   ],
   "编辑继承的父网站规则": [
     "Edit the inherited parent-site rule",
@@ -1763,13 +1767,13 @@
     "Enter a hostname",
     "輸入網域"
   ],
-  "还没有网站规则。点击“添加网站”开始。": [
-    "No site rules yet. Choose Add site to begin.",
-    "尚無網站規則。點選「新增網站」開始。"
+  "尚未添加网站规则": [
+    "No site rules yet",
+    "尚未新增網站規則"
   ],
-  "还没有脚本。可以手动编写、AI 编写或导入。": [
-    "No scripts yet. Write manually, use AI, or import a script.",
-    "尚無腳本。可以手動編寫、AI 編寫或匯入。"
+  "尚未安装用户脚本": [
+    "No user scripts installed",
+    "尚未安裝使用者腳本"
   ],
   "这个方向已重新绑定，请先检查现有动作。": [
     "This direction has been rebound. Check its current action first.",

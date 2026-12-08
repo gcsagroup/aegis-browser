@@ -1,0 +1,382 @@
+From 0d20000ddcef9af25c1a9de7b4d3e6b0906900a6 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Tue, 8 Dec 2026 15:21:20 +0800
+Subject: [PATCH] Show direct connection and explicit sign-in in the shield
+ menu
+
+
+diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
+index e845db10ecaa8abe88e591bb095ce443e3e677d3..8802eb35e03763e099ef4415989e2b5b657c4c7a 100644
+--- a/chrome/browser/ui/views/profiles/BUILD.gn
++++ b/chrome/browser/ui/views/profiles/BUILD.gn
+@@ -429,12 +429,11 @@ if (is_win || is_mac || is_linux) {
+       "//chrome/browser/ui/profiles",
+       "//chrome/browser/ui/signin",
+       "//chrome/browser/ui/sync",
+-      "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/ui/user_education",
+       "//chrome/browser/ui/views:color_provider_browser_helper",
+       "//chrome/browser/ui/views/controls",
+       "//chrome/browser/ui/web_applications",
+-      "//chrome/browser/ui/webui/aegis:link_browser_login",
++      "//chrome/browser/ui/webui/aegis:link_login_tab",
+       "//chrome/browser/ui/webui/aegis:link_signout_dialog",
+       "//chrome/browser/ui/webui/signin",
+       "//chrome/browser/ui/webui/signin:signin_ui_error",
+@@ -452,7 +451,6 @@ if (is_win || is_mac || is_linux) {
+       "//components/tabs:public",
+       "//components/user_education/common",
+       "//components/vector_icons",
+-      "//content/public/browser",
+       "//ui/base",
+       "//ui/color:color_headers",
+       "//ui/gfx",
+diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+index 5a834dfefc35424196e65f70d3fc09deb1db6298..c4c264c7d373d96ea8bc0bb05d6f32552cae7426 100644
+--- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
++++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+@@ -77,10 +77,8 @@
+ #include "components/feature_engagement/public/feature_constants.h"
+ #include "chrome/common/aegis/link_account.h"
+ #include "chrome/browser/ui/singleton_tabs.h"
+-#include "chrome/browser/ui/tabs/tab_strip_model.h"
+-#include "chrome/browser/ui/webui/aegis/link_browser_login.h"
++#include "chrome/browser/ui/webui/aegis/link_login_tab.h"
+ #include "chrome/browser/ui/webui/aegis/link_signout_dialog.h"
+-#include "content/public/browser/web_contents.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/signin/core/browser/account_preview_data_service.h"
+@@ -122,22 +120,6 @@
+ 
+ namespace {
+ 
+-// 复用本窗口由浏览器发起的登录；新标签首次导航即为门户，保留用户原来的标签。
+-void OpenAegisLoginTab(BrowserWindowInterface* browser) {
+-  auto* tabs = browser->GetTabStripModel();
+-  for (int i = 0; i < tabs->count(); ++i) {
+-    if (aegis::link::IsBrowserLoginInProgress(tabs->GetWebContentsAt(i))) {
+-      tabs->ActivateTabAt(i);
+-      return;
+-    }
+-  }
+-  auto contents = content::WebContents::Create(
+-      content::WebContents::CreateParams(browser->GetProfile()));
+-  auto* login_tab = contents.get();
+-  tabs->AppendWebContents(std::move(contents), true);
+-  aegis::link::BeginBrowserLogin(login_tab);
+-}
+-
+ // 菜单只读取本机显示缓存；打开账号操作后仍由 WebUI 核验当前门户会话。
+ bool HasAegisAccount(Profile& profile) {
+   if (!profile.IsRegularProfile() || profile.IsOffTheRecord() || profile.IsChild() ||
+@@ -759,7 +741,7 @@ ProfileMenuView::GetIdentitySectionParams(const ProfileAttributesEntry& entry) {
+         return;
+       auto* browser = &menu->browser();
+       menu->GetWidget()->CloseWithReason(views::Widget::ClosedReason::kUnspecified);
+-      OpenAegisLoginTab(browser);
++      aegis::link::OpenBrowserLoginTab(browser);
+     }, base::Unretained(this));
+     return params;
+   }
+diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
+index a1ef003ff0bea1e78cc3cb6298454e52a742b9da..ea38e8d87cf729505c04651ff8e96fb1114897b2 100644
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -404,6 +404,7 @@ source_set("impl") {
+       "aegis_proxy_menu.h",
+     ]
+     deps += [
++      "//chrome/browser/ui/webui/aegis:link_login_tab",
+       "//chrome/browser/ui/webui/aegis:link_subscription",
+       "//chrome/common/aegis",
+     ]
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 5dcfe48a35a4f2dff83c58d1189f932a88e3b012..868811c7846a52a039a453cc8c148d4cb26c6457 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -342,7 +342,8 @@ void AppendProxyMenu(
+     base::RepeatingCallback<void(std::string)> measure,
+     CopyText copy,
+     base::RepeatingCallback<void(std::string, std::string)> select,
+-    base::RepeatingClosure settings) {
++    base::RepeatingClosure settings,
++    base::RepeatingClosure sign_in) {
+   const auto owner = Read(state, "account");
+   const auto mode = Read(state, "mode");
+   const auto node = Read(state, "node");
+@@ -360,6 +361,21 @@ void AppendProxyMenu(
+   const auto title = copy(u"代理模式", u"Proxy mode", u"代理模式");
+   auto* heading = Heading(header, title, vector_icons::kGlobeIcon);
+   heading->SetTooltipText(scope);
++  if (owner.empty()) {
++    // 未绑定账号时路由使用直连。页首展示现状，第二行解释登录用途。
++    Flex(header, heading);
++    Caption(header, copy(u"当前直连", u"Direct connection", u"目前直連"));
++    auto* actions = Row(panel);
++    auto* hint = Caption(actions, copy(u"登录后可选择订阅节点。",
++                                      u"Sign in to choose proxy nodes.",
++                                      u"登入後可選擇訂閱節點。"));
++    hint->SetMultiLine(true);
++    Flex(actions, hint);
++    auto* button = Action(actions, copy(u"登录 Aegis Link", u"Sign in to Aegis Link",
++                                        u"登入 Aegis Link"), std::move(sign_in));
++    button->SetStyle(ui::ButtonStyle::kTonal);
++    return;
++  }
+   if (available || mode != "direct") {
+     Flex(header, heading);
+     auto* modes = Row(panel, true);
+@@ -392,9 +408,7 @@ void AppendProxyMenu(
+       option(copy(u"全局", u"Global", u"全域"), "global");
+   } else {
+     auto hint =
+-        owner.empty()
+-            ? copy(u"登录后可用代理", u"Sign in for proxy", u"登入後可用代理")
+-        : state.FindBool("loading").value_or(false)
++        state.FindBool("loading").value_or(false)
+             ? copy(u"正在读取订阅…", u"Loading nodes…", u"正在讀取訂閱…")
+         : state.FindBool("failed").value_or(false)
+             ? copy(u"订阅核验失败", u"Subscription check failed",
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+index 01a74885c5f58e89d313173ca179290879536fb9..343bf2f96f59e2344757a7b0cf579ae57b898d7b 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.h
+@@ -24,6 +24,7 @@ bool UpdateLatencyOnly(views::View* panel,
+                        const base::DictValue& current);
+ // 选择和测速回调均携带生成菜单时的账号，实际授权由订阅服务重新检查。
+ // 普通窗口传入当前 HTTP(S) 页的主机名，其他页面传空。标题只展示可确定的自动分流结果。
++// 访客菜单只提供显式登录；代理设置入口随账号显示。生成或刷新菜单不会触发导航。
+ void AppendProxyMenu(
+     views::View* panel,
+     const base::DictValue& state,
+@@ -31,6 +32,7 @@ void AppendProxyMenu(
+     base::RepeatingCallback<void(std::string)> measure,
+     CopyText copy,
+     base::RepeatingCallback<void(std::string, std::string)> select,
+-    base::RepeatingClosure settings);
++    base::RepeatingClosure settings,
++    base::RepeatingClosure sign_in);
+ }  // namespace aegis::link
+ #endif
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+index b42a208dfe1357c2408fb03a117407d52189bd03..3b8891f135f621dd7b3f7ac2f8a8cc5f99ce228e 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+@@ -2,7 +2,9 @@
+ #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
+ 
+ #include <optional>
++#include <utility>
+ 
++#include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "ui/color/color_id.h"
+@@ -10,6 +12,7 @@
+ #include "ui/views/background.h"
+ #include "ui/views/controls/button/md_text_button.h"
+ #include "ui/views/controls/label.h"
++#include "ui/views/test/button_test_api.h"
+ #include "ui/views/test/views_test_base.h"
+ #include "ui/views/view_utils.h"
+ 
+@@ -17,6 +20,62 @@ namespace aegis::link {
+ namespace {
+ using AegisProxyMenuTest = views::ViewsTestBase;
+ 
++std::u16string Chinese(std::u16string_view zh,
++                       std::u16string_view,
++                       std::u16string_view) {
++  return std::u16string(zh);
++}
++
++// 打开访客菜单只展示直连及说明；唯一的按钮须在点击后才打开登录。
++TEST_F(AegisProxyMenuTest, SignedOutShowsOnlyExplicitLoginAction) {
++  views::View panel;
++  int settings = 0;
++  int sign_ins = 0;
++  auto count = [](int* value) { ++*value; };
++  AppendProxyMenu(&panel, base::DictValue().Set("mode", "direct"), "",
++                  base::DoNothing(), &Chinese, base::DoNothing(),
++                  base::BindRepeating(count, &settings),
++                  base::BindRepeating(count, &sign_ins));
++  ASSERT_EQ(panel.children().size(), 2u);
++  const auto& header = panel.children().front()->children();
++  ASSERT_EQ(header.size(), 3u);
++  const auto* status = views::AsViewClass<views::Label>(header[2]);
++  ASSERT_TRUE(status);
++  EXPECT_EQ(status->GetText(), u"当前直连");
++  const auto& actions = panel.children().back()->children();
++  ASSERT_EQ(actions.size(), 2u);
++  auto* login = views::AsViewClass<views::MdTextButton>(actions.back());
++  ASSERT_TRUE(login);
++  EXPECT_EQ(login->GetText(), u"登录 Aegis Link");
++  EXPECT_EQ(settings, 0);
++  EXPECT_EQ(sign_ins, 0);
++  views::test::ButtonTestApi(login).NotifyDefaultMouseClick();
++  EXPECT_EQ(settings, 0);
++  EXPECT_EQ(sign_ins, 1);
++}
++
++// 已登录但尚无节点时，加载、订阅错误与空列表都保留订阅状态。
++TEST_F(AegisProxyMenuTest, AccountWithoutNodesKeepsSubscriptionStatus) {
++  for (const auto& [flag, text] :
++       {std::pair{"loading", u"直连 · 正在读取订阅…"},
++        std::pair{"failed", u"直连 · 订阅核验失败"},
++        std::pair{"", u"直连 · 暂无可用节点"}}) {
++    views::View panel;
++    auto state = base::DictValue().Set("account", "user").Set("mode", "direct");
++    if (*flag)
++      state.Set(flag, true);
++    AppendProxyMenu(&panel, state, "", base::DoNothing(), &Chinese,
++                    base::DoNothing(), base::DoNothing(), base::DoNothing());
++    ASSERT_EQ(panel.children().size(), 1u);
++    const auto& header = panel.children().front()->children();
++    ASSERT_EQ(header.size(), 4u);
++    EXPECT_EQ(header.back()->GetTooltipText(), u"代理设置");
++    auto* status = views::AsViewClass<views::Label>(header[2]);
++    ASSERT_TRUE(status);
++    EXPECT_EQ(status->GetText(), text);
++  }
++}
++
+ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
+   // 固定模式、内部页和无法确认的连接不显示分流标签。
+   constexpr char kHost[] = "ip.example.test";
+@@ -43,6 +102,7 @@ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
+                                       << item.status << " " << item.node);
+     auto state =
+         base::DictValue()
++            .Set("account", "user")
+             .Set("mode", item.mode)
+             .Set("status", item.status)
+             .Set("node", item.node)
+@@ -52,12 +112,8 @@ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
+     if (item.matched)
+       state.Set("matched", *item.matched);
+     views::View panel;
+-    AppendProxyMenu(
+-        &panel, state, item.host, base::DoNothing(),
+-        [](std::u16string_view zh, std::u16string_view, std::u16string_view) {
+-          return std::u16string(zh);
+-        },
+-        base::DoNothing(), base::DoNothing());
++    AppendProxyMenu(&panel, state, item.host, base::DoNothing(), &Chinese,
++                    base::DoNothing(), base::DoNothing(), base::DoNothing());
+ 
+     // 标题、模式、节点标题、节点列表共四行，域名不会额外占据列表底部。
+     ASSERT_EQ(panel.children().size(), 4u);
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 4862e3efd7a271e39fd28b121b8ce3f76dd6e481..dcc820c5f987e9b6c3318021681ffbeac6b7a552 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -23,6 +23,7 @@
+ #include "build/build_config.h"
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+ #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
++#include "chrome/browser/ui/webui/aegis/link_login_tab.h"
+ #include "chrome/browser/ui/webui/aegis/link_subscription.h"
+ #include "chrome/common/aegis/link_account.h"
+ #endif
+@@ -1668,6 +1669,15 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (GetWidget())
+       GetWidget()->Close();
+   }
++  // 只有访客主动点击才打开登录；弹窗关闭后由窗口持有登录标签。
++  void OpenProxyLogin() {
++    if (!Valid() || !HasBrowserProxy(browser_))
++      return;
++    auto* browser = browser_.get();
++    if (GetWidget())
++      GetWidget()->Close();
++    aegis::link::OpenBrowserLoginTab(browser);
++  }
+   // 可用节点不变时，后台刷新进度不影响显示，无需重建按钮。
+   base::DictValue ProxyState() const {
+     auto state = aegis::link::ProxyMenuState(browser_->GetProfile(), address_);
+@@ -1693,6 +1703,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         &Copy,
+         base::BindRepeating(&AegisPageBubble::SelectProxy, weak_.GetWeakPtr()),
+         base::BindRepeating(&AegisPageBubble::OpenProxySettings,
++                            weak_.GetWeakPtr()),
++        base::BindRepeating(&AegisPageBubble::OpenProxyLogin,
+                             weak_.GetWeakPtr()));
+   }
+   raw_ptr<views::View> proxy_panel_ = nullptr;
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 62db1b5ad819a495d98849318d0dc905d852b4ec..6246d595a2401fbcd3263923c233ad58f3740b1d 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -53,6 +53,21 @@ if (!is_android) {
+     }
+   }
+ 
++  # 菜单负责打开标签，登录回执和密码管理继续由独立的登录流程处理。
++  source_set("link_login_tab") {
++    sources = [
++      "link_login_tab.cc",
++      "link_login_tab.h",
++    ]
++    deps = [
++      ":link_browser_login",
++      "//chrome/browser/profiles:profile",
++      "//chrome/browser/ui/browser_window",
++      "//chrome/browser/ui/tabs:tab_strip",
++      "//content/public/browser",
++    ]
++  }
++
+   source_set("link_first_run_choice") {
+     sources = [
+       "link_first_run_choice.cc",
+diff --git a/chrome/browser/ui/webui/aegis/link_login_tab.cc b/chrome/browser/ui/webui/aegis/link_login_tab.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..866002f3fefd9104fa5f56a74e07f2526e0b64f9
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_login_tab.cc
+@@ -0,0 +1,27 @@
++// 头像和盾牌共用登录入口。只有原生流程标记的标签可以复用。
++#include "chrome/browser/ui/webui/aegis/link_login_tab.h"
++
++#include <utility>
++
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/webui/aegis/link_browser_login.h"
++#include "content/public/browser/web_contents.h"
++
++namespace aegis::link {
++void OpenBrowserLoginTab(BrowserWindowInterface* browser) {
++  auto* tabs = browser->GetTabStripModel();
++  for (int i = 0; i < tabs->count(); ++i) {
++    if (IsBrowserLoginInProgress(tabs->GetWebContentsAt(i))) {
++      tabs->ActivateTabAt(i);
++      return;
++    }
++  }
++  auto contents = content::WebContents::Create(
++      content::WebContents::CreateParams(browser->GetProfile()));
++  auto* login_tab = contents.get();
++  tabs->AppendWebContents(std::move(contents), true);
++  BeginBrowserLogin(login_tab);
++}
++}  // namespace aegis::link
+diff --git a/chrome/browser/ui/webui/aegis/link_login_tab.h b/chrome/browser/ui/webui/aegis/link_login_tab.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ebcb2a14e2a7cdacc26132b83d361dea6b63c394
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/link_login_tab.h
+@@ -0,0 +1,11 @@
++// 桌面菜单的显式登录入口，标签的查找和创建均限于调用方所在的窗口。
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_LOGIN_TAB_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_LINK_LOGIN_TAB_H_
++
++class BrowserWindowInterface;
++
++namespace aegis::link {
++// 激活该窗口正在进行的原生登录，或保留原标签并从新标签直接打开门户。
++void OpenBrowserLoginTab(BrowserWindowInterface* browser);
++}  // namespace aegis::link
++#endif

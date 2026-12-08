@@ -12,9 +12,480 @@ import {
   unseal,
 } from "../overlay/chrome/browser/resources/aegis/account_crypto.js";
 import { synchronize } from "../overlay/chrome/browser/resources/aegis/account_sync.js";
+import { signoutExtensionIDs, submitSignout } from "../overlay/chrome/browser/resources/aegis/account_signout.js";
+import { combineBookmarks } from "../overlay/chrome/browser/resources/aegis/account_bookmarks.js";
+import { equalValue, mergeRows, mergeTree } from "../overlay/chrome/browser/resources/aegis/account_merge.js";
+import {
+  bindAccount,
+  unbindAccount,
+  syncKinds,
+  toggleKind,
+  readSelection,
+} from "../overlay/chrome/browser/resources/aegis/account_catalog.js";
+import {
+  existingIDs,
+  partitionLocal,
+} from "../overlay/chrome/browser/resources/aegis/account_local.js";
+
+// 每个测试使用独立的本机选择，模拟同一个 Profile 内的换号、退出和旧版迁移。
+function mockStorage(t, databases = [], expectedLock) {
+  if (!navigator.locks) {
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: { request(name, action) {
+        if (expectedLock) assert.equal(name, expectedLock);
+        return action();
+      } },
+    });
+    t.after(() => { delete navigator.locks; });
+  }
+  const memory = new Map();
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    value: { databases: async () => databases },
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      get length() {
+        return memory.size;
+      },
+      getItem: (k) => memory.get(k) ?? null,
+      setItem: (k, v) => memory.set(k, v),
+      removeItem: (k) => memory.delete(k),
+    },
+  });
+  t.after(() => {
+    delete globalThis.localStorage;
+    delete globalThis.indexedDB;
+  });
+}
+
+// 退出清单只能来自本次登录的、已同步的账号扩展。本机保留项以及旧关联都不可选。
+test("退出清理排除本机扩展、旧基线和无效 ID", () => {
+  const synced = "a".repeat(32), local = "b".repeat(32);
+  const base = { version: "3", epoch: "current", ids: [local], value: { [synced]: {}, [local]: {}, invalid: {} } };
+  assert.deepEqual(signoutExtensionIDs(base, "current"), [synced]);
+  assert.deepEqual(signoutExtensionIDs(base, "new"), []);
+  assert.deepEqual(signoutExtensionIDs({ ...base, epoch: undefined }, undefined), []);
+  assert.deepEqual(signoutExtensionIDs({ ...base, ids: null }, "current"), []);
+});
+
+// 失败保留身份，换号使旧确认失效。只有明确选择并成功注销才将清理意图交给原生端。
+test("退出确认绑定账号，网络失败可重试，按用户选择提交扩展清理", async (t) => {
+  mockStorage(t);
+  const owner = { origin: "https://portal.example", id: "one" };
+  const first = await bindAccount(owner);
+  let session = owner, offline = true;
+  const requests = [];
+  async function call(action, input) {
+    if (action === "session") return session;
+    assert.equal(action, "logout");
+    requests.push(input);
+    if (offline) throw new Error("network");
+    return true;
+  }
+  await assert.rejects(submitSignout(call, first, false), /network/);
+  assert.equal((await bindAccount(owner)).epoch, first.epoch);
+  session = { ...owner, id: "two" };
+  await assert.rejects(submitSignout(call, first, true), /account/);
+  assert.deepEqual(requests, [{ account: "one", removeExtensions: false }]);
+  const second = await bindAccount(session);
+  offline = false;
+  assert.equal(await submitSignout(call, second, true), true);
+  assert.deepEqual(requests.at(-1), { account: "two", removeExtensions: true });
+  assert.deepEqual(syncKinds(second), []);
+});
+
+test("首次默认同步八类，历史关闭后保留选择，损坏配置不能扩大同步范围", async (t) => {
+  mockStorage(t);
+  const owner = { id: "one", origin: "https://portal.example" };
+  const first = await bindAccount(owner);
+  assert.equal(first.firstLink, true);
+  assert.equal(readSelection(null).length, 8);
+  assert.ok(syncKinds(first).includes("history_tabs"));
+  toggleKind(first, "history_tabs", false);
+  toggleKind(first, "apps", false);
+  const resumed = await bindAccount(owner);
+  assert.equal(resumed.firstLink, true);
+  assert.ok(!syncKinds(resumed).includes("history_tabs"));
+  assert.equal((await bindAccount({ ...owner, id: "two" })).firstLink, false);
+  assert.deepEqual(syncKinds(first), []);
+  assert.throws(() => toggleKind(first, "apps", true), /account/);
+  const again = await bindAccount(owner);
+  assert.equal(again.firstLink, false);
+  assert.notEqual(first.epoch, again.epoch);
+  assert.ok(!syncKinds(again).includes("history_tabs"));
+  assert.ok(!syncKinds(again).includes("apps"));
+  unbindAccount();
+  assert.deepEqual(syncKinds(again), []);
+  assert.deepEqual(readSelection('["bookmark_tree","unknown"]'), ["bookmark_tree"]);
+  for (const broken of ["[]", "{", "null", "{}"])
+    assert.deepEqual(readSelection(broken), []);
+  localStorage.setItem(
+    "sync-profile-types:" + JSON.stringify([owner.origin, owner.id]),
+    '["history_tabs"]',
+  );
+  localStorage.setItem("sync-profile-owner:" + owner.origin, owner.id);
+  const migrated = await bindAccount(owner);
+  assert.equal(migrated.firstLink, false);
+  assert.equal(migrated.migrating, true);
+  assert.deepEqual(syncKinds(migrated), ["history_tabs"]);
+  localStorage.setItem("sync-profile-active", "{");
+  assert.deepEqual(syncKinds(migrated), []);
+  const recovered = await bindAccount(owner);
+  assert.equal(recovered.firstLink, false);
+  assert.notEqual(recovered.epoch, migrated.epoch);
+  assert.deepEqual(syncKinds(recovered), ["history_tabs"]);
+});
+
+// 清理了开关但仍留有加密基线时，本机书签的归属无法确认。
+test("仅剩数据库时不授予首次自动合并权限", async (t) => {
+  mockStorage(t, [{ name: "aegis-sync-base" }]);
+  const user = await bindAccount({ origin: "https://portal.example", id: "two" });
+  assert.equal(user.firstLink, false);
+});
+
+// 云端新条目可下载，原有资料及本机目录下新增的条目不泄露。冲突时不允许覆盖或连带删除。
+test("本机书签保留顺序和子树，重叠 UUID 或丢失父级时拒绝写回", async () => {
+  const privateFolder = { id: "folder", children: [{ id: "old", title: "private" }] };
+  const tree = { bar: [privateFolder], other: [], mobile: [] };
+  const ids = await existingIDs("bookmark_tree", tree);
+  privateFolder.children.push({ id: "nested" });
+  tree.bar.push({ id: "new" });
+  const view = partitionLocal("bookmark_tree", tree, ids);
+  assert.deepEqual(view.value.bar, [{ id: "new" }]);
+  assert.deepEqual(view.restore(view.value), tree);
+  assert.throws(
+    () => view.restore({ ...view.value, other: [{ id: "old" }] }),
+    /localConflict/,
+  );
+  const moved = partitionLocal(
+    "bookmark_tree",
+    { ...tree, bar: [{ id: "parent", children: [privateFolder] }] },
+    ids,
+  );
+  assert.throws(() => moved.restore({ ...view.value, bar: [] }), /localConflict/);
+});
+
+// 账号条目标识与对象原型重名时仍是普通资料；本机保留项不能被云端重名条目覆盖。
+test("合并和本机保留都只处理快照的自有条目", () => {
+  const local = Object.fromEntries([["__proto__", "本机"], ["constructor", "另一项"]]);
+  const merged = mergeRows(local, { toString: "云端" }, {});
+  assert.equal(Object.getPrototypeOf(merged), null);
+  assert.ok(equalValue(merged, { ...local, toString: "云端" }));
+  const part = partitionLocal("addresses", local, ["__proto__"]);
+  assert.deepEqual(part.value, { constructor: "另一项" });
+  assert.deepEqual(part.restore(part.value), local);
+  assert.throws(() => part.restore(local), /localConflict/);
+});
+
+test("换号后的新地址自动上传，旧地址单独授权且失败可重试", async (t) => {
+  mockStorage(t);
+  const user = await bindAccount({ origin: "https://portal.example", id: "one" });
+  user.firstLink = false;  // 模拟此前关联过其他账号的个人资料。
+  const master = await newKey();
+  const kind = "addresses";
+  const binding = JSON.stringify(["aegis-link-v1", user.origin, user.id, kind]);
+  let base,
+    fail = false;
+  const store = {
+    read: async () => base,
+    save: async (_key, _master, value) => {
+      base = structuredClone(value);
+    },
+  };
+  let local = { old: "private" },
+    cloud = { remote: "saved" };
+  const call = async (action, input) => {
+    if (action === "profile") {
+      if ("value" in input) local = input.value;
+      return local;
+    }
+    if (action === "read")
+      return { version: "1", envelope: await seal(cloud, master, binding) };
+    if (fail) throw Error("network");
+    cloud = (await unseal(input.change.envelope, master, binding, never)).value;
+    return { version: "2" };
+  };
+  const run = (importLocal = false, epoch = "first") =>
+    synchronize(
+      call,
+      user,
+      kind,
+      master,
+      never,
+      never,
+      {
+        epoch,
+        importLocal,
+      },
+      store,
+    );
+  await run();
+  assert.deepEqual(base.ids, ["old"]);
+  assert.deepEqual(local, { old: "private", remote: "saved" });
+  local.next = "new";
+  await run();
+  assert.deepEqual(cloud, { remote: "saved", next: "new" });
+  fail = true;
+  await assert.rejects(run(true), /network/);
+  assert.deepEqual(base.ids, ["old"]);
+  fail = false;
+  await run();
+  assert.ok(!cloud.old);
+  await run(true);
+  assert.equal(cloud.old, "private");
+  assert.deepEqual(base.ids, []);
+  await run(false, "same-data");
+  assert.deepEqual(base.ids, []);
+  await assert.rejects(run(true, "stale-confirmation"), /account/);
+  local = { other: "different account" };
+  await run(false, "after-switch");
+  assert.ok(!cloud.other);
+  assert.equal(local.other, "different account");
+});
+
+// Windows 与 Linux 的默认系统主题标记可能不同，自定义配色和字号均不能被自动上传。
+test("出厂偏好可自动下载，已有个性化设置等待确认", async () => {
+  for (const system of [true, false]) {
+    const theme = { system, scheme: 0, gray: false };
+    assert.deepEqual(await existingIDs("themes", theme), []);
+    assert.deepEqual(await existingIDs("themes", { ...theme, color: "1" }), ["themes"]);
+  }
+  const local = { defaultSize: 22 };
+  const ids = await existingIDs("preferences", local, () => ({ defaultSize: 16 }));
+  assert.equal(partitionLocal("preferences", local, ids).value, undefined);
+});
 
 const never = () => assert.fail("不应要求用户交互");
 const newKey = () => importAccountKey(randomBytes(32).toString("base64"));
+
+// 通过真实加密和版本检查模拟两端副本。历史桥写入访问映射，书签桥写入整棵树。
+async function syncFixture(owner, kind, local, cloud) {
+  const master = await newKey();
+  const state = { user: await bindAccount(owner), local, cloud, writes: 0 };
+  const store = {
+    read: async () => state.base,
+    save: async (_key, _master, value) => {
+      state.base = structuredClone(value);
+    },
+  };
+  const call = async (action, input) => {
+    const { origin, id } = state.user;
+    const binding = JSON.stringify(["aegis-link-v1", origin, id, kind]);
+    if (action === "profile") {
+      if ("value" in input)
+        state.local = kind === "history_tabs" ? { visits: input.value } : input.value;
+      return state.local;
+    }
+    const version = String(state.writes + 1);
+    if (action === "read" && state.cloud === undefined) return { version: "0" };
+    if (action === "read")
+      return { version, envelope: await seal(state.cloud, master, binding) };
+    assert.equal(action, "write");
+    assert.equal(input.change.expected_version, version);
+    if (state.fail) throw Error("conflict");
+    state.cloud = (await unseal(input.change.envelope, master, binding, never)).value;
+    state.writes++;
+    return { version: String(state.writes + 1) };
+  };
+  state.run = () =>
+    synchronize(
+      call,
+      state.user,
+      kind,
+      master,
+      never,
+      never,
+      { epoch: state.user.epoch },
+      store,
+    );
+  return state;
+}
+
+// 首次关联按已开启的类别合并已有条目。失败后自动重试，同一结果不重复上传。
+test("首次登录静默合并已有地址", async (t) => {
+  mockStorage(t);
+  const state = await syncFixture(
+    { origin: "https://portal.example", id: "one" }, "addresses",
+    { local: "本机地址" }, { remote: "账号地址" },
+  );
+  state.fail = true;
+  await assert.rejects(state.run(), /conflict/);
+  assert.deepEqual(state.local, { local: "本机地址" });
+  state.fail = false;
+  await state.run();
+  assert.deepEqual(state.cloud, { local: "本机地址", remote: "账号地址" });
+  assert.deepEqual({ ...state.local }, state.cloud);
+  await state.run();
+  assert.equal(state.writes, 1);
+});
+
+// 旧版留下的整类私有偏好不随换号上传。仅有确实不同的两份数据才要求处理。
+test("旧字号在云端无副本时静默保留，两端相同时自动接续", async (t) => {
+  mockStorage(t);
+  const state = await syncFixture(
+    { origin: "https://portal.example", id: "two" }, "preferences",
+    { defaultSize: 22 }, undefined,
+  );
+  state.base = { epoch: state.user.epoch, ids: ["preferences"] };
+  await state.run();
+  assert.deepEqual(state.base.ids, ["preferences"]);
+  state.cloud = { defaultSize: 18 };
+  await assert.rejects(state.run(), /localConflict/);
+  assert.equal(state.writes, 0);
+  assert.equal(state.local.defaultSize, 22);
+  state.cloud = { defaultSize: 22 };
+  await state.run();
+  assert.deepEqual(state.base.ids, []);
+  assert.equal(state.writes, 0);
+  state.local = { defaultSize: 24 };
+  await state.run();
+  assert.equal(state.cloud.defaultSize, 24);
+});
+
+// 模拟旧信封和旧原生桥，验证升级后写入的明文只含访问记录。
+test("两端旧访问无日期限制，移除旧标签，换号保护上一账号的历史", async (t) => {
+  mockStorage(t);
+  const owner = { origin: "https://portal.example", id: "one" };
+  const kind = "history_tabs";
+  const visit = (name, days = 0) => {
+    const time = (BigInt(Date.now() - days * 86400000) + 11644473600000n) * 1000n;
+    return { [time + " https://example.test/" + name]: name };
+  };
+  const original = visit("local", 120),
+    remote = visit("remote", 365);
+  const state = await syncFixture(
+    owner,
+    kind,
+    { visits: original, tabs: ["private"] },
+    {
+      visits: remote,
+      devices: { old: { tabs: ["old"] } },
+    },
+  );
+  await state.run();
+  assert.deepEqual(state.cloud, { visits: { ...original, ...remote } });
+  assert.deepEqual(state.base.value, state.cloud);
+  assert.deepEqual(state.local, state.cloud);
+  await state.run();
+  assert.equal(state.writes, 1);
+  // 访问相同也要清理旧字段。缺少 visits 则拒绝写回，避免误删整份历史。
+  state.cloud.devices = { old: { tabs: ["old"] } };
+  await state.run();
+  assert.deepEqual(state.cloud, state.local);
+  state.cloud = { devices: {} };
+  await assert.rejects(state.run(), /invalid/);
+  assert.equal(state.writes, 2);
+
+  state.user = await bindAccount({ ...owner, id: "two" });
+  state.base = undefined;
+  state.cloud = { visits: {} };
+  await state.run();
+  assert.equal(state.writes, 2);
+  const fresh = visit("new");
+  Object.assign(state.local.visits, fresh);
+  await state.run();
+  assert.deepEqual(state.cloud, { visits: fresh });
+  assert.deepEqual(state.local.visits, { ...original, ...remote, ...fresh });
+});
+
+// 不同时间访问同一网址要分别保留。标题变化既不能引起写回，也不能复活已删除的访问。
+test("历史按网址和访问时间去重，标题差异不触发冲突或重复写入", async (t) => {
+  mockStorage(t);
+  const earlier = "11644473600000001 https://example.test/";
+  const later = "11644473600000002 https://example.test/";
+  const state = await syncFixture(
+    { origin: "https://portal.example", id: "one" },
+    "history_tabs",
+    { visits: { [earlier]: "本机", [later]: "第二次访问" } },
+    { visits: { [earlier]: "云端" } },
+  );
+  const original = state.local;
+  await state.run();
+  await state.run();
+  assert.equal(state.local, original);
+  assert.equal(state.writes, 1);
+  assert.deepEqual(state.cloud.visits, { [earlier]: "云端", [later]: "第二次访问" });
+  state.cloud.visits = { [later]: "标题变化" };
+  state.local.visits = { [earlier]: "本机" };
+  await state.run();
+  assert.deepEqual(state.local.visits, {});
+  assert.deepEqual(state.cloud.visits, {});
+});
+
+// 通过真实加密和合并路径验证失败重试、旧版私有标识及换号边界。
+test("首登自动合并书签，失败后可重试，旧版保留项和换号前书签不自动上传", async (t) => {
+  mockStorage(t);
+  const owner = { origin: "https://portal.example", id: "one" };
+  const kind = "bookmark_tree";
+  const tree = (...bar) => ({ bar, other: [], mobile: [] });
+  const link = (id) => ({ id, title: id, url: "https://example.test/" + id });
+  const state = await syncFixture(owner, kind, tree(link("old")), tree(link("cloud")));
+  state.fail = true;
+  await assert.rejects(state.run(), /conflict/);
+  assert.deepEqual(state.local, tree(link("old")));
+  state.fail = false;
+  state.user = await bindAccount(owner);
+  await state.run();
+  assert.deepEqual(state.cloud, tree(link("old"), link("cloud")));
+  assert.deepEqual(state.local, state.cloud);
+  await state.run();
+  assert.equal(state.writes, 1);
+
+  // 即使当前仍是首次关联，也不能推翻已经落盘的本机保留清单。
+  state.base.ids = ["private"];
+  state.local.bar.push(link("private"));
+  await state.run();
+  assert.equal(state.writes, 1);
+  unbindAccount();
+  state.user = await bindAccount({ ...owner, id: "two" });
+  state.base = undefined;
+  state.cloud = tree(link("second"));
+  await state.run();
+  assert.equal(state.writes, 1);
+  assert.deepEqual(
+    state.local.bar.map((node) => node.id),
+    ["old", "cloud", "private", "second"],
+  );
+});
+
+test("首次同步合并三个根，保留重复收藏的数量和两端原有目录", () => {
+  const link = (id) => ({ id, title: "手册", url: "https://example.test/guide" });
+  const local = {
+    bar: [link("a"), link("b"), link("c")],
+    other: [{ id: "folder", title: "本机", children: [] }],
+    mobile: [],
+  };
+  const cloud = { bar: [link("x"), link("y")], other: [], mobile: [link("phone")] };
+  const merged = combineBookmarks(local, cloud);
+  assert.deepEqual(merged, {
+    bar: [link("x"), link("y"), link("c")],
+    other: local.other,
+    mobile: cloud.mobile,
+  });
+  assert.deepEqual(combineBookmarks(merged, cloud), merged);
+  assert.deepEqual(
+    local.bar.map((row) => row.id),
+    ["a", "b", "c"],
+  );
+});
+
+test("跨目录移动与另一端改名同时生效，删除的收藏不会在下轮回来", () => {
+  const item = { id: "guide", title: "指南", url: "https://example.test/guide" };
+  const obsolete = { id: "old", title: "旧版", url: "https://example.test/old" };
+  const initial = { bar: [item], other: [obsolete], mobile: [] };
+  const local = { bar: [], other: [], mobile: [item] };
+  const kept = { ...item, title: "新指南" };
+  const remote = { bar: [kept], other: [obsolete], mobile: [] };
+  const merged = mergeTree(local, remote, initial);
+  assert.deepEqual(merged, { bar: [], other: [], mobile: [kept] });
+  assert.deepEqual(mergeTree(merged, merged, merged), merged);
+  const edit = { ...initial, bar: [{ ...item, title: "另一个名称" }] };
+  assert.throws(() => mergeTree(edit, remote, initial), /choice/);
+  assert.deepEqual(mergeTree(edit, remote, initial, "cloud"), remote);
+});
 
 test("账号密钥无需口令，密文绑定账号和类别，损坏或错误密钥不能解密", async () => {
   const data = [{ title: "Guide", url: "https://example.test/guide" }];
@@ -43,48 +514,51 @@ test("账号密钥无需口令，密文绑定账号和类别，损坏或错误�
 
 // 固定向量来自已交付的 v1 格式。取消、错误口令均不得覆盖旧云端资料。
 test("旧口令迁移成功一次后，其他设备仅凭账号即可读回同一份资料", async (t) => {
-  // Node 22 没有 Web Locks。此用例串行运行各设备，校验同步使用的集合锁名。
-  if (!navigator.locks) {
-    Object.defineProperty(navigator, "locks", {
-      configurable: true,
-      value: { request(name, action) {
-        assert.equal(name, '["aegis-link-v1","https://portal.example.test","one","bookmarks"]');
-        return action();
-      } },
-    });
-    t.after(() => { delete navigator.locks; });
-  }
-  const memory = new Map();
-  Object.defineProperty(globalThis, "localStorage", {
-    configurable: true,
-    value: {
-      getItem: (k) => memory.get(k) ?? null,
-      setItem: (k, v) => memory.set(k, v),
-    },
-  });
-  t.after(() => {
-    delete globalThis.localStorage;
-  });
+  mockStorage(t, [], '["aegis-link-v1","https://portal.example.test","one","bookmark_tree"]');
   const original =
     "AQUFBQUFBQUFBQUFBQUFBQUCAgICAgICAgICAgIgUmmk2ohd/4NfqyHMKL2hMCxTRK7ivQ/wARwXbcbus1ij80AGIjZTDnL7Ukt19XyV0p0Z9DjK2HT56Uz4bKg=";
   const user = { id: "one", origin: "https://portal.example.test" };
   const expected = [{ title: "Old", url: "https://example.test/" }];
   const key = await newKey();
-  let writes = 0,
-    local = [],
-    envelope = original;
+  const empty = () => ({ bar: [], other: [], mobile: [] });
+  let local = empty(),
+    remote = { version: "0" },
+    writeCount = 0,
+    stale = false;
+  let base;
+  const store = {
+    read: async () => base,
+    save: async (_binding, _key, value) => {
+      base = structuredClone(value);
+    },
+  };
   const call = async (action, input) => {
-    if (action === "read") return { version: String(writes + 1), envelope };
     if (action === "profile") {
       if ("value" in input) local = structuredClone(input.value);
       return local;
     }
+    if (action === "read")
+      return input.collection === "bookmarks"
+        ? { version: "1", envelope: original }
+        : remote;
     assert.equal(action, "write");
-    assert.equal(input.change.expected_version, String(writes + 1));
-    envelope = input.change.envelope;
-    return { version: String(++writes + 1) };
+    assert.equal(input.collection, "bookmark_tree");
+    if (stale) throw new Error("conflict");
+    assert.equal(input.change.expected_version, remote.version);
+    remote = { version: String(++writeCount), envelope: input.change.envelope };
+    return remote;
   };
-  const sync = (old) => synchronize(call, user, "bookmarks", key, never, old);
+  const sync = (old) =>
+    synchronize(
+      call,
+      user,
+      "bookmark_tree",
+      key,
+      never,
+      old,
+      { epoch: "first" },
+      store,
+    );
   await assert.rejects(
     sync(() => {
       throw Error("cancelled");
@@ -95,35 +569,36 @@ test("旧口令迁移成功一次后，其他设备仅凭账号即可读回同�
     sync(() => "wrong"),
     /unlock/,
   );
-  assert.deepEqual(local, []);
-  assert.equal(envelope, original);
-  const stale = (action, input) => {
-    if (action === "write") throw new Error("conflict");
-    return call(action, input);
-  };
+  stale = true;
   await assert.rejects(
-    synchronize(stale, user, "bookmarks", key, never, () => "legacy fixture"),
+    sync(() => "legacy fixture"),
     /conflict/,
   );
-  assert.deepEqual(local, []);
-  assert.equal(envelope, original);
-  assert.equal(await sync(() => "legacy fixture"), "download");
-  assert.deepEqual(local, expected);
-  assert.equal(writes, 1);
-  assert.equal(Buffer.from(envelope, "base64")[0], 2);
-  memory.clear();
-  local = [];
-  assert.equal(await sync(never), "download");
-  assert.deepEqual(local, expected);
-  assert.equal(writes, 1);
+  assert.deepEqual(local, empty());
+  assert.equal(writeCount, 0);
+  stale = false;
+  await sync(() => "legacy fixture");
+  assert.deepEqual(
+    local.bar.map(({ title, url }) => ({ title, url })),
+    expected,
+  );
+  assert.equal(writeCount, 1);
+  const saved = structuredClone(local);
+  local = empty();
+  base = undefined;
+  await sync(never);
+  assert.deepEqual(local, saved);
+  assert.equal(writeCount, 1);
 });
-
 test("账号页顶部展示随浏览器打包的应用图标", async () => {
-  const resources = resolve(dirname(fileURLToPath(import.meta.url)), "../overlay/chrome/browser/resources/aegis");
-  const html = await readFile(resolve(resources, "account.html"), "utf8");
-  const manifest = await readFile(resolve(resources, "account_icon.grdp"), "utf8");
+  const html = await readFile(
+    resolve(dirname(fileURLToPath(import.meta.url)), "../overlay/chrome/browser/resources/aegis/account.html"), "utf8");
+  const manifest = await readFile(
+    resolve(dirname(fileURLToPath(import.meta.url)), "../overlay/chrome/browser/resources/aegis/account_icon.grdp"), "utf8");
   // 两份图都可以成功加载，须验证页面实际展示的是安装图标对应的资源。
-  const icon = manifest.match(/<include name="IDR_AEGIS_ACCOUNT_ICON" resource_path="([^"]+)"/u);
+  const icon = manifest.match(
+    /<include name="IDR_AEGIS_ACCOUNT_ICON" resource_path="([^"]+)"/u,
+  );
   assert.ok(icon, "应用图标必须注册本地 WebUI 路径");
   const brand = html.match(/<img\b[^>]*\bclass="brand"[^>]*>/u);
   assert.equal(brand?.[0].match(/\bsrc="([^"]+)"/u)?.[1], icon[1]);

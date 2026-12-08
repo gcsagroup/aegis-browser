@@ -199,6 +199,23 @@ class ContractTests(unittest.TestCase):
             for script in rows[name]['regressionScripts']:
                 self.assertIn('./' + script, quality)
 
+    def test_desktop_routes_preserve_the_windows_only_subscription_menu(self):
+        browser = Path(__file__).resolve().parents[1]
+        features, _ = contract.load(browser)
+        rows = {row['id']: row for row in features['features']}
+        menu = rows['windows-subscription-route']
+        self.assertEqual(menu['platforms'], ['win-x64'])
+        self.assertIn('unit_tests', menu['nativeTargets'])
+        self.assertIn('AegisProxyMenuTest.*', menu['testFilters'])
+        self.assertEqual(rows['mac-strict-site-proxy']['platforms'], ['mac-arm64'])
+        for name, native_case in [
+                ('desktop-internal-address-branding', 'BrowserNavigatorTest.AegisWebUIBookmark'),
+                ('desktop-shield-site-protection', 'AegisPrivacyProtectionBrowserTest.ShieldSeparatesActivityFromCurrentRisk'),
+                ('aegis-link-desktop-sync', 'AegisUIHandlerTest.LinkStorageBelongsToTheNativeAccountView'),
+                ('desktop-settings-navigation', 'AegisUIHandlerTest.SettingsSignInRequiresAnActionAndKeepsTheDetailPage')]:
+            self.assertEqual(set(rows[name]['platforms']), {'mac-arm64', 'win-x64'})
+            self.assertIn(native_case, rows[name]['testFilters'])
+
     def test_missing_regression_script_invalidates_the_baseline(self):
         self.features['features'][0]['regressionScripts'] = ['scripts/missing_test.py']
         self.save_features()

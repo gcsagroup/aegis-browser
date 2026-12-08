@@ -15,11 +15,14 @@ import {loadTimeData} from './i18n_setup.js';
  */
 export interface SettingsRoutes {
   AEGIS: Route;
+  AEGIS_LINK?: Route;
   AEGIS_AI: Route;
   AEGIS_EXPERIMENTS: Route;
   AEGIS_DOWNLOADS: Route;
   AEGIS_OCR: Route;
   AEGIS_TOOLS: Route;
+  AEGIS_SCRIPTS: Route;
+  AEGIS_PROXY?: Route;
   AEGIS_ENHANCEMENTS: Route;
   AEGIS_READING: Route;
   AEGIS_GESTURES: Route;
@@ -402,10 +405,11 @@ export class Router {
    *     URL parameters in a different order will still push to history.
    * @param removeSearch Whether to strip the 'search' URL
    *     parameter during navigation. Defaults to false.
+   * @param hash 链接的 URL.hash，带前导 # 或为空。与路由同时入栈，供详情页读取登录意图。
    */
   navigateTo(
       route: Route, dynamicParameters?: URLSearchParams,
-      removeSearch: boolean = false) {
+      removeSearch: boolean = false, hash: string = '') {
     // The ADVANCED route only serves as a parent of subpages, and should not
     // be possible to navigate to it directly.
     if (route === this.routes_.ADVANCED) {
@@ -429,7 +433,7 @@ export class Router {
 
     if (route !== this.currentRoute && !window.dispatchEvent(new Event('aegis-settings-before-route', {cancelable: true}))) return;
     // History serializes the state, so we don't push the actual route object.
-    window.history.pushState(this.currentRoute.path, '', url);
+    window.history.pushState(this.currentRoute.path, '', url + hash);
     this.setCurrentRoute(route, params, false);
   }
 
