@@ -20,4 +20,8 @@ Windows 既有完整构建入口增加两个已经存在的助手 Native target�
 
 本机证据在原工作区 `.artifacts/chromium158-integration-20261208/`，含严格补丁重放、各组独审、APC/proto descriptor、API 和 GN 归属审查、版本围栏负控、GoogleTest 协议实测。完整编排本地单测保留了 GBK 读取与工具注入空 Git 环境项造成的失败记录，不以修改断言或移除 Git 配置掩盖；受影响的定向用例另有独立结果，正式免费 Windows 前检仍须在本次提交上运行。
 
+迁移后再跑真实设置模块的 JSDOM 生命周期补验，首先发现测试壳不认识新上游 settings-section/Router 及 loading shell。仅适配这项测试的精确外壳依赖和 AbortSignal 监听器观察方式，生产 TS/HTML/BUILD 未变，原初始化、轮询和卸载断言保留；增加 dirty 事件和 loading 释放断言。标准构建及迁移后设置/连接/导航的 57 项检查通过，0 跳过。此结果不代表真实 Polymer 或 Native 路由验收。
+
+免费 Windows 运行 `48092032696` 的 54 项编排检查整体 OK（1 项平台不适用跳过），SDK 和双架构 C++ 工具链也通过；后续固定 Chromium 源码检出在 Google 上游返回 HTTP 502，完整前检失败原件保留，未修改断言绕过，另启动一次新的免费运行 `48093682127`。付费入口额外只保留同次构建的两个助手 Native 验证程序，供后续本机真实 Flash 回归，避免云端退出后丢失工具；不会上传 Profile、模型或 Key。
+
 全量编译的前提仍是符合既有磁盘门禁的专用机器，或经单独授权的一次性付费 Windows 试跑。免费 SDK/工具链前检不代表 C++ 编译。原工作区、模型、配置、测试截图和日志保持。

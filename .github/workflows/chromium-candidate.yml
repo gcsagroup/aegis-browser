@@ -179,3 +179,24 @@ jobs:
             ci-evidence/windows-sdk
           if-no-files-found: warn
           retention-days: 1
+      - name: 逐一核验助手原生验证程序
+        if: ${{ always() && env.AEGIS_HOSTED_WORK != '' }}
+        shell: pwsh
+        run: |
+          $nativeDirectory = Join-Path $env:AEGIS_HOSTED_WORK 'src\out\AegisRelease'
+          foreach ($nativeName in @('assistant_action_browsertests.exe', 'assistant_page_text_tests.exe')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $nativeDirectory $nativeName) -PathType Leaf)) {
+              throw "缺少本次助手原生验证程序：$nativeName"
+            }
+          }
+      - name: 保留助手原生验证程序供本机真实回归
+        if: ${{ always() && env.AEGIS_HOSTED_WORK != '' }}
+        timeout-minutes: 10
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: windows-assistant-native-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.AEGIS_HOSTED_WORK }}/src/out/AegisRelease/assistant_action_browsertests.exe
+            ${{ env.AEGIS_HOSTED_WORK }}/src/out/AegisRelease/assistant_page_text_tests.exe
+          if-no-files-found: error
+          retention-days: 1
