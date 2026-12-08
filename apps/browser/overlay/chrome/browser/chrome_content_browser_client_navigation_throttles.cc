@@ -25,7 +25,7 @@
 #include "chrome/browser/lookalikes/lookalike_url_navigation_throttle.h"
 #include "chrome/browser/aegis/aegis_phish_navigation_throttle.h"
 #if BUILDFLAG(IS_MAC)
-#include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
+#include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
 #endif
 #include "chrome/browser/aegis/aegis_link_sanitize_navigation_throttle.h"
 #include "chrome/browser/omnibox/geolocation_navigation_throttle.h"

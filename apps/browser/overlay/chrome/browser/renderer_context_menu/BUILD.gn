@@ -84,7 +84,6 @@ source_set("impl") {
     "//chrome/browser/app_mode",
     "//chrome/browser/plugins",
     "//chrome/browser/policy",
-    "//chrome/browser/ui",
     "//chrome/browser/ui/webui/aegis_agent",
     "//chrome/common",
     "//components/renderer_context_menu",

@@ -9,7 +9,7 @@
 #include "base/base64.h"
 #include "base/test/bind.h"
 #include "base/test/scoped_command_line.h"
-#include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
 #include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"

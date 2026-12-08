@@ -20,8 +20,8 @@
 #include "ui/base/page_transition_types.h"
 
 #if BUILDFLAG(IS_MAC)
-#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
-#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+#include "chrome/browser/profiles/profile.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
 #include "content/public/browser/page.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/reload_type.h"

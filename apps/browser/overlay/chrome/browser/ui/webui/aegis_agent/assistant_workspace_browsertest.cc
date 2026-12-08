@@ -32,7 +32,7 @@
 #include "chrome/browser/actor/ui/ui_event.h"
 #include "chrome/browser/actor/ui/actor_task_unload_handler.h"
 #include "chrome/browser/ui/webui/webui_embedding_context.h"
-#include "chrome/browser/ui/browser.h"
+#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_tabstrip.h"
 #include "chrome/browser/ui/unload_controller.h"
 #include "chrome/browser/ui/tabs/tab_group_model.h"

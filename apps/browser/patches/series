@@ -655,3 +655,4 @@
 0655-fix-remote-cdp-public-navigation-session.patch
 0656-aegis-assistant-native-integration-158.patch
 0657-keep-component-version-logo-below-chrome.patch
+0658-adapt-158-gn-dependencies-and-public-test-interfaces.patch

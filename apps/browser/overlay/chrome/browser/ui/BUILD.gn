@@ -561,6 +561,7 @@ if (!is_android) {
     sources = [ "browser_live_tab_context.cc" ]
     public_deps = [ ":browser_live_tab_context" ]
     deps = [
+      "//chrome/browser/ui/webui/aegis_agent:tab_data",
       ":browser_commands",
       ":browser_init_state",
       ":browser_tab_strip",
@@ -2187,6 +2188,12 @@ source_set("unit_tests") {
       "//ui/base",
       "//ui/events:event_constants",
       "//ui/events:events_base",
+    ]
+  }
+
+  if (!is_android) {
+    deps += [
+      "//chrome/test/base:browser_with_test_window_test",
     ]
   }
 }
