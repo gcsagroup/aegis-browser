@@ -10,6 +10,8 @@ import {loadTimeData} from '../i18n_setup.js';
 import {Router} from '../router.js';
 import type {SearchResult} from '../search_settings.js';
 import {getTemplate} from './aegis_page.html.js';
+import {initializeAssistantModels} from './assistant_models.js';
+import {initializeAssistantVision} from './assistant_vision.js';
 // <if expr="is_macosx or is_win">
 import {startAccessUsage} from './access_account_usage.js';
 // </if>
@@ -148,6 +150,8 @@ export class SettingsAegisPageElement extends PolymerElement {
     window.removeEventListener('beforeunload', this.beforeUnload_);
     window.removeEventListener('aegis-settings-before-route', this.routeGuard_);
     this.cleanup_?.();
+    this.cleanup_ = undefined;
+    this.statusListener_ = undefined;
     super.disconnectedCallback();
   }
   // 子框架没有 chrome.send 通道；只为当前受信任子页转发固定接口。
@@ -338,7 +342,12 @@ export class SettingsAegisPageElement extends PolymerElement {
     i18n.setLocale(loadTimeData.getString('aegisLocale'));
     this.translate_ = i18n.t;
     i18n.translate(this.checkedRoot_());
-    if (this.mode === 'scripts' || this.mode === 'proxy') {
+    if (this.mode === 'ai') {
+      const cleanups: Array<() => void> = [];
+      this.cleanup_ = () => { for (const cleanup of cleanups) cleanup(); };
+      cleanups.push(initializeAssistantModels(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value), value => { this.formDirty_ = value; }));
+      cleanups.push(initializeAssistantVision(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value)));
+    } else if (this.mode === 'scripts' || this.mode === 'proxy') {
       // 路由卸载会撤销事件订阅、轮询和过期回包，返回时重新读取本次会话。
       if (this.mode === 'scripts') {
         const scripts = await import('/' + 'aegis/enhancements.js');

@@ -1,0 +1,26 @@
+// Copyright 2016 The Chromium Authors
+// Use of this source code is governed by a BSD-style license that can be
+// found in the LICENSE file.
+
+module blink.mojom;
+
+import "mojo/public/mojom/base/unguessable_token.mojom";
+import "ui/gfx/geometry/mojom/geometry.mojom";
+
+struct WindowFeatures {
+    gfx.mojom.Rect bounds;
+
+    // Rect cannot differentiate between 0 and unset values.
+    // These explicitly define which values were set in |bounds|.
+    bool has_x = false;
+    bool has_y = false;
+    bool has_width = false;
+    bool has_height = false;
+
+    bool is_popup = false;
+    bool always_on_top = false;
+
+    // The browser validates this against a live operation. It grants no popup
+    // or navigation permission by itself.
+    mojo_base.mojom.UnguessableToken? window_open_action;
+};

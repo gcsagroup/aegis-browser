@@ -1,0 +1,74 @@
+[
+  {
+    "name": "safety",
+    "config": "safety.cfg",
+    "configSha256": "27ee764d6e15c22d6ef7f7509fffeb8ab92d20379480f36225676c2fafe6b8e9",
+    "fault": "none",
+    "expectedExit": 0,
+    "expectedInvariant": ""
+  },
+  {
+    "name": "witness-stable",
+    "config": "witness-stable.cfg",
+    "configSha256": "64cbc1d84de9e6ec9d0454d30a03da8034cd78958891905ed99a218972063c47",
+    "fault": "none",
+    "expectedExit": 12,
+    "expectedInvariant": "NoStablePublication"
+  },
+  {
+    "name": "witness-recovered",
+    "config": "witness-recovered.cfg",
+    "configSha256": "932653e3bc9e498447250fb4648ce53500fe506fd4e9fb2845fc21a57849f995",
+    "fault": "none",
+    "expectedExit": 12,
+    "expectedInvariant": "NoRecoveredPublication"
+  },
+  {
+    "name": "witness-coalesced",
+    "config": "witness-coalesced.cfg",
+    "configSha256": "6cae860a87408807034ae724a64d65a7ed960fb91a805e39fe5506cf351b4007",
+    "fault": "none",
+    "expectedExit": 12,
+    "expectedInvariant": "NoCoalescedPublication"
+  },
+  {
+    "name": "fault-old-body",
+    "config": "fault-old-body.cfg",
+    "configSha256": "c2433268d987182be52dc213a86768a8b63f2711c93bb7074a793c7d8d7baeb1",
+    "fault": "accept-old-body",
+    "expectedExit": 12,
+    "expectedInvariant": "NoOldBodyPublished"
+  },
+  {
+    "name": "fault-stop-revival",
+    "config": "fault-stop-revival.cfg",
+    "configSha256": "db5f1f14f76053c90f207808b959eca4032ab9d2e56b917f792df46a8ad86037",
+    "fault": "revive-after-stop",
+    "expectedExit": 12,
+    "expectedInvariant": "TerminationIsFinal"
+  },
+  {
+    "name": "fault-skip-pins",
+    "config": "fault-skip-pins.cfg",
+    "configSha256": "fa29c5eb45789b19454085cf3b2f935ab5bc03729736b57f7e2066abe3c71b15",
+    "fault": "skip-fresh-pins",
+    "expectedExit": 12,
+    "expectedInvariant": "RetryHasFreshGrant"
+  },
+  {
+    "name": "fault-premature-retire",
+    "config": "fault-premature-retire.cfg",
+    "configSha256": "a8d9cc387055eadd9b8f38503f55f7a3e91da93842ba4e1c83ae84cc5d57a867",
+    "fault": "skip-facts-sync",
+    "expectedExit": 12,
+    "expectedInvariant": "NoPrematureRetire"
+  },
+  {
+    "name": "fault-cached-baseline",
+    "config": "fault-cached-baseline.cfg",
+    "configSha256": "ad3866bfdaff905c0fb049599e22c0b18d157cda01255ba6e895cf72ad3d04a9",
+    "fault": "cached-old-baseline",
+    "expectedExit": 12,
+    "expectedInvariant": "NoPrematureRetire"
+  }
+]

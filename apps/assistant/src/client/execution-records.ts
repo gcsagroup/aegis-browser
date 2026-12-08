@@ -1,0 +1,514 @@
+import {uiText, uiLocale} from '../ui-locale.ts';
+import type {TranscriptEvent} from './transcript.ts';
+import {shortLabel, toolProgressDetails, toolProgressCategory} from './task-progress.ts';
+import {searchDisplay} from './search-results.ts';
+import {pageReadingDisplay} from './page-reading.ts';
+import {publicReadOutcome} from '../public-read.ts';
+import {toolResultFiles} from '../files/references.ts';
+import {BROWSER_ACTION_TOOLS, PLAYWRIGHT_WORKSPACE_TOOL_PREFIX} from '../browser/actions.ts';
+import {readBrowserNavigationReceipt} from '../browser/navigation.ts';
+import {readTaskTabReuseReceipt, toolApprovalMatchesCall, readFillVerification, readClickDocumentChange, readHistoryDocumentChange} from '../browser/action-feedback.ts';
+import {readPublicImages} from '../images/public-images.ts';
+import {parseBrowserDownloadReceipt,parseBrowserTabsCloseReceipt} from '../browser/tab-commands.ts';
+import {parseWorkspaceList,parseWorkspaceReceipt,parseWorkspacePage,parseWorkspaceAdoption,parseWorkspaceActionRefusal,validWorkspaceQuery} from '../browser/workspace.ts';
+import {parseBrowserPageView,type BrowserPageQuery} from '../browser/page-read.ts';
+import {parseSourceDirectoryPage} from '../browser/source-directory.ts';
+import {readWorkspaceScreenshotPresentation} from '../browser/workspace-screenshot.ts';
+
+export type ExecutionIcon = 'search' | 'page' | 'edit' | 'click' | 'check' | 'download' | 'settings' | 'close' | 'retry';
+export type ExecutionState = 'running' | 'approval' | 'succeeded' | 'failed' | 'unknown' | 'stopped' | 'not-approved' | 'not-dispatched' | 'empty';
+/** Safe display data only. Arguments, results, reasoning and execution never live here. */
+export interface ExecutionRecord {key: string; turn: number; step: number; icon?: ExecutionIcon; label: string; state: ExecutionState; text: string; category?: 'search' | 'read'; subject?: string; readOnly?: boolean; settled?: boolean; resolved?: boolean}
+type ObjectValue = Record<string, unknown>;
+export function workspaceResultTargets(content: readonly {type: string; text?: string; attachment?:unknown}[]): string[] {
+  const text = content.filter(block => block.type === 'text').map(block => block.text ?? '').join('');
+  if (text.length > 120_000) return [];
+  try {
+    const value: unknown = JSON.parse(text), list = parseWorkspaceList(value);
+    const screenshot=readWorkspaceScreenshotPresentation(value,content);
+    if(screenshot)return [screenshot.targetId];
+    if (list) return list.pages.map(page => page.targetId);
+    const adopted = parseWorkspaceAdoption(value);
+    if (adopted) return [adopted.page.targetId];
+    if (object(value) && value.operation === 'action') {
+      const page = parseWorkspacePage(value.page);
+      if (page && value.targetId === page.targetId && object(value.action) && value.action.sourceId === page.targetId
+          && value.action.documentId === value.documentId) return [page.targetId];
+    }
+    if (value && typeof value === 'object' && 'operation' in value && value.operation === 'read'
+      && 'sourceId' in value && typeof value.sourceId === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value.sourceId)
+      && 'documentId' in value && typeof value.documentId === 'string' && 'view' in value && value.view !== null && typeof value.view === 'object')
+      return [value.sourceId];
+    for (const operation of ['open', 'navigate', 'show'] as const) {
+      const receipt = parseWorkspaceReceipt(value, operation);
+      if (receipt?.targetId) return [receipt.targetId];
+    }
+  } catch { /* Only structured tool results supply card candidates. */ }
+  return [];
+}
+const object = (value: unknown): value is ObjectValue => !!value && typeof value === 'object' && !Array.isArray(value);
+function argumentObject(raw: unknown): ObjectValue | undefined {
+  if (typeof raw !== 'string' || raw.length > 8192) return;
+  try {const value: unknown = JSON.parse(raw); return object(value) ? value : undefined;} catch {return;}
+}
+/** Only the current flat Native schema and its one lines:string[] field can match.
+ * The key stays inside TrackedCall; it is never projected, persisted or rendered. */
+function canonicalCommand(name: string, args: ObjectValue | undefined): string | undefined {
+  if (name === 'browser_workspace_action') {
+    if (!args || args.operation !== 'fill'
+      || Object.keys(args).some(key => !['operation','target_id','target_stamp','ref','node_id','text'].includes(key))
+      || !validWorkspaceQuery({operation:'action',targetId:args.target_id,targetStamp:args.target_stamp,
+        query:{operation:'fill',ref:args.ref,nodeId:args.node_id,text:args.text}})) return;
+    // A new observation can replace ref; it cannot replace the document,
+    // field or desired value of this exact, previously undispatched fill.
+    const intent = Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'ref'));
+    const command = JSON.stringify(intent, Object.keys(intent).sort());
+    return command.length <= 8192 ? command : undefined;
+  }
+  if (!args || typeof args.source_id !== 'string' || !args.source_id || args.source_id.length > 160) return;
+  for (const [key, value] of Object.entries(args)) {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number' && Number.isFinite(value)) continue;
+    if (name === 'browser_action' && key === 'lines' && Array.isArray(value) && value.every(line => typeof line === 'string')) continue;
+    return;
+  }
+  const command = JSON.stringify(args, Object.keys(args).sort());
+  return command.length <= 8192 ? command : undefined;
+}
+function resultValue(event: Extract<TranscriptEvent, {type: 'tool/result'}>): unknown {
+  let text = '';
+  const blocks = event.data.message.content ?? [];
+  if (blocks.length > 64) return;
+  for (const block of blocks) if (block.type === 'text') {
+    if (typeof block.text !== 'string' || block.text.length > 120_000 - text.length) return;
+    text += block.text;
+  }
+  if (!text) return;
+  try {return JSON.parse(text) as unknown;} catch {return;}
+}
+function resultObject(event: Extract<TranscriptEvent, {type: 'tool/result'}>): ObjectValue | undefined {
+  const value = resultValue(event);
+  return object(value) ? value : undefined;
+}
+/** The narrower fact used to repair an expired observation, never input success. */
+function workspaceObservationProof(args:ObjectValue,value:ObjectValue|undefined):{documentId:string;ref:string}|undefined {
+  if (!value || args.operation!=='observe' || value.operation!=='action' || !object(value.action)) return;
+  const page=parseWorkspacePage(value.page),action=value.action;
+  if (!page || page.targetId!==args.target_id || page.targetStamp!==args.target_stamp
+    || value.targetId!==page.targetId || value.targetStamp!==page.targetStamp
+    || typeof value.documentId!=='string' || value.documentId!==page.documentId
+    || action.sourceId!==page.targetId || action.documentId!==page.documentId || action.url!==page.url
+    || action.status!=='observed' || action.inputStopped!==true || !Array.isArray(action.nodes)
+    || typeof action.ref!=='string' || !action.ref || action.ref.length>256
+    || typeof value.actorGeneration!=='string' || !value.actorGeneration) return;
+  return {documentId:value.documentId,ref:action.ref};
+}
+interface Descriptor {icon: ExecutionIcon; label: string; pending: string; done: string; readOnly: boolean; native: boolean; category?: 'search' | 'read'; subject?: string}
+interface TrackedCall {record: ExecutionRecord; callId: string; name: string; args: ObjectValue; command?: string; inputEpoch: number; callSeq: number; resultSeq?: number; descriptor: Descriptor; result: boolean; approval?: string; observedDocument?: string; observationPreflight?: boolean}
+const observationKey=(target:unknown,stamp:unknown,ref:unknown):string|undefined=>
+  typeof target==='string'&&typeof stamp==='string'&&typeof ref==='string'?JSON.stringify([target,stamp,ref]):undefined;
+/** Fixed glyphs follow tool identity, never labels, page text or result payloads. */
+function toolIcon(tool: string, args: ObjectValue): ExecutionIcon {
+  if (tool === 'browser_action' || tool === 'browser_workspace_action') return args.operation === 'fill' ? 'edit' : args.operation === 'click' ? 'click' : 'page';
+  const glyphs = {web_search: 'search', firecrawl_search: 'search', find_images: 'search',
+    read_page: 'page', find_in_page: 'page', list_page_sources: 'page', read_document: 'page', read_image: 'page', research_documents: 'page',
+    browser_observe: 'page', browser_screenshot: 'page', browser_workspace_screenshot:'page', browser_snapshot: 'page', browser_read_elements: 'page', browser_find: 'search', browser_read_pdf: 'page',
+    browser_workspace: 'page', browser_workspace_hover: 'page', browser_open_tab: 'page', browser_navigate: 'page', browser_close_tab: 'close', browser_reload_tab: 'retry',
+    browser_navigate_back: 'page', browser_traverse_history: 'page', browser_activate_tab: 'page', browser_switch_tab: 'page', browser_tabs: 'page',
+    browser_click: 'click', browser_drag_and_drop: 'click', browser_press_enter: 'click', browser_type: 'edit', browser_select_option: 'edit', browser_set_checked: 'check',
+    browser_save_link: 'download', create_file: 'download', browser_download:'download',browser_download_status:'download',browser_workspace_download:'download',browser_close_tabs:'close',
+    'mcp__firecrawl-public__firecrawl_scrape': 'page', 'mcp__firecrawl-public__firecrawl_map': 'search', 'mcp__firecrawl-public__firecrawl_search': 'search',
+  } satisfies Record<string, ExecutionIcon>;
+  return Object.hasOwn(glyphs, tool) ? glyphs[tool as keyof typeof glyphs] : 'settings';
+}
+function describe(name: string, args: ObjectValue): Descriptor {
+  const workspace = name.startsWith(PLAYWRIGHT_WORKSPACE_TOOL_PREFIX);
+  const tool = workspace ? name.slice(PLAYWRIGHT_WORKSPACE_TOOL_PREFIX.length) : name;
+  const host = toolProgressDetails(JSON.stringify({url: args.url})).hostname;
+  const category = toolProgressCategory(name);
+  const subject = category === 'search' && typeof args.query === 'string' ? shortLabel(args.query, 80) || undefined : category === 'read' ? host : undefined;
+  const page = host ? uiText(' {0} 网页', {'0': host}) : uiText('网页');
+  let action = uiText('执行操作'), done: string | undefined, readOnly = false;
+  switch (tool) {
+    case 'browser_workspace':
+      readOnly = args.operation === 'list' || args.operation === 'read';
+      action = args.operation === 'list' ? uiText('查看标签页') : args.operation === 'read' ? uiText('读取网页')
+        : args.operation === 'adopt_current' ? uiText('接入当前网页') : args.operation === 'show' ? uiText('切换标签页') : uiText('打开{0}', {'0': page}); break;
+    case 'web_search': case 'firecrawl_search': case 'find_images': {
+      const query = typeof args.query === 'string' ? shortLabel(args.query, 80) : undefined;
+      action = tool === 'find_images' ? query ? uiText('查找「{0}」的图片', {'0': query}) : uiText('查找图片') : query ? uiText('搜索「{0}」', {'0': query}) : uiText('搜索信息'); readOnly = true; break;
+    }
+    case 'read_page': case 'browser_read_pdf': case 'read_document': action = tool === 'browser_read_pdf' ? uiText('读取 PDF') : tool === 'read_document' ? uiText('读取文档') : uiText('读取网页'); readOnly = true; break;
+    case 'read_image': action = uiText('查看图片'); readOnly = true; break;
+    case 'list_page_sources': action = uiText('查看来源目录'); done = uiText('来源目录已返回'); readOnly = true; break;
+    case 'find_in_page': case 'browser_find': action = uiText('查找网页内容'); readOnly = true; break;
+    case 'browser_observe': case 'browser_snapshot': case 'browser_read_elements': action = uiText('查看网页'); readOnly = true; break;
+    case 'browser_screenshot': case 'browser_workspace_screenshot': action = uiText('查看网页画面'); readOnly = true; break;
+    case 'browser_open_tab': action = uiText('打开{0}', {'0': page}); done = uiText('新标签页已创建'); break;
+    case 'browser_navigate': action = uiText('打开{0}', {'0': page}); break;
+    case 'browser_close_tab': action = uiText('关闭标签页'); break;
+    case 'browser_close_tabs': action=uiText('关闭标签页');break;
+    case 'browser_download': action=uiText('下载文件');done=uiText('下载已开始');break;
+    case 'browser_download_status': action=uiText('查看下载进度');done=uiText('下载进度已返回');readOnly=true;break;
+    case 'browser_workspace_download':
+      readOnly=args.operation==='download_status';action=uiText(readOnly?'查看下载进度':'下载文件');break;
+    case 'browser_drag_and_drop': action = uiText('拖动网页控件'); done = uiText('网页拖动已执行'); break;
+    case 'browser_press_enter': action = uiText('在网页按回车'); done = uiText('网页回车已执行'); break;
+    case 'browser_reload_tab': action = uiText('刷新网页'); break;
+    case 'browser_navigate_back': case 'browser_traverse_history': action = uiText('切换网页历史'); break;
+    case 'browser_activate_tab': case 'browser_switch_tab': action = uiText('切换标签页'); break;
+    case 'browser_tabs':
+      // Native exposes a parameterless catalog; workspace tabs also mutate.
+      action = workspace && args.action === 'new' ? uiText('新建标签页') : workspace && args.action === 'close' ? uiText('关闭标签页') : uiText('查看标签页');
+      readOnly = !workspace || args.action === 'list'; break;
+    case 'browser_click': action = uiText('点击网页控件'); break;
+    case 'browser_type': action = uiText('填写网页'); break;
+    case 'browser_select_option': action = uiText('选择网页选项'); break;
+    case 'browser_set_checked': action = uiText('更改勾选状态'); break;
+    case 'browser_workspace_hover': action = uiText('移到网页控件'); break;
+    case 'browser_action': case 'browser_workspace_action':
+      readOnly = tool === 'browser_workspace_action' && args.operation === 'observe';
+      action = args.operation === 'observe' ? uiText('查看网页') : args.operation === 'fill' ? uiText('填写网页') : args.operation === 'scroll' ? uiText('滚动网页') : args.operation === 'click' ? uiText('点击网页控件') : uiText('操作网页'); break;
+    case 'browser_save_link': action = uiText('保存原文件'); done = uiText('原文件已准备好'); break;
+    case 'create_file': action = uiText('生成文件'); done = uiText('文件已准备好'); break;
+    case 'research_documents': action = uiText('查阅文档资料'); readOnly = true; break;
+  }
+  if (name === 'mcp__firecrawl-public__firecrawl_scrape') {action = uiText('读取{0}资料', {'0': page}); done = uiText('网页资料已返回'); readOnly = true;}
+  else if (name === 'mcp__firecrawl-public__firecrawl_map') {action = host ? uiText('查找 {0} 的页面', {'0': host}) : uiText('查找网站页面'); readOnly = true;}
+  else if (name === 'mcp__firecrawl-public__firecrawl_search') {action = uiText('搜索公开网页'); readOnly = true;}
+  return {icon: toolIcon(tool, args), category, subject, label: action, pending: uiText('正在{0}', {'0': action}), done: done ?? uiText('{0}成功', {'0': action}), readOnly, native: !workspace && (BROWSER_ACTION_TOOLS.has(name)||['browser_workspace_action','browser_workspace_hover','browser_download','browser_download_status','browser_workspace_download','browser_close_tabs'].includes(name))};
+}
+const cancellationCodes = new Set(['ABORTED', 'ABORTED_BEFORE_DISPATCH', 'AEGIS_SEARCH_CANCELED']);
+export const isToolCancellation = (code?: string): boolean => code !== undefined && cancellationCodes.has(code);
+/** Only domain receipts supply success. A completed RPC and a created tab do not prove a loaded destination. */
+function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event: Extract<TranscriptEvent, {type: 'tool/result'}>): {state: ExecutionState; text?: string; confirmed?: true; observationPreflight?: true; preflightDocument?:string} {
+  const {message, error, meta} = event.data;
+  if (message.isError) {
+    if (error?.code === 'ABORTED_BEFORE_DISPATCH') return {state:'not-dispatched'};
+    if (error?.name === 'WorkspaceControlDenied' && ['workspace-human-controlled','control-changed'].includes(error.code ?? ''))
+      return {state:'not-dispatched'};
+    if (descriptor.native && error?.name === 'HarnessError' && error.code === 'observation-required') return {state: 'not-dispatched'};
+    return {state: descriptor.readOnly ? cancellationCodes.has(String(error?.code)) ? 'stopped' : 'failed' : 'unknown'};
+  }
+  if (name === 'browser_workspace') {
+    const value = resultValue(event);
+    if (args.operation === 'list') return {state: parseWorkspaceList(value) ? 'succeeded' : 'unknown'};
+    if (args.operation === 'adopt_current') return {state: parseWorkspaceAdoption(value) ? 'succeeded' : 'unknown'};
+    if (args.operation === 'read') {
+      if (!object(value) || value.operation !== 'read' || value.sourceId !== args.target_id
+        || typeof value.documentId !== 'string' || !value.documentId || typeof value.url !== 'string'
+        || typeof value.capturedAt !== 'string' || !Number.isFinite(Date.parse(value.capturedAt))) return {state:'unknown'};
+      try {
+        const view = parseBrowserPageView(value.view, (args.query ?? {kind:'read',offset:0}) as BrowserPageQuery);
+        return {state: view.endOffset === view.offset ? 'empty' : 'succeeded'};
+      } catch {return {state:'unknown'};}
+    }
+    if (args.operation !== 'open' && args.operation !== 'navigate' && args.operation !== 'show') return {state:'unknown'};
+    const receipt = parseWorkspaceReceipt(value, args.operation);
+    if (!receipt || args.operation !== 'open' && (receipt.targetId !== args.target_id
+      || receipt.targetStamp !== args.target_stamp && args.operation === 'show')) return {state:'unknown'};
+    if (receipt.dispatch === 'not-dispatched') return {state:'not-dispatched'};
+    if (receipt.navigation.status === 'download') return {state:'succeeded',text:uiText('已交浏览器处理下载')};
+    if (receipt.navigation.status === 'error' || receipt.presentation.status === 'not-shown') return {state:'failed'};
+    return {state: args.operation === 'show' ? receipt.presentation.status === 'shown' ? 'succeeded' : 'unknown'
+      : receipt.navigation.status === 'committed' && ['background','shown'].includes(receipt.presentation.status) ? 'succeeded' : 'unknown'};
+  }
+  if(name==='browser_workspace_screenshot'){
+    const scope=readWorkspaceScreenshotPresentation(resultValue(event),message.content??[]);
+    return {state:scope&&scope.targetId===args.target_id&&scope.targetStamp===args.target_stamp?'succeeded':'failed'};
+  }
+  if (name === 'browser_workspace_action' || name === 'browser_workspace_hover') {
+    const operation = name === 'browser_workspace_hover' ? 'hover' : args.operation;
+    if (operation === 'hover' && (Object.keys(args).some(key=>!['target_id','target_stamp','ref','node_id'].includes(key))
+      || !validWorkspaceQuery({operation:'action',targetId:args.target_id,targetStamp:args.target_stamp,
+        query:{operation:'hover',ref:args.ref,nodeId:args.node_id}}))) return {state:'unknown'};
+    const value = resultValue(event);
+    const refusal = parseWorkspaceActionRefusal(value);
+    if (refusal && ['click','fill','scroll','hover'].includes(String(operation)) && refusal.targetId === args.target_id && refusal.targetStamp === args.target_stamp)
+      return {state:'not-dispatched',observationPreflight:true,...'documentId'in refusal?{preflightDocument:refusal.documentId}:{}};
+    if (!object(value) || value.operation !== 'action' || value.targetId !== args.target_id
+      || value.targetStamp !== args.target_stamp || !object(value.action) || value.action.sourceId !== args.target_id
+      || typeof value.documentId !== 'string' || !value.documentId || value.action.documentId !== value.documentId
+      || value.action.inputStopped !== true) return {state:'unknown'};
+    const action = value.action;
+    if (action.status === 'observed' && args.operation === 'observe' && typeof action.ref === 'string' && Array.isArray(action.nodes)
+      && typeof value.actorGeneration === 'string' && value.actorGeneration)
+      return {state:'succeeded', confirmed:true};
+    if (action.status === 'document-changed' && args.operation === 'click'
+      && ['same-document','new-document'].includes(String(action.changeKind))) return {state:'succeeded',text:uiText('页面已变化')};
+    if (action.status === 'applied' && ['click','fill','scroll','hover'].includes(String(operation)))
+      return operation === 'fill' || operation === 'hover'
+        ? typeof value.actorGeneration === 'string' && value.actorGeneration ? {state:'succeeded',confirmed:true} : {state:'unknown'}
+        : {state:'succeeded'};
+    if (action.status === 'not-applied') return {state:'failed'};
+    if (action.status === 'requires-user') return {state:'not-approved',text:uiText('网页操作需由你完成')};
+    return {state:'unknown'};
+  }
+  if (name === 'browser_tabs') {
+    const value = resultValue(event);
+    // A catalog receipt proves a completed query, not a navigation or grant.
+    return {state: Array.isArray(value) && value.every(row => object(row) && Object.keys(row).length === 5
+      && typeof row.sourceId === 'string' && typeof row.title === 'string' && typeof row.displayUrl === 'string'
+      && typeof row.active === 'boolean' && typeof row.closeCandidate === 'boolean') ? 'succeeded' : 'unknown'};
+  }
+  if (name === 'list_page_sources') {
+    const page = parseSourceDirectoryPage(resultValue(event));
+    return {state: !page ? 'failed' : page.total ? 'succeeded' : 'empty'};
+  }
+  if (name === 'web_search') {
+    const display = searchDisplay(meta, event.time);
+    return {state: !display ? 'unknown' : display.sources.length ? 'succeeded' : 'empty'};
+  }
+  if (name === 'find_images') {
+    const receipt = readPublicImages(meta);
+    return {state: !receipt ? 'unknown' : receipt.images.length ? 'succeeded' : 'empty'};
+  }
+  if (name === 'read_page' || name === 'find_in_page') {
+    const display = pageReadingDisplay(meta);
+    return {state: !display ? 'unknown' : display.operation === 'find' && display.matchCount === 0 || display.endOffset === display.offset ? 'empty' : 'succeeded'};
+  }
+  if (name === 'mcp__firecrawl-public__firecrawl_scrape') {
+    const state = publicReadOutcome(message);
+    return {state: state === 'returned' ? 'succeeded' : state === 'empty' ? 'empty' : state === 'failed' ? 'failed' : 'unknown', text: state === 'returned' ? uiText('网页资料已返回') : undefined};
+  }
+  if (name === 'create_file' || name === `${PLAYWRIGHT_WORKSPACE_TOOL_PREFIX}browser_save_link`) return {state: toolResultFiles(event.data, name).length ? 'succeeded' : 'unknown'};
+  if (descriptor.native) {
+    const value = resultObject(event);
+    if (name === 'browser_open_tab' && readTaskTabReuseReceipt(value, args.source_id, args.url))
+      return {state: 'succeeded', text: uiText('已复用本轮标签页')};
+    if (value?.kind === 'aegis-browser-navigation' && (name === 'browser_navigate' || name === 'browser_activate_tab')) {
+      const receipt = readBrowserNavigationReceipt(value);
+      if (!receipt || receipt.operation !== (name === 'browser_navigate' ? 'navigate' : 'activate')) return {state: 'unknown'};
+      if (name === 'browser_navigate') {
+        if (Object.hasOwn(args, 'source_id') && args.source_id !== receipt.sourceId
+          || typeof args.url !== 'string' || !['current', 'new', undefined].includes(args.target as string | undefined)) return {state: 'unknown'};
+      } else if (typeof args.source_id !== 'string' || !args.source_id
+        || receipt.targetId !== undefined && args.source_id !== receipt.targetId) return {state: 'unknown'};
+      if (receipt.dispatch === 'not-dispatched') return {state: 'not-dispatched'};
+      if (receipt.dispatch !== 'dispatched') return {state: 'unknown'};
+      if (name === 'browser_navigate' && (args.target === 'new'
+        ? receipt.createdTabId !== receipt.targetId || !receipt.createdTabId
+        : receipt.targetId !== receipt.sourceId || receipt.createdTabId !== undefined)) return {state: 'unknown'};
+      if (receipt.navigation.status === 'download') return {state:'succeeded',text:uiText('已交浏览器处理下载')};
+      if (receipt.navigation.status === 'error' || receipt.presentation.status === 'not-shown') return {state: 'failed'};
+      return receipt.presentation.status === 'shown' && receipt.navigation.status === (name === 'browser_navigate' ? 'committed' : 'not-requested')
+        ? {state: 'succeeded', confirmed: true} : {state: 'unknown'};
+    }
+    if(name==='browser_download'||name==='browser_download_status'||name==='browser_workspace_download'){
+      try{
+        const scoped=name==='browser_workspace_download',status=scoped?args.operation==='download_status':name==='browser_download_status';
+        if(scoped&&(!value||Object.keys(value).length!==2||value.operation!==args.operation||!['download','download_status'].includes(String(args.operation))))return {state:'unknown'};
+        const download=parseBrowserDownloadReceipt(scoped?value!.download:value,status?undefined:scoped?args.target_id as string:args.source_id as string);
+        if(status&&('guid' in download?download.guid!==args.guid:true))return {state:'unknown'};
+        return download.status==='complete'?{state:'succeeded',text:uiText('文件下载完成'),confirmed:true}
+          :download.status==='in-progress'?{state:'succeeded',text:uiText('下载已开始')}
+          :download.status==='requires-user'?{state:'not-approved',text:uiText('请处理浏览器下载提示')}:{state:'failed',text:uiText('下载未完成')};
+      }catch{return {state:'unknown'};}
+    }
+    if(name==='browser_close_tabs'){
+      if(value?.status==='not-dispatched'&&['rejected','cancelled','unavailable'].includes(String(value.approvalOutcome)))
+        return {state:value.approvalOutcome==='rejected'?'not-approved':'not-dispatched',text:uiText('标签页已保留')};
+      if(!Array.isArray(args.source_ids)||!args.source_ids.every(id=>typeof id==='string'))return {state:'unknown'};
+      try{const receipt=parseBrowserTabsCloseReceipt(value,args.source_ids as string[]);
+        return receipt.results.every(row=>row.status==='closed')?{state:'succeeded',text:uiText('标签页已关闭'),confirmed:true}
+          :receipt.results.some(row=>row.status==='unknown')?{state:'unknown'}
+          :receipt.results.every(row=>row.status==='closed'||row.status==='close-requested')?{state:'succeeded',text:uiText('已请求关闭标签页')}
+          :receipt.results.some(row=>row.status==='close-requested')?{state:'unknown',text:uiText('部分标签已请求关闭，其他未关闭')}
+          :{state:'failed',text:uiText('部分标签页未关闭')};
+      }catch{return {state:'unknown'};}
+    }
+    if (!value || value.operationOutcome === 'unknown') return {state: 'unknown'};
+    if (value.sourceId !== undefined && value.sourceId !== args.source_id) return {state: 'unknown'};
+    if (value.status === 'enter-not-sent' && value.operationDispatched === false && value.approvalOutcome === 'rejected') return {state: 'not-approved'};
+    if (['observation-required', 'invalid-target', 'foreground-required'].includes(String(value.status)) && value.operationDispatched === false)
+      return {state:'not-dispatched',...value.status==='foreground-required'?{text:uiText('请切回目标网页后继续')}:{}};
+    if (name === 'browser_set_checked' && ['verified', 'state-mismatch', 'verification-unavailable'].includes(String(value.status))) {
+      // This is the Host's state-oriented read-back receipt, not a raw Native action receipt.
+      if (value.sourceId !== args.source_id || value.node_id !== args.node_id || value.desired_checked !== args.checked
+        || typeof args.checked !== 'boolean' || !Number.isSafeInteger(args.node_id) || Number(args.node_id) < 1
+        || typeof value.documentId !== 'string' || !value.documentId || typeof value.before_checked !== 'boolean'
+        || !['none', 'clicked-once'].includes(String(value.action))
+        || (value.action === 'none' ? value.before_checked !== args.checked : value.before_checked === args.checked)) return {state: 'unknown'};
+      if (value.status === 'verified' && value.after_checked === args.checked) return {state: 'succeeded', text: uiText('勾选状态已核对'), confirmed: true};
+      if (value.status === 'state-mismatch' && value.action === 'clicked-once' && typeof value.after_checked === 'boolean'
+        && value.after_checked !== args.checked) return {state: 'failed', text: uiText('勾选状态与要求不符')};
+      return {state: 'unknown'};
+    }
+    if (value.sourceId !== args.source_id || value.inputStopped !== true) return {state: 'unknown'};
+    // The paired click and document change settled; this does not verify the
+    // user's destination/submission or resolve another call's precondition.
+    if (name === 'browser_action' && readClickDocumentChange(value, args)) return {state: 'succeeded', text: uiText('页面已变化')};
+    if (name === 'browser_reload_tab' && readHistoryDocumentChange(value, args, 'reload')) return {state:'succeeded',text:uiText('网页已刷新')};
+    if (name === 'browser_traverse_history' && readHistoryDocumentChange(value, args, 'traverse-history')) return {state:'succeeded',text:uiText('页面已变化')};
+    if (value.status === 'submission-rejected' && value.submissionDispatch === 'not-sent' && value.approvalOutcome === 'rejected') return {state: 'not-approved'};
+    if (value.status === 'not-applied') return {state: 'failed'};
+    if (value.status === 'requires-user') return {state: 'not-approved', text: uiText('网页操作需由你完成')};
+    if (name === 'browser_open_tab') return value.status === 'applied' && typeof value.createdTabId === 'string'
+      && value.createdTabId.length > 0 && value.createdTabId !== args.source_id
+      ? {state: 'succeeded', text: uiText('新标签页已创建'), confirmed: true} : {state: 'unknown'};
+    // Navigation/click dispatch is distinct from verifying the user's destination or submission.
+    if (['browser_navigate', 'browser_reload_tab', 'browser_traverse_history'].includes(name)) {
+      // Native receipt.url is the original source identity, never proof of the destination document.
+      return {state: 'unknown'};
+    }
+    if (name === 'browser_activate_tab') return value.status === 'applied' && typeof args.source_id === 'string' && args.source_id.length > 0
+      && object(value.view) && value.view.active === true ? {state: 'succeeded', confirmed: true} : {state: 'unknown'};
+    if (value.status === 'observed' && name === 'browser_observe') return {state: 'succeeded', confirmed: true};
+    if (name === 'browser_set_checked') return {state: 'unknown'};
+    if (value.status === 'applied') {
+      if (name === 'browser_action' && args.operation === 'fill') {
+        const verified = readFillVerification(value, args);
+        return verified === 'matched' ? {state: 'succeeded', text: uiText('填写结果已核对'), confirmed: true}
+          : verified === 'mismatched' ? {state: 'failed', text: uiText('填写结果与要求不符')} : {state: 'unknown'};
+      }
+      if (value.submissionDispatch === 'attempted') return {state: 'unknown', text: uiText('提交已尝试，结果未确认')};
+      if (typeof value.createdTabId === 'string' && value.createdTabId.length > 0) return {state: 'succeeded', text: uiText('新标签页已创建'), confirmed: true};
+      const clicked = name === 'browser_click' || name === 'browser_action' && args.operation === 'click';
+      return {state: 'succeeded', text: clicked ? uiText('网页点击已执行') : undefined, confirmed: true};
+    }
+  }
+  return {state: 'unknown'};
+}
+function stateText(descriptor: Descriptor, state: ExecutionState): string {
+  switch (state) {
+    case 'running': return descriptor.pending;
+    case 'approval': return uiText('{0}，等待你确认', {'0': descriptor.label});
+    case 'succeeded': return descriptor.done;
+    case 'not-dispatched': return uiText('{0}未执行', {'0': descriptor.label});
+    case 'failed': return uiText('{0}未成功', {'0': descriptor.label});
+    case 'stopped': return uiText('{0}已停止', {'0': descriptor.label});
+    case 'not-approved': return uiText('{0}未获批准', {'0': descriptor.label});
+    case 'empty': return uiText('{0}未返回匹配内容', {'0': descriptor.label});
+    case 'unknown': return uiText('{0}结果未确认', {'0': descriptor.label});
+  }
+}
+/** Rebuilt from the loaded formal window. Never starts, retries, replays or infers thoughts. */
+export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTurn?: number): {records: Map<number, ExecutionRecord[]>; pendingApprovalKeys: ReadonlySet<string>} {
+  const turns = new Map<number, ExecutionRecord[]>();
+  const calls = new Map<string, TrackedCall>();
+  const preconditions = new Map<number, TrackedCall[]>();
+  const observations = new Map<string,{documentId:string;turn:number;inputEpoch:number}>();
+  const ended = new Set<number>(), approvals = new Map<string, string>();
+  let activeTurn: number | undefined;
+  let inputEpoch = 0;
+  const set = (call: TrackedCall, state: ExecutionState, text?: string) => {call.record.state = state; call.record.text = text ?? stateText(call.descriptor, state);};
+  for (const event of events) {
+    // A newly admitted human input fences earlier corrections, including steering in the same turn.
+    // Runtime-context messages are material, not a new human intent.
+    if (event.type === 'user/message' && event.data.source?.kind === 'user') {inputEpoch++; preconditions.clear(); observations.clear();}
+    if (event.type === 'turn/start') {activeTurn = event.data.turn;}
+    else if (event.type === 'tool/call' && !ended.has(event.data.turn)) {
+      const {turn, step: callStep, callId, name} = event.data;
+      if (name === 'skill') continue;
+      const key = `${turn}:${callStep}:${callId}`;
+      if (calls.has(key)) continue;
+      const parsed = argumentObject(event.data.arguments), args = parsed ?? {}, descriptor = describe(name, args);
+      const proofKey = name==='browser_workspace_action'?observationKey(args.target_id,args.target_stamp,args.ref):undefined;
+      const proof = proofKey ? observations.get(proofKey) : undefined;
+      const state = activeTurn === turn ? 'running' : 'unknown';
+      const record: ExecutionRecord = {key, turn, step: callStep, icon: descriptor.icon, label: descriptor.label, state, text: stateText(descriptor, state), category: descriptor.category, subject: descriptor.subject, readOnly: descriptor.readOnly, settled: false};
+      const list = turns.get(turn) ?? []; list.push(record); turns.set(turn, list);
+      calls.set(key, {record, callId, name, args, command: descriptor.native ? canonicalCommand(name, parsed) : undefined, inputEpoch, callSeq: Number(event.seq), descriptor, result: false,
+        ...proof?.turn===turn&&proof.inputEpoch===inputEpoch?{observedDocument:proof.documentId}:{}});
+    } else if (event.type === 'tool/result' && !ended.has(event.data.turn)) {
+      const call = calls.get(`${event.data.turn}:${event.data.step}:${event.data.message.toolCallId}`);
+      if (!call || call.result) continue;
+      call.result = true; call.resultSeq = Number(event.seq); call.record.settled = true; call.approval = undefined;
+      if (call.name === 'browser_navigate' && !Object.hasOwn(call.args, 'source_id')) {
+        const receipt = readBrowserNavigationReceipt(resultObject(event));
+        if (receipt?.operation === 'navigate') call.command = canonicalCommand(call.name, {...call.args, source_id: receipt.sourceId});
+      }
+      const result = outcome(call.name, call.args, call.descriptor, event); set(call, result.state, result.text);
+      call.observationPreflight = result.observationPreflight;
+      if (result.preflightDocument) call.observedDocument = call.observedDocument && call.observedDocument!==result.preflightDocument
+        ? undefined : result.preflightDocument;
+      const observed = result.confirmed&&call.name==='browser_workspace_action'?workspaceObservationProof(call.args,resultObject(event)):undefined;
+      if (observed) {
+        const proofKey=observationKey(call.args.target_id,call.args.target_stamp,observed.ref);
+        if (proofKey) observations.set(proofKey,{documentId:observed.documentId,turn:call.record.turn,inputEpoch:call.inputEpoch});
+      }
+      if (call.name === 'browser_workspace' && call.args.operation === 'show'
+        && result.state === 'succeeded' && call.inputEpoch === inputEpoch) {
+        // A fresh confirmed presentation makes an older display warning moot;
+        // it does not prove that old invocation succeeded. Never apply this to
+        // navigation/input effects or a concurrent invocation's late result.
+        for (const earlier of calls.values()) if (earlier !== call && earlier.result
+          && earlier.resultSeq !== undefined && earlier.resultSeq < call.callSeq
+          && earlier.record.turn === call.record.turn && earlier.inputEpoch === call.inputEpoch
+          && earlier.name === call.name && earlier.args.operation === 'show'
+          && earlier.args.target_id === call.args.target_id && earlier.record.state === 'unknown')
+          earlier.record.resolved = true;
+      }
+      if (result.state === 'not-dispatched' && (call.command !== undefined || call.observationPreflight)) {
+        const waiting = preconditions.get(call.record.turn) ?? []; waiting.push(call); preconditions.set(call.record.turn, waiting);
+      } else if (result.confirmed && call.inputEpoch === inputEpoch) {
+        // A fresh same-document observation repairs the expired precondition,
+        // not the original input. Other refusals need their complete command.
+        const waiting = preconditions.get(call.record.turn);
+        for (const earlier of waiting ?? []) if (earlier.inputEpoch === call.inputEpoch
+          && earlier.resultSeq !== undefined && earlier.resultSeq < call.callSeq
+          && earlier.name === call.name && (earlier.observationPreflight
+            ? observed && earlier.observedDocument && earlier.observedDocument===observed.documentId
+              && earlier.args.target_id===call.args.target_id
+            : call.command!==undefined && earlier.command===call.command)) earlier.record.resolved = true;
+        if (waiting) preconditions.set(call.record.turn, waiting.filter(earlier => !earlier.record.resolved));
+      }
+    } else if (event.type === 'approval/asked') {
+      const matches = [...calls.entries()].filter(([, call]) => call.record.turn === activeTurn && !call.result && call.callId === event.data.callId && toolApprovalMatchesCall(event.data.toolName, call.name));
+      const [key, call] = matches.length === 1 ? matches[0]! : [undefined, undefined];
+      if (key !== undefined && call && !call.result) {approvals.set(event.data.id, key); call.approval = event.data.id; set(call, 'approval');}
+    } else if (event.type === 'approval/decided') {
+      const key = approvals.get(event.data.id), call = key === undefined ? undefined : calls.get(key);
+      approvals.delete(event.data.id);
+      if (call && !call.result && call.approval === event.data.id && !ended.has(call.record.turn)) {
+        call.approval = undefined; set(call, event.data.outcome === 'allowed-once' ? 'running' : 'not-approved');
+      }
+    } else if (event.type === 'turn/end') {
+      ended.add(event.data.turn); preconditions.delete(event.data.turn);
+      for (const call of calls.values()) if (call.record.turn === event.data.turn && !call.result) {
+        if (call.record.state !== 'not-approved') set(call, call.descriptor.readOnly && event.data.reason.kind !== 'completed' ? 'stopped' : 'unknown');
+      }
+      if (activeTurn === event.data.turn) {activeTurn = undefined;}
+    }
+  }
+  // A loaded, unclosed tail is not proof of a running Host. Only the current binding can vouch for live ownership.
+  const pendingApprovalKeys = new Set<string>();
+  for (const [key, call] of calls) {
+    if (call.approval && !call.result && call.record.turn === activeTurn && !ended.has(call.record.turn)) pendingApprovalKeys.add(key);
+    if ((call.record.state === 'running' || call.record.state === 'approval')
+      && (call.record.turn !== liveTurn || call.record.turn !== activeTurn)) set(call, 'unknown');
+  }
+  return {records: turns, pendingApprovalKeys};
+}
+/** Existing callers retain the same disposable Map projection API. */
+export function projectExecutionRecords(events: readonly TranscriptEvent[], liveTurn?: number): Map<number, ExecutionRecord[]> {
+  return projectExecutionFacts(events, liveTurn).records;
+}
+export interface ExecutionGroup { key: string; records: ExecutionRecord[]; label: string }
+/** Only adjacent named actions from one formal step can share a compact row. */
+export function compactExecutionGroups(records: readonly ExecutionRecord[]): ExecutionGroup[] {
+  const groups: ExecutionGroup[] = [];
+  const mergeable = (record: ExecutionRecord) => !!record.category && !!record.subject && record.state !== 'approval'
+    && !(record.state === 'unknown' && !record.readOnly);
+  for (const record of records) {
+    const group = groups.at(-1), previous = group?.records.at(-1);
+    if (group && previous && mergeable(previous) && mergeable(record) && previous.category === record.category
+      && previous.turn === record.turn && previous.step === record.step) group.records.push(record);
+    else groups.push({key: record.key, records: [record], label: record.label});
+  }
+  for (const group of groups) if (group.records.length > 1) {
+    const subjects = [...new Set(group.records.map(record => record.subject!))];
+    group.label = uiText(group.records[0]!.category === 'search' ? '搜索{0}{1}' : '读取{0}{1}',
+      {'0': subjects.slice(0, 3).join(uiLocale() === 'en' ? ', ' : '、'), '1': subjects.length > 3 ? uiText('等') : ''});
+  }
+  return groups;
+}
+/** “Completed” describes a received tool receipt, never achievement of the user's goal. */
+export function executionGroupText(group: ExecutionGroup): string {
+  const record = group.records[0]!;
+  if (record.state === 'not-dispatched') return uiText('{0}未执行', {'0': group.label});
+  if (record.state === 'approval') return uiText('{0}，等待你确认', {'0': group.label});
+  if (record.state === 'unknown' && !record.readOnly) return uiText('{0}，结果未确认', {'0': group.label});
+  if (group.records.some(record => record.state === 'running')) return uiText('正在{0}', {'0': group.label});
+  if (group.records.every(record => record.settled)) return uiText('{0}已完成', {'0': group.label});
+  return group.label;
+}

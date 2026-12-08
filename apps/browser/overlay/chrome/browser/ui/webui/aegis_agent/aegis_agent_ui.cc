@@ -30,6 +30,7 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.h"
+#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
 #if !BUILDFLAG(IS_ANDROID)
 #include "chrome/browser/ui/webui/theme_source.h"
 #endif
@@ -1216,6 +1217,9 @@ AegisAgentUIConfig::~AegisAgentUIConfig() = default;
 
 bool AegisAgentUIConfig::IsWebUIEnabled(
     content::BrowserContext *browser_context) {
+  // The opt-in assistant has its own ordinary WebContents. Do not expose the
+  // legacy Agent WebUI as an alternative execution path in this mode.
+  if (aegis::assistant::IsAssistantMode()) return false;
   Profile *profile =
       browser_context ? Profile::FromBrowserContext(browser_context) : nullptr;
   if (!base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||

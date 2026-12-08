@@ -1,0 +1,666 @@
+{
+  "scope": "Initial one-run diagnostic comparison, 10 identical frozen attachment tasks; no global ranking or stability claim",
+  "timingCaveats": "Running services are warm. Document preparation/caches differ. Earlier deployments/model lanes overlap; require isolated key repeats. Candidate defaults and system prompts differ.",
+  "rows": [
+    {
+      "case": "L11",
+      "brief": "在长英文资料中回答事实问题",
+      "variant": "current",
+      "endToEndMs": 6462,
+      "totalTokens": 6766,
+      "peakInputTokens": 4175,
+      "modelCalls": 2,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 2,
+        "knownTokens": 6513,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 2783,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L11",
+      "brief": "在长英文资料中回答事实问题",
+      "variant": "docsgpt",
+      "endToEndMs": 3014,
+      "totalTokens": 7181,
+      "peakInputTokens": 7039,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L11",
+      "brief": "在长英文资料中回答事实问题",
+      "variant": "onyx",
+      "endToEndMs": 15770,
+      "totalTokens": 2949,
+      "peakInputTokens": 2767,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L11",
+      "brief": "在长英文资料中回答事实问题",
+      "variant": "ragflow",
+      "endToEndMs": 1851,
+      "totalTokens": 1794,
+      "peakInputTokens": 1652,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L12",
+      "brief": "在中文长资料中查证指定事实",
+      "variant": "current",
+      "endToEndMs": 4563,
+      "totalTokens": 9439,
+      "peakInputTokens": 6638,
+      "modelCalls": 2,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 2,
+        "knownTokens": 8974,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 1462,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L12",
+      "brief": "在中文长资料中查证指定事实",
+      "variant": "docsgpt",
+      "endToEndMs": 3935,
+      "totalTokens": 11568,
+      "peakInputTokens": 11458,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L12",
+      "brief": "在中文长资料中查证指定事实",
+      "variant": "onyx",
+      "endToEndMs": 14081,
+      "totalTokens": 7317,
+      "peakInputTokens": 7186,
+      "modelCalls": 1,
+      "recordedEnd": "stream-ended",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L12",
+      "brief": "在中文长资料中查证指定事实",
+      "variant": "ragflow",
+      "endToEndMs": 2309,
+      "totalTokens": 6356,
+      "peakInputTokens": 6072,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L13",
+      "brief": "根据整篇科研论文回答问题，证据不足要说明",
+      "variant": "current",
+      "endToEndMs": 7038,
+      "totalTokens": 13866,
+      "peakInputTokens": 5592,
+      "modelCalls": 3,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 3,
+        "knownTokens": 13187,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 2356,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L13",
+      "brief": "根据整篇科研论文回答问题，证据不足要说明",
+      "variant": "docsgpt",
+      "endToEndMs": 2178,
+      "totalTokens": 9744,
+      "peakInputTokens": 9509,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L13",
+      "brief": "根据整篇科研论文回答问题，证据不足要说明",
+      "variant": "onyx",
+      "endToEndMs": 11873,
+      "totalTokens": 5520,
+      "peakInputTokens": 5237,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L13",
+      "brief": "根据整篇科研论文回答问题，证据不足要说明",
+      "variant": "ragflow",
+      "endToEndMs": 4260,
+      "totalTokens": 5330,
+      "peakInputTokens": 4123,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L14",
+      "brief": "从完整会议记录总结指定设计讨论",
+      "variant": "current",
+      "endToEndMs": 19048,
+      "totalTokens": 59901,
+      "peakInputTokens": 16952,
+      "modelCalls": 6,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 6,
+        "knownTokens": 56607,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 5694,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L14",
+      "brief": "从完整会议记录总结指定设计讨论",
+      "variant": "docsgpt",
+      "endToEndMs": 8199,
+      "totalTokens": 17170,
+      "peakInputTokens": 15360,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L14",
+      "brief": "从完整会议记录总结指定设计讨论",
+      "variant": "onyx",
+      "endToEndMs": 18007,
+      "totalTokens": 12860,
+      "peakInputTokens": 11088,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L14",
+      "brief": "从完整会议记录总结指定设计讨论",
+      "variant": "ragflow",
+      "endToEndMs": 8958,
+      "totalTokens": 11715,
+      "peakInputTokens": 9974,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L15",
+      "brief": "综合多篇新闻写一页总结",
+      "variant": "current",
+      "endToEndMs": 11743,
+      "totalTokens": 15772,
+      "peakInputTokens": 5751,
+      "modelCalls": 3,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 3,
+        "knownTokens": 13354,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 2846,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L15",
+      "brief": "综合多篇新闻写一页总结",
+      "variant": "docsgpt",
+      "endToEndMs": 8473,
+      "totalTokens": 10499,
+      "peakInputTokens": 8321,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L15",
+      "brief": "综合多篇新闻写一页总结",
+      "variant": "onyx",
+      "endToEndMs": 24184,
+      "totalTokens": 7491,
+      "peakInputTokens": 4049,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L15",
+      "brief": "综合多篇新闻写一页总结",
+      "variant": "ragflow",
+      "endToEndMs": 14797,
+      "totalTokens": 7119,
+      "peakInputTokens": 2935,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L16",
+      "brief": "总结三万字以上中文会议记录",
+      "variant": "current",
+      "endToEndMs": 35154,
+      "totalTokens": 83752,
+      "peakInputTokens": 23682,
+      "modelCalls": 6,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 6,
+        "knownTokens": 78285,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 6866,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L16",
+      "brief": "总结三万字以上中文会议记录",
+      "variant": "docsgpt",
+      "endToEndMs": 32943,
+      "totalTokens": 31774,
+      "peakInputTokens": 25033,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L16",
+      "brief": "总结三万字以上中文会议记录",
+      "variant": "onyx",
+      "endToEndMs": 30345,
+      "totalTokens": 27235,
+      "peakInputTokens": 20761,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L16",
+      "brief": "总结三万字以上中文会议记录",
+      "variant": "ragflow",
+      "endToEndMs": 12742,
+      "totalTokens": 24057,
+      "peakInputTokens": 19647,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L17",
+      "brief": "对完整政府报告写一页总结",
+      "variant": "current",
+      "endToEndMs": 26216,
+      "totalTokens": 78810,
+      "peakInputTokens": 15660,
+      "modelCalls": 8,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 8,
+        "knownTokens": 73269,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 6845,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L17",
+      "brief": "对完整政府报告写一页总结",
+      "variant": "docsgpt",
+      "endToEndMs": 14833,
+      "totalTokens": 20718,
+      "peakInputTokens": 16198,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L17",
+      "brief": "对完整政府报告写一页总结",
+      "variant": "onyx",
+      "endToEndMs": 23077,
+      "totalTokens": 15560,
+      "peakInputTokens": 11926,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L17",
+      "brief": "对完整政府报告写一页总结",
+      "variant": "ragflow",
+      "endToEndMs": 16014,
+      "totalTokens": 16928,
+      "peakInputTokens": 10812,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L18",
+      "brief": "总结十万字符以上完整政府报告",
+      "variant": "current",
+      "endToEndMs": 54113,
+      "totalTokens": 169589,
+      "peakInputTokens": 24056,
+      "modelCalls": 12,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 12,
+        "knownTokens": 161340,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 13338,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L18",
+      "brief": "总结十万字符以上完整政府报告",
+      "variant": "docsgpt",
+      "endToEndMs": 10949,
+      "totalTokens": 27698,
+      "peakInputTokens": 24143,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L18",
+      "brief": "总结十万字符以上完整政府报告",
+      "variant": "onyx",
+      "endToEndMs": 20283,
+      "totalTokens": 23081,
+      "peakInputTokens": 19871,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L18",
+      "brief": "总结十万字符以上完整政府报告",
+      "variant": "ragflow",
+      "endToEndMs": 11426,
+      "totalTokens": 23276,
+      "peakInputTokens": 18757,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L19",
+      "brief": "列齐 WCAG 2.2 术语表的术语、定义和出处",
+      "variant": "current",
+      "endToEndMs": 120792,
+      "totalTokens": 432408,
+      "peakInputTokens": 63384,
+      "modelCalls": 13,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 13,
+        "knownTokens": 394773,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 11666,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L19",
+      "brief": "列齐 WCAG 2.2 术语表的术语、定义和出处",
+      "variant": "docsgpt",
+      "endToEndMs": 47908,
+      "totalTokens": 159463,
+      "peakInputTokens": 77322,
+      "modelCalls": 2,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L19",
+      "brief": "列齐 WCAG 2.2 术语表的术语、定义和出处",
+      "variant": "onyx",
+      "endToEndMs": 48015,
+      "totalTokens": 52292,
+      "peakInputTokens": 37411,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L19",
+      "brief": "列齐 WCAG 2.2 术语表的术语、定义和出处",
+      "variant": "ragflow",
+      "endToEndMs": 27101,
+      "totalTokens": 47336,
+      "peakInputTokens": 34386,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L20",
+      "brief": "从完整 CSS 标准取出全部命名颜色及数值",
+      "variant": "current",
+      "endToEndMs": 44682,
+      "totalTokens": 113953,
+      "peakInputTokens": 26822,
+      "modelCalls": 8,
+      "recordedEnd": {
+        "kind": "completed"
+      },
+      "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+      "warm": false,
+      "countProxy": {
+        "calls": 8,
+        "knownTokens": 101856,
+        "unknownUsageCalls": 0,
+        "requestWallMs": 9596,
+        "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+      }
+    },
+    {
+      "case": "L20",
+      "brief": "从完整 CSS 标准取出全部命名颜色及数值",
+      "variant": "docsgpt",
+      "endToEndMs": 30228,
+      "totalTokens": 246783,
+      "peakInputTokens": 84002,
+      "modelCalls": 3,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L20",
+      "brief": "从完整 CSS 标准取出全部命名颜色及数值",
+      "variant": "onyx",
+      "endToEndMs": 43054,
+      "totalTokens": 103704,
+      "peakInputTokens": 91847,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    },
+    {
+      "case": "L20",
+      "brief": "从完整 CSS 标准取出全部命名颜色及数值",
+      "variant": "ragflow",
+      "endToEndMs": 15320,
+      "totalTokens": 91545,
+      "peakInputTokens": 82596,
+      "modelCalls": 1,
+      "recordedEnd": "native-end",
+      "tokenBasis": "Actual upstream receipts; cached input included",
+      "warm": false,
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ]
+    }
+  ]
+}

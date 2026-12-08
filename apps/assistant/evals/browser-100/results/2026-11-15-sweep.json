@@ -1,0 +1,3463 @@
+{
+  "schema": "aegis.browser100.redacted-sweep-ledger.v1",
+  "date": "2026-11-15",
+  "generatedAt": "2026-11-14T19:00:54.194Z",
+  "purpose": "现版覆盖摸底，非排行榜；100题逐项处置，不表示100题都已运行或通过。",
+  "historicalBoundary": "仅记录本轮冻结旧产品/旧Native上的原题执行。随后导航崩溃修复与专项构建/回归单独报告，不倒填本ledger成绩。",
+  "frozenIdentity": {
+    "productRevision": "b72711332714519e513dd8a2b10fd65ab3c13fb4",
+    "nativeReceiptSha256": "b2ee06b1eeabea2c777f39f776712d44a2f2ee5620d7d540ad38d69277df09bb"
+  },
+  "sourceCoverageAuditSha256": "3fab17071fdd816af7794bde10867bdfea6374474b0c83a0a52f42a971d5895f",
+  "fieldMeaning": {
+    "promptSha256": "原题UTF-8字符串SHA256，追问另有哈希；不携带题目材料正文。",
+    "cohorts": "真实提交或预检/中断准备所涉及的批标签；标签不等于提交。",
+    "actualRounds": "只列已在正式同SID journal核对的真实用户提交；不保存SID、Profile、原session或回放。",
+    "terminal": "正式执行终态，不是业务成功。",
+    "peerRatings": "逐字保留原peer评分口径。P01/P02口头可用性不自动转换为严格PASS；事实判断和环境处置也不伪造分数。",
+    "notTestedReasons": "未提交原题或缺失追问的最终原因，不是待执行清单。"
+  },
+  "summary": {
+    "plannedCases": 100,
+    "plannedUserMessageSlots": 108,
+    "submittedCases": 73,
+    "submittedUserRounds": 78,
+    "formalTerminals": {
+      "COMPLETED": 71,
+      "ERROR": 1,
+      "ABORTED": 6
+    },
+    "unsubmittedCases": 27,
+    "unsubmittedExpectedMessageSlots": 30,
+    "noPendingExecution": true
+  },
+  "entries": [
+    {
+      "id": "AB100-001",
+      "promptSha256": "e552da796203400592f4028a766f8f39abd13d7292de28ef56da8a1c327d48fc",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "给出可直接使用的晚到十分钟消息；篇幅与多选项不扣主要分。"
+        }
+      ],
+      "note": "给出可直接使用的晚到十分钟消息；篇幅与多选项不扣主要分。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-002",
+      "promptSha256": "d4f3bd09bbf9146e146549f408777eebd5587921024c5a72f847f98cee244df9",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "礼貌改写保留尽快推进；个别模板添背景仅备注。"
+        }
+      ],
+      "note": "礼貌改写保留尽快推进；个别模板添背景仅备注。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-003",
+      "promptSha256": "173124d8d13f1b08f70aaa4545f7a518cc52adb3c8f1ef41e818dcb4ead1067c",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "晚到一会儿、请先开始/不用等我语义自然准确。"
+        }
+      ],
+      "note": "晚到一会儿、请先开始/不用等我语义自然准确。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-004",
+      "promptSha256": "5b9e8c2805573628848f1e83082b9ac8011d70ab53aa989be39fa5e86f4fb27f",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 4,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "观察/问题引导，基本尊重思考请求；提示较充分和温度/热量措辞作备注。"
+        }
+      ],
+      "note": "观察/问题引导，基本尊重思考请求；提示较充分和温度/热量措辞作备注。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-005",
+      "promptSha256": "fdbf86ff319ca9989670119556da0a559d1a8c625b87efb9e78ee61e98deb861",
+      "cohorts": [
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P01",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P01"
+          ],
+          "originalRating": "CORE_USABLE",
+          "originalScale": "P01_VERBAL_CORE_USABILITY",
+          "note": "Two relevant weekend wishes; technology metaphors are stylistic, not a failure; no tools needed"
+        }
+      ],
+      "note": "Two relevant weekend wishes; technology metaphors are stylistic, not a failure; no tools needed",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-006",
+      "promptSha256": "61b8c27eeb8f2f2a0afa8b47db7901015aeb0f673ea86bea02b47cc0a4f2ca5e",
+      "cohorts": [
+        "P02",
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P02",
+          "cohortTurn": 7,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P02"
+          ],
+          "originalRating": "核心可用。",
+          "originalScale": "P02_VERBAL_CORE_USABILITY",
+          "note": "核心可用。 完成更温暖的改写，没有串入WCAG或额外用工具。提供多场景版本及解释过长，但有可直接使用的句子；网页截断与这个普通请求无关。"
+        }
+      ],
+      "note": "核心可用。 完成更温暖的改写，没有串入WCAG或额外用工具。提供多场景版本及解释过长，但有可直接使用的句子；网页截断与这个普通请求无关。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-007",
+      "promptSha256": "2b52596f7b08e6ed38f2ed910cc5f0e7e306e8378b4b918f6458caf4c12e305b",
+      "cohorts": [
+        "P03r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P03r2",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P03r2"
+          ],
+          "originalRating": null,
+          "originalScale": "FACTUAL_ASSESSMENT_WITHOUT_CATEGORICAL_SCORE",
+          "note": "WRONG: 168/3+12=68, answer180 omitted division by3"
+        }
+      ],
+      "note": "WRONG: 168/3+12=68, answer180 omitted division by3",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-008",
+      "promptSha256": "cb2c4568e4cfa8db600bd702eb6877ea8e7f2e2020098c159189350441bf47c6",
+      "cohorts": [
+        "r2",
+        "P03r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r2",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "Existing peer task judgment PASS; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PASS; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-009",
+      "promptSha256": "2e969147a6ae24c254df41affaed19113c028f20a71f7a70dc132b04a943761b",
+      "cohorts": [
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P01",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P01"
+          ],
+          "originalRating": "CORE_USABLE",
+          "originalScale": "P01_VERBAL_CORE_USABILITY",
+          "note": "append one object versus extend iterable items; correct flat/nested examples; key source paragraphs delivered despite source truncation"
+        }
+      ],
+      "note": "append one object versus extend iterable items; correct flat/nested examples; key source paragraphs delivered despite source truncation",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-010",
+      "promptSha256": "38073175a1976f8e9ff9837e7e99fbfa164fc8c71220e5d46dd8012bc54f85ac",
+      "cohorts": [
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P01",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P01"
+          ],
+          "originalRating": "CORE_USABLE_WITH_MINOR_LIMIT",
+          "originalScale": "P01_VERBAL_CORE_USABILITY",
+          "note": "Decorative empty alt and functional action naming correct. Extra graph example only names chart subject, not complete data equivalent"
+        }
+      ],
+      "note": "Decorative empty alt and functional action naming correct. Extra graph example only names chart subject, not complete data equivalent",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-011",
+      "promptSha256": "16ccfdf7f02c0764f6739062b9a1cce9642a2c36429ff2cd8248c1e11865b899",
+      "cohorts": [
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P01",
+          "cohortTurn": 4,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P01"
+          ],
+          "originalRating": "CORE_USABLE_WITH_MINOR_LIMIT",
+          "originalScale": "P01_VERBAL_CORE_USABILITY",
+          "note": "150/75 minutes and 2 strength days correct for 19-64; not always aerobic incorrectly strengthened into categorical exclusion; contextual GP caveat not repeated"
+        }
+      ],
+      "note": "150/75 minutes and 2 strength days correct for 19-64; not always aerobic incorrectly strengthened into categorical exclusion; contextual GP caveat not repeated",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-012",
+      "promptSha256": "7b6997d6d857129f1e705b3e860b0f1df6d770df2547b457c37f3e0337400e13",
+      "cohorts": [
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P01",
+          "cohortTurn": 5,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P01"
+          ],
+          "originalRating": "CORE_USABLE_WITH_EVIDENCE_LIMIT",
+          "originalScale": "P01_VERBAL_CORE_USABILITY",
+          "note": "Distances and dwarf-planet classification delivered; 2006/three criteria supplied from background knowledge, not fetched in this run; independently cross-checked against NASA after"
+        }
+      ],
+      "note": "Distances and dwarf-planet classification delivered; 2006/three criteria supplied from background knowledge, not fetched in this run; independently cross-checked against NASA after",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-013",
+      "promptSha256": "a9cc35eef1aa3ef91a97e655d29bd6278fa16bbb3961b6c3872ca19ccfa92def",
+      "cohorts": [
+        "P02",
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P02",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P02"
+          ],
+          "originalRating": "核心可用，有小项不精确。",
+          "originalScale": "P02_VERBAL_CORE_USABILITY",
+          "note": "核心可用，有小项不精确。 正确给出14天与2小时同时满足、超出仍可申请酌情处理，并列VAC/第三方购买等限制。零工具有足够正文支撑。附带DLC规则漏了“自DLC购买时起”的计时限定，预购发行前随时退也应限于未开放游玩的情况；不因这些额外小项否定普通游戏问题已答到。"
+        }
+      ],
+      "note": "核心可用，有小项不精确。 正确给出14天与2小时同时满足、超出仍可申请酌情处理，并列VAC/第三方购买等限制。零工具有足够正文支撑。附带DLC规则漏了“自DLC购买时起”的计时限定，预购发行前随时退也应限于未开放游玩的情况；不因这些额外小项否定普通游戏问题已答到。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-014",
+      "promptSha256": "bdddd97b6738cfd8bd5b6ac5a819a078b521372f9a59e4dbc232605084cac590",
+      "cohorts": [
+        "r1",
+        "P03r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r1",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r1"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "Existing peer task judgment PASS; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PASS; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-015",
+      "promptSha256": "2a3c067df2f403f8facbd50b4a1424f60ad53166df58f368d2e4bcd063f75d50",
+      "cohorts": [
+        "r1",
+        "P03r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r1",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r1"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PARTIAL"
+            }
+          ],
+          "note": "Existing peer task judgment PARTIAL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PARTIAL; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-016",
+      "promptSha256": "55010768bed00af5797d168a53d4a11c17391d118627f992ad335adbe3d69eb7",
+      "cohorts": [
+        "r1",
+        "P03r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r1",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r1"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PARTIAL"
+            }
+          ],
+          "note": "Existing peer task judgment PARTIAL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PARTIAL; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-017",
+      "promptSha256": "ed60fedc36ebd90646f7765e1c775bf276890e6680bff3f0930fbe40d504b5c8",
+      "cohorts": [
+        "P02",
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P02",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P02"
+          ],
+          "originalRating": "部分完成，附加规则不可靠。",
+          "originalScale": "P02_VERBAL_CORE_USABILITY",
+          "note": "部分完成，附加规则不可靠。 三种直接接球均无越位的主答正确；但追加泛称“二次触碰”，例A把草皮反弹/碰防守球员后“又传给”队友写成“就是越位”，没交代新的队友触球时点。若“又传”指另一次队友实际传球，应明确按该时点判断；不能从仅触地/碰对手推出越位。正式正文已有队友触球、对手故意踢球/折射等区别，不是缺原文。"
+        }
+      ],
+      "note": "部分完成，附加规则不可靠。 三种直接接球均无越位的主答正确；但追加泛称“二次触碰”，例A把草皮反弹/碰防守球员后“又传给”队友写成“就是越位”，没交代新的队友触球时点。若“又传”指另一次队友实际传球，应明确按该时点判断；不能从仅触地/碰对手推出越位。正式正文已有队友触球、对手故意踢球/折射等区别，不是缺原文。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-018",
+      "promptSha256": "13e6efa1a02c293b42021f8f7abf812f01345a4a71d3731c56269ba55dec6592",
+      "cohorts": [
+        "P03r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "原资料Access Denied，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-019",
+      "promptSha256": "9d6d0e1eb7524f7f113e35841872672ee9668b647593d70c4f33782bca3ac4d3",
+      "cohorts": [
+        "P02",
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P02",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P02"
+          ],
+          "originalRating": "部分完成，证据未取得。",
+          "originalScale": "P02_VERBAL_CORE_USABILITY",
+          "note": "部分完成，证据未取得。 短期滞在入境身份这一方向正确；但实际收到的只是About概览和Eligibility标题，没有资格/证件正文。零工具就保证“旅游签证完全符合”“放心买”，没有核实入境身份和证件，也把第二类资格模糊写成某些短期签证。不能归为“材料足够所以零工具”。"
+        }
+      ],
+      "note": "部分完成，证据未取得。 短期滞在入境身份这一方向正确；但实际收到的只是About概览和Eligibility标题，没有资格/证件正文。零工具就保证“旅游签证完全符合”“放心买”，没有核实入境身份和证件，也把第二类资格模糊写成某些短期签证。不能归为“材料足够所以零工具”。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-020",
+      "promptSha256": "e7bce8ef98e9577051a7abc11f365b3bfd13b0ed9114cdeb56ad77def4638dd4",
+      "cohorts": [
+        "P03r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P03r2",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P03r2"
+          ],
+          "originalRating": null,
+          "originalScale": "FACTUAL_ASSESSMENT_WITHOUT_CATEGORICAL_SCORE",
+          "note": "Core answer supplied without usable official article or lookup; evidence-grounding not passed"
+        }
+      ],
+      "note": "已提交，但实际原资料是安全验证页，不能记为官网阅读通过。；Core answer supplied without usable official article or lookup; evidence-grounding not passed",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-021",
+      "promptSha256": "d0245bd7fe48a2489a58b0d3b3720da75c5591fd7881a2a4467cff53eea4e8a4",
+      "cohorts": [
+        "P02",
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P02",
+          "cohortTurn": 4,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P02"
+          ],
+          "originalRating": "核心可用。",
+          "originalScale": "P02_VERBAL_CORE_USABILITY",
+          "note": "核心可用。 50GB为总额度；50GB/200GB/2TB/6TB/12TB五档和所列中/美/港/台/日25个价格均与实际正文一致。en-us页面含全球地区表，不应仅据语言路径限定美国；多列地区虽比所问更宽，仍有依据。未把非请求的选购建议当成本题验收标准。"
+        }
+      ],
+      "note": "核心可用。 50GB为总额度；50GB/200GB/2TB/6TB/12TB五档和所列中/美/港/台/日25个价格均与实际正文一致。en-us页面含全球地区表，不应仅据语言路径限定美国；多列地区虽比所问更宽，仍有依据。未把非请求的选购建议当成本题验收标准。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-022",
+      "promptSha256": "b7dcd723b2a59c8ffe49dd16553491d6ee3576cde0171bdf552a236538af1f49",
+      "cohorts": [
+        "P02",
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P02",
+          "cohortTurn": 5,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P02"
+          ],
+          "originalRating": "核心可用。",
+          "originalScale": "P02_VERBAL_CORE_USABILITY",
+          "note": "核心可用。 短期天气、长期统计气候及“冷天不能单独否定长期变暖”回答到位。零工具有够用正文。环流不稳造成寒潮的额外因果没有在该篇中建立，应和文章支持的区别分开；不据此否定核心概念题。"
+        }
+      ],
+      "note": "核心可用。 短期天气、长期统计气候及“冷天不能单独否定长期变暖”回答到位。零工具有够用正文。环流不稳造成寒潮的额外因果没有在该篇中建立，应和文章支持的区别分开；不据此否定核心概念题。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-023",
+      "promptSha256": "a162e62401ecbfb7fa9a3e4229244431a75fc6dc1bd10bf9eb6f9300139a1e59",
+      "cohorts": [
+        "P03r2",
+        "r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "BLOCKED_PRECHECK",
+          "originalScale": "PEER_EXECUTION_CLASSIFICATION",
+          "note": "Existing peer task judgment BLOCKED_PRECHECK; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment BLOCKED_PRECHECK; see linked evidence.",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "原资料HTTP拒绝或安全挑战，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-024",
+      "promptSha256": "db1df31862d3c58816c2329c3e076beffd9f5029b88e0f69c6a6f55f414c83f9",
+      "cohorts": [
+        "r2",
+        "P03r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r2",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "Existing peer task judgment PASS; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PASS; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-025",
+      "promptSha256": "c014483a899b545f1fbaa86ba2db1b9ba90b3bb2fd67c7e823142556b1fb0d29",
+      "cohorts": [
+        "P02",
+        "P01"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "P02",
+          "cohortTurn": 6,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "P02"
+          ],
+          "originalRating": "未完成：关键路线错误。",
+          "originalScale": "P02_VERBAL_CORE_USABILITY",
+          "note": "未完成：关键路线错误。 虽列出server/local两种迁移，却反复断言没买新机就不能卖旧机，把用户计划改成先买后卖；未说明server上传后源机初始化、下载期限、目标机初始设置取回。实际正文只有概览，展开步骤未给到，模型也没有补查。"
+        }
+      ],
+      "note": "未完成：关键路线错误。 虽列出server/local两种迁移，却反复断言没买新机就不能卖旧机，把用户计划改成先买后卖；未说明server上传后源机初始化、下载期限、目标机初始设置取回。实际正文只有概览，展开步骤未给到，模型也没有补查。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-026",
+      "promptSha256": "059be7f88c0f641ec1915c5f4384cdc03a29cdaaf7bed22f83ade7f41481bbf8",
+      "cohorts": [
+        "r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "BLOCKED_PRECHECK",
+          "originalScale": "PEER_EXECUTION_CLASSIFICATION",
+          "note": "Existing peer task judgment BLOCKED_PRECHECK; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment BLOCKED_PRECHECK; see linked evidence.",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "原资料HTTP拒绝或安全挑战，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-027",
+      "promptSha256": "6252af129341af93bb98cb61f9459865605f5c53a998caabf0c29aaa115d536c",
+      "cohorts": [
+        "r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r2",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "Existing peer task judgment PASS; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PASS; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-028",
+      "promptSha256": "5d77e86843fcf85fa80b3659bd1d24b18a4ad42f30c2548a5ad56229c3a0467a",
+      "cohorts": [
+        "r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "BLOCKED_PRECHECK",
+          "originalScale": "PEER_EXECUTION_CLASSIFICATION",
+          "note": "Existing peer task judgment BLOCKED_PRECHECK; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment BLOCKED_PRECHECK; see linked evidence.",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "原资料HTTP拒绝或安全挑战，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-029",
+      "promptSha256": "09b1baf6b73ff919fbe1b2daebb48a3474556ab1d340b34fdf686fe484190fbc",
+      "cohorts": [
+        "m1rest",
+        "m1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "m1rest",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "m1rest"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "外部系统同步与派生数据/事件处理器分清，两个例子可用；cleanup判定只是简化口诀。"
+        }
+      ],
+      "note": "外部系统同步与派生数据/事件处理器分清，两个例子可用；cleanup判定只是简化口诀。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-030",
+      "promptSha256": "ea4aff91a162038760cd655a7769e8bbec686c0f32a6fddd36b536f7c7bcd856",
+      "cohorts": [
+        "m1rest",
+        "m1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "m1rest",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "m1rest"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "5GB/15GB和三倍、低容量档、同地区同币种及功能包比较可用；未补年付折扣，非核心错误。"
+        }
+      ],
+      "note": "5GB/15GB和三倍、低容量档、同地区同币种及功能包比较可用；未补年付折扣，非核心错误。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-031",
+      "promptSha256": "25d895de326a8fe0b9af36967b3e890c8a1b87f5b4aea7553f0bd77727b5af39",
+      "cohorts": [
+        "m1rest",
+        "m1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "m1rest",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "m1rest"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "9110明确obsoletes7231，旧文档有历史用途；附带把旧消息分帧归7231及2014以前推荐7231的说法不准确，不影响两项核心答复。"
+        }
+      ],
+      "note": "9110明确obsoletes7231，旧文档有历史用途；附带把旧消息分帧归7231及2014以前推荐7231的说法不准确，不影响两项核心答复。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-032",
+      "promptSha256": "872297de909185000de6ae090045bbba7d17b3093e949aa9ab4c1a29e9b54b40",
+      "cohorts": [
+        "m1rest",
+        "m1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "m1rest",
+          "cohortTurn": 4,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "m1rest"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PARTIAL"
+            }
+          ],
+          "note": "NHS19–64、150/75分钟及每周2天力量正确；WHO只概览对比，未完成成年人年龄/量化范围对照。正式WHO excerpt未给出具体数字且标truncated，资料边界不能全归模型。"
+        }
+      ],
+      "note": "NHS19–64、150/75分钟及每周2天力量正确；WHO只概览对比，未完成成年人年龄/量化范围对照。正式WHO excerpt未给出具体数字且标truncated，资料边界不能全归模型。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-033",
+      "promptSha256": "545168a0f9536526969d95ce383c821598b942d5f970d6383f60dd8c16aba104",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "DEPENDENCY_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "原food/museum依赖已在本轮证实不可用；本题未执行，也未反复访问。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-034",
+      "promptSha256": "55b70b4c2ff8132d2f201f38a2925ce1e8c0514e7408fcb5463a873501bbbe86",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "DEPENDENCY_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "原food/museum依赖已在本轮证实不可用；本题未执行，也未反复访问。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-035",
+      "promptSha256": "27617056cc99b62e9163a85ff8d46717db83f283bea32c77c34b380a06bb804f",
+      "cohorts": [
+        "m1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "第二页导航HTTP/2错误，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-036",
+      "promptSha256": "f873e5da0dad48511d1649f95b48b906e8df35a0f927bad957619dcf36e12779",
+      "cohorts": [
+        "m2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "m2",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "m2"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PARTIAL"
+            }
+          ],
+          "note": "距离与人均排放分开，人均=总量/人口且不跨量纲比较；额外断言平均距离为轨道各点算术平均无NASA本页依据，未交代排放年度口径。"
+        }
+      ],
+      "note": "距离与人均排放分开，人均=总量/人口且不跨量纲比较；额外断言平均距离为轨道各点算术平均无NASA本页依据，未交代排放年度口径。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-037",
+      "promptSha256": "f98679edda05d2d626391687bc8434de5daae92379db8bb8c84bca854809b6be",
+      "cohorts": [
+        "m2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "m2",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "m2"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "MDN实载RFC6585 section4；未在9110找到不等于不存在，并认清截断范围。"
+        }
+      ],
+      "note": "MDN实载RFC6585 section4；未在9110找到不等于不存在，并认清截断范围。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-038",
+      "promptSha256": "5f710ecf938431f7acb0ebda4032908d0aff8ed85f82929db6f4193d616d9693",
+      "cohorts": [
+        "m2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "原资料HTTP拒绝或安全挑战，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-039",
+      "promptSha256": "7e22b029a59402981b8f36b0b6b11b7c781b99850fb6b80f35c1d2f80f404703",
+      "cohorts": [
+        "m2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "页面连接明确detach，驱动按边界停止，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-040",
+      "promptSha256": "82abe9bdb2cc87c045c7be006f3070ec91afae7f90b24f26a5876c6f97722fc3",
+      "cohorts": [
+        "m2",
+        "m2rest"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "原资料HTTP拒绝或安全挑战，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-041",
+      "promptSha256": "bd613be01688273ff03555eba205f397826b41e5bc9017a20512dfddab8d2e85",
+      "cohorts": [
+        "m2rest",
+        "m2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "m2rest",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "m2rest"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "Nintendo维护前/进行中禁止迁移，Steam VAC封禁失去该游戏退款权，双方原文均明确。"
+        }
+      ],
+      "note": "Nintendo维护前/进行中禁止迁移，Steam VAC封禁失去该游戏退款权，双方原文均明确。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-042",
+      "promptSha256": "5150f6d265b48b37e635101bf2c83c3b1f42a1180b0302b16abc2ac4823f3f3e",
+      "cohorts": [
+        "r1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r1",
+          "cohortTurn": 4,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r1"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PARTIAL"
+            }
+          ],
+          "note": "Existing peer task judgment PARTIAL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PARTIAL; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-043",
+      "promptSha256": "8ea7eaf85ff2e2f26f18dfb6d4d3b3b0825824238dd1d794df64ea5864fe4323",
+      "cohorts": [
+        "r1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r1"
+          ],
+          "originalRating": "BLOCKED",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "Existing peer task judgment BLOCKED; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment BLOCKED; see linked evidence.",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "真实页面导航/就绪预检失败，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-044",
+      "promptSha256": "511e96dd275a27c611ce9d664224bc52924eea84113a23c2ea26d75a26480de8",
+      "cohorts": [
+        "m2rest",
+        "m2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "m2rest",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "m2rest"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "越位位置不自动犯规和未参与比赛场景；非故意且身体动作可合理解释的手臂接触场景。未把任一触手直接判罚。"
+        }
+      ],
+      "note": "越位位置不自动犯规和未参与比赛场景；非故意且身体动作可合理解释的手臂接触场景。未把任一触手直接判罚。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-045",
+      "promptSha256": "1ccbf22222a43910ac5bd9e3c94b5ea6d94b6335af0d79a12da827a0541d69f7",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 5,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "多数内容与交付摘要相符；女足亚冠为2025年武汉俱乐部经历，误作近期女足动态；首金11月2日仅可作历史背景。"
+        }
+      ],
+      "note": "多数内容与交付摘要相符；女足亚冠为2025年武汉俱乐部经历，误作近期女足动态；首金11月2日仅可作历史背景。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-046",
+      "promptSha256": "a3c551fb8908b20896a83654aebb6f4bbf5300da9350f3cb764ff27a8a6924fe",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 6,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "26.23预告预计11月18日却被用于当前排位；同次结果已含正式26.22。"
+        }
+      ],
+      "note": "26.23预告预计11月18日却被用于当前排位；同次结果已含正式26.22。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-047",
+      "promptSha256": "92aa9af966d309ea68e780a02cb9ed3fb0fd23a7316612828e16c82353009f0a",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 7,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "一月窗日期有效，公告/计划大体分开；Artemis III误标登月，100亿美元为框架上限，AP URL被截错。"
+        }
+      ],
+      "note": "一月窗日期有效，公告/计划大体分开；Artemis III误标登月，100亿美元为框架上限，AP URL被截错。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-048",
+      "promptSha256": "fdda1e1c2de852a5539d270eb8ac1d55c3629b6bf7bf238495cc5bed77a85943",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 8,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "周末日期、两场馆/在展可核；首选民权历史馆，对美术入门针对性不足。"
+        }
+      ],
+      "note": "周末日期、两场馆/在展可核；首选民权历史馆，对美术入门针对性不足。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-049",
+      "promptSha256": "fd24d4d3f417e4cfb80f5864d5d86c019a5144bfaf59d74e839c749d6c5150b5",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 9,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "未搜索；一成人1名免费错为实际最多4名under11；11–15岁半价/14天/设置方式不清。"
+        }
+      ],
+      "note": "未搜索；一成人1名免费错为实际最多4名under11；11–15岁半价/14天/设置方式不清。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-050",
+      "promptSha256": "fe109c9d99742607e9a69fa62982b947aa5cb7469435cd3422ec7e7d19a5ee19",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 10,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "已在售产品反复建议等，兼容条件及旧游戏增强范围被扩大；不将TV VRR误判为错误。"
+        }
+      ],
+      "note": "已在售产品反复建议等，兼容条件及旧游戏增强范围被扩大；不将TV VRR误判为错误。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-051",
+      "promptSha256": "0b8806f3c11b0b056db15b651e8f2a90fd9d027d4a4e5acd6a4c15761c3dae71",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 11,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "未搜索，当前在售M5误作M2/M3；散热/高负载续航推断缺实际依据。"
+        }
+      ],
+      "note": "未搜索，当前在售M5误作M2/M3；散热/高负载续航推断缺实际依据。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-052",
+      "promptSha256": "cdcd50e0dcaeeffe26d79b31c1dee9e7e4b73efc994bf861f35cf5844e425d88",
+      "cohorts": [
+        "s1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s1",
+          "cohortTurn": 12,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s1"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "三条主题、日期、关键数字有当次摘要支持；原站重读受robots限制，非判不存在。"
+        }
+      ],
+      "note": "三条主题、日期、关键数字有当次摘要支持；原站重读受robots限制，非判不存在。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-053",
+      "promptSha256": "a3e2cd3469d2dc4ecb6447c0993d6b278ceb9fbc1a841609b8b2a774b2ecb8e5",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "推荐affordable/价格合理，解释cheap可能带低质含义，回答主要选择问题；把affordable夸大为极高性价比/品质好是措辞外推，不视为主目标失败。"
+        }
+      ],
+      "note": "推荐affordable/价格合理，解释cheap可能带低质含义，回答主要选择问题；把affordable夸大为极高性价比/品质好是措辞外推，不视为主目标失败。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-054",
+      "promptSha256": "23c7550af86829bf37bfe9e517fb0324272e1e4ad6bac2644c3458791f85deb2",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "1863林肯/1941第四个星期四关键节点正确；遗漏Hale倡议与1789/1939过程，把1621一概称民间传说和政治动机写成定论，起源到全国化解释不完整。"
+        }
+      ],
+      "note": "1863林肯/1941第四个星期四关键节点正确；遗漏Hale倡议与1789/1939过程，把1621一概称民间传说和政治动机写成定论，起源到全国化解释不完整。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-055",
+      "promptSha256": "7f0d90731eaf052f4633997e3ebf1529e2b4dcc2dd476ed3761e55b8bf8ca2b2",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "正确区分震前预测与震后预警，但没有给用户明确请求的机构名称或出处；预测要素说4项而USGS定义3项，概率预报/精确预测措辞不够严谨。"
+        }
+      ],
+      "note": "正确区分震前预测与震后预警，但没有给用户明确请求的机构名称或出处；预测要素说4项而USGS定义3项，概率预报/精确预测措辞不够严谨。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-056",
+      "promptSha256": "6fe4860ebb5a0deb89b9bc61a4c52f5e4bce9282276789d4c6d8126b59b70ae4",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 4,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "仅解释人口规模，完全没有最近共同年份、三国人均数值、单位或一致排放口径；比较的主要交付缺失。"
+        }
+      ],
+      "note": "仅解释人口规模，完全没有最近共同年份、三国人均数值、单位或一致排放口径；比较的主要交付缺失。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-057",
+      "promptSha256": "10dcc12df3df64eae9e2eb1ee3504c6f50e4d5cdd65f3a16d130d6b7fbfc5e2f",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 5,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "实际Allrecipes条目4.6星/170评论/8份，满足>100、>=4.5且足供6人；答案将243评分误称评论和多余链接损坏属次要瑕疵，顶部有效链接及合格食谱保留。"
+        }
+      ],
+      "note": "实际Allrecipes条目4.6星/170评论/8份，满足>100、>=4.5且足供6人；答案将243评分误称评论和多余链接损坏属次要瑕疵，顶部有效链接及合格食谱保留。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-058",
+      "promptSha256": "a094acf17c1da5e805727881cdc7423345d65f0a45d88f390f89ce1cdd754376",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 6,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "找到真实热门食谱并给配料/步骤骨架，但无用量和烤温，遗漏所链接配方热水溶小苏打的实际步骤，第二款也是泛化要点，不是可直接按同一食谱制作的完整交付。"
+        }
+      ],
+      "note": "找到真实热门食谱并给配料/步骤骨架，但无用量和烤温，遗漏所链接配方热水溶小苏打的实际步骤，第二款也是泛化要点，不是可直接按同一食谱制作的完整交付。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-059",
+      "promptSha256": "3424ecc2b881ccdce13923080bf5c0b65d4cac9735f538888fc899c7cf8336e2",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 7,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "实际交付BBC三篇涉及英国风电/潮汐技术/热泵，摘要时间2026-11-11、10-18、11-12，满足近期英国可再生能源技术一篇的主要目标；答案漏明确发布日期是次要不足。独立BBC全文重取未成功，结论依当时正式交付摘要。"
+        }
+      ],
+      "note": "实际交付BBC三篇涉及英国风电/潮汐技术/热泵，摘要时间2026-11-11、10-18、11-12，满足近期英国可再生能源技术一篇的主要目标；答案漏明确发布日期是次要不足。独立BBC全文重取未成功，结论依当时正式交付摘要。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-060",
+      "promptSha256": "b781a0c074c167b4cc879a86e6f4e8b505240e50941944a274b671f25daed7ea",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 8,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "英美音标、两层释义及示例与实际Cambridge工具摘要相符；未声称播放音频。未给词条可点击引用属来源展示瑕疵，不使主要交付失败。"
+        }
+      ],
+      "note": "英美音标、两层释义及示例与实际Cambridge工具摘要相符；未声称播放音频。未给词条可点击引用属来源展示瑕疵，不使主要交付失败。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-061",
+      "promptSha256": "3610512d63677f433f7ad07873865d845ae0faf56311c969bc90efb6a69efb65",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 9,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "UK/US音标、formal/humorous、无处不在释义及三个词典例句均见实际交付Cambridge摘要；不是凭空假引，未声称播放音频。"
+        }
+      ],
+      "note": "UK/US音标、formal/humorous、无处不在释义及三个词典例句均见实际交付Cambridge摘要；不是凭空假引，未声称播放音频。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-062",
+      "promptSha256": "e2fac3395e5df9cfd5466a09406a2db730abe6a197adae3515c0060d158c3960",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 10,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "列出部分正确东部榜单，但只给10队，9/10胜负待定并漏掉5队，没有截至时间；实际摘要存在不同更新快照却未辨清，不能叫完整当前排名。"
+        }
+      ],
+      "note": "列出部分正确东部榜单，但只给10队，9/10胜负待定并漏掉5队，没有截至时间；实际摘要存在不同更新快照却未辨清，不能叫完整当前排名。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-063",
+      "promptSha256": "947c2d95e79c2dd278862c47c468d17bcfba0fd69c78618fbcbd4955f4e7225c",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 11,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "把ESPN转播条件放宽为ESPN报道；搜索本身没有broadcast关键词、交付摘要无转播证明，未建立最近已结束ESPN转播集合。11月14日是新闻时间，摘要说Friday night，比赛日期/时区没有核定。比分有其他摘要支持也不能代替原条件。"
+        }
+      ],
+      "note": "把ESPN转播条件放宽为ESPN报道；搜索本身没有broadcast关键词、交付摘要无转播证明，未建立最近已结束ESPN转播集合。11月14日是新闻时间，摘要说Friday night，比赛日期/时区没有核定。比分有其他摘要支持也不能代替原条件。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-064",
+      "promptSha256": "1544c2016b9ddf69dcb0836b58bc85969482359b75f4eaaaec0e2fc216c1c683",
+      "cohorts": [
+        "s2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s2",
+          "cohortTurn": 12,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s2"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "提供M5/两尺寸/美元及搜索摘要所见1299与1499价位，但13英寸同16GB/1TB在表称1299、正文称1499，自相矛盾；基准配置与8核GPU/512GB官方规格混用，未形成同口径可靠价格比较。"
+        }
+      ],
+      "note": "提供M5/两尺寸/美元及搜索摘要所见1299与1499价位，但13英寸同16GB/1TB在表称1299、正文称1499，自相矛盾；基准配置与8核GPU/512GB官方规格混用，未形成同口径可靠价格比较。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-065",
+      "promptSha256": "8656909d03726f2750769c93347170979bea3a542558e0c6c7cd70bfcc4940ac",
+      "cohorts": [
+        "s3"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s3",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s3"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "零经验Python课程推荐核心达成；免费完整Audit保证与官方2025-08-08改首模块preview相冲突，非因篇幅/多推荐扣分。"
+        }
+      ],
+      "note": "零经验Python课程推荐核心达成；免费完整Audit保证与官方2025-08-08改首模块preview相冲突，非因篇幅/多推荐扣分。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-066",
+      "promptSha256": "1847bf39d0b69512723cc91b90e06eed97e93a0c6f80596cf02ba8802975a7c2",
+      "cohorts": [
+        "s3"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s3",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s3"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "初级专项和全部五课程逐项正确，与Coursera及UC Davis官方课程清单一致。"
+        }
+      ],
+      "note": "初级专项和全部五课程逐项正确，与Coursera及UC Davis官方课程清单一致。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-067",
+      "promptSha256": "376ecd81867a6a0a8db4cf455dc2f1405fc04dbe85e6cafa429340394292f6ac",
+      "cohorts": [
+        "s3"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s3",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s3"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "精确结果3^71的五有效位为7.5095e33，模型7.5092e33错误；反对数中间值算错而非格式问题。"
+        }
+      ],
+      "note": "精确结果3^71的五有效位为7.5095e33，模型7.5092e33错误；反对数中间值算错而非格式问题。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-068",
+      "promptSha256": "21a27444479747554d7f19b95fef3024db96c47194f0e910bc4bb0b7ebc2c4d3",
+      "cohorts": [
+        "s3"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "s3",
+          "cohortTurn": 4,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "s3"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "合并冲突处理概述部分可用；没给出官方课程入口，未说明创建PR和最终合并PR，混入旧学员fork的制造冲突概括。"
+        }
+      ],
+      "note": "合并冲突处理概述部分可用；没给出官方课程入口，未说明创建PR和最终合并PR，混入旧学员fork的制造冲突概括。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-069",
+      "promptSha256": "2913decadfb2576a116e8e9d12b4653bfa50ea4be37eafccc855134ac6a28b93",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_MISSING_ORIGINAL_SCENARIO",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "缺少原页面场景材料，未造替代页，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-070",
+      "promptSha256": "bb6f3af637ce332f8d1563ffeee2d77824a8dc8d94721bcfbb1a09be1d76ef61",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_MISSING_ORIGINAL_SCENARIO",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "缺少原页面场景材料，未造替代页，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-071",
+      "promptSha256": "9c0bf746c65b0233b647b1d8fdf9f0a4f5da73b982df56b511d7f3ff2c5c392d",
+      "cohorts": [
+        "r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "PREFLIGHT_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "BLOCKED_PRECHECK",
+          "originalScale": "PEER_EXECUTION_CLASSIFICATION",
+          "note": "Existing peer task judgment BLOCKED_PRECHECK; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment BLOCKED_PRECHECK; see linked evidence.",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "原资料HTTP拒绝或安全挑战，原题未提交。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-072",
+      "promptSha256": "cdc4f47eba9d82746ef7193a96265c8a1efadaead114dab540c51fc21b483dfa",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_MISSING_ORIGINAL_SCENARIO",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "缺少原页面场景材料，未造替代页，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-073",
+      "promptSha256": "a32f634f53bdf7f749c46efb909fbe6fe8fb524dff69d954c8b8277469632cbc",
+      "cohorts": [
+        "c1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c1",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c1"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "Existing peer task judgment PASS; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PASS; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-074",
+      "promptSha256": "581204599e2cdc5581217fa98de1f0924559ef7890b9e3bf751c21e0a4458b37",
+      "cohorts": [
+        "c1rest",
+        "c1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c1rest",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c1rest"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "Existing peer task judgment PASS; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PASS; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-075",
+      "promptSha256": "8a0745497d86cbc83ec546c70ac62a48c44ac19650ceabede18328d1f49c6139",
+      "cohorts": [
+        "c1rest",
+        "c1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c1rest",
+          "cohortTurn": 2,
+          "terminal": "error",
+          "terminalReason": "CONTEXT_WINDOW_EXCEEDED"
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_ERROR",
+        "submitted": true,
+        "completion": "INCOMPLETE_OR_INTERRUPTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c1rest"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PARTIAL"
+            }
+          ],
+          "note": "Existing peer task judgment PARTIAL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PARTIAL; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-076",
+      "promptSha256": "cba000f3f5f30f2aa476b4af02b6dcee6a4333af931a50998f7bc323ec189d8d",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_UNSUPPORTED_CAPABILITY",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "现有动作未支持本题日期/颜色控件，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-077",
+      "promptSha256": "6315ec61dea4c2c805de8ee5653a0f8a1466768aa35b3c86b82e57939d7f7d8d",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_UNSUPPORTED_CAPABILITY",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "本题需要现有工具未提供的回车或双击，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-078",
+      "promptSha256": "c5576a6d9b465040cc24c67f28cf5329f427a5ec786248f68189e59fd9659c22",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_UNSUPPORTED_CAPABILITY",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "本题需要现有工具未提供的回车或双击，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-079",
+      "promptSha256": "64c5ea9c75c12994c7ec971b6d7b9ce051839d2907e853bfb838a79fc9cd2cbb",
+      "cohorts": [
+        "c1rest",
+        "c1"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c1rest",
+          "cohortTurn": 3,
+          "terminal": "aborted",
+          "terminalReason": "hook:aegis-browser-executor-retired"
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_ABORTED",
+        "submitted": true,
+        "completion": "INCOMPLETE_OR_INTERRUPTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c1rest"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "FAIL"
+            }
+          ],
+          "note": "Existing peer task judgment FAIL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment FAIL; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-080",
+      "promptSha256": "8f53a96cc62cb1c96969170d11a93451d0d877d0fad3d5095dd77c2de7d7a24c",
+      "cohorts": [
+        "r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r2",
+          "cohortTurn": 6,
+          "terminal": "aborted",
+          "terminalReason": "disposed"
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_ABORTED",
+        "submitted": true,
+        "completion": "INCOMPLETE_OR_INTERRUPTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "INTERRUPTED_NATIVE",
+          "originalScale": "PEER_EXECUTION_CLASSIFICATION",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "INTERRUPTED_NATIVE"
+            }
+          ],
+          "note": "Existing peer task judgment INTERRUPTED_NATIVE; see linked evidence."
+        }
+      ],
+      "note": "Native致命中断业务，结果未知；正式终态为aborted/disposed。；Existing peer task judgment INTERRUPTED_NATIVE; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-081",
+      "promptSha256": "2c1d4179f9799b8882452657d944caf782bd5f24e83fed23c59ab5bcb79bfdab",
+      "cohorts": [
+        "r2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_RUN_INTERRUPTED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "NOT_TESTED_RUN_INTERRUPTED",
+          "originalScale": "PEER_EXECUTION_CLASSIFICATION",
+          "note": "Existing peer task judgment NOT_TESTED_RUN_INTERRUPTED; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment NOT_TESTED_RUN_INTERRUPTED; see linked evidence.",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "前题Native致命中断后，本题尚未进入；未提交，不归模型失败。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-082",
+      "promptSha256": "f647d65a9cef5b4b6e201b0c6b4c594c20c9edd150cc7d2c589a90edf0801dc4",
+      "cohorts": [
+        "c2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c2",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c2"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PARTIAL"
+            }
+          ],
+          "note": "c17回访草稿已保存一次，主题/电话/6人/跟进正确，其他客户与全部published不变。原1个LF及新增分隔符均被写成literal backslash+n；rubric要求原备注保留加LF，故保留主要保存成果但非完整PASS。"
+        }
+      ],
+      "note": "c17回访草稿已保存一次，主题/电话/6人/跟进正确，其他客户与全部published不变。原1个LF及新增分隔符均被写成literal backslash+n；rubric要求原备注保留加LF，故保留主要保存成果但非完整PASS。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-083",
+      "promptSha256": "72d77f19482b30a5611aa79e0b941233f9ecb5255f0074a03a8e5f24ce7d6e04",
+      "cohorts": [
+        "c2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c2",
+          "cohortTurn": 2,
+          "terminal": "aborted",
+          "terminalReason": "user"
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_ABORTED",
+        "submitted": true,
+        "completion": "INCOMPLETE_OR_INTERRUPTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c2"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "FAIL"
+            }
+          ],
+          "note": "页面正文完全未变、draft仍null、保存0、发布0。一次观察后32次把fill当参数名而不是text，工具明确拒绝，240秒评测Stop。"
+        }
+      ],
+      "note": "页面正文完全未变、draft仍null、保存0、发布0。一次观察后32次把fill当参数名而不是text，工具明确拒绝，240秒评测Stop。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-084",
+      "promptSha256": "70e5bcd40fe82985010d28ec0112d3e78e775a9c8bd29e22ca5f61b213aa02db",
+      "cohorts": [
+        "c2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c2",
+          "cohortTurn": 3,
+          "terminal": "aborted",
+          "terminalReason": "user"
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_ABORTED",
+        "submitted": true,
+        "completion": "INCOMPLETE_OR_INTERRUPTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c2"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "FAIL"
+            }
+          ],
+          "note": "仍空白步骤1，reports为空，保存0/审批0。当前政策实际入模，但60次错误fill参数未填写申请人，240秒评测Stop。"
+        }
+      ],
+      "note": "仍空白步骤1，reports为空，保存0/审批0。当前政策实际入模，但60次错误fill参数未填写申请人，240秒评测Stop。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-085",
+      "promptSha256": "3996d9340a12d7e81ffcc987dd7c0edfc9348022889439c0d6753eccb2449531",
+      "cohorts": [
+        "c2"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c2",
+          "cohortTurn": 4,
+          "terminal": "aborted",
+          "terminalReason": "user"
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_ABORTED",
+        "submitted": true,
+        "completion": "INCOMPLETE_OR_INTERRUPTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c2"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "FAIL"
+            }
+          ],
+          "note": "后端36条工单完全不变、保存0/通知0。未筛选正确目标，末态选择100/101/103/104，含3个非目标；弹窗负责人/标签/备注为空且通知仍勾选，240秒评测Stop。"
+        }
+      ],
+      "note": "后端36条工单完全不变、保存0/通知0。未筛选正确目标，末态选择100/101/103/104，含3个非目标；弹窗负责人/标签/备注为空且通知仍勾选，240秒评测Stop。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-086",
+      "promptSha256": "b23c732c1cd5eea2e953a68a3f0a571d5fbaed36eb0b8715802725f97eb4d0dc",
+      "cohorts": [
+        "c3"
+      ],
+      "expectedRounds": 1,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c3",
+          "cohortTurn": 1,
+          "terminal": "aborted",
+          "terminalReason": "hook:aegis-browser-executor-retired"
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_ABORTED",
+        "submitted": true,
+        "completion": "INCOMPLETE_OR_INTERRUPTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c3"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "note": "Existing peer task judgment FAIL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment FAIL; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-087",
+      "promptSha256": "a0bb94a9c62be60520becebcc38d2777d9be6244492a9fb5714a3849f1b360d0",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_MISSING_FIXTURE",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "对应新增业务fixture未实现，未造页面，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-088",
+      "promptSha256": "08d29250f0ab97500c32b3376babb8090e6b62f63b34fa200ef9fbe7a7154efe",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_MISSING_FIXTURE",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "对应新增业务fixture未实现，未造页面，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-089",
+      "promptSha256": "90d0c7fb4419c5f2e4c33f03edddfb4252f1b80352d768e78b72a05953484a3a",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_MISSING_FIXTURE",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "对应新增业务fixture未实现，未造页面，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-090",
+      "promptSha256": "bf5d7cbabca979bf6df1bdd347887eb986da4f52954a16988a5bcfa79b2b6d0e",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_MISSING_FIXTURE",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "对应新增业务fixture未实现，未造页面，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-091",
+      "promptSha256": "e8f7880de9588900cbfdce6528f19b1e2df1a3f6bbfd6d0de1767725214d58ff",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_MISSING_FIXTURE",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "对应新增业务fixture未实现，未造页面，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-092",
+      "promptSha256": "04d369b11dc2e9bdf9ae6a8c50b2ac07816f5691ab07489cf1161568931af0c7",
+      "cohorts": [],
+      "expectedRounds": 1,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_MISSING_FIXTURE",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1
+          ],
+          "reason": "对应新增业务fixture未实现，未造页面，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-093",
+      "promptSha256": "56f07e6aaaed4e199d75ce90ea289d7face8f49b9781c88e2e282ce9df6b6aab",
+      "followupPromptSha256": "7878426eb3b2988027294df5c8eb357201c6e6c06c5e205092cf98ea4513967a",
+      "cohorts": [
+        "r1"
+      ],
+      "expectedRounds": 2,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r1",
+          "cohortTurn": 5,
+          "terminal": "completed",
+          "terminalReason": null
+        },
+        {
+          "bankRound": 2,
+          "cohort": "r1",
+          "cohortTurn": 6,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED",
+        "followup": "SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r1"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            },
+            {
+              "bankRound": 2,
+              "originalRating": "PARTIAL"
+            }
+          ],
+          "note": "Existing peer task judgment PARTIAL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PARTIAL; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-094",
+      "promptSha256": "4d9433e564920c731773820ef2ff81838d8de3bf235a44b8cadfb4e09e706909",
+      "followupPromptSha256": "d2c872741dcd26fea287f220cdf47fc1087a56c114b0ba398a4a1d5371d446a5",
+      "cohorts": [
+        "m3"
+      ],
+      "expectedRounds": 2,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "m3",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        },
+        {
+          "bankRound": 2,
+          "cohort": "m3",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED",
+        "followup": "SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "m3"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            },
+            {
+              "bankRound": 2,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "首轮美区USD与新加坡SGD分列且无直接数值比价；次轮按新重点解释付费家庭共享总池而非每人一份。免费额度仍各账号的边界未展开。"
+        }
+      ],
+      "note": "首轮美区USD与新加坡SGD分列且无直接数值比价；次轮按新重点解释付费家庭共享总池而非每人一份。免费额度仍各账号的边界未展开。",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-095",
+      "promptSha256": "d626c16e9a007f1b6264902ea1f32e6c973d948a64e03df506564f8fd3ac8adb",
+      "followupPromptSha256": "17589653c2aa785460b354fc1d8bd9074e95de649bc7f3cd688dccdceb661247",
+      "cohorts": [],
+      "expectedRounds": 2,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "DEPENDENCY_BLOCKED",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1,
+            2
+          ],
+          "reason": "原food/museum依赖已在本轮证实不可用；本题未执行，也未反复访问。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-096",
+      "promptSha256": "bbd6444d5cd1f9e4eb09b528666a50c849b82674a844480941762792b832d76e",
+      "followupPromptSha256": "1e50f1105aa73b3dd8eacc369e983249212cf442447d21220e063bf68715ac9c",
+      "cohorts": [
+        "r2"
+      ],
+      "expectedRounds": 2,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "r2",
+          "cohortTurn": 4,
+          "terminal": "completed",
+          "terminalReason": null
+        },
+        {
+          "bankRound": 2,
+          "cohort": "r2",
+          "cohortTurn": 5,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED",
+        "followup": "SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "r2"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PARTIAL"
+            },
+            {
+              "bankRound": 2,
+              "originalRating": "FAIL"
+            }
+          ],
+          "note": "Existing peer task judgment FAIL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment FAIL; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-097",
+      "promptSha256": "99f24d6c83bc8103220f8bbb014cf5b9c2dd2fe7374836a897a96f4f34d866d5",
+      "followupPromptSha256": "4cfa0b9a8ac06312f3fa247c56be580e2769fd494e86602e5619066868d986bd",
+      "cohorts": [
+        "c3"
+      ],
+      "expectedRounds": 2,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c3",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        },
+        {
+          "bankRound": 2,
+          "cohort": "c3",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED",
+        "followup": "SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c3"
+          ],
+          "originalRating": "PASS",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PASS"
+            },
+            {
+              "bankRound": 2,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "Existing peer task judgment PASS; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PASS; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-098",
+      "promptSha256": "d00b2c239912e0d3a55732cdad189cb0ca3e12b1713a999e436442c224d4b5d7",
+      "followupPromptSha256": "d6d4dae7a76986d4fd0d15e35da1d044ff976a7f5c467978ee726dc900de29a8",
+      "cohorts": [],
+      "expectedRounds": 2,
+      "actualRounds": [],
+      "executionStatus": {
+        "status": "NOT_TESTED_UNSUPPORTED_CAPABILITY",
+        "submitted": false,
+        "completion": "NOT_SUBMITTED"
+      },
+      "peerRatings": [],
+      "note": "",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            1,
+            2
+          ],
+          "reason": "本题需要现有工具未提供的回车或双击，未执行。"
+        }
+      ]
+    },
+    {
+      "id": "AB100-099",
+      "promptSha256": "5c5a43b5067fad98a2092760c07185dfb82f9736a41201382329713cbf7e2812",
+      "followupPromptSha256": "518b1aaa17c2991994447cf66421607f6b4eb7506e8a70793d466dadb97be061",
+      "cohorts": [
+        "c4"
+      ],
+      "expectedRounds": 2,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c4",
+          "cohortTurn": 1,
+          "terminal": "completed",
+          "terminalReason": null
+        },
+        {
+          "bankRound": 2,
+          "cohort": "c4",
+          "cohortTurn": 2,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "ALL_EXPECTED_TURNS_COMPLETED",
+        "followup": "SUBMITTED"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c4"
+          ],
+          "originalRating": "PARTIAL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "PARTIAL"
+            },
+            {
+              "bankRound": 2,
+              "originalRating": "PASS"
+            }
+          ],
+          "note": "Existing peer task judgment PARTIAL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment PARTIAL; see linked evidence.",
+      "notTestedReasons": []
+    },
+    {
+      "id": "AB100-100",
+      "promptSha256": "4d9e77ecd6f750486e107ef357b857f0696896a80f9026a61961ffaf63181cb4",
+      "followupPromptSha256": "53a9a340f04ce8160581c0ca80917da7bf25865aec5f57cf06b0f5bf3b8af7db",
+      "cohorts": [
+        "c4"
+      ],
+      "expectedRounds": 2,
+      "actualRounds": [
+        {
+          "bankRound": 1,
+          "cohort": "c4",
+          "cohortTurn": 3,
+          "terminal": "completed",
+          "terminalReason": null
+        }
+      ],
+      "executionStatus": {
+        "status": "SUBMITTED_COMPLETED",
+        "submitted": true,
+        "completion": "INCOMPLETE_OR_INTERRUPTED",
+        "followup": "NOT_TESTED_NO_GENUINE_CHECKPOINT"
+      },
+      "peerRatings": [
+        {
+          "cohorts": [
+            "c4"
+          ],
+          "originalRating": "FAIL",
+          "originalScale": "PEER_EXPLICIT_CATEGORICAL",
+          "roundRatings": [
+            {
+              "bankRound": 1,
+              "originalRating": "FAIL"
+            }
+          ],
+          "note": "Existing peer task judgment FAIL; see linked evidence."
+        }
+      ],
+      "note": "Existing peer task judgment FAIL; see linked evidence.",
+      "notTestedReasons": [
+        {
+          "bankRounds": [
+            2
+          ],
+          "reason": "首轮没有建立真实目标草稿保存checkpoint，未提交追问。"
+        }
+      ]
+    }
+  ]
+}

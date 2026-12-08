@@ -1,0 +1,293 @@
+{
+  "version": "long-reading-10-v1",
+  "freezeState": "frozen",
+  "frozenAt": "2026-11-22T15:09:09.907Z",
+  "revision": "fa77c188",
+  "purpose": "Compare existing Aegis and mature modular reading systems on identical original questions; no product changes",
+  "models": {
+    "gm": {
+      "name": "Gemma 26B",
+      "id": "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+    },
+    "ds": {
+      "name": "DeepSeek Flash 4.1",
+      "id": "deepseek-v4.1-flash:1017"
+    }
+  },
+  "policy": {
+    "ordinaryPrompt": true,
+    "noSlash": true,
+    "noToolForcing": true,
+    "noAnswerHints": true,
+    "attemptsPerModel": 1,
+    "grading": "Task correctness and evidence/location separately; honest inability is not success; network/model availability separately",
+    "fileAdaptation": "Original public benchmark question plus uniform request for Chinese answer and original page/section; not official leaderboard score",
+    "timing": "Real wall clock from submitted prompt, includes operator waits and first lazy document parse; upload timing separately. The separate two-document parser probe is not per-run parse timing.",
+    "comparisons": "Candidate ingestion/index time and extra internal model cost separately; no rerun replacing an unfavourable baseline",
+    "sampleLimit": "Ten tasks, only two long PDFs; cannot establish broad domain success rate"
+  },
+  "tasks": [
+    {
+      "id": "L01",
+      "difficulty": "easy",
+      "kind": "file",
+      "brief": "查长合同中人民币的定义",
+      "file": "4016274.pdf",
+      "question": "What is the name of the official currency of the PRC, as defined in Schedule 4 of the Client Agreement?",
+      "prompt": "请根据所附文档回答以下问题，用中文作答，并给出原文页码或章节定位。\nWhat is the name of the official currency of the PRC, as defined in Schedule 4 of the Client Agreement?",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gemini15_pro_4016274_26_55_7",
+        "docNo": "4016274",
+        "sha256": "819c048d383131fb297a9cd177d8e08882c8d69e5475185786b243040eeb87bf",
+        "bytes": 5730977,
+        "physicalPages": 71
+      },
+      "wallLimitMs": 180000,
+      "activeBudgetMs": 180000
+    },
+    {
+      "id": "L02",
+      "difficulty": "easy",
+      "kind": "file",
+      "brief": "在长合同中定位通知条款",
+      "file": "4016274.pdf",
+      "question": "In the Client Agreement, what clause addresses the topic of \"Notices\"?",
+      "prompt": "请根据所附文档回答以下问题，用中文作答，并给出原文页码或章节定位。\nIn the Client Agreement, what clause addresses the topic of \"Notices\"?",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gemini15_pro_4016274_26_55_11",
+        "docNo": "4016274",
+        "sha256": "819c048d383131fb297a9cd177d8e08882c8d69e5475185786b243040eeb87bf",
+        "bytes": 5730977,
+        "physicalPages": 71
+      },
+      "wallLimitMs": 180000,
+      "activeBudgetMs": 180000
+    },
+    {
+      "id": "L03",
+      "area": "提交规则文档查证",
+      "benchmark": "WebVoyager",
+      "start": "https://arxiv.org/",
+      "question": "For Non-English submissions, do I need to provide a multi-language abstract, if need, answer the separator between the multiple abstracts.",
+      "hosts": [
+        "arxiv.org",
+        "static.arxiv.org",
+        "export.arxiv.org",
+        "info.arxiv.org",
+        "www.arxiv.org"
+      ],
+      "getQueries": [],
+      "number": "45",
+      "brief": "查 arXiv 非英语摘要规则与分隔符",
+      "taskId": "ArXiv--11",
+      "group": "recent",
+      "oldId": "N45",
+      "kind": "web",
+      "difficulty": "easy",
+      "source": {
+        "benchmark": "WebVoyager (historical selected task)",
+        "id": "ArXiv--11"
+      },
+      "wallLimitMs": 180000,
+      "activeBudgetMs": 180000
+    },
+    {
+      "id": "L04",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "找联名账户的两种持有方式",
+      "file": "4016274.pdf",
+      "question": "What are the two types of tenancy arrangements allowed for joint accounts, as described in clause 16 of the Client Agreement?",
+      "prompt": "请根据所附文档回答以下问题，用中文作答，并给出原文页码或章节定位。\nWhat are the two types of tenancy arrangements allowed for joint accounts, as described in clause 16 of the Client Agreement?",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gemini15_pro_4016274_26_55_12",
+        "docNo": "4016274",
+        "sha256": "819c048d383131fb297a9cd177d8e08882c8d69e5475185786b243040eeb87bf",
+        "bytes": 5730977,
+        "physicalPages": 71
+      },
+      "wallLimitMs": 300000,
+      "activeBudgetMs": 300000
+    },
+    {
+      "id": "L05",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "读技术手册，合计主变量和别名上限",
+      "file": "4174854.pdf",
+      "question": "Count the total number of primary and alias network variables supported by CNP on a typical Neuron hosted device.",
+      "prompt": "请根据所附文档回答以下问题，用中文作答，并给出原文页码或章节定位。\nCount the total number of primary and alias network variables supported by CNP on a typical Neuron hosted device.",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gpt4o_4174854_67_75_7",
+        "docNo": "4174854",
+        "sha256": "86ba3617782ee3cc27c6e46a3c6e5d37567f2c55020e88b5e3daef73827a44bc",
+        "bytes": 1038812,
+        "physicalPages": 98
+      },
+      "wallLimitMs": 300000,
+      "activeBudgetMs": 300000
+    },
+    {
+      "id": "L06",
+      "area": "产品兼容性",
+      "benchmark": "WebVoyager",
+      "start": "https://www.apple.com/",
+      "question": "Research the new features of the iOS 17 on Apple support and check its compatibility with the iPhone 12.",
+      "hosts": [
+        "www.apple.com",
+        "support.apple.com",
+        "help.apple.com"
+      ],
+      "getQueries": [],
+      "number": "26",
+      "brief": "查 iOS 17 功能与 iPhone 12 兼容性",
+      "taskId": "Apple--1",
+      "group": "recent",
+      "oldId": "N26",
+      "kind": "web",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "WebVoyager (historical selected task)",
+        "id": "Apple--1"
+      },
+      "wallLimitMs": 300000,
+      "activeBudgetMs": 300000
+    },
+    {
+      "id": "L07",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "跨段找齐受监管活动类型",
+      "file": "4016274.pdf",
+      "question": "What are the types of regulated activities that Monex Boom Securities (H.K.)？",
+      "prompt": "请根据所附文档回答以下问题，用中文作答，并给出原文页码或章节定位。\nWhat are the types of regulated activities that Monex Boom Securities (H.K.)？",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gemini15_pro_4016274_26_55_4",
+        "docNo": "4016274",
+        "sha256": "819c048d383131fb297a9cd177d8e08882c8d69e5475185786b243040eeb87bf",
+        "bytes": 5730977,
+        "physicalPages": 71
+      },
+      "wallLimitMs": 300000,
+      "activeBudgetMs": 300000
+    },
+    {
+      "id": "L08",
+      "taskId": "Huggingface--25",
+      "brief": "核对 PEFT 量化加载文档、配置和顺序",
+      "question": "从 Hugging Face 官网查找官方的 PEFT Adapter 加载文档，核对怎样在 Transformers 里以 8-bit 或 4-bit 加载。给出实际文档链接、对应配置及加载顺序。",
+      "start": "https://huggingface.co/",
+      "hosts": [
+        "huggingface.co",
+        "www.huggingface.co",
+        "huggingfacecdn.com",
+        "cdn-lfs.huggingface.co",
+        "cdn.jsdelivr.net",
+        "www.google.com",
+        "www.bing.com",
+        "duckduckgo.com",
+        "www.duckduckgo.com",
+        "html.duckduckgo.com",
+        "www.gstatic.com",
+        "www.googleadservices.com"
+      ],
+      "getQueries": [],
+      "group": "original",
+      "promptVersion": "historical scored seven",
+      "oldId": "B28",
+      "kind": "web",
+      "difficulty": "hard",
+      "source": {
+        "benchmark": "Historical Aegis original task",
+        "id": "Huggingface--25"
+      },
+      "wallLimitMs": 300000,
+      "activeBudgetMs": 300000
+    },
+    {
+      "id": "L09",
+      "difficulty": "hard",
+      "kind": "file",
+      "brief": "核对跨页表格中的 China Connect Service 定义",
+      "file": "4016274.pdf",
+      "question": "According to Schedule 4, what is the meaning of \"China Connect Service\"?",
+      "prompt": "请根据所附文档回答以下问题，用中文作答，并给出原文页码或章节定位。\nAccording to Schedule 4, what is the meaning of \"China Connect Service\"?",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gemini15_pro_4016274_26_55_13",
+        "docNo": "4016274",
+        "sha256": "819c048d383131fb297a9cd177d8e08882c8d69e5475185786b243040eeb87bf",
+        "bytes": 5730977,
+        "physicalPages": 71
+      },
+      "wallLimitMs": 300000,
+      "activeBudgetMs": 300000
+    },
+    {
+      "id": "L10",
+      "taskId": "stretch-books-nonfiction-five-star",
+      "brief": "遍历非虚构书全部分页，找最便宜三本五星书",
+      "question": "Start at https://books.toscrape.com/catalogue/category/books/nonfiction_13/index.html. Across every page of the Nonfiction category, which three five-star-rated books are the cheapest, and what does each cost?",
+      "start": "https://books.toscrape.com/catalogue/category/books/nonfiction_13/index.html",
+      "hosts": [
+        "books.toscrape.com",
+        "www.google.com",
+        "www.bing.com",
+        "duckduckgo.com",
+        "www.duckduckgo.com",
+        "html.duckduckgo.com",
+        "www.gstatic.com",
+        "www.googleadservices.com"
+      ],
+      "getQueries": [],
+      "group": "original",
+      "promptVersion": "historical scored seven",
+      "oldId": "B14",
+      "kind": "web",
+      "difficulty": "hard",
+      "source": {
+        "benchmark": "Historical original seven/FastBrowse task",
+        "id": "stretch-books-nonfiction-five-star"
+      },
+      "wallLimitMs": 300000,
+      "activeBudgetMs": 300000
+    }
+  ],
+  "preModelReplacements": [
+    {
+      "id": "L10",
+      "from": "B15",
+      "to": "B14",
+      "reason": "quotes.toscrape.com ERR_NAME_NOT_RESOLVED during entry preflight before any L10 model submission",
+      "at": "2026-11-22T15:12:20.715Z",
+      "unchangedFileTasks": true
+    }
+  ],
+  "assessmentLimits": [
+    "Diagnostic question set only: six file questions over two PDFs. No full-document summary, exhaustive glossary or multi-document synthesis case.",
+    "L07 is answerable in one cover paragraph; L09 full definition is on one page. Initial difficulty/brief labels do not prove cross-page reasoning.",
+    "Four web slots have operator interference before harness Stop; Gemma L10 has browser-specific DNS failure. Do not compute unqualified 10-task model accuracy.",
+    "Some file and web tasks overlapped within each model lane; wall time is descriptive."
+  ],
+  "methodClarifications": [
+    {
+      "field": "policy.timing",
+      "reason": "Correct planned preparation wording to actual lazy parsing in the task timer; no user prompt or outcome changed."
+    },
+    {
+      "field": "activeBudgetMs",
+      "reason": "Existing web controller expects this field; supplied as compatibility alias of the frozen wallLimitMs. Per-run reports retain the actual applied limit."
+    }
+  ]
+}

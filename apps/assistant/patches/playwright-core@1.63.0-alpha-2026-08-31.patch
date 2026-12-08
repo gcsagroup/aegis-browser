@@ -1,0 +1,608 @@
+diff --git a/lib/coreBundle.js b/lib/coreBundle.js
+index a1f4354d..86db5068 100644
+--- a/lib/coreBundle.js
++++ b/lib/coreBundle.js
+@@ -20178,6 +20178,18 @@ var init_dom = __esm({
+       }
+       async _performPointerAction(progress2, actionName, waitForEnabled, action, forceScrollOptions, options) {
+         const { force = false, position, scroll } = options;
++        const prepareScroll = !force && scroll !== "none" && this._page.browserContext._browser.options.name === "chromium";
++        const preparationRoot = this._page.mainFrame();
++        const preparationRootDocument = preparationRoot.existingContext("main");
++        const preparationTargetDocument = this._context;
++        let inputStarted = false;
++        const checkPreparationDocument = () => {
++          if (prepareScroll && (preparationRoot.existingContext("main") !== preparationRootDocument ||
++              this._frame.existingContext(preparationTargetDocument.world || "main") !== preparationTargetDocument))
++            throw new NonRecoverableDOMError("Action outcome unknown: document changed during scroll preparation");
++        };
++        try {
++        checkPreparationDocument();
+         const doScrollIntoView = async (progress3) => {
+           if (scroll === "none")
+             return "done";
+@@ -20202,6 +20214,7 @@ var init_dom = __esm({
+           const result2 = await progress2.race(this.evaluateInUtility(async ([injected, node, { elementStates: elementStates2 }]) => {
+             return await injected.checkElementStates(node, elementStates2);
+           }, { elementStates }));
++          checkPreparationDocument();
+           if (result2)
+             return result2;
+           progress2.log(`  element is ${waitForEnabled ? "visible, enabled and stable" : "visible and stable"}`);
+@@ -20210,10 +20223,25 @@ var init_dom = __esm({
+           await progress2.race(options.__testHookAfterStable());
+         progress2.log("  scrolling into view if needed");
+         const scrolled = await doScrollIntoView(progress2);
++        checkPreparationDocument();
+         if (scrolled !== "done")
+           return scrolled;
+         progress2.log("  done scrolling");
++        if (prepareScroll) {
++          // DOM scrolling precedes Chromium's aggregated cross-frame hit-test update.
++          // Prepare after scrolling, before reading coordinates or installing the hit guard.
++          // Reference: https://github.com/AnswerDotAI/fastcdp/blob/a58d559ded13cc1785f7b7b958e36a597f557c30/fastcdp/core.py#L844-L855
++          const rootContext = await progress2.race(preparationRoot.utilityContext());
++            progress2.log("  waiting for animation frames after scroll");
++            const injected = await progress2.race(rootContext.injectedScript());
++            await progress2.race(injected.evaluate((injected2) => new Promise((resolve) => {
++              injected2.utils.builtins.requestAnimationFrame(() => injected2.utils.builtins.requestAnimationFrame(resolve));
++            })));
++          checkPreparationDocument();
++          progress2.log("  scroll preparation finished; reading fresh coordinates");
++        }
+         const maybeResult = position ? await this._offsetPoint(progress2, position) : await this._clickablePoint(progress2);
++        checkPreparationDocument();
+         if (typeof maybeResult === "string")
+           return maybeResult;
+         const point = roundPoint(maybeResult.point);
+@@ -20225,11 +20253,13 @@ var init_dom = __esm({
+           if (options.__testHookBeforeHitTarget)
+             await progress2.race(options.__testHookBeforeHitTarget());
+           const frameCheckResult = await this._checkFrameIsHitTarget(progress2, point);
++          checkPreparationDocument();
+           if (frameCheckResult === "error:notconnected" || "hitTargetDescription" in frameCheckResult)
+             return frameCheckResult;
+           const hitPoint = frameCheckResult.framePoint;
+           const actionType = actionName === "move and up" ? "drag" : actionName === "hover" || actionName === "tap" ? actionName : "mouse";
+           const handle = await progress2.race(this._evaluateHandleInUtility(([injected, node, { actionType: actionType2, hitPoint: hitPoint2, trial }]) => injected.setupHitTargetInterceptor(node, actionType2, hitPoint2, trial), { actionType, hitPoint, trial: !!options.trial }));
++          checkPreparationDocument();
+           if (handle === "error:notconnected")
+             return handle;
+           if (!handle._objectId) {
+@@ -20243,13 +20273,21 @@ var init_dom = __esm({
+         const actionResult = await this._page.frameManager.waitForSignalsCreatedBy(progress2, options.waitAfter === true, async (progress3) => {
+           if (options.__testHookBeforePointerAction)
+             await progress3.race(options.__testHookBeforePointerAction());
++          checkPreparationDocument();
+           let restoreModifiers;
+-          if (options && options.modifiers)
+-            restoreModifiers = await this._page.keyboard.ensureModifiers(progress3, options.modifiers);
+-          progress3.log(`  performing ${actionName} action`);
+-          await action(progress3, point);
+-          if (restoreModifiers)
+-            await this._page.keyboard.ensureModifiers(progress3, restoreModifiers);
++          try {
++            progress3.signal.throwIfAborted();
++            if (options && options.modifiers)
++              restoreModifiers = await this._page.keyboard.ensureModifiers(progress3, options.modifiers);
++            progress3.log(`  performing ${actionName} action`);
++            progress3.signal.throwIfAborted();
++            checkPreparationDocument();
++            inputStarted = true;
++            await action(progress3, point);
++          } finally {
++            if (restoreModifiers)
++              await this._page.keyboard.ensureModifiers(progress3, restoreModifiers);
++          }
+           if (hitTargetInterceptionHandle) {
+             const stopHitTargetInterception = this._frame.raceAgainstEvaluationStallingEvents(() => {
+               return hitTargetInterceptionHandle.evaluate((h) => h.stop());
+@@ -20276,6 +20314,10 @@ var init_dom = __esm({
+           return actionResult;
+         progress2.log("  navigations have finished");
+         return "done";
++        } catch (error) {
++          if (!inputStarted && !progress2.signal.aborted) checkPreparationDocument();
++          throw error;
++        }
+       }
+       async _markAsTargetElement(progress2) {
+         await progress2.race(this.evaluateInUtility(([injected, node]) => {
+@@ -37284,8 +37326,11 @@ var init_crPage = __esm({
+       _sessionForFrame(frame) {
+         while (!this._sessions.has(frame._id)) {
+           const parent = frame.parentFrame();
+-          if (!parent)
++          if (!parent) {
++            if (frame === this._page.mainFrame())
++              return this._mainFrameSession;
+             throw new Error(`Frame has been detached.`);
++          }
+           frame = parent;
+         }
+         return this._sessions.get(frame._id);
+@@ -37515,6 +37560,9 @@ var init_crPage = __esm({
+       _isMainFrame() {
+         return this._targetId === this._crPage._targetId;
+       }
++      _sessionFrame() {
++        return this._isMainFrame() ? this._page.mainFrame() : this._page.frameManager.frame(this._targetId);
++      }
+       _addRendererListeners() {
+         this._eventListeners.push(...[
+           eventsHelper.addEventListener(this._client, "Log.entryAdded", (event) => this._onLogEntryAdded(event)),
+@@ -37804,7 +37852,7 @@ var init_crPage = __esm({
+         else
+           worker.workerScriptLoaded();
+         session2._sendMayFail("Runtime.enable");
+-        this._crPage._networkManager.addSession(session2, this._page.frameManager.frame(event.targetInfo.parentFrameId ?? this._targetId) ?? void 0).catch(() => {
++        this._crPage._networkManager.addSession(session2, (event.targetInfo.parentFrameId ? this._page.frameManager.frame(event.targetInfo.parentFrameId) : this._sessionFrame()) ?? void 0).catch(() => {
+         });
+         session2._sendMayFail("Runtime.runIfWaitingForDebugger");
+         session2._sendMayFail("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+@@ -37864,7 +37912,7 @@ var init_crPage = __esm({
+         }
+       }
+       _onDialog(event) {
+-        if (!this._page.frameManager.frame(this._targetId))
++        if (!this._sessionFrame())
+           return;
+         this._page.browserContext.dialogManager.dialogDidOpen(new Dialog(
+           this._page,
+@@ -38092,7 +38140,7 @@ var init_crPage = __esm({
+         return { x: x + position.x, y: y + position.y, width, height };
+       }
+       async _framePosition() {
+-        const frame = this._page.frameManager.frame(this._targetId);
++        const frame = this._sessionFrame();
+         if (!frame)
+           return null;
+         if (frame === this._page.mainFrame())
+@@ -64222,7 +64270,7 @@ function defineTabTool(tool) {
+   return {
+     ...tool,
+     handle: async (context, params2, response2, signal) => {
+-      const tab2 = await context.ensureTab();
++      const tab2 = await context.ensureTab(signal);
+       const modalStates = tab2.modalStates().map((state) => state.type);
+       if (tool.clearsModalState && !modalStates.includes(tool.clearsModalState))
+         response2.addError(`Error: The tool "${tool.schema.name}" can only be used when there is related modal state present.`);
+@@ -64330,13 +64378,15 @@ var init_snapshot = __esm({
+         inputSchema: clickSchema,
+         type: "input"
+       },
+-      handle: async (tab2, params2, response2) => {
++      handle: async (tab2, params2, response2, signal) => {
++        signal?.throwIfAborted();
+         response2.setIncludeSnapshot();
+         const { locator: locator2, selector } = await tab2.targetLocator(params2);
+         const options = {
+           button: params2.button,
+           modifiers: params2.modifiers,
+-          ...tab2.actionTimeoutOptions
++          ...tab2.actionTimeoutOptions,
++          signal
+         };
+         response2.addAction({
+           name: "click",
+@@ -64388,11 +64438,12 @@ var init_snapshot = __esm({
+         inputSchema: elementSchema,
+         type: "input"
+       },
+-      handle: async (tab2, params2, response2) => {
++      handle: async (tab2, params2, response2, signal) => {
++        signal?.throwIfAborted();
+         response2.setIncludeSnapshot();
+         const { locator: locator2, selector } = await tab2.targetLocator(params2);
+         response2.addAction({ name: "hover", selector });
+-        await locator2.hover(tab2.actionTimeoutOptions);
++        await locator2.hover({ ...tab2.actionTimeoutOptions, signal });
+       }
+     });
+     selectOptionSchema = elementSchema.extend({
+@@ -64407,11 +64458,12 @@ var init_snapshot = __esm({
+         inputSchema: selectOptionSchema,
+         type: "input"
+       },
+-      handle: async (tab2, params2, response2) => {
++      handle: async (tab2, params2, response2, signal) => {
++        signal?.throwIfAborted();
+         response2.setIncludeSnapshot();
+         const { locator: locator2, selector } = await tab2.targetLocator(params2);
+         response2.addAction({ name: "select", selector, options: params2.values });
+-        await locator2.selectOption(params2.values, tab2.actionTimeoutOptions);
++        await locator2.selectOption(params2.values, { ...tab2.actionTimeoutOptions, signal });
+       }
+     });
+     generateLocator = defineTabTool({
+@@ -64836,7 +64888,7 @@ var init_tab = __esm({
+         await this._initializedPromise;
+         await this.page.waitForLoadState(state, options).catch((e) => debug6("pw:tools:error")(e));
+       }
+-      async checkUrlAndNavigate(url3) {
++      async checkUrlAndNavigate(url3, signal) {
+         try {
+           new URL(url3);
+         } catch (e) {
+@@ -64846,17 +64898,21 @@ var init_tab = __esm({
+             url3 = "https://" + url3;
+         }
+         this.context.checkUrlAllowed(url3);
+-        await this.navigate(url3);
++        await this.navigate(url3, signal);
+         return url3;
+       }
+-      async navigate(url3) {
++      async navigate(url3, signal) {
+         await this._initializedPromise;
++        signal?.throwIfAborted();
+         this._clearCollectedArtifacts();
+         const { promise: downloadEvent, abort: abortDownloadEvent } = eventWaiter(this.page, "download", 3e3);
++        signal?.addEventListener("abort", abortDownloadEvent, { once: true });
++        await this._runNavigation(signal, async () => {
+         try {
+-          await this.page.goto(url3, { waitUntil: "domcontentloaded", ...this.navigationTimeoutOptions });
++          await this.page.goto(url3, { waitUntil: "domcontentloaded", ...this.navigationTimeoutOptions, signal });
+           abortDownloadEvent();
+         } catch (_e) {
++          signal?.throwIfAborted();
+           const e = _e;
+           if (!e.message.includes("Download is starting")) {
+             abortDownloadEvent();
+@@ -64866,9 +64922,24 @@ var init_tab = __esm({
+           if (!download)
+             throw e;
+           await new Promise((resolve) => setTimeout(resolve, 500));
++          signal?.throwIfAborted();
+           return;
++        } finally {
++          abortDownloadEvent();
++          signal?.removeEventListener("abort", abortDownloadEvent);
++        }
++        await this.waitForLoadState("load", { timeout: 5e3, signal });
++        signal?.throwIfAborted();
++        });
++      }
++      async _runNavigation(signal, action) {
++        signal?.throwIfAborted();
++        try {
++          await action();
++        } finally {
++          if (signal?.aborted)
++            await this.context.options.stopNavigation?.(this.page);
+         }
+-        await this.waitForLoadState("load", { timeout: 5e3 });
+       }
+       async consoleMessageCount() {
+         await this._initializedPromise;
+@@ -65127,22 +65198,29 @@ var init_context = __esm({
+           throw new Error("No open pages available.");
+         return this._currentTab;
+       }
+-      async newTab() {
++      async newTab(signal) {
++        signal?.throwIfAborted();
+         const browserContext = await this.ensureBrowserContext();
++        signal?.throwIfAborted();
+         const page = await browserContext.newPage();
++        signal?.throwIfAborted();
+         this._currentTab = this._tabs.find((t) => t.page === page);
+         return this._currentTab;
+       }
+-      async selectTab(index) {
++      async selectTab(index, signal) {
+         const tab2 = this._tabs[index];
+         if (!tab2)
+           throw new Error(`Tab ${index} not found`);
++        signal?.throwIfAborted();
+         await tab2.page.bringToFront();
++        signal?.throwIfAborted();
+         this._currentTab = tab2;
+         return tab2;
+       }
+-      async ensureTab() {
++      async ensureTab(signal) {
++        signal?.throwIfAborted();
+         await this.ensureBrowserContext();
++        signal?.throwIfAborted();
+         const crashed = this._currentTab?.crashed;
+         if (crashed) {
+           await this._currentTab.page.close().catch(() => {
+@@ -65150,10 +65228,11 @@ var init_context = __esm({
+           this._currentTab = void 0;
+         }
+         if (!this._currentTab)
+-          await this.newTab();
++          await this.newTab(signal);
+         if (crashed)
+           this._currentTab.logErrorMessage("Page crashed and was reset to about:blank.");
+         await this._currentTab.waitForInitialized();
++        signal?.throwIfAborted();
+         return this._currentTab;
+       }
+       async closeTab(index) {
+@@ -65762,6 +65841,9 @@ var init_browserBackend = __esm({
+     "use strict";
+     import_events29 = require("events");
+     init_context();
++    init_semaphore();
++    init_time();
++    init_timeoutRunner();
+     init_response();
+     init_sessionLog();
+     z4 = require("./utilsBundle").z;
+@@ -65773,6 +65855,9 @@ var init_browserBackend = __esm({
+         this._disconnected = false;
+         this._disposed = false;
+         this._config = config;
++        const ownedChromium = config.browser?.isolated && !config.sharedBrowserContext && !config.browser.cdpEndpoint && !config.browser.remoteEndpoint && !config.extension && browserContext.browser()?.browserType().name() === "chromium";
++        this._toolQueue = ownedChromium ? new Semaphore(1) : void 0;
++        this._navigationStopUnconfirmed = false;
+         this._tools = tools;
+         this._browserContext = browserContext;
+         this._disposeCallback = disposeCallback;
+@@ -65791,7 +65876,8 @@ var init_browserBackend = __esm({
+         this._context = new Context(this._browserContext, {
+           config: this._config,
+           sessionLog: this._sessionLog,
+-          cwd: clientInfo.cwd
++          cwd: clientInfo.cwd,
++          stopNavigation: this._toolQueue ? (page) => this._stopNavigation(page) : void 0
+         });
+       }
+       async dispose() {
+@@ -65808,12 +65894,51 @@ var init_browserBackend = __esm({
+         }
+       }
+       async callTool(name, rawArguments = {}, signal) {
++        if (!this._toolQueue)
++          return await this._callTool(name, rawArguments, signal);
++        // Cancellation notifications finish the client wait before this handler settles.
++        await this._toolQueue.acquire();
++        try {
++          return await this._callTool(name, rawArguments, signal);
++        } finally {
++          this._toolQueue.release();
++        }
++      }
++      async _stopNavigation(page) {
++        if (page.isClosed())
++          return;
++        const deadline = monotonicTime() + 5000;
++        try {
++          const stopped = await raceAgainstDeadline(async () => {
++            const session = await page.context().newCDPSession(page);
++            try {
++              if (monotonicTime() >= deadline)
++                throw new Error("Navigation stop deadline elapsed.");
++              await session.send("Page.stopLoading");
++            } finally {
++              void session.detach().catch(() => {});
++            }
++          }, deadline);
++          if (!stopped.timedOut)
++            return;
++        } catch {
++          if (page.isClosed())
++            return;
++        }
++        this._navigationStopUnconfirmed = true;
++        throw new Error("Action outcome unknown: the browser did not confirm that navigation stopped. Open a new browser workspace before continuing.");
++      }
++      async _callTool(name, rawArguments = {}, signal) {
+         const json = !!rawArguments._meta?.json;
+         const formatError = (message) => ({
+           content: [{ type: "text", text: json ? JSON.stringify({ isError: true, error: message }, null, 2) : `### Error
+ ${message}` }],
+           isError: true
+         });
++        if (this._navigationStopUnconfirmed)
++          return formatError("Action outcome unknown: the previous navigation stop was not confirmed. Open a new browser workspace before continuing.");
++        if (this._disposed || this._disconnected)
++          return formatError("The browser workspace is closed.");
+         const tool = this._tools.find((tool2) => tool2.schema.name === name);
+         if (!tool)
+           return formatError(`Tool "${name}" not found`);
+@@ -65833,6 +65958,7 @@ ${z4.prettifyError(error)}`);
+         context.setRunningTool(name);
+         let responseObject;
+         try {
++          signal?.throwIfAborted();
+           await tool.handle(context, parsedArguments, response2, signal);
+           for (const reason of context.drainPendingUnhandledRejections())
+             response2.addError(formatRejectionReason(reason));
+@@ -66491,18 +66617,20 @@ var init_form = __esm({
+         }),
+         type: "input"
+       },
+-      handle: async (tab2, params2, response2) => {
++      handle: async (tab2, params2, response2, signal) => {
++        const options = { ...tab2.actionTimeoutOptions, signal };
+         for (const field of params2.fields) {
++          signal?.throwIfAborted();
+           const { locator: locator2, selector } = await tab2.targetLocator({ element: field.name, target: field.target });
+           if (field.type === "textbox" || field.type === "slider") {
+             const secret = tab2.context.lookupSecret(field.value);
+-            await locator2.fill(secret.value, tab2.actionTimeoutOptions);
++            await locator2.fill(secret.value, options);
+             response2.addAction({ name: "fill", selector, text: secret.isSecret ? `SECRET_${field.value}` : field.value });
+           } else if (field.type === "checkbox" || field.type === "radio") {
+-            await locator2.setChecked(field.value === "true", tab2.actionTimeoutOptions);
++            await locator2.setChecked(field.value === "true", options);
+             response2.addAction({ name: field.value === "true" ? "check" : "uncheck", selector });
+           } else if (field.type === "combobox") {
+-            await locator2.selectOption({ label: field.value }, tab2.actionTimeoutOptions);
++            await locator2.selectOption({ label: field.value }, options);
+             response2.addAction({ name: "select", selector, options: [field.value] });
+           }
+         }
+@@ -66534,16 +66662,18 @@ var init_keyboard = __esm({
+         }),
+         type: "input"
+       },
+-      handle: async (tab2, params2, response2) => {
++      handle: async (tab2, params2, response2, signal) => {
+         response2.addCode(`// Press ${params2.key}`);
+         response2.addCode(`await page.keyboard.press(${escapeWithQuotes(params2.key)});`);
++        const pressKey = () => {
++          signal?.throwIfAborted();
++          return tab2.page.keyboard.press(params2.key);
++        };
+         if (params2.key === "Enter") {
+           response2.setIncludeSnapshot();
+-          await tab2.waitForCompletion(async () => {
+-            await tab2.page.keyboard.press("Enter");
+-          });
++          await tab2.waitForCompletion(pressKey);
+         } else {
+-          await tab2.page.keyboard.press(params2.key);
++          await pressKey();
+         }
+       }
+     });
+@@ -66587,22 +66717,26 @@ var init_keyboard = __esm({
+         inputSchema: typeSchema,
+         type: "input"
+       },
+-      handle: async (tab2, params2, response2) => {
++      handle: async (tab2, params2, response2, signal) => {
++        signal?.throwIfAborted();
++        const options = { ...tab2.actionTimeoutOptions, signal };
+         const { locator: locator2, resolved, selector } = await tab2.targetLocator(params2);
+         const secret = tab2.context.lookupSecret(params2.text);
+         const action = async () => {
++          signal?.throwIfAborted();
+           if (params2.slowly) {
+             response2.setIncludeSnapshot();
+             response2.addCode(`await page.${resolved}.pressSequentially(${secret.code});`);
+-            await locator2.pressSequentially(secret.value, tab2.actionTimeoutOptions);
++            await locator2.pressSequentially(secret.value, options);
+           } else {
+             response2.addAction({ name: "fill", selector, text: secret.isSecret ? `SECRET_${params2.text}` : params2.text });
+-            await locator2.fill(secret.value, tab2.actionTimeoutOptions);
++            await locator2.fill(secret.value, options);
+           }
+           if (params2.submit) {
++            signal?.throwIfAborted();
+             response2.setIncludeSnapshot();
+             response2.addAction({ name: "press", selector, key: "Enter", modifiers: 0 });
+-            await locator2.press("Enter", tab2.actionTimeoutOptions);
++            await locator2.press("Enter", options);
+           }
+         };
+         if (params2.submit || params2.slowly)
+@@ -66752,7 +66886,7 @@ var init_mouse = __esm({
+         }),
+         type: "input"
+       },
+-      handle: async (tab2, params2, response2) => {
++      handle: async (tab2, params2, response2, signal) => {
+         response2.setIncludeSnapshot();
+         const options = {
+           button: params2.button,
+@@ -66764,6 +66898,7 @@ var init_mouse = __esm({
+         response2.addCode(`// Click mouse at coordinates (${params2.x}, ${params2.y})`);
+         response2.addCode(`await page.mouse.click(${params2.x}, ${params2.y}${optionsArg});`);
+         await tab2.waitForCompletion(async () => {
++          signal?.throwIfAborted();
+           await tab2.page.mouse.click(params2.x, params2.y, options);
+         });
+       }
+@@ -66782,7 +66917,7 @@ var init_mouse = __esm({
+         }),
+         type: "input"
+       },
+-      handle: async (tab2, params2, response2) => {
++      handle: async (tab2, params2, response2, signal) => {
+         response2.setIncludeSnapshot();
+         response2.addCode(`// Drag mouse from (${params2.startX}, ${params2.startY}) to (${params2.endX}, ${params2.endY})`);
+         response2.addCode(`await page.mouse.move(${params2.startX}, ${params2.startY});`);
+@@ -66790,10 +66925,16 @@ var init_mouse = __esm({
+         response2.addCode(`await page.mouse.move(${params2.endX}, ${params2.endY});`);
+         response2.addCode(`await page.mouse.up();`);
+         await tab2.waitForCompletion(async () => {
++          signal?.throwIfAborted();
+           await tab2.page.mouse.move(params2.startX, params2.startY);
+-          await tab2.page.mouse.down();
+-          await tab2.page.mouse.move(params2.endX, params2.endY);
+-          await tab2.page.mouse.up();
++          signal?.throwIfAborted();
++          try {
++            await tab2.page.mouse.down();
++            signal?.throwIfAborted();
++            await tab2.page.mouse.move(params2.endX, params2.endY);
++          } finally {
++            await tab2.page.mouse.up();
++          }
+         });
+       }
+     });
+@@ -66826,9 +66967,9 @@ var init_navigate = __esm({
+         }),
+         type: "action"
+       },
+-      handle: async (context, params2, response2) => {
+-        const tab2 = await context.ensureTab();
+-        const url3 = await tab2.checkUrlAndNavigate(params2.url);
++      handle: async (context, params2, response2, signal) => {
++        const tab2 = await context.ensureTab(signal);
++        const url3 = await tab2.checkUrlAndNavigate(params2.url, signal);
+         response2.setIncludeSnapshot();
+         response2.addAction({ name: "navigate", url: url3 });
+       }
+@@ -66842,8 +66983,9 @@ var init_navigate = __esm({
+         inputSchema: z15.object({}),
+         type: "action"
+       },
+-      handle: async (tab2, params2, response2) => {
+-        await tab2.page.goBack({ waitUntil: "commit", ...tab2.navigationTimeoutOptions });
++      handle: async (tab2, params2, response2, signal) => {
++        await tab2._runNavigation(signal, () => tab2.page.goBack({ waitUntil: "commit", ...tab2.navigationTimeoutOptions, signal }));
++        signal?.throwIfAborted();
+         response2.setIncludeSnapshot();
+         response2.addCode(`await page.goBack();`);
+       }
+@@ -67447,7 +67589,7 @@ var init_screenshot = __esm({
+       schema: {
+         name: "browser_take_screenshot",
+         title: "Take a screenshot",
+-        description: `Take a screenshot of the current page. You can't perform actions based on the screenshot, use browser_snapshot for actions.`,
++        description: 'Take a screenshot of the current page. Use browser_snapshot for actions by default. With the vision capability enabled, use screenshot coordinates with the coordinate-based mouse tools for elements not exposed in the accessibility snapshot.',
+         inputSchema: screenshotSchema,
+         type: "readOnly"
+       },
+@@ -67557,16 +67699,17 @@ var init_tabs = __esm({
+         }),
+         type: "action"
+       },
+-      handle: async (context, params2, response2) => {
++      handle: async (context, params2, response2, signal) => {
++        signal?.throwIfAborted();
+         switch (params2.action) {
+           case "list": {
+-            await context.ensureTab();
++            await context.ensureTab(signal);
+             break;
+           }
+           case "new": {
+-            const tab2 = await context.newTab();
++            const tab2 = await context.newTab(signal);
+             if (params2.url) {
+-              const url3 = await tab2.checkUrlAndNavigate(params2.url);
++              const url3 = await tab2.checkUrlAndNavigate(params2.url, signal);
+               response2.setIncludeSnapshot();
+               response2.addAction({ name: "navigate", url: url3 });
+             }
+@@ -67579,10 +67722,11 @@ var init_tabs = __esm({
+           case "select": {
+             if (params2.index === void 0)
+               throw new Error("Tab index is required");
+-            await context.selectTab(params2.index);
++            await context.selectTab(params2.index, signal);
+             break;
+           }
+         }
++        signal?.throwIfAborted();
+         const tabHeaders = await Promise.all(context.tabs().map((tab2) => tab2.headerSnapshot()));
+         const result2 = renderTabsMarkdown(tabHeaders);
+         response2.addTextResult(result2.join("\n"));

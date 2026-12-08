@@ -1,0 +1,14 @@
+# Copy to a private deployment directory and replace the endpoint/model ID.
+provider: openai_compatible
+display_provider: aegis-document-research
+api_key_env: RESEARCH_MODEL_TOKEN
+base_url: http://host.docker.internal:8001/v1
+defaults:
+  supports_tools: true
+  supports_structured_output: false
+  context_window: 131072
+models:
+  - id: replace-with-model-id
+    display_name: Document research model
+    # This module uses parsed text. CU's vision settings remain independent.
+    attachments: []

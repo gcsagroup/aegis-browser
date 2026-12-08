@@ -15,6 +15,8 @@
 #include "base/base64.h"
 #include "base/feature_list.h"
 #include "base/functional/bind.h"
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
 #include "base/strings/string_util.h"
 #include "base/time/time.h"
 #include "base/unguessable_token.h"
@@ -64,6 +66,15 @@
 #include "ui/base/page_transition_types.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#if !BUILDFLAG(IS_ANDROID)
+#include "base/timer/timer.h"
+#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
+#include "content/public/browser/storage_partition.h"
+#include "content/public/browser/weak_document_ptr.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
+#include "services/network/public/cpp/resource_request.h"
+#include "services/network/public/cpp/simple_url_loader.h"
+#endif
 
 namespace {
 
@@ -187,6 +198,158 @@ std::optional<aegis::PreparedSummary> ParsePreparedSummary(
 }
 
 }  // namespace
+
+#if !BUILDFLAG(IS_ANDROID)
+struct AegisUIHandler::PendingAssistantSettings {
+  std::string callback;
+  content::WeakDocumentPtr document;
+  base::RepeatingCallback<bool()> service_current;
+  std::unique_ptr<network::SimpleURLLoader> loader;
+  base::OneShotTimer timer;
+};
+
+bool AegisUIHandler::IsAssistantSettingsDocument(bool require_ai_page) {
+  auto* contents = web_ui() ? web_ui()->GetWebContents() : nullptr;
+  auto* frame = contents ? contents->GetPrimaryMainFrame() : nullptr;
+  auto* profile = web_ui() ? Profile::FromWebUI(web_ui()) : nullptr;
+  const GURL url = frame ? frame->GetLastCommittedURL() : GURL();
+  return profile && profile->IsRegularProfile() && frame &&
+         frame->IsRenderFrameLive() && frame->GetWebUI() == web_ui() &&
+         url.SchemeIs("chrome") && url.host() == "settings" &&
+         (!require_ai_page || url.path() == "/aegisAi");
+}
+
+void AegisUIHandler::OnJavascriptDisallowed() {
+  // Dropping loaders cancels HTTP and thus the isolated probe/discovery.
+  // A config write already handed to the official editor may still commit.
+  assistant_settings_.clear();
+  weak_factory_.InvalidateWeakPtrs();
+}
+
+void AegisUIHandler::FailAssistantSettings(const std::string& id,
+                                          const std::string& error) {
+  auto entry = assistant_settings_.find(id);
+  if (entry == assistant_settings_.end()) return;
+  auto pending = std::move(entry->second);
+  assistant_settings_.erase(entry);
+  if (IsJavascriptAllowed() && IsAssistantSettingsDocument(false) &&
+      pending->document.AsRenderFrameHostIfValid() == web_ui()->GetWebContents()->GetPrimaryMainFrame()) {
+    ResolveJavascriptCallback(base::Value(pending->callback),
+        base::DictValue().Set("ok", false).Set("code", "UNCONFIRMED")
+            .Set("error", error));
+  }
+}
+
+void AegisUIHandler::HandleAssistantModels(const base::ListValue& args) {
+  if (args.size() != 2 || !args[0].is_string() || !args[1].is_dict()) return;
+  AllowJavascript();
+  const auto callback = args[0].GetString();
+  const auto& envelope = args[1].GetDict();
+  const auto* id = envelope.FindString("id");
+  const auto* request = envelope.FindDict("request");
+  const auto* op = request ? request->FindString("op") : nullptr;
+  if (!id || id->empty() || id->size() > 80 ||
+      envelope.size() != 2) {
+    ResolveJavascriptCallback(args[0], base::DictValue().Set("ok", false)
+        .Set("error", "当前页面不能管理助手模型。"));
+    return;
+  }
+  if (envelope.FindBool("cancel").value_or(false)) {
+    const auto found = assistant_settings_.find(*id);
+    if (IsAssistantSettingsDocument(false) && found != assistant_settings_.end() &&
+        found->second->document.AsRenderFrameHostIfValid() == web_ui()->GetWebContents()->GetPrimaryMainFrame())
+      FailAssistantSettings(*id, "操作已取消。若取消的是保存，请重新读取以确认结果；草稿仍保留。");
+    ResolveJavascriptCallback(args[0], base::DictValue().Set("ok", true));
+    return;
+  }
+  if (!IsAssistantSettingsDocument() || !op || (*op != "state" && *op != "save" && *op != "discover" &&
+              *op != "test" && *op != "default" && *op != "remove" &&
+              *op != "vision-state" && *op != "vision-download" &&
+              *op != "vision-cancel" && *op != "vision-enable") ||
+      assistant_settings_.contains(*id) || assistant_settings_.size() >= 4) {
+    ResolveJavascriptCallback(args[0], base::DictValue().Set("ok", false)
+        .Set("error", "模型设置请求无效或已有操作正在进行。"));
+    return;
+  }
+  auto body = base::WriteJson(*request);
+  if (!body || body->size() > 128 * 1024) {
+    ResolveJavascriptCallback(args[0], base::DictValue().Set("ok", false)
+        .Set("error", "模型配置过大，请减少模型数量。"));
+    return;
+  }
+  auto pending = std::make_unique<PendingAssistantSettings>();
+  pending->callback = callback;
+  pending->document = web_ui()->GetWebContents()->GetPrimaryMainFrame()->GetWeakDocumentPtr();
+  pending->timer.Start(FROM_HERE, base::Seconds(30), base::BindOnce(
+      &AegisUIHandler::FailAssistantSettings, weak_factory_.GetWeakPtr(), *id,
+      "操作结果尚未确认。请重试；若刚才保存过，请重新读取设置，草稿仍保留。"));
+  assistant_settings_.emplace(*id, std::move(pending));
+  auto* runtime = aegis::assistant::AssistantRuntime::Get(Profile::FromWebUI(web_ui()));
+  if (!runtime) { FailAssistantSettings(*id, "助手服务尚未配置，请检查浏览器安装或开发启动配置。"); return; }
+  runtime->GetBootstrap(
+      base::BindOnce(&AegisUIHandler::OnAssistantSettingsReady,
+                    weak_factory_.GetWeakPtr(), *id, std::move(*body)));
+}
+
+void AegisUIHandler::OnAssistantSettingsReady(std::string id, std::string body,
+                                             std::string url, std::string error) {
+  const auto entry = assistant_settings_.find(id);
+  if (entry == assistant_settings_.end()) return;
+  if (!IsAssistantSettingsDocument() || entry->second->document.AsRenderFrameHostIfValid() != web_ui()->GetWebContents()->GetPrimaryMainFrame()) {
+    FailAssistantSettings(id, "已离开助手设置，操作已取消。"); return;
+  }
+  auto* runtime = aegis::assistant::AssistantRuntime::Get(Profile::FromWebUI(web_ui()));
+  const GURL bootstrap(url);
+  if (!runtime || !error.empty() || !bootstrap.is_valid() || bootstrap.ref().size() != 64 ||
+      bootstrap.GetWithoutRef().spec() != runtime->ready_origin() + "/") {
+    FailAssistantSettings(id, "助手服务尚未就绪，请重试。"); return;
+  }
+  entry->second->service_current = runtime->GetCurrentServiceGuard();
+  if (entry->second->service_current.is_null() || !entry->second->service_current.Run()) {
+    FailAssistantSettings(id, "助手服务已变化，请重试。"); return;
+  }
+  auto request = std::make_unique<network::ResourceRequest>();
+  request->url = bootstrap.GetWithoutRef().Resolve("settings/models");
+  request->method = "POST";
+  request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+  request->redirect_mode = network::mojom::RedirectMode::kError;
+  request->headers.SetHeader("Authorization", std::string("Bearer ") + std::string(bootstrap.ref()));
+  request->headers.SetHeader("Origin", "chrome://settings");
+  constexpr auto annotation = net::DefineNetworkTrafficAnnotation(
+      "aegis_assistant_model_settings", R"(
+      semantics { sender: "Aegis AI settings" description:
+        "Manages the current browser Profile's assistant model connection and local visual assistance settings."
+        trigger: "User opens settings, saves, lists models or tests a connection."
+        data: "Model endpoint, model identifiers, an optional user supplied API key, or local vision options and package job status."
+        destination: LOCAL }
+      policy { cookies_allowed: NO setting: "Only on explicit settings page actions."
+        policy_exception_justification: "Local Profile settings transport." })");
+  auto loader = network::SimpleURLLoader::Create(std::move(request), annotation);
+  loader->AttachStringForUpload(body, "application/json");
+  auto* raw = loader.get(); entry->second->loader = std::move(loader);
+  raw->DownloadToString(Profile::FromWebUI(web_ui())->GetDefaultStoragePartition()
+      ->GetURLLoaderFactoryForBrowserProcess().get(),
+      base::BindOnce(&AegisUIHandler::FinishAssistantSettings,
+                     weak_factory_.GetWeakPtr(), id), 256 * 1024);
+}
+
+void AegisUIHandler::FinishAssistantSettings(std::string id,
+                                            std::optional<std::string> body) {
+  const auto entry = assistant_settings_.find(id);
+  if (entry == assistant_settings_.end()) return;
+  if (!IsAssistantSettingsDocument() || entry->second->document.AsRenderFrameHostIfValid() != web_ui()->GetWebContents()->GetPrimaryMainFrame()) {
+    FailAssistantSettings(id, "已离开助手设置，操作已取消。若刚才保存过，请重新读取以确认结果。"); return;
+  }
+  auto parsed = body ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC) : std::nullopt;
+  if (!parsed || entry->second->service_current.is_null() ||
+      !entry->second->service_current.Run()) {
+    FailAssistantSettings(id, "操作结果尚未确认，请重新读取设置；草稿仍保留。"); return;
+  }
+  auto pending = std::move(entry->second); assistant_settings_.erase(entry);
+  if (IsJavascriptAllowed() && IsAssistantSettingsDocument() &&
+      pending->document.AsRenderFrameHostIfValid() == web_ui()->GetWebContents()->GetPrimaryMainFrame()) ResolveJavascriptCallback(base::Value(pending->callback), *parsed);
+}
+#endif
 
 namespace aegis {
 
@@ -388,6 +551,10 @@ AegisUIHandler::~AegisUIHandler() {
 }
 
 void AegisUIHandler::RegisterMessages() {
+#if !BUILDFLAG(IS_ANDROID)
+  web_ui()->RegisterMessageCallback("aegisAssistantModels", base::BindRepeating(
+      &AegisUIHandler::HandleAssistantModels, base::Unretained(this)));
+#endif
   if (aegis::AegisService* service = ServiceForWebUI()) {
     service_observation_.Observe(service);
   }
