@@ -2,7 +2,15 @@
 <style>
  /* 标题和导航行继承设置外壳的字体，工具表单不覆盖原生字号。 */
  :host(.cr-centered-card-container) { font: inherit; color: var(--cr-primary-text-color); padding-block-end: 24px; background: transparent; }
- iframe { display:block; width:100%; min-height:320px; border:0; color-scheme:light dark; }
+ /* iframe 本身会裁切子文档。把绘制边界向外扩展，卡片与原生设置栏仍然对齐。 */
+ iframe {
+   display: block;
+   width: calc(100% + 2 * var(--settings-frame-gutter));
+   min-height: calc(320px + 2 * var(--settings-frame-gutter));
+   margin: calc(-1 * var(--settings-frame-gutter));
+   border: 0;
+   color-scheme: light dark;
+ }
  #account-frame[hidden] { display: none; }
  #account-signin p { margin: 0 0 16px; }
  settings-downloads-page { display:block; margin-bottom:24px; }

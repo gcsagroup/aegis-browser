@@ -338,6 +338,32 @@ test('Link 只在嵌入设置时把卡片外边距计入测量容器', () => {
   }
 });
 
+// 父框架向外延伸的宽度须与受测正文的内边距匹配，四周阴影可见且卡片边缘仍与原生栏对齐。
+test('账号、防护和助手嵌入卡片共用绘制留白，独立工作区沿用自身布局', () => {
+  const shared = read('aegis/settings_shared.css');
+  const host = read('settings/aegis_page/aegis_page.html');
+  const gutter = '--settings-frame-gutter';
+  const size = Number(shared.match(/--settings-frame-gutter:\s*(\d+)px/)[1]);
+  assert.ok(size >= 8);
+  const frameStyle = host.match(/\biframe\s*\{([^}]+)\}/)[1];
+  assert.ok(frameStyle.includes(`width: calc(100% + 2 * var(${gutter}))`));
+  assert.ok(frameStyle.includes(`margin: calc(-1 * var(${gutter}))`));
+  const rule = shared.split('}').find(part => part.includes(`padding: var(${gutter})`));
+  const selector = rule.slice(0, rule.indexOf('{')).replace(/\/\*[\s\S]*?\*\//g, '').trim();
+  const dom = new JSDOM('<main></main><section role="status"></section>');
+  const {document} = dom.window;
+  for (const mode of ['legacy', 'agent', 'account', 'workspace']) {
+    const body = document.body;
+    body.removeAttribute('data-settings');
+    body.className = '';
+    if (mode === 'legacy') body.dataset.settings = 'privacy';
+    if (mode === 'agent') body.classList.add('settings-only');
+    if (mode === 'account') body.classList.add('settings-surface', 'embedded-account');
+    assert.equal(document.querySelectorAll(selector).length, mode === 'workspace' ? 0 : 2, mode);
+  }
+  dom.window.close();
+});
+
 test('布局通知只接受当前内部子页，拒绝伪造来源和越界尺寸', () => {
   const tree = ts.createSourceFile('settings.ts', read('settings/aegis_page/aegis_page.ts'), ts.ScriptTarget.Latest, true);
   const cls = tree.statements.find(node => ts.isClassDeclaration(node));

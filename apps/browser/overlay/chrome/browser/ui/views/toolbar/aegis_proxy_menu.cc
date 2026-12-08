@@ -298,6 +298,42 @@ views::Label* Heading(views::View* row, std::u16string text,
   return label;
 }
 
+// 访客只看到当前连接及一个登录操作。说明列可随窗口宽度换行，按钮保留自然宽度。
+void AppendSignedOutProxyRow(views::View* panel,
+                             CopyText copy,
+                             base::RepeatingClosure sign_in) {
+  auto* row = Row(panel);
+  auto* layout = static_cast<views::BoxLayout*>(row->GetLayoutManager());
+  layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
+  layout->set_between_child_spacing(12);
+  layout->set_inside_border_insets(gfx::Insets::VH(4, 0));
+
+  auto* globe = row->AddChildView(std::make_unique<views::ImageView>(
+      ui::ImageModel::FromVectorIcon(vector_icons::kGlobeIcon,
+                                     ui::kColorIconSecondary, 20)));
+  globe->SetPreferredSize(gfx::Size(36, 36));
+  globe->SetBackground(views::CreateRoundedRectBackground(ui::kColorSysSurface2, 18));
+  globe->GetViewAccessibility().SetIsIgnored(true);
+
+  auto* details = row->AddChildView(std::make_unique<views::View>());
+  details->SetLayoutManager(std::make_unique<views::BoxLayout>(
+      views::BoxLayout::Orientation::kVertical, gfx::Insets(), 2));
+  Flex(row, details);
+  auto* status = Caption(details, copy(u"当前直连", u"Direct connection", u"目前直連"));
+  status->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+  status->SetEnabledColor(ui::kColorLabelForeground);
+  auto* hint = Caption(details, copy(u"登录后可选择订阅节点", u"Sign in to choose proxy nodes",
+                                    u"登入後可選擇訂閱節點"));
+  hint->SetTextStyle(views::style::STYLE_BODY_4);
+  hint->SetMultiLine(true);
+
+  auto* login = Action(row, copy(u"登录 Aegis Link", u"Sign in to Aegis Link",
+                                u"登入 Aegis Link"), std::move(sign_in));
+  login->SetStyle(ui::ButtonStyle::kProminent);
+  login->SetCornerRadius(16);
+  login->SetCustomPadding(gfx::Insets::VH(7, 12));
+}
+
 }  // namespace
 
 bool UpdateLatencyOnly(views::View* panel,
@@ -345,6 +381,10 @@ void AppendProxyMenu(
     base::RepeatingClosure settings,
     base::RepeatingClosure sign_in) {
   const auto owner = Read(state, "account");
+  if (owner.empty()) {
+    AppendSignedOutProxyRow(panel, copy, std::move(sign_in));
+    return;
+  }
   const auto mode = Read(state, "mode");
   const auto node = Read(state, "node");
   const auto status = Read(state, "status");
@@ -361,21 +401,6 @@ void AppendProxyMenu(
   const auto title = copy(u"代理模式", u"Proxy mode", u"代理模式");
   auto* heading = Heading(header, title, vector_icons::kGlobeIcon);
   heading->SetTooltipText(scope);
-  if (owner.empty()) {
-    // 未绑定账号时路由使用直连。页首展示现状，第二行解释登录用途。
-    Flex(header, heading);
-    Caption(header, copy(u"当前直连", u"Direct connection", u"目前直連"));
-    auto* actions = Row(panel);
-    auto* hint = Caption(actions, copy(u"登录后可选择订阅节点。",
-                                      u"Sign in to choose proxy nodes.",
-                                      u"登入後可選擇訂閱節點。"));
-    hint->SetMultiLine(true);
-    Flex(actions, hint);
-    auto* button = Action(actions, copy(u"登录 Aegis Link", u"Sign in to Aegis Link",
-                                        u"登入 Aegis Link"), std::move(sign_in));
-    button->SetStyle(ui::ButtonStyle::kTonal);
-    return;
-  }
   if (available || mode != "direct") {
     Flex(header, heading);
     auto* modes = Row(panel, true);

@@ -15,6 +15,7 @@
 #include "ui/views/test/button_test_api.h"
 #include "ui/views/test/views_test_base.h"
 #include "ui/views/view_utils.h"
+#include "ui/views/widget/widget.h"
 
 namespace aegis::link {
 namespace {
@@ -36,15 +37,18 @@ TEST_F(AegisProxyMenuTest, SignedOutShowsOnlyExplicitLoginAction) {
                   base::DoNothing(), &Chinese, base::DoNothing(),
                   base::BindRepeating(count, &settings),
                   base::BindRepeating(count, &sign_ins));
-  ASSERT_EQ(panel.children().size(), 2u);
-  const auto& header = panel.children().front()->children();
-  ASSERT_EQ(header.size(), 3u);
-  const auto* status = views::AsViewClass<views::Label>(header[2]);
+  ASSERT_EQ(panel.children().size(), 1u);
+  const auto& row = panel.children().front()->children();
+  ASSERT_EQ(row.size(), 3u);
+  const auto& details = row[1]->children();
+  ASSERT_EQ(details.size(), 2u);
+  const auto* status = views::AsViewClass<views::Label>(details.front());
   ASSERT_TRUE(status);
   EXPECT_EQ(status->GetText(), u"当前直连");
-  const auto& actions = panel.children().back()->children();
-  ASSERT_EQ(actions.size(), 2u);
-  auto* login = views::AsViewClass<views::MdTextButton>(actions.back());
+  const auto* hint = views::AsViewClass<views::Label>(details.back());
+  ASSERT_TRUE(hint);
+  EXPECT_EQ(hint->GetText(), u"登录后可选择订阅节点");
+  auto* login = views::AsViewClass<views::MdTextButton>(row.back());
   ASSERT_TRUE(login);
   EXPECT_EQ(login->GetText(), u"登录 Aegis Link");
   EXPECT_EQ(settings, 0);
@@ -52,6 +56,29 @@ TEST_F(AegisProxyMenuTest, SignedOutShowsOnlyExplicitLoginAction) {
   views::test::ButtonTestApi(login).NotifyDefaultMouseClick();
   EXPECT_EQ(settings, 0);
   EXPECT_EQ(sign_ins, 1);
+}
+
+// 英文按钮较长，在标准弹窗及更窄的内容区都完整显示，说明文字在剩余宽度内换行。
+TEST_F(AegisProxyMenuTest, SignedOutTextFitsBesideLogin) {
+  auto widget = CreateTestWidget(views::Widget::InitParams::CLIENT_OWNS_WIDGET);
+  auto* panel = widget->SetContentsView(std::make_unique<views::View>());
+  panel->SetUseDefaultFillLayout(true);
+  AppendProxyMenu(panel, base::DictValue(), "", base::DoNothing(),
+                  [](std::u16string_view, std::u16string_view en,
+                     std::u16string_view) { return std::u16string(en); },
+                  base::DoNothing(), base::DoNothing(), base::DoNothing());
+  auto* row = panel->children().front().get();
+  const auto* details = row->children()[1].get();
+  const auto* hint = details->children().back().get();
+  const auto* login = row->children().back().get();
+  for (int width : {336, 304}) {
+    widget->SetBounds(gfx::Rect(0, 0, width, row->GetHeightForWidth(width)));
+    widget->LayoutRootViewIfNecessary();
+    EXPECT_LE(details->bounds().right(), login->x());
+    EXPECT_EQ(login->GetPreferredSize().width(), login->width());
+    EXPECT_LE(login->bounds().right(), width);
+    EXPECT_GE(hint->height(), hint->GetHeightForWidth(hint->width()));
+  }
 }
 
 // 已登录但尚无节点时，加载、订阅错误与空列表都保留订阅状态。

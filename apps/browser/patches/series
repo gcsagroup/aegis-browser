@@ -634,3 +634,5 @@
 0634-align-settings-switches-cards-and-download-entry.patch
 0635-open-native-account-login-directly.patch
 0636-clarify-signed-out-shield-proxy-actions.patch
+0637-redesign-signed-out-proxy-row.patch
+0638-preserve-embedded-settings-card-shadows.patch

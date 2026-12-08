@@ -17,6 +17,8 @@
   --settings-radius: var(--cr-card-border-radius, 8px);
   --settings-pad: var(--cr-section-padding, 20px);
   --settings-card-shadow: var(--cr-card-shadow, 0 1px 2px rgb(0 0 0 / 30%), 0 2px 6px 2px rgb(0 0 0 / 15%));
+  /* 设置外壳与嵌入文档各自加载此值，为跨框架的卡片阴影和焦点环预留绘制空间。 */
+  --settings-frame-gutter: 8px;
   --settings-divider: var(--cr-separator-line, 1px solid light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 12%)));
 }
 body.settings-surface {
@@ -26,6 +28,11 @@ body.settings-surface {
 .settings-column, body.settings-surface > main, body.settings-surface > #enhancement-root, body[data-workspace] > main.page {
   box-sizing: border-box; width: var(--settings-column-width); max-width: var(--settings-width);
   min-width: 0; margin-inline: auto; padding-inline: 0;
+}
+/* 内边距属于上报高度的正文盒。卡片仍与父页同宽，首尾及两侧的阴影都在 iframe 内绘制。 */
+:is(body[data-settings], body.settings-only, body.settings-surface.embedded-account) > :is(main, section[role="status"]) {
+  box-sizing: border-box;
+  padding: var(--settings-frame-gutter);
 }
 /* 跨 WebUI 的表单保留 input 的标签、键盘和 checked/change 契约，外观与 cr-toggle 共用颜色和尺寸。 */
 input[type="checkbox"][role="switch"] {
