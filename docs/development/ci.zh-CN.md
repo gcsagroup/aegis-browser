@@ -52,7 +52,7 @@ PR 标题由独立的 `PR Title Policy` 元数据 workflow 自动守护。已经
 
 `quality.yml` 继续验证 develop/main 的 Ready PR 与 push；Draft PR 暂缓自动测试，转为 Ready 后触发。检查身份按仓库、事件、SHA 分开记录。个人 main 的 push CI 不作为镜像同步的前置条件，避免循环等待；它也不能替代上游 S 的验证。服务端默认分支、保护和 Codacy 范围须独立回读，不能由 YAML 或徽章证明。
 
-iOS 维护线由 `scripts/ci/ios-release-lines.json` 显式列出，当前为 `releases/ios/1.0`。维护线 push、CI 身份校验和交付准入共用这份名单；质量 PR 目标仍仅限 main/develop。维护线的质量运行使用托管 `macos-15`，不扩大私有测试 runner 的分支准入。维护包必须绑定自身维护线的 tip 和该线的实际 push quality，不能借用当前 main 的绿灯；质量 push 不授权签名、上传或发布。
+iOS 交付线由 `scripts/ci/ios-release-lines.json` 显式列出。1.0 维护线已整合，当前从 `main` 交付。新增维护线时须同时登记质量工作流的 push 分支。维护线 push、CI 身份校验和交付准入共用这份名单；质量 PR 目标仍仅限 main/develop。维护线的质量运行使用托管 `macos-15`，不扩大私有测试 runner 的分支准入。维护包必须绑定自身维护线的 tip 和该线的实际 push quality，不能借用当前 main 的绿灯；质量 push 不授权签名、上传或发布。
 
 ## Dependabot 第一阶段
 

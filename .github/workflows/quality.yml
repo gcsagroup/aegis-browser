@@ -10,7 +10,6 @@ on:
     branches:
       - main
       - develop
-      - releases/ios/1.0
   workflow_dispatch:
     inputs:
       base_sha:
