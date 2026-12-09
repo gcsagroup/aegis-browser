@@ -152,7 +152,7 @@ export async function listenAssistantApp(host: Context, token: string, options: 
       const reader = result.body.getReader();
       const cancel = () => { void reader.cancel().catch(() => undefined); };
       abort.signal.addEventListener('abort', cancel, { once: true });
-      try {
+      await (async () => {
         while (!abort.signal.aborted) {
           const item = await reader.read();
           if (item.done) break;
@@ -163,11 +163,11 @@ export async function listenAssistantApp(host: Context, token: string, options: 
             outgoing.once('drain', drained); outgoing.once('close', closed);
           });
         }
-      } finally {
+      })().finally(async () => {
         abort.signal.removeEventListener('abort', cancel);
         await reader.cancel().catch(() => undefined);
         reader.releaseLock();
-      }
+      });
       // A failed source must terminate the transfer, never look like a normal
       // EOF (in particular, attachment digest verification can fail at its tail).
       if (abort.signal.aborted) outgoing.destroy(); else outgoing.end();

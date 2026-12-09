@@ -268,7 +268,7 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
   }
   async function readStreams(owner: string, downlink: Downlink) {
     downlink.reading = true;
-    try {
+    return (async () => {
       while (true) {
         const batch = new Map([...downlink.streams].filter(([, slot]) => !slot.ended && slot.ready === undefined));
         if (batch.size === 0) return;
@@ -298,10 +298,10 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
           for (const [id, slot] of batch) if (downlink.streams.get(id) === slot) deliver(slot, { error });
         }
       }
-    } finally {
+    })().finally(() => {
       downlink.reading = false;
       if (downlink.streams.size === 0) downlinks.delete(owner);
-    }
+    });
   }
   function subscribe(owner: string, id: string, signal: AbortSignal) {
     let downlink = downlinks.get(owner);

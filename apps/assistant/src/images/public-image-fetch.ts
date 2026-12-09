@@ -127,14 +127,14 @@ async function publicDns(host: string, signal: AbortSignal): Promise<ImageAddres
       active.throwIfAborted(); throw error instanceof PublicImageError ? error : new PublicImageError('unsafe-address');
     } finally {await reader.cancel().catch(() => {});}
   });
-  try {
+  return (async () => {
     const answers = await Promise.all(queries); active.throwIfAborted();
     const addresses = answers.flat(); if (!addresses.length) throw new PublicImageError('unsafe-address');
     return addresses;
-  } finally {
+  })().finally(async () => {
     // One invalid DNS reply must retire its sibling before trying another image candidate.
     pair.abort(); await Promise.allSettled(queries);
-  }
+  });
 }
 
 /** Binary retrieval is limited to an accepted search candidate, with no credentials or browser state. */

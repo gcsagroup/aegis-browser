@@ -23,15 +23,15 @@ export async function pinPlaywrightObservationRoot(directory: string): Promise<P
 export async function bindPlaywrightObservationRoot(agent: Agent, directory: string): Promise<void> {
   const pending = pinPlaywrightObservationRoot(directory);
   pendingRoots.set(agent, pending);
-  try {
+  return (async () => {
     const root = await pending;
     const prior = roots.get(agent);
     if (prior && (prior.canonical !== root.canonical || prior.dev !== root.dev || prior.ino !== root.ino))
       throw new Error('Playwright observation launch directory changed');
     roots.set(agent, root);
-  } finally {
+  })().finally(() => {
     if (pendingRoots.get(agent) === pending) pendingRoots.delete(agent);
-  }
+  });
 }
 
 export function playwrightObservationRoot(agent: Agent): PlaywrightObservationRoot | undefined { return roots.get(agent); }

@@ -22,13 +22,11 @@ export async function stopForInterruption(agent: Agent, target: InterruptionTarg
   agent.cancel({kind: 'hook', reason: INTERJECTION_REASON}, {keepInbox: true});
   const wait = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
   let abort!: () => void;
-  try {
-    await new Promise<void>((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
       abort = () => reject(new InterruptionError(signal.aborted ? INTERJECTION_CANCELLED : INTERJECTION_UNCONFIRMED));
       wait.addEventListener('abort', abort, {once: true});
       if (wait.aborted) abort(); else void agent.whenIdle().then(resolve, reject);
-    });
-  } finally {wait.removeEventListener('abort', abort);}
+    }).finally(() => {wait.removeEventListener('abort', abort);});
   const ended = boundary();
   if (signal.aborted) throw new InterruptionError(INTERJECTION_CANCELLED);
   if (agent.ctx.agents.get(agent.id) !== agent || agent.status !== 'idle' || ended?.type !== 'turn/end' || ended.data.turn !== target.turn)

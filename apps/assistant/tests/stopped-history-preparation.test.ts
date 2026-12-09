@@ -43,8 +43,7 @@ async function* bytes(value: Uint8Array) {yield value;}
 async function held(release: Promise<void>, signal: AbortSignal) {
   const stopped = Promise.withResolvers<never>(), abort = () => stopped.reject(signal.reason);
   signal.addEventListener('abort', abort, {once: true});
-  try {signal.throwIfAborted(); await Promise.race([release, stopped.promise]);}
-  finally {signal.removeEventListener('abort', abort);}
+  return (async () => {signal.throwIfAborted(); await Promise.race([release, stopped.promise]);})().finally(() => {signal.removeEventListener('abort', abort);});
 }
 
 /** Controlled adapter: assertions inspect actual GenerateOptions, not this fixture's answer semantics. */

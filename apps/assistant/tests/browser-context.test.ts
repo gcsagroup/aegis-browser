@@ -249,7 +249,7 @@ async function setup(t: TestContext, browserContext?: BrowserContextProvider) {
   async function disconnect() {
     for (const reference of references) reference.release();
     references.clear();
-    try { await client?.dispose(); } finally { await carrier?.dispose(); }
+    await (async () => { await client?.dispose(); })().finally(() => carrier?.dispose());
     client = undefined; carrier = undefined;
   }
   t.after(async () => {

@@ -70,7 +70,7 @@ async function check([dpr, width, height], index) {
     '--disable-renderer-backgrounding', '--remote-debugging-port=0', `--force-device-scale-factor=${dpr}`, `--user-data-dir=${profile}`, `${app.origin}/#${surface.token}`],
   { windowsHide: true, stdio: 'ignore' });
   let socket, call;
-  try {
+  return (async () => {
     let port;
     await until(async () => { try { port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; return true; } catch { return false; } }, 'owned browser port');
     assert.match(port, /^\d{1,5}$/);
@@ -241,12 +241,12 @@ async function check([dpr, width, height], index) {
     await evaluate("(()=>{const e=document.querySelector('#input');e.value='';e.dispatchEvent(new Event('input',{bubbles:true}));})()");
     const result = { dpr, width, height, compact, picker, frames: anchored.length, questionSpread: spread, bounds, manual, longQuestions, errors };
     await writeFile(join(dir, 'result.json'), JSON.stringify(result, null, 2)); return result;
-  } finally {
+  })().finally(async () => {
     pendingRead?.resume(); for (const gate of answerGates.values()) gate.resolve();
     try { if (call && socket.readyState === WebSocket.OPEN) await call('Browser.close'); } catch { /* Only this owned child may be terminated. */ }
     socket?.close(); if (chrome.exitCode === null) chrome.kill();
     try { await app.dispose(); } finally { try { await host.fiber.dispose(); } finally { await native.close(); } }
-  }
+  });
 }
 
 for (const [i, item] of cases.entries()) {

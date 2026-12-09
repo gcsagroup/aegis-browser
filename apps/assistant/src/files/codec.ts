@@ -1,9 +1,10 @@
 import { Worker } from 'node:worker_threads';
 import { FILE_LIMITS, type FileFormat, type ExtractedFile } from './formats.ts';
+type FileCodecResult = ExtractedFile | { data: Uint8Array; warnings: string[] };
 let activeWorkers = 0;
 
 /** Expensive/untrusted parsing cannot block the Host or survive cancellation. */
-export async function fileCodec(request: { operation: 'parse' | 'source'; name: string; data: Uint8Array } | { operation: 'generate'; format: FileFormat; content: string; inputFormat?: 'markdown' | 'html' }, signal: AbortSignal): Promise<ExtractedFile | { data: Uint8Array; warnings: string[] }> {
+export async function fileCodec(request: { operation: 'parse' | 'source'; name: string; data: Uint8Array } | { operation: 'generate'; format: FileFormat; content: string; inputFormat?: 'markdown' | 'html' }, signal: AbortSignal): Promise<FileCodecResult> {
   signal.throwIfAborted();
   if (request.operation === 'generate' && request.inputFormat !== undefined
     && (request.format !== 'html' || !['markdown','html'].includes(request.inputFormat))) throw new Error('输入格式仅用于生成HTML文件。');
@@ -19,8 +20,7 @@ export async function fileCodec(request: { operation: 'parse' | 'source'; name: 
   try { worker = new Worker(new URL('./worker.js', import.meta.url), { workerData: request, resourceLimits: { maxOldGenerationSizeMb: 384 } }); }
   catch (error) { activeWorkers--; throw error; }
   const limit = AbortSignal.timeout(45_000), combined = AbortSignal.any([signal, limit]);
-  try {
-    return await new Promise((resolve, reject) => {
+  return new Promise<FileCodecResult>((resolve, reject) => {
       const abort = () => reject(new Error(signal.aborted ? '文件操作已取消。' : '文件处理超时，请缩小文件后重试。'));
       combined.addEventListener('abort', abort, { once: true });
       const cleanup = () => combined.removeEventListener('abort', abort);
@@ -28,6 +28,5 @@ export async function fileCodec(request: { operation: 'parse' | 'source'; name: 
       worker.once('error', () => { cleanup(); reject(new Error('文件处理失败或超出内存上限，请缩小文件后重试。')); });
       worker.once('exit', () => { cleanup(); reject(new Error('文件处理进程已停止。')); });
       if (combined.aborted) abort();
-    });
-  } finally { try { await worker.terminate(); } finally { activeWorkers--; } }
+    }).finally(async () => { try { await worker.terminate(); } finally { activeWorkers--; } });
 }

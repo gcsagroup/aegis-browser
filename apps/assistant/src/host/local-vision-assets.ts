@@ -60,9 +60,8 @@ async function zipOperation(archive:string,destination:string,signal:AbortSignal
   if(process.platform!=='win32')throw new LocalVisionError('UNSUPPORTED');
   const script=join(resolve(destination,'..'),`.extract-${randomUUID()}.ps1`);
   await writeFile(script,zipScript,{flag:'wx',mode:0o600});
-  try{await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,archive,destination,mode],
-    {windowsHide:true,signal,maxBuffer:1024*32,timeout:60000});}
-  finally{await rm(script,{force:true});}
+  return (async () => {await run('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,archive,destination,mode],
+    {windowsHide:true,signal,maxBuffer:1024*32,timeout:60000});})().finally(() => rm(script,{force:true}));
 }
 export async function visionFileMatches(path:string,asset:VisionAsset,signal:AbortSignal){
   signal.throwIfAborted();const info=await lstat(path).catch(()=>undefined);

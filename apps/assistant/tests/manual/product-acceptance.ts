@@ -179,7 +179,7 @@ const cases: Case[] = [
 async function wait(predicate: () => boolean, ms: number) { const until = Date.now()+ms; while (!predicate()) {if (Date.now() >= until) throw Error('ACCEPTANCE_WAIT_TIMEOUT'); await delay(50);} }
 async function closeActive() { const owner = active; active = undefined; if (owner) {
   authorizedSessions.delete(owner.binding.sessionId); for (const [key, scope] of workspaceScopes) if (key.startsWith(owner.binding.sessionId+':')) scope.abort();
-  try {await owner.page.close();} finally {owner.reference.release();}
+  await (async () => {await owner.page.close();})().finally(() => {owner.reference.release();});
 } }
 async function openCase(item: Case) {
   await closeActive();

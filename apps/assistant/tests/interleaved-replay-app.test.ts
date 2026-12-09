@@ -56,7 +56,7 @@ async function held(hold: ReturnType<typeof gate>, signal?: AbortSignal) {
   hold.entered.resolve(); signal?.throwIfAborted();
   const stopped = Promise.withResolvers<never>(), abort = () => stopped.reject(signal?.reason);
   signal?.addEventListener('abort', abort, {once: true});
-  try {await Promise.race([hold.release.promise, stopped.promise]);} finally {signal?.removeEventListener('abort', abort);}
+  return Promise.race([hold.release.promise, stopped.promise]).finally(() => {signal?.removeEventListener('abort', abort);});
 }
 function browserFacts(events: readonly SessionEvent[]): BrowserTurnPayload[] {
   return events.flatMap(event => {

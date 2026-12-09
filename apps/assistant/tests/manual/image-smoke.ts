@@ -96,14 +96,14 @@ async function close(): Promise<void> {
   const closingClient = client, closingCarrier = carrier; client = undefined; carrier = undefined;
   // Match the real page's pagehide path: aborting the carrier must not wait for
   // the Client whose open follow streams depend on that physical cancellation.
-  try {
+  return (async () => {
     const results = await Promise.allSettled([closingCarrier?.dispose(), closingClient?.dispose()]);
     const failed = results.find(result => result.status === 'rejected');
     if (failed?.status === 'rejected') throw failed.reason;
-  } finally {
+  })().finally(async () => {
       mark('close-http');
       try { await app?.dispose(); } finally { app = undefined; mark('close-host'); await host?.fiber.dispose(); host = undefined; }
-  }
+  });
 }
 const events = (binding: SessionBinding) => binding.eventSource.getSnapshot().entries.map(row => row.event);
 const persistedImages = (binding: SessionBinding) => events(binding).flatMap(event => event.type === 'user/message'

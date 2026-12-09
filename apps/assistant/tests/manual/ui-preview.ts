@@ -43,6 +43,17 @@ const receipt = { scope: 'same built frontend and official Host/Client with expl
 await writeFile(join(base, 'active-preview.json'), JSON.stringify(receipt, null, 2));
 process.stdout.write(JSON.stringify({ status: 'ready', receipt: join(base, 'active-preview.json'), scope: receipt.scope }) + '\n');
 let closing = false;
-async function close() { if (closing) return; closing = true; try { await app.dispose(); } finally { try { await host.fiber.dispose(); } finally { await native.close(); assert.equal(dirname(resolve(dataRoot)), resolve(base)); await rm(dataRoot, { recursive: true, force: true }); } } process.exit(0); }
+async function close() {
+  if (closing) return;
+  closing = true;
+  await app.dispose().finally(async () => {
+    await host.fiber.dispose().finally(async () => {
+      await native.close();
+      assert.equal(dirname(resolve(dataRoot)), resolve(base));
+      await rm(dataRoot, { recursive: true, force: true });
+    });
+  });
+  process.exit(0);
+}
 process.stdin.setEncoding('utf8'); process.stdin.on('data', data => { if (String(data).trim() === 'close') void close(); }); process.stdin.resume();
 process.on('SIGINT', () => void close()); process.on('SIGTERM', () => void close());

@@ -80,40 +80,41 @@ async function* events(body: ReadableStream<Uint8Array>, signal: AbortSignal): A
   let data: string[] = [];
   const abort = () => { void reader.cancel().catch(() => {}); };
   signal.addEventListener('abort', abort, { once: true });
-  try {
-    while (true) {
-      signal.throwIfAborted();
-      const chunk = await reader.read();
-      signal.throwIfAborted();
-      buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
+  await using readerLifetime = {
+    async [Symbol.asyncDispose]() {
+      signal.removeEventListener('abort', abort);
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    },
+  };
+  while (true) {
+    signal.throwIfAborted();
+    const chunk = await reader.read();
+    signal.throwIfAborted();
+    buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
 
-      let lineEnd: number;
-      while ((lineEnd = buffer.search(/[\r\n]/)) >= 0) {
-        if (!chunk.done && buffer[lineEnd] === '\r' && lineEnd === buffer.length - 1) break;
-        const line = buffer.slice(0, lineEnd);
-        const crlf = buffer[lineEnd] === '\r' && buffer[lineEnd + 1] === '\n';
-        buffer = buffer.slice(lineEnd + (crlf ? 2 : 1));
-        if (!line && data.length) {
-          let packet: JsonObject | undefined;
-          try {
-            packet = object(JSON.parse(data.join('\n')));
-          } catch {
-            throw new DocsGPTError('DocsGPT returned invalid stream data.');
-          }
-          data = [];
-          if (!packet) throw new DocsGPTError('DocsGPT returned invalid stream data.');
-          yield packet;
-        } else if (line.startsWith('data:')) {
-          data.push(line.slice(5).replace(/^ /, ''));
+    let lineEnd: number;
+    while ((lineEnd = buffer.search(/[\r\n]/)) >= 0) {
+      if (!chunk.done && buffer[lineEnd] === '\r' && lineEnd === buffer.length - 1) break;
+      const line = buffer.slice(0, lineEnd);
+      const crlf = buffer[lineEnd] === '\r' && buffer[lineEnd + 1] === '\n';
+      buffer = buffer.slice(lineEnd + (crlf ? 2 : 1));
+      if (!line && data.length) {
+        let packet: JsonObject | undefined;
+        try {
+          packet = object(JSON.parse(data.join('\n')));
+        } catch {
+          throw new DocsGPTError('DocsGPT returned invalid stream data.');
         }
+        data = [];
+        if (!packet) throw new DocsGPTError('DocsGPT returned invalid stream data.');
+        yield packet;
+      } else if (line.startsWith('data:')) {
+        data.push(line.slice(5).replace(/^ /, ''));
       }
-
-      if (chunk.done) return;
     }
-  } finally {
-    signal.removeEventListener('abort', abort);
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
+
+    if (chunk.done) return;
   }
 }
 

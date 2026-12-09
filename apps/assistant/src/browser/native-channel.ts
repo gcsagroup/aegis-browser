@@ -76,14 +76,15 @@ export class NativeChannel {
   private closed = false;
   private readonly timeout: number;
   constructor(private readonly options: NativeChannelOptions) {
-    this.timeout = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+    const { input, output, timeoutMs } = options;
+    this.timeout = timeoutMs ?? REQUEST_TIMEOUT_MS;
     if (!Number.isSafeInteger(this.timeout) || this.timeout < 1 || this.timeout > REQUEST_TIMEOUT_MS) throw new NativeChannelError('protocol-error');
-    options.input.on('data', this.receive);
-    options.input.on('end', this.ended);
-    options.input.on('close', this.ended);
-    options.input.on('error', this.failed);
-    options.output.on('error', this.failed);
-    options.output.on('close', this.failed);
+    input.on('data', this.receive);
+    input.on('end', this.ended);
+    input.on('close', this.ended);
+    input.on('error', this.failed);
+    output.on('error', this.failed);
+    output.on('close', this.failed);
   }
 
   get available(): boolean { return !this.closed; }

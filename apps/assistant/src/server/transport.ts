@@ -167,7 +167,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
       ...options.browser?.conversationRequests(view.id, view.surfaceId).map(row =>
         () => releaseWorkspacePreparation(view, row.sessionId, row.requestId)) ?? [],
       ...[...view.streams.values()].map(stream => () => stream.close())].map(async cleanup => { await cleanup(); }));
-    closingViews.add(pending); try { await pending; } finally { closingViews.delete(pending); }
+    closingViews.add(pending); return pending.finally(() => { closingViews.delete(pending); });
   }
   const removeSurfaceListener = options.browser?.onSurfaceClosed(surfaceId => {
     for (const [id, view] of views) if (view.surfaceId === surfaceId) void closeView(id).catch(() => undefined);
@@ -183,7 +183,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
     requireThat(reader, 'JSON body required');
     const chunks: Uint8Array[] = [];
     let length = 0;
-    try {
+    return (async () => {
       while (true) {
         const next = await reader.read();
         if (next.done) break;
@@ -196,7 +196,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
       try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
       catch { throw new Refusal(400, 'Invalid JSON'); }
-    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+    })().finally(async () => { await reader.cancel().catch(() => {}); reader.releaseLock(); });
   }
   function scoped(view: View, value: unknown): asserts value is string {
     requireThat(identifier(value) && view.sessions.has(value), 'Session is outside this view scope');
@@ -658,8 +658,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
     const abort = () => stopped.resolve();
     const timer = setTimeout(abort, remaining);
     signal.addEventListener('abort', abort, { once: true });
-    try { await Promise.race([pull, stopped.promise]); }
-    finally { clearTimeout(timer); signal.removeEventListener('abort', abort); }
+    await Promise.race([pull, stopped.promise]).finally(() => { clearTimeout(timer); signal.removeEventListener('abort', abort); });
     signal.throwIfAborted();
   }
   async function readStreams(request: Request, view: View, input: unknown): Promise<Response> {
@@ -669,7 +668,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
     const ids: string[] = input.ids;
     const signal = AbortSignal.any([request.signal, view.lifetime.signal]);
     signal.throwIfAborted();
-    try {
+    return (async () => {
       await new Promise<void>(resolve => {
         const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); resolve(); };
         const timer = setTimeout(finish, STREAM_READ_MS);
@@ -731,7 +730,7 @@ export function createAssistantHttpBridge(host: Context, options: { leaseMs?: nu
         frame.owner.packet = undefined; void frame.owner.close().catch(() => {});
       }
       return response;
-    } finally { view.wakeStreamRead = undefined; }
+    })().finally(() => { view.wakeStreamRead = undefined; });
   }
 
   return {

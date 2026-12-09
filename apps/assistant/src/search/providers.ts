@@ -18,7 +18,7 @@ async function boundedJson(response: Response, signal: AbortSignal): Promise<unk
   const reader = response.body.getReader(); const chunks: Uint8Array[] = []; let size = 0;
   const aborted = () => { void reader.cancel().catch(() => {}); };
   signal.addEventListener('abort', aborted, { once: true });
-  try {
+  return (async () => {
     signal.throwIfAborted();
     while (true) {
       const next = await reader.read(); signal.throwIfAborted();
@@ -31,10 +31,10 @@ async function boundedJson(response: Response, signal: AbortSignal): Promise<unk
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     try { return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
     catch { throw failure(); }
-  } finally {
+  })().finally(async () => {
     signal.removeEventListener('abort', aborted);
     await reader.cancel().catch(() => {}); reader.releaseLock();
-  }
+  });
 }
 
 /** Select an explicit HTTP API or the fixed anonymous SDK gateway; never arbitrary retrieval. */

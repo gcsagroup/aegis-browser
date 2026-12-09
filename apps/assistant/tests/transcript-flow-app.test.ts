@@ -16,8 +16,7 @@ async function held(gate: Gate, signal?: AbortSignal) {
   if (!signal) return gate.promise;
   const canceled = Promise.withResolvers<never>(), abort = () => canceled.reject(signal.reason);
   signal.addEventListener('abort', abort, {once: true});
-  try {signal.throwIfAborted(); await Promise.race([gate.promise, canceled.promise]);}
-  finally {signal.removeEventListener('abort', abort);}
+  return (async () => {signal.throwIfAborted(); await Promise.race([gate.promise, canceled.promise]);})().finally(() => {signal.removeEventListener('abort', abort);});
 }
 
 /** Real official Host/Client and built application DOM. No Native or cloud model. */

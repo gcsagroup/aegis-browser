@@ -19,12 +19,10 @@ const gate = () => ({entered: Promise.withResolvers<void>(), release: Promise.wi
 const finishContinuations = () => new Promise<void>(resolve => setImmediate(resolve));
 async function bounded<T>(pending: Promise<T>, label: string): Promise<T> {
   let timer: ReturnType<typeof startDeadline> | undefined;
-  try {
-    return await Promise.race([pending, new Promise<never>((_, reject) => {
+  return Promise.race([pending, new Promise<never>((_, reject) => {
       timer = startDeadline(() => reject(new Error('controlled gate timed out: ' + label)), 5000);
       timer.unref();
-    })]);
-  } finally { if (timer) clearDeadline(timer); }
+    })]).finally(() => { if (timer) clearDeadline(timer); });
 }
 
 /** Observe the real public service before the product obtains it. No catalog,

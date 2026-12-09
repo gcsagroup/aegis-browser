@@ -31,21 +31,19 @@ export async function publishScreenshot(ctx:Context,exec:Pick<ToolRunContext,'ag
   if(!acceptsImage&&!(await local?.ready(active)))throw Error('当前模型不支持图片输入，且本地视觉辅助尚未开启或可用；尚未截取网页画面，可以使用已有网页文字继续判断。');
   check();
   const capture=await options.capture(active);
-  let result:ScreenshotPublication,validateAux=()=>{};
-  try{
+  let validateAux=()=>{};
+  const result = await (async (): Promise<ScreenshotPublication> => {
     check();await capture.validate();
     const image=await attachments.saveImage({data:capture.data,mediaType:'image/png',name:options.name??'网页视口.png'});
     check();await capture.validate();check();
     const provenance={sourceId:options.sourceId,documentId:options.documentId??capture.manifest.document.documentId,
       url:capture.manifest.document.url,capturedAt:capture.manifest.capturedAt};
-    if(acceptsImage)result={...provenance,kind:'image',image};
-    else{
-      const observation=await local!.observe({image,goal:options.question??'描述当前网页中可见的主要内容和遮挡情况。',signal:active});
-      validateAux=observation.validate;validateAux();check();await capture.validate();check();
-      result={...provenance,kind:'local-observation',visualObservation:{text:observation.text,packageId:observation.packageId,
-        elapsedMs:observation.elapsedMs,screenshotAttachmentId:image.attachmentId,captureSha256:capture.manifest.sha256}};
-    }
-  }finally{await capture.release();}
+    if(acceptsImage)return {...provenance,kind:'image',image};
+    const observation=await local!.observe({image,goal:options.question??'描述当前网页中可见的主要内容和遮挡情况。',signal:active});
+    validateAux=observation.validate;validateAux();check();await capture.validate();check();
+    return {...provenance,kind:'local-observation',visualObservation:{text:observation.text,packageId:observation.packageId,
+      elapsedMs:observation.elapsedMs,screenshotAttachmentId:image.attachmentId,captureSha256:capture.manifest.sha256}};
+  })().finally(() => capture.release());
   // Cleanup is asynchronous; no result may publish across a scope/auxiliary change.
   await capture.validate();check();validateAux();
   return result;
