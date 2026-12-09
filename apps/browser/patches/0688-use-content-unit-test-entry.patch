@@ -1,0 +1,43 @@
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index cebf672cee01644cd1333a5eb8189da25c4a243e..053814e13f9e01e0f55ce8d32785dd735266f11b 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -11,7 +11,6 @@ if (is_win) {
+     sources = [ "assistant_page_actions_browsertest.cc", "assistant_viewport_capture_browsertest.cc", "assistant_workspace_browsertest.cc",
+       "//chrome/test/base/browser_tests_main.cc",
+       "//chrome/browser/aegis/agent/agent_observation_unittest.cc",
+-      "//components/optimization_guide/content/browser/page_content_proto_util_unittest.cc",
+       "//chrome/browser/actor/ui/actor_input_border_browsertest.cc" ]
+     defines = [ "HAS_OUT_OF_PROC_TEST_RUNNER" ]
+     deps = [
+@@ -50,6 +49,30 @@ if (is_win) {
+   }
+ }
+ 
++# These tests use Content's unit fixtures, including TestWebContents. They
++# require UnitTestTestSuite's Mojo/Blink/client initialization, not the browser
++# launcher entry used by the real-renderer suite above.
++if (is_win) {
++  test("assistant_content_tests") {
++    sources = [
++      "//components/optimization_guide/content/browser/page_content_proto_util_unittest.cc",
++    ]
++    deps = [
++      "//base",
++      "//base/test:test_support",
++      "//components/optimization_guide/content/browser",
++      "//components/optimization_guide/content/browser:test_support",
++      "//components/optimization_guide/proto:optimization_guide_proto",
++      "//content/test:run_all_unittests",
++      "//content/test:test_support",
++      "//testing/gtest",
++      "//third_party/blink/public/mojom:mojom_platform",
++      "//ui/gfx",
++    ]
++    data_deps = [ "//content/shell:pak" ]
++  }
++}
++
+ test("assistant_page_text_tests") {
+   sources = [ "assistant_page_text_unittest.cc" ]
+   deps = [
