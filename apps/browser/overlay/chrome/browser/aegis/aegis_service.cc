@@ -2,6 +2,9 @@
 // Intended path: chrome/browser/aegis/aegis_service.cc
 
 #include "chrome/browser/aegis/aegis_service.h"
+#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
+#include "third_party/icu/source/common/unicode/unistr.h"
+#include "third_party/icu/source/i18n/unicode/timezone.h"
 #include "chrome/browser/aegis/agent/agent_generation_profile_json.h"
 #include "chrome/browser/aegis/agent/agent_model_accounting_json.h"
 
@@ -15,10 +18,12 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/json/json_reader.h"
+#include "base/rand_util.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/stringprintf.h"
 #include "base/strings/string_util.h"
 #include "base/time/time.h"
 #include "base/unguessable_token.h"
@@ -1093,7 +1098,7 @@ std::string SitePreferenceHost(const GURL& url) {
 
 std::string ContentLanguageHostKey(const std::string& host,
                                    const std::string& site) {
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
   // 旧版用注册域键保存供子域继承的语言。盾牌新选的语言只属于当前主机。
   // 主机名不含斜杠，因此两条规则可以共存，旧资料无需迁移。
   if (!host.empty() && host == site) {
@@ -1105,12 +1110,236 @@ std::string ContentLanguageHostKey(const std::string& host,
 
 }  // namespace
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
 bool AegisService::IsFingerprintGuardDisabledForHost(const GURL& url) const {
   const std::string host = SitePreferenceHost(url);
   return !host.empty() && profile_ && prefs_ &&
          prefs_->GetList(prefs::FingerprintDisabledHostsPref(
                              profile_->IsOffTheRecord())).contains(host);
+}
+
+uint64_t AegisService::FingerprintLaunchNonce() {
+  static const uint64_t nonce = [] {
+    const std::vector<uint8_t> bytes = base::RandBytesAsVector(sizeof(uint64_t));
+    uint64_t value = 0;
+    for (size_t i = 0; i < bytes.size(); ++i) {
+      value |= static_cast<uint64_t>(bytes[i]) << (8 * i);
+    }
+    return value | 1;
+  }();
+  return nonce;
+}
+
+std::string CanonicalTimeZone(std::string_view id) {
+  if (id.empty() || id.size() > 80 ||
+      id.find_first_of(" \t\r\n") != std::string_view::npos) {
+    return {};
+  }
+  icu::UnicodeString requested(id.data(), static_cast<int32_t>(id.size()));
+  icu::UnicodeString canonical;
+  UErrorCode status = U_ZERO_ERROR;
+  icu::TimeZone::getCanonicalID(requested, canonical, status);
+  if (U_FAILURE(status) || canonical.isEmpty()) {
+    return {};
+  }
+  std::string result;
+  canonical.toUTF8String(result);
+  if (result == "Etc/UTC" || result == "Etc/GMT") {
+    return "UTC";
+  }
+  return result;
+}
+
+AegisService::FingerprintSampleMode AegisService::GetFingerprintSampleMode(
+    const GURL& url) const {
+  const std::string host = SitePreferenceHost(url);
+  const std::string* value =
+      host.empty() || !prefs_ ? nullptr
+                              : prefs_->GetDict(prefs::kFingerprintSampleModes).FindString(host);
+  if (!value) {
+    return FingerprintSampleMode::kFollow;
+  }
+  if (*value == "fixed") {
+    return FingerprintSampleMode::kFixed;
+  }
+  if (*value == "launch") {
+    return FingerprintSampleMode::kLaunch;
+  }
+  return FingerprintSampleMode::kFollow;
+}
+
+bool AegisService::SetFingerprintSampleMode(const GURL& url,
+                                           FingerprintSampleMode mode) {
+  const std::string host = SitePreferenceHost(url);
+  if (host.empty() || !prefs_) {
+    return false;
+  }
+  if (GetFingerprintSampleMode(url) == mode) {
+    return true;
+  }
+  ScopedDictPrefUpdate modes(prefs_, prefs::kFingerprintSampleModes);
+  if (mode == FingerprintSampleMode::kFollow) {
+    modes->Remove(host);
+  } else {
+    modes->Set(host, mode == FingerprintSampleMode::kFixed ? "fixed" : "launch");
+  }
+  return true;
+}
+
+std::string AegisService::FingerprintSampleMark(const GURL& url) const {
+  if (!prefs_) {
+    return {};
+  }
+  const std::optional<std::vector<uint8_t>> secret = base::Base64Decode(
+      prefs_->GetString(prefs::kFingerprintFarblingSecret));
+  if (!secret) {
+    return {};
+  }
+  const auto mode = GetFingerprintSampleMode(url);
+  const auto blink_mode = mode == FingerprintSampleMode::kFixed
+                              ? blink::aegis::FingerprintSampleMode::kFixed
+                          : mode == FingerprintSampleMode::kLaunch
+                              ? blink::aegis::FingerprintSampleMode::kLaunch
+                              : blink::aegis::FingerprintSampleMode::kFollow;
+  return blink::aegis::FingerprintSampleMark(
+      SitePreferenceHost(url), *secret, blink_mode, FingerprintLaunchNonce(),
+      static_cast<int64_t>(base::Time::Now().InSecondsFSinceUnixEpoch()));
+}
+
+std::string AegisService::SiteTimeZone(const GURL& url) const {
+  const std::string host = SitePreferenceHost(url);
+  const std::string* value =
+      host.empty() || !prefs_ ? nullptr
+                              : prefs_->GetDict(prefs::kSiteTimeZones).FindString(host);
+  return value ? *value : std::string();
+}
+
+bool AegisService::SetSiteTimeZone(const GURL& url,
+                                  std::optional<std::string> time_zone) {
+  const std::string host = SitePreferenceHost(url);
+  if (host.empty() || !prefs_) {
+    return false;
+  }
+  std::string canonical;
+  if (time_zone && !time_zone->empty()) {
+    canonical = CanonicalTimeZone(*time_zone);
+    if (canonical.empty()) {
+      return false;
+    }
+  }
+  if (SiteTimeZone(url) == canonical) {
+    return true;
+  }
+  ScopedDictPrefUpdate zones(prefs_, prefs::kSiteTimeZones);
+  if (canonical.empty()) {
+    zones->Remove(host);
+  } else {
+    zones->Set(host, canonical);
+  }
+  return true;
+}
+
+std::optional<AegisService::GeolocationPin> AegisService::SiteGeolocationPin(
+    const GURL& url) const {
+  const std::string host = SitePreferenceHost(url);
+  const std::string* value =
+      host.empty() || !prefs_ ? nullptr
+                              : prefs_->GetDict(prefs::kSiteGeolocationPins).FindString(host);
+  if (!value) {
+    return std::nullopt;
+  }
+  const size_t comma = value->find(',');
+  double latitude = 0;
+  double longitude = 0;
+  if (comma == std::string::npos ||
+      !base::StringToDouble(value->substr(0, comma), &latitude) ||
+      !base::StringToDouble(value->substr(comma + 1), &longitude) ||
+      latitude < -90.0 || latitude > 90.0 || longitude < -180.0 ||
+      longitude > 180.0) {
+    return std::nullopt;
+  }
+  return GeolocationPin{latitude, longitude};
+}
+
+bool AegisService::SetSiteGeolocationPin(const GURL& url,
+                                        std::optional<GeolocationPin> pin) {
+  const std::string host = SitePreferenceHost(url);
+  if (host.empty() || !prefs_) {
+    return false;
+  }
+  if (pin && (pin->latitude < -90.0 || pin->latitude > 90.0 ||
+              pin->longitude < -180.0 || pin->longitude > 180.0)) {
+    return false;
+  }
+  const auto current = SiteGeolocationPin(url);
+  if (current.has_value() == pin.has_value() &&
+      (!pin || (current->latitude == pin->latitude &&
+                current->longitude == pin->longitude))) {
+    return true;
+  }
+  ScopedDictPrefUpdate pins(prefs_, prefs::kSiteGeolocationPins);
+  if (!pin) {
+    pins->Remove(host);
+  } else {
+    pins->Set(host, base::StringPrintf("%.6f,%.6f", pin->latitude, pin->longitude));
+  }
+  return true;
+}
+
+std::string AegisService::SiteUserAgent(const GURL& url) const {
+  const std::string host = SitePreferenceHost(url);
+  const std::string* value =
+      host.empty() || !prefs_ ? nullptr
+                              : prefs_->GetDict(prefs::kSiteUserAgents).FindString(host);
+  return value ? *value : std::string();
+}
+
+bool AegisService::SetSiteUserAgent(const GURL& url,
+                                   std::optional<std::string> user_agent) {
+  const std::string host = SitePreferenceHost(url);
+  if (host.empty() || !prefs_) {
+    return false;
+  }
+  std::string value;
+  if (user_agent && !user_agent->empty()) {
+    if (user_agent->size() > 256 ||
+        user_agent->find_first_of("\r\n\t") != std::string::npos) {
+      return false;
+    }
+    value = *user_agent;
+  }
+  if (SiteUserAgent(url) == value) {
+    return true;
+  }
+  ScopedDictPrefUpdate agents(prefs_, prefs::kSiteUserAgents);
+  if (value.empty()) {
+    agents->Remove(host);
+  } else {
+    agents->Set(host, value);
+  }
+  return true;
+}
+
+std::string AegisService::SitePrivacyPreset(const GURL& url) const {
+  const std::string host = SitePreferenceHost(url);
+  const std::string* value =
+      host.empty() || !prefs_ ? nullptr
+                              : prefs_->GetDict(prefs::kSitePrivacyPresets).FindString(host);
+  return value ? *value : std::string();
+}
+
+bool AegisService::SetSitePrivacyPreset(const GURL& url, std::string_view preset) {
+  const std::string host = SitePreferenceHost(url);
+  if (host.empty() || !prefs_ || preset.empty() || preset.size() > 32 ||
+      preset.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") != std::string_view::npos) {
+    return false;
+  }
+  if (SitePrivacyPreset(url) == preset) {
+    return true;
+  }
+  ScopedDictPrefUpdate presets(prefs_, prefs::kSitePrivacyPresets);
+  presets->Set(host, std::string(preset));
+  return true;
 }
 
 bool AegisService::SetFingerprintGuardDisabledForHost(const GURL& url,

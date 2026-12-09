@@ -21,6 +21,16 @@ inline constexpr const char* FingerprintDisabledHostsPref(bool off_the_record) {
   return off_the_record ? "aegis.private_fingerprint_disabled_hosts"
                         : "aegis.fingerprint_disabled_hosts";
 }
+// 本站指纹样本：fixed 跨重启不变，launch 每次浏览器进程轮换。缺省为跟随全局。
+inline constexpr char kFingerprintSampleModes[] = "aegis.fingerprint_sample_modes";
+// 本站默认日期时间格式使用的 IANA 时区。缺省为跟随浏览器。
+inline constexpr char kSiteTimeZones[] = "aegis.site_time_zones";
+// 本站地图选点，值是「纬度,经度」。缺省时网站读取设备定位。
+inline constexpr char kSiteGeolocationPins[] = "aegis.site_geolocation_pins";
+// 本站 User-Agent。缺省时页面和请求头都用浏览器原来的标识。
+inline constexpr char kSiteUserAgents[] = "aegis.site_user_agents";
+// 简单隐私选择：device 跟随本机，custom 已在高级里改过，其余是伪装城市 id。
+inline constexpr char kSitePrivacyPresets[] = "aegis.site_privacy_presets";
 inline constexpr char kMinerGuardEnabled[] = "aegis.miner_guard_enabled";
 inline constexpr char kFingerprintFarblingSecret[] =
     "aegis.fingerprint_farbling_secret";
