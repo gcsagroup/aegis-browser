@@ -1,8 +1,9 @@
 // Copyright 2026 GCSA
 
+// 模板直接创建 cr-toggle，加载面板时须先注册该元素。
 import '//resources/cr_elements/cr_toggle/cr_toggle.js';
 
-import {CrToggleElement} from '//resources/cr_elements/cr_toggle/cr_toggle.js';
+import type {CrToggleElement} from '//resources/cr_elements/cr_toggle/cr_toggle.js';
 import {loadTimeData} from '//resources/js/load_time_data.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
 
@@ -402,7 +403,9 @@ export class AegisDownloadPanelElement extends CrLitElement {
   /** 点击选项文字与点击原生开关等效，开关自身的点击只处理一次。 */
   protected onProtocolOptionClick_(event: MouseEvent) {
     const toggle = (event.currentTarget as HTMLElement).querySelector('cr-toggle');
-    if (toggle instanceof CrToggleElement && !event.composedPath().includes(toggle)) toggle.click();
+    if (toggle && !event.composedPath().includes(toggle)) {
+      toggle.click();
+    }
   }
 
   protected onFileSelectionChange_(event: Event) {

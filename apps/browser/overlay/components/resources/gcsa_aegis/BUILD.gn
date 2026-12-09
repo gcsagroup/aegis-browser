@@ -1,10 +1,10 @@
-# 将安装器图标供给要求 SVG 的原生页面和各个 WebUI
-# 的同源资源表。
+# 桌面 WebUI 和原生界面共用这些资源。版本页也由非 Chrome 组件打包，
+# 因此生成目标归属 components，仅将应用图标作为静态输入。
 import("//ui/webui/resources/tools/generate_grd.gni")
 
 action("desktop_icon") {
   script = "desktop_icon.py"
-  inputs = [ "mac/Assets.xcassets/AppIcon.appiconset/appicon_256.png" ]
+  inputs = [ "//chrome/app/theme/gcsa_aegis/product_logo_256.png" ]
   outputs = [
     "$target_gen_dir/product_logo.svg",
     "$target_gen_dir/product_logo_animation.svg",

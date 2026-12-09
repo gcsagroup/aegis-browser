@@ -661,3 +661,12 @@
 0661-constrain-window-open-input-attribution-scope-to-stack.patch
 0662-fix-webui-checks-and-native-command-decoding.patch
 0663-reserve-aegis-generated-resource-capacity.patch
+0639-keep-desktop-icon-resources-component-owned.patch
+0640-register-download-panel-toggle.patch
+0641-keep-url-display-formatting-in-view-model.patch
+0642-define-frame-storage-key-default-out-of-line.patch
+0643-consolidate-workspace-styles.patch
+0644-reserve-aegis-webui-resource-ids.patch
+0645-format-download-settings-entry-styles.patch
+0646-guard-appkit-popup-state-at-compile-time.patch
+0647-fix-checked-desktop-header-dependencies.patch

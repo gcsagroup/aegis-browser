@@ -809,6 +809,9 @@ test('下载任务协议开关整行可点，文件选择与任务确认仍按�
   const template = fs.readFileSync(new URL('aegis_download_panel.html.ts', base), 'utf8');
   const source = fs.readFileSync(new URL('aegis_download_panel.ts', base), 'utf8');
   const tree = ts.createSourceFile('panel.ts', source, ts.ScriptTarget.Latest, true);
+  // 模板使用的原生开关必须在导入组件时注册，类型导入在生成的 JS 中会被移除。
+  assert.ok(tree.statements.some(node => ts.isImportDeclaration(node) && !node.importClause &&
+      node.moduleSpecifier.text === '//resources/cr_elements/cr_toggle/cr_toggle.js'));
   const component = tree.statements.find(node => ts.isClassDeclaration(node));
   const method = component.members.find(node => node.name?.getText(tree) === 'onProtocolOptionClick_');
   const dom = new JSDOM(template);
@@ -822,8 +825,7 @@ test('下载任务协议开关整行可点，文件选择与任务确认仍按�
       }
     }
     customElements.define('cr-toggle', Toggle);
-    const onRowClick = new Function('CrToggleElement', compile(
-        `return function(event) ${method.body.getText(tree)};`))(Toggle);
+    const onRowClick = new Function(compile(`return function(event) ${method.body.getText(tree)};`))();
     for (const id of ['dht', 'pex']) {
       const toggle = document.getElementById(id);
       const row = toggle.closest('.toggle');

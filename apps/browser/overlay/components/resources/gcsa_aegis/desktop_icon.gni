@@ -3,5 +3,5 @@ import("//build/config/chrome_build.gni")
 
 aegis_use_desktop_icon =
     branding_path_component == "gcsa_aegis" && (is_win || is_mac || is_linux)
-aegis_icon_target = "//chrome/app/theme/gcsa_aegis"
-aegis_icon_gen_dir = "$root_gen_dir/chrome/app/theme/gcsa_aegis"
+aegis_icon_target = "//components/resources/gcsa_aegis"
+aegis_icon_gen_dir = "$root_gen_dir/components/resources/gcsa_aegis"

@@ -129,11 +129,23 @@ class DesktopProductIconsTest(unittest.TestCase):
         self.assertTrue(uri.startswith("data:image/png;base64,"))
         self.assertEqual(base64.b64decode(uri.removeprefix("data:image/png;base64,"),
                                           validate=True), png.read_bytes())
-        writer = runpy.run_path(str(theme / "desktop_icon.py"))["write_icons"]
+        writer = runpy.run_path(str(OVERLAY / "components/resources/gcsa_aegis/desktop_icon.py"))["write_icons"]
         with tempfile.TemporaryDirectory() as directory:
             expected = Path(directory) / "product_logo.svg"
             writer(png, expected, Path(directory) / "product_logo_animation.svg")
             self.assertEqual(actual.read_bytes(), expected.read_bytes())
+
+    def test_version_logo_has_a_component_target(self):
+        # 版本页可被禁止依赖 //chrome 的组件打包，原生和 WebUI 仍应取同一套品牌图。
+        page = read("components/webui/version/resources/BUILD.gn")
+        config, = re.findall(r'import\("//([^"]+/desktop_icon\.gni)"\)', page)
+        target, = re.findall(r'aegis_icon_target = "//([^"]+)"', read(config))
+        self.assertTrue(target.startswith("components/"), target)
+        self.assertIn('$aegis_icon_target:version_ui_logo', page)
+        self.assertIn('"version_ui"', read(target + "/BUILD.gn"))
+        source, = re.findall(r'inputs = \[ "//([^"]+\.png)" \]', read(target + "/BUILD.gn"))
+        installer_icon = "chrome/app/theme/gcsa_aegis/mac/Assets.xcassets/AppIcon.appiconset/appicon_256.png"
+        self.assertEqual((OVERLAY / source).read_bytes(), (OVERLAY / installer_icon).read_bytes())
 
 
 if __name__ == "__main__":

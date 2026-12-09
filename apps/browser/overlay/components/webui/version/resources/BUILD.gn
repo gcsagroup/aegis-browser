@@ -2,7 +2,7 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-import("//build/config/chrome_build.gni")
+import("//components/resources/gcsa_aegis/desktop_icon.gni")
 import("//ui/webui/resources/tools/build_webui.gni")
 
 build_webui("build") {
@@ -12,12 +12,9 @@ build_webui("build") {
     "about_version.css",
     "about_version.html",
   ]
-  if (branding_path_component == "gcsa_aegis" &&
-      (is_win || is_mac || is_linux)) {
-    # Components cannot depend on Chrome targets. The component-owned resource
-    # preserves the installed application image and the existing resource URL.
-    extra_grdp_deps = []
-    extra_grdp_files = [ "aegis_product_logo.grdp" ]
+  if (aegis_use_desktop_icon) {
+    extra_grdp_deps = [ "$aegis_icon_target:version_ui_logo" ]
+    extra_grdp_files = [ "$aegis_icon_gen_dir/version_ui_logo.grdp" ]
   } else {
     static_files += [ "product_logo.svg" ]
   }
