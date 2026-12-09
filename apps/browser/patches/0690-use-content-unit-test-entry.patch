@@ -1,3 +1,13 @@
+From b660141a328495ac7bbd25ba2b8bb6ba90b05c93 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 05:18:19 +0800
+Subject: [PATCH] Run PageContent unit fixtures with the official Content test
+ suite
+
+---
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn | 25 +++++++++++++++++++-
+ 1 file changed, 24 insertions(+), 1 deletion(-)
+
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 index cebf672cee01644cd1333a5eb8189da25c4a243e..053814e13f9e01e0f55ce8d32785dd735266f11b 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn

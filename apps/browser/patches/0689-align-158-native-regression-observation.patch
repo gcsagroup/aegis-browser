@@ -1,3 +1,13 @@
+From 7faf387d3fb2a43664229784af724c1987245002 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 04:13:44 +0800
+Subject: [PATCH] test: observe real approved POST and current screenshot layer
+
+---
+ .../assistant_page_actions_browsertest.cc     | 66 +++++++++++++++----
+ ...assistant_sidebar_ui_probe_browsertest.inc |  1 +
+ 2 files changed, 55 insertions(+), 12 deletions(-)
+
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
 index 55ea46e566d9eb811bd74481fc13976f39b6a9cd..01db8841dace74d112b0b8a8f999c40699dd8ab5 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
