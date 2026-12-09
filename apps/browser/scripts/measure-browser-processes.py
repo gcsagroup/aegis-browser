@@ -118,7 +118,7 @@ def main():
     intervals = [compare_samples(before, after) for before, after in zip(samples, samples[1:])]
     print(json.dumps({'schemaVersion': 1, 'capturedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                       'app': str(APP), 'rootPid': args.pid, 'bundleId': info.get('CFBundleIdentifier'),
-                      'chromiumVersion': info.get('CFBundleShortVersionString'),
+                      'chromiumVersion': info.get('AegisChromiumVersion') or info.get('CFBundleShortVersionString'),
                       'conditions': args.conditions, 'summary': summarize(intervals),
                       'samples': samples, 'intervals': intervals,
                       'qualification': '进程观察，不自动认定空闲或性能通过；CPU百分比以一个核心为100%，RSS相加可能重复计算共享页。进程变动区间排除CPU统计，不能当作零用量。'},

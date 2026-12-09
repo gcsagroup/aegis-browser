@@ -679,3 +679,4 @@
 0679-adapt-actor-pause-and-storage-hook-build-boundaries.patch
 0680-bind-integrated-overlays-to-chromium-158.patch
 0681-assistant-settings-accessible-controls.patch
+0682-fix-macos-installed-version-reads-aegis-chromium-key.patch
