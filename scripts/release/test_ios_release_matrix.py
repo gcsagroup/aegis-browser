@@ -119,7 +119,8 @@ def workflow_job(job_id, run_id, name, *, conclusion='success', runner_name='aeg
 class SimplePlanCartesianMatrix(unittest.TestCase):
     """Exhaustive Cartesian-product verification of iOS Delivery Simple normalization and runner routing."""
 
-    def test_simple_dispatch_full_cartesian_product(self):
+    @mock.patch.object(plan, 'admitted_line_refs', return_value={'refs/heads/main', 'refs/heads/releases/ios/1.0'})
+    def test_simple_dispatch_full_cartesian_product(self, _registered_lines):
         operations = ('Package', 'Package and upload', '恢复交付', 'Status', 'Wait', 'Release Wait')
         products = ('Alpha', 'Beta', 'Release')
         signing_modes = ('cloud', 'manual')
@@ -227,7 +228,8 @@ class SimplePlanCartesianMatrix(unittest.TestCase):
         self.assertEqual(evaluated, 2916)
         self.assertGreater(admitted_count, 100)
 
-    def test_runner_affinity_cartesian_matrix(self):
+    @mock.patch.object(plan, 'admitted_line_refs', return_value={'refs/heads/main', 'refs/heads/releases/ios/1.0'})
+    def test_runner_affinity_cartesian_matrix(self, _registered_lines):
         env = {
             'SHARED_IOS_LABEL': 'aegis-ios-upstream-migration',
             'SHARED_IOS_RUNNER_NAME': 'aegis-mac-arm64',
