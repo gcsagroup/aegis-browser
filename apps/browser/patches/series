@@ -684,3 +684,4 @@
 0682-adapt-apc-state-and-editable-root-calls-to-158.patch
 0683-keep-renderer-configuration-on-public-dependencies.patch
 0684-match-document-language-reader-platforms.patch
+0685-adapt-content-validation-to-typed-errors.patch
