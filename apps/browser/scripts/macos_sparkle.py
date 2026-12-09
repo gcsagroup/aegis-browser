@@ -26,7 +26,7 @@ APP_ID = 'app.gcsa.aegis'
 TEST_ID = APP_ID + '.updatertest'
 TEST_PROFILE = 'GCSA Aegis Update Acceptance'
 FRAMEWORK = Path('Contents/Frameworks/Sparkle.framework')
-# Chromium 内核版本的独立键；补丁 0639 让升级检测读取它，而不是短版本。
+# Chromium 内核版本的独立键；补丁 0682 让升级检测读取它，而不是短版本。
 CHROMIUM_KEY = 'AegisChromiumVersion'
 FOUR_PART = r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}'
 
@@ -57,18 +57,24 @@ def short_version(product):
 def is_chromium_version(value):
     if not isinstance(value, str) or not re.fullmatch(FOUR_PART, value):
         return False
-    major, _minor, patch, _build = (int(part) for part in value.split('.'))
-    # 产品版本主号远小于内核主号。只认内核，避免把 8.0.0.362 存成 Chromium 版本。
-    return major >= 100 or patch >= 1000
+    parts = value.split('.')
+    # 与原生更新器使用相同的四段 uint32 范围及最低 Chromium 主版本。
+    return (all(len(part) <= 10 and int(part) <= 0xffffffff for part in parts)
+            and int(parts[0]) >= 100)
+
+
+def installed_chromium_version(info):
+    version = info.get(CHROMIUM_KEY)
+    if not isinstance(version, str):
+        version = info.get('CFBundleShortVersionString')
+    return version if is_chromium_version(version) else None
 
 
 def apply_product_versions(info):
     """把外层短版本改成预览版 0.8.0，并把原来的内核版本留在独立键。"""
     product = info.get('AegisProductVersion')
-    chromium = info.get(CHROMIUM_KEY)
-    if not is_chromium_version(chromium):
-        chromium = info.get('CFBundleShortVersionString')
-        require(is_chromium_version(chromium), '暂存 App 的短版本必须仍是 Chromium 四段版本')
+    chromium = installed_chromium_version(info)
+    require(chromium, '暂存 App 缺少有效的 Chromium 四段版本')
     info[CHROMIUM_KEY] = chromium
     info['CFBundleShortVersionString'] = short_version(product)
     info['CFBundleVersion'] = bundle_version(product)

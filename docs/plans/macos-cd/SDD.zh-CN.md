@@ -62,7 +62,7 @@ push main（kProductVersion 变更）→ candidate；手动 candidate | promote 
 | `AegisProductVersion` | `Info.plist` 自定义键，等于四段产品版本，打包时校验 | `macos-stable-package.py:176` |
 | `CFBundleVersion` | 由第四段 `b` 换算：`(9000 + b // 10000).(b // 100 % 100).(b % 100)`。例如 `362` → `9000.3.62`，`348` → `9000.3.48`，`12345` → `9001.23.45`。三段整数，符合 Apple 规范，随 `b` 单调递增 | `macos_sparkle.py` `bundle_version()`，正式包在 `embed()`，ad-hoc 在 `stamp_app()` |
 | `CFBundleShortVersionString` | 固定为已发布的 macOS 预览 `0.8.0`，直到发出 `1.0.0`。不取内部 `8.0.0.362` 的前三段。正式包和 ad-hoc 都在签名前写入 | `macos_sparkle.py` `MARKETING_VERSION` |
-| `AegisChromiumVersion` | 打包前外层短版本里的 Chromium 四段版本，例如 `158.0.8127.89`。升级检测只比较这个键；缺失、短于四段或主号小于 100 时，回落到正在运行的内核版本，避免把 `0.8.0` 当成企业回滚 | 补丁 `0682` |
+| `AegisChromiumVersion` | 打包前外层短版本里的 Chromium 四段版本，例如 `158.0.8127.89`。升级检测优先读取这个键。旧包没有这个键时读取原短版本。读取值须为四段有效内核版本，主号至少为 100，否则使用正在运行的内核版本，避免把 `0.8.0` 当成企业回滚 | 补丁 `0682` |
 | 框架路径 | 启动器使用编译期 `CHROME_VERSION_STRING` 定位 `Versions/<内核版本>`，不读 Info.plist | 固定提交的 `chrome/app/chrome_exe_main_mac.cc` |
 | appcast | `sparkle:shortVersionString` 为四段产品版本，`sparkle:version` 为换算后的 `CFBundleVersion`。Sparkle 以后者与已安装 App 比较 | `macos-stable-publish.py:65-68` |
 

@@ -6,15 +6,10 @@ const fork = 'quinn521/aegis-browser';
 const sha = 'a'.repeat(40);
 const original = {id: 7, login: 'original', type: 'User'};
 const bot = {id: 50, login: 'aegis-delivery[bot]', type: 'Bot'};
-const policy = {actorId: 50, appId: 40, slug: 'aegis-delivery'};
-const digest = 'sha256:'+'a'.repeat(64);
 const environment = {GH_TOKEN: 'fixture-token', GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: repository,
   GITHUB_REPOSITORY_ID: '1348409663', GITHUB_RUN_ID: '200', GITHUB_RUN_ATTEMPT: '1', GITHUB_SHA: sha,
   GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', GITHUB_ACTOR: original.login,
   GITHUB_ACTOR_ID: String(original.id), GITHUB_TRIGGERING_ACTOR: original.login};
-const inputs = {operation: 'Rebuild DMG', version: '1.1.0', signing_mode: 'ad-hoc', arch: 'arm64', app_path: '',
-  product_checkout: '', product_sha: '', approved_source_sha: sha, controller_run_id: '300',
-  controller_actor_id: String(original.id), controller_actor_login: original.login};
 const load = () => import('../macos-operator.mjs');
 const admin = user => ({...user, permissions: {admin: true}});
 

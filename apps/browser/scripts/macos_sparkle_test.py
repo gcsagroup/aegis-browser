@@ -26,6 +26,15 @@ class MacUpdatesTest(unittest.TestCase):
         self.assertFalse(client.is_chromium_version('8.0.0.362'))
         self.assertFalse(client.is_chromium_version('8.0.0'))
         self.assertTrue(client.is_chromium_version('158.0.8127.89'))
+        for invalid in ('8.0.1000.362', '99.0.8127.89', '4294967296.0.0.0', '158.0.4294967296.0', 158):
+            with self.subTest(invalid=invalid):
+                self.assertFalse(client.is_chromium_version(invalid))
+                self.assertIsNone(client.installed_chromium_version(
+                    {client.CHROMIUM_KEY: invalid, 'CFBundleShortVersionString': '0.8.0'}))
+        self.assertEqual(client.installed_chromium_version({'CFBundleShortVersionString': '158.0.8127.89'}),
+                         '158.0.8127.89')
+        self.assertIsNone(client.installed_chromium_version(
+            {client.CHROMIUM_KEY: '8.0.1000.362', 'CFBundleShortVersionString': '158.0.8127.89'}))
         info = {'AegisProductVersion': '8.0.0.362', 'CFBundleShortVersionString': '158.0.8127.89',
                 'CFBundleVersion': '8127.89'}
         client.apply_product_versions(info)
