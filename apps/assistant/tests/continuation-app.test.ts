@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import type {SessionRequestId} from '@deepseek-ai/dsh-api-session-controller/types';
 import {mkdir,mkdtemp,readFile,rm} from 'node:fs/promises';
-import {dirname,join,resolve} from 'node:path';
+import {dirname,join,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {ToolCallId,type GenerateOptions,type StreamChunk} from '@deepseek-ai/dsh-llm';
 import {startAssistantHost} from '../src/host/host.ts';
@@ -75,7 +75,7 @@ test(`continuation ${scenario} conveys its real scope and permits an explicitly 
   await page.wait(()=>page.rows('assistant').includes('CONTROLLED continuation completed')&&page.button('stop').hidden,'continuation final',true);
   const calls=events().filter(event=>event.type==='tool/call');assert.equal(calls.length,1);assert.equal(calls[0]!.data.turn,2);assert.equal(calls[0]!.data.name,'create_file');
   const files=sessionFiles(events());assert.equal(files.length,1);assert.equal(files[0]!.name,pending?'new-task.txt':'original-task.txt');
-  const path=host.attachments.fileHostPath(files[0]!);assert.ok(path&&resolve(path).startsWith(resolve(root)+'\\'));assert.match(await readFile(path,'utf8'),/CONTINUATION-FILE-OK/);
+  const path=host.attachments.fileHostPath(files[0]!);assert.ok(path&&resolve(path).startsWith(resolve(root)+sep));assert.match(await readFile(path,'utf8'),/CONTINUATION-FILE-OK/);
   if(pending){
     assert.equal(page.rows('user').includes('继续处理待处理消息'),false,'custom control does not invent a new user question');
     const question=events().find(event=>event.type==='user/message'&&event.data.source.kind==='user'

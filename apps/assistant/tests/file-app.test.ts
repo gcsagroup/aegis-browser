@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, rm, readFile, writeFile, chmod } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IDBFactory } from 'fake-indexeddb';
 import { ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
@@ -428,7 +428,7 @@ test('generated XLSX has a real download card and download remains scoped to for
   assert.equal((await h.call('/bridge/session/export-log', { sessionId: page.sessionId }, unadmitted.viewId)).status, 400);
   assert.equal((await h.call('/bridge/session/export-markdown', { sessionId: page.sessionId, versions: [] }, unadmitted.viewId)).status, 400);
   assert.equal((await h.call('/bridge/session/export-markdown', { sessionId: page.sessionId, versions: [[1, 'bad']] }, h.view)).status, 400);
-  const path = h.host.attachments.fileHostPath(file)!; assert.ok(resolve(path).startsWith(resolve(h.dataRoot) + '\\'));
+  const path = h.host.attachments.fileHostPath(file)!; assert.ok(resolve(path).startsWith(resolve(h.dataRoot) + sep));
   const damaged = await readFile(path); damaged[damaged.length - 1] = damaged.at(-1)! ^ 1; await chmod(path, 0o600); await writeFile(path, damaged);
   await assert.rejects(async () => { const response = await h.call('/bridge/session/file', { sessionId: page.sessionId, attachmentId: file.attachmentId, name: file.name }, h.view); await response.blob(); });
   assert.equal((await h.call('/bridge/session/file-preview', { sessionId: page.sessionId, attachmentId: file.attachmentId, name: file.name }, h.view)).status, 415, 'unsupported formats remain unsupported regardless of content');
