@@ -1,0 +1,48 @@
+From c3dea6ab33bcd26d9c285e11ef5639d7a53892f7 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 19:55:08 +0800
+Subject: [PATCH] fix(blink): match document language readers to their platform
+
+---
+ third_party/blink/renderer/core/frame/navigator.cc | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/third_party/blink/renderer/core/frame/navigator.cc b/third_party/blink/renderer/core/frame/navigator.cc
+index 200a4750168dad28f73e922270272f9c21ddd042..c1c43e703ebae6b8a968e1f7dde442ed4b901577 100644
+--- a/third_party/blink/renderer/core/frame/navigator.cc
++++ b/third_party/blink/renderer/core/frame/navigator.cc
+@@ -85,6 +85,7 @@ void PublishSiteFormatting(v8::Isolate* isolate) {
+   if (context && context->GetSecurityOrigin()) {
+     const std::string host = context->GetSecurityOrigin()->Host().Utf8();
+     std::string language = blink::aegis::SiteContentLanguageForHost(host);
++#if BUILDFLAG(IS_MAC)
+     if (auto* window = DynamicTo<LocalDOMWindow>(context)) {
+       if (LocalFrame* frame = window->GetFrame();
+           frame && frame->Loader().GetDocumentLoader()) {
+@@ -94,6 +95,7 @@ void PublishSiteFormatting(v8::Isolate* isolate) {
+         }
+       }
+     }
++#endif
+     WriteBounded(g_site_formatting.language, language);
+     WriteBounded(g_site_formatting.time_zone,
+                  blink::aegis::SiteTimeZoneForHost(host));
+@@ -188,12 +190,14 @@ String Navigator::GetAcceptLanguages() {
+   if (!frame)
+     return DefaultLanguage();
+ 
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_MAC)
+   if (frame->Loader().GetDocumentLoader()) {
+     const auto& settings = frame->GetContentSettings();
+     if (settings && !settings->site_content_language.empty())
+       return String::FromUtf8(settings->site_content_language);
+   }
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
+   // 空白 iframe 没有自己的文档语言，按同源主机使用本站语言，避免和主页面不一致。
+   if (const SecurityOrigin* origin = DomWindow()->GetSecurityOrigin()) {
+     const std::string language =
+-- 
+2.55.0.windows.3
+
