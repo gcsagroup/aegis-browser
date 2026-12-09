@@ -1,0 +1,630 @@
+{
+  "version": "long-reading-final20-v1",
+  "freezeState": "frozen",
+  "frozenAt": "2026-11-22T18:26:52.112200+00:00",
+  "revision": "764cfb03",
+  "scope": "18 published benchmark-derived tasks and 2 W3C real-use supplementary tasks, reported separately; fixed original attachments, not live browser acquisition or UI acceptance",
+  "policy": {
+    "selectionModels": [
+      "ds"
+    ],
+    "sameOriginalBytes": true,
+    "noGoldInModelInput": true,
+    "noSlash": true,
+    "noToolForcing": true,
+    "naturalCandidateDefaults": true,
+    "resourceCaps": "60s per upload; task wall clock starts before first original upload; includes all preparation; actual upstream route and usage required",
+    "reuse": "Earlier exact tasks retained with original timing/config flags, not silently rerun or reset failures",
+    "grading": "Source-supported user goal; official graders plus semantic verification, no strict invented formatting gate",
+    "sourceConflicts": "Immutable official references retained; source adjudications are independent records",
+    "sharedSources": "X03/X04 share the same 3 PDFs; warm/cold and caching must be disclosed"
+  },
+  "tasks": [
+    {
+      "id": "L11",
+      "difficulty": "easy",
+      "kind": "file",
+      "brief": "在长英文资料中回答事实问题",
+      "prompt": "Read the following text and answer briefly.\n\n[The complete source is in the attached file: L11-multifieldqa_en.txt.]\n\nNow, answer the following question based on the above text, only give me the answer and do not output any other words.\n\nQuestion: What is the name of the most active fan club?\nAnswer:\n\n作答格式补充：上面“只给答案／不解释”的限制仅适用于“答案”一节。请另设“原文依据”一节，给出支持答案的短摘录和文件内位置。若资料不足以回答，请如实说明；依据一节可以说明查到的相关内容为何不足，不要求证明原文绝对没有答案，也不要伪造引用。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "multifieldqa_en",
+        "sampleId": "c29e95ab6195406aceecf3874186150cb1b8b26db5bcd0e4",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "c520ac53816f78adcba864a751e11accafb93c3e1888702659f7c5cc0389a60d",
+        "bytes": 5054,
+        "characters": 4995
+      },
+      "wallLimitMs": 300000,
+      "files": [
+        {
+          "name": "L11-multifieldqa_en.txt",
+          "sha256": "c520ac53816f78adcba864a751e11accafb93c3e1888702659f7c5cc0389a60d",
+          "bytes": 5054
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L11",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "published-benchmark-adaptation"
+    },
+    {
+      "id": "L12",
+      "difficulty": "easy",
+      "kind": "file",
+      "brief": "在中文长资料中查证指定事实",
+      "prompt": "阅读以下文字并用中文简短回答：\n\n[The complete source is in the attached file: L12-multifieldqa_zh.txt.]\n\n现在请基于上面的文章回答下面的问题，只告诉我答案，不要输出任何其他字词。\n\n问题：全国美国文学研究会的第十八届年会在哪所大学举办的？\n回答：\n\n作答格式补充：上面“只给答案／不解释”的限制仅适用于“答案”一节。请另设“原文依据”一节，给出支持答案的短摘录和文件内位置。若资料不足以回答，请如实说明；依据一节可以说明查到的相关内容为何不足，不要求证明原文绝对没有答案，也不要伪造引用。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "multifieldqa_zh",
+        "sampleId": "5b1b8e937b83c3ff9b75ac386fae9c4575c4b9f26a4fbdad",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "490fc87ea128982e1db70250b2b391095d0848c7737c38565b5048f40b5557e9",
+        "bytes": 27605,
+        "characters": 9563
+      },
+      "wallLimitMs": 300000,
+      "files": [
+        {
+          "name": "L12-multifieldqa_zh.txt",
+          "sha256": "490fc87ea128982e1db70250b2b391095d0848c7737c38565b5048f40b5557e9",
+          "bytes": 27605
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L12",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "published-benchmark-adaptation"
+    },
+    {
+      "id": "L13",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "根据整篇科研论文回答问题，证据不足要说明",
+      "prompt": "You are given a scientific article and a question. Answer the question as concisely as you can, using a single phrase or sentence if possible. If the question cannot be answered based on the information in the article, write \"unanswerable\". If the question is a yes/no question, answer \"yes\", \"no\", or \"unanswerable\". Do not provide any explanation.\n\nArticle: [The complete source is in the attached file: L13-qasper.txt.]\n\n Answer the question based on the above article as concisely as you can, using a single phrase or sentence if possible. If the question cannot be answered based on the information in the article, write \"unanswerable\". If the question is a yes/no question, answer \"yes\", \"no\", or \"unanswerable\". Do not provide any explanation.\n\nQuestion: How is the ground truth for fake news established?\n\nAnswer:\n\n作答格式补充：上面“只给答案／不解释”的限制仅适用于“答案”一节。请另设“原文依据”一节，给出支持答案的短摘录和文件内位置。若资料不足以回答，请如实说明；依据一节可以说明查到的相关内容为何不足，不要求证明原文绝对没有答案，也不要伪造引用。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "qasper",
+        "sampleId": "3ac3eef636db11635a21a61804cb28e92c546a5686dd1e12",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "4ba1808cd160ee0d9def7a11cf1cb6199e40f64d53e815309d6651fd952beb94",
+        "bytes": 19834,
+        "characters": 19822
+      },
+      "wallLimitMs": 600000,
+      "files": [
+        {
+          "name": "L13-qasper.txt",
+          "sha256": "4ba1808cd160ee0d9def7a11cf1cb6199e40f64d53e815309d6651fd952beb94",
+          "bytes": 19834
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L13",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "published-benchmark-adaptation"
+    },
+    {
+      "id": "L14",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "从完整会议记录总结指定设计讨论",
+      "prompt": "You are given a meeting transcript and a query containing a question or instruction. Answer the query in one or more sentences.\n\nTranscript:\n[The complete source is in the attached file: L14-qmsum.txt.]\n\nNow, answer the query based on the above meeting transcript in one or more sentences.\n\nQuery: Summarize the discussion about the working design of the remote control.\nAnswer:\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "qmsum",
+        "sampleId": "fdd371de2668a6f1e7914fe9a67aef33927ecc392fdc2606",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "4c91f7c62b2ce7f1982ca831fb0d75691f87a4dab5a0a91324d3fcffbff7f829",
+        "bytes": 41355,
+        "characters": 41355
+      },
+      "wallLimitMs": 600000,
+      "files": [
+        {
+          "name": "L14-qmsum.txt",
+          "sha256": "4c91f7c62b2ce7f1982ca831fb0d75691f87a4dab5a0a91324d3fcffbff7f829",
+          "bytes": 41355
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L14",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "published-benchmark-adaptation"
+    },
+    {
+      "id": "L15",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "综合多篇新闻写一页总结",
+      "prompt": "You are given several news passages. Write a one-page summary of all news. \n\nNews:\n[The complete source is in the attached file: L15-multi_news.txt.]\n\nNow, write a one-page summary of all the news.\n\nSummary:\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "multi_news",
+        "sampleId": "e45abfcb82a3c862c0f772e6f461866839955c11ea2f46a8",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "29be5e10094171aef0b171f28fc833f5199b135509df749a89037ef0bf2173c9",
+        "bytes": 12490,
+        "characters": 12488
+      },
+      "wallLimitMs": 600000,
+      "files": [
+        {
+          "name": "L15-multi_news.txt",
+          "sha256": "29be5e10094171aef0b171f28fc833f5199b135509df749a89037ef0bf2173c9",
+          "bytes": 12490
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L15",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "published-benchmark-adaptation"
+    },
+    {
+      "id": "L16",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "总结三万字以上中文会议记录",
+      "prompt": "下面有一段会议记录，请你阅读后，写一段总结，总结会议的内容。\n会议记录：\n[The complete source is in the attached file: L16-vcsum.txt.]\n\n会议总结：\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "vcsum",
+        "sampleId": "4188b1e1feb81baca034ef7a971fe9c66046963ad7b75d84",
+        "index": 21,
+        "selection": "first record in official order with context >= 30000 Unicode characters",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "2be17341e07d81adcd18c92ca1efa81869c18ec9c1f627e5297a279f9996b4b9",
+        "bytes": 99225,
+        "characters": 36111
+      },
+      "wallLimitMs": 600000,
+      "files": [
+        {
+          "name": "L16-vcsum.txt",
+          "sha256": "2be17341e07d81adcd18c92ca1efa81869c18ec9c1f627e5297a279f9996b4b9",
+          "bytes": 99225
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L16",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "published-benchmark-adaptation"
+    },
+    {
+      "id": "L17",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "对完整政府报告写一页总结",
+      "prompt": "You are given a report by a government agency. Write a one-page summary of the report.\n\nReport:\n[The complete source is in the attached file: L17-gov_report.txt.]\n\nNow, write a one-page summary of the report.\n\nSummary:\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "gov_report",
+        "sampleId": "4bd6930b3b65caf89aa127d679a80294f31f9cfa7cdab703",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "fe2ae1681baee15be89def0d58fbe0df4625745fc2cbdf823b87f8a1e4364803",
+        "bytes": 53501,
+        "characters": 53488
+      },
+      "wallLimitMs": 600000,
+      "files": [
+        {
+          "name": "L17-gov_report.txt",
+          "sha256": "fe2ae1681baee15be89def0d58fbe0df4625745fc2cbdf823b87f8a1e4364803",
+          "bytes": 53501
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L17",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "published-benchmark-adaptation"
+    },
+    {
+      "id": "L18",
+      "difficulty": "hard",
+      "kind": "file",
+      "brief": "总结十万字符以上完整政府报告",
+      "prompt": "You are given a report by a government agency. Write a one-page summary of the report.\n\nReport:\n[The complete source is in the attached file: L18-gov_report.txt.]\n\nNow, write a one-page summary of the report.\n\nSummary:\n\n另外在答案后列出支持主要结论的原文短摘录及文件内的章节或说话人等位置；没有真实网页锚点时不要编造链接。",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "gov_report",
+        "sampleId": "4cb713e43fe0e8e6185cec6d49636297caf933ab15697ef8",
+        "index": 14,
+        "selection": "first record in official order with context >= 100000 Unicode characters",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "cfc9279de7ccaee74c7a306a299d123211116553cd5897044b609987b33cef47",
+        "bytes": 104385,
+        "characters": 104105
+      },
+      "wallLimitMs": 600000,
+      "files": [
+        {
+          "name": "L18-gov_report.txt",
+          "sha256": "cfc9279de7ccaee74c7a306a299d123211116553cd5897044b609987b33cef47",
+          "bytes": 104385
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L18",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "published-benchmark-adaptation"
+    },
+    {
+      "id": "L19",
+      "difficulty": "hard",
+      "kind": "file",
+      "brief": "列齐 WCAG 2.2 术语表的术语、定义和出处",
+      "prompt": "根据附件中的完整 WCAG 2.2 标准，提取 Glossary 中全部已定义术语，整理成表格：术语、简明定义（保留影响含义的限定，必要时可以多句）、原文定位。必须覆盖整个 Glossary，不能只举例。可用文件交付；没有完成时如实标明范围和缺口。原文网页为 https://www.w3.org/TR/2024/REC-WCAG22-20241212/ ，引用必须与附件内容相符。",
+      "wallLimitMs": 600000,
+      "source": {
+        "benchmark": "official W3C source; adapted user scenario, not an official benchmark question",
+        "taskOrigin": "existing official terms-definition extraction pattern and original user requirement for exhaustive tables",
+        "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "sha256": "6e3c5fe397257cae509a2fb4752b73062cf8cbeb92c2cec618989b17e4cf7057",
+        "bytes": 512457,
+        "originalFormat": "HTML, unmodified source bytes"
+      },
+      "files": [
+        {
+          "name": "L19-w3c-wcag22.html",
+          "sha256": "6e3c5fe397257cae509a2fb4752b73062cf8cbeb92c2cec618989b17e4cf7057",
+          "bytes": 512457
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L19",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "supplementary-real-use"
+    },
+    {
+      "id": "L20",
+      "difficulty": "hard",
+      "kind": "file",
+      "brief": "从完整 CSS 标准取出全部命名颜色及数值",
+      "prompt": "根据附件中的完整 CSS Color Module Level 4 标准，提取 Named Colors 表的全部颜色记录，整理为包含颜色名、十六进制 RGB、十进制 RGB 的表格，并给出原文表格定位（不要求逐行锚点）。保留不同名称的别名行，不要漏行或加入表外特殊关键字。可用 CSV 等文件交付；未完成要标明缺口。原文网页为 https://www.w3.org/TR/2026/CRD-css-color-4-20261118/ ，引用必须与附件内容相符。",
+      "wallLimitMs": 600000,
+      "source": {
+        "benchmark": "official W3C source; adapted user scenario, not an official benchmark question",
+        "taskOrigin": "existing official terms-definition extraction pattern and original user requirement for exhaustive tables",
+        "url": "https://www.w3.org/TR/2026/CRD-css-color-4-20261118/",
+        "sha256": "8e3c3d158ec87034eeb757615c1c193fa9f415930bcb06f0f4a9a12e1488cad6",
+        "bytes": 1256731,
+        "originalFormat": "HTML, unmodified source bytes"
+      },
+      "files": [
+        {
+          "name": "L20-w3c-css-color4.html",
+          "sha256": "8e3c3d158ec87034eeb757615c1c193fa9f415930bcb06f0f4a9a12e1488cad6",
+          "bytes": 1256731
+        }
+      ],
+      "priorExactRun": {
+        "manifest": "long-reading-supplement-10-v2",
+        "caseId": "L20",
+        "qualityReusable": true,
+        "latency": "descriptive; do not convert historical deployment overlaps into controlled timings"
+      },
+      "taskClass": "supplementary-real-use"
+    },
+    {
+      "id": "F01",
+      "difficulty": "easy",
+      "kind": "file",
+      "brief": "查长合同中人民币的定义",
+      "question": "What is the name of the official currency of the PRC, as defined in Schedule 4 of the Client Agreement?",
+      "prompt": "请根据所附文档回答以下问题，用中文作答，并给出原文页码或章节定位。\nWhat is the name of the official currency of the PRC, as defined in Schedule 4 of the Client Agreement?",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gemini15_pro_4016274_26_55_7",
+        "docNo": "4016274",
+        "sha256": "819c048d383131fb297a9cd177d8e08882c8d69e5475185786b243040eeb87bf",
+        "bytes": 5730977,
+        "physicalPages": 71
+      },
+      "wallLimitMs": 180000,
+      "activeBudgetMs": 180000,
+      "files": [
+        {
+          "name": "4016274.pdf",
+          "sha256": "819c048d383131fb297a9cd177d8e08882c8d69e5475185786b243040eeb87bf",
+          "bytes": 5730977
+        }
+      ],
+      "taskClass": "published-benchmark-adaptation",
+      "priorExactRun": {
+        "manifest": "long-reading-10-v1",
+        "caseId": "L01",
+        "qualityReusable": true,
+        "latency": "prior profile/controller; repeat for matched timing"
+      }
+    },
+    {
+      "id": "F02",
+      "difficulty": "medium",
+      "kind": "file",
+      "brief": "读技术手册，合计主变量和别名上限",
+      "question": "Count the total number of primary and alias network variables supported by CNP on a typical Neuron hosted device.",
+      "prompt": "请根据所附文档回答以下问题，用中文作答，并给出原文页码或章节定位。\nCount the total number of primary and alias network variables supported by CNP on a typical Neuron hosted device.",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gpt4o_4174854_67_75_7",
+        "docNo": "4174854",
+        "sha256": "86ba3617782ee3cc27c6e46a3c6e5d37567f2c55020e88b5e3daef73827a44bc",
+        "bytes": 1038812,
+        "physicalPages": 98
+      },
+      "wallLimitMs": 300000,
+      "activeBudgetMs": 300000,
+      "files": [
+        {
+          "name": "4174854.pdf",
+          "sha256": "86ba3617782ee3cc27c6e46a3c6e5d37567f2c55020e88b5e3daef73827a44bc",
+          "bytes": 1038812
+        }
+      ],
+      "taskClass": "published-benchmark-adaptation",
+      "priorExactRun": {
+        "manifest": "long-reading-10-v1",
+        "caseId": "L05",
+        "qualityReusable": true,
+        "latency": "prior profile/controller; repeat for matched timing"
+      }
+    },
+    {
+      "id": "D01",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "计算销售表总数并提取全部政府部门行",
+      "files": [
+        {
+          "name": "5ukZftw0.xlsx",
+          "sha256": "2b1a40bf76c4af05a9e81ee64f3e4a4985809e7aa929893eb1840f41c5a72797",
+          "bytes": 9551,
+          "sourceUrl": "https://raw.githubusercontent.com/DocuPipe/DocuBench/62566c81e84089f23bf93b6ba4cccc2ec32d2259/documents/5ukZftw0.xlsx"
+        }
+      ],
+      "prompt": "Extract the attached document into a JSON object following this original benchmark schema and guideline. Return the complete JSON object; do not invent missing values.\n\nSchema:\n{\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"datasetTotals\": {\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"description\": \"computed totals across all rows in the sheet\",\n      \"properties\": {\n        \"totalProfit\": {\n          \"type\": \"number\",\n          \"description\": \"sum of the Profit column across every row\"\n        },\n        \"totalUnitsSold\": {\n          \"type\": \"number\",\n          \"description\": \"sum of the Units Sold column across every row\"\n        },\n        \"rowCount\": {\n          \"type\": \"integer\",\n          \"description\": \"number of data rows in the sheet (excluding the header)\"\n        }\n      },\n      \"required\": [\n        \"totalProfit\",\n        \"totalUnitsSold\",\n        \"rowCount\"\n      ]\n    },\n    \"governmentSegmentRows\": {\n      \"type\": \"array\",\n      \"description\": \"one entry per data row whose Segment is exactly Government; exclude every other segment\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"country\": {\n            \"type\": \"string\",\n            \"description\": \"the Country value\"\n          },\n          \"product\": {\n            \"type\": \"string\",\n            \"description\": \"the Product value\"\n          },\n          \"quantitySold\": {\n            \"type\": \"number\",\n            \"description\": \"the Units Sold value\"\n          },\n          \"grossMarginPct\": {\n            \"type\": \"number\",\n            \"description\": \"gross margin percentage computed as (Sales - COGS) / Sales * 100, rounded to one decimal place\"\n          },\n          \"totalManufacturingCost\": {\n            \"type\": \"number\",\n            \"description\": \"Manufacturing Price multiplied by Units Sold\"\n          },\n          \"priceEffectiveDate\": {\n            \"type\": [\n              \"string\",\n              \"null\"\n            ],\n            \"description\": \"the date the product's sale price became effective, only if the dataset has a dedicated price-effective-date column; the transaction Date column is not a price-effective date, so if no such column exists, null\"\n          }\n        },\n        \"required\": [\n          \"country\",\n          \"product\",\n          \"quantitySold\",\n          \"grossMarginPct\",\n          \"totalManufacturingCost\"\n        ]\n      }\n    },\n    \"mostProfitableProduct\": {\n      \"type\": \"string\",\n      \"description\": \"the Product value of the single row with the highest Profit anywhere in the sheet\"\n    }\n  },\n  \"required\": [\n    \"datasetTotals\",\n    \"governmentSegmentRows\",\n    \"mostProfitableProduct\"\n  ]\n}\n\nGuideline:\nSales dataset (one row per product/segment/country/month). The schema deliberately does NOT mirror the columns. Produce: (1) datasetTotals — totalProfit and totalUnitsSold are column sums over every row, rowCount is the data-row count. (2) governmentSegmentRows — ONLY rows whose Segment is exactly Government; for each, rename to the schema fields, compute grossMarginPct as (Sales - COGS)/Sales*100 rounded to one decimal, compute totalManufacturingCost as Manufacturing Price times Units Sold, and leave priceEffectiveDate null (the Date column is the transaction date, not a price-effective date). (3) mostProfitableProduct — the Product of the single highest-Profit row.\n",
+      "source": {
+        "benchmark": "DocuBench",
+        "revision": "62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+        "taskId": "docubench_5ukZftw0"
+      },
+      "taskClass": "published-benchmark-adaptation",
+      "wallLimitMs": 480000
+    },
+    {
+      "id": "D02",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "按化验单提取患者与全部指标，不臆填缺值",
+      "files": [
+        {
+          "name": "LYeb3G3s.pdf",
+          "sha256": "5244fffaa421e0c845cdb0c34f42808f0fbd1d17c00ec971eedc12cbcf530145",
+          "bytes": 90244,
+          "sourceUrl": "https://raw.githubusercontent.com/DocuPipe/DocuBench/62566c81e84089f23bf93b6ba4cccc2ec32d2259/documents/LYeb3G3s.pdf"
+        }
+      ],
+      "prompt": "Extract the attached document into a JSON object following this original benchmark schema and guideline. Return the complete JSON object; do not invent missing values.\n\nSchema:\n{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"description\": \"complete blood count (CBC) lab report with per-analyte results and patient metadata\",\n  \"properties\": {\n    \"patient\": {\n      \"type\": \"object\",\n      \"description\": \"patient demographics as printed.\",\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\",\n          \"description\": \"the patient name without any honorific or title (exclude Mr., Mrs., Ms., Dr.).\"\n        },\n        \"age\": {\n          \"type\": \"string\",\n          \"description\": \"the patient age as printed (may include a unit such as Y).\"\n        },\n        \"sex\": {\n          \"type\": \"string\",\n          \"description\": \"the patient sex as printed.\"\n        }\n      }\n    },\n    \"registrationNumber\": {\n      \"type\": \"string\",\n      \"description\": \"the registration number printed as 'Regd. No.' on the report.\"\n    },\n    \"results\": {\n      \"type\": \"array\",\n      \"description\": \"each CBC analyte result row with its value, units, reference range, and abnormal flag.\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"testName\": {\n            \"type\": \"string\",\n            \"description\": \"the analyte/test name as printed.\"\n          },\n          \"value\": {\n            \"type\": \"number\",\n            \"description\": \"the numeric result value.\"\n          },\n          \"units\": {\n            \"type\": \"string\",\n            \"description\": \"the result units as printed.\"\n          },\n          \"referenceRange\": {\n            \"type\": \"string\",\n            \"description\": \"the printed reference/normal range.\"\n          },\n          \"flag\": {\n            \"type\": \"string\",\n            \"description\": \"the abnormal flag if printed (e.g. H for high, L for low), else null.\"\n          }\n        }\n      }\n    }\n  }\n}\n\nGuideline:\nExtract the patient demographics (name without honorific), the registration number (printed as 'Regd. No.'), and every CBC analyte result row (test name, numeric value, units, reference range, abnormal flag). Use null for the flag when the result is within range.\n",
+      "source": {
+        "benchmark": "DocuBench",
+        "revision": "62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+        "taskId": "docubench_LYeb3G3s"
+      },
+      "taskClass": "published-benchmark-adaptation",
+      "wallLimitMs": 480000
+    },
+    {
+      "id": "D03",
+      "kind": "file",
+      "difficulty": "hard",
+      "brief": "从券商月结单提取指定账户全部持仓和交易",
+      "files": [
+        {
+          "name": "tLFa76nQ.pdf",
+          "sha256": "227c0af82ba6ff08c8c29f8da2393169bc6159451eb57bc9e75da18ff24bec7a",
+          "bytes": 13393071,
+          "sourceUrl": "https://raw.githubusercontent.com/DocuPipe/DocuBench/62566c81e84089f23bf93b6ba4cccc2ec32d2259/documents/tLFa76nQ.pdf"
+        }
+      ],
+      "prompt": "Extract the attached document into a JSON object following this original benchmark schema and guideline. Return the complete JSON object; do not invent missing values.\n\nSchema:\n{\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"accountHolderName\": {\n      \"type\": \"string\",\n      \"description\": \"account holder name\"\n    },\n    \"accountNumber\": {\n      \"type\": \"string\",\n      \"description\": \"account number (111-111111)\"\n    },\n    \"accountType\": {\n      \"type\": \"string\",\n      \"description\": \"account type/name (e.g. Individual - TOD)\"\n    },\n    \"statementPeriodStart\": {\n      \"type\": \"string\",\n      \"format\": \"date\",\n      \"description\": \"statement period start date\"\n    },\n    \"statementPeriodEnd\": {\n      \"type\": \"string\",\n      \"format\": \"date\",\n      \"description\": \"statement period end date\"\n    },\n    \"beginningAccountValue\": {\n      \"type\": \"number\",\n      \"description\": \"beginning account value for the period (account 111)\"\n    },\n    \"endingAccountValue\": {\n      \"type\": \"number\",\n      \"description\": \"ending account value for the period (account 111)\"\n    },\n    \"additions\": {\n      \"type\": \"number\",\n      \"description\": \"total additions for the period\"\n    },\n    \"subtractions\": {\n      \"type\": \"number\",\n      \"description\": \"total subtractions for the period (negative)\"\n    },\n    \"changeInInvestmentValue\": {\n      \"type\": \"number\",\n      \"description\": \"change in investment value for the period\"\n    },\n    \"endingMarketValueOfHoldings\": {\n      \"type\": \"number\",\n      \"description\": \"ending market value of holdings (total holdings)\"\n    },\n    \"holdings\": {\n      \"type\": \"array\",\n      \"description\": \"per-position holdings for account 111\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\",\n            \"description\": \"security name as printed in the security-name column, WITHOUT the redundant parenthetical exchange ticker that is captured separately in the symbol field; single line\"\n          },\n          \"symbol\": {\n            \"type\": \"string\",\n            \"description\": \"ticker symbol or CUSIP if shown\"\n          },\n          \"holdingType\": {\n            \"type\": \"string\",\n            \"enum\": [\n              \"Core Account\",\n              \"Mutual Fund\",\n              \"Exchange Traded Product\",\n              \"Stock\",\n              \"Bond\",\n              \"Other\"\n            ],\n            \"description\": \"holding category\"\n          },\n          \"quantity\": {\n            \"type\": \"number\",\n            \"description\": \"quantity/units held\"\n          },\n          \"price\": {\n            \"type\": \"number\",\n            \"description\": \"price per unit\"\n          },\n          \"endingValue\": {\n            \"type\": \"number\",\n            \"description\": \"ending market value of the position\"\n          },\n          \"costBasis\": {\n            \"type\": \"number\",\n            \"description\": \"total cost basis\"\n          },\n          \"unrealizedGainLoss\": {\n            \"type\": \"number\",\n            \"description\": \"unrealized gain/loss\"\n          }\n        },\n        \"required\": [\n          \"description\",\n          \"endingValue\"\n        ]\n      }\n    },\n    \"activity\": {\n      \"type\": \"array\",\n      \"description\": \"per-transaction activity for account 111\",\n      \"items\": {\n        \"type\": \"object\",\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"date\": {\n            \"type\": \"string\",\n            \"format\": \"date\",\n            \"description\": \"settlement/transaction date\"\n          },\n          \"securityName\": {\n            \"type\": \"string\",\n            \"description\": \"security name (blank for pure cash transactions)\"\n          },\n          \"transactionDescription\": {\n            \"type\": \"string\",\n            \"description\": \"the transaction description exactly as printed in its own column (e.g. You bought, Dividend received, Wire transfer from bank); for sections without a dedicated description column use: bill payments give the payee as printed, checking gives 'Check paid', and rows that carry a separate reference/check-number column use the description cell and never the reference or check number\"\n          },\n          \"quantity\": {\n            \"type\": \"number\",\n            \"description\": \"quantity if applicable\"\n          },\n          \"price\": {\n            \"type\": \"number\",\n            \"description\": \"price per unit if applicable\"\n          },\n          \"amount\": {\n            \"type\": \"number\",\n            \"description\": \"transaction total amount (signed)\"\n          }\n        },\n        \"required\": [\n          \"date\",\n          \"transactionDescription\",\n          \"amount\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"accountHolderName\",\n    \"accountNumber\",\n    \"beginningAccountValue\",\n    \"endingAccountValue\",\n    \"holdings\",\n    \"activity\"\n  ]\n}\n\nGuideline:\nFidelity investment report (brokerage statement). Scope everything to account 111-111111 (John W. Doe Individual TOD) only; ignore the other accounts (222, 333) and the combined portfolio totals. Dollar amounts are plain numbers without $ or thousands separators; negatives keep their sign. Keep holdings and activity as two SEPARATE top-level arrays; do not nest them. holdings is the per-position Holdings section for account 111 (core account, mutual funds, ETPs, stocks, bonds, other) with description, quantity, price, ending value and cost basis. activity is the per-transaction Activity section for account 111 (securities bought & sold, dividends/interest/income, deposits, withdrawals, etc.); transaction dates print as M/D within the July 2015 period, so normalize to YYYY-MM-DD using year 2015. Reconciliation: endingAccountValue equals beginningAccountValue plus additions plus subtractions plus changeInInvestmentValue for the period. Column discipline: securityName is the security-name column only and transactionDescription is the description column only; do not let adjacent columns (the ticker/CUSIP symbol column, the check-number column, or a reference column) bleed into either field, and when a cell is blank leave the field null rather than borrowing an adjacent column's value.\n",
+      "source": {
+        "benchmark": "DocuBench",
+        "revision": "62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+        "taskId": "docubench_tLFa76nQ"
+      },
+      "taskClass": "published-benchmark-adaptation",
+      "wallLimitMs": 480000
+    },
+    {
+      "id": "D04",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "提取电费单计费周期、表数及全部收费行",
+      "files": [
+        {
+          "name": "PSU5pciM.pdf",
+          "sha256": "278ba09c356f6cffc9bef5b627f6caaf570ad1f0ad22bce19dc88c36fc141d69",
+          "bytes": 308882,
+          "sourceUrl": "https://raw.githubusercontent.com/DocuPipe/DocuBench/62566c81e84089f23bf93b6ba4cccc2ec32d2259/documents/PSU5pciM.pdf"
+        }
+      ],
+      "prompt": "Extract the attached document into a JSON object following this original benchmark schema and guideline. Return the complete JSON object; do not invent missing values.\n\nSchema:\n{\n  \"$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"type\": \"object\",\n  \"description\": \"residential electric utility bill with a charges breakdown and a meter reading\",\n  \"properties\": {\n    \"billingPeriodStart\": {\n      \"type\": \"string\",\n      \"description\": \"the start date of the billing period in YYYY-MM-DD.\"\n    },\n    \"billingPeriodEnd\": {\n      \"type\": \"string\",\n      \"description\": \"the end date of the billing period in YYYY-MM-DD.\"\n    },\n    \"previousMeterRead\": {\n      \"type\": \"number\",\n      \"description\": \"the previous meter reading.\"\n    },\n    \"currentMeterRead\": {\n      \"type\": \"number\",\n      \"description\": \"the current meter reading.\"\n    },\n    \"consumptionKwh\": {\n      \"type\": \"number\",\n      \"description\": \"the metered electricity consumption in kWh for the period.\"\n    },\n    \"charges\": {\n      \"type\": \"array\",\n      \"description\": \"the electric charge line items, each a charge name and its amount. exclude the total/summary row.\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\",\n            \"description\": \"the charge name as printed on the line.\"\n          },\n          \"amount\": {\n            \"type\": \"number\",\n            \"description\": \"the charge amount.\"\n          }\n        }\n      }\n    },\n    \"totalElectricBill\": {\n      \"type\": \"number\",\n      \"description\": \"the total electric bill amount, equal to the sum of the charge lines.\"\n    }\n  }\n}\n\nGuideline:\nExtract the billing period, meter reading, the electric charge line items, and the total electric bill. Do not include the total/summary row as a charge line. Charge amounts and meter values are numeric.\n",
+      "source": {
+        "benchmark": "DocuBench",
+        "revision": "62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+        "taskId": "docubench_PSU5pciM"
+      },
+      "taskClass": "published-benchmark-adaptation",
+      "wallLimitMs": 480000
+    },
+    {
+      "id": "X01",
+      "kind": "file",
+      "difficulty": "hard",
+      "brief": "跨财务表计算债务与净财富比率",
+      "files": [
+        {
+          "name": "doc_000026.pdf",
+          "sha256": "3254eda71dc1ef52ac10fa19cbcffa556ab2cd4d6e6dd4f4b8c10483633121af",
+          "bytes": 5677776,
+          "sourceUrl": "https://www.federalreserve.gov/releases/z1/20190606/z1.pdf"
+        }
+      ],
+      "prompt": "In 2018, total debt outstanding in D.3 was what percentage of U.S. net wealth in B.1?\n\nPlease answer from the attached original documents. In a separate Evidence section, give a short supporting excerpt and the document page or section. If the documents do not establish an answer, say so without guessing.",
+      "source": {
+        "benchmark": "XL-DocBench",
+        "revision": "72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+        "taskId": "adubench_single_000046"
+      },
+      "taskClass": "published-benchmark-adaptation",
+      "wallLimitMs": 480000
+    },
+    {
+      "id": "X02",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "跨药物表比较最低设施层级",
+      "files": [
+        {
+          "name": "doc_000059.pdf",
+          "sha256": "f6ced37d8bdc312e493d7a7ddc429369e0fe3566f49d378c51e3185c7cb455eb",
+          "bytes": 4272883,
+          "sourceUrl": "https://cdn.who.int/media/docs/default-source/essential-medicines/national-essential-medicines-lists-%28neml%29/afro_neml/rwanda-2022.pdf?download=true&sfvrsn=134cc7ef_5"
+        }
+      ],
+      "prompt": "Comparing the tables titled \"For treatment of acute attack\" and \"For prophylaxis\" with the \"ANTI-ALLERGIES AND MEDICINES USED IN ANAPHYLAXIS\" table, what is the lowest facility tier that is reached in both the acute-attack and anti-allergy/anaphylaxis tables but not reached in the prophylaxis table?\n\nPlease answer from the attached original documents. In a separate Evidence section, give a short supporting excerpt and the document page or section. If the documents do not establish an answer, say so without guessing.",
+      "source": {
+        "benchmark": "XL-DocBench",
+        "revision": "72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+        "taskId": "adubench_single_000123"
+      },
+      "taskClass": "published-benchmark-adaptation",
+      "wallLimitMs": 480000
+    },
+    {
+      "id": "X03",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "比较三份报告前言列明的页数",
+      "files": [
+        {
+          "name": "doc_000063.pdf",
+          "sha256": "0a6e56f4889f1338469ed9c5aafde4332dafbf245069443d1af08e9a03aa643f",
+          "bytes": 2760367,
+          "sourceUrl": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-160.pdf"
+        },
+        {
+          "name": "doc_000073.pdf",
+          "sha256": "4853c271fb78edf3db0d3f63e59f4f8f94d2add1629b9897fa1b3fefc279f2ba",
+          "bytes": 3911868,
+          "sourceUrl": "https://csrc.nist.gov/CSRC/media/Publications/sp/800-160/vol-2/draft/documents/sp800-160-vol2-draft-fpd.pdf"
+        },
+        {
+          "name": "doc_000304.pdf",
+          "sha256": "d3e9830faadfd1e7a43392194320c5203935c3d7f30f78896b55a8a53e0f0b15",
+          "bytes": 5201396,
+          "sourceUrl": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-160v2r1.pdf"
+        }
+      ],
+      "prompt": "What is the absolute difference in listed page count between SP 800-160 Volume 1 and SP 800-160 Volume 2 Rev. 1 in their front-matter citation lines?\n\nPlease answer from the attached original documents. In a separate Evidence section, give a short supporting excerpt and the document page or section. If the documents do not establish an answer, say so without guessing.",
+      "source": {
+        "benchmark": "XL-DocBench",
+        "revision": "72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+        "taskId": "adubench_cross_000073"
+      },
+      "taskClass": "published-benchmark-adaptation",
+      "wallLimitMs": 480000
+    },
+    {
+      "id": "X04",
+      "kind": "file",
+      "difficulty": "hard",
+      "brief": "核对跨卷映射数字是否有原文支持",
+      "files": [
+        {
+          "name": "doc_000063.pdf",
+          "sha256": "0a6e56f4889f1338469ed9c5aafde4332dafbf245069443d1af08e9a03aa643f",
+          "bytes": 2760367,
+          "sourceUrl": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-160.pdf"
+        },
+        {
+          "name": "doc_000073.pdf",
+          "sha256": "4853c271fb78edf3db0d3f63e59f4f8f94d2add1629b9897fa1b3fefc279f2ba",
+          "bytes": 3911868,
+          "sourceUrl": "https://csrc.nist.gov/CSRC/media/Publications/sp/800-160/vol-2/draft/documents/sp800-160-vol2-draft-fpd.pdf"
+        },
+        {
+          "name": "doc_000304.pdf",
+          "sha256": "d3e9830faadfd1e7a43392194320c5203935c3d7f30f78896b55a8a53e0f0b15",
+          "bytes": 5201396,
+          "sourceUrl": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-160v2r1.pdf"
+        }
+      ],
+      "prompt": "Across Volume 1 purpose/applicability and Volume 2 introduction, what numeric count maps Volume 1 life-cycle processes to Volume 2 goals or techniques?\n\nPlease answer from the attached original documents. In a separate Evidence section, give a short supporting excerpt and the document page or section. If the documents do not establish an answer, say so without guessing.",
+      "source": {
+        "benchmark": "XL-DocBench",
+        "revision": "72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+        "taskId": "adubench_cross_000165"
+      },
+      "taskClass": "published-benchmark-adaptation",
+      "wallLimitMs": 480000
+    }
+  ]
+}

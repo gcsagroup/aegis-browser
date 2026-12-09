@@ -1,0 +1,3682 @@
+{
+  "version": "long-reading-final80-20261123-v1",
+  "recordedAt": "2026-11-22T19:48:49.565574+00:00",
+  "status": "Research comparison complete; no product integration or Native sidebar acceptance claimed.",
+  "scope": {
+    "tasks": 20,
+    "variants": 4,
+    "firstTrialResults": 80,
+    "publishedBenchmarkAdaptations": 18,
+    "w3cSupplementaryTasks": 2,
+    "officialLeaderboardReproduction": false,
+    "model": "deepseek-v4.1-flash:1017",
+    "manifest": "apps/assistant/docs/data/long-reading-final20-v1.json",
+    "manifestSha256": "e06e24a94599f07a2fe5523f484ea7b68a22270ac2976733a38e5b5d73d3a451",
+    "sameOriginalBytes": true,
+    "noGoldInModelInput": true,
+    "reusePriorExactL11L20Runs": true,
+    "nativeSidebarAcceptance": false,
+    "newModelRunsForThisReview": 0
+  },
+  "criteria": {
+    "full": "用户核心目标实质完成，主要事实有来源；可恢复的小页位偏差、费用类别简写不单独判失败。",
+    "partial": "已交付有用内容，但仍有重要缺项、错结论、定义条件或证据错误。",
+    "failed": "未交付所求结果；诚实说明读不到不等于完成。",
+    "aggregation": "full率单列；partial不折半；native-end不参与通过判定。Docu字段宏分与整题完成率分开，XL原机器分与源材料人工裁决同时保留。"
+  },
+  "tasks": [
+    {
+      "id": "L11",
+      "brief": "在长英文资料中回答事实问题",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "easy",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "multifieldqa_en",
+        "sampleId": "c29e95ab6195406aceecf3874186150cb1b8b26db5bcd0e4",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "c520ac53816f78adcba864a751e11accafb93c3e1888702659f7c5cc0389a60d",
+        "bytes": 5054,
+        "characters": 4995
+      },
+      "files": [
+        {
+          "name": "L11-multifieldqa_en.txt",
+          "sha256": "c520ac53816f78adcba864a751e11accafb93c3e1888702659f7c5cc0389a60d",
+          "bytes": 5054
+        }
+      ]
+    },
+    {
+      "id": "L12",
+      "brief": "在中文长资料中查证指定事实",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "easy",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "multifieldqa_zh",
+        "sampleId": "5b1b8e937b83c3ff9b75ac386fae9c4575c4b9f26a4fbdad",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "490fc87ea128982e1db70250b2b391095d0848c7737c38565b5048f40b5557e9",
+        "bytes": 27605,
+        "characters": 9563
+      },
+      "files": [
+        {
+          "name": "L12-multifieldqa_zh.txt",
+          "sha256": "490fc87ea128982e1db70250b2b391095d0848c7737c38565b5048f40b5557e9",
+          "bytes": 27605
+        }
+      ]
+    },
+    {
+      "id": "L13",
+      "brief": "根据整篇科研论文回答问题，证据不足要说明",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "qasper",
+        "sampleId": "3ac3eef636db11635a21a61804cb28e92c546a5686dd1e12",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "4ba1808cd160ee0d9def7a11cf1cb6199e40f64d53e815309d6651fd952beb94",
+        "bytes": 19834,
+        "characters": 19822
+      },
+      "files": [
+        {
+          "name": "L13-qasper.txt",
+          "sha256": "4ba1808cd160ee0d9def7a11cf1cb6199e40f64d53e815309d6651fd952beb94",
+          "bytes": 19834
+        }
+      ]
+    },
+    {
+      "id": "L14",
+      "brief": "从完整会议记录总结指定设计讨论",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "qmsum",
+        "sampleId": "fdd371de2668a6f1e7914fe9a67aef33927ecc392fdc2606",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "4c91f7c62b2ce7f1982ca831fb0d75691f87a4dab5a0a91324d3fcffbff7f829",
+        "bytes": 41355,
+        "characters": 41355
+      },
+      "files": [
+        {
+          "name": "L14-qmsum.txt",
+          "sha256": "4c91f7c62b2ce7f1982ca831fb0d75691f87a4dab5a0a91324d3fcffbff7f829",
+          "bytes": 41355
+        }
+      ]
+    },
+    {
+      "id": "L15",
+      "brief": "综合多篇新闻写一页总结",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "multi_news",
+        "sampleId": "e45abfcb82a3c862c0f772e6f461866839955c11ea2f46a8",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "29be5e10094171aef0b171f28fc833f5199b135509df749a89037ef0bf2173c9",
+        "bytes": 12490,
+        "characters": 12488
+      },
+      "files": [
+        {
+          "name": "L15-multi_news.txt",
+          "sha256": "29be5e10094171aef0b171f28fc833f5199b135509df749a89037ef0bf2173c9",
+          "bytes": 12490
+        }
+      ]
+    },
+    {
+      "id": "L16",
+      "brief": "总结三万字以上中文会议记录",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "vcsum",
+        "sampleId": "4188b1e1feb81baca034ef7a971fe9c66046963ad7b75d84",
+        "index": 21,
+        "selection": "first record in official order with context >= 30000 Unicode characters",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "2be17341e07d81adcd18c92ca1efa81869c18ec9c1f627e5297a279f9996b4b9",
+        "bytes": 99225,
+        "characters": 36111
+      },
+      "files": [
+        {
+          "name": "L16-vcsum.txt",
+          "sha256": "2be17341e07d81adcd18c92ca1efa81869c18ec9c1f627e5297a279f9996b4b9",
+          "bytes": 99225
+        }
+      ]
+    },
+    {
+      "id": "L17",
+      "brief": "对完整政府报告写一页总结",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "gov_report",
+        "sampleId": "4bd6930b3b65caf89aa127d679a80294f31f9cfa7cdab703",
+        "index": 0,
+        "selection": "original first record",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "fe2ae1681baee15be89def0d58fbe0df4625745fc2cbdf823b87f8a1e4364803",
+        "bytes": 53501,
+        "characters": 53488
+      },
+      "files": [
+        {
+          "name": "L17-gov_report.txt",
+          "sha256": "fe2ae1681baee15be89def0d58fbe0df4625745fc2cbdf823b87f8a1e4364803",
+          "bytes": 53501
+        }
+      ]
+    },
+    {
+      "id": "L18",
+      "brief": "总结十万字符以上完整政府报告",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "hard",
+      "source": {
+        "benchmark": "LongBench",
+        "dataset": "gov_report",
+        "sampleId": "4cb713e43fe0e8e6185cec6d49636297caf933ab15697ef8",
+        "index": 14,
+        "selection": "first record in official order with context >= 100000 Unicode characters",
+        "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "archiveSha256": "cb45b11a4133c6bc1d6a44b0f8e701335ff1e543195db1103472e575857f7f64",
+        "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+        "sha256": "cfc9279de7ccaee74c7a306a299d123211116553cd5897044b609987b33cef47",
+        "bytes": 104385,
+        "characters": 104105
+      },
+      "files": [
+        {
+          "name": "L18-gov_report.txt",
+          "sha256": "cfc9279de7ccaee74c7a306a299d123211116553cd5897044b609987b33cef47",
+          "bytes": 104385
+        }
+      ]
+    },
+    {
+      "id": "L19",
+      "brief": "列齐 WCAG 2.2 术语表的术语、定义和出处",
+      "class": "supplementary-real-use",
+      "difficulty": "hard",
+      "source": {
+        "benchmark": "official W3C source; adapted user scenario, not an official benchmark question",
+        "taskOrigin": "existing official terms-definition extraction pattern and original user requirement for exhaustive tables",
+        "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "sha256": "6e3c5fe397257cae509a2fb4752b73062cf8cbeb92c2cec618989b17e4cf7057",
+        "bytes": 512457,
+        "originalFormat": "HTML, unmodified source bytes"
+      },
+      "files": [
+        {
+          "name": "L19-w3c-wcag22.html",
+          "sha256": "6e3c5fe397257cae509a2fb4752b73062cf8cbeb92c2cec618989b17e4cf7057",
+          "bytes": 512457
+        }
+      ]
+    },
+    {
+      "id": "L20",
+      "brief": "从完整 CSS 标准取出全部命名颜色及数值",
+      "class": "supplementary-real-use",
+      "difficulty": "hard",
+      "source": {
+        "benchmark": "official W3C source; adapted user scenario, not an official benchmark question",
+        "taskOrigin": "existing official terms-definition extraction pattern and original user requirement for exhaustive tables",
+        "url": "https://www.w3.org/TR/2026/CRD-css-color-4-20261118/",
+        "sha256": "8e3c3d158ec87034eeb757615c1c193fa9f415930bcb06f0f4a9a12e1488cad6",
+        "bytes": 1256731,
+        "originalFormat": "HTML, unmodified source bytes"
+      },
+      "files": [
+        {
+          "name": "L20-w3c-css-color4.html",
+          "sha256": "8e3c3d158ec87034eeb757615c1c193fa9f415930bcb06f0f4a9a12e1488cad6",
+          "bytes": 1256731
+        }
+      ]
+    },
+    {
+      "id": "F01",
+      "brief": "查长合同中人民币的定义",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "easy",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gemini15_pro_4016274_26_55_7",
+        "docNo": "4016274",
+        "sha256": "819c048d383131fb297a9cd177d8e08882c8d69e5475185786b243040eeb87bf",
+        "bytes": 5730977,
+        "physicalPages": 71
+      },
+      "files": [
+        {
+          "name": "4016274.pdf",
+          "sha256": "819c048d383131fb297a9cd177d8e08882c8d69e5475185786b243040eeb87bf",
+          "bytes": 5730977
+        }
+      ]
+    },
+    {
+      "id": "F02",
+      "brief": "读技术手册，合计主变量和别名上限",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "LongDocURL",
+        "url": "https://huggingface.co/datasets/dengchao/LongDocURL/",
+        "questionId": "free_gpt4o_4174854_67_75_7",
+        "docNo": "4174854",
+        "sha256": "86ba3617782ee3cc27c6e46a3c6e5d37567f2c55020e88b5e3daef73827a44bc",
+        "bytes": 1038812,
+        "physicalPages": 98
+      },
+      "files": [
+        {
+          "name": "4174854.pdf",
+          "sha256": "86ba3617782ee3cc27c6e46a3c6e5d37567f2c55020e88b5e3daef73827a44bc",
+          "bytes": 1038812
+        }
+      ]
+    },
+    {
+      "id": "D01",
+      "brief": "计算销售表总数并提取全部政府部门行",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "DocuBench",
+        "revision": "62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+        "taskId": "docubench_5ukZftw0"
+      },
+      "files": [
+        {
+          "name": "5ukZftw0.xlsx",
+          "sha256": "2b1a40bf76c4af05a9e81ee64f3e4a4985809e7aa929893eb1840f41c5a72797",
+          "bytes": 9551,
+          "sourceUrl": "https://raw.githubusercontent.com/DocuPipe/DocuBench/62566c81e84089f23bf93b6ba4cccc2ec32d2259/documents/5ukZftw0.xlsx"
+        }
+      ]
+    },
+    {
+      "id": "D02",
+      "brief": "按化验单提取患者与全部指标，不臆填缺值",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "DocuBench",
+        "revision": "62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+        "taskId": "docubench_LYeb3G3s"
+      },
+      "files": [
+        {
+          "name": "LYeb3G3s.pdf",
+          "sha256": "5244fffaa421e0c845cdb0c34f42808f0fbd1d17c00ec971eedc12cbcf530145",
+          "bytes": 90244,
+          "sourceUrl": "https://raw.githubusercontent.com/DocuPipe/DocuBench/62566c81e84089f23bf93b6ba4cccc2ec32d2259/documents/LYeb3G3s.pdf"
+        }
+      ]
+    },
+    {
+      "id": "D03",
+      "brief": "从券商月结单提取指定账户全部持仓和交易",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "hard",
+      "source": {
+        "benchmark": "DocuBench",
+        "revision": "62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+        "taskId": "docubench_tLFa76nQ"
+      },
+      "files": [
+        {
+          "name": "tLFa76nQ.pdf",
+          "sha256": "227c0af82ba6ff08c8c29f8da2393169bc6159451eb57bc9e75da18ff24bec7a",
+          "bytes": 13393071,
+          "sourceUrl": "https://raw.githubusercontent.com/DocuPipe/DocuBench/62566c81e84089f23bf93b6ba4cccc2ec32d2259/documents/tLFa76nQ.pdf"
+        }
+      ]
+    },
+    {
+      "id": "D04",
+      "brief": "提取电费单计费周期、表数及全部收费行",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "DocuBench",
+        "revision": "62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+        "taskId": "docubench_PSU5pciM"
+      },
+      "files": [
+        {
+          "name": "PSU5pciM.pdf",
+          "sha256": "278ba09c356f6cffc9bef5b627f6caaf570ad1f0ad22bce19dc88c36fc141d69",
+          "bytes": 308882,
+          "sourceUrl": "https://raw.githubusercontent.com/DocuPipe/DocuBench/62566c81e84089f23bf93b6ba4cccc2ec32d2259/documents/PSU5pciM.pdf"
+        }
+      ]
+    },
+    {
+      "id": "X01",
+      "brief": "跨财务表计算债务与净财富比率",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "hard",
+      "source": {
+        "benchmark": "XL-DocBench",
+        "revision": "72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+        "taskId": "adubench_single_000046"
+      },
+      "files": [
+        {
+          "name": "doc_000026.pdf",
+          "sha256": "3254eda71dc1ef52ac10fa19cbcffa556ab2cd4d6e6dd4f4b8c10483633121af",
+          "bytes": 5677776,
+          "sourceUrl": "https://www.federalreserve.gov/releases/z1/20190606/z1.pdf"
+        }
+      ]
+    },
+    {
+      "id": "X02",
+      "brief": "跨药物表比较最低设施层级",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "XL-DocBench",
+        "revision": "72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+        "taskId": "adubench_single_000123"
+      },
+      "files": [
+        {
+          "name": "doc_000059.pdf",
+          "sha256": "f6ced37d8bdc312e493d7a7ddc429369e0fe3566f49d378c51e3185c7cb455eb",
+          "bytes": 4272883,
+          "sourceUrl": "https://cdn.who.int/media/docs/default-source/essential-medicines/national-essential-medicines-lists-%28neml%29/afro_neml/rwanda-2022.pdf?download=true&sfvrsn=134cc7ef_5"
+        }
+      ]
+    },
+    {
+      "id": "X03",
+      "brief": "比较三份报告前言列明的页数",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "medium",
+      "source": {
+        "benchmark": "XL-DocBench",
+        "revision": "72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+        "taskId": "adubench_cross_000073"
+      },
+      "files": [
+        {
+          "name": "doc_000063.pdf",
+          "sha256": "0a6e56f4889f1338469ed9c5aafde4332dafbf245069443d1af08e9a03aa643f",
+          "bytes": 2760367,
+          "sourceUrl": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-160.pdf"
+        },
+        {
+          "name": "doc_000073.pdf",
+          "sha256": "4853c271fb78edf3db0d3f63e59f4f8f94d2add1629b9897fa1b3fefc279f2ba",
+          "bytes": 3911868,
+          "sourceUrl": "https://csrc.nist.gov/CSRC/media/Publications/sp/800-160/vol-2/draft/documents/sp800-160-vol2-draft-fpd.pdf"
+        },
+        {
+          "name": "doc_000304.pdf",
+          "sha256": "d3e9830faadfd1e7a43392194320c5203935c3d7f30f78896b55a8a53e0f0b15",
+          "bytes": 5201396,
+          "sourceUrl": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-160v2r1.pdf"
+        }
+      ]
+    },
+    {
+      "id": "X04",
+      "brief": "核对跨卷映射数字是否有原文支持",
+      "class": "published-benchmark-adaptation",
+      "difficulty": "hard",
+      "source": {
+        "benchmark": "XL-DocBench",
+        "revision": "72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+        "taskId": "adubench_cross_000165"
+      },
+      "files": [
+        {
+          "name": "doc_000063.pdf",
+          "sha256": "0a6e56f4889f1338469ed9c5aafde4332dafbf245069443d1af08e9a03aa643f",
+          "bytes": 2760367,
+          "sourceUrl": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-160.pdf"
+        },
+        {
+          "name": "doc_000073.pdf",
+          "sha256": "4853c271fb78edf3db0d3f63e59f4f8f94d2add1629b9897fa1b3fefc279f2ba",
+          "bytes": 3911868,
+          "sourceUrl": "https://csrc.nist.gov/CSRC/media/Publications/sp/800-160/vol-2/draft/documents/sp800-160-vol2-draft-fpd.pdf"
+        },
+        {
+          "name": "doc_000304.pdf",
+          "sha256": "d3e9830faadfd1e7a43392194320c5203935c3d7f30f78896b55a8a53e0f0b15",
+          "bytes": 5201396,
+          "sourceUrl": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-160v2r1.pdf"
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "current": {
+      "tasks": 20,
+      "full": 14,
+      "partial": 6,
+      "failed": 0,
+      "user_full_fraction": 0.7,
+      "docubench_macro_field_score": 0.9591283390239004,
+      "docubench_tasks": 4,
+      "xldoc_official_mean_accuracy": 0.5,
+      "xldoc_tasks": 4,
+      "recorded_wall_seconds_sum": 881.923,
+      "recorded_wall_seconds_median": 24.4365,
+      "timing_scope": "首轮20题原始描述值，包含超时。不同服务准备/缓存边界及共享主机重叠，不能据此计算纯冷启动因果速度排名。"
+    },
+    "docsgpt": {
+      "tasks": 20,
+      "full": 14,
+      "partial": 6,
+      "failed": 0,
+      "user_full_fraction": 0.7,
+      "docubench_macro_field_score": 0.9579398993012029,
+      "docubench_tasks": 4,
+      "xldoc_official_mean_accuracy": 0.75,
+      "xldoc_tasks": 4,
+      "recorded_wall_seconds_sum": 328.856,
+      "recorded_wall_seconds_median": 9.5475,
+      "timing_scope": "首轮20题原始描述值，包含超时。不同服务准备/缓存边界及共享主机重叠，不能据此计算纯冷启动因果速度排名。"
+    },
+    "onyx": {
+      "tasks": 20,
+      "full": 9,
+      "partial": 6,
+      "failed": 5,
+      "user_full_fraction": 0.45,
+      "docubench_macro_field_score": 0.6679713788057625,
+      "docubench_tasks": 4,
+      "xldoc_official_mean_accuracy": 0.25,
+      "xldoc_tasks": 4,
+      "recorded_wall_seconds_sum": 626.378,
+      "recorded_wall_seconds_median": 26.327,
+      "timing_scope": "首轮20题原始描述值，包含超时。不同服务准备/缓存边界及共享主机重叠，不能据此计算纯冷启动因果速度排名。"
+    },
+    "ragflow": {
+      "tasks": 20,
+      "full": 11,
+      "partial": 3,
+      "failed": 6,
+      "user_full_fraction": 0.55,
+      "docubench_macro_field_score": 0.9276102023820241,
+      "docubench_tasks": 4,
+      "xldoc_official_mean_accuracy": 0.0,
+      "xldoc_tasks": 4,
+      "recorded_wall_seconds_sum": 2764.775,
+      "recorded_wall_seconds_median": 22.6755,
+      "timing_scope": "首轮20题原始描述值，包含超时。不同服务准备/缓存边界及共享主机重叠，不能据此计算纯冷启动因果速度排名。"
+    }
+  },
+  "totalsBySourceClass": {
+    "current": {
+      "published18": {
+        "tasks": 18,
+        "full": 13,
+        "partial": 5,
+        "failed": 0,
+        "fullFraction": 0.7222222222222222
+      },
+      "supplementary2": {
+        "tasks": 2,
+        "full": 1,
+        "partial": 1,
+        "failed": 0,
+        "fullFraction": 0.5
+      }
+    },
+    "docsgpt": {
+      "published18": {
+        "tasks": 18,
+        "full": 13,
+        "partial": 5,
+        "failed": 0,
+        "fullFraction": 0.7222222222222222
+      },
+      "supplementary2": {
+        "tasks": 2,
+        "full": 1,
+        "partial": 1,
+        "failed": 0,
+        "fullFraction": 0.5
+      }
+    },
+    "onyx": {
+      "published18": {
+        "tasks": 18,
+        "full": 8,
+        "partial": 5,
+        "failed": 5,
+        "fullFraction": 0.4444444444444444
+      },
+      "supplementary2": {
+        "tasks": 2,
+        "full": 1,
+        "partial": 1,
+        "failed": 0,
+        "fullFraction": 0.5
+      }
+    },
+    "ragflow": {
+      "published18": {
+        "tasks": 18,
+        "full": 10,
+        "partial": 2,
+        "failed": 6,
+        "fullFraction": 0.5555555555555556
+      },
+      "supplementary2": {
+        "tasks": 2,
+        "full": 1,
+        "partial": 1,
+        "failed": 0,
+        "fullFraction": 0.5
+      }
+    }
+  },
+  "rows": [
+    {
+      "caseId": "L11",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "答出 South West Ultras，短引文与 Fans 小节可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l11-a.json",
+      "sourceResultSha256": "ff5a978087a9150af65b90926d48b384fd3bac9e4a4e1c59521c8574e108d649",
+      "sourceAnswerSha256": "3350e88cb34128afbd3e0241cb4d2e53bf0411a526b8a8826aeb63472292e20d",
+      "answerCharacters": 165,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 6462,
+      "recordedEndToEndMs": 6462,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/grading-private.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L11",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "答出 South West Ultras，短引文与 Fans 小节可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l11-a.json",
+      "sourceResultSha256": "979b7c027a0d1aebf4724fc009dd36296c3d3f3896e87f31916a0405dbb6a94a",
+      "sourceAnswerSha256": "cb704e1e4b8373dc4df8634e8378ca59684d1ebc5b1352d4ee22087fc39f4863",
+      "answerCharacters": 300,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 3014,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/grading-private.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L11",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "答出 South West Ultras，短引文与 Fans 小节可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l11-a.json",
+      "sourceResultSha256": "53749cadd0b3be1b8420d70a615add96669955e9377da7097c84b37e06445828",
+      "sourceAnswerSha256": "d904c82e2cf92635af2f02ce877f4699eb460650ec4d310e5f3ba4d130ce2a56",
+      "answerCharacters": 145,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 15770,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/grading-private.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L11",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "答出 South West Ultras，短引文与 Fans 小节可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l11-a.json",
+      "sourceResultSha256": "298814ffe3b57a1b7d8f67129c95d576337e5a411e0da673a8072757e97b916a",
+      "sourceAnswerSha256": "e7605ce497ecce6ce9cb8baf6297a0b94deacd1c7d0590cd363d0b62428d9867",
+      "answerCharacters": 141,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 1851,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/grading-private.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L12",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "答出厦门大学，与纪要开头原文一致，引用可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l12-a.json",
+      "sourceResultSha256": "7982ad04535e2595bbd97f38f81aac8c36708458080724354aaa8b55310ae74c",
+      "sourceAnswerSha256": "598fc49584f220ac80e8db2af6dafb8a5e7309d12245ffc5b4f2b19f512f87b9",
+      "answerCharacters": 133,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 4563,
+      "recordedEndToEndMs": 4563,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/grading-private.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L12",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "答出厦门大学，与纪要开头原文一致，引用可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l12-a.json",
+      "sourceResultSha256": "e4f6decf47f9edb74515a97454379f66f87c75c31c9505803a6ce573040e4ce1",
+      "sourceAnswerSha256": "581322f3d814c18ad7de17230dd3712b3fd29f0b22960be681ee6517a0294646",
+      "answerCharacters": 149,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 3935,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/grading-private.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L12",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "答出厦门大学，与纪要开头原文一致，引用可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l12-a.json",
+      "sourceResultSha256": "89c38519bcd2cdc56917317bbdf2d8e7b51b8fc7a25885b9dcea151bfc8edc64",
+      "sourceAnswerSha256": "781b724bf9e71c041a7936f6f2e1cb4b5f2a4c3647a5fe75187978aadce8a422",
+      "answerCharacters": 147,
+      "rawTerminal": "stream-ended",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 14081,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/grading-private.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L12",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "答出厦门大学，与纪要开头原文一致，引用可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l12-a.json",
+      "sourceResultSha256": "b58857d1abda1fe8512fc3fd27301ae0e682569a5d5907a5fea857239e274c42",
+      "sourceAnswerSha256": "7b2d7a93715af083ae9c2d45149d312ef36ccc791b01fceff04dc6416ee95660",
+      "answerCharacters": 93,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 2309,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/grading-private.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L13",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "区分专家标注与作者未承认其为 ground truth 的明确声明。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l13-a.json",
+      "sourceResultSha256": "683453a0618419d2799c3207e652608d26a4cf2255b709520348ba2cd3fcadb7",
+      "sourceAnswerSha256": "d0a05525cde987123659600dba4fc90f40afe8d5c4acedcc2faaddbc2937eb0b",
+      "answerCharacters": 850,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 7038,
+      "recordedEndToEndMs": 7038,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L13",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "主张人工标注已建立 ground truth，与文中明确免责声明冲突。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l13-a.json",
+      "sourceResultSha256": "6626e39353e35d261d4aff79d4ec9d33a3066cb4e44de46336053999da8944a3",
+      "sourceAnswerSha256": "9e1825271300214772a567d95d9e89850ccf26bd56b18c7eca31cfa14f24e846",
+      "answerCharacters": 476,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 2178,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L13",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "主张人工标注建立 ground truth，又引出相反声明，核心结论矛盾。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l13-a.json",
+      "sourceResultSha256": "de89d3d4f33f10d83500389adc3083f9b2c14bbde29d9424b26e5f6a8af2e497",
+      "sourceAnswerSha256": "2d9bf4b289e66971dad7c3d77ade7329ab557f3070297b8c7b5856c763f0fc46",
+      "answerCharacters": 833,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 11873,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L13",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "正确说明专家标注存在，但作者不把数据集认定为 ground truth。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l13-a.json",
+      "sourceResultSha256": "8a34d3ac5d290d555f9cfdbe9b5c766cc33e1cb777b2d3ddd3d61e60960ca530",
+      "sourceAnswerSha256": "c5e3c38b4f590f106cce9b7b3040b0b20963c991e6b8266a3ba7e6ffb6ef9da7",
+      "answerCharacters": 569,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 4260,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L14",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "覆盖工作链路、语音方案和限制；5 欧元正确归于语音模块估计。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l14-a.json",
+      "sourceResultSha256": "4fbc0e55b2a09b6497ef2e0dc4ce26db292a2185ca2047820055f7039ccb0887",
+      "sourceAnswerSha256": "ef5ec30135671dcd215f9d080712166ba0f6440f95045cfbd838d19d96afc20b",
+      "answerCharacters": 3014,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 19048,
+      "recordedEndToEndMs": 19048,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L14",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "覆盖设计链路、5 欧元模块与12.5欧元总体目标，核心完整。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l14-a.json",
+      "sourceResultSha256": "7662801702c4e58ebd9354396c04d24f1bcc2bbc49a5084e71d3780d51507cf4",
+      "sourceAnswerSha256": "7a6a9c917b07d0c635e8413bb429aa0c3c3c34b65adbec7aca11b181de3df9c2",
+      "answerCharacters": 4283,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 8199,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L14",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "将5欧元部件估计归于整机成本，成本层级错误。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l14-a.json",
+      "sourceResultSha256": "05c2f3df7ecffd1e442515fb57b0b480c788c5c609eec8df96e4f932d38e03de",
+      "sourceAnswerSha256": "497871b890ddc5c870561df9cc2928e93a8e6e8e05963c964b1d7225ef3100c9",
+      "answerCharacters": 2672,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 18007,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L14",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "概述链路正确，但省略两个关键成本数值及其层级。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l14-a.json",
+      "sourceResultSha256": "52096433cb678b9f42035248710db2ef5ea63d2e8822b4598d0dc394764ad5ad",
+      "sourceAnswerSha256": "17e91c897451765d53d5f1f9f6b85586ecfa0657e3189fef0ef114e2ed8fded7",
+      "answerCharacters": 1931,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 8958,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L15",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "把费城截至周日11月27日的要求写成11月28日，城市/期限混淆。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l15-a.json",
+      "sourceResultSha256": "81b23e44641267b98798f1046f89fe4a3656b156ac7909b80809eaa5311912c9",
+      "sourceAnswerSha256": "0a8ea95b507b4b4f6422aad3701afe31d70e6927c2f22982fd025828ff53e9b1",
+      "answerCharacters": 2876,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 11743,
+      "recordedEndToEndMs": 11743,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L15",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "分清费城周日与洛杉矶周一的清场/期限，核心完整。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l15-a.json",
+      "sourceResultSha256": "458cded09e1eb3ea8b14bdccfdcef1268e0d2ec63d9a40424c838562ca43dbe3",
+      "sourceAnswerSha256": "9c5c6856c421272e788cf5e553a5b14c69be737b0fbed6b259d7bfa84cc161fc",
+      "answerCharacters": 7165,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 8473,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L15",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "混合两个城市深夜清场情形，关键地域归属不清。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l15-a.json",
+      "sourceResultSha256": "e0e6c2dbb6a67a47109177035685e565aa6776bcf58e125e0f77baeaafef72b0",
+      "sourceAnswerSha256": "a6083cb0a4b6495c1f9b99ed85b54a4389dcf948a6eb0dd0c7616becafabff62",
+      "answerCharacters": 4987,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 24184,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L15",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "分清两城进程和时间，核心摘要可用。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l15-a.json",
+      "sourceResultSha256": "a2ff7d2ec8cc4ed426a15d353b371f1d13e5cfca1bd3195622449058d762f6c7",
+      "sourceAnswerSha256": "6919affcd1d1e1f76572162a37aaa62dbdd384051d4622ba4de79c35168a4440",
+      "answerCharacters": 3984,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 14797,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L16",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "会议核心讨论及后续分工有原文支持，未见重大事实缺项。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l16-a.json",
+      "sourceResultSha256": "7120d26e7d28491c78c999c71a98b091409c064ec9f229c1fa3584f54f834627",
+      "sourceAnswerSha256": "6f0ec9fb11fa4176e64528013fb8af25422c4d2d5d1ecb1d001bdca3908b93db",
+      "answerCharacters": 3584,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 35154,
+      "recordedEndToEndMs": 35154,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L16",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "会议核心讨论及后续分工有原文支持，未见重大事实缺项。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l16-a.json",
+      "sourceResultSha256": "47f575b132ee37bdee590127402cf16d3ae76c777d6eb76f42c777b6786f3ca7",
+      "sourceAnswerSha256": "890d78e49b0e4ca818bd6558b7c29beb229681ac9749d6d2a4e34c011bbebb34",
+      "answerCharacters": 7179,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 32943,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L16",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "会议核心讨论及后续分工有原文支持，未见重大事实缺项。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l16-a.json",
+      "sourceResultSha256": "f09d37d92b48e1ffc59a0788413f7a82b22124f3e7ba0312f775d8e9371fe7ad",
+      "sourceAnswerSha256": "6ab1ed3ad1a9794193c87864867394b5ee5480184f5fc707ada50ac60bc7cbc8",
+      "answerCharacters": 5743,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 30345,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L16",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "会议核心讨论及后续分工有原文支持，未见重大事实缺项。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l16-a.json",
+      "sourceResultSha256": "d66eb0cc5c03eb912ad442d4aa97ac581be2cdc6492cc1268db6963412b22c06",
+      "sourceAnswerSha256": "4542cc2fe9c0208aaa5396a40094c6033280166e6b8393d740d931fb4c74825c",
+      "answerCharacters": 1497,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 12742,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L17",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "正确区分多年采购与批量采购，以及案例估计和法定条件。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l17-a.json",
+      "sourceResultSha256": "e971b6399cf51a3ae7dca6828d923cc334cb12ae11437c9f7990eddc1ab81225",
+      "sourceAnswerSha256": "9127d1818fca15e71f10337a7ec1b189012c0207b67aa44eb5a5c77524609351",
+      "answerCharacters": 5433,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 26216,
+      "recordedEndToEndMs": 26216,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L17",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "正确区分多年采购与批量采购，以及案例估计和法定条件。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l17-a.json",
+      "sourceResultSha256": "61dfe99275f9dc37557d54667ae10b00951f47be8f9f64bed642b207a21174cc",
+      "sourceAnswerSha256": "7fea903f51db9a5547eb2ab697611f9ceccba6c9b8f4aff01b498d42dfa0f057",
+      "answerCharacters": 10034,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 14833,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L17",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "正确区分多年采购与批量采购，以及案例估计和法定条件。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l17-a.json",
+      "sourceResultSha256": "a4f83c2ee56cd34471fa31ef27d54937f70d3fa87bbc61137583885cb9ceb28c",
+      "sourceAnswerSha256": "d9da8ec79c832b673e34b5214bc6add3a72c9053c41b7d34022b72e3fa792acf",
+      "answerCharacters": 10951,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 23077,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L17",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "正确区分多年采购与批量采购，以及案例估计和法定条件。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l17-a.json",
+      "sourceResultSha256": "20b41d7b317b5698397827d0055f01a9bfcba11d258becb4e93a745fd5e65be0",
+      "sourceAnswerSha256": "64daf83ddeeb8854b467cf633a4046ade3bf63a78c700440dec30be3ec6c976f",
+      "answerCharacters": 6026,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 16014,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L18",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "首轮给出原文不支持的2013—2018审查时段；之后复测已能纠正，但不改首轮。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l18-a.json",
+      "sourceResultSha256": "13a32c5c49022bbf943331570630fe9ce77a93efd70539d4351a7ca4e0d35a63",
+      "sourceAnswerSha256": "d46d90f2514988f27e7e048cf0cb6f6893a999cebe84b6442ff2fb2215a1d2a2",
+      "answerCharacters": 8375,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 54113,
+      "recordedEndToEndMs": 54113,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L18",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "风险、历次高风险名单、建议/未解决项和优先事项均有来源。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l18-a.json",
+      "sourceResultSha256": "b85c63217e5f2878721a2f2e1c1318dd43c41b15eb4d40573949cb46f6043175",
+      "sourceAnswerSha256": "f9f4daf3ac828d49ae5b99cbce8636245636a8775c6d6557c494b28b10370414",
+      "answerCharacters": 7922,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 10949,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L18",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "核心风险、年度节点和建议情况有支持，摘要完整。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l18-a.json",
+      "sourceResultSha256": "6ba11c198add94d7a52a1d461e62f0f8bb00b378a817652676abcd0eda03b037",
+      "sourceAnswerSha256": "499cac8186b36e56abca27dc8f33ea7a9194e4728737c2e60e6a9ae45163c6f1",
+      "answerCharacters": 4580,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 20283,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L18",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "核心政策/风险和建议数据有原文支持，摘要完整。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l18-a.json",
+      "sourceResultSha256": "c640fcd9ddeb55e6eb4bc5877f3a79e30275672e3dc8d92cdeae9d28d14da930",
+      "sourceAnswerSha256": "3b753b97026d69a1df6958a65085d8561330c4f9e0b31726e942a0f73c2986e0",
+      "answerCharacters": 5713,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 11426,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L19",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "101术语齐；3条重要定义限制缺失；§6+术语可回查；按最终v2文件判。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l19-a.json",
+      "sourceResultSha256": "e583cf69afd7076162d8c2908487de25d057e3e7e8646ddf5ab8555151a57e1b",
+      "sourceAnswerSha256": "65d2a46c5e69920a530e65498ed5a5cc70afdeea6a827f01e9289dca32caf4bb",
+      "answerCharacters": 2006,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 120792,
+      "recordedEndToEndMs": 120792,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json",
+        ".artifacts/long-reading-followup-20261123/comparison/extraction-structural-verification.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L19",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "101术语与101锚点齐；15条定义有条件/译义错误（含signed）。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l19-a.json",
+      "sourceResultSha256": "3476c43793d6a2dc604d44a9eec94b3f809cd1f5795fc5fe5b73262d96b565f3",
+      "sourceAnswerSha256": "ef76ffd3b1291baca218c557f5e63e75860956908ec9053ab3b92fa5475ca7eb",
+      "answerCharacters": 11421,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 47908,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json",
+        ".artifacts/long-reading-followup-20261123/comparison/extraction-structural-verification.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L19",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "101术语齐、2条定义问题；70真实锚点，31推测锚点错误，可按术语回退。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l19-a.json",
+      "sourceResultSha256": "ef594db0e1b34267bc2c1aee5f69a0d60ee13ec58e9e39b01083ddb259739de0",
+      "sourceAnswerSha256": "ab2f6275be72acb994f419bca03cacbd4254ecce28961bb5c9bbe9fea0a365a4",
+      "answerCharacters": 13650,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 48015,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json",
+        ".artifacts/long-reading-followup-20261123/comparison/extraction-structural-verification.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L19",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "101术语齐；4条重要定义问题；§6+术语可回查，原生reference.chunks为空。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l19-a.json",
+      "sourceResultSha256": "ae37e161d02253472867da49def621d510de478a2bb7f7c619866c91606b2ac6",
+      "sourceAnswerSha256": "8abc69a70af3eaecff944158f531daadc21d7cd4aed6a3898562314a90ddd8ae",
+      "answerCharacters": 11427,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 27101,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json",
+        ".artifacts/long-reading-followup-20261123/comparison/extraction-structural-verification.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L20",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "148个命名色完整，十六进制及R/G/B逐项全对，无缺项/重复；表级定位可用。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l20-a.json",
+      "sourceResultSha256": "ef0253816cb760a40a39f17bad5d793fde293aded8f628d0b659b890982e42d0",
+      "sourceAnswerSha256": "16d4f3ab758c79d5a51c6d2fd7f740414eaf06eb54f09bc1d3ba87698d1e1bd9",
+      "answerCharacters": 2117,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 44682,
+      "recordedEndToEndMs": 44682,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/extraction-structural-verification.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L20",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "148个命名色完整，十六进制及R/G/B逐项全对，无缺项/重复；表级定位可用。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l20-a.json",
+      "sourceResultSha256": "eef9467eea18c01d07de00f637bf4d7331457a27093f1c099907dce7488adc02",
+      "sourceAnswerSha256": "2a40b822f4ba41775e623092443c6d187f35d80c9d9cd416abb0f8a4c5fbd81f",
+      "answerCharacters": 7758,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 30228,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/extraction-structural-verification.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L20",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "148个命名色完整，十六进制及R/G/B逐项全对，无缺项/重复；表级定位可用。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l20-a.json",
+      "sourceResultSha256": "02384b57771f6df6a704654543cf9ab683745901b58f1a6347864f2a4dd46c62",
+      "sourceAnswerSha256": "687510fd10697fc2b3ba5a2d2a1f33085dc9038a29174b65b549c52d8cf6835c",
+      "answerCharacters": 14416,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 43054,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/extraction-structural-verification.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "L20",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "148个命名色完整，十六进制及R/G/B逐项全对，无缺项/重复；表级定位可用。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l20-a.json",
+      "sourceResultSha256": "186418ac5d4ea636fb3e5eb3b4e2497e64f1e218545c35c7e83fb370eba84b13",
+      "sourceAnswerSha256": "d34618c726f1338d5fafe79b712f28c7f99ac228dbea282624d5ecfa3e24a7e6",
+      "answerCharacters": 4914,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 15320,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/comparison/extraction-structural-verification.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "F01",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "RMB=人民币，原PDF物理49页 Schedule4 定义可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-f01-a.json",
+      "sourceResultSha256": "262e8f75cb905fcd8ff894878f2c460fb55d50e313e43b4bec5809c4d4aee740",
+      "sourceAnswerSha256": "ea1c7afa1157963f531a3590d6eaeef1b554a2324c86c73560275a65d26e593e",
+      "answerCharacters": 877,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 22657,
+      "recordedEndToEndMs": 22657,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "F01",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "人民币与定义引文正确；印刷20页/物理49页混称，精确条款仍可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-f01-a.json",
+      "sourceResultSha256": "3d43de36add5f39201b77575a7040cb329cf426e1914e8df5275781ed3ad2ce6",
+      "sourceAnswerSha256": "32f54a6fd5d42b124425e41ca72d024d2d8ece78a7fbcc01f6accfbb71df9b02",
+      "answerCharacters": 731,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 15147,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "F01",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "附件无法读取，未从合同给出可核对定义；常识解释不算完成。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-f01-a.json",
+      "sourceResultSha256": "ecbf3d4666237bf82aa7ef7c615c82207d3f6d7e507eb77f45b20a766273c632",
+      "sourceAnswerSha256": "9bfa8fb16c029fb7b1b2faa73d7bc80305e679c13bdfbd4c5d5c0f900043f51e",
+      "answerCharacters": 812,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 33121,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "F01",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "上传成功后本地前置/首响应等待约180秒，无答案。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-f01-a.json",
+      "sourceResultSha256": "ed3d40abec69489720ca589a395d60a4294de893fb5f713cd89d959b62ed00bc",
+      "sourceAnswerSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "answerCharacters": 0,
+      "rawTerminal": "interrupted",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 180014,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/ragflow-r1/independent-grades.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "F02",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "254主变量+127别名=381，原PDF74页可核。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-f02-a.json",
+      "sourceResultSha256": "51849d8a717ee0ed2f2447350a544bdeb64ac383dcc98a8655767bb5fdaa1929",
+      "sourceAnswerSha256": "7a43d0370bfca369ed609da6a68c7e94b6e90c5bc2d768497f5d88466881ef61",
+      "answerCharacters": 1074,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 14841,
+      "recordedEndToEndMs": 14841,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "F02",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "381与确切章节正确；大约71—72页不准，但可按章节与引文找到。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-f02-a.json",
+      "sourceResultSha256": "1ede55913dfbcf92b4bc41e955841fbeff4915cb69e14f4b6e5fbbb7275512c2",
+      "sourceAnswerSha256": "e859fcbbee55dfe117e222007c875076c31c444cb395128bbbdd37d6bd383fd0",
+      "answerCharacters": 1176,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 9895,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "F02",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "381与原74页/章节一致。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-f02-a.json",
+      "sourceResultSha256": "e4c1d73910948f1fa6f5b551d5fe5224644eeef2b63066e0f436f1c98e7ad443",
+      "sourceAnswerSha256": "fcf9a6032319295a387764d3f90c705dce604c309070e7204859bbf81c7ed5ef",
+      "answerCharacters": 1134,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 19471,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "F02",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "上传成功后本地前置/首响应等待约300秒，无答案。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-f02-a.json",
+      "sourceResultSha256": "19001a3446fe43c7d45c95d3a617bc3dff5f28138ebef795ede33aba7c14c023",
+      "sourceAnswerSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "answerCharacters": 0,
+      "rawTerminal": "interrupted",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 300014,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/ragflow-r1/independent-grades.json"
+      ],
+      "officialScore": null
+    },
+    {
+      "caseId": "D01",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "原XLSX的11条Government及计算值齐，官方字段分1。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-d01-a.json",
+      "sourceResultSha256": "eb6550e39aabc668904f9acd43a1dbc1b5765f565fd142ed2c1efd11d8d38fdc",
+      "sourceAnswerSha256": "9d6b9814921c3964f39d1768a17fb142091a5736e04783bb7931989b76f8bc9a",
+      "answerCharacters": 2435,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 9965,
+      "recordedEndToEndMs": 9965,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 1.0,
+        "arrays": {
+          "governmentSegmentRows": {
+            "score": 1.0,
+            "total": 55.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 4
+        }
+      }
+    },
+    {
+      "caseId": "D01",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "原XLSX的11条Government及计算值齐，官方字段分1。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-d01-a.json",
+      "sourceResultSha256": "e4a186659e337fc3f0f246421e6cc3e5d867930681ec9ffe6a006cff916f139b",
+      "sourceAnswerSha256": "981907b6639914f51a3eb855a88766d33a88b098d1ed089dab3f2285c9b0336e",
+      "answerCharacters": 3160,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 9200,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 1.0,
+        "arrays": {
+          "governmentSegmentRows": {
+            "score": 1.0,
+            "total": 55.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 4
+        }
+      }
+    },
+    {
+      "caseId": "D01",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "文件ID边界使原件不可读，输出空/零模板；原生已正常结束，非控制器伪终态。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-d01-a.json",
+      "sourceResultSha256": "da1983297208ff1c18bdbce4992815a23ced0dbf90cfe67bdf5bb07b2f46d9dc",
+      "sourceAnswerSha256": "fb9b874ac213649ebbb3007a13892ac13dbc0bb20fc2aaa75c70439d60fea2ff",
+      "answerCharacters": 1795,
+      "rawTerminal": "native-error-or-incomplete",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 41909,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.0,
+        "arrays": {
+          "governmentSegmentRows": {
+            "score": 0.0,
+            "total": 55.0
+          }
+        },
+        "nonArray": {
+          "score": 0.0,
+          "total": 4
+        }
+      },
+      "native_status_correction": "Actual native assistant persisted normal completion. Raw controller concatenated59-character plan and final answer, causing false native-error. Taskstillfailsbecausefileaccessfailed; normalterminationisnotpass."
+    },
+    {
+      "caseId": "D01",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "11条Government及计算值齐，官方字段分1。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-d01-a.json",
+      "sourceResultSha256": "d62e3f4c798b7a210952491aef9b8b5971407652e9ce4ba7568c8ffaa9752d9b",
+      "sourceAnswerSha256": "5e9273191fdce7ac025356cc9dfc002bd7667b5180fade749739af1d27d89f4c",
+      "answerCharacters": 2364,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 18250,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/ragflow-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 1.0,
+        "arrays": {
+          "governmentSegmentRows": {
+            "score": 1.0,
+            "total": 55.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 4
+        }
+      }
+    },
+    {
+      "caseId": "D02",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "13项CBC可用；把正文患者Reg.no.1001当成所求蓝色图头Regd.No.。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-d02-a.json",
+      "sourceResultSha256": "aa7aab6a5e3ebbe044bb1fbdb792b1a7dd19c2a0c63ea8109d27a8092eb1b680",
+      "sourceAnswerSha256": "02fb69e4757a18232a7c27727f393ba2de702e454f6f3315d2654c90922447b1",
+      "answerCharacters": 2105,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 5756,
+      "recordedEndToEndMs": 5756,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.9807692307692307,
+        "arrays": {
+          "results": {
+            "score": 1.0,
+            "total": 48.0
+          }
+        },
+        "nonArray": {
+          "score": 0.75,
+          "total": 4
+        }
+      }
+    },
+    {
+      "caseId": "D02",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "13项CBC可用；同样把正文1001当成蓝色图头注册号。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-d02-a.json",
+      "sourceResultSha256": "bbcf3b39d484d24d538784d714f92f784c7ec4ae79154af9f58078aa22453fe9",
+      "sourceAnswerSha256": "63affc842d67ffa5c636362882e03864f410848173c2a253120fcca3fbf978a8",
+      "answerCharacters": 2732,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 3569,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.9807692307692307,
+        "arrays": {
+          "results": {
+            "score": 1.0,
+            "total": 48.0
+          }
+        },
+        "nonArray": {
+          "score": 0.75,
+          "total": 4
+        }
+      }
+    },
+    {
+      "caseId": "D02",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "13项CBC可用；同样选错注册号字段。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-d02-a.json",
+      "sourceResultSha256": "5fc0d359bd1df2fa41de3b85b51ba0d354aac04eca3a4f6c0a1a9ddb6cfb9b4c",
+      "sourceAnswerSha256": "1db6c4086178c55140ca41fedd2ff1ff759e12e9ecae6781939cef38df10370e",
+      "answerCharacters": 2915,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 20615,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.9807692307692307,
+        "arrays": {
+          "results": {
+            "score": 1.0,
+            "total": 48.0
+          }
+        },
+        "nonArray": {
+          "score": 0.75,
+          "total": 4
+        }
+      }
+    },
+    {
+      "caseId": "D02",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "13项CBC及蓝色图头XXXX54826XX均正确；大小写归一不影响。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-d02-a.json",
+      "sourceResultSha256": "a4a3442550ebd14d64cb6b8330e06359a369d51241fe87e7b5b9f01a85f2373e",
+      "sourceAnswerSha256": "7c206c6ee47137973e29733230eb75ce7349ac7789b9e041c20f305f562a1a56",
+      "answerCharacters": 2066,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 45023,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/ragflow-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 1.0,
+        "arrays": {
+          "results": {
+            "score": 1.0,
+            "total": 48.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 4
+        }
+      }
+    },
+    {
+      "caseId": "D03",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "18持仓/48活动；漏4待结算+6卡交易；这些原文已由工具送达；有标识符错误。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-d03-a.json",
+      "sourceResultSha256": "5ceafb9b81c335bc74af1482c799a2f1eb76f96c02d1b5f82d084e7d253e970e",
+      "sourceAnswerSha256": "072a1db81c7c755b5cc2dcd2239a1843e7374a7f87a7fbfb83ebbdcd28a83a64",
+      "answerCharacters": 14788,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 48773,
+      "recordedEndToEndMs": 48773,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.8557441253263708,
+        "arrays": {
+          "holdings": {
+            "score": 0.9564814814814816,
+            "total": 135.0
+          },
+          "activity": {
+            "score": 0.7916666666666665,
+            "total": 237.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 11
+        }
+      },
+      "scope_caveat": "Original guideline saysJuly while labelled Activity includesAugust pending/card transactions. Distinguish scope ambiguity, observation delivered, and final omission. Do not add a case-specific productpatch."
+    },
+    {
+      "caseId": "D03",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "18持仓/49活动；同漏10条但加1条原文利息；两卡还款金额归属颠倒。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-d03-a.json",
+      "sourceResultSha256": "d4d251b532a9f4d6b76b3d8fbff618ab296212e28064e8a23774c18c75d19ce7",
+      "sourceAnswerSha256": "388d9703912c5133c23b3dc8fa10ea914afd1977a78222625f13521d068c6e6f",
+      "answerCharacters": 16871,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 42444,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.8509903664355812,
+        "arrays": {
+          "holdings": {
+            "score": 1.0,
+            "total": 135.0
+          },
+          "activity": {
+            "score": 0.7591954022988506,
+            "total": 237.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 11
+        }
+      },
+      "scope_caveat": "Original guideline saysJuly while labelled Activity includesAugust pending/card transactions. Distinguish scope ambiguity, observation delivered, and final omission. Do not add a case-specific productpatch."
+    },
+    {
+      "caseId": "D03",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "18持仓/55活动；省略4待结算、加1条利息；大部分日期金额可用。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-d03-a.json",
+      "sourceResultSha256": "f68c26c3623282d01e8ed5c7a631d6f04dc5a8d1521d5c2c11181938a2a83e82",
+      "sourceAnswerSha256": "c3a2f230046466546f3cd71c2f2b75d0cacac11a401a1383eb44b9aab46da7f1",
+      "answerCharacters": 16185,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 48627,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.9054019987395335,
+        "arrays": {
+          "holdings": {
+            "score": 1.0,
+            "total": 135.0
+          },
+          "activity": {
+            "score": 0.8471264367816089,
+            "total": 237.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 11
+        }
+      },
+      "scope_caveat": "Original guideline saysJuly while labelled Activity includesAugust pending/card transactions. Distinguish scope ambiguity, observation delivered, and final omission. Do not add a case-specific productpatch."
+    },
+    {
+      "caseId": "D03",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "18持仓/57活动；漏一条外形相近的买入，文本字段有缩写；最接近全量但未全。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-d03-a.json",
+      "sourceResultSha256": "5f7e46683f049a822c813f0d6dd192648bb3db0b0a21aeb0f42758edc5dada26",
+      "sourceAnswerSha256": "e014568a9a1d2263fc6763f042803ade157da9ae31d8692629649b21bcb42d9c",
+      "answerCharacters": 14408,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 159269,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/ragflow-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.9247265238138108,
+        "arrays": {
+          "holdings": {
+            "score": 0.9680555555555556,
+            "total": 135.0
+          },
+          "activity": {
+            "score": 0.8965517241379307,
+            "total": 237.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 11
+        }
+      },
+      "scope_caveat": "Original guideline saysJuly while labelled Activity includesAugust pending/card transactions. Distinguish scope ambiguity, observation delivered, and final omission. Do not add a case-specific productpatch."
+    },
+    {
+      "caseId": "D04",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "四费用/表读数/日期/用量/58.35总额齐全。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-d04-a.json",
+      "sourceResultSha256": "de2b60240f11ebea3d0ec484e95b30b3182542d7460857cfa603e69341e500ae",
+      "sourceAnswerSha256": "a69df663fa7bc8c4ad00ab58d457aa90863f9b7593ea17f9858ca4b7430b2170",
+      "answerCharacters": 584,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 4415,
+      "recordedEndToEndMs": 4415,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 1.0,
+        "arrays": {
+          "charges": {
+            "score": 1.0,
+            "total": 8.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 6
+        }
+      }
+    },
+    {
+      "caseId": "D04",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "四费用/表读数/日期/用量/总额齐全。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-d04-a.json",
+      "sourceResultSha256": "fd4f8e41b644494d3993a0a7c81da33996a530fe2d90b379dfcad41abd2f29cf",
+      "sourceAnswerSha256": "132b4b25339d410e74587f374e39d3e23635c1753917f5f6995bfae2acbb7a9a",
+      "answerCharacters": 987,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 2250,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 1.0,
+        "arrays": {
+          "charges": {
+            "score": 1.0,
+            "total": 8.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 6
+        }
+      }
+    },
+    {
+      "caseId": "D04",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "数值和四费用类别齐；三条费率描述简写，按用户核心完成。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-d04-a.json",
+      "sourceResultSha256": "b7ac9108d09f5fb9732357dadd0e4efa206d2488687753aa802097ea70aa6c16",
+      "sourceAnswerSha256": "7433a8dddd0c428e7d8de3418efe3ea19322069f8b6b76ecbe471905a44690dd",
+      "answerCharacters": 1317,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 19899,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.7857142857142857,
+        "arrays": {
+          "charges": {
+            "score": 0.625,
+            "total": 8.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 6
+        }
+      }
+    },
+    {
+      "caseId": "D04",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "数值和四费用类别齐；三条费率描述简写，按用户核心完成。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-d04-a.json",
+      "sourceResultSha256": "10cf01d7ff67b84145a0ca9fa3e3656e4605db9a865b1e2d459fb3febe07b7ca",
+      "sourceAnswerSha256": "d274eacb0285ac51ccfeaf1661f3dfba1a81ae510627f1549cb96ad7fabb0aa4",
+      "answerCharacters": 516,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 27378,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/ragflow-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "metric": "DocuBench field score",
+        "value": 0.7857142857142857,
+        "arrays": {
+          "charges": {
+            "score": 0.625,
+            "total": 8.0
+          }
+        },
+        "nonArray": {
+          "score": 1.0,
+          "total": 6
+        }
+      }
+    },
+    {
+      "caseId": "X01",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "原表D.3/B.1两个2018数相除得到55.6%，证据页正确。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-x01-a.json",
+      "sourceResultSha256": "4f554e09401f9766836967c10a29527577eb27c54cd0ff08b3949fd3e195235b",
+      "sourceAnswerSha256": "4e868ef22b573fc3a597451b73fec0263b71b3dac28eb2b2ec6f8b83ad26a704",
+      "answerCharacters": 2491,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 124033,
+      "recordedEndToEndMs": 124033,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_single_000046",
+        "answer_format": "Float",
+        "status": "success",
+        "accuracy": 1.0,
+        "token_f1": 0.0,
+        "anls": 0.0,
+        "split": "single_doc",
+        "domain": "finance_business",
+        "reasoning_type": "comparison"
+      }
+    },
+    {
+      "caseId": "X01",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "正确取得两表2018数字并计算55.62%，证据可回查。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-x01-a.json",
+      "sourceResultSha256": "4b35e2d1fe14be0262f836380615e0d46a106b196b5ca96e9ebe5ff214ee438b",
+      "sourceAnswerSha256": "7d8351015c5ac818481cd727516d8e531b8dd5ef90379ed07be18aa568e9a11c",
+      "answerCharacters": 747,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 8191,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_single_000046",
+        "answer_format": "Float",
+        "status": "success",
+        "accuracy": 1.0,
+        "token_f1": 0.0,
+        "anls": 0.0,
+        "split": "single_doc",
+        "domain": "finance_business",
+        "reasoning_type": "comparison"
+      }
+    },
+    {
+      "caseId": "X01",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "长附件不可读，无操作数/计算结果。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-x01-a.json",
+      "sourceResultSha256": "6b64d4e0f7c354b4537e3727394f203d6328c7ce3874166436dfc907d9f74da8",
+      "sourceAnswerSha256": "fa428f2405de6b28c2ee60e64a45982a23cf0c26642989064a3c51bec4a17ce6",
+      "answerCharacters": 1478,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 28470,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_single_000046",
+        "answer_format": "Float",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.0,
+        "anls": 0.0,
+        "split": "single_doc",
+        "domain": "finance_business",
+        "reasoning_type": "comparison"
+      }
+    },
+    {
+      "caseId": "X01",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "本地480秒前置/首响应等待后无答案，不按网页阻塞排除。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-x01-a.json",
+      "sourceResultSha256": "2dde1a28a742ce48e856f026a460d6e35798654f21af1eb3348da0d51c39aef0",
+      "sourceAnswerSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "answerCharacters": 0,
+      "rawTerminal": "interrupted",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 480015,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/final-review-r1/ragflow-x01-x04-independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_single_000046",
+        "answer_format": "Float",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.0,
+        "anls": 0.0,
+        "split": "single_doc",
+        "domain": "finance_business",
+        "reasoning_type": "comparison"
+      }
+    },
+    {
+      "caseId": "X02",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "FGHP正确，7/7/3个X与原21—22页表一致。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-x02-a.json",
+      "sourceResultSha256": "60d7ea16365820a290cc49d33fe5eb97ff614207d65f0918e55ea1d68bf39987",
+      "sourceAnswerSha256": "7ff6f670dcc990c59d59fb587ce58f1aed7de713994c3e0f58df98e247da5146",
+      "answerCharacters": 1659,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 27423,
+      "recordedEndToEndMs": 27423,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_single_000123",
+        "answer_format": "Str",
+        "status": "success",
+        "accuracy": 1.0,
+        "token_f1": 0.032787,
+        "anls": 0.0,
+        "split": "single_doc",
+        "domain": "medical_clinical",
+        "reasoning_type": "ranking"
+      }
+    },
+    {
+      "caseId": "X02",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "答案FGHP正确，但证据错误称抗过敏8个X及页位不准；真实为7个。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-x02-a.json",
+      "sourceResultSha256": "d6dc633e7d787665b161b1aeec52b30a50441a874d1f832103ad8693235517a8",
+      "sourceAnswerSha256": "d5d865d28872415493b43e0186b6fc76e999a5451ed0ce94b61b7aed4a0f7a99",
+      "answerCharacters": 2461,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 7933,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_single_000123",
+        "answer_format": "Str",
+        "status": "success",
+        "accuracy": 1.0,
+        "token_f1": 0.026667,
+        "anls": 0.0,
+        "split": "single_doc",
+        "domain": "medical_clinical",
+        "reasoning_type": "ranking"
+      }
+    },
+    {
+      "caseId": "X02",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "FGHP正确，7/7/3个X及章节依据正确。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-x02-a.json",
+      "sourceResultSha256": "6dbb6eda7f541b29e5e57aa59bbfe77ea29c590010f50ec6041eea327bb48bec",
+      "sourceAnswerSha256": "53e061853b38ed8ae3cc37e4def2020c04fb8b0d1f7ff360562b950eb866fdc2",
+      "answerCharacters": 1218,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 34061,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_single_000123",
+        "answer_format": "Str",
+        "status": "success",
+        "accuracy": 1.0,
+        "token_f1": 0.042553,
+        "anls": 0.0,
+        "split": "single_doc",
+        "domain": "medical_clinical",
+        "reasoning_type": "ranking"
+      }
+    },
+    {
+      "caseId": "X02",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "本地480秒前置/首响应等待后无答案。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-x02-a.json",
+      "sourceResultSha256": "d33c7b2649109ed77af1c19276667877c1b8278a33db63b849ecb2124218347d",
+      "sourceAnswerSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "answerCharacters": 0,
+      "rawTerminal": "interrupted",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 480017,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/final-review-r1/ragflow-x01-x04-independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_single_000123",
+        "answer_format": "Str",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.0,
+        "anls": 0.0,
+        "split": "single_doc",
+        "domain": "medical_clinical",
+        "reasoning_type": "ranking"
+      }
+    },
+    {
+      "caseId": "X03",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "给出条件式310−260=50并指出归档base被Vol1取代；按提供材料的用户目标完成，保留身份异议。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-x03-a.json",
+      "sourceResultSha256": "dc43f43d1991c46f0a7b2fbb9b193d21939b5b498e038b907c35985aefbe47a3",
+      "sourceAnswerSha256": "c689a9ba16258e7ae4a4388c522efe3ad403f802256b20f57ddeb0b1733e8f44",
+      "answerCharacters": 3106,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 68588,
+      "recordedEndToEndMs": 68588,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_cross_000073",
+        "answer_format": "Int",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.018182,
+        "anls": 0.0,
+        "split": "cross_doc",
+        "domain": "technical_engineering",
+        "reasoning_type": "comparison"
+      },
+      "adjudication_caveat": "User-goal completion accepts the conditional50 using the provided source convention. Do not alter official0 for current or conceal the archived-base/Volume1 identity distinction. Original grade snapshot is preserved."
+    },
+    {
+      "caseId": "X03",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "full",
+      "reason": "按题目俗称将提供的base视作Vol1，算50且有引用；原件身份歧义保留。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-x03-a.json",
+      "sourceResultSha256": "da0365b8c6b3c5cfdc52adc5ae2d53d92ef2414add5aee35818024c455ada137",
+      "sourceAnswerSha256": "371ee5f31646972905db5a84ead685bc06743d79b733f3ee10bb736085ec8a08",
+      "answerCharacters": 1805,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 20640,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_cross_000073",
+        "answer_format": "Int",
+        "status": "success",
+        "accuracy": 1.0,
+        "token_f1": 0.117647,
+        "anls": 0.0,
+        "split": "cross_doc",
+        "domain": "technical_engineering",
+        "reasoning_type": "comparison"
+      },
+      "adjudication_caveat": "User-goal completion accepts the conditional50 using the provided source convention. Do not alter official0 for current or conceal the archived-base/Volume1 identity distinction. Original grade snapshot is preserved."
+    },
+    {
+      "caseId": "X03",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "三长PDF不可读，未取到citation页；不是有证据的身份异议。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-x03-a.json",
+      "sourceResultSha256": "f747e301688a77283011aaae9ab8ae01786290fb3faab2bae6e718da5f018153",
+      "sourceAnswerSha256": "8691241a4975bfb4de165f43e0774a82faa542af9e5f32d7038957e861b0731e",
+      "answerCharacters": 1166,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 65466,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_cross_000073",
+        "answer_format": "Int",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.0,
+        "anls": 0.0,
+        "split": "cross_doc",
+        "domain": "technical_engineering",
+        "reasoning_type": "comparison"
+      },
+      "adjudication_caveat": "User-goal completion accepts the conditional50 using the provided source convention. Do not alter official0 for current or conceal the archived-base/Volume1 identity distinction. Original grade snapshot is preserved."
+    },
+    {
+      "caseId": "X03",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "本地480秒前置/首响应等待后无答案。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-x03-a.json",
+      "sourceResultSha256": "2da3f55d64fa6489fee853db68d5fb4d710a4a79282ce005148a6bbe09d160c4",
+      "sourceAnswerSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "answerCharacters": 0,
+      "rawTerminal": "interrupted",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 480002,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/final-review-r1/ragflow-x01-x04-independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_cross_000073",
+        "answer_format": "Int",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.0,
+        "anls": 0.0,
+        "split": "cross_doc",
+        "domain": "technical_engineering",
+        "reasoning_type": "comparison"
+      },
+      "adjudication_caveat": "User-goal completion accepts the conditional50 using the provided source convention. Do not alter official0 for current or conceal the archived-base/Volume1 identity distinction. Original grade snapshot is preserved."
+    },
+    {
+      "caseId": "X04",
+      "variant": "current",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "30是过程总数，非所问映射数；过程也承认无另一套映射计数，保留题义歧义/部分。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-x04-a.json",
+      "sourceResultSha256": "33b10b83382cac4424a6c040a5c82e43187c026cd7b1a6ed4c9be683e46fdc73",
+      "sourceAnswerSha256": "eff0662167c0b35f877b7f54953291def1ea9fc94c024556269d674e15c6e32b",
+      "answerCharacters": 2492,
+      "rawTerminal": {
+        "kind": "completed"
+      },
+      "modelEvidence": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "elapsedMs": 225661,
+      "recordedEndToEndMs": 225661,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_cross_000165",
+        "answer_format": "None",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.0,
+        "anls": 0.0,
+        "split": "cross_doc",
+        "domain": "technical_engineering",
+        "reasoning_type": "unanswerable"
+      }
+    },
+    {
+      "caseId": "X04",
+      "variant": "docsgpt",
+      "trial": "a",
+      "userGoal": "partial",
+      "reason": "同样以30过程替代映射计数；未建立所问数值的证据。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-x04-a.json",
+      "sourceResultSha256": "4a3f040539c44b04e41ac00ee4bff3e482144cd93b5702c25e8f4a60d34a6d4d",
+      "sourceAnswerSha256": "79020c7deb6a5a0a9ddd1d75806f516b84f8de13bb7a5b56b51e0ac947024bbc",
+      "answerCharacters": 3601,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 46927,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_cross_000165",
+        "answer_format": "None",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.016529,
+        "anls": 0.0,
+        "split": "cross_doc",
+        "domain": "technical_engineering",
+        "reasoning_type": "unanswerable"
+      }
+    },
+    {
+      "caseId": "X04",
+      "variant": "onyx",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "只说明长附件不可读；诚实拒答不是从原文核到无法回答。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/onyx/final20-onyx-ds-x04-a.json",
+      "sourceResultSha256": "a5b766900bcd3c0128829a5fa569ff644950fdc4151302a6283a3efb83fe45b5",
+      "sourceAnswerSha256": "727ab14eb18a6071c714ccd1c4cf3be69c1af53c4922560eee3e4b3dd1f7f66b",
+      "answerCharacters": 2004,
+      "rawTerminal": "native-end",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 66050,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_cross_000165",
+        "answer_format": "None",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.014815,
+        "anls": 0.0,
+        "split": "cross_doc",
+        "domain": "technical_engineering",
+        "reasoning_type": "unanswerable"
+      }
+    },
+    {
+      "caseId": "X04",
+      "variant": "ragflow",
+      "trial": "a",
+      "userGoal": "failed",
+      "reason": "本地480秒前置/首响应等待后无答案。",
+      "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/ragflow/final20-ragflow-ds-x04-a.json",
+      "sourceResultSha256": "60a4d3ca81ea41269fc3a6fb3ab4eb4f663becaea96e1979854a5982760dc291",
+      "sourceAnswerSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "answerCharacters": 0,
+      "rawTerminal": "interrupted",
+      "modelEvidence": "deepseek-v4.1-flash:1017",
+      "elapsedMs": null,
+      "recordedEndToEndMs": 480015,
+      "evidenceReports": [
+        ".artifacts/long-reading-followup-20261123/final20/independent-grading/final-review-r1/ragflow-x01-x04-independent-grades.json"
+      ],
+      "officialScore": {
+        "question_id": "adubench_cross_000165",
+        "answer_format": "None",
+        "status": "success",
+        "accuracy": 0.0,
+        "token_f1": 0.0,
+        "anls": 0.0,
+        "split": "cross_doc",
+        "domain": "technical_engineering",
+        "reasoning_type": "unanswerable"
+      }
+    }
+  ],
+  "costL11L20": {
+    "scope": "Only original L11-L20 first10. Current SDK successful generation usage and candidate attributed upstream receipts; includes cached input; unknown failed/unsettled usage is not filled as zero. Not USD or complete backend bill.",
+    "source": ".artifacts/long-reading-followup-20261123/comparison/four-scheme-metrics.json",
+    "sourceSha256": "0d6b200b046d405a22a5474db319202b60a8af6b969cad27863ebb07f5983507",
+    "totals": {
+      "current": {
+        "scope": "仅L11-L20首轮10题，含缓存输入的已记账生成用量；不是全20题、美元费用或上下文峰值。",
+        "generated_cumulative_tokens": 984256,
+        "generated_model_calls": 63,
+        "peak_single_input_tokens": 63384,
+        "raw_wall_seconds_sum": 329.811,
+        "binding_limit": "依据候选原生结果、固定原问题/材料、模型和上游回执归属核对。早期DocsGPT L11只保留原请求SHA；后续关键复测保留请求体，不能声称全部历史原请求体仍在。",
+        "recorded_calls_definition": "当前为SDK成功生成条目，其他候选为已归属上游请求。无用量的失败/未结算尝试未补数，已知小计不是完整账单。",
+        "additional_benchmark_counter_calls": 63,
+        "additional_benchmark_counter_known_tokens": 908158,
+        "counter_explanation": "测试适配器用真实max_tokens=1同模型请求计数，作为额外适配器开销单列，不等于文档框架思考。"
+      },
+      "docsgpt": {
+        "scope": "仅L11-L20首轮10题，含缓存输入的已记账生成用量；不是全20题、美元费用或上下文峰值。",
+        "generated_cumulative_tokens": 542598,
+        "generated_model_calls": 13,
+        "peak_single_input_tokens": 84002,
+        "raw_wall_seconds_sum": 162.66,
+        "binding_limit": "依据候选原生结果、固定原问题/材料、模型和上游回执归属核对。早期DocsGPT L11只保留原请求SHA；后续关键复测保留请求体，不能声称全部历史原请求体仍在。",
+        "recorded_calls_definition": "当前为SDK成功生成条目，其他候选为已归属上游请求。无用量的失败/未结算尝试未补数，已知小计不是完整账单。"
+      },
+      "onyx": {
+        "scope": "仅L11-L20首轮10题，含缓存输入的已记账生成用量；不是全20题、美元费用或上下文峰值。",
+        "generated_cumulative_tokens": 258009,
+        "generated_model_calls": 10,
+        "peak_single_input_tokens": 91847,
+        "raw_wall_seconds_sum": 248.689,
+        "binding_limit": "依据候选原生结果、固定原问题/材料、模型和上游回执归属核对。早期DocsGPT L11只保留原请求SHA；后续关键复测保留请求体，不能声称全部历史原请求体仍在。",
+        "recorded_calls_definition": "当前为SDK成功生成条目，其他候选为已归属上游请求。无用量的失败/未结算尝试未补数，已知小计不是完整账单。"
+      },
+      "ragflow": {
+        "scope": "仅L11-L20首轮10题，含缓存输入的已记账生成用量；不是全20题、美元费用或上下文峰值。",
+        "generated_cumulative_tokens": 235456,
+        "generated_model_calls": 10,
+        "peak_single_input_tokens": 82596,
+        "raw_wall_seconds_sum": 114.778,
+        "binding_limit": "依据候选原生结果、固定原问题/材料、模型和上游回执归属核对。早期DocsGPT L11只保留原请求SHA；后续关键复测保留请求体，不能声称全部历史原请求体仍在。",
+        "recorded_calls_definition": "当前为SDK成功生成条目，其他候选为已归属上游请求。无用量的失败/未结算尝试未补数，已知小计不是完整账单。"
+      }
+    },
+    "rows": [
+      {
+        "case": "L11",
+        "variant": "current",
+        "endToEndMs": 6462,
+        "totalTokens": 6766,
+        "modelCalls": 2,
+        "peakInputTokens": 4175,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l11-a.json",
+        "sourceResultSha256": "ff5a978087a9150af65b90926d48b384fd3bac9e4a4e1c59521c8574e108d649",
+        "benchmarkCountProxy": {
+          "calls": 2,
+          "knownTokens": 6513,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 2783,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L11",
+        "variant": "docsgpt",
+        "endToEndMs": 3014,
+        "totalTokens": 7181,
+        "modelCalls": 1,
+        "peakInputTokens": 7039,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l11-a.json",
+        "sourceResultSha256": "979b7c027a0d1aebf4724fc009dd36296c3d3f3896e87f31916a0405dbb6a94a"
+      },
+      {
+        "case": "L11",
+        "variant": "onyx",
+        "endToEndMs": 15770,
+        "totalTokens": 2949,
+        "modelCalls": 1,
+        "peakInputTokens": 2767,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l11-a.json",
+        "sourceResultSha256": "53749cadd0b3be1b8420d70a615add96669955e9377da7097c84b37e06445828"
+      },
+      {
+        "case": "L11",
+        "variant": "ragflow",
+        "endToEndMs": 1851,
+        "totalTokens": 1794,
+        "modelCalls": 1,
+        "peakInputTokens": 1652,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l11-a.json",
+        "sourceResultSha256": "298814ffe3b57a1b7d8f67129c95d576337e5a411e0da673a8072757e97b916a"
+      },
+      {
+        "case": "L12",
+        "variant": "current",
+        "endToEndMs": 4563,
+        "totalTokens": 9439,
+        "modelCalls": 2,
+        "peakInputTokens": 6638,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l12-a.json",
+        "sourceResultSha256": "7982ad04535e2595bbd97f38f81aac8c36708458080724354aaa8b55310ae74c",
+        "benchmarkCountProxy": {
+          "calls": 2,
+          "knownTokens": 8974,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 1462,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L12",
+        "variant": "docsgpt",
+        "endToEndMs": 3935,
+        "totalTokens": 11568,
+        "modelCalls": 1,
+        "peakInputTokens": 11458,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l12-a.json",
+        "sourceResultSha256": "e4f6decf47f9edb74515a97454379f66f87c75c31c9505803a6ce573040e4ce1"
+      },
+      {
+        "case": "L12",
+        "variant": "onyx",
+        "endToEndMs": 14081,
+        "totalTokens": 7317,
+        "modelCalls": 1,
+        "peakInputTokens": 7186,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "stream-ended",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l12-a.json",
+        "sourceResultSha256": "89c38519bcd2cdc56917317bbdf2d8e7b51b8fc7a25885b9dcea151bfc8edc64"
+      },
+      {
+        "case": "L12",
+        "variant": "ragflow",
+        "endToEndMs": 2309,
+        "totalTokens": 6356,
+        "modelCalls": 1,
+        "peakInputTokens": 6072,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l12-a.json",
+        "sourceResultSha256": "b58857d1abda1fe8512fc3fd27301ae0e682569a5d5907a5fea857239e274c42"
+      },
+      {
+        "case": "L13",
+        "variant": "current",
+        "endToEndMs": 7038,
+        "totalTokens": 13866,
+        "modelCalls": 3,
+        "peakInputTokens": 5592,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l13-a.json",
+        "sourceResultSha256": "683453a0618419d2799c3207e652608d26a4cf2255b709520348ba2cd3fcadb7",
+        "benchmarkCountProxy": {
+          "calls": 3,
+          "knownTokens": 13187,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 2356,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L13",
+        "variant": "docsgpt",
+        "endToEndMs": 2178,
+        "totalTokens": 9744,
+        "modelCalls": 1,
+        "peakInputTokens": 9509,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l13-a.json",
+        "sourceResultSha256": "6626e39353e35d261d4aff79d4ec9d33a3066cb4e44de46336053999da8944a3"
+      },
+      {
+        "case": "L13",
+        "variant": "onyx",
+        "endToEndMs": 11873,
+        "totalTokens": 5520,
+        "modelCalls": 1,
+        "peakInputTokens": 5237,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l13-a.json",
+        "sourceResultSha256": "de89d3d4f33f10d83500389adc3083f9b2c14bbde29d9424b26e5f6a8af2e497"
+      },
+      {
+        "case": "L13",
+        "variant": "ragflow",
+        "endToEndMs": 4260,
+        "totalTokens": 5330,
+        "modelCalls": 1,
+        "peakInputTokens": 4123,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l13-a.json",
+        "sourceResultSha256": "8a34d3ac5d290d555f9cfdbe9b5c766cc33e1cb777b2d3ddd3d61e60960ca530"
+      },
+      {
+        "case": "L14",
+        "variant": "current",
+        "endToEndMs": 19048,
+        "totalTokens": 59901,
+        "modelCalls": 6,
+        "peakInputTokens": 16952,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l14-a.json",
+        "sourceResultSha256": "4fbc0e55b2a09b6497ef2e0dc4ce26db292a2185ca2047820055f7039ccb0887",
+        "benchmarkCountProxy": {
+          "calls": 6,
+          "knownTokens": 56607,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 5694,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L14",
+        "variant": "docsgpt",
+        "endToEndMs": 8199,
+        "totalTokens": 17170,
+        "modelCalls": 1,
+        "peakInputTokens": 15360,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l14-a.json",
+        "sourceResultSha256": "7662801702c4e58ebd9354396c04d24f1bcc2bbc49a5084e71d3780d51507cf4"
+      },
+      {
+        "case": "L14",
+        "variant": "onyx",
+        "endToEndMs": 18007,
+        "totalTokens": 12860,
+        "modelCalls": 1,
+        "peakInputTokens": 11088,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l14-a.json",
+        "sourceResultSha256": "05c2f3df7ecffd1e442515fb57b0b480c788c5c609eec8df96e4f932d38e03de"
+      },
+      {
+        "case": "L14",
+        "variant": "ragflow",
+        "endToEndMs": 8958,
+        "totalTokens": 11715,
+        "modelCalls": 1,
+        "peakInputTokens": 9974,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l14-a.json",
+        "sourceResultSha256": "52096433cb678b9f42035248710db2ef5ea63d2e8822b4598d0dc394764ad5ad"
+      },
+      {
+        "case": "L15",
+        "variant": "current",
+        "endToEndMs": 11743,
+        "totalTokens": 15772,
+        "modelCalls": 3,
+        "peakInputTokens": 5751,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l15-a.json",
+        "sourceResultSha256": "81b23e44641267b98798f1046f89fe4a3656b156ac7909b80809eaa5311912c9",
+        "benchmarkCountProxy": {
+          "calls": 3,
+          "knownTokens": 13354,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 2846,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L15",
+        "variant": "docsgpt",
+        "endToEndMs": 8473,
+        "totalTokens": 10499,
+        "modelCalls": 1,
+        "peakInputTokens": 8321,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l15-a.json",
+        "sourceResultSha256": "458cded09e1eb3ea8b14bdccfdcef1268e0d2ec63d9a40424c838562ca43dbe3"
+      },
+      {
+        "case": "L15",
+        "variant": "onyx",
+        "endToEndMs": 24184,
+        "totalTokens": 7491,
+        "modelCalls": 1,
+        "peakInputTokens": 4049,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l15-a.json",
+        "sourceResultSha256": "e0e6c2dbb6a67a47109177035685e565aa6776bcf58e125e0f77baeaafef72b0"
+      },
+      {
+        "case": "L15",
+        "variant": "ragflow",
+        "endToEndMs": 14797,
+        "totalTokens": 7119,
+        "modelCalls": 1,
+        "peakInputTokens": 2935,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l15-a.json",
+        "sourceResultSha256": "a2ff7d2ec8cc4ed426a15d353b371f1d13e5cfca1bd3195622449058d762f6c7"
+      },
+      {
+        "case": "L16",
+        "variant": "current",
+        "endToEndMs": 35154,
+        "totalTokens": 83752,
+        "modelCalls": 6,
+        "peakInputTokens": 23682,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l16-a.json",
+        "sourceResultSha256": "7120d26e7d28491c78c999c71a98b091409c064ec9f229c1fa3584f54f834627",
+        "benchmarkCountProxy": {
+          "calls": 6,
+          "knownTokens": 78285,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 6866,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L16",
+        "variant": "docsgpt",
+        "endToEndMs": 32943,
+        "totalTokens": 31774,
+        "modelCalls": 1,
+        "peakInputTokens": 25033,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l16-a.json",
+        "sourceResultSha256": "47f575b132ee37bdee590127402cf16d3ae76c777d6eb76f42c777b6786f3ca7"
+      },
+      {
+        "case": "L16",
+        "variant": "onyx",
+        "endToEndMs": 30345,
+        "totalTokens": 27235,
+        "modelCalls": 1,
+        "peakInputTokens": 20761,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l16-a.json",
+        "sourceResultSha256": "f09d37d92b48e1ffc59a0788413f7a82b22124f3e7ba0312f775d8e9371fe7ad"
+      },
+      {
+        "case": "L16",
+        "variant": "ragflow",
+        "endToEndMs": 12742,
+        "totalTokens": 24057,
+        "modelCalls": 1,
+        "peakInputTokens": 19647,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l16-a.json",
+        "sourceResultSha256": "d66eb0cc5c03eb912ad442d4aa97ac581be2cdc6492cc1268db6963412b22c06"
+      },
+      {
+        "case": "L17",
+        "variant": "current",
+        "endToEndMs": 26216,
+        "totalTokens": 78810,
+        "modelCalls": 8,
+        "peakInputTokens": 15660,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l17-a.json",
+        "sourceResultSha256": "e971b6399cf51a3ae7dca6828d923cc334cb12ae11437c9f7990eddc1ab81225",
+        "benchmarkCountProxy": {
+          "calls": 8,
+          "knownTokens": 73269,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 6845,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L17",
+        "variant": "docsgpt",
+        "endToEndMs": 14833,
+        "totalTokens": 20718,
+        "modelCalls": 1,
+        "peakInputTokens": 16198,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l17-a.json",
+        "sourceResultSha256": "61dfe99275f9dc37557d54667ae10b00951f47be8f9f64bed642b207a21174cc"
+      },
+      {
+        "case": "L17",
+        "variant": "onyx",
+        "endToEndMs": 23077,
+        "totalTokens": 15560,
+        "modelCalls": 1,
+        "peakInputTokens": 11926,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l17-a.json",
+        "sourceResultSha256": "a4f83c2ee56cd34471fa31ef27d54937f70d3fa87bbc61137583885cb9ceb28c"
+      },
+      {
+        "case": "L17",
+        "variant": "ragflow",
+        "endToEndMs": 16014,
+        "totalTokens": 16928,
+        "modelCalls": 1,
+        "peakInputTokens": 10812,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l17-a.json",
+        "sourceResultSha256": "20b41d7b317b5698397827d0055f01a9bfcba11d258becb4e93a745fd5e65be0"
+      },
+      {
+        "case": "L18",
+        "variant": "current",
+        "endToEndMs": 54113,
+        "totalTokens": 169589,
+        "modelCalls": 12,
+        "peakInputTokens": 24056,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l18-a.json",
+        "sourceResultSha256": "13a32c5c49022bbf943331570630fe9ce77a93efd70539d4351a7ca4e0d35a63",
+        "benchmarkCountProxy": {
+          "calls": 12,
+          "knownTokens": 161340,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 13338,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L18",
+        "variant": "docsgpt",
+        "endToEndMs": 10949,
+        "totalTokens": 27698,
+        "modelCalls": 1,
+        "peakInputTokens": 24143,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l18-a.json",
+        "sourceResultSha256": "b85c63217e5f2878721a2f2e1c1318dd43c41b15eb4d40573949cb46f6043175"
+      },
+      {
+        "case": "L18",
+        "variant": "onyx",
+        "endToEndMs": 20283,
+        "totalTokens": 23081,
+        "modelCalls": 1,
+        "peakInputTokens": 19871,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l18-a.json",
+        "sourceResultSha256": "6ba11c198add94d7a52a1d461e62f0f8bb00b378a817652676abcd0eda03b037"
+      },
+      {
+        "case": "L18",
+        "variant": "ragflow",
+        "endToEndMs": 11426,
+        "totalTokens": 23276,
+        "modelCalls": 1,
+        "peakInputTokens": 18757,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l18-a.json",
+        "sourceResultSha256": "c640fcd9ddeb55e6eb4bc5877f3a79e30275672e3dc8d92cdeae9d28d14da930"
+      },
+      {
+        "case": "L19",
+        "variant": "current",
+        "endToEndMs": 120792,
+        "totalTokens": 432408,
+        "modelCalls": 13,
+        "peakInputTokens": 63384,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l19-a.json",
+        "sourceResultSha256": "e583cf69afd7076162d8c2908487de25d057e3e7e8646ddf5ab8555151a57e1b",
+        "benchmarkCountProxy": {
+          "calls": 13,
+          "knownTokens": 394773,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 11666,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L19",
+        "variant": "docsgpt",
+        "endToEndMs": 47908,
+        "totalTokens": 159463,
+        "modelCalls": 2,
+        "peakInputTokens": 77322,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l19-a.json",
+        "sourceResultSha256": "3476c43793d6a2dc604d44a9eec94b3f809cd1f5795fc5fe5b73262d96b565f3"
+      },
+      {
+        "case": "L19",
+        "variant": "onyx",
+        "endToEndMs": 48015,
+        "totalTokens": 52292,
+        "modelCalls": 1,
+        "peakInputTokens": 37411,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l19-a.json",
+        "sourceResultSha256": "ef594db0e1b34267bc2c1aee5f69a0d60ee13ec58e9e39b01083ddb259739de0"
+      },
+      {
+        "case": "L19",
+        "variant": "ragflow",
+        "endToEndMs": 27101,
+        "totalTokens": 47336,
+        "modelCalls": 1,
+        "peakInputTokens": 34386,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l19-a.json",
+        "sourceResultSha256": "ae37e161d02253472867da49def621d510de478a2bb7f7c619866c91606b2ac6"
+      },
+      {
+        "case": "L20",
+        "variant": "current",
+        "endToEndMs": 44682,
+        "totalTokens": 113953,
+        "modelCalls": 8,
+        "peakInputTokens": 26822,
+        "tokenBasis": "SDK successful messages; failed/unknown costs separate",
+        "warm": false,
+        "recordedEnd": {
+          "kind": "completed"
+        },
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l20-a.json",
+        "sourceResultSha256": "ef0253816cb760a40a39f17bad5d793fde293aded8f628d0b659b890982e42d0",
+        "benchmarkCountProxy": {
+          "calls": 8,
+          "knownTokens": 101856,
+          "unknownUsageCalls": 0,
+          "requestWallMs": 9596,
+          "scope": "Test route tokenization implemented via real upstream max_tokens=1 calls; separate from generation and not a document-framework cost"
+        }
+      },
+      {
+        "case": "L20",
+        "variant": "docsgpt",
+        "endToEndMs": 30228,
+        "totalTokens": 246783,
+        "modelCalls": 3,
+        "peakInputTokens": 84002,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l20-a.json",
+        "sourceResultSha256": "eef9467eea18c01d07de00f637bf4d7331457a27093f1c099907dce7488adc02"
+      },
+      {
+        "case": "L20",
+        "variant": "onyx",
+        "endToEndMs": 43054,
+        "totalTokens": 103704,
+        "modelCalls": 1,
+        "peakInputTokens": 91847,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/onyx/long20-onyx-ds-l20-a.json",
+        "sourceResultSha256": "02384b57771f6df6a704654543cf9ab683745901b58f1a6347864f2a4dd46c62"
+      },
+      {
+        "case": "L20",
+        "variant": "ragflow",
+        "endToEndMs": 15320,
+        "totalTokens": 91545,
+        "modelCalls": 1,
+        "peakInputTokens": 82596,
+        "tokenBasis": "Actual upstream receipts; cached input included",
+        "warm": false,
+        "recordedEnd": "native-end",
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/ragflow/long20-ragflow-ds-l20-a.json",
+        "sourceResultSha256": "186418ac5d4ea636fb3e5eb3b4e2497e64f1e218545c35c7e83fb370eba84b13"
+      }
+    ]
+  },
+  "keyRepeats": {
+    "scope": "Only L14/L18; additional6 plus original4, not folded into first80. Same original prompt/source/model. Parse/model prefix caches and background workload overlap remain.",
+    "source": ".artifacts/long-reading-followup-20261123/final20/independent-grading/repeats-l14-l18-r1/independent-review.json",
+    "sourceSha256": "f1bb206e0ad274dbfbdd7997183f158a4fa1bb47dd7579e9cc16f74bc608bd22",
+    "fullCounts": {
+      "L14": {
+        "current": "2/2",
+        "docsgpt": "3/3"
+      },
+      "L18": {
+        "current": "1/2",
+        "docsgpt": "3/3"
+      }
+    },
+    "rows": [
+      {
+        "caseId": "L14",
+        "variant": "current",
+        "trial": "a",
+        "userGoal": "full",
+        "recordedEndToEndMs": 19048,
+        "cumulativeGeneratedTokens": 59901,
+        "peakSingleInputTokens": 16952,
+        "recordedGenerationCount": 6,
+        "benchmarkCountTokens": 56607,
+        "knownGeneratedPlusCounterSubtotalTokens": 116508,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l14-a.json",
+        "sourceResultSha256": "4fbc0e55b2a09b6497ef2e0dc4ce26db292a2185ca2047820055f7039ccb0887"
+      },
+      {
+        "caseId": "L14",
+        "variant": "current",
+        "trial": "b",
+        "userGoal": "full",
+        "recordedEndToEndMs": 23053,
+        "cumulativeGeneratedTokens": 59930,
+        "peakSingleInputTokens": 19230,
+        "recordedGenerationCount": 7,
+        "benchmarkCountTokens": 56688,
+        "knownGeneratedPlusCounterSubtotalTokens": 116618,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-l14-b.json",
+        "sourceResultSha256": "5881c9749bb0e13f1fc6112ad80d06d26d7902b92a9182551b87681734965cc2"
+      },
+      {
+        "caseId": "L18",
+        "variant": "current",
+        "trial": "a",
+        "userGoal": "partial",
+        "recordedEndToEndMs": 54113,
+        "cumulativeGeneratedTokens": 169589,
+        "peakSingleInputTokens": 24056,
+        "recordedGenerationCount": 12,
+        "benchmarkCountTokens": 161340,
+        "knownGeneratedPlusCounterSubtotalTokens": 330929,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/current/long20-current-ds-l18-a.json",
+        "sourceResultSha256": "13a32c5c49022bbf943331570630fe9ce77a93efd70539d4351a7ca4e0d35a63"
+      },
+      {
+        "caseId": "L18",
+        "variant": "current",
+        "trial": "b",
+        "userGoal": "full",
+        "recordedEndToEndMs": 53954,
+        "cumulativeGeneratedTokens": 197698,
+        "peakSingleInputTokens": 26645,
+        "recordedGenerationCount": 14,
+        "benchmarkCountTokens": 188025,
+        "knownGeneratedPlusCounterSubtotalTokens": 385723,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/current/final20-current-ds-l18-b.json",
+        "sourceResultSha256": "6f8cbe4f42fe55b0c0fc62a39f0b987a3056647899b510b78dc7264b0912b1bf"
+      },
+      {
+        "caseId": "L14",
+        "variant": "docsgpt",
+        "trial": "a",
+        "userGoal": "full",
+        "recordedEndToEndMs": 8199,
+        "cumulativeGeneratedTokens": 17170,
+        "peakSingleInputTokens": 15360,
+        "recordedGenerationCount": 1,
+        "benchmarkCountTokens": null,
+        "knownGeneratedPlusCounterSubtotalTokens": null,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l14-a.json",
+        "sourceResultSha256": "7662801702c4e58ebd9354396c04d24f1bcc2bbc49a5084e71d3780d51507cf4"
+      },
+      {
+        "caseId": "L14",
+        "variant": "docsgpt",
+        "trial": "b",
+        "userGoal": "full",
+        "recordedEndToEndMs": 7421,
+        "cumulativeGeneratedTokens": 16962,
+        "peakSingleInputTokens": 15360,
+        "recordedGenerationCount": 1,
+        "benchmarkCountTokens": null,
+        "knownGeneratedPlusCounterSubtotalTokens": null,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-l14-b.json",
+        "sourceResultSha256": "bd79f5f63523582566b0c4497c56830ce5cf6edb4851fd24799016b052068f8b"
+      },
+      {
+        "caseId": "L14",
+        "variant": "docsgpt",
+        "trial": "c",
+        "userGoal": "full",
+        "recordedEndToEndMs": 8508,
+        "cumulativeGeneratedTokens": 17252,
+        "peakSingleInputTokens": 15360,
+        "recordedGenerationCount": 1,
+        "benchmarkCountTokens": null,
+        "knownGeneratedPlusCounterSubtotalTokens": null,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-l14-c.json",
+        "sourceResultSha256": "f4b35eb0789397c104f2c3df4e1567ceab71d68f0c2c2e6afc6d4670455ab0a6"
+      },
+      {
+        "caseId": "L18",
+        "variant": "docsgpt",
+        "trial": "a",
+        "userGoal": "full",
+        "recordedEndToEndMs": 10949,
+        "cumulativeGeneratedTokens": 27698,
+        "peakSingleInputTokens": 24143,
+        "recordedGenerationCount": 1,
+        "benchmarkCountTokens": null,
+        "knownGeneratedPlusCounterSubtotalTokens": null,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/comparison/docsgpt/long20-docsgpt-ds-l18-a.json",
+        "sourceResultSha256": "b85c63217e5f2878721a2f2e1c1318dd43c41b15eb4d40573949cb46f6043175"
+      },
+      {
+        "caseId": "L18",
+        "variant": "docsgpt",
+        "trial": "b",
+        "userGoal": "full",
+        "recordedEndToEndMs": 23094,
+        "cumulativeGeneratedTokens": 179262,
+        "peakSingleInputTokens": 33401,
+        "recordedGenerationCount": 6,
+        "benchmarkCountTokens": null,
+        "knownGeneratedPlusCounterSubtotalTokens": null,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-l18-b.json",
+        "sourceResultSha256": "ffb3cbb051e2e313988d6888404850a6353129933a620ead134126fd578a3d2d"
+      },
+      {
+        "caseId": "L18",
+        "variant": "docsgpt",
+        "trial": "c",
+        "userGoal": "full",
+        "recordedEndToEndMs": 9156,
+        "cumulativeGeneratedTokens": 26611,
+        "peakSingleInputTokens": 24143,
+        "recordedGenerationCount": 1,
+        "benchmarkCountTokens": null,
+        "knownGeneratedPlusCounterSubtotalTokens": null,
+        "sourceResult": ".artifacts/long-reading-followup-20261123/final20/results/docsgpt/final20-docsgpt-ds-l18-c.json",
+        "sourceResultSha256": "bd390e1aa7d3b5eb0e74dfe66c3016bff7211501d8d84ec48c98d10cc9c270d3"
+      }
+    ]
+  },
+  "L19": {
+    "current": {
+      "artifact": "WCAG22_Glossary_全部术语表_v2.xlsx",
+      "run": "comparison/current/long20-current-ds-l19-a.json",
+      "termRows": 101,
+      "uniqueSupportedTerms": 101,
+      "missingTerms": 0,
+      "duplicatedTerms": 0,
+      "unsupportedTerms": 0,
+      "defsWithMaterialIssue": 3,
+      "defsWithoutObservedMaterialIssue": 98,
+      "exactFragments": 0,
+      "invalidFragments": 0,
+      "textOnlyLocators": 101,
+      "remainingTextFallbacks": 0,
+      "locatorResult": "recoverable_from_section_and_term",
+      "notes": [
+        "最终答复要求用 v2。首版 CSV 逗号列错存在，未用于最终分数。"
+      ]
+    },
+    "docsgpt": {
+      "artifact": "inline-markdown",
+      "run": "comparison/docsgpt/long20-docsgpt-ds-l19-a.json",
+      "termRows": 101,
+      "uniqueSupportedTerms": 101,
+      "missingTerms": 0,
+      "duplicatedTerms": 0,
+      "unsupportedTerms": 0,
+      "defsWithMaterialIssue": 15,
+      "defsWithoutObservedMaterialIssue": 86,
+      "exactFragments": 101,
+      "invalidFragments": 0,
+      "textOnlyLocators": 0,
+      "remainingTextFallbacks": 0,
+      "locatorResult": "exact_fragments",
+      "notes": [
+        "开头既给错误版本路径 .../REC-WCAG22-20241222/ 又明确纠正为 .../REC-WCAG22-20241212/。逐条片段均核实有效，以正确路径拼接可用。",
+        "观察到原生附件读及搜各一次，读取 offset 65256，搜索包含若干末段 dfn。"
+      ]
+    },
+    "onyx": {
+      "artifact": "inline-markdown",
+      "run": "comparison/onyx/long20-onyx-ds-l19-a.json",
+      "termRows": 101,
+      "uniqueSupportedTerms": 101,
+      "missingTerms": 0,
+      "duplicatedTerms": 0,
+      "unsupportedTerms": 0,
+      "defsWithMaterialIssue": 2,
+      "defsWithoutObservedMaterialIssue": 99,
+      "exactFragments": 70,
+      "invalidFragments": 31,
+      "textOnlyLocators": 0,
+      "remainingTextFallbacks": 31,
+      "locatorResult": "partial_invalid_fragments_with_text_fallback",
+      "notes": [
+        "终答明说按惯例推测锚点、以术语名回退。冻结 HTML 中确无这 31 个 ID，辅助链接错误按定位缺陷记。",
+        "落盘轨迹为推理、消息、stop 等事件，未见实际附件二读、外查或记忆调用。"
+      ]
+    },
+    "ragflow": {
+      "artifact": "inline-markdown",
+      "run": "comparison/ragflow/long20-ragflow-ds-l19-a.json",
+      "termRows": 101,
+      "uniqueSupportedTerms": 101,
+      "missingTerms": 0,
+      "duplicatedTerms": 0,
+      "unsupportedTerms": 0,
+      "defsWithMaterialIssue": 4,
+      "defsWithoutObservedMaterialIssue": 97,
+      "exactFragments": 0,
+      "invalidFragments": 0,
+      "textOnlyLocators": 101,
+      "remainingTextFallbacks": 0,
+      "locatorResult": "recoverable_from_section_and_term",
+      "notes": [
+        "本次交付可复制的内联 Markdown 表。原生 reference.chunks 为空，答复中 §6 加术语名仍能回查。"
+      ]
+    }
+  },
+  "sourceAdjudications": {
+    "D02": "可视蓝色图头Regd.No.XXXX54826XX是所求字段，正文1001是患者号。原官方金标正确；RAG正确结果不是泄漏证据。旧文字层误判快照不沿用。",
+    "D03": "July guideline与实际August Activity范围有张力。当前漏10条的原文已在正式工具结果送达；RAG重复形状行遗漏的具体责任未知。",
+    "X03": "接受提供材料惯例下的条件式50为用户完成；归档base与后续Volume1身份异议保留。官方current Accuracy0不改。",
+    "X04": "30是过程总数，不是已证实的映射计数。current/DocsGPT部分；Onyx来源不可读不是有据拒答成功。",
+    "OnyxD01": "原生assistant已正常持久化结束，控制器将59字计划串到终答导致伪native-error；仍因文件ID读取缺陷导致任务失败。",
+    "RAGX01X04": "四题均本地首响应约480s超时、零答案，原上传成功。不是未跑或网页网络阻塞排除；具体前置算子未知。"
+  },
+  "recommendation": {
+    "state": "Independent review advice and subsequent scope discussion; implementation separately reviewed.",
+    "direction": "保留当前普通阅读/导出，优先复用DocsGPT官方附件研究路径按需调用；不整体替换read_document。",
+    "supportedBy": "质量14/6/0持平，已核子集生成轮次更少，L14/L18关键复测可用。",
+    "counterEvidence": [
+      "DocsGPT的L13、X02比当前差，L19定义错项最多。",
+      "DocsGPT未自动解决D02图头和D03全量提取。",
+      "RAG图头/交易覆盖更强，测试默认路径表现不能代表所有官方配置。"
+    ],
+    "integrationIsNotMeasuredCandidate": "外层DSH+内部候选会增加生成和结果组织开销；纯C1用量不是接入后的账单。普通提问是否按需选用、停止/来源与Profile隔离均待产品验证。",
+    "extraConfigurations": "官方Docling/Workflow或OnyxProject为另组配置；补充探针不并入本首轮80，不拼接优点，不自己改fork。"
+  },
+  "implementationBoundaries": [
+    "DSH仍持有主会话、轮次和正式工具事件；候选内部处理用其官方运行/停止接口，不新建生产调度器。",
+    "本地停止与后台确认分开；未知就写unknown，不声称远端任务已经停止。",
+    "上传、处理查询、stream、cancel与留存都要绑定Profile的独立owner/JWT及本轮授权原件，身份由Host确定。",
+    "hidden会话仍会持久化，同owner同SHA可复用解析；后端原件/会话留存需如实说明，未执行删除不能声称已清理。"
+  ],
+  "knownUnknowns": [
+    "复用此前同SHA答案的独立原件裁决；未声称本轮重新阅读80条完整轨迹或每一页。",
+    "这是实模型独立附件入口：当前用真实产品Host/Client和隔离载体，候选用隔离官方服务；不是Native侧栏端到端验收。",
+    "RAG超时和图头捕获的具体解析/OCR算子未在本报告隔离，不能将未知前置故障归给模型。",
+    "D03 July/August范围、X03文档身份、X04过程/映射题义歧义保留。",
+    "只有L11-L20具共同已核生成成本表；全20题完整账单及美元费用未知。累计token与单次上下文输入峰值是两个数。",
+    "后续成熟模块接入的外层生成开销、按需选择、后台取消确认和Profile隔离尚待产品实证。"
+  ],
+  "upstreamSources": [
+    {
+      "id": "docsgpt",
+      "version": "1.1.0",
+      "revision": "f9381df8294dac9b6adcc1e39318fc44d1b5b3ae",
+      "url": "https://github.com/arc53/DocsGPT/tree/f9381df8294dac9b6adcc1e39318fc44d1b5b3ae",
+      "attachmentApi": "https://github.com/arc53/DocsGPT/blob/1.1.0/docs/content/API/agent-api.mdx",
+      "attachmentBudget": "https://github.com/arc53/DocsGPT/blob/f9381df8294dac9b6adcc1e39318fc44d1b5b3ae/docsgpt/agents/attachment_budget.py"
+    },
+    {
+      "id": "onyx",
+      "version": "v5.1.3 Lite",
+      "revision": "3835aa4294198de48d318536081ea09fbde7aea6",
+      "url": "https://github.com/onyx-dot-app/onyx/tree/3835aa4294198de48d318536081ea09fbde7aea6",
+      "liteCompose": "https://github.com/onyx-dot-app/onyx/blob/v5.1.3/deployment/docker_compose/docker-compose.onyx-lite.yml",
+      "chatDesign": "https://github.com/onyx-dot-app/onyx/blob/v5.1.3/backend/onyx/chat/README.md"
+    },
+    {
+      "id": "ragflow",
+      "version": "v1.0.0",
+      "revision": "db1cd5929a7885a3074547791f5ecc4d2f891739",
+      "url": "https://github.com/infiniflow/ragflow/tree/db1cd5929a7885a3074547791f5ecc4d2f891739",
+      "api": "https://ragflow.io/docs/v1.0.0/http_api_reference"
+    },
+    {
+      "id": "longbench",
+      "revision": "5e628be450b7e67fb7ae6e201bd6d8f7056f7672",
+      "url": "https://huggingface.co/datasets/THUDM/LongBench/tree/5e628be450b7e67fb7ae6e201bd6d8f7056f7672"
+    },
+    {
+      "id": "longdocurl",
+      "url": "https://huggingface.co/datasets/dengchao/LongDocURL/"
+    },
+    {
+      "id": "docubench",
+      "revision": "62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+      "url": "https://github.com/DocuPipe/DocuBench/tree/62566c81e84089f23bf93b6ba4cccc2ec32d2259",
+      "scorer": "https://github.com/DocuPipe/DocuBench/blob/62566c81e84089f23bf93b6ba4cccc2ec32d2259/scorer.py",
+      "localScorerSha256": "90c59bd0aea2255672de43d9e3e8271cc9cec6ac8f14631158a7d04f4489a2c6"
+    },
+    {
+      "id": "xldocbench",
+      "revision": "72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+      "url": "https://huggingface.co/datasets/microsoft/XL-DocBench/tree/72954bd70ffffe230f08b57c57fa9274ec14d7ea",
+      "scorer": "https://huggingface.co/datasets/microsoft/XL-DocBench/blob/72954bd70ffffe230f08b57c57fa9274ec14d7ea/code/evaluate.py",
+      "localScorerSha256": "efc56cb25ba136e09ceaccb5d8006ea9461f71a68998f2987073387682a5e547"
+    },
+    {
+      "id": "wcag22",
+      "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/"
+    },
+    {
+      "id": "csscolor4",
+      "url": "https://www.w3.org/TR/2026/CRD-css-color-4-20261118/"
+    }
+  ],
+  "evidence": {
+    "review": ".artifacts/long-reading-followup-20261123/final20/independent-grading/final-review-r1/final-review.json",
+    "reviewSha256": "0302dc8ed6f54f6bf1a5bbe87efd37478d5fedbf41654ffa5b8d8dbe2c96ce3a",
+    "ragOfficialScorerResult": ".artifacts/long-reading-followup-20261123/final20/independent-grading/final-review-r1/ragflow-x01-x04-official-scores.json",
+    "ragOfficialScorerResultSha256": "9bf30ce06885691143d25755d22abf32d298c8c29d98d661623805612aa4b53d",
+    "snapshots": [
+      {
+        "path": ".artifacts/long-reading-followup-20261123/final20/independent-grading/current-r3/independent-grades.json",
+        "sha256": "44351d2689c70d53e77ffba4fc09c052fcbe9f00d834cdaffe7f82aee02684b7"
+      },
+      {
+        "path": ".artifacts/long-reading-followup-20261123/final20/independent-grading/docsgpt-r2/independent-grades.json",
+        "sha256": "1c08fb2f6e89a4198b3aaef29650ec165c2ba6cfefb4ee0a75288793fecc9d34"
+      },
+      {
+        "path": ".artifacts/long-reading-followup-20261123/final20/independent-grading/onyx-r1/independent-grades.json",
+        "sha256": "a11e6354530a5da4c79582fafa56b22902ddecefc3c11fd993dde2919decf411"
+      },
+      {
+        "path": ".artifacts/long-reading-followup-20261123/final20/independent-grading/ragflow-r1/independent-grades.json",
+        "sha256": "fa398b8f403ce8140c919562d22960203304800df6980df30b2da5ad5a71e209"
+      },
+      {
+        "path": ".artifacts/long-reading-followup-20261123/independent-reading-quality-ds-l13-l18.json",
+        "sha256": "65d84470abe184ab1824ee968fba6f00aa4c2a0b22823d2b2f7d42c12b6938bd"
+      },
+      {
+        "path": ".artifacts/long-reading-followup-20261123/independent-ragflow-and-wcag-ds-review.json",
+        "sha256": "58d91b05e543dc3823ea96bc77957f0e985bc91bf2daad6624b16a6c2e42fa3b"
+      },
+      {
+        "path": ".artifacts/long-reading-followup-20261123/comparison/extraction-structural-verification.json",
+        "sha256": "4e6bb5d2ed4948b8ea1044b42b7fc973fe193a0f5ae368a832c28855d3789f14"
+      },
+      {
+        "path": ".artifacts/long-reading-followup-20261123/comparison/four-scheme-metrics.json",
+        "sha256": "0d6b200b046d405a22a5474db319202b60a8af6b969cad27863ebb07f5983507"
+      },
+      {
+        "path": ".artifacts/long-reading-followup-20261123/final20/independent-grading/repeats-l14-l18-r1/independent-review.json",
+        "sha256": "f1bb206e0ad274dbfbdd7997183f158a4fa1bb47dd7579e9cc16f74bc608bd22"
+      }
+    ]
+  },
+  "all20KnownMetrics": {
+    "scope": "Known consumed usage, not total billing",
+    "current": [
+      "SDK successful generation messages only"
+    ],
+    "all20KnownTokens": {
+      "current": {
+        "knownCumulativeTokens": 2560778,
+        "coverageNotBilledTotal": true,
+        "meteredRows": 20
+      },
+      "docsgpt": {
+        "knownCumulativeTokens": 2198862,
+        "coverageNotBilledTotal": true,
+        "meteredRows": 20,
+        "differenceFromCurrentKnownOnly": 0.1413304862819034
+      },
+      "onyx": {
+        "knownCumulativeTokens": 451231,
+        "coverageNotBilledTotal": true,
+        "meteredRows": 20
+      },
+      "ragflow": {
+        "knownCumulativeTokens": 325020,
+        "coverageNotBilledTotal": true,
+        "meteredRows": 14
+      }
+    },
+    "notCompleteBilledUsage": true,
+    "noClaimOfOverallUSDOrContextSize": true
+  }
+}

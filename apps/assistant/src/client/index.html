@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aegis 助手</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
+<body class="starting">
+  <header><h1 id="conversation-title" class="pending-title"></h1><button id="more" class="icon-button" type="button" aria-label="更多" aria-expanded="false" aria-controls="history-panel" title="历史与设置"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg></button></header>
+  <section id="history-panel" class="popover" aria-label="历史与设置" hidden>
+    <p class="history-heading">对话</p><button id="workspace-mode" class="menu-row" type="button" hidden>后台查资料</button><p id="history-search-status" role="status"></p><p id="history-empty" hidden>还没有已发送的对话。</p><ul id="history-search-results" aria-label="聊天记录"></ul>
+    <div class="history-footer"><button id="stop-current-task" class="menu-row" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6Z"/></svg><span>停止当前回答</span></button><button id="conversation-settings-open" class="menu-row" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 3-.6 2.2-1.4.8-2.2-.6-2.5 4.3 1.6 1.6v1.6l-1.6 1.6 2.5 4.3 2.2-.6 1.4.8.6 2.2h5l.6-2.2 1.4-.8 2.2.6 2.5-4.3-1.6-1.6v-1.6l1.6-1.6-2.5-4.3-2.2.6-1.4-.8-.6-2.2Z"/><circle cx="12" cy="12" r="3"/></svg><span>打开 Aegis 设置</span><span aria-hidden="true">›</span></button><button id="revoke-page-actions" class="menu-row" type="button" hidden>撤销网页操作权限</button><p id="settings-menu-status" role="status"></p></div>
+  </section>
+  <section id="history-context" class="popover" role="menu" aria-label="会话操作" hidden></section>
+  <div class="conversation-panel">
+    <main id="messages" aria-label="对话内容" tabindex="-1"><p class="welcome">有什么可以帮你？</p></main>
+    <section id="loading-state" class="loading-state" role="status" aria-live="polite"><div class="loading-content"><div class="loading-activity" aria-hidden="true"><i></i><i></i><i></i></div><p id="loading-label">正在准备助手…</p><p id="loading-hint" hidden></p><button id="loading-retry" type="button" hidden>重试</button></div></section>
+  </div>
+  <p id="answer-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+  <aside id="attachment-notice" role="status" hidden><span id="attachment-notice-text"></span><button id="dismiss-attachment-notice" type="button" aria-label="关闭图片提示">关闭</button></aside>
+  <footer id="chat-footer">
+    <button id="jump-latest" type="button" aria-label="跳到最新内容" title="跳到最新内容" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-7-7 7 7 7-7"/></svg><span class="latest-dots" aria-hidden="true"><i></i><i></i><i></i></span></button>
+    <p id="status" role="status"></p>
+    <section id="page-picker" class="popover" aria-label="添加标签页" hidden>
+      <div id="picker-navigation" hidden><button id="picker-back" class="menu-back" type="button">‹　返回</button></div>
+      <div id="page-options"></div>
+      <button id="picker-more" class="menu-row" type="button"><span aria-hidden="true">⋯</span><span>添加更多标签页</span><span aria-hidden="true">›</span></button>
+      <button id="picker-linked" class="menu-row" type="button" hidden><span aria-hidden="true">↗</span><span>其他窗口的已共享网页</span><span aria-hidden="true">›</span></button>
+      <p id="linked-source-status" role="status" hidden></p>
+      <div id="linked-source-options" hidden></div>
+      <div id="picker-actions"><button id="browser-mode" class="menu-row" type="button" aria-pressed="false" title="允许操作已共享网页" hidden><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 3 14 9-7 1-3 7Z"/></svg></span><span>操作网页</span></button><button id="capture-region" class="menu-row" type="button" hidden><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4"/></svg></span><span>从网页中框选</span></button><button id="new" class="menu-row" type="button" title="发起新对话" disabled><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span>发起新对话</span></button></div>
+      <p id="picker-limit" role="status" hidden></p>
+    </section>
+    <section id="model-picker" class="popover" role="dialog" aria-label="选择模型" hidden></section>
+    <section id="skill-picker" class="popover" role="listbox" aria-label="选择技能" hidden></section>
+    <button id="continue-shared-conversation" type="button" hidden>继续共享对话</button>
+    <form id="composer" autocomplete="off">
+      <div id="composer-attachments">
+      <section id="image-preview" aria-label="待发送的图片" hidden><div id="image-items"></div><p id="image-scope" hidden>图片将随问题发送；已共享网页可作为本轮背景资料</p></section>
+      <section id="quote-preview" aria-label="引用的文字" hidden><div id="quote-items"></div><p id="quote-scope" class="quote-scope" hidden>引用是提问重点，可结合当前对话和已共享网页理解</p></section>
+      <section id="linked-source-preview" aria-label="本轮选中的跨窗口网页" hidden></section>
+      </div>
+      <div id="shared-page" hidden>
+        <div id="shared-single" hidden><span class="shared-chip"><span class="shared-icons" aria-hidden="true"></span><span id="shared-single-title"></span></span><button id="remove-single" class="icon-button close-button" type="button" aria-label="取消共享"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+        <button id="shared-summary" type="button" aria-expanded="false" aria-controls="shared-details"><span class="shared-icons" aria-hidden="true"></span><span id="shared-count">未共享标签页</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button>
+        <div id="shared-details" hidden><div id="shared-options"></div><p id="shared-empty" hidden>还没有共享标签页，请通过＋添加。</p></div>
+        <div id="shared-capacity" role="status" hidden><span>共享已满，当前页未共享</span><button id="manage-sharing" type="button">管理共享</button></div>
+      </div>
+      <p id="workspace-summary" role="status" hidden></p>
+      <textarea id="input" name="prompt" autocomplete="off" placeholder="输入 @ 即可添加标签页" aria-label="输入问题" title="Enter 发送；Shift+Enter 换行" rows="1"></textarea>
+      <div class="composer-row"><button id="add-pages" class="icon-button" type="button" aria-label="添加共享标签页" aria-controls="page-picker" aria-expanded="false" title="添加共享标签页" disabled><svg class="add-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="model-toggle" type="button" aria-label="选择模型" aria-haspopup="dialog" aria-controls="model-picker" aria-expanded="false" disabled><span>模型</span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 10 4 4 4-4"/></svg></button><button id="send" class="icon-button" type="button" aria-label="发送" title="发送" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button><button id="stop" class="icon-button" type="button" aria-label="停止当前任务" title="停止当前任务" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1"/></svg></button></div>
+    </form>
+    <div id="session-statistics" class="session-statistics" aria-label="会话统计"></div>
+  </footer>
+</body></html>

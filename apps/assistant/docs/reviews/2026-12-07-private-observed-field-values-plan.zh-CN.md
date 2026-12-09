@@ -1,0 +1,29 @@
+# 脱敏字段二次填写：Native观察事实与模型展示分离
+
+## 已确认根因
+
+free38第二轮seq107/117/138/153/168的fresh观察均含有效电话/邮箱节点，但field_value为[REDACTED]且field_value_incomplete=true。PageActions后台填值把模型展示值当旧值CAS依据，因此必然invalid-target；备注仍完整并能修改。模型后来主动同URL导航，清空其他表单项，最终纠错需求失败。原report的早先applied断言不足，qualification-review.json已经否决整体业务通过。
+
+原始APC其实包含完整普通电话/邮箱值；它在Browser的BuildAgentViewportObservationNodes经SanitizeModelContextText后才脱敏。Renderer原生密码/自定义密码值仍从APC源头拒绝输出。不能关闭脱敏，也不能把不完整旧值交给Renderer强行覆盖。
+
+## 窄方案
+
+Native PageActions在同一次Observed回调中，从现有原始APC保留少量私有旧值，生命周期与现有一次性ref完全一致。它不进入返回nodes、DSH、模型、诊断导出或新IPC。现有TypeToolRequest.expected_background_text继续只在浏览器与Renderer内用于精确CAS；Renderer的安全校验、无聚焦SetValue及写后核对保持不变。
+
+仅为最终已投影、ID唯一、同主文档、在视口内、启用、非敏感的六种普通文本控件保留完整原值。复用FindNodeWithID(page,document_token,id)核对原始属性、控件类型与文档；不为未投影节点补权限。每项最多16000字节，与当前fill请求上限一致；总量最多128KiB。超过上限或原始值缺失仍拒绝。模型继续看到原有脱敏/截断标记，不会获得未公开的旧值。
+
+Run后台fill从这份同ref私有事实取得旧值；ClearObservedControls一并清除，新观察、动作消费、停止、导航、接管/交还沿原有路径失效。它不是跨轮旧值缓存，也不按用户意图或字段名称匹配，不保留上轮成功写入作为真实现值。提取本文件既有六类类型判断为小helper，观察/填写共用。
+
+## 前置检查与验证
+
+先审方案、证明Actor DebugString不输出expected_background_text；新增真实Workspace→Renderer回归：第一次填电话/邮箱后fresh观察仍脱敏，但第二次改值成功；公开序列不含原值；观察后人类改值继续拒写且零事件。另覆盖过长私有值、密码/OTP及同文档失效，原有36项继续保留。
+
+先在旧Native实现运行新增资格看到准确红例，再实现并标准增量构建。真实侧栏继续原来的自然表单/纠错/接管交还，不指导模型，不把某次applied当最终表单完成；最后以最新文档的可见字段和正式后续观察核对整张表单，重导航后旧值不能算仍保留。
+
+这是对现有Native观察事实归属的修复，不新增视觉、网络或操作权限。invalid-target是否补结构化未派发信息另审，本阶段不按错误码一概掩盖灰字。
+
+## 已采纳的独立审查收紧
+
+固定FindNodeWithID会优先查popup，不能只比document token就当成主root。当前小改在APC含popup时不建私有表，失败关闭；原本完整的公开旧值仍沿已有CAS路径，不新增popup普通文本回归。所有原来的10处ref清理统一走ClearObservedReference，同时清私有值；Dispatch先把旧值复制给TypeToolRequest，再消费ref。新观察、prepare、导航、停止、接管的手动清理入口因此一起覆盖。
+
+Actor的DebugString及GetTextContentSentToRenderer只使用新text，未发现旧expected_background_text的显式日志出口。隐私用例另外使用网站预填、从未作为新text提交的canary，避免把合法用户输入中的电话当泄漏，或只测已公开值就误报隐私验证完成。真实popup的私有拒绝路径尚未运行，只由这处保守源码门禁支持，不混算实际资格。

@@ -1,0 +1,97 @@
+# 冻结引用逐目标隔离方案独立审查
+
+结论：可按这份窄方案实施，没有必须新增Native协议、权限账本或扩大读取预算的阻塞项。实现仅限v3 conversation-view引用；下面列出的owner与原目标检查是准入条件，实际代码及证据仍须复审。本次只读，无产品改动、UI或模型调用。
+
+## 已核实的责任边界
+
+`native-client.ts:2972` 的 checkReferenceMembership 遍历整个 binding.linkedReads，checkLinkedScope 又把整份集合交给 linkedReadScope；readConversationReference在前后各调用一次，captureLinkedRead中v3再次调用。因此A读取会受无关B撤销/关闭影响。与此不同，Registry.captureReference已按 document+短命referenceIdentity建立读取ticket，Registry.changed只取消该目标身份改变的读取；不需要把Registry再改一遍。
+
+Native v3已按目标的授权边/文档保护：reference-scope核对请求的目标集合及当前view，reference-read入场以 ReferenceOriginStamp(...requestId)额外核实Native租约，出口继续检查。目标A单独取fresh scope仍是现有协议的合法输入；没有必要修改Native集合版本或把旧edge替换为当前edge。
+
+已亲读新13项定向测试及旧产品原始红日志：v2四个集合边界与owner三例通过；v3无关B撤销/重加/换文档/关闭、A迟body期间撤销B、无关远窗关闭六例准确失败。它们是受控真实帧/客户端证据，不冒充真实Native网站或模型结果。
+
+## 实施必须守住的窄合同
+
+1. 初始binding尚未prepared时，保留原整集合冻结、Native基线proof及本地referenceIdentity验真。只有至少一个调用者已完成原Native准备后才可按prepared快路返回历史元信息；不能先设prepared再省掉初始检查。已有CAS赢家、matching owner及createdHere清理合同不变。
+2. prepared重绑/prepare即使没有任何linkedReads，也要验证原RID/binding对象、原Surface/Context仍是注册的同一对象、原lease.ready/available及Native选中SID/stamp。所有await前后重新核实，不能在await后直接返回之前缓存的owner结论。可将lease lifetime并入等待信号，不需要另建Native lease RPC。
+3. 元信息快路仅返回原冻结目录；B失效不能刷新成当前C，也不扩大body/CU权限。Native view状态查询加JS活lease不是新的Native RID proof，不能夸称它验证了Native所有租约事实；实际正文仍依靠既有reference-read入场和出口的RID验证。
+4. 单目标检查只接受 binding.linkedReads 内的原source对象，不接收由新catalog构造的等值对象。baseline必须从原proof中按精确contextId/tabId/documentId/url定位，并比较该原targetStamp/授权边；不能按fresh数组index0误配原数组，也不能只比较tabId或URL。
+5. 取fresh proof前后均验证原对象仍属于同binding、本地原referenceIdentity、原文档和目标Context存续。fresh整集合revision可以不同，但仅这一次读取使用fresh单目标revision；不写回binding.linkedProof/linkedReads，不修改baseline的原edge。
+6. captureLinkedRead及外层读前后检查应传同一个精确source；信号只关联origin和这个目标，不能偷偷再组合无关B的lifetime或重新检查B。Native/本地各自独立的撤销重加、目标换文档、窗口拖动、关闭、旧owner结束和迟到body仍拒绝。
+7. v1/v2及source-bound保持当前整集合语义。初始冻结的最多10项和读取大小/并发上限不变；新成员不能进入旧RID。已有未知投影清空使原identity保守失效的边界也不应通过偷偷重建identity绕过。
+
+这些条件均可复用现有binding/lease、view、source对象和proof。无需把“某个目标拒绝”升级为结束整个会话或结束仍有效A的lease；失败B之后同RID读A与下一RID继续应分别断言。
+
+## 最小验证要求
+
+现13项红资格方向合格。正式组合须保留已有v3 Native-coalesced和local-unacknowledged两种独立ABA、pending目标撤销/迟到结果、同RID冻结范围与并行proof不覆盖基线、原绑定竞争测试。目标B失败后再次读A需真正文断言，元信息准备/重绑也应断言没有新增reference-read/正文预取和没有新target入目录。
+
+owner边界需包括prepare等待Native view时发生结束/Surface关闭或view ABA，并且旧已结束lease不能被重绑唤醒；不能仅断言某个Promise失败，却漏掉原owner/基线是否保持。远窗关闭负例要与origin窗关闭区分，前者只影响该目标、后者拒绝整个旧owner。
+
+本阶段未修改Native时不重编Chromium；标准JS构建和官方Host/Client元信息、读取工具链组合可检验消费者边界。真实侧栏用已授权Ollama Flash low的原页阅读期间关闭无关共享页，只有实际原RID在关闭之后获得A正文，才算覆盖真实目标隔离，不以完成文字或下一RID恢复代替。
+
+## 首版实际diff复审：首次准备门禁须补资格
+
+当前diff已正确将v3读取前、capture内部及读取后传同一个原source对象；目标必须属于原数组，fresh proof与原baseline按context/tab/doc/url/edge匹配，不再误用数组位置，也不写回原proof。v1/v2/source-bound仍走原全集合路径。prepared重绑保留原lease/view前后检查后才跳过全集合，方向正确。
+
+Required（待根代理取得实际红资格确认）：`prepare` 的v3分支目前无条件只checkReferenceOwner，不检查owner.prepared；同时 readAvailable和readConversationReference也未要求prepared。binding在lease绑定及首次post-bind全集合检查完成前就会发布。若暂停首次post-bind full proof，在原lease已ready但prepared=false时撤销B，当前并发prepare可以只验view/lease返回目录；读取A也可直接走目标检查而绕开原首次全集合门禁。bind自身保留的 `!binding.prepared` 检查不能约束这两个独立入口。
+
+这不是要求未prepared时继续永久检查无关B，而是首次完整准备成功这一事实不能被其它入口跳过。可在未prepared时仍走既有完整准备，或者先拒绝读/元信息直至原准备成功，避免引入第二个准备Promise/状态机。建议用已有conversationNative.bindReply hook在原Native bindACK前为下一个post-bind reference-scope挂reply gate；待该gate进入时即可获得prepared=false且lease已ready的确定时序，再检查prepare/read与撤销B后的原bind结果。正常Host通常先await bind不是充分反例；需要在公开方法边界证明这个初始状态不被旁路。
+
+当前三个文件57/57源码测试绿已亲核原日志，但不覆盖这条首次准备窗口，暂不据此签产品实现完成。未修改源码或干扰正在进行的JS构建。
+
+### 首次准入缝的准确红绿与相邻布尔入口
+
+原缝已由根代理复核并补准确资格：在bindReply时仅首次安装post-bind scope reply gate，确认owner.prepared=false后撤销B。`reference-target-admission-red-detailed.log` 实际 available/metadataDelivered/bodyDelivered 全为true，精确命中门禁旁路。当前对v3 readAvailable与checkReferenceOwner都要求prepared，既不把prepare/read当第二条隐式接纳路径，也不借无关B的后来状态替代原初始化。
+
+测试源码保留释放gate后的原bind失败、Native正文调用数为0、下一RID实际A正文成功三个独立断言。曾对下一RID重复安装gate造成的超时单独保留；当前hook只装一次，三个文件58/58 qualified源日志全绿。这项Required已关闭。
+
+另发现当前新增布尔条件的顺序回归，已请根代理取得资格：readAvailable在旧lease.available/surfaces.has检查之前调用referenceV3(view)，其内部this.surface()会throw。closeSurface只删除Surface/abort lifetime，不立即删除binding；原Surface关闭但调用方signal尚未aborted时，原本应该false的availability查询可能抛service-lost。移动prepared/version检查到既有lease可用及Surface存在检查之后即可保留原布尔合同。应明确断言关闭后的readAvailable===false且不抛，不只断言read Promise拒绝；不需扩大其它owner生命周期设计。
+
+### 相邻布尔入口已关闭
+
+已亲核 `reference-target-availability-red.log`：closeSurface后调用readAvailable，实际堆栈在referenceV3→surface抛service-lost，准确重现而非其它异步失败。当前仅把新prepared/version条件移到原lease.available与surfaces.has短路之后；同一JS同步表达式内无await，不会在存在检查与版本读取间插入关闭回调。
+
+原owner surface/end负例已明确断言readAvailable===false，不仅依靠read/prepare拒绝。`reference-target-green-source-availability.log` 三文件58/58、零失败/取消/跳过。两项实施Required均关闭，当前源码未发现其它阻塞，可进入最终标准JS构建、正式组合及最终dist真实变体。
+
+free40当前仍使用仅差这处availability顺序的上一dist冻结版本，尚未据此审实际证据；不能将其写成已验最终dist。根代理承诺结束后标准构建一次、最终dist再做free41变体及正式组合。本阶段没有Native改动，不需要重复上一阶段Native40项。
+
+## 正式组合、free40及free41资格复核
+
+已亲核最终标准JS构建日志及 `reference-target-formal-reviewed.log`：正式组合120PASS、零失败/取消/跳过，34.3秒。本轮Native未改，未重编。当前源码SHA=`47A687C9C6D93B89B3760B39E15C265C36159E0B54DE77AAD7CC9DCD48D3183C`，dist native-client SHA=`5F4553277AE2909FB476D51B4A7EE40CCA01143C23BF7B08738DAF2ED8E4C857`。
+
+free40不是该最终dist，其运行 native-client SHA为 `cd77a3f35f60b349bb06e81782a87cada70eaaecec8bb36feb5050fe6eda6337`，仅差已关闭的availability短路顺序。该轮只能作为这个明确前版本的真实目标隔离证据，不能改称最终版本验收。
+
+已亲看free40整窗4/19/35并读原始官方事件：正式用户seq8首RID冻结Coffee(tab1/doc d87d206b…)和Tea(tab2/doc077d07ba…)；实际关闭tab2的回执close-requested/settled=false后，脚本等待catalog真实只剩tab1，再记录seq13原RID仍running。显式provider gate于此后释放，没有改模型输入/工具结果；seq15→16等5次真实read_page返回原Coffee的非空正文（11935/11986/4926/469/8009字符），不是记忆回答或下一RID才恢复。下一RID seq51含原Coffee与新Tea tab3/doc8b96d62d…，seq56→57等4次真实读该新Tea。第三轮返回56。图4只有Coffee且回答未结束，图19原文阅读完成，图35新增Tea仍在用户当前页且下一话题完成。三轮completed、35整窗、Native0/gTest完整、runtime6文件不变、凭据扫描0、cleanup空。
+
+free41原FAILED_OR_INCOMPLETE保留。实际失败为等待send-enabled时读controller.sidebar.ack的Windows EBUSY；requestId=null、正式用户事件0、turn/start=0，尚未发送，不是已执行目标读取后失败。Native仍code0/gTest完整。资格报告把它标为测试器观察失败、businessAcceptance=false是正确的，不能把未发送样本计入模型或产品成功。
+
+当前free42实际保存的controller.source.mjs只在既有受控ACK只读publisher名单加入精确的controller.sidebar.ack，EBUSY返回给原有bounded poll；sidebar输入仍写一次、nonce不变、原12秒deadline不延长，没有重放发送。此测试资格修补合理。最终dist真实变体free42尚待独立核原始事件/截图与版本后，再签本小阶段的最终真实路径。
+
+## free42最终dist真实变体限定终签
+
+已亲核free42原始report、official-client-events、model-request-facts及4/13/23整窗。运行前后记录与现场当前dist native-client SHA均为 `5F4553277AE2909FB476D51B4A7EE40CCA01143C23BF7B08738DAF2ED8E4C857`，源码仍47A687…D3183C，与正式120项组合对应。raw report仍使用REQUIRES_REVIEW且businessAcceptance=false的默认资格，以下是独立证据判断，不用raw标签自动签通过。
+
+本次反向Tea/Coffee：正式用户seq8首RID `543eeb69-0192-4fad-8c35-7c13a1ed7c4c` 确实含Tea/tab1/doc77312f57…与Coffee/tab2/doc5a7b498e…。真实close-requested之后catalog只剩Tea、shared只剩Tea，seq13的原RID仍running。显式provider传输gate在该checkpoint后释放，原模型输入和工具结果没有被替换。seq22→23实际read_page返回同一原Tea文档、URL与1477字符非空正文，晚于关闭。不是新RID才恢复，也不是只靠搜索或模型回答推断。
+
+下一正式RID `2b266747-f939-4b28-8c6a-d065bc09f5c0` 的seq40目录是原Tea与新Coffee/tab3/doc5f7d6184…；seq48→49及50→51真实返回该新Coffee的2711/4926字符正文。第三题9乘6返回54。三次正式turn/end seq34/56/65均completed，官方工具错误0。图13可见原Tea阅读完成与共享1页，图23显示当前新Coffee、共享2页及54；没有因关闭B打断A或后续聊天。
+
+9次relay均同一个deepseek-v4.1-flash:1017，其中8次low与8个purpose=agent stream对应。唯一none为stream5，官方model-request-facts明确purpose=auxiliary、stream-start1796619557448/request-body-sent1796619557470，与relay04:59:17.470精确对上；不能将其写成主对话更改思考强度，也不能声称9次全LOW。正式request/header仍是Flash low。未调用其它禁用模型。
+
+本轮23张整浏览器图及7张页面观察图，Native code0/gTest完整1PASS、runtime6文件不变、凭据扫描0、清理空；测试器只读EBUSY修补不重放输入。free40保留前一dist的35张真实旁证，free41保留发送前观察器失败，不回写为产品通过。
+
+额外保留一项不扩修的UI观察：图4 Native实际当前Tea，但侧栏“当前页”仍短暂显示刚关闭的Coffee、共享2页；图13已变为Tea/共享1页。单帧可见投影滞后，不能因此报告每一帧当前页/共享显示均无延迟，亦不能仅凭此帧定性为稳定错绑。本阶段签的是读取范围隔离，不混签所有共享UI呈现。
+
+结论：当前源码、正式120项组合及最终dist真实反向变体足以限定收口“已准备v3请求读取原目标，不因无关冻结资料撤销/关闭而失效；原目标撤销/ABA/owner丢失继续拒绝；同RID与下一RID可继续”。未增加Native权限、目录/并发/读取预算，未发现剩余Required。本轮没有实际新增条件变异，准确初次门禁和availability红→绿如前保留；全助手、目录分页/容量、冷恢复、旧UX与最终三遍综合验收不能据此签完成。
+
+## 最终冻结版本free52独立补验
+
+结论：该次读取隔离与下一轮延续通过。已亲读正式事件和原读取正文、原始report与4/15/31/33整窗。seq9原RID确含Tea/tab1/doc8ac967cd…与Coffee/tab2/doc75557c05…，真实用户关闭Coffee后seq13原RID仍running，catalog仅剩Tea；测试显式provider gate随后释放，未改模型提示、工具或结果。seq18/28/33依旧读到原Tea相同documentId/URL与11965/1477/11985字符正文。不是换了RID或只看模型回答。
+
+新用户Coffee为tab3/doc7ae8287b…，下一RID的正式context45确为原Tea与新Coffee；seq58/63/68/78读取新Coffee的2711/4926/469/11917字符正文，原Coffee2未复活。三轮正式终态38/83/92均completed，最后回答54。关闭当前Coffee2自然使Tea成为前台；用户再新建Coffee3后，第二、三轮Native前后与图31/33均保持Coffee3。不能把浏览器关闭当前页的正常选页当助手抢前台，也不能把本次只读任务冒称CU接管覆盖。
+
+保留一个实际工具错误：seq47模型给find_in_page多传headings_only，seq48准确拒绝，后续有效find/read恢复并完成。因此这轮不是“零工具错误”，但该参数拒绝不构成已确认新的权限、取消或读取隔离缺陷。14个主agent请求均Flash low；唯一none是stream6 auxiliary，分开记录。
+
+身份口径按原始数据收紧：free52 before/after现场实际只有6个runtime文件，六项与当前磁盘一致，不能宣称该轮记录了17项。当前磁盘另与已签free48的17项固定SHA交叉核对全部一致，属于补充当前版本证据，不替代free52缺失的11项现场前后记录。Native060011788Z的EXE hash与原report相符，Native0/gTest1PASS、cleanup空、scan空、测试凭据移除。33张整窗中本审实际看了4张。
+
+原report的businessAcceptance=false/REQUIRES_REVIEW保持，资格另存free-b-52/qualification-review.json，原SHA `5b88716dd96a114c39c2d9a2459f577bf78bb1de69ea47c979b9a1887626701b`。本节只签关闭无关来源后原读取和下一轮正常，不签接管/Done或全目标完成；无需为此补跑同一链路。

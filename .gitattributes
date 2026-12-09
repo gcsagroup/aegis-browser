@@ -1,8 +1,11 @@
 # Exported mail patches contain their own diff markers and standard `-- `
 # footer. Preserve that byte stream and avoid treating nested patch syntax as
 # whitespace errors in the repository that stores it.
-apps/browser/patches/*.patch whitespace=-blank-at-eol,-blank-at-eof
-apps/browser/patches/v8/*.patch whitespace=-blank-at-eol,-blank-at-eof
+# -text preserves exported patch bytes even when core.autocrlf is enabled.
+apps/browser/patches/*.patch -text whitespace=-blank-at-eol,-blank-at-eof
+apps/browser/patches/v8/*.patch -text whitespace=-blank-at-eol,-blank-at-eof
+# Generated from the installer image; keep byte identity across host checkouts.
+apps/browser/overlay/components/webui/version/resources/aegis_product_logo.svg -text
 apps/browser/patches-android/*.patch whitespace=-blank-at-eol,-blank-at-eof
 apps/browser/patches-android/v8/*.patch whitespace=-blank-at-eol,-blank-at-eof
 apps/browser/access-owned-core/patches/*.patch -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab
@@ -12,6 +15,10 @@ apps/browser/patches/archive/main-20261024/*.patch whitespace=-blank-at-eol,-bla
 apps/browser/patches-android/archive/main-20261024/*.patch whitespace=-blank-at-eol,-blank-at-eof
 apps/browser/patches/archive/main-20261026/*.patch whitespace=-blank-at-eol,-blank-at-eof
 apps/browser/patches-android/archive/main-20261026/*.patch whitespace=-blank-at-eol,-blank-at-eof
+
+# Assistant SDK patches are byte-pinned by the runtime manifest. Keep LF on
+# Windows checkouts; leading context markers before upstream tabs are patch data.
+apps/assistant/patches/*.patch text eol=lf whitespace=-space-before-tab
 
 # 订阅规则保留上游原始字节，包括注释末尾空格，便于核对来源与哈希。
 apps/ios/BrowserKit/Resources/easylist.txt whitespace=-blank-at-eol

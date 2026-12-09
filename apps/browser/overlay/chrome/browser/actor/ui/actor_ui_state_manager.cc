@@ -4,6 +4,7 @@
 
 #include "chrome/browser/actor/ui/actor_ui_state_manager.h"
 
+#include <optional>
 #include <string>
 
 #include "base/logging.h"
@@ -203,11 +204,13 @@ UiTabState ActorUiStateManager::GetActorControlledUiTabState(TaskId task_id) {
       break;
     }
   }
-  // The standard tab indicator is branded for Glic/Gemini. Aegis tasks keep
-  // the execution border and handoff control, while their status is shown in
-  // the Aegis side panel.
+  // Aegis keeps the independent border/cancel control, but allows the user to
+  // interact with the page. The full overlay also owns IgnoreInputEvents and
+  // its hover scrim; making that surface transparent would still block input.
   if (IsAegisTask(task_id)) {
     state.tab_indicator = TabIndicatorStatus::kNone;
+    state.actor_overlay.is_active = false;
+    state.actor_overlay.border_glow_visible = false;
   }
   return state;
 }
@@ -345,6 +348,54 @@ void ActorUiStateManager::OnUiEvent(AsyncUiEvent event,
         event);
     if (auto* tab_controller =
             ActorUiTabControllerInterface::From(update.tab)) {
+      std::optional<TaskId> aegis_task_id;
+      if (const auto* starting = std::get_if<StartingToActOnTab>(&event)) {
+        if (IsAegisTask(starting->task_id)) {
+          aegis_task_id = starting->task_id;
+        }
+      } else if (const auto* task = actor_service_->GetTaskFromTab(*update.tab);
+                 task && IsAegisTask(task->id())) {
+        aegis_task_id = task->id();
+      }
+      if (aegis_task_id) {
+        // Stop/RemoveTab and user takeover update UI synchronously. An older
+        // posted actuation update must not restore their superseded state.
+        // Reuse Actor's current task/tab authority; never clear a newer task.
+        base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+            FROM_HERE,
+            base::BindOnce(
+                [](base::WeakPtr<ActorUiStateManager> manager,
+                   base::WeakPtr<ActorUiTabControllerInterface> controller,
+                   tabs::TabHandle handle, TaskId expected_task,
+                   UiTabState state, UiCompleteCallback complete) {
+                  auto* tab = handle.Get();
+                  if (!manager || !controller || !tab) {
+                    std::move(complete).Run(
+                        MakeResult(mojom::ActionResultCode::kTabWentAway));
+                    return;
+                  }
+                  const auto* task =
+                      manager->actor_service_->GetTaskFromTab(*tab);
+                  if (!task || task->id() != expected_task ||
+                      task->IsCompleted()) {
+                    std::move(complete).Run(
+                        MakeResult(mojom::ActionResultCode::kTaskWentAway));
+                    return;
+                  }
+                  if (!task->IsActingOnTab(handle)) {
+                    std::move(complete).Run(
+                        MakeResult(mojom::ActionResultCode::kTaskPaused));
+                    return;
+                  }
+                  controller->OnUiTabStateChange(
+                      state, base::BindOnce(&OnUiChangeComplete,
+                                           std::move(complete)));
+                },
+                weak_factory_.GetWeakPtr(), tab_controller->GetWeakPtr(),
+                update.tab->GetHandle(), *aegis_task_id, update.ui_tab_state,
+                std::move(callback)));
+        return;
+      }
       base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
           FROM_HERE,
           base::BindOnce(

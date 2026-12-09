@@ -1,0 +1,154 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -516,6 +516,8 @@
+ 	model;
+ 	inbox;
+ 	phase;
++	/** Step-local supersession: never the turn or dispatched-tool lifetime. */
++	preparation;
+ 	activityDone = Promise.resolve();
+ 	/** The agent-scoped registration boundary; the lifecycle owner unwinds it after the driver exits. */
+ 	scope;
+@@ -571,7 +573,13 @@
+ 		this.send(input, "next-turn", true);
+ 	}
+ 	steer(input) {
++		const phase = this.phase;
+ 		this.send(input, "next-step", true);
++		const preparation = this.preparation;
++		if (phase.kind === "running" && this.phase === phase && !phase.abort.signal.aborted
++			&& preparation?.phase === phase && this.inbox.nextStep.some(message => message.id === input.id)) {
++			preparation.controller.abort(new DOMException("Superseded by admitted steering", "AbortError"));
++		}
+ 	}
+ 	inject(input) {
+ 		this.send(input, "next-step", false);
+@@ -739,6 +747,9 @@
+ 			while (true) {
+ 				signal.throwIfAborted();
+ 				const step = phase.step + 1;
++				const preparation = { phase, controller: new AbortController() };
++				this.preparation = preparation;
++				try {
+ 				const decision = await this.preStep(target, {
+ 					turn,
+ 					step
+@@ -796,6 +807,9 @@
+ 				}
+ 				if (turnEnds && this.inbox.nextStep.length === 0) break;
+ 				target = "next-step";
++				} finally {
++					if (this.preparation === preparation) this.preparation = void 0;
++				}
+ 			}
+ 		} catch (error) {
+ 			const cause = abortedCancelCause(signal);
+@@ -834,11 +848,14 @@
+ 		/* v8 ignore next -- private callers establish the running phase before executing a step */
+ 		if (this.phase.kind !== "running") throw new Error(`agent "${this.id}": step outside running phase`);
+ 		const { turn, step, abort: { signal } } = this.phase;
++		const preparationSignal = this.preparation?.controller.signal ?? signal;
++		const samplingSignal = AbortSignal.any([signal, preparationSignal]);
+ 		signal.throwIfAborted();
+ 		const { assembly } = decision;
+ 		const renderedPrompt = renderPrompt(assembly);
+ 		let firstAttempt = true;
+ 		while (true) {
++			if (!firstAttempt && preparationSignal.aborted && !signal.aborted) return null;
+ 			const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal);
+ 			const sections = renderContextSections(this.loopCtx.systemPrompt.refreshContext(assembly, {
+ 				...assembleContextFor(this, signal),
+@@ -865,28 +882,32 @@
+ 			} else this.session.append("user/message", message, { surfaceOp: "append" });
+ 			if (context !== void 0 && !contextAdmitted) this.session.append("user/message", context, { surfaceOp: "append" });
+ 			firstAttempt = false;
++			if (preparationSignal.aborted && !signal.aborted) return null;
+ 			const request = this.buildRequest(config, preparedCall, assembly.tools, {
+ 				turn,
+ 				step
+-			}, startsRequestSeries, signal);
++			}, startsRequestSeries, samplingSignal);
+ 			const live = new AssistantStreamAttempt(this.session.id, ++this.assistantAttemptCounter, () => ++this.assistantStreamRevision, turn, step, (frame) => {
+ 				this.dispatch.emit("agent/assistant-stream", { frame });
+ 			});
+ 			let started = false;
+ 			try {
+ 				const stream = preparedCall?.stream(request) ?? this.loopCtx.llm.stream(request);
+-				signal.throwIfAborted();
++				samplingSignal.throwIfAborted();
+ 				live.start();
+ 				started = true;
+ 				for await (const chunk of stream) {
+-					signal.throwIfAborted();
++					samplingSignal.throwIfAborted();
+ 					live.push(chunk);
+ 				}
+-				signal.throwIfAborted();
++				samplingSignal.throwIfAborted();
+ 			} catch (error) {
+-				if (!started) throw error;
++				if (!started) {
++					if (!signal.aborted && preparationSignal.aborted) return null;
++					throw error;
++				}
+ 				try {
+-					if (signal.aborted) {
++					if (signal.aborted || preparationSignal.aborted) {
+ 						const content = live.interruptedBlocks();
+ 						if (content.length > 0) live.settle("assistant/message", () => this.session.append("assistant/message", {
+ 							turn,
+@@ -916,6 +937,7 @@
+ 				} catch (settlementError) {
+ 					throw new AggregateError([error, settlementError], "Assistant stream failed and its durable settlement was rejected", { cause: error });
+ 				}
++				if (!signal.aborted && preparationSignal.aborted) return null;
+ 				throw error;
+ 			}
+ 			try {
+@@ -926,14 +948,17 @@
+ 						step,
+ 						stream: live.stream
+ 					}).seq);
+-					const action = await this.dispatch.waterfall("agent/request-error", {
+-						turn,
+-						step,
+-						provider: request.provider,
+-						failure: finish.failure,
+-						retryPolicy: preparedCall?.retryPolicy,
+-						signal
+-					}, () => Promise.resolve(void 0));
++					let action;
++					try {
++						action = await this.dispatch.waterfall("agent/request-error", {
++							turn, step, provider: request.provider, failure: finish.failure,
++							retryPolicy: preparedCall?.retryPolicy, signal: samplingSignal
++						}, () => Promise.resolve(void 0));
++					} catch (error) {
++						if (!signal.aborted && preparationSignal.aborted) return null;
++						throw error;
++					}
++					if (!signal.aborted && preparationSignal.aborted) return null;
+ 					signal.throwIfAborted();
+ 					if (action?.kind !== "retry") throw new LlmError(finish.failure.message, finish.failure.code, finish.failure);
+ 					continue;
+@@ -961,6 +986,7 @@
+ 					const result = await this.loopCtx.tools.execute({
+ 						calls: toolCalls,
+ 						signal,
++						preparationSignal,
+ 						agent: this,
+ 						log: {
+ 							turn,
+diff --git a/lib/types/agent.d.ts b/lib/types/agent.d.ts
+--- a/lib/types/agent.d.ts
++++ b/lib/types/agent.d.ts
+@@ -25,6 +25,8 @@
+     readonly model: AgentModel;
+     readonly inbox: ReactLoopInbox;
+     private phase;
++    /** Step-local supersession, separate from turn and dispatched work. */
++    private preparation;
+     private activityDone;
+     /** The agent-scoped registration boundary; the lifecycle owner unwinds it after the driver exits. */
+     readonly scope: Scope;

@@ -228,6 +228,8 @@ source_set("aegis") {
       "aegis_gesture_handler.h",
     ]
     deps += [
+      "//services/network/public/cpp",
+      "//net",
       "//chrome/browser/aegis:gesture_core",
       "//chrome/browser/ui/webui/aegis_agent:impl",
       "//components/download/public/common:public",

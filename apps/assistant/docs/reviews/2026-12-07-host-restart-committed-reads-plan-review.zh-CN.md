@@ -1,0 +1,64 @@
+# 服务重启已提交共享读恢复：独立方案审查
+
+结论：方案可小范围实施；需收紧重入期间跨窗移动的准入。没有要求恢复旧 grant、修改 Node proof 或扩到冷启动/文件持久化。本审查只读代码和方案，没有执行 Native/构建或修改产品。
+
+根链已核：Reset(true)保留 TabData.shared，但销毁旧 contexts；EnsureWindowContext 新建空 grant 表。现代 Service.syncMaterials 只投影成员，ensureSource只做来源关联。bindConversationRequest 从共享目录冻结 localReads，reference-scope严格要求当前SID的grant/pin，因而纯文字也会在正式用户消息之前拒绝。旧 HostRestartRequiresFreshProofAndAcceptsNewManualVersionOne 确实在重启后先 Pins(true,false)，只证明新manual可重新授权，不覆盖无新manual继续发送。
+
+## Required：同窗关系必须跨过重入间隙
+
+当前真正的 detach 退休在 Broker tracked->RegisterWillDetach 回调（约1300–1318）：移除grant pin并清TabData.shared；TabData自身没有独立detach监听。Reset约1800先销毁旧contexts/订阅，再context_closed_.Run外调，最后重建contexts。若回调在这一间隙移动标签，原detach监听已不在；单看新窗口当前TabData.shared不足以证明这条共享仍属于原窗口。
+
+恢复准入需同时要求：该真实tab仍位于本次Reset前所属的同一个live window/Profile；关闭、跨窗移动或替换身份则fail closed。可沿Reset现有pages采集多带weakWindow/weakTab的本地同步事实，不建立新持久库。仍以恢复当刻的shared决定成员，捕获的旧set不能反向恢复已撤销关系。或者先用真实同步移窗回调证明另有既有路径必定清理；不能仅凭通常UI不能并行而省略。
+
+## 其余实现合同足够
+
+- helper仅供ResetForServiceRestart使用，在EnsureWindowContext/SyncTabs全部外调完成后，重新核weak owner、reset_generation、context映射及同窗身份；普通Reset不触发。
+- 按当前shared分组，非法/超过32页的SID组整体不恢复；64 grant总量包含回调新建的现存grant。已存在新grant绝不覆盖，permission_revision到上限时不增加部分组；不用旧revision或reference stamp。
+- 新Grant用AddPin生成新边标识，DisableInitialObservationRecovery；TabDocument仅保当前实际可读文档。暂不可读成员可保pins但不造document；后续仍由严格fresh proof/文档身份判定。构造期间不通知/不写shared，完整组验证后一次emplace即可，不需要新事务层。
+- 当前撤销、关闭、不属于实际窗口、其他Profile都不能进入恢复组；导航后的旧文档/旧proof仍失败。保存当前文档不代表恢复旧文档或动作许可。
+
+“只读Grant”需按实际职责表述：Grant并非类型上不被CU引用，而是本修复只恢复读前提，不新增 action permission、Actor或lease。原Reset只ExpireTaskPermissions，已有session-scope动作同意按原合同保留。应验证旧context/旧Actor/租约失效、task permission不复活、没有动作许可时新动作仍拒；不要声称所有未来CU永远不可用或顺便改变既有session授权。
+
+新无manual原生红须精确not-shared，修后读到原正文，并保旧context/proof拒绝；再补上述同窗/撤销/导航/普通Reset负控。标准原生通过与真实Flash低思考补验分别记录；r4/r5实际Native具体拒绝码尚无直接记录，不能仅凭通用UI文案冒充已捕获该码。未发图片限制仍单列，不与本缺陷合并。
+
+## Required 收紧后窄复审
+
+更新方案采用Reset已有pages采集附weakWindow/weakTab/weakContents，且把TrackedTab现有detached订阅move到Reset栈vector保活。已亲核这是更小而可靠的复用，可准入实现：tracked.detached为base::CallbackListSubscription；base/callback_list.cc的move构造只移动取消closure，不会取消订阅，取消closure自身用CallbackList的WeakPtr。旧Tab先销毁后栈subscription析构也不会访问已毁列表。
+
+原WillDetach回调即使旧context缺失仍继续ConsumeCreatedSharing并清TabData.shared；InvalidateTab对旧context缺失直接返回。因而保活这一已有监听可跨retired.clear/context_closed回调，连移出又移回也会退休旧共享，不需要保留旧Context、capture、Grant或新建watcher。
+
+实现应在任何可能删除旧TrackedTab的回调之前取得holder，活到所有新context订阅建立；早退用RAII释放。发布前仍核reset_generation、weak owner及原window/tab/contents。普通Reset不走恢复；discard替换contents本阶段可保守跳过，不能宣传该路径已经保证自动恢复。尚未审产品实现或运行新增测试。
+
+## 实际候选增量独审
+
+已直接对比红构建 Csrc 与 overlay 候选（broker SHA256 794418b16f61a19c962397fa4495c7a43c5ad28bfb4c9599ab5936c33d017e83）。未见需要中断当前绿构建的产品阻断。唯一产品变动在Reset：preserve分支在所有清理外调之前捕获LivePage并move既有detached订阅；旧请求/Surface/reads/Actor仍走原退休流程。Ensure完成后检查current()，核旧window/tab/contents与当前tracked，再按当前shared构造新grant。新组构造无外调，AddPin/Disable/new revision后emplace，不覆盖新grant，不写shared或action permission。
+
+容量实际是members>64跳整个context、单SID>32整组跳、已存在grant不覆盖、grant总满或revision到顶后停止后续SID。权限上fail closed；但回调已建grant占位时，不应把后者宣传为所有SID的事务性恢复。此保守残余可以记录，不需为理论组合另造机制。
+
+已亲读四例：positive重启后无manual；撤销/普通Reset负控；导航新文档正文、旧文档与未共享B拒绝；context_closed回调实际移出又移回，并明确assert shared=false，故不只因旧weakTab失效而巧合拒。绿尚未执行，不能把用例资格当通过。
+
+准确红XML已亲核：final-combination/committed-share-restart-native-red.xml精确1 test/1 failure/0 errors，目标HostRestartKeepsCommittedMaterialReadableWithoutNewSharingIntent实际run/completed；失败为真实reply="not-shared"（预期无错误）及fresh.grants缺失，非skip、timeout或未命中。因此源码根链已有协议反例资格；真实r5自身具体码仍按未直接记录限定。
+
+## 正式 Native 限定终签
+
+正式receipt assistant-dev-20261207T141610726Z 状态built。最终broker SHA256 6c331d8b89669379cc59d6c60d0195a0bb07d017904d995e2800f1e5a3add93e，overlay与Csrc字节相同。两处WeakPtr比较现为先检查saved.window存在、再用get()对实际指针；tracked.tab同样get()比较，失效/身份合同未减弱。
+
+亲读green-summary、green-check和原生log：单iteration精确50个case，每个只有一次SUCCESS、零重试。独立从all_tests按四filter（ConversationView全组、MaterialReadScope全组、Duration的SharedTabRevokedWhileWaitingForActivationAck与TaskPermissionPendingEscAndHostResetDoNotBecomeSessionConsent）重算expected50，与实际集合完全相等，缺失/额外均0。summary实算SHA与check记录匹配（仅十六进制大小写不同），日志末尾SUCCESS/all passed，原精确not-shared红XML仍保留。
+
+四个新用例均真实成功：无manual续读、撤销及普通Reset、导航新文档/旧doc和未共享B拒绝、重入移出再移回且共享metadata=false。旧窗口选择隔离、容量32/33、跨窗及动作许可边界在同50组保留通过；不把其未测试的所有容量组合扩称全覆盖。
+
+当前冻结manifest SHA256 ed8d44c5270ab213966cb3fb19ba6d324f25b7bfdbf1682df27096a2ab2169ba精确绑定上述receipt，receipt SHA与10个Native产物均实核匹配；测试EXE SHA为c399e03dbc83fb6aa9cbd2c6a2c4958bdc8c388a6c4d0761e28da81e325eb386。20个重点dist与本次运行前后/上一A-B第一轮记录一致，当前逐项匹配，未夹带Node/proof修改。
+
+因此限定签实现与Native层。真实Flash服务替换后切Y、不重新manual共享而发送原草稿仍待新实际证据；未发图片限制、自动冷启动恢复和完整三遍均未因此通过。本次未运行Native/模型/构建。
+
+## r6 真实续发独立限定资格
+
+已亲核 live-sidebar-restart-6 原report、物理及归档journal、实际协议记录、源码快照、原生生命周期ACK、safety及整窗14/16。原report=FAIL、原跨Host图片1→0强断言及父执行exit1均保留；资格另存 qualification-review.json，不修改原证据。
+
+三个正式用户输入各唯一RPC、三个completed。Host从同浏览器40968的node31120换为4968；close/open均未换服务，restart确实旧app销毁/新实例，active tab和main document保持。随后仅按旅程正常切Y一次，没有重新manual共享、重添资料或纠正性重选SID。Y原草稿在user23正式入库（RPC61d3f3eb-0852-4884-b634-ad871999e3ff），context24包含原Tea新代际document及sourceDirectory.total=1，header25与实际relay同模型deepseek-v4.1-flash:1017/low，answer26=50，end28 completed。没有重发旧输入。数学追问本身没有重新read_page，因此这里签引用准入及文字续发，正文实际读取由前述原生资格单独支撑。
+
+回A后原未发文字仍在、缺附件发送保持禁用，整窗16有明确缺附件提示。finalA字段中的references是历史picker隐藏旧checkbox，不作权限事实；本次真正展开后的sidebar73/74均为A/tab1 shared=false，sharedCount未共享，与最后整窗一致。Y成功没有修复或掩盖A图片失败。
+
+Native0、准确ScenarioDriver RUN/COMPLETED 1/0/0/0；最终clean、无forced/凭据/清理错误，原生结束和finally进程census均0。当前manifest/receipt/deployment、10 Native/5442 dist/20重点/2依赖逐项0差，运行源码快照SHA与report匹配。原report SHA894f94cdc9ee30066eaae921c53df476c91bd026d7c665a2227bd42a8ad8e1d3保留。
+
+因此P0“Host替换后保留共享资料无需新manual即可准入并续发”真实路径限定通过。整图恢复、自动cold和最终完整三遍不通过此资格。本次没有运行服务/模型/Native或修改产品。

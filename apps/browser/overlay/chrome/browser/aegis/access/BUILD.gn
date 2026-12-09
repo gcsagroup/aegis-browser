@@ -306,6 +306,13 @@ source_set("access_navigation_retry_tab_helper") {
     "//components/error_page/content/browser",
     "//ui/base",
   ]
+
+  if (is_mac) {
+    deps += [
+      ":access_site_proxy_bubble",
+      "//chrome/browser/profiles:profile",
+    ]
+  }
 }
 
 test("access_navigation_retry_tab_helper_unittests") {
@@ -487,7 +494,7 @@ source_set("access_published_request_runtime") {
     ":access_proxy_selection_generation_source",
     "//base",
     "//chrome/browser/aegis:profile_support",
-    "//chrome/browser/net:impl",
+    "//chrome/browser/net",
     "//chrome/browser/profiles:profile",
     "//content/public/browser",
   ]
@@ -638,6 +645,12 @@ source_set("access_site_proxy_bubble") {
       "//ui/views",
     ]
     libs = [ "ole32.lib" ]
+  }
+
+  if (is_mac) {
+    deps += [
+      "//chrome/common/aegis",
+    ]
   }
 }
 

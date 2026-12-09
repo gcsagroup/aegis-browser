@@ -62,8 +62,8 @@
 #include "base/test/simple_test_tick_clock.h"
 #include "base/test/task_environment.h"
 #include "base/uuid.h"
-#include "chrome/browser/aegis/access/access_options_service.h"
-#include "components/aegis_access/access_test_node_test_fixture.h"
+#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+#include "components/aegis_access/access_test_node_test_fixture.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
 #endif
 
 namespace aegis::access {

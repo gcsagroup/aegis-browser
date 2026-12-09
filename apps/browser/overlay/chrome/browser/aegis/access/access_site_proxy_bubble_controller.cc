@@ -30,8 +30,8 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #if BUILDFLAG(IS_MAC)
-#include "chrome/browser/aegis/access/access_options_service.h"
-#include "chrome/common/aegis/pref_names.h"
+#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+#include "chrome/common/aegis/pref_names.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
 #include "components/prefs/scoped_user_pref_update.h"
 #include "net/base/net_errors.h"
 #include "net/base/schemeful_site.h"

@@ -2517,8 +2517,11 @@ bool IsSameAgentCheckoutObservation(const AgentToolResult &expected,
 }
 
 bool IsAegisFinalTransactionControlText(std::string_view text) {
-  const std::string normalized = base::ToLowerASCII(text);
-  constexpr std::array<std::string_view, 26> kFinalActionPhrases = {
+  std::string normalized = base::ToLowerASCII(text);
+  // Canonicalize the payment term before applying the existing final-action
+  // rules, without classifying informational payment text as a final action.
+  base::ReplaceSubstringsAfterOffset(&normalized, 0, "付款", "支付");
+  constexpr std::array<std::string_view, 25> kFinalActionPhrases = {
       "buy now",           "place order",    "submit order",
       "confirm order",     "complete order", "confirm purchase",
       "complete purchase", "purchase now",   "pay now",
@@ -2527,7 +2530,7 @@ bool IsAegisFinalTransactionControlText(std::string_view text) {
       "提交訂單",          "确认订单",       "確認訂單",
       "确认购买",          "確認購買",       "最终购买",
       "最終購買",          "立即支付",       "确认支付",
-      "確認支付",          "立即付款"};
+      "確認支付"};
   if (std::ranges::any_of(kFinalActionPhrases, [&](std::string_view phrase) {
         return normalized.contains(phrase);
       })) {
@@ -2535,7 +2538,7 @@ bool IsAegisFinalTransactionControlText(std::string_view text) {
   }
   return normalized == "buy" || normalized == "purchase" ||
          normalized == "pay" || normalized == "购买" || normalized == "購買" ||
-         normalized == "支付" || normalized == "付款" || normalized == "下单" ||
+         normalized == "支付" || normalized == "下单" ||
          normalized == "下單";
 }
 

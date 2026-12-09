@@ -1,5 +1,7 @@
 // Copyright 2026 GCSA
 
+import '//resources/cr_elements/cr_toggle/cr_toggle.js';
+
 import {CrToggleElement} from '//resources/cr_elements/cr_toggle/cr_toggle.js';
 import {loadTimeData} from '//resources/js/load_time_data.js';
 import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';

@@ -1,0 +1,129 @@
+diff --git a/lib/index.js b/lib/index.js
+index 68675db693ff43b08a7975dc17bf80dedf74c44e..798cc6f3920f7d59cf032b9be3dfa31d907b87a7 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -9,6 +9,59 @@ import { createHash } from "node:crypto";
+ import { isDeepStrictEqual } from "node:util";
+ import { isImageAdmissionError } from "@deepseek-ai/dsh-attachment";
+ import { assertSupportedJsonSchema } from "@deepseek-ai/dsh-tools";
++import { HarnessError } from "@deepseek-ai/dsh-llm";
++// Backport the upstream diagnostic.ts contract at 2e39e70496aa02986ca6a820c5d497e816b69d7e.
++// rc.1 exposes the shared HarnessError from dsh-llm (upstream moved it to dsh-error).
++class McpToolError extends HarnessError {
++    constructor(message, code, options) {
++        super(message, code, options);
++        this.name = "McpToolError";
++        this.code = code;
++    }
++}
++// Firecrawl's official MCP schema uses full JSON Schema 2020-12. DSH's
++// ToolRuntime intentionally accepts a smaller, provider-neutral subset. Keep
++// the wire schema unchanged for calls, but project unsupported descriptive
++// constraints before registering the model-facing tool.
++function normalizeMcpSchema(value) {
++	if (Array.isArray(value)) return value.map(normalizeMcpSchema);
++	if (!value || typeof value !== "object") return value;
++	const source = value;
++	const result = {};
++	if (Array.isArray(source.type)) {
++		const types = source.type.filter((type) => type !== "null");
++		if (types.length === 1) result.type = types[0];
++		else if (types.length > 1) result.oneOf = types.map((type) => ({ type }));
++		if (source.type.includes("null")) {
++			const nullable = { const: null };
++			result.oneOf = result.oneOf ? [...result.oneOf, nullable] : [nullable];
++		}
++	} else if (typeof source.type === "string") result.type = source.type;
++	if (Array.isArray(source.oneOf)) result.oneOf = source.oneOf.map(normalizeMcpSchema);
++	else if (Array.isArray(source.anyOf)) result.oneOf = source.anyOf.map(normalizeMcpSchema);
++	if (source.properties && typeof source.properties === "object" && !Array.isArray(source.properties)) {
++		result.properties = Object.fromEntries(Object.entries(source.properties).map(([key, schema]) => [key, normalizeMcpSchema(schema)]));
++		result.type ??= "object";
++	}
++	if (Array.isArray(source.required)) result.required = source.required.filter((key) => typeof key === "string");
++	if (typeof source.additionalProperties === "boolean") result.additionalProperties = source.additionalProperties;
++	else if (source.additionalProperties !== undefined) result.additionalProperties = true;
++	if (source.items !== undefined) result.items = normalizeMcpSchema(source.items);
++	if (Array.isArray(source.enum)) result.enum = source.enum;
++	if (Object.hasOwn(source, "const")) result.const = source.const;
++	for (const key of ["title", "description", "default", "examples", "deprecated", "readOnly", "writeOnly"]) if (Object.hasOwn(source, key)) result[key] = source[key];
++	return result;
++}
++function supportedInputSchema(candidate) {
++	try {
++		assertSupportedJsonSchema(candidate);
++		return candidate;
++	} catch {
++		const normalized = normalizeMcpSchema(candidate);
++		assertSupportedJsonSchema(normalized);
++		return normalized;
++	}
++}
+ //#region lib/types/transport.js
+ /**
+ * Transport factory: creates the appropriate MCP transport based on the
+@@ -134,7 +187,7 @@ async function syncTools(client, ctx, opts, previous) {
+ 			name: publicName,
+ 			rawName: tool.name,
+ 			description: tool.description ?? "",
+-			inputSchema: tool.inputSchema,
++			inputSchema: supportedInputSchema(tool.inputSchema),
+ 			outputSchema: tool.outputSchema,
+ 			taskRequired: tool.execution?.taskSupport === "required",
+ 			call: (args, execution) => client.callTool({
+@@ -233,7 +286,7 @@ function createExecutor(ctx, options, projections) {
+ 		const result = parsed.value;
+ 		const content = result.content;
+ 		const text = extractText(content, rawName);
+-		if (result.isError === true) throw new Error(text);
++		if (result.isError === true) throw new McpToolError(text, "MCP_TOOL_ERROR");
+ 		const value = {
+ 			content,
+ 			...result.structuredContent !== void 0 ? { structuredContent: result.structuredContent } : {}
+@@ -598,7 +651,7 @@ function startConnection(ctx, config, policy) {
+ 			version: "0.0.1"
+ 		}, {
+ 			capabilities: {},
+-			versionNegotiation: { mode: "auto" },
++			versionNegotiation: { mode: config.versionNegotiation ?? "auto" },
+ 			listChanged: { tools: {
+ 				autoRefresh: false,
+ 				debounceMs: 0,
+@@ -780,6 +833,7 @@ const Reconnect = z.object({
+ });
+ const Config = z.union([z.object({
+ 	transport: z.const("stdio"),
++	versionNegotiation: z.union(["auto", "legacy"]).default("auto"),
+ 	serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+ 	command: z.string().required(),
+ 	args: z.array(String).default([]),
+@@ -791,6 +845,7 @@ const Config = z.union([z.object({
+ 	reconnect: Reconnect
+ }), z.object({
+ 	transport: z.const("streamable-http"),
++	versionNegotiation: z.union(["auto", "legacy"]).default("auto"),
+ 	serverName: z.string().required().pattern(SERVER_NAME_PATTERN),
+ 	url: z.string().required(),
+ 	headers: z.dict(String).default({}),
+diff --git a/lib/types/index.d.ts b/lib/types/index.d.ts
+index bd49f63ae736fb3279bb36d27ec9d3f35e2e8501..ed627f1fde69c818be93dc33910292f34d236c9e 100644
+--- a/lib/types/index.d.ts
++++ b/lib/types/index.d.ts
+@@ -26,6 +26,8 @@ export declare const inject: string[];
+ export interface StdioConfig {
+     /** Selects child-process stdio transport. */
+     transport: 'stdio';
++    /** SDK negotiation mode; auto retains the existing default, legacy skips disposable discovery for a known 2025-era server. */
++    versionNegotiation?: 'auto' | 'legacy';
+     /**
+      * Stable local namespace for this server's model-facing tool names
+      * (`mcp__<serverName>__<rawName>`). Must match `[A-Za-z0-9_-]{1,32}` and be
+@@ -53,6 +55,8 @@ export interface StdioConfig {
+ export interface StreamableHttpConfig {
+     /** Selects Streamable HTTP transport. */
+     transport: 'streamable-http';
++    /** SDK negotiation mode; omission retains auto. */
++    versionNegotiation?: 'auto' | 'legacy';
+     /**
+      * Stable local namespace for this server's model-facing tool names
+      * (`mcp__<serverName>__<rawName>`). Must match `[A-Za-z0-9_-]{1,32}` and be
