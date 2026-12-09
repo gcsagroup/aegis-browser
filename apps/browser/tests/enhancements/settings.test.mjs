@@ -877,6 +877,12 @@ test('布尔偏好统一为有标签的开关，退出确认和批量选择保�
       assert.equal(control.getAttribute('role'), 'switch', control.id);
       assert.ok(control.labels.length, control.id);
       control.checked = false;
+      if (control.id === 'assistant-vision-enabled') {
+        assert.equal(control.disabled, true, '读取本地视觉状态前必须禁止开启');
+        control.labels[0].click();
+        assert.equal(control.checked, false, '点击标签不能绕过初始禁用状态');
+        control.disabled = false;
+      }
       control.labels[0].click();
       assert.equal(control.checked, true, control.id);
     }

@@ -389,7 +389,7 @@
       <h3 id="assistant-editor-title">添加连接</h3>
       <label>连接名称<input id="assistant-name" required maxlength="80" placeholder="例如：Example" /></label>
       <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="例如：https://api.example.com/v1" spellcheck="false" /></label>
-      <label>接口协议<select id="assistant-protocol"></select></label>
+      <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
       <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
       <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
       <div class="assistant-catalog-heading"><span>模型目录 <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
@@ -414,7 +414,7 @@
     <div class="row assistant-settings-actions"><button id="assistant-state-retry" type="button" hidden>重试</button><button id="assistant-state-reload" type="button" hidden>重新载入</button></div>
   </section>
   <section id="assistant-vision-section" aria-labelledby="assistant-vision-title">
-    <div class="assistant-vision-heading"><h2 id="assistant-vision-title">本地视觉辅助</h2><input id="assistant-vision-enabled" type="checkbox" role="switch" aria-label="启用本地视觉辅助" disabled /></div>
+    <div class="assistant-vision-heading"><h2 id="assistant-vision-title"><label for="assistant-vision-enabled">本地视觉辅助</label></h2><input id="assistant-vision-enabled" type="checkbox" role="switch" aria-label="启用本地视觉辅助" disabled /></div>
     <p>当前模型不支持图片时，使用本机模型辅助查看网页截图。</p>
     <div class="assistant-vision-state"><span id="assistant-vision-status" role="status" aria-live="polite">正在读取设置…</span><span id="assistant-vision-received" hidden></span><button id="assistant-vision-cancel-download" type="button" hidden>取消下载</button><button id="assistant-vision-retry" type="button" hidden>重试</button></div>
     <progress id="assistant-vision-progress" aria-label="本地视觉模型下载进度" hidden></progress>
