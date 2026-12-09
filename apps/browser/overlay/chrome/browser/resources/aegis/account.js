@@ -2,6 +2,7 @@
 import { sendWithPromise } from "chrome://resources/js/cr.js";
 import { importAccountKey } from "./account_crypto.js";
 import { synchronize } from "./account_sync.js";
+import { collectionCall } from "./account_version.js";
 import { openSignoutDialog } from "./account_signout.js";
 import {
   catalog,
@@ -250,7 +251,7 @@ async function refresh(mode = "identity") {
         // 关闭开关或换号后，连正在等待解密、冲突确认或锁的任务也不得发出新的写请求。
         const guardedCall = (action, input) => {
           if (!syncKinds(current).includes(kind)) throw new Error("cancelled");
-          return call(action, input);
+          return collectionCall(call, action, input);
         };
         const sync = (importLocal = false) =>
           synchronize(guardedCall, current, kind, master, choose, requestLegacy, {

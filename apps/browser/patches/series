@@ -680,3 +680,4 @@
 0680-bind-integrated-overlays-to-chromium-158.patch
 0681-assistant-settings-accessible-controls.patch
 0682-fix-macos-installed-version-reads-aegis-chromium-key.patch
+0683-use-numeric-collection-revisions.patch
