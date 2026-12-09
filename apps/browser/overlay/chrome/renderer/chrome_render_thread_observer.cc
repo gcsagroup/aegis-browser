@@ -49,7 +49,6 @@
 #include "net/base/module/net_module.h"
 #include "net/base/net_errors.h"
 #include "third_party/blink/public/common/aegis/fingerprint_guard.h"
-#include "third_party/blink/renderer/core/frame/navigator.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
 #include "third_party/blink/public/common/features.h"
 #include "third_party/blink/public/platform/web_string.h"
@@ -231,7 +230,7 @@ void ChromeRenderThreadObserver::SetInitialConfiguration(
 
 void ChromeRenderThreadObserver::SetConfiguration(
     chrome::mojom::DynamicParamsPtr params) {
-  blink::EnsureAegisSiteFormattingCallbacks();
+  blink::WebView::EnsureAegisSiteFormattingCallbacks();
 #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
   request_header_integrity::PlatformRuntimeHeaders::GetInstance().Set(
       params->request_integrity_headers);

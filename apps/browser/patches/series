@@ -682,3 +682,4 @@
 0682-fix-macos-installed-version-reads-aegis-chromium-key.patch
 0683-use-numeric-collection-revisions.patch
 0682-adapt-apc-state-and-editable-root-calls-to-158.patch
+0683-keep-renderer-configuration-on-public-dependencies.patch
