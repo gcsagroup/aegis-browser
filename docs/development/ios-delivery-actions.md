@@ -388,9 +388,11 @@ transfer paths are resolved once from the request repository root, and the verif
 arguments pass to export without a second Ruby ZIP read.
 Older source-bound transfers remain with their original implementation.
 
-Successful package jobs are sealed independently of later upload results. Small
-create-only records under `refs/heads/ios-delivery/` retain the Apple allocation,
-original package job, artifact ID/digest and upload intent/result. A successful
+成功的打包任务独立封存。交付程序用只创建一次的轻量标签
+`refs/tags/ios-delivery-records/<kind>/<allocation>` 保存 Apple 分配、原始打包任务、
+产物 ID 和摘要，以及上传意图和结果。历史分支 `refs/heads/ios-delivery/` 仍参与读取。
+迁移时两个引用须指向同一原始提交，有冲突即停止交付。删除旧分支前，先保护收据标签免于改写和删除，
+并限制旧命名空间创建分支，让旧版写入者在导出或上传前停止。 A successful
 package and seal can therefore supply the original receipt after a later job
 fails. Downloaded original bytes and the exact producer are verified again.
 Binary artifacts retain their 30-day limit. Missing originals or ambiguous records

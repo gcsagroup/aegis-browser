@@ -15,7 +15,8 @@ EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 SCHEMA = 'android-product-delivery-v2'
 APPLICATION_ID = 'com.gcsa.aegis'
 LEGACY_REFS = 'git/matching-refs/heads/android-delivery/'
-RECORD_REFS = 'heads/android-delivery-v2/'
+PREVIOUS_RECORD_REFS = 'heads/android-delivery-v2/'
+RECORD_REFS = 'tags/android-delivery-records/'
 
 
 def canonical(value):
@@ -79,15 +80,18 @@ class Records:
             self._require_newer_than(kind, code)
 
     def _require_newer_than(self, kind, code):
-        prefix = RECORD_REFS + kind + '/'
-        refs = self.api.request('git/matching-refs/' + prefix)
-        if not isinstance(refs, list):
-            raise ValueError('Android package allocations are unavailable')
-        for row in refs:
-            ref = row.get('ref') if isinstance(row, dict) else None
-            if not isinstance(ref, str) or not ref.startswith('refs/' + prefix):
-                raise ValueError('Invalid Android package allocation ref')
-            key = ref.removeprefix('refs/' + prefix)
+        keys = set()
+        for namespace in (RECORD_REFS, PREVIOUS_RECORD_REFS):
+            prefix = namespace + kind + '/'
+            refs = self.api.request('git/matching-refs/' + prefix)
+            if not isinstance(refs, list):
+                raise ValueError('Android package allocations are unavailable')
+            for row in refs:
+                ref = row.get('ref') if isinstance(row, dict) else None
+                if not isinstance(ref, str) or not ref.startswith('refs/' + prefix):
+                    raise ValueError('Invalid Android package allocation ref')
+                keys.add(ref.removeprefix('refs/' + prefix))
+        for key in sorted(keys):
             payload = self.read(kind, key)
             if payload is None or key != allocation(self.application, payload['version'], payload['build']):
                 raise ValueError('Android package allocation could not be verified')
@@ -95,14 +99,25 @@ class Records:
                 raise ValueError('Android versionCode must exceed all recorded package builds')
 
     def read(self, kind, key):
-        path = self.path(kind, key)
-        ref = self.api.request('git/ref/' + path, missing=True)
-        if ref is None:
+        tag = self.path(kind, key)
+        previous = PREVIOUS_RECORD_REFS + kind + '/' + key
+        sha = None
+        for path in (tag, previous):
+            ref = self.api.request('git/ref/' + path, missing=True)
+            if ref is None:
+                continue
+            obj = ref.get('object') if isinstance(ref, dict) else None
+            if (not isinstance(obj, dict) or ref.get('ref') != 'refs/' + path
+                    or obj.get('type') != 'commit' or not isinstance(obj.get('sha'), str)
+                    or not re.fullmatch(r'[0-9a-f]{40}', obj['sha'])):
+                raise ValueError('Invalid Android delivery record ref')
+            if sha is not None and sha != obj['sha']:
+                raise ValueError('Conflicting Android delivery records; reconcile before continuing')
+            sha = obj['sha']
+        if sha is None:
             return None
-        if ref.get('ref') != 'refs/' + path or ref.get('object', {}).get('type') != 'commit':
-            raise ValueError('Invalid Android delivery record ref')
-        commit = self.api.request('git/commits/' + ref['object']['sha'])
-        if (commit.get('sha') != ref['object']['sha'] or commit.get('parents') != []
+        commit = self.api.request('git/commits/' + sha)
+        if (commit.get('sha') != sha or commit.get('parents') != []
                 or commit.get('tree', {}).get('sha') != EMPTY_TREE):
             raise ValueError('Invalid Android delivery record commit')
         value = json.loads(commit['message'])
