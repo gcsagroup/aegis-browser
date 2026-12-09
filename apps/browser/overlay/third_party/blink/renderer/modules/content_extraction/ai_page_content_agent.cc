@@ -2158,7 +2158,7 @@ bool ProcessAriaStateButtonNode(
       !EqualIgnoringAsciiCase(checked, "false")) {
     return false;
   }
-  return ProcessAriaFormControlNode(object, element, attributes);
+  return ProcessAriaFormControlNode(element, role, attributes);
 }
 
 // Returns a modal/modeless dialog attribute type if relevant.
@@ -3462,7 +3462,8 @@ AIPageContentAgent::ContentBuilder::MaybeGenerateContentNodeImpl(
           mojom::blink::FormControlType::kButtonButton;
     }
   } else if (const auto value = element && actionable_mode() && IsVisible(object)
-                 ? GetEditableRootTextForReplacement(WebElement(element))
+                 ? GetEditableRootTextForReplacement(
+                       WebElement(DynamicTo<Element>(object.GetNode())))
                  : std::nullopt;
              value) {
     // One shared complete-root value definition is also used for native CAS.

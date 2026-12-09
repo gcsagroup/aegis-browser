@@ -662,3 +662,4 @@
 0662-fix-webui-checks-and-native-command-decoding.patch
 0663-reserve-aegis-generated-resource-capacity.patch
 0664-adapt-actor-pause-and-storage-hook-build-boundaries.patch
+0665-adapt-apc-state-and-editable-root-calls-to-158.patch

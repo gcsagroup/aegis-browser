@@ -1,0 +1,36 @@
+From 3861372cd227d8373e638988ca34b02e16db7bbb Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 15:31:01 +0800
+Subject: [PATCH] fix(build): adapt APC state and editable-root call sites to
+ Chromium 158
+
+---
+ .../modules/content_extraction/ai_page_content_agent.cc      | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
+index fc722ea2b6fee36a5818c45f448c1a8c4188b86e..948e885e3a5b7d54974268602675db5b4ac4aa0c 100644
+--- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
++++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
+@@ -2158,7 +2158,7 @@ bool ProcessAriaStateButtonNode(
+       !EqualIgnoringAsciiCase(checked, "false")) {
+     return false;
+   }
+-  return ProcessAriaFormControlNode(object, element, attributes);
++  return ProcessAriaFormControlNode(element, role, attributes);
+ }
+ 
+ // Returns a modal/modeless dialog attribute type if relevant.
+@@ -3462,7 +3462,8 @@ AIPageContentAgent::ContentBuilder::MaybeGenerateContentNodeImpl(
+           mojom::blink::FormControlType::kButtonButton;
+     }
+   } else if (const auto value = element && actionable_mode() && IsVisible(object)
+-                 ? GetEditableRootTextForReplacement(WebElement(element))
++                 ? GetEditableRootTextForReplacement(
++                       WebElement(DynamicTo<Element>(object.GetNode())))
+                  : std::nullopt;
+              value) {
+     // One shared complete-root value definition is also used for native CAS.
+-- 
+2.55.0.windows.3
+
