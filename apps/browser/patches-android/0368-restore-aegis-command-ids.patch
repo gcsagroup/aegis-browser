@@ -1,0 +1,27 @@
+From 9b03607b5748e8569354851a2fd833882da43eaa Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 16:28:31 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E8=A1=A5=E9=BD=90=E5=A2=9E?=
+ =?UTF-8?q?=E5=BC=BA=E5=8A=9F=E8=83=BD=E5=92=8C=20Markdown=20=E7=9A=84?=
+ =?UTF-8?q?=E6=97=A2=E6=9C=89=E5=91=BD=E4=BB=A4=E5=8F=B7?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/app/chrome_command_ids.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index ba6554fa87034efb2aa1b27760310385714a5107..cd452e0dae9278e9e4407b3be82b409415596ba6 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -286,6 +286,8 @@
+ #define IDC_SHOW_TTC_MENU 40306
+ #define IDC_SHOW_AEGIS                  40310
+ #define IDC_SHOW_AEGIS_AGENT            40311
++#define IDC_AEGIS_ENHANCEMENTS          40312
++#define IDC_AEGIS_MARKDOWN              40313
+ 
+ // Spell-check
+ #define IDC_SPELLCHECK_SUGGESTION_0     41000
