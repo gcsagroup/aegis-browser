@@ -982,7 +982,7 @@ void AssistantPageActions::PauseWorkspace(base::OnceCallback<void(bool)> acknowl
   ClearObservedControls();
   auto owner = lifetime_weak_factory_.GetWeakPtr();
   auto* task = service_ && task_ ? service_->GetTask(*task_) : nullptr;
-  if (task && !task->IsUnderUserControl()) task->Pause(false, true);
+  if (task && !task->IsUnderUserControl()) task->Pause(false);
   if (!owner || stopping_) return;
   auto* frame = content::RenderFrameHost::FromID(target_frame_);
   if (!task || !frame || !frame->IsRenderFrameLive()) {
