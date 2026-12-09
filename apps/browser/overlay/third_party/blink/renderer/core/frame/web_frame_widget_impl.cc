@@ -3964,6 +3964,9 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
 }
 
 struct WebFrameWidgetImpl::WindowOpenInputScope {
+  STACK_ALLOCATED();
+
+ public:
   const WebInputEvent* event;
   LocalFrameToken source_frame;
   DocumentToken source_document;
