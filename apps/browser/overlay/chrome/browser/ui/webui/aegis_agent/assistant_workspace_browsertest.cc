@@ -337,7 +337,7 @@ document.addEventListener('visibilitychange',()=>visibilityLog.push(document.vis
     ASSERT_FALSE(pending.IsReady());
     ASSERT_EQ(actor::ActorTask::State::kActing, task->GetState());
     const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
-    task->Pause(from_actor, /*cancel_existing_action=*/true);
+    task->Pause(from_actor);
     EXPECT_TRUE(runner->ControlPauseRequested());
     EXPECT_FALSE(pending.IsReady());  // Never StopTask inside Pause's Act callback.
     ASSERT_TRUE(pending.Wait());
@@ -526,7 +526,7 @@ class AssistantWorkspaceUiLifecycleBrowserTest : public AssistantWorkspaceBrowse
     auto* task = service->GetTaskFromTab(*tab); ASSERT_TRUE(task);
     ASSERT_TRUE(task->IsActingOnTab(tab->GetHandle()));
     const auto task_id = task->id();
-    auto* manager = service->GetActorUiStateManager(); ASSERT_TRUE(manager);
+    auto* manager = service->GetActorUiStateManagerForTesting(); ASSERT_TRUE(manager);
     auto* ui = actor::ui::ActorUiTabControllerInterface::From(tab); ASSERT_TRUE(ui);
     // Positive control: an ordinary queued update must not clear a live task.
     base::test::TestFuture<actor::mojom::ActionResultPtr> live;

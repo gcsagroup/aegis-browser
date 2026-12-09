@@ -661,3 +661,4 @@
 0661-constrain-window-open-input-attribution-scope-to-stack.patch
 0662-fix-webui-checks-and-native-command-decoding.patch
 0663-reserve-aegis-generated-resource-capacity.patch
+0664-adapt-actor-pause-and-storage-hook-build-boundaries.patch

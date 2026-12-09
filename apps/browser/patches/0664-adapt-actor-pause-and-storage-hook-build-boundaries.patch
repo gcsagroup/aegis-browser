@@ -1,0 +1,82 @@
+From 3bb52298d6efaf722b595aedc030f7a32a7a24a7 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 12:12:24 +0800
+Subject: [PATCH] fix(build): preserve Actor pause and storage hook boundaries
+ on Chromium 158
+
+---
+ .../browser/ui/webui/aegis_agent/assistant_page_actions.cc   | 2 +-
+ .../ui/webui/aegis_agent/assistant_workspace_browsertest.cc  | 4 ++--
+ content/public/browser/content_browser_client.cc             | 5 +++++
+ content/public/browser/content_browser_client.h              | 4 +---
+ 4 files changed, 9 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+index f55a12d70be404fd8ac60e9b8093947ee4eaace2..39256dfa7eb95550dc3fdb354f82849f1453edf9 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+@@ -982,7 +982,7 @@ void AssistantPageActions::PauseWorkspace(base::OnceCallback<void(bool)> acknowl
+   ClearObservedControls();
+   auto owner = lifetime_weak_factory_.GetWeakPtr();
+   auto* task = service_ && task_ ? service_->GetTask(*task_) : nullptr;
+-  if (task && !task->IsUnderUserControl()) task->Pause(false, true);
++  if (task && !task->IsUnderUserControl()) task->Pause(false);
+   if (!owner || stopping_) return;
+   auto* frame = content::RenderFrameHost::FromID(target_frame_);
+   if (!task || !frame || !frame->IsRenderFrameLive()) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index 1e111bee150542cc512fc52d7952b47bbb1181fa..f531875f9ba38781c740bb6ff957709496d3f873 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -337,7 +337,7 @@ document.addEventListener('visibilitychange',()=>visibilityLog.push(document.vis
+     ASSERT_FALSE(pending.IsReady());
+     ASSERT_EQ(actor::ActorTask::State::kActing, task->GetState());
+     const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
+-    task->Pause(from_actor, /*cancel_existing_action=*/true);
++    task->Pause(from_actor);
+     EXPECT_TRUE(runner->ControlPauseRequested());
+     EXPECT_FALSE(pending.IsReady());  // Never StopTask inside Pause's Act callback.
+     ASSERT_TRUE(pending.Wait());
+@@ -526,7 +526,7 @@ class AssistantWorkspaceUiLifecycleBrowserTest : public AssistantWorkspaceBrowse
+     auto* task = service->GetTaskFromTab(*tab); ASSERT_TRUE(task);
+     ASSERT_TRUE(task->IsActingOnTab(tab->GetHandle()));
+     const auto task_id = task->id();
+-    auto* manager = service->GetActorUiStateManager(); ASSERT_TRUE(manager);
++    auto* manager = service->GetActorUiStateManagerForTesting(); ASSERT_TRUE(manager);
+     auto* ui = actor::ui::ActorUiTabControllerInterface::From(tab); ASSERT_TRUE(ui);
+     // Positive control: an ordinary queued update must not clear a live task.
+     base::test::TestFuture<actor::mojom::ActionResultPtr> live;
+diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
+index 53fa92736af79848915057f06299c126c246b6c4..5959d39d76142a4407ab4d34a8c76b02825eb029 100644
+--- a/content/public/browser/content_browser_client.cc
++++ b/content/public/browser/content_browser_client.cc
+@@ -1827,6 +1827,11 @@ bool ContentBrowserClient::ShouldUseFirstPartyStorageKey(
+   return false;
+ }
+ 
++bool ContentBrowserClient::ShouldUseFirstPartyStorageKeyForFrame(
++    RenderFrameHost* frame, const url::Origin& origin) {
++  return ShouldUseFirstPartyStorageKey(origin);
++}
++
+ RenderFrameHost* ContentBrowserClient::GetEffectiveTopFrameForPartitioning(
+     RenderFrameHost* render_frame_host) {
+   return nullptr;
+diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
+index 71c75ba0fb1f4e4944037cde89be989abbaf1f5c..4c4a9adae8afd851b449d60265e97e2ae54e8bf1 100644
+--- a/content/public/browser/content_browser_client.h
++++ b/content/public/browser/content_browser_client.h
+@@ -3070,9 +3070,7 @@ class CONTENT_EXPORT ContentBrowserClient {
+ 
+   // 允许嵌入方按正在提交的来源和宿主框架细化存储键；默认沿用既有来源策略。
+   virtual bool ShouldUseFirstPartyStorageKeyForFrame(
+-      RenderFrameHost* frame, const url::Origin& origin) {
+-    return ShouldUseFirstPartyStorageKey(origin);
+-  }
++      RenderFrameHost* frame, const url::Origin& origin);
+ 
+   // Returns the RenderFrameHost that should act as the effective top-level
+   // frame for `render_frame_host`, or nullptr to fall back to the document
+-- 
+2.55.0.windows.3
+
