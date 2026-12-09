@@ -31,6 +31,11 @@
 #include "ui/events/keycodes/dom/dom_code.h"
 #include "ui/events/keycodes/dom/dom_key.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
+#include "base/files/file.h"
+#include "net/log/net_log_capture_mode.h"
+#include "net/log/file_net_log_observer.h"
+#include "services/network/public/mojom/net_log.mojom.h"
+#include "services/network/public/mojom/network_context.mojom.h"
 #include "base/files/file_enumerator.h"
 #include "base/files/file_util.h"
 #include "base/files/important_file_writer.h"
@@ -4740,7 +4745,7 @@ IN_PROC_BROWSER_TEST_F(AssistantScenarioBrowserTest, MANUAL_ScenarioDriver) {
       const auto* data = target ? AssistantTabData::FromWebContents(target) : nullptr;
       const auto has_picker_layer = [](const auto& self, ui::Layer* layer) -> bool {
         if (!layer || !layer->visible()) return false;
-        if (layer->name() == "ScreenshotRegionSelectionLayer") return true;
+        if (layer->name() == "ScreenshotFlow:RegionSelection") return true;
         for (const auto& child : layer->children())
           if (self(self, child.get())) return true;
         return false;
@@ -13449,16 +13454,6 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
       }));
   ASSERT_TRUE(form_server.Start());
   const GURL accepted_url = form_server.GetURL("/accepted");
-  std::atomic<bool> protected_post{false};
-  content::URLLoaderInterceptor submission_policy(base::BindLambdaForTesting(
-      [&](content::URLLoaderInterceptor::RequestParams* params) {
-        const auto& request = params->url_request;
-        if (request.url == accepted_url && request.method == "POST") {
-          protected_post.store(request.load_flags &
-                               net::LOAD_DISABLE_POST_RETRY_ON_IO_ERROR);
-        }
-        return false;
-      }));
   ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), form_server.GetURL("/form")));
   RefreshDocumentGrant();
   ASSERT_EQ(Permission("grant").FindInt("revision"), 1);
@@ -13481,6 +13476,24 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
   EXPECT_EQ("0", content::EvalJs(page(), "sessionStorage.getItem('mousedown')"));
   EXPECT_EQ("0", content::EvalJs(page(), "sessionStorage.getItem('submit')"));
   EXPECT_EQ("0", content::EvalJs(page(), "sessionStorage.getItem('formdata')"));
+  // Navigation factories may terminate through the Access proxy's fresh
+  // NetworkContext, outside URLLoaderInterceptor. Observe the actual network
+  // request instead, without replacing its factory or changing its policy.
+  base::ScopedAllowBlockingForTesting allow_file_io;
+  base::ScopedTempDir net_log_dir;
+  ASSERT_TRUE(net_log_dir.CreateUniqueTempDir());
+  const auto net_log_path = net_log_dir.GetPath().AppendASCII("approved-post.json");
+  base::File net_log_file(net_log_path,
+                          base::File::FLAG_CREATE | base::File::FLAG_WRITE);
+  ASSERT_TRUE(net_log_file.IsValid());
+  mojo::Remote<network::mojom::NetLogExporter> net_log;
+  page()->GetPrimaryMainFrame()->GetStoragePartition()->GetNetworkContext()
+      ->CreateNetLogExporter(net_log.BindNewPipeAndPassReceiver());
+  base::test::TestFuture<int32_t> log_started;
+  net_log->Start(std::move(net_log_file), base::DictValue(),
+                 net::NetLogCaptureMode::kDefault, net::NetLogFileFormat::kJson,
+                 4 * 1024 * 1024, log_started.GetCallback());
+  ASSERT_EQ(net::OK, log_started.Get());
   auto envelope = Envelope("ordinary-real-post", 1, base::DictValue()
       .Set("operation", "approved-submit").Set("challenge", *prepared.FindString("challenge"))
       .Set("callId", "post-call"));
@@ -13508,7 +13521,36 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
   EXPECT_TRUE(*result.Get<0>().FindString("status") == "applied" ||
               *result.Get<0>().FindString("status") == "document-changed");
   EXPECT_EQ(net::test_server::METHOD_POST, method);
-  EXPECT_TRUE(protected_post.load());
+  base::test::TestFuture<int32_t> log_stopped;
+  net_log->Stop(base::DictValue(), log_stopped.GetCallback());
+  ASSERT_EQ(net::OK, log_stopped.Get());
+  std::string net_log_bytes;
+  ASSERT_TRUE(base::ReadFileToStringWithMaxSize(net_log_path, &net_log_bytes,
+                                              4 * 1024 * 1024));
+  const auto log = base::JSONReader::ReadDict(net_log_bytes, base::JSON_PARSE_RFC);
+  ASSERT_TRUE(log);
+  const auto* event_types = log->FindDictByDottedPath("constants.logEventTypes");
+  ASSERT_TRUE(event_types);
+  const auto start_job = event_types->FindInt("URL_REQUEST_START_JOB");
+  ASSERT_TRUE(start_job);
+  const auto* events = log->FindList("events");
+  ASSERT_TRUE(events);
+  int actual_posts = 0;
+  for (const auto& value : *events) {
+    const auto* event = value.GetIfDict();
+    if (!event || event->FindInt("type") != start_job) continue;
+    const auto* params = event->FindDict("params");
+    if (!params || !params->FindString("url") ||
+        *params->FindString("url") != accepted_url.spec() ||
+        !params->FindString("method") || *params->FindString("method") != "POST")
+      continue;
+    ++actual_posts;
+    const auto flags = params->FindInt("load_flags");
+    ASSERT_TRUE(flags);
+    EXPECT_TRUE(*flags & net::LOAD_DISABLE_POST_RETRY_ON_IO_ERROR);
+    RecordProperty("approved_post_load_flags", *flags);
+  }
+  EXPECT_EQ(1, actual_posts);
   EXPECT_NE(std::string::npos, body.find("display=Alice"));
   EXPECT_NE(std::string::npos, body.find("mode=save"));
   EXPECT_NE(std::string::npos, body.find("notify=yes"));
