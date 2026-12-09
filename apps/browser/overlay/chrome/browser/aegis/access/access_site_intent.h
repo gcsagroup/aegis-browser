@@ -12,6 +12,8 @@
 #include "components/aegis_access/access_route_types.h"
 #include "components/aegis_access/site_proxy_rule_group.h"
 
+class GURL;
+
 namespace aegis::access {
 
 // Product-facing per-host Access intent. Distinct from publication/ACK and
@@ -96,6 +98,9 @@ AccessSiteHostResult MakeAccessSiteHost(std::string_view exact_host);
 AccessSiteHostResult CanonicalWebsiteHost(const AccessSiteHost& host);
 // Strips scheme/userinfo/path/port and lowercases into an exact-host key.
 AccessSiteHostResult NormalizeAccessSiteHost(std::string_view raw);
+
+// 仅从浏览器确认的 HTTP(S) 导航 URL 生成站点键，用于绑定查询和工具栏展示。
+AccessSiteHostResult ResolveTrustedNavigationHost(const GURL& committed_url);
 
 // Maps product intent onto ordinary site-group AccessMode boundaries.
 // allow -> kProxy, off -> kDirect, block -> nullopt (not ordinary).

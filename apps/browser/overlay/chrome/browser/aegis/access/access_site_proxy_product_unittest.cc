@@ -62,8 +62,10 @@
 #include "base/test/simple_test_tick_clock.h"
 #include "base/test/task_environment.h"
 #include "base/uuid.h"
-#include "chrome/browser/aegis/access/access_options_service.h"
-#include "components/aegis_access/access_test_node_test_fixture.h"
+// 手动节点用例及其服务和测试数据均由 is_mac 分支启用。
+#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck
+#include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
+#include "components/aegis_access/access_test_node_test_fixture.h"  // nogncheck
 #endif
 
 namespace aegis::access {

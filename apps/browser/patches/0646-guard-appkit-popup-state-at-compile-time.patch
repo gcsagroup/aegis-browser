@@ -1,0 +1,31 @@
+From c6e8f0d75fbfc712d9d3bd83eb0ffc084f9e40ca Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Wed, 9 Dec 2026 02:20:19 +0800
+Subject: [PATCH] Compile the AppKit popup state fallback only on macOS
+
+
+diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+index 04d8c714c04fbef298e22b4fd8dd2f475f5b49d1..fe2d5e1541253db20105ae7a915de27115e33792 100644
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -2087,13 +2087,14 @@ void LocationBarView::ValidatePopupState(OmniboxPopupState state) {
+       break;
+     }
+     case OmniboxPopupState::kAim: {
+-      // AppKit can leave the native child window hidden even after a fullscreen
+-      // request has been declined. The presenter still owns that open widget
+-      // until it receives a close or the model dismisses it.
++#if BUILDFLAG(IS_MAC)
++      // AppKit 拒绝全屏请求后可能隐藏子窗口。关闭前，展示器仍持有该窗口。
+       const bool aim_is_open =
+-          aim_is_shown ||
+-          (BUILDFLAG(IS_MAC) && omnibox_popup_aim_presenter_ &&
+-           omnibox_popup_aim_presenter_->HasOpenWidget());
++          aim_is_shown || (omnibox_popup_aim_presenter_ &&
++                           omnibox_popup_aim_presenter_->HasOpenWidget());
++#else
++      const bool aim_is_open = aim_is_shown;
++#endif
+       DCHECK(!classic_is_open && aim_is_open)
+           << "Widget state mismatch in kAim: classic=" << classic_is_open
+           << " aim=" << aim_is_shown;

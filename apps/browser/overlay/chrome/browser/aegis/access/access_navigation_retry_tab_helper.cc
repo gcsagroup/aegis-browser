@@ -20,8 +20,7 @@
 #include "ui/base/page_transition_types.h"
 
 #if BUILDFLAG(IS_MAC)
-#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
-#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
 #include "content/public/browser/page.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/reload_type.h"
@@ -41,8 +40,8 @@ class RequiredProxyPageSource final : public base::SupportsUserData::Data {
   const GURL source;
 };
 
-GURL PinnedOrigin(Profile* profile, const GURL& url) {
-  return url.SchemeIsHTTPOrHTTPS() && StrictSiteProxyGroupForUrl(profile, url)
+GURL PinnedOrigin(content::BrowserContext* context, const GURL& url) {
+  return url.SchemeIsHTTPOrHTTPS() && StrictSiteProxyGroupForUrl(context, url)
              ? url::Origin::Create(url).GetURL()
              : GURL();
 }
@@ -52,13 +51,13 @@ GURL AccessNavigationRetryTabHelper::RequiredProxySourceForFrame(
     content::RenderFrameHost* frame) {
   if (!frame) return {};
   auto* top = frame->GetOutermostMainFrame();
-  auto* profile = Profile::FromBrowserContext(top->GetBrowserContext());
+  auto* context = top->GetBrowserContext();
   const auto* attached = static_cast<const RequiredProxyPageSource*>(
       top->GetPage().GetUserData(&kRequiredProxyPageKey));
-  if (attached && StrictSiteProxyGroupForUrl(profile, attached->source)) {
+  if (attached && StrictSiteProxyGroupForUrl(context, attached->source)) {
     return attached->source;
   }
-  return PinnedOrigin(profile, top->GetLastCommittedURL());
+  return PinnedOrigin(context, top->GetLastCommittedURL());
 }
 
 void AccessNavigationRetryTabHelper::TrackRequiredProxyNavigation(
@@ -83,7 +82,7 @@ void AccessNavigationRetryTabHelper::TrackRequiredProxyNavigation(
     const auto* previous = static_cast<const RequiredProxyPageSource*>(
         navigation.GetNavigationEntry()->GetUserData(&kRequiredProxyPageKey));
     if (previous) {
-      inherited = PinnedOrigin(Profile::FromBrowserContext(tab->GetBrowserContext()), previous->source);
+      inherited = PinnedOrigin(tab->GetBrowserContext(), previous->source);
     }
   }
   if (inherited.is_empty() &&
@@ -92,7 +91,7 @@ void AccessNavigationRetryTabHelper::TrackRequiredProxyNavigation(
     inherited = RequiredProxySourceForFrame(tab->GetPrimaryMainFrame());
   }
   if (inherited.is_empty()) {
-    inherited = PinnedOrigin(Profile::FromBrowserContext(tab->GetBrowserContext()),
+    inherited = PinnedOrigin(tab->GetBrowserContext(),
                              navigation.GetURL());
   }
   self->required_proxy_navigations_.try_emplace(navigation.GetNavigationId(), inherited);
@@ -121,7 +120,7 @@ bool AccessNavigationRetryTabHelper::IsRequiredProxyNavigation(
       return true;
     }
   }
-  return !PinnedOrigin(Profile::FromBrowserContext(tab->GetBrowserContext()),
+  return !PinnedOrigin(tab->GetBrowserContext(),
                        navigation.GetURL())
               .is_empty();
 }
@@ -136,7 +135,7 @@ GURL AccessNavigationRetryTabHelper::RequiredProxySourceForNavigation(
     int64_t id, const GURL& target) {
   auto& source = required_proxy_navigations_[id];
   if (source.is_empty()) {
-    source = PinnedOrigin(Profile::FromBrowserContext(web_contents()->GetBrowserContext()),
+    source = PinnedOrigin(web_contents()->GetBrowserContext(),
                           target);
   }
   return source;

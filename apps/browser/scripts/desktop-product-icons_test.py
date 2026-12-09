@@ -105,6 +105,18 @@ class DesktopProductIconsTest(unittest.TestCase):
         self.assertRegex(hub, r'srcset="chrome://theme/current-channel-logo@1x 1x,\s+'
                               r'chrome://theme/current-channel-logo@2x 2x"')
 
+    def test_version_logo_has_a_component_target(self):
+        # 版本页可被禁止依赖 //chrome 的组件打包，原生和 WebUI 仍应取同一套品牌图。
+        page = read("components/webui/version/resources/BUILD.gn")
+        config, = re.findall(r'import\("//([^"]+/desktop_icon\.gni)"\)', page)
+        target, = re.findall(r'aegis_icon_target = "//([^"]+)"', read(config))
+        self.assertTrue(target.startswith("components/"), target)
+        self.assertIn('$aegis_icon_target:version_ui_logo', page)
+        self.assertIn('"version_ui"', read(target + "/BUILD.gn"))
+        source, = re.findall(r'inputs = \[ "//([^"]+\.png)" \]', read(target + "/BUILD.gn"))
+        installer_icon = "chrome/app/theme/gcsa_aegis/mac/Assets.xcassets/AppIcon.appiconset/appicon_256.png"
+        self.assertEqual((OVERLAY / source).read_bytes(), (OVERLAY / installer_icon).read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()

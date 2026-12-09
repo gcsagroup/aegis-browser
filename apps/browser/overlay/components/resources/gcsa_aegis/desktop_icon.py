@@ -1,4 +1,4 @@
-"""将桌面应用 PNG 封装为 Chromium 产品页要求的独立 SVG，保持首次启动的淡入效果。"""
+"""把桌面品牌 PNG 封装成独立 SVG，供原生启动流程和 WebUI 共用。"""
 
 import base64
 from pathlib import Path

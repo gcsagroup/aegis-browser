@@ -25,7 +25,6 @@
 #include "url/gurl.h"
 
 class Profile;
-namespace net { class SchemefulSite; }
 namespace content { class WebContents; }
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 #include "base/callback_list.h"
@@ -39,10 +38,6 @@ namespace content { class WebContents; }
 namespace aegis::access {
 
 #if BUILDFLAG(IS_MAC)
-// 精确主机的节点绑定在启动时即可读取。调用方须传入浏览器确认的顶层 URL。
-std::optional<std::string> StrictSiteProxyGroupForUrl(Profile* profile,
-                                                      const GURL& url);
-bool StrictSiteProxyMayOwnSite(Profile* profile, const net::SchemefulSite& site);
 class AccessOptionsService;
 class TestProfilePublicationAttempt;
 #endif

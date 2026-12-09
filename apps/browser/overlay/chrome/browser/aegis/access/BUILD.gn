@@ -292,6 +292,25 @@ if (is_mac) {
   }
 }
 
+# macOS 的导航和请求工厂直接读持久化绑定，不能依赖会反向使用导航代码的弹窗控制器。
+if (is_mac) {
+  source_set("access_strict_site_proxy_mac") {
+    sources = [
+      "access_strict_site_proxy_mac.cc",
+      "access_strict_site_proxy_mac.h",
+    ]
+    deps = [
+      ":access_site_intent",
+      "//base",
+      "//chrome/browser/profiles:profile",
+      "//chrome/common/aegis",
+      "//components/prefs",
+      "//net",
+      "//url",
+    ]
+  }
+}
+
 source_set("access_navigation_retry_tab_helper") {
   sources = [
     "access_navigation_retry_tab_helper.cc",
@@ -306,6 +325,9 @@ source_set("access_navigation_retry_tab_helper") {
     "//components/error_page/content/browser",
     "//ui/base",
   ]
+  if (is_mac) {
+    deps += [ ":access_strict_site_proxy_mac" ]
+  }
 }
 
 test("access_navigation_retry_tab_helper_unittests") {
@@ -458,6 +480,9 @@ source_set("access_proxying_url_loader_factory") {
     "//services/network/public/mojom",
     "//url",
   ]
+  if (is_mac) {
+    deps += [ ":access_strict_site_proxy_mac" ]
+  }
 }
 
 source_set("access_rule_store") {
@@ -610,6 +635,7 @@ source_set("access_site_proxy_bubble") {
     "//chrome/browser/aegis:profile_support",
     "//chrome/browser/profiles:profile",
     "//chrome/common:channel_info",
+    "//chrome/common/aegis",
     "//components/aegis_access",
     "//components/prefs",
     "//components/version_info:channel",
@@ -625,6 +651,7 @@ source_set("access_site_proxy_bubble") {
   if (is_mac) {
     deps += [
       ":access_options_service",
+      ":access_strict_site_proxy_mac",
       "//third_party/blink/public/mojom:android_mojo_bindings",
     ]
   }
@@ -707,7 +734,10 @@ test("access_service_coordinator_unittests") {
   ]
   if (is_mac) {
     sources += [ "//components/aegis_access/access_test_node_test_fixture.h" ]
-    deps += [ ":access_options_service" ]
+    deps += [
+      ":access_options_service",
+      ":access_strict_site_proxy_mac",
+    ]
   }
   data_deps = [ "//content/shell:pak" ]
 }

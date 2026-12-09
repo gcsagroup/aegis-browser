@@ -1,0 +1,19 @@
+From 2e32554c1d09c198c68be5cfc986b349dab4ada8 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Wed, 9 Dec 2026 00:24:01 +0800
+Subject: [PATCH] Reserve enough GRIT IDs for the Aegis WebUI resources
+
+
+diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
+index ecf0b28d9897817ca7e62ba5c3a416a899e1801b..06d67db1ead2b2fdcce00e7b7f0caf2a653bb64e 100644
+--- a/tools/gritsettings/resource_ids.spec
++++ b/tools/gritsettings/resource_ids.spec
+@@ -888,7 +888,7 @@
+    "includes": [5160],
+   },
+   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/aegis/resources.grd": {
+-    "META": {"sizes": {"includes": [64]}},
++    "META": {"sizes": {"includes": [70]}},
+     "includes": [5170],
+   },
+   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/aegis_agent/resources.grd": {
