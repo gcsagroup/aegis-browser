@@ -232,9 +232,16 @@ rg -Fq 'BuildOrdinarySiteGroupMutation' \
 rg -Fq 'kBlockNotOrdinary' \
   "$BROWSER_DIR/overlay/chrome/browser/aegis/access/access_site_intent.h" ||
   fail "site intent API must keep block outside ordinary DIRECT publication"
-rg -Fq 'ResolveTrustedNavigationHost' \
-  "$BROWSER_DIR/overlay/chrome/browser/aegis/access/access_site_proxy_bubble_model.h" ||
+# 站点模块负责规范化主机；弹窗和严格代理查询必须复用同一入口。
+rg -Fq 'ResolveTrustedNavigationHost(const GURL& committed_url)' \
+  "$BROWSER_DIR/overlay/chrome/browser/aegis/access/access_site_intent.h" ||
+  fail "site intent must expose trusted navigation host resolution"
+rg -Fq 'ResolveTrustedNavigationHost(committed_url)' \
+  "$BROWSER_DIR/overlay/chrome/browser/aegis/access/access_site_proxy_bubble_model.cc" ||
   fail "toolbar bubble must resolve trusted committed navigation hosts only"
+rg -Fq 'ResolveTrustedNavigationHost(url)' \
+  "$BROWSER_DIR/overlay/chrome/browser/aegis/access/access_strict_site_proxy_mac.cc" ||
+  fail "strict site proxy lookup must use the shared trusted host resolver"
 rg -Fq 'AccessSiteConnectionState' \
   "$BROWSER_DIR/overlay/chrome/browser/aegis/access/access_site_proxy_bubble_model.h" ||
   fail "toolbar bubble must keep connection state distinct from site intent"
