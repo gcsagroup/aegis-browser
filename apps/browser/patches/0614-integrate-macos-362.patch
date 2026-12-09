@@ -3827,15 +3827,15 @@ index 25b3ea303a3ea721e78352ad77d376440ff7e1e4..8b56b3f752df73f8e1a62c90455f8dbd
  #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
    base::ScopedClosureRunner quota_visibility_;
 diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
-index e54591f18cf217a44f5150acd1cb755398a3a70b..3864810102b992ad304731a9649960e8c9bb8f21 100644
+index aee8798f5e49162c850b9d58729878996b1b5bcb..3864810102b992ad304731a9649960e8c9bb8f21 100644
 --- a/chrome/browser/ui/webui/help/aegis_github_update.h
 +++ b/chrome/browser/ui/webui/help/aegis_github_update.h
 @@ -21,8 +21,8 @@ class SimpleURLLoader;
  
  namespace aegis {
  // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
--inline constexpr char kProductVersion[] = "7.6.0.349";
--inline constexpr char kProductVersionLabel[] = "Ver 7.6 (349)";
+-inline constexpr char kProductVersion[] = "7.6.0.361";
+-inline constexpr char kProductVersionLabel[] = "Ver 7.6 (361)";
 +inline constexpr char kProductVersion[] = "8.0.0.362";
 +inline constexpr char kProductVersionLabel[] = "Ver 8.0 (362)";
  inline constexpr char kReleaseAPI[] =

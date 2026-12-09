@@ -610,8 +610,11 @@
 0610-access-check-all-shared-vless-profile-vectors.patch
 0611-access-verify-dev-share-cap.patch
 0612-access-reject-oversize-share-before-preview.patch
+0613-bump-desktop-build-360.patch
+0614-bump-desktop-build-361.patch
 0613-mac-site-content-language.patch
 0614-integrate-macos-362.patch
+0615-bump-desktop-build-364.patch
 0615-integrate-desktop-account-sync-and-shield.patch
 0616-preserve-settings-lifecycle-for-desktop-tools.patch
 0617-show-site-route-in-proxy-heading.patch
@@ -636,6 +639,8 @@
 0636-clarify-signed-out-shield-proxy-actions.patch
 0637-redesign-signed-out-proxy-row.patch
 0638-preserve-embedded-settings-card-shadows.patch
+0639-bump-desktop-build-371.patch
+0640-bump-desktop-build-372.patch
 0639-aegis-dsh-sidebar-chat.patch
 0640-aegis-assistant-readonly-apc.patch
 0641-aegis-assistant-native-reading.patch
