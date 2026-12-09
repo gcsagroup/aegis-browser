@@ -28,6 +28,7 @@ export class SettingsAegisPageElement extends PolymerElement {
   static get properties() {
     return {
       mode: {type: String},
+      nativeAssistant_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisNativeAssistant')},
       linkAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisLinkAvailable')},
       needsSignin_: {type: Boolean, value: false},
       signinFailed_: {type: Boolean, value: false},
@@ -35,6 +36,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     };
   }
   declare mode: string;
+  declare protected nativeAssistant_: boolean;
   declare protected linkAvailable_: boolean;
   declare protected needsSignin_: boolean;
   declare protected signinFailed_: boolean;
@@ -342,7 +344,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     i18n.setLocale(loadTimeData.getString('aegisLocale'));
     this.translate_ = i18n.t;
     i18n.translate(this.checkedRoot_());
-    if (this.mode === 'ai') {
+    if (this.mode === 'ai' && this.nativeAssistant_) {
       const cleanups: Array<() => void> = [];
       this.cleanup_ = () => { for (const cleanup of cleanups) cleanup(); };
       cleanups.push(initializeAssistantModels(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value), value => { this.formDirty_ = value; }));

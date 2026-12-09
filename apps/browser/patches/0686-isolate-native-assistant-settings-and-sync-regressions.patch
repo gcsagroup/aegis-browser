@@ -1,0 +1,155 @@
+From 64decc3d8b5836d5b733c556bf9d6480900b5529 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 03:23:40 +0800
+Subject: [PATCH] fix(assistant): isolate native settings from legacy frame
+ loading
+
+Expose the existing launch mode to settings presentation and retain legacy launches. Synchronize Native test observations while keeping strict input and POST assertions.
+---
+ .../resources/settings/aegis_page/aegis_page.html   |  5 ++++-
+ .../resources/settings/aegis_page/aegis_page.ts     |  4 +++-
+ .../assistant_page_actions_browsertest.cc           | 13 ++++++++++---
+ chrome/browser/ui/webui/settings/BUILD.gn           |  1 +
+ chrome/browser/ui/webui/settings/settings_ui.cc     |  2 ++
+ 5 files changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 0bba403cd0..eac82a8063 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -380,6 +380,7 @@
+ <template is="dom-if" if="[[isMode_(mode, 'tools')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe></template>
+ <template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe></template>
+ <template is="dom-if" if="[[isMode_(mode, 'ai')]]">
++<template is="dom-if" if="[[nativeAssistant_]]">
+   <section aria-labelledby="assistant-models-title">
+     <div class="section-heading row"><h2 id="assistant-models-title">模型</h2></div>
+     <p>连接你使用的模型服务，保存后可在助手中选择模型。</p>
+@@ -426,8 +427,10 @@
+       <div class="assistant-vision-dialog-actions"><button id="assistant-vision-dismiss" type="button">取消</button><button id="assistant-vision-confirm" class="primary" type="button">下载并开启</button></div>
+     </dialog>
+   </section>
++</template>
++<template is="dom-if" if="[[!nativeAssistant_]]">
+ <iframe class="legacy-frame" src="chrome://aegis/?settings=ai" title="$i18n{aegisAiTitle}"></iframe>
+-<iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=1" title="$i18n{aegisAgentSettingsTitle}"></iframe></template>
++<iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=1" title="$i18n{aegisAgentSettingsTitle}"></iframe></template></template>
+ <template is="dom-if" if="[[isMode_(mode, 'experiments')]]">
+   <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=experiments" title="$i18n{aegisExperimentsTitle}"></iframe>
+   <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a></section>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 63c2e0876f..cf8d03012f 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -28,6 +28,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+   static get properties() {
+     return {
+       mode: {type: String},
++      nativeAssistant_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisNativeAssistant')},
+       linkAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisLinkAvailable')},
+       needsSignin_: {type: Boolean, value: false},
+       signinFailed_: {type: Boolean, value: false},
+@@ -35,6 +36,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+     };
+   }
+   declare mode: string;
++  declare protected nativeAssistant_: boolean;
+   declare protected linkAvailable_: boolean;
+   declare protected needsSignin_: boolean;
+   declare protected signinFailed_: boolean;
+@@ -342,7 +344,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+     i18n.setLocale(loadTimeData.getString('aegisLocale'));
+     this.translate_ = i18n.t;
+     i18n.translate(this.checkedRoot_());
+-    if (this.mode === 'ai') {
++    if (this.mode === 'ai' && this.nativeAssistant_) {
+       const cleanups: Array<() => void> = [];
+       this.cleanup_ = () => { for (const cleanup of cleanups) cleanup(); };
+       cleanups.push(initializeAssistantModels(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value), value => { this.formDirty_ = value; }));
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+index e9ead30f5b..55ea46e566 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+@@ -2309,6 +2309,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, NativeSettingsRoutesAndEdit
+   ASSERT_TRUE(base::test::RunUntil([&]{return SettingsReady(page);}))<<SettingsSnapshot(page);
+   RecordProperty("direct_settings",SettingsSnapshot(page));
+   EXPECT_FALSE(frames.failed_legacy())<<"AI settings embeds an unavailable legacy agent frame";
++  EXPECT_FALSE(frames.saw_legacy())<<"Native model settings must not create legacy assistant frames";
+   EXPECT_TRUE(content::ExecJs(page,SettingsScript("control('#assistant-new').click();")));
+   const auto editor=content::EvalJs(page,SettingsScript(R"JS(
+     return (async()=>{const samples=[];
+@@ -8985,7 +8986,10 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
+   const auto refused = call(base::DictValue().Set("operation", "click")
+       .Set("ref", *observed.FindString("ref")).Set("nodeId", text_id));
+   ASSERT_TRUE(refused.FindString("status"));
+-  EXPECT_EQ("unknown", *refused.FindString("status"));
++  EXPECT_EQ("not-applied", *refused.FindString("status"));
++  ASSERT_TRUE(refused.FindString("failureCode"));
++  EXPECT_EQ("kInvalidDomNodeId", *refused.FindString("failureCode"));
++  EXPECT_EQ(true, refused.FindBool("inputStopped"));
+   EXPECT_EQ(0, content::EvalJs(page(), "window.mixedClicks"));
+   finish();
+ }
+@@ -13444,8 +13448,6 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
+         return response;
+       }));
+   ASSERT_TRUE(form_server.Start());
+-  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), form_server.GetURL("/form")));
+-  RefreshDocumentGrant();
+   const GURL accepted_url = form_server.GetURL("/accepted");
+   std::atomic<bool> protected_post{false};
+   content::URLLoaderInterceptor submission_policy(base::BindLambdaForTesting(
+@@ -13457,6 +13459,8 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
+         }
+         return false;
+       }));
++  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), form_server.GetURL("/form")));
++  RefreshDocumentGrant();
+   ASSERT_EQ(Permission("grant").FindInt("revision"), 1);
+   ASSERT_EQ(Begin("ordinary-real-post", 1).FindBool("accepted"), true);
+   const auto observed = ObserveSubmission("ordinary-real-post", 1);
+@@ -15231,6 +15235,9 @@ IN_PROC_BROWSER_TEST_F(AssistantDurationBrowserTest,
+   EXPECT_EQ(true, ended.Get<0>().FindBool("inputStopped"));
+   ASSERT_TRUE(base::test::RunUntil([&] { return !interruptions_.empty(); }));
+   EXPECT_EQ((std::vector<std::string>{"session-test/" + request}), interruptions_);
++  ASSERT_TRUE(base::test::RunUntil([&] {
++    return content::EvalJs(owned_page, "document.getElementById('name').value") == "m";
++  }));
+   EXPECT_EQ("m", content::EvalJs(owned_page, "document.getElementById('name').value"));
+ }
+ 
+diff --git a/chrome/browser/ui/webui/settings/BUILD.gn b/chrome/browser/ui/webui/settings/BUILD.gn
+index 4f6fdb6428..0d49f4c598 100644
+--- a/chrome/browser/ui/webui/settings/BUILD.gn
++++ b/chrome/browser/ui/webui/settings/BUILD.gn
+@@ -190,6 +190,7 @@ source_set("impl") {
+ 
+   deps = [
+     "//chrome/browser/ui/webui/aegis",
++    "//chrome/browser/ui/webui/aegis_agent:impl",
+     "//chrome/browser/resources/aegis:resources",
+     ":settings",
+     "//chrome/app:command_ids",
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+index 38ff9d1d0a..5ea6a143a2 100644
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
+ #include "chrome/browser/ui/webui/aegis/aegis_enhancement_handler.h"
+ #include "chrome/browser/ui/webui/aegis/aegis_gesture_handler.h"
+ #include "chrome/grit/aegis_resources_map.h"
+@@ -274,6 +275,7 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+           web_ui->GetWebContents()->GetBrowserContext(),
+           chrome::kChromeUISettingsHost);
+   web_ui->AddMessageHandler(std::make_unique<AegisUIHandler>());
++  html_source->AddBoolean("aegisNativeAssistant", aegis::assistant::IsAssistantMode());
+   web_ui->AddMessageHandler(std::make_unique<AegisEnhancementHandler>());
+   web_ui->AddMessageHandler(std::make_unique<AegisGestureHandler>());
+   for (const auto& resource : kAegisResources)
+-- 
+2.55.0.windows.3
+

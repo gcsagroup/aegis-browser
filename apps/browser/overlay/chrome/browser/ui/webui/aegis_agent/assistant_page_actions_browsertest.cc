@@ -2309,6 +2309,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, NativeSettingsRoutesAndEdit
   ASSERT_TRUE(base::test::RunUntil([&]{return SettingsReady(page);}))<<SettingsSnapshot(page);
   RecordProperty("direct_settings",SettingsSnapshot(page));
   EXPECT_FALSE(frames.failed_legacy())<<"AI settings embeds an unavailable legacy agent frame";
+  EXPECT_FALSE(frames.saw_legacy())<<"Native model settings must not create legacy assistant frames";
   EXPECT_TRUE(content::ExecJs(page,SettingsScript("control('#assistant-new').click();")));
   const auto editor=content::EvalJs(page,SettingsScript(R"JS(
     return (async()=>{const samples=[];
@@ -8985,7 +8986,10 @@ IN_PROC_BROWSER_TEST_F(AssistantActionsBrowserTest,
   const auto refused = call(base::DictValue().Set("operation", "click")
       .Set("ref", *observed.FindString("ref")).Set("nodeId", text_id));
   ASSERT_TRUE(refused.FindString("status"));
-  EXPECT_EQ("unknown", *refused.FindString("status"));
+  EXPECT_EQ("not-applied", *refused.FindString("status"));
+  ASSERT_TRUE(refused.FindString("failureCode"));
+  EXPECT_EQ("kInvalidDomNodeId", *refused.FindString("failureCode"));
+  EXPECT_EQ(true, refused.FindBool("inputStopped"));
   EXPECT_EQ(0, content::EvalJs(page(), "window.mixedClicks"));
   finish();
 }
@@ -13444,8 +13448,6 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
         return response;
       }));
   ASSERT_TRUE(form_server.Start());
-  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), form_server.GetURL("/form")));
-  RefreshDocumentGrant();
   const GURL accepted_url = form_server.GetURL("/accepted");
   std::atomic<bool> protected_post{false};
   content::URLLoaderInterceptor submission_policy(base::BindLambdaForTesting(
@@ -13457,6 +13459,8 @@ IN_PROC_BROWSER_TEST_F(AssistantSubmitApprovalBrowserTest,
         }
         return false;
       }));
+  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), form_server.GetURL("/form")));
+  RefreshDocumentGrant();
   ASSERT_EQ(Permission("grant").FindInt("revision"), 1);
   ASSERT_EQ(Begin("ordinary-real-post", 1).FindBool("accepted"), true);
   const auto observed = ObserveSubmission("ordinary-real-post", 1);
@@ -15231,6 +15235,9 @@ IN_PROC_BROWSER_TEST_F(AssistantDurationBrowserTest,
   EXPECT_EQ(true, ended.Get<0>().FindBool("inputStopped"));
   ASSERT_TRUE(base::test::RunUntil([&] { return !interruptions_.empty(); }));
   EXPECT_EQ((std::vector<std::string>{"session-test/" + request}), interruptions_);
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return content::EvalJs(owned_page, "document.getElementById('name').value") == "m";
+  }));
   EXPECT_EQ("m", content::EvalJs(owned_page, "document.getElementById('name').value"));
 }
 

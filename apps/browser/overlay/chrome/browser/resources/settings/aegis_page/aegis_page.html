@@ -380,6 +380,7 @@
 <template is="dom-if" if="[[isMode_(mode, 'tools')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe></template>
 <template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe></template>
 <template is="dom-if" if="[[isMode_(mode, 'ai')]]">
+<template is="dom-if" if="[[nativeAssistant_]]">
   <section aria-labelledby="assistant-models-title">
     <div class="section-heading row"><h2 id="assistant-models-title">模型</h2></div>
     <p>连接你使用的模型服务，保存后可在助手中选择模型。</p>
@@ -426,8 +427,10 @@
       <div class="assistant-vision-dialog-actions"><button id="assistant-vision-dismiss" type="button">取消</button><button id="assistant-vision-confirm" class="primary" type="button">下载并开启</button></div>
     </dialog>
   </section>
+</template>
+<template is="dom-if" if="[[!nativeAssistant_]]">
 <iframe class="legacy-frame" src="chrome://aegis/?settings=ai" title="$i18n{aegisAiTitle}"></iframe>
-<iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=1" title="$i18n{aegisAgentSettingsTitle}"></iframe></template>
+<iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=1" title="$i18n{aegisAgentSettingsTitle}"></iframe></template></template>
 <template is="dom-if" if="[[isMode_(mode, 'experiments')]]">
   <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=experiments" title="$i18n{aegisExperimentsTitle}"></iframe>
   <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a></section>
