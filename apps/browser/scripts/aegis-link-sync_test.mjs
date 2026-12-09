@@ -11,6 +11,7 @@ import {
   seal,
   unseal,
 } from "../overlay/chrome/browser/resources/aegis/account_crypto.js";
+import { collectionCall, parseStoredBase, versionToken } from "../overlay/chrome/browser/resources/aegis/account_version.js";
 import { synchronize } from "../overlay/chrome/browser/resources/aegis/account_sync.js";
 import { signoutExtensionIDs, submitSignout } from "../overlay/chrome/browser/resources/aegis/account_signout.js";
 import { combineBookmarks } from "../overlay/chrome/browser/resources/aegis/account_bookmarks.js";
@@ -64,7 +65,7 @@ function mockStorage(t, databases = [], expectedLock) {
 // 退出清单只能来自本次登录的、已同步的账号扩展。本机保留项以及旧关联都不可选。
 test("退出清理排除本机扩展、旧基线和无效 ID", () => {
   const synced = "a".repeat(32), local = "b".repeat(32);
-  const base = { version: "3", epoch: "current", ids: [local], value: { [synced]: {}, [local]: {}, invalid: {} } };
+  const base = { version: 3, epoch: "current", ids: [local], value: { [synced]: {}, [local]: {}, invalid: {} } };
   assert.deepEqual(signoutExtensionIDs(base, "current"), [synced]);
   assert.deepEqual(signoutExtensionIDs(base, "new"), []);
   assert.deepEqual(signoutExtensionIDs({ ...base, epoch: undefined }, undefined), []);
@@ -203,10 +204,10 @@ test("换号后的新地址自动上传，旧地址单独授权且失败可重�
       return local;
     }
     if (action === "read")
-      return { version: "1", envelope: await seal(cloud, master, binding) };
+      return { version: 1, envelope: await seal(cloud, master, binding) };
     if (fail) throw Error("network");
     cloud = (await unseal(input.change.envelope, master, binding, never)).value;
-    return { version: "2" };
+    return { version: 2 };
   };
   const run = (importLocal = false, epoch = "first") =>
     synchronize(
@@ -265,6 +266,7 @@ const newKey = () => importAccountKey(randomBytes(32).toString("base64"));
 async function syncFixture(owner, kind, local, cloud) {
   const master = await newKey();
   const state = { user: await bindAccount(owner), local, cloud, writes: 0 };
+  let version;
   const store = {
     read: async () => state.base,
     save: async (_key, _master, value) => {
@@ -279,16 +281,17 @@ async function syncFixture(owner, kind, local, cloud) {
         state.local = kind === "history_tabs" ? { visits: input.value } : input.value;
       return state.local;
     }
-    const version = String(state.writes + 1);
-    if (action === "read" && state.cloud === undefined) return { version: "0" };
+    if (state.cloud !== undefined && version === undefined) version = 1;
+    if (action === "read" && state.cloud === undefined) return { version: 0 };
     if (action === "read")
       return { version, envelope: await seal(state.cloud, master, binding) };
     assert.equal(action, "write");
-    assert.equal(input.change.expected_version, version);
+    assert.equal(input.change.expected_version, version ?? 0);
     if (state.fail) throw Error("conflict");
     state.cloud = (await unseal(input.change.envelope, master, binding, never)).value;
     state.writes++;
-    return { version: String(state.writes + 1) };
+    version = (version ?? 0) + 1;
+    return { version };
   };
   state.run = () =>
     synchronize(
@@ -522,7 +525,7 @@ test("旧口令迁移成功一次后，其他设备仅凭账号即可读回同�
   const key = await newKey();
   const empty = () => ({ bar: [], other: [], mobile: [] });
   let local = empty(),
-    remote = { version: "0" },
+    remote = { version: 0 },
     writeCount = 0,
     stale = false;
   let base;
@@ -539,13 +542,13 @@ test("旧口令迁移成功一次后，其他设备仅凭账号即可读回同�
     }
     if (action === "read")
       return input.collection === "bookmarks"
-        ? { version: "1", envelope: original }
+        ? { version: 1, envelope: original }
         : remote;
     assert.equal(action, "write");
     assert.equal(input.collection, "bookmark_tree");
     if (stale) throw new Error("conflict");
     assert.equal(input.change.expected_version, remote.version);
-    remote = { version: String(++writeCount), envelope: input.change.envelope };
+    remote = { version: ++writeCount, envelope: input.change.envelope };
     return remote;
   };
   const sync = (old) =>
@@ -623,4 +626,27 @@ test("欢迎页、工具栏、菜单和同步资料在原生补丁中交付", as
     assert.ok(patch.includes(" b/chrome/browser/" + path), path);
   }
   assert.ok(!patch.includes("chrome-extension://"));
+});
+
+// 从原生桥收到的正文开始验证，包括首次零版本、CAS 写入原文及 int64 上界。
+test("集合版本使用精确 JSON 整数，字符串与无效写回执不可用", async () => {
+  const read = (version) => collectionCall(async () => '{"data":{"version":' + version + '}}', "read", {});
+  assert.equal((await read("0")).version, 0);
+  for (const token of ['"0"', '"1"', "null", "-1", "1.5", "1e1", "9223372036854775808"])
+    await assert.rejects(read(token), /invalid/);
+  for (const expected of [0, 2147483648, 9007199254740993n, 9223372036854775806n]) {
+    const next = BigInt(expected) + 1n;
+    const call = async (action, input) => {
+      assert.equal(action, "write");
+      assert.equal(input.change, '{"expected_version":' + expected + ',"envelope":"cipher"}');
+      return '{"data":{"version":' + next + '}}';
+    };
+    const saved = await collectionCall(call, "write", { change: { expected_version: expected, envelope: "cipher" } });
+    const restored = parseStoredBase(JSON.stringify({ version: versionToken(saved.version), value: { version: "app-label" } }));
+    assert.deepEqual(restored, { version: saved.version, value: { version: "app-label" } });
+    assert.equal(BigInt(restored.version), next);
+  }
+  const input = { change: { expected_version: 0, envelope: "cipher" } };
+  await assert.rejects(collectionCall(async () => '{"data":{"version":0}}', "write", input), /invalid/);
+  await assert.rejects(collectionCall(never, "write", { change: { expected_version: "0" } }), /invalid/);
 });

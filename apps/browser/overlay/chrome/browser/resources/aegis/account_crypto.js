@@ -65,7 +65,7 @@ export async function seal(data, master, binding) {
 }
 
 /** 先验证信封格式，再向旧版数据的拥有者请求迁移。口令始终留在设备上。 */
-export async function unseal(encoded, master, binding, requestLegacy) {
+export async function unseal(encoded, master, binding, requestLegacy, decodeJSON = JSON.parse) {
   if (typeof encoded !== "string" || encoded.length > 4 * Math.ceil(maxEnvelope / 3))
     throw new Error("limit");
   const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
@@ -90,7 +90,7 @@ export async function unseal(encoded, master, binding, requestLegacy) {
   } catch {
     throw new Error(legacy ? "unlock" : "invalid");
   }
-  return { value: JSON.parse(decoder.decode(plain)), legacy };
+  return { value: decodeJSON(decoder.decode(plain)), legacy };
 }
 
 /** 比较本地内容，无变更时不重写密文，双方均有修改时由用户选择保留哪一份。 */

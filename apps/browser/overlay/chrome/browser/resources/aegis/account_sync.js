@@ -43,11 +43,11 @@ export async function synchronize(
     let base = await store.read(binding, master);
     if (base?.epoch !== scope.epoch) {
       if (scope.importLocal) throw new Error("account");
-      const migrating = scope.migrating && base?.version && !base.epoch;
+      const migrating = scope.migrating && base?.value !== undefined && !base.epoch;
       // 重新登录同一账号时，只有与该账号加密基线完全一致的已同步部分可直接接续。
       // 登出期间发生的本机变更不能自动当作上传或删除意图。
       const unchanged =
-        base?.version &&
+        base?.value !== undefined &&
         base.ids &&
         matches(
           partitionLocal(kind, entries, base.ids).value,
@@ -77,9 +77,9 @@ export async function synchronize(
     const part = partitionLocal(kind, entries, ids);
     const raw = await call("read", input);
     // 换号前整类保留的偏好不能静默上传。云端尚无副本时也没有冲突要提示。
-    if (part.value === undefined && raw.version === "0") return;
+    if (part.value === undefined && raw.version === 0) return;
     const remote =
-      raw.version === "0"
+      raw.version === 0
         ? undefined
         : await unseal(raw.envelope, master, binding, requestLegacy);
     const cloud = remote?.value;
@@ -101,7 +101,7 @@ export async function synchronize(
     let explicit = false;
     if (!remote && kind === "bookmark_tree") {
       const legacy = await call("read", { ...input, collection: "bookmarks" });
-      if (legacy.version !== "0") {
+      if (legacy.version !== 0) {
         const old = await unseal(
           legacy.envelope,
           master,

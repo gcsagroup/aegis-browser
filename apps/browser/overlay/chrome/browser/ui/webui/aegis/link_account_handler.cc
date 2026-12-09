@@ -4,7 +4,6 @@
 
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
-#include "base/json/json_writer.h"
 #include "base/strings/utf_string_conversions.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
@@ -306,13 +305,15 @@ void LinkAccountHandler::Fetch(std::string callback,
     request->headers.SetHeader("X-Aegis-Browser-Account", user_id_);
   }
   if (action == "write") {
-    auto* change = input.FindDict("change");
-    if (!change || csrf_.empty() ||
-        !base::JSONWriter::Write(*change, &payload) ||
-        payload.size() > 3 * 1024 * 1024) {
+    // WebUI 已生成带整数 token 的 JSON。保留原文以免 base::Value 经 double 舍入 int64。
+    // 路径、账号、CSRF 和正文上限仍由原生桥控制，门户严格解码允许的字段。
+    const auto* change = input.FindString("change");
+    if (!change || change->empty() || change->size() > 3 * 1024 * 1024 ||
+        csrf_.empty()) {
       RejectJavascriptCallback(base::Value(callback), base::Value("invalid"));
       return;
     }
+    payload = *change;
     request->method = "PUT";
     request->headers.SetHeader("Origin", origin.Serialize());
     request->headers.SetHeader("X-CSRF-Token", csrf_);
@@ -389,6 +390,11 @@ void LinkAccountHandler::Received(std::string action,
   }
   if (status == 409) {
     RejectJavascriptCallback(id, base::Value("conflict"));
+    return;
+  }
+  if ((action == "read" || action == "write") && status == 200 && body) {
+    // 仅集合回执交给 WebUI 从原文解析版本；会话和账号密钥继续由各自分支处理。
+    ResolveJavascriptCallback(id, base::Value(std::move(*body)));
     return;
   }
   auto json = body && status == 200
