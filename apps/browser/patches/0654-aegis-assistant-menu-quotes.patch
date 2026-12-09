@@ -17,7 +17,7 @@ Subject: [PATCH] aegis assistant menu quotes
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h
 
 diff --git a/chrome/browser/renderer_context_menu/BUILD.gn b/chrome/browser/renderer_context_menu/BUILD.gn
-index e78c2c99..1a11769c 100644
+index e78c2c99a9f0c444efd57ca1191272705783fd06..1a11769c9262eb99f11b6e73b03d776e86e294f4 100644
 --- a/chrome/browser/renderer_context_menu/BUILD.gn
 +++ b/chrome/browser/renderer_context_menu/BUILD.gn
 @@ -84,6 +84,8 @@ source_set("impl") {
@@ -30,7 +30,7 @@ index e78c2c99..1a11769c 100644
      "//components/renderer_context_menu",
      "//content/public/browser",
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index 98cd790a..dd2ecd2b 100644
+index 98cd790a9b3effa13cdb4c16881449548bd2937c..dd2ecd2babf55df7cd4590b4a8a73ca8521be1f0 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -43,6 +43,9 @@
@@ -104,7 +104,7 @@ index 98cd790a..dd2ecd2b 100644
               source_web_contents_->GetLastCommittedURL()
                   .SchemeIsHTTPOrHTTPS() &&
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.h b/chrome/browser/renderer_context_menu/render_view_context_menu.h
-index bdff213d..3b09b5d5 100644
+index bdff213d4b9f79592b5a7066f44aa30b2ed4d207..3b09b5d560a8df65705fd713b8e7191de46fa402 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
 @@ -351,6 +351,7 @@ class RenderViewContextMenu
@@ -127,7 +127,7 @@ index bdff213d..3b09b5d5 100644
    GURL main_frame_url_;
  
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index 87036202..3d82b1f1 100644
+index 87036202dc3a960bc24aa68083616b073b47794f..3d82b1f1f7b8af675bb889fe1cbab7dd8d501ad8 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -12,6 +12,7 @@ mojom("mojo_bindings") {
@@ -148,7 +148,7 @@ index 87036202..3d82b1f1 100644
      "aegis_agent_ui.cc",
      "reading_workspace.cc",
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index ef4e700c..95012ef4 100644
+index ef4e700cb12e3baee118cfca8a0280ce2eb98eff..95012ef4c02c02a0322e4502b3abefad941e90e6 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -24,6 +24,7 @@
@@ -226,7 +226,7 @@ index ef4e700c..95012ef4 100644
      std::move(reply).Run(base::DictValue().Set("sessionId", *session), {}); return;
    }
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
-index 485a26c8..e694ba66 100644
+index 485a26c873da08172263ee8ddcbd101e5b40fe3f..e694ba666efd06860a79eaa4895290bbebd06193 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -306,7 +306,7 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
@@ -240,7 +240,7 @@ index 485a26c8..e694ba66 100644
    if (incoming_order_.size() > 4096) {
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc
 new file mode 100644
-index 00000000..0b22700a
+index 0000000000000000000000000000000000000000..0b22700a59b40d63212e45576c6629ad8ad8328e
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc
 @@ -0,0 +1,162 @@
@@ -408,7 +408,7 @@ index 00000000..0b22700a
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h
 new file mode 100644
-index 00000000..9183a6e8
+index 0000000000000000000000000000000000000000..9183a6e8dabe619f7ac4d0dd9feb2ddef7a8ec9f
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h
 @@ -0,0 +1,50 @@

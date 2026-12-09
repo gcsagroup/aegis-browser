@@ -180,6 +180,11 @@ export class ChromeUrlsAppElement extends CrLitElement {
     return info.enabled && this.internalUisEnabled_;
   }
 
+  // 目录显示品牌地址，链接仍由当前 WebUI 在原有来源和权限下打开。
+  protected getDisplayUrl_(url: string): string {
+    return url.replace(/^chrome:\/\//, 'aegis://');
+  }
+
   protected isChromeUrlsUrl_(info: WebuiUrlInfo): boolean {
     return info.url === 'chrome://chrome-urls';
   }

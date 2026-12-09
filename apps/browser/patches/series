@@ -677,3 +677,4 @@
 0677-site-environment-engine.patch
 0678-site-pin-and-language.patch
 0679-adapt-actor-pause-and-storage-hook-build-boundaries.patch
+0680-bind-integrated-overlays-to-chromium-158.patch

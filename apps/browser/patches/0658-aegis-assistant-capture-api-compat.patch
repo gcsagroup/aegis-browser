@@ -9,7 +9,7 @@ Subject: [PATCH] aegis assistant capture api compat
  2 files changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index fd6369c..ded64a4 100644
+index fd6369cb80af356cf7f69367c1ecef0cd9cb5fb8..ded64a4011465f0896d2cf494db5f88b205dd717 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -25,6 +25,7 @@
@@ -21,7 +21,7 @@ index fd6369c..ded64a4 100644
  #include "components/optimization_guide/content/browser/page_content_proto_provider.h"
  #include "components/optimization_guide/proto/features/common_quality_data.pb.h"
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
-index 5647bb4..9ccc99f 100644
+index 5647bb483a1fece514c7f5493aa8f171d70e6249..9ccc99f21e1e48a424ec07bdbfe4f4631ace62c5 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
 @@ -33,9 +33,9 @@

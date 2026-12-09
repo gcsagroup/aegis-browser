@@ -213,7 +213,7 @@ index 32cbba0c27c433a9c3823e3ec5dbc26e6ad1a760..0fdbd42aa540831dabf55f13ac0f9621
          kFullPageScreenshot.Get()
              // It's safe to dereference the optional here because
 diff --git a/chrome/browser/actor/actor_task.cc b/chrome/browser/actor/actor_task.cc
-index 3ce44b57925045985faee4bda1ef025d6a6e4ab3..a6062cf5e4056caabacaeb4eb14c72175c8dca16 100644
+index 728bb4592e128a16556cdd59b390fb79fecf46cc..10da9478f9fde771e2b4629d084dbb9dafee8c6d 100644
 --- a/chrome/browser/actor/actor_task.cc
 +++ b/chrome/browser/actor/actor_task.cc
 @@ -979,11 +979,9 @@ void ActorTask::DidContentsEnterActorControl(
@@ -5489,7 +5489,7 @@ index 0000000000000000000000000000000000000000..bf6e6b2b27c5024f213d6a6a19a5d522
 +  };
 +}
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index eb1fdd070994eadcfc0a0f1de18ffdd98a839fd7..95ea55bfb9be4be6e05d0bf3f75b86fda3333e53 100644
+index ef9b5cc96c291dc0cd98d12387e11ae398914e30..50c3309501051639888c736bb5b3e234070a3b98 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -843,6 +843,7 @@ if (!is_android) {
@@ -55057,7 +55057,7 @@ index 246a275359f4c3f8785be42f94c196858c959792..f905d55d90022352a67d89ad782e04b1
    // Helper function used by FindFramesToNavigate to determine the appropriate
    // action to take for a particular frame while navigating to
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index 2a83267009f52b86c215e5e2393abdc348c63cf3..c8d59fe558584cc1b7632d56733e8e69375a0c11 100644
+index 9dcb44488d26de80f3f19badb9b366ef3076fdee..d53a27e60659e98282b857d8968951f70f9f68d6 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
 @@ -136,6 +136,7 @@

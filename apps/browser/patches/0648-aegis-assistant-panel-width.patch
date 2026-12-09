@@ -8,7 +8,7 @@ Subject: [PATCH] aegis assistant panel width
  1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
-index 333179f..2b47af2 100644
+index 333179f93acdce0ffbfd9aa785d16f43922e81ac..2b47af2c112d94f04304e71ebe317afb002c15c2 100644
 --- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
 @@ -3,6 +3,7 @@

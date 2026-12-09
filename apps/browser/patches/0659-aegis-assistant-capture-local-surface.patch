@@ -14,7 +14,7 @@ Subject: [PATCH] aegis assistant capture local surface
  7 files changed, 174 insertions(+), 16 deletions(-)
 
 diff --git a/chrome/browser/image_editor/screenshot_flow.cc b/chrome/browser/image_editor/screenshot_flow.cc
-index ff72a3e..089f35f 100644
+index 4c30cfe9ca02cfec1eed21d433e3e914e18a55ee..61af43a23bf6535e1fc575b8c5da42069dd021f3 100644
 --- a/chrome/browser/image_editor/screenshot_flow.cc
 +++ b/chrome/browser/image_editor/screenshot_flow.cc
 @@ -132,7 +132,8 @@ void ScreenshotFlow::CreateAndAddUIOverlay() {
@@ -51,7 +51,7 @@ index ff72a3e..089f35f 100644
    screen_capture_layer_->SetBounds(bounds);
  }
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index ea0b9af..b4da02a 100644
+index 5808b2348ae8befdccacaf50125d967d8a205915..ca6d22b2ee47c288717ce1ff97640fbdcb40ecc7 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -75,6 +75,7 @@ source_set("impl") {
@@ -63,7 +63,7 @@ index ea0b9af..b4da02a 100644
      "//components/os_crypt/async/browser",
      "//components/os_crypt/async/common",
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
-index e4baf5e..f5ee2f9 100644
+index e4baf5ed07122e8ab7f7429da946cd0bc72144a0..f5ee2f911e8979b08839516b6af99fe04f8e7fff 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 @@ -264,16 +264,40 @@ class AssistantCaptureTest : public BrowserWithTestWindowTest {
@@ -112,7 +112,7 @@ index e4baf5e..f5ee2f9 100644
    Pixels(); task_environment()->RunUntilIdle();
    auto status = capture_->Status(); ASSERT_EQ(*status.FindString("state"), "ready");
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
-index 9ccc99f..3fa2a53 100644
+index 9ccc99f21e1e48a424ec07bdbfe4f4631ace62c5..3fa2a53354130654225627658e241d1273875d30 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
 @@ -12,6 +12,7 @@
@@ -281,7 +281,7 @@ index 9ccc99f..3fa2a53 100644
  base::DictValue AssistantCapture::Status() {
    CheckCurrent();
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.h b/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
-index 3b884f5..93949b1 100644
+index 3b884f5d6d7855e492bddfbeba776f18670c5dcd..93949b19b78c1a382a3b46fdb60daa1484fc507c 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
 @@ -5,6 +5,7 @@
@@ -344,7 +344,7 @@ index 3b884f5..93949b1 100644
    std::unique_ptr<image_editor::ScreenshotFlow> flow_;
    base::OneShotTimer expiry_;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
-index e0ad327..1391aa8 100644
+index e0ad327c10fc65c9003d215ab39d355bfca71113..1391aa86d855d3f89f7f7344d90529cc985e815b 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 @@ -258,6 +258,29 @@ void AssistantRuntime::RecordStartup(StartupStage stage,
@@ -378,7 +378,7 @@ index e0ad327..1391aa8 100644
    if (!native_channel_valid_) {
      std::move(callback).Run({}, "助手原生通道参数无效。"); return;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
-index c08304f..b232567 100644
+index c08304f9d48a5dc056a9391d4996c7e1abe10308..b2325670a21d7e11ee2738fe13fc1db65b199cc4 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 @@ -76,6 +76,7 @@ enum class StartupStage {

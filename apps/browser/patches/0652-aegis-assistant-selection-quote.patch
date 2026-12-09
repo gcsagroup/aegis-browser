@@ -16,7 +16,7 @@ Subject: [PATCH] aegis assistant selection quote
  9 files changed, 201 insertions(+), 27 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index 27f8e826..87036202 100644
+index 27f8e826cdd43665c8707b93178525ca8c3982a2..87036202dc3a960bc24aa68083616b073b47794f 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -76,6 +76,7 @@ source_set("impl") {
@@ -28,7 +28,7 @@ index 27f8e826..87036202 100644
      "//components/search_engines",
      "//components/tabs:public",
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index 35b0e371..ef4e700c 100644
+index 35b0e371eb796a911e61f7501502e309d1be0de9..ef4e700cb12e3baee118cfca8a0280ce2eb98eff 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -36,6 +36,8 @@
@@ -133,7 +133,7 @@ index 35b0e371..ef4e700c 100644
 +}
  }  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
-index f4f75630..932d390b 100644
+index f4f75630aad2666e6fbc01c8256a62ceebcbb4fb..932d390baadcd5c744d7e53b10f70200a70bb030 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 @@ -61,6 +61,7 @@ class AssistantBrowserBroker : public ProfileObserver {
@@ -145,7 +145,7 @@ index f4f75630..932d390b 100644
  
    raw_ptr<Profile> profile_;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
-index 0ba39c3c..97074a87 100644
+index 0ba39c3ca74f8f58dcc9e544c4d451c8024612df..97074a87aeecaed54679e53824bffb1c6e79ddab 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 @@ -130,6 +130,21 @@ TEST_F(AssistantConversationTest, FullGrantTableKeepsOldConversationUntouched) {
@@ -171,7 +171,7 @@ index 0ba39c3c..97074a87 100644
    Open();
    auto empty = Call("context/pins", base::DictValue().Set("sessionId", "X")
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
-index d60bb794..485a26c8 100644
+index d60bb7941bb9c09816261007f9fac1b05cac78a1..485a26c873da08172263ee8ddcbd101e5b40fe3f 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -56,7 +56,7 @@ bool FixedError(const std::string& error) {
@@ -193,7 +193,7 @@ index d60bb794..485a26c8 100644
    incoming_ids_.insert(*id); incoming_order_.push_back(*id);
    if (incoming_order_.size() > 4096) {
 diff --git a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
-index 6e4c8014..7ca11af7 100644
+index 6e4c80148088e113a5dd266bef8a47de878fe27d..7ca11af78ce05826a012bacc2fc318a5aa4416c0 100644
 --- a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 +++ b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 @@ -806,4 +806,9 @@ interface AIPageContentAgent {
@@ -207,7 +207,7 @@ index 6e4c8014..7ca11af7 100644
 +  GetAssistantTextSelection() => (string selected_text, bool too_large);
  };
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-index 80ee9f2d..145b386a 100644
+index 80ee9f2db04fd05c023b0e37965c632aad4e3cd3..145b386ae9c057cebd7446c377c7cbbb916b6059 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 @@ -43,10 +43,13 @@
@@ -327,7 +327,7 @@ index 80ee9f2d..145b386a 100644
      mojom::blink::AIPageContentOptionsPtr options,
      GetAIPageContentCallback callback,
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
-index 704bc041..266c0ae7 100644
+index 704bc04177ae5a31f9e58c299c4fcff6b352849d..266c0ae7c37d33a34d1807894dfe11efc44c17be 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
 @@ -67,6 +67,7 @@ class MODULES_EXPORT AIPageContentAgent final
@@ -339,7 +339,7 @@ index 704bc041..266c0ae7 100644
                          GetAIPageContentCallback callback) override;
    void GetImageBytes(int32_t dom_node_id,
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
-index 4f801fc2..27afc37a 100644
+index 4f801fc2c56a542f1cd61524e8dbe0d5cb422989..27afc37ac2ce6f73c2009f1dc4c39d8da14aa1af 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 @@ -5262,6 +5262,69 @@ TEST_F(AIPageContentAgentTest, InteractiveElementsResizableDiv) {

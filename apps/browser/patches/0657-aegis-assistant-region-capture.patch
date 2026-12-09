@@ -20,7 +20,7 @@ Subject: [PATCH] aegis assistant region capture
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_capture.h
 
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 14be1a39..eb1fdd07 100644
+index 2dd3cdae0893f34abe550fb3283d4b7a6d7b1d14..ef9b5cc96c291dc0cd98d12387e11ae398914e30 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -2155,6 +2155,7 @@ source_set("unit_tests") {
@@ -32,7 +32,7 @@ index 14be1a39..eb1fdd07 100644
        "//components/supervised_user/core/browser:test_support",
        "//chrome/browser/ui/webui/aegis_agent:tab_data",
 diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
-index 44ebd094..5d702045 100644
+index 44ebd094eb4f5f76fbbf55e974a33f70d61bc87a..5d702045b1a2712c21a57870fdf7f87fa8c18609 100644
 --- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
 +++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
 @@ -281,9 +281,11 @@ void AssistantSidePanelView::Record(StartupStage stage,
@@ -60,7 +60,7 @@ index 44ebd094..5d702045 100644
  }
  
 diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
-index 3d82b1f1..5808b234 100644
+index 3d82b1f1f7b8af675bb889fe1cbab7dd8d501ad8..5808b2348ae8befdccacaf50125d967d8a205915 100644
 --- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 +++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
 @@ -40,6 +40,8 @@ source_set("impl") {
@@ -97,7 +97,7 @@ index 3d82b1f1..5808b234 100644
      "//url",
    ]
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index 79a8bec9..fd6369cb 100644
+index 79a8bec9c88c815797f37c7810a0ff7d1f000ad2..fd6369cb80af356cf7f69367c1ecef0cd9cb5fb8 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -24,6 +24,7 @@
@@ -333,7 +333,7 @@ index 79a8bec9..fd6369cb 100644
      const std::string& text, bool too_large) {
    auto found = reads_.find(id); if (found == reads_.end()) return;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
-index 932d390b..cad7b033 100644
+index 932d390baadcd5c744d7e53b10f70200a70bb030..cad7b03359e44db1edc72fdf800a6f03fbc66d69 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
 @@ -34,6 +34,7 @@ class AssistantBrowserBroker : public ProfileObserver {
@@ -363,7 +363,7 @@ index 932d390b..cad7b033 100644
  
    raw_ptr<Profile> profile_;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
-index 97074a87..e4baf5ed 100644
+index 97074a87aeecaed54679e53824bffb1c6e79ddab..e4baf5ed07122e8ab7f7429da946cd0bc72144a0 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 @@ -6,14 +6,22 @@
@@ -549,7 +549,7 @@ index 97074a87..e4baf5ed 100644
  }  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
 new file mode 100644
-index 00000000..5647bb48
+index 0000000000000000000000000000000000000000..5647bb483a1fece514c7f5493aa8f171d70e6249
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
 @@ -0,0 +1,181 @@
@@ -736,7 +736,7 @@ index 00000000..5647bb48
 +}  // namespace aegis::assistant
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.h b/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
 new file mode 100644
-index 00000000..3b884f5d
+index 0000000000000000000000000000000000000000..3b884f5d6d7855e492bddfbeba776f18670c5dcd
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
 @@ -0,0 +1,76 @@
@@ -817,7 +817,7 @@ index 00000000..3b884f5d
 +}  // namespace aegis::assistant
 +#endif
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
-index e694ba66..6b7d915a 100644
+index e694ba666efd06860a79eaa4895290bbebd06193..6b7d915a2cc4bcfd211cef61d8b5fc4f4f7638eb 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -306,7 +306,9 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
@@ -832,7 +832,7 @@ index e694ba66..6b7d915a 100644
    incoming_ids_.insert(*id); incoming_order_.push_back(*id);
    if (incoming_order_.size() > 4096) {
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
-index 31bda9bb..e0ad327c 100644
+index 31bda9bbb6b8d8141c42a11a9123ac1729470cfe..e0ad327c10fc65c9003d215ab39d355bfca71113 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
 @@ -330,6 +330,9 @@ void AssistantRuntime::CloseSurface(const std::string& surface_id) {
@@ -846,7 +846,7 @@ index 31bda9bb..e0ad327c 100644
  void AssistantRuntime::OnNativeRequest(
      size_t generation, const std::string& id, const std::string& method,
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
-index fcfc6924..c08304f9 100644
+index fcfc6924a57a58851f16997984f0f5a65084559e..c08304f9d48a5dc056a9391d4996c7e1abe10308 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
 @@ -102,6 +102,7 @@ class AssistantRuntime : public base::SupportsUserData::Data {

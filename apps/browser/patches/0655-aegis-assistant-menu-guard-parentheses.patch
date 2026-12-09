@@ -8,7 +8,7 @@ Subject: [PATCH] aegis assistant menu guard parentheses
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index 95012ef..79a8bec 100644
+index 95012ef4c02c02a0322e4502b3abefad941e90e6..79a8bec9c88c815797f37c7810a0ff7d1f000ad2 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -576,8 +576,8 @@ void AssistantBrowserBroker::HandleRequest(

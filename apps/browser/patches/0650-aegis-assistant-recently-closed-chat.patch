@@ -14,7 +14,7 @@ Subject: [PATCH] aegis assistant recently closed chat
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
 
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index bdbfd395..0467c1d5 100644
+index 474a340ab05a8b17a1af41cfd4ca6d912659a486..aec4858632d833628f11a8ddeceb470370f8a1eb 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -514,6 +514,7 @@ if (!is_android) {
@@ -43,7 +43,7 @@ index bdbfd395..0467c1d5 100644
      if (is_chromeos) {
        deps += [ "//ui/chromeos" ]
 diff --git a/chrome/browser/ui/browser_live_tab_context.cc b/chrome/browser/ui/browser_live_tab_context.cc
-index cc8786f0..9e22b71e 100644
+index cc8786f0d1c94f3034e237b8be5a37b22ab9518d..9e22b71ec2c3bac4e4ebd74b7c137a8881ca0da4 100644
 --- a/chrome/browser/ui/browser_live_tab_context.cc
 +++ b/chrome/browser/ui/browser_live_tab_context.cc
 @@ -40,6 +40,7 @@
@@ -67,7 +67,7 @@ index cc8786f0..9e22b71e 100644
  }
  
 diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
-index f2a9542a..bedc975e 100644
+index f2a9542aea8d31977a7918886c41d5d9a49617af..bedc975e4c3cd55713ab123805894a19232da920 100644
 --- a/chrome/browser/ui/browser_tabrestore.cc
 +++ b/chrome/browser/ui/browser_tabrestore.cc
 @@ -25,6 +25,7 @@
@@ -92,7 +92,7 @@ index f2a9542a..bedc975e 100644
    contextual_tasks::ContextualTasksTabRestoreData::RestoreFromExtraData(
        web_contents.get(), extra_data);
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
-index 8f27926d..1a5c40ed 100644
+index 8f27926d46bb19a09102153c6ee2b5097cc252a5..1a5c40edaa13912509e71925bcc5e590a2f105dd 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
 @@ -3,13 +3,25 @@
@@ -162,7 +162,7 @@ index 8f27926d..1a5c40ed 100644
      content::WebContents* source, bool user_gesture) {
    Creation result;
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
-index cccb8495..91eb5ff6 100644
+index cccb849510741aed3118108e1ebbdd53d2e991b0..91eb5ff61e33a80c02363194075b85dfe6c53759 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
 @@ -3,6 +3,7 @@
@@ -193,7 +193,7 @@ index cccb8495..91eb5ff6 100644
    void SetCreation(Creation creation);
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
 new file mode 100644
-index 00000000..2e153b85
+index 0000000000000000000000000000000000000000..2e153b85a4042db83af3770851397296685f41cc
 --- /dev/null
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
 @@ -0,0 +1,175 @@

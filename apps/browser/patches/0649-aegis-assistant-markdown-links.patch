@@ -9,7 +9,7 @@ Subject: [PATCH] aegis assistant markdown links
  2 files changed, 72 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
-index d0a75d4..8f9e0ac 100644
+index d0a75d48b04f71070ced2b835a993266994576ef..8f9e0acd87777806afd2eb8c5c0ed1239d5761ba 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
 @@ -601,6 +601,77 @@ void AssistantBrowserBroker::HandleRequest(
@@ -91,7 +91,7 @@ index d0a75d4..8f9e0ac 100644
      const auto* tab_ids = payload.FindList("tabIds"); const auto* docs = payload.FindList("documents");
      if (!Exact(payload, {"contextId", "sessionId", "tabIds", "documents"}) ||
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
-index a2d913b..15b8105 100644
+index a2d913bcb9814d24828e93b833967c0b0c3d57a9..15b81055a1775ccc59d178ca297a12b835fbc267 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
 @@ -306,7 +306,7 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {

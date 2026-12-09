@@ -246,7 +246,7 @@ index 1a11769c9262eb99f11b6e73b03d776e86e294f4..9aed40386300b33be1665ee1a1b25f26
      "//chrome/common",
      "//components/renderer_context_menu",
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 95ea55bfb9be4be6e05d0bf3f75b86fda3333e53..cba298c55e0ecd9632b12d3946fdb39d783af081 100644
+index 50c3309501051639888c736bb5b3e234070a3b98..5aa7875f4716b9da35b1d99397f80b50242b8207 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -561,6 +561,7 @@ if (!is_android) {

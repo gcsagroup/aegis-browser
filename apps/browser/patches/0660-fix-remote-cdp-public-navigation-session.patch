@@ -9,7 +9,7 @@ Subject: [PATCH] Keep remote public-navigation DevTools sessions attached
  2 files changed, 51 insertions(+), 4 deletions(-)
 
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index f314a88b..c499428e 100644
+index f314a88b3d3de5c3da852e29a9066d798e846d76..c499428e6d530b2a7315f12fa058345d5a5cf315 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -662,6 +662,40 @@ IN_PROC_BROWSER_TEST_F(
@@ -54,7 +54,7 @@ index f314a88b..c499428e 100644
      AegisRemoteDevToolsProtocolTest,
      AegisCreatedPublicTargetCanAttachBeforeInitialNavigationCommits) {
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index a9f18d30..4d3597a5 100644
+index a9f18d30383ad2e629fb5fe356e8d58c3bdc975c..4d3597a57eedae23e5d5065f63684f921a43f474 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
 @@ -1252,12 +1252,25 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
