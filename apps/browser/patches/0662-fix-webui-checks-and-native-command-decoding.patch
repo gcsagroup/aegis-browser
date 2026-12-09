@@ -1,0 +1,411 @@
+From 990f67464902877b3e5e65066d6a2adf52f5c9ac Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 11:08:20 +0800
+Subject: [PATCH] fix(build): preserve WebUI behavior and native command
+ decoding
+
+---
+ chrome/browser/resources/aegis/aegis.css      | 136 +++++++++++-------
+ .../downloads_page/downloads_page.css         |  10 +-
+ .../webui/chrome_urls/resources/app.html.ts   |  15 +-
+ components/webui/chrome_urls/resources/app.ts |   5 +
+ testing/scripts/common.py                     |   4 +-
+ 5 files changed, 107 insertions(+), 63 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index b958ce0b69f0ea9cd6d147db5ecb3a1e99989952..fcfb231b8e3bdd611a2e309ecb414aaf23692fab 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -631,7 +631,7 @@ body[data-settings] {
+ 
+ body[data-settings] .page {
+   display: grid;
+-  gap: 24px;
++  gap: 16px;
+   grid-template-columns: minmax(0, 1fr);
+   max-width: none;
+   padding: 0;
+@@ -660,6 +660,7 @@ body[data-settings='tools'] .page > .ai-control:not([hidden]) {
+ }
+ 
+ #image-ocr-endpoint { display: block; }
++
+ #image-ocr-mode,
+ #image-ocr-endpoint {
+   box-sizing: border-box;
+@@ -756,16 +757,18 @@ body[data-workspace] {
+   --muted: light-dark(#5f6368, #bdc1c6);
+   --line: light-dark(#dadce0, #45474b);
+   --accent: light-dark(#185abc, #a8c7fa);
+-  background: light-dark(#f8f9fa, #17181b);
++  --aegis-workspace-background: var(--settings-bg);
++  background: var(--aegis-workspace-background);
+   font: 14px/1.55 system-ui, sans-serif;
+ }
+ 
+ body[data-workspace] .page {
+   display: grid;
+   grid-template-columns: minmax(0, 1fr);
+-  gap: 24px;
++  gap: 16px;
+   max-width: 1048px;
+   padding: 24px;
++  padding-block: 32px;
+ }
+ 
+ body[data-workspace] .page > section {
+@@ -799,6 +802,7 @@ body[data-workspace='reading'] .page > .reading-workspace {
+   body[data-workspace] .page {
+     gap: 16px;
+     padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
++    padding-block: 32px;
+   }
+   body[data-workspace] .page > section { padding: 16px; }
+   body[data-workspace='reading'] .page > .reading-workspace { padding: 0; }
+@@ -813,15 +817,13 @@ body[data-workspace='protection'] {
+   --accent: light-dark(#006984, #83d8ee);
+   --soft: light-dark(#f0f5f8, #243542);
+   --inset: clamp(18px, 3.5vw, 32px);
+-  background: light-dark(#f4f7f9, #121c25);
+   font-family: system-ui, 'Microsoft YaHei UI', sans-serif;
+ 
+   .page {
+     max-width: 1008px;
+-    gap: 18px;
+-    padding-block: 12px 40px;
+   }
+-  .workspace-links, #enhancement-navigation:not([hidden]) {
++  .workspace-links,
++ #enhancement-navigation:not([hidden]) {
+     display: flex;
+     flex-wrap: wrap;
+     align-items: center;
+@@ -842,22 +844,14 @@ body[data-workspace='protection'] {
+     font-weight: 550;
+     text-decoration: none;
+   }
+-  .workspace-links a:hover { color: var(--accent); background: var(--settings-soft); }
+-  summary::after {
+-    content: '';
+-    width: 7px;
+-    height: 7px;
+-    border: solid currentColor;
+-    border-width: 0 1.5px 1.5px 0;
+-    transform: rotate(135deg);
+-  }
++  .workspace-links a:hover { color: var(--accent);
++ background: var(--settings-soft); }
+ 
+   .page > section {
+     border-radius: 16px;
+     padding: 22px var(--inset);
+     box-shadow: 0 3px 12px rgb(22 48 65 / 4%);
+   }
+-  .page > .overview { padding: 0; overflow: hidden; }
+   .health {
+     position: relative;
+     isolation: isolate;
+@@ -878,8 +872,12 @@ body[data-workspace='protection'] {
+       url('product_logo.svg') center / auto 92% no-repeat,
+       repeating-radial-gradient(circle at center, transparent 0 24px, #80dfdf24 25px, transparent 26px 39px);
+   }
+-  .health h2 { color: #c7e0e8; font-size: 13px; letter-spacing: .04em; }
+-  .health-state { margin-top: 4px; font-size: clamp(20px, 3vw, 27px); line-height: 1.4; }
++  .health h2 { color: #c7e0e8;
++ font-size: 13px;
++ letter-spacing: .04em; }
++  .health-state { margin-top: 4px;
++ font-size: clamp(20px, 3vw, 27px);
++ line-height: 1.4; }
+   .health-dot {
+     width: 9px;
+     height: 9px;
+@@ -897,18 +895,28 @@ body[data-workspace='protection'] {
+     padding: 22px var(--inset) 18px;
+     gap: 0;
+   }
+-  .metric { padding: 0; gap: 4px; border-radius: 0; background: transparent; }
+-  .metric + .metric { padding-inline-start: var(--inset); border-inline-start: 1px solid var(--line); }
++  .metric { padding: 0;
++ gap: 4px;
++ border-radius: 0;
++ background: transparent; }
++  .metric + .metric { padding-inline-start: var(--inset);
++ border-inline-start: 1px solid var(--line); }
+   .metric-value {
+     color: var(--fg);
+     font: 650 clamp(24px, 3.5vw, 32px)/1.15 system-ui, sans-serif;
+     font-variant-numeric: tabular-nums;
+   }
+-  .metric-label, .scope-note { color: var(--muted); font-size: 13px; }
+-  .scope-note { margin: 0; padding: 11px var(--inset); }
+-
+-  .activity h2 { margin: 0; font-size: 20px; }
+-  .activity > .meta, .diagnostics .meta { margin: 6px 0 16px; line-height: 1.65; }
++  .metric-label,
++ .scope-note { color: var(--muted);
++ font-size: 13px; }
++  .scope-note { margin: 0;
++ padding: 11px var(--inset); }
++
++  .activity h2 { margin: 0;
++ font-size: 20px; }
++  .activity > .meta,
++ .diagnostics .meta { margin: 6px 0 16px;
++ line-height: 1.65; }
+   .log { border: 0; }
+   .log li {
+     display: grid;
+@@ -920,7 +928,8 @@ body[data-workspace='protection'] {
+     border-top: 1px solid var(--line);
+   }
+   .log li:last-child { padding-bottom: 2px; }
+-  .kind, .event-repeat {
++  .kind,
++ .event-repeat {
+     justify-self: start;
+     margin: 0;
+     padding: 3px 10px;
+@@ -930,37 +939,64 @@ body[data-workspace='protection'] {
+     color: var(--muted);
+     background: var(--soft);
+   }
+-  .kind[data-kind='block'], .kind[data-kind='phish'] {
++  .kind[data-kind='block'],
++ .kind[data-kind='phish'] {
+     background: light-dark(#e8f2fa, #213f53);
+     color: light-dark(#175b83, #acd9f8);
+   }
+-  .kind[data-kind='cookie'], .kind[data-kind='bounce'] {
++  .kind[data-kind='cookie'],
++ .kind[data-kind='bounce'] {
+     background: light-dark(#f2edf9, #392e48);
+     color: light-dark(#6b438d, #d8b9f0);
+   }
+   .event-target { font-weight: 600; }
+-  .event-reason { color: var(--muted); font-size: 13px; }
+-  .event-repeat { grid-column: 4; justify-self: end; font-variant-numeric: tabular-nums; }
+-  #activity-empty { margin-bottom: 0; padding: 16px; border-radius: 8px; background: var(--soft); }
++  .event-reason { color: var(--muted);
++ font-size: 13px; }
++  .event-repeat { grid-column: 4;
++ justify-self: end;
++ font-variant-numeric: tabular-nums; }
++  #activity-empty { margin-bottom: 0;
++ padding: 16px;
++ border-radius: 8px;
++ background: var(--soft); }
+ 
+   .page > .diagnostics { padding-block: 6px; }
+-  summary { display: flex; align-items: center; gap: 12px; min-height: 52px; font-weight: 650; font-size: 16px; }
+-  summary::before { content: '</>' / ''; color: var(--accent); font: 600 15px/1 monospace; }
+-  summary::after { margin-inline-start: auto; transform: rotate(45deg); }
++  summary { display: flex;
++ align-items: center;
++ gap: 12px;
++ min-height: 52px;
++ font-weight: 650;
++ font-size: 16px; }
++  summary::before { content: '</>' / '';
++ color: var(--accent);
++ font: 600 15px/1 monospace; }
++  summary::after {
++    content: '';
++    width: 7px;
++    height: 7px;
++    border: solid currentColor;
++    border-width: 0 1.5px 1.5px 0;
++ margin-inline-start: auto;
++ transform: rotate(45deg); }
+   details[open] > summary::after { transform: rotate(225deg); }
+   summary:hover { color: var(--accent); }
+-  .probe { border: 0; gap: 12px; }
+-  #fp-probe { border-color: transparent; border-radius: 8px; background: var(--soft); color: var(--accent); font-weight: 600; }
++  .probe { border: 0;
++ gap: 12px; }
++  #fp-probe { border-color: transparent;
++ border-radius: 8px;
++ background: var(--soft);
++ color: var(--accent);
++ font-weight: 600; }
+   #fp-probe:hover { border-color: currentColor; }
+   #fp-result { margin: 0; }
+   #fp-result:empty { display: none; }
+ 
+   @media (max-width: 600px) {
+-    .page { gap: 12px; }
+     h1 { margin-top: 16px; }
+     .metric + .metric { padding-inline-start: 10px; }
+     .metric { padding-inline-end: 5px; }
+-    .log li { grid-template-columns: 4.6rem minmax(0, 1fr) auto; gap: 2px 8px; }
++    .log li { grid-template-columns: 4.6rem minmax(0, 1fr) auto;
++ gap: 2px 8px; }
+     .event-reason { grid-column: 2; }
+     .event-repeat { grid-area: 1 / 3; }
+   }
+@@ -968,7 +1004,8 @@ body[data-workspace='protection'] {
+     .health { border-bottom: 1px solid CanvasText; }
+     .health::after { display: none; }
+     .health-dot { border: 1px solid CanvasText; }
+-    .kind, #fp-probe { border: 1px solid ButtonText; }
++    .kind,
++ #fp-probe { border: 1px solid ButtonText; }
+   }
+ }
+ 
+@@ -1044,7 +1081,7 @@ body.mobile-settings-shell {
+  --muted: #5f6368;
+  --line: #dadce0;
+  --accent: #1a73e8;
+-  background: var(--bg);
++  background: var(--aegis-workspace-background, var(--bg));
+ }
+ @media (prefers-color-scheme: dark) {
+   body.mobile-settings-shell {
+@@ -1057,20 +1094,17 @@ body.mobile-settings-shell {
+ }
+ 
+ /* 嵌入页由外层提供页头，独立工作区复用相同的内容宽度与卡片边界。 */
+-body[data-workspace], body[data-settings] {
++body[data-workspace],
++ body[data-settings] {
+   --bg: var(--settings-paper);
+   --fg: var(--settings-text);
+   --muted: var(--settings-muted);
+   --accent: var(--settings-accent);
+   --line: var(--settings-border);
+ }
+-body[data-workspace] { background: var(--settings-bg); }
+-body[data-workspace] .page {
+-  gap: 16px;
+-  padding-block: 32px;
+-}
+-body[data-settings] .page { gap: 16px; }
++
+ body[data-settings] .page > section > h2 { font: 500 14px/20px system-ui, sans-serif; }
++
+ body[data-settings] .page > section,
+ body[data-workspace] .page > section:not(.reading-workspace) {
+   border: var(--settings-card-border, 0);
+@@ -1079,8 +1113,12 @@ body[data-workspace] .page > section:not(.reading-workspace) {
+   background: var(--settings-paper);
+   box-shadow: var(--settings-card-shadow);
+ }
+-body[data-workspace='protection'] .page > .overview { padding: 0; }
++
++body[data-workspace='protection'] .page > .overview { padding: 0;
++ overflow: hidden; }
++
+ body[data-workspace] .settings-page-heading { margin: 0; }
++
+ body[data-workspace] .workspace-links a {
+   border-radius: 8px;
+   padding-inline: 8px;
+diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.css b/chrome/browser/resources/settings/downloads_page/downloads_page.css
+index 023dcaeef3bfeb856a0c8967fd6ab8c1c18030fe..d5b5676c044b182b0ce6d622400bf6431f7de343 100644
+--- a/chrome/browser/resources/settings/downloads_page/downloads_page.css
++++ b/chrome/browser/resources/settings/downloads_page/downloads_page.css
+@@ -37,8 +37,14 @@
+ 
+ /* 原生行提供箭头和键盘焦点，标签链接覆盖整行以支持在新标签页打开。 */
+ #downloadEnhancements { position: relative; }
+-#downloadEnhancements a { color: inherit; text-decoration: none; }
+-#downloadEnhancements a::after { content: ''; position: absolute; inset: 0; z-index: 1; }
++
++#downloadEnhancements a { color: inherit;
++ text-decoration: none; }
++
++#downloadEnhancements a::after { content: '';
++ position: absolute;
++ inset: 0;
++ z-index: 1; }
+ 
+ 
+ .aegis-rate-row {
+diff --git a/components/webui/chrome_urls/resources/app.html.ts b/components/webui/chrome_urls/resources/app.html.ts
+index 8552a34d1a2ce118357d46d0dfc2d0bb6112cfc9..3b10ab73494209bbca6ef7e761d64bda32d3eaa9 100644
+--- a/components/webui/chrome_urls/resources/app.html.ts
++++ b/components/webui/chrome_urls/resources/app.html.ts
+@@ -6,11 +6,6 @@ import {html} from '//resources/lit/v3_0/lit.rollup.js';
+ 
+ import type {ChromeUrlsAppElement} from './app.js';
+ 
+-// 目录显示品牌地址，链接仍由当前 WebUI 在原有来源和权限下打开。
+-function displayUrl(url: string): string {
+-  return url.replace(/^chrome:\/\//, 'aegis://');
+-}
+-
+ export function getHtml(this: ChromeUrlsAppElement) {
+   // clang-format off
+   return html`
+@@ -20,8 +15,8 @@ export function getHtml(this: ChromeUrlsAppElement) {
+     ${this.isChromeUrlsUrl_(info) ?
+       html`<li><a href="#">aegis://chrome-urls</a></li>` :
+       html`${info.enabled ?
+-        html`<li><a href="${info.url}">${displayUrl(info.url)}</a></li>` :
+-        html`<li>${displayUrl(info.url)}</li>`
++        html`<li><a href="${info.url}">${this.displayUrl_(info.url)}</a></li>` :
++        html`<li>${this.displayUrl_(info.url)}</li>`
+       }`
+     }`)}
+ </ul>
+@@ -38,8 +33,8 @@ ${this.internalUrlInfos_.length ? html`
+   <ul>
+     ${this.internalUrlInfos_.map(info => html`
+       ${this.isInternalUiEnabled_(info) ?
+-        html`<li><a href="${info.url}">${displayUrl(info.url)}</a></li>` :
+-        html`<li>${displayUrl(info.url)}</li>`
++        html`<li><a href="${info.url}">${this.displayUrl_(info.url)}</a></li>` :
++        html`<li>${this.displayUrl_(info.url)}</li>`
+       }`)}
+   </ul>` : ''}
+ ${this.commandUrls_.length ? html`
+@@ -50,6 +45,6 @@ ${this.commandUrls_.length ? html`
+     address bar if you need them.
+   </p>
+   <ul>
+-    ${this.commandUrls_.map(url => html`<li>${displayUrl(url)}</li>`)}
++    ${this.commandUrls_.map(url => html`<li>${this.displayUrl_(url)}</li>`)}
+   </ul>` : ''}`;
+ }
+diff --git a/components/webui/chrome_urls/resources/app.ts b/components/webui/chrome_urls/resources/app.ts
+index a8e80b4902b73feb3c27a482129cd0271fe2ef7c..ab3c7eed3570c970b92d1bea8cc7546783a9bf7f 100644
+--- a/components/webui/chrome_urls/resources/app.ts
++++ b/components/webui/chrome_urls/resources/app.ts
+@@ -144,6 +144,11 @@ export class ChromeUrlsAppElement extends CrLitElement {
+     header.scrollIntoView(true);
+   }
+ 
++  // 目录显示品牌地址，链接仍由当前 WebUI 在原有来源和权限下打开。
++  protected displayUrl_(url: string): string {
++    return url.replace(/^chrome:\/\//, 'aegis://');
++  }
++
+   protected getDebugPagesEnabledText_(): string {
+     return this.internalUisEnabled_ ? 'enabled' : 'disabled';
+   }
+diff --git a/testing/scripts/common.py b/testing/scripts/common.py
+index 0b8c75eee21cdadef51bd1552c61be3626336f27..0975ad3ec74acb84a041ada2b2bc393badfae79f 100644
+--- a/testing/scripts/common.py
++++ b/testing/scripts/common.py
+@@ -82,7 +82,7 @@ def set_lpac_acls(acl_dir, is_test_script=False):
+     return
+   try:
+     existing_acls = subprocess.check_output(
+-      ['icacls', acl_dir], stderr=subprocess.STDOUT, universal_newlines=True
++      ['icacls', acl_dir], stderr=subprocess.STDOUT
+     )
+   except subprocess.CalledProcessError as e:
+     logging.error('Failed to retrieve existing ACLs for directory %s', acl_dir)
+@@ -90,7 +90,7 @@ def set_lpac_acls(acl_dir, is_test_script=False):
+     sys.exit(e.returncode)
+   acls_correct = False
+   for acl in CORRECT_ACL_VARIANTS:
+-    if acl in existing_acls:
++    if acl.encode('ascii') in existing_acls:
+       acls_correct = True
+   if not acls_correct:
+     try:
+-- 
+2.55.0.windows.3
+
