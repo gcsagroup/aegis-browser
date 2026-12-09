@@ -1,0 +1,37 @@
+From cfafc182de65ab941f71776ac4e309b41dca9dc7 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:52 +0800
+Subject: [PATCH] aegis assistant panel width
+
+---
+ .../views/side_panel/aegis_agent/aegis_agent_side_panel.cc | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+index 333179f93acdce0ffbfd9aa785d16f43922e81ac..2b47af2c112d94f04304e71ebe317afb002c15c2 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+@@ -3,6 +3,7 @@
+ #include "chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.h"
+ 
+ #include <memory>
++#include <utility>
+ 
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+@@ -59,10 +60,14 @@ void RegisterAegisAgentSidePanel(BrowserWindowInterface* browser,
+       !IsAegisAgentSidePanelSupported(browser->GetProfile())) {
+     return;
+   }
++  base::RepeatingCallback<int()> default_content_width;
++  if (aegis::assistant::IsAssistantMode()) {
++    default_content_width = base::BindRepeating([] { return 520; });
++  }
+   registry->Register(std::make_unique<SidePanelEntry>(
+       SidePanelEntry::Key(SidePanelEntry::Id::kAegisAgent),
+       base::BindRepeating(&CreateAgentView, base::Unretained(browser)),
+-      /*default_content_width_callback=*/base::NullCallback()));
++      std::move(default_content_width)));
+ }
+ 
+ bool ShowAegisAgentSidePanel(BrowserWindowInterface* browser) {

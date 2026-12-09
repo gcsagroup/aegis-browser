@@ -5,6 +5,7 @@
 #define CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_UI_HANDLER_H_
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -61,6 +62,9 @@ class AegisUIHandler : public content::WebUIMessageHandler,
 
   // content::WebUIMessageHandler:
   void RegisterMessages() override;
+#if !BUILDFLAG(IS_ANDROID)
+  void OnJavascriptDisallowed() override;
+#endif
 
   // aegis::AegisServiceObserver:
   void OnAegisStateChanged() override;
@@ -80,6 +84,17 @@ class AegisUIHandler : public content::WebUIMessageHandler,
   void HandleCancelPreparedSummary(const base::ListValue& args);
   void HandleSetModelSettings(const base::ListValue& args);
   void HandleListModels(const base::ListValue& args);
+#if !BUILDFLAG(IS_ANDROID)
+  struct PendingAssistantSettings;
+  void HandleAssistantModels(const base::ListValue& args);
+  bool IsAssistantSettingsDocument(bool require_ai_page = true);
+  void OnAssistantSettingsReady(std::string id, std::string body,
+                                std::string url, std::string error);
+  void FinishAssistantSettings(std::string id,
+                               std::optional<std::string> body);
+  void FailAssistantSettings(const std::string& id, const std::string& error);
+  std::map<std::string, std::unique_ptr<PendingAssistantSettings>> assistant_settings_;
+#endif
   void HandleParseMetalink(const base::ListValue& args);
   void HandleStartMetalinkDownload(const base::ListValue& args);
 #if BUILDFLAG(IS_MAC)
@@ -147,7 +162,6 @@ class AegisUIHandler : public content::WebUIMessageHandler,
   void HandleGetAccessAccountSnapshot(const base::ListValue& args);
   void HandleSetAccessAccountUsageVisible(const base::ListValue& args);
   void OnAccessAccountStatus(std::string callback_id, base::DictValue account);
-  void OnJavascriptDisallowed() override;
 #endif
 #if BUILDFLAG(IS_MAC)
   void OnTorrentValidated(std::string callback_id,

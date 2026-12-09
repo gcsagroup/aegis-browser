@@ -1,0 +1,365 @@
+From b1379b22c072b799a90532b2b30b62507f972bd0 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:51 +0800
+Subject: [PATCH] aegis assistant readonly apc
+
+---
+ .../browser/page_content_proto_provider.cc    |   7 +
+ ...page_content_proto_provider_browsertest.cc |  78 +++++++++++
+ .../content_extraction/ai_page_content.mojom  |  10 ++
+ .../ai_page_content_agent.cc                  |  48 +++++++
+ .../ai_page_content_agent_unittest.cc         | 129 ++++++++++++++++++
+ 5 files changed, 272 insertions(+)
+
+diff --git a/components/optimization_guide/content/browser/page_content_proto_provider.cc b/components/optimization_guide/content/browser/page_content_proto_provider.cc
+index 0e8cf9a54699179854c181484128373a3f61c955..efd46a21e63930aceb3fe6f2d9e7e9c54e875c89 100644
+--- a/components/optimization_guide/content/browser/page_content_proto_provider.cc
++++ b/components/optimization_guide/content/browser/page_content_proto_provider.cc
+@@ -632,6 +632,13 @@ void GetAIPageContent(content::WebContents* web_contents,
+ 
+   web_contents->GetPrimaryMainFrame()->ForEachRenderFrameHost(
+       [&](content::RenderFrameHost* rfh) {
++        // A renderer's local-root APC can include local iframes, so this
++        // browser dispatch limit is paired with the renderer option. Do not
++        // substitute same-site filtering for a main-document-only request.
++        if (options->main_frame_only &&
++            rfh != web_contents->GetPrimaryMainFrame()) {
++          return;
++        }
+         if (!rfh->IsRenderFrameLive()) {
+           return;
+         }
+diff --git a/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc b/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc
+index d058aef2eaa42124ba5d3862f705fc3a2c8bafca..22422033395a054168a1725806ad2e3d10f28b99 100644
+--- a/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc
++++ b/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc
+@@ -383,6 +383,84 @@ class PageContentProtoProviderBrowserTest : public content::ContentBrowserTest {
+   base::flat_map<std::string, content::WeakDocumentPtr> document_identifiers_;
+ };
+ 
++class PageContentProtoProviderMainFrameOnlyBrowserTest
++    : public PageContentProtoProviderBrowserTest {
++ public:
++  void SetUpCommandLine(base::CommandLine* command_line) override {
++    PageContentProtoProviderBrowserTest::SetUpCommandLine(command_line);
++    content::IsolateAllSitesForTesting(command_line);
++  }
++};
++
++// Count real browser-to-renderer APC requests while forwarding them to the
++// existing renderer. The control extraction at the end proves the interception
++// is active, rather than declaring success from an unused fake.
++class CountingForwardingAIPageContentAgent
++    : public NoResponseAIPageContentAgent {
++ public:
++  explicit CountingForwardingAIPageContentAgent(content::RenderFrameHost* frame)
++      : NoResponseAIPageContentAgent(frame) {}
++
++  void GetAIPageContent(blink::mojom::AIPageContentOptionsPtr options,
++                        GetAIPageContentCallback callback) override {
++    ++requests_;
++    NoResponseAIPageContentAgent::GetAIPageContent(std::move(options),
++                                                 std::move(callback));
++    Respond();
++  }
++
++  int requests() const { return requests_; }
++
++ private:
++  int requests_ = 0;
++};
++
++IN_PROC_BROWSER_TEST_F(PageContentProtoProviderMainFrameOnlyBrowserTest,
++                       ReadOnlyMainFrameExtractionSkipsRemoteRequests) {
++  LoadPage(https_server()->GetURL("a.com", "/iframe_cross_site.html"),
++           /*options=*/nullptr);
++  auto* main_frame = web_contents()->GetPrimaryMainFrame();
++  auto* child_a = content::ChildFrameAt(main_frame, 0);
++  auto* child_b = content::ChildFrameAt(main_frame, 1);
++  ASSERT_TRUE(child_a);
++  ASSERT_TRUE(child_b);
++  ASSERT_NE(main_frame->GetRenderWidgetHost(), child_a->GetRenderWidgetHost());
++  ASSERT_NE(main_frame->GetRenderWidgetHost(), child_b->GetRenderWidgetHost());
++  ASSERT_TRUE(content::ExecJs(main_frame, R"(
++    document.body.insertAdjacentHTML('afterbegin',
++      '<p>MAIN-FRAME-ARTICLE</p><textarea>MAIN-FORM-DRAFT</textarea>' +
++      '<p contenteditable style="pointer-events:none">MAIN-EDITOR-DRAFT</p>');
++  )"));
++  CountingForwardingAIPageContentAgent first_agent(child_a);
++  CountingForwardingAIPageContentAgent second_agent(child_b);
++
++  auto options = GetActionableAIPageContentOptions();
++  options->main_frame_only = true;
++  options->exclude_form_and_editable_content = true;
++  LoadData(std::move(options));
++  ASSERT_TRUE(has_page_content());
++  EXPECT_EQ(first_agent.requests(), 0);
++  EXPECT_EQ(second_agent.requests(), 0);
++  EXPECT_EQ(document_identifiers().size(), 1u);
++  EXPECT_TRUE(SubtreeContainsTextSubstring(page_content().root_node(),
++                                           "MAIN-FRAME-ARTICLE"));
++  EXPECT_FALSE(SubtreeContainsTextSubstring(page_content().root_node(),
++                                            "MAIN-FORM-DRAFT"));
++  EXPECT_FALSE(SubtreeContainsTextSubstring(page_content().root_node(),
++                                            "MAIN-EDITOR-DRAFT"));
++
++  // Both options are opt-in: the unfiltered control still visits remote
++  // frames and retains the ordinary editable-content behavior.
++  LoadData(GetActionableAIPageContentOptions());
++  ASSERT_TRUE(has_page_content());
++  EXPECT_EQ(first_agent.requests(), 1);
++  EXPECT_EQ(second_agent.requests(), 1);
++  EXPECT_TRUE(SubtreeContainsTextSubstring(page_content().root_node(),
++                                           "MAIN-FORM-DRAFT"));
++  EXPECT_TRUE(SubtreeContainsTextSubstring(page_content().root_node(),
++                                           "MAIN-EDITOR-DRAFT"));
++}
++
+ IN_PROC_BROWSER_TEST_F(PageContentProtoProviderBrowserTest, BasicDefault) {
+   LoadPage(https_server()->GetURL("/simple.html"));
+ 
+diff --git a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
+index 0a04a7e48200bc32485e8c89db44828020b31b26..6e4c80148088e113a5dd266bef8a47de878fe27d 100644
+--- a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
++++ b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
+@@ -771,6 +771,16 @@ struct AIPageContentOptions {
+ 
+   // Whether to include data for detected OTP (one-time pin) fields.
+   bool include_otps_for_redaction = false;
++
++  // Read-only assistant extraction: omit form controls and editable subtrees
++  // before layout nodes are flattened into APC. Existing consumers keep the
++  // default behavior, including actionable form data.
++  bool exclude_form_and_editable_content = false;
++
++  // Limit extraction to the outermost main document. The browser must not
++  // dispatch requests to subframe roots and the renderer must omit local
++  // iframe subtrees. This is stricter than include_same_site_only.
++  bool main_frame_only = false;
+ };
+ 
+ // Result containing extracted image bytes and associated metadata. Supports
+diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
+index 3de84061983dda191f283f2076bec5d7060f47b6..80ee9f2db04fd05c023b0e37965c632aad4e3cd3 100644
+--- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
++++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
+@@ -35,6 +35,7 @@
+ #include "third_party/blink/renderer/core/dom/element_traversal.h"
+ #include "third_party/blink/renderer/core/dom/events/event.h"
+ #include "third_party/blink/renderer/core/dom/events/native_event_listener.h"
++#include "third_party/blink/renderer/core/dom/flat_tree_traversal.h"
+ #include "third_party/blink/renderer/core/dom/node.h"
+ #include "third_party/blink/renderer/core/dom/qualified_name.h"
+ #include "third_party/blink/renderer/core/dom/space_split_string.h"
+@@ -63,6 +64,7 @@
+ #include "third_party/blink/renderer/core/html/html_anchor_element.h"
+ #include "third_party/blink/renderer/core/html/html_details_element.h"
+ #include "third_party/blink/renderer/core/html/html_dialog_element.h"
++#include "third_party/blink/renderer/core/html/html_element.h"
+ #include "third_party/blink/renderer/core/html/html_head_element.h"
+ #include "third_party/blink/renderer/core/html/html_image_element.h"
+ #include "third_party/blink/renderer/core/html/html_meta_element.h"
+@@ -1068,8 +1070,50 @@ bool ShouldSkipNonSalientNode(
+   return false;
+ }
+ 
++bool IsFormOrEditableSubtree(const LayoutObject& object) {
++  // Anonymous layout objects and display:contents can omit the editing root
++  // from the layout walk. Inspect the originating flat-tree ancestry instead
++  // of relying on APC interaction flags, which may be absent (pointer-events,
++  // inertness, offscreen geometry), or on an independently sampled DOM tree.
++  const LayoutObject* origin = &object;
++  while (origin && !origin->GetNode()) {
++    origin = origin->Parent();
++  }
++  if (!origin) {
++    return false;
++  }
++  if (IsEditable(*origin->GetNode())) {
++    return true;
++  }
++  for (const Node& node :
++       FlatTreeTraversal::InclusiveAncestorsOf(*origin->GetNode())) {
++    if (IsA<HTMLFormControlElement>(node)) {
++      return true;
++    }
++    if (const ComputedStyle* style =
++            GetComputedStyleForElementOrLayoutObject(node);
++        style && style->UsedUserModify() != EUserModify::kReadOnly) {
++      return true;
++    }
++    // Retain the boundary even when an editor has temporarily become inert,
++    // disabled, or contains a readonly island. That must not expose its draft.
++    if (const auto* element = DynamicTo<HTMLElement>(node)) {
++      const auto editable = element->contentEditableNormalized();
++      if (editable == ContentEditableType::kContentEditable ||
++          editable == ContentEditableType::kPlaintextOnly) {
++        return true;
++      }
++    }
++  }
++  return false;
++}
++
+ bool ShouldSkipSubtree(const LayoutObject& object,
+                        const mojom::blink::AIPageContentOptions& options) {
++  if (options.exclude_form_and_editable_content &&
++      IsFormOrEditableSubtree(object)) {
++    return true;
++  }
+   auto* layout_embedded_content = DynamicTo<LayoutEmbeddedContent>(object);
+   if (layout_embedded_content) {
+     auto* layout_iframe = GetIFrame(object);
+@@ -1080,6 +1124,10 @@ bool ShouldSkipSubtree(const LayoutObject& object,
+       return true;
+     }
+ 
++    if (options.main_frame_only) {
++      return true;
++    }
++
+     // Skip iframe nodes which don't have a Document.
+     if (!layout_iframe->ChildFrameView()) {
+       return true;
+diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
+index e7bb9fffb6fcb3489bc6b7125ad2a4321517e4f1..4f801fc2c56a542f1cd61524e8dbe0d5cb422989 100644
+--- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
++++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
+@@ -604,6 +604,135 @@ class AIPageContentAgentTest : public testing::Test {
+   mojom::blink::AIPageContentOptionsPtr last_options_;
+ };
+ 
++TEST_F(AIPageContentAgentTest,
++       ReadOnlyExtractionExcludesFormsAndEditableSubtrees) {
++  frame_test_helpers::LoadHTMLString(
++      helper_.LocalMainFrame(),
++      R"HTML(<body>
++        <p id="article">ARTICLE-BEFORE</p>
++        <form><label>Search</label>
++          <input id="query" value="INPUT-DRAFT">
++          <input id="password" type="password" value="PASSWORD-DRAFT">
++          <textarea id="draft">TEXTAREA-DRAFT</textarea>
++        </form>
++        <p contenteditable style="pointer-events:none">POINTER-DRAFT</p>
++        <p style="-webkit-user-modify:read-write;pointer-events:none">
++          CSS-EDITOR-DRAFT
++        </p>
++        <span contenteditable="plaintext-only" style="display:contents">
++          <span>CONTENTS-DRAFT</span>
++          <span contenteditable="false">READONLY-ISLAND-IN-DRAFT</span>
++        </span>
++        <div contenteditable inert>INERT-EDITOR-DRAFT</div>
++        <p>ARTICLE-AFTER</p>
++      </body>)HTML",
++      url_test_helpers::ToKURL("http://foobar.com"));
++
++  // Prove that the fixture exercises content the ordinary actionable output
++  // actually exposes, including textarea's UA shadow text and the editor
++  // whose pointer-events style removes its interaction metadata.
++  GetAIPageContentWithActionableElements();
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(), "TEXTAREA-DRAFT"));
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(), "POINTER-DRAFT"));
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(), "CONTENTS-DRAFT"));
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(), "CSS-EDITOR-DRAFT"));
++  EXPECT_TRUE(FindNodeBySelector("#query"));
++
++  for (const auto mode : {mojom::blink::AIPageContentMode::kDefault,
++                          mojom::blink::AIPageContentMode::kActionableElements}) {
++    auto options = GetAIPageContentOptionsForTest();
++    options->mode = mode;
++    options->exclude_form_and_editable_content = true;
++    GetAIPageContent(std::move(options));
++    const auto& root = ContentRootNode();
++    EXPECT_TRUE(TreeContainsTextSubstring(root, "ARTICLE-BEFORE"));
++    EXPECT_TRUE(TreeContainsTextSubstring(root, "ARTICLE-AFTER"));
++    EXPECT_TRUE(TreeContainsTextSubstring(root, "Search"));
++    EXPECT_FALSE(TreeContainsTextSubstring(root, "TEXTAREA-DRAFT"));
++    EXPECT_FALSE(TreeContainsTextSubstring(root, "POINTER-DRAFT"));
++    EXPECT_FALSE(TreeContainsTextSubstring(root, "CONTENTS-DRAFT"));
++    EXPECT_FALSE(TreeContainsTextSubstring(root, "CSS-EDITOR-DRAFT"));
++    EXPECT_FALSE(TreeContainsTextSubstring(root, "READONLY-ISLAND-IN-DRAFT"));
++    EXPECT_FALSE(TreeContainsTextSubstring(root, "INERT-EDITOR-DRAFT"));
++    ExpectSelectorNotInApcOutput("#query");
++    ExpectSelectorNotInApcOutput("#password");
++    ExpectSelectorNotInApcOutput("#draft");
++  }
++
++  // This is an opt-in policy, not a global behavior change for APC consumers.
++  GetAIPageContentWithActionableElements();
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(), "TEXTAREA-DRAFT"));
++}
++
++TEST_F(AIPageContentAgentTest, ReadOnlyExtractionUsesFlatTreeEditorBoundary) {
++  frame_test_helpers::LoadHTMLString(
++      helper_.LocalMainFrame(),
++      R"HTML(<body>
++        <p>OUTSIDE-ARTICLE</p>
++        <div id="normal-host">
++          <span slot="draft" contenteditable="true"
++                style="pointer-events:none">SLOTTED-DRAFT</span>
++        </div>
++        <div id="editable-host" contenteditable style="display:contents"></div>
++        <script>
++          document.getElementById('normal-host').attachShadow({mode:'open'})
++            .innerHTML = '<p>SHADOW-ARTICLE</p>' +
++              '<div contenteditable style="pointer-events:none">' +
++              'SHADOW-EDITOR-DRAFT</div><slot name="draft"></slot>';
++          document.getElementById('editable-host').attachShadow({mode:'open'})
++            .innerHTML = '<p>EDITABLE-HOST-SHADOW-DRAFT</p>';
++        </script>
++      </body>)HTML",
++      url_test_helpers::ToKURL("http://foobar.com"));
++
++  GetAIPageContentWithActionableElements();
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(), "SHADOW-ARTICLE"));
++  EXPECT_TRUE(
++      TreeContainsTextSubstring(ContentRootNode(), "SHADOW-EDITOR-DRAFT"));
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(), "SLOTTED-DRAFT"));
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(),
++                                       "EDITABLE-HOST-SHADOW-DRAFT"));
++
++  auto options = GetAIPageContentOptionsForTest();
++  options->mode = mojom::blink::AIPageContentMode::kActionableElements;
++  options->exclude_form_and_editable_content = true;
++  GetAIPageContent(std::move(options));
++  const auto& root = ContentRootNode();
++  EXPECT_TRUE(TreeContainsTextSubstring(root, "OUTSIDE-ARTICLE"));
++  EXPECT_TRUE(TreeContainsTextSubstring(root, "SHADOW-ARTICLE"));
++  EXPECT_FALSE(TreeContainsTextSubstring(root, "SHADOW-EDITOR-DRAFT"));
++  EXPECT_FALSE(TreeContainsTextSubstring(root, "SLOTTED-DRAFT"));
++  EXPECT_FALSE(TreeContainsTextSubstring(root, "EDITABLE-HOST-SHADOW-DRAFT"));
++}
++
++TEST_F(AIPageContentAgentTest, MainFrameOnlyOmitsLocalIframeSubtrees) {
++  frame_test_helpers::LoadHTMLString(
++      helper_.LocalMainFrame(),
++      "<body><p>MAIN-ARTICLE</p><iframe src='about:blank'></iframe></body>",
++      url_test_helpers::ToKURL("http://foobar.com"));
++  auto* document = helper_.LocalMainFrame()->GetFrame()->GetDocument();
++  auto* iframe = To<HTMLIFrameElement>(
++      document->getElementsByTagName(AtomicString("iframe"))->item(0));
++  ASSERT_TRUE(iframe);
++  ASSERT_TRUE(iframe->contentDocument());
++  iframe->contentDocument()->body()->SetInnerHTMLWithoutTrustedTypes(
++      "<p>LOCAL-IFRAME-PRIVATE-TEXT</p>");
++
++  GetAIPageContent();
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(),
++                                       "LOCAL-IFRAME-PRIVATE-TEXT"));
++  auto options = GetAIPageContentOptionsForTest();
++  options->main_frame_only = true;
++  GetAIPageContent(std::move(options));
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(), "MAIN-ARTICLE"));
++  EXPECT_FALSE(TreeContainsTextSubstring(ContentRootNode(),
++                                        "LOCAL-IFRAME-PRIVATE-TEXT"));
++
++  GetAIPageContent();
++  EXPECT_TRUE(TreeContainsTextSubstring(ContentRootNode(),
++                                       "LOCAL-IFRAME-PRIVATE-TEXT"));
++}
++
+ TEST_F(AIPageContentAgentTest, Basic) {
+   frame_test_helpers::LoadHTMLString(
+       helper_.LocalMainFrame(),
+-- 
+2.52.0.windows.1

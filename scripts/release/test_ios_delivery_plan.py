@@ -2,6 +2,7 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+from unittest import mock
 
 FILE = Path(__file__).with_name('ios-delivery-plan.py')
 spec = importlib.util.spec_from_file_location('ios_delivery_plan', FILE)
@@ -386,8 +387,13 @@ class SimpleFullFormTests(unittest.TestCase):
         for event, ref in [('pull_request', 'refs/heads/main'), ('workflow_dispatch', 'refs/heads/foreign')]:
             with self.assertRaises(ValueError):
                 planner.normalize(event, ref, dict(version='1.0.0', build='35'))
-        maintenance = planner.normalize('workflow_dispatch', 'refs/heads/releases/ios/1.0',
-                                        dict(version='1.0.2', build='18', product='Release', operation='Package and upload'))
+        retired_ref = 'refs/heads/releases/ios/1.0'
+        package_inputs = dict(version='1.0.2', build='18', product='Release', operation='Package and upload')
+        self.assertEqual(planner.admitted_line_refs(), {'refs/heads/main'})
+        with self.assertRaisesRegex(ValueError, 'admitted release line'):
+            planner.normalize('workflow_dispatch', retired_ref, package_inputs)
+        with mock.patch.object(planner, 'admitted_line_refs', return_value={'refs/heads/main', retired_ref}):
+            maintenance = planner.normalize('workflow_dispatch', retired_ref, package_inputs)
         self.assertEqual(maintenance['operation'], 'package-upload')
         self.assertEqual(maintenance['profile'], 'release')
         for profile in ['alpha', 'beta', 'release']:

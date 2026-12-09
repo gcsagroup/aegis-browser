@@ -1,0 +1,99 @@
+From da090f88d530f6514028ca781e843a2050aedcce Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:14:33 +0800
+Subject: [PATCH] Keep remote public-navigation DevTools sessions attached
+
+---
+ .../protocol/devtools_protocol_browsertest.cc      | 34 ++++++++++++++++++++++
+ .../devtools/render_frame_devtools_agent_host.cc   | 21 ++++++++++---
+ 2 files changed, 51 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
+index f314a88b3d3de5c3da852e29a9066d798e846d76..c499428e6d530b2a7315f12fa058345d5a5cf315 100644
+--- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
++++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
+@@ -662,6 +662,40 @@ IN_PROC_BROWSER_TEST_F(
+   EXPECT_EQ(public_url, target_contents->GetLastCommittedURL());
+ }
+ 
++IN_PROC_BROWSER_TEST_F(
++    AegisRemoteDevToolsProtocolTest,
++    AegisRemotePublicNavigationKeepsSessionAttached) {
++  ASSERT_TRUE(embedded_test_server()->Start());
++  const GURL first_url = embedded_test_server()->GetURL("/empty.html");
++  ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), first_url));
++  content::WebContents* target_contents = web_contents();
++  scoped_refptr<content::DevToolsAgentHost> target =
++      content::DevToolsAgentHost::GetOrCreateFor(target_contents);
++  ASSERT_TRUE(target);
++
++  AttachToBrowserTarget();
++  const base::DictValue* attach_result = SendCommandSync(
++      "Target.attachToTarget",
++      base::DictValue().Set("targetId", target->GetId()).Set("flatten", true));
++  ASSERT_TRUE(attach_result);
++  const std::string* session_id = attach_result->FindString("sessionId");
++  ASSERT_TRUE(session_id);
++
++  const GURL second_url = embedded_test_server()->GetURL("/title1.html");
++  const base::DictValue* navigate_result = SendSessionCommand(
++      "Page.navigate", base::DictValue().Set("url", second_url.spec()),
++      *session_id, true);
++  ASSERT_TRUE(navigate_result);
++  ASSERT_TRUE(content::WaitForLoadStop(target_contents));
++  EXPECT_EQ(second_url, target_contents->GetLastCommittedURL());
++
++  const base::DictValue* evaluate_result = SendSessionCommand(
++      "Runtime.evaluate", base::DictValue().Set("expression", "21 * 2"),
++      *session_id, true);
++  ASSERT_TRUE(evaluate_result);
++  EXPECT_EQ(42, evaluate_result->FindIntByDottedPath("result.value"));
++}
++
+ IN_PROC_BROWSER_TEST_F(
+     AegisRemoteDevToolsProtocolTest,
+     AegisCreatedPublicTargetCanAttachBeforeInitialNavigationCommits) {
+diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
+index a9f18d30383ad2e629fb5fe356e8d58c3bdc975c..4d3597a57eedae23e5d5065f63684f921a43f474 100644
+--- a/content/browser/devtools/render_frame_devtools_agent_host.cc
++++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
+@@ -1252,12 +1252,25 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
+   if (manager->delegate() && !manager->delegate()->AllowRemoteDebugging()) {
+     return false;
+   }
+-  const bool is_initial_blank_target =
++  GURL session_url = frame_host->GetLastCommittedURL();
++  const bool is_page_or_tab_target =
+       agent_host &&
+-      (frame_host->GetLastCommittedURL().is_empty() ||
+-       frame_host->GetLastCommittedURL().IsAboutBlank()) &&
+       (agent_host->GetType() == DevToolsAgentHost::kTypePage ||
+        agent_host->GetType() == DevToolsAgentHost::kTypeTab);
++  const bool is_initial_blank_target =
++      is_page_or_tab_target &&
++      (session_url.is_empty() || session_url.IsAboutBlank());
++  // During a public cross-document navigation the replacement main-frame host
++  // briefly has no committed URL. The navigation admission check has already
++  // authorized the destination; use the target's visible URL for this one
++  // revalidation step so the existing remote session is not detached. Keep
++  // true initial blank targets on the ownership path below.
++  if (is_initial_blank_target && agent_host) {
++    const GURL visible_url = agent_host->GetURL();
++    if (visible_url.SchemeIsHTTPOrHTTPS()) {
++      session_url = visible_url;
++    }
++  }
+   if (is_initial_blank_target &&
+       session->GetClient()->IsRemoteDebuggingTargetCreationInProgress()) {
+     session->GetClient()->RegisterRemoteDebuggingTarget(
+@@ -1273,7 +1286,7 @@ bool RenderFrameDevToolsAgentHost::ShouldAllowSession(
+               manager->delegate(), session->GetClient(),
+               frame_host->GetBrowserContext(),
+               DevToolsManagerDelegate::RemoteDebuggingTargetOperation::kAttach,
+-              agent_host->GetType(), frame_host->GetLastCommittedURL()));
++              agent_host->GetType(), session_url));
+ }
+ 
+ bool RenderFrameDevToolsAgentHost::ShouldAllowSessionForNavigation(
+-- 
+2.52.0.windows.1

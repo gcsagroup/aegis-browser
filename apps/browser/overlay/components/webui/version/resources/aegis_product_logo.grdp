@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<grit-part>
+  <include name="IDR_VERSION_UI_PRODUCT_LOGO_SVG"
+      file="${root_src_dir}/components/webui/version/resources/aegis_product_logo.svg"
+      resource_path="product_logo.svg" use_base_dir="false" type="BINDATA" />
+</grit-part>

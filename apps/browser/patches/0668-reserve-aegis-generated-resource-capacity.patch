@@ -1,0 +1,25 @@
+From 07bfa0c7f917dc4c41b554da197f280493fbcb71 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 11:46:07 +0800
+Subject: [PATCH] fix(resources): reserve capacity for generated Aegis includes
+
+---
+ tools/gritsettings/resource_ids.spec | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
+index ecf0b28d9897817ca7e62ba5c3a416a899e1801b..f939e24296f724a76b27d60bb97ca25823e259e9 100644
+--- a/tools/gritsettings/resource_ids.spec
++++ b/tools/gritsettings/resource_ids.spec
+@@ -888,7 +888,7 @@
+    "includes": [5160],
+   },
+   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/aegis/resources.grd": {
+-    "META": {"sizes": {"includes": [64]}},
++    "META": {"sizes": {"includes": [80]}},
+     "includes": [5170],
+   },
+   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/aegis_agent/resources.grd": {
+-- 
+2.55.0.windows.3
+

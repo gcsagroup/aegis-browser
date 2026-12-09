@@ -143,9 +143,28 @@ class AegisService : public KeyedService,
   bool IsTrackerBlockingEnabled() const;
   bool IsPhishInterstitialEnabled() const;
   bool IsFingerprintGuardEnabled() const;
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
   bool IsFingerprintGuardDisabledForHost(const GURL& url) const;
   bool SetFingerprintGuardDisabledForHost(const GURL& url, bool disabled);
+  enum class FingerprintSampleMode { kFollow, kFixed, kLaunch };
+  FingerprintSampleMode GetFingerprintSampleMode(const GURL& url) const;
+  bool SetFingerprintSampleMode(const GURL& url, FingerprintSampleMode mode);
+  // 本机核对样本是否更换。不是设备标识，也不能还原防护密钥。
+  std::string FingerprintSampleMark(const GURL& url) const;
+  static uint64_t FingerprintLaunchNonce();
+  std::string SiteTimeZone(const GURL& url) const;
+  bool SetSiteTimeZone(const GURL& url, std::optional<std::string> time_zone);
+  struct GeolocationPin {
+    double latitude = 0;
+    double longitude = 0;
+  };
+  std::optional<GeolocationPin> SiteGeolocationPin(const GURL& url) const;
+  bool SetSiteGeolocationPin(const GURL& url, std::optional<GeolocationPin> pin);
+  std::string SiteUserAgent(const GURL& url) const;
+  bool SetSiteUserAgent(const GURL& url, std::optional<std::string> user_agent);
+  // 简单隐私选择。空字符串表示还没选过，由盾牌按现有时区、语言和定位推断。
+  std::string SitePrivacyPreset(const GURL& url) const;
+  bool SetSitePrivacyPreset(const GURL& url, std::string_view preset);
 #endif
   bool IsMinerGuardEnabled() const;
   bool IsFilterListAutoUpdateEnabled() const;
@@ -186,7 +205,7 @@ class AegisService : public KeyedService,
   };
   // 站点面板与顶层文档请求共用这组有效语言。
   static constexpr SiteLanguage kSiteLanguages[] = {
-      {"zh-CN", u"简体中文"}, {"zh-TW", u"繁體中文"}, {"en", u"English"},
+      {"zh-CN", u"简体中文"}, {"zh-TW", u"繁體中文（台灣）"}, {"en", u"English"},
       {"ja", u"日本語"},      {"ko", u"한국어"},      {"de", u"Deutsch"},
       {"fr", u"Français"},    {"es", u"Español"}};
   std::string SiteContentLanguage(const GURL& url) const;

@@ -1,0 +1,36 @@
+From ef0da095cec0399e67761dd6b3ed9d30c3472f16 Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:40:21 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=85=B3=E8=81=94=E6=9C=AC=E5=9C=B0=E8=A7=86?=
+ =?UTF-8?q?=E8=A7=89=E5=BC=80=E5=85=B3=E6=A0=87=E7=AD=BE=E5=B9=B6=E7=BB=9F?=
+ =?UTF-8?q?=E4=B8=80=E5=8D=8F=E8=AE=AE=E8=8F=9C=E5=8D=95=E6=A0=B7=E5=BC=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/settings/aegis_page/aegis_page.html | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 80ead01229855ebb584302a9c57b9c6b7302e91f..0bba403cd0e9f69b502bfbf7243c76fd58379b3b 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -389,7 +389,7 @@
+       <h3 id="assistant-editor-title">添加连接</h3>
+       <label>连接名称<input id="assistant-name" required maxlength="80" placeholder="例如：Example" /></label>
+       <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="例如：https://api.example.com/v1" spellcheck="false" /></label>
+-      <label>接口协议<select id="assistant-protocol"></select></label>
++      <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
+       <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
+       <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
+       <div class="assistant-catalog-heading"><span>模型目录 <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
+@@ -414,7 +414,7 @@
+     <div class="row assistant-settings-actions"><button id="assistant-state-retry" type="button" hidden>重试</button><button id="assistant-state-reload" type="button" hidden>重新载入</button></div>
+   </section>
+   <section id="assistant-vision-section" aria-labelledby="assistant-vision-title">
+-    <div class="assistant-vision-heading"><h2 id="assistant-vision-title">本地视觉辅助</h2><input id="assistant-vision-enabled" type="checkbox" role="switch" aria-label="启用本地视觉辅助" disabled /></div>
++    <div class="assistant-vision-heading"><h2 id="assistant-vision-title"><label for="assistant-vision-enabled">本地视觉辅助</label></h2><input id="assistant-vision-enabled" type="checkbox" role="switch" aria-label="启用本地视觉辅助" disabled /></div>
+     <p>当前模型不支持图片时，使用本机模型辅助查看网页截图。</p>
+     <div class="assistant-vision-state"><span id="assistant-vision-status" role="status" aria-live="polite">正在读取设置…</span><span id="assistant-vision-received" hidden></span><button id="assistant-vision-cancel-download" type="button" hidden>取消下载</button><button id="assistant-vision-retry" type="button" hidden>重试</button></div>
+     <progress id="assistant-vision-progress" aria-label="本地视觉模型下载进度" hidden></progress>

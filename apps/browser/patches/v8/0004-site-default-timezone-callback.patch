@@ -1,0 +1,404 @@
+From 792e6c2361835622f70ea0f73dcf4077f3eb52ba Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:22:57 +0800
+Subject: [PATCH] site default timezone callback
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+产品分支 fd180f18 原补丁 0004-site-default-timezone-callback.patch。
+---
+ include/v8-isolate.h               |  9 +++++
+ src/api/api.cc                     |  8 ++++
+ src/date/date.cc                   | 22 +++++++++++
+ src/date/date.h                    | 18 ++++-----
+ src/execution/isolate-inl.h        |  6 ---
+ src/execution/isolate.cc           | 60 ++++++++++++++++++++++++++----
+ src/execution/isolate.h            |  6 ++-
+ src/objects/intl-objects.cc        | 49 ++++++++++++++++++++++++
+ src/objects/js-date-time-format.cc | 18 +++++++++
+ 9 files changed, 171 insertions(+), 25 deletions(-)
+
+diff --git a/include/v8-isolate.h b/include/v8-isolate.h
+index 544e7a46fe57f848f780598f4babb1a71962349e..b5bedf1e474658dab769bc2a3169c4e75079ddf4 100644
+--- a/include/v8-isolate.h
++++ b/include/v8-isolate.h
+@@ -1899,6 +1899,15 @@ class V8_EXPORT Isolate {
+    */
+   std::string GetDefaultLocale();
+ 
++  /**
++   * 当前 JS 上下文可以提供自己的 Intl 默认语言。空指针或空字符串沿用
++   * 进程原来的默认语言。页面显式传入的语言列表不会走这个回调。
++   */
++  static void SetEmbedderDefaultLocaleCallback(const char* (*callback)());
++
++  // 未写明 timeZone 时，当前上下文可以改用这个 IANA 时区。空值沿用系统时区。
++  static void SetEmbedderDefaultTimeZoneCallback(const char* (*callback)());
++
+   /**
+    * Returns a canonical and case-regularized form of locale if Intl support is
+    * enabled. If the locale is not syntactically well-formed, throws a
+diff --git a/src/api/api.cc b/src/api/api.cc
+index 5dacb03acbfe1d184e750b1404d8874f11faee9d..9265cd55eab1f5dc04bce692127c943d77662f84 100644
+--- a/src/api/api.cc
++++ b/src/api/api.cc
+@@ -11276,6 +11276,14 @@ void v8::Isolate::LocaleConfigurationChangeNotification() {
+ #endif  // V8_INTL_SUPPORT
+ }
+ 
++void Isolate::SetEmbedderDefaultLocaleCallback(const char* (*callback)()) {
++  i::Isolate::SetEmbedderDefaultLocaleCallback(callback);
++}
++
++void Isolate::SetEmbedderDefaultTimeZoneCallback(const char* (*callback)()) {
++  i::Isolate::SetEmbedderDefaultTimeZoneCallback(callback);
++}
++
+ std::string Isolate::GetDefaultLocale() {
+   i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(this);
+   EnterV8NoScriptNoExceptionScope api_scope(i_isolate);
+diff --git a/src/date/date.cc b/src/date/date.cc
+index d10e4c588b2ca30ae74467e7559815eee4b7ba07..461808035cf50b45ce602cde8ed88c294afc37f9 100644
+--- a/src/date/date.cc
++++ b/src/date/date.cc
+@@ -39,6 +39,28 @@ DateCache::DateCache()
+   ResetDateCache(base::TimezoneCache::TimeZoneDetection::kSkip);
+ }
+ 
++bool DateCache::NoteEmbedderTimeZone(const char* zone) {
++  const std::string current = zone ? zone : "";
++  if (current == embedder_zone_) {
++    return false;
++  }
++  embedder_zone_ = current;
++  ResetDateCache(base::TimezoneCache::TimeZoneDetection::kSkip);
++  return true;
++}
++
++const char* DateCache::LocalTimezone(int64_t time_ms) {
++  if (time_ms < 0 || time_ms > kMaxEpochTimeInMs) {
++    time_ms = EquivalentTime(time_ms);
++  }
++  bool is_dst = DaylightSavingsOffsetInMs(time_ms) != 0;
++  const char** name = is_dst ? &dst_tz_name_ : &tz_name_;
++  if (*name == nullptr) {
++    *name = tz_cache_->LocalTimezone(static_cast<double>(time_ms));
++  }
++  return *name;
++}
++
+ void DateCache::ResetDateCache(
+     base::TimezoneCache::TimeZoneDetection time_zone_detection) {
+   for (int i = 0; i < kCacheSize; ++i) {
+diff --git a/src/date/date.h b/src/date/date.h
+index 88b088ee58594123dd1b4d934361eb0fc6bed91d..2392b060ee532f1e86f5e9cae310d6f81bdc92b2 100644
+--- a/src/date/date.h
++++ b/src/date/date.h
+@@ -6,6 +6,7 @@
+ #define V8_DATE_DATE_H_
+ 
+ #include <cmath>
++#include <string>
+ 
+ #include "src/base/small-vector.h"
+ #include "src/base/timezone-cache.h"
+@@ -48,6 +49,9 @@ class V8_EXPORT_PRIVATE DateCache {
+   void ResetDateCache(
+       base::TimezoneCache::TimeZoneDetection time_zone_detection);
+ 
++  // 嵌入方按当前网站给出的默认时区。变了就清掉按系统时区算好的缓存。
++  bool NoteEmbedderTimeZone(const char* zone);
++
+   // Computes floor(time_ms / kMsPerDay).
+   static int DaysFromTime(int64_t time_ms) {
+     if (time_ms < 0) time_ms -= (kMsPerDay - 1);
+@@ -88,17 +92,7 @@ class V8_EXPORT_PRIVATE DateCache {
+   // ECMA 262 - https://tc39.es/ecma262/#sec-local-time-zone-adjustment
+   int LocalOffsetInMs(int64_t time, bool is_utc);
+ 
+-  const char* LocalTimezone(int64_t time_ms) {
+-    if (time_ms < 0 || time_ms > kMaxEpochTimeInMs) {
+-      time_ms = EquivalentTime(time_ms);
+-    }
+-    bool is_dst = DaylightSavingsOffsetInMs(time_ms) != 0;
+-    const char** name = is_dst ? &dst_tz_name_ : &tz_name_;
+-    if (*name == nullptr) {
+-      *name = tz_cache_->LocalTimezone(static_cast<double>(time_ms));
+-    }
+-    return *name;
+-  }
++  const char* LocalTimezone(int64_t time_ms);
+ 
+   // The offset of UTC from local time. Not always a whole number of minutes:
+   // local mean time offsets have second precision.
+@@ -240,6 +234,8 @@ class V8_EXPORT_PRIVATE DateCache {
+   const char* dst_tz_name_;
+ 
+   base::TimezoneCache* tz_cache_;
++  // 当前已套用的嵌入方时区。空字符串表示跟随系统。
++  std::string embedder_zone_;
+ };
+ 
+ // Routines shared between Date and Temporal
+diff --git a/src/execution/isolate-inl.h b/src/execution/isolate-inl.h
+index de710c8fad334d5fc29ee0d4627b4eb370e58550..747a2f110fa2da790af9b0ea89600c9561759cf7 100644
+--- a/src/execution/isolate-inl.h
++++ b/src/execution/isolate-inl.h
+@@ -194,12 +194,6 @@ bool Isolate::is_catchable_by_wasm(Tagged<Object> exception) {
+       this, Cast<JSReceiver>(exception), factory()->wasm_uncatchable_symbol());
+ }
+ 
+-void Isolate::FireBeforeCallEnteredCallback() {
+-  for (auto& callback : before_call_entered_callbacks_) {
+-    callback(reinterpret_cast<v8::Isolate*>(this));
+-  }
+-}
+-
+ MicrotaskQueue* Isolate::default_microtask_queue() const {
+   return default_microtask_queue_;
+ }
+diff --git a/src/execution/isolate.cc b/src/execution/isolate.cc
+index 24685d3983ce767be9a132c020053ed8cc0fac60..a73cf7472e626873e622e9f33525cf447244e0fc 100644
+--- a/src/execution/isolate.cc
++++ b/src/execution/isolate.cc
+@@ -7208,6 +7208,18 @@ DirectHandle<Symbol> Isolate::SymbolFor(RootIndex dictionary_index,
+   return symbol;
+ }
+ 
++void Isolate::FireBeforeCallEnteredCallback() {
++  for (auto& callback : before_call_entered_callbacks_) {
++    callback(reinterpret_cast<v8::Isolate*>(this));
++  }
++  // 回调只填写当前网站的时区。这里在进入脚本前清掉 Date 缓存，
++  // 让 getHours、getTimezoneOffset、toString 和 Temporal 用同一个时区。
++  if (date_cache_ &&
++      date_cache_->NoteEmbedderTimeZone(EmbedderDefaultTimeZone())) {
++    IncreaseDateCacheStampAndInvalidateProtector();
++  }
++}
++
+ void Isolate::AddBeforeCallEnteredCallback(BeforeCallEnteredCallback callback) {
+   auto pos = std::find(before_call_entered_callbacks_.begin(),
+                        before_call_entered_callbacks_.end(), callback);
+@@ -8151,22 +8163,56 @@ void Isolate::CollectSourcePositionsForAllBytecodeArrays() {
+ 
+ namespace {
+ 
++const char* (*g_embedder_default_locale)() = nullptr;
++const char* (*g_embedder_default_timezone)() = nullptr;
++
+ std::string GetStringFromLocales(Isolate* isolate,
+                                  DirectHandle<Object> locales) {
+   if (IsUndefined(*locales)) return "";
+   return std::string(Cast<String>(*locales)->ToCString().get());
+ }
+ 
+-bool StringEqualsLocales(Isolate* isolate, const std::string& str,
+-                         DirectHandle<Object> locales) {
+-  if (IsUndefined(*locales)) return str.empty();
+-  return Cast<String>(locales)->IsEqualTo(
+-      base::VectorOf(str.c_str(), str.length()));
++std::string IcuLocalesCacheKey(Isolate* isolate, DirectHandle<Object> locales) {
++  std::string key = GetStringFromLocales(isolate, locales);
++  if (g_embedder_default_timezone) {
++    if (const char* zone = g_embedder_default_timezone()) {
++      if (zone[0] != '\0') {
++        key.push_back('\n');
++        key.append(zone);
++      }
++    }
++  }
++  // 未指定语言时带上当前上下文的默认语言，避免同进程另一个站点复用格式器。
++  if (IsUndefined(*locales)) {
++    key.push_back('\n');
++    key.append(isolate->DefaultLocale());
++  }
++  return key;
+ }
+ 
+ }  // namespace
+ 
++void Isolate::SetEmbedderDefaultLocaleCallback(const char* (*callback)()) {
++  g_embedder_default_locale = callback;
++}
++
++void Isolate::SetEmbedderDefaultTimeZoneCallback(const char* (*callback)()) {
++  g_embedder_default_timezone = callback;
++}
++
++const char* Isolate::EmbedderDefaultTimeZone() {
++  return g_embedder_default_timezone ? g_embedder_default_timezone() : nullptr;
++}
++
+ const std::string& Isolate::DefaultLocale() {
++  if (g_embedder_default_locale) {
++    if (const char* override_locale = g_embedder_default_locale()) {
++      if (override_locale[0] != '\0') {
++        embedder_locale_override_.assign(override_locale);
++        return embedder_locale_override_;
++      }
++    }
++  }
+   if (default_locale_.empty()) {
+     icu::Locale default_locale;
+     // Translate ICU's fallback locale to a well-known locale.
+@@ -8204,7 +8250,7 @@ icu::UMemory* Isolate::get_cached_icu_object(ICUObjectCacheType cache_type,
+                                              DirectHandle<Object> locales) {
+   const ICUObjectCacheEntry& entry =
+       icu_object_cache_[static_cast<int>(cache_type)];
+-  return StringEqualsLocales(this, entry.locales, locales) ? entry.obj.get()
++  return entry.locales == IcuLocalesCacheKey(this, locales) ? entry.obj.get()
+                                                            : nullptr;
+ }
+ 
+@@ -8212,7 +8258,7 @@ void Isolate::set_icu_object_in_cache(ICUObjectCacheType cache_type,
+                                       DirectHandle<Object> locales,
+                                       std::shared_ptr<icu::UMemory> obj) {
+   icu_object_cache_[static_cast<int>(cache_type)] = {
+-      GetStringFromLocales(this, locales), std::move(obj)};
++      IcuLocalesCacheKey(this, locales), std::move(obj)};
+ }
+ 
+ void Isolate::clear_cached_icu_object(ICUObjectCacheType cache_type) {
+diff --git a/src/execution/isolate.h b/src/execution/isolate.h
+index 2c961c48c2f5c671d5b4757d92df4cdea23385c0..28020db956f3c22af94b90a448c2abed4782426c 100644
+--- a/src/execution/isolate.h
++++ b/src/execution/isolate.h
+@@ -1670,6 +1670,9 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
+ #ifdef V8_INTL_SUPPORT
+ 
+   const std::string& DefaultLocale();
++  static void SetEmbedderDefaultLocaleCallback(const char* (*callback)());
++  static void SetEmbedderDefaultTimeZoneCallback(const char* (*callback)());
++  static const char* EmbedderDefaultTimeZone();
+ 
+   bool DefaultLocaleMayRequireSpecialCaseMapping() const {
+     return isolate_data_.default_locale_may_require_special_case_mapping_;
+@@ -1844,7 +1847,7 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
+ 
+   void AddBeforeCallEnteredCallback(BeforeCallEnteredCallback callback);
+   void RemoveBeforeCallEnteredCallback(BeforeCallEnteredCallback callback);
+-  inline void FireBeforeCallEnteredCallback();
++  void FireBeforeCallEnteredCallback();
+ 
+   void SetPromiseRejectCallback(PromiseRejectCallback callback);
+   void ReportPromiseReject(DirectHandle<JSPromise> promise,
+@@ -2724,6 +2727,7 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
+ 
+ #ifdef V8_INTL_SUPPORT
+   std::string default_locale_;
++  std::string embedder_locale_override_;
+ 
+   // The cache stores the most recently accessed {locales,obj} pair for each
+   // cache type.
+diff --git a/src/objects/intl-objects.cc b/src/objects/intl-objects.cc
+index ebbaa56eb8b26b8a18964a8b04278589b1ec3ed8..c1c3cdf2312c1521fda4f1684f15db8511360810 100644
+--- a/src/objects/intl-objects.cc
++++ b/src/objects/intl-objects.cc
+@@ -2775,6 +2775,8 @@ class ICUTimezoneCache : public base::TimezoneCache {
+ 
+   std::string timezone_name_;
+   std::string dst_timezone_name_;
++  // 已套用的网站时区。空字符串表示当前对象是系统时区。
++  std::string embedder_zone_;
+ };
+ 
+ const char* ICUTimezoneCache::LocalTimezone(double time_ms) {
+@@ -2793,6 +2795,42 @@ const char* ICUTimezoneCache::LocalTimezone(double time_ms) {
+ }
+ 
+ icu::TimeZone* ICUTimezoneCache::GetTimeZone() {
++  // Date 的本地时间、时区名和偏移都从这里取。未写明时区时改用当前网站的选择。
++  const char* embedder = Isolate::EmbedderDefaultTimeZone();
++  const bool override_zone = embedder && embedder[0] != '\0';
++  if (override_zone) {
++    if (timezone_ == nullptr || embedder_zone_ != embedder) {
++      delete timezone_;
++      timezone_ = nullptr;
++      icu::UnicodeString requested(embedder, -1, US_INV);
++      icu::UnicodeString canonical;
++      UErrorCode status = U_ZERO_ERROR;
++      icu::TimeZone::getCanonicalID(requested, canonical, status);
++      if (U_SUCCESS(status) && !canonical.isEmpty()) {
++        timezone_ = icu::TimeZone::createTimeZone(canonical);
++      }
++      icu::UnicodeString created_id;
++      if (timezone_) {
++        timezone_->getID(created_id);
++      }
++      if (!timezone_ ||
++          created_id == UNICODE_STRING_SIMPLE("Etc/Unknown")) {
++        delete timezone_;
++        timezone_ = icu::TimeZone::createDefault();
++      }
++      embedder_zone_.assign(embedder);
++      timezone_name_.clear();
++      dst_timezone_name_.clear();
++    }
++    return timezone_;
++  }
++  if (!embedder_zone_.empty()) {
++    delete timezone_;
++    timezone_ = nullptr;
++    embedder_zone_.clear();
++    timezone_name_.clear();
++    dst_timezone_name_.clear();
++  }
+   if (timezone_ == nullptr) {
+     timezone_ = icu::TimeZone::createDefault();
+   }
+@@ -3162,6 +3200,17 @@ std::string Intl::TimeZoneIdToString(const icu::UnicodeString& id) {
+ 
+ std::string Intl::DefaultTimeZone() {
+   icu::UnicodeString id;
++  if (const char* embedder = Isolate::EmbedderDefaultTimeZone();
++      embedder && embedder[0] != '\0') {
++    icu::UnicodeString requested(embedder, -1, US_INV);
++    UErrorCode status = U_ZERO_ERROR;
++    icu::TimeZone::getCanonicalID(requested, id, status);
++    if (U_SUCCESS(status) && !id.isEmpty() &&
++        id != UNICODE_STRING_SIMPLE("Etc/Unknown")) {
++      return Intl::TimeZoneIdToString(id);
++    }
++    id.remove();
++  }
+   {
+     std::unique_ptr<icu::TimeZone> tz(icu::TimeZone::createDefault());
+     tz->getID(id);
+diff --git a/src/objects/js-date-time-format.cc b/src/objects/js-date-time-format.cc
+index 28e4da9b0cd6aca31f88538d79aae759b856970f..bbae6507451a06c6efd83cc74eb92f6c9c3c467f 100644
+--- a/src/objects/js-date-time-format.cc
++++ b/src/objects/js-date-time-format.cc
+@@ -40,6 +40,7 @@
+ #include "unicode/fieldpos.h"
+ #include "unicode/gregocal.h"
+ #include "unicode/smpdtfmt.h"
++#include "unicode/timezone.h"
+ #include "unicode/unistr.h"
+ 
+ #ifndef V8_INTL_SUPPORT
+@@ -2795,6 +2796,23 @@ MaybeDirectHandle<JSDateTimeFormat> JSDateTimeFormat::CreateDateTimeFormat(
+       tz = JSDateTimeFormat::CreateTimeZone(
+           isolate, toLocaleStringTimeZone.ToHandleChecked());
+       // b. Else
++    } else if (const char* zone = Isolate::EmbedderDefaultTimeZone();
++               zone && zone[0] != '\0') {
++      // 只替换未写明的默认时区。调用方传入的 timeZone（包括 UTC）走下面的分支。
++      icu::UnicodeString requested(zone, -1);
++      icu::UnicodeString canonical;
++      UErrorCode status = U_ZERO_ERROR;
++      icu::TimeZone::getCanonicalID(requested, canonical, status);
++      if (U_SUCCESS(status) && !canonical.isEmpty()) {
++        tz.reset(icu::TimeZone::createTimeZone(canonical));
++      }
++      icu::UnicodeString created_id;
++      if (tz) {
++        tz->getID(created_id);
++      }
++      if (!tz || created_id == UNICODE_STRING_SIMPLE("Etc/Unknown")) {
++        tz.reset(icu::TimeZone::createDefault());
++      }
+     } else {
+       //    i. Set timeZone to SystemTimeZoneIdentifier().
+       tz.reset(icu::TimeZone::createDefault());

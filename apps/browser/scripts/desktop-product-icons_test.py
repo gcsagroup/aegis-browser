@@ -1,6 +1,9 @@
 """核对桌面品牌入口。原生矢量和 WebUI 蒙版使用同一图形，彩色入口取应用资源。"""
 
+import base64
 import re
+import runpy
+import tempfile
 import unittest
 from pathlib import Path
 from xml.etree import ElementTree  # nosec B405：仅解析仓库图稿。
@@ -104,6 +107,33 @@ class DesktopProductIconsTest(unittest.TestCase):
         hub = read(WEB + "context_hub/app.html.ts")
         self.assertRegex(hub, r'srcset="chrome://theme/current-channel-logo@1x 1x,\s+'
                               r'chrome://theme/current-channel-logo@2x 2x"')
+
+    def test_component_version_logo_keeps_resource_contract_and_installer_bytes(self):
+        part = ElementTree.fromstring(read(
+            "components/webui/version/resources/aegis_product_logo.grdp"))  # nosec B314
+        resource, = part.findall("include")
+        self.assertEqual(resource.get("name"), "IDR_VERSION_UI_PRODUCT_LOGO_SVG")
+        self.assertEqual(resource.get("resource_path"), "product_logo.svg")
+        self.assertEqual(resource.get("use_base_dir"), "false")
+        self.assertEqual(resource.get("type"), "BINDATA")
+        path = resource.attrib["file"]
+        self.assertTrue(path.startswith("${root_src_dir}/components/"))
+        actual = OVERLAY / path.removeprefix("${root_src_dir}/")
+        # Keep the checked-in component resource identical to the existing
+        # installer-image producer, so future branding changes cannot drift.
+        theme = OVERLAY / "chrome/app/theme/gcsa_aegis"
+        png = theme / "mac/Assets.xcassets/AppIcon.appiconset/appicon_256.png"
+        svg = ElementTree.fromstring(actual.read_bytes())  # nosec B314
+        image, = svg.findall("{*}image")
+        uri = image.attrib["href"]
+        self.assertTrue(uri.startswith("data:image/png;base64,"))
+        self.assertEqual(base64.b64decode(uri.removeprefix("data:image/png;base64,"),
+                                          validate=True), png.read_bytes())
+        writer = runpy.run_path(str(OVERLAY / "components/resources/gcsa_aegis/desktop_icon.py"))["write_icons"]
+        with tempfile.TemporaryDirectory() as directory:
+            expected = Path(directory) / "product_logo.svg"
+            writer(png, expected, Path(directory) / "product_logo_animation.svg")
+            self.assertEqual(actual.read_bytes(), expected.read_bytes())
 
     def test_version_logo_has_a_component_target(self):
         # 版本页可被禁止依赖 //chrome 的组件打包，原生和 WebUI 仍应取同一套品牌图。

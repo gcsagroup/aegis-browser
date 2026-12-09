@@ -1,0 +1,22 @@
+From 129638b02ff55a2ade722bc2ce0ca3e2ea72457b Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:13:51 +0800
+Subject: [PATCH] aegis assistant menu label
+
+---
+ .../browser/renderer_context_menu/render_view_context_menu.cc   | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index dd2ecd2babf55df7cd4590b4a8a73ca8521be1f0..930bb35520e5d3257c79d065c38e5ff4d2ff26c4 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -2958,7 +2958,7 @@ void RenderViewContextMenu::AppendAegisAgentItem() {
+     if (count && menu_model_.GetTypeAt(count - 1) != ui::MenuModel::TYPE_SEPARATOR)
+       menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
+     menu_model_.AddItem(IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT,
+-        base::UTF8ToUTF16(LocalizedAegisText("Ask assistant", "问问助手", "問問助手")));
++        base::UTF8ToUTF16(LocalizedAegisText("Ask AI assistant", "问问 AI 助手", "問問 AI 助手")));
+     return;
+   }
+   Profile* profile = GetProfile();

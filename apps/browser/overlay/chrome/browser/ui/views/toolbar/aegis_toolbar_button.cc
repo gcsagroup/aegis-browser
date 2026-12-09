@@ -4,6 +4,7 @@
 #include "chrome/browser/ui/views/toolbar/aegis_toolbar_button.h"
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <set>
@@ -14,6 +15,7 @@
 #include "base/containers/span.h"
 #include "base/feature_list.h"
 #include "base/auto_reset.h"
+#include "base/callback_list.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
 #include "base/i18n/time_formatting.h"
@@ -51,15 +53,16 @@
 #include "components/performance_manager/public/graph/page_node.h"
 #include "components/performance_manager/public/performance_manager.h"
 #include "content/public/browser/download_manager.h"
-#include "ui/views/controls/textfield/textfield.h"
 #endif
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+#include "ui/views/controls/textfield/textfield.h"
 #include "chrome/browser/aegis/access/access_account_refresh.h"
 #include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
 #include "chrome/browser/aegis/access/access_paid_site_mac.h"
 #endif
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_commands.h"
+#include "components/version_info/version_info.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/location_bar/location_bar_bubble_delegate_view.h"
@@ -104,6 +107,16 @@
 #include "ui/views/style/typography.h"
 #include "ui/views/view.h"
 #include "ui/views/widget/widget.h"
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+#include "base/strings/stringprintf.h"
+#include "cc/paint/paint_flags.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "third_party/skia/include/core/SkPath.h"
+#include "third_party/skia/include/core/SkPathBuilder.h"
+#include "ui/events/event.h"
+#include "ui/gfx/canvas.h"
+#include "ui/gfx/geometry/point_f.h"
+#endif
 
 namespace {
 
@@ -112,7 +125,11 @@ constexpr bool kUnifiedShield = true;
 #else
 constexpr bool kUnifiedShield = false;
 #endif
-constexpr int kBubbleWidth = kUnifiedShield ? 360 : 440;
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+constexpr int kBubbleWidth = kUnifiedShield ? 360 : 560;
+#else
+constexpr int kBubbleWidth = 440;
+#endif
 constexpr int kSectionSpacing = kUnifiedShield ? 16 : 10;
 constexpr base::TimeDelta kIntroDuration = base::Seconds(4);
 
@@ -236,6 +253,54 @@ base::RepeatingClosure StrictTabsReady(const scoped_refptr<StrictReloadTabs>& ta
   }, tabs));
 }
 #endif
+
+struct ReadingTimeZone {
+  const char* city;
+  const char* id;
+};
+
+constexpr ReadingTimeZone kReadingTimeZones[] = {
+    {"纽约 New York", "America/New_York"},
+    {"芝加哥 Chicago", "America/Chicago"},
+    {"丹佛 Denver", "America/Denver"},
+    {"洛杉矶 Los Angeles", "America/Los_Angeles"},
+    {"多伦多 Toronto", "America/Toronto"},
+    {"墨西哥城 Mexico City", "America/Mexico_City"},
+    {"圣保罗 Sao Paulo", "America/Sao_Paulo"},
+    {"伦敦 London", "Europe/London"},
+    {"巴黎 Paris", "Europe/Paris"},
+    {"柏林 Berlin", "Europe/Berlin"},
+    {"莫斯科 Moscow", "Europe/Moscow"},
+    {"开罗 Cairo", "Africa/Cairo"},
+    {"约翰内斯堡 Johannesburg", "Africa/Johannesburg"},
+    {"迪拜 Dubai", "Asia/Dubai"},
+    {"孟买 Mumbai", "Asia/Kolkata"},
+    {"曼谷 Bangkok", "Asia/Bangkok"},
+    {"新加坡 Singapore", "Asia/Singapore"},
+    {"上海 Shanghai", "Asia/Shanghai"},
+    {"香港 Hong Kong", "Asia/Hong_Kong"},
+    {"台北 Taipei", "Asia/Taipei"},
+    {"东京 Tokyo", "Asia/Tokyo"},
+    {"首尔 Seoul", "Asia/Seoul"},
+    {"悉尼 Sydney", "Australia/Sydney"},
+    {"奥克兰 Auckland", "Pacific/Auckland"},
+    {"檀香山 Honolulu", "Pacific/Honolulu"},
+    {"协调世界时 UTC", "UTC"},
+};
+
+std::u16string FullSiteHost(const GURL& url) {
+  std::string host(url.host());
+  if (url.has_port()) {
+    const std::string port(url.port());
+    const bool omit = (url.SchemeIs("https") && port == "443") ||
+                      (url.SchemeIs("http") && port == "80");
+    if (!omit && !port.empty()) {
+      host.push_back(':');
+      host.append(port);
+    }
+  }
+  return base::UTF8ToUTF16(host);
+}
 
 aegis::AegisService* ServiceForBrowser(BrowserWindowInterface* browser) {
   if (!browser) {
@@ -490,8 +555,140 @@ class ProtectionStatLink : public views::Button {
 BEGIN_METADATA(ProtectionStatLink)
 END_METADATA
 
-// Windows x64 共享入口但隔离操作：代理回调绑定账号，网站操作绑定文档。
-// 面板绑定当前文档，仅在增强总开关发起的同页重载上延续。
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+class MapPinCanvas : public views::View {
+  METADATA_HEADER(MapPinCanvas, views::View)
+ public:
+  using PickCallback = base::RepeatingCallback<void(double, double)>;
+
+  MapPinCanvas(double latitude, double longitude, bool has_pin, PickCallback on_pick)
+      : latitude_(latitude),
+        longitude_(longitude),
+        has_pin_(has_pin),
+        on_pick_(std::move(on_pick)) {
+    SetPreferredSize(gfx::Size(520, 280));
+    GetViewAccessibility().SetName(u"地图");
+  }
+
+  double latitude() const { return latitude_; }
+  double longitude() const { return longitude_; }
+  bool has_pin() const { return has_pin_; }
+  void set_readout(views::Label* readout) { readout_ = readout; }
+
+  void OnPaint(gfx::Canvas* canvas) override {
+    const gfx::Rect bounds = GetLocalBounds();
+    canvas->FillRect(bounds, SkColorSetRGB(186, 214, 232));
+    cc::PaintFlags grid;
+    grid.setColor(SkColorSetARGB(80, 255, 255, 255));
+    grid.setStrokeWidth(1);
+    for (int lat = -60; lat <= 60; lat += 30) {
+      const gfx::PointF from = Project(lat, -180, bounds);
+      const gfx::PointF to = Project(lat, 180, bounds);
+      canvas->DrawLine(from, to, grid);
+    }
+    for (int lng = -150; lng <= 150; lng += 30) {
+      const gfx::PointF from = Project(90, lng, bounds);
+      const gfx::PointF to = Project(-90, lng, bounds);
+      canvas->DrawLine(from, to, grid);
+    }
+    cc::PaintFlags land;
+    land.setColor(SkColorSetRGB(126, 168, 122));
+    land.setAntiAlias(true);
+    land.setStyle(cc::PaintFlags::kFill_Style);
+    const MapPoint north_america[] = {
+        {70, -165}, {72, -100}, {60, -65}, {47, -53}, {30, -82}, {25, -97},
+        {18, -105}, {32, -117}, {48, -125}, {60, -145}, {70, -165}};
+    const MapPoint south_america[] = {
+        {12, -72}, {8, -60}, {-5, -35}, {-23, -42}, {-40, -62}, {-55, -70},
+        {-45, -75}, {-15, -76}, {0, -80}, {12, -72}};
+    const MapPoint europe[] = {
+        {71, 28}, {60, 5}, {51, -5}, {43, -9}, {36, -6}, {36, 12}, {41, 28},
+        {55, 30}, {70, 30}, {71, 28}};
+    const MapPoint africa[] = {
+        {32, -6}, {32, 32}, {12, 43}, {-10, 40}, {-34, 25}, {-34, 18},
+        {5, 9}, {15, -17}, {32, -6}};
+    const MapPoint asia[] = {
+        {70, 40}, {50, 30}, {28, 35}, {8, 78}, {1, 104}, {22, 114}, {35, 140},
+        {55, 142}, {70, 160}, {77, 100}, {70, 60}, {70, 40}};
+    const MapPoint australia[] = {
+        {-12, 131}, {-22, 114}, {-35, 116}, {-38, 145}, {-28, 153}, {-14, 142},
+        {-12, 131}};
+    const base::span<const MapPoint> rings[] = {
+        north_america, south_america, europe, africa, asia, australia};
+    for (const auto& ring : rings) {
+      canvas->DrawPath(Ring(ring, bounds), land);
+    }
+    if (!has_pin_) {
+      return;
+    }
+    const gfx::PointF marker_point = Project(latitude_, longitude_, bounds);
+    cc::PaintFlags marker;
+    marker.setAntiAlias(true);
+    marker.setStyle(cc::PaintFlags::kFill_Style);
+    marker.setColor(SkColorSetRGB(198, 40, 40));
+    canvas->DrawCircle(marker_point, 7, marker);
+    marker.setColor(SK_ColorWHITE);
+    canvas->DrawCircle(marker_point, 3, marker);
+  }
+
+  bool OnMousePressed(const ui::MouseEvent& event) override {
+    const gfx::Rect bounds = GetLocalBounds();
+    if (bounds.width() <= 0 || bounds.height() <= 0) {
+      return true;
+    }
+    longitude_ = std::clamp(event.x() * 360.0 / bounds.width() - 180.0, -180.0, 180.0);
+    latitude_ = std::clamp(90.0 - event.y() * 180.0 / bounds.height(), -90.0, 90.0);
+    has_pin_ = true;
+    SchedulePaint();
+    if (readout_) {
+      readout_->SetText(base::UTF8ToUTF16(
+          base::StringPrintf("纬度 %.4f，经度 %.4f", latitude_, longitude_)));
+    }
+    if (on_pick_) {
+      on_pick_.Run(latitude_, longitude_);
+    }
+    return true;
+  }
+
+ private:
+  struct MapPoint {
+    double lat;
+    double lng;
+  };
+
+  static gfx::PointF Project(double latitude, double longitude, const gfx::Rect& bounds) {
+    return gfx::PointF(static_cast<float>((longitude + 180.0) / 360.0 * bounds.width()),
+                       static_cast<float>((90.0 - latitude) / 180.0 * bounds.height()));
+  }
+
+  static SkPath Ring(base::span<const MapPoint> points, const gfx::Rect& bounds) {
+    SkPathBuilder path;
+    bool first = true;
+    for (const auto& point : points) {
+      const gfx::PointF projected = Project(point.lat, point.lng, bounds);
+      if (first) {
+        path.moveTo(projected.x(), projected.y());
+        first = false;
+      } else {
+        path.lineTo(projected.x(), projected.y());
+      }
+    }
+    path.close();
+    return path.detach();
+  }
+
+  double latitude_;
+  double longitude_;
+  bool has_pin_;
+  PickCallback on_pick_;
+  raw_ptr<views::Label> readout_ = nullptr;
+};
+
+BEGIN_METADATA(MapPinCanvas)
+END_METADATA
+#endif
+
+// 面板始终绑定打开时的文档；切换标签或导航后关闭，避免操作落到别的网页。
 class AegisPageBubble : public LocationBarBubbleDelegateView {
   METADATA_HEADER(AegisPageBubble, LocationBarBubbleDelegateView)
  public:
@@ -540,7 +737,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     if (kUnifiedShield)
       scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
           views::ScrollBar::Orientation::kVertical));
-    scroll->ClipHeightTo(kUnifiedShield ? 36 : 80, 580);
+    scroll->ClipHeightTo(kUnifiedShield ? 36 : 80, kUnifiedShield ? 580 : 720);
     body_ = scroll->SetContents(CreatePanel(kSectionSpacing));
     AddChildView(std::move(scroll));
     Build();
@@ -896,28 +1093,240 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
                           u"重新載入後，尚未送出的輸入可能遺失。"));
   }
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  struct PrivacyCity {
+    const char* id;
+    std::u16string_view zh;
+    std::u16string_view en;
+    std::u16string_view tw;
+    const char* time_zone;
+    const char* language;
+    double latitude;
+    double longitude;
+  };
+
+  // 隐藏伪装只提供城市中心，不搜索街道。语言必须是盾牌已经支持的那 8 种。
+  static constexpr PrivacyCity kPrivacyCities[] = {
+      {"shanghai", u"亚洲 · 上海 · 简体中文", u"Asia · Shanghai · Simplified Chinese", u"亞洲 · 上海 · 簡體中文",
+       "Asia/Shanghai", "zh-CN", 31.230, 121.474},
+      {"taipei", u"亚洲 · 台北 · 繁體中文", u"Asia · Taipei · Traditional Chinese", u"亞洲 · 台北 · 繁體中文",
+       "Asia/Taipei", "zh-TW", 25.033, 121.565},
+      {"tokyo", u"亚洲 · 东京 · 日本語", u"Asia · Tokyo · Japanese", u"亞洲 · 東京 · 日本語",
+       "Asia/Tokyo", "ja", 35.681, 139.767},
+      {"seoul", u"亚洲 · 首尔 · 한국어", u"Asia · Seoul · Korean", u"亞洲 · 首爾 · 한국어",
+       "Asia/Seoul", "ko", 37.566, 126.978},
+      {"singapore", u"亚洲 · 新加坡 · English", u"Asia · Singapore · English", u"亞洲 · 新加坡 · English",
+       "Asia/Singapore", "en", 1.352, 103.820},
+      {"london", u"欧洲 · 伦敦 · English", u"Europe · London · English", u"歐洲 · 倫敦 · English",
+       "Europe/London", "en", 51.507, -0.128},
+      {"paris", u"欧洲 · 巴黎 · Français", u"Europe · Paris · French", u"歐洲 · 巴黎 · Français",
+       "Europe/Paris", "fr", 48.857, 2.352},
+      {"berlin", u"欧洲 · 柏林 · Deutsch", u"Europe · Berlin · German", u"歐洲 · 柏林 · Deutsch",
+       "Europe/Berlin", "de", 52.520, 13.405},
+      {"cairo", u"非洲 · 开罗 · English", u"Africa · Cairo · English", u"非洲 · 開羅 · English",
+       "Africa/Cairo", "en", 30.044, 31.236},
+      {"johannesburg", u"非洲 · 约翰内斯堡 · English", u"Africa · Johannesburg · English", u"非洲 · 約翰尼斯堡 · English",
+       "Africa/Johannesburg", "en", -26.205, 28.050},
+      {"new_york", u"北美洲 · 纽约 · English", u"North America · New York · English", u"北美洲 · 紐約 · English",
+       "America/New_York", "en", 40.713, -74.006},
+      {"los_angeles", u"北美洲 · 洛杉矶 · English", u"North America · Los Angeles · English", u"北美洲 · 洛杉磯 · English",
+       "America/Los_Angeles", "en", 34.052, -118.244},
+      {"mexico_city", u"北美洲 · 墨西哥城 · Español", u"North America · Mexico City · Spanish", u"北美洲 · 墨西哥城 · Español",
+       "America/Mexico_City", "es", 19.433, -99.133},
+      {"sydney", u"大洋洲 · 悉尼 · English", u"Oceania · Sydney · English", u"大洋洲 · 雪梨 · English",
+       "Australia/Sydney", "en", -33.869, 151.209},
+  };
+
+  static const PrivacyCity* FindPrivacyCity(std::string_view id) {
+    for (const auto& city : kPrivacyCities) {
+      if (id == city.id) {
+        return &city;
+      }
+    }
+    return nullptr;
+  }
+
+  static bool SameCityPin(const std::optional<aegis::AegisService::GeolocationPin>& pin,
+                          const PrivacyCity& city) {
+    return pin && std::fabs(pin->latitude - city.latitude) < 0.0005 &&
+           std::fabs(pin->longitude - city.longitude) < 0.0005;
+  }
+
+  bool CityPresetMatches(aegis::AegisService* service, const PrivacyCity& city) const {
+    const auto language = service->HostContentLanguage(address_);
+    return service->SiteUserAgent(address_).empty() &&
+           service->SiteTimeZone(address_) == city.time_zone &&
+           language && *language == city.language &&
+           SameCityPin(service->SiteGeolocationPin(address_), city);
+  }
+
+  bool DevicePresetMatches(aegis::AegisService* service) const {
+    return service->SiteTimeZone(address_).empty() &&
+           !service->HostContentLanguage(address_) &&
+           !service->SiteGeolocationPin(address_) &&
+           service->SiteUserAgent(address_).empty();
+  }
+
+  // device、城市 id 或 custom。没保存过时，按现有三项是否刚好等于某个城市来推断。
+  std::string EffectivePrivacyPreset(aegis::AegisService* service) const {
+    const std::string stored = service->SitePrivacyPreset(address_);
+    if (const PrivacyCity* city = FindPrivacyCity(stored)) {
+      return CityPresetMatches(service, *city) ? stored : "custom";
+    }
+    if (stored == "device") {
+      return DevicePresetMatches(service) ? stored : "custom";
+    }
+    if (stored == "custom") {
+      return stored;
+    }
+    for (const auto& city : kPrivacyCities) {
+      if (CityPresetMatches(service, city)) {
+        return city.id;
+      }
+    }
+    return DevicePresetMatches(service) ? "device" : "custom";
+  }
+
+  void NoteAdvancedPrivacyEdit() {
+    if (auto* service = ServiceForWebContents(browser_, source_.get())) {
+      service->SetSitePrivacyPreset(address_, "custom");
+    }
+  }
+
+  void ApplyDevicePrivacy() {
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service) {
+      return;
+    }
+    service->SetSiteTimeZone(address_, std::nullopt);
+    service->SetHostContentLanguage(address_, std::nullopt);
+    service->SetSiteGeolocationPin(address_, std::nullopt);
+    service->SetSiteUserAgent(address_, std::nullopt);
+    (void)service->SetFingerprintGuardDisabledForHost(address_, false);
+    service->SetSitePrivacyPreset(address_, "device");
+    // 恢复本机只清预设，不改用户已经选过的允许、拒绝或询问。
+    privacy_reload_pending_ = true;
+    RefreshSoon();
+  }
+
+  void ApplyCityPrivacy(const PrivacyCity& city) {
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service) {
+      return;
+    }
+    service->SetSiteTimeZone(address_, city.time_zone);
+    service->SetHostContentLanguage(address_, std::string(city.language));
+    service->SetSiteGeolocationPin(
+        address_, aegis::AegisService::GeolocationPin{city.latitude, city.longitude});
+    service->SetSiteUserAgent(address_, std::nullopt);
+    // 这个站把画布和音频的原始字节逐个对比。伪装时不再改这些读数。
+    (void)service->SetFingerprintGuardDisabledForHost(address_, true);
+    service->SetSitePrivacyPreset(address_, city.id);
+    // 选城市只保存预设位置。网页能不能读到它，仍由原来的定位权限决定。
+    privacy_reload_pending_ = true;
+    RefreshSoon();
+  }
+
+  void SavePrivacyChoice(views::Combobox* select) {
+    if (!Valid() || !select->GetSelectedIndex()) {
+      return;
+    }
+    size_t index = *select->GetSelectedIndex();
+    if (index == 0) {
+      ApplyDevicePrivacy();
+      return;
+    }
+    --index;
+    for (const auto& city : kPrivacyCities) {
+      if (index == 0) {
+        ApplyCityPrivacy(city);
+        return;
+      }
+      --index;
+    }
+  }
+
+  void AppendSiteEnvironment(views::View* parent) {
+    AddPrivacyPreset(parent);
+    Button(parent, expanded_.contains("privacy-advanced")
+                       ? Copy(u"收起高级选项", u"Hide advanced", u"收起進階選項")
+                       : Copy(u"高级选项", u"Advanced", u"進階選項"),
+           base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this),
+                               "privacy-advanced"));
+    if (expanded_.contains("privacy-advanced")) {
+      AddPrivacyGrid(parent);
+      AddSiteUserAgent(parent);
+      AppendMapPicker(parent);
+    }
+    if (privacy_reload_pending_) {
+      AddLabel(parent, Copy(u"本站偏好已保存，重新加载后生效。",
+                            u"Site preferences saved. Reload to apply.",
+                            u"本站偏好已儲存，重新載入後生效。"));
+      AddReloadAction(parent, Copy(u"重新加载本站", u"Reload this site", u"重新載入本站"));
+    }
+  }
+
+  void AddPrivacyPreset(views::View* parent) {
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service || !address_.SchemeIsHTTPOrHTTPS()) {
+      return;
+    }
+    const std::string preset = EffectivePrivacyPreset(service);
+    const auto title = Copy(u"本站环境", u"This site", u"本站環境");
+    AddLabel(parent, title);
+    std::vector<ui::SimpleComboboxModel::Item> choices;
+    choices.emplace_back(Copy(u"跟随本机", u"This Mac", u"跟隨本機"));
+    size_t selected = 0;
+    for (const auto& city : kPrivacyCities) {
+      if (preset == city.id) {
+        selected = choices.size();
+      }
+      choices.emplace_back(Copy(std::u16string(city.zh), std::u16string(city.en),
+                                std::u16string(city.tw)));
+    }
+    if (preset == "custom") {
+      selected = choices.size();
+      choices.emplace_back(Copy(u"自定义", u"Custom", u"自訂"));
+    }
+    auto* choice = parent->AddChildView(std::make_unique<views::Combobox>(
+        std::make_unique<ui::SimpleComboboxModel>(std::move(choices))));
+    choice->GetViewAccessibility().SetName(title);
+    choice->SetSelectedIndex(selected);
+    choice->SetCallback(base::BindRepeating(&AegisPageBubble::SavePrivacyChoice,
+                                            base::Unretained(this), choice));
+    AddLabel(parent, Copy(u"选中城市后，时区、语言和预设位置一起更换。网页能否读取位置仍由定位权限决定。画布和音频保持原样。",
+                          u"Choosing a city changes time zone, language, and the saved point together. Location permission still decides whether the page can read it. Canvas and audio stay unchanged.",
+                          u"選中城市後，時區、語言和預設位置一起更換。網頁能否讀取位置仍由定位權限決定。畫布和音訊保持原樣。"));
+  }
+
   void AddSiteFingerprintControl(views::View* parent) {
     auto* service = ServiceForWebContents(browser_, source_.get());
     if (!service) {
       return;
     }
-    const auto title = Copy(u"指纹防护", u"Fingerprint protection", u"指紋防護");
-    AddLabel(parent, title + u" · " + base::UTF8ToUTF16(address_.host()));
+    const auto title = Copy(u"指纹", u"Fingerprint", u"指紋");
+    AddLabel(parent, title);
     std::vector<ui::SimpleComboboxModel::Item> items;
     items.emplace_back(Copy(u"跟随全局", u"Use global setting", u"跟隨全域"));
-    items.emplace_back(Copy(u"在本站关闭", u"Off on this site", u"在本站關閉"));
+    items.emplace_back(Copy(u"本站固定", u"Fixed for this site", u"本站固定"));
+    items.emplace_back(Copy(u"每次启动随机", u"New sample each launch", u"每次啟動隨機"));
+    items.emplace_back(Copy(u"本站关闭", u"Off for this site", u"本站關閉"));
+    const bool fingerprint_off = service->IsFingerprintGuardDisabledForHost(address_);
+    const auto mode = service->GetFingerprintSampleMode(address_);
+    const size_t selected = fingerprint_off ? 3
+                           : mode == aegis::AegisService::FingerprintSampleMode::kFixed ? 1
+                           : mode == aegis::AegisService::FingerprintSampleMode::kLaunch ? 2
+                                                                                        : 0;
     auto* select = parent->AddChildView(std::make_unique<views::Combobox>(
         std::make_unique<ui::SimpleComboboxModel>(std::move(items))));
     select->GetViewAccessibility().SetName(title);
-    select->SetSelectedIndex(
-        service->IsFingerprintGuardDisabledForHost(address_) ? 1 : 0);
+    select->SetSelectedIndex(selected);
     select->SetCallback(base::BindRepeating(
         &AegisPageBubble::SaveSiteFingerprint, base::Unretained(this), select));
-    AddLabel(parent, Copy(u"遇到网页兼容问题时，可单独关闭本站的指纹防护。其他防护不变。",
-                          u"For compatibility, you can turn off fingerprint "
-                          u"protection on this site. Other protections stay unchanged.",
-                          u"遇到網頁相容問題時，可單獨關閉本站的指紋防護。其他防護不變。"));
+    const std::string mark = service->FingerprintSampleMark(address_);
+    AddLabel(parent, Copy(u"样本", u"Sample", u"樣本") + u" · " +
+                         (mark.empty() ? Copy(u"尚无", u"none", u"尚無")
+                                       : base::UTF8ToUTF16(mark)));
   }
 
   void SaveSiteFingerprint(views::Combobox* select) {
@@ -925,23 +1334,233 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       return;
     }
     auto* service = ServiceForWebContents(browser_, source_.get());
-    if (service && service->SetFingerprintGuardDisabledForHost(
-                       address_, *select->GetSelectedIndex() == 1)) {
+    if (!service || !select->GetSelectedIndex()) {
+      return;
+    }
+    const size_t index = *select->GetSelectedIndex();
+    if (index == 3) {
+      (void)service->SetFingerprintGuardDisabledForHost(address_, true);
+    } else {
+      (void)service->SetFingerprintGuardDisabledForHost(address_, false);
+      const auto mode = index == 1
+                            ? aegis::AegisService::FingerprintSampleMode::kFixed
+                        : index == 2
+                            ? aegis::AegisService::FingerprintSampleMode::kLaunch
+                            : aegis::AegisService::FingerprintSampleMode::kFollow;
+      (void)service->SetFingerprintSampleMode(address_, mode);
+    }
+    NoteAdvancedPrivacyEdit();
+    privacy_reload_pending_ = true;
+    RefreshSoon();
+  }
+
+  std::string ChromeUserAgentToken() const {
+    const std::string version(version_info::GetVersionNumber());
+    const size_t dot = version.find('.');
+    return (dot == std::string::npos ? version : version.substr(0, dot)) + ".0.0.0";
+  }
+
+  std::string WindowsChromeUserAgent() const {
+    return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" +
+           ChromeUserAgentToken() + " Safari/537.36";
+  }
+
+  std::string AndroidChromeUserAgent() const {
+    return "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" +
+           ChromeUserAgentToken() + " Mobile Safari/537.36";
+  }
+
+  void AddSiteUserAgent(views::View* parent) {
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service) {
+      return;
+    }
+    const auto title = Copy(u"标识", u"User agent", u"識別");
+    AddLabel(parent, title);
+    const std::string saved = service->SiteUserAgent(address_);
+    const std::string windows = WindowsChromeUserAgent();
+    const std::string android = AndroidChromeUserAgent();
+    std::vector<ui::SimpleComboboxModel::Item> items;
+    items.emplace_back(Copy(u"跟随浏览器", u"Browser default", u"跟隨瀏覽器"));
+    items.emplace_back(Copy(u"Windows · Chrome", u"Windows · Chrome", u"Windows · Chrome"));
+    items.emplace_back(Copy(u"Android · Chrome", u"Android · Chrome", u"Android · Chrome"));
+    items.emplace_back(Copy(u"自定义", u"Custom", u"自訂"));
+    const size_t selected = saved.empty() ? 0
+                           : saved == windows ? 1
+                           : saved == android ? 2
+                                              : 3;
+    auto* select = parent->AddChildView(std::make_unique<views::Combobox>(
+        std::make_unique<ui::SimpleComboboxModel>(std::move(items))));
+    select->GetViewAccessibility().SetName(title);
+    select->SetSelectedIndex(selected);
+    select->SetCallback(base::BindRepeating(&AegisPageBubble::SaveSiteUserAgentChoice,
+                                            base::Unretained(this), select));
+    if (selected == 3) {
+      auto* field = parent->AddChildView(std::make_unique<views::Textfield>());
+      field->SetText(base::UTF8ToUTF16(saved));
+      field->SetPlaceholderText(Copy(u"完整 User-Agent", u"Full user agent", u"完整 User-Agent"));
+      field->GetViewAccessibility().SetName(title);
+      ua_custom_subscription_ = field->AddTextChangedCallback(base::BindRepeating(
+          &AegisPageBubble::SaveCustomUserAgent, base::Unretained(this), field));
+    }
+    AddLabel(parent, Copy(u"页面、iframe 和请求头使用同一个标识。重新加载后生效。",
+                          u"The page, iframes, and request headers use this same identity after reload.",
+                          u"頁面、iframe 和請求標頭使用同一個識別。重新載入後生效。"));
+  }
+
+  void SaveSiteUserAgentChoice(views::Combobox* select) {
+    if (!Valid() || !select->GetSelectedIndex()) {
+      return;
+    }
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service) {
+      return;
+    }
+    const size_t index = *select->GetSelectedIndex();
+    std::optional<std::string> value;
+    if (index == 1) {
+      value = WindowsChromeUserAgent();
+    } else if (index == 2) {
+      value = AndroidChromeUserAgent();
+    } else if (index == 3) {
+      value = service->SiteUserAgent(address_);
+      if (!value->empty() && (*value == WindowsChromeUserAgent() || *value == AndroidChromeUserAgent())) {
+        value = "Mozilla/5.0 ";
+      }
+    }
+    if (service->SetSiteUserAgent(address_, std::move(value))) {
+      NoteAdvancedPrivacyEdit();
       privacy_reload_pending_ = true;
       RefreshSoon();
     }
   }
 
-  void AddSystemTimeZone(views::View* parent) {
-    base::apple::ScopedCFTypeRef<CFTimeZoneRef> zone(CFTimeZoneCopySystem());
-    auto label = Copy(u"时区（随系统）", u"Time zone (system)", u"時區（隨系統）");
-    if (zone) {
-      label += u" · " + base::SysCFStringRefToUTF16(CFTimeZoneGetName(zone.get()));
+  void SaveCustomUserAgent(views::Textfield* field) {
+    if (!Valid() || !field) {
+      return;
     }
-    AddLabel(parent, std::move(label))->SetTooltipText(
-        Copy(u"本站使用 Mac 时区，没有单独的时区设置。",
-             u"This site uses the Mac time zone. There is no site override.",
-             u"本站使用 Mac 時區，沒有單獨的時區設定。"));
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service) {
+      return;
+    }
+    const std::string text = base::UTF16ToUTF8(field->GetText());
+    if (!service->SetSiteUserAgent(address_, text.empty() ? std::nullopt
+                                                          : std::make_optional(text))) {
+      notice_ = Copy(u"标识不能包含换行，并且要短于 256 个字符。",
+                     u"The user agent cannot contain line breaks and must be shorter than 256 characters.",
+                     u"識別不能包含換行，並且要短於 256 個字元。");
+    } else {
+      NoteAdvancedPrivacyEdit();
+    }
+    privacy_reload_pending_ = true;
+  }
+
+  void AddSiteTimeZone(views::View* parent) {
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service) {
+      return;
+    }
+    const auto title = Copy(u"时区", u"Time zone", u"時區");
+    AddLabel(parent, title);
+    zone_ids_.clear();
+    zone_ids_.push_back("");
+    std::vector<ui::SimpleComboboxModel::Item> items;
+    items.emplace_back(Copy(u"跟随浏览器", u"Browser default", u"跟隨瀏覽器"));
+    const std::string saved = service->SiteTimeZone(address_);
+    size_t selected = 0;
+    const std::string query = base::ToLowerASCII(base::UTF16ToUTF8(zone_query_text_));
+    for (const auto& zone : kReadingTimeZones) {
+      const std::string haystack = base::ToLowerASCII(std::string(zone.city) + " " + zone.id);
+      if (!query.empty() && haystack.find(query) == std::string::npos &&
+          saved != zone.id) {
+        continue;
+      }
+      if (saved == zone.id) {
+        selected = items.size();
+      }
+      items.emplace_back(base::UTF8ToUTF16(zone.id));
+      zone_ids_.push_back(zone.id);
+    }
+    if (query.find('/') != std::string::npos) {
+      items.emplace_back(base::UTF8ToUTF16(base::UTF16ToUTF8(zone_query_text_)));
+      zone_ids_.push_back(base::UTF16ToUTF8(zone_query_text_));
+    } else if (!saved.empty() && selected == 0) {
+      items.emplace_back(base::UTF8ToUTF16(saved));
+      zone_ids_.push_back(saved);
+      selected = items.size() - 1;
+    }
+    auto* query_field = parent->AddChildView(std::make_unique<views::Textfield>());
+    query_field->SetPlaceholderText(Copy(u"搜索城市或 IANA 时区", u"Search a city or IANA time zone", u"搜尋城市或 IANA 時區"));
+    query_field->GetViewAccessibility().SetName(Copy(u"搜索时区", u"Search time zones", u"搜尋時區"));
+    query_field->SetText(zone_query_text_);
+    zone_query_ = query_field;
+    zone_query_subscription_ = query_field->AddTextChangedCallback(base::BindRepeating(
+        &AegisPageBubble::FilterTimeZones, base::Unretained(this)));
+    auto* select = parent->AddChildView(std::make_unique<views::Combobox>(
+        std::make_unique<ui::SimpleComboboxModel>(std::move(items))));
+    select->GetViewAccessibility().SetName(title);
+    select->SetSelectedIndex(selected);
+    zone_select_ = select;
+    select->SetCallback(base::BindRepeating(&AegisPageBubble::SaveSiteTimeZone,
+                                            base::Unretained(this), select));
+  }
+
+  void FilterTimeZones() {
+    if (!zone_query_ || !zone_select_) {
+      return;
+    }
+    zone_query_text_ = std::u16string(zone_query_->GetText());
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    const std::string saved = service ? service->SiteTimeZone(address_) : std::string();
+    const std::string query = base::ToLowerASCII(base::UTF16ToUTF8(zone_query_text_));
+    zone_ids_.clear();
+    zone_ids_.push_back("");
+    std::vector<ui::SimpleComboboxModel::Item> items;
+    items.emplace_back(Copy(u"跟随浏览器", u"Browser default", u"跟隨瀏覽器"));
+    size_t selected = 0;
+    for (const auto& zone : kReadingTimeZones) {
+      const std::string haystack = base::ToLowerASCII(std::string(zone.city) + " " + zone.id);
+      if (!query.empty() && haystack.find(query) == std::string::npos && saved != zone.id) {
+        continue;
+      }
+      if (saved == zone.id) {
+        selected = items.size();
+      }
+      items.emplace_back(base::UTF8ToUTF16(zone.id));
+      zone_ids_.push_back(zone.id);
+    }
+    if (!query.empty() && query.find('/') != std::string::npos) {
+      items.emplace_back(zone_query_text_);
+      zone_ids_.push_back(base::UTF16ToUTF8(zone_query_text_));
+    }
+    zone_select_->SetOwnedModel(std::make_unique<ui::SimpleComboboxModel>(std::move(items)));
+    zone_select_->SetSelectedIndex(selected < zone_ids_.size() ? selected : 0);
+  }
+
+  void SaveSiteTimeZone(views::Combobox* select) {
+    if (!Valid() || !select->GetSelectedIndex()) {
+      return;
+    }
+    const size_t index = *select->GetSelectedIndex();
+    if (index >= zone_ids_.size()) {
+      return;
+    }
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service) {
+      return;
+    }
+    const std::string& zone = zone_ids_[index];
+    if (service->SetSiteTimeZone(address_, zone.empty() ? std::nullopt
+                                                        : std::make_optional(zone))) {
+      NoteAdvancedPrivacyEdit();
+      privacy_reload_pending_ = true;
+      RefreshSoon();
+    } else {
+      notice_ = Copy(u"无法识别这个时区。请用城市名或 IANA 名称，例如 America/New_York。",
+                     u"That time zone was not recognized. Use a city or an IANA name such as America/New_York.",
+                     u"無法識別這個時區。請用城市名或 IANA 名稱，例如 America/New_York。");
+      RefreshSoon();
+    }
   }
 
   void AddSiteLanguageControl(views::View* parent) {
@@ -949,9 +1568,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     if (!service || !address_.SchemeIsHTTPOrHTTPS()) {
       return;
     }
-    const auto title =
-        Copy(u"网站内容语言", u"Website content language", u"網站內容語言");
-    AddLabel(parent, title + u" · " + base::UTF8ToUTF16(address_.host()));
+    const auto title = Copy(u"语言", u"Language", u"語言");
+    AddLabel(parent, title);
     std::vector<ui::SimpleComboboxModel::Item> items;
     if (aegis::AegisService::CanInheritSiteContentLanguage(address_)) {
       items.emplace_back(Copy(u"继承主域设置", u"Use parent site setting",
@@ -974,14 +1592,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     select->SetCallback(base::BindRepeating(&AegisPageBubble::SaveSiteLanguage,
                                             base::Unretained(this), select,
                                             browser_default_index));
-    AddLabel(parent,
-             Copy(u"刷新后，页面请求和页面的 Navigator 将使用所选语言。"
-                  u"后台脚本和默认格式语言不变。",
-                  u"Reload to use this language for the document request and "
-                  u"its Navigator. Workers and default formatting keep their "
-                  u"usual language.",
-                  u"重新載入後，頁面請求和頁面的 Navigator 會使用所選語言。"
-                  u"背景指令碼與預設格式語言不變。"));
   }
 
   void SaveSiteLanguage(views::Combobox* select, size_t browser_default_index) {
@@ -1001,20 +1611,79 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       value.emplace(languages[index - browser_default_index - 1].tag);
     }
     if (service->SetHostContentLanguage(address_, std::move(value))) {
+      NoteAdvancedPrivacyEdit();
       privacy_reload_pending_ = true;
       RefreshSoon();
     }
   }
-  enum class LocationChoice : size_t { kDefault, kAsk, kBlock, kCurrent };
+  enum class LocationChoice : size_t { kDevice = 0, kAsk = 1, kBlock = 2, kPin = 3 };
+
+  views::View* AddPrivacyCell(views::View* row, views::BoxLayout* layout) {
+    auto* cell = row->AddChildView(std::make_unique<views::View>());
+    auto* cell_layout = cell->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(), 6));
+    cell_layout->set_cross_axis_alignment(
+        views::BoxLayout::CrossAxisAlignment::kStretch);
+    layout->SetFlexForView(cell, 1);
+    return cell;
+  }
+
+  void AddPrivacyGrid(views::View* parent) {
+    auto add_row = [&]() {
+      auto* row = parent->AddChildView(std::make_unique<views::View>());
+      auto* layout = row->SetLayoutManager(std::make_unique<views::BoxLayout>(
+          views::BoxLayout::Orientation::kHorizontal, gfx::Insets(), 16));
+      layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStart);
+      return std::pair<views::View*, views::BoxLayout*>(row, layout);
+    };
+    auto first = add_row();
+    AddSiteFingerprintControl(AddPrivacyCell(first.first, first.second));
+    AddSiteTimeZone(AddPrivacyCell(first.first, first.second));
+    auto second = add_row();
+    AddSiteLanguageControl(AddPrivacyCell(second.first, second.second));
+    AddSiteLocationControl(AddPrivacyCell(second.first, second.second));
+  }
+
+  bool WriteLocationPermission(std::optional<ContentSetting> setting) {
+    if (!Valid() || !net::IsUrlPotentiallyTrustworthy(address_)) {
+      return false;
+    }
+    auto* profile = browser_->GetProfile();
+    auto* client = permissions::PermissionsClient::Get();
+    auto* map = client->GetSettingsMap(profile);
+    const GURL origin = url::Origin::Create(address_).GetURL();
+    const auto type = content_settings::GeolocationContentSettingsType();
+    content_settings::SettingInfo info;
+    map->GetPermissionSetting(origin, origin, type, &info);
+    if (info.source != content_settings::SettingSource::kUser) {
+      return false;
+    }
+    if (!setting.has_value() || *setting != CONTENT_SETTING_BLOCK) {
+      client->GetPermissionDecisionAutoBlocker(profile)->RemoveEmbargoAndResetCounts(origin, type);
+    }
+    if (base::FeatureList::IsEnabled(permissions::features::kPermissionHeuristicAutoGrant)) {
+      client->GetPermissionActionsHistory(profile)->ResetHeuristicData(origin, type);
+    }
+    if (setting.has_value() && *setting == CONTENT_SETTING_ASK &&
+        info.metadata.session_model() == content_settings::mojom::SessionModel::ONE_TIME) {
+      map->SetPermissionSettingDefaultScope(origin, origin, type, std::nullopt);
+    }
+    std::optional<PermissionSetting> value;
+    if (setting) {
+      value = content_settings::PermissionSettingsRegistry::GetInstance()
+                  ->Get(type)->delegate().ToPermissionSetting(*setting);
+    }
+    map->SetPermissionSettingDefaultScope(origin, origin, type, value);
+    return true;
+  }
 
   void AddSiteLocationControl(views::View* parent) {
-    const auto title =
-        Copy(u"网站定位权限", u"Website location permission", u"網站定位權限");
-    AddLabel(parent, title + u" · " + base::UTF8ToUTF16(url::Origin::Create(address_).Serialize()));
+    const auto title = Copy(u"定位", u"Location", u"定位");
+    AddLabel(parent, title);
     if (!net::IsUrlPotentiallyTrustworthy(address_)) {
-      AddLabel(parent, Copy(u"此页面不是安全上下文，无法使用网站定位。",
-                            u"This page cannot use location in an insecure context.",
-                            u"此頁面不是安全環境，無法使用網站定位。"));
+      AddLabel(parent, Copy(u"此页面无法使用定位。",
+                            u"This page cannot use location.",
+                            u"此頁面無法使用定位。"));
       return;
     }
     auto* profile = browser_->GetProfile();
@@ -1026,37 +1695,27 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     const auto setting = map->GetPermissionSetting(origin, origin, type, &info);
     const auto& delegate =
         content_settings::PermissionSettingsRegistry::GetInstance()->Get(type)->delegate();
-    const auto ask = Copy(u"询问", u"Ask", u"詢問");
-    const auto block = Copy(u"阻止", u"Block", u"阻止");
-    const auto allow = Copy(u"已允许", u"Allowed", u"已允許");
-    const bool allowed = delegate.IsAnyPermissionAllowed(setting);
     const bool blocked = delegate.IsBlocked(setting);
-    const bool embargo = delegate.IsUndecided(setting) &&
-        client->GetPermissionDecisionAutoBlocker(profile)->GetEmbargoResult(origin, type).has_value();
     const bool managed = info.source != content_settings::SettingSource::kUser;
-    const bool inherited =
-        info.primary_pattern != HostContentSettingsMap::GetPatternsForContentSettingsType(
-                                    origin, origin, type).first;
-    const auto effective = embargo ? Copy(u"自动阻止", u"Automatically blocked", u"自動阻止")
-                                   : allowed ? allow : blocked ? block : ask;
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    const auto pin = service ? service->SiteGeolocationPin(address_) : std::nullopt;
     std::vector<ui::SimpleComboboxModel::Item> items;
-    LocationChoice choice = LocationChoice::kDefault;
+    LocationChoice choice = LocationChoice::kDevice;
     if (managed) {
-      items.emplace_back(effective + Copy(u"（受管理）", u" (managed)", u"（受管理）"));
+      items.emplace_back(Copy(u"受管理", u"Managed", u"受管理"));
+      choice = LocationChoice::kDevice;
     } else {
-      auto inherit = Copy(u"使用默认设置", u"Use default setting", u"使用預設設定");
-      if (inherited && !embargo) {
-        inherit += u" · " + effective;
-      }
-      items.emplace_back(inherit);
-      items.emplace_back(ask);
-      items.emplace_back(block);
-      if (embargo || (!inherited && allowed)) {
-        // 仅回显已有授权或自动阻止；这里不提供授予定位权限的操作。
-        items.emplace_back(effective);
-        choice = LocationChoice::kCurrent;
-      } else if (!inherited) {
-        choice = blocked ? LocationChoice::kBlock : LocationChoice::kAsk;
+      items.emplace_back(Copy(u"跟随设备", u"This device", u"跟隨裝置"));
+      items.emplace_back(Copy(u"询问", u"Ask", u"詢問"));
+      items.emplace_back(Copy(u"阻止", u"Block", u"阻止"));
+      items.emplace_back(Copy(u"地图选点", u"Map pin", u"地圖選點"));
+      if (pin) {
+        choice = LocationChoice::kPin;
+      } else if (blocked) {
+        choice = LocationChoice::kBlock;
+      } else if (!delegate.IsAnyPermissionAllowed(setting) &&
+                 !delegate.IsUndecided(setting)) {
+        choice = LocationChoice::kAsk;
       }
     }
     auto* select = parent->AddChildView(std::make_unique<views::Combobox>(
@@ -1068,6 +1727,31 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       select->SetCallback(base::BindRepeating(&AegisPageBubble::SaveSiteLocation,
                                               base::Unretained(this), select));
     }
+    if (pin && !show_map_picker_) {
+      Button(parent,
+             base::UTF8ToUTF16(base::StringPrintf("%.4f, %.4f", pin->latitude, pin->longitude)),
+             base::BindRepeating(&AegisPageBubble::PickMapPin, base::Unretained(this)));
+    }
+  }
+
+  void AppendMapPicker(views::View* parent) {
+    if (!show_map_picker_) {
+      return;
+    }
+    AddLabel(parent, Copy(u"在地图上点一下，再使用这个点。允许定位后，本站调用定位接口会读到它。",
+                          u"Click the map, then use this point. After location is allowed, this site reads that point.",
+                          u"在地圖上點一下，再使用這個點。允許定位後，本站呼叫定位介面會讀到它。"));
+    auto* readout = AddLabel(parent, base::UTF8ToUTF16(base::StringPrintf(
+        "纬度 %.4f，经度 %.4f", pending_pin_latitude_, pending_pin_longitude_)));
+    auto* canvas = parent->AddChildView(std::make_unique<MapPinCanvas>(
+        pending_pin_latitude_, pending_pin_longitude_, true,
+        base::BindRepeating(&AegisPageBubble::OnMapPicked, base::Unretained(this))));
+    canvas->SetPreferredSize(gfx::Size(std::min(500, kBubbleWidth - 48), 220));
+    canvas->set_readout(readout);
+    Button(parent, Copy(u"使用这个点", u"Use this point", u"使用這個點"),
+           base::BindRepeating(&AegisPageBubble::SavePendingMapPin, base::Unretained(this)));
+    Button(parent, Copy(u"取消", u"Cancel", u"取消"),
+           base::BindRepeating(&AegisPageBubble::CancelMapPin, base::Unretained(this)));
   }
 
   void SaveSiteLocation(views::Combobox* select) {
@@ -1076,42 +1760,78 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       return;
     }
     const auto choice = static_cast<LocationChoice>(*select->GetSelectedIndex());
-    if (choice == LocationChoice::kCurrent) {
+    if (choice == LocationChoice::kPin) {
+      PickMapPin();
       return;
     }
-    auto* profile = browser_->GetProfile();
-    auto* client = permissions::PermissionsClient::Get();
-    auto* map = client->GetSettingsMap(profile);
-    const GURL origin = url::Origin::Create(address_).GetURL();
-    const auto type = content_settings::GeolocationContentSettingsType();
-    content_settings::SettingInfo info;
-    map->GetPermissionSetting(origin, origin, type, &info);
-    if (info.source != content_settings::SettingSource::kUser) {
-      RefreshSoon();
-      return;
+    show_map_picker_ = false;
+    if (auto* service = ServiceForWebContents(browser_, source_.get())) {
+      service->SetSiteGeolocationPin(address_, std::nullopt);
     }
-    if (choice != LocationChoice::kBlock) {
-      client->GetPermissionDecisionAutoBlocker(profile)->RemoveEmbargoAndResetCounts(origin, type);
+    const std::optional<ContentSetting> setting =
+        choice == LocationChoice::kBlock ? std::optional<ContentSetting>(CONTENT_SETTING_BLOCK)
+        : choice == LocationChoice::kAsk ? std::optional<ContentSetting>(CONTENT_SETTING_ASK)
+                                         : std::nullopt;
+    if (!WriteLocationPermission(setting)) {
+      notice_ = Copy(u"这个网站的定位由其他规则管理，盾牌不能改。",
+                     u"Location for this site is managed elsewhere.",
+                     u"這個網站的定位由其他規則管理，盾牌不能改。");
     }
-    if (base::FeatureList::IsEnabled(permissions::features::kPermissionHeuristicAutoGrant)) {
-      client->GetPermissionActionsHistory(profile)->ResetHeuristicData(origin, type);
-    }
-    std::optional<PermissionSetting> value;
-    if (choice == LocationChoice::kBlock || choice == LocationChoice::kAsk) {
-      // 原生的一次性授权在“恢复默认”或“阻止”时撤销，仅写入“询问”不会撤销它。
-      if (choice == LocationChoice::kAsk &&
-          info.metadata.session_model() == content_settings::mojom::SessionModel::ONE_TIME) {
-        map->SetPermissionSettingDefaultScope(origin, origin, type, std::nullopt);
-      }
-      value = content_settings::PermissionSettingsRegistry::GetInstance()
-                  ->Get(type)->delegate().ToPermissionSetting(
-                      choice == LocationChoice::kBlock ? CONTENT_SETTING_BLOCK : CONTENT_SETTING_ASK);
-    }
-    map->SetPermissionSettingDefaultScope(origin, origin, type, value);
+    NoteAdvancedPrivacyEdit();
     RefreshSoon();
   }
 
-#endif  // BUILDFLAG(IS_MAC)
+  void PickMapPin() {
+    if (!Valid()) {
+      return;
+    }
+    if (!show_map_picker_) {
+      pending_pin_latitude_ = 25.0330;
+      pending_pin_longitude_ = 121.5650;
+      if (auto* service = ServiceForWebContents(browser_, source_.get())) {
+        if (const auto pin = service->SiteGeolocationPin(address_)) {
+          pending_pin_latitude_ = pin->latitude;
+          pending_pin_longitude_ = pin->longitude;
+        }
+      }
+    }
+    show_map_picker_ = true;
+    RefreshSoon();
+  }
+
+  void OnMapPicked(double latitude, double longitude) {
+    pending_pin_latitude_ = latitude;
+    pending_pin_longitude_ = longitude;
+  }
+
+  void SavePendingMapPin() {
+    show_map_picker_ = false;
+    SaveMapPin(pending_pin_latitude_, pending_pin_longitude_);
+  }
+
+  void CancelMapPin() {
+    show_map_picker_ = false;
+    RefreshSoon();
+  }
+
+  void SaveMapPin(double latitude, double longitude) {
+    if (!Valid()) {
+      return;
+    }
+    auto* service = ServiceForWebContents(browser_, source_.get());
+    if (!service ||
+        !service->SetSiteGeolocationPin(
+            address_, aegis::AegisService::GeolocationPin{latitude, longitude})) {
+      notice_ = Copy(u"这个地图点没有保存。", u"The map pin was not saved.",
+                     u"這個地圖點沒有儲存。");
+      RefreshSoon();
+      return;
+    }
+    NoteAdvancedPrivacyEdit();
+    RefreshSoon();
+  }
+
+#endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 
   // 保存回执只能重载发起修改的当前文档，不打断新导航或自动重发 POST。
   // 使用单个标签的控制器，避免浏览器的多选标签刷新命令波及其他页面。
@@ -1767,6 +2487,10 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       strict_endpoint_field_ = nullptr;
     }
 #endif
+    zone_query_subscription_ = {};
+    ua_custom_subscription_ = {};
+    zone_query_ = nullptr;
+    zone_select_ = nullptr;
     panel_->RemoveAllChildViews();
 #endif
     if (!address_.SchemeIsHTTPOrHTTPS()) {
@@ -1790,7 +2514,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
       if (!HasBrowserProxy(browser_))
         AppendSiteHost(panel_);
     } else {
-      AddLabel(panel_, base::UTF8ToUTF16(address_.host()),
+      AddLabel(panel_, Copy(u"当前网站", u"Current website", u"目前網站") +
+                           u" · " + FullSiteHost(address_),
                views::style::CONTEXT_DIALOG_TITLE);
     }
     if (browser_->GetProfile()->IsOffTheRecord())
@@ -1816,6 +2541,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   void AppendProtection() {
     if (kUnifiedShield) {
       AppendProtectionSummary();
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+      AppendSiteEnvironment(panel_);
+#endif
       return;
     }
     auto status =
@@ -1832,18 +2560,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     AddLabel(panel_, Copy(u"隐私保护", u"Privacy protection", u"隱私保護"),
              views::style::CONTEXT_DIALOG_TITLE);
     AddLabel(panel_, status);
-#if BUILDFLAG(IS_MAC)
-    AddSiteFingerprintControl(panel_);
-    AddSystemTimeZone(panel_);
-    AddSiteLanguageControl(panel_);
-    AddSiteLocationControl(panel_);
-    if (privacy_reload_pending_) {
-      AddLabel(panel_, Copy(u"本站偏好已保存，重新加载后生效。",
-                            u"Site preferences saved. Reload to apply.",
-                            u"本站偏好已儲存，重新載入後生效。"));
-      AddReloadAction(panel_, Copy(u"重新加载本站", u"Reload this site", u"重新載入本站"));
-    }
-#endif  // BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+    AppendSiteEnvironment(panel_);
+#endif
     Button(panel_, Copy(u"保护明细", u"Protection details", u"保護明細"),
            base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this),
                                "privacy"));
@@ -2131,6 +2850,17 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   bool starting_tools_reload_ = false;
   views::ViewTracker tools_toggle_;
   bool privacy_reload_pending_ = false;
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  std::vector<std::string> zone_ids_;
+  std::u16string zone_query_text_;
+  raw_ptr<views::Textfield> zone_query_ = nullptr;
+  raw_ptr<views::Combobox> zone_select_ = nullptr;
+  bool show_map_picker_ = false;
+  double pending_pin_latitude_ = 25.0330;
+  double pending_pin_longitude_ = 121.5650;
+  base::CallbackListSubscription zone_query_subscription_;
+  base::CallbackListSubscription ua_custom_subscription_;
+#endif
   std::u16string notice_;
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   base::ScopedClosureRunner quota_visibility_;

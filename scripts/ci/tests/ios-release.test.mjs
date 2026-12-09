@@ -539,11 +539,24 @@ test('version/build-only status has no artifact, signing or mutation route', () 
   for (const id of ['import', 'store']) assert(doc.jobs[id].if.includes("!= 'status-query'"));
 });
 
-test('maintenance release lines package from their own tip, not current main', async () => {
+test('当前 iOS 交付线只允许 main', async () => {
   const lines = JSON.parse(readFileSync('scripts/ci/ios-release-lines.json', 'utf8')).lines;
   const pushed = parse(readFileSync('.github/workflows/quality.yml', 'utf8')).on.push.branches;
-  assert.deepEqual(lines.map(line => line.name), ['main', 'releases/ios/1.0']);
-  for (const line of lines) assert.ok(pushed.includes(line.name));
+  assert.deepEqual(lines, [{name: 'main', ref: 'refs/heads/main'}]);
+  assert.ok(pushed.includes('main'));
+  assert.ok(!pushed.includes('releases/ios/1.0'));
+  const {iosReleasePreflight} = await load();
+  await assert.rejects(iosReleasePreflight(sha, {
+    environment: {...environment, GITHUB_REF: 'refs/heads/releases/ios/1.0'},
+    api: apiFixture(), quality: async () => true,
+  }), /dispatch/u);
+});
+
+test('maintenance release lines package from their own tip, not current main', async () => {
+  const lines = [
+    {name: 'main', ref: 'refs/heads/main'},
+    {name: 'releases/ios/1.0', ref: 'refs/heads/releases/ios/1.0'},
+  ];
   const patchSha = 'd'.repeat(40);
   const {iosReleasePreflight} = await load();
   let qualityBranch;
@@ -555,17 +568,17 @@ test('maintenance release lines package from their own tip, not current main', a
   };
   const admitted = await iosReleasePreflight(patchSha, {
     environment: {...environment, GITHUB_SHA: patchSha, GITHUB_REF: 'refs/heads/releases/ios/1.0'},
-    api, quality: async (_repo, branch) => { qualityBranch = branch; return true; },
+    lines, api, quality: async (_repo, branch) => { qualityBranch = branch; return true; },
   });
   assert.equal(admitted.line, 'releases/ios/1.0');
   assert.equal(qualityBranch, 'releases/ios/1.0');
   await assert.rejects(iosReleasePreflight(sha, {
     environment: {...environment, GITHUB_REF: 'refs/heads/releases/ios/1.0'},
-    api, quality: async () => true,
+    lines, api, quality: async () => true,
   }), /release line/u);
   await assert.rejects(iosReleasePreflight(patchSha, {
     environment: {...environment, GITHUB_SHA: patchSha, GITHUB_REF: 'refs/heads/foreign'},
-    api, quality: async () => { throw new Error('credential boundary crossed'); },
+    lines, api, quality: async () => { throw new Error('credential boundary crossed'); },
   }), /dispatch/u);
 });
 

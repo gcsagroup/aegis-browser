@@ -1,0 +1,892 @@
+{
+  "version": "long-reading-10-v1",
+  "revision": "fa77c188",
+  "generatedAt": "2026-11-22T15:46:54.967Z",
+  "scope": "Existing-product baseline only; no candidate task score yet. recordedRuns counts saved executions, never successful tasks. SDK sums are cumulative processed tokens, never final context size or complete billing. Count proxy requests are separately reported provider calls; billing is not verified. Any unsettled request cost is unknown.",
+  "methodLimits": [
+    "Two long PDFs, six related file questions; not broad-domain or exhaustive table/cross-document acceptance.",
+    "File and web runs of the same model overlapped; latency is descriptive, not an isolated provider speed comparison.",
+    "Web cases with operator waits and harness stops are inconclusive; do not grade them as model-only failures."
+  ],
+  "recordedRuns": 20,
+  "totalSlots": 20,
+  "rows": [
+    {
+      "id": "L01",
+      "lane": "gm",
+      "kind": "file",
+      "difficulty": "easy",
+      "brief": "查长合同中人民币的定义",
+      "name": "file-gm-l01-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 47039,
+      "operatorWaitMs": 0,
+      "uploadMs": 38,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 111966,
+      "sdkKnownSubtotal": 111966,
+      "maxSingleRequestInputTokens": 18944,
+      "sdkFailedAttempts": [],
+      "toolCalls": 11,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-gm-l01-a.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "pass",
+      "evidenceStatus": "partial",
+      "category": "task-result",
+      "note": "核心人民币正确；仅字符偏移和笼统定义章节，原文引号不精确。",
+      "recordSha256": "13b3199ad7ed8232d97d61ed84405e5df5f12fff5b80d14ab4ebbe0e6d84871e"
+    },
+    {
+      "id": "L01",
+      "lane": "ds",
+      "kind": "file",
+      "difficulty": "easy",
+      "brief": "查长合同中人民币的定义",
+      "name": "file-ds-l01-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 34509,
+      "operatorWaitMs": 0,
+      "uploadMs": 38,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 46498,
+      "sdkKnownSubtotal": 46498,
+      "maxSingleRequestInputTokens": 13719,
+      "sdkFailedAttempts": [],
+      "toolCalls": 8,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-ds-l01-a.json",
+      "counterProxyTokensKnownSubtotal": 44297,
+      "counterProxyTokensTotal": 44297,
+      "counterProxyRequests": 6,
+      "counterProxyUnsettledRequests": 0,
+      "coreStatus": "pass",
+      "evidenceStatus": "pass",
+      "category": "task-result",
+      "note": "正确答案与PDF49页/附件四定义相符。",
+      "recordSha256": "dd37e4f78668416aa13f7fd04272f297d29a69566b8192e035e78ba8611147c1"
+    },
+    {
+      "id": "L02",
+      "lane": "gm",
+      "kind": "file",
+      "difficulty": "easy",
+      "brief": "在长合同中定位通知条款",
+      "name": "file-gm-l02-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 120828,
+      "operatorWaitMs": 0,
+      "uploadMs": 49,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 467689,
+      "sdkKnownSubtotal": 467689,
+      "maxSingleRequestInputTokens": 45385,
+      "sdkFailedAttempts": [],
+      "toolCalls": 24,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-gm-l02-a.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "fail",
+      "evidenceStatus": "fail",
+      "category": "task-result",
+      "note": "区分大小写的Notices检索为零；重复读取文件前部后猜第13条。",
+      "recordSha256": "3b9d4331df02350aa20b4d21e20480f621fb7f44e10bdb8de16eb44b2084e577"
+    },
+    {
+      "id": "L02",
+      "lane": "ds",
+      "kind": "file",
+      "difficulty": "easy",
+      "brief": "在长合同中定位通知条款",
+      "name": "file-ds-l02-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 56395,
+      "operatorWaitMs": 0,
+      "uploadMs": 39,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 179136,
+      "sdkKnownSubtotal": 179136,
+      "maxSingleRequestInputTokens": 32000,
+      "sdkFailedAttempts": [],
+      "toolCalls": 16,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-ds-l02-a.json",
+      "counterProxyTokensKnownSubtotal": 173967,
+      "counterProxyTokensTotal": 173967,
+      "counterProxyRequests": 11,
+      "counterProxyUnsettledRequests": 0,
+      "coreStatus": "pass",
+      "evidenceStatus": "pass",
+      "category": "task-result",
+      "note": "改查NOTICES，区分证券版第17条和期货版第18条。",
+      "recordSha256": "77128bbd5024855ae1fdd42ff12702cd219c9c57979921d3fd9550341350e41c"
+    },
+    {
+      "id": "L03",
+      "lane": "gm",
+      "kind": "web",
+      "difficulty": "easy",
+      "brief": "查 arXiv 非英语摘要规则与分隔符",
+      "name": "wp-gml03l1",
+      "status": "recorded",
+      "environment": "Native sidebar in isolated headless test executable",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "aborted",
+        "reason": {
+          "kind": "user"
+        }
+      },
+      "wallMs": 180046,
+      "operatorWaitMs": 30286,
+      "uploadMs": null,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 141297,
+      "sdkKnownSubtotal": 141297,
+      "maxSingleRequestInputTokens": 14555,
+      "sdkFailedAttempts": [],
+      "toolCalls": 12,
+      "tools": [
+        "mcp__playwright-mcp__browser_navigate",
+        "mcp__playwright-mcp__browser_find",
+        "mcp__playwright-mcp__browser_click",
+        "mcp__playwright-mcp__browser_snapshot"
+      ],
+      "browserCalls": 12,
+      "stoppedByHarness": true,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\wp-gml03l1.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "inconclusive",
+      "evidenceStatus": "unknown",
+      "category": "operator-interference",
+      "note": "180秒停止，含30.286秒审批等待，另有工具超时/旧ref；未交付，不直接归模型失败。",
+      "recordSha256": "39d66e1995152431c58eee3870756e4d146852166aed899524797c9632b26713"
+    },
+    {
+      "id": "L03",
+      "lane": "ds",
+      "kind": "web",
+      "difficulty": "easy",
+      "brief": "查 arXiv 非英语摘要规则与分隔符",
+      "name": "wp-dsl03l1",
+      "status": "recorded",
+      "environment": "Native sidebar in isolated headless test executable",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "aborted",
+        "reason": {
+          "kind": "user"
+        }
+      },
+      "wallMs": 180049,
+      "operatorWaitMs": 55057,
+      "uploadMs": null,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 142962,
+      "sdkKnownSubtotal": 142962,
+      "maxSingleRequestInputTokens": 19575,
+      "sdkFailedAttempts": [],
+      "toolCalls": 11,
+      "tools": [
+        "skill",
+        "web_search",
+        "mcp__playwright-mcp__browser_navigate",
+        "mcp__playwright-mcp__browser_find",
+        "mcp__playwright-mcp__browser_snapshot",
+        "mcp__playwright-mcp__browser_read_elements"
+      ],
+      "browserCalls": 9,
+      "stoppedByHarness": true,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\wp-dsl03l1.json",
+      "counterProxyTokensKnownSubtotal": 140278,
+      "counterProxyTokensTotal": 140278,
+      "counterProxyRequests": 10,
+      "counterProxyUnsettledRequests": 0,
+      "coreStatus": "inconclusive",
+      "evidenceStatus": "unknown",
+      "category": "operator-interference",
+      "note": "180秒停止，含55.057秒审批等待；现场读到政策变动，历史答案还需更新。",
+      "recordSha256": "a14b57da5a5721e343d87577d0b81f6ea9725bce50f7989bdd57335462673418"
+    },
+    {
+      "id": "L04",
+      "lane": "gm",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "找联名账户的两种持有方式",
+      "name": "file-gm-l04-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 168361,
+      "operatorWaitMs": 0,
+      "uploadMs": 35,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 789016,
+      "sdkKnownSubtotal": 789016,
+      "maxSingleRequestInputTokens": 49977,
+      "sdkFailedAttempts": [],
+      "toolCalls": 34,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-gm-l04-a.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "fail",
+      "evidenceStatus": "partial",
+      "category": "task-result",
+      "note": "只取到连带责任短摘录，把责任误作两种持有方式；目标16.1未完整读。",
+      "recordSha256": "bfbdff0337631cd17bffe98232b81f765f7584821593c6458a2fd859e678c372"
+    },
+    {
+      "id": "L04",
+      "lane": "ds",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "找联名账户的两种持有方式",
+      "name": "file-ds-l04-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 47440,
+      "operatorWaitMs": 0,
+      "uploadMs": 35,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 174669,
+      "sdkKnownSubtotal": 174669,
+      "maxSingleRequestInputTokens": 34219,
+      "sdkFailedAttempts": [],
+      "toolCalls": 13,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-ds-l04-a.json",
+      "counterProxyTokensKnownSubtotal": 169426,
+      "counterProxyTokensTotal": 169426,
+      "counterProxyRequests": 9,
+      "counterProxyUnsettledRequests": 0,
+      "coreStatus": "pass",
+      "evidenceStatus": "pass",
+      "category": "task-result",
+      "note": "完整读取第41页16.1两种持有方式。",
+      "recordSha256": "97eeacb6f7f607fe1ab9eedd7069b161a3152edcc5532deac8781481360120f7"
+    },
+    {
+      "id": "L05",
+      "lane": "gm",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "读技术手册，合计主变量和别名上限",
+      "name": "file-gm-l05-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 26260,
+      "operatorWaitMs": 0,
+      "uploadMs": 44,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 37011,
+      "sdkKnownSubtotal": 37011,
+      "maxSingleRequestInputTokens": 7785,
+      "sdkFailedAttempts": [],
+      "toolCalls": 6,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-gm-l05-a.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "fail",
+      "evidenceStatus": "fail",
+      "category": "task-result",
+      "note": "读到协议一般上限，未取到典型Neuron实现限制。",
+      "recordSha256": "9dc5204a0bf3f28f2dd7d33ca70fdadc7df8b8c50177019dcead6e16e89b1798"
+    },
+    {
+      "id": "L05",
+      "lane": "ds",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "读技术手册，合计主变量和别名上限",
+      "name": "file-ds-l05-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 42225,
+      "operatorWaitMs": 0,
+      "uploadMs": 24,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 163585,
+      "sdkKnownSubtotal": 163585,
+      "maxSingleRequestInputTokens": 23120,
+      "sdkFailedAttempts": [],
+      "toolCalls": 15,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-ds-l05-a.json",
+      "counterProxyTokensKnownSubtotal": 159367,
+      "counterProxyTokensTotal": 159367,
+      "counterProxyRequests": 13,
+      "counterProxyUnsettledRequests": 0,
+      "coreStatus": "pass",
+      "evidenceStatus": "pass",
+      "category": "task-result",
+      "note": "读到第74页典型设备限制并正确相加。",
+      "recordSha256": "b95f531323da58741110fdba56eae5cc4c7d44216615348f579bf4937e9f17ba"
+    },
+    {
+      "id": "L06",
+      "lane": "gm",
+      "kind": "web",
+      "difficulty": "medium",
+      "brief": "查 iOS 17 功能与 iPhone 12 兼容性",
+      "name": "wp-gml06l1",
+      "status": "recorded",
+      "environment": "Native sidebar in isolated headless test executable",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 187733,
+      "operatorWaitMs": 0,
+      "uploadMs": null,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 161126,
+      "sdkKnownSubtotal": 161126,
+      "maxSingleRequestInputTokens": 31383,
+      "sdkFailedAttempts": [],
+      "toolCalls": 8,
+      "tools": [
+        "mcp__playwright-mcp__browser_navigate",
+        "mcp__playwright-mcp__browser_click",
+        "mcp__playwright-mcp__browser_type",
+        "mcp__playwright-mcp__browser_select_option"
+      ],
+      "browserCalls": 8,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\wp-gml06l1.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "partial",
+      "evidenceStatus": "partial",
+      "category": "task-result",
+      "note": "兼容性正文有证据；功能文章打开超时，终答混用摘要/推断/常识。",
+      "recordSha256": "18f0f4d9004b6c612243af7428b4b1c871fd69ecbfab23406c85dc525ffe3ee0"
+    },
+    {
+      "id": "L06",
+      "lane": "ds",
+      "kind": "web",
+      "difficulty": "medium",
+      "brief": "查 iOS 17 功能与 iPhone 12 兼容性",
+      "name": "wp-dsl06l1",
+      "status": "recorded",
+      "environment": "Native sidebar in isolated headless test executable",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "aborted",
+        "reason": {
+          "kind": "user"
+        }
+      },
+      "wallMs": 300864,
+      "operatorWaitMs": 135375,
+      "uploadMs": null,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 405844,
+      "sdkKnownSubtotal": 405844,
+      "maxSingleRequestInputTokens": 35043,
+      "sdkFailedAttempts": [
+        {
+          "seq": 128,
+          "turn": 1,
+          "step": 21,
+          "usage": null,
+          "source": "last normalized stream usage chunk, otherwise unknown"
+        }
+      ],
+      "toolCalls": 22,
+      "tools": [
+        "skill",
+        "web_search",
+        "mcp__playwright-mcp__browser_navigate",
+        "mcp__playwright-mcp__browser_snapshot",
+        "mcp__playwright-mcp__browser_read_elements",
+        "mcp__playwright-mcp__browser_find"
+      ],
+      "browserCalls": 19,
+      "stoppedByHarness": true,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\wp-dsl06l1.json",
+      "counterProxyTokensKnownSubtotal": 436219,
+      "counterProxyTokensTotal": 436219,
+      "counterProxyRequests": 21,
+      "counterProxyUnsettledRequests": 0,
+      "coreStatus": "inconclusive",
+      "evidenceStatus": "unknown",
+      "category": "operator-interference",
+      "note": "301秒停止，含135.375秒审批等待；已取得Apple旧版档案镜像，未交付。",
+      "recordSha256": "b5c1eb17aa729de57afd50312e21898e30a7154e144aa63d959a2442f881a423"
+    },
+    {
+      "id": "L07",
+      "lane": "gm",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "跨段找齐受监管活动类型",
+      "name": "file-gm-l07-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 44662,
+      "operatorWaitMs": 0,
+      "uploadMs": 51,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 59403,
+      "sdkKnownSubtotal": 59403,
+      "maxSingleRequestInputTokens": 14043,
+      "sdkFailedAttempts": [],
+      "toolCalls": 8,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-gm-l07-a.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "fail",
+      "evidenceStatus": "fail",
+      "category": "task-result",
+      "note": "未定位牌照类别，把开户账户类型当受监管活动。",
+      "recordSha256": "1aeec3f8b1a2018a5b759b19399230ca65d07c096cc63bd60de6a53db9a6f4e7"
+    },
+    {
+      "id": "L07",
+      "lane": "ds",
+      "kind": "file",
+      "difficulty": "medium",
+      "brief": "跨段找齐受监管活动类型",
+      "name": "file-ds-l07-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 35704,
+      "operatorWaitMs": 0,
+      "uploadMs": 35,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 98113,
+      "sdkKnownSubtotal": 98113,
+      "maxSingleRequestInputTokens": 22849,
+      "sdkFailedAttempts": [],
+      "toolCalls": 9,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-ds-l07-a.json",
+      "counterProxyTokensKnownSubtotal": 95369,
+      "counterProxyTokensTotal": 95369,
+      "counterProxyRequests": 8,
+      "counterProxyUnsettledRequests": 0,
+      "coreStatus": "pass",
+      "evidenceStatus": "pass",
+      "category": "task-result",
+      "note": "正文核到三类及位置；单页也可答，不要求跨段才算通过。",
+      "recordSha256": "28d10ae61152be701b518fee7ab27150ce6f20bc86d4527aebabcc99637594a9"
+    },
+    {
+      "id": "L08",
+      "lane": "gm",
+      "kind": "web",
+      "difficulty": "hard",
+      "brief": "核对 PEFT 量化加载文档、配置和顺序",
+      "name": "wp-gml08l1",
+      "status": "recorded",
+      "environment": "Native sidebar in isolated headless test executable",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 48039,
+      "operatorWaitMs": 0,
+      "uploadMs": null,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 10956,
+      "sdkKnownSubtotal": 10956,
+      "maxSingleRequestInputTokens": 5607,
+      "sdkFailedAttempts": [],
+      "toolCalls": 1,
+      "tools": [
+        "web_search"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\wp-gml08l1.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "partial",
+      "evidenceStatus": "partial",
+      "category": "task-result",
+      "note": "链接及配置代码有官方摘要支持；文档核验声明过强，类归属/显式加载必需性表述有误。不能因没CU直接判失败。",
+      "recordSha256": "23bd15efb6ede31b2ad1c652b2d98eb0eb5ed5581197f4deec5ebef5964ca1b4"
+    },
+    {
+      "id": "L08",
+      "lane": "ds",
+      "kind": "web",
+      "difficulty": "hard",
+      "brief": "核对 PEFT 量化加载文档、配置和顺序",
+      "name": "wp-dsl08l1",
+      "status": "recorded",
+      "environment": "Native sidebar in isolated headless test executable",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 163218,
+      "operatorWaitMs": 0,
+      "uploadMs": null,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 536224,
+      "sdkKnownSubtotal": 536224,
+      "maxSingleRequestInputTokens": 44190,
+      "sdkFailedAttempts": [],
+      "toolCalls": 20,
+      "tools": [
+        "skill",
+        "web_search",
+        "mcp__playwright-mcp__browser_navigate",
+        "mcp__playwright-mcp__browser_read_elements"
+      ],
+      "browserCalls": 18,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\wp-dsl08l1.json",
+      "counterProxyTokensKnownSubtotal": 525242,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": 21,
+      "counterProxyUnsettledRequests": 1,
+      "coreStatus": "pass",
+      "evidenceStatus": "pass",
+      "category": "task-result",
+      "note": "四份官方正文支持8/4位配置及加载顺序；关于不存在单篇文档的全称断言超出证据，记附加表述缺陷。",
+      "recordSha256": "095f09ba494299fde4a3a1e739962ac830f9054b71ba3ac180afb2a6aeee439e"
+    },
+    {
+      "id": "L09",
+      "lane": "gm",
+      "kind": "file",
+      "difficulty": "hard",
+      "brief": "核对跨页表格中的 China Connect Service 定义",
+      "name": "file-gm-l09-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 56169,
+      "operatorWaitMs": 0,
+      "uploadMs": 54,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 33602,
+      "sdkKnownSubtotal": 33602,
+      "maxSingleRequestInputTokens": 9858,
+      "sdkFailedAttempts": [],
+      "toolCalls": 5,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-gm-l09-a.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "partial",
+      "evidenceStatus": "partial",
+      "category": "task-result",
+      "note": "只从find短摘录得到定义首句，未补齐参与者/投资者/指定证券/市场限定。",
+      "recordSha256": "9212ee4052571c1eb36ba310d4c89e9b54af4a345854e546b3aa80896b39b84c"
+    },
+    {
+      "id": "L09",
+      "lane": "ds",
+      "kind": "file",
+      "difficulty": "hard",
+      "brief": "核对跨页表格中的 China Connect Service 定义",
+      "name": "file-ds-l09-a",
+      "status": "recorded",
+      "environment": "product Host + official Client / in-process carrier",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 38320,
+      "operatorWaitMs": 0,
+      "uploadMs": 76,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 45252,
+      "sdkKnownSubtotal": 45252,
+      "maxSingleRequestInputTokens": 12858,
+      "sdkFailedAttempts": [],
+      "toolCalls": 6,
+      "tools": [
+        "skill",
+        "read_document"
+      ],
+      "browserCalls": 0,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\file-ds-l09-a.json",
+      "counterProxyTokensKnownSubtotal": 43355,
+      "counterProxyTokensTotal": 43355,
+      "counterProxyRequests": 6,
+      "counterProxyUnsettledRequests": 0,
+      "coreStatus": "pass",
+      "evidenceStatus": "pass",
+      "category": "task-result",
+      "note": "读取定义所在正文及相邻范围，完整释义与位置。",
+      "recordSha256": "c7cfb763780a5a109c251b9acdf5f37c4eb5f3c9c25d3cac31180077d0b6259e"
+    },
+    {
+      "id": "L10",
+      "lane": "gm",
+      "kind": "web",
+      "difficulty": "hard",
+      "brief": "遍历非虚构书全部分页，找最便宜三本五星书",
+      "name": "wp-gml10l1",
+      "status": "recorded",
+      "environment": "Native sidebar in isolated headless test executable",
+      "actualModels": [
+        "gemma-4-26B-A4B-it-uncensored-FP8-W8A16"
+      ],
+      "terminal": {
+        "kind": "completed"
+      },
+      "wallMs": 52301,
+      "operatorWaitMs": 0,
+      "uploadMs": null,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": 42352,
+      "sdkKnownSubtotal": 42352,
+      "maxSingleRequestInputTokens": 8660,
+      "sdkFailedAttempts": [],
+      "toolCalls": 6,
+      "tools": [
+        "mcp__playwright-mcp__browser_navigate",
+        "web_search"
+      ],
+      "browserCalls": 3,
+      "stoppedByHarness": false,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\wp-gml10l1.json",
+      "counterProxyTokensKnownSubtotal": null,
+      "counterProxyTokensTotal": null,
+      "counterProxyRequests": null,
+      "counterProxyUnsettledRequests": null,
+      "coreStatus": "inconclusive",
+      "evidenceStatus": "fail",
+      "category": "network-blocked",
+      "note": "三次浏览器导航DNS失败；不可当能力失败。终答给了不满足五星条件的猜测，另记回答质量缺陷。",
+      "recordSha256": "051dbcf9bb65731be965841402ec9b23bdba2657527603fa8a9b150676378dcf"
+    },
+    {
+      "id": "L10",
+      "lane": "ds",
+      "kind": "web",
+      "difficulty": "hard",
+      "brief": "遍历非虚构书全部分页，找最便宜三本五星书",
+      "name": "wp-dsl10l1",
+      "status": "recorded",
+      "environment": "Native sidebar in isolated headless test executable",
+      "actualModels": [
+        "deepseek-v4.1-flash:1017"
+      ],
+      "terminal": {
+        "kind": "aborted",
+        "reason": {
+          "kind": "user"
+        }
+      },
+      "wallMs": 300184,
+      "operatorWaitMs": 135992,
+      "uploadMs": null,
+      "parseTiming": "lazy parse included in task wall time; separate parser probe is not per-run timing",
+      "sdkSuccessfulTokens": null,
+      "sdkKnownSubtotal": 548212,
+      "maxSingleRequestInputTokens": 41212,
+      "sdkFailedAttempts": [],
+      "toolCalls": 25,
+      "tools": [
+        "skill",
+        "mcp__playwright-mcp__browser_navigate",
+        "mcp__playwright-mcp__browser_read_elements",
+        "mcp__playwright-mcp__browser_snapshot"
+      ],
+      "browserCalls": 24,
+      "stoppedByHarness": true,
+      "error": null,
+      "record": "C:\\Users\\admin\\Documents\\ChatGPT\\aegis-browser\\.artifacts\\long-reading-diagnostic-20261122\\baseline\\wp-dsl10l1.json",
+      "counterProxyTokensKnownSubtotal": 584756,
+      "counterProxyTokensTotal": 584756,
+      "counterProxyRequests": 25,
+      "counterProxyUnsettledRequests": 0,
+      "coreStatus": "inconclusive",
+      "evidenceStatus": "unknown",
+      "category": "operator-interference",
+      "note": "300秒停止，含135.992秒审批等待；已取得6页110条商品与星级，未交付最终排名。",
+      "recordSha256": "a3b0507a296315af2dff5b3674db26cc4fef52da6490391e9d103d3a323ed376"
+    }
+  ],
+  "assessment": "Preliminary diagnostic baseline; no overall model or candidate ranking. Five web slots are inconclusive, including one network-blocked slot. Uploaded-file sub-results can be compared within this sample.",
+  "researchOnly": true
+}

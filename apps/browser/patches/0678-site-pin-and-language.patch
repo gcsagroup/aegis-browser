@@ -1,0 +1,99 @@
+From dfe90133a49e89a9992ed1b45dd5781786ad0686 Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:25:15 +0800
+Subject: [PATCH] deliver the site pin and keep site language on every desktop
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+产品分支 fd180f18 原补丁 0616-site-pin-and-language.patch。
+---
+ chrome/browser/reduce_accept_language/BUILD.gn  |  4 +---
+ .../reduce_accept_language_factory.cc           | 17 ++---------------
+ .../renderer/core/geolocation/geolocation.cc    |  5 +++++
+ 3 files changed, 8 insertions(+), 18 deletions(-)
+
+diff --git a/chrome/browser/reduce_accept_language/BUILD.gn b/chrome/browser/reduce_accept_language/BUILD.gn
+index 691a05d0adf9150a5bc5d285739848ae7bd06c18..2ae5e8681dfa1abe456f34d4c01dad219c068a40 100644
+--- a/chrome/browser/reduce_accept_language/BUILD.gn
++++ b/chrome/browser/reduce_accept_language/BUILD.gn
+@@ -24,15 +24,13 @@ source_set("impl") {
+   public_deps = [ ":reduce_accept_language" ]
+ 
+   deps = [
++    "//chrome/browser/aegis",
+     "//chrome/browser/content_settings:content_settings_factory",
+     "//chrome/browser/profiles:profile",
+     "//components/prefs",
+     "//components/reduce_accept_language/browser",
+     "//content/public/browser",
+   ]
+-  if (is_mac) {
+-    deps += [ "//chrome/browser/aegis" ]
+-  }
+ }
+ 
+ source_set("unit_tests") {
+diff --git a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+index 978d7d74130ee5ff1dd19516eeca237dc18b5b1c..fcbdcc1d794195bdb9193a3279637056b2271e84 100644
+--- a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
++++ b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+@@ -4,18 +4,13 @@
+ 
+ #include "chrome/browser/reduce_accept_language/reduce_accept_language_factory.h"
+ 
+-#include "build/build_config.h"
++#include "chrome/browser/aegis/aegis_service.h"
++#include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+-#include "components/prefs/pref_service.h"
+ #include "components/reduce_accept_language/browser/reduce_accept_language_service.h"
+ #include "content/public/browser/browser_context.h"
+ 
+-#if BUILDFLAG(IS_MAC)
+-// 仅 macOS 实例化站点语言服务，:impl 的服务依赖与此条件一致。
+-#include "chrome/browser/aegis/aegis_service.h"  // nogncheck
+-#include "chrome/browser/aegis/aegis_service_factory.h"  // nogncheck
+-
+ namespace {
+ 
+ // 按网页选择的语言独立于 Chromium 自动协商产生的短期缓存。
+@@ -46,7 +41,6 @@ class ChromeSiteLanguageService final
+ };
+ 
+ }  // namespace
+-#endif  // BUILDFLAG(IS_MAC)
+ 
+ // static
+ reduce_accept_language::ReduceAcceptLanguageService*
+@@ -82,13 +76,6 @@ std::unique_ptr<KeyedService>
+ ReduceAcceptLanguageFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
+   Profile* profile = Profile::FromBrowserContext(context);
+-#if BUILDFLAG(IS_MAC)
+   return std::make_unique<ChromeSiteLanguageService>(
+       profile, HostContentSettingsMapFactory::GetForProfile(context));
+-#else
+-  PrefService* prefs = profile->GetPrefs();
+-  return std::make_unique<reduce_accept_language::ReduceAcceptLanguageService>(
+-      HostContentSettingsMapFactory::GetForProfile(context), prefs,
+-      profile->IsPrimaryOTRProfileWithRegularParent());
+-#endif
+ }
+diff --git a/third_party/blink/renderer/core/geolocation/geolocation.cc b/third_party/blink/renderer/core/geolocation/geolocation.cc
+index f1dd31e3b4241b517179c7e212891b284a8b050a..622765fc14488b77d23b17237426cab5c2773744 100644
+--- a/third_party/blink/renderer/core/geolocation/geolocation.cc
++++ b/third_party/blink/renderer/core/geolocation/geolocation.cc
+@@ -877,6 +877,11 @@ void Geolocation::OnGeolocationPermissionStatusUpdated(
+     // is showing. Check that we still have listeners before starting updates.
+     if (HasListeners()) {
+       EnsurePermissionObserver(status);
++      // 用户点了允许后立刻交预设点。不要再等设备定位，否则没有 GPS 时会超时。
++      if (DeliverSiteMapPin()) {
++        ResetGeolocationConnection();
++        return;
++      }
+       UpdateGeolocationState();
+     } else {
+       StopUpdating();

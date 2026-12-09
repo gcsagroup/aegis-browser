@@ -37,7 +37,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(prefs::kPhishInterstitialEnabled, true);
   // FingerprintGuard on by default when the feature is enabled.
   registry->RegisterBooleanPref(prefs::kFingerprintGuardEnabled, true);
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
   registry->RegisterListPref(prefs::FingerprintDisabledHostsPref(false));
   registry->RegisterListPref(prefs::FingerprintDisabledHostsPref(true));
 #endif
@@ -84,6 +84,11 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref("aegis.research_minim_enabled", false);
   registry->RegisterBooleanPref("aegis.research_phishlang_enabled", false);
   registry->RegisterDictionaryPref(prefs::kSiteContentLanguages);
+  registry->RegisterDictionaryPref(prefs::kSiteTimeZones);
+  registry->RegisterDictionaryPref(prefs::kSiteGeolocationPins);
+  registry->RegisterDictionaryPref(prefs::kSiteUserAgents);
+  registry->RegisterDictionaryPref(prefs::kSitePrivacyPresets);
+  registry->RegisterDictionaryPref(prefs::kFingerprintSampleModes);
   registry->RegisterStringPref(prefs::kPausedSites, std::string());
   registry->RegisterBooleanPref(prefs::kAwarenessIntroShown, false);
   registry->RegisterBooleanPref(prefs::kTorrentDisclosureAcknowledged, false);

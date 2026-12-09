@@ -1,0 +1,26 @@
+From 1b8f1b9cae9884e026d41ae6bc76ca4d65a00806 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:54 +0800
+Subject: [PATCH] aegis assistant selection test fake
+
+---
+ .../modules/content_extraction/ai_page_content_agent_unittest.cc      | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
+index 27afc37ac2ce6f73c2009f1dc4c39d8da14aa1af..9b07dd8391ddc893a5324c44fa42af4b83dfe2df 100644
+--- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
++++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
+@@ -5306,8 +5306,8 @@ TEST_F(AIPageContentAgentTest, AssistantSelectionSkipsUnselectableMiddle) {
+   auto* agent = AIPageContentAgent::GetOrCreateForTesting(*helper_.LocalMainFrame()->GetFrame()->GetDocument());
+   bool called = false;
+   agent->GetAssistantTextSelection(base::BindLambdaForTesting([&](const String& text, bool too_large) {
+-    called = true; EXPECT_FALSE(too_large); EXPECT_TRUE(text.Contains("BEFORE")); EXPECT_TRUE(text.Contains("AFTER"));
+-    EXPECT_FALSE(text.Contains("NOT-SELECTED"));
++    called = true; EXPECT_FALSE(too_large); EXPECT_TRUE(text.contains("BEFORE")); EXPECT_TRUE(text.contains("AFTER"));
++    EXPECT_FALSE(text.contains("NOT-SELECTED"));
+   }));
+   EXPECT_TRUE(called);
+ }
+-- 
+2.52.0.windows.1

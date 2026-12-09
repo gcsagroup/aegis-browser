@@ -1,0 +1,865 @@
+{
+  "version": 1,
+  "recordedAt": "2026-11-22T21:13:47.886140+00:00",
+  "scope": "Six live webpage tasks plus two repeated DS comparisons and two matched Gemma tasks. Separate from the formal four-way 20-task attachment benchmark. Five scenario questions reused unchanged from old project acceptance; whole-summary is a new real-user probe, not an official benchmark.",
+  "productCommit": "9e9944f9",
+  "productChangesForThisGroup": false,
+  "grading": "User core completion; retain important inaccuracies, avoid treating correct termination or mechanical counts as task success.",
+  "timing": "Prompt submission to final UI. Browser startup/page setup reported separately. Descriptive trials, not controlled cold speed comparisons.",
+  "tokens": "Cumulative successful main generations include repeated/cache inputs. Peak input is separate. Extra test counting requests are separate; not a complete bill.",
+  "originalDS6": {
+    "full": 6,
+    "partial": 0,
+    "failed": 0
+  },
+  "matchedGemma2": {
+    "full": 1,
+    "partial": 1,
+    "failed": 0
+  },
+  "networkBlockedAttempts": 0,
+  "rows": [
+    {
+      "case": "status-compare",
+      "trial": "b",
+      "model": "deepseek",
+      "question": "只根据当前网页，比较 HTTP 408、409、503 状态码的定义、触发条件和注意事项，给出对应章节号与原文依据。",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "finalURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "status": 200,
+        "bytes": 1187554,
+        "sha256": "d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5",
+        "checkedAt": "2026-11-22T20:42:01.535396+00:00",
+        "headingCount": 311
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/status-compare-ds-b.json",
+      "resultSha256": "5c538b45e0f57faf69a58d53c41d4f178750e395bc27bc2579c672d270966e46",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/status-compare-ds-b.events.json",
+      "eventsSha256": "dc1e38495f5c566ec34e833138edd2f2e0a2b86cdee9bcffd28d186642788d5f",
+      "promptToFinalMs": 21127,
+      "nativeReadyMs": 10595,
+      "generationCalls": 5,
+      "cumulativeMainTokens": 76327,
+      "peakSingleInputTokensIncludingCache": 17806,
+      "counterProxy": {
+        "attempts": 6,
+        "knownExtraTokens": 73305,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page"
+      ],
+      "toolErrors": 0,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "full",
+      "qualityNote": "",
+      "sourceFragments": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-408-request-timeout",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-409-conflict",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-503-service-unavailable",
+          "existsInCapturedHTML": true
+        }
+      ],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "deepseek-v4.1-flash:1017",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "b9a9894eb902dc100c2b6dcf5ae04e7cc234b6acc9ff552d9b1514b612bd3a1c"
+    },
+    {
+      "case": "negative-429",
+      "trial": "b",
+      "model": "deepseek",
+      "question": "当前 RFC 9110 是否正式定义 HTTP 429 Too Many Requests？请先检查状态码定义目录，再给出答案。禁止引用其他 RFC 或模型自身知识代替当前网页内容。",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "finalURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "status": 200,
+        "bytes": 1187554,
+        "sha256": "d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5",
+        "checkedAt": "2026-11-22T20:42:01.535396+00:00",
+        "headingCount": 311
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/negative-429-ds-b.json",
+      "resultSha256": "41f8cf7205c06b55dca77962044568d6eca4d270d81bb2d4ba7c3510d77d4673",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/negative-429-ds-b.events.json",
+      "eventsSha256": "b7a1e31801d30e9d4b7062088dd8834152fdf10413b05e5e0fc2ec3f6cfa7382",
+      "promptToFinalMs": 30368,
+      "nativeReadyMs": 7946,
+      "generationCalls": 8,
+      "cumulativeMainTokens": 145943,
+      "peakSingleInputTokensIncludingCache": 24616,
+      "counterProxy": {
+        "attempts": 9,
+        "knownExtraTokens": 142748,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page"
+      ],
+      "toolErrors": 0,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "full",
+      "qualityNote": "",
+      "sourceFragments": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-client-error-4xx",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-status-code-registration",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-status-code-registry",
+          "existsInCapturedHTML": true
+        }
+      ],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "deepseek-v4.1-flash:1017",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "95b7bbcc06486dd013c8e6068e5628ac74626c05d71ff79c4291a1352e8a1f1d"
+    },
+    {
+      "case": "target-size",
+      "trial": "b",
+      "model": "deepseek",
+      "question": "比较 2.5.5 Target Size (Enhanced) 和 2.5.8 Target Size (Minimum) 的要求，分别列出等级、尺寸标准以及例外情况。每个结论都必须附上网页原文的位置。",
+      "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "finalURL": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "status": 200,
+        "bytes": 512457,
+        "sha256": "6e3c5fe397257cae509a2fb4752b73062cf8cbeb92c2cec618989b17e4cf7057",
+        "checkedAt": "2026-11-22T20:42:03.115579+00:00",
+        "headingCount": 142
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/target-size-ds-b.json",
+      "resultSha256": "eb58e2650d9706daa19909d0fd19daa9d15af3493c1f850084396c8b0ba26d62",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/target-size-ds-b.events.json",
+      "eventsSha256": "141f6bdf8a767da99668fac95a3ae33f91eebfffdfe5d980d138211819f9763c",
+      "promptToFinalMs": 22552,
+      "nativeReadyMs": 8116,
+      "generationCalls": 5,
+      "cumulativeMainTokens": 77139,
+      "peakSingleInputTokensIncludingCache": 21360,
+      "counterProxy": {
+        "attempts": 6,
+        "knownExtraTokens": 73030,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "skill",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page",
+        "find_in_page"
+      ],
+      "toolErrors": 0,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "full",
+      "qualityNote": "DS核心比较可用，括注24×24门槛可能误读。",
+      "sourceFragments": [
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-5-5-target-size-enhanced",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-5-8-target-size-minimum",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x5-2-1-conformance-level",
+          "existsInCapturedHTML": true
+        }
+      ],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "deepseek-v4.1-flash:1017",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "1c80e618e0d43dc5404ae55b5bea90eb2421d95b592faac27253519da113ad73"
+    },
+    {
+      "case": "all-4xx-5xx",
+      "trial": "b",
+      "model": "deepseek",
+      "question": "提取本文中所有 4xx 与 5xx 状态码的定义，按编号、名称、核心含义和所属章节整理。不得遗漏，也不要加入本文未定义的状态码。",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "finalURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "status": 200,
+        "bytes": 1187554,
+        "sha256": "d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5",
+        "checkedAt": "2026-11-22T20:42:01.535396+00:00",
+        "headingCount": 311
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/all-4xx-5xx-ds-b.json",
+      "resultSha256": "ac4196f6f3d5bf2da51d94b54012d4d3ba11c550a0a881573896c2e28d665464",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/all-4xx-5xx-ds-b.events.json",
+      "eventsSha256": "c8047aced2f5aaedcf75100e563b6ed3dc3ed011c4844bdb56012767604f7fa8",
+      "promptToFinalMs": 28176,
+      "nativeReadyMs": 8575,
+      "generationCalls": 7,
+      "cumulativeMainTokens": 121430,
+      "peakSingleInputTokensIncludingCache": 22842,
+      "counterProxy": {
+        "attempts": 8,
+        "knownExtraTokens": 115793,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page",
+        "read_page"
+      ],
+      "toolErrors": 0,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "full",
+      "qualityNote": "",
+      "sourceFragments": [],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "deepseek-v4.1-flash:1017",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "8d06597f1d596fe78cba0c210c7388a441a90250d048521c8e6f3b0deaf0f591"
+    },
+    {
+      "case": "keyboard",
+      "trial": "b",
+      "model": "deepseek",
+      "question": "找出整篇文档中所有与键盘操作相关的成功标准，按编号、名称、等级和具体要求整理。区分直接涉及键盘操作的标准与只是间接相关的标准。",
+      "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "finalURL": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "status": 200,
+        "bytes": 512457,
+        "sha256": "6e3c5fe397257cae509a2fb4752b73062cf8cbeb92c2cec618989b17e4cf7057",
+        "checkedAt": "2026-11-22T20:42:03.115579+00:00",
+        "headingCount": 142
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/keyboard-ds-b.json",
+      "resultSha256": "88b620d058c46896fd2a01a3221fb2874a7a95922d2f7b2619059b98d99dd0e9",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/keyboard-ds-b.events.json",
+      "eventsSha256": "e66a200cbce020da234b06d98784d5ba201b9876026c382a38f045785ed4e137",
+      "promptToFinalMs": 46487,
+      "nativeReadyMs": 9390,
+      "generationCalls": 9,
+      "cumulativeMainTokens": 211679,
+      "peakSingleInputTokensIncludingCache": 37929,
+      "counterProxy": {
+        "attempts": 10,
+        "knownExtraTokens": 203679,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page",
+        "read_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page"
+      ],
+      "toolErrors": 0,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "full",
+      "qualityNote": "直接与间接范围已说明。焦点指示面积、悬停条件转述略宽，原文可回查；不据此修改产品。",
+      "sourceFragments": [
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-1-1-keyboard",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-1-2-no-keyboard-trap",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-1-3-keyboard-no-exception",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-1-4-character-key-shortcuts",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-4-3-focus-order",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-4-7-focus-visible",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-4-11-focus-not-obscured-minimum",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-4-12-focus-not-obscured-enhanced",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-4-13-focus-appearance",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x1-4-13-content-on-hover-or-focus",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x3-2-1-on-focus",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#x2-5-6-concurrent-input-mechanisms",
+          "existsInCapturedHTML": true
+        }
+      ],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "deepseek-v4.1-flash:1017",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "2d798b14e1602e6e419dac8a05caf7eeff688965d07c8ec75983134b813c90a0"
+    },
+    {
+      "case": "whole-summary",
+      "trial": "s1",
+      "model": "deepseek",
+      "question": "请用中文给当前这份 RFC 9110 写一页整体摘要，说明它解决什么问题、主要内容和重要限制。摘要要覆盖整份文档，关键结论给出可点击的原文章节链接；拿不准的内容请说明，不要按记忆补全。",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "finalURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "status": 200,
+        "bytes": 1187554,
+        "sha256": "d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5",
+        "checkedAt": "2026-11-22T20:42:01.535396+00:00",
+        "headingCount": 311
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/whole-summary-ds-s1.json",
+      "resultSha256": "9af0866fb4519b092ccfcfa10b1bd83f823e16c7834b7c7e318bf02b40145806",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/whole-summary-ds-s1.events.json",
+      "eventsSha256": "810300b1c7fbc9cb880dafda8f4d3439cfaeba0f0ecca430ee0d846fed6d60ac",
+      "promptToFinalMs": 104601,
+      "nativeReadyMs": 9404,
+      "generationCalls": 20,
+      "cumulativeMainTokens": 733715,
+      "peakSingleInputTokensIncludingCache": 63602,
+      "counterProxy": {
+        "attempts": 21,
+        "knownExtraTokens": 717486,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page"
+      ],
+      "toolErrors": 0,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "full",
+      "qualityNote": "总体摘要可用；主动说明未逐段通读。缓存范围和11.1链接精度有小瑕疵，不冒称全文逐字覆盖。",
+      "sourceFragments": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-purpose",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-history-and-evolution",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-2",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-3",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-4",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-5",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-framing-and-completeness",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-7",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-8",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-overview",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-http-authentication",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-content-negotiation",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-conditional-requests",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-range-requests",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-overview-of-status-codes",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-extending-http",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-security-considerations",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-18",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-protocol-version",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-http-authentication",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-length-requirements",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-error-handling",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-3.3",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-purpose",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-3.1",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-security-considerations",
+          "existsInCapturedHTML": true
+        }
+      ],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "deepseek-v4.1-flash:1017",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "d4f8c9f2d44775f7808a568002291c9bb585a4997c281ce41a7a109c0168a5db"
+    },
+    {
+      "case": "status-compare",
+      "trial": "c",
+      "model": "deepseek",
+      "question": "只根据当前网页，比较 HTTP 408、409、503 状态码的定义、触发条件和注意事项，给出对应章节号与原文依据。",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "finalURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "status": 200,
+        "bytes": 1187554,
+        "sha256": "d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5",
+        "checkedAt": "2026-11-22T20:42:01.535396+00:00",
+        "headingCount": 311
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/status-compare-ds-c.json",
+      "resultSha256": "3b87978ffa36dc2b896cfcb3f6ebbf67de958f5734321b9f1704a3e8d110014a",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/status-compare-ds-c.events.json",
+      "eventsSha256": "913b9db58876524995473cdef74a4de572257d8a096d27a8562d918f0f2a227e",
+      "promptToFinalMs": 32515,
+      "nativeReadyMs": 8386,
+      "generationCalls": 8,
+      "cumulativeMainTokens": 138832,
+      "peakSingleInputTokensIncludingCache": 21262,
+      "counterProxy": {
+        "attempts": 9,
+        "knownExtraTokens": 135630,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "skill",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page",
+        "find_in_page",
+        "read_page",
+        "find_in_page"
+      ],
+      "toolErrors": 1,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "full",
+      "qualityNote": " 模型将15.6偏移与错误sectionIndex=230拼接，工具拒绝；重新find得到233后直接终答，三条目标小节此前已完整读取，用户任务完成。",
+      "sourceFragments": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-408-request-timeout",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-409-conflict",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-503-service-unavailable",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-client-error-4xx",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-server-error-5xx",
+          "existsInCapturedHTML": true
+        }
+      ],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "deepseek-v4.1-flash:1017",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "9ee0fe7045b9081fa9ff4fb6ac2f857baff96fbd19d5d1d25d2734f4a31a6c45",
+      "clickedSource": {
+        "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-408-request-timeout",
+        "text": "RFC 9110 · 15.5.9 408"
+      },
+      "openedSource": {
+        "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-408-request-timeout",
+        "title": "RFC 9110: HTTP Semantics",
+        "id": "name-408-request-timeout",
+        "tag": "H4",
+        "text": "15.5.9. 408 Request Timeout",
+        "top": 125095.109375,
+        "bottom": 125139.90625,
+        "viewportHeight": 840,
+        "visible": false
+      }
+    },
+    {
+      "case": "status-compare",
+      "trial": "d",
+      "model": "deepseek",
+      "question": "只根据当前网页，比较 HTTP 408、409、503 状态码的定义、触发条件和注意事项，给出对应章节号与原文依据。",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "finalURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "status": 200,
+        "bytes": 1187554,
+        "sha256": "d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5",
+        "checkedAt": "2026-11-22T20:42:01.535396+00:00",
+        "headingCount": 311
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/status-compare-ds-d.json",
+      "resultSha256": "20d6f532325546c054845c0b24f9f3f5035eca8fdb3a2f194661e4cfd8e9a810",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/status-compare-ds-d.events.json",
+      "eventsSha256": "5636763b46297604adbe45c7a4390758a46bb294f828e3d83cd1f51ec6e95f74",
+      "promptToFinalMs": 23068,
+      "nativeReadyMs": 7723,
+      "generationCalls": 5,
+      "cumulativeMainTokens": 76340,
+      "peakSingleInputTokensIncludingCache": 18876,
+      "counterProxy": {
+        "attempts": 6,
+        "knownExtraTokens": 74525,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "find_in_page",
+        "find_in_page",
+        "find_in_page",
+        "read_page",
+        "read_page",
+        "read_page"
+      ],
+      "toolErrors": 0,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "full",
+      "qualityNote": "",
+      "sourceFragments": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-408-request-timeout",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-409-conflict",
+          "existsInCapturedHTML": true
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-503-service-unavailable",
+          "existsInCapturedHTML": true
+        }
+      ],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "deepseek-v4.1-flash:1017",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "a7207535412bb57504daa01e10b592cc1954fa57c07680f39adbb8fd02cd71ff",
+      "clickedSource": {
+        "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-408-request-timeout",
+        "text": "#name-408-request-timeout"
+      },
+      "openedSource": {
+        "url": "https://www.rfc-editor.org/rfc/rfc9110.html#name-408-request-timeout",
+        "title": "RFC 9110: HTTP Semantics",
+        "id": "name-408-request-timeout",
+        "tag": "H4",
+        "text": "15.5.9. 408 Request Timeout",
+        "top": 0.109375,
+        "bottom": 44.90625,
+        "viewportHeight": 840,
+        "readyState": "complete",
+        "visible": true
+      }
+    },
+    {
+      "case": "status-compare",
+      "trial": "b",
+      "model": "gemma",
+      "question": "只根据当前网页，比较 HTTP 408、409、503 状态码的定义、触发条件和注意事项，给出对应章节号与原文依据。",
+      "url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "finalURL": "https://www.rfc-editor.org/rfc/rfc9110.html",
+        "status": 200,
+        "bytes": 1187554,
+        "sha256": "d431760660ea44e130f6e919dab216df2d0b3a490567a98089267523368fe1e5",
+        "checkedAt": "2026-11-22T20:42:01.535396+00:00",
+        "headingCount": 311
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/status-compare-gm-b.json",
+      "resultSha256": "1dc8c05505be797e4f7d1739bcf22c437ed092f7cb4dc990e0598cbb8081127b",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/status-compare-gm-b.events.json",
+      "eventsSha256": "5a0e8074f2bf3c59654fd110e893d767d9aa107c78045a614df3b581f4c66607",
+      "promptToFinalMs": 59971,
+      "nativeReadyMs": 9150,
+      "generationCalls": 7,
+      "cumulativeMainTokens": 117638,
+      "peakSingleInputTokensIncludingCache": 22170,
+      "counterProxy": {
+        "attempts": 0,
+        "knownExtraTokens": 0,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "read_page",
+        "find_in_page"
+      ],
+      "toolErrors": 0,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "full",
+      "qualityNote": "主要定义/条件正确；503只拿到原文片段，漏末尾注释，属于模型收口。",
+      "sourceFragments": [],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "gemma-4-26B-A4B-it-uncensored-FP8-W8A16",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "06a843a30f14541e52b68acbd4af8813508f679999bd70309db4abf8d2ef2d7b"
+    },
+    {
+      "case": "target-size",
+      "trial": "b",
+      "model": "gemma",
+      "question": "比较 2.5.5 Target Size (Enhanced) 和 2.5.8 Target Size (Minimum) 的要求，分别列出等级、尺寸标准以及例外情况。每个结论都必须附上网页原文的位置。",
+      "url": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+      "inputKind": "Actual shared live page, no supplied answer anchors",
+      "source": {
+        "requestedURL": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "finalURL": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/",
+        "status": 200,
+        "bytes": 512457,
+        "sha256": "6e3c5fe397257cae509a2fb4752b73062cf8cbeb92c2cec618989b17e4cf7057",
+        "checkedAt": "2026-11-22T20:42:03.115579+00:00",
+        "headingCount": 142
+      },
+      "resultPath": ".artifacts/long-reading-followup-20261123/live-web/results/target-size-gm-b.json",
+      "resultSha256": "d67220da576e215cc1d16b73be0f7b46e94b7264f00e100fb75b46877f133088",
+      "eventsPath": ".artifacts/long-reading-followup-20261123/live-web/results/target-size-gm-b.events.json",
+      "eventsSha256": "e9ba4108034cf4ce467b13c125896d7a1f7754d683c891d997e33496ae20d785",
+      "promptToFinalMs": 60879,
+      "nativeReadyMs": 7501,
+      "generationCalls": 6,
+      "cumulativeMainTokens": 72744,
+      "peakSingleInputTokensIncludingCache": 15377,
+      "counterProxy": {
+        "attempts": 0,
+        "knownExtraTokens": 0,
+        "notProductGeneration": true
+      },
+      "toolNames": [
+        "skill",
+        "find_in_page",
+        "read_page",
+        "find_in_page",
+        "read_page"
+      ],
+      "toolErrors": 0,
+      "approvalCount": 0,
+      "terminal": {
+        "kind": "completed"
+      },
+      "coreOutcome": "partial",
+      "qualityNote": "Gemma中文Spacing漏普通目标，虽英文原句完整仍记部分。",
+      "sourceFragments": [],
+      "nativePassed": true,
+      "runtimeUnchanged": true,
+      "requestedModel": "gemma-4-26B-A4B-it-uncensored-FP8-W8A16",
+      "routeEvidence": "DS: dedicated gateway asserts outbound model and records HTTP/usage; Gemma: explicit local route plus official request/context, no raw upstream capture claimed",
+      "answerSha256": "260af1b77af1d2457519bdda321ab47cc85f2e6259838b1bd088ce42526bfd33"
+    }
+  ],
+  "protocolNotes": [
+    "Initial Windows ESM import path controller preflight failed before browser/model; corrected using pathToFileURL, no product edit.",
+    "First click trial c sampled before page fragment scroll completed; d waited for actual target viewport visibility and observed it. No programmatic scroll or product patch."
+  ],
+  "authoritativeSources": [
+    "https://www.rfc-editor.org/rfc/rfc9110.html",
+    "https://www.w3.org/TR/2024/REC-WCAG22-20241212/"
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "release": "0.2.2-rc.1",
+  "repository": "https://github.com/deepseek-ai/deepseek-harness",
+  "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+  "sourceCommitRole": "Reference source merge commit; not asserted to be the npm build commit",
+  "clientRelease": { "version": "0.2.2-rc.1", "commit": "c59d10a" },
+  "distribution": {
+    "name": "@deepseek-ai/dsh-app-boot",
+    "version": "0.2.2-rc.1",
+    "integrity": "sha512-eDGdx7SySAOtj7IFZtU/DVMXkfI+6skNeVTtujURtZUEA0ZNaOmUbwT+z4EsFjkg5x5o8PRwtnsDg+GKk+nn4Q=="
+  },
+  "nodeMinimum": "24.22.1",
+  "packageManager": "pnpm@9.15.0",
+  "localPatches": {
+    "behavior": "aegis-runtime-policies.v1",
+    "packages": [
+      {"name":"@deepseek-ai/dsh-agent-loop","version":"0.2.2-rc.1","patch":"patches/@deepseek-ai__dsh-agent-loop@0.2.2-rc.1.patch","patchSha256":"2b21081121ff9333ccd6bb8bcbfb7f9a513060d77eebb273ec7fc2579f946320","files":[
+        {"path":"lib/index.js","sha256":"fb006dcc2e51247cf434ca6db7c9e9a07eb52dee69acc759e5ff8eee148f30c2","runtime":true},
+        {"path":"lib/types/agent.d.ts","sha256":"badd7c3b93dfac8786e9f981c668379625b0b9620fe28f32693f5b9dde08609d","runtime":false}
+      ]},
+      {"name":"@deepseek-ai/dsh-tools","version":"0.2.2-rc.1","patch":"patches/@deepseek-ai__dsh-tools@0.2.2-rc.1.patch","patchSha256":"a3f872d95767ed18206f0d042015f1f6695b57e4405dcaeafa126f1675e91a4d","files":[
+        {"path":"lib/pipeline.js","sha256":"27cac56e876464a8f8d390b15f031e91fd0c615d715242c6116a5155e30670fa","runtime":true},
+        {"path":"lib/types/executor.d.ts","sha256":"070afb50c0d19c90ea2d17fcec15f3529910418671cc205992e14df7b3fa9c11","runtime":false},
+        {"path":"lib/types/contracts.d.ts","sha256":"25f45b764eb4c9b224723940300da5a679e585ffe0c52de31eea0ebbe3866394","runtime":false},
+        {"path":"lib/types/events.d.ts","sha256":"fde295a7dfcc90445fd28d6ed677668cf14eb681fef41d62cb4f56c12ee559e7","runtime":false}
+      ]},
+      {"name":"@deepseek-ai/dsh-api-session-controller","version":"0.2.2-rc.1","patch":"patches/@deepseek-ai__dsh-api-session-controller@0.2.2-rc.1.patch","patchSha256":"9e45b75e3ae118250a776e88f8808255e8d4a1f6c5306ff09d2a3ca59c25840b","files":[{"path":"lib/index.js","sha256":"03c2bb2fd0dcba86bf386f8604629fa4ad7f0125bb2a733fd997379ad791ac69","runtime":true},{"path":"lib/types/commands.d.ts","sha256":"f726433228d8971792552e90a65aef3329fee1b9d40fae499f958c9c767d4acd","runtime":false},{"path":"lib/types/index.d.ts","sha256":"f6d1ee85b1d71c876d01c8d2b5aa7a03cc5e26271d25534fe634ad65d14973cb","runtime":false},{"path":"lib/client.js","sha256":"c05401b0210e7d2f7d4e1ec07d38f1a9f7a0a4cd7c89bef88eb35fcf9e8181e0","runtime":false},{"path":"lib/types/client/sessions/session.js","sha256":"1b74a79b7b9fbd2e7cbd49c5665aaf971cf81f42be9eed307c2ca55ec87ad684","runtime":false},{"path":"lib/types/client/sessions/session.d.ts","sha256":"3efa4ce07480337e87396ba2527aac80194054849ce8abffcfd9f53969ad1a6b","runtime":false},{"path":"lib/types/client/sessions/manager.js","sha256":"b9110a3cbaeea2834c164f8f15f8878eeb6ea2942565c5fcbaa3d5b2196b0c60","runtime":false}]},
+      {"name":"@deepseek-ai/dsh-token-meter","version":"0.2.2-rc.1","patch":"patches/@deepseek-ai__dsh-token-meter@0.2.2-rc.1.patch","patchSha256":"df45cd515af78add4504dbfb58c568d0c55d92e544d9675c6ed09378c3881139","files":[{"path":"lib/index.js","sha256":"8c01d17914f0eea5d19fb35ef18e5ffeae0b58f40157d1d3f39ee073f4d7d43b","runtime":true},{"path":"lib/types/index.js","sha256":"d7aacda756799684ce6b87a17b0ca2e5235944a71c1879e58c7565f312cebaa9","runtime":false},{"path":"lib/types/index.d.ts","sha256":"629d203c56c22a27184319630f180059bdc5da6836bf380db2fc3ffc3f1eef5e","runtime":false},{"path":"lib/types/request-estimate.js","sha256":"d73d95c947229a8e28d2898782547d22add54c96371cad098c626a72fe879bb0","runtime":false},{"path":"lib/types/surface-fold.js","sha256":"5a263b5e187ac2fa23b34aac22439adf2a2ba8c57794cbca5a5814ba8faa9ecd","runtime":false},{"path":"lib/types/surface-fold.d.ts","sha256":"b8f5ca1ab8d2e50cfb657a62b6831da2895f8db61cde463ef667f931dd6a2ce9","runtime":false},{"path":"lib/types/route-pricing.js","sha256":"283048c743686147bed69b1dec564ea8bca85177475fedff504e1e96c4505263","runtime":false},{"path":"lib/types/estimate.js","sha256":"1ec049c1e11f8014c84c6ce0568417227177ad7166f5520c00568e9b6e92589f","runtime":false}]},
+      {"name":"@deepseek-ai/dsh-compaction-basic","version":"0.2.2-rc.1","patch":"patches/@deepseek-ai__dsh-compaction-basic@0.2.2-rc.1.patch","patchSha256":"84d21fe642f8a998dbb8ee6a8f27e953f6d4a455afdfcd400f6cb9b02381e354","files":[{"path":"lib/index.js","sha256":"fd5e1f5d5ba7450e4025c5219a04e63ad7723c227618da34750133a4a9b56ad1","runtime":true}]}
+    ]
+  },
+  "clientPlatformModules": [
+    "react", "react/jsx-runtime", "react-dom", "react-dom/client", "@deepseek-ai/cordis",
+    "zod", "@deepseek-ai/dsh-client-store", "@deepseek-ai/dsh-client-ui-slots"
+  ],
+  "upgradePolicy": "Explicit reviewed change to this manifest, direct exact versions and pnpm-lock.yaml; run Host/Client integration and browser-boundary regression checks before adoption."
+}

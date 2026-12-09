@@ -1124,7 +1124,11 @@ body[data-settings] {
   --line: var(--settings-border);
 }
 
-body[data-workspace] { background: var(--settings-bg); }
+body[data-workspace] {
+  --aegis-workspace-background: var(--settings-bg);
+  background: var(--aegis-workspace-background);
+  font: 14px/1.55 system-ui, sans-serif;
+}
 
 body[data-settings] .page > section > h2 { font: 500 14px/20px system-ui, sans-serif; }
 

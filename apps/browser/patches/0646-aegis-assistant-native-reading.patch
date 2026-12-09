@@ -1,0 +1,1642 @@
+From 58d04f2894c7db680e176b2503d0e6770796461f Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:52 +0800
+Subject: [PATCH] aegis assistant native reading
+
+---
+ .../aegis_agent/aegis_agent_side_panel.cc     |   2 +-
+ .../aegis_agent/assistant_side_panel_view.cc  |  24 +-
+ .../aegis_agent/assistant_side_panel_view.h   |   6 +-
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  |   9 +
+ .../aegis_agent/assistant_browser_broker.cc   | 506 ++++++++++++++++++
+ .../aegis_agent/assistant_browser_broker.h    |  66 +++
+ .../aegis_agent/assistant_native_channel.cc   | 460 ++++++++++++++++
+ .../aegis_agent/assistant_native_channel.h    |  60 +++
+ .../ui/webui/aegis_agent/assistant_runtime.cc | 149 +++++-
+ .../ui/webui/aegis_agent/assistant_runtime.h  |  41 +-
+ 10 files changed, 1306 insertions(+), 17 deletions(-)
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
+
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+index be512c65532bcfa51c53eb75d5519f79048a548d..333179f93acdce0ffbfd9aa785d16f43922e81ac 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+@@ -34,7 +34,7 @@ std::unique_ptr<views::View> CreateAgentView(BrowserWindowInterface* browser,
+                                              SidePanelEntryScope& scope) {
+   if (aegis::assistant::IsAssistantMode()) {
+     return std::make_unique<aegis::assistant::AssistantSidePanelView>(
+-        browser->GetProfile());
++        browser->GetWeakPtr());
+   }
+   return std::make_unique<SidePanelWebUIViewT<AegisAgentUI>>(
+       scope, base::RepeatingClosure(), base::RepeatingClosure(),
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+index 887d33af13f5b481babb33a6410b1c00fdeb505a..44ebd094eb4f5f76fbbf55e974a33f70d61bc87a 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+@@ -12,7 +12,9 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
++#include "base/uuid.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/side_panel/side_panel_content_proxy.h"
+ #include "chrome/browser/ui/side_panel/side_panel_util.h"
+ #include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h"
+@@ -89,8 +91,10 @@ StartupScript ConsoleScript(const GURL& source, const GURL& page) {
+ 
+ }  // namespace
+ 
+-AssistantSidePanelView::AssistantSidePanelView(Profile* profile)
+-    : profile_(profile) {
++AssistantSidePanelView::AssistantSidePanelView(
++    base::WeakPtr<BrowserWindowInterface> browser)
++    : profile_(browser ? browser->GetProfile() : nullptr),
++      browser_(std::move(browser)) {
+   SetFocusBehavior(FocusBehavior::ALWAYS);
+   auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
+       views::BoxLayout::Orientation::kVertical));
+@@ -139,12 +143,20 @@ void AssistantSidePanelView::Start() {
+     ShowError(u"当前浏览器环境不支持助手。");
+     return;
+   }
++  runtime_ = runtime->GetWeakPtr();
++  surface_id_ = base::Uuid::GenerateRandomV4().AsLowercaseString();
+   startup_timer_.Start(FROM_HERE, base::Seconds(50),
+       base::BindOnce(&AssistantSidePanelView::OnStartupTimeout,
+                      weak_factory_.GetWeakPtr(), generation_));
+   Record(StartupStage::kBootstrapRequest);
+-  runtime->GetBootstrap(base::BindOnce(&AssistantSidePanelView::OnBootstrap,
+-      weak_factory_.GetWeakPtr(), generation_));
++  auto current = base::BindRepeating(
++      [](base::WeakPtr<AssistantSidePanelView> view, uint64_t generation) {
++        return view && view->profile_ && view->generation_ == generation &&
++               view->loading_;
++      }, weak_factory_.GetWeakPtr(), generation_);
++  runtime->GetSurfaceBootstrap(surface_id_, browser_, std::move(current),
++      base::BindOnce(&AssistantSidePanelView::OnBootstrap,
++                    weak_factory_.GetWeakPtr(), generation_));
+ }
+ 
+ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
+@@ -152,7 +164,7 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
+                                          std::string error) {
+   if (!profile_ || generation != generation_ || !loading_) return;
+   Record(StartupStage::kBootstrapReply);
+-  auto* runtime = AssistantRuntime::Get(profile_);
++  auto* runtime = runtime_.get();
+   const GURL bootstrap(url);
+   if (!error.empty()) {
+     ShowError(base::UTF8ToUTF16(error));
+@@ -238,6 +250,8 @@ void AssistantSidePanelView::ClearFailedPage(uint64_t generation) {
+ }
+ 
+ void AssistantSidePanelView::DestroyPage() {
++  if (runtime_ && !surface_id_.empty()) runtime_->CloseSurface(surface_id_);
++  surface_id_.clear();
+   startup_timer_.Stop();
+   health_timer_.Stop();
+   Observe(nullptr);
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
+index 241e55648d97cc30261572b257f13157dd9fc7bc..5f4c582b9aa3f63d7dee8e5409cbcaf64b7905aa 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
+@@ -23,6 +23,7 @@
+ #include "url/gurl.h"
+ 
+ class Profile;
++class BrowserWindowInterface;
+ 
+ namespace views {
+ class Label;
+@@ -41,7 +42,7 @@ class AssistantSidePanelView final : public views::View,
+   METADATA_HEADER(AssistantSidePanelView, views::View)
+ 
+  public:
+-  explicit AssistantSidePanelView(Profile* profile);
++  explicit AssistantSidePanelView(base::WeakPtr<BrowserWindowInterface> browser);
+   ~AssistantSidePanelView() override;
+ 
+  private:
+@@ -102,6 +103,9 @@ class AssistantSidePanelView final : public views::View,
+                            const input::NativeWebKeyboardEvent& event) override;
+ 
+   raw_ptr<Profile> profile_;
++  base::WeakPtr<BrowserWindowInterface> browser_;
++  base::WeakPtr<AssistantRuntime> runtime_;
++  std::string surface_id_;
+   base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};
+   raw_ptr<views::Label> status_ = nullptr;
+   raw_ptr<views::MdTextButton> retry_ = nullptr;
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 6a033ee8e67eda98b6c842d0c75cf45d1eb10501..cc89a6acb1605dcbd92ea13975d8ea826dbc30cb 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -31,6 +31,10 @@ source_set("aegis_agent") {
+ 
+ source_set("impl") {
+   sources = [
++    "assistant_browser_broker.cc",
++    "assistant_browser_broker.h",
++    "assistant_native_channel.cc",
++    "assistant_native_channel.h",
+     "assistant_runtime.cc",
+     "assistant_runtime.h",
+     "aegis_agent_page_handler.cc",
+@@ -39,6 +43,7 @@ source_set("impl") {
+     "reading_workspace.h",
+   ]
+   deps = [
++    "//base:i18n",
+     ":aegis_agent",
+     "//chrome/browser:browser_process",
+     "//chrome/browser/aegis",
+@@ -54,6 +59,9 @@ source_set("impl") {
+     "//chrome/common",
+     "//chrome/common/aegis",
+     "//components/content_extraction/content/browser",
++    "//components/optimization_guide/content/browser",
++    "//components/optimization_guide/proto:optimization_guide_proto",
++    "//components/sessions",
+     "//components/prefs",
+     "//components/os_crypt/async/browser",
+     "//components/os_crypt/async/common",
+@@ -65,6 +73,7 @@ source_set("impl") {
+     "//components/tabs:public",
+     "//content/public/browser",
+     "//third_party/blink/public/common",
++    "//third_party/blink/public/mojom:mojom_modules",
+     "//ui/base",
+     "//ui/webui",
+     "//url",
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2cc2842622272a81b21cdda7cce82975b026722
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -0,0 +1,506 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h"
++
++#include <algorithm>
++#include <limits>
++#include <utility>
++#include <vector>
++
++#include "base/callback_list.h"
++#include "base/functional/bind.h"
++#include "base/i18n/time_formatting.h"
++#include "base/rand_util.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/time/time.h"
++#include "base/uuid.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "components/optimization_guide/content/browser/page_content_proto_provider.h"
++#include "components/optimization_guide/proto/features/common_quality_data.pb.h"
++#include "components/sessions/core/session_id.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/document_user_data.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/weak_document_ptr.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "third_party/blink/public/mojom/content_extraction/ai_page_content.mojom.h"
++#include "url/origin.h"
++
++namespace aegis::assistant {
++namespace {
++constexpr size_t kMaxTextBytes = 48000;
++
++class DocumentIdentity : public content::DocumentUserData<DocumentIdentity> {
++ public:
++  const std::string id = base::Uuid::GenerateRandomV4().AsLowercaseString();
++ private:
++  explicit DocumentIdentity(content::RenderFrameHost* frame)
++      : DocumentUserData(frame) {}
++  friend content::DocumentUserData<DocumentIdentity>;
++  DOCUMENT_USER_DATA_KEY_DECL();
++};
++DOCUMENT_USER_DATA_KEY_IMPL(DocumentIdentity);
++
++bool Exact(const base::DictValue& dict,
++           std::initializer_list<std::string_view> keys) {
++  return dict.size() == keys.size() && std::ranges::all_of(keys,
++      [&dict](std::string_view key) { return dict.contains(key); });
++}
++
++bool Identifier(const std::string* id) {
++  return id && !id->empty() && id->size() <= 160 &&
++      std::ranges::all_of(*id, [](char ch) {
++        return base::IsAsciiAlpha(ch) || base::IsAsciiDigit(ch) ||
++               ch == '_' || ch == '-';
++      });
++}
++
++void AppendText(std::string_view value, std::string& output, bool& truncated) {
++  if (value.empty()) return;
++  if (!output.empty() && output.size() < kMaxTextBytes) output.push_back('\n');
++  size_t take = std::min(value.size(), kMaxTextBytes - output.size());
++  // Do not split an otherwise valid UTF-8 scalar at the byte budget boundary.
++  if (take < value.size()) {
++    while (take && (static_cast<unsigned char>(value[take]) & 0xc0) == 0x80)
++      --take;
++    truncated = true;
++  }
++  output.append(value.substr(0, take));
++}
++
++bool StaticText(const optimization_guide::proto::AnnotatedPageContent& page,
++                std::string& text, bool& truncated) {
++  if (!page.has_root_node()) return false;
++  using namespace optimization_guide::proto;
++  std::vector<const ContentNode*> pending{&page.root_node()};
++  size_t visited = 0;
++  while (!pending.empty()) {
++    const auto* node = pending.back(); pending.pop_back();
++    if (++visited > 100000) { truncated = true; break; }
++    if (!node->has_content_attributes()) return false;
++    const auto& attributes = node->content_attributes();
++    // Defense in depth around the renderer's pre-flatten exclusion flags.
++    // None of these richer APC data fields is forwarded to the Host.
++    if (attributes.attribute_type() == CONTENT_ATTRIBUTE_FORM_CONTROL ||
++        attributes.attribute_type() == CONTENT_ATTRIBUTE_IFRAME ||
++        attributes.redaction_decision() != REDACTION_DECISION_NO_REDACTION_NECESSARY)
++      continue;
++    if (attributes.has_interaction_info() &&
++        std::ranges::find(attributes.interaction_info().clickability_reasons(),
++                         CLICKABILITY_REASON_EDITABLE) !=
++            attributes.interaction_info().clickability_reasons().end()) continue;
++    if (attributes.attribute_type() == CONTENT_ATTRIBUTE_TEXT &&
++        attributes.has_text_data()) {
++      const auto& value = attributes.text_data().text_content();
++      if (!base::IsStringUTF8(value)) return false;
++      AppendText(value, text, truncated);
++    }
++    if (text.size() >= kMaxTextBytes) { truncated = true; break; }
++    for (auto it = node->children_nodes().rbegin();
++         it != node->children_nodes().rend(); ++it) pending.push_back(&*it);
++  }
++  return true;
++}
++}  // namespace
++
++struct AssistantBrowserBroker::Document {
++  base::DictValue value;
++  base::WeakPtr<tabs::TabInterface> tab;
++  content::WeakDocumentPtr document;
++};
++
++struct AssistantBrowserBroker::Surface {
++  std::string context_id;
++  std::string capability;
++  bool confirmed = false;
++};
++
++struct AssistantBrowserBroker::WindowContext {
++  struct Grant {
++    bool enabled = false;
++    int revision = 0;
++    base::DictValue document;
++  };
++  base::WeakPtr<BrowserWindowInterface> window;
++  std::string id;
++  std::string window_id;
++  int permission_revision = 0;
++  std::map<std::string, Grant> grants;
++  base::CallbackListSubscription window_closed;
++  base::CallbackListSubscription active_changed;
++  base::CallbackListSubscription tab_detached;
++  base::CallbackListSubscription tab_discarded;
++  std::unique_ptr<Tracker> tracker;
++};
++
++class AssistantBrowserBroker::Tracker : public content::WebContentsObserver {
++ public:
++  Tracker(content::WebContents* contents,
++          base::WeakPtr<AssistantBrowserBroker> owner, std::string context)
++      : WebContentsObserver(contents), owner_(owner), context_(std::move(context)) {}
++  void DidStartNavigation(content::NavigationHandle* navigation) override {
++    if (navigation->IsInPrimaryMainFrame() && !navigation->IsSameDocument())
++      Changed();
++  }
++  void PrimaryPageChanged(content::Page&) override { Changed(); }
++  void DidFinishNavigation(content::NavigationHandle* navigation) override {
++    if (navigation->IsInPrimaryMainFrame() && navigation->HasCommitted() &&
++        navigation->IsSameDocument()) Changed();
++  }
++  void WebContentsDestroyed() override { Changed(); }
++  void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override {
++    Changed();
++  }
++ private:
++  void Changed() { if (owner_) owner_->InvalidateContext(context_); }
++  base::WeakPtr<AssistantBrowserBroker> owner_;
++  const std::string context_;
++};
++
++struct AssistantBrowserBroker::ReadRequest {
++  std::string context_id;
++  std::string session_id;
++  int revision = 0;
++  std::unique_ptr<Document> document;
++  AssistantNativeChannel::Reply reply;
++};
++
++AssistantBrowserBroker::AssistantBrowserBroker(
++    Profile* profile, ContextClosed context_closed)
++    : profile_(profile),
++      profile_id_(base::Uuid::GenerateRandomV4().AsLowercaseString()),
++      context_closed_(std::move(context_closed)) {
++  observation_.Observe(profile);
++}
++
++AssistantBrowserBroker::~AssistantBrowserBroker() {
++  weak_factory_.InvalidateWeakPtrs();
++  observation_.Reset(); Reset();
++}
++
++bool AssistantBrowserBroker::OpenSurface(
++    const std::string& surface_id, base::WeakPtr<BrowserWindowInterface> window,
++    base::DictValue& registration) {
++  PruneClosedContexts();
++  if (!profile_ || !window || window->IsDeleteScheduled() ||
++      window->GetProfile() != profile_ || !profile_->IsRegularProfile() ||
++      !Identifier(&surface_id) || surfaces_.contains(surface_id) ||
++      surfaces_.size() >= 64) return false;
++  WindowContext* context = nullptr;
++  for (const auto& [id, value] : contexts_) {
++    if (value->window.get() == window.get()) { context = value.get(); break; }
++  }
++  if (!context) {
++    if (contexts_.size() >= 64) return false;
++    auto next = std::make_unique<WindowContext>();
++    next->id = base::Uuid::GenerateRandomV4().AsLowercaseString();
++    next->window = window;
++    next->window_id = "window-" +
++        base::NumberToString(window->GetSessionID().id());
++    next->window_closed = window->RegisterBrowserDidClose(base::BindRepeating(
++        [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
++           BrowserWindowInterface*) { if (owner) owner->CloseContext(id); },
++        weak_factory_.GetWeakPtr(), next->id));
++    next->active_changed = window->RegisterActiveTabDidChange(base::BindRepeating(
++        [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
++           BrowserWindowInterface*) { if (owner) owner->InvalidateContext(id); },
++        weak_factory_.GetWeakPtr(), next->id));
++    context = next.get();
++    contexts_.emplace(next->id, std::move(next));
++  }
++  auto surface = std::make_unique<Surface>();
++  surface->context_id = context->id;
++  surface->capability = base::ToLowerASCII(
++      base::HexEncode(base::RandBytesAsString(32)));
++  registration = base::DictValue().Set("surfaceId", surface_id)
++      .Set("contextId", context->id).Set("capability", surface->capability)
++      .Set("scope", base::DictValue().Set("profileId", profile_id_)
++                                      .Set("windowId", context->window_id));
++  surfaces_.emplace(surface_id, std::move(surface));
++  return true;
++}
++
++bool AssistantBrowserBroker::ConfirmSurface(const std::string& surface_id) {
++  PruneClosedContexts();
++  auto found = surfaces_.find(surface_id);
++  if (found == surfaces_.end()) return false;
++  auto context = contexts_.find(found->second->context_id);
++  if (context == contexts_.end() || !context->second->window ||
++      context->second->window->IsDeleteScheduled()) return false;
++  found->second->confirmed = true;
++  return true;
++}
++
++void AssistantBrowserBroker::CloseSurface(const std::string& surface_id) {
++  // An accepted DSH turn may still be preparing its input. Closing its UI
++  // capability does not revoke the browser window's independent read context.
++  surfaces_.erase(surface_id);
++  PruneClosedContexts();
++}
++
++void AssistantBrowserBroker::PruneClosedContexts() {
++  std::vector<std::string> closed;
++  for (const auto& [id, context] : contexts_) {
++    if (!context->window || context->window->IsDeleteScheduled() || !profile_ ||
++        context->window->GetProfile() != profile_) closed.push_back(id);
++  }
++  for (const auto& id : closed) CloseContext(id);
++}
++
++void AssistantBrowserBroker::InvalidateContext(const std::string& context_id) {
++  auto found = contexts_.find(context_id);
++  if (found == contexts_.end()) return;
++  auto& context = *found->second;
++  if (context.permission_revision < std::numeric_limits<int>::max())
++    ++context.permission_revision;
++  for (auto& [session, grant] : context.grants) {
++    grant.document.clear();
++    grant.revision = context.permission_revision;
++    if (grant.revision == std::numeric_limits<int>::max()) grant.enabled = false;
++  }
++  std::vector<std::string> revoked;
++  for (const auto& [id, read] : reads_)
++    if (read->context_id == context_id) revoked.push_back(id);
++  for (const auto& id : revoked) FinishRead(id, {}, false, "stale-document");
++}
++
++void AssistantBrowserBroker::CloseContext(const std::string& context_id) {
++  if (!contexts_.contains(context_id)) return;
++  InvalidateContext(context_id);
++  for (auto it = surfaces_.begin(); it != surfaces_.end();) {
++    if (it->second->context_id == context_id) it = surfaces_.erase(it);
++    else ++it;
++  }
++  contexts_.erase(context_id);
++  context_closed_.Run(context_id);
++}
++
++void AssistantBrowserBroker::Reset() {
++  auto reads = std::move(reads_);
++  surfaces_.clear();
++  std::vector<std::string> closed;
++  for (const auto& [id, context] : contexts_) closed.push_back(id);
++  contexts_.clear();
++  for (const auto& id : closed) context_closed_.Run(id);
++  for (auto& [id, read] : reads)
++    std::move(read->reply).Run({}, "service-lost");
++}
++
++void AssistantBrowserBroker::OnProfileWillBeDestroyed(Profile*) {
++  observation_.Reset(); profile_ = nullptr; Reset();
++}
++
++std::unique_ptr<AssistantBrowserBroker::Document>
++AssistantBrowserBroker::CurrentDocument(WindowContext& context, std::string& reason) {
++  auto window = context.window;
++  if (!profile_ || !window || window->IsDeleteScheduled() ||
++      window->GetProfile() != profile_ || !profile_->IsRegularProfile()) {
++    reason = "scope-mismatch"; return nullptr;
++  }
++  auto* tab = window->GetActiveTabInterface();
++  if (!tab || tab->GetProfile() != profile_ ||
++      tab->GetBrowserWindowInterface() != window.get()) {
++    reason = "no-current-page"; return nullptr;
++  }
++  auto* contents = tab->GetContents();
++  auto* frame = contents ? contents->GetPrimaryMainFrame() : nullptr;
++  if (!contents || contents->GetBrowserContext() != profile_ || !frame ||
++      !frame->IsActive() || !frame->IsRenderFrameLive() || frame->IsErrorDocument() ||
++      contents->GetController().GetPendingEntry()) {
++    reason = "no-current-page"; return nullptr;
++  }
++  const GURL& url = frame->GetLastCommittedURL();
++  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() ||
++      url.has_password() || url.spec().size() > 4096 ||
++      frame->GetLastCommittedOrigin().opaque() ||
++      contents->GetContentsMimeType() != "text/html") {
++    reason = "unsupported-page"; return nullptr;
++  }
++  if (!context.tracker || context.tracker->web_contents() != contents) {
++    const auto& id = context.id;
++    context.tracker = std::make_unique<Tracker>(contents,
++        weak_factory_.GetWeakPtr(), id);
++    context.tab_detached = tab->RegisterWillDetach(base::BindRepeating(
++          [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
++             tabs::TabInterface*, tabs::TabInterface::DetachReason) {
++            if (owner) owner->InvalidateContext(id);
++          }, weak_factory_.GetWeakPtr(), id));
++    context.tab_discarded = tab->RegisterWillDiscardContents(base::BindRepeating(
++          [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
++             tabs::TabInterface*, content::WebContents*, content::WebContents*) {
++            if (owner) owner->InvalidateContext(id);
++          }, weak_factory_.GetWeakPtr(), id));
++  }
++  auto result = std::make_unique<Document>();
++  result->tab = tab->GetWeakPtr(); result->document = frame->GetWeakDocumentPtr();
++  auto title = contents->GetTitle().substr(0, 512);
++  if (!title.empty() && title.back() >= 0xd800 && title.back() <= 0xdbff)
++    title.pop_back();
++  result->value = base::DictValue().Set("profileId", profile_id_)
++      .Set("windowId", context.window_id)
++      .Set("tabId", "tab-" + base::NumberToString(tab->GetHandle().raw_value()))
++      .Set("documentId", DocumentIdentity::GetOrCreateForCurrentDocument(frame)->id)
++      .Set("url", url.spec()).Set("title", base::UTF16ToUTF8(title));
++  return result;
++}
++
++void AssistantBrowserBroker::HandleRequest(
++    const std::string& id, const std::string& method,
++    const base::DictValue& payload, AssistantNativeChannel::Reply reply) {
++  PruneClosedContexts();
++  const auto* context_id = payload.FindString("contextId");
++  auto found = context_id ? contexts_.find(*context_id) : contexts_.end();
++  if (found == contexts_.end()) { std::move(reply).Run({}, "scope-mismatch"); return; }
++  auto& context = *found->second;
++  if (method == "context/describe") {
++    if (!Exact(payload, {"contextId"})) { std::move(reply).Run({}, "protocol-error"); return; }
++    std::string reason;
++    auto document = CurrentDocument(context, reason);
++    base::DictValue result;
++    result.Set("document", document ? base::Value(document->value.Clone()) : base::Value());
++    if (!document) result.Set("reason", reason);
++    std::move(reply).Run(std::move(result), {}); return;
++  }
++  const auto* session_id = payload.FindString("sessionId");
++  if (!Identifier(session_id)) { std::move(reply).Run({}, "protocol-error"); return; }
++  if (method == "context/share") {
++    const auto enabled = payload.FindBool("enabled");
++    if (!Exact(payload, {"contextId", "sessionId", "enabled", "document"}) ||
++        !enabled) { std::move(reply).Run({}, "protocol-error"); return; }
++    if (!context.grants.contains(*session_id) && context.grants.size() >= 64) {
++      // Native grants are ephemeral authority, not the Node product's retained
++      // sharing intent. Evict an unused grant; never exhaust a lifetime quota.
++      auto unused = std::ranges::find_if(context.grants, [&](const auto& row) {
++        return std::ranges::none_of(reads_, [&](const auto& read) {
++          return read.second->context_id == *context_id &&
++                 read.second->session_id == row.first;
++        });
++      });
++      if (unused == context.grants.end()) {
++        std::move(reply).Run({}, "unavailable"); return;
++      }
++      context.grants.erase(unused);
++    }
++    auto& grant = context.grants[*session_id];
++    if (context.permission_revision == std::numeric_limits<int>::max()) {
++      std::move(reply).Run({}, "unavailable"); return;
++    }
++    if (*enabled) {
++      const auto* expected = payload.FindDict("document");
++      std::string reason;
++      auto current = CurrentDocument(context, reason);
++      if (!current || !expected || current->value != *expected) {
++        std::move(reply).Run({}, "stale-document"); return;
++      }
++      if (grant.enabled && grant.document == current->value) {
++        // UI refresh and pre-step may authorize the same page concurrently.
++        // A no-op setter must not invalidate an otherwise valid read revision.
++        std::move(reply).Run(base::DictValue().Set("enabled", true)
++            .Set("revision", grant.revision), {}); return;
++      }
++      grant.document = current->value.Clone();
++    } else {
++      const auto* document = payload.Find("document");
++      if (!document || !document->is_none()) {
++        std::move(reply).Run({}, "protocol-error"); return;
++      }
++      if (!grant.enabled && grant.document.empty()) {
++        std::move(reply).Run(base::DictValue().Set("enabled", false)
++            .Set("revision", grant.revision), {}); return;
++      }
++      grant.document.clear();
++    }
++    grant.enabled = *enabled;
++    grant.revision = ++context.permission_revision;
++    std::vector<std::string> revoked;
++    for (const auto& [request_id, read] : reads_)
++      if (read->context_id == *context_id && read->session_id == *session_id)
++        revoked.push_back(request_id);
++    for (const auto& request_id : revoked)
++      FinishRead(request_id, {}, false, "not-shared");
++    std::move(reply).Run(base::DictValue().Set("enabled", *enabled)
++        .Set("revision", grant.revision), {}); return;
++  }
++  const auto revision = payload.FindInt("revision");
++  const auto* expected = payload.FindDict("document");
++  if (method != "context/read" || !Exact(payload,
++      {"contextId", "sessionId", "requestId", "document", "revision"}) ||
++      !Identifier(payload.FindString("requestId")) || !revision || !expected ||
++      reads_.contains(id) || reads_.size() >= 16) {
++    std::move(reply).Run({}, "protocol-error"); return;
++  }
++  auto grant = context.grants.find(*session_id);
++  if (grant == context.grants.end() || !grant->second.enabled ||
++      grant->second.revision != *revision || grant->second.document != *expected) {
++    std::move(reply).Run({}, "not-shared"); return;
++  }
++  std::string reason;
++  auto current = CurrentDocument(context, reason);
++  if (!current || current->value != *expected) {
++    std::move(reply).Run({}, "stale-document"); return;
++  }
++  auto* contents = current->tab->GetContents();
++  auto read = std::make_unique<ReadRequest>();
++  read->context_id = *context_id; read->session_id = *session_id;
++  read->revision = *revision; read->document = std::move(current);
++  read->reply = std::move(reply);
++  reads_.emplace(id, std::move(read));
++  auto options = optimization_guide::DefaultAIPageContentOptions(true);
++  options->main_frame_only = true;
++  options->exclude_form_and_editable_content = true;
++  optimization_guide::GetAIPageContent(contents, std::move(options), base::BindOnce(
++      [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
++         optimization_guide::AIPageContentResultOrError result) {
++        if (!owner || !owner->reads_.contains(id)) return;
++        std::string text; bool truncated = false;
++        if (!result.has_value() || !StaticText(result->proto, text, truncated)) {
++          owner->FinishRead(id, {}, false, "unsupported-page"); return;
++        }
++        owner->FinishRead(id, std::move(text), truncated, {});
++      }, weak_factory_.GetWeakPtr(), id));
++}
++
++void AssistantBrowserBroker::FinishRead(const std::string& id, std::string text,
++                                        bool truncated, const std::string& error) {
++  auto found = reads_.find(id);
++  if (found == reads_.end()) return;
++  auto read = std::move(found->second); reads_.erase(found);
++  if (!error.empty()) { std::move(read->reply).Run({}, error); return; }
++  auto context = contexts_.find(read->context_id);
++  if (context == contexts_.end()) {
++    std::move(read->reply).Run({}, "scope-mismatch"); return;
++  }
++  auto grant = context->second->grants.find(read->session_id);
++  std::string reason;
++  auto current = CurrentDocument(*context->second, reason);
++  auto* frame = read->document->document.AsRenderFrameHostIfValid();
++  if (!current || !frame || !read->document->tab ||
++      current->tab.get() != read->document->tab.get() ||
++      current->document.AsRenderFrameHostIfValid() != frame ||
++      current->value != read->document->value ||
++      grant == context->second->grants.end() || !grant->second.enabled ||
++      grant->second.revision != read->revision ||
++      grant->second.document != read->document->value) {
++    std::move(read->reply).Run({}, "stale-document"); return;
++  }
++  auto result = read->document->value.Clone();
++  result.Set("version", 1);
++  result.Set("sessionId", read->session_id);
++  result.Set("capturedAt", base::TimeFormatAsIso8601(base::Time::Now()));
++  result.Set("text", std::move(text));
++  result.Set("truncated", truncated);
++  std::move(read->reply).Run(std::move(result), {});
++}
++
++void AssistantBrowserBroker::CancelRequest(const std::string& id) {
++  // Physical cancellation drops a page-read callback. It never stops a DSH turn.
++  reads_.erase(id);
++}
++
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ec829be7ed189f6e0287fc65f828fe3723a8f23c
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+@@ -0,0 +1,66 @@
++// Copyright 2026 GCSA
++
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_BROWSER_BROKER_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_BROWSER_BROKER_H_
++
++#include <map>
++#include <memory>
++#include <string>
++
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/scoped_observation.h"
++#include "base/values.h"
++#include "chrome/browser/profiles/profile_observer.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h"
++
++class BrowserWindowInterface;
++class Profile;
++
++namespace aegis::assistant {
++
++// Browser-owned facts and revocable read grants only. Each actual BWI owns one
++// context; temporary sidebar surfaces merely expose UI capabilities for it.
++class AssistantBrowserBroker : public ProfileObserver {
++ public:
++  using ContextClosed = base::RepeatingCallback<void(const std::string&)>;
++  AssistantBrowserBroker(Profile* profile, ContextClosed context_closed);
++  ~AssistantBrowserBroker() override;
++  bool OpenSurface(const std::string& surface_id,
++                   base::WeakPtr<BrowserWindowInterface> window,
++                   base::DictValue& registration);
++  bool ConfirmSurface(const std::string& surface_id);
++  void CloseSurface(const std::string& surface_id);
++  void Reset();
++  void HandleRequest(const std::string& id, const std::string& method,
++                     const base::DictValue& payload,
++                     AssistantNativeChannel::Reply reply);
++  void CancelRequest(const std::string& id);
++
++ private:
++  struct Surface;
++  struct WindowContext;
++  struct Document;
++  struct ReadRequest;
++  class Tracker;
++  void InvalidateContext(const std::string& context_id);
++  void CloseContext(const std::string& context_id);
++  void PruneClosedContexts();
++  std::unique_ptr<Document> CurrentDocument(WindowContext& context,
++                                            std::string& reason);
++  void FinishRead(const std::string& id, std::string text,
++                  bool truncated, const std::string& error);
++  void OnProfileWillBeDestroyed(Profile* profile) override;
++
++  raw_ptr<Profile> profile_;
++  const std::string profile_id_;
++  ContextClosed context_closed_;
++  base::ScopedObservation<Profile, ProfileObserver> observation_{this};
++  std::map<std::string, std::unique_ptr<Surface>> surfaces_;
++  std::map<std::string, std::unique_ptr<WindowContext>> contexts_;
++  std::map<std::string, std::unique_ptr<ReadRequest>> reads_;
++  base::WeakPtrFactory<AssistantBrowserBroker> weak_factory_{this};
++};
++
++}  // namespace aegis::assistant
++#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_BROWSER_BROKER_H_
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..076330489c59d56871ad539d156ab4abfc72e535
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+@@ -0,0 +1,460 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h"
++
++#include <algorithm>
++#include <cstdint>
++#include <deque>
++#include <map>
++#include <set>
++#include <utility>
++
++#include "base/byte_size.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/location.h"
++#include "base/memory/weak_ptr.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "base/task/bind_post_task.h"
++#include "base/timer/timer.h"
++#include "content/public/browser/browser_thread.h"
++#include "net/base/io_buffer.h"
++#include "net/base/net_errors.h"
++#include "base/uuid.h"
++#include "build/build_config.h"
++#include "net/base/file_stream.h"
++
++#if BUILDFLAG(IS_WIN)
++#include <windows.h>
++#endif
++
++namespace aegis::assistant {
++namespace {
++constexpr size_t kMaxFrame = 1024 * 1024;
++constexpr size_t kMaxQueuedBytes = 2 * kMaxFrame;
++constexpr size_t kMaxPending = 16;
++
++bool Identifier(const std::string* value) {
++  return value && !value->empty() && value->size() <= 80 &&
++      std::ranges::all_of(*value, [](char ch) {
++        return base::IsAsciiAlpha(ch) || base::IsAsciiDigit(ch) ||
++               ch == '_' || ch == '-';
++      });
++}
++
++bool Exact(const base::DictValue& dict,
++           std::initializer_list<std::string_view> keys) {
++  if (dict.size() != keys.size()) return false;
++  return std::ranges::all_of(keys,
++      [&dict](std::string_view key) { return dict.contains(key); });
++}
++
++bool FixedError(const std::string& error) {
++  constexpr std::string_view errors[] = {
++      "unavailable", "unsupported-page", "no-current-page", "stale-document",
++      "not-shared", "scope-mismatch", "canceled", "timeout", "protocol-error",
++      "service-lost"};
++  return std::ranges::find(errors, error) != std::end(errors);
++}
++}  // namespace
++
++std::unique_ptr<AssistantStdioPipes> CreateAssistantStdioPipes(
++    base::LaunchOptions& options) {
++#if BUILDFLAG(IS_WIN)
++  auto pipes = std::make_unique<AssistantStdioPipes>();
++  const std::wstring name = L"\\\\.\\pipe\\aegis.assistant." +
++      base::UTF8ToWide(base::Uuid::GenerateRandomV4().AsLowercaseString());
++  SECURITY_ATTRIBUTES child_security = {sizeof(SECURITY_ATTRIBUTES), nullptr,
++                                        TRUE};
++  const std::wstring input = name + L".in";
++  const std::wstring output = name + L".out";
++  // Match Chromium NativeMessaging's overlapped parent / blocking child I/O
++  // shape, without its extension registry, manifest, or command interpreter.
++  pipes->read_file = base::File(::CreateNamedPipeW(
++      output.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED |
++                          FILE_FLAG_FIRST_PIPE_INSTANCE,
++      PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 0, 5000, nullptr), true);
++  pipes->write_file = base::File(::CreateNamedPipeW(
++      input.c_str(), PIPE_ACCESS_OUTBOUND | FILE_FLAG_OVERLAPPED |
++                         FILE_FLAG_FIRST_PIPE_INSTANCE,
++      PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 0, 5000, nullptr), true);
++  if (!pipes->read_file.IsValid() || !pipes->write_file.IsValid()) return nullptr;
++  pipes->child_stdin = base::File(::CreateFileW(
++      input.c_str(), GENERIC_READ, 0, &child_security, OPEN_EXISTING,
++      FILE_ATTRIBUTE_NORMAL, nullptr));
++  pipes->child_stdout = base::File(::CreateFileW(
++      output.c_str(), GENERIC_WRITE, 0, &child_security, OPEN_EXISTING,
++      FILE_ATTRIBUTE_NORMAL, nullptr));
++  // Never mix diagnostics with protocol frames or open a console window.
++  pipes->child_stderr = base::File(::CreateFileW(
++      L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &child_security,
++      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
++  if (!pipes->child_stdin.IsValid() || !pipes->child_stdout.IsValid() ||
++      !pipes->child_stderr.IsValid()) return nullptr;
++  options.stdin_handle = pipes->child_stdin.GetPlatformFile();
++  options.stdout_handle = pipes->child_stdout.GetPlatformFile();
++  options.stderr_handle = pipes->child_stderr.GetPlatformFile();
++  options.inherit_mode = base::LaunchOptions::Inherit::kSpecific;
++  options.handles_to_inherit = {options.stdin_handle, options.stdout_handle,
++                                options.stderr_handle};
++  return pipes;
++#else
++  // Windows is the first implementation. Other platforms fail this explicit
++  // mode rather than silently claiming a native browser capability.
++  return nullptr;
++#endif
++}
++
++class AssistantNativeChannel::Io {
++ public:
++  Io(RequestHandler request_handler, CancelHandler cancel_handler,
++     base::OnceClosure failed);
++  ~Io();
++  void Start(std::unique_ptr<AssistantStdioPipes> pipes);
++  void Request(const std::string& method, base::DictValue payload, Reply reply);
++  void SendEvent(const std::string& method, base::DictValue payload);
++  void Close();
++ private:
++  struct Pending;
++  using IoResult = base::expected<base::ByteSize, net::Error>;
++  void OnConnected(bool read, net::Error result);
++  void Read();
++  void OnRead(IoResult result);
++  bool ConsumeRead(IoResult result);
++  bool Dispatch(base::DictValue frame);
++  void Respond(const std::string& id, base::DictValue result, std::string error);
++  void Timeout(const std::string& id, bool outbound);
++  void WriteFrame(base::DictValue frame);
++  void Write();
++  void OnWritten(IoResult result);
++  bool ConsumeWrite(IoResult result);
++  void Fail();
++  const scoped_refptr<base::SequencedTaskRunner> backing_runner_;
++  RequestHandler request_handler_;
++  CancelHandler cancel_handler_;
++  base::OnceClosure failed_;
++  std::unique_ptr<net::FileStream> read_stream_;
++  std::unique_ptr<net::FileStream> write_stream_;
++  scoped_refptr<net::IOBufferWithSize> read_buffer_;
++  scoped_refptr<net::DrainableIOBuffer> write_buffer_;
++  std::deque<std::string> writes_;
++  size_t queued_bytes_ = 0;
++  std::string received_;
++  std::map<std::string, std::unique_ptr<Pending>> outbound_;
++  std::map<std::string, std::unique_ptr<base::OneShotTimer>> inbound_;
++  std::set<std::string> incoming_ids_;
++  std::deque<std::string> incoming_order_;
++  bool read_connected_ = false;
++  bool write_connected_ = false;
++  bool read_pending_ = false;
++  bool write_pending_ = false;
++  bool closed_ = false;
++  base::WeakPtrFactory<Io> weak_factory_{this};
++};
++
++struct AssistantNativeChannel::Io::Pending {
++  Reply reply;
++  base::OneShotTimer timer;
++};
++
++AssistantNativeChannel::Io::Io(
++    RequestHandler request_handler, CancelHandler cancel_handler,
++    base::OnceClosure failed)
++    : backing_runner_(base::ThreadPool::CreateSequencedTaskRunner(
++          {base::MayBlock(), base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN})),
++      request_handler_(std::move(request_handler)),
++      cancel_handler_(std::move(cancel_handler)), failed_(std::move(failed)) {}
++
++AssistantNativeChannel::Io::~Io() { Close(); }
++
++void AssistantNativeChannel::Io::Start(std::unique_ptr<AssistantStdioPipes> pipes) {
++  if (closed_ || read_stream_ || !pipes) { Fail(); return; }
++  read_stream_ = std::make_unique<net::FileStream>(
++      std::move(pipes->read_file), backing_runner_);
++  write_stream_ = std::make_unique<net::FileStream>(
++      std::move(pipes->write_file), backing_runner_);
++#if BUILDFLAG(IS_WIN)
++  const int read = read_stream_->ConnectNamedPipe(base::BindOnce(
++      &AssistantNativeChannel::Io::OnConnected, weak_factory_.GetWeakPtr(), true));
++  const int write = write_stream_->ConnectNamedPipe(base::BindOnce(
++      &AssistantNativeChannel::Io::OnConnected, weak_factory_.GetWeakPtr(), false));
++  if (read != net::ERR_IO_PENDING) OnConnected(true, static_cast<net::Error>(read));
++  if (write != net::ERR_IO_PENDING) OnConnected(false, static_cast<net::Error>(write));
++#else
++  Fail();
++#endif
++}
++
++void AssistantNativeChannel::Io::OnConnected(bool read, net::Error result) {
++  if (closed_) return;
++  if (result != net::OK) { Fail(); return; }
++  if (read) read_connected_ = true;
++  else write_connected_ = true;
++  if (read_connected_ && write_connected_) { Read(); Write(); }
++}
++
++void AssistantNativeChannel::Io::Request(const std::string& method,
++                                     base::DictValue payload, Reply reply) {
++  if (closed_ || outbound_.size() >= kMaxPending || method != "surface/open") {
++    std::move(reply).Run({}, "service-lost"); return;
++  }
++  const auto id = base::Uuid::GenerateRandomV4().AsLowercaseString();
++  auto pending = std::make_unique<Pending>();
++  pending->reply = std::move(reply);
++  pending->timer.Start(FROM_HERE, base::Seconds(10), base::BindOnce(
++      &AssistantNativeChannel::Io::Timeout, weak_factory_.GetWeakPtr(), id, true));
++  outbound_.emplace(id, std::move(pending));
++  WriteFrame(base::DictValue().Set("version", 1).Set("kind", "request")
++      .Set("id", id).Set("method", method).Set("payload", std::move(payload)));
++}
++
++void AssistantNativeChannel::Io::SendEvent(const std::string& method,
++                                       base::DictValue payload) {
++  if (closed_) return;
++  if (method != "surface/closed" && method != "context/closed" &&
++      method != "request/cancel") { Fail(); return; }
++  WriteFrame(base::DictValue().Set("version", 1).Set("kind", "event")
++      .Set("method", method).Set("payload", std::move(payload)));
++}
++
++void AssistantNativeChannel::Io::Read() {
++  while (!closed_ && read_connected_ && !read_pending_) {
++    read_buffer_ = base::MakeRefCounted<net::IOBufferWithSize>(4096);
++    if (!ConsumeRead(read_stream_->Read(read_buffer_.get(), 4096, base::BindOnce(
++            &AssistantNativeChannel::Io::OnRead, weak_factory_.GetWeakPtr())))) return;
++  }
++}
++
++void AssistantNativeChannel::Io::OnRead(IoResult result) {
++  read_pending_ = false;
++  if (ConsumeRead(result)) Read();
++}
++
++bool AssistantNativeChannel::Io::ConsumeRead(IoResult result) {
++  if (closed_) return false;
++  if (!result.has_value()) {
++    if (result.error() == net::ERR_IO_PENDING) read_pending_ = true;
++    else Fail();
++    return false;
++  }
++  if (result->is_zero()) { Fail(); return false; }
++  received_.append(read_buffer_->data(), result->InBytes());
++  while (received_.size() >= 4) {
++    const auto byte = [this](size_t index) {
++      return static_cast<uint32_t>(static_cast<unsigned char>(received_[index]));
++    };
++    const uint32_t size = byte(0) | (byte(1) << 8) | (byte(2) << 16) |
++                          (byte(3) << 24);
++    if (!size || size > kMaxFrame) { Fail(); return false; }
++    if (received_.size() < 4 + size) return true;
++    const std::string bytes = received_.substr(4, size);
++    received_.erase(0, 4 + size);
++    if (!base::IsStringUTF8(bytes)) { Fail(); return false; }
++    auto frame = base::JSONReader::ReadDict(bytes, base::JSON_PARSE_RFC, 32);
++    if (!frame || !Dispatch(std::move(*frame))) { Fail(); return false; }
++    if (closed_) return false;
++  }
++  return true;
++}
++
++bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
++  if (frame.FindInt("version") != 1) return false;
++  const auto* kind = frame.FindString("kind");
++  if (!kind) return false;
++  if (*kind == "response") {
++    const auto* id = frame.FindString("id");
++    const auto ok = frame.FindBool("ok");
++    if (!Identifier(id) || !ok || !Exact(frame, *ok
++        ? std::initializer_list<std::string_view>{"version", "kind", "id", "ok", "result"}
++        : std::initializer_list<std::string_view>{"version", "kind", "id", "ok", "error"})) return false;
++    const auto* result = frame.FindDict("result");
++    const auto* error = frame.FindString("error");
++    if ((*ok && !result) || (!*ok && (!error || !FixedError(*error)))) return false;
++    auto found = outbound_.find(*id);
++    // A well-formed late response can never acquire a new caller. Outbound
++    // UUIDs are private, generated here and never reused across this instance.
++    if (found == outbound_.end()) return true;
++    auto pending = std::move(found->second);
++    outbound_.erase(found);
++    // A consumer may fail/reset its Runtime. Do not invoke it while parsing a
++    // frame on this carrier's own stack.
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
++        base::BindOnce(std::move(pending->reply),
++                       result ? result->Clone() : base::DictValue(),
++                       error ? *error : std::string()));
++    return true;
++  }
++  if (*kind == "event") {
++    if (!Exact(frame, {"version", "kind", "method", "payload"})) return false;
++    const auto* method = frame.FindString("method");
++    const auto* payload = frame.FindDict("payload");
++    if (!method || *method != "request/cancel" || !payload ||
++        !Exact(*payload, {"id"}) || !Identifier(payload->FindString("id"))) return false;
++    const auto& id = *payload->FindString("id");
++    inbound_.erase(id);
++    cancel_handler_.Run(id);
++    return true;
++  }
++  if (*kind != "request" ||
++      !Exact(frame, {"version", "kind", "id", "method", "payload"})) return false;
++  const auto* id = frame.FindString("id");
++  const auto* method = frame.FindString("method");
++  const auto* payload = frame.FindDict("payload");
++  if (!Identifier(id) || !method || !payload ||
++      (*method != "context/describe" && *method != "context/share" &&
++       *method != "context/read") || incoming_ids_.contains(*id) ||
++      inbound_.size() >= kMaxPending) return false;
++  incoming_ids_.insert(*id); incoming_order_.push_back(*id);
++  if (incoming_order_.size() > 4096) {
++    incoming_ids_.erase(incoming_order_.front()); incoming_order_.pop_front();
++  }
++  auto timer = std::make_unique<base::OneShotTimer>();
++  timer->Start(FROM_HERE, base::Seconds(10), base::BindOnce(
++      &AssistantNativeChannel::Io::Timeout, weak_factory_.GetWeakPtr(), *id, false));
++  inbound_.emplace(*id, std::move(timer));
++  request_handler_.Run(*id, *method, *payload, base::BindOnce(
++      &AssistantNativeChannel::Io::Respond, weak_factory_.GetWeakPtr(), *id));
++  return true;
++}
++
++void AssistantNativeChannel::Io::Respond(const std::string& id,
++                                     base::DictValue result, std::string error) {
++  if (closed_ || !inbound_.erase(id)) return;
++  if (!error.empty() && !FixedError(error)) { Fail(); return; }
++  auto frame = base::DictValue().Set("version", 1).Set("kind", "response")
++      .Set("id", id).Set("ok", error.empty());
++  if (error.empty()) frame.Set("result", std::move(result));
++  else frame.Set("error", error);
++  WriteFrame(std::move(frame));
++}
++
++void AssistantNativeChannel::Io::Timeout(const std::string& id, bool outbound) {
++  if (closed_) return;
++  if (outbound) {
++    auto found = outbound_.find(id);
++    if (found == outbound_.end()) return;
++    auto pending = std::move(found->second);
++    outbound_.erase(found);
++    SendEvent("request/cancel", base::DictValue().Set("id", id));
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
++        base::BindOnce(std::move(pending->reply), base::DictValue(), "timeout"));
++  } else {
++    cancel_handler_.Run(id);
++    Respond(id, {}, "timeout");
++  }
++}
++
++void AssistantNativeChannel::Io::WriteFrame(base::DictValue frame) {
++  if (closed_) return;
++  std::string json;
++  if (!base::JSONWriter::Write(frame, &json) || json.empty() ||
++      json.size() > kMaxFrame || writes_.size() >= 64 ||
++      queued_bytes_ + json.size() + 4 > kMaxQueuedBytes) { Fail(); return; }
++  const uint32_t size = static_cast<uint32_t>(json.size());
++  std::string bytes(4, '\0');
++  for (unsigned i = 0; i < 4; ++i) bytes[i] = static_cast<char>(size >> (i * 8));
++  bytes += json; queued_bytes_ += bytes.size();
++  writes_.push_back(std::move(bytes)); Write();
++}
++
++void AssistantNativeChannel::Io::Write() {
++  while (!closed_ && write_connected_ && !write_pending_) {
++    if (!write_buffer_ || !write_buffer_->BytesRemaining()) {
++      write_buffer_.reset();
++      if (writes_.empty()) return;
++      auto bytes = std::move(writes_.front()); writes_.pop_front();
++      queued_bytes_ -= bytes.size();
++      const int size = static_cast<int>(bytes.size());
++      write_buffer_ = base::MakeRefCounted<net::DrainableIOBuffer>(
++          base::MakeRefCounted<net::StringIOBuffer>(std::move(bytes)), size);
++    }
++    if (!ConsumeWrite(write_stream_->Write(write_buffer_.get(),
++        write_buffer_->BytesRemaining(), base::BindOnce(
++            &AssistantNativeChannel::Io::OnWritten, weak_factory_.GetWeakPtr())))) return;
++  }
++}
++
++void AssistantNativeChannel::Io::OnWritten(IoResult result) {
++  write_pending_ = false;
++  if (ConsumeWrite(result)) Write();
++}
++
++bool AssistantNativeChannel::Io::ConsumeWrite(IoResult result) {
++  if (closed_) return false;
++  if (!result.has_value()) {
++    if (result.error() == net::ERR_IO_PENDING) write_pending_ = true;
++    else Fail();
++    return false;
++  }
++  if (result->is_zero()) { Fail(); return false; }
++  write_buffer_->DidConsume(static_cast<int>(result->InBytes()));
++  return true;
++}
++
++void AssistantNativeChannel::Io::Close() {
++  if (closed_) return;
++  closed_ = true;
++  weak_factory_.InvalidateWeakPtrs();
++  read_stream_.reset(); write_stream_.reset();
++  read_buffer_.reset(); write_buffer_.reset();
++  received_.clear(); writes_.clear(); inbound_.clear();
++  auto pending = std::move(outbound_);
++  // Complete independently of our lifetime; callers may tear down the Runtime.
++  for (auto& [id, value] : pending) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
++        base::BindOnce(std::move(value->reply), base::DictValue(), "service-lost"));
++  }
++}
++
++void AssistantNativeChannel::Io::Fail() {
++  if (closed_) return;
++  Close();
++  if (failed_) base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, std::move(failed_));
++}
++
++AssistantNativeChannel::AssistantNativeChannel(
++    RequestHandler request_handler, CancelHandler cancel_handler,
++    base::OnceClosure failed)
++    : owner_runner_(base::SequencedTaskRunner::GetCurrentDefault()),
++      io_(content::GetIOThreadTaskRunner({}),
++          base::BindRepeating(
++              [](scoped_refptr<base::SequencedTaskRunner> owner,
++                 RequestHandler handler, const std::string& id,
++                 const std::string& method, const base::DictValue& payload,
++                 Reply reply) {
++                owner->PostTask(FROM_HERE, base::BindOnce(handler, id, method,
++                    payload.Clone(), base::BindPostTask(
++                        content::GetIOThreadTaskRunner({}), std::move(reply))));
++              }, owner_runner_, std::move(request_handler)),
++          base::BindPostTask(owner_runner_, std::move(cancel_handler)),
++          base::BindPostTask(owner_runner_, std::move(failed))) {}
++
++AssistantNativeChannel::~AssistantNativeChannel() { Close(); }
++
++void AssistantNativeChannel::Start(std::unique_ptr<AssistantStdioPipes> pipes) {
++  if (!closed_) io_.AsyncCall(&Io::Start).WithArgs(std::move(pipes));
++}
++
++void AssistantNativeChannel::Request(const std::string& method,
++                                     base::DictValue payload, Reply reply) {
++  if (closed_) { std::move(reply).Run({}, "service-lost"); return; }
++  io_.AsyncCall(&Io::Request).WithArgs(method, std::move(payload),
++      base::BindPostTask(owner_runner_, std::move(reply)));
++}
++
++void AssistantNativeChannel::SendEvent(const std::string& method,
++                                       base::DictValue payload) {
++  if (!closed_) io_.AsyncCall(&Io::SendEvent).WithArgs(method, std::move(payload));
++}
++
++void AssistantNativeChannel::Close() {
++  if (closed_) return;
++  closed_ = true;
++  io_.Reset();
++}
++
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3623dee9f64adf95a62dce0100493fff3aefde2
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h
+@@ -0,0 +1,60 @@
++// Copyright 2026 GCSA
++
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_NATIVE_CHANNEL_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_NATIVE_CHANNEL_H_
++
++#include <memory>
++#include <string>
++
++#include "base/files/file.h"
++#include "base/functional/callback.h"
++#include "base/process/launch.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/threading/sequence_bound.h"
++#include "base/values.h"
++
++namespace aegis::assistant {
++
++// Parent ends are overlapped on Windows. Child ends exist only during Launch;
++// all three standard handles must be explicitly inherited by that child alone.
++struct AssistantStdioPipes {
++  base::File read_file;
++  base::File write_file;
++  base::File child_stdin;
++  base::File child_stdout;
++  base::File child_stderr;
++};
++
++std::unique_ptr<AssistantStdioPipes> CreateAssistantStdioPipes(
++    base::LaunchOptions& options);
++
++// This is only a bounded carrier. It neither owns DSH conversations nor has
++// authority to choose a browser window, tab, document, or model terminal state.
++// The UI facade binds its FileStream core to BrowserThread::IO. Requests and
++// replies cross back to UI explicitly; no pipe I/O runs on the Launch sequence.
++class AssistantNativeChannel {
++ public:
++  using Reply = base::OnceCallback<void(base::DictValue, std::string error)>;
++  using RequestHandler = base::RepeatingCallback<void(
++      const std::string& id, const std::string& method,
++      const base::DictValue& payload, Reply reply)>;
++  using CancelHandler = base::RepeatingCallback<void(const std::string&)>;
++
++  AssistantNativeChannel(RequestHandler request_handler,
++                         CancelHandler cancel_handler,
++                         base::OnceClosure failed);
++  ~AssistantNativeChannel();
++  void Start(std::unique_ptr<AssistantStdioPipes> pipes);
++  void Request(const std::string& method, base::DictValue payload, Reply reply);
++  void SendEvent(const std::string& method, base::DictValue payload);
++  void Close();
++
++ private:
++  class Io;
++  const scoped_refptr<base::SequencedTaskRunner> owner_runner_;
++  base::SequenceBound<Io> io_;
++  bool closed_ = false;
++};
++
++}  // namespace aegis::assistant
++#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_NATIVE_CHANNEL_H_
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+index bee233d6cb5a9a7a4ac423dda0880ff41086a178..d004c617cfc70fb3858f0ac7797bfc6f933e8677 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+@@ -22,6 +22,8 @@
+ #include "base/task/thread_pool.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_native_channel.h"
+ #include "crypto/hash.h"
+ 
+ namespace aegis::assistant {
+@@ -30,6 +32,7 @@ namespace {
+ constexpr char kRuntimeSwitch[] = "aegis-assistant-runtime";
+ constexpr char kNodeSwitch[] = "aegis-assistant-node";
+ constexpr char kModelSwitch[] = "aegis-assistant-model-config";
++constexpr char kNativeChannelSwitch[] = "aegis-assistant-native-channel";
+ constexpr char kProfileRuntimeKey[] = "aegis-assistant-runtime-v1";
+ constexpr size_t kMaxDiagnosticBytes = 32 * 1024;
+ constexpr size_t kMaxDiagnosticEvents = 512;
+@@ -137,6 +140,7 @@ struct AssistantRuntime::Child {
+   base::Process process;
+   base::FilePath ready_path;
+   std::string error;
++  std::unique_ptr<AssistantStdioPipes> pipes;
+ 
+   ~Child() {
+     if (process.IsValid()) {
+@@ -177,20 +181,33 @@ AssistantRuntime* AssistantRuntime::Get(Profile* profile) {
+   }
+   if (!profile->GetUserData(kProfileRuntimeKey)) {
+     profile->SetUserData(kProfileRuntimeKey,
+-                         std::make_unique<AssistantRuntime>(profile->GetPath()));
++                         std::make_unique<AssistantRuntime>(profile));
+   }
+   return static_cast<AssistantRuntime*>(profile->GetUserData(kProfileRuntimeKey));
+ }
+ 
+-AssistantRuntime::AssistantRuntime(base::FilePath profile_path)
+-    : data_root_(profile_path.AppendASCII("AegisAssistant")),
++AssistantRuntime::AssistantRuntime(Profile* profile)
++    : data_root_(profile->GetPath().AppendASCII("AegisAssistant")),
+       io_runner_(base::ThreadPool::CreateSequencedTaskRunner(
+           {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN})),
+       diagnostic_runner_(base::ThreadPool::CreateSequencedTaskRunner(
+           {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
+-           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN})) {}
++           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN})) {
++  browser_broker_ = std::make_unique<AssistantBrowserBroker>(profile,
++      base::BindRepeating(&AssistantRuntime::OnBrowserContextClosed,
++                          weak_factory_.GetWeakPtr()));
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  native_channel_enabled_ = command->HasSwitch(kNativeChannelSwitch);
++  native_channel_valid_ = !native_channel_enabled_ ||
++      command->GetSwitchValueASCII(kNativeChannelSwitch) == "stdio-v1";
++}
+ 
+-AssistantRuntime::~AssistantRuntime() = default;
++AssistantRuntime::~AssistantRuntime() {
++  weak_factory_.InvalidateWeakPtrs(); timer_.Stop();
++  if (native_channel_) native_channel_->Close();
++  browser_broker_->Reset();
++  native_channel_.reset(); browser_broker_.reset(); child_.reset();
++}
+ 
+ std::string AssistantRuntime::service_instance_id() const {
+   return state_ == State::kReady ? token_digest_ : std::string();
+@@ -240,6 +257,9 @@ void AssistantRuntime::RecordStartup(StartupStage stage,
+ }
+ 
+ void AssistantRuntime::GetBootstrap(BootstrapCallback callback) {
++  if (!native_channel_valid_) {
++    std::move(callback).Run({}, "助手原生通道参数无效。"); return;
++  }
+   if (state_ == State::kReady) {
+     int exit_code = 0;
+     if (base::GetTerminationStatus(child_->process.Handle(), &exit_code) !=
+@@ -257,12 +277,94 @@ void AssistantRuntime::GetBootstrap(BootstrapCallback callback) {
+   }
+ }
+ 
++void AssistantRuntime::GetSurfaceBootstrap(
++    const std::string& surface_id,
++    base::WeakPtr<BrowserWindowInterface> window,
++    base::RepeatingCallback<bool()> surface_current,
++    BootstrapCallback callback) {
++  GetBootstrap(base::BindOnce(&AssistantRuntime::OnSurfaceServiceReady,
++      weak_factory_.GetWeakPtr(), surface_id, window, std::move(surface_current),
++      std::move(callback)));
++}
++
++void AssistantRuntime::OnSurfaceServiceReady(
++    std::string surface_id, base::WeakPtr<BrowserWindowInterface> window,
++    base::RepeatingCallback<bool()> surface_current, BootstrapCallback callback,
++    std::string url, std::string error) {
++  if (!surface_current.Run()) return;
++  if (!error.empty() || !native_channel_enabled_) {
++    std::move(callback).Run(std::move(url), std::move(error)); return;
++  }
++  base::DictValue registration;
++  if (!native_channel_ || state_ != State::kReady ||
++      !browser_broker_->OpenSurface(surface_id, window, registration)) {
++    std::move(callback).Run({}, "助手窗口范围未能登记，请重试。"); return;
++  }
++  const std::string capability = *registration.FindString("capability");
++  native_channel_->Request("surface/open", std::move(registration), base::BindOnce(
++      &AssistantRuntime::OnSurfaceOpened, weak_factory_.GetWeakPtr(), generation_,
++      surface_id, capability, std::move(surface_current), std::move(callback)));
++}
++
++void AssistantRuntime::OnSurfaceOpened(
++    size_t generation, std::string surface_id, std::string capability,
++    base::RepeatingCallback<bool()> surface_current, BootstrapCallback callback,
++    base::DictValue result, std::string error) {
++  if (generation != generation_ || !surface_current.Run()) {
++    CloseSurface(surface_id); return;
++  }
++  if (!error.empty() || state_ != State::kReady || result.size() != 1 ||
++      result.FindBool("accepted") != true ||
++      !browser_broker_->ConfirmSurface(surface_id)) {
++    CloseSurface(surface_id);
++    std::move(callback).Run({}, "助手窗口连接登记失败，请重试。"); return;
++  }
++  std::move(callback).Run(ready_origin_ + "/#" + capability, {});
++}
++
++void AssistantRuntime::CloseSurface(const std::string& surface_id) {
++  if (surface_id.empty() || !browser_broker_) return;
++  browser_broker_->CloseSurface(surface_id);
++  if (native_channel_) native_channel_->SendEvent(
++      "surface/closed", base::DictValue().Set("surfaceId", surface_id));
++}
++
++void AssistantRuntime::OnNativeRequest(
++    size_t generation, const std::string& id, const std::string& method,
++    const base::DictValue& payload,
++    base::OnceCallback<void(base::DictValue, std::string)> reply) {
++  if (generation != generation_ || state_ != State::kReady) {
++    std::move(reply).Run({}, "service-lost"); return;
++  }
++  auto current = GetCurrentServiceGuard();
++  if (!current || !current.Run()) {
++    std::move(reply).Run({}, "service-lost"); return;
++  }
++  browser_broker_->HandleRequest(id, method, payload, std::move(reply));
++}
++
++void AssistantRuntime::OnNativeCancel(size_t generation, const std::string& id) {
++  if (generation == generation_) browser_broker_->CancelRequest(id);
++}
++
++void AssistantRuntime::OnBrowserContextClosed(const std::string& context_id) {
++  if (state_ == State::kReady && native_channel_) native_channel_->SendEvent(
++      "context/closed", base::DictValue().Set("contextId", context_id));
++}
++
++void AssistantRuntime::OnNativeFailed(size_t generation) {
++  if (generation == generation_ &&
++      (state_ == State::kReady || state_ == State::kStarting))
++    Fail("助手原生通道已断开，请重试。");
++}
++
+ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+     scoped_refptr<base::SequencedTaskRunner> io_runner,
+     std::shared_ptr<bool> can_launch,
+     const base::FilePath& data_root,
+     const base::FilePath& ready_path,
+-    const std::string& token) {
++    const std::string& token,
++    bool native_channel) {
+   auto child = std::make_unique<Child>(std::move(io_runner), can_launch);
+   child->ready_path = ready_path;
+   if (!*can_launch) {
+@@ -314,7 +416,9 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+       if (base::EqualsCaseInsensitiveASCII(name, L"NODE_OPTIONS") ||
+           base::EqualsCaseInsensitiveASCII(name, L"NODE_PATH") ||
+           base::EqualsCaseInsensitiveASCII(
+-              name, L"AEGIS_ASSISTANT_BOOTSTRAP_TOKEN")) {
++              name, L"AEGIS_ASSISTANT_BOOTSTRAP_TOKEN") ||
++          base::EqualsCaseInsensitiveASCII(
++              name, L"AEGIS_ASSISTANT_NATIVE_CHANNEL")) {
+         options.environment[std::wstring(name)] = L"";
+       }
+     }
+@@ -324,12 +428,28 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+   options.environment[L"NODE_PATH"] = L"";
+   options.environment[L"AEGIS_ASSISTANT_BOOTSTRAP_TOKEN"] =
+       base::ASCIIToWide(token);
++  options.environment[L"AEGIS_ASSISTANT_NATIVE_CHANNEL"] =
++      native_channel ? L"stdio-v1" : L"";
+ #else
+   options.environment["NODE_OPTIONS"] = "";
+   options.environment["NODE_PATH"] = "";
+   options.environment["AEGIS_ASSISTANT_BOOTSTRAP_TOKEN"] = token;
++  options.environment["AEGIS_ASSISTANT_NATIVE_CHANNEL"] =
++      native_channel ? "stdio-v1" : "";
+ #endif
++  if (native_channel) {
++    child->pipes = CreateAssistantStdioPipes(options);
++    if (!child->pipes) {
++      child->error = "助手原生通道未能创建，请检查开发环境。"; return child;
++    }
++  }
+   child->process = base::LaunchProcess(launch, options);
++  if (child->pipes) {
++    // Only the child retains these endpoints after Launch. Keeping an extra
++    // writer here would prevent EOF and conceal a dead service instance.
++    child->pipes->child_stdin.Close(); child->pipes->child_stdout.Close();
++    child->pipes->child_stderr.Close();
++  }
+   if (!child->process.IsValid()) {
+     child->error = "无法启动助手进程，请重试。";
+   } else {
+@@ -375,6 +495,8 @@ void AssistantRuntime::Start() {
+   poll_pending_ = false;
+   error_.clear();
+   ready_origin_.clear();
++  if (native_channel_) native_channel_->Close();
++  native_channel_.reset(); browser_broker_->Reset();
+   child_.reset();
+   token_ = base::ToLowerASCII(base::HexEncode(base::RandBytesAsString(32)));
+   token_digest_ = base::ToLowerASCII(base::HexEncode(crypto::hash::Sha256(token_)));
+@@ -388,7 +510,7 @@ void AssistantRuntime::Start() {
+   io_runner_->PostTaskAndReplyWithResult(
+       FROM_HERE,
+       base::BindOnce(&AssistantRuntime::Launch, io_runner_, can_launch_,
+-                     data_root_, ready_path, token_),
++                     data_root_, ready_path, token_, native_channel_enabled_),
+       base::BindOnce(&AssistantRuntime::OnLaunched, weak_factory_.GetWeakPtr(),
+                      generation));
+ }
+@@ -403,6 +525,15 @@ void AssistantRuntime::OnLaunched(size_t generation,
+     return;
+   }
+   child_ = std::move(child);
++  if (native_channel_enabled_) {
++    native_channel_ = std::make_unique<AssistantNativeChannel>(base::BindRepeating(
++        &AssistantRuntime::OnNativeRequest, weak_factory_.GetWeakPtr(), generation),
++        base::BindRepeating(&AssistantRuntime::OnNativeCancel,
++                            weak_factory_.GetWeakPtr(), generation),
++        base::BindOnce(&AssistantRuntime::OnNativeFailed,
++                       weak_factory_.GetWeakPtr(), generation));
++    native_channel_->Start(std::move(child_->pipes));
++  }
+   RecordStartup(StartupStage::kProcessCreated);
+   Poll();
+ }
+@@ -462,6 +593,8 @@ void AssistantRuntime::Fail(const std::string& error) {
+   ready_origin_.clear();
+   token_.clear();
+   error_ = error;
++  if (native_channel_) native_channel_->Close();
++  native_channel_.reset(); browser_broker_->Reset();
+   child_.reset();
+   ResolvePending();
+ }
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+index 15bc6b5534123e6bda36ae92413ff96bba9ee11e..61ff6696dc2dc828f3ee0f3a0495ca29f982b7db 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+@@ -15,11 +15,16 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
+ #include "base/timer/timer.h"
++#include "base/values.h"
+ 
+ class Profile;
++class BrowserWindowInterface;
+ 
+ namespace aegis::assistant {
+ 
++class AssistantBrowserBroker;
++class AssistantNativeChannel;
++
+ // Development opt-in. A missing/invalid companion switch is an error, never a
+ // reason to fall back to the legacy Agent execution path.
+ bool IsAssistantMode();
+@@ -79,7 +84,7 @@ class AssistantRuntime : public base::SupportsUserData::Data {
+       base::OnceCallback<void(std::string url, std::string error)>;
+ 
+   static AssistantRuntime* Get(Profile* profile);
+-  explicit AssistantRuntime(base::FilePath profile_path);
++  explicit AssistantRuntime(Profile* profile);
+   ~AssistantRuntime() override;
+ 
+   // Empty until the child identity and ready receipt have been verified.
+@@ -89,6 +94,17 @@ class AssistantRuntime : public base::SupportsUserData::Data {
+   std::string service_instance_id() const;
+   base::RepeatingCallback<bool()> GetCurrentServiceGuard();
+   void GetBootstrap(BootstrapCallback callback);
++  // Native capability registration is performed only after the process/ready
++  // identity checks. A closed or superseded View cannot register a late token.
++  void GetSurfaceBootstrap(
++      const std::string& surface_id,
++      base::WeakPtr<BrowserWindowInterface> window,
++      base::RepeatingCallback<bool()> surface_current,
++      BootstrapCallback callback);
++  void CloseSurface(const std::string& surface_id);
++  base::WeakPtr<AssistantRuntime> GetWeakPtr() {
++    return weak_factory_.GetWeakPtr();
++  }
+   uint32_t NewViewId();
+   void RecordStartup(StartupStage stage,
+                      uint32_t view_id = 0,
+@@ -107,7 +123,8 @@ class AssistantRuntime : public base::SupportsUserData::Data {
+       std::shared_ptr<bool> can_launch,
+       const base::FilePath& data_root,
+       const base::FilePath& ready_path,
+-      const std::string& token);
++      const std::string& token,
++      bool native_channel);
+   static Ready ReadReady(const base::FilePath& path,
+                         int child_pid,
+                         const std::string& token_digest);
+@@ -117,6 +134,22 @@ class AssistantRuntime : public base::SupportsUserData::Data {
+   void OnReady(size_t generation, Ready ready);
+   void Fail(const std::string& error);
+   void ResolvePending();
++  void OnSurfaceServiceReady(
++      std::string surface_id, base::WeakPtr<BrowserWindowInterface> window,
++      base::RepeatingCallback<bool()> surface_current,
++      BootstrapCallback callback, std::string url, std::string error);
++  void OnSurfaceOpened(size_t generation, std::string surface_id,
++                       std::string capability,
++                       base::RepeatingCallback<bool()> surface_current,
++                       BootstrapCallback callback, base::DictValue result,
++                       std::string error);
++  void OnNativeRequest(size_t generation, const std::string& id,
++                       const std::string& method,
++                       const base::DictValue& payload,
++                       base::OnceCallback<void(base::DictValue, std::string)> reply);
++  void OnNativeCancel(size_t generation, const std::string& id);
++  void OnBrowserContextClosed(const std::string& context_id);
++  void OnNativeFailed(size_t generation);
+ 
+   const base::FilePath data_root_;
+   const scoped_refptr<base::SequencedTaskRunner> io_runner_;
+@@ -128,6 +161,10 @@ class AssistantRuntime : public base::SupportsUserData::Data {
+   size_t generation_ = 0;
+   bool poll_pending_ = false;
+   std::unique_ptr<Child> child_;
++  std::unique_ptr<AssistantBrowserBroker> browser_broker_;
++  std::unique_ptr<AssistantNativeChannel> native_channel_;
++  bool native_channel_enabled_ = false;
++  bool native_channel_valid_ = true;
+   std::string token_;
+   std::string token_digest_;
+   std::string ready_origin_;
+-- 
+2.52.0.windows.1

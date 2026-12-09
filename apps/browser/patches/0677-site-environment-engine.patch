@@ -1,0 +1,866 @@
+From 4f7fdac0f44327a41de39b4b2fa2a91cfb9fae87 Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:24:00 +0800
+Subject: [PATCH] site environment engine
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+产品分支 fd180f18 原补丁 0615-site-environment-engine.patch。
+---
+ .../ChromeSiteSettingsDelegate.java           |  19 ++++
+ .../browser/chrome_content_browser_client.cc  |   8 +-
+ .../reduce_accept_language_factory.cc         |   5 +
+ .../site_settings/SingleWebsiteSettings.java  |  76 +++++++++++++
+ .../site_settings/SiteSettingsDelegate.java   |  10 ++
+ .../renderer_host/navigation_request.cc       |  32 +++++-
+ .../service_worker_loader_helpers.cc          |  13 +++
+ .../worker_host/worker_script_fetcher.cc      |  13 +++
+ ...duce_accept_language_controller_delegate.h |   3 +
+ .../browser/reduce_accept_language_utils.cc   |   5 +
+ .../core/execution_context/navigator_base.cc  |  12 ++
+ .../renderer/core/frame/local_dom_window.cc   |  10 +-
+ .../blink/renderer/core/frame/navigator.cc    | 107 +++++++++++++++++-
+ .../blink/renderer/core/frame/navigator.h     |   2 +
+ .../renderer/core/geolocation/geolocation.cc  |  57 +++++++++-
+ .../renderer/core/geolocation/geolocation.h   |   5 +
+ .../renderer/core/loader/frame_loader.cc      |  18 ++-
+ .../core/workers/worker_global_scope.cc       |  24 +++-
+ .../core/workers/worker_global_scope.h        |   2 +-
+ .../core/workers/worklet_global_scope.cc      |  15 +++
+ .../core/workers/worklet_global_scope.h       |   2 +-
+ 21 files changed, 425 insertions(+), 13 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
+index 0fdcdea91ebf257c366647ac33e706678a62273c..7c6a3c8226cef4ad3eb6e83289892e39600ac7cd 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
+@@ -390,5 +390,24 @@ public class ChromeSiteSettingsDelegate implements SiteSettingsDelegate {
+                 Profile profile,
+                 @JniType("std::string") String origin,
+                 @JniType("std::string") String file);
++
++        @JniType("std::string")
++        String getAegisSiteEnvironment(Profile profile, @JniType("std::string") String url);
++
++        boolean setAegisSiteEnvironment(
++                Profile profile,
++                @JniType("std::string") String url,
++                @JniType("std::string") String preset);
++    }
++
++    @Override
++    public String getAegisSiteEnvironment(String url) {
++        return ChromeSiteSettingsDelegateJni.get().getAegisSiteEnvironment(mProfile, url);
++    }
++
++    @Override
++    public boolean setAegisSiteEnvironment(String url, String preset) {
++        return ChromeSiteSettingsDelegateJni.get()
++                .setAegisSiteEnvironment(mProfile, url, preset);
+     }
+ }
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index b1fa1810272e541905f9ac1536eeb39d28ded7fa..335587ee38d673ea0fad17d8dfc8a727d34cd6e4 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -6275,10 +6275,14 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
+           profile->GetPrefs()->GetBoolean(aegis::prefs::kCnameUncloakEnabled),
+           profile->GetPrefs()->GetBoolean(aegis::prefs::kLinkSanitizeEnabled),
+           profile->GetPrefs()->GetString(aegis::prefs::kPausedSites),
+-#if BUILDFLAG(IS_MAC)
+           // 此处只构造浏览器进程的网络限流器，不处理页面指纹。
+           std::vector<std::string>(),
+-#endif
++          std::string(),
++          std::string(),
++          std::string(),
++          std::string(),
++          std::string(),
++          uint64_t{0},
+           std::vector<uint8_t>()
+ #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
+               ,
+diff --git a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+index 87299ad1c8730a3ca959085e024d4429e400a9e7..978d7d74130ee5ff1dd19516eeca237dc18b5b1c 100644
+--- a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
++++ b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+@@ -36,6 +36,11 @@ class ChromeSiteLanguageService final
+                    : std::string();
+   }
+ 
++  std::string GetSiteUserAgent(const url::Origin& origin) override {
++    auto* service = aegis::AegisServiceFactory::GetForProfile(profile_);
++    return service ? service->SiteUserAgent(origin.GetURL()) : std::string();
++  }
++
+  private:
+   raw_ptr<Profile> profile_;
+ };
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+index 6f0fc2b211e85dac59c84fdeedeafded0301d086..49e807bbddfa97d26f9362d59c7fc293dab93d3e 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+@@ -22,6 +22,7 @@ import androidx.annotation.ColorRes;
+ import androidx.annotation.StringRes;
+ import androidx.annotation.VisibleForTesting;
+ import androidx.appcompat.app.AlertDialog;
++import androidx.preference.ListPreference;
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceCategory;
+ import androidx.preference.PreferenceScreen;
+@@ -651,6 +652,7 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+         setUpRelatedSitesPreferences();
+ 
+         setUpAdsInformationalBanner();
++        setUpAegisEnvironmentPreference();
+ 
+         // Remove categories if no sub-items.
+         if (!hasUsagePreferences()) {
+@@ -670,6 +672,80 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+         }
+     }
+ 
++    @RequiresNonNull({"mSite"})
++    private void setUpAegisEnvironmentPreference() {
++        String origin = mSite.getAddress().getOrigin();
++        String current = getSiteSettingsDelegate().getAegisSiteEnvironment(origin);
++        if (current == null || current.isEmpty()) {
++            current = "device";
++        }
++        String[] entries =
++                new String[] {
++                    "跟随本机",
++                    "亚洲 · 上海 · 简体中文",
++                    "亚洲 · 台北 · 繁體中文",
++                    "亚洲 · 东京 · 日本語",
++                    "亚洲 · 首尔 · 한국어",
++                    "亚洲 · 新加坡 · English",
++                    "欧洲 · 伦敦 · English",
++                    "欧洲 · 巴黎 · Français",
++                    "欧洲 · 柏林 · Deutsch",
++                    "非洲 · 开罗 · English",
++                    "非洲 · 约翰内斯堡 · English",
++                    "北美洲 · 纽约 · English",
++                    "北美洲 · 洛杉矶 · English",
++                    "北美洲 · 墨西哥城 · Español",
++                    "大洋洲 · 悉尼 · English"
++                };
++        String[] values =
++                new String[] {
++                    "device",
++                    "shanghai",
++                    "taipei",
++                    "tokyo",
++                    "seoul",
++                    "singapore",
++                    "london",
++                    "paris",
++                    "berlin",
++                    "cairo",
++                    "johannesburg",
++                    "new_york",
++                    "los_angeles",
++                    "mexico_city",
++                    "sydney"
++                };
++        if ("custom".equals(current)) {
++            String[] withCustomEntries = new String[entries.length + 1];
++            String[] withCustomValues = new String[values.length + 1];
++            System.arraycopy(entries, 0, withCustomEntries, 0, entries.length);
++            System.arraycopy(values, 0, withCustomValues, 0, values.length);
++            withCustomEntries[entries.length] = "自定义";
++            withCustomValues[values.length] = "custom";
++            entries = withCustomEntries;
++            values = withCustomValues;
++        }
++        ListPreference preference = new ListPreference(getContext());
++        preference.setKey("aegis_site_environment");
++        preference.setTitle("本站环境");
++        preference.setSummary(
++                "选择城市后，时区、语言和预设位置一起更换。定位权限保持不变，画布和音频保持原样。");
++        preference.setEntries(entries);
++        preference.setEntryValues(values);
++        preference.setValue(current);
++        preference.setOnPreferenceChangeListener(
++                (changed, newValue) -> {
++                    boolean saved =
++                            getSiteSettingsDelegate()
++                                    .setAegisSiteEnvironment(origin, (String) newValue);
++                    if (saved) {
++                        preference.setValue((String) newValue);
++                    }
++                    return saved;
++                });
++        getPreferenceScreen().addPreference(preference);
++    }
++
+     @RequiresNonNull({"mSite"})
+     private void setupContentSettingsPreferences() {
+         Preference permissionsHeaderPref = findPreference(PREF_PERMISSIONS_HEADER);
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
+index c97b6e5363ae6cb30a390d9c722006b713c3c88b..d0e2a9a85c7adf99845c6cf9a78fdc06d78276fd 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
+@@ -217,4 +217,14 @@ public interface SiteSettingsDelegate {
+ 
+     /** Enable/Disable unused site permission autorevocation. */
+     void setPermissionAutorevocationEnabled(boolean isEnabled);
++
++    /** 本站环境。空字符串表示跟随本机。城市 id 与桌面盾牌使用同一组。 */
++    default String getAegisSiteEnvironment(String url) {
++        return "";
++    }
++
++    /** 写入跟随本机或某个城市。返回 false 表示这个来源不能改。 */
++    default boolean setAegisSiteEnvironment(String url, String preset) {
++        return false;
++    }
+ }
+diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
+index d53a27e60659e98282b857d8968951f70f9f68d6..0855be0e8008686f832dea508e4cd48c582fa3a1 100644
+--- a/content/browser/renderer_host/navigation_request.cc
++++ b/content/browser/renderer_host/navigation_request.cc
+@@ -363,7 +363,7 @@ bool UsesSiteContentLanguage(const FrameTreeNode& frame_tree_node) {
+   // 普通子文档按自己的请求域名选择语言，不从外层页面继承。
+   return !frame_tree_node.IsInFencedFrameTree();
+ #else
+-  return false;
++  return frame_tree_node.IsOutermostMainFrame();
+ #endif
+ }
+ 
+@@ -377,6 +377,20 @@ std::string SelectedSiteContentLanguage(BrowserContext* browser_context,
+                   : std::string();
+ }
+ 
++std::string SelectedSiteUserAgent(BrowserContext* browser_context,
++                                  const GURL& url) {
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return {};
++  }
++  auto* delegate = browser_context->GetReduceAcceptLanguageControllerDelegate();
++  return delegate ? delegate->GetSiteUserAgent(url::Origin::Create(url))
++                  : std::string();
++#else
++  return {};
++#endif
++}
++
+ // This should match blink::ResourceRequest::needsHTTPOrigin.
+ bool NeedsHTTPOrigin(const std::string& method) {
+   // Blink version of this function checks if the Origin header might have
+@@ -2249,6 +2263,11 @@ NavigationRequest::NavigationRequest(
+         GetUserAgentOverride(), common_params_->initiator_origin,
+         common_params_->referrer.get(), frame_tree_node,
+         commit_params_->is_browser_initiated);
++    if (const std::string site_user_agent = SelectedSiteUserAgent(
++            controller->GetBrowserContext(), common_params_->url);
++        !site_user_agent.empty()) {
++      headers.SetHeader(net::HttpRequestHeaders::kUserAgent, site_user_agent);
++    }
+ 
+     if (begin_params_->is_form_submission) {
+       // During form resubmit, `commit_params_->post_content_type` is populated
+@@ -6963,9 +6982,12 @@ void NavigationRequest::OnRedirectChecksComplete(
+     // On a redirect, unless devtools has overridden the User-Agent header, we
+     // should send the User-Agent string based on policy.
+     if (!devtools_user_agent_override_) {
++      const std::string site_user_agent =
++          SelectedSiteUserAgent(browser_context, common_params_->url);
+       headers_update_params.modified_headers.SetHeader(
+           net::HttpRequestHeaders::kUserAgent,
+-          ComputeUserAgentValue(GetUserAgentOverride()));
++          site_user_agent.empty() ? ComputeUserAgentValue(GetUserAgentOverride())
++                                  : site_user_agent);
+     }
+   }
+ 
+@@ -11527,8 +11549,12 @@ void NavigationRequest::SetIsOverridingUserAgent(bool override_ua) {
+         is_overriding_user_agent(), frame_tree_node_, &headers,
+         common_params_->url);
+   }
++  const std::string site_user_agent =
++      SelectedSiteUserAgent(browser_context, common_params_->url);
+   headers.SetHeader(net::HttpRequestHeaders::kUserAgent,
+-                    ComputeUserAgentValue(GetUserAgentOverride()));
++                    site_user_agent.empty()
++                        ? ComputeUserAgentValue(GetUserAgentOverride())
++                        : site_user_agent);
+   begin_params_->headers = headers.ToString();
+   // |request_headers_| comes from |begin_params_|. Clear |request_headers_| now
+   // so that if |request_headers_| are needed, they will be updated.
+diff --git a/content/browser/service_worker/service_worker_loader_helpers.cc b/content/browser/service_worker/service_worker_loader_helpers.cc
+index c3ed0598e7d1557c0974c9f7d404e4c0d54ab4c2..0dc5eaf217f3e7e6cbb0b5c84eaaba56ae38ebbd 100644
+--- a/content/browser/service_worker/service_worker_loader_helpers.cc
++++ b/content/browser/service_worker/service_worker_loader_helpers.cc
+@@ -26,6 +26,7 @@
+ #include "content/browser/storage_partition_impl.h"
+ #include "content/common/features.h"
+ #include "content/public/browser/browser_context.h"
++#include "content/public/browser/reduce_accept_language_controller_delegate.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/content_browser_client.h"
+ #include "content/public/browser/storage_partition.h"
+@@ -300,6 +301,18 @@ network::ResourceRequest CreateRequestForServiceWorkerScript(
+       &request.headers, &browser_context,
+       /*should_update_existing_headers=*/false, renderer_preferences,
+       /*is_for_worker_script=*/true);
++  // 服务工作线程脚本按自己的地址取语言，不继承注册页面。
++  if (request.url.SchemeIsHTTPOrHTTPS()) {
++    if (auto* delegate =
++            browser_context.GetReduceAcceptLanguageControllerDelegate()) {
++      const std::string language =
++          delegate->GetSiteContentLanguage(url::Origin::Create(request.url));
++      if (!language.empty()) {
++        request.headers.SetHeader(net::HttpRequestHeaders::kAcceptLanguage,
++                                  language);
++      }
++    }
++  }
+ 
+   // Set the accept header to '*/*'.
+   // https://fetch.spec.whatwg.org/#concept-fetch
+diff --git a/content/browser/worker_host/worker_script_fetcher.cc b/content/browser/worker_host/worker_script_fetcher.cc
+index 08b9f7418f22bcec2081729f49b7924a6ded27eb..aa768d599421942a06ef7f87064b1e02e2960b55 100644
+--- a/content/browser/worker_host/worker_script_fetcher.cc
++++ b/content/browser/worker_host/worker_script_fetcher.cc
+@@ -33,6 +33,7 @@
+ #include "content/browser/worker_host/worker_script_loader_factory.h"
+ #include "content/common/features.h"
+ #include "content/public/browser/browser_context.h"
++#include "content/public/browser/reduce_accept_language_controller_delegate.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/child_process_host.h"
+ #include "content/public/browser/content_browser_client.h"
+@@ -126,6 +127,18 @@ void AddAdditionalRequestHeaders(network::ResourceRequest* resource_request,
+       &resource_request->headers, browser_context,
+       /*should_update_existing_headers=*/false, renderer_preferences,
+       /*is_for_worker_script=*/true);
++  // 按脚本最终发给的站点写语言，不用创建页面的语言覆盖别的站点。
++  if (resource_request->url.SchemeIsHTTPOrHTTPS()) {
++    if (auto* delegate =
++            browser_context->GetReduceAcceptLanguageControllerDelegate()) {
++      const std::string language = delegate->GetSiteContentLanguage(
++          url::Origin::Create(resource_request->url));
++      if (!language.empty()) {
++        resource_request->headers.SetHeader(
++            net::HttpRequestHeaders::kAcceptLanguage, language);
++      }
++    }
++  }
+ }
+ 
+ // Build `PolicyContainerPolicies` from the worker script response headers or
+diff --git a/content/public/browser/reduce_accept_language_controller_delegate.h b/content/public/browser/reduce_accept_language_controller_delegate.h
+index 711fced58494d94f3c8b266e9d9abbf5c542bb9d..72e645a3ed1d9e34fbfafdf7956b6c04d7097a4d 100644
+--- a/content/public/browser/reduce_accept_language_controller_delegate.h
++++ b/content/public/browser/reduce_accept_language_controller_delegate.h
+@@ -20,6 +20,9 @@ class CONTENT_EXPORT ReduceAcceptLanguageControllerDelegate {
+   // 用户为顶层网页明确选择的内容语言；空值保留默认协商行为。
+   virtual std::string GetSiteContentLanguage(const url::Origin& origin);
+ 
++  // 用户为本站选择的 User-Agent；空值沿用浏览器原来的标识。
++  virtual std::string GetSiteUserAgent(const url::Origin& origin);
++
+   // Get which language was persisted for the given origin, if any.
+   virtual std::optional<std::string> GetReducedLanguage(
+       const url::Origin& origin) = 0;
+diff --git a/content/public/browser/reduce_accept_language_utils.cc b/content/public/browser/reduce_accept_language_utils.cc
+index 06768880662e1d197fc41909c362530a8f0adbad..cda52ddd292b34fb76d6cb52885fc3b9d399ef14 100644
+--- a/content/public/browser/reduce_accept_language_utils.cc
++++ b/content/public/browser/reduce_accept_language_utils.cc
+@@ -47,6 +47,11 @@ std::string ReduceAcceptLanguageControllerDelegate::GetSiteContentLanguage(
+   return {};
+ }
+ 
++std::string ReduceAcceptLanguageControllerDelegate::GetSiteUserAgent(
++    const url::Origin& origin) {
++  return {};
++}
++
+ ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult() =
+     default;
+ ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult(
+diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+index 83f427c5ec9b75cbf41935af9935f9fa293ea11c..48c6fbf05e0314d4904bdc206fa001a19bcc814f 100644
+--- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
++++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/feature_list.h"
+ #include "build/build_config.h"
++#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/frame/navigator_concurrent_hardware.h"
+@@ -67,6 +68,17 @@ String NavigatorBase::userAgent() const {
+ }
+ 
+ String NavigatorBase::platform() const {
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++  // 页面和 Worker 都从当前 User-Agent 推出平台，避免 Worker 仍报本机平台。
++  const String agent = userAgent();
++  if (!agent.empty()) {
++    const std::string platform =
++        blink::aegis::PlatformForSiteUserAgent(agent.Utf8());
++    if (!platform.empty()) {
++      return String::FromUtf8(platform);
++    }
++  }
++#endif
+ #if BUILDFLAG(IS_ANDROID)
+   // We need to check the ReduceUserAgentMinorVersion feature flag for
+   // Android WebView, which does not currently ship a reduced User-Agent.
+diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
+index 3c8005efb96d163df749c15765bcec4d0e3be691..a9626ee30bb7d7e73fbb0dd66b0bef9b958ab79c 100644
+--- a/third_party/blink/renderer/core/frame/local_dom_window.cc
++++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
+@@ -26,6 +26,8 @@
+ 
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ 
++#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
++
+ #include <memory>
+ #include <optional>
+ #include <utility>
+@@ -456,8 +458,14 @@ String LocalDOMWindow::UserAgent() const {
+ }
+ 
+ UserAgentMetadata LocalDOMWindow::GetUserAgentMetadata() const {
+-  return GetFrame()->Loader().UserAgentMetadata().value_or(
++  UserAgentMetadata metadata = GetFrame()->Loader().UserAgentMetadata().value_or(
+       blink::UserAgentMetadata());
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++  if (const SecurityOrigin* origin = GetSecurityOrigin()) {
++    blink::aegis::ApplySiteUserAgentMetadata(origin->Host().Utf8(), &metadata);
++  }
++#endif
++  return metadata;
+ }
+ 
+ HttpsState LocalDOMWindow::GetHttpsState() const {
+diff --git a/third_party/blink/renderer/core/frame/navigator.cc b/third_party/blink/renderer/core/frame/navigator.cc
+index 589af3ed31ecc42ec5f898306cbbe6d6fe5fa282..200a4750168dad28f73e922270272f9c21ddd042 100644
+--- a/third_party/blink/renderer/core/frame/navigator.cc
++++ b/third_party/blink/renderer/core/frame/navigator.cc
+@@ -24,6 +24,14 @@
+ #include "third_party/blink/renderer/core/frame/navigator.h"
+ 
+ #include "build/build_config.h"
++#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
++#include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
++#include "v8/include/v8-isolate.h"
++
++#include <string>
++
++#include "base/containers/span.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_controller.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/execution_context/navigator_base.h"
+@@ -34,11 +42,98 @@
+ #include "third_party/blink/renderer/core/loader/frame_loader.h"
+ #include "third_party/blink/renderer/core/page/page.h"
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
++#include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
+ #include "third_party/blink/renderer/platform/language.h"
+ 
+ namespace blink {
++namespace {
++
++struct SiteFormatting {
++  char language[96];
++  char time_zone[96];
++};
++
++thread_local SiteFormatting g_site_formatting;
++thread_local bool g_publishing_site_formatting = false;
++thread_local bool g_observed_calls = false;
++
++void WriteBounded(base::span<char> storage, const std::string& value) {
++  if (storage.size() < 2) {
++    return;
++  }
++  storage[0] = '\0';
++  if (value.empty() || value.size() >= storage.size()) {
++    return;
++  }
++  for (size_t i = 0; i < value.size(); ++i) {
++    storage[i] = value[i];
++  }
++  storage[value.size()] = '\0';
++}
++
++// 只在进入 V8 之前刷新。DefaultLocale 回调不能再进 V8，否则会把渲染进程打断。
++void PublishSiteFormatting(v8::Isolate* isolate) {
++  if (g_publishing_site_formatting || !isolate || !isolate->InContext() ||
++      ScriptForbiddenScope::IsScriptForbidden()) {
++    return;
++  }
++  g_publishing_site_formatting = true;
++  g_site_formatting.language[0] = '\0';
++  g_site_formatting.time_zone[0] = '\0';
++  v8::HandleScope handle_scope(isolate);
++  ExecutionContext* context = ToExecutionContext(isolate->GetCurrentContext());
++  if (context && context->GetSecurityOrigin()) {
++    const std::string host = context->GetSecurityOrigin()->Host().Utf8();
++    std::string language = blink::aegis::SiteContentLanguageForHost(host);
++    if (auto* window = DynamicTo<LocalDOMWindow>(context)) {
++      if (LocalFrame* frame = window->GetFrame();
++          frame && frame->Loader().GetDocumentLoader()) {
++        const auto& settings = frame->GetContentSettings();
++        if (settings && !settings->site_content_language.empty()) {
++          language = settings->site_content_language;
++        }
++      }
++    }
++    WriteBounded(g_site_formatting.language, language);
++    WriteBounded(g_site_formatting.time_zone,
++                 blink::aegis::SiteTimeZoneForHost(host));
++  }
++  g_publishing_site_formatting = false;
++}
+ 
+-Navigator::Navigator(ExecutionContext* context) : NavigatorBase(context) {}
++void OnBeforeCallEntered(v8::Isolate* isolate) {
++  PublishSiteFormatting(isolate);
++}
++
++const char* CurrentContentLanguage() {
++  return g_site_formatting.language[0] == '\0' ? nullptr
++                                              : g_site_formatting.language;
++}
++
++const char* CurrentTimeZone() {
++  return g_site_formatting.time_zone[0] == '\0' ? nullptr
++                                               : g_site_formatting.time_zone;
++}
++
++}  // namespace
++
++void EnsureAegisSiteFormattingCallbacks() {
++  v8::Isolate::SetEmbedderDefaultLocaleCallback(&CurrentContentLanguage);
++  v8::Isolate::SetEmbedderDefaultTimeZoneCallback(&CurrentTimeZone);
++  if (g_observed_calls) {
++    return;
++  }
++  v8::Isolate* isolate = v8::Isolate::GetCurrent();
++  if (!isolate) {
++    return;
++  }
++  g_observed_calls = true;
++  isolate->AddBeforeCallEnteredCallback(&OnBeforeCallEntered);
++}
++
++Navigator::Navigator(ExecutionContext* context) : NavigatorBase(context) {
++  EnsureAegisSiteFormattingCallbacks();
++}
+ 
+ String Navigator::platform() const {
+   if (!DomWindow())
+@@ -93,12 +188,20 @@ String Navigator::GetAcceptLanguages() {
+   if (!frame)
+     return DefaultLanguage();
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
+   if (frame->Loader().GetDocumentLoader()) {
+     const auto& settings = frame->GetContentSettings();
+     if (settings && !settings->site_content_language.empty())
+       return String::FromUtf8(settings->site_content_language);
+   }
++  // 空白 iframe 没有自己的文档语言，按同源主机使用本站语言，避免和主页面不一致。
++  if (const SecurityOrigin* origin = DomWindow()->GetSecurityOrigin()) {
++    const std::string language =
++        blink::aegis::SiteContentLanguageForHost(origin->Host().Utf8());
++    if (!language.empty()) {
++      return String::FromUtf8(language);
++    }
++  }
+ #endif
+   return frame->GetPage()->GetSettings().GetAcceptLanguages();
+ }
+diff --git a/third_party/blink/renderer/core/frame/navigator.h b/third_party/blink/renderer/core/frame/navigator.h
+index 900daa16770729491b0329ca77d3d92ac84ad228..fd2a2e8d82723d42158954423918ba57f6ec2a0b 100644
+--- a/third_party/blink/renderer/core/frame/navigator.h
++++ b/third_party/blink/renderer/core/frame/navigator.h
+@@ -48,6 +48,8 @@ class CORE_EXPORT Navigator final : public NavigatorBase,
+   void Trace(Visitor*) const override;
+ };
+ 
++CORE_EXPORT void EnsureAegisSiteFormattingCallbacks();
++
+ }  // namespace blink
+ 
+ #endif  // THIRD_PARTY_BLINK_RENDERER_CORE_FRAME_NAVIGATOR_H_
+diff --git a/third_party/blink/renderer/core/geolocation/geolocation.cc b/third_party/blink/renderer/core/geolocation/geolocation.cc
+index 73e27320ca197298bbc682f932241b0c53d4ed1d..f1dd31e3b4241b517179c7e212891b284a8b050a 100644
+--- a/third_party/blink/renderer/core/geolocation/geolocation.cc
++++ b/third_party/blink/renderer/core/geolocation/geolocation.cc
+@@ -31,6 +31,7 @@
+ #include <optional>
+ 
+ #include "base/task/single_thread_task_runner.h"
++#include "base/time/time.h"
+ #include "build/build_config.h"
+ #include "services/device/public/mojom/geoposition.mojom-blink.h"
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink.h"
+@@ -45,6 +46,10 @@
+ #include "third_party/blink/renderer/core/geolocation/geo_notifier_blink.h"
+ #include "third_party/blink/renderer/core/geolocation/geo_notifier_v8.h"
+ #include "third_party/blink/renderer/core/geolocation/geolocation_coordinates.h"
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
++#include "third_party/blink/renderer/platform/weborigin/security_origin.h"
++#endif
+ #include "third_party/blink/renderer/core/geolocation/geolocation_error.h"
+ #include "third_party/blink/renderer/core/inspector/console_message.h"
+ #include "third_party/blink/renderer/core/page/page.h"
+@@ -378,7 +383,9 @@ void Geolocation::StartRequest(GeoNotifier* notifier) {
+     return;
+   }
+ 
+-  if (HaveSuitableCachedPosition(notifier->Options())) {
++  // 地图点不能被旧的设备坐标缓存挡住。改回默认后，也不再把选点当成缓存。
++  if (!HasSiteMapPin() && !last_position_from_map_pin_ &&
++      HaveSuitableCachedPosition(notifier->Options())) {
+     notifier->SetUseCachedPosition();
+     return;
+   }
+@@ -644,6 +651,12 @@ void Geolocation::UpdateGeolocationState() {
+     return;
+   }
+ 
++  if (DeliverSiteMapPin()) {
++    // 权限已经允许。地图点不读取设备定位，避免真实坐标随后覆盖。
++    ResetGeolocationConnection();
++    return;
++  }
++
+   UpdateAccuracyHint();
+ 
+   if (!updating_) {
+@@ -725,6 +738,47 @@ void Geolocation::ResetGeolocationConnection() {
+   geolocation_service_.reset();
+ }
+ 
++bool Geolocation::HasSiteMapPin() const {
++#if !BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_ANDROID)
++  return false;
++#else
++  if (!GetExecutionContext() || !GetExecutionContext()->GetSecurityOrigin()) {
++    return false;
++  }
++  double latitude = 0;
++  double longitude = 0;
++  return blink::aegis::SiteGeolocationPinForHost(
++      GetExecutionContext()->GetSecurityOrigin()->Host().Utf8(), &latitude,
++      &longitude);
++#endif
++}
++
++bool Geolocation::DeliverSiteMapPin() {
++#if !BUILDFLAG(IS_MAC) && !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_ANDROID)
++  return false;
++#else
++  if (!GetExecutionContext() || !GetExecutionContext()->GetSecurityOrigin()) {
++    return false;
++  }
++  double latitude = 0;
++  double longitude = 0;
++  if (!blink::aegis::SiteGeolocationPinForHost(
++          GetExecutionContext()->GetSecurityOrigin()->Host().Utf8(), &latitude,
++          &longitude)) {
++    return false;
++  }
++  auto* coordinates = MakeGarbageCollected<GeolocationCoordinates>(
++      latitude, longitude, std::nullopt, /*accuracy=*/50, std::nullopt,
++      std::nullopt, std::nullopt);
++  last_position_is_precise_ = true;
++  last_position_from_map_pin_ = true;
++  last_position_ = MakeGarbageCollected<Geoposition>(
++      coordinates, ConvertTimeToEpochTimeStamp(base::Time::Now()));
++  PositionChanged();
++  return true;
++#endif
++}
++
+ void Geolocation::QueryNextPosition() {
+   geolocation_->QueryNextPosition(
+       blink::BindOnce(&Geolocation::OnPositionUpdated, WrapPersistent(this)));
+@@ -752,6 +806,7 @@ void Geolocation::OnPositionUpdated(
+       return;
+     }
+     last_position_is_precise_ = result->get_position()->is_precise;
++    last_position_from_map_pin_ = false;
+     last_position_ = CreateGeoposition(*result->get_position());
+     PositionChanged();
+   } else {
+diff --git a/third_party/blink/renderer/core/geolocation/geolocation.h b/third_party/blink/renderer/core/geolocation/geolocation.h
+index d62adcc1724e2d6ae6e39d265fd7c31be5d915fd..42d49e7224103ff06d05e486ee143a2946c93269 100644
+--- a/third_party/blink/renderer/core/geolocation/geolocation.h
++++ b/third_party/blink/renderer/core/geolocation/geolocation.h
+@@ -238,6 +238,10 @@ class CORE_EXPORT Geolocation final : public ScriptWrappable,
+   // obtained.
+   void StartRequest(GeoNotifier*);
+ 
++  // 本站在盾牌里选了地图点时，允许定位后直接返回该点，不读设备定位。
++  bool HasSiteMapPin() const;
++  bool DeliverSiteMapPin();
++
+   bool HaveSuitableCachedPosition(const PositionOptions*);
+ 
+   // Record whether the origin trying to access Geolocation would be
+@@ -277,6 +281,7 @@ class CORE_EXPORT Geolocation final : public ScriptWrappable,
+   HeapVector<Member<GeoNotifier>> watchers_being_invoked_;
+   Member<Geoposition> last_position_;
+   bool last_position_is_precise_ = true;
++  bool last_position_from_map_pin_ = false;
+ 
+   HeapMojoRemote<device::mojom::blink::Geolocation> geolocation_;
+   HeapMojoRemote<mojom::blink::GeolocationService> geolocation_service_;
+diff --git a/third_party/blink/renderer/core/loader/frame_loader.cc b/third_party/blink/renderer/core/loader/frame_loader.cc
+index e9c4d9c68fc837d5bd63e166a2328518c40ae49c..4b106db669893b963e878f6f90579cfeaa5a2fc2 100644
+--- a/third_party/blink/renderer/core/loader/frame_loader.cc
++++ b/third_party/blink/renderer/core/loader/frame_loader.cc
+@@ -36,6 +36,8 @@
+ 
+ #include "third_party/blink/renderer/core/loader/frame_loader.h"
+ 
++#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
++
+ #include <memory>
+ #include <utility>
+ 
+@@ -1615,7 +1617,21 @@ String FrameLoader::ApplyUserAgentOverride(const String& user_agent) const {
+ }
+ 
+ String FrameLoader::UserAgent() const {
+-  return ApplyUserAgentOverride(Client()->UserAgent());
++  const String base = ApplyUserAgentOverride(Client()->UserAgent());
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++  if (Document* document = frame_->GetDocument()) {
++    if (LocalDOMWindow* window = document->domWindow()) {
++      if (const SecurityOrigin* origin = window->GetSecurityOrigin()) {
++        const std::string override_agent =
++            blink::aegis::SiteUserAgentForHost(origin->Host().Utf8());
++        if (!override_agent.empty()) {
++          return String::FromUtf8(override_agent);
++        }
++      }
++    }
++  }
++#endif
++  return base;
+ }
+ 
+ std::optional<blink::UserAgentMetadata> FrameLoader::UserAgentMetadata() const {
+diff --git a/third_party/blink/renderer/core/workers/worker_global_scope.cc b/third_party/blink/renderer/core/workers/worker_global_scope.cc
+index c34c1f7f0ae060946720feafbc84229286fe5355..54aa181aaa371655b38b4801bf6467fa030b9002 100644
+--- a/third_party/blink/renderer/core/workers/worker_global_scope.cc
++++ b/third_party/blink/renderer/core/workers/worker_global_scope.cc
+@@ -27,6 +27,8 @@
+ 
+ #include "third_party/blink/renderer/core/workers/worker_global_scope.h"
+ 
++#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
++
+ #include "base/memory/scoped_refptr.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/trace_event/typed_macros.h"
+@@ -204,12 +206,32 @@ const KURL& WorkerGlobalScope::BaseURL() const {
+   return Url();
+ }
+ 
++String WorkerGlobalScope::UserAgent() const {
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++  // 不使用创建时抄下来的那份。页面改过标识后，Worker 按自己的源重新读取。
++  if (const SecurityOrigin* origin = GetSecurityOrigin()) {
++    const std::string agent =
++        blink::aegis::SiteUserAgentForHost(origin->Host().Utf8());
++    if (!agent.empty()) {
++      return String::FromUtf8(agent);
++    }
++  }
++#endif
++  return user_agent_;
++}
++
+ UserAgentMetadata WorkerGlobalScope::GetUserAgentMetadata() const {
+   std::optional<UserAgentMetadata> optional_metadata;
+   if (CoreProbeSink* sink = probe::ToCoreProbeSink(GetExecutionContext())) {
+     probe::ApplyUserAgentMetadataOverride(sink, &optional_metadata);
+   }
+-  return optional_metadata.value_or(ua_metadata_);
++  UserAgentMetadata metadata = optional_metadata.value_or(ua_metadata_);
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++  if (const SecurityOrigin* origin = GetSecurityOrigin()) {
++    blink::aegis::ApplySiteUserAgentMetadata(origin->Host().Utf8(), &metadata);
++  }
++#endif
++  return metadata;
+ }
+ 
+ scheduler::WorkerScheduler* WorkerGlobalScope::GetScheduler() {
+diff --git a/third_party/blink/renderer/core/workers/worker_global_scope.h b/third_party/blink/renderer/core/workers/worker_global_scope.h
+index 96a02a306e6ae2451e66be46cf8a17f41c32b133..75720de5a29c55c40d7ca5488dd79b4dd5c570eb 100644
+--- a/third_party/blink/renderer/core/workers/worker_global_scope.h
++++ b/third_party/blink/renderer/core/workers/worker_global_scope.h
+@@ -147,7 +147,7 @@ class CORE_EXPORT WorkerGlobalScope
+   bool IsWorkerGlobalScope() const final { return true; }
+   bool IsContextThread() const final;
+   const KURL& BaseURL() const final;
+-  String UserAgent() const final { return user_agent_; }
++  String UserAgent() const final;
+   UserAgentMetadata GetUserAgentMetadata() const override;
+   HttpsState GetHttpsState() const override { return https_state_; }
+   scheduler::WorkerScheduler* GetScheduler() final;
+diff --git a/third_party/blink/renderer/core/workers/worklet_global_scope.cc b/third_party/blink/renderer/core/workers/worklet_global_scope.cc
+index 951c6db4b56ec5e101fe9b8e576a64076c394489..e27b76f57d5b7286d997bb19394fd5838407f47f 100644
+--- a/third_party/blink/renderer/core/workers/worklet_global_scope.cc
++++ b/third_party/blink/renderer/core/workers/worklet_global_scope.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "third_party/blink/renderer/core/workers/worklet_global_scope.h"
+ 
++#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
++
+ #include <memory>
+ 
+ #include "base/task/single_thread_task_runner.h"
+@@ -333,6 +335,19 @@ void WorkletGlobalScope::FetchAndInvokeScript(
+                     ModuleScriptCustomFetchType::kWorkletAddModule, client);
+ }
+ 
++String WorkletGlobalScope::UserAgent() const {
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++  if (const SecurityOrigin* origin = GetSecurityOrigin()) {
++    const std::string agent =
++        blink::aegis::SiteUserAgentForHost(origin->Host().Utf8());
++    if (!agent.empty()) {
++      return String::FromUtf8(agent);
++    }
++  }
++#endif
++  return user_agent_;
++}
++
+ KURL WorkletGlobalScope::CompleteURL(const String& url) const {
+   // Always return a null URL when passed a null string.
+   // TODO(ikilpatrick): Should we change the KURL constructor to have this
+diff --git a/third_party/blink/renderer/core/workers/worklet_global_scope.h b/third_party/blink/renderer/core/workers/worklet_global_scope.h
+index 97b593b194fdccf7c77ff50138983f123eaa1b2c..129d7a317efe1055c41e234f22531a70721ab3fa 100644
+--- a/third_party/blink/renderer/core/workers/worklet_global_scope.h
++++ b/third_party/blink/renderer/core/workers/worklet_global_scope.h
+@@ -58,7 +58,7 @@ class CORE_EXPORT WorkletGlobalScope : public WorkerOrWorkletGlobalScope {
+   const KURL& Url() const final { return url_; }
+   const KURL& BaseURL() const final { return url_; }
+   KURL CompleteURL(const String&) const final;
+-  String UserAgent() const final { return user_agent_; }
++  String UserAgent() const final;
+   bool IsContextThread() const final;
+   void AddConsoleMessageImpl(ConsoleMessage*, bool discard_duplicates) final;
+   void AddInspectorIssue(AuditsIssue) final;

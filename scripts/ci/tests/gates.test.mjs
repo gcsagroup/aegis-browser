@@ -408,7 +408,7 @@ test('push and dispatch identity admit configured maintenance lines while reject
     '--head', h, '--tested', tested, '--ref', ref, '--repo', cwd,
   ]);
   for (const event of ['push', 'workflow_dispatch']) {
-    for (const branch of ['main', 'develop', 'releases/ios/1.0']) {
+    for (const branch of ['main', 'develop']) {
       git(cwd, 'checkout', branch);
       const result = verify(event, `refs/heads/${branch}`);
       assert.equal(result.status, 0, result.stderr);
@@ -421,7 +421,7 @@ test('push and dispatch identity admit configured maintenance lines while reject
       assert.notEqual(verify(event, 'refs/heads/develop', base, head, mutable).status, 0, 'tested must be a full SHA');
     }
     for (const ref of ['refs/heads/feature', 'refs/tags/main', 'refs/heads/develop-extra',
-      'refs/heads/releases/ios/1.1', 'refs/heads/releases/ios/1.0-extra',
+      'refs/heads/releases/ios/1.0', 'refs/heads/releases/ios/1.1', 'refs/heads/releases/ios/1.0-extra',
       'refs/tags/releases/ios/1.0', 'refs/heads/patch/ios/1.0.2', '']) {
       assert.notEqual(verify(event, ref).status, 0, `${event} accepted ${ref}`);
     }
@@ -507,7 +507,7 @@ test('workflow validator enforces automatic platform reporting and its execution
       [0, (w) => { w.on[event].branches.push('feature'); }],
       [0, (w) => { w.on[event]['branches-ignore'] = ['develop']; }],
     ]),
-    [0, (w) => { w.on.push.branches = ['main', 'develop']; }, 'maintenance push is missing'],
+    [0, (w) => { w.on.push.branches.push('releases/ios/1.0'); }, 'retired maintenance push'],
     [0, (w) => { w.on.push.branches.push('releases/ios/*'); }, 'wildcard maintenance admission'],
     [0, (w) => { w.on.pull_request.branches.push('releases/ios/1.0'); }, 'maintenance PR admission'],
     [0, (w) => { w.concurrency.group = 'main'; }],

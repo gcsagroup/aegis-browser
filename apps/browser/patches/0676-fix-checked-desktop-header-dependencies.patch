@@ -1,0 +1,618 @@
+From 8e0ef9dad6b9c54cacf94af98d9db1e3f19ce11d Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:23:58 +0800
+Subject: [PATCH] Declare desktop header dependencies and decouple strict site 
+ proxy lookups
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+产品分支 b03fac06 原补丁 0647-fix-checked-desktop-header-dependencies.patch。
+---
+ chrome/browser/BUILD.gn                       |  5 +-
+ chrome/browser/aegis/access/BUILD.gn          | 35 ++++++++--
+ .../access_navigation_retry_tab_helper.cc     | 21 +++---
+ .../aegis/access/access_options_service.h     |  3 +-
+ .../access_private_publication_unittest.cc    | 11 ++--
+ .../access_proxying_url_loader_factory.cc     |  3 +
+ .../aegis/access/access_site_intent.cc        |  9 +++
+ .../browser/aegis/access/access_site_intent.h |  5 ++
+ .../access_site_proxy_bubble_controller.cc    | 38 ++---------
+ .../access_site_proxy_bubble_controller.h     |  5 --
+ .../access/access_site_proxy_bubble_model.cc  |  9 ---
+ .../access/access_site_proxy_bubble_model.h   |  4 --
+ .../access_site_proxy_product_unittest.cc     |  6 +-
+ .../access/access_strict_site_proxy_mac.cc    | 66 +++++++++++++++++++
+ .../access/access_strict_site_proxy_mac.h     | 31 +++++++++
+ .../navigation_predictor_preconnect_client.cc |  3 +-
+ .../reduce_accept_language_factory.cc         |  5 +-
+ chrome/browser/ui/startup/BUILD.gn            |  1 +
+ chrome/browser/ui/views/profiles/BUILD.gn     |  3 +
+ 19 files changed, 182 insertions(+), 81 deletions(-)
+ create mode 100644 chrome/browser/aegis/access/access_strict_site_proxy_mac.cc
+ create mode 100644 chrome/browser/aegis/access/access_strict_site_proxy_mac.h
+
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index ab686799afe33a5a73ac4ecaff9511b49f6feb3a..6358bda6fb2973e653d5c8028d6fbeb921107c02 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1806,7 +1806,10 @@ source_set("core") {
+   }
+ 
+   if (is_mac) {
+-    deps += [ "//chrome/browser/mac/aegis_update" ]
++    deps += [
++      "//chrome/browser/aegis/access:access_navigation_retry_tab_helper",
++      "//chrome/browser/mac/aegis_update",
++    ]
+     sources += [
+       "app_controller_mac.mm",
+       "browser_process_platform_part_mac.mm",
+diff --git a/chrome/browser/aegis/access/BUILD.gn b/chrome/browser/aegis/access/BUILD.gn
+index 68fd3a6bc74626d39c0f797352c8f3d85bbff8e4..97605f7c19b1b49dc2001f64edd5881eb9bb66c1 100644
+--- a/chrome/browser/aegis/access/BUILD.gn
++++ b/chrome/browser/aegis/access/BUILD.gn
+@@ -292,6 +292,25 @@ if (is_mac) {
+   }
+ }
+ 
++# macOS 的导航和请求工厂直接读持久化绑定，不能依赖会反向使用导航代码的弹窗控制器。
++if (is_mac) {
++  source_set("access_strict_site_proxy_mac") {
++    sources = [
++      "access_strict_site_proxy_mac.cc",
++      "access_strict_site_proxy_mac.h",
++    ]
++    deps = [
++      ":access_site_intent",
++      "//base",
++      "//chrome/browser/profiles:profile",
++      "//chrome/common/aegis",
++      "//components/prefs",
++      "//net",
++      "//url",
++    ]
++  }
++}
++
+ source_set("access_navigation_retry_tab_helper") {
+   sources = [
+     "access_navigation_retry_tab_helper.cc",
+@@ -306,12 +325,8 @@ source_set("access_navigation_retry_tab_helper") {
+     "//components/error_page/content/browser",
+     "//ui/base",
+   ]
+-
+   if (is_mac) {
+-    deps += [
+-      ":access_site_proxy_bubble",
+-      "//chrome/browser/profiles:profile",
+-    ]
++    deps += [ ":access_strict_site_proxy_mac" ]
+   }
+ }
+ 
+@@ -465,6 +480,9 @@ source_set("access_proxying_url_loader_factory") {
+     "//services/network/public/mojom",
+     "//url",
+   ]
++  if (is_mac) {
++    deps += [ ":access_strict_site_proxy_mac" ]
++  }
+ }
+ 
+ source_set("access_rule_store") {
+@@ -617,6 +635,7 @@ source_set("access_site_proxy_bubble") {
+     "//chrome/browser/aegis:profile_support",
+     "//chrome/browser/profiles:profile",
+     "//chrome/common:channel_info",
++    "//chrome/common/aegis",
+     "//components/aegis_access",
+     "//components/prefs",
+     "//components/version_info:channel",
+@@ -632,6 +651,7 @@ source_set("access_site_proxy_bubble") {
+   if (is_mac) {
+     deps += [
+       ":access_options_service",
++      ":access_strict_site_proxy_mac",
+       "//third_party/blink/public/mojom:android_mojo_bindings",
+     ]
+   }
+@@ -720,7 +740,10 @@ test("access_service_coordinator_unittests") {
+   ]
+   if (is_mac) {
+     sources += [ "//components/aegis_access/access_test_node_test_fixture.h" ]
+-    deps += [ ":access_options_service" ]
++    deps += [
++      ":access_options_service",
++      ":access_strict_site_proxy_mac",
++    ]
+   }
+   data_deps = [ "//content/shell:pak" ]
+ }
+diff --git a/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc b/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc
+index cd42f13c4213d6267a4f8fcee2e96bed8c05d8ac..8475be88466e6d88ca4280de23d5e74ed2ae46bb 100644
+--- a/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc
++++ b/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc
+@@ -20,8 +20,7 @@
+ #include "ui/base/page_transition_types.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+-#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+-#include "chrome/browser/profiles/profile.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++#include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
+ #include "content/public/browser/page.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/reload_type.h"
+@@ -41,8 +40,8 @@ class RequiredProxyPageSource final : public base::SupportsUserData::Data {
+   const GURL source;
+ };
+ 
+-GURL PinnedOrigin(Profile* profile, const GURL& url) {
+-  return url.SchemeIsHTTPOrHTTPS() && StrictSiteProxyGroupForUrl(profile, url)
++GURL PinnedOrigin(content::BrowserContext* context, const GURL& url) {
++  return url.SchemeIsHTTPOrHTTPS() && StrictSiteProxyGroupForUrl(context, url)
+              ? url::Origin::Create(url).GetURL()
+              : GURL();
+ }
+@@ -52,13 +51,13 @@ GURL AccessNavigationRetryTabHelper::RequiredProxySourceForFrame(
+     content::RenderFrameHost* frame) {
+   if (!frame) return {};
+   auto* top = frame->GetOutermostMainFrame();
+-  auto* profile = Profile::FromBrowserContext(top->GetBrowserContext());
++  auto* context = top->GetBrowserContext();
+   const auto* attached = static_cast<const RequiredProxyPageSource*>(
+       top->GetPage().GetUserData(&kRequiredProxyPageKey));
+-  if (attached && StrictSiteProxyGroupForUrl(profile, attached->source)) {
++  if (attached && StrictSiteProxyGroupForUrl(context, attached->source)) {
+     return attached->source;
+   }
+-  return PinnedOrigin(profile, top->GetLastCommittedURL());
++  return PinnedOrigin(context, top->GetLastCommittedURL());
+ }
+ 
+ void AccessNavigationRetryTabHelper::TrackRequiredProxyNavigation(
+@@ -83,7 +82,7 @@ void AccessNavigationRetryTabHelper::TrackRequiredProxyNavigation(
+     const auto* previous = static_cast<const RequiredProxyPageSource*>(
+         navigation.GetNavigationEntry()->GetUserData(&kRequiredProxyPageKey));
+     if (previous) {
+-      inherited = PinnedOrigin(Profile::FromBrowserContext(tab->GetBrowserContext()), previous->source);
++      inherited = PinnedOrigin(tab->GetBrowserContext(), previous->source);
+     }
+   }
+   if (inherited.is_empty() &&
+@@ -92,7 +91,7 @@ void AccessNavigationRetryTabHelper::TrackRequiredProxyNavigation(
+     inherited = RequiredProxySourceForFrame(tab->GetPrimaryMainFrame());
+   }
+   if (inherited.is_empty()) {
+-    inherited = PinnedOrigin(Profile::FromBrowserContext(tab->GetBrowserContext()),
++    inherited = PinnedOrigin(tab->GetBrowserContext(),
+                              navigation.GetURL());
+   }
+   self->required_proxy_navigations_.try_emplace(navigation.GetNavigationId(), inherited);
+@@ -121,7 +120,7 @@ bool AccessNavigationRetryTabHelper::IsRequiredProxyNavigation(
+       return true;
+     }
+   }
+-  return !PinnedOrigin(Profile::FromBrowserContext(tab->GetBrowserContext()),
++  return !PinnedOrigin(tab->GetBrowserContext(),
+                        navigation.GetURL())
+               .is_empty();
+ }
+@@ -136,7 +135,7 @@ GURL AccessNavigationRetryTabHelper::RequiredProxySourceForNavigation(
+     int64_t id, const GURL& target) {
+   auto& source = required_proxy_navigations_[id];
+   if (source.is_empty()) {
+-    source = PinnedOrigin(Profile::FromBrowserContext(web_contents()->GetBrowserContext()),
++    source = PinnedOrigin(web_contents()->GetBrowserContext(),
+                           target);
+   }
+   return source;
+diff --git a/chrome/browser/aegis/access/access_options_service.h b/chrome/browser/aegis/access/access_options_service.h
+index 61bd44cfd62f4a61bec997b7d02d0eb360ade807..0b679fcab657b96c676c274ecd36b5af4137ec59 100644
+--- a/chrome/browser/aegis/access/access_options_service.h
++++ b/chrome/browser/aegis/access/access_options_service.h
+@@ -20,7 +20,8 @@
+ #include "chrome/browser/aegis/access/access_options_store.h"
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/aegis/access/access_test_node_vault_mac.h"
+-#include "chrome/browser/aegis/access/access_local_core_manager.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++// macOS 接口暴露本地内核类型，:access_options_service 在该平台公开对应依赖。
++#include "chrome/browser/aegis/access/access_local_core_manager.h"  // nogncheck
+ #endif
+ class Profile;
+ namespace aegis::access {
+diff --git a/chrome/browser/aegis/access/access_private_publication_unittest.cc b/chrome/browser/aegis/access/access_private_publication_unittest.cc
+index 5ee960d13321b8c498354286cd04ca985d99ac0e..a890fdb5a5eba769461828cfbd8dd5901c87af0f 100644
+--- a/chrome/browser/aegis/access/access_private_publication_unittest.cc
++++ b/chrome/browser/aegis/access/access_private_publication_unittest.cc
+@@ -23,14 +23,15 @@
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "base/functional/bind.h"
+-#include "chrome/browser/aegis/access/access_build_channel.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+-#include "chrome/browser/aegis/access/access_proxying_url_loader_factory.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+-#include "chrome/browser/aegis/access/access_service_coordinator.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++// 以下私有发布测试依赖与 BUILD.gn 的 is_mac 分支一致。
++#include "chrome/browser/aegis/access/access_build_channel.h"  // nogncheck
++#include "chrome/browser/aegis/access/access_proxying_url_loader_factory.h"  // nogncheck
++#include "chrome/browser/aegis/access/access_service_coordinator.h"  // nogncheck
+ #include "chrome/browser/net/profile_network_context_service.h"
+ #include "chrome/browser/net/profile_network_context_service_factory.h"
+ #include "components/prefs/pref_service.h"
+-#include "components/proxy_config/proxy_config_dictionary.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+-#include "components/proxy_config/proxy_config_pref_names.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++#include "components/proxy_config/proxy_config_dictionary.h"  // nogncheck
++#include "components/proxy_config/proxy_config_pref_names.h"  // nogncheck
+ #include "mojo/public/cpp/bindings/receiver.h"
+ #include "mojo/public/cpp/system/message_pipe.h"
+ #include "services/network/public/cpp/originating_process_id.h"
+diff --git a/chrome/browser/aegis/access/access_proxying_url_loader_factory.cc b/chrome/browser/aegis/access/access_proxying_url_loader_factory.cc
+index 88d216c425ba1c386ed8560f059ee06d600a792f..3fb44436f07144433f74f0aa07acd13cc8b0147a 100644
+--- a/chrome/browser/aegis/access/access_proxying_url_loader_factory.cc
++++ b/chrome/browser/aegis/access/access_proxying_url_loader_factory.cc
+@@ -18,6 +18,9 @@
+ #include "chrome/browser/aegis/access/access_browser_request_adapter.h"
+ #include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
+ #include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
++#endif
+ #include "chrome/browser/aegis/access/access_service_coordinator.h"
+ #include "chrome/browser/aegis/access/access_network_context_transport.h"
+ #include "chrome/browser/aegis/access/access_published_request_runtime.h"
+diff --git a/chrome/browser/aegis/access/access_site_intent.cc b/chrome/browser/aegis/access/access_site_intent.cc
+index 5780233389e90ad8b4cc553f7e4227e9c075d3c4..25759781504d400dc00579c824e71a4c07901e2e 100644
+--- a/chrome/browser/aegis/access/access_site_intent.cc
++++ b/chrome/browser/aegis/access/access_site_intent.cc
+@@ -175,6 +175,15 @@ AccessSiteHostResult CanonicalWebsiteHost(const AccessSiteHost& host) {
+                                 .GetURL().host());
+ }
+ 
++AccessSiteHostResult ResolveTrustedNavigationHost(const GURL& committed_url) {
++  if (!committed_url.is_valid() || !committed_url.SchemeIsHTTPOrHTTPS() ||
++      !committed_url.has_host()) {
++    return {.status = AccessSiteHostStatus::kEmpty};
++  }
++  // Committed navigation URL only — never visible/typed speculative hosts.
++  return NormalizeAccessSiteHost(committed_url.host());
++}
++
+ std::optional<aegis_access::AccessMode> OrdinaryAccessModeForIntent(
+     AccessSiteIntent intent) {
+   switch (intent) {
+diff --git a/chrome/browser/aegis/access/access_site_intent.h b/chrome/browser/aegis/access/access_site_intent.h
+index c88d404c32ff9f448036f4052bfb0ad42e6c8227..256a14ab2b5a6163e2b2af1aff65e59b96ebfde0 100644
+--- a/chrome/browser/aegis/access/access_site_intent.h
++++ b/chrome/browser/aegis/access/access_site_intent.h
+@@ -12,6 +12,8 @@
+ #include "components/aegis_access/access_route_types.h"
+ #include "components/aegis_access/site_proxy_rule_group.h"
+ 
++class GURL;
++
+ namespace aegis::access {
+ 
+ // Product-facing per-host Access intent. Distinct from publication/ACK and
+@@ -97,6 +99,9 @@ AccessSiteHostResult CanonicalWebsiteHost(const AccessSiteHost& host);
+ // Strips scheme/userinfo/path/port and lowercases into an exact-host key.
+ AccessSiteHostResult NormalizeAccessSiteHost(std::string_view raw);
+ 
++// 仅从浏览器确认的 HTTP(S) 导航 URL 生成站点键，用于绑定查询和工具栏展示。
++AccessSiteHostResult ResolveTrustedNavigationHost(const GURL& committed_url);
++
+ // Maps product intent onto ordinary site-group AccessMode boundaries.
+ // allow -> kProxy, off -> kDirect, block -> nullopt (not ordinary).
+ std::optional<aegis_access::AccessMode> OrdinaryAccessModeForIntent(
+diff --git a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
+index c86d58a367dd25a2917194d3124b8ac943a33943..773714a838c9bafea511f39334c7cc04c562144f 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
++++ b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
+@@ -30,11 +30,12 @@
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/web_contents.h"
+ #if BUILDFLAG(IS_MAC)
+-#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+-#include "chrome/common/aegis/pref_names.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++// 手动节点配置仅在 macOS 编译，弹窗目标按相同条件依赖该服务。
++#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck
++#include "chrome/common/aegis/pref_names.h"  // nogncheck: 仅 macOS 的依赖。
+ #include "components/prefs/scoped_user_pref_update.h"
+ #include "net/base/net_errors.h"
+-#include "net/base/schemeful_site.h"
++#include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
+ #include "net/http/access_proxy_route.h"
+ #include "third_party/blink/public/mojom/webshare/webshare.mojom.h"
+ #else
+@@ -221,37 +222,6 @@ std::string MutationStatusReadableMessage(
+ 
+ }  // namespace
+ 
+-#if BUILDFLAG(IS_MAC)
+-std::optional<std::string> StrictSiteProxyGroupForUrl(Profile* profile,
+-                                                      const GURL& url) {
+-  if (!profile || !profile->IsRegularProfile()) return std::nullopt;
+-  const auto host = ResolveTrustedNavigationHost(url).host;
+-  if (!host) return std::nullopt;
+-  const auto* prefs = profile->GetPrefs();
+-  if (!prefs || !prefs->FindPreference(aegis::prefs::kStrictSiteProxyNodes))
+-    return std::nullopt;
+-  const auto* value = prefs->GetDict(aegis::prefs::kStrictSiteProxyNodes)
+-                          .Find(host->value);
+-  if (!value) return std::nullopt;
+-  // 损坏的绑定仍受保护，找不到对应的运行节点时请求会被拒绝。
+-  return value->is_string() && !value->GetString().empty()
+-             ? value->GetString() : std::string("invalid-strict-site-binding");
+-}
+-
+-bool StrictSiteProxyMayOwnSite(Profile* profile, const net::SchemefulSite& site) {
+-  if (!profile || !profile->IsRegularProfile() || site.opaque()) return false;
+-  const auto* prefs = profile->GetPrefs();
+-  if (!prefs || !prefs->FindPreference(aegis::prefs::kStrictSiteProxyNodes))
+-    return false;
+-  const auto site_url = site.GetURL();
+-  for (const auto [host, unused] : prefs->GetDict(aegis::prefs::kStrictSiteProxyNodes)) {
+-    if (net::SchemefulSite(GURL(std::string(site_url.scheme()) + "://" + std::string(host))) == site)
+-      return true;
+-  }
+-  return false;
+-}
+-#endif
+-
+ AccessSiteProxyBubbleController::AccessSiteProxyBubbleController(
+     Profile* profile)
+     : profile_(profile) {
+diff --git a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h
+index 141378c26bd6e4bcd4efd93177a199183ae2b37c..1409649cec218bbbff7bc73e4880a1b8bf1007c1 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h
++++ b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h
+@@ -25,7 +25,6 @@
+ #include "url/gurl.h"
+ 
+ class Profile;
+-namespace net { class SchemefulSite; }
+ namespace content { class WebContents; }
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "base/callback_list.h"
+@@ -39,10 +38,6 @@ namespace content { class WebContents; }
+ namespace aegis::access {
+ 
+ #if BUILDFLAG(IS_MAC)
+-// 精确主机的节点绑定在启动时即可读取。调用方须传入浏览器确认的顶层 URL。
+-std::optional<std::string> StrictSiteProxyGroupForUrl(Profile* profile,
+-                                                      const GURL& url);
+-bool StrictSiteProxyMayOwnSite(Profile* profile, const net::SchemefulSite& site);
+ class AccessOptionsService;
+ class TestProfilePublicationAttempt;
+ #endif
+diff --git a/chrome/browser/aegis/access/access_site_proxy_bubble_model.cc b/chrome/browser/aegis/access/access_site_proxy_bubble_model.cc
+index 74c330d49cffabcd43901cdf116ee5eda9e28b5d..14827c6c29a6a58b458389cb98f7dad290000585 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_bubble_model.cc
++++ b/chrome/browser/aegis/access/access_site_proxy_bubble_model.cc
+@@ -53,15 +53,6 @@ std::string_view AccessSiteConnectionStateToString(
+   return "unavailable";
+ }
+ 
+-AccessSiteHostResult ResolveTrustedNavigationHost(const GURL& committed_url) {
+-  if (!committed_url.is_valid() || !committed_url.SchemeIsHTTPOrHTTPS() ||
+-      !committed_url.has_host()) {
+-    return {.status = AccessSiteHostStatus::kEmpty};
+-  }
+-  // Committed navigation URL only — never visible/typed speculative hosts.
+-  return NormalizeAccessSiteHost(committed_url.host());
+-}
+-
+ AccessSiteProxyBubbleSnapshot BuildSiteProxyBubbleSnapshot(
+     const GURL& committed_url,
+     const AccessSiteIntentStore& store,
+diff --git a/chrome/browser/aegis/access/access_site_proxy_bubble_model.h b/chrome/browser/aegis/access/access_site_proxy_bubble_model.h
+index 5670fcd5b6d32c59be10974f6aa976cdbb4d8948..3f364f796284246b4a122c51d075873cc873d3e5 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_bubble_model.h
++++ b/chrome/browser/aegis/access/access_site_proxy_bubble_model.h
+@@ -66,10 +66,6 @@ struct AccessSiteProxyBubbleSnapshot {
+ std::string_view AccessSiteConnectionStateToString(
+     AccessSiteConnectionState state);
+ 
+-// Resolves an exact-host product key from the current navigation's trusted
+-// URL only: last-committed http(s). Visible/typed URLs are not admitted.
+-AccessSiteHostResult ResolveTrustedNavigationHost(const GURL& committed_url);
+-
+ // Builds bubble state. Intent comes from the product store; connection is an
+ // independent input so switch-on never implies Access connectivity.
+ AccessSiteProxyBubbleSnapshot BuildSiteProxyBubbleSnapshot(
+diff --git a/chrome/browser/aegis/access/access_site_proxy_product_unittest.cc b/chrome/browser/aegis/access/access_site_proxy_product_unittest.cc
+index 7e2b84639189165cdad35917e7d419dd3d13d84f..fde37229a1fe0cb0038ec9611f7bbcc688c58a86 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_product_unittest.cc
++++ b/chrome/browser/aegis/access/access_site_proxy_product_unittest.cc
+@@ -62,8 +62,10 @@
+ #include "base/test/simple_test_tick_clock.h"
+ #include "base/test/task_environment.h"
+ #include "base/uuid.h"
+-#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+-#include "components/aegis_access/access_test_node_test_fixture.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++// 手动节点用例及其服务和测试数据均由 is_mac 分支启用。
++#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck
++#include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
++#include "components/aegis_access/access_test_node_test_fixture.h"  // nogncheck
+ #endif
+ 
+ namespace aegis::access {
+diff --git a/chrome/browser/aegis/access/access_strict_site_proxy_mac.cc b/chrome/browser/aegis/access/access_strict_site_proxy_mac.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..509d03026db78c096b1d8be96b02da23fd84cc87
+--- /dev/null
++++ b/chrome/browser/aegis/access/access_strict_site_proxy_mac.cc
+@@ -0,0 +1,66 @@
++// Copyright 2026 GCSA
++// 在浏览器侧读取 Profile 的持久化绑定。此处只查询配置，无需启动代理或显示界面。
++
++#include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
++
++#include "base/values.h"
++#include "chrome/browser/aegis/access/access_site_intent.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/common/aegis/pref_names.h"
++#include "components/prefs/pref_service.h"
++#include "net/base/schemeful_site.h"
++#include "url/gurl.h"
++
++namespace aegis::access {
++namespace {
++
++const base::DictValue* GetBindings(content::BrowserContext* context) {
++  Profile* profile = Profile::FromBrowserContext(context);
++  if (!profile || !profile->IsRegularProfile()) {
++    return nullptr;
++  }
++  const PrefService* preferences = profile->GetPrefs();
++  if (!preferences || !preferences->FindPreference(prefs::kStrictSiteProxyNodes)) {
++    return nullptr;
++  }
++  return &preferences->GetDict(prefs::kStrictSiteProxyNodes);
++}
++
++}  // namespace
++
++std::optional<std::string> StrictSiteProxyGroupForUrl(
++    content::BrowserContext* context,
++    const GURL& url) {
++  const auto* bindings = GetBindings(context);
++  if (!bindings) {
++    return std::nullopt;
++  }
++  const auto host = ResolveTrustedNavigationHost(url).host;
++  const auto* value = host ? bindings->Find(host->value) : nullptr;
++  if (!value) {
++    return std::nullopt;
++  }
++  // 损坏的绑定仍受保护，找不到对应的运行节点时请求会被拒绝。
++  const std::string* group = value->GetIfString();
++  return group && !group->empty() ? *group : "invalid-strict-site-binding";
++}
++
++bool StrictSiteProxyMayOwnSite(content::BrowserContext* context,
++                               const net::SchemefulSite& site) {
++  if (site.opaque()) {
++    return false;
++  }
++  const auto* bindings = GetBindings(context);
++  if (!bindings) {
++    return false;
++  }
++  const std::string prefix = std::string(site.GetURL().scheme()) + "://";
++  for (const auto [host, unused] : *bindings) {
++    if (net::SchemefulSite(GURL(prefix + std::string(host))) == site) {
++      return true;
++    }
++  }
++  return false;
++}
++
++}  // namespace aegis::access
+diff --git a/chrome/browser/aegis/access/access_strict_site_proxy_mac.h b/chrome/browser/aegis/access/access_strict_site_proxy_mac.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..55b642b6c896bef8fb7889222e7f83d8b29765c6
+--- /dev/null
++++ b/chrome/browser/aegis/access/access_strict_site_proxy_mac.h
+@@ -0,0 +1,31 @@
++// Copyright 2026 GCSA
++// macOS 严格站点代理绑定的只读接口。导航和网络服务无需创建工具栏控件。
++
++#ifndef CHROME_BROWSER_AEGIS_ACCESS_ACCESS_STRICT_SITE_PROXY_MAC_H_
++#define CHROME_BROWSER_AEGIS_ACCESS_ACCESS_STRICT_SITE_PROXY_MAC_H_
++
++#include <optional>
++#include <string>
++
++class GURL;
++namespace content {
++class BrowserContext;
++}
++namespace net {
++class SchemefulSite;
++}
++
++namespace aegis::access {
++
++// 只读取普通 Profile 已保存的精确主机绑定。调用方传入浏览器确认的 URL。
++std::optional<std::string> StrictSiteProxyGroupForUrl(
++    content::BrowserContext* context,
++    const GURL& url);
++
++// Worker 仅提供站点时，检查该站点是否可能包含已绑定的主机。
++bool StrictSiteProxyMayOwnSite(content::BrowserContext* context,
++                               const net::SchemefulSite& site);
++
++}  // namespace aegis::access
++
++#endif  // CHROME_BROWSER_AEGIS_ACCESS_ACCESS_STRICT_SITE_PROXY_MAC_H_
+diff --git a/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc b/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc
+index fb96af138e313a82a218782eabbe41176884a9d1..88ca33ebf23db4300b4e7df19cdbb14fffce7367 100644
+--- a/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc
++++ b/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc
+@@ -32,7 +32,8 @@
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "base/trace_event/trace_event.h"
+-#include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++// 仅 macOS 禁止为受保护的导航预连接，:impl 在同一平台条件下依赖重试助手。
++#include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"  // nogncheck
+ #endif
+ 
+ NavigationPredictorPreconnectClient::NavigationPredictorPreconnectClient(
+diff --git a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+index 47ec8d0bc36fce57dee18b2fc41f11121357b672..87299ad1c8730a3ca959085e024d4429e400a9e7 100644
+--- a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
++++ b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+@@ -12,8 +12,9 @@
+ #include "content/public/browser/browser_context.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+-#include "chrome/browser/aegis/aegis_service.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+-#include "chrome/browser/aegis/aegis_service_factory.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++// 仅 macOS 实例化站点语言服务，:impl 的服务依赖与此条件一致。
++#include "chrome/browser/aegis/aegis_service.h"  // nogncheck
++#include "chrome/browser/aegis/aegis_service_factory.h"  // nogncheck
+ 
+ namespace {
+ 
+diff --git a/chrome/browser/ui/startup/BUILD.gn b/chrome/browser/ui/startup/BUILD.gn
+index a53b38f5c21bb682c94e934a84b3fa603450d092..b05e350ce787c3b228c94fc09a46b33cc08c37fe 100644
+--- a/chrome/browser/ui/startup/BUILD.gn
++++ b/chrome/browser/ui/startup/BUILD.gn
+@@ -257,6 +257,7 @@ source_set("impl") {
+       "//chrome/common",
+       "//chrome/common:buildflags",
+       "//chrome/common:version_header",
++      "//chrome/common/aegis",
+       "//chrome/common/extensions",
+       "//chrome/installer/util:with_no_strings",
+       "//components/custom_handlers",
+diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
+index 635d54fa110be219b50af045aecfcfe04f621735..a7678a5193d18da9b906a8ea300655249071878c 100644
+--- a/chrome/browser/ui/views/profiles/BUILD.gn
++++ b/chrome/browser/ui/views/profiles/BUILD.gn
+@@ -295,6 +295,7 @@ if (toolkit_views) {
+       "//chrome/browser/ui/web_applications",
+       "//chrome/browser/webauthn",
+       "//chrome/common",
++      "//chrome/common/aegis",
+       "//components/feature_engagement/public:feature_constants",
+       "//components/policy/core/common",
+       "//components/prefs",
+@@ -425,6 +426,7 @@ if (is_win || is_mac || is_linux) {
+       "//chrome/browser/sync",
+       "//chrome/browser/ui:browser_commands",
+       "//chrome/browser/ui:managed_ui",
++      "//chrome/browser/ui:singleton_tabs",
+       "//chrome/browser/ui/dialogs:browser_dialogs",
+       "//chrome/browser/ui/hats",
+       "//chrome/browser/ui/navigator",
+@@ -443,6 +445,7 @@ if (is_win || is_mac || is_linux) {
+       "//chrome/browser/user_education",
+       "//chrome/browser/webauthn",
+       "//chrome/common",
++      "//chrome/common/aegis",
+       "//components/autofill/core/browser",
+       "//components/autofill/core/common",
+       "//components/feature_engagement/public",

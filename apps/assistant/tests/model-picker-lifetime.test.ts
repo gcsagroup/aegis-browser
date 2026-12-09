@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { JSDOM } from 'jsdom';
+import type { ISessions, SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client';
+import { createModelPicker } from '../src/client/model-picker.ts';
+
+test('disposing after ready is resolved but before its continuation prevents submission and leaked listeners', async () => {
+  // Focused scheduling seam, not an official Host/Client or browser acceptance.
+  const dom = new JSDOM('<button id="model-toggle"><span></span></button><div id="model-picker" hidden></div><input id="input">');
+  const listeners = new Set<() => void>(); let submissions = 0, released = 0;
+  const selection = { provider: 'test', model: 'old' };
+  const face = { getSnapshot: () => ({ next: selection, lastUsed: selection }), subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; } };
+  const binding = { sessionId: 'A', session: { getSnapshot:()=>({running:false,pendingSubmissions:[]}),projections: { faceOf: (key:string) => key==='inbox'?{getSnapshot:()=>({'next-step':[],'next-turn':[]})}:face } }, ctx: { remote: { session: {
+    modelCatalog: async () => ({ ok: true, value: { default: selection, routableProviders: ['test'], failures: [], groups: [{ id: 'test', name: 'test', models: [{ id: 'old', name: '旧模型' }, { id: 'new', name: '新模型' }] }] } }),
+    selectModel: async () => { ++submissions; return { ok: true, value: { selected: { provider: 'test', model: 'new' } } }; },
+  } } } } as unknown as SessionBinding;
+  const sessions = { retain: () => ({ ready: Promise.resolve(binding), release() { ++released; } }) } as unknown as ISessions;
+  const button = dom.window.document.getElementById('model-toggle') as HTMLButtonElement;
+  const panel = dom.window.document.getElementById('model-picker')!;
+  const picker = createModelPicker({ button, panel, sessions, busy: () => false, available: () => true, changed() {}, opened() {} });
+  try {
+    picker.bind(binding); await Promise.resolve(); await Promise.resolve(); button.click();
+    const choice = panel.querySelector<HTMLButtonElement>('[data-model-key="test/new"]'); assert.ok(choice); choice.click();
+    assert.equal(submissions,0,'selecting only stages the next request');const pending=picker.applySelection(binding);
+    picker.dispose(); await assert.rejects(pending);await Promise.resolve(); await Promise.resolve();
+    assert.equal(submissions, 0); assert.equal(released, 1); assert.equal(listeners.size, 0);
+  } finally { picker.dispose(); dom.window.close(); }
+});

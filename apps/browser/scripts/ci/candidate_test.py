@@ -215,6 +215,40 @@ class CandidateTests(unittest.TestCase):
             self.assertEqual(ci.windows_system_executable('taskkill.exe'),
                              str(taskkill.resolve()))
 
+    def test_pinned_browser_input_bytes_survive_autocrlf_checkout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            src, checkout = root / 'export', root / 'checkout'
+            src.mkdir()
+            def git(*args):
+                return ci.git(src, *args)
+            git('init', '-q'); git('config', 'user.name', 'CI test')
+            git('config', 'user.email', 'ci@example.invalid')
+            git('config', 'core.autocrlf', 'false')
+            (src / 'value').write_bytes(b'base\n')
+            git('add', 'value'); git('commit', '-qm', 'base')
+            (src / 'value').write_bytes(b'fixed\n')
+            git('commit', '-qam', 'fix')
+            mail = subprocess.check_output(
+                [ci.git_executable(), '-C', str(src), 'format-patch', '-1', '--stdout'])
+            (src / '.gitattributes').write_bytes((ci.ROOT / '.gitattributes').read_bytes())
+            asset = 'apps/browser/overlay/components/webui/version/resources/aegis_product_logo.svg'
+            inputs = {'apps/browser/patches/fix.patch': mail,
+                      'apps/browser/patches/v8/fix.patch': mail,
+                      asset: (ci.ROOT / asset).read_bytes()}
+            for name, data in inputs.items():
+                destination = src / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(data)
+            git('add', '.gitattributes', *inputs); git('commit', '-qm', 'export pinned browser inputs')
+            # Reproduce the Windows host setting at initial checkout, before any
+            # consumer can normalize or interpret the exported patch stream.
+            subprocess.run([ci.git_executable(), '-c', 'core.autocrlf=true', 'clone',
+                            '-q', str(src), str(checkout)], check=True, shell=False)
+            for name, data in inputs.items():
+                with self.subTest(path=name):
+                    self.assertEqual((checkout / name).read_bytes(), data)
+
     def test_real_git_replay_detects_wrong_tree_and_preserves_worktree(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

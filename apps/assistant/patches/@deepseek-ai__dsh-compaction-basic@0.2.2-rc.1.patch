@@ -1,0 +1,13 @@
+diff --git a/lib/index.js b/lib/index.js
+index 613b975a05f5b943c9948ecea3f6e56eaad8c46b..40a980c8019088d3a7e7cccc1cb64d9caa75011a 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -597,7 +597,7 @@ async function summarizeCompaction(dependencies, prepared, agent, compactionId,
+ 		content: frameSummary(summaryResult.summary),
+ 		source: compactCheckpointSource(compactionId, sourceCommandId)
+ 	});
+-	const framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage);
++	const framedSummaryTokenCount = dependencies.meter.estimateRequestMessage(checkpointMessage);
+ 	if (framedSummaryTokenCount >= prepared.shadowedRouteTokenCount) throw new Error(`summary is not smaller than the shadowed content (${framedSummaryTokenCount} estimated framed tokens >= ${prepared.shadowedRouteTokenCount})`);
+ 	return {
+ 		...prepared,

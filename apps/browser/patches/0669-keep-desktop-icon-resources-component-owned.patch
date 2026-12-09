@@ -1,0 +1,266 @@
+From 18c82a55aadd48e68f01a446d06e806e15b1eade Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:22:40 +0800
+Subject: [PATCH] Keep shared desktop icon targets in components resources
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+产品分支 b03fac06 原补丁 0639-keep-desktop-icon-resources-component-owned.patch。
+---
+ chrome/app/theme/BUILD.gn                     |  2 +-
+ .../app/theme/chrome_unscaled_resources.grd   |  4 +--
+ chrome/app/theme/gcsa_aegis/BUILD.gn          | 30 -------------------
+ chrome/app/theme/gcsa_aegis/desktop_icon.gni  |  7 -----
+ chrome/app/theme/gcsa_aegis/desktop_icon.py   | 22 --------------
+ chrome/browser/resources/aegis/BUILD.gn       |  2 +-
+ chrome/browser/resources/aegis_agent/BUILD.gn |  2 +-
+ components/resources/gcsa_aegis/BUILD.gn      | 30 +++++++++++++++++++
+ .../resources/gcsa_aegis/desktop_icon.gni     |  7 +++++
+ .../resources/gcsa_aegis/desktop_icon.py      | 22 ++++++++++++++
+ components/webui/version/resources/BUILD.gn   | 11 +++----
+ 11 files changed, 68 insertions(+), 71 deletions(-)
+ delete mode 100644 chrome/app/theme/gcsa_aegis/BUILD.gn
+ delete mode 100644 chrome/app/theme/gcsa_aegis/desktop_icon.gni
+ delete mode 100644 chrome/app/theme/gcsa_aegis/desktop_icon.py
+ create mode 100644 components/resources/gcsa_aegis/BUILD.gn
+ create mode 100644 components/resources/gcsa_aegis/desktop_icon.gni
+ create mode 100644 components/resources/gcsa_aegis/desktop_icon.py
+
+diff --git a/chrome/app/theme/BUILD.gn b/chrome/app/theme/BUILD.gn
+index f86738065d2a19806ef23276edb57dcff2b89109..061e5f6c7d541ff9f749b82ee120f767940ce13c 100644
+--- a/chrome/app/theme/BUILD.gn
++++ b/chrome/app/theme/BUILD.gn
+@@ -2,8 +2,8 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
+-import("//chrome/app/theme/gcsa_aegis/desktop_icon.gni")
+ import("//chrome/common/features.gni")
++import("//components/resources/gcsa_aegis/desktop_icon.gni")
+ import("//tools/grit/grit_rule.gni")
+ 
+ grit("theme_resources") {
+diff --git a/chrome/app/theme/chrome_unscaled_resources.grd b/chrome/app/theme/chrome_unscaled_resources.grd
+index 772965de51b85dbdcecd3700dabf15bb8d29dadf..307501ec7c14a1fbc68f4c5cdb5c728a76613cb2 100644
+--- a/chrome/app/theme/chrome_unscaled_resources.grd
++++ b/chrome/app/theme/chrome_unscaled_resources.grd
+@@ -86,8 +86,8 @@
+             <else> <!-- not _is_chrome_for_testing_branded -->
+               <if expr="pp_ifdef('aegis_desktop_app_icon')">
+                 <then>
+-                  <include name="IDR_PRODUCT_LOGO_SVG" file="${root_gen_dir}/chrome/app/theme/gcsa_aegis/product_logo.svg" use_base_dir="false" type="BINDATA" />
+-                  <include name="IDR_PRODUCT_LOGO_ANIMATION_SVG" file="${root_gen_dir}/chrome/app/theme/gcsa_aegis/product_logo_animation.svg" use_base_dir="false" type="BINDATA" />
++                  <include name="IDR_PRODUCT_LOGO_SVG" file="${root_gen_dir}/components/resources/gcsa_aegis/product_logo.svg" use_base_dir="false" type="BINDATA" />
++                  <include name="IDR_PRODUCT_LOGO_ANIMATION_SVG" file="${root_gen_dir}/components/resources/gcsa_aegis/product_logo_animation.svg" use_base_dir="false" type="BINDATA" />
+                 </then>
+                 <else>
+                   <include name="IDR_PRODUCT_LOGO_SVG" file="${branding_path_component}/product_logo.svg" type="BINDATA" />
+diff --git a/chrome/app/theme/gcsa_aegis/BUILD.gn b/chrome/app/theme/gcsa_aegis/BUILD.gn
+deleted file mode 100644
+index df492d8663fe56b8a4fc230ad08ae569457e5485..0000000000000000000000000000000000000000
+--- a/chrome/app/theme/gcsa_aegis/BUILD.gn
++++ /dev/null
+@@ -1,30 +0,0 @@
+-# 将安装器图标供给要求 SVG 的原生页面和各个 WebUI
+-# 的同源资源表。
+-import("//ui/webui/resources/tools/generate_grd.gni")
+-
+-action("desktop_icon") {
+-  script = "desktop_icon.py"
+-  inputs = [ "mac/Assets.xcassets/AppIcon.appiconset/appicon_256.png" ]
+-  outputs = [
+-    "$target_gen_dir/product_logo.svg",
+-    "$target_gen_dir/product_logo_animation.svg",
+-  ]
+-  args = rebase_path(inputs + outputs, root_build_dir)
+-}
+-
+-# 保留各页面的资源 ID 和相对 URL，受限的 Agent
+-# 页面也只读取本来源。
+-foreach(prefix,
+-        [
+-          "aegis",
+-          "aegis_agent",
+-          "version_ui",
+-        ]) {
+-  generate_grd("${prefix}_logo") {
+-    deps = [ ":desktop_icon" ]
+-    grd_prefix = prefix
+-    out_grd = "$target_gen_dir/${prefix}_logo.grdp"
+-    input_files_base_dir = rebase_path(target_gen_dir, root_build_dir)
+-    input_files = [ "product_logo.svg" ]
+-  }
+-}
+diff --git a/chrome/app/theme/gcsa_aegis/desktop_icon.gni b/chrome/app/theme/gcsa_aegis/desktop_icon.gni
+deleted file mode 100644
+index 8d8067e5bfc03d95753cd8060806374f0829dc92..0000000000000000000000000000000000000000
+--- a/chrome/app/theme/gcsa_aegis/desktop_icon.gni
++++ /dev/null
+@@ -1,7 +0,0 @@
+-# 桌面产品页共用安装器图标。其他平台及品牌仍从自己的资源包取图。
+-import("//build/config/chrome_build.gni")
+-
+-aegis_use_desktop_icon =
+-    branding_path_component == "gcsa_aegis" && (is_win || is_mac || is_linux)
+-aegis_icon_target = "//chrome/app/theme/gcsa_aegis"
+-aegis_icon_gen_dir = "$root_gen_dir/chrome/app/theme/gcsa_aegis"
+diff --git a/chrome/app/theme/gcsa_aegis/desktop_icon.py b/chrome/app/theme/gcsa_aegis/desktop_icon.py
+deleted file mode 100644
+index b9340835c38e652a0f2f2080b0a3fc8b476b293b..0000000000000000000000000000000000000000
+--- a/chrome/app/theme/gcsa_aegis/desktop_icon.py
++++ /dev/null
+@@ -1,22 +0,0 @@
+-"""将桌面应用 PNG 封装为 Chromium 产品页要求的独立 SVG，保持首次启动的淡入效果。"""
+-
+-import base64
+-from pathlib import Path
+-import sys
+-
+-
+-def write_icons(png: Path, static: Path, animated: Path) -> None:
+-    """内嵌原始 PNG，让作为 img 或背景加载的 SVG 无需访问外部文件。"""
+-    payload = base64.b64encode(png.read_bytes()).decode("ascii")
+-    fade = '<animate attributeName="opacity" from="0" to="1" dur="0.45s" fill="freeze"/>'
+-    for output, effect in ((static, ""), (animated, fade)):
+-        output.write_text(
+-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">\n'
+-            f'  <image width="256" height="256" href="data:image/png;base64,{payload}">'
+-            f'{effect}</image>\n</svg>\n',
+-            encoding="utf-8", newline="\n",
+-        )
+-
+-
+-if __name__ == "__main__":
+-    write_icons(*(Path(arg) for arg in sys.argv[1:]))
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index 04a4ba92af3dd175b88ef8cacd60f00926bf24d8..6262555f2c0646ff05e586c1f954c78ba5baa710 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -1,7 +1,7 @@
+ # Copyright 2026 GCSA
+ # Intended path: chrome/browser/resources/aegis/BUILD.gn
+ 
+-import("//chrome/app/theme/gcsa_aegis/desktop_icon.gni")
++import("//components/resources/gcsa_aegis/desktop_icon.gni")
+ import("//ui/webui/resources/tools/build_webui.gni")
+ 
+ generate_grd("enhancement_resources") {
+diff --git a/chrome/browser/resources/aegis_agent/BUILD.gn b/chrome/browser/resources/aegis_agent/BUILD.gn
+index 0dcde59fdf4a1dfcac464febbb98fe0054801c5a..db39fd07636012944e36d82e003b6cd159352477 100644
+--- a/chrome/browser/resources/aegis_agent/BUILD.gn
++++ b/chrome/browser/resources/aegis_agent/BUILD.gn
+@@ -1,6 +1,6 @@
+ # Copyright 2026 GCSA
+ 
+-import("//chrome/app/theme/gcsa_aegis/desktop_icon.gni")
++import("//components/resources/gcsa_aegis/desktop_icon.gni")
+ import("//ui/webui/resources/tools/build_webui.gni")
+ 
+ generate_grd("local_ai_resources") {
+diff --git a/components/resources/gcsa_aegis/BUILD.gn b/components/resources/gcsa_aegis/BUILD.gn
+new file mode 100644
+index 0000000000000000000000000000000000000000..596e576455a7b4ff8fa2d8a63dc41d4a626823ca
+--- /dev/null
++++ b/components/resources/gcsa_aegis/BUILD.gn
+@@ -0,0 +1,30 @@
++# 桌面 WebUI 和原生界面共用这些资源。版本页也由非 Chrome 组件打包，
++# 因此生成目标归属 components，仅将应用图标作为静态输入。
++import("//ui/webui/resources/tools/generate_grd.gni")
++
++action("desktop_icon") {
++  script = "desktop_icon.py"
++  inputs = [ "//chrome/app/theme/gcsa_aegis/product_logo_256.png" ]
++  outputs = [
++    "$target_gen_dir/product_logo.svg",
++    "$target_gen_dir/product_logo_animation.svg",
++  ]
++  args = rebase_path(inputs + outputs, root_build_dir)
++}
++
++# 保留各页面的资源 ID 和相对 URL，受限的 Agent
++# 页面也只读取本来源。
++foreach(prefix,
++        [
++          "aegis",
++          "aegis_agent",
++          "version_ui",
++        ]) {
++  generate_grd("${prefix}_logo") {
++    deps = [ ":desktop_icon" ]
++    grd_prefix = prefix
++    out_grd = "$target_gen_dir/${prefix}_logo.grdp"
++    input_files_base_dir = rebase_path(target_gen_dir, root_build_dir)
++    input_files = [ "product_logo.svg" ]
++  }
++}
+diff --git a/components/resources/gcsa_aegis/desktop_icon.gni b/components/resources/gcsa_aegis/desktop_icon.gni
+new file mode 100644
+index 0000000000000000000000000000000000000000..30003231f93afcc85597c375b7c18b4d7fe56b84
+--- /dev/null
++++ b/components/resources/gcsa_aegis/desktop_icon.gni
+@@ -0,0 +1,7 @@
++# 桌面产品页共用安装器图标。其他平台及品牌仍从自己的资源包取图。
++import("//build/config/chrome_build.gni")
++
++aegis_use_desktop_icon =
++    branding_path_component == "gcsa_aegis" && (is_win || is_mac || is_linux)
++aegis_icon_target = "//components/resources/gcsa_aegis"
++aegis_icon_gen_dir = "$root_gen_dir/components/resources/gcsa_aegis"
+diff --git a/components/resources/gcsa_aegis/desktop_icon.py b/components/resources/gcsa_aegis/desktop_icon.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a60b7630fbeb3bcfc6e017d2b0765b071f76d96e
+--- /dev/null
++++ b/components/resources/gcsa_aegis/desktop_icon.py
+@@ -0,0 +1,22 @@
++"""把桌面品牌 PNG 封装成独立 SVG，供原生启动流程和 WebUI 共用。"""
++
++import base64
++from pathlib import Path
++import sys
++
++
++def write_icons(png: Path, static: Path, animated: Path) -> None:
++    """内嵌原始 PNG，让作为 img 或背景加载的 SVG 无需访问外部文件。"""
++    payload = base64.b64encode(png.read_bytes()).decode("ascii")
++    fade = '<animate attributeName="opacity" from="0" to="1" dur="0.45s" fill="freeze"/>'
++    for output, effect in ((static, ""), (animated, fade)):
++        output.write_text(
++            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">\n'
++            f'  <image width="256" height="256" href="data:image/png;base64,{payload}">'
++            f'{effect}</image>\n</svg>\n',
++            encoding="utf-8", newline="\n",
++        )
++
++
++if __name__ == "__main__":
++    write_icons(*(Path(arg) for arg in sys.argv[1:]))
+diff --git a/components/webui/version/resources/BUILD.gn b/components/webui/version/resources/BUILD.gn
+index 303e01b761a4986a80ef2c92e721c997953a56ac..32a8bffb5f79f165006591e5fcb6a46e9fec92f6 100644
+--- a/components/webui/version/resources/BUILD.gn
++++ b/components/webui/version/resources/BUILD.gn
+@@ -2,7 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
+-import("//build/config/chrome_build.gni")
++import("//components/resources/gcsa_aegis/desktop_icon.gni")
+ import("//ui/webui/resources/tools/build_webui.gni")
+ 
+ build_webui("build") {
+@@ -12,12 +12,9 @@ build_webui("build") {
+     "about_version.css",
+     "about_version.html",
+   ]
+-  if (branding_path_component == "gcsa_aegis" &&
+-      (is_win || is_mac || is_linux)) {
+-    # Components cannot depend on Chrome targets. The component-owned resource
+-    # preserves the installed application image and the existing resource URL.
+-    extra_grdp_deps = []
+-    extra_grdp_files = [ "aegis_product_logo.grdp" ]
++  if (aegis_use_desktop_icon) {
++    extra_grdp_deps = [ "$aegis_icon_target:version_ui_logo" ]
++    extra_grdp_files = [ "$aegis_icon_gen_dir/version_ui_logo.grdp" ]
+   } else {
+     static_files += [ "product_logo.svg" ]
+   }

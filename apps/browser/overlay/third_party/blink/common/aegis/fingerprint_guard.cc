@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "base/no_destructor.h"
 #include "base/rand_util.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/stringprintf.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/synchronization/lock.h"
@@ -106,6 +108,62 @@ std::vector<uint8_t> SnapshotSecret() {
   FingerprintGuardState& state = State();
   base::AutoLock lock(state.lock);
   return state.secret;
+}
+
+struct SiteBrowsingRules {
+  base::Lock lock;
+  std::map<std::string, std::string> languages;
+  std::map<std::string, std::string> time_zones;
+  std::map<std::string, std::string> sample_modes;
+  std::map<std::string, std::string> geolocation_pins;
+  std::map<std::string, std::string> user_agents;
+  uint64_t launch_nonce = 0;
+};
+
+SiteBrowsingRules& BrowsingRules() {
+  static base::NoDestructor<SiteBrowsingRules> rules;
+  return *rules;
+}
+
+std::map<std::string, std::string> ParseRules(std::string_view serialized) {
+  std::map<std::string, std::string> rules;
+  for (std::string_view line :
+       base::SplitStringPiece(serialized, "\n", base::TRIM_WHITESPACE,
+                              base::SPLIT_WANT_NONEMPTY)) {
+    const size_t tab = line.find('\t');
+    if (tab == std::string_view::npos || tab == 0 || tab + 1 >= line.size()) {
+      continue;
+    }
+    rules.insert_or_assign(std::string(line.substr(0, tab)),
+                           std::string(line.substr(tab + 1)));
+  }
+  return rules;
+}
+
+std::string NormalizeHost(std::string_view host) {
+  std::string normalized = base::ToLowerASCII(host);
+  while (!normalized.empty() && normalized.back() == '.') {
+    normalized.pop_back();
+  }
+  return normalized;
+}
+
+std::string LookupLanguage(const std::map<std::string, std::string>& rules,
+                           std::string_view host) {
+  const std::string normalized = NormalizeHost(host);
+  const std::string site = SiteKeyForHost(normalized);
+  const std::string key = (!normalized.empty() && normalized == site)
+                              ? "host/" + normalized
+                              : normalized;
+  if (const auto exact = rules.find(key); exact != rules.end()) {
+    return exact->second;
+  }
+  if (key != site) {
+    if (const auto inherited = rules.find(site); inherited != rules.end()) {
+      return inherited->second;
+    }
+  }
+  return std::string();
 }
 
 }  // namespace
@@ -211,6 +269,246 @@ uint64_t FarblingTokenForHost(std::string_view host) {
   return site.empty() ? 0
                       : FarblingTokenForSite("https://" + site,
                                              FarblingSurface::kCanvas);
+}
+
+bool ParseGeolocationPin(std::string_view value,
+                         double* latitude,
+                         double* longitude) {
+  const size_t comma = value.find(',');
+  if (comma == std::string_view::npos || comma == 0 || comma + 1 >= value.size()) {
+    return false;
+  }
+  double lat = 0;
+  double lng = 0;
+  if (!base::StringToDouble(value.substr(0, comma), &lat) ||
+      !base::StringToDouble(value.substr(comma + 1), &lng)) {
+    return false;
+  }
+  if (lat < -90.0 || lat > 90.0 || lng < -180.0 || lng > 180.0) {
+    return false;
+  }
+  *latitude = lat;
+  *longitude = lng;
+  return true;
+}
+
+void SetSiteBrowsingRules(std::string_view content_languages,
+                          std::string_view time_zones,
+                          std::string_view sample_modes,
+                          std::string_view geolocation_pins,
+                          std::string_view user_agents,
+                          uint64_t launch_nonce) {
+  SiteBrowsingRules& rules = BrowsingRules();
+  base::AutoLock lock(rules.lock);
+  rules.languages = ParseRules(content_languages);
+  rules.time_zones = ParseRules(time_zones);
+  rules.sample_modes = ParseRules(sample_modes);
+  rules.geolocation_pins = ParseRules(geolocation_pins);
+  rules.user_agents = ParseRules(user_agents);
+  rules.launch_nonce = launch_nonce;
+}
+
+std::string SiteContentLanguageForHost(std::string_view host) {
+  SiteBrowsingRules& rules = BrowsingRules();
+  base::AutoLock lock(rules.lock);
+  return LookupLanguage(rules.languages, host);
+}
+
+std::string SiteTimeZoneForHost(std::string_view host) {
+  SiteBrowsingRules& rules = BrowsingRules();
+  base::AutoLock lock(rules.lock);
+  const auto found = rules.time_zones.find(NormalizeHost(host));
+  return found == rules.time_zones.end() ? std::string() : found->second;
+}
+
+std::string SiteUserAgentForHost(std::string_view host) {
+  SiteBrowsingRules& rules = BrowsingRules();
+  base::AutoLock lock(rules.lock);
+  const auto found = rules.user_agents.find(NormalizeHost(host));
+  return found == rules.user_agents.end() ? std::string() : found->second;
+}
+
+std::string PlatformForSiteUserAgent(std::string_view user_agent) {
+  if (user_agent.find("Windows") != std::string_view::npos) {
+    return "Win32";
+  }
+  if (user_agent.find("Android") != std::string_view::npos) {
+    return "Linux armv8l";
+  }
+  if (user_agent.find("iPhone") != std::string_view::npos ||
+      user_agent.find("iPad") != std::string_view::npos) {
+    return "iPhone";
+  }
+  if (user_agent.find("Macintosh") != std::string_view::npos) {
+    return "MacIntel";
+  }
+  if (user_agent.find("Linux") != std::string_view::npos) {
+    return "Linux x86_64";
+  }
+  return {};
+}
+
+std::string ClientHintPlatformForUserAgent(std::string_view user_agent) {
+  if (user_agent.find("Android") != std::string_view::npos) {
+    return "Android";
+  }
+  if (user_agent.find("iPhone") != std::string_view::npos ||
+      user_agent.find("iPad") != std::string_view::npos) {
+    return "iOS";
+  }
+  if (user_agent.find("Windows") != std::string_view::npos) {
+    return "Windows";
+  }
+  if (user_agent.find("Macintosh") != std::string_view::npos) {
+    return "macOS";
+  }
+  if (user_agent.find("Linux") != std::string_view::npos) {
+    return "Linux";
+  }
+  return {};
+}
+
+bool SiteUserAgentIsMobile(std::string_view user_agent) {
+  return user_agent.find("Android") != std::string_view::npos ||
+         user_agent.find("iPhone") != std::string_view::npos ||
+         user_agent.find("iPad") != std::string_view::npos ||
+         user_agent.find(" Mobile") != std::string_view::npos;
+}
+
+void ApplySiteUserAgentMetadata(std::string_view host,
+                                UserAgentMetadata* metadata) {
+  if (!metadata) {
+    return;
+  }
+  const std::string user_agent = SiteUserAgentForHost(host);
+  const std::string platform = ClientHintPlatformForUserAgent(user_agent);
+  if (user_agent.empty() || platform.empty()) {
+    return;
+  }
+  metadata->platform = platform;
+  metadata->mobile = SiteUserAgentIsMobile(user_agent);
+  metadata->wow64 = false;
+  if (user_agent.find("Windows") != std::string::npos) {
+    metadata->platform_version = "10.0.0";
+    metadata->architecture = "x86";
+    metadata->bitness = "64";
+    metadata->model.clear();
+    metadata->form_factors = {kDesktopFormFactor};
+  } else if (user_agent.find("Android") != std::string::npos) {
+    metadata->platform_version = "14.0.0";
+    metadata->architecture = "arm";
+    metadata->bitness = "64";
+    metadata->model =
+        user_agent.find("Pixel 8") != std::string::npos ? "Pixel 8" : "";
+    metadata->form_factors = {kMobileFormFactor};
+  } else if (user_agent.find("iPhone") != std::string::npos ||
+             user_agent.find("iPad") != std::string::npos) {
+    metadata->platform_version = "17.0.0";
+    metadata->architecture = "arm";
+    metadata->bitness = "64";
+    metadata->model =
+        user_agent.find("iPad") != std::string::npos ? "iPad" : "iPhone";
+    metadata->form_factors = {user_agent.find("iPad") != std::string::npos
+                                  ? kTabletFormFactor
+                                  : kMobileFormFactor};
+  } else if (user_agent.find("Linux") != std::string::npos) {
+    metadata->platform_version = "6.5.0";
+    metadata->architecture = "x86";
+    metadata->bitness = "64";
+    metadata->model.clear();
+    metadata->form_factors = {kDesktopFormFactor};
+  }
+}
+
+bool SiteGeolocationPinForHost(std::string_view host,
+                               double* latitude,
+                               double* longitude) {
+  if (!latitude || !longitude) {
+    return false;
+  }
+  SiteBrowsingRules& rules = BrowsingRules();
+  base::AutoLock lock(rules.lock);
+  const auto found = rules.geolocation_pins.find(NormalizeHost(host));
+  if (found == rules.geolocation_pins.end()) {
+    return false;
+  }
+  return ParseGeolocationPin(found->second, latitude, longitude);
+}
+
+FingerprintSampleMode FingerprintSampleModeForHost(std::string_view host) {
+  SiteBrowsingRules& rules = BrowsingRules();
+  base::AutoLock lock(rules.lock);
+  const auto found = rules.sample_modes.find(NormalizeHost(host));
+  if (found == rules.sample_modes.end()) {
+    return FingerprintSampleMode::kFollow;
+  }
+  if (found->second == "fixed") {
+    return FingerprintSampleMode::kFixed;
+  }
+  if (found->second == "launch") {
+    return FingerprintSampleMode::kLaunch;
+  }
+  return FingerprintSampleMode::kFollow;
+}
+
+uint64_t FingerprintEpochForMode(FingerprintSampleMode mode,
+                                uint64_t launch_nonce,
+                                int64_t now_unix_seconds) {
+  if (mode == FingerprintSampleMode::kFixed) {
+    return 0;
+  }
+  if (mode == FingerprintSampleMode::kLaunch && launch_nonce != 0) {
+    return launch_nonce;
+  }
+  return static_cast<uint64_t>(now_unix_seconds) / kSecondsPerWeek;
+}
+
+uint64_t CurrentFingerprintEpochForHost(std::string_view host) {
+  SiteBrowsingRules& rules = BrowsingRules();
+  FingerprintSampleMode mode;
+  uint64_t nonce = 0;
+  {
+    base::AutoLock lock(rules.lock);
+    const auto found = rules.sample_modes.find(NormalizeHost(host));
+    if (found == rules.sample_modes.end() || found->second == "follow") {
+      mode = FingerprintSampleMode::kFollow;
+    } else if (found->second == "fixed") {
+      mode = FingerprintSampleMode::kFixed;
+    } else if (found->second == "launch") {
+      mode = FingerprintSampleMode::kLaunch;
+    } else {
+      mode = FingerprintSampleMode::kFollow;
+    }
+    nonce = rules.launch_nonce;
+  }
+  const int64_t now =
+      static_cast<int64_t>(base::Time::Now().InSecondsFSinceUnixEpoch());
+  return FingerprintEpochForMode(mode, nonce, now);
+}
+
+uint64_t FarblingTokenForSiteAtEpoch(std::string_view schemeful_top_level_site,
+                                    FarblingSurface surface,
+                                    uint64_t epoch) {
+  return ComputeFarblingTokenForTesting(SnapshotSecret(),
+                                        schemeful_top_level_site, surface,
+                                        epoch);
+}
+
+std::string FingerprintSampleMark(std::string_view host,
+                                 base::span<const uint8_t> secret,
+                                 FingerprintSampleMode mode,
+                                 uint64_t launch_nonce,
+                                 int64_t now_unix_seconds) {
+  const std::string site = SiteKeyForHost(NormalizeHost(host));
+  if (site.empty() || secret.size() != kFarblingSecretSize) {
+    return std::string();
+  }
+  const uint64_t token = ComputeFarblingTokenForTesting(
+      secret, "https://" + site, FarblingSurface::kCanvas,
+      FingerprintEpochForMode(mode, launch_nonce, now_unix_seconds));
+  const uint32_t mark =
+      static_cast<uint32_t>(token ^ (token >> 32));
+  return base::StringPrintf("%08x", mark);
 }
 
 uint64_t BucketWebGPUMaxBufferSize(uint64_t actual) {

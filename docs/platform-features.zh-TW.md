@@ -65,6 +65,16 @@
 | Windows帳戶、本機核心與診斷分享 | 未移植 | 原始碼接入 | 未移植 | 未移植 |
 | Mac內部Access Options | 原始碼接入 | 未移植 | 未移植 | 未移植 |
 | 桌面網址列權限與焦點恢復 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
+| Mac 站點內容語言與重新導向範圍 | 原始碼接入 | 未移植 | 部分 | 部分 |
+| Android 網頁資訊中的站點內容語言 | 部分 | 未移植 | 原始碼接入 | 部分 |
+| Mac 精確主機指紋防護例外 | 原始碼接入 | 未移植 | 未移植 | 未移植 |
+| Mac 跨站儲存隔離 | 原始碼接入 | 未移植 | 未移植 | 未移植 |
+| Mac 網頁電池資訊保護 | 原始碼接入 | 未移植 | 未移植 | 未移植 |
+| Mac 嚴格站點代理與預連線隔離 | 原始碼接入 | 未移植 | 未移植 | 未移植 |
+| 桌面盾牌風險和站點防護開關 | 原始碼接入 | 原始碼接入 | 未移植 | 部分 |
+| Windows 訂閱節點、本站分流與登入入口 | 未移植 | 原始碼接入 | 未移植 | 未移植 |
+| 桌面原生設定、下載入口與返回行為 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
+| 桌面內建頁面位址、圖示和產品標識 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
 
 ## iOS 範圍與依據
 
@@ -521,6 +531,86 @@ iOS 模擬器證據：[docs/audit/site-enhancement-markdown-2026-10-13.zh-CN.md]
 `desktop-omnibox-permission-focus` — 本條目僅涵蓋桌面 Views/WebUI 網址列視窗，不適用於本端；行動端權限及焦點行為須獨立驗收。
 
 原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/browser/patches/0555-complete-aim-permission-dismissal-focus.patch](../apps/browser/patches/0555-complete-aim-permission-dismissal-focus.patch) · [apps/browser/patches/0556-complete-permission-focus-across-voice-and-window-handoff.patch](../apps/browser/patches/0556-complete-permission-focus-across-voice-and-window-handoff.patch)
+
+本項未完成本輪執行驗收。
+
+### Mac 站點內容語言與重新導向範圍
+
+`mac-site-content-language` — 本端有獨立的網站設定入口，適用範圍與驗收依該端實作核對。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift)
+
+本項未完成本輪執行驗收。
+
+### Android 網頁資訊中的站點內容語言
+
+`android-site-content-language` — 本端有獨立的網站設定入口，適用範圍與驗收依該端實作核對。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift)
+
+本項未完成本輪執行驗收。
+
+### Mac 精確主機指紋防護例外
+
+`mac-site-fingerprint-exceptions` — 此項合約限定於 macOS，本端未登記同一實作。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本項未完成本輪執行驗收。
+
+### Mac 跨站儲存隔離
+
+`mac-storage-partition` — 此項合約限定於 macOS，本端未登記同一實作。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本項未完成本輪執行驗收。
+
+### Mac 網頁電池資訊保護
+
+`mac-web-battery` — 此項合約限定於 macOS，本端未登記同一實作。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本項未完成本輪執行驗收。
+
+### Mac 嚴格站點代理與預連線隔離
+
+`mac-strict-site-proxy` — 此項合約限定於 macOS，本端未登記同一實作。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本項未完成本輪執行驗收。
+
+### 桌面盾牌風險和站點防護開關
+
+`desktop-shield-site-protection` — 本端有獨立的網站設定入口，適用範圍與驗收依該端實作核對。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
+
+本項未完成本輪執行驗收。
+
+### Windows 訂閱節點、本站分流與登入入口
+
+`windows-subscription-route` — 此項合約限定於 Windows，本端未登記同一實作。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本項未完成本輪執行驗收。
+
+### 桌面原生設定、下載入口與返回行為
+
+`desktop-settings-navigation` — 此項合約限定於 macOS / Windows，本端未登記同一實作。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本項未完成本輪執行驗收。
+
+### 桌面內建頁面位址、圖示和產品標識
+
+`desktop-internal-address-branding` — 此項合約限定於 macOS / Windows，本端未登記同一實作。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
 
 本項未完成本輪執行驗收。
 

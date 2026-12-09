@@ -1,0 +1,1563 @@
+From d25576477a7eb31f99b88f1b751b1494311e7501 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:51 +0800
+Subject: [PATCH] aegis dsh sidebar chat
+
+---
+ ...ent_browser_client_navigation_throttles.cc |   7 +
+ chrome/browser/ui/views/side_panel/BUILD.gn   |   5 +
+ .../aegis_agent/aegis_agent_side_panel.cc     |   9 +
+ .../aegis_agent/assistant_page_policy.cc      | 165 ++++++
+ .../aegis_agent/assistant_page_policy.h       |  33 ++
+ .../aegis_agent/assistant_side_panel_view.cc  | 422 ++++++++++++++++
+ .../aegis_agent/assistant_side_panel_view.h   | 124 +++++
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  |   3 +
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    |   4 +
+ .../ui/webui/aegis_agent/assistant_runtime.cc | 477 ++++++++++++++++++
+ .../ui/webui/aegis_agent/assistant_runtime.h  | 145 ++++++
+ 11 files changed, 1394 insertions(+)
+ create mode 100644 chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.cc
+ create mode 100644 chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h
+ create mode 100644 chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+ create mode 100644 chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+
+diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+index c3e513a9b1449ab83b9672a7a6778e700703ce0c..f0f036d3995b0ee1200b98c5af50d06b32251cc6 100644
+--- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
++++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+@@ -109,6 +109,7 @@
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/lens/lens_overlay_side_panel_navigation_throttle.h"
+ #include "chrome/browser/ui/read_anything/read_anything_side_panel_navigation_throttle.h"
++#include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h"
+ #include "chrome/browser/ui/web_applications/tabbed_web_app_navigation_throttle.h"
+ #include "chrome/browser/ui/web_applications/webui_web_app_navigation_throttle.h"
+ #include "chrome/browser/ui/webui/image/image_navigation_throttle.h"
+@@ -646,6 +647,9 @@ void CreateAndAddChromeThrottlesForNavigation(
+   glic::GlicGuestNavigationThrottle::MaybeCreateAndAdd(registry);
+ 
+   pwc::PwcNavigationThrottle::MaybeCreateAndAdd(registry);
++#if !BUILDFLAG(IS_ANDROID)
++  aegis::assistant::MaybeCreateAndAddAssistantPageNavigationThrottle(registry);
++#endif
+ }
+ 
+ void CreateAndAddChromeThrottlesForCommitWithoutUrlLoader(
+@@ -662,6 +666,9 @@ void CreateAndAddChromeThrottlesForCommitWithoutUrlLoader(
+   // navigations that commit without a URL loader (e.g. a subframe navigating
+   // the main frame to about:blank), which never reach WillStartRequest().
+   pwc::PwcNavigationThrottle::MaybeCreateAndAdd(registry);
++#if !BUILDFLAG(IS_ANDROID)
++  aegis::assistant::MaybeCreateAndAddAssistantPageNavigationThrottle(registry);
++#endif
+ 
+   glic::GlicGuestNavigationThrottle::MaybeCreateAndAdd(registry);
+ 
+diff --git a/chrome/browser/ui/views/side_panel/BUILD.gn b/chrome/browser/ui/views/side_panel/BUILD.gn
+index 4594562f9a577492f85bfac12301b697a7eb02b5..65e9dabba6d6f2c46f59678b25ee1d48f5cf7d88 100644
+--- a/chrome/browser/ui/views/side_panel/BUILD.gn
++++ b/chrome/browser/ui/views/side_panel/BUILD.gn
+@@ -11,6 +11,10 @@ source_set("side_panel") {
+   sources = [
+     "aegis_agent/aegis_agent_side_panel.cc",
+     "aegis_agent/aegis_agent_side_panel.h",
++    "aegis_agent/assistant_page_policy.cc",
++    "aegis_agent/assistant_page_policy.h",
++    "aegis_agent/assistant_side_panel_view.cc",
++    "aegis_agent/assistant_side_panel_view.h",
+     "bookmarks/bookmarks_side_panel_coordinator.cc",
+     "bookmarks/bookmarks_side_panel_coordinator.h",
+     "comments/comments_side_panel_coordinator.cc",
+@@ -170,6 +174,7 @@ source_set("side_panel") {
+     "//net",
+     "//services/metrics/public/cpp:metrics_cpp",
+     "//services/metrics/public/cpp:ukm_builders",
++    "//services/network/public/cpp",
+     "//skia",
+     "//third_party/abseil-cpp:absl",
+     "//third_party/blink/public/common",
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+index 49ed9a8cbce3be621fb7107062f24649e9e8df6b..be512c65532bcfa51c53eb75d5519f79048a548d 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.cc
+@@ -13,8 +13,10 @@
+ #include "chrome/browser/ui/side_panel/side_panel_entry.h"
+ #include "chrome/browser/ui/side_panel/side_panel_registry.h"
+ #include "chrome/browser/ui/side_panel/side_panel_ui.h"
++#include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h"
+ #include "chrome/browser/ui/views/side_panel/side_panel_web_ui_view.h"
+ #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
+ #include "chrome/browser/ui/webui/top_chrome/webui_contents_wrapper.h"
+ #include "chrome/common/aegis/features.h"
+ #include "chrome/common/webui_url_constants.h"
+@@ -30,6 +32,10 @@ namespace {
+ 
+ std::unique_ptr<views::View> CreateAgentView(BrowserWindowInterface* browser,
+                                              SidePanelEntryScope& scope) {
++  if (aegis::assistant::IsAssistantMode()) {
++    return std::make_unique<aegis::assistant::AssistantSidePanelView>(
++        browser->GetProfile());
++  }
+   return std::make_unique<SidePanelWebUIViewT<AegisAgentUI>>(
+       scope, base::RepeatingClosure(), base::RepeatingClosure(),
+       std::make_unique<WebUIContentsWrapperT<AegisAgentUI>>(
+@@ -40,6 +46,9 @@ std::unique_ptr<views::View> CreateAgentView(BrowserWindowInterface* browser,
+ }  // namespace
+ 
+ bool IsAegisAgentSidePanelSupported(Profile* profile) {
++  if (aegis::assistant::IsAssistantMode()) {
++    return aegis::assistant::IsAssistantProfileSupported(profile);
++  }
+   return aegis::IsAegisProfileSupported(profile) &&
+          base::FeatureList::IsEnabled(aegis::features::kAegisAgent);
+ }
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..75a55e4bc37cfa02bcab8b340b31b9f43b1a5259
+--- /dev/null
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.cc
+@@ -0,0 +1,165 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h"
++
++#include <memory>
++#include <string>
++#include <utility>
++
++#include "base/supports_user_data.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_entry.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/navigation_throttle.h"
++#include "content/public/browser/navigation_throttle_registry.h"
++#include "content/public/browser/web_contents.h"
++#include "net/base/net_errors.h"
++#include "net/http/http_response_headers.h"
++#include "url/gurl.h"
++#include "url/origin.h"
++
++namespace aegis::assistant {
++namespace {
++
++// The key and policy type are private; a renderer cannot opt an ordinary tab in.
++const char kAssistantPagePolicyKey[] = "aegis_assistant_page_policy";
++
++bool IsFreshWebContents(content::WebContents* web_contents) {
++  auto& controller = web_contents->GetController();
++  const auto* entry = controller.GetLastCommittedEntry();
++  // M155 creates one initial blank entry even before the first navigation.
++  // Reject reused/restored contents with pre-policy history or an active load.
++  return controller.IsInitialNavigation() && controller.GetEntryCount() == 1 &&
++         entry && entry->IsInitialEntry() && !entry->IsRestored() &&
++         !controller.GetPendingEntry();
++}
++
++class AssistantPagePolicy : public base::SupportsUserData::Data {
++ public:
++  AssistantPagePolicy(const GURL& root,
++                      base::RepeatingCallback<bool()> service_current)
++      : root_(root),
++        origin_(url::Origin::Create(root)),
++        service_current_(std::move(service_current)) {}
++
++  bool Allows(content::NavigationHandle& navigation) const {
++    if (service_current_.is_null() || !service_current_.Run()) {
++      return false;
++    }
++    // Document requests only. Fetch/SSE/other subresources do not pass through
++    // a NavigationThrottle and retain their existing server authorization.
++    return navigation.IsInPrimaryMainFrame() &&
++           navigation.GetRequestMethod() == "GET" &&
++           !navigation.IsPost() &&
++           url::Origin::Create(navigation.GetURL()) == origin_ &&
++           navigation.GetURL().GetWithoutRef() == root_;
++  }
++
++ private:
++  // The capability never enters this object or a diagnostic.
++  const GURL root_;
++  const url::Origin origin_;
++  const base::RepeatingCallback<bool()> service_current_;
++};
++
++AssistantPagePolicy* GetPolicy(content::WebContents* web_contents) {
++  return web_contents
++             ? static_cast<AssistantPagePolicy*>(
++                   web_contents->GetUserData(kAssistantPagePolicyKey))
++             : nullptr;
++}
++
++class AssistantPageNavigationThrottle : public content::NavigationThrottle {
++ public:
++  explicit AssistantPageNavigationThrottle(
++      content::NavigationThrottleRegistry& registry)
++      : content::NavigationThrottle(registry) {}
++
++  ThrottleCheckResult WillStartRequest() override {
++    return Allows() ? PROCEED : CANCEL_AND_IGNORE;
++  }
++
++  ThrottleCheckResult WillRedirectRequest() override {
++    // Even an HTTP redirect back to this same root is not part of the carrier
++    // contract. Check the runtime guard again, then fail closed in all cases.
++    Allows();
++    return CANCEL_AND_IGNORE;
++  }
++
++  ThrottleCheckResult WillProcessResponse() override {
++    const auto* headers = navigation_handle()->GetResponseHeaders();
++    if (!Allows() || navigation_handle()->IsErrorPage() ||
++        navigation_handle()->GetNetErrorCode() != net::OK || !headers ||
++        headers->response_code() != 200) {
++      return CANCEL_AND_IGNORE;
++    }
++    return PROCEED;
++  }
++
++  ThrottleCheckResult WillFailRequest() override {
++    // Never replace a failed service request with a committed browser error
++    // document that could be mistaken for the assistant page.
++    Allows();
++    return CANCEL_AND_IGNORE;
++  }
++
++  ThrottleCheckResult WillCommitWithoutUrlLoader() override {
++    // About/data/blob documents and non-primary frames are not allowed. The
++    // root's same-document removal of its bootstrap fragment remains valid.
++    // Renderer-synchronous history mutations do not run navigation throttles;
++    // they do not fetch or grant access to another document or service.
++    return Allows() && navigation_handle()->IsSameDocument()
++               ? PROCEED
++               : CANCEL_AND_IGNORE;
++  }
++
++  const char* GetNameForLogging() override {
++    return "AegisAssistantPageNavigationThrottle";
++  }
++
++ private:
++  bool Allows() const {
++    auto* policy = GetPolicy(navigation_handle()->GetWebContents());
++    return policy && policy->Allows(*navigation_handle());
++  }
++};
++
++}  // namespace
++
++bool AttachAssistantPagePolicy(
++    content::WebContents* web_contents,
++    const GURL& bootstrap_url,
++    base::RepeatingCallback<bool()> service_current) {
++  if (!web_contents || !IsAssistantMode() ||
++      !IsAssistantProfileSupported(
++          Profile::FromBrowserContext(web_contents->GetBrowserContext())) ||
++      GetPolicy(web_contents) || !IsFreshWebContents(web_contents) ||
++      !bootstrap_url.is_valid() || !bootstrap_url.SchemeIs("http") ||
++      bootstrap_url.host() != "127.0.0.1" || !bootstrap_url.has_port() ||
++      bootstrap_url.IntPort() <= 0 || bootstrap_url.IntPort() > 65535 ||
++      bootstrap_url.has_username() || bootstrap_url.has_password() ||
++      bootstrap_url.path() != "/" || bootstrap_url.has_query() ||
++      !bootstrap_url.has_ref() || bootstrap_url.ref().size() != 64 ||
++      bootstrap_url.ref().find_first_not_of("0123456789abcdef") !=
++          std::string::npos ||
++      service_current.is_null() || !service_current.Run()) {
++    return false;
++  }
++  web_contents->SetUserData(
++      kAssistantPagePolicyKey,
++      std::make_unique<AssistantPagePolicy>(bootstrap_url.GetWithoutRef(),
++                                            std::move(service_current)));
++  return true;
++}
++
++void MaybeCreateAndAddAssistantPageNavigationThrottle(
++    content::NavigationThrottleRegistry& registry) {
++  if (GetPolicy(registry.GetNavigationHandle().GetWebContents())) {
++    registry.AddThrottle(
++        std::make_unique<AssistantPageNavigationThrottle>(registry));
++  }
++}
++
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a808190ae544b40d26eabe1b7d72eaf29f297d0
+--- /dev/null
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h
+@@ -0,0 +1,33 @@
++// Copyright 2026 GCSA
++
++#ifndef CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_AEGIS_AGENT_ASSISTANT_PAGE_POLICY_H_
++#define CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_AEGIS_AGENT_ASSISTANT_PAGE_POLICY_H_
++
++#include "base/functional/callback.h"
++
++class GURL;
++
++namespace content {
++class NavigationThrottleRegistry;
++class WebContents;
++}  // namespace content
++
++namespace aegis::assistant {
++
++// Only the native assistant carrier may attach this policy, before its fresh
++// WebContents starts any navigation. The bootstrap fragment is validated but
++// not retained. The native guard must remain a passive lifetime/identity check;
++// it must not destroy or navigate the WebContents while a throttle is running.
++bool AttachAssistantPagePolicy(
++    content::WebContents* web_contents,
++    const GURL& bootstrap_url,
++    base::RepeatingCallback<bool()> service_current);
++
++// Called for both network navigations and commits without a URL loader. Normal
++// tabs without the native-only policy UserData do not receive this throttle.
++void MaybeCreateAndAddAssistantPageNavigationThrottle(
++    content::NavigationThrottleRegistry& registry);
++
++}  // namespace aegis::assistant
++
++#endif  // CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_AEGIS_AGENT_ASSISTANT_PAGE_POLICY_H_
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..887d33af13f5b481babb33a6410b1c00fdeb505a
+--- /dev/null
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+@@ -0,0 +1,422 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h"
++
++#include <utility>
++#include <optional>
++#include <string_view>
++
++#include "base/functional/bind.h"
++#include "base/location.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/time/time.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/side_panel/side_panel_content_proxy.h"
++#include "chrome/browser/ui/side_panel/side_panel_util.h"
++#include "chrome/browser/ui/views/side_panel/aegis_agent/assistant_page_policy.h"
++#include "chrome/browser/ui/views/side_panel/side_panel_web_ui_view.h"
++#include "content/public/browser/file_select_listener.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/site_instance.h"
++#include "content/public/browser/storage_partition_config.h"
++#include "content/public/browser/visibility.h"
++#include "content/public/browser/web_contents.h"
++#include "net/http/http_response_headers.h"
++#include "services/network/public/cpp/web_sandbox_flags.h"
++#include "services/network/public/mojom/web_sandbox_flags.mojom.h"
++#include "ui/base/metadata/metadata_impl_macros.h"
++#include "ui/base/page_transition_types.h"
++#include "ui/views/controls/button/md_text_button.h"
++#include "ui/views/controls/label.h"
++#include "ui/views/controls/webview/webview.h"
++#include "ui/views/layout/box_layout.h"
++#include "url/origin.h"
++
++namespace aegis::assistant {
++namespace {
++
++bool IsBootstrapURL(const GURL& target, const std::string& ready_origin) {
++  const auto token = target.ref();
++  return target.is_valid() && target.SchemeIs("http") && target.host() == "127.0.0.1" &&
++      target.has_port() && target.EffectiveIntPort() > 0 && !target.has_username() &&
++      !target.has_password() && target.path() == "/" && !target.has_query() &&
++      token.size() == 64 &&
++      token.find_first_not_of("0123456789abcdef") == std::string::npos &&
++      url::Origin::Create(target) == url::Origin::Create(GURL(ready_origin));
++}
++
++std::optional<StartupStage> ConsoleCategory(
++    const std::u16string& message, blink::mojom::ConsoleMessageLevel level) {
++  if (level != blink::mojom::ConsoleMessageLevel::kError &&
++      level != blink::mojom::ConsoleMessageLevel::kWarning) return std::nullopt;
++  const auto text = base::ToLowerASCII(base::UTF16ToUTF8(message));
++  const auto has = [&text](std::string_view value) {
++    return text.find(value) != std::string::npos;
++  };
++  if (has("trustedtype") || has("trusted types") ||
++      has("trustedscript") || has("trustedhtml"))
++    return StartupStage::kConsoleTrustedTypes;
++  if (has("content security policy") || has("violates the following content"))
++    return StartupStage::kConsoleCSP;
++  if (has("referenceerror")) return StartupStage::kConsoleReferenceError;
++  if (has("typeerror")) return StartupStage::kConsoleTypeError;
++  if (has("module")) return StartupStage::kConsoleModule;
++  if (has("net::err_") || has("failed to fetch") || has("failed to load resource"))
++    return StartupStage::kConsoleNetwork;
++  return level == blink::mojom::ConsoleMessageLevel::kError
++      ? std::make_optional(StartupStage::kConsoleOther) : std::nullopt;
++}
++
++StartupScript ConsoleScript(const GURL& source, const GURL& page) {
++  if (!source.is_valid() || source.has_username() || source.has_password() ||
++      url::Origin::Create(source) != url::Origin::Create(page))
++    return StartupScript::kUnknown;
++  const std::string_view path = source.path();
++  if (path == "/app.js") return StartupScript::kClientApp;
++  constexpr std::string_view prefix = "/boot-scripts/";
++  if (path.starts_with(prefix) && path.ends_with(".js")) {
++    const auto index = path.substr(prefix.size(), path.size() - prefix.size() - 3);
++    if (!index.empty() && index.size() <= 8 &&
++        index.find_first_not_of("0123456789") == std::string_view::npos)
++      return StartupScript::kBoot;
++  }
++  return StartupScript::kUnknown;
++}
++
++}  // namespace
++
++AssistantSidePanelView::AssistantSidePanelView(Profile* profile)
++    : profile_(profile) {
++  SetFocusBehavior(FocusBehavior::ALWAYS);
++  auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
++      views::BoxLayout::Orientation::kVertical));
++  status_ = AddChildView(std::make_unique<views::Label>(u"正在启动助手服务…"));
++  status_->SetMultiLine(true);
++  retry_ = AddChildView(std::make_unique<views::MdTextButton>(
++      base::BindRepeating(&AssistantSidePanelView::Start,
++                          weak_factory_.GetWeakPtr()), u"重试"));
++  retry_->SetVisible(false);
++  web_view_ = AddChildView(std::make_unique<views::WebView>());
++  web_view_->SetID(SidePanelWebUIView::kSidePanelWebViewId);
++  web_view_->SetVisible(false);
++  layout->SetFlexForView(web_view_, 1);
++  // The native status/error surface is immediately usable. It never waits for
++  // a renderer postMessage or a WebUI ShowUI call to reveal the sidebar.
++  SidePanelUtil::GetSidePanelContentProxy(this)->SetAvailable(true);
++  if (!IsAssistantMode() || !IsAssistantProfileSupported(profile_)) {
++    profile_ = nullptr;
++    ShowError(u"当前浏览器环境不支持助手。");
++    return;
++  }
++  profile_observation_.Observe(profile_);
++  if (auto* runtime = AssistantRuntime::Get(profile_)) {
++    view_id_ = runtime->NewViewId();
++    Record(StartupStage::kNativeViewCreated);
++  }
++  Start();
++}
++
++AssistantSidePanelView::~AssistantSidePanelView() {
++  weak_factory_.InvalidateWeakPtrs();
++  profile_observation_.Reset();
++  DestroyPage();
++}
++
++void AssistantSidePanelView::Start() {
++  if (!profile_ || loading_) return;
++  ++generation_;
++  DestroyPage();
++  loading_ = true;
++  status_->SetText(u"正在启动助手服务…");
++  status_->SetVisible(true);
++  retry_->SetVisible(false);
++  auto* runtime = AssistantRuntime::Get(profile_);
++  if (!runtime) {
++    ShowError(u"当前浏览器环境不支持助手。");
++    return;
++  }
++  startup_timer_.Start(FROM_HERE, base::Seconds(50),
++      base::BindOnce(&AssistantSidePanelView::OnStartupTimeout,
++                     weak_factory_.GetWeakPtr(), generation_));
++  Record(StartupStage::kBootstrapRequest);
++  runtime->GetBootstrap(base::BindOnce(&AssistantSidePanelView::OnBootstrap,
++      weak_factory_.GetWeakPtr(), generation_));
++}
++
++void AssistantSidePanelView::OnBootstrap(uint64_t generation,
++                                         std::string url,
++                                         std::string error) {
++  if (!profile_ || generation != generation_ || !loading_) return;
++  Record(StartupStage::kBootstrapReply);
++  auto* runtime = AssistantRuntime::Get(profile_);
++  const GURL bootstrap(url);
++  if (!error.empty()) {
++    ShowError(base::UTF8ToUTF16(error));
++    return;
++  }
++  if (!runtime || !IsBootstrapURL(bootstrap, runtime->ready_origin())) {
++    ShowError(u"助手连接身份无效，请重试。");
++    return;
++  }
++  service_current_ = runtime->GetCurrentServiceGuard();
++  const std::string instance = runtime->service_instance_id();
++  if (!service_current_ || !service_current_.Run() || instance.empty()) {
++    ShowError(u"助手服务已失效，请重试。");
++    return;
++  }
++  page_url_ = bootstrap.GetWithoutRef();
++  // Reopening this service instance reuses its in-memory storage, without
++  // sharing the ordinary Profile partition or granting a guest/PWC capability.
++  const auto partition = content::StoragePartitionConfig::Create(
++      profile_, "aegisassistant", instance, /*in_memory=*/true);
++  content::WebContents::CreateParams params(
++      profile_, content::SiteInstance::CreateForFixedStoragePartition(
++                    profile_, page_url_, partition));
++  const auto sandbox = network::ParseWebSandboxPolicy(
++      "allow-scripts allow-same-origin", network::mojom::WebSandboxFlags::kNone);
++  if (!sandbox.error_message.empty()) {
++    ShowError(u"助手页面限制未能初始化，请重试。");
++    return;
++  }
++  params.starting_sandbox_flags = sandbox.flags;
++  params.initially_hidden = true;
++  contents_ = content::WebContents::Create(params);
++  if (!contents_ || !AttachAssistantPagePolicy(
++          contents_.get(), bootstrap, service_current_)) {
++    ShowError(u"助手页面策略未能初始化，请重试。");
++    return;
++  }
++  Observe(contents_.get());
++  contents_->SetDelegate(this);
++  web_view_->SetWebContents(contents_.get());
++  // Ordinary WebContents may not have a live main frame yet. Do not require a
++  // live renderer merely to boost loading priority; show the page on commit.
++  SyncPageVisibility();
++  status_->SetText(u"正在打开聊天页面…");
++  startup_timer_.Start(FROM_HERE, base::Seconds(15),
++      base::BindOnce(&AssistantSidePanelView::OnStartupTimeout,
++                     weak_factory_.GetWeakPtr(), generation_));
++  health_timer_.Start(FROM_HERE, base::Seconds(1),
++      base::BindRepeating(&AssistantSidePanelView::CheckService,
++                          weak_factory_.GetWeakPtr()));
++  content::NavigationController::LoadURLParams load(bootstrap);
++  load.transition_type = ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
++  // This is a browser-owned main-frame navigation, with no renderer initiator.
++  // The normal Chromium LNA checks and the attached application policy remain.
++  contents_->GetController().LoadURLWithParams(load);
++}
++
++void AssistantSidePanelView::OnStartupTimeout(uint64_t generation) {
++  if (generation == generation_ && loading_)
++    ShowError(u"助手页面启动超时，请重试。");
++}
++
++void AssistantSidePanelView::ShowError(const std::u16string& message) {
++  ++generation_;
++  loading_ = false;
++  startup_timer_.Stop();
++  health_timer_.Stop();
++  web_view_->SetVisible(false);
++  SyncPageVisibility();
++  status_->SetText(message);
++  status_->SetVisible(true);
++  retry_->SetVisible(profile_ != nullptr);
++  Record(StartupStage::kStartupFailed);
++  // Observer notifications can run on WebContents' own navigation stack.
++  // Hide immediately, but destroy only after that stack has unwound.
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
++      base::BindOnce(&AssistantSidePanelView::ClearFailedPage,
++                     weak_factory_.GetWeakPtr(), generation_));
++}
++
++void AssistantSidePanelView::ClearFailedPage(uint64_t generation) {
++  if (generation == generation_ && !loading_) DestroyPage();
++}
++
++void AssistantSidePanelView::DestroyPage() {
++  startup_timer_.Stop();
++  health_timer_.Stop();
++  Observe(nullptr);
++  if (contents_) contents_->SetDelegate(nullptr);
++  if (web_view_) web_view_->SetWebContents(nullptr);
++  contents_.reset();
++  page_url_ = GURL();
++  service_current_.Reset();
++}
++
++void AssistantSidePanelView::CheckService() {
++  // This bounded liveness check is not per-request authentication of HTTP.
++  if (!service_current_ || !service_current_.Run()) {
++    Record(StartupStage::kNativeServiceLost);
++    ShowError(u"助手服务已退出，请重试。");
++  }
++}
++
++void AssistantSidePanelView::Record(StartupStage stage,
++                                    int32_t net_error,
++                                    int32_t http_status) {
++  if (!profile_) return;
++  if (auto* runtime = AssistantRuntime::Get(profile_)) {
++    runtime->RecordStartup(stage, view_id_, StartupScript::kUnknown, 0,
++                           net_error, http_status);
++  }
++}
++
++void AssistantSidePanelView::SyncPageVisibility() {
++  if (contents_) contents_->UpdateWebContentsVisibility(
++      IsDrawn() && web_view_->GetVisible() ? content::Visibility::VISIBLE
++                                         : content::Visibility::HIDDEN);
++}
++
++void AssistantSidePanelView::AddedToWidget() {
++  views::View::AddedToWidget();
++  SyncPageVisibility();
++}
++
++void AssistantSidePanelView::ViewHierarchyChanged(
++    const views::ViewHierarchyChangedDetails& details) {
++  views::View::ViewHierarchyChanged(details);
++  if (details.child != this || !contents_) return;
++  if (details.is_add) {
++    SyncPageVisibility();
++  } else {
++    contents_->UpdateWebContentsVisibility(content::Visibility::HIDDEN);
++  }
++}
++
++void AssistantSidePanelView::VisibilityChanged(views::View* starting_from,
++                                               bool is_visible) {
++  views::View::VisibilityChanged(starting_from, is_visible);
++  SyncPageVisibility();
++}
++
++void AssistantSidePanelView::OnProfileWillBeDestroyed(Profile* profile) {
++  if (profile != profile_) return;
++  ++generation_;
++  loading_ = false;
++  profile_ = nullptr;
++  profile_observation_.Reset();
++  DestroyPage();
++  web_view_->SetBrowserContext(nullptr);
++  status_->SetText(u"浏览器个人资料已关闭。");
++  status_->SetVisible(true);
++  retry_->SetVisible(false);
++  web_view_->SetVisible(false);
++}
++
++void AssistantSidePanelView::DidStartNavigation(
++    content::NavigationHandle* navigation) {
++  if (navigation->IsInPrimaryMainFrame() && !navigation->IsSameDocument())
++    Record(StartupStage::kNativeNavigationStarted);
++}
++
++void AssistantSidePanelView::DidFinishNavigation(
++    content::NavigationHandle* navigation) {
++  if (!navigation->IsInPrimaryMainFrame() || navigation->IsSameDocument()) return;
++  const auto* headers = navigation->GetResponseHeaders();
++  const int32_t status = headers ? headers->response_code() : 0;
++  const int32_t error = static_cast<int32_t>(navigation->GetNetErrorCode());
++  if (!navigation->HasCommitted() || navigation->IsErrorPage()) {
++    Record(navigation->HasCommitted() ? StartupStage::kNativeNavigationError
++                                     : StartupStage::kNativeNavigationFailed,
++            error, status);
++    ShowError(u"聊天页面未能打开，请重试。");
++    return;
++  }
++  auto* frame = navigation->GetRenderFrameHost();
++  if (!contents_ || !frame || frame != contents_->GetPrimaryMainFrame() ||
++      !service_current_ || !service_current_.Run() ||
++      frame->GetLastCommittedURL().GetWithoutRef() != page_url_ ||
++      frame->GetLastCommittedOrigin() != url::Origin::Create(page_url_)) {
++    Record(StartupStage::kNativeNavigationFailed, error, status);
++    ShowError(u"助手页面身份已变化，请重试。");
++    return;
++  }
++  Record(StartupStage::kNativeNavigationCommitted, error, status);
++  loading_ = false;
++  startup_timer_.Stop();
++  status_->SetVisible(false);
++  retry_->SetVisible(false);
++  web_view_->SetVisible(true);
++  SyncPageVisibility();
++  if (IsDrawn()) web_view_->RequestFocus();
++}
++
++void AssistantSidePanelView::DidFinishLoad(content::RenderFrameHost* frame,
++                                          const GURL&) {
++  if (contents_ && frame == contents_->GetPrimaryMainFrame() &&
++      service_current_ && service_current_.Run())
++    Record(StartupStage::kNativeDocumentLoaded);
++}
++
++void AssistantSidePanelView::PrimaryMainFrameRenderProcessGone(
++    base::TerminationStatus) {
++  ShowError(u"聊天页面已退出，请重试。");
++}
++
++void AssistantSidePanelView::OnDidAddMessageToConsole(
++    content::RenderFrameHost* source_frame,
++    blink::mojom::ConsoleMessageLevel level,
++    const std::u16string& message,
++    int32_t line,
++    const std::u16string& source_id,
++    const std::optional<std::u16string>&) {
++  if (!profile_ || !contents_ || console_count_ >= 32 || !source_frame ||
++      source_frame != contents_->GetPrimaryMainFrame() ||
++      !source_frame->IsActive() || source_frame->IsErrorDocument() ||
++      source_frame->GetLastCommittedOrigin() != url::Origin::Create(page_url_) ||
++      !service_current_ || !service_current_.Run()) return;
++  const auto category = ConsoleCategory(message, level);
++  if (!category) return;
++  ++console_count_;
++  // Persist only a fixed category and a known script label. The source URL,
++  // console message/stack, capability and user/model text are never written.
++  if (auto* runtime = AssistantRuntime::Get(profile_)) {
++    runtime->RecordStartup(*category, view_id_,
++        ConsoleScript(GURL(base::UTF16ToUTF8(source_id)), page_url_), line);
++  }
++}
++
++content::WebContents* AssistantSidePanelView::OpenURLFromTab(
++    content::WebContents*, const content::OpenURLParams&,
++    base::OnceCallback<void(content::NavigationHandle&)>) {
++  return nullptr;
++}
++
++content::WebContents* AssistantSidePanelView::AddNewContents(
++    content::WebContents*, std::unique_ptr<content::WebContents>, const GURL&,
++    WindowOpenDisposition, const blink::mojom::WindowFeatures&, bool,
++    bool* was_blocked) {
++  if (was_blocked) *was_blocked = true;
++  return nullptr;
++}
++
++void AssistantSidePanelView::CanDownload(
++    const GURL&, const std::string&, base::OnceCallback<void(bool)> callback) {
++  std::move(callback).Run(false);
++}
++
++bool AssistantSidePanelView::CanEnterFullscreenModeForTab(
++    content::RenderFrameHost*) {
++  return false;
++}
++
++void AssistantSidePanelView::RunFileChooser(
++    content::RenderFrameHost*, scoped_refptr<content::FileSelectListener> listener,
++    const blink::mojom::FileChooserParams&) {
++  listener->FileSelectionCanceled();
++}
++
++bool AssistantSidePanelView::HandleKeyboardEvent(
++    content::WebContents*, const input::NativeWebKeyboardEvent& event) {
++  return GetWidget() && keyboard_handler_.HandleKeyboardEvent(event, GetFocusManager());
++}
++
++BEGIN_METADATA(AssistantSidePanelView)
++END_METADATA
++
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..241e55648d97cc30261572b257f13157dd9fc7bc
+--- /dev/null
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.h
+@@ -0,0 +1,124 @@
++// Copyright 2026 GCSA
++
++#ifndef CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_AEGIS_AGENT_ASSISTANT_SIDE_PANEL_VIEW_H_
++#define CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_AEGIS_AGENT_ASSISTANT_SIDE_PANEL_VIEW_H_
++
++#include <cstdint>
++#include <memory>
++#include <optional>
++#include <string>
++
++#include "base/functional/callback.h"
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/scoped_observation.h"
++#include "base/timer/timer.h"
++#include "chrome/browser/profiles/profile_observer.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
++#include "content/public/browser/web_contents_delegate.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/views/controls/webview/unhandled_keyboard_event_handler.h"
++#include "ui/views/view.h"
++#include "url/gurl.h"
++
++class Profile;
++
++namespace views {
++class Label;
++class MdTextButton;
++class WebView;
++}
++
++namespace aegis::assistant {
++
++// An ordinary, non-guest WebContents owned by the sidebar View. The Profile
++// owns the independent Host process; destroying this View never stops it.
++class AssistantSidePanelView final : public views::View,
++                                     public content::WebContentsObserver,
++                                     public content::WebContentsDelegate,
++                                     public ProfileObserver {
++  METADATA_HEADER(AssistantSidePanelView, views::View)
++
++ public:
++  explicit AssistantSidePanelView(Profile* profile);
++  ~AssistantSidePanelView() override;
++
++ private:
++  void Start();
++  void OnBootstrap(uint64_t generation, std::string url, std::string error);
++  void OnStartupTimeout(uint64_t generation);
++  void ShowError(const std::u16string& message);
++  void ClearFailedPage(uint64_t generation);
++  void DestroyPage();
++  void CheckService();
++  void SyncPageVisibility();
++  void Record(StartupStage stage, int32_t net_error = 0, int32_t http_status = 0);
++
++  // views::View:
++  void AddedToWidget() override;
++  void ViewHierarchyChanged(
++      const views::ViewHierarchyChangedDetails& details) override;
++  void VisibilityChanged(views::View* starting_from, bool is_visible) override;
++
++  // ProfileObserver:
++  void OnProfileWillBeDestroyed(Profile* profile) override;
++
++  // content::WebContentsObserver:
++  void DidStartNavigation(content::NavigationHandle* navigation) override;
++  void DidFinishNavigation(content::NavigationHandle* navigation) override;
++  void DidFinishLoad(content::RenderFrameHost* frame, const GURL& url) override;
++  void PrimaryMainFrameRenderProcessGone(base::TerminationStatus status) override;
++  void OnDidAddMessageToConsole(
++      content::RenderFrameHost* source_frame,
++      blink::mojom::ConsoleMessageLevel level,
++      const std::u16string& message,
++      int32_t line,
++      const std::u16string& source_id,
++      const std::optional<std::u16string>& untrusted_stack_trace) override;
++
++  // content::WebContentsDelegate: no browser navigation, popup, download, file
++  // chooser or fullscreen capability is forwarded from this application.
++  content::WebContents* OpenURLFromTab(
++      content::WebContents* source,
++      const content::OpenURLParams& params,
++      base::OnceCallback<void(content::NavigationHandle&)> callback) override;
++  content::WebContents* AddNewContents(
++      content::WebContents* source,
++      std::unique_ptr<content::WebContents> new_contents,
++      const GURL& target_url,
++      WindowOpenDisposition disposition,
++      const blink::mojom::WindowFeatures& window_features,
++      bool user_gesture,
++      bool* was_blocked) override;
++  void CanDownload(const GURL& url,
++                   const std::string& method,
++                   base::OnceCallback<void(bool)> callback) override;
++  bool CanEnterFullscreenModeForTab(content::RenderFrameHost* frame) override;
++  void RunFileChooser(content::RenderFrameHost* frame,
++                      scoped_refptr<content::FileSelectListener> listener,
++                      const blink::mojom::FileChooserParams& params) override;
++  bool HandleKeyboardEvent(content::WebContents* source,
++                           const input::NativeWebKeyboardEvent& event) override;
++
++  raw_ptr<Profile> profile_;
++  base::ScopedObservation<Profile, ProfileObserver> profile_observation_{this};
++  raw_ptr<views::Label> status_ = nullptr;
++  raw_ptr<views::MdTextButton> retry_ = nullptr;
++  raw_ptr<views::WebView> web_view_ = nullptr;
++  std::unique_ptr<content::WebContents> contents_;
++  GURL page_url_;
++  base::RepeatingCallback<bool()> service_current_;
++  base::OneShotTimer startup_timer_;
++  base::RepeatingTimer health_timer_;
++  views::UnhandledKeyboardEventHandler keyboard_handler_;
++  uint32_t view_id_ = 0;
++  uint64_t generation_ = 0;
++  bool loading_ = false;
++  size_t console_count_ = 0;
++  base::WeakPtrFactory<AssistantSidePanelView> weak_factory_{this};
++};
++
++}  // namespace aegis::assistant
++
++#endif  // CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_AEGIS_AGENT_ASSISTANT_SIDE_PANEL_VIEW_H_
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 1c6bd6af23b19ceb0232ba28d1add8f48bbbc887..6a033ee8e67eda98b6c842d0c75cf45d1eb10501 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -11,6 +11,7 @@ mojom("mojo_bindings") {
+ 
+ source_set("aegis_agent") {
+   public = [
++    "assistant_runtime.h",
+     "aegis_agent_page_handler.h",
+     "aegis_agent_ui.h",
+   ]
+@@ -30,6 +31,8 @@ source_set("aegis_agent") {
+ 
+ source_set("impl") {
+   sources = [
++    "assistant_runtime.cc",
++    "assistant_runtime.h",
+     "aegis_agent_page_handler.cc",
+     "aegis_agent_ui.cc",
+     "reading_workspace.cc",
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index 349f5d71dcfe5f2195590b97f9045262b4cb78d9..f1337d45ea86ad99a383da0db244beb083a7ecaf 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -30,6 +30,7 @@
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
+ #if !BUILDFLAG(IS_ANDROID)
+ #include "chrome/browser/ui/webui/theme_source.h"
+ #endif
+@@ -1216,6 +1217,9 @@ AegisAgentUIConfig::~AegisAgentUIConfig() = default;
+ 
+ bool AegisAgentUIConfig::IsWebUIEnabled(
+     content::BrowserContext *browser_context) {
++  // The opt-in assistant has its own ordinary WebContents. Do not expose the
++  // legacy Agent WebUI as an alternative execution path in this mode.
++  if (aegis::assistant::IsAssistantMode()) return false;
+   Profile *profile =
+       browser_context ? Profile::FromBrowserContext(browser_context) : nullptr;
+   if (!base::FeatureList::IsEnabled(aegis::features::kAegisAgent) ||
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..bee233d6cb5a9a7a4ac423dda0880ff41086a178
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+@@ -0,0 +1,477 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
++
++#include <utility>
++#include <optional>
++#include <algorithm>
++
++#include "base/command_line.h"
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/process/kill.h"
++#include "base/process/environment_internal.h"
++#include "base/process/launch.h"
++#include "base/process/process.h"
++#include "base/process/process_handle.h"
++#include "base/rand_util.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "build/build_config.h"
++#include "chrome/browser/profiles/profile.h"
++#include "crypto/hash.h"
++
++namespace aegis::assistant {
++namespace {
++
++constexpr char kRuntimeSwitch[] = "aegis-assistant-runtime";
++constexpr char kNodeSwitch[] = "aegis-assistant-node";
++constexpr char kModelSwitch[] = "aegis-assistant-model-config";
++constexpr char kProfileRuntimeKey[] = "aegis-assistant-runtime-v1";
++constexpr size_t kMaxDiagnosticBytes = 32 * 1024;
++constexpr size_t kMaxDiagnosticEvents = 512;
++
++const char* StageName(StartupStage stage) {
++  switch (stage) {
++    case StartupStage::kDocumentCreated: return "document_created";
++    case StartupStage::kDocumentCommitted: return "document_committed";
++    case StartupStage::kNativeViewCreated: return "native_view_created";
++    case StartupStage::kNativeNavigationStarted: return "native_navigation_started";
++    case StartupStage::kNativeNavigationCommitted: return "native_navigation_committed";
++    case StartupStage::kNativeNavigationError: return "native_navigation_error";
++    case StartupStage::kNativeNavigationFailed: return "native_navigation_failed";
++    case StartupStage::kNativeDocumentLoaded: return "native_document_loaded";
++    case StartupStage::kNativeServiceLost: return "native_service_lost";
++    case StartupStage::kChildNavigationStarted: return "child_navigation_started";
++    case StartupStage::kChildNavigationSucceeded: return "child_navigation_succeeded";
++    case StartupStage::kChildNavigationError: return "child_navigation_error";
++    case StartupStage::kChildNavigationFailed: return "child_navigation_failed";
++    case StartupStage::kChildOriginExpected: return "child_origin_expected";
++    case StartupStage::kChildOriginOpaque: return "child_origin_opaque";
++    case StartupStage::kChildOriginOther: return "child_origin_other";
++    case StartupStage::kHostStart: return "host_start";
++    case StartupStage::kProcessCreated: return "process_created";
++    case StartupStage::kReadyVerified: return "ready_verified";
++    case StartupStage::kHostFailed: return "host_failed";
++    case StartupStage::kBootstrapRequest: return "bootstrap_request";
++    case StartupStage::kBootstrapReply: return "bootstrap_reply";
++    case StartupStage::kReloadRequired: return "reload_required";
++    case StartupStage::kNativeRefreshRequested: return "native_refresh_requested";
++    case StartupStage::kWrapperLoaded: return "wrapper_loaded";
++    case StartupStage::kBootstrapReceived: return "bootstrap_received";
++    case StartupStage::kFrameRequested: return "frame_requested";
++    case StartupStage::kFrameLoaded: return "frame_loaded";
++    case StartupStage::kSurfaceReady: return "surface_ready";
++    case StartupStage::kClientReady: return "client_ready";
++    case StartupStage::kStartupFailed: return "startup_failed";
++    case StartupStage::kShowUI: return "show_ui";
++    case StartupStage::kShowUINoEmbedder: return "show_ui_no_embedder";
++    case StartupStage::kConsoleCSP: return "console_csp";
++    case StartupStage::kConsoleTrustedTypes: return "console_trusted_types";
++    case StartupStage::kConsoleReferenceError: return "console_reference_error";
++    case StartupStage::kConsoleTypeError: return "console_type_error";
++    case StartupStage::kConsoleModule: return "console_module";
++    case StartupStage::kConsoleNetwork: return "console_network";
++    case StartupStage::kConsoleOther: return "console_other";
++  }
++  return "unknown_stage";
++}
++
++const char* ScriptName(StartupScript script) {
++  switch (script) {
++    case StartupScript::kUnknown: return "unknown";
++    case StartupScript::kWrapper: return "assistant.js";
++    case StartupScript::kMojo: return "aegis_agent.mojom-webui.js";
++    case StartupScript::kClientApp: return "app.js";
++    case StartupScript::kBoot: return "boot_script";
++    case StartupScript::kSharedMojo: return "shared_mojo";
++  }
++  return "unknown";
++}
++
++void WriteStartupRecord(const base::FilePath& path, const std::string& record) {
++  if (!base::CreateDirectory(path.DirName())) return;
++  std::string previous;
++  if (!base::ReadFileToStringWithMaxSize(path, &previous, kMaxDiagnosticBytes)) {
++    previous.clear();
++  }
++  if (previous.size() + record.size() > kMaxDiagnosticBytes) {
++    const size_t excess = previous.size() + record.size() - kMaxDiagnosticBytes;
++    const size_t end = previous.find('\n', excess);
++    previous.erase(0, end == std::string::npos ? previous.size() : end + 1);
++  }
++  // Each write is bounded even if a prior process left an oversized log. This
++  // log is diagnostic-only and must never delay or determine application state.
++  previous += record;
++  if (previous.size() <= kMaxDiagnosticBytes) base::WriteFile(path, previous);
++}
++
++void DeleteReadyFile(const base::FilePath& path) {
++  if (!path.empty()) {
++    base::DeleteFile(path);
++  }
++}
++
++void FinishChild(base::Process process,
++                 const base::FilePath& ready_path,
++                 std::shared_ptr<bool> can_launch) {
++  if (process.IsValid()) {
++    int exit_code = 0;
++    *can_launch = process.WaitForExitWithTimeout(base::Seconds(5), &exit_code);
++  }
++  DeleteReadyFile(ready_path);
++}
++
++}  // namespace
++
++struct AssistantRuntime::Child {
++  Child(scoped_refptr<base::SequencedTaskRunner> runner,
++        std::shared_ptr<bool> allowed)
++      : io_runner(std::move(runner)), can_launch(std::move(allowed)) {}
++
++  const scoped_refptr<base::SequencedTaskRunner> io_runner;
++  const std::shared_ptr<bool> can_launch;
++  base::Process process;
++  base::FilePath ready_path;
++  std::string error;
++
++  ~Child() {
++    if (process.IsValid()) {
++      // The process is not owned by a WebUI view. Profile teardown (or a failed
++      // startup) revokes this local service; the Node parent-watch is a crash
++      // fallback, not the primary owner.
++      process.Terminate(/*exit_code=*/0, /*wait=*/false);
++    }
++    // A subsequent Launch uses this same sequence, so a failed child releases
++    // its process and data handles before an explicit retry starts another.
++    io_runner->PostTask(FROM_HERE, base::BindOnce(
++        &FinishChild, std::move(process), ready_path, can_launch));
++  }
++};
++
++struct AssistantRuntime::Ready {
++  enum class Kind { kPending, kReady, kInvalid };
++  Kind kind = Kind::kPending;
++  int port = 0;
++};
++
++bool IsAssistantMode() {
++#if BUILDFLAG(IS_ANDROID)
++  return false;
++#else
++  return base::CommandLine::ForCurrentProcess()->HasSwitch(kRuntimeSwitch);
++#endif
++}
++
++bool IsAssistantProfileSupported(const Profile* profile) {
++  return profile && profile->IsRegularProfile() && !profile->IsGuestSession() &&
++         !profile->IsSystemProfile();
++}
++
++AssistantRuntime* AssistantRuntime::Get(Profile* profile) {
++  if (!IsAssistantMode() || !IsAssistantProfileSupported(profile)) {
++    return nullptr;
++  }
++  if (!profile->GetUserData(kProfileRuntimeKey)) {
++    profile->SetUserData(kProfileRuntimeKey,
++                         std::make_unique<AssistantRuntime>(profile->GetPath()));
++  }
++  return static_cast<AssistantRuntime*>(profile->GetUserData(kProfileRuntimeKey));
++}
++
++AssistantRuntime::AssistantRuntime(base::FilePath profile_path)
++    : data_root_(profile_path.AppendASCII("AegisAssistant")),
++      io_runner_(base::ThreadPool::CreateSequencedTaskRunner(
++          {base::MayBlock(), base::TaskShutdownBehavior::BLOCK_SHUTDOWN})),
++      diagnostic_runner_(base::ThreadPool::CreateSequencedTaskRunner(
++          {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
++           base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN})) {}
++
++AssistantRuntime::~AssistantRuntime() = default;
++
++std::string AssistantRuntime::service_instance_id() const {
++  return state_ == State::kReady ? token_digest_ : std::string();
++}
++
++base::RepeatingCallback<bool()> AssistantRuntime::GetCurrentServiceGuard() {
++  if (state_ != State::kReady || ready_origin_.empty() || token_digest_.empty())
++    return {};
++  return base::BindRepeating(
++      [](base::WeakPtr<AssistantRuntime> runtime, const std::string& digest,
++         const std::string& origin) {
++        if (!runtime || runtime->state_ != State::kReady ||
++            runtime->token_digest_ != digest || runtime->ready_origin_ != origin ||
++            !runtime->child_ || !runtime->child_->process.IsValid()) return false;
++        int exit_code = 0;
++        return base::GetTerminationStatus(runtime->child_->process.Handle(),
++                                           &exit_code) ==
++               base::TERMINATION_STATUS_STILL_RUNNING;
++      },
++      weak_factory_.GetWeakPtr(), token_digest_, ready_origin_);
++}
++
++uint32_t AssistantRuntime::NewViewId() {
++  return ++view_sequence_;
++}
++
++void AssistantRuntime::RecordStartup(StartupStage stage,
++                                      uint32_t view_id,
++                                      StartupScript script,
++                                      int32_t line,
++                                      int32_t net_error,
++                                      int32_t http_status) {
++  if (diagnostic_count_ >= kMaxDiagnosticEvents) return;
++  ++diagnostic_count_;
++  const std::string record =
++      base::NumberToString(base::Time::Now().InMillisecondsSinceUnixEpoch()) +
++      " stage=" + StageName(stage) + " view=" + base::NumberToString(view_id) +
++      " script=" + ScriptName(script) +
++      " line=" + base::NumberToString(std::clamp(line, 0, 100000)) +
++      " net_error=" + base::NumberToString(std::clamp(net_error, -10000, 0)) +
++      " http_status=" + base::NumberToString(
++          http_status >= 100 && http_status <= 599 ? http_status : 0) + "\n";
++  diagnostic_runner_->PostTask(FROM_HERE, base::BindOnce(
++      &WriteStartupRecord,
++      data_root_.AppendASCII("runtime").AppendASCII("startup-native.log"),
++      record));
++}
++
++void AssistantRuntime::GetBootstrap(BootstrapCallback callback) {
++  if (state_ == State::kReady) {
++    int exit_code = 0;
++    if (base::GetTerminationStatus(child_->process.Handle(), &exit_code) !=
++        base::TERMINATION_STATUS_STILL_RUNNING) {
++      Fail("助手进程已退出，请重试。");
++      std::move(callback).Run({}, error_);
++      return;
++    }
++    std::move(callback).Run(ready_origin_ + "/#" + token_, {});
++    return;
++  }
++  pending_.push_back(std::move(callback));
++  if (state_ == State::kIdle || state_ == State::kFailed) {
++    Start();
++  }
++}
++
++std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
++    scoped_refptr<base::SequencedTaskRunner> io_runner,
++    std::shared_ptr<bool> can_launch,
++    const base::FilePath& data_root,
++    const base::FilePath& ready_path,
++    const std::string& token) {
++  auto child = std::make_unique<Child>(std::move(io_runner), can_launch);
++  child->ready_path = ready_path;
++  if (!*can_launch) {
++    child->error = "助手上一个进程未能退出，请重启开发浏览器。";
++    return child;
++  }
++  const auto* command = base::CommandLine::ForCurrentProcess();
++  const auto runtime = command->GetSwitchValuePath(kRuntimeSwitch);
++  const auto node = command->GetSwitchValuePath(kNodeSwitch);
++  const auto config = command->GetSwitchValuePath(kModelSwitch);
++  const auto entry = runtime.AppendASCII("dist")
++                         .AppendASCII("src")
++                         .AppendASCII("server")
++                         .AppendASCII("main.js");
++  if (!runtime.IsAbsolute() || !node.IsAbsolute() || !config.IsAbsolute() ||
++      !base::PathExists(entry) || !base::PathExists(node) ||
++      !base::PathExists(config) ||
++      !base::CreateDirectory(ready_path.DirName())) {
++    child->error = "助手启动路径未配置完整，请检查开发配置。";
++    return child;
++  }
++  base::CommandLine launch(node);
++  launch.AppendArgPath(entry);
++  launch.AppendArg("--data-root");
++  launch.AppendArgPath(data_root);
++  launch.AppendArg("--model-config");
++  launch.AppendArgPath(config);
++  launch.AppendArg("--ready-file");
++  launch.AppendArgPath(ready_path);
++  launch.AppendArg("--parent-pid");
++  launch.AppendArg(base::NumberToString(base::GetCurrentProcId()));
++  base::LaunchOptions options;
++  options.current_directory = runtime;
++#if BUILDFLAG(IS_WIN)
++  options.start_hidden = true;
++  // AlterEnvironment removes empty changes, but matches spelling exactly while
++  // Windows environment lookup is case-insensitive. Remove existing spellings
++  // of Node preload settings and the bootstrap key before adding our key.
++  // This bounded snapshot is never logged or passed to the renderer.
++  const auto inherited = base::internal::GetEnvironment();
++  const std::wstring_view block(inherited.data(), inherited.size());
++  size_t offset = 0;
++  while (offset < block.size() && block[offset] != L'\0') {
++    const size_t end = block.find(L'\0', offset);
++    if (end == std::wstring_view::npos) break;
++    const size_t equals = block.find(L'=', offset);
++    if (equals < end) {
++      const auto name = block.substr(offset, equals - offset);
++      if (base::EqualsCaseInsensitiveASCII(name, L"NODE_OPTIONS") ||
++          base::EqualsCaseInsensitiveASCII(name, L"NODE_PATH") ||
++          base::EqualsCaseInsensitiveASCII(
++              name, L"AEGIS_ASSISTANT_BOOTSTRAP_TOKEN")) {
++        options.environment[std::wstring(name)] = L"";
++      }
++    }
++    offset = end + 1;
++  }
++  options.environment[L"NODE_OPTIONS"] = L"";
++  options.environment[L"NODE_PATH"] = L"";
++  options.environment[L"AEGIS_ASSISTANT_BOOTSTRAP_TOKEN"] =
++      base::ASCIIToWide(token);
++#else
++  options.environment["NODE_OPTIONS"] = "";
++  options.environment["NODE_PATH"] = "";
++  options.environment["AEGIS_ASSISTANT_BOOTSTRAP_TOKEN"] = token;
++#endif
++  child->process = base::LaunchProcess(launch, options);
++  if (!child->process.IsValid()) {
++    child->error = "无法启动助手进程，请重试。";
++  } else {
++    // Reserve the Profile on this IO sequence before posting the result to UI.
++    // A timed-out launch can otherwise be followed by a retry before its stale
++    // UI reply destroys Child and queues the exit wait.
++    *can_launch = false;
++  }
++  return child;
++}
++
++AssistantRuntime::Ready AssistantRuntime::ReadReady(
++    const base::FilePath& path,
++    int child_pid,
++    const std::string& token_digest) {
++  Ready result;
++  if (!base::PathExists(path)) {
++    return result;
++  }
++  std::string bytes;
++  if (!base::ReadFileToStringWithMaxSize(path, &bytes, 4096)) {
++    result.kind = Ready::Kind::kInvalid;
++    return result;
++  }
++  const auto data = base::JSONReader::ReadDict(bytes, base::JSON_PARSE_RFC);
++  const auto* digest = data ? data->FindString("tokenDigest") : nullptr;
++  const auto port = data ? data->FindInt("port") : std::nullopt;
++  if (!data || data->FindInt("version") != 1 ||
++      data->FindInt("pid") != child_pid || !port || *port < 1 || *port > 65535 ||
++      !digest || *digest != token_digest) {
++    result.kind = Ready::Kind::kInvalid;
++    return result;
++  }
++  result.kind = Ready::Kind::kReady;
++  result.port = *port;
++  base::DeleteFile(path);
++  return result;
++}
++
++void AssistantRuntime::Start() {
++  RecordStartup(StartupStage::kHostStart);
++  state_ = State::kStarting;
++  poll_pending_ = false;
++  error_.clear();
++  ready_origin_.clear();
++  child_.reset();
++  token_ = base::ToLowerASCII(base::HexEncode(base::RandBytesAsString(32)));
++  token_digest_ = base::ToLowerASCII(base::HexEncode(crypto::hash::Sha256(token_)));
++  const auto ready_path =
++      data_root_.AppendASCII("runtime")
++          .AppendASCII("ready-" + base::HexEncode(base::RandBytesAsString(16)) +
++                       ".json");
++  const auto generation = ++generation_;
++  deadline_ = base::TimeTicks::Now() + base::Seconds(45);
++  timer_.Start(FROM_HERE, base::Milliseconds(200), this, &AssistantRuntime::Poll);
++  io_runner_->PostTaskAndReplyWithResult(
++      FROM_HERE,
++      base::BindOnce(&AssistantRuntime::Launch, io_runner_, can_launch_,
++                     data_root_, ready_path, token_),
++      base::BindOnce(&AssistantRuntime::OnLaunched, weak_factory_.GetWeakPtr(),
++                     generation));
++}
++
++void AssistantRuntime::OnLaunched(size_t generation,
++                                  std::unique_ptr<Child> child) {
++  if (generation != generation_ || state_ != State::kStarting) {
++    return;
++  }
++  if (!child->error.empty()) {
++    Fail(child->error);
++    return;
++  }
++  child_ = std::move(child);
++  RecordStartup(StartupStage::kProcessCreated);
++  Poll();
++}
++
++void AssistantRuntime::Poll() {
++  if (state_ != State::kStarting) {
++    return;
++  }
++  if (base::TimeTicks::Now() >= deadline_) {
++    Fail("助手启动超时，请检查模型配置后重试。");
++    return;
++  }
++  if (poll_pending_) {
++    return;
++  }
++  if (!child_) {
++    return;
++  }
++  int exit_code = 0;
++  if (base::GetTerminationStatus(child_->process.Handle(), &exit_code) !=
++      base::TERMINATION_STATUS_STILL_RUNNING) {
++    Fail("助手进程启动失败，请检查模型配置后重试。");
++    return;
++  }
++  poll_pending_ = true;
++  io_runner_->PostTaskAndReplyWithResult(
++      FROM_HERE,
++      base::BindOnce(&AssistantRuntime::ReadReady, child_->ready_path,
++                     static_cast<int>(child_->process.Pid()), token_digest_),
++      base::BindOnce(&AssistantRuntime::OnReady, weak_factory_.GetWeakPtr(),
++                     generation_));
++}
++
++void AssistantRuntime::OnReady(size_t generation, Ready ready) {
++  if (generation != generation_ || state_ != State::kStarting) {
++    return;
++  }
++  poll_pending_ = false;
++  if (ready.kind == Ready::Kind::kInvalid) {
++    Fail("助手启动身份校验失败，请重试。");
++    return;
++  }
++  if (ready.kind == Ready::Kind::kReady) {
++    timer_.Stop();
++    state_ = State::kReady;
++    ready_origin_ = "http://127.0.0.1:" + base::NumberToString(ready.port);
++    RecordStartup(StartupStage::kReadyVerified);
++    ResolvePending();
++  }
++}
++
++void AssistantRuntime::Fail(const std::string& error) {
++  RecordStartup(StartupStage::kHostFailed);
++  timer_.Stop();
++  poll_pending_ = false;
++  state_ = State::kFailed;
++  ready_origin_.clear();
++  token_.clear();
++  error_ = error;
++  child_.reset();
++  ResolvePending();
++}
++
++void AssistantRuntime::ResolvePending() {
++  auto callbacks = std::move(pending_);
++  for (auto& callback : callbacks) {
++    std::move(callback).Run(
++        state_ == State::kReady ? ready_origin_ + "/#" + token_ : "", error_);
++  }
++}
++
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..15bc6b5534123e6bda36ae92413ff96bba9ee11e
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+@@ -0,0 +1,145 @@
++// Copyright 2026 GCSA
++
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_RUNTIME_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_RUNTIME_H_
++
++#include <memory>
++#include <cstdint>
++#include <string>
++#include <vector>
++
++#include "base/files/file_path.h"
++#include "base/functional/callback.h"
++#include "base/memory/weak_ptr.h"
++#include "base/supports_user_data.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
++
++class Profile;
++
++namespace aegis::assistant {
++
++// Development opt-in. A missing/invalid companion switch is an error, never a
++// reason to fall back to the legacy Agent execution path.
++bool IsAssistantMode();
++bool IsAssistantProfileSupported(const Profile* profile);
++
++// All diagnostics are fixed categories. No renderer-supplied text, URLs,
++// credentials or user content may cross this API.
++enum class StartupStage {
++  kDocumentCreated,
++  kDocumentCommitted,
++  kNativeViewCreated,
++  kNativeNavigationStarted,
++  kNativeNavigationCommitted,
++  kNativeNavigationError,
++  kNativeNavigationFailed,
++  kNativeDocumentLoaded,
++  kNativeServiceLost,
++  kChildNavigationStarted,
++  kChildNavigationSucceeded,
++  kChildNavigationError,
++  kChildNavigationFailed,
++  kChildOriginExpected,
++  kChildOriginOpaque,
++  kChildOriginOther,
++  kHostStart,
++  kProcessCreated,
++  kReadyVerified,
++  kHostFailed,
++  kBootstrapRequest,
++  kBootstrapReply,
++  kReloadRequired,
++  kNativeRefreshRequested,
++  kWrapperLoaded,
++  kBootstrapReceived,
++  kFrameRequested,
++  kFrameLoaded,
++  kSurfaceReady,
++  kClientReady,
++  kStartupFailed,
++  kShowUI,
++  kShowUINoEmbedder,
++  kConsoleCSP,
++  kConsoleTrustedTypes,
++  kConsoleReferenceError,
++  kConsoleTypeError,
++  kConsoleModule,
++  kConsoleNetwork,
++  kConsoleOther,
++};
++
++enum class StartupScript { kUnknown, kWrapper, kMojo, kClientApp, kBoot, kSharedMojo };
++
++// The normal Profile owns the process, independently of any sidebar document.
++class AssistantRuntime : public base::SupportsUserData::Data {
++ public:
++  using BootstrapCallback =
++      base::OnceCallback<void(std::string url, std::string error)>;
++
++  static AssistantRuntime* Get(Profile* profile);
++  explicit AssistantRuntime(base::FilePath profile_path);
++  ~AssistantRuntime() override;
++
++  // Empty until the child identity and ready receipt have been verified.
++  const std::string& ready_origin() const { return ready_origin_; }
++  // These values identify the verified current child instance. The id is
++  // suitable for an in-memory partition name, never diagnostics or UI text.
++  std::string service_instance_id() const;
++  base::RepeatingCallback<bool()> GetCurrentServiceGuard();
++  void GetBootstrap(BootstrapCallback callback);
++  uint32_t NewViewId();
++  void RecordStartup(StartupStage stage,
++                     uint32_t view_id = 0,
++                     StartupScript script = StartupScript::kUnknown,
++                     int32_t line = 0,
++                     int32_t net_error = 0,
++                     int32_t http_status = 0);
++
++ private:
++  struct Child;
++  struct Ready;
++  enum class State { kIdle, kStarting, kReady, kFailed };
++
++  static std::unique_ptr<Child> Launch(
++      scoped_refptr<base::SequencedTaskRunner> io_runner,
++      std::shared_ptr<bool> can_launch,
++      const base::FilePath& data_root,
++      const base::FilePath& ready_path,
++      const std::string& token);
++  static Ready ReadReady(const base::FilePath& path,
++                        int child_pid,
++                        const std::string& token_digest);
++  void Start();
++  void OnLaunched(size_t generation, std::unique_ptr<Child> child);
++  void Poll();
++  void OnReady(size_t generation, Ready ready);
++  void Fail(const std::string& error);
++  void ResolvePending();
++
++  const base::FilePath data_root_;
++  const scoped_refptr<base::SequencedTaskRunner> io_runner_;
++  const scoped_refptr<base::SequencedTaskRunner> diagnostic_runner_;
++  // Read/written only on io_runner_; a failed exit wait must not start another
++  // writer for the same Profile data root.
++  const std::shared_ptr<bool> can_launch_ = std::make_shared<bool>(true);
++  State state_ = State::kIdle;
++  size_t generation_ = 0;
++  bool poll_pending_ = false;
++  std::unique_ptr<Child> child_;
++  std::string token_;
++  std::string token_digest_;
++  std::string ready_origin_;
++  std::string error_;
++  base::TimeTicks deadline_;
++  std::vector<BootstrapCallback> pending_;
++  uint32_t view_sequence_ = 0;
++  size_t diagnostic_count_ = 0;
++  base::RepeatingTimer timer_;
++  base::WeakPtrFactory<AssistantRuntime> weak_factory_{this};
++};
++
++}  // namespace aegis::assistant
++
++#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_RUNTIME_H_
+-- 
+2.52.0.windows.1

@@ -110,6 +110,39 @@ class ProductDeliveryTests(unittest.TestCase):
         self.assertEqual(sorted(results), ['blocked', 'transport-permitted'])
         self.assertEqual(len(self.api.refs), 1)
 
+    def test_migrated_tag_preserves_legacy_claim_and_readback(self):
+        kind = 'upload-start'
+        payload = {'ipa': 'a' * 64}
+        self.store.create(kind, self.key, payload)
+        tag = 'tags/ios-delivery-records/' + kind + '/' + self.key
+        legacy = 'heads/ios-delivery/' + kind + '/' + self.key
+        current = self.api.refs.pop(tag)
+        self.api.refs[legacy] = dict(current, ref='refs/' + legacy)
+        self.assertEqual(self.store.read(kind, self.key), payload)
+        with self.assertRaisesRegex(ValueError, 'already recorded'):
+            self.store.create(kind, self.key, payload)
+        self.api.refs[tag] = current
+        self.assertEqual(self.store.read(kind, self.key), payload)
+        del self.api.refs[legacy]
+        self.assertEqual(self.store.read(kind, self.key), payload)
+        with self.assertRaisesRegex(ValueError, 'already recorded'):
+            self.store.create(kind, self.key, payload)
+        self.assertEqual(list(self.api.refs), [tag])
+
+    def test_conflicting_or_invalid_legacy_record_blocks_tag_and_create(self):
+        self.store.create('package', self.key, {'artifact': 123})
+        legacy = 'heads/ios-delivery/package/' + self.key
+        for obj in ({'type': 'commit', 'sha': 'f' * 40},
+                    {'type': 'tag', 'sha': 'a' * 40},
+                    {'type': 'commit', 'sha': 'invalid'}, {'type': 'commit', 'sha': None}, None):
+            with self.subTest(obj=obj):
+                self.api.refs[legacy] = {'ref': 'refs/' + legacy, 'object': obj}
+                with self.assertRaises(ValueError):
+                    self.store.read('package', self.key)
+                with self.assertRaises(ValueError):
+                    self.store.create('package', self.key, {'artifact': 124})
+        self.assertEqual(len(self.api.commits), 1)
+
     def test_orphan_commit_message_must_be_canonical(self):
         self.store.create('export-start', self.key, {'build': '20'})
         commit = next(iter(self.api.commits.values()))

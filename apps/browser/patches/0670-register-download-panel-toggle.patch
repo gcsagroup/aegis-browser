@@ -1,0 +1,39 @@
+From a0599fe01e416a9bf0026f7c9932097c5aa26ad1 Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:22:43 +0800
+Subject: [PATCH] Register the download panel toggle before rendering
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+产品分支 b03fac06 原补丁 0640-register-download-panel-toggle.patch。
+---
+ .../cr_components/aegis_downloads/aegis_download_panel.ts  | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index 20bed0dca0fe0214747e82e0cd263dc38d093e6e..08914479edd64787ac9b2e16424fa6ff8bf87629 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -1,8 +1,9 @@
+ // Copyright 2026 GCSA
+ 
++// 模板直接创建 cr-toggle，加载面板时须先注册该元素。
+ import '//resources/cr_elements/cr_toggle/cr_toggle.js';
+ 
+-import {CrToggleElement} from '//resources/cr_elements/cr_toggle/cr_toggle.js';
++import type {CrToggleElement} from '//resources/cr_elements/cr_toggle/cr_toggle.js';
+ import {loadTimeData} from '//resources/js/load_time_data.js';
+ import {CrLitElement} from '//resources/lit/v3_0/lit.rollup.js';
+ 
+@@ -402,7 +403,9 @@ export class AegisDownloadPanelElement extends CrLitElement {
+   /** 点击选项文字与点击原生开关等效，开关自身的点击只处理一次。 */
+   protected onProtocolOptionClick_(event: MouseEvent) {
+     const toggle = (event.currentTarget as HTMLElement).querySelector('cr-toggle');
+-    if (toggle instanceof CrToggleElement && !event.composedPath().includes(toggle)) toggle.click();
++    if (toggle && !event.composedPath().includes(toggle)) {
++      toggle.click();
++    }
+   }
+ 
+   protected onFileSelectionChange_(event: Event) {

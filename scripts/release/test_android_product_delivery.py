@@ -24,7 +24,7 @@ class MemoryApi:
             return {'id': 1348409663}
         if path == records.LEGACY_REFS:
             return [value for name, value in self.refs.items() if name.startswith('heads/android-delivery/')]
-        if path.startswith('git/matching-refs/' + records.RECORD_REFS):
+        if path.startswith(('git/matching-refs/' + records.RECORD_REFS, 'git/matching-refs/' + records.PREVIOUS_RECORD_REFS)):
             return [value for name, value in self.refs.items() if name.startswith(path.removeprefix('git/matching-refs/'))]
         if path == 'git/commits' and payload is not None:
             sha = hashlib.sha1(payload['message'].encode()).hexdigest()
@@ -80,7 +80,28 @@ class RecordTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.create('package', key, payload)
         self.assertEqual(len(api.refs), 1)
-        self.assertTrue(next(iter(api.refs)).startswith('heads/android-delivery-v2/package/'))
+        self.assertTrue(next(iter(api.refs)).startswith('tags/android-delivery-records/package/'))
+
+    def test_old_v2_branch_keeps_its_version_code_and_must_agree_with_tag(self):
+        api = MemoryApi()
+        store = records.Records(api, 1348409663, records.APPLICATION_ID)
+        key = records.allocation(records.APPLICATION_ID, '0.9.0', '4')
+        payload = {'version': '0.9.0', 'build': '4'}
+        store.create('package', key, payload)
+        tag = store.path('package', key)
+        legacy = records.PREVIOUS_RECORD_REFS + 'package/' + key
+        original = api.refs.pop(tag)
+        api.refs[legacy] = dict(original, ref='refs/' + legacy)
+        self.assertEqual(store.read('package', key), payload)
+        with self.assertRaisesRegex(ValueError, 'exceed all recorded'):
+            store.require_newer_package_build('0.9.0', '3')
+        with self.assertRaises(ValueError):
+            store.create('package', key, payload)
+        api.refs[tag] = original
+        store.require_newer_package_build('0.9.0', '5')
+        api.refs[legacy]['object'] = {'type': 'commit', 'sha': 'f' * 40}
+        with self.assertRaisesRegex(ValueError, 'Conflicting'):
+            store.require_newer_package_build('0.9.0', '5')
 
     def test_existing_or_late_legacy_reservation_blocks_new_allocation(self):
         api = MemoryApi()

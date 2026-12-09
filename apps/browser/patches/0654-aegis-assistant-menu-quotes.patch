@@ -1,0 +1,466 @@
+From 844abc7b29ee23ca758c3af4372ec4560a0cd93c Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:13:50 +0800
+Subject: [PATCH] aegis assistant menu quotes
+
+---
+ chrome/browser/renderer_context_menu/BUILD.gn      |   2 +
+ .../render_view_context_menu.cc                    |  34 +++++
+ .../render_view_context_menu.h                     |   5 +
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn       |   3 +
+ .../webui/aegis_agent/assistant_browser_broker.cc  |  25 +++-
+ .../webui/aegis_agent/assistant_native_channel.cc  |   2 +-
+ .../aegis_agent/assistant_selection_intents.cc     | 162 +++++++++++++++++++++
+ .../aegis_agent/assistant_selection_intents.h      |  50 +++++++
+ 8 files changed, 280 insertions(+), 3 deletions(-)
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h
+
+diff --git a/chrome/browser/renderer_context_menu/BUILD.gn b/chrome/browser/renderer_context_menu/BUILD.gn
+index e78c2c99a9f0c444efd57ca1191272705783fd06..1a11769c9262eb99f11b6e73b03d776e86e294f4 100644
+--- a/chrome/browser/renderer_context_menu/BUILD.gn
++++ b/chrome/browser/renderer_context_menu/BUILD.gn
+@@ -84,6 +84,8 @@ source_set("impl") {
+     "//chrome/browser/app_mode",
+     "//chrome/browser/plugins",
+     "//chrome/browser/policy",
++    "//chrome/browser/ui",
++    "//chrome/browser/ui/webui/aegis_agent",
+     "//chrome/common",
+     "//components/renderer_context_menu",
+     "//content/public/browser",
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index 98cd790a9b3effa13cdb4c16881449548bd2937c..dd2ecd2babf55df7cd4590b4a8a73ca8521be1f0 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -43,6 +43,9 @@
+ #include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/aegis/agent/aegis_agent_service.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h"
++#include "chrome/browser/ui/views/side_panel/aegis_agent/aegis_agent_side_panel.h"
+ #include "chrome/browser/aegis/agent/aegis_agent_service_factory.h"
+ #include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
+ #include "chrome/browser/app_mode/app_mode_utils.h"
+@@ -1186,6 +1189,8 @@ RenderViewContextMenu::RenderViewContextMenu(
+           base::BindRepeating(
+               extensions::context_menu_helpers::MenuItemMatchesParams,
+               params_)),
++      assistant_menu_document_(render_frame_host.GetWeakDocumentPtr()),
++      assistant_menu_selection_(params.selection_text.substr(0, 8001)),
+       current_url_(render_frame_host.GetLastCommittedURL()),
+       main_frame_url_(render_frame_host.GetMainFrame()->GetLastCommittedURL()),
+       profile_link_submenu_model_(this),
+@@ -3054,7 +3059,25 @@ bool RenderViewContextMenu::CanSaveImageToMemoryBanks() const {
+          params_.has_image_contents && params_.src_url.SchemeIsHTTPOrHTTPS();
+ }
+ 
++bool RenderViewContextMenu::CanQuoteSelectionToAssistant() const {
++  auto* window = GetBrowser();
++  return window && !assistant_menu_selection_.empty() && !params_.is_editable &&
++      !params_.form_control_type &&
++      assistant_menu_document_.AsRenderFrameHostIfValid() == GetRenderFrameHost() &&
++      aegis::assistant::AssistantSelectionIntents::CanCapture(
++          window->GetWeakPtr(), assistant_menu_document_);
++}
++
+ void RenderViewContextMenu::AppendAegisAgentItem() {
++  if (aegis::assistant::IsAssistantMode()) {
++    if (!CanQuoteSelectionToAssistant()) return;
++    const size_t count = menu_model_.GetItemCount();
++    if (count && menu_model_.GetTypeAt(count - 1) != ui::MenuModel::TYPE_SEPARATOR)
++      menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
++    menu_model_.AddItem(IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT,
++        base::UTF8ToUTF16(LocalizedAegisText("Ask assistant", "问问助手", "問問助手")));
++    return;
++  }
+   Profile* profile = GetProfile();
+   const GURL page_url = source_web_contents_->GetLastCommittedURL();
+   if (!aegis::IsAegisProfileSupported(profile) || !GetBrowser() ||
+@@ -3073,6 +3096,16 @@ void RenderViewContextMenu::AppendAegisAgentItem() {
+ }
+ 
+ void RenderViewContextMenu::ExecuteAegisAgentContext() {
++  if (aegis::assistant::IsAssistantMode()) {
++    if (!CanQuoteSelectionToAssistant()) return;
++    auto window = GetBrowser()->GetWeakPtr();
++    aegis::assistant::AssistantSelectionIntents::Capture(window,
++        assistant_menu_document_, assistant_menu_selection_,
++        base::BindOnce([](base::WeakPtr<BrowserWindowInterface> browser) {
++          if (browser) aegis::agent::ShowAegisAgentSidePanel(browser.get());
++        }, window));
++    return;
++  }
+   Profile* profile = GetProfile();
+   BrowserWindowInterface* browser = GetBrowser();
+   tabs::TabInterface* tab =
+@@ -3743,6 +3776,7 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+       return MarkdownReaderForContext(source_web_contents_, GetRenderFrameHost(),
+                                       params_).is_valid();
+     case IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT:
++      if (aegis::assistant::IsAssistantMode()) return CanQuoteSelectionToAssistant();
+       return aegis::IsAegisProfileSupported(GetProfile()) && GetBrowser() &&
+              source_web_contents_->GetLastCommittedURL()
+                  .SchemeIsHTTPOrHTTPS() &&
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.h b/chrome/browser/renderer_context_menu/render_view_context_menu.h
+index bdff213d4b9f79592b5a7066f44aa30b2ed4d207..3b09b5d560a8df65705fd713b8e7191de46fa402 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
+@@ -351,6 +351,7 @@ class RenderViewContextMenu
+   void AppendMediaItems();
+   void AppendPluginItems();
+   void AppendPageItems();
++  bool CanQuoteSelectionToAssistant() const;
+   void AppendAegisAgentItem();
+   void AppendExitFullscreenItem();
+   void AppendCopyItem();
+@@ -556,6 +557,10 @@ class RenderViewContextMenu
+   GURL selection_navigation_url_;
+ 
+   // URL of current page and current main frame url
++  content::WeakDocumentPtr assistant_menu_document_;
++  // Search menu construction normalizes params_.selection_text. Preserve the
++  // original only for comparison; oversized selections are never used as input.
++  std::u16string assistant_menu_selection_;
+   GURL current_url_;
+   GURL main_frame_url_;
+ 
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 87036202dc3a960bc24aa68083616b073b47794f..3d82b1f1f7b8af675bb889fe1cbab7dd8d501ad8 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -12,6 +12,7 @@ mojom("mojo_bindings") {
+ source_set("aegis_agent") {
+   public = [
+     "assistant_runtime.h",
++    "assistant_selection_intents.h",
+     "aegis_agent_page_handler.h",
+     "aegis_agent_ui.h",
+   ]
+@@ -43,6 +44,8 @@ source_set("impl") {
+     "assistant_native_channel.h",
+     "assistant_runtime.cc",
+     "assistant_runtime.h",
++    "assistant_selection_intents.cc",
++    "assistant_selection_intents.h",
+     "aegis_agent_page_handler.cc",
+     "aegis_agent_ui.cc",
+     "reading_workspace.cc",
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index ef4e700cb12e3baee118cfca8a0280ce2eb98eff..95012ef4c02c02a0322e4502b3abefad941e90e6 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -24,6 +24,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h"
+ #include "components/optimization_guide/content/browser/page_content_proto_provider.h"
+ #include "components/optimization_guide/proto/features/common_quality_data.pb.h"
+ #include "components/sessions/core/session_id.h"
+@@ -156,6 +157,7 @@ struct AssistantBrowserBroker::TrackedTab {
+   base::CallbackListSubscription discarded;
+   base::CallbackListSubscription detached;
+   base::CallbackListSubscription metadata;
++  base::CallbackListSubscription selection_intents;
+ };
+ struct AssistantBrowserBroker::WindowContext {
+   struct Grant {
+@@ -382,6 +384,8 @@ void AssistantBrowserBroker::SyncTabs(const std::string& id, bool initial) {
+     tracked->tracker = std::make_unique<Tracker>(contents, weak_factory_.GetWeakPtr(), id, tab_id);
+     tracked->metadata = data->Observe(base::BindRepeating(&AssistantBrowserBroker::Changed,
+         weak_factory_.GetWeakPtr(), id));
++    tracked->selection_intents = AssistantSelectionIntents::GetOrCreateForWebContents(contents)->Observe(
++        base::BindRepeating(&AssistantBrowserBroker::Changed, weak_factory_.GetWeakPtr(), id));
+     tracked->discarded = tab->RegisterWillDiscardContents(base::BindRepeating(
+         [](base::WeakPtr<AssistantBrowserBroker> owner, std::string context_id, std::string tab_id,
+            tabs::TabInterface*, content::WebContents* old_contents, content::WebContents* next) {
+@@ -561,15 +565,19 @@ void AssistantBrowserBroker::HandleRequest(
+     result.Set("selectionSupported", true);
+     auto* active = context.window->GetActiveTabInterface();
+     result.Set("activeTabId", active ? base::Value(TabId(active)) : base::Value());
++    result.Set("pendingSelectionIds", active ? AssistantSelectionIntents::GetOrCreateForWebContents(active->GetContents())->Pending(
++        context.window.get(), AssistantTabData::GetOrCreateForWebContents(active->GetContents())->binding()) : base::ListValue());
+     result.Set("nextCursor", end < model->count() ? base::Value(end) : base::Value());
+     std::move(reply).Run(std::move(result), {}); return;
+   }
+   const auto* session = payload.FindString("sessionId");
+   if (!Identifier(session)) { std::move(reply).Run({}, "protocol-error"); return; }
+-  if (method == "context/selection") {
++  if (method == "context/selection" || method == "context/ack-selection") {
+     const auto* expected = payload.FindDict("document");
+     const auto* tab_id = expected ? expected->FindString("tabId") : nullptr;
+-    if (!Exact(payload, {"contextId", "sessionId", "document"}) || !expected || !tab_id ||
++    const auto* intent_id = payload.FindString("intentId");
++    if (!(Exact(payload, {"contextId", "sessionId", "document"}) && method == "context/selection" ||
++          Exact(payload, {"contextId", "sessionId", "document", "intentId"}) && Identifier(intent_id)) || !expected || !tab_id ||
+         reads_.contains(id) || reads_.size() >= 16) {
+       std::move(reply).Run({}, "protocol-error"); return;
+     }
+@@ -581,6 +589,18 @@ void AssistantBrowserBroker::HandleRequest(
+     }
+     auto* contents = current->tab->GetContents();
+     auto* frame = current->document.AsRenderFrameHostIfValid();
++    if (intent_id) {
++      auto* intents = AssistantSelectionIntents::GetOrCreateForWebContents(contents);
++      if (method == "context/ack-selection") {
++        intents->Acknowledge(*intent_id, context.window.get(), *session);
++        std::move(reply).Run(base::DictValue().Set("accepted", true), {}); return;
++      }
++      auto quote = intents->Read(*intent_id, context.window.get(), *session, reason);
++      if (!reason.empty()) { std::move(reply).Run({}, reason); return; }
++      auto document = current->value.Clone(); document.Set("title", *quote.FindString("title")); quote.Remove("title");
++      quote.Set("sessionId", *session); quote.Set("document", std::move(document));
++      std::move(reply).Run(std::move(quote), {}); return;
++    }
+     // First slice supports the main document only. Never attribute iframe text
+     // to its parent URL. The renderer separately validates the actual range.
+     if (!frame || (contents->GetFocusedFrame() && contents->GetFocusedFrame() != frame) || !frame->HasSelection()) {
+@@ -682,6 +702,7 @@ void AssistantBrowserBroker::HandleRequest(
+         row->second->tab->GetBrowserWindowInterface() != context.window.get()) {
+       std::move(reply).Run({}, "scope-mismatch"); return;
+     }
++    AssistantSelectionIntents::GetOrCreateForWebContents(row->second->tab->GetContents())->BindFirstSession(*session);
+     AssistantTabData::GetOrCreateForWebContents(row->second->tab->GetContents())->SetBinding(*session);
+     std::move(reply).Run(base::DictValue().Set("sessionId", *session), {}); return;
+   }
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+index 485a26c873da08172263ee8ddcbd101e5b40fe3f..e694ba666efd06860a79eaa4895290bbebd06193 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+@@ -306,7 +306,7 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
+   if (!Identifier(id) || !method || !payload ||
+       (*method != "context/catalog" && *method != "context/bind" && *method != "context/rebind" &&
+        *method != "context/pins" && *method != "context/open-session" &&
+-       *method != "context/open-link" && *method != "context/read" && *method != "context/selection") || incoming_ids_.contains(*id) ||
++       *method != "context/open-link" && *method != "context/read" && *method != "context/selection" && *method != "context/ack-selection") || incoming_ids_.contains(*id) ||
+       inbound_.size() >= kMaxPending) return false;
+   incoming_ids_.insert(*id); incoming_order_.push_back(*id);
+   if (incoming_order_.size() > 4096) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..0b22700a59b40d63212e45576c6629ad8ad8328e
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.cc
+@@ -0,0 +1,162 @@
++// Copyright 2026 GCSA
++#include "chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h"
++
++#include <algorithm>
++#include <utility>
++#include "base/functional/bind.h"
++#include "base/i18n/time_formatting.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/time/time.h"
++#include "base/uuid.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/web_contents.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "services/service_manager/public/cpp/interface_provider.h"
++#include "third_party/blink/public/mojom/content_extraction/ai_page_content.mojom.h"
++#include "url/origin.h"
++
++namespace aegis::assistant {
++struct AssistantSelectionIntents::Intent {
++  std::string id, session, url, title, text, captured_at, error;
++  std::u16string expected;
++  content::WeakDocumentPtr document;
++  base::WeakPtr<BrowserWindowInterface> window;
++  base::TimeTicks expires;
++  bool completed = false;
++  mojo::Remote<blink::mojom::AIPageContentAgent> agent;
++  base::OnceClosure show;
++};
++WEB_CONTENTS_USER_DATA_KEY_IMPL(AssistantSelectionIntents);
++AssistantSelectionIntents::AssistantSelectionIntents(content::WebContents* contents)
++    : WebContentsUserData(*contents) {}
++AssistantSelectionIntents::~AssistantSelectionIntents() = default;
++
++bool AssistantSelectionIntents::Current(const Intent& intent) {
++  auto* frame = intent.document.AsRenderFrameHostIfValid();
++  auto* tab = tabs::TabInterface::MaybeGetFromContents(&GetWebContents());
++  return intent.window && !intent.window->IsDeleteScheduled() && frame &&
++      frame == GetWebContents().GetPrimaryMainFrame() && frame->IsActive() &&
++      frame->IsRenderFrameLive() && !frame->IsErrorDocument() &&
++      !GetWebContents().GetController().GetPendingEntry() &&
++      frame->GetLastCommittedURL().spec() == intent.url && tab &&
++      tab->GetBrowserWindowInterface() == intent.window.get() &&
++      intent.window->GetProfile() == GetWebContents().GetBrowserContext() &&
++      IsAssistantProfileSupported(intent.window->GetProfile()) &&
++      (intent.session.empty() || AssistantTabData::GetOrCreateForWebContents(&GetWebContents())->binding() == intent.session);
++}
++void AssistantSelectionIntents::Prune() {
++  std::erase_if(intents_, [&](const auto& intent) {
++    return base::TimeTicks::Now() >= intent->expires || !Current(*intent);
++  });
++}
++bool AssistantSelectionIntents::CanCapture(
++    base::WeakPtr<BrowserWindowInterface> window, content::WeakDocumentPtr document) {
++  auto* frame = document.AsRenderFrameHostIfValid();
++  auto* contents = frame ? content::WebContents::FromRenderFrameHost(frame) : nullptr;
++  auto* tab = contents ? tabs::TabInterface::MaybeGetFromContents(contents) : nullptr;
++  if (!IsAssistantMode() || !AssistantTabData::Enabled() || !window || !frame || !tab ||
++      !IsAssistantProfileSupported(window->GetProfile()) || window->IsDeleteScheduled() ||
++      window->GetProfile() != contents->GetBrowserContext() ||
++      tab->GetBrowserWindowInterface() != window.get() || window->GetActiveTabInterface() != tab ||
++      frame != contents->GetPrimaryMainFrame() || !frame->IsActive() || !frame->IsRenderFrameLive() ||
++      frame->IsErrorDocument() || contents->GetController().GetPendingEntry() ||
++      !frame->GetLastCommittedURL().SchemeIsHTTPOrHTTPS() || frame->GetLastCommittedURL().has_username() ||
++      frame->GetLastCommittedURL().spec().size() > 4096 ||
++      frame->GetLastCommittedURL().has_password() || frame->GetLastCommittedOrigin().opaque() ||
++      contents->GetContentsMimeType() != "text/html") return false;
++  auto* owner = FromWebContents(contents);
++  if (owner) owner->Prune();
++  return !owner || owner->intents_.size() < 16;
++}
++bool AssistantSelectionIntents::Capture(
++    base::WeakPtr<BrowserWindowInterface> window,
++    content::WeakDocumentPtr document, const std::u16string& expected_text,
++    base::OnceClosure show_sidebar) {
++  if (expected_text.empty() || !CanCapture(window, document)) return false;
++  auto* frame = document.AsRenderFrameHostIfValid();
++  auto* contents = content::WebContents::FromRenderFrameHost(frame);
++  auto* owner = GetOrCreateForWebContents(contents); owner->Prune();
++  if (owner->intents_.size() >= 16) return false;
++  auto intent = std::make_unique<Intent>();
++  intent->id = base::Uuid::GenerateRandomV4().AsLowercaseString();
++  intent->session = AssistantTabData::GetOrCreateForWebContents(contents)->binding();
++  intent->document = document; intent->window = window;
++  intent->url = frame->GetLastCommittedURL().spec();
++  auto title = contents->GetTitle().substr(0, 512);
++  if (!title.empty() && title.back() >= 0xd800 && title.back() <= 0xdbff) title.pop_back();
++  intent->title = base::UTF16ToUTF8(title);
++  intent->expected = expected_text.size() <= 8000 ? expected_text : std::u16string();
++  intent->expires = base::TimeTicks::Now() + base::Minutes(2);
++  intent->show = std::move(show_sidebar);
++  const std::string id = intent->id;
++  frame->GetRemoteInterfaces()->GetInterface(intent->agent.BindNewPipeAndPassReceiver());
++  auto* agent = intent->agent.get(); owner->intents_.push_back(std::move(intent));
++  owner->intents_.back()->agent.set_disconnect_handler(base::BindOnce(
++      &AssistantSelectionIntents::Finish, owner->weak_factory_.GetWeakPtr(), id, std::string(), false));
++  agent->GetAssistantTextSelection(base::BindOnce(
++      &AssistantSelectionIntents::Finish, owner->weak_factory_.GetWeakPtr(), id));
++  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE,
++      base::BindOnce(&AssistantSelectionIntents::Finish, owner->weak_factory_.GetWeakPtr(), id, std::string(), false), base::Seconds(8));
++  return true;
++}
++void AssistantSelectionIntents::Finish(const std::string& id,
++                                        const std::string& text, bool too_large) {
++  Prune();
++  auto found = std::ranges::find_if(intents_, [&](const auto& value) { return value->id == id; });
++  if (found == intents_.end() || (*found)->completed) return;
++  auto& intent = **found;
++  auto* tab = tabs::TabInterface::MaybeGetFromContents(&GetWebContents());
++  if (!tab || intent.window->GetActiveTabInterface() != tab) { intents_.erase(found); return; }
++  intent.completed = true;
++  if (too_large || base::UTF8ToUTF16(text).size() > 8000 || intent.expected.empty()) intent.error = "selection-too-large";
++  else if (text.empty() || !base::IsStringUTF8(text) || base::UTF8ToUTF16(text) != intent.expected) intent.error = "no-selection";
++  else { intent.text = text; intent.captured_at = base::TimeFormatAsIso8601(base::Time::Now()); }
++  intent.expected.clear(); intent.agent.reset();
++  auto show = std::move(intent.show);
++  // Showing UI and notifying observers may destroy this tab. No member access follows.
++  auto weak = weak_factory_.GetWeakPtr();
++  std::move(show).Run();
++  if (weak) weak->changed_.Notify();
++}
++void AssistantSelectionIntents::BindFirstSession(const std::string& session) {
++  for (auto& intent : intents_) if (intent->session.empty()) intent->session = session;
++}
++base::ListValue AssistantSelectionIntents::Pending(
++    BrowserWindowInterface* window, const std::string& session) {
++  Prune(); base::ListValue result;
++  for (const auto& intent : intents_) if (intent->completed && intent->window.get() == window && intent->session == session) result.Append(intent->id);
++  return result;
++}
++base::DictValue AssistantSelectionIntents::Read(
++    const std::string& id, BrowserWindowInterface* window,
++    const std::string& session, std::string& error) {
++  Prune();
++  for (const auto& intent : intents_) if (intent->id == id && intent->completed && intent->window.get() == window && intent->session == session) {
++    error = intent->error;
++    if (!error.empty()) return {};
++    return base::DictValue().Set("selectionId", id).Set("text", intent->text)
++        .Set("capturedAt", intent->captured_at).Set("title", intent->title);
++  }
++  error = "stale-document"; return {};
++}
++bool AssistantSelectionIntents::Acknowledge(
++    const std::string& id, BrowserWindowInterface* window, const std::string& session) {
++  Prune();
++  const auto count = std::erase_if(intents_, [&](const auto& intent) {
++    return intent->id == id && intent->completed && intent->window.get() == window && intent->session == session;
++  });
++  if (count) changed_.Notify();
++  return count != 0;
++}
++base::CallbackListSubscription AssistantSelectionIntents::Observe(base::RepeatingClosure callback) {
++  return changed_.Add(std::move(callback));
++}
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..9183a6e8dabe619f7ac4d0dd9feb2ddef7a8ec9f
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h
+@@ -0,0 +1,50 @@
++// Copyright 2026 GCSA
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_SELECTION_INTENTS_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_SELECTION_INTENTS_H_
++
++#include <memory>
++#include <string>
++#include <vector>
++#include "base/callback_list.h"
++#include "base/functional/callback.h"
++#include "base/memory/weak_ptr.h"
++#include "base/values.h"
++#include "content/public/browser/weak_document_ptr.h"
++#include "content/public/browser/web_contents_user_data.h"
++
++class BrowserWindowInterface;
++namespace aegis::assistant {
++// Short-lived, explicitly requested editor deliveries. No conversation store,
++// page grant or model submission. A Host restart cannot erase a menu capture.
++class AssistantSelectionIntents
++    : public content::WebContentsUserData<AssistantSelectionIntents> {
++ public:
++  static bool CanCapture(base::WeakPtr<BrowserWindowInterface> window,
++                         content::WeakDocumentPtr document);
++  static bool Capture(base::WeakPtr<BrowserWindowInterface> window,
++                      content::WeakDocumentPtr document,
++                      const std::u16string& expected_text,
++                      base::OnceClosure show_sidebar);
++  ~AssistantSelectionIntents() override;
++  void BindFirstSession(const std::string& session);
++  base::ListValue Pending(BrowserWindowInterface* window,
++                          const std::string& session);
++  base::DictValue Read(const std::string& id, BrowserWindowInterface* window,
++                       const std::string& session, std::string& error);
++  bool Acknowledge(const std::string& id, BrowserWindowInterface* window,
++                   const std::string& session);
++  base::CallbackListSubscription Observe(base::RepeatingClosure callback);
++ private:
++  friend content::WebContentsUserData<AssistantSelectionIntents>;
++  struct Intent;
++  explicit AssistantSelectionIntents(content::WebContents* contents);
++  void Prune();
++  bool Current(const Intent& intent);
++  void Finish(const std::string& id, const std::string& text, bool too_large);
++  std::vector<std::unique_ptr<Intent>> intents_;
++  base::RepeatingClosureList changed_;
++  base::WeakPtrFactory<AssistantSelectionIntents> weak_factory_{this};
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++}  // namespace aegis::assistant
++#endif
+-- 
+2.52.0.windows.1

@@ -1,0 +1,416 @@
+From 9166d449c952af36657e7c6de574e8805c2d7ff5 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:53 +0800
+Subject: [PATCH] aegis assistant selection quote
+
+---
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  |  1 +
+ .../aegis_agent/assistant_browser_broker.cc   | 61 ++++++++++++++-
+ .../aegis_agent/assistant_browser_broker.h    |  1 +
+ .../assistant_browser_broker_unittest.cc      | 15 ++++
+ .../aegis_agent/assistant_native_channel.cc   |  4 +-
+ .../content_extraction/ai_page_content.mojom  |  5 ++
+ .../ai_page_content_agent.cc                  | 77 +++++++++++++------
+ .../ai_page_content_agent.h                   |  1 +
+ .../ai_page_content_agent_unittest.cc         | 63 +++++++++++++++
+ 9 files changed, 201 insertions(+), 27 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 27f8e826cdd43665c8707b93178525ca8c3982a2..87036202dc3a960bc24aa68083616b073b47794f 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -76,6 +76,7 @@ source_set("impl") {
+     "//crypto",
+     "//net",
+     "//services/network/public/cpp",
++    "//services/service_manager/public/cpp",
+     "//pdf:buildflags",
+     "//components/search_engines",
+     "//components/tabs:public",
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index 35b0e371eb796a911e61f7501502e309d1be0de9..ef4e700cb12e3baee118cfca8a0280ce2eb98eff 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -36,6 +36,8 @@
+ #include "content/public/browser/weak_document_ptr.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "services/service_manager/public/cpp/interface_provider.h"
+ #include "third_party/blink/public/mojom/content_extraction/ai_page_content.mojom.h"
+ #include "url/origin.h"
+ 
+@@ -226,6 +228,8 @@ class AssistantBrowserBroker::WindowObserver : public TabStripModelObserver {
+ };
+ struct AssistantBrowserBroker::ReadRequest {
+   std::string context_id, session_id;
++  bool selection_only = false;
++  mojo::Remote<blink::mojom::AIPageContentAgent> selection_agent;
+   int revision = 0;
+   std::unique_ptr<Document> document;
+   AssistantNativeChannel::Reply reply;
+@@ -554,6 +558,7 @@ void AssistantBrowserBroker::HandleRequest(
+     }
+     base::DictValue result;
+     result.Set("revision", context.catalog_revision); result.Set("tabs", std::move(records));
++    result.Set("selectionSupported", true);
+     auto* active = context.window->GetActiveTabInterface();
+     result.Set("activeTabId", active ? base::Value(TabId(active)) : base::Value());
+     result.Set("nextCursor", end < model->count() ? base::Value(end) : base::Value());
+@@ -561,6 +566,37 @@ void AssistantBrowserBroker::HandleRequest(
+   }
+   const auto* session = payload.FindString("sessionId");
+   if (!Identifier(session)) { std::move(reply).Run({}, "protocol-error"); return; }
++  if (method == "context/selection") {
++    const auto* expected = payload.FindDict("document");
++    const auto* tab_id = expected ? expected->FindString("tabId") : nullptr;
++    if (!Exact(payload, {"contextId", "sessionId", "document"}) || !expected || !tab_id ||
++        reads_.contains(id) || reads_.size() >= 16) {
++      std::move(reply).Run({}, "protocol-error"); return;
++    }
++    std::string reason; auto current = TabDocument(context, *tab_id, reason);
++    auto* active = context.window->GetActiveTabInterface();
++    if (!current || !active || active != current->tab.get() || !SameDocument(current->value, *expected) ||
++        AssistantTabData::GetOrCreateForWebContents(active->GetContents())->binding() != *session) {
++      std::move(reply).Run({}, "stale-document"); return;
++    }
++    auto* contents = current->tab->GetContents();
++    auto* frame = current->document.AsRenderFrameHostIfValid();
++    // First slice supports the main document only. Never attribute iframe text
++    // to its parent URL. The renderer separately validates the actual range.
++    if (!frame || (contents->GetFocusedFrame() && contents->GetFocusedFrame() != frame) || !frame->HasSelection()) {
++      std::move(reply).Run({}, "no-selection"); return;
++    }
++    auto read = std::make_unique<ReadRequest>(); read->context_id = *context_id;
++    read->session_id = *session; read->selection_only = true; read->document = std::move(current);
++    read->reply = std::move(reply);
++    frame->GetRemoteInterfaces()->GetInterface(read->selection_agent.BindNewPipeAndPassReceiver());
++    auto* agent = read->selection_agent.get(); reads_.emplace(id, std::move(read));
++    reads_.at(id)->selection_agent.set_disconnect_handler(base::BindOnce(
++        &AssistantBrowserBroker::FinishSelection, weak_factory_.GetWeakPtr(), id, std::string(), false));
++    agent->GetAssistantTextSelection(base::BindOnce(&AssistantBrowserBroker::FinishSelection,
++        weak_factory_.GetWeakPtr(), id));
++    return;
++  }
+   if (method == "context/rebind") {
+     const auto* tab_id = payload.FindString("tabId");
+     const auto* previous = payload.FindString("expectedSessionId");
+@@ -805,7 +841,7 @@ void AssistantBrowserBroker::HandleRequest(
+     // A different tab's navigation or membership must not cancel an intact read.
+     std::vector<std::string> revoked;
+     for (const auto& [request, read] : reads_) {
+-      if (read->context_id != *context_id || read->session_id != *session) continue;
++      if (read->selection_only || read->context_id != *context_id || read->session_id != *session) continue;
+       auto doc = grant.documents.find(*read->document->value.FindString("tabId"));
+       if (doc == grant.documents.end() || !SameDocument(doc->second, read->document->value)) revoked.push_back(request);
+     }
+@@ -872,4 +908,27 @@ void AssistantBrowserBroker::FinishRead(const std::string& id, std::string text,
+   std::move(read->reply).Run(std::move(result), {});
+ }
+ void AssistantBrowserBroker::CancelRequest(const std::string& id) { reads_.erase(id); }
++void AssistantBrowserBroker::FinishSelection(const std::string& id,
++    const std::string& text, bool too_large) {
++  auto found = reads_.find(id); if (found == reads_.end()) return;
++  auto read = std::move(found->second); reads_.erase(found);
++  auto context = contexts_.find(read->context_id);
++  if (context == contexts_.end()) { std::move(read->reply).Run({}, "scope-mismatch"); return; }
++  std::string reason;
++  auto current = TabDocument(*context->second, *read->document->value.FindString("tabId"), reason);
++  auto* frame = read->document->document.AsRenderFrameHostIfValid();
++  auto* active = context->second->window->GetActiveTabInterface();
++  if (!current || !frame || !active || active != current->tab.get() ||
++      current->document.AsRenderFrameHostIfValid() != frame || !SameDocument(current->value, read->document->value) ||
++      AssistantTabData::GetOrCreateForWebContents(active->GetContents())->binding() != read->session_id) {
++    std::move(read->reply).Run({}, "stale-document"); return;
++  }
++  if (too_large || base::UTF8ToUTF16(text).size() > 8000) { std::move(read->reply).Run({}, "selection-too-large"); return; }
++  if (text.empty()) { std::move(read->reply).Run({}, "no-selection"); return; }
++  auto result = base::DictValue().Set("selectionId", base::Uuid::GenerateRandomV4().AsLowercaseString())
++      .Set("sessionId", read->session_id).Set("document", read->document->value.Clone())
++      .Set("capturedAt", base::TimeFormatAsIso8601(base::Time::Now()))
++      .Set("text", text);
++  std::move(read->reply).Run(std::move(result), {});
++}
+ }  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+index f4f75630aad2666e6fbc01c8256a62ceebcbb4fb..932d390baadcd5c744d7e53b10f70200a70bb030 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+@@ -61,6 +61,7 @@ class AssistantBrowserBroker : public ProfileObserver {
+                                        std::string& reason);
+   void FinishRead(const std::string& id, std::string text,
+                   bool truncated, const std::string& error);
++  void FinishSelection(const std::string& id, const std::string& text, bool too_large);
+   void OnProfileWillBeDestroyed(Profile* profile) override;
+ 
+   raw_ptr<Profile> profile_;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+index 0ba39c3ca74f8f58dcc9e544c4d451c8024612df..97074a87aeecaed54679e53824bffb1c6e79ddab 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+@@ -130,6 +130,21 @@ TEST_F(AssistantConversationTest, FullGrantTableKeepsOldConversationUntouched) {
+   EXPECT_EQ(revision, GrantX(Catalog()));
+ }
+ 
++TEST_F(AssistantConversationTest, SelectionCannotAdmitCallerChosenOrUnsupportedDocument) {
++  Open(); const auto before = Catalog();
++  EXPECT_EQ(before.FindBool("selectionSupported"), true);
++  std::string error;
++  auto forged = base::DictValue().Set("profileId", "foreign").Set("windowId", "foreign")
++      .Set("tabId", *before.FindString("activeTabId")).Set("documentId", "foreign")
++      .Set("url", "https://example.test").Set("title", "foreign");
++  Call("context/selection", base::DictValue().Set("sessionId", "X")
++      .Set("document", std::move(forged)), &error);
++  EXPECT_EQ(error, "stale-document"); EXPECT_EQ(before, Catalog());
++  Call("context/selection", base::DictValue().Set("sessionId", "X")
++      .Set("document", base::Value()), &error);
++  EXPECT_EQ(error, "protocol-error"); EXPECT_EQ(before, Catalog());
++}
++
+ TEST_F(AssistantConversationTest, FullGrantTableCanReuseAnAlreadyEmptyOldSlot) {
+   Open();
+   auto empty = Call("context/pins", base::DictValue().Set("sessionId", "X")
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+index d60bb7941bb9c09816261007f9fac1b05cac78a1..485a26c873da08172263ee8ddcbd101e5b40fe3f 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+@@ -56,7 +56,7 @@ bool FixedError(const std::string& error) {
+   constexpr std::string_view errors[] = {
+       "unavailable", "unsupported-page", "no-current-page", "stale-document",
+       "not-shared", "scope-mismatch", "canceled", "timeout", "protocol-error",
+-      "service-lost"};
++      "service-lost", "no-selection", "selection-too-large"};
+   return std::ranges::find(errors, error) != std::end(errors);
+ }
+ }  // namespace
+@@ -306,7 +306,7 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
+   if (!Identifier(id) || !method || !payload ||
+       (*method != "context/catalog" && *method != "context/bind" && *method != "context/rebind" &&
+        *method != "context/pins" && *method != "context/open-session" &&
+-       *method != "context/open-link" && *method != "context/read") || incoming_ids_.contains(*id) ||
++       *method != "context/open-link" && *method != "context/read" && *method != "context/selection") || incoming_ids_.contains(*id) ||
+       inbound_.size() >= kMaxPending) return false;
+   incoming_ids_.insert(*id); incoming_order_.push_back(*id);
+   if (incoming_order_.size() > 4096) {
+diff --git a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
+index 6e4c80148088e113a5dd266bef8a47de878fe27d..7ca11af78ce05826a012bacc2fc318a5aa4416c0 100644
+--- a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
++++ b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
+@@ -806,4 +806,9 @@ interface AIPageContentAgent {
+   // its DOM node ID. Returns null if the node is not found or is not an image.
+   GetImageBytes(int32 dom_node_id)
+       => (AIPageContentImageBytesResult? result);
++
++  // User-invoked, main-document selection only. Reject form/editable/sensitive
++  // subtrees before producing any text. Never extract surrounding/page text.
++  // The fixed 8,000 UTF-16-unit limit rejects oversized quotes, never truncates.
++  GetAssistantTextSelection() => (string selected_text, bool too_large);
+ };
+diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
+index 80ee9f2db04fd05c023b0e37965c632aad4e3cd3..145b386ae9c057cebd7446c377c7cbbb916b6059 100644
+--- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
++++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
+@@ -43,10 +43,13 @@
+ #include "third_party/blink/renderer/core/dom/tree_scope.h"
+ #include "third_party/blink/renderer/core/editing/editing_utilities.h"
+ #include "third_party/blink/renderer/core/editing/frame_selection.h"
++#include "third_party/blink/renderer/core/editing/ephemeral_range.h"
+ #include "third_party/blink/renderer/core/editing/ime/edit_context.h"
+ #include "third_party/blink/renderer/core/editing/ime/input_method_controller.h"
++#include "third_party/blink/renderer/core/editing/iterators/text_iterator.h"
+ #include "third_party/blink/renderer/core/editing/selection_template.h"
+ #include "third_party/blink/renderer/core/editing/serializers/markup_formatter.h"
++#include "third_party/blink/renderer/core/editing/visible_selection.h"
+ #include "third_party/blink/renderer/core/exported/web_view_impl.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+@@ -67,6 +70,7 @@
+ #include "third_party/blink/renderer/core/html/html_element.h"
+ #include "third_party/blink/renderer/core/html/html_head_element.h"
+ #include "third_party/blink/renderer/core/html/html_image_element.h"
++#include "third_party/blink/renderer/core/html/html_iframe_element.h"
+ #include "third_party/blink/renderer/core/html/html_meta_element.h"
+ #include "third_party/blink/renderer/core/html/html_summary_element.h"
+ #include "third_party/blink/renderer/core/html/media/html_video_element.h"
+@@ -1070,6 +1074,19 @@ bool ShouldSkipNonSalientNode(
+   return false;
+ }
+ 
++bool IsFormOrEditableNode(const Node& origin) {
++  if (IsEditable(origin)) return true;
++  for (const Node& node : FlatTreeTraversal::InclusiveAncestorsOf(origin)) {
++    if (IsA<HTMLFormControlElement>(node)) return true;
++    if (const ComputedStyle* style = GetComputedStyleForElementOrLayoutObject(node);
++        style && style->UsedUserModify() != EUserModify::kReadOnly) return true;
++    if (const auto* element = DynamicTo<HTMLElement>(node)) {
++      const auto editable = element->contentEditableNormalized();
++      if (editable == ContentEditableType::kContentEditable || editable == ContentEditableType::kPlaintextOnly) return true;
++    }
++  }
++  return false;
++}
+ bool IsFormOrEditableSubtree(const LayoutObject& object) {
+   // Anonymous layout objects and display:contents can omit the editing root
+   // from the layout walk. Inspect the originating flat-tree ancestry instead
+@@ -1082,30 +1099,8 @@ bool IsFormOrEditableSubtree(const LayoutObject& object) {
+   if (!origin) {
+     return false;
+   }
+-  if (IsEditable(*origin->GetNode())) {
+-    return true;
+-  }
+-  for (const Node& node :
+-       FlatTreeTraversal::InclusiveAncestorsOf(*origin->GetNode())) {
+-    if (IsA<HTMLFormControlElement>(node)) {
+-      return true;
+-    }
+-    if (const ComputedStyle* style =
+-            GetComputedStyleForElementOrLayoutObject(node);
+-        style && style->UsedUserModify() != EUserModify::kReadOnly) {
+-      return true;
+-    }
+-    // Retain the boundary even when an editor has temporarily become inert,
+-    // disabled, or contains a readonly island. That must not expose its draft.
+-    if (const auto* element = DynamicTo<HTMLElement>(node)) {
+-      const auto editable = element->contentEditableNormalized();
+-      if (editable == ContentEditableType::kContentEditable ||
+-          editable == ContentEditableType::kPlaintextOnly) {
+-        return true;
+-      }
+-    }
+-  }
+-  return false;
++  // Retain the boundary even for inert/readonly islands within an editor.
++  return IsFormOrEditableNode(*origin->GetNode());
+ }
+ 
+ bool ShouldSkipSubtree(const LayoutObject& object,
+@@ -2578,6 +2573,40 @@ void AIPageContentAgent::GetImageBytes(int32_t dom_node_id,
+   std::move(callback).Run(std::move(result));
+ }
+ 
++void AIPageContentAgent::GetAssistantTextSelection(GetAssistantTextSelectionCallback callback) {
++  Document* document = GetSupplementable();
++  LocalFrame* frame = document ? document->GetFrame() : nullptr;
++  if (!frame || !frame->IsOutermostMainFrame()) {
++    std::move(callback).Run(String(""), false); return;
++  }
++  document->UpdateStyleAndLayout(DocumentUpdateReason::kUnknown);
++  const auto range = frame->Selection().ComputeVisibleSelectionInFlatTree().ToNormalizedEphemeralRange();
++  if (range.IsNull() || range.IsCollapsed()) { std::move(callback).Run(String(""), false); return; }
++  size_t visited = 0;
++  for (const Node& node : range.Nodes()) {
++    // Check every selected node, including nested editing roots and shadow DOM.
++    if (++visited > 10000 || IsFormOrEditableNode(node) || IsA<HTMLIFrameElement>(node)) {
++      std::move(callback).Run(String(""), false); return;
++    }
++    for (const Node& ancestor : FlatTreeTraversal::InclusiveAncestorsOf(node)) {
++      const auto* style = GetComputedStyleForElementOrLayoutObject(ancestor);
++      if (style && style->TextSecurity() != ETextSecurity::kNone) {
++        std::move(callback).Run(String(""), false); return;
++      }
++    }
++  }
++  StringBuilder selected;
++  size_t runs = 0;
++  const auto behavior = TextIteratorBehavior::Builder().SetSkipsUnselectableContent(true).Build();
++  for (TextIteratorInFlatTree iterator(range, behavior); !iterator.AtEnd(); iterator.Advance()) {
++    if (++runs > 20000 || iterator.length() > 8000 - selected.length()) {
++      std::move(callback).Run(String(""), true); return;
++    }
++    for (wtf_size_t index = 0; index < iterator.length(); ++index) selected.Append(iterator.CharacterAt(index));
++  }
++  std::move(callback).Run(ReplaceUnpairedSurrogates(selected.ToString()), false);
++}
++
+ void AIPageContentAgent::GetAIPageContentSync(
+     mojom::blink::AIPageContentOptionsPtr options,
+     GetAIPageContentCallback callback,
+diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
+index 704bc04177ae5a31f9e58c299c4fcff6b352849d..266c0ae7c37d33a34d1807894dfe11efc44c17be 100644
+--- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
++++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
+@@ -67,6 +67,7 @@ class MODULES_EXPORT AIPageContentAgent final
+   void Trace(Visitor* visitor) const override;
+ 
+   // mojom::blink::AIPageContentAgent overrides.
++  void GetAssistantTextSelection(GetAssistantTextSelectionCallback callback) override;
+   void GetAIPageContent(mojom::blink::AIPageContentOptionsPtr options,
+                         GetAIPageContentCallback callback) override;
+   void GetImageBytes(int32_t dom_node_id,
+diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
+index 4f801fc2c56a542f1cd61524e8dbe0d5cb422989..27afc37ac2ce6f73c2009f1dc4c39d8da14aa1af 100644
+--- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
++++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
+@@ -5262,6 +5262,69 @@ TEST_F(AIPageContentAgentTest, InteractiveElementsResizableDiv) {
+   CheckHitTestableButNotInteractive(resize_text);
+ }
+ 
++TEST_F(AIPageContentAgentTest, AssistantSelectionReturnsOnlySelectedText) {
++  frame_test_helpers::LoadHTMLString(helper_.LocalMainFrame(),
++      "<p>OUTSIDE-BEFORE</p><p id='quote'>SELECTED-TEXT</p><p>OUTSIDE-AFTER</p>"
++      "<script>const r=new Range();r.selectNodeContents(document.getElementById('quote'));"
++      "getSelection().removeAllRanges();getSelection().addRange(r);</script>",
++      url_test_helpers::ToKURL("https://example.test"));
++  auto* agent = AIPageContentAgent::GetOrCreateForTesting(*helper_.LocalMainFrame()->GetFrame()->GetDocument());
++  bool called = false;
++  agent->GetAssistantTextSelection(base::BindLambdaForTesting([&](const String& text, bool too_large) {
++    called = true; EXPECT_FALSE(too_large); EXPECT_EQ(text, "SELECTED-TEXT");
++  }));
++  EXPECT_TRUE(called);
++}
++
++TEST_F(AIPageContentAgentTest, AssistantSelectionRejectsEditingAndMaskedRanges) {
++  const char* cases[] = {
++      "<div id='quote' contenteditable>PRIVATE-DRAFT</div>",
++      "<div contenteditable><span id='quote' contenteditable='false'>READONLY-ISLAND</span></div>",
++      "<div id='quote'>before <span contenteditable>PRIVATE-MIDDLE</span> after</div>",
++      "<div id='quote' style='-webkit-text-security:disc'>MASKED-TEXT</div>",
++      "<textarea id='quote'>PRIVATE-FORM</textarea>"};
++  for (const char* body : cases) {
++    frame_test_helpers::LoadHTMLString(helper_.LocalMainFrame(),
++        std::string(body) + "<script>const r=new Range();r.selectNodeContents(document.getElementById('quote'));"
++        "getSelection().removeAllRanges();getSelection().addRange(r);</script>",
++        url_test_helpers::ToKURL("https://example.test"));
++    auto* agent = AIPageContentAgent::GetOrCreateForTesting(*helper_.LocalMainFrame()->GetFrame()->GetDocument());
++    bool called = false;
++    agent->GetAssistantTextSelection(base::BindLambdaForTesting([&](const String& text, bool too_large) {
++      called = true; EXPECT_FALSE(too_large); EXPECT_TRUE(text.empty()) << body;
++    }));
++    EXPECT_TRUE(called);
++  }
++}
++
++TEST_F(AIPageContentAgentTest, AssistantSelectionSkipsUnselectableMiddle) {
++  frame_test_helpers::LoadHTMLString(helper_.LocalMainFrame(),
++      "<p id='quote'>BEFORE<span style='user-select:none'>NOT-SELECTED</span>AFTER</p>"
++      "<script>const r=new Range();r.selectNodeContents(document.getElementById('quote'));"
++      "getSelection().removeAllRanges();getSelection().addRange(r);</script>",
++      url_test_helpers::ToKURL("https://example.test"));
++  auto* agent = AIPageContentAgent::GetOrCreateForTesting(*helper_.LocalMainFrame()->GetFrame()->GetDocument());
++  bool called = false;
++  agent->GetAssistantTextSelection(base::BindLambdaForTesting([&](const String& text, bool too_large) {
++    called = true; EXPECT_FALSE(too_large); EXPECT_TRUE(text.Contains("BEFORE")); EXPECT_TRUE(text.Contains("AFTER"));
++    EXPECT_FALSE(text.Contains("NOT-SELECTED"));
++  }));
++  EXPECT_TRUE(called);
++}
++
++TEST_F(AIPageContentAgentTest, AssistantSelectionRejectsOversizeInsteadOfTruncating) {
++  frame_test_helpers::LoadHTMLString(helper_.LocalMainFrame(),
++      "<p id='quote'></p><script>const q=document.getElementById('quote');q.textContent='x'.repeat(8001);"
++      "const r=new Range();r.selectNodeContents(q);getSelection().removeAllRanges();getSelection().addRange(r);</script>",
++      url_test_helpers::ToKURL("https://example.test"));
++  auto* agent = AIPageContentAgent::GetOrCreateForTesting(*helper_.LocalMainFrame()->GetFrame()->GetDocument());
++  bool called = false;
++  agent->GetAssistantTextSelection(base::BindLambdaForTesting([&](const String& text, bool too_large) {
++    called = true; EXPECT_TRUE(too_large); EXPECT_TRUE(text.empty());
++  }));
++  EXPECT_TRUE(called);
++}
++
+ TEST_F(AIPageContentAgentTest, Selection) {
+   frame_test_helpers::LoadHTMLString(
+       helper_.LocalMainFrame(),
+-- 
+2.52.0.windows.1

@@ -32,7 +32,7 @@
 #if BUILDFLAG(IS_MAC)
 // 手动节点配置仅在 macOS 编译，弹窗目标按相同条件依赖该服务。
 #include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck
-#include "chrome/common/aegis/pref_names.h"
+#include "chrome/common/aegis/pref_names.h"  // nogncheck: 仅 macOS 的依赖。
 #include "components/prefs/scoped_user_pref_update.h"
 #include "net/base/net_errors.h"
 #include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"

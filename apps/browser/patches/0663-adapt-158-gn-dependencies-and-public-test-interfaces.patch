@@ -1,0 +1,383 @@
+From 798abdc85aed5eb5401dc546c048883f7e726ecf Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:17:48 +0800
+Subject: [PATCH] fix(build): adapt Chromium158 leaf dependencies and test
+ interfaces
+
+---
+ chrome/browser/BUILD.gn                           |  6 ++++++
+ chrome/browser/actor/ui/BUILD.gn                  |  1 +
+ .../actor/ui/actor_input_border_browsertest.cc    |  2 +-
+ chrome/browser/aegis/access/BUILD.gn              | 15 ++++++++++++++-
+ .../access/access_navigation_retry_tab_helper.cc  |  4 ++--
+ .../browser/aegis/access/access_options_service.h |  2 +-
+ .../access/access_private_publication_unittest.cc | 10 +++++-----
+ .../access/access_site_proxy_bubble_controller.cc |  4 ++--
+ .../access/access_site_proxy_product_unittest.cc  |  4 ++--
+ ...content_browser_client_navigation_throttles.cc |  2 +-
+ .../navigation_predictor_preconnect_client.cc     |  2 +-
+ .../reduce_accept_language_factory.cc             |  4 ++--
+ chrome/browser/renderer_context_menu/BUILD.gn     |  1 -
+ chrome/browser/ui/BUILD.gn                        |  7 +++++++
+ chrome/browser/ui/startup/BUILD.gn                |  6 ++++++
+ chrome/browser/ui/views/profiles/BUILD.gn         |  3 +++
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn      |  5 +++--
+ .../assistant_browser_broker_unittest.cc          |  2 +-
+ .../assistant_page_actions_browsertest.cc         |  1 -
+ .../assistant_viewport_capture_browsertest.cc     |  2 +-
+ .../assistant_workspace_browsertest.cc            |  2 +-
+ 21 files changed, 60 insertions(+), 25 deletions(-)
+
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index bafdbd07e84df7c6c2eaab7b74ea92765165d30d..ab686799afe33a5a73ac4ecaff9511b49f6feb3a 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -2215,6 +2215,12 @@ source_set("core") {
+   if (enable_webui_tabstrip_ntb) {
+     deps += [ "//chrome/browser/ui/webui/tabstrip_ntb" ]
+   }
++
++  if (is_mac) {
++    deps += [
++      "//chrome/browser/aegis/access:access_navigation_retry_tab_helper",
++    ]
++  }
+ }
+ 
+ # This target no longer has any sources of its own; it only aggregates
+diff --git a/chrome/browser/actor/ui/BUILD.gn b/chrome/browser/actor/ui/BUILD.gn
+index d709201689b39fa3455994ee03b3d040736e53de..58917d86bf98f4a6e28345cf127b22c1f64b7df6 100644
+--- a/chrome/browser/actor/ui/BUILD.gn
++++ b/chrome/browser/actor/ui/BUILD.gn
+@@ -135,6 +135,7 @@ if (!skip_android_unmigrated_actor_files) {
+   source_set("window_controller_impl") {
+     sources = [ "actor_ui_window_controller.cc" ]
+     deps = [
++      "//chrome/browser/ui/views/frame:contents_container_view",
+       ":actor_overlay",
+       ":actor_overlay_web_view",
+       ":metrics",
+diff --git a/chrome/browser/actor/ui/actor_input_border_browsertest.cc b/chrome/browser/actor/ui/actor_input_border_browsertest.cc
+index e8e084593043c302f2f3eac6fe90d3c26258335b..fbb6f4b695d6df028851d5e7fc0c4c890f4649b7 100644
+--- a/chrome/browser/actor/ui/actor_input_border_browsertest.cc
++++ b/chrome/browser/actor/ui/actor_input_border_browsertest.cc
+@@ -18,7 +18,7 @@
+ #include "chrome/browser/actor/ui/actor_overlay_web_view.h"
+ #include "chrome/browser/actor/ui/actor_ui_window_controller.h"
+ #include "chrome/browser/profiles/profile.h"
+-#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+diff --git a/chrome/browser/aegis/access/BUILD.gn b/chrome/browser/aegis/access/BUILD.gn
+index d9fe68db98f60b05d326020d18384eb4e7114e57..68fd3a6bc74626d39c0f797352c8f3d85bbff8e4 100644
+--- a/chrome/browser/aegis/access/BUILD.gn
++++ b/chrome/browser/aegis/access/BUILD.gn
+@@ -306,6 +306,13 @@ source_set("access_navigation_retry_tab_helper") {
+     "//components/error_page/content/browser",
+     "//ui/base",
+   ]
++
++  if (is_mac) {
++    deps += [
++      ":access_site_proxy_bubble",
++      "//chrome/browser/profiles:profile",
++    ]
++  }
+ }
+ 
+ test("access_navigation_retry_tab_helper_unittests") {
+@@ -487,7 +494,7 @@ source_set("access_published_request_runtime") {
+     ":access_proxy_selection_generation_source",
+     "//base",
+     "//chrome/browser/aegis:profile_support",
+-    "//chrome/browser/net:impl",
++    "//chrome/browser/net",
+     "//chrome/browser/profiles:profile",
+     "//content/public/browser",
+   ]
+@@ -639,6 +646,12 @@ source_set("access_site_proxy_bubble") {
+     ]
+     libs = [ "ole32.lib" ]
+   }
++
++  if (is_mac) {
++    deps += [
++      "//chrome/common/aegis",
++    ]
++  }
+ }
+ 
+ test("access_site_proxy_bubble_unittests") {
+diff --git a/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc b/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc
+index dea8c4db3a2ff39cce0c8bbe70de73986c8293f8..cd42f13c4213d6267a4f8fcee2e96bed8c05d8ac 100644
+--- a/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc
++++ b/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc
+@@ -20,8 +20,8 @@
+ #include "ui/base/page_transition_types.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+-#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
+-#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++#include "chrome/browser/profiles/profile.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+ #include "content/public/browser/page.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/reload_type.h"
+diff --git a/chrome/browser/aegis/access/access_options_service.h b/chrome/browser/aegis/access/access_options_service.h
+index 1b5ac606e51e3a0aa6ccd8a4885f6936554b100f..61bd44cfd62f4a61bec997b7d02d0eb360ade807 100644
+--- a/chrome/browser/aegis/access/access_options_service.h
++++ b/chrome/browser/aegis/access/access_options_service.h
+@@ -20,7 +20,7 @@
+ #include "chrome/browser/aegis/access/access_options_store.h"
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/aegis/access/access_test_node_vault_mac.h"
+-#include "chrome/browser/aegis/access/access_local_core_manager.h"
++#include "chrome/browser/aegis/access/access_local_core_manager.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+ #endif
+ class Profile;
+ namespace aegis::access {
+diff --git a/chrome/browser/aegis/access/access_private_publication_unittest.cc b/chrome/browser/aegis/access/access_private_publication_unittest.cc
+index fa25b165455b35fee275f97100cfeeb4a1893622..5ee960d13321b8c498354286cd04ca985d99ac0e 100644
+--- a/chrome/browser/aegis/access/access_private_publication_unittest.cc
++++ b/chrome/browser/aegis/access/access_private_publication_unittest.cc
+@@ -23,14 +23,14 @@
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "base/functional/bind.h"
+-#include "chrome/browser/aegis/access/access_build_channel.h"
+-#include "chrome/browser/aegis/access/access_proxying_url_loader_factory.h"
+-#include "chrome/browser/aegis/access/access_service_coordinator.h"
++#include "chrome/browser/aegis/access/access_build_channel.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++#include "chrome/browser/aegis/access/access_proxying_url_loader_factory.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++#include "chrome/browser/aegis/access/access_service_coordinator.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+ #include "chrome/browser/net/profile_network_context_service.h"
+ #include "chrome/browser/net/profile_network_context_service_factory.h"
+ #include "components/prefs/pref_service.h"
+-#include "components/proxy_config/proxy_config_dictionary.h"
+-#include "components/proxy_config/proxy_config_pref_names.h"
++#include "components/proxy_config/proxy_config_dictionary.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++#include "components/proxy_config/proxy_config_pref_names.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+ #include "mojo/public/cpp/bindings/receiver.h"
+ #include "mojo/public/cpp/system/message_pipe.h"
+ #include "services/network/public/cpp/originating_process_id.h"
+diff --git a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
+index ac03f5b4df6767d3070a6692456f2afaa096ec0b..c86d58a367dd25a2917194d3124b8ac943a33943 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
++++ b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
+@@ -30,8 +30,8 @@
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/web_contents.h"
+ #if BUILDFLAG(IS_MAC)
+-#include "chrome/browser/aegis/access/access_options_service.h"
+-#include "chrome/common/aegis/pref_names.h"
++#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++#include "chrome/common/aegis/pref_names.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+ #include "components/prefs/scoped_user_pref_update.h"
+ #include "net/base/net_errors.h"
+ #include "net/base/schemeful_site.h"
+diff --git a/chrome/browser/aegis/access/access_site_proxy_product_unittest.cc b/chrome/browser/aegis/access/access_site_proxy_product_unittest.cc
+index bd376c046d4c3de7b482ba97f2ed181f9207164a..7e2b84639189165cdad35917e7d419dd3d13d84f 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_product_unittest.cc
++++ b/chrome/browser/aegis/access/access_site_proxy_product_unittest.cc
+@@ -62,8 +62,8 @@
+ #include "base/test/simple_test_tick_clock.h"
+ #include "base/test/task_environment.h"
+ #include "base/uuid.h"
+-#include "chrome/browser/aegis/access/access_options_service.h"
+-#include "components/aegis_access/access_test_node_test_fixture.h"
++#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++#include "components/aegis_access/access_test_node_test_fixture.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+ #endif
+ 
+ namespace aegis::access {
+diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+index f0f036d3995b0ee1200b98c5af50d06b32251cc6..76ffe9b6388063031c917ed03409568d3dd30bbc 100644
+--- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
++++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
+@@ -25,7 +25,7 @@
+ #include "chrome/browser/lookalikes/lookalike_url_navigation_throttle.h"
+ #include "chrome/browser/aegis/aegis_phish_navigation_throttle.h"
+ #if BUILDFLAG(IS_MAC)
+-#include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
++#include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+ #endif
+ #include "chrome/browser/aegis/aegis_link_sanitize_navigation_throttle.h"
+ #include "chrome/browser/omnibox/geolocation_navigation_throttle.h"
+diff --git a/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc b/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc
+index b819143973d96973726e3b1cfe1a05d5f86a6b74..fb96af138e313a82a218782eabbe41176884a9d1 100644
+--- a/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc
++++ b/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc
+@@ -32,7 +32,7 @@
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "base/trace_event/trace_event.h"
+-#include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
++#include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+ #endif
+ 
+ NavigationPredictorPreconnectClient::NavigationPredictorPreconnectClient(
+diff --git a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+index b636c771abee3b45d12e30277e267981fd5b2ba2..47ec8d0bc36fce57dee18b2fc41f11121357b672 100644
+--- a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
++++ b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+@@ -12,8 +12,8 @@
+ #include "content/public/browser/browser_context.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+-#include "chrome/browser/aegis/aegis_service.h"
+-#include "chrome/browser/aegis/aegis_service_factory.h"
++#include "chrome/browser/aegis/aegis_service.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
++#include "chrome/browser/aegis/aegis_service_factory.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
+ 
+ namespace {
+ 
+diff --git a/chrome/browser/renderer_context_menu/BUILD.gn b/chrome/browser/renderer_context_menu/BUILD.gn
+index 1a11769c9262eb99f11b6e73b03d776e86e294f4..9aed40386300b33be1665ee1a1b25f26739dbdc9 100644
+--- a/chrome/browser/renderer_context_menu/BUILD.gn
++++ b/chrome/browser/renderer_context_menu/BUILD.gn
+@@ -84,7 +84,6 @@ source_set("impl") {
+     "//chrome/browser/app_mode",
+     "//chrome/browser/plugins",
+     "//chrome/browser/policy",
+-    "//chrome/browser/ui",
+     "//chrome/browser/ui/webui/aegis_agent",
+     "//chrome/common",
+     "//components/renderer_context_menu",
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 50c3309501051639888c736bb5b3e234070a3b98..5aa7875f4716b9da35b1d99397f80b50242b8207 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -561,6 +561,7 @@ if (!is_android) {
+     sources = [ "browser_live_tab_context.cc" ]
+     public_deps = [ ":browser_live_tab_context" ]
+     deps = [
++      "//chrome/browser/ui/webui/aegis_agent:tab_data",
+       ":browser_commands",
+       ":browser_init_state",
+       ":browser_tab_strip",
+@@ -2189,6 +2190,12 @@ source_set("unit_tests") {
+       "//ui/events:events_base",
+     ]
+   }
++
++  if (!is_android) {
++    deps += [
++      "//chrome/test/base:browser_with_test_window_test",
++    ]
++  }
+ }
+ 
+ if (!is_android && !is_chromeos_device) {
+diff --git a/chrome/browser/ui/startup/BUILD.gn b/chrome/browser/ui/startup/BUILD.gn
+index 9dc37e07a122584a0a417a96482a7d4d41f7f183..a53b38f5c21bb682c94e934a84b3fa603450d092 100644
+--- a/chrome/browser/ui/startup/BUILD.gn
++++ b/chrome/browser/ui/startup/BUILD.gn
+@@ -376,6 +376,12 @@ source_set("impl") {
+   if (!is_android) {
+     deps += [ "//chrome/browser/ui:browser_tab_strip_tracker" ]
+   }
++
++  if (!is_android) {
++    deps += [
++      "//chrome/common/aegis",
++    ]
++  }
+ }
+ 
+ if (is_win) {
+diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
+index 8802eb35e03763e099ef4415989e2b5b657c4c7a..635d54fa110be219b50af045aecfcfe04f621735 100644
+--- a/chrome/browser/ui/views/profiles/BUILD.gn
++++ b/chrome/browser/ui/views/profiles/BUILD.gn
+@@ -271,6 +271,7 @@ if (toolkit_views) {
+     ]
+ 
+     deps = [
++      "//chrome/common/aegis",
+       ":avatar_toolbar_button",
+       ":profile_menu_coordinator",
+       "//chrome/app/vector_icons",
+@@ -406,6 +407,8 @@ if (is_win || is_mac || is_linux) {
+       "//ui/views",
+     ]
+     deps = [
++      "//chrome/browser/ui:singleton_tabs",
++      "//chrome/common/aegis",
+       "//build:branding_buildflags",
+       "//chrome/app:branded_strings",
+       "//chrome/app:command_ids",
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index eccf21b812db059e24e2afef8376ef91b66053f7..cebf672cee01644cd1333a5eb8189da25c4a243e 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -14,11 +14,12 @@ if (is_win) {
+       "//components/optimization_guide/content/browser/page_content_proto_util_unittest.cc",
+       "//chrome/browser/actor/ui/actor_input_border_browsertest.cc" ]
+     defines = [ "HAS_OUT_OF_PROC_TEST_RUNNER" ]
+-    deps = [ ":impl", "//chrome/browser/aegis", "//base", "//base/test:test_support", "//chrome/test:test_support",
++    deps = [
++      "//chrome/browser/aegis:agent_core",
++       ":impl", "//chrome/browser/aegis", "//base", "//base/test:test_support", "//chrome/test:test_support",
+       "//chrome/test:test_support_ui", "//chrome/test/base:chrome_test_launcher", "//chrome/test/base:chrome_test_suite",
+       "//chrome/app:chrome_dll_resources",
+       "//chrome/browser/ui:browser_commands",
+-      "//chrome/browser/ui:browser_header",
+       "//chrome/browser/ui:browser_tabstrip",
+       "//chrome/browser/ui:unload_controller",
+       "//chrome/browser/ui/views/frame:browser_view_header",
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+index ae7c66dcaeb8a9b56823ba2f859113a80d5eb164..8cb14f5f1c56a3e6ed55757a53f385e507a1141c 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+@@ -9,7 +9,7 @@
+ #include "base/base64.h"
+ #include "base/test/bind.h"
+ #include "base/test/scoped_command_line.h"
+-#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+index e1930449e655a0d27f4af975ed35f2a5a03f5bfe..e9ead30f5be25a58cb16e9906eaaec7697fb44fc 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+@@ -106,7 +106,6 @@
+ #include "chrome/browser/aegis/agent/agent_execution.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/lifetime/browser_shutdown.h"
+-#include "chrome/browser/ui/browser.h"
+ #include "chrome/browser/ui/browser_active_state_manager/browser_active_state_manager.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_viewport_capture_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_viewport_capture_browsertest.cc
+index c1f74fb9ef3c71940ee126205b314a0a711ce255..11e0980be10e4e3ee62645325ff7f83fffbd7ff8 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_viewport_capture_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_viewport_capture_browsertest.cc
+@@ -12,7 +12,7 @@
+ #include "base/test/test_future.h"
+ #include "base/values.h"
+ #include "chrome/browser/profiles/profile.h"
+-#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index 3475743d86b35af103595cd2964b585113805c6f..1e111bee150542cc512fc52d7952b47bbb1181fa 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -32,7 +32,7 @@
+ #include "chrome/browser/actor/ui/ui_event.h"
+ #include "chrome/browser/actor/ui/actor_task_unload_handler.h"
+ #include "chrome/browser/ui/webui/webui_embedding_context.h"
+-#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/unload_controller.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+-- 
+2.55.0.windows.3
+

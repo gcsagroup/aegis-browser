@@ -1,0 +1,1500 @@
+From 2f6ceeba3577fe6da20ce01d116bad6cd7913da3 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:52 +0800
+Subject: [PATCH] aegis assistant tab sessions
+
+---
+ chrome/browser/ui/bookmarks/BUILD.gn          |   1 +
+ .../ui/bookmarks/bookmark_utils_desktop.cc    |  20 +
+ chrome/browser/ui/browser_commands.cc         |  44 +-
+ .../ui/browser_web_contents_delegate/BUILD.gn |   1 +
+ .../browser_web_contents_delegate.cc          |  32 +
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn  |   9 +-
+ .../aegis_agent/assistant_browser_broker.cc   | 677 ++++++++++++------
+ .../aegis_agent/assistant_browser_broker.h    |  19 +-
+ .../aegis_agent/assistant_native_channel.cc   |  13 +-
+ .../ui/webui/aegis_agent/assistant_runtime.cc |  14 +-
+ .../ui/webui/aegis_agent/assistant_runtime.h  |   1 +
+ .../webui/aegis_agent/assistant_tab_data.cc   | 101 +++
+ .../ui/webui/aegis_agent/assistant_tab_data.h |  60 ++
+ 13 files changed, 750 insertions(+), 242 deletions(-)
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
+
+diff --git a/chrome/browser/ui/bookmarks/BUILD.gn b/chrome/browser/ui/bookmarks/BUILD.gn
+index 4f044b94a517e526b1a88e125f0d3f8ecc656312..6eed7a47f7c0aa48dc0eb9af53f584cbeba091c8 100644
+--- a/chrome/browser/ui/bookmarks/BUILD.gn
++++ b/chrome/browser/ui/bookmarks/BUILD.gn
+@@ -95,6 +95,7 @@ source_set("impl") {
+     "//chrome/browser/ui/tabs:tab_strip",
+     "//chrome/browser/ui/tabs/saved_tab_groups",
+     "//chrome/browser/ui/user_education",
++    "//chrome/browser/ui/webui/aegis_agent:tab_data",
+     "//chrome/browser/ui/webui/new_tab_page",
+     "//chrome/browser/ui/webui/new_tab_page_third_party",
+     "//chrome/browser/ui/webui/ntp",
+diff --git a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
+index 1ea324c91042a7c5bc0a90f6e09d0c9a33807999..153b46cbba21427afd46bf97ec6741421a3d180f 100644
+--- a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
++++ b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
+@@ -38,6 +38,7 @@
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
+ #include "chrome/grit/branded_strings.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/bookmarks/browser/bookmark_model.h"
+@@ -50,6 +51,7 @@
+ #include "components/split_tabs/split_tab_visual_data.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tabs/public/tab_group.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/page_navigator.h"
+ #include "content/public/browser/web_contents.h"
+@@ -150,8 +152,26 @@ OpenedWebContentsSet OpenAllHelper(
+                           ui::PAGE_TRANSITION_AUTO_BOOKMARK);
+     params.disposition = disposition;
+     params.browser = browser_to_use;
++    aegis::assistant::AssistantTabData::CreationScope creation_scope;
+     base::WeakPtr<content::NavigationHandle> handle =
+         nav_wrapper.NavigateTo(&params);
++    if (aegis::assistant::AssistantTabData::Enabled() && handle &&
++        (params.disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB ||
++         params.disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB ||
++         params.disposition == WindowOpenDisposition::NEW_WINDOW)) {
++      // The weak navigation handle proves the returned contents is still live.
++      // A null handle is conservatively unknown; never dereference a raw
++      // navigated_or_inserted_contents pointer after observer callbacks.
++      auto* opened = handle->GetWebContents();
++      auto* tab = tabs::TabInterface::MaybeGetFromContents(opened);
++      auto* window = tab ? tab->GetBrowserWindowInterface() : nullptr;
++      if (window && !window->IsDeleteScheduled() && window->GetProfile()->IsRegularProfile() &&
++          tab->GetProfile() == window->GetProfile() && window->GetTabStripModel() &&
++          window->GetTabStripModel()->GetIndexOfWebContents(opened) >= 0) {
++        aegis::assistant::AssistantTabData::GetOrCreateForWebContents(
++            opened)->MarkIndependent();
++      }
++    }
+     if (handle && navigation_initiator.has_value()) {
+       page_load_metrics::NavigationInitiatorHolder::CreateForNavigationHandle(
+           *handle, *navigation_initiator);
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 2e13a5b1a48197a0685ab206c25764018b18dffc..58ff0c12205c75de6eb7d9e4cc12de4364db8254 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -290,6 +291,34 @@
+ 
+ namespace {
+ 
++// Only concrete browser NewTab command provenance, never a transition/opener.
++void MarkAssistantNewTab(base::WeakPtr<BrowserWindowInterface> window,
++                         content::WebContents* candidate,
++                         NewTabTypes context) {
++  if (!aegis::assistant::AssistantTabData::Enabled() || !window ||
++      window->IsDeleteScheduled() || !window->GetProfile()->IsRegularProfile()) return;
++  auto* model = window->GetTabStripModel();
++  const int index = candidate && model ? model->GetIndexOfWebContents(candidate) : -1;
++  auto* tab = index >= 0 ? model->GetTabAtIndex(index) : nullptr;
++  if (!tab || tab->GetContents() != candidate || tab->GetProfile() != window->GetProfile() ||
++      tab->GetBrowserWindowInterface() != window.get()) return;
++  aegis::assistant::AssistantTabData::Creation creation;
++  switch (context) {
++    case NewTabTypes::kNewTabButton:
++    case NewTabTypes::kNewTabCommand:
++    case NewTabTypes::kNewTabContextMenu:
++    case NewTabTypes::kNewTabButtonInToolbarForTouch:
++    case NewTabTypes::kNewTabButtonInWebuiTabStrip:
++      creation.kind = "independent"; creation.user_initiated = true; break;
++    case NewTabTypes::kNoUserAction:
++      creation.kind = "script"; creation.user_initiated = false; break;
++    default:
++      creation.kind = "unknown"; break;
++  }
++  aegis::assistant::AssistantTabData::GetOrCreateForWebContents(
++      tab->GetContents())->SetCreation(std::move(creation));
++}
++
+ const char kOsOverrideForTabletSite[] = "Linux; Android 9; Chrome tablet";
+ const char kChPlatformOverrideForTabletSite[] = "Android";
+ 
+@@ -395,7 +424,12 @@ content::WebContents* DuplicateTabAt(BrowserWindowInterface* browser,
+   content::WebContents* contents =
+       browser->GetTabStripModel()->GetWebContentsAt(index);
+   CHECK(contents);
++  aegis::assistant::AssistantTabData::CreationScope creation_scope;
+   std::unique_ptr<content::WebContents> contents_dupe = contents->Clone();
++  if (aegis::assistant::AssistantTabData::Enabled()) {
++    aegis::assistant::AssistantTabData::GetOrCreateForWebContents(
++        contents_dupe.get())->MarkIndependent();
++  }
+   content::WebContents* raw_contents_dupe = contents_dupe.get();
+ 
+   bool pinned = false;
+@@ -1373,6 +1407,7 @@ void OpenSizeWindow(BrowserWindowInterface* browser) {
+ 
+ content::WebContents& NewTab(BrowserWindowInterface* browser,
+                              NewTabTypes context) {
++  aegis::assistant::AssistantTabData::CreationScope creation_scope;
+   if (context != NewTabTypes::kNoUserAction) {
+     base::RecordAction(base::UserMetricsAction("NewTab"));
+   }
+@@ -1396,16 +1431,21 @@ content::WebContents& NewTab(BrowserWindowInterface* browser,
+ 
+   if (WindowFeatureController::From(browser)->SupportsWindowFeature(
+           WindowFeatureController::WindowFeature::kFeatureTabStrip)) {
+-    return *AddAndReturnTabAt(browser, GURL(), -1, /*foreground=*/true,
+-                              std::nullopt, /*pinned=*/false, window_action);
++    auto window = browser->GetWeakPtr();
++    auto* contents = AddAndReturnTabAt(browser, GURL(), -1, /*foreground=*/true,
++                                     std::nullopt, /*pinned=*/false, window_action);
++    MarkAssistantNewTab(window, contents, context);
++    return *contents;
+   }
+ 
+   ScopedTabbedBrowserDisplayer displayer(browser->GetProfile());
+   BrowserWindowInterface* displayer_browser =
+       displayer.browser_window_interface();
++  auto assistant_window = displayer_browser->GetWeakPtr();
+   auto* contents = AddAndReturnTabAt(displayer_browser, GURL(), -1,
+                                      /*foreground=*/true, std::nullopt,
+                                      /*pinned=*/false, window_action);
++  MarkAssistantNewTab(assistant_window, contents, context);
+   displayer_browser->GetWindow()->Show();
+   // The call to AddBlankTabAt above did not set the focus to the tab as its
+   // window was not active, so we have to do it explicitly.
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
+index 7dbf9fb2fdb74c29b8f149ab7c7bbc098d95a371..7f089b3ffad2c74891f36a77821fa66243ac13e9 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
++++ b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
+@@ -38,6 +38,7 @@ if (!is_android) {
+       "//chrome/browser/ui/views/frame:browser_view_header",
+       "//chrome/browser/ui/views/frame:contents_web_view",
+       "//chrome/browser/ui/web_applications",
++      "//chrome/browser/ui/webui/aegis_agent:tab_data",
+       "//components/find_in_page",
+       "//components/headless/console_message_logger",
+       "//components/javascript_dialogs",
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+index 3c3aaff4f9561fd0025cb31fb6c170569bf97f03..0ac6390ed773b0d8a9cb053d993cf8966667e865 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -31,6 +31,7 @@
+ #include "chrome/browser/ui/blocked_content/framebust_block_tab_helper.h"
+ #include "chrome/browser/ui/browser_command_controller.h"
+ #include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_ui_controller/browser_ui_controller.h"
+ #include "chrome/browser/ui/browser_window.h"
+@@ -79,6 +80,7 @@
+ #include "content/public/browser/keyboard_event_processing_result.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_entry.h"
++#include "content/public/browser/navigation_handle.h"
+ #include "content/public/browser/page_navigator.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
+@@ -601,6 +603,19 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+     }
+   }
+ 
++  aegis::assistant::AssistantTabData::CreationScope creation_scope;
++  // Capture before Navigate can insert/activate a tab or run callbacks.
++  auto assistant_creation = aegis::assistant::AssistantTabData::Capture(
++      source, params.user_gesture);
++  if (!ui::PageTransitionCoreTypeIs(params.transition, ui::PAGE_TRANSITION_LINK)) {
++    assistant_creation = aegis::assistant::AssistantTabData::Creation();
++    assistant_creation.kind = "unknown";
++  }
++  const bool assistant_new_tab =
++      params.disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB ||
++      params.disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB ||
++      params.disposition == WindowOpenDisposition::NEW_WINDOW ||
++      params.disposition == WindowOpenDisposition::NEW_POPUP;
+   NavigateParams nav_params(&*browser_, params.url, params.transition);
+   nav_params.FillNavigateParamsFromOpenURLParams(params);
+   nav_params.source_contents = source;
+@@ -630,6 +645,18 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+   base::WeakPtr<content::NavigationHandle> navigation_handle =
+       Navigate(popup_delegate->nav_params());
+ 
++  if (aegis::assistant::AssistantTabData::Enabled() && assistant_new_tab && navigation_handle) {
++    // Only the live weak handle may prove the returned target after Navigate's
++    // observer callbacks. Unknown/removed targets remain pending until scope exit.
++    auto* target = navigation_handle->GetWebContents();
++    auto* tab = tabs::TabInterface::MaybeGetFromContents(target);
++    auto* window = tab ? tab->GetBrowserWindowInterface() : nullptr;
++    if (target != source && window && !window->IsDeleteScheduled() &&
++        window->GetProfile()->IsRegularProfile() && tab->GetProfile() == window->GetProfile() &&
++        window->GetTabStripModel() && window->GetTabStripModel()->GetIndexOfWebContents(target) >= 0) {
++      aegis::assistant::AssistantTabData::GetOrCreateForWebContents(target)->SetCreation(assistant_creation);
++    }
++  }
+   if (navigation_handle_callback && navigation_handle) {
+     std::move(navigation_handle_callback).Run(*navigation_handle);
+   }
+@@ -721,6 +748,11 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
+     }
+   }
+ 
++  if (aegis::assistant::AssistantTabData::Enabled()) {
++    aegis::assistant::AssistantTabData::GetOrCreateForWebContents(
++        new_contents.get())->SetCreation(
++            aegis::assistant::AssistantTabData::Capture(source, user_gesture));
++  }
+   FullscreenController* fullscreen_controller =
+       exclusive_access_manager_->fullscreen_controller();
+ #if BUILDFLAG(IS_MAC)
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index cc89a6acb1605dcbd92ea13975d8ea826dbc30cb..27f8e826cdd43665c8707b93178525ca8c3982a2 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -29,6 +29,12 @@ source_set("aegis_agent") {
+   }
+ }
+ 
++source_set("tab_data") {
++  sources = [ "assistant_tab_data.cc", "assistant_tab_data.h" ]
++  public_deps = [ "//base", "//content/public/browser" ]
++  deps = [ "//components/tabs:public" ]
++}
++
+ source_set("impl") {
+   sources = [
+     "assistant_browser_broker.cc",
+@@ -42,10 +48,12 @@ source_set("impl") {
+     "reading_workspace.cc",
+     "reading_workspace.h",
+   ]
++  public_deps = [ ":tab_data" ]
+   deps = [
+     "//base:i18n",
+     ":aegis_agent",
+     "//chrome/browser:browser_process",
++    "//chrome/browser/ui/tabs:tab_strip",
+     "//chrome/browser/aegis",
+     "//chrome/browser/aegis:agent_core",
+     "//chrome/browser/aegis:model_provider_policy",
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index a2cc2842622272a81b21cdda7cce82975b026722..d0a75d48b04f71070ced2b835a993266994576ef 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -4,6 +4,7 @@
+ 
+ #include <algorithm>
+ #include <limits>
++#include <set>
+ #include <utility>
+ #include <vector>
+ 
+@@ -15,9 +16,14 @@
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/uuid.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_tabstrip.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
+ #include "components/optimization_guide/content/browser/page_content_proto_provider.h"
+ #include "components/optimization_guide/proto/features/common_quality_data.pb.h"
+ #include "components/sessions/core/session_id.h"
+@@ -25,6 +31,7 @@
+ #include "content/public/browser/document_user_data.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/weak_document_ptr.h"
+ #include "content/public/browser/web_contents.h"
+@@ -109,123 +116,168 @@ bool StaticText(const optimization_guide::proto::AnnotatedPageContent& page,
+ }
+ }  // namespace
+ 
++namespace {
++std::string TabId(tabs::TabInterface* tab) {
++  return "tab-" + base::NumberToString(tab->GetHandle().raw_value());
++}
++std::string Title(content::WebContents* contents) {
++  auto title = contents->GetTitle().substr(0, 512);
++  if (!title.empty() && title.back() >= 0xd800 && title.back() <= 0xdbff)
++    title.pop_back();
++  return base::UTF16ToUTF8(title);
++}
++bool SameDocument(const base::DictValue& left, const base::DictValue& right) {
++  if (!Exact(left, {"profileId", "windowId", "tabId", "documentId", "url", "title"}) ||
++      !Exact(right, {"profileId", "windowId", "tabId", "documentId", "url", "title"}) ||
++      !left.FindString("title") || !right.FindString("title")) return false;
++  for (auto key : {"profileId", "windowId", "tabId", "documentId", "url"}) {
++    const auto* a = left.FindString(key); const auto* b = right.FindString(key);
++    if (!a || !b || *a != *b) return false;
++  }
++  return true;
++}
++}  // namespace
++
+ struct AssistantBrowserBroker::Document {
+   base::DictValue value;
+   base::WeakPtr<tabs::TabInterface> tab;
+   content::WeakDocumentPtr document;
+ };
+-
+ struct AssistantBrowserBroker::Surface {
+   std::string context_id;
+   std::string capability;
+   bool confirmed = false;
+ };
+-
++struct AssistantBrowserBroker::TrackedTab {
++  base::WeakPtr<tabs::TabInterface> tab;
++  std::unique_ptr<Tracker> tracker;
++  base::CallbackListSubscription discarded;
++  base::CallbackListSubscription detached;
++  base::CallbackListSubscription metadata;
++};
+ struct AssistantBrowserBroker::WindowContext {
+   struct Grant {
+-    bool enabled = false;
+     int revision = 0;
+-    base::DictValue document;
++    std::set<std::string> pins;
++    std::map<std::string, base::DictValue> documents;
+   };
+   base::WeakPtr<BrowserWindowInterface> window;
+   std::string id;
+   std::string window_id;
+   int permission_revision = 0;
++  int catalog_revision = 1;
++  bool notification_pending = false;
+   std::map<std::string, Grant> grants;
++  std::map<std::string, std::unique_ptr<TrackedTab>> tabs;
++  std::unique_ptr<WindowObserver> observer;
+   base::CallbackListSubscription window_closed;
+-  base::CallbackListSubscription active_changed;
+-  base::CallbackListSubscription tab_detached;
+-  base::CallbackListSubscription tab_discarded;
+-  std::unique_ptr<Tracker> tracker;
+ };
+-
+ class AssistantBrowserBroker::Tracker : public content::WebContentsObserver {
+  public:
+   Tracker(content::WebContents* contents,
+-          base::WeakPtr<AssistantBrowserBroker> owner, std::string context)
+-      : WebContentsObserver(contents), owner_(owner), context_(std::move(context)) {}
+-  void DidStartNavigation(content::NavigationHandle* navigation) override {
+-    if (navigation->IsInPrimaryMainFrame() && !navigation->IsSameDocument())
+-      Changed();
++          base::WeakPtr<AssistantBrowserBroker> owner, std::string context,
++          std::string tab)
++      : WebContentsObserver(contents), owner_(owner), context_(std::move(context)),
++        tab_(std::move(tab)) {}
++  void DidStartNavigation(content::NavigationHandle* n) override {
++    if (n->IsInPrimaryMainFrame() && !n->IsSameDocument()) Invalidate();
+   }
+-  void PrimaryPageChanged(content::Page&) override { Changed(); }
+-  void DidFinishNavigation(content::NavigationHandle* navigation) override {
+-    if (navigation->IsInPrimaryMainFrame() && navigation->HasCommitted() &&
+-        navigation->IsSameDocument()) Changed();
++  void PrimaryPageChanged(content::Page&) override { Invalidate(); }
++  void DidFinishNavigation(content::NavigationHandle* n) override {
++    if (n->IsInPrimaryMainFrame()) {
++      if (n->HasCommitted() && n->IsSameDocument()) Invalidate();
++      else if (owner_) owner_->Changed(context_);
++    }
+   }
+-  void WebContentsDestroyed() override { Changed(); }
+-  void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override {
+-    Changed();
++  void TitleWasSet(content::NavigationEntry*) override {
++    if (owner_) owner_->Changed(context_);
+   }
++  void WebContentsDestroyed() override { Invalidate(); }
++  void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override { Invalidate(); }
+  private:
+-  void Changed() { if (owner_) owner_->InvalidateContext(context_); }
++  void Invalidate() { if (owner_) owner_->InvalidateTab(context_, tab_); }
+   base::WeakPtr<AssistantBrowserBroker> owner_;
+-  const std::string context_;
++  const std::string context_, tab_;
++};
++class AssistantBrowserBroker::WindowObserver : public TabStripModelObserver {
++ public:
++  WindowObserver(TabStripModel* model, base::WeakPtr<AssistantBrowserBroker> owner,
++                 std::string id) : model_(model), owner_(owner), id_(std::move(id)) {
++    model_->AddObserver(this);
++  }
++  ~WindowObserver() override { if (model_) model_->RemoveObserver(this); }
++  void OnTabStripModelChanged(TabStripModel*, const TabStripModelChange&,
++                             const TabStripSelectionChange&) override {
++    if (owner_) owner_->SyncTabs(id_);
++  }
++  void OnTabChangedAt(tabs::TabInterface*, TabChangeType) override {
++    if (owner_) owner_->Changed(id_);
++  }
++  void OnTabStripModelDestroyed(TabStripModel*) override {
++    model_ = nullptr;
++    // Close out of the observer stack; BWI's close callback usually does it first.
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
++        base::BindOnce(&AssistantBrowserBroker::CloseContext, owner_, id_));
++  }
++ private:
++  raw_ptr<TabStripModel> model_;
++  base::WeakPtr<AssistantBrowserBroker> owner_;
++  const std::string id_;
+ };
+-
+ struct AssistantBrowserBroker::ReadRequest {
+-  std::string context_id;
+-  std::string session_id;
++  std::string context_id, session_id;
+   int revision = 0;
+   std::unique_ptr<Document> document;
+   AssistantNativeChannel::Reply reply;
+ };
+-
+ AssistantBrowserBroker::AssistantBrowserBroker(
+-    Profile* profile, ContextClosed context_closed)
+-    : profile_(profile),
+-      profile_id_(base::Uuid::GenerateRandomV4().AsLowercaseString()),
+-      context_closed_(std::move(context_closed)) {
++    Profile* profile, ContextClosed closed, ContextChanged changed)
++    : profile_(profile), profile_id_(base::Uuid::GenerateRandomV4().AsLowercaseString()),
++      context_closed_(std::move(closed)), context_changed_(std::move(changed)) {
+   observation_.Observe(profile);
++  if (AssistantTabData::Enabled())
++    creation_finished_ = AssistantTabData::ObserveCreationFinished(base::BindRepeating(
++        &AssistantBrowserBroker::ResolvePendingCreations, weak_factory_.GetWeakPtr()));
+ }
+-
+ AssistantBrowserBroker::~AssistantBrowserBroker() {
+-  weak_factory_.InvalidateWeakPtrs();
+-  observation_.Reset(); Reset();
++  weak_factory_.InvalidateWeakPtrs(); observation_.Reset(); Reset();
+ }
+-
+ bool AssistantBrowserBroker::OpenSurface(
+     const std::string& surface_id, base::WeakPtr<BrowserWindowInterface> window,
+     base::DictValue& registration) {
+   PruneClosedContexts();
+   if (!profile_ || !window || window->IsDeleteScheduled() ||
+       window->GetProfile() != profile_ || !profile_->IsRegularProfile() ||
+-      !Identifier(&surface_id) || surfaces_.contains(surface_id) ||
+-      surfaces_.size() >= 64) return false;
++      !window->GetTabStripModel() || !Identifier(&surface_id) ||
++      surfaces_.contains(surface_id) || surfaces_.size() >= 64) return false;
+   WindowContext* context = nullptr;
+-  for (const auto& [id, value] : contexts_) {
++  for (const auto& [id, value] : contexts_)
+     if (value->window.get() == window.get()) { context = value.get(); break; }
+-  }
+   if (!context) {
+     if (contexts_.size() >= 64) return false;
+     auto next = std::make_unique<WindowContext>();
+     next->id = base::Uuid::GenerateRandomV4().AsLowercaseString();
+     next->window = window;
+-    next->window_id = "window-" +
+-        base::NumberToString(window->GetSessionID().id());
++    next->window_id = "window-" + base::NumberToString(window->GetSessionID().id());
+     next->window_closed = window->RegisterBrowserDidClose(base::BindRepeating(
+         [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
+            BrowserWindowInterface*) { if (owner) owner->CloseContext(id); },
+         weak_factory_.GetWeakPtr(), next->id));
+-    next->active_changed = window->RegisterActiveTabDidChange(base::BindRepeating(
+-        [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
+-           BrowserWindowInterface*) { if (owner) owner->InvalidateContext(id); },
+-        weak_factory_.GetWeakPtr(), next->id));
+     context = next.get();
+     contexts_.emplace(next->id, std::move(next));
++    context->observer = std::make_unique<WindowObserver>(window->GetTabStripModel(),
++        weak_factory_.GetWeakPtr(), context->id);
++    SyncTabs(context->id, true);
+   }
+   auto surface = std::make_unique<Surface>();
+   surface->context_id = context->id;
+-  surface->capability = base::ToLowerASCII(
+-      base::HexEncode(base::RandBytesAsString(32)));
++  surface->capability = base::ToLowerASCII(base::HexEncode(base::RandBytesAsString(32)));
+   registration = base::DictValue().Set("surfaceId", surface_id)
+       .Set("contextId", context->id).Set("capability", surface->capability)
+       .Set("scope", base::DictValue().Set("profileId", profile_id_)
+-                                      .Set("windowId", context->window_id));
+-  surfaces_.emplace(surface_id, std::move(surface));
+-  return true;
++          .Set("windowId", context->window_id));
++  surfaces_.emplace(surface_id, std::move(surface)); return true;
+ }
+-
+ bool AssistantBrowserBroker::ConfirmSurface(const std::string& surface_id) {
+   PruneClosedContexts();
+   auto found = surfaces_.find(surface_id);
+@@ -233,123 +285,223 @@ bool AssistantBrowserBroker::ConfirmSurface(const std::string& surface_id) {
+   auto context = contexts_.find(found->second->context_id);
+   if (context == contexts_.end() || !context->second->window ||
+       context->second->window->IsDeleteScheduled()) return false;
+-  found->second->confirmed = true;
+-  return true;
++  found->second->confirmed = true; return true;
+ }
+-
+ void AssistantBrowserBroker::CloseSurface(const std::string& surface_id) {
+-  // An accepted DSH turn may still be preparing its input. Closing its UI
+-  // capability does not revoke the browser window's independent read context.
+-  surfaces_.erase(surface_id);
+-  PruneClosedContexts();
++  surfaces_.erase(surface_id); PruneClosedContexts();
+ }
+-
+ void AssistantBrowserBroker::PruneClosedContexts() {
+   std::vector<std::string> closed;
+-  for (const auto& [id, context] : contexts_) {
++  for (const auto& [id, context] : contexts_)
+     if (!context->window || context->window->IsDeleteScheduled() || !profile_ ||
+         context->window->GetProfile() != profile_) closed.push_back(id);
+-  }
+   for (const auto& id : closed) CloseContext(id);
+ }
+-
+-void AssistantBrowserBroker::InvalidateContext(const std::string& context_id) {
+-  auto found = contexts_.find(context_id);
+-  if (found == contexts_.end()) return;
++void AssistantBrowserBroker::Changed(const std::string& id) {
++  auto found = contexts_.find(id); if (found == contexts_.end()) return;
++  auto& context = *found->second;
++  if (context.catalog_revision < std::numeric_limits<int>::max()) ++context.catalog_revision;
++  if (context.notification_pending) return;
++  context.notification_pending = true;
++  base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(FROM_HERE,
++      base::BindOnce(&AssistantBrowserBroker::NotifyChanged, weak_factory_.GetWeakPtr(), id),
++      base::Milliseconds(25));
++}
++void AssistantBrowserBroker::NotifyChanged(const std::string& id) {
++  auto found = contexts_.find(id); if (found == contexts_.end()) return;
++  found->second->notification_pending = false;
++  context_changed_.Run(id, found->second->catalog_revision);
++}
++void AssistantBrowserBroker::ResolvePendingCreations() {
++  if (AssistantTabData::CreationInProgress()) return;
++  std::vector<std::pair<std::string, base::WeakPtr<tabs::TabInterface>>> pending;
++  for (const auto& [id, context] : contexts_)
++    for (const auto& [tab_id, tracked] : context->tabs) pending.emplace_back(id, tracked->tab);
++  auto owner = weak_factory_.GetWeakPtr();
++  for (const auto& [context_id, tab] : pending) {
++    if (!owner || AssistantTabData::CreationInProgress()) return;
++    auto found = contexts_.find(context_id);
++    if (found == contexts_.end() || !tab || !profile_ || tab->GetProfile() != profile_ ||
++        !profile_->IsRegularProfile() || !found->second->window ||
++        found->second->window->IsDeleteScheduled() || found->second->window->GetProfile() != profile_ ||
++        tab->GetBrowserWindowInterface() != found->second->window.get()) continue;
++    auto* model = found->second->window->GetTabStripModel();
++    if (!tab->GetContents() || !model || model->GetIndexOfWebContents(tab->GetContents()) < 0) continue;
++    auto* data = AssistantTabData::FromWebContents(tab->GetContents());
++    if (!data || data->creation().kind != "pending") continue;
++    AssistantTabData::Creation unknown; unknown.kind = "unknown";
++    data->SetCreation(std::move(unknown));
++  }
++}
++void AssistantBrowserBroker::SyncTabs(const std::string& id, bool initial) {
++  auto found = contexts_.find(id); if (found == contexts_.end()) return;
++  auto& context = *found->second;
++  auto window = context.window;
++  if (!window || window->IsDeleteScheduled() || !profile_ || window->GetProfile() != profile_) return;
++  auto* model = window->GetTabStripModel(); if (!model) return;
++  std::set<std::string> live;
++  for (int i = 0; i < model->count(); ++i) {
++    auto* tab = model->GetTabAtIndex(i);
++    auto* contents = tab ? tab->GetContents() : nullptr;
++    if (!contents || tab->GetProfile() != profile_) continue;
++    const auto tab_id = TabId(tab); live.insert(tab_id);
++    auto old = context.tabs.find(tab_id);
++    if (old != context.tabs.end() && old->second->tracker->web_contents() == contents) continue;
++    if (old != context.tabs.end()) InvalidateTab(id, tab_id);
++    auto tracked = std::make_unique<TrackedTab>(); tracked->tab = tab->GetWeakPtr();
++    const bool had_creation = AssistantTabData::FromWebContents(contents) != nullptr;
++    auto* data = AssistantTabData::GetOrCreateForWebContents(contents);
++    if (data->creation().kind == "pending") {
++      AssistantTabData::Creation creation;
++      if (initial && !had_creation && !AssistantTabData::CreationInProgress()) creation.kind = "existing";
++      if (creation.kind != "pending") data->SetCreation(std::move(creation));
++      else {
++        // Delegate::OpenURLFromTab completes after insertion on this same stack.
++        base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
++            base::BindOnce([](base::WeakPtr<AssistantBrowserBroker> owner,
++                              std::string context_id, base::WeakPtr<tabs::TabInterface> tab) {
++              if (!owner || !tab || AssistantTabData::CreationInProgress()) return;
++              auto found = owner->contexts_.find(context_id);
++              if (found == owner->contexts_.end() || !owner->profile_ ||
++                  !owner->profile_->IsRegularProfile() || tab->GetProfile() != owner->profile_ ||
++                  !found->second->window || found->second->window->IsDeleteScheduled() ||
++                  found->second->window->GetProfile() != owner->profile_ ||
++                  tab->GetBrowserWindowInterface() != found->second->window.get()) return;
++              auto* model = found->second->window->GetTabStripModel();
++              if (!tab->GetContents() || !model || model->GetIndexOfWebContents(tab->GetContents()) < 0) return;
++              auto* data = AssistantTabData::GetOrCreateForWebContents(tab->GetContents());
++              AssistantTabData::Creation unknown; unknown.kind = "unknown";
++              data->SetCreation(std::move(unknown));
++            }, weak_factory_.GetWeakPtr(), id, tab->GetWeakPtr()));
++      }
++    }
++    tracked->tracker = std::make_unique<Tracker>(contents, weak_factory_.GetWeakPtr(), id, tab_id);
++    tracked->metadata = data->Observe(base::BindRepeating(&AssistantBrowserBroker::Changed,
++        weak_factory_.GetWeakPtr(), id));
++    tracked->discarded = tab->RegisterWillDiscardContents(base::BindRepeating(
++        [](base::WeakPtr<AssistantBrowserBroker> owner, std::string context_id, std::string tab_id,
++           tabs::TabInterface*, content::WebContents* old_contents, content::WebContents* next) {
++          AssistantTabData::CopyForDiscard(old_contents, next);
++          if (!owner) return;
++          owner->InvalidateTab(context_id, tab_id);
++          base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
++              base::BindOnce(&AssistantBrowserBroker::SyncTabs, owner, context_id, false));
++        }, weak_factory_.GetWeakPtr(), id, tab_id));
++    tracked->detached = tab->RegisterWillDetach(base::BindRepeating(
++        [](base::WeakPtr<AssistantBrowserBroker> owner, std::string context_id,
++           std::string tab_id, tabs::TabInterface* tab, tabs::TabInterface::DetachReason) {
++          if (!owner) return;
++          owner->InvalidateTab(context_id, tab_id);
++          auto found = owner->contexts_.find(context_id);
++          if (found != owner->contexts_.end()) {
++            for (auto& [session, grant] : found->second->grants) grant.pins.erase(tab_id);
++          }
++          auto* data = AssistantTabData::FromWebContents(tab->GetContents());
++          if (data) {
++            auto shared = data->shared();
++            for (const auto& session : shared) data->SetShared(session, false);
++          }
++        }, weak_factory_.GetWeakPtr(), id, tab_id));
++    context.tabs[tab_id] = std::move(tracked);
++  }
++  std::vector<std::string> removed;
++  for (const auto& [tab_id, tracked] : context.tabs)
++    if (!live.contains(tab_id)) removed.push_back(tab_id);
++  for (const auto& tab_id : removed) {
++    InvalidateTab(id, tab_id);
++    for (auto& [session, grant] : context.grants) grant.pins.erase(tab_id);
++    if (auto tab = context.tabs[tab_id]->tab) {
++      if (auto* data = AssistantTabData::FromWebContents(tab->GetContents())) {
++        auto shared = data->shared();
++        for (const auto& session : shared) data->SetShared(session, false);
++      }
++    }
++    context.tabs.erase(tab_id);
++  }
++  Changed(id);
++}
++void AssistantBrowserBroker::InvalidateTab(const std::string& id, const std::string& tab_id) {
++  auto found = contexts_.find(id); if (found == contexts_.end()) return;
+   auto& context = *found->second;
+-  if (context.permission_revision < std::numeric_limits<int>::max())
+-    ++context.permission_revision;
++  if (context.permission_revision < std::numeric_limits<int>::max()) ++context.permission_revision;
+   for (auto& [session, grant] : context.grants) {
+-    grant.document.clear();
+-    grant.revision = context.permission_revision;
+-    if (grant.revision == std::numeric_limits<int>::max()) grant.enabled = false;
++    // Membership survives navigation, authority for this document never does.
++    grant.documents.erase(tab_id);
+   }
+   std::vector<std::string> revoked;
+-  for (const auto& [id, read] : reads_)
+-    if (read->context_id == context_id) revoked.push_back(id);
+-  for (const auto& id : revoked) FinishRead(id, {}, false, "stale-document");
++  for (const auto& [request, read] : reads_)
++    if (read->context_id == id && read->document->value.FindString("tabId") &&
++        *read->document->value.FindString("tabId") == tab_id) revoked.push_back(request);
++  for (const auto& request : revoked) FinishRead(request, {}, false, "stale-document");
++  Changed(id);
+ }
+-
+-void AssistantBrowserBroker::CloseContext(const std::string& context_id) {
+-  if (!contexts_.contains(context_id)) return;
+-  InvalidateContext(context_id);
+-  for (auto it = surfaces_.begin(); it != surfaces_.end();) {
+-    if (it->second->context_id == context_id) it = surfaces_.erase(it);
+-    else ++it;
+-  }
+-  contexts_.erase(context_id);
+-  context_closed_.Run(context_id);
++void AssistantBrowserBroker::InvalidateContext(const std::string& id) {
++  auto found = contexts_.find(id); if (found == contexts_.end()) return;
++  for (auto& [session, grant] : found->second->grants) grant.documents.clear();
++  std::vector<std::string> revoked;
++  for (const auto& [request, read] : reads_) if (read->context_id == id) revoked.push_back(request);
++  for (const auto& request : revoked) FinishRead(request, {}, false, "scope-mismatch");
++}
++void AssistantBrowserBroker::CloseContext(const std::string& id) {
++  if (!contexts_.contains(id)) return;
++  InvalidateContext(id);
++  for (auto it = surfaces_.begin(); it != surfaces_.end();)
++    if (it->second->context_id == id) it = surfaces_.erase(it); else ++it;
++  contexts_.erase(id); context_closed_.Run(id);
+ }
+-
+ void AssistantBrowserBroker::Reset() {
+-  auto reads = std::move(reads_);
+-  surfaces_.clear();
++  auto reads = std::move(reads_); surfaces_.clear();
+   std::vector<std::string> closed;
+-  for (const auto& [id, context] : contexts_) closed.push_back(id);
++  for (const auto& [id, context] : contexts_) {
++    closed.push_back(id);
++    // A service boundary loses unconfirmed product mutations. Do not let a
++    // stale sharing hint resurrect a canceled grant in the replacement Host.
++    // Keep CID/creation facts; view closure never takes this Reset path.
++    for (const auto& [tab_id, tracked] : context->tabs) {
++      auto tab = tracked->tab;
++      if (!tab || !tab->GetContents()) continue;
++      auto* data = AssistantTabData::FromWebContents(tab->GetContents());
++      if (!data) continue;
++      const auto shared = data->shared();
++      for (const auto& session : shared) data->SetShared(session, false);
++    }
++  }
+   contexts_.clear();
+   for (const auto& id : closed) context_closed_.Run(id);
+-  for (auto& [id, read] : reads)
+-    std::move(read->reply).Run({}, "service-lost");
++  for (auto& [id, read] : reads) std::move(read->reply).Run({}, "service-lost");
+ }
+-
+ void AssistantBrowserBroker::OnProfileWillBeDestroyed(Profile*) {
+   observation_.Reset(); profile_ = nullptr; Reset();
+ }
+-
+-std::unique_ptr<AssistantBrowserBroker::Document>
+-AssistantBrowserBroker::CurrentDocument(WindowContext& context, std::string& reason) {
++std::unique_ptr<AssistantBrowserBroker::Document> AssistantBrowserBroker::TabDocument(
++    WindowContext& context, const std::string& tab_id, std::string& reason) {
+   auto window = context.window;
+   if (!profile_ || !window || window->IsDeleteScheduled() ||
+       window->GetProfile() != profile_ || !profile_->IsRegularProfile()) {
+     reason = "scope-mismatch"; return nullptr;
+   }
+-  auto* tab = window->GetActiveTabInterface();
+-  if (!tab || tab->GetProfile() != profile_ ||
+-      tab->GetBrowserWindowInterface() != window.get()) {
++  auto tracked = context.tabs.find(tab_id);
++  auto tab = tracked == context.tabs.end() ? base::WeakPtr<tabs::TabInterface>() : tracked->second->tab;
++  if (!tab || tab->GetProfile() != profile_ || tab->GetBrowserWindowInterface() != window.get() ||
++      window->GetTabStripModel()->GetIndexOfWebContents(tab->GetContents()) < 0) {
+     reason = "no-current-page"; return nullptr;
+   }
+   auto* contents = tab->GetContents();
+   auto* frame = contents ? contents->GetPrimaryMainFrame() : nullptr;
+   if (!contents || contents->GetBrowserContext() != profile_ || !frame ||
+       !frame->IsActive() || !frame->IsRenderFrameLive() || frame->IsErrorDocument() ||
+-      contents->GetController().GetPendingEntry()) {
+-    reason = "no-current-page"; return nullptr;
+-  }
++      contents->GetController().GetPendingEntry()) { reason = "no-current-page"; return nullptr; }
+   const GURL& url = frame->GetLastCommittedURL();
+-  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() ||
+-      url.has_password() || url.spec().size() > 4096 ||
+-      frame->GetLastCommittedOrigin().opaque() ||
+-      contents->GetContentsMimeType() != "text/html") {
+-    reason = "unsupported-page"; return nullptr;
+-  }
+-  if (!context.tracker || context.tracker->web_contents() != contents) {
+-    const auto& id = context.id;
+-    context.tracker = std::make_unique<Tracker>(contents,
+-        weak_factory_.GetWeakPtr(), id);
+-    context.tab_detached = tab->RegisterWillDetach(base::BindRepeating(
+-          [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
+-             tabs::TabInterface*, tabs::TabInterface::DetachReason) {
+-            if (owner) owner->InvalidateContext(id);
+-          }, weak_factory_.GetWeakPtr(), id));
+-    context.tab_discarded = tab->RegisterWillDiscardContents(base::BindRepeating(
+-          [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
+-             tabs::TabInterface*, content::WebContents*, content::WebContents*) {
+-            if (owner) owner->InvalidateContext(id);
+-          }, weak_factory_.GetWeakPtr(), id));
+-  }
++  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() || url.has_password() ||
++      url.spec().size() > 4096 || frame->GetLastCommittedOrigin().opaque() ||
++      contents->GetContentsMimeType() != "text/html") { reason = "unsupported-page"; return nullptr; }
+   auto result = std::make_unique<Document>();
+-  result->tab = tab->GetWeakPtr(); result->document = frame->GetWeakDocumentPtr();
+-  auto title = contents->GetTitle().substr(0, 512);
+-  if (!title.empty() && title.back() >= 0xd800 && title.back() <= 0xdbff)
+-    title.pop_back();
+-  result->value = base::DictValue().Set("profileId", profile_id_)
+-      .Set("windowId", context.window_id)
+-      .Set("tabId", "tab-" + base::NumberToString(tab->GetHandle().raw_value()))
+-      .Set("documentId", DocumentIdentity::GetOrCreateForCurrentDocument(frame)->id)
+-      .Set("url", url.spec()).Set("title", base::UTF16ToUTF8(title));
++  result->tab = tab; result->document = frame->GetWeakDocumentPtr();
++  result->value = base::DictValue().Set("profileId", profile_id_).Set("windowId", context.window_id)
++      .Set("tabId", tab_id).Set("documentId", DocumentIdentity::GetOrCreateForCurrentDocument(frame)->id)
++      .Set("url", url.spec()).Set("title", Title(contents));
+   return result;
+ }
+-
+ void AssistantBrowserBroker::HandleRequest(
+     const std::string& id, const std::string& method,
+     const base::DictValue& payload, AssistantNativeChannel::Reply reply) {
+@@ -358,102 +510,184 @@ void AssistantBrowserBroker::HandleRequest(
+   auto found = context_id ? contexts_.find(*context_id) : contexts_.end();
+   if (found == contexts_.end()) { std::move(reply).Run({}, "scope-mismatch"); return; }
+   auto& context = *found->second;
+-  if (method == "context/describe") {
+-    if (!Exact(payload, {"contextId"})) { std::move(reply).Run({}, "protocol-error"); return; }
+-    std::string reason;
+-    auto document = CurrentDocument(context, reason);
++  if (method == "context/catalog") {
++    const bool first = Exact(payload, {"contextId"});
++    auto revision = payload.FindInt("revision"); auto cursor = payload.FindInt("cursor");
++    if (!first && (!Exact(payload, {"contextId", "revision", "cursor"}) || !revision ||
++                   !cursor || *cursor < 0 || *cursor % 32 != 0)) {
++      std::move(reply).Run({}, "protocol-error"); return;
++    }
++    if (!first && *revision != context.catalog_revision) {
++      std::move(reply).Run({}, "stale-document"); return;
++    }
++    auto* model = context.window->GetTabStripModel();
++    int start = first ? 0 : *cursor;
++    if (start > model->count()) { std::move(reply).Run({}, "protocol-error"); return; }
++    base::ListValue records;
++    const int end = std::min(start + 32, model->count());
++    for (int index = start; index < end; ++index) {
++      auto* tab = model->GetTabAtIndex(index); auto* contents = tab->GetContents();
++      auto* data = AssistantTabData::GetOrCreateForWebContents(contents);
++      const auto& fact = data->creation();
++      base::DictValue creation;
++      creation.Set("kind", fact.kind);
++      creation.Set("userInitiated", fact.user_initiated ? base::Value(*fact.user_initiated) : base::Value());
++      if (!fact.source_tab_id.empty()) creation.Set("sourceTabId", fact.source_tab_id);
++      if (!fact.source_session_id.empty()) creation.Set("sourceSessionId", fact.source_session_id);
++      base::ListValue shared; for (const auto& session : data->shared()) shared.Append(session);
++      std::string reason; auto document = TabDocument(context, TabId(tab), reason);
++      GURL display_url = contents->GetVisibleURL();
++      if (display_url.has_username() || display_url.has_password()) {
++        GURL::Replacements replacement; replacement.ClearUsername(); replacement.ClearPassword();
++        display_url = display_url.ReplaceComponents(replacement);
++      }
++      std::string url = display_url.spec(); if (url.size() > 4096) url.clear();
++      base::DictValue record;
++      record.Set("tabId", TabId(tab)); record.Set("url", url);
++      record.Set("title", Title(contents)); record.Set("creation", std::move(creation));
++      record.Set("sharedSessionIds", std::move(shared));
++      record.Set("documentId", document ? base::Value(*document->value.FindString("documentId")) : base::Value());
++      // Readable records expose the same committed URL as the read identity.
++      if (document) record.Set("url", *document->value.FindString("url"));
++      record.Set("bindingSessionId", data->binding().empty() ? base::Value() : base::Value(data->binding()));
++      records.Append(std::move(record));
++    }
+     base::DictValue result;
+-    result.Set("document", document ? base::Value(document->value.Clone()) : base::Value());
+-    if (!document) result.Set("reason", reason);
++    result.Set("revision", context.catalog_revision); result.Set("tabs", std::move(records));
++    auto* active = context.window->GetActiveTabInterface();
++    result.Set("activeTabId", active ? base::Value(TabId(active)) : base::Value());
++    result.Set("nextCursor", end < model->count() ? base::Value(end) : base::Value());
+     std::move(reply).Run(std::move(result), {}); return;
+   }
+-  const auto* session_id = payload.FindString("sessionId");
+-  if (!Identifier(session_id)) { std::move(reply).Run({}, "protocol-error"); return; }
+-  if (method == "context/share") {
+-    const auto enabled = payload.FindBool("enabled");
+-    if (!Exact(payload, {"contextId", "sessionId", "enabled", "document"}) ||
+-        !enabled) { std::move(reply).Run({}, "protocol-error"); return; }
+-    if (!context.grants.contains(*session_id) && context.grants.size() >= 64) {
+-      // Native grants are ephemeral authority, not the Node product's retained
+-      // sharing intent. Evict an unused grant; never exhaust a lifetime quota.
+-      auto unused = std::ranges::find_if(context.grants, [&](const auto& row) {
+-        return std::ranges::none_of(reads_, [&](const auto& read) {
+-          return read.second->context_id == *context_id &&
+-                 read.second->session_id == row.first;
+-        });
+-      });
+-      if (unused == context.grants.end()) {
+-        std::move(reply).Run({}, "unavailable"); return;
+-      }
+-      context.grants.erase(unused);
++  const auto* session = payload.FindString("sessionId");
++  if (!Identifier(session)) { std::move(reply).Run({}, "protocol-error"); return; }
++  if (method == "context/bind") {
++    const auto* tab_id = payload.FindString("tabId");
++    if (!Exact(payload, {"contextId", "tabId", "sessionId"}) || !Identifier(tab_id)) {
++      std::move(reply).Run({}, "protocol-error"); return;
+     }
+-    auto& grant = context.grants[*session_id];
+-    if (context.permission_revision == std::numeric_limits<int>::max()) {
++    auto row = context.tabs.find(*tab_id);
++    if (row == context.tabs.end() || !row->second->tab ||
++        row->second->tab->GetBrowserWindowInterface() != context.window.get()) {
++      std::move(reply).Run({}, "scope-mismatch"); return;
++    }
++    AssistantTabData::GetOrCreateForWebContents(row->second->tab->GetContents())->SetBinding(*session);
++    std::move(reply).Run(base::DictValue().Set("sessionId", *session), {}); return;
++  }
++  if (method == "context/open-session") {
++    if (!Exact(payload, {"contextId", "sessionId"})) { std::move(reply).Run({}, "protocol-error"); return; }
++    // Insertion observers may close a tab/window synchronously. Do not retain
++    // a WindowContext reference or dereference the returned pointer across it.
++    AssistantTabData::CreationScope creation_scope;
++    const std::string opening_context_id = *context_id;
++    const std::string opening_session_id = *session;
++    auto owner = weak_factory_.GetWeakPtr();
++    auto window = context.window;
++    auto* contents = chrome::AddAndReturnTabAt(window.get(), GURL(), -1, true);
++    if (!owner) { std::move(reply).Run({}, "service-lost"); return; }
++    auto current_context = contexts_.find(opening_context_id);
++    if (!window || window->IsDeleteScheduled() || window->GetProfile() != profile_ ||
++        current_context == contexts_.end() || current_context->second->window.get() != window.get()) {
++      std::move(reply).Run({}, "scope-mismatch"); return;
++    }
++    auto* model = window->GetTabStripModel();
++    const int index = contents && model ? model->GetIndexOfWebContents(contents) : -1;
++    auto* tab = index >= 0 ? model->GetTabAtIndex(index) : nullptr;
++    if (!tab || tab->GetContents() != contents || tab->GetBrowserWindowInterface() != window.get() ||
++        tab->GetProfile() != profile_) {
+       std::move(reply).Run({}, "unavailable"); return;
+     }
+-    if (*enabled) {
+-      const auto* expected = payload.FindDict("document");
++    auto* data = AssistantTabData::GetOrCreateForWebContents(tab->GetContents());
++    data->MarkHistory(opening_session_id);
++    std::move(reply).Run(base::DictValue().Set("tabId", TabId(tab)), {}); return;
++  }
++  if (method == "context/pins") {
++    const auto* tab_ids = payload.FindList("tabIds"); const auto* docs = payload.FindList("documents");
++    if (!Exact(payload, {"contextId", "sessionId", "tabIds", "documents"}) ||
++        !tab_ids || !docs || tab_ids->size() > 10 || docs->size() > tab_ids->size()) {
++      std::move(reply).Run({}, "protocol-error"); return;
++    }
++    WindowContext::Grant next;
++    for (const auto& value : *tab_ids) {
++      const auto* tab_id = value.GetIfString();
++      auto row = tab_id ? context.tabs.find(*tab_id) : context.tabs.end();
++      if (!Identifier(tab_id) || row == context.tabs.end() || !row->second->tab ||
++          row->second->tab->GetProfile() != profile_ ||
++          row->second->tab->GetBrowserWindowInterface() != context.window.get() ||
++          !next.pins.insert(*tab_id).second) {
++        std::move(reply).Run({}, "scope-mismatch"); return;
++      }
++    }
++    for (const auto& value : *docs) {
++      const auto* expected = value.GetIfDict();
++      const auto* tab_id = expected ? expected->FindString("tabId") : nullptr;
+       std::string reason;
+-      auto current = CurrentDocument(context, reason);
+-      if (!current || !expected || current->value != *expected) {
++      auto current = tab_id ? TabDocument(context, *tab_id, reason) : nullptr;
++      if (!current || !next.pins.contains(*tab_id) || !SameDocument(current->value, *expected) ||
++          !next.documents.emplace(*tab_id, current->value.Clone()).second) {
+         std::move(reply).Run({}, "stale-document"); return;
+       }
+-      if (grant.enabled && grant.document == current->value) {
+-        // UI refresh and pre-step may authorize the same page concurrently.
+-        // A no-op setter must not invalidate an otherwise valid read revision.
+-        std::move(reply).Run(base::DictValue().Set("enabled", true)
+-            .Set("revision", grant.revision), {}); return;
+-      }
+-      grant.document = current->value.Clone();
+-    } else {
+-      const auto* document = payload.Find("document");
+-      if (!document || !document->is_none()) {
+-        std::move(reply).Run({}, "protocol-error"); return;
+-      }
+-      if (!grant.enabled && grant.document.empty()) {
+-        std::move(reply).Run(base::DictValue().Set("enabled", false)
+-            .Set("revision", grant.revision), {}); return;
+-      }
+-      grant.document.clear();
+     }
+-    grant.enabled = *enabled;
+-    grant.revision = ++context.permission_revision;
++    auto old = context.grants.find(*session);
++    bool same = old != context.grants.end() && old->second.pins == next.pins &&
++                old->second.documents.size() == next.documents.size();
++    if (same) for (const auto& [tab_id, doc] : next.documents) {
++      auto prior = old->second.documents.find(tab_id);
++      if (prior == old->second.documents.end() || !SameDocument(prior->second, doc)) { same = false; break; }
++    }
++    if (same) { std::move(reply).Run(base::DictValue().Set("revision", old->second.revision), {}); return; }
++    if (context.permission_revision == std::numeric_limits<int>::max()) {
++      std::move(reply).Run({}, "unavailable"); return;
++    }
++    if (old == context.grants.end() && context.grants.size() >= 64) {
++      auto unused = std::ranges::find_if(context.grants, [&](const auto& row) {
++        return std::ranges::none_of(reads_, [&](const auto& read) {
++          return read.second->context_id == *context_id && read.second->session_id == row.first;
++        });
++      });
++      if (unused == context.grants.end()) { std::move(reply).Run({}, "unavailable"); return; }
++      for (const auto& [tab_id, tracked] : context.tabs)
++        if (tracked->tab) AssistantTabData::GetOrCreateForWebContents(tracked->tab->GetContents())->SetShared(unused->first, false);
++      context.grants.erase(unused);
++    }
++    next.revision = ++context.permission_revision;
++    const int result_revision = next.revision;
++    context.grants[*session] = std::move(next);
++    auto& grant = context.grants[*session];
++    for (const auto& [tab_id, tracked] : context.tabs)
++      if (tracked->tab) AssistantTabData::GetOrCreateForWebContents(tracked->tab->GetContents())->SetShared(*session, grant.pins.contains(tab_id));
++    // A different tab's navigation or membership must not cancel an intact read.
+     std::vector<std::string> revoked;
+-    for (const auto& [request_id, read] : reads_)
+-      if (read->context_id == *context_id && read->session_id == *session_id)
+-        revoked.push_back(request_id);
+-    for (const auto& request_id : revoked)
+-      FinishRead(request_id, {}, false, "not-shared");
+-    std::move(reply).Run(base::DictValue().Set("enabled", *enabled)
+-        .Set("revision", grant.revision), {}); return;
++    for (const auto& [request, read] : reads_) {
++      if (read->context_id != *context_id || read->session_id != *session) continue;
++      auto doc = grant.documents.find(*read->document->value.FindString("tabId"));
++      if (doc == grant.documents.end() || !SameDocument(doc->second, read->document->value)) revoked.push_back(request);
++    }
++    for (const auto& request : revoked) FinishRead(request, {}, false, "not-shared");
++    std::move(reply).Run(base::DictValue().Set("revision", result_revision), {}); return;
+   }
+-  const auto revision = payload.FindInt("revision");
+-  const auto* expected = payload.FindDict("document");
++  auto revision = payload.FindInt("revision"); const auto* expected = payload.FindDict("document");
++  const auto* tab_id = expected ? expected->FindString("tabId") : nullptr;
+   if (method != "context/read" || !Exact(payload,
+       {"contextId", "sessionId", "requestId", "document", "revision"}) ||
+-      !Identifier(payload.FindString("requestId")) || !revision || !expected ||
++      !Identifier(payload.FindString("requestId")) || !revision || !expected || !tab_id ||
+       reads_.contains(id) || reads_.size() >= 16) {
+     std::move(reply).Run({}, "protocol-error"); return;
+   }
+-  auto grant = context.grants.find(*session_id);
+-  if (grant == context.grants.end() || !grant->second.enabled ||
+-      grant->second.revision != *revision || grant->second.document != *expected) {
++  auto grant = context.grants.find(*session);
++  if (grant == context.grants.end() || grant->second.revision != *revision ||
++      !grant->second.pins.contains(*tab_id) || !grant->second.documents.contains(*tab_id) ||
++      !SameDocument(grant->second.documents.at(*tab_id), *expected)) {
+     std::move(reply).Run({}, "not-shared"); return;
+   }
+-  std::string reason;
+-  auto current = CurrentDocument(context, reason);
+-  if (!current || current->value != *expected) {
+-    std::move(reply).Run({}, "stale-document"); return;
+-  }
++  std::string reason; auto current = TabDocument(context, *tab_id, reason);
++  if (!current || !SameDocument(current->value, *expected)) { std::move(reply).Run({}, "stale-document"); return; }
+   auto* contents = current->tab->GetContents();
+-  auto read = std::make_unique<ReadRequest>();
+-  read->context_id = *context_id; read->session_id = *session_id;
+-  read->revision = *revision; read->document = std::move(current);
+-  read->reply = std::move(reply);
+-  reads_.emplace(id, std::move(read));
++  auto read = std::make_unique<ReadRequest>(); read->context_id = *context_id;
++  read->session_id = *session; read->revision = *revision; read->document = std::move(current);
++  read->reply = std::move(reply); reads_.emplace(id, std::move(read));
+   auto options = optimization_guide::DefaultAIPageContentOptions(true);
+-  options->main_frame_only = true;
+-  options->exclude_form_and_editable_content = true;
++  options->main_frame_only = true; options->exclude_form_and_editable_content = true;
+   optimization_guide::GetAIPageContent(contents, std::move(options), base::BindOnce(
+       [](base::WeakPtr<AssistantBrowserBroker> owner, std::string id,
+          optimization_guide::AIPageContentResultOrError result) {
+@@ -465,42 +699,31 @@ void AssistantBrowserBroker::HandleRequest(
+         owner->FinishRead(id, std::move(text), truncated, {});
+       }, weak_factory_.GetWeakPtr(), id));
+ }
+-
+ void AssistantBrowserBroker::FinishRead(const std::string& id, std::string text,
+                                         bool truncated, const std::string& error) {
+-  auto found = reads_.find(id);
+-  if (found == reads_.end()) return;
++  auto found = reads_.find(id); if (found == reads_.end()) return;
+   auto read = std::move(found->second); reads_.erase(found);
+   if (!error.empty()) { std::move(read->reply).Run({}, error); return; }
+   auto context = contexts_.find(read->context_id);
+-  if (context == contexts_.end()) {
+-    std::move(read->reply).Run({}, "scope-mismatch"); return;
+-  }
++  if (context == contexts_.end()) { std::move(read->reply).Run({}, "scope-mismatch"); return; }
++  const auto& tab_id = *read->document->value.FindString("tabId");
+   auto grant = context->second->grants.find(read->session_id);
+-  std::string reason;
+-  auto current = CurrentDocument(*context->second, reason);
++  std::string reason; auto current = TabDocument(*context->second, tab_id, reason);
+   auto* frame = read->document->document.AsRenderFrameHostIfValid();
+   if (!current || !frame || !read->document->tab ||
+       current->tab.get() != read->document->tab.get() ||
+       current->document.AsRenderFrameHostIfValid() != frame ||
+-      current->value != read->document->value ||
+-      grant == context->second->grants.end() || !grant->second.enabled ||
+-      grant->second.revision != read->revision ||
+-      grant->second.document != read->document->value) {
++      !SameDocument(current->value, read->document->value) ||
++      grant == context->second->grants.end() || !grant->second.pins.contains(tab_id) ||
++      !grant->second.documents.contains(tab_id) ||
++      !SameDocument(grant->second.documents.at(tab_id), read->document->value)) {
+     std::move(read->reply).Run({}, "stale-document"); return;
+   }
+   auto result = read->document->value.Clone();
+-  result.Set("version", 1);
+-  result.Set("sessionId", read->session_id);
++  result.Set("version", 1); result.Set("sessionId", read->session_id);
+   result.Set("capturedAt", base::TimeFormatAsIso8601(base::Time::Now()));
+-  result.Set("text", std::move(text));
+-  result.Set("truncated", truncated);
++  result.Set("text", std::move(text)); result.Set("truncated", truncated);
+   std::move(read->reply).Run(std::move(result), {});
+ }
+-
+-void AssistantBrowserBroker::CancelRequest(const std::string& id) {
+-  // Physical cancellation drops a page-read callback. It never stops a DSH turn.
+-  reads_.erase(id);
+-}
+-
++void AssistantBrowserBroker::CancelRequest(const std::string& id) { reads_.erase(id); }
+ }  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+index ec829be7ed189f6e0287fc65f828fe3723a8f23c..f4f75630aad2666e6fbc01c8256a62ceebcbb4fb 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+@@ -7,6 +7,7 @@
+ #include <memory>
+ #include <string>
+ 
++#include "base/callback_list.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/scoped_observation.h"
+@@ -24,7 +25,9 @@ namespace aegis::assistant {
+ class AssistantBrowserBroker : public ProfileObserver {
+  public:
+   using ContextClosed = base::RepeatingCallback<void(const std::string&)>;
+-  AssistantBrowserBroker(Profile* profile, ContextClosed context_closed);
++  using ContextChanged = base::RepeatingCallback<void(const std::string&, int)>;
++  AssistantBrowserBroker(Profile* profile, ContextClosed context_closed,
++                         ContextChanged context_changed);
+   ~AssistantBrowserBroker() override;
+   bool OpenSurface(const std::string& surface_id,
+                    base::WeakPtr<BrowserWindowInterface> window,
+@@ -43,11 +46,19 @@ class AssistantBrowserBroker : public ProfileObserver {
+   struct Document;
+   struct ReadRequest;
+   class Tracker;
++  class WindowObserver;
++  struct TrackedTab;
++  void ResolvePendingCreations();
++  void SyncTabs(const std::string& context_id, bool initial = false);
++  void Changed(const std::string& context_id);
++  void NotifyChanged(const std::string& context_id);
++  void InvalidateTab(const std::string& context_id, const std::string& tab_id);
+   void InvalidateContext(const std::string& context_id);
+   void CloseContext(const std::string& context_id);
+   void PruneClosedContexts();
+-  std::unique_ptr<Document> CurrentDocument(WindowContext& context,
+-                                            std::string& reason);
++  std::unique_ptr<Document> TabDocument(WindowContext& context,
++                                       const std::string& tab_id,
++                                       std::string& reason);
+   void FinishRead(const std::string& id, std::string text,
+                   bool truncated, const std::string& error);
+   void OnProfileWillBeDestroyed(Profile* profile) override;
+@@ -55,6 +66,8 @@ class AssistantBrowserBroker : public ProfileObserver {
+   raw_ptr<Profile> profile_;
+   const std::string profile_id_;
+   ContextClosed context_closed_;
++  ContextChanged context_changed_;
++  base::CallbackListSubscription creation_finished_;
+   base::ScopedObservation<Profile, ProfileObserver> observation_{this};
+   std::map<std::string, std::unique_ptr<Surface>> surfaces_;
+   std::map<std::string, std::unique_ptr<WindowContext>> contexts_;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+index 076330489c59d56871ad539d156ab4abfc72e535..a2d913bcb9814d24828e93b833967c0b0c3d57a9 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+@@ -207,16 +207,16 @@ void AssistantNativeChannel::Io::Request(const std::string& method,
+   pending->timer.Start(FROM_HERE, base::Seconds(10), base::BindOnce(
+       &AssistantNativeChannel::Io::Timeout, weak_factory_.GetWeakPtr(), id, true));
+   outbound_.emplace(id, std::move(pending));
+-  WriteFrame(base::DictValue().Set("version", 1).Set("kind", "request")
++  WriteFrame(base::DictValue().Set("version", 2).Set("kind", "request")
+       .Set("id", id).Set("method", method).Set("payload", std::move(payload)));
+ }
+ 
+ void AssistantNativeChannel::Io::SendEvent(const std::string& method,
+                                        base::DictValue payload) {
+   if (closed_) return;
+-  if (method != "surface/closed" && method != "context/closed" &&
++  if (method != "surface/closed" && method != "context/closed" && method != "context/changed" &&
+       method != "request/cancel") { Fail(); return; }
+-  WriteFrame(base::DictValue().Set("version", 1).Set("kind", "event")
++  WriteFrame(base::DictValue().Set("version", 2).Set("kind", "event")
+       .Set("method", method).Set("payload", std::move(payload)));
+ }
+ 
+@@ -261,7 +261,7 @@ bool AssistantNativeChannel::Io::ConsumeRead(IoResult result) {
+ }
+ 
+ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
+-  if (frame.FindInt("version") != 1) return false;
++  if (frame.FindInt("version") != 2) return false;
+   const auto* kind = frame.FindString("kind");
+   if (!kind) return false;
+   if (*kind == "response") {
+@@ -304,7 +304,8 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
+   const auto* method = frame.FindString("method");
+   const auto* payload = frame.FindDict("payload");
+   if (!Identifier(id) || !method || !payload ||
+-      (*method != "context/describe" && *method != "context/share" &&
++      (*method != "context/catalog" && *method != "context/bind" &&
++       *method != "context/pins" && *method != "context/open-session" &&
+        *method != "context/read") || incoming_ids_.contains(*id) ||
+       inbound_.size() >= kMaxPending) return false;
+   incoming_ids_.insert(*id); incoming_order_.push_back(*id);
+@@ -324,7 +325,7 @@ void AssistantNativeChannel::Io::Respond(const std::string& id,
+                                      base::DictValue result, std::string error) {
+   if (closed_ || !inbound_.erase(id)) return;
+   if (!error.empty() && !FixedError(error)) { Fail(); return; }
+-  auto frame = base::DictValue().Set("version", 1).Set("kind", "response")
++  auto frame = base::DictValue().Set("version", 2).Set("kind", "response")
+       .Set("id", id).Set("ok", error.empty());
+   if (error.empty()) frame.Set("result", std::move(result));
+   else frame.Set("error", error);
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+index d004c617cfc70fb3858f0ac7797bfc6f933e8677..31bda9bbb6b8d8141c42a11a9123ac1729470cfe 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+@@ -195,11 +195,13 @@ AssistantRuntime::AssistantRuntime(Profile* profile)
+            base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN})) {
+   browser_broker_ = std::make_unique<AssistantBrowserBroker>(profile,
+       base::BindRepeating(&AssistantRuntime::OnBrowserContextClosed,
++                          weak_factory_.GetWeakPtr()),
++      base::BindRepeating(&AssistantRuntime::OnBrowserContextChanged,
+                           weak_factory_.GetWeakPtr()));
+   const auto* command = base::CommandLine::ForCurrentProcess();
+   native_channel_enabled_ = command->HasSwitch(kNativeChannelSwitch);
+   native_channel_valid_ = !native_channel_enabled_ ||
+-      command->GetSwitchValueASCII(kNativeChannelSwitch) == "stdio-v1";
++      command->GetSwitchValueASCII(kNativeChannelSwitch) == "stdio-v2";
+ }
+ 
+ AssistantRuntime::~AssistantRuntime() {
+@@ -347,6 +349,12 @@ void AssistantRuntime::OnNativeCancel(size_t generation, const std::string& id)
+   if (generation == generation_) browser_broker_->CancelRequest(id);
+ }
+ 
++void AssistantRuntime::OnBrowserContextChanged(const std::string& context_id,
++                                               int revision) {
++  if (state_ == State::kReady && native_channel_) native_channel_->SendEvent(
++      "context/changed", base::DictValue().Set("contextId", context_id).Set("revision", revision));
++}
++
+ void AssistantRuntime::OnBrowserContextClosed(const std::string& context_id) {
+   if (state_ == State::kReady && native_channel_) native_channel_->SendEvent(
+       "context/closed", base::DictValue().Set("contextId", context_id));
+@@ -429,13 +437,13 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+   options.environment[L"AEGIS_ASSISTANT_BOOTSTRAP_TOKEN"] =
+       base::ASCIIToWide(token);
+   options.environment[L"AEGIS_ASSISTANT_NATIVE_CHANNEL"] =
+-      native_channel ? L"stdio-v1" : L"";
++      native_channel ? L"stdio-v2" : L"";
+ #else
+   options.environment["NODE_OPTIONS"] = "";
+   options.environment["NODE_PATH"] = "";
+   options.environment["AEGIS_ASSISTANT_BOOTSTRAP_TOKEN"] = token;
+   options.environment["AEGIS_ASSISTANT_NATIVE_CHANNEL"] =
+-      native_channel ? "stdio-v1" : "";
++      native_channel ? "stdio-v2" : "";
+ #endif
+   if (native_channel) {
+     child->pipes = CreateAssistantStdioPipes(options);
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+index 61ff6696dc2dc828f3ee0f3a0495ca29f982b7db..fcfc6924a57a58851f16997984f0f5a65084559e 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+@@ -148,6 +148,7 @@ class AssistantRuntime : public base::SupportsUserData::Data {
+                        const base::DictValue& payload,
+                        base::OnceCallback<void(base::DictValue, std::string)> reply);
+   void OnNativeCancel(size_t generation, const std::string& id);
++  void OnBrowserContextChanged(const std::string& context_id, int revision);
+   void OnBrowserContextClosed(const std::string& context_id);
+   void OnNativeFailed(size_t generation);
+ 
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f27926d46bb19a09102153c6ee2b5097cc252a5
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
+@@ -0,0 +1,101 @@
++// Copyright 2026 GCSA
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
++#include <algorithm>
++#include <utility>
++#include "base/command_line.h"
++#include "base/no_destructor.h"
++#include "base/strings/string_number_conversions.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/browser_thread.h"
++
++namespace aegis::assistant {
++namespace {
++int creation_depth = 0;
++base::RepeatingClosureList& CreationFinished() {
++  static base::NoDestructor<base::RepeatingClosureList> callbacks;
++  return *callbacks;
++}
++}  // namespace
++AssistantTabData::CreationScope::CreationScope() : enabled_(Enabled()) {
++  if (!enabled_) return;
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  ++creation_depth;
++}
++AssistantTabData::CreationScope::~CreationScope() {
++  if (!enabled_) return;
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  if (--creation_depth == 0) CreationFinished().Notify();
++}
++bool AssistantTabData::CreationInProgress() {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  return creation_depth != 0;
++}
++base::CallbackListSubscription AssistantTabData::ObserveCreationFinished(base::RepeatingClosure callback) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  return CreationFinished().Add(std::move(callback));
++}
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(AssistantTabData);
++AssistantTabData::AssistantTabData(content::WebContents* contents)
++    : WebContentsUserData(*contents) {}
++AssistantTabData::~AssistantTabData() = default;
++bool AssistantTabData::Enabled() {
++  return base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++      "aegis-assistant-native-channel") == "stdio-v2";
++}
++AssistantTabData::Creation AssistantTabData::Capture(
++    content::WebContents* source, bool user_gesture) {
++  Creation result;
++  result.kind = user_gesture ? "user-link" : "script";
++  result.user_initiated = user_gesture;
++  auto* tab = source ? tabs::TabInterface::MaybeGetFromContents(source) : nullptr;
++  if (!tab) { result.kind = "unknown"; return result; }
++  result.source_tab_id = "tab-" + base::NumberToString(tab->GetHandle().raw_value());
++  if (auto* data = FromWebContents(source))
++    result.source_session_id = data->binding();
++  return result;
++}
++void AssistantTabData::SetCreation(Creation creation) {
++  // A creation fact cannot be replaced by a later navigation/source binding.
++  if (creation_.kind != "pending") return;
++  creation_ = std::move(creation); changed_.Notify();
++}
++void AssistantTabData::MarkIndependent() {
++  Creation creation; creation.kind = "independent";
++  creation.user_initiated = true; SetCreation(std::move(creation));
++}
++void AssistantTabData::MarkHistory(const std::string& session) {
++  // Called synchronously by the browser-owned history command for its new tab.
++  creation_ = Creation(); creation_.kind = "history";
++  creation_.user_initiated = true; binding_ = session; changed_.Notify();
++}
++void AssistantTabData::SetBinding(const std::string& session) {
++  if (binding_ == session) return;
++  binding_ = session; changed_.Notify();
++}
++void AssistantTabData::SetShared(const std::string& session, bool shared) {
++  if (shared) {
++    if (shared_.contains(session)) return;
++    // This is a bounded restoration hint, never the product's chat/pin store.
++    if (shared_.size() >= 64) {
++      shared_.erase(shared_order_.front()); shared_order_.pop_front();
++    }
++    shared_.insert(session); shared_order_.push_back(session);
++  } else {
++    if (!shared_.erase(session)) return;
++    std::erase(shared_order_, session);
++  }
++  changed_.Notify();
++}
++base::CallbackListSubscription AssistantTabData::Observe(base::RepeatingClosure callback) {
++  return changed_.Add(std::move(callback));
++}
++void AssistantTabData::CopyForDiscard(content::WebContents* old_contents,
++                                      content::WebContents* new_contents) {
++  auto* old = FromWebContents(old_contents);
++  if (!old) return;
++  auto* next = GetOrCreateForWebContents(new_contents);
++  next->creation_ = old->creation_; next->binding_ = old->binding_;
++  next->shared_ = old->shared_; next->shared_order_ = old->shared_order_;
++}
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..cccb849510741aed3118108e1ebbdd53d2e991b0
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
+@@ -0,0 +1,60 @@
++// Copyright 2026 GCSA
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_TAB_DATA_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_TAB_DATA_H_
++
++#include <deque>
++#include <optional>
++#include <set>
++#include <string>
++#include "base/callback_list.h"
++#include "content/public/browser/web_contents_user_data.h"
++
++namespace aegis::assistant {
++// Native replicas/creation facts only. This object never grants page access.
++class AssistantTabData : public content::WebContentsUserData<AssistantTabData> {
++ public:
++  // A synchronous browser creation call may pump a nested UI loop. Unknown
++  // classification waits for the outermost call to attach its actual facts.
++  class CreationScope {
++   public:
++    CreationScope();
++    ~CreationScope();
++    CreationScope(const CreationScope&) = delete;
++    CreationScope& operator=(const CreationScope&) = delete;
++   private:
++    bool enabled_;
++  };
++  static bool CreationInProgress();
++  static base::CallbackListSubscription ObserveCreationFinished(base::RepeatingClosure callback);
++  struct Creation {
++    std::string kind = "pending";
++    std::optional<bool> user_initiated;
++    std::string source_tab_id;
++    std::string source_session_id;
++  };
++  static Creation Capture(content::WebContents* source, bool user_gesture);
++  static bool Enabled();
++  static void CopyForDiscard(content::WebContents* old_contents,
++                             content::WebContents* new_contents);
++  void SetCreation(Creation creation);
++  void MarkIndependent();
++  void MarkHistory(const std::string& session);
++  void SetBinding(const std::string& session);
++  void SetShared(const std::string& session, bool shared);
++  base::CallbackListSubscription Observe(base::RepeatingClosure callback);
++  const Creation& creation() const { return creation_; }
++  const std::string& binding() const { return binding_; }
++  const std::set<std::string>& shared() const { return shared_; }
++  ~AssistantTabData() override;
++ private:
++  friend content::WebContentsUserData<AssistantTabData>;
++  explicit AssistantTabData(content::WebContents* contents);
++  Creation creation_;
++  std::string binding_;
++  std::set<std::string> shared_;
++  std::deque<std::string> shared_order_;
++  base::RepeatingClosureList changed_;
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++}  // namespace aegis::assistant
++#endif
+-- 
+2.52.0.windows.1

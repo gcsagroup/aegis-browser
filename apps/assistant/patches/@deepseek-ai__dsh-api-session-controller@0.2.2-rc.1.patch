@@ -1,0 +1,190 @@
+diff --git a/lib/client.js b/lib/client.js
+index 2b158ecc22210328ea4168c7374595251882f252..116d970c5c94a204f6a7b658be0c34a20dfa6f52 100644
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -2597,7 +2597,13 @@ window.__ModuleLoader__.load({
+ 			* Running-bit relay from the host stream (list entry and snapshot stay consistent).
+ 			* @param running - the new running state.
+ 			*/
+-			handleRunning(running) {
++			handleRunning(running, live = false) {
++				// Query baselines may arrive after a new live error. Only a live
++				// Host start retires the previous unpositioned failure.
++				if (live && running && this.lastAgentError !== null) {
++					this.lastAgentError = null;
++					this.notifier.markDirty();
++				}
+ 				if (running && this.blankBit) {
+ 					this.blankBit = false;
+ 					this.notifier.markDirty();
+@@ -3555,7 +3561,7 @@ window.__ModuleLoader__.load({
+ 					agentAvailable: true
+ 				});
+ 				this.updateParentAvailability();
+-				this.sessions.get(sessionId)?.handleRunning(running);
++				this.sessions.get(sessionId)?.handleRunning(running, true);
+ 			}
+ 			/**
+ 			* Advance Session-list activity from one user-authored durable message.
+diff --git a/lib/index.js b/lib/index.js
+index 1ed54d7ab369656e6d11839534815706474c46d3..b8552b2fb7274ddcda5c24d22199ea5dfda0cc68 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -828,12 +828,15 @@ var SessionCommandController = class {
+ 	* @param source - the `user-rpc` source recorded on the accepted message.
+ 	* @returns acknowledgement that the Agent accepted the prompt.
+ 	*/
+-	async prompt(request, source) {
++	async prompt(request, source, signal) {
+ 		const agent = await this.resolveAgent(request.sessionId);
+ 		if (hasPromptRequest(agent, request.requestId)) return { accepted: true };
+ 		const admission = resolvePromptFileReceipts(request.content, (receiptId) => this.ctx.fileUploads.resolve(agent, receiptId));
+ 		const hasImage = admission.content.some((part) => part.type === "image");
+ 		const admit = async () => {
++			if (hasPromptRequest(agent, request.requestId)) return { accepted: true };
++			signal?.throwIfAborted();
++			let imagePolicy;
+ 			try {
+ 				const env_2 = {
+ 					stack: [],
+@@ -844,15 +847,26 @@ var SessionCommandController = class {
+ 					if (hasImage) {
+ 						const current = agent.model.current();
+ 						if (current !== void 0) {
+-							const model = await this.ctx.llm.resolveModelInfo(current.provider, current.model);
+-							if (model.inputModalities !== void 0 && !model.inputModalities.includes("image")) throw new RemoteError("session/attachment-invalid", `Model "${current.model}" does not support image input.`, { reason: "MODEL_DOES_NOT_SUPPORT_IMAGES" });
++							const model = await this.ctx.llm.resolveModelInfo(current.provider, current.model, signal);
++							signal?.throwIfAborted();
++							if (model.inputModalities !== void 0 && !model.inputModalities.includes("image")) {
++								imagePolicy = await this.ctx.serial("session/image-admission", { agent, requestId: request.requestId, model: current, content: admission.content, signal });
++								if (imagePolicy?.allow !== true) throw new RemoteError("session/attachment-invalid", `Model "${current.model}" does not support image input.`, { reason: "MODEL_DOES_NOT_SUPPORT_IMAGES" });
++							}
+ 						}
+ 					}
+ 					const message = createUserMessage({
+ 						content: await this.ctx.attachments.admitPromptContent(admission.content),
+-						source
++						source: imagePolicy?.sourceMetadata ? { ...source, imageAdmission: imagePolicy.sourceMetadata } : source
+ 					});
+ 					if (this.ctx.agents.get(agent.id) !== agent) throw new RemoteError("session/not-found", `session "${agent.id}" was disposed during prompt admission`, { sessionId: agent.id });
++					signal?.throwIfAborted();
++					const validation = imagePolicy?.validate?.();
++					if (validation !== undefined) {
++						if (validation && typeof validation.then === "function") void Promise.resolve(validation).catch(() => {});
++						throw new RemoteError("session/attachment-invalid", "image admission validator must be synchronous", { reason: "INVALID_IMAGE_ADMISSION_POLICY" });
++					}
++					if (hasPromptRequest(agent, request.requestId)) return { accepted: true };
+ 					const binding = __addDisposableResource$5(env_2, this.ctx.fileUploads.bindPrompt(agent, admission.receiptIds, request.requestId), false);
+ 					if (request.mode === "steer") agent.steer(message);
+ 					else agent.followup(message);
+@@ -1015,9 +1029,9 @@ function hasPromptRequest(agent, requestId) {
+ 	};
+ 	if (agent.inbox.nextTurn.some(matches) || agent.inbox.nextStep.some(matches)) return true;
+ 	return agent.session.snapshotEvents().some((event) => {
+-		if (event.type !== "user/message") return false;
+-		const source = event.data.source;
+-		return source.kind === "user" && "rpcId" in source && source.rpcId === requestId;
++		if (event.type === "user/message") return matches(event.data);
++		return event.type === "agent/inbox/spliced" && agent.session.isOwnSeq(event.seq)
++			&& event.data.inserted.some(matches);
+ 	});
+ }
+ //#endregion
+@@ -4057,7 +4071,7 @@ let SessionController = (() => {
+ 				...clientTimeZone === void 0 ? {} : { clientTimeZone },
+ 				...principal === void 0 ? {} : { principal }
+ 			};
+-			return this.commands.prompt(request, source);
++			return this.commands.prompt(request, source, signal);
+ 		}
+ 		/**
+ 		* Read one image from the attachment store after gateway authorization.
+diff --git a/lib/types/client/sessions/manager.js b/lib/types/client/sessions/manager.js
+index b7cc6c949542dbe9c4f9d5c7709173a0d6b8aa53..a93efda52cffc804dcda8b3e9e282abe120d1187 100644
+--- a/lib/types/client/sessions/manager.js
++++ b/lib/types/client/sessions/manager.js
+@@ -651,7 +651,7 @@ export class SessionManager {
+             this.engagedSessions.add(sessionId);
+         this.recordMutation({ kind: 'status', sessionId, running, agentAvailable: true });
+         this.updateParentAvailability();
+-        this.sessions.get(sessionId)?.handleRunning(running);
++        this.sessions.get(sessionId)?.handleRunning(running, true);
+     }
+     /**
+      * Advance Session-list activity from one user-authored durable message.
+diff --git a/lib/types/client/sessions/session.d.ts b/lib/types/client/sessions/session.d.ts
+index daf621c7b061000db5c79dd6151a8086ccbd7d1f..6690fe003bb411c6c5cff32e5f9ca714d6e570c4 100644
+--- a/lib/types/client/sessions/session.d.ts
++++ b/lib/types/client/sessions/session.d.ts
+@@ -230,7 +230,7 @@ export declare class Session implements SessionFace {
+      * Running-bit relay from the host stream (list entry and snapshot stay consistent).
+      * @param running - the new running state.
+      */
+-    handleRunning(running: boolean): void;
++    handleRunning(running: boolean, live?: boolean): void;
+     /**
+      * Install or clear the catalog-discovered transport address. A changed
+      * address rebuilds an already-open window through its new history route.
+diff --git a/lib/types/client/sessions/session.js b/lib/types/client/sessions/session.js
+index 76ef7d0af624b3b2f5855fb45fa6bd2abb6202a4..2fffc719cfdea6404e34d395ffe73ea8c1cb67e4 100644
+--- a/lib/types/client/sessions/session.js
++++ b/lib/types/client/sessions/session.js
+@@ -456,7 +456,13 @@ export class Session {
+      * Running-bit relay from the host stream (list entry and snapshot stay consistent).
+      * @param running - the new running state.
+      */
+-    handleRunning(running) {
++    handleRunning(running, live = false) {
++        // Only a later live Host start retires the previous unpositioned error.
++        // Query baselines can arrive after a fresh error and must preserve it.
++        if (live && running && this.lastAgentError !== null) {
++            this.lastAgentError = null;
++            this.notifier.markDirty();
++        }
+         // Running converts display state without establishing durable turn history.
+         if (running && this.blankBit) {
+             this.blankBit = false;
+diff --git a/lib/types/commands.d.ts b/lib/types/commands.d.ts
+index 52378a6d065feaff7261c4ab74107b5d1a8750ee..cba6fc977d6235cd7677d79df8fe9d9e25aaf316 100644
+--- a/lib/types/commands.d.ts
++++ b/lib/types/commands.d.ts
+@@ -57,7 +57,7 @@ export declare class SessionCommandController {
+      * @param source - the `user-rpc` source recorded on the accepted message.
+      * @returns acknowledgement that the Agent accepted the prompt.
+      */
+-    prompt(request: SessionPromptRequest, source: MessageSource): Promise<SessionPromptValue>;
++    prompt(request: SessionPromptRequest, source: MessageSource, signal?: AbortSignal): Promise<SessionPromptValue>;
+     private requireModel;
+     /**
+      * Read one durable image using the supplied reference without consulting Session history.
+diff --git a/lib/types/index.d.ts b/lib/types/index.d.ts
+index 1e50016ae586a8d4ce5d08391250c02975e5b7f1..89ff092ecbe2d70f7f52dfec40f8e5fcd08b3ce2 100644
+--- a/lib/types/index.d.ts
++++ b/lib/types/index.d.ts
+@@ -7,6 +7,26 @@ import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
+ import { type ApiSessionAgentResult } from './agent.ts';
+ import type { ModelCatalog, SessionWorkspacePathApplication, SessionAttachmentRequest, SessionAttachmentValue, SessionCancelRequest, SessionCancelValue, SessionControlFrame, SessionCreateRequest, SessionCreateValue, SessionFollowFrame, SessionFollowRequest, SessionForkRequest, SessionForkValue, SessionListRequest, SessionListValue, SessionOpenWorkspacePathRequest, SessionOpenWorkspacePathValue, SessionEventsPage, SessionPageRequest, SessionEventFrame, SessionObserveEventRequest, SessionProjectionFrame, SessionStateRequest, SessionState, SessionWaitRequest, SessionWaitValue, SessionPromptRequest, SessionPromptValue, SessionRenameRequest, SessionRenameValue, SessionSearchRequest, SessionSearchValue, SessionSelectModelRequest, SessionSelectModelValue, SessionProjectionsRequest, SessionProjectionsValue, SessionUpdateQueueRequest, SessionUpdateQueueValue } from './types.ts';
+ export type * from './types.ts';
++/** Trusted Host-only exception to native image admission. No Remote payload field. */
++export interface ImageAdmissionRequest {
++    readonly agent: import('@deepseek-ai/dsh-agent').Agent;
++    readonly requestId: SessionPromptRequest['requestId'];
++    readonly model: { readonly provider: string; readonly model: string };
++    readonly content: readonly import('@deepseek-ai/dsh-attachment').AttachmentAdmissionPart[];
++    readonly signal?: AbortSignal;
++}
++export interface ImageAdmissionDecision {
++    readonly allow: true;
++    /** JSON provenance stored under source.imageAdmission; never merged into identity. */
++    readonly sourceMetadata?: Readonly<Record<string, unknown>>;
++    /** Last synchronous check before the original bind/enqueue/commit. */
++    readonly validate?: () => undefined;
++}
++declare module '@deepseek-ai/cordis' {
++    interface Events {
++        'session/image-admission': (request: ImageAdmissionRequest) => ImageAdmissionDecision | undefined | Promise<ImageAdmissionDecision | undefined>;
++    }
++}
+ export { ApiSessionNotFound } from './agent.ts';
+ export { SessionFileReferences } from './file-references.ts';
+ export { SessionSkillCatalog } from './skill-catalog.ts';

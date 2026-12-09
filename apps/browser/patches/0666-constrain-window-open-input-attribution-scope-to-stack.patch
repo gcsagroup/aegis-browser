@@ -1,0 +1,27 @@
+From 4af90c159cf11c22bde8cd412beef3cc87445c29 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 09:35:44 +0800
+Subject: [PATCH] fix(assistant): constrain window-open input attribution to
+ the stack
+
+---
+ third_party/blink/renderer/core/frame/web_frame_widget_impl.cc | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+index 9a810452156bd98c7920b9f709354d12fd808ee8..62378ea9afccc1e9e66c8fa450732237801266b1 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -3964,6 +3964,9 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
+ }
+ 
+ struct WebFrameWidgetImpl::WindowOpenInputScope {
++  STACK_ALLOCATED();
++
++ public:
+   const WebInputEvent* event;
+   LocalFrameToken source_frame;
+   DocumentToken source_document;
+-- 
+2.55.0.windows.3
+

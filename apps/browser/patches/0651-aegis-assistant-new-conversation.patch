@@ -1,0 +1,356 @@
+From bf26afcee5e3782a85236ad2dbbf6e0ea0af0eb1 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:53 +0800
+Subject: [PATCH] aegis assistant new conversation
+
+---
+ chrome/browser/ui/BUILD.gn                    |   2 +
+ .../aegis_agent/assistant_browser_broker.cc   |  75 +++++++++
+ .../assistant_browser_broker_unittest.cc      | 148 ++++++++++++++++++
+ .../aegis_agent/assistant_native_channel.cc   |   2 +-
+ .../webui/aegis_agent/assistant_tab_data.cc   |   7 +
+ .../ui/webui/aegis_agent/assistant_tab_data.h |   2 +
+ .../assistant_tab_data_unittest.cc            |  16 ++
+ 7 files changed, 251 insertions(+), 1 deletion(-)
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index aec4858632d833628f11a8ddeceb470370f8a1eb..2dd3cdae0893f34abe550fb3283d4b7a6d7b1d14 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -2143,6 +2143,7 @@ source_set("unit_tests") {
+       "intent_picker_tab_helper_unittest.cc",
+       "managed_ui_for_supervised_user_unittest.cc",
+       "webui/aegis_agent/assistant_tab_data_unittest.cc",
++      "webui/aegis_agent/assistant_browser_broker_unittest.cc",
+     ]
+     deps += [
+       ":browser_manager_service",
+@@ -2153,6 +2154,7 @@ source_set("unit_tests") {
+       "//chrome/browser/apps/link_capturing:test_support",
+       "//chrome/browser/supervised_user",
+       "//chrome/browser/ui/actions:actions_headers",
++      "//chrome/browser/ui/webui/aegis_agent:impl",
+       "//components/apps/link_capturing",
+       "//components/supervised_user/core/browser:test_support",
+       "//chrome/browser/ui/webui/aegis_agent:tab_data",
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index 8f9e0acd87777806afd2eb8c5c0ed1239d5761ba..35b0e371eb796a911e61f7501502e309d1be0de9 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -561,6 +561,81 @@ void AssistantBrowserBroker::HandleRequest(
+   }
+   const auto* session = payload.FindString("sessionId");
+   if (!Identifier(session)) { std::move(reply).Run({}, "protocol-error"); return; }
++  if (method == "context/rebind") {
++    const auto* tab_id = payload.FindString("tabId");
++    const auto* previous = payload.FindString("expectedSessionId");
++    const auto revision = payload.FindInt("catalogRevision");
++    const auto* expected = payload.FindDict("document");
++    const auto* document_value = payload.Find("document");
++    if (!Exact(payload, {"contextId", "tabId", "expectedSessionId", "sessionId", "catalogRevision", "document"}) ||
++        !Identifier(tab_id) || !Identifier(previous) || *previous == *session ||
++        !revision || (!expected && (!document_value || !document_value->is_none()))) {
++      std::move(reply).Run({}, "protocol-error"); return;
++    }
++    auto window = context.window;
++    auto* active = window ? window->GetActiveTabInterface() : nullptr;
++    if (!profile_ || !profile_->IsRegularProfile() || !window ||
++        window->IsDeleteScheduled() || window->GetProfile() != profile_ || !active ||
++        active->GetProfile() != profile_ || active->GetBrowserWindowInterface() != window.get() ||
++        !active->GetContents() || TabId(active) != *tab_id ||
++        context.catalog_revision != *revision) {
++      std::move(reply).Run({}, "stale-document"); return;
++    }
++    auto* data = AssistantTabData::GetOrCreateForWebContents(active->GetContents());
++    if (data->binding() != *previous) {
++      std::move(reply).Run({}, "stale-document"); return;
++    }
++    std::string reason;
++    auto current = TabDocument(context, *tab_id, reason);
++    if ((expected && (!current || !SameDocument(current->value, *expected))) ||
++        (!expected && current)) {
++      std::move(reply).Run({}, "stale-document"); return;
++    }
++    bool collision = context.grants.contains(*session);
++    for (const auto& [tracked_tab_id, tracked] : context.tabs) {
++      if (!tracked->tab) continue;
++      const auto* other = AssistantTabData::FromWebContents(tracked->tab->GetContents());
++      if (other && (other->binding() == *session || other->shared().contains(*session))) collision = true;
++    }
++    const auto old = context.grants.find(*previous);
++    const bool removes_old = old != context.grants.end() &&
++        (old->second.pins.empty() || (old->second.pins.size() == 1 && old->second.pins.contains(*tab_id)));
++    if (collision || (context.grants.size() >= 64 && !removes_old) ||
++        data->shared().size() - data->shared().count(*previous) >= 64 ||
++        context.permission_revision == std::numeric_limits<int>::max() ||
++        context.catalog_revision == std::numeric_limits<int>::max()) {
++      std::move(reply).Run({}, "unavailable"); return;
++    }
++    // Prepare everything before publishing; never expose bind-with-old-grants.
++    WindowContext::Grant next;
++    next.pins.insert(*tab_id);
++    if (current) next.documents.emplace(*tab_id, current->value.Clone());
++    next.revision = ++context.permission_revision;
++    if (old != context.grants.end()) {
++      if (old->second.pins.erase(*tab_id)) {
++        old->second.documents.erase(*tab_id); old->second.revision = next.revision;
++      }
++      if (old->second.pins.empty()) context.grants.erase(old);
++    }
++    context.grants.emplace(*session, std::move(next));
++    // Remove the entire revoked set before any callback can reenter the broker.
++    std::vector<std::unique_ptr<ReadRequest>> revoked;
++    for (auto read = reads_.begin(); read != reads_.end();) {
++      if (read->second->context_id == *context_id && read->second->session_id == *previous &&
++          *read->second->document->value.FindString("tabId") == *tab_id) {
++        revoked.push_back(std::move(read->second)); read = reads_.erase(read);
++      } else ++read;
++    }
++    base::DictValue result; result.Set("sessionId", *session);
++    const std::string next_session = *session;
++    // Earlier metadata subscribers may synchronously query the catalog before
++    // our own subscriber runs. Publish its new version before any notification.
++    Changed(*context_id);
++    // Notify may reenter or destroy this broker. Only local values follow it.
++    data->StartConversation(next_session);
++    for (auto& read : revoked) std::move(read->reply).Run({}, "not-shared");
++    std::move(reply).Run(std::move(result), {}); return;
++  }
+   if (method == "context/bind") {
+     const auto* tab_id = payload.FindString("tabId");
+     if (!Exact(payload, {"contextId", "tabId", "sessionId"}) || !Identifier(tab_id)) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..0ba39c3ca74f8f58dcc9e544c4d451c8024612df
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+@@ -0,0 +1,148 @@
++// Copyright 2026 GCSA
++#include "chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h"
++
++#include <memory>
++#include <string>
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/test/bind.h"
++#include "base/test/scoped_command_line.h"
++#include "chrome/browser/ui/browser.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
++#include "chrome/test/base/browser_with_test_window_test.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/web_contents.h"
++#include "testing/gtest/include/gtest/gtest.h"
++#include "url/gurl.h"
++
++namespace aegis::assistant {
++namespace {
++// Exercise the real broker transaction; no model, subprocess or live webpage.
++class AssistantConversationTest : public BrowserWithTestWindowTest {
++ protected:
++  void SetUp() override {
++    BrowserWithTestWindowTest::SetUp();
++    command_.GetProcessCommandLine()->AppendSwitchASCII(
++        "aegis-assistant-native-channel", "stdio-v2");
++    AddTab(browser(), GURL("about:blank"));
++    AddTab(browser(), GURL("about:blank"));
++    for (int i = 0; i < 2; ++i) {
++      auto* data = AssistantTabData::GetOrCreateForWebContents(
++          browser()->tab_strip_model()->GetWebContentsAt(i));
++      data->SetBinding("X"); data->SetShared("X", true);
++    }
++  }
++  void TearDown() override {
++    broker_.reset();
++    BrowserWithTestWindowTest::TearDown();
++  }
++  void Open() {
++    broker_ = std::make_unique<AssistantBrowserBroker>(profile(),
++        base::BindRepeating([](const std::string&) {}),
++        base::BindRepeating([](const std::string&, int) {}));
++    base::DictValue registration;
++    ASSERT_TRUE(broker_->OpenSurface("test-surface", browser()->GetWeakPtr(), registration));
++    context_ = *registration.FindString("contextId");
++  }
++  base::DictValue Call(const std::string& method, base::DictValue payload,
++                      std::string* failure = nullptr) {
++    payload.Set("contextId", context_);
++    base::DictValue result; std::string error; bool called = false;
++    broker_->HandleRequest("test-request", method, payload,
++        base::BindLambdaForTesting([&](base::DictValue value, std::string reason) {
++          result = std::move(value); error = std::move(reason); called = true;
++        }));
++    EXPECT_TRUE(called);
++    if (failure) *failure = error; else EXPECT_TRUE(error.empty()) << error;
++    return result;
++  }
++  base::DictValue Catalog() { return Call("context/catalog", {}); }
++  base::DictValue Change(const base::DictValue& catalog, std::string target = "Y") {
++    base::DictValue payload;
++    payload.Set("tabId", *catalog.FindString("activeTabId"));
++    payload.Set("expectedSessionId", "X"); payload.Set("sessionId", target);
++    payload.Set("catalogRevision", *catalog.FindInt("revision"));
++    payload.Set("document", base::Value());
++    return payload;
++  }
++  int GrantX(const base::DictValue& catalog) {
++    base::ListValue pins;
++    for (const auto& record : *catalog.FindList("tabs"))
++      pins.Append(*record.GetDict().FindString("tabId"));
++    auto result = Call("context/pins", base::DictValue().Set("sessionId", "X")
++        .Set("tabIds", std::move(pins)).Set("documents", base::ListValue()));
++    return result.FindInt("revision").value();
++  }
++  base::test::ScopedCommandLine command_;
++  std::unique_ptr<AssistantBrowserBroker> broker_;
++  std::string context_;
++};
++
++TEST_F(AssistantConversationTest, ObserverSeesCommittedVersionAndOnlyCurrentTabMoves) {
++  auto* current = browser()->GetActiveTabInterface()->GetContents();
++  auto* data = AssistantTabData::FromWebContents(current);
++  data->SetShared("Z", true);
++  int notifications = 0; int before = 0;
++  // Register BEFORE the broker: version cannot rely on its subscriber order.
++  auto observer = data->Observe(base::BindLambdaForTesting([&] {
++    ++notifications;
++    auto catalog = Catalog();
++    EXPECT_GT(*catalog.FindInt("revision"), before);
++    EXPECT_EQ("Y", data->binding());
++    EXPECT_FALSE(data->shared().contains("X"));
++    EXPECT_TRUE(data->shared().contains("Y"));
++    EXPECT_TRUE(data->shared().contains("Z"));
++  }));
++  Open(); GrantX(Catalog()); auto old = Catalog(); before = *old.FindInt("revision");
++  auto result = Call("context/rebind", Change(old));
++  EXPECT_EQ("Y", *result.FindString("sessionId")); EXPECT_EQ(1, notifications);
++  auto catalog = Catalog();
++  for (const auto& record : *catalog.FindList("tabs")) {
++    const auto& tab = record.GetDict();
++    EXPECT_EQ(*tab.FindString("tabId") == *old.FindString("activeTabId") ? "Y" : "X",
++              *tab.FindString("bindingSessionId"));
++  }
++}
++
++TEST_F(AssistantConversationTest, StaleSelectionAndCollisionRejectWithoutMutation) {
++  Open(); GrantX(Catalog()); const auto before = Catalog();
++  auto stale = Change(before); stale.Set("catalogRevision", 0);
++  std::string error; Call("context/rebind", std::move(stale), &error);
++  EXPECT_EQ("stale-document", error); EXPECT_EQ(before, Catalog());
++  auto* model = browser()->tab_strip_model();
++  auto* other = model->GetWebContentsAt(model->active_index() == 0 ? 1 : 0);
++  AssistantTabData::FromWebContents(other)->SetShared("Y", true);
++  const auto collision = Catalog();
++  Call("context/rebind", Change(collision), &error);
++  EXPECT_EQ("unavailable", error); EXPECT_EQ(collision, Catalog());
++}
++
++TEST_F(AssistantConversationTest, FullGrantTableKeepsOldConversationUntouched) {
++  Open(); auto catalog = Catalog(); const int revision = GrantX(catalog);
++  for (int i = 0; i < 63; ++i)
++    Call("context/pins", base::DictValue().Set("sessionId", "extra-" + std::to_string(i))
++        .Set("tabIds", base::ListValue()).Set("documents", base::ListValue()));
++  catalog = Catalog(); std::string error;
++  Call("context/rebind", Change(catalog), &error);
++  EXPECT_EQ("unavailable", error); EXPECT_EQ(catalog, Catalog());
++  EXPECT_EQ(revision, GrantX(Catalog()));
++}
++
++TEST_F(AssistantConversationTest, FullGrantTableCanReuseAnAlreadyEmptyOldSlot) {
++  Open();
++  auto empty = Call("context/pins", base::DictValue().Set("sessionId", "X")
++      .Set("tabIds", base::ListValue()).Set("documents", base::ListValue()));
++  const int previous_revision = empty.FindInt("revision").value();
++  for (int i = 0; i < 63; ++i)
++    Call("context/pins", base::DictValue().Set("sessionId", "extra-" + std::to_string(i))
++        .Set("tabIds", base::ListValue()).Set("documents", base::ListValue()));
++  auto result = Call("context/rebind", Change(Catalog()));
++  EXPECT_EQ("Y", *result.FindString("sessionId"));
++  auto recreated = Call("context/pins", base::DictValue().Set("sessionId", "X")
++      .Set("tabIds", base::ListValue()).Set("documents", base::ListValue()));
++  EXPECT_GT(recreated.FindInt("revision").value(), previous_revision);
++}
++}  // namespace
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+index 15b81055a1775ccc59d178ca297a12b835fbc267..d60bb7941bb9c09816261007f9fac1b05cac78a1 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+@@ -304,7 +304,7 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
+   const auto* method = frame.FindString("method");
+   const auto* payload = frame.FindDict("payload");
+   if (!Identifier(id) || !method || !payload ||
+-      (*method != "context/catalog" && *method != "context/bind" &&
++      (*method != "context/catalog" && *method != "context/bind" && *method != "context/rebind" &&
+        *method != "context/pins" && *method != "context/open-session" &&
+        *method != "context/open-link" && *method != "context/read") || incoming_ids_.contains(*id) ||
+       inbound_.size() >= kMaxPending) return false;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
+index 1a5c40edaa13912509e71925bcc5e590a2f105dd..7f63d1b886829dfcc68acbd0d0012a69ea7bdd8a 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
+@@ -118,6 +118,13 @@ void AssistantTabData::SetBinding(const std::string& session) {
+   if (binding_ == session) return;
+   binding_ = session; changed_.Notify();
+ }
++void AssistantTabData::StartConversation(const std::string& session) {
++  shared_.erase(binding_);
++  std::erase(shared_order_, binding_);
++  binding_ = session;
++  if (shared_.insert(session).second) shared_order_.push_back(session);
++  changed_.Notify();
++}
+ void AssistantTabData::SetShared(const std::string& session, bool shared) {
+   if (shared) {
+     if (shared_.contains(session)) return;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
+index 91eb5ff61e33a80c02363194075b85dfe6c53759..2812d80bea591db22b0458f0334025194bca8561 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
+@@ -52,6 +52,8 @@ class AssistantTabData : public content::WebContentsUserData<AssistantTabData> {
+   void MarkIndependent();
+   void MarkHistory(const std::string& session);
+   void SetBinding(const std::string& session);
++  // Caller validates capacity and commits browser grants before this notification.
++  void StartConversation(const std::string& session);
+   void SetShared(const std::string& session, bool shared);
+   base::CallbackListSubscription Observe(base::RepeatingClosure callback);
+   const Creation& creation() const { return creation_; }
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
+index 2e153b85a4042db83af3770851397296685f41cc..750d8b6f0ce54574d6a37c4d0b107fc5f438684c 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
+@@ -8,6 +8,7 @@
+ #include <vector>
+ 
+ #include "base/json/json_reader.h"
++#include "base/test/bind.h"
+ #include "base/json/json_writer.h"
+ #include "base/test/scoped_command_line.h"
+ #include "base/values.h"
+@@ -39,6 +40,21 @@ class AssistantTabRestoreDataTest : public content::RenderViewHostTestHarness {
+   base::test::ScopedCommandLine command_line_;
+ };
+ 
++TEST_F(AssistantTabRestoreDataTest, NewConversationPublishesOneCompleteMetadataChange) {
++  auto* data = AssistantTabData::GetOrCreateForWebContents(web_contents());
++  data->SetBinding("X"); data->SetShared("X", true); data->SetShared("Z", true);
++  int notifications = 0;
++  auto observer = data->Observe(base::BindLambdaForTesting([&] {
++    ++notifications;
++    EXPECT_EQ("Y", data->binding());
++    EXPECT_FALSE(data->shared().contains("X"));
++    EXPECT_TRUE(data->shared().contains("Y"));
++    EXPECT_TRUE(data->shared().contains("Z"));
++  }));
++  data->StartConversation("Y");
++  EXPECT_EQ(1, notifications);
++}
++
+ TEST_F(AssistantTabRestoreDataTest, RoundTripRestoresOnlyCIDBeforeNavigation) {
+   auto* source = AssistantTabData::GetOrCreateForWebContents(web_contents());
+   AssistantTabData::Creation creation;
+-- 
+2.52.0.windows.1

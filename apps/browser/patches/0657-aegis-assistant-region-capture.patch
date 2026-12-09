@@ -1,0 +1,861 @@
+From 8abbbe0a1a8f4746aa943f155475d1487b70c141 Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:13:51 +0800
+Subject: [PATCH] aegis assistant region capture
+
+---
+ chrome/browser/ui/BUILD.gn                         |   1 +
+ .../aegis_agent/assistant_side_panel_view.cc       |   8 +-
+ chrome/browser/ui/webui/aegis_agent/BUILD.gn       |   5 +
+ .../webui/aegis_agent/assistant_browser_broker.cc  | 146 ++++++++++++++++-
+ .../webui/aegis_agent/assistant_browser_broker.h   |   9 +
+ .../assistant_browser_broker_unittest.cc           | 160 ++++++++++++++++++
+ .../ui/webui/aegis_agent/assistant_capture.cc      | 181 +++++++++++++++++++++
+ .../ui/webui/aegis_agent/assistant_capture.h       |  76 +++++++++
+ .../webui/aegis_agent/assistant_native_channel.cc  |   4 +-
+ .../ui/webui/aegis_agent/assistant_runtime.cc      |   3 +
+ .../ui/webui/aegis_agent/assistant_runtime.h       |   1 +
+ 11 files changed, 590 insertions(+), 4 deletions(-)
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_capture.h
+
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 2dd3cdae0893f34abe550fb3283d4b7a6d7b1d14..ef9b5cc96c291dc0cd98d12387e11ae398914e30 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -2155,6 +2155,7 @@ source_set("unit_tests") {
+       "//chrome/browser/supervised_user",
+       "//chrome/browser/ui/actions:actions_headers",
+       "//chrome/browser/ui/webui/aegis_agent:impl",
++      "//chrome/browser/image_editor",
+       "//components/apps/link_capturing",
+       "//components/supervised_user/core/browser:test_support",
+       "//chrome/browser/ui/webui/aegis_agent:tab_data",
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+index 44ebd094eb4f5f76fbbf55e974a33f70d61bc87a..5d702045b1a2712c21a57870fdf7f87fa8c18609 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+@@ -281,9 +281,11 @@ void AssistantSidePanelView::Record(StartupStage stage,
+ }
+ 
+ void AssistantSidePanelView::SyncPageVisibility() {
++  const bool visible = IsDrawn() && web_view_->GetVisible();
++  auto runtime = runtime_; const std::string surface = surface_id_;
+   if (contents_) contents_->UpdateWebContentsVisibility(
+-      IsDrawn() && web_view_->GetVisible() ? content::Visibility::VISIBLE
+-                                         : content::Visibility::HIDDEN);
++      visible ? content::Visibility::VISIBLE : content::Visibility::HIDDEN);
++  if (runtime) runtime->SetSurfaceVisible(surface, visible);
+ }
+ 
+ void AssistantSidePanelView::AddedToWidget() {
+@@ -298,7 +300,9 @@ void AssistantSidePanelView::ViewHierarchyChanged(
+   if (details.is_add) {
+     SyncPageVisibility();
+   } else {
++    auto runtime = runtime_; const std::string surface = surface_id_;
+     contents_->UpdateWebContentsVisibility(content::Visibility::HIDDEN);
++    if (runtime) runtime->SetSurfaceVisible(surface, false);
+   }
+ }
+ 
+diff --git a/chrome/browser/ui/webui/aegis_agent/BUILD.gn b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+index 3d82b1f1f7b8af675bb889fe1cbab7dd8d501ad8..5808b2348ae8befdccacaf50125d967d8a205915 100644
+--- a/chrome/browser/ui/webui/aegis_agent/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis_agent/BUILD.gn
+@@ -40,6 +40,8 @@ source_set("impl") {
+   sources = [
+     "assistant_browser_broker.cc",
+     "assistant_browser_broker.h",
++    "assistant_capture.cc",
++    "assistant_capture.h",
+     "assistant_native_channel.cc",
+     "assistant_native_channel.h",
+     "assistant_runtime.cc",
+@@ -57,6 +59,7 @@ source_set("impl") {
+     ":aegis_agent",
+     "//chrome/browser:browser_process",
+     "//chrome/browser/ui/tabs:tab_strip",
++    "//chrome/browser/image_editor",
+     "//chrome/browser/aegis",
+     "//chrome/browser/aegis:agent_core",
+     "//chrome/browser/aegis:model_provider_policy",
+@@ -80,6 +83,7 @@ source_set("impl") {
+     "//net",
+     "//services/network/public/cpp",
+     "//services/service_manager/public/cpp",
++    "//skia",
+     "//pdf:buildflags",
+     "//components/search_engines",
+     "//components/tabs:public",
+@@ -87,6 +91,7 @@ source_set("impl") {
+     "//third_party/blink/public/common",
+     "//third_party/blink/public/mojom:mojom_modules",
+     "//ui/base",
++    "//ui/gfx/codec",
+     "//ui/webui",
+     "//url",
+   ]
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+index 79a8bec9c88c815797f37c7810a0ff7d1f000ad2..fd6369cb80af356cf7f69367c1ecef0cd9cb5fb8 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.cc
+@@ -24,6 +24,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_selection_intents.h"
+ #include "components/optimization_guide/content/browser/page_content_proto_provider.h"
+ #include "components/optimization_guide/proto/features/common_quality_data.pb.h"
+@@ -150,6 +151,7 @@ struct AssistantBrowserBroker::Surface {
+   std::string context_id;
+   std::string capability;
+   bool confirmed = false;
++  bool visible = true;
+ };
+ struct AssistantBrowserBroker::TrackedTab {
+   base::WeakPtr<tabs::TabInterface> tab;
+@@ -175,6 +177,8 @@ struct AssistantBrowserBroker::WindowContext {
+   std::map<std::string, std::unique_ptr<TrackedTab>> tabs;
+   std::unique_ptr<WindowObserver> observer;
+   base::CallbackListSubscription window_closed;
++  std::unique_ptr<AssistantCapture> capture;
++  std::string capture_request_id;
+ };
+ class AssistantBrowserBroker::Tracker : public content::WebContentsObserver {
+  public:
+@@ -294,8 +298,19 @@ bool AssistantBrowserBroker::ConfirmSurface(const std::string& surface_id) {
+   found->second->confirmed = true; return true;
+ }
+ void AssistantBrowserBroker::CloseSurface(const std::string& surface_id) {
++  for (auto& [id, context] : contexts_)
++    if (context->capture && context->capture->surface_id() == surface_id)
++      context->capture->Cancel("canceled");
+   surfaces_.erase(surface_id); PruneClosedContexts();
+ }
++void AssistantBrowserBroker::SetSurfaceVisible(const std::string& surface_id, bool visible) {
++  auto surface = surfaces_.find(surface_id);
++  if (surface == surfaces_.end()) return;
++  surface->second->visible = visible;
++  if (!visible) for (auto& [id, context] : contexts_)
++    if (context->capture && context->capture->surface_id() == surface_id)
++      context->capture->Cancel("canceled");
++}
+ void AssistantBrowserBroker::PruneClosedContexts() {
+   std::vector<std::string> closed;
+   for (const auto& [id, context] : contexts_)
+@@ -306,6 +321,7 @@ void AssistantBrowserBroker::PruneClosedContexts() {
+ void AssistantBrowserBroker::Changed(const std::string& id) {
+   auto found = contexts_.find(id); if (found == contexts_.end()) return;
+   auto& context = *found->second;
++  if (context.capture) context.capture->CheckCurrent();
+   if (context.catalog_revision < std::numeric_limits<int>::max()) ++context.catalog_revision;
+   if (context.notification_pending) return;
+   context.notification_pending = true;
+@@ -431,6 +447,8 @@ void AssistantBrowserBroker::SyncTabs(const std::string& id, bool initial) {
+ void AssistantBrowserBroker::InvalidateTab(const std::string& id, const std::string& tab_id) {
+   auto found = contexts_.find(id); if (found == contexts_.end()) return;
+   auto& context = *found->second;
++  if (context.capture && context.capture->tab_id() == tab_id)
++    context.capture->Cancel("stale-document");
+   if (context.permission_revision < std::numeric_limits<int>::max()) ++context.permission_revision;
+   for (auto& [session, grant] : context.grants) {
+     // Membership survives navigation, authority for this document never does.
+@@ -445,6 +463,7 @@ void AssistantBrowserBroker::InvalidateTab(const std::string& id, const std::str
+ }
+ void AssistantBrowserBroker::InvalidateContext(const std::string& id) {
+   auto found = contexts_.find(id); if (found == contexts_.end()) return;
++  if (found->second->capture) found->second->capture->Cancel("stale-document");
+   for (auto& [session, grant] : found->second->grants) grant.documents.clear();
+   std::vector<std::string> revoked;
+   for (const auto& [request, read] : reads_) if (read->context_id == id) revoked.push_back(request);
+@@ -510,6 +529,37 @@ std::unique_ptr<AssistantBrowserBroker::Document> AssistantBrowserBroker::TabDoc
+       .Set("url", url.spec()).Set("title", Title(contents));
+   return result;
+ }
++std::unique_ptr<AssistantBrowserBroker::Document> AssistantBrowserBroker::CaptureDocument(
++    WindowContext& context, const std::string& tab_id, std::string& reason) {
++  // Pixel capture has its own admission rule. In particular, a blank/NTP has
++  // a real document identity but must not become eligible for DOM extraction.
++  auto window = context.window;
++  if (!profile_ || !window || window->IsDeleteScheduled() ||
++      window->GetProfile() != profile_ || !IsAssistantProfileSupported(profile_)) {
++    reason = "scope-mismatch"; return nullptr;
++  }
++  auto tracked = context.tabs.find(tab_id);
++  auto tab = tracked == context.tabs.end() ? base::WeakPtr<tabs::TabInterface>() : tracked->second->tab;
++  if (!tab || tab->GetProfile() != profile_ || tab->GetBrowserWindowInterface() != window.get() ||
++      window->GetTabStripModel()->GetIndexOfWebContents(tab->GetContents()) < 0) {
++    reason = "no-current-page"; return nullptr;
++  }
++  auto* contents = tab->GetContents();
++  auto* frame = contents ? contents->GetPrimaryMainFrame() : nullptr;
++  if (!contents || contents->GetBrowserContext() != profile_ || !frame ||
++      !frame->IsActive() || !frame->IsRenderFrameLive() || frame->IsErrorDocument() ||
++      contents->GetController().GetPendingEntry()) { reason = "no-current-page"; return nullptr; }
++  const GURL& url = frame->GetLastCommittedURL();
++  if (!IsAssistantCaptureURL(url, frame->GetLastCommittedOrigin().opaque())) {
++    reason = "unsupported-page"; return nullptr;
++  }
++  auto result = std::make_unique<Document>();
++  result->tab = tab; result->document = frame->GetWeakDocumentPtr();
++  result->value = base::DictValue().Set("profileId", profile_id_).Set("windowId", context.window_id)
++      .Set("tabId", tab_id).Set("documentId", DocumentIdentity::GetOrCreateForCurrentDocument(frame)->id)
++      .Set("url", url.spec()).Set("title", Title(contents));
++  return result;
++}
+ void AssistantBrowserBroker::HandleRequest(
+     const std::string& id, const std::string& method,
+     const base::DictValue& payload, AssistantNativeChannel::Reply reply) {
+@@ -555,6 +605,8 @@ void AssistantBrowserBroker::HandleRequest(
+       record.Set("title", Title(contents)); record.Set("creation", std::move(creation));
+       record.Set("sharedSessionIds", std::move(shared));
+       record.Set("documentId", document ? base::Value(*document->value.FindString("documentId")) : base::Value());
++      std::string capture_reason; auto capture = CaptureDocument(context, TabId(tab), capture_reason);
++      if (capture) record.Set("captureDocument", capture->value.Clone());
+       // Readable records expose the same committed URL as the read identity.
+       if (document) record.Set("url", *document->value.FindString("url"));
+       record.Set("bindingSessionId", data->binding().empty() ? base::Value() : base::Value(data->binding()));
+@@ -563,6 +615,7 @@ void AssistantBrowserBroker::HandleRequest(
+     base::DictValue result;
+     result.Set("revision", context.catalog_revision); result.Set("tabs", std::move(records));
+     result.Set("selectionSupported", true);
++    result.Set("captureSupported", true);
+     auto* active = context.window->GetActiveTabInterface();
+     result.Set("activeTabId", active ? base::Value(TabId(active)) : base::Value());
+     result.Set("pendingSelectionIds", active ? AssistantSelectionIntents::GetOrCreateForWebContents(active->GetContents())->Pending(
+@@ -572,6 +625,10 @@ void AssistantBrowserBroker::HandleRequest(
+   }
+   const auto* session = payload.FindString("sessionId");
+   if (!Identifier(session)) { std::move(reply).Run({}, "protocol-error"); return; }
++  if (method == "context/capture-begin" || method == "context/capture-status" ||
++      method == "context/capture-read" || method == "context/capture-release") {
++    HandleCapture(context, id, method, payload, *session, std::move(reply)); return;
++  }
+   if (method == "context/selection" || method == "context/ack-selection") {
+     const auto* expected = payload.FindDict("document");
+     const auto* tab_id = expected ? expected->FindString("tabId") : nullptr;
+@@ -928,7 +985,94 @@ void AssistantBrowserBroker::FinishRead(const std::string& id, std::string text,
+   result.Set("text", std::move(text)); result.Set("truncated", truncated);
+   std::move(read->reply).Run(std::move(result), {});
+ }
+-void AssistantBrowserBroker::CancelRequest(const std::string& id) { reads_.erase(id); }
++void AssistantBrowserBroker::HandleCapture(
++    WindowContext& context, const std::string& request_id,
++    const std::string& method, const base::DictValue& payload,
++    const std::string& session_id, AssistantNativeChannel::Reply reply) {
++  const auto* surface_id = payload.FindString("surfaceId");
++  if (!Identifier(surface_id)) { std::move(reply).Run({}, "protocol-error"); return; }
++  auto surface = surfaces_.find(*surface_id);
++  if (surface == surfaces_.end() || !surface->second->confirmed ||
++      surface->second->context_id != context.id || !IsAssistantMode() ||
++      !IsAssistantProfileSupported(profile_)) {
++    std::move(reply).Run({}, "scope-mismatch"); return;
++  }
++  if (context.capture) context.capture->CheckCurrent();
++  if (method == "context/capture-begin") {
++    if (!surface->second->visible) { std::move(reply).Run({}, "scope-mismatch"); return; }
++    const auto* expected = payload.FindDict("document");
++    const auto* tab_id = expected ? expected->FindString("tabId") : nullptr;
++    if (!Exact(payload, {"contextId", "surfaceId", "sessionId", "document"}) || !Identifier(tab_id)) {
++      std::move(reply).Run({}, "protocol-error"); return;
++    }
++    std::string reason; auto current = CaptureDocument(context, *tab_id, reason);
++    if (!current || !context.window || context.window->GetActiveTabInterface() != current->tab.get() ||
++        !SameDocument(current->value, *expected) ||
++        AssistantTabData::GetOrCreateForWebContents(current->tab->GetContents())->binding() != session_id) {
++      std::move(reply).Run({}, "stale-document"); return;
++    }
++    auto* contents = current->tab->GetContents();
++    if (!contents->GetNativeView() || contents->GetViewBounds().IsEmpty()) {
++      std::move(reply).Run({}, "unavailable"); return;
++    }
++    // Bound transient encoded data/encoding concurrency across this Profile too.
++    size_t active = 0;
++    for (auto& [id, window] : contexts_) {
++      if (window->capture) window->capture->CheckCurrent();
++      if (window->capture && !window->capture->canceled()) ++active;
++    }
++    if ((context.capture && !context.capture->canceled()) || active >= 4) {
++      std::move(reply).Run({}, "unavailable"); return;
++    }
++    context.capture = std::make_unique<AssistantCapture>(context.window, current->tab,
++        current->document, *surface_id, session_id, std::move(current->value));
++    context.capture_request_id = request_id;
++    auto result = base::DictValue().Set("captureId", context.capture->id());
++    context.capture->StartLater();
++    std::move(reply).Run(std::move(result), {}); return;
++  }
++  const auto* capture_id = payload.FindString("captureId");
++  const bool reading = method == "context/capture-read";
++  if (!Identifier(capture_id) ||
++      (reading ? !Exact(payload, {"contextId", "surfaceId", "sessionId", "captureId", "offset"}) :
++                 !Exact(payload, {"contextId", "surfaceId", "sessionId", "captureId"}))) {
++    std::move(reply).Run({}, "protocol-error"); return;
++  }
++  if (method == "context/capture-release") {
++    if (context.capture && context.capture->id() == *capture_id) {
++      if (context.capture->surface_id() != *surface_id || context.capture->session_id() != session_id) {
++        std::move(reply).Run({}, "scope-mismatch"); return;
++      }
++      context.capture.reset(); context.capture_request_id.clear();
++    }
++    std::move(reply).Run(base::DictValue().Set("released", true), {}); return;
++  }
++  if (!context.capture || context.capture->id() != *capture_id) {
++    std::move(reply).Run({}, "stale-document"); return;
++  }
++  if (context.capture->surface_id() != *surface_id || context.capture->session_id() != session_id) {
++    std::move(reply).Run({}, "scope-mismatch"); return;
++  }
++  if (method == "context/capture-status") {
++    std::move(reply).Run(context.capture->Status(), {}); return;
++  }
++  auto offset = payload.FindInt("offset"); base::DictValue result;
++  if (!offset || *offset < 0 || *offset > static_cast<int>(AssistantCapture::kMaxBytes)) {
++    std::move(reply).Run({}, "protocol-error"); return;
++  }
++  if (!context.capture->Read(static_cast<size_t>(*offset), result)) {
++    std::move(reply).Run({}, "stale-document"); return;
++  }
++  std::move(reply).Run(std::move(result), {});
++}
++void AssistantBrowserBroker::CancelRequest(const std::string& id) {
++  reads_.erase(id);
++  // A canceled begin may have committed before its reply was delivered. Its
++  // caller then has no captureId to release, so retain the original RPC id too.
++  for (auto& [context_id, context] : contexts_)
++    if (context->capture && context->capture_request_id == id)
++      context->capture->Cancel("canceled");
++}
+ void AssistantBrowserBroker::FinishSelection(const std::string& id,
+     const std::string& text, bool too_large) {
+   auto found = reads_.find(id); if (found == reads_.end()) return;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+index 932d390baadcd5c744d7e53b10f70200a70bb030..cad7b03359e44db1edc72fdf800a6f03fbc66d69 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker.h
+@@ -34,6 +34,7 @@ class AssistantBrowserBroker : public ProfileObserver {
+                    base::DictValue& registration);
+   bool ConfirmSurface(const std::string& surface_id);
+   void CloseSurface(const std::string& surface_id);
++  void SetSurfaceVisible(const std::string& surface_id, bool visible);
+   void Reset();
+   void HandleRequest(const std::string& id, const std::string& method,
+                      const base::DictValue& payload,
+@@ -59,9 +60,17 @@ class AssistantBrowserBroker : public ProfileObserver {
+   std::unique_ptr<Document> TabDocument(WindowContext& context,
+                                        const std::string& tab_id,
+                                        std::string& reason);
++  std::unique_ptr<Document> CaptureDocument(WindowContext& context,
++                                          const std::string& tab_id,
++                                          std::string& reason);
+   void FinishRead(const std::string& id, std::string text,
+                   bool truncated, const std::string& error);
+   void FinishSelection(const std::string& id, const std::string& text, bool too_large);
++  void HandleCapture(WindowContext& context, const std::string& request_id,
++                     const std::string& method,
++                     const base::DictValue& payload,
++                     const std::string& session_id,
++                     AssistantNativeChannel::Reply reply);
+   void OnProfileWillBeDestroyed(Profile* profile) override;
+ 
+   raw_ptr<Profile> profile_;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+index 97074a87aeecaed54679e53824bffb1c6e79ddab..e4baf5ed07122e8ab7f7429da946cd0bc72144a0 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
+@@ -6,14 +6,22 @@
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
++#include "base/base64.h"
+ #include "base/test/bind.h"
+ #include "base/test/scoped_command_line.h"
+ #include "chrome/browser/ui/browser.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"
++#include "chrome/browser/image_editor/screenshot_flow.h"
+ #include "chrome/test/base/browser_with_test_window_test.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/web_contents.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/test/test_renderer_host.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "third_party/skia/include/core/SkColor.h"
++#include "ui/gfx/image/image.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "url/gurl.h"
+ 
+@@ -159,5 +167,157 @@ TEST_F(AssistantConversationTest, FullGrantTableCanReuseAnAlreadyEmptyOldSlot) {
+       .Set("tabIds", base::ListValue()).Set("documents", base::ListValue()));
+   EXPECT_GT(recreated.FindInt("revision").value(), previous_revision);
+ }
++
++TEST_F(AssistantConversationTest, CaptureRequiresConfirmedSurfaceAndNativeDocument) {
++  command_.GetProcessCommandLine()->AppendSwitch("aegis-assistant-runtime");
++  Open(); EXPECT_EQ(Catalog().FindBool("captureSupported"), true);
++  auto source = base::DictValue().Set("profileId", "forged").Set("windowId", "forged")
++      .Set("tabId", *Catalog().FindString("activeTabId")).Set("documentId", "forged")
++      .Set("url", "https://example.test/").Set("title", "forged");
++  auto request = base::DictValue().Set("surfaceId", "test-surface")
++      .Set("sessionId", "X").Set("document", std::move(source));
++  std::string error;
++  Call("context/capture-begin", request.Clone(), &error);
++  EXPECT_EQ(error, "scope-mismatch");
++  ASSERT_TRUE(broker_->ConfirmSurface("test-surface"));
++  broker_->SetSurfaceVisible("test-surface", false);
++  Call("context/capture-begin", request.Clone(), &error);
++  EXPECT_EQ(error, "scope-mismatch");
++  broker_->SetSurfaceVisible("test-surface", true);
++  Call("context/capture-begin", request.Clone(), &error);
++  EXPECT_EQ(error, "stale-document");
++  request.Set("surfaceId", "foreign-surface");
++  Call("context/capture-begin", std::move(request), &error);
++  EXPECT_EQ(error, "scope-mismatch");
++}
++
++TEST_F(AssistantConversationTest, CaptureUnknownHandleCannotBeReadAndReleaseIsIdempotent) {
++  command_.GetProcessCommandLine()->AppendSwitch("aegis-assistant-runtime");
++  Open(); ASSERT_TRUE(broker_->ConfirmSurface("test-surface"));
++  auto request = base::DictValue().Set("surfaceId", "test-surface")
++      .Set("sessionId", "X").Set("captureId", "never-captured");
++  std::string error;
++  Call("context/capture-status", request.Clone(), &error);
++  EXPECT_EQ(error, "stale-document");
++  Call("context/capture-read", request.Clone().Set("offset", 0), &error);
++  EXPECT_EQ(error, "stale-document");
++  EXPECT_EQ(Call("context/capture-release", request.Clone()).FindBool("released"), true);
++  EXPECT_EQ(Call("context/capture-release", request.Clone()).FindBool("released"), true);
++}
++
++TEST_F(AssistantConversationTest, BlankCaptureIdentityDoesNotEnableDomReading) {
++  command_.GetProcessCommandLine()->AppendSwitch("aegis-assistant-runtime");
++  auto* frame = browser()->GetActiveTabInterface()->GetContents()->GetPrimaryMainFrame();
++  content::RenderFrameHostTester::For(frame)->InitializeRenderFrameIfNeeded();
++  Open(); auto catalog = Catalog();
++  const base::DictValue* active = nullptr;
++  for (const auto& row : *catalog.FindList("tabs"))
++    if (*row.GetDict().FindString("tabId") == *catalog.FindString("activeTabId")) active = &row.GetDict();
++  ASSERT_TRUE(active); ASSERT_TRUE(active->Find("documentId")->is_none());
++  const auto* capture = active->FindDict("captureDocument"); ASSERT_TRUE(capture);
++  EXPECT_EQ(*capture->FindString("url"), "about:blank");
++  EXPECT_FALSE(capture->FindString("documentId")->empty());
++  std::string error;
++  Call("context/selection", base::DictValue().Set("sessionId", "X")
++      .Set("document", capture->Clone()), &error);
++  EXPECT_EQ(error, "stale-document");
++  EXPECT_TRUE(AssistantTabData::FromWebContents(browser()->GetActiveTabInterface()->GetContents())->shared().contains("X"));
++}
+ }  // namespace
++
++TEST(AssistantCaptureURLTest, ExplicitPixelAllowlistIsIndependentFromHttpDomReadability) {
++  for (auto value : {"about:blank", "about:blank#x", "about:blank?x", "chrome://newtab/#x", "chrome://new-tab-page/?x"})
++    EXPECT_TRUE(IsAssistantCaptureURL(GURL(value), true)) << value;
++  for (auto value : {"about:blank/", "about:blank/#x", "about:srcdoc", "chrome://settings/", "chrome://newtab/other", "file:///C:/private"})
++    EXPECT_FALSE(IsAssistantCaptureURL(GURL(value), false)) << value;
++  EXPECT_TRUE(IsAssistantCaptureURL(GURL("https://example.test/"), false));
++  EXPECT_FALSE(IsAssistantCaptureURL(GURL("https://example.test/"), true));
++  EXPECT_FALSE(IsAssistantCaptureURL(GURL("https://user:password@example.test/"), false));
++}
++
++// Synthetic pixels exercise the real native PNG/buffer lifecycle without
++// launching capture UI or claiming an actual user screenshot was taken.
++class AssistantCaptureTest : public BrowserWithTestWindowTest {
++ protected:
++  void SetUp() override {
++    BrowserWithTestWindowTest::SetUp();
++    command_.GetProcessCommandLine()->AppendSwitch("aegis-assistant-runtime");
++    command_.GetProcessCommandLine()->AppendSwitchASCII("aegis-assistant-native-channel", "stdio-v2");
++    AddTab(browser(), GURL("about:blank"));
++    auto* tab = browser()->GetActiveTabInterface();
++    content::RenderFrameHostTester::For(tab->GetContents()->GetPrimaryMainFrame())->InitializeRenderFrameIfNeeded();
++    AssistantTabData::GetOrCreateForWebContents(tab->GetContents())->SetBinding("X");
++    source_ = base::DictValue().Set("profileId", "fixture-profile").Set("windowId", "fixture-window")
++        .Set("tabId", "fixture-tab").Set("documentId", "fixture-document")
++        .Set("url", "about:blank").Set("title", "Fixture");
++    capture_ = std::make_unique<AssistantCapture>(browser()->GetWeakPtr(), tab->GetWeakPtr(),
++        tab->GetContents()->GetPrimaryMainFrame()->GetWeakDocumentPtr(), "fixture-surface", "X", source_.Clone());
++  }
++  void TearDown() override {
++    capture_.reset(); task_environment()->RunUntilIdle();
++    BrowserWithTestWindowTest::TearDown();
++  }
++  void Pixels(int width = 256, int height = 256) {
++    SkBitmap bitmap; bitmap.allocN32Pixels(width, height);
++    uint32_t value = 91;
++    for (int y = 0; y < bitmap.height(); ++y) for (int x = 0; x < bitmap.width(); ++x) {
++      value = value * 1664525u + 1013904223u;
++      *bitmap.getAddr32(x, y) = SkColorSetRGB((value >> 16) & 255, (value >> 8) & 255, value & 255);
++    }
++    image_editor::ScreenshotCaptureResult result{
++        .image = gfx::Image::CreateFrom1xBitmap(bitmap), .screen_bounds = gfx::Rect(width, height),
++        .result_code = image_editor::ScreenshotCaptureResultCode::SUCCESS};
++    capture_->OnCaptured(result);
++  }
++  base::test::ScopedCommandLine command_;
++  base::DictValue source_;
++  std::unique_ptr<AssistantCapture> capture_;
++};
++
++TEST_F(AssistantCaptureTest, NativeManifestAndChunksBelongToTheFrozenSource) {
++  Pixels(); task_environment()->RunUntilIdle();
++  auto status = capture_->Status(); ASSERT_EQ(*status.FindString("state"), "ready");
++  const auto* manifest = status.FindDict("manifest"); ASSERT_TRUE(manifest);
++  EXPECT_EQ(*manifest->FindDict("document"), source_);
++  EXPECT_EQ(*manifest->FindString("source"), "browser-region");
++  EXPECT_EQ(manifest->FindInt("width"), 256); EXPECT_EQ(manifest->FindInt("height"), 256);
++  const int length = manifest->FindInt("byteLength").value();
++  ASSERT_GT(length, static_cast<int>(AssistantCapture::kChunkBytes));
++  size_t offset = 0;
++  while (offset < static_cast<size_t>(length)) {
++    base::DictValue chunk; ASSERT_TRUE(capture_->Read(offset, chunk));
++    auto data = base::Base64Decode(*chunk.FindString("data")); ASSERT_TRUE(data);
++    ASSERT_FALSE(data->empty()); ASSERT_LE(data->size(), AssistantCapture::kChunkBytes);
++    EXPECT_EQ(chunk.FindInt("offset"), static_cast<int>(offset)); offset += data->size();
++    EXPECT_EQ(chunk.FindBool("done"), offset == static_cast<size_t>(length));
++  }
++  base::DictValue ignored; EXPECT_FALSE(capture_->Read(offset + 1, ignored));
++}
++
++TEST_F(AssistantCaptureTest, NavigationDuringEncodingDiscardsLateBytes) {
++  Pixels();
++  NavigateAndCommit(browser()->GetActiveTabInterface()->GetContents(), GURL("https://other.test/"));
++  task_environment()->RunUntilIdle();
++  auto status = capture_->Status();
++  EXPECT_EQ(*status.FindString("state"), "canceled");
++  EXPECT_EQ(*status.FindString("reason"), "stale-document");
++  EXPECT_FALSE(status.contains("manifest"));
++  base::DictValue ignored; EXPECT_FALSE(capture_->Read(0, ignored));
++}
++
++TEST_F(AssistantCaptureTest, CancellationCannotBeRevivedByLatePixels) {
++  capture_->Cancel("canceled"); Pixels(); task_environment()->RunUntilIdle();
++  auto status = capture_->Status();
++  EXPECT_EQ(*status.FindString("state"), "canceled"); EXPECT_FALSE(status.contains("manifest"));
++  base::DictValue ignored; EXPECT_FALSE(capture_->Read(0, ignored));
++}
++
++TEST_F(AssistantCaptureTest, OversizeDimensionIsRejectedBeforeEncodingEvenBelowPixelBudget) {
++  Pixels(AssistantCapture::kMaxDimension + 1, 1); task_environment()->RunUntilIdle();
++  auto status = capture_->Status();
++  EXPECT_EQ(*status.FindString("state"), "canceled");
++  EXPECT_EQ(*status.FindString("reason"), "capture-too-large");
++  EXPECT_FALSE(status.contains("manifest"));
++  base::DictValue ignored; EXPECT_FALSE(capture_->Read(0, ignored));
++}
+ }  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..5647bb483a1fece514c7f5493aa8f171d70e6249
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.cc
+@@ -0,0 +1,181 @@
++// Copyright 2026 GCSA
++#include "chrome/browser/ui/webui/aegis_agent/assistant_capture.h"
++
++#include <algorithm>
++#include <atomic>
++#include <utility>
++
++#include "base/base64.h"
++#include "base/containers/span.h"
++#include "base/functional/bind.h"
++#include "base/i18n/time_formatting.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_util.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/task/thread_pool.h"
++#include "base/time/time.h"
++#include "base/uuid.h"
++#include "chrome/browser/image_editor/screenshot_flow.h"
++#include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
++#include "crypto/hash.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "ui/gfx/codec/png_codec.h"
++#include "ui/gfx/image/image.h"
++#include "url/gurl.h"
++#include "url/url_constants.h"
++
++namespace aegis::assistant {
++bool IsAssistantCaptureURL(const GURL& url, bool opaque_origin) {
++  const bool ntp = url.SchemeIs("chrome") && url.path_piece() == "/" &&
++      (url.host_piece() == "newtab" || url.host_piece() == "new-tab-page");
++  const bool blank = url.SchemeIs(url::kAboutScheme) && url.path_piece() == "blank";
++  return url.is_valid() && !url.has_username() && !url.has_password() && url.spec().size() <= 4096 &&
++      (ntp || blank || (url.SchemeIsHTTPOrHTTPS() && !opaque_origin));
++}
++namespace {
++// Cancellation discards a reply, but cannot interrupt PNGCodec mid-call. Keep
++// those workers bounded too; a slot is released even if its task is dropped.
++std::atomic_size_t g_encoders{0};
++struct EncodingSlot {
++  EncodingSlot() { g_encoders.fetch_add(1, std::memory_order_relaxed); }
++  ~EncodingSlot() { g_encoders.fetch_sub(1, std::memory_order_relaxed); }
++};
++}  // namespace
++struct AssistantCapture::Encoded {
++  int width = 0, height = 0;
++  std::vector<uint8_t> bytes;
++  std::string error;
++};
++AssistantCapture::AssistantCapture(
++    base::WeakPtr<BrowserWindowInterface> window,
++    base::WeakPtr<tabs::TabInterface> tab, content::WeakDocumentPtr document,
++    std::string surface_id, std::string session_id,
++    base::DictValue source_document)
++    : id_(base::Uuid::GenerateRandomV4().AsLowercaseString()), window_(window),
++      tab_(tab), document_(document), surface_id_(std::move(surface_id)),
++      session_id_(std::move(session_id)), source_document_(std::move(source_document)) {}
++AssistantCapture::~AssistantCapture() {
++  weak_factory_.InvalidateWeakPtrs();
++  DropFlow();
++}
++const std::string& AssistantCapture::tab_id() const {
++  return *source_document_.FindString("tabId");
++}
++bool AssistantCapture::Current() const {
++  auto* frame = document_.AsRenderFrameHostIfValid();
++  auto* contents = tab_ ? tab_->GetContents() : nullptr;
++  const auto* url = source_document_.FindString("url");
++  return IsAssistantMode() && AssistantTabData::Enabled() && window_ &&
++      !window_->IsDeleteScheduled() && IsAssistantProfileSupported(window_->GetProfile()) &&
++      tab_ && contents && frame && url && window_->GetActiveTabInterface() == tab_.get() &&
++      tab_->GetBrowserWindowInterface() == window_.get() &&
++      contents->GetBrowserContext() == window_->GetProfile() &&
++      frame == contents->GetPrimaryMainFrame() && frame->IsActive() &&
++      frame->IsRenderFrameLive() && !frame->IsErrorDocument() &&
++      !contents->GetController().GetPendingEntry() &&
++      frame->GetLastCommittedURL().spec() == *url &&
++      AssistantTabData::GetOrCreateForWebContents(contents)->binding() == session_id_;
++}
++void AssistantCapture::CheckCurrent() {
++  if (!canceled() && !Current()) Cancel("stale-document");
++}
++void AssistantCapture::StartLater() {
++  expiry_.Start(FROM_HERE, base::Minutes(2), base::BindOnce(
++      &AssistantCapture::Cancel, weak_factory_.GetWeakPtr(), "timeout"));
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(FROM_HERE,
++      base::BindOnce(&AssistantCapture::Start, weak_factory_.GetWeakPtr()));
++}
++void AssistantCapture::Start() {
++  CheckCurrent();
++  if (canceled()) return;
++  auto weak = weak_factory_.GetWeakPtr();
++  // Esc must go to the capture view even when the button was in the sidebar.
++  tab_->GetContents()->Focus();
++  if (!weak) return;
++  CheckCurrent();
++  if (canceled()) return;
++  flow_ = std::make_unique<image_editor::ScreenshotFlow>(tab_->GetContents());
++  flow_->Start(base::BindOnce(&AssistantCapture::OnCaptured, weak_factory_.GetWeakPtr()));
++}
++void AssistantCapture::DropFlow() {
++  if (!flow_) return;
++  // Callbacks can run synchronously from native mouse/visibility dispatch.
++  // Remove UI now, but destroy its event handler only after that stack unwinds.
++  flow_->CancelCapture();
++  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE, std::move(flow_));
++}
++void AssistantCapture::Cancel(const std::string& reason) {
++  if (canceled()) return;
++  state_ = "canceled"; reason_ = reason;
++  weak_factory_.InvalidateWeakPtrs(); expiry_.Stop();
++  std::vector<uint8_t>().swap(bytes_); manifest_.clear();
++  DropFlow();
++}
++void AssistantCapture::OnCaptured(const image_editor::ScreenshotCaptureResult& result) {
++  if (state_ != "pending") return;
++  CheckCurrent();
++  if (canceled()) return;
++  if (result.result_code != image_editor::ScreenshotCaptureResultCode::SUCCESS || result.image.IsEmpty()) {
++    Cancel(result.result_code == image_editor::ScreenshotCaptureResultCode::USER_ESCAPE_EXIT ? "canceled" : "stale-document");
++    return;
++  }
++  SkBitmap bitmap = result.image.AsBitmap();
++  if (bitmap.drawsNothing() || bitmap.width() <= 0 || bitmap.height() <= 0 ||
++      bitmap.width() > kMaxDimension || bitmap.height() > kMaxDimension ||
++      static_cast<uint64_t>(bitmap.width()) * bitmap.height() > kMaxPixels) {
++    Cancel("capture-too-large"); return;
++  }
++  if (g_encoders.load(std::memory_order_relaxed) >= 4) { Cancel("unavailable"); return; }
++  captured_at_ = base::TimeFormatAsIso8601(base::Time::Now());
++  bitmap.setImmutable();
++  // The flow already removed its overlay. Do not destroy it within its callback.
++  base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE, std::move(flow_));
++  base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE,
++      {base::TaskPriority::USER_VISIBLE},
++      base::BindOnce([](SkBitmap bitmap, [[maybe_unused]] std::unique_ptr<EncodingSlot> slot) {
++        Encoded result; result.width = bitmap.width(); result.height = bitmap.height();
++        auto bytes = gfx::PNGCodec::EncodeBGRASkBitmap(bitmap, false);
++        if (!bytes || bytes->empty()) result.error = "unavailable";
++        else if (bytes->size() > kMaxBytes) result.error = "capture-too-large";
++        else result.bytes = std::move(*bytes);
++        return result;
++      }, std::move(bitmap), std::make_unique<EncodingSlot>()),
++      base::BindOnce(&AssistantCapture::OnEncoded, weak_factory_.GetWeakPtr()));
++}
++void AssistantCapture::OnEncoded(Encoded image) {
++  CheckCurrent();
++  if (canceled()) return;
++  if (image.bytes.empty()) { Cancel(image.error.empty() ? "unavailable" : image.error); return; }
++  const auto hash = crypto::hash::Sha256(image.bytes);
++  manifest_ = base::DictValue().Set("captureId", id_).Set("sessionId", session_id_)
++      .Set("document", source_document_.Clone()).Set("capturedAt", captured_at_)
++      .Set("source", "browser-region").Set("mimeType", "image/png")
++      .Set("width", image.width).Set("height", image.height)
++      .Set("byteLength", static_cast<int>(image.bytes.size()))
++      .Set("sha256", base::ToLowerASCII(base::HexEncode(hash)));
++  bytes_ = std::move(image.bytes); state_ = "ready";
++}
++base::DictValue AssistantCapture::Status() {
++  CheckCurrent();
++  auto result = base::DictValue().Set("captureId", id_).Set("state", state_);
++  if (state_ == "ready") result.Set("manifest", manifest_.Clone());
++  if (canceled()) result.Set("reason", reason_);
++  return result;
++}
++bool AssistantCapture::Read(size_t offset, base::DictValue& result) {
++  CheckCurrent();
++  if (state_ != "ready" || offset > bytes_.size()) return false;
++  const size_t length = std::min(kChunkBytes, bytes_.size() - offset);
++  auto chunk = base::span(bytes_).subspan(offset, length);
++  result = base::DictValue().Set("captureId", id_).Set("offset", static_cast<int>(offset))
++      .Set("data", base::Base64Encode(chunk)).Set("done", offset + length == bytes_.size());
++  return true;
++}
++}  // namespace aegis::assistant
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_capture.h b/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b884f5d6d7855e492bddfbeba776f18670c5dcd
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_capture.h
+@@ -0,0 +1,76 @@
++// Copyright 2026 GCSA
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_CAPTURE_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_CAPTURE_H_
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <vector>
++
++#include "base/memory/weak_ptr.h"
++#include "base/timer/timer.h"
++#include "base/values.h"
++#include "content/public/browser/weak_document_ptr.h"
++
++class BrowserWindowInterface;
++class GURL;
++namespace tabs { class TabInterface; }
++namespace image_editor {
++class ScreenshotFlow;
++struct ScreenshotCaptureResult;
++}
++
++namespace aegis::assistant {
++// Visible-pixel URL policy only. Does not grant DOM access or choose a source.
++bool IsAssistantCaptureURL(const GURL& url, bool opaque_origin);
++// One explicitly requested, short-lived image. This is neither a conversation
++// store nor a page grant. Only the browser can produce its source and bytes.
++class AssistantCapture {
++ public:
++  static constexpr size_t kMaxBytes = 5 * 1024 * 1024;
++  static constexpr size_t kMaxPixels = 16'000'000;
++  static constexpr int kMaxDimension = 8192;
++  static constexpr size_t kChunkBytes = 128 * 1024;
++  AssistantCapture(base::WeakPtr<BrowserWindowInterface> window,
++                   base::WeakPtr<tabs::TabInterface> tab,
++                   content::WeakDocumentPtr document,
++                   std::string surface_id, std::string session_id,
++                   base::DictValue source_document);
++  ~AssistantCapture();
++  AssistantCapture(const AssistantCapture&) = delete;
++  AssistantCapture& operator=(const AssistantCapture&) = delete;
++  const std::string& id() const { return id_; }
++  const std::string& surface_id() const { return surface_id_; }
++  const std::string& session_id() const { return session_id_; }
++  const std::string& tab_id() const;
++  bool canceled() const { return state_ == "canceled"; }
++  void StartLater();
++  void CheckCurrent();
++  void Cancel(const std::string& reason);
++  base::DictValue Status();
++  bool Read(size_t offset, base::DictValue& result);
++
++ private:
++  friend class AssistantCaptureTest;
++  struct Encoded;
++  bool Current() const;
++  void Start();
++  void DropFlow();
++  void OnCaptured(const image_editor::ScreenshotCaptureResult& result);
++  void OnEncoded(Encoded image);
++  const std::string id_;
++  const base::WeakPtr<BrowserWindowInterface> window_;
++  const base::WeakPtr<tabs::TabInterface> tab_;
++  const content::WeakDocumentPtr document_;
++  const std::string surface_id_, session_id_;
++  const base::DictValue source_document_;
++  std::string state_ = "pending", reason_, captured_at_;
++  base::DictValue manifest_;
++  std::vector<uint8_t> bytes_;
++  std::unique_ptr<image_editor::ScreenshotFlow> flow_;
++  base::OneShotTimer expiry_;
++  base::WeakPtrFactory<AssistantCapture> weak_factory_{this};
++};
++}  // namespace aegis::assistant
++#endif
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+index e694ba666efd06860a79eaa4895290bbebd06193..6b7d915a2cc4bcfd211cef61d8b5fc4f4f7638eb 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_native_channel.cc
+@@ -306,7 +306,9 @@ bool AssistantNativeChannel::Io::Dispatch(base::DictValue frame) {
+   if (!Identifier(id) || !method || !payload ||
+       (*method != "context/catalog" && *method != "context/bind" && *method != "context/rebind" &&
+        *method != "context/pins" && *method != "context/open-session" &&
+-       *method != "context/open-link" && *method != "context/read" && *method != "context/selection" && *method != "context/ack-selection") || incoming_ids_.contains(*id) ||
++       *method != "context/open-link" && *method != "context/read" && *method != "context/selection" && *method != "context/ack-selection" &&
++       *method != "context/capture-begin" && *method != "context/capture-status" &&
++       *method != "context/capture-read" && *method != "context/capture-release") || incoming_ids_.contains(*id) ||
+       inbound_.size() >= kMaxPending) return false;
+   incoming_ids_.insert(*id); incoming_order_.push_back(*id);
+   if (incoming_order_.size() > 4096) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+index 31bda9bbb6b8d8141c42a11a9123ac1729470cfe..e0ad327c10fc65c9003d215ab39d355bfca71113 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+@@ -330,6 +330,9 @@ void AssistantRuntime::CloseSurface(const std::string& surface_id) {
+   if (native_channel_) native_channel_->SendEvent(
+       "surface/closed", base::DictValue().Set("surfaceId", surface_id));
+ }
++void AssistantRuntime::SetSurfaceVisible(const std::string& surface_id, bool visible) {
++  if (browser_broker_ && !surface_id.empty()) browser_broker_->SetSurfaceVisible(surface_id, visible);
++}
+ 
+ void AssistantRuntime::OnNativeRequest(
+     size_t generation, const std::string& id, const std::string& method,
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+index fcfc6924a57a58851f16997984f0f5a65084559e..c08304f9d48a5dc056a9391d4996c7e1abe10308 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.h
+@@ -102,6 +102,7 @@ class AssistantRuntime : public base::SupportsUserData::Data {
+       base::RepeatingCallback<bool()> surface_current,
+       BootstrapCallback callback);
+   void CloseSurface(const std::string& surface_id);
++  void SetSurfaceVisible(const std::string& surface_id, bool visible);
+   base::WeakPtr<AssistantRuntime> GetWeakPtr() {
+     return weak_factory_.GetWeakPtr();
+   }
+-- 
+2.52.0.windows.1

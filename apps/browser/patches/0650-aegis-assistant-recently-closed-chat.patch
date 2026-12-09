@@ -1,0 +1,376 @@
+From ddda14a26c765e84c1ad30146941cc433305d4fa Mon Sep 17 00:00:00 2001
+From: Codex <codex@local.invalid>
+Date: Tue, 8 Dec 2026 20:12:53 +0800
+Subject: [PATCH] aegis assistant recently closed chat
+
+---
+ chrome/browser/ui/BUILD.gn                    |   4 +
+ chrome/browser/ui/browser_live_tab_context.cc |   6 +
+ chrome/browser/ui/browser_tabrestore.cc       |   7 +
+ .../webui/aegis_agent/assistant_tab_data.cc   |  45 +++++
+ .../ui/webui/aegis_agent/assistant_tab_data.h |  12 ++
+ .../assistant_tab_data_unittest.cc            | 175 ++++++++++++++++++
+ 6 files changed, 249 insertions(+)
+ create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
+
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 474a340ab05a8b17a1af41cfd4ca6d912659a486..aec4858632d833628f11a8ddeceb470370f8a1eb 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -514,6 +514,7 @@ if (!is_android) {
+       "//chrome/browser/ui/tabs:tab_enums",
+       "//chrome/browser/ui/tabs:tab_group",
+       "//chrome/browser/ui/tabs:tab_strip",
++      "//chrome/browser/ui/webui/aegis_agent:tab_data",
+       "//chrome/browser/ui/webui_browser",
+       "//chrome/common:buildflags",
+       "//components/sessions",
+@@ -2141,6 +2142,7 @@ source_set("unit_tests") {
+       "browser_window_state_unittest.cc",
+       "intent_picker_tab_helper_unittest.cc",
+       "managed_ui_for_supervised_user_unittest.cc",
++      "webui/aegis_agent/assistant_tab_data_unittest.cc",
+     ]
+     deps += [
+       ":browser_manager_service",
+@@ -2153,6 +2155,8 @@ source_set("unit_tests") {
+       "//chrome/browser/ui/actions:actions_headers",
+       "//components/apps/link_capturing",
+       "//components/supervised_user/core/browser:test_support",
++      "//chrome/browser/ui/webui/aegis_agent:tab_data",
++      "//content/test:test_support",
+     ]
+     if (is_chromeos) {
+       deps += [ "//ui/chromeos" ]
+diff --git a/chrome/browser/ui/browser_live_tab_context.cc b/chrome/browser/ui/browser_live_tab_context.cc
+index cc8786f0d1c94f3034e237b8be5a37b22ab9518d..9e22b71ec2c3bac4e4ebd74b7c137a8881ca0da4 100644
+--- a/chrome/browser/ui/browser_live_tab_context.cc
++++ b/chrome/browser/ui/browser_live_tab_context.cc
+@@ -40,6 +40,7 @@
+ #include "chrome/browser/ui/tabs/tab_strip_model_selection_state.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/ui_features.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
+ #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
+ #include "chrome/browser/web_applications/web_app_helpers.h"
+ #include "components/saved_tab_groups/public/features.h"
+@@ -208,6 +209,11 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
+     extra_data.merge(contextual_tasks_controller->GetTabRestoreData(tab));
+   }
+ 
++  if (profile_->IsRegularProfile()) {
++    aegis::assistant::AssistantTabData::PopulateRestoreData(
++        tab_strip_model_->GetWebContentsAt(index), extra_data);
++  }
++
+   return extra_data;
+ }
+ 
+diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
+index f2a9542aea8d31977a7918886c41d5d9a49617af..bedc975e4c3cd55713ab123805894a19232da920 100644
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -25,6 +25,7 @@
+ #include "chrome/browser/ui/tabs/tab_enums.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
+ #include "chrome/browser/ui/webui_browser/webui_browser.h"
+ #include "chrome/common/buildflags.h"
+ #include "components/sessions/content/content_serialized_navigation_builder.h"
+@@ -83,6 +84,12 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+   apps::SetAppIdForWebContents(browser->GetProfile(), web_contents.get(),
+                                extension_app_id);
+ 
++  // Pre-insertion correlation only. Official DSH session lookup still decides
++  // whether the saved chat exists; restoring a CID grants no page access.
++  if (browser->GetProfile()->IsRegularProfile()) {
++    aegis::assistant::AssistantTabData::RestoreFromData(web_contents.get(),
++                                                      extra_data);
++  }
+   glic::RestoreGlicStateFromExtraData(web_contents.get(), extra_data);
+   contextual_tasks::ContextualTasksTabRestoreData::RestoreFromExtraData(
+       web_contents.get(), extra_data);
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
+index 8f27926d46bb19a09102153c6ee2b5097cc252a5..1a5c40edaa13912509e71925bcc5e590a2f105dd 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.cc
+@@ -3,13 +3,25 @@
+ #include <algorithm>
+ #include <utility>
+ #include "base/command_line.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
+ #include "base/no_destructor.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/values.h"
+ #include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/browser_thread.h"
+ 
+ namespace aegis::assistant {
+ namespace {
++constexpr size_t kMaxRestoreDataBytes = 256;
++bool ValidRestoreSessionId(const std::string* id) {
++  return id && !id->empty() && id->size() <= 160 &&
++      std::ranges::all_of(*id, [](char ch) {
++        return base::IsAsciiAlpha(ch) || base::IsAsciiDigit(ch) ||
++               ch == '_' || ch == '-';
++      });
++}
+ int creation_depth = 0;
+ base::RepeatingClosureList& CreationFinished() {
+   static base::NoDestructor<base::RepeatingClosureList> callbacks;
+@@ -43,6 +55,39 @@ bool AssistantTabData::Enabled() {
+   return base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+       "aegis-assistant-native-channel") == "stdio-v2";
+ }
++void AssistantTabData::PopulateRestoreData(
++    content::WebContents* contents,
++    std::map<std::string, std::string>& extra_data) {
++  if (!Enabled() || !contents) return;
++  extra_data.erase(kRestoreDataKey);
++  const auto* data = FromWebContents(contents);
++  if (!data || !ValidRestoreSessionId(&data->binding_)) return;
++  base::DictValue value;
++  value.Set("version", 1);
++  value.Set("sessionId", data->binding_);
++  auto serialized = base::WriteJson(value);
++  if (serialized && serialized->size() <= kMaxRestoreDataBytes)
++    extra_data.emplace(kRestoreDataKey, std::move(*serialized));
++}
++bool AssistantTabData::RestoreFromData(
++    content::WebContents* contents,
++    const std::map<std::string, std::string>& extra_data) {
++  if (!Enabled() || !contents) return false;
++  // This hook is for a fresh restored WebContents, before insertion. A stale
++  // restore record must never replace a binding or other existing tab facts.
++  const auto* existing = FromWebContents(contents);
++  if (existing && (!existing->binding_.empty() || !existing->shared_.empty() ||
++                   existing->creation_.kind != "pending")) return false;
++  const auto found = extra_data.find(kRestoreDataKey);
++  if (found == extra_data.end() || found->second.size() > kMaxRestoreDataBytes)
++    return false;
++  auto value = base::JSONReader::ReadDict(found->second, base::JSON_PARSE_RFC, 3);
++  if (!value || value->size() != 2 || value->FindInt("version") != 1 ||
++      !value->contains("sessionId") ||
++      !ValidRestoreSessionId(value->FindString("sessionId"))) return false;
++  GetOrCreateForWebContents(contents)->MarkHistory(*value->FindString("sessionId"));
++  return true;
++}
+ AssistantTabData::Creation AssistantTabData::Capture(
+     content::WebContents* source, bool user_gesture) {
+   Creation result;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
+index cccb849510741aed3118108e1ebbdd53d2e991b0..91eb5ff61e33a80c02363194075b85dfe6c53759 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h
+@@ -3,6 +3,7 @@
+ #define CHROME_BROWSER_UI_WEBUI_AEGIS_AGENT_ASSISTANT_TAB_DATA_H_
+ 
+ #include <deque>
++#include <map>
+ #include <optional>
+ #include <set>
+ #include <string>
+@@ -34,6 +35,17 @@ class AssistantTabData : public content::WebContentsUserData<AssistantTabData> {
+   };
+   static Creation Capture(content::WebContents* source, bool user_gesture);
+   static bool Enabled();
++  // Browser-owned TabRestore extra_data. This is a CID correlation only:
++  // never a document identity, sharing intent, capability or read grant.
++  // Callers must check the normal Profile; disabled mode leaves data untouched.
++  // Restore refuses to replace any existing binding or creation facts.
++  static constexpr char kRestoreDataKey[] = "aegis.assistant.conversation";
++  static void PopulateRestoreData(
++      content::WebContents* contents,
++      std::map<std::string, std::string>& extra_data);
++  static bool RestoreFromData(
++      content::WebContents* contents,
++      const std::map<std::string, std::string>& extra_data);
+   static void CopyForDiscard(content::WebContents* old_contents,
+                              content::WebContents* new_contents);
+   void SetCreation(Creation creation);
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e153b85a4042db83af3770851397296685f41cc
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_tab_data_unittest.cc
+@@ -0,0 +1,175 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/ui/webui/aegis_agent/assistant_tab_data.h"
++
++#include <map>
++#include <string>
++#include <utility>
++#include <vector>
++
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/test/scoped_command_line.h"
++#include "base/values.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/test/test_renderer_host.h"
++#include "content/public/test/web_contents_tester.h"
++#include "testing/gtest/include/gtest/gtest.h"
++#include "url/gurl.h"
++
++namespace aegis::assistant {
++namespace {
++using RestoreData = std::map<std::string, std::string>;
++
++RestoreData Record(const std::string& session) {
++  base::DictValue value;
++  value.Set("version", 1);
++  value.Set("sessionId", session);
++  return {{AssistantTabData::kRestoreDataKey, base::WriteJson(value).value()}};
++}
++
++class AssistantTabRestoreDataTest : public content::RenderViewHostTestHarness {
++ public:
++  void SetUp() override {
++    RenderViewHostTestHarness::SetUp();
++    command_line_.GetProcessCommandLine()->AppendSwitchASCII(
++        "aegis-assistant-native-channel", "stdio-v2");
++  }
++ protected:
++  base::test::ScopedCommandLine command_line_;
++};
++
++TEST_F(AssistantTabRestoreDataTest, RoundTripRestoresOnlyCIDBeforeNavigation) {
++  auto* source = AssistantTabData::GetOrCreateForWebContents(web_contents());
++  AssistantTabData::Creation creation;
++  creation.kind = "user-link";
++  creation.user_initiated = true;
++  creation.source_tab_id = "old-tab";
++  creation.source_session_id = "old-source-chat";
++  source->SetCreation(std::move(creation));
++  source->SetBinding("saved-chat");
++  source->SetShared("saved-chat", true);
++  source->SetShared("another-chat", true);
++  RestoreData saved{{"other-feature", "untouched"}};
++  AssistantTabData::PopulateRestoreData(web_contents(), saved);
++  EXPECT_EQ("untouched", saved.at("other-feature"));
++  auto value = base::JSONReader::ReadDict(
++      saved.at(AssistantTabData::kRestoreDataKey), base::JSON_PARSE_RFC);
++  ASSERT_TRUE(value);
++  EXPECT_EQ(2u, value->size());
++  EXPECT_EQ(1, value->FindInt("version"));
++  ASSERT_TRUE(value->FindString("sessionId"));
++  EXPECT_EQ("saved-chat", *value->FindString("sessionId"));
++
++  auto target = CreateTestWebContents();
++  const GURL initial_url = target->GetLastCommittedURL();
++  ASSERT_TRUE(AssistantTabData::RestoreFromData(target.get(), saved));
++  auto* restored = AssistantTabData::FromWebContents(target.get());
++  ASSERT_TRUE(restored);
++  EXPECT_EQ("saved-chat", restored->binding());
++  EXPECT_EQ("history", restored->creation().kind);
++  EXPECT_TRUE(restored->shared().empty());
++  EXPECT_TRUE(restored->creation().source_tab_id.empty());
++  EXPECT_TRUE(restored->creation().source_session_id.empty());
++  EXPECT_EQ(initial_url, target->GetLastCommittedURL());
++}
++
++TEST_F(AssistantTabRestoreDataTest, SameURLKeepsDistinctConversationCorrelations) {
++  auto a = CreateTestWebContents();
++  auto b = CreateTestWebContents();
++  const GURL same_url("https://example.test/same");
++  content::WebContentsTester::For(a.get())->NavigateAndCommit(same_url);
++  content::WebContentsTester::For(b.get())->NavigateAndCommit(same_url);
++  AssistantTabData::GetOrCreateForWebContents(a.get())->SetBinding("chat_A");
++  AssistantTabData::GetOrCreateForWebContents(b.get())->SetBinding("chat_B");
++  RestoreData saved_a, saved_b;
++  AssistantTabData::PopulateRestoreData(a.get(), saved_a);
++  AssistantTabData::PopulateRestoreData(b.get(), saved_b);
++  EXPECT_NE(saved_a, saved_b);
++  a.reset(); b.reset();
++  auto restored_a = CreateTestWebContents();
++  auto restored_b = CreateTestWebContents();
++  ASSERT_TRUE(AssistantTabData::RestoreFromData(restored_a.get(), saved_a));
++  ASSERT_TRUE(AssistantTabData::RestoreFromData(restored_b.get(), saved_b));
++  EXPECT_EQ("chat_A", AssistantTabData::FromWebContents(restored_a.get())->binding());
++  EXPECT_EQ("chat_B", AssistantTabData::FromWebContents(restored_b.get())->binding());
++}
++
++TEST_F(AssistantTabRestoreDataTest, DisabledModeDoesNotReadOrWriteRestoreState) {
++  command_line_.GetProcessCommandLine()->RemoveSwitch("aegis-assistant-native-channel");
++  auto saved = Record("old-chat");
++  const auto original = saved;
++  AssistantTabData::GetOrCreateForWebContents(web_contents())->SetBinding("current-chat");
++  AssistantTabData::PopulateRestoreData(web_contents(), saved);
++  EXPECT_EQ(original, saved);
++  auto target = CreateTestWebContents();
++  EXPECT_FALSE(AssistantTabData::RestoreFromData(target.get(), saved));
++  EXPECT_FALSE(AssistantTabData::FromWebContents(target.get()));
++  command_line_.GetProcessCommandLine()->AppendSwitchASCII(
++      "aegis-assistant-native-channel", "stdio-v1");
++  EXPECT_FALSE(AssistantTabData::RestoreFromData(target.get(), saved));
++  EXPECT_FALSE(AssistantTabData::FromWebContents(target.get()));
++}
++
++TEST_F(AssistantTabRestoreDataTest, RejectsMalformedVersionedRecordsWithoutCreatingState) {
++  const std::vector<std::string> invalid = {
++      "", "null", "[]", "{}", "{\"version\":1}",
++      "{\"version\":2,\"sessionId\":\"chat\"}",
++      "{\"version\":\"1\",\"sessionId\":\"chat\"}",
++      "{\"version\":1,\"sessionId\":1}",
++      "{\"version\":1,\"sessionId\":\"\"}",
++      "{\"version\":1,\"sessionId\":\"bad/value\"}",
++      "{\"version\":1,\"sessionId\":\"bad\\nvalue\"}",
++      "{\"version\":1,\"sessionId\":\"chat\",\"sharedSessionIds\":[\"chat\"]}",
++      "{\"version\":1,\"sessionId\":\"chat\",\"url\":\"https://example.test\"}",
++      std::string(257, ' '),
++      Record(std::string(161, 'x')).at(AssistantTabData::kRestoreDataKey),
++  };
++  for (const auto& value : invalid) {
++    SCOPED_TRACE(value.size());
++    auto target = CreateTestWebContents();
++    EXPECT_FALSE(AssistantTabData::RestoreFromData(
++        target.get(), {{AssistantTabData::kRestoreDataKey, value}}));
++    EXPECT_FALSE(AssistantTabData::FromWebContents(target.get()));
++  }
++  auto target = CreateTestWebContents();
++  EXPECT_FALSE(AssistantTabData::RestoreFromData(target.get(), {}));
++  EXPECT_FALSE(AssistantTabData::FromWebContents(target.get()));
++}
++
++TEST_F(AssistantTabRestoreDataTest, NeverOverwritesExistingBindingOrCreationFacts) {
++  auto* existing = AssistantTabData::GetOrCreateForWebContents(web_contents());
++  existing->SetBinding("current-chat");
++  existing->SetShared("current-chat", true);
++  EXPECT_FALSE(AssistantTabData::RestoreFromData(web_contents(), Record("old-chat")));
++  EXPECT_EQ("current-chat", existing->binding());
++  EXPECT_TRUE(existing->shared().contains("current-chat"));
++  EXPECT_EQ("pending", existing->creation().kind);
++
++  auto target = CreateTestWebContents();
++  auto* independent = AssistantTabData::GetOrCreateForWebContents(target.get());
++  independent->MarkIndependent();
++  EXPECT_FALSE(AssistantTabData::RestoreFromData(target.get(), Record("old-chat")));
++  EXPECT_TRUE(independent->binding().empty());
++  EXPECT_EQ("independent", independent->creation().kind);
++}
++
++TEST_F(AssistantTabRestoreDataTest, BoundedCIDSerializationDoesNotRetainStaleOrForeignFields) {
++  auto* source = AssistantTabData::GetOrCreateForWebContents(web_contents());
++  const std::string maximum(160, 'a');
++  source->SetBinding(maximum);
++  RestoreData saved;
++  AssistantTabData::PopulateRestoreData(web_contents(), saved);
++  ASSERT_TRUE(saved.contains(AssistantTabData::kRestoreDataKey));
++  EXPECT_LE(saved.at(AssistantTabData::kRestoreDataKey).size(), 256u);
++  auto target = CreateTestWebContents();
++  ASSERT_TRUE(AssistantTabData::RestoreFromData(target.get(), saved));
++  EXPECT_EQ(maximum, AssistantTabData::FromWebContents(target.get())->binding());
++  source->SetBinding(std::string(161, 'a'));
++  saved["other-feature"] = "preserved";
++  AssistantTabData::PopulateRestoreData(web_contents(), saved);
++  EXPECT_FALSE(saved.contains(AssistantTabData::kRestoreDataKey));
++  EXPECT_EQ("preserved", saved.at("other-feature"));
++}
++}  // namespace
++}  // namespace aegis::assistant
+-- 
+2.52.0.windows.1

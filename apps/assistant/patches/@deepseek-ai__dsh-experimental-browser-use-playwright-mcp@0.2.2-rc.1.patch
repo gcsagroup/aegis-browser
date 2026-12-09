@@ -1,0 +1,13 @@
+diff --git a/lib/index.js b/lib/index.js
+index e54bc82fe436e611fcda67a0a13e4802bad2e9f9..43dfeb46476e279ae6d4aa3318024e2ace34a57b 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -32,7 +32,7 @@ function apply(ctx, config) {
+ 	];
+ 	if (config.mode === "attach") args.push("--cdp-endpoint", config.endpoint);
+ 	else {
+-		args.push("--isolated");
++		args.push("--isolated", "--caps=vision");
+ 		if (config.headless) args.push("--headless");
+ 		if (config.executablePath !== void 0) args.push("--executable-path", config.executablePath);
+ 	}

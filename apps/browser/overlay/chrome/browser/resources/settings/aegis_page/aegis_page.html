@@ -57,6 +57,71 @@
  form { margin-top:16px; padding:16px; border:1px solid var(--line); border-radius:10px; }
  [data-search-match] { outline:2px solid #3986ec; outline-offset:4px; }
  [role='alert'] { color:var(--google-red-700); }
+ :host section[aria-labelledby='assistant-models-title'] { padding:0; border:0; background:transparent; }
+ .assistant-connection { padding:14px; margin:12px 0; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
+ .assistant-connection-head { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+ .assistant-connection-detail { flex:1; min-width:0; overflow-wrap:anywhere; }
+ .assistant-connection-actions { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+ .assistant-connection #assistant-editor { width:100%; max-width:none; margin-top:12px; }
+ .assistant-connection small { display:block; color:var(--cr-secondary-text-color); margin-top:6px; }
+ #assistant-editor { box-sizing:border-box; width:100%; max-width:720px; padding:20px; background:var(--background); border:0; border-radius:12px; }
+ #assistant-editor h3 { margin:0 0 20px; font-weight:500; }
+ #assistant-editor .editor-actions { justify-content:flex-end; margin-top:24px; }
+ #assistant-editor label { display:block; margin:18px 0; }
+ #assistant-editor input:not([type='checkbox']), #assistant-editor select, #assistant-editor textarea { box-sizing:border-box; max-width:100%; }
+ #assistant-editor .hint, #assistant-key-hint { color:var(--cr-secondary-text-color); line-height:1.6; }
+ #assistant-editor .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+ #assistant-status, #assistant-discovery-error { line-height:1.6; overflow-wrap:anywhere; }
+ .assistant-settings-actions { display:flex; gap:10px; align-items:center; }
+ #assistant-new { width:100%; min-height:44px; border:1px dashed var(--line); background:transparent; }
+ .assistant-catalog-heading { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px; padding-top:12px; margin-top:20px; border-top:1px solid var(--line); font-size:12px; color:var(--cr-secondary-text-color); }
+ #assistant-discover { min-inline-size:128px; height:28px; min-height:28px; padding:0 10px; font-size:12px; }
+ .assistant-catalog-actions { display:flex; align-items:center; gap:4px; }
+ #assistant-discovery-error { color:var(--google-red-700); margin:8px 0; }
+ #assistant-discovery-dialog { box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:calc(100vh - 40px); padding:24px; border:1px solid var(--line); border-radius:12px; background:var(--background); color:inherit; }
+ #assistant-discovery-dialog::backdrop { background:rgb(0 0 0 / 35%); }
+ #assistant-discovery-title { margin:0; padding-inline-end:32px; font-size:18px; font-weight:500; }
+ #assistant-discovery-close { position:absolute; top:16px; right:16px; width:28px; height:28px; min-height:28px; padding:0; border:0; background:transparent; color:var(--cr-secondary-text-color); font-size:22px; }
+ #assistant-discovery-description { color:var(--cr-secondary-text-color); margin:8px 0 16px; }
+ .assistant-discovery-toolbar { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+ #assistant-discovery-search { box-sizing:border-box; flex:1; min-width:0; height:32px; min-height:32px; }
+ #assistant-discovery-toggle { height:28px; min-height:28px; padding:0 10px; background:transparent; border:0; font-size:12px; }
+ #assistant-discovery-list { max-height:min(320px,45vh); overflow-y:auto; overscroll-behavior:contain; }
+ .assistant-discovery-choice { display:flex; align-items:center; gap:8px; margin:0; padding:6px 8px; cursor:pointer; }
+ .assistant-discovery-id { min-width:0; flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-family:ui-monospace,Consolas,monospace; font-size:13px; }
+ .assistant-discovery-footer { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+ #assistant-discovery-dialog-error { color:var(--google-red-700); font-size:12px; }
+ #assistant-vision-section { padding:20px; border:1px solid var(--line); border-radius:12px; background:var(--surface); }
+ #assistant-vision-section [hidden] { display:none !important; }
+ .assistant-vision-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+ #assistant-vision-title { margin:0; font-size:17px; font-weight:600; }
+ #assistant-vision-section > p { color:var(--cr-secondary-text-color); margin:8px 0 0; }
+ .assistant-vision-state { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; margin-top:16px; }
+ #assistant-vision-status { flex:1; min-width:180px; }
+ #assistant-vision-received { font-size:12px; font-variant-numeric:tabular-nums; color:var(--cr-secondary-text-color); }
+ #assistant-vision-progress { display:block; width:100%; height:6px; margin-top:12px; accent-color:var(--accent); }
+ #assistant-vision-section #assistant-vision-error { color:var(--google-red-700); line-height:1.6; overflow-wrap:anywhere; }
+ #assistant-vision-dialog { box-sizing:border-box; width:min(480px,calc(100vw - 32px)); max-height:calc(100vh - 40px); overflow:auto; padding:24px; border:1px solid var(--line); border-radius:12px; background:var(--surface); color:inherit; }
+ #assistant-vision-dialog::backdrop { background:rgb(0 0 0 / 35%); }
+ #assistant-vision-dialog h3 { margin:0 0 16px; font-size:18px; font-weight:500; }
+ #assistant-vision-dialog p { margin:12px 0; line-height:1.6; }
+ .assistant-vision-dialog-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-top:24px; }
+
+ #assistant-model-count { font-weight:400; margin-inline-start:4px; }
+ #assistant-model-search { box-sizing:border-box; width:100%; height:32px; min-height:32px; margin-top:10px; }
+ #assistant-model-list { display:flex; flex-direction:column; gap:8px; margin:10px 0; max-height:min(320px,45vh); overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; }
+ .assistant-model-row { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 28px; align-items:center; gap:6px; padding:6px; border:0.5px solid var(--line); border-radius:8px; }
+ .assistant-model-row input { box-sizing:border-box; min-width:0; width:100%; height:32px; min-height:32px; padding:0 10px; }
+ .assistant-model-remove { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; min-height:28px; min-width:0; padding:0; border:0; background:transparent; color:var(--cr-secondary-text-color); }
+ .assistant-model-remove:hover { color:var(--google-red-700); }
+ #assistant-add-model { margin-top:0; height:28px; min-height:28px; padding:0 10px; font-size:12px; background:transparent; }
+ .assistant-model-empty { padding:18px; border:1px dashed var(--line); border-radius:10px; text-align:center; color:var(--cr-secondary-text-color); }
+
+ @media(max-width:600px) {
+   :host section, #assistant-editor { padding:16px; }
+   .assistant-connection-detail { min-width:0; }
+   #assistant-editor .row > select { min-width:0; width:100%; }
+ }
  @media(max-width:700px) { .settings-row { flex-wrap:wrap; gap:10px; } }
 </style>
 <link rel="stylesheet" href="aegis/settings_shared.css">
@@ -314,7 +379,54 @@
 <template is="dom-if" if="[[isMode_(mode, 'downloads')]]"><settings-downloads-page aegis-only></settings-downloads-page><section class="settings-card launch-row"><div><h2>下载任务</h2><p>新建镜像、种子或磁力下载，查看下载记录。</p></div><a class="settings-action" href="chrome://aegis/?workspace=downloads">打开下载中心</a></section></template>
 <template is="dom-if" if="[[isMode_(mode, 'tools')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe></template>
 <template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe></template>
-<template is="dom-if" if="[[isMode_(mode, 'ai')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ai" title="$i18n{aegisAiTitle}"></iframe>
+<template is="dom-if" if="[[isMode_(mode, 'ai')]]">
+  <section aria-labelledby="assistant-models-title">
+    <div class="section-heading row"><h2 id="assistant-models-title">模型</h2></div>
+    <p>连接你使用的模型服务，保存后可在助手中选择模型。</p>
+    <div id="assistant-connections"></div>
+    <div id="assistant-editor-home" class="assistant-connection" hidden>
+    <form id="assistant-editor" hidden autocomplete="off">
+      <h3 id="assistant-editor-title">添加连接</h3>
+      <label>连接名称<input id="assistant-name" required maxlength="80" placeholder="例如：Example" /></label>
+      <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="例如：https://api.example.com/v1" spellcheck="false" /></label>
+      <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
+      <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
+      <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
+      <div class="assistant-catalog-heading"><span>模型目录 <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
+      <p id="assistant-discovery-error" role="alert" hidden></p>
+      <input id="assistant-model-search" type="search" aria-label="搜索模型" placeholder="搜索模型 ID 或名称" hidden />
+      <div id="assistant-model-list" aria-label="已添加的模型"></div>
+      <button id="assistant-add-model" type="button">＋ 添加模型</button>
+      <div class="row editor-actions"><button id="assistant-close-editor" type="button">取消</button><button id="assistant-save" class="primary" type="submit">创建提供商</button></div>
+    </form>
+    </div>
+    <button id="assistant-new" type="button" disabled>＋ 添加模型服务</button>
+    <dialog id="assistant-discovery-dialog" aria-labelledby="assistant-discovery-title" aria-describedby="assistant-discovery-description">
+      <button id="assistant-discovery-close" type="button" aria-label="关闭选择模型">×</button>
+      <h3 id="assistant-discovery-title">选择模型</h3>
+      <p id="assistant-discovery-description">选择要加入目录的模型；已添加的模型会保留。</p>
+      <div class="assistant-discovery-toolbar"><input id="assistant-discovery-search" type="search" aria-label="搜索可用模型" placeholder="搜索模型 ID 或名称" /><button id="assistant-discovery-toggle" type="button">取消全选</button></div>
+      <div id="assistant-discovery-list"></div>
+      <p id="assistant-discovery-dialog-error" role="alert" hidden></p>
+      <div class="assistant-discovery-footer"><button id="assistant-discovery-cancel" type="button">取消</button><button id="assistant-discovery-apply" type="button">更新列表</button></div>
+    </dialog>
+    <p id="assistant-status" role="status" aria-live="polite" hidden></p>
+    <div class="row assistant-settings-actions"><button id="assistant-state-retry" type="button" hidden>重试</button><button id="assistant-state-reload" type="button" hidden>重新载入</button></div>
+  </section>
+  <section id="assistant-vision-section" aria-labelledby="assistant-vision-title">
+    <div class="assistant-vision-heading"><h2 id="assistant-vision-title"><label for="assistant-vision-enabled">本地视觉辅助</label></h2><input id="assistant-vision-enabled" type="checkbox" role="switch" aria-label="启用本地视觉辅助" disabled /></div>
+    <p>当前模型不支持图片时，使用本机模型辅助查看网页截图。</p>
+    <div class="assistant-vision-state"><span id="assistant-vision-status" role="status" aria-live="polite">正在读取设置…</span><span id="assistant-vision-received" hidden></span><button id="assistant-vision-cancel-download" type="button" hidden>取消下载</button><button id="assistant-vision-retry" type="button" hidden>重试</button></div>
+    <progress id="assistant-vision-progress" aria-label="本地视觉模型下载进度" hidden></progress>
+    <p id="assistant-vision-error" role="alert" hidden></p>
+    <dialog id="assistant-vision-dialog" aria-labelledby="assistant-vision-dialog-title" aria-describedby="assistant-vision-dialog-description">
+      <h3 id="assistant-vision-dialog-title">下载本地视觉辅助？</h3>
+      <p id="assistant-vision-dialog-description">下载 <strong id="assistant-vision-package"></strong> 及运行组件，<span id="assistant-vision-size"></span>。</p>
+      <p>模型在本机运行，分析结果可能发送给当前主模型服务。</p>
+      <div class="assistant-vision-dialog-actions"><button id="assistant-vision-dismiss" type="button">取消</button><button id="assistant-vision-confirm" class="primary" type="button">下载并开启</button></div>
+    </dialog>
+  </section>
+<iframe class="legacy-frame" src="chrome://aegis/?settings=ai" title="$i18n{aegisAiTitle}"></iframe>
 <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=1" title="$i18n{aegisAgentSettingsTitle}"></iframe></template>
 <template is="dom-if" if="[[isMode_(mode, 'experiments')]]">
   <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=experiments" title="$i18n{aegisExperimentsTitle}"></iframe>
