@@ -1,0 +1,69 @@
+From 2222222222222222222222222222222222222222 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 10:40:00 +0800
+Subject: [PATCH] deliver the site pin and keep site language on every desktop
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+diff --git a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+--- a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
++++ b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+@@ -4,17 +4,13 @@
+ 
+ #include "chrome/browser/reduce_accept_language/reduce_accept_language_factory.h"
+ 
+-#include "build/build_config.h"
++#include "chrome/browser/aegis/aegis_service.h"
++#include "chrome/browser/aegis/aegis_service_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/profiles/profile.h"
+-#include "components/prefs/pref_service.h"
+ #include "components/reduce_accept_language/browser/reduce_accept_language_service.h"
+ #include "content/public/browser/browser_context.h"
+ 
+-#if BUILDFLAG(IS_MAC)
+-#include "chrome/browser/aegis/aegis_service.h"
+-#include "chrome/browser/aegis/aegis_service_factory.h"
+-
+ namespace {
+ 
+ // 按网页选择的语言独立于 Chromium 自动协商产生的短期缓存。
+@@ -45,7 +41,6 @@
+ };
+ 
+ }  // namespace
+-#endif  // BUILDFLAG(IS_MAC)
+ 
+ // static
+ reduce_accept_language::ReduceAcceptLanguageService*
+@@ -81,13 +76,6 @@
+ ReduceAcceptLanguageFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
+   Profile* profile = Profile::FromBrowserContext(context);
+-#if BUILDFLAG(IS_MAC)
+   return std::make_unique<ChromeSiteLanguageService>(
+       profile, HostContentSettingsMapFactory::GetForProfile(context));
+-#else
+-  PrefService* prefs = profile->GetPrefs();
+-  return std::make_unique<reduce_accept_language::ReduceAcceptLanguageService>(
+-      HostContentSettingsMapFactory::GetForProfile(context), prefs,
+-      profile->IsPrimaryOTRProfileWithRegularParent());
+-#endif
+ }
+diff --git a/third_party/blink/renderer/core/geolocation/geolocation.cc b/third_party/blink/renderer/core/geolocation/geolocation.cc
+--- a/third_party/blink/renderer/core/geolocation/geolocation.cc
++++ b/third_party/blink/renderer/core/geolocation/geolocation.cc
+@@ -877,6 +877,11 @@
+     // is showing. Check that we still have listeners before starting updates.
+     if (HasListeners()) {
+       EnsurePermissionObserver(status);
++      // 用户点了允许后立刻交预设点。不要再等设备定位，否则没有 GPS 时会超时。
++      if (DeliverSiteMapPin()) {
++        ResetGeolocationConnection();
++        return;
++      }
+       UpdateGeolocationState();
+     } else {
+       StopUpdating();

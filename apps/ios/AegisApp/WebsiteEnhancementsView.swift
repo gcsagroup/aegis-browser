@@ -570,6 +570,24 @@ private struct CurrentWebsitePanel: View {
       Section("隐私保护") {
         Label(!TrackingProtection.enabled ? "广告过滤已关闭" : paused ? "此网站已暂停过滤" : "广告与跟踪过滤已开启", systemImage: "shield.lefthalf.filled")
           .accessibilityIdentifier("site-privacy-status")
+        if let url = tab.url, ScriptMatch.origin(url) != nil, !isPrivate {
+          Picker("本站环境", selection: Binding(
+            get: { tab.preferences.site(for: url).privacyCity ?? "device" },
+            set: { value in
+              do {
+                try tab.preferences.setPrivacyCity(value == "device" ? nil : value, for: url)
+                tab.reload()
+              } catch { message = .error(error) }
+            })) {
+              Text("跟随本机").tag("device")
+              ForEach(SiteEnvironmentCity.all) { city in
+                Text(city.label).tag(city.id)
+              }
+            }
+            .accessibilityIdentifier("site-environment")
+          Text("选择城市后，时区、语言和预设位置一起更换，画布和音频保持原样。网页能否读取位置仍由定位权限决定。重新载入后生效。")
+            .font(.footnote).foregroundStyle(.secondary)
+        }
         if BrowserTab.supportsSiteLocationPrivacy, !isPrivate, let url = tab.siteLocationControlURL,
            let origin = BrowserPreferences.origin(url) {
           SiteLocationPicker(preferences: tab.preferences, url: url, origin: origin,

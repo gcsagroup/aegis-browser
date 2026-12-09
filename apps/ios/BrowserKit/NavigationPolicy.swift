@@ -32,6 +32,21 @@ public struct BrowserNavigationPolicyDecision: Equatable, Sendable {
     }
 }
 
+/// 网页里的非文档链接。交给系统打开对应 App，不在本浏览器里加载。
+public enum ExternalAppURL {
+    /// 会在页面里执行、读取本地文件，或者属于本浏览器自己的地址。
+    private static let reserved: Set<String> = [
+        "http", "https", "aegis", "about", "javascript", "data", "file", "blob", "vbscript", "gcsa-aegis"
+    ]
+
+    public static func isHandOff(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), !scheme.isEmpty,
+              scheme.unicodeScalars.allSatisfy({ CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789+-.").contains($0) }),
+              !reserved.contains(scheme) else { return false }
+        return true
+    }
+}
+
 public enum BrowserNavigationPolicy {
     public static func evaluate(
         _ url: URL,

@@ -675,3 +675,5 @@
 0645-format-download-settings-entry-styles.patch
 0646-guard-appkit-popup-state-at-compile-time.patch
 0647-fix-checked-desktop-header-dependencies.patch
+0615-site-environment-engine.patch
+0616-site-pin-and-language.patch

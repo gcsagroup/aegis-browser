@@ -38,6 +38,8 @@ public struct SitePreferences: Codable, Equatable, Sendable {
     public var hardenedSecurity: Bool? = nil
     public var strictFingerprinting: Bool? = nil
     public var blocksGeolocation: Bool? = nil
+    /// 空表示跟随本机。其余值是伪装城市 id，和桌面盾牌使用同一组。
+    public var privacyCity: String? = nil
     public var camera: SitePermission = .ask
     public var microphone: SitePermission = .ask
     public init() { }
@@ -165,7 +167,7 @@ public final class BrowserPreferences: ObservableObject {
         }
         apply(\.zoom); apply(\.desktop); apply(\.javaScript); apply(\.markdownPreview)
         apply(\.hardenedSecurity); apply(\.strictFingerprinting); apply(\.camera); apply(\.microphone)
-        apply(\.blocksGeolocation)
+        apply(\.blocksGeolocation); apply(\.privacyCity)
         return next
     }
 
@@ -179,6 +181,12 @@ public final class BrowserPreferences: ObservableObject {
     public func site(for url: URL?) -> SitePreferences {
         guard let url, let origin = Self.origin(url) else { return SitePreferences() }
         return values.sites[origin] ?? SitePreferences()
+    }
+
+    public func setPrivacyCity(_ cityId: String?, for url: URL) throws {
+        var site = self.site(for: url)
+        site.privacyCity = cityId
+        try setSite(site == SitePreferences() ? nil : site, for: url)
     }
 
     func setGeolocationBlocked(_ blocked: Bool, for url: URL) throws {
@@ -269,5 +277,151 @@ public final class BrowserPreferences: ObservableObject {
             next.sites[originKey] = site
         }
         return next
+    }
+}
+
+public struct SiteEnvironmentCity: Identifiable, Sendable {
+    public let id: String
+    public let label: String
+    public let timeZone: String
+    public let language: String
+    public let latitude: Double
+    public let longitude: Double
+
+    public static let all: [SiteEnvironmentCity] = [
+        .init(id: "shanghai", label: "亚洲 · 上海 · 简体中文", timeZone: "Asia/Shanghai", language: "zh-CN", latitude: 31.230, longitude: 121.474),
+        .init(id: "taipei", label: "亚洲 · 台北 · 繁體中文", timeZone: "Asia/Taipei", language: "zh-TW", latitude: 25.033, longitude: 121.565),
+        .init(id: "tokyo", label: "亚洲 · 东京 · 日本語", timeZone: "Asia/Tokyo", language: "ja", latitude: 35.681, longitude: 139.767),
+        .init(id: "seoul", label: "亚洲 · 首尔 · 한국어", timeZone: "Asia/Seoul", language: "ko", latitude: 37.566, longitude: 126.978),
+        .init(id: "singapore", label: "亚洲 · 新加坡 · English", timeZone: "Asia/Singapore", language: "en", latitude: 1.352, longitude: 103.820),
+        .init(id: "london", label: "欧洲 · 伦敦 · English", timeZone: "Europe/London", language: "en", latitude: 51.507, longitude: -0.128),
+        .init(id: "paris", label: "欧洲 · 巴黎 · Français", timeZone: "Europe/Paris", language: "fr", latitude: 48.857, longitude: 2.352),
+        .init(id: "berlin", label: "欧洲 · 柏林 · Deutsch", timeZone: "Europe/Berlin", language: "de", latitude: 52.520, longitude: 13.405),
+        .init(id: "cairo", label: "非洲 · 开罗 · English", timeZone: "Africa/Cairo", language: "en", latitude: 30.044, longitude: 31.236),
+        .init(id: "johannesburg", label: "非洲 · 约翰内斯堡 · English", timeZone: "Africa/Johannesburg", language: "en", latitude: -26.205, longitude: 28.050),
+        .init(id: "new_york", label: "北美洲 · 纽约 · English", timeZone: "America/New_York", language: "en", latitude: 40.713, longitude: -74.006),
+        .init(id: "los_angeles", label: "北美洲 · 洛杉矶 · English", timeZone: "America/Los_Angeles", language: "en", latitude: 34.052, longitude: -118.244),
+        .init(id: "mexico_city", label: "北美洲 · 墨西哥城 · Español", timeZone: "America/Mexico_City", language: "es", latitude: 19.433, longitude: -99.133),
+        .init(id: "sydney", label: "大洋洲 · 悉尼 · English", timeZone: "Australia/Sydney", language: "en", latitude: -33.869, longitude: 151.209),
+    ]
+
+    public static func find(_ id: String?) -> SiteEnvironmentCity? {
+        guard let id else { return nil }
+        return all.first { $0.id == id }
+    }
+
+    public func pageScript(host: String) -> String {
+        """
+        (() => {
+          const host = \(js(host));
+          if (location.hostname !== host) return;
+          const tz = \(js(timeZone));
+          const lang = \(js(language));
+          const define = (object, name, value) => {
+            try { Object.defineProperty(object, name, {configurable: true, get: () => value}); } catch (error) {}
+          };
+          define(Navigator.prototype, "language", lang);
+          define(Navigator.prototype, "languages", Object.freeze([lang]));
+          const OriginalFormat = Intl.DateTimeFormat;
+          const readParts = (date) => {
+            const parts = Object.fromEntries(new OriginalFormat("en-US", {
+              timeZone: tz, hourCycle: "h23", weekday: "short",
+              year: "numeric", month: "2-digit", day: "2-digit",
+              hour: "2-digit", minute: "2-digit", second: "2-digit"
+            }).formatToParts(date).map((part) => [part.type, part.value]));
+            let hour = Number(parts.hour);
+            if (hour === 24) hour = 0;
+            return {
+              year: Number(parts.year), month: Number(parts.month) - 1, day: Number(parts.day),
+              hour, minute: Number(parts.minute), second: Number(parts.second), weekday: parts.weekday
+            };
+          };
+          const zoneOffset = (date) => {
+            const local = readParts(date);
+            const asUTC = Date.UTC(local.year, local.month, local.day, local.hour, local.minute, local.second);
+            return Math.round((date.getTime() - asUTC) / 60000);
+          };
+          const wrapped = function(locales, options) {
+            const next = Object.assign({}, options);
+            if (!next.timeZone) next.timeZone = tz;
+            return new OriginalFormat(locales === undefined ? lang : locales, next);
+          };
+          wrapped.prototype = OriginalFormat.prototype;
+          wrapped.supportedLocalesOf = OriginalFormat.supportedLocalesOf.bind(OriginalFormat);
+          Intl.DateTimeFormat = wrapped;
+          const weekdays = {Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6};
+          const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+          const pad = (value) => String(value).padStart(2, "0");
+          Date.prototype.getFullYear = function() { return readParts(this).year; };
+          Date.prototype.getMonth = function() { return readParts(this).month; };
+          Date.prototype.getDate = function() { return readParts(this).day; };
+          Date.prototype.getDay = function() { return weekdays[readParts(this).weekday]; };
+          Date.prototype.getHours = function() { return readParts(this).hour; };
+          Date.prototype.getMinutes = function() { return readParts(this).minute; };
+          Date.prototype.getSeconds = function() { return readParts(this).second; };
+          Date.prototype.getTimezoneOffset = function() { return zoneOffset(this); };
+          const formatInCity = (kind) => function(locales, options) {
+            const next = Object.assign({}, options);
+            if (!next.timeZone) next.timeZone = tz;
+            const hasFields = next.year || next.month || next.day || next.hour || next.minute
+              || next.second || next.dateStyle || next.timeStyle;
+            if (!hasFields) {
+              if (kind !== "time") next.dateStyle = "short";
+              if (kind !== "date") next.timeStyle = "medium";
+            }
+            return new OriginalFormat(locales === undefined ? lang : locales, next).format(this);
+          };
+          Date.prototype.toLocaleString = formatInCity("both");
+          Date.prototype.toLocaleDateString = formatInCity("date");
+          Date.prototype.toLocaleTimeString = formatInCity("time");
+          const report = (success) => success({
+            coords: {latitude: \(latitude), longitude: \(longitude), accuracy: 50,
+              altitude: null, altitudeAccuracy: null, heading: null, speed: null},
+            timestamp: Date.now()
+          });
+          const install = (target, name, make) => {
+            if (!target) return;
+            let original = null;
+            try { original = target[name]; } catch (error) { return; }
+            const value = make(typeof original === "function" ? original : null);
+            try {
+              Object.defineProperty(target, name, {configurable: true, writable: true, value});
+            } catch (error) {
+              try { target[name] = value; } catch (ignored) {}
+            }
+          };
+          const arm = (target) => {
+            install(target, "getCurrentPosition", (original) => function(success, error, options) {
+              const deliver = () => report(success);
+              if (original) original.call(this, deliver, error, options);
+              else deliver();
+            });
+            install(target, "watchPosition", (original) => function(success, error, options) {
+              const deliver = () => report(success);
+              if (original) return original.call(this, deliver, error, options);
+              deliver();
+              return 1;
+            });
+            install(target, "clearWatch", (original) => function(id) {
+              if (original) original.call(this, id);
+            });
+          };
+          arm(globalThis.Geolocation && Geolocation.prototype);
+          Date.prototype.toString = function() {
+            const local = readParts(this);
+            const offset = zoneOffset(this);
+            const sign = offset <= 0 ? "+" : "-";
+            const absolute = Math.abs(offset);
+            return local.weekday + " " + months[local.month] + " " + pad(local.day) + " " + local.year
+              + " " + pad(local.hour) + ":" + pad(local.minute) + ":" + pad(local.second)
+              + " GMT" + sign + pad(Math.floor(absolute / 60)) + pad(absolute % 60);
+          };
+        })();
+        """
+    }
+
+    private func js(_ value: String) -> String {
+        let escaped = value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"\(escaped)\""
     }
 }

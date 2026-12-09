@@ -567,7 +567,9 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
     private let securityRuleStore: SecurityRuleStore
     private var structureTask: Task<Void, Never>?
     private var temporaryPermission: (url: URL, expires: Date)?
+    private var lastExternalAppOpen: (url: String, at: Date)?
     private var protectionUserScript: WKUserScript?
+    private var environmentUserScript: WKUserScript?
     private var resourceException: (origin: String, expires: Date)?
     private var exceptionExpiryTask: Task<Void, Never>?
     private var contentRuleList: WKContentRuleList?
@@ -1549,6 +1551,8 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
 
     private func load(_ url: URL, preservingScroll: Bool, continuesAttempt: Bool = false) {
         guard !isDisposed else { return }
+        // 地址栏里的电话、邮件和其它 App 协议交给系统，当前网页保持不动。
+        if openExternalApp(url) { return }
         if terminatingProxyDocuments > 0 {
             deferUntilProxyDocumentStops(url: url, method: "GET", unsafeReplay: false,
                                          preservesAttempt: continuesAttempt) { [weak self] in
@@ -1825,6 +1829,10 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         }
         guard let requestURL = navigationAction.request.url else {
             finish(.allow)
+            return
+        }
+        if navigationAction.navigationType != .backForward, openExternalApp(requestURL) {
+            finish(.cancel)
             return
         }
         let localOrInternal = ["aegis", "about"].contains(requestURL.scheme ?? "") ||
@@ -2346,6 +2354,7 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
                         for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard webView === loadedWebView, !isDisposed, isActive,
               navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
+        if openExternalApp(url) { return nil }
         guard allowsNavigationFromLocationProtectedView(webView, to: url) else { return nil }
         guard navigationAction.navigationType == .linkActivated || preferences.values.allowPopups else { return nil }
         var request = navigationAction.request
@@ -2468,6 +2477,17 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         loadedWebView?.pageZoom = preferences.site(for: requestedURL ?? url).zoom ?? preferences.values.zoom
     }
 
+    /// 同一链接在策略回调和新窗口回调里会各到一次，一秒内只唤起一次。
+    private func openExternalApp(_ url: URL) -> Bool {
+        guard ExternalAppURL.isHandOff(url) else { return false }
+        let key = url.absoluteString
+        if lastExternalAppOpen?.url != key || Date().timeIntervalSince(lastExternalAppOpen?.at ?? .distantPast) >= 1 {
+            lastExternalAppOpen = (key, Date())
+            UIApplication.shared.open(url)
+        }
+        return true
+    }
+
     private func navigationDecision(_ url: URL, method: String = "GET") -> BrowserNavigationPolicyDecision {
         BrowserNavigationPolicy.evaluate(url, httpMethod: method,
             sanitizeLinks: preferences.values.linkSanitization, checkPhishing: preferences.values.phishingProtection && !hasTemporaryPermission(url))
@@ -2553,13 +2573,21 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         }
         securityRulesReady = securityLists.count == 2
         // 只替换本模块自己的脚本；保留扩展及页面编辑状态观察器。
-        let otherScripts = controller.userScripts.filter { $0 !== protectionUserScript }
+        let otherScripts = controller.userScripts.filter { $0 !== protectionUserScript && $0 !== environmentUserScript }
         controller.removeAllUserScripts()
         otherScripts.forEach(controller.addUserScript)
-        let strict = preferences.site(for: url).strictFingerprinting ?? preferences.values.strictFingerprinting ?? false
+        let city = SiteEnvironmentCity.find(preferences.site(for: url).privacyCity)
+        let strict = city == nil && (preferences.site(for: url).strictFingerprinting ?? preferences.values.strictFingerprinting ?? false)
         let script = WKUserScript(source: PageProtection.fingerprintScript.replacingOccurrences(of: "__STRICT__", with: strict ? "true" : "false"),
             injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
         protectionUserScript = script; controller.addUserScript(script)
+        if let city {
+            let environment = WKUserScript(source: city.pageScript(host: url.host ?? ""), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+            environmentUserScript = environment
+            controller.addUserScript(environment)
+        } else {
+            environmentUserScript = nil
+        }
     }
 
     private func startStructureChecks(_ view: WKWebView) {
