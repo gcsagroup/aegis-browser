@@ -1,14 +1,26 @@
-From 1111111111111111111111111111111111111111 Mon Sep 17 00:00:00 2001
-From: GCSA Aegis <builds@users.noreply.github.com>
-Date: Wed, 9 Dec 2026 10:30:00 +0800
+From 792e6c2361835622f70ea0f73dcf4077f3eb52ba Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:22:57 +0800
 Subject: [PATCH] site default timezone callback
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
+产品分支 fd180f18 原补丁 0004-site-default-timezone-callback.patch。
 ---
+ include/v8-isolate.h               |  9 +++++
+ src/api/api.cc                     |  8 ++++
+ src/date/date.cc                   | 22 +++++++++++
+ src/date/date.h                    | 18 ++++-----
+ src/execution/isolate-inl.h        |  6 ---
+ src/execution/isolate.cc           | 60 ++++++++++++++++++++++++++----
+ src/execution/isolate.h            |  6 ++-
+ src/objects/intl-objects.cc        | 49 ++++++++++++++++++++++++
+ src/objects/js-date-time-format.cc | 18 +++++++++
+ 9 files changed, 171 insertions(+), 25 deletions(-)
+
 diff --git a/include/v8-isolate.h b/include/v8-isolate.h
-index 544e7a46fe5..b5bedf1e474 100644
+index 544e7a46fe57f848f780598f4babb1a71962349e..b5bedf1e474658dab769bc2a3169c4e75079ddf4 100644
 --- a/include/v8-isolate.h
 +++ b/include/v8-isolate.h
 @@ -1899,6 +1899,15 @@ class V8_EXPORT Isolate {
@@ -28,10 +40,10 @@ index 544e7a46fe5..b5bedf1e474 100644
     * Returns a canonical and case-regularized form of locale if Intl support is
     * enabled. If the locale is not syntactically well-formed, throws a
 diff --git a/src/api/api.cc b/src/api/api.cc
-index 5e9bbb9653e..3afd8b76ba0 100644
+index 5dacb03acbfe1d184e750b1404d8874f11faee9d..9265cd55eab1f5dc04bce692127c943d77662f84 100644
 --- a/src/api/api.cc
 +++ b/src/api/api.cc
-@@ -11277,6 +11277,14 @@ void v8::Isolate::LocaleConfigurationChangeNotification() {
+@@ -11276,6 +11276,14 @@ void v8::Isolate::LocaleConfigurationChangeNotification() {
  #endif  // V8_INTL_SUPPORT
  }
  
@@ -47,7 +59,7 @@ index 5e9bbb9653e..3afd8b76ba0 100644
    i::Isolate* i_isolate = reinterpret_cast<i::Isolate*>(this);
    EnterV8NoScriptNoExceptionScope api_scope(i_isolate);
 diff --git a/src/date/date.cc b/src/date/date.cc
-index d10e4c588b2..461808035cf 100644
+index d10e4c588b2ca30ae74467e7559815eee4b7ba07..461808035cf50b45ce602cde8ed88c294afc37f9 100644
 --- a/src/date/date.cc
 +++ b/src/date/date.cc
 @@ -39,6 +39,28 @@ DateCache::DateCache()
@@ -80,7 +92,7 @@ index d10e4c588b2..461808035cf 100644
      base::TimezoneCache::TimeZoneDetection time_zone_detection) {
    for (int i = 0; i < kCacheSize; ++i) {
 diff --git a/src/date/date.h b/src/date/date.h
-index 88b088ee585..2392b060ee5 100644
+index 88b088ee58594123dd1b4d934361eb0fc6bed91d..2392b060ee532f1e86f5e9cae310d6f81bdc92b2 100644
 --- a/src/date/date.h
 +++ b/src/date/date.h
 @@ -6,6 +6,7 @@
@@ -130,7 +142,7 @@ index 88b088ee585..2392b060ee5 100644
  
  // Routines shared between Date and Temporal
 diff --git a/src/execution/isolate-inl.h b/src/execution/isolate-inl.h
-index de710c8fad3..747a2f110fa 100644
+index de710c8fad334d5fc29ee0d4627b4eb370e58550..747a2f110fa2da790af9b0ea89600c9561759cf7 100644
 --- a/src/execution/isolate-inl.h
 +++ b/src/execution/isolate-inl.h
 @@ -194,12 +194,6 @@ bool Isolate::is_catchable_by_wasm(Tagged<Object> exception) {
@@ -147,10 +159,10 @@ index de710c8fad3..747a2f110fa 100644
    return default_microtask_queue_;
  }
 diff --git a/src/execution/isolate.cc b/src/execution/isolate.cc
-index 61e238eafa8..22fc0cbf70d 100644
+index 24685d3983ce767be9a132c020053ed8cc0fac60..a73cf7472e626873e622e9f33525cf447244e0fc 100644
 --- a/src/execution/isolate.cc
 +++ b/src/execution/isolate.cc
-@@ -7205,6 +7205,18 @@ DirectHandle<Symbol> Isolate::SymbolFor(RootIndex dictionary_index,
+@@ -7208,6 +7208,18 @@ DirectHandle<Symbol> Isolate::SymbolFor(RootIndex dictionary_index,
    return symbol;
  }
  
@@ -169,7 +181,7 @@ index 61e238eafa8..22fc0cbf70d 100644
  void Isolate::AddBeforeCallEnteredCallback(BeforeCallEnteredCallback callback) {
    auto pos = std::find(before_call_entered_callbacks_.begin(),
                         before_call_entered_callbacks_.end(), callback);
-@@ -8154,22 +8166,56 @@ void Isolate::CollectSourcePositionsForAllBytecodeArrays() {
+@@ -8151,22 +8163,56 @@ void Isolate::CollectSourcePositionsForAllBytecodeArrays() {
  
  namespace {
  
@@ -231,7 +243,7 @@ index 61e238eafa8..22fc0cbf70d 100644
    if (default_locale_.empty()) {
      icu::Locale default_locale;
      // Translate ICU's fallback locale to a well-known locale.
-@@ -8207,7 +8253,7 @@ icu::UMemory* Isolate::get_cached_icu_object(ICUObjectCacheType cache_type,
+@@ -8204,7 +8250,7 @@ icu::UMemory* Isolate::get_cached_icu_object(ICUObjectCacheType cache_type,
                                               DirectHandle<Object> locales) {
    const ICUObjectCacheEntry& entry =
        icu_object_cache_[static_cast<int>(cache_type)];
@@ -240,7 +252,7 @@ index 61e238eafa8..22fc0cbf70d 100644
                                                             : nullptr;
  }
  
-@@ -8215,7 +8261,7 @@ void Isolate::set_icu_object_in_cache(ICUObjectCacheType cache_type,
+@@ -8212,7 +8258,7 @@ void Isolate::set_icu_object_in_cache(ICUObjectCacheType cache_type,
                                        DirectHandle<Object> locales,
                                        std::shared_ptr<icu::UMemory> obj) {
    icu_object_cache_[static_cast<int>(cache_type)] = {
@@ -250,7 +262,7 @@ index 61e238eafa8..22fc0cbf70d 100644
  
  void Isolate::clear_cached_icu_object(ICUObjectCacheType cache_type) {
 diff --git a/src/execution/isolate.h b/src/execution/isolate.h
-index bb742ca905a..b8e351ff008 100644
+index 2c961c48c2f5c671d5b4757d92df4cdea23385c0..28020db956f3c22af94b90a448c2abed4782426c 100644
 --- a/src/execution/isolate.h
 +++ b/src/execution/isolate.h
 @@ -1670,6 +1670,9 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
@@ -272,7 +284,7 @@ index bb742ca905a..b8e351ff008 100644
  
    void SetPromiseRejectCallback(PromiseRejectCallback callback);
    void ReportPromiseReject(DirectHandle<JSPromise> promise,
-@@ -2713,6 +2716,7 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
+@@ -2724,6 +2727,7 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
  
  #ifdef V8_INTL_SUPPORT
    std::string default_locale_;
@@ -281,7 +293,7 @@ index bb742ca905a..b8e351ff008 100644
    // The cache stores the most recently accessed {locales,obj} pair for each
    // cache type.
 diff --git a/src/objects/intl-objects.cc b/src/objects/intl-objects.cc
-index ebbaa56eb8b..c1c3cdf2312 100644
+index ebbaa56eb8b26b8a18964a8b04278589b1ec3ed8..c1c3cdf2312c1521fda4f1684f15db8511360810 100644
 --- a/src/objects/intl-objects.cc
 +++ b/src/objects/intl-objects.cc
 @@ -2775,6 +2775,8 @@ class ICUTimezoneCache : public base::TimezoneCache {
@@ -355,7 +367,7 @@ index ebbaa56eb8b..c1c3cdf2312 100644
      std::unique_ptr<icu::TimeZone> tz(icu::TimeZone::createDefault());
      tz->getID(id);
 diff --git a/src/objects/js-date-time-format.cc b/src/objects/js-date-time-format.cc
-index 28e4da9b0cd..bbae6507451 100644
+index 28e4da9b0cd6aca31f88538d79aae759b856970f..bbae6507451a06c6efd83cc74eb92f6c9c3c467f 100644
 --- a/src/objects/js-date-time-format.cc
 +++ b/src/objects/js-date-time-format.cc
 @@ -40,6 +40,7 @@

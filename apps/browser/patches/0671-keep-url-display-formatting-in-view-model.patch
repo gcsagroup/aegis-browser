@@ -1,0 +1,29 @@
+From 6b14b2e9c872b1cbb690a556533092f7e0de802a Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:22:45 +0800
+Subject: [PATCH] Keep internal URL display formatting in the WebUI class
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+产品分支 b03fac06 原补丁 0641-keep-url-display-formatting-in-view-model.patch。
+---
+ components/webui/chrome_urls/resources/app.ts | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/components/webui/chrome_urls/resources/app.ts b/components/webui/chrome_urls/resources/app.ts
+index ab3c7eed3570c970b92d1bea8cc7546783a9bf7f..2e85454dc69c1ccaae00e2784cbf675b831181f2 100644
+--- a/components/webui/chrome_urls/resources/app.ts
++++ b/components/webui/chrome_urls/resources/app.ts
+@@ -180,6 +180,11 @@ export class ChromeUrlsAppElement extends CrLitElement {
+     return info.enabled && this.internalUisEnabled_;
+   }
+ 
++  // 目录显示品牌地址，链接仍由当前 WebUI 在原有来源和权限下打开。
++  protected getDisplayUrl_(url: string): string {
++    return url.replace(/^chrome:\/\//, 'aegis://');
++  }
++
+   protected isChromeUrlsUrl_(info: WebuiUrlInfo): boolean {
+     return info.url === 'chrome://chrome-urls';
+   }

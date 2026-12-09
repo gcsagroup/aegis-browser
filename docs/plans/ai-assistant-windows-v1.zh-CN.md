@@ -29,7 +29,7 @@
 | DSH | 固定发行包已安装；Host／Client 回归、受控页面正式模块图及真实模型四轮开发验证通过 | 不代表 Chromium WebUI、模型质量、原生桥、产品配置或跨进程载体通过 |
 | 当前授权 | ＋新对话已实现；文字引用、多段与仅引用发送已有真实使用记录，来源自动共享与✓已获用户窗口确认；图片、资料阅读与比较待推进，CU仅调研 | 不等于所有 MVP 功能、正式发行或开放网页操作工具；最新证据与顺序见根目录项目基线 |
 
-构建结果、启动记录和兼容偏差详见[本机构建记录](../../.artifacts/build/windows-dev-2026-11-05/README.zh-CN.md)。
+构建结果、启动记录和兼容偏差详见本机构建记录（开发机归档 `.artifacts/build/windows-dev-2026-11-05/README.zh-CN.md`）。
 
 ## 2. 第一版边界
 
@@ -123,7 +123,7 @@ flowchart TB
 
 浏览器历史入口需单独覆盖：用户实测通过浏览器历史重开相关页面时会显示原聊天。正常路径应按浏览器可追溯的标签恢复线索自动接回关联，不按 URL 唯一匹配，也不默认弹出选对话步骤。具体历史入口仍需实测区分；用户给出的 ABC／D／E 是大致体验描述，不把最后一组字母当作逐项精确验收结果。
 
-2026-11-06 已核对固定 Chromium 155 上游源码：关闭标签时从当前 pinned 列表移除；标签恢复数据另外保存绑定会话身份、侧栏状态和 pinned 关联，并在恢复时分别接回。恢复数据位于 TabRestore 的 tab extra_data，不能写成普通网页 NavigationEntry 或 URL 都天然带有会话身份。普通 `chrome://history` 网页记录是另一条 URL 打开路径，未证实它必然获得相同恢复元数据。证据及边界见[官方文档与源码核对](../../.artifacts/research/codebuddy-browser-integration-2026-11-03/gemini-official-behavior-2026-11-06/README.zh-CN.md)。
+2026-11-06 已核对固定 Chromium 155 上游源码：关闭标签时从当前 pinned 列表移除；标签恢复数据另外保存绑定会话身份、侧栏状态和 pinned 关联，并在恢复时分别接回。恢复数据位于 TabRestore 的 tab extra_data，不能写成普通网页 NavigationEntry 或 URL 都天然带有会话身份。普通 `chrome://history` 网页记录是另一条 URL 打开路径，未证实它必然获得相同恢复元数据。证据及边界见官方文档与源码核对（开发机归档 `.artifacts/research/codebuddy-browser-integration-2026-11-03/gemini-official-behavior-2026-11-06/README.zh-CN.md`）。
 
 ## 5. 必须一致的交互规则
 
@@ -182,7 +182,7 @@ G1 的成套可安装版本已固定为 `0.2.2-rc.1`，参考源码及实际 npm
 
 旧侧栏注册方式、Profile 生命周期和内容接口可复用做法；不直接复用旧 Agent 的模型客户端、任务状态机、审批循环或任务存储。开发阶段使用独立功能开关，上线时给用户一个清楚的默认助手入口，旧入口如何退场另列发布变更。
 
-主仓库 overlay、独立 Chromium 构建树、最终输出是不同层。原生开发的第一笔修改必须同时补上可追溯的差量同步与增量构建入口；只编辑主仓库不会自动进入 `C:\src\aegis-win\src`。当前固定基线控制器不能直接冒充任意功能开发脚本，详见[修改与构建说明](../../.artifacts/build/windows-dev-2026-11-05/README.zh-CN.md)。
+主仓库 overlay、独立 Chromium 构建树、最终输出是不同层。原生开发的第一笔修改必须同时补上可追溯的差量同步与增量构建入口；只编辑主仓库不会自动进入 `C:\src\aegis-win\src`。当前固定基线控制器不能直接冒充任意功能开发脚本，详见修改与构建说明（开发机归档 `.artifacts/build/windows-dev-2026-11-05/README.zh-CN.md`）。
 
 ## 7. 质量与验收
 
@@ -236,7 +236,7 @@ G1 的成套可安装版本已固定为 `0.2.2-rc.1`，参考源码及实际 npm
 
 开始下一阶段先核对：本页与简表是否一致；固定源码与工作树是否变化；当前原生容器是否完成实际聊天验收；DSH 版本、载体、依赖和凭据准备是否明确。阶段通过只更新对应证据，不把其余“未开始”改成已完成。
 
-依据按优先级：本计划与简表 → [基础体验细则](../../.artifacts/research/codebuddy-browser-integration-2026-11-03/windows-v1-basic-experience.zh-CN.md) → [DSH 再评审与源码索引](../../.artifacts/research/codebuddy-browser-integration-2026-11-03/dsh-architecture-recheck-2026-11-05/README.zh-CN.md) → [历史调研索引](../../.artifacts/research/codebuddy-browser-integration-2026-11-03/README.zh-CN.md)。后两项是证据与过程，不覆盖最新的范围和模块边界。
+依据按优先级：本计划与简表 → 基础体验细则（开发机归档 `.artifacts/research/codebuddy-browser-integration-2026-11-03/windows-v1-basic-experience.zh-CN.md`） → DSH 再评审与源码索引（开发机归档 `.artifacts/research/codebuddy-browser-integration-2026-11-03/dsh-architecture-recheck-2026-11-05/README.zh-CN.md`） → 历史调研索引（开发机归档 `.artifacts/research/codebuddy-browser-integration-2026-11-03/README.zh-CN.md`）。后两项是证据与过程，不覆盖最新的范围和模块边界。
 
 本次重新核对了固定 DSH 快照的 Session 行为合同、ClientTransportHooks、Client 导出及依赖、ui-chat 注入清单，以及 Aegis 侧栏注册与 WebUI 资源策略；没有仅凭其他 Agent 的报告确定实现可行。相关本地源码见历史索引，实施前仍应按冻结版本复核。
 

@@ -1,8 +1,31 @@
-From ec208bf723bb65e99ef93bb20cdfc233271602b2 Mon Sep 17 00:00:00 2001
-From: Aegis Browser <dev@localhost>
-Date: Tue, 8 Dec 2026 16:49:06 +0800
+From 18c82a55aadd48e68f01a446d06e806e15b1eade Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Wed, 9 Dec 2026 12:22:40 +0800
 Subject: [PATCH] Keep shared desktop icon targets in components resources
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
 
+产品分支 b03fac06 原补丁 0639-keep-desktop-icon-resources-component-owned.patch。
+---
+ chrome/app/theme/BUILD.gn                     |  2 +-
+ .../app/theme/chrome_unscaled_resources.grd   |  4 +--
+ chrome/app/theme/gcsa_aegis/BUILD.gn          | 30 -------------------
+ chrome/app/theme/gcsa_aegis/desktop_icon.gni  |  7 -----
+ chrome/app/theme/gcsa_aegis/desktop_icon.py   | 22 --------------
+ chrome/browser/resources/aegis/BUILD.gn       |  2 +-
+ chrome/browser/resources/aegis_agent/BUILD.gn |  2 +-
+ components/resources/gcsa_aegis/BUILD.gn      | 30 +++++++++++++++++++
+ .../resources/gcsa_aegis/desktop_icon.gni     |  7 +++++
+ .../resources/gcsa_aegis/desktop_icon.py      | 22 ++++++++++++++
+ components/webui/version/resources/BUILD.gn   | 11 +++----
+ 11 files changed, 68 insertions(+), 71 deletions(-)
+ delete mode 100644 chrome/app/theme/gcsa_aegis/BUILD.gn
+ delete mode 100644 chrome/app/theme/gcsa_aegis/desktop_icon.gni
+ delete mode 100644 chrome/app/theme/gcsa_aegis/desktop_icon.py
+ create mode 100644 components/resources/gcsa_aegis/BUILD.gn
+ create mode 100644 components/resources/gcsa_aegis/desktop_icon.gni
+ create mode 100644 components/resources/gcsa_aegis/desktop_icon.py
 
 diff --git a/chrome/app/theme/BUILD.gn b/chrome/app/theme/BUILD.gn
 index f86738065d2a19806ef23276edb57dcff2b89109..061e5f6c7d541ff9f749b82ee120f767940ce13c 100644
@@ -213,15 +236,31 @@ index 0000000000000000000000000000000000000000..a60b7630fbeb3bcfc6e017d2b0765b07
 +if __name__ == "__main__":
 +    write_icons(*(Path(arg) for arg in sys.argv[1:]))
 diff --git a/components/webui/version/resources/BUILD.gn b/components/webui/version/resources/BUILD.gn
-index fb59b907a550297ff7145bb551f52b4c5a0c00ae..32a8bffb5f79f165006591e5fcb6a46e9fec92f6 100644
+index 303e01b761a4986a80ef2c92e721c997953a56ac..32a8bffb5f79f165006591e5fcb6a46e9fec92f6 100644
 --- a/components/webui/version/resources/BUILD.gn
 +++ b/components/webui/version/resources/BUILD.gn
 @@ -2,7 +2,7 @@
  # Use of this source code is governed by a BSD-style license that can be
  # found in the LICENSE file.
  
--import("//chrome/app/theme/gcsa_aegis/desktop_icon.gni")
+-import("//build/config/chrome_build.gni")
 +import("//components/resources/gcsa_aegis/desktop_icon.gni")
  import("//ui/webui/resources/tools/build_webui.gni")
  
  build_webui("build") {
+@@ -12,12 +12,9 @@ build_webui("build") {
+     "about_version.css",
+     "about_version.html",
+   ]
+-  if (branding_path_component == "gcsa_aegis" &&
+-      (is_win || is_mac || is_linux)) {
+-    # Components cannot depend on Chrome targets. The component-owned resource
+-    # preserves the installed application image and the existing resource URL.
+-    extra_grdp_deps = []
+-    extra_grdp_files = [ "aegis_product_logo.grdp" ]
++  if (aegis_use_desktop_icon) {
++    extra_grdp_deps = [ "$aegis_icon_target:version_ui_logo" ]
++    extra_grdp_files = [ "$aegis_icon_gen_dir/version_ui_logo.grdp" ]
+   } else {
+     static_files += [ "product_logo.svg" ]
+   }
