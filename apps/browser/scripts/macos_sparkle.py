@@ -26,6 +26,9 @@ APP_ID = 'app.gcsa.aegis'
 TEST_ID = APP_ID + '.updatertest'
 TEST_PROFILE = 'GCSA Aegis Update Acceptance'
 FRAMEWORK = Path('Contents/Frameworks/Sparkle.framework')
+# Chromium 内核版本的独立键；补丁 0682 让升级检测读取它，而不是短版本。
+CHROMIUM_KEY = 'AegisChromiumVersion'
+FOUR_PART = r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}'
 
 
 def require(value, message):
@@ -34,12 +37,57 @@ def require(value, message):
 
 
 def bundle_version(product):
-    require(re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}', product),
-            '产品版本必须是规范的四段数字')
+    require(re.fullmatch(FOUR_PART, product), '产品版本必须是规范的四段数字')
     build = int(product.split('.')[-1])
     require(0 < build < 10_000_000, '产品构建序号必须在 1 至 9999999 内')
     # Mac 外层构建号保持 Apple 的 4/2/2 长度，按 Aegis 构建序号单调递增。
     return f'{9000 + build // 10000}.{build // 100 % 100}.{build % 100}'
+
+
+# macOS 还没有 1.0.0。已发布的预览是 0.8.0，不能把内部 8.0.0.362 的前三段拿去当 Finder 版本。
+# 发 1.0.0 时再改这个常量。
+MARKETING_VERSION = '0.8.0'
+
+
+def short_version(product):
+    bundle_version(product)
+    return MARKETING_VERSION
+
+
+def is_chromium_version(value):
+    if not isinstance(value, str) or not re.fullmatch(FOUR_PART, value):
+        return False
+    parts = value.split('.')
+    # 与原生更新器使用相同的四段 uint32 范围及最低 Chromium 主版本。
+    return (all(len(part) <= 10 and int(part) <= 0xffffffff for part in parts)
+            and int(parts[0]) >= 100)
+
+
+def installed_chromium_version(info):
+    version = info.get(CHROMIUM_KEY)
+    if not isinstance(version, str):
+        version = info.get('CFBundleShortVersionString')
+    return version if is_chromium_version(version) else None
+
+
+def apply_product_versions(info):
+    """把外层短版本改成预览版 0.8.0，并把原来的内核版本留在独立键。"""
+    product = info.get('AegisProductVersion')
+    chromium = installed_chromium_version(info)
+    require(chromium, '暂存 App 缺少有效的 Chromium 四段版本')
+    info[CHROMIUM_KEY] = chromium
+    info['CFBundleShortVersionString'] = short_version(product)
+    info['CFBundleVersion'] = bundle_version(product)
+    return info
+
+
+def stamp_app(app):
+    plist = app / 'Contents/Info.plist'
+    info = read_app(app)
+    apply_product_versions(info)
+    temporary = plist.with_name('Info.plist.stamp')
+    temporary.write_bytes(plistlib.dumps(info))
+    os.replace(temporary, plist)
 
 
 def package_options(public_key, test_feed):
@@ -131,6 +179,9 @@ def validate(app, public_key, test_feed):
     else:
         require(info.get('CrProductDirName') != TEST_PROFILE, '正式渠道混入测试用户目录')
     require(info['CFBundleVersion'] == bundle_version(info['AegisProductVersion']), 'App 构建序号不符')
+    require(info.get('CFBundleShortVersionString') == short_version(info['AegisProductVersion']),
+            'App 短版本必须是预览版 0.8.0')
+    require(is_chromium_version(info.get(CHROMIUM_KEY)), 'App 缺少 Chromium 版本')
     framework = app / FRAMEWORK
     with (framework / 'Resources/Info.plist').open('rb') as file:
         expected_version = plistlib.load(file)['CFBundleShortVersionString']
@@ -145,7 +196,8 @@ def embed(app, distribution, public_key, test_feed):
     info = read_app(app)
     require(info.get('CFBundleIdentifier') in ([APP_ID, TEST_ID] if test_feed else [APP_ID]),
             '目标不是相应渠道的 Aegis App')
-    version = bundle_version(info['AegisProductVersion'])
+    require(CHROMIUM_KEY not in info, '暂存 App 已经写过 Chromium 版本')
+    apply_product_versions(info)
     archive = distribution / ARCHIVE
     verify_archive(archive)
     destination = app / FRAMEWORK
@@ -160,7 +212,7 @@ def embed(app, distribution, public_key, test_feed):
         (framework / 'XPCServices').unlink()
         shutil.rmtree(framework / 'Versions/B/XPCServices')
         shutil.copy2(staging / 'LICENSE', framework / 'Resources/Aegis-Sparkle-LICENSE.txt')
-        info.update(options, CFBundleVersion=version)
+        info.update(options)
         if test_feed:
             info['CFBundleIdentifier'] = TEST_ID
             info['CrProductDirName'] = TEST_PROFILE

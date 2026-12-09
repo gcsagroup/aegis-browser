@@ -42,22 +42,6 @@ on:
         description: "Existing-app packaging only: full product SHA; blank uses the workflow SHA. Rebuild uses the workflow checkout."
         type: string
         default: ""
-      approved_source_sha:
-        description: "Approved full source SHA. Required for the macOS DMG Bot; leave blank for a human run."
-        type: string
-        default: ""
-      controller_run_id:
-        description: "macOS DMG Bot controller run. Leave blank for a human run."
-        type: string
-        default: ""
-      controller_actor_id:
-        description: "macOS DMG Bot initiating Admin id. Leave blank for a human run."
-        type: string
-        default: ""
-      controller_actor_login:
-        description: "macOS DMG Bot initiating Admin login. Leave blank for a human run."
-        type: string
-        default: ""
 permissions:
   contents: read
   actions: read
@@ -193,7 +177,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libstdc++-14-dev clang
       - name: Access tests and unnotarized DMG contracts
         run: |
-          python3 -B -m unittest scripts/release/test_macos_dmg.py scripts/release/test_macos_dmg_delivery.py scripts/release/test_macos_developer_id.py scripts/release/test_macos_stable.py
+          python3 -B -m unittest scripts/release/test_macos_dmg.py scripts/release/test_macos_stable_matrix.py scripts/release/test_macos_developer_id.py scripts/release/test_macos_stable.py
           bash scripts/release/macos-access-tests.sh
   admission:
     if: ${{ github.event_name == 'workflow_dispatch' && (github.repository == 'quinn521/aegis-browser' || github.repository == 'gcsagroup/aegis-browser') }}
@@ -213,16 +197,8 @@ jobs:
       - name: Require repository Admin
         env:
           GH_TOKEN: ${{ github.token }}
-          MACOS_APPROVED_SOURCE_SHA: ${{ inputs.approved_source_sha }}
-          MACOS_DMG_INPUTS: ${{ toJSON(inputs) }}
-          AEGIS_IOS_DELIVERY_BOT: ${{ vars.AEGIS_IOS_DELIVERY_BOT }}
-          CONTROLLER_ACTOR_LOGIN: ${{ inputs.controller_actor_login }}
         run: |
-          if [ -n "$MACOS_APPROVED_SOURCE_SHA" ]; then
-            node scripts/ci/macos-operator.mjs --context bot-dmg
-          else
-            node scripts/ci/macos-operator.mjs --context delivery
-          fi
+          node scripts/ci/macos-operator.mjs --context delivery
       - id: plan
         name: Plan Access tests or unnotarized DMG
         env:

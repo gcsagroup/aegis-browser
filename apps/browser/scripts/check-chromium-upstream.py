@@ -15,6 +15,8 @@ import subprocess
 import sys
 import urllib.parse
 
+from macos_sparkle import installed_chromium_version
+
 ROOT = Path(__file__).resolve().parents[3]
 PLATFORMS = {"Mac": "mac_arm64", "Windows": "win64", "Android": "android"}
 VERSION = re.compile(r"\b(\d+\.\d+\.\d+\.\d+)(?:/\.(\d+))?")
@@ -180,10 +182,10 @@ def local_identity(root):
         info = app / "Contents/Info.plist"
         if info.exists():
             data = plistlib.loads(info.read_bytes())
+            short = data.get("CFBundleShortVersionString", "")
             result["artifacts"].append({"path": str(app),
-                "version": data.get("CFBundleShortVersionString"),
-                "chromiumVersion": data.get("CFBundleShortVersionString") if re.fullmatch(
-                    r"\d+\.\d+\.\d+\.\d+", data.get("CFBundleShortVersionString", "")) else None,
+                "version": data.get("AegisProductVersion") or short,
+                "chromiumVersion": installed_chromium_version(data),
                 "build": data.get("CFBundleVersion"),
                 "evidence": "包元数据，未确认当前进程或补丁覆盖"})
     return result

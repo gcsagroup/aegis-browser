@@ -77,7 +77,7 @@ mise exec -- pnpm run quality:fast
 | 平台 | 階段 | 狀態 |
 | --- | --- | --- |
 | iOS / iPadOS | 已上架維護 | GeoSite 規則復原與網址列修正已合併至上游 main。[原始碼變更](https://github.com/gcsagroup/aegis-browser/pull/287) · [美國 App Store](https://apps.apple.com/us/app/gcsa-aegis/id6827988433) · [香港 App Store](https://apps.apple.com/hk/app/gcsa-aegis/id6827988433) |
-| macOS | 發布驗收 | Apple Silicon 測試 DMG 0.8.0（組建 1）已發布，採用臨時簽署。App 內更新已透過本機 Sparkle 更新來源驗證。正式 Developer ID 簽署和公證散布仍待完成。[測試 DMG](https://github.com/gcsagroup/aegis-browser/releases/tag/candidate/macos/0.8.0-ad-hoc.1) · [更新驗收](https://github.com/gcsagroup/aegis-browser/pull/309) |
+| macOS | 發布驗收 | 三段 Bot 渠道已退役，舊測試包 [0.8.0 ad-hoc.1](https://github.com/gcsagroup/aegis-browser/releases/tag/candidate/macos/0.8.0-ad-hoc.1) 僅保留下載。目前試跑走四段 `macos-stable` 的 `ad-hoc`，不匯入 Developer ID。正式簽署、公證和 Sparkle 發布仍待完成。[穩定更新](docs/development/macos-stable.zh-CN.md) |
 | Windows | 同事負責 · 原生驗收暫停 | 同事負責 Windows 原始碼移植和原生驗收。runner 准入及原生建置、測試、瀏覽器和安裝器驗收按既有決定保持暫停。這條線不阻塞 iOS 或 macOS。 |
 | Android | 封裝驗證 | 交付流程已將 Chromium 編譯與簽署拆開。Alpha 0.8.0（組建 1）的封裝嘗試[於 2026 年 12 月 1 日失敗](https://github.com/gcsagroup/aegis-browser/actions/runs/46476949318)。12 月 2 日的[重試失敗](https://github.com/gcsagroup/aegis-browser/actions/runs/46828744951)，[隨後一次嘗試遭取消](https://github.com/gcsagroup/aegis-browser/actions/runs/46881472053)。截至 12 月 4 日，上游尚未發布此組建的封裝產物。 [交付流程變更](https://github.com/gcsagroup/aegis-browser/pull/310) |
 | Linux | 評估 | 已有原始碼和評估入口。 |

@@ -32,6 +32,7 @@ def load_module(name, path):
 
 
 packager = load_module('macos_dmg', Path(__file__).with_name('macos-dmg.py'))
+matrix = load_module('macos_stable_matrix', Path(__file__).with_name('macos-stable-matrix.py'))
 sparkle = load_module('macos_sparkle', ROOT / 'apps/browser/scripts/macos_sparkle.py')
 
 
@@ -67,13 +68,37 @@ def check_settings():
             '正式 Aegis Link 需要可访问的 HTTPS 域名来源')
 
 
-def notarize(path, ticket_target):
-    auth = ['--apple-id', os.environ['AEGIS_MACOS_NOTARY_APPLE_ID'],
-            '--team-id', os.environ['AEGIS_APPLE_TEAM_ID'], '--password', os.environ['AEGIS_MACOS_NOTARY_PASSWORD']]
-    result = json.loads(run('xcrun', 'notarytool', 'submit', path, *auth, '--wait', '--output-format', 'json'))
-    require(result.get('status') == 'Accepted', 'Apple 公证未接受 ' + path.name + '，提交 ID ' + str(result.get('id')))
-    run('xcrun', 'stapler', 'staple', ticket_target)
-    run('xcrun', 'stapler', 'validate', ticket_target)
+def record_submission(environment, name, submission_id, method):
+    require(re.fullmatch(r'[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}', str(submission_id)),
+            '公证提交 ID 无效')
+    summary = environment.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a', encoding='utf-8') as handle:
+            handle.write(f'公证已接受 {name}（{method}，提交 {submission_id}）\n')
+
+
+def notarize(path, ticket_target, environment=None):
+    environment = dict(os.environ if environment is None else environment)
+    selection = matrix.notary_selection(environment)
+    key_path = None
+    try:
+        auth = list(selection['arguments'])
+        if selection['method'] == 'api-key':
+            root = Path(environment.get('RUNNER_TEMP', ''))
+            require(root.is_dir() and not root.is_symlink(), 'API key 公证需要本次作业的 RUNNER_TEMP')
+            key_path = root / 'aegis-notary-api-key.p8'
+            require(not key_path.exists(), '公证 API 私钥路径已被占用')
+            key_path.write_text(selection['material'], encoding='utf-8')
+            os.chmod(key_path, 0o600)
+            auth = ['--key', str(key_path), *auth]
+        result = json.loads(run('xcrun', 'notarytool', 'submit', path, *auth, '--wait', '--output-format', 'json'))
+        require(result.get('status') == 'Accepted', 'Apple 公证未接受 ' + path.name + '，提交 ID ' + str(result.get('id')))
+        record_submission(environment, path.name, result.get('id'), selection['method'])
+        run('xcrun', 'stapler', 'staple', ticket_target)
+        run('xcrun', 'stapler', 'validate', ticket_target)
+    finally:
+        if key_path is not None and key_path.exists():
+            key_path.unlink()
 
 
 def appcast(version, bundle, filename, size, signature):
@@ -178,9 +203,12 @@ def stage_package(inputs, output, distribution, public_key, version):
         packager.install_macos(staged, ROOT)
         sparkle.embed(staged, distribution, public_key, None)
         info = plistlib.loads((staged / 'Contents/Info.plist').read_bytes())
-        require(info.get('CFBundleVersion') == bundle and info.get('SUPublicEDKey') == public_key and
+        require(info.get('CFBundleVersion') == bundle and
+                info.get('CFBundleShortVersionString') == sparkle.short_version(version) and
+                sparkle.is_chromium_version(info.get(sparkle.CHROMIUM_KEY)) and
+                info.get('SUPublicEDKey') == public_key and
                 info.get('SURequireSignedFeed') is True and info.get('SUVerifyUpdateBeforeExtraction') is True,
-                '正式更新公钥、构建序号或验签设置不一致')
+                '正式更新公钥、短版本、构建序号或验签设置不一致')
         identity_name = os.environ['AEGIS_MACOS_DEVELOPER_ID']
         keychain = os.environ['AEGIS_MACOS_SIGNING_KEYCHAIN']
         entitlements = {role: str(inputs / f'{role}.plist') for role in ('app', 'renderer', 'gpu')}
@@ -201,6 +229,46 @@ def stage_package(inputs, output, distribution, public_key, version):
         run('codesign', '--verify', '--strict', '--test-requirement', requirement, dmg)
         run('spctl', '--assess', '--type', 'open', '--context', 'context:primary-signature', dmg)
     return dmg, bundle
+
+
+def stage_ad_hoc(inputs, output, version):
+    """打包可运行的 ad-hoc DMG。不读取 Developer ID、公证或 Sparkle 私钥。"""
+    require(not output.exists(), '输出目录已被占用')
+    for name in ('AEGIS_MACOS_DEVELOPER_ID', 'AEGIS_MACOS_DEVELOPER_ID_P12_BASE64', 'AEGIS_MACOS_SIGNING_KEYCHAIN'):
+        require(not os.environ.get(name), 'ad-hoc 路径不能带 Developer ID 证书或钥匙串')
+    archive = check_inputs(inputs, version)
+    require(run('git', '-C', ROOT, 'rev-parse', 'HEAD') == os.environ['GITHUB_SHA'] and
+            not run('git', '-C', ROOT, 'status', '--porcelain', '--untracked-files=normal'),
+            '打包任务必须使用与输入来源一致的干净 checkout')
+    output.mkdir(mode=0o700, parents=True)
+    with tempfile.TemporaryDirectory(dir=output) as temporary:
+        stage = Path(temporary) / 'disk'
+        stage.mkdir()
+        staged = stage / 'Aegis Browser.app'
+        run('ditto', '-x', '-k', archive, stage)
+        require(plistlib.loads((staged / 'Contents/Info.plist').read_bytes()).get('AegisProductVersion') == version,
+                '包内产品版本不匹配')
+        packager.install_macos(staged, ROOT)
+        sparkle.stamp_app(staged)
+        info = plistlib.loads((staged / 'Contents/Info.plist').read_bytes())
+        require(info.get('CFBundleShortVersionString') == sparkle.short_version(version) and
+                info.get('CFBundleVersion') == sparkle.bundle_version(version) and
+                sparkle.is_chromium_version(info.get(sparkle.CHROMIUM_KEY)) and
+                'SUPublicEDKey' not in info,
+                'ad-hoc 包的短版本、构建序号或 Chromium 版本不一致')
+        commands = packager.sign_plan(staged, '-', '', False, None)
+        require(all(command[command.index('--sign') + 1] == '-' for command in commands if '--sign' in command),
+                'ad-hoc 签名计划混入了证书身份')
+        for command in commands:
+            run(*command)
+        run('codesign', '--verify', '--strict', staged)
+        (stage / 'Applications').symlink_to('/Applications')
+        dmg = output / f'GCSA-aegis-{version}-mac-arm64-ad-hoc.dmg'
+        run(*packager.dmg_plan(stage, dmg))
+    receipt = {'schema': 'aegis-macos-ad-hoc-v1', 'developerId': False, 'notarized': False,
+               'identity': '-', 'version': version, 'source': os.environ['GITHUB_SHA']}
+    (output / 'ad-hoc.json').write_text(json.dumps(receipt, sort_keys=True) + '\n')
+    return dmg
 
 
 def seal(dmg, distribution, public_key, version, bundle):
@@ -231,7 +299,7 @@ def seal(dmg, distribution, public_key, version, bundle):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('version', 'check-settings', 'export', 'package', 'seal'))
+    parser.add_argument('operation', choices=('version', 'check-settings', 'export', 'package', 'package-ad-hoc', 'seal'))
     parser.add_argument('--app', type=Path)
     parser.add_argument('--inputs', type=Path)
     parser.add_argument('--directory', type=Path)
@@ -246,6 +314,8 @@ if __name__ == '__main__':
         export_unsigned(args.app, args.directory, ver)
     elif args.operation == 'package':
         stage_package(args.inputs, args.directory, args.distribution, os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver)
+    elif args.operation == 'package-ad-hoc':
+        stage_ad_hoc(args.inputs, args.directory, ver)
     else:
         seal(args.directory / f'GCSA-aegis-{ver}-mac-arm64.dmg', args.distribution,
              os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver, sparkle.bundle_version(ver))

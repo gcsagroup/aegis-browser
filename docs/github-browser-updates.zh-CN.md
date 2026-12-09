@@ -37,7 +37,7 @@ Android 侧载包按 `ci-pins/android.json` 中的内核版本和 Android 补丁
 
 客户端要求资产状态为 `uploaded`，大小为正整数且不超过 2 GiB，GitHub API 的 `digest` 为 `sha256:` 加 64 位十六进制值。资产必须属于同仓库同 tag，禁止选择源码归档、重复同名资产或缺少校验值的文件。发布方应先上传全部安装包，再发布 Release，避免客户端看到不完整的发行版本。GitHub API 格式见[官方文档](https://docs.github.com/en/rest/releases/releases)。
 
-macOS `package.sh` 默认从 `1.1.0.3` 开始使用上述资产命名。构建和打包之前需同步递增更新模块中的产品版本、关于页显示、App 模板的 `AegisProductVersion` / `AegisProductVersionLabel` 和打包默认版本；修改后的 Chromium 文件须重新导出有序补丁。打包脚本会检查安装包版本与 App 的产品版本相同，不能仅通过修改文件名或环境变量伪装成新版本。App 的 Chromium 标准版本字段仍服务于内核及框架定位，不能改成产品版本破坏其兼容性。
+macOS `package.sh` 默认从 `1.1.0.3` 开始使用上述资产命名。构建和打包之前需同步递增更新模块中的产品版本、关于页显示、App 模板的 `AegisProductVersion` / `AegisProductVersionLabel` 和打包默认版本；修改后的 Chromium 文件须重新导出有序补丁。打包脚本会检查安装包版本与 App 的产品版本相同，不能仅通过修改文件名或环境变量伪装成新版本。外层 `CFBundleShortVersionString` 在 macOS 发出 `1.0.0` 之前固定为预览版 `0.8.0`。Chromium 版本保存在 `AegisChromiumVersion`，框架目录仍使用编译期内核版本，不能把产品版本写进框架路径。
 
 SHA-256 证明下载文件与 GitHub 发布元数据一致，不代替发行签名、公证或安装验收。安装包保留系统互联网来源检查。历史实现未包含自动创建 tag、上传安装包或发布 Release；2026-10-05 的自动发布授权已覆盖该范围，但授权不等于已完成实现或发行验收。
 
