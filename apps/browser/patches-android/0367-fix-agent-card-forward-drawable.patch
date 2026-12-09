@@ -1,0 +1,26 @@
+From 3e8e71a1d3be7bb14373717e9d0427974c6f6e38 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 14:59:00 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android):=20Agent=20=E6=96=B0=E6=A0=87?=
+ =?UTF-8?q?=E7=AD=BE=E9=A1=B5=E5=8D=A1=E7=89=87=E4=BD=BF=E7=94=A8=E7=8E=B0?=
+ =?UTF-8?q?=E6=9C=89=E4=B8=BB=E9=A2=98=E7=AE=AD=E5=A4=B4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/java/res/layout/aegis_agent_ntp_card.xml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/chrome/android/java/res/layout/aegis_agent_ntp_card.xml b/chrome/android/java/res/layout/aegis_agent_ntp_card.xml
+index f6638194c798096553db415f96d2de106a5d85fb..88edc75807beec54894266c5c4d3e8e4564e6dc2 100644
+--- a/chrome/android/java/res/layout/aegis_agent_ntp_card.xml
++++ b/chrome/android/java/res/layout/aegis_agent_ntp_card.xml
+@@ -53,6 +53,6 @@
+             android:layout_width="24dp"
+             android:layout_height="24dp"
+             android:importantForAccessibility="no"
+-            android:src="@drawable/ic_arrow_forward_blue_24dp" />
++            android:src="@drawable/ic_arrow_forward_accent1_24dp" />
+     </LinearLayout>
+ </org.chromium.components.browser_ui.widget.MaterialCardViewNoShadow>
