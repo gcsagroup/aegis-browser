@@ -367,3 +367,4 @@
 0366-bump-android-build-372.patch
 0367-fix-agent-card-forward-drawable.patch
 0368-restore-aegis-command-ids.patch
+0369-reject-missing-android-package-version.patch
