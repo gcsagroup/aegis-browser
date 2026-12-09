@@ -66,10 +66,6 @@ struct AccessSiteProxyBubbleSnapshot {
 std::string_view AccessSiteConnectionStateToString(
     AccessSiteConnectionState state);
 
-// Resolves an exact-host product key from the current navigation's trusted
-// URL only: last-committed http(s). Visible/typed URLs are not admitted.
-AccessSiteHostResult ResolveTrustedNavigationHost(const GURL& committed_url);
-
 // Builds bubble state. Intent comes from the product store; connection is an
 // independent input so switch-on never implies Access connectivity.
 AccessSiteProxyBubbleSnapshot BuildSiteProxyBubbleSnapshot(

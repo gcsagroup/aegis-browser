@@ -30,11 +30,12 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents.h"
 #if BUILDFLAG(IS_MAC)
-#include "chrome/browser/aegis/access/access_options_service.h"
+// 手动节点配置仅在 macOS 编译，弹窗目标按相同条件依赖该服务。
+#include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck
 #include "chrome/common/aegis/pref_names.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "net/base/net_errors.h"
-#include "net/base/schemeful_site.h"
+#include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
 #include "net/http/access_proxy_route.h"
 #include "third_party/blink/public/mojom/webshare/webshare.mojom.h"
 #else
@@ -220,37 +221,6 @@ std::string MutationStatusReadableMessage(
 }
 
 }  // namespace
-
-#if BUILDFLAG(IS_MAC)
-std::optional<std::string> StrictSiteProxyGroupForUrl(Profile* profile,
-                                                      const GURL& url) {
-  if (!profile || !profile->IsRegularProfile()) return std::nullopt;
-  const auto host = ResolveTrustedNavigationHost(url).host;
-  if (!host) return std::nullopt;
-  const auto* prefs = profile->GetPrefs();
-  if (!prefs || !prefs->FindPreference(aegis::prefs::kStrictSiteProxyNodes))
-    return std::nullopt;
-  const auto* value = prefs->GetDict(aegis::prefs::kStrictSiteProxyNodes)
-                          .Find(host->value);
-  if (!value) return std::nullopt;
-  // 损坏的绑定仍受保护，找不到对应的运行节点时请求会被拒绝。
-  return value->is_string() && !value->GetString().empty()
-             ? value->GetString() : std::string("invalid-strict-site-binding");
-}
-
-bool StrictSiteProxyMayOwnSite(Profile* profile, const net::SchemefulSite& site) {
-  if (!profile || !profile->IsRegularProfile() || site.opaque()) return false;
-  const auto* prefs = profile->GetPrefs();
-  if (!prefs || !prefs->FindPreference(aegis::prefs::kStrictSiteProxyNodes))
-    return false;
-  const auto site_url = site.GetURL();
-  for (const auto [host, unused] : prefs->GetDict(aegis::prefs::kStrictSiteProxyNodes)) {
-    if (net::SchemefulSite(GURL(std::string(site_url.scheme()) + "://" + std::string(host))) == site)
-      return true;
-  }
-  return false;
-}
-#endif
 
 AccessSiteProxyBubbleController::AccessSiteProxyBubbleController(
     Profile* profile)

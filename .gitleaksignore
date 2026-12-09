@@ -310,3 +310,9 @@ d0e0bb395dbc34448a5b5e647e853d56ae2c3434:apps/browser/overlay/chrome/browser/res
 # 同一组件公钥在 Chromium 发行补丁中的副本，已核对内容与清单完全一致。
 # 行 478 SHA-256 ad0c5ff02cea3cabdfa9713b2d6741191c54fd932c1c8135df8c186d7513c2f4
 449862fcd3017d49f6554368fbf7e45273a4adad:apps/browser/patches/0562-aegis-link-desktop-sync.patch:generic-api-key:478
+# 观察节点截断用例复用已审查的脱敏测试标记（a5235763）。
+# 行 813 SHA-256 60d889452864bc0a836cd7dd87eeaf03ea65d005ee87262ccf6e7f50596e809b
+d2146728c33637f3e1d85d29cb1d45fd6ae7f62f:apps/browser/overlay/chrome/browser/aegis/agent/agent_observation_unittest.cc:generic-api-key:813
+# 同一测试行在 Chromium 补丁中的副本。
+# 行 3953 SHA-256 2e5fa217b497bf142a106da9c8d9c39866c12577486d271b5f01a40015c0967f
+2e2477f13ff0964c0dc4f8cf7bbfb29a1307b82a:apps/browser/patches/0656-aegis-assistant-native-integration-158.patch:generic-api-key:3953

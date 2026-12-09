@@ -175,6 +175,15 @@ AccessSiteHostResult CanonicalWebsiteHost(const AccessSiteHost& host) {
                                 .GetURL().host());
 }
 
+AccessSiteHostResult ResolveTrustedNavigationHost(const GURL& committed_url) {
+  if (!committed_url.is_valid() || !committed_url.SchemeIsHTTPOrHTTPS() ||
+      !committed_url.has_host()) {
+    return {.status = AccessSiteHostStatus::kEmpty};
+  }
+  // Committed navigation URL only — never visible/typed speculative hosts.
+  return NormalizeAccessSiteHost(committed_url.host());
+}
+
 std::optional<aegis_access::AccessMode> OrdinaryAccessModeForIntent(
     AccessSiteIntent intent) {
   switch (intent) {

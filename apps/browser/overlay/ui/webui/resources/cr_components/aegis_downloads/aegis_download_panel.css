@@ -81,7 +81,8 @@ input[type='number'] {
   margin-top: 14px;
 }
 
-.options label, .options .toggle {
+.options label,
+.options .toggle {
   flex: 1 1 180px;
 }
 

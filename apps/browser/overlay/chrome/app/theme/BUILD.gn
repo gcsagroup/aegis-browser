@@ -2,8 +2,8 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
-import("//chrome/app/theme/gcsa_aegis/desktop_icon.gni")
 import("//chrome/common/features.gni")
+import("//components/resources/gcsa_aegis/desktop_icon.gni")
 import("//tools/grit/grit_rule.gni")
 
 grit("theme_resources") {

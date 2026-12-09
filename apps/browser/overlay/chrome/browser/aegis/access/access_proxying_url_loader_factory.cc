@@ -18,6 +18,9 @@
 #include "chrome/browser/aegis/access/access_browser_request_adapter.h"
 #include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
 #include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
+#if BUILDFLAG(IS_MAC)
+#include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
+#endif
 #include "chrome/browser/aegis/access/access_service_coordinator.h"
 #include "chrome/browser/aegis/access/access_network_context_transport.h"
 #include "chrome/browser/aegis/access/access_published_request_runtime.h"

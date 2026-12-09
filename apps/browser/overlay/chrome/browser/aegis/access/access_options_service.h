@@ -20,7 +20,8 @@
 #include "chrome/browser/aegis/access/access_options_store.h"
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/aegis/access/access_test_node_vault_mac.h"
-#include "chrome/browser/aegis/access/access_local_core_manager.h"
+// macOS 接口暴露本地内核类型，:access_options_service 在该平台公开对应依赖。
+#include "chrome/browser/aegis/access/access_local_core_manager.h"  // nogncheck
 #endif
 class Profile;
 namespace aegis::access {

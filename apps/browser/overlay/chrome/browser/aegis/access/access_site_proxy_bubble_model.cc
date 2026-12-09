@@ -53,15 +53,6 @@ std::string_view AccessSiteConnectionStateToString(
   return "unavailable";
 }
 
-AccessSiteHostResult ResolveTrustedNavigationHost(const GURL& committed_url) {
-  if (!committed_url.is_valid() || !committed_url.SchemeIsHTTPOrHTTPS() ||
-      !committed_url.has_host()) {
-    return {.status = AccessSiteHostStatus::kEmpty};
-  }
-  // Committed navigation URL only — never visible/typed speculative hosts.
-  return NormalizeAccessSiteHost(committed_url.host());
-}
-
 AccessSiteProxyBubbleSnapshot BuildSiteProxyBubbleSnapshot(
     const GURL& committed_url,
     const AccessSiteIntentStore& store,
