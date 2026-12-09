@@ -2,6 +2,10 @@
 
 受保护的 `main` 合入四段产品版本变更后，`macos-stable.yml` 等待同一提交的 CI 和 Secret Scanning 通过。编译复用自托管 Mac 的固定目录。签名在 GitHub 提供的临时 `macos-15` Apple Silicon 虚拟机上执行。自托管 Mac 在相同构建目录运行 Agent 与更新器原生测试。独立的临时 Apple Silicon Mac 无需签名凭据，只读挂载最终公证 DMG，以临时资料启动浏览器，检查运行时 Chromium 版本和页面实际渲染结果。两个阶段核对启动器及浏览器 Framework 的 arm64 指令段摘要。上传 GitHub Release 的独立 Ubuntu 作业核对同一源码、原生回执、启动回执及 DMG 摘要。
 
+开关 `AEGIS_MACOS_STABLE_RELEASE_ENABLED=true` 后，产品版本合入 `main` 只编译、签名、公证并保存验收产物，不发布正式版。正式发布需要手动调度 `release`。
+
+不带证书的试跑使用手动操作 `ad-hoc`。它即使在正式开关关闭时也能调度：编译后在托管 `macos-15` 上用 `codesign -` 生成 `GCSA-aegis-<版本>-mac-arm64-ad-hoc.dmg`，不导入 Developer ID，不公证，不签名 Sparkle，也不发布。正式 `package` 作业仍要求证书。
+
 ## 首次配置
 
 | 位置 | 名称 | 用途 |
@@ -15,6 +19,7 @@
 | 正式 Environment 变量 | `AEGIS_SPARKLE_PUBLIC_KEY` | Sparkle 的 Base64 格式 Ed25519 公钥，会嵌入每个正式应用 |
 | 正式 Environment secrets | `AEGIS_MACOS_DEVELOPER_ID_P12_BASE64`、`AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD` | 含 Developer ID Application 证书及私钥的 PKCS#12 文件的 Base64 和导出密码 |
 | 正式 Environment secrets | `AEGIS_MACOS_NOTARY_APPLE_ID`、`AEGIS_MACOS_NOTARY_PASSWORD` | 可用 notarytool 的 Apple ID 和应用专用密码 |
+| 优先的正式 Environment 凭据 | `AEGIS_MACOS_NOTARY_KEY_ID`、`AEGIS_MACOS_NOTARY_ISSUER_ID`、`AEGIS_MACOS_NOTARY_KEY_P8` | App Store Connect API key。三项必须同时配置；只配一部分会失败，不会退回 Apple ID |
 | 正式 Environment secret | `AEGIS_SPARKLE_PRIVATE_KEY` | 官方 generate_keys 导出的私钥文本。与嵌入应用的公钥配对 |
 | 仓库变量 | `AEGIS_MACOS_STABLE_RELEASE_ENABLED=true` | 配置完成后开启自动发行 |
 | 同一变量的三平台发行模式 | `AEGIS_MACOS_STABLE_RELEASE_ENABLED=stage-only` | 手动调度 `stage`，生成经过签名、公证和隔离启动验收的 Mac 归档，交给三平台发行流程 |
@@ -31,7 +36,7 @@ Chromium 上游三平台任务使用 `stage`。首次成功后，从 `acceptance
 
 Ver 7.5（348）从仓库 Latest 下载严格按 `v主.次.修订.构建` 命名的 Release，第一次安装需要按旧版界面提示完成。该版包含 `GCSA-aegis-<四段版本>-mac-arm64.dmg` 和已签署的 `appcast.xml`。新版使用固定更新源 [macOS appcast](https://raw.githubusercontent.com/gcsagroup/aegis-browser/macos-stable/appcast.xml)。iOS、Android 和旧三段 Mac 发布流程保留各自的平台标签。
 
-发布器逐件回读资产下载地址、大小和 SHA-256，完成后通过 GitHub Contents API 的原文件 SHA 更新 `macos-stable` 分支。每次产品版本与第四段构建号都须递增。同版本绑定同一源码与签名产物。配置分支或 tag 规则时，应允许该工作流创建新的四段产品 tag 和更新渠道分支。
+发布器逐件回读资产下载地址、大小和 SHA-256，完成后通过 GitHub Contents API 的原文件 SHA 更新 `macos-stable` 分支。每次产品版本与第四段构建号都须递增。外层短版本在发出 `1.0.0` 之前固定为 `0.8.0`，构建号仍由第四段换算。同版本绑定同一源码与签名产物。配置分支或 tag 规则时，应允许该工作流创建新的四段产品 tag 和更新渠道分支。
 
 发布中断后，优先在原 Actions 运行选择 **Re-run failed jobs**。同次编译留下的封存资产保留 30 天，同名资产存在时会比对字节摘要。重新手动调度时，原标签对应的源码与独立 Mac 最终验收作业必须可核实，发布器按已通过验收的 artifact ID 取回产物。草稿里的零字节未完成上传可重新传输。正式 Release 已完成而更新源尚未更新时，对同一源码重跑会复用已经签名的公开资产。发现后续产品问题时，应从已知正常的源码生成更高构建号的修复版本。关闭仓库级开关可暂停后续发布。
 

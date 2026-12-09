@@ -108,6 +108,8 @@ class StableChannelTests(unittest.TestCase):
     def test_stable_app_contains_product_notices_before_signing(self):
         public_key = base64.b64encode(bytes(32)).decode()
         info = {'AegisProductVersion': VERSION, 'CFBundleVersion': pkg.sparkle.bundle_version(VERSION),
+                'CFBundleShortVersionString': pkg.sparkle.short_version(VERSION),
+                'AegisChromiumVersion': '158.0.8127.89',
                 'SUPublicEDKey': public_key, 'SURequireSignedFeed': True, 'SUVerifyUpdateBeforeExtraction': True}
         env = {'GITHUB_SHA': SOURCE, 'AEGIS_APPLE_TEAM_ID': 'A' * 10,
                'AEGIS_MACOS_DEVELOPER_ID': 'fixture identity', 'AEGIS_MACOS_SIGNING_KEYCHAIN': 'fixture keychain'}
@@ -153,6 +155,46 @@ class StableChannelTests(unittest.TestCase):
                         pkg.stage_package(root, root / label, root, public_key, VERSION)
                     self.assertFalse((root / label).exists())
                 sign.assert_called_once()
+
+    def test_ad_hoc_stamps_marketing_version_before_signing(self):
+        info = {'AegisProductVersion': VERSION, 'CFBundleShortVersionString': '158.0.8127.89',
+                'CFBundleVersion': '8127.89'}
+        env = {'GITHUB_SHA': SOURCE, 'AEGIS_MACOS_DEVELOPER_ID': '',
+               'AEGIS_MACOS_DEVELOPER_ID_P12_BASE64': '', 'AEGIS_MACOS_SIGNING_KEYCHAIN': ''}
+
+        def command(*args):
+            if args[:4] == ('git', '-C', pkg.ROOT, 'rev-parse'):
+                return SOURCE
+            if args[:4] == ('git', '-C', pkg.ROOT, 'status'):
+                return ''
+            if args[:4] == ('ditto', '-x', '-k', archive):
+                app_contents = args[4] / 'Aegis Browser.app/Contents'
+                app_contents.mkdir(parents=True)
+                (app_contents / 'Info.plist').write_bytes(plistlib.dumps(info))
+            if Path(args[0]).name == 'hdiutil':
+                Path(args[-1]).write_bytes(b'ad-hoc')
+            return ''
+
+        def sign_plan(app, identity, *_):
+            self.assertEqual(identity, '-')
+            stamped = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+            self.assertEqual(stamped['CFBundleShortVersionString'], '0.8.0')
+            self.assertEqual(stamped['CFBundleVersion'], pkg.sparkle.bundle_version(VERSION))
+            self.assertEqual(stamped['AegisChromiumVersion'], '158.0.8127.89')
+            self.assertNotIn('SUPublicEDKey', stamped)
+            return []
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            archive = root / 'unsigned.zip'
+            with (patch.dict(os.environ, env), patch.object(pkg, 'check_inputs', return_value=archive),
+                  patch.object(pkg, 'run', side_effect=command),
+                  patch.object(pkg.packager, 'sign_plan', side_effect=sign_plan)):
+                dmg = pkg.stage_ad_hoc(root, root / 'output', VERSION)
+            self.assertEqual(dmg.read_bytes(), b'ad-hoc')
+            receipt = json.loads((root / 'output/ad-hoc.json').read_text())
+            self.assertEqual(receipt['identity'], '-')
+            self.assertFalse(receipt['developerId'])
 
     @patch.object(pub, 'accepted_metadata', side_effect=lambda *_: acceptance_record())
     def test_publish_then_resume_interrupted_channel_without_resigning(self, accepted):

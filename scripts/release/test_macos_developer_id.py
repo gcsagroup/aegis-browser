@@ -29,6 +29,10 @@ class DeveloperIdTests(unittest.TestCase):
                         Path(args[-1]).unlink()
                     if args[1] == 'find-identity':
                         return b'1) 0123456789012345678901234567890123456789 "Developer ID Application: GCSA (R3JK7R29AC)"\n'
+                    if args[1] == 'find-certificate':
+                        return b'-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'
+                    if args[0] == 'openssl':
+                        return b'notAfter=Jan  1 00:00:00 2099 GMT\n'
                     return b''
 
                 signing.setup(env, runner)
@@ -105,6 +109,10 @@ class DeveloperIdTests(unittest.TestCase):
             name = 'Developer ID Application: GCSA (R3JK7R29AC)'
             fingerprint = 'A' * 40
             def runner(args):
+                if args[0] == 'openssl':
+                    return b'notAfter=Jan  1 00:00:00 2099 GMT\n'
+                if args[1] == 'find-certificate':
+                    return b'-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'
                 self.assertEqual(args, ['security', 'find-identity', '-v', '-p', 'codesigning', str(keychain)])
                 return f'  1) {fingerprint} "{name}"\n'.encode()
 

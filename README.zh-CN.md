@@ -107,7 +107,7 @@ Windows Access 的本地核心只接收 Windows API 返回的 `SystemRoot`，用
 | 平台 | 阶段 | 状态 |
 | --- | --- | --- |
 | iOS / iPadOS | 已上架维护 | GeoSite 规则恢复与地址栏修复已合入上游 main。[源码变更](https://github.com/gcsagroup/aegis-browser/pull/287) · [美区 App Store](https://apps.apple.com/us/app/gcsa-aegis/id6827988433) · [港区 App Store](https://apps.apple.com/hk/app/gcsa-aegis/id6827988433) |
-| macOS | 发布验收 | Apple Silicon 测试 DMG 0.8.0（构建 1）已发布，采用临时签名。应用内更新已通过本地 Sparkle 更新源验证。正式 Developer ID 签名和公证发行仍待完成。[测试 DMG](https://github.com/gcsagroup/aegis-browser/releases/tag/candidate/macos/0.8.0-ad-hoc.1) · [更新验收](https://github.com/gcsagroup/aegis-browser/pull/309) |
+| macOS | 发布验收 | 三段 Bot 渠道已退役，旧测试包 [0.8.0 ad-hoc.1](https://github.com/gcsagroup/aegis-browser/releases/tag/candidate/macos/0.8.0-ad-hoc.1) 仅保留下载。当前试跑走四段 `macos-stable` 的 `ad-hoc`，不导入 Developer ID。正式签名、公证和 Sparkle 发布仍待完成。[稳定更新](docs/development/macos-stable.zh-CN.md) |
 | Windows | 同事负责 · 原生验收暂停 | 同事负责 Windows 源码移植和原生验收。runner 准入及原生构建、测试、浏览器和安装器验收按既有决定保持暂停。这条线不阻塞 iOS 或 macOS。 |
 | Android | 打包验证 | 交付流程已将 Chromium 编译与签名拆开。Alpha 0.8.0（构建 1）的打包尝试[于 2026 年 12 月 1 日失败](https://github.com/gcsagroup/aegis-browser/actions/runs/46476949318)。12 月 2 日的[重试失败](https://github.com/gcsagroup/aegis-browser/actions/runs/46828744951)，[随后一次尝试被取消](https://github.com/gcsagroup/aegis-browser/actions/runs/46881472053)。截至 12 月 4 日，上游尚未发布此构建的打包产物。 [交付流程变更](https://github.com/gcsagroup/aegis-browser/pull/310) |
 | Linux | 评估 | 已有源码和评估入口。 |

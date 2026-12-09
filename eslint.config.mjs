@@ -63,8 +63,6 @@ export default tseslint.config(
       "scripts/ci/android-operator.mjs",
       "scripts/ci/ios-delivery-bot.mjs",
       "scripts/ci/ios-operator.mjs",
-      "scripts/ci/macos-delivery-bot.mjs",
-      "scripts/ci/macos-delivery-evidence.mjs",
       "scripts/ci/macos-operator.mjs",
       "scripts/ci/fill-platform-route-defaults.mjs",
       "scripts/ci/platform-impact.mjs",
