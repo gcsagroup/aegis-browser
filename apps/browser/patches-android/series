@@ -365,10 +365,10 @@
 0364-bump-android-build-364.patch
 0365-bump-android-build-371.patch
 0366-bump-android-build-372.patch
-0367-bump-android-build-376.patch
-0368-bump-android-build-378.patch
+0371-bump-android-build-376.patch
+0372-bump-android-build-378.patch
 0367-fix-agent-card-forward-drawable.patch
 0368-restore-aegis-command-ids.patch
 0369-reject-missing-android-package-version.patch
 0370-use-chromium-engine-version-on-android.patch
-0371-bump-android-build-384.patch
+0373-bump-android-build-384.patch

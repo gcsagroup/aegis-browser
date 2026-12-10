@@ -641,8 +641,6 @@
 0641-preserve-embedded-settings-card-shadows.patch
 0642-bump-desktop-build-371.patch
 0643-bump-desktop-build-372.patch
-0641-bump-desktop-build-376.patch
-0643-bump-desktop-build-378.patch
 0644-aegis-dsh-sidebar-chat.patch
 0645-aegis-assistant-readonly-apc.patch
 0646-aegis-assistant-native-reading.patch
@@ -683,5 +681,7 @@
 0681-assistant-settings-accessible-controls.patch
 0682-fix-macos-installed-version-reads-aegis-chromium-key.patch
 0683-use-numeric-collection-revisions.patch
-0642-preserve-omnibox-permission-host-on-159.patch
-0684-bump-desktop-build-384.patch
+0684-bump-desktop-build-376.patch
+0685-bump-desktop-build-378.patch
+0686-preserve-omnibox-permission-host-on-159.patch
+0687-bump-desktop-build-384.patch
