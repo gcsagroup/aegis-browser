@@ -1,0 +1,207 @@
+From b76b3a726f18ed185f811577b585493ee138616f Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 09:53:43 +0800
+Subject: [PATCH] Fix Chromium 158 Windows installer build compatibility
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+补齐渲染器依赖，通过 Blink 公开接口注册站点格式化回调。文档语言字段遵循 Mojo 的平台范围，页面内容提取沿用 .108 的角色参数和类型化错误。
+---
+ chrome/browser/profiles/BUILD.gn              |  1 +
+ .../renderer/chrome_render_thread_observer.cc |  4 ++--
+ .../browser/page_content_proto_util.cc        | 20 ++++++++++++++-----
+ third_party/blink/public/web/blink.h          |  3 +++
+ .../renderer/controller/blink_initializer.cc  |  5 +++++
+ .../blink/renderer/core/frame/navigator.cc    |  5 +++++
+ .../ai_page_content_agent.cc                  |  4 ++--
+ 7 files changed, 33 insertions(+), 9 deletions(-)
+
+diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
+index dbc79cd4855198351a645f84fe324e0f31a77eee..6c2aa9b7472ad7e431a4c6aaa1a064dd2dec3c6c 100644
+--- a/chrome/browser/profiles/BUILD.gn
++++ b/chrome/browser/profiles/BUILD.gn
+@@ -386,6 +386,7 @@ source_set("renderer_updater") {
+ 
+   deps = [
+     "//chrome/browser:global_features",
++    "//chrome/browser/aegis",
+     "//chrome/browser/content_settings",
+     "//chrome/browser/content_settings:content_settings_factory",
+     "//chrome/browser/signin",
+diff --git a/chrome/renderer/chrome_render_thread_observer.cc b/chrome/renderer/chrome_render_thread_observer.cc
+index 8d15f27aa6fa03c7451c21597c731b6596ca16d5..68e4e56eb98f27d10ddbcad33259434874975dca 100644
+--- a/chrome/renderer/chrome_render_thread_observer.cc
++++ b/chrome/renderer/chrome_render_thread_observer.cc
+@@ -49,11 +49,11 @@
+ #include "net/base/module/net_module.h"
+ #include "net/base/net_errors.h"
+ #include "third_party/blink/public/common/aegis/fingerprint_guard.h"
+-#include "third_party/blink/renderer/core/frame/navigator.h"
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/platform/web_string.h"
+ #include "third_party/blink/public/platform/web_url.h"
++#include "third_party/blink/public/web/blink.h"
+ #include "third_party/blink/public/web/web_document.h"
+ #include "third_party/blink/public/web/web_frame.h"
+ #include "third_party/blink/public/web/web_security_policy.h"
+@@ -231,7 +231,7 @@ void ChromeRenderThreadObserver::SetInitialConfiguration(
+ 
+ void ChromeRenderThreadObserver::SetConfiguration(
+     chrome::mojom::DynamicParamsPtr params) {
+-  blink::EnsureAegisSiteFormattingCallbacks();
++  blink::InitializeAegisSiteFormatting();
+ #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
+   request_header_integrity::PlatformRuntimeHeaders::GetInstance().Set(
+       params->request_integrity_headers);
+diff --git a/components/optimization_guide/content/browser/page_content_proto_util.cc b/components/optimization_guide/content/browser/page_content_proto_util.cc
+index 11fef5e26d6c603f089535f771a4e6262dc60dab..cee4a7a34bba43b338938e879b01ebb387b285d6 100644
+--- a/components/optimization_guide/content/browser/page_content_proto_util.cc
++++ b/components/optimization_guide/content/browser/page_content_proto_util.cc
+@@ -876,7 +876,9 @@ base::expected<void, AIPageContentError> ConvertAttributes(
+             blink::mojom::AIPageContentAttributeType::kHeading ||
+         *mojom_attributes.heading_level < 1 ||
+         *mojom_attributes.heading_level > 6) {
+-      return base::unexpected("heading_level requires an HTML heading rank");
++      return base::unexpected(AIPageContentError{
++          AIPageContentExtractionStatus::kAttributeTypeMismatch,
++          "heading_level requires an HTML heading rank"});
+     }
+     proto_attributes->set_heading_level(*mojom_attributes.heading_level);
+   }
+@@ -886,7 +888,9 @@ base::expected<void, AIPageContentError> ConvertAttributes(
+     if (!mojom_attributes.heading_level.has_value() || anchor.fragment.empty() ||
+         anchor.fragment.size() > 1536 ||
+         !base::IsStringASCII(anchor.fragment)) {
+-      return base::unexpected("heading_anchor requires a bounded HTML heading fragment");
++      return base::unexpected(AIPageContentError{
++          AIPageContentExtractionStatus::kAttributeTypeMismatch,
++          "heading_anchor requires a bounded HTML heading fragment"});
+     }
+     for (size_t i = 0; i < anchor.fragment.size(); ++i) {
+       const char ch = anchor.fragment[i];
+@@ -894,12 +898,16 @@ base::expected<void, AIPageContentError> ConvertAttributes(
+         if (i + 2 >= anchor.fragment.size() ||
+             !base::IsHexDigit(anchor.fragment[i + 1]) ||
+             !base::IsHexDigit(anchor.fragment[i + 2])) {
+-          return base::unexpected("heading_anchor has invalid percent encoding");
++          return base::unexpected(AIPageContentError{
++              AIPageContentExtractionStatus::kAttributeTypeMismatch,
++              "heading_anchor has invalid percent encoding"});
+         }
+         i += 2;
+       } else if (!base::IsAsciiAlphaNumeric(ch) &&
+                  std::string_view("-._~!()*/").find(ch) == std::string_view::npos) {
+-        return base::unexpected("heading_anchor is not an encoded component");
++        return base::unexpected(AIPageContentError{
++            AIPageContentExtractionStatus::kAttributeTypeMismatch,
++            "heading_anchor is not an encoded component"});
+       }
+     }
+     auto* converted = proto_attributes->mutable_heading_anchor();
+@@ -941,7 +949,9 @@ base::expected<void, AIPageContentError> ConvertAttributes(
+         mojom_attributes.table_data || mojom_attributes.table_row_data ||
+         mojom_attributes.iframe_data ||
+         mojom_attributes.editable_root_text->size() > 64 * 1024) {
+-      return base::unexpected("Invalid complete editable root text metadata");
++      return base::unexpected(AIPageContentError{
++          AIPageContentExtractionStatus::kAttributeTypeMismatch,
++          "Invalid complete editable root text metadata"});
+     }
+     auto* control = proto_attributes->mutable_form_control_data();
+     control->set_form_control_type(proto::FORM_CONTROL_TYPE_CONTENT_EDITABLE);
+diff --git a/third_party/blink/public/web/blink.h b/third_party/blink/public/web/blink.h
+index eed893864a344767a9d9df6fab71866065d19a9a..3abe032283eb77055d461accb41078fb7ea35d48 100644
+--- a/third_party/blink/public/web/blink.h
++++ b/third_party/blink/public/web/blink.h
+@@ -151,6 +151,9 @@ BLINK_EXPORT bool IsIsolatedContext();
+ BLINK_EXPORT void SetCorsExemptHeaderList(
+     const std::vector<WebString>& web_cors_exempt_header_list);
+ 
++// 在渲染线程接收站点设置时注册语言和时区回调；重复调用复用现有注册。
++BLINK_EXPORT void InitializeAegisSiteFormatting();
++
+ // Notification the process hosting blink is in the foreground/background.
+ BLINK_EXPORT void OnProcessForegrounded();
+ BLINK_EXPORT void OnProcessBackgrounded();
+diff --git a/third_party/blink/renderer/controller/blink_initializer.cc b/third_party/blink/renderer/controller/blink_initializer.cc
+index cfced2ae753c8f78b0c3ae1bf9b1b8a65999f894..deebfdf2441bb08862d664dc37d026db9b3ce979 100644
+--- a/third_party/blink/renderer/controller/blink_initializer.cc
++++ b/third_party/blink/renderer/controller/blink_initializer.cc
+@@ -60,6 +60,7 @@
+ #include "third_party/blink/renderer/core/execution_context/agent.h"
+ #include "third_party/blink/renderer/core/frame/display_cutout_client_impl.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
++#include "third_party/blink/renderer/core/frame/navigator.h"
+ #include "third_party/blink/renderer/core/loader/loader_factory_for_frame.h"
+ #include "third_party/blink/renderer/modules/ml/webnn/webnn_introspection_impl.h"
+ #include "third_party/blink/renderer/platform/bindings/v8_per_isolate_data.h"
+@@ -357,6 +358,10 @@ void BlinkInitializer::OnClearWindowObjectInMainWorld(
+   ModulesInitializer::OnClearWindowObjectInMainWorld(document, settings);
+ }
+ 
++void InitializeAegisSiteFormatting() {
++  EnsureAegisSiteFormattingCallbacks();
++}
++
+ // Function defined in third_party/blink/public/web/blink.h.
+ void OnProcessForegrounded() {
+   Partitions::AdjustPartitionsForForeground();
+diff --git a/third_party/blink/renderer/core/frame/navigator.cc b/third_party/blink/renderer/core/frame/navigator.cc
+index 200a4750168dad28f73e922270272f9c21ddd042..0c8ebb7ad25a50073d13d653669e899cafca0351 100644
+--- a/third_party/blink/renderer/core/frame/navigator.cc
++++ b/third_party/blink/renderer/core/frame/navigator.cc
+@@ -85,6 +85,8 @@ void PublishSiteFormatting(v8::Isolate* isolate) {
+   if (context && context->GetSecurityOrigin()) {
+     const std::string host = context->GetSecurityOrigin()->Host().Utf8();
+     std::string language = blink::aegis::SiteContentLanguageForHost(host);
++    // 文档语言字段只在 macOS 传输，其他平台沿用按主机选定的语言。
++#if BUILDFLAG(IS_MAC)
+     if (auto* window = DynamicTo<LocalDOMWindow>(context)) {
+       if (LocalFrame* frame = window->GetFrame();
+           frame && frame->Loader().GetDocumentLoader()) {
+@@ -94,6 +96,7 @@ void PublishSiteFormatting(v8::Isolate* isolate) {
+         }
+       }
+     }
++#endif
+     WriteBounded(g_site_formatting.language, language);
+     WriteBounded(g_site_formatting.time_zone,
+                  blink::aegis::SiteTimeZoneForHost(host));
+@@ -189,11 +192,13 @@ String Navigator::GetAcceptLanguages() {
+     return DefaultLanguage();
+ 
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_MAC)
+   if (frame->Loader().GetDocumentLoader()) {
+     const auto& settings = frame->GetContentSettings();
+     if (settings && !settings->site_content_language.empty())
+       return String::FromUtf8(settings->site_content_language);
+   }
++#endif
+   // 空白 iframe 没有自己的文档语言，按同源主机使用本站语言，避免和主页面不一致。
+   if (const SecurityOrigin* origin = DomWindow()->GetSecurityOrigin()) {
+     const std::string language =
+diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
+index fc722ea2b6fee36a5818c45f448c1a8c4188b86e..1bea43cbcdd5e3e2ac7f1ac35b6e54c617429557 100644
+--- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
++++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
+@@ -2158,7 +2158,7 @@ bool ProcessAriaStateButtonNode(
+       !EqualIgnoringAsciiCase(checked, "false")) {
+     return false;
+   }
+-  return ProcessAriaFormControlNode(object, element, attributes);
++  return ProcessAriaFormControlNode(element, role, attributes);
+ }
+ 
+ // Returns a modal/modeless dialog attribute type if relevant.
+@@ -3359,7 +3359,7 @@ AIPageContentAgent::ContentBuilder::MaybeGenerateContentNodeImpl(
+   attributes.redaction_decision = GetRedactionDecision(object);
+   // Compute state that is used to decide whether this node generates a
+   // ContentNode before making the decision below.
+-  const auto* element = DynamicTo<Element>(object.GetNode());
++  auto* const element = DynamicTo<Element>(object.GetNode());
+   // Resolve the explicit role once for all node metadata, in both modes.
+   // Native or implicit roles must not supply ARIA-only semantics.
+   const ax::mojom::blink::Role aria_role =

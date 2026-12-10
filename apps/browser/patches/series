@@ -681,10 +681,8 @@
 0681-assistant-settings-accessible-controls.patch
 0682-fix-macos-installed-version-reads-aegis-chromium-key.patch
 0683-use-numeric-collection-revisions.patch
-0684-adapt-apc-state-and-editable-root-calls-to-158.patch
-0685-keep-renderer-configuration-on-public-dependencies.patch
-0686-match-document-language-reader-platforms.patch
-0687-adapt-content-validation-to-typed-errors.patch
+0684-fix-windows-installer-build-compatibility.patch
+# Upstream #369 supersedes the local 0684/0685/0686/0687 build adaptations.
 0688-isolate-native-assistant-settings-and-sync-regressions.patch
 0689-align-158-native-regression-observation.patch
 0690-use-content-unit-test-entry.patch

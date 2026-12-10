@@ -3359,7 +3359,7 @@ AIPageContentAgent::ContentBuilder::MaybeGenerateContentNodeImpl(
   attributes.redaction_decision = GetRedactionDecision(object);
   // Compute state that is used to decide whether this node generates a
   // ContentNode before making the decision below.
-  const auto* element = DynamicTo<Element>(object.GetNode());
+  auto* const element = DynamicTo<Element>(object.GetNode());
   // Resolve the explicit role once for all node metadata, in both modes.
   // Native or implicit roles must not supply ARIA-only semantics.
   const ax::mojom::blink::Role aria_role =
@@ -3462,8 +3462,7 @@ AIPageContentAgent::ContentBuilder::MaybeGenerateContentNodeImpl(
           mojom::blink::FormControlType::kButtonButton;
     }
   } else if (const auto value = element && actionable_mode() && IsVisible(object)
-                 ? GetEditableRootTextForReplacement(
-                       WebElement(DynamicTo<Element>(object.GetNode())))
+                 ? GetEditableRootTextForReplacement(WebElement(element))
                  : std::nullopt;
              value) {
     // One shared complete-root value definition is also used for native CAS.
