@@ -1,0 +1,1039 @@
+From 0a12012f2b9de8ca4bb604cd3d91fa43386b6983 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 11:58:08 +0800
+Subject: [PATCH] Keep uninstall consent and progress in one window and repair
+ desktop launch
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+由 setup 持有确认窗口直到清理完成。对同一用户的提升桌面只用经过验证的普通权限启动浏览器。
+---
+ chrome/browser/chrome_browser_main_win.cc     |   1 +
+ chrome/installer/aegis_install_progress.h     |   8 +-
+ .../mini_installer/aegis_install_ui.cc        | 141 ++++++++++++++++--
+ .../mini_installer/aegis_install_ui.h         |  26 +++-
+ .../aegis_install_ui_unittest.cc              |  67 +++++++++
+ .../mini_installer/mini_installer.cc          |  16 +-
+ chrome/installer/setup/BUILD.gn               |   2 +-
+ .../setup/aegis_install_progress_unittest.cc  |   7 +-
+ chrome/installer/setup/aegis_launch_policy.h  |  26 ++--
+ .../setup/aegis_launch_policy_unittest.cc     |  44 ++----
+ chrome/installer/setup/installer_state.cc     |   4 +
+ chrome/installer/setup/installer_state.h      |   2 +
+ chrome/installer/setup/launch_chrome.cc       |  72 +++++++++
+ chrome/installer/setup/launch_chrome.h        |   4 +
+ chrome/installer/setup/setup_main.cc          |  68 ++++-----
+ chrome/installer/setup/uninstall.cc           |  47 +++++-
+ chrome/installer/setup/uninstall.h            |  17 ++-
+ chrome/installer/util/BUILD.gn                |   7 +
+ .../prebuild/create_installer_string_rc.py    |   5 +
+ 19 files changed, 442 insertions(+), 122 deletions(-)
+ mode change 100755 => 100644 chrome/installer/util/prebuild/create_installer_string_rc.py
+
+diff --git a/chrome/browser/chrome_browser_main_win.cc b/chrome/browser/chrome_browser_main_win.cc
+index 77844751fad6de3fec9e1103176e29a994d1b24c..b50a519c4b619da5336fbe1bf9ed16cbdbe00586 100644
+--- a/chrome/browser/chrome_browser_main_win.cc
++++ b/chrome/browser/chrome_browser_main_win.cc
+@@ -135,6 +135,7 @@
+ #include "ui/gfx/system_fonts_win.h"
+ #include "ui/gfx/win/crash_id_helper.h"
+ #include "ui/strings/grit/app_locale_settings.h"
++#include "ui/strings/grit/ui_strings.h"
+ 
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ #include "chrome/browser/platform_experience/installer/installer_win.h"
+diff --git a/chrome/installer/aegis_install_progress.h b/chrome/installer/aegis_install_progress.h
+index d1476de4cdcddb9f99ac50ddb52b0d6153456ec9..e024c92ff09e9af39f9e56aa2d5f1515529f1f39 100644
+--- a/chrome/installer/aegis_install_progress.h
++++ b/chrome/installer/aegis_install_progress.h
+@@ -19,7 +19,9 @@ enum class Phase : unsigned {
+   kInstalling,
+   kConfiguring,
+   kFinishing,
+-  kRollingBack
++  kRollingBack,
++  // 仅传递启动提示，安装结果仍由 setup 的退出状态决定。
++  kManualLaunch
+ };
+ // setup 在用户确认后按清理顺序报告阶段；该枚举仅用于本进程展示，不写入安装
+ // IPC。
+@@ -103,7 +105,7 @@ class ProgressChannel {
+   void Write(Phase phase, int percent) const {
+     if (!packet_ ||
+         static_cast<unsigned>(phase) >
+-            static_cast<unsigned>(Phase::kRollingBack) ||
++            static_cast<unsigned>(Phase::kManualLaunch) ||
+         percent < -1 || percent > 99)
+       return;
+     DWORD value = 0xa6010000u | (static_cast<unsigned>(phase) << 8) |
+@@ -120,7 +122,7 @@ class ProgressChannel {
+     unsigned phase = (value >> 8) & 255;
+     unsigned percent = value & 255;
+     if ((value & 0xffff0000u) != 0xa6010000u ||
+-        phase > static_cast<unsigned>(Phase::kRollingBack) ||
++        phase > static_cast<unsigned>(Phase::kManualLaunch) ||
+         (percent > 99 && percent != 255))
+       return false;
+     *progress = {static_cast<Phase>(phase),
+diff --git a/chrome/installer/mini_installer/aegis_install_ui.cc b/chrome/installer/mini_installer/aegis_install_ui.cc
+index 9f2fb162819a93e4ea0153c8aeeabc0ea7b6834a..66e19f0a7e3375c259a2aa857506b44888305ae3 100644
+--- a/chrome/installer/mini_installer/aegis_install_ui.cc
++++ b/chrome/installer/mini_installer/aegis_install_ui.cc
+@@ -14,6 +14,8 @@
+ 
+ namespace mini_installer {
+ namespace {
++constexpr int kAcceptId = 101;
++constexpr int kDataId = 102;
+ constexpr UINT kFinished = WM_APP + 2;
+ // setup 的稳定退出码 installer::EXISTING_VERSION_LAUNCHED；避免引入 util/CRT 依赖。
+ constexpr DWORD kExistingVersionLaunched = 3;
+@@ -84,10 +86,20 @@ AegisInstallUi::AegisInstallUi(bool interactive)
+ 
+ AegisInstallUi::AegisInstallUi(bool interactive,
+                                Operation operation,
+-                               UINT icon_id)
+-    : interactive_(interactive), operation_(operation), icon_id_(icon_id) {
++                               UINT icon_id,
++                               const UninstallPrompt* prompt)
++    : prompt_(prompt),
++      awaiting_(prompt != nullptr),
++      interactive_(interactive),
++      operation_(operation),
++      icon_id_(icon_id) {
+   if (!interactive_)
+     return;
++  if (prompt_) {
++    accepted_ = ::CreateEvent(nullptr, TRUE, FALSE, nullptr);
++    if (!accepted_)
++      return;
++  }
+   ready_ = ::CreateEvent(nullptr, TRUE, FALSE, nullptr);
+   if (ready_) {
+     thread_ = ::CreateThread(nullptr, 0, ThreadMain, this, 0, nullptr);
+@@ -104,6 +116,29 @@ AegisInstallUi::~AegisInstallUi() {
+   }
+   if (ready_)
+     ::CloseHandle(ready_);
++  if (accepted_)
++    ::CloseHandle(accepted_);
++}
++
++AegisInstallUi::Choice AegisInstallUi::WaitForUninstallChoice() {
++  if (!accepted_ || !thread_ || !window_)
++    return Choice::kCancel;
++  HANDLE events[] = {accepted_, thread_};
++  return ::WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0
++             ? choice_
++             : Choice::kCancel;
++}
++
++void AegisInstallUi::EndPrompt() {
++  if (!awaiting_)
++    return;
++  awaiting_ = false;
++  ::ShowWindow(accept_, SW_HIDE);
++  ::ShowWindow(cancel_, SW_HIDE);
++  ::ShowWindow(data_, SW_HIDE);
++  ::SetFocus(window_);
++  LayoutControls();
++  ::ShowWindow(progress_, SW_SHOW);
+ }
+ 
+ void AegisInstallUi::Installing() {
+@@ -126,7 +161,8 @@ void AegisInstallUi::UpdateUninstallStage(
+ 
+ void AegisInstallUi::Finish(DWORD exit_code, bool restart_required) {
+   if (window_) {
+-    ::PostMessage(window_, kFinished, exit_code, restart_required);
++    ::PostMessage(window_, kFinished, exit_code,
++                  restart_required || manual_launch_);
+   } else if (interactive_ && operation_ == Operation::kUninstall) {
+     if (exit_code || restart_required) {
+       ::MessageBox(nullptr,
+@@ -168,6 +204,19 @@ void AegisInstallUi::CreateControls() {
+       window_, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+   ::SetWindowSubclass(close_, CloseButtonProc, 1,
+                       reinterpret_cast<DWORD_PTR>(this));
++  if (prompt_) {
++    auto button = [this](const wchar_t* caption, int id, DWORD kind) {
++      return ::CreateWindow(
++          L"BUTTON", caption, WS_CHILD | WS_VISIBLE | WS_TABSTOP | kind, 0, 0,
++          0, 0, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
++          nullptr, nullptr);
++    };
++    data_ = button(prompt_->data, kDataId, BS_AUTOCHECKBOX | BS_MULTILINE);
++    accept_ = button(prompt_->accept, kAcceptId, BS_OWNERDRAW);
++    cancel_ = button(prompt_->cancel, IDCANCEL, BS_OWNERDRAW);
++    ::SetWindowText(status_, prompt_->question);
++    ::ShowWindow(progress_, SW_HIDE);
++  }
+   LayoutControls();
+   UpdateAppearance();
+   UpdateFrame();
+@@ -181,7 +230,11 @@ void AegisInstallUi::LayoutControls() {
+   move(logo_, 280, 62, 80, 80);
+   move(title_, 40, 164, 560, 48);
+   move(progress_, 96, 280, 448, 4);
+-  move(status_, 60, 308, 520, 28);
++  move(status_, 40, awaiting_ ? 228 : 308, 560, awaiting_ ? 42 : 28);
++  if (awaiting_) {
++    move(accept_, 204, 320, 112, 44);
++    move(cancel_, 324, 320, 112, 44);
++  }
+   move(close_, 264, 344, 112, 40);
+ 
+   // 先替换字体、图标再释放旧资源；低资源时沿用原资源保持可读。
+@@ -201,6 +254,18 @@ void AegisInstallUi::LayoutControls() {
+                 TRUE);
+   ::SendMessage(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+   ::SendMessage(close_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
++  if (awaiting_) {
++    const HWND controls[] = {data_, accept_, cancel_};
++    for (HWND control : controls)
++      ::SendMessage(control, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
++    // 使用系统测量的复选框宽度，使不同语言居中，长文本可在窗内换行。
++    SIZE size = {};
++    ::SendMessage(data_, BCM_GETIDEALSIZE, 0, reinterpret_cast<LPARAM>(&size));
++    int width = size.cx > 0 ? ::MulDiv(size.cx, 96, dpi_) + 6 : 320;
++    if (width > 560)
++      width = 560;
++    move(data_, (kWidth - width) / 2, 268, width, 44);
++  }
+   if (old_title)
+     ::DeleteObject(old_title);
+   if (old_body)
+@@ -372,6 +437,9 @@ void AegisInstallUi::PaintCloseButton(const DRAWITEMSTRUCT& item) {
+                   : close_hover_ ? RGB(0, 110, 141)
+                   : focused      ? RGB(0, 116, 148)
+                                  : kAccent;
++  const bool secondary = item.hwndItem == cancel_;
++  if (secondary)
++    fill = pressed ? RGB(214, 224, 234) : kTrack;
+   if (high_contrast_)
+     fill = ::GetSysColor(COLOR_HIGHLIGHT);
+   // 清空整个控件，不保留默认底纹或外圈；焦点使用内部颜色和下划线表示。
+@@ -383,10 +451,13 @@ void AegisInstallUi::PaintCloseButton(const DRAWITEMSTRUCT& item) {
+   ::InflateRect(&body, -Scale(2), -Scale(2));
+   FillRounded(item.hDC, body, Scale(12), fill);
+   ::SetBkMode(item.hDC, TRANSPARENT);
+-  ::SetTextColor(item.hDC, high_contrast_ ? ::GetSysColor(COLOR_HIGHLIGHTTEXT)
+-                                          : RGB(255, 255, 255));
++  ::SetTextColor(item.hDC, high_contrast_
++                               ? ::GetSysColor(COLOR_HIGHLIGHTTEXT)
++                               : (secondary ? kInk : RGB(255, 255, 255)));
+   ::SelectObject(item.hDC, font_);
+-  ::DrawText(item.hDC, L"关闭", -1, &body,
++  wchar_t caption[128] = {};
++  ::GetWindowText(item.hwndItem, caption, _countof(caption));
++  ::DrawText(item.hDC, caption, -1, &body,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+   if (focused) {
+     RECT marker = {body.left + (body.right - body.left - Scale(24)) / 2,
+@@ -458,7 +529,17 @@ DWORD WINAPI AegisInstallUi::ThreadMain(void* context) {
+   if (self->window_) {
+     self->dpi_ = ::GetDpiForWindow(self->window_);
+     self->CreateControls();
++    if (self->awaiting_ &&
++        (!self->accept_ || !self->cancel_ || !self->data_ || !self->status_ ||
++         !self->progress_ || !self->close_)) {
++      ::DestroyWindow(self->window_);
++      self->window_ = nullptr;
++    }
++  }
++  if (self->window_) {
+     ::ShowWindow(self->window_, SW_SHOWNORMAL);
++    if (self->awaiting_)
++      ::SetFocus(self->window_);
+     ::UpdateWindow(self->window_);
+   }
+   // 发布 window_ 和控件后再放行安装线程；此后 UI 状态只在此线程改变。
+@@ -466,6 +547,14 @@ DWORD WINAPI AegisInstallUi::ThreadMain(void* context) {
+   if (self->window_) {
+     MSG message;
+     while (::GetMessage(&message, nullptr, 0, 0) > 0) {
++      // 无默认卸载按钮；只有用户把焦点移到按钮后，回车才执行该按钮。
++      if (self->awaiting_ && message.message == WM_KEYDOWN &&
++          message.wParam == VK_RETURN) {
++        HWND focus = ::GetFocus();
++        if (focus == self->accept_ || focus == self->cancel_)
++          ::SendMessage(focus, BM_CLICK, 0, 0);
++        continue;
++      }
+       if (!::IsDialogMessage(self->window_, &message)) {
+         ::TranslateMessage(&message);
+         ::DispatchMessage(&message);
+@@ -527,7 +616,8 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
+       return 0;  // 固定尺寸安装窗不接受标题区双击最大化。
+     case WM_SYSCOMMAND:
+       if ((wparam & 0xfff0) == SC_SIZE || (wparam & 0xfff0) == SC_MAXIMIZE ||
+-          ((wparam & 0xfff0) == SC_CLOSE && !self->complete_))
++          ((wparam & 0xfff0) == SC_CLOSE && !self->awaiting_ &&
++           !self->complete_))
+         return 0;
+       break;
+     case WM_ERASEBKGND: {
+@@ -554,7 +644,7 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
+               : static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH)));
+     }
+     case WM_DRAWITEM:
+-      if (wparam == IDOK) {
++      if (wparam == IDOK || wparam == kAcceptId || wparam == IDCANCEL) {
+         self->PaintCloseButton(*reinterpret_cast<DRAWITEMSTRUCT*>(lparam));
+         return TRUE;
+       }
+@@ -586,6 +676,7 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
+     case kFinished: {
+       if (self->complete_)
+         return 0;
++      self->EndPrompt();
+       self->complete_ = true;
+       const bool uninstall = self->operation_ == Operation::kUninstall;
+       const bool existing_version =
+@@ -607,7 +698,10 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
+           status = lparam ? L"请重启 Windows 以完成卸载" : L"卸载完成";
+         }
+         ::SetWindowText(self->status_, status);
+-        if (uninstall && lparam) {
++        if (lparam && !existing_version) {
++          if (!uninstall)
++            ::SetWindowText(self->status_,
++                            L"安装完成，请从桌面或开始菜单打开 Aegis Browser");
+           ::ShowWindow(self->close_, SW_SHOW);
+           return 0;
+         }
+@@ -624,9 +718,12 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
+                       : L"安装未完成（错误代码：%1!u!）",
+             0, 0, detail, sizeof(detail) / sizeof(detail[0]),
+             reinterpret_cast<va_list*>(&code));
+-        ::SetWindowText(
+-            self->status_,
+-            detail[0] ? detail : (uninstall ? L"卸载未完成" : L"安装未完成"));
++        ::SetWindowText(self->status_,
++                        uninstall && wparam == ERROR_BUSY
++                            ? L"请关闭 Aegis Browser 后重新卸载"
++                        : detail[0]
++                            ? detail
++                            : (uninstall ? L"卸载未完成" : L"安装未完成"));
+         ::ShowWindow(self->close_, SW_SHOW);
+         ::SetFocus(self->close_);
+       }
+@@ -640,11 +737,27 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
+         self->RefreshProgress();
+       return 0;
+     case WM_COMMAND:
++      if (self->awaiting_) {
++        if (LOWORD(wparam) == IDCANCEL) {
++          ::DestroyWindow(window);
++        } else if (LOWORD(wparam) == kAcceptId &&
++                   HIWORD(wparam) == BN_CLICKED &&
++                   reinterpret_cast<HWND>(lparam) == self->accept_) {
++          self->choice_ =
++              ::SendMessage(self->data_, BM_GETCHECK, 0, 0) == BST_CHECKED
++                  ? Choice::kDeleteData
++                  : Choice::kKeepData;
++          self->EndPrompt();
++          self->ShowUninstallStage(aegis_installer::UninstallStage::kPreparing);
++          ::SetEvent(self->accepted_);
++        }
++        return 0;
++      }
+       if (LOWORD(wparam) == IDOK && self->complete_)
+         ::DestroyWindow(window);
+       return 0;
+     case WM_CLOSE:
+-      if (self->complete_)
++      if (self->complete_ || self->awaiting_)
+         ::DestroyWindow(window);
+       return 0;
+     case WM_DESTROY:
+diff --git a/chrome/installer/mini_installer/aegis_install_ui.h b/chrome/installer/mini_installer/aegis_install_ui.h
+index 264c87375fc62a7908c582021e81dff0b265b6a5..3c8015bf517a3dee52d7794ffc2cf84694a16096 100644
+--- a/chrome/installer/mini_installer/aegis_install_ui.h
++++ b/chrome/installer/mini_installer/aegis_install_ui.h
+@@ -17,7 +17,22 @@ class AegisInstallUi {
+   explicit AegisInstallUi(bool interactive);
+   // setup 使用自己的资源图标；卸载阶段在调用线程报告，界面线程负责绘制。
+   enum class Operation { kInstall, kUninstall };
+-  AegisInstallUi(bool interactive, Operation operation, UINT icon_id);
++  // setup 提供本地化文案，指针须在窗口整个生命周期内有效。
++  struct UninstallPrompt {
++    const wchar_t* question;
++    const wchar_t* data;
++    const wchar_t* accept;
++    const wchar_t* cancel;
++  };
++  enum class Choice { kCancel, kKeepData, kDeleteData };
++  AegisInstallUi(bool interactive,
++                 Operation operation,
++                 UINT icon_id,
++                 const UninstallPrompt* prompt = nullptr);
++  // 只有明确点击卸载才能放行清理。窗口创建失败、取消或意外退出均保留资料。
++  Choice WaitForUninstallChoice();
++  // 调用线程在 setup 退出后设置提示；最终成功页保留到用户关闭。
++  void RequireManualLaunch() { manual_launch_ = true; }
+   ~AegisInstallUi();
+   AegisInstallUi(const AegisInstallUi&) = delete;
+   AegisInstallUi& operator=(const AegisInstallUi&) = delete;
+@@ -53,6 +68,7 @@ class AegisInstallUi {
+                                           UINT_PTR subclass_id,
+                                           DWORD_PTR context);
+   void CreateControls();
++  void EndPrompt();
+   void UpdateFrame();
+   void ShowProgress(aegis_installer::Progress progress);
+   void LayoutControls();
+@@ -67,6 +83,14 @@ class AegisInstallUi {
+ 
+   HANDLE thread_ = nullptr;
+   HANDLE ready_ = nullptr;
++  HANDLE accepted_ = nullptr;
++  Choice choice_ = Choice::kCancel;
++  const UninstallPrompt* const prompt_;
++  bool awaiting_;
++  bool manual_launch_ = false;
++  HWND accept_ = nullptr;
++  HWND cancel_ = nullptr;
++  HWND data_ = nullptr;
+   HWND window_ = nullptr;
+   HWND logo_ = nullptr;
+   HWND title_ = nullptr;
+diff --git a/chrome/installer/mini_installer/aegis_install_ui_unittest.cc b/chrome/installer/mini_installer/aegis_install_ui_unittest.cc
+index 54b9c18dc6e6712c0bdedc158b429a554087414f..43405941b85daee4a016ee6eb1224cf45a87a57e 100644
+--- a/chrome/installer/mini_installer/aegis_install_ui_unittest.cc
++++ b/chrome/installer/mini_installer/aegis_install_ui_unittest.cc
+@@ -125,6 +125,73 @@ TEST(AegisInstallUiTest, SuccessShowsStagesAndClosesAutomatically) {
+   EXPECT_EQ(nullptr, OwnWindow());
+ }
+ 
++// 同一 HWND 贯穿确认、清理与结果；默认保留资料，只有主动勾选才删除。
++TEST(AegisInstallUiTest, OneWindowFromConsentThroughResult) {
++  const AegisInstallUi::UninstallPrompt prompt{L"确认卸载？", L"删除浏览数据",
++                                               L"卸载", L"取消"};
++  for (bool erase : {false, true}) {
++    AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101,
++                      &prompt);
++    HWND window = OwnWindow();
++    EXPECT_TRUE(WaitForText(window, prompt.question));
++    HWND checkbox = ::FindWindowEx(window, nullptr, L"Button", prompt.data);
++    HWND accept = ::FindWindowEx(window, nullptr, L"Button", prompt.accept);
++    HWND progress = ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr);
++    GUITHREADINFO gui{sizeof(gui)};
++    EXPECT_TRUE(
++        ::GetGUIThreadInfo(::GetWindowThreadProcessId(window, nullptr), &gui));
++    EXPECT_NE(accept, gui.hwndFocus);
++    EXPECT_NE(::GetDlgItem(window, IDCANCEL), gui.hwndFocus);
++    EXPECT_FALSE(::IsWindowVisible(progress));
++    EXPECT_EQ(BST_UNCHECKED, ::SendMessage(checkbox, BM_GETCHECK, 0, 0));
++    ::SendMessage(window, WM_COMMAND, IDOK, 0);
++    EXPECT_TRUE(::IsWindowVisible(accept));
++    if (erase)
++      ::SendMessage(checkbox, BM_CLICK, 0, 0);
++    ::SendMessage(accept, BM_CLICK, 0, 0);
++    EXPECT_EQ(erase ? AegisInstallUi::Choice::kDeleteData
++                    : AegisInstallUi::Choice::kKeepData,
++              ui.WaitForUninstallChoice());
++    EXPECT_TRUE(WaitForText(window, L"正在准备卸载"));
++    EXPECT_FALSE(::IsWindowVisible(checkbox));
++    EXPECT_TRUE(::IsWindowVisible(progress));
++    ui.UpdateUninstallStage(aegis_installer::UninstallStage::kFiles);
++    EXPECT_TRUE(WaitForText(window, L"正在删除程序文件"));
++    ui.Finish(0);
++    EXPECT_TRUE(WaitForText(window, L"卸载完成"));
++    EXPECT_EQ(window, OwnWindow());
++    EXPECT_EQ(100, ::SendMessage(progress, PBM_GETPOS, 0, 0));
++  }
++}
++
++TEST(AegisInstallUiTest, DismissalNeverAuthorizesRemoval) {
++  const AegisInstallUi::UninstallPrompt prompt{L"确认？", L"资料", L"卸载",
++                                               L"取消"};
++  for (bool cancel_button : {true, false}) {
++    AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101,
++                      &prompt);
++    HWND window = OwnWindow();
++    if (cancel_button)
++      ::SendMessage(::GetDlgItem(window, IDCANCEL), BM_CLICK, 0, 0);
++    else
++      ::SendMessage(window, WM_CLOSE, 0, 0);
++    EXPECT_EQ(AegisInstallUi::Choice::kCancel, ui.WaitForUninstallChoice());
++  }
++}
++
++TEST(AegisInstallUiTest, ManualLaunchKeepsSuccessVisibleAtFullProgress) {
++  AegisInstallUi ui(true);
++  HWND window = OwnWindow();
++  ui.RequireManualLaunch();
++  ui.Finish(0);
++  EXPECT_TRUE(WaitForText(window, L"安装完成，请从桌面"));
++  EXPECT_EQ(100, ::SendMessage(
++                     ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr),
++                     PBM_GETPOS, 0, 0));
++  EXPECT_TRUE(::IsWindowVisible(::GetDlgItem(window, IDOK)));
++  ::SendMessage(window, WM_CLOSE, 0, 0);
++}
++
+ TEST(AegisInstallUiTest, UninstallAdvancesWithWorkAndCompletes) {
+   using Stage = aegis_installer::UninstallStage;
+   AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101);
+diff --git a/chrome/installer/mini_installer/mini_installer.cc b/chrome/installer/mini_installer/mini_installer.cc
+index 7660788c529cd4278d5bfe5d33ac72054f6f042e..9c32750bfbfc5c08181bcc0591fc9782f53a2d63 100644
+--- a/chrome/installer/mini_installer/mini_installer.cc
++++ b/chrome/installer/mini_installer/mini_installer.cc
+@@ -546,11 +546,17 @@ ProcessExitResult RunSetup(const Configuration& configuration,
+     return ProcessExitResult(COMMAND_STRING_OVERFLOW);
+   // 通道无法建立时仍显示通用安装状态；可靠的阶段数据到达后会替换此提示。
+   ui.Installing();
+-  return RunProcessAndWait(setup_exe.get(), cmd_line.get(),
+-                           RUN_SETUP_FAILED_FILE_NOT_FOUND,
+-                           RUN_SETUP_FAILED_PATH_NOT_FOUND,
+-                           RUN_SETUP_FAILED_COULD_NOT_CREATE_PROCESS,
+-                           channel_ready ? &channel : nullptr, ui);
++  auto result = RunProcessAndWait(setup_exe.get(), cmd_line.get(),
++                                  RUN_SETUP_FAILED_FILE_NOT_FOUND,
++                                  RUN_SETUP_FAILED_PATH_NOT_FOUND,
++                                  RUN_SETUP_FAILED_COULD_NOT_CREATE_PROCESS,
++                                  channel_ready ? &channel : nullptr, ui);
++  // 最后一次写入可能晚于进度轮询；子进程退出后再读取最终提示。
++  aegis_installer::Progress final;
++  if (channel.Read(&final) &&
++      final.phase == aegis_installer::Phase::kManualLaunch)
++    ui.RequireManualLaunch();
++  return result;
+ }
+ 
+ // Deletes the files extracted by UnpackBinaryResources and the work directory
+diff --git a/chrome/installer/setup/BUILD.gn b/chrome/installer/setup/BUILD.gn
+index 66f378a9c5281f47826b123844b5f16a4e3018a6..0a4675474f27549c1f51b406673248da4477d09b 100644
+--- a/chrome/installer/setup/BUILD.gn
++++ b/chrome/installer/setup/BUILD.gn
+@@ -11,7 +11,6 @@ import("//testing/test.gni")
+ if (is_win) {
+   executable("setup") {
+     sources = [
+-      "aegis_launch_policy.h",
+       "setup.rc",
+       "setup_main.cc",
+       "setup_main.h",
+@@ -81,6 +80,7 @@ if (is_win) {
+       "installer_state.h",
+       "last_breaking_installer_version.cc",
+       "last_breaking_installer_version.h",
++      "aegis_launch_policy.h",
+       "launch_chrome.cc",
+       "launch_chrome.h",
+       "modify_params.h",
+diff --git a/chrome/installer/setup/aegis_install_progress_unittest.cc b/chrome/installer/setup/aegis_install_progress_unittest.cc
+index 4c862a31758114fc434695ff7d5bb4cbb1ec08d8..31fec4a0cc41f7bf5e322e03db6ed5c28b183001 100644
+--- a/chrome/installer/setup/aegis_install_progress_unittest.cc
++++ b/chrome/installer/setup/aegis_install_progress_unittest.cc
+@@ -143,13 +143,18 @@ TEST(AegisInstallProgressTest, MeasuredStagesNeverDeclareOverallSuccess) {
+   ASSERT_TRUE(channel.Read(&progress));
+   EXPECT_EQ(Phase::kRollingBack, progress.phase);
+   EXPECT_EQ(-1, progress.percent);
++  // 启动失败提示只携带展示信息，不能伪造 100% 或改变安装结果。
++  state.ReportBrowserLaunchFailure();
++  ASSERT_TRUE(channel.Read(&progress));
++  EXPECT_EQ(Phase::kManualLaunch, progress.phase);
++  EXPECT_EQ(-1, progress.percent);
+   // 静默调用即便携带通道参数也不应写入交互 UI。
+   command.RemoveSwitch("aegis-interactive-install");
+   state.Initialize(command, preferences, machine);
+   state.SetStage(installer::EXECUTING);
+   state.ReportInstallProgress(4, 4);
+   ASSERT_TRUE(channel.Read(&progress));
+-  EXPECT_EQ(Phase::kRollingBack, progress.phase);
++  EXPECT_EQ(Phase::kManualLaunch, progress.phase);
+ }
+ 
+ TEST(AegisInstallProgressTest, FileAndMemoryUnpackReportActualPayload) {
+diff --git a/chrome/installer/setup/aegis_launch_policy.h b/chrome/installer/setup/aegis_launch_policy.h
+index 8831c2af51ab2b927dcec7cdc719fb2751aa7229..685644ab2c1ec21e9acc17b018510406b4d38c7a 100644
+--- a/chrome/installer/setup/aegis_launch_policy.h
++++ b/chrome/installer/setup/aegis_launch_policy.h
+@@ -3,6 +3,8 @@
+ #ifndef CHROME_INSTALLER_SETUP_AEGIS_LAUNCH_POLICY_H_
+ #define CHROME_INSTALLER_SETUP_AEGIS_LAUNCH_POLICY_H_
+ 
++#include <windows.h>
++
+ #include "chrome/installer/util/util_constants.h"
+ 
+ namespace installer {
+@@ -16,17 +18,19 @@ constexpr bool ShouldLaunchAegisAfterInstall(InstallStatus status,
+           status == NEW_VERSION_UPDATED || status == IN_USE_UPDATED ||
+           status == OLD_VERSION_DOWNGRADE || status == IN_USE_DOWNGRADE);
+ }
+-// Use only the desktop broker. A missing, elevated or unverifiable shell must
+-// never fall back to launching with the installer's token. Callbacks keep this
+-// decision testable without starting a browser or changing the desktop.
+-template <typename GetShell, typename IsSafeShell, typename LaunchViaShell>
+-bool LaunchAegisThroughDesktop(GetShell get_shell,
+-                              IsSafeShell is_safe_shell,
+-                              LaunchViaShell launch_via_shell) {
+-  const auto shell = get_shell();
+-  if (!shell || !is_safe_shell(shell))
+-    return false;
+-  return launch_via_shell();
++// 高完整性桌面仅允许同一交互用户、同一会话派生普通用户令牌。
++enum class DesktopLaunch { kUnavailable, kExplorer, kRestrictedUser };
++constexpr DesktopLaunch SelectDesktopLaunch(DWORD integrity,
++                                            bool interactive_session,
++                                            bool same_user) {
++  if (!interactive_session)
++    return DesktopLaunch::kUnavailable;
++  if (integrity >= SECURITY_MANDATORY_LOW_RID &&
++      integrity < SECURITY_MANDATORY_HIGH_RID)
++    return DesktopLaunch::kExplorer;
++  if (integrity == SECURITY_MANDATORY_HIGH_RID && same_user)
++    return DesktopLaunch::kRestrictedUser;
++  return DesktopLaunch::kUnavailable;
+ }
+ }  // namespace installer
+ #endif  // CHROME_INSTALLER_SETUP_AEGIS_LAUNCH_POLICY_H_
+diff --git a/chrome/installer/setup/aegis_launch_policy_unittest.cc b/chrome/installer/setup/aegis_launch_policy_unittest.cc
+index e838e80e07673dcf6512e29bdb3036cd253be41d..016801665a1c423f8e66c59befa77efc5a2f7a17 100644
+--- a/chrome/installer/setup/aegis_launch_policy_unittest.cc
++++ b/chrome/installer/setup/aegis_launch_policy_unittest.cc
+@@ -22,35 +22,19 @@ TEST(AegisLaunchPolicyTest, FailureMaintenanceAndExistingLaunchNeverLaunch) {
+     EXPECT_FALSE(ShouldLaunchAegisAfterInstall(status, true, false, false));
+   }
+ }
+-TEST(AegisLaunchPolicyTest, MissingShellDoesNotInspectOrLaunch) {
+-  bool inspected = false;
+-  bool launched = false;
+-  EXPECT_FALSE(LaunchAegisThroughDesktop(
+-      [] { return 0; },
+-      [&](int) { inspected = true; return true; },
+-      [&] { launched = true; return true; }));
+-  EXPECT_FALSE(inspected);
+-  EXPECT_FALSE(launched);
+-}
+-
+-TEST(AegisLaunchPolicyTest, ElevatedOrUnknownShellDoesNotLaunch) {
+-  bool launched = false;
+-  EXPECT_FALSE(LaunchAegisThroughDesktop(
+-      [] { return 42; },
+-      [](int pid) { EXPECT_EQ(42, pid); return false; },
+-      [&] { launched = true; return true; }));
+-  EXPECT_FALSE(launched);
+-}
+-
+-TEST(AegisLaunchPolicyTest, SafeShellUsesBrokerExactlyOnceIncludingFailure) {
+-  // Standard-user shells need no split token. Broker failure is terminal.
+-  for (bool broker_succeeds : {false, true}) {
+-    int launches = 0;
+-    EXPECT_EQ(broker_succeeds, LaunchAegisThroughDesktop(
+-        [] { return 42; },
+-        [](int pid) { EXPECT_EQ(42, pid); return true; },
+-        [&] { ++launches; return broker_succeeds; }));
+-    EXPECT_EQ(1, launches);
+-  }
++TEST(AegisLaunchPolicyTest, InteractiveDesktopBoundary) {
++  // 标准桌面可由 Explorer 代理；高权限桌面只允许向同一登录用户降权。
++  EXPECT_EQ(DesktopLaunch::kExplorer,
++            SelectDesktopLaunch(SECURITY_MANDATORY_MEDIUM_RID, true, false));
++  EXPECT_EQ(DesktopLaunch::kRestrictedUser,
++            SelectDesktopLaunch(SECURITY_MANDATORY_HIGH_RID, true, true));
++  EXPECT_EQ(DesktopLaunch::kUnavailable,
++            SelectDesktopLaunch(SECURITY_MANDATORY_HIGH_RID, true, false));
++  EXPECT_EQ(DesktopLaunch::kUnavailable,
++            SelectDesktopLaunch(SECURITY_MANDATORY_MEDIUM_RID, false, true));
++  for (DWORD level :
++       {DWORD{0}, DWORD{MAXDWORD}, DWORD{SECURITY_MANDATORY_SYSTEM_RID}})
++    EXPECT_EQ(DesktopLaunch::kUnavailable,
++              SelectDesktopLaunch(level, true, true));
+ }
+ }  // namespace installer
+diff --git a/chrome/installer/setup/installer_state.cc b/chrome/installer/setup/installer_state.cc
+index 2cf129f5047636c85df1df927e36afb6846e7671..403525e83e9a4fcda7325644b66b3130652166da 100644
+--- a/chrome/installer/setup/installer_state.cc
++++ b/chrome/installer/setup/installer_state.cc
+@@ -173,6 +173,10 @@ void InstallerState::Clear() {
+   verbose_logging_ = false;
+ }
+ 
++void InstallerState::ReportBrowserLaunchFailure() const {
++  progress_channel_.Write(aegis_installer::Phase::kManualLaunch, -1);
++}
++
+ void InstallerState::SetStage(InstallerStage stage) const {
+   using aegis_installer::Phase;
+   switch (stage) {
+diff --git a/chrome/installer/setup/installer_state.h b/chrome/installer/setup/installer_state.h
+index 6e2e322bdba3a69bb3c8557b44c968355fa6605b..1473f6e7ad2ef309f453e6001389ecdf7875ae3b 100644
+--- a/chrome/installer/setup/installer_state.h
++++ b/chrome/installer/setup/installer_state.h
+@@ -100,6 +100,8 @@ class InstallerState {
+   // Sets the current stage of processing. This reports a progress value to
+   // Google Update for presentation to a user.
+   void SetStage(InstallerStage stage) const;
++  // 交互启动失败只通知父安装窗，不阻塞安装退出或改变安装结果。
++  void ReportBrowserLaunchFailure() const;
+ 
+   // 同步接收真实解码字节/已成功执行的事务数量；仅更新展示，不修改安装结果。
+   void ReportUnpackProgress(uint64_t completed, uint64_t total) const;
+diff --git a/chrome/installer/setup/launch_chrome.cc b/chrome/installer/setup/launch_chrome.cc
+index 858eb502f635d6460f17c4e5a23f2c86255e2aeb..1ea296742b154d8556b1e9a54ad265040b82f6a8 100644
+--- a/chrome/installer/setup/launch_chrome.cc
++++ b/chrome/installer/setup/launch_chrome.cc
+@@ -4,14 +4,19 @@
+ 
+ #include "chrome/installer/setup/launch_chrome.h"
+ 
++#include <winsafer.h>
++
+ #include "base/command_line.h"
+ #include "base/files/file_path.h"
+ #include "base/logging.h"
+ #include "base/process/launch.h"
+ #include "base/process/process.h"
+ #include "base/types/expected_macros.h"
++#include "base/win/access_token.h"
+ #include "base/win/elevation_util.h"
++#include "base/win/sid.h"
+ #include "chrome/common/chrome_switches.h"
++#include "chrome/installer/setup/aegis_launch_policy.h"
+ #include "chrome/installer/util/util_constants.h"
+ 
+ namespace installer {
+@@ -23,6 +28,73 @@ base::CommandLine GetPostInstallLaunchCommand(
+   return cmd;
+ }
+ 
++// 桌面进程仅用于核对会话和身份；派生令牌始终来自安装器自身。
++HRESULT LaunchAegisAfterInstall(const base::FilePath& application_path) {
++  if (application_path.empty() || !application_path.IsAbsolute())
++    return E_INVALIDARG;
++  using base::win::AccessToken;
++  using base::win::Sid;
++  using base::win::WellKnownSid;
++  auto shell = base::Process::OpenWithAccess(base::win::GetExplorerPid(),
++                                             PROCESS_QUERY_LIMITED_INFORMATION);
++  if (!shell.IsValid())
++    return E_ACCESSDENIED;
++  auto desktop = AccessToken::FromProcess(shell.Handle());
++  auto own = AccessToken::FromCurrentProcess(false, TOKEN_DUPLICATE);
++  if (!desktop || !own)
++    return E_ACCESSDENIED;
++  const DWORD session = desktop->SessionId();
++  const auto route = SelectDesktopLaunch(
++      desktop->IntegrityLevel(),
++      session != 0 && session != MAXDWORD && own->SessionId() == session,
++      own->User() == desktop->User());
++  auto cmd = GetPostInstallLaunchCommand(application_path);
++  if (route == DesktopLaunch::kExplorer) {
++    return base::win::RunDeElevatedNoWait(cmd.GetProgram().value(),
++                                          cmd.GetArgumentsString(),
++                                          application_path.value());
++  }
++  if (route != DesktopLaunch::kRestrictedUser ||
++      own->User() == Sid::FromKnownSid(WellKnownSid::kLocalSystem))
++    return E_ACCESSDENIED;
++
++  // Windows 的普通用户 SAFER 级别禁用管理员组及特权；完整性需单独下调。
++  SAFER_LEVEL_HANDLE level = nullptr;
++  if (!::SaferCreateLevel(SAFER_SCOPEID_MACHINE, SAFER_LEVELID_NORMALUSER,
++                          SAFER_LEVEL_OPEN, &level, nullptr))
++    return HRESULT_FROM_WIN32(::GetLastError());
++  HANDLE handle = nullptr;
++  BOOL computed =
++      ::SaferComputeTokenFromLevel(level, own->get(), &handle, 0, nullptr);
++  DWORD error = computed ? ERROR_SUCCESS : ::GetLastError();
++  ::SaferCloseLevel(level);
++  if (!computed)
++    return HRESULT_FROM_WIN32(error);
++  auto user = AccessToken::FromToken(base::win::ScopedHandle(handle));
++  if (!user || !user->SetIntegrityLevel(SECURITY_MANDATORY_MEDIUM_RID) ||
++      user->IntegrityLevel() != SECURITY_MANDATORY_MEDIUM_RID ||
++      user->User() != desktop->User() || user->SessionId() != session)
++    return E_ACCESSDENIED;
++  // 查询失败或令牌仍可用于管理操作时终止，绝不回退到安装器令牌。
++  bool admin_deny_only = false;
++  const auto admins = Sid::FromKnownSid(WellKnownSid::kBuiltinAdministrators);
++  for (const auto& group : user->Groups()) {
++    if (group.GetSid() == admins)
++      admin_deny_only = group.IsDenyOnly() && !group.IsEnabled();
++  }
++  const auto privileges = user->Privileges();
++  if (!admin_deny_only || privileges.size() != 1 ||
++      privileges.front().GetName() != SE_CHANGE_NOTIFY_NAME)
++    return E_ACCESSDENIED;
++  base::LaunchOptions options;
++  options.using_token = user->get();
++  options.current_directory = application_path;
++  options.grant_foreground_privilege = true;
++  if (!base::LaunchProcess(cmd, options).IsValid())
++    return HRESULT_FROM_WIN32(::GetLastError());
++  return S_OK;
++}
++
+ bool LaunchChromeBrowser(const base::FilePath& application_path) {
+   if (application_path.empty()) {
+     return false;
+diff --git a/chrome/installer/setup/launch_chrome.h b/chrome/installer/setup/launch_chrome.h
+index ce560a967a1625505db6a878f71b5993486613f3..3a803b368f3da06717edd8c250e3c592d3b4c911 100644
+--- a/chrome/installer/setup/launch_chrome.h
++++ b/chrome/installer/setup/launch_chrome.h
+@@ -6,6 +6,7 @@
+ #define CHROME_INSTALLER_SETUP_LAUNCH_CHROME_H_
+ 
+ #include <stdint.h>
++#include <windows.h>
+ 
+ #include "base/command_line.h"
+ 
+@@ -20,6 +21,9 @@ namespace installer {
+ base::CommandLine GetPostInstallLaunchCommand(
+     const base::FilePath& application_path);
+ 
++// 交互安装完成后只启动安装目录内的浏览器。失败返回 HRESULT，由父窗口展示结果。
++HRESULT LaunchAegisAfterInstall(const base::FilePath& application_path);
++
+ // Launches the browser following a successful install without waiting for it to
+ // exit.
+ bool LaunchChromeBrowser(const base::FilePath& application_path);
+diff --git a/chrome/installer/setup/setup_main.cc b/chrome/installer/setup/setup_main.cc
+index 3c93af810ac30d7e577f307a35b71e21239be5b6..f91cf20f3c303f83da7865c06f9750ab8bc26916 100644
+--- a/chrome/installer/setup/setup_main.cc
++++ b/chrome/installer/setup/setup_main.cc
+@@ -756,25 +756,29 @@ installer::InstallStatus UninstallProducts(InstallationState& original_state,
+       current_version,
+   };
+ 
+-  // 确认窗口在待删除的浏览器进程中；后续展示由 setup 持有，直到目录清理返回。
+-  // 强制、静默和 MSI 部署不创建交互窗口。
+-  const bool show_progress = !force && !installer_state.is_msi() &&
+-                             !cmd_line.HasSwitch("silent") &&
+-                             !cmd_line.HasSwitch("unattended");
+-  std::optional<mini_installer::AegisInstallUi> progress;
+-  auto report = [&](aegis_installer::UninstallStage stage) {
+-    if (!show_progress) {
+-      return;
+-    }
+-    if (!progress) {
+-      progress.emplace(true,
+-                       mini_installer::AegisInstallUi::Operation::kUninstall,
+-                       IDI_SETUP);
+-    }
+-    progress->UpdateUninstallStage(stage);
+-  };
+-  install_status =
+-      UninstallProduct(modify_params, remove_all, force, cmd_line, report);
++  // setup 在确认、文件清理和完成阶段持续持有同一窗口，不依赖待删除的
++  // chrome.exe。
++  using Ui = mini_installer::AegisInstallUi;
++  const bool interactive = !force && !installer_state.is_msi() &&
++                           !cmd_line.HasSwitch("silent") &&
++                           !cmd_line.HasSwitch("unattended");
++  std::wstring question, data, accept, cancel;
++  Ui::UninstallPrompt prompt{};
++  std::optional<Ui> progress;
++  if (interactive &&
++      original_state.GetProductState(installer_state.system_install())) {
++    question = installer::GetLocalizedStringF(IDS_UNINSTALL_VERIFY_BASE,
++                                              {L"Aegis Browser"});
++    data = installer::GetLocalizedString(IDS_UNINSTALL_DELETE_PROFILE_BASE);
++    accept = installer::GetLocalizedString(IDS_UNINSTALL_BUTTON_TEXT_BASE);
++    cancel = installer::GetLocalizedString(IDS_APP_CANCEL_BASE);
++    prompt = {question.c_str(), data.c_str(), accept.c_str(), cancel.c_str()};
++    progress.emplace(true, Ui::Operation::kUninstall, IDI_SETUP, &prompt);
++  }
++  install_status = UninstallProduct(modify_params, remove_all, force, cmd_line,
++                                    progress ? &*progress : nullptr);
++  if (install_status == installer::UNINSTALL_CANCELLED)
++    return install_status;
+ 
+   installer::CleanUpInstallationDirectoryAfterUninstall(
+       installer_state.target_path(), setup_exe, &install_status);
+@@ -1466,27 +1470,11 @@ InstallStatus InstallProductsHelper(InstallationState& original_state,
+           cmd_line.HasSwitch("silent") || cmd_line.HasSwitch("unattended");
+       if (ShouldLaunchAegisAfterInstall(install_status, interactive, silent,
+                                         do_not_launch_chrome)) {
+-        // 仅使用已验证的安装目录；系统级/提升安装也必须以桌面用户权限启动。
+-        // 通过 Explorer COM 启动，兼容无 split token 的标准桌面用户。
+-        // 桌面缺失、提升或降权失败时禁止直接启动，避免继承安装器管理员令牌。
+-        HRESULT launch_result = E_ACCESSDENIED;
+-        const bool launched = LaunchAegisThroughDesktop(
+-            [] { return base::win::GetExplorerPid(); },
+-            [](base::ProcessId pid) {
+-              return base::win::IsProcessRunningAtMediumOrLower(pid);
+-            },
+-            [&] {
+-              launch_result = base::win::RunDeElevatedNoWait(
+-                  GetPostInstallLaunchCommand(installer_state.target_path()));
+-              return SUCCEEDED(launch_result);
+-            });
+-        if (!launched) {
+-          LOG(ERROR) << "Aegis installed, browser launch failed: " << launch_result;
+-          ::MessageBoxW(nullptr,
+-                        L"安装已完成，但未能自动打开浏览器。请从桌面快捷方式启"
+-                        L"动 GCSA Aegis。",
+-                        L"GCSA Aegis 安装程序",
+-                        MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
++        const HRESULT launch =
++            LaunchAegisAfterInstall(installer_state.target_path());
++        if (FAILED(launch)) {
++          LOG(ERROR) << "Aegis installed, browser launch failed: " << launch;
++          installer_state.ReportBrowserLaunchFailure();
+         }
+       } else if (!interactive && !silent &&
+                  install_status == FIRST_INSTALL_SUCCESS && !system_install &&
+diff --git a/chrome/installer/setup/uninstall.cc b/chrome/installer/setup/uninstall.cc
+index 5683531b6b2ecfb01a2650ec9e23996f86302bfb..8df7b238768dad4181cf9f03c352909ae9c72e33 100644
+--- a/chrome/installer/setup/uninstall.cc
++++ b/chrome/installer/setup/uninstall.cc
+@@ -6,6 +6,8 @@
+ 
+ #include "chrome/installer/setup/uninstall.h"
+ 
++#include "chrome/installer/mini_installer/aegis_install_ui.h"
++
+ #include <windows.h>
+ 
+ #include <shlobj.h>
+@@ -869,12 +871,15 @@ void UninstallOsUpdateHandler(const base::FilePath& installer_dir,
+ }
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ 
+-InstallStatus UninstallProduct(
+-    const ModifyParams& modify_params,
+-    bool remove_all,
+-    bool force_uninstall,
+-    const base::CommandLine& cmd_line,
+-    base::FunctionRef<void(aegis_installer::UninstallStage)> report) {
++InstallStatus UninstallProduct(const ModifyParams& modify_params,
++                               bool remove_all,
++                               bool force_uninstall,
++                               const base::CommandLine& cmd_line,
++                               mini_installer::AegisInstallUi* ui) {
++  auto report = [ui](aegis_installer::UninstallStage stage) {
++    if (ui)
++      ui->UpdateUninstallStage(stage);
++  };
+   using Stage = aegis_installer::UninstallStage;
+   const InstallationState& original_state = *modify_params.installation_state;
+   const InstallerState& installer_state = *modify_params.installer_state;
+@@ -901,8 +906,30 @@ InstallStatus UninstallProduct(
+     // do silent uninstall. Try to close all running Chrome instances.
+     CloseAllChromeProcesses(installer_state.target_path());
+   } else {
+-    // no --force-uninstall so lets show some UI dialog boxes.
+-    status = IsChromeActiveOrUserCancelled(installer_state);
++    if (ui) {
++      // 确认期间浏览器可能重新打开，只检查本安装路径；阻止删除仍在使用的程序。
++      ProcessPathPrefixFilter filter(chrome_exe.value());
++      auto in_use = [&] {
++        return base::GetProcessCount(installer::kChromeExe, &filter) != 0;
++      };
++      if (in_use()) {
++        ui->Finish(ERROR_BUSY);
++        return installer::UNINSTALL_CANCELLED;
++      }
++      using Choice = mini_installer::AegisInstallUi::Choice;
++      const auto choice = ui->WaitForUninstallChoice();
++      if (choice == Choice::kCancel)
++        return installer::UNINSTALL_CANCELLED;
++      if (in_use()) {
++        ui->Finish(ERROR_BUSY);
++        return installer::UNINSTALL_CANCELLED;
++      }
++      status = choice == Choice::kDeleteData
++                   ? installer::UNINSTALL_DELETE_PROFILE
++                   : installer::UNINSTALL_CONFIRMED;
++    } else {
++      status = IsChromeActiveOrUserCancelled(installer_state);
++    }
+     if (status != installer::UNINSTALL_CONFIRMED &&
+         status != installer::UNINSTALL_DELETE_PROFILE) {
+       return status;
+@@ -983,6 +1010,10 @@ InstallStatus UninstallProduct(
+     }
+   }
+ 
++  // 新确认窗由 setup 持有。系统级安装也需清理当前用户指向本安装的快捷方式。
++  if (ui && installer_state.system_install())
++    ShellUtil::RemoveAllShortcuts(ShellUtil::CURRENT_USER,
++                                  {chrome_exe, chrome_proxy_exe});
+   DeleteShortcuts(installer_state, {chrome_exe, std::move(chrome_proxy_exe)});
+ 
+   // Delete the registry keys (Uninstall key and Version key).
+diff --git a/chrome/installer/setup/uninstall.h b/chrome/installer/setup/uninstall.h
+index f3ebde20f6317471d160daf7b625a90f120723d9..21af44a5e42531c15ea23adb75b031c81640c2c9 100644
+--- a/chrome/installer/setup/uninstall.h
++++ b/chrome/installer/setup/uninstall.h
+@@ -11,8 +11,6 @@
+ 
+ #include <string>
+ 
+-#include "base/functional/function_ref.h"
+-#include "chrome/installer/aegis_install_progress.h"
+ #include "chrome/installer/util/util_constants.h"
+ 
+ namespace base {
+@@ -20,6 +18,10 @@ class CommandLine;
+ class FilePath;
+ }  // namespace base
+ 
++namespace mini_installer {
++class AegisInstallUi;
++}
++
+ namespace installer {
+ 
+ class InstallerState;
+@@ -63,12 +65,11 @@ void RemoveChromeLegacyRegistryKeys(const base::FilePath& chrome_exe);
+ // report：同步报告实际开始的卸载阶段，调用方负责展示及最终结果。
+ // cmd_line: CommandLine that contains information about the command that
+ //           was used to launch current uninstaller.
+-installer::InstallStatus UninstallProduct(
+-    const ModifyParams& modify_params,
+-    bool remove_all,
+-    bool force_uninstall,
+-    const base::CommandLine& cmd_line,
+-    base::FunctionRef<void(aegis_installer::UninstallStage)> report);
++installer::InstallStatus UninstallProduct(const ModifyParams& modify_params,
++                                          bool remove_all,
++                                          bool force_uninstall,
++                                          const base::CommandLine& cmd_line,
++                                          mini_installer::AegisInstallUi* ui);
+ 
+ // Cleans up the installation directory after all uninstall operations have
+ // completed. Depending on what products are remaining, setup.exe and the
+diff --git a/chrome/installer/util/BUILD.gn b/chrome/installer/util/BUILD.gn
+index d0dc85a33426788b4d5fc42bb554a1780e3f6453..f9dfd2ba83473842af7ae4c6850aca47afc71205 100644
+--- a/chrome/installer/util/BUILD.gn
++++ b/chrome/installer/util/BUILD.gn
+@@ -237,6 +237,13 @@ generate_embedded_i18n("generate_strings") {
+         default_embedded_i18_locales,
+       ] ]
+ 
++  # 确认窗使用浏览器原有译文；取消按钮来自共享 UI 资源。
++  grd_files_info += [ [
++        "//ui/strings/",
++        "ui_strings",
++        "translations",
++        default_embedded_i18_locales,
++      ] ]
+   output_file_name_base = "installer_util_strings"
+ 
+   branding = branding_path_product
+diff --git a/chrome/installer/util/prebuild/create_installer_string_rc.py b/chrome/installer/util/prebuild/create_installer_string_rc.py
+old mode 100755
+new mode 100644
+index c0c3db2e6448f808b53b791ef80bb06a04a7387d..27a7ea9d88dac15d1aacf5f9caf2fa5b9bc4b40b
+--- a/chrome/installer/util/prebuild/create_installer_string_rc.py
++++ b/chrome/installer/util/prebuild/create_installer_string_rc.py
+@@ -9,6 +9,11 @@
+ # expecting these names to exist in the module in order to use them.
+ 
+ STRING_IDS = [
++  # setup 独立持有卸载窗，打包浏览器确认文案以便删除程序文件后继续显示。
++  'IDS_APP_CANCEL',
++  'IDS_UNINSTALL_BUTTON_TEXT',
++  'IDS_UNINSTALL_DELETE_PROFILE',
++  'IDS_UNINSTALL_VERIFY',
+   'IDS_ABOUT_VERSION_COMPANY_NAME',
+   'IDS_APP_SHORTCUTS_SUBDIR_NAME',
+   'IDS_ELEVATION_SERVICE_DESCRIPTION',

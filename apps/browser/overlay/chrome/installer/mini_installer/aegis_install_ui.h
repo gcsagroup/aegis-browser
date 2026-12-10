@@ -15,6 +15,24 @@ namespace mini_installer {
 class AegisInstallUi {
  public:
   explicit AegisInstallUi(bool interactive);
+  // setup 使用自己的资源图标；卸载阶段在调用线程报告，界面线程负责绘制。
+  enum class Operation { kInstall, kUninstall };
+  // setup 提供本地化文案，指针须在窗口整个生命周期内有效。
+  struct UninstallPrompt {
+    const wchar_t* question;
+    const wchar_t* data;
+    const wchar_t* accept;
+    const wchar_t* cancel;
+  };
+  enum class Choice { kCancel, kKeepData, kDeleteData };
+  AegisInstallUi(bool interactive,
+                 Operation operation,
+                 UINT icon_id,
+                 const UninstallPrompt* prompt = nullptr);
+  // 只有明确点击卸载才能放行清理。窗口创建失败、取消或意外退出均保留资料。
+  Choice WaitForUninstallChoice();
+  // 调用线程在 setup 退出后设置提示；最终成功页保留到用户关闭。
+  void RequireManualLaunch() { manual_launch_ = true; }
   ~AegisInstallUi();
   AegisInstallUi(const AegisInstallUi&) = delete;
   AegisInstallUi& operator=(const AegisInstallUi&) = delete;
@@ -24,7 +42,9 @@ class AegisInstallUi {
   // 用当前阶段观测校准整体预估进度，调用方不持有窗口或跨线程 UI 状态。
   void UpdateProgress(aegis_installer::Progress progress);
   // 0 表示安装成功；3 表示已打开现有版本，均自动收起；其他值显示错误码。
-  void Finish(DWORD exit_code);
+  void Finish(DWORD exit_code, bool restart_required = false);
+  // 只展示已经开始的卸载步骤；退出结果由调用方在最终清理完成后提交。
+  void UpdateUninstallStage(aegis_installer::UninstallStage stage);
 
  private:
   friend class AegisInstallUiTestPeer;
@@ -48,12 +68,14 @@ class AegisInstallUi {
                                           UINT_PTR subclass_id,
                                           DWORD_PTR context);
   void CreateControls();
+  void EndPrompt();
   void UpdateFrame();
   void ShowProgress(aegis_installer::Progress progress);
   void LayoutControls();
   void UpdateAppearance();
   // 仅更新变化的进度条和状态文字，不使品牌、图标或父窗口失效。
   void RefreshProgress();
+  void ShowUninstallStage(aegis_installer::UninstallStage stage);
   void PaintProgress(HWND window);
   void DrawProgressFrame(HDC dc, const RECT& track);
   void PaintCloseButton(const DRAWITEMSTRUCT& item);
@@ -61,6 +83,14 @@ class AegisInstallUi {
 
   HANDLE thread_ = nullptr;
   HANDLE ready_ = nullptr;
+  HANDLE accepted_ = nullptr;
+  Choice choice_ = Choice::kCancel;
+  const UninstallPrompt* const prompt_;
+  bool awaiting_;
+  bool manual_launch_ = false;
+  HWND accept_ = nullptr;
+  HWND cancel_ = nullptr;
+  HWND data_ = nullptr;
   HWND window_ = nullptr;
   HWND logo_ = nullptr;
   HWND title_ = nullptr;
@@ -73,6 +103,8 @@ class AegisInstallUi {
   ULONG_PTR graphics_token_ = 0;
   UINT dpi_ = 96;
   bool interactive_;
+  const Operation operation_;
+  const UINT icon_id_;
   bool complete_ = false;
   bool failed_ = false;
   bool high_contrast_ = false;

@@ -125,6 +125,110 @@ TEST(AegisInstallUiTest, SuccessShowsStagesAndClosesAutomatically) {
   EXPECT_EQ(nullptr, OwnWindow());
 }
 
+// 同一 HWND 贯穿确认、清理与结果；默认保留资料，只有主动勾选才删除。
+TEST(AegisInstallUiTest, OneWindowFromConsentThroughResult) {
+  const AegisInstallUi::UninstallPrompt prompt{L"确认卸载？", L"删除浏览数据",
+                                               L"卸载", L"取消"};
+  for (bool erase : {false, true}) {
+    AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101,
+                      &prompt);
+    HWND window = OwnWindow();
+    EXPECT_TRUE(WaitForText(window, prompt.question));
+    HWND checkbox = ::FindWindowEx(window, nullptr, L"Button", prompt.data);
+    HWND accept = ::FindWindowEx(window, nullptr, L"Button", prompt.accept);
+    HWND progress = ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr);
+    GUITHREADINFO gui{sizeof(gui)};
+    EXPECT_TRUE(
+        ::GetGUIThreadInfo(::GetWindowThreadProcessId(window, nullptr), &gui));
+    EXPECT_NE(accept, gui.hwndFocus);
+    EXPECT_NE(::GetDlgItem(window, IDCANCEL), gui.hwndFocus);
+    EXPECT_FALSE(::IsWindowVisible(progress));
+    EXPECT_EQ(BST_UNCHECKED, ::SendMessage(checkbox, BM_GETCHECK, 0, 0));
+    ::SendMessage(window, WM_COMMAND, IDOK, 0);
+    EXPECT_TRUE(::IsWindowVisible(accept));
+    if (erase)
+      ::SendMessage(checkbox, BM_CLICK, 0, 0);
+    ::SendMessage(accept, BM_CLICK, 0, 0);
+    EXPECT_EQ(erase ? AegisInstallUi::Choice::kDeleteData
+                    : AegisInstallUi::Choice::kKeepData,
+              ui.WaitForUninstallChoice());
+    EXPECT_TRUE(WaitForText(window, L"正在准备卸载"));
+    EXPECT_FALSE(::IsWindowVisible(checkbox));
+    EXPECT_TRUE(::IsWindowVisible(progress));
+    ui.UpdateUninstallStage(aegis_installer::UninstallStage::kFiles);
+    EXPECT_TRUE(WaitForText(window, L"正在删除程序文件"));
+    ui.Finish(0);
+    EXPECT_TRUE(WaitForText(window, L"卸载完成"));
+    EXPECT_EQ(window, OwnWindow());
+    EXPECT_EQ(100, ::SendMessage(progress, PBM_GETPOS, 0, 0));
+  }
+}
+
+TEST(AegisInstallUiTest, DismissalNeverAuthorizesRemoval) {
+  const AegisInstallUi::UninstallPrompt prompt{L"确认？", L"资料", L"卸载",
+                                               L"取消"};
+  for (bool cancel_button : {true, false}) {
+    AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101,
+                      &prompt);
+    HWND window = OwnWindow();
+    if (cancel_button)
+      ::SendMessage(::GetDlgItem(window, IDCANCEL), BM_CLICK, 0, 0);
+    else
+      ::SendMessage(window, WM_CLOSE, 0, 0);
+    EXPECT_EQ(AegisInstallUi::Choice::kCancel, ui.WaitForUninstallChoice());
+  }
+}
+
+TEST(AegisInstallUiTest, ManualLaunchKeepsSuccessVisibleAtFullProgress) {
+  AegisInstallUi ui(true);
+  HWND window = OwnWindow();
+  ui.RequireManualLaunch();
+  ui.Finish(0);
+  EXPECT_TRUE(WaitForText(window, L"安装完成，请从桌面"));
+  EXPECT_EQ(100, ::SendMessage(
+                     ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr),
+                     PBM_GETPOS, 0, 0));
+  EXPECT_TRUE(::IsWindowVisible(::GetDlgItem(window, IDOK)));
+  ::SendMessage(window, WM_CLOSE, 0, 0);
+}
+
+TEST(AegisInstallUiTest, UninstallAdvancesWithWorkAndCompletes) {
+  using Stage = aegis_installer::UninstallStage;
+  AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101);
+  HWND window = OwnWindow();
+  EXPECT_TRUE(WaitForText(window, L"正在准备卸载"));
+  HWND bar = ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr);
+  // 保留资料时可跳过资料阶段；迟到的阶段不能覆盖收尾或成功结果。
+  ui.UpdateUninstallStage(Stage::kRegistration);
+  EXPECT_TRUE(WaitForText(window, L"正在移除快捷方式"));
+  ui.UpdateUninstallStage(Stage::kFiles);
+  EXPECT_TRUE(WaitForText(window, L"正在删除程序文件"));
+  ui.UpdateUninstallStage(Stage::kFinishing);
+  EXPECT_TRUE(WaitForText(window, L"正在完成卸载"));
+  ui.UpdateUninstallStage(Stage::kProfile);
+  ::SendMessage(window, WM_CLOSE, 0, 0);
+  EXPECT_TRUE(::IsWindow(window));
+  EXPECT_LT(::SendMessage(bar, PBM_GETPOS, 0, 0), 100);
+  ui.Finish(0);
+  EXPECT_TRUE(WaitForText(window, L"卸载完成"));
+  EXPECT_EQ(100, ::SendMessage(bar, PBM_GETPOS, 0, 0));
+}
+
+TEST(AegisInstallUiTest, UninstallKeepsRebootAndErrorResultsReadable) {
+  // 需要重启和实际失败均等待用户关闭；现有版本的安装专用退出码不能掩盖卸载错误。
+  for (bool reboot : {true, false}) {
+    AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101);
+    HWND window = OwnWindow();
+    ui.UpdateUninstallStage(aegis_installer::UninstallStage::kProfile);
+    EXPECT_TRUE(WaitForText(window, L"正在清理浏览数据"));
+    ui.Finish(reboot ? 0 : 3, reboot);
+    EXPECT_TRUE(WaitForText(window, reboot ? L"请重启 Windows 以完成卸载"
+                                           : L"卸载未完成（错误代码：3）"));
+    EXPECT_TRUE(::IsWindowVisible(::GetDlgItem(window, IDOK)));
+    ::SendMessage(window, WM_CLOSE, 0, 0);
+  }
+}
+
 TEST(AegisInstallUiTest, ExistingVersionShowsInformationAndClosesAutomatically) {
   {
     AegisInstallUi ui(true);

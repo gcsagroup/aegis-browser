@@ -682,3 +682,7 @@
 0682-fix-macos-installed-version-reads-aegis-chromium-key.patch
 0683-use-numeric-collection-revisions.patch
 0684-fix-windows-installer-build-compatibility.patch
+0685-show-windows-uninstall-progress.patch
+0686-refine-settings-sidebar-selection.patch
+0687-unify-uninstall-window-and-repair-interactive-launch.patch
+0688-resume-native-login-after-social-callback.patch

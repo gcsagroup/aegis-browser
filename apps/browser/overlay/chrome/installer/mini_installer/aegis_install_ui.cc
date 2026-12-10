@@ -14,10 +14,13 @@
 
 namespace mini_installer {
 namespace {
+constexpr int kAcceptId = 101;
+constexpr int kDataId = 102;
 constexpr UINT kFinished = WM_APP + 2;
 // setup 的稳定退出码 installer::EXISTING_VERSION_LAUNCHED；避免引入 util/CRT 依赖。
 constexpr DWORD kExistingVersionLaunched = 3;
 constexpr UINT kProgress = WM_APP + 3;
+constexpr UINT kUninstallStage = WM_APP + 4;
 constexpr UINT_PTR kCloseTimer = 1;
 constexpr UINT_PTR kAnimationTimer = 2;
 constexpr int kWidth = 640;
@@ -78,9 +81,25 @@ void FillRounded(HDC dc, const RECT& rect, int radius, COLORREF color) {
 }
 }  // namespace
 
-AegisInstallUi::AegisInstallUi(bool interactive) : interactive_(interactive) {
+AegisInstallUi::AegisInstallUi(bool interactive)
+    : AegisInstallUi(interactive, Operation::kInstall, IDI_MINI_INSTALLER) {}
+
+AegisInstallUi::AegisInstallUi(bool interactive,
+                               Operation operation,
+                               UINT icon_id,
+                               const UninstallPrompt* prompt)
+    : prompt_(prompt),
+      awaiting_(prompt != nullptr),
+      interactive_(interactive),
+      operation_(operation),
+      icon_id_(icon_id) {
   if (!interactive_)
     return;
+  if (prompt_) {
+    accepted_ = ::CreateEvent(nullptr, TRUE, FALSE, nullptr);
+    if (!accepted_)
+      return;
+  }
   ready_ = ::CreateEvent(nullptr, TRUE, FALSE, nullptr);
   if (ready_) {
     thread_ = ::CreateThread(nullptr, 0, ThreadMain, this, 0, nullptr);
@@ -97,6 +116,29 @@ AegisInstallUi::~AegisInstallUi() {
   }
   if (ready_)
     ::CloseHandle(ready_);
+  if (accepted_)
+    ::CloseHandle(accepted_);
+}
+
+AegisInstallUi::Choice AegisInstallUi::WaitForUninstallChoice() {
+  if (!accepted_ || !thread_ || !window_)
+    return Choice::kCancel;
+  HANDLE events[] = {accepted_, thread_};
+  return ::WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0
+             ? choice_
+             : Choice::kCancel;
+}
+
+void AegisInstallUi::EndPrompt() {
+  if (!awaiting_)
+    return;
+  awaiting_ = false;
+  ::ShowWindow(accept_, SW_HIDE);
+  ::ShowWindow(cancel_, SW_HIDE);
+  ::ShowWindow(data_, SW_HIDE);
+  ::SetFocus(window_);
+  LayoutControls();
+  ::ShowWindow(progress_, SW_SHOW);
 }
 
 void AegisInstallUi::Installing() {
@@ -110,9 +152,24 @@ void AegisInstallUi::UpdateProgress(aegis_installer::Progress progress) {
                   static_cast<LPARAM>(progress.percent));
 }
 
-void AegisInstallUi::Finish(DWORD exit_code) {
+void AegisInstallUi::UpdateUninstallStage(
+    aegis_installer::UninstallStage stage) {
   if (window_) {
-    ::PostMessage(window_, kFinished, exit_code, 0);
+    ::PostMessage(window_, kUninstallStage, static_cast<WPARAM>(stage), 0);
+  }
+}
+
+void AegisInstallUi::Finish(DWORD exit_code, bool restart_required) {
+  if (window_) {
+    ::PostMessage(window_, kFinished, exit_code,
+                  restart_required || manual_launch_);
+  } else if (interactive_ && operation_ == Operation::kUninstall) {
+    if (exit_code || restart_required) {
+      ::MessageBox(nullptr,
+                   exit_code ? L"卸载未完成。" : L"请重启 Windows 以完成卸载。",
+                   L"Aegis Browser 卸载程序",
+                   MB_OK | (exit_code ? MB_ICONERROR : MB_ICONINFORMATION));
+    }
   } else if (interactive_ && exit_code != 0 &&
              exit_code != kExistingVersionLaunched) {
     // 窗口创建失败也不能把安装失败变成无声退出；不改变安装器原有退出码。
@@ -134,8 +191,9 @@ void AegisInstallUi::CreateControls() {
   };
   logo_ = ::CreateWindow(L"STATIC", nullptr, WS_CHILD | WS_VISIBLE | SS_ICON, 0,
                          0, 0, 0, window_, nullptr, nullptr, nullptr);
-    title_ = label(L"Aegis Browser");
-  status_ = label(L"正在安装  0%");
+  title_ = label(L"Aegis Browser");
+  status_ = label(operation_ == Operation::kUninstall ? L"正在准备卸载"
+                                                      : L"正在安装  0%");
   progress_ = ::CreateWindow(PROGRESS_CLASS, nullptr, WS_CHILD | WS_VISIBLE, 0,
                              0, 0, 0, window_, nullptr, nullptr, nullptr);
   ::SetWindowSubclass(progress_, ProgressProc, 1,
@@ -146,6 +204,19 @@ void AegisInstallUi::CreateControls() {
       window_, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
   ::SetWindowSubclass(close_, CloseButtonProc, 1,
                       reinterpret_cast<DWORD_PTR>(this));
+  if (prompt_) {
+    auto button = [this](const wchar_t* caption, int id, DWORD kind) {
+      return ::CreateWindow(
+          L"BUTTON", caption, WS_CHILD | WS_VISIBLE | WS_TABSTOP | kind, 0, 0,
+          0, 0, window_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+          nullptr, nullptr);
+    };
+    data_ = button(prompt_->data, kDataId, BS_AUTOCHECKBOX | BS_MULTILINE);
+    accept_ = button(prompt_->accept, kAcceptId, BS_OWNERDRAW);
+    cancel_ = button(prompt_->cancel, IDCANCEL, BS_OWNERDRAW);
+    ::SetWindowText(status_, prompt_->question);
+    ::ShowWindow(progress_, SW_HIDE);
+  }
   LayoutControls();
   UpdateAppearance();
   UpdateFrame();
@@ -159,7 +230,11 @@ void AegisInstallUi::LayoutControls() {
   move(logo_, 280, 62, 80, 80);
   move(title_, 40, 164, 560, 48);
   move(progress_, 96, 280, 448, 4);
-  move(status_, 60, 308, 520, 28);
+  move(status_, 40, awaiting_ ? 228 : 308, 560, awaiting_ ? 42 : 28);
+  if (awaiting_) {
+    move(accept_, 204, 320, 112, 44);
+    move(cancel_, 324, 320, 112, 44);
+  }
   move(close_, 264, 344, 112, 40);
 
   // 先替换字体、图标再释放旧资源；低资源时沿用原资源保持可读。
@@ -179,15 +254,26 @@ void AegisInstallUi::LayoutControls() {
                 TRUE);
   ::SendMessage(status_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
   ::SendMessage(close_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+  if (awaiting_) {
+    const HWND controls[] = {data_, accept_, cancel_};
+    for (HWND control : controls)
+      ::SendMessage(control, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+    // 使用系统测量的复选框宽度，使不同语言居中，长文本可在窗内换行。
+    SIZE size = {};
+    ::SendMessage(data_, BCM_GETIDEALSIZE, 0, reinterpret_cast<LPARAM>(&size));
+    int width = size.cx > 0 ? ::MulDiv(size.cx, 96, dpi_) + 6 : 320;
+    if (width > 560)
+      width = 560;
+    move(data_, (kWidth - width) / 2, 268, width, 44);
+  }
   if (old_title)
     ::DeleteObject(old_title);
   if (old_body)
     ::DeleteObject(old_body);
   HICON replacement = nullptr;
   // 非标准尺寸从较大图标缩小，避免 80px 品牌图标被低分辨率资源放大模糊。
-  ::LoadIconWithScaleDown(::GetModuleHandle(nullptr),
-                          MAKEINTRESOURCE(IDI_MINI_INSTALLER), Scale(80),
-                          Scale(80), &replacement);
+  ::LoadIconWithScaleDown(::GetModuleHandle(nullptr), MAKEINTRESOURCE(icon_id_),
+                          Scale(80), Scale(80), &replacement);
   if (replacement) {
     ::SendMessage(logo_, STM_SETICON, reinterpret_cast<WPARAM>(replacement), 0);
     if (logo_icon_)
@@ -224,6 +310,33 @@ void AegisInstallUi::ShowProgress(aegis_installer::Progress progress) {
   RefreshProgress();
 }
 
+void AegisInstallUi::ShowUninstallStage(aegis_installer::UninstallStage stage) {
+  // 进度按已到达的清理步骤推进；没有选择删除资料时，直接进入收尾阶段。
+  using Stage = aegis_installer::UninstallStage;
+  struct Step {
+    Stage stage;
+    int percent;
+    const wchar_t* text;
+  };
+  static constexpr Step steps[] = {
+      {Stage::kPreparing, 0, L"正在准备卸载"},
+      {Stage::kRegistration, 20, L"正在移除快捷方式和注册信息"},
+      {Stage::kFiles, 50, L"正在删除程序文件"},
+      {Stage::kProfile, 75, L"正在清理浏览数据"},
+      {Stage::kFinishing, 90, L"正在完成卸载"}};
+  if (complete_ || operation_ != Operation::kUninstall)
+    return;
+  for (const auto& step : steps) {
+    if (step.stage == stage && step.percent > displayed_percent_) {
+      displayed_percent_ = step.percent;
+      ::SetWindowText(status_, step.text);
+      ::SendMessage(progress_, PBM_SETPOS, step.percent, 0);
+      ::InvalidateRect(progress_, nullptr, FALSE);
+      return;
+    }
+  }
+}
+
 void AegisInstallUi::RefreshProgress() {
   if (complete_)
     return;
@@ -258,8 +371,9 @@ void AegisInstallUi::UpdateAppearance() {
   animate_ = animations != FALSE;
   ::KillTimer(window_, kAnimationTimer);
   // 系统外观只在初始化/设置变化时读取；关闭动画时跳过插值但保留整体估算。
-  if (!complete_)
+  if (!complete_ && operation_ == Operation::kInstall) {
     ::SetTimer(window_, kAnimationTimer, animate_ ? 30 : 100, nullptr);
+  }
   ::RedrawWindow(window_, nullptr, nullptr,
                  RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
@@ -300,7 +414,13 @@ void AegisInstallUi::DrawProgressFrame(HDC dc, const RECT& track) {
               high_contrast_ ? ::GetSysColor(COLOR_WINDOWTEXT) : kTrack);
   if (!failed_) {
     RECT segment = track;
-    int position = complete_ ? 10000 : overall_progress_.position();
+    int position =
+        operation_ == Operation::kUninstall
+            ? static_cast<int>(::SendMessage(progress_, PBM_GETPOS, 0, 0)) * 100
+            : overall_progress_.position();
+    if (complete_) {
+      position = 10000;
+    }
     segment.right = track.left + (track.right - track.left) * position / 10000;
     FillRounded(dc, segment, Scale(4),
                 high_contrast_ ? ::GetSysColor(COLOR_HIGHLIGHT) : kAccent);
@@ -317,6 +437,9 @@ void AegisInstallUi::PaintCloseButton(const DRAWITEMSTRUCT& item) {
                   : close_hover_ ? RGB(0, 110, 141)
                   : focused      ? RGB(0, 116, 148)
                                  : kAccent;
+  const bool secondary = item.hwndItem == cancel_;
+  if (secondary)
+    fill = pressed ? RGB(214, 224, 234) : kTrack;
   if (high_contrast_)
     fill = ::GetSysColor(COLOR_HIGHLIGHT);
   // 清空整个控件，不保留默认底纹或外圈；焦点使用内部颜色和下划线表示。
@@ -328,10 +451,13 @@ void AegisInstallUi::PaintCloseButton(const DRAWITEMSTRUCT& item) {
   ::InflateRect(&body, -Scale(2), -Scale(2));
   FillRounded(item.hDC, body, Scale(12), fill);
   ::SetBkMode(item.hDC, TRANSPARENT);
-  ::SetTextColor(item.hDC, high_contrast_ ? ::GetSysColor(COLOR_HIGHLIGHTTEXT)
-                                          : RGB(255, 255, 255));
+  ::SetTextColor(item.hDC, high_contrast_
+                               ? ::GetSysColor(COLOR_HIGHLIGHTTEXT)
+                               : (secondary ? kInk : RGB(255, 255, 255)));
   ::SelectObject(item.hDC, font_);
-  ::DrawText(item.hDC, L"关闭", -1, &body,
+  wchar_t caption[128] = {};
+  ::GetWindowText(item.hwndItem, caption, _countof(caption));
+  ::DrawText(item.hDC, caption, -1, &body,
              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
   if (focused) {
     RECT marker = {body.left + (body.right - body.left - Scale(24)) / 2,
@@ -382,7 +508,7 @@ DWORD WINAPI AegisInstallUi::ThreadMain(void* context) {
   wc.style = CS_DROPSHADOW;
   wc.lpfnWndProc = WindowProc;
   wc.hInstance = ::GetModuleHandle(nullptr);
-  wc.hIcon = ::LoadIcon(wc.hInstance, MAKEINTRESOURCE(IDI_MINI_INSTALLER));
+  wc.hIcon = ::LoadIcon(wc.hInstance, MAKEINTRESOURCE(self->icon_id_));
   wc.hCursor = ::LoadCursor(nullptr, IDC_ARROW);
   wc.lpszClassName = kWindowClass;
   ::RegisterClass(&wc);
@@ -392,7 +518,10 @@ DWORD WINAPI AegisInstallUi::ThreadMain(void* context) {
   RECT work = {};
   ::SystemParametersInfo(SPI_GETWORKAREA, 0, &work, 0);
   self->window_ = ::CreateWindowEx(
-      WS_EX_APPWINDOW, kWindowClass, kTitle, style,
+      WS_EX_APPWINDOW, kWindowClass,
+      self->operation_ == Operation::kUninstall ? L"Aegis Browser 卸载程序"
+                                                : kTitle,
+      style,
       work.left + (work.right - work.left - (bounds.right - bounds.left)) / 2,
       work.top + (work.bottom - work.top - (bounds.bottom - bounds.top)) / 2,
       bounds.right - bounds.left, bounds.bottom - bounds.top, nullptr, nullptr,
@@ -400,7 +529,17 @@ DWORD WINAPI AegisInstallUi::ThreadMain(void* context) {
   if (self->window_) {
     self->dpi_ = ::GetDpiForWindow(self->window_);
     self->CreateControls();
+    if (self->awaiting_ &&
+        (!self->accept_ || !self->cancel_ || !self->data_ || !self->status_ ||
+         !self->progress_ || !self->close_)) {
+      ::DestroyWindow(self->window_);
+      self->window_ = nullptr;
+    }
+  }
+  if (self->window_) {
     ::ShowWindow(self->window_, SW_SHOWNORMAL);
+    if (self->awaiting_)
+      ::SetFocus(self->window_);
     ::UpdateWindow(self->window_);
   }
   // 发布 window_ 和控件后再放行安装线程；此后 UI 状态只在此线程改变。
@@ -408,6 +547,14 @@ DWORD WINAPI AegisInstallUi::ThreadMain(void* context) {
   if (self->window_) {
     MSG message;
     while (::GetMessage(&message, nullptr, 0, 0) > 0) {
+      // 无默认卸载按钮；只有用户把焦点移到按钮后，回车才执行该按钮。
+      if (self->awaiting_ && message.message == WM_KEYDOWN &&
+          message.wParam == VK_RETURN) {
+        HWND focus = ::GetFocus();
+        if (focus == self->accept_ || focus == self->cancel_)
+          ::SendMessage(focus, BM_CLICK, 0, 0);
+        continue;
+      }
       if (!::IsDialogMessage(self->window_, &message)) {
         ::TranslateMessage(&message);
         ::DispatchMessage(&message);
@@ -469,7 +616,8 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
       return 0;  // 固定尺寸安装窗不接受标题区双击最大化。
     case WM_SYSCOMMAND:
       if ((wparam & 0xfff0) == SC_SIZE || (wparam & 0xfff0) == SC_MAXIMIZE ||
-          ((wparam & 0xfff0) == SC_CLOSE && !self->complete_))
+          ((wparam & 0xfff0) == SC_CLOSE && !self->awaiting_ &&
+           !self->complete_))
         return 0;
       break;
     case WM_ERASEBKGND: {
@@ -496,7 +644,7 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
               : static_cast<HBRUSH>(::GetStockObject(WHITE_BRUSH)));
     }
     case WM_DRAWITEM:
-      if (wparam == IDOK) {
+      if (wparam == IDOK || wparam == kAcceptId || wparam == IDCANCEL) {
         self->PaintCloseButton(*reinterpret_cast<DRAWITEMSTRUCT*>(lparam));
         return TRUE;
       }
@@ -521,11 +669,18 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
       self->ShowProgress({static_cast<aegis_installer::Phase>(wparam),
                           static_cast<int>(lparam)});
       return 0;
+    case kUninstallStage:
+      self->ShowUninstallStage(
+          static_cast<aegis_installer::UninstallStage>(wparam));
+      return 0;
     case kFinished: {
       if (self->complete_)
         return 0;
+      self->EndPrompt();
       self->complete_ = true;
-      const bool existing_version = wparam == kExistingVersionLaunched;
+      const bool uninstall = self->operation_ == Operation::kUninstall;
+      const bool existing_version =
+          !uninstall && wparam == kExistingVersionLaunched;
       self->failed_ = wparam != 0 && !existing_version;
       ::KillTimer(window, kAnimationTimer);
       // 仅实际安装成功显示满条；打开现有版本没有执行安装，也不是错误。
@@ -536,8 +691,20 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
         ::InvalidateRect(self->progress_, nullptr, FALSE);
       }
       if (!self->failed_) {
-        ::SetWindowText(self->status_, existing_version
-            ? L"已打开现有版本（本次未执行安装）" : L"安装完成");
+        const wchar_t* status = existing_version
+                                    ? L"已打开现有版本（本次未执行安装）"
+                                    : L"安装完成";
+        if (uninstall) {
+          status = lparam ? L"请重启 Windows 以完成卸载" : L"卸载完成";
+        }
+        ::SetWindowText(self->status_, status);
+        if (lparam && !existing_version) {
+          if (!uninstall)
+            ::SetWindowText(self->status_,
+                            L"安装完成，请从桌面或开始菜单打开 Aegis Browser");
+          ::ShowWindow(self->close_, SW_SHOW);
+          return 0;
+        }
         // 低资源导致计时器创建失败时直接收起，不能让安装线程永久等待 UI。
         if (!::SetTimer(window, kCloseTimer, 1400, nullptr))
           ::DestroyWindow(window);
@@ -547,10 +714,16 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
         DWORD_PTR code = wparam;
         ::FormatMessage(
             FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY,
-            L"安装未完成（错误代码：%1!u!）", 0, 0, detail,
-            sizeof(detail) / sizeof(detail[0]),
+            uninstall ? L"卸载未完成（错误代码：%1!u!）"
+                      : L"安装未完成（错误代码：%1!u!）",
+            0, 0, detail, sizeof(detail) / sizeof(detail[0]),
             reinterpret_cast<va_list*>(&code));
-        ::SetWindowText(self->status_, detail[0] ? detail : L"安装未完成");
+        ::SetWindowText(self->status_,
+                        uninstall && wparam == ERROR_BUSY
+                            ? L"请关闭 Aegis Browser 后重新卸载"
+                        : detail[0]
+                            ? detail
+                            : (uninstall ? L"卸载未完成" : L"安装未完成"));
         ::ShowWindow(self->close_, SW_SHOW);
         ::SetFocus(self->close_);
       }
@@ -564,11 +737,27 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
         self->RefreshProgress();
       return 0;
     case WM_COMMAND:
+      if (self->awaiting_) {
+        if (LOWORD(wparam) == IDCANCEL) {
+          ::DestroyWindow(window);
+        } else if (LOWORD(wparam) == kAcceptId &&
+                   HIWORD(wparam) == BN_CLICKED &&
+                   reinterpret_cast<HWND>(lparam) == self->accept_) {
+          self->choice_ =
+              ::SendMessage(self->data_, BM_GETCHECK, 0, 0) == BST_CHECKED
+                  ? Choice::kDeleteData
+                  : Choice::kKeepData;
+          self->EndPrompt();
+          self->ShowUninstallStage(aegis_installer::UninstallStage::kPreparing);
+          ::SetEvent(self->accepted_);
+        }
+        return 0;
+      }
       if (LOWORD(wparam) == IDOK && self->complete_)
         ::DestroyWindow(window);
       return 0;
     case WM_CLOSE:
-      if (self->complete_)
+      if (self->complete_ || self->awaiting_)
         ::DestroyWindow(window);
       return 0;
     case WM_DESTROY:

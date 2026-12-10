@@ -3,6 +3,8 @@
 #ifndef CHROME_INSTALLER_SETUP_AEGIS_LAUNCH_POLICY_H_
 #define CHROME_INSTALLER_SETUP_AEGIS_LAUNCH_POLICY_H_
 
+#include <windows.h>
+
 #include "chrome/installer/util/util_constants.h"
 
 namespace installer {
@@ -16,17 +18,19 @@ constexpr bool ShouldLaunchAegisAfterInstall(InstallStatus status,
           status == NEW_VERSION_UPDATED || status == IN_USE_UPDATED ||
           status == OLD_VERSION_DOWNGRADE || status == IN_USE_DOWNGRADE);
 }
-// Use only the desktop broker. A missing, elevated or unverifiable shell must
-// never fall back to launching with the installer's token. Callbacks keep this
-// decision testable without starting a browser or changing the desktop.
-template <typename GetShell, typename IsSafeShell, typename LaunchViaShell>
-bool LaunchAegisThroughDesktop(GetShell get_shell,
-                              IsSafeShell is_safe_shell,
-                              LaunchViaShell launch_via_shell) {
-  const auto shell = get_shell();
-  if (!shell || !is_safe_shell(shell))
-    return false;
-  return launch_via_shell();
+// 高完整性桌面仅允许同一交互用户、同一会话派生普通用户令牌。
+enum class DesktopLaunch { kUnavailable, kExplorer, kRestrictedUser };
+constexpr DesktopLaunch SelectDesktopLaunch(DWORD integrity,
+                                            bool interactive_session,
+                                            bool same_user) {
+  if (!interactive_session)
+    return DesktopLaunch::kUnavailable;
+  if (integrity >= SECURITY_MANDATORY_LOW_RID &&
+      integrity < SECURITY_MANDATORY_HIGH_RID)
+    return DesktopLaunch::kExplorer;
+  if (integrity == SECURITY_MANDATORY_HIGH_RID && same_user)
+    return DesktopLaunch::kRestrictedUser;
+  return DesktopLaunch::kUnavailable;
 }
 }  // namespace installer
 #endif  // CHROME_INSTALLER_SETUP_AEGIS_LAUNCH_POLICY_H_
