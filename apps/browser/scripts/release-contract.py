@@ -143,12 +143,15 @@ def android_version_header(browser, patches=None):
 
 def read_version(text, *, android=False):
     version, serial = sparkle.read_product(text)
-    number = sparkle.product_parts(version)[-1]
+    parts = sparkle.product_parts(version)
+    number = parts[-1]
     labels = re.findall(r'^inline constexpr char kProductVersionLabel\[\] = "([^"]+)";$', text, re.M)
     label = sparkle.product_label(version, legacy=android)
     if not android and serial is None and labels != [label]:
         label = sparkle.product_label(version, legacy=True)
-    if labels != [label] or (android and (serial is not None or number >= 10000)):
+    if (labels != [label] or number >= 10000 or
+            (android and (serial is not None or max(parts) > 0x7fffffff)) or
+            (not android and max(parts) > 65535)):
         raise ValueError('产品版本元数据不一致')
     return version, number, label
 

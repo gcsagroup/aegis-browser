@@ -97,12 +97,16 @@ def advance(browser, requested=None, *, include_android=False, mac_install_seria
             highest_build = max(highest_build, android_number)
         new = requested or ".".join(map(str, (*latest[:3], highest_build + 1)))
         target = product_parts(new)
+        if include_android and target[2] != 0:
+            raise ValueError("旧 Android 客户端只支持修订号为 0 的联合发行")
+        if include_android and (target <= android_parts or not android_number < target[-1] < 10000):
+            raise ValueError("Android 的产品版本和四位构建号必须递增")
+        if max(target) > 65535 or target[-1] >= 10000:
+            raise ValueError("产品版本分量须在 65535 内，且构建号须小于 10000")
         if target <= source:
             raise ValueError("产品版本必须递增")
         if target[:3] != source[:3] and target[-1] != 1:
             raise ValueError("新产品系列首个构建号必须是 1")
-        if include_android and (target <= android_parts or not android_number < target[-1] < 10000):
-            raise ValueError("Android 的产品版本和四位构建号必须递增")
         current_serial = install_serial(old, old_serial)
         serial = install_serial(new, current_serial + 1 if mac_install_serial is None else mac_install_serial)
         if serial <= current_serial:

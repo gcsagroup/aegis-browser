@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -39,7 +40,18 @@ def source_header(version, serial=None):
     header = f'inline constexpr char kProductVersion[] = "{version}";\n'
     if serial is not None:
         header += f'inline constexpr unsigned kMacInstallSerial = {serial};\n'
-    return {'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(header.encode()).decode()}
+    return source_file(header.encode())
+
+
+def source_file(content):
+    return {'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(content).decode()}
+
+
+def old_release(tag, *names):
+    return {'id': 2, 'tag_name': tag, 'draft': False, 'prerelease': False,
+            'assets': [{'name': name, 'size': 3, 'state': 'uploaded', 'digest': 'sha256:' + 'd' * 64,
+                        'browser_download_url': f'https://github.com/{pub.REPO}/releases/download/{tag}/{name}'}
+                       for name in names]}
 
 
 def write_stage(path, feed, version=VERSION, bundle=None):
@@ -340,7 +352,8 @@ class StableChannelTests(unittest.TestCase):
                                   'labels': ['macos-15'], 'started_at': '2026-11-30T01:00:00Z',
                                   'completed_at': '2026-11-30T01:10:00Z'}]}
             return state.api(endpoint, method, body, optional)
-        with patch.object(pub, 'api', read), patch.object(pub, 'command', state.command):
+        with patch.object(pub, 'api', read), patch.object(pub, 'command', state.command), \
+             patch.object(pub, 'main_release_history', return_value=[SOURCE]):
             self.assertEqual(pub.plan_release(VERSION, SOURCE, stage_only=True), {'mode': 'build', 'source': SOURCE})
             runs.append(run)
             for stage_only in (True, False):
@@ -354,6 +367,55 @@ class StableChannelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '缺少可核实'):
                 pub.plan_release(VERSION, SOURCE, stage_only=True)
         self.assertEqual(state.writes, 0)
+
+    def test_protected_history_blocks_collision_and_reuses_earlier_untagged_stage(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            header = root / pub.HEADER
+            header.parent.mkdir(parents=True)
+
+            def git(*args):
+                return subprocess.check_output(['git', '-C', temporary, *args], text=True).strip()
+
+            def commit(version, serial, message):
+                header.write_bytes(base64.b64decode(source_header(version, serial)['content']))
+                git('add', pub.HEADER)
+                git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', message,
+                    '--allow-empty')
+                return git('rev-parse', 'HEAD')
+
+            git('init', '-q')
+            commit('9.2.0.378', None, 'Previous build')
+            version = '9.2.1.1'
+            accepted = commit(version, 379, 'New product train')
+            head = commit(version, 379, 'Advance main without a version change')
+
+            def read(endpoint, method='GET', body=None, optional=False):
+                self.assertEqual(method, 'GET')
+                if endpoint.startswith('contents/apps/browser/'):
+                    return source_file(git('show', endpoint.split('ref=')[1] + ':' + pub.HEADER).encode())
+                return None
+
+            with patch.object(pub, 'BROWSER', root / 'apps/browser'), patch.object(pub, 'api', read), \
+                 patch.object(pub, 'tagged_release', return_value=None), \
+                 patch.object(pub, 'reusable_artifact', return_value=(19, 85)) as reuse:
+                for stage_only in (True, False):
+                    expected = {'mode': 'reuse', 'source': accepted, 'signed_run': 19, 'signed_artifact': 85}
+                    self.assertEqual(pub.plan_release(version, head, stage_only), expected)
+                    reuse.assert_called_with(accepted, required=False)
+                self.assertEqual(pub.original_source(version, head, accepted), accepted)
+                with self.assertRaisesRegex(ValueError, '不在本版本'):
+                    pub.original_source(version, head, 'f' * 40)
+                reuse.side_effect = ValueError('请重跑原工作流的失败作业')
+                with self.assertRaisesRegex(ValueError, '重跑'):
+                    pub.plan_release(version, head)
+
+                for new, serial, error in [('9.3.0.1', 379, '回退或重用'),
+                                           ('9.3.0.2', 380, '首个构建号')]:
+                    git('reset', '--hard', head)
+                    rejected = commit(new, serial, 'Stale version allocation')
+                    with self.subTest(new=new), self.assertRaisesRegex(ValueError, error):
+                        pub.plan_release(new, rejected)
 
     def test_retry_finds_only_the_hosted_acceptance_job_and_its_validated_archive(self):
         head = 'b' * 40
@@ -473,6 +535,134 @@ class StableChannelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '同一产品'):
                 pub.ensure_forward(new[0], chain[i][1], *new)
 
+    def test_latest_without_feed_requires_tag_asset_and_proven_install_version(self):
+        version, bundle = '9.2.1.1', '9000.3.79'
+        old, tag, old_source = '9.2.0.378', 'v9.2.0.378', 'b' * 40
+        state = Repository(version, 379)
+        latest = old_release(tag, f'GCSA-aegis-{old}-mac-arm64.dmg')
+        header = f'contents/{pub.HEADER}?ref={old_source}'
+        responses = {'releases/latest': latest, 'git/ref/tags/' + tag: {'object': {'type': 'tag', 'sha': 'c' * 40}},
+                     'git/tags/' + 'c' * 40: {'tag': tag, 'sha': 'c' * 40, 'object': {'type': 'commit', 'sha': old_source}},
+                     header: source_header(old)}
+
+        def read(endpoint, method='GET', body=None, optional=False):
+            if method == 'GET' and endpoint in responses:
+                return responses[endpoint]
+            return state.api(endpoint, method, body, optional)
+
+        with patch.object(pub, 'api', read), patch.object(pub.subprocess, 'run') as git:
+            git.return_value = subprocess.CompletedProcess([], 0, old_source + '\n')
+            pub.guard_versions(version, bundle)
+            self.assertEqual(git.call_args.args[0][-3:], ['rev-list', '--first-parent', pub.LEGACY_STABLE_MAIN])
+            for lower in ('9000.3.77', '9000.3.78'):
+                with self.subTest(lower=lower), self.assertRaisesRegex(ValueError, '回退或重用'):
+                    pub.guard_versions(version, lower)
+            git.reset_mock()
+            responses[header] = source_header(old, 379)
+            with self.assertRaisesRegex(ValueError, '回退或重用'):
+                pub.guard_versions(version, bundle)
+            responses[header] = source_header(old, 378)
+            pub.guard_versions(version, bundle)
+            for endpoint, invalid, error in [
+                ('git/ref/tags/' + tag, None, '缺少精确源码标签'),
+                (header, source_header('9.2.0.377'), '产品版本不匹配'),
+                ('releases/latest', {**latest, 'assets': [{**latest['assets'][0], 'digest': None}]}, '大小或摘要'),
+            ]:
+                with self.subTest(endpoint=endpoint), patch.dict(responses, {endpoint: invalid}):
+                    with self.assertRaisesRegex(ValueError, error):
+                        pub.guard_versions(version, bundle)
+            git.assert_not_called()
+            responses[header] = source_header(old)
+            git.return_value = subprocess.CompletedProcess([], 0, 'd' * 40 + '\n')
+            with self.assertRaisesRegex(ValueError, '不在已核实的 stable 主线范围'):
+                pub.guard_versions(version, bundle)
+            git.return_value = subprocess.CompletedProcess([], 128, '')
+            with self.assertRaisesRegex(ValueError, '无法读取旧 stable 主线历史'):
+                pub.guard_versions(version, bundle)
+        self.assertEqual(state.writes, 0)
+
+    def test_windows_only_and_android_only_latest_keep_the_shared_product_floor(self):
+        state = Repository()
+        with patch.object(pub, 'api', side_effect=state.api) as read:
+            for name in ('GCSA-aegis-9.2.0.381-win-x64.exe',
+                         'GCSA-aegis-9.2.0.381-chromium-158.0.8127.89-android-arm64.apk'):
+                with self.subTest(name=name):
+                    state.latest = old_release('v9.2.0.381', name)
+                    pub.guard_versions('9.2.1.1', '9000.3.79')
+                    with self.assertRaisesRegex(ValueError, '回退产品版本'):
+                        pub.guard_versions('9.2.0.380', '9000.3.82')
+            self.assertTrue(all(call.args[0] in ('contents/appcast.xml?ref=macos-stable', 'releases/latest')
+                                for call in read.call_args_list))
+
+    def test_latest_with_multiple_dmgs_uses_only_the_expected_arm64_name(self):
+        old, sha = '9.2.0.378', 'b' * 40
+        tag = 'v' + old
+        arm, intel = (f'GCSA-aegis-{old}-mac-{arch}.dmg' for arch in ('arm64', 'x64'))
+        state = Repository()
+        state.latest = old_release(tag, intel, arm)
+
+        def read(endpoint, method='GET', body=None, optional=False):
+            if endpoint == 'git/ref/tags/' + tag:
+                return {'object': {'type': 'commit', 'sha': sha}}
+            if endpoint == f'contents/{pub.HEADER}?ref={sha}':
+                return source_header(old, 378)
+            return state.api(endpoint, method, body, optional)
+
+        with patch.object(pub, 'api', read):
+            state.latest['assets'][0]['digest'] = None
+            pub.guard_versions('9.2.1.1', '9000.3.79')
+            with self.assertRaisesRegex(ValueError, '回退或重用'):
+                pub.guard_versions('9.2.1.1', '9000.3.78')
+            state.latest['assets'].append(state.latest['assets'][1])
+            with self.assertRaisesRegex(ValueError, '多个同名 Mac ARM64'):
+                pub.guard_versions('9.2.1.1', '9000.3.79')
+
+    def test_latest_rejects_unrecognized_mac_assets_and_accepts_mobile_tags(self):
+        state = Repository()
+        version, bundle = '9.2.1.1', '9000.3.79'
+        with patch.object(pub, 'api', state.api):
+            for tag, name, error in [
+                ('v9.2.0.378', 'Aegis-mac-universal.dmg', '无法识别的 Mac 安装包'),
+                ('v9.2.0.378', 'macos-appcast.xml', '无法识别的更新清单'),
+                ('macos/0.8.0-release.23', 'notes.txt', '旧 Mac 发行来源'),
+                ('other/stable', 'Aegis.dmg', '旧 Mac 发行来源'),
+                ('other/stable', 'appcast.xml', '旧 Mac 发行来源'),
+            ]:
+                with self.subTest(tag=tag, name=name), self.assertRaisesRegex(ValueError, error):
+                    state.latest = old_release(tag, name)
+                    pub.guard_versions(version, bundle)
+            for tag, name in [('ios/1.0.3-release.20', 'Aegis.ipa'), ('android/0.8.0-release.1', 'Aegis.apk')]:
+                state.latest = old_release(tag, name)
+                pub.guard_versions(version, bundle)
+
+    def test_recovery_keeps_latest_when_legacy_dmg_uses_same_install_serial(self):
+        version, serial = '9.2.1.1', 379
+        state = Repository(version, serial)
+        name = f'GCSA-aegis-{version}-mac-arm64.dmg'
+        feed = pkg.appcast(version, '9000.3.79', name, 3, base64.b64encode(bytes(64)).decode())
+        old, sha = '9.2.0.378', 'b' * 40
+        legacy = old_release('v' + old, f'GCSA-aegis-{old}-mac-arm64.dmg')
+
+        def read(endpoint, method='GET', body=None, optional=False):
+            if endpoint == 'git/ref/tags/v' + old:
+                return {'object': {'type': 'commit', 'sha': sha}}
+            if endpoint == f'contents/{pub.HEADER}?ref={sha}':
+                return source_header(old, serial)
+            return state.api(endpoint, method, body, optional)
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', read), \
+             patch.object(pub, 'command', state.command):
+            path = Path(temporary)
+            write_stage(path, feed, version, '9000.3.79')
+            pub.upload_files(version, SOURCE, path, serial)
+            state.latest = legacy
+            before = state.writes
+            with self.assertRaisesRegex(ValueError, '回退或重用'):
+                pub.sync_published(version, SOURCE, serial)
+            self.assertEqual(state.writes, before)
+            self.assertIs(state.latest, legacy)
+            self.assertIsNone(state.feed)
+
     def test_new_train_publish_binds_source_receipts_and_seal_before_writes(self):
         version, bundle, serial = '9.2.1.1', '9000.3.79', 379
         state = Repository(version, serial)
@@ -482,7 +672,8 @@ class StableChannelTests(unittest.TestCase):
         legacy_version = '9.2.0.378'
         legacy = pkg.appcast(legacy_version, '9000.3.78', f'GCSA-aegis-{legacy_version}-mac-arm64.dmg', 3, sig)
         state.feed = {'sha': 'old-blob', 'content': base64.b64encode(legacy).decode(), 'type': 'file', 'encoding': 'base64'}
-        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), \
+             patch.object(pub, 'command', state.command), patch.object(pub, 'main_release_history', return_value=[SOURCE]):
             path = Path(temporary)
             self.assertEqual(pub.plan_release(version, SOURCE), {'mode': 'build', 'source': SOURCE})
             self.assertEqual(pub.source_serial(version, SOURCE), serial)

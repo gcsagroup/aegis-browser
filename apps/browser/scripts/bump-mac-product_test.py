@@ -54,7 +54,7 @@ class MacProductTests(unittest.TestCase):
     def test_refuses_duplicate_lower_or_inconsistent_inputs(self):
         original = self.header.read_bytes()
         for requested in ["9.2.0.378", "9.2.0.377", "9.1.9.500", "9.2.1.01", "9.2.1.379",
-                          "9.2.1.0", "4294967296.0.0.1"]:
+                          "9.2.1.0", "65536.0.0.1", "9.2.65536.1", "9.2.0.10000", "4294967296.0.0.1"]:
             with self.assertRaises(ValueError):
                 bump.advance(self.browser, requested)
         for serial in (378, 377, 10_000_000):
@@ -99,6 +99,11 @@ class MacProductTests(unittest.TestCase):
         self.assertEqual(contract.read_version(self.header.read_text()), ("9.2.0.381", 381, "Ver 9.2.0 (381)"))
         self.assertEqual(contract.android_install_version(self.browser, android)[-1], 2007000381)
         self.assertIn("9.2.0.381", self.package.read_text())
+        self.assertEqual(bump.advance(self.browser, "9.2.1.1"), "9.2.1.1")
+        with self.assertRaisesRegex(ValueError, 'Android.*修订号'):
+            bump.advance(self.browser, include_android=True)
+        self.assertEqual(bump.read_product(self.header.read_text())[0], "9.2.1.1")
+        self.assertEqual(contract.android_version_header(self.browser), android)
 
 
 if __name__ == "__main__":

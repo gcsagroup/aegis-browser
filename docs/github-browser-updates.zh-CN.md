@@ -148,6 +148,8 @@ python3 apps/browser/scripts/release-github.py \
 
 从受保护的 Mac 工作流取回同一次验收的 `macos-validated-stable` 产物。目录内应有 DMG、`native.json`、`smoke.json`、`appcast.xml` 和 `sparkle-seal.json`。Mac 平台的 `checks.sparkle_seal` 必须引用该签名收据的文件路径和 SHA-256。封存程序用发行公钥验证最终 DMG，用固定 Sparkle 工具验证整个更新清单，再把两份摘要、产品版本和提交写进收据。联合发布读取该精确提交的版本头，核对两个验收回执和签名更新清单的 Mac 安装版本。
 
+旧 Android 客户端从安装包标签还原 `X.Y.0.N`。三平台联合发行只接受 `Z=0`，单独的 macOS 稳定发行可使用非零修订号。
+
 `prepare` 将三个安装包和签名清单放进同一草稿。`publish` 复核四份资产、发布说明、验收凭据及源码身份，公开后回读同一 latest 发行，再更新 `macos-stable/appcast.xml`，核对匿名更新源、latest API 和发行页面。如果渠道更新或公开回读中断，使用原输入和新的输出文件再执行 `publish`。重跑会核对原发行 ID，渠道已前移或同版本清单内容不同会停止。
 
 公开前，默认分支必须与被测提交完全一致。公开后续跑渠道时可接受默认分支快进，原标签仍须指向已验收提交，公开的 latest 仍须是原发行。脚本把渠道回读结果记为 `publicUpdateChannelVerified`。旧客户端仍需在隔离资料中实际下载、验证签名、安装并回读新版本。完成这些步骤前，发行记录保留 `oldClientUpdateAcceptance: pending`。

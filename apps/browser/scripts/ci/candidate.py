@@ -335,6 +335,14 @@ def mac_product_version(src, browser, previous=0):
     return version, number
 
 
+def build_version_floor(name, cached):
+    number = cached.get('number', 0)
+    if name == 'android':
+        return number
+    # 旧 Windows 计数器没有系列时，仍按原来的构建号下限核对。
+    return cached.get('version', number if name == 'windows' else 0)
+
+
 def check_mac_install_history(identity, cached, info):
     sparkle = contract.sparkle
     product, recorded = identity
@@ -412,18 +420,15 @@ def build(name, evidence, *, mac_upstream=False):
             tracking.mkdir(exist_ok=True)
             counter = tracking / 'build-number.json'
             cached = json.loads(counter.read_text()) if counter.exists() else {}
-            previous = cached.get('number', 0)
+            previous = build_version_floor(name, cached)
             app_info = out / 'Aegis Browser.app/Contents/Info.plist'
-            if name != 'android':
-                identity = contract.sparkle.read_product((src / contract.sparkle.PRODUCT_HEADER).read_text())
-                # 旧计数器通常已有四段版本。只有数字的缓存无法确定桌面系列。
-                previous = cached.get('version', previous if name == 'windows' and identity[1] is None else 0)
             if mac_upstream:
                 version, number = mac_product_version(src, BROWSER, previous)
             else:
                 version, number = contract.validate_version(src, BROWSER, previous, enforce_history=True, platform=name)
             record = {'number': number, 'version': version, 'runId': run_id}
             if name == 'mac':
+                identity = contract.sparkle.read_product((src / contract.sparkle.PRODUCT_HEADER).read_text())
                 info = plistlib.loads(app_info.read_bytes()) if app_info.exists() else {}
                 record['macInstallSerial'] = check_mac_install_history(identity, cached, info)
             write_json(counter, record)

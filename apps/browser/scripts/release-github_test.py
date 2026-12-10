@@ -22,6 +22,7 @@ def load(name, file):
 
 module = load('release_github', 'release-github.py')
 fixtures = load('release_fixture', 'release-assets_test.py')
+channel_preflight = module.stable.channel_preflight
 
 
 class FakeGitHub:
@@ -160,6 +161,41 @@ class ReleaseGitHubTests(unittest.TestCase):
     def test_preflight_does_not_mutate(self):
         self.setup_receipts()
         self.assertEqual(self.run_stage('preflight')['status'], 'preflight_passed')
+        self.assertEqual(self.gh.calls, [])
+
+    def test_old_android_blocks_joint_publish_with_preexisting_apk(self):
+        self.setup_receipts()
+        version = '2.0.1.106'
+        self.manifest['productVersion'] = version
+        for asset in self.manifest['assets']:
+            name = module.assets.expected_name(version, asset['platform'], asset['chromiumVersion'])
+            (self.root / asset['name']).rename(self.root / name)
+            asset['name'] = name
+        for stage in ('preflight', 'prepare', 'publish'):
+            with self.subTest(stage=stage), self.assertRaisesRegex(ValueError, 'Android.*修订号'):
+                self.run_stage(stage)
+        self.assertEqual(self.gh.calls, [])
+
+    def test_joint_preflight_checks_install_serial_when_latest_has_no_feed(self):
+        self.setup_receipts()
+        old, sha = '2.0.0.105', 'b' * 40
+        tag, name = f'v{old}', f'GCSA-aegis-{old}-mac-arm64.dmg'
+        latest = {'tag_name': tag, 'assets': [{'name': name, 'size': 3, 'state': 'uploaded',
+                  'digest': 'sha256:' + 'c' * 64,
+                  'browser_download_url': f'https://github.com/{module.REPO}/releases/download/{tag}/{name}'}]}
+        self.channel_preflight.side_effect = channel_preflight
+        for serial in (379, 378):
+            source = (f'inline constexpr char kProductVersion[] = "{old}";\n'
+                      f'inline constexpr unsigned kMacInstallSerial = {serial};\n')
+            responses = {'releases/latest': latest, 'git/ref/tags/' + tag: {'object': {'type': 'commit', 'sha': sha}},
+                         f'contents/{module.stable.HEADER}?ref={sha}':
+                             {'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(source.encode()).decode()}}
+            with mock.patch.object(module.stable, 'api', side_effect=lambda path, **_: responses.get(path)):
+                if serial == 379:
+                    with self.assertRaisesRegex(ValueError, '回退或重用'):
+                        self.run_stage('prepare')
+                else:
+                    self.assertEqual(self.run_stage('preflight')['status'], 'preflight_passed')
         self.assertEqual(self.gh.calls, [])
 
     def test_prepare_publish_and_idempotent_resume(self):
