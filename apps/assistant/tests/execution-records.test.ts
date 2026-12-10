@@ -77,6 +77,19 @@ test('workspace download projection preserves actual file state and never reopen
   assert.equal(records(h.events)[0]!.state,'unknown');
 });
 
+test('a matching native navigation failure keeps unknown effects but names the failed navigation',()=>{
+ for(const [failureCode,text] of [['kNavigationNotCommitted','本次跳转未完成'],['kNavigationErrorPage','网页加载失败']])for(const inputStopped of [false,true]){
+  const h=timeline();h.start();h.step(1,1);h.call(1,1,'nav','browser_workspace_action',{operation:'click',target_id:'work',target_stamp:'stamp',ref:'ref',node_id:3});
+  h.result(1,1,'nav',{body:{operation:'action',targetId:'work',targetStamp:'stamp',documentId:'document',
+   action:{sourceId:'work',documentId:'document',status:'unknown',inputStopped,failureCode}}});h.end();
+  const row=records(h.events)[0]!;assert.equal(row.state,'unknown');assert.equal(row.text,text);assert.notEqual(row.resolved,true);
+ }
+ const h=timeline();h.start();h.step(1,1);h.call(1,1,'nav','browser_workspace_action',{operation:'click',target_id:'work',target_stamp:'stamp',ref:'ref',node_id:3});
+ h.result(1,1,'nav',{body:{operation:'action',targetId:'foreign',targetStamp:'stamp',documentId:'document',
+  action:{sourceId:'foreign',documentId:'document',status:'unknown',inputStopped:false,failureCode:'kNavigationErrorPage'}}});h.end();
+ assert.doesNotMatch(records(h.events)[0]!.text,/网页加载失败/);
+});
+
 test('workspace action replay distinguishes observation, effects, unknown and user-required outcomes',()=>{
   for(const [operation,status,expected,icon] of [
     ['observe','observed','succeeded','page'],['click','applied','succeeded','click'],

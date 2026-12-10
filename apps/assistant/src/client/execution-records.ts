@@ -228,8 +228,15 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
     if (!object(value) || value.operation !== 'action' || value.targetId !== args.target_id
       || value.targetStamp !== args.target_stamp || !object(value.action) || value.action.sourceId !== args.target_id
       || typeof value.documentId !== 'string' || !value.documentId || value.action.documentId !== value.documentId
-      || value.action.inputStopped !== true) return {state:'unknown'};
+      || typeof value.action.inputStopped !== 'boolean') return {state:'unknown'};
     const action = value.action;
+    // Navigation failure is known even while cancellation awaits its input ACK.
+    // This describes only the navigation; the click's other effects stay unknown.
+    if (action.status === 'unknown' && operation === 'click') {
+      if (action.failureCode === 'kNavigationNotCommitted') return {state:'unknown',text:uiText('本次跳转未完成')};
+      if (action.failureCode === 'kNavigationErrorPage') return {state:'unknown',text:uiText('网页加载失败')};
+    }
+    if (action.inputStopped !== true) return {state:'unknown'};
     if (action.status === 'observed' && args.operation === 'observe' && typeof action.ref === 'string' && Array.isArray(action.nodes)
       && typeof value.actorGeneration === 'string' && value.actorGeneration)
       return {state:'succeeded', confirmed:true};

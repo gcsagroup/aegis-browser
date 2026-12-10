@@ -1,17 +1,17 @@
-From 570cc212598f2d8a8b6eaa40b53690c47f82936b Mon Sep 17 00:00:00 2001
+From 4de837e72f7625291149958d05fd96321350bb65 Mon Sep 17 00:00:00 2001
 From: Aegis CI <aegis-ci@users.noreply.github.com>
-Date: Thu, 10 Dec 2026 12:58:14 +0800
-Subject: [PATCH] Retain in-flight same-origin GET after committed history
- update
+Date: Thu, 10 Dec 2026 13:08:23 +0800
+Subject: [PATCH] Retain in-flight history GET navigation and precise failure
+ facts
 
 ---
- .../aegis_agent/assistant_page_actions.cc     | 19 ++++++
+ .../aegis_agent/assistant_page_actions.cc     | 22 ++++++-
  .../aegis_agent/assistant_page_actions.h      |  2 +
  .../assistant_workspace_browsertest.cc        | 63 +++++++++++++++++++
- 3 files changed, 84 insertions(+)
+ 3 files changed, 86 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
-index 39256dfa7e..aee38a168d 100644
+index 39256dfa7e..069fd3b2a9 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 @@ -2289,6 +2289,24 @@ bool AssistantPageActions::NavigationStarted(
@@ -39,7 +39,17 @@ index 39256dfa7e..aee38a168d 100644
    if (navigation_ || navigation.IsSameDocument() ||
        !navigation.IsRendererInitiated() || !navigation.HasUserGesture() ||
        !navigation.GetInitiatorFrameToken() ||
-@@ -2553,6 +2571,7 @@ bool AssistantPageActions::SameDocumentNavigation(
+@@ -2423,7 +2441,8 @@ void AssistantPageActions::NavigationFinished(
+           << " committed=" << navigation.HasCommitted()
+           << " error=" << navigation.IsErrorPage();
+   if (!navigation.HasCommitted() || navigation.IsErrorPage()) {
+-    Stop(false);
++    Stop(false, navigation.HasCommitted() ? "kNavigationErrorPage"
++                                         : "kNavigationNotCommitted");
+     return;
+   }
+   if (navigation.IsServedFromBackForwardCache()) {
+@@ -2553,6 +2572,7 @@ bool AssistantPageActions::SameDocumentNavigation(
    }
    pending_submission_.reset();
    ClearObservedControls();

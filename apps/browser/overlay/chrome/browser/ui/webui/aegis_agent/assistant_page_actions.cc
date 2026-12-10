@@ -2441,7 +2441,8 @@ void AssistantPageActions::NavigationFinished(
           << " committed=" << navigation.HasCommitted()
           << " error=" << navigation.IsErrorPage();
   if (!navigation.HasCommitted() || navigation.IsErrorPage()) {
-    Stop(false);
+    Stop(false, navigation.HasCommitted() ? "kNavigationErrorPage"
+                                         : "kNavigationNotCommitted");
     return;
   }
   if (navigation.IsServedFromBackForwardCache()) {
