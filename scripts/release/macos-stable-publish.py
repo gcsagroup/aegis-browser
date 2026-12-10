@@ -126,6 +126,15 @@ def historical_tag_source(tag):
     return sha
 
 
+def in_legacy_stable_main(source):
+    # 本地 first-parent 历史证明源码身份，无需读取或运行历史脚本。
+    history = subprocess.run(['git', '--no-replace-objects', '-c', 'protocol.allow=never',
+                              '-C', str(BROWSER.parents[1]), 'rev-list', '--first-parent', LEGACY_STABLE_MAIN],
+                             capture_output=True, text=True)
+    require(history.returncode == 0, '无法读取旧 stable 主线历史以核实 Mac 安装序号')
+    return source in history.stdout.splitlines()
+
+
 def historical_mac_bundle(asset, tag, version):
     filename = asset['name']
     require(asset.get('state') == 'uploaded' and type(asset.get('size')) is int and
@@ -135,12 +144,7 @@ def historical_mac_bundle(asset, tag, version):
     source = historical_tag_source(tag)
     serial = source_serial(version, source)
     if serial is None:
-        # 本地提交图证明 tag 属于旧 stable 的主线范围，无需读取或运行历史脚本。
-        history = subprocess.run(['git', '--no-replace-objects', '-c', 'protocol.allow=never',
-                                  '-C', str(BROWSER.parents[1]), 'rev-list', '--first-parent', LEGACY_STABLE_MAIN],
-                                 capture_output=True, text=True)
-        require(history.returncode == 0, '无法读取旧 stable 主线历史以核实 Mac 安装序号')
-        require(source in history.stdout.splitlines(), '旧 Mac 发行源码不在已核实的 stable 主线范围，无法确定安装序号')
+        require(in_legacy_stable_main(source), '旧 Mac 发行源码不在已核实的 stable 主线范围，无法确定安装序号')
     return sparkle.bundle_version(version, serial)
 
 
@@ -442,8 +446,8 @@ def main_release_history(head, version, serial):
             continue
         ensure_forward(version, bundle, old, old_bundle)
         product, last = sparkle.product_parts(version), sparkle.product_parts(old)
-        if serial is not None and product[:3] != last[:3]:
-            require(product[-1] == 1, '新产品系列首个构建号必须是 1')
+        if product[:3] != last[:3] and product[-1] != 1:
+            require(in_legacy_stable_main(start), '新产品系列首个构建号必须是 1')
         break
     return [start, *git('rev-list', '--first-parent', '--reverse', f'{start}..{head}').splitlines()]
 

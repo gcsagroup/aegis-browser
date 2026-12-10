@@ -385,6 +385,7 @@ class StableChannelTests(unittest.TestCase):
                 return git('rev-parse', 'HEAD')
 
             git('init', '-q')
+            commit('8.0.0.362', None, 'Previous product train')
             previous = commit('9.2.0.378', None, 'Previous build')
             explicit = commit('9.2.0.378', 378, 'Record the legacy serial explicitly')
             previous_tail = commit('9.2.0.378', 378, 'Advance main on the previous version')
@@ -400,6 +401,7 @@ class StableChannelTests(unittest.TestCase):
                 return None
 
             with patch.object(pub, 'BROWSER', root / 'apps/browser'), patch.object(pub, 'api', read), \
+                 patch.object(pub, 'LEGACY_STABLE_MAIN', previous), \
                  patch.object(pub, 'tagged_release', return_value=None), \
                  patch.object(pub, 'reusable_artifact', side_effect=lambda source, required: archives.get(source)) as reuse:
                 self.assertEqual(pub.main_release_history(previous_tail, '9.2.0.378', 378),
@@ -425,16 +427,20 @@ class StableChannelTests(unittest.TestCase):
                 self.assertEqual(pub.original_source(version, head, accepted), accepted)
                 with self.assertRaisesRegex(ValueError, '不在本版本'):
                     pub.original_source(version, head, previous_tail)
-                reuse.side_effect = ValueError('请重跑原工作流的失败作业')
-                with self.assertRaisesRegex(ValueError, '重跑'):
+                with patch.object(pub, 'reusable_artifact', side_effect=ValueError('请重跑原工作流的失败作业')), \
+                     self.assertRaisesRegex(ValueError, '重跑'):
                     pub.plan_release(version, head)
 
-                for new, serial, error in [('9.3.0.1', 379, '回退或重用'),
-                                           ('9.3.0.2', 380, '首个构建号')]:
-                    git('reset', '--hard', head)
+                for new, serial, error in [('9.3.0.1', None, '回退或重用'),
+                                           ('9.3.0.1', 378, '回退或重用'),
+                                           ('9.3.0.2', 379, '首个构建号'),
+                                           ('9.3.0.379', None, '首个构建号')]:
+                    git('reset', '--hard', previous_tail)
                     rejected = commit(new, serial, 'Stale version allocation')
-                    with self.subTest(new=new), self.assertRaisesRegex(ValueError, error):
-                        pub.plan_release(new, rejected)
+                    for stage_only in (True, False):
+                        with self.subTest(new=new, serial=serial, stage_only=stage_only), \
+                             self.assertRaisesRegex(ValueError, error):
+                            pub.plan_release(new, rejected, stage_only=stage_only)
 
     def test_retry_finds_only_the_hosted_acceptance_job_and_its_validated_archive(self):
         head = 'b' * 40
