@@ -687,3 +687,4 @@
 0689-align-158-native-regression-observation.patch
 0690-use-content-unit-test-entry.patch
 0691-fix-new-user-model-configuration.patch
+0692-fix-inflight-history-get-navigation.patch

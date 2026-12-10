@@ -2227,6 +2227,69 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceSynchronousPauseBrowserTest, UserPauseS
   VerifyPauseAttribution(false);
 }
 
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitThenGetRetainsExactActor) {
+  const std::string rid = "history-then-get";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
+  auto* work = LastPage(); ASSERT_TRUE(content::WaitForLoadStop(work));
+  ASSERT_TRUE(content::ExecJs(work, R"JS(
+    change.onclick = () => {
+      history.pushState({}, '', '?intermediate=one');
+      location.assign('/actor-next');
+    };
+  )JS", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
+  const auto page = Page(rid, binding);
+  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
+  ASSERT_TRUE(observed.FindDict("action"));
+  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
+      .Set("ref", *observed.FindDict("action")->FindString("ref"))
+      .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
+  ASSERT_TRUE(clicked.FindDict("action"));
+  EXPECT_EQ("document-changed", *clicked.FindDict("action")->FindString("status"));
+  EXPECT_EQ("new-document", *clicked.FindDict("action")->FindString("changeKind"));
+  EXPECT_EQ(true, clicked.FindDict("action")->FindBool("inputStopped"));
+  ASSERT_TRUE(content::WaitForLoadStop(work));
+  EXPECT_EQ(server_.GetURL("/actor-next"), work->GetLastCommittedURL());
+  const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
+  EXPECT_TRUE(runner->Owns(kSession, rid));
+  const auto fresh = Act(rid, binding, Page(rid, binding), base::DictValue().Set("operation", "observe"));
+  ASSERT_TRUE(fresh.FindDict("action"));
+  EXPECT_EQ("observed", *fresh.FindDict("action")->FindString("status"));
+  EXPECT_EQ(source_.get(), browser()->GetTabStripModel()->GetActiveWebContents());
+  Rpc("context/navigation-end", Owner(rid, binding));
+}
+
+IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitCannotCarryActorAcrossOrigins) {
+  net::EmbeddedTestServer other;
+  other.RegisterRequestHandler(base::BindRepeating(
+      [](const net::test_server::HttpRequest&) -> std::unique_ptr<net::test_server::HttpResponse> {
+        auto response = std::make_unique<net::test_server::BasicHttpResponse>();
+        response->set_content_type("text/html"); response->set_content("<title>Other origin</title>Foreign document");
+        return response;
+      }));
+  ASSERT_TRUE(other.Start());
+  const std::string rid = "history-then-foreign";
+  const auto binding = Bind(rid);
+  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
+  auto* work = LastPage(); ASSERT_TRUE(content::WaitForLoadStop(work));
+  ASSERT_TRUE(content::ExecJs(work, content::JsReplace(R"JS(
+    change.onclick = () => {history.pushState({}, '', '?intermediate=one'); location.assign($1);};
+  )JS", other.GetURL("/foreign").spec()), content::EXECUTE_SCRIPT_NO_USER_GESTURE));
+  const auto page = Page(rid, binding);
+  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
+  ASSERT_TRUE(observed.FindDict("action"));
+  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
+      .Set("ref", *observed.FindDict("action")->FindString("ref"))
+      .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
+  ASSERT_TRUE(clicked.FindDict("action"));
+  EXPECT_EQ("unknown", *clicked.FindDict("action")->FindString("status"));
+  ASSERT_TRUE(content::WaitForLoadStop(work));
+  const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
+  EXPECT_TRUE(base::test::RunUntil([&] {return !runner->Owns(kSession, rid);}));
+  EXPECT_EQ(source_.get(), browser()->GetTabStripModel()->GetActiveWebContents());
+  Rpc("context/navigation-end", Owner(rid, binding));
+}
+
 IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, StoppedSpaHandoffCanNavigateWithoutAnotherObservation) {
   const std::string rid = "stopped-spa-then-navigation";
   const auto binding = Bind(rid);
