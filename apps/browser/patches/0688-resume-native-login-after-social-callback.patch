@@ -8,7 +8,7 @@ Subject: [PATCH] Resume native login after portal OAuth callbacks
  1 file changed, 82 insertions(+), 13 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
-index 30f0f0a..4e6033b 100644
+index 30f0f0a4b77cc19c1f176774d0d3208063c2113d..4e6033bdf3f1ce11011488b45cdced1bbf72f2d9 100644
 --- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
 +++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
 @@ -1,10 +1,13 @@
