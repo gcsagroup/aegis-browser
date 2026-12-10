@@ -356,7 +356,7 @@ export const uiMessages = {
   '模型 API Key 格式无效，请打开设置重新填写。': ['Invalid model API key format. Update it in settings.', '模型 API Key 格式無效，請開啟設定重新填寫。'],
   '未找到模型 API Key，请打开设置补充。': ['Model API key missing. Add it in settings.', '找不到模型 API Key，請開啟設定補充。'],
   '模型服务拒绝了访问，请检查服务的访问权限或连接配置。': ['The model service denied access. Check permissions and connection settings.', '模型服務拒絕存取，請檢查服務權限或連線設定。'],
-  '模型服务请求过于频繁，请稍后再试。': ['Too many model requests. Try again later.', '模型服務請求過於頻繁，請稍後再試。'],
+  '模型服务已达调用上限，请检查额度后重试。': ['Model service limit reached. Check your usage quota.', '模型服務已達呼叫上限，請檢查額度後重試。'],
   '模型服务暂时不可用，请稍后再试。': ['The model service is unavailable. Try again later.', '模型服務暫時無法使用，請稍後再試。'],
   '与模型服务的连接未能建立或已中断，请检查网络或代理后重试。已收到的内容会保留。': ['The model connection failed or was interrupted. Check your network or proxy and try again. Received content is kept.', '與模型服務的連線未能建立或已中斷，請檢查網路或代理後重試。已收到的內容會保留。'],
   '模型没有返回回答正文，请重试。': ['The model returned no answer. Try again.', '模型未回傳回答正文，請重試。'],
