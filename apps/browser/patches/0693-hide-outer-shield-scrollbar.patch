@@ -1,0 +1,34 @@
+From 9b78e0c6f60898939881c0319245d7645a71a117 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 18:53:26 +0800
+Subject: [PATCH] Hide outer shield scrollbar
+
+---
+ chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 52e782e2465066832c1fb90a13cebfbc41de9352..ae91bc736ef4dfc15a5da0d2dddc75658559e4a3 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -101,7 +101,6 @@
+ #include "ui/views/controls/image_view.h"
+ #include "ui/views/controls/label.h"
+ #include "ui/views/controls/scroll_view.h"
+-#include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
+ #include "ui/views/controls/throbber.h"
+ #include "ui/views/layout/box_layout.h"
+ #include "ui/views/style/typography.h"
+@@ -735,9 +734,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     auto scroll = std::make_unique<views::ScrollView>();
+     scroll->SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled);
+     if (kUnifiedShield) {
+-      scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
+-          views::ScrollBar::Orientation::kVertical,
+-          views::OverlayScrollBar::RevealOn::kScroll));
++      // 外层不显示滑块，也不占用开关右侧的空间；滚轮和焦点移入仍可滚动内容。
++      scroll->SetVerticalScrollBarMode(
++          views::ScrollView::ScrollBarMode::kHiddenButEnabled);
+     }
+     scroll->ClipHeightTo(kUnifiedShield ? 36 : 80, kUnifiedShield ? 580 : 720);
+     body_ = scroll->SetContents(CreatePanel(kSectionSpacing));

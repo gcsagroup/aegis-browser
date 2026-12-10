@@ -20,6 +20,7 @@
 #include "ui/views/controls/button/checkbox.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/test/views_test_base.h"
 #include "ui/views/widget/widget.h"
 
@@ -87,9 +88,15 @@ TEST_F(UninstallViewTest, BrandLayoutKeepsSafeKeyboardDefault) {
   widget->Show();
   EXPECT_FALSE(view->ShouldShowWindowTitle());
   EXPECT_FALSE(view->ShouldShowCloseButton());
-  EXPECT_EQ(view->GetInitiallyFocusedView(), view->GetCancelButton());
+  // 第一次打开无焦点，两个操作仍可通过键盘逐一选中。
+  EXPECT_EQ(nullptr, view->GetInitiallyFocusedView());
+  EXPECT_EQ(nullptr, widget->GetFocusManager()->GetFocusedView());
+  for (auto* button : {view->GetOkButton(), view->GetCancelButton()}) {
+    EXPECT_FALSE(button->GetInstallFocusRingOnFocus());
+    EXPECT_TRUE(button->IsFocusable());
+  }
   EXPECT_EQ(view->GetDefaultDialogButton(),
-            static_cast<int>(ui::mojom::DialogButton::kCancel));
+            static_cast<int>(ui::mojom::DialogButton::kNone));
   EXPECT_EQ(view->width(), 640);
   auto* frame = view->GetBubbleFrameView();
   const gfx::Rect client = frame->GetBoundsForClientView();
