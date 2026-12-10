@@ -94,7 +94,28 @@ export function renderMarkdown(target: HTMLElement, source: string, actions: Mar
         case 'em': nodes.push(container('em', token)); break;
         case 'del': nodes.push(container('del', token)); break;
         case 'blockquote': nodes.push(container('blockquote', token)); break;
-        case 'link': nodes.push(link(token.autolink ? token.href : decodeHTMLStrict(token.href), children(token), token.title)); break;
+        case 'link': {
+          // GFM's bare URL matcher accepts CJK sentence punctuation and can
+          // swallow the entire next sentence. Delimited/explicit destinations
+          // remain exact, including Unicode punctuation inside real paths.
+          if (token.autolink && token.raw === token.text && /^(?:https?:\/\/|www\.)/i.test(token.raw)) {
+            const boundary = token.text.search(/[，。；！？、：）】》」』〉]/u);
+            if (boundary >= 0) {
+              let end = boundary;
+              const unmatched: Record<string, number> = {')': 0, ']': 0};
+              for (const char of token.text.slice(0, end)) {
+                if (char === '(') unmatched[')']!--;
+                else if (char === '[') unmatched[']']!--;
+                else if (char === ')' || char === ']') unmatched[char]!++;
+              }
+              while (end && (unmatched[token.text[end - 1]!] ?? 0) > 0) unmatched[token.text[--end]!]!--;
+              const suffix = token.text.slice(end);
+              nodes.push(link(token.href.slice(0, -suffix.length), [text(decodeHTMLStrict(token.text.slice(0, end)))], token.title), text(decodeHTMLStrict(suffix)));
+              break;
+            }
+          }
+          nodes.push(link(token.autolink ? token.href : decodeHTMLStrict(token.href), children(token), token.title)); break;
+        }
         case 'image': {
           // No remote-image fetch, beacon or arbitrary src. Explicit activation
           // may open its HTTP(S) source just like any other visible link.

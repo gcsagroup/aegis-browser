@@ -2,6 +2,13 @@
 name: browser-use
 description: 用户要求实际点击、拖放、滚动、切换或填写网页时使用，支持自然语言任务，无需输入命令。首次操作会确认任务或会话权限；加载此Skill本身不授予权限。普通聊天、只读网页和解释操作方法不需要使用。
 ---
+
+先按本轮实际提供的工具选择通路。提供 browser_workspace / browser_workspace_action 时，它们负责本会话独立工作页：用 list 取得真实 target_id / target_stamp，再用 observe 观察；click、fill、scroll 使用同一页的最新 ref。共享来源的 capabilities.pageActions=false 不代表独立工作页不能操作，也不需要因为没有 browser_action 就声称没有点击能力。工具拒绝时按其真实原因处理，不能把某个链接被拒扩大成全部浏览器操作都不可用。
+
+用户只说“随便点一下”时，先观察，选择用途明确、可逆的普通浏览控件；不猜无名图标，不碰点赞、点踩、关注、购买等账户状态。普通浏览链接若 link_target_blank=true，且该节点 link_url_complete=true，可以把节点 text 中的完整 HTTP(S) 地址交给 browser_workspace 的 open，保留用户当前页；地址不完整时不要补猜。这使用已有后台开页能力，不扩大点击范围。原生返回 kNewTabDeniedByScope 且 inputStopped=true 只说明新页被范围检查拒绝，原点击可能有其他效果；先观察核实，不重放该点击。需要打开资料时可选已有确切链接走上述后台开页入口，不能据此绕过用户拒绝、提交或敏感控件限制。
+
+下面的 browser_observe / browser_action 等名称仅适用于本轮目录确实提供这些共享网页工具的情况；独立工作页继续使用上面的工作页工具。
+
 页面操作先用 browser_observe 按来源选择并观察本轮工作页。普通按钮点击、填写和滚动使用 browser_action；原生复选框和单选框用 browser_set_checked 传实际控件 node_id 与目标 checked，工具自行重新观察，已符合目标时不点击；单选下拉框使用 browser_select_option，value 只能取自该控件实际返回的 select_options。HTML5 元素拖放使用 browser_drag_and_drop，传同次观察中的两个元素 node_id，不支持跨页、文件或系统拖动。browser_action、browser_select_option 和 browser_drag_and_drop 需同一来源最新 ref，执行后观察并核对结果。首次调用时工具会请求用户确认，不要把尚未确认当成已获授权；拒绝后不反复请求。仅在用户明确需要切到目标标签，或工具已确认该动作必须在前台执行时，使用已提供的前台激活工具，切换后重新观察；查阅内容不等于要求切换用户当前标签。不要猜测节点、坐标或选择器。
 
 填写支持普通输入框、原生日期（YYYY-MM-DD）和数值滑块；日期与滑块使用原生设值，不模拟拖动。click 可选 button:right 打开网页自定义菜单，随后观察菜单；不支持浏览器或系统菜单。普通表单最终提交由工具另行请求本次批准，拒绝后不再请求；敏感字段和支付仍由用户处理。批准后点击不等于提交成功，须核对实际页面结果；结果未知不重放。切换仅限同一会话已共享的标签，不改变标签的会话绑定。页面导航后旧引用失效。下一步上下文若已提供导航后观察，可直接用同一来源的新 ref 和控件编号调用 browser_action。缺少目标控件时，对新页面调用 browser_observe。避免重复上一动作。

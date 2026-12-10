@@ -94,7 +94,7 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
     },
   }), {when: ({agent}) => hoverAvailable(agent.id)});
   ctx.tools.register(defineTool({name: 'browser_workspace_action',
-    description: '在本会话自有工作页观察和操作，不抢占用户正在浏览的页面。observe返回当前页面控件与ref，无需传ref；click点击已确认用途的实际node_id，不能用试点来猜无名称图标是不是搜索、菜单或删除。看不清时先用实际可用的悬停、截图或补充观察确认；不执行任务之外的点赞、点踩、关注等状态改变。fill填写观察已声明的输入框或可编辑文本区域，form_control_type=1表示contenteditable编辑根，使用根节点ID。图片、提示文字和通用容器不是输入框；scroll滚动页面，必须传ref、direction和amount。target_id、target_stamp、ref和node_id使用实际回执。ref仅在本次用户请求内有效：新请求、导航或执行输入后不能复用历史ref，需要当前目标的新观察；网址没变也不代表旧引用仍有效。未见输入框时核实当前页面和登录状态，不反复猜节点。输入结果未知时不要重复同一动作，可重新观察核实。提交或敏感控件仍需用户完成；本工具不提供回车、支付或授权绕过。',
+    description: '本工具已提供时可操作本会话独立工作页；共享来源的capabilities.pageActions=false不关闭本工具。在本会话自有工作页观察和操作，不抢占用户正在浏览的页面。observe返回当前页面控件与ref，无需传ref；click点击已确认用途的实际node_id；普通链接若link_target_blank=true且link_url_complete=true，可将该节点text中的完整HTTP(S)地址交给browser_workspace的open在后台打开，不猜省略部分，不自动切前台。不能用试点来猜无名称图标是不是搜索、菜单或删除。看不清时先用实际可用的悬停、截图或补充观察确认；不执行任务之外的点赞、点踩、关注等状态改变。fill填写观察已声明的输入框或可编辑文本区域，form_control_type=1表示contenteditable编辑根，使用根节点ID。图片、提示文字和通用容器不是输入框；scroll滚动页面，必须传ref、direction和amount。target_id、target_stamp、ref和node_id使用实际回执。ref仅在本次用户请求内有效：新请求、导航或执行输入后不能复用历史ref，需要当前目标的新观察；网址没变也不代表旧引用仍有效。未见输入框时核实当前页面和登录状态，不反复猜节点。输入结果未知时不要重复同一动作，可重新观察核实。提交或敏感控件仍需用户完成；本工具不提供回车、支付或授权绕过。',
     parameters: {
       operation: {type: 'string', enum: ['observe', 'click', 'fill', 'scroll'], required: true},
       target_id: {type: 'string', required: true}, target_stamp: {type: 'string', required: true},

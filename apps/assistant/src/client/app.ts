@@ -1198,7 +1198,7 @@ async function main(signal: AbortSignal) {
     renderHistoryItems(ids.map(sessionId => ({ sessionId })));
     historySearchStatus.textContent = '';
   }
-  function pickerFocusTarget() { return pickerPage !== 'quick' ? pickerBack : hasNativeBrowser ? pickerMore : newChat; }
+  function pickerFocusTarget() { return pickerPage !== 'quick' ? pickerBack : hasNativeBrowser ? pickerMore : uploadDocuments; }
   function renderPicker() {
     if (pagePicker.hidden) return;
     pickerNavigation.hidden = pickerPage === 'quick'; pickerMore.hidden = pickerPage !== 'quick' || !hasNativeBrowser;
@@ -2248,7 +2248,10 @@ async function main(signal: AbortSignal) {
     submittedImages.set(current.sessionId, new Set(sentImages.map(image => image.id)));
     const upload = new AbortController();
     if (sentImages.length || sentDocuments.length || handoff || conversationScope && liveBrowser?.canUseCurrentSource) imageUploads.set(current.sessionId, upload);
-    imageErrors.delete(current.sessionId);
+    // A known capability/runtime refusal still describes this unchanged image
+    // route while an explicit retry is pending. Transient upload/Stop notices
+    // belong to the previous attempt and must not mask the next one.
+    if (!imageErrors.get(current.sessionId)?.modelRefusal) imageErrors.delete(current.sessionId);
     submissions.add(current.sessionId); operationError = undefined; captureNotice = undefined; attachmentNotice.hidden = true; renderControls();
     const uploadSignal = AbortSignal.any([signal, upload.signal]);
     let lease: SessionReference | undefined;
@@ -2325,6 +2328,7 @@ async function main(signal: AbortSignal) {
       const onAccept = () => {
         if (accepted) return;
         accepted = true;
+        imageErrors.delete(current.sessionId);
         if (imageUploads.get(current.sessionId) === upload) imageUploads.delete(current.sessionId);
         if (selectedSources.length) linkedSources.accept(selectedSources);
         // A delayed read from an attachment edit included in this send cannot

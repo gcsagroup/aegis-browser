@@ -241,6 +241,8 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
         : {state:'succeeded'};
     if (action.status === 'not-applied') return {state:'failed'};
     if (action.status === 'requires-user') return {state:'not-approved',text:uiText('网页操作需由你完成')};
+    if (action.status === 'unknown' && operation === 'click' && action.failureCode === 'kNewTabDeniedByScope')
+      return {state:'unknown',text:uiText('新标签页未打开')};
     return {state:'unknown'};
   }
   if (name === 'browser_tabs') {

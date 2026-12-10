@@ -115,6 +115,15 @@ test('workspace receipts distinguish background completion, explicit presentatio
 });
 const records = (events: readonly TranscriptEvent[], turn = 1, liveTurn?: number) => projectExecutionRecords(events, liveTurn).get(turn) ?? [];
 
+test('a denied new tab has a precise visible reason without claiming the click never ran or succeeded',()=>{
+ const h=timeline();h.start();h.step(1,1);
+ h.call(1,1,'blocked-link','browser_workspace_action',{operation:'click',target_id:'work',target_stamp:'stamp',ref:'real-ref',node_id:16});
+ h.result(1,1,'blocked-link',{body:{operation:'action',targetId:'work',targetStamp:'stamp',documentId:'document',actorGeneration:'generation',
+  action:{sourceId:'work',documentId:'document',status:'unknown',inputStopped:true,failureCode:'kNewTabDeniedByScope'}}});
+ h.end();const row=records(h.events)[0]!;assert.equal(row.state,'unknown');assert.equal(row.text,'新标签页未打开');
+ assert.notEqual(row.resolved,true);assert.doesNotMatch(row.text,/成功|未执行|结果未确认/);
+});
+
 test('recovered navigation labels earlier unknown attempts as operation history without rewriting their effects', () => {
   const h=timeline();h.start();
   h.call(1,1,'old-navigation','browser_workspace',{operation:'navigate',target_id:'old',target_stamp:'old-stamp',url:'https://github.com/astral-sh/ruff'});
