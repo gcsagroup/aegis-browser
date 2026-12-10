@@ -101,7 +101,10 @@ async function welcomeWindow(pid, ...options) {
 }
 
 // 通过主窗口、首次核验后写入的资料偏好、恢复页发起的第二次请求及原网页的存活信号区分结果。
-async function run(scenario) {
+for (const scenario of [
+  "github", "already-authorized", "password", "email", "expired",
+  "direct-receipt", "wrong-provider", "reloaded-landing",
+]) {
   const profile = await mkdtemp(join(tmpdir(), "aegis-login-"));
   const counts = { anonymous: 0, entry: 0, consent: 0, landing: 0, verify: 0, receipt: 0, stayed: 0 };
   const server = createServer({ key: pem, cert }, fixture(scenario, counts));
@@ -151,8 +154,4 @@ async function run(scenario) {
     await new Promise(done => server.close(done));
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
   }
-}
-
-for (const scenario of ["github", "already-authorized", "password", "email", "expired", "direct-receipt", "wrong-provider", "reloaded-landing"]) {
-  await run(scenario);
 }

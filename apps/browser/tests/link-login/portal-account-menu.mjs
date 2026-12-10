@@ -22,7 +22,7 @@ const pin = createHash("sha256").update(key).digest("base64");
 const helper = fileURLToPath(new URL("./portal-account-menu.ps1", import.meta.url));
 
 // 首个页面写入测试会话。内部账号桥的预检始终失败，能到达门户即证明入口不依赖旧中转页。
-async function checkMenu(expired) {
+for (const expired of [false, true]) {
   const profile = await mkdtemp(join(tmpdir(), "aegis-portal-menu-"));
   const requests = [];
   const server = createServer({ key: pem, cert }, (req, res) => {
@@ -78,6 +78,4 @@ async function checkMenu(expired) {
   }
 }
 
-await checkMenu(false);
-await checkMenu(true);
 console.log("PASS 头像菜单直达账号概览，重复点击复用标签，过期会话进入门户登录页");
