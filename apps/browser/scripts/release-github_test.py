@@ -32,6 +32,7 @@ class FakeGitHub:
         self.push = True
         self.private = False
         self.sha = 'a' * 40
+        self.serial = 379
         self.compare = 'identical'
         self.failure = None
 
@@ -42,6 +43,12 @@ class FakeGitHub:
             return {'sha': self.sha}
         if '/compare/' in endpoint:
             return {'status': self.compare}
+        if '/contents/' in endpoint:
+            self.test.assertTrue(endpoint.endswith('?ref=' + self.test.manifest['productCommit']))
+            version = self.test.receipt['productVersion']
+            header = (f'inline constexpr char kProductVersion[] = "{version}";\n'
+                      f'inline constexpr unsigned kMacInstallSerial = {self.serial};\n')
+            return {'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(header.encode()).decode()}
         if endpoint.endswith('/releases/latest'):
             return copy.deepcopy(self.rows[0])
         raise AssertionError(endpoint)
@@ -98,7 +105,8 @@ class ReleaseGitHubTests(unittest.TestCase):
         dmg = self.local()['assets'][0]
         (self.stage / dmg['name']).write_bytes((self.root / dmg['name']).read_bytes())
         common = {'source': self.receipt['productCommit'], 'version': self.receipt['productVersion'],
-                  'chromiumVersion': '154.0.8037.126', 'code': {'launcher': 'b' * 64, 'framework': 'c' * 64}}
+                  'bundleVersion': '9000.3.79', 'chromiumVersion': '154.0.8037.126',
+                  'code': {'launcher': 'b' * 64, 'framework': 'c' * 64}}
         measures = {'passed': 1, 'summarySha256': 'd' * 64, 'binarySha256': 'e' * 64}
         (self.stage / 'native.json').write_text(json.dumps(dict(common, schema='aegis-macos-native-v1',
             tests={name: measures for name in ('aegis_agent_core_unittests', 'aegis_github_update_unittests')})))
@@ -108,7 +116,7 @@ class ReleaseGitHubTests(unittest.TestCase):
         signature = base64.b64encode(bytes(64)).decode()
         feed.write_text(f'<rss xmlns:sparkle="{module.stable.NS[1:-1]}"><channel><item>'
             f'<sparkle:shortVersionString>{common["version"]}</sparkle:shortVersionString>'
-            f'<sparkle:version>9000.1.6</sparkle:version><enclosure length="{dmg["size"]}" '
+            f'<sparkle:version>9000.3.79</sparkle:version><enclosure length="{dmg["size"]}" '
             f'sparkle:edSignature="{signature}" url="https://github.com/{module.REPO}/releases/download/'
             f'v{common["version"]}/{dmg["name"]}"/></item></channel></rss>')
         seal = self.stage / 'sparkle-seal.json'
@@ -196,13 +204,20 @@ class ReleaseGitHubTests(unittest.TestCase):
         self.setup_receipts()
         feed = self.stage / 'appcast.xml'
         good = feed.read_bytes()
-        for old, new in ((b'<rss', b'!'), (b'9000.1.6', b'9000.1.7'), (b'2.0.0.106', b'2.0.0.107'),
+        for old, new in ((b'<rss', b'!'), (b'9000.3.79', b'9000.3.80'), (b'2.0.0.106', b'2.0.0.107'),
                          (b'github.com', b'example.org'), (b'length="', b'length="2'),
                          (b'edSignature="A', b'edSignature="!'), (b'</rss>', b'</rss>\n')):
             with self.subTest(old=old):
                 feed.write_bytes(good.replace(old, new))
                 with self.assertRaises(ValueError):
                     self.run_stage('prepare')
+        self.assertEqual(self.gh.calls, [])
+
+    def test_exact_source_install_serial_overrides_self_consistent_local_claims(self):
+        self.setup_receipts()
+        self.gh.serial = 380
+        with self.assertRaisesRegex(ValueError, '清单 Mac 安装版本与源码不符'):
+            self.run_stage('prepare')
         self.assertEqual(self.gh.calls, [])
 
     def test_mac_acceptance_stage_and_signing_receipt_cannot_be_substituted(self):

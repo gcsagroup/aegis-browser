@@ -6,8 +6,8 @@ import importlib.util
 import json
 import os
 from pathlib import Path
-import plistlib
 import re
+import runpy
 import secrets
 import signal
 # 系统工具、已编译的具名测试及实际待验收的浏览器均以独立 argv 启动。
@@ -21,6 +21,9 @@ APP = "Aegis Browser.app"
 LAUNCHER = Path("Contents/MacOS/Aegis Browser")
 FRAMEWORK = Path("Contents/Frameworks/Aegis Browser Framework.framework/Versions/Current/Aegis Browser Framework")
 HEX = re.compile("[0-9a-f]{64}")
+spec = importlib.util.spec_from_file_location("macos_sparkle", BROWSER / "scripts/macos_sparkle.py")
+sparkle = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sparkle)
 
 
 def require(value, message):
@@ -52,11 +55,8 @@ def digest(path, offset=0, size=None):
     return value.hexdigest()
 
 
-def product_version():
-    header = BROWSER / "overlay/chrome/browser/ui/webui/help/aegis_github_update.h"
-    match = re.search(r'kProductVersion\[\] = "([0-9]+(?:\.[0-9]+){3})";', header.read_text())
-    require(match, "未找到当前产品版本")
-    return match[1]
+def product_identity():
+    return sparkle.read_product((BROWSER / "overlay" / sparkle.PRODUCT_HEADER).read_text())
 
 
 def app_code(app):
@@ -105,7 +105,7 @@ def native(src, out, receipt):
     spec = importlib.util.spec_from_file_location("macos_dmg", Path(__file__).with_name("macos-dmg.py"))
     packager = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(packager)
-    env = dict(os.environ, MACOS_EXPECTED_SOURCE_SHA=sha, DEPOT_TOOLS_UPDATE="0",
+    env = dict(os.environ, MACOS_EXPECTED_SOURCE_SHA=sha, MACOS_PRODUCT_CHECKOUT=str(ROOT), DEPOT_TOOLS_UPDATE="0",
                PATH=str(depot) + os.pathsep + os.environ["PATH"])
     with packager.app_build_lock(app, env):
         before = packager.verify_app_identity(app, env)
@@ -120,11 +120,10 @@ def native(src, out, receipt):
         tests = run_suites(out, evidence)
         require(before == packager.verify_app_identity(app, env), "测试期间正式 App 的构建身份发生变化")
         code = app_code(app)
-        version = product_version()
-        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-        require(info.get("AegisProductVersion") == version, "待测 App 产品版本不符")
+        version, serial = product_identity()
+        bundle = sparkle.verify_product(sparkle.read_app(app), version, serial)
         receipt.write_text(json.dumps({"schema": "aegis-macos-native-v1", "source": sha, "version": version,
-            "chromiumVersion": (BROWSER / "CHROMIUM_VERSION").read_text().strip(), "code": code,
+            "bundleVersion": bundle, "chromiumVersion": (BROWSER / "CHROMIUM_VERSION").read_text().strip(), "code": code,
             "tests": tests}, sort_keys=True) + "\n")
 
 
@@ -163,7 +162,8 @@ def launch_with_profile(app, profile, chromium_version):
 
 def smoke(dmg, receipt):
     sha = os.environ["GITHUB_SHA"]
-    version, chromium = product_version(), (BROWSER / "CHROMIUM_VERSION").read_text().strip()
+    version, serial = product_identity()
+    chromium = (BROWSER / "CHROMIUM_VERSION").read_text().strip()
     require(dmg.name == f"GCSA-aegis-{version}-mac-arm64.dmg", "DMG 版本与源码不符")
     before = digest(dmg)
     with tempfile.TemporaryDirectory(prefix="aegis-final-dmg-") as temporary:
@@ -174,9 +174,10 @@ def smoke(dmg, receipt):
         try:
             app = mount / APP
             require(app.is_dir() and not app.is_symlink(), "DMG 中未找到正式 App")
-            info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-            require(info.get("AegisProductVersion") == version and info.get("CFBundleExecutable") == "Aegis Browser",
-                    "最终 App 的产品版本或可执行文件不符")
+            info = sparkle.read_app(app)
+            bundle = sparkle.verify_product(info, version, serial, stamped=True)
+            require(info.get(sparkle.CHROMIUM_KEY) == chromium and info.get("CFBundleExecutable") == "Aegis Browser",
+                    "最终 App 的 Chromium 版本或可执行文件不符")
             system("codesign", "--verify", "--deep", "--strict", app)
             system("spctl", "--assess", "--type", "execute", app, timeout=120)
             system("xcrun", "stapler", "validate", app, timeout=120)
@@ -187,11 +188,11 @@ def smoke(dmg, receipt):
             system("hdiutil", "detach", mount, timeout=60)
     require(digest(dmg) == before, "隔离启动期间安装包发生变化")
     receipt.write_text(json.dumps({"schema": "aegis-macos-smoke-v1", "source": sha, "version": version,
-        "chromiumVersion": chromium, "browserReported": reported, "rendered": True, "code": code,
+        "bundleVersion": bundle, "chromiumVersion": chromium, "browserReported": reported, "rendered": True, "code": code,
         "dmgSha256": before}, sort_keys=True) + "\n")
 
 
-def accepted_metadata(directory, version, source):
+def accepted_metadata(directory, version, source, serial=None):
     native_path, smoke_path = directory / "native.json", directory / "smoke.json"
     first = json.loads(native_path.read_text())
     final = json.loads(smoke_path.read_text())
@@ -199,6 +200,10 @@ def accepted_metadata(directory, version, source):
             "缺少正式构建及最终包的验收收据")
     require(all(row.get("version") == version and row.get("source") == source for row in (first, final))
             and re.fullmatch("[0-9a-f]{40}", source), "验收提交或版本不符")
+    bundle = sparkle.bundle_version(version, serial)
+    record_bundle = serial is not None or any("bundleVersion" in row for row in (first, final))
+    if record_bundle:
+        require(first.get("bundleVersion") == final.get("bundleVersion") == bundle, "验收回执的 Mac 安装版本与源码不符")
     code = first.get("code", {})
     require(set(code) == {"launcher", "framework"} and all(HEX.fullmatch(v) for v in code.values())
             and code == final.get("code"), "最终应用程序与原生测试的 Mach-O 代码摘要不符")
@@ -212,8 +217,11 @@ def accepted_metadata(directory, version, source):
             "安装包真实启动记录不完整")
     dmg_sha = digest(directory / f"GCSA-aegis-{version}-mac-arm64.dmg")
     require(final.get("dmgSha256") == dmg_sha, "验收后安装包内容有变")
-    return {"schema": "aegis-macos-stable-acceptance-v1", "source": source, "version": version,
+    record = {"schema": "aegis-macos-stable-acceptance-v1", "source": source, "version": version,
             "dmgSha256": dmg_sha, "nativeSha256": digest(native_path), "smokeSha256": digest(smoke_path)}
+    if record_bundle:
+        record["bundleVersion"] = bundle
+    return record
 
 
 if __name__ == "__main__":
@@ -234,4 +242,7 @@ if __name__ == "__main__":
     elif opt.action == "smoke":
         smoke(opt.dmg, opt.receipt)
     else:
-        print(json.dumps(accepted_metadata(opt.directory, product_version(), os.environ["GITHUB_SHA"])))
+        version, serial = product_identity()
+        source = os.environ["GITHUB_SHA"]
+        published = runpy.run_path(str(Path(__file__).with_name("macos-stable-publish.py")))
+        print(json.dumps(published["validated_files"](opt.directory, version, source, serial)[1]))

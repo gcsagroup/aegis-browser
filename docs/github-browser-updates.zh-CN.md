@@ -18,9 +18,9 @@ GitHub 没有正式 Release 时显示“暂无可用的正式版更新。”；�
 
 固定检测接口为 [GitHub 最新 Release API](https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest)，发布说明在[产品 Releases](https://github.com/gcsagroup/aegis-browser/releases)。公开客户端不携带 GitHub Token、Cookie 或浏览历史。
 
-产品版本使用四段数字，例如 `1.1.0.4`，对应 tag `v1.1.0.4`。第三段为修订号，第四段为递增构建号；界面显示 `Ver 1.1 (004)`。产品版本不能用 Chromium 的内核版本代替。
+桌面产品版本使用四段数字 `X.Y.Z.N`，对应 tag `vX.Y.Z.N`。同一系列内增加 `N`，进入新系列时从 1 开始。新桌面标签显示完整系列，例如 `Ver 1.1.0 (004)`。macOS 安装和 Sparkle 使用独立递增的安装序号，内核版本使用独立的 Chromium 元数据。详见 [macOS 稳定更新](development/macos-stable.zh-CN.md)。
 
-准备三平台同一发行候选时，在隔离产品工作树运行 `python3 apps/browser/scripts/bump-mac-product.py --include-android --product-version <四段产品版本>`。先核对已用构建号。该命令同时更新桌面和 Android 的活动补丁、桌面打包版本、Android 版本名及递增的 `versionCode`。单独维护桌面候选时可省略 `--include-android`。
+准备同一发行候选时，在隔离产品工作树运行 `python3 apps/browser/scripts/bump-mac-product.py --product-version <四段产品版本>`。旧的 `--include-android` 仅适用于目标第四段仍能使 Android 的四位构建号及 `versionCode` 递增的场景。桌面换组回到 1 时，Android 沿用独立版本和标签。
 
 Android 侧载包按 `ci-pins/android.json` 中的内核版本和 Android 补丁中的产品版本命名。打包时使用 `aapt2` 回读 APK 的包名、安装版本和 ARM64 架构，并记录具名包和侧载副本的摘要。正式验收还须验证原签名，并在既有安装上完成升级回读。
 
@@ -37,7 +37,7 @@ Android 侧载包按 `ci-pins/android.json` 中的内核版本和 Android 补丁
 
 客户端要求资产状态为 `uploaded`，大小为正整数且不超过 2 GiB，GitHub API 的 `digest` 为 `sha256:` 加 64 位十六进制值。资产必须属于同仓库同 tag，禁止选择源码归档、重复同名资产或缺少校验值的文件。发布方应先上传全部安装包，再发布 Release，避免客户端看到不完整的发行版本。GitHub API 格式见[官方文档](https://docs.github.com/en/rest/releases/releases)。
 
-macOS `package.sh` 默认从 `1.1.0.3` 开始使用上述资产命名。构建和打包之前需同步递增更新模块中的产品版本、关于页显示、App 模板的 `AegisProductVersion` / `AegisProductVersionLabel` 和打包默认版本；修改后的 Chromium 文件须重新导出有序补丁。打包脚本会检查安装包版本与 App 的产品版本相同，不能仅通过修改文件名或环境变量伪装成新版本。外层 `CFBundleShortVersionString` 在 macOS 发出 `1.0.0` 之前固定为预览版 `0.8.0`。Chromium 版本保存在 `AegisChromiumVersion`，框架目录仍使用编译期内核版本，不能把产品版本写进框架路径。
+升号工具同步修改版本头和 `package.sh` 默认版本，并导出可重放的 Chromium 补丁。Mac 构建从版本头生成 App 产品版本、标签和安装序号。正式打包检查包内版本与源码、输入回执一致，再写入预览短版本 `0.8.0` 和独立的 `AegisChromiumVersion`。框架目录继续使用编译期内核版本。
 
 SHA-256 证明下载文件与 GitHub 发布元数据一致，不代替发行签名、公证或安装验收。安装包保留系统互联网来源检查。历史实现未包含自动创建 tag、上传安装包或发布 Release；2026-10-05 的自动发布授权已覆盖该范围，但授权不等于已完成实现或发行验收。
 
@@ -146,7 +146,7 @@ python3 apps/browser/scripts/release-github.py \
 
 输出文件必须不存在；脚本先独占该文件，再进行远端操作。资产目录的`.aegis-release.lock`防止本机重复启动。遇到遗留锁需先确认原进程已经退出，不自动删除其他进程的锁。上传中断后再次`prepare`会回读同一草稿，只上传缺失的资产；已有资产、说明或tag不一致时停止，绝不使用`--clobber`或覆盖旧包。API错误不当成没有Release。存在更高的正式四段产品版本时拒绝倒退latest。
 
-从受保护的 Mac 工作流取回同一次验收的 `macos-validated-stable` 产物。目录内应有 DMG、`native.json`、`smoke.json`、`appcast.xml` 和 `sparkle-seal.json`。Mac 平台的 `checks.sparkle_seal` 必须引用该签名收据的文件路径和 SHA-256。封存程序用发行公钥验证最终 DMG，用固定 Sparkle 工具验证整个更新清单，再把两份摘要、产品版本和提交写进收据。
+从受保护的 Mac 工作流取回同一次验收的 `macos-validated-stable` 产物。目录内应有 DMG、`native.json`、`smoke.json`、`appcast.xml` 和 `sparkle-seal.json`。Mac 平台的 `checks.sparkle_seal` 必须引用该签名收据的文件路径和 SHA-256。封存程序用发行公钥验证最终 DMG，用固定 Sparkle 工具验证整个更新清单，再把两份摘要、产品版本和提交写进收据。联合发布读取该精确提交的版本头，核对两个验收回执和签名更新清单的 Mac 安装版本。
 
 `prepare` 将三个安装包和签名清单放进同一草稿。`publish` 复核四份资产、发布说明、验收凭据及源码身份，公开后回读同一 latest 发行，再更新 `macos-stable/appcast.xml`，核对匿名更新源、latest API 和发行页面。如果渠道更新或公开回读中断，使用原输入和新的输出文件再执行 `publish`。重跑会核对原发行 ID，渠道已前移或同版本清单内容不同会停止。
 

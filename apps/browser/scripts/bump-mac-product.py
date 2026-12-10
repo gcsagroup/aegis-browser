@@ -8,8 +8,8 @@ import shutil
 import subprocess  # nosec B404 - 仅执行 Git，参数分开传递。
 import tempfile
 
-HEADER = Path("chrome/browser/ui/webui/help/aegis_github_update.h")
-VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}")
+from macos_sparkle import PRODUCT_HEADER as HEADER, install_serial, product_label, product_parts, read_product
+
 # 相同的版本与源码总是生成相同的补丁，云端可以重新计算并核对候选树。
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "GCSA Aegis", "GIT_COMMITTER_NAME": "GCSA Aegis",
@@ -35,11 +35,6 @@ def git(directory, *args, data=None):
                           input=data, stdout=subprocess.PIPE, check=True, shell=False, timeout=90,
                           env={**env, **GIT_ENV, "GIT_CONFIG_NOSYSTEM": "1",
                                "GIT_CONFIG_GLOBAL": os.devnull}).stdout
-
-
-def label(version):
-    major, minor, _, build = version.split(".")
-    return f"Ver {major}.{minor} ({int(build):03d})"
 
 
 def replace_once(source, old, new):
@@ -68,12 +63,12 @@ def version_patch(series, platform, before, after, new):
         git(root, "add", str(HEADER))
         git(root, "commit", "-qm", "记录当前产品版本")
         path.write_text(after)
-        git(root, "commit", "-qam", f"build(browser)：升级到 {label(new)}")
+        git(root, "commit", "-qam", f"build(browser)：升级到 {product_label(new, legacy=platform == 'android')}")
         mail = git(root, "format-patch", "-1", "--stdout", "--full-index", "--no-signature")
     return {series: (listed.encode(), (listed + name + "\n").encode()), patch: (None, mail)}
 
 
-def advance(browser, requested=None, *, include_android=False):
+def advance(browser, requested=None, *, include_android=False, mac_install_serial=None):
     browser = Path(browser).resolve(strict=True)
     repo = browser.parent.parent
     git_dir = Path(os.fsdecode(git(repo, "rev-parse", "--absolute-git-dir").strip()))
@@ -87,11 +82,8 @@ def advance(browser, requested=None, *, include_android=False):
             fcntl.flock(lock, fcntl.LOCK_EX)
         header = browser / "overlay" / HEADER
         before = header.read_text()
-        found = re.findall(r'kProductVersion\[\] = "([^"]+)";', before)
-        if len(found) != 1 or not VERSION.fullmatch(found[0]):
-            raise ValueError("无法读取唯一的四段产品版本")
-        old = found[0]
-        source = tuple(map(int, old.split(".")))
+        old, old_serial = read_product(before)
+        source = product_parts(old)
         latest = source
         highest_build = source[-1]
         if include_android:
@@ -100,17 +92,32 @@ def advance(browser, requested=None, *, include_android=False):
             android_before = contract.android_version_header(browser, patches)
             android_version, android_number, android_label, old_code = contract.android_install_version(
                 browser, android_before)
-            android_parts = tuple(map(int, android_version.split(".")))
+            android_parts = product_parts(android_version)
             latest = max(source, android_parts)
             highest_build = max(highest_build, android_number)
         new = requested or ".".join(map(str, (*latest[:3], highest_build + 1)))
-        if not VERSION.fullmatch(new):
-            raise ValueError("产品版本必须是无前导零的四段数字")
-        target = tuple(map(int, new.split(".")))
-        if max(target) > 4294967295 or target <= source or target[-1] <= source[-1]:
-            raise ValueError("产品版本和构建号均须递增，且每段须在 uint32 范围内")
+        target = product_parts(new)
+        if target <= source:
+            raise ValueError("产品版本必须递增")
+        if target[:3] != source[:3] and target[-1] != 1:
+            raise ValueError("新产品系列首个构建号必须是 1")
+        if include_android and (target <= android_parts or not android_number < target[-1] < 10000):
+            raise ValueError("Android 的产品版本和四位构建号必须递增")
+        current_serial = install_serial(old, old_serial)
+        serial = install_serial(new, current_serial + 1 if mac_install_serial is None else mac_install_serial)
+        if serial <= current_serial:
+            raise ValueError("Mac 安装序号必须递增")
         after = replace_once(before, f'"{old}"', f'"{new}"')
-        after = replace_once(after, f'"{label(old)}"', f'"{label(new)}"')
+        old_label = product_label(old, legacy=old_serial is None)
+        if f'"{product_label(old)}"' in before:
+            old_label = product_label(old)
+        after = replace_once(after, f'"{old_label}"', f'"{product_label(new)}"')
+        if old_serial is None:
+            after = replace_once(after, f'"{new}";', f'"{new}";\ninline constexpr unsigned kMacInstallSerial = {serial};')
+        else:
+            after, count = re.subn(r'(\bkMacInstallSerial\s*=\s*)[0-9]+;', rf'\g<1>{serial};', after)
+            if count != 1:
+                raise ValueError("Mac 安装序号定义无效")
         package = browser / "scripts/package.sh"
         package_before = package.read_text()
         package_after = replace_once(package_before, f'${{AEGIS_PACKAGE_VERSION:-{old}}}',
@@ -119,18 +126,17 @@ def advance(browser, requested=None, *, include_android=False):
                    package: (package_before.encode(), package_after.encode())}
         updated.update(version_patch(browser / "patches/series", "desktop", before, after, new))
         if include_android:
-            if target <= android_parts or not android_number < target[-1] < 10000:
-                raise ValueError("Android 的产品版本和四位构建号必须递增")
             new_code = old_code - android_number + target[-1]
             if new_code > 2100000000:
                 raise ValueError("Android versionCode 超出发行范围")
             android_after = replace_once(android_before, f'"{android_version}"', f'"{new}"')
-            android_after = replace_once(android_after, f'"{android_label}"', f'"{label(new)}"')
+            android_new_label = product_label(new, legacy=True)
+            android_after = replace_once(android_after, f'"{android_label}"', f'"{android_new_label}"')
             updated.update(version_patch(patches / "series", "android", android_before, android_after, new))
             args_file = browser / "args/aegis-android.gn"
             args_before = args_file.read_text()
             args = replace_once(args_before, f'android_override_version_name = "{android_label}"',
-                                f'android_override_version_name = "{label(new)}"')
+                                f'android_override_version_name = "{android_new_label}"')
             args_after = replace_once(args, f'android_override_version_code = "{old_code}"',
                                       f'android_override_version_code = "{new_code}"')
             updated[args_file] = (args_before.encode(), args_after.encode())
@@ -158,9 +164,11 @@ def advance(browser, requested=None, *, include_android=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--product-version", help="显式四段版本，默认只增加构建号")
+    parser.add_argument("--mac-install-serial", type=int, help="显式指定已核对的 Mac 安装序号，默认沿源码递增")
     parser.add_argument("--include-android", action="store_true", help="一并递增 Android 安装版本及独立补丁")
     opts = parser.parse_args()
     try:
-        print(advance(Path(__file__).resolve().parents[1], opts.product_version, include_android=opts.include_android))
+        print(advance(Path(__file__).resolve().parents[1], opts.product_version,
+                      include_android=opts.include_android, mac_install_serial=opts.mac_install_serial))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"产品版本未更新：{error}\n")

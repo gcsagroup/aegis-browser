@@ -201,7 +201,8 @@ jobs:
           AEGIS_MACOS_DEVELOPER_ID_P12_BASE64: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_BASE64 }}
           AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD }}
         run: python3 -B scripts/release/macos-developer-id.py setup
-      - name: 嵌入更新器，签名、公证并验证应用与磁盘映像
+      - id: staged
+        name: 嵌入更新器，签名、公证并验证应用与磁盘映像
         env:
           AEGIS_MACOS_DEVELOPER_ID: ${{ steps.identity.outputs.identity }}
           AEGIS_MACOS_SIGNING_KEYCHAIN: ${{ steps.identity.outputs.keychain }}
@@ -220,6 +221,7 @@ jobs:
       - name: 使用 Sparkle 密钥签署最终安装包及更新清单
         env:
           AEGIS_SPARKLE_PRIVATE_KEY: ${{ secrets.AEGIS_SPARKLE_PRIVATE_KEY }}
+          AEGIS_SIGNED_DMG_SHA256: ${{ steps.staged.outputs.dmg_sha256 }}
         run: |
           python3 -B scripts/release/macos-stable-package.py seal \
             --distribution "$RUNNER_TEMP/aegis-sparkle" --directory "$RUNNER_TEMP/macos-stable"
@@ -243,6 +245,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    env:
+      AEGIS_UNSIGNED_INPUT_SHA256: ${{ needs.build.outputs.input_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

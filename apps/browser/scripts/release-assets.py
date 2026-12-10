@@ -19,9 +19,9 @@ def require(condition, message):
 def version_tuple(value):
     require(isinstance(value, str) and re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', value),
             '产品版本必须为四段无前导零数字')
-    parts = tuple(map(int, value.split('.')))
-    require(all(part <= 2147483647 for part in parts), '产品版本超出客户端范围')
-    return parts
+    parts = value.split('.')
+    require(all(len(part) <= 10 and int(part) <= 0xffffffff for part in parts), '产品版本超出客户端范围')
+    return tuple(map(int, parts))
 
 
 def expected_name(version, platform, chromium):

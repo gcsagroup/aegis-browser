@@ -67,6 +67,24 @@ class MacUpdatesTest(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 client.bundle_version(invalid)
 
+    def test_product_train_uses_independent_install_serial(self):
+        self.assertEqual(client.bundle_version('9.2.0.378'), '9000.3.78')
+        for product, serial, expected in (('9.2.1.1', 379, '9000.3.79'),
+                                           ('9.2.1.2', 380, '9000.3.80'),
+                                           ('9.3.0.1', 381, '9000.3.81'),
+                                           ('9.3.0.4294967295', 9_999_999, '9999.99.99')):
+            with self.subTest(product=product):
+                info = {'AegisProductVersion': product, client.SERIAL_KEY: serial,
+                        'CFBundleShortVersionString': '158.0.8127.89'}
+                client.apply_product_versions(info)
+                self.assertEqual(client.verify_product(info, product, serial, stamped=True), expected)
+                self.assertEqual(client.bundle_serial(expected), serial)
+                with self.assertRaises(ValueError):
+                    client.verify_product(info, product, serial - 1, stamped=True)
+        for invalid in ('9000.0.0', '10000.0.0', '9000.1.100', '9000.03.79', '8999.99.99'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                client.bundle_serial(invalid)
+
     def test_channel_and_key(self):
         self.assertEqual(client.package_options(self.key, None)['SUFeedURL'], client.FEED)
         self.assertTrue(client.package_options(self.key, self.test_url)['SURequireSignedFeed'])
@@ -156,7 +174,7 @@ class MacUpdatesTest(unittest.TestCase):
             plist.write_bytes(plistlib.dumps({'CFBundleIdentifier': client.APP_ID, 'CFBundlePackageType': 'APPL',
                                                'CFBundleName': 'Update Test', 'CFBundleExecutable': 'UpdateTest',
                                                'CFBundleShortVersionString': '158.0.8127.89',
-                                               'AegisProductVersion': '7.6.0.349', 'LSUIElement': True}))
+                                               'AegisProductVersion': '9.2.0.378', 'LSUIElement': True}))
             # 临时测试种子仅存在于此测试进程与私有目录；不写系统钥匙串。
             key_script = """
 import CryptoKit
@@ -186,8 +204,8 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
             archive.write_text('<?xml version="1.0"?><rss version="2.0" '
                                'xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">'
                                '<channel><title>Aegis</title><item><title>Current</title>'
-                               '<sparkle:version>9000.3.50</sparkle:version>'
-                               '<sparkle:shortVersionString>7.6.0.350</sparkle:shortVersionString>'
+                               '<sparkle:version>9000.3.79</sparkle:version>'
+                               '<sparkle:shortVersionString>9.2.1.1</sparkle:shortVersionString>'
                                '<sparkle:minimumSystemVersion>99.0</sparkle:minimumSystemVersion><enclosure '
                                'url="http://127.0.0.1/unused.zip" type="application/octet-stream" length="42"/>'
                                '</item></channel></rss>')
@@ -222,7 +240,7 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
                     self.assertEqual(result.returncode, 2 if tamper else 0, (result.stdout, result.stderr))
                     self.assertIn('failed:' if tamper else 'current', result.stdout)
                     if not tamper:
-                        self.assertIn('versions 7.6.0.349 7.6.0.350 7.6.0.349', result.stdout)
+                        self.assertIn('versions 9.2.0.378 9.2.1.1 9.2.0.378', result.stdout)
                     self.assertEqual(requested, ['/appcast.xml'])
 
 

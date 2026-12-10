@@ -35,8 +35,34 @@ def acceptance_record():
             'dmgSha256': hashlib.sha256(b'dmg').hexdigest(), 'nativeSha256': '1' * 64, 'smokeSha256': '2' * 64}
 
 
+def source_header(version, serial=None):
+    header = f'inline constexpr char kProductVersion[] = "{version}";\n'
+    if serial is not None:
+        header += f'inline constexpr unsigned kMacInstallSerial = {serial};\n'
+    return {'type': 'file', 'encoding': 'base64', 'content': base64.b64encode(header.encode()).decode()}
+
+
+def write_stage(path, feed, version=VERSION, bundle=None):
+    name = f'GCSA-aegis-{version}-mac-arm64.dmg'
+    (path / name).write_bytes(b'dmg')
+    (path / 'appcast.xml').write_bytes(feed)
+    seal = {'schema': 'aegis-sparkle-seal-v1', 'source': SOURCE, 'version': version,
+            'dmgSha256': hashlib.sha256(b'dmg').hexdigest(), 'appcastSha256': hashlib.sha256(feed).hexdigest()}
+    (path / 'sparkle-seal.json').write_text(json.dumps(seal))
+    common = {'source': SOURCE, 'version': version, 'chromiumVersion': '158.0.8127.89',
+              'code': {'launcher': 'b' * 64, 'framework': 'c' * 64}}
+    if bundle is not None:
+        common['bundleVersion'] = bundle
+    tests = {name: {'passed': 1, 'summarySha256': 'd' * 64, 'binarySha256': 'e' * 64}
+             for name in ('aegis_agent_core_unittests', 'aegis_github_update_unittests')}
+    (path / 'native.json').write_text(json.dumps(dict(common, schema='aegis-macos-native-v1', tests=tests)))
+    (path / 'smoke.json').write_text(json.dumps(dict(common, schema='aegis-macos-smoke-v1',
+        browserReported='Aegis 158.0.8127.89', rendered=True, dmgSha256=seal['dmgSha256'])))
+
+
 class Repository:
-    def __init__(self):
+    def __init__(self, version=VERSION, serial=None):
+        self.version, self.serial = version, serial
         self.ref = None
         self.release = None
         self.latest = {'id': 2, 'tag_name': 'ios/1.3.0-release.12'}
@@ -49,8 +75,10 @@ class Repository:
     def api(self, endpoint, method='GET', body=None, optional=False):
         if method != 'GET':
             self.writes += 1
-        if endpoint == 'git/ref/tags/' + TAG:
+        if endpoint == 'git/ref/tags/v' + self.version:
             return self.ref
+        if endpoint.startswith('contents/apps/browser/') and endpoint.endswith('?ref=' + SOURCE):
+            return source_header(self.version, self.serial)
         if endpoint == 'git/ref/heads/macos-stable':
             return self.branch
         if endpoint == 'git/refs':
@@ -61,6 +89,8 @@ class Repository:
             return self.branch
         if endpoint == 'releases/latest':
             return self.latest
+        if endpoint.startswith('actions/workflows/'):
+            return {'workflow_runs': []}
         if endpoint.startswith('releases/tags/'):
             return self.release
         if endpoint == 'releases':
@@ -97,7 +127,7 @@ class Repository:
             self.bytes[asset_id] = data
             self.release['assets'].append({'id': asset_id, 'name': file.name, 'size': len(data),
                     'state': 'uploaded', 'digest': 'sha256:' + hashlib.sha256(data).hexdigest(),
-                    'browser_download_url': f'https://github.com/{pub.REPO}/releases/download/{TAG}/{file.name}'})
+                    'browser_download_url': f'https://github.com/{pub.REPO}/releases/download/v{self.version}/{file.name}'})
             return b''
         if 'application/octet-stream' in ' '.join(args):
             return self.bytes[int(args[-1].split('/')[-1])]
@@ -107,8 +137,9 @@ class Repository:
 class StableChannelTests(unittest.TestCase):
     def test_stable_app_contains_product_notices_before_signing(self):
         public_key = base64.b64encode(bytes(32)).decode()
-        info = {'AegisProductVersion': VERSION, 'CFBundleVersion': pkg.sparkle.bundle_version(VERSION),
-                'CFBundleShortVersionString': pkg.sparkle.short_version(VERSION),
+        version, serial = '9.2.1.1', 379
+        info = {'AegisProductVersion': version, 'AegisMacInstallSerial': serial, 'CFBundleVersion': '9000.3.79',
+                'CFBundleShortVersionString': pkg.sparkle.short_version(version),
                 'AegisChromiumVersion': '158.0.8127.89',
                 'SUPublicEDKey': public_key, 'SURequireSignedFeed': True, 'SUVerifyUpdateBeforeExtraction': True}
         env = {'GITHUB_SHA': SOURCE, 'AEGIS_APPLE_TEAM_ID': 'A' * 10,
@@ -144,16 +175,22 @@ class StableChannelTests(unittest.TestCase):
             with (patch.dict(os.environ, env), patch.object(pkg, 'check_inputs', return_value=archive),
                   patch.object(pkg, 'run', side_effect=command), patch.object(pkg.sparkle, 'embed'),
                   patch.object(pkg, 'notarize'), patch.object(pkg.packager, 'sign_plan', side_effect=sign_plan) as sign):
-                dmg, _ = pkg.stage_package(root, root / 'output', root, public_key, VERSION)
+                dmg, bundle = pkg.stage_package(root, root / 'output', root, public_key, version, serial)
                 self.assertEqual(dmg.read_bytes(), b'dmg')
+                self.assertEqual(bundle, '9000.3.79')
                 sign.assert_called_once()
                 for label, checkout_head, checkout_status in (
                     ('wrong-source', 'b' * 40, ''),
                     ('dirty-source', SOURCE, ' M apps/browser/MACOS_THIRD_PARTY_NOTICES.txt'),
                 ):
                     with self.subTest(checkout=label), self.assertRaisesRegex(ValueError, '与输入来源一致'):
-                        pkg.stage_package(root, root / label, root, public_key, VERSION)
+                        pkg.stage_package(root, root / label, root, public_key, version, serial)
                     self.assertFalse((root / label).exists())
+                checkout_head, checkout_status = SOURCE, ''
+                for key, value in (('AegisProductVersion', '9.2.1.2'), ('AegisMacInstallSerial', 378),
+                                   ('CFBundleVersion', '9000.0.1')):
+                    with self.subTest(key=key), patch.dict(info, {key: value}), self.assertRaisesRegex(ValueError, '源码不符'):
+                        pkg.stage_package(root, root / key, root, public_key, version, serial)
                 sign.assert_called_once()
 
     def test_ad_hoc_stamps_marketing_version_before_signing(self):
@@ -203,12 +240,11 @@ class StableChannelTests(unittest.TestCase):
         feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, signature)
         with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
             path = Path(temporary)
-            (path / DMG).write_bytes(b'dmg')
-            (path / 'appcast.xml').write_bytes(feed)
+            write_stage(path, feed)
             pub.upload_files(VERSION, SOURCE, path)
             self.assertEqual(state.latest['tag_name'], TAG)
             self.assertFalse(state.latest['draft'])
-            accepted.assert_called_once_with(path, VERSION, SOURCE)
+            accepted.assert_called_once_with(path, VERSION, SOURCE, None)
             self.assertEqual(json.loads(state.latest['body'].split('\n\n')[1])['acceptance'], acceptance_record())
             state.fail_channel_once = True
             with self.assertRaisesRegex(ValueError, '模拟写入中断'):
@@ -220,7 +256,7 @@ class StableChannelTests(unittest.TestCase):
             pub.sync_published(VERSION, SOURCE)
             self.assertEqual(state.writes, count)
             (path / DMG).write_bytes(b'bad')
-            with self.assertRaisesRegex(ValueError, '正式验收资料'):
+            with self.assertRaisesRegex(ValueError, '已验签'):
                 pub.upload_files(VERSION, SOURCE, path)
             with self.assertRaisesRegex(ValueError, '其他源码'):
                 pub.sync_published(VERSION, 'b' * 40)
@@ -243,8 +279,7 @@ class StableChannelTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api):
             path = Path(temporary)
-            (path / DMG).write_bytes(b'dmg')
-            (path / 'appcast.xml').write_bytes(feed)
+            write_stage(path, feed)
             with patch.object(pub, 'command', interrupt), self.assertRaisesRegex(ValueError, '上传中断'):
                 pub.upload_files(VERSION, SOURCE, path)
             with patch.object(pub, 'command', state.command):
@@ -260,8 +295,7 @@ class StableChannelTests(unittest.TestCase):
         feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
         with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
             path = Path(temporary)
-            (path / DMG).write_bytes(b'dmg')
-            (path / 'appcast.xml').write_bytes(feed)
+            write_stage(path, feed)
             with patch.object(pub, 'accepted_metadata', side_effect=ValueError('缺少 smoke.json')):
                 with self.assertRaisesRegex(ValueError, 'smoke'):
                     pub.upload_files(VERSION, SOURCE, path)
@@ -336,8 +370,10 @@ class StableChannelTests(unittest.TestCase):
             if endpoint.startswith('compare/'):
                 return {'status': 'ahead', 'merge_base_commit': {'sha': SOURCE}}
             if endpoint.startswith('contents/apps/browser/'):
-                header = f'constexpr char kProductVersion[] = "{VERSION}";'
-                return {'content': base64.b64encode(header.encode())}
+                self.assertTrue(endpoint.endswith('?ref=' + SOURCE))
+                return source_header(VERSION)
+            if endpoint.startswith(('contents/appcast.xml?', 'releases/latest')):
+                return None
             if endpoint.startswith('actions/workflows/'):
                 return {'workflow_runs': [run]}
             if endpoint.startswith('actions/runs/19/artifacts'):
@@ -425,11 +461,49 @@ class StableChannelTests(unittest.TestCase):
             pub.verify_public_channel(feed, files, fetch, lambda _: None, release_id=20)
 
     def test_rejects_product_and_independent_sparkle_downgrades(self):
-        for old in ('7.7.0.350', '7.5.0.375'):
+        chain = [('9.2.0.378', '9000.3.78'), ('9.2.1.1', '9000.3.79'),
+                 ('9.2.1.2', '9000.3.80'), ('9.3.0.1', '9000.3.81')]
+        for i, (old, new) in enumerate(zip(chain, chain[1:])):
+            pub.ensure_forward(*new, *old)
+            pub.ensure_forward(*new, *new)
             with self.assertRaisesRegex(ValueError, '回退'):
-                pub.ensure_forward(VERSION, old)
-        pub.ensure_forward(VERSION, VERSION)
-        pub.ensure_forward(VERSION, '7.5.0.348')
+                pub.ensure_forward(old[0], '9000.3.99', *new)
+            with self.assertRaisesRegex(ValueError, '回退或重用'):
+                pub.ensure_forward(new[0], old[1], *old)
+            with self.assertRaisesRegex(ValueError, '同一产品'):
+                pub.ensure_forward(new[0], chain[i][1], *new)
+
+    def test_new_train_publish_binds_source_receipts_and_seal_before_writes(self):
+        version, bundle, serial = '9.2.1.1', '9000.3.79', 379
+        state = Repository(version, serial)
+        sig = base64.b64encode(bytes(64)).decode()
+        name = f'GCSA-aegis-{version}-mac-arm64.dmg'
+        valid = pkg.appcast(version, bundle, name, 3, sig)
+        legacy_version = '9.2.0.378'
+        legacy = pkg.appcast(legacy_version, '9000.3.78', f'GCSA-aegis-{legacy_version}-mac-arm64.dmg', 3, sig)
+        state.feed = {'sha': 'old-blob', 'content': base64.b64encode(legacy).decode(), 'type': 'file', 'encoding': 'base64'}
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+            path = Path(temporary)
+            self.assertEqual(pub.plan_release(version, SOURCE), {'mode': 'build', 'source': SOURCE})
+            self.assertEqual(pub.source_serial(version, SOURCE), serial)
+            for bad_feed, receipt_bundle, error in (
+                (valid.replace(b'9000.3.79', b'9000.3.78'), bundle, '清单 Mac 安装版本'),
+                (valid, '9000.3.78', '验收回执'),
+                (valid, None, '验收回执'),
+            ):
+                write_stage(path, bad_feed, version, receipt_bundle)
+                with self.assertRaisesRegex(ValueError, error):
+                    pub.upload_files(version, SOURCE, path, serial)
+                self.assertEqual(state.writes, 0)
+            write_stage(path, valid, version, bundle)
+            pub.upload_files(version, SOURCE, path, serial)
+            self.assertEqual(pub.sync_published(version, SOURCE, serial)[0], valid)
+            before = state.writes
+            pub.upload_files(version, SOURCE, path, serial)
+            pub.sync_published(version, SOURCE, serial)
+            self.assertEqual(state.writes, before)
+            with self.assertRaisesRegex(ValueError, '同版本'):
+                pub.channel_preflight(version, valid + b' ')
 
     def test_wrong_feed_url_is_rejected(self):
         feed = pkg.appcast(VERSION, '9000.3.49', DMG, 3, base64.b64encode(bytes(64)).decode())
@@ -449,6 +523,8 @@ class StableChannelTests(unittest.TestCase):
             receipt.write_text(json.dumps({'source': SOURCE, 'version': VERSION, 'files': files}))
             with patch.dict(os.environ, {'GITHUB_SHA': SOURCE, 'AEGIS_UNSIGNED_INPUT_SHA256': pkg.hash_file(receipt)}):
                 self.assertEqual(pkg.check_inputs(path, VERSION), path / 'unsigned.zip')
+                with self.assertRaisesRegex(ValueError, '安装序号'):
+                    pkg.check_inputs(path, VERSION, 379)
                 (path / 'gpu.plist').write_bytes(b'changed')
                 with self.assertRaisesRegex(ValueError, '摘要'):
                     pkg.check_inputs(path, VERSION)
@@ -461,7 +537,7 @@ class StableChannelTests(unittest.TestCase):
             image = root / DMG
             image.write_bytes(b'unsigned-test-input')
             with patch.dict(os.environ, clear=True), self.assertRaisesRegex(ValueError, '签名工具 SHA-256'):
-                pkg.seal(image, root, '', VERSION, pkg.sparkle.bundle_version(VERSION))
+                pkg.seal(image, root, '', VERSION, pkg.sparkle.bundle_version(VERSION), pkg.hash_file(image))
             self.assertFalse((root / 'appcast.xml').exists())
 
     @unittest.skipUnless(os.environ.get('AEGIS_SPARKLE_TEST_DISTRIBUTION'), '需要 macOS 和固定 Sparkle SDK')
@@ -484,13 +560,17 @@ print(key.publicKey.rawRepresentation.base64EncodedString())
 """
             seed, public = pkg.run('/usr/bin/swift', '-', input_data=key_script).splitlines()
             with patch.dict(os.environ, {'AEGIS_SPARKLE_PRIVATE_KEY': seed, 'GITHUB_SHA': SOURCE}):
-                pkg.seal(image, distribution, public, VERSION, pkg.sparkle.bundle_version(VERSION))
+                dmg_hash = pkg.hash_file(image)
+                with self.assertRaisesRegex(ValueError, '交付的摘要'):
+                    pkg.seal(image, distribution, public, VERSION, pkg.sparkle.bundle_version(VERSION), '0' * 64)
+                bundle = pkg.sparkle.bundle_version(VERSION)
+                pkg.seal(image, distribution, public, VERSION, bundle, dmg_hash)
                 self.assertNotIn('AEGIS_SPARKLE_PRIVATE_KEY', os.environ)
             feed = root / 'appcast.xml'
             self.assertEqual(json.loads((root / 'sparkle-seal.json').read_text()),
                              {'schema': 'aegis-sparkle-seal-v1', 'source': SOURCE, 'version': VERSION,
                               'dmgSha256': pkg.hash_file(image), 'appcastSha256': pkg.hash_file(feed)})
-            self.assertEqual(pub.parse_feed(feed.read_bytes()), (VERSION, DMG, image.stat().st_size))
+            self.assertEqual(pub.parse_feed(feed.read_bytes()), (VERSION, DMG, image.stat().st_size, bundle))
             # 对封存后的字节独立执行官方验签，随后修改 XML 必须被同一签名器拒绝。
             signer = pkg.sparkle.copy_verified_signer(distribution, root)
             pkg.run(signer, '--ed-key-file', '-', '--verify', feed, input_data=(seed + '\n').encode())
