@@ -685,3 +685,4 @@
 0685-bump-desktop-build-378.patch
 0686-preserve-omnibox-permission-host-on-159.patch
 0687-bump-desktop-build-384.patch
+0688-preserve-settings-and-selection-callbacks.patch

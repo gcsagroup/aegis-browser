@@ -1,0 +1,367 @@
+From 7954ded7064f706967ec76ebc4ec5e530d3edd16 Mon Sep 17 00:00:00 2001
+From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 09:59:20 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=98=8E=E7=A1=AE=E8=AE=BE=E7=BD=AE=E4=BA=8B?=
+ =?UTF-8?q?=E4=BB=B6=E7=9A=84=E6=8E=A5=E6=94=B6=E8=80=85=E5=92=8C=E9=80=89?=
+ =?UTF-8?q?=E6=8B=A9=E6=93=8D=E4=BD=9C=E7=9A=84=E5=86=99=E5=90=8E=E5=9B=9E?=
+ =?UTF-8?q?=E8=AF=BB?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../actor/execution_engine_unittest.cc        |   6 +-
+ .../settings/about_page/about_page.ts         |   4 +-
+ .../settings/privacy_page/privacy_page.ts     |  50 ++++---
+ .../settings/settings_main/settings_main.ts   |   4 +-
+ chrome/renderer/actor/select_tool.cc          | 135 +++++++++---------
+ 5 files changed, 99 insertions(+), 100 deletions(-)
+
+diff --git a/chrome/browser/actor/execution_engine_unittest.cc b/chrome/browser/actor/execution_engine_unittest.cc
+index f823952461556c60ce9d4bc766c33488f7763fb9..fce46c9c8d91b5c65112b1316f32356a9f792cec 100644
+--- a/chrome/browser/actor/execution_engine_unittest.cc
++++ b/chrome/browser/actor/execution_engine_unittest.cc
+@@ -817,7 +817,7 @@ TEST_F(ExecutionEngineTest,
+       bool suppressed = true;
+       interceptor->RunJavaScriptDialog(
+           web_contents(), main_rfh(), content::JAVASCRIPT_DIALOG_TYPE_ALERT,
+-          base::UTF8ToUTF16(base::StrCat({prefix, base::NumberToString(i)})),
++          base::UTF8ToUTF16(std::string(prefix) + base::NumberToString(i)),
+           u"", base::BindLambdaForTesting([](bool, const std::u16string&) {}),
+           &suppressed);
+     }
+@@ -851,13 +851,13 @@ TEST_F(ExecutionEngineTest,
+             JavaScriptDialogInterceptor::kMaxInterceptedDialogs);
+   for (size_t i = 0; i < kParentDialogs; ++i) {
+     EXPECT_EQ(dialogs[i].dialog_message,
+-              base::StrCat({"parent-", base::NumberToString(i)}));
++              "parent-" + base::NumberToString(i));
+   }
+   const size_t expected_followup =
+       JavaScriptDialogInterceptor::kMaxInterceptedDialogs - kParentDialogs;
+   for (size_t i = 0; i < expected_followup; ++i) {
+     EXPECT_EQ(dialogs[kParentDialogs + i].dialog_message,
+-              base::StrCat({"followup-", base::NumberToString(i)}));
++              "followup-" + base::NumberToString(i));
+   }
+ }
+ 
+diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
+index c86d8f4b34462b7df6cf69f2c6df192eb3cda656..0cd53464dd71b4cdd3916420c81fd69f12a9c936 100644
+--- a/chrome/browser/resources/settings/about_page/about_page.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.ts
+@@ -219,11 +219,11 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
+   }
+   // </if>
+ 
+-  protected onLearnMoreClick_(event: Event) {
++  protected onLearnMoreClick_ = (event: Event) => {
+     // Stop the propagation of events, so that clicking on links inside
+     // actionable items won't trigger action.
+     event.stopPropagation();
+-  }
++  };
+ 
+   protected onHelpClick_() {
+     this.aboutBrowserProxy_.openHelpPage();
+diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
+index b466b44f0ddf949e3332aa9c0695e29a237698fc..e346fd979893195f0d39654a5841f71e12aca9e9 100644
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
+@@ -113,19 +113,19 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
+         this.isPrivacyGuideAvailable;
+   }
+ 
+-  protected onClearBrowsingDataClick_() {
++  protected onClearBrowsingDataClick_ = () => {
+     this.interactedWithPage_();
+ 
+     Router.getInstance().navigateTo(routes.CLEAR_BROWSER_DATA);
+-  }
++  };
+ 
+-  protected onCookiesClick_() {
++  protected onCookiesClick_ = () => {
+     this.interactedWithPage_();
+ 
+     Router.getInstance().navigateTo(routes.COOKIES);
+-  }
++  };
+ 
+-  protected onCbdDialogClose_() {
++  protected onCbdDialogClose_ = () => {
+     Router.getInstance().navigateTo(routes.CLEAR_BROWSER_DATA.parent!);
+ 
+     if (this.shouldShowDbdDeletionConfirmationToast_) {
+@@ -140,30 +140,30 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
+       // focused element.
+       focusWithoutInk(this.$.clearBrowsingData);
+     });
+-  }
++  };
+ 
+-  protected onPrivacyGuideDialogClose_() {
++  protected onPrivacyGuideDialogClose_ = () => {
+     Router.getInstance().navigateToPreviousRoute();
+     const toFocus =
+         this.shadowRoot.querySelector<HTMLElement>('#privacyGuideLinkRow');
+     assert(toFocus);
+     focusWithoutInk(toFocus);
+-  }
++  };
+ 
+-  protected onSiteSettingsLinkRowClick_() {
++  protected onSiteSettingsLinkRowClick_ = () => {
+     this.interactedWithPage_();
+ 
+     Router.getInstance().navigateTo(routes.SITE_SETTINGS);
+-  }
++  };
+ 
+-  protected onSecurityPageClick_() {
++  protected onSecurityPageClick_ = () => {
+     this.interactedWithPage_();
+     this.metricsBrowserProxy_.recordAction(
+         'SafeBrowsing.Settings.ShowedFromParentSettings');
+     Router.getInstance().navigateTo(routes.SECURITY);
+-  }
++  };
+ 
+-  protected onPrivacyGuideClick_() {
++  protected onPrivacyGuideClick_ = () => {
+     this.metricsBrowserProxy_.recordPrivacyGuideEntryExitHistogram(
+         PrivacyGuideInteractions.SETTINGS_LINK_ROW_ENTRY);
+     this.metricsBrowserProxy_.recordAction(
+@@ -171,7 +171,7 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
+     Router.getInstance().navigateTo(
+         routes.PRIVACY_GUIDE, /* dynamicParams */ undefined,
+         /* removeSearch */ true);
+-  }
++  };
+ 
+   private interactedWithPage_() {
+     HatsBrowserProxyImpl.getInstance().trustSafetyInteractionOccurred(
+@@ -205,11 +205,11 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
+     }
+   }
+ 
+-  protected onBrowsingDataDeleted_(
+-      e: CustomEvent<{deletionConfirmationText: string}>) {
++  protected onBrowsingDataDeleted_ = (
++      e: CustomEvent<{deletionConfirmationText: string}>) => {
+     this.dbdDeletionConfirmationToastLabel_ = e.detail.deletionConfirmationText;
+     this.shouldShowDbdDeletionConfirmationToast_ = true;
+-  }
++  };
+ 
+   // SettingsViewMixinLit implementation.
+   override getFocusConfig() {
+@@ -288,12 +288,6 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
+       case 'siteSettingsSerialPorts':
+       case 'siteSettingsSiteData':
+       case 'siteSettingsSiteDetails':
+-      // <if expr="enable_smart_card">
+-      case 'siteSettingsSmartCardReaders':
+-      // </if>
+-      // <if expr="is_chromeos">
+-      case 'siteSettingsWebPrinting':
+-      // </if>
+       case 'siteSettingsSound':
+       case 'siteSettingsStorageAccess':
+       case 'siteSettingsUsbDevices':
+@@ -303,6 +297,16 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
+       case 'siteSettingsZoomLevels':
+         triggerId = 'siteSettingsLinkRow';
+         break;
++      // <if expr="enable_smart_card">
++      case 'siteSettingsSmartCardReaders':
++        triggerId = 'siteSettingsLinkRow';
++        break;
++      // </if>
++      // <if expr="is_chromeos">
++      case 'siteSettingsWebPrinting':
++        triggerId = 'siteSettingsLinkRow';
++        break;
++      // </if>
+       default:
+         assertNotReached();
+     }
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
+index bf5dc95a254bba1e33ddb6fc2ad3458344e2c9a6..509253157701b385f28df9a7b322e01ad3f298f3 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
+@@ -333,9 +333,9 @@ export class SettingsMainElement extends SettingsMainElementBase {
+         !this.lastRoute_.isSubpage();
+   }
+ 
+-  protected onResetProfileBannerClose_() {
++  protected onResetProfileBannerClose_ = () => {
+     this.showResetProfileBanner_ = false;
+-  }
++  };
+ }
+ 
+ declare global {
+diff --git a/chrome/renderer/actor/select_tool.cc b/chrome/renderer/actor/select_tool.cc
+index 2209120357ee1c613156640b5060457ccadb732a..f87096e65718a7ce1b924544628654c39d866387 100644
+--- a/chrome/renderer/actor/select_tool.cc
++++ b/chrome/renderer/actor/select_tool.cc
+@@ -79,51 +79,61 @@ void SelectTool::Execute(ToolFinishedCallback callback) {
+   WebSelectElement select = validated_target_and_option_.value().select;
+   WebOptionElement option = validated_target_and_option_.value().option;
+ 
+-  // Use a weak pointer to check if `this` is still valid after SelectOption()
+-  // returns, as it synchronously dispatches DOM events that might destroy the
+-  // owning frame and this tool.
+   base::WeakPtr<SelectTool> weak_this = weak_ptr_factory_.GetWeakPtr();
+-  const WebString value = WebString::FromUtf8(action_->match_text);
+-  const bool verify_selection = action_->require_unique_visible_option ||
+-                                action_->expected_background_value.has_value();
+-  if (verify_selection) {
+-    const bool same_frame = frame_->GetWebFrame() &&
+-        select.GetDocument().GetFrame() == frame_->GetWebFrame();
+-    const bool eligible =
+-        same_frame &&
+-        action_->match_mode == mojom::SelectAction::OptionMatchMode::kValue &&
+-        option.IsConnected() && option.Value() == value &&
+-        select.CanSelectUniqueVisibleOption(value);
+-    // Style resolution in the shared Blink predicate must not let a detached
+-    // frame/tool execute input. Preserve the existing weak owner contract.
++  // 选择和关闭弹窗都可能同步销毁所属框架。
++  const auto select_and_close_popup = [this, &select, &option, &weak_this]() {
++    select.SelectOption(&option, /*send_events=*/true);
+     if (!weak_this)
+-      return;
+-    if (!eligible || !option.IsConnected() || option.Value() != value ||
+-        !frame_->GetWebFrame() ||
+-        select.GetDocument().GetFrame() != frame_->GetWebFrame()) {
+-      std::move(callback).Run(MakeResult(
+-          mojom::ActionResultCode::kSelectNoSuchOption,
+-          /*requires_page_stabilization=*/false,
+-          "Live single-select guard rejected before SetValue"));
+-      return;
++      return false;
++    if (auto* frame = frame_->GetWebFrame()) {
++      if (auto* view = frame->View())
++        view->CancelPagePopup();
+     }
++    return static_cast<bool>(weak_this);
++  };
++
++  if (!action_->require_unique_visible_option &&
++      !action_->expected_background_value.has_value()) {
++    if (select_and_close_popup())
++      std::move(callback).Run(MakeOkResult());
++    return;
+   }
+-  if (verify_selection) {
+-    bool target_present = false;
+-    for (const auto& item : select.GetListItems()) {
+-      if (item == option) {
+-        target_present = true;
+-        break;
+-      }
+-    }
+-    if (!target_present || !option.IsEnabled()) {
+-      std::move(callback).Run(MakeResult(
+-          mojom::ActionResultCode::kSelectNoSuchOption,
+-          /*requires_page_stabilization=*/false,
+-          "Live single-select guard rejected before SetValue"));
+-      return;
++
++  const WebString value = WebString::FromUtf8(action_->match_text);
++  const bool same_frame = frame_->GetWebFrame() &&
++      select.GetDocument().GetFrame() == frame_->GetWebFrame();
++  const bool eligible =
++      same_frame &&
++      action_->match_mode == mojom::SelectAction::OptionMatchMode::kValue &&
++      option.IsConnected() && option.Value() == value &&
++      select.CanSelectUniqueVisibleOption(value);
++  // Style resolution in the shared Blink predicate must not let a detached
++  // frame/tool execute input. Preserve the existing weak owner contract.
++  if (!weak_this)
++    return;
++  if (!eligible || !option.IsConnected() || option.Value() != value ||
++      !frame_->GetWebFrame() ||
++      select.GetDocument().GetFrame() != frame_->GetWebFrame()) {
++    std::move(callback).Run(MakeResult(
++        mojom::ActionResultCode::kSelectNoSuchOption,
++        /*requires_page_stabilization=*/false,
++        "Live single-select guard rejected before SetValue"));
++    return;
++  }
++  bool target_present = false;
++  for (const auto& item : select.GetListItems()) {
++    if (item == option) {
++      target_present = true;
++      break;
+     }
+   }
++  if (!target_present || !option.IsEnabled()) {
++    std::move(callback).Run(MakeResult(
++        mojom::ActionResultCode::kSelectNoSuchOption,
++        /*requires_page_stabilization=*/false,
++        "Live single-select guard rejected before SetValue"));
++    return;
++  }
+   if (action_->expected_background_value) {
+     const auto expected = WebString::FromUtf8(*action_->expected_background_value);
+     if (!HasUniqueSelectedValue(select, expected)) {
+@@ -140,41 +150,26 @@ void SelectTool::Execute(ToolFinishedCallback callback) {
+   }
+   const auto original_document = select.GetDocument();
+   const auto original_type = select.FormControlType();
+-  select.SelectOption(&option, /*send_events=*/true);
+-
+-  if (!weak_this) {
+-    // If the tool was destroyed, its owner (ToolExecutor) is also likely being
+-    // destroyed (e.g. due to frame detachment). Since the callback is bound to
+-    // a weak pointer of the ToolExecutor, running it would be a no-op.
++  if (!select_and_close_popup())
+     return;
+-  }
+ 
+-  if (auto* frame = frame_->GetWebFrame()) {
+-    if (auto* view = frame->View())
+-      view->CancelPagePopup();
++  bool matches = select.IsConnected() && frame_->GetWebFrame() &&
++      select.GetDocument() == original_document &&
++      select.GetDocument().GetFrame() == frame_->GetWebFrame() &&
++      select.FormControlType() == original_type && select.Value() == value &&
++      option.IsConnected() && option.IsSelected();
++  if (matches && value.IsEmpty()) {
++    // HTMLSelectElement.value is also empty when no option is selected.
++    matches = HasUniqueSelectedValue(select, value);
+   }
+-  if (!weak_this)
++  if (!matches) {
++    // Input/change handlers have run, so a failed readback cannot be reported
++    // as a pre-write refusal. The caller must not replay the action.
++    std::move(callback).Run(MakeResult(
++        mojom::ActionResultCode::kArgumentsInvalid,
++        /*requires_page_stabilization=*/false,
++        "Single-select value did not persist after SetValue"));
+     return;
+-
+-  if (verify_selection) {
+-    bool matches = select.IsConnected() && frame_->GetWebFrame() &&
+-        select.GetDocument() == original_document &&
+-        select.GetDocument().GetFrame() == frame_->GetWebFrame() &&
+-        select.FormControlType() == original_type && select.Value() == value &&
+-        option.IsConnected() && option.IsSelected();
+-    if (matches && value.IsEmpty()) {
+-      // HTMLSelectElement.value is also empty when no option is selected.
+-      matches = HasUniqueSelectedValue(select, value);
+-    }
+-    if (!matches) {
+-      // Input/change handlers have run, so a failed readback cannot be reported
+-      // as a pre-write refusal. The caller must not replay the action.
+-      std::move(callback).Run(MakeResult(
+-          mojom::ActionResultCode::kArgumentsInvalid,
+-          /*requires_page_stabilization=*/false,
+-          "Single-select value did not persist after SetValue"));
+-      return;
+-    }
+   }
+ 
+   std::move(callback).Run(MakeOkResult());

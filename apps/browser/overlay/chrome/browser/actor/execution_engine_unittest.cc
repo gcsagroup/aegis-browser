@@ -817,7 +817,7 @@ TEST_F(ExecutionEngineTest,
       bool suppressed = true;
       interceptor->RunJavaScriptDialog(
           web_contents(), main_rfh(), content::JAVASCRIPT_DIALOG_TYPE_ALERT,
-          base::UTF8ToUTF16(base::StrCat({prefix, base::NumberToString(i)})),
+          base::UTF8ToUTF16(std::string(prefix) + base::NumberToString(i)),
           u"", base::BindLambdaForTesting([](bool, const std::u16string&) {}),
           &suppressed);
     }
@@ -851,13 +851,13 @@ TEST_F(ExecutionEngineTest,
             JavaScriptDialogInterceptor::kMaxInterceptedDialogs);
   for (size_t i = 0; i < kParentDialogs; ++i) {
     EXPECT_EQ(dialogs[i].dialog_message,
-              base::StrCat({"parent-", base::NumberToString(i)}));
+              "parent-" + base::NumberToString(i));
   }
   const size_t expected_followup =
       JavaScriptDialogInterceptor::kMaxInterceptedDialogs - kParentDialogs;
   for (size_t i = 0; i < expected_followup; ++i) {
     EXPECT_EQ(dialogs[kParentDialogs + i].dialog_message,
-              base::StrCat({"followup-", base::NumberToString(i)}));
+              "followup-" + base::NumberToString(i));
   }
 }
 

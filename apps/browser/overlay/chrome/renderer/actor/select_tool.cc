@@ -79,50 +79,60 @@ void SelectTool::Execute(ToolFinishedCallback callback) {
   WebSelectElement select = validated_target_and_option_.value().select;
   WebOptionElement option = validated_target_and_option_.value().option;
 
-  // Use a weak pointer to check if `this` is still valid after SelectOption()
-  // returns, as it synchronously dispatches DOM events that might destroy the
-  // owning frame and this tool.
   base::WeakPtr<SelectTool> weak_this = weak_ptr_factory_.GetWeakPtr();
-  const WebString value = WebString::FromUtf8(action_->match_text);
-  const bool verify_selection = action_->require_unique_visible_option ||
-                                action_->expected_background_value.has_value();
-  if (verify_selection) {
-    const bool same_frame = frame_->GetWebFrame() &&
-        select.GetDocument().GetFrame() == frame_->GetWebFrame();
-    const bool eligible =
-        same_frame &&
-        action_->match_mode == mojom::SelectAction::OptionMatchMode::kValue &&
-        option.IsConnected() && option.Value() == value &&
-        select.CanSelectUniqueVisibleOption(value);
-    // Style resolution in the shared Blink predicate must not let a detached
-    // frame/tool execute input. Preserve the existing weak owner contract.
+  // 选择和关闭弹窗都可能同步销毁所属框架。
+  const auto select_and_close_popup = [this, &select, &option, &weak_this]() {
+    select.SelectOption(&option, /*send_events=*/true);
     if (!weak_this)
-      return;
-    if (!eligible || !option.IsConnected() || option.Value() != value ||
-        !frame_->GetWebFrame() ||
-        select.GetDocument().GetFrame() != frame_->GetWebFrame()) {
-      std::move(callback).Run(MakeResult(
-          mojom::ActionResultCode::kSelectNoSuchOption,
-          /*requires_page_stabilization=*/false,
-          "Live single-select guard rejected before SetValue"));
-      return;
+      return false;
+    if (auto* frame = frame_->GetWebFrame()) {
+      if (auto* view = frame->View())
+        view->CancelPagePopup();
+    }
+    return static_cast<bool>(weak_this);
+  };
+
+  if (!action_->require_unique_visible_option &&
+      !action_->expected_background_value.has_value()) {
+    if (select_and_close_popup())
+      std::move(callback).Run(MakeOkResult());
+    return;
+  }
+
+  const WebString value = WebString::FromUtf8(action_->match_text);
+  const bool same_frame = frame_->GetWebFrame() &&
+      select.GetDocument().GetFrame() == frame_->GetWebFrame();
+  const bool eligible =
+      same_frame &&
+      action_->match_mode == mojom::SelectAction::OptionMatchMode::kValue &&
+      option.IsConnected() && option.Value() == value &&
+      select.CanSelectUniqueVisibleOption(value);
+  // Style resolution in the shared Blink predicate must not let a detached
+  // frame/tool execute input. Preserve the existing weak owner contract.
+  if (!weak_this)
+    return;
+  if (!eligible || !option.IsConnected() || option.Value() != value ||
+      !frame_->GetWebFrame() ||
+      select.GetDocument().GetFrame() != frame_->GetWebFrame()) {
+    std::move(callback).Run(MakeResult(
+        mojom::ActionResultCode::kSelectNoSuchOption,
+        /*requires_page_stabilization=*/false,
+        "Live single-select guard rejected before SetValue"));
+    return;
+  }
+  bool target_present = false;
+  for (const auto& item : select.GetListItems()) {
+    if (item == option) {
+      target_present = true;
+      break;
     }
   }
-  if (verify_selection) {
-    bool target_present = false;
-    for (const auto& item : select.GetListItems()) {
-      if (item == option) {
-        target_present = true;
-        break;
-      }
-    }
-    if (!target_present || !option.IsEnabled()) {
-      std::move(callback).Run(MakeResult(
-          mojom::ActionResultCode::kSelectNoSuchOption,
-          /*requires_page_stabilization=*/false,
-          "Live single-select guard rejected before SetValue"));
-      return;
-    }
+  if (!target_present || !option.IsEnabled()) {
+    std::move(callback).Run(MakeResult(
+        mojom::ActionResultCode::kSelectNoSuchOption,
+        /*requires_page_stabilization=*/false,
+        "Live single-select guard rejected before SetValue"));
+    return;
   }
   if (action_->expected_background_value) {
     const auto expected = WebString::FromUtf8(*action_->expected_background_value);
@@ -140,41 +150,26 @@ void SelectTool::Execute(ToolFinishedCallback callback) {
   }
   const auto original_document = select.GetDocument();
   const auto original_type = select.FormControlType();
-  select.SelectOption(&option, /*send_events=*/true);
-
-  if (!weak_this) {
-    // If the tool was destroyed, its owner (ToolExecutor) is also likely being
-    // destroyed (e.g. due to frame detachment). Since the callback is bound to
-    // a weak pointer of the ToolExecutor, running it would be a no-op.
-    return;
-  }
-
-  if (auto* frame = frame_->GetWebFrame()) {
-    if (auto* view = frame->View())
-      view->CancelPagePopup();
-  }
-  if (!weak_this)
+  if (!select_and_close_popup())
     return;
 
-  if (verify_selection) {
-    bool matches = select.IsConnected() && frame_->GetWebFrame() &&
-        select.GetDocument() == original_document &&
-        select.GetDocument().GetFrame() == frame_->GetWebFrame() &&
-        select.FormControlType() == original_type && select.Value() == value &&
-        option.IsConnected() && option.IsSelected();
-    if (matches && value.IsEmpty()) {
-      // HTMLSelectElement.value is also empty when no option is selected.
-      matches = HasUniqueSelectedValue(select, value);
-    }
-    if (!matches) {
-      // Input/change handlers have run, so a failed readback cannot be reported
-      // as a pre-write refusal. The caller must not replay the action.
-      std::move(callback).Run(MakeResult(
-          mojom::ActionResultCode::kArgumentsInvalid,
-          /*requires_page_stabilization=*/false,
-          "Single-select value did not persist after SetValue"));
-      return;
-    }
+  bool matches = select.IsConnected() && frame_->GetWebFrame() &&
+      select.GetDocument() == original_document &&
+      select.GetDocument().GetFrame() == frame_->GetWebFrame() &&
+      select.FormControlType() == original_type && select.Value() == value &&
+      option.IsConnected() && option.IsSelected();
+  if (matches && value.IsEmpty()) {
+    // HTMLSelectElement.value is also empty when no option is selected.
+    matches = HasUniqueSelectedValue(select, value);
+  }
+  if (!matches) {
+    // Input/change handlers have run, so a failed readback cannot be reported
+    // as a pre-write refusal. The caller must not replay the action.
+    std::move(callback).Run(MakeResult(
+        mojom::ActionResultCode::kArgumentsInvalid,
+        /*requires_page_stabilization=*/false,
+        "Single-select value did not persist after SetValue"));
+    return;
   }
 
   std::move(callback).Run(MakeOkResult());
