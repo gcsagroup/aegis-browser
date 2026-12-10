@@ -23,4 +23,6 @@
 
 安装 EXE 和其提取后的文件均需实际运行。只核对编译成功或 `--version` 不足以证明可用；发行文件的 Windows 安全元数据也需要检查，不修改整个仓库或系统的权限和缓解策略。
 
+中文界面通过 `[LangOptions]` 同时指定正文和欢迎/完成页标题使用系统自带的 `Microsoft YaHei UI`，卸载界面共用该语言设置。干净 Windows 沙盒可能有中文字体但没有 Segoe UI 的 GDI 字体回退表，依赖默认字体会显示方框。验证时应检查正文、标题和按钮；不安装字体或修改系统回退表来掩盖此问题。字体配置参考 [Inno 语言选项](https://jrsoftware.org/inno-setup/documentation/topic_langoptionssection.htm)。
+
 Inno 参考：[编译参数](https://jrsoftware.org/inno-setup/documentation/topic_compilercmdline.htm)、[最低权限安装](https://jrsoftware.org/is6help/topic_setup_privilegesrequired.htm)、[应用关闭行为](https://jrsoftware.org/inno-setup/documentation/topic_setup_closeapplications.htm)、[卸载删除规则](https://jrsoftware.org/ishelp/topic_uninstalldeletesection.htm)。
