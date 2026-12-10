@@ -11,7 +11,7 @@ import plistlib
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 import zipfile
 
 
@@ -368,7 +368,7 @@ class StableChannelTests(unittest.TestCase):
                 pub.plan_release(VERSION, SOURCE, stage_only=True)
         self.assertEqual(state.writes, 0)
 
-    def test_protected_history_blocks_collision_and_reuses_earlier_untagged_stage(self):
+    def test_protected_history_limits_reuse_and_stage_requires_current_source(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             header = root / pub.HEADER
@@ -379,16 +379,19 @@ class StableChannelTests(unittest.TestCase):
 
             def commit(version, serial, message):
                 header.write_bytes(base64.b64decode(source_header(version, serial)['content']))
-                git('add', pub.HEADER)
-                git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', message,
-                    '--allow-empty')
+                (root / 'notes.txt').write_text(message + '\n')
+                git('add', pub.HEADER, 'notes.txt')
+                git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', message)
                 return git('rev-parse', 'HEAD')
 
             git('init', '-q')
-            commit('9.2.0.378', None, 'Previous build')
+            previous = commit('9.2.0.378', None, 'Previous build')
+            explicit = commit('9.2.0.378', 378, 'Record the legacy serial explicitly')
+            previous_tail = commit('9.2.0.378', 378, 'Advance main on the previous version')
             version = '9.2.1.1'
             accepted = commit(version, 379, 'New product train')
             head = commit(version, 379, 'Advance main without a version change')
+            archives = {previous_tail: (18, 84), accepted: (19, 85), head: (20, 86)}
 
             def read(endpoint, method='GET', body=None, optional=False):
                 self.assertEqual(method, 'GET')
@@ -398,14 +401,30 @@ class StableChannelTests(unittest.TestCase):
 
             with patch.object(pub, 'BROWSER', root / 'apps/browser'), patch.object(pub, 'api', read), \
                  patch.object(pub, 'tagged_release', return_value=None), \
-                 patch.object(pub, 'reusable_artifact', return_value=(19, 85)) as reuse:
+                 patch.object(pub, 'reusable_artifact', side_effect=lambda source, required: archives.get(source)) as reuse:
+                self.assertEqual(pub.main_release_history(previous_tail, '9.2.0.378', 378),
+                                 [previous, explicit, previous_tail])
+                self.assertEqual(pub.main_release_history(head, version, 379), [accepted, head])
+                self.assertEqual(pub.plan_release(version, head, stage_only=True),
+                                 {'mode': 'reuse', 'source': head, 'signed_run': 20, 'signed_artifact': 86})
+                reuse.assert_called_once_with(head, required=False)
+
+                del archives[head]
+                reuse.reset_mock()
+                with self.assertRaisesRegex(ValueError, '联合首发要求当前 main.*新的产品版本'):
+                    pub.plan_release(version, head, stage_only=True)
+                self.assertEqual(reuse.call_args_list, [call(head, required=False), call(accepted, required=False)])
+                self.assertEqual(pub.plan_release(version, head),
+                                 {'mode': 'reuse', 'source': accepted, 'signed_run': 19, 'signed_artifact': 85})
+
+                del archives[accepted]
                 for stage_only in (True, False):
-                    expected = {'mode': 'reuse', 'source': accepted, 'signed_run': 19, 'signed_artifact': 85}
-                    self.assertEqual(pub.plan_release(version, head, stage_only), expected)
-                    reuse.assert_called_with(accepted, required=False)
+                    with self.subTest(stage_only=stage_only):
+                        self.assertEqual(pub.plan_release(version, head, stage_only=stage_only),
+                                         {'mode': 'build', 'source': head})
                 self.assertEqual(pub.original_source(version, head, accepted), accepted)
                 with self.assertRaisesRegex(ValueError, '不在本版本'):
-                    pub.original_source(version, head, 'f' * 40)
+                    pub.original_source(version, head, previous_tail)
                 reuse.side_effect = ValueError('请重跑原工作流的失败作业')
                 with self.assertRaisesRegex(ValueError, '重跑'):
                     pub.plan_release(version, head)
@@ -443,8 +462,9 @@ class StableChannelTests(unittest.TestCase):
             return {'jobs': [signed_job]}
 
         with patch.object(pub, 'api', api), patch.object(pub, 'tagged_release', return_value=None):
-            planned = pub.plan_release(VERSION, head)
-            self.assertEqual(planned, {'mode': 'reuse', 'source': SOURCE, 'signed_run': 19, 'signed_artifact': 85})
+            for stage_only in (True, False):
+                planned = pub.plan_release(VERSION, head, stage_only=stage_only)
+                self.assertEqual(planned, {'mode': 'reuse', 'source': SOURCE, 'signed_run': 19, 'signed_artifact': 85})
             artifact['created_at'] = '2026-11-30T00:50:00Z'
             with self.assertRaisesRegex(ValueError, '缺少可核实'):
                 pub.plan_release(VERSION, head)

@@ -433,18 +433,19 @@ def main_release_history(head, version, serial):
     require(git('rev-parse', '--is-shallow-repository') == 'false', '需要完整主线历史核对 Mac 安装序号')
     bundle = sparkle.bundle_version(version, serial)
     require(sparkle.read_product(git('show', f'{head}:{HEADER}')) == (version, serial), '主线版本与精确源码不符')
-    previous = []
+    start = head
     for change in git('log', '--first-parent', '--format=%H', head, '--', HEADER).splitlines():
         old, old_serial = sparkle.read_product(git('show', f'{change}:{HEADER}'))
         old_bundle = sparkle.bundle_version(old, old_serial)
-        if (old, old_bundle) != (version, bundle):
-            ensure_forward(version, bundle, old, old_bundle)
-            product, last = sparkle.product_parts(version), sparkle.product_parts(old)
-            if serial is not None and product[:3] != last[:3]:
-                require(product[-1] == 1, '新产品系列首个构建号必须是 1')
-            previous = ['^' + change]
-            break
-    return git('rev-list', '--first-parent', '--reverse', head, *previous).splitlines()
+        if (old, old_bundle) == (version, bundle):
+            start = change
+            continue
+        ensure_forward(version, bundle, old, old_bundle)
+        product, last = sparkle.product_parts(version), sparkle.product_parts(old)
+        if serial is not None and product[:3] != last[:3]:
+            require(product[-1] == 1, '新产品系列首个构建号必须是 1')
+        break
+    return [start, *git('rev-list', '--first-parent', '--reverse', f'{start}..{head}').splitlines()]
 
 
 def reusable_artifact(source, required=True):
@@ -503,9 +504,15 @@ def plan_release(version, head, stage_only=False):
             inventory(release, files, True)
             return {'mode': 'recover', 'source': source}
     sources = [source] if ref else main_release_history(head, version, serial)
+    untagged_stage = stage_only and not ref
+    if untagged_stage:
+        sources = [head, *sources[:-1]]
     for accepted_source in sources:
         archive = reusable_artifact(accepted_source, required=bool(ref))
         if archive:
+            require(not untagged_stage or accepted_source == head,
+                    f'联合首发要求当前 main（{head}）的验收归档。本版本已在 {accepted_source} 验收。'
+                    '可用 macOS-only 发布复用原归档，或分配新的产品版本和 Mac 安装序号后重跑 stage。')
             run_id, artifact_id = archive
             return {'mode': 'reuse', 'source': accepted_source, 'signed_run': run_id, 'signed_artifact': artifact_id}
     return {'mode': 'build', 'source': source}
