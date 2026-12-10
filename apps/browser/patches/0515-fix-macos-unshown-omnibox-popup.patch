@@ -6,7 +6,7 @@ Subject: [PATCH] fix(mac): keep unshown Omnibox popup contents hidden
 ---
 
 diff --git a/chrome/browser/ui/views/omnibox/BUILD.gn b/chrome/browser/ui/views/omnibox/BUILD.gn
-index f1a4d68af5f3cce3b7e39cd5d03b4df2af837e4c..abb4f942b8a17db5580373ee15fa71e1cb89d0ff 100644
+index 054c00d691b2b03096849cd19655d8ac71cd7642..0613cddad74976867398724479109b9a733d6bb4 100644
 --- a/chrome/browser/ui/views/omnibox/BUILD.gn
 +++ b/chrome/browser/ui/views/omnibox/BUILD.gn
 @@ -309,6 +309,10 @@ source_set("browser_tests") {
@@ -118,7 +118,7 @@ index 0000000000000000000000000000000000000000..aee0b252564684e283b94148ad78d3e7
 +                         OmniboxPopupVisibilityBrowserTest,
 +                         testing::Bool());
 diff --git a/components/omnibox/common/omnibox_features.cc b/components/omnibox/common/omnibox_features.cc
-index 21f0f8a9733853cd51ec025b1479d9875d2f90b3..da38ed736bc278e78045aa24884818b9de903f71 100644
+index 809e80c2245dbfe39eba31dfcfbcfabac529c486..10243fa21fca72b5bc6bc270eb67b344504eaca3 100644
 --- a/components/omnibox/common/omnibox_features.cc
 +++ b/components/omnibox/common/omnibox_features.cc
 @@ -326,7 +326,7 @@ BASE_FEATURE(kOmniboxFullWebUISizeWebViewToPreferredHeight, DISABLED);

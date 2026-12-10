@@ -39,7 +39,7 @@ index 04017530025d9bee06d2a00e3c297d0a863f39b0..603e39a4f7bf9b38c03d418faac80507
      "research.js": {
        "bytes": 6934,
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index 1fa2fd98bdc226ebf617e7336433769a0a0b92ef..c2d780befaf0b9072cd96b428fbc84b33a4ea066 100644
+index f66f3dd54f55d4c8fcce0d89734818bf11de7b5b..6a45a4e2235d41e9d09c90d6dc7de70f17812eb7 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -146,7 +146,7 @@ export class SettingsDownloadsPageElement extends

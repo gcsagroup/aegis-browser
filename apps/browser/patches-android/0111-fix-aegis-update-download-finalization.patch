@@ -27,7 +27,7 @@ index 4d057cee650d317cc7a6ef516c6ac19697c3afcb..ea07226701fcbfc96be924deebd668d6
  	<string>en</string>
  	<key>CFBundleDisplayName</key>
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index 565719769dde457fbde34d08987506ef555db902..ba9fc8d0fe39721b331b4a897cf088099b4af0e9 100644
+index 59276c8b7675eb9dfc77df3f951d03809baaa701..6ea345dba17b71aff5b86b56df8c7e9939d7ff88 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -77,7 +77,7 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -369,7 +369,7 @@ index 26a997a9d23e464143857dbb9c71bac3cc73ed5b..1885112f1be706388b2c9cff3ffeb587
    auto release = Release();
    factory_.AddResponse(kReleaseAPI, JSON(release));
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 76319f9334f31fb1ffe92beb779c0e7ca40b9ed9..509916f70bdd0553e30838ddb95914cefb64cf48 100644
+index 50b7a5be97132e0e613c595d213b43ee8bf517df..503f711f323cd90193f6e349335c0ce20f74f164 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 @@ -382,7 +382,7 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {

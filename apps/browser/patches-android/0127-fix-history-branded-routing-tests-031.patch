@@ -28,7 +28,7 @@ index a537285c47aa7e69abf0df22ab8b7f9d77e1a3d2..5041b16867fad1d40d9bac5228b06441
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/test/data/webui/history/history_routing_test.ts b/chrome/test/data/webui/history/history_routing_test.ts
-index 1a9bc4ffadddfe0bb1884783c47ec6047426728e..634c25b44a99acac757acec87276b1606bacdf68 100644
+index fad06fbdc7ed239b327ab54ac2c7d8209fc7a0f5..e20af3bd8899c119fa42ec127bb4601ade22dbe5 100644
 --- a/chrome/test/data/webui/history/history_routing_test.ts
 +++ b/chrome/test/data/webui/history/history_routing_test.ts
 @@ -109,6 +109,8 @@ import {navigateTo} from './test_util.js';

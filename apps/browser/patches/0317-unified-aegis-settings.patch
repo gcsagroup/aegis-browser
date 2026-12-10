@@ -135,7 +135,7 @@ index f90558dbd9b9248fbbdc233b7ee3eece9871d736..3b1b25dcad71084a06d8217aad6def84
 +}
  }  // namespace aegis
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index b50bd5319afbd68a5187d23f08cae369bab8cfb0..0c775a2c231a1c31c732357565bb46ad2327d92f 100644
+index 472747334559a1f4ffcc731975108031d29f00ac..d1f3db26d217fd4ad142dcfb0f04b4aae3d73cac 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -9329,6 +9329,11 @@ base::FilePath ChromeContentBrowserClient::GetChildProcessPath(
@@ -1035,7 +1035,7 @@ index 7a8307a48a6334062191a0c897e0b649fad61df1..37db3293d27e45ed39a4c57c34846deb
  }
  customElements.define(SettingsAegisPageElement.is, SettingsAegisPageElement);
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
-index b6978b3e18601efe2373e50ad589d70eff2e363d..c68b8a736a665c7e0ce8aa3d6fc9ec41405590f6 100644
+index fa9b28abded88e0b0f396f0d91e552c4f9e8301c..a6bd60d0e1e6b0d9038380a5ecaf1d225364db63 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 @@ -8,7 +8,7 @@ import type {SettingsDownloadsPageElement} from './downloads_page.js';
@@ -1069,7 +1069,7 @@ index b6978b3e18601efe2373e50ad589d70eff2e363d..c68b8a736a665c7e0ce8aa3d6fc9ec41
    </settings-section>
  <!--_html_template_end_-->`;
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index a1b408051953044f78388f173fde03730135519e..63c0aa04e5eb6526b40d1d9460da14eb83c965c7 100644
+index 3abafefc507b5fb8f0bd347bc0282c499fc6ebab..b76342d88ec98d036806157f06278f348239b29a 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -48,6 +48,8 @@ export class SettingsDownloadsPageElement extends
@@ -1080,17 +1080,17 @@ index a1b408051953044f78388f173fde03730135519e..63c0aa04e5eb6526b40d1d9460da14eb
 +      aegisSaveStatus_: {type: String},
        autoOpenDownloads_: {type: Boolean},
  
-       downloadDefaultDirectoryPref_: {type: Object},
-@@ -101,6 +103,8 @@ export class SettingsDownloadsPageElement extends
+       // <if expr="not is_chromeos">
+@@ -103,6 +105,8 @@ export class SettingsDownloadsPageElement extends
      };
    }
  
 +  accessor aegisOnly: boolean = false;
 +  protected accessor aegisSaveStatus_: string = '';
    protected accessor autoOpenDownloads_: boolean = false;
+   // <if expr="not is_chromeos">
    protected accessor downloadDefaultDirectoryPref_:
-       chrome.settingsPrivate.PrefObject<string>|undefined = undefined;
-@@ -141,7 +145,7 @@ export class SettingsDownloadsPageElement extends
+@@ -145,7 +149,7 @@ export class SettingsDownloadsPageElement extends
        downloadLimit: '預設下載上限（KiB/s，0 不限）',
        uploadLimit: '預設上傳上限（KiB/s，0 不限）',
        stopSeeding: '下載完成後自動停止上傳',
@@ -1099,7 +1099,7 @@ index a1b408051953044f78388f173fde03730135519e..63c0aa04e5eb6526b40d1d9460da14eb
      } : {
        title: '下载加速',
        httpTitle: 'HTTP(S) 并行下载',
-@@ -161,7 +165,7 @@ export class SettingsDownloadsPageElement extends
+@@ -165,7 +169,7 @@ export class SettingsDownloadsPageElement extends
        downloadLimit: '默认下载上限（KiB/s，0 不限）',
        uploadLimit: '默认上传上限（KiB/s，0 不限）',
        stopSeeding: '下载完成后自动停止上传',
@@ -1108,7 +1108,7 @@ index a1b408051953044f78388f173fde03730135519e..63c0aa04e5eb6526b40d1d9460da14eb
      }) : {
        title: 'Aegis download acceleration',
        httpTitle: 'Parallel HTTP(S) downloads',
-@@ -181,7 +185,7 @@ export class SettingsDownloadsPageElement extends
+@@ -185,7 +189,7 @@ export class SettingsDownloadsPageElement extends
        downloadLimit: 'Default download limit (KiB/s, 0 unlimited)',
        uploadLimit: 'Default upload limit (KiB/s, 0 unlimited)',
        stopSeeding: 'Automatically stop uploading when complete',
@@ -1117,7 +1117,7 @@ index a1b408051953044f78388f173fde03730135519e..63c0aa04e5eb6526b40d1d9460da14eb
      };
    })();
  
-@@ -211,7 +215,9 @@ export class SettingsDownloadsPageElement extends
+@@ -217,7 +221,9 @@ export class SettingsDownloadsPageElement extends
          });
  
      this.browserProxy_.initializeDownloads();
@@ -1128,7 +1128,7 @@ index a1b408051953044f78388f173fde03730135519e..63c0aa04e5eb6526b40d1d9460da14eb
    }
  
    private async loadAegisDownloadSettings_() {
-@@ -247,6 +253,7 @@ export class SettingsDownloadsPageElement extends
+@@ -253,6 +259,7 @@ export class SettingsDownloadsPageElement extends
        return;
      }
      const requested = this.currentAegisDownloadSettings_();
@@ -1136,7 +1136,7 @@ index a1b408051953044f78388f173fde03730135519e..63c0aa04e5eb6526b40d1d9460da14eb
      this.aegisSaveChain_ = this.aegisSaveChain_
                                  .then(async () => {
                                    const saved = await this.browserProxy_
-@@ -256,9 +263,13 @@ export class SettingsDownloadsPageElement extends
+@@ -262,9 +269,13 @@ export class SettingsDownloadsPageElement extends
                                        JSON.stringify(
                                            this.currentAegisDownloadSettings_())) {
                                      this.applyAegisDownloadSettings_(saved);
@@ -1151,7 +1151,7 @@ index a1b408051953044f78388f173fde03730135519e..63c0aa04e5eb6526b40d1d9460da14eb
    }
  
    protected onAegisParallelModeChange_(event: Event) {
-@@ -289,7 +300,7 @@ export class SettingsDownloadsPageElement extends
+@@ -295,7 +306,7 @@ export class SettingsDownloadsPageElement extends
  
    protected onAegisLimitChange_(event: Event) {
      const input = event.currentTarget as CrInputElement;
@@ -1160,23 +1160,23 @@ index a1b408051953044f78388f173fde03730135519e..63c0aa04e5eb6526b40d1d9460da14eb
      if (input.id === 'aegisTorrentDownloadLimit') {
        this.aegisTorrentDownloadLimitKib_ = value;
      } else {
-diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html b/chrome/browser/resources/settings/privacy_page/privacy_page.html
-index dcf915e8a53b8646bc6edabbcd93e651f2904d17..fc32468c6b55601aa0aac347493354dee753bf76 100644
---- a/chrome/browser/resources/settings/privacy_page/privacy_page.html
-+++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html
-@@ -1,8 +1,8 @@
-   <settings-section page-title="$i18n{privacyPageTitle}">
-     <cr-link-row id="aegisLinkRow"
-         start-icon="privacy:lock"
--        label="$i18n{aegisPrivacyTitle}"
--        sub-label="$i18n{aegisPrivacyDescription}"
-+        label="$i18n{aegisSettingsTitle}"
-+        sub-label="$i18n{aegisSettingsDescription}"
-         @click="${this.onAegisSettingsClick_}"></cr-link-row>
-     ${this.showClearBrowsingDataDialog_ ? html`
-       <settings-clear-browsing-data-dialog
+diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+index a417fb8b0c1de101682264cf44b7999abd283507..15d3e74cb53a41f99c18c821b0bc7656225bb2e9 100644
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+@@ -11,8 +11,8 @@ export function getHtml(this: SettingsPrivacyPageElement) {
+ <settings-section page-title="$i18n{privacyPageTitle}">
+   <cr-link-row id="aegisLinkRow"
+       start-icon="privacy:lock"
+-      label="$i18n{aegisPrivacyTitle}"
+-      sub-label="$i18n{aegisPrivacyDescription}"
++      label="$i18n{aegisSettingsTitle}"
++      sub-label="$i18n{aegisSettingsDescription}"
+       @click="${this.onAegisSettingsClick_}"></cr-link-row>
+   ${this.showClearBrowsingDataDialog_ ? html`
+     <settings-clear-browsing-data-dialog @close="${this.onCbdDialogClose_}"
 diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
-index 14b77a5dcd53dfd24653d5739c28f06dfb65a364..12f61c5fe807beaa7df771e7fef8ea5c4cf8b41d 100644
+index 86358ba7e63105c1e1c6b68a6f2627b8c3e1700d..6b724150c6583149886e5a08fdd193ded8895777 100644
 --- a/chrome/browser/resources/settings/privacy_page/privacy_page.ts
 +++ b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
 @@ -123,7 +123,7 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
@@ -1189,13 +1189,13 @@ index 14b77a5dcd53dfd24653d5739c28f06dfb65a364..12f61c5fe807beaa7df771e7fef8ea5c
  
    protected onCookiesClick_() {
 diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
-index c5140f86202c55adfa1b137e051bf512ccc40385..d40643383e28895d6fb9960f780719da47c2b48e 100644
+index f21d9a0987c1dcd4cc2942c834b124d00b863987..baba4534140cd17947c5bbf8dfb5175fa132787e 100644
 --- a/chrome/browser/resources/settings/route.ts
 +++ b/chrome/browser/resources/settings/route.ts
-@@ -142,10 +142,14 @@ function createRoutes(): SettingsRoutes {
- 
-   // Root page.
-   r.BASIC = new Route('/');
+@@ -184,10 +184,14 @@ function createRoutes(): SettingsRoutes {
+   if (isSettingsRefresh2026Enabled) {
+     r.BASIC.section = 'home';
+   }
 -  r.AEGIS_ENHANCEMENTS = r.BASIC.createSection('/aegisEnhancements', 'aegisEnhancements', loadTimeData.getString('aegisEnhancementsTitle'));
 -  r.AEGIS_READING = r.BASIC.createSection('/aegisReading', 'aegisReading', loadTimeData.getString('aegisReadingTitle'));
 -  r.AEGIS_GESTURES = r.BASIC.createSection('/aegisGestures', 'aegisGestures', loadTimeData.getString('aegisGesturesTitle'));
@@ -1212,7 +1212,7 @@ index c5140f86202c55adfa1b137e051bf512ccc40385..d40643383e28895d6fb9960f780719da
    r.ABOUT = r.BASIC.createSection(
        '/help', 'about', loadTimeData.getString('aboutPageTitle'));
 diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
-index e5ed3cf1d7dc2284fff94bfbaa34ca892a54b4f2..6149fc2a7c680aa8146ce5434607815069f1560d 100644
+index dc2c961e2857ffc0965ee85ff01e63a041ed29df..4b5d8759724a5998bb367737e47e90a2980f94f3 100644
 --- a/chrome/browser/resources/settings/router.ts
 +++ b/chrome/browser/resources/settings/router.ts
 @@ -14,6 +14,10 @@ import {loadTimeData} from './i18n_setup.js';
@@ -1226,11 +1226,11 @@ index e5ed3cf1d7dc2284fff94bfbaa34ca892a54b4f2..6149fc2a7c680aa8146ce54346078150
    AEGIS_ENHANCEMENTS: Route;
    AEGIS_READING: Route;
    AEGIS_GESTURES: Route;
-diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
-index 170d1224829f23717287d35ac5b54dc36ec980df..52a6545b2ed934c3f625954093e50b3262104ad2 100644
---- a/chrome/browser/resources/settings/settings_main/settings_main.html
-+++ b/chrome/browser/resources/settings/settings_main/settings_main.html
-@@ -12,6 +12,26 @@ ${this.showResetProfileBanner_ ? html`
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+index 3b1f5db546b63edc40d0f4c2e4c7bf77c5d9431a..490d00a8b926bb942bbdb877aff5c090d22b92d9 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -22,6 +22,26 @@ ${this.showResetProfileBanner_ ? html`
  ` : ''}
  
  <cr-view-manager id="switcher" ?show-all="${this.shouldShowAll_()}">
@@ -1257,24 +1257,24 @@ index 170d1224829f23717287d35ac5b54dc36ec980df..52a6545b2ed934c3f625954093e50b32
    <div slot="view" id="aegisEnhancements">
      ${this.renderPlugin_(this.routes_.AEGIS_ENHANCEMENTS) ? html`
        <settings-aegis-page mode="enhancements"></settings-aegis-page>
-diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-index bde81ecc14a9ed78e7def0fc6f0440442a0f7129..b65cf60fd82acb5dac45023263a651ce9defb020 100644
---- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
-+++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-@@ -2,9 +2,10 @@
-       <cr-menu-selector id="menu" selectable="a:not(#extensionsLink)"
-           attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
-           @click="${this.onLinkClick_}" selected-attribute="selected">
--        <a role="menuitem" class="cr-nav-menu-item" href="/aegisEnhancements"><cr-icon icon="settings:code"></cr-icon><span class="menu-label">$i18n{aegisEnhancementsTitle}</span></a>
--        <a role="menuitem" class="cr-nav-menu-item" href="/aegisReading"><cr-icon icon="settings:appearance"></cr-icon><span class="menu-label">$i18n{aegisReadingTitle}</span></a>
--        <a role="menuitem" class="cr-nav-menu-item" href="/aegisGestures"><cr-icon icon="settings:touchpad-mouse"></cr-icon><span class="menu-label">$i18n{aegisGesturesTitle}</span></a>
-+        <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
-+          <img src="aegis/product_logo.svg" width="20" height="20" alt="" style="margin-inline-end:16px">
-+          <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
-+        </a>
-         <a role="menuitem"
-             id="people" href="/people"
-             ?hidden="${!this.showPeopleMenuItem_()}"
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+index d3c5bbdf8b1ad148a8b0186711bdc1feaec722e2..0e6298b00ba33f562f5d9db34ca4fde410438227 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -12,9 +12,10 @@ export function getHtml(this: SettingsMenuElement) {
+   <cr-menu-selector id="menu" selectable="a:not(#extensionsLink)"
+       attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+       @click="${this.onLinkClick_}" selected-attribute="selected">
+-    <a role="menuitem" class="cr-nav-menu-item" href="/aegisEnhancements"><cr-icon icon="settings:code"></cr-icon><span class="menu-label">$i18n{aegisEnhancementsTitle}</span></a>
+-    <a role="menuitem" class="cr-nav-menu-item" href="/aegisReading"><cr-icon icon="settings:appearance"></cr-icon><span class="menu-label">$i18n{aegisReadingTitle}</span></a>
+-    <a role="menuitem" class="cr-nav-menu-item" href="/aegisGestures"><cr-icon icon="settings:touchpad-mouse"></cr-icon><span class="menu-label">$i18n{aegisGesturesTitle}</span></a>
++    <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
++      <img src="aegis/product_logo.svg" width="20" height="20" alt="" style="margin-inline-end:16px">
++      <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
++    </a>
+     ${this.settingsRefresh2026Enabled_ ? html`
+       <a role="menuitem" id="home" href="/"
+           ?hidden="${this.shouldHideMenuItem_(this.pageVisibility_?.home)}"
 diff --git a/chrome/browser/ui/aegis_mouse_gesture_tab_helper.cc b/chrome/browser/ui/aegis_mouse_gesture_tab_helper.cc
 index 3286f21c7b5ad4eef07b253d336ec40a008e7be0..0426815680ce0c0b92886e4145b933053f268647 100644
 --- a/chrome/browser/ui/aegis_mouse_gesture_tab_helper.cc
@@ -1441,7 +1441,7 @@ index 1f63acb1aa1e50c49213fff37916570a3ff00740..53173610f688ae890b8956ba5bd227db
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index d39be3987c8ffbd24b9721c3d569fa3103142a38..2bed98f00db15723e7f3eacc78932f7639b676f5 100644
+index b9d83bf9104424d964cf563a2d7cb315b1f70cb0..67f267349b0e2b4cd8c0e077c20ffab29df02dde 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -278,11 +278,24 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)

@@ -33,7 +33,7 @@ Content-Transfer-Encoding: 8bit
  create mode 100644 chrome/browser/aegis/access/access_strict_site_proxy_mac.h
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index ab686799afe33a5a73ac4ecaff9511b49f6feb3a..6358bda6fb2973e653d5c8028d6fbeb921107c02 100644
+index b3b5b09f24c9b70ac28b2b5397ac372d5c747345..2ea3a64457c84f7811b8312ab150be9cc6c28869 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -1806,7 +1806,10 @@ source_set("core") {
@@ -577,7 +577,7 @@ index 47ec8d0bc36fce57dee18b2fc41f11121357b672..87299ad1c8730a3ca959085e024d4429
  namespace {
  
 diff --git a/chrome/browser/ui/startup/BUILD.gn b/chrome/browser/ui/startup/BUILD.gn
-index a53b38f5c21bb682c94e934a84b3fa603450d092..b05e350ce787c3b228c94fc09a46b33cc08c37fe 100644
+index 4efff46c144b707428d0713093b066147dc29e9f..2257d7e6b04903d9cba5d8b5db8a9f569f048e18 100644
 --- a/chrome/browser/ui/startup/BUILD.gn
 +++ b/chrome/browser/ui/startup/BUILD.gn
 @@ -257,6 +257,7 @@ source_set("impl") {
@@ -589,7 +589,7 @@ index a53b38f5c21bb682c94e934a84b3fa603450d092..b05e350ce787c3b228c94fc09a46b33c
        "//chrome/installer/util:with_no_strings",
        "//components/custom_handlers",
 diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
-index 635d54fa110be219b50af045aecfcfe04f621735..a7678a5193d18da9b906a8ea300655249071878c 100644
+index 11346da0caa2f52c7c7f6a0c1adb5eb55935797e..7eeec7ac314cf5ec456d97c504ade958c5c9a75b 100644
 --- a/chrome/browser/ui/views/profiles/BUILD.gn
 +++ b/chrome/browser/ui/views/profiles/BUILD.gn
 @@ -295,6 +295,7 @@ if (toolkit_views) {

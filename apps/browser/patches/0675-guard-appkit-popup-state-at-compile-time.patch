@@ -5,7 +5,7 @@ Subject: [PATCH] Compile the AppKit popup state fallback only on macOS
 
 
 diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-index 04d8c714c04fbef298e22b4fd8dd2f475f5b49d1..fe2d5e1541253db20105ae7a915de27115e33792 100644
+index 53938502cf388f3e461c57ff7f673ad140e45aca..1fa29c44a63d326574193ce10c5167ff6bee8991 100644
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
 @@ -2087,13 +2087,14 @@ void LocationBarView::ValidatePopupState(OmniboxPopupState state) {

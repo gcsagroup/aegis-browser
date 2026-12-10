@@ -5,7 +5,7 @@ Subject: [PATCH] Use Aegis in localized desktop product labels
 
 
 diff --git a/chrome/app/settings_chromium_strings.grdp b/chrome/app/settings_chromium_strings.grdp
-index 301582b128f9e3d9be68bc76850838f85846b0bd..8bd3dfef26d94e48da78f63fe80843eeedd95ded 100644
+index 3d4ad75e6cf6e0484d26786b23f1a69103ddb8a7..14ecbcba049e89ab67b11e5e9de8032351995fdb 100644
 --- a/chrome/app/settings_chromium_strings.grdp
 +++ b/chrome/app/settings_chromium_strings.grdp
 @@ -19,7 +19,7 @@
@@ -161,7 +161,7 @@ index 8d1d730f35c624bae989cb46ea7acfd6b45faea7..630758e6c031302eef7c2cb62591f2ec
      auto* view =
          delegate_.SetContentsView(std::make_unique<views::WebView>(profile));
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index 383b98182b4e2a08fab2372b64d23977d6bab16e..89e8fd63ea410f10af32a7c8a695ffc842a55e7e 100644
+index ffca18d687839c509aed30360d7ee7f1a78349b5..e53d7638cc74d2b0edcafd655252b40fff328b2c 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -2519,10 +2519,8 @@ void AppMenuModel::Build() {
@@ -237,7 +237,7 @@ index a47bdcf471c92f4ca47bc5a362ec119bff70168c..349f5d71dcfe5f2195590b97f9045262
        "说出目标，Aegis 会先理解、制定计划，再操作浏览器。",
        "說出目標，Aegis 會先理解、制定計畫，再操作瀏覽器。");
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 1377661fc20b3479d0f7538c657b814c1ee4e83f..53f66e2e368a9b877fca7e30ca1cf0c9db53c1c1 100644
+index c7786b000eae91c0b676320120d4aed0b68a2d02..92fb8bcdd870414e782cc1c0e82e0054db1255e9 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 @@ -346,11 +346,10 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {

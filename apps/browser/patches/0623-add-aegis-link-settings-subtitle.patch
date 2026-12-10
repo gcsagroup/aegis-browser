@@ -18,7 +18,7 @@ index f12cbc522ce97c0a92a282c57dedd90a153751f2..1e5b359490c2a59f987a24ebf2862d4d
    <template is="dom-if" if="[[proxyAvailable_]]"><a href="/aegisProxy"><cr-icon icon="settings20:router"></cr-icon><span><strong>$i18n{aegisProxyTitle}</strong></span></a></template>
    <a href="/aegisReading"><cr-icon icon="settings:translate"></cr-icon><span><strong>$i18n{aegisReadingTitle}</strong><small>$i18n{aegisReadingDescription}</small></span></a>
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 88b4c8513c36a6ec4876b974dbb93f77d83f7c00..45ca50841c22c60039b29b7d27b2ebf4d364432a 100644
+index a0da540a500bac9a9d5aaa41df804c33ca61ffde..833ea21c255c0f94c93f9868aa93575881d4eb86 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -297,6 +297,11 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)

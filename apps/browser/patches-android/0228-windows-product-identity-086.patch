@@ -191,7 +191,7 @@ index 73d053efd3a676747e41120450e7198d444468c3..6f407f18efa2e2dcaa589e6a489d2c69
  #endif
    static_assert(std::size(kBaseAppIds) == NUM_INSTALL_MODES,
 diff --git a/chrome/install_static/product_install_details_unittest.cc b/chrome/install_static/product_install_details_unittest.cc
-index 2e5b799d349d6403f44c151c04380a69f4ea5058..524806957c3d4df57084660cd7029bfd6f02a727 100644
+index 021a904e35b3de76d3a983e5a1a2c5fc0c324e8b..007e2d295909fc5a2668a5f950c48f2f5956d230 100644
 --- a/chrome/install_static/product_install_details_unittest.cc
 +++ b/chrome/install_static/product_install_details_unittest.cc
 @@ -2,7 +2,6 @@
@@ -219,7 +219,7 @@ index 2e5b799d349d6403f44c151c04380a69f4ea5058..524806957c3d4df57084660cd7029bfd
          false,
          L"",
 diff --git a/chrome/install_static/user_data_dir_win_unittest.cc b/chrome/install_static/user_data_dir_win_unittest.cc
-index efa4cbb99ef6c1d6051f1f5007076ac251400896..0410d6b5caf73d0c0c922bff8c4e59cc35a7eeff 100644
+index d6bb7f5b30f610ee79fbf1b52f28fbcf3aa51a73..d2d7f14bbb3f528fbafb4908ef2a1d0cc8ac7566 100644
 --- a/chrome/install_static/user_data_dir_win_unittest.cc
 +++ b/chrome/install_static/user_data_dir_win_unittest.cc
 @@ -30,8 +30,8 @@ const wchar_t kPolicyRegistryKey[] = L"SOFTWARE\\Policies\\Chromium";

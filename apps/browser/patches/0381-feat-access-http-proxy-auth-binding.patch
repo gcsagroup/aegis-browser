@@ -122,7 +122,7 @@ index 0000000000000000000000000000000000000000..21261736e82400a7b2e8fe89d0ac881c
 +}  // namespace
 +}  // namespace aegis_access
 diff --git a/net/http/http_network_transaction.cc b/net/http/http_network_transaction.cc
-index 8e2b2c72be3376ab8109140e353c0ace359679d5..bf1acbf7f822b69522f28df5e82c7de99b542d8a 100644
+index 5c1d4358986890e626d02dcf0fc18860ed634835..f73f55ba586dbbf11ef967e8afc9a16b03300ad2 100644
 --- a/net/http/http_network_transaction.cc
 +++ b/net/http/http_network_transaction.cc
 @@ -4,6 +4,8 @@
@@ -167,7 +167,7 @@ index 8e2b2c72be3376ab8109140e353c0ace359679d5..bf1acbf7f822b69522f28df5e82c7de9
    }
    // This is only reached for GET proxies (see ShouldApplyProxyAuth()); CONNECT
 diff --git a/net/http/http_network_transaction.h b/net/http/http_network_transaction.h
-index 1c53f0b72cc45599370a590f03c795d6afb5231c..e607a4f8513b2ff1526142ffb2a732664cd7f7ea 100644
+index cada3ac0c823fe1ef153b6d4f2a1e3a3631a24e4..829af39e2ad8f5471fb7c38747603ba2e265945e 100644
 --- a/net/http/http_network_transaction.h
 +++ b/net/http/http_network_transaction.h
 @@ -43,6 +43,7 @@
@@ -190,7 +190,7 @@ index 1c53f0b72cc45599370a590f03c795d6afb5231c..e607a4f8513b2ff1526142ffb2a73266
        auth_controllers_;
  
 diff --git a/net/http/http_proxy_connect_job.cc b/net/http/http_proxy_connect_job.cc
-index e40cf32cb9c1e3624a196fe54f8db74246812b6b..9faaa278764a95d2fc22d72a5b92969046f6e15a 100644
+index 691dc686cfa17256b2fcc481a5e8e4da6a29b574..4224aa69b5d7eddc8b19cd17ef00826068485590 100644
 --- a/net/http/http_proxy_connect_job.cc
 +++ b/net/http/http_proxy_connect_job.cc
 @@ -157,7 +157,8 @@ HttpProxySocketParams::HttpProxySocketParams(

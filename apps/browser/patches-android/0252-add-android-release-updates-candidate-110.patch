@@ -13,7 +13,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
-index 1f809f4c6b96b169953ff402de2284a4bf86306c..9d7906264eb15386b71b998d26163e8b2ac20740 100644
+index 0f2a44a680e19213f64e019f777b11398cd5ec21..3ad0c672e6643d7f042f608e5a8977648e493e9b 100644
 --- a/chrome/android/chrome_java_sources.gni
 +++ b/chrome/android/chrome_java_sources.gni
 @@ -54,6 +54,9 @@ chrome_java_sources = [
@@ -738,7 +738,7 @@ index 0000000000000000000000000000000000000000..74bf0ea87c7f878cc1ac5b080a790571
 +    }
 +}
 diff --git a/chrome/android/junit/BUILD.gn b/chrome/android/junit/BUILD.gn
-index 1d44c5edca792aeef2a4d7b04a1c6c13c1a871cf..b96c847234d43f548fce60b99ce62f8fc62dc781 100644
+index dfb1f2f8456010291d1180cab632d939f15494d1..255093fd87432f4d2be036265f3a9f355d238993 100644
 --- a/chrome/android/junit/BUILD.gn
 +++ b/chrome/android/junit/BUILD.gn
 @@ -1748,6 +1748,7 @@ if (is_android) {

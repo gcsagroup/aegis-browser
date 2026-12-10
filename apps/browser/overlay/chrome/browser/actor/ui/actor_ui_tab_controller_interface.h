@@ -20,6 +20,12 @@
 #include "components/tabs/public/tab_interface.h"
 #include "ui/base/unowned_user_data/scoped_unowned_user_data.h"
 
+#if !BUILDFLAG(IS_ANDROID)
+namespace views {
+class Widget;
+}  // namespace views
+#endif
+
 namespace actor::ui {
 #if !BUILDFLAG(IS_ANDROID)
 class HandoffButtonController;
@@ -98,6 +104,9 @@ class ActorUiTabControllerInterface : public ActorNavigationThrottle::Delegate {
       ActorTabIndicatorStateChangedCallback callback);
 
 #if !BUILDFLAG(IS_ANDROID)
+  virtual views::Widget* GetActiveNavigationConfirmDialogWidgetForTesting()
+      const;
+
   // Opens the UI owned by the active task source. Aegis tasks must never be
   // routed into Glic/Gemini UI.
   virtual void OpenTaskUi() = 0;

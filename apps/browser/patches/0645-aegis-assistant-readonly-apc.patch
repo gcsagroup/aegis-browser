@@ -30,7 +30,7 @@ index 0e8cf9a54699179854c181484128373a3f61c955..efd46a21e63930aceb3fe6f2d9e7e9c5
            return;
          }
 diff --git a/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc b/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc
-index d058aef2eaa42124ba5d3862f705fc3a2c8bafca..22422033395a054168a1725806ad2e3d10f28b99 100644
+index d8d9ce153a54a449d4113a03756a04f69bdf05b7..7b85546ce73926f3b2ea5c4fdc53632ffc39a799 100644
 --- a/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc
 +++ b/components/optimization_guide/content/browser/page_content_proto_provider_browsertest.cc
 @@ -383,6 +383,84 @@ class PageContentProtoProviderBrowserTest : public content::ContentBrowserTest {
@@ -119,7 +119,7 @@ index d058aef2eaa42124ba5d3862f705fc3a2c8bafca..22422033395a054168a1725806ad2e3d
    LoadPage(https_server()->GetURL("/simple.html"));
  
 diff --git a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
-index 0a04a7e48200bc32485e8c89db44828020b31b26..6e4c80148088e113a5dd266bef8a47de878fe27d 100644
+index 2c7c0f40b8bbcf1212a8193fe76e82e4f9c69e03..41c708d91c69687949e06d66b48cd72e445af364 100644
 --- a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 +++ b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 @@ -771,6 +771,16 @@ struct AIPageContentOptions {
@@ -140,7 +140,7 @@ index 0a04a7e48200bc32485e8c89db44828020b31b26..6e4c80148088e113a5dd266bef8a47de
  
  // Result containing extracted image bytes and associated metadata. Supports
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-index 3de84061983dda191f283f2076bec5d7060f47b6..80ee9f2db04fd05c023b0e37965c632aad4e3cd3 100644
+index eda367d60152a0f163493390c745be06039919a6..e6f8aa463eb2830eebb35b1d885b33e00f169bdd 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 @@ -35,6 +35,7 @@
@@ -222,7 +222,7 @@ index 3de84061983dda191f283f2076bec5d7060f47b6..80ee9f2db04fd05c023b0e37965c632a
      if (!layout_iframe->ChildFrameView()) {
        return true;
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
-index e7bb9fffb6fcb3489bc6b7125ad2a4321517e4f1..4f801fc2c56a542f1cd61524e8dbe0d5cb422989 100644
+index a1f6dda0aeb2c7062cd4a9af1143d8e47b558349..6c3a3a0baab9bda93fa09143fdd6c76eb894e327 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 @@ -604,6 +604,135 @@ class AIPageContentAgentTest : public testing::Test {

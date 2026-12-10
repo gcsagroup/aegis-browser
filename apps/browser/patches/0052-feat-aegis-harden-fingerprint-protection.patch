@@ -41,7 +41,7 @@ index a56fde3805626c6f384744c8f4eae9f39eddd152..1a2484bf2fa7b3b14918ce6bbaca42de
  
  void AegisService::SetTrackerBlockingEnabled(bool enabled) {
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index d10720b928130f0660c59f853b3baa137facc66a..bb31b07e3d91a1625daf6aede9d059bff4027763 100644
+index 15796556e3988d20be2e188c32f2886b013bffe1..d39ea0e5a963a8e1c6f1680d3a62c772d367d8d5 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -229,6 +229,7 @@
@@ -399,7 +399,7 @@ index 113f569c30e2e1cd04f29362b9f78118582661e0..62bea16052f5482797697380bb5c0266
    dynamic_params_ = std::move(params);
  }
 diff --git a/content/renderer/worker/embedded_shared_worker_stub.cc b/content/renderer/worker/embedded_shared_worker_stub.cc
-index 8ad602c215627b70b3f667487daa84ad3d307dac..873753adebac581db0376c6ecb38b2adc94a8e52 100644
+index 3ee2556c064b6e77bdeabd9638bff52c890119a5..0fa9789101936fdadb570783970d84b9ef8175f6 100644
 --- a/content/renderer/worker/embedded_shared_worker_stub.cc
 +++ b/content/renderer/worker/embedded_shared_worker_stub.cc
 @@ -129,6 +129,8 @@ EmbeddedSharedWorkerStub::EmbeddedSharedWorkerStub(
@@ -412,7 +412,7 @@ index 8ad602c215627b70b3f667487daa84ad3d307dac..873753adebac581db0376c6ecb38b2ad
        blink::WebString::FromUtf8(user_agent), ua_metadata,
        ToWebContentSecurityPolicies(info->content_security_policies),
 diff --git a/third_party/blink/common/BUILD.gn b/third_party/blink/common/BUILD.gn
-index 8a4b0bf672b6bcaa210ebc60aec0711a6de95c7a..81d557c55e9949c1a584f0d0ff49b33b43613e4a 100644
+index fa2549962e55d8dd842711f30662b55594232af6..bac8c80bbe20bc84ff2a03c6e52fc4edd305818c 100644
 --- a/third_party/blink/common/BUILD.gn
 +++ b/third_party/blink/common/BUILD.gn
 @@ -309,6 +309,7 @@ source_set("common") {
@@ -424,7 +424,7 @@ index 8a4b0bf672b6bcaa210ebc60aec0711a6de95c7a..81d557c55e9949c1a584f0d0ff49b33b
      "//media/capture:capture_base",
      "//media/capture/mojom:video_capture_mojom_support",
 diff --git a/third_party/blink/common/DEPS b/third_party/blink/common/DEPS
-index d4a9b70fa791a5480a3b3ecf246e858e0a68db65..c3f79d336ebc57925cc2e0ec6a164ddf55a26538 100644
+index a3fc87183f0e1f28c2e03bb9aef5dadef588e4ac..274f61db7cba5d5cba6f7d1941198d7eaddd7f91 100644
 --- a/third_party/blink/common/DEPS
 +++ b/third_party/blink/common/DEPS
 @@ -9,6 +9,7 @@ include_rules = [
@@ -749,7 +749,7 @@ index 5fb108a04a82a79a0d85f34138ad0b5e7cb786e1..9b9c3eedcd662424f4e63143fe0d06a3
  
  #endif  // THIRD_PARTY_BLINK_PUBLIC_COMMON_AEGIS_FINGERPRINT_GUARD_H_
 diff --git a/third_party/blink/public/web/web_shared_worker.h b/third_party/blink/public/web/web_shared_worker.h
-index f0bff3195c1274c33cc72a075af85d8baf2da61d..08c28a9568f4410055f9fedf1b4b93deed301f66 100644
+index 31ed8a6aaa9b50fa3797dd1f57ada9558935662b..72a93e1eee5433f62f3eaff23e140b399b2f053a 100644
 --- a/third_party/blink/public/web/web_shared_worker.h
 +++ b/third_party/blink/public/web/web_shared_worker.h
 @@ -79,6 +79,7 @@ class BLINK_EXPORT WebSharedWorker {
@@ -761,7 +761,7 @@ index f0bff3195c1274c33cc72a075af85d8baf2da61d..08c28a9568f4410055f9fedf1b4b93de
        bool is_constructor_secure_context,
        const WebString& user_agent,
 diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
-index af030a1789fc2163310b52bd284af0fb6ddd09d0..5408d5fdec9ffda1c2d555cdc92782b07d86eea3 100644
+index db689e4324d914a42644f3737be91c5881796b94..ffbe1a411258f420ad422ad89f094b5f89b20254 100644
 --- a/third_party/blink/renderer/core/BUILD.gn
 +++ b/third_party/blink/renderer/core/BUILD.gn
 @@ -1553,6 +1553,7 @@ source_set("unit_tests") {
@@ -1433,7 +1433,7 @@ index 0000000000000000000000000000000000000000..fe162d2f1df40ba7580f780dd78e5c7d
 +}  // namespace
 +}  // namespace blink::aegis
 diff --git a/third_party/blink/renderer/core/exported/web_shared_worker_impl.cc b/third_party/blink/renderer/core/exported/web_shared_worker_impl.cc
-index 91bfa4f72e6f5b3e71b5b83d567e27e955f45a44..28a827521e14a6554b212eaf1370faf5deea5013 100644
+index b49336b0e1f68527e45bcbb494e0750c4786c658..62bc42a78870fcb0fd5bcda18bd7ef0602d3d778 100644
 --- a/third_party/blink/renderer/core/exported/web_shared_worker_impl.cc
 +++ b/third_party/blink/renderer/core/exported/web_shared_worker_impl.cc
 @@ -213,6 +213,7 @@ void WebSharedWorkerImpl::StartWorkerContext(
@@ -1444,7 +1444,7 @@ index 91bfa4f72e6f5b3e71b5b83d567e27e955f45a44..28a827521e14a6554b212eaf1370faf5
      WebSecurityOrigin origin_from_browser,
      bool is_constructor_secure_context,
      const WebString& user_agent,
-@@ -296,7 +297,7 @@ void WebSharedWorkerImpl::StartWorkerContext(
+@@ -300,7 +301,7 @@ void WebSharedWorkerImpl::StartWorkerContext(
        /*direct_sockets_force_enabled_in_parent=*/false,
        /*interface_registry=*/nullptr,
        /*agent_group_scheduler_compositor_task_runner=*/nullptr,
@@ -1453,7 +1453,7 @@ index 91bfa4f72e6f5b3e71b5b83d567e27e955f45a44..28a827521e14a6554b212eaf1370faf5
        /*parent_storage_access_api_status=*/
        net::StorageAccessApiStatus::kNone,
        require_cross_site_request_for_cookies,
-@@ -378,6 +379,7 @@ std::unique_ptr<WebSharedWorker> WebSharedWorker::CreateAndStart(
+@@ -382,6 +383,7 @@ std::unique_ptr<WebSharedWorker> WebSharedWorker::CreateAndStart(
      network::mojom::CredentialsMode credentials_mode,
      const WebString& name,
      WebSecurityOrigin constructor_origin,
@@ -1461,7 +1461,7 @@ index 91bfa4f72e6f5b3e71b5b83d567e27e955f45a44..28a827521e14a6554b212eaf1370faf5
      WebSecurityOrigin origin_from_browser,
      bool is_constructor_secure_context,
      const WebString& user_agent,
-@@ -408,7 +410,8 @@ std::unique_ptr<WebSharedWorker> WebSharedWorker::CreateAndStart(
+@@ -415,7 +417,8 @@ std::unique_ptr<WebSharedWorker> WebSharedWorker::CreateAndStart(
        base::WrapUnique(new WebSharedWorkerImpl(token, std::move(host), client));
    worker->StartWorkerContext(
        script_request_url, script_type, credentials_mode, name,
@@ -1469,10 +1469,10 @@ index 91bfa4f72e6f5b3e71b5b83d567e27e955f45a44..28a827521e14a6554b212eaf1370faf5
 +      constructor_origin, top_level_site_origin, origin_from_browser,
 +      is_constructor_secure_context,
        user_agent, ua_metadata, content_security_policies,
-       outside_fetch_client_settings_object, devtools_worker_token,
-       std::move(content_settings), std::move(browser_interface_broker),
+       outside_fetch_client_settings_object,
+       std::move(outside_settings_reporter), devtools_worker_token,
 diff --git a/third_party/blink/renderer/core/exported/web_shared_worker_impl.h b/third_party/blink/renderer/core/exported/web_shared_worker_impl.h
-index 6c0c9bdd3be7b15213ea18bd8bdbf43e6b8aa018..e9c1d97b161fd3806cbeebfe9bd9c70e8d0e37cb 100644
+index c833ef3329ea46ae466de0c98b3319609dea0362..e6af89e302c61ba8053128a38ddceba061fe7014 100644
 --- a/third_party/blink/renderer/core/exported/web_shared_worker_impl.h
 +++ b/third_party/blink/renderer/core/exported/web_shared_worker_impl.h
 @@ -112,6 +112,7 @@ class CORE_EXPORT WebSharedWorkerImpl final : public WebSharedWorker {
@@ -1484,7 +1484,7 @@ index 6c0c9bdd3be7b15213ea18bd8bdbf43e6b8aa018..e9c1d97b161fd3806cbeebfe9bd9c70e
        bool is_constructor_secure_context,
        const WebString& user_agent,
 diff --git a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
-index c312b115c9aede38d396dec29ff419d29b459542..773a2f3892b2e8f444f0dec4b2e291afef9044a0 100644
+index 5f1c6f5ed337a6bd39b1481689e6de9c37227d55..e6aef171dd2a8a18551076b8bc1c6040f1f73bd1 100644
 --- a/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
 +++ b/third_party/blink/renderer/core/offscreencanvas/offscreen_canvas.cc
 @@ -20,6 +20,7 @@
@@ -1554,7 +1554,7 @@ index ec5b41f1a3ac7680edda1b9bf28135d6b8e6cb89..96a02a306e6ae2451e66be46cf8a17f4
    WorkerGlobalScope(std::unique_ptr<GlobalScopeCreationParams>,
                      WorkerThread*,
 diff --git a/third_party/blink/renderer/modules/BUILD.gn b/third_party/blink/renderer/modules/BUILD.gn
-index 9b0b898bdecf6c48b89e4caec5215335e4937cc8..4c4f71cf21bcd403c4a05ae6bfdb8b36acdc03bf 100644
+index 4272d8bd0f8e7d786dd442001935e1c713c27a62..bed95dc8b304d2bd37213152453d9af47c3d0df9 100644
 --- a/third_party/blink/renderer/modules/BUILD.gn
 +++ b/third_party/blink/renderer/modules/BUILD.gn
 @@ -656,6 +656,7 @@ source_set("unit_tests") {
@@ -1566,7 +1566,7 @@ index 9b0b898bdecf6c48b89e4caec5215335e4937cc8..4c4f71cf21bcd403c4a05ae6bfdb8b36
      "webaudio/audio_context_test.cc",
      "webaudio/audio_node_input_test.cc",
 diff --git a/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc b/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc
-index 9ec99aee13749038dcbb65037ed1454d76a96064..defebfd5241bd25719b233a4660df7cd3c5a72c3 100644
+index 3fb7d0f6edf71ae8a944c1fdd3403e353bb24f41..554dc316c117827505847079b7fde9c7c17dc1cc 100644
 --- a/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc
 +++ b/third_party/blink/renderer/modules/service_worker/service_worker_global_scope.cc
 @@ -1705,11 +1705,13 @@ void ServiceWorkerGlobalScope::InitializeGlobalScope(
@@ -1732,7 +1732,7 @@ index 0000000000000000000000000000000000000000..82b2b63ca842323a5be2ff3741a962de
 +}  // namespace
 +}  // namespace blink
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index 3b29e9074275d73acfbf9509b7d47c201f67f97e..9bda9c860b51042166ee6cad5bf94af696df0b04 100644
+index dfee47f36ed0766b2853bf0ec9adee91f4366b65..9cf887a114d711fc54a4cf9c5158b381cf044463 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -25,7 +25,6 @@

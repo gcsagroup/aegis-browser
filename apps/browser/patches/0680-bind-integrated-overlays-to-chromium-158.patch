@@ -1741,21 +1741,6 @@ index dcc820c5f987e9b6c3318021681ffbeac6b7a552..b6329516eaf8c50a31a9fc7d6e9f0a8d
    std::u16string notice_;
  #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
    base::ScopedClosureRunner quota_visibility_;
-diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
-index 447ebfd934f2f39674e8680ed3b9a560c06df6b3..5362cf1eb3e7bded77513d79b64ed8d05848c225 100644
---- a/chrome/browser/ui/webui/help/aegis_github_update.h
-+++ b/chrome/browser/ui/webui/help/aegis_github_update.h
-@@ -21,8 +21,8 @@ class SimpleURLLoader;
- 
- namespace aegis {
- // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
--inline constexpr char kProductVersion[] = "9.2.0.372";
--inline constexpr char kProductVersionLabel[] = "Ver 9.2 (372)";
-+inline constexpr char kProductVersion[] = "9.2.0.378";
-+inline constexpr char kProductVersionLabel[] = "Ver 9.2 (378)";
- inline constexpr char kReleaseAPI[] =
-     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
- inline constexpr char kReleasePage[] =
 diff --git a/chrome/common/aegis/pref_names.h b/chrome/common/aegis/pref_names.h
 index ff4cde40aed28d46f27e66e93c331c41596238cb..7299aacef16bbdbd5b5cc31fb8a1ece80b09cd05 100644
 --- a/chrome/common/aegis/pref_names.h
@@ -2256,10 +2241,10 @@ index 27bb83454fbfd17afb547816a6519526ce2e18e7..aa79aa8941b677e22c4dd6669fb9166d
  
  uint64_t AudioNoiseForSample(uint64_t token, size_t sample_index) {
 diff --git a/third_party/blink/renderer/core/frame/navigator_language.cc b/third_party/blink/renderer/core/frame/navigator_language.cc
-index 4bb64aa4d0347ee19432826786654b4f5d5ca9eb..aa4260832522895ae0df5ec8f25b1fdf7d2cb578 100644
+index a333624eaee89ea77da398bb4ef27059a05df9f0..f61fc7f131474c7cd5eb51ed17236bd4a66ead8d 100644
 --- a/third_party/blink/renderer/core/frame/navigator_language.cc
 +++ b/third_party/blink/renderer/core/frame/navigator_language.cc
-@@ -42,6 +42,22 @@ const Vector<String>& NavigatorLanguage::languages() {
+@@ -41,6 +41,22 @@ const Vector<String>& NavigatorLanguage::languages() {
    return languages_;
  }
  
@@ -2282,7 +2267,7 @@ index 4bb64aa4d0347ee19432826786654b4f5d5ca9eb..aa4260832522895ae0df5ec8f25b1fdf
  bool NavigatorLanguage::IsLanguagesDirty() const {
    // Check if the language has override. If so, consider the language is dirty.
    // This is required, as `IsLanguagesDirty` properly is used to cache
-@@ -53,7 +69,8 @@ bool NavigatorLanguage::IsLanguagesDirty() const {
+@@ -52,7 +68,8 @@ bool NavigatorLanguage::IsLanguagesDirty() const {
    probe::ApplyAcceptLanguageOverride(execution_context_,
                                       &accept_languages_override);
  
@@ -2292,25 +2277,20 @@ index 4bb64aa4d0347ee19432826786654b4f5d5ca9eb..aa4260832522895ae0df5ec8f25b1fdf
  }
  
  void NavigatorLanguage::SetLanguagesDirty() {
-@@ -80,7 +97,7 @@ void NavigatorLanguage::EnsureUpdatedLanguage() {
+@@ -75,9 +92,10 @@ void NavigatorLanguage::EnsureUpdatedLanguage() {
      return;
    }
  
 -  if (languages_dirty_) {
 +  if (languages_dirty_ || SiteLanguageChanged()) {
      languages_ = ParseAndSanitize(GetAcceptLanguages());
-     // Reduce the Accept-Language if the feature flag ReduceAcceptLanguage is
-     // enabled.
-@@ -89,6 +106,7 @@ void NavigatorLanguage::EnsureUpdatedLanguage() {
-       languages_ = Vector<String>({languages_.front()});
-     }
      languages_dirty_ = false;
 +    RememberSiteLanguage();
    }
  }
  
 diff --git a/third_party/blink/renderer/core/frame/navigator_language.h b/third_party/blink/renderer/core/frame/navigator_language.h
-index c57878454058aa751c13930db1927556995f8ef4..3d7169284e4112430b8df4a2e66370ecf70912e9 100644
+index a0cc6fe2d055cc20e94ab3d4de0417c08a1af3e6..d0296b46ac016b6c536dd5745bba30b8ebf77f8f 100644
 --- a/third_party/blink/renderer/core/frame/navigator_language.h
 +++ b/third_party/blink/renderer/core/frame/navigator_language.h
 @@ -27,15 +27,23 @@ class CORE_EXPORT NavigatorLanguage : public GarbageCollectedMixin {
@@ -2338,7 +2318,7 @@ index c57878454058aa751c13930db1927556995f8ef4..3d7169284e4112430b8df4a2e66370ec
  
  }  // namespace blink
 diff --git a/third_party/blink/renderer/core/loader/frame_fetch_context.cc b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
-index 17fce4d9e022fa726c02d01a3b5f46704a1aaa07..7e961f800890d0b8d9f52897097c1a0ce0072ec9 100644
+index 422b8e9d3a07d6dfa5a9180e96f0bf3677d9b6dc..eb0371e11d43436bba7a40075c0b91f35e6301a1 100644
 --- a/third_party/blink/renderer/core/loader/frame_fetch_context.cc
 +++ b/third_party/blink/renderer/core/loader/frame_fetch_context.cc
 @@ -30,6 +30,8 @@
@@ -2350,10 +2330,10 @@ index 17fce4d9e022fa726c02d01a3b5f46704a1aaa07..7e961f800890d0b8d9f52897097c1a0c
  namespace {
  BASE_FEATURE(kFastMemoryCacheWithDevTools, base::FEATURE_ENABLED_BY_DEFAULT);
  }
-@@ -1000,6 +1002,22 @@ void FrameFetchContext::UpgradeResourceRequestForLoader(
+@@ -972,6 +974,22 @@ void FrameFetchContext::UpgradeResourceRequestForLoader(
+     ResourceRequest& request,
      const ResourceLoaderOptions& options) {
    AddClientHintsIfNecessary(resource_width, request);
-   AddReducedAcceptLanguageIfNecessary(request);
 +#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_ANDROID)
 +  // 同源请求使用本站语言，包括页面和子框架里的 fetch。跨站图片和其他来源保持浏览器默认语言。
 +  if (document_ && document_->domWindow() &&
@@ -2373,7 +2353,7 @@ index 17fce4d9e022fa726c02d01a3b5f46704a1aaa07..7e961f800890d0b8d9f52897097c1a0c
  }
  
  bool FrameFetchContext::StartSpeculativeImageDecode(Resource* resource) {
-@@ -1295,7 +1313,18 @@ std::optional<UserAgentMetadata> FrameFetchContext::GetUserAgentMetadata()
+@@ -1267,7 +1285,18 @@ std::optional<UserAgentMetadata> FrameFetchContext::GetUserAgentMetadata()
    if (GetResourceFetcherProperties().IsDetached()) {
      return frozen_state_->user_agent_metadata;
    }
@@ -2394,19 +2374,19 @@ index 17fce4d9e022fa726c02d01a3b5f46704a1aaa07..7e961f800890d0b8d9f52897097c1a0c
  
  const network::PermissionsPolicy* FrameFetchContext::GetPermissionsPolicy()
 diff --git a/third_party/blink/renderer/core/loader/worker_fetch_context.cc b/third_party/blink/renderer/core/loader/worker_fetch_context.cc
-index 8173b168830e0c45860fd12556274eac37959696..109a35fde1af1b3e12435c1efbf977129d808c01 100644
+index 0c6724a03d40e7e35fe1c80203e9e8e2e794e44e..01ee060d8b912eb73bd13c77642a81954d6d1f1f 100644
 --- a/third_party/blink/renderer/core/loader/worker_fetch_context.cc
 +++ b/third_party/blink/renderer/core/loader/worker_fetch_context.cc
-@@ -5,6 +5,8 @@
- #include "third_party/blink/renderer/core/loader/worker_fetch_context.h"
+@@ -6,6 +6,8 @@
  
+ #include "base/feature_list.h"
  #include "base/task/single_thread_task_runner.h"
 +#include "build/build_config.h"
 +#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
+ #include "third_party/blink/public/common/features.h"
  #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-blink.h"
  #include "third_party/blink/public/platform/web_content_settings_client.h"
- #include "third_party/blink/public/platform/web_url_request.h"
-@@ -25,6 +27,7 @@
+@@ -27,6 +29,7 @@
  #include "third_party/blink/renderer/platform/loader/fetch/resource_timing_utils.h"
  #include "third_party/blink/renderer/platform/loader/fetch/url_loader/url_loader_factory.h"
  #include "third_party/blink/renderer/platform/loader/fetch/worker_resource_timing_notifier.h"
@@ -2414,7 +2394,7 @@ index 8173b168830e0c45860fd12556274eac37959696..109a35fde1af1b3e12435c1efbf97712
  #include "third_party/blink/renderer/platform/network/network_state_notifier.h"
  #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
  #include "third_party/blink/renderer/platform/scheduler/public/virtual_time_controller.h"
-@@ -320,6 +323,23 @@ void WorkerFetchContext::UpgradeResourceRequestForLoader(
+@@ -342,6 +345,23 @@ void WorkerFetchContext::UpgradeResourceRequestForLoader(
      probe::SetDevToolsIds(Probe(), out_request, options.initiator_info);
    }
    SetFirstPartyCookie(out_request);

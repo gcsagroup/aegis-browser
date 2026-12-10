@@ -246,9 +246,12 @@
         ],
         "win-x64": [
           "GoogleServicePromptBrowserTest.*"
+        ],
+        "android-arm64": [
+          "org.chromium.chrome.browser.about_settings.AegisUpdatePolicyTest.rejectsMissingPackageVersionName"
         ]
       },
-      "additionalChecks": "保留原有更新入口全部验收；另验 Google 翻译和登录服务缺凭据提示仅由用户操作触发。"
+      "additionalChecks": "保留原有更新入口全部验收；另验 Google 翻译和登录服务缺凭据提示仅由用户操作触发。 Android 从候选 APK 冷启动，在关于页与版本页分别回读产品版本和 Chromium 内核版本，验证缺少版本名的安装包被拒绝。"
     },
     {
       "id": "macos-sparkle-update",
@@ -257,9 +260,11 @@
         "mac-arm64"
       ],
       "regressionScripts": [
-        "scripts/macos_sparkle_test.py"
+        "scripts/macos_sparkle_test.py",
+        "scripts/check-chromium-upstream_test.py",
+        "scripts/measure-browser-processes_test.py"
       ],
-      "additionalChecks": "用仍在使用旧更新协议的客户端从正式渠道下载桥接包，验证 Developer ID、公证、原路径安装和启动。再用带 Sparkle 的旧客户端验证后台下载、用户确认、同路径重启、版本与资料回读，以及新版本继续检查更新。覆盖无更新、断网、缺包、损坏、拒签和拒绝降级，收据须标明实际渠道和产物。"
+      "additionalChecks": "用仍在使用旧更新协议的客户端从正式渠道下载桥接包，验证 Developer ID、公证、原路径安装和启动。再用带 Sparkle 的旧客户端验证后台下载、用户确认、同路径重启、版本与资料回读，以及新版本继续检查更新。覆盖无更新、断网、缺包、损坏、拒签和拒绝降级，收据须标明实际渠道和产物。 核对四段正式发行版本、预览显示版本和旧版 plist 的内核版本回读，确认升级前后都能查询下一版。"
     },
     {
       "id": "aegis-link-desktop-sync",

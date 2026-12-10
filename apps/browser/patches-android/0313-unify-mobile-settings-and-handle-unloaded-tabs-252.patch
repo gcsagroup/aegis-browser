@@ -21,18 +21,18 @@ index 17f7871f0f53950cea021a4e859314d62d33d383..ee047cee0c2069d1a2dd97d1c00d075c
          android:key="settings_promo_card"
          android:order="0" />
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
-index e8d7dccac1c614a36f9271d4005f83bbfe5cb084..45f8b4c4d87c02a6ed24c7b0135113e80d5f5471 100644
+index 9f7e202b43649d78eb2393e359988cd3b2968c91..f3326b933c6a55545492dafb2733eba6baf7237d 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
-@@ -12,6 +12,7 @@ import android.content.Intent;
- import android.content.SharedPreferences;
- import android.content.pm.PackageManager;
+@@ -14,6 +14,7 @@ import android.content.pm.PackageManager;
  import android.content.res.Configuration;
+ import android.content.res.Resources;
+ import android.graphics.drawable.Drawable;
 +import android.net.Uri;
  import android.os.Bundle;
  import android.os.Handler;
  import android.os.Parcelable;
-@@ -37,6 +38,7 @@ import org.chromium.build.annotations.Initializer;
+@@ -40,6 +41,7 @@ import org.chromium.build.annotations.Initializer;
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.R;
@@ -40,7 +40,7 @@ index e8d7dccac1c614a36f9271d4005f83bbfe5cb084..45f8b4c4d87c02a6ed24c7b0135113e8
  import org.chromium.chrome.browser.appearance.settings.AppearanceSettingsFragment;
  import org.chromium.chrome.browser.autofill.settings.SettingsNavigationHelper;
  import org.chromium.chrome.browser.device_lock.DeviceLockActivityLauncherImpl;
-@@ -376,6 +378,24 @@ public class MainSettings extends ChromeBaseSettingsFragment
+@@ -390,6 +392,24 @@ public class MainSettings extends ChromeBaseSettingsFragment
          mManagedPreferenceDelegate = createManagedPreferenceDelegate();
  
          SettingsUtils.addPreferencesFromResource(this, R.xml.main_preferences);
@@ -63,8 +63,8 @@ index e8d7dccac1c614a36f9271d4005f83bbfe5cb084..45f8b4c4d87c02a6ed24c7b0135113e8
 +        }
 +
  
+         Profile profile = getProfile();
          IdentityManager identityManager =
-                 IdentityServicesProvider.get().getIdentityManager(getProfile());
 diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
 index 82866d29fdddd431fa919f8b0b7181ca79d72355..91a1a8159706f8369fc0254b7655a25d486e330d 100644
 --- a/chrome/browser/resources/aegis/BUILD.gn

@@ -42,7 +42,7 @@ index 0a469f77da5c2072cee79b91ae7e39db7d6faad9..910c9d3ffe6371b6f7cffadd094e5b6b
      assertTrue(page.shadowRoot.querySelector<HTMLButtonElement>('#aegisCheckUpdate')!.disabled);
      assertTrue(page.$.updateStatusMessage.textContent.includes('请退出浏览器后安装'));
 diff --git a/chrome/test/data/webui/settings/settings_menu_interactive_ui_test.ts b/chrome/test/data/webui/settings/settings_menu_interactive_ui_test.ts
-index 11dfdfe887e062903a7956d8511f1f32a7acc28d..6e49c995c3fb1bb32d7de941476a57db6f74ee92 100644
+index a24bc0cba57daf4d51c39e5b517fde351d4c8131..eea67d77cb6999590d6828c58635eade4085b8f9 100644
 --- a/chrome/test/data/webui/settings/settings_menu_interactive_ui_test.ts
 +++ b/chrome/test/data/webui/settings/settings_menu_interactive_ui_test.ts
 @@ -3,7 +3,7 @@
@@ -51,6 +51,6 @@ index 11dfdfe887e062903a7956d8511f1f32a7acc28d..6e49c995c3fb1bb32d7de941476a57db
  import type {SettingsMenuElement} from 'chrome://settings/settings.js';
 -import {resetPageVisibilityForTesting} from 'chrome://settings/settings.js';
 +import {loadTimeData, resetPageVisibilityForTesting} from 'chrome://settings/settings.js';
- import {assertEquals} from 'chrome://webui-test/chai_assert.js';
+ import {assertEquals, assertTrue} from 'chrome://webui-test/chai_assert.js';
  
  suite('SettingsMenuInteractiveUITest', () => {

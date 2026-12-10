@@ -182,7 +182,7 @@ index 0000000000000000000000000000000000000000..7e6fb39847d3fe86b043e4fb8cacc350
 +}  // namespace
 +}  // namespace aegis_access
 diff --git a/net/BUILD.gn b/net/BUILD.gn
-index 12f11c82cab11d2553f43632da579c8cec098095..7949a602de53cd2d4dec86f93902dc90d81d9662 100644
+index dd1b636cd5e179686e2d27eec4230f0684082c86..e829fad660412593fc2e6e12669c374e74a7c63b 100644
 --- a/net/BUILD.gn
 +++ b/net/BUILD.gn
 @@ -642,6 +642,8 @@ component("net") {

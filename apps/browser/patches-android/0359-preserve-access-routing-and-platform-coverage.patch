@@ -913,7 +913,7 @@ index e515b971513d09ddd0b317bbbd00e7808d084948..5d9ee3c39aa3a5f95b8d821e20044bd3
      factory = std::move(factory_builder).Finish(factory);
    }
 diff --git a/content/browser/storage_partition_impl.cc b/content/browser/storage_partition_impl.cc
-index 969d2800a10cf718071265899bfd85b5f5cac362..ca4f4425f2e38ff44e36cfdeace3765edb470b11 100644
+index 5866d697034d2a2ac2c4d50ca3fd06ea9a6ac92a..2b188df0d80bbc8ba1f1e5f8ba9d8fb37cd669b1 100644
 --- a/content/browser/storage_partition_impl.cc
 +++ b/content/browser/storage_partition_impl.cc
 @@ -103,6 +103,7 @@
@@ -959,7 +959,7 @@ index 969d2800a10cf718071265899bfd85b5f5cac362..ca4f4425f2e38ff44e36cfdeace3765e
  
  void StoragePartition::SetDefaultQuotaSettingsForTesting(
 diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
-index 12b5c5e209716455e9c7077ca8842ac821f1e366..728c360fc0a839c4beb76155c9d5fbe0d5394a0f 100644
+index 08510753e671aefae3e57b11b25ef7de999a68c5..84d29fe034ebe2ca899fd94e61411feb7e8a695e 100644
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
 @@ -81,6 +81,7 @@ source_set("browser_sources") {

@@ -222,7 +222,7 @@ index ebc6e1788b7a39f75e91842042778a6de4f87965..df09f8fcbab3f5d7081d66d5d56339d0
    if (is_ct_supported) {
      sources += [
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index 8cff0e93d7b9cd615e67cdf5c428075ae8f30051..105a673839c19871f7301268591c34f2d2ca3000 100644
+index a03063d07532d770e39bcf4b57b319d7f9b6f57d..eeac499b50cc098bf135729c3611668cc5dd5396 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -3,6 +3,7 @@
@@ -322,7 +322,7 @@ index 8cff0e93d7b9cd615e67cdf5c428075ae8f30051..105a673839c19871f7301268591c34f2
  
  void URLLoader::OnBeforeSendHeadersComplete(
 diff --git a/services/network/url_loader.h b/services/network/url_loader.h
-index bf23e0501ab27d51e00c6f30b917088d86e7f6af..a3a1e7eb85c72b7086f503439fca7597953fda16 100644
+index dfe089d273f274e8091328f10ca7dec12bc33f96..91bf8130b9da073ef4afcec542647303a6192aea 100644
 --- a/services/network/url_loader.h
 +++ b/services/network/url_loader.h
 @@ -5,6 +5,8 @@

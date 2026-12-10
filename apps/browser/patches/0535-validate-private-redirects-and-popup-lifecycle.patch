@@ -332,7 +332,7 @@ index b665420e83566171d7741bce6d718aee517672a2..92d05fd2b18f946eeaa1d800d3603add
      send("configure", {embedded: true, locale: loadTimeData.getString("aegisLocale"), preferences: state.readingPreferences});
      if (current) send("load", current);
 diff --git a/chrome/browser/ui/views/omnibox/BUILD.gn b/chrome/browser/ui/views/omnibox/BUILD.gn
-index abb4f942b8a17db5580373ee15fa71e1cb89d0ff..d70551a5067a739046f75c68c2ba31f2f924ec69 100644
+index 0613cddad74976867398724479109b9a733d6bb4..183037ab0847fb0c65bf448ba41b39891c18b1f4 100644
 --- a/chrome/browser/ui/views/omnibox/BUILD.gn
 +++ b/chrome/browser/ui/views/omnibox/BUILD.gn
 @@ -309,10 +309,6 @@ source_set("browser_tests") {

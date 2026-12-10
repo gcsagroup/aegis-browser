@@ -7,7 +7,7 @@ Subject: [PATCH] fix: declare desktop screenshot dependency and mark
 ---
 
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index edf797b4d5836f8b4529b57d217e120e39b85248..2d2f4175e82f6cbbebbc301fd4253f56a3cf8b0c 100644
+index 7d3d9a427eba3cbb4371846ea082b9c673153b05..a0f88a688aa85f16e7b5d8dcf6acf9179fe09ae5 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -166,7 +166,8 @@
@@ -21,7 +21,7 @@ index edf797b4d5836f8b4529b57d217e120e39b85248..2d2f4175e82f6cbbebbc301fd4253f56
  #endif
  
 diff --git a/chrome/browser/ui/toolbar/BUILD.gn b/chrome/browser/ui/toolbar/BUILD.gn
-index 8bea7e2766932ae657c8f7fd87e0eeb28795d150..e04f1b109667228d08d8c102273a97e17beec995 100644
+index caacc5984c8f59c0c3b10e4a4577aab69454dc25..e580311fa06e7290cabd9d7a8bc5c9a0517d75d7 100644
 --- a/chrome/browser/ui/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/toolbar/BUILD.gn
 @@ -136,6 +136,8 @@ source_set("impl") {

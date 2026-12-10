@@ -8487,11 +8487,11 @@ index d470e927985391d18343c1febb2b2fb829a132e1..0dcde59fdf4a1dfcac464febbb98fe00
      "agent.ts",
      "mobile_settings.ts",
 diff --git a/chrome/browser/resources/contextual_tasks/top_toolbar_logo.html.ts b/chrome/browser/resources/contextual_tasks/top_toolbar_logo.html.ts
-index 53bba493057275687c5ddc2f51300cc0ce7a1e7d..1791ec3c6e4d0ef8802fee3283ad7af444e782fe 100644
+index 7ae8e81c7e7ab9f895adc08a6e07a24ece1c19c1..13b76e36d294161e24a55f68263b43fdedb5a17a 100644
 --- a/chrome/browser/resources/contextual_tasks/top_toolbar_logo.html.ts
 +++ b/chrome/browser/resources/contextual_tasks/top_toolbar_logo.html.ts
-@@ -14,6 +14,13 @@ export function getHtml() {
-       aria-hidden="true">
+@@ -12,6 +12,13 @@ export function getHtml() {
+     class="top-toolbar-logo" alt="" aria-hidden="true">
  </if>
  <if expr="not _google_chrome">
 +<if expr="(is_win or is_macosx or is_linux) and not _is_chrome_for_testing">
@@ -8501,17 +8501,16 @@ index 53bba493057275687c5ddc2f51300cc0ce7a1e7d..1791ec3c6e4d0ef8802fee3283ad7af4
 +              chrome://theme/current-channel-logo@2x 2x">
 +</if>
 +<if expr="not (is_win or is_macosx or is_linux) or _is_chrome_for_testing">
-   <img class="top-toolbar-logo chrome-logo-light"
-       src="chrome://resources/cr_components/searchbox/icons/chrome_product_cr23.svg"
-       alt=""
-@@ -23,6 +30,7 @@ export function getHtml() {
-       alt=""
-       aria-hidden="true">
+ <img class="top-toolbar-logo chrome-logo-light"
+     src="chrome://resources/cr_components/searchbox/icons/chrome_product_cr23.svg"
+     alt="" aria-hidden="true">
+@@ -19,5 +26,6 @@ export function getHtml() {
+     src="chrome://resources/images/chrome_logo_dark.svg" alt=""
+     aria-hidden="true">
  </if>
 +</if>
  <!--_html_template_end_-->`;
  }
- // clang-format on
 diff --git a/components/resources/default_100_percent/gcsa_aegis/favicon_product.png b/components/resources/default_100_percent/gcsa_aegis/favicon_product.png
 new file mode 100644
 index 0000000000000000000000000000000000000000..61849a8df0bce30d1396450287a556323507d563

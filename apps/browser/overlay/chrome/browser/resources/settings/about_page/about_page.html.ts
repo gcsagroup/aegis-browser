@@ -9,7 +9,6 @@ import {RestartType} from '../relaunch_mixin_lit.js';
 import type {SettingsAboutPageElement} from './about_page.js';
 
 export function getHtml(this: SettingsAboutPageElement) {
-  // clang-format off
   return html`<!--_html_template_start_-->
 <settings-section page-title="$i18n{aboutPageTitle}">
   <div class="cr-row two-line first">
@@ -105,15 +104,13 @@ export function getHtml(this: SettingsAboutPageElement) {
   </div>
 <if expr="_google_chrome and is_macosx">
   ${!this.promoteUpdaterStatus_.hidden ? html`
-    <div id="promoteUpdater"
-        class="cr-row ${this.getPromoteUpdaterClass_()}"
+    <div id="promoteUpdater" class="cr-row ${this.getPromoteUpdaterClass_()}"
         ?actionable="${this.promoteUpdaterStatus_.actionable}"
         @click="${this.onPromoteUpdaterClick_}">
       <div class="flex">
         ${this.promoteUpdaterStatus_.text}
-        <a href="https://support.google.com/chrome/answer/95414"
-            target="_blank" id="updaterLearnMore"
-            @click="${this.onLearnMoreClick_}"
+        <a href="https://support.google.com/chrome/answer/95414" target="_blank"
+            id="updaterLearnMore" @click="${this.onLearnMoreClick_}"
             aria-label="$i18nPolymer{aboutLearnMoreUpdating}">
           $i18n{learnMore}
         </a>
@@ -121,26 +118,31 @@ export function getHtml(this: SettingsAboutPageElement) {
       <cr-icon-button class="subpage-arrow"
           ?hidden="${!this.promoteUpdaterStatus_.actionable}"
           ?disabled="${this.promoteUpdaterStatus_.disabled}"
-          aria-label="${this.promoteUpdaterStatus_.text}"></cr-icon-button>
+          aria-label="${this.promoteUpdaterStatus_.text}">
+      </cr-icon-button>
     </div>
   ` : ''}
 </if>
 <if expr="_google_chrome or _is_chrome_for_testing">
   <cr-link-row class="hr" id="help" @click="${this.onHelpClick_}"
-      label="$i18n{aboutGetHelpUsingChrome}" external></cr-link-row>
+      label="$i18n{aboutGetHelpUsingChrome}" external>
+  </cr-link-row>
 </if>
 <if expr="_google_chrome">
   <cr-link-row class="hr" id="reportIssue" @click="${this.onReportIssueClick_}"
       ?hidden="${!this.feedbackAllowedPref_?.value}"
-      label="$i18n{aboutReportAnIssue}" external></cr-link-row>
+      label="$i18n{aboutReportAnIssue}" external>
+  </cr-link-row>
   <cr-link-row class="hr" id="privacyPolicy"
       @click="${this.onPrivacyPolicyClick_}" label="$i18n{aboutPrivacyPolicy}"
-      external></cr-link-row>
+      external>
+  </cr-link-row>
 </if>
   <cr-link-row class="hr" @click="${this.onManagementPageClick_}"
       start-icon="${this.managedByIcon_}" label="$i18n{managementPage}"
       role-description="$i18n{subpageArrowRoleDescription}"
-      ?hidden="${!this.isManaged_}"></cr-link-row>
+      ?hidden="${!this.isManaged_}">
+  </cr-link-row>
 </settings-section>
 
 <settings-section>
@@ -167,11 +169,11 @@ export function getHtml(this: SettingsAboutPageElement) {
 <if expr="not is_chromeos">
     ${this.shouldShowRelaunchDialog ? html`
       <relaunch-confirmation-dialog .restartType="${RestartType.RELAUNCH}"
-          @close="${this.onRelaunchDialogClose}"></relaunch-confirmation-dialog>
+          @close="${this.onRelaunchDialogClose}">
+      </relaunch-confirmation-dialog>
     ` : ''}
 </if>
   </div>
 </settings-section>
 <!--_html_template_end_-->`;
-  // clang-format on
 }

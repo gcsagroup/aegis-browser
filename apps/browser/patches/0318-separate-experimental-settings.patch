@@ -154,22 +154,24 @@ index 37db3293d27e45ed39a4c57c34846deb336eb782..8ad237e22140cd1eff1fb3868739f4fd
        downloads: '下载 镜像 种子 磁力链接 DHT PEX 限速 下载记录 下載 種子 磁力連結 torrent magnet metalink download bandwidth',
        tools: '本机工具连接 允许本机 AI 工具读取和操作网页 连接状态 权限 本機工具連線 CDP AI tools connection permissions',
      };
-diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html b/chrome/browser/resources/settings/privacy_page/privacy_page.html
-index fc32468c6b55601aa0aac347493354dee753bf76..cf64c38c78a89007e9096c14f995503f33a7ecce 100644
---- a/chrome/browser/resources/settings/privacy_page/privacy_page.html
-+++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html
-@@ -1,9 +1,4 @@
-   <settings-section page-title="$i18n{privacyPageTitle}">
--    <cr-link-row id="aegisLinkRow"
--        start-icon="privacy:lock"
--        label="$i18n{aegisSettingsTitle}"
--        sub-label="$i18n{aegisSettingsDescription}"
--        @click="${this.onAegisSettingsClick_}"></cr-link-row>
-     ${this.showClearBrowsingDataDialog_ ? html`
-       <settings-clear-browsing-data-dialog
-           @close="${this.onCbdDialogClose_}"
+diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+index 15d3e74cb53a41f99c18c821b0bc7656225bb2e9..7ddb15cfc53e2d72f8f9ebe7f994613e52fa498e 100644
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+@@ -9,11 +9,6 @@ import type {SettingsPrivacyPageElement} from './privacy_page.js';
+ export function getHtml(this: SettingsPrivacyPageElement) {
+   return html`<!--_html_template_start_-->
+ <settings-section page-title="$i18n{privacyPageTitle}">
+-  <cr-link-row id="aegisLinkRow"
+-      start-icon="privacy:lock"
+-      label="$i18n{aegisSettingsTitle}"
+-      sub-label="$i18n{aegisSettingsDescription}"
+-      @click="${this.onAegisSettingsClick_}"></cr-link-row>
+   ${this.showClearBrowsingDataDialog_ ? html`
+     <settings-clear-browsing-data-dialog @close="${this.onCbdDialogClose_}"
+         @browsing-data-deleted="${this.onBrowsingDataDeleted_}">
 diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
-index 12f61c5fe807beaa7df771e7fef8ea5c4cf8b41d..e423b15d32e6b3564a19cd51e6c98fc4e382ed89 100644
+index 6b724150c6583149886e5a08fdd193ded8895777..b466b44f0ddf949e3332aa9c0695e29a237698fc 100644
 --- a/chrome/browser/resources/settings/privacy_page/privacy_page.ts
 +++ b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
 @@ -121,11 +121,6 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
@@ -185,7 +187,7 @@ index 12f61c5fe807beaa7df771e7fef8ea5c4cf8b41d..e423b15d32e6b3564a19cd51e6c98fc4
      this.interactedWithPage_();
  
 diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
-index d40643383e28895d6fb9960f780719da47c2b48e..d4f86cfd64f6719fb4ef363fbc0ebaabe113ead4 100644
+index baba4534140cd17947c5bbf8dfb5175fa132787e..36faff0f5323cd2e0c41286e4f16e392616021f4 100644
 --- a/chrome/browser/resources/settings/route.ts
 +++ b/chrome/browser/resources/settings/route.ts
 @@ -148,6 +148,7 @@ function createRoutes(): SettingsRoutes {
@@ -197,7 +199,7 @@ index d40643383e28895d6fb9960f780719da47c2b48e..d4f86cfd64f6719fb4ef363fbc0ebaab
    r.AEGIS_TOOLS = r.AEGIS.createSection('/aegisTools', 'aegisTools', loadTimeData.getString('aegisToolsTitle'));
  
 diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
-index 6149fc2a7c680aa8146ce5434607815069f1560d..47a77678b560a0380495862cc88d5f904ae04381 100644
+index 4b5d8759724a5998bb367737e47e90a2980f94f3..f7fb373cc487c7451ebe0203a2a2dd47bf2a3e4d 100644
 --- a/chrome/browser/resources/settings/router.ts
 +++ b/chrome/browser/resources/settings/router.ts
 @@ -16,6 +16,7 @@ import {loadTimeData} from './i18n_setup.js';
@@ -208,11 +210,11 @@ index 6149fc2a7c680aa8146ce5434607815069f1560d..47a77678b560a0380495862cc88d5f90
    AEGIS_DOWNLOADS: Route;
    AEGIS_TOOLS: Route;
    AEGIS_ENHANCEMENTS: Route;
-diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
-index 52a6545b2ed934c3f625954093e50b3262104ad2..0f76211efe5da6ebd225b89e5fbde430e9e4bd78 100644
---- a/chrome/browser/resources/settings/settings_main/settings_main.html
-+++ b/chrome/browser/resources/settings/settings_main/settings_main.html
-@@ -22,6 +22,11 @@ ${this.showResetProfileBanner_ ? html`
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+index 490d00a8b926bb942bbdb877aff5c090d22b92d9..dc118bf545311bbae4a2f201ef6f038c08ae5573 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -32,6 +32,11 @@ ${this.showResetProfileBanner_ ? html`
        <settings-aegis-page mode="ai"></settings-aegis-page>
      ` : ''}
    </div>
@@ -253,7 +255,7 @@ index 53173610f688ae890b8956ba5bd227db7d2b57f1..4da45792502562a389ead053a5dacefa
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 2bed98f00db15723e7f3eacc78932f7639b676f5..e059e36cc27c1d2536af2ec65ef9482b720a990a 100644
+index 67f267349b0e2b4cd8c0e077c20ffab29df02dde..d2c800c3a50b2f9a72e44b362de9f6ff5a4764ee 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -280,6 +280,8 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)

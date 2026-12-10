@@ -66,7 +66,7 @@ index df09f8fcbab3f5d7081d66d5d56339d048f3f8c0..9799f4c616a99fa077714c84aa72d42e
      "cors/cors_util.h",
      "cors/preflight_cache.cc",
 diff --git a/services/network/cors/cors_url_loader_factory.cc b/services/network/cors/cors_url_loader_factory.cc
-index d53b43c293ea007932f37008ed180e8bb2d7f591..854e99b530fb2882cbc0ef1ce7678460a0944abe 100644
+index 3b16bf1dce05dd737bdb94211a8ce6c79d3f5809..1eeb5b9eaa095e946e5f91eff5af0fab045520e0 100644
 --- a/services/network/cors/cors_url_loader_factory.cc
 +++ b/services/network/cors/cors_url_loader_factory.cc
 @@ -33,7 +33,7 @@
@@ -88,7 +88,7 @@ index d53b43c293ea007932f37008ed180e8bb2d7f591..854e99b530fb2882cbc0ef1ce7678460
        is_trusted_(params->is_trusted),
        disable_web_security_(params->disable_web_security),
 diff --git a/services/network/cors/cors_url_loader_factory.h b/services/network/cors/cors_url_loader_factory.h
-index cd1ce2b7f392c3df2fa740e8b03c17b69fc24dad..589517dc61a40ed3f8814a1c197fa8b5c3be8eed 100644
+index 09f542e721669b9c590a54eaea70ed351ba6edea..314876d8b618877c79a26534dad70640d7ab3ed8 100644
 --- a/services/network/cors/cors_url_loader_factory.h
 +++ b/services/network/cors/cors_url_loader_factory.h
 @@ -30,7 +30,6 @@ namespace network {
@@ -152,18 +152,18 @@ index 0000000000000000000000000000000000000000..212b2d7fab22c7bc270632e9d9e9d0b9
 +
 +#endif  // SERVICES_NETWORK_CORS_CORS_URL_LOADER_FACTORY_OWNER_H_
 diff --git a/services/network/prefetch_matching_url_loader_factory.h b/services/network/prefetch_matching_url_loader_factory.h
-index 1167cfe916901fa2f3572b0fdadca4e59b1f8175..87aaf509f78c0e3125c9e150b2f73964a77d61e3 100644
+index b13d7edb740a3a5b7c95e7d01c1903166fcc3909..060aa3370816601ea62bd838e7238a2012a68a78 100644
 --- a/services/network/prefetch_matching_url_loader_factory.h
 +++ b/services/network/prefetch_matching_url_loader_factory.h
-@@ -17,6 +17,7 @@
+@@ -16,6 +16,7 @@
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
  #include "mojo/public/cpp/bindings/pending_remote.h"
  #include "mojo/public/cpp/bindings/receiver_set.h"
- #include "net/base/network_handle.h"
 +#include "services/network/cors/cors_url_loader_factory_owner.h"
  #include "services/network/public/mojom/network_context.mojom-forward.h"
  #include "services/network/public/mojom/url_loader.mojom-forward.h"
  #include "services/network/public/mojom/url_loader_factory.mojom.h"
-@@ -41,7 +42,8 @@ struct ResourceRequest;
+@@ -40,7 +41,8 @@ struct ResourceRequest;
  // of available prefetches. It no matching prefetches are available, it falls
  // back to the CORSUrlLoaderFactory.
  class COMPONENT_EXPORT(NETWORK_SERVICE) PrefetchMatchingURLLoaderFactory final
@@ -173,8 +173,8 @@ index 1167cfe916901fa2f3572b0fdadca4e59b1f8175..87aaf509f78c0e3125c9e150b2f73964
   public:
    // If `cache` is nullptr this class will operate in pass-through mode. Every
    // request will be sent to CORSURLLoaderFactory and no matching will be
-@@ -85,11 +87,11 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) PrefetchMatchingURLLoaderFactory final
-   net::handles::NetworkHandle GetBoundNetworkForTesting() const;
+@@ -82,11 +84,11 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) PrefetchMatchingURLLoaderFactory final
+   void ClearBindings();
  
    // Methods called from CorsURLLoaderFactory.
 -  void DestroyURLLoaderFactory(cors::CorsURLLoaderFactory* factory);

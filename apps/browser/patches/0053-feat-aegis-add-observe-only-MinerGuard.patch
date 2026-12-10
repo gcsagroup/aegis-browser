@@ -381,7 +381,7 @@ index 0000000000000000000000000000000000000000..7f7542b2378454b8af07fad8533af7f2
 +}  // namespace
 +}  // namespace aegis
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index bb31b07e3d91a1625daf6aede9d059bff4027763..7f6299fcd88b61aea7d23072db806fe1d97bcc92 100644
+index d39ea0e5a963a8e1c6f1680d3a62c772d367d8d5..cf46e6516abdac54ac837094e4a67dca6f14eecb 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -49,6 +49,7 @@
@@ -447,7 +447,7 @@ index bb31b07e3d91a1625daf6aede9d059bff4027763..7f6299fcd88b61aea7d23072db806fe1
  ChromeContentBrowserClient::GetWebSocketOptions(
      content::RenderFrameHost* frame) {
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
-index f363c71769f87ad341d1755f564635a9c7f65d09..5236439f695cffd2a4d332e87ae81463f1363582 100644
+index d5c5ea55f12e613c770ad9d4a1fd3333cf09af13..5b13d05bd1d914b7ae64518fae7f4b7c6bedd193 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
 @@ -743,6 +743,8 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
@@ -460,7 +460,7 @@ index f363c71769f87ad341d1755f564635a9c7f65d09..5236439f695cffd2a4d332e87ae81463
        content::RenderFrameHost* frame) override;
    void CreateWebSocket(
 diff --git a/chrome/browser/page_load_metrics/BUILD.gn b/chrome/browser/page_load_metrics/BUILD.gn
-index 4ee2093b0993b99f19b659eaca85394aa7ddbca0..a492000ca5580a333cda470063fcc537b8a4989b 100644
+index 2cb5623e3bc1ae6968e41fde32340560d37eab05..d76567d222c82da04d25915fa769d3012aceeed3 100644
 --- a/chrome/browser/page_load_metrics/BUILD.gn
 +++ b/chrome/browser/page_load_metrics/BUILD.gn
 @@ -91,6 +91,8 @@ source_set("page_load_metrics") {
@@ -1951,7 +1951,7 @@ index eaf7d1eb13d3d5893d0dc6cfc190edec0250aba2..e45956bcea4a60f501c6b330b941b158
        GetContentClient()->browser()->GetWebSocketOptions(frame);
  
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index d127c0082c1c95ac871b36c8ef5647ed996c0185..b6dce94f52ac176d7667a15402ad09b224c4a098 100644
+index 3b1deaf4612c08e9fa7faee81a54e4fbd507f6bc..ae66a1de9aeb3bb35e6da28bf668c3ee93fcdcf5 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
 @@ -1138,6 +1138,9 @@ bool ContentBrowserClient::WillInterceptWebSocket(RenderFrameHost*) {
@@ -1965,7 +1965,7 @@ index d127c0082c1c95ac871b36c8ef5647ed996c0185..b6dce94f52ac176d7667a15402ad09b2
  ContentBrowserClient::WebSocketOptions::~WebSocketOptions() = default;
  ContentBrowserClient::WebSocketOptions::WebSocketOptions(WebSocketOptions&&) =
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index afb78e0cca326fc20516a5c75dc26d55909e38b3..2aac1c8d59704281ce8b02146a5813969cd602f8 100644
+index 41e8367731088b61da32ea86aeb81e58bd7cec74..50dbe195eee9a8d7913c5461915d1f8801154ac6 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
 @@ -2040,6 +2040,11 @@ class CONTENT_EXPORT ContentBrowserClient {

@@ -193,7 +193,7 @@ index d60bb7941bb9c09816261007f9fac1b05cac78a1..485a26c873da08172263ee8ddcbd101e
    incoming_ids_.insert(*id); incoming_order_.push_back(*id);
    if (incoming_order_.size() > 4096) {
 diff --git a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
-index 6e4c80148088e113a5dd266bef8a47de878fe27d..7ca11af78ce05826a012bacc2fc318a5aa4416c0 100644
+index 41c708d91c69687949e06d66b48cd72e445af364..955ce773495603960673d3c84b92922ff62498a1 100644
 --- a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 +++ b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 @@ -806,4 +806,9 @@ interface AIPageContentAgent {
@@ -207,7 +207,7 @@ index 6e4c80148088e113a5dd266bef8a47de878fe27d..7ca11af78ce05826a012bacc2fc318a5
 +  GetAssistantTextSelection() => (string selected_text, bool too_large);
  };
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-index 80ee9f2db04fd05c023b0e37965c632aad4e3cd3..145b386ae9c057cebd7446c377c7cbbb916b6059 100644
+index e6f8aa463eb2830eebb35b1d885b33e00f169bdd..6a224685eb8c57db7c135179c952afca67d7cbb8 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 @@ -43,10 +43,13 @@
@@ -327,7 +327,7 @@ index 80ee9f2db04fd05c023b0e37965c632aad4e3cd3..145b386ae9c057cebd7446c377c7cbbb
      mojom::blink::AIPageContentOptionsPtr options,
      GetAIPageContentCallback callback,
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
-index 704bc04177ae5a31f9e58c299c4fcff6b352849d..266c0ae7c37d33a34d1807894dfe11efc44c17be 100644
+index c7cc941f4d79eb634a74446c38789901b2dc2f12..a0cf21f1bbc4f2ce81332101d2a35b10a1144c1b 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
 @@ -67,6 +67,7 @@ class MODULES_EXPORT AIPageContentAgent final
@@ -339,7 +339,7 @@ index 704bc04177ae5a31f9e58c299c4fcff6b352849d..266c0ae7c37d33a34d1807894dfe11ef
                          GetAIPageContentCallback callback) override;
    void GetImageBytes(int32_t dom_node_id,
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
-index 4f801fc2c56a542f1cd61524e8dbe0d5cb422989..27afc37ac2ce6f73c2009f1dc4c39d8da14aa1af 100644
+index 6c3a3a0baab9bda93fa09143fdd6c76eb894e327..03d8ba5022376d4437a74f2ea2d22ee761c360eb 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 @@ -5262,6 +5262,69 @@ TEST_F(AIPageContentAgentTest, InteractiveElementsResizableDiv) {

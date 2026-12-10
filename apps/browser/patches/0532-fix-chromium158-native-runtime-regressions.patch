@@ -41,7 +41,7 @@ the native inputs with the fork runtime repair candidate.
  mode change 100644 => 100755 components/policy/tools/generate_policy_source.py
 
 diff --git a/chrome/app/settings_chromium_strings.grdp b/chrome/app/settings_chromium_strings.grdp
-index b3e01ade0051e41359775b1f3ba4aa963cda9b97..301582b128f9e3d9be68bc76850838f85846b0bd 100644
+index dedc3764c56a946ca988a000c0421c2646a30e1e..3d4ad75e6cf6e0484d26786b23f1a69103ddb8a7 100644
 --- a/chrome/app/settings_chromium_strings.grdp
 +++ b/chrome/app/settings_chromium_strings.grdp
 @@ -409,7 +409,6 @@
@@ -53,12 +53,12 @@ index b3e01ade0051e41359775b1f3ba4aa963cda9b97..301582b128f9e3d9be68bc76850838f8
    <message name="IDS_SETTINGS_SECURE_CONNECTIONS_SECTION_DESCRIPTION" desc="Description for the Secure Connections section in Security settings, explaining the baseline behavior of the browser even if the 'Always use secure connections' toggle is disabled.">
      GCSA Aegis upgrades insecure connections to HTTPS automatically when possible
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 514fdfb11e32cd26755b511bbade2859eb0eb634..be8972340554d207e9c6a0c99d1dbe20823a3936 100644
+index c53e418e30c3e179fda53b6589ed591181d118ae..3b7c76cb30c116f03de220409be31bf429bd38fe 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -408,10 +408,10 @@ source_set("chrome_browser_main") {
+@@ -405,10 +405,10 @@ source_set("chrome_browser_main") {
    public = [ "chrome_browser_main.h" ]
-   deps = [
+   public_deps = [
      ":after_startup_task_utils",
 -    "//chrome/browser/aegis",
      ":buildflags",
@@ -68,19 +68,20 @@ index 514fdfb11e32cd26755b511bbade2859eb0eb634..be8972340554d207e9c6a0c99d1dbe20
      "//chrome/browser/aegis/access:access_proxying_url_loader_factory",
      "//chrome/browser/first_run",
      "//chrome/browser/lifetime",
-@@ -1096,10 +1096,10 @@ source_set("core") {
+@@ -1091,11 +1091,11 @@ source_set("core") {
      ":universal_web_contents_observers",
      "//base/allocator:buildflags",
      "//build/config/linux/dbus:buildflags",
 -    "//chrome/browser/aegis",
      "//chrome/browser/accessibility",
+     "//chrome/browser/accessibility/accessibility_prefs",
      "//chrome/browser/actor",
      "//chrome/browser/actor:impl",
 +    "//chrome/browser/aegis",
      "//chrome/browser/ai",
      "//chrome/browser/app_mode",
      "//chrome/browser/autocomplete:aim_eligibility_service",
-@@ -1291,8 +1291,8 @@ source_set("core") {
+@@ -1289,8 +1289,8 @@ source_set("core") {
      "//chrome/browser/webauthn:chrome_web_authentication_delegate",
      "//chrome/browser/webid",
      "//chrome/common:version_header",
@@ -98,7 +99,7 @@ index 514fdfb11e32cd26755b511bbade2859eb0eb634..be8972340554d207e9c6a0c99d1dbe20
        ":fullscreen",
        ":global_keyboard_shortcuts_mac",
        ":shutdown_watchdog_mac",
-@@ -2224,7 +2223,6 @@ source_set("core") {
+@@ -2227,7 +2226,6 @@ source_set("core") {
  source_set("browser") {
    libs = []
    public_deps = [
@@ -106,7 +107,7 @@ index 514fdfb11e32cd26755b511bbade2859eb0eb634..be8972340554d207e9c6a0c99d1dbe20
      ":browser_features",
      ":buildflags",
      "//chrome/browser/accessibility/accessibility_prefs",
-@@ -2963,7 +2961,6 @@ source_set("browser") {
+@@ -2968,7 +2966,6 @@ source_set("browser") {
        "//chrome/browser/ui:webui_name_variants",
        "//chrome/browser/ui/views/drive_picker_host:mojo_bindings",
        "//chrome/browser/ui/webui/access_code_cast:mojo_bindings",
@@ -114,7 +115,7 @@ index 514fdfb11e32cd26755b511bbade2859eb0eb634..be8972340554d207e9c6a0c99d1dbe20
        "//chrome/browser/ui/webui/data_sharing:mojo_bindings",
        "//chrome/browser/ui/webui/downloads:mojo_bindings",
        "//chrome/browser/ui/webui/drive_picker_host:mojo_bindings",
-@@ -4669,7 +4666,6 @@ source_set("browser") {
+@@ -4663,7 +4660,6 @@ source_set("browser") {
      public_deps += [ "//chrome/browser/signin:bound_session_credentials_proto" ]
    }
  
@@ -138,7 +139,7 @@ index e99ffb582df700dc2ffb33bf49ec1dacf3664dd7..1f032fe2148f0e428808d9053be4a105
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/signin/identity_manager_factory.h"
 diff --git a/chrome/browser/actor/execution_engine.cc b/chrome/browser/actor/execution_engine.cc
-index c5b535ba65dd5e598951eb90eae3dcd7afe4f0e5..3718ec2e7a9dc112a0aa2720b81c1b1ecc33a097 100644
+index b6278895733142af5e5d08ebf341779fb9952c2b..50d854f9aef6ece85327a26cbcd4d9a6e4cb091b 100644
 --- a/chrome/browser/actor/execution_engine.cc
 +++ b/chrome/browser/actor/execution_engine.cc
 @@ -1229,7 +1229,10 @@ void ExecutionEngine::OnNoVerdict(
@@ -728,7 +729,7 @@ index 29f344c721daaeb0bc8611d09cd145cd6347923c..413a5d568fd1b82787137e888d2882c1
                                     GetParam());
    }
 diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
-index e6a76af34298aa762fccc19c90d513cf1f5d3446..872ca9d147ae4bdaae2984c72fcaa0da4bab4863 100644
+index acb09503b129b2f85c8f21572f7dcee4e0d431c3..8abe883a53b06eed8202279156a6abb5851c9b04 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
 @@ -508,7 +508,7 @@ ChromeDevToolsManagerDelegate::CreateNewTargetWithNavigationMode(
@@ -741,7 +742,7 @@ index e6a76af34298aa762fccc19c90d513cf1f5d3446..872ca9d147ae4bdaae2984c72fcaa0da
    }
    NavigateParams params(profile, url, ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index 1ad2966a9dd330cd16917679f39845c9d1c88a5d..f314a88b3d3de5c3da852e29a9066d798e846d76 100644
+index d5c25fee31cc1e81761ea452618a11def9cd4bae..5128f31b792fb26ca9b12c5138557aa6fd5f3a23 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -738,7 +738,7 @@ IN_PROC_BROWSER_TEST_F(
@@ -793,10 +794,10 @@ index b6830fb3f4d3c111d394bb03c8d952bf4fec5255..e515b971513d09ddd0b317bbbd00e780
    // Set up throttles. Use null values for frame/navigation-related params, for
    // now, since this is just the browser prefetching resources and the requests
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index b351a84540b2d41bf1e8e3ce067cf3c93cf94e63..e3780e1d63c750bf890bd2bdb72d07309ac04f34 100644
+index 920dd04d455e9a21237caabe69e3218ec4768220..5c2a98cc4e4cd67ed681a99c326ddb678397df1a 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-@@ -722,11 +722,11 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
+@@ -742,11 +742,11 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
         {IDC_SPELLCHECK_REMOVE_FROM_DICTIONARY, 167},
         {IDC_CONTENT_CONTEXT_SAVE_TO_MEMORY_BANKS, 168},
         {IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED, 169},
@@ -809,10 +810,10 @@ index b351a84540b2d41bf1e8e3ce067cf3c93cf94e63..e3780e1d63c750bf890bd2bdb72d0730
 -       {IDC_CONTENT_CONTEXT_INDIGO, 174},
 +       {IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION, 172},
 +       {IDC_CONTENT_CONTEXT_INDIGO, 173},
+        {IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS, 175},
         // To add new items:
         //   - Add one more line above this comment block, using the UMA value
-        //     from the line below this comment block.
-@@ -774,9 +774,9 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
+@@ -795,9 +795,9 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
         {IDC_CONTENT_CONTEXT_GLICSHAREIMAGE, 32},
         {IDC_SPELLCHECK_REMOVE_FROM_DICTIONARY, 33},
         {IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED, 34},
@@ -826,7 +827,7 @@ index b351a84540b2d41bf1e8e3ce067cf3c93cf94e63..e3780e1d63c750bf890bd2bdb72d0730
         //   - Add one more line above this comment block, using the UMA value
         //     from the line below this comment block.
 diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
-index 4617b17bc92b0b90380c85343a2a437bd6d33d38..41eb2ca4c5336949b5f35c4a63325879ef966107 100644
+index dd64a5b8e5397df36cf964c4c16dd10b3154db75..e5f17d0afe1eb78b74e65b1c6a1898aae1c0f3db 100644
 --- a/chrome/browser/resources/settings/settings_main/settings_main.ts
 +++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
 @@ -292,16 +292,17 @@ export class SettingsMainElement extends SettingsMainElementBase {
@@ -853,7 +854,7 @@ index 4617b17bc92b0b90380c85343a2a437bd6d33d38..41eb2ca4c5336949b5f35c4a63325879
        visibility?: boolean|AppearancePageVisibility|
        PrivacyPageVisibility): boolean {
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 046402ee0960e3d645c174fbd9e80c851c968c03..bdbfd395a4c9d9e6138e37c0a417d588d4c70a20 100644
+index 754d8ac4d5b9190857a9060d0529ec62a1823602..d2319a54662731800b547099b1ab1c9c3d0d77a6 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -386,8 +386,8 @@ if (!is_android) {
@@ -883,7 +884,7 @@ index 046402ee0960e3d645c174fbd9e80c851c968c03..bdbfd395a4c9d9e6138e37c0a417d588
        "//chrome/browser/bookmarks",
        "//chrome/browser/browsing_data",
 diff --git a/chrome/browser/ui/toolbar/BUILD.gn b/chrome/browser/ui/toolbar/BUILD.gn
-index e04f1b109667228d08d8c102273a97e17beec995..82a5cedda3f1880827d3bb76ecff876c20711ce0 100644
+index e580311fa06e7290cabd9d7a8bc5c9a0517d75d7..eaa3e12cd4194be72c5cfb051785cdf8574a407f 100644
 --- a/chrome/browser/ui/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/toolbar/BUILD.gn
 @@ -136,8 +136,7 @@ source_set("impl") {
@@ -897,12 +898,12 @@ index e04f1b109667228d08d8c102273a97e17beec995..82a5cedda3f1880827d3bb76ecff876c
        "//chrome/browser/feedback",
        "//chrome/browser/feedback:feedback_impl",
 diff --git a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
-index b125d09079ad338957429b9521a1a1e298839ca3..7c528b1850cca44001a1aed3565e1b26a99ce3ea 100644
+index 60296d707455277635459e503419c79df0137245..29526dd62c148d2b36386b05f233d45d6634dbe1 100644
 --- a/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
 +++ b/chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.cc
-@@ -257,6 +257,7 @@ void PinnedToolbarActionsModel::MaybeMigrateExistingPinnedStates() {
-     pref_service_->SetBoolean(prefs::kTabsFromOtherDevicesAutoPinnedMigration,
-                               true);
+@@ -248,6 +248,7 @@ void PinnedToolbarActionsModel::MaybeMigrateExistingPinnedStates() {
+     UpdatePinnedState(kActionRouteMedia, previously_pinned);
+     pref_service_->SetBoolean(prefs::kPinnedCastMigrationComplete, true);
    }
 +
    if (base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
@@ -937,7 +938,7 @@ index f16830ff248bae22dbaf0228f22d7ce8c76a25be..7951964aafe57aa5d5707f5663c2ce9a
    }
  
 diff --git a/chrome/test/BUILD.gn b/chrome/test/BUILD.gn
-index eb5b8fa43bee6aa5165e8ce663e82bef20ad5442..d53f6e56e389c46b0237f5549eec72c766552b5b 100644
+index 0255e3e4b8ca8d2e26f40d9e63817c3823d47450..a05d846452899c4c46707b6a52c18ded36149bf8 100644
 --- a/chrome/test/BUILD.gn
 +++ b/chrome/test/BUILD.gn
 @@ -3684,7 +3684,6 @@ test("unit_tests") {
@@ -982,7 +983,7 @@ index af9bb41ba1081a7c9a1cc89698629feb5d09bdb8..cd3a5a53bbcfd91ab71d53b0085f740c
        self.required_properties += required_properties
        required_end = len(self.required_properties)
 diff --git a/content/browser/devtools/devtools_http_handler.cc b/content/browser/devtools/devtools_http_handler.cc
-index 745865945a6db958b74ccf79092948aca39793ad..2ef51743a4f2ed5efd53f01818431d97c3acda4b 100644
+index a906ac405d6dee720313d18b24768717678e34c0..988c8b9cd7146bc82328584d56f3afd967c02bb2 100644
 --- a/content/browser/devtools/devtools_http_handler.cc
 +++ b/content/browser/devtools/devtools_http_handler.cc
 @@ -1189,7 +1189,8 @@ void DevToolsHttpHandler::OnWebSocketRequest(
@@ -996,7 +997,7 @@ index 745865945a6db958b74ccf79092948aca39793ad..2ef51743a4f2ed5efd53f01818431d97
      Send404(connection_id);
      return;
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index 5db96e1d7cf87cd2646ad2a5655da14241dbaf7a..a9f18d30383ad2e629fb5fe356e8d58c3bdc975c 100644
+index b3c75f95f5a7a6963b7fbaf8294ba904f102ff97..d7242004fc14bb67228938be8ebb532256727e5f 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
 @@ -669,7 +669,6 @@ scoped_refptr<RenderFrameDevToolsAgentHost>
@@ -1096,7 +1097,7 @@ index 9fc93090c73248b86ae668150aa10e3829558721..9e2bcf566d121522d8860e3690315cd9
    auto forced_lock_scope =
        document->GetDisplayLockDocumentState().GetScopedForceActivatableLocks();
 diff --git a/tools/metrics/histograms/metadata/ui/enums.xml b/tools/metrics/histograms/metadata/ui/enums.xml
-index 2995971450a8619659c38e000d8a58d6b41898bf..90be50895611d3563471a31f2c2eab8c913cb861 100644
+index 989113b4f9124c466db24582e74b3170d739f82f..52df9fd247f100dc213284e189084976f7b282e9 100644
 --- a/tools/metrics/histograms/metadata/ui/enums.xml
 +++ b/tools/metrics/histograms/metadata/ui/enums.xml
 @@ -80,9 +80,9 @@ chromium-metrics-reviews@google.com.
@@ -1125,6 +1126,6 @@ index 2995971450a8619659c38e000d8a58d6b41898bf..90be50895611d3563471a31f2c2eab8c
 +  <int value="172" label="IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION"/>
 +  <int value="173" label="IDC_CONTENT_CONTEXT_INDIGO"/>
 +  <int value="174" label="IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT"/>
+   <int value="175" label="IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS"/>
  </enum>
  
- <!-- LINT.ThenChange(//chrome/browser/renderer_context_menu/render_view_context_menu.cc:RenderViewContextMenuItem) -->

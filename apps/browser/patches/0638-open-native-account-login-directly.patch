@@ -406,7 +406,7 @@ index 61e93a686a04e61b786ed67024ddc6031d0d859d..8d79a5739364225b41c4fc2c2c4360ea
      } else if (this.mode === 'gestures') {
        const module = await import('/' + 'aegis/gestures.js');
 diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
-index d618f98bcc75728330a06a89131c59d5cecc104a..e845db10ecaa8abe88e591bb095ce443e3e677d3 100644
+index 3f9b3e2872d9fe6b36a0b74f40baf27f2906f50e..5e5d0bdf082ba03987b64e7fcf8b9cb01d2fb662 100644
 --- a/chrome/browser/ui/views/profiles/BUILD.gn
 +++ b/chrome/browser/ui/views/profiles/BUILD.gn
 @@ -429,10 +429,12 @@ if (is_win || is_mac || is_linux) {
@@ -431,7 +431,7 @@ index d618f98bcc75728330a06a89131c59d5cecc104a..e845db10ecaa8abe88e591bb095ce443
        "//ui/color:color_headers",
        "//ui/gfx",
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index 92d61668f5047c8e15dc20cb7caef68e702b5d4c..5a834dfefc35424196e65f70d3fc09deb1db6298 100644
+index f477d8949e26ebab7cd2844747d726b418d767ee..a971f310aabb0076a2a66355e44894e32837de27 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -77,7 +77,10 @@

@@ -489,7 +489,7 @@ index ca83ce18824cf67b3bceb7662628a0b13d7cadb1..bcc72edff8768622556baaa0b4ac1797
  
  }  // namespace aegis
 diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index 44d9e15932af277a5522aed4c92847b5418ca66a..96b634dcf670f46b7cf86099f780ee9744c29259 100644
+index 46d30c70c1e81da38b6f839b82556b508fa642a6..83db1557a97d5d48f789aa1e79961bcb998ea045 100644
 --- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 @@ -24,6 +24,7 @@

@@ -6,7 +6,7 @@ Subject: [PATCH] fix(aegis): migrate profile access in menu and toolbar (029)
 ---
 
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index dd294d971333b1dd29603a02140944b6d785ec83..826b1b2147ca6b7bad42324fa082bc3fde9a48be 100644
+index c54a0a3f34dbe0c463d880b8577519f3a37c67cb..d55be54fee554683fcfec18aad58ac277ffa2593 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -2512,7 +2512,7 @@ void AppMenuModel::Build() {

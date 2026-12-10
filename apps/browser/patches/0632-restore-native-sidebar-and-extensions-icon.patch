@@ -84,7 +84,7 @@ index ddca5045cd19a743b6a67a0ad60caf0391f59789..6e6a63e1ef51a27ce73e6f5abe9c5a45
    width: var(--cr-nav-menu-item-content-height);
    margin-inline-end: 16px;
 diff --git a/chrome/browser/ui/webui/extensions/BUILD.gn b/chrome/browser/ui/webui/extensions/BUILD.gn
-index 705813cd493ac291c487a455deb314b7f43f9283..270be48f89ca058d0617277192679cfa542cd58a 100644
+index e10ccc0f296ab8887b1512cc27ebb97af3de6cd0..00ca5389a389cdd0a592aa74e691a4d6f2dbf4cf 100644
 --- a/chrome/browser/ui/webui/extensions/BUILD.gn
 +++ b/chrome/browser/ui/webui/extensions/BUILD.gn
 @@ -73,6 +73,9 @@ if (enable_extensions_core) {
@@ -98,7 +98,7 @@ index 705813cd493ac291c487a455deb314b7f43f9283..270be48f89ca058d0617277192679cfa
        deps += [
          "//chrome/browser/ui/user_education",
 diff --git a/chrome/browser/ui/webui/extensions/extensions_ui.cc b/chrome/browser/ui/webui/extensions/extensions_ui.cc
-index 453c88c973eeed6b3b0da09010e4f0210334addb..91ac227cf856add6a44efaf6f0316b6f06edb906 100644
+index 94c66bc85e205ca14e282acaf66fb54745f6d9f9..8ce420b2ccdc71431576cce96cd71b54f9364d5c 100644
 --- a/chrome/browser/ui/webui/extensions/extensions_ui.cc
 +++ b/chrome/browser/ui/webui/extensions/extensions_ui.cc
 @@ -59,7 +59,9 @@

@@ -7,9 +7,8 @@ import {html, nothing} from '//resources/lit/v3_0/lit.rollup.js';
 import type {SettingsSectionElement} from './settings_section.js';
 
 export function getHtml(this: SettingsSectionElement) {
-  // clang-format off
   return html`<!--_html_template_start_-->
-<div id="header" part="header">
+<div id="header" part="header" ?hidden="${!this.pageTitle && !this.showSendFeedbackButton}">
   <!-- 子页可在标题前插入返回入口；普通设置分组使用默认布局。 -->
   <slot name="title-prefix"></slot>
   <h2 id="title" class="title" tabindex="-1"
@@ -28,5 +27,4 @@ export function getHtml(this: SettingsSectionElement) {
   <slot></slot>
 </div>
 <!--_html_template_end_-->`;
-  // clang-format on
 }

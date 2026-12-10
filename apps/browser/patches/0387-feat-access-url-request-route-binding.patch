@@ -169,7 +169,7 @@ index bbb911db7c436f97bac0de13acdca20614fbeaa1..fb765d4193016de40977adb76c243ab8
  }  // namespace
  }  // namespace aegis_access
 diff --git a/net/url_request/url_request.cc b/net/url_request/url_request.cc
-index 3ae12b5b0819206bbf302506b85964762c6b5ec3..c57864b19f099ea2c9414627bdd1e09250b64fe7 100644
+index 8b978a241a046d4d2ea70c2e545f867335010ba8..59dc731f2f094275faa1a0c031bb8ce7564db337 100644
 --- a/net/url_request/url_request.cc
 +++ b/net/url_request/url_request.cc
 @@ -4,6 +4,8 @@
@@ -205,7 +205,7 @@ index 3ae12b5b0819206bbf302506b85964762c6b5ec3..c57864b19f099ea2c9414627bdd1e092
  
    // When notifying the URLRequest::Delegate, it can destroy the request,
 diff --git a/net/url_request/url_request.h b/net/url_request/url_request.h
-index 28a4aac68151c9c08d576c237648841bfb5e55ec..ef3c0a3508614d4780570d7d8da218738addb84f 100644
+index 460212448b8b7dd06a4b3bd3f6fa39dd3913d78e..00b0405c8e2cb8fc0e368d1c8e8e9241ebe22b5e 100644
 --- a/net/url_request/url_request.h
 +++ b/net/url_request/url_request.h
 @@ -72,6 +72,7 @@
@@ -246,7 +246,7 @@ index 28a4aac68151c9c08d576c237648841bfb5e55ec..ef3c0a3508614d4780570d7d8da21873
    // location. It is true from the time the headers complete until a
    // new request begins.
 diff --git a/net/url_request/url_request_http_job.cc b/net/url_request/url_request_http_job.cc
-index c909310d202002b724941bd4e2b4fede56b69d45..2287c220650038886a2d3a3680bdd0a753efd799 100644
+index 3c8bd18bb51758d5ae7a2efa6f4c2a4b953650b3..d27cf00ccdb516d4ba7160cb4c49b6c9ee0e3a8b 100644
 --- a/net/url_request/url_request_http_job.cc
 +++ b/net/url_request/url_request_http_job.cc
 @@ -4,6 +4,8 @@

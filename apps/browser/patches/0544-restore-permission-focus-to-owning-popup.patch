@@ -10,7 +10,7 @@ Subject: [PATCH] fix(omnibox): restore permission focus to the owning popup
  3 files changed, 65 insertions(+), 131 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index e4bbef4f2cf0c175570a71c3e449636c35074048..14fd94b4cfe3851639fda6ad1a4e00d7145d1d0e 100644
+index 2cdcd78a84fd1843b8e1a212718d28ebd8f5e9c9..3006f084aa1041847882c57e76fbb706cca1c090 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -936,15 +936,31 @@ class TestPermissionPromptDelegate
@@ -101,7 +101,7 @@ index e4bbef4f2cf0c175570a71c3e449636c35074048..14fd94b4cfe3851639fda6ad1a4e00d7
                         ApplyInputAndCleanupTransfersInputToOmnibox) {
    auto* content = ShowPopupAndGetWebUIContent();
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-index 2fb3182720cd8013916bdd5651d7951f326d9d06..97bc665ba85779ad8d3b8fe883de0dcd2bc8a870 100644
+index ace5c3f773afb2aa0079dffa95868e85307a9013..60bfdc191be3b3b904763c941e55bf73e8cbeaec 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 @@ -886,17 +886,17 @@ void OmniboxPopupPresenterBase::HandlePermissionPromptDismissal() {
@@ -130,23 +130,26 @@ index 2fb3182720cd8013916bdd5651d7951f326d9d06..97bc665ba85779ad8d3b8fe883de0dcd
  
  void OmniboxPopupPresenterBase::OnPromptAdded() {
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc
-index 29c05195c8ceb8b14beda89afa1a068571241664..7f6c07901b6fc2528708c9b93ca27e269c81bb82 100644
+index a05ea37d59627149ea63f32232bfc2e441e8f441..9e33b444681b842b0d8f72e1c7a6b0c895205320 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_view_webui_interactive_uitest.cc
-@@ -20,11 +20,11 @@
+@@ -21,7 +21,6 @@
  #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
  #include "chrome/browser/ui/omnibox/omnibox_popup_state_manager.h"
  #include "chrome/browser/ui/omnibox/omnibox_tab_helper.h"
 -#include "chrome/browser/ui/permission_bubble/permission_prompt.h"
  #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
  #include "chrome/browser/ui/views/frame/browser_view.h"
+@@ -29,6 +28,7 @@
+ #include "chrome/browser/ui/views/location_bar/webui_location_bar.h"
  #include "chrome/browser/ui/views/omnibox/full_webui_omnibox_frame.h"
  #include "chrome/browser/ui/views/omnibox/omnibox_full_popup_webui_content.h"
 +#include "chrome/browser/ui/views/omnibox/omnibox_popup_closer.h"
  #include "chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h"
+ #include "chrome/browser/ui/views/omnibox/omnibox_popup_host.h"
  #include "chrome/browser/ui/views/omnibox/omnibox_popup_presenter.h"
- #include "chrome/browser/ui/views/omnibox/omnibox_popup_webui_base_content.h"
-@@ -37,11 +37,10 @@
+@@ -43,11 +43,10 @@
  #include "chrome/browser/ui/webui/searchbox/webui_omnibox_handler.h"
  #include "chrome/test/base/in_process_browser_test.h"
  #include "chrome/test/base/ui_test_utils.h"
@@ -159,7 +162,7 @@ index 29c05195c8ceb8b14beda89afa1a068571241664..7f6c07901b6fc2528708c9b93ca27e26
  #include "components/permissions/test/mock_permission_request.h"
  #if BUILDFLAG(IS_MAC)
  #include "components/viz/common/features.h"
-@@ -550,100 +549,17 @@ IN_PROC_BROWSER_TEST_F(OmniboxPopupViewWebUITest, MAYBE_PopupResizeWindow) {
+@@ -571,100 +570,17 @@ IN_PROC_BROWSER_TEST_F(OmniboxPopupViewWebUITest, MAYBE_PopupResizeWindow) {
    EXPECT_EQ(new_widget_bounds.x(), expected_bounds.x());
  }
  
@@ -264,9 +267,9 @@ index 29c05195c8ceb8b14beda89afa1a068571241664..7f6c07901b6fc2528708c9b93ca27e26
    CreatePopupForTestQuery();
  
    auto* popup_view = static_cast<OmniboxPopupViewWebUI*>(
-@@ -651,22 +567,34 @@ IN_PROC_BROWSER_TEST_F(OmniboxPopupViewWebUITest,
+@@ -672,22 +588,34 @@ IN_PROC_BROWSER_TEST_F(OmniboxPopupViewWebUITest,
    ASSERT_TRUE(popup_view);
-   auto* presenter = popup_view->presenter();
+   auto* presenter = location_bar_view()->GetOmniboxPopupPresenterForTesting();
    ASSERT_TRUE(presenter);
 -  EXPECT_TRUE(presenter->IsShown());
 -

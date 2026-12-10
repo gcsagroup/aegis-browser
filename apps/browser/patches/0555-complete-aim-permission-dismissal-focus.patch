@@ -13,7 +13,7 @@ Subject: [PATCH] Restore AIM composebox focus on owned macOS permission
  5 files changed, 284 insertions(+), 127 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index d48c0b308897f68b4de190e6dad9b60356f976a6..2c143536e4611aca398d6f7252d6ee71b049cf9c 100644
+index 5f37ce952884e2d7377dac5226feb5b44b190c45..0c1f0ecf9ff8dba1d7a71b1753cc05fde19197ff 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -86,7 +86,11 @@
@@ -434,7 +434,7 @@ index d48c0b308897f68b4de190e6dad9b60356f976a6..2c143536e4611aca398d6f7252d6ee71
                         PermissionDismissalReleasesUnfocusedFullPopup) {
    ASSERT_NO_FATAL_FAILURE(ShowUnfocusedFullPopupWithMicrophonePrompt());
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
-index f833157b3689b89e8f9075637f81e366f0e056f5..e792b306d8de7f111c7641c4212b88c7786576be 100644
+index 103583306d0522ee88b57b55684cfe6710573e60..72f67b1e373f7189b516f623e3c8f03090089142 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
 @@ -163,7 +163,7 @@ void OmniboxPopupAimPresenter::RequestFocusAfterPermissionPromptDismissed() {
@@ -467,7 +467,7 @@ index f833157b3689b89e8f9075637f81e366f0e056f5..e792b306d8de7f111c7641c4212b88c7
  
  void OmniboxPopupAimPresenter::ResetFocusRestorationState() {
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h
-index 5f1ba899fb563fdac761a0e91ea5f68698d6b7d1..5b7e2aaa41d0ebac7fee1027db02f50afb7835f2 100644
+index 73f7fdfd280d6b7b9ace575ced972a28ec861506..e7fd048a3574682995b39edc474fd9a7058b1f28 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h
 @@ -78,6 +78,9 @@ class OmniboxPopupAimPresenter
@@ -481,18 +481,18 @@ index 5f1ba899fb563fdac761a0e91ea5f68698d6b7d1..5b7e2aaa41d0ebac7fee1027db02f50a
    // focus to the popup WebUI and resets the focus restoration state.
    void FinishFocusRestoration();
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base_unittest.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base_unittest.cc
-index 5727ee9c6fb36b9f2d5aaaf8e936454574b7a71c..1e11b02c3ef80352e49a98666a4f4a5349a7ab76 100644
+index 04dc0bdc83837124bae82f8a916979519273890b..337760636d56ef78058d670042b43a45dd4ab318 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base_unittest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base_unittest.cc
-@@ -21,6 +21,7 @@
- #include "ui/gfx/geometry/rect.h"
+@@ -29,6 +29,7 @@
  #include "ui/views/test/views_test_base.h"
+ #include "ui/views/view.h"
  #include "ui/views/widget/widget.h"
 +#include "ui/views/widget/widget_delegate.h"
  
  namespace {
  
-@@ -282,7 +283,9 @@ TEST_F(OmniboxPopupPresenterBaseTest, ResetsOnAllClosureStates) {
+@@ -356,7 +357,9 @@ TEST_F(OmniboxPopupPresenterBaseTest, ResetsOnAllClosureStates) {
  }
  
  TEST_F(OmniboxPopupPresenterBaseTest, PermissionPromptShowingStateAndReset) {
@@ -502,7 +502,7 @@ index 5727ee9c6fb36b9f2d5aaaf8e936454574b7a71c..1e11b02c3ef80352e49a98666a4f4a53
    EXPECT_FALSE(presenter_->IsPermissionPromptPreventingClose());
  
    // Calling `SetPermissionPromptShowing(true)` locks presenter via
-@@ -294,7 +297,8 @@ TEST_F(OmniboxPopupPresenterBaseTest, PermissionPromptShowingStateAndReset) {
+@@ -368,7 +371,8 @@ TEST_F(OmniboxPopupPresenterBaseTest, PermissionPromptShowingStateAndReset) {
    presenter_->ResetPermissionPromptShowingState();
    EXPECT_FALSE(presenter_->IsPermissionPromptPreventingClose());
  
@@ -513,7 +513,7 @@ index 5727ee9c6fb36b9f2d5aaaf8e936454574b7a71c..1e11b02c3ef80352e49a98666a4f4a53
    EXPECT_TRUE(presenter_->IsPermissionPromptPreventingClose());
  
 diff --git a/chrome/browser/ui/views/permissions/embedded_permission_prompt_base_view.cc b/chrome/browser/ui/views/permissions/embedded_permission_prompt_base_view.cc
-index a730b5aa51cf6a117644fd234884f04e912bee24..1d846d866c74c513f4aa055ebe21e91834694e4f 100644
+index 429e639a6e1844a910f8693ab4e25469f1a33e55..8670396f004a10c876bac6e4648be6824a5beba2 100644
 --- a/chrome/browser/ui/views/permissions/embedded_permission_prompt_base_view.cc
 +++ b/chrome/browser/ui/views/permissions/embedded_permission_prompt_base_view.cc
 @@ -37,9 +37,10 @@
@@ -528,15 +528,16 @@ index a730b5aa51cf6a117644fd234884f04e912bee24..1d846d866c74c513f4aa055ebe21e918
  #include "chrome/browser/ui/views/omnibox/omnibox_popup_webui_base_content.h"
  #endif
  
-@@ -265,25 +266,29 @@ void EmbeddedPermissionPromptBaseView::OnWidgetVisibilityChanged(
+@@ -269,7 +270,7 @@ void EmbeddedPermissionPromptBaseView::OnWidgetVisibilityChanged(
    }
  }
  
 -// For clicking a button in the PEPC permission prompt:
 +// For closing the PEPC permission prompt:
  void EmbeddedPermissionPromptBaseView::ClosingPermission() {
+   ResetMediaPreview();
  #if BUILDFLAG(IS_MAC)
-   // Views has marked this widget closed, but it can still be the native key
+@@ -277,18 +278,22 @@ void EmbeddedPermissionPromptBaseView::ClosingPermission() {
    // window. Hand activation back to its AIM popup before Dismiss() removes the
    // prompt and scrim. The manager's dismissal callback restores WebUI focus.
    auto* prompt_widget = GetWidget();

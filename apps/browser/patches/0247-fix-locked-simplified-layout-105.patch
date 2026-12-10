@@ -27,7 +27,7 @@ index 0f4a4b1781ddc97e3af7d80b0413c6d7fb64f629..da6f74662902498e22e1aa34187b5a66
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/third_party/blink/renderer/core/display_lock/display_lock_context_test.cc b/third_party/blink/renderer/core/display_lock/display_lock_context_test.cc
-index bc996ab2302b7145f5ce640d7ee293a9abeebb4c..08861fee4398db43c7b2b8a3d2a787f10ac8ec4b 100644
+index 2e081dbc244a9e95de07c5d29ce07121fbefee50..04bf9b6dad40d12bb9fd0b5f6ea917eb558cf0fb 100644
 --- a/third_party/blink/renderer/core/display_lock/display_lock_context_test.cc
 +++ b/third_party/blink/renderer/core/display_lock/display_lock_context_test.cc
 @@ -38,6 +38,7 @@
@@ -96,7 +96,7 @@ index bc996ab2302b7145f5ce640d7ee293a9abeebb4c..08861fee4398db43c7b2b8a3d2a787f1
 +
  }  // namespace blink
 diff --git a/third_party/blink/renderer/core/layout/simplified_layout_algorithm.cc b/third_party/blink/renderer/core/layout/simplified_layout_algorithm.cc
-index e832ebb024331bb7faaa10eb38c73482b12f7eda..9b8b6cdb0e0fbf17584f7ed387fb74f68262ddc9 100644
+index b71a056cba17e985b4b022c899162962181b77ef..ce0264b1976da4a4bfe22111845a1dc4cc4e51ca 100644
 --- a/third_party/blink/renderer/core/layout/simplified_layout_algorithm.cc
 +++ b/third_party/blink/renderer/core/layout/simplified_layout_algorithm.cc
 @@ -4,6 +4,7 @@

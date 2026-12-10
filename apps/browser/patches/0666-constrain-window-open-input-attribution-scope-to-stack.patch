@@ -9,7 +9,7 @@ Subject: [PATCH] fix(assistant): constrain window-open input attribution to
  1 file changed, 3 insertions(+)
 
 diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
-index 9a810452156bd98c7920b9f709354d12fd808ee8..62378ea9afccc1e9e66c8fa450732237801266b1 100644
+index 524c4b6119f3d57760cba903357d45efe9d989ae..caa3e024e2fa14f1bfc1bd01694667aa4deffabb 100644
 --- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
 +++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
 @@ -3964,6 +3964,9 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(

@@ -7,7 +7,7 @@ Subject: [PATCH] fix(branding): align visible product names and preserve
 ---
 
 diff --git a/chrome/app/chromium_strings.grd b/chrome/app/chromium_strings.grd
-index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241edf0ed59 100644
+index 73e5c5b928c59c266f7569bfbdf233d6505cb77e..e4fa8400ce222ce5f0a738e520b39690ab2e3988 100644
 --- a/chrome/app/chromium_strings.grd
 +++ b/chrome/app/chromium_strings.grd
 @@ -294,10 +294,10 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
@@ -49,9 +49,9 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
 -        GCSA Aegis logo
 +        Aegis Browser logo
        </message>
-       <message name="IDS_ACCESSIBILITY_TOOLBAR_BTN_IDENTITY_DISC_WITH_NAME_AND_EMAIL_AI_TIER" desc="The content description for a toolbar button displaying user profile picture when the user has an AI subscription. Tapping on this button navigates to Settings page" formatter_data="android_java">
-         Signed in as <ph name="USER_NAME">%1$s<ex>Peter Parker</ex></ph>, <ph name="USER_EMAIL">%2$s<ex>peter.parker@gmail.com</ex></ph>, membership. Open the account menu
-@@ -364,7 +364,7 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
+       <message name="IDS_SETTINGS_ACCOUNT_ROW_DESCRIPTION_WITH_MEMBERSHIP" is_accessibility_with_no_ui="true" desc="Read by screen readers for the account row at the top of the Settings page, which shows the user's name and email, when the user has an AI subscription. Tapping on the row opens the Account settings page." formatter_data="android_java">
+         <ph name="USER_NAME">%1$s<ex>Jessica Doe</ex></ph>, <ph name="EMAIL">%2$s<ex>jessica@gmail.com</ex></ph>. Membership.
+@@ -376,7 +376,7 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
        </if>
        <if expr="not is_macosx and not is_chromeos">
          <message name="IDS_TASK_MANAGER_TITLE" desc="The title of the Task Manager window">
@@ -60,7 +60,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
        <message name="IDS_TASK_MANAGER_SEARCH_PLACEHOLDER" desc="The placeholder text for the Search bar in the Task Manager window">
-@@ -402,14 +402,14 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
+@@ -414,14 +414,14 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
        </message>
        <if expr="not is_android">
          <message name="IDS_CHROME_SIGNOUT_CONFIRMATION_PROMPT_TOO_MANY_BOOKMARKS_BODY" desc="Body of the signout confirmation dialog when the user has too many bookmarks.">
@@ -77,7 +77,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
  
  New bookmarks can’t be saved in your account until you delete some. If you sign out now, unsaved bookmarks will be deleted.
          </message>
-@@ -452,7 +452,7 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
+@@ -464,7 +464,7 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
            </then>
            <else>
              <message name="IDS_BROWSER_WINDOW_TITLE_FORMAT" desc="The format for titles displayed in tabs and popup windows">
@@ -86,7 +86,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
              </message>
            </else>
          </if>
-@@ -466,7 +466,7 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
+@@ -478,7 +478,7 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
        <if expr="not is_chromeos and not is_macosx">
          <!-- Captive Portal Browser Window Title Format -->
          <message name="IDS_CAPTIVE_PORTAL_BROWSER_WINDOW_TITLE_FORMAT" desc="The format for titles displayed in captive portal popup windows">
@@ -95,7 +95,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
        <if expr="is_chromeos">
-@@ -491,7 +491,7 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
+@@ -503,7 +503,7 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
          </then>
          <else>
            <message name="IDS_ACCESSIBLE_BROWSER_WINDOW_TITLE_FORMAT" desc="The format for the accessible name of a tabbed browser window">
@@ -104,7 +104,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
            </message>
          </else>
        </if>
-@@ -581,18 +581,18 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
+@@ -593,18 +593,18 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
          </message>
        </if>
        <message name="IDS_ACCNAME_APP" desc="The accessible name for the app menu." translateable="false">
@@ -126,7 +126,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
        <!-- Sharing messages -->
-@@ -602,13 +602,13 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
+@@ -614,13 +614,13 @@ New bookmarks can’t be saved in your account until you delete some. If you sig
        <!-- Windows 卸载文案由 GRIT 展开品牌占位符，译文只决定其位置。 -->
        <if expr="is_win">
          <message name="IDS_UNINSTALL_CLOSE_APP" desc="Message to user when uninstall detects other app instance running">
@@ -143,7 +143,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
        <!-- Default Browser messages -->
-@@ -689,10 +689,10 @@ Chromium is unable to recover your settings.
+@@ -701,10 +701,10 @@ Chromium is unable to recover your settings.
  
        <!-- Password manager onboarding strings -->
        <message name="IDS_PASSWORD_MANAGER_ONBOARDING_DETAILS_C" desc="The explanation text that is shown below the title in the password manager onboarding dialog.">
@@ -156,7 +156,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
        </message>
        <message name="IDS_PASSWORD_MANAGER_BRAND_NAME" desc="This string is used both as a standalone label and injected into sentences. Please translate this as a standalone noun in the Nominative case to ensure it looks correct in titles. Sentence structures surrounding it may read slightly awkwardly.">
          Password Manager
-@@ -771,10 +771,10 @@ Chromium is unable to recover your settings.
+@@ -783,10 +783,10 @@ Chromium is unable to recover your settings.
        </if>
        <if expr="not is_android">
          <message name="IDS_PASSWORD_MANAGER_IMPORT_DIALOG_TITLE" desc="The title of the file selection dialog for importing passwords">
@@ -169,16 +169,16 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
        <!-- Options Dialog -->
-@@ -1098,7 +1098,7 @@ Chromium is unable to recover your settings.
+@@ -1110,7 +1110,7 @@ Chromium is unable to recover your settings.
          Allow extension to show access requests in the Chromium toolbar
        </message>
        <message name="IDS_EXTENSIONS_INCOGNITO_WARNING" desc="Warns the user that Chromium cannot prevent extensions from recording history in Incognito mode. Displayed in extensions management UI after an extension is selected to be run in Incognito mode.">
 -        Warning: GCSA Aegis cannot prevent extensions from recording your browsing history. To disable this extension in Incognito mode, unselect this option.
 +        Warning: Aegis Browser cannot prevent extensions from recording your browsing history. To disable this extension in Incognito mode, unselect this option.
        </message>
-       <message name="IDS_EXTENSIONS_UNINSTALL" desc="The label for a control that triggers an extension uninstall.">
-         Remove from Chromium
-@@ -1126,19 +1126,19 @@ Chromium is unable to recover your settings.
+       <message name="IDS_EXTENSIONS_ISOLATED_MODE_WARNING" desc="Warns the user that Chromium cannot prevent extensions from recording history in Isolated mode. Displayed in extensions management UI after an extension is selected to be run in Isolated mode.">
+         Warning: Chromium cannot prevent extensions from recording your browsing history. To disable this extension in Isolated mode, unselect this option.
+@@ -1141,19 +1141,19 @@ Chromium is unable to recover your settings.
  
        <!-- Main Chrome menu -->
        <message name="IDS_APPMENU_TOOLTIP" desc="The tooltip to show for the browser menu">
@@ -202,7 +202,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
        </message>
  
        <if expr="use_titlecase and not is_chromeos">
-@@ -1150,12 +1150,12 @@ Chromium is unable to recover your settings.
+@@ -1165,12 +1165,12 @@ Chromium is unable to recover your settings.
            </then>
            <else>
              <message name="IDS_ABOUT" desc="In Title Case: The text label of the About Chrome menu item">
@@ -217,7 +217,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
        <if expr="not use_titlecase and not is_chromeos">
-@@ -1167,12 +1167,12 @@ Chromium is unable to recover your settings.
+@@ -1182,12 +1182,12 @@ Chromium is unable to recover your settings.
            </then>
            <else>
              <message name="IDS_ABOUT" desc="The text label of the About Chrome menu item">
@@ -232,7 +232,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
        <if expr="is_chromeos">
-@@ -1186,13 +1186,13 @@ Chromium is unable to recover your settings.
+@@ -1201,13 +1201,13 @@ Chromium is unable to recover your settings.
  
        <if expr="is_macosx">
          <message name="IDS_APP_MENU_PRODUCT_NAME" desc="The application's short name, used for the Mac's application menu, activity monitor, etc. This should be less than 16 characters. Example: Chrome, not Google Chrome." translateable="false">
@@ -249,7 +249,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
  
-@@ -1321,7 +1321,7 @@ Chromium is unable to recover your settings.
+@@ -1336,7 +1336,7 @@ Chromium is unable to recover your settings.
  
        <!-- NTP strings -->
        <message name="IDS_NTP_CUSTOMIZE_TOOLBAR_CATEGORY_YOUR_CHROME" desc="The label for the category of actions that involve your Chrome data, such as opening the password manager or clearing browsing data.">
@@ -258,7 +258,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
        </message>
        <if expr="_is_chrome_for_testing_branded">
          <then>
-@@ -1336,22 +1336,22 @@ Chromium is unable to recover your settings.
+@@ -1351,22 +1351,22 @@ Chromium is unable to recover your settings.
          </else>
        </if>
        <message name="IDS_NTP_MODULES_SETUP_LIST_TITLE" desc="Title shown at the top of the Setup List card.">
@@ -286,8 +286,8 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
  
-@@ -1491,7 +1491,7 @@ Chromium is unable to recover your settings.
-           To get your passwords and more on all your devices, sign in to Chromium
+@@ -1503,7 +1503,7 @@ Chromium is unable to recover your settings.
+           To get your extensions and more on all your devices, sign in to Chromium
          </message>
          <message name="IDS_SIGNIN_DICE_WEB_INTERCEPT_BUBBLE_CHROME_SIGNIN_SUBTITLE_WITH_BOOKMARKS" desc="Subtitle of the Chromium Signin Bubble intercept that is shown when a signed out user signs in on the web with it's first account.">
 -          To get your passwords, bookmarks, and more on all your devices, sign in to GCSA Aegis
@@ -295,7 +295,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
          <message name="IDS_SIGNIN_DICE_WEB_INTERCEPT_BUBBLE_CHROME_SIGNIN_SUBTITLE_SUPERVISED" desc="This string is the body of a promotion about signing in to Chromium with the user's Google Account. It explains the overarching user benefit of signing in: Kids of a certain age are motivated to get their parents’ help staying safer online, so the tone should be motivating. We want users to understand why signing in is beneficial, and click 'Continue as name' to sign in to their Google Account.">
            To stay safer online with your parent’s choices, sign in to Chromium
-@@ -1601,45 +1601,45 @@ Chromium is unable to recover your settings.
+@@ -1613,45 +1613,45 @@ Chromium is unable to recover your settings.
  
        <!-- Profile Menu -->
        <message name="IDS_PROFILE_MENU_SIGNIN_PROMO_BUTTON" meaning="Button" desc="Text for the button in the sign-in promo in the profile menu when the used is signed out.">
@@ -353,7 +353,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
        </if>
  
-@@ -1756,7 +1756,7 @@ Chromium is unable to recover your settings.
+@@ -1768,7 +1768,7 @@ Chromium is unable to recover your settings.
        <if expr="not is_android">
          <!-- Password Manager Tutorial Strings -->
          <message name="IDS_TUTORIAL_PASSWORD_MANAGER_OPEN_APP_MENU" desc="The description of the 'open add menu' step in password manager tutorial">
@@ -362,7 +362,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
          <message name="IDS_TUTORIAL_PASSWORD_MANAGER_CLICK_PASSWORD_MANAGER" desc="The description of the 'click password manager' step in password manager tutorial">
            Click “Password Manager”
-@@ -2886,7 +2886,7 @@ Chromium is unable to recover your settings.
+@@ -2913,7 +2913,7 @@ Chromium is unable to recover your settings.
            <ph name="SHORTCUT">$1<ex>CTRL+SHIFT+M</ex></ph> can switch between Chromium profiles
          </message>
          <message name="IDS_PASSWORD_MANAGER_IPH_BODY_WEB_APP_PROFILE_SWITCH" desc="Body of the in Product Help for profile switching shown in the password manager web app.">
@@ -371,7 +371,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
  
          <!-- Web Signout Intercept IPH -->
-@@ -2902,7 +2902,7 @@ Chromium is unable to recover your settings.
+@@ -2929,7 +2929,7 @@ Chromium is unable to recover your settings.
            Stay safe with Password Manager
          </message>
          <message name="IDS_FEATURE_SHOWCASE_PASSWORD_MANAGER_SUBTITLE" desc="Description for the Password Manager page in the Feature Showcase.">
@@ -380,7 +380,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </message>
  
          <!-- Feature Showcase - Lens -->
-@@ -3526,10 +3526,10 @@ Chromium is unable to recover your settings.
+@@ -3571,10 +3571,10 @@ Chromium is unable to recover your settings.
  
        <!-- UNO Promo strings for bookmarks -->
        <message name="IDS_BOOKMARK_INSTALLED_PROMO_EXPLICIT_SIGNIN_MESSAGE" desc="Text of the promo displayed at the bottom of the bookmark bubble asking the user to enable UNO.">
@@ -393,7 +393,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
        </message>
  
        <!-- Dice Migration strings -->
-@@ -3544,12 +3544,12 @@ Chromium is unable to recover your settings.
+@@ -3589,12 +3589,12 @@ Chromium is unable to recover your settings.
        <if expr="not is_android">
          <if expr="use_titlecase">
            <message name="IDS_PROFILE_MENU_ACCOUNT_SETTINGS_BUTTON" desc="Button in the avatar menu bubble view for opening Chrome account settings.">
@@ -409,7 +409,7 @@ index cacf8acbeb61ec5eda92fa39bd1f079cc194845f..c65559b2c74135c47518124f47c06241
          </if>
        </if>
 diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
-index 0b4d9728bfab1b15c7c5efe400d193b9890ee8a8..9fc1b17169ef3c82a4ddc381f2afeadb2433182b 100644
+index e05e7991425236c3b8b6769f0b693353dd295c1f..dc28c0aba92fa440586454d8c193b4d719bf4545 100644
 --- a/chrome/app/resources/chromium_strings_zh-CN.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
 @@ -934,8 +934,8 @@ Chromium 无法恢复您的设置。</translation>
@@ -496,7 +496,7 @@ index 0b4d9728bfab1b15c7c5efe400d193b9890ee8a8..9fc1b17169ef3c82a4ddc381f2afeadb
  </translationbundle>
 \ No newline at end of file
 diff --git a/chrome/app/resources/chromium_strings_zh-HK.xtb b/chrome/app/resources/chromium_strings_zh-HK.xtb
-index 7866d98ef39a1150772c9a339c9146c13a63addf..6ad2116e63884370d80a726c24039e2ca7512602 100644
+index dd7ee589dc804d2d70a3fa309f3227c47060dcc1..d12ae422d626c20e5571867c13e824abbbf7ebf6 100644
 --- a/chrome/app/resources/chromium_strings_zh-HK.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-HK.xtb
 @@ -935,8 +935,8 @@ Chromium 無法復原您的設定。</translation>
@@ -583,7 +583,7 @@ index 7866d98ef39a1150772c9a339c9146c13a63addf..6ad2116e63884370d80a726c24039e2c
  </translationbundle>
 \ No newline at end of file
 diff --git a/chrome/app/resources/chromium_strings_zh-TW.xtb b/chrome/app/resources/chromium_strings_zh-TW.xtb
-index ca91feadc725b5e933b2bdb7cd5e5c6caa60555b..320be40b1bfafcd5e3a37aefee7a256c6bc32b17 100644
+index 27ac5d3d30b551ff1b47e6d61329024452ad477c..56e70b1d177510d4881e84c6c1a8318b2171f338 100644
 --- a/chrome/app/resources/chromium_strings_zh-TW.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-TW.xtb
 @@ -931,8 +931,8 @@ Chromium 無法復原你的設定。</translation>
@@ -670,7 +670,7 @@ index ca91feadc725b5e933b2bdb7cd5e5c6caa60555b..320be40b1bfafcd5e3a37aefee7a256c
  </translationbundle>
 \ No newline at end of file
 diff --git a/chrome/app/settings_strings.grdp b/chrome/app/settings_strings.grdp
-index 7a12340823f6430053a330cd88e76a8c57fd6bbc..58ae8c07fd5ed7e9864258e1926b0632973309d5 100644
+index e084ddfbed8a72cfd1ea468d83d8ed2e976dd0f9..6f81cefd391e9ba9544fe835ec1b8a2af5e5426a 100644
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
 @@ -1434,8 +1434,8 @@
@@ -895,7 +895,7 @@ index 4bb68d7322f63c4e274ca3dd8833663f51121a73..1c09caeb55feb9c8c519dffb837c8e37
    <defs>
      <linearGradient id="brand-gradient" gradientUnits="userSpaceOnUse" x1="179" y1="512" x2="857" y2="512">
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index bad77053c03e449bf19c8bc9b8059e97adbdd2c0..a6a56b8c78c0bb8ac4473a9cc5fa51fc3c6e7715 100644
+index 67f6722e969ae496f3c27aef60c1e397e7c9ac45..2e4a1c3a603f2217d0d36ed76960410ab7924850 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -2512,8 +2512,8 @@ void AppMenuModel::Build() {

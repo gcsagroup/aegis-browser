@@ -12,7 +12,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/resources/settings/people_page/people_page.ts b/chrome/browser/resources/settings/people_page/people_page.ts
-index 0d92503179e6ff1f86d99fe2066ee53a670cbeb2..7870a07a1f0286fbd43bf9bcdd0a21f2e5ceb8a4 100644
+index f7c8feeabb487596409f5398a9ba47b858550248..9ece1c11e3ec8a2618b6099215884df30e47dd9b 100644
 --- a/chrome/browser/resources/settings/people_page/people_page.ts
 +++ b/chrome/browser/resources/settings/people_page/people_page.ts
 @@ -212,7 +212,7 @@ export class SettingsPeoplePageElement extends SettingsPeoplePageElementBase {
@@ -40,7 +40,7 @@ index da6f74662902498e22e1aa34187b5a6619ece20a..c79bee6d936acb493e49a9b9c1c4cd49
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/test/data/webui/settings/people_page_test.ts b/chrome/test/data/webui/settings/people_page_test.ts
-index 8b0b665d42e6ff3ea2727dcd4d3dcfa7583cfc90..fb042dbaeac34010faa7ac3ce366ae2b73815541 100644
+index c5fc94d2ef20695fbc02b723e4b3ba3eb6c686df..f88fc2762bc9d407a3ff271c3129a5a108aa52a3 100644
 --- a/chrome/test/data/webui/settings/people_page_test.ts
 +++ b/chrome/test/data/webui/settings/people_page_test.ts
 @@ -514,7 +514,7 @@ suite('AegisLocalProfileOnly', function() {

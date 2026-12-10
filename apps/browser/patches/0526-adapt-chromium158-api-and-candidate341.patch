@@ -65,7 +65,7 @@ index ad3e77e61eddd4b186ab59e9cf516626642af764..950ff1f67afd930b5ef6fa7dde72d966
    ASSERT_EQ(2, browser()->GetTabStripModel()->count());
    Gesture(host(), "UL");
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index f8a4f57692dc04ff16d957fde84403b501ad513d..1ad2966a9dd330cd16917679f39845c9d1c88a5d 100644
+index c0abcbd05641dc6c856e272609c9b00d319e5b3d..d5c25fee31cc1e81761ea452618a11def9cd4bae 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -527,7 +527,7 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,

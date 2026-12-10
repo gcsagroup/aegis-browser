@@ -11,7 +11,7 @@ const read = path => readFileSync(new URL(path, settings), 'utf8');
 
 test('标题使用原生工具栏尺寸，功能设置和关于入口各有独立图标', t => {
   // 以桌面 Aegis 分支的实际模板和样式验证标题间距、窄屏收起和侧栏图标语义。
-  const dom = new JSDOM(read('settings_ui/settings_ui.html') + read('settings_menu/settings_menu.html'));
+  const dom = new JSDOM(read('settings_ui/settings_ui.html.ts') + read('settings_menu/settings_menu.html.ts'));
   t.after(() => dom.window.close());
   const {document} = dom.window;
   const style = document.createElement('style');

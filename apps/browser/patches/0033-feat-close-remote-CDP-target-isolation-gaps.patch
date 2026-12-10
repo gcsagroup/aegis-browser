@@ -236,7 +236,7 @@ index 0ee50b21da95645d2cefeca89aa61b3837a759c9..8cd260d35204caa10ba31f698983764e
      return agent_host_ ? agent_host_->GetFaviconURL() : GURL();
    }
 diff --git a/chrome/browser/devtools/chrome_devtools_session.cc b/chrome/browser/devtools/chrome_devtools_session.cc
-index 41be668daa232d370fbddb4111f59afc728ccbbc..ea4bb6918605acd52c336246d19f96d5ac066fe2 100644
+index 6dfa60f1842bac669a68dcaa8e10de894b0298bc..d44811598e76d39111595a846ebd83aba1ce0edc 100644
 --- a/chrome/browser/devtools/chrome_devtools_session.cc
 +++ b/chrome/browser/devtools/chrome_devtools_session.cc
 @@ -102,7 +102,8 @@ ChromeDevToolsSession::ChromeDevToolsSession(
@@ -424,7 +424,7 @@ index e1424aa52cbf60d3de12a509f7eb815a390a32bc..70c984634e591c72bbc7d7eba9cd5bf5
  
  #endif  // CHROME_BROWSER_DEVTOOLS_PROTOCOL_BROWSER_HANDLER_H_
 diff --git a/chrome/browser/devtools/protocol/browser_handler_android.cc b/chrome/browser/devtools/protocol/browser_handler_android.cc
-index 1c71e149fe186cd2d2cb4ee89a45c306e4d3a78f..3d7789e7cbfbe88e58db7febf248b65d8703d2a5 100644
+index 85000ca2874be70e97d786fbdbbe49b78b231e87..112a78641fd3ae7d022ff2656ceba9f52de52957 100644
 --- a/chrome/browser/devtools/protocol/browser_handler_android.cc
 +++ b/chrome/browser/devtools/protocol/browser_handler_android.cc
 @@ -113,8 +113,9 @@ BrowserHandlerAndroid::BuildBrowserWindowBounds(ui::BaseWindow* window) {
@@ -479,7 +479,7 @@ index 65c8b83cdf3a9551f93c9dff719e9c5c39970a89..877c2f43f4b7c2e9f681652a6701fb2c
    base::flat_map<BrowserWindowInterface*, base::CallbackListSubscription>
        window_close_subscriptions_;
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index a45d5e2be6f8f518af793b2e9252c258acc538ee..d412acb1498949fb0ab7234ccb09bccbf411863b 100644
+index a0918a1519ce61054776549ae5e63f3d7f6360f8..e9120314ad71c1ccc7c5c1ca8730b6071e724b3c 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -2,6 +2,7 @@
@@ -487,10 +487,10 @@ index a45d5e2be6f8f518af793b2e9252c258acc538ee..d412acb1498949fb0ab7234ccb09bccb
  // found in the LICENSE file.
  
 +#include <map>
+ #include <optional>
  #include <set>
  #include <string>
- #include <string_view>
-@@ -66,6 +67,7 @@
+@@ -73,6 +74,7 @@
  #include "content/public/browser/render_frame_host.h"
  #include "content/public/browser/render_process_host.h"
  #include "content/public/browser/ssl_status.h"
@@ -498,24 +498,20 @@ index a45d5e2be6f8f518af793b2e9252c258acc538ee..d412acb1498949fb0ab7234ccb09bccb
  #include "content/public/browser/web_contents.h"
  #include "content/public/common/content_features.h"
  #include "content/public/common/content_switches.h"
-@@ -92,6 +94,7 @@
- #include "ui/base/window_open_disposition.h"
+@@ -99,6 +101,7 @@
+ #include "ui/base/page_transition_types.h"
  #include "ui/gfx/codec/png_codec.h"
  #include "url/origin.h"
 +#include "url/url_constants.h"
  
  #if BUILDFLAG(IS_ANDROID)
  #include "base/android/android_info.h"
-@@ -369,12 +372,82 @@ class AegisRemoteDevToolsProtocolTest : public DevToolsProtocolTestBase {
+@@ -376,12 +379,82 @@ class AegisRemoteDevToolsProtocolTest : public DevToolsProtocolTestBase {
   private:
    bool IsRemoteDebuggingClient() override { return true; }
  
 -  void RegisterRemoteDebuggingTarget(std::string_view target_id) override {
 -    owned_target_ids_.emplace(target_id);
--  }
--
--  bool OwnsRemoteDebuggingTarget(std::string_view target_id) override {
--    return owned_target_ids_.contains(target_id);
 +  void RegisterRemoteDebuggingTarget(
 +      std::string_view target_id,
 +      const content::WeakDocumentPtr& target_document) override {
@@ -532,8 +528,10 @@ index a45d5e2be6f8f518af793b2e9252c258acc538ee..d412acb1498949fb0ab7234ccb09bccb
 +    auto& targets = target_creation_in_progress_ ? provisional_target_documents_
 +                                                 : owned_target_documents_;
 +    targets.insert_or_assign(id, target_document);
-+  }
-+
+   }
+ 
+-  bool OwnsRemoteDebuggingTarget(std::string_view target_id) override {
+-    return owned_target_ids_.contains(target_id);
 +  bool OwnsRemoteDebuggingTarget(
 +      std::string_view target_id,
 +      const content::WeakDocumentPtr& target_document) override {
@@ -595,7 +593,7 @@ index a45d5e2be6f8f518af793b2e9252c258acc538ee..d412acb1498949fb0ab7234ccb09bccb
    }
  
    void BeginRemoteDebuggingTargetCreation() override {
-@@ -383,13 +456,17 @@ class AegisRemoteDevToolsProtocolTest : public DevToolsProtocolTestBase {
+@@ -390,13 +463,17 @@ class AegisRemoteDevToolsProtocolTest : public DevToolsProtocolTestBase {
  
    void EndRemoteDebuggingTargetCreation() override {
      target_creation_in_progress_ = false;
@@ -614,7 +612,7 @@ index a45d5e2be6f8f518af793b2e9252c258acc538ee..d412acb1498949fb0ab7234ccb09bccb
    bool target_creation_in_progress_ = false;
  };
  
-@@ -441,6 +518,30 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,
+@@ -448,6 +525,30 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,
    EXPECT_TRUE(found_http_target);
    EXPECT_FALSE(found_internal_target);
  
@@ -645,7 +643,7 @@ index a45d5e2be6f8f518af793b2e9252c258acc538ee..d412acb1498949fb0ab7234ccb09bccb
    const base::DictValue* attach_result = SendCommandSync(
        "Target.attachToTarget",
        base::DictValue().Set("targetId", http_target_id).Set("flatten", true));
-@@ -455,9 +556,175 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,
+@@ -462,9 +563,175 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,
    EXPECT_EQ("No target with given id found", *error()->FindString("message"));
  }
  
@@ -821,7 +819,7 @@ index a45d5e2be6f8f518af793b2e9252c258acc538ee..d412acb1498949fb0ab7234ccb09bccb
  
    const base::DictValue* create_result = SendCommandSync(
        "Target.createTarget", base::DictValue().Set("url", "about:blank"));
-@@ -466,13 +733,22 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,
+@@ -473,13 +740,22 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,
    ASSERT_TRUE(target_id);
    const std::string created_target_id = *target_id;
  
@@ -848,7 +846,7 @@ index a45d5e2be6f8f518af793b2e9252c258acc538ee..d412acb1498949fb0ab7234ccb09bccb
  
    AegisOtherRemoteDevToolsProtocolClient other_remote_client;
    other_remote_client.AttachToBrowserTarget();
-@@ -490,6 +766,61 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,
+@@ -497,6 +773,61 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,
    EXPECT_EQ("No target with given id found",
              *other_remote_client.command_error()->FindString("message"));
    other_remote_client.DetachProtocolClient();
@@ -979,7 +977,7 @@ index ca7c2afad6be19224a2478c3e42bdc19cfaf22a1..95300ed8bbfcc4d24c61a88dec9aa85e
    std::unique_ptr<protocol::Extensions::Frontend> frontend_;
    base::WeakPtrFactory<ExtensionsHandler> weak_factory_{this};
 diff --git a/chrome/browser/devtools/protocol/target_handler.cc b/chrome/browser/devtools/protocol/target_handler.cc
-index 6a435425529d63b5c0f6382762ecb87bd5d643b7..b0875a415123fd1e617c42813620d0fc43e70898 100644
+index 895639fb0409917431e1ed685cd9f1660d400f60..25665611e4b13c6650aa2fac84b4691856482bb7 100644
 --- a/chrome/browser/devtools/protocol/target_handler.cc
 +++ b/chrome/browser/devtools/protocol/target_handler.cc
 @@ -26,6 +26,8 @@
@@ -1363,7 +1361,7 @@ index 78239cec61e62aa2d549e461d9cd332576b511b2..edda3a66f4bd71c135740c546e43de55
    static int s_force_creation_count_;
  };
 diff --git a/content/browser/devtools/devtools_agent_host_impl_unittest.cc b/content/browser/devtools/devtools_agent_host_impl_unittest.cc
-index 6a4fc71e66e38a0f1232e381c2e3be3de20df2b4..a49960f8d02c268c7372bd7b1dcf469c29a6ef49 100644
+index a6668698e62413b5b080444213d0154aa20545eb..e6f921153440eddd917e17110cfc89571f4248a4 100644
 --- a/content/browser/devtools/devtools_agent_host_impl_unittest.cc
 +++ b/content/browser/devtools/devtools_agent_host_impl_unittest.cc
 @@ -257,6 +257,7 @@ class TestExternalAgentDelegate : public DevToolsExternalAgentProxyDelegate {
@@ -1375,7 +1373,7 @@ index 6a4fc71e66e38a0f1232e381c2e3be3de20df2b4..a49960f8d02c268c7372bd7b1dcf469c
    std::string GetFrontendURL() override { return std::string(); }
    bool Activate() override { return false; }
 diff --git a/content/browser/devtools/devtools_http_handler.cc b/content/browser/devtools/devtools_http_handler.cc
-index 3de65fecde0dde143e1c9c7cf4d4dbb0b564e52f..3f146d1d69a9ded1ac35b58df6cee729e59b55ae 100644
+index 1e2bda5fce7525bbb3c105ffe92a6f189eb69eb9..dec28145befbd744d7047ce48c92afe02ac62c5a 100644
 --- a/content/browser/devtools/devtools_http_handler.cc
 +++ b/content/browser/devtools/devtools_http_handler.cc
 @@ -8,10 +8,12 @@
@@ -1964,7 +1962,7 @@ index 619a5a7d36507c2fdae2af63c10aa81537904396..3978223a03adafe7e057091a7275e0a0
         TestRejectsWebSocketConnectionsWithOrigin) {
    int port = StartServer();
 diff --git a/content/browser/devtools/devtools_pipe_handler.cc b/content/browser/devtools/devtools_pipe_handler.cc
-index 2203e8ac0847cc8a13bf49c07755f09bb6ba915e..29bff9caf8f3ecaf5a86f132ceb4184ac215c3cb 100644
+index bd7efd304dbaab61407fec0b928ae8d600ba3b43..353e34b018a645013ee004f1878c9ca2b96fdd06 100644
 --- a/content/browser/devtools/devtools_pipe_handler.cc
 +++ b/content/browser/devtools/devtools_pipe_handler.cc
 @@ -34,6 +34,7 @@
@@ -2314,18 +2312,10 @@ index b1024a1cf1a7be31795fb9f6437356cc4a221d0f..84dee3a03fac9e865872d4bcdca6d67d
  
  }  // namespace content
 diff --git a/content/browser/devtools/protocol/page_handler.cc b/content/browser/devtools/protocol/page_handler.cc
-index d9a6aaa5e300162b86550a31a050240d62ab164f..4db62672e04fa93aac2db10c2e8b4f0ee474dc5e 100644
+index 5a2a450ea5a3f01d7bd21ef420ec0282dd7254a4..a2ebbfb2d15fe22ba7d5479dad5a9a4d4708ed5d 100644
 --- a/content/browser/devtools/protocol/page_handler.cc
 +++ b/content/browser/devtools/protocol/page_handler.cc
-@@ -35,6 +35,7 @@
- #include "content/browser/back_forward_cache/back_forward_cache_disable.h"
- #include "content/browser/back_forward_cache/back_forward_cache_metrics.h"
- #include "content/browser/devtools/devtools_agent_host_impl.h"
-+#include "content/browser/devtools/devtools_manager.h"
- #include "content/browser/devtools/devtools_session.h"
- #include "content/browser/devtools/protocol/browser_handler.h"
- #include "content/browser/devtools/protocol/devtools_mhtml_helper.h"
-@@ -100,6 +101,25 @@ constexpr char kCommandIsOnlyAvailableAtTopTarget[] =
+@@ -103,6 +103,25 @@ constexpr char kCommandIsOnlyAvailableAtTopTarget[] =
      "Command can only be executed on top-level targets";
  constexpr char kErrorNotAttached[] = "Not attached to a page";
  constexpr char kErrorInactivePage[] = "Not attached to an active page";
@@ -2351,7 +2341,7 @@ index d9a6aaa5e300162b86550a31a050240d62ab164f..4db62672e04fa93aac2db10c2e8b4f0e
  
  using BitmapEncoder =
      base::RepeatingCallback<std::optional<std::vector<uint8_t>>(
-@@ -989,6 +1009,11 @@ Response PageHandler::CheckNavigationAllowed(const GURL& url) {
+@@ -992,6 +1011,11 @@ Response PageHandler::CheckNavigationAllowed(const GURL& url) {
      return Response::ServerError("Navigating to local URL is not allowed");
    }
  
@@ -2363,7 +2353,7 @@ index d9a6aaa5e300162b86550a31a050240d62ab164f..4db62672e04fa93aac2db10c2e8b4f0e
    // chrome-untrusted:// WebUIs might perform high-privileged actions on
    // navigation, disallow navigation to them unless the client is trusted.
    if ((inner_url.SchemeIs(kChromeUIUntrustedScheme) ||
-@@ -1282,15 +1307,25 @@ Response PageHandler::GetNavigationHistory(
+@@ -1285,15 +1309,25 @@ Response PageHandler::GetNavigationHistory(
    }
  
    NavigationController& controller = host_->frame_tree()->controller();
@@ -2396,7 +2386,7 @@ index d9a6aaa5e300162b86550a31a050240d62ab164f..4db62672e04fa93aac2db10c2e8b4f0e
          !CheckNavigationAllowed(entry->GetURL()).IsError() &&
          !CheckNavigationAllowed(entry->GetUserTypedURL()).IsError();
 diff --git a/content/browser/devtools/protocol/target_handler.cc b/content/browser/devtools/protocol/target_handler.cc
-index 3de879af74c54faf89dcc763726ecda4c732fd70..5ddbe8572bdbea2713bb87aadf5e1b9703d70ec0 100644
+index 2e687b925eae3854ec684d9304e64ed8547c95b5..9cc5ac9d9b6adb3a41028728c0140ed6779ce9d3 100644
 --- a/content/browser/devtools/protocol/target_handler.cc
 +++ b/content/browser/devtools/protocol/target_handler.cc
 @@ -36,6 +36,9 @@
@@ -2611,7 +2601,7 @@ index 3de879af74c54faf89dcc763726ecda4c732fd70..5ddbe8572bdbea2713bb87aadf5e1b97
    return Response::Success();
  }
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index 7cda5e1997bfe6c0aee5bd98102e139eebbf9ea4..ca387ba37550ad03626769231d3b281ed545d492 100644
+index 5322e0f2d428ec4eee77a8c1ff0b40c4835955f3..14e63ff684bf5eeba94189f23481406426ddd053 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
 @@ -401,6 +401,38 @@ bool RenderFrameDevToolsAgentHost::AttachSession(DevToolsSession* session) {
@@ -2708,7 +2698,7 @@ index 7cda5e1997bfe6c0aee5bd98102e139eebbf9ea4..ca387ba37550ad03626769231d3b281e
           (agent_host &&
            manager->delegate()->AllowRemoteDebuggingTargetOperation(
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.h b/content/browser/devtools/render_frame_devtools_agent_host.h
-index d95a49626360448118bdf53c1a56d6182f7c1d09..1577ea3f776e228d9d6398b635f8e926a8789e24 100644
+index 241f8cffaeb7f4690d7a19d62c25d523a8cf1c1f..84f2e88bf6d9dd5c4832ceae985d2f14765898ad 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.h
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.h
 @@ -147,6 +147,8 @@ class CONTENT_EXPORT RenderFrameDevToolsAgentHost

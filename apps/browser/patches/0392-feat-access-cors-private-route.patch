@@ -293,7 +293,7 @@ index 5451d0f6f7c77f71e733bc93be7cf40b38813b9c..46945eb13af7784813662fd8ad3aeb43
    // This has the same lifetime as `network_loader_factory_`, and should be used
    // when non-null to create optimized URLLoaders which can call URLLoaderClient
 diff --git a/services/network/cors/cors_url_loader_factory.cc b/services/network/cors/cors_url_loader_factory.cc
-index 977beefb1da303875f6ddf46b233316b11d17425..d53b43c293ea007932f37008ed180e8bb2d7f591 100644
+index 6ab28ad68295d1ddcb8071a36c9d7d4523c04a38..3b16bf1dce05dd737bdb94211a8ce6c79d3f5809 100644
 --- a/services/network/cors/cors_url_loader_factory.cc
 +++ b/services/network/cors/cors_url_loader_factory.cc
 @@ -3,6 +3,8 @@
@@ -408,7 +408,7 @@ index 977beefb1da303875f6ddf46b233316b11d17425..d53b43c293ea007932f37008ed180e8b
      inner_url_loader_factory->CreateLoaderAndStart(
          std::move(receiver), request_id, options, resource_request,
 diff --git a/services/network/cors/cors_url_loader_factory.h b/services/network/cors/cors_url_loader_factory.h
-index 721ec760dfbea98eb80952451f47cf71cd917196..cd1ce2b7f392c3df2fa740e8b03c17b69fc24dad 100644
+index fea2d89b3f6b084b01bad0ed755280cd8e3e834f..09f542e721669b9c590a54eaea70ed351ba6edea 100644
 --- a/services/network/cors/cors_url_loader_factory.h
 +++ b/services/network/cors/cors_url_loader_factory.h
 @@ -28,6 +28,8 @@
@@ -437,7 +437,7 @@ index 721ec760dfbea98eb80952451f47cf71cd917196..cd1ce2b7f392c3df2fa740e8b03c17b6
  
    // Methods for use by network::URLLoaderFactory.
 diff --git a/services/network/url_loader_factory.cc b/services/network/url_loader_factory.cc
-index 541b9e627d41503f8b17984e15a7e6359d0df1ea..6777fef68b6f4da5b27776651402342a3a2f6842 100644
+index f561b9d5cb200ff820842c853e7995cc93953022..e900db736f7e707c90ea0d426ec1ed650df1a5e4 100644
 --- a/services/network/url_loader_factory.cc
 +++ b/services/network/url_loader_factory.cc
 @@ -203,11 +203,20 @@ void URLLoaderFactory::CreateLoaderAndStartWithSyncClient(
@@ -472,7 +472,7 @@ index 541b9e627d41503f8b17984e15a7e6359d0df1ea..6777fef68b6f4da5b27776651402342a
    cors_url_loader_factory_->OnURLLoaderCreated(std::move(loader));
  }
 diff --git a/services/network/url_loader_factory.h b/services/network/url_loader_factory.h
-index 233a6425d8ccdd87172d0df186bedccab99d5585..9c9f942527438553e541a7727a06f8bfd433be1d 100644
+index 71d18a543b3b50e6b427b3a2f33737f06c2741fd..01326ca79f0fe34542a4807d49c1cb11527c84b4 100644
 --- a/services/network/url_loader_factory.h
 +++ b/services/network/url_loader_factory.h
 @@ -6,6 +6,7 @@

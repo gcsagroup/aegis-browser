@@ -46,7 +46,7 @@ index 5293e3677628f252b265d0224f0840d25ab86b85..d149af7ed240e5a83cd65d90aa71fcae
      const querySubmitted = this.querySubmitted_;
      this.querySubmitted_ = false;
 diff --git a/chrome/browser/resources/omnibox_popup/aim/omnibox_composebox.ts b/chrome/browser/resources/omnibox_popup/aim/omnibox_composebox.ts
-index b335ec24a412f82d6ef97feb67ff0fd36c581f77..65c1aba117977ae71b1e8313f64df7c098ec4d3c 100644
+index 23e8c62037e3f08cf6b33f1b3c9a7beb547c2a3a..50bd7bcb54f4738e42e3ca9ed548a668962d6868 100644
 --- a/chrome/browser/resources/omnibox_popup/aim/omnibox_composebox.ts
 +++ b/chrome/browser/resources/omnibox_popup/aim/omnibox_composebox.ts
 @@ -194,6 +194,7 @@ export class OmniboxComposeboxElement extends ComposeboxEmbedderMixin
@@ -122,7 +122,7 @@ index b335ec24a412f82d6ef97feb67ff0fd36c581f77..65c1aba117977ae71b1e8313f64df7c0
    // the menu is open, even if the mouse doesn't move out of the button
    // area after clicking.
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index 2c143536e4611aca398d6f7252d6ee71b049cf9c..14f69b246c0223345c939257cc0a1b2a57a4acb6 100644
+index 0c1f0ecf9ff8dba1d7a71b1753cc05fde19197ff..8927ef47c6ffedb9ada2e3e8a7111f7a1fc3d7e9 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -1181,6 +1181,50 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
@@ -371,7 +371,7 @@ index 2c143536e4611aca398d6f7252d6ee71b049cf9c..14f69b246c0223345c939257cc0a1b2a
                         BackgroundEmbeddedPromptCloseDoesNotActivateAim) {
    ASSERT_NO_FATAL_FAILURE(ShowFocusedAimPopup());
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
-index e792b306d8de7f111c7641c4212b88c7786576be..f3c7c766b55201f3e732368d4346c96a890a6106 100644
+index 72f67b1e373f7189b516f623e3c8f03090089142..0fcc508dded72b3d4adde4f6949895c5817173f7 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
 @@ -126,7 +126,9 @@ bool OmniboxPopupAimPresenter::
@@ -410,7 +410,7 @@ index e792b306d8de7f111c7641c4212b88c7786576be..f3c7c766b55201f3e732368d4346c96a
      RequestFocusAndFocusInput();
    }
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
-index 62116483610cf01e5678034a84030466a690237b..0b9e8bf115cc2b2af1326de1beb4b16b0711f21f 100644
+index a7cdc25e42a6656d5b8907faa1952cdde9dca1b2..cfaea74e20fd155fcdb4740a9c56cb33b93cfa2c 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
 @@ -171,6 +171,7 @@ void OmniboxPopupFullPresenter::Show() {
@@ -464,19 +464,19 @@ index 62116483610cf01e5678034a84030466a690237b..0b9e8bf115cc2b2af1326de1beb4b16b
    forward_events_timer_.Stop();
    popup_widget_observation_.Reset();
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h
-index 26c55952374aaacaac9c0b7b8d7c58b90a9e4099..75c89cb7605fa2581d7d249344c3069fcd10e091 100644
+index e3bb0f6e6fd27d08dd6e29253d22928f7206a290..85108d78147fb2c6bbad824ee3ef771476feba5e 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h
-@@ -155,7 +155,7 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
-   // active. Any other window taking activation, including a bubble anchored to
-   // the browser window, blurs it, as with the Views omnibox.
+@@ -245,7 +245,7 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
+   // the browser window, blurs it, as with the Views omnibox. On ChromeOS, the
+   // system emoji picker is the exception, until it closes.
    void BlurIfBrowserOrPopupInactive();
 -  void OnPermissionPromptDeactivated(base::WeakPtr<views::Widget> widget);
 +  void OnPermissionPromptDeactivated();
    // If the omnibox is focused with the full popup open, blurs it after another
    // window, such as a bubble, took activation, and sets what the browser window
-   // restores focus to when it's reactivated.
-@@ -235,6 +235,9 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
+   // restores focus to when it's reactivated. If a modal dialog took
+@@ -364,6 +364,9 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
    // Pending asynchronous focus and activation task.
    base::CancelableOnceClosure pending_focus_task_;
  
@@ -487,11 +487,11 @@ index 26c55952374aaacaac9c0b7b8d7c58b90a9e4099..75c89cb7605fa2581d7d249344c3069f
    // window held activation, leaving the omnibox focused with the popup open
    // but inactive. Cleared once the browser window or popup is activated again,
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-index 60e86c7e7bbf59e24ebc2a0c8e506492aa5cf352..dabacaa963c99822edbc83479b4343c1d485728c 100644
+index 8b4c8b120865d443eacbadd417a802c7f9a20c62..57d38a27c36c6e29948f0ec982f844d4a6865fe2 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-@@ -959,10 +959,6 @@ bool OmniboxPopupPresenterBase::IsPermissionPromptPreventingClose() const {
-   return IsPermissionPromptShowing() || is_handling_prompt_dismissal_;
+@@ -1202,10 +1202,6 @@ bool OmniboxPopupPresenterBase::DeferReshowPopup() {
+   return false;
  }
  
 -bool OmniboxPopupPresenterBase::IsPermissionPromptFocusRestorePending() const {
@@ -502,7 +502,7 @@ index 60e86c7e7bbf59e24ebc2a0c8e506492aa5cf352..dabacaa963c99822edbc83479b4343c1
      const views::Widget* browser_widget) const {
    if (!browser_widget || !IsPermissionPromptShowing()) {
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
-index f200a0e51dbb7134547cddb21081904efaaf559c..6b1863882bfd6c180abe1e771a1f4437af96a4b2 100644
+index 56dab8147063bf200318a212fe7c6c8e831b1bab..6e727c794eef5ff09aae3fa579cec245fd83d67e 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 @@ -335,7 +335,7 @@ class OmniboxPopupPresenterBase

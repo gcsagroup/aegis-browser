@@ -37,7 +37,7 @@ index dbb575ae3e2469f195b5b6d75edfbbe9355dbbad..aaad1710ca1ad3929a29b88e875f3133
    return prefs_->GetBoolean(prefs::kFingerprintGuardEnabled);
  }
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 2deb39317b8dca9aec9e0aa5bb1285dead95a453..f95cc75318123191c8d73e043ab922a228172f4f 100644
+index 6baca32d4d440918b2905c410041f57f155c18bc..de0bde52bad3acc8e9a372001fe96df134655f65 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -6202,7 +6202,9 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
@@ -144,7 +144,7 @@ index e8a78b8b848dd0548f564af82e69c6a92187574c..58b73bee1686d57a47f1b92a72fedca7
  }
  
 diff --git a/third_party/blink/common/BUILD.gn b/third_party/blink/common/BUILD.gn
-index 14ec735277f75a8b023c7438d5536231d823013f..8a4b0bf672b6bcaa210ebc60aec0711a6de95c7a 100644
+index debd85e08711c5eb377dbe01554f92cccc872792..fa2549962e55d8dd842711f30662b55594232af6 100644
 --- a/third_party/blink/common/BUILD.gn
 +++ b/third_party/blink/common/BUILD.gn
 @@ -135,6 +135,7 @@ source_set("common") {
@@ -211,7 +211,7 @@ index 0000000000000000000000000000000000000000..f35769ddd398187a7c3c5f2ee0c773b2
 +
 +}  // namespace blink::aegis
 diff --git a/third_party/blink/public/common/BUILD.gn b/third_party/blink/public/common/BUILD.gn
-index cada4d794bc822c3cf83e8c0b719f0d6da490f54..7baef4adc0b2438797a550b0dbaaad63ba33edef 100644
+index 5fa29cbf5c49784cfde7bd3095f1a4b7d097df1b..b104ce5c79f462d07aad2fe63f6c677be4b59b91 100644
 --- a/third_party/blink/public/common/BUILD.gn
 +++ b/third_party/blink/public/common/BUILD.gn
 @@ -151,6 +151,7 @@ source_set("headers") {
@@ -253,7 +253,7 @@ index 0000000000000000000000000000000000000000..5fb108a04a82a79a0d85f34138ad0b5e
 +
 +#endif  // THIRD_PARTY_BLINK_PUBLIC_COMMON_AEGIS_FINGERPRINT_GUARD_H_
 diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
-index a96e9c9df209abba41bccf9d348eee89058b5f83..af030a1789fc2163310b52bd284af0fb6ddd09d0 100644
+index bf9c2c4b6485a2cf28df4daffb56673d52779a91..db689e4324d914a42644f3737be91c5881796b94 100644
 --- a/third_party/blink/renderer/core/BUILD.gn
 +++ b/third_party/blink/renderer/core/BUILD.gn
 @@ -24,6 +24,7 @@ import("//third_party/blink/renderer/core/animation/build.gni")
@@ -491,7 +491,7 @@ index 0000000000000000000000000000000000000000..b50851081fa1094717b12265b3ad8703
 +
 +#endif  // THIRD_PARTY_BLINK_RENDERER_CORE_AEGIS_FARBLING_H_
 diff --git a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
-index 5d9d963d79a9457b85372bfa38701b5c75b6eda6..51c152432f55e5888ee1f4c7f15c5b8fe1c5a524 100644
+index 09c4ad490c092d8e2043ab25d40f5da23c1f9f18..294a0190dc1b98483bd44cd68a2bc55a13baad29 100644
 --- a/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
 +++ b/third_party/blink/renderer/core/html/canvas/html_canvas_element.cc
 @@ -26,6 +26,7 @@
@@ -521,7 +521,7 @@ index 5d9d963d79a9457b85372bfa38701b5c75b6eda6..51c152432f55e5888ee1f4c7f15c5b8f
      auto* options = ImageEncodeOptions::Create();
      options->setType(ImageEncoderUtils::MimeTypeName(encoding_mime_type));
 diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
-index eaa71b910d565e940e69b4ef9f203097f92bc0a1..b2d1006a9334f429d2ca36f246faf99e00fe7e3f 100644
+index 95fa446219588ce7f39e0e14e85007d566c09362..441708d203a50ab6f5d6e4e08989bb4a25aecf27 100644
 --- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 +++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
 @@ -3,6 +3,7 @@
@@ -568,7 +568,7 @@ index 9a66186d8e6c2a4a164ecb9289f66d3e994d30af..4cbacd0aa20505a07d16641b15fe59af
  
  void AudioBuffer::copyFromChannel(NotShared<DOMFloat32Array> destination,
 diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
-index 1a00418d114d8fee6401328e446d2c61212647a3..3b29e9074275d73acfbf9509b7d47c201f67f97e 100644
+index 44aa417551fd45617f3e6edbea354b63de371a50..dfee47f36ed0766b2853bf0ec9adee91f4366b65 100644
 --- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 +++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
 @@ -24,6 +24,8 @@

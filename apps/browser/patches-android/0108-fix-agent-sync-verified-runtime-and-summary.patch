@@ -12,7 +12,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/actor/actor_navigation_throttle.cc b/chrome/browser/actor/actor_navigation_throttle.cc
-index 171d3e0715d205f333b147b0e62c774ef86f7c65..5c97e7c8655b6019f2159a0307473f0d8782cd23 100644
+index ef970d5e84679fb85293625d338b8018162f5c00..de133c696962c9285196901aac1ffcc88867e1be 100644
 --- a/chrome/browser/actor/actor_navigation_throttle.cc
 +++ b/chrome/browser/actor/actor_navigation_throttle.cc
 @@ -32,11 +32,8 @@ namespace actor {
@@ -30,7 +30,7 @@ index 171d3e0715d205f333b147b0e62c774ef86f7c65..5c97e7c8655b6019f2159a0307473f0d
    content::NavigationHandle& navigation_handle = registry.GetNavigationHandle();
  
 diff --git a/chrome/browser/actor/ui/actor_ui_state_manager.cc b/chrome/browser/actor/ui/actor_ui_state_manager.cc
-index 31f6d9dbb7aa817c080b4b569b2e13787f988291..17ad5f03143ca22c3e142354730afbe6f58dc80e 100644
+index 6a52fc4195afaba96bc82cb51752170f1fa9baa5..cd805a428a70bae3f8ecaffbd798de7e61292827 100644
 --- a/chrome/browser/actor/ui/actor_ui_state_manager.cc
 +++ b/chrome/browser/actor/ui/actor_ui_state_manager.cc
 @@ -351,6 +351,13 @@ void ActorUiStateManager::OnUiEvent(AsyncUiEvent event,

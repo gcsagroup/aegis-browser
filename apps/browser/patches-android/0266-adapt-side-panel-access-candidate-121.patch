@@ -116,10 +116,10 @@ index ba932cbb41eea8a4f5151733752952604c385c68..ea7a9e0b4208633ac8e5642dd1deed29
    ASSERT_FALSE(side_panel->IsSidePanelEntryShowing(
        SidePanelEntry::Key(SidePanelEntry::Id::kAegisAgent)));
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index 180162812383b751441e9f03f13374d2d82c3ca0..479acac25f60924472901764a3771a30ff5b05fa 100644
+index 18d08c51d768b0b6fdf809bfed6608e84fd46e77..6d28c70d91ccc1044cbcf6cbac8c88a19387ec5b 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-@@ -119,7 +119,6 @@
+@@ -120,7 +120,6 @@
  #include "chrome/browser/translate/translate_service.h"
  #include "chrome/browser/ui/browser_commands.h"
  #include "chrome/browser/ui/browser_window.h"
@@ -127,7 +127,7 @@ index 180162812383b751441e9f03f13374d2d82c3ca0..479acac25f60924472901764a3771a30
  #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
  #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
  #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
-@@ -3112,7 +3111,7 @@ void RenderViewContextMenu::ExecuteAegisAgentContext() {
+@@ -3194,7 +3193,7 @@ void RenderViewContextMenu::ExecuteAegisAgentContext() {
    if (!service->SetPendingInvocationContext(std::move(context))) {
      return;
    }
@@ -137,7 +137,7 @@ index 180162812383b751441e9f03f13374d2d82c3ca0..479acac25f60924472901764a3771a30
      side_panel->Show(SidePanelEntryId::kAegisAgent,
                       SidePanelOpenTrigger::kAegisAgent);
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index e4baa4107a4267e391e959eec18e2e5b1ffc2b77..6dc895e9978ce76b1fed04d73f3d04b1aa818363 100644
+index 9a0ee489ab676a8cb8f657a82d6051e4d244a18c..6e98c50d58b1a56532837bf4b2b758ea8b20940f 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -65,7 +65,6 @@

@@ -1791,7 +1791,7 @@ index 0000000000000000000000000000000000000000..e4409d7f55d22d4cf1c0a89884cd9ee2
 +  message('设置已加载');
 +}).catch(() => message('设置加载失败，请重新打开此页面。', true));
 diff --git a/chrome/browser/resources/pdf/pdf_viewer.ts b/chrome/browser/resources/pdf/pdf_viewer.ts
-index 0057b073abc3d7d1092fb332c557b9b8b5b0cfd8..0a53b6e244ad2e10420efdde286a9365e5c5135f 100644
+index f4948cfcbf49c82e913e9990f99ba7e3dda5282d..647d8448f9ca8c1b9adb4f50d3627d196abaa39c 100644
 --- a/chrome/browser/resources/pdf/pdf_viewer.ts
 +++ b/chrome/browser/resources/pdf/pdf_viewer.ts
 @@ -434,6 +434,22 @@ export class PdfViewerElement extends PdfViewerBaseElement {
@@ -1817,26 +1817,28 @@ index 0057b073abc3d7d1092fb332c557b9b8b5b0cfd8..0a53b6e244ad2e10420efdde286a9365
      this.tracker.add(window, 'beforeunload', this.onBeforeUnload_.bind(this));
      // <if expr="enable_pdf_ink2">
      const mediaQuery = window.matchMedia('(min-width: 960px)');
-diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-index 998c0b7e5836e249ddda8108adeca8420192b2fa..cd27fb79bb358861a5ba60b4f5b991da1b17f6ea 100644
---- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
-+++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-@@ -1,7 +1,12 @@
-     <div role="navigation">
--      <cr-menu-selector id="menu" selectable="a:not(#extensionsLink)"
-+      <cr-menu-selector id="menu" selectable="a:not(#extensionsLink):not(#aegisGesturesLink)"
-           attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
-           @click="${this.onLinkClick_}" selected-attribute="selected">
-+        <a role="menuitem" id="aegisGesturesLink"
-+            class="cr-nav-menu-item" href="chrome://aegis/gestures.html">
-+          <cr-icon icon="settings:touchpad-mouse"></cr-icon>
-+          鼠标手势
-+        </a>
-         <a role="menuitem"
-             id="people" href="/people"
-             ?hidden="${!this.showPeopleMenuItem_()}"
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+index 1aebfacd1e201fb0a1f8c36f4a725ef20a268d45..85ae52470421ae4581c45bcb7ff6634b04cb8030 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -9,9 +9,14 @@ import type {SettingsMenuElement} from './settings_menu.js';
+ export function getHtml(this: SettingsMenuElement) {
+   return html`<!--_html_template_start_-->
+ <div role="navigation">
+-  <cr-menu-selector id="menu" selectable="a:not(#extensionsLink)"
++  <cr-menu-selector id="menu" selectable="a:not(#extensionsLink):not(#aegisGesturesLink)"
+       attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+       @click="${this.onLinkClick_}" selected-attribute="selected">
++    <a role="menuitem" id="aegisGesturesLink"
++        class="cr-nav-menu-item" href="chrome://aegis/gestures.html">
++      <cr-icon icon="settings:touchpad-mouse"></cr-icon>
++      鼠标手势
++    </a>
+     ${this.settingsRefresh2026Enabled_ ? html`
+       <a role="menuitem" id="home" href="/"
+           ?hidden="${this.shouldHideMenuItem_(this.pageVisibility_?.home)}"
 diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
-index 5ca1cfe9da961854463b1d86608379faee809db0..cf9941d261d9600590c361cae4767812ac3428b9 100644
+index 74416aada0ae5bae0f73d312e95011818c0841be..ef033a67af2df50cdf6a2824ef4b86dd1004a9c4 100644
 --- a/chrome/browser/resources/settings/settings_menu/settings_menu.ts
 +++ b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
 @@ -140,7 +140,7 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
@@ -1849,7 +1851,7 @@ index 5ca1cfe9da961854463b1d86608379faee809db0..cf9941d261d9600590c361cae4767812
      }
    }
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index a60e5e49981b7a210e6491b76e7c96780445ce5b..151e7ce5cafa77a5b80f933dbc46bda9d58c82be 100644
+index 497ca9615e3423421b7ea49c8877ab895a16ef17..16867f3c72161754195f1863aba879afd74408fc 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -1326,6 +1326,32 @@ source_set("download_close_type") {
@@ -2517,7 +2519,7 @@ index 0000000000000000000000000000000000000000..342909d65e7678bacd86b6a4f54c68c3
 +}  // namespace aegis
 +#endif
 diff --git a/chrome/browser/ui/tabs/BUILD.gn b/chrome/browser/ui/tabs/BUILD.gn
-index 64707eb7d19e15e75edb5c5cf658ed8d29b4c1ad..78f1d93ceb24b76cc4483d1844457f168df1fb4e 100644
+index 10373676c68e434b9871691f7b0bc1c57dc2fb94..c9c9fbc9f4333aa034dcd84b5d22e454f9be9dc8 100644
 --- a/chrome/browser/ui/tabs/BUILD.gn
 +++ b/chrome/browser/ui/tabs/BUILD.gn
 @@ -544,6 +544,7 @@ if (!is_android) {
@@ -2529,7 +2531,7 @@ index 64707eb7d19e15e75edb5c5cf658ed8d29b4c1ad..78f1d93ceb24b76cc4483d1844457f16
        ":tab_model",
        ":tab_strip",
 diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
-index c70532c0de828e999f5f3df44da058169091b616..7fa30cb7ebb1265a2675eae89ccacc4cd321a846 100644
+index 541657e7b06ad700071438960c328b9ab4963b92..c79065e0e2933dea354245d6e2634d819ac1eac1 100644
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
 @@ -14,6 +14,7 @@

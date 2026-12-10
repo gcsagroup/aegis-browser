@@ -8,7 +8,7 @@ import vm from 'node:vm';
 const ts = createRequire(new URL('../../../packages/core/package.json', import.meta.url))('typescript');
 const directory = new URL('../overlay/chrome/browser/resources/settings/settings_main/', import.meta.url);
 const source = readFileSync(new URL('settings_main.ts', directory), 'utf8');
-const template = readFileSync(new URL('settings_main.html', directory), 'utf8');
+const template = readFileSync(new URL('settings_main.html.ts', directory), 'utf8');
 const parsed = ts.createSourceFile('settings_main.ts', source, ts.ScriptTarget.Latest, true);
 const element = parsed.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === 'SettingsMainElement');
 const method = element?.members.find(node => node.name?.getText(parsed) === 'renderAegisPlugin_');

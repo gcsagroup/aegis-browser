@@ -26,7 +26,7 @@ index 6fada0a2b1a1f4b5675fc657a3a7b2337e43c4a1..4d057cee650d317cc7a6ef516c6ac196
  	<string>en</string>
  	<key>CFBundleDisplayName</key>
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index 41d9a627b014317aedf17b02b82fd2e49075971c..565719769dde457fbde34d08987506ef555db902 100644
+index 7c33df5fb54ab6f1f947180cbd4e9b34f34409ea..59276c8b7675eb9dfc77df3f951d03809baaa701 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -74,6 +74,15 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -46,7 +46,7 @@ index 41d9a627b014317aedf17b02b82fd2e49075971c..565719769dde457fbde34d08987506ef
  <if expr="not is_chromeos">
      <div class="separator" ?hidden="${!this.showButtonContainer_}"></div>
 diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
-index 9a0190d5d2cd08da22a65c83d8df4bb76e40db13..eab9b6c8e5e878c67d49f6173adbeb12b2617b6e 100644
+index cf01c4f21ead23d3bd671271e05b8d5aa7a43620..2122060614d68c1d078c03a34c07329dc392e32e 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.ts
 @@ -225,6 +225,18 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
@@ -1094,7 +1094,7 @@ index d9b2085047ed09ed8f717f093919b1f472808e1f..108e87dfe7da6448141ad5dd8419b292
  #if BUILDFLAG(IS_MAC)
    // Promotes the updater for all users.
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 2d7fb046f6610c751097f71b76815475850da58c..76319f9334f31fb1ffe92beb779c0e7ca40b9ed9 100644
+index c0ae65dd760610de03acc9efb53fe71acf0cd290..50b7a5be97132e0e613c595d213b43ee8bf517df 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 @@ -382,11 +382,16 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {

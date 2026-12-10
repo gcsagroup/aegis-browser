@@ -779,7 +779,7 @@ index 32b9c1a0be8ca923e0f9325c107f79c606def84b..591bb53529e2a2b03b2c1e552c81aeca
         ExplicitRevokeAfterNetworkServiceLossKeepsRestoreClosed) {
    auto* options = AccessOptionsService::GetOrCreate(profile_.get());
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index f0da408e0f7817d698cd6c09ca9c5a02cb2e0e3b..e13838fddd8760beed0183e2345eccee2176515e 100644
+index 48ea11b7ea519d1990cc5e568377322171b7e88a..cdcf1f0cf4ee5da20457ec6311e5b04af9266744 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -16,6 +16,7 @@
@@ -819,7 +819,7 @@ index f0da408e0f7817d698cd6c09ca9c5a02cb2e0e3b..e13838fddd8760beed0183e2345eccee
  void NetworkContext::InstallSnapshot(mojom::AegisAccessSnapshotPtr snapshot,
                                      InstallSnapshotCallback callback) {
 diff --git a/services/network/network_context.h b/services/network/network_context.h
-index 8ff831abfbc3cb68600e51b1cbd57c3557f2f0df..454035b1a7b600515b7fad11fae0a5b54f2eb786 100644
+index f9e7fcfd15f741a056c92fae596bec31f9dd03a8..c949d748008b7c928030de9c38e597255e9fc46c 100644
 --- a/services/network/network_context.h
 +++ b/services/network/network_context.h
 @@ -277,6 +277,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
@@ -857,7 +857,7 @@ index 47a92581250bad7ed996c5273589554951b64d28..5593c284e08f7e4433420711279fa78e
  // They must never be exposed to a renderer or embedded in ResourceRequest.
  enum AegisAccessChannel { kDev, kAlpha, kBeta, kRelease };
 diff --git a/services/network/public/mojom/network_context.mojom b/services/network/public/mojom/network_context.mojom
-index 7b985a7cd00677843550aa006269c38b7f877829..898000ad06dbc0d5c8a502bbc921a816a3f54c43 100644
+index a2851654c9e8eba165aec8937a6ceb783549c6db..64e3f60b00941e353ee5fc21745a866ca02cb39c 100644
 --- a/services/network/public/mojom/network_context.mojom
 +++ b/services/network/public/mojom/network_context.mojom
 @@ -2051,11 +2051,18 @@ interface NetworkContext {
@@ -897,7 +897,7 @@ index 60fa0fa83bccf70e49874d28d8c5388eff105b55..a0be7f5172095d35e6a5e2de049330dd
  
  void TestNetworkContext::InstallAegisAccessSnapshot(mojom::AegisAccessSnapshotPtr snapshot,
 diff --git a/services/network/test/test_network_context.h b/services/network/test/test_network_context.h
-index 2292943761dd960dd027f582a19a8330acd1b02d..250ad040246ea04b7399e03cc6903e12e70efe56 100644
+index 3bea3303b68f96d0c479e376a3b562cd9d07e39c..1f32f0a81fe56f66370d58037363f027da540b6a 100644
 --- a/services/network/test/test_network_context.h
 +++ b/services/network/test/test_network_context.h
 @@ -341,6 +341,7 @@ class TestNetworkContext : public mojom::NetworkContext {

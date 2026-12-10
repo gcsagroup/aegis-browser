@@ -135,7 +135,7 @@ index 23a46f6bfbfb80d2f31f9065abcd0735ac47ac6d..56304f53d0c350a973474f19f679c73c
    mojo::test::BadMessageObserver observer;
    Start(true);
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index d3f71e464be2b267e8737bb03367f2d7c0d514a9..0f41aba7e11f215961ec88f7d035aa373fe5ff61 100644
+index 284cc19ce52f716c0e653f6aa33908812c071229..c95b1c02dfa6c1732744434edfcd5cb56d4a90e8 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -993,6 +993,7 @@ void NetworkContext::CreateNetLogEntriesForActiveWebSockets(
@@ -186,18 +186,18 @@ index d3f71e464be2b267e8737bb03367f2d7c0d514a9..0f41aba7e11f215961ec88f7d035aa37
      ack->registrations.push_back(mojom::AegisAccessRegistrationAck::New(
          endpoint->proxy_group_id, endpoint->registration_id,
 diff --git a/services/network/network_context.h b/services/network/network_context.h
-index 2eccb918f060a87c53fc4d7cd2e219703548d6eb..8ff831abfbc3cb68600e51b1cbd57c3557f2f0df 100644
+index c50470e7dab9ba1f951276d796c20c9d9383fc0e..f9e7fcfd15f741a056c92fae596bec31f9dd03a8 100644
 --- a/services/network/network_context.h
 +++ b/services/network/network_context.h
-@@ -21,6 +21,7 @@
- #include "base/containers/flat_map.h"
+@@ -22,6 +22,7 @@
  #include "base/containers/flat_set.h"
+ #include "base/containers/hashing_lru_cache.h"
  #include "base/containers/unique_ptr_adapters.h"
 +#include "base/unguessable_token.h"
  #include "base/functional/callback.h"
  #include "base/memory/raw_ptr.h"
  #include "base/sequence_checker.h"
-@@ -167,7 +168,7 @@ struct ResourceRequest;
+@@ -174,7 +175,7 @@ struct ResourceRequest;
  // and the mojo::Remote<NetworkContext> used to talk to them, and the
  // NetworkContext is destroyed when either one is torn down.
  class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
@@ -206,7 +206,7 @@ index 2eccb918f060a87c53fc4d7cd2e219703548d6eb..8ff831abfbc3cb68600e51b1cbd57c35
  #if BUILDFLAG(ENABLE_REPORTING)
      ,
        public net::ReportingCacheObserver
-@@ -274,6 +275,18 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
+@@ -281,6 +282,18 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
    void CreateURLLoaderFactory(
        mojo::PendingReceiver<mojom::URLLoaderFactory> receiver,
        mojom::URLLoaderFactoryParamsPtr params) override;
@@ -225,7 +225,7 @@ index 2eccb918f060a87c53fc4d7cd2e219703548d6eb..8ff831abfbc3cb68600e51b1cbd57c35
    void InstallAegisAccessSnapshot(mojom::AegisAccessSnapshotPtr snapshot,
        InstallAegisAccessSnapshotCallback callback) override;
    void BeginAegisAccessRestore(mojom::AegisAccessOwnerPtr owner,
-@@ -1221,6 +1234,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
+@@ -1306,6 +1319,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
  
    // Explicitly destroyed at the start of ~NetworkContext, before its loaders'
    // dependent Context services. Null until the first complete installation.
@@ -236,7 +236,7 @@ index 2eccb918f060a87c53fc4d7cd2e219703548d6eb..8ff831abfbc3cb68600e51b1cbd57c35
  
    // Keep track of the existing `ConnectionChangeNotifiers`. These will be later
 diff --git a/services/network/public/mojom/network_context.mojom b/services/network/public/mojom/network_context.mojom
-index 03600d487d3de1a57e50178582d74af207537119..7b985a7cd00677843550aa006269c38b7f877829 100644
+index 0d4c06d78b1108d2a511d4d0a3b80ad950f8ecab..a2851654c9e8eba165aec8937a6ceb783549c6db 100644
 --- a/services/network/public/mojom/network_context.mojom
 +++ b/services/network/public/mojom/network_context.mojom
 @@ -2047,4 +2047,20 @@ interface NetworkContext {
@@ -278,7 +278,7 @@ index 92d7d59007c27baff7985404c0c592561fd8f0ac..60fa0fa83bccf70e49874d28d8c5388e
        InstallAegisAccessSnapshotCallback callback) {
      auto ack = mojom::AegisAccessSnapshotAck::New();
 diff --git a/services/network/test/test_network_context.h b/services/network/test/test_network_context.h
-index d5dc134b5f55483dcdc41b9c1567becaab402c31..2292943761dd960dd027f582a19a8330acd1b02d 100644
+index 4b0b6476b769d057f35e288d808a2ceb406bfff4..3bea3303b68f96d0c479e376a3b562cd9d07e39c 100644
 --- a/services/network/test/test_network_context.h
 +++ b/services/network/test/test_network_context.h
 @@ -339,6 +339,9 @@ class TestNetworkContext : public mojom::NetworkContext {

@@ -958,7 +958,7 @@ index d60463495c24bba79d06ce5fddc025c109a7e1e0..e98a1673c1407fd73707cd08e8d032b7
        base::SingleThreadTaskRunner::GetCurrentDefault());
  #endif  // !BUILDFLAG(IS_CHROMEOS)
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index b351a84540b2d41bf1e8e3ce067cf3c93cf94e63..98cd790a9b3effa13cdb4c16881449548bd2937c 100644
+index 920dd04d455e9a21237caabe69e3218ec4768220..15d10a83e9ffa0283cc89f3ebbafe93a1af5b044 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -44,6 +44,7 @@
@@ -969,7 +969,7 @@ index b351a84540b2d41bf1e8e3ce067cf3c93cf94e63..98cd790a9b3effa13cdb4c1688144954
  #include "chrome/browser/app_mode/app_mode_utils.h"
  #include "chrome/browser/apps/app_service/app_service_proxy.h"
  #include "chrome/browser/apps/app_service/app_service_proxy_factory.h"
-@@ -472,6 +473,22 @@ std::u16string AegisContextMenuLabel() {
+@@ -475,6 +476,22 @@ std::u16string AegisContextMenuLabel() {
        LocalizedAegisText("Send to Aegis", "交给 Aegis", "交給 Aegis"));
  }
  
@@ -992,23 +992,23 @@ index b351a84540b2d41bf1e8e3ce067cf3c93cf94e63..98cd790a9b3effa13cdb4c1688144954
  bool LooksLikeDownloadLink(const content::ContextMenuParams& params) {
    if (!params.suggested_filename.empty()) {
      return true;
-@@ -727,13 +744,14 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
-        {IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE, 172},
+@@ -748,13 +765,14 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
         {IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION, 173},
         {IDC_CONTENT_CONTEXT_INDIGO, 174},
-+       {IDC_AEGIS_MARKDOWN, 175},
+        {IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS, 175},
++       {IDC_AEGIS_MARKDOWN, 176},
         // To add new items:
         //   - Add one more line above this comment block, using the UMA value
         //     from the line below this comment block.
         //   - Increment the UMA value in that latter line.
         //   - Add the new item to the RenderViewContextMenuItem enum in
         //     tools/metrics/histograms/metadata/ui/enums.xml.
--       {kUmaMaxValueKey, 175}});
-+       {kUmaMaxValueKey, 176}});
+-       {kUmaMaxValueKey, 176}});
++       {kUmaMaxValueKey, 177}});
    // LINT.ThenChange(//tools/metrics/histograms/metadata/ui/enums.xml:RenderViewContextMenuItem)
  
    // LINT.IfChange(ContextMenuOptionDesktop)
-@@ -1592,6 +1610,10 @@ void RenderViewContextMenu::InitMenu() {
+@@ -1631,6 +1649,10 @@ void RenderViewContextMenu::InitMenu() {
      AppendCurrentExtensionItems();
    }
  
@@ -1019,7 +1019,7 @@ index b351a84540b2d41bf1e8e3ce067cf3c93cf94e63..98cd790a9b3effa13cdb4c1688144954
    AppendAegisAgentItem();
  
    // Accessibility label items are appended to all menus (with the exception of
-@@ -3717,6 +3739,9 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+@@ -3803,6 +3825,9 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
        enterprise_isolated_mode::IsolatedModeReplacesIncognito(GetProfile());
  
    switch (id) {
@@ -1029,7 +1029,7 @@ index b351a84540b2d41bf1e8e3ce067cf3c93cf94e63..98cd790a9b3effa13cdb4c1688144954
      case IDC_CONTENT_CONTEXT_SEND_TO_AEGIS_AGENT:
        return aegis::IsAegisProfileSupported(GetProfile()) && GetBrowser() &&
               source_web_contents_->GetLastCommittedURL()
-@@ -4041,7 +4066,7 @@ ui::ImageModel RenderViewContextMenu::GetIconForCommandId(
+@@ -4129,7 +4154,7 @@ ui::ImageModel RenderViewContextMenu::GetIconForCommandId(
  }
  
  bool RenderViewContextMenu::IsCommandIdVisible(int id) const {
@@ -1038,7 +1038,7 @@ index b351a84540b2d41bf1e8e3ce067cf3c93cf94e63..98cd790a9b3effa13cdb4c1688144954
      return true;
    }
    if (ContextMenuMatcher::IsExtensionsCustomCommandId(id)) {
-@@ -4096,6 +4121,17 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+@@ -4184,6 +4209,17 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
    }
  
    switch (id) {
@@ -5412,7 +5412,7 @@ index f6bac9c13f6638a0928a6a577bbcddf7bbe16906..500835fc5a17187b031c967f6dc047c6
  .aegis-rate-row {
    align-items: start;
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
-index 04d2fc9381719a12b806977ae936892114f88495..d171988a54cd581b8dc2d976354816ff750a3e2a 100644
+index e921db585ca8489a903db2fcbf35150d47d5ece0..6654f9a3fb3391a953454b9af1bf9f5f7b06699d 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 @@ -8,6 +8,7 @@ import type {SettingsDownloadsPageElement} from './downloads_page.js';
@@ -5424,11 +5424,11 @@ index 04d2fc9381719a12b806977ae936892114f88495..d171988a54cd581b8dc2d976354816ff
      class="cr-centered-card-container">
    <div class="cr-row first">
 diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
-index d628702aacacd2d8a7ed8433a3761ae6d988c6f5..e2c80d66888e41455b1c59c6913f96f102c0672c 100644
+index bfe53542eab04a175643d6bbc65096c396434633..63a6bd9dd12c87feaf3d60cb9c1f60214c96084b 100644
 --- a/chrome/browser/resources/settings/route.ts
 +++ b/chrome/browser/resources/settings/route.ts
-@@ -144,6 +144,10 @@ function createRoutes(): SettingsRoutes {
-   r.BASIC = new Route('/');
+@@ -186,6 +186,10 @@ function createRoutes(): SettingsRoutes {
+   }
    r.AEGIS = r.BASIC.createSection('/aegis', 'aegis', loadTimeData.getString('aegisSettingsTitle'));
    r.AEGIS_ENHANCEMENTS = r.AEGIS.createSection('/aegisEnhancements', 'aegisEnhancements', loadTimeData.getString('aegisEnhancementsTitle'));
 +  r.AEGIS_SCRIPTS = r.AEGIS_ENHANCEMENTS.createSection('/aegisScripts', 'aegisScripts', loadTimeData.getString('aegisScriptsTitle'));
@@ -5439,7 +5439,7 @@ index d628702aacacd2d8a7ed8433a3761ae6d988c6f5..e2c80d66888e41455b1c59c6913f96f1
    r.AEGIS_GESTURES = r.AEGIS.createSection('/aegisGestures', 'aegisGestures', loadTimeData.getString('aegisGesturesTitle'));
    r.AEGIS_PRIVACY = r.AEGIS.createSection('/aegisPrivacy', 'aegisPrivacy', loadTimeData.getString('aegisPrivacyTitle'));
 diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
-index a6c1c7c3fe73ce1df5238c21939e10d5e5345a4f..78ea214cf5bff937a86f05c68ee8d05c1b630422 100644
+index 2180edff868feabc4a5133156aded5e792ddaab0..08f3fe893ac218ffc250919142586677b6db8313 100644
 --- a/chrome/browser/resources/settings/router.ts
 +++ b/chrome/browser/resources/settings/router.ts
 @@ -20,6 +20,8 @@ export interface SettingsRoutes {
@@ -5451,11 +5451,11 @@ index a6c1c7c3fe73ce1df5238c21939e10d5e5345a4f..78ea214cf5bff937a86f05c68ee8d05c
    AEGIS_ENHANCEMENTS: Route;
    AEGIS_READING: Route;
    AEGIS_GESTURES: Route;
-diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
-index 1756c7d0bc9fa674c9927900cbafc1a5fc76212c..df6e982e8bdaaef4559823c48772c182b3f13405 100644
---- a/chrome/browser/resources/settings/settings_main/settings_main.html
-+++ b/chrome/browser/resources/settings/settings_main/settings_main.html
-@@ -43,10 +43,21 @@ ${this.showResetProfileBanner_ ? html`
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+index 41d53bcb01414a944b754a88ffe9d20415312021..b0ba356b6a2cb5189a19e7814f6d47be95f56b1b 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -53,10 +53,21 @@ ${this.showResetProfileBanner_ ? html`
      ` : ''}
    </div>
    <div slot="view" id="aegisEnhancements">
@@ -5536,21 +5536,21 @@ index 6e6a63e1ef51a27ce73e6f5abe9c5a450deae2bb..ddca5045cd19a743b6a67a0ad60caf03
    height: var(--cr-nav-menu-item-content-height);
    width: var(--cr-nav-menu-item-content-height);
    margin-inline-end: 16px;
-diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-index b65cf60fd82acb5dac45023263a651ce9defb020..2a1d8f9b26f5b228b65427e5f1eb96720a59d703 100644
---- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
-+++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-@@ -3,7 +3,7 @@
-           attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
-           @click="${this.onLinkClick_}" selected-attribute="selected">
-         <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
--          <img src="aegis/product_logo.svg" width="20" height="20" alt="" style="margin-inline-end:16px">
-+          <img src="chrome://theme/current-channel-logo@1x" srcset="chrome://theme/current-channel-logo@2x 2x" width="20" height="20" alt="">
-           <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
-         </a>
-         <a role="menuitem"
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+index 0e6298b00ba33f562f5d9db34ca4fde410438227..afb19de640a7a89aad84b9c752e9b9d3f4558e00 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -13,7 +13,7 @@ export function getHtml(this: SettingsMenuElement) {
+       attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+       @click="${this.onLinkClick_}" selected-attribute="selected">
+     <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
+-      <img src="aegis/product_logo.svg" width="20" height="20" alt="" style="margin-inline-end:16px">
++      <img src="chrome://theme/current-channel-logo@1x" srcset="chrome://theme/current-channel-logo@2x 2x" width="20" height="20" alt="">
+       <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
+     </a>
+     ${this.settingsRefresh2026Enabled_ ? html`
 diff --git a/chrome/browser/ui/startup/startup_browser_creator.cc b/chrome/browser/ui/startup/startup_browser_creator.cc
-index e62358d7858436d42d071567287d69a90e3acabc..1db2d17e5d14634a80db28d00f65bee2c89b3250 100644
+index 3c56b1e2ee62700dd761e385d42a1336a5f5eb66..d6e07a939e2896217eb6bce45bcc1a206e637384 100644
 --- a/chrome/browser/ui/startup/startup_browser_creator.cc
 +++ b/chrome/browser/ui/startup/startup_browser_creator.cc
 @@ -783,8 +783,17 @@ void StartupBrowserCreator::LaunchBrowser(
@@ -5573,7 +5573,7 @@ index e62358d7858436d42d071567287d69a90e3acabc..1db2d17e5d14634a80db28d00f65bee2
        return;
      }
 diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
-index 25451affe8f5be5dbb6464495bd2a4b5dfe0c5eb..d618f98bcc75728330a06a89131c59d5cecc104a 100644
+index e45ad11011dd300250ef1508c00637a68d507ba1..3f9b3e2872d9fe6b36a0b74f40baf27f2906f50e 100644
 --- a/chrome/browser/ui/views/profiles/BUILD.gn
 +++ b/chrome/browser/ui/views/profiles/BUILD.gn
 @@ -433,6 +433,7 @@ if (is_win || is_mac || is_linux) {
@@ -5593,7 +5593,7 @@ index 25451affe8f5be5dbb6464495bd2a4b5dfe0c5eb..d618f98bcc75728330a06a89131c59d5
        "//components/vector_icons",
        "//ui/base",
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index 86226c2e602dd7b1bc4643a663036a4145b543cb..6269d2e4b6fe7e926f5a82e00e26d3b355921246 100644
+index 16e1ac86f67545a16830988ce20352883673c9c3..b7bfc6ff6e472d598c0ce8b54fcf4363e957056f 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -77,6 +77,8 @@
@@ -5626,7 +5626,7 @@ index 86226c2e602dd7b1bc4643a663036a4145b543cb..6269d2e4b6fe7e926f5a82e00e26d3b3
    }
    // May add the button asynchronously, order is not be guaranteed.
 diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
-index 9ca31c30e6375c519f933427401e130914ceeeb8..95823b55cf2469fd402dfdcb81a2e434ef5250ed 100644
+index bd7cf9681ca6975ccecac8f773e7a8ad9a131b23..ac047b9366b55138850e728b123cc73a48bf46c9 100644
 --- a/chrome/browser/ui/views/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/views/toolbar/BUILD.gn
 @@ -9,6 +9,7 @@ import("//ui/webui/webui_features.gni")
@@ -10627,7 +10627,7 @@ index 0000000000000000000000000000000000000000..67d83445e1a06814eb4cfca421720b5f
 +
 +#endif
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 5e163c8311de88403d780f4e3e6020968da81f0d..88b4c8513c36a6ec4876b974dbb93f77d83f7c00 100644
+index 96a3b5b14b22961919d080cb5b522ff0f064d4fc..a0da540a500bac9a9d5aaa41df804c33ca61ffde 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -22,6 +22,9 @@
@@ -10683,7 +10683,7 @@ index f5f1a91a97d1347aa22be029c45f724ef706d605..3c6793c30d1959609afbbb8b788207bb
  // 仅作本机头像菜单的展示缓存，授权仍以真实门户会话为准。
  inline constexpr char kDisplayName[] = "aegis.link.display_name";
 diff --git a/net/base/proxy_chain.h b/net/base/proxy_chain.h
-index 6c65779998a6f106fbc03fa404033b8a3fc7a54f..b02bc3a77dcb694958b103eb23e6a3194fcdfbb0 100644
+index 5f129d96aaf5c0af9c8eb8f98078d58e256e233c..6bb72fe99bd251a1685fed3f663316fb592ddedc 100644
 --- a/net/base/proxy_chain.h
 +++ b/net/base/proxy_chain.h
 @@ -173,6 +173,9 @@ class NET_EXPORT ProxyChain {
@@ -10697,16 +10697,17 @@ index 6c65779998a6f106fbc03fa404033b8a3fc7a54f..b02bc3a77dcb694958b103eb23e6a319
    }
  
 diff --git a/net/proxy_resolution/proxy_host_matching_rules.cc b/net/proxy_resolution/proxy_host_matching_rules.cc
-index edb360f489812b47adf837145d354a81fd7c96b9..17cf050d4dabdc17a28df392a976012e93f50b77 100644
+index fe294b966d378592beb9f79681fdfd72e5812d5e..e9dd24a63cedae0e7b970f353b88478edadffdb6 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules.cc
 +++ b/net/proxy_resolution/proxy_host_matching_rules.cc
-@@ -4,9 +4,13 @@
+@@ -4,10 +4,14 @@
  
  #include "net/proxy_resolution/proxy_host_matching_rules.h"
  
 +#include <algorithm>
 +#include <vector>
 +
+ #include "base/feature_list.h"
  #include "base/strings/string_tokenizer.h"
  #include "base/strings/string_util.h"
  #include "build/build_config.h"
@@ -10714,7 +10715,7 @@ index edb360f489812b47adf837145d354a81fd7c96b9..17cf050d4dabdc17a28df392a976012e
  #include "net/base/url_util.h"
  #include "url/gurl.h"
  
-@@ -93,6 +97,114 @@ class AegisExactSiteRule final : public SchemeHostPortMatcherRule {
+@@ -120,6 +124,114 @@ class AegisExactSiteRule final : public SchemeHostPortMatcherRule {
    const std::string host_;
  };
  
@@ -10829,7 +10830,7 @@ index edb360f489812b47adf837145d354a81fd7c96b9..17cf050d4dabdc17a28df392a976012e
  class BypassSimpleHostnamesRule : public SchemeHostPortMatcherRule {
   public:
    BypassSimpleHostnamesRule() = default;
-@@ -142,6 +254,9 @@ std::unique_ptr<SchemeHostPortMatcherRule> ParseRule(
+@@ -169,6 +281,9 @@ std::unique_ptr<SchemeHostPortMatcherRule> ParseRule(
      return std::make_unique<SubtractImplicitBypassesRule>();
    }
  
@@ -10840,7 +10841,7 @@ index edb360f489812b47adf837145d354a81fd7c96b9..17cf050d4dabdc17a28df392a976012e
      raw.remove_prefix(kAegisExactSitePrefix.size());
      if (!raw.ends_with('>') || raw.size() <= 1) return nullptr;
 diff --git a/net/proxy_resolution/proxy_host_matching_rules_unittest.cc b/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
-index 1a4e1c46499c905db7dc56a438d3443c2614e37d..f13158cec063497639447570bc342182e83cbc1e 100644
+index 81e1a646d4eda434e49ccf7e6a89a402c1405b2d..a793bfbe86f02ecdb91d70b1b0463c2fb255d977 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
 +++ b/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
 @@ -20,6 +20,40 @@
@@ -10968,14 +10969,14 @@ index dfb3fd1a6ce7bd9d9ca2aa105ddf29adce79c06e..1a54107382e57bad359cd39358eb8e46
                 entry.second.proxy;
        });
 diff --git a/tools/metrics/histograms/metadata/ui/enums.xml b/tools/metrics/histograms/metadata/ui/enums.xml
-index 2995971450a8619659c38e000d8a58d6b41898bf..8f8c85a70a625c7fc6dcbe03f5359be6f4fab2ad 100644
+index 989113b4f9124c466db24582e74b3170d739f82f..471c534a38a357c99bda837e0b14543d7d0dc8e5 100644
 --- a/tools/metrics/histograms/metadata/ui/enums.xml
 +++ b/tools/metrics/histograms/metadata/ui/enums.xml
-@@ -454,6 +454,7 @@ chromium-metrics-reviews@google.com.
-   <int value="172" label="IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE"/>
+@@ -455,6 +455,7 @@ chromium-metrics-reviews@google.com.
    <int value="173" label="IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION"/>
    <int value="174" label="IDC_CONTENT_CONTEXT_INDIGO"/>
-+  <int value="175" label="IDC_AEGIS_MARKDOWN"/>
+   <int value="175" label="IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS"/>
++  <int value="176" label="IDC_AEGIS_MARKDOWN"/>
  </enum>
  
  <!-- LINT.ThenChange(//chrome/browser/renderer_context_menu/render_view_context_menu.cc:RenderViewContextMenuItem) -->
