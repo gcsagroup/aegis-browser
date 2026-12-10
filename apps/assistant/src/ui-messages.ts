@@ -346,6 +346,8 @@ export const uiMessages = {
   '暂时无法确认这个模型的图片能力，请检查连接后重试；草稿已保留。': ['Image support could not be confirmed. Check the connection and try again. Your draft is kept.', '暫時無法確認此模型的圖片能力，請檢查連線後重試；草稿已保留。'],
   '当前模型不支持图片。请换用支持图片的模型，或在设置中开启本地视觉辅助；草稿已保留。': ['This model does not support images. Choose an image-capable model or enable local visual assistance in settings. Your draft is kept.', '目前模型不支援圖片。請換用支援圖片的模型，或在設定中開啟本機視覺輔助；草稿已保留。'],
   '本地视觉辅助暂不可用，请在设置中检查安装状态，或换用支持图片的模型；草稿已保留。': ['Local visual assistance is unavailable. Check its installation in settings or choose an image-capable model. Your draft is kept.', '本機視覺輔助暫時無法使用，請在設定中檢查安裝狀態，或換用支援圖片的模型；草稿已保留。'],
+  '新标签页未打开': ['The new tab did not open', '新分頁未開啟'],
+  '本地视觉运行组件不完整，请更新 Aegis，或换用支持图片的模型；草稿已保留。': ['Local visual runtime components are missing. Update Aegis or choose an image-capable model. Your draft is kept.', '本機視覺執行元件不完整，請更新 Aegis，或改用支援圖片的模型；草稿已保留。'],
   '本地视觉辅助未能读取图片，请重试或换用支持图片的模型；草稿已保留。': ['Local visual assistance could not read the image. Try again or choose an image-capable model. Your draft is kept.', '本機視覺輔助未能讀取圖片，請重試或換用支援圖片的模型；草稿已保留。'],
   '当前请求没有足够的模型上下文空间。请减少本次输入或材料；历史过长时请新建对话。': ['There is not enough model context for this request. Reduce the input or sources, or start a new conversation if the history is too long.', '目前請求沒有足夠的模型上下文空間。請減少本次輸入或資料；歷史過長時請開始新對話。'],
   '等待模型输出超时，请稍后重试。': ['Timed out waiting for model output. Try again later.', '等待模型輸出逾時，請稍後重試。'],

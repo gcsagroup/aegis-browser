@@ -12,6 +12,9 @@
 #ifndef InstallerBaseName
   #error InstallerBaseName must be supplied
 #endif
+#if !FileExists(PayloadDir + '\tools\node\msvcp140.dll') || !FileExists(PayloadDir + '\tools\node\vcruntime140.dll') || !FileExists(PayloadDir + '\tools\node\vcruntime140_1.dll')
+  #error Payload must include the verified private VC runtime; run prepare-vision-crt.ps1 before freezing it
+#endif
 
 [Setup]
 AppId={{6DCB08D3-7FF5-4EB6-952D-A813627B24B1}

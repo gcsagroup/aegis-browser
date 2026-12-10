@@ -8,6 +8,7 @@
 - 编译时明确传入 `PayloadDir`、`InstallerOutputDir`、`PilotVersion`、`InstallerBaseName` 四个参数。编译器签名、安装器哈希、源码与 Native 构建收据、完整载荷清单应记入该次交付收据。
 - 输出为单个可双击安装的 EXE。默认位置是 `%LOCALAPPDATA%\Programs\GCSA Aegis Internal`，无需管理员权限；不注册为默认浏览器。
 - 快捷方式调用安装目录的 `Start-Aegis.ps1`，由该入口配置助手运行时和本地抓取服务，不能直接指向不带运行参数的 `chrome.exe`。
+- 冻结载荷前，用 `scripts/prepare-vision-crt.ps1 -Destination <PayloadDir>\tools\node` 放入经过哈希和微软签名核验的 x64 VC 运行库及说明。只从获许可的 Visual Studio Redist 取原文件，不从 System32 拷贝。缺少三个依赖时安装器拒绝编译，避免模型下载完整但运行器无法启动。依赖随应用更新维护，不需要管理员安装运行库，也不改用户模型目录。
 
 ## 数据边界
 

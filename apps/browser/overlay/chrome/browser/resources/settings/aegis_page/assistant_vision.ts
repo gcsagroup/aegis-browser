@@ -39,6 +39,7 @@ function errorText(code?: string): string {
     INTEGRITY: '本地文件校验未通过，请重新下载。',
     UNSUPPORTED: '此设备暂不支持本地视觉辅助。',
     RUNTIME_FAILED: '本地视觉辅助上次未能启动，可再次尝试。',
+    DEPENDENCY_MISSING: '本地视觉运行组件不完整，请更新 Aegis；已下载的模型可保留。',
     TIMEOUT: '本地视觉辅助上次响应超时，可再次尝试。',
     STORAGE: '无法保存本地模型，请检查磁盘空间和权限。',
     EMPTY_RESPONSE: '本地视觉辅助上次未返回内容，可再次尝试。',

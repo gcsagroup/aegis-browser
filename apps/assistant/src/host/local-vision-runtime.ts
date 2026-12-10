@@ -79,7 +79,10 @@ export class LocalVisionRuntime implements VisionRuntime{
     const port=address.port;await new Promise<void>((yes,no)=>reservation.close(error=>error?no(error):yes()));signal.throwIfAborted();
     const key=randomBytes(32).toString('hex'),keyFile=join(paths.directory,`.runtime-${randomUUID()}.key`);await writeFile(keyFile,key+'\n',{flag:'wx',mode:0o600});
     const origin=`http://127.0.0.1:${port}`,systemRoot=process.env.SystemRoot??'C:\\Windows';
-    const env:NodeJS.ProcessEnv={SystemRoot:systemRoot,WINDIR:systemRoot,PATH:dirname(paths.executable)+';'+join(systemRoot,'System32'),
+    // The per-user package carries the Microsoft VC runtime beside its owned
+    // Node executable. Never inherit arbitrary caller PATH entries or install
+    // system-wide prerequisites just to load the optional llama runtime.
+    const env:NodeJS.ProcessEnv={SystemRoot:systemRoot,WINDIR:systemRoot,PATH:[dirname(paths.executable),join(systemRoot,'System32'),dirname(process.execPath)].join(';'),
       TEMP:process.env.TEMP??paths.directory,TMP:process.env.TMP??paths.directory};
     const args=['-m',paths.model,'--mmproj',paths.projector,'--alias',model,'--host','127.0.0.1','--port',String(port),'--api-key-file',keyFile,
       '--no-webui','--no-slots','--no-agent','--no-ui-mcp-proxy','--offline','--cors-origins','localhost','--no-cors-credentials',
@@ -99,13 +102,16 @@ export class LocalVisionRuntime implements VisionRuntime{
     let listening=false,log='';
     const consume=(chunk:Buffer)=>{log=(log+chunk.toString()).slice(-8192);if(log.includes(`listening on ${origin}`))listening=true;};
     child.stdout?.on('data',consume);child.stderr?.on('data',consume);
-    const exit=()=>{endpoint.exited=true;resolveExit();};child.once('exit',exit);child.once('error',exit);
+    let exitCode:number|null=null;
+    const exit=(code?:number|null)=>{exitCode=typeof code==='number'?code:null;endpoint.exited=true;resolveExit();};
+    child.once('exit',exit);child.once('error',()=>exit());
+    const exited=()=>new LocalVisionError(exitCode!==null&&(exitCode>>>0)===0xc0000135?'DEPENDENCY_MISSING':'RUNTIME_FAILED');
     try{
-      while(!listening){signal.throwIfAborted();if(endpoint.exited)throw new LocalVisionError('RUNTIME_FAILED');await delay(50,undefined,{signal});}
+      while(!listening){signal.throwIfAborted();if(endpoint.exited)throw exited();await delay(50,undefined,{signal});}
       this.fact('local-listening',operation,{childPid});this.fact('local-handshake-start',operation,{childPid});
       // Do not adopt a foreign health=200 endpoint. The owned child must first
       // announce its successful bind; the protected API must accept its token.
-      while(true){signal.throwIfAborted();if(endpoint.exited)throw new LocalVisionError('RUNTIME_FAILED');
+      while(true){signal.throwIfAborted();if(endpoint.exited)throw exited();
         try{const reply=await (this.internals.fetch??fetch)(origin+'/v1/models',{signal,redirect:'error',headers:{Authorization:'Bearer '+key}});
           if(reply.ok){const body:unknown=await reply.json();if(body&&typeof body==='object'&&'data'in body&&Array.isArray(body.data)
             &&body.data.some(row=>row&&typeof row==='object'&&row.id===model))break;}

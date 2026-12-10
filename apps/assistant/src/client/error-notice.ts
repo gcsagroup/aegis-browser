@@ -89,6 +89,8 @@ export function imageInputRefusal(error: unknown): {message: string; settings?: 
         return {message: uiText('本地视觉辅助暂不可用，请在设置中检查安装状态，或换用支持图片的模型；草稿已保留。'), settings: true};
       if (details.reason === 'LOCAL_VISION_FAILED')
         return {message: uiText('本地视觉辅助未能读取图片，请重试或换用支持图片的模型；草稿已保留。'), settings: true};
+      if (details.reason === 'LOCAL_VISION_RUNTIME_MISSING')
+        return {message: uiText('本地视觉运行组件不完整，请更新 Aegis，或换用支持图片的模型；草稿已保留。'), settings: true};
     }
   } catch { /* Untrusted accessors cannot replace the caller's safe fallback. */ }
 }
