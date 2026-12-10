@@ -204,6 +204,7 @@ test('errors are localized without raw paths or keys, and runtime errors do not 
   assert.match(h.error(), /磁盘空间/); assert.doesNotMatch(h.root.textContent!, /secret|do-not-show/);
   assert.equal(h.button('retry').hidden, false); assert.equal(h.timers.size, 0, 'a failed carrier read is not an automatic retry loop');
   h.button('retry').click(); await h.flush(); assert.match(h.error(), /上次未能启动/);
+  assert.equal(h.status(), '暂不可用。');
   assert.equal(h.toggle.checked, true); assert.equal(h.button('retry').hidden, true);
   await h.poll(); assert.equal(h.commands().every(command => command.op === 'vision-state'), true);
   assert.doesNotMatch(h.root.textContent!, /secret|do-not-show/);
@@ -239,6 +240,51 @@ test('a hidden settings view stops polling and resumes with a fresh status rathe
   assert.equal(reads, 3); assert.equal(h.timers.size, 1); assert.equal(h.toggle.checked, false);
   late.resolve({ok: true, vision: initial({installed: true, enabled: true, phase: 'ready', revision: 2})}); await h.flush();
   assert.equal(h.toggle.checked, false, 'retired hidden-view status cannot replace the new visible status');
+});
+
+test('a known download completes in the background and marks only its settings tab until viewed', async t => {
+  let state = initial();
+  const h = await mount(t, async request => {
+    if (request.op === 'vision-enable') state = initial({enabled: true, phase: 'downloading', jobId: 'owned-download'});
+    return {ok: true, vision: state};
+  });
+  const doc = h.dom.window.document; doc.title = '设置 - Aegis';
+  h.download(); await h.flush();
+  Object.defineProperty(doc, 'visibilityState', {value: 'hidden', configurable: true});
+  doc.dispatchEvent(new h.dom.window.Event('visibilitychange')); await h.flush();
+  state = initial({enabled: true, installed: true, phase: 'installed'});
+  await h.poll();
+  assert.equal(doc.title, '视觉模型已下载 · 设置 - Aegis');
+  assert.equal(h.timers.size, 0, 'background polling stops when the download has settled');
+  assert.equal(h.commands().filter(command => command.op === 'vision-enable').length, 1);
+  Object.defineProperty(doc, 'visibilityState', {value: 'visible', configurable: true});
+  doc.dispatchEvent(new h.dom.window.Event('visibilitychange')); await h.flush();
+  assert.equal(doc.title, '设置 - Aegis');
+  assert.match(h.status(), /使用时在本机加载/);
+  assert.equal(h.root.querySelector<HTMLInputElement>('#provider-draft')!.value, 'unsaved provider');
+});
+
+test('background cancellation and failed installation never claim a successful download', async t => {
+  let state = initial({enabled: true, phase: 'downloading', jobId: 'cancelled-job'});
+  const h = await mount(t, async () => ({ok: true, vision: state}));
+  const doc = h.dom.window.document; doc.title = '设置';
+  Object.defineProperty(doc, 'visibilityState', {value: 'hidden', configurable: true});
+  doc.dispatchEvent(new h.dom.window.Event('visibilitychange')); await h.flush();
+  state = initial({phase: 'error', error: {code: 'CANCELLED', message: 'cancelled'}});
+  await h.poll();
+  assert.equal(doc.title, '设置'); assert.equal(h.timers.size, 0); assert.match(h.error(), /下载已取消/);
+});
+
+test('disposing a completed background download restores only the title owned by its notice', async t => {
+  let state = initial({enabled: true, phase: 'verifying', jobId: 'verified-job'});
+  const h = await mount(t, async () => ({ok: true, vision: state}));
+  const doc = h.dom.window.document; doc.title = '设置';
+  Object.defineProperty(doc, 'visibilityState', {value: 'hidden', configurable: true});
+  doc.dispatchEvent(new h.dom.window.Event('visibilitychange')); await h.flush();
+  state = initial({enabled: true, installed: true, phase: 'installed'}); await h.poll();
+  assert.equal(doc.title, '视觉模型已下载 · 设置');
+  doc.title = '其他设置'; h.dispose();
+  assert.equal(doc.title, '其他设置'); assert.equal(h.timers.size, 0);
 });
 
 test('detach retires polls and late responses without changing another provider form', async t => {
