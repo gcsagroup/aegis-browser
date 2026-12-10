@@ -104,6 +104,7 @@ test('a blank connection name permits repeated discovery and blocks saving throu
   const models:AssistantDiscoveredModel[]=Array.from({length:26},(_,i)=>({id:'model-'+i,contextWindow:8192}));
   const h=await mount(t,empty(),async request=>request.op==='discover'?{ok:true,models}:{ok:false,code:'UNEXPECTED',error:'不应发出此操作。'});
   h.open();h.edit(h.input('url'),'https://example.test/v1');h.edit(h.input('key'),'TEST_ONLY_EMPTY_NAME');
+  h.edit(h.input('name'),'');
   assert.equal(h.input('name').value,'');
   for(let i=0;i<2;i++){
     await h.discover();assert.equal(h.element<HTMLDialogElement>('discovery-dialog').open,true);h.applyDiscovery();
@@ -128,7 +129,7 @@ test('bulk discovery adds all 80 unique models without a name or preexisting ID;
   assert.equal(h.root.querySelectorAll('#assistant-editor details').length, 0);
   h.edit(h.input('url'), 'https://controlled.example.test/v1'); h.edit(h.input('key'), 'TEST_ONLY_FORM_KEY'); await h.discover();
   const discovery = h.commands().find(request => request.op === 'discover'); assert.ok(discovery?.op === 'discover');
-  assert.equal(discovery.draft.name, ''); assert.deepEqual(discovery.draft.models, []);
+  assert.equal(discovery.draft.name, '连接1'); assert.deepEqual(discovery.draft.models, []);
   assert.deepEqual(h.ids(), [], 'discovery is a read; the existing draft changes only after explicit confirmation');
   assert.equal(h.root.querySelectorAll('.assistant-discovery-choice input[type=checkbox]').length, 80);
   h.applyDiscovery();
@@ -271,7 +272,7 @@ test('removing the connection being edited clears only its editor and allows a g
   assert.deepEqual(h.commands().filter(request => request.op === 'remove'), [{op: 'remove', id: A, revision: initial.revision}]);
   assert.equal(h.element<HTMLFormElement>('editor').hidden, true, 'a successful own-source removal cannot leave a deleted edit target open');
   assert.equal(h.input('key').value, ''); assert.equal(h.dirty, false);
-  h.button('new').click(); assert.equal(h.element<HTMLFormElement>('editor').hidden, false); assert.equal(h.input('name').value, ''); assert.equal(h.input('key').value, ''); assert.deepEqual(h.ids(), []); assert.equal(h.dirty, false);
+  h.button('new').click(); assert.equal(h.element<HTMLFormElement>('editor').hidden, false); assert.equal(h.input('name').value, '连接1'); assert.equal(h.input('key').value, ''); assert.deepEqual(h.ids(), []); assert.equal(h.dirty, false);
 });
 
 test('removing another connection preserves the current draft and its original revision fence', async t => {
@@ -311,7 +312,7 @@ test('discovery immediately shows button progress; response and cancel do not ch
   assert.equal(h.button('save').disabled, true, 'a discover request cannot silently consume an apparently available save action');
   held.resolve({ok: true, models: [{id: 'new-first'}, {id: 'new-last'}]}); await h.idle();
   const dialog = h.element<HTMLDialogElement>('discovery-dialog'); assert.ok(dialog?.open);
-  assert.equal(h.button('discover').disabled, false); assert.equal(h.button('discover').textContent?.trim(), '获取可用模型');
+  assert.equal(h.button('discover').disabled, false); assert.equal(h.button('discover').textContent?.trim(), '获取模型列表');
   assert.equal(h.button('save').disabled, false);
   assert.deepEqual(h.ids(), before); assert.equal(h.dirty, false); assert.equal(h.saves().length, 0); assert.equal(h.input('key').value, '');
   h.button('discovery-cancel').click(); assert.equal(dialog.open, false); assert.deepEqual(h.ids(), before); assert.equal(h.dirty, false); assert.equal(h.saves().length, 0);
@@ -511,7 +512,7 @@ test('a rejected replacement key is never saved and cancel restores the original
   assert.equal(h.input('key').value, ''); assert.match(h.input('key').placeholder, /已保存/); assert.deepEqual(h.ids(), ['rich-old', 'manual-old']);
 });
 
-for (const action of ['cancel', 'edit'] as const) test(`a late successful validation cannot save after ${action}`, async t => {
+for (const action of ['cancel', 'edit', 'validation-model'] as const) test(`a late successful validation cannot save after ${action}`, async t => {
   const held = Promise.withResolvers<ModelSettingsResponse>();
   t.after(() => held.resolve({ok: false, code: 'TEST_CLEANUP', error: 'fixture disposed'}));
   const h = await mount(t, original(), async () => ({ok: true, state: original()}), async () => held.promise);
@@ -519,11 +520,14 @@ for (const action of ['cancel', 'edit'] as const) test(`a late successful valida
   assert.equal(h.saves().length, 0, 'validation must finish before the first persistent write');
   assert.match(h.status(), /验证/); assert.equal(h.button('close-editor').disabled, false);
   const probe = h.calls.find(value => 'request' in value && value.request.op === 'test'); assert.ok(probe);
-  if (action === 'cancel') h.button('close-editor').click(); else h.edit(h.input('key'), 'TEST_ONLY_NEWER_DRAFT');
+  if (action === 'cancel') h.button('close-editor').click();
+  else if (action === 'edit') h.edit(h.input('key'), 'TEST_ONLY_NEWER_DRAFT');
+  else {const choice=h.element<HTMLSelectElement>('validation-model');choice.value='rich-old';choice.dispatchEvent(new h.dom.window.Event('change',{bubbles:true}));}
   held.resolve({ok: true, elapsedMs: 1}); await pending; await tick();
   assert.ok(h.calls.some(value => 'cancel' in value && value.id === probe.id)); assert.equal(h.saves().length, 0);
   assert.equal(h.element<HTMLFormElement>('editor').hidden, action === 'cancel');
   if (action === 'edit') {assert.equal(h.input('key').value, 'TEST_ONLY_NEWER_DRAFT'); assert.equal(h.dirty, true);}
+  if (action === 'validation-model') assert.equal(h.element<HTMLSelectElement>('validation-model').value,'rich-old');
 });
 
 test('a name-only edit saves without a model probe', async t => {
@@ -535,6 +539,55 @@ test('a name-only edit saves without a model probe', async t => {
   h.open(); h.edit(h.input('name'), 'Renamed connection'); await h.submit();
   assert.equal(h.commands().filter(value => value.op === 'test').length, 0); assert.equal(h.saves().length, 1);
   assert.equal(h.element<HTMLFormElement>('editor').hidden, true);
+});
+
+test('new connections receive a distinct editable name and explain a cleared required name',async t=>{
+  const state=original();state.providers[0]!.name='连接1';
+  state.providers.push({...structuredClone(state.providers[0]!),id:'aegis-user-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',name:'连接2'});
+  const h=await mount(t,state,async()=>({ok:false,code:'UNEXPECTED',error:'不应发送。'}));
+  h.button('new').click();assert.equal(h.input('name').value,'连接3');assert.equal(h.dirty,false);
+  h.edit(h.input('name'),'');assert.match(h.element('name-error').textContent??'',/连接名称/);assert.equal(h.element('name-error').hidden,false);
+  h.edit(h.input('name'),'我的服务');assert.equal(h.element('name-error').hidden,true);
+  assert.equal(h.input('name').value,'我的服务');assert.equal(h.saves().length,0);
+});
+
+test('explicitly choosing another validation model tests it without replacing the current default',async t=>{
+  const initial=original(),h=await mount(t,initial,async()=>({ok:true,state:initial}));h.open();
+  const choice=h.element<HTMLSelectElement>('validation-model');assert.equal(choice.value,'manual-old');
+  choice.value='rich-old';choice.dispatchEvent(new h.dom.window.Event('change',{bubbles:true}));await h.submit();
+  const probe=h.commands().find(r=>r.op==='test');assert.ok(probe?.op==='test');assert.equal(probe.model,'rich-old');
+  assert.equal(h.saves().length,1);assert.equal(h.saves()[0]!.initialModel,undefined,'testing a model does not replace an existing default');
+});
+
+test('a public catalog and corrected Key cannot be trapped by an unavailable first model', {timeout:30000},async t=>{
+  const good='TEST_ONLY_CORRECTED_KEY',bad='TEST_ONLY_WRONG_KEY';
+  const calls:Array<{method:string|undefined;model?:string;goodKey:boolean}>=[];
+  const server=createServer(async(req,res)=>{
+    let raw='';for await(const chunk of req)raw+=chunk;
+    const body=raw?JSON.parse(raw):{};const goodKey=req.headers.authorization==='Bearer '+good;
+    calls.push({method:req.method,model:body.model,goodKey});
+    if(req.method==='GET'){res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({data:[{id:'blocked-model'},{id:'working-flash'}]}));return;}
+    if(!goodKey||body.model==='blocked-model'){res.writeHead(goodKey?403:401,{'content-type':'application/json'}).end(JSON.stringify({error:{message:'TEST_ONLY_PROVIDER_BODY'}}));return;}
+    res.writeHead(200,{'content-type':'text/event-stream'}).end('data: '+JSON.stringify({id:'probe',object:'chat.completion.chunk',model:body.model,choices:[{index:0,delta:{role:'assistant',content:'OK'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
+  });
+  await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));t.after(()=>{server.closeAllConnections();server.close();});
+  const base=fileURLToPath(new URL('../.artifacts/model-management/',import.meta.url));await mkdir(base,{recursive:true});
+  const root=await mkdtemp(join(base,'corrected-key-')),host=await startAssistantHost({dataRoot:root,skills:false,contextualTitles:false}),settings=createModelSettings(host);
+  t.after(async()=>{await host.fiber.dispose();assert.equal(dirname(resolve(root)),resolve(base));await rm(root,{recursive:true,force:true});});
+  const initial=await settings.handle({op:'state'});assert.ok(initial.ok&&initial.state);
+  const h=await mount(t,initial.state,r=>settings.handle(r),r=>settings.handle(r));h.open();h.edit(h.input('name'),'My service');
+  h.edit(h.input('url'),`http://127.0.0.1:${(server.address() as {port:number}).port}/v1`);h.edit(h.input('key'),good);
+  await h.discover();h.applyDiscovery();await h.submit();
+  assert.match(h.status(),/blocked-model/);assert.equal(h.saves().length,0);
+  const choice=h.element<HTMLSelectElement>('validation-model');assert.ok(choice,'the user needs a way to choose an accessible validation model without removing the catalog');
+  choice.value='working-flash';choice.dispatchEvent(new h.dom.window.Event('change',{bubbles:true}));
+  h.edit(h.input('key'),bad);await h.discover();h.applyDiscovery();await h.submit();
+  assert.match(h.status(),/拒绝/);assert.equal(h.input('key').value,bad);assert.equal(h.saves().length,0);
+  h.edit(h.input('key'),good);assert.equal(h.status(),'');await h.discover();h.applyDiscovery();await h.submit();
+  assert.equal(h.element('editor').hidden,true);assert.equal(h.saves().length,1);
+  assert.deepEqual(calls.filter(c=>c.method==='POST'),[{method:'POST',model:'blocked-model',goodKey:true},{method:'POST',model:'working-flash',goodKey:false},{method:'POST',model:'working-flash',goodKey:true}]);
+  const saved=await settings.handle({op:'state'});assert.ok(saved.ok&&saved.state);assert.deepEqual(saved.state.providers[0]!.models.map(m=>m.id),['blocked-model','working-flash']);
+  assert.equal(saved.state.default.model,'working-flash','the first chat must use the model that was actually validated, preserving the catalog order');
 });
 
 test('an oversized save is rejected before any model validation and keeps the draft', async t => {

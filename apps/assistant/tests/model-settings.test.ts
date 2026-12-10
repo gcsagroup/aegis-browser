@@ -12,6 +12,22 @@ import { listenAssistantApp } from '../src/server/app.ts';
 import type { AssistantModelSettings, AssistantProviderDraft, ModelSettingsRequest } from '../src/model-settings.ts';
 import { openAppTestPage } from './support/app-page.ts';
 
+test('initial model must belong to the new catalog and cannot replace an existing default',async t=>{
+  const base=fileURLToPath(new URL('../.artifacts/model-management/',import.meta.url));await mkdir(base,{recursive:true});
+  const root=await mkdtemp(join(base,'initial-model-')),host=await startAssistantHost({dataRoot:root,contextualTitles:false,skills:false}),manager=createModelSettings(host);
+  t.after(async()=>{await host.fiber.dispose();assert.equal(dirname(resolve(root)),resolve(base));await rm(root,{recursive:true,force:true});});
+  const draft:AssistantProviderDraft={name:'Initial choice',api:'openai-completions',baseURL:'https://initial.example.test/v1',auth:'key',apiKey:'TEST_ONLY_INITIAL_MODEL_KEY',models:[{id:'first',contextWindow:4096,maxTokens:512,images:false},{id:'verified',contextWindow:4096,maxTokens:512,images:false}]};
+  const initial=await manager.handle({op:'state'});assert.ok(initial.ok&&initial.state);
+  for(const initialModel of ['outside-catalog',[],null]){
+    const result=await manager.handle({op:'save',draft,revision:initial.state.revision,initialModel});assert.ok(!result.ok&&result.code==='INVALID_CONFIG');
+    const state=await manager.handle({op:'state'});assert.ok(state.ok&&state.state);assert.equal(state.state.providers.length,0);assert.equal(state.state.revision,initial.state.revision);
+  }
+  const saved=await manager.handle({op:'save',draft,revision:initial.state.revision,initialModel:'verified'});assert.ok(saved.ok&&saved.state);
+  assert.equal(saved.state.default.model,'verified');assert.deepEqual(saved.state.providers[0]!.models.map(m=>m.id),['first','verified']);
+  const second=await manager.handle({op:'save',draft:{...draft,name:'Additional choice'},revision:saved.state.revision,initialModel:'first'});assert.ok(second.ok&&second.state);
+  assert.deepEqual(second.state.default,saved.state.default,'a later connection cannot replace the current default through an initial choice');
+});
+
 test('edited keys reach discovery and saved calls without falling back when a public directory accepts any key', {timeout: 30000}, async t => {
   const base = fileURLToPath(new URL('../.artifacts/model-management/', import.meta.url)); await mkdir(base, {recursive: true});
   const root = await mkdtemp(join(base, 'key-priority-'));

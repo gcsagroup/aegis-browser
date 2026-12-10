@@ -14,7 +14,7 @@ export interface AssistantModelSettings {
   deployment: { id: string; name: string }[];
 }
 export type ModelSettingsRequest = { op: 'state' }
-  | { op: 'save'; revision: number; draft: AssistantProviderDraft }
+  | { op: 'save'; revision: number; draft: AssistantProviderDraft; initialModel?: string }
   | { op: 'discover'; draft: AssistantProviderDraft }
   | { op: 'test'; draft: AssistantProviderDraft; model: string }
   | { op: 'default'; id: string; model: string }

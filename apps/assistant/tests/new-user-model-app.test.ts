@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {randomBytes} from 'node:crypto';
+import {mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {dirname, join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {setTimeout as delay} from 'node:timers/promises';
+import {startAssistantHost} from '../src/host/host.ts';
+import {listenAssistantApp} from '../src/server/app.ts';
+import {openAppTestPage} from './support/app-page.ts';
+import {createModelSettings} from '../src/host/model-settings.ts';
+import type {SessionId} from '@deepseek-ai/dsh-session/types';
+
+test('a fresh unconfigured assistant explains disabled sending and retains the greeting without a turn', async t => {
+  const base=fileURLToPath(new URL('../.artifacts/new-user-model/',import.meta.url));await mkdir(base,{recursive:true});
+  const root=await mkdtemp(join(base,'profile-'));
+  const host=await startAssistantHost({dataRoot:root,contextualTitles:false,skills:false});
+  const token=randomBytes(32).toString('hex');
+  const app=await listenAssistantApp(host,token);
+  const page=await openAppTestPage({origin:app.origin,token});
+  t.after(async()=>{await page.close();await app.dispose();await host.fiber.dispose();assert.equal(dirname(resolve(root)),resolve(base));await rm(root,{recursive:true,force:true});});
+  await page.wait(()=>!!page.sessionId&&page.element('model-toggle').textContent?.includes('未配置模型')===true,'empty model catalog');
+  page.edit('你好');await delay(40);
+  assert.equal(page.button('send').disabled,true);
+  assert.match(page.element('status').textContent??'',/尚未配置模型/);
+  assert.equal(page.element('status').classList.contains('error'),false,'configuration guidance is not a runtime failure');
+  page.element('composer').dispatchEvent(new page.dom.window.Event('submit',{bubbles:true,cancelable:true}));await delay(20);
+  assert.equal(page.input.value,'你好');
+  assert.equal(host.sessions.get(page.sessionId as SessionId)?.snapshotEvents().filter(e=>e.type==='turn/start').length,0);
+  page.edit('');await delay(20);assert.equal(page.element('status').hidden,true);
+  page.edit('你好');
+  const manager=createModelSettings(host),state=await manager.handle({op:'state'});assert.ok(state.ok&&state.state);
+  const saved=await manager.handle({op:'save',revision:state.state.revision,draft:{name:'First connection',api:'openai-completions',baseURL:'https://fresh-user.example.test/v1',auth:'key',apiKey:'TEST_ONLY_FRESH_PROFILE_KEY',models:[{id:'new-model',name:'新模型',contextWindow:4096,maxTokens:512,images:false}]}});assert.ok(saved.ok);
+  page.dom.window.dispatchEvent(new page.dom.window.Event('focus'));
+  await page.wait(()=>!page.button('send').disabled,'configuration restores the same composer without a new session');
+  assert.equal(page.input.value,'你好');assert.equal(page.element('status').hidden,true);
+});

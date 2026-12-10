@@ -208,7 +208,8 @@ test('an accepted refresh of a new draft creates an empty new baseline at the la
   await h.offerReload();
   service.state(latestState()); await h.refresh();
   assert.equal(h.confirmations.length, 1); assert.equal(h.form.hidden, false); assert.equal(h.dirty, false); assert.match(h.element('editor-title').textContent!, /添加/);
-  for (const id of ['name', 'url', 'key']) assert.equal(h.input(id).value, '', `${id} belongs to the discarded new draft`);
+  assert.equal(h.input('name').value,'连接1','the discarded name is replaced by a fresh distinct suggestion');
+  for (const id of ['url', 'key']) assert.equal(h.input(id).value, '', `${id} belongs to the discarded new draft`);
   assert.deepEqual(h.modelIds(), []); assert.equal(h.root.querySelector('#assistant-candidates'), null); assert.doesNotMatch(h.input('key').placeholder, /已保存/);
   h.edit('name', 'New after reread'); h.edit('url', 'https://explicit.example.test/v1'); h.edit('key', 'TEST_ONLY_NEW_BASELINE_KEY'); h.addModel('retained-model');
   await h.submit(); const saved = h.saves().at(-1)!; assert.ok(saved);

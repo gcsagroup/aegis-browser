@@ -2093,6 +2093,7 @@ async function main(signal: AbortSignal) {
     else if (captureNotice) report(captureNotice);
     else if (capturingSelections.has(binding.sessionId)) report(uiText('正在获取选中文字…'));
     else if (retrying.has(binding.sessionId) || retryPending) report('');
+    else if (hasDraft && models.needsConfiguration()) report(uiText('尚未配置模型。请打开设置，添加模型连接。'), false, hasNativeBrowser);
     else report('');
   }
   function renderTitle() {
