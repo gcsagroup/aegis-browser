@@ -103,7 +103,12 @@ function workspaceObservationProof(args:ObjectValue,value:ObjectValue|undefined)
   return {documentId:value.documentId,ref:action.ref};
 }
 interface Descriptor {icon: ExecutionIcon; label: string; pending: string; done: string; readOnly: boolean; native: boolean; category?: 'search' | 'read'; subject?: string}
-interface TrackedCall {record: ExecutionRecord; callId: string; name: string; args: ObjectValue; command?: string; inputEpoch: number; callSeq: number; resultSeq?: number; descriptor: Descriptor; result: boolean; approval?: string; observedDocument?: string; observationPreflight?: boolean}
+interface TrackedCall {record: ExecutionRecord; callId: string; name: string; args: ObjectValue; command?: string; inputEpoch: number; callSeq: number; resultSeq?: number; descriptor: Descriptor; result: boolean; approval?: string; observedDocument?: string; observationPreflight?: boolean; argumentPreflight?: boolean}
+/** Logical open address only, never a guess at missing or rejected targets. */
+function workspaceOpenAddress(args: ObjectValue): string|undefined {
+  if (args.operation !== 'open' || !validWorkspaceQuery({operation:'open',url:args.url})) return;
+  try {return new URL(args.url as string).href;} catch {return;}
+}
 const observationKey=(target:unknown,stamp:unknown,ref:unknown):string|undefined=>
   typeof target==='string'&&typeof stamp==='string'&&typeof ref==='string'?JSON.stringify([target,stamp,ref]):undefined;
 /** Fixed glyphs follow tool identity, never labels, page text or result payloads. */
@@ -180,9 +185,12 @@ function describe(name: string, args: ObjectValue): Descriptor {
 const cancellationCodes = new Set(['ABORTED', 'ABORTED_BEFORE_DISPATCH', 'AEGIS_SEARCH_CANCELED']);
 export const isToolCancellation = (code?: string): boolean => code !== undefined && cancellationCodes.has(code);
 /** Only domain receipts supply success. A completed RPC and a created tab do not prove a loaded destination. */
-function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event: Extract<TranscriptEvent, {type: 'tool/result'}>): {state: ExecutionState; text?: string; confirmed?: true; observationPreflight?: true; preflightDocument?:string} {
+function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event: Extract<TranscriptEvent, {type: 'tool/result'}>): {state: ExecutionState; text?: string; confirmed?: true; observationPreflight?: true; preflightDocument?:string; argumentPreflight?:true} {
   const {message, error, meta} = event.data;
   if (message.isError) {
+    // These owned tool entry points validate arguments before Native dispatch.
+    if (['browser_workspace','browser_workspace_action','browser_workspace_hover','browser_workspace_download'].includes(name)
+      && error?.name === 'ToolArgsError' && error.code === 'INVALID_ARGS') return {state:'not-dispatched',argumentPreflight:true};
     if (error?.code === 'ABORTED_BEFORE_DISPATCH') return {state:'not-dispatched'};
     if (error?.name === 'WorkspaceControlDenied' && ['workspace-human-controlled','control-changed'].includes(error.code ?? ''))
       return {state:'not-dispatched'};
@@ -427,6 +435,7 @@ export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTu
         if (receipt?.operation === 'navigate') call.command = canonicalCommand(call.name, {...call.args, source_id: receipt.sourceId});
       }
       const result = outcome(call.name, call.args, call.descriptor, event); set(call, result.state, result.text);
+      call.argumentPreflight = result.argumentPreflight;
       call.observationPreflight = result.observationPreflight;
       if (result.preflightDocument) call.observedDocument = call.observedDocument && call.observedDocument!==result.preflightDocument
         ? undefined : result.preflightDocument;
@@ -446,6 +455,17 @@ export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTu
           && earlier.name === call.name && earlier.args.operation === 'show'
           && earlier.args.target_id === call.args.target_id && earlier.record.state === 'unknown')
           earlier.record.resolved = true;
+      }
+      if (call.name === 'browser_workspace' && result.state === 'succeeded' && call.args.operation === 'open'
+        && call.inputEpoch === inputEpoch) {
+        const address = workspaceOpenAddress(call.args);
+        // A successful corrected open repairs only a known no-dispatch argument
+        // rejection, not an unknown earlier effect or a different human request.
+        if (address) for (const earlier of calls.values()) if (earlier !== call && earlier.result
+          && earlier.argumentPreflight && earlier.record.state === 'not-dispatched'
+          && earlier.resultSeq !== undefined && earlier.resultSeq < call.callSeq
+          && earlier.record.turn === call.record.turn && earlier.inputEpoch === call.inputEpoch
+          && earlier.name === call.name && workspaceOpenAddress(earlier.args) === address) earlier.record.resolved = true;
       }
       if (result.state === 'not-dispatched' && (call.command !== undefined || call.observationPreflight)) {
         const waiting = preconditions.get(call.record.turn) ?? []; waiting.push(call); preconditions.set(call.record.turn, waiting);
