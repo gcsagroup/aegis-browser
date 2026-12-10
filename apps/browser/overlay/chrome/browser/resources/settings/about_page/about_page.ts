@@ -219,11 +219,11 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
   }
   // </if>
 
-  protected onLearnMoreClick_ = (event: Event) => {
+  protected onLearnMoreClick_(event: Event) {
     // Stop the propagation of events, so that clicking on links inside
     // actionable items won't trigger action.
     event.stopPropagation();
-  };
+  }
 
   protected onHelpClick_() {
     this.aboutBrowserProxy_.openHelpPage();

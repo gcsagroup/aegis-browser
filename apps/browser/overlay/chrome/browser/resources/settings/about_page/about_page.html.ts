@@ -110,7 +110,7 @@ export function getHtml(this: SettingsAboutPageElement) {
       <div class="flex">
         ${this.promoteUpdaterStatus_.text}
         <a href="https://support.google.com/chrome/answer/95414" target="_blank"
-            id="updaterLearnMore" @click="${this.onLearnMoreClick_}"
+            id="updaterLearnMore" @click="${this.onLearnMoreClick_.bind(this)}"
             aria-label="$i18nPolymer{aboutLearnMoreUpdating}">
           $i18n{learnMore}
         </a>

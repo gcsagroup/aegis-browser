@@ -113,19 +113,19 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
         this.isPrivacyGuideAvailable;
   }
 
-  protected onClearBrowsingDataClick_ = () => {
+  protected onClearBrowsingDataClick_() {
     this.interactedWithPage_();
 
     Router.getInstance().navigateTo(routes.CLEAR_BROWSER_DATA);
-  };
+  }
 
-  protected onCookiesClick_ = () => {
+  protected onCookiesClick_() {
     this.interactedWithPage_();
 
     Router.getInstance().navigateTo(routes.COOKIES);
-  };
+  }
 
-  protected onCbdDialogClose_ = () => {
+  protected onCbdDialogClose_() {
     Router.getInstance().navigateTo(routes.CLEAR_BROWSER_DATA.parent!);
 
     if (this.shouldShowDbdDeletionConfirmationToast_) {
@@ -140,30 +140,30 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
       // focused element.
       focusWithoutInk(this.$.clearBrowsingData);
     });
-  };
+  }
 
-  protected onPrivacyGuideDialogClose_ = () => {
+  protected onPrivacyGuideDialogClose_() {
     Router.getInstance().navigateToPreviousRoute();
     const toFocus =
         this.shadowRoot.querySelector<HTMLElement>('#privacyGuideLinkRow');
     assert(toFocus);
     focusWithoutInk(toFocus);
-  };
+  }
 
-  protected onSiteSettingsLinkRowClick_ = () => {
+  protected onSiteSettingsLinkRowClick_() {
     this.interactedWithPage_();
 
     Router.getInstance().navigateTo(routes.SITE_SETTINGS);
-  };
+  }
 
-  protected onSecurityPageClick_ = () => {
+  protected onSecurityPageClick_() {
     this.interactedWithPage_();
     this.metricsBrowserProxy_.recordAction(
         'SafeBrowsing.Settings.ShowedFromParentSettings');
     Router.getInstance().navigateTo(routes.SECURITY);
-  };
+  }
 
-  protected onPrivacyGuideClick_ = () => {
+  protected onPrivacyGuideClick_() {
     this.metricsBrowserProxy_.recordPrivacyGuideEntryExitHistogram(
         PrivacyGuideInteractions.SETTINGS_LINK_ROW_ENTRY);
     this.metricsBrowserProxy_.recordAction(
@@ -171,7 +171,7 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
     Router.getInstance().navigateTo(
         routes.PRIVACY_GUIDE, /* dynamicParams */ undefined,
         /* removeSearch */ true);
-  };
+  }
 
   private interactedWithPage_() {
     HatsBrowserProxyImpl.getInstance().trustSafetyInteractionOccurred(
@@ -205,11 +205,11 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
     }
   }
 
-  protected onBrowsingDataDeleted_ = (
-      e: CustomEvent<{deletionConfirmationText: string}>) => {
+  protected onBrowsingDataDeleted_(
+      e: CustomEvent<{deletionConfirmationText: string}>) {
     this.dbdDeletionConfirmationToastLabel_ = e.detail.deletionConfirmationText;
     this.shouldShowDbdDeletionConfirmationToast_ = true;
-  };
+  }
 
   // SettingsViewMixinLit implementation.
   override getFocusConfig() {

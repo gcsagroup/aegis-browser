@@ -17,7 +17,7 @@ ${this.showManagedHeader_() ? html`
 ` : ''}
 
 ${this.showResetProfileBanner_ ? html`
-  <settings-reset-profile-banner @close="${this.onResetProfileBannerClose_}">
+  <settings-reset-profile-banner @close="${this.onResetProfileBannerClose_.bind(this)}">
   </settings-reset-profile-banner>
 ` : ''}
 

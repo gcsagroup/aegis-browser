@@ -333,9 +333,9 @@ export class SettingsMainElement extends SettingsMainElementBase {
         !this.lastRoute_.isSubpage();
   }
 
-  protected onResetProfileBannerClose_ = () => {
+  protected onResetProfileBannerClose_() {
     this.showResetProfileBanner_ = false;
-  };
+  }
 }
 
 declare global {

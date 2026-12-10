@@ -1,6 +1,6 @@
-From 7954ded7064f706967ec76ebc4ec5e530d3edd16 Mon Sep 17 00:00:00 2001
+From 181038cbda7419f980afcede767da1edb2282fe0 Mon Sep 17 00:00:00 2001
 From: GCSA-ToolsTeam <316909304+GCSA-ToolsTeam@users.noreply.github.com>
-Date: Thu, 10 Dec 2026 09:59:20 +0800
+Date: Thu, 10 Dec 2026 10:08:36 +0800
 Subject: [PATCH] =?UTF-8?q?=E6=98=8E=E7=A1=AE=E8=AE=BE=E7=BD=AE=E4=BA=8B?=
  =?UTF-8?q?=E4=BB=B6=E7=9A=84=E6=8E=A5=E6=94=B6=E8=80=85=E5=92=8C=E9=80=89?=
  =?UTF-8?q?=E6=8B=A9=E6=93=8D=E4=BD=9C=E7=9A=84=E5=86=99=E5=90=8E=E5=9B=9E?=
@@ -11,11 +11,12 @@ Content-Transfer-Encoding: 8bit
 
 ---
  .../actor/execution_engine_unittest.cc        |   6 +-
- .../settings/about_page/about_page.ts         |   4 +-
- .../settings/privacy_page/privacy_page.ts     |  50 ++++---
- .../settings/settings_main/settings_main.ts   |   4 +-
+ .../settings/about_page/about_page.html.ts    |   2 +-
+ .../privacy_page/privacy_page.html.ts         |  16 +--
+ .../settings/privacy_page/privacy_page.ts     |  16 ++-
+ .../settings_main/settings_main.html.ts       |   2 +-
  chrome/renderer/actor/select_tool.cc          | 135 +++++++++---------
- 5 files changed, 99 insertions(+), 100 deletions(-)
+ 6 files changed, 88 insertions(+), 89 deletions(-)
 
 diff --git a/chrome/browser/actor/execution_engine_unittest.cc b/chrome/browser/actor/execution_engine_unittest.cc
 index f823952461556c60ce9d4bc766c33488f7763fb9..fce46c9c8d91b5c65112b1316f32356a9f792cec 100644
@@ -46,116 +47,80 @@ index f823952461556c60ce9d4bc766c33488f7763fb9..fce46c9c8d91b5c65112b1316f32356a
    }
  }
  
-diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
-index c86d8f4b34462b7df6cf69f2c6df192eb3cda656..0cd53464dd71b4cdd3916420c81fd69f12a9c936 100644
---- a/chrome/browser/resources/settings/about_page/about_page.ts
-+++ b/chrome/browser/resources/settings/about_page/about_page.ts
-@@ -219,11 +219,11 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
-   }
-   // </if>
- 
--  protected onLearnMoreClick_(event: Event) {
-+  protected onLearnMoreClick_ = (event: Event) => {
-     // Stop the propagation of events, so that clicking on links inside
-     // actionable items won't trigger action.
-     event.stopPropagation();
--  }
-+  };
- 
-   protected onHelpClick_() {
-     this.aboutBrowserProxy_.openHelpPage();
+diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
+index 528b49cb31bd273209171722039efd34669851df..1a77305f6f8fbed1485f964fe040ed19772657e9 100644
+--- a/chrome/browser/resources/settings/about_page/about_page.html.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
+@@ -110,7 +110,7 @@ export function getHtml(this: SettingsAboutPageElement) {
+       <div class="flex">
+         ${this.promoteUpdaterStatus_.text}
+         <a href="https://support.google.com/chrome/answer/95414" target="_blank"
+-            id="updaterLearnMore" @click="${this.onLearnMoreClick_}"
++            id="updaterLearnMore" @click="${this.onLearnMoreClick_.bind(this)}"
+             aria-label="$i18nPolymer{aboutLearnMoreUpdating}">
+           $i18n{learnMore}
+         </a>
+diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+index 7ddb15cfc53e2d72f8f9ebe7f994613e52fa498e..ed368667690b627e8646429a1a60c88f86c8392f 100644
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+@@ -10,44 +10,44 @@ export function getHtml(this: SettingsPrivacyPageElement) {
+   return html`<!--_html_template_start_-->
+ <settings-section page-title="$i18n{privacyPageTitle}">
+   ${this.showClearBrowsingDataDialog_ ? html`
+-    <settings-clear-browsing-data-dialog @close="${this.onCbdDialogClose_}"
+-        @browsing-data-deleted="${this.onBrowsingDataDeleted_}">
++    <settings-clear-browsing-data-dialog @close="${this.onCbdDialogClose_.bind(this)}"
++        @browsing-data-deleted="${this.onBrowsingDataDeleted_.bind(this)}">
+     </settings-clear-browsing-data-dialog>
+   ` : ''}
+   ${this.showPrivacyGuideDialog_ ? html`
+     <settings-privacy-guide-dialog id="privacyGuideDialog"
+-        @close="${this.onPrivacyGuideDialogClose_}">
++        @close="${this.onPrivacyGuideDialogClose_.bind(this)}">
+     </settings-privacy-guide-dialog>
+   ` : ''}
+   <cr-link-row id="clearBrowsingData" class="hr" start-icon="cr:delete"
+       label="$i18n{clearBrowsingData}"
+       sub-label="$i18n{clearBrowsingDataDescription}"
+-      @click="${this.onClearBrowsingDataClick_}">
++      @click="${this.onClearBrowsingDataClick_.bind(this)}">
+   </cr-link-row>
+   ${this.isPrivacyGuideAvailable ? html`
+     <cr-link-row id="privacyGuideLinkRow" class="hr"
+         start-icon="privacy20:signpost" label="$i18n{privacyGuideLabel}"
+         sub-label="$i18n{privacyGuideSublabel}"
+-        @click="${this.onPrivacyGuideClick_}"
++        @click="${this.onPrivacyGuideClick_.bind(this)}"
+         role-description="$i18n{subpageArrowRoleDescription}">
+     </cr-link-row>
+   ` : ''}
+   <cr-link-row id="thirdPartyCookiesLinkRow" start-icon="privacy:cookie"
+       class="hr" label="${this.getThirdPartyCookiesLabel_()}"
+       sub-label="${this.getThirdPartyCookiesSublabel_()}"
+-      @click="${this.onCookiesClick_}"
++      @click="${this.onCookiesClick_.bind(this)}"
+       role-description="$i18n{subpageArrowRoleDescription}">
+   </cr-link-row>
+   <cr-link-row id="securityLinkRow" start-icon="privacy:lock" class="hr"
+       label="$i18n{securityPageTitle}"
+       sub-label="$i18n{securityPageDescription}"
+-      @click="${this.onSecurityPageClick_}"
++      @click="${this.onSecurityPageClick_.bind(this)}"
+       role-description="$i18n{subpageArrowRoleDescription}">
+   </cr-link-row>
+   <cr-link-row id="siteSettingsLinkRow" start-icon="privacy:page-info"
+       class="hr" label="$i18n{siteSettings}"
+       sub-label="$i18n{siteSettingsSublabel}"
+-      @click="${this.onSiteSettingsLinkRowClick_}"
++      @click="${this.onSiteSettingsLinkRowClick_.bind(this)}"
+       role-description="$i18n{subpageArrowRoleDescription}">
+   </cr-link-row>
+   <cr-toast id="deleteBrowsingDataToast" duration="5000">
 diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
-index b466b44f0ddf949e3332aa9c0695e29a237698fc..e346fd979893195f0d39654a5841f71e12aca9e9 100644
+index b466b44f0ddf949e3332aa9c0695e29a237698fc..901af83f001c103e1f1e07b34c5c2860871ea1d7 100644
 --- a/chrome/browser/resources/settings/privacy_page/privacy_page.ts
 +++ b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
-@@ -113,19 +113,19 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
-         this.isPrivacyGuideAvailable;
-   }
- 
--  protected onClearBrowsingDataClick_() {
-+  protected onClearBrowsingDataClick_ = () => {
-     this.interactedWithPage_();
- 
-     Router.getInstance().navigateTo(routes.CLEAR_BROWSER_DATA);
--  }
-+  };
- 
--  protected onCookiesClick_() {
-+  protected onCookiesClick_ = () => {
-     this.interactedWithPage_();
- 
-     Router.getInstance().navigateTo(routes.COOKIES);
--  }
-+  };
- 
--  protected onCbdDialogClose_() {
-+  protected onCbdDialogClose_ = () => {
-     Router.getInstance().navigateTo(routes.CLEAR_BROWSER_DATA.parent!);
- 
-     if (this.shouldShowDbdDeletionConfirmationToast_) {
-@@ -140,30 +140,30 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
-       // focused element.
-       focusWithoutInk(this.$.clearBrowsingData);
-     });
--  }
-+  };
- 
--  protected onPrivacyGuideDialogClose_() {
-+  protected onPrivacyGuideDialogClose_ = () => {
-     Router.getInstance().navigateToPreviousRoute();
-     const toFocus =
-         this.shadowRoot.querySelector<HTMLElement>('#privacyGuideLinkRow');
-     assert(toFocus);
-     focusWithoutInk(toFocus);
--  }
-+  };
- 
--  protected onSiteSettingsLinkRowClick_() {
-+  protected onSiteSettingsLinkRowClick_ = () => {
-     this.interactedWithPage_();
- 
-     Router.getInstance().navigateTo(routes.SITE_SETTINGS);
--  }
-+  };
- 
--  protected onSecurityPageClick_() {
-+  protected onSecurityPageClick_ = () => {
-     this.interactedWithPage_();
-     this.metricsBrowserProxy_.recordAction(
-         'SafeBrowsing.Settings.ShowedFromParentSettings');
-     Router.getInstance().navigateTo(routes.SECURITY);
--  }
-+  };
- 
--  protected onPrivacyGuideClick_() {
-+  protected onPrivacyGuideClick_ = () => {
-     this.metricsBrowserProxy_.recordPrivacyGuideEntryExitHistogram(
-         PrivacyGuideInteractions.SETTINGS_LINK_ROW_ENTRY);
-     this.metricsBrowserProxy_.recordAction(
-@@ -171,7 +171,7 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
-     Router.getInstance().navigateTo(
-         routes.PRIVACY_GUIDE, /* dynamicParams */ undefined,
-         /* removeSearch */ true);
--  }
-+  };
- 
-   private interactedWithPage_() {
-     HatsBrowserProxyImpl.getInstance().trustSafetyInteractionOccurred(
-@@ -205,11 +205,11 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
-     }
-   }
- 
--  protected onBrowsingDataDeleted_(
--      e: CustomEvent<{deletionConfirmationText: string}>) {
-+  protected onBrowsingDataDeleted_ = (
-+      e: CustomEvent<{deletionConfirmationText: string}>) => {
-     this.dbdDeletionConfirmationToastLabel_ = e.detail.deletionConfirmationText;
-     this.shouldShowDbdDeletionConfirmationToast_ = true;
--  }
-+  };
- 
-   // SettingsViewMixinLit implementation.
-   override getFocusConfig() {
 @@ -288,12 +288,6 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
        case 'siteSettingsSerialPorts':
        case 'siteSettingsSiteData':
@@ -186,22 +151,19 @@ index b466b44f0ddf949e3332aa9c0695e29a237698fc..e346fd979893195f0d39654a5841f71e
        default:
          assertNotReached();
      }
-diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
-index bf5dc95a254bba1e33ddb6fc2ad3458344e2c9a6..509253157701b385f28df9a7b322e01ad3f298f3 100644
---- a/chrome/browser/resources/settings/settings_main/settings_main.ts
-+++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
-@@ -333,9 +333,9 @@ export class SettingsMainElement extends SettingsMainElementBase {
-         !this.lastRoute_.isSubpage();
-   }
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+index f2bbef123708706c9ccb1d07134794990acf6a9b..12d0894b8fd70df8805e4a5148f914a348f8e1a4 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -17,7 +17,7 @@ ${this.showManagedHeader_() ? html`
+ ` : ''}
  
--  protected onResetProfileBannerClose_() {
-+  protected onResetProfileBannerClose_ = () => {
-     this.showResetProfileBanner_ = false;
--  }
-+  };
- }
+ ${this.showResetProfileBanner_ ? html`
+-  <settings-reset-profile-banner @close="${this.onResetProfileBannerClose_}">
++  <settings-reset-profile-banner @close="${this.onResetProfileBannerClose_.bind(this)}">
+   </settings-reset-profile-banner>
+ ` : ''}
  
- declare global {
 diff --git a/chrome/renderer/actor/select_tool.cc b/chrome/renderer/actor/select_tool.cc
 index 2209120357ee1c613156640b5060457ccadb732a..f87096e65718a7ce1b924544628654c39d866387 100644
 --- a/chrome/renderer/actor/select_tool.cc
