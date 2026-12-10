@@ -16,6 +16,29 @@ spec.loader.exec_module(installer)
 
 
 class InstallerTest(unittest.TestCase):
+    def test_manifest_only_admits_expected_files_once(self):
+        # 清单来自版本库，只能描述安装契约中的成员，缺项、路径和重复项均失败。
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "checksums"
+            valid = (ACCESS / "windows_link_core.sha256").read_text().splitlines()
+            for lines in (valid[:1], valid + valid, [valid[0].replace("xray.exe", "../xray.exe"), valid[1]]):
+                path.write_text("\n".join(lines))
+                with self.assertRaises(ValueError):
+                    installer.read_pins(path)
+
+    def test_only_https_release_redirects(self):
+        # 在线打包允许官方资产 CDN，拒绝跨站、明文或 URL 内携带的凭据。
+        request = installer.urllib.request.Request(installer.RELEASE)
+        redirect = installer.ReleaseRedirect()
+        def follow(target):
+            return redirect.redirect_request(request, None, 302, "Found", {}, target)
+        cdn = "https://release-assets.githubusercontent.com/example"
+        self.assertEqual(follow(cdn).full_url, cdn)
+        for target in ("file:///tmp/archive", "http://github.com/a", "https://github.com.evil.test/a",
+                       "https://user@github.com/a", "https://github.com:444/a"):
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                follow(target)
+
     def test_installer_pin_matches_browser(self):
         # 客户端二次校验安装的核心。构建侧与运行侧的摘要必须指向同一份程序。
         runtime = (ACCESS / "access_local_core_manager.cc").read_text(encoding="utf-8")
@@ -35,7 +58,9 @@ class InstallerTest(unittest.TestCase):
                     upstream.writestr(name, value)
                 upstream.writestr("config.json", b"excluded")
             archive.seek(0)
-            with patch.object(installer.urllib.request, "urlopen", return_value=archive) as download:
+            with patch.object(installer.urllib.request, "build_opener") as opener:
+                download = opener.return_value.open
+                download.return_value = archive
                 installer.prepare(template, manifest, assets)
             download.assert_called_once_with(installer.RELEASE, timeout=90)
             cfg = configparser.ConfigParser(defaults={"VersionDir": "Chrome-bin/version"})

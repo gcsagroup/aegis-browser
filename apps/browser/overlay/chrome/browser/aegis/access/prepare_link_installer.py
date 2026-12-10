@@ -3,17 +3,43 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import re
 import shutil
 import tempfile
+from urllib.parse import urlsplit
 import urllib.request
 import zipfile
 
 
 RELEASE = "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip"
-PINS = {
-    "xray.exe": "b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e",
-    "LICENSE": "2684de17300e0a434686f1ec7f8af6045207a4b457a3fe04b2b9ce655e7c5d50",
-}
+
+def read_pins(path):
+    """只接受两个发行文件的 SHA-256 清单；清单不能增加安装路径。"""
+    pins = {}
+    for line in path.read_text(encoding="ascii").splitlines():
+        match = re.fullmatch(r"([0-9a-f]{64})  (xray\.exe|LICENSE)", line)
+        if not match or match[2] in pins:
+            raise ValueError("无效或重复的安装资源摘要")
+        pins[match[2]] = match[1]
+    if pins.keys() != {"xray.exe", "LICENSE"}:
+        raise ValueError("缺少安装资源摘要")
+    return pins
+
+
+PINS = read_pins(Path(__file__).with_name("windows_link_core.sha256"))
+
+
+class ReleaseRedirect(urllib.request.HTTPRedirectHandler):
+    """GitHub 可将固定发行地址重定向到资产 CDN；每一跳都校验 HTTPS 和主机。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """拒绝降级、用户信息和非 GitHub 发行主机，最终文件仍须通过摘要校验。"""
+        target = urlsplit(newurl)
+        if (target.scheme != "https" or target.username is not None or
+                target.port not in (None, 443) or target.hostname not in
+                {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}):
+            raise ValueError("发行资源重定向地址不受信任")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def prepare(template, manifest, assets, offline=None):
@@ -31,7 +57,8 @@ def prepare(template, manifest, assets, offline=None):
         else:
             archive = stage / "upstream.zip"
             # 固定官方发布 URL，只读取两个指定成员；不按压缩包内的路径解压。
-            with urllib.request.urlopen(RELEASE, timeout=90) as source, archive.open("wb") as dest:
+            opener = urllib.request.build_opener(ReleaseRedirect())
+            with opener.open(RELEASE, timeout=90) as source, archive.open("wb") as dest:
                 shutil.copyfileobj(source, dest)
             with zipfile.ZipFile(archive) as source:
                 for name in PINS:
