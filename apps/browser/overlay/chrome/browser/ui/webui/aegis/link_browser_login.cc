@@ -69,6 +69,7 @@ class LoginReturn : public content::WebContentsObserver,
   void Begin() {
     request_.reset();
     social_callback_path_.clear();
+    at_social_landing_ = false;
     waiting_ = true;
     completed_ = false;
     submitted_here_ = false;
@@ -138,6 +139,14 @@ class LoginReturn : public content::WebContentsObserver,
     const auto origin = url::Origin::Create(Portal());
     const auto& chain = nav.GetRedirectChain();
     const auto& url = nav.GetURL();
+    // 门户路由器启动时会在已核实的回调落地页原址执行 replaceState，再切换到
+    // 专用回执。仅保留同文档、同 URL 的初始化；离开该页即用掉这次许可。
+    if (std::exchange(at_social_landing_, false) && nav.IsSameDocument() &&
+        nav.IsRendererInitiated() && !nav.IsHistory() &&
+        url == nav.GetPreviousPrimaryMainFrameURL()) {
+      at_social_landing_ = true;
+      return true;
+    }
     if (social_callback_path_.empty() && !chain.empty() &&
         nav.GetInitiatorOrigin() == origin &&
         IsPortalForm(nav.GetPreviousPrimaryMainFrameURL())) {
@@ -166,6 +175,7 @@ class LoginReturn : public content::WebContentsObserver,
                  hop.path() == social_callback_path_;
         });
     social_callback_path_.clear();
+    at_social_landing_ = callback_return;
     return callback_return;
   }
 
@@ -224,6 +234,7 @@ class LoginReturn : public content::WebContentsObserver,
   bool waiting_ = false;
   bool submitted_here_ = false;
   bool completed_ = false;
+  bool at_social_landing_ = false;
   std::string social_callback_path_;
   std::unique_ptr<network::SimpleURLLoader> request_;
   WEB_CONTENTS_USER_DATA_KEY_DECL();

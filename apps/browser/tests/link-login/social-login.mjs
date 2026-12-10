@@ -35,6 +35,8 @@ function fixture(scenario, counts) {
       res.end(`<script>${script}</script>`);
     };
     const go = (url) => html(`setTimeout(() => location.assign(${JSON.stringify(url)}), 30)`);
+    // Vue Router 整页返回时先初始化当前历史项，然后才由路由守卫转入浏览器专用回执。
+    const initHistory = 'history.replaceState({ position: history.length - 1 }, "", location.href);';
     const redirect = (url) => {
       res.writeHead(303, { Location: url });
       res.end();
@@ -61,11 +63,16 @@ function fixture(scenario, counts) {
         return redirect(scenario === "email" ? "/login/social" : "/login/success?next=%2Faccount");
       }
       if (path === "/login/social") {
-        return html('history.replaceState(null, "", "/login/browser/social#aegis-native");' +
+        return html(initHistory + 'history.replaceState(null, "", "/login/browser/social#aegis-native");' +
                     'setTimeout(() => location.replace("/login/browser/success#aegis-native"), 30)');
       }
       if (path === "/login/success" || path === "/login/browser/success") {
-        return html('history.replaceState(null, "", "/login/browser/success#aegis-native");' +
+        // 整页重载会换文档。即使地址相同，也不能继承回调对原落地文档的许可。
+        if (path === "/login/success") counts.landing++;
+        if (scenario === "reloaded-landing" && counts.landing === 1) {
+          return html(initHistory + 'setTimeout(() => location.reload(), 30)');
+        }
+        return html(initHistory + 'history.replaceState(null, "", "/login/browser/success#aegis-native");' +
                     `setTimeout(() => { history.replaceState(null, "", "${receipt}"); fetch("/fixture/receipt", {keepalive: true}); }, 30);` +
                     'setTimeout(() => fetch("/fixture/still-here"), 1500)');
       }
@@ -96,7 +103,7 @@ async function welcomeWindow(pid, ...options) {
 // 通过主窗口、首次核验后写入的资料偏好、恢复页发起的第二次请求及原网页的存活信号区分结果。
 async function run(scenario) {
   const profile = await mkdtemp(join(tmpdir(), "aegis-login-"));
-  const counts = { anonymous: 0, entry: 0, consent: 0, verify: 0, receipt: 0, stayed: 0 };
+  const counts = { anonymous: 0, entry: 0, consent: 0, landing: 0, verify: 0, receipt: 0, stayed: 0 };
   const server = createServer({ key: pem, cert }, fixture(scenario, counts));
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -110,7 +117,7 @@ async function run(scenario) {
   const exited = once(browser, "exit");
   try {
     await welcomeWindow(browser.pid);
-    const rejected = ["direct-receipt", "wrong-provider"].includes(scenario);
+    const rejected = ["direct-receipt", "wrong-provider", "reloaded-landing"].includes(scenario);
     let passed = false;
     const until = Date.now() + 18000;
     do {
@@ -146,6 +153,6 @@ async function run(scenario) {
   }
 }
 
-for (const scenario of ["github", "already-authorized", "password", "email", "expired", "direct-receipt", "wrong-provider"]) {
+for (const scenario of ["github", "already-authorized", "password", "email", "expired", "direct-receipt", "wrong-provider", "reloaded-landing"]) {
   await run(scenario);
 }

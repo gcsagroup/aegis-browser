@@ -1,17 +1,22 @@
-// 在原生 Views 控件树中验证本站状态的位置、文案与隐藏条件，不访问订阅服务。
+// 在原生 Views 控件树中验证代理菜单的状态、布局和交互，不访问订阅服务。
 #include "chrome/browser/ui/views/toolbar/aegis_proxy_menu.h"
 
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
+#include "chrome/browser/ui/views/toolbar/aegis_shield_layout.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "ui/accessibility/ax_enums.mojom.h"
+#include "ui/base/models/image_model.h"
 #include "ui/color/color_id.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
 #include "ui/views/controls/button/md_text_button.h"
 #include "ui/views/controls/label.h"
+#include "ui/views/layout/box_layout.h"
 #include "ui/views/test/button_test_api.h"
 #include "ui/views/test/views_test_base.h"
 #include "ui/views/view_utils.h"
@@ -100,6 +105,90 @@ TEST_F(AegisProxyMenuTest, AccountWithoutNodesKeepsSubscriptionStatus) {
     auto* status = views::AsViewClass<views::Label>(header[2]);
     ASSERT_TRUE(status);
     EXPECT_EQ(status->GetText(), text);
+  }
+}
+
+// 当前节点独占强调底色和勾号；另一个节点获得悬停或键盘焦点时仍是可选的普通行。
+TEST_F(AegisProxyMenuTest, OnlySelectedNodeIsHighlighted) {
+  for (const bool first_selected : {true, false}) {
+    auto widget = CreateTestWidget(views::Widget::InitParams::CLIENT_OWNS_WIDGET);
+    auto* panel = widget->SetContentsView(std::make_unique<views::View>());
+    auto nodes = base::ListValue();
+    nodes.Append(base::DictValue().Set("id", "a").Set("name", "US197"));
+    nodes.Append(base::DictValue().Set("id", "b").Set("name", "US216"));
+    auto state = base::DictValue()
+                     .Set("account", "user")
+                     .Set("mode", "auto")
+                     .Set("node", first_selected ? "a" : "b")
+                     .Set("nodes", std::move(nodes));
+    std::string requested;
+    auto select = base::BindRepeating(
+        [](std::string* target, std::string owner, std::string id) {
+          EXPECT_EQ(owner, "user");
+          *target = std::move(id);
+        },
+        &requested);
+    AppendProxyMenu(panel, state, "", base::DoNothing(), &Chinese,
+                    select, base::DoNothing(), base::DoNothing());
+    widget->Show();
+    const auto& rows = panel->children().back()->children();
+    ASSERT_EQ(rows.size(), 2u);
+    auto* selected =
+        views::AsViewClass<views::MdTextButton>(rows[first_selected ? 0 : 1]);
+    auto* other =
+        views::AsViewClass<views::MdTextButton>(rows[first_selected ? 1 : 0]);
+    ASSERT_TRUE(selected);
+    ASSERT_TRUE(other);
+    other->RequestFocus();
+    EXPECT_TRUE(other->HasFocus());
+    other->SetState(views::Button::STATE_HOVERED);
+    EXPECT_EQ(other->GetStyle(), selected->GetStyle());
+    EXPECT_EQ(other->GetBgColorIdOverride(), ui::kColorSysSurface2);
+    EXPECT_FALSE(other->GetStrokeColorIdOverride().has_value());
+    EXPECT_FALSE(other->GetImageModel(views::Button::STATE_NORMAL).has_value());
+    EXPECT_EQ(other->GetViewAccessibility().GetCheckedState(),
+              ax::mojom::CheckedState::kFalse);
+    other->SetState(views::Button::STATE_PRESSED);
+    EXPECT_EQ(other->GetViewAccessibility().GetCheckedState(),
+              ax::mojom::CheckedState::kFalse);
+    selected->SetState(views::Button::STATE_HOVERED);
+    EXPECT_EQ(selected->GetStyle(), ui::ButtonStyle::kTonal);
+    const auto& checked = selected->GetImageModel(views::Button::STATE_NORMAL);
+    ASSERT_TRUE(checked && checked->IsVectorIcon());
+    EXPECT_EQ(selected->GetViewAccessibility().GetCheckedState(),
+              ax::mojom::CheckedState::kTrue);
+    EXPECT_TRUE(requested.empty());
+    views::test::ButtonTestApi(other).NotifyDefaultMouseClick();
+    EXPECT_EQ(requested, first_selected ? "b" : "a");
+  }
+}
+
+// 节点列表变长、切换为滚动区后，标题到上一段及本段内容的距离仍应相同。
+TEST_F(AegisProxyMenuTest, NodeSectionUsesSharedSpacing) {
+  for (const int count : {1, 6}) {
+    auto widget = CreateTestWidget(views::Widget::InitParams::CLIENT_OWNS_WIDGET);
+    auto* panel = widget->SetContentsView(std::make_unique<views::View>());
+    panel->SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(),
+        shield::kControlSpacing));
+    base::ListValue nodes;
+    for (int i = 0; i < count; ++i) {
+      const auto id = std::to_string(i);
+      nodes.Append(base::DictValue().Set("id", id).Set("name", id));
+    }
+    const auto state = base::DictValue()
+                           .Set("account", "test")
+                           .Set("mode", "auto")
+                           .Set("nodes", std::move(nodes));
+    AppendProxyMenu(panel, state, "", base::DoNothing(), &Chinese,
+                    base::DoNothing(), base::DoNothing(), base::DoNothing());
+    widget->SetBounds(gfx::Rect(0, 0, 360, panel->GetPreferredSize().height()));
+    widget->LayoutRootViewIfNecessary();
+    const auto& rows = panel->children();
+    ASSERT_EQ(4u, rows.size());
+    EXPECT_EQ(shield::kControlSpacing, rows[1]->y() - rows[0]->bounds().bottom());
+    EXPECT_EQ(shield::kSectionSpacing, rows[2]->y() - rows[1]->bounds().bottom());
+    EXPECT_EQ(shield::kControlSpacing, rows[3]->y() - rows[2]->bounds().bottom());
   }
 }
 

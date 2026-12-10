@@ -1,0 +1,108 @@
+From 12e06768ebb28019d3370a052f106e15f4c976ae Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 18:53:27 +0800
+Subject: [PATCH] Soften unselected proxy nodes
+
+---
+ .../ui/views/toolbar/aegis_proxy_menu.cc      | 27 +++++++++----------
+ .../toolbar/aegis_proxy_menu_unittest.cc      | 11 +++-----
+ 2 files changed, 16 insertions(+), 22 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 2de2022a18ba5518777ecfd735d655df61272458..15c78cced50dd2eaea0ed737d6b4028dab41e0a9 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -34,7 +34,6 @@
+ #include "ui/views/layout/box_layout.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/style/typography.h"
+-#include "ui/views/vector_icons.h"
+ #include "ui/views/view_utils.h"
+ 
+ namespace aegis::link {
+@@ -47,6 +46,7 @@ std::string Read(const base::DictValue& state, std::string_view key) {
+ constexpr int kHeadingGap = 8;
+ constexpr int kIconButtonSize = 28;
+ constexpr int kNodeIndicatorSize = 14;
++constexpr int kNodeIndicatorSpacing = 4;
+ constexpr int kNodeHeight = 32;
+ constexpr int kNodeSpacing = 4;
+ constexpr int kVisibleNodes = 5;
+@@ -171,17 +171,17 @@ class NodeButton : public views::MdTextButton {
+                             ? copy(u"切换中", u"Switching", u"切換中")
+                             : std::u16string()),
+         copy_(copy) {
+-    // 蓝底勾号表示当前节点；空心圆和中性边框标明其余行也可点击。
+-    SetStyle(selected ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kText);
++    // 所有节点使用同一种圆角行；当前节点保留强调底色，其他行使用淡底色。
++    SetStyle(ui::ButtonStyle::kTonal);
+     label()->SetTextStyle(views::style::STYLE_BODY_3_MEDIUM);
+     UpdateAccessibleCheckedState();
+-    // 三种标记共用图标槽，切换节点或等待连接时文字保持对齐。
+-    SetImageLabelSpacing(4);
+-    if (switching_hint_.empty()) {
++    SetImageLabelSpacing(kNodeIndicatorSpacing);
++    if (!selected) {
++      SetBgColorIdOverride(ui::kColorSysSurface2);
++      SetEnabledTextColors(ui::kColorLabelForeground);
++    } else if (switching_hint_.empty()) {
+       SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(
+-          selected ? vector_icons::kCheckCircleFilledIcon : views::kCircleIcon,
+-          selected ? ui::kColorSysPrimary : ui::kColorIconSecondary,
+-          kNodeIndicatorSize));
++          vector_icons::kCheckCircleFilledIcon, ui::kColorSysPrimary, kNodeIndicatorSize));
+     } else {
+       auto* slot = image_container_view();
+       slot->SetPreferredSize(gfx::Size(kNodeIndicatorSize, kNodeIndicatorSize));
+@@ -189,11 +189,6 @@ class NodeButton : public views::MdTextButton {
+       slot->AddChildView(std::make_unique<ProxyActivityIndicator>(
+           ProxyActivityIndicator::Kind::kSwitching));
+     }
+-    if (!selected) {
+-      SetBgColorIdOverride(ui::kColorBubbleBackground);
+-      SetStrokeColorIdOverride(ui::kColorSysNeutralOutline);
+-      SetEnabledTextColors(ui::kColorLabelForeground);
+-    }
+     SetCornerRadius(8);
+     // 列表边缘与滚动视口重合，键盘焦点圈内收以免被裁掉。
+     if (auto* ring = views::FocusRing::Get(this))
+@@ -253,7 +248,9 @@ class NodeButton : public views::MdTextButton {
+       GetViewAccessibility().RemoveDescription();
+     else
+       GetViewAccessibility().SetDescription(description);
+-    SetCustomPadding(gfx::Insets::TLBR(6, 12, 6, latency_ ? kResultWidth + 20 : 12));
++    // 未选中行留出勾号及间距的位置，切换节点时两行的名称都不会平移。
++    const int leading = 12 + (selected_ ? 0 : kNodeIndicatorSize + kNodeIndicatorSpacing);
++    SetCustomPadding(gfx::Insets::TLBR(6, leading, 6, latency_ ? kResultWidth + 20 : 12));
+     InvalidateLayout();
+   }
+ 
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+index b4f74ecda0578cb697fb2eb964ffe87b9c19e4e0..b96a97aa3e2166dade4826afac00ffed66309070 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+@@ -140,11 +140,10 @@ TEST_F(AegisProxyMenuTest, OnlySelectedNodeIsHighlighted) {
+     other->RequestFocus();
+     EXPECT_TRUE(other->HasFocus());
+     other->SetState(views::Button::STATE_HOVERED);
+-    EXPECT_EQ(other->GetStyle(), ui::ButtonStyle::kText);
+-    EXPECT_EQ(other->GetBgColorIdOverride(), ui::kColorBubbleBackground);
+-    EXPECT_EQ(other->GetStrokeColorIdOverride(), ui::kColorSysNeutralOutline);
+-    const auto& empty = other->GetImageModel(views::Button::STATE_NORMAL);
+-    ASSERT_TRUE(empty && empty->IsVectorIcon());
++    EXPECT_EQ(other->GetStyle(), selected->GetStyle());
++    EXPECT_EQ(other->GetBgColorIdOverride(), ui::kColorSysSurface2);
++    EXPECT_FALSE(other->GetStrokeColorIdOverride().has_value());
++    EXPECT_FALSE(other->GetImageModel(views::Button::STATE_NORMAL).has_value());
+     EXPECT_EQ(other->GetViewAccessibility().GetCheckedState(),
+               ax::mojom::CheckedState::kFalse);
+     other->SetState(views::Button::STATE_PRESSED);
+@@ -154,8 +153,6 @@ TEST_F(AegisProxyMenuTest, OnlySelectedNodeIsHighlighted) {
+     EXPECT_EQ(selected->GetStyle(), ui::ButtonStyle::kTonal);
+     const auto& checked = selected->GetImageModel(views::Button::STATE_NORMAL);
+     ASSERT_TRUE(checked && checked->IsVectorIcon());
+-    EXPECT_NE(empty->GetVectorIcon().vector_icon(),
+-              checked->GetVectorIcon().vector_icon());
+     EXPECT_EQ(selected->GetViewAccessibility().GetCheckedState(),
+               ax::mojom::CheckedState::kTrue);
+     EXPECT_TRUE(requested.empty());

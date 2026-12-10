@@ -687,3 +687,10 @@
 0687-unify-uninstall-window-and-repair-interactive-launch.patch
 0688-resume-native-login-after-social-callback.patch
 0689-package-windows-link-subscription-core.patch
+0690-reveal-shield-scrollbars-on-scroll.patch
+0691-preserve-verified-social-login-landing.patch
+0692-distinguish-selected-proxy-node.patch
+0693-hide-outer-shield-scrollbar.patch
+0694-open-portal-account-directly.patch
+0695-soften-unselected-proxy-nodes.patch
+0696-unify-shield-section-spacing.patch
