@@ -757,6 +757,10 @@ ${rejectGitSelectors}pwd -P > "$ARCHIVE_TEST_LAUNCH"
 printf 'archive-compiler-diagnostic\\n' >&2
 exit "$ARCHIVE_TEST_EXIT"
 `);
+  writeFileSync(join(bin, 'ruby'), `#!/bin/bash
+${rejectGitSelectors}[[ "$1" == "$IOS_CI_SOURCE/scripts/release/ios-project-version.rb" && "$2" == "$IOS_CI_SOURCE" ]] || exit 99
+printf '1.1.0 48\\n'
+`, {mode: 0o755});
   chmodSync(join(bin, 'python3'), 0o755);
   chmodSync(join(bin, 'xcodebuild'), 0o755);
   const run = overrides => spawnSync('bash', ['-e', '-o', 'pipefail', '-c', step.run], {
@@ -817,7 +821,7 @@ exit "$ARCHIVE_TEST_EXIT"
       const succeeded = compilerExit === 0 && !logFailure;
       assert.equal(console.includes('unsigned archive verification exited with status 0'), succeeded);
       assert(calls[0].startsWith(`-B ${source}/scripts/release/ios_embedded_core.py verify `));
-      assert.equal(calls.some(line => line.startsWith(`${source}/scripts/release/verify-ios-archive.py `)), succeeded);
+      assert.equal(calls.includes(`${source}/scripts/release/verify-ios-archive.py ${root}/Aegis.xcarchive 1.1.0 48`), succeeded);
       assert.equal(calls.some(line => line.startsWith(`-B ${source}/scripts/release/test_ios_linked_bundle.py `)), succeeded);
       assert.equal(calls.some(line => line.startsWith(`-I -B ${source}/scripts/ci/ios-ci-storage.py seal `)), succeeded);
     }
