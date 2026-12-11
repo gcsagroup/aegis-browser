@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: "Simulator Access tests, or a 0.8.0 alpha package for development self-test"
+        description: "Simulator Access tests, or an alpha package for development self-test"
         type: choice
         options:
           - Access tests
@@ -22,11 +22,9 @@ on:
       version:
         description: "Alpha marketing version. Packaged for self-test. Not submitted for review."
         type: string
-        default: "0.8.0"
       build:
         description: "Build number"
         type: string
-        default: "1"
 permissions:
   contents: read
   actions: read
@@ -78,6 +76,12 @@ jobs:
           LC_ALL: C
         run: |
           set -euo pipefail
+          if [[ -z "$ALPHA_VERSION" || -z "$ALPHA_BUILD" ]]; then
+            identity="$(ruby scripts/release/ios-project-version.rb "$GITHUB_WORKSPACE")"
+            read -r native_version native_build <<< "$identity"
+            ALPHA_VERSION="${ALPHA_VERSION:-$native_version}"
+            ALPHA_BUILD="${ALPHA_BUILD:-$native_build}"
+          fi
           # Match the version and build limits in verify-ios-archive.py.
           if [[ ! "$ALPHA_VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ || ! "$ALPHA_BUILD" =~ ^[1-9][0-9]{0,9}$ ]]; then
             printf 'Alpha requires a two- or three-part numeric version and a positive build number of at most ten digits.\n' >&2
@@ -85,6 +89,7 @@ jobs:
           fi
           mkdir -m 700 "$ALPHA_ROOT"
           printf 'root=%s\n' "$ALPHA_ROOT" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\nbuild=%s\n' "$ALPHA_VERSION" "$ALPHA_BUILD" >> "$GITHUB_OUTPUT"
           export IOS_INTERNAL_ARCHIVE="$ALPHA_ROOT/Aegis-$ALPHA_VERSION-$ALPHA_BUILD.xcarchive"
           export IOS_INTERNAL_DERIVED="$ALPHA_ROOT/DerivedData"
           bash scripts/release/ios-internal-archive.sh "$ALPHA_VERSION" "$ALPHA_BUILD" alpha 2>&1 | tee "$ALPHA_ROOT/archive.log"
@@ -100,9 +105,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ success() && steps.archive.outcome == 'success' && steps.access_tests.outcome == 'success' }}
         with:
-          name: ios-alpha-${{ inputs.version }}-${{ inputs.build }}
+          name: ios-alpha-${{ steps.archive.outputs.version }}-${{ steps.archive.outputs.build }}
           path: |
-            ${{ steps.archive.outputs.root }}/Aegis-${{ inputs.version }}-${{ inputs.build }}.xcarchive
+            ${{ steps.archive.outputs.root }}/Aegis-${{ steps.archive.outputs.version }}-${{ steps.archive.outputs.build }}.xcarchive
             ${{ steps.archive.outputs.root }}/ios-internal-receipt.json
           if-no-files-found: error
           retention-days: 14

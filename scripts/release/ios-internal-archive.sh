@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a 0.8.0 alpha archive for development self-test.
+# Build an alpha archive for development self-test.
 # Alpha stays internal. Firebase stays disabled because the dev plist is not in git.
 # Do not upload and do not submit for review.
 # The closed train blocks 送审 only.
@@ -8,14 +8,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-VERSION="${1:-0.8.0}"
-BUILD="${2:-1}"
+identity="$(ruby scripts/release/ios-project-version.rb "$ROOT")"
+read -r native_version native_build <<< "$identity"
+VERSION="${1:-$native_version}"
+BUILD="${2:-$native_build}"
 PROFILE="${3:-alpha}"
+ruby scripts/release/ios-project-version.rb "$ROOT" "$VERSION" "$BUILD"
 ARCHIVE="${IOS_INTERNAL_ARCHIVE:-${RUNNER_TEMP:-/tmp}/Aegis-${VERSION}-${BUILD}.xcarchive}"
 DERIVED="${IOS_INTERNAL_DERIVED:-${RUNNER_TEMP:-/tmp}/Aegis-derived-${VERSION}-${BUILD}}"
 
 if [[ "$PROFILE" != "alpha" ]]; then
-  printf '0.8.0 self-test packages are alpha only.\n' >&2
+  printf 'Self-test packages are alpha only.\n' >&2
   exit 2
 fi
 if [[ -n "${IOS_SUBMIT_FOR_REVIEW:-}" || -n "${IOS_UPLOAD:-}" ]]; then
@@ -61,8 +64,6 @@ xcodebuild \
   AEGIS_EMBEDDED_CORE_PRODUCTS="$PRODUCTS" \
   AEGIS_FIREBASE_CHANNEL=disabled \
   AEGIS_ACCESS_RELEASE_CHANNEL="$ACCESS_CHANNEL" \
-  MARKETING_VERSION="$VERSION" \
-  CURRENT_PROJECT_VERSION="$BUILD" \
   archive
 
 python3 scripts/release/verify-ios-archive.py "$ARCHIVE" "$VERSION" "$BUILD"
@@ -99,7 +100,7 @@ json.dump({
     "testFlight": False,
     "appStoreUpload": False,
     "reviewSubmission": False,
-    "reason": "0.8.0 alpha is for development self-test. The closed train blocks review submission only.",
+    "reason": "Alpha is for development self-test. The closed train blocks review submission only.",
 }, open(path, "w"), indent=2)
 print(path)
 PY

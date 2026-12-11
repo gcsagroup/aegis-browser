@@ -296,7 +296,7 @@ See the [delivery recovery SDD](../plans/ios-delivery-recovery-sdd/SDD.zh-CN.md)
 
 | Operation | English | 中文 |
 | --- | --- | --- |
-| **Draft** | Use **Version**, **Build** and **Product** that match an existing `candidate/ios/<version>-<profile>.<build>` tag on current `main`. Pushing the tag also triggers packaging and private Draft creation. | 填写与当前 `main` 上已有 `candidate/ios/<version>-<profile>.<build>` 标签匹配的 **Version**、**Build** 和 **Product**。推送该标签也会触发打包并创建私有草稿。 |
+| **Draft** | Use **Version**, **Build** and **Product** that match an existing `candidate/ios/vA.B.C.N-<profile>` tag on current `main`. Pushing the tag also triggers packaging and private Draft creation. | 填写与当前 `main` 上已有 `candidate/ios/vA.B.C.N-<profile>` 标签匹配的 **Version**、**Build** 和 **Product**。推送该标签也会触发打包并创建私有草稿。 |
 | **Upload** | Upload an existing signed package using its **Delivery receipt**. | 用 **Delivery receipt** 上传旧流程或单独 Package 生成的签名包。已占号的手动 Package and upload 中断时使用 **恢复交付**。 |
 | **Wait** with a receipt | Track processing using the package's pinned **Delivery receipt**. | 用 **Delivery receipt** 跟踪已有包的处理状态。 |
 | **Metadata** or **Compliance** | Supply the **Delivery receipt** and the reviewed **Stage JSON**. | 填写 **Delivery receipt** 和已审核的 **Stage JSON**。 |

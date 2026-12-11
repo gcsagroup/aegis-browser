@@ -512,6 +512,15 @@ def experiment(options, environment):
         print('PoC evidence: ' + str(directory), flush=True)
 
 
+def require_project_identity(version, build):
+    result = subprocess.run(
+        ['ruby', str(Path(__file__).with_name('ios-project-version.rb')), str(ROOT), version, build],
+        capture_output=True, text=True, timeout=15, check=False,
+    )
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or 'iOS project version validation failed')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--signing-mode', choices=['cloud', 'cloud-poc'], required=True)
@@ -528,6 +537,8 @@ def main():
     parser.add_argument('--archive-from', help='Reuse a prior source-bound archive; retry export only')
     parser.add_argument('--downloads', type=Path, default=Path.home() / 'Downloads')
     options = parser.parse_args()
+    if options.signing_mode == 'cloud':
+        require_project_identity(options.version, options.build)
     with native_session():
         experiment(options, os.environ)
 

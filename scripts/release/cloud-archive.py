@@ -269,7 +269,9 @@ def main():
     parser.add_argument('--archive-signing', choices=ARCHIVE_SIGNING, default='development')
     parser.add_argument('--github-output', type=Path, help='Publish the manifest digest independently of artifact bytes')
     args = parser.parse_args()
-    with engine().native_session():
+    native = engine()
+    native.require_project_identity(args.version, args.build)
+    with native.native_session():
         digest = create(args.output, args.version, args.build, args.team, args.profile, os.environ, args.archive_signing)
     if args.github_output:
         with args.github_output.open('a') as stream:

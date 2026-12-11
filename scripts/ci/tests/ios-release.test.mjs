@@ -585,10 +585,13 @@ test('maintenance release lines package from their own tip, not current main', a
 test('candidate admission bounds version components and rejects trailing data before tag lookup', async () => {
   const {iosReleasePreflight} = await load();
   const run = async tag => iosReleasePreflight(sha, {environment: {...environment, RELEASE_DESTINATION: 'github-draft', RELEASE_TAG: tag}, api: apiFixture(), quality: async () => true});
-  for (const tag of ['candidate/ios/1.0-alpha.6', 'candidate/ios/1.0.0-beta.7', 'candidate/ios/1.0.0-release.8']) {
+  for (const tag of ['candidate/ios/1.0-alpha.6', 'candidate/ios/1.0.0-beta.7', 'candidate/ios/1.0.0-release.8',
+    'candidate/ios/v1.1.0.48-beta']) {
     assert.equal((await run(tag)).admission, 'upstream_quality_verified');
   }
-  for (const tag of [`candidate/ios/${'1'.repeat(128)}.0.0-alpha.6`, 'candidate/ios/1.0.0-release.8\n', 'candidate/ios/1.0.0.0-alpha.6', 'candidate/ios/1.0.0-alpha.0']) {
+  for (const tag of [`candidate/ios/${'1'.repeat(128)}.0.0-alpha.6`, 'candidate/ios/1.0.0-release.8\n',
+    'candidate/ios/1.0.0.0-alpha.6', 'candidate/ios/1.0.0-alpha.0', 'candidate/ios/v1.1.0.0-beta',
+    'candidate/ios/v1.1.0.48-beta\n', 'candidate/ios/v1.1.48-beta']) {
     await assert.rejects(run(tag), /candidate tag/iu);
   }
 });
