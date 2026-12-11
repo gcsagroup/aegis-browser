@@ -159,6 +159,7 @@ try {
   const pythonFiles = [
     'apps/browser/overlay/components/aegis_access/generate_policy_matcher_vectors.py',
     'apps/browser/overlay/components/aegis_access/generate_route_planner_vectors.py',
+    'apps/browser/scripts/android_version.py',
     'apps/browser/scripts/audit-reading-research.py',
     'apps/browser/scripts/build_capacity.py',
     'apps/browser/scripts/build_processes.py',

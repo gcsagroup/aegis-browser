@@ -1,0 +1,106 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
+index 4c8dbcc2efbb55767f19b2066743db97fb5d97b5..3a03d4b7d76df6a058eb764f578fdaf418c337b1 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
+@@ -77,7 +77,9 @@ final class AegisAndroidUpdate {
+                 Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a"),
+                 "此更新入口仅支持 Android ARM64");
+         PackageInfo installed = installed(context);
+-        String current = AegisUpdatePolicy.fromLabel(installed.versionName);
++        String current =
++                AegisUpdatePolicy.fromPackageVersion(
++                        installed.versionName, installed.getLongVersionCode());
+         HttpsURLConnection connection = connect(URI.create(API).toURL());
+         try {
+             int status = connection.getResponseCode();
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
+index 7ce04647a7f59753ac7ef0849d9bcc20c6c1b9c9..a012cf81ab8518d3098370f42097fcc9ac9f4f1d 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
+@@ -34,6 +34,9 @@ final class AegisUpdatePolicy {
+ 
+     static final String REPOSITORY = "https://github.com/gcsagroup/aegis-browser";
+     static final long MAX_BYTES = 2L * 1024 * 1024 * 1024;
++    private static final long PLAY_VERSION_CODE_BASE = 2_007_000_000L;
++    private static final Pattern PLAY_VERSION_NAME =
++            Pattern.compile("([0-8])\\.(0|[1-9][0-9]?)\\.(0|[1-9][0-9]?)");
+     private static final Pattern VERSION =
+             Pattern.compile(
+                     "(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)");
+@@ -74,7 +77,7 @@ final class AegisUpdatePolicy {
+ 
+         PackageIdentity(String name, @Nullable String version, long code, Set<String> signers) {
+             this.name = name;
+-            this.version = fromLabel(version);
++            this.version = fromPackageVersion(version, code);
+             this.code = code;
+             this.signers = signers;
+         }
+@@ -90,6 +93,19 @@ final class AegisUpdatePolicy {
+                 "安装包签名与已安装应用不一致");
+     }
+ 
++    static String fromPackageVersion(@Nullable String name, long code) {
++        if (name == null) throw new Failure("产品版本缺失");
++        Matcher match = PLAY_VERSION_NAME.matcher(name);
++        if (!match.matches()) return fromLabel(name);
++        long major = Long.parseLong(match.group(1));
++        long minor = Long.parseLong(match.group(2));
++        long patch = Long.parseLong(match.group(3));
++        // Match the Play allocation in android_version.py before extracting the build.
++        long first = PLAY_VERSION_CODE_BASE + major * 10_000_000 + minor * 100_000 + patch * 1_000;
++        require(code > first && code <= first + 999, "安装包版本码与产品版本不符");
++        return name + "." + (code - first);
++    }
++
+     static String fromLabel(@Nullable String label) {
+         if (label == null) throw new Failure("产品版本缺失");
+         if (VERSION.matcher(label).matches()) {
+diff --git a/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java b/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
+index 51051ef9cb47ccb07dbb199a545563aba8d9be2a..cfd6e22123c906f1e7cc53c752f157d3a3e4a966 100644
+--- a/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
++++ b/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
+@@ -154,6 +154,43 @@ public class AegisUpdatePolicyTest {
+         }
+     }
+ 
++    @Test
++    public void recoversProductVersionFromPlayPackage() {
++        assertEquals("0.8.0.1", AegisUpdatePolicy.fromPackageVersion("0.8.0", 2007800001L));
++        assertEquals("8.99.99.999", AegisUpdatePolicy.fromPackageVersion("8.99.99", 2096999999L));
++        assertEquals(
++                "9.2.0.381", AegisUpdatePolicy.fromPackageVersion("Ver 9.2 (381)", 2007000381L));
++        assertEquals("2.1.1.110", AegisUpdatePolicy.fromPackageVersion("2.1.1.110", 2000000110L));
++        for (long code : new long[] {2007000381L, 2007800000L, 2007801000L, 2007900001L}) {
++            assertThrows(
++                    AegisUpdatePolicy.Failure.class,
++                    () -> AegisUpdatePolicy.fromPackageVersion("0.8.0", code));
++        }
++        for (String name : List.of("0.08.0", "9.8.0", "0.100.0", "0.8.100")) {
++            assertThrows(
++                    AegisUpdatePolicy.Failure.class,
++                    () -> AegisUpdatePolicy.fromPackageVersion(name, 2007800001L));
++        }
++    }
++
++    @Test
++    public void verifiesPlayPackageIdentityAgainstFullProductVersion() {
++        Set<String> signers = Set.of("existing-certificate");
++        AegisUpdatePolicy.PackageIdentity current =
++                new AegisUpdatePolicy.PackageIdentity(
++                        "app.gcsa.aegis", "0.8.0", 2007800999L, signers);
++        AegisUpdatePolicy.PackageIdentity next =
++                new AegisUpdatePolicy.PackageIdentity(
++                        "app.gcsa.aegis", "0.8.1", 2007801001L, signers);
++        AegisUpdatePolicy.verifyPackage(current, next, "0.8.1.1");
++        assertThrows(
++                AegisUpdatePolicy.Failure.class,
++                () -> AegisUpdatePolicy.verifyPackage(current, next, "0.8.1.2"));
++        assertThrows(
++                AegisUpdatePolicy.Failure.class,
++                () -> AegisUpdatePolicy.verifyPackage(next, current, "0.8.0.999"));
++    }
++
+     @Test
+     public void rejectsMissingPackageVersionName() {
+         assertThrows(AegisUpdatePolicy.Failure.class, () -> AegisUpdatePolicy.fromLabel(null));

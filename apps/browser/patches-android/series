@@ -370,3 +370,4 @@
 0369-reject-missing-android-package-version.patch
 0370-use-chromium-engine-version-on-android.patch
 0371-start-android-product-version-train.patch
+0372-read-android-product-version-from-package.patch
