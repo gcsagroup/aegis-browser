@@ -695,5 +695,6 @@
 0695-soften-unselected-proxy-nodes.patch
 0696-unify-shield-section-spacing.patch
 0697-validate-windows-link-release-inputs.patch
-0698-share-android-access-core.patch
-0699-share-rule-parser-input-fixes.patch
+0698-align-extensions-sidebar-navigation.patch
+0699-share-android-access-core.patch
+0700-share-rule-parser-input-fixes.patch
