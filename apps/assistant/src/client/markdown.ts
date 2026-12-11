@@ -26,12 +26,13 @@ function bareUrlBoundary(value: string): number {
   const start = value.match(/^https?:\/\//i)?.[0].length ?? 0;
   const delimiter = value.slice(start).search(/[/?#]/u);
   const authorityEnd = delimiter < 0 ? value.length : start + delimiter;
-  for (const punctuation of value.matchAll(/[，。；！？、：）】》」』〉]/gu)) {
-    const index = punctuation.index!;
+  const punctuation = /[，。；！？、：）】》」』〉]/gu;
+  for (let match = punctuation.exec(value); match; match = punctuation.exec(value)) {
+    const index = match.index;
     const following = value.slice(index + 1);
     // U+3002 can separate domain labels. A bare host followed directly
     // by Chinese prose still ends at its sentence punctuation.
-    if (punctuation[0] === '。' && index < authorityEnd &&
+    if (match[0] === '。' && index < authorityEnd &&
         (/^[a-z0-9]/iu.test(following) || delimiter >= 0 && /^[\p{L}\p{N}]/u.test(following))) continue;
     return index;
   }
