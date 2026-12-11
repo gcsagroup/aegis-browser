@@ -5,7 +5,7 @@ import {test} from 'node:test';
 import {initializeAccountQuotaCard} from './chrome/browser/resources/aegis/account_proxy.js';
 import {JSDOM} from 'jsdom';
 
-test('Android 的设置页可在门户离线时查看自动规则并切回手动', async (t) => {
+function loadSettings(t) {
   const dom = new JSDOM(readFileSync('chrome/browser/resources/aegis/aegis.html', 'utf8'), {
     url: 'chrome://aegis/#account',
     pretendToBeVisual: true,
@@ -24,6 +24,11 @@ test('Android 的设置页可在门户离线时查看自动规则并切回手动
     delete globalThis.Option;
   });
 
+  return {document, lifecycle};
+}
+
+test('Android 的设置页可在门户离线时查看自动规则并切回手动', async (t) => {
+  const {document, lifecycle} = loadSettings(t);
   const state = {mode: 'auto', automaticSupported: true, globalSupported: false,
     globalModeAdmitted: false, status: 'signed_out', offerSwitchToManual: true};
   const requests = [];
@@ -61,4 +66,28 @@ test('Android 的设置页可在门户离线时查看自动规则并切回手动
   assert.equal(modes.value, 'manual');
   assert.equal(rules.hidden, true);
   assert.equal(restore.hidden, true);
+});
+
+test('已登录时流量标签关联到实际用量和余额', async (t) => {
+  const {document, lifecycle} = loadSettings(t);
+  const replies = {
+    session: {id: 'fixture', email: 'user@example.test', proxyControls: false,
+      websiteAcceleration: true},
+    subscription: {plan: '测试套餐', end: '2027-02-03T00:00:00Z',
+      usedBytes: '1024', remainingBytes: '2048', quotaBytes: '3072'},
+    websiteAcceleration: {mode: 'auto', automaticSupported: true, status: 'ready'},
+  };
+  await initializeAccountQuotaCard(document.getElementById('account-quota-settings'),
+      lifecycle.signal, async action => replies[action], 'zh-CN');
+
+  assert.equal(document.getElementById('quotaRows').hidden, false);
+  assert.match(document.getElementById('plan').textContent, /测试套餐.*到期/);
+  for (const [key, formatted] of [['used', '1.00 KiB'], ['remaining', '2.00 KiB']]) {
+    const value = document.getElementById(key + 'Value');
+    const label = document.getElementById(key + 'Label');
+    assert.equal(value.localName, 'output');
+    assert.equal(label.control, value);
+    assert.ok(label.textContent);
+    assert.equal(value.value, formatted);
+  }
 });
