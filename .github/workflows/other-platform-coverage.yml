@@ -69,7 +69,16 @@ jobs:
   powershell-coverage:
     name: powershell-coverage
     if: ${{ ((inputs.lane == '' || inputs.lane == 'windows') && (github.event_name != 'pull_request' || toJSON(github.event.pull_request.draft) == 'false')) && (github.repository != 'quinn521/aegis-browser' || github.event_name == 'workflow_dispatch' || github.base_ref == 'develop' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) }}
-    runs-on: windows-2025
+    # The runner group admits this workflow only at a reviewed commit.
+    runs-on: >-
+      ${{ vars.AEGIS_WINDOWS_PR_RUNNER == 'aegis-windows-32'
+      && github.repository == 'gcsagroup/aegis-browser'
+      && github.event_name == 'pull_request'
+      && toJSON(github.event.pull_request.draft) == 'false'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && inputs.lane == 'windows'
+      && github.workflow_ref == format('gcsagroup/aegis-browser/.github/workflows/platform-gate.yml@{0}', github.ref)
+      && 'aegis-windows-32' || 'windows-2025' }}
     timeout-minutes: 20
     steps:
       - name: Check out tested source
@@ -86,6 +95,7 @@ jobs:
         with:
           python-version: 3.11.9
       - name: Test candidate orchestration on Windows
+        shell: pwsh
         if: ${{ inputs.lane == 'windows' }}
         env:
           PYTHONUTF8: '1'
