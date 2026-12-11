@@ -1,14 +1,28 @@
-From c7acea49519c9c9221d3919e264c53e5c0246fb5 Mon Sep 17 00:00:00 2001
+From a8a4ac13de9c6696a1f5ce190b379f070a2650fd Mon Sep 17 00:00:00 2001
 From: GCSA Aegis <builds@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 11:37:13 +0800
 Subject: [PATCH] Read the Android product version from Play package metadata
 
 ---
+ .../about_settings/AboutChromeSettings.java   |  2 +-
  .../about_settings/AegisAndroidUpdate.java    |  4 +-
- .../about_settings/AegisUpdatePolicy.java     | 18 ++++++++-
- .../about_settings/AegisUpdatePolicyTest.java | 37 +++++++++++++++++++
- 3 files changed, 57 insertions(+), 2 deletions(-)
+ .../about_settings/AegisUpdatePolicy.java     | 25 ++++++++--
+ .../about_settings/AegisUpdatePolicyTest.java | 48 +++++++++++++++++--
+ 4 files changed, 71 insertions(+), 8 deletions(-)
 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AboutChromeSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AboutChromeSettings.java
+index 65f6b6a56ccf62dab6b3846a2d1dc4aa6fc1d3b5..1542c098db079c6813e9c95e535acfa59fb58942 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AboutChromeSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AboutChromeSettings.java
+@@ -112,7 +112,7 @@ public class AboutChromeSettings extends ChromeBaseSettingsFragment
+             if (product.versionName != null) {
+                 String label = product.versionName;
+                 try {
+-                    label = AegisUpdatePolicy.displayLabel(label);
++                    label = AegisUpdatePolicy.displayLabel(label, product.getLongVersionCode());
+                 } catch (AegisUpdatePolicy.Failure ignored) {
+                     // 旧包使用其他显示格式时仍展示原始版本；更新检查继续严格校验。
+                 }
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
 index 4c8dbcc2efbb55767f19b2066743db97fb5d97b5..3a03d4b7d76df6a058eb764f578fdaf418c337b1 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
@@ -25,7 +39,7 @@ index 4c8dbcc2efbb55767f19b2066743db97fb5d97b5..3a03d4b7d76df6a058eb764f578fdaf4
          try {
              int status = connection.getResponseCode();
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
-index 7ce04647a7f59753ac7ef0849d9bcc20c6c1b9c9..a012cf81ab8518d3098370f42097fcc9ac9f4f1d 100644
+index 7ce04647a7f59753ac7ef0849d9bcc20c6c1b9c9..5a048ba9c9aedb7f111a11101df842433943f825 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicy.java
 @@ -34,6 +34,9 @@ final class AegisUpdatePolicy {
@@ -67,16 +81,48 @@ index 7ce04647a7f59753ac7ef0849d9bcc20c6c1b9c9..a012cf81ab8518d3098370f42097fcc9
      static String fromLabel(@Nullable String label) {
          if (label == null) throw new Failure("产品版本缺失");
          if (VERSION.matcher(label).matches()) {
+@@ -104,8 +120,11 @@ final class AegisUpdatePolicy {
+         return result;
+     }
+ 
+-    static String displayLabel(String value) {
+-        String[] parts = fromLabel(value).split("\\.");
++    static String displayLabel(String value, long code) {
++        String[] parts = fromPackageVersion(value, code).split("\\.");
++        if (PLAY_VERSION_NAME.matcher(value).matches()) {
++            return "Ver " + value + " (" + parts[3] + ")";
++        }
+         String revision = parts[2].equals("0") ? "" : "." + parts[2];
+         return "Ver "
+                 + parts[0]
 diff --git a/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java b/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
-index 51051ef9cb47ccb07dbb199a545563aba8d9be2a..cfd6e22123c906f1e7cc53c752f157d3a3e4a966 100644
+index 51051ef9cb47ccb07dbb199a545563aba8d9be2a..8866bc8fef8c8d39c9d62d212f86680cc632499b 100644
 --- a/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
 +++ b/chrome/android/junit/src/org/chromium/chrome/browser/about_settings/AegisUpdatePolicyTest.java
-@@ -154,6 +154,43 @@ public class AegisUpdatePolicyTest {
+@@ -136,9 +136,9 @@ public class AegisUpdatePolicyTest {
+ 
+     @Test
+     public void validatesVersionBoundaries() {
+-        assertEquals("Ver 2.0 (094)", AegisUpdatePolicy.displayLabel("Ver 2.0 (094)"));
+-        assertEquals("Ver 2.1 (110)", AegisUpdatePolicy.displayLabel("2.1.0.110"));
+-        assertEquals("Ver 2.1.1 (110)", AegisUpdatePolicy.displayLabel("2.1.1.110"));
++        assertEquals("Ver 2.0 (094)", AegisUpdatePolicy.displayLabel("Ver 2.0 (094)", 2000000094L));
++        assertEquals("Ver 2.1 (110)", AegisUpdatePolicy.displayLabel("2.1.0.110", 2000000110L));
++        assertEquals("Ver 2.1.1 (110)", AegisUpdatePolicy.displayLabel("2.1.1.110", 2000000110L));
+         assertEquals("2.1.1.110", AegisUpdatePolicy.fromLabel("2.1.1.110"));
+         assertEquals("2.0.0.94", AegisUpdatePolicy.fromLabel("Ver 2.0 (094)"));
+         assertEquals("2.1.0.110", AegisUpdatePolicy.fromLabel("Ver 2.1 (110)"));
+@@ -154,6 +154,48 @@ public class AegisUpdatePolicyTest {
          }
      }
  
 +    @Test
 +    public void recoversProductVersionFromPlayPackage() {
++        assertEquals("Ver 0.8.0 (1)", AegisUpdatePolicy.displayLabel("0.8.0", 2007800001L));
++        assertEquals("Ver 0.8.1 (2)", AegisUpdatePolicy.displayLabel("0.8.1", 2007801002L));
++        assertThrows(
++                AegisUpdatePolicy.Failure.class,
++                () -> AegisUpdatePolicy.displayLabel("0.8.0", 2007801001L));
 +        assertEquals("0.8.0.1", AegisUpdatePolicy.fromPackageVersion("0.8.0", 2007800001L));
 +        assertEquals("8.99.99.999", AegisUpdatePolicy.fromPackageVersion("8.99.99", 2096999999L));
 +        assertEquals(
