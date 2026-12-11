@@ -700,3 +700,4 @@
 0700-use-content-unit-test-entry.patch
 0701-fix-new-user-model-configuration.patch
 0702-fix-inflight-history-get-navigation.patch
+0703-guard-optional-validation-model.patch
