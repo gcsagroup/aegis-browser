@@ -21,10 +21,12 @@ branding_path_component = "gcsa_aegis"
 branding_path_product = "chromium"
 branding_file_path = "//chrome/app/theme/gcsa_aegis/BRANDING"
 
-# Android 网页播放器也会先探测 H.264/AAC；APK 和 App Bundle 共用此配置。
-# FFmpeg 使用包含相应编解码器的配置，具体解码路径由 Chromium 按设备能力选择。
+# Android 播放器通过系统 MediaCodec 解码 H.264 和 AAC。
+aegis_prefer_platform_decoders = true
 proprietary_codecs = true
-ffmpeg_branding = "Chrome"
+media_use_openh264 = false
+enable_ffmpeg_video_decoders = false
+ffmpeg_branding = "Chromium"
 
 # Play / 侧载 applicationId。不要用 org.chromium.chrome。
 chrome_public_manifest_package = "com.gcsa.aegis"
@@ -52,5 +54,5 @@ if (getenv("AEGIS_DELIVERY_CCACHE") == "linux") {
 v8_enable_memory_corruption_api = false
 
 # 产品版本独立于 Chromium 内核版本；版本码高于既有 151 内测包并逐次递增。
-android_override_version_name = "Ver 10.0 (392)"
-android_override_version_code = "2007000392"
+android_override_version_name = "Ver 10.1 (394)"
+android_override_version_code = "2007000394"

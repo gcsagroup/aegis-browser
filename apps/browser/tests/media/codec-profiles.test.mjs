@@ -24,7 +24,7 @@ function codecSettings(source) {
   return settings;
 }
 
-for (const profile of ['aegis-windows.gn', 'aegis-mac-local-media.gn']) {
+for (const profile of ['aegis-windows.gn', 'aegis-android.gn', 'aegis-mac-local-media.gn']) {
   test(`${profile} 为 H.264/AAC 启用系统解码器`, () => {
     assert.deepEqual(codecSettings(readProfile(profile)), systemCodecs);
   });
@@ -42,10 +42,3 @@ for (const profile of ['aegis.gn', 'aegis-release.gn']) {
     });
   });
 }
-
-test('安卓 392 的网页播放器启用 H.264 和 AAC', () => {
-  assert.deepEqual(codecSettings(readProfile('aegis-android.gn')), {
-    proprietary_codecs: 'true',
-    ffmpeg_branding: '"Chrome"',
-  });
-});
