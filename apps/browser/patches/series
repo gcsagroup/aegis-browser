@@ -706,3 +706,5 @@
 0706-bump-desktop-build-380.patch
 0707-macos-site-geolocation-pin-permissions.patch
 0708-align-integrated-desktop-version-394.patch
+0709-generate-desktop-version-train-metadata.patch
+0710-allow-seven-digit-mac-product-builds.patch

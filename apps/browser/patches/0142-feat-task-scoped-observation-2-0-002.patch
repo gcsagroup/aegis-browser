@@ -757,7 +757,7 @@ index 1fda803b655e69d431cc82c57ad4faa2d4e2ab03..681cca94d91a5182f8c52d142b142022
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/help/aegis_github_update_unittest.cc b/chrome/browser/ui/webui/help/aegis_github_update_unittest.cc
-index edb92f0af0b6a368f08938af852cfa7552e6bad0..eed6c5e07fcbf5e3fe6798ec21da5c8bd64d1183 100644
+index edb92f0af0b6a368f08938af852cfa7552e6bad0..144fc3a4499910e5b15122ec81dc6d21c6a533b6 100644
 --- a/chrome/browser/ui/webui/help/aegis_github_update_unittest.cc
 +++ b/chrome/browser/ui/webui/help/aegis_github_update_unittest.cc
 @@ -11,6 +11,7 @@
@@ -784,16 +784,35 @@ index edb92f0af0b6a368f08938af852cfa7552e6bad0..eed6c5e07fcbf5e3fe6798ec21da5c8b
    base::DictValue asset;
    const std::string name = "GCSA-aegis-" + version + "-" + kPlatform;
    asset.Set("name", name);
-@@ -52,7 +60,11 @@ ReleaseResult Parse(const base::DictValue& value) {
+@@ -52,9 +60,19 @@ ReleaseResult Parse(const base::DictValue& value) {
  
  TEST(GitHubReleaseTest, NumericVersionsAndNoDowngrade) {
    EXPECT_EQ(Parse(Release()).state, ReleaseState::kAvailable);
 -  EXPECT_EQ(Parse(Release("1.1.0.9999")).state, ReleaseState::kAvailable);
+-  EXPECT_EQ(Parse(Release("1.1.0.1")).state, ReleaseState::kLocalNewer);
+-  EXPECT_EQ(Parse(Release("1.0.0.999")).state, ReleaseState::kLocalNewer);
++  constexpr char kComparisonVersion[] = "1.1.0.100";
 +  for (const char* newer : {"1.1.0.999", "1.1.0.9999", "2.0.0.1"}) {
-+    EXPECT_EQ(
-+        ParseGitHubRelease(JSON(Release(newer)), "1.1.0.100", kPlatform).state,
-+        ReleaseState::kAvailable);
++    EXPECT_EQ(ParseGitHubRelease(JSON(Release(newer)), kComparisonVersion,
++                                 kPlatform)
++                  .state,
++              ReleaseState::kAvailable);
 +  }
-   EXPECT_EQ(Parse(Release("1.1.0.1")).state, ReleaseState::kLocalNewer);
-   EXPECT_EQ(Parse(Release("1.0.0.999")).state, ReleaseState::kLocalNewer);
++  for (const char* older : {"1.1.0.1", "1.0.0.999"}) {
++    EXPECT_EQ(ParseGitHubRelease(JSON(Release(older)), kComparisonVersion,
++                                 kPlatform)
++                  .state,
++              ReleaseState::kLocalNewer);
++  }
    EXPECT_EQ(Parse(Release("151.0.7922")).state, ReleaseState::kInvalid);
+   EXPECT_EQ(Parse(Release("1.1.0.02")).state, ReleaseState::kInvalid);
+ }
+@@ -293,7 +311,7 @@ TEST_F(GitHubUpdateTest, ClosingOlderPageDoesNotClearNewerResult) {
+   EXPECT_EQ(GetProductUpdateStatus().state, GitHubUpdate::State::kError);
+ }
+ TEST_F(GitHubUpdateTest, LocalNewerIsDistinctFromLatestRelease) {
+-  factory_.AddResponse(kReleaseAPI, JSON(Release("1.0.0.1")));
++  factory_.AddResponse(kReleaseAPI, JSON(Release("0.0.0.1")));
+   GitHubUpdate update(factory_.GetSafeWeakWrapper(), directory_.GetPath(),
+                       kPlatform);
+   update.Check(Callback());

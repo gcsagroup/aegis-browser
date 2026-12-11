@@ -325,21 +325,41 @@ def run(command, cwd, log, source, minimum, *, allow_path_lookup=True):
             raise RuntimeError(f'命令退出 {process.returncode}，见 {log.name}')
 
 
-def mac_product_version(src, browser, previous):
-    header = Path("chrome/browser/ui/webui/help/aegis_github_update.h")
-    current = (src / header).read_bytes()
-    if current != (browser / "overlay" / header).read_bytes():
+def mac_product_version(src, browser, previous=0):
+    header = contract.sparkle.PRODUCT_HEADER
+    current = (src / header).read_text()
+    if current != (browser / "overlay" / header).read_text():
         raise ValueError("源码与产品 Mac 版本头不一致")
-    match = re.search(rb'kProductVersion\[\] = "([0-9]+\.[0-9]+\.[0-9]+\.([0-9]+))";', current)
-    if not match:
-        raise ValueError("Mac 产品版本无效")
-    version, number = match[1].decode(), int(match[2])
-    values = version.split(".")
-    label = f'kProductVersionLabel[] = "Ver {values[0]}.{values[1]} ({number:03d})";'
-    if (label.encode() not in current or number <= previous or
-            "${AEGIS_PACKAGE_VERSION:-" + version + "}" not in (browser / "scripts/package.sh").read_text()):
-        raise ValueError("Mac 打包版本或递增号无效")
+    version, number = contract.desktop_version(browser, current)
+    contract.require_forward(version, number, previous, macos=True)
     return version, number
+
+
+def build_version_floor(name, cached):
+    number = cached.get('number', 0)
+    if name == 'android':
+        return number
+    # 旧 Windows 计数器没有系列时，仍按原来的构建号下限核对。
+    return cached.get('version', number if name == 'windows' else 0)
+
+
+def check_mac_install_history(identity, cached, info):
+    sparkle = contract.sparkle
+    product, recorded = identity
+    previous = cached.get('version')
+    floor = (sparkle.install_serial(previous, cached.get('macInstallSerial')) if previous
+             else cached.get('number', 0))
+    built = info.get('AegisProductVersion')
+    if built is not None:
+        contract.require_forward(product, sparkle.product_parts(product)[-1], built, macos=True)
+        built_bundle = sparkle.app_bundle_version(info)
+        if info.get('CFBundleShortVersionString') == sparkle.short_version(built) and info.get('CFBundleVersion') != built_bundle:
+            raise ValueError('现有 App 的 Mac 安装序号与 plist 不一致')
+        floor = max(floor, sparkle.bundle_serial(built_bundle))
+    serial = sparkle.install_serial(product, recorded)
+    if serial <= floor:
+        raise ValueError('本次 Mac 安装序号必须高于缓存和现有 App')
+    return serial
 
 
 def read_build_config(mac_upstream=False):
@@ -399,17 +419,19 @@ def build(name, evidence, *, mac_upstream=False):
             tracking = out / '.aegis-ci'
             tracking.mkdir(exist_ok=True)
             counter = tracking / 'build-number.json'
-            previous = json.loads(counter.read_text())['number'] if counter.exists() else 0
+            cached = json.loads(counter.read_text()) if counter.exists() else {}
+            previous = build_version_floor(name, cached)
             app_info = out / 'Aegis Browser.app/Contents/Info.plist'
-            if name == 'mac' and app_info.exists():
-                built = plistlib.loads(app_info.read_bytes()).get('AegisProductVersion', '')
-                if re.fullmatch(r'\d+\.\d+\.\d+\.\d+', built):
-                    previous = max(previous, int(built.rsplit('.', 1)[1]))
             if mac_upstream:
                 version, number = mac_product_version(src, BROWSER, previous)
             else:
                 version, number = contract.validate_version(src, BROWSER, previous, enforce_history=True, platform=name)
-            write_json(counter, {'number': number, 'version': version, 'runId': run_id})
+            record = {'number': number, 'version': version, 'runId': run_id}
+            if name == 'mac':
+                identity = contract.sparkle.read_product((src / contract.sparkle.PRODUCT_HEADER).read_text())
+                info = plistlib.loads(app_info.read_bytes()) if app_info.exists() else {}
+                record['macInstallSerial'] = check_mac_install_history(identity, cached, info)
+            write_json(counter, record)
             result.update(chromium=pin, sourceHead=git(src, 'rev-parse', 'HEAD'), sourceTree=source_tree,
                           v8Tree=v8_tree, productVersion=version, status='building')
             write_json(state, result)
@@ -445,6 +467,7 @@ def build(name, evidence, *, mac_upstream=False):
                 artifact = evidence / ('candidate.zip' if name == 'mac' else 'candidate.exe' if name == 'windows' else 'candidate.apk')
                 if name == 'mac':
                     app = out / 'Aegis Browser.app'
+                    contract.sparkle.verify_product(plistlib.loads(app_info.read_bytes()), *identity)
                     if mac_upstream:
                         # 候选只做本地临时签名，正式签名在受保护发布任务进行。
                         spec = importlib.util.spec_from_file_location('macos_dmg', ROOT / 'scripts/release/macos-dmg.py')

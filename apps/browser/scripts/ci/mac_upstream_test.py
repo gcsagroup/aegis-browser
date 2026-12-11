@@ -118,6 +118,25 @@ class SourceTest(unittest.TestCase):
 
 
 class PullRequestTest(unittest.TestCase):
+    def test_next_product_only_uses_build_numbers_from_current_train(self):
+        old, current = "a" * 40, "b" * 40
+        refs = [f"refs/heads/codex/chromium-mac-1.0.0.{i}-{sha[:12]}" for i, sha in enumerate((old, current), 1)]
+        fetched = None
+
+        def lookup(*args):
+            nonlocal fetched
+            if args[0] == "ls-remote":
+                return f"{old}\t{refs[0]}\n{current}\t{refs[1]}\n"
+            if args[0] == "fetch":
+                fetched = old if args[-1] == refs[0] else current
+                return ""
+            self.assertEqual(args, ("rev-parse", "FETCH_HEAD"))
+            return fetched
+
+        identities = {"main": ("9.2.1.1", 379), old: ("9.2.0.401", None), current: ("9.2.1.2", 380)}
+        with patch.object(pr, "git", side_effect=lookup), patch.object(pr, "product_identity", side_effect=identities.get):
+            self.assertEqual(pr.next_product("main"), ("9.2.1.3", 402))
+
     def test_only_the_validated_head_can_merge(self):
         head = "a" * 40
         state = {"headRefOid": head, "baseRefName": "main", "isCrossRepository": False,
@@ -224,7 +243,7 @@ class PullRequestTest(unittest.TestCase):
                             pr.ensure_pr(report("1.0.0.2", new))
                         retried = results[-1]["head"]
                         self.assertNotEqual(retried, head)
-                        self.assertEqual(pr.product_version(retried), "7.5.0.351")
+                        self.assertEqual(pr.product_identity(retried), ("7.5.0.351", None))
                         head = retried
                     git(repo, "restore", "--source=HEAD", "--staged", "--worktree", "--", ".")
                     git(repo, "checkout", "main")

@@ -49,13 +49,19 @@ def run(*args, input_data=None):
     return result.stdout.decode().strip()
 
 
-def product_version():
-    header = ROOT / 'apps/browser/overlay/chrome/browser/ui/webui/help/aegis_github_update.h'
-    match = re.search(r'kProductVersion\[\] = "([0-9.]+)";', header.read_text())
-    require(match and re.fullmatch(r'(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){3}', match[1]), '产品版本需要四段数字')
-    parts = tuple(map(int, match[1].split('.')))
-    require(parts > (7, 5, 0, 348) and parts[-1] > 348, '正式构建号必须高于旧客户端 348')
-    return match[1]
+def product_identity():
+    header = ROOT / 'apps/browser/overlay' / sparkle.PRODUCT_HEADER
+    product, serial = sparkle.read_product(header.read_text())
+    sparkle.require_stable_product(product)
+    require(not sparkle.reset_train(sparkle.product_parts(product)) or serial is not None,
+            '0.8 系列必须使用独立的 Mac 安装序号')
+    return product, serial
+
+
+def verify_checkout():
+    require(run('git', '-C', ROOT, 'rev-parse', 'HEAD') == os.environ['GITHUB_SHA'] and
+            not run('git', '-C', ROOT, 'status', '--porcelain', '--untracked-files=normal'),
+            '签名或打包任务必须使用与输入来源一致的干净 checkout')
 
 
 def check_settings():
@@ -126,14 +132,13 @@ def hash_file(path):
     return digest.hexdigest()
 
 
-def export_unsigned(app, directory, version):
+def export_unsigned(app, directory, version, serial=None):
     directory.mkdir(mode=0o700)
     archive = directory / 'unsigned.zip'
-    environment = dict(os.environ, MACOS_EXPECTED_SOURCE_SHA=os.environ['GITHUB_SHA'])
+    environment = dict(os.environ, MACOS_EXPECTED_SOURCE_SHA=os.environ['GITHUB_SHA'], MACOS_PRODUCT_CHECKOUT=str(ROOT))
     with packager.app_build_lock(app, environment):
         identity = packager.verify_app_identity(app, environment)
-        require(plistlib.loads((app / 'Contents/Info.plist').read_bytes()).get('AegisProductVersion') == version,
-                '无签名输入的产品版本不符')
+        sparkle.verify_product(sparkle.read_app(app), version, serial)
         run('ditto', '-c', '-k', '--norsrc', '--keepParent', app, archive)
         require(packager.verify_app_identity(app, environment) == identity, '封存期间构建身份发生变化')
         with packager.signing_entitlements(app, identity, directory, True) as entitlements:
@@ -141,17 +146,21 @@ def export_unsigned(app, directory, version):
                 shutil.copyfile(source, directory / f'{role}.plist')
     files = {path.name: hash_file(path) for path in directory.iterdir()}
     receipt = directory / 'input.json'
-    receipt.write_text(json.dumps({'version': version, 'source': os.environ['GITHUB_SHA'], 'files': files},
-                                  sort_keys=True) + '\n')
+    data = {'version': version, 'source': os.environ['GITHUB_SHA'], 'files': files}
+    if serial is not None:
+        data['macInstallSerial'] = serial
+    receipt.write_text(json.dumps(data, sort_keys=True) + '\n')
     with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
         stream.write(f'input_sha256={hash_file(receipt)}\n')
 
 
-def check_inputs(directory, version):
+def check_inputs(directory, version, serial=None):
     receipt = directory / 'input.json'
     require(hash_file(receipt) == os.environ['AEGIS_UNSIGNED_INPUT_SHA256'], '签名输入清单摘要不匹配')
     data = json.loads(receipt.read_text())
     require(data['source'] == os.environ['GITHUB_SHA'] and data['version'] == version, '签名输入不是此次编译的版本')
+    require(data.get('macInstallSerial') == serial and type(data.get('macInstallSerial')) is type(serial),
+            '签名输入的 Mac 安装序号与源码不符')
     files = data['files']
     require(set(files) == {'unsigned.zip', 'app.plist', 'renderer.plist', 'gpu.plist'}, '签名输入不完整')
     for name, digest in files.items():
@@ -182,15 +191,12 @@ def check_inputs(directory, version):
     return archive
 
 
-def stage_package(inputs, output, distribution, public_key, version):
+def stage_package(inputs, output, distribution, public_key, version, serial=None):
     require(not output.exists(), '正式输出目录已被占用')
     require(re.fullmatch('[A-Z0-9]{10}', os.environ['AEGIS_APPLE_TEAM_ID']), '缺少有效的 Apple Team ID')
     require(len(base64.b64decode(public_key, validate=True)) == 32, '无效的 Sparkle 公钥')
-    bundle = sparkle.bundle_version(version)
-    archive = check_inputs(inputs, version)
-    require(run('git', '-C', ROOT, 'rev-parse', 'HEAD') == os.environ['GITHUB_SHA'] and
-            not run('git', '-C', ROOT, 'status', '--porcelain', '--untracked-files=normal'),
-            '签名任务必须使用与输入来源一致的干净 checkout')
+    archive = check_inputs(inputs, version, serial)
+    verify_checkout()
     output.mkdir(mode=0o700, parents=True)
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         scratch = Path(temporary)
@@ -198,14 +204,12 @@ def stage_package(inputs, output, distribution, public_key, version):
         stage.mkdir()
         staged = stage / 'Aegis Browser.app'
         run('ditto', '-x', '-k', archive, stage)
-        require(plistlib.loads((staged / 'Contents/Info.plist').read_bytes()).get('AegisProductVersion') == version,
-                '包内产品版本不匹配')
+        sparkle.verify_product(sparkle.read_app(staged), version, serial)
         packager.install_macos(staged, ROOT)
         sparkle.embed(staged, distribution, public_key, None)
-        info = plistlib.loads((staged / 'Contents/Info.plist').read_bytes())
-        require(info.get('CFBundleVersion') == bundle and
-                info.get('CFBundleShortVersionString') == sparkle.short_version(version) and
-                sparkle.is_chromium_version(info.get(sparkle.CHROMIUM_KEY)) and
+        info = sparkle.read_app(staged)
+        bundle = sparkle.verify_product(info, version, serial, stamped=True)
+        require(sparkle.is_chromium_version(info.get(sparkle.CHROMIUM_KEY)) and
                 info.get('SUPublicEDKey') == public_key and
                 info.get('SURequireSignedFeed') is True and info.get('SUVerifyUpdateBeforeExtraction') is True,
                 '正式更新公钥、短版本、构建序号或验签设置不一致')
@@ -233,29 +237,25 @@ def stage_package(inputs, output, distribution, public_key, version):
     return dmg, bundle
 
 
-def stage_ad_hoc(inputs, output, version):
+def stage_ad_hoc(inputs, output, version, serial=None):
     """打包可运行的 ad-hoc DMG。不读取 Developer ID、公证或 Sparkle 私钥。"""
     require(not output.exists(), '输出目录已被占用')
     for name in ('AEGIS_MACOS_DEVELOPER_ID', 'AEGIS_MACOS_DEVELOPER_ID_P12_BASE64', 'AEGIS_MACOS_SIGNING_KEYCHAIN'):
         require(not os.environ.get(name), 'ad-hoc 路径不能带 Developer ID 证书或钥匙串')
-    archive = check_inputs(inputs, version)
-    require(run('git', '-C', ROOT, 'rev-parse', 'HEAD') == os.environ['GITHUB_SHA'] and
-            not run('git', '-C', ROOT, 'status', '--porcelain', '--untracked-files=normal'),
-            '打包任务必须使用与输入来源一致的干净 checkout')
+    archive = check_inputs(inputs, version, serial)
+    verify_checkout()
     output.mkdir(mode=0o700, parents=True)
     with tempfile.TemporaryDirectory(dir=output) as temporary:
         stage = Path(temporary) / 'disk'
         stage.mkdir()
         staged = stage / 'Aegis Browser.app'
         run('ditto', '-x', '-k', archive, stage)
-        require(plistlib.loads((staged / 'Contents/Info.plist').read_bytes()).get('AegisProductVersion') == version,
-                '包内产品版本不匹配')
+        sparkle.verify_product(sparkle.read_app(staged), version, serial)
         packager.install_macos(staged, ROOT)
         sparkle.stamp_app(staged)
-        info = plistlib.loads((staged / 'Contents/Info.plist').read_bytes())
-        require(info.get('CFBundleShortVersionString') == sparkle.short_version(version) and
-                info.get('CFBundleVersion') == sparkle.bundle_version(version) and
-                sparkle.is_chromium_version(info.get(sparkle.CHROMIUM_KEY)) and
+        info = sparkle.read_app(staged)
+        bundle = sparkle.verify_product(info, version, serial, stamped=True)
+        require(sparkle.is_chromium_version(info.get(sparkle.CHROMIUM_KEY)) and
                 'SUPublicEDKey' not in info,
                 'ad-hoc 包的短版本、构建序号或 Chromium 版本不一致')
         commands = packager.sign_plan(staged, '-', '', False, None)
@@ -268,14 +268,18 @@ def stage_ad_hoc(inputs, output, version):
         dmg = output / f'GCSA-aegis-{version}-mac-arm64-ad-hoc.dmg'
         run(*packager.dmg_plan(stage, dmg))
     receipt = {'schema': 'aegis-macos-ad-hoc-v1', 'developerId': False, 'notarized': False,
-               'identity': '-', 'version': version, 'source': os.environ['GITHUB_SHA']}
+               'identity': '-', 'version': version, 'bundleVersion': bundle, 'source': os.environ['GITHUB_SHA']}
     (output / 'ad-hoc.json').write_text(json.dumps(receipt, sort_keys=True) + '\n')
     return dmg
 
 
-def seal(dmg, distribution, public_key, version, bundle):
+def seal(dmg, distribution, public_key, version, bundle, expected_digest):
+    require(dmg.is_file() and not dmg.is_symlink() and dmg.name == f'GCSA-aegis-{version}-mac-arm64.dmg',
+            '封存 DMG 的产品版本或文件类型不符')
     size = dmg.stat().st_size
     require(0 < size <= 2 * 1024**3, 'DMG 超出旧版更新器支持范围')
+    require(hash_file(dmg) == expected_digest, 'DMG 与签名和公证任务交付的摘要不符')
+    sparkle.bundle_serial(bundle)
     # 在读取签名种子之前验证工具真实内容，整个封存过程只调用这份固定、任务私有的副本。
     with tempfile.TemporaryDirectory(prefix='seal-', dir=dmg.parent) as temporary:
         scratch = Path(temporary)
@@ -289,9 +293,10 @@ def seal(dmg, distribution, public_key, version, bundle):
         feed.write_bytes(appcast(version, bundle, dmg.name, size, signature))
         run(signer, '--ed-key-file', '-', '-p', feed, input_data=private_key)
         run(signer, '--ed-key-file', '-', '--verify', feed, input_data=private_key)
+        require(hash_file(dmg) == expected_digest, 'DMG 在封存期间发生变化')
         # 下游发布机只接收经过验签的字节和摘要，无需持有签名种子。
         record = {'schema': 'aegis-sparkle-seal-v1', 'source': source, 'version': version,
-                  'dmgSha256': hash_file(dmg), 'appcastSha256': hash_file(feed)}
+                  'dmgSha256': expected_digest, 'appcastSha256': hash_file(feed)}
         receipt = scratch / 'sparkle-seal.json'
         receipt.write_text(json.dumps(record, sort_keys=True) + '\n')
         os.replace(feed, dmg.parent / 'appcast.xml')
@@ -307,17 +312,22 @@ if __name__ == '__main__':
     parser.add_argument('--directory', type=Path)
     parser.add_argument('--distribution', type=Path)
     args = parser.parse_args()
-    ver = product_version()
+    ver, serial = product_identity()
     if args.operation == 'version':
         print(ver)
     elif args.operation == 'check-settings':
         check_settings()
     elif args.operation == 'export':
-        export_unsigned(args.app, args.directory, ver)
+        export_unsigned(args.app, args.directory, ver, serial)
     elif args.operation == 'package':
-        stage_package(args.inputs, args.directory, args.distribution, os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver)
+        dmg, _ = stage_package(args.inputs, args.directory, args.distribution,
+                               os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver, serial)
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+            print(f'dmg_sha256={hash_file(dmg)}', file=stream)
     elif args.operation == 'package-ad-hoc':
-        stage_ad_hoc(args.inputs, args.directory, ver)
+        stage_ad_hoc(args.inputs, args.directory, ver, serial)
     else:
+        verify_checkout()
         seal(args.directory / f'GCSA-aegis-{ver}-mac-arm64.dmg', args.distribution,
-             os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver, sparkle.bundle_version(ver))
+             os.environ['AEGIS_SPARKLE_PUBLIC_KEY'], ver, sparkle.bundle_version(ver, serial),
+             os.environ['AEGIS_SIGNED_DMG_SHA256'])

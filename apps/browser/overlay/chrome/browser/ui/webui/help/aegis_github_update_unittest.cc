@@ -60,13 +60,19 @@ ReleaseResult Parse(const base::DictValue& value) {
 
 TEST(GitHubReleaseTest, NumericVersionsAndNoDowngrade) {
   EXPECT_EQ(Parse(Release()).state, ReleaseState::kAvailable);
+  constexpr char kComparisonVersion[] = "1.1.0.100";
   for (const char* newer : {"1.1.0.999", "1.1.0.9999", "2.0.0.1"}) {
-    EXPECT_EQ(
-        ParseGitHubRelease(JSON(Release(newer)), "1.1.0.100", kPlatform).state,
-        ReleaseState::kAvailable);
+    EXPECT_EQ(ParseGitHubRelease(JSON(Release(newer)), kComparisonVersion,
+                                 kPlatform)
+                  .state,
+              ReleaseState::kAvailable);
   }
-  EXPECT_EQ(Parse(Release("1.1.0.1")).state, ReleaseState::kLocalNewer);
-  EXPECT_EQ(Parse(Release("1.0.0.999")).state, ReleaseState::kLocalNewer);
+  for (const char* older : {"1.1.0.1", "1.0.0.999"}) {
+    EXPECT_EQ(ParseGitHubRelease(JSON(Release(older)), kComparisonVersion,
+                                 kPlatform)
+                  .state,
+              ReleaseState::kLocalNewer);
+  }
   EXPECT_EQ(Parse(Release("151.0.7922")).state, ReleaseState::kInvalid);
   EXPECT_EQ(Parse(Release("1.1.0.02")).state, ReleaseState::kInvalid);
 }
@@ -305,7 +311,7 @@ TEST_F(GitHubUpdateTest, ClosingOlderPageDoesNotClearNewerResult) {
   EXPECT_EQ(GetProductUpdateStatus().state, GitHubUpdate::State::kError);
 }
 TEST_F(GitHubUpdateTest, LocalNewerIsDistinctFromLatestRelease) {
-  factory_.AddResponse(kReleaseAPI, JSON(Release("1.0.0.1")));
+  factory_.AddResponse(kReleaseAPI, JSON(Release("0.0.0.1")));
   GitHubUpdate update(factory_.GetSafeWeakWrapper(), directory_.GetPath(),
                       kPlatform);
   update.Check(Callback());

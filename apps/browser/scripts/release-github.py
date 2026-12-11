@@ -1,6 +1,5 @@
 """按验收凭据准备、核对及公开同一 GitHub Release；不负责签名或安装。"""
 import argparse
-import hashlib
 import importlib.util
 import json
 import os
@@ -132,33 +131,23 @@ def check_existing_assets(local, release):
     return set(names)
 
 
-def qualified_assets(manifest, directory, receipt, macos_stage):
+def qualified_assets(manifest, directory, receipt, macos_stage, gh):
     local = assets.check_local(manifest, directory)
     proof = qualification(local, receipt)
     version, source = local['tag'][1:], local['productCommit']
+    serial = stable.source_serial(version, source, lambda path: gh.api(f'{PREFIX}/{path}'))
     dmg = next(a for a in local['assets'] if a['platform'] == 'mac-arm64')
     stage = Path(macos_stage).resolve(strict=True)
-    for name in (dmg['name'], 'native.json', 'smoke.json', 'appcast.xml', 'sparkle-seal.json'):
-        path = stage / name
-        require(path.is_file() and not path.is_symlink(), f'Mac 受验收件缺失或类型错误：{name}')
-    accepted = stable.accepted_metadata(stage, version, source)
-    stable.verify_acceptance(accepted, version, source, dmg['sha256'])
-    seal = stage / 'sparkle-seal.json'
-    require(assets.sha256(seal) == proof['platforms']['mac-arm64']['checks']['sparkle_seal']['sha256'],
+    files, _, feed = stable.validated_files(stage, version, source, serial)
+    require(files[dmg['name']] == [dmg['size'], dmg['sha256']], 'Mac 验收件与联合发行的安装包不一致')
+    require(assets.sha256(stage / 'sparkle-seal.json') == proof['platforms']['mac-arm64']['checks']['sparkle_seal']['sha256'],
             'Mac 签名收据与三平台验收记录不一致')
-    feed_path = stage / 'appcast.xml'
-    with feed_path.open('rb') as stream:
-        feed = stream.read(65536)
-    require(stable.parse_feed(feed) == (version, dmg['name'], dmg['size']), '更新清单的产品版本或安装包大小不匹配')
-    digest = hashlib.sha256(feed).hexdigest()
-    require(read_json(seal) == {'schema': 'aegis-sparkle-seal-v1', 'source': source, 'version': version,
-                                'dmgSha256': dmg['sha256'], 'appcastSha256': digest},
-            '已验签的更新清单或磁盘映像与本次发行不一致')
-    local['assets'].append({'name': feed_path.name, 'size': len(feed), 'sha256': digest})
-    return local, feed
+    size, digest = files['appcast.xml']
+    local['assets'].append({'name': 'appcast.xml', 'size': size, 'sha256': digest})
+    return local, feed, serial
 
 
-def verify_public_release(gh, local, published, *, sync):
+def verify_public_release(gh, local, published, serial, *, sync):
     assets.check_remote(local, published, require_draft=False)
     latest = gh.api(f'{PREFIX}/releases/latest')
     require(latest.get('id') == published.get('id'), 'latest回读未指向本次发行')
@@ -167,13 +156,13 @@ def verify_public_release(gh, local, published, *, sync):
     stable.inventory(published, files, True)
     stable.inventory(latest, files, True)
     if sync:
-        feed, _ = stable.sync_release_channel(published, files, local['tag'][1:], local['productCommit'])
+        feed, _ = stable.sync_release_channel(published, files, local['tag'][1:], local['productCommit'], serial)
         stable.verify_public_channel(feed, files, release_id=published['id'])
 
 
 def execute(manifest, directory, receipt, notes, stage, gh, macos_stage=None):
     macos_stage = macos_stage or directory
-    local, feed = qualified_assets(manifest, directory, receipt, macos_stage)
+    local, feed, serial = qualified_assets(manifest, directory, receipt, macos_stage, gh)
     body = Path(notes).read_text()
     require(body.strip(), '发布说明为空')
     release = select_release(gh, local)
@@ -183,7 +172,7 @@ def execute(manifest, directory, receipt, notes, stage, gh, macos_stage=None):
               'stage': stage, 'releaseReady': False, 'oldClientUpdateAcceptance': 'pending'}
     if release and release.get('draft') is False:
         require(release.get('body') == body, '已公开版本的说明与本次输入不同')
-        verify_public_release(gh, local, release, sync=stage == 'publish')
+        verify_public_release(gh, local, release, serial, sync=stage == 'publish')
         return {**result, 'status': 'published_existing_verified', 'releaseUrl': release['html_url'],
                 'publicUpdateChannelVerified': stage == 'publish'}
     if release:
@@ -218,7 +207,8 @@ def execute(manifest, directory, receipt, notes, stage, gh, macos_stage=None):
     assets.check_remote(local, release)
     # 公开前重读 tag/main、全部本地文件及验收证据，避免复用旧预检结果。
     remote_identity(gh, local)
-    require(qualified_assets(manifest, directory, receipt, macos_stage) == (local, feed), '公开前本地发行输入已变化')
+    require(qualified_assets(manifest, directory, receipt, macos_stage, gh) == (local, feed, serial),
+            '公开前本地发行输入已变化')
     latest = select_release(gh, local)
     require(latest is not None and latest.get('id') == release.get('id'), '草稿身份变化')
     check_existing_assets(local, latest)
@@ -229,7 +219,7 @@ def execute(manifest, directory, receipt, notes, stage, gh, macos_stage=None):
     published = select_release(gh, local)
     require(published is not None and published.get('id') == latest['id'] and published.get('body') == body,
             '公开Release身份或说明回读不一致')
-    verify_public_release(gh, local, published, sync=True)
+    verify_public_release(gh, local, published, serial, sync=True)
     return {**result, 'status': 'published_verified', 'releaseUrl': published['html_url'],
             'publicUpdateChannelVerified': True}
 

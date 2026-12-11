@@ -29,6 +29,12 @@ FRAMEWORK = Path('Contents/Frameworks/Sparkle.framework')
 # Chromium 内核版本的独立键；补丁 0682 让升级检测读取它，而不是短版本。
 CHROMIUM_KEY = 'AegisChromiumVersion'
 FOUR_PART = r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}'
+BRIDGE_PRODUCT = '10.1.0.395'
+FIRST_RESET_PRODUCT = '0.8.0.1'
+LEGACY_CLIENT = (7, 5, 0, 348)
+MAX_INSTALL_SERIAL = 9_999_999
+PRODUCT_HEADER = Path('chrome/browser/ui/webui/help/aegis_github_update.h')
+SERIAL_KEY = 'AegisMacInstallSerial'
 
 
 def require(value, message):
@@ -36,22 +42,104 @@ def require(value, message):
         raise ValueError(message)
 
 
-def bundle_version(product):
-    require(re.fullmatch(FOUR_PART, product), '产品版本必须是规范的四段数字')
-    build = int(product.split('.')[-1])
-    require(0 < build < 10_000_000, '产品构建序号必须在 1 至 9999999 内')
-    # Mac 外层构建号保持 Apple 的 4/2/2 长度，按 Aegis 构建序号单调递增。
-    return f'{9000 + build // 10000}.{build // 100 % 100}.{build % 100}'
+def product_parts(product):
+    require(isinstance(product, str) and re.fullmatch(FOUR_PART, product),
+            '产品版本必须是规范的四段数字')
+    parts = product.split('.')
+    require(all(len(part) <= 10 and int(part) <= 0xffffffff for part in parts)
+            and parts[-1] != '0', '产品版本须在 uint32 范围内且构建号须大于零')
+    return tuple(map(int, parts))
 
 
-# macOS 还没有 1.0.0。已发布的预览是 0.8.0，不能把内部 8.0.0.362 的前三段拿去当 Finder 版本。
-# 发 1.0.0 时再改这个常量。
-MARKETING_VERSION = '0.8.0'
+def product_label(product, *, legacy=False):
+    major, minor, patch, number = product_parts(product)
+    train = f'{major}.{minor}' if legacy else f'{major}.{minor}.{patch}'
+    return f'Ver {train} ({number:03d})'
+
+
+def reset_train(parts):
+    return (0, 8, 0) <= parts[:3] < LEGACY_CLIENT[:3]
+
+
+def product_goes_forward(product, previous):
+    current, old = product_parts(product), product_parts(previous)
+    if reset_train(current) != reset_train(old):
+        return product == FIRST_RESET_PRODUCT and previous == BRIDGE_PRODUCT
+    return current > old
+
+
+def require_stable_product(product):
+    parts = product_parts(product)
+    if reset_train(parts):
+        require(parts[-1] <= MAX_INSTALL_SERIAL, 'Mac 产品构建号须在七位内')
+    else:
+        require(parts > LEGACY_CLIENT, '产品版本必须高于旧客户端 7.5.0.348')
+
+
+def install_serial(product, serial=None):
+    number = product_parts(product)[-1]
+    serial = number if serial is None else serial
+    require(type(serial) is int and 0 < serial <= MAX_INSTALL_SERIAL, 'Mac 安装序号必须在 1 至 9999999 内')
+    cutover_serial = {BRIDGE_PRODUCT: 395, FIRST_RESET_PRODUCT: 396}.get(product)
+    require(cutover_serial is None or serial == cutover_serial, '切换版本的 Mac 安装序号与源码不符')
+    return serial
+
+
+def read_product(header):
+    versions = re.findall(r'^inline constexpr char kProductVersion\[\] = "([^"]+)";$', header, re.M)
+    require(len(versions) == 1, '无法读取唯一的四段产品版本')
+    serial = None
+    mentions = re.findall(r'\bkMacInstallSerial\b', header)
+    if mentions:
+        assignments = re.findall(r'^inline constexpr unsigned kMacInstallSerial = ([1-9][0-9]{0,6});$', header, re.M)
+        require(len(assignments) == len(mentions) == 1, 'Mac 安装序号定义无效')
+        serial = int(assignments[0])
+    install_serial(versions[0], serial)
+    return versions[0], serial
+
+
+def bundle_version(product, serial=None):
+    serial = install_serial(product, serial)
+    return f'{9000 + serial // 10000}.{serial // 100 % 100}.{serial % 100}'
+
+
+def bundle_serial(bundle):
+    require(isinstance(bundle, str) and re.fullmatch(r'9[0-9]{3}(?:\.(?:0|[1-9][0-9]?)){2}', bundle),
+            'Mac 安装版本不符合 Apple 4/2/2 编码')
+    major, minor, patch = map(int, bundle.split('.'))
+    serial = (major - 9000) * 10000 + minor * 100 + patch
+    require(serial > 0, 'Mac 安装序号必须大于零')
+    return serial
+
+
+def app_bundle_version(info):
+    serial = info.get(SERIAL_KEY)
+    require(SERIAL_KEY not in info or type(serial) is int, 'App 的 Mac 安装序号无效')
+    return bundle_version(info.get('AegisProductVersion'), serial)
+
+
+def verify_product(info, product, serial, *, stamped=False):
+    require(info.get('AegisProductVersion') == product, 'App 产品版本与源码不符')
+    actual = info.get(SERIAL_KEY)
+    require(actual == serial and type(actual) is type(serial) and (serial is not None or SERIAL_KEY not in info),
+            'App Mac 安装序号与源码不符')
+    bundle = bundle_version(product, serial)
+    if stamped:
+        require(info.get('CFBundleVersion') == bundle and
+                info.get('CFBundleShortVersionString') == short_version(product),
+                'App 安装版本或短版本与源码不符')
+    return bundle
+
+
+# 桥接版和先前预览版沿用已经展示给用户的 Finder 短版本。
+LEGACY_PREVIEW_SHORT_VERSION = '0.8.0'
 
 
 def short_version(product):
-    bundle_version(product)
-    return MARKETING_VERSION
+    parts = product_parts(product)
+    if reset_train(parts):
+        return '.'.join(map(str, parts[:3]))
+    return LEGACY_PREVIEW_SHORT_VERSION
 
 
 def is_chromium_version(value):
@@ -77,7 +165,7 @@ def apply_product_versions(info):
     require(chromium, '暂存 App 缺少有效的 Chromium 四段版本')
     info[CHROMIUM_KEY] = chromium
     info['CFBundleShortVersionString'] = short_version(product)
-    info['CFBundleVersion'] = bundle_version(product)
+    info['CFBundleVersion'] = app_bundle_version(info)
     return info
 
 
@@ -178,7 +266,7 @@ def validate(app, public_key, test_feed):
         require(info.get('CrProductDirName') == TEST_PROFILE, '测试渠道必须使用独立 Chromium 用户目录')
     else:
         require(info.get('CrProductDirName') != TEST_PROFILE, '正式渠道混入测试用户目录')
-    require(info['CFBundleVersion'] == bundle_version(info['AegisProductVersion']), 'App 构建序号不符')
+    require(info['CFBundleVersion'] == app_bundle_version(info), 'App 构建序号不符')
     require(info.get('CFBundleShortVersionString') == short_version(info['AegisProductVersion']),
             'App 短版本必须是预览版 0.8.0')
     require(is_chromium_version(info.get(CHROMIUM_KEY)), 'App 缺少 Chromium 版本')
@@ -238,7 +326,9 @@ def embed(app, distribution, public_key, test_feed):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='operation', required=True)
-    sub.add_parser('bundle-version').add_argument('product')
+    version = sub.add_parser('bundle-version')
+    version.add_argument('product')
+    version.add_argument('--install-serial', type=int)
     sub.add_parser('fetch').add_argument('--dest', required=True, type=Path)
     for operation in ('embed', 'verify'):
         command = sub.add_parser(operation)
@@ -249,7 +339,7 @@ def main():
             command.add_argument('--distribution', required=True, type=Path)
     args = parser.parse_args()
     if args.operation == 'bundle-version':
-        print(bundle_version(args.product))
+        print(bundle_version(args.product, args.install_serial))
     elif args.operation == 'fetch':
         fetch(args.dest)
     elif args.operation == 'embed':

@@ -17,6 +17,33 @@ spec.loader.exec_module(ci)
 
 
 class CandidateTests(unittest.TestCase):
+    def test_windows_number_only_cache_still_rejects_reuse_with_mac_serial(self):
+        header = ('inline constexpr char kProductVersion[] = "9.2.0.378";\n'
+                  'inline constexpr char kProductVersionLabel[] = "Ver 9.2.0 (378)";\n'
+                  'inline constexpr unsigned kMacInstallSerial = 379;\n')
+        version, number, _ = ci.contract.read_version(header)
+        floor = ci.build_version_floor('windows', {'number': 378})
+        with self.assertRaisesRegex(ValueError, '递增'):
+            ci.contract.require_forward(version, number, floor)
+        ci.contract.require_forward('9.2.0.379', 379, floor)
+        ci.contract.require_forward('9.2.1.1', 1, ci.build_version_floor('windows', {'number': 378, 'version': version}))
+
+    def test_mac_install_history_handles_legacy_cache_and_existing_app(self):
+        cached = {'version': '9.2.0.378', 'number': 378}
+        app = {'AegisProductVersion': '9.2.0.378', 'CFBundleShortVersionString': '0.8.0',
+               'CFBundleVersion': '9000.3.78'}
+        self.assertEqual(ci.check_mac_install_history(('9.2.1.1', 379), cached, app), 379)
+        self.assertEqual(ci.check_mac_install_history(('9.2.1.1', 379), {'number': 378}, {}), 379)
+        for bad in (None, 377, 378):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, '安装序号'):
+                ci.check_mac_install_history(('9.2.1.1', bad), cached, app)
+        new = {'version': '9.2.1.1', 'number': 1, 'macInstallSerial': 379}
+        self.assertEqual(ci.check_mac_install_history(('9.2.1.2', 380), new, {}), 380)
+        with self.assertRaisesRegex(ValueError, '安装序号'):
+            ci.check_mac_install_history(('9.2.1.2', 379), new, {})
+        with self.assertRaisesRegex(ValueError, '安装序号'):
+            ci.check_mac_install_history(('9.2.1.2', 380), cached, dict(app, CFBundleVersion='9000.0.1'))
+
     def test_native_targets_follow_platform_and_deduplicate_shared_binaries(self):
         features = ci.contract.load(ci.BROWSER)[0]['features']
         mac, win, android = (ci.build_targets(name, features) for name in ('mac', 'windows', 'android'))
