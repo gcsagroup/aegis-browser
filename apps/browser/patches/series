@@ -706,3 +706,11 @@
 0706-bump-desktop-build-380.patch
 0707-macos-site-geolocation-pin-permissions.patch
 0708-align-integrated-desktop-version-394.patch
+0709-isolate-native-assistant-settings-and-sync-regressions.patch
+0710-align-158-native-regression-observation.patch
+0711-use-content-unit-test-entry.patch
+0712-fix-new-user-model-configuration.patch
+0713-fix-inflight-history-get-navigation.patch
+0714-guard-optional-validation-model.patch
+0715-align-assistant-review-boundaries.patch
+0716-check-assistant-navigation-and-label.patch

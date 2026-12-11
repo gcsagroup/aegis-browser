@@ -8,6 +8,7 @@
 - 编译时明确传入 `PayloadDir`、`InstallerOutputDir`、`PilotVersion`、`InstallerBaseName` 四个参数。编译器签名、安装器哈希、源码与 Native 构建收据、完整载荷清单应记入该次交付收据。
 - 输出为单个可双击安装的 EXE。默认位置是 `%LOCALAPPDATA%\Programs\GCSA Aegis Internal`，无需管理员权限；不注册为默认浏览器。
 - 快捷方式调用安装目录的 `Start-Aegis.ps1`，由该入口配置助手运行时和本地抓取服务，不能直接指向不带运行参数的 `chrome.exe`。
+- 冻结载荷前，用 `scripts/prepare-vision-crt.ps1 -Destination <PayloadDir>\tools\node` 放入经过哈希和微软签名核验的 x64 VC 运行库及说明。只从获许可的 Visual Studio Redist 取原文件，不从 System32 拷贝。缺少三个依赖时安装器拒绝编译，避免模型下载完整但运行器无法启动。依赖随应用更新维护，不需要管理员安装运行库，也不改用户模型目录。
 
 ## 数据边界
 
@@ -22,5 +23,7 @@
 静默验证必须显式使用 `/NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /NORESTART`，防止 Inno 的应用关闭机制影响用户正在运行的预览。验证用独立 Profile 和空模型配置；它不等于真实侧栏、真实模型或复杂网页操作全部验收。
 
 安装 EXE 和其提取后的文件均需实际运行。只核对编译成功或 `--version` 不足以证明可用；发行文件的 Windows 安全元数据也需要检查，不修改整个仓库或系统的权限和缓解策略。
+
+中文界面通过 `[LangOptions]` 同时指定正文和欢迎/完成页标题使用系统自带的 `Microsoft YaHei UI`，卸载界面共用该语言设置。干净 Windows 沙盒可能有中文字体但没有 Segoe UI 的 GDI 字体回退表，依赖默认字体会显示方框。验证时应检查正文、标题和按钮；不安装字体或修改系统回退表来掩盖此问题。字体配置参考 [Inno 语言选项](https://jrsoftware.org/inno-setup/documentation/topic_langoptionssection.htm)。
 
 Inno 参考：[编译参数](https://jrsoftware.org/inno-setup/documentation/topic_compilercmdline.htm)、[最低权限安装](https://jrsoftware.org/is6help/topic_setup_privilegesrequired.htm)、[应用关闭行为](https://jrsoftware.org/inno-setup/documentation/topic_setup_closeapplications.htm)、[卸载删除规则](https://jrsoftware.org/ishelp/topic_uninstalldeletesection.htm)。

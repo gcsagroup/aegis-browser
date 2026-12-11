@@ -2289,6 +2289,26 @@ bool AssistantPageActions::NavigationStarted(
         : Navigation::Kind::kNewDocument;
     return true;
   }
+  // A click handler can commit history state before starting its GET load.
+  // Keep the still-in-flight Actor scope through that exact physical document;
+  // do not carry a stopped, acknowledged, foreign-origin or POST handoff.
+  if (navigation_ && navigation_->kind == Navigation::Kind::kSameDocument &&
+      navigation_->same_document_committed && !navigation_->awaiting_ack &&
+      !navigation_->explicitly_requested && !navigation_->browser_owned &&
+      !browser_input_stopped_ && reply_ && !rpc_.empty() &&
+      !navigation.IsSameDocument() && !navigation.IsHistory() &&
+      !navigation.IsPost() && navigation.IsRendererInitiated() &&
+      navigation.HasUserGesture() && navigation.GetInitiatorFrameToken() &&
+      navigation.GetInitiatorProcessId() == frame->GetProcess()->GetID() &&
+      *navigation.GetInitiatorFrameToken() == frame->GetFrameToken() &&
+      target_tab_ && target_tab_->GetContents() == navigation.GetWebContents() &&
+      target_tab_->GetContents()->GetPrimaryMainFrame() == frame &&
+      frame->GetLastCommittedURL() == navigation_->url &&
+      !navigation.GetURL().has_username() &&
+      !navigation.GetURL().has_password() &&
+      frame->GetLastCommittedOrigin().IsSameOriginWith(navigation.GetURL())) {
+    navigation_.reset();
+  }
   if (navigation_ || navigation.IsSameDocument() ||
       !navigation.IsRendererInitiated() || !navigation.HasUserGesture() ||
       !navigation.GetInitiatorFrameToken() ||
@@ -2423,7 +2443,8 @@ void AssistantPageActions::NavigationFinished(
           << " committed=" << navigation.HasCommitted()
           << " error=" << navigation.IsErrorPage();
   if (!navigation.HasCommitted() || navigation.IsErrorPage()) {
-    Stop(false);
+    Stop(false, navigation.HasCommitted() ? "kNavigationErrorPage"
+                                         : "kNavigationNotCommitted");
     return;
   }
   if (navigation.IsServedFromBackForwardCache()) {
@@ -2553,6 +2574,7 @@ bool AssistantPageActions::SameDocumentNavigation(
   }
   pending_submission_.reset();
   ClearObservedControls();
+  navigation_->same_document_committed = true;
   return true;
 }
 std::optional<AssistantActionContextChange>

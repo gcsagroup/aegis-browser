@@ -181,6 +181,37 @@ class HostedTrialTest(unittest.TestCase):
                         hosted.ASSISTANT_NATIVE_CASES - actual)
         self.assertIn('assistant_action_browsertests', hosted.TARGETS)
         self.assertIn('assistant_page_text_tests', hosted.TARGETS)
+        self.assertIn(hosted.ASSISTANT_CONTENT_TESTS, hosted.TARGETS)
+        content_cases = hosted.assistant_content_cases(hosted.BROWSER / 'overlay' / hosted.ASSISTANT_CONTENT_SOURCE)
+        self.assertIn('FindNodeAtPointTest.TargetInMainDocumentBasic', content_cases)
+        self.assertIn('PageContentProtoUtilTestWithWebContents.ConvertPopup', content_cases)
+
+    def test_content_receipt_requires_each_parameterized_case(self):
+        cases = hosted.assistant_content_cases(hosted.BROWSER / 'overlay' / hosted.ASSISTANT_CONTENT_SOURCE)
+        first_suite_case = 'All/PageContentProtoUtilTestIframeSilentFail.IframeDestroyed/1'
+        second_suite_case = ('All/PageContentProtoUtilAutofillRedactionTest.'
+                             'ConvertFormControlDataWithAutofill_RedactsOtpFields/3')
+        self.assertEqual(sum(name.startswith('All/') for name in cases), 42)
+        self.assertIn(first_suite_case, cases)
+        self.assertIn(second_suite_case, cases)
+        receipt = self.root / 'assistant_content_tests.json'
+        for missing in (None, first_suite_case, second_suite_case):
+            iteration = {name: [{'status': 'SUCCESS'}] for name in cases if name != missing}
+            receipt.write_text(json.dumps({'per_iteration_data': [iteration]}))
+            if missing is None:
+                self.assertEqual(hosted.check_test_summary(receipt, cases), len(cases))
+            else:
+                with self.assertRaisesRegex(ValueError, '清单'):
+                    hosted.check_test_summary(receipt, cases)
+
+    def test_incremental_assistant_build_includes_native_settings_dependencies(self):
+        script = (hosted.BROWSER / 'scripts/assistant-dev.ps1').read_text(encoding='utf-8')
+        native_files = script.split('$nativeFiles = @(', 1)[1].split('\n)', 1)[0]
+        for name in ('chrome/browser/ui/webui/settings/settings_ui.cc',
+                     'chrome/browser/ui/webui/settings/BUILD.gn',
+                     'chrome/browser/resources/aegis/enhancements_shared/i18n.js'):
+            self.assertIn(f"'{name}'", native_files)
+            self.assertTrue((hosted.BROWSER / 'overlay' / name).is_file())
 
     def test_plain_gtest_receipt_rejects_missing_partial_duplicate_and_skipped_cases(self):
         expected = {'Text.A', 'Text.B'}

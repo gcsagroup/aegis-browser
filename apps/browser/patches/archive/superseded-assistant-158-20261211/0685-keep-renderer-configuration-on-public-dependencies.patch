@@ -1,0 +1,86 @@
+From 18272d98e0e4050f046f16099a6b227266fa76f8 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 16:47:01 +0800
+Subject: [PATCH] fix(build): keep renderer configuration on public
+ dependencies
+
+---
+ chrome/browser/profiles/BUILD.gn                          | 1 +
+ chrome/renderer/chrome_render_thread_observer.cc          | 3 +--
+ third_party/blink/public/web/web_view.h                   | 3 +++
+ third_party/blink/renderer/core/exported/web_view_impl.cc | 5 +++++
+ 4 files changed, 10 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
+index dbc79cd4855198351a645f84fe324e0f31a77eee..6c2aa9b7472ad7e431a4c6aaa1a064dd2dec3c6c 100644
+--- a/chrome/browser/profiles/BUILD.gn
++++ b/chrome/browser/profiles/BUILD.gn
+@@ -386,6 +386,7 @@ source_set("renderer_updater") {
+ 
+   deps = [
+     "//chrome/browser:global_features",
++    "//chrome/browser/aegis",
+     "//chrome/browser/content_settings",
+     "//chrome/browser/content_settings:content_settings_factory",
+     "//chrome/browser/signin",
+diff --git a/chrome/renderer/chrome_render_thread_observer.cc b/chrome/renderer/chrome_render_thread_observer.cc
+index 8d15f27aa6fa03c7451c21597c731b6596ca16d5..55683f959a0c628ed53ca59b10a3ca810c6280b8 100644
+--- a/chrome/renderer/chrome_render_thread_observer.cc
++++ b/chrome/renderer/chrome_render_thread_observer.cc
+@@ -49,7 +49,6 @@
+ #include "net/base/module/net_module.h"
+ #include "net/base/net_errors.h"
+ #include "third_party/blink/public/common/aegis/fingerprint_guard.h"
+-#include "third_party/blink/renderer/core/frame/navigator.h"
+ #include "third_party/blink/public/common/associated_interfaces/associated_interface_registry.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/public/platform/web_string.h"
+@@ -231,7 +230,7 @@ void ChromeRenderThreadObserver::SetInitialConfiguration(
+ 
+ void ChromeRenderThreadObserver::SetConfiguration(
+     chrome::mojom::DynamicParamsPtr params) {
+-  blink::EnsureAegisSiteFormattingCallbacks();
++  blink::WebView::EnsureAegisSiteFormattingCallbacks();
+ #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
+   request_header_integrity::PlatformRuntimeHeaders::GetInstance().Set(
+       params->request_integrity_headers);
+diff --git a/third_party/blink/public/web/web_view.h b/third_party/blink/public/web/web_view.h
+index 8bd6b07c5c47f6625b24b1ee227d632bf5d97c5d..f68552c15df3e52dbd92eb7c1ee612c8c893b211 100644
+--- a/third_party/blink/public/web/web_view.h
++++ b/third_party/blink/public/web/web_view.h
+@@ -439,6 +439,9 @@ class BLINK_EXPORT WebView {
+ 
+   // Web preferences ---------------------------------------------------
+ 
++  // Installs the existing site-formatting callbacks for the current isolate.
++  static void EnsureAegisSiteFormattingCallbacks();
++
+   // Applies blink related preferences to this view.
+   static void ApplyWebPreferences(const web_pref::WebPreferences& prefs,
+                                   WebView* web_view);
+diff --git a/third_party/blink/renderer/core/exported/web_view_impl.cc b/third_party/blink/renderer/core/exported/web_view_impl.cc
+index 9dc9609f44a68e98081882df2dd9a1cba8334c2c..8fa33e39e58d332d962699c561e0df10896c7ec2 100644
+--- a/third_party/blink/renderer/core/exported/web_view_impl.cc
++++ b/third_party/blink/renderer/core/exported/web_view_impl.cc
+@@ -119,6 +119,7 @@
+ #include "third_party/blink/renderer/core/frame/fullscreen_controller.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
++#include "third_party/blink/renderer/core/frame/navigator.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_client.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_metrics_aggregator.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_view.h"
+@@ -532,6 +533,10 @@ WebViewImpl* WebViewImpl::Create(
+       history_length);
+ }
+ 
++void WebView::EnsureAegisSiteFormattingCallbacks() {
++  blink::EnsureAegisSiteFormattingCallbacks();
++}
++
+ size_t WebView::GetWebViewCount() {
+   return WebViewImpl::AllInstances().size();
+ }
+-- 
+2.55.0.windows.3
+

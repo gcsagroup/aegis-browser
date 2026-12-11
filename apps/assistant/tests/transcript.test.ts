@@ -510,7 +510,7 @@ test('context overflow uses official failure codes while preserving earlier text
 });
 
 test('network and service notices follow formal codes, preserve partial output, and do not leak provider prose', () => {
-  const cases = [['INVALID_CREDENTIAL', /Key.*格式/], ['MISSING_CREDENTIAL', /Key|凭据/], ['AUTH', /访问权限/], ['RATE_LIMIT', /过于频繁/], ['SERVER', /暂时不可用/],
+  const cases = [['INVALID_CREDENTIAL', /Key.*格式/], ['MISSING_CREDENTIAL', /Key|凭据/], ['AUTH', /访问权限/], ['RATE_LIMIT', /模型服务已达调用上限/], ['SERVER', /暂时不可用/],
     ['TRANSPORT', /网络或代理/], ['STREAM_CLOSED', /网络或代理/], ['EMPTY_RESPONSE', /正文/], ['PI_AI_ERROR', /服务配置/]] as const;
   for (const [code, expected] of cases) {
     const events = [event('turn/start', { turn: 1 }), answer(1, 1, '已收到的部分'),

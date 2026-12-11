@@ -3,7 +3,7 @@ import {test,type TestContext} from 'node:test';
 import {createHash} from 'node:crypto';
 import {mkdtemp,mkdir,writeFile,readFile,rm,lstat,rename,symlink,unlink,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve,sep} from 'node:path';
+import {join,resolve,sep,dirname} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createServer} from 'node:http';
 import {EventEmitter} from 'node:events';
@@ -26,6 +26,22 @@ async function home(t:TestContext){const root=await mkdtemp(join(tmpdir(),'aegis
 async function settled(assets:LocalVisionAssets){for(let i=0;i<800;i++){const state=assets.snapshot();if(!state.jobId)return state;await delay(25);}throw Error('controlled installation did not settle');}
 const signal=()=>AbortSignal.timeout(30000);
 const error=(code:string)=>(value:unknown)=>value instanceof LocalVisionError&&value.code===code;
+
+for(const code of [-1073741515,3221225781,1])test(`runtime exit ${code} keeps missing-dependency identity and can retry`,async t=>{
+ const root=await home(t);let attempts=0;
+ const runtime=new LocalVisionRuntime(async()=>({directory:root,executable:join(root,'llama-server.exe'),model:'unused',projector:'unused'}),
+  {} as ConstructorParameters<typeof LocalVisionRuntime>[1],{spawn:((_exe,_args,options)=>{
+   attempts++;assert.equal(options?.env?.PATH,[root,join(process.env.SystemRoot??'C:\\Windows','System32'),dirname(process.execPath)].join(';'));
+   assert.equal(options?.env?.OPENAI_API_KEY,undefined,'the runtime does not inherit remote credentials');
+   const child=Object.assign(new EventEmitter(),{stdout:new PassThrough(),stderr:new PassThrough(),pid:12345});
+   setImmediate(()=>child.emit('exit',code));return child as unknown as ChildProcess;
+  }) as typeof spawn});t.after(()=>runtime.dispose());
+ for(let attempt=0;attempt<2;attempt++){
+  await assert.rejects(runtime.observe(image,'Observe',signal()),error(code===1?'RUNTIME_FAILED':'DEPENDENCY_MISSING'));
+  assert.equal(runtime.busy,false);assert.equal(runtime.phase,'installed');
+  assert.deepEqual((await readdir(root)).filter(name=>name.startsWith('.runtime-')),[]);
+ }assert.equal(attempts,2);
+});
 
 test('fixed package download verifies actual bytes, ZIP contents and installed runtime scope',{timeout:30000,skip:process.platform!=='win32'},async t=>{
  const root=await home(t),assets=new LocalVisionAssets(root,{package:pack,fetch:fetchAssets});t.after(()=>assets.dispose());

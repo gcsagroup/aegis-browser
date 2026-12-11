@@ -198,9 +198,12 @@ export function createModelSettings(host: Context) {
     }
     throw new SettingsError('KEY_REQUIRED', '请输入 API Key；更换地址或协议后需要重新输入。');
   }
-  async function save(draft: AssistantProviderDraft, revision: number, saveDefault: (next: ModelSelection) => Promise<void>, signal?: AbortSignal): Promise<ModelSettingsResponse> {
+  async function save(draft: AssistantProviderDraft, revision: number, saveDefault: (next: ModelSelection) => Promise<void>, signal?: AbortSignal, initialModel?: string): Promise<ModelSettingsResponse> {
     if (!Number.isSafeInteger(revision)) throw invalid();
-    if (bytes({op: 'save', draft, revision}) > MAX_REQUEST_BYTES) throw tooLarge();
+    if (initialModel !== undefined && (!text(initialModel, 512) || !draft.models.some(model => model.id === initialModel))) throw invalid();
+    const firstModel = initialModel ?? draft.models[0]?.id;
+    if (!firstModel) throw invalid();
+    if (bytes({op: 'save', draft, revision, ...initialModel === undefined ? {} : {initialModel}}) > MAX_REQUEST_BYTES) throw tooLarge();
     const before = descriptor(), previous = saved(draft.id);
     if (before.revision !== revision) throw new SettingsError('SETTINGS_CONFLICT', '设置已在其他地方修改。草稿已保留，请重新读取后核对。');
     const id = draft.id ?? `aegis-user-${randomUUID()}`;
@@ -261,10 +264,10 @@ export function createModelSettings(host: Context) {
       providers: view.providers.some(row => row.id === id) ? view.providers.map(row => row.id === id ? next : row) : [...view.providers, next] };
     stateResult(projected, SAVE_NOTICE);
     if (!selection.provider) {
-      stateResult({...projected, default: {provider: id, model: draft.models[0]!.id}}, SAVE_NOTICE);
+      stateResult({...projected, default: {provider: id, model: firstModel}}, SAVE_NOTICE);
       stateResult(projected, DEFAULT_UNCONFIRMED_NOTICE);
       // The default can commit before its persistence receipt is lost.
-      stateResult({...projected, default: {provider: id, model: draft.models[0]!.id}}, DEFAULT_UNCONFIRMED_NOTICE);
+      stateResult({...projected, default: {provider: id, model: firstModel}}, DEFAULT_UNCONFIRMED_NOTICE);
     }
     if (freshRef) await host.credentials.set(freshRef, draft.apiKey!);
     try {
@@ -282,7 +285,7 @@ export function createModelSettings(host: Context) {
     }
     let notice = SAVE_NOTICE;
     if (!selection.provider) {
-      try { await saveDefault({ provider: id, model: draft.models[0]!.id }); }
+      try { await saveDefault({ provider: id, model: firstModel }); }
       catch { notice = DEFAULT_UNCONFIRMED_NOTICE; }
     }
     return stateResult(await describe(), notice);
@@ -293,7 +296,7 @@ export function createModelSettings(host: Context) {
       if (!object(input) || typeof input.op !== 'string') throw invalid();
       const request = input as unknown as ModelSettingsRequest;
       if (request.op === 'state') return stateResult(await describe());
-      if (request.op === 'save') return await save(draftOf(request.draft, 'save'), request.revision, saveDefault, signal);
+      if (request.op === 'save') return await save(draftOf(request.draft, 'save'), request.revision, saveDefault, signal, request.initialModel);
       if (request.op === 'default' || request.op === 'remove') {
         const route = saved(request.id); if (!route) throw invalid();
         if (request.op === 'default') {

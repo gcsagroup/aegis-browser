@@ -103,7 +103,12 @@ function workspaceObservationProof(args:ObjectValue,value:ObjectValue|undefined)
   return {documentId:value.documentId,ref:action.ref};
 }
 interface Descriptor {icon: ExecutionIcon; label: string; pending: string; done: string; readOnly: boolean; native: boolean; category?: 'search' | 'read'; subject?: string}
-interface TrackedCall {record: ExecutionRecord; callId: string; name: string; args: ObjectValue; command?: string; inputEpoch: number; callSeq: number; resultSeq?: number; descriptor: Descriptor; result: boolean; approval?: string; observedDocument?: string; observationPreflight?: boolean}
+interface TrackedCall {record: ExecutionRecord; callId: string; name: string; args: ObjectValue; command?: string; inputEpoch: number; callSeq: number; resultSeq?: number; descriptor: Descriptor; result: boolean; approval?: string; observedDocument?: string; observationPreflight?: boolean; argumentPreflight?: boolean}
+/** Logical open address only, never a guess at missing or rejected targets. */
+function workspaceOpenAddress(args: ObjectValue): string|undefined {
+  if (args.operation !== 'open' || !validWorkspaceQuery({operation:'open',url:args.url})) return;
+  try {return new URL(args.url as string).href;} catch {return;}
+}
 const observationKey=(target:unknown,stamp:unknown,ref:unknown):string|undefined=>
   typeof target==='string'&&typeof stamp==='string'&&typeof ref==='string'?JSON.stringify([target,stamp,ref]):undefined;
 /** Fixed glyphs follow tool identity, never labels, page text or result payloads. */
@@ -180,9 +185,12 @@ function describe(name: string, args: ObjectValue): Descriptor {
 const cancellationCodes = new Set(['ABORTED', 'ABORTED_BEFORE_DISPATCH', 'AEGIS_SEARCH_CANCELED']);
 export const isToolCancellation = (code?: string): boolean => code !== undefined && cancellationCodes.has(code);
 /** Only domain receipts supply success. A completed RPC and a created tab do not prove a loaded destination. */
-function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event: Extract<TranscriptEvent, {type: 'tool/result'}>): {state: ExecutionState; text?: string; confirmed?: true; observationPreflight?: true; preflightDocument?:string} {
+function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event: Extract<TranscriptEvent, {type: 'tool/result'}>): {state: ExecutionState; text?: string; confirmed?: true; observationPreflight?: true; preflightDocument?:string; argumentPreflight?:true; committedOpen?:true} {
   const {message, error, meta} = event.data;
   if (message.isError) {
+    // These owned tool entry points validate arguments before Native dispatch.
+    if (['browser_workspace','browser_workspace_action','browser_workspace_hover','browser_workspace_download'].includes(name)
+      && error?.name === 'ToolArgsError' && error.code === 'INVALID_ARGS') return {state:'not-dispatched',argumentPreflight:true};
     if (error?.code === 'ABORTED_BEFORE_DISPATCH') return {state:'not-dispatched'};
     if (error?.name === 'WorkspaceControlDenied' && ['workspace-human-controlled','control-changed'].includes(error.code ?? ''))
       return {state:'not-dispatched'};
@@ -209,8 +217,9 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
     if (receipt.dispatch === 'not-dispatched') return {state:'not-dispatched'};
     if (receipt.navigation.status === 'download') return {state:'succeeded',text:uiText('已交浏览器处理下载')};
     if (receipt.navigation.status === 'error' || receipt.presentation.status === 'not-shown') return {state:'failed'};
-    return {state: args.operation === 'show' ? receipt.presentation.status === 'shown' ? 'succeeded' : 'unknown'
-      : receipt.navigation.status === 'committed' && ['background','shown'].includes(receipt.presentation.status) ? 'succeeded' : 'unknown'};
+    if (args.operation === 'show') return {state: receipt.presentation.status === 'shown' ? 'succeeded' : 'unknown'};
+    if (receipt.navigation.status !== 'committed' || !['background','shown'].includes(receipt.presentation.status)) return {state:'unknown'};
+    return args.operation === 'open' ? {state:'succeeded', committedOpen:true} : {state:'succeeded'};
   }
   if(name==='browser_workspace_screenshot'){
     const scope=readWorkspaceScreenshotPresentation(resultValue(event),message.content??[]);
@@ -228,8 +237,15 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
     if (!object(value) || value.operation !== 'action' || value.targetId !== args.target_id
       || value.targetStamp !== args.target_stamp || !object(value.action) || value.action.sourceId !== args.target_id
       || typeof value.documentId !== 'string' || !value.documentId || value.action.documentId !== value.documentId
-      || value.action.inputStopped !== true) return {state:'unknown'};
+      || typeof value.action.inputStopped !== 'boolean') return {state:'unknown'};
     const action = value.action;
+    // Navigation failure is known even while cancellation awaits its input ACK.
+    // This describes only the navigation; the click's other effects stay unknown.
+    if (action.status === 'unknown' && operation === 'click') {
+      if (action.failureCode === 'kNavigationNotCommitted') return {state:'unknown',text:uiText('本次跳转未完成')};
+      if (action.failureCode === 'kNavigationErrorPage') return {state:'unknown',text:uiText('网页加载失败')};
+    }
+    if (action.inputStopped !== true) return {state:'unknown'};
     if (action.status === 'observed' && args.operation === 'observe' && typeof action.ref === 'string' && Array.isArray(action.nodes)
       && typeof value.actorGeneration === 'string' && value.actorGeneration)
       return {state:'succeeded', confirmed:true};
@@ -241,6 +257,8 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
         : {state:'succeeded'};
     if (action.status === 'not-applied') return {state:'failed'};
     if (action.status === 'requires-user') return {state:'not-approved',text:uiText('网页操作需由你完成')};
+    if (action.status === 'unknown' && operation === 'click' && action.failureCode === 'kNewTabDeniedByScope')
+      return {state:'unknown',text:uiText('新标签页未打开')};
     return {state:'unknown'};
   }
   if (name === 'browser_tabs') {
@@ -418,6 +436,7 @@ export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTu
         if (receipt?.operation === 'navigate') call.command = canonicalCommand(call.name, {...call.args, source_id: receipt.sourceId});
       }
       const result = outcome(call.name, call.args, call.descriptor, event); set(call, result.state, result.text);
+      call.argumentPreflight = result.argumentPreflight;
       call.observationPreflight = result.observationPreflight;
       if (result.preflightDocument) call.observedDocument = call.observedDocument && call.observedDocument!==result.preflightDocument
         ? undefined : result.preflightDocument;
@@ -437,6 +456,16 @@ export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTu
           && earlier.name === call.name && earlier.args.operation === 'show'
           && earlier.args.target_id === call.args.target_id && earlier.record.state === 'unknown')
           earlier.record.resolved = true;
+      }
+      if (result.committedOpen && call.inputEpoch === inputEpoch) {
+        const address = workspaceOpenAddress(call.args);
+        // A successful corrected open repairs only a known no-dispatch argument
+        // rejection, not an unknown earlier effect or a different human request.
+        if (address) for (const earlier of calls.values()) if (earlier !== call && earlier.result
+          && earlier.argumentPreflight && earlier.record.state === 'not-dispatched'
+          && earlier.resultSeq !== undefined && earlier.resultSeq < call.callSeq
+          && earlier.record.turn === call.record.turn && earlier.inputEpoch === call.inputEpoch
+          && earlier.name === call.name && workspaceOpenAddress(earlier.args) === address) earlier.record.resolved = true;
       }
       if (result.state === 'not-dispatched' && (call.command !== undefined || call.observationPreflight)) {
         const waiting = preconditions.get(call.record.turn) ?? []; waiting.push(call); preconditions.set(call.record.turn, waiting);

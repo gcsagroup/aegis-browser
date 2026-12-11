@@ -12,7 +12,8 @@ type Envelope = {id: string; request: object}|{id: string; cancel: true};
 const MAX_MODELS = 1000, MAX_REQUEST_BYTES = 128 * 1024;
 const fitsRequest = (value: object) => new TextEncoder().encode(JSON.stringify(value)).byteLength <= MAX_REQUEST_BYTES;
 
-export function initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<Response>, dirty: (value: boolean) => void) {
+export function initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<Response>,
+    dirty: (value: boolean) => void, translate: (value: string) => string = value => value) {
   const doc = root.ownerDocument;
   function element<T extends HTMLElement>(id: string): T {
     const node = root.querySelector<T>('#assistant-' + id); if (!node) throw Error('模型设置控件缺失'); return node;
@@ -20,6 +21,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
   const list = element('connections'), form = element<HTMLFormElement>('editor'), editorHome = element('editor-home'), status = element('status');
   const field = (id: string) => element<HTMLInputElement>(id);
   const protocol = element<HTMLSelectElement>('protocol'), addModel = element<HTMLButtonElement>('add-model'), search = element<HTMLInputElement>('model-search');
+  const validationModel = element<HTMLSelectElement>('validation-model');
+  let validationCatalog = '', validationChanged = false;
   const save = element<HTMLButtonElement>('save');
   const newButton = element<HTMLButtonElement>('new'), close = element<HTMLButtonElement>('close-editor'), discover = element<HTMLButtonElement>('discover');
   const retryState = element<HTMLButtonElement>('state-retry'), reloadState = element<HTMLButtonElement>('state-reload');
@@ -39,6 +42,10 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     return new Set(ids).size !== ids.length ? '模型 ID 不能重复，请修改或删除重复行。' : '';
   }
   function controls() {
+    renderValidationModels();
+    const missingName = !field('name').value.trim();
+    field('name').setCustomValidity(missingName ? '请输入连接名称。' : '');
+    element('name-error').hidden = form.hidden || !missingName;
     const writing = !!pending && ['save', 'default', 'remove'].includes(pending.op);
     let valid = true;
     for (const node of form.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement|HTMLButtonElement>('input,select,textarea,button')) {node.disabled = writing; valid = valid && node.validity.valid;}
@@ -46,10 +53,28 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     save.textContent = pending?.op === 'test' ? '正在验证…' : source ? '保存' : '创建提供商';
     for (const node of root.querySelectorAll<HTMLButtonElement>('[data-assistant-op]')) node.disabled = !!pending || node.dataset['currentDefault'] === 'true';
     form.setAttribute('aria-busy', String(!!pending));
-    discover.disabled = !!pending; discover.textContent = pending?.op === 'discover' ? '正在获取模型…' : '获取可用模型';
+    discover.disabled = !!pending; discover.textContent = pending?.op === 'discover' ? '正在获取模型…' : '获取模型列表';
     addModel.disabled = writing || draftModels.length >= MAX_MODELS;
     newButton.disabled = !!pending || !state; close.disabled = writing;
     retryState.hidden = recovery !== 'retry'; reloadState.hidden = recovery !== 'reload'; retryState.disabled = reloadState.disabled = !!pending;
+  }
+  function renderValidationModels() {
+    const models = draftModels.filter(model => model.id.trim());
+    const signature = JSON.stringify(models.map(model => [model.id.trim(), model.name]));
+    element('validation-label').hidden = models.length === 0;
+    element('validation-purpose').textContent = translate(state?.default.provider ? '验证模型' : '验证并设为默认的模型');
+    validationModel.required = models.length > 0;
+    if (signature === validationCatalog) return;
+    const selected = validationModel.value;
+    const preferred = source?.id === state?.default.provider ? state?.default.model : undefined;
+    validationModel.replaceChildren(...models.map(model => {
+      const option = doc.createElement('option'); option.value = model.id.trim();
+      option.textContent = model.name?.trim() ? `${model.name.trim()} (${option.value})` : option.value;
+      return option;
+    }));
+    validationModel.value = models.some(model => model.id.trim() === selected) ? selected
+      : preferred !== undefined && models.some(model => model.id.trim() === preferred) ? preferred : models[0]?.id.trim() ?? '';
+    validationCatalog = signature;
   }
   function closeChooser(restoreFocus = false) {
     const ownedFocus = !!root.activeElement && dialog.contains(root.activeElement);
@@ -84,7 +109,9 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
         // transport rejection below is never shown as its raw Error.message.
         if (op === 'discover') sayDiscovery(result.error || '未能获取模型列表，请核对配置后重试。');
         else {
-          say(testPrefix + (result.error || '操作未完成，草稿仍保留。'), true);
+          say(testPrefix + (op === 'test' && result.code === 'AUTH'
+            ? '服务拒绝了访问，请核对 API Key，或改选有权限的验证模型。'
+            : result.error || '操作未完成，草稿仍保留。'), true);
         }
         return undefined;
       }
@@ -170,7 +197,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     search.hidden = draftModels.length <= 6; if (search.hidden) search.value = '';
     const query = search.value.trim().toLocaleLowerCase(), visible = draftModels.filter(model => !query || [model.id, model.name ?? ''].some(value => value.toLocaleLowerCase().includes(query)));
     if (!draftModels.length) {
-      const hint = doc.createElement('p'); hint.className = 'assistant-model-empty'; hint.textContent = '获取可用模型，或添加模型。'; catalog.append(hint);
+      const hint = doc.createElement('p'); hint.className = 'assistant-model-empty'; hint.textContent = '获取模型列表，或添加模型。'; catalog.append(hint);
     }
     if (draftModels.length && !visible.length) {const hint = doc.createElement('p'); hint.className = 'assistant-model-empty'; hint.textContent = '没有匹配的模型'; catalog.append(hint);}
     for (const model of visible) {
@@ -198,9 +225,12 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
   }
   function populateEditor(provider?: Provider) {
     source = provider; revision = state!.revision; draftModels.splice(0, draftModels.length, ...provider?.models.map(model => ({...model})) ?? []);
-    field('name').value = provider?.name ?? ''; field('url').value = provider?.baseURL ?? ''; protocol.value = provider?.api ?? 'openai-completions'; field('key').value = '';
+    const names = new Set([...(state?.providers ?? []), ...(state?.deployment ?? [])].map(row => row.name.trim()));
+    let suffix = 1; while (names.has(`连接${suffix}`)) suffix++;
+    field('name').value = provider?.name ?? `连接${suffix}`; field('url').value = provider?.baseURL ?? ''; protocol.value = provider?.api ?? 'openai-completions'; field('key').value = '';
+    validationModel.value = ''; validationCatalog = ''; validationChanged = false;
     field('key').placeholder = provider?.keyConfigured ? '已保存；留空沿用原 Key' : '输入此服务的 API Key';
-    element('key-hint').textContent = (provider?.keyConfigured ? '更换地址或协议后需重新输入 Key。已保存的 Key 不会回显。' : 'Key 只用于这个连接，保存在当前浏览器个人资料中。') + '验证连接会发送一条简短测试消息。';
+    element('key-hint').textContent = (provider?.keyConfigured ? '更换地址或协议后需重新输入 Key。已保存的 Key 不会回显。' : 'Key 只用于这个连接，保存在当前浏览器个人资料中。') + '获取列表不验证 Key；保存时会向所选验证模型发送一条简短测试消息。';
     element('editor-title').textContent = provider ? '编辑连接' : '添加连接'; form.hidden = false; setDirty(false); renderModels(); renderList(); sayDiscovery(''); say(''); field('name').focus();
   }
   function loadEditor(provider?: Provider) {
@@ -247,7 +277,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
   on(addModel, 'click', () => {if (draftModels.length >= MAX_MODELS) return; draftModels.push(fallbackModel('')); search.value = ''; invalidate(); setDirty(true); renderModels(); const input = element('model-list').querySelector<HTMLInputElement>('.assistant-model-row:last-child .assistant-model-id'); input?.focus({preventScroll: true}); input?.scrollIntoView?.({block: 'nearest'});});
   const changed = (event: Event) => {
     if (event.target === search || (event.target as HTMLElement).closest('.assistant-model-row')) return;
-    invalidate(); if (!recovery) say(''); setDirty(true);
+    if (event.target === validationModel) validationChanged = true;
+    invalidate(); if (!recovery) say(''); if (event.target !== validationModel) setDirty(true);
   };
   on(form, 'input', changed); on(form, 'change', changed); on(search, 'input', renderModels);
   on(form, 'submit', async event => {
@@ -255,15 +286,17 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     const error = catalogError(); if (error) {say(error, true); return;}
     const value = draft();
     const before = state, savedRevision = revision, sourceId = source?.id;
-    if (!fitsRequest({op: 'save', draft: value, revision: savedRevision})) {
+    const saveBody = {draft: value, revision: savedRevision, ...!before?.default.provider ? {initialModel: validationModel.value} : {}};
+    if (!fitsRequest({op: 'save', ...saveBody})) {
       say('模型配置过大，请减少模型数量或缩短名称；草稿仍保留。', true); return;
     }
-    if (!source || value.apiKey || source.baseURL !== value.baseURL || source.api !== value.api) {
-      const model = value.models.find(model => sourceId === before?.default.provider && model.id === before?.default.model) ?? value.models[0];
+    if (!source || !before?.default.provider || validationChanged || value.apiKey || source.baseURL !== value.baseURL || source.api !== value.api) {
+      const model = value.models.find(model => model.id === validationModel.value);
+      if (!model) {say('请选择一个验证模型。', true); return;}
       const checked = await run('test', {draft: {...value, models: [model]}, model: model.id}, () => {}, model.id);
       if (checked === undefined || generation !== checked || disposed || form.hidden) return;
     }
-    void run('save', {draft: value, revision: savedRevision}, result => {
+    void run('save', saveBody, result => {
       const saved = result.state?.providers.filter(row => sourceId ? row.id === sourceId : !before?.providers.some(old => old.id === row.id));
       if (!result.state || saved?.length !== 1) {
         recovery = 'reload'; say('保存结果未确认，请重新载入设置核对；草稿仍保留。', true); return;

@@ -349,6 +349,7 @@ export function createModelPicker(options: {
     selection: selected,
     applySelection, selectionReady, confirmedSelection,
     captureSelection,
+    needsConfiguration: () => !loading && !failure && !!catalog && catalog.failures.length === 0 && catalog.routableProviders.length === 0 && !catalog.groups.some(group => group.models.length > 0),
     ready(mode: 'next'|'current' = 'next') { const selection = mode === 'current' ? selected() : staged(); return !!selection?.provider && !!modelOf(selection) && !!binding && (mode === 'current' || selectionReady(binding)); },
     pending: (id: string) => pending.has(id),
     pendingNotice: (id: string) => pending.has(id) && waiting.has(id) ? uiText('正在确认模型设置…') : undefined,

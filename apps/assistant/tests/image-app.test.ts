@@ -63,6 +63,22 @@ function paste(page: Page, count = 1) {
   page.input.dispatchEvent(event); assert.equal(event.defaultPrevented, true);
 }
 const imageCount = (page: Page) => page.element('image-items').querySelectorAll('.draft-image').length;
+
+test('image UI: an explicit retry retains its image refusal until the new attempt settles',{timeout:30000},async t=>{
+ const h=await setup(t,true);let attempts=0;
+ const entered=deferred(),release=deferred();t.after(()=>release.resolve());
+ const page=await h.open(async request=>{
+  if(new URL(request.url).pathname==='/bridge/api/session/prompt'&&++attempts===2){entered.resolve();await gate(release.promise,request.signal);}
+ });
+ await addPicture(page);page.edit('这张图是什么');await page.wait(()=>!page.button('send').disabled,'image send ready');
+ page.button('send').click();await page.wait(()=>page.element('status').classList.contains('error')&&page.button('stop').hidden,'first typed refusal',true);
+ const notice=page.element('status').textContent;assert.match(notice??'',/不支持图片/);
+ page.button('send').click();await entered.promise;
+ assert.equal(page.element('status').textContent,notice,'retrying the same material must not blank its actionable refusal');
+ assert.equal(imageCount(page),1);assert.equal(page.input.value,'这张图是什么');
+ release.resolve();await page.wait(()=>page.button('stop').hidden&&!page.button('send').disabled,'retry refused',true);
+ assert.match(page.element('status').textContent??'',/不支持图片/);assert.equal(h.fixture.calls.length,0);
+});
 async function addPicture(page: Page) { paste(page); await page.wait(() => imageCount(page) === 1 && !page.button('send').disabled, 'prepared image draft'); }
 
 for (const operation of ['send','edit','retry'] as const) test('image UI: Stop remains reachable throughout local image preparation for '+operation, {timeout:30_000}, async t=>{

@@ -26,7 +26,7 @@ interface ResultOptions {
   content?: readonly unknown[];
   meta?: unknown;
   isError?: boolean;
-  error?: {code: string; message?: string};
+  error?: {code: string; name?: string; message?: string};
 }
 
 /** Minimal formal event fixtures, not a replacement executor or model. */
@@ -77,6 +77,36 @@ test('workspace download projection preserves actual file state and never reopen
   assert.equal(records(h.events)[0]!.state,'unknown');
 });
 
+test('a matching native navigation failure keeps unknown effects but names the failed navigation',()=>{
+ for(const [failureCode,text] of [['kNavigationNotCommitted','本次跳转未完成'],['kNavigationErrorPage','网页加载失败']])for(const inputStopped of [false,true]){
+  const h=timeline();h.start();h.step(1,1);h.call(1,1,'nav','browser_workspace_action',{operation:'click',target_id:'work',target_stamp:'stamp',ref:'ref',node_id:3});
+  h.result(1,1,'nav',{body:{operation:'action',targetId:'work',targetStamp:'stamp',documentId:'document',
+   action:{sourceId:'work',documentId:'document',status:'unknown',inputStopped,failureCode}}});h.end();
+  const row=records(h.events)[0]!;assert.equal(row.state,'unknown');assert.equal(row.text,text);assert.notEqual(row.resolved,true);
+ }
+ const h=timeline();h.start();h.step(1,1);h.call(1,1,'nav','browser_workspace_action',{operation:'click',target_id:'work',target_stamp:'stamp',ref:'ref',node_id:3});
+ h.result(1,1,'nav',{body:{operation:'action',targetId:'foreign',targetStamp:'stamp',documentId:'document',
+  action:{sourceId:'foreign',documentId:'document',status:'unknown',inputStopped:false,failureCode:'kNavigationErrorPage'}}});h.end();
+ assert.doesNotMatch(records(h.events)[0]!.text,/网页加载失败/);
+});
+
+test('workspace open argument rejection is undispatched and only its matching successful correction resolves the notice',()=>{
+ const opened=(url:string)=>({version:1,operation:'open',createdTabId:'work',targetId:'work',targetStamp:'stamp',selectionStamp:'selection',
+  dispatch:'dispatched',navigation:{status:'committed',url},presentation:{status:'background'}});
+ for(const scenario of ['corrected','different-url','unknown-effect','new-human-input','download'] as const){
+  const h=timeline();h.start();h.step(1,1);
+  h.call(1,1,'bad','browser_workspace',{operation:'open',url:'https://example.test',query:{}});
+  h.result(1,1,'bad',{isError:true,error:scenario==='unknown-effect'?{name:'Error',code:'TIMEOUT'}:{name:'ToolArgsError',code:'INVALID_ARGS'}});
+  if(scenario==='new-human-input')h.add('user/message',question('steering','Different request'));
+  h.step(1,2);const url=scenario==='different-url'?'https://other.test/':'https://example.test/';
+  const receipt = opened(url);
+  if (scenario === 'download') receipt.navigation.status = 'download';
+  h.call(1,2,'good','browser_workspace',{operation:'open',url});h.result(1,2,'good',{body:receipt});h.end();
+  const rows=records(h.events);assert.equal(rows[0]!.state,scenario==='unknown-effect'?'unknown':'not-dispatched');
+  assert.equal(rows[1]!.state,'succeeded');assert.equal(rows[0]!.resolved===true,scenario==='corrected',scenario);
+ }
+});
+
 test('workspace action replay distinguishes observation, effects, unknown and user-required outcomes',()=>{
   for(const [operation,status,expected,icon] of [
     ['observe','observed','succeeded','page'],['click','applied','succeeded','click'],
@@ -114,6 +144,15 @@ test('workspace receipts distinguish background completion, explicit presentatio
   assert.equal(records(h.events)[0]!.readOnly,true);assert.equal(records(h.events)[0]!.state,'succeeded');
 });
 const records = (events: readonly TranscriptEvent[], turn = 1, liveTurn?: number) => projectExecutionRecords(events, liveTurn).get(turn) ?? [];
+
+test('a denied new tab has a precise visible reason without claiming the click never ran or succeeded',()=>{
+ const h=timeline();h.start();h.step(1,1);
+ h.call(1,1,'blocked-link','browser_workspace_action',{operation:'click',target_id:'work',target_stamp:'stamp',ref:'real-ref',node_id:16});
+ h.result(1,1,'blocked-link',{body:{operation:'action',targetId:'work',targetStamp:'stamp',documentId:'document',actorGeneration:'generation',
+  action:{sourceId:'work',documentId:'document',status:'unknown',inputStopped:true,failureCode:'kNewTabDeniedByScope'}}});
+ h.end();const row=records(h.events)[0]!;assert.equal(row.state,'unknown');assert.equal(row.text,'新标签页未打开');
+ assert.notEqual(row.resolved,true);assert.doesNotMatch(row.text,/成功|未执行|结果未确认/);
+});
 
 test('recovered navigation labels earlier unknown attempts as operation history without rewriting their effects', () => {
   const h=timeline();h.start();

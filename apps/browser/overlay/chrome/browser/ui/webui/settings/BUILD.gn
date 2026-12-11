@@ -190,6 +190,7 @@ source_set("impl") {
 
   deps = [
     "//chrome/browser/ui/webui/aegis",
+    "//chrome/browser/ui/webui/aegis_agent:impl",
     "//chrome/browser/resources/aegis:resources",
     ":settings",
     "//chrome/app:command_ids",

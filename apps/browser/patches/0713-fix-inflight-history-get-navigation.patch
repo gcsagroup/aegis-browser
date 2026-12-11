@@ -1,0 +1,149 @@
+From 4de837e72f7625291149958d05fd96321350bb65 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 13:08:23 +0800
+Subject: [PATCH] Retain in-flight history GET navigation and precise failure
+ facts
+
+---
+ .../aegis_agent/assistant_page_actions.cc     | 22 ++++++-
+ .../aegis_agent/assistant_page_actions.h      |  2 +
+ .../assistant_workspace_browsertest.cc        | 63 +++++++++++++++++++
+ 3 files changed, 86 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+index 39256dfa7eb95550dc3fdb354f82849f1453edf9..069fd3b2a9111a09f1e6c22c314158234210dad3 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+@@ -2289,6 +2289,24 @@ bool AssistantPageActions::NavigationStarted(
+         : Navigation::Kind::kNewDocument;
+     return true;
+   }
++  // A click handler can commit history state before starting its GET load.
++  // Keep the still-in-flight Actor scope through that exact physical document;
++  // do not carry a stopped, acknowledged, foreign-origin or POST handoff.
++  if (navigation_ && navigation_->kind == Navigation::Kind::kSameDocument &&
++      navigation_->same_document_committed && !navigation_->awaiting_ack &&
++      !navigation_->explicitly_requested && !navigation_->browser_owned &&
++      !browser_input_stopped_ && reply_ && !rpc_.empty() &&
++      !navigation.IsSameDocument() && !navigation.IsHistory() &&
++      !navigation.IsPost() && navigation.IsRendererInitiated() &&
++      navigation.HasUserGesture() && navigation.GetInitiatorFrameToken() &&
++      navigation.GetInitiatorProcessId() == frame->GetProcess()->GetID() &&
++      *navigation.GetInitiatorFrameToken() == frame->GetFrameToken() &&
++      target_tab_ && target_tab_->GetContents() == navigation.GetWebContents() &&
++      target_tab_->GetContents()->GetPrimaryMainFrame() == frame &&
++      frame->GetLastCommittedURL() == navigation_->url &&
++      frame->GetLastCommittedOrigin().IsSameOriginWith(navigation.GetURL())) {
++    navigation_.reset();
++  }
+   if (navigation_ || navigation.IsSameDocument() ||
+       !navigation.IsRendererInitiated() || !navigation.HasUserGesture() ||
+       !navigation.GetInitiatorFrameToken() ||
+@@ -2423,7 +2441,8 @@ void AssistantPageActions::NavigationFinished(
+           << " committed=" << navigation.HasCommitted()
+           << " error=" << navigation.IsErrorPage();
+   if (!navigation.HasCommitted() || navigation.IsErrorPage()) {
+-    Stop(false);
++    Stop(false, navigation.HasCommitted() ? "kNavigationErrorPage"
++                                         : "kNavigationNotCommitted");
+     return;
+   }
+   if (navigation.IsServedFromBackForwardCache()) {
+@@ -2553,6 +2572,7 @@ bool AssistantPageActions::SameDocumentNavigation(
+   }
+   pending_submission_.reset();
+   ClearObservedControls();
++  navigation_->same_document_committed = true;
+   return true;
+ }
+ std::optional<AssistantActionContextChange>
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
+index 663831746f0ea6aa46e7843f9241e1f2ca20dc72..6a9e2520b5f6cc91c39489bc5ffc5109258ca2b8 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
+@@ -299,6 +299,8 @@ class AssistantPageActions {
+     bool browser_dispatching = false;
+     // Navigate may return this handle before DidStartNavigation fills id.
+     int64_t browser_navigation_id = 0;
++    // Set only by the trusted commit callback for this physical document.
++    bool same_document_committed = false;
+ 
+     bool HasConfirmedStart() const {
+       return !ineligible_form_redirect &&
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index f531875f9ba38781c740bb6ff957709496d3f873..1db72ed25a89241d561c62e1c900b314ff2e3a70 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -2227,6 +2227,69 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceSynchronousPauseBrowserTest, UserPauseS
+   VerifyPauseAttribution(false);
+ }
+ 
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitThenGetRetainsExactActor) {
++  const std::string rid = "history-then-get";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
++  auto* work = LastPage(); ASSERT_TRUE(content::WaitForLoadStop(work));
++  ASSERT_TRUE(content::ExecJs(work, R"JS(
++    change.onclick = () => {
++      history.pushState({}, '', '?intermediate=one');
++      location.assign('/actor-next');
++    };
++  )JS", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
++  const auto page = Page(rid, binding);
++  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
++  ASSERT_TRUE(observed.FindDict("action"));
++  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
++      .Set("ref", *observed.FindDict("action")->FindString("ref"))
++      .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
++  ASSERT_TRUE(clicked.FindDict("action"));
++  EXPECT_EQ("document-changed", *clicked.FindDict("action")->FindString("status"));
++  EXPECT_EQ("new-document", *clicked.FindDict("action")->FindString("changeKind"));
++  EXPECT_EQ(true, clicked.FindDict("action")->FindBool("inputStopped"));
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  EXPECT_EQ(server_.GetURL("/actor-next"), work->GetLastCommittedURL());
++  const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
++  EXPECT_TRUE(runner->Owns(kSession, rid));
++  const auto fresh = Act(rid, binding, Page(rid, binding), base::DictValue().Set("operation", "observe"));
++  ASSERT_TRUE(fresh.FindDict("action"));
++  EXPECT_EQ("observed", *fresh.FindDict("action")->FindString("status"));
++  EXPECT_EQ(source_.get(), browser()->GetTabStripModel()->GetActiveWebContents());
++  Rpc("context/navigation-end", Owner(rid, binding));
++}
++
++IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitCannotCarryActorAcrossOrigins) {
++  net::EmbeddedTestServer other;
++  other.RegisterRequestHandler(base::BindRepeating(
++      [](const net::test_server::HttpRequest&) -> std::unique_ptr<net::test_server::HttpResponse> {
++        auto response = std::make_unique<net::test_server::BasicHttpResponse>();
++        response->set_content_type("text/html"); response->set_content("<title>Other origin</title>Foreign document");
++        return response;
++      }));
++  ASSERT_TRUE(other.Start());
++  const std::string rid = "history-then-foreign";
++  const auto binding = Bind(rid);
++  ASSERT_TRUE(Open(rid, binding, "/actor").FindString("createdTabId"));
++  auto* work = LastPage(); ASSERT_TRUE(content::WaitForLoadStop(work));
++  ASSERT_TRUE(content::ExecJs(work, content::JsReplace(R"JS(
++    change.onclick = () => {history.pushState({}, '', '?intermediate=one'); location.assign($1);};
++  )JS", other.GetURL("/foreign").spec()), content::EXECUTE_SCRIPT_NO_USER_GESTURE));
++  const auto page = Page(rid, binding);
++  const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
++  ASSERT_TRUE(observed.FindDict("action"));
++  const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
++      .Set("ref", *observed.FindDict("action")->FindString("ref"))
++      .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
++  ASSERT_TRUE(clicked.FindDict("action"));
++  EXPECT_EQ("unknown", *clicked.FindDict("action")->FindString("status"));
++  ASSERT_TRUE(content::WaitForLoadStop(work));
++  const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
++  EXPECT_TRUE(base::test::RunUntil([&] {return !runner->Owns(kSession, rid);}));
++  EXPECT_EQ(source_.get(), browser()->GetTabStripModel()->GetActiveWebContents());
++  Rpc("context/navigation-end", Owner(rid, binding));
++}
++
+ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, StoppedSpaHandoffCanNavigateWithoutAnotherObservation) {
+   const std::string rid = "stopped-spa-then-navigation";
+   const auto binding = Bind(rid);
+-- 
+2.55.0.windows.3
+

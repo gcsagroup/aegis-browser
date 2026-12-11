@@ -22,6 +22,27 @@ export interface MarkdownActions {
   openLink(url: string): void;
 }
 
+function bareUrlBoundary(value: string): number {
+  const start = value.match(/^https?:\/\//i)?.[0].length ?? 0;
+  const delimiter = value.slice(start).search(/[/?#]/u);
+  const authorityEnd = delimiter < 0 ? value.length : start + delimiter;
+  const host = value.slice(start, authorityEnd).match(/^[\p{L}\p{N}\p{M}.。．｡-]+/u)?.[0] ?? '';
+  const lastHostDot = start + Math.max(host.lastIndexOf('.'), host.lastIndexOf('．'), host.lastIndexOf('｡'));
+  const punctuation = /[，。；！？、：）】》」』〉]/gu;
+  for (let match = punctuation.exec(value); match; match = punctuation.exec(value)) {
+    const index = match.index;
+    if (match[0] === '。' && index < authorityEnd) {
+      const remainder = value.slice(index + 1, authorityEnd);
+      // U+3002 inside the DNS labels can be a host separator even without
+      // a path. Beyond those labels, it can end a URL before Chinese prose.
+      if (/^[\p{L}\p{N}]/u.test(remainder) &&
+          (index < lastHostDot || delimiter >= 0 || /^[a-z0-9]/iu.test(remainder))) continue;
+    }
+    return index;
+  }
+  return -1;
+}
+
 /** Presentation cache only. The official journal remains the message owner. */
 export function renderMarkdown(target: HTMLElement, source: string, actions: MarkdownActions, streaming = false): void {
   const previous = views.get(target);
@@ -94,7 +115,35 @@ export function renderMarkdown(target: HTMLElement, source: string, actions: Mar
         case 'em': nodes.push(container('em', token)); break;
         case 'del': nodes.push(container('del', token)); break;
         case 'blockquote': nodes.push(container('blockquote', token)); break;
-        case 'link': nodes.push(link(token.autolink ? token.href : decodeHTMLStrict(token.href), children(token), token.title)); break;
+        case 'link': {
+          // GFM's bare URL matcher accepts CJK sentence punctuation and can
+          // swallow the entire next sentence. Delimited/explicit destinations
+          // remain exact, including Unicode punctuation inside real paths.
+          if (token.autolink && token.raw === token.text && /^(?:https?:\/\/|www\.)/i.test(token.raw)) {
+            const boundary = bareUrlBoundary(token.text);
+            if (boundary >= 0) {
+              let end = boundary;
+              let parentheses = 0, brackets = 0;
+              for (const char of token.text.slice(0, end)) {
+                if (char === '(') parentheses--;
+                else if (char === '[') brackets--;
+                else if (char === ')') parentheses++;
+                else if (char === ']') brackets++;
+              }
+              while (end > 0) {
+                const last = token.text.charAt(end - 1);
+                if (last === ')' && parentheses > 0) parentheses--;
+                else if (last === ']' && brackets > 0) brackets--;
+                else break;
+                end--;
+              }
+              const suffix = token.text.slice(end);
+              nodes.push(link(token.href.slice(0, -suffix.length), [text(decodeHTMLStrict(token.text.slice(0, end)))], token.title), text(decodeHTMLStrict(suffix)));
+              break;
+            }
+          }
+          nodes.push(link(token.autolink ? token.href : decodeHTMLStrict(token.href), children(token), token.title)); break;
+        }
         case 'image': {
           // No remote-image fetch, beacon or arbitrary src. Explicit activation
           // may open its HTTP(S) source just like any other visible link.

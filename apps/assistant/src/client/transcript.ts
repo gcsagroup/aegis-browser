@@ -64,7 +64,7 @@ export function modelFailureNotice(code?: string): string {
     case 'INVALID_CREDENTIAL': return uiText('模型 API Key 格式无效，请打开设置重新填写。');
     case 'MISSING_CREDENTIAL': return uiText('未找到模型 API Key，请打开设置补充。');
     case 'AUTH': return uiText('模型服务拒绝了访问，请检查服务的访问权限或连接配置。');
-    case 'RATE_LIMIT': return uiText('模型服务请求过于频繁，请稍后再试。');
+    case 'RATE_LIMIT': return uiText('模型服务已达调用上限，请检查额度后重试。');
     case 'SERVER': return uiText('模型服务暂时不可用，请稍后再试。');
     case 'TRANSPORT':
     case 'STREAM_CLOSED': return uiText('与模型服务的连接未能建立或已中断，请检查网络或代理后重试。已收到的内容会保留。');

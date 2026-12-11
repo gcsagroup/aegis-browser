@@ -1,0 +1,124 @@
+From 3de79f9259d84de76b9128ae3f721b50af83527e Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 02:11:26 +0800
+Subject: [PATCH] Preserve assistant navigation boundaries and align native
+ review checks
+
+---
+ .../resources/aegis/enhancements_shared/i18n.js     |  2 ++
+ .../resources/settings/aegis_page/aegis_page.ts     |  3 ++-
+ .../settings/aegis_page/assistant_models.ts         |  5 +++--
+ .../ui/webui/aegis_agent/assistant_page_actions.cc  |  2 ++
+ .../assistant_page_actions_browsertest.cc           |  4 ++--
+ .../aegis_agent/assistant_workspace_browsertest.cc  | 13 +++++++++----
+ 6 files changed, 20 insertions(+), 9 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index 84a87e7133d60edc9a6f60173a275e6b46210ad3..64fbf90f90b41ba64397e00963b5ff3af5549d04 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -3,6 +3,8 @@
+ (function () {
+   "use strict";
+   const messages = {
++  "验证模型": ["Validation model", "驗證模型"],
++  "验证并设为默认的模型": ["Model to validate and set as default", "驗證並設為預設的模型"],
+   "登录 Aegis Link": ["Sign in to Aegis Link", "登入 Aegis Link"],
+   "登录后可在设备间同步书签、浏览记录和设置。": ["Sign in to sync bookmarks, browsing history and settings across devices.", "登入後可在裝置間同步書籤、瀏覽記錄和設定。"],
+   "当前使用直连。登录后可查看订阅节点并选择代理模式。": ["You’re connected directly. Sign in to view subscription nodes and choose a proxy mode.", "目前使用直接連線。登入後可查看訂閱節點並選擇代理模式。"],
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index cf8d03012f0ac90d58f68c4b77bbd8bca9edaaaa..b711e41bae2da94fcfffb3c5b2a1340116fa39f4 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -347,7 +347,8 @@ export class SettingsAegisPageElement extends PolymerElement {
+     if (this.mode === 'ai' && this.nativeAssistant_) {
+       const cleanups: Array<() => void> = [];
+       this.cleanup_ = () => { for (const cleanup of cleanups) cleanup(); };
+-      cleanups.push(initializeAssistantModels(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value), value => { this.formDirty_ = value; }));
++      cleanups.push(initializeAssistantModels(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value),
++          value => { this.formDirty_ = value; }, this.translate_));
+       cleanups.push(initializeAssistantVision(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value)));
+     } else if (this.mode === 'scripts' || this.mode === 'proxy') {
+       // 路由卸载会撤销事件订阅、轮询和过期回包，返回时重新读取本次会话。
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+index e93e6654fdb8e5fcb683a79a43041b1df2ef7c12..0998f443c6f99d43954bcaeaf620d72fb78e6227 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+@@ -12,7 +12,8 @@ type Envelope = {id: string; request: object}|{id: string; cancel: true};
+ const MAX_MODELS = 1000, MAX_REQUEST_BYTES = 128 * 1024;
+ const fitsRequest = (value: object) => new TextEncoder().encode(JSON.stringify(value)).byteLength <= MAX_REQUEST_BYTES;
+ 
+-export function initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<Response>, dirty: (value: boolean) => void) {
++export function initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<Response>,
++    dirty: (value: boolean) => void, translate: (value: string) => string = value => value) {
+   const doc = root.ownerDocument;
+   function element<T extends HTMLElement>(id: string): T {
+     const node = root.querySelector<T>('#assistant-' + id); if (!node) throw Error('模型设置控件缺失'); return node;
+@@ -61,7 +62,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     const models = draftModels.filter(model => model.id.trim());
+     const signature = JSON.stringify(models.map(model => [model.id.trim(), model.name]));
+     element('validation-label').hidden = models.length === 0;
+-    element('validation-purpose').textContent = state?.default.provider ? '验证模型' : '验证并设为默认的模型';
++    element('validation-purpose').textContent = translate(state?.default.provider ? '验证模型' : '验证并设为默认的模型');
+     validationModel.required = models.length > 0;
+     if (signature === validationCatalog) return;
+     const selected = validationModel.value;
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+index 069fd3b2a9111a09f1e6c22c314158234210dad3..79d5f558c5091192da21bff3057588dc42833264 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
+@@ -2304,6 +2304,8 @@ bool AssistantPageActions::NavigationStarted(
+       target_tab_ && target_tab_->GetContents() == navigation.GetWebContents() &&
+       target_tab_->GetContents()->GetPrimaryMainFrame() == frame &&
+       frame->GetLastCommittedURL() == navigation_->url &&
++      !navigation.GetURL().has_username() &&
++      !navigation.GetURL().has_password() &&
+       frame->GetLastCommittedOrigin().IsSameOriginWith(navigation.GetURL())) {
+     navigation_.reset();
+   }
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+index 01db8841dace74d112b0b8a8f999c40699dd8ab5..a0a50661c92a68248708a15dc8f570518f49f866 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
+@@ -2901,7 +2901,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, MANUAL_ConfigureRealModelFr
+   )JS",static_cast<int>(model_ids.size())))));
+   ASSERT_EQ(true,content::EvalJs(page,SettingsScript(content::JsReplace(R"JS(
+     const expected=$1,ids=[...aiRoot().querySelectorAll('.assistant-model-id')].map(input=>input.value);
+-    return control('#assistant-name').value===''&&ids.length===expected.length&&JSON.stringify([...ids].sort())===JSON.stringify([...expected].sort());
++    return control('#assistant-name').value==='连接1'&&ids.length===expected.length&&JSON.stringify([...ids].sort())===JSON.stringify([...expected].sort());
+   )JS",model_ids.Clone()))))<<SettingsSnapshot(page);
+   const auto layout=content::EvalJs(page,SettingsScript(R"JS(
+     const list=control('#assistant-model-list');list.scrollIntoView({block:'center'});list.scrollTop=0;
+@@ -3212,7 +3212,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, MANUAL_ConfigureRealModelFr
+   ASSERT_TRUE(final_default);ASSERT_TRUE(final_model);ASSERT_EQ("",*final_default);ASSERT_EQ("",*final_model);
+   ASSERT_EQ(true,content::EvalJs(other_page.get(),SettingsScript(R"JS(
+     control('#assistant-new').click();
+-    const clean=control('#assistant-name').value===''&&control('#assistant-url').value===''&&control('#assistant-key').value===''&&aiRoot().querySelectorAll('.assistant-model-row').length===0;
++    const clean=control('#assistant-name').value==='连接1'&&control('#assistant-url').value===''&&control('#assistant-key').value===''&&aiRoot().querySelectorAll('.assistant-model-row').length===0;
+     control('#assistant-close-editor').click();return clean&&control('#assistant-editor').hidden;
+   )JS")));
+   SaveSettingsScreenshot(other_page,"settings-after-default-removal.png");
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index 1db72ed25a89241d561c62e1c900b314ff2e3a70..62ef0b21cb2a74f95c93ef8983e38e148e0c96ad 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -2244,10 +2244,15 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitThenG
+   const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
+       .Set("ref", *observed.FindDict("action")->FindString("ref"))
+       .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
+-  ASSERT_TRUE(clicked.FindDict("action"));
+-  EXPECT_EQ("document-changed", *clicked.FindDict("action")->FindString("status"));
+-  EXPECT_EQ("new-document", *clicked.FindDict("action")->FindString("changeKind"));
+-  EXPECT_EQ(true, clicked.FindDict("action")->FindBool("inputStopped"));
++  const auto* action = clicked.FindDict("action");
++  ASSERT_TRUE(action);
++  const auto* status = action->FindString("status");
++  ASSERT_TRUE(status);
++  ASSERT_EQ("document-changed", *status);
++  const auto* change_kind = action->FindString("changeKind");
++  ASSERT_TRUE(change_kind);
++  EXPECT_EQ("new-document", *change_kind);
++  EXPECT_EQ(true, action->FindBool("inputStopped"));
+   ASSERT_TRUE(content::WaitForLoadStop(work));
+   EXPECT_EQ(server_.GetURL("/actor-next"), work->GetLastCommittedURL());
+   const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);

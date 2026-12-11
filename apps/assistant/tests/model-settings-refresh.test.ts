@@ -14,7 +14,7 @@ import {createModelSettings} from '../src/host/model-settings.ts';
 import type {AssistantModelSettings, AssistantProviderDraft, AssistantProviderView, ModelSettingsRequest, ModelSettingsResponse} from '../src/model-settings.ts';
 
 type Envelope = {id: string; request: ModelSettingsRequest} | {id: string; cancel: true};
-type FormModule = {initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<ModelSettingsResponse>, dirty: (value: boolean) => void): () => void};
+type FormModule = {initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<ModelSettingsResponse>, dirty: (value: boolean) => void, translate?: (value: string) => string): () => void};
 const A = 'aegis-user-aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const B = 'aegis-user-bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const original: AssistantProviderView = {id: A, name: 'Original A', api: 'openai-completions', baseURL: 'https://original.example.test/v1', auth: 'key', keyConfigured: true,
@@ -43,14 +43,14 @@ function actualForm() {
   })();
 }
 
-async function mount(t: TestContext, service: (value: Envelope) => Promise<ModelSettingsResponse>) {
+async function mount(t: TestContext, service: (value: Envelope) => Promise<ModelSettingsResponse>, translate?: (value: string) => string) {
   const assets = await actualForm();
   const dom = new JSDOM('<body><main id="host"></main></body>', {url: 'https://settings.test', pretendToBeVisual: true});
   installDialogSupport(dom.window);
   const root = dom.window.document.querySelector('#host')!.attachShadow({mode: 'open'}); root.innerHTML = assets.section;
   const calls: Envelope[] = [], confirmations: string[] = []; let allowDiscard = true, dirty = false;
   dom.window.confirm = message => {confirmations.push(String(message)); return allowDiscard;};
-  const dispose = assets.module.initializeAssistantModels(root, async value => {calls.push(structuredClone(value)); return service(value);}, value => {dirty = value;});
+  const dispose = assets.module.initializeAssistantModels(root, async value => {calls.push(structuredClone(value)); return service(value);}, value => {dirty = value;}, translate);
   t.after(() => {dispose(); dom.window.close();});
   const element = <T extends HTMLElement>(id: string) => root.querySelector<T>('#assistant-' + id)!;
   const input = (id: string) => element<HTMLInputElement>(id);
@@ -81,6 +81,25 @@ async function mount(t: TestContext, service: (value: Envelope) => Promise<Model
     async refresh() {assert.equal(button('state-reload').hidden, false); button('state-reload').click(); await idle();},
     async submit() {form.dispatchEvent(new dom.window.Event('submit', {bubbles: true, cancelable: true})); await idle();}};
 }
+
+test('native validation label uses the locale for both default states', async t => {
+  const configured = initialState();
+  const empty = {...configured, providers: [], default: {provider: '', model: ''}};
+  const translations = new Map([
+    ['验证模型', 'Validation model'],
+    ['验证并设为默认的模型', 'Model to validate and set as default'],
+  ]);
+  for (const [state, label] of [[configured, 'Validation model'], [empty, 'Model to validate and set as default']] as const) {
+    const h = await mount(t, async () => ({ok:true, state}), value => translations.get(value) ?? value);
+    h.button('new').click();
+    h.addModel('fixture');
+    const selector = h.element('validation-model');
+    assert.equal(selector.getAttribute('aria-label'), null);
+    const labelId = selector.getAttribute('aria-labelledby');
+    assert.equal(labelId, 'assistant-validation-purpose');
+    assert.equal(h.root.getElementById(labelId)?.textContent, label);
+  }
+});
 
 function controlledService() {
   let current = initialState(), nextRead: ModelSettingsResponse | Promise<ModelSettingsResponse> | undefined;
@@ -208,7 +227,8 @@ test('an accepted refresh of a new draft creates an empty new baseline at the la
   await h.offerReload();
   service.state(latestState()); await h.refresh();
   assert.equal(h.confirmations.length, 1); assert.equal(h.form.hidden, false); assert.equal(h.dirty, false); assert.match(h.element('editor-title').textContent!, /添加/);
-  for (const id of ['name', 'url', 'key']) assert.equal(h.input(id).value, '', `${id} belongs to the discarded new draft`);
+  assert.equal(h.input('name').value,'连接1','the discarded name is replaced by a fresh distinct suggestion');
+  for (const id of ['url', 'key']) assert.equal(h.input(id).value, '', `${id} belongs to the discarded new draft`);
   assert.deepEqual(h.modelIds(), []); assert.equal(h.root.querySelector('#assistant-candidates'), null); assert.doesNotMatch(h.input('key').placeholder, /已保存/);
   h.edit('name', 'New after reread'); h.edit('url', 'https://explicit.example.test/v1'); h.edit('key', 'TEST_ONLY_NEW_BASELINE_KEY'); h.addModel('retained-model');
   await h.submit(); const saved = h.saves().at(-1)!; assert.ok(saved);

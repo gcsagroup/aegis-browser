@@ -380,6 +380,7 @@
 <template is="dom-if" if="[[isMode_(mode, 'tools')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe></template>
 <template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe></template>
 <template is="dom-if" if="[[isMode_(mode, 'ai')]]">
+<template is="dom-if" if="[[nativeAssistant_]]">
   <section aria-labelledby="assistant-models-title">
     <div class="section-heading row"><h2 id="assistant-models-title">模型</h2></div>
     <p>连接你使用的模型服务，保存后可在助手中选择模型。</p>
@@ -387,16 +388,18 @@
     <div id="assistant-editor-home" class="assistant-connection" hidden>
     <form id="assistant-editor" hidden autocomplete="off">
       <h3 id="assistant-editor-title">添加连接</h3>
-      <label>连接名称<input id="assistant-name" required maxlength="80" placeholder="例如：Example" /></label>
+      <label>连接名称<input id="assistant-name" required maxlength="80" placeholder="例如：Example" aria-describedby="assistant-name-error" /></label>
+      <p id="assistant-name-error" class="hint" role="alert" hidden>请输入连接名称。</p>
       <label>服务地址<input id="assistant-url" type="url" required maxlength="4096" placeholder="例如：https://api.example.com/v1" spellcheck="false" /></label>
       <label>接口协议<select class="aegis-select" id="assistant-protocol"></select></label>
       <label>API Key<input id="assistant-key" type="password" maxlength="8192" autocomplete="new-password" spellcheck="false" /></label>
       <p id="assistant-key-hint" class="hint">Key 只用于这个连接，不会回显已保存的值。</p>
-      <div class="assistant-catalog-heading"><span>模型目录 <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取可用模型</button></span></div>
+      <div class="assistant-catalog-heading"><span>模型目录 <span id="assistant-model-count"></span></span><span class="assistant-catalog-actions"><button id="assistant-discover" type="button">获取模型列表</button></span></div>
       <p id="assistant-discovery-error" role="alert" hidden></p>
       <input id="assistant-model-search" type="search" aria-label="搜索模型" placeholder="搜索模型 ID 或名称" hidden />
       <div id="assistant-model-list" aria-label="已添加的模型"></div>
       <button id="assistant-add-model" type="button">＋ 添加模型</button>
+      <label id="assistant-validation-label" hidden><span id="assistant-validation-purpose">验证模型</span><select class="aegis-select" id="assistant-validation-model" aria-labelledby="assistant-validation-purpose"></select></label>
       <div class="row editor-actions"><button id="assistant-close-editor" type="button">取消</button><button id="assistant-save" class="primary" type="submit">创建提供商</button></div>
     </form>
     </div>
@@ -404,7 +407,7 @@
     <dialog id="assistant-discovery-dialog" aria-labelledby="assistant-discovery-title" aria-describedby="assistant-discovery-description">
       <button id="assistant-discovery-close" type="button" aria-label="关闭选择模型">×</button>
       <h3 id="assistant-discovery-title">选择模型</h3>
-      <p id="assistant-discovery-description">选择要加入目录的模型；已添加的模型会保留。</p>
+      <p id="assistant-discovery-description">选择要加入目录的模型；已添加的模型会保留。获取列表不代表 Key 已验证。</p>
       <div class="assistant-discovery-toolbar"><input id="assistant-discovery-search" type="search" aria-label="搜索可用模型" placeholder="搜索模型 ID 或名称" /><button id="assistant-discovery-toggle" type="button">取消全选</button></div>
       <div id="assistant-discovery-list"></div>
       <p id="assistant-discovery-dialog-error" role="alert" hidden></p>
@@ -426,8 +429,10 @@
       <div class="assistant-vision-dialog-actions"><button id="assistant-vision-dismiss" type="button">取消</button><button id="assistant-vision-confirm" class="primary" type="button">下载并开启</button></div>
     </dialog>
   </section>
+</template>
+<template is="dom-if" if="[[!nativeAssistant_]]">
 <iframe class="legacy-frame" src="chrome://aegis/?settings=ai" title="$i18n{aegisAiTitle}"></iframe>
-<iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=1" title="$i18n{aegisAgentSettingsTitle}"></iframe></template>
+<iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=1" title="$i18n{aegisAgentSettingsTitle}"></iframe></template></template>
 <template is="dom-if" if="[[isMode_(mode, 'experiments')]]">
   <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=experiments" title="$i18n{aegisExperimentsTitle}"></iframe>
   <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a></section>

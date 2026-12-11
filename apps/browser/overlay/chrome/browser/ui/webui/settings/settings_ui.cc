@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 #include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
+#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
 #include "chrome/browser/ui/webui/aegis/aegis_enhancement_handler.h"
 #include "chrome/browser/ui/webui/aegis/aegis_gesture_handler.h"
 #include "chrome/grit/aegis_resources_map.h"
@@ -274,6 +275,7 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
           web_ui->GetWebContents()->GetBrowserContext(),
           chrome::kChromeUISettingsHost);
   web_ui->AddMessageHandler(std::make_unique<AegisUIHandler>());
+  html_source->AddBoolean("aegisNativeAssistant", aegis::assistant::IsAssistantMode());
   web_ui->AddMessageHandler(std::make_unique<AegisEnhancementHandler>());
   web_ui->AddMessageHandler(std::make_unique<AegisGestureHandler>());
   for (const auto& resource : kAegisResources)

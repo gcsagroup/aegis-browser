@@ -39,6 +39,7 @@ function errorText(code?: string): string {
     INTEGRITY: '本地文件校验未通过，请重新下载。',
     UNSUPPORTED: '此设备暂不支持本地视觉辅助。',
     RUNTIME_FAILED: '本地视觉辅助上次未能启动，可再次尝试。',
+    DEPENDENCY_MISSING: '本地视觉运行组件不完整，请更新 Aegis；已下载的模型可保留。',
     TIMEOUT: '本地视觉辅助上次响应超时，可再次尝试。',
     STORAGE: '无法保存本地模型，请检查磁盘空间和权限。',
     EMPTY_RESPONSE: '本地视觉辅助上次未返回内容，可再次尝试。',
@@ -65,15 +66,21 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
   const dialog = element<HTMLDialogElement>('dialog'), confirm = element<HTMLButtonElement>('confirm'), dismiss = element<HTMLButtonElement>('dismiss');
   const listeners = new win.AbortController();
   let state: VisionState|undefined, disposed = false, generation = 0, timer: number|undefined, failure = '';
+  let completionTitle: {before: string; notice: string}|undefined;
   let pending: {id: string; generation: number; op: VisionRequest['op']; write: boolean; enabled?: boolean}|undefined;
   const text = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
   const installing = () => !!state && ['checking','downloading','verifying','cancelling'].includes(state.phase);
+  const watchingDownload = () => installing() && !!state?.jobId;
+  function clearCompletionTitle() {
+    if (completionTitle && doc.title === completionTitle.notice) doc.title = completionTitle.before;
+    completionTitle = undefined;
+  }
   const retryDownloadAvailable = () => !!state && !state.installed && !installing()
       && (state.enabled || state.phase === 'error' && state.error?.code !== 'CANCELLED');
   function clearPoll() { if (timer !== undefined) win.clearTimeout(timer); timer = undefined; }
   function schedule() {
     clearPoll();
-    if (disposed || pending || failure || dialog.open || doc.visibilityState === 'hidden') return;
+    if (disposed || pending || failure || dialog.open || doc.visibilityState === 'hidden' && !watchingDownload()) return;
     timer = win.setTimeout(() => {timer = undefined; void run({op: 'vision-state'});},
         installing() || state?.phase === 'loading' || state?.phase === 'busy' ? 1000 : 3000);
   }
@@ -88,7 +95,7 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
       'not-installed': state?.enabled ? '下载未完成。' : '尚未下载，开启时下载。', checking: '正在检查本地文件…', downloading: '正在下载…',
       verifying: '正在校验本地文件…', cancelling: '正在取消下载…', installed: state?.enabled ? '已开启，使用时在本机加载模型。' : '已下载，尚未开启。',
       loading: '正在加载本地模型…', ready: state?.enabled ? '已开启。' : '已关闭。', busy: '正在分析网页截图…',
-      error: !state?.installed ? '下载未完成。' : state.enabled ? '已开启。' : '已下载，尚未开启。',
+      error: !state?.installed ? '下载未完成。' : state.enabled ? '暂不可用。' : '已下载，尚未开启。',
     };
     text(status, pending?.op === 'vision-enable' ? pending.enabled ? '正在开启…' : '正在关闭…'
         : pending?.op === 'vision-cancel' ? '正在取消下载…' : state ? messages[state.phase] : failure ? '无法读取当前状态。' : '正在读取设置…');
@@ -134,6 +141,11 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
       if (disposed || pending?.generation !== owner) return;
       const next = result.ok ? readState(result.vision) : undefined;
       if (!next) { failure = errorText(result.code); return; }
+      if (watchingDownload() && state?.phase !== 'cancelling' && next.installed && !next.jobId && !next.error &&
+          doc.visibilityState === 'hidden' && !completionTitle) {
+        const before = doc.title, notice = `视觉模型已下载 · ${before}`;
+        completionTitle = {before, notice}; doc.title = notice;
+      }
       state = next;
     } catch {
       if (!disposed && pending?.generation === owner) failure = errorText();
@@ -166,13 +178,15 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
   dialog.addEventListener('close', schedule, {signal: listeners.signal});
   doc.addEventListener('visibilitychange', () => {
     clearPoll();
-    if (doc.visibilityState === 'hidden') {if (pending && !pending.write) {retirePending(); render();}}
-    else void run({op: 'vision-state'});
+    if (doc.visibilityState === 'hidden') {
+      if (watchingDownload()) schedule();
+      else if (pending && !pending.write) {retirePending(); render();}
+    } else {clearCompletionTitle(); void run({op: 'vision-state'});}
   }, {signal: listeners.signal});
   render(); void run({op: 'vision-state'});
   return () => {
     if (disposed) return;
-    disposed = true; clearPoll(); listeners.abort(); retirePending();
+    disposed = true; clearPoll(); clearCompletionTitle(); listeners.abort(); retirePending();
     if (dialog.open) dialog.close();
   };
 }

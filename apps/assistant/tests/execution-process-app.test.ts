@@ -24,7 +24,7 @@ class HeaderModel extends FixtureModel {
   }
 }
 
-test('actual app keeps one activity line above the answer and replaces it with duration at the formal end', {timeout: 30_000}, async t => {
+test('actual app keeps one activity line above the answer and hides it at formal completion', {timeout: 30_000}, async t => {
   const dataRoot = await mkdtemp(join(tmpdir(), 'aegis-process-header-'));
   let release!: () => void; const held = new Promise<void>(resolve => {release = resolve;});
   let host: Awaited<ReturnType<typeof startAssistantHost>> | undefined;
@@ -51,7 +51,7 @@ test('actual app keeps one activity line above the answer and replaces it with d
   assert.equal(progress.querySelectorAll('.progress-wave i').length, 3); assert.doesNotMatch(progress.textContent!, /总用时/);
   assert.equal(header.querySelector('button,[aria-expanded],.execution-viewport,.execution-item'), null);
   release();
-  await ui.wait(() => header.hidden && header.querySelector('.execution-title') === null && header.dataset.activity === 'false', 'formal end hides the same activity slot');
+  await ui.wait(() => header.hidden && header.querySelector('.execution-title') === null && header.dataset.activity === 'false' && ui.element('messages').textContent!.includes('HEADER_DONE'), 'formal end hides the same activity slot and renders its answer');
   assert.match(ui.element('messages').textContent!, /HEADER_DONE/); assert.equal(header.dataset.activity, 'false'); assert.equal(header.querySelector('.execution-activity')?.hasAttribute('hidden'), true);
   assert.equal(header.querySelector('button,[aria-expanded],.execution-viewport,.execution-item'), null);
   assert.deepEqual(ui.errors, []);

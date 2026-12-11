@@ -60,14 +60,18 @@ ASSISTANT_NATIVE_CASES = frozenset([
     'AssistantWorkspaceBrowserTest.WorkspaceHoverCannotDispatchAfterHumanTakeoverOrEnd',
     'AssistantWorkspaceBrowserTest.WorkspaceNoActorTakeoverCanEndWithoutRevivingLateDone',
     'AssistantWorkspaceBrowserTest.SettledHumanCompletionRetiresWithoutDoneAndRequiresFreshNextRequest',
+    'AssistantWorkspaceBrowserTest.InFlightHistoryCommitThenGetRetainsExactActor',
+    'AssistantWorkspaceBrowserTest.InFlightHistoryCommitCannotCarryActorAcrossOrigins',
     'AssistantDurationBrowserTest.BackgroundSearchUsesExactValueWithoutTakingFocus',
     'AssistantDurationBrowserTest.BackgroundTextDoesNotReplaceAChangedField',
     'AssistantAttributedPopupBrowserTest.ActorWindowOpenCreatesExactRendererChildDespiteSameUrlTab',
     'AssistantAttributedPopupBrowserTest.ActorWindowOpenChildLosesAuthorityOnCancelDuringInsertion',
 ])
+ASSISTANT_CONTENT_TESTS = 'assistant_content_tests'
+ASSISTANT_CONTENT_SOURCE = 'components/optimization_guide/content/browser/page_content_proto_util_unittest.cc'
 TARGETS = ['chrome', 'mini_installer', 'aegis_browser_unittests',
            ACCESS_CORE_TESTS, *ROUTING_CASES, 'browser_tests',
-           'assistant_page_text_tests', 'assistant_action_browsertests']
+           'assistant_page_text_tests', 'assistant_action_browsertests', ASSISTANT_CONTENT_TESTS]
 
 
 class Runner:
@@ -150,6 +154,36 @@ def patch_checkout(runner, source, base, patches, label):
                '-c', 'user.email=aegis-ci@users.noreply.github.com', 'commit',
                '-m', '应用本次审核分支的完整补丁'], source)
     return candidate.verify_tree(source, base, patches)
+
+
+def declared_gtest_cases(path):
+    source = path.read_text(encoding='utf-8')
+    cases = {suite + '.' + name for suite, name in re.findall(
+        r'TEST(?:_F)?\(\s*(\w+)\s*,\s*(\w+)\s*\)', source)}
+    if not cases:
+        raise ValueError('测试清单为空，不能标记通过')
+    return cases
+
+
+def assistant_content_cases(path):
+    source = path.read_text(encoding='utf-8')
+    parameters = {
+        'PageContentProtoUtilTestIframeSilentFail': 2,
+        'PageContentProtoUtilAutofillRedactionTest': 4,
+    }
+    declared = re.findall(r'^\s*TEST_P\(\s*(\w+)\s*,\s*(\w+)\s*\)', source, re.MULTILINE)
+    instances = re.findall(r'^\s*INSTANTIATE_TEST_SUITE_P\(\s*(\w+)\s*,\s*(\w+)\s*,',
+                           source, re.MULTILINE)
+    # Both suites use the pinned All prefix and GoogleTest's numbered suffix.
+    # Changes to the parameter values or suite wiring must also update this gate.
+    if ({suite for suite, _ in declared} != parameters.keys()
+            or sorted(instances) != sorted(('All', suite) for suite in parameters)):
+        raise ValueError('Content 参数化测试声明与验收清单不匹配')
+    return declared_gtest_cases(path) | {
+        f'All/{suite}.{name}/{index}'
+        for suite, name in declared
+        for index in range(parameters[suite])
+    }
 
 
 def check_test_summary(path, expected=None):
@@ -457,6 +491,7 @@ def build(work, evidence):
             ('browser_tests', ENHANCEMENT_CASES,
              ['--gtest_filter=EnhancementBrowserTest.*']),
             ('assistant_page_text_tests', None, []),
+            (ASSISTANT_CONTENT_TESTS, assistant_content_cases(source / ASSISTANT_CONTENT_SOURCE), []),
             ('assistant_action_browsertests', ASSISTANT_NATIVE_CASES,
              ['--gtest_filter=' + ':'.join(sorted(ASSISTANT_NATIVE_CASES))]),
         ]
@@ -466,10 +501,8 @@ def build(work, evidence):
             if target == 'assistant_page_text_tests':
                 # This target has its own InitGoogleTest/RUN_ALL_TESTS main, not
                 # Chromium's multiprocess launcher. Keep its native report ABI.
-                source_text = (BROWSER / 'overlay/chrome/browser/ui/webui/aegis_agent/'
-                               'assistant_page_text_unittest.cc').read_text(encoding='utf-8')
-                declared = {suite + '.' + name for suite, name in re.findall(
-                    r'TEST(?:_F)?\(\s*(\w+)\s*,\s*(\w+)\s*\)', source_text)}
+                declared = declared_gtest_cases(
+                    BROWSER / 'overlay/chrome/browser/ui/webui/aegis_agent/assistant_page_text_unittest.cc')
                 summary = evidence / (target + '.gtest.json')
                 runner.run(target, [out / (target + '.exe'),
                            '--gtest_output=json:' + str(summary)], source, env)

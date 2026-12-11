@@ -54,6 +54,7 @@ export function createReasoningControl(options: {
     };
     const begin = () => {if (active() && !gesture) gesture = {generation, selection: {...selection!}};};
     let pointer: number | undefined, keyboard: string | undefined;
+    let pointerOrigin = {x: 0, y: 0}, pointerMoved = false;
     const commit = () => {
       const pending = gesture; gesture = undefined; pointer = undefined; keyboard = undefined; control.dataset.dragging = 'false';
       if (!active() || !pending || pending.generation !== generation) return;
@@ -78,9 +79,19 @@ export function createReasoningControl(options: {
     const index = currentIndex(); slider.value = String(Math.max(0, index)); paint(index);
     slider.addEventListener('pointerdown', event => {
       if (event.button !== 0 || event.isPrimary === false || !active()) return;
-      begin(); pointer = event.pointerId; control.dataset.dragging = 'true';
+      begin(); pointer = event.pointerId; pointerOrigin = {x: event.clientX, y: event.clientY}; pointerMoved = false; control.dataset.dragging = 'true';
     });
-    slider.addEventListener('input', () => {if (active()) {begin(); paint(position());}});
+    slider.addEventListener('pointermove', event => {
+      if (pointer === event.pointerId && Math.hypot(event.clientX - pointerOrigin.x, event.clientY - pointerOrigin.y) > 3) pointerMoved = true;
+    });
+    slider.addEventListener('input', () => {
+      if (!active()) return;
+      begin();
+      // A track tap into another tier goes straight there. Genuine dragging
+      // remains continuous; a same-tier miss keeps its existing return motion.
+      if (pointer !== undefined && !pointerMoved && Math.round(position()) !== currentIndex()) slider.value = String(Math.round(position()));
+      paint(position());
+    });
     slider.addEventListener('pointerup', event => {if (pointer === event.pointerId) commit();});
     slider.addEventListener('pointercancel', () => {if (active()) rollback();});
     slider.addEventListener('change', () => {if (pointer === undefined && keyboard === undefined) commit();});

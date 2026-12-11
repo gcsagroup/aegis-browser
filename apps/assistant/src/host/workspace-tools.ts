@@ -32,13 +32,13 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
       const allowed = args.operation === 'open' ? ['operation', 'url'] : ['list', 'adopt_current'].includes(args.operation) ? ['operation']
         : args.operation === 'read' ? ['operation', 'target_id', 'target_stamp', 'query']
         : args.operation === 'navigate' ? ['operation', 'target_id', 'target_stamp', 'url'] : ['operation', 'target_id', 'target_stamp'];
-      if (Object.keys(args).some(key => args[key as keyof typeof args] !== undefined && !allowed.includes(key))) throw Error('工作页操作参数无效。');
+      if (Object.keys(args).some(key => args[key as keyof typeof args] !== undefined && !allowed.includes(key))) throw new ToolArgsError(['工作页操作参数无效。']);
       const query = {operation: args.operation,
         ...args.url !== undefined ? {url: args.url} : {},
         ...args.target_id !== undefined ? {targetId: args.target_id} : {},
         ...args.target_stamp !== undefined ? {targetStamp: args.target_stamp} : {},
         ...args.operation === 'read' ? {query: args.query ?? {kind: 'read', offset: 0}} : {}};
-      if (!validWorkspaceQuery(query)) throw Error('工作页操作参数无效。');
+      if (!validWorkspaceQuery(query)) throw new ToolArgsError(['工作页操作参数无效。']);
       return JSON.stringify(await provider.workspace!({sessionId: exec.agent.id, requestId: rid as SessionRequestId,
         signal: exec.signal, workspaceControlEpoch: controlEpoch()}, query as WorkspaceQuery));
     },
@@ -54,11 +54,11 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
       const rid = claimed(); exec.signal.throwIfAborted();
       if (!exec.agent || !rid || current().requestId !== rid || !downloadsAvailable(exec.agent.id)) throw Error('当前工作页下载不可用。');
       const allowed = args.operation === 'download' ? ['operation', 'target_id', 'target_stamp', 'url'] : ['operation', 'guid'];
-      if (Object.keys(args).some(key => args[key as keyof typeof args] !== undefined && !allowed.includes(key))) throw Error('工作页下载参数无效。');
+      if (Object.keys(args).some(key => args[key as keyof typeof args] !== undefined && !allowed.includes(key))) throw new ToolArgsError(['工作页下载参数无效。']);
       const query = args.operation === 'download'
         ? {operation: args.operation, targetId: args.target_id, targetStamp: args.target_stamp, ...args.url !== undefined ? {url: args.url} : {}}
         : {operation: args.operation, guid: args.guid};
-      if (!validWorkspaceQuery(query)) throw Error('工作页下载参数无效。');
+      if (!validWorkspaceQuery(query)) throw new ToolArgsError(['工作页下载参数无效。']);
       return JSON.stringify(await provider.workspace!({sessionId: exec.agent.id, requestId: rid as SessionRequestId,
         signal: exec.signal, workspaceControlEpoch: controlEpoch()}, query));
     },
@@ -77,10 +77,10 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
     execute: async (args, exec) => {
       const rid = claimed(); exec.signal.throwIfAborted();
       if (!exec.agent || !rid || current().requestId !== rid || !hoverAvailable(exec.agent.id)) throw Error('当前工作页悬停不可用。');
-      if (Object.keys(args).some(key => !['target_id', 'target_stamp', 'ref', 'node_id'].includes(key))) throw Error('工作页悬停参数无效。');
+      if (Object.keys(args).some(key => !['target_id', 'target_stamp', 'ref', 'node_id'].includes(key))) throw new ToolArgsError(['工作页悬停参数无效。']);
       const query = {operation: 'action' as const, targetId: args.target_id, targetStamp: args.target_stamp,
         query: {operation: 'hover' as const, ref: args.ref, nodeId: args.node_id}};
-      if (!validWorkspaceQuery(query)) throw Error('工作页悬停参数无效。');
+      if (!validWorkspaceQuery(query)) throw new ToolArgsError(['工作页悬停参数无效。']);
       try {
         return JSON.stringify(await provider.workspace!({sessionId: exec.agent.id, requestId: rid as SessionRequestId,
           signal: exec.signal, workspaceControlEpoch: controlEpoch()}, query));
@@ -94,7 +94,7 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
     },
   }), {when: ({agent}) => hoverAvailable(agent.id)});
   ctx.tools.register(defineTool({name: 'browser_workspace_action',
-    description: '在本会话自有工作页观察和操作，不抢占用户正在浏览的页面。observe返回当前页面控件与ref，无需传ref；click点击已确认用途的实际node_id，不能用试点来猜无名称图标是不是搜索、菜单或删除。看不清时先用实际可用的悬停、截图或补充观察确认；不执行任务之外的点赞、点踩、关注等状态改变。fill填写观察已声明的输入框或可编辑文本区域，form_control_type=1表示contenteditable编辑根，使用根节点ID。图片、提示文字和通用容器不是输入框；scroll滚动页面，必须传ref、direction和amount。target_id、target_stamp、ref和node_id使用实际回执。ref仅在本次用户请求内有效：新请求、导航或执行输入后不能复用历史ref，需要当前目标的新观察；网址没变也不代表旧引用仍有效。未见输入框时核实当前页面和登录状态，不反复猜节点。输入结果未知时不要重复同一动作，可重新观察核实。提交或敏感控件仍需用户完成；本工具不提供回车、支付或授权绕过。',
+    description: '本工具已提供时可操作本会话独立工作页；共享来源的capabilities.pageActions=false不关闭本工具。在本会话自有工作页观察和操作，不抢占用户正在浏览的页面。observe返回当前页面控件与ref，无需传ref；click点击已确认用途的实际node_id；普通链接若link_target_blank=true且link_url_complete=true，可将该节点text中的完整HTTP(S)地址交给browser_workspace的open在后台打开，不猜省略部分，不自动切前台。不能用试点来猜无名称图标是不是搜索、菜单或删除。看不清时先用实际可用的悬停、截图或补充观察确认；不执行任务之外的点赞、点踩、关注等状态改变。fill填写观察已声明的输入框或可编辑文本区域，form_control_type=1表示contenteditable编辑根，使用根节点ID。图片、提示文字和通用容器不是输入框；scroll滚动页面，必须传ref、direction和amount。target_id、target_stamp、ref和node_id使用实际回执。ref仅在本次用户请求内有效：新请求、导航或执行输入后不能复用历史ref，需要当前目标的新观察；网址没变也不代表旧引用仍有效。未见输入框时核实当前页面和登录状态，不反复猜节点。输入结果未知时不要重复同一动作，可重新观察核实。提交或敏感控件仍需用户完成；本工具不提供回车、支付或授权绕过。',
     parameters: {
       operation: {type: 'string', enum: ['observe', 'click', 'fill', 'scroll'], required: true},
       target_id: {type: 'string', required: true}, target_stamp: {type: 'string', required: true},
@@ -110,7 +110,7 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
       const rid = claimed(); exec.signal.throwIfAborted();
       if (!exec.agent || !rid || current().requestId !== rid || !actionsAvailable(exec.agent.id)) throw Error('当前工作页操作不可用。');
       const allowed = ['operation', 'target_id', 'target_stamp', 'ref', 'node_id', 'text', 'direction', 'amount', 'button'];
-      if (Object.keys(args).some(key => args[key as keyof typeof args] !== undefined && !allowed.includes(key))) throw Error('工作页操作参数无效。');
+      if (Object.keys(args).some(key => args[key as keyof typeof args] !== undefined && !allowed.includes(key))) throw new ToolArgsError(['工作页操作参数无效。']);
       const query = {operation: 'action', targetId: args.target_id, targetStamp: args.target_stamp, query: {
         operation: args.operation, ...args.ref === undefined ? {} : {ref: args.ref},
         ...args.node_id === undefined ? {} : {nodeId: args.node_id}, ...args.text === undefined ? {} : {text: args.text},
@@ -122,7 +122,7 @@ export function installWorkspaceTools(ctx: Context, provider: BrowserContextProv
           const missing = (['ref', 'direction', 'amount'] as const).filter(key => args[key] === undefined);
           throw new ToolArgsError([`scroll${missing.length ? ` 缺少参数：${missing.join('、')}` : ' 参数无效'}。必须传同一页面当前观察的ref、direction和amount（1–2000的整数DIP），不接受node_id、text或button。`]);
         }
-        throw Error('工作页操作参数无效。');
+        throw new ToolArgsError(['工作页操作参数无效。']);
       }
       try {
         return JSON.stringify(await provider.workspace!({sessionId: exec.agent.id, requestId: rid as SessionRequestId,
