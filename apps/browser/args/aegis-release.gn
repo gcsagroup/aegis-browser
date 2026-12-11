@@ -27,10 +27,18 @@ branding_path_component = "gcsa_aegis"
 branding_path_product = "chromium"
 branding_file_path = "//chrome/app/theme/gcsa_aegis/BRANDING"
 
-# 网页播放器通过 HTMLMediaElement 和 MediaSource 探测 H.264/AAC。
-# 格式探测与 FFmpeg 解码能力须同时启用，才能播放分段 MP4。
-proprietary_codecs = true
-ffmpeg_branding = "Chrome"
+# macOS 通过 VideoToolbox 和 AudioToolbox 处理 H.264、HEVC 和 AAC。
+# 共用桌面预设也支持 Linux。GN 读取 args.gn 时尚未提供 host_os。
+if (path_exists("/System/Library/Frameworks/VideoToolbox.framework")) {
+  ffmpeg_branding = "Chromium"
+  proprietary_codecs = true
+  aegis_prefer_platform_decoders = true
+  media_use_openh264 = false
+  enable_ffmpeg_video_decoders = false
+} else {
+  ffmpeg_branding = "Chrome"
+  proprietary_codecs = true
+}
 
 # 这是面向用户的自包含构建。Chromium 的 official build 语义独立于
 # Google branding；它会关闭昂贵 DCHECK，并让 DUMP_WILL_BE_CHECK 只记录

@@ -567,27 +567,42 @@ private struct CurrentWebsitePanel: View {
   var body: some View {
       let _ = localizationLocale
     Form {
+      if let url = tab.url, !isPrivate, let origin = BrowserPreferences.origin(url) {
+        SiteEnvironmentControls(preferences: tab.preferences, url: url, reload: {
+          if tab.url.flatMap(BrowserPreferences.origin) == origin { tab.reload() }
+        }).id(origin)
+        NavigationLink {
+          Form { privacyControls; detailedControls }
+            .localizedNavigationTitle("其他本站设置").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成", action: onDone).accessibilityIdentifier("website-done") } }
+        } label: {
+          LabeledContent("其他本站设置") { Text("权限与保护").foregroundStyle(.secondary) }
+        }.accessibilityIdentifier("site-details")
+      } else {
+        privacyControls
+      NavigationLink("保护明细") {
+        Form { detailedControls }
+          .localizedNavigationTitle("当前网站").navigationBarTitleDisplayMode(.inline)
+          .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成", action: onDone).accessibilityIdentifier("website-done") } }
+      }.accessibilityIdentifier("site-details")
+      }
+    }
+    .onAppear { if let url = tab.url { paused = TrackingProtection.isExcepted(url) } }
+    .onChange(of: tab.navigationEpoch) { _, _ in
+      message = .verbatim("")
+      if let url = tab.url { paused = TrackingProtection.isExcepted(url) }
+    }
+    .sheet(item: $markdownDocument) { document in MarkdownReaderView(initial: document) }
+    .sheet(item: $editor) { item in UserScriptEditor(store: store, tab: tab, record: item.record, imported: item.imported) }
+    .alert("重新载入当前页面？", isPresented: $reload) {
+      Button("重新载入") { tab.recoverAfterDisablingScripts() }
+      Button("取消", role: .cancel) {}
+    } message: { Text("当前页尚未提交的输入可能丢失。") }
+  }
+  @ViewBuilder private var privacyControls: some View {
       Section("隐私保护") {
         Label(!TrackingProtection.enabled ? "广告过滤已关闭" : paused ? "此网站已暂停过滤" : "广告与跟踪过滤已开启", systemImage: "shield.lefthalf.filled")
           .accessibilityIdentifier("site-privacy-status")
-        if let url = tab.url, ScriptMatch.origin(url) != nil, !isPrivate {
-          Picker("本站环境", selection: Binding(
-            get: { tab.preferences.site(for: url).privacyCity ?? "device" },
-            set: { value in
-              do {
-                try tab.preferences.setPrivacyCity(value == "device" ? nil : value, for: url)
-                tab.reload()
-              } catch { message = .error(error) }
-            })) {
-              Text("跟随本机").tag("device")
-              ForEach(SiteEnvironmentCity.all) { city in
-                Text(city.label).tag(city.id)
-              }
-            }
-            .accessibilityIdentifier("site-environment")
-          Text("选择城市后，时区、语言和预设位置一起更换，画布和音频保持原样。网页能否读取位置仍由定位权限决定。重新载入后生效。")
-            .font(.footnote).foregroundStyle(.secondary)
-        }
         if BrowserTab.supportsSiteLocationPrivacy, !isPrivate, let url = tab.siteLocationControlURL,
            let origin = BrowserPreferences.origin(url) {
           SiteLocationPicker(preferences: tab.preferences, url: url, origin: origin,
@@ -612,23 +627,6 @@ private struct CurrentWebsitePanel: View {
         NavigationLink("广告与跟踪过滤设置") { ContentFilterSettingsView() }
         if !message.text.isEmpty { Text(message.text).font(.footnote) }
       }
-      NavigationLink("保护明细") {
-        Form { detailedControls }
-          .localizedNavigationTitle("当前网站").navigationBarTitleDisplayMode(.inline)
-          .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成", action: onDone).accessibilityIdentifier("website-details-done") } }
-      }.accessibilityIdentifier("site-details")
-    }
-    .onAppear { if let url = tab.url { paused = TrackingProtection.isExcepted(url) } }
-    .onChange(of: tab.navigationEpoch) { _, _ in
-      message = .verbatim("")
-      if let url = tab.url { paused = TrackingProtection.isExcepted(url) }
-    }
-    .sheet(item: $markdownDocument) { document in MarkdownReaderView(initial: document) }
-    .sheet(item: $editor) { item in UserScriptEditor(store: store, tab: tab, record: item.record, imported: item.imported) }
-    .alert("重新载入当前页面？", isPresented: $reload) {
-      Button("重新载入") { tab.recoverAfterDisablingScripts() }
-      Button("取消", role: .cancel) {}
-    } message: { Text("当前页尚未提交的输入可能丢失。") }
   }
   @ViewBuilder private var detailedControls: some View {
       AccessSiteProxyToggleView(store: accessSiteProxy, url: tab.url, tab: tab)

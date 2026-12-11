@@ -25,3 +25,12 @@ test('不能把无依据或模拟器结果当作桌面验收', () => {
   assert.ok(validateCatalog(broken, contract).some((message) => message.includes('没有依据')));
   assert.ok(validateCatalog(broken, contract).some((message) => message.includes('不能引用')));
 });
+test('Android 模拟器回执只属于 Android', () => {
+  const copy = structuredClone(catalog);
+  const row = copy.features[0].platforms;
+  row.Android.validation = 'emulator';
+  row.Android.evidence = row.Android.source;
+  assert.deepEqual(validateCatalog(copy, contract), []);
+  row.iOS.validation = 'emulator';
+  assert.ok(validateCatalog(copy, contract).some((message) => message.includes('不能引用 Android 模拟器')));
+});

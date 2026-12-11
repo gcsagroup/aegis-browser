@@ -539,6 +539,8 @@ class DeliveryCommandMatrix(unittest.TestCase):
             depot.mkdir()
             commands = {
                 'uname': '#!/bin/bash\nif [[ "$1" == "-s" ]]; then echo Linux; else echo "$TEST_HOST_ARCH"; fi\n',
+                # 此用例只检查交付通道的 GN 参数，原生核心在设备构建中单独验证。
+                'bash': '#!/bin/bash\nif [[ "$1" == */build-android-access-core.sh ]]; then exit 0; fi\nexec /bin/bash "$@"\n',
                 'python3': '#!/bin/bash\nexit 0\n',
                 'gn': '#!/bin/bash\nprintf "%s\n" "$3" > "$TEST_GN_ARGS"\n',
                 'autoninja': '#!/bin/bash\nexit 0\n',
@@ -547,12 +549,12 @@ class DeliveryCommandMatrix(unittest.TestCase):
                 path = depot / name
                 path.write_text(contents)
                 path.chmod(0o755)
-            for run_id, arch, experimental, allowed, expected in (
-                    ('41', 'aarch64', 'true', '', True),
-                    ('42', 'arm64', 'true', '', True),
-                    ('43', 'x86_64', 'true', '', False),
-                    ('44', 'aarch64', '', '1', False)):
-                with self.subTest(arch=arch, experimental=experimental):
+            for run_id, arch, experimental, allowed, expected, profile, channel, product in (
+                    ('41', 'aarch64', 'true', '', True, 'alpha', 'canary', 'alpha'),
+                    ('42', 'arm64', 'true', '', True, 'beta', 'beta', 'beta'),
+                    ('43', 'x86_64', 'true', '', False, 'release', 'stable', 'stable'),
+                    ('44', 'aarch64', '', '1', False, 'alpha', 'canary', 'alpha')):
+                with self.subTest(arch=arch, experimental=experimental, profile=profile):
                     captured = root / f'gn-{run_id}.txt'
                     env = {**os.environ, 'CHROMIUM_ROOT': str(chromium), 'DEPOT_TOOLS_DIR': str(depot),
                            'PATH': str(depot) + os.pathsep + os.environ['PATH'], 'TEST_HOST_ARCH': arch,
@@ -562,8 +564,11 @@ class DeliveryCommandMatrix(unittest.TestCase):
                            'GITHUB_RUN_ID': run_id, 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_SHA': SHA,
                            'OUT_DIR': str(chromium / 'src/out' / f'AegisAndroidDelivery-{run_id}-1')}
                     subprocess.run(['bash', str(delivery.ROOT / 'apps/browser/scripts/build-android.sh'),
-                                    '--app-bundle', 'alpha'], env=env, check=True, capture_output=True, text=True)
+                                    '--app-bundle', profile], env=env, check=True, capture_output=True, text=True)
                     args = captured.read_text()
+                    self.assertIn(f'android_channel = "{channel}"', args)
+                    self.assertIn(f'aegis_android_access_product_channel = "{product}"', args)
+                    self.assertNotIn('aegis_android_access_product_channel = "debug"', args)
                     self.assertEqual('host_cpu = "x64"' in args, expected)
                     self.assertIn('android_override_version_name = "0.8.0"', args)
                     self.assertIn('android_override_version_code = "1"', args)

@@ -2576,13 +2576,14 @@ public final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavig
         let otherScripts = controller.userScripts.filter { $0 !== protectionUserScript && $0 !== environmentUserScript }
         controller.removeAllUserScripts()
         otherScripts.forEach(controller.addUserScript)
-        let city = SiteEnvironmentCity.find(preferences.site(for: url).privacyCity)
-        let strict = city == nil && (preferences.site(for: url).strictFingerprinting ?? preferences.values.strictFingerprinting ?? false)
+        let site = preferences.site(for: url)
+        let city = profile.isPrivate ? nil : site.resolvedEnvironment
+        let strict = site.strictFingerprinting ?? preferences.values.strictFingerprinting ?? false
         let script = WKUserScript(source: PageProtection.fingerprintScript.replacingOccurrences(of: "__STRICT__", with: strict ? "true" : "false"),
             injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
         protectionUserScript = script; controller.addUserScript(script)
-        if let city {
-            let environment = WKUserScript(source: city.pageScript(host: url.host ?? ""), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
+        if let city, let origin = BrowserPreferences.origin(url) {
+            let environment = WKUserScript(source: city.pageScript(origin: origin), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page)
             environmentUserScript = environment
             controller.addUserScript(environment)
         } else {

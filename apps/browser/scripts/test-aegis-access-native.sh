@@ -47,32 +47,45 @@ run_python() {
   fi
 }
 
-# Read the same module and vector inputs as CMake and GN.
+# Read the same module, standalone test, and vector inputs as CMake and GN.
 manifest_entries="$(python3 - "$COMPONENT_DIR/access_sources.json" <<'PYTHON'
 import json
 from pathlib import Path
 import sys
 
 manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-for files in manifest["core"].values():
+for module, files in manifest["core"].items():
     for path in files:
         if path.endswith(".cc"):
-            print("core", path, sep="\t")
-print("test", manifest["test_support"]["source"], sep="\t")
-print("test", manifest["test_main"], sep="\t")
+            print("core", module, path, sep="\t")
+print("test", manifest["test_support"]["source"], "", sep="\t")
+print("test", manifest["test_main"], "", sep="\t")
+for entry in manifest["standalone_tests"]:
+    print("standalone", entry["name"], entry["source"], ",".join(entry["core_modules"]), sep="\t")
 for key in ("route_planner_vectors", "policy_matcher_vectors"):
     entry = manifest[key]
     print("vectors", entry["script"], entry["input"], entry["output"], sep="\t")
 PYTHON
 )"
 CORE_SOURCES=()
+CORE_OBJS=()
+MODULE_OBJ_PAIRS=()
 TEST_SOURCES=()
-while IFS=$'\t' read -r kind path input output; do
+STANDALONE_TESTS=()
+mkdir -p "$TEST_ROOT/obj"
+while IFS=$'\t' read -r kind col1 col2 col3; do
   case "$kind" in
-    core) CORE_SOURCES+=("$COMPONENT_DIR/$path") ;;
-    test) TEST_SOURCES+=("$COMPONENT_DIR/$path") ;;
+    core)
+      src="$COMPONENT_DIR/$col2"
+      obj="$TEST_ROOT/obj/${col1}__$(basename "${col2%.cc}").o"
+      CORE_SOURCES+=("$src")
+      CORE_OBJS+=("$obj")
+      MODULE_OBJ_PAIRS+=("${col1}:${obj}")
+      ;;
+    test) TEST_SOURCES+=("$COMPONENT_DIR/$col1") ;;
+    standalone) STANDALONE_TESTS+=("${col1}|${col2}|${col3}") ;;
     vectors)
-      run_python "$COMPONENT_DIR/$path" "$COMPONENT_DIR/$input" "$TEST_ROOT/$output"
+      run_python "$COMPONENT_DIR/$col1" "$COMPONENT_DIR/$col2" "$TEST_ROOT/$col3"
       ;;
   esac
 done <<< "$manifest_entries"
@@ -82,18 +95,61 @@ if [[ "$vector_count" != 14 ]]; then
   exit 1
 fi
 
+for i in "${!CORE_SOURCES[@]}"; do
+  "$CXX_BIN" \
+    -std=c++20 \
+    -Wall -Wextra -Werror -pedantic \
+    ${COVERAGE_FLAGS[@]+"${COVERAGE_FLAGS[@]}"} \
+    -I"$BROWSER_DIR/overlay" \
+    -c "${CORE_SOURCES[$i]}" \
+    -o "${CORE_OBJS[$i]}"
+done
+
 "$CXX_BIN" \
   -std=c++20 \
   -Wall -Wextra -Werror -pedantic \
   ${COVERAGE_FLAGS[@]+"${COVERAGE_FLAGS[@]}"} \
   -I"$TEST_ROOT" \
   -I"$BROWSER_DIR/overlay" \
-  "${CORE_SOURCES[@]}" "${TEST_SOURCES[@]}" \
+  "${CORE_OBJS[@]}" "${TEST_SOURCES[@]}" \
   -o "$TEST_ROOT/aegis_access_native_test"
+
+STANDALONE_BINS=()
+for spec in "${STANDALONE_TESTS[@]}"; do
+  IFS='|' read -r test_name test_source modules_csv <<< "$spec"
+  link_objs=()
+  IFS=',' read -r -a needed_modules <<< "$modules_csv"
+  for mod in "${needed_modules[@]}"; do
+    for pair in "${MODULE_OBJ_PAIRS[@]}"; do
+      if [[ "${pair%%:*}" == "$mod" ]]; then
+        link_objs+=("${pair#*:}")
+      fi
+    done
+  done
+  "$CXX_BIN" \
+    -std=c++20 \
+    -Wall -Wextra -Werror -pedantic \
+    -UNDEBUG \
+    -I"$BROWSER_DIR/overlay" \
+    -c "$COMPONENT_DIR/$test_source" \
+    -o "$TEST_ROOT/obj/${test_name}.o"
+  "$CXX_BIN" \
+    -std=c++20 \
+    -Wall -Wextra -Werror -pedantic \
+    ${COVERAGE_FLAGS[@]+"${COVERAGE_FLAGS[@]}"} \
+    "$TEST_ROOT/obj/${test_name}.o" \
+    ${link_objs[@]+"${link_objs[@]}"} \
+    -o "$TEST_ROOT/$test_name"
+  STANDALONE_BINS+=("$test_name")
+done
 
 if [[ -n "$COVERAGE_DIR" ]]; then
   LLVM_PROFILE_FILE="$COVERAGE_DIR/aegis-access-%p.profraw" \
     "$TEST_ROOT/aegis_access_native_test"
+  for test_name in "${STANDALONE_BINS[@]}"; do
+    LLVM_PROFILE_FILE="$COVERAGE_DIR/aegis-access-${test_name}-%p.profraw" \
+      "$TEST_ROOT/$test_name"
+  done
 
   if command -v xcrun >/dev/null 2>&1; then
     LLVM_PROFDATA="$(xcrun --find llvm-profdata)"
@@ -153,15 +209,10 @@ if [[ -n "$COVERAGE_DIR" ]]; then
     > "$COVERAGE_DIR/coverage.txt"
 else
   "$TEST_ROOT/aegis_access_native_test"
+  for test_name in "${STANDALONE_BINS[@]}"; do
+    "$TEST_ROOT/$test_name"
+  done
 fi
-
-# The native build identity resolver has a standalone channel/admission matrix.
-"$CXX_BIN" -std=c++20 -Wall -Wextra -Werror -pedantic \
-  -I"$BROWSER_DIR/overlay" \
-  "$COMPONENT_DIR/access_options_capability_test.cc" \
-  "$COMPONENT_DIR/browser_request_metadata_seed.cc" \
-  -o "$TEST_ROOT/access_options_capability_test"
-"$TEST_ROOT/access_options_capability_test"
 
 python3 "$BROWSER_DIR/access-cmake/generate_share_link_vectors.py" \
   "$PROJECT_ROOT/fixtures/access/share-links" "$TEST_ROOT/share_link_vectors.inc"
