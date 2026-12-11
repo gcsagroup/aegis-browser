@@ -420,6 +420,12 @@ void ApplySiteUserAgentMetadata(std::string_view host,
   }
 }
 
+bool HasSiteGeolocationPinForHost(std::string_view host) {
+  SiteBrowsingRules& rules = BrowsingRules();
+  base::AutoLock lock(rules.lock);
+  return rules.geolocation_pins.contains(NormalizeHost(host));
+}
+
 bool SiteGeolocationPinForHost(std::string_view host,
                                double* latitude,
                                double* longitude) {

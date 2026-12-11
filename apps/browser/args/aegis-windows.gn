@@ -27,8 +27,14 @@ branding_path_component = "gcsa_aegis"
 branding_path_product = "chromium"
 branding_file_path = "//chrome/app/theme/gcsa_aegis/BRANDING"
 
-# Windows 网页播放器通过 HTMLMediaElement 和 MediaSource 探测 H.264/AAC。
-# 同时启用格式支持和对应的 FFmpeg 解码器，保证通过探测的 MP4 流可实际播放。
+# 视频由 Windows 图形驱动提供，AAC 交给 Media Foundation。
+# 保留 Chromium 的开放格式，不打包 H.264/AAC 软件解码器或 OpenH264。
 proprietary_codecs = true
-ffmpeg_branding = "Chrome"
+ffmpeg_branding = "Chromium"
+media_use_openh264 = false
+enable_ffmpeg_video_decoders = false
+aegis_prefer_platform_decoders = true
+# 本次仅开放 AVC、HEVC 和 AAC，不额外开放 Dolby Vision。
+enable_platform_dolby_vision = false
+enable_platform_encrypted_dolby_vision = false
 disable_fieldtrial_testing_config = true

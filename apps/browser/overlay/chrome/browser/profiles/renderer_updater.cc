@@ -106,6 +106,22 @@ std::string SerializeSiteRules(const base::DictValue& rules) {
   return serialized;
 }
 
+std::string SerializeSiteGeolocationPins(const base::DictValue& rules) {
+#if BUILDFLAG(IS_MAC)
+  // 渲染进程只需要知道该站是否设置了地图点，以避免复用设备坐标缓存。
+  // 实际经纬度留在浏览器进程，等网站获准后才发送给发起请求的文档。
+  base::DictValue presence;
+  for (const auto [host, value] : rules) {
+    if (value.is_string()) {
+      presence.Set(host, "set");
+    }
+  }
+  return SerializeSiteRules(presence);
+#else
+  return SerializeSiteRules(rules);
+#endif
+}
+
 std::vector<uint8_t> LoadOrCreateAegisFarblingSecret(Profile* profile) {
   if (profile->IsOffTheRecord() || profile->IsGuestSession()) {
     return base::RandBytesAsVector(kAegisFarblingSecretSize);
@@ -453,7 +469,7 @@ chrome::mojom::DynamicParamsPtr RendererUpdater::CreateRendererDynamicParams()
       SerializeSiteRules(profile_->GetPrefs()->GetDict(aegis::prefs::kSiteTimeZones)),
       SerializeSiteRules(profile_->GetPrefs()->GetDict(
           aegis::prefs::kFingerprintSampleModes)),
-      SerializeSiteRules(profile_->GetPrefs()->GetDict(
+      SerializeSiteGeolocationPins(profile_->GetPrefs()->GetDict(
           aegis::prefs::kSiteGeolocationPins)),
       SerializeSiteRules(profile_->GetPrefs()->GetDict(
           aegis::prefs::kSiteUserAgents)),

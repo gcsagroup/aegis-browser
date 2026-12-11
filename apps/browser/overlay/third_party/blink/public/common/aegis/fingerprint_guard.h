@@ -71,6 +71,7 @@ BLINK_COMMON_EXPORT void SetSiteBrowsingRules(std::string_view content_languages
 BLINK_COMMON_EXPORT std::string SiteContentLanguageForHost(std::string_view host);
 BLINK_COMMON_EXPORT std::string SiteTimeZoneForHost(std::string_view host);
 // 本站地图选点。没有选点时返回 false，调用方继续使用设备定位。
+BLINK_COMMON_EXPORT bool HasSiteGeolocationPinForHost(std::string_view host);
 BLINK_COMMON_EXPORT bool SiteGeolocationPinForHost(std::string_view host,
                                                   double* latitude,
                                                   double* longitude);

@@ -698,3 +698,11 @@
 0698-align-extensions-sidebar-navigation.patch
 0699-share-android-access-core.patch
 0700-share-rule-parser-input-fixes.patch
+0701-bump-desktop-build-379.patch
+0702-configure-macos-webauthn-team.patch
+0703-prefer-platform-media-decoders.patch
+0704-macos-native-media-decoders.patch
+0705-use-windows-system-media-codecs.patch
+0706-bump-desktop-build-380.patch
+0707-macos-site-geolocation-pin-permissions.patch
+0708-align-integrated-desktop-version-394.patch
