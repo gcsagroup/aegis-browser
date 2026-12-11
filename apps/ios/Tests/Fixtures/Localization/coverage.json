@@ -1205,6 +1205,42 @@
       "美团": {
         "value": "Meituan",
         "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "伦敦": {
+        "value": "London",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "首尔": {
+        "value": "Seoul",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "es": {
@@ -1271,6 +1307,10 @@
       "美团": {
         "value": "Meituan",
         "reason": "Official category brand spelling"
+      },
+      "亚洲": {
+        "value": "Asia",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "fr": {
@@ -1373,6 +1413,58 @@
       "美团": {
         "value": "Meituan",
         "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "欧洲": {
+        "value": "Europe",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纬度": {
+        "value": "Latitude",
+        "reason": "该术语在两种语言中的标准拼写相同。"
+      },
+      "经度": {
+        "value": "Longitude",
+        "reason": "该术语在两种语言中的标准拼写相同。"
+      },
+      "大洲": {
+        "value": "Continent",
+        "reason": "该术语在两种语言中的标准拼写相同。"
       }
     },
     "id": {
@@ -1439,6 +1531,54 @@
       "美团": {
         "value": "Meituan",
         "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "亚洲": {
+        "value": "Asia",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "伦敦": {
+        "value": "London",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "首尔": {
+        "value": "Seoul",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "it": {
@@ -1513,6 +1653,50 @@
       "美团": {
         "value": "Meituan",
         "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "亚洲": {
+        "value": "Asia",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "大洋洲": {
+        "value": "Oceania",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "新加坡": {
+        "value": "Singapore",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "非洲": {
+        "value": "Africa",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "ja": {
@@ -1691,6 +1875,58 @@
       "美团": {
         "value": "Meituan",
         "reason": "Official category brand spelling"
+      },
+      "上海": {
+        "value": "Shanghai",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "亚洲": {
+        "value": "Asia",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "伦敦": {
+        "value": "London",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "大洋洲": {
+        "value": "Oceania",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "首尔": {
+        "value": "Seoul",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     },
     "pt": {
@@ -1757,6 +1993,38 @@
       "美团": {
         "value": "Meituan",
         "reason": "Official category brand spelling"
+      },
+      "台北": {
+        "value": "Taipei",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "大洋洲": {
+        "value": "Oceania",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "开罗": {
+        "value": "Cairo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纬度": {
+        "value": "Latitude",
+        "reason": "该术语在两种语言中的标准拼写相同。"
+      },
+      "经度": {
+        "value": "Longitude",
+        "reason": "该术语在两种语言中的标准拼写相同。"
       }
     },
     "th": {
@@ -1885,6 +2153,50 @@
       "美团": {
         "value": "Meituan",
         "reason": "Official category brand spelling"
+      },
+      "东京": {
+        "value": "Tokyo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "伦敦": {
+        "value": "London",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "巴黎": {
+        "value": "Paris",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "开罗": {
+        "value": "Cairo",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "悉尼": {
+        "value": "Sydney",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "新加坡": {
+        "value": "Singapore",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "柏林": {
+        "value": "Berlin",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "洛杉矶": {
+        "value": "Los Angeles",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "约翰内斯堡": {
+        "value": "Johannesburg",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "纽约": {
+        "value": "New York",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
+      },
+      "首尔": {
+        "value": "Seoul",
+        "reason": "Apple 地名库在此语言中使用相同拼写。"
       }
     }
   },
@@ -2382,5 +2694,60 @@
     "自定义服务器",
     "设置本机识别与服务器兜底",
     "请输入以 /v1/ocr 结尾的 HTTPS 接口地址。"
+  ],
+  "siteEnvironmentAddedKeys": [
+    "上海",
+    "东京",
+    "亚洲",
+    "伦敦",
+    "北美洲",
+    "南美洲",
+    "台北",
+    "大洋洲",
+    "巴黎",
+    "开罗",
+    "悉尼",
+    "新加坡",
+    "柏林",
+    "欧洲",
+    "洛杉矶",
+    "约翰内斯堡",
+    "纽约",
+    "非洲",
+    "首尔",
+    "墨西哥城",
+    "按城市快速设置",
+    "跟随设备",
+    "设备语言",
+    "设备时区",
+    "位置",
+    "我的预设",
+    "高级设置",
+    "其他本站设置",
+    "权限与保护",
+    "自定义环境",
+    "城市",
+    "时区",
+    "位置来源",
+    "指定坐标",
+    "纬度",
+    "经度",
+    "网页获取位置仍需本站定位权限。",
+    "应用到本站",
+    "存为我的预设",
+    "添加预设",
+    "编辑预设",
+    "删除预设",
+    "预设名称",
+    "大洲",
+    "保存预设",
+    "还没有自定义预设",
+    "删除此预设？",
+    "已应用到网站的设置会保留。",
+    "已应用到本站",
+    "请检查语言、时区和坐标。",
+    "请输入唯一的预设名称。",
+    "此预设已被删除。",
+    "编辑"
   ]
 }
