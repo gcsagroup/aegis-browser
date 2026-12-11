@@ -292,7 +292,7 @@ iOS 合同在自己的 impact 成功且 `ios && integrate` 时启动，unsigned 
 
 上游仓库变量 `AEGIS_WINDOWS_PR_RUNNER=aegis-windows-32` 启用组织 Windows runner。仅当 `gcsagroup/aegis-browser` 的同仓 Ready PR 由 `Platform CI` 选中 Windows 合同时，`windows / powershell-coverage` 才分配该 runner。常规 Windows 路由为 `windows-2025`。原生安装器、WinRM 与 Pester 检查仍以该次运行的被测 SHA 为输入，组织 runner 的作业时限为 20 分钟并计入现有 Actions 预算。
 
-在组织的 `aegis-windows-trial` runner 组使用所选工作流准入。将 `platform-gate.yml` 中 Windows 调用的完整 SHA 对应的 `gcsagroup/aegis-browser/.github/workflows/other-platform-coverage.yml@<SHA>` 加入现有名单。更新 Windows 可复用工作流时，同步更新调用 SHA 和组织准入，并验证作业的 runner、组名与结果。清除仓库变量即可将后续运行恢复到标准 Windows 路由。
+在组织的 `aegis-windows-trial` runner 组使用所选工作流准入。将 `platform-gate.yml` 中 Windows 调用的完整 SHA 对应的 `gcsagroup/aegis-browser/.github/workflows/other-platform-coverage.yml@<SHA>` 加入现有名单。更新 Windows 可复用工作流时，同步更新调用 SHA、合约测试的摘要和组织准入，并验证作业的 runner、组名与结果。上游使用 merge commit 保留被引用提交的历史。清除仓库变量即可将后续运行恢复到标准 Windows 路由。
 
 ### 观察、启用与回退
 
