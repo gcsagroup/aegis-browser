@@ -1,20 +1,22 @@
-//go:build linux && !386 && !s390x
+//go:build linux
 
 package main
 
-import (
-	"runtime"
-	"unsafe"
+/*
+#include <sys/socket.h>
 
-	"golang.org/x/sys/unix"
-)
+// Linux 以 AF_UNSPEC 撤销绑定套接字上的活动连接，同时保留已经预留的端口。
+static int disconnectReservedSocket(int fd) {
+    struct sockaddr address = { .sa_family = AF_UNSPEC };
+    return connect(fd, &address, sizeof(address));
+}
+*/
+import "C"
 
 func disconnectLoopbackSocket(fd int) error {
-	sa := unix.RawSockaddr{Family: unix.AF_UNSPEC}
-	_, _, errno := unix.Syscall(unix.SYS_CONNECT, uintptr(fd), uintptr(unsafe.Pointer(&sa)), unsafe.Sizeof(sa))
-	runtime.KeepAlive(&sa)
-	if errno != 0 {
-		return errno
+	result, err := C.disconnectReservedSocket(C.int(fd))
+	if result < 0 {
+		return err
 	}
 	return nil
 }

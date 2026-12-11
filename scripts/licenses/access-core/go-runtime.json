@@ -6,6 +6,7 @@
   "macosLockSha256": "bc924056953d2cbbcfa70e01e7aa3037bdddec9ea3d22b758d1e565fc8272ada",
   "macosSourceSnapshot": "https://github.com/gcsagroup/aegis-browser/tree/24803e103817388b30670cd15c045ea5432e88b8/apps/browser/access-owned-core",
   "goVersion": "1.27.3",
+  "androidGoVersion": "1.27.4",
   "goNotices": [
     {
       "upstreamFile": "LICENSE",
@@ -94,6 +95,30 @@
     }
   ],
   "androidModules": [
+    {
+      "module": "github.com/pion/dtls/v3",
+      "version": "v3.1.14",
+      "source": "https://proxy.golang.org/github.com/pion/dtls/v3/@v/v3.1.14.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "github.com-pion-dtls-v3-LICENSE.txt",
+          "sha256": "6483daf6c8aa2c8192528e60be098aa82dd18f6d7b96dc8246f4f7c3333fbf3f"
+        }
+      ]
+    },
+    {
+      "module": "github.com/pion/transport/v5",
+      "version": "v5.0.0",
+      "source": "https://proxy.golang.org/github.com/pion/transport/v5/@v/v5.0.0.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "github.com-pion-dtls-v3-LICENSE.txt",
+          "sha256": "6483daf6c8aa2c8192528e60be098aa82dd18f6d7b96dc8246f4f7c3333fbf3f"
+        }
+      ]
+    },
     {
       "module": "github.com/wlynxg/anet",
       "version": "v0.0.2",

@@ -5,7 +5,8 @@ import json
 import os
 from pathlib import Path
 import shlex
-import subprocess
+import shutil
+import subprocess  # nosec B404 -- 本文件仅调用下方解析的 Go 工具链
 import sys
 import tempfile
 
@@ -31,6 +32,12 @@ def main():
     if not compiler.is_file():
         parser.error(f'找不到 Android 编译器 {compiler}')
 
+    # 只在构建机的绝对工具目录内解析 Go，禁止从当前目录搜索可执行文件。
+    tool_dirs = [entry for entry in os.get_exec_path() if Path(entry).is_absolute()]
+    go = shutil.which('go', path=os.pathsep.join(tool_dirs))
+    if not go:
+        parser.error('在构建机工具目录中找不到 Go')
+    go = str(Path(go).resolve(strict=True))
     module = Path(__file__).resolve().parents[1] / 'access-android-core'
     go_version = next(line.split()[1] for line in (module / 'go.mod').read_text().splitlines()
                       if line.startswith('go '))
@@ -43,11 +50,11 @@ def main():
     library = 'libaegis_android_access_core.so'
     with tempfile.TemporaryDirectory(dir=output) as temp:
         built = Path(temp) / library
-        subprocess.run(['go', 'build', '-mod=readonly', '-trimpath', '-buildvcs=false',
+        subprocess.run([go, 'build', '-mod=readonly', '-trimpath', '-buildvcs=false',  # nosec B603 -- 固定工具、参数数组
                         '-buildmode=c-shared', '-ldflags=-s -w -extldflags=-Wl,-z,defs,-z,max-page-size=16384',
-                        '-o', str(built), '.'], cwd=module, env=env, check=True)
-        build_info = json.loads(subprocess.check_output(['go', 'version', '-m', '-json', str(built)],
-                                                        cwd=module, env=env))
+                        '-o', str(built), '.'], cwd=module, env=env, shell=False, check=True)
+        build_info = json.loads(subprocess.check_output([go, 'version', '-m', '-json', str(built)],  # nosec B603 -- 只读取临时目录中的刚生成库
+                                                        cwd=module, env=env, shell=False))
         sys.path.insert(0, str(module.parents[2] / 'scripts/licenses'))
         from third_party_notices import render_access_runtime
         notices = Path(temp) / 'AegisAccessNotices.txt'

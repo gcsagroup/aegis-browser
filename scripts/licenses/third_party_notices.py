@@ -78,6 +78,7 @@ def go_runtime_records(root, platform, build_info=None):
     inventory = json.loads(read(root, f"{ACCESS}/go-runtime.json"))
     if platform == "android":
         # 从实际链接的 ELF 读取依赖。Go 的 replace 使用替代模块的版本。
+        inventory["goVersion"] = inventory["androidGoVersion"]
         go_version = build_info["GoVersion"].removeprefix("go")
         available = {(item["module"], item["version"]): item
                      for item in inventory["modules"] + inventory["androidModules"]}

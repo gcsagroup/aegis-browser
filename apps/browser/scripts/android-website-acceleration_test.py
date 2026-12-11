@@ -1,10 +1,11 @@
 """在临时目录重放 APK 的网页资源，再用静态导入运行设置页测试。"""
 from pathlib import Path
 import shutil
-import subprocess
+# 仅用参数数组启动本机 Node，测试文件名固定，不执行 shell。
+import subprocess  # nosec B404
 import tempfile
 
-from ci.candidate import BROWSER, git, series
+from ci.candidate import BROWSER, git, series, system_tool
 
 RESOURCES = ('chrome/browser/resources/aegis/aegis.html',
              'chrome/browser/resources/aegis/account_proxy.js')
@@ -20,17 +21,14 @@ def main():
         contents = patch.read_bytes()
         if any(marker in contents for marker in markers):
             selected.append(str(patch))
-    node = shutil.which('node')
-    if not node:
-        raise RuntimeError('设置页测试需要 Node.js')
     # jsdom 与产品工作区共用依赖，两个 Chromium 资源仅在本次独立目录内生成。
     with tempfile.TemporaryDirectory(prefix='.android-webui-', dir=BROWSER) as temp:
         git(temp, 'init', '-q')
         git(temp, 'apply', *('--include=' + path for path in RESOURCES), *selected)
         (Path(temp) / 'package.json').write_text('{"type":"module"}\n')
         shutil.copyfile(FIXTURE, Path(temp) / FIXTURE.name)
-        subprocess.run([str(Path(node).resolve(strict=True)), '--test', FIXTURE.name],
-                       cwd=temp, check=True, timeout=60)
+        subprocess.run([system_tool('node'), '--test', FIXTURE.name],  # nosec B603
+                       cwd=temp, shell=False, check=True, timeout=60)
 
 
 if __name__ == '__main__':
