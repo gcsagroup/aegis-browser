@@ -695,9 +695,10 @@
 0695-soften-unselected-proxy-nodes.patch
 0696-unify-shield-section-spacing.patch
 0697-validate-windows-link-release-inputs.patch
-0698-isolate-native-assistant-settings-and-sync-regressions.patch
-0699-align-158-native-regression-observation.patch
-0700-use-content-unit-test-entry.patch
-0701-fix-new-user-model-configuration.patch
-0702-fix-inflight-history-get-navigation.patch
-0703-guard-optional-validation-model.patch
+0698-align-extensions-sidebar-navigation.patch
+0699-isolate-native-assistant-settings-and-sync-regressions.patch
+0700-align-158-native-regression-observation.patch
+0701-use-content-unit-test-entry.patch
+0702-fix-new-user-model-configuration.patch
+0703-fix-inflight-history-get-navigation.patch
+0704-guard-optional-validation-model.patch

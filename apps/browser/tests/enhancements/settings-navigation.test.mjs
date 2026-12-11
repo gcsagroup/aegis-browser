@@ -1,4 +1,4 @@
-// 在同一设置文档内点击真实链接，用产品 Router 验证历史、片段和取消导航的行为。
+// 校验桌面内置页的导航样式，以及设置文档内真实链接的路由、历史和取消行为。
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -8,6 +8,40 @@ import {JSDOM} from 'jsdom';
 const ts = createRequire(new URL('../../../../packages/core/package.json', import.meta.url))('typescript');
 const settings = new URL('../../overlay/chrome/browser/resources/settings/', import.meta.url);
 const read = path => readFileSync(new URL(path, settings), 'utf8');
+
+test('扩展侧栏的导航与设置侧栏一致，商店入口保留独立样式', t => {
+  // 两个 WebUI 各有独立的样式作用域。只比较菜单状态，避免把商店推广行误当作导航项。
+  function render(menuId, css) {
+    const dom = new JSDOM(`<style>${css}</style>
+      <cr-menu-selector id="${menuId}">
+        <a class="cr-nav-menu-item" href="#list" selected>列表</a>
+        <a class="cr-nav-menu-item" href="#shortcuts">快捷键</a>
+      </cr-menu-selector>
+      <div class="cr-nav-menu-item" id="moreExtensions"><a href="#store">商店</a></div>`);
+    t.after(() => dom.window.close());
+    const [selected, other, store] = dom.window.document.querySelectorAll('.cr-nav-menu-item');
+    function snapshot(item) {
+      item.focus();
+      const style = dom.window.getComputedStyle(item);
+      const {borderRadius, marginInline, paddingInlineStart, fontWeight, backgroundColor} = style;
+      // 外框是否绘制取决于线型。JSDOM 31 的简写仍可带宽度和颜色，26 只返回简写。
+      const outlineHidden = (style.outlineStyle || style.outline) === 'none';
+      return {borderRadius, marginInline, paddingInlineStart, fontWeight, outlineHidden, backgroundColor};
+    }
+    return {selected: snapshot(selected), other: snapshot(other), store: snapshot(store)};
+  }
+  const settingsMenu = render('menu', read('settings_menu/settings_menu.css'));
+  // 商店链接的刷新主题使用嵌套 CSS，旧版 JSDOM 只能解析前面的侧栏规则。
+  const [sidebarCss] = read('../extensions/sidebar.css').split(':host-context([webui-refresh-2026]) {');
+  const extensionsMenu = render('sectionMenu', sidebarCss);
+  assert.deepEqual(extensionsMenu.selected, settingsMenu.selected);
+  assert.deepEqual(extensionsMenu.other, settingsMenu.other);
+  assert.equal(extensionsMenu.selected.borderRadius, '12px');
+  assert.equal(extensionsMenu.selected.fontWeight, '600');
+  assert.ok(extensionsMenu.selected.outlineHidden);
+  assert.ok(extensionsMenu.other.outlineHidden);
+  assert.notEqual(extensionsMenu.store.borderRadius, extensionsMenu.selected.borderRadius);
+});
 
 test('标题使用原生工具栏尺寸，功能设置和关于入口各有独立图标', t => {
   // 以桌面 Aegis 分支的实际模板和样式验证标题间距、窄屏收起和侧栏图标语义。
