@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import ast
+import base64
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -38,6 +40,79 @@ def environment(**extra):
 
 
 class MacosDmgTests(unittest.TestCase):
+    @unittest.skipUnless(platform.system() == 'Darwin', '需要 macOS 系统签名工具')
+    def test_reads_real_codesign_entitlements_as_plist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            binary = root / 'fixture'
+            shutil.copyfile('/bin/echo', binary)
+            entitlements = {'com.apple.security.cs.allow-jit': True}
+            plist = root / 'fixture.plist'
+            plist.write_bytes(plistlib.dumps(entitlements))
+            subprocess.run(['/usr/bin/codesign', '--force', '--sign', '-', '--entitlements', str(plist),
+                            str(binary)], check=True, capture_output=True)
+            self.assertEqual(dmg.read_signed_entitlements(binary), entitlements)
+
+    def test_touch_id_profile_is_bound_to_current_company_build(self):
+        team, bundle = 'ABCDE12345', 'app.gcsa.aegis'
+        app_id = f'{team}.{bundle}'
+        group = app_id + '.webauthn'
+        cert = b'test certificate'
+        fingerprint = hashlib.sha1(cert).hexdigest().upper()
+        claims = {'com.apple.application-identifier': app_id, 'com.apple.developer.team-identifier': team,
+                  'keychain-access-groups': [group]}
+        profile = {'Platform': ['OSX'], 'ProvisionsAllDevices': True, 'TeamIdentifier': [team],
+                   'ApplicationIdentifierPrefix': [team], 'DeveloperCertificates': [cert],
+                   'ExpirationDate': datetime.now(timezone.utc) + timedelta(days=1),
+                   'Entitlements': {**claims, 'keychain-access-groups': [team + '.*']}}
+        self.assertEqual(dmg.touch_id_claims(profile, team, bundle, fingerprint), claims)
+        for change in ({'Platform': ['iOS']}, {'ProvisionsAllDevices': False}, {'TeamIdentifier': ['OTHER12345']},
+                       {'DeveloperCertificates': [b'other']}, {'ExpirationDate': datetime(2000, 1, 1)},
+                       {'Entitlements': {**claims, 'keychain-access-groups': [app_id]}}):
+            with self.subTest(change=change), self.assertRaises(dmg.DeliveryError):
+                dmg.touch_id_claims({**profile, **change}, team, bundle, fingerprint)
+        env = {'AEGIS_APPLE_TEAM_ID': team, 'AEGIS_MACOS_DEVELOPER_ID': 'Developer ID Application: Test (' + team + ')',
+               'AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT': fingerprint, 'AEGIS_MACOS_TOUCH_ID_PROFILE_BASE64':
+               base64.b64encode(b'test profile').decode()}
+        with tempfile.TemporaryDirectory() as temporary, patch.object(dmg, 'verified_profile', return_value=profile):
+            root = Path(temporary)
+            app = root / 'Aegis Browser.app'
+            contents = app / 'Contents'
+            binary = contents / 'Frameworks/Aegis Browser Framework.framework/Aegis Browser Framework'
+            binary.parent.mkdir(parents=True)
+            (contents / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'Aegis Browser',
+                                                                 'CFBundleIdentifier': bundle}))
+            binary.write_bytes(b'.app.gcsa.aegis.webauthn\0')
+            with self.assertRaisesRegex(dmg.DeliveryError, '需要重新构建'):
+                with dmg.touch_id_entitlements(app, {}, env, root):
+                    self.fail('编译期团队为空的旧包不应进入签名步骤')
+            destination = contents / 'embedded.provisionprofile'
+            self.assertFalse(destination.exists())
+            binary.write_bytes(group.encode() + b'\0')
+            app_plist = root / 'base.plist'
+            original = {'com.apple.security.device.camera': True}
+            app_plist.write_bytes(plistlib.dumps(original))
+            base = {'app': str(app_plist), 'renderer': 'renderer.plist', 'gpu': 'gpu.plist'}
+            with patch.object(dmg, '_run', return_value=subprocess.CompletedProcess([], 0, plistlib.dumps(claims))):
+                with dmg.touch_id_entitlements(app, base, env, root) as result:
+                    self.assertEqual(plistlib.loads(Path(result['app']).read_bytes()), {**original, **claims})
+                    self.assertEqual(destination.read_bytes(), b'test profile')
+                    self.assertEqual(result['renderer'], base['renderer'])
+                    keychain = root / 'job.keychain-db'
+                    keychain.touch()
+                    commands = dmg.sign_plan(app, env['AEGIS_MACOS_DEVELOPER_ID'], str(keychain),
+                                             False, result, fingerprint)
+                    main = next(command for command in commands if '--sign' in command and command[-1] == str(app))
+                    self.assertEqual(main[main.index('--entitlements') + 1], result['app'])
+                    self.assertEqual(main[main.index('--sign') + 1], fingerprint)
+                    with self.assertRaisesRegex(dmg.DeliveryError, '临时签名'):
+                        dmg.sign_plan(app, '-', entitlements=result)
+            self.assertEqual(plistlib.loads(app_plist.read_bytes()), original)
+            with patch.object(dmg, '_run', return_value=subprocess.CompletedProcess([], 0, plistlib.dumps({}))):
+                with self.assertRaisesRegex(dmg.DeliveryError, '签名后'):
+                    with dmg.touch_id_entitlements(app, base, env, root):
+                        pass
+
     def test_distribution_signing_covers_nested_code_with_pinned_entitlements(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
