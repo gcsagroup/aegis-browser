@@ -56,10 +56,18 @@ branding_path_component = "gcsa_aegis"
 branding_path_product = "chromium"
 branding_file_path = "//chrome/app/theme/gcsa_aegis/BRANDING"
 
-# macOS 开发版与发行版使用相同的 H.264/AAC 配置，使本地复测覆盖实际播放路径。
-# 发行含这些编解码器的构建时仍需核对相应许可。
-proprietary_codecs = true
-ffmpeg_branding = "Chrome"
+# macOS 通过 VideoToolbox 和 AudioToolbox 处理 H.264、HEVC 和 AAC。
+# 共用桌面预设也支持 Linux。GN 读取 args.gn 时尚未提供 host_os。
+if (path_exists("/System/Library/Frameworks/VideoToolbox.framework")) {
+  ffmpeg_branding = "Chromium"
+  proprietary_codecs = true
+  aegis_prefer_platform_decoders = true
+  media_use_openh264 = false
+  enable_ffmpeg_video_decoders = false
+} else {
+  ffmpeg_branding = "Chrome"
+  proprietary_codecs = true
+}
 
 # Enable official-ish optimizations without claiming Google branding
 is_official_build = false

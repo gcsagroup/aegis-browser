@@ -38,13 +38,13 @@ Chromium 上游三平台任务使用 `stage`。首次成功后，从 `acceptance
 
 `kProductVersion` 和全局递增的 `kMacInstallSerial` 在同一个版本头中维护，升号工具一并生成桌面补丁。旧提交缺少安装序号时取 `S=N`。手动分配前核对现有上游候选和渠道版本，若有高于源码的已用序号，使用 `bump-mac-product.py --mac-install-serial <S>` 传入大于已用序号的值。
 
-Sparkle `sparkle:version` 与 App 的 `CFBundleVersion` 使用相同的 4/2/2 编码 `(9000 + S // 10000).(S // 100 % 100).(S % 100)`，`S` 的范围为 1 至 9999999。换组演算示例为 `9.2.0.378 / 9000.3.78 → 9.2.1.1 / 9000.3.79 → 9.2.1.2 / 9000.3.80`。appcast 的 `sparkle:shortVersionString` 保留四段产品版本。App 的 `CFBundleShortVersionString` 按当前预览策略固定为 `0.8.0`，内核版本留在 `AegisChromiumVersion`。
+Sparkle `sparkle:version` 与 App 的 `CFBundleVersion` 使用相同的 4/2/2 编码 `(9000 + S // 10000).(S // 100 % 100).(S % 100)`，`S` 的范围为 1 至 9999999。换组演算示例为 `9.2.0.378 / 9000.3.78 → 9.2.1.1 / 9000.3.79 → 9.2.1.2 / 9000.3.80`。appcast 的 `sparkle:shortVersionString` 保留四段产品版本。旧预览线及桥接版的 `CFBundleShortVersionString` 使用 `0.8.0`。切换后取产品版本前三段。内核版本单独写入 `AegisChromiumVersion`。
 
 ## 渠道与恢复
 
 Ver 7.5（348）的更新器从仓库 Latest 识别严格按 `v主.次.修订.构建` 命名的 Release，第一次安装需要按旧版界面提示完成。macOS stable 正式发行包含 `GCSA-aegis-<四段版本>-mac-arm64.dmg` 和已签署的 `appcast.xml`。新版使用固定更新源 [macOS appcast](https://raw.githubusercontent.com/gcsagroup/aegis-browser/macos-stable/appcast.xml)。iOS、Android 和旧三段 Mac 发布流程保留各自的平台标签。
 
-切换时先用 `v9.2.0.379` 作桥接。它使用安装序号 379，仍能被 348 识别。桥接版成为 Latest 并发布稳定 appcast 后，验收从 348 安装并重启、从桥接版经 Sparkle 安装 `v0.8.0.1`，再切换公开 Latest。新版本使用安装序号 380 或更高，后续独立递增。新线的 Finder Short 取产品前三段，产品 build 容量为七位，安装序号仍按 Apple 4/2/2 编码。
+上游 #376 将源码推进到 `10.1.0.394`。桥接版使用裸 tag `v10.1.0.395`、安装序号 395（`9000.3.95`）。发版时，先让桥接版成为 Latest 并发布稳定 appcast。验收旧客户端 348 和 394 都能识别并安装桥接版，重启后经 Sparkle 升级到 `v0.8.0.1`，再切换公开 Latest。这个首包使用安装序号 396（`9000.3.96`）。后续安装序号独立递增，每组产品版本的 build 可用七位。
 
 桥接版须通过 `macos-stable.yml` 的 `release` 发布，将桥接源码、安装序号和封存资产的摘要写入正式发行记录。首次重置时，若 Latest 和稳定渠道仍指向桥接版，发布器从本次 `main` 提交的历史核对桥接 tag 的源码和安装序号，将公开 ARM64 DMG 的 SHA-256 和字节一致的两份 appcast 的 SHA-256 与该记录逐项核对。预检读取 GitHub 元数据和 appcast。若重置版已成为 Latest，重跑用重置版自身的验收资产恢复渠道写入。
 

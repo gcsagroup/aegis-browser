@@ -152,8 +152,8 @@ class Repository:
 
 def accepted_bridge():
     bridge, first = pub.sparkle.BRIDGE_PRODUCT, pub.sparkle.FIRST_RESET_PRODUCT
-    bridge_source, bundle = 'b' * 40, '9000.3.79'
-    state = Repository(first, 380)
+    bridge_source, bundle = 'b' * 40, '9000.3.95'
+    state = Repository(first, 396)
     filename = f'GCSA-aegis-{bridge}-mac-arm64.dmg'
     feed = pkg.appcast(bridge, bundle, filename, 3, base64.b64encode(bytes(64)).decode())
     state.feed = dict(source_file(feed), sha='bridge-blob')
@@ -170,7 +170,7 @@ def accepted_bridge():
     state.reads = {
         'git/ref/tags/v' + bridge: {'object': {'type': 'commit', 'sha': bridge_source}},
         f'compare/{bridge_source}...{SOURCE}': {'status': 'ahead', 'merge_base_commit': {'sha': bridge_source}},
-        f'contents/{pub.HEADER}?ref={bridge_source}': source_header(bridge, 379),
+        f'contents/{pub.HEADER}?ref={bridge_source}': source_header(bridge, 395),
     }
     return state, feed
 
@@ -591,16 +591,21 @@ class StableChannelTests(unittest.TestCase):
                 pub.ensure_forward(new[0], chain[i][1], *new)
 
     def test_mac_product_cutover_requires_the_bridge_and_monotonic_install_serial(self):
-        before = ('9.2.0.378', '9000.3.78')
-        bridge = ('9.2.0.379', '9000.3.79')
-        first = ('0.8.0.1', '9000.3.80')
-        next_patch = ('0.8.1.1', '9000.3.81')
+        before = ('10.1.0.394', '9000.3.94')
+        bridge = ('10.1.0.395', '9000.3.95')
+        first = ('0.8.0.1', '9000.3.96')
+        next_patch = ('0.8.1.1', '9000.3.97')
+        for old_client in ('7.5.0.348', before[0]):
+            self.assertGreater(pub.sparkle.product_parts(bridge[0]), pub.sparkle.product_parts(old_client))
+        for product, serial in ((bridge[0], 394), (first[0], 395), (first[0], 397)):
+            with self.subTest(product=product, serial=serial), self.assertRaisesRegex(ValueError, '安装序号'):
+                pub.sparkle.bundle_version(product, serial)
         pub.ensure_forward(*bridge, *before)
         pub.ensure_forward(*first, *bridge)
         pub.ensure_forward(*next_patch, *first)
         for attempted, current in (
                 (first, before), (next_patch, bridge),
-                (('0.8.0.1', bridge[1]), bridge), (('9.2.0.379', '9000.3.99'), first)):
+                (('0.8.0.1', bridge[1]), bridge), (('10.1.0.395', '9000.3.99'), first)):
             with self.subTest(attempted=attempted, current=current), self.assertRaises(ValueError):
                 pub.ensure_forward(*attempted, *current)
         with patch.object(pub, 'read_channel', return_value=(None, None)), patch.object(pub, 'api', return_value=None):
@@ -645,10 +650,10 @@ class StableChannelTests(unittest.TestCase):
                     pub.plan_release(first, SOURCE, stage_only=True)
             state.latest['assets'] = [appcast, dmg]
             other_signature = base64.b64encode(b's' * 64).decode()
-            other_feed = pkg.appcast(bridge, '9000.3.79', filename, 3, other_signature)
+            other_feed = pkg.appcast(bridge, '9000.3.95', filename, 3, other_signature)
             for label, channel in (
-                    ('different enclosure size', pkg.appcast(bridge, '9000.3.79', filename, 4, signature)),
-                    ('different bundle', pkg.appcast(bridge, '9000.3.78', filename, 3, signature)),
+                    ('different enclosure size', pkg.appcast(bridge, '9000.3.95', filename, 4, signature)),
+                    ('different bundle', pkg.appcast(bridge, '9000.3.94', filename, 3, signature)),
                     ('different signature', other_feed),
                     ('different bytes', feed + b'\n'),
             ):
@@ -685,17 +690,17 @@ class StableChannelTests(unittest.TestCase):
         header = f'contents/{pub.HEADER}?ref={bridge_source}'
         with patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
             with self.assertRaisesRegex(ValueError, r'macos-stable\.yml'):
-                pub.guard_versions(first, '9000.3.80')
+                pub.guard_versions(first, '9000.3.96')
             for endpoint, bad, error in (
                     (ref, None, '缺少正式源码标签'),
                     (compare, {'status': 'diverged', 'merge_base_commit': {'sha': SOURCE}}, '不在当前主线'),
                     (header, source_header(bridge), '安装序号与源码不符'),
-                    (header, source_header(bridge, 378), '安装序号与源码不符'),
+                    (header, source_header(bridge, 394), '安装序号与源码不符'),
             ):
                 with self.subTest(endpoint=endpoint), patch.dict(state.reads, {endpoint: bad}):
                     with self.assertRaisesRegex(ValueError, error):
                         pub.plan_release(first, SOURCE)
-            bad_bundle = dict(meta['acceptance'], bundleVersion='9000.3.78')
+            bad_bundle = dict(meta['acceptance'], bundleVersion='9000.3.94')
             with patch.dict(state.latest, body='联合发行说明'), self.assertRaisesRegex(ValueError, '缺少正式发行记录'):
                 pub.plan_release(first, SOURCE)
             for changes, error in (
@@ -717,7 +722,7 @@ class StableChannelTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), \
              patch.object(pub, 'command', state.command):
             path = Path(temporary)
-            for version, serial, source in ((bridge, 379, bridge_source), (first, 380, SOURCE)):
+            for version, serial, source in ((bridge, 395, bridge_source), (first, 396, SOURCE)):
                 with self.subTest(version=version):
                     state.version, state.serial, state.source = version, serial, source
                     state.ref = state.release = None
@@ -736,7 +741,7 @@ class StableChannelTests(unittest.TestCase):
                     self.assertEqual(pub.read_channel()[1], previous_feed)
                     if version == bridge:
                         with self.assertRaisesRegex(ValueError, '桥接包'):
-                            pub.guard_versions(first, '9000.3.80', head=SOURCE)
+                            pub.guard_versions(first, '9000.3.96', head=SOURCE)
                         state.reads = {
                             'git/ref/tags/v' + bridge: state.ref,
                             f'compare/{source}...{SOURCE}': {'status': 'ahead', 'merge_base_commit': {'sha': source}},

@@ -9,6 +9,7 @@ final class AegisUITests: XCTestCase {
         navigate(app, to: "http://127.0.0.1:8768/article")
         XCTAssertTrue(app.webViews.staticTexts["城市绿地观察"].firstMatch.waitForExistence(timeout: 12))
         tapBrowserButton("page-protection", in: app)
+        app.buttons["site-details"].tap()
         XCTAssertTrue(app.staticTexts["site-privacy-status"].waitForExistence(timeout: 6))
         let control = app.buttons["site-location-permission"]
         if #available(iOS 27, *) {

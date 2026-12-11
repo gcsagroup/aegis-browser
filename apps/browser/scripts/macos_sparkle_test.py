@@ -20,8 +20,10 @@ class MacUpdatesTest(unittest.TestCase):
     test_url = 'http://127.0.0.1:18342/appcast.xml'
 
     def test_product_short_version_keeps_chromium_build(self):
+        self.assertEqual(client.short_version('10.1.0.395'), '0.8.0')
+        self.assertEqual(client.short_version('0.8.1.1'), '0.8.1')
         self.assertEqual(client.short_version('8.0.0.362'), '0.8.0')
-        self.assertEqual(client.short_version('7.6.0.349'), client.MARKETING_VERSION)
+        self.assertEqual(client.short_version('7.6.0.349'), '0.8.0')
         self.assertEqual(client.bundle_version('8.0.0.362'), '9000.3.62')
         self.assertFalse(client.is_chromium_version('8.0.0.362'))
         self.assertFalse(client.is_chromium_version('8.0.0'))

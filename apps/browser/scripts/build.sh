@@ -15,7 +15,9 @@ fi
 
 cd "$SRC"
 
-if [[ ! -f "$OUT/build.ninja" ]]; then
+if [[ ! -f "$OUT/build.ninja" ]] || {
+  [[ "$OUT" == "$SRC/out/AegisLocalDev" ]] && ! gn_args_match "$ARGS_FILE" "$OUT/args.gn"
+}; then
   echo "Generating $OUT with aegis.gn args…"
   gn gen "$OUT" --args="$(cat "$ARGS_FILE")"
 fi

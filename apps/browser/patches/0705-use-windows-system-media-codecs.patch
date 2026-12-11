@@ -1,0 +1,537 @@
+From a5f04c209f6f3baf8718d0ddcf710f24095c13f8 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?Windows=20=E6=8C=89=E8=AE=BE=E5=A4=87=E8=83=BD?=
+ =?UTF-8?q?=E5=8A=9B=E9=80=89=E6=8B=A9=E7=B3=BB=E7=BB=9F=E8=A7=86=E9=A2=91?=
+ =?UTF-8?q?=E8=A7=A3=E7=A0=81=E4=B8=8E=20AAC=20=E8=A7=A3=E7=A0=81?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ media/base/win/mf_helpers.cc                  | 22 ++++--
+ media/base/win/mf_helpers.h                   |  3 +-
+ media/base/win/mf_helpers_unittest.cc         | 30 ++++++++
+ media/filters/audio_decoder_unittest.cc       | 68 +++++++++++++++++++
+ .../win/media_foundation_audio_decoder.cc     | 61 ++++++++++++++---
+ .../win/media_foundation_audio_decoder.h      |  3 +
+ .../gpu/windows/supported_profile_helpers.cc  | 36 ++++++----
+ .../supported_profile_helpers_unittest.cc     | 35 ++++++++--
+ .../services/gpu_mojo_media_client_win.cc     |  9 +++
+ 9 files changed, 233 insertions(+), 34 deletions(-)
+
+diff --git a/media/base/win/mf_helpers.cc b/media/base/win/mf_helpers.cc
+index e121ba1f9c78d8583b0b6c5eb35361be4f9703b8..30d79f95fab630e085ef270bde2af6e1ee2e21c9 100644
+--- a/media/base/win/mf_helpers.cc
++++ b/media/base/win/mf_helpers.cc
+@@ -16,6 +16,7 @@
+ #include <wrl.h>
+ 
+ #include <algorithm>
++#include <limits>
+ #include <optional>
+ #include <string_view>
+ 
+@@ -515,7 +516,8 @@ HRESULT GetDefaultAudioType(const AudioDecoderConfig decoder_config,
+ 
+ #if BUILDFLAG(USE_PROPRIETARY_CODECS)
+ HRESULT GetAacAudioType(const AudioDecoderConfig& decoder_config,
+-                        IMFMediaType** media_type_out) {
++                        IMFMediaType** media_type_out,
++                        bool adts_payload) {
+   DVLOG(1) << __func__;
+ 
+   ComPtr<IMFMediaType> media_type;
+@@ -523,6 +525,11 @@ HRESULT GetAacAudioType(const AudioDecoderConfig& decoder_config,
+ 
+   const auto& extra_data = decoder_config.extra_data();
+ 
++  constexpr size_t kAacPrefixSize =
++      sizeof(HEAACWAVEINFO) - sizeof(WAVEFORMATEX);
++  if (extra_data.size() > std::numeric_limits<WORD>::max() - kAacPrefixSize) {
++    return MF_E_INVALIDMEDIATYPE;
++  }
+   size_t wave_format_size = sizeof(HEAACWAVEINFO) + extra_data.size();
+   std::vector<uint8_t> wave_format_buffer(wave_format_size);
+   // TODO(crbug.com/40285824): Spanify this usage. This is somewhat iffy from
+@@ -534,13 +541,13 @@ HRESULT GetAacAudioType(const AudioDecoderConfig& decoder_config,
+   aac_wave_format->wfx.nChannels = decoder_config.channels();
+   aac_wave_format->wfx.wBitsPerSample = decoder_config.bytes_per_channel() * 8;
+   aac_wave_format->wfx.nSamplesPerSec = decoder_config.samples_per_second();
+-  aac_wave_format->wfx.nAvgBytesPerSec =
+-      decoder_config.samples_per_second() * decoder_config.bytes_per_frame();
++  // 解码配置没有压缩流的平均码率。
++  aac_wave_format->wfx.nAvgBytesPerSec = 0;
+   aac_wave_format->wfx.nBlockAlign = 1;
+ 
+   size_t extra_size = wave_format_size - sizeof(WAVEFORMATEX);
+   aac_wave_format->wfx.cbSize = static_cast<WORD>(extra_size);
+-  aac_wave_format->wPayloadType = 0;  // RAW AAC
++  aac_wave_format->wPayloadType = adts_payload ? 1 : 0;
+   aac_wave_format->wAudioProfileLevelIndication =
+       0xFE;                          // no audio profile specified
+   aac_wave_format->wStructType = 0;  // audio specific config follows
+@@ -556,6 +563,13 @@ HRESULT GetAacAudioType(const AudioDecoderConfig& decoder_config,
+   RETURN_IF_FAILED(MFInitMediaTypeFromWaveFormatEx(
+       media_type.Get(), reinterpret_cast<const WAVEFORMATEX*>(aac_wave_format),
+       wave_format_size));
++  RETURN_IF_FAILED(media_type->SetUINT32(MF_MT_AAC_PAYLOAD_TYPE,
++                                         aac_wave_format->wPayloadType));
++  auto format_data =
++      base::span(wave_format_buffer).subspan(sizeof(WAVEFORMATEX));
++  RETURN_IF_FAILED(
++      media_type->SetBlob(MF_MT_USER_DATA, format_data.data(),
++                          base::checked_cast<UINT32>(format_data.size())));
+   *media_type_out = media_type.Detach();
+   return S_OK;
+ }
+diff --git a/media/base/win/mf_helpers.h b/media/base/win/mf_helpers.h
+index 8572e20f27b7717d86138660f87566503e8a6b30..b76e008005e529ef32d7660391b1329bcaeb1ab3 100644
+--- a/media/base/win/mf_helpers.h
++++ b/media/base/win/mf_helpers.h
+@@ -153,7 +153,8 @@ GetDefaultAudioType(const AudioDecoderConfig decoder_config,
+ // and copy the extra_data from the decoder_config into the
+ // returned IMFMediaType.
+ MEDIA_EXPORT HRESULT GetAacAudioType(const AudioDecoderConfig& decoder_config,
+-                                     IMFMediaType** media_type_out);
++                                     IMFMediaType** media_type_out,
++                                     bool adts_payload = false);
+ #endif  // BUILDFLAG(USE_PROPRIETARY_CODECS)
+ 
+ #if BUILDFLAG(ENABLE_PLATFORM_AC4_AUDIO)
+diff --git a/media/base/win/mf_helpers_unittest.cc b/media/base/win/mf_helpers_unittest.cc
+index bf6341fc3f5acb9edb371a10ab7daca88828adb1..a1e8960c82976dfd3834a1dcc720f29c850bc337 100644
+--- a/media/base/win/mf_helpers_unittest.cc
++++ b/media/base/win/mf_helpers_unittest.cc
+@@ -9,12 +9,42 @@
+ #include <wrl/client.h>
+ 
+ #include "base/memory/scoped_refptr.h"
++#include "media/base/audio_decoder_config.h"
+ #include "media/base/video_frame.h"
++#include "media/base/win/mf_initializer.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+ namespace media {
+ namespace {
+ 
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++TEST(MFHelpersTest, AacLcMediaTypeMatchesInputFraming) {
++  ASSERT_TRUE(InitializeMediaFoundation());
++  for (bool adts : {false, true}) {
++    std::vector<uint8_t> asc =
++        adts ? std::vector<uint8_t>{} : std::vector<uint8_t>{0x11, 0x90};
++    AudioDecoderConfig config(AudioCodec::kAAC, kSampleFormatF32,
++                              ChannelLayoutConfig::Stereo(), 48000, asc,
++                              EncryptionScheme::kUnencrypted);
++    Microsoft::WRL::ComPtr<IMFMediaType> type;
++    ASSERT_TRUE(SUCCEEDED(GetAacAudioType(config, &type, adts)));
++    GUID subtype = GUID_NULL;
++    ASSERT_TRUE(SUCCEEDED(type->GetGUID(MF_MT_SUBTYPE, &subtype)));
++    EXPECT_EQ(subtype, MFAudioFormat_AAC);
++    EXPECT_EQ(MFGetAttributeUINT32(type.Get(), MF_MT_AAC_PAYLOAD_TYPE, 0),
++              adts ? 1u : 0u);
++    UINT32 size = 0;
++    ASSERT_TRUE(SUCCEEDED(type->GetBlobSize(MF_MT_USER_DATA, &size)));
++    ASSERT_EQ(size, 12u + asc.size());
++    std::vector<uint8_t> data(size);
++    ASSERT_TRUE(
++        SUCCEEDED(type->GetBlob(MF_MT_USER_DATA, data.data(), size, nullptr)));
++    EXPECT_EQ(data[0], adts ? 1 : 0);
++    EXPECT_EQ(base::span(data).subspan(12u), base::span(asc));
++  }
++}
++#endif
++
+ TEST(MFHelpersTest, CreateSampleFromTextureDoesNotLeakUninitializedMemory) {
+   Microsoft::WRL::ComPtr<ID3D11Device> device;
+   Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+diff --git a/media/filters/audio_decoder_unittest.cc b/media/filters/audio_decoder_unittest.cc
+index 77fcf955c607473a384d074509e03c1137c41e5d..d513ad5e47c8b1a4b24d6afb1cfe1c2136b5753b 100644
+--- a/media/filters/audio_decoder_unittest.cc
++++ b/media/filters/audio_decoder_unittest.cc
+@@ -70,6 +70,10 @@
+ #if BUILDFLAG(IS_WIN)
+ #include "base/win/scoped_com_initializer.h"
+ #include "media/filters/win/media_foundation_audio_decoder.h"
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++#include "base/test/bind.h"
++#include "media/formats/mpeg/adts_constants.h"
++#endif
+ #endif
+ 
+ #if BUILDFLAG(USE_PROPRIETARY_CODECS)
+@@ -1562,6 +1566,70 @@ INSTANTIATE_TEST_SUITE_P(AudioToolbox,
+                          Combine(Values(AudioDecoderType::kAudioToolbox),
+                                  ValuesIn(kXheAacTestParams)));
+ #elif BUILDFLAG(IS_WIN)
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++TEST(MediaFoundationAegisAacTest, DecodesRawAndAdtsToPcm) {
++  base::test::TaskEnvironment task_environment;
++  base::win::ScopedCOMInitializer com_initializer;
++  auto file = ReadTestDataFile("sfx.adts");
++  ASSERT_TRUE(file);
++  auto bytes = base::span(*file);
++  auto first_header = ADTSStreamParser::ParseHeader(bytes);
++  ASSERT_TRUE(first_header);
++  ASSERT_TRUE(MediaFoundationAudioDecoder::SupportsAacLc());
++  enum class Framing { kRawWithAsc, kAdtsWithAsc, kAdtsWithoutAsc };
++  for (auto framing : {Framing::kRawWithAsc, Framing::kAdtsWithAsc,
++                       Framing::kAdtsWithoutAsc}) {
++    SCOPED_TRACE(static_cast<int>(framing));
++    auto decoder = MediaFoundationAudioDecoder::Create();
++    ASSERT_TRUE(decoder);
++    auto asc = first_header->extra_data;
++    if (framing == Framing::kAdtsWithoutAsc) {
++      asc.clear();
++    }
++    AudioDecoderConfig config(
++        AudioCodec::kAAC, kSampleFormatF32,
++        ChannelLayoutConfig::FromLayout(first_header->channel_layout),
++        first_header->sample_rate, asc, EncryptionScheme::kUnencrypted);
++    int output_frames = 0;
++    base::test::TestFuture<DecoderStatus> init;
++    decoder->Initialize(
++        config, nullptr, init.GetCallback(),
++        base::BindLambdaForTesting([&](scoped_refptr<AudioBuffer> audio) {
++          EXPECT_EQ(audio->sample_rate(), first_header->sample_rate);
++          output_frames += audio->frame_count();
++        }),
++        base::DoNothing());
++    ASSERT_TRUE(init.Get().is_ok());
++    auto remaining = bytes;
++    base::TimeDelta timestamp;
++    while (!remaining.empty()) {
++      auto header = ADTSStreamParser::ParseHeader(remaining);
++      ASSERT_TRUE(header);
++      ASSERT_LE(header->frame_size, remaining.size());
++      ASSERT_GT(header->frame_size, static_cast<size_t>(kADTSHeaderSizeNoCrc));
++      auto packet = remaining.take_first(header->frame_size);
++      if (framing == Framing::kRawWithAsc) {
++        const size_t header_size =
++            (packet[1] & 1) ? kADTSHeaderSizeNoCrc : kADTSHeaderSizeWithCrc;
++        packet = packet.subspan(header_size);
++      }
++      auto buffer = DecoderBuffer::CopyFrom(packet);
++      auto duration = base::Seconds(static_cast<double>(header->sample_count) /
++                                    header->sample_rate);
++      buffer->set_timestamp(timestamp);
++      buffer->set_duration(duration);
++      timestamp += duration;
++      base::test::TestFuture<DecoderStatus> decoded;
++      decoder->Decode(std::move(buffer), decoded.GetCallback());
++      ASSERT_TRUE(decoded.Get().is_ok());
++    }
++    base::test::TestFuture<DecoderStatus> drained;
++    decoder->Decode(DecoderBuffer::CreateEOSBuffer(), drained.GetCallback());
++    ASSERT_TRUE(drained.Get().is_ok());
++    EXPECT_GT(output_frames, 0);
++  }
++}
++#endif
+ INSTANTIATE_TEST_SUITE_P(MediaFoundation,
+                          AudioDecoderTest,
+                          Combine(Values(AudioDecoderType::kMediaFoundation),
+diff --git a/media/filters/win/media_foundation_audio_decoder.cc b/media/filters/win/media_foundation_audio_decoder.cc
+index ed9529f3d65901a2d8d060ed23cad9cccc983cf2..5ac0917e8549a1280d1b91425398803aa3d8a505 100644
+--- a/media/filters/win/media_foundation_audio_decoder.cc
++++ b/media/filters/win/media_foundation_audio_decoder.cc
+@@ -26,6 +26,9 @@
+ #include "media/base/win/hresults.h"
+ #include "media/base/win/mf_helpers.h"
+ #include "media/base/win/mf_initializer.h"
++#include "media/formats/mpeg/adts_constants.h"
++#include "media/formats/mpeg/adts_stream_parser.h"
++#include "media/media_buildflags.h"
+ 
+ namespace media {
+ 
+@@ -100,11 +103,13 @@ std::optional<MFT_REGISTER_TYPE_INFO> GetTypeInfo(
+ #endif
+ #if BUILDFLAG(USE_PROPRIETARY_CODECS)
+     case AudioCodec::kAAC:
+-      if (config.profile() == AudioCodecProfile::kXHE_AAC &&
+-          base::win::GetVersion() >= base::win::Version::WIN11_22H2) {
++      if ((config.profile() == AudioCodecProfile::kXHE_AAC &&
++           base::win::GetVersion() >= base::win::Version::WIN11_22H2) ||
++          (BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS) &&
++           config.profile() == AudioCodecProfile::kUnknown)) {
+         return MFT_REGISTER_TYPE_INFO{MFMediaType_Audio, MFAudioFormat_AAC};
+       }
+-      [[fallthrough]];
++      return std::nullopt;
+ #endif
+ #if BUILDFLAG(ENABLE_PLATFORM_AC4_AUDIO)
+     case AudioCodec::kAC4:
+@@ -115,7 +120,9 @@ std::optional<MFT_REGISTER_TYPE_INFO> GetTypeInfo(
+   }
+ }
+ 
+-bool PopulateInputSample(IMFSample* sample, const DecoderBuffer& input) {
++bool PopulateInputSample(IMFSample* sample,
++                         const DecoderBuffer& input,
++                         base::span<const uint8_t> payload) {
+   Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer;
+   HRESULT hr = sample->GetBufferByIndex(0, &buffer);
+   RETURN_ON_HR_FAILURE(hr, "Failed to get buffer from sample", false);
+@@ -131,11 +138,11 @@ bool PopulateInputSample(IMFSample* sample, const DecoderBuffer& input) {
+   auto destination = UNSAFE_BUFFERS(base::span(destination_ptr, max_length));
+ 
+   RETURN_ON_FAILURE(!current_length, "Input length is zero", false);
+-  RETURN_ON_FAILURE(input.size() <= max_length, "Input length is too long",
++  RETURN_ON_FAILURE(payload.size() <= max_length, "Input length is too long",
+                     false);
+-  destination.copy_prefix_from(input);
++  destination.copy_prefix_from(payload);
+ 
+-  hr = buffer->SetCurrentLength(input.size());
++  hr = buffer->SetCurrentLength(payload.size());
+   RETURN_ON_HR_FAILURE(hr, "Failed to set buffer length", false);
+ 
+   hr = buffer->Unlock();
+@@ -174,6 +181,16 @@ MediaFoundationAudioDecoder::Create() {
+              : nullptr;
+ }
+ 
++// static
++bool MediaFoundationAudioDecoder::SupportsAacLc() {
++  MediaFoundationAudioDecoder probe;
++  // 48 kHz 双声道 AAC-LC 的 AudioSpecificConfig。
++  probe.config_ = AudioDecoderConfig(
++      AudioCodec::kAAC, kSampleFormatF32, ChannelLayoutConfig::Stereo(), 48000,
++      {0x11, 0x90}, EncryptionScheme::kUnencrypted);
++  return SUCCEEDED(probe.CreateDecoder());
++}
++
+ MediaFoundationAudioDecoder::MediaFoundationAudioDecoder() = default;
+ 
+ MediaFoundationAudioDecoder::~MediaFoundationAudioDecoder() = default;
+@@ -263,13 +280,33 @@ void MediaFoundationAudioDecoder::Decode(scoped_refptr<DecoderBuffer> buffer,
+     has_reset_ = false;
+   }
+ 
+-  auto sample = CreateEmptySampleWithBuffer(buffer->size(), 0);
++  base::span<const uint8_t> payload(*buffer);
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++  // MSE 可能给有 AudioSpecificConfig 的 AAC 样本加 ADTS 头。只有完整单帧
++  // 才去掉头部；来自文件与 WebCodecs 的原始样本保持原样。
++  if (config_.codec() == AudioCodec::kAAC &&
++      config_.profile() != AudioCodecProfile::kXHE_AAC &&
++      !config_.extra_data().empty() && payload.front() == 0xff) {
++    auto header = ADTSStreamParser::ParseHeader(payload);
++    if (header && header->frame_size == payload.size() &&
++        header->sample_count == kSamplesPerAACFrame) {
++      const size_t header_size =
++          (payload[1] & 1) ? kADTSHeaderSizeNoCrc : kADTSHeaderSizeWithCrc;
++      if (payload.size() <= header_size) {
++        std::move(decode_cb_bound).Run(DecoderStatus::Codes::kFailed);
++        return;
++      }
++      payload = payload.subspan(header_size);
++    }
++  }
++#endif
++  auto sample = CreateEmptySampleWithBuffer(payload.size(), 0);
+   if (!sample) {
+     std::move(decode_cb_bound).Run(DecoderStatus::Codes::kFailed);
+     return;
+   }
+ 
+-  if (!PopulateInputSample(sample.Get(), *buffer)) {
++  if (!PopulateInputSample(sample.Get(), *buffer, payload)) {
+     std::move(decode_cb_bound).Run(DecoderStatus::Codes::kFailed);
+     return;
+   }
+@@ -380,7 +417,11 @@ HRESULT MediaFoundationAudioDecoder::CreateDecoder() {
+   Microsoft::WRL::ComPtr<IMFMediaType> input_type;
+   if (config_.codec() == AudioCodec::kAAC) {
+ #if BUILDFLAG(USE_PROPRIETARY_CODECS)
+-    RETURN_IF_FAILED(GetAacAudioType(config_, &input_type));
++    // WebCodecs 未提供 description 时，AAC 样本本身必须是 ADTS。
++    const bool adts_payload = BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS) &&
++                              config_.extra_data().empty() &&
++                              config_.profile() != AudioCodecProfile::kXHE_AAC;
++    RETURN_IF_FAILED(GetAacAudioType(config_, &input_type, adts_payload));
+ #else
+     return E_NOTIMPL;
+ #endif
+diff --git a/media/filters/win/media_foundation_audio_decoder.h b/media/filters/win/media_foundation_audio_decoder.h
+index 5cff3a4f8fab25e7d8761457aec523cb295afe92..67919064952f448aad3d9e78a26f5917f1fba502 100644
+--- a/media/filters/win/media_foundation_audio_decoder.h
++++ b/media/filters/win/media_foundation_audio_decoder.h
+@@ -31,6 +31,9 @@ class MEDIA_EXPORT MediaFoundationAudioDecoder : public AudioDecoder {
+   // returns nullptr if not.
+   static std::unique_ptr<MediaFoundationAudioDecoder> Create();
+ 
++  // 检查系统能否实际为 AAC-LC 配置输入与 PCM 输出。
++  static bool SupportsAacLc();
++
+   MediaFoundationAudioDecoder();
+ 
+   MediaFoundationAudioDecoder(const MediaFoundationAudioDecoder&) = delete;
+diff --git a/media/gpu/windows/supported_profile_helpers.cc b/media/gpu/windows/supported_profile_helpers.cc
+index 01b833a0f0d7ab25b51150d02a873cb817a00b0d..55064685741e172326538de3c4aa583fc7d8b36a 100644
+--- a/media/gpu/windows/supported_profile_helpers.cc
++++ b/media/gpu/windows/supported_profile_helpers.cc
+@@ -13,6 +13,7 @@
+ #include "media/base/media_switches.h"
+ #include "media/base/video_codecs.h"
+ #include "media/gpu/windows/av1_guids.h"
++#include "media/media_buildflags.h"
+ 
+ namespace media {
+ 
+@@ -233,6 +234,17 @@ std::optional<SupportedResolutionRange> GetResolutionsForGUID(
+     max_landscape_resolution = res;
+   }
+ 
++  // 部分旧设备只支持标清或 720p。系统独占模式下也采用驱动返回的上限。
++  if (BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS) && !max_landscape_resolution) {
++    for (const gfx::Size& res :
++         {gfx::Size(1280, 720), gfx::Size(640, 480), gfx::Size(320, 240)}) {
++      if (video_device_wrapper->IsResolutionSupported(decoder_guid, res,
++                                                      format)) {
++        max_landscape_resolution = res;
++        break;
++      }
++    }
++  }
+   if (!max_landscape_resolution) {
+     return std::nullopt;
+   }
+@@ -359,22 +371,20 @@ SupportedResolutionRangeMap GetSupportedD3DVideoDecoderResolutions(
+   TRACE_EVENT0("gpu,startup", "GetSupportedD3DVideoDecoderResolutions");
+   SupportedResolutionRangeMap supported_resolutions;
+ 
+-  // We always insert support for H.264 regardless of the tests below. It's old
+-  // enough to be ubiquitous.
+-  //
+-  // On Windows 7 the maximum resolution supported by media foundation is
+-  // 1920 x 1088. We use 1088 to account for 16x16 macro-blocks.
+-  constexpr gfx::Size kDefaultMaxH264Resolution(1920, 1088);
+-  SupportedResolutionRange h264_profile;
+-  h264_profile.min_resolution = kMinResolution;
+-  h264_profile.max_landscape_resolution = kDefaultMaxH264Resolution;
+-
+   // We don't have a way to map DXVA support to specific H.264 profiles, so just
+   // mark all the common ones with the same level of support.
+   constexpr VideoCodecProfile kSupportedH264Profiles[] = {
+       H264PROFILE_BASELINE, H264PROFILE_MAIN, H264PROFILE_HIGH};
+-  for (const auto profile : kSupportedH264Profiles)
+-    supported_resolutions[profile] = h264_profile;
++
++  if constexpr (!BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)) {
++    // 保留上游 Chromium 对旧驱动的 H.264 默认值。
++    SupportedResolutionRange h264_profile;
++    h264_profile.min_resolution = kMinResolution;
++    h264_profile.max_landscape_resolution = gfx::Size(1920, 1088);
++    for (const auto profile : kSupportedH264Profiles) {
++      supported_resolutions[profile] = h264_profile;
++    }
++  }
+ 
+   if (!video_device_wrapper) {
+     return supported_resolutions;
+@@ -388,8 +398,6 @@ SupportedResolutionRangeMap GetSupportedD3DVideoDecoderResolutions(
+     if (profile_id == D3D11_DECODER_PROFILE_H264_VLD_NOFGT) {
+       auto result = GetResolutionsForGUID(video_device_wrapper, profile_id);
+ 
+-      // Unlike the other codecs, H.264 support is assumed up to 1080p, even if
+-      // our initial queries fail. If they fail, we use the defaults set above.
+       if (result) {
+         // All profiles of H.264 share the same minimum supported resolution, so
+         // we only query with one H.264 profile. Similar for other codec types.
+diff --git a/media/gpu/windows/supported_profile_helpers_unittest.cc b/media/gpu/windows/supported_profile_helpers_unittest.cc
+index 272776915a3e40aed10f8249de6e5d12f536e7c4..d2615f4f42f2736c0f3707b048126bad500685fd 100644
+--- a/media/gpu/windows/supported_profile_helpers_unittest.cc
++++ b/media/gpu/windows/supported_profile_helpers_unittest.cc
+@@ -19,6 +19,7 @@
+ #include "media/base/test_helpers.h"
+ #include "media/base/win/d3d11_mocks.h"
+ #include "media/gpu/windows/av1_guids.h"
++#include "media/media_buildflags.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+ using ::testing::_;
+@@ -121,8 +122,16 @@ class SupportedResolutionResolverTest : public ::testing::Test {
+ 
+   void AssertDefaultSupport(
+       const SupportedResolutionRangeMap& supported_resolutions,
+-      size_t expected_size = 3u) {
+-    ASSERT_EQ(expected_size, supported_resolutions.size());
++      size_t other_profiles = 0u) {
++    if constexpr (BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)) {
++      ASSERT_EQ(other_profiles, supported_resolutions.size());
++      for (const auto profile : kSupportedH264Profiles) {
++        EXPECT_FALSE(supported_resolutions.contains(profile));
++      }
++      return;
++    }
++    ASSERT_EQ(other_profiles + std::size(kSupportedH264Profiles),
++              supported_resolutions.size());
+     for (const auto profile : kSupportedH264Profiles) {
+       auto it = supported_resolutions.find(profile);
+       ASSERT_NE(it, supported_resolutions.end());
+@@ -142,8 +151,7 @@ class SupportedResolutionResolverTest : public ::testing::Test {
+ 
+     const auto supported_resolutions = GetSupportedD3D11VideoDecoderResolutions(
+         mock_d3d11_device_, gpu_workarounds_);
+-    AssertDefaultSupport(supported_resolutions,
+-                         std::size(kSupportedH264Profiles) + 1);
++    AssertDefaultSupport(supported_resolutions, 1u);
+ 
+     auto it = supported_resolutions.find(profile);
+     ASSERT_NE(it, supported_resolutions.end());
+@@ -181,7 +189,7 @@ TEST_F(SupportedResolutionResolverTest, WorkaroundsDisableAv1) {
+   ASSERT_EQ(av1_supported_res, supported_resolutions.end());
+ }
+ 
+-TEST_F(SupportedResolutionResolverTest, HasH264SupportByDefault) {
++TEST_F(SupportedResolutionResolverTest, H264FallbackWithoutDriverSupport) {
+   AssertDefaultSupport(
+       GetSupportedD3D11VideoDecoderResolutions(nullptr, gpu_workarounds_));
+ 
+@@ -221,6 +229,23 @@ TEST_F(SupportedResolutionResolverTest, WorkaroundsDisableVp92) {
+             supported_resolutions.end());
+ }
+ 
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++TEST_F(SupportedResolutionResolverTest, H264RequiresDriverConfiguration) {
++  EnableDecoders({D3D11_DECODER_PROFILE_H264_VLD_NOFGT});
++  SetMaxResolution(D3D11_DECODER_PROFILE_H264_VLD_NOFGT, gfx::Size());
++  auto resolutions = GetSupportedD3D11VideoDecoderResolutions(
++      mock_d3d11_device_, gpu_workarounds_);
++  EXPECT_TRUE(resolutions.empty());
++
++  const gfx::Size hd(1280, 720);
++  SetMaxResolution(D3D11_DECODER_PROFILE_H264_VLD_NOFGT, hd);
++  resolutions = GetSupportedD3D11VideoDecoderResolutions(mock_d3d11_device_,
++                                                         gpu_workarounds_);
++  ASSERT_EQ(resolutions.size(), std::size(kSupportedH264Profiles));
++  EXPECT_EQ(resolutions.at(H264PROFILE_MAIN).max_landscape_resolution, hd);
++}
++#endif
++
+ TEST_F(SupportedResolutionResolverTest, H264Supports4k) {
+   EnableDecoders({D3D11_DECODER_PROFILE_H264_VLD_NOFGT});
+   const auto supported_resolutions = GetSupportedD3D11VideoDecoderResolutions(
+diff --git a/media/mojo/services/gpu_mojo_media_client_win.cc b/media/mojo/services/gpu_mojo_media_client_win.cc
+index 9716800e4975555346b772fbc0780714aa043751..c2120786281d3f85f0e6cc3ec2f21734defe146a 100644
+--- a/media/mojo/services/gpu_mojo_media_client_win.cc
++++ b/media/mojo/services/gpu_mojo_media_client_win.cc
+@@ -101,6 +101,15 @@ class GpuMojoMediaClientWin final : public GpuMojoMediaClient {
+     }
+ #endif  // BUILDFLAG (ENABLE_PLATFORM_AC3_EAC3_AUDIO)
+ 
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++    // Windows N 或缺少媒体功能的设备不能仅凭系统版本宣称支持 AAC。
++    static const bool supports_aac_lc =
++        MediaFoundationAudioDecoder::SupportsAacLc();
++    if (!supports_aac_lc) {
++      return audio_configs;
++    }
++    audio_configs.emplace_back(AudioCodec::kAAC, AudioCodecProfile::kUnknown);
++#endif
+     if (base::win::GetVersion() >= base::win::Version::WIN11_22H2 &&
+         InitializeMediaFoundation()) {
+       audio_configs.emplace_back(AudioCodec::kAAC, AudioCodecProfile::kXHE_AAC);

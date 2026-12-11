@@ -29,7 +29,7 @@ FRAMEWORK = Path('Contents/Frameworks/Sparkle.framework')
 # Chromium 内核版本的独立键；补丁 0682 让升级检测读取它，而不是短版本。
 CHROMIUM_KEY = 'AegisChromiumVersion'
 FOUR_PART = r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}'
-BRIDGE_PRODUCT = '9.2.0.379'
+BRIDGE_PRODUCT = '10.1.0.395'
 FIRST_RESET_PRODUCT = '0.8.0.1'
 LEGACY_CLIENT = (7, 5, 0, 348)
 MAX_INSTALL_SERIAL = 9_999_999
@@ -80,6 +80,8 @@ def install_serial(product, serial=None):
     number = product_parts(product)[-1]
     serial = number if serial is None else serial
     require(type(serial) is int and 0 < serial <= MAX_INSTALL_SERIAL, 'Mac 安装序号必须在 1 至 9999999 内')
+    cutover_serial = {BRIDGE_PRODUCT: 395, FIRST_RESET_PRODUCT: 396}.get(product)
+    require(cutover_serial is None or serial == cutover_serial, '切换版本的 Mac 安装序号与源码不符')
     return serial
 
 
@@ -129,16 +131,15 @@ def verify_product(info, product, serial, *, stamped=False):
     return bundle
 
 
-# macOS 还没有 1.0.0。已发布的预览是 0.8.0，不能把内部 8.0.0.362 的前三段拿去当 Finder 版本。
-# 发 1.0.0 时再改这个常量。
-MARKETING_VERSION = '0.8.0'
+# 桥接版和先前预览版沿用已经展示给用户的 Finder 短版本。
+LEGACY_PREVIEW_SHORT_VERSION = '0.8.0'
 
 
 def short_version(product):
     parts = product_parts(product)
     if reset_train(parts):
         return '.'.join(map(str, parts[:3]))
-    return MARKETING_VERSION
+    return LEGACY_PREVIEW_SHORT_VERSION
 
 
 def is_chromium_version(value):

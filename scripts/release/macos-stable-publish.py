@@ -26,7 +26,7 @@ spec.loader.exec_module(sparkle)
 HEADER = 'apps/browser/overlay/' + sparkle.PRODUCT_HEADER.as_posix()
 
 # #309 首次引入 stable。到 #373 的基线为止，主线正式打包用第四段 N 生成安装版本。
-LEGACY_STABLE_MAIN = '7c6f1134850a07963ffdf7a71bc7788452044ece^..c6e68644f61dd17ef27889683b2d339fd88bd906'
+LEGACY_STABLE_MAIN = '7c6f1134850a07963ffdf7a71bc7788452044ece^..9ef752d65a9aac6f0f0817bda7ef3ddf7b732021'
 
 
 def require(value, message):
@@ -211,6 +211,7 @@ def latest_mac_bundle(latest, version, *, bridge_feed=None, head=None):
 
 
 def guard_versions(version, bundle, *, head=None):
+    sparkle.install_serial(version, sparkle.bundle_serial(bundle))
     old_sha, old_feed = read_channel()
     old_version = None
     if old_feed is not None:

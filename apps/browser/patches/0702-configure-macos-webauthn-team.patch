@@ -1,0 +1,24 @@
+From 224798f3769a081f6b78cd9b9bba93bef9bd75f1 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?=E4=B8=BA=20macOS=20=E6=9C=AC=E6=9C=BA=E9=AA=8C?=
+ =?UTF-8?q?=E8=AF=81=E5=99=A8=E9=85=8D=E7=BD=AE=E4=BA=A7=E5=93=81=E7=AD=BE?=
+ =?UTF-8?q?=E5=90=8D=E5=9B=A2=E9=98=9F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/app/theme/gcsa_aegis/BRANDING | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/chrome/app/theme/gcsa_aegis/BRANDING b/chrome/app/theme/gcsa_aegis/BRANDING
+index b2f88bfff9d526a024c39fdddf232947d79acf29..5f43bc827e3bdd0d0d5e8630488fb991ca7855fb 100644
+--- a/chrome/app/theme/gcsa_aegis/BRANDING
++++ b/chrome/app/theme/gcsa_aegis/BRANDING
+@@ -7,4 +7,4 @@ PRODUCT_INSTALLER_SHORTNAME=Aegis Browser Installer
+ COPYRIGHT=Copyright @LASTCHANGE_YEAR@ GCSA. All rights reserved.
+ MAC_BUNDLE_ID=app.gcsa.aegis
+ MAC_CREATOR_CODE=Cr24
+-MAC_TEAM_ID=
++MAC_TEAM_ID=R3JK7R29AC
