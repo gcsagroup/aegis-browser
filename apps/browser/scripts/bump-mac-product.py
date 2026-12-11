@@ -95,6 +95,9 @@ def advance(browser, requested=None, *, include_android=False):
         latest = source
         highest_build = source[-1]
         if include_android:
+            metadata = browser / 'args/android-delivery-version.json'
+            if metadata.exists() and '"productVersion"' in metadata.read_text():
+                raise ValueError("Android 使用独立产品版本，不能与 Mac 同时递增")
             from ci.candidate import contract, read_candidate_pin
             _, patches = read_candidate_pin("android", browser, require_override=True)
             android_before = contract.android_version_header(browser, patches)

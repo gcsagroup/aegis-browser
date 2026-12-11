@@ -395,3 +395,5 @@
 0394-bump-android-access-build-392.patch
 0395-integrate-validated-site-settings.patch
 0396-bump-android-build-394.patch
+0397-start-android-product-version-train.patch
+0398-read-android-product-version-from-package.patch

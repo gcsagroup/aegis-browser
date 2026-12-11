@@ -51,13 +51,9 @@ def source_identity(root=ROOT):
     require(git_output('status', '--porcelain', '--untracked-files=all') == '',
             'Android packaging requires a clean committed source')
     sha, tree = git_output('rev-parse', 'HEAD'), git_output('rev-parse', 'HEAD^{tree}')
-    metadata = json.loads((root / 'apps/browser/args/android-delivery-version.json').read_text())
-    require(isinstance(metadata, dict) and set(metadata) == {'versionName', 'versionCode'},
-            'Committed Android version metadata is incomplete')
-    version, code = metadata['versionName'], metadata['versionCode']
-    receipt.require_version_code(version, code)
-    require(len(version.split('.')) == 3, 'Android versionName must have three components')
-    return {'sha': sha, 'tree': tree, 'version': version, 'build': code}
+    product = receipt.android_version.read_product(root / 'apps/browser')
+    version, code = receipt.android_version.coordinates(product)
+    return {'sha': sha, 'tree': tree, 'version': version, 'build': str(code)}
 
 
 def zip_symbols(out_dir, destination):

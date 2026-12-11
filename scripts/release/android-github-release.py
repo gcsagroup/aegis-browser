@@ -27,6 +27,7 @@ def module(name, filename):
 
 
 archive = module('android_package_archive', 'android_package_archive.py')
+receipt = module('android_delivery_receipt', 'android-delivery-receipt.py')
 records = module('android_product_delivery', 'android_product_delivery.py')
 play = module('android_play', 'android-play.py')
 verifier = module('verify_aab', 'verify-aab.py')
@@ -239,7 +240,7 @@ def validate_delivery_evidence(evidence, release_type, publication):
 
 
 def _release_tag(candidate):
-    return f"android/{candidate['version']}-release.{candidate['build']}"
+    return receipt.release_tag(candidate['version'], 'release', candidate['build'])
 
 
 def build_release_plan(candidate, *, stable_release_id=None):

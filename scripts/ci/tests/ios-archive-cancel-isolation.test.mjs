@@ -31,8 +31,8 @@ function running(pid) {
   return !state.stdout.trim().startsWith('Z');
 }
 
-// Startup can include several supervised verification stages before the first marker.
-const stageTimeoutMs = 30_000;
+// Startup can include several supervised verification stages and census retries before the first marker.
+const stageTimeoutMs = 40_000;
 const cancellationTimeoutMs = 8_000;
 async function waitFor(predicate, label, timeoutMs = cancellationTimeoutMs) {
   const deadline = performance.now() + timeoutMs;
@@ -120,8 +120,12 @@ exit 0
   return {source, python, env, wrapper: join(source, archiveScript)};
 }
 
-for (const [signal, exitCode, proxy] of [['SIGTERM', 143], ['SIGINT', 130], [null, 65], ['SIGTERM', 143, authenticatedProxy]]) {
-  test(`archive ${signal ?? 'compiler failure'} stops owned descendants before wrapper exit${proxy ? ' with a proxy' : ''}`, async () => {
+for (const [signal, exitCode, proxy, slowCensus] of [
+  ['SIGTERM', 143], ['SIGINT', 130], [null, 65], ['SIGTERM', 143, authenticatedProxy],
+  ['SIGTERM', 143, undefined, true],
+]) {
+  const condition = slowCensus ? ' after slow census retries' : proxy ? ' with a proxy' : '';
+  test(`archive ${signal ?? 'compiler failure'} stops owned descendants before wrapper exit${condition}`, async () => {
     const root = mkdtempSync(join(realpathSync(tmpdir()), 'ios-archive-cancel-|'));
     const {source, python, env, wrapper} = prepareFixture(root);
 
@@ -133,15 +137,17 @@ for (const [signal, exitCode, proxy] of [['SIGTERM', 143], ['SIGINT', 130], [nul
 import os, pathlib, sys, time
 with open(sys.argv[1], "rb") as log:
     pathlib.Path(sys.argv[2]).write_text(str(os.getpid()))
-    for _ in range(200):
+    for _ in range(500):
         log.read()
         time.sleep(0.1)
 `, log, loggerReady], {
       stdio: 'ignore',
     });
+    const started = performance.now();
     const child = spawn('bash', [wrapper], {
       cwd: source,
-      env: {...env, ARCHIVE_TEST_FAIL: signal ? '0' : '1', ...(proxy ? {HTTPS_PROXY: proxy} : {})},
+      env: {...env, ARCHIVE_TEST_FAIL: signal ? '0' : '1', ...(proxy ? {HTTPS_PROXY: proxy} : {}),
+        ...(slowCensus ? {ARCHIVE_TEST_SLOW_CENSUS: '1'} : {})},
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -156,8 +162,10 @@ with open(sys.argv[1], "rb") as log:
     const roles = ['compiler', 'helper', 'grandchild'];
     const ready = () => [loggerReady, ...roles.map(role => join(root, role))].every(path => existsSync(path));
     try {
-      await waitFor(() => nextCheckoutStarted || (ready() && stdout.includes(withheld)), 'process markers and status notice', stageTimeoutMs);
+      await waitFor(() => nextCheckoutStarted || (ready() && stdout.includes(withheld)),
+        'process markers and status notice', stageTimeoutMs);
       assert(ready(), diagnostic);
+      if (slowCensus) assert(performance.now() - started > cancellationTimeoutMs, 'fixture must outlast the cleanup budget');
       const [[compilerPid, supervisorPid, group, session], [helperPid, compilerParent, helperGroup, helperSession],
         [grandchildPid, helperParent, grandchildGroup, grandchildSession]] = roles.map(role =>
         JSON.parse(readFileSync(join(root, role), 'utf8')));
@@ -719,6 +727,39 @@ for (const [phase, selector] of [
   });
 }
 
+test('stage startup retries a transient process census timeout before spawning', () => {
+  execFileSync('python3', ['-B', '-c', String.raw`
+import importlib.util, os, subprocess, sys
+from unittest.mock import Mock, patch
+
+spec = importlib.util.spec_from_file_location("supervisor", sys.argv[1])
+supervisor = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(supervisor)
+
+timeout = subprocess.TimeoutExpired("ps fixture", 2)
+for outcome in ("ready", "cancelled", "unavailable"):
+    census = Mock(side_effect=[timeout, []] if outcome == "ready" else timeout)
+    spawn = Mock(return_value=101)
+    with patch.multiple(supervisor, process_states=census, wait_until_exit=Mock(), stop_and_reap=Mock(return_value=0)), \
+         patch.object(os, "posix_spawn", spawn):
+        cancelled = lambda: outcome == "cancelled" and census.call_count > 0
+        if outcome == "unavailable":
+            try:
+                supervisor.run_stage(["/bin/bash"], {}, cancelled, Mock())
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                raise AssertionError("stage ran without a successful process census")
+            assert census.call_count == 3
+        else:
+            status = supervisor.run_stage(["/bin/bash"], {}, cancelled, Mock())
+            assert status == (0 if outcome == "ready" else None)
+        assert spawn.call_count == (1 if outcome == "ready" else 0)
+        if outcome != "unavailable":
+            assert census.call_count == (2 if outcome == "ready" else 1)
+`, supervisorScript], {encoding: 'utf8'});
+});
+
 test('cleanup escalates the reserved group during census failure and requires helper confirmation', () => {
   execFileSync('python3', ['-B', '-c', String.raw`
 import importlib.util, os, signal, subprocess, sys
@@ -728,7 +769,7 @@ spec = importlib.util.spec_from_file_location("supervisor", sys.argv[1])
 supervisor = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(supervisor)
 
-for failure in (None, "census", "identity"):
+for scenario in ("normal", "slow-census", "census", "identity"):
     now = 0
     calls = []
     signaled = False
@@ -739,16 +780,22 @@ for failure in (None, "census", "identity"):
 
     def census(session, timeout):
         calls.append(("census", now))
-        if now < supervisor.TERM_GRACE or failure == "census":
+        if now < supervisor.TERM_GRACE or scenario == "census":
             sleep(timeout)
             raise subprocess.TimeoutExpired("ps fixture", timeout)
+        if scenario == "slow-census":
+            scan_time = (supervisor.STOP_CONFIRM_TIMEOUT - 2 * supervisor.POLL_INTERVAL) / 3 - 0.02
+            if timeout < scan_time:
+                sleep(timeout)
+                raise subprocess.TimeoutExpired("ps fixture", timeout)
+            sleep(scan_time)
         return [] if signaled else [202]
 
     def signal_worker(pid, session, signum):
         global signaled
         assert (pid, session, signum) == (202, 101, signal.SIGKILL)
         calls.append(("helper", now))
-        if failure == "identity":
+        if scenario == "identity":
             raise PermissionError("fixture denied identity")
         signaled = True
 
@@ -760,20 +807,20 @@ for failure in (None, "census", "identity"):
         try:
             assert supervisor.stop_and_reap(101, signal_worker, lambda: 0.0) == 0
         except OSError as error:
-            assert failure and "could not confirm" in str(error), error
-            if failure == "identity":
+            assert scenario in ("census", "identity") and "could not confirm" in str(error), error
+            if scenario == "identity":
                 assert "fixture denied identity" in str(error)
         else:
-            assert failure is None
+            assert scenario in ("normal", "slow-census")
     assert calls[:3] == [(signal.SIGTERM, 0), ("census", 0), (signal.SIGKILL, supervisor.TERM_GRACE)], calls[:3]
-    if failure is None:
+    if scenario in ("normal", "slow-census"):
         assert signaled and sum(event == "census" for event, _ in calls) == 4, calls
     assert now <= supervisor.TERM_GRACE + supervisor.STOP_CONFIRM_TIMEOUT
     waitpid.assert_called_once_with(101, os.WNOHANG)
 `, supervisorScript], {encoding: 'utf8'});
 });
 
-test('slow process snapshots permit startup and two confirmed empty scans after helper escalation', () => {
+test('slow ps snapshots permit startup and two confirmed empty scans after helper escalation', () => {
   execFileSync('python3', ['-B', '-c', String.raw`
 import importlib.util, os, signal, subprocess, sys
 from unittest.mock import patch
@@ -807,7 +854,8 @@ def signal_worker(pid, session, signum):
     assert (pid, session, signum) == (202, 101, signal.SIGKILL)
     alive = False
 
-with patch.object(subprocess, "check_output", snapshot), patch.object(supervisor, "in_session", lambda *_: True), \
+with patch.object(supervisor.sys, "platform", "linux"), \
+     patch.object(subprocess, "check_output", snapshot), patch.object(supervisor, "in_session", lambda *_: True), \
      patch.object(supervisor.time, "monotonic", lambda: now), patch.object(supervisor.time, "sleep", sleep), \
      patch.object(os, "getpgid", return_value=202), patch.object(os, "killpg") as primary, \
      patch.object(os, "waitpid", return_value=(101, 0)) as reap:
@@ -818,6 +866,74 @@ with patch.object(subprocess, "check_output", snapshot), patch.object(supervisor
     primary.assert_any_call(101, signal.SIGKILL)
     reap.assert_called_once_with(101, os.WNOHANG)
 `, supervisorScript], {encoding: 'utf8'});
+});
+
+test('macOS census checks the live session and excludes zombies without starting ps', {
+  skip: process.platform !== 'darwin',
+}, () => {
+  execFileSync('python3', ['-B', '-c', String.raw`
+import importlib.util, os, subprocess, sys
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("supervisor", sys.argv[1])
+supervisor = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(supervisor)
+
+with patch.object(subprocess, "check_output", side_effect=AssertionError("census spawned ps")), \
+     patch.object(supervisor, "in_session", side_effect=AssertionError("control thread rescanned session membership")):
+    assert (os.getpid(), "") in supervisor.process_states()
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+    try:
+        assert child.pid in supervisor.session_workers(child.pid, 4)
+        assert os.getpid() not in supervisor.session_workers(child.pid, 4)
+        child.terminate()
+        supervisor.wait_until_exit(child.pid, lambda: False)
+        assert supervisor.session_workers(child.pid, 4) == []
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=5)
+`, supervisorScript], {encoding: 'utf8', timeout: 15000});
+});
+
+test('macOS supervisor escalates before a stalled census completes and discards that snapshot', {
+  skip: process.platform !== 'darwin',
+}, () => {
+  execFileSync('python3', ['-B', '-c', String.raw`
+import importlib.util, os, signal, sys, threading
+from unittest.mock import Mock, patch
+
+spec = importlib.util.spec_from_file_location("supervisor", sys.argv[1])
+supervisor = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(supervisor)
+
+escalated = threading.Event()
+snapshots = []
+released_by_escalation = []
+
+def stalled_reader(session, timeout):
+    assert session == 101
+    snapshots.append(threading.get_ident())
+    if len(snapshots) == 1:
+        released_by_escalation.append(escalated.wait(3))
+    return []
+
+def signal_group(pid, signum):
+    assert pid == 101
+    if signum == signal.SIGKILL:
+        escalated.set()
+
+census = supervisor.DarwinProcessCensus()
+with patch.multiple(supervisor, darwin_census=lambda: census, darwin_process_states=stalled_reader,
+                    signal_primary_group=signal_group), patch.object(os, "waitpid", return_value=(101, 0)) as reap, \
+     patch.object(supervisor, "wait", wraps=supervisor.wait) as waits:
+    assert supervisor.stop_and_reap(101, Mock()) == 0
+    reap.assert_called_once_with(101, os.WNOHANG)
+    assert 0 < waits.call_args_list[0].kwargs["timeout"] <= supervisor.TERM_GRACE
+assert released_by_escalation == [True], "the stalled reader finished before SIGKILL"
+assert len(snapshots) == 3 and len(set(snapshots)) == 1
+assert snapshots[0] != threading.get_ident()
+`, supervisorScript], {encoding: 'utf8', timeout: 15000});
 });
 
 test('workflow keeps unsigned archive compilation behind the cancel-safe wrapper', () => {
