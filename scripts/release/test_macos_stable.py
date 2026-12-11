@@ -581,6 +581,76 @@ class StableChannelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '七位'):
             pub.sparkle.require_stable_product('0.8.0.10000000')
 
+    def test_first_reset_requires_uploaded_bridge_dmg_matching_both_appcasts(self):
+        bridge = pub.sparkle.BRIDGE_PRODUCT
+        first, first_bundle = pub.sparkle.FIRST_RESET_PRODUCT, '9000.3.80'
+        filename = f'GCSA-aegis-{bridge}-mac-arm64.dmg'
+        signature = base64.b64encode(bytes(64)).decode()
+        feed = pkg.appcast(bridge, '9000.3.79', filename, 3, signature)
+        state = Repository()
+        state.feed = dict(source_file(feed), sha='bridge-blob')
+        state.latest = old_release('v' + bridge, 'appcast.xml', filename)
+        appcast, dmg = state.latest['assets']
+        appcast.update(id=1, digest='sha256:' + hashlib.sha256(feed).hexdigest())
+        state.bytes[1] = feed
+
+        with patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+            for label, assets in (
+                    ('missing DMG', [appcast]),
+                    ('missing appcast', [dmg]),
+                    ('ambiguous DMG', [appcast, dmg, dmg]),
+                    ('ambiguous appcast', [appcast, appcast, dmg]),
+                    ('Intel DMG', [appcast, dict(dmg, name=filename.replace('arm64', 'x64'))]),
+                    ('wrong version', [appcast, dict(dmg, name=filename.replace(bridge, first))]),
+                    ('unfinished upload', [appcast, dict(dmg, state='starter')]),
+                    ('missing size', [appcast, {key: value for key, value in dmg.items() if key != 'size'}]),
+                    ('zero size', [appcast, dict(dmg, size=0)]),
+                    ('noninteger size', [appcast, dict(dmg, size=3.0)]),
+                    ('wrong size', [appcast, dict(dmg, size=4)]),
+                    ('wrong URL', [appcast, dict(dmg, browser_download_url=appcast['browser_download_url'])]),
+            ):
+                with self.subTest(label=label), self.assertRaisesRegex(ValueError, 'Mac|清单'):
+                    state.latest['assets'] = assets
+                    pub.guard_versions(first, first_bundle)
+            state.latest['assets'] = [appcast, dmg]
+            mismatched = pkg.appcast(bridge, '9000.3.79', filename, 4, signature)
+            state.feed = dict(source_file(mismatched), sha='bridge-blob')
+            with self.assertRaisesRegex(ValueError, '清单'):
+                pub.guard_versions(first, first_bundle)
+            state.feed = dict(source_file(feed), sha='bridge-blob')
+            self.assertEqual(pub.guard_versions(first, first_bundle), ('bridge-blob', feed))
+        self.assertEqual(state.writes, 0)
+
+    def test_first_reset_waits_for_bridge_channel_recovery_and_can_resume(self):
+        bridge, first = pub.sparkle.BRIDGE_PRODUCT, pub.sparkle.FIRST_RESET_PRODUCT
+        signature = base64.b64encode(bytes(64)).decode()
+        state = Repository()
+        with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), \
+             patch.object(pub, 'command', state.command), patch.object(pub, 'accepted_metadata') as accepted:
+            path = Path(temporary)
+            for version, serial in ((bridge, 379), (first, 380)):
+                with self.subTest(version=version):
+                    state.version, state.serial = version, serial
+                    state.ref = state.release = None
+                    bundle = pub.sparkle.bundle_version(version, serial)
+                    accepted.return_value = dict(acceptance_record(), version=version, bundleVersion=bundle)
+                    filename = f'GCSA-aegis-{version}-mac-arm64.dmg'
+                    feed = pkg.appcast(version, bundle, filename, 3, signature)
+                    write_stage(path, feed, version, bundle)
+                    pub.upload_files(version, SOURCE, path, serial)
+                    self.assertEqual(state.latest['tag_name'], 'v' + version)
+                    state.fail_channel_once = True
+                    with self.assertRaisesRegex(ValueError, '模拟写入中断'):
+                        pub.sync_published(version, SOURCE, serial)
+                    if version == bridge:
+                        with self.assertRaisesRegex(ValueError, '桥接包'):
+                            pub.guard_versions(first, '9000.3.80')
+                    self.assertEqual(pub.sync_published(version, SOURCE, serial)[0], feed)
+                    self.assertEqual(pub.read_channel()[1], feed)
+                    writes = state.writes
+                    pub.sync_published(version, SOURCE, serial)
+                    self.assertEqual(state.writes, writes)
+
     def test_latest_without_feed_requires_tag_asset_and_proven_install_version(self):
         version, bundle = '9.2.1.1', '9000.3.79'
         old, tag, old_source = '9.2.0.378', 'v9.2.0.378', 'b' * 40

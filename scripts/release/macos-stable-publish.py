@@ -147,9 +147,13 @@ def historical_mac_bundle(asset, tag, version):
     return sparkle.bundle_version(version, serial)
 
 
-def latest_mac_bundle(latest, version):
+def latest_mac_bundle(latest, version, *, bridge_size=None):
     tag = latest['tag_name']
     assets = latest.get('assets', [])
+    if bridge_size is not None:
+        require(isinstance(assets, list) and all(isinstance(asset, dict) and
+                isinstance(asset.get('name'), str) and asset['name'] for asset in assets),
+                '桥接包 Latest 的 Mac 资产清单格式不符')
     dmgs = [asset for asset in assets if asset['name'].lower().endswith('.dmg')]
     feeds = [asset for asset in assets if asset['name'].lower().endswith('.xml') and
              re.search(r'appcast|sparkle|(?:macos|mac[-_.]).*feed', asset['name'], re.I)]
@@ -162,10 +166,18 @@ def latest_mac_bundle(latest, version):
     require(all(asset['name'] in (arm, intel) for asset in dmgs), 'latest 包含无法识别的 Mac 安装包')
     matches = [asset for asset in dmgs if asset['name'] == arm]
     require(len(matches) <= 1, 'latest 有多个同名 Mac ARM64 安装包')
+    if bridge_size is not None:
+        require(matches and feeds, '桥接包 Latest 缺少 Mac ARM64 安装包或更新清单')
     if feeds:
         require(len(feeds) == 1 and feeds[0]['name'] == 'appcast.xml', 'latest 有多个或无法识别的更新清单')
-        actual, _, _, bundle = parse_feed(read_release_feed(feeds[0]))
+        actual, filename, size, bundle = parse_feed(read_release_feed(feeds[0]))
         require(actual == version, 'latest 的清单产品版本不符')
+        if bridge_size is not None:
+            asset = matches[0]
+            url = f'https://github.com/{REPO}/releases/download/{tag}/{filename}'
+            require(asset.get('state') == 'uploaded' and type(asset.get('size')) is int and
+                    asset['size'] == size == bridge_size and asset.get('browser_download_url') == url,
+                    '桥接包 Mac ARM64 安装包与更新清单的地址或大小不符，或上传尚未完成')
         return bundle
     if matches:
         return historical_mac_bundle(matches[0], tag, version)
@@ -174,9 +186,9 @@ def latest_mac_bundle(latest, version):
 
 def guard_versions(version, bundle):
     old_sha, old_feed = read_channel()
-    old_version = None
+    old_version = old_size = None
     if old_feed is not None:
-        old_version, _, _, old_bundle = parse_feed(old_feed)
+        old_version, _, old_size, old_bundle = parse_feed(old_feed)
         ensure_forward(version, bundle, old_version, old_bundle)
     latest = api('releases/latest', optional=True)
     previous = None
@@ -186,7 +198,9 @@ def guard_versions(version, bundle):
         previous = tag[1:] if re.fullmatch('v' + sparkle.FOUR_PART, tag) else None
         if previous is not None:
             require(version == previous or sparkle.product_goes_forward(version, previous), '拒绝回退产品版本')
-        previous_bundle = latest_mac_bundle(latest, previous)
+        bridge_size = old_size if (version == sparkle.FIRST_RESET_PRODUCT and
+                                   previous == old_version == sparkle.BRIDGE_PRODUCT) else None
+        previous_bundle = latest_mac_bundle(latest, previous, bridge_size=bridge_size)
         if previous_bundle is not None:
             ensure_forward(version, bundle, previous, previous_bundle)
     if version == sparkle.FIRST_RESET_PRODUCT:
