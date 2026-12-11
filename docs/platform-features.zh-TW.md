@@ -75,6 +75,8 @@
 | Windows 訂閱節點、本站分流與登入入口 | 未移植 | 原始碼接入 | 未移植 | 未移植 |
 | 桌面原生設定、下載入口與返回行為 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
 | 桌面內建頁面位址、圖示和產品標識 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
+| Windows 安裝、修復與解除安裝進度 | 未移植 | 原始碼接入 | 未移植 | 未移植 |
+| Windows H.264/AAC 分段 MP4 播放 | 未移植 | 原始碼接入 | 未移植 | 未移植 |
 
 ## iOS 範圍與依據
 
@@ -609,6 +611,22 @@ iOS 模擬器證據：[docs/audit/site-enhancement-markdown-2026-10-13.zh-CN.md]
 ### 桌面內建頁面位址、圖示和產品標識
 
 `desktop-internal-address-branding` — 此項合約限定於 macOS / Windows，本端未登記同一實作。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本項未完成本輪執行驗收。
+
+### Windows 安裝、修復與解除安裝進度
+
+`windows-installer-progress` — 此項合約限定於 Windows，本端未登記同一實作。
+
+原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本項未完成本輪執行驗收。
+
+### Windows H.264/AAC 分段 MP4 播放
+
+`windows-mp4-playback` — 此項合約限定於 Windows，本端未登記同一實作。
 
 原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
 

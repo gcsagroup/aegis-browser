@@ -523,12 +523,17 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
     // 后续沿用私有目录、精确字节校验和退出清理，不启动服务器指定的程序。
     if (!subscription_.empty()) {
       base::FilePath root;
+      // Windows 安装器按版本部署 chrome.dll 和订阅核心；解包预览的两者也在同一资源根目录。
+#if BUILDFLAG(IS_WIN)
+      if (!base::PathService::Get(base::DIR_ASSETS, &root)) return false;
+#else
       if (!base::PathService::Get(base::DIR_EXE, &root)) return false;
+#endif
       base::DictValue bundled;
       bundled.Set("binaryPath", root.AppendASCII("AegisLink")
                                     .AppendASCII("xray.exe").AsUTF8Unsafe());
       bundled.Set("binarySha256",
-                  "b6ebf3076226c8670af6f37e93508fabe6582744facf4637946fc3b451f5b07e");
+                  "1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185");
       manifest_json = base::WriteJson(bundled).value_or("");
       node_json = subscription_;
     } else if (!base::ReadFileToStringWithMaxSize(input_.manifest, &manifest_json, 65536) ||

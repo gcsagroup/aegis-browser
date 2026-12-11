@@ -143,13 +143,18 @@ TEST(AegisInstallProgressTest, MeasuredStagesNeverDeclareOverallSuccess) {
   ASSERT_TRUE(channel.Read(&progress));
   EXPECT_EQ(Phase::kRollingBack, progress.phase);
   EXPECT_EQ(-1, progress.percent);
+  // 启动失败提示只携带展示信息，不能伪造 100% 或改变安装结果。
+  state.ReportBrowserLaunchFailure();
+  ASSERT_TRUE(channel.Read(&progress));
+  EXPECT_EQ(Phase::kManualLaunch, progress.phase);
+  EXPECT_EQ(-1, progress.percent);
   // 静默调用即便携带通道参数也不应写入交互 UI。
   command.RemoveSwitch("aegis-interactive-install");
   state.Initialize(command, preferences, machine);
   state.SetStage(installer::EXECUTING);
   state.ReportInstallProgress(4, 4);
   ASSERT_TRUE(channel.Read(&progress));
-  EXPECT_EQ(Phase::kRollingBack, progress.phase);
+  EXPECT_EQ(Phase::kManualLaunch, progress.phase);
 }
 
 TEST(AegisInstallProgressTest, FileAndMemoryUnpackReportActualPayload) {

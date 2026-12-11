@@ -75,6 +75,8 @@ Source: supported by source or the product contract. Partial: defined difference
 | Windows subscription nodes, site routing and sign-in | Not ported | Source | Not ported | Not ported |
 | Desktop settings navigation and downloads entry | Source | Source | Not ported | Not ported |
 | Desktop internal addresses, icons and branding | Source | Source | Not ported | Not ported |
+| Windows installation, repair and uninstall progress | Not ported | Source | Not ported | Not ported |
+| Fragmented MP4 playback with H.264 and AAC on Windows | Not ported | Source | Not ported | Not ported |
 
 ## iOS scope and evidence
 
@@ -609,6 +611,22 @@ Runtime acceptance not completed for this item in this work。
 ### Desktop internal addresses, icons and branding
 
 `desktop-internal-address-branding` — This contract is scoped to macOS / Windows and does not register the same implementation here.
+
+Source：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+Runtime acceptance not completed for this item in this work。
+
+### Windows installation, repair and uninstall progress
+
+`windows-installer-progress` — This contract is scoped to Windows and does not register the same implementation here.
+
+Source：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+Runtime acceptance not completed for this item in this work。
+
+### Fragmented MP4 playback with H.264 and AAC on Windows
+
+`windows-mp4-playback` — This contract is scoped to Windows and does not register the same implementation here.
 
 Source：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
 

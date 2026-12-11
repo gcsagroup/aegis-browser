@@ -1,0 +1,73 @@
+From daeac713c95297eac87bf8c8775058dc6789fab5 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 11:12:48 +0800
+Subject: [PATCH] Refine selected and focused settings navigation items
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+设置侧栏使用对称圆角与主题选中底色，鼠标和键盘导航均不绘制菜单外圈。
+---
+ .../settings/settings_menu/settings_menu.css  | 32 ++++++++++++++++---
+ 1 file changed, 27 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.css b/chrome/browser/resources/settings/settings_menu/settings_menu.css
+index 6e6a63e1ef51a27ce73e6f5abe9c5a450deae2bb..0dd92cb337461457286f739c1eccbe10bf9dfbe0 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.css
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.css
+@@ -15,13 +15,12 @@
+ :host {
+   box-sizing: border-box;
+   display: block;
+-  padding-bottom: 5px; /* Prevents focus outlines from being cropped. */
++  padding-bottom: 5px;
+   padding-top: 8px;
+ }
+ 
+ :host-context([settings-refresh-2026]) .cr-nav-menu-item {
+   --cr-nav-menu-item-content-height: 20px;
+-  border-radius: 100px;
+   line-height: var(--cr-nav-menu-item-content-height);
+   padding-block: 14px;
+   padding-inline-end: 24px;
+@@ -35,14 +34,37 @@
+   --cr-nav-menu-item-icon-color-selected: var(--color-settings-nav-menu-item-foreground-selected);
+ }
+ 
+-:host-context([settings-refresh-2026]) .cr-nav-menu-item:focus {
+-  border-radius: 100px;
++/* 选中背景与点击区域共用圆角，两侧留白在左右书写方向下保持对称。 */
++#menu .cr-nav-menu-item {
++  border-radius: 12px;
++  margin-inline: 8px;
++  padding-inline-start: 16px;
++}
++
++#menu .cr-nav-menu-item[selected] {
++  font-weight: 600;
+ }
+ 
+-:host-context([settings-refresh-2026]) .cr-nav-menu-item:focus:not(:focus-visible) {
++#menu .cr-nav-menu-item:focus {
+   outline: none;
+ }
+ 
++/* 键盘移动使用行底色提示位置，路由选中态仍由菜单组件管理。 */
++#menu .cr-nav-menu-item:focus-visible:not([selected]) {
++  background-color: var(--cr-nav-menu-item-background-color-hover);
++}
++
++:host([collapsed]) #menu .cr-nav-menu-item {
++  margin-inline: 4px;
++  padding-inline-start: 12px;
++}
++
++@media (forced-colors: active) {
++  #menu .cr-nav-menu-item:focus-visible .menu-label {
++    text-decoration: underline;
++  }
++}
++
+ :host-context([settings-refresh-2026]) .cr-nav-menu-item cr-icon {
+   height: var(--cr-nav-menu-item-content-height);
+   width: var(--cr-nav-menu-item-content-height);

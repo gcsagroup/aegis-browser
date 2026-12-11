@@ -801,14 +801,17 @@
       ],
       "nativeTargets": [
         "browser_tests",
-        "aegis_browser_unittests"
+        "aegis_browser_unittests",
+        "views_unittests"
       ],
       "testFilters": [
         "AegisPrivacyProtectionBrowserTest.ShieldSeparatesActivityFromCurrentRisk",
-        "AegisServiceModelSettingsTest.SiteProtectionStaysOffUntilTurnedOn"
+        "AegisServiceModelSettingsTest.SiteProtectionStaysOffUntilTurnedOn",
+        "OverlayScrollBarTest.RevealOnScrollIgnoresLayout",
+        "OverlayScrollBarTest.DefaultRevealsOnLayout"
       ],
       "regressionScripts": [],
-      "additionalChecks": "在隔离资料中核对当前页面风险、历史活动及站点保护开关。切换站点、重载和重启后分别确认设置范围与恢复。"
+      "additionalChecks": "在隔离资料中核对当前页面风险、历史活动及站点保护开关。切换站点、重载和重启后分别确认设置范围与恢复。 展开盾牌各节，实测滚动和布局变化时滚动条的显隐、外层滚动条和各节间距。"
     },
     {
       "id": "windows-subscription-route",
@@ -824,9 +827,11 @@
       ],
       "regressionScripts": [
         "scripts/aegis-link-proxy_test.mjs",
-        "tests/enhancements/proxy-session.test.mjs"
+        "tests/enhancements/proxy-session.test.mjs",
+        "tests/link-login/social-login.mjs",
+        "tests/link-login/portal-account-menu.mjs"
       ],
-      "additionalChecks": "在 Windows x64 的真实盾牌菜单验证未登录时的直连提示和登录按钮、无节点订阅、模式与节点独立选择及本站路由标签。隔离配置中验证规则更新、故障恢复和换号清除旧节点。Mac 继续使用已有的本站代理验收。"
+      "additionalChecks": "在 Windows x64 的真实盾牌菜单验证未登录时的直连提示和登录按钮、无节点订阅、模式与节点独立选择及本站路由标签。隔离配置中验证规则更新、故障恢复和换号清除旧节点。Mac 继续使用已有的本站代理验收。 用本次 Windows 浏览器覆盖社交登录的回调、普通回执和错误登录来源，以及有效、重复点击和过期会话的门户账号入口。核对被选节点与未选节点的视觉区分。"
     },
     {
       "id": "desktop-settings-navigation",
@@ -872,6 +877,43 @@
         "scripts/desktop-product-icons_test.py"
       ],
       "additionalChecks": "在实际浏览器从书签和地址栏分别打开新旧内置地址，核对复制显示、查询及片段保留，同时保持原生 WebUI 来源边界。核对本次包的原生和内置页图标。"
+    },
+    {
+      "id": "windows-installer-progress",
+      "name": "Windows 安装、修复与卸载进度",
+      "platforms": [
+        "win-x64"
+      ],
+      "nativeTargets": [
+        "setup_unittests",
+        "installer_util_unittests"
+      ],
+      "testFilters": [
+        "AegisInstallUiTest.*",
+        "AegisOverallProgressTest.*",
+        "AegisInstallProgressTest.*",
+        "AegisLaunchPolicyTest.*",
+        "MiniInstallerConfigurationTest.*",
+        "MiniInstallerTest.WorkDir*",
+        "*SetupUnpackArchive*",
+        "LzmaUtilTest.*",
+        "WorkItemListTest.*"
+      ],
+      "regressionScripts": [
+        "scripts/windows-link-installer_test.py"
+      ],
+      "additionalChecks": "用本次 x64 安装包在隔离 Windows 资料中验证安装、同版本修复、交互启动和卸载进度。核验包内 AegisLink 核心与许可证的公开摘要，启动后完成一次订阅连接。记录签名、产物摘要及升级前后版本。"
+    },
+    {
+      "id": "windows-mp4-playback",
+      "name": "Windows H.264/AAC 分段 MP4 播放",
+      "platforms": [
+        "win-x64"
+      ],
+      "regressionScripts": [
+        "tests/media/windows-mp4.mjs"
+      ],
+      "additionalChecks": "使用本次产物和同一源码的 H.264/AAC 样片，验证格式探测、MediaSource 播放至结尾，以及视频帧数和音频解码字节数均大于零。保存浏览器版本、安装包摘要和播放记录。"
     }
   ]
 }

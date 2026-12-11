@@ -2125,7 +2125,7 @@ bool ProcessAriaStateButtonNode(
       !EqualIgnoringAsciiCase(checked, "false")) {
     return false;
   }
-  return ProcessAriaFormControlNode(object, element, attributes);
+  return ProcessAriaFormControlNode(element, role, attributes);
 }
 
 // Returns a modal/modeless dialog attribute type if relevant.
@@ -3341,7 +3341,7 @@ AIPageContentAgent::ContentBuilder::MaybeGenerateContentNodeImpl(
   attributes.redaction_decision = GetRedactionDecision(object);
   // Compute state that is used to decide whether this node generates a
   // ContentNode before making the decision below.
-  const auto* element = DynamicTo<Element>(object.GetNode());
+  auto* const element = DynamicTo<Element>(object.GetNode());
   // Resolve the explicit role once for all node metadata, in both modes.
   // Native or implicit roles must not supply ARIA-only semantics.
   const ax::mojom::blink::Role aria_role =

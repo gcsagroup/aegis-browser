@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-09",
+  "updated": "2026-12-11",
   "platforms": [
     "macOS",
     "Windows",
@@ -4376,6 +4376,136 @@
             "zh-CN": "此项合同限定于 macOS / Windows，本端没有登记同一实现。",
             "en": "This contract is scoped to macOS / Windows and does not register the same implementation here.",
             "zh-TW": "此項合約限定於 macOS / Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "windows-installer-progress",
+      "name": {
+        "zh-CN": "Windows 安装、修复与卸载进度",
+        "en": "Windows installation, repair and uninstall progress",
+        "zh-TW": "Windows 安裝、修復與解除安裝進度"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "安装器提供进度反馈和同版本修复，安装包按摘要核验订阅核心及许可证。",
+            "en": "The installer reports progress, supports same-version repair and verifies the bundled subscription core and license by digest.",
+            "zh-TW": "安裝程式提供進度回饋和同版本修復，安裝包按摘要核驗訂閱核心及授權文件。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json",
+            "apps/browser/overlay/chrome/installer/aegis_install_progress.h",
+            "apps/browser/overlay/chrome/installer/setup/aegis_launch_policy.h",
+            "apps/browser/scripts/windows-link-installer_test.py",
+            "docs/windows-installer.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "windows-mp4-playback",
+      "name": {
+        "zh-CN": "Windows H.264/AAC 分段 MP4 播放",
+        "en": "Fragmented MP4 playback with H.264 and AAC on Windows",
+        "zh-TW": "Windows H.264/AAC 分段 MP4 播放"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "Windows 构建启用 H.264/AAC，回归入口检查 MediaSource 播放至结尾和音视频解码。",
+            "en": "The Windows build enables H.264 and AAC. The regression checks MediaSource playback to the end and verifies audio and video decoding.",
+            "zh-TW": "Windows 組建啟用 H.264/AAC，回歸入口檢查 MediaSource 播放至結尾及音視訊解碼。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json",
+            "apps/browser/args/aegis-windows.gn",
+            "apps/browser/tests/media/windows-mp4.mjs"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
           },
           "source": [
             "apps/browser/release-feature-contract.json"

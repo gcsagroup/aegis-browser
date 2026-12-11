@@ -886,7 +886,9 @@ base::expected<void, AIPageContentError> ConvertAttributes(
             blink::mojom::AIPageContentAttributeType::kHeading ||
         *mojom_attributes.heading_level < 1 ||
         *mojom_attributes.heading_level > 6) {
-      return base::unexpected("heading_level requires an HTML heading rank");
+      return base::unexpected(AIPageContentError{
+          AIPageContentExtractionStatus::kAttributeTypeMismatch,
+          "heading_level requires an HTML heading rank"});
     }
     proto_attributes->set_heading_level(*mojom_attributes.heading_level);
   }
@@ -896,7 +898,9 @@ base::expected<void, AIPageContentError> ConvertAttributes(
     if (!mojom_attributes.heading_level.has_value() || anchor.fragment.empty() ||
         anchor.fragment.size() > 1536 ||
         !base::IsStringASCII(anchor.fragment)) {
-      return base::unexpected("heading_anchor requires a bounded HTML heading fragment");
+      return base::unexpected(AIPageContentError{
+          AIPageContentExtractionStatus::kAttributeTypeMismatch,
+          "heading_anchor requires a bounded HTML heading fragment"});
     }
     for (size_t i = 0; i < anchor.fragment.size(); ++i) {
       const char ch = anchor.fragment[i];
@@ -904,12 +908,16 @@ base::expected<void, AIPageContentError> ConvertAttributes(
         if (i + 2 >= anchor.fragment.size() ||
             !base::IsHexDigit(anchor.fragment[i + 1]) ||
             !base::IsHexDigit(anchor.fragment[i + 2])) {
-          return base::unexpected("heading_anchor has invalid percent encoding");
+          return base::unexpected(AIPageContentError{
+              AIPageContentExtractionStatus::kAttributeTypeMismatch,
+              "heading_anchor has invalid percent encoding"});
         }
         i += 2;
       } else if (!base::IsAsciiAlphaNumeric(ch) &&
                  std::string_view("-._~!()*/").find(ch) == std::string_view::npos) {
-        return base::unexpected("heading_anchor is not an encoded component");
+        return base::unexpected(AIPageContentError{
+            AIPageContentExtractionStatus::kAttributeTypeMismatch,
+            "heading_anchor is not an encoded component"});
       }
     }
     auto* converted = proto_attributes->mutable_heading_anchor();
@@ -951,7 +959,9 @@ base::expected<void, AIPageContentError> ConvertAttributes(
         mojom_attributes.table_data || mojom_attributes.table_row_data ||
         mojom_attributes.iframe_data ||
         mojom_attributes.editable_root_text->size() > 64 * 1024) {
-      return base::unexpected("Invalid complete editable root text metadata");
+      return base::unexpected(AIPageContentError{
+          AIPageContentExtractionStatus::kAttributeTypeMismatch,
+          "Invalid complete editable root text metadata"});
     }
     auto* control = proto_attributes->mutable_form_control_data();
     control->set_form_control_type(proto::FORM_CONTROL_TYPE_CONTENT_EDITABLE);
