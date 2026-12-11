@@ -298,7 +298,8 @@ def checkout_source(runner, work, env, url, revision, base, sparse=False):
         # 免费机器检出真实 DEPS 和工具链入口；完整依赖由付费机器验证。
         runner.run('source-sparse', ['git', '-C', source, 'sparse-checkout', 'set',
                    '--no-cone', '/DEPS', '/build/toolchain/win/setup_toolchain.py',
-                   '/build/action_helpers.py', '/build/gn_helpers.py'], work, env)
+                   '/build/action_helpers.py', '/build/gn_helpers.py',
+                   '/chrome/installer/mini_installer/chrome.release'], work, env)
     runner.run('source-checkout', ['git', '-C', source, 'checkout', '--detach', base], work, env)
     verify_source_identity(source, url, base)
     return source
@@ -326,6 +327,34 @@ def sync_source(runner, work, depot, env, url, base, *, dependencies=True):
     return command
 
 
+def check_link_installer_inputs(runner, source, env):
+    """用固定 Chromium 清单验证订阅核心的在线和离线打包输入。"""
+    template = source / 'chrome/installer/mini_installer/chrome.release'
+    prepare = BROWSER / 'overlay/chrome/browser/aegis/access/prepare_link_installer.py'
+    staging = source.parent / 'link-installer-inputs'
+    common = [sys.executable, prepare, '--template', template]
+    runner.run('link-installer-tests', [sys.executable, BROWSER / 'scripts/windows-link-installer_test.py', '-v'],
+               ROOT, env)
+    snapshots = {}
+    for mode in ('online', 'offline'):
+        assets = staging / mode / 'AegisLink'
+        manifest = staging / mode / 'chrome.release'
+        command = [*common, '--manifest', manifest, '--assets', assets]
+        if mode == 'offline':
+            command.extend(['--offline', staging / 'online' / 'AegisLink'])
+        runner.run('link-installer-' + mode, command, ROOT, env)
+        members = (manifest, assets / 'xray.exe', assets / 'LICENSE')
+        snapshots[mode] = {p.name: candidate.sha256(p) for p in members}
+    if snapshots['online'] != snapshots['offline']:
+        raise ValueError('订阅核心的在线和离线安装输入不一致')
+    candidate.write_json(runner.evidence / 'windows-link-installer-inputs.json', {
+        'productCommit': candidate.git(ROOT, 'rev-parse', 'HEAD'),
+        'chromiumCommit': candidate.git(source, 'rev-parse', 'HEAD'),
+        'templateSha256': candidate.sha256(template),
+        'packagingInputs': snapshots,
+    })
+
+
 def check_source_handoff(runner, work, depot, env):
     """真实 Chromium 接管和完整小仓库同步分开验收，明确资源边界。"""
     version = (BROWSER / 'CHROMIUM_VERSION').read_text().strip()
@@ -335,6 +364,7 @@ def check_source_handoff(runner, work, depot, env):
     checkout_source(runner, chromium, env, CHROMIUM_URL, 'refs/tags/' + version, base, sparse=True)
     sync_source(runner, chromium, depot, env, CHROMIUM_URL, base, dependencies=False)
     check_chromium_toolchain(runner, chromium / 'src', chromium, env)
+    check_link_installer_inputs(runner, chromium / 'src', env)
     candidate.write_json(runner.evidence / 'chromium-handoff.json', {
         'status': 'passed', 'commit': base, 'origin': CHROMIUM_URL,
         'scope': '真实固定版本稀疏检出与 gclient 接管；未下载完整 Chromium 依赖'})
