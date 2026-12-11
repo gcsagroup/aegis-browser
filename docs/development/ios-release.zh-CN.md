@@ -4,6 +4,8 @@
 
 Alpha 固定仅内测，原生导出开启 `testFlightInternalTestingOnly`，上传后必须读回 `INTERNAL_ONLY`。Beta 可内外测，禁止生产目的地和正式送审。Release 可用于各目的地，每个阶段显式执行。上传不会自动分发、送审或公开发布。
 
+`apps/ios/project.yml` 定义打包版本，当前为 `1.1.0 (48)`。打包命令的 `--version`、`--build` 若显式提供，必须与工程一致。主 App 的 `AegisProductVersion` 为 `1.1.0.48`。历史工程值 `1.2 / 172` 不代表发版。模拟器单次运行读工程副本并在副本的 build 上加 1，此版本的模拟器 build 为 49。
+
 ## cloud 默认与显式 manual 回退
 
 CLI、Fastlane、Simple/Full Actions 和 candidate tag 创建的新 iOS 包默认使用 `cloud`。云签名在获准的自托管 macOS runner 上使用 Xcode 27.2（build 27B52，`/Applications/Xcode.app`）和有 cloud-managed Distribution 权限的 ASC key，执行新的 archive→export，不导入分发 P12。

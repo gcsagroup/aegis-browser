@@ -60,6 +60,17 @@ class ReleaseFixture < Minitest::Test
 end
 
 class ReleaseTest < ReleaseFixture
+  def test_new_package_requires_the_project_identity
+    assert_nil request.validate_stage!('package')
+    [{version: '3.3'}, {build: '70'}].each do |options|
+      mismatch = request(destination: 'testflight', **options)
+      error = assert_raises(AegisRelease::Error) { mismatch.validate_stage!('package') }
+      assert_includes error.message, '3.2 (69) from apps/ios/project.yml'
+      assert_raises(AegisRelease::Error) { AegisRelease::Pipeline.new(mismatch, Object.new).package }
+      mismatch.validate_stage!('status')
+    end
+  end
+
   def test_native_identity_accepts_quoted_and_unquoted_scalars_in_supported_schemas
     ['1.0', '1.10', '1.0.1', '"1.0"', "'1.0'"].each do |version|
       ['127', '"127"', "'127'"].each do |build|

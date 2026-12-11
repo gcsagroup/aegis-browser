@@ -170,9 +170,13 @@ def _normalize_stage(event, ref, inputs):
     if event == 'push':
         require(not inputs, 'Tag delivery cannot accept manual overrides')
         require(isinstance(ref, str) and len(ref) < 130, 'Invalid candidate tag')
-        match = re.fullmatch(r'refs/tags/(candidate/ios/([0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?)-(alpha|beta|release)\.([1-9][0-9]{0,9}))', ref)
-        require(match is not None, 'Invalid exact iOS candidate tag')
-        tag, version, profile, build = match.groups()
+        current = re.fullmatch(r'refs/tags/(candidate/ios/v([0-9]{1,10}(?:\.[0-9]{1,10}){2})\.([1-9][0-9]{0,9})-(alpha|beta|release))', ref)
+        if current:
+            tag, version, build, profile = current.groups()
+        else:
+            legacy = re.fullmatch(r'refs/tags/(candidate/ios/([0-9]{1,10}\.[0-9]{1,10}(?:\.[0-9]{1,10})?)-(alpha|beta|release)\.([1-9][0-9]{0,9}))', ref)
+            require(legacy is not None, 'Invalid exact iOS candidate tag')
+            tag, version, profile, build = legacy.groups()
         values.update(operation='package', profile=profile, version=version, build=build, destination='github-draft', tag=tag)
         values['signing_mode'] = 'cloud'
         values['archive_signing'] = 'development'

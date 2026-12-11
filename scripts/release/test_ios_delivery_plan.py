@@ -248,6 +248,9 @@ class DeliveryPlanTests(unittest.TestCase):
                 self.plan(dict(operation=label, source=self.token(state='101'), groups='group'))
 
     def test_tag_derives_identity_and_only_packages_private_draft(self):
+        current = self.plan({}, event='push', ref='refs/tags/candidate/ios/v1.1.0.48-beta')
+        self.assertEqual([current[key] for key in ['version', 'build', 'profile', 'destination']],
+                         ['1.1.0', '48', 'beta', 'github-draft'])
         for profile in ['alpha', 'beta', 'release']:
             plan = self.plan({}, event='push', ref='refs/tags/candidate/ios/1.0.0-'+profile+'.33')
             self.assertEqual([plan[k] for k in ['operation', 'profile', 'version', 'build', 'destination']],

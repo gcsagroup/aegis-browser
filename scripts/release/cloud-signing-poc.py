@@ -528,6 +528,9 @@ def main():
     parser.add_argument('--archive-from', help='Reuse a prior source-bound archive; retry export only')
     parser.add_argument('--downloads', type=Path, default=Path.home() / 'Downloads')
     options = parser.parse_args()
+    if options.signing_mode == 'cloud':
+        prefix = ['ruby', str(Path(__file__).with_name('ios-project-version.rb')), str(ROOT)]
+        run(*prefix, options.version, options.build)
     with native_session():
         experiment(options, os.environ)
 

@@ -46,8 +46,10 @@ case "${1:-}" in
   ;;
 --verify-archive)
   derived="${IOS_CI_SCRATCH:?IOS_CI_SCRATCH is required}/DerivedData"
+  identity="$(ruby "$REPO_ROOT/scripts/release/ios-project-version.rb" "$SOURCE")"
+  read -r version build <<< "$identity"
   python3 "$REPO_ROOT/scripts/release/verify-ios-archive.py" \
-    "$IOS_CI_ROOT/Aegis.xcarchive" 1.0.0 1
+    "$IOS_CI_ROOT/Aegis.xcarchive" "$version" "$build"
   python3 -B "$REPO_ROOT/scripts/release/test_ios_linked_bundle.py" \
     "$IOS_CI_ROOT/Aegis.xcarchive/Products/Applications/Aegis.app" \
     "$IOS_CI_ROOT/EmbeddedCore" "$derived" device --owned-linker-paths
@@ -67,7 +69,6 @@ case "${1:-}" in
     -clonedSourcePackagesDirPath "$IOS_CI_ROOT/SourcePackages" \
     -packageCachePath "$IOS_CI_ROOT/PackageCache" \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-    MARKETING_VERSION=1.0.0 CURRENT_PROJECT_VERSION=1 \
     AEGIS_EMBEDDED_CORE_PRODUCTS="$IOS_CI_ROOT/EmbeddedCore" \
     archive
   ;;

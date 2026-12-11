@@ -269,6 +269,8 @@ def main():
     parser.add_argument('--archive-signing', choices=ARCHIVE_SIGNING, default='development')
     parser.add_argument('--github-output', type=Path, help='Publish the manifest digest independently of artifact bytes')
     args = parser.parse_args()
+    subprocess.run(['ruby', str(Path(__file__).with_name('ios-project-version.rb')),
+                    str(Path(__file__).resolve().parents[2]), args.version, args.build], check=True)
     with engine().native_session():
         digest = create(args.output, args.version, args.build, args.team, args.profile, os.environ, args.archive_signing)
     if args.github_output:

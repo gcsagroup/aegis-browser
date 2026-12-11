@@ -414,6 +414,10 @@ class EmbeddedCoreInputsTests(unittest.TestCase):
         release.mkdir(parents=True)
         for name in ("ios_embedded_core.py", "ios-internal-archive.sh"):
             copy2(Path(__file__).with_name(name), release / name)
+        copy2(Path(__file__).with_name("ios-project-version.rb"), release / "ios-project-version.rb")
+        from shutil import copytree
+        copytree(Path(__file__).resolve().parents[2] / "fastlane/lib", self.root / "fastlane/lib")
+        (self.root / "apps/ios/project.yml").write_text('MARKETING_VERSION: "1.1.0"\nCURRENT_PROJECT_VERSION: 48\n')
         legacy = self.root / "apps/ios/EmbeddedCore/Products/AegisEmbeddedCore.xcframework"
         legacy.mkdir(parents=True)
         (legacy / "legacy").write_bytes(b"old cache must not satisfy this build")

@@ -159,7 +159,7 @@ case "$OUTPUT_DIR" in
   *'/../'*|*'/..') die "输出目录不能包含父目录跳转" ;;
 esac
 
-for required_tool in git node python3 shasum xcodegen xcodebuild xcrun; do
+for required_tool in git node python3 shasum xcodebuild xcrun; do
   command -v "$required_tool" >/dev/null 2>&1 || die "缺少工具：$required_tool"
 done
 
@@ -416,7 +416,7 @@ BUILD_COMMAND=(xcodebuild "${COMMON_ARGS[@]}" build-for-testing
   "AEGIS_EMBEDDED_CORE_PRODUCTS=$DERIVED_DATA/EmbeddedCore")
 
 if [[ "$MODE" == "dry-run" ]]; then
-  printf '构建时递增 project.yml 构建号，并在固定路径 %s 生成一次测试包。\n' "$DERIVED_DATA"
+  printf '以 project.yml 临时副本的 build + 1 在 %s 生成一次测试包。\n' "$DERIVED_DATA"
   print_command "${BUILD_COMMAND[@]}"
   printf '\n将执行：\n'
   if [[ "$RUN_OVERSEAS_UI" == 1 ]]; then
@@ -603,30 +603,35 @@ if ! fixture_ready; then
   done
   fixture_ready || die "验收服务尚未就绪"
 fi
-BUILD_NUMBER="$(python3 - "$IOS_ROOT/project.yml" <<'PYTHON'
+SIMULATOR_SPEC="$OUTPUT_DIR/simulator-project.yml"
+cp "$IOS_ROOT/project.yml" "$SIMULATOR_SPEC"
+BUILD_NUMBER="$(python3 - "$SIMULATOR_SPEC" <<'PYTHON'
 import pathlib, re, sys
 path = pathlib.Path(sys.argv[1])
 text = path.read_text()
-text, count = re.subn(r'CURRENT_PROJECT_VERSION: (\d+)', lambda m: f'CURRENT_PROJECT_VERSION: {int(m[1]) + 1}', text)
-assert count == 1
+pattern = r'^(\s+CURRENT_PROJECT_VERSION: )([1-9][0-9]*)$'
+matches = list(re.finditer(pattern, text, re.MULTILINE))
+if len(matches) != 1:
+    sys.exit('Expected one positive iOS build number in the simulator project spec')
+build = int(matches[0][2]) + 1
+text = re.sub(pattern, lambda match: f'{match[1]}{build}', text, flags=re.MULTILINE)
 path.write_text(text)
-print(re.search(r'CURRENT_PROJECT_VERSION: (\d+)', text)[1])
+print(build)
 PYTHON
 )"
 bash "$REPO_ROOT/scripts/release/prepare-ios-package-core.sh" "$REPO_ROOT" "$DERIVED_DATA/EmbeddedCore"
-xcodegen generate --spec "${IOS_ROOT}/project.yml"
 capture_git_state
 write_input_manifest "${OUTPUT_DIR}/ios-input-sha256-before.txt" "$DERIVED_DATA/EmbeddedCore"
 INPUT_MANIFEST_SHA256="$(shasum -a 256 "${OUTPUT_DIR}/ios-input-sha256-before.txt" | awk '{print $1}')"
 {
-  # Legacy coverage fields describe the actual inputs after project generation.
   printf 'git_sha=%s\n' "$GIT_SHA"
   printf 'git_tree=%s\n' "$GIT_TREE"
   printf 'git_tree_state=%s\n' "$GIT_TREE_STATE"
   printf 'build_number=%s\n' "$BUILD_NUMBER"
+  printf 'simulator_spec_sha256=%s\n' "$(shasum -a 256 "$SIMULATOR_SPEC" | awk '{print $1}')"
   printf 'input_manifest_sha256=%s\n' "$INPUT_MANIFEST_SHA256"
 } >> "${OUTPUT_DIR}/run-metadata.txt"
-"${BUILD_COMMAND[@]}" > "${OUTPUT_DIR}/build.log" 2>&1 || die "构建失败，见 ${OUTPUT_DIR}/build.log"
+"${BUILD_COMMAND[@]}" "CURRENT_PROJECT_VERSION=$BUILD_NUMBER" > "${OUTPUT_DIR}/build.log" 2>&1 || die "构建失败，见 ${OUTPUT_DIR}/build.log"
 python3 - "${DERIVED_DATA}/Build/Products/Debug-iphonesimulator/Aegis.app/Info.plist" "$BUILD_NUMBER" \
   >> "${OUTPUT_DIR}/run-metadata.txt" <<'PYTHON' || die "构建产物的构建号与本次输入不一致"
 import pathlib, plistlib, sys
