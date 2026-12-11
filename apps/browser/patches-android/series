@@ -379,3 +379,6 @@
 0378-guard-account-routing-headers.patch
 0379-bound-android-core-probe-io.patch
 0380-check-page-info-target-pointers.patch
+0381-fix-android-account-login-navigation.patch
+0382-use-android-channel-for-log-defaults.patch
+0383-share-rule-parser-input-fixes.patch

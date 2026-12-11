@@ -1636,7 +1636,7 @@ std::string_view CustomRulesParseErrorToString(CustomRulesParseError error) {
 CustomRulesParseResult ParseCustomLocalRules(
     std::string_view raw_text,
     AutomaticDomainValidator domain_validator,
-    std::string file_name,
+    std::string_view file_name,
     std::string updated_at) {
   CustomRulesParseResult res;
   if (raw_text.size() > kMaxCustomImportedRuleBytes) {

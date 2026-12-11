@@ -204,7 +204,7 @@ void AppendLengthDelimited(std::vector<uint8_t>* out,
 
 std::vector<uint8_t> EncodeGeoRule(uint64_t kind, std::string_view host) {
   std::vector<uint8_t> msg;
-  AppendVarint(&msg, (1 << 3) | 0);
+  AppendVarint(&msg, 1 << 3);
   AppendVarint(&msg, kind);
   std::vector<uint8_t> str_bytes(host.begin(), host.end());
   AppendLengthDelimited(&msg, 2, str_bytes);

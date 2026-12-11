@@ -243,7 +243,7 @@ struct CustomRulesParseResult {
 CustomRulesParseResult ParseCustomLocalRules(
     std::string_view raw_text,
     AutomaticDomainValidator domain_validator = {},
-    std::string file_name = {},
+    std::string_view file_name = {},
     std::string updated_at = {});
 
 enum class AutomaticHostRouteDecision {
