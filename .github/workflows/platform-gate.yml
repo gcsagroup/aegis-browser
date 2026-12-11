@@ -178,7 +178,8 @@ jobs:
   windows:
     needs: plan
     if: ${{ needs.plan.result == 'success' && contains(fromJSON(needs.plan.outputs.required), 'windows') }}
-    uses: ./.github/workflows/other-platform-coverage.yml
+    # The organization runner group allows this exact reusable workflow revision.
+    uses: gcsagroup/aegis-browser/.github/workflows/other-platform-coverage.yml@e6904be50d04d8514fef7432a7cd9f80a645dc59
     with:
       lane: windows
 
