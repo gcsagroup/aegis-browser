@@ -127,6 +127,8 @@ The common output locations are:
 
 Build success alone does not promote an output to RC or release status.
 
+The Windows, macOS and Android Chromium builds enable H.264 video and AAC audio for MP4 playback, including Media Source Extensions. Before reusing a macOS component or Android APK build directory created with the old codec settings, regenerate its GN arguments from the [macOS development profile](./args/aegis.gn) or [Android profile](./args/aegis-android.gn). The macOS release build regenerates its arguments on each build. The iOS app uses the system WebKit media stack.
+
 ## Patch and overlay model
 
 `overlay/` holds the expected integration source. Export changes into the ordered [Chromium](./patches/series) and [V8](./patches/v8/series) patch lists, then replay them on the pinned bases. Those lists define the current inventory; historical counts and tree hashes belong in [audit records](../../docs/audit/README.md).
@@ -153,7 +155,7 @@ These boundaries matter:
 - API keys are optional, stored through operating-system encryption for the current browser profile, and are not shown back in plaintext.
 - Android page capture and current-page binding exist in v2 source; their runtime qualification depends on the current APK's physical-device acceptance.
 
-Downloads appear in Chromium's native `chrome://downloads` and `chrome://settings/downloads` surfaces. Video extraction, media conversion, FFmpeg, and a bundled download extension are outside the product scope.
+Downloads appear in Chromium's native `chrome://downloads` and `chrome://settings/downloads` surfaces. Video extraction, media conversion, a standalone FFmpeg command-line tool, and a bundled download extension are outside the product scope.
 
 ## Release boundary
 
