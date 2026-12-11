@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {createHash} from 'node:crypto';
 import {existsSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {join, relative, resolve, sep} from 'node:path';
 import {fail, git, isInside, parseArgs, repoRoot, resolveCommit} from './common.mjs';
 import {
@@ -9,6 +10,9 @@ import {
   parseLcov,
   validateCoverage as validateTypeScriptCoverage,
 } from './validate-coverage.mjs';
+
+const require = createRequire(import.meta.url);
+const accessManifest = require('../../apps/browser/overlay/components/aegis_access/access_sources.json');
 
 function repoPath(path) {
   return relative(repoRoot, path).split(sep).join('/');
@@ -128,9 +132,6 @@ try {
     ) fail(`JavaScript ${metric} totals disagree between JSON and LCOV`);
   }
 
-  const accessManifest = JSON.parse(
-    readFileSync(join(repoRoot, 'apps/browser/overlay/components/aegis_access/access_sources.json'), 'utf8'),
-  );
   const cppFiles = Object.values(accessManifest.core)
     .flat()
     .filter((file) => file.endsWith('.cc'))
