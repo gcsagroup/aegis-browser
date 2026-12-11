@@ -54,14 +54,14 @@ def old_release(tag, *names):
                        for name in names]}
 
 
-def write_stage(path, feed, version=VERSION, bundle=None):
+def write_stage(path, feed, version=VERSION, bundle=None, *, source=SOURCE):
     name = f'GCSA-aegis-{version}-mac-arm64.dmg'
     (path / name).write_bytes(b'dmg')
     (path / 'appcast.xml').write_bytes(feed)
-    seal = {'schema': 'aegis-sparkle-seal-v1', 'source': SOURCE, 'version': version,
+    seal = {'schema': 'aegis-sparkle-seal-v1', 'source': source, 'version': version,
             'dmgSha256': hashlib.sha256(b'dmg').hexdigest(), 'appcastSha256': hashlib.sha256(feed).hexdigest()}
     (path / 'sparkle-seal.json').write_text(json.dumps(seal))
-    common = {'source': SOURCE, 'version': version, 'chromiumVersion': '158.0.8127.89',
+    common = {'source': source, 'version': version, 'chromiumVersion': '158.0.8127.89',
               'code': {'launcher': 'b' * 64, 'framework': 'c' * 64}}
     if bundle is not None:
         common['bundleVersion'] = bundle
@@ -75,6 +75,8 @@ def write_stage(path, feed, version=VERSION, bundle=None):
 class Repository:
     def __init__(self, version=VERSION, serial=None):
         self.version, self.serial = version, serial
+        self.source = SOURCE
+        self.reads = {}
         self.ref = None
         self.release = None
         self.latest = {'id': 2, 'tag_name': 'ios/1.3.0-release.12'}
@@ -87,9 +89,11 @@ class Repository:
     def api(self, endpoint, method='GET', body=None, optional=False):
         if method != 'GET':
             self.writes += 1
+        elif endpoint in self.reads:
+            return self.reads[endpoint]
         if endpoint == 'git/ref/tags/v' + self.version:
             return self.ref
-        if endpoint.startswith('contents/apps/browser/') and endpoint.endswith('?ref=' + SOURCE):
+        if endpoint.startswith('contents/apps/browser/') and endpoint.endswith('?ref=' + self.source):
             return source_header(self.version, self.serial)
         if endpoint == 'git/ref/heads/macos-stable':
             return self.branch
@@ -144,6 +148,31 @@ class Repository:
         if 'application/octet-stream' in ' '.join(args):
             return self.bytes[int(args[-1].split('/')[-1])]
         raise AssertionError(args)
+
+
+def accepted_bridge():
+    bridge, first = pub.sparkle.BRIDGE_PRODUCT, pub.sparkle.FIRST_RESET_PRODUCT
+    bridge_source, bundle = 'b' * 40, '9000.3.79'
+    state = Repository(first, 380)
+    filename = f'GCSA-aegis-{bridge}-mac-arm64.dmg'
+    feed = pkg.appcast(bridge, bundle, filename, 3, base64.b64encode(bytes(64)).decode())
+    state.feed = dict(source_file(feed), sha='bridge-blob')
+    state.latest = old_release('v' + bridge, 'appcast.xml', filename)
+    appcast, dmg = state.latest['assets']
+    feed_sha = hashlib.sha256(feed).hexdigest()
+    dmg_sha = hashlib.sha256(b'dmg').hexdigest()
+    appcast.update(id=1, size=len(feed), digest='sha256:' + feed_sha)
+    dmg.update(id=2, digest='sha256:' + dmg_sha)
+    state.bytes[1] = feed
+    meta = {'source': bridge_source, 'assets': {'appcast.xml': [len(feed), feed_sha], filename: [3, dmg_sha]},
+            'acceptance': dict(acceptance_record(), source=bridge_source, version=bridge, bundleVersion=bundle)}
+    state.latest['body'] = 'GCSA Aegis macOS arm64\n\n' + json.dumps(meta)
+    state.reads = {
+        'git/ref/tags/v' + bridge: {'object': {'type': 'commit', 'sha': bridge_source}},
+        f'compare/{bridge_source}...{SOURCE}': {'status': 'ahead', 'merge_base_commit': {'sha': bridge_source}},
+        f'contents/{pub.HEADER}?ref={bridge_source}': source_header(bridge, 379),
+    }
+    return state, feed
 
 
 class StableChannelTests(unittest.TestCase):
@@ -582,24 +611,21 @@ class StableChannelTests(unittest.TestCase):
             pub.sparkle.require_stable_product('0.8.0.10000000')
 
     def test_first_reset_requires_uploaded_bridge_dmg_matching_both_appcasts(self):
-        bridge = pub.sparkle.BRIDGE_PRODUCT
-        first, first_bundle = pub.sparkle.FIRST_RESET_PRODUCT, '9000.3.80'
-        filename = f'GCSA-aegis-{bridge}-mac-arm64.dmg'
+        bridge, first = pub.sparkle.BRIDGE_PRODUCT, pub.sparkle.FIRST_RESET_PRODUCT
         signature = base64.b64encode(bytes(64)).decode()
-        feed = pkg.appcast(bridge, '9000.3.79', filename, 3, signature)
-        state = Repository()
-        state.feed = dict(source_file(feed), sha='bridge-blob')
-        state.latest = old_release('v' + bridge, 'appcast.xml', filename)
+        state, feed = accepted_bridge()
         appcast, dmg = state.latest['assets']
-        appcast.update(id=1, digest='sha256:' + hashlib.sha256(feed).hexdigest())
-        state.bytes[1] = feed
+        filename = dmg['name']
 
-        with patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+        with (patch.object(pub, 'api', state.api),
+              patch.object(pub, 'command', side_effect=state.command) as command,
+              patch.object(pub, 'main_release_history', return_value=[SOURCE])):
             for label, assets in (
                     ('missing DMG', [appcast]),
                     ('missing appcast', [dmg]),
                     ('ambiguous DMG', [appcast, dmg, dmg]),
                     ('ambiguous appcast', [appcast, appcast, dmg]),
+                    ('oversized appcast', [dict(appcast, size=65536), dmg]),
                     ('Intel DMG', [appcast, dict(dmg, name=filename.replace('arm64', 'x64'))]),
                     ('wrong version', [appcast, dict(dmg, name=filename.replace(bridge, first))]),
                     ('unfinished upload', [appcast, dict(dmg, state='starter')]),
@@ -608,47 +634,120 @@ class StableChannelTests(unittest.TestCase):
                     ('noninteger size', [appcast, dict(dmg, size=3.0)]),
                     ('wrong size', [appcast, dict(dmg, size=4)]),
                     ('wrong URL', [appcast, dict(dmg, browser_download_url=appcast['browser_download_url'])]),
+                    ('missing digest', [appcast, {key: value for key, value in dmg.items() if key != 'digest'}]),
+                    ('null digest', [appcast, dict(dmg, digest=None)]),
+                    ('malformed digest', [appcast, dict(dmg, digest='sha256:bad')]),
+                    ('uppercase digest', [appcast, dict(dmg, digest='sha256:' + 'D' * 64)]),
+                    ('non-string digest', [appcast, dict(dmg, digest=123)]),
             ):
                 with self.subTest(label=label), self.assertRaisesRegex(ValueError, 'Mac|清单'):
                     state.latest['assets'] = assets
-                    pub.guard_versions(first, first_bundle)
+                    pub.plan_release(first, SOURCE, stage_only=True)
             state.latest['assets'] = [appcast, dmg]
-            mismatched = pkg.appcast(bridge, '9000.3.79', filename, 4, signature)
-            state.feed = dict(source_file(mismatched), sha='bridge-blob')
-            with self.assertRaisesRegex(ValueError, '清单'):
-                pub.guard_versions(first, first_bundle)
+            other_signature = base64.b64encode(b's' * 64).decode()
+            other_feed = pkg.appcast(bridge, '9000.3.79', filename, 3, other_signature)
+            for label, channel in (
+                    ('different enclosure size', pkg.appcast(bridge, '9000.3.79', filename, 4, signature)),
+                    ('different bundle', pkg.appcast(bridge, '9000.3.78', filename, 3, signature)),
+                    ('different signature', other_feed),
+                    ('different bytes', feed + b'\n'),
+            ):
+                with self.subTest(label=label), self.assertRaisesRegex(ValueError, '清单'):
+                    state.feed = dict(source_file(channel), sha='bridge-blob')
+                    pub.plan_release(first, SOURCE, stage_only=True)
             state.feed = dict(source_file(feed), sha='bridge-blob')
-            self.assertEqual(pub.guard_versions(first, first_bundle), ('bridge-blob', feed))
+            replacement_digest = 'sha256:' + hashlib.sha256(b'bad').hexdigest()
+            with (patch.dict(dmg, digest=replacement_digest),
+                  self.assertRaisesRegex(ValueError, 'ARM64.*SHA-256.*验收记录')):
+                pub.plan_release(first, SOURCE, stage_only=True)
+            self.assertEqual(len(other_feed), len(feed))
+            with (patch.dict(state.bytes, {appcast['id']: other_feed}),
+                  patch.dict(state.feed, source_file(other_feed)),
+                  patch.dict(appcast, digest='sha256:' + hashlib.sha256(other_feed).hexdigest()),
+                  self.assertRaisesRegex(ValueError, '清单.*SHA-256.*正式发行记录')):
+                pub.plan_release(first, SOURCE, stage_only=True)
+            for stage_only in (False, True):
+                command.reset_mock()
+                self.assertEqual(pub.plan_release(first, SOURCE, stage_only=stage_only), {'mode': 'build', 'source': SOURCE})
+                downloads = [request for request in command.call_args_list if 'Accept: application/octet-stream' in request.args]
+                self.assertEqual(downloads, [call('api', '-H', 'Accept: application/octet-stream',
+                                                 f'repos/{pub.REPO}/releases/assets/{appcast["id"]}')])
+        self.assertEqual(state.writes, 0)
+
+    def test_first_reset_requires_the_mac_receipt_and_exact_main_tag_source(self):
+        bridge, first = pub.sparkle.BRIDGE_PRODUCT, pub.sparkle.FIRST_RESET_PRODUCT
+        state, _ = accepted_bridge()
+        prefix, meta = state.latest['body'].split('\n\n', 1)
+        meta = json.loads(meta)
+        bridge_source = meta['source']
+        ref = 'git/ref/tags/v' + bridge
+        compare = f'compare/{bridge_source}...{SOURCE}'
+        header = f'contents/{pub.HEADER}?ref={bridge_source}'
+        with patch.object(pub, 'api', state.api), patch.object(pub, 'command', state.command):
+            with self.assertRaisesRegex(ValueError, r'macos-stable\.yml'):
+                pub.guard_versions(first, '9000.3.80')
+            for endpoint, bad, error in (
+                    (ref, None, '缺少正式源码标签'),
+                    (compare, {'status': 'diverged', 'merge_base_commit': {'sha': SOURCE}}, '不在当前主线'),
+                    (header, source_header(bridge), '安装序号与源码不符'),
+                    (header, source_header(bridge, 378), '安装序号与源码不符'),
+            ):
+                with self.subTest(endpoint=endpoint), patch.dict(state.reads, {endpoint: bad}):
+                    with self.assertRaisesRegex(ValueError, error):
+                        pub.plan_release(first, SOURCE)
+            bad_bundle = dict(meta['acceptance'], bundleVersion='9000.3.78')
+            with patch.dict(state.latest, body='联合发行说明'), self.assertRaisesRegex(ValueError, '缺少正式发行记录'):
+                pub.plan_release(first, SOURCE)
+            for changes, error in (
+                    ({'source': SOURCE}, '已发布版本来源不一致'),
+                    ({'acceptance': None}, '正式验收资料缺失'),
+                    ({'acceptance': bad_bundle}, '正式验收资料的 Mac 安装版本与源码不符'),
+            ):
+                body = prefix + '\n\n' + json.dumps(dict(meta, **changes))
+                with self.subTest(error=error), patch.dict(state.latest, body=body):
+                    with self.assertRaisesRegex(ValueError, error):
+                        pub.plan_release(first, SOURCE)
         self.assertEqual(state.writes, 0)
 
     def test_first_reset_waits_for_bridge_channel_recovery_and_can_resume(self):
         bridge, first = pub.sparkle.BRIDGE_PRODUCT, pub.sparkle.FIRST_RESET_PRODUCT
+        bridge_source = 'b' * 40
         signature = base64.b64encode(bytes(64)).decode()
         state = Repository()
         with tempfile.TemporaryDirectory() as temporary, patch.object(pub, 'api', state.api), \
-             patch.object(pub, 'command', state.command), patch.object(pub, 'accepted_metadata') as accepted:
+             patch.object(pub, 'command', state.command):
             path = Path(temporary)
-            for version, serial in ((bridge, 379), (first, 380)):
+            for version, serial, source in ((bridge, 379, bridge_source), (first, 380, SOURCE)):
                 with self.subTest(version=version):
-                    state.version, state.serial = version, serial
+                    state.version, state.serial, state.source = version, serial, source
                     state.ref = state.release = None
                     bundle = pub.sparkle.bundle_version(version, serial)
-                    accepted.return_value = dict(acceptance_record(), version=version, bundleVersion=bundle)
                     filename = f'GCSA-aegis-{version}-mac-arm64.dmg'
                     feed = pkg.appcast(version, bundle, filename, 3, signature)
-                    write_stage(path, feed, version, bundle)
-                    pub.upload_files(version, SOURCE, path, serial)
+                    write_stage(path, feed, version, bundle, source=source)
+                    previous_feed = pub.read_channel()[1]
+                    pub.upload_files(version, source, path, serial, head=source)
                     self.assertEqual(state.latest['tag_name'], 'v' + version)
+                    if version == first:
+                        state.reads.clear()
                     state.fail_channel_once = True
                     with self.assertRaisesRegex(ValueError, '模拟写入中断'):
-                        pub.sync_published(version, SOURCE, serial)
+                        pub.sync_published(version, source, serial, head=source)
+                    self.assertEqual(pub.read_channel()[1], previous_feed)
                     if version == bridge:
                         with self.assertRaisesRegex(ValueError, '桥接包'):
-                            pub.guard_versions(first, '9000.3.80')
-                    self.assertEqual(pub.sync_published(version, SOURCE, serial)[0], feed)
+                            pub.guard_versions(first, '9000.3.80', head=SOURCE)
+                        state.reads = {
+                            'git/ref/tags/v' + bridge: state.ref,
+                            f'compare/{source}...{SOURCE}': {'status': 'ahead', 'merge_base_commit': {'sha': source}},
+                            f'contents/{pub.HEADER}?ref={source}': source_header(bridge, serial),
+                        }
+                    else:
+                        self.assertEqual(pub.plan_release(first, SOURCE), {'mode': 'recover', 'source': SOURCE})
+                    self.assertEqual(pub.sync_published(version, source, serial, head=source)[0], feed)
                     self.assertEqual(pub.read_channel()[1], feed)
                     writes = state.writes
-                    pub.sync_published(version, SOURCE, serial)
+                    pub.sync_published(version, source, serial, head=source)
                     self.assertEqual(state.writes, writes)
 
     def test_latest_without_feed_requires_tag_asset_and_proven_install_version(self):

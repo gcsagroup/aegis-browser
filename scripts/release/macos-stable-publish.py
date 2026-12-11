@@ -134,12 +134,16 @@ def in_legacy_stable_main(source):
     return source in history.stdout.splitlines()
 
 
+def valid_mac_dmg_asset(asset, tag):
+    size, digest = asset.get('size'), asset.get('digest')
+    url = f'https://github.com/{REPO}/releases/download/{tag}/{asset["name"]}'
+    return (asset.get('state') == 'uploaded' and type(size) is int and 0 < size <= MAX_BYTES and
+            asset.get('browser_download_url') == url and isinstance(digest, str) and
+            re.fullmatch(r'sha256:[a-f0-9]{64}', digest) is not None)
+
+
 def historical_mac_bundle(asset, tag, version):
-    filename = asset['name']
-    require(asset.get('state') == 'uploaded' and type(asset.get('size')) is int and
-            0 < asset['size'] <= MAX_BYTES and re.fullmatch('sha256:[a-f0-9]{64}', asset.get('digest') or '') and
-            asset.get('browser_download_url') == f'https://github.com/{REPO}/releases/download/{tag}/{filename}',
-            '旧 Mac 安装包缺少有效的公开地址、大小或摘要')
+    require(valid_mac_dmg_asset(asset, tag), '旧 Mac 安装包缺少有效的公开地址、大小或摘要')
     source = historical_tag_source(tag)
     serial = source_serial(version, source)
     if serial is None:
@@ -147,10 +151,26 @@ def historical_mac_bundle(asset, tag, version):
     return sparkle.bundle_version(version, serial)
 
 
-def latest_mac_bundle(latest, version, *, bridge_size=None):
+def verify_bridge_acceptance(latest, version, dmg, feed, bundle, head):
+    require(latest.get('draft') is False and latest.get('prerelease') is False, '桥接包 Latest 必须是正式发行')
+    require(isinstance(head, str) and re.fullmatch('[0-9a-f]{40}', head),
+            '核对桥接包验收记录需要 macos-stable.yml 的精确 main 提交')
+    source = original_source(version, head, require_tag=True)
+    serial = source_serial(version, source)
+    require(serial is not None and bundle == sparkle.bundle_version(version, serial),
+            '桥接包清单的 Mac 安装序号与源码不符')
+    files = release_files(latest, version, source, serial)
+    size, digest = files[dmg['name']]
+    require(dmg['size'] == size and dmg['digest'] == 'sha256:' + digest,
+            '桥接包 Mac ARM64 安装包的大小或 SHA-256 摘要与正式验收记录不符')
+    require(files['appcast.xml'] == [len(feed), hashlib.sha256(feed).hexdigest()],
+            '桥接包清单的大小或 SHA-256 摘要与正式发行记录不符')
+
+
+def latest_mac_bundle(latest, version, *, bridge_feed=None, head=None):
     tag = latest['tag_name']
     assets = latest.get('assets', [])
-    if bridge_size is not None:
+    if bridge_feed is not None:
         require(isinstance(assets, list) and all(isinstance(asset, dict) and
                 isinstance(asset.get('name'), str) and asset['name'] for asset in assets),
                 '桥接包 Latest 的 Mac 资产清单格式不符')
@@ -166,29 +186,35 @@ def latest_mac_bundle(latest, version, *, bridge_size=None):
     require(all(asset['name'] in (arm, intel) for asset in dmgs), 'latest 包含无法识别的 Mac 安装包')
     matches = [asset for asset in dmgs if asset['name'] == arm]
     require(len(matches) <= 1, 'latest 有多个同名 Mac ARM64 安装包')
-    if bridge_size is not None:
+    if bridge_feed is not None:
         require(matches and feeds, '桥接包 Latest 缺少 Mac ARM64 安装包或更新清单')
     if feeds:
         require(len(feeds) == 1 and feeds[0]['name'] == 'appcast.xml', 'latest 有多个或无法识别的更新清单')
-        actual, filename, size, bundle = parse_feed(read_release_feed(feeds[0]))
+        appcast = feeds[0]
+        if bridge_feed is not None:
+            appcast_size = appcast.get('size')
+            require(type(appcast_size) is int and appcast_size == len(bridge_feed),
+                    '桥接包发行清单与稳定渠道清单的大小不符')
+        feed = read_release_feed(appcast)
+        actual, _, size, bundle = parse_feed(feed)
         require(actual == version, 'latest 的清单产品版本不符')
-        if bridge_size is not None:
+        if bridge_feed is not None:
             asset = matches[0]
-            url = f'https://github.com/{REPO}/releases/download/{tag}/{filename}'
-            require(asset.get('state') == 'uploaded' and type(asset.get('size')) is int and
-                    asset['size'] == size == bridge_size and asset.get('browser_download_url') == url,
-                    '桥接包 Mac ARM64 安装包与更新清单的地址或大小不符，或上传尚未完成')
+            require(valid_mac_dmg_asset(asset, tag) and asset['size'] == size,
+                    '桥接包 Mac ARM64 安装包的地址、大小、SHA-256 摘要或上传状态不符')
+            require(feed == bridge_feed, '桥接包的发行清单与稳定渠道清单不一致')
+            verify_bridge_acceptance(latest, version, asset, feed, bundle, head)
         return bundle
     if matches:
         return historical_mac_bundle(matches[0], tag, version)
     return None
 
 
-def guard_versions(version, bundle):
+def guard_versions(version, bundle, *, head=None):
     old_sha, old_feed = read_channel()
-    old_version = old_size = None
+    old_version = None
     if old_feed is not None:
-        old_version, _, old_size, old_bundle = parse_feed(old_feed)
+        old_version, _, _, old_bundle = parse_feed(old_feed)
         ensure_forward(version, bundle, old_version, old_bundle)
     latest = api('releases/latest', optional=True)
     previous = None
@@ -198,9 +224,9 @@ def guard_versions(version, bundle):
         previous = tag[1:] if re.fullmatch('v' + sparkle.FOUR_PART, tag) else None
         if previous is not None:
             require(version == previous or sparkle.product_goes_forward(version, previous), '拒绝回退产品版本')
-        bridge_size = old_size if (version == sparkle.FIRST_RESET_PRODUCT and
+        bridge_feed = old_feed if (version == sparkle.FIRST_RESET_PRODUCT and
                                    previous == old_version == sparkle.BRIDGE_PRODUCT) else None
-        previous_bundle = latest_mac_bundle(latest, previous, bridge_size=bridge_size)
+        previous_bundle = latest_mac_bundle(latest, previous, bridge_feed=bridge_feed, head=head)
         if previous_bundle is not None:
             ensure_forward(version, bundle, previous, previous_bundle)
     if version == sparkle.FIRST_RESET_PRODUCT:
@@ -314,12 +340,12 @@ def validated_files(directory, version, source, serial):
     return files, acceptance, feed
 
 
-def upload_files(version, sha, directory, serial=None):
+def upload_files(version, sha, directory, serial=None, *, head=None):
     tag = 'v' + version
     files, acceptance, feed = validated_files(directory, version, sha, serial)
     # 元数据在创建草稿时就绑定原始签名产物，失败重跑复用同一 Actions artifact。
     body = 'GCSA Aegis macOS arm64\n\n' + json.dumps({'source': sha, 'assets': files, 'acceptance': acceptance}, sort_keys=True)
-    channel_preflight(version, feed)
+    channel_preflight(version, feed, head=head)
     check_ref(tag, sha, create=True)
     release = tagged_release(tag)
     if not release:
@@ -336,13 +362,13 @@ def upload_files(version, sha, directory, serial=None):
         release = api(endpoint)
         require(release['draft'] and release['body'] == body, '签名发行草稿发生变化')
         inventory(release, files, True)
-        channel_preflight(version, feed)
+        channel_preflight(version, feed, head=head)
         require(check_ref(tag, sha), '提交发行前源码标签消失')
         api(endpoint, 'PATCH', {'draft': False, 'prerelease': False, 'make_latest': 'true'})
     inventory(api(endpoint), files, True)
 
 
-def sync_published(version, sha, serial=None):
+def sync_published(version, sha, serial=None, *, head=None):
     tag = 'v' + version
     require(check_ref(tag, sha), '缺少正式源码标签')
     release = tagged_release(tag)
@@ -350,13 +376,13 @@ def sync_published(version, sha, serial=None):
             release['tag_name'] == tag, '缺少正式发行')
     files = release_files(release, version, sha, serial)
     inventory(release, files, True)
-    return sync_release_channel(release, files, version, sha, serial, make_latest=True)
+    return sync_release_channel(release, files, version, sha, serial, make_latest=True, head=head)
 
 
-def channel_preflight(version, feed):
+def channel_preflight(version, feed, *, head=None):
     actual, _, _, bundle = parse_feed(feed)
     require(actual == version, '发布的产品版本与清单不符')
-    old_sha, old_feed = guard_versions(version, bundle)
+    old_sha, old_feed = guard_versions(version, bundle, head=head)
     if old_feed is not None and old_feed != feed:
         require(parse_feed(old_feed)[0] != version, '拒绝覆盖同版本但内容不同的更新清单')
     return old_sha, old_feed
@@ -369,7 +395,7 @@ def read_release_feed(asset):
     return data
 
 
-def sync_release_channel(release, files, version, sha, serial=None, *, make_latest=False):
+def sync_release_channel(release, files, version, sha, serial=None, *, make_latest=False, head=None):
     """用公开资产中的原始签名清单推进渠道，重试时复用同一发行。"""
     asset = next(a for a in release['assets'] if a['name'] == 'appcast.xml')
     feed = read_release_feed(asset)
@@ -377,7 +403,7 @@ def sync_release_channel(release, files, version, sha, serial=None, *, make_late
     require(actual == version and filename in files and size == files[filename][0] and
             hashlib.sha256(feed).hexdigest() == files['appcast.xml'][1],
             '公开清单与发行资产不符')
-    old_sha, old_feed = channel_preflight(version, feed)
+    old_sha, old_feed = channel_preflight(version, feed, head=head)
     latest = api('releases/latest', optional=True)
     if make_latest and (latest is None or latest['id'] != release['id']):
         api('releases/' + str(release['id']), 'PATCH', {'make_latest': 'true'})
@@ -422,9 +448,10 @@ def verify_public_channel(expected, files, read=urllib.request.urlopen, pause=ti
             pause(25)
 
 
-def original_source(version, head, untagged_source=None):
+def original_source(version, head, untagged_source=None, *, require_tag=False):
     ref = api('git/ref/tags/v' + version, optional=True)
     if ref is None:
+        require(not require_tag, '缺少正式源码标签')
         if untagged_source and untagged_source != head:
             serial = source_serial(version, head)
             require(untagged_source in main_release_history(head, version, serial), '原始验收源码不在本版本的主线历史')
@@ -520,7 +547,7 @@ def reusable_artifact(source, required=True):
 def plan_release(version, head, stage_only=False):
     source = original_source(version, head)
     serial = source_serial(version, source)
-    guard_versions(version, sparkle.bundle_version(version, serial))
+    guard_versions(version, sparkle.bundle_version(version, serial), head=head)
     tag = 'v' + version
     release = tagged_release(tag)
     ref = check_ref(tag, source)
@@ -555,12 +582,12 @@ def main():
     args = parser.parse_args()
     version = args.version
     sparkle.require_stable_product(version)
-    sha = os.environ['GITHUB_SHA']
-    require(re.fullmatch('[0-9a-f]{40}', sha) and os.environ.get('GITHUB_REPOSITORY') == REPO and
+    head = os.environ['GITHUB_SHA']
+    require(re.fullmatch('[0-9a-f]{40}', head) and os.environ.get('GITHUB_REPOSITORY') == REPO and
             os.environ.get('GITHUB_REF') == 'refs/heads/main' and os.environ.get('GITHUB_REF_PROTECTED') == 'true',
             '稳定发布只允许受保护的上游 main')
     if args.operation in ('plan', 'plan-stage'):
-        values = plan_release(version, sha, stage_only=args.operation == 'plan-stage')
+        values = plan_release(version, head, stage_only=args.operation == 'plan-stage')
         with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
             for key, value in values.items():
                 stream.write(f'{key}={value}\n')
@@ -569,12 +596,12 @@ def main():
                 summary.write(f"已验收的 macOS 归档来自运行 {values['signed_run']}，资产编号 {values['signed_artifact']}。\n")
         return
     require(args.expected_source and re.fullmatch('[0-9a-f]{40}', args.expected_source), '缺少计划选定的精确源码')
-    sha = original_source(version, sha, args.expected_source if args.operation == 'publish' else None)
+    sha = original_source(version, head, args.expected_source if args.operation == 'publish' else None)
     require(sha == args.expected_source, '计划后源码标签身份发生变化')
     serial = source_serial(version, sha)
     if args.operation == 'publish':
-        upload_files(version, sha, args.directory, serial)
-    verify_public_channel(*sync_published(version, sha, serial))
+        upload_files(version, sha, args.directory, serial, head=head)
+    verify_public_channel(*sync_published(version, sha, serial, head=head))
 
 
 if __name__ == '__main__':
