@@ -56,9 +56,10 @@ branding_path_component = "gcsa_aegis"
 branding_path_product = "chromium"
 branding_file_path = "//chrome/app/theme/gcsa_aegis/BRANDING"
 
-# Keep proprietary codecs off unless you have a licensing plan
-proprietary_codecs = false
-ffmpeg_branding = "Chromium"
+# macOS 开发版与发行版使用相同的 H.264/AAC 配置，使本地复测覆盖实际播放路径。
+# 发行含这些编解码器的构建时仍需核对相应许可。
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
 
 # Enable official-ish optimizations without claiming Google branding
 is_official_build = false
