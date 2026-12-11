@@ -1,3 +1,14 @@
+From c7acea49519c9c9221d3919e264c53e5c0246fb5 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 11:37:13 +0800
+Subject: [PATCH] Read the Android product version from Play package metadata
+
+---
+ .../about_settings/AegisAndroidUpdate.java    |  4 +-
+ .../about_settings/AegisUpdatePolicy.java     | 18 ++++++++-
+ .../about_settings/AegisUpdatePolicyTest.java | 37 +++++++++++++++++++
+ 3 files changed, 57 insertions(+), 2 deletions(-)
+
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java b/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
 index 4c8dbcc2efbb55767f19b2066743db97fb5d97b5..3a03d4b7d76df6a058eb764f578fdaf418c337b1 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/about_settings/AegisAndroidUpdate.java
