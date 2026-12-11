@@ -80,7 +80,6 @@ function createFixture(t) {
   write(root, 'apps/ios/scripts/simulator-fixture-server.py', '# Fixture self-test.\n');
   write(root, 'apps/ios/scripts/geosite-https-fixture.py',
     'import subprocess, sys\nsys.exit(subprocess.call(sys.argv[sys.argv.index("--") + 1:]))\n');
-  // Upstream Access packaging calls this before xcodegen; keep the fixture self-contained.
   write(root, 'scripts/release/prepare-ios-package-core.sh',
     '#!/usr/bin/env bash\nset -euo pipefail\nmkdir -p "${2:?missing EmbeddedCore products}/AegisEmbeddedCore.xcframework"\n' +
     'for file in build-manifest.json embedded-core-lock.json build-inputs.xcfilelist; do printf fixture > "$2/$file"; done\n' +
@@ -94,7 +93,7 @@ function createFixture(t) {
 }
 
 // Only the Apple tools and the HTTP readiness probe are synthetic. The runner,
-// Git snapshots, project version update, plist check and coverage writer are real.
+// Git snapshots, simulator spec, plist check and coverage writer are real.
 const toolFixture = `#!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
@@ -113,13 +112,14 @@ if (tool === 'python3') {
     process.exit(result.status ?? 1);
   }
 } else if (tool === 'xcodegen') {
-  fs.writeFileSync(path.join(ios, 'Aegis.xcodeproj/project.pbxproj'), 'generated project');
+  throw new Error('The simulator must not regenerate the source project');
 } else if (tool === 'xcodebuild') {
   if (args.includes('-version')) {
     console.log('Xcode fixture');
   } else if (args.includes('build-for-testing')) {
-    const version = process.env.EVIDENCE_APP_VERSION ??
-      fs.readFileSync(path.join(ios, 'project.yml'), 'utf8').match(/CURRENT_PROJECT_VERSION: (\\d+)/)[1];
+    const buildSetting = args.find(argument => argument.startsWith('CURRENT_PROJECT_VERSION='));
+    if (!buildSetting) throw new Error('Missing run-local simulator build setting');
+    const version = process.env.EVIDENCE_APP_VERSION ?? buildSetting.split('=')[1];
     const app = path.join(option('-derivedDataPath'), 'Build/Products/Debug-iphonesimulator/Aegis.app');
     fs.mkdirSync(app, {recursive: true});
     fs.writeFileSync(path.join(app, 'Info.plist'),
@@ -249,9 +249,13 @@ test('runner distinguishes clean source from generated inputs and binds coverage
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Paths belong to this test’s temporary fixtures and fixed repository resources.
   const metadata = fs.readFileSync(path.join(result.report, 'run-metadata.txt'), 'utf8');  // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
   assert.match(metadata, /^source_git_tree_state=clean$/m);
-  assert.match(metadata, /^git_tree_state=dirty$/m);
+  assert.match(metadata, /^git_tree_state=clean$/m);
   assert.match(metadata, /^build_number=35$/m);
   assert.match(metadata, /^built_app_build_number=35$/m);
+  const simulatorSpec = path.join(result.report, 'simulator-project.yml');
+  assert.ok(metadata.split('\n').includes(`simulator_spec_sha256=${digest(simulatorSpec)}`));
+  assert.notEqual(digest(simulatorSpec), digest(path.join(fixture.root, 'apps/ios/project.yml')));
+  assert.equal(git(fixture.root, ['status', '--porcelain']), '');
   const source = path.join(result.report, 'ios-input-sha256-source.txt');
   const before = path.join(result.report, 'ios-input-sha256-before.txt');
   const after = path.join(result.report, 'ios-input-sha256-after.txt');
@@ -261,7 +265,7 @@ test('runner distinguishes clean source from generated inputs and binds coverage
   assert.ok(metadata.split('\n').includes(`input_manifest_sha256=${digest(before)}`));
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- Paths belong to this test’s temporary fixtures and fixed repository resources.
   const coverage = JSON.parse(fs.readFileSync(path.join(result.report, 'iPhone-swift-coverage.json'), 'utf8'));  // nosemgrep: javascript_pathtraversal_rule-non-literal-fs-filename
-  assert.equal(coverage.metadata.gitTreeState, 'dirty');
+  assert.equal(coverage.metadata.gitTreeState, 'clean');
   assert.equal(coverage.metadata.buildNumber, '35');
   assert.equal(coverage.metadata.inputManifestSha256, digest(before));
   for (const device of ['iPhone', 'iPad']) {
