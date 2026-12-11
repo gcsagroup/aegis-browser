@@ -37,6 +37,7 @@
 #include "chrome/browser/aegis/agent/aegis_agent_service_factory.h"
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/aegis/aegis_torrent_client.h"
+#include "content/public/browser/site_geolocation_pin.h"
 #endif
 #include "chrome/browser/aegis/filter_list_updater.h"
 #include "chrome/browser/aegis/model_provider_client.h"
@@ -445,6 +446,21 @@ AegisService::AegisService(Profile* profile)
   }
   prefs_ = profile->GetPrefs();
   initialized_ = true;
+#if BUILDFLAG(IS_MAC)
+  content::SetSiteGeolocationPinLookup(
+      profile,
+      base::BindRepeating(
+          [](base::WeakPtr<AegisService> service,
+             const GURL& origin) -> std::optional<content::SiteGeolocationPin> {
+            auto pin =
+                service ? service->SiteGeolocationPin(origin) : std::nullopt;
+            if (!pin) {
+              return std::nullopt;
+            }
+            return content::SiteGeolocationPin{pin->latitude, pin->longitude};
+          },
+          weak_ptr_factory_.GetWeakPtr()));
+#endif
   // Torrent ownership is process- and Profile-session-scoped. The registry is
   // authoritative; never resurrect a task id persisted by an older session.
   prefs_->SetString(prefs::kLastTorrentTaskId, std::string());

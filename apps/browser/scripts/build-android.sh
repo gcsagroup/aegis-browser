@@ -89,7 +89,14 @@ if [[ -n "$bundle_profile" ]]; then
     echo "Android App Bundle requires committed versionName and versionCode." >&2
     exit 1
   fi
+  case "$bundle_profile" in
+    alpha) browser_channel=canary; product_channel=alpha ;;
+    beta) browser_channel=beta; product_channel=beta ;;
+    release) browser_channel=stable; product_channel=stable ;;
+  esac
   args="$(sed -E "s/^android_override_version_name = .*/android_override_version_name = \"$AEGIS_ANDROID_VERSION_NAME\"/;
+    s/^android_channel = .*/android_channel = \"$browser_channel\"/;
+    s/^aegis_android_access_product_channel = .*/aegis_android_access_product_channel = \"$product_channel\"/;
     s/^android_override_version_code = .*/android_override_version_code = \"$AEGIS_ANDROID_VERSION_CODE\"/" <<< "$args")"
   if [[ "$bundle_profile" == release ]]; then
     args="$(sed -E 's/^symbol_level = [0-9]+$/symbol_level = 1/' <<< "$args")"
@@ -103,6 +110,9 @@ if [[ -n "$bundle_profile" ]]; then
     # The pinned Linux Rust and Clang host tools are x86-64 binaries. Keep
     # their generated host targets x86-64 while Android remains arm64.
     args="$(printf '%s\n%s' "$args" 'host_cpu = "x64"')"
+  fi
+  if [[ "$bundle_profile" != release ]]; then
+    bash "$ROOT_DIR/scripts/build-android-access-core.sh" "$SRC" "$OUT"
   fi
   configure_delivery_ccache
   gn gen "$OUT" --args="$args"
@@ -121,6 +131,7 @@ fi
 ensure_depot_tools_on_path
 
 cd "$SRC"
+bash "$ROOT_DIR/scripts/build-android-access-core.sh" "$SRC" "$OUT"
 if [[ ! -f "$OUT/build.ninja" ]]; then
   echo "Generating $OUT with aegis-android.gn…"
   gn gen "$OUT" --args="$(cat "$ARGS_FILE")"

@@ -204,6 +204,8 @@ jobs:
       - name: 嵌入更新器，签名、公证并验证应用与磁盘映像
         env:
           AEGIS_MACOS_DEVELOPER_ID: ${{ steps.identity.outputs.identity }}
+          AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT: ${{ steps.identity.outputs.fingerprint }}
+          AEGIS_MACOS_TOUCH_ID_PROFILE_BASE64: ${{ secrets.AEGIS_MACOS_TOUCH_ID_PROFILE_BASE64 }}
           AEGIS_MACOS_SIGNING_KEYCHAIN: ${{ steps.identity.outputs.keychain }}
           AEGIS_MACOS_NOTARY_KEY_ID: ${{ vars.AEGIS_MACOS_NOTARY_KEY_ID }}
           AEGIS_MACOS_NOTARY_ISSUER_ID: ${{ vars.AEGIS_MACOS_NOTARY_ISSUER_ID }}

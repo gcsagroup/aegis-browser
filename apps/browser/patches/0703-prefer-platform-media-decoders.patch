@@ -1,0 +1,364 @@
+From dfc61b79c9459a4329084f1736b299a87f70f40b Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 00:45:48 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AA=92=E4=BD=93=E6=92=AD=E6=94=BE=E4=BC=98?=
+ =?UTF-8?q?=E5=85=88=E4=BD=BF=E7=94=A8=E7=B3=BB=E7=BB=9F=E8=A7=A3=E7=A0=81?=
+ =?UTF-8?q?=E5=99=A8=E5=B9=B6=E6=8C=89=E8=AE=BE=E5=A4=87=E6=8A=A5=E5=91=8A?=
+ =?UTF-8?q?=E6=94=AF=E6=8C=81=E7=9A=84=E6=A0=BC=E5=BC=8F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ media/BUILD.gn                                |  6 +++-
+ media/base/supported_types.cc                 | 11 ++++++-
+ media/base/supported_types_unittest.cc        | 33 ++++++++++++++++---
+ media/ffmpeg/ffmpeg_common.cc                 | 17 ++++++++++
+ media/ffmpeg/ffmpeg_common_unittest.cc        | 22 +++++++++++++
+ media/filters/decoder_selector.cc             |  6 ++++
+ media/filters/decoder_selector_unittest.cc    | 25 ++++++++++----
+ media/media_options.gni                       |  3 ++
+ media/renderers/default_decoder_factory.cc    | 17 +++++++---
+ .../platform/peerconnection/webrtc_util.cc    |  2 +-
+ 10 files changed, 125 insertions(+), 17 deletions(-)
+
+diff --git a/media/BUILD.gn b/media/BUILD.gn
+index e28543530b9d51579ed2be79953caca68fcf363e..48a1325b9df1044e4d60e3b132c540f46886f067 100644
+--- a/media/BUILD.gn
++++ b/media/BUILD.gn
+@@ -27,6 +27,7 @@ buildflag_header("media_buildflags") {
+   header = "media_buildflags.h"
+ 
+   flags = [
++    "AEGIS_PREFER_PLATFORM_DECODERS=$aegis_prefer_platform_decoders",
+     "ENABLE_OOP_VIDEO_DECODER=$enable_oop_video_decoder",
+     "ALTERNATE_CDM_STORAGE_ID_KEY=\"$alternate_cdm_storage_id_key\"",
+     "CHROME_WIDE_ECHO_CANCELLATION=$chrome_wide_echo_cancellation_supported",
+@@ -87,7 +88,10 @@ buildflag_header("media_buildflags") {
+   }
+ }
+ 
+-if (proprietary_codecs && media_use_ffmpeg) {
++if (aegis_prefer_platform_decoders) {
++  assert(proprietary_codecs && ffmpeg_branding == "Chromium" && !media_use_openh264,
++         "Aegis 系统解码模式使用 Chromium 配置的 FFmpeg 和平台 H.264 解码器")
++} else if (proprietary_codecs && media_use_ffmpeg) {
+   assert(
+       ffmpeg_branding != "Chromium",
+       "proprietary codecs and ffmpeg_branding set to Chromium are incompatible")
+diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
+index efc7246c8cd3eb05e245c2ee97f616bb1b630c55..49b31f2e500feb1f54061f2e33d90fbf796d7de3 100644
+--- a/media/base/supported_types.cc
++++ b/media/base/supported_types.cc
+@@ -294,9 +294,11 @@ bool IsDecoderAV1Supported(const VideoType& type) {
+ }
+ 
+ bool IsDecoderAACSupported(const AudioType& type) {
++#if !BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
+   if (type.profile != AudioCodecProfile::kXHE_AAC) {
+     return true;
+   }
++#endif
+ #if BUILDFLAG(ENABLE_MOJO_AUDIO_DECODER) && \
+     (BUILDFLAG(IS_ANDROID) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN))
+   return GetSupplementalDecoderAudioTypeCache()->IsProfileSupported(type);
+@@ -447,7 +449,12 @@ bool IsDefaultDecoderSupportedVideoType(const VideoType& type) {
+     case VideoCodec::kTheora:
+       return IsDecoderBuiltInVideoCodec(type.codec);
+     case VideoCodec::kH264:
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++      return GetSupplementalDecoderVideoProfileCache()->IsProfileSupported(
++          type.profile);
++#else
+       return true;
++#endif
+     case VideoCodec::kVP8:
+       return IsDecoderBuiltInVideoCodec(type.codec)
+                  ? true
+@@ -579,7 +586,9 @@ bool IsEncoderOptionalVideoType(const media::VideoType& type) {
+ }
+ 
+ bool IsDecoderBuiltInVideoCodec(VideoCodec codec) {
+-#if BUILDFLAG(ENABLE_FFMPEG_VIDEO_DECODERS) && BUILDFLAG(USE_PROPRIETARY_CODECS)
++#if BUILDFLAG(ENABLE_FFMPEG_VIDEO_DECODERS) && \
++    BUILDFLAG(USE_PROPRIETARY_CODECS) &&       \
++    !BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
+   if (codec == VideoCodec::kH264) {
+     return true;
+   }
+diff --git a/media/base/supported_types_unittest.cc b/media/base/supported_types_unittest.cc
+index 689324b907585871878b8c106eb0fef3c4aa6707..4d7ecbb061846cef5b724e335c6c3e5d0837e713 100644
+--- a/media/base/supported_types_unittest.cc
++++ b/media/base/supported_types_unittest.cc
+@@ -24,7 +24,32 @@ const bool kPropCodecsEnabled = true;
+ const bool kPropCodecsEnabled = false;
+ #endif
+ 
+-TEST(SupportedTypesTest, IsDecoderSupportedVideoTypeBasics) {
++class PlatformH264TypesTest : public testing::Test {
++ protected:
++  void SetUp() override {
++    UpdateDefaultDecoderSupportedVideoProfiles(
++        {H264PROFILE_BASELINE, H264PROFILE_HIGH10PROFILE});
++  }
++  void TearDown() override { UpdateDefaultDecoderSupportedVideoProfiles({}); }
++};
++
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++TEST(SupportedTypesTest, PlatformDecoderTracksAacAndH264Availability) {
++  const AudioType aac{AudioCodec::kAAC, AudioCodecProfile::kUnknown, false};
++  const VideoType avc{VideoCodec::kH264, H264PROFILE_BASELINE};
++  UpdateDefaultDecoderSupportedAudioTypes({aac});
++  UpdateDefaultDecoderSupportedVideoProfiles({H264PROFILE_BASELINE});
++  EXPECT_TRUE(IsDecoderSupportedAudioType(aac));
++  EXPECT_TRUE(IsDecoderSupportedVideoType(avc));
++  EXPECT_FALSE(IsDecoderBuiltInVideoCodec(VideoCodec::kH264));
++  UpdateDefaultDecoderSupportedAudioTypes({});
++  UpdateDefaultDecoderSupportedVideoProfiles({});
++  EXPECT_FALSE(IsDecoderSupportedAudioType(aac));
++  EXPECT_FALSE(IsDecoderSupportedVideoType(avc));
++}
++#endif
++
++TEST_F(PlatformH264TypesTest, IsDecoderSupportedVideoTypeBasics) {
+   // Default to common 709.
+   const VideoColorSpace kColorSpace = VideoColorSpace::REC709();
+ 
+@@ -650,7 +675,7 @@ TEST(SupportedTypesTest, ColorSpaceSupport_UnusualButValid_AV1) {
+ // H264 does not call IsColorSpaceSupported() — it returns true unconditionally
+ // (when proprietary codecs are enabled). Verify this behavior, including that
+ // H264 accepts color spaces that other codecs would reject.
+-TEST(SupportedTypesTest, ColorSpaceSupport_H264_BypassesColorSpaceCheck) {
++TEST_F(PlatformH264TypesTest, ColorSpaceSupport_H264_BypassesColorSpaceCheck) {
+   constexpr int kLevel = 1;
+ 
+   // H264 accepts EBU_3213_E primaries.
+@@ -938,7 +963,7 @@ TEST(SupportedTypesTest, ProfileColorSpace_AV1MainWithBT2020PQ) {
+ }
+ #endif  // BUILDFLAG(ENABLE_AV1_DECODER)
+ 
+-TEST(SupportedTypesTest, ProfileColorSpace_H264High10WithBT2020) {
++TEST_F(PlatformH264TypesTest, ProfileColorSpace_H264High10WithBT2020) {
+   constexpr int kLevel = 1;
+ 
+   // H264 High 10 profile with BT2020 primaries. H264 doesn't check
+@@ -993,7 +1018,7 @@ TEST(SupportedTypesTest, HdrMetadata_DolbyVision) {
+ 
+ // Gap 2: H264 + HDR metadata. H264 bypasses color space checks but
+ // IsDecoderSupportedHdrMetadata still runs before codec dispatch.
+-TEST(SupportedTypesTest, HdrMetadata_H264) {
++TEST_F(PlatformH264TypesTest, HdrMetadata_H264) {
+   constexpr int kLevel = 1;
+ 
+   // H264 + SmpteSt2086 + PQ transfer: metadata check passes, H264 returns
+diff --git a/media/ffmpeg/ffmpeg_common.cc b/media/ffmpeg/ffmpeg_common.cc
+index e4c443001dba3beafeb64d88a492ea52bf39679c..ba1f30d29cd277e4f04d79459f6071793919700d 100644
+--- a/media/ffmpeg/ffmpeg_common.cc
++++ b/media/ffmpeg/ffmpeg_common.cc
+@@ -437,6 +437,23 @@ bool AVCodecContextToAudioDecoderConfig(const AVCodecContext* codec_context,
+         .copy_from_nonoverlapping(AVCodecContextExtraDataToSpan(codec_context));
+   }
+ 
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++  if (codec == AudioCodec::kAAC &&
++      codec_context->sample_fmt == AV_SAMPLE_FMT_NONE) {
++    // 仅解封装时 FFmpeg 不会生成 PCM 描述，从 MP4 配置读取采样率和声道。
++    NullMediaLog log;
++    mp4::AAC aac;
++    if (!aac.Parse(extra_data, &log)) {
++      return false;
++    }
++    config->Initialize(codec, kSampleFormatS16, aac.GetChannelLayout(false),
++                       aac.GetOutputSamplesPerSecond(false), extra_data,
++                       encryption_scheme, seek_preroll, 0);
++    config->set_profile(aac.GetProfile());
++    return config->IsValidConfig();
++  }
++#endif
++
+   // FFmpeg exports AAC edit list padding in
+   // AVCodecParameters::initial_padding, which propagates to
+   // codec_context->delay. AAC does not have a pipeline decoder delay, and
+diff --git a/media/ffmpeg/ffmpeg_common_unittest.cc b/media/ffmpeg/ffmpeg_common_unittest.cc
+index 96ff9e16b18156c61d86b66cf5dc30f829b5963a..f060c08fa545cc7dbdeb4c731786baa7dbb27c04 100644
+--- a/media/ffmpeg/ffmpeg_common_unittest.cc
++++ b/media/ffmpeg/ffmpeg_common_unittest.cc
+@@ -110,6 +110,28 @@ void VerifyProfileTest(const char* file_name,
+   }
+ }
+ 
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++TEST_F(FFmpegCommonTest, PlatformAacUsesMp4AudioSpecificConfig) {
++  base::MemoryMappedFile file;
++  ASSERT_TRUE(file.Initialize(GetTestDataFilePath("sfx.m4a")));
++  InMemoryUrlProtocol protocol(file.bytes(), false);
++  FFmpegGlue glue(&protocol);
++  ASSERT_TRUE(glue.OpenContext());
++  ASSERT_EQ(glue.format_context()->nb_streams, 1u);
++  auto context = AVStreamToAVCodecContext(glue.format_context()->streams[0]);
++  context->sample_fmt = AV_SAMPLE_FMT_NONE;
++  AudioDecoderConfig config;
++  EXPECT_TRUE(AVCodecContextToAudioDecoderConfig(
++      context.get(), EncryptionScheme::kUnencrypted, &config));
++  EXPECT_TRUE(config.IsValidConfig());
++  EXPECT_EQ(config.codec(), AudioCodec::kAAC);
++  EXPECT_GT(config.samples_per_second(), 0);
++  context->extradata_size = 0;
++  EXPECT_FALSE(AVCodecContextToAudioDecoderConfig(
++      context.get(), EncryptionScheme::kUnencrypted, &config));
++}
++#endif
++
+ TEST_F(FFmpegCommonTest,
+        AVCodecContextToAudioDecoderConfig_HandleChannelMismatch) {
+   base::MemoryMappedFile file;
+diff --git a/media/filters/decoder_selector.cc b/media/filters/decoder_selector.cc
+index 74a546cc5662c28b2306109bdc4a692980aadd8f..958a700d5d5a0fedbe136f3213c8db8638b8e9eb 100644
+--- a/media/filters/decoder_selector.cc
++++ b/media/filters/decoder_selector.cc
+@@ -25,6 +25,7 @@
+ #include "media/base/video_decoder.h"
+ #include "media/filters/decoder_stream_traits.h"
+ #include "media/filters/decrypting_demuxer_stream.h"
++#include "media/media_buildflags.h"
+ #include "third_party/perfetto/include/perfetto/tracing/track.h"
+ 
+ namespace media {
+@@ -58,6 +59,10 @@ enum class DecoderPriority {
+ 
+ DecoderPriority SelectDecoderPriority(const VideoDecoderConfig& config,
+                                       const VideoDecoder& decoder) {
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++  return decoder.IsPlatformDecoder() ? DecoderPriority::kNormal
++                                     : DecoderPriority::kDeprioritized;
++#else
+   constexpr auto kSoftwareDecoderHeightCutoff = 360;
+ 
+   // We only do a height check to err on the side of prioritizing platform
+@@ -70,6 +75,7 @@ DecoderPriority SelectDecoderPriority(const VideoDecoderConfig& config,
+   return at_or_above_software_cutoff == decoder.IsPlatformDecoder()
+              ? DecoderPriority::kNormal
+              : DecoderPriority::kDeprioritized;
++#endif
+ }
+ 
+ DecoderPriority SelectDecoderPriority(const AudioDecoderConfig& config,
+diff --git a/media/filters/decoder_selector_unittest.cc b/media/filters/decoder_selector_unittest.cc
+index b52ab6dda9692eb202ae1cecf5ba7b3a5b45e03c..d85231a83137cfb8f50096c91b578d2e3cf48920 100644
+--- a/media/filters/decoder_selector_unittest.cc
++++ b/media/filters/decoder_selector_unittest.cc
+@@ -26,6 +26,7 @@
+ #include "media/base/mock_filters.h"
+ #include "media/base/test_helpers.h"
+ #include "media/filters/decrypting_demuxer_stream.h"
++#include "media/media_buildflags.h"
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+@@ -584,13 +585,21 @@ TEST_F(VideoDecoderSelectorTest, ClearStream_PrioritizeSoftwareDecoders) {
+       TestVideoConfig::Custom(gfx::Size(64, 64)));
+   this->CreateDecoderSelector();
+ 
+-  EXPECT_CALL(*this, OnDecoderSelected(kDecoder2));
++  EXPECT_CALL(*this, OnDecoderSelected(BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++                                           ? kDecoder1
++                                           : kDecoder2));
+   this->SelectNextDecoder();
+-  EXPECT_CALL(*this, OnDecoderSelected(kDecoder4));
++  EXPECT_CALL(*this, OnDecoderSelected(BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++                                           ? kDecoder3
++                                           : kDecoder4));
+   this->SelectNextDecoder();
+-  EXPECT_CALL(*this, OnDecoderSelected(kDecoder1));
++  EXPECT_CALL(*this, OnDecoderSelected(BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++                                           ? kDecoder2
++                                           : kDecoder1));
+   this->SelectNextDecoder();
+-  EXPECT_CALL(*this, OnDecoderSelected(kDecoder3));
++  EXPECT_CALL(*this, OnDecoderSelected(BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++                                           ? kDecoder4
++                                           : kDecoder3));
+   this->SelectNextDecoder();
+   EXPECT_CALL(*this, NoDecoderSelected(DecoderStatus::Codes::kFailed));
+   this->SelectNextDecoder();
+@@ -891,9 +900,13 @@ TEST_F(VideoDecoderSelectorTest, EncryptedStream_PrioritizeSoftwareDecoders) {
+       TestVideoConfig::CustomEncrypted(gfx::Size(64, 64)));
+   this->CreateDecoderSelector();
+ 
+-  EXPECT_CALL(*this, OnDecoderSelected(kDecoder4));
++  EXPECT_CALL(*this, OnDecoderSelected(BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++                                           ? kDecoder3
++                                           : kDecoder4));
+   this->SelectNextDecoder();
+-  EXPECT_CALL(*this, OnDecoderSelected(kDecoder3));
++  EXPECT_CALL(*this, OnDecoderSelected(BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++                                           ? kDecoder4
++                                           : kDecoder3));
+   this->SelectNextDecoder();
+   EXPECT_CALL(*this, NoDecoderSelected(DecoderStatus::Codes::kFailed));
+   this->SelectNextDecoder();
+diff --git a/media/media_options.gni b/media/media_options.gni
+index dd17545146963fe1b7878190e4235f0bbe4b5720..96656d4cc4302ecd2f933d65b80d71d2f0caf34b 100644
+--- a/media/media_options.gni
++++ b/media/media_options.gni
+@@ -22,6 +22,9 @@ is_cast_media_device = is_castos || is_cast_android
+ enable_oop_video_decoder = is_chromeos && use_linux_video_acceleration
+ 
+ declare_args() {
++  # 在 Aegis 网页播放中优先选择操作系统提供的解码器。
++  aegis_prefer_platform_decoders = false
++
+   # Allows distributions to link pulseaudio directly (DT_NEEDED) instead of
+   # using dlopen. This helps with automated detection of ABI mismatches and
+   # prevents silent errors.
+diff --git a/media/renderers/default_decoder_factory.cc b/media/renderers/default_decoder_factory.cc
+index 3a21525799770a22c86d9811962bee5dcb1ed280..bd6f62ca598105688a533d376452bfd1213febb1 100644
+--- a/media/renderers/default_decoder_factory.cc
++++ b/media/renderers/default_decoder_factory.cc
+@@ -82,6 +82,16 @@ void DefaultDecoderFactory::CreateAudioDecoders(
+       std::make_unique<PassthroughDTSAudioDecoder>(task_runner, media_log));
+ #endif  // BUILDFLAG(ENABLE_PLATFORM_DTS_AUDIO) && BUILDFLAG(IS_WIN)
+ 
++  auto add_platform_decoders = [&]() EXCLUSIVE_LOCKS_REQUIRED(shutdown_lock_) {
++    if (external_decoder_factory_) {
++      external_decoder_factory_->CreateAudioDecoders(task_runner, media_log,
++                                                    audio_decoders);
++    }
++  };
++#if BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++  add_platform_decoders();
++#endif
++
+ #if BUILDFLAG(ENABLE_SYMPHONIA)
+   if (base::FeatureList::IsEnabled(kSymphoniaAudioDecoding) ||
+       base::FeatureList::IsEnabled(kSymphoniaMp3Decoding) ||
+@@ -108,10 +118,9 @@ void DefaultDecoderFactory::CreateAudioDecoders(
+       std::make_unique<FFmpegAudioDecoder>(task_runner, media_log));
+ #endif
+ 
+-  if (external_decoder_factory_) {
+-    external_decoder_factory_->CreateAudioDecoders(task_runner, media_log,
+-                                                   audio_decoders);
+-  }
++#if !BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
++  add_platform_decoders();
++#endif
+ }
+ 
+ void DefaultDecoderFactory::CreateVideoDecoders(
+diff --git a/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc b/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc
+index d96940b08ffca8fe0922f68871d4b69f6790e64a..d0be43651d5ea7e89907decdeb111b0034c2d9e1 100644
+--- a/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc
++++ b/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc
+@@ -135,7 +135,7 @@ IsH264ConstrainedBaselineProfileAvailableForAcceleratedEncoder() {
+ }
+ 
+ bool PLATFORM_EXPORT UseH264AcceleratedEncoderForWebRTC() {
+-#if !BUILDFLAG(IS_ANDROID)
++#if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(AEGIS_PREFER_PLATFORM_DECODERS)
+   // On non-Android, H264 HW encoder cannot be used unless SW encoder is also
+   // available because of assumptions that SW fallback is always possible. This
+   // check should be removed when SW implementation is always available.
+-- 
+2.52.0
+

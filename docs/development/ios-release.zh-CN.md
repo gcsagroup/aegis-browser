@@ -4,7 +4,7 @@
 
 Alpha 固定仅内测，原生导出开启 `testFlightInternalTestingOnly`，上传后必须读回 `INTERNAL_ONLY`。Beta 可内外测，禁止生产目的地和正式送审。Release 可用于各目的地，每个阶段显式执行。上传不会自动分发、送审或公开发布。
 
-`apps/ios/project.yml` 定义打包版本，当前为 `1.1.0 (48)`。打包命令的 `--version`、`--build` 若显式提供，必须与工程一致。主 App 的 `AegisProductVersion` 为 `1.1.0.48`。历史工程值 `1.2 / 172` 不代表发版。模拟器单次运行读工程副本并在副本的 build 上加 1，此版本的模拟器 build 为 49。
+`apps/ios/project.yml` 定义打包版本，当前为 `1.1.0 (48)`。打包命令的 `--version`、`--build` 若显式提供，必须与工程一致。主 App 的 `AegisProductVersion` 为 `1.1.0.48`。历史工程值 `1.2 / 172` 不代表发版。上游 #376 合入时的工程配置为 `1.3 / 180`，实际分发记录以 App Store Connect 为准。模拟器单次运行读工程副本并在副本的 build 上加 1，此版本的模拟器 build 为 49。
 
 ## cloud 默认与显式 manual 回退
 

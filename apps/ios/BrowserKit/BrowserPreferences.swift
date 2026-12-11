@@ -38,8 +38,10 @@ public struct SitePreferences: Codable, Equatable, Sendable {
     public var hardenedSecurity: Bool? = nil
     public var strictFingerprinting: Bool? = nil
     public var blocksGeolocation: Bool? = nil
-    /// 空表示跟随本机。其余值是伪装城市 id，和桌面盾牌使用同一组。
+    /// 兼容旧版本保存的内置城市标识，与桌面版使用同一组。
     public var privacyCity: String? = nil
+    public var environment: SiteEnvironment? = nil
+    public var environmentPresetID: UUID? = nil
     public var camera: SitePermission = .ask
     public var microphone: SitePermission = .ask
     public init() { }
@@ -67,6 +69,7 @@ public struct BrowserPreferenceValues: Codable, Equatable, Sendable {
     public var strictFingerprinting: Bool? = nil
     public var automaticFilterUpdates = false
     public var sites: [String: SitePreferences] = [:]
+    public var environmentPresets: [SiteEnvironmentPreset]? = nil
     public init() { }
 
     public var availableSearchEngines: [SearchEngine] {
@@ -167,7 +170,12 @@ public final class BrowserPreferences: ObservableObject {
         }
         apply(\.zoom); apply(\.desktop); apply(\.javaScript); apply(\.markdownPreview)
         apply(\.hardenedSecurity); apply(\.strictFingerprinting); apply(\.camera); apply(\.microphone)
-        apply(\.blocksGeolocation); apply(\.privacyCity)
+        apply(\.blocksGeolocation)
+        if draft.privacyCity != baseline.privacyCity || draft.environment != baseline.environment || draft.environmentPresetID != baseline.environmentPresetID {
+            next.privacyCity = draft.privacyCity
+            next.environment = draft.environment
+            next.environmentPresetID = draft.environmentPresetID
+        }
         return next
     }
 
@@ -186,6 +194,8 @@ public final class BrowserPreferences: ObservableObject {
     public func setPrivacyCity(_ cityId: String?, for url: URL) throws {
         var site = self.site(for: url)
         site.privacyCity = cityId
+        site.environment = nil
+        site.environmentPresetID = nil
         try setSite(site == SitePreferences() ? nil : site, for: url)
     }
 
@@ -282,27 +292,30 @@ public final class BrowserPreferences: ObservableObject {
 
 public struct SiteEnvironmentCity: Identifiable, Sendable {
     public let id: String
-    public let label: String
+    public let regionName: String
+    public let cityName: String
+    private let languageLabel: String
+    public var label: String { [regionName, cityName, languageLabel].joined(separator: " · ") }
     public let timeZone: String
     public let language: String
     public let latitude: Double
     public let longitude: Double
 
     public static let all: [SiteEnvironmentCity] = [
-        .init(id: "shanghai", label: "亚洲 · 上海 · 简体中文", timeZone: "Asia/Shanghai", language: "zh-CN", latitude: 31.230, longitude: 121.474),
-        .init(id: "taipei", label: "亚洲 · 台北 · 繁體中文", timeZone: "Asia/Taipei", language: "zh-TW", latitude: 25.033, longitude: 121.565),
-        .init(id: "tokyo", label: "亚洲 · 东京 · 日本語", timeZone: "Asia/Tokyo", language: "ja", latitude: 35.681, longitude: 139.767),
-        .init(id: "seoul", label: "亚洲 · 首尔 · 한국어", timeZone: "Asia/Seoul", language: "ko", latitude: 37.566, longitude: 126.978),
-        .init(id: "singapore", label: "亚洲 · 新加坡 · English", timeZone: "Asia/Singapore", language: "en", latitude: 1.352, longitude: 103.820),
-        .init(id: "london", label: "欧洲 · 伦敦 · English", timeZone: "Europe/London", language: "en", latitude: 51.507, longitude: -0.128),
-        .init(id: "paris", label: "欧洲 · 巴黎 · Français", timeZone: "Europe/Paris", language: "fr", latitude: 48.857, longitude: 2.352),
-        .init(id: "berlin", label: "欧洲 · 柏林 · Deutsch", timeZone: "Europe/Berlin", language: "de", latitude: 52.520, longitude: 13.405),
-        .init(id: "cairo", label: "非洲 · 开罗 · English", timeZone: "Africa/Cairo", language: "en", latitude: 30.044, longitude: 31.236),
-        .init(id: "johannesburg", label: "非洲 · 约翰内斯堡 · English", timeZone: "Africa/Johannesburg", language: "en", latitude: -26.205, longitude: 28.050),
-        .init(id: "new_york", label: "北美洲 · 纽约 · English", timeZone: "America/New_York", language: "en", latitude: 40.713, longitude: -74.006),
-        .init(id: "los_angeles", label: "北美洲 · 洛杉矶 · English", timeZone: "America/Los_Angeles", language: "en", latitude: 34.052, longitude: -118.244),
-        .init(id: "mexico_city", label: "北美洲 · 墨西哥城 · Español", timeZone: "America/Mexico_City", language: "es", latitude: 19.433, longitude: -99.133),
-        .init(id: "sydney", label: "大洋洲 · 悉尼 · English", timeZone: "Australia/Sydney", language: "en", latitude: -33.869, longitude: 151.209),
+        .init(id: "shanghai", regionName: "亚洲", cityName: "上海", languageLabel: "简体中文", timeZone: "Asia/Shanghai", language: "zh-CN", latitude: 31.230, longitude: 121.474),
+        .init(id: "taipei", regionName: "亚洲", cityName: "台北", languageLabel: "繁體中文", timeZone: "Asia/Taipei", language: "zh-TW", latitude: 25.033, longitude: 121.565),
+        .init(id: "tokyo", regionName: "亚洲", cityName: "东京", languageLabel: "日本語", timeZone: "Asia/Tokyo", language: "ja", latitude: 35.681, longitude: 139.767),
+        .init(id: "seoul", regionName: "亚洲", cityName: "首尔", languageLabel: "한국어", timeZone: "Asia/Seoul", language: "ko", latitude: 37.566, longitude: 126.978),
+        .init(id: "singapore", regionName: "亚洲", cityName: "新加坡", languageLabel: "English", timeZone: "Asia/Singapore", language: "en", latitude: 1.352, longitude: 103.820),
+        .init(id: "london", regionName: "欧洲", cityName: "伦敦", languageLabel: "English", timeZone: "Europe/London", language: "en", latitude: 51.507, longitude: -0.128),
+        .init(id: "paris", regionName: "欧洲", cityName: "巴黎", languageLabel: "Français", timeZone: "Europe/Paris", language: "fr", latitude: 48.857, longitude: 2.352),
+        .init(id: "berlin", regionName: "欧洲", cityName: "柏林", languageLabel: "Deutsch", timeZone: "Europe/Berlin", language: "de", latitude: 52.520, longitude: 13.405),
+        .init(id: "cairo", regionName: "非洲", cityName: "开罗", languageLabel: "English", timeZone: "Africa/Cairo", language: "en", latitude: 30.044, longitude: 31.236),
+        .init(id: "johannesburg", regionName: "非洲", cityName: "约翰内斯堡", languageLabel: "English", timeZone: "Africa/Johannesburg", language: "en", latitude: -26.205, longitude: 28.050),
+        .init(id: "new_york", regionName: "北美洲", cityName: "纽约", languageLabel: "English", timeZone: "America/New_York", language: "en", latitude: 40.713, longitude: -74.006),
+        .init(id: "los_angeles", regionName: "北美洲", cityName: "洛杉矶", languageLabel: "English", timeZone: "America/Los_Angeles", language: "en", latitude: 34.052, longitude: -118.244),
+        .init(id: "mexico_city", regionName: "北美洲", cityName: "墨西哥城", languageLabel: "Español", timeZone: "America/Mexico_City", language: "es", latitude: 19.433, longitude: -99.133),
+        .init(id: "sydney", regionName: "大洋洲", cityName: "悉尼", languageLabel: "English", timeZone: "Australia/Sydney", language: "en", latitude: -33.869, longitude: 151.209),
     ]
 
     public static func find(_ id: String?) -> SiteEnvironmentCity? {
@@ -310,18 +323,22 @@ public struct SiteEnvironmentCity: Identifiable, Sendable {
         return all.first { $0.id == id }
     }
 
-    public func pageScript(host: String) -> String {
+}
+
+extension SiteEnvironment {
+    func pageScript(origin: String) -> String {
         """
         (() => {
-          const host = \(js(host));
-          if (location.hostname !== host) return;
-          const tz = \(js(timeZone));
-          const lang = \(js(language));
+          if (location.origin !== \(js(origin))) return;
+          const tz = \(js(timeZone)) || undefined;
+          const lang = \(js(language)) || undefined;
           const define = (object, name, value) => {
             try { Object.defineProperty(object, name, {configurable: true, get: () => value}); } catch (error) {}
           };
-          define(Navigator.prototype, "language", lang);
-          define(Navigator.prototype, "languages", Object.freeze([lang]));
+          if (lang) {
+            define(Navigator.prototype, "language", lang);
+            define(Navigator.prototype, "languages", Object.freeze([lang]));
+          }
           const OriginalFormat = Intl.DateTimeFormat;
           const readParts = (date) => {
             const parts = Object.fromEntries(new OriginalFormat("en-US", {
@@ -348,18 +365,20 @@ public struct SiteEnvironmentCity: Identifiable, Sendable {
           };
           wrapped.prototype = OriginalFormat.prototype;
           wrapped.supportedLocalesOf = OriginalFormat.supportedLocalesOf.bind(OriginalFormat);
-          Intl.DateTimeFormat = wrapped;
+          if (tz || lang) Intl.DateTimeFormat = wrapped;
           const weekdays = {Sun:0, Mon:1, Tue:2, Wed:3, Thu:4, Fri:5, Sat:6};
           const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
           const pad = (value) => String(value).padStart(2, "0");
-          Date.prototype.getFullYear = function() { return readParts(this).year; };
-          Date.prototype.getMonth = function() { return readParts(this).month; };
-          Date.prototype.getDate = function() { return readParts(this).day; };
-          Date.prototype.getDay = function() { return weekdays[readParts(this).weekday]; };
-          Date.prototype.getHours = function() { return readParts(this).hour; };
-          Date.prototype.getMinutes = function() { return readParts(this).minute; };
-          Date.prototype.getSeconds = function() { return readParts(this).second; };
-          Date.prototype.getTimezoneOffset = function() { return zoneOffset(this); };
+          if (tz) {
+            Date.prototype.getFullYear = function() { return readParts(this).year; };
+            Date.prototype.getMonth = function() { return readParts(this).month; };
+            Date.prototype.getDate = function() { return readParts(this).day; };
+            Date.prototype.getDay = function() { return weekdays[readParts(this).weekday]; };
+            Date.prototype.getHours = function() { return readParts(this).hour; };
+            Date.prototype.getMinutes = function() { return readParts(this).minute; };
+            Date.prototype.getSeconds = function() { return readParts(this).second; };
+            Date.prototype.getTimezoneOffset = function() { return zoneOffset(this); };
+          }
           const formatInCity = (kind) => function(locales, options) {
             const next = Object.assign({}, options);
             if (!next.timeZone) next.timeZone = tz;
@@ -371,11 +390,13 @@ public struct SiteEnvironmentCity: Identifiable, Sendable {
             }
             return new OriginalFormat(locales === undefined ? lang : locales, next).format(this);
           };
-          Date.prototype.toLocaleString = formatInCity("both");
-          Date.prototype.toLocaleDateString = formatInCity("date");
-          Date.prototype.toLocaleTimeString = formatInCity("time");
+          if (tz || lang) {
+            Date.prototype.toLocaleString = formatInCity("both");
+            Date.prototype.toLocaleDateString = formatInCity("date");
+            Date.prototype.toLocaleTimeString = formatInCity("time");
+          }
           const report = (success) => success({
-            coords: {latitude: \(latitude), longitude: \(longitude), accuracy: 50,
+            coords: {latitude: \(latitude ?? 0), longitude: \(longitude ?? 0), accuracy: 50,
               altitude: null, altitudeAccuracy: null, heading: null, speed: null},
             timestamp: Date.now()
           });
@@ -383,7 +404,8 @@ public struct SiteEnvironmentCity: Identifiable, Sendable {
             if (!target) return;
             let original = null;
             try { original = target[name]; } catch (error) { return; }
-            const value = make(typeof original === "function" ? original : null);
+            if (typeof original !== "function") return;
+            const value = make(original);
             try {
               Object.defineProperty(target, name, {configurable: true, writable: true, value});
             } catch (error) {
@@ -393,21 +415,18 @@ public struct SiteEnvironmentCity: Identifiable, Sendable {
           const arm = (target) => {
             install(target, "getCurrentPosition", (original) => function(success, error, options) {
               const deliver = () => report(success);
-              if (original) original.call(this, deliver, error, options);
-              else deliver();
+              original.call(this, deliver, error, options);
             });
             install(target, "watchPosition", (original) => function(success, error, options) {
               const deliver = () => report(success);
-              if (original) return original.call(this, deliver, error, options);
-              deliver();
-              return 1;
+              return original.call(this, deliver, error, options);
             });
             install(target, "clearWatch", (original) => function(id) {
-              if (original) original.call(this, id);
+              original.call(this, id);
             });
           };
-          arm(globalThis.Geolocation && Geolocation.prototype);
-          Date.prototype.toString = function() {
+          if (\(latitude != nil && longitude != nil ? "true" : "false")) arm(globalThis.Geolocation && Geolocation.prototype);
+          if (tz) Date.prototype.toString = function() {
             const local = readParts(this);
             const offset = zoneOffset(this);
             const sign = offset <= 0 ? "+" : "-";
@@ -421,7 +440,7 @@ public struct SiteEnvironmentCity: Identifiable, Sendable {
     }
 
     private func js(_ value: String) -> String {
-        let escaped = value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        return "\"\(escaped)\""
+        guard let encoded = try? JSONEncoder().encode(value) else { return "\"\"" }
+        return String(decoding: encoded, as: UTF8.self)
     }
 }

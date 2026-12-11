@@ -49,8 +49,76 @@
     ],
     "access_options_capability": [
       "access_options_capability.h"
+    ],
+    "access_link_portal_contract": [
+      "access_link_portal_contract.cc",
+      "access_link_portal_contract.h"
+    ],
+    "access_account_node_scheduler": [
+      "access_account_node_scheduler.cc",
+      "access_account_node_scheduler.h"
+    ],
+    "access_website_acceleration_mode": [
+      "access_website_acceleration_mode.cc",
+      "access_website_acceleration_mode.h"
+    ],
+    "access_automatic_rule_engine": [
+      "access_automatic_geosite_bundled.cc",
+      "access_automatic_rule_engine.cc",
+      "access_automatic_rule_engine.h"
+    ],
+    "access_android_loopback_lease": [
+      "access_android_loopback_lease.cc",
+      "access_android_loopback_lease.h"
     ]
   },
+  "standalone_tests": [
+    {
+      "name": "access_options_capability_test",
+      "source": "access_options_capability_test.cc",
+      "core_modules": [
+        "browser_request_metadata_seed",
+        "access_options_capability"
+      ]
+    },
+    {
+      "name": "access_link_portal_contract_test",
+      "source": "access_link_portal_contract_test.cc",
+      "core_modules": [
+        "access_link_portal_contract"
+      ]
+    },
+    {
+      "name": "access_account_node_scheduler_test",
+      "source": "access_account_node_scheduler_test.cc",
+      "core_modules": [
+        "access_link_portal_contract",
+        "access_account_node_scheduler"
+      ]
+    },
+    {
+      "name": "access_website_acceleration_mode_test",
+      "source": "access_website_acceleration_mode_test.cc",
+      "core_modules": [
+        "access_website_acceleration_mode"
+      ]
+    },
+    {
+      "name": "access_automatic_rule_engine_test",
+      "source": "access_automatic_rule_engine_test.cc",
+      "core_modules": [
+        "access_website_acceleration_mode",
+        "access_automatic_rule_engine"
+      ]
+    },
+    {
+      "name": "access_android_loopback_lease_test",
+      "source": "access_android_loopback_lease_test.cc",
+      "core_modules": [
+        "access_android_loopback_lease"
+      ]
+    }
+  ],
   "test_main": "access_route_planner_native_test.cc",
   "test_support": {
     "source": "request_ownership_registry_test_support.cc",
