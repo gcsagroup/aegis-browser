@@ -27,8 +27,10 @@ def main():
         git(temp, 'apply', *('--include=' + path for path in RESOURCES), *selected)
         (Path(temp) / 'package.json').write_text('{"type":"module"}\n')
         shutil.copyfile(FIXTURE, Path(temp) / FIXTURE.name)
-        subprocess.run([system_tool('node'), '--test', FIXTURE.name],  # nosec B603
-                       cwd=temp, shell=False, check=True, timeout=60)
+        # executable 固定实际启动的绝对路径，argv 不接受工作区名称或命令行输入。
+        subprocess.run(['node', '--test', 'android-website-acceleration.fixture.mjs'],
+                       executable=system_tool('node'), cwd=temp, shell=False,
+                       check=True, timeout=60)
 
 
 if __name__ == '__main__':
