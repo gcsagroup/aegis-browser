@@ -378,3 +378,4 @@
 0377-bump-android-access-build-388.patch
 0378-guard-account-routing-headers.patch
 0379-bound-android-core-probe-io.patch
+0380-check-page-info-target-pointers.patch
