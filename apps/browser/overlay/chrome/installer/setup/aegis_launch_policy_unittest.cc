@@ -22,35 +22,19 @@ TEST(AegisLaunchPolicyTest, FailureMaintenanceAndExistingLaunchNeverLaunch) {
     EXPECT_FALSE(ShouldLaunchAegisAfterInstall(status, true, false, false));
   }
 }
-TEST(AegisLaunchPolicyTest, MissingShellDoesNotInspectOrLaunch) {
-  bool inspected = false;
-  bool launched = false;
-  EXPECT_FALSE(LaunchAegisThroughDesktop(
-      [] { return 0; },
-      [&](int) { inspected = true; return true; },
-      [&] { launched = true; return true; }));
-  EXPECT_FALSE(inspected);
-  EXPECT_FALSE(launched);
-}
-
-TEST(AegisLaunchPolicyTest, ElevatedOrUnknownShellDoesNotLaunch) {
-  bool launched = false;
-  EXPECT_FALSE(LaunchAegisThroughDesktop(
-      [] { return 42; },
-      [](int pid) { EXPECT_EQ(42, pid); return false; },
-      [&] { launched = true; return true; }));
-  EXPECT_FALSE(launched);
-}
-
-TEST(AegisLaunchPolicyTest, SafeShellUsesBrokerExactlyOnceIncludingFailure) {
-  // Standard-user shells need no split token. Broker failure is terminal.
-  for (bool broker_succeeds : {false, true}) {
-    int launches = 0;
-    EXPECT_EQ(broker_succeeds, LaunchAegisThroughDesktop(
-        [] { return 42; },
-        [](int pid) { EXPECT_EQ(42, pid); return true; },
-        [&] { ++launches; return broker_succeeds; }));
-    EXPECT_EQ(1, launches);
-  }
+TEST(AegisLaunchPolicyTest, InteractiveDesktopBoundary) {
+  // 标准桌面可由 Explorer 代理；高权限桌面只允许向同一登录用户降权。
+  EXPECT_EQ(DesktopLaunch::kExplorer,
+            SelectDesktopLaunch(SECURITY_MANDATORY_MEDIUM_RID, true, false));
+  EXPECT_EQ(DesktopLaunch::kRestrictedUser,
+            SelectDesktopLaunch(SECURITY_MANDATORY_HIGH_RID, true, true));
+  EXPECT_EQ(DesktopLaunch::kUnavailable,
+            SelectDesktopLaunch(SECURITY_MANDATORY_HIGH_RID, true, false));
+  EXPECT_EQ(DesktopLaunch::kUnavailable,
+            SelectDesktopLaunch(SECURITY_MANDATORY_MEDIUM_RID, false, true));
+  for (DWORD level :
+       {DWORD{0}, DWORD{MAXDWORD}, DWORD{SECURITY_MANDATORY_SYSTEM_RID}})
+    EXPECT_EQ(DesktopLaunch::kUnavailable,
+              SelectDesktopLaunch(level, true, true));
 }
 }  // namespace installer

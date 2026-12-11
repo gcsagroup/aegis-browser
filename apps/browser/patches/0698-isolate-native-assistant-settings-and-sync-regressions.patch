@@ -14,7 +14,7 @@ Expose the existing launch mode to settings presentation and retain legacy launc
  5 files changed, 20 insertions(+), 5 deletions(-)
 
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
-index 0bba403cd0..eac82a8063 100644
+index 0bba403cd0e9f69b502bfbf7243c76fd58379b3b..eac82a8063e4795709fbe763b0a0afe0937de02b 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
 @@ -380,6 +380,7 @@
@@ -38,7 +38,7 @@ index 0bba403cd0..eac82a8063 100644
    <iframe class="agent-frame" src="chrome-untrusted://aegis-agent/?settings=experiments" title="$i18n{aegisExperimentsTitle}"></iframe>
    <section class="settings-card launch-row"><div><h2>阅读工作区</h2><p>打开文档、管理阅读库、翻译和批注。</p></div><a class="settings-action" href="chrome://aegis/?workspace=reading">打开阅读工作区</a></section>
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
-index 63c2e0876f..cf8d03012f 100644
+index 63c2e0876fc6e7be4ddd7ce615bc1dc40d6a244b..cf8d03012f0ac90d58f68c4b77bbd8bca9edaaaa 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
 @@ -28,6 +28,7 @@ export class SettingsAegisPageElement extends PolymerElement {
@@ -67,7 +67,7 @@ index 63c2e0876f..cf8d03012f 100644
        this.cleanup_ = () => { for (const cleanup of cleanups) cleanup(); };
        cleanups.push(initializeAssistantModels(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value), value => { this.formDirty_ = value; }));
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
-index e9ead30f5b..55ea46e566 100644
+index e9ead30f5be25a58cb16e9906eaaec7697fb44fc..55ea46e566d9eb811bd74481fc13976f39b6a9cd 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions_browsertest.cc
 @@ -2309,6 +2309,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, NativeSettingsRoutesAndEdit
@@ -119,7 +119,7 @@ index e9ead30f5b..55ea46e566 100644
  }
  
 diff --git a/chrome/browser/ui/webui/settings/BUILD.gn b/chrome/browser/ui/webui/settings/BUILD.gn
-index 4f6fdb6428..0d49f4c598 100644
+index 4f6fdb64284e4839e886f9af9c28057dd7fce264..0d49f4c59877fa2d973e51bbcdf44708d9d1fd54 100644
 --- a/chrome/browser/ui/webui/settings/BUILD.gn
 +++ b/chrome/browser/ui/webui/settings/BUILD.gn
 @@ -190,6 +190,7 @@ source_set("impl") {
@@ -131,7 +131,7 @@ index 4f6fdb6428..0d49f4c598 100644
      ":settings",
      "//chrome/app:command_ids",
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 38ff9d1d0a..5ea6a143a2 100644
+index 38ff9d1d0ab625d250fe77195e5c70c6a9a45a49..5ea6a143a22bac50f7cfb96da45f86a2de2a5abb 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
 @@ -3,6 +3,7 @@

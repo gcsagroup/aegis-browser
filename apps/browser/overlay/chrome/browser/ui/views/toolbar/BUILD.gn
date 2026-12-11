@@ -10,6 +10,7 @@ import("//ui/webui/webui_features.gni")
 source_set("toolbar") {
   public = [
     "aegis_shield_icon.h",
+    "aegis_shield_layout.h",
     "aegis_toolbar_button.h",
     "ai_overlay_toolbar_button.h",
     "app_menu.h",

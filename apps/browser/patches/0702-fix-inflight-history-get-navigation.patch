@@ -11,7 +11,7 @@ Subject: [PATCH] Retain in-flight history GET navigation and precise failure
  3 files changed, 86 insertions(+), 1 deletion(-)
 
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
-index 39256dfa7e..069fd3b2a9 100644
+index 39256dfa7eb95550dc3fdb354f82849f1453edf9..069fd3b2a9111a09f1e6c22c314158234210dad3 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.cc
 @@ -2289,6 +2289,24 @@ bool AssistantPageActions::NavigationStarted(
@@ -58,7 +58,7 @@ index 39256dfa7e..069fd3b2a9 100644
  }
  std::optional<AssistantActionContextChange>
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
-index 663831746f..6a9e2520b5 100644
+index 663831746f0ea6aa46e7843f9241e1f2ca20dc72..6a9e2520b5f6cc91c39489bc5ffc5109258ca2b8 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_page_actions.h
 @@ -299,6 +299,8 @@ class AssistantPageActions {
@@ -71,7 +71,7 @@ index 663831746f..6a9e2520b5 100644
      bool HasConfirmedStart() const {
        return !ineligible_form_redirect &&
 diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
-index f531875f9b..1db72ed25a 100644
+index f531875f9ba38781c740bb6ff957709496d3f873..1db72ed25a89241d561c62e1c900b314ff2e3a70 100644
 --- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
 +++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
 @@ -2227,6 +2227,69 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceSynchronousPauseBrowserTest, UserPauseS

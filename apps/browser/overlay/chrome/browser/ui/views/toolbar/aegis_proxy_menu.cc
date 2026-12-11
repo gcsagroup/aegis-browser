@@ -12,6 +12,7 @@
 #include "base/time/time.h"
 #include "cc/paint/paint_flags.h"
 #include "chrome/app/vector_icons/vector_icons.h"
+#include "chrome/browser/ui/views/toolbar/aegis_shield_layout.h"
 #include "components/vector_icons/vector_icons.h"
 #include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
@@ -34,6 +35,7 @@
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/layout/proposed_layout.h"
 #include "ui/views/style/typography.h"
+#include "ui/views/view_class_properties.h"
 #include "ui/views/view_utils.h"
 
 namespace aegis::link {
@@ -46,6 +48,7 @@ std::string Read(const base::DictValue& state, std::string_view key) {
 constexpr int kHeadingGap = 8;
 constexpr int kIconButtonSize = 28;
 constexpr int kNodeIndicatorSize = 14;
+constexpr int kNodeIndicatorSpacing = 4;
 constexpr int kNodeHeight = 32;
 constexpr int kNodeSpacing = 4;
 constexpr int kVisibleNodes = 5;
@@ -163,33 +166,30 @@ class NodeButton : public views::MdTextButton {
              const base::Value* value,
              bool testing,
              CopyText copy)
-      : views::MdTextButton(std::move(select), name),
+      : views::MdTextButton(std::move(select), name, views::style::CONTEXT_BUTTON_MD,
+                            /*use_text_color_for_icon=*/false),
         selected_(selected),
         switching_hint_(selected && connecting
                             ? copy(u"切换中", u"Switching", u"切換中")
                             : std::u16string()),
         copy_(copy) {
-    SetStyle(selected ? ui::ButtonStyle::kTonal : ui::ButtonStyle::kDefault);
+    // 所有节点使用同一种圆角行；当前节点保留强调底色，其他行使用淡底色。
+    SetStyle(ui::ButtonStyle::kTonal);
     label()->SetTextStyle(views::style::STYLE_BODY_3_MEDIUM);
-    GetViewAccessibility().SetCheckedState(selected ? ax::mojom::CheckedState::kTrue
-                                                  : ax::mojom::CheckedState::kFalse);
-    // 共用原生按钮的前置图标槽。换节点时只有新目标用光圈替代勾号，文字不移位。
-    if (selected) {
-      SetImageLabelSpacing(4);
-      if (switching_hint_.empty()) {
-        SetImageModel(views::Button::STATE_NORMAL,
-                      ui::ImageModel::FromVectorIcon(vector_icons::kCheckCircleFilledIcon,
-                                                     ui::kColorSysPrimary, kNodeIndicatorSize));
-      } else {
-        auto* slot = image_container_view();
-        slot->SetPreferredSize(gfx::Size(kNodeIndicatorSize, kNodeIndicatorSize));
-        slot->SetUseDefaultFillLayout(true);
-        slot->AddChildView(std::make_unique<ProxyActivityIndicator>(
-            ProxyActivityIndicator::Kind::kSwitching));
-      }
-    } else {
+    UpdateAccessibleCheckedState();
+    SetImageLabelSpacing(kNodeIndicatorSpacing);
+    if (!selected) {
       SetBgColorIdOverride(ui::kColorSysSurface2);
       SetEnabledTextColors(ui::kColorLabelForeground);
+    } else if (switching_hint_.empty()) {
+      SetImageModel(views::Button::STATE_NORMAL, ui::ImageModel::FromVectorIcon(
+          vector_icons::kCheckCircleFilledIcon, ui::kColorSysPrimary, kNodeIndicatorSize));
+    } else {
+      auto* slot = image_container_view();
+      slot->SetPreferredSize(gfx::Size(kNodeIndicatorSize, kNodeIndicatorSize));
+      slot->SetUseDefaultFillLayout(true);
+      slot->AddChildView(std::make_unique<ProxyActivityIndicator>(
+          ProxyActivityIndicator::Kind::kSwitching));
     }
     SetCornerRadius(8);
     // 列表边缘与滚动视口重合，键盘焦点圈内收以免被裁掉。
@@ -250,12 +250,20 @@ class NodeButton : public views::MdTextButton {
       GetViewAccessibility().RemoveDescription();
     else
       GetViewAccessibility().SetDescription(description);
-    SetCustomPadding(gfx::Insets::TLBR(6, selected_ ? 12 : 30, 6,
-                                       latency_ ? kResultWidth + 20 : 12));
+    // 未选中行留出勾号及间距的位置，切换节点时两行的名称都不会平移。
+    const int leading = 12 + (selected_ ? 0 : kNodeIndicatorSize + kNodeIndicatorSpacing);
+    SetCustomPadding(gfx::Insets::TLBR(6, leading, 6, latency_ ? kResultWidth + 20 : 12));
     InvalidateLayout();
   }
 
  private:
+  // Views 会在悬停、按下和松开时刷新读屏状态；选中标记始终跟随当前节点。
+  void UpdateAccessibleCheckedState() override {
+    GetViewAccessibility().SetCheckedState(
+        selected_ ? ax::mojom::CheckedState::kTrue
+                  : ax::mojom::CheckedState::kFalse);
+  }
+
   views::ProposedLayout CalculateProposedLayout(
       const views::SizeBounds& bounds) const override {
     auto layout = views::MdTextButton::CalculateProposedLayout(bounds);
@@ -451,6 +459,11 @@ void AppendProxyMenu(
   const bool failed = status == "error";
   auto* bar = available || failed ? Row(panel) : nullptr;
   if (available) {
+    // 模式和节点共用代理面板；补足已有的控件间距，使节点段与下方各段等距。
+    bar->SetProperty(views::kMarginsKey,
+                     gfx::Insets::TLBR(shield::kSectionSpacing -
+                                           shield::kControlSpacing,
+                                       0, 0, 0));
     const auto nodes_title = mode == "direct"
                                  ? copy(u"预选节点", u"Preset nodes", u"預選節點")
                                  : copy(u"代理节点", u"Proxy nodes", u"代理節點");
@@ -485,7 +498,8 @@ void AppendProxyMenu(
       scroll->SetHorizontalScrollBarMode(
           views::ScrollView::ScrollBarMode::kDisabled);
       scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
-          views::ScrollBar::Orientation::kVertical));
+          views::ScrollBar::Orientation::kVertical,
+          views::OverlayScrollBar::RevealOn::kScroll));
       scroll->ClipHeightTo(0, kVisibleNodes * kNodeHeight +
                                   (kVisibleNodes - 1) * kNodeSpacing);
       list = scroll->SetContents(std::make_unique<views::View>());

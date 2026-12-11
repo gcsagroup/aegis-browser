@@ -523,7 +523,12 @@ class AccessLocalCoreManager::Worker : public net::URLRequest::Delegate {
     // 后续沿用私有目录、精确字节校验和退出清理，不启动服务器指定的程序。
     if (!subscription_.empty()) {
       base::FilePath root;
+      // Windows 安装器按版本部署 chrome.dll 和订阅核心；解包预览的两者也在同一资源根目录。
+#if BUILDFLAG(IS_WIN)
+      if (!base::PathService::Get(base::DIR_ASSETS, &root)) return false;
+#else
       if (!base::PathService::Get(base::DIR_EXE, &root)) return false;
+#endif
       base::DictValue bundled;
       bundled.Set("binaryPath", root.AppendASCII("AegisLink")
                                     .AppendASCII("xray.exe").AsUTF8Unsafe());

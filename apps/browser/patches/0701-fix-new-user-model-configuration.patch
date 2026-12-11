@@ -10,7 +10,7 @@ Subject: [PATCH] Fix new-user model configuration and local vision feedback
  3 files changed, 66 insertions(+), 18 deletions(-)
 
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
-index eac82a8063..b294c4f302 100644
+index eac82a8063e4795709fbe763b0a0afe0937de02b..b294c4f3025dc5d48bb45ff86eef101da8977aad 100644
 --- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
 +++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
 @@ -388,16 +388,18 @@
@@ -44,7 +44,7 @@ index eac82a8063..b294c4f302 100644
        <div id="assistant-discovery-list"></div>
        <p id="assistant-discovery-dialog-error" role="alert" hidden></p>
 diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
-index 3c18ea89c6..9b9ba1a0b0 100644
+index 3c18ea89c64a9645a60bf331ddd6406d6f903659..9b9ba1a0b065d3b08646134294d58c3ee40f68e3 100644
 --- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
 +++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
 @@ -20,6 +20,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
@@ -166,7 +166,7 @@ index 3c18ea89c6..9b9ba1a0b0 100644
        if (!result.state || saved?.length !== 1) {
          recovery = 'reload'; say('保存结果未确认，请重新载入设置核对；草稿仍保留。', true); return;
 diff --git a/chrome/browser/resources/settings/aegis_page/assistant_vision.ts b/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
-index bf6e6b2b27..fae61431d0 100644
+index bf6e6b2b27c5024f213d6a6a19a5d5226ff4f07f..fae61431d0fa18d6303a37691092570982e69240 100644
 --- a/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
 +++ b/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
 @@ -39,6 +39,7 @@ function errorText(code?: string): string {

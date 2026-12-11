@@ -316,3 +316,9 @@ d2146728c33637f3e1d85d29cb1d45fd6ae7f62f:apps/browser/overlay/chrome/browser/aeg
 # 同一测试行在 Chromium 补丁中的副本。
 # 行 3953 SHA-256 2e5fa217b497bf142a106da9c8d9c39866c12577486d271b5f01a40015c0967f
 2e2477f13ff0964c0dc4f8cf7bbfb29a1307b82a:apps/browser/patches/0656-aegis-assistant-native-integration-158.patch:generic-api-key:3953
+# 已与 Windows 发行核心逐字节核对的公开 SHA-256；历史行摘要 a9cd3e1b52b9fd98338e877d035aef4032d274dde33e45311ed2eb3810bd658d
+51d8eca0833bd0e3a668145be9bae58a24c9eb82:apps/browser/overlay/chrome/browser/aegis/access/prepare_link_installer.py:jfrog-identity-token:14
+# 已与 Windows 发行核心逐字节核对的公开 SHA-256；历史行摘要 4690926ac442c8b55ffd70c642c5ee2b0bfe503f44d355999db81b8a9271431f
+51d8eca0833bd0e3a668145be9bae58a24c9eb82:apps/browser/patches/0689-package-windows-link-subscription-core.patch:jfrog-identity-token:50
+# 已与 Windows 发行核心逐字节核对的公开 SHA-256；历史行摘要 c26134592fc1609bed526fc29fcb3207c57086c9a3a66fda11c8084561df534d
+2674853b9ee901777751ef328ab27b2e1b6ebdfb:apps/browser/patches/0697-validate-windows-link-release-inputs.patch:jfrog-identity-token:31

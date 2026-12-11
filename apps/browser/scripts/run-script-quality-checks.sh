@@ -37,6 +37,7 @@ run_covered_python '候选编排' -m unittest discover -s ./scripts/ci -p "*_tes
 run_covered_python 'terminal receipt unit and regression tests' ./scripts/native_validation/terminal_receipt_test.py
 run_check '进程测量' python3 -B ./scripts/measure-browser-processes_test.py
 run_check 'workspace-paths' node --test ./scripts/workspace-paths_test.mjs
+run_check '各平台 MP4 编解码配置' node --test ./tests/media/codec-profiles.test.mjs
 run_check 'public-link-fixture' node --test ./scripts/public-link-fixture_test.mjs
 run_check 'integration-benchmark-fixtures' node --test ./scripts/integration-benchmark-fixtures_test.mjs
 run_check 'integration-evidence-report' node --test ./scripts/integration-evidence-report_test.mjs

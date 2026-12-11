@@ -1,0 +1,52 @@
+From 33400ca0919b49cebcefa7108bff3f3fa476a826 Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 18:53:25 +0800
+Subject: [PATCH] Preserve verified social login landing
+
+---
+ chrome/browser/ui/webui/aegis/link_browser_login.cc | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/chrome/browser/ui/webui/aegis/link_browser_login.cc b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+index 4e6033bdf3f1ce11011488b45cdced1bbf72f2d9..2b4b7384e430f00446465bef08859c4e4aa856f9 100644
+--- a/chrome/browser/ui/webui/aegis/link_browser_login.cc
++++ b/chrome/browser/ui/webui/aegis/link_browser_login.cc
+@@ -69,6 +69,7 @@ class LoginReturn : public content::WebContentsObserver,
+   void Begin() {
+     request_.reset();
+     social_callback_path_.clear();
++    at_social_landing_ = false;
+     waiting_ = true;
+     completed_ = false;
+     submitted_here_ = false;
+@@ -138,6 +139,14 @@ class LoginReturn : public content::WebContentsObserver,
+     const auto origin = url::Origin::Create(Portal());
+     const auto& chain = nav.GetRedirectChain();
+     const auto& url = nav.GetURL();
++    // 门户路由器启动时会在已核实的回调落地页原址执行 replaceState，再切换到
++    // 专用回执。仅保留同文档、同 URL 的初始化；离开该页即用掉这次许可。
++    if (std::exchange(at_social_landing_, false) && nav.IsSameDocument() &&
++        nav.IsRendererInitiated() && !nav.IsHistory() &&
++        url == nav.GetPreviousPrimaryMainFrameURL()) {
++      at_social_landing_ = true;
++      return true;
++    }
+     if (social_callback_path_.empty() && !chain.empty() &&
+         nav.GetInitiatorOrigin() == origin &&
+         IsPortalForm(nav.GetPreviousPrimaryMainFrameURL())) {
+@@ -166,6 +175,7 @@ class LoginReturn : public content::WebContentsObserver,
+                  hop.path() == social_callback_path_;
+         });
+     social_callback_path_.clear();
++    at_social_landing_ = callback_return;
+     return callback_return;
+   }
+ 
+@@ -224,6 +234,7 @@ class LoginReturn : public content::WebContentsObserver,
+   bool waiting_ = false;
+   bool submitted_here_ = false;
+   bool completed_ = false;
++  bool at_social_landing_ = false;
+   std::string social_callback_path_;
+   std::unique_ptr<network::SimpleURLLoader> request_;
+   WEB_CONTENTS_USER_DATA_KEY_DECL();

@@ -1,0 +1,190 @@
+From 16b8e6f74b21d01a5749fc12d809f22e4b46ddeb Mon Sep 17 00:00:00 2001
+From: lain665 <lain@erjinyi.com>
+Date: Thu, 10 Dec 2026 18:53:27 +0800
+Subject: [PATCH] Unify shield section spacing
+
+---
+ chrome/browser/ui/views/toolbar/BUILD.gn      |  1 +
+ .../ui/views/toolbar/aegis_proxy_menu.cc      |  7 +++++
+ .../toolbar/aegis_proxy_menu_unittest.cc      | 31 +++++++++++++++++++
+ .../ui/views/toolbar/aegis_shield_layout.h    | 10 ++++++
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 16 +++++++---
+ 5 files changed, 60 insertions(+), 5 deletions(-)
+ create mode 100644 chrome/browser/ui/views/toolbar/aegis_shield_layout.h
+
+diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
+index ea38e8d87cf729505c04651ff8e96fb1114897b2..c3525092673d32316c4d184ee97e0e9b3b7c3cd7 100644
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -10,6 +10,7 @@ import("//ui/webui/webui_features.gni")
+ source_set("toolbar") {
+   public = [
+     "aegis_shield_icon.h",
++    "aegis_shield_layout.h",
+     "aegis_toolbar_button.h",
+     "ai_overlay_toolbar_button.h",
+     "app_menu.h",
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+index 15c78cced50dd2eaea0ed737d6b4028dab41e0a9..4993ff4aacf91b5a5aacc5bb5ce0a4037f7de4ae 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu.cc
+@@ -12,6 +12,7 @@
+ #include "base/time/time.h"
+ #include "cc/paint/paint_flags.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
++#include "chrome/browser/ui/views/toolbar/aegis_shield_layout.h"
+ #include "components/vector_icons/vector_icons.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+@@ -34,6 +35,7 @@
+ #include "ui/views/layout/box_layout.h"
+ #include "ui/views/layout/proposed_layout.h"
+ #include "ui/views/style/typography.h"
++#include "ui/views/view_class_properties.h"
+ #include "ui/views/view_utils.h"
+ 
+ namespace aegis::link {
+@@ -457,6 +459,11 @@ void AppendProxyMenu(
+   const bool failed = status == "error";
+   auto* bar = available || failed ? Row(panel) : nullptr;
+   if (available) {
++    // 模式和节点共用代理面板；补足已有的控件间距，使节点段与下方各段等距。
++    bar->SetProperty(views::kMarginsKey,
++                     gfx::Insets::TLBR(shield::kSectionSpacing -
++                                           shield::kControlSpacing,
++                                       0, 0, 0));
+     const auto nodes_title = mode == "direct"
+                                  ? copy(u"预选节点", u"Preset nodes", u"預選節點")
+                                  : copy(u"代理节点", u"Proxy nodes", u"代理節點");
+diff --git a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+index b96a97aa3e2166dade4826afac00ffed66309070..74049ba2d31043197b32b4df82b38abbb0818429 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_proxy_menu_unittest.cc
+@@ -7,6 +7,7 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
++#include "chrome/browser/ui/views/toolbar/aegis_shield_layout.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "ui/accessibility/ax_enums.mojom.h"
+ #include "ui/base/models/image_model.h"
+@@ -15,6 +16,7 @@
+ #include "ui/views/background.h"
+ #include "ui/views/controls/button/md_text_button.h"
+ #include "ui/views/controls/label.h"
++#include "ui/views/layout/box_layout.h"
+ #include "ui/views/test/button_test_api.h"
+ #include "ui/views/test/views_test_base.h"
+ #include "ui/views/view_utils.h"
+@@ -161,6 +163,35 @@ TEST_F(AegisProxyMenuTest, OnlySelectedNodeIsHighlighted) {
+   }
+ }
+ 
++// 节点列表变长、切换为滚动区后，标题到上一段及本段内容的距离仍应相同。
++TEST_F(AegisProxyMenuTest, NodeSectionUsesSharedSpacing) {
++  for (const int count : {1, 6}) {
++    auto widget = CreateTestWidget(views::Widget::InitParams::CLIENT_OWNS_WIDGET);
++    auto* panel = widget->SetContentsView(std::make_unique<views::View>());
++    panel->SetLayoutManager(std::make_unique<views::BoxLayout>(
++        views::BoxLayout::Orientation::kVertical, gfx::Insets(),
++        shield::kControlSpacing));
++    base::ListValue nodes;
++    for (int i = 0; i < count; ++i) {
++      const auto id = std::to_string(i);
++      nodes.Append(base::DictValue().Set("id", id).Set("name", id));
++    }
++    const auto state = base::DictValue()
++                           .Set("account", "test")
++                           .Set("mode", "auto")
++                           .Set("nodes", std::move(nodes));
++    AppendProxyMenu(panel, state, "", base::DoNothing(), &Chinese,
++                    base::DoNothing(), base::DoNothing(), base::DoNothing());
++    widget->SetBounds(gfx::Rect(0, 0, 360, panel->GetPreferredSize().height()));
++    widget->LayoutRootViewIfNecessary();
++    const auto& rows = panel->children();
++    ASSERT_EQ(4u, rows.size());
++    EXPECT_EQ(shield::kControlSpacing, rows[1]->y() - rows[0]->bounds().bottom());
++    EXPECT_EQ(shield::kSectionSpacing, rows[2]->y() - rows[1]->bounds().bottom());
++    EXPECT_EQ(shield::kControlSpacing, rows[3]->y() - rows[2]->bounds().bottom());
++  }
++}
++
+ TEST_F(AegisProxyMenuTest, SiteRouteAppearsOnlyInHeaderWhenKnown) {
+   // 固定模式、内部页和无法确认的连接不显示分流标签。
+   constexpr char kHost[] = "ip.example.test";
+diff --git a/chrome/browser/ui/views/toolbar/aegis_shield_layout.h b/chrome/browser/ui/views/toolbar/aegis_shield_layout.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..9034cb121ba4f132bbaa03fc16c5e399efa96938
+--- /dev/null
++++ b/chrome/browser/ui/views/toolbar/aegis_shield_layout.h
+@@ -0,0 +1,10 @@
++// 原生盾牌菜单的纵向间距，单位为设备无关像素。
++#ifndef CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_SHIELD_LAYOUT_H_
++#define CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_SHIELD_LAYOUT_H_
++
++namespace aegis::shield {
++inline constexpr int kSectionSpacing = 20;
++inline constexpr int kControlSpacing = 6;
++}  // namespace aegis::shield
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TOOLBAR_AEGIS_SHIELD_LAYOUT_H_
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index ae91bc736ef4dfc15a5da0d2dddc75658559e4a3..cd6da13ee950fa30fda46587e639eb7eac040f1a 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -66,6 +66,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/views/location_bar/location_bar_bubble_delegate_view.h"
++#include "chrome/browser/ui/views/toolbar/aegis_shield_layout.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "components/content_settings/core/browser/host_content_settings_map.h"
+ #include "components/content_settings/core/browser/permission_settings_registry.h"
+@@ -129,7 +130,8 @@ constexpr int kBubbleWidth = kUnifiedShield ? 360 : 560;
+ #else
+ constexpr int kBubbleWidth = 440;
+ #endif
+-constexpr int kSectionSpacing = kUnifiedShield ? 16 : 10;
++constexpr int kSectionSpacing =
++    kUnifiedShield ? aegis::shield::kSectionSpacing : 10;
+ constexpr base::TimeDelta kIntroDuration = base::Seconds(4);
+ 
+ #if BUILDFLAG(IS_MAC)
+@@ -442,7 +444,8 @@ views::Label* AddLabel(
+   return parent->AddChildView(std::move(label));
+ }
+ 
+-std::unique_ptr<views::View> CreatePanel(int spacing = kUnifiedShield ? 6 : 10) {
++std::unique_ptr<views::View> CreatePanel(
++    int spacing = kUnifiedShield ? aegis::shield::kControlSpacing : 10) {
+   auto panel = std::make_unique<views::View>();
+   auto* layout = panel->SetLayoutManager(std::make_unique<views::BoxLayout>(
+       views::BoxLayout::Orientation::kVertical, gfx::Insets(), spacing));
+@@ -1248,7 +1251,11 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   }
+ 
+   void AppendSiteEnvironment(views::View* parent) {
+-    AddPrivacyPreset(parent);
++    const auto title = Copy(u"本站环境", u"This site", u"本站環境");
++    // 预设、高级选项和重新加载提示属于同一段，折叠时也只占一个段间距。
++    if (kUnifiedShield)
++      parent = AddShieldSection(parent, title);
++    AddPrivacyPreset(parent, title);
+     Button(parent, expanded_.contains("privacy-advanced")
+                        ? Copy(u"收起高级选项", u"Hide advanced", u"收起進階選項")
+                        : Copy(u"高级选项", u"Advanced", u"進階選項"),
+@@ -1267,13 +1274,12 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+   }
+ 
+-  void AddPrivacyPreset(views::View* parent) {
++  void AddPrivacyPreset(views::View* parent, const std::u16string& title) {
+     auto* service = ServiceForWebContents(browser_, source_.get());
+     if (!service || !address_.SchemeIsHTTPOrHTTPS()) {
+       return;
+     }
+     const std::string preset = EffectivePrivacyPreset(service);
+-    const auto title = Copy(u"本站环境", u"This site", u"本站環境");
+     AddLabel(parent, title);
+     std::vector<ui::SimpleComboboxModel::Item> choices;
+     choices.emplace_back(Copy(u"跟随本机", u"This Mac", u"跟隨本機"));

@@ -66,6 +66,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/location_bar/location_bar_bubble_delegate_view.h"
+#include "chrome/browser/ui/views/toolbar/aegis_shield_layout.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/content_settings/core/browser/host_content_settings_map.h"
 #include "components/content_settings/core/browser/permission_settings_registry.h"
@@ -101,7 +102,6 @@
 #include "ui/views/controls/image_view.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/scroll_view.h"
-#include "ui/views/controls/scrollbar/overlay_scroll_bar.h"
 #include "ui/views/controls/throbber.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/style/typography.h"
@@ -130,7 +130,8 @@ constexpr int kBubbleWidth = kUnifiedShield ? 360 : 560;
 #else
 constexpr int kBubbleWidth = 440;
 #endif
-constexpr int kSectionSpacing = kUnifiedShield ? 16 : 10;
+constexpr int kSectionSpacing =
+    kUnifiedShield ? aegis::shield::kSectionSpacing : 10;
 constexpr base::TimeDelta kIntroDuration = base::Seconds(4);
 
 #if BUILDFLAG(IS_MAC)
@@ -443,7 +444,8 @@ views::Label* AddLabel(
   return parent->AddChildView(std::move(label));
 }
 
-std::unique_ptr<views::View> CreatePanel(int spacing = kUnifiedShield ? 6 : 10) {
+std::unique_ptr<views::View> CreatePanel(
+    int spacing = kUnifiedShield ? aegis::shield::kControlSpacing : 10) {
   auto panel = std::make_unique<views::View>();
   auto* layout = panel->SetLayoutManager(std::make_unique<views::BoxLayout>(
       views::BoxLayout::Orientation::kVertical, gfx::Insets(), spacing));
@@ -734,9 +736,11 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
         views::BoxLayout::Orientation::kVertical));
     auto scroll = std::make_unique<views::ScrollView>();
     scroll->SetHorizontalScrollBarMode(views::ScrollView::ScrollBarMode::kDisabled);
-    if (kUnifiedShield)
-      scroll->SetVerticalScrollBar(std::make_unique<views::OverlayScrollBar>(
-          views::ScrollBar::Orientation::kVertical));
+    if (kUnifiedShield) {
+      // 外层不显示滑块，也不占用开关右侧的空间；滚轮和焦点移入仍可滚动内容。
+      scroll->SetVerticalScrollBarMode(
+          views::ScrollView::ScrollBarMode::kHiddenButEnabled);
+    }
     scroll->ClipHeightTo(kUnifiedShield ? 36 : 80, kUnifiedShield ? 580 : 720);
     body_ = scroll->SetContents(CreatePanel(kSectionSpacing));
     AddChildView(std::move(scroll));
@@ -1247,7 +1251,11 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
   }
 
   void AppendSiteEnvironment(views::View* parent) {
-    AddPrivacyPreset(parent);
+    const auto title = Copy(u"本站环境", u"This site", u"本站環境");
+    // 预设、高级选项和重新加载提示属于同一段，折叠时也只占一个段间距。
+    if (kUnifiedShield)
+      parent = AddShieldSection(parent, title);
+    AddPrivacyPreset(parent, title);
     Button(parent, expanded_.contains("privacy-advanced")
                        ? Copy(u"收起高级选项", u"Hide advanced", u"收起進階選項")
                        : Copy(u"高级选项", u"Advanced", u"進階選項"),
@@ -1266,13 +1274,12 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
     }
   }
 
-  void AddPrivacyPreset(views::View* parent) {
+  void AddPrivacyPreset(views::View* parent, const std::u16string& title) {
     auto* service = ServiceForWebContents(browser_, source_.get());
     if (!service || !address_.SchemeIsHTTPOrHTTPS()) {
       return;
     }
     const std::string preset = EffectivePrivacyPreset(service);
-    const auto title = Copy(u"本站环境", u"This site", u"本站環境");
     AddLabel(parent, title);
     std::vector<ui::SimpleComboboxModel::Item> choices;
     choices.emplace_back(Copy(u"跟随本机", u"This Mac", u"跟隨本機"));

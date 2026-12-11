@@ -682,9 +682,21 @@
 0682-fix-macos-installed-version-reads-aegis-chromium-key.patch
 0683-use-numeric-collection-revisions.patch
 0684-fix-windows-installer-build-compatibility.patch
-# Upstream #369 supersedes the local 0684/0685/0686/0687 build adaptations.
-0688-isolate-native-assistant-settings-and-sync-regressions.patch
-0689-align-158-native-regression-observation.patch
-0690-use-content-unit-test-entry.patch
-0691-fix-new-user-model-configuration.patch
-0692-fix-inflight-history-get-navigation.patch
+0685-show-windows-uninstall-progress.patch
+0686-refine-settings-sidebar-selection.patch
+0687-unify-uninstall-window-and-repair-interactive-launch.patch
+0688-resume-native-login-after-social-callback.patch
+0689-package-windows-link-subscription-core.patch
+0690-reveal-shield-scrollbars-on-scroll.patch
+0691-preserve-verified-social-login-landing.patch
+0692-distinguish-selected-proxy-node.patch
+0693-hide-outer-shield-scrollbar.patch
+0694-open-portal-account-directly.patch
+0695-soften-unselected-proxy-nodes.patch
+0696-unify-shield-section-spacing.patch
+0697-validate-windows-link-release-inputs.patch
+0698-isolate-native-assistant-settings-and-sync-regressions.patch
+0699-align-158-native-regression-observation.patch
+0700-use-content-unit-test-entry.patch
+0701-fix-new-user-model-configuration.patch
+0702-fix-inflight-history-get-navigation.patch

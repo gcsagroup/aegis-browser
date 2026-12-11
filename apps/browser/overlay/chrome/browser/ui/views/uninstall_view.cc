@@ -68,9 +68,8 @@ void UninstallView::SetupControls() {
   SetShowCloseButton(false);
   SetButtonLabel(ui::mojom::DialogButton::kOk,
                  l10n_util::GetStringUTF16(IDS_UNINSTALL_BUTTON_TEXT));
-  // 保留 DialogDelegate 的输入保护、Esc、Tab 和辅助功能；默认焦点为取消，
-  // 打开窗口后直接按回车不能无意卸载，更不能默认删除用户资料。
-  SetDefaultButton(static_cast<int>(ui::mojom::DialogButton::kCancel));
+  // 两个操作都需要用户明确选择。初次显示时回车不会触发卸载或取消。
+  SetDefaultButton(static_cast<int>(ui::mojom::DialogButton::kNone));
   SetButtonStyle(ui::mojom::DialogButton::kOk, ui::ButtonStyle::kProminent);
   SetButtonStyle(ui::mojom::DialogButton::kCancel, ui::ButtonStyle::kTonal);
   SetAcceptCallback(base::BindOnce(&UninstallView::OnDialogAccepted,
@@ -127,7 +126,10 @@ void UninstallView::OnWidgetInitialized() {
   for (auto* button : {GetOkButton(), GetCancelButton()}) {
     button->SetMinSize(gfx::Size(112, 40));
     button->SetCornerRadius(8);
+    // 键盘仍可聚焦按钮，使用按钮内部的焦点反馈，去掉默认的蓝色外圈。
+    button->SetInstallFocusRingOnFocus(false);
   }
+  GetWidget()->set_focus_on_creation(false);
   // 仍由框架创建和处理确认按钮；根据译文实际宽度计算居中留白。
   const int button_width =
       std::max(GetOkButton()->GetPreferredSize().width(),
