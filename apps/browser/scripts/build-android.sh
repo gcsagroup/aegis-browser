@@ -112,7 +112,7 @@ if [[ -n "$bundle_profile" ]]; then
     args="$(printf '%s\n%s' "$args" 'host_cpu = "x64"')"
   fi
   if [[ "$bundle_profile" != release ]]; then
-    python3 "$ROOT_DIR/scripts/build-android-access-core.py" "$SRC" "$OUT"
+    bash "$ROOT_DIR/scripts/build-android-access-core.sh" "$SRC" "$OUT"
   fi
   configure_delivery_ccache
   gn gen "$OUT" --args="$args"
@@ -131,7 +131,7 @@ fi
 ensure_depot_tools_on_path
 
 cd "$SRC"
-python3 "$ROOT_DIR/scripts/build-android-access-core.py" "$SRC" "$OUT"
+bash "$ROOT_DIR/scripts/build-android-access-core.sh" "$SRC" "$OUT"
 if [[ ! -f "$OUT/build.ninja" ]]; then
   echo "Generating $OUT with aegis-android.gn…"
   gn gen "$OUT" --args="$(cat "$ARGS_FILE")"

@@ -346,7 +346,7 @@ def install_macos(bundle, root=ROOT, *, verified_product=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["generate", "check", "install-macos", "verify-ipa"])
+    parser.add_argument("operation", choices=["generate", "check", "install-macos", "verify-ipa", "android-runtime"])
     parser.add_argument("artifact", type=Path, nargs="?")
     args = parser.parse_args()
     if args.operation == "generate":
@@ -356,6 +356,10 @@ def main():
         check_outputs()
     elif args.artifact is None:
         parser.error("artifact is required")
+    elif args.operation == "android-runtime":
+        build_info = json.loads(args.artifact.read_bytes())
+        sys.stdout.write(render_access_runtime("android", build_info=build_info))
+        return
     elif args.operation == "install-macos":
         install_macos(args.artifact)
     else:

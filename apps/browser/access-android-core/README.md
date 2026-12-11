@@ -17,7 +17,7 @@ HTTP 转发会去除逐跳标头与本机代理认证标头。C 调用方负责�
 直接使用 GN 和 Ninja 时，先从产品仓库为本次输出目录准备库和许可文件，再按通常方式运行 GN。目录示例如下。
 
 ```sh
-python3 apps/browser/scripts/build-android-access-core.py "$CHROMIUM_ROOT/src" "$CHROMIUM_ROOT/src/out/AegisAndroid"
+bash apps/browser/scripts/build-android-access-core.sh "$CHROMIUM_ROOT/src" "$CHROMIUM_ROOT/src/out/AegisAndroid"
 ```
 
 从本目录运行核心测试。受控 VLESS 用例验证 HTTP CONNECT 和 SOCKS5 的双向传输、撤销以及上游失联后的行为。

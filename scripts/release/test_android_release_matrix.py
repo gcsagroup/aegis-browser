@@ -539,6 +539,8 @@ class DeliveryCommandMatrix(unittest.TestCase):
             depot.mkdir()
             commands = {
                 'uname': '#!/bin/bash\nif [[ "$1" == "-s" ]]; then echo Linux; else echo "$TEST_HOST_ARCH"; fi\n',
+                # 此用例只检查交付通道的 GN 参数，原生核心在设备构建中单独验证。
+                'bash': '#!/bin/bash\nif [[ "$1" == */build-android-access-core.sh ]]; then exit 0; fi\nexec /bin/bash "$@"\n',
                 'python3': '#!/bin/bash\nexit 0\n',
                 'gn': '#!/bin/bash\nprintf "%s\n" "$3" > "$TEST_GN_ARGS"\n',
                 'autoninja': '#!/bin/bash\nexit 0\n',
