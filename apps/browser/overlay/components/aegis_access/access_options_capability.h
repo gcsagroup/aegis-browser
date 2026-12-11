@@ -83,5 +83,72 @@ inline bool CanUseAccessOptions(const AccessBuildIdentity& identity,
   }
   return false;
 }
+
+// Fixed remote HTTPS CONNECT proxies (`fixed-https:`) bypass the local Xray
+// core and managed account/entitlement controls. Admit them only on
+// non-official internal DEV/Alpha builds; Beta, Release, official builds, and
+// conflicted build identities must stay fail-closed.
+inline bool CanUseFixedHttpsProxy(const AccessBuildIdentity& identity,
+                                  bool dev_local_node_allowed) {
+  if (identity.conflict || !dev_local_node_allowed ||
+      !ChannelAllowsFixedHttpsProxy(identity.channel)) {
+    return false;
+  }
+  if (identity.product == AccessProductChannel::kBeta ||
+      identity.product == AccessProductChannel::kStable) {
+    return false;
+  }
+  return true;
+}
+
+// v1 Account & Website Acceleration rollout is gated to DEV, Alpha, and Beta
+// channels for testing; Stable/Release builds (including unbranded official
+// Release builds where dev_local_node_allowed is false) and conflicted build
+// identities fail closed.
+inline bool CanUseAccountAccelerationInBeta(const AccessBuildIdentity& identity,
+                                            bool dev_local_node_allowed) {
+  if (identity.conflict ||
+      identity.product == AccessProductChannel::kStable ||
+      identity.channel == ChannelNamespace::kRelease ||
+      identity.channel == ChannelNamespace::kInvalid) {
+    return false;
+  }
+  if (identity.channel == ChannelNamespace::kAlpha ||
+      identity.channel == ChannelNamespace::kBeta) {
+    return true;
+  }
+  if (identity.channel == ChannelNamespace::kDev) {
+    return identity.product == AccessProductChannel::kDebug ||
+           dev_local_node_allowed;
+  }
+  return false;
+}
+
+// Automatic-mode per-category Community selection and local custom .txt rule
+// import are restricted strictly to DEV and Alpha builds; Beta and
+// Stable/Release builds fail closed (hiding UI and ignoring stored settings).
+inline bool CanUseAutomaticCategoriesAndCustomRules(
+    const AccessBuildIdentity& identity,
+    bool dev_local_node_allowed) {
+  if (!CanUseAccountAccelerationInBeta(identity, dev_local_node_allowed)) {
+    return false;
+  }
+  if (identity.channel == ChannelNamespace::kBeta ||
+      identity.product == AccessProductChannel::kBeta) {
+    return false;
+  }
+  return identity.channel == ChannelNamespace::kDev ||
+         identity.channel == ChannelNamespace::kAlpha;
+}
+
+// Global ("全部使用代理") acceleration mode is restricted strictly to DEV and
+// Alpha builds across macOS, iOS, and Android; Beta and Stable/Release builds
+// hide the entry and unconditionally fall back to Manual mode.
+inline bool CanUseGlobalAccelerationMode(
+    const AccessBuildIdentity& identity,
+    bool dev_local_node_allowed) {
+  return CanUseAutomaticCategoriesAndCustomRules(identity,
+                                                 dev_local_node_allowed);
+}
 }  // namespace aegis_access
 #endif

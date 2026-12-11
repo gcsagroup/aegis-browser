@@ -26,6 +26,68 @@ final class PortableFeatureTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: folder)
     }
+    func testSiteEnvironmentPresetSnapshotsSurviveEditingDeletionAndRestart() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let site = try XCTUnwrap(URL(string: "https://example.org/a"))
+        let other = try XCTUnwrap(URL(string: "https://example.org:8443/a"))
+        try prefs.setPrivacyCity("paris", for: site)
+        let paris = try XCTUnwrap(SiteEnvironmentCity.find("paris")).environment
+        XCTAssertEqual(prefs.site(for: site).resolvedEnvironment, paris)
+        XCTAssertNil(prefs.site(for: other).resolvedEnvironment)
+        var template = SiteEnvironmentPreset(name: "巴黎办公", region: "欧洲", environment: paris)
+        try prefs.storePreset(template, replacing: false)
+        try prefs.applyEnvironment(template.environment, presetID: template.id, to: site)
+        template.environment.language = "fr-CA"
+        template.environment.latitude = nil
+        template.environment.longitude = nil
+        try prefs.storePreset(template, replacing: true)
+        let restarted = BrowserPreferences(defaults: defaults)
+        XCTAssertEqual(restarted.site(for: site).resolvedEnvironment, paris)
+        XCTAssertEqual(restarted.environmentPresets, [template])
+        XCTAssertNil(restarted.site(for: site).environmentPresetID)
+        XCTAssertThrowsError(try restarted.storePreset(.init(name: template.name, region: "欧洲", environment: paris), replacing: false))
+        try restarted.deletePreset(template.id)
+        XCTAssertThrowsError(try restarted.storePreset(template, replacing: true))
+        let deleted = BrowserPreferences(defaults: defaults)
+        XCTAssertTrue(deleted.environmentPresets.isEmpty)
+        XCTAssertEqual(deleted.site(for: site).resolvedEnvironment, paris)
+        XCTAssertNil(deleted.site(for: site).environmentPresetID)
+        var invalid = paris
+        invalid.latitude = 91
+        XCTAssertThrowsError(try deleted.applyEnvironment(invalid, to: site))
+        invalid = paris
+        invalid.timeZone = "invalid/timezone"
+        XCTAssertThrowsError(try deleted.applyEnvironment(invalid, to: site))
+        invalid = paris
+        invalid.language = "not a tag"
+        XCTAssertThrowsError(try deleted.applyEnvironment(invalid, to: site))
+        XCTAssertEqual(deleted.site(for: site).resolvedEnvironment, paris)
+        try deleted.applyEnvironment(nil, to: site)
+        XCTAssertNil(deleted.site(for: site).resolvedEnvironment)
+        let device = SiteEnvironmentPreset(name: "默认办公", region: "亚洲", environment: .init())
+        try deleted.storePreset(device, replacing: false)
+        try deleted.applyEnvironment(device.environment, presetID: device.id, to: site)
+        XCTAssertEqual(deleted.site(for: site).environmentPresetID, device.id)
+        XCTAssertEqual(deleted.site(for: site).resolvedEnvironment, SiteEnvironment())
+    }
+
+    func testCustomRegionalValuesRespectStrictProtectionInWebKit() async throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let site = try XCTUnwrap(URL(string: "http://127.0.0.1:8768/article"))
+        var values = prefs.values
+        values.strictFingerprinting = true
+        try prefs.save(values)
+        try prefs.applyEnvironment(.init(city: "办公室", language: "fr-CA", timeZone: "Europe/Paris"), to: site)
+        let tab = try await loaded(session(prefs))
+        let result = try await tab.webView.callAsyncJavaScript("""
+            let canvas;
+            try { document.createElement('canvas').toDataURL(); canvas = 'allowed'; }
+            catch (e) { canvas = e.name; }
+            return [navigator.language, new Intl.DateTimeFormat().resolvedOptions().timeZone, canvas];
+            """, arguments: [:], in: nil, contentWorld: .page)
+        XCTAssertEqual(result as? [String], ["fr-CA", "Europe/Paris", "SecurityError"])
+    }
+
     private func session(_ preferences: BrowserPreferences? = nil) -> BrowserSession {
         let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil),
             workspaceStore: WorkspaceStore(persistenceURL: folder.appendingPathComponent("workspaces.json")),

@@ -65,9 +65,9 @@
 | Windows帳戶、本機核心與診斷分享 | 未移植 | 原始碼接入 | 未移植 | 未移植 |
 | Mac內部Access Options | 原始碼接入 | 未移植 | 未移植 | 未移植 |
 | 桌面網址列權限與焦點恢復 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
-| Mac 站點內容語言與重新導向範圍 | 原始碼接入 | 未移植 | 部分 | 部分 |
-| Android 網頁資訊中的站點內容語言 | 部分 | 未移植 | 原始碼接入 | 部分 |
-| Mac 精確主機指紋防護例外 | 原始碼接入 | 未移植 | 未移植 | 未移植 |
+| Mac 站點內容語言與重新導向範圍 | 原始碼接入 | 原始碼接入 | 原始碼接入 | 部分 |
+| Android 網頁資訊中的站點內容語言 | 部分 | 部分 | 原始碼接入 | 部分 |
+| Mac 精確主機指紋防護例外 | 原始碼接入 | 原始碼接入 | 原始碼接入 | 部分 |
 | Mac 跨站儲存隔離 | 原始碼接入 | 未移植 | 未移植 | 未移植 |
 | Mac 網頁電池資訊保護 | 原始碼接入 | 未移植 | 未移植 | 未移植 |
 | Mac 嚴格站點代理與預連線隔離 | 原始碼接入 | 未移植 | 未移植 | 未移植 |
@@ -75,6 +75,8 @@
 | Windows 訂閱節點、本站分流與登入入口 | 未移植 | 原始碼接入 | 未移植 | 未移植 |
 | 桌面原生設定、下載入口與返回行為 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
 | 桌面內建頁面位址、圖示和產品標識 | 原始碼接入 | 原始碼接入 | 未移植 | 未移植 |
+| 本站城市、語言與時區 | 原始碼接入 | 原始碼接入 | 原始碼接入 | 部分 |
+| 本站共享位置與定位權限 | 原始碼接入 | 部分 | 原始碼接入 | 部分 |
 
 ## iOS 範圍與依據
 
@@ -536,25 +538,25 @@ iOS 模擬器證據：[docs/audit/site-enhancement-markdown-2026-10-13.zh-CN.md]
 
 ### Mac 站點內容語言與重新導向範圍
 
-`mac-site-content-language` — 本端有獨立的網站設定入口，適用範圍與驗收依該端實作核對。
+`mac-site-content-language` — 26.5 模擬器中，城市預設改變頁面語言，主文件請求標頭及專用 Worker 保留系統預設語言。
 
-原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift)
+原始碼：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
 
-本項未完成本輪執行驗收。
+iOS 模擬器證據：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
 
 ### Android 網頁資訊中的站點內容語言
 
-`android-site-content-language` — 本端有獨立的網站設定入口，適用範圍與驗收依該端實作核對。
+`android-site-content-language` — 26.5 模擬器中，城市預設改變頁面語言，主文件請求標頭及專用 Worker 保留系統預設語言。
 
-原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift)
+原始碼：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
 
-本項未完成本輪執行驗收。
+iOS 模擬器證據：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
 
 ### Mac 精確主機指紋防護例外
 
-`mac-site-fingerprint-exceptions` — 此項合約限定於 macOS，本端未登記同一實作。
+`mac-site-fingerprint-exceptions` — 已有嚴格指紋防護。一般標籤的城市預設說明畫布及音訊維持原樣，私密標籤隱藏城市選擇。桌面四種模式尚未移植。
 
-原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+原始碼：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
 
 本項未完成本輪執行驗收。
 
@@ -613,5 +615,21 @@ iOS 模擬器證據：[docs/audit/site-enhancement-markdown-2026-10-13.zh-CN.md]
 原始碼：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
 
 本項未完成本輪執行驗收。
+
+### 本站城市、語言與時區
+
+`site-regional-formats` — 一般視窗有 14 個城市。26.5 模擬器中，巴黎預設改變頁面語言與時區，文件請求標頭和專用 Worker 保持預設。
+
+原始碼：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
+
+iOS 模擬器證據：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
+
+### 本站共享位置與定位權限
+
+`site-location-sharing` — 26.5 模擬器中，系統拒絕時，已選城市的網頁收到錯誤碼 1。舊視圖終止已驗證；依網站的 WebKit 原生拒絕回呼需要 iOS 27。
+
+原始碼：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/BrowserKit/BrowserSession.swift](../apps/ios/BrowserKit/BrowserSession.swift)
+
+iOS 模擬器證據：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
 
 維護方式：修改 JSON 後執行 `node scripts/check-platform-features.mjs --write` 產生三語頁面，再執行 `node scripts/check-platform-features.mjs` 檢查。現有發行合同新增功能時，缺少任意一端的說明會使儲存庫檢查失敗。

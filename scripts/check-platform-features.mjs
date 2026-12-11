@@ -7,7 +7,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const platforms = ['macOS', 'Windows', 'Android', 'iOS'];
 const languages = ['zh-CN', 'en', 'zh-TW'];
 const statuses = ['source', 'partial', 'not-ported', 'system'];
-const validationStates = ['not-run', 'simulator', 'native'];
+const validationStates = ['not-run', 'simulator', 'emulator', 'native'];
 
 export function validateCatalog(catalog, contract, fileExists = (path) => existsSync(resolve(root, path))) {
   const errors = [];
@@ -29,6 +29,7 @@ export function validateCatalog(catalog, contract, fileExists = (path) => exists
       if (!validationStates.includes(item.validation) || !Array.isArray(item.evidence) || !item.evidence.every(safePath)) errors.push(`${feature.id}/${platform} 验证依据无效`);
       if (item.validation !== 'not-run' && item.evidence?.length === 0) errors.push(`${feature.id}/${platform} 不能在没有依据时声称验收`);
       if (item.validation === 'simulator' && platform !== 'iOS') errors.push(`${feature.id}/${platform} 不能引用 iOS 模拟器作为本端验收`);
+      if (item.validation === 'emulator' && platform !== 'Android') errors.push(`${feature.id}/${platform} 不能引用 Android 模拟器作为本端验收`);
     }
   }
   for (const feature of contract.features ?? []) if (!ids.has(feature.id)) errors.push(`发布合同新增功能尚未登记四端状态：${feature.id}`);
@@ -42,7 +43,7 @@ const copy = {
     legend: '源码接入：有源码或产品合同依据；部分：与对应能力存在明确差异；未移植：尚未接入本端；系统：由平台负责。详细的四端原因、源码及验证状态保存在 JSON 中。',
     maintenance: '维护方式：修改 JSON 后运行 `node scripts/check-platform-features.mjs --write` 生成三语页面，再运行 `node scripts/check-platform-features.mjs` 检查。现有发布合同新增功能时，缺少任意一端的说明会使仓库检查失败。',
     status: {'source':'源码接入','partial':'部分','not-ported':'未移植','system':'系统'},
-    validation: {'not-run':'本项未完成本轮运行验收','simulator':'iOS 模拟器证据','native':'本端原生证据'},
+    validation: {'not-run':'本项未完成本轮运行验收','simulator':'iOS 模拟器证据','emulator':'Android 模拟器证据','native':'本端原生证据'},
   },
   en: {
     title: 'Feature comparison across four platforms', feature: 'Feature', details: 'iOS scope and evidence', source: 'Source', evidence: 'Validation evidence',
@@ -50,7 +51,7 @@ const copy = {
     legend: 'Source: supported by source or the product contract. Partial: defined differences remain. Not ported: unavailable in this port. System: managed by the platform. The JSON records the reasons, source paths and validation state for all four platforms.',
     maintenance: 'Maintenance: edit the JSON, run `node scripts/check-platform-features.mjs --write` to generate all three pages, then run `node scripts/check-platform-features.mjs`. A new release-contract feature fails repository checks until every platform has a recorded status and explanation.',
     status: {'source':'Source','partial':'Partial','not-ported':'Not ported','system':'System'},
-    validation: {'not-run':'Runtime acceptance not completed for this item in this work','simulator':'iOS Simulator evidence','native':'Native platform evidence'},
+    validation: {'not-run':'Runtime acceptance not completed for this item in this work','simulator':'iOS Simulator evidence','emulator':'Android Emulator evidence','native':'Native platform evidence'},
   },
   'zh-TW': {
     title: '四端功能對照清單', feature: '功能', details: 'iOS 範圍與依據', source: '原始碼', evidence: '驗收依據',
@@ -58,7 +59,7 @@ const copy = {
     legend: '原始碼接入：有原始碼或產品合同依據；部分：與對應能力存在明確差異；未移植：尚未接入本端；系統：由平台負責。詳細的四端原因、原始碼及驗證狀態保存在 JSON 中。',
     maintenance: '維護方式：修改 JSON 後執行 `node scripts/check-platform-features.mjs --write` 產生三語頁面，再執行 `node scripts/check-platform-features.mjs` 檢查。現有發行合同新增功能時，缺少任意一端的說明會使儲存庫檢查失敗。',
     status: {'source':'原始碼接入','partial':'部分','not-ported':'未移植','system':'系統'},
-    validation: {'not-run':'本項未完成本輪執行驗收','simulator':'iOS 模擬器證據','native':'本端原生證據'},
+    validation: {'not-run':'本項未完成本輪執行驗收','simulator':'iOS 模擬器證據','emulator':'Android 模擬器證據','native':'本端原生證據'},
   },
 };
 export function renderCatalog(catalog, language) {

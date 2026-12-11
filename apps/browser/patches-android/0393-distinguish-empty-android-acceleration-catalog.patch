@@ -1,0 +1,100 @@
+From 585a0f6c4631279b27f0edef84c7c1f1f9028c54 Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 16:43:28 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E7=BD=91=E7=AB=99=E5=8A=A0?=
+ =?UTF-8?q?=E9=80=9F=E8=AE=BE=E7=BD=AE=E5=8C=BA=E5=88=86=E7=A9=BA=E7=9B=AE?=
+ =?UTF-8?q?=E5=BD=95=E4=B8=8E=E6=9C=8D=E5=8A=A1=E6=95=85=E9=9A=9C?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../access_website_acceleration_controller.cc |  4 ++-
+ ...ebsite_acceleration_controller_unittest.cc | 27 +++++++++++++++++++
+ .../browser/resources/aegis/account_proxy.js  |  8 +++---
+ 3 files changed, 34 insertions(+), 5 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_website_acceleration_controller.cc b/chrome/browser/aegis/access/access_website_acceleration_controller.cc
+index 1fa6a48b4585b033ca9ba1305f052d95e1910997..3f5c3a68d3b536ed8496574f9e4aebae82ae60dd 100644
+--- a/chrome/browser/aegis/access/access_website_acceleration_controller.cc
++++ b/chrome/browser/aegis/access/access_website_acceleration_controller.cc
+@@ -2531,6 +2531,8 @@ base::DictValue AccessWebsiteAccelerationController::BuildWebUiState() const {
+   const auto catalog = aegis::link::GetAccountCatalogSnapshot(profile_);
+   const bool catalog_loading =
+       (source && source->catalog_loading()) || (signed_in && catalog.loading);
++  const bool catalog_failed =
++      (source && source->catalog_failed()) || (signed_in && catalog.failed);
+   const bool catalog_has_nodes =
+       (source && source->catalog_node_count() > 0) || !catalog.nodes.empty();
+   const bool core_preparing = source && source->is_preparing();
+@@ -2588,7 +2590,7 @@ base::DictValue AccessWebsiteAccelerationController::BuildWebUiState() const {
+     } else if (catalog_loading || (catalog_has_nodes && core_preparing)) {
+       status = "connecting";
+       fail_closed = true;
+-    } else if (!catalog_has_nodes) {
++    } else if (!catalog_has_nodes && !catalog_failed) {
+       status = "no_nodes";
+       fail_closed = true;
+       offer_switch_manual = true;
+diff --git a/chrome/browser/aegis/access/access_website_acceleration_controller_unittest.cc b/chrome/browser/aegis/access/access_website_acceleration_controller_unittest.cc
+index 67e15ab00701c03b72e3e71cdc9fd3491ddb16de..57f8dd078ac87056bf37fc642915e44f63cf4e03 100644
+--- a/chrome/browser/aegis/access/access_website_acceleration_controller_unittest.cc
++++ b/chrome/browser/aegis/access/access_website_acceleration_controller_unittest.cc
+@@ -671,6 +671,33 @@ TEST_F(AccessWebsiteAccelerationControllerTest,
+   EXPECT_EQ(webui_json.find("nodes"), std::string::npos);
+ }
+ 
++TEST_F(AccessWebsiteAccelerationControllerTest,
++       AndroidAutomaticWebUiSeparatesCatalogFailureFromEmptyCatalog) {
++  ASSERT_TRUE(controller_->SetRegionPreference(
++      aegis_access::NetworkRegionSource::kManual,
++      aegis_access::NetworkRegion::kMainlandChina));
++  ASSERT_TRUE(
++      controller_->SetMode(aegis_access::WebsiteAccelerationMode::kAutomatic));
++
++  auto expect_status = [&](std::string_view expected) {
++    const auto state = controller_->BuildWebUiState();
++    const auto* status = state.FindString("status");
++    ASSERT_TRUE(status);
++    EXPECT_EQ(expected, *status);
++    EXPECT_TRUE(state.FindBool("failClosed").value_or(false));
++  };
++  expect_status("signed_out");
++  source_->ApplyCatalogSnapshotForTesting(
++      {.account_id = "account", .generation = 1, .loading = true});
++  expect_status("connecting");
++  source_->ApplyCatalogSnapshotForTesting(
++      {.account_id = "account", .generation = 2, .failed = true});
++  expect_status("unavailable");
++  source_->ApplyCatalogSnapshotForTesting(
++      {.account_id = "account", .generation = 3});
++  expect_status("no_nodes");
++}
++
+ TEST_F(AccessWebsiteAccelerationControllerTest,
+        AndroidLegacyGlobalNeverInstallsAPartitionWideProxy) {
+   using aegis_access::WebsiteAccelerationMode;
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 3005d0678fe37ff0f141dcd9ccc990f08bdbed9d..cc300663461e68f360afcdf81c4432f74347d6d2 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -450,12 +450,12 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+       status.dataset.state = "error";
+       return mode === "auto"
+         ? t(
+-            "命中规则的网站已暂停连接（未回退直连）· 当前账号暂无可用额度或服务，请续期或切回手动",
+-            "Matched sites are blocked (no direct fallback) · No active quota or service. Renew or switch to Manual",
++            "当前账号暂无可用节点。命中规则的网站已暂停连接（未回退直连），其他网站保持直连。可稍后重试或切回手动。",
++            "No acceleration nodes are available for this account. Matched sites are blocked without direct fallback. Other sites connect directly. Try again later or switch to Manual.",
+           )
+         : t(
+-            "全局模式已阻断普通连接（未回退直连）· 当前账号暂无可用额度或服务，请续期或切回手动",
+-            "Global mode is blocking regular connections (no direct fallback) · No active quota or service is available. Renew or switch to Manual",
++            "当前账号暂无可用节点。全局模式已阻断普通连接（未回退直连）。可稍后重试或切回手动。",
++            "No acceleration nodes are available for this account. Global mode blocks regular connections without direct fallback. Try again later or switch to Manual.",
+           );
+     }
+     if (state.status === "unavailable") {
+-- 
+2.52.0
+
