@@ -1,0 +1,102 @@
+/* Copyright 2024 The Chromium Authors
+ * Use of this source code is governed by a BSD-style license that can be
+ * found in the LICENSE file. */
+
+/* #css_wrapper_metadata_start
+ * #type=style-lit
+ * #import=chrome://resources/cr_elements/cr_icons_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_hidden_style_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_nav_menu_item_style_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
+ * #import=chrome://resources/cr_elements/cr_shared_vars.css.js
+ * #import=./shared_vars.css.js
+ * #include=cr-icons-lit cr-hidden-style-lit cr-nav-menu-item-style-lit cr-shared-style-lit
+ * #css_wrapper_metadata_end */
+
+:host {
+  --sidebar-inactive-color: #5a5a5a;
+  color: var(--sidebar-inactive-color);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  width: var(--sidebar-width);
+}
+
+@media (prefers-color-scheme: dark) {
+  :host {
+    --sidebar-inactive-color: var(--cr-primary-text-color);
+  }
+}
+
+#sectionMenu {
+  padding-top: 8px;
+}
+
+/* 固定侧栏和窄窗抽屉共用此菜单。两侧留白与设置页一致，图标保持原有缩进。 */
+#sectionMenu .cr-nav-menu-item {
+  border-radius: 12px;
+  margin-inline: 8px;
+  padding-inline-start: 16px;
+}
+
+#sectionMenu .cr-nav-menu-item[selected] {
+  font-weight: 600;
+}
+
+#sectionMenu .cr-nav-menu-item:focus {
+  outline: none;
+}
+
+/* 方向键只移动焦点，当前路由保留选中底色；高对比度下用下划线标出焦点。 */
+#sectionMenu .cr-nav-menu-item:focus-visible:not([selected]) {
+  background-color: var(--cr-nav-menu-item-background-color-hover);
+}
+
+@media (forced-colors: active) {
+  #sectionMenu .cr-nav-menu-item:focus-visible {
+    text-decoration: underline;
+  }
+}
+
+.separator {
+  border-top: var(--cr-separator-line);
+  margin: 8px 0;
+}
+
+#moreExtensions {
+  align-items: center;
+  display: flex;
+  margin-bottom: 8px;
+}
+
+#web-store-icon {
+  --iron-icon-height: 24px;
+  --iron-icon-width: 24px;
+  margin-inline-end: 18px;
+  margin-inline-start: -2px;
+}
+
+.cr-secondary-text {
+  line-height: 19px;
+  margin-inline-end: 10px;
+}
+
+#discover-more-text a,
+#promo-message-text a {
+  color: var(--cr-link-color);
+}
+
+:host-context([webui-refresh-2026]) {
+  #discover-more-text a:focus,
+  #promo-message-text a:focus {
+    border-radius: 2px;
+    outline: solid 2px var(--cr-focus-outline-color);
+  }
+}
+
+#promo-message-text {
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
