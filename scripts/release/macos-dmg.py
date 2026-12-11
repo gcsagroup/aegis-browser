@@ -5,8 +5,11 @@ Early delivery only. This does not call notarytool, staple a ticket, or
 publish a GitHub Release. The .app must already exist on the Mac runner.
 """
 from contextlib import contextmanager
+import base64
+from datetime import datetime, timezone
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import plistlib
@@ -18,6 +21,8 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'licenses'))
 from third_party_notices import install_macos
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from apple_provisioning import verified_profile
 
 VERSION = re.compile(r'(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){1,3}')
 SIGNING_MODES = frozenset({'ad-hoc', 'developer-id'})
@@ -172,6 +177,69 @@ def signing_entitlements(app, identity, output, enabled):
         yield paths
 
 
+def read_signed_entitlements(bundle):
+    result = _run(['/usr/bin/codesign', '--display', '--entitlements', '-', '--xml', str(bundle)])
+    return plistlib.loads(result.stdout)
+
+
+def touch_id_claims(profile, team, bundle_id, fingerprint):
+    require(re.fullmatch('[A-Z0-9]{10}', team) and bundle_id == 'app.gcsa.aegis' and
+            re.fullmatch('[A-Fa-f0-9]{40}', fingerprint), 'Touch ID 需要正式应用、团队及签名证书')
+    require(profile.get('Platform') and 'OSX' in profile['Platform'] and profile.get('ProvisionsAllDevices') is True and
+            team in profile.get('TeamIdentifier', []) and team in profile.get('ApplicationIdentifierPrefix', []),
+            'Touch ID 描述文件的平台、分发范围或团队不符')
+    expires = profile.get('ExpirationDate')
+    require(isinstance(expires, datetime) and expires.replace(tzinfo=timezone.utc) > datetime.now(timezone.utc),
+            'Touch ID 描述文件已过期或缺少到期时间')
+    require(any(hashlib.sha1(cert).hexdigest().upper() == fingerprint.upper()
+                for cert in profile.get('DeveloperCertificates', [])), 'Touch ID 描述文件未授权所选证书')
+    app_id = f'{team}.{bundle_id}'
+    group = app_id + '.webauthn'
+    allowed = profile['Entitlements']
+    require(allowed.get('com.apple.application-identifier') in (app_id, team + '.*') and
+            allowed.get('com.apple.developer.team-identifier') == team, 'Touch ID 描述文件未授权此应用')
+    patterns = allowed.get('keychain-access-groups', [])
+    require(any(pattern == group or (pattern.startswith(team + '.') and pattern.endswith('*') and
+                group.startswith(pattern[:-1])) for pattern in patterns), 'Touch ID 描述文件未授权本机钥匙串组')
+    return {'com.apple.application-identifier': app_id, 'com.apple.developer.team-identifier': team,
+            'keychain-access-groups': [group]}
+
+
+@contextmanager
+def touch_id_entitlements(app, entitlements, environment, directory):
+    encoded = environment.get('AEGIS_MACOS_TOUCH_ID_PROFILE_BASE64', '')
+    if not encoded:
+        yield entitlements
+        return
+    raw = base64.b64decode(encoded, validate=True)
+    team = environment.get('AEGIS_APPLE_TEAM_ID', '')
+    fingerprint = environment.get('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT', '')
+    identity = environment.get('AEGIS_MACOS_DEVELOPER_ID', '')
+    require(identity.startswith('Developer ID Application: ') and identity.endswith(f' ({team})'),
+            'Touch ID 需要匹配团队的 Developer ID')
+    contents = app / 'Contents'
+    info = plistlib.loads((contents / 'Info.plist').read_bytes())
+    claims = touch_id_claims(verified_profile(raw, macos=True), team, info['CFBundleIdentifier'], fingerprint)
+    # 旧包使用空的编译期团队标识；仅修改签名无法修复其 Chromium 本机验证器。
+    framework_name = info['CFBundleExecutable'] + ' Framework'
+    framework = contents / 'Frameworks' / (framework_name + '.framework') / framework_name
+    require(framework.resolve().is_relative_to(contents.resolve()) and framework.is_file() and
+            framework.stat().st_size > 0, 'Touch ID 缺少应用内的 Chromium 框架')
+    with framework.open('rb') as binary, mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        group = claims['keychain-access-groups'][0]
+        require(data.find(group.encode('ascii') + b'\0') >= 0, '内核编译的钥匙串组与签名团队不匹配，需要重新构建')
+    with tempfile.TemporaryDirectory(dir=directory) as temporary:
+        app_entitlements = Path(temporary) / 'app-touch-id.plist'
+        original = plistlib.loads(Path(entitlements['app']).read_bytes()) if entitlements else {}
+        app_entitlements.write_bytes(plistlib.dumps({**original, **claims}))
+        destination = contents / 'embedded.provisionprofile'
+        destination.unlink(missing_ok=True)
+        destination.write_bytes(raw)
+        yield {**(entitlements or {}), 'app': str(app_entitlements)}
+        actual = read_signed_entitlements(app)
+        require(all(actual.get(key) == value for key, value in claims.items()), '签名后本机 Touch ID 权限不符')
+
+
 def sign_plan(app, identity, keychain='', notarization_signing=False, entitlements=None, fingerprint=None):
     require(identity == '-' or identity.startswith('Developer ID Application:'), 'Refusing an unexpected signing identity')
     if fingerprint:
@@ -214,6 +282,9 @@ def sign_plan(app, identity, keychain='', notarization_signing=False, entitlemen
                 command.extend(['--entitlements', entitlements[role]])
         else:
             command.append('--timestamp=none')
+            if path == Path(app) and entitlements:
+                require(identity != '-', '临时签名无法授权本机 Touch ID 钥匙串组')
+                command.extend(['--entitlements', entitlements['app']])
         commands.append(command + [str(path)])
     verify = ['/usr/bin/codesign', '--verify', '--strict']
     if fingerprint:
@@ -380,10 +451,11 @@ def package_locked(environment, runner, plan):
         f'Signing: {plan["signing_mode"]}\n'
         'Notarization: not performed. Gatekeeper may refuse this disk image.\n')
     fingerprint = environment.get('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT') if plan['signing_mode'] == 'developer-id' else None
-    with signing_entitlements(app, identity, output, plan['notarization_signing']) as entitlements:
-        for command in sign_plan(staged_app, plan['identity'], plan['keychain'],
-                                 plan['notarization_signing'], entitlements, fingerprint):
-            runner(command)
+    with signing_entitlements(app, identity, output, plan['notarization_signing']) as base_entitlements:
+        with touch_id_entitlements(staged_app, base_entitlements, environment, output) as entitlements:
+            for command in sign_plan(staged_app, plan['identity'], plan['keychain'],
+                                     plan['notarization_signing'], entitlements, fingerprint):
+                runner(command)
     dmg = output / plan['dmg_name']
     runner(dmg_plan(stage, dmg))
     require(dmg.is_file() and not dmg.is_symlink(), 'DMG was not created')

@@ -36,6 +36,8 @@ struct SiteProxyRuleGroup {
   uint64_t revision = 0;
   uint64_t last_operation_sequence = 0;
   bool website_context = false;
+  uint32_t contract_version = kCurrentSiteBindingContractVersion;
+  std::string core_id = std::string(kDefaultSiteBindingCoreId);
 
   friend bool operator==(const SiteProxyRuleGroup&,
                          const SiteProxyRuleGroup&) = default;

@@ -58,7 +58,8 @@ GroupValidation ValidateSiteProxyRuleGroup(
       !IsCompleteOwner(group->owner) || group->http_top_level_site.empty() ||
       group->https_top_level_site.empty() ||
       group->http_top_level_site == group->https_top_level_site ||
-      group->revision == 0 || group->last_operation_sequence == 0) {
+      group->revision == 0 || group->last_operation_sequence == 0 ||
+      group->contract_version == 0 || group->core_id.empty()) {
     return Unknown(GroupValidationError::kInvalidGroup);
   }
   if (!IsCompleteOwner(expected_owner) || group->owner != expected_owner) {

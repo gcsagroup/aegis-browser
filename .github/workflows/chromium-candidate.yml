@@ -73,6 +73,12 @@ jobs:
         with:
           name: candidate-upstream
           path: ci-evidence/upstream
+      - name: 准备安卓代理核心工具链
+        if: matrix.platform == 'android'
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: apps/browser/access-android-core/go.mod
+          cache-dependency-path: apps/browser/access-android-core/go.sum
       - name: 核对源码、构建、测试及验收
         # 专用机器预装 Python 3.12+；配置由机器环境 AEGIS_CI_CONFIG 指定。
         run: python apps/browser/scripts/ci/candidate.py build --platform ${{ matrix.platform }} --evidence ci-evidence

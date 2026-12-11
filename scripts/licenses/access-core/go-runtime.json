@@ -6,6 +6,7 @@
   "macosLockSha256": "bc924056953d2cbbcfa70e01e7aa3037bdddec9ea3d22b758d1e565fc8272ada",
   "macosSourceSnapshot": "https://github.com/gcsagroup/aegis-browser/tree/24803e103817388b30670cd15c045ea5432e88b8/apps/browser/access-owned-core",
   "goVersion": "1.27.3",
+  "androidGoVersion": "1.27.4",
   "goNotices": [
     {
       "upstreamFile": "LICENSE",
@@ -90,6 +91,68 @@
       "lines": [
         1,
         24
+      ]
+    }
+  ],
+  "androidModules": [
+    {
+      "module": "github.com/pion/dtls/v3",
+      "version": "v3.1.14",
+      "source": "https://proxy.golang.org/github.com/pion/dtls/v3/@v/v3.1.14.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "github.com-pion-dtls-v3-LICENSE.txt",
+          "sha256": "6483daf6c8aa2c8192528e60be098aa82dd18f6d7b96dc8246f4f7c3333fbf3f"
+        }
+      ]
+    },
+    {
+      "module": "github.com/pion/transport/v5",
+      "version": "v5.0.0",
+      "source": "https://proxy.golang.org/github.com/pion/transport/v5/@v/v5.0.0.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "github.com-pion-dtls-v3-LICENSE.txt",
+          "sha256": "6483daf6c8aa2c8192528e60be098aa82dd18f6d7b96dc8246f4f7c3333fbf3f"
+        }
+      ]
+    },
+    {
+      "module": "github.com/wlynxg/anet",
+      "version": "v0.0.2",
+      "source": "https://proxy.golang.org/github.com/wlynxg/anet/@v/v0.0.2.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "github.com-wlynxg-anet-LICENSE.txt",
+          "sha256": "6b8970dbe36fe214fd02b438c06daee19897708e435d761ecd18adc9ef7e7a05"
+        }
+      ]
+    },
+    {
+      "module": "github.com/vishvananda/netlink",
+      "version": "v1.3.1",
+      "source": "https://proxy.golang.org/github.com/vishvananda/netlink/@v/v1.3.1.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "vishvananda-Apache-2.0.txt",
+          "sha256": "04cf148229e562c643203d1ee8c43aae2022e5130e95ceb8ba8357a27c1a9abe"
+        }
+      ]
+    },
+    {
+      "module": "github.com/vishvananda/netns",
+      "version": "v0.0.5",
+      "source": "https://proxy.golang.org/github.com/vishvananda/netns/@v/v0.0.5.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "vishvananda-Apache-2.0.txt",
+          "sha256": "04cf148229e562c643203d1ee8c43aae2022e5130e95ceb8ba8357a27c1a9abe"
+        }
       ]
     }
   ],

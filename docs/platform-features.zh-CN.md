@@ -65,9 +65,9 @@
 | Windows账户、本地核心与诊断分享 | 未移植 | 源码接入 | 未移植 | 未移植 |
 | Mac内部Access Options | 源码接入 | 未移植 | 未移植 | 未移植 |
 | 桌面地址栏权限与焦点恢复 | 源码接入 | 源码接入 | 未移植 | 未移植 |
-| Mac 站点内容语言与重定向范围 | 源码接入 | 未移植 | 部分 | 部分 |
-| Android 网页信息中的站点内容语言 | 部分 | 未移植 | 源码接入 | 部分 |
-| Mac 精确主机指纹防护例外 | 源码接入 | 未移植 | 未移植 | 未移植 |
+| Mac 站点内容语言与重定向范围 | 源码接入 | 源码接入 | 源码接入 | 部分 |
+| Android 网页信息中的站点内容语言 | 部分 | 部分 | 源码接入 | 部分 |
+| Mac 精确主机指纹防护例外 | 源码接入 | 源码接入 | 源码接入 | 部分 |
 | Mac 跨站存储隔离 | 源码接入 | 未移植 | 未移植 | 未移植 |
 | Mac 网页电池信息保护 | 源码接入 | 未移植 | 未移植 | 未移植 |
 | Mac 严格站点代理与预连接隔离 | 源码接入 | 未移植 | 未移植 | 未移植 |
@@ -75,6 +75,8 @@
 | Windows 订阅节点、本站分流与登录入口 | 未移植 | 源码接入 | 未移植 | 未移植 |
 | 桌面原生设置、下载入口与返回行为 | 源码接入 | 源码接入 | 未移植 | 未移植 |
 | 桌面内置页地址、图标和产品标识 | 源码接入 | 源码接入 | 未移植 | 未移植 |
+| 本站城市、语言与时区 | 源码接入 | 源码接入 | 源码接入 | 部分 |
+| 本站共享位置与定位权限 | 源码接入 | 部分 | 源码接入 | 部分 |
 
 ## iOS 范围与依据
 
@@ -536,25 +538,25 @@ iOS 模拟器证据：[docs/audit/site-enhancement-markdown-2026-10-13.zh-CN.md]
 
 ### Mac 站点内容语言与重定向范围
 
-`mac-site-content-language` — 本端有独立的网站设置入口，适用范围和验收按该端实现核对。
+`mac-site-content-language` — 26.5 模拟器中，城市预设改变页面语言。主文档请求头与专用 Worker 仍用系统默认语言。
 
-源码：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift)
+源码：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
 
-本项未完成本轮运行验收。
+iOS 模拟器证据：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
 
 ### Android 网页信息中的站点内容语言
 
-`android-site-content-language` — 本端有独立的网站设置入口，适用范围和验收按该端实现核对。
+`android-site-content-language` — 26.5 模拟器中，城市预设改变页面语言。主文档请求头与专用 Worker 仍用系统默认语言。
 
-源码：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift)
+源码：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
 
-本项未完成本轮运行验收。
+iOS 模拟器证据：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
 
 ### Mac 精确主机指纹防护例外
 
-`mac-site-fingerprint-exceptions` — 此项合同限定于 macOS，本端没有登记同一实现。
+`mac-site-fingerprint-exceptions` — 已有严格指纹防护。普通标签的城市预设说明画布和音频保持原样，私密标签隐藏城市选择。桌面四档尚未移植。
 
-源码：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+源码：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
 
 本项未完成本轮运行验收。
 
@@ -613,5 +615,21 @@ iOS 模拟器证据：[docs/audit/site-enhancement-markdown-2026-10-13.zh-CN.md]
 源码：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
 
 本项未完成本轮运行验收。
+
+### 本站城市、语言与时区
+
+`site-regional-formats` — 普通窗口有 14 个城市。26.5 模拟器上，巴黎预设改变页面语言和时区，文档请求头与专用 Worker 保持默认。
+
+源码：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
+
+iOS 模拟器证据：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
+
+### 本站共享位置与定位权限
+
+`site-location-sharing` — 26.5 模拟器中，系统拒绝时，已选城市的网页收到错误码 1。旧视图终止已验证；按网站的 WebKit 原生拒绝回调需要 iOS 27。
+
+源码：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/BrowserKit/BrowserSession.swift](../apps/ios/BrowserKit/BrowserSession.swift)
+
+iOS 模拟器证据：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
 
 维护方式：修改 JSON 后运行 `node scripts/check-platform-features.mjs --write` 生成三语页面，再运行 `node scripts/check-platform-features.mjs` 检查。现有发布合同新增功能时，缺少任意一端的说明会使仓库检查失败。

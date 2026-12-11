@@ -40,6 +40,10 @@ class RequestTerminationHandle {
  public:
   virtual ~RequestTerminationHandle() = default;
   virtual void Terminate() = 0;
+
+  // An asynchronous owner keeps the record in the registry until its exact
+  // completion arrives from the remote endpoint.
+  virtual bool WaitsForRemoteTermination() const;
 };
 
 // Browser-owned, already-normalized identity for one in-flight request. The
@@ -86,6 +90,7 @@ struct RequestOwnershipTerminalResult {
   RequestOwnershipLifecycle previous_lifecycle =
       RequestOwnershipLifecycle::kNew;
   bool termination_invoked = false;
+  bool termination_pending = false;
 };
 
 // Exact page-scoped BLOCK selector. It intentionally carries no generation
@@ -217,6 +222,8 @@ class RequestOwnershipRegistry {
 
   RequestOwnershipBatchCancelResult CancelMatchingPageTarget(
       const RequestCancellationSelector& selector);
+  bool HasPendingTerminations(
+      const RequestCancellationSelector& selector) const;
 
   size_t size() const { return entries_.size(); }
   size_t max_entries() const { return max_entries_; }
@@ -226,7 +233,14 @@ class RequestOwnershipRegistry {
     RequestOwnershipRecord record;
     RequestOwnershipLifecycle lifecycle = RequestOwnershipLifecycle::kNew;
     std::unique_ptr<RequestTerminationHandle> termination_handle;
+    bool termination_pending = false;
   };
+
+  struct Cancellation {
+    RequestOwnershipTerminalResult result;
+    std::unique_ptr<RequestTerminationHandle> handle;
+  };
+  static Cancellation PrepareCancellation(Entry& entry);
 
   RequestOwnershipStatus FindAndValidateEntry(
       const std::string& request_id,
