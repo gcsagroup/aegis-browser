@@ -91,3 +91,32 @@ test('已登录时流量标签关联到实际用量和余额', async (t) => {
     assert.equal(value.value, formatted);
   }
 });
+
+for (const [name, status, usedBytes, remainingBytes, balance, message] of [
+  ['有余额但没有可用节点', 'no_nodes', '1024', '2048', '2.00 KiB', '当前账号暂无可用节点'],
+  ['已用完流量且没有可用节点', 'no_nodes', '3072', '0', '0 B', '当前账号暂无可用节点'],
+  ['目录读取失败', 'unavailable', '1024', '2048', '2.00 KiB', '连接服务暂时不可用'],
+  ['正在读取目录', 'connecting', '1024', '2048', '2.00 KiB', '正在准备连接服务'],
+]) {
+  test(name, async (t) => {
+    const {document, lifecycle} = loadSettings(t);
+    const replies = new Map([
+      ['session', {id: 'fixture', email: 'user@example.test', proxyControls: false,
+        websiteAcceleration: true}],
+      ['subscription', {plan: '测试套餐', end: '2027-02-03T00:00:00Z',
+        quotaBytes: '3072', usedBytes, remainingBytes}],
+      ['websiteAcceleration', {mode: 'auto', automaticSupported: true, status}],
+    ]);
+    await initializeAccountQuotaCard(document.getElementById('account-quota-settings'),
+        lifecycle.signal, async action => replies.get(action), 'zh-CN');
+
+    const copy = document.getElementById('accelState').textContent;
+    assert.ok(copy.includes(message), copy);
+    assert.doesNotMatch(copy, /续期|额度不足|暂无可用额度/);
+    assert.equal(document.getElementById('remainingValue').value, balance);
+    if (status === 'no_nodes') {
+      assert.match(copy, /未回退直连/);
+      assert.match(copy, /其他网站保持直连/);
+    }
+  });
+}
