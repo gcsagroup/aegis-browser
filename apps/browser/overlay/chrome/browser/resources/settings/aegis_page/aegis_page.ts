@@ -347,7 +347,8 @@ export class SettingsAegisPageElement extends PolymerElement {
     if (this.mode === 'ai' && this.nativeAssistant_) {
       const cleanups: Array<() => void> = [];
       this.cleanup_ = () => { for (const cleanup of cleanups) cleanup(); };
-      cleanups.push(initializeAssistantModels(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value), value => { this.formDirty_ = value; }));
+      cleanups.push(initializeAssistantModels(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value),
+          value => { this.formDirty_ = value; }, this.translate_));
       cleanups.push(initializeAssistantVision(this.checkedRoot_(), value => sendWithPromise('aegisAssistantModels', value)));
     } else if (this.mode === 'scripts' || this.mode === 'proxy') {
       // 路由卸载会撤销事件订阅、轮询和过期回包，返回时重新读取本次会话。

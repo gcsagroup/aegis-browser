@@ -22,6 +22,22 @@ export interface MarkdownActions {
   openLink(url: string): void;
 }
 
+function bareUrlBoundary(value: string): number {
+  const start = value.match(/^https?:\/\//i)?.[0].length ?? 0;
+  const delimiter = value.slice(start).search(/[/?#]/u);
+  const authorityEnd = delimiter < 0 ? value.length : start + delimiter;
+  for (const punctuation of value.matchAll(/[，。；！？、：）】》」』〉]/gu)) {
+    const index = punctuation.index!;
+    const following = value.slice(index + 1);
+    // U+3002 can separate domain labels. A bare host followed directly
+    // by Chinese prose still ends at its sentence punctuation.
+    if (punctuation[0] === '。' && index < authorityEnd &&
+        (/^[a-z0-9]/iu.test(following) || delimiter >= 0 && /^[\p{L}\p{N}]/u.test(following))) continue;
+    return index;
+  }
+  return -1;
+}
+
 /** Presentation cache only. The official journal remains the message owner. */
 export function renderMarkdown(target: HTMLElement, source: string, actions: MarkdownActions, streaming = false): void {
   const previous = views.get(target);
@@ -99,7 +115,7 @@ export function renderMarkdown(target: HTMLElement, source: string, actions: Mar
           // swallow the entire next sentence. Delimited/explicit destinations
           // remain exact, including Unicode punctuation inside real paths.
           if (token.autolink && token.raw === token.text && /^(?:https?:\/\/|www\.)/i.test(token.raw)) {
-            const boundary = token.text.search(/[，。；！？、：）】》」』〉]/u);
+            const boundary = bareUrlBoundary(token.text);
             if (boundary >= 0) {
               let end = boundary;
               let parentheses = 0, brackets = 0;

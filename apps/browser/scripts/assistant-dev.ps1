@@ -20,6 +20,7 @@ param(
     [ValidateRange(1, 64)]
     [int]$Jobs = 6,
     [ValidateSet('blink_unittests', 'components_browsertests', 'assistant_page_text_tests', 'assistant_action_browsertests',
+        'assistant_content_tests',
         'obj/components/optimization_guide/content/browser/unit_tests/page_content_proto_util_unittest.obj')]
     [string[]]$VerificationTargets = @(),
     [switch]$CompileRestoreTestObject,

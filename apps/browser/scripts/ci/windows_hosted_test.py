@@ -152,6 +152,12 @@ class HostedTrialTest(unittest.TestCase):
         self.assertEqual(hosted.check_test_summary(receipt, {'A'}), 1)
         with self.assertRaisesRegex(ValueError, '清单'):
             hosted.check_test_summary(receipt, {'B'})
+        receipt.write_text(json.dumps({'per_iteration_data': [{
+            'A': [{'status': 'SUCCESS'}], 'Parameterized/Fixture.Case/0': [{'status': 'SUCCESS'}],
+        }]}))
+        self.assertEqual(hosted.check_test_summary(receipt, required={'A'}), 2)
+        with self.assertRaises(ValueError):
+            hosted.check_test_summary(receipt, required={'B'})
 
     def test_windows_trial_test_names_match_native_sources(self):
         source = hosted.BROWSER / 'overlay/chrome/browser/aegis'
@@ -181,6 +187,10 @@ class HostedTrialTest(unittest.TestCase):
                         hosted.ASSISTANT_NATIVE_CASES - actual)
         self.assertIn('assistant_action_browsertests', hosted.TARGETS)
         self.assertIn('assistant_page_text_tests', hosted.TARGETS)
+        self.assertIn(hosted.ASSISTANT_CONTENT_TESTS, hosted.TARGETS)
+        content_cases = hosted.declared_gtest_cases(hosted.BROWSER / 'overlay' / hosted.ASSISTANT_CONTENT_SOURCE)
+        self.assertIn('FindNodeAtPointTest.TargetInMainDocumentBasic', content_cases)
+        self.assertIn('PageContentProtoUtilTestWithWebContents.ConvertPopup', content_cases)
 
     def test_plain_gtest_receipt_rejects_missing_partial_duplicate_and_skipped_cases(self):
         expected = {'Text.A', 'Text.B'}

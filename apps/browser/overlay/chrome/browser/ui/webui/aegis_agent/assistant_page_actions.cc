@@ -2304,6 +2304,8 @@ bool AssistantPageActions::NavigationStarted(
       target_tab_ && target_tab_->GetContents() == navigation.GetWebContents() &&
       target_tab_->GetContents()->GetPrimaryMainFrame() == frame &&
       frame->GetLastCommittedURL() == navigation_->url &&
+      !navigation.GetURL().has_username() &&
+      !navigation.GetURL().has_password() &&
       frame->GetLastCommittedOrigin().IsSameOriginWith(navigation.GetURL())) {
     navigation_.reset();
   }

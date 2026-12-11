@@ -2244,10 +2244,15 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitThenG
   const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
       .Set("ref", *observed.FindDict("action")->FindString("ref"))
       .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
-  ASSERT_TRUE(clicked.FindDict("action"));
-  EXPECT_EQ("document-changed", *clicked.FindDict("action")->FindString("status"));
-  EXPECT_EQ("new-document", *clicked.FindDict("action")->FindString("changeKind"));
-  EXPECT_EQ(true, clicked.FindDict("action")->FindBool("inputStopped"));
+  const auto* action = clicked.FindDict("action");
+  ASSERT_TRUE(action);
+  const auto* status = action->FindString("status");
+  ASSERT_TRUE(status);
+  ASSERT_EQ("document-changed", *status);
+  const auto* change_kind = action->FindString("changeKind");
+  ASSERT_TRUE(change_kind);
+  EXPECT_EQ("new-document", *change_kind);
+  EXPECT_EQ(true, action->FindBool("inputStopped"));
   ASSERT_TRUE(content::WaitForLoadStop(work));
   EXPECT_EQ(server_.GetURL("/actor-next"), work->GetLastCommittedURL());
   const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);

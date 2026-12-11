@@ -60,14 +60,18 @@ ASSISTANT_NATIVE_CASES = frozenset([
     'AssistantWorkspaceBrowserTest.WorkspaceHoverCannotDispatchAfterHumanTakeoverOrEnd',
     'AssistantWorkspaceBrowserTest.WorkspaceNoActorTakeoverCanEndWithoutRevivingLateDone',
     'AssistantWorkspaceBrowserTest.SettledHumanCompletionRetiresWithoutDoneAndRequiresFreshNextRequest',
+    'AssistantWorkspaceBrowserTest.InFlightHistoryCommitThenGetRetainsExactActor',
+    'AssistantWorkspaceBrowserTest.InFlightHistoryCommitCannotCarryActorAcrossOrigins',
     'AssistantDurationBrowserTest.BackgroundSearchUsesExactValueWithoutTakingFocus',
     'AssistantDurationBrowserTest.BackgroundTextDoesNotReplaceAChangedField',
     'AssistantAttributedPopupBrowserTest.ActorWindowOpenCreatesExactRendererChildDespiteSameUrlTab',
     'AssistantAttributedPopupBrowserTest.ActorWindowOpenChildLosesAuthorityOnCancelDuringInsertion',
 ])
+ASSISTANT_CONTENT_TESTS = 'assistant_content_tests'
+ASSISTANT_CONTENT_SOURCE = 'components/optimization_guide/content/browser/page_content_proto_util_unittest.cc'
 TARGETS = ['chrome', 'mini_installer', 'aegis_browser_unittests',
            ACCESS_CORE_TESTS, *ROUTING_CASES, 'browser_tests',
-           'assistant_page_text_tests', 'assistant_action_browsertests']
+           'assistant_page_text_tests', 'assistant_action_browsertests', ASSISTANT_CONTENT_TESTS]
 
 
 class Runner:
@@ -152,13 +156,23 @@ def patch_checkout(runner, source, base, patches, label):
     return candidate.verify_tree(source, base, patches)
 
 
-def check_test_summary(path, expected=None):
+def declared_gtest_cases(path):
+    source = path.read_text(encoding='utf-8')
+    cases = {suite + '.' + name for suite, name in re.findall(
+        r'TEST(?:_F)?\(\s*(\w+)\s*,\s*(\w+)\s*\)', source)}
+    if not cases:
+        raise ValueError('测试清单为空，不能标记通过')
+    return cases
+
+
+def check_test_summary(path, expected=None, *, required=None):
     data = json.loads(path.read_text(encoding='utf-8'))
     tests = data.get('per_iteration_data', [])
     if not tests or any(not iteration for iteration in tests):
         raise ValueError('测试摘要为空，不能标记通过')
     for iteration in tests:
-        if expected is not None and iteration.keys() != expected:
+        if (expected is not None and iteration.keys() != expected
+                or required is not None and not required <= iteration.keys()):
             raise ValueError('实际测试清单不匹配')
         if any(not runs or any(run.get('status') != 'SUCCESS' for run in runs)
                for runs in iteration.values()):
@@ -457,6 +471,7 @@ def build(work, evidence):
             ('browser_tests', ENHANCEMENT_CASES,
              ['--gtest_filter=EnhancementBrowserTest.*']),
             ('assistant_page_text_tests', None, []),
+            (ASSISTANT_CONTENT_TESTS, None, []),
             ('assistant_action_browsertests', ASSISTANT_NATIVE_CASES,
              ['--gtest_filter=' + ':'.join(sorted(ASSISTANT_NATIVE_CASES))]),
         ]
@@ -466,10 +481,8 @@ def build(work, evidence):
             if target == 'assistant_page_text_tests':
                 # This target has its own InitGoogleTest/RUN_ALL_TESTS main, not
                 # Chromium's multiprocess launcher. Keep its native report ABI.
-                source_text = (BROWSER / 'overlay/chrome/browser/ui/webui/aegis_agent/'
-                               'assistant_page_text_unittest.cc').read_text(encoding='utf-8')
-                declared = {suite + '.' + name for suite, name in re.findall(
-                    r'TEST(?:_F)?\(\s*(\w+)\s*,\s*(\w+)\s*\)', source_text)}
+                declared = declared_gtest_cases(
+                    BROWSER / 'overlay/chrome/browser/ui/webui/aegis_agent/assistant_page_text_unittest.cc')
                 summary = evidence / (target + '.gtest.json')
                 runner.run(target, [out / (target + '.exe'),
                            '--gtest_output=json:' + str(summary)], source, env)
@@ -479,7 +492,11 @@ def build(work, evidence):
             runner.run(target, [out / (target + '.exe'), '--test-launcher-jobs=4',
                        '--test-launcher-retry-limit=0', '--test-launcher-print-test-stdio=always',
                        '--test-launcher-summary-output=' + str(summary), *extra], source, env)
-            result[target] = {'passed': check_test_summary(summary, expected_cases)}
+            # The Content binary also runs TEST_P instantiations with generated
+            # case names. Require the declared fixed cases and validate all runs.
+            required = (declared_gtest_cases(source / ASSISTANT_CONTENT_SOURCE)
+                        if target == ASSISTANT_CONTENT_TESTS else None)
+            result[target] = {'passed': check_test_summary(summary, expected_cases, required=required)}
         installer = evidence / 'mini_installer.exe'
         shutil.copy2(out / installer.name, installer)
         result.update(status='build_and_native_tests_passed', installerSha256=candidate.sha256(installer))

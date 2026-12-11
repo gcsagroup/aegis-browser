@@ -93,13 +93,15 @@ test('a matching native navigation failure keeps unknown effects but names the f
 test('workspace open argument rejection is undispatched and only its matching successful correction resolves the notice',()=>{
  const opened=(url:string)=>({version:1,operation:'open',createdTabId:'work',targetId:'work',targetStamp:'stamp',selectionStamp:'selection',
   dispatch:'dispatched',navigation:{status:'committed',url},presentation:{status:'background'}});
- for(const scenario of ['corrected','different-url','unknown-effect','new-human-input'] as const){
+ for(const scenario of ['corrected','different-url','unknown-effect','new-human-input','download'] as const){
   const h=timeline();h.start();h.step(1,1);
   h.call(1,1,'bad','browser_workspace',{operation:'open',url:'https://example.test',query:{}});
   h.result(1,1,'bad',{isError:true,error:scenario==='unknown-effect'?{name:'Error',code:'TIMEOUT'}:{name:'ToolArgsError',code:'INVALID_ARGS'}});
   if(scenario==='new-human-input')h.add('user/message',question('steering','Different request'));
   h.step(1,2);const url=scenario==='different-url'?'https://other.test/':'https://example.test/';
-  h.call(1,2,'good','browser_workspace',{operation:'open',url});h.result(1,2,'good',{body:opened(url)});h.end();
+  const receipt = opened(url);
+  if (scenario === 'download') receipt.navigation.status = 'download';
+  h.call(1,2,'good','browser_workspace',{operation:'open',url});h.result(1,2,'good',{body:receipt});h.end();
   const rows=records(h.events);assert.equal(rows[0]!.state,scenario==='unknown-effect'?'unknown':'not-dispatched');
   assert.equal(rows[1]!.state,'succeeded');assert.equal(rows[0]!.resolved===true,scenario==='corrected',scenario);
  }

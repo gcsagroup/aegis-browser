@@ -185,7 +185,7 @@ function describe(name: string, args: ObjectValue): Descriptor {
 const cancellationCodes = new Set(['ABORTED', 'ABORTED_BEFORE_DISPATCH', 'AEGIS_SEARCH_CANCELED']);
 export const isToolCancellation = (code?: string): boolean => code !== undefined && cancellationCodes.has(code);
 /** Only domain receipts supply success. A completed RPC and a created tab do not prove a loaded destination. */
-function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event: Extract<TranscriptEvent, {type: 'tool/result'}>): {state: ExecutionState; text?: string; confirmed?: true; observationPreflight?: true; preflightDocument?:string; argumentPreflight?:true} {
+function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event: Extract<TranscriptEvent, {type: 'tool/result'}>): {state: ExecutionState; text?: string; confirmed?: true; observationPreflight?: true; preflightDocument?:string; argumentPreflight?:true; committedOpen?:true} {
   const {message, error, meta} = event.data;
   if (message.isError) {
     // These owned tool entry points validate arguments before Native dispatch.
@@ -217,8 +217,9 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
     if (receipt.dispatch === 'not-dispatched') return {state:'not-dispatched'};
     if (receipt.navigation.status === 'download') return {state:'succeeded',text:uiText('已交浏览器处理下载')};
     if (receipt.navigation.status === 'error' || receipt.presentation.status === 'not-shown') return {state:'failed'};
-    return {state: args.operation === 'show' ? receipt.presentation.status === 'shown' ? 'succeeded' : 'unknown'
-      : receipt.navigation.status === 'committed' && ['background','shown'].includes(receipt.presentation.status) ? 'succeeded' : 'unknown'};
+    if (args.operation === 'show') return {state: receipt.presentation.status === 'shown' ? 'succeeded' : 'unknown'};
+    if (receipt.navigation.status !== 'committed' || !['background','shown'].includes(receipt.presentation.status)) return {state:'unknown'};
+    return args.operation === 'open' ? {state:'succeeded', committedOpen:true} : {state:'succeeded'};
   }
   if(name==='browser_workspace_screenshot'){
     const scope=readWorkspaceScreenshotPresentation(resultValue(event),message.content??[]);
@@ -456,8 +457,7 @@ export function projectExecutionFacts(events: readonly TranscriptEvent[], liveTu
           && earlier.args.target_id === call.args.target_id && earlier.record.state === 'unknown')
           earlier.record.resolved = true;
       }
-      if (call.name === 'browser_workspace' && result.state === 'succeeded' && call.args.operation === 'open'
-        && call.inputEpoch === inputEpoch) {
+      if (result.committedOpen && call.inputEpoch === inputEpoch) {
         const address = workspaceOpenAddress(call.args);
         // A successful corrected open repairs only a known no-dispatch argument
         // rejection, not an unknown earlier effect or a different human request.

@@ -12,7 +12,8 @@ type Envelope = {id: string; request: object}|{id: string; cancel: true};
 const MAX_MODELS = 1000, MAX_REQUEST_BYTES = 128 * 1024;
 const fitsRequest = (value: object) => new TextEncoder().encode(JSON.stringify(value)).byteLength <= MAX_REQUEST_BYTES;
 
-export function initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<Response>, dirty: (value: boolean) => void) {
+export function initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<Response>,
+    dirty: (value: boolean) => void, translate: (value: string) => string = value => value) {
   const doc = root.ownerDocument;
   function element<T extends HTMLElement>(id: string): T {
     const node = root.querySelector<T>('#assistant-' + id); if (!node) throw Error('模型设置控件缺失'); return node;
@@ -61,7 +62,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     const models = draftModels.filter(model => model.id.trim());
     const signature = JSON.stringify(models.map(model => [model.id.trim(), model.name]));
     element('validation-label').hidden = models.length === 0;
-    element('validation-purpose').textContent = state?.default.provider ? '验证模型' : '验证并设为默认的模型';
+    element('validation-purpose').textContent = translate(state?.default.provider ? '验证模型' : '验证并设为默认的模型');
     validationModel.required = models.length > 0;
     if (signature === validationCatalog) return;
     const selected = validationModel.value;

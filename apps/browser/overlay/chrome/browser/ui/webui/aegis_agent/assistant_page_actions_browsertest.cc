@@ -2901,7 +2901,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, MANUAL_ConfigureRealModelFr
   )JS",static_cast<int>(model_ids.size())))));
   ASSERT_EQ(true,content::EvalJs(page,SettingsScript(content::JsReplace(R"JS(
     const expected=$1,ids=[...aiRoot().querySelectorAll('.assistant-model-id')].map(input=>input.value);
-    return control('#assistant-name').value===''&&ids.length===expected.length&&JSON.stringify([...ids].sort())===JSON.stringify([...expected].sort());
+    return control('#assistant-name').value==='连接1'&&ids.length===expected.length&&JSON.stringify([...ids].sort())===JSON.stringify([...expected].sort());
   )JS",model_ids.Clone()))))<<SettingsSnapshot(page);
   const auto layout=content::EvalJs(page,SettingsScript(R"JS(
     const list=control('#assistant-model-list');list.scrollIntoView({block:'center'});list.scrollTop=0;
@@ -3212,7 +3212,7 @@ IN_PROC_BROWSER_TEST_F(AssistantSettingsBrowserTest, MANUAL_ConfigureRealModelFr
   ASSERT_TRUE(final_default);ASSERT_TRUE(final_model);ASSERT_EQ("",*final_default);ASSERT_EQ("",*final_model);
   ASSERT_EQ(true,content::EvalJs(other_page.get(),SettingsScript(R"JS(
     control('#assistant-new').click();
-    const clean=control('#assistant-name').value===''&&control('#assistant-url').value===''&&control('#assistant-key').value===''&&aiRoot().querySelectorAll('.assistant-model-row').length===0;
+    const clean=control('#assistant-name').value==='连接1'&&control('#assistant-url').value===''&&control('#assistant-key').value===''&&aiRoot().querySelectorAll('.assistant-model-row').length===0;
     control('#assistant-close-editor').click();return clean&&control('#assistant-editor').hidden;
   )JS")));
   SaveSettingsScreenshot(other_page,"settings-after-default-removal.png");

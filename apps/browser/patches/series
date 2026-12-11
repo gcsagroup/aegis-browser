@@ -712,3 +712,4 @@
 0712-fix-new-user-model-configuration.patch
 0713-fix-inflight-history-get-navigation.patch
 0714-guard-optional-validation-model.patch
+0715-align-assistant-review-boundaries.patch

@@ -13,7 +13,11 @@ $files = [ordered]@{
     'vcruntime140_1.dll' = '1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f'
 }
 $source = (Resolve-Path -LiteralPath $RedistDirectory).Path
-$target = [IO.Path]::GetFullPath($Destination)
+$provider = $null
+$drive = $null
+$target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+    $Destination, [ref]$provider, [ref]$drive)
+if ($provider.Name -ne 'FileSystem') { throw 'The CRT destination must be a filesystem path.' }
 if ($source -notmatch '\\VC\\Redist\\MSVC\\[^\\]+\\x64\\Microsoft\.VC143\.CRT$') { throw 'Use the licensed Visual Studio x64 Redist directory, not System32 or a tool binary directory.' }
 foreach ($entry in $files.GetEnumerator()) {
     $path = Join-Path $source $entry.Key
