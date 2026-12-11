@@ -695,5 +695,6 @@
 0695-soften-unselected-proxy-nodes.patch
 0696-unify-shield-section-spacing.patch
 0697-validate-windows-link-release-inputs.patch
-0698-generate-desktop-version-train-metadata.patch
-0699-allow-seven-digit-mac-product-builds.patch
+0698-align-extensions-sidebar-navigation.patch
+0699-generate-desktop-version-train-metadata.patch
+0700-allow-seven-digit-mac-product-builds.patch
