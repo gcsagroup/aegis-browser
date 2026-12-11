@@ -27,8 +27,10 @@ branding_path_component = "gcsa_aegis"
 branding_path_product = "chromium"
 branding_file_path = "//chrome/app/theme/gcsa_aegis/BRANDING"
 
-proprietary_codecs = false
-ffmpeg_branding = "Chromium"
+# 网页播放器通过 HTMLMediaElement 和 MediaSource 探测 H.264/AAC。
+# 格式探测与 FFmpeg 解码能力须同时启用，才能播放分段 MP4。
+proprietary_codecs = true
+ffmpeg_branding = "Chrome"
 
 # 这是面向用户的自包含构建。Chromium 的 official build 语义独立于
 # Google branding；它会关闭昂贵 DCHECK，并让 DUMP_WILL_BE_CHECK 只记录
