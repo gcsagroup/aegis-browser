@@ -510,6 +510,18 @@ test('workflow validator enforces automatic platform reporting and its execution
     [0, (w) => { w.on.push.branches.push('releases/ios/1.0'); }, 'retired maintenance push'],
     [0, (w) => { w.on.push.branches.push('releases/ios/*'); }, 'wildcard maintenance admission'],
     [0, (w) => { w.on.pull_request.branches.push('releases/ios/1.0'); }, 'maintenance PR admission'],
+    ...[
+      "vars.AEGIS_WINDOWS_PR_RUNNER == 'aegis-windows-32'",
+      "github.repository == 'gcsagroup/aegis-browser'",
+      "github.event_name == 'pull_request'",
+      "toJSON(github.event.pull_request.draft) == 'false'",
+      'github.event.pull_request.head.repo.full_name == github.repository',
+      "inputs.lane == 'windows'",
+      "github.workflow_ref == format('gcsagroup/aegis-browser/.github/workflows/platform-gate.yml@{0}', github.ref)",
+    ].map((guard) => [2, (w) => {
+      const job = w.jobs['powershell-coverage'];
+      job['runs-on'] = job['runs-on'].replace(guard + ' && ', '');
+    }, `paid Windows route lacks ${guard}`]),
     [0, (w) => { w.concurrency.group = 'main'; }],
     [0, (w) => { w.concurrency['cancel-in-progress'] = true; }],
     [0, (w) => { w.jobs.quality.steps[0].uses = 'actions/checkout@v7'; }],

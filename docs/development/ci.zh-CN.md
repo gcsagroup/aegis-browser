@@ -290,6 +290,10 @@ iOS 合同在自己的 impact 成功且 `ios && integrate` 时启动，unsigned 
 
 `Platform CI` 使用一次路由结果分配五个合同作业。Linux 和 Windows 复用现有覆盖率 workflow 的对应入口。汇总检查始终核对实际结果。被选中作业只有明确成功才可通过。未选作业记录为不适用，缺失、失败、取消、超时及被选作业意外跳过均应报错。iOS unsigned archive、Android 模拟器、全量 Chromium、真机、签名和发布使用各自的证据。
 
+上游仓库变量 `AEGIS_WINDOWS_PR_RUNNER=aegis-windows-32` 启用组织 Windows runner。仅当 `gcsagroup/aegis-browser` 的同仓 Ready PR 由 `Platform CI` 选中 Windows 合同时，`windows / powershell-coverage` 才分配该 runner。常规 Windows 路由为 `windows-2025`。原生安装器、WinRM 与 Pester 检查仍以该次运行的被测 SHA 为输入，组织 runner 的作业时限为 20 分钟并计入现有 Actions 预算。
+
+在组织的 `aegis-windows-trial` runner 组使用所选工作流准入。将 `platform-gate.yml` 中 Windows 调用的完整 SHA 对应的 `gcsagroup/aegis-browser/.github/workflows/other-platform-coverage.yml@<SHA>` 加入现有名单。更新 Windows 可复用工作流时，同步更新调用 SHA 和组织准入，并验证作业的 runner、组名与结果。清除仓库变量即可将后续运行恢复到标准 Windows 路由。
+
 ### 观察、启用与回退
 
 在真实后续 Ready PR 核验纯说明、Windows 卸载、Android pin、iOS 构建输入和混合变更。选择结果须与实际 runner 作业一致，同时验证汇总器能拒绝被选作业的失败、缺失和跳过。合并后核验实际 push SHA，记录测试前排队、执行时间及重复报告成本。启用前也须核验工作流定义的来源。GitHub Actions App 和检查名只识别结果的发布者。候选修改了工作流、复用入口或汇总策略时，单独核验受保护版本执行的结果；只有来源与实际 CI 均通过，才将 `platform-gate` 及预期 GitHub App 接入上游规则集，并回读已有保护与原必需检查。路由回归时用可审查的 revert 恢复已验证的路由，历史失败保留。

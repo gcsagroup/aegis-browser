@@ -90,11 +90,23 @@ test('the observational check is separate from quality and always summarizes its
     assert.ok(macos.run.includes('scripts/release/' + fixture), fixture);
   }
   assert.match(macos.run, /bash scripts\/release\/macos-access-tests\.sh/u);
-  for (const [name, job] of [['linux', workflow.jobs.linux], ['windows', workflow.jobs.windows]]) {
-    assert.equal(job.uses, './.github/workflows/other-platform-coverage.yml');
-    assert.deepEqual(job.with, {lane: name});
+  const coveragePath = '.github/workflows/other-platform-coverage.yml';
+  assert.equal(workflow.jobs.linux.uses, './' + coveragePath);
+  assert.deepEqual(workflow.jobs.linux.with, {lane: 'linux'});
+  assert.deepEqual(workflow.jobs.windows.with, {lane: 'windows'});
+  assert.ok(!('secrets' in workflow.jobs.windows));
+  const pinnedWindowsCall = /^gcsagroup\/aegis-browser\/(\.github\/workflows\/other-platform-coverage\.yml)@([a-f0-9]{40})$/u
+    .exec(workflow.jobs.windows.uses);
+  assert.ok(pinnedWindowsCall, 'Windows coverage must use the pinned upstream workflow');
+  const nativeCoverage = YAML.parse(execFileSync('git',
+    ['show', pinnedWindowsCall[2] + ':' + pinnedWindowsCall[1]], {encoding: 'utf8'}));
+  const currentCoverage = YAML.parse(readFileSync(coveragePath, 'utf8'));
+  assert.deepEqual(nativeCoverage.permissions, {contents: 'read'});
+  assert.deepEqual(nativeCoverage.on.workflow_call, currentCoverage.on.workflow_call);
+  assert.deepEqual(nativeCoverage.concurrency, currentCoverage.concurrency);
+  for (const job of ['powershell-coverage', 'lane-result']) {
+    assert.deepEqual(nativeCoverage.jobs[job], currentCoverage.jobs[job], 'update the Windows workflow pin for ' + job);
   }
-  const nativeCoverage = YAML.parse(readFileSync('.github/workflows/other-platform-coverage.yml', 'utf8'));
   const windowsCandidate = nativeCoverage.jobs['powershell-coverage'].steps.find(step =>
     step.name === 'Test candidate orchestration on Windows');
   assert.equal(windowsCandidate.env.PYTHONUTF8, '1');
