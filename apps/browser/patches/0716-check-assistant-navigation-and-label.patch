@@ -1,0 +1,80 @@
+From 9a423994d7c64e920f4cd87d6901af821f7b2cd8 Mon Sep 17 00:00:00 2001
+From: Aegis CI <aegis-ci@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 05:23:54 +0800
+Subject: [PATCH] Verify assistant observation before navigation and label the
+ validation model
+
+---
+ .../settings/aegis_page/aegis_page.html       |  2 +-
+ .../assistant_workspace_browsertest.cc        | 28 +++++++++++++------
+ 2 files changed, 21 insertions(+), 9 deletions(-)
+
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index b294c4f3025dc5d48bb45ff86eef101da8977aad..1ccf74ee0c7928fc8b629cfa1c3fcac913b2bef2 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -399,7 +399,7 @@
+       <input id="assistant-model-search" type="search" aria-label="搜索模型" placeholder="搜索模型 ID 或名称" hidden />
+       <div id="assistant-model-list" aria-label="已添加的模型"></div>
+       <button id="assistant-add-model" type="button">＋ 添加模型</button>
+-      <label id="assistant-validation-label" hidden><span id="assistant-validation-purpose">验证模型</span><select class="aegis-select" id="assistant-validation-model" aria-label="验证连接的模型"></select></label>
++      <label id="assistant-validation-label" hidden><span id="assistant-validation-purpose">验证模型</span><select class="aegis-select" id="assistant-validation-model" aria-labelledby="assistant-validation-purpose"></select></label>
+       <div class="row editor-actions"><button id="assistant-close-editor" type="button">取消</button><button id="assistant-save" class="primary" type="submit">创建提供商</button></div>
+     </form>
+     </div>
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+index 62ef0b21cb2a74f95c93ef8983e38e148e0c96ad..39d8d75501eddcce126dadc3eb483dd46bcd6777 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_workspace_browsertest.cc
+@@ -2240,9 +2240,14 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitThenG
+   )JS", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
+   const auto page = Page(rid, binding);
+   const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
+-  ASSERT_TRUE(observed.FindDict("action"));
++  const auto* observed_status = observed.FindStringByDottedPath("action.status");
++  ASSERT_TRUE(observed_status);
++  ASSERT_EQ("observed", *observed_status);
++  const auto* ref = observed.FindStringByDottedPath("action.ref");
++  ASSERT_TRUE(ref);
++  ASSERT_FALSE(ref->empty());
+   const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
+-      .Set("ref", *observed.FindDict("action")->FindString("ref"))
++      .Set("ref", *ref)
+       .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
+   const auto* action = clicked.FindDict("action");
+   ASSERT_TRUE(action);
+@@ -2258,8 +2263,9 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitThenG
+   const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
+   EXPECT_TRUE(runner->Owns(kSession, rid));
+   const auto fresh = Act(rid, binding, Page(rid, binding), base::DictValue().Set("operation", "observe"));
+-  ASSERT_TRUE(fresh.FindDict("action"));
+-  EXPECT_EQ("observed", *fresh.FindDict("action")->FindString("status"));
++  const auto* fresh_status = fresh.FindStringByDottedPath("action.status");
++  ASSERT_TRUE(fresh_status);
++  EXPECT_EQ("observed", *fresh_status);
+   EXPECT_EQ(source_.get(), browser()->GetTabStripModel()->GetActiveWebContents());
+   Rpc("context/navigation-end", Owner(rid, binding));
+ }
+@@ -2282,12 +2288,18 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitCanno
+   )JS", other.GetURL("/foreign").spec()), content::EXECUTE_SCRIPT_NO_USER_GESTURE));
+   const auto page = Page(rid, binding);
+   const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
+-  ASSERT_TRUE(observed.FindDict("action"));
++  const auto* observed_status = observed.FindStringByDottedPath("action.status");
++  ASSERT_TRUE(observed_status);
++  ASSERT_EQ("observed", *observed_status);
++  const auto* ref = observed.FindStringByDottedPath("action.ref");
++  ASSERT_TRUE(ref);
++  ASSERT_FALSE(ref->empty());
+   const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
+-      .Set("ref", *observed.FindDict("action")->FindString("ref"))
++      .Set("ref", *ref)
+       .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
+-  ASSERT_TRUE(clicked.FindDict("action"));
+-  EXPECT_EQ("unknown", *clicked.FindDict("action")->FindString("status"));
++  const auto* click_status = clicked.FindStringByDottedPath("action.status");
++  ASSERT_TRUE(click_status);
++  EXPECT_EQ("unknown", *click_status);
+   ASSERT_TRUE(content::WaitForLoadStop(work));
+   const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
+   EXPECT_TRUE(base::test::RunUntil([&] {return !runner->Owns(kSession, rid);}));

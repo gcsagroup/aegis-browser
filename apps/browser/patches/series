@@ -713,3 +713,4 @@
 0713-fix-inflight-history-get-navigation.patch
 0714-guard-optional-validation-model.patch
 0715-align-assistant-review-boundaries.patch
+0716-check-assistant-navigation-and-label.patch

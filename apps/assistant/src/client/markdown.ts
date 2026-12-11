@@ -26,14 +26,18 @@ function bareUrlBoundary(value: string): number {
   const start = value.match(/^https?:\/\//i)?.[0].length ?? 0;
   const delimiter = value.slice(start).search(/[/?#]/u);
   const authorityEnd = delimiter < 0 ? value.length : start + delimiter;
+  const host = value.slice(start, authorityEnd).match(/^[\p{L}\p{N}\p{M}.。．｡-]+/u)?.[0] ?? '';
+  const lastHostDot = start + Math.max(host.lastIndexOf('.'), host.lastIndexOf('．'), host.lastIndexOf('｡'));
   const punctuation = /[，。；！？、：）】》」』〉]/gu;
   for (let match = punctuation.exec(value); match; match = punctuation.exec(value)) {
     const index = match.index;
-    const following = value.slice(index + 1);
-    // U+3002 can separate domain labels. A bare host followed directly
-    // by Chinese prose still ends at its sentence punctuation.
-    if (match[0] === '。' && index < authorityEnd &&
-        (/^[a-z0-9]/iu.test(following) || delimiter >= 0 && /^[\p{L}\p{N}]/u.test(following))) continue;
+    if (match[0] === '。' && index < authorityEnd) {
+      const remainder = value.slice(index + 1, authorityEnd);
+      // U+3002 inside the DNS labels can be a host separator even without
+      // a path. Beyond those labels, it can end a URL before Chinese prose.
+      if (/^[\p{L}\p{N}]/u.test(remainder) &&
+          (index < lastHostDot || delimiter >= 0 || /^[a-z0-9]/iu.test(remainder))) continue;
+    }
     return index;
   }
   return -1;

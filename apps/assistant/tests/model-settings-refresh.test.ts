@@ -93,7 +93,11 @@ test('native validation label uses the locale for both default states', async t 
     const h = await mount(t, async () => ({ok:true, state}), value => translations.get(value) ?? value);
     h.button('new').click();
     h.addModel('fixture');
-    assert.equal(h.element('validation-purpose').textContent, label);
+    const selector = h.element('validation-model');
+    assert.equal(selector.getAttribute('aria-label'), null);
+    const labelId = selector.getAttribute('aria-labelledby');
+    assert.equal(labelId, 'assistant-validation-purpose');
+    assert.equal(h.root.getElementById(labelId)?.textContent, label);
   }
 });
 

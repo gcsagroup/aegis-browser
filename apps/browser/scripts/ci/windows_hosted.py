@@ -165,14 +165,34 @@ def declared_gtest_cases(path):
     return cases
 
 
-def check_test_summary(path, expected=None, *, required=None):
+def assistant_content_cases(path):
+    source = path.read_text(encoding='utf-8')
+    parameters = {
+        'PageContentProtoUtilTestIframeSilentFail': 2,
+        'PageContentProtoUtilAutofillRedactionTest': 4,
+    }
+    declared = re.findall(r'^\s*TEST_P\(\s*(\w+)\s*,\s*(\w+)\s*\)', source, re.MULTILINE)
+    instances = re.findall(r'^\s*INSTANTIATE_TEST_SUITE_P\(\s*(\w+)\s*,\s*(\w+)\s*,',
+                           source, re.MULTILINE)
+    # Both suites use the pinned All prefix and GoogleTest's numbered suffix.
+    # Changes to the parameter values or suite wiring must also update this gate.
+    if ({suite for suite, _ in declared} != parameters.keys()
+            or sorted(instances) != sorted(('All', suite) for suite in parameters)):
+        raise ValueError('Content 参数化测试声明与验收清单不匹配')
+    return declared_gtest_cases(path) | {
+        f'All/{suite}.{name}/{index}'
+        for suite, name in declared
+        for index in range(parameters[suite])
+    }
+
+
+def check_test_summary(path, expected=None):
     data = json.loads(path.read_text(encoding='utf-8'))
     tests = data.get('per_iteration_data', [])
     if not tests or any(not iteration for iteration in tests):
         raise ValueError('测试摘要为空，不能标记通过')
     for iteration in tests:
-        if (expected is not None and iteration.keys() != expected
-                or required is not None and not required <= iteration.keys()):
+        if expected is not None and iteration.keys() != expected:
             raise ValueError('实际测试清单不匹配')
         if any(not runs or any(run.get('status') != 'SUCCESS' for run in runs)
                for runs in iteration.values()):
@@ -471,7 +491,7 @@ def build(work, evidence):
             ('browser_tests', ENHANCEMENT_CASES,
              ['--gtest_filter=EnhancementBrowserTest.*']),
             ('assistant_page_text_tests', None, []),
-            (ASSISTANT_CONTENT_TESTS, None, []),
+            (ASSISTANT_CONTENT_TESTS, assistant_content_cases(source / ASSISTANT_CONTENT_SOURCE), []),
             ('assistant_action_browsertests', ASSISTANT_NATIVE_CASES,
              ['--gtest_filter=' + ':'.join(sorted(ASSISTANT_NATIVE_CASES))]),
         ]
@@ -492,11 +512,7 @@ def build(work, evidence):
             runner.run(target, [out / (target + '.exe'), '--test-launcher-jobs=4',
                        '--test-launcher-retry-limit=0', '--test-launcher-print-test-stdio=always',
                        '--test-launcher-summary-output=' + str(summary), *extra], source, env)
-            # The Content binary also runs TEST_P instantiations with generated
-            # case names. Require the declared fixed cases and validate all runs.
-            required = (declared_gtest_cases(source / ASSISTANT_CONTENT_SOURCE)
-                        if target == ASSISTANT_CONTENT_TESTS else None)
-            result[target] = {'passed': check_test_summary(summary, expected_cases, required=required)}
+            result[target] = {'passed': check_test_summary(summary, expected_cases)}
         installer = evidence / 'mini_installer.exe'
         shutil.copy2(out / installer.name, installer)
         result.update(status='build_and_native_tests_passed', installerSha256=candidate.sha256(installer))

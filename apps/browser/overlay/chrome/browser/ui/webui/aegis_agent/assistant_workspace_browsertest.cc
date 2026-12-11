@@ -2240,9 +2240,14 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitThenG
   )JS", content::EXECUTE_SCRIPT_NO_USER_GESTURE));
   const auto page = Page(rid, binding);
   const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
-  ASSERT_TRUE(observed.FindDict("action"));
+  const auto* observed_status = observed.FindStringByDottedPath("action.status");
+  ASSERT_TRUE(observed_status);
+  ASSERT_EQ("observed", *observed_status);
+  const auto* ref = observed.FindStringByDottedPath("action.ref");
+  ASSERT_TRUE(ref);
+  ASSERT_FALSE(ref->empty());
   const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
-      .Set("ref", *observed.FindDict("action")->FindString("ref"))
+      .Set("ref", *ref)
       .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
   const auto* action = clicked.FindDict("action");
   ASSERT_TRUE(action);
@@ -2258,8 +2263,9 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitThenG
   const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
   EXPECT_TRUE(runner->Owns(kSession, rid));
   const auto fresh = Act(rid, binding, Page(rid, binding), base::DictValue().Set("operation", "observe"));
-  ASSERT_TRUE(fresh.FindDict("action"));
-  EXPECT_EQ("observed", *fresh.FindDict("action")->FindString("status"));
+  const auto* fresh_status = fresh.FindStringByDottedPath("action.status");
+  ASSERT_TRUE(fresh_status);
+  EXPECT_EQ("observed", *fresh_status);
   EXPECT_EQ(source_.get(), browser()->GetTabStripModel()->GetActiveWebContents());
   Rpc("context/navigation-end", Owner(rid, binding));
 }
@@ -2282,12 +2288,18 @@ IN_PROC_BROWSER_TEST_F(AssistantWorkspaceBrowserTest, InFlightHistoryCommitCanno
   )JS", other.GetURL("/foreign").spec()), content::EXECUTE_SCRIPT_NO_USER_GESTURE));
   const auto page = Page(rid, binding);
   const auto observed = Act(rid, binding, page, base::DictValue().Set("operation", "observe"));
-  ASSERT_TRUE(observed.FindDict("action"));
+  const auto* observed_status = observed.FindStringByDottedPath("action.status");
+  ASSERT_TRUE(observed_status);
+  ASSERT_EQ("observed", *observed_status);
+  const auto* ref = observed.FindStringByDottedPath("action.ref");
+  ASSERT_TRUE(ref);
+  ASSERT_FALSE(ref->empty());
   const auto clicked = Act(rid, binding, page, base::DictValue().Set("operation", "click")
-      .Set("ref", *observed.FindDict("action")->FindString("ref"))
+      .Set("ref", *ref)
       .Set("nodeId", Node(observed, optimization_guide::proto::FORM_CONTROL_TYPE_BUTTON_BUTTON)));
-  ASSERT_TRUE(clicked.FindDict("action"));
-  EXPECT_EQ("unknown", *clicked.FindDict("action")->FindString("status"));
+  const auto* click_status = clicked.FindStringByDottedPath("action.status");
+  ASSERT_TRUE(click_status);
+  EXPECT_EQ("unknown", *click_status);
   ASSERT_TRUE(content::WaitForLoadStop(work));
   const auto runner = AssistantWorkspaceTestAccess::Runner(*broker_); ASSERT_TRUE(runner);
   EXPECT_TRUE(base::test::RunUntil([&] {return !runner->Owns(kSession, rid);}));

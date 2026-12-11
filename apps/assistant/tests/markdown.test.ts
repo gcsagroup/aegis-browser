@@ -18,6 +18,8 @@ test('bare URL boundaries leave Chinese punctuation and following sentences outs
   ['看 https://example.org/a)。后面是说明。','https://example.org/a'],
   ['看 www.example.org/a；下一句。','http://www.example.org/a'],
   ['看 https://docs。example.org/guide。下一句。','https://docs.example.org/guide'],
+  ['看 https://docs。例子.example.org。下一句。','https://docs.xn--fsqu00a.example.org/'],
+  ['看 https://docs。例子。example.org。下一句。','https://docs.xn--fsqu00a.example.org/'],
   ['看 https://example.org。后面是说明。','https://example.org/'],
  ];
  for(const [source,expected] of sources){
