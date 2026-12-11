@@ -1,5 +1,6 @@
 """将当前功能清单绑定到产品提交和真实验收；不生成任何通过结果。"""
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -8,6 +9,11 @@ import tempfile
 import subprocess  # nosec B404 - 只读 Git 参数数组，不启用 shell。
 
 PLATFORMS = {'mac-arm64', 'win-x64', 'android-arm64'}
+
+android_version_spec = importlib.util.spec_from_file_location(
+    'android_version', Path(__file__).with_name('android_version.py'))
+android_version_policy = importlib.util.module_from_spec(android_version_spec)
+android_version_spec.loader.exec_module(android_version_policy)
 
 
 def digest(path):
@@ -149,13 +155,23 @@ def read_version(text):
 
 
 def android_install_version(browser, header):
-    version, number, label = read_version(header)
     args = (browser / 'args/aegis-android.gn').read_text()
     codes = re.findall(r'^android_override_version_code = "([0-9]+)"$', args, re.M)
     names = re.findall(r'^android_override_version_name = "([^"\n]+)"$', args, re.M)
     code = int(codes[0]) if len(codes) == 1 else 0
     if not 1 <= code <= 2100000000:
         raise ValueError('Android版本号超出发行范围，需保持升级连续性的版本迁移')
+    metadata = browser / 'args/android-delivery-version.json'
+    if metadata.exists() and 'productVersion' in json.loads(metadata.read_text()):
+        version = android_version_policy.read_product(browser)
+        short, expected_code = android_version_policy.coordinates(version)
+        build = int(version.rsplit('.', 1)[-1])
+        if (names != [short] or code != expected_code or
+                f'kProductVersion[] = "{version}";' not in header or
+                f'kProductVersionLabel[] = "Ver {short} ({build})";' not in header):
+            raise ValueError('Android 补丁或 GN 字段与产品版本来源不一致')
+        return version, build, short, code
+    version, number, label = read_version(header)
     if code % 10000 != number or names != [label] or str(code) != codes[0]:
         raise ValueError('产品版本与对应平台的打包元数据不一致')
     return version, number, label, code
@@ -178,6 +194,8 @@ def validate_version(src, browser, previous=0, enforce_history=False, platform='
         validate_android_history(browser, code, android_label)
     version, number = ((android_version, android_number) if platform == 'android'
                        else (desktop_version, desktop_number))
+    if platform == 'android' and android_version_policy.product_from_coordinates(android_label, code) is not None:
+        number = code - android_version_policy.CODE_BASE
     if number <= previous:
         raise ValueError('本次真实编译前必须递增并提交完整产品版本')
     return version, number
