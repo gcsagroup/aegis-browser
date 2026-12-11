@@ -38,6 +38,12 @@ test('Android 的设置页可在门户离线时查看自动规则并切回手动
         return state;
       }, 'zh-CN');
 
+  const signedOut = document.querySelector('section#signedOut');
+  assert.ok(signedOut, '未登录提示必须能作为命名区域进入 Chromium 无障碍树');
+  const heading = signedOut.querySelector('h2');
+  assert.equal(signedOut.getAttribute('aria-labelledby'), heading.id);
+  assert.equal(heading.textContent, '尚未登录 Aegis Link');
+
   const modes = document.getElementById('accelMode');
   const panel = document.getElementById('websiteAcceleration');
   const rules = document.getElementById('accelAutoControls');
