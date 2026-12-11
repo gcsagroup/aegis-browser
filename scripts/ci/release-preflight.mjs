@@ -9,6 +9,8 @@ const REPOSITORY = 'gcsagroup/aegis-browser';
 const REPOSITORY_ID = '1348409663';
 const DESTINATIONS = new Set(['artifacts', 'play-draft', 'play-internal', 'play-beta', 'play-production', 'github-draft']);
 const SHA = /^[0-9a-f]{40}$/u;
+// The v-prefixed fields use the same bounds as android_version.py's Play versionCode allocation.
+const PRODUCT_TAG_VERSION = /^v[0-8]\.(?:0|[1-9][0-9]?)\.(?:0|[1-9][0-9]?)\.[1-9][0-9]{0,2}$/u;
 const SIMPLE_WORKFLOW = '.github/workflows/android-delivery.yml';
 const REVOCATIONS = 'scripts/ci/android-package-revocations.json';
 const CANDIDATE_MAX_AGE_MS = 96 * 60 * 60 * 1000;
@@ -89,8 +91,9 @@ function exactCandidateTag(tag) {
   if (dash <= 0 || dash >= parts[2].length - 1) return false;
   const version = parts[2].slice(0, dash);
   const audience = parts[2].slice(dash + 1).split('.');
-  return audience.length === 2 && ['alpha', 'beta', 'release'].includes(audience[0]) &&
-    validAndroidCoordinate(version, audience[1]);
+  if (!['alpha', 'beta', 'release'].includes(audience[0])) return false;
+  if (audience.length === 1) return PRODUCT_TAG_VERSION.test(version);
+  return audience.length === 2 && validAndroidCoordinate(version, audience[1]);
 }
 
 export async function androidReleasePreflight(sha, {environment = process.env, api = githubApi, quality = readGreenQuality,
