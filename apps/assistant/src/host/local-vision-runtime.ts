@@ -99,23 +99,25 @@ export class LocalVisionRuntime implements VisionRuntime{
         ...typeof code==='number'?{processExitCode:code}:{},...signal==='SIGTERM'||signal==='SIGKILL'||signal==='SIGINT'||signal==='SIGHUP'?{processSignal:signal}:{}}));
       child.once('error',()=>this.fact('local-child-error',operation,{childPid,code:'RUNTIME_FAILED'}));
     }
-    let listening=false,log='';
-    const consume=(chunk:Buffer)=>{log=(log+chunk.toString()).slice(-8192);if(log.includes(`listening on ${origin}`))listening=true;};
+    const readiness={listening:false};let log='';
+    const consume=(chunk:Buffer)=>{log=(log+chunk.toString()).slice(-8192);if(log.includes(`listening on ${origin}`))readiness.listening=true;};
     child.stdout?.on('data',consume);child.stderr?.on('data',consume);
     let exitCode:number|null=null;
     const exit=(code?:number|null)=>{exitCode=typeof code==='number'?code:null;endpoint.exited=true;resolveExit();};
-    child.once('exit',exit);child.once('error',()=>exit());
+    child.once('exit',exit);child.once('error',()=>{exit();});
     const exited=()=>new LocalVisionError(exitCode!==null&&(exitCode>>>0)===0xc0000135?'DEPENDENCY_MISSING':'RUNTIME_FAILED');
     try{
-      while(!listening){signal.throwIfAborted();if(endpoint.exited)throw exited();await delay(50,undefined,{signal});}
+      while(!readiness.listening){signal.throwIfAborted();if(endpoint.exited)throw exited();await delay(50,undefined,{signal});}
       this.fact('local-listening',operation,{childPid});this.fact('local-handshake-start',operation,{childPid});
       // Do not adopt a foreign health=200 endpoint. The owned child must first
       // announce its successful bind; the protected API must accept its token.
-      while(true){signal.throwIfAborted();if(endpoint.exited)throw exited();
+      let authenticated=false;
+      while(!authenticated){signal.throwIfAborted();if(endpoint.exited)throw exited();
         try{const reply=await (this.internals.fetch??fetch)(origin+'/v1/models',{signal,redirect:'error',headers:{Authorization:'Bearer '+key}});
-          if(reply.ok){const body:unknown=await reply.json();if(body&&typeof body==='object'&&'data'in body&&Array.isArray(body.data)
-            &&body.data.some(row=>row&&typeof row==='object'&&row.id===model))break;}
-        }catch{signal.throwIfAborted();}await delay(100,undefined,{signal});
+          if(reply.ok){const body:unknown=await reply.json();authenticated=!!body&&typeof body==='object'&&'data'in body&&Array.isArray(body.data)
+            &&body.data.some(row=>row&&typeof row==='object'&&row.id===model);}
+        }catch{signal.throwIfAborted();}
+        if(!authenticated)await delay(100,undefined,{signal});
       }
       this.fact('local-authenticated',operation,{childPid});
       // Pinned llama.cpp reads --api-key-file once at startup and retains the

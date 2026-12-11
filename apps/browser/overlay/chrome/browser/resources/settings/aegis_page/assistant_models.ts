@@ -72,7 +72,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
       return option;
     }));
     validationModel.value = models.some(model => model.id.trim() === selected) ? selected
-      : models.some(model => model.id.trim() === preferred) ? preferred! : models[0]?.id.trim() ?? '';
+      : preferred !== undefined && models.some(model => model.id.trim() === preferred) ? preferred : models[0]?.id.trim() ?? '';
     validationCatalog = signature;
   }
   function closeChooser(restoreFocus = false) {

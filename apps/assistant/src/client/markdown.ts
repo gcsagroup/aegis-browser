@@ -102,13 +102,20 @@ export function renderMarkdown(target: HTMLElement, source: string, actions: Mar
             const boundary = token.text.search(/[，。；！？、：）】》」』〉]/u);
             if (boundary >= 0) {
               let end = boundary;
-              const unmatched: Record<string, number> = {')': 0, ']': 0};
+              let parentheses = 0, brackets = 0;
               for (const char of token.text.slice(0, end)) {
-                if (char === '(') unmatched[')']!--;
-                else if (char === '[') unmatched[']']!--;
-                else if (char === ')' || char === ']') unmatched[char]!++;
+                if (char === '(') parentheses--;
+                else if (char === '[') brackets--;
+                else if (char === ')') parentheses++;
+                else if (char === ']') brackets++;
               }
-              while (end && (unmatched[token.text[end - 1]!] ?? 0) > 0) unmatched[token.text[--end]!]!--;
+              while (end > 0) {
+                const last = token.text.charAt(end - 1);
+                if (last === ')' && parentheses > 0) parentheses--;
+                else if (last === ']' && brackets > 0) brackets--;
+                else break;
+                end--;
+              }
               const suffix = token.text.slice(end);
               nodes.push(link(token.href.slice(0, -suffix.length), [text(decodeHTMLStrict(token.text.slice(0, end)))], token.title), text(decodeHTMLStrict(suffix)));
               break;

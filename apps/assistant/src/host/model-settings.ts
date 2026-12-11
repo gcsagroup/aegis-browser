@@ -201,7 +201,8 @@ export function createModelSettings(host: Context) {
   async function save(draft: AssistantProviderDraft, revision: number, saveDefault: (next: ModelSelection) => Promise<void>, signal?: AbortSignal, initialModel?: string): Promise<ModelSettingsResponse> {
     if (!Number.isSafeInteger(revision)) throw invalid();
     if (initialModel !== undefined && (!text(initialModel, 512) || !draft.models.some(model => model.id === initialModel))) throw invalid();
-    const firstModel = initialModel ?? draft.models[0]!.id;
+    const firstModel = initialModel ?? draft.models[0]?.id;
+    if (!firstModel) throw invalid();
     if (bytes({op: 'save', draft, revision, ...initialModel === undefined ? {} : {initialModel}}) > MAX_REQUEST_BYTES) throw tooLarge();
     const before = descriptor(), previous = saved(draft.id);
     if (before.revision !== revision) throw new SettingsError('SETTINGS_CONFLICT', '设置已在其他地方修改。草稿已保留，请重新读取后核对。');
