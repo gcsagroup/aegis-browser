@@ -178,9 +178,12 @@ def desktop_version(browser, header):
     return version, number
 
 
-def require_forward(version, number, previous):
+def require_forward(version, number, previous, *, macos=False):
     if isinstance(previous, str):
-        forward = sparkle.product_parts(version) > sparkle.product_parts(previous)
+        if macos:
+            forward = sparkle.product_goes_forward(version, previous)
+        else:
+            forward = sparkle.product_parts(version) > sparkle.product_parts(previous)
     else:
         forward = number > previous
     if not forward:
@@ -200,7 +203,7 @@ def validate_version(src, browser, previous=0, enforce_history=False, platform='
     if enforce_history:
         validate_android_history(browser, code, android_label)
     version, number = (android_version, android_number) if platform == 'android' else desktop_product
-    require_forward(version, number, previous)
+    require_forward(version, number, previous, macos=platform == 'mac')
     return version, number
 
 

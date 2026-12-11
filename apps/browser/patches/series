@@ -696,3 +696,4 @@
 0696-unify-shield-section-spacing.patch
 0697-validate-windows-link-release-inputs.patch
 0698-generate-desktop-version-train-metadata.patch
+0699-allow-seven-digit-mac-product-builds.patch

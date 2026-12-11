@@ -15,6 +15,19 @@ spec.loader.exec_module(contract)
 
 
 class ContractTests(unittest.TestCase):
+    def test_regular_mac_candidate_accepts_only_the_bridge_cutover(self):
+        product = '0.8.0.1'
+        header = ('inline constexpr char kProductVersion[] = "0.8.0.1";\n'
+                  'inline constexpr char kProductVersionLabel[] = "Ver 0.8.0 (001)";\n'
+                  'inline constexpr unsigned kMacInstallSerial = 380;\n')
+        self.write(self.src / self.header, header)
+        self.write(self.browser / 'overlay' / self.header, header)
+        self.write(self.browser / 'scripts/package.sh', 'APP_VERSION="${AEGIS_PACKAGE_VERSION:-0.8.0.1}"')
+        self.assertEqual(contract.validate_version(self.src, self.browser, '9.2.0.379', platform='mac'), (product, 1))
+        for previous, platform in (('9.2.0.378', 'mac'), ('9.2.0.379', 'windows')):
+            with self.subTest(previous=previous, platform=platform), self.assertRaises(ValueError):
+                contract.validate_version(self.src, self.browser, previous, platform=platform)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
