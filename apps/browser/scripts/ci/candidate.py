@@ -331,8 +331,16 @@ def mac_product_version(src, browser, previous=0):
     if current != (browser / "overlay" / header).read_text():
         raise ValueError("源码与产品 Mac 版本头不一致")
     version, number = contract.desktop_version(browser, current)
-    contract.require_forward(version, number, previous)
+    require_mac_forward(version, number, previous)
     return version, number
+
+
+def require_mac_forward(version, number, previous):
+    if isinstance(previous, str):
+        if not contract.sparkle.product_goes_forward(version, previous):
+            raise ValueError('本次 Mac 编译前必须递增并提交完整产品版本')
+    else:
+        contract.require_forward(version, number, previous)
 
 
 def build_version_floor(name, cached):
@@ -351,9 +359,9 @@ def check_mac_install_history(identity, cached, info):
              else cached.get('number', 0))
     built = info.get('AegisProductVersion')
     if built is not None:
-        contract.require_forward(product, sparkle.product_parts(product)[-1], built)
+        require_mac_forward(product, sparkle.product_parts(product)[-1], built)
         built_bundle = sparkle.app_bundle_version(info)
-        if info.get('CFBundleShortVersionString') == sparkle.MARKETING_VERSION and info.get('CFBundleVersion') != built_bundle:
+        if info.get('CFBundleShortVersionString') == sparkle.short_version(built) and info.get('CFBundleVersion') != built_bundle:
             raise ValueError('现有 App 的 Mac 安装序号与 plist 不一致')
         floor = max(floor, sparkle.bundle_serial(built_bundle))
     serial = sparkle.install_serial(product, recorded)

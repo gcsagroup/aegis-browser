@@ -29,6 +29,10 @@ FRAMEWORK = Path('Contents/Frameworks/Sparkle.framework')
 # Chromium 内核版本的独立键；补丁 0682 让升级检测读取它，而不是短版本。
 CHROMIUM_KEY = 'AegisChromiumVersion'
 FOUR_PART = r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){3}'
+BRIDGE_PRODUCT = '9.2.0.379'
+FIRST_RESET_PRODUCT = '0.8.0.1'
+LEGACY_CLIENT = (7, 5, 0, 348)
+MAX_INSTALL_SERIAL = 9_999_999
 PRODUCT_HEADER = Path('chrome/browser/ui/webui/help/aegis_github_update.h')
 SERIAL_KEY = 'AegisMacInstallSerial'
 
@@ -53,10 +57,29 @@ def product_label(product, *, legacy=False):
     return f'Ver {train} ({number:03d})'
 
 
+def reset_train(parts):
+    return (0, 8, 0) <= parts[:3] < LEGACY_CLIENT[:3]
+
+
+def product_goes_forward(product, previous):
+    current, old = product_parts(product), product_parts(previous)
+    if reset_train(current) != reset_train(old):
+        return product == FIRST_RESET_PRODUCT and previous == BRIDGE_PRODUCT
+    return current > old
+
+
+def require_stable_product(product):
+    parts = product_parts(product)
+    if reset_train(parts):
+        require(parts[-1] <= MAX_INSTALL_SERIAL, 'Mac 产品构建号须在七位内')
+    else:
+        require(parts > LEGACY_CLIENT, '产品版本必须高于旧客户端 7.5.0.348')
+
+
 def install_serial(product, serial=None):
     number = product_parts(product)[-1]
     serial = number if serial is None else serial
-    require(type(serial) is int and 0 < serial < 10_000_000, 'Mac 安装序号必须在 1 至 9999999 内')
+    require(type(serial) is int and 0 < serial <= MAX_INSTALL_SERIAL, 'Mac 安装序号必须在 1 至 9999999 内')
     return serial
 
 
@@ -112,7 +135,9 @@ MARKETING_VERSION = '0.8.0'
 
 
 def short_version(product):
-    product_parts(product)
+    parts = product_parts(product)
+    if reset_train(parts):
+        return '.'.join(map(str, parts[:3]))
     return MARKETING_VERSION
 
 

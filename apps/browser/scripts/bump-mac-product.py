@@ -8,7 +8,10 @@ import shutil
 import subprocess  # nosec B404 - 仅执行 Git，参数分开传递。
 import tempfile
 
-from macos_sparkle import PRODUCT_HEADER as HEADER, install_serial, product_label, product_parts, read_product
+from macos_sparkle import (
+    MAX_INSTALL_SERIAL, PRODUCT_HEADER as HEADER, install_serial, product_goes_forward, product_label,
+    product_parts, read_product, reset_train,
+)
 
 # 相同的版本与源码总是生成相同的补丁，云端可以重新计算并核对候选树。
 GIT_ENV = {
@@ -101,9 +104,10 @@ def advance(browser, requested=None, *, include_android=False, mac_install_seria
             raise ValueError("旧 Android 客户端只支持修订号为 0 的联合发行")
         if include_android and (target <= android_parts or not android_number < target[-1] < 10000):
             raise ValueError("Android 的产品版本和四位构建号必须递增")
-        if max(target) > 65535 or target[-1] >= 10000:
-            raise ValueError("产品版本分量须在 65535 内，且构建号须小于 10000")
-        if target <= source:
+        maximum_build = MAX_INSTALL_SERIAL if reset_train(target) else 9999
+        if max(target[:3]) > 65535 or target[-1] > maximum_build:
+            raise ValueError("产品版本超出对应系列范围")
+        if not product_goes_forward(new, old):
             raise ValueError("产品版本必须递增")
         if target[:3] != source[:3] and target[-1] != 1:
             raise ValueError("新产品系列首个构建号必须是 1")

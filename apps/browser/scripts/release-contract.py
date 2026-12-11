@@ -149,9 +149,10 @@ def read_version(text, *, android=False):
     label = sparkle.product_label(version, legacy=android)
     if not android and serial is None and labels != [label]:
         label = sparkle.product_label(version, legacy=True)
-    if (labels != [label] or number >= 10000 or
+    maximum_build = sparkle.MAX_INSTALL_SERIAL if not android and sparkle.reset_train(parts) else 9999
+    if (labels != [label] or number > maximum_build or
             (android and (serial is not None or max(parts) > 0x7fffffff)) or
-            (not android and max(parts) > 65535)):
+            (not android and max(parts[:3]) > 65535)):
         raise ValueError('产品版本元数据不一致')
     return version, number, label
 

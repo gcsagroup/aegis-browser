@@ -95,10 +95,9 @@ def tagged_release(tag):
 
 
 def ensure_forward(version, bundle, current, current_bundle):
-    new, prev = sparkle.product_parts(version), sparkle.product_parts(current)
     serial, old_serial = sparkle.bundle_serial(bundle), sparkle.bundle_serial(current_bundle)
-    require(new >= prev, '拒绝回退产品版本')
-    if new == prev:
+    require(version == current or sparkle.product_goes_forward(version, current), '拒绝回退产品版本')
+    if version == current:
         require(serial == old_serial, '同一产品版本的 Mac 安装序号必须一致')
     else:
         require(serial > old_serial, '拒绝回退或重用 Mac 安装序号')
@@ -175,18 +174,29 @@ def latest_mac_bundle(latest, version):
 
 def guard_versions(version, bundle):
     old_sha, old_feed = read_channel()
+    old_version = None
     if old_feed is not None:
         old_version, _, _, old_bundle = parse_feed(old_feed)
         ensure_forward(version, bundle, old_version, old_bundle)
     latest = api('releases/latest', optional=True)
+    previous = None
+    previous_bundle = None
     if latest:
         tag = latest['tag_name']
         previous = tag[1:] if re.fullmatch('v' + sparkle.FOUR_PART, tag) else None
         if previous is not None:
-            require(sparkle.product_parts(version) >= sparkle.product_parts(previous), '拒绝回退产品版本')
+            require(version == previous or sparkle.product_goes_forward(version, previous), '拒绝回退产品版本')
         previous_bundle = latest_mac_bundle(latest, previous)
         if previous_bundle is not None:
             ensure_forward(version, bundle, previous, previous_bundle)
+    if version == sparkle.FIRST_RESET_PRODUCT:
+        require(old_version in {sparkle.BRIDGE_PRODUCT, version} and previous in {old_version, version} and
+                previous is not None and previous_bundle is not None,
+                '切换 Mac 产品版本前需要桥接包成为 Latest 并发布稳定更新清单')
+    elif sparkle.reset_train(sparkle.product_parts(version)):
+        require(any(candidate and sparkle.reset_train(sparkle.product_parts(candidate))
+                    for candidate in (old_version, previous if previous_bundle is not None else None)),
+                '切换 Mac 产品版本前需要桥接包成为 Latest 并发布稳定更新清单')
     return old_sha, old_feed
 
 
@@ -530,7 +540,7 @@ def main():
     parser.add_argument('--expected-source')
     args = parser.parse_args()
     version = args.version
-    require(sparkle.product_parts(version) > (7, 5, 0, 348), '产品版本必须高于旧客户端 7.5.0.348')
+    sparkle.require_stable_product(version)
     sha = os.environ['GITHUB_SHA']
     require(re.fullmatch('[0-9a-f]{40}', sha) and os.environ.get('GITHUB_REPOSITORY') == REPO and
             os.environ.get('GITHUB_REF') == 'refs/heads/main' and os.environ.get('GITHUB_REF_PROTECTED') == 'true',

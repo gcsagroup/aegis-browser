@@ -52,7 +52,9 @@ def run(*args, input_data=None):
 def product_identity():
     header = ROOT / 'apps/browser/overlay' / sparkle.PRODUCT_HEADER
     product, serial = sparkle.read_product(header.read_text())
-    require(sparkle.product_parts(product) > (7, 5, 0, 348), '产品版本必须高于旧客户端 7.5.0.348')
+    sparkle.require_stable_product(product)
+    require(not sparkle.reset_train(sparkle.product_parts(product)) or serial is not None,
+            '0.8 系列必须使用独立的 Mac 安装序号')
     return product, serial
 
 

@@ -561,6 +561,26 @@ class StableChannelTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '同一产品'):
                 pub.ensure_forward(new[0], chain[i][1], *new)
 
+    def test_mac_product_cutover_requires_the_bridge_and_monotonic_install_serial(self):
+        before = ('9.2.0.378', '9000.3.78')
+        bridge = ('9.2.0.379', '9000.3.79')
+        first = ('0.8.0.1', '9000.3.80')
+        next_patch = ('0.8.1.1', '9000.3.81')
+        pub.ensure_forward(*bridge, *before)
+        pub.ensure_forward(*first, *bridge)
+        pub.ensure_forward(*next_patch, *first)
+        for attempted, current in (
+                (first, before), (next_patch, bridge),
+                (('0.8.0.1', bridge[1]), bridge), (('9.2.0.379', '9000.3.99'), first)):
+            with self.subTest(attempted=attempted, current=current), self.assertRaises(ValueError):
+                pub.ensure_forward(*attempted, *current)
+        with patch.object(pub, 'read_channel', return_value=(None, None)), patch.object(pub, 'api', return_value=None):
+            with self.assertRaisesRegex(ValueError, '桥接包'):
+                pub.guard_versions(*first)
+        pub.sparkle.require_stable_product('0.8.0.9999999')
+        with self.assertRaisesRegex(ValueError, '七位'):
+            pub.sparkle.require_stable_product('0.8.0.10000000')
+
     def test_latest_without_feed_requires_tag_asset_and_proven_install_version(self):
         version, bundle = '9.2.1.1', '9000.3.79'
         old, tag, old_source = '9.2.0.378', 'v9.2.0.378', 'b' * 40

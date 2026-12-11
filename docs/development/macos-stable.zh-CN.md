@@ -44,6 +44,8 @@ Sparkle `sparkle:version` 与 App 的 `CFBundleVersion` 使用相同的 4/2/2 �
 
 Ver 7.5（348）的更新器从仓库 Latest 识别严格按 `v主.次.修订.构建` 命名的 Release，第一次安装需要按旧版界面提示完成。macOS stable 正式发行包含 `GCSA-aegis-<四段版本>-mac-arm64.dmg` 和已签署的 `appcast.xml`。新版使用固定更新源 [macOS appcast](https://raw.githubusercontent.com/gcsagroup/aegis-browser/macos-stable/appcast.xml)。iOS、Android 和旧三段 Mac 发布流程保留各自的平台标签。
 
+切换时先用 `v9.2.0.379` 作桥接。它使用安装序号 379，仍能被 348 识别。桥接版成为 Latest 并发布稳定 appcast 后，验收从 348 安装并重启、从桥接版经 Sparkle 安装 `v0.8.0.1`，再切换公开 Latest。新版本使用安装序号 380 或更高，后续独立递增。新线的 Finder Short 取产品前三段，产品 build 容量为七位，安装序号仍按 Apple 4/2/2 编码。
+
 发布器读取精确源码提交的版本头，将验收回执、DMG 和签名 appcast 与该版本对照。封存收据沿用 v1，以原始字节的 SHA-256 绑定 appcast 和 DMG。公开前核对产品版本和 Mac 安装序号分别前进，重跑同版本须使用同一份签名产物。发布器逐件回读资产，再通过 GitHub Contents API 的原文件 SHA 更新 `macos-stable` 分支。
 
 四段 Latest 始终作为共享产品版本下限。缺少 appcast 时，发布器只用匹配该标签的 Mac ARM64 DMG 核对安装序号，并以精确标签提交的显式安装序号为准。缺少显式序号时，只有本地历史能确认标签提交属于已核实的旧 stable 主线范围，才沿用 `S=N`。只有 Windows 或 Android 安装包的 Latest 只约束共享产品版本。无法识别的 Mac 安装包或更新清单会阻止发布。
