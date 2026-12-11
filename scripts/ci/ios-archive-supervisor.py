@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Retain archive stage status and supervise unsigned archive stages in private sessions."""
 
+from concurrent.futures import Future, wait
 import ctypes
 import errno
+from functools import lru_cache
 import os
 from pathlib import Path
+from queue import SimpleQueue
 import select
 import shutil
 import signal
@@ -13,12 +16,14 @@ import stat
 import subprocess  # nosec B404
 import sys
 import tempfile
+from threading import Thread
 import time
 
 
 POLL_INTERVAL = 0.05
 TERM_GRACE = 0.5
 CENSUS_TIMEOUT = 4
+CENSUS_START_ATTEMPTS = 3
 # Escalation may need to find a separate-group helper, signal it, and then
 # observe two empty snapshots. Keep the whole stop within the runner's grace.
 STOP_CONFIRM_TIMEOUT = 6
@@ -34,7 +39,123 @@ def archive_environment():
     return environment
 
 
-def process_states(timeout=CENSUS_TIMEOUT):
+def darwin_process_states(session, timeout):
+    # proc_bsdshortinfo from <sys/proc_info.h>. Only the process status is
+    # needed. Keeping this census in-process avoids launching ps under load.
+    class ProcessInfo(ctypes.Structure):
+        _fields_ = [
+            ("pid", ctypes.c_uint32),
+            ("ppid", ctypes.c_uint32),
+            ("pgid", ctypes.c_uint32),
+            ("status", ctypes.c_uint32),
+            ("comm", ctypes.c_char * 16),
+            ("attributes", ctypes.c_uint32 * 8),
+        ]
+
+    deadline = time.monotonic() + timeout
+
+    def check_deadline():
+        if time.monotonic() >= deadline:
+            raise subprocess.TimeoutExpired("Darwin process census", timeout)
+
+    library = ctypes.CDLL("/usr/lib/libSystem.B.dylib", use_errno=True)
+    list_pids = library.proc_listallpids
+    list_pids.argtypes = (ctypes.c_void_p, ctypes.c_int)
+    pid_info = library.proc_pidinfo
+    pid_info.argtypes = (ctypes.c_int, ctypes.c_int, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int)
+    get_session = library.getsid
+    get_session.argtypes = (ctypes.c_int,)
+
+    def contains(pid):
+        ctypes.set_errno(0)
+        actual = get_session(pid)
+        error = ctypes.get_errno()
+        if actual == -1 and error != errno.ESRCH:
+            raise OSError(error or errno.EIO, "could not read Darwin process session")
+        return actual == session
+
+    check_deadline()
+    capacity = list_pids(None, 0)
+    if capacity <= 0:
+        raise OSError(ctypes.get_errno() or errno.EIO, "could not size Darwin process census")
+    while True:
+        check_deadline()
+        pids = (ctypes.c_int * capacity)()
+        count = list_pids(pids, ctypes.sizeof(pids))
+        if count <= 0:
+            raise OSError(ctypes.get_errno() or errno.EIO, "could not read Darwin process census")
+        if count < capacity:
+            break
+        # A full buffer can omit live workers when the process table grows.
+        capacity *= 2
+
+    states = []
+    info = ProcessInfo()
+    size = ctypes.sizeof(info)
+    for pid in pids[:count]:
+        check_deadline()
+        if pid <= 0 or not contains(pid):
+            continue
+        # PROC_PIDT_SHORTBSDINFO with arg=1 includes unreaped zombies.
+        ctypes.set_errno(0)
+        if pid_info(pid, 13, 1, ctypes.byref(info), size) != size:
+            error = ctypes.get_errno() or errno.EIO
+            if error == errno.ESRCH and not contains(pid):
+                continue
+            raise OSError(error, "could not read Darwin process status")
+        states.append((pid, "Z" if info.status == 5 else ""))  # SZOMB from <sys/proc.h>
+    check_deadline()
+    return states
+
+
+class DarwinProcessCensus:
+    def __init__(self):
+        self.requests = SimpleQueue()
+        self.pending = None
+        # Start once during the startup census, before launching any stage.
+        # A blocked, read-only kernel call must not hold up signal escalation.
+        Thread(target=self.collect, daemon=True).start()
+
+    def collect(self):
+        while True:
+            session, deadline, result = self.requests.get()
+            try:
+                result.set_result(darwin_process_states(session, deadline - time.monotonic()))
+            except Exception as error:
+                result.set_exception(error)
+
+    def states(self, session, timeout):
+        deadline = time.monotonic() + timeout
+
+        def await_result(request):
+            complete, _ = wait([request], timeout=max(0, deadline - time.monotonic()))
+            if not complete or time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired("Darwin process census", timeout)
+
+        if self.pending is not None and not self.pending.done():
+            # Wait for the one outstanding reader, but discard its old snapshot.
+            await_result(self.pending)
+        if time.monotonic() >= deadline:
+            raise subprocess.TimeoutExpired("Darwin process census", timeout)
+        self.pending = Future()
+        self.requests.put((session, deadline, self.pending))
+        await_result(self.pending)
+        return self.pending.result()
+
+
+@lru_cache(maxsize=1)
+def darwin_census():
+    return DarwinProcessCensus()
+
+
+def process_states(timeout=CENSUS_TIMEOUT, *, session=None):
+    if sys.platform == "darwin":
+        if session is not None:
+            return darwin_census().states(session, timeout)
+        states = darwin_census().states(os.getsid(0), timeout)
+        if not any(pid == os.getpid() for pid, _ in states):
+            raise OSError(errno.EIO, "Darwin process census did not find the supervisor")
+        return states
     rows = subprocess.check_output(  # nosec B603 - fixed ps invocation without command lines.
         ["/bin/ps", "-ax", "-o", "pid=", "-o", "stat="], text=True, timeout=timeout)
     return [(int(pid), state) for pid, state in map(str.split, rows.splitlines())]
@@ -49,8 +170,12 @@ def in_session(pid, session):
 
 def session_workers(session, timeout):
     # Reparented zombies may be visible until their new parent reaps them.
-    return [pid for pid, state in process_states(timeout)
-            if not state.startswith("Z") and in_session(pid, session)]
+    active = [pid for pid, state in process_states(timeout, session=session)
+              if not state.startswith("Z")]
+    # The bounded Darwin reader already filtered for session membership.
+    if sys.platform == "darwin":
+        return active
+    return [pid for pid in active if in_session(pid, session)]
 
 
 def darwin_worker_signaler():
@@ -289,7 +414,15 @@ def run_stage(command, environment, cancelled, signal_worker):
         raise OSError(errno.EINVAL, "archive stage executable must be absolute")
     # Verify process enumeration is available before starting anything that
     # might leave a helper in a second process group.
-    process_states()
+    for attempt in range(CENSUS_START_ATTEMPTS):
+        try:
+            process_states()
+            break
+        except subprocess.TimeoutExpired:
+            if cancelled():
+                return None
+            if attempt == CENSUS_START_ATTEMPTS - 1:
+                raise
     if cancelled():
         return None
     # Transport configuration can change between fetches. Discard child output
