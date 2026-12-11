@@ -199,7 +199,11 @@ def _normalize_stage(event, ref, inputs):
             values.update(operation='package', profile='alpha' if profile == 'auto' else profile,
                           destination='github-draft' if operation == 'draft' else 'artifacts')
             if operation == 'draft':
-                values['tag'] = f'candidate/ios/{values["version"]}-{values["profile"]}.{values["build"]}'
+                version, build, profile = values['version'], values['build'], values['profile']
+                if version.count('.') == 2:
+                    values['tag'] = f'candidate/ios/v{version}.{build}-{profile}'
+                else:
+                    values['tag'] = f'candidate/ios/{version}-{profile}.{build}'
         else:
             pinned = receipt.decode(source)
             require(profile == 'auto' or profile == pinned['profile'], 'Profile differs from delivery receipt')

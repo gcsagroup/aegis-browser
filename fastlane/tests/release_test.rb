@@ -60,6 +60,11 @@ class ReleaseFixture < Minitest::Test
 end
 
 class ReleaseTest < ReleaseFixture
+  def test_receipt_records_four_part_product_version_for_new_packages
+    req, = package(version: '1.1.0', build: '48')
+    assert_equal '1.1.0.48', JSON.parse(File.read(req.manifest_path)).fetch('productVersion')
+  end
+
   def test_new_package_requires_the_project_identity
     assert_nil request.validate_stage!('package')
     [{version: '3.3'}, {build: '70'}].each do |options|

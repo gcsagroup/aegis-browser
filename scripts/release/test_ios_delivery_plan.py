@@ -207,7 +207,7 @@ class DeliveryPlanTests(unittest.TestCase):
                 plan = self.plan(dict(operation=operation, version='1.0.0(33)', product=profile))
                 self.assertEqual(plan['operation'], 'package')
                 self.assertEqual(plan['destination'], 'github-draft' if operation == 'draft' else 'artifacts')
-                self.assertEqual(plan['tag'], 'candidate/ios/1.0.0-'+profile+'.33' if operation == 'draft' else '')
+                self.assertEqual(plan['tag'], f'candidate/ios/v1.0.0.33-{profile}' if operation == 'draft' else '')
             for stage in ['upload', 'wait', 'status', 'metadata', 'compliance']:
                 plan = self.plan(dict(operation=stage, source=self.token(profile, state='101')))
                 self.assertEqual([plan[k] for k in ['profile', 'version', 'build', 'destination']],

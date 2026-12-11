@@ -240,6 +240,7 @@ module AegisRelease
       value = request.identity.merge("schemaVersion" => 1, "repository" => REPOSITORY, "source" => source,
                                      "assets" => assets, "details" => details, "releaseReady" => false,
                                      "createdAt" => Time.now.utc.iso8601)
+      value['productVersion'] = "#{request.version}.#{request.build}" if request.version.count('.') == 2
       AegisRelease.write_new(request.manifest_path, value)
       sha = AegisRelease.digest(request.manifest_path)
       File.write(request.manifest_path + ".sha256", "#{sha}  #{File.basename(request.manifest_path)}\n", mode: "wx")

@@ -236,6 +236,24 @@ class CandidateEvidenceTests(unittest.TestCase):
         self.assertIn(SHA, plan['body'])
         self.assertRegex(plan['planSha256'], r'^[0-9a-f]{64}$')
 
+    def test_four_part_sealed_identity_selects_one_tag_across_promotion(self):
+        for profile, channel in [('beta', 'beta'), ('release', 'stable')]:
+            candidate = release.validate_delivery_evidence(valid_evidence(profile, '1.1.0', '48'), channel)
+            manifest = candidate['manifest']
+            legacy = release.build_release_plan(candidate, 'prerelease')
+            self.assertEqual(legacy['tag'], f'ios/1.1.0-{profile}.48')
+            manifest['productVersion'] = '1.1.0.48'
+            preview = release.build_release_plan(candidate, 'prerelease')
+            self.assertEqual(preview['tag'], f'ios/v1.1.0.48-{profile}')
+            self.assertFalse(preview['makeLatest'])
+            if profile == 'release':
+                stable = release.build_release_plan(candidate, 'stable')
+                self.assertEqual(stable['tag'], preview['tag'])
+                self.assertEqual(stable['releaseIdentitySha256'], preview['releaseIdentitySha256'])
+            manifest['productVersion'] = '1.1.0.49'
+            with self.assertRaisesRegex(ValueError, 'Sealed iOS product version'):
+                release.build_release_plan(candidate)
+
     def test_approval_digest_binds_both_exact_actions_artifacts(self):
         evidence = valid_evidence('release', '1.2.0', '9')
         def plan(raw):
