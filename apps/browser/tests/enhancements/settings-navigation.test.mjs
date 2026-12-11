@@ -23,9 +23,10 @@ test('扩展侧栏的导航与设置侧栏一致，商店入口保留独立样�
     function snapshot(item) {
       item.focus();
       const style = dom.window.getComputedStyle(item);
-      const {borderRadius, marginInline, paddingInlineStart, fontWeight,
-        outline, backgroundColor} = style;
-      return {borderRadius, marginInline, paddingInlineStart, fontWeight, outline, backgroundColor};
+      const {borderRadius, marginInline, paddingInlineStart, fontWeight, backgroundColor} = style;
+      // 外框是否绘制取决于线型。JSDOM 31 的简写仍可带宽度和颜色，26 只返回简写。
+      const outlineHidden = (style.outlineStyle || style.outline) === 'none';
+      return {borderRadius, marginInline, paddingInlineStart, fontWeight, outlineHidden, backgroundColor};
     }
     return {selected: snapshot(selected), other: snapshot(other), store: snapshot(store)};
   }
@@ -37,7 +38,8 @@ test('扩展侧栏的导航与设置侧栏一致，商店入口保留独立样�
   assert.deepEqual(extensionsMenu.other, settingsMenu.other);
   assert.equal(extensionsMenu.selected.borderRadius, '12px');
   assert.equal(extensionsMenu.selected.fontWeight, '600');
-  assert.equal(extensionsMenu.selected.outline, 'none');
+  assert.ok(extensionsMenu.selected.outlineHidden);
+  assert.ok(extensionsMenu.other.outlineHidden);
   assert.notEqual(extensionsMenu.store.borderRadius, extensionsMenu.selected.borderRadius);
 });
 
