@@ -93,6 +93,44 @@
       ]
     }
   ],
+  "androidModules": [
+    {
+      "module": "github.com/wlynxg/anet",
+      "version": "v0.0.2",
+      "source": "https://proxy.golang.org/github.com/wlynxg/anet/@v/v0.0.2.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "github.com-wlynxg-anet-LICENSE.txt",
+          "sha256": "6b8970dbe36fe214fd02b438c06daee19897708e435d761ecd18adc9ef7e7a05"
+        }
+      ]
+    },
+    {
+      "module": "github.com/vishvananda/netlink",
+      "version": "v1.3.1",
+      "source": "https://proxy.golang.org/github.com/vishvananda/netlink/@v/v1.3.1.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "vishvananda-Apache-2.0.txt",
+          "sha256": "04cf148229e562c643203d1ee8c43aae2022e5130e95ceb8ba8357a27c1a9abe"
+        }
+      ]
+    },
+    {
+      "module": "github.com/vishvananda/netns",
+      "version": "v0.0.5",
+      "source": "https://proxy.golang.org/github.com/vishvananda/netns/@v/v0.0.5.zip",
+      "notices": [
+        {
+          "upstreamFile": "LICENSE",
+          "file": "vishvananda-Apache-2.0.txt",
+          "sha256": "04cf148229e562c643203d1ee8c43aae2022e5130e95ceb8ba8357a27c1a9abe"
+        }
+      ]
+    }
+  ],
   "modules": [
     {
       "module": "github.com/apernet/quic-go",

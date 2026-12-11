@@ -1,0 +1,59 @@
+From 57cfeb7b7371d4ba2b61dfcd03ec2ac04b1f299f Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Fri, 11 Dec 2026 12:28:45 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E6=8C=89=E5=89=A9=E4=BD=99?=
+ =?UTF-8?q?=E7=BC=93=E5=86=B2=E5=8C=BA=E8=AF=BB=E5=86=99=E6=A0=B8=E5=BF=83?=
+ =?UTF-8?q?=E6=8E=A2=E6=B5=8B=E8=AF=B7=E6=B1=82?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/access/access_android_core_manager.cc | 17 +++++++++--------
+ 1 file changed, 9 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/access_android_core_manager.cc b/chrome/browser/aegis/access/access_android_core_manager.cc
+index 5a2ea80ecc342cb3cc3900122e636fae83bb63d7..b60f46a0b829f261d3108e529f68fab4909db2dc 100644
+--- a/chrome/browser/aegis/access/access_android_core_manager.cc
++++ b/chrome/browser/aegis/access/access_android_core_manager.cc
+@@ -10,6 +10,7 @@
+ #include <string_view>
+ #include <utility>
+ 
++#include "base/containers/span.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/memory/raw_ptr.h"
+@@ -276,21 +277,21 @@ bool RunDirectCoreCanarySync(AegisAndroidCoreApi api,
+       "GET /generate_204 HTTP/1.1\r\n"
+       "Host: connectivitycheck.platform.hicloud.com\r\n"
+       "Connection: close\r\n\r\n";
+-  size_t written = 0;
+-  constexpr size_t kRequestLen = sizeof(kHttpGet) - 1;
+-  while (written < kRequestLen) {
+-    const int n =
+-        SSL_write(ssl.get(), kHttpGet + written, static_cast<int>(kRequestLen - written));
++  std::string_view remaining(kHttpGet);
++  while (!remaining.empty()) {
++    const int n = SSL_write(ssl.get(), remaining.data(),
++                            base::checked_cast<int>(remaining.size()));
+     if (n <= 0) {
+       return false;
+     }
+-    written += static_cast<size_t>(n);
++    remaining.remove_prefix(base::checked_cast<size_t>(n));
+   }
+   std::array<char, 256> response{};
+   size_t total = 0;
+   while (total < response.size()) {
+-    const int n = SSL_read(ssl.get(), response.data() + total,
+-                           static_cast<int>(response.size() - total));
++    auto available = base::span(response).subspan(total);
++    const int n = SSL_read(ssl.get(), available.data(),
++                           base::checked_cast<int>(available.size()));
+     if (n <= 0) {
+       break;
+     }
+-- 
+2.52.0
+

@@ -1,32 +1,27 @@
-# Android Access embedded runtime
+# Android 网站加速运行库
 
-This module exposes the source-pinned Access Go runtime used by iOS through a C ABI for the Android browser. Each native handle owns one core and its streams. Destroying a handle revokes it before draining its core. The ABI accepts a single outbound from the browser's trusted configuration generator and reports status codes without configuration or credential details.
+Android 浏览器通过 C ABI 调用与 iOS 共用的 Xray 运行时。每个句柄独立管理一个出口、监听端口和数据流，出口配置由浏览器生成。账号节点使用每次会话随机生成的 Basic 凭据验证本机 HTTP 代理请求。供内部 DEV/Alpha 验证的无认证接口也支持 SOCKS5。所有监听仅绑定到 IPv4 回环地址。
 
-The browser integration must check the trusted channel and Profile before creating a core. The no-auth loopback ABI accepts HTTP CONNECT, absolute-form `http://` requests, and SOCKS5 CONNECT for DEV/Alpha internal test profiles. For managed metered channels where another local app could otherwise connect to `127.0.0.1`, use `AegisAndroidCorePrepareAuthenticatedHTTPLoopback` to require per-session random Basic credentials (realm `"proxy"`, matching Chromium `AccessProxyRoute`) before any upstream dial or forwarding. All listeners bind only `127.0.0.1` and use the instance's configured outbound for all forwarded bytes.
+## 浏览器调用
 
-1. Start the core and call `AegisAndroidCorePrepareLoopback` (no-auth DEV/Alpha) or `AegisAndroidCorePrepareAuthenticatedHTTPLoopback` (per-session Basic HTTP CONNECT + HTTP forwarding) with the desired port. Use zero for an OS-assigned port (SOCKS5 admits only zero or port `10806`). The listener returns its actual port and rejects connections while paused.
-2. Check the owned upstream and install the exact Network Service registration. Call `AegisAndroidCoreActivateLoopback` with the remaining native authorization lease.
-3. Revoke before removing the registration. Revocation and expiry drain live tunnels and retain the bound port. Destroy the handle after the registration is removed, or when the address has never been published.
+1. 确认构建渠道、用户资料和授权后创建核心，加载出口配置。调用 `AegisAndroidCorePrepareAuthenticatedHTTPLoopback` 预留端口。传入端口 0 可让系统分配端口。
+2. 验证上游并等待 Chromium 网络服务确认登记，然后调用 `AegisAndroidCoreActivateLoopback`。监听器在此之前拒绝连接。
+3. 撤销时先调用 `AegisAndroidCoreRevokeLoopback`，关闭现有隧道并保留端口。网络服务移除登记后再销毁句柄。上游中断会终止隧道，浏览器可据此显示失败。
 
-For HTTP forwarding, each client connection carries one request. The listener uses the absolute URI for the destination, sends the request in origin form, strips hop-by-hop headers and proxy credentials, and closes the connection after the response. It never retries a request or dials the origin directly.
+HTTP 转发会去除逐跳标头与本机代理认证标头。C 调用方负责缓冲区，应在工作线程上执行阻塞的读写。Android 11 及以上使用 anet 的地址枚举，避免依赖受限制的网络接口信息。
 
-For HTTP CONNECT and SOCKS5 tunnels, the pinned Xray stream dispatches asynchronously and exposes only full stream closure: the listener replies once the stream is registered, resets the client socket if the outbound fails before a clean EOF, and drains the downlink under the half-close idle timer and remaining lease after a client write EOF.
+## 构建与验证
 
-The loopback ABI is source-level integration for [#259](https://github.com/gcsagroup/aegis-browser/issues/259). Browser JNI and Network Service registration are tracked in [#260](https://github.com/gcsagroup/aegis-browser/issues/260) and [#261](https://github.com/gcsagroup/aegis-browser/issues/261).
+产品入口 `apps/browser/scripts/build-android.sh` 会为支持网站加速的 arm64 APK 和 App Bundle 编译运行库。Linux 使用该 Chromium checkout 的 clang 和 NDK sysroot，Go 版本由本目录的 `go.mod` 固定。APK 内可核查 `lib/arm64-v8a/libaegis_android_access_core.so` 和 `assets/AegisAccessNotices.txt`。后者按实际编入的 Go 模块生成。
 
-Run source tests from this directory with Go 1.27.3.
+直接使用 GN 和 Ninja 时，先从产品仓库为本次输出目录准备库和许可文件，再按通常方式运行 GN。目录示例如下。
+
+```sh
+python3 apps/browser/scripts/build-android-access-core.py "$CHROMIUM_ROOT/src" "$CHROMIUM_ROOT/src/out/AegisAndroid"
+```
+
+从本目录运行核心测试。受控 VLESS 用例验证 HTTP CONNECT 和 SOCKS5 的双向传输、撤销以及上游失联后的行为。
 
 ```sh
 go test -race -mod=readonly ./...
 ```
-
-For the native library, point `CC` at the pinned Android NDK clang wrapper for the product's minimum API level.
-
-```sh
-GOOS=android GOARCH=arm64 CGO_ENABLED=1 \
-  go build -mod=readonly -buildmode=c-shared -o libaegis_android_access_core.so .
-```
-
-The build generates a C header alongside the shared library. Use its status enum to distinguish invalid inputs, retired handles and core errors. The native caller owns its buffers and must run blocking calls off the UI thread.
-
-The Android module uses `anet` v0.0.2 to keep interface enumeration independent of Go's private IPv6 zone caches. At startup it selects address-based enumeration on Android 11 and later, where Android restricts app access to interface link information. The Access ABI handles TCP destinations without IPv6 interface zones.

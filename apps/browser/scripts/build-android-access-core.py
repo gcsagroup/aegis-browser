@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """用产品固定的 Go 依赖与 Android 工具链为 arm64 APK/AAB 编译代理核心。"""
 import argparse
+import json
 import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import tempfile
 
 
@@ -34,7 +36,9 @@ def main():
                       if line.startswith('go '))
     env = {**os.environ, 'GOWORK': 'off', 'GOTOOLCHAIN': f'go{go_version}',
            'GOOS': 'android', 'GOARCH': 'arm64', 'CGO_ENABLED': '1', 'CC': shlex.join(cc)}
-    output = args.output.resolve()
+    # 放在当前 GN 输出目录之外，使 APK/AAB 的 copy 目标有一个独立的 Ninja 输入。
+    build_dir = args.output.resolve()
+    output = build_dir.parent / '.aegis-access-input' / build_dir.name
     output.mkdir(parents=True, exist_ok=True)
     library = 'libaegis_android_access_core.so'
     with tempfile.TemporaryDirectory(dir=output) as temp:
@@ -42,6 +46,13 @@ def main():
         subprocess.run(['go', 'build', '-mod=readonly', '-trimpath', '-buildvcs=false',
                         '-buildmode=c-shared', '-ldflags=-s -w -extldflags=-Wl,-z,defs,-z,max-page-size=16384',
                         '-o', str(built), '.'], cwd=module, env=env, check=True)
+        build_info = json.loads(subprocess.check_output(['go', 'version', '-m', '-json', str(built)],
+                                                        cwd=module, env=env))
+        sys.path.insert(0, str(module.parents[2] / 'scripts/licenses'))
+        from third_party_notices import render_access_runtime
+        notices = Path(temp) / 'AegisAccessNotices.txt'
+        notices.write_text(render_access_runtime("android", build_info=build_info), encoding='utf-8')
+        notices.replace(output / notices.name)
         built.replace(output / library)
 
 
