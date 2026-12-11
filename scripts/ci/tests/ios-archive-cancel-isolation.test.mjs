@@ -102,6 +102,7 @@ function prepareFixture(root, compilerScript = compiler, verifierScript = '') {
   }
   mkdirSync(join(source, 'apps/ios/Aegis.xcodeproj'), {recursive: true});
   writeFileSync(join(source, 'apps/ios/Aegis.xcodeproj/project.pbxproj'), '// fixture\n');
+  writeFileSync(join(bin, 'ruby'), '#!/bin/bash\n[[ "$1" == */ios-project-version.rb && "$2" == "$IOS_CI_SOURCE" ]] || exit 99\nprintf "1.1.0 48\\n"\n', {mode: 0o755});
   writeFileSync(join(bin, 'python3'), `#!/bin/bash
 case "$3" in
   */ios-archive-supervisor.py)
