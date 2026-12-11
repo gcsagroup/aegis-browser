@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""用产品固定的 Go 依赖与 Android 工具链为 arm64 APK/AAB 编译代理核心。"""
+import argparse
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('source', type=Path, help='已同步依赖的 Chromium src')
+    parser.add_argument('output', type=Path, help='GN 输出目录')
+    parser.add_argument('--ndk', type=Path, help='本地交叉验证时使用完整的 Android NDK')
+    args = parser.parse_args()
+
+    source = args.source.resolve()
+    if args.ndk:
+        host = 'darwin' if os.uname().sysname == 'Darwin' else 'linux'
+        compiler = args.ndk.resolve() / 'toolchains/llvm/prebuilt' / f'{host}-x86_64/bin/aarch64-linux-android29-clang'
+        cc = [str(compiler)]
+    else:
+        compiler = source / 'third_party/llvm-build/Release+Asserts/bin/clang'
+        sysroot = source / 'third_party/android_toolchain/ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot'
+        # Chromium 的裁剪版 NDK 没有 libunwind；这个 Go/C 核心不用 C++ 异常展开。
+        cc = [str(compiler), '--target=aarch64-linux-android29', f'--sysroot={sysroot}',
+              '-fuse-ld=lld', '--unwindlib=none', '-Qunused-arguments']
+    if not compiler.is_file():
+        parser.error(f'找不到 Android 编译器 {compiler}')
+
+    module = Path(__file__).resolve().parents[1] / 'access-android-core'
+    go_version = next(line.split()[1] for line in (module / 'go.mod').read_text().splitlines()
+                      if line.startswith('go '))
+    env = {**os.environ, 'GOWORK': 'off', 'GOTOOLCHAIN': f'go{go_version}',
+           'GOOS': 'android', 'GOARCH': 'arm64', 'CGO_ENABLED': '1', 'CC': shlex.join(cc)}
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    library = 'libaegis_android_access_core.so'
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        built = Path(temp) / library
+        subprocess.run(['go', 'build', '-mod=readonly', '-trimpath', '-buildvcs=false',
+                        '-buildmode=c-shared', '-ldflags=-s -w -extldflags=-Wl,-z,defs,-z,max-page-size=16384',
+                        '-o', str(built), '.'], cwd=module, env=env, check=True)
+        built.replace(output / library)
+
+
+if __name__ == '__main__':
+    main()

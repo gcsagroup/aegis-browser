@@ -1,0 +1,33 @@
+From 77059ae4a5af9d14ea4ba2aa029fd2aa2c737801 Mon Sep 17 00:00:00 2001
+From: GCSA <devnull@localhost>
+Date: Fri, 11 Dec 2026 12:23:41 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20APK=20=E5=92=8C=20AAB=20=E6=89=93?=
+ =?UTF-8?q?=E5=8C=85=E5=BA=94=E7=94=A8=E5=86=85=E4=BB=A3=E7=90=86=E8=BF=90?=
+ =?UTF-8?q?=E8=A1=8C=E5=BA=93?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/chrome_public_apk_tmpl.gni | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
+index 2df9c6c20a465adb3c9c21da9bde7b347d9ca655..24ad40251ef100d7dfdff678b4b564e1c8965a1d 100644
+--- a/chrome/android/chrome_public_apk_tmpl.gni
++++ b/chrome/android/chrome_public_apk_tmpl.gni
+@@ -510,6 +510,14 @@ template("chrome_common_apk_or_module_tmpl") {
+     if (android_64bit_target_cpu) {
+       secondary_abi_shared_libraries = []
+     }
++    # 浏览器使用 dlopen 加载进程内的代理核心。正式稳定版关闭此能力。
++    if (_manifest_package == "com.gcsa.aegis" && _is_64_bit_browser &&
++        target_cpu == "arm64" &&
++        (android_channel == "dev" || android_channel == "canary" ||
++         android_channel == "beta" ||
++         (android_channel == "default" && !is_official_build))) {
++      loadable_modules += [ "$root_out_dir/libaegis_android_access_core.so" ]
++    }
+     if (defined(invoker.loadable_modules)) {
+       loadable_modules += invoker.loadable_modules
+     }

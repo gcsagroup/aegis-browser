@@ -1,0 +1,68 @@
+From 92f38fe27386d36eadc522ac1659790e2bf56f1c Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Thu, 10 Dec 2026 22:57:05 +0800
+Subject: [PATCH] fix: preserve develop build fixes and WebUI resource capacity
+
+---
+ components/aegis_access/BUILD.gn                         | 5 ++++-
+ components/aegis_access/access_android_loopback_lease.cc | 7 +++----
+ tools/gritsettings/resource_ids.spec                     | 2 +-
+ 3 files changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/components/aegis_access/BUILD.gn b/components/aegis_access/BUILD.gn
+index aefb60ef6db0dfea4bfedefd070f1cd96cb32f60..054ea30f3f563a9455a60061e29f8c0a70d905b2 100644
+--- a/components/aegis_access/BUILD.gn
++++ b/components/aegis_access/BUILD.gn
+@@ -52,7 +52,10 @@ source_set("access_website_acceleration_mode") {
+ 
+ source_set("access_automatic_rule_engine") {
+   sources = access_core_sources.access_automatic_rule_engine
+-  public_deps = [ ":access_website_acceleration_mode" ]
++  public_deps = [
++    ":access_website_acceleration_mode",
++    "//base",
++  ]
+ }
+ 
+ source_set("access_android_loopback_lease") {
+diff --git a/components/aegis_access/access_android_loopback_lease.cc b/components/aegis_access/access_android_loopback_lease.cc
+index 33111533f459856e7f9f2d7cf2d35a420bb87b40..feda252b804cb376fb2e7e24cb3c87ac629e3b37 100644
+--- a/components/aegis_access/access_android_loopback_lease.cc
++++ b/components/aegis_access/access_android_loopback_lease.cc
+@@ -7,7 +7,7 @@
+ namespace aegis_access {
+ namespace {
+ 
+-constexpr char kBase64Alphabet[] =
++constexpr std::string_view kBase64Alphabet =
+     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+ 
+ std::string EncodeBase64(std::string_view input) {
+@@ -47,9 +47,8 @@ std::string EncodeBase64(std::string_view input) {
+ }
+ 
+ void SecureZeroString(std::string& secret) {
+-  volatile char* p = secret.data();
+-  for (size_t i = 0; i < secret.size(); ++i) {
+-    p[i] = 0;
++  for (char& ch : secret) {
++    *static_cast<volatile char*>(&ch) = 0;
+   }
+   secret.clear();
+ }
+diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
+index ecf0b28d9897817ca7e62ba5c3a416a899e1801b..b9eebd9ec230a6a7576659e7c817f4d5ab26995d 100644
+--- a/tools/gritsettings/resource_ids.spec
++++ b/tools/gritsettings/resource_ids.spec
+@@ -888,7 +888,7 @@
+    "includes": [5160],
+   },
+   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/aegis/resources.grd": {
+-    "META": {"sizes": {"includes": [64]}},
++    "META": {"sizes": {"includes": [128]}},
+     "includes": [5170],
+   },
+   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/aegis_agent/resources.grd": {
+-- 
+2.54.0 (Apple Git-157)
+

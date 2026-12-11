@@ -427,6 +427,9 @@ def build(name, evidence, *, mac_upstream=False):
                 gn = src / 'buildtools' / {'mac': 'mac', 'windows': 'win', 'android': 'linux64'}[name] / ('gn.exe' if name == 'windows' else 'gn')
                 ninja = src / 'third_party/ninja' / ('ninja.exe' if name == 'windows' else 'ninja')
                 targets = baseline['nativeTargets']
+                if name == 'android':
+                    run([sys.executable, BROWSER / 'scripts/build-android-access-core.py', src, out],
+                        src, evidence / 'android-access-core.log', src, minimum)
                 run([gn, 'gen', out, '--check'], src, evidence / 'gn.log', src, minimum)
                 run([ninja, '-C', out, '-j', str(max(1, int(config.get('jobs', 6)))), *targets], src, evidence / 'build.log', src, minimum)
                 result['build'] = 'passed'

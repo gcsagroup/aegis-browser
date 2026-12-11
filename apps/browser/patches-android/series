@@ -369,3 +369,11 @@
 0368-restore-aegis-command-ids.patch
 0369-reject-missing-android-package-version.patch
 0370-use-chromium-engine-version-on-android.patch
+0371-backflow-android-access-options-and-account.patch
+0372-backflow-webui-capacity-and-build-fixes.patch
+0373-fix-access-live-portal-directional-quota.patch
+0374-fix-macos-startup-account-session-restore.patch
+0375-integrate-access-a3-manual-and-automatic.patch
+0376-package-android-access-core.patch
+0377-bump-android-access-build-388.patch
+0378-guard-account-routing-headers.patch
