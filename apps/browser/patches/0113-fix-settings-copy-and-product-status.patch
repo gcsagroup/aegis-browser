@@ -11,10 +11,10 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/app/chromium_strings.grd b/chrome/app/chromium_strings.grd
-index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b77bc2cc04 100644
+index 433d3e240a0f7bc8e580f50117a13441424c39ee..117fe15042c9f8a5a8e22191a7d0cfd9c89479e1 100644
 --- a/chrome/app/chromium_strings.grd
 +++ b/chrome/app/chromium_strings.grd
-@@ -402,14 +402,14 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
+@@ -414,14 +414,14 @@ If you update this file, be sure also to update google_chrome_strings.grd. -->
        </message>
        <if expr="not is_android">
          <message name="IDS_CHROME_SIGNOUT_CONFIRMATION_PROMPT_TOO_MANY_BOOKMARKS_BODY" desc="Body of the signout confirmation dialog when the user has too many bookmarks.">
@@ -31,7 +31,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
  
  New bookmarks can’t be saved in your account until you delete some. If you sign out now, unsaved bookmarks will be deleted.
          </message>
-@@ -771,10 +771,10 @@ Chromium is unable to recover your settings.
+@@ -783,10 +783,10 @@ Chromium is unable to recover your settings.
        </if>
        <if expr="not is_android">
          <message name="IDS_PASSWORD_MANAGER_IMPORT_DIALOG_TITLE" desc="The title of the file selection dialog for importing passwords">
@@ -44,7 +44,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
          </message>
        </if>
        <!-- Options Dialog -->
-@@ -1017,9 +1017,7 @@ Chromium is unable to recover your settings.
+@@ -1029,9 +1029,7 @@ Chromium is unable to recover your settings.
        </if>
  
        <!-- Google API keys info bar -->
@@ -55,16 +55,16 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
  
        <if expr="enable_extensions_core">
          <!-- Extension installed bubble -->
-@@ -1100,7 +1098,7 @@ Chromium is unable to recover your settings.
+@@ -1112,7 +1110,7 @@ Chromium is unable to recover your settings.
          Allow extension to show access requests in the Chromium toolbar
        </message>
        <message name="IDS_EXTENSIONS_INCOGNITO_WARNING" desc="Warns the user that Chromium cannot prevent extensions from recording history in Incognito mode. Displayed in extensions management UI after an extension is selected to be run in Incognito mode.">
 -        Warning: Chromium cannot prevent extensions from recording your browsing history. To disable this extension in Incognito mode, unselect this option.
 +        Warning: GCSA Aegis cannot prevent extensions from recording your browsing history. To disable this extension in Incognito mode, unselect this option.
        </message>
-       <message name="IDS_EXTENSIONS_UNINSTALL" desc="The label for a control that triggers an extension uninstall.">
-         Remove from Chromium
-@@ -1323,7 +1321,7 @@ Chromium is unable to recover your settings.
+       <message name="IDS_EXTENSIONS_ISOLATED_MODE_WARNING" desc="Warns the user that Chromium cannot prevent extensions from recording history in Isolated mode. Displayed in extensions management UI after an extension is selected to be run in Isolated mode.">
+         Warning: Chromium cannot prevent extensions from recording your browsing history. To disable this extension in Isolated mode, unselect this option.
+@@ -1338,7 +1336,7 @@ Chromium is unable to recover your settings.
  
        <!-- NTP strings -->
        <message name="IDS_NTP_CUSTOMIZE_TOOLBAR_CATEGORY_YOUR_CHROME" desc="The label for the category of actions that involve your Chrome data, such as opening the password manager or clearing browsing data.">
@@ -73,7 +73,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
        </message>
        <if expr="_is_chrome_for_testing_branded">
          <then>
-@@ -1333,27 +1331,27 @@ Chromium is unable to recover your settings.
+@@ -1348,27 +1346,27 @@ Chromium is unable to recover your settings.
          </then>
          <else>
            <message name="IDS_NTP_CUSTOMIZE_BUTTON_LABEL" desc="Label for button on the New Tab Page that opens dialog to customize Chromium browser.">
@@ -108,8 +108,8 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
          </message>
        </if>
  
-@@ -1493,7 +1491,7 @@ Chromium is unable to recover your settings.
-           To get your passwords and more on all your devices, sign in to Chromium
+@@ -1505,7 +1503,7 @@ Chromium is unable to recover your settings.
+           To get your extensions and more on all your devices, sign in to Chromium
          </message>
          <message name="IDS_SIGNIN_DICE_WEB_INTERCEPT_BUBBLE_CHROME_SIGNIN_SUBTITLE_WITH_BOOKMARKS" desc="Subtitle of the Chromium Signin Bubble intercept that is shown when a signed out user signs in on the web with it's first account.">
 -          To get your passwords, bookmarks, and more on all your devices, sign in to Chromium
@@ -117,7 +117,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
          </message>
          <message name="IDS_SIGNIN_DICE_WEB_INTERCEPT_BUBBLE_CHROME_SIGNIN_SUBTITLE_SUPERVISED" desc="This string is the body of a promotion about signing in to Chromium with the user's Google Account. It explains the overarching user benefit of signing in: Kids of a certain age are motivated to get their parents’ help staying safer online, so the tone should be motivating. We want users to understand why signing in is beneficial, and click 'Continue as name' to sign in to their Google Account.">
            To stay safer online with your parent’s choices, sign in to Chromium
-@@ -1603,45 +1601,45 @@ Chromium is unable to recover your settings.
+@@ -1615,45 +1613,45 @@ Chromium is unable to recover your settings.
  
        <!-- Profile Menu -->
        <message name="IDS_PROFILE_MENU_SIGNIN_PROMO_BUTTON" meaning="Button" desc="Text for the button in the sign-in promo in the profile menu when the used is signed out.">
@@ -175,7 +175,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
          </message>
        </if>
  
-@@ -1758,7 +1756,7 @@ Chromium is unable to recover your settings.
+@@ -1770,7 +1768,7 @@ Chromium is unable to recover your settings.
        <if expr="not is_android">
          <!-- Password Manager Tutorial Strings -->
          <message name="IDS_TUTORIAL_PASSWORD_MANAGER_OPEN_APP_MENU" desc="The description of the 'open add menu' step in password manager tutorial">
@@ -184,7 +184,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
          </message>
          <message name="IDS_TUTORIAL_PASSWORD_MANAGER_CLICK_PASSWORD_MANAGER" desc="The description of the 'click password manager' step in password manager tutorial">
            Click “Password Manager”
-@@ -2070,8 +2068,8 @@ Chromium is unable to recover your settings.
+@@ -2082,8 +2080,8 @@ Chromium is unable to recover your settings.
  
        <!-- History Strings -->
        <message name="IDS_HISTORY_HISTORY_MENU_ITEM" desc="Label displayed in history sidebar button to display history.">
@@ -195,7 +195,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
  
        <!-- Lens Overlay Strings -->
        <message name="IDS_LENS_SEND_FEEDBACK"
-@@ -2888,7 +2886,7 @@ Chromium is unable to recover your settings.
+@@ -2915,7 +2913,7 @@ Chromium is unable to recover your settings.
            <ph name="SHORTCUT">$1<ex>CTRL+SHIFT+M</ex></ph> can switch between Chromium profiles
          </message>
          <message name="IDS_PASSWORD_MANAGER_IPH_BODY_WEB_APP_PROFILE_SWITCH" desc="Body of the in Product Help for profile switching shown in the password manager web app.">
@@ -204,7 +204,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
          </message>
  
          <!-- Web Signout Intercept IPH -->
-@@ -2904,7 +2902,7 @@ Chromium is unable to recover your settings.
+@@ -2931,7 +2929,7 @@ Chromium is unable to recover your settings.
            Stay safe with Password Manager
          </message>
          <message name="IDS_FEATURE_SHOWCASE_PASSWORD_MANAGER_SUBTITLE" desc="Description for the Password Manager page in the Feature Showcase.">
@@ -213,7 +213,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
          </message>
  
          <!-- Feature Showcase - Lens -->
-@@ -3528,10 +3526,10 @@ Chromium is unable to recover your settings.
+@@ -3573,10 +3571,10 @@ Chromium is unable to recover your settings.
  
        <!-- UNO Promo strings for bookmarks -->
        <message name="IDS_BOOKMARK_INSTALLED_PROMO_EXPLICIT_SIGNIN_MESSAGE" desc="Text of the promo displayed at the bottom of the bookmark bubble asking the user to enable UNO.">
@@ -226,7 +226,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
        </message>
  
        <!-- Dice Migration strings -->
-@@ -3546,12 +3544,12 @@ Chromium is unable to recover your settings.
+@@ -3591,12 +3589,12 @@ Chromium is unable to recover your settings.
        <if expr="not is_android">
          <if expr="use_titlecase">
            <message name="IDS_PROFILE_MENU_ACCOUNT_SETTINGS_BUTTON" desc="Button in the avatar menu bubble view for opening Chrome account settings.">
@@ -242,7 +242,7 @@ index f033b197a496c7f3e94fe48a8cd192bfdb3bed5b..17fc6585024c7c43da2156231bccc0b7
          </if>
        </if>
 diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
-index c4db874053e35cb7fd949747a2389cc50c106590..588e91374ebf70244e39256eb2198a0909961afb 100644
+index d962ceab6b255746372cdaab894193cb945965bf..91e2cd38ad18548ac8f1a5a234725f1220593425 100644
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
 @@ -1899,9 +1899,7 @@ are declared in tools/grit/grit_args.gni.
@@ -257,19 +257,19 @@ index c4db874053e35cb7fd949747a2389cc50c106590..588e91374ebf70244e39256eb2198a09
  
          <message name="IDS_PROFILING_ENABLED" desc="The toggle to turn profiling on / off">
 diff --git a/chrome/app/resources/chromium_strings_zh-CN.xtb b/chrome/app/resources/chromium_strings_zh-CN.xtb
-index de203153476ec4497d277942883e6ad9963e28a1..a6797b3f8420360acf21d71d2f81a08e7a01c1d1 100644
+index de1cbf85edd824b16b801ebc3fe5e056f6c31b81..13bc35e8e3704801935002c5cbc3ca4d3798eee1 100644
 --- a/chrome/app/resources/chromium_strings_zh-CN.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-CN.xtb
-@@ -799,7 +799,7 @@ Chromium 无法恢复您的设置。</translation>
+@@ -816,7 +816,7 @@ Chromium 无法恢复您的设置。</translation>
+ <translation id="8556420416730706394">您可以固定图片搜索功能以方便访问，点击侧边栏顶部的“固定”按钮即可</translation>
  <translation id="856656450041460113">搜索语言列表</translation>
- <translation id="8568499811906962479">您可以固定 Google 搜索面板，以便在浏览时随时提问</translation>
  <translation id="8576826849825683917">多个组织负责管理 Chromium</translation>
 -<translation id="8586442755830160949">版权所有<ph name="YEAR" /> The Chromium Authors。保留所有权利。</translation>
 +<translation id="8586442755830160949">Copyright <ph name="YEAR" /> The Chromium Authors. 保留所有权利。</translation>
- <translation id="8590782867495422699">重新打开 Google 搜索 AI 模式</translation>
  <translation id="8619360774459241877">正在启动 Chromium…</translation>
  <translation id="8624541899164515475">“设置”页面，在新标签页中打开。</translation>
-@@ -881,4 +881,149 @@ Chromium 无法恢复您的设置。</translation>
+ <translation id="8647316383949836607">大功告成！现在，您可以在浏览时通过“在侧边栏中搜索”轻松提问</translation>
+@@ -897,4 +897,149 @@ Chromium 无法恢复您的设置。</translation>
  <translation id="985602178874221306">The Chromium Authors</translation>
  <translation id="989970834842471429">选择任何文字或图片即可使用图片搜索功能进行搜索</translation>
  <translation id="992780518932311116">如需使用位置信息，请在<ph name="BEGIN_LINK" />系统设置<ph name="END_LINK" />中授予 Chromium 访问权限</translation>
@@ -421,7 +421,7 @@ index de203153476ec4497d277942883e6ad9963e28a1..a6797b3f8420360acf21d71d2f81a08e
  </translationbundle>
 \ No newline at end of file
 diff --git a/chrome/app/resources/chromium_strings_zh-HK.xtb b/chrome/app/resources/chromium_strings_zh-HK.xtb
-index d0d64f9930162023a95cd7fa63a3108a69d4fd11..12a0e81b480726e83f607129a154f455b64a1455 100644
+index f297e9f31059b680612418632b0564ffa4d358ee..432cabb982892509fb2236b77632b16fc8930946 100644
 --- a/chrome/app/resources/chromium_strings_zh-HK.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-HK.xtb
 @@ -882,4 +882,149 @@ Chromium 無法復原您的設定。</translation>
@@ -576,7 +576,7 @@ index d0d64f9930162023a95cd7fa63a3108a69d4fd11..12a0e81b480726e83f607129a154f455
  </translationbundle>
 \ No newline at end of file
 diff --git a/chrome/app/resources/chromium_strings_zh-TW.xtb b/chrome/app/resources/chromium_strings_zh-TW.xtb
-index 656764bf31e1e9a18bc8ffb3290871eb87838ed9..f8bbde0f5bd845d5f95c1a7bdaab1d20d7bf4086 100644
+index 4fd8cedaee1d50cadf0fb7065585fb8b7824077d..cdd3e310f4e3bd10efe09dbf3089d66deb7fff34 100644
 --- a/chrome/app/resources/chromium_strings_zh-TW.xtb
 +++ b/chrome/app/resources/chromium_strings_zh-TW.xtb
 @@ -878,4 +878,149 @@ Chromium 無法復原你的設定。</translation>
@@ -731,19 +731,19 @@ index 656764bf31e1e9a18bc8ffb3290871eb87838ed9..f8bbde0f5bd845d5f95c1a7bdaab1d20
  </translationbundle>
 \ No newline at end of file
 diff --git a/chrome/app/resources/generated_resources_zh-CN.xtb b/chrome/app/resources/generated_resources_zh-CN.xtb
-index ec5f5f35d83ea43ce0a7c76373e99570d1cbdfdf..cbcd2b370991ece860c93ee439e79288d509a1ee 100644
+index a53c9dff3c4663dc88fdde8464cb0f916f334cec..eeee43610da79b6b67e225ea52a5e39e9c6b17d4 100644
 --- a/chrome/app/resources/generated_resources_zh-CN.xtb
 +++ b/chrome/app/resources/generated_resources_zh-CN.xtb
-@@ -8798,7 +8798,7 @@
+@@ -7762,7 +7762,7 @@
+ <translation id="7716648931428307506">选择所需的密码保存位置</translation>
  <translation id="7716781361494605745">Netscape 证书授权中心政策网址</translation>
  <translation id="7717014941119698257">正在下载：<ph name="STATUS" /></translation>
- <translation id="771721654176725387">此操作会将您的浏览数据从这部设备上永久删除。如需恢复这些数据，请开启“以…的身份同步”</translation>
 -<translation id="7717845620320228976">检查是否有更新</translation>
 +<translation id="7717845620320228976">检查更新</translation>
- <translation id="7718490543420739837">屏幕键盘、语音输入、开关控制等</translation>
  <translation id="7719367874908701697">网页缩放</translation>
  <translation id="7719588063158526969">设备名称过长</translation>
-@@ -10876,4 +10876,21 @@
+ <translation id="7721105961977907890"><ph name="WEBSITE" />，查看详情</translation>
+@@ -9592,4 +9592,21 @@
  <translation id="998347228911661591">同步标签页分组</translation>
  <translation id="998747458861718449">检查(&amp;N)</translation>
  <translation id="998852291477823323">配置的政策不允许执行此操作。</translation>
@@ -766,7 +766,7 @@ index ec5f5f35d83ea43ce0a7c76373e99570d1cbdfdf..cbcd2b370991ece860c93ee439e79288
 +<translation id="4763381216067908866">自动将新建标签页分组固定到书签栏</translation>
  </translationbundle>
 diff --git a/chrome/app/resources/generated_resources_zh-HK.xtb b/chrome/app/resources/generated_resources_zh-HK.xtb
-index 4b3d8bd64513bbc4fa49c31f590dede518d48061..4dbd504bf955dcf55ac81e44ffd1bc72bcdac22c 100644
+index 0f3bdbdc955efa60ad55890f11b60484193762cc..65613344faace68e51da96c3d27ed47d535ed639 100644
 --- a/chrome/app/resources/generated_resources_zh-HK.xtb
 +++ b/chrome/app/resources/generated_resources_zh-HK.xtb
 @@ -10884,4 +10884,21 @@
@@ -792,7 +792,7 @@ index 4b3d8bd64513bbc4fa49c31f590dede518d48061..4dbd504bf955dcf55ac81e44ffd1bc72
 +<translation id="4763381216067908866">自動將新建標籤頁分組固定到書籤欄</translation>
  </translationbundle>
 diff --git a/chrome/app/resources/generated_resources_zh-TW.xtb b/chrome/app/resources/generated_resources_zh-TW.xtb
-index f331041a4c7645d2da805014036d7f0311ac6392..61b9c726535031403435a9c1afa4f54c1928e190 100644
+index b541bbe85f4ef91e6172529c1535be8a8f0b294d..63c4c47f2b28ebb4debfd25ca82f2b5d824775c6 100644
 --- a/chrome/app/resources/generated_resources_zh-TW.xtb
 +++ b/chrome/app/resources/generated_resources_zh-TW.xtb
 @@ -10871,4 +10871,21 @@
@@ -818,7 +818,7 @@ index f331041a4c7645d2da805014036d7f0311ac6392..61b9c726535031403435a9c1afa4f54c
 +<translation id="4763381216067908866">自動將新建標籤頁分組固定到書籤欄</translation>
  </translationbundle>
 diff --git a/chrome/app/settings_chromium_strings.grdp b/chrome/app/settings_chromium_strings.grdp
-index a27bc91f83e92fe4b5ea2f409cb0676fc30aed00..b3e01ade0051e41359775b1f3ba4aa963cda9b97 100644
+index 155e9b4e4d55601a8abd96423a59a4ce9cae371c..dedc3764c56a946ca988a000c0421c2646a30e1e 100644
 --- a/chrome/app/settings_chromium_strings.grdp
 +++ b/chrome/app/settings_chromium_strings.grdp
 @@ -4,7 +4,7 @@
@@ -1356,10 +1356,10 @@ index a27bc91f83e92fe4b5ea2f409cb0676fc30aed00..b3e01ade0051e41359775b1f3ba4aa96
    <!-- Dictation Settings Page -->
    <!-- TODO(b/510738735): Make these translatable when finalized. -->
 diff --git a/chrome/app/settings_strings.grdp b/chrome/app/settings_strings.grdp
-index 303dc7ee8241d718cc7b24efa2b348f793dde928..7a12340823f6430053a330cd88e76a8c57fd6bbc 100644
+index 167df26fe0beb20725fdcd6e5ce547183b928848..e084ddfbed8a72cfd1ea468d83d8ed2e976dd0f9 100644
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -360,9 +360,7 @@
+@@ -357,9 +357,7 @@
      <message name="IDS_SETTINGS_SHOW_TAB_GROUPS_IN_BOOKMARKS_BAR" desc="Label for the checkbox which enables or disables showing saved tab groups in bookmarks bar.">
        Show tab groups in bookmarks bar
      </message>
@@ -1370,8 +1370,8 @@ index 303dc7ee8241d718cc7b24efa2b348f793dde928..7a12340823f6430053a330cd88e76a8c
      <message name="IDS_SETTINGS_HOVER_CARD_TITLE" desc="Title for the section in appearance settings for configuring what gets displayed in tab hovercards.">
        Tab hover preview card
      </message>
-@@ -400,7 +398,7 @@
-       Google Search panel
+@@ -382,7 +380,7 @@
+       Google Search
      </message>
      <message name="IDS_SETTINGS_SIDE_PANEL_ALIGNMENT_CHROME_PANELS" desc="Label for the default Chrome Panels alignment setting.">
 -      Chrome Panels
@@ -1379,7 +1379,7 @@ index 303dc7ee8241d718cc7b24efa2b348f793dde928..7a12340823f6430053a330cd88e76a8c
      </message>
      <message name="IDS_SETTINGS_SIDE_PANEL_ALIGNMENT_A11Y_LABEL" is_accessibility_with_no_ui="true" desc="Accessible label for side panel alignment dropdown menus, combining the side panel item name and the side panel position category name for screen readers.">
        <ph name="ITEM_NAME">$1<ex>Google Search AI Mode</ex></ph> <ph name="CATEGORY_NAME">$2<ex>Side panel position</ex></ph>
-@@ -964,9 +962,7 @@
+@@ -967,9 +965,7 @@
        <message name="IDS_SETTINGS_DEFAULT_BROWSER" desc="Name of the Default Browser page, which allows users to set which browser will open .html files within the OS.">
          Default browser
        </message>
@@ -1390,7 +1390,7 @@ index 303dc7ee8241d718cc7b24efa2b348f793dde928..7a12340823f6430053a330cd88e76a8c
      </if>
  
      <!-- Delete Browsing Data -->
-@@ -1439,19 +1435,19 @@
+@@ -1447,19 +1443,19 @@
  
      <!-- Privacy Page -->
      <message name="IDS_AEGIS_SETTINGS_MENU" desc="Menu item that opens chrome://aegis privacy modules.">
@@ -1415,7 +1415,7 @@ index 303dc7ee8241d718cc7b24efa2b348f793dde928..7a12340823f6430053a330cd88e76a8c
      </message>
      <message name="IDS_AEGIS_UPDATE_CHANNEL_UNAVAILABLE" desc="Update status shown when this GCSA-aegis build has no trusted product release channel.">
        GCSA-aegis cannot automatically check for or install updates because a trusted release channel is not configured.
-@@ -2156,7 +2152,7 @@
+@@ -2162,7 +2158,7 @@
        Site search
      </message>
      <message name="IDS_SETTINGS_SEARCH_ENGINES_SITE_SEARCH_EXPLANATION" desc="Explanation for 'Site Search' section. Used interchangeably with IDS_SETTINGS_SEARCH_ENGINES_SITE_SEARCH_EXPLANATION_STARTER_PACK">
@@ -1424,7 +1424,7 @@ index 303dc7ee8241d718cc7b24efa2b348f793dde928..7a12340823f6430053a330cd88e76a8c
      </message>
      <message name="IDS_SETTINGS_SEARCH_ENGINES_NO_SITES_ADDED" desc="Text shown when the 'Site Search' section is empty">
        No sites added
-@@ -4441,4 +4437,12 @@
+@@ -4389,4 +4385,12 @@
    <message name="IDS_SETTINGS_DICTATION_SHORTCUT_CLEAR_LABEL" translateable="false" desc="Accessibility label for the clear keyboard shortcut button icon.">
      Clear keyboard shortcut
    </message>
@@ -3090,7 +3090,7 @@ index 88fe05c1aebe2cc3ac2454a4fcbf157b60a8fb71..060aa32d4cf4a9b3d65da1073eb62720
 +  overflow-wrap: anywhere;
 +}
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index ba9fc8d0fe39721b331b4a897cf088099b4af0e9..69f1ec35ea61e97cb8a1114c33de34f072e548ea 100644
+index 6ea345dba17b71aff5b86b56df8c7e9939d7ff88..a668ecbe890da8e40b0881dba9280d3bb3d888b0 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -29,6 +29,9 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -3136,7 +3136,7 @@ index ba9fc8d0fe39721b331b4a897cf088099b4af0e9..69f1ec35ea61e97cb8a1114c33de34f0
      </div>
  
 diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
-index eab9b6c8e5e878c67d49f6173adbeb12b2617b6e..a2ebc2f3bd8fcba3c481d2f6989b81f28ef2244f 100644
+index 2122060614d68c1d078c03a34c07329dc392e32e..7555e5e6dfbf5b675a53b46afde1626da3d1a83c 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.ts
 @@ -325,6 +325,10 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
@@ -3151,7 +3151,7 @@ index eab9b6c8e5e878c67d49f6173adbeb12b2617b6e..a2ebc2f3bd8fcba3c481d2f6989b81f2
      if (this.obsoleteSystemInfo_.endOfLine) {
        return false;
 diff --git a/chrome/browser/resources/settings/autofill_page/collapsible_autofill_settings_card.html.ts b/chrome/browser/resources/settings/autofill_page/collapsible_autofill_settings_card.html.ts
-index 401a271647ed546ed319fa0a022b05587026cb98..37b7dfc5324302502419b984c5380d7b47e31526 100644
+index c4b75bdba83a41a4c75837ab5ea8ccf9b21d10c6..2823fae8123057bcdbac040e554fd5da6405ef66 100644
 --- a/chrome/browser/resources/settings/autofill_page/collapsible_autofill_settings_card.html.ts
 +++ b/chrome/browser/resources/settings/autofill_page/collapsible_autofill_settings_card.html.ts
 @@ -39,7 +39,10 @@ export function getHtml(this: CollapsibleAutofillSettingsCardElement) {
@@ -3167,7 +3167,7 @@ index 401a271647ed546ed319fa0a022b05587026cb98..37b7dfc5324302502419b984c5380d7b
        <h3 class="description-header">$i18n{columnHeadingWhenOn}</h3>
        <ul class="icon-bulleted-list">
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
-index 54e9c619ef1bcf22990907cfc58b8177066eda5a..1bb0d41c0eabe8f8fa9cfd8ffdb8a3d0630b6857 100644
+index 550f3683893173f10e3cd1f2950932966f4fe7f1..875e2621c8092d53705aab7664ae66d62ffe1da9 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 @@ -66,7 +66,7 @@ export function getHtml(this: SettingsDownloadsPageElement) {
@@ -3214,7 +3214,7 @@ index 54e9c619ef1bcf22990907cfc58b8177066eda5a..1bb0d41c0eabe8f8fa9cfd8ffdb8a3d0
            @change="${this.onAegisToggleChanged_}">
        </cr-toggle>
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index 609b5efbca307f4dc9e63ff7af001f21522e52f7..32bfd343bbb4f601ebca3c7e58e9eb65eb41f84b 100644
+index fc4b8a53a199b15e7d7a98d126fafe329e86dc8f..3b5b3f3e895cab5e6732dccd6df68e241bb0c89e 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -122,10 +122,30 @@ export class SettingsDownloadsPageElement extends
@@ -3296,7 +3296,7 @@ index 609b5efbca307f4dc9e63ff7af001f21522e52f7..32bfd343bbb4f601ebca3c7e58e9eb65
      };
    })();
 diff --git a/chrome/browser/resources/settings/privacy_page/privacy_guide/privacy_guide_msbb_fragment.html.ts b/chrome/browser/resources/settings/privacy_page/privacy_guide/privacy_guide_msbb_fragment.html.ts
-index f77af72785610b0e00ab0768501ffb89810a9e2c..069a0e9fbbbea36df76c2421b963e688929824fb 100644
+index 56455c322c0b4efe66b54e4c58cca097f2f7676d..28f6abd4a0d9def53b3442f01eae63c59b5f1abd 100644
 --- a/chrome/browser/resources/settings/privacy_page/privacy_guide/privacy_guide_msbb_fragment.html.ts
 +++ b/chrome/browser/resources/settings/privacy_page/privacy_guide/privacy_guide_msbb_fragment.html.ts
 @@ -47,13 +47,15 @@ export function getHtml(this: PrivacyGuideMsbbFragmentElement) {
@@ -3317,10 +3317,10 @@ index f77af72785610b0e00ab0768501ffb89810a9e2c..069a0e9fbbbea36df76c2421b963e688
      </div>
      <div class="column">
 diff --git a/chrome/browser/resources/settings/reset_page/reset_profile_dialog.html.ts b/chrome/browser/resources/settings/reset_page/reset_profile_dialog.html.ts
-index 158cc884540c578c522af185d5f12fab723984d5..af13819213d65de79db8d51f47c5b7f361992532 100644
+index d3beac2f59328e1f971a0a5d293952f8ac159419..e9f95aea736ddf8111bc5fc01b372b4d6951973f 100644
 --- a/chrome/browser/resources/settings/reset_page/reset_profile_dialog.html.ts
 +++ b/chrome/browser/resources/settings/reset_page/reset_profile_dialog.html.ts
-@@ -32,11 +32,13 @@ export function getHtml(this: SettingsResetProfileDialogElement) {
+@@ -31,11 +31,13 @@ export function getHtml(this: SettingsResetProfileDialogElement) {
        $i18n{resetDialogCommit}
      </cr-button>
    </div>
@@ -3333,7 +3333,7 @@ index 158cc884540c578c522af185d5f12fab723984d5..af13819213d65de79db8d51f47c5b7f3
 +</if>
  </cr-dialog>
  <!--_html_template_end_-->`;
-   // clang-format on
+ }
 diff --git a/chrome/browser/resources/settings/reset_page/reset_profile_dialog.ts b/chrome/browser/resources/settings/reset_page/reset_profile_dialog.ts
 index 60326f06dd41153d007eaf814cbbe0dd3fe1dc17..bd9daf7b0798bcc4b8ed431a3065e9da3e4e2972 100644
 --- a/chrome/browser/resources/settings/reset_page/reset_profile_dialog.ts
@@ -3420,19 +3420,19 @@ index 333ca8a1bdf7f774f8eda3bd6fa1ed909de6a0a9..9eb3c06f17ba64101ca7b42ecedebb85
  <head>
    <meta charset="utf-8">
 diff --git a/chrome/browser/resources/settings/settings_page/settings_subpage.html.ts b/chrome/browser/resources/settings/settings_page/settings_subpage.html.ts
-index 516e9e4018305124a3d147b047cd704e19ca951a..3059cf7f0b4bf1fe799951694b2224b63da48ee2 100644
+index 570781d36f0509f42ab695c8e2fc94a4044fe797..f2dbc3019d7eac9bb1af6a3afe682d8a4c1fe428 100644
 --- a/chrome/browser/resources/settings/settings_page/settings_subpage.html.ts
 +++ b/chrome/browser/resources/settings/settings_page/settings_subpage.html.ts
-@@ -28,6 +28,7 @@ export function getHtml(this: SettingsSubpageElement) {
-     <cr-icon-button iron-icon="cr:help" suppress-rtl-flip
-         id="infoButton"
+@@ -26,6 +26,7 @@ export function getHtml(this: SettingsSubpageElement) {
+   ${this.learnMoreUrl ? html`
+     <cr-icon-button iron-icon="cr:help" suppress-rtl-flip id="infoButton"
          aria-label="${this.getLearnMoreAriaLabel_()}"
 +        title="${this.getLearnMoreAriaLabel_()}"
-         aria-description="$i18n{opensInNewTab}"
-         @click="${this.onHelpClick_}">
+         aria-description="$i18n{opensInNewTab}" @click="${this.onHelpClick_}">
      </cr-icon-button>
+   ` : ''}
 diff --git a/chrome/browser/resources/settings/settings_page/settings_subpage.ts b/chrome/browser/resources/settings/settings_page/settings_subpage.ts
-index 0dc653b74243abf055f75eda87ea37ba2c85ba72..5715773e58662a747ff65572c491dc3024ebda47 100644
+index a6d21cab996219d0c8a723c813c41f1db6b05d64..72c6719c04e41902ef22632bc84584d05cc8f622 100644
 --- a/chrome/browser/resources/settings/settings_page/settings_subpage.ts
 +++ b/chrome/browser/resources/settings/settings_page/settings_subpage.ts
 @@ -247,7 +247,9 @@ export class SettingsSubpageElement extends SettingsSubpageElementBase {
@@ -3447,7 +3447,7 @@ index 0dc653b74243abf055f75eda87ea37ba2c85ba72..5715773e58662a747ff65572c491dc30
  
    // Override FindShortcutMixin methods.
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index d66696491afeda2251c8006e2ac0e2595933e59f..ad3a4c6a98a0e35ca569bd2a53d8285ee8888785 100644
+index 30e47d2e26dd43f2c4301537c43b877390294498..863dc99f1bc745f47833e023e4d75cb48011aa6c 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -445,8 +445,8 @@ void BrowserActions::InitializeSidePanelActions() {
@@ -3462,7 +3462,7 @@ index d66696491afeda2251c8006e2ac0e2595933e59f..ad3a4c6a98a0e35ca569bd2a53d8285e
                                                       ui::kColorIcon))
              .SetProperty(actions::kActionItemPinnableKey,
 diff --git a/chrome/browser/ui/safety_hub/BUILD.gn b/chrome/browser/ui/safety_hub/BUILD.gn
-index eb09437f38a48bf2ea358faea6f9135e246dd7df..a4ef797202ca1ef2671660ef5161f80d73ed78a3 100644
+index ac433665a25209cfd3cdd4fdd50ade264590319d..09f06cbdc25d59fd04a42049092742e9f2225434 100644
 --- a/chrome/browser/ui/safety_hub/BUILD.gn
 +++ b/chrome/browser/ui/safety_hub/BUILD.gn
 @@ -119,6 +119,10 @@ source_set("impl") {
@@ -4730,7 +4730,7 @@ index fb53d8916751690b47fd45e7c9b1145715e191a2..dabeefae93f85906149a90e2787e7ba9
        "建立計畫已核對，後續檢查由獨立監控執行");
    add("timelineFailed", "Task not completed", "任务未完成", "任務未完成");
 diff --git a/chrome/browser/ui/webui/downloads/downloads_ui.cc b/chrome/browser/ui/webui/downloads/downloads_ui.cc
-index 694c64a4d48c937cb39cb159aa6ee604b7301ca1..4fcacd927fe4eb934d720f2b3711bcf1a458a863 100644
+index 4854c18b252fbfd16536a929d4875b03e369d2e1..76d9f7be6dff1a421f9838e28eef5db44912390d 100644
 --- a/chrome/browser/ui/webui/downloads/downloads_ui.cc
 +++ b/chrome/browser/ui/webui/downloads/downloads_ui.cc
 @@ -66,6 +66,8 @@ namespace {
@@ -5346,7 +5346,7 @@ index d4ada4774a7876adfd0f69f607b83d2e55f8ba0a..ab0fc9ea0d3279a60cd4bd0da8601bb1
                case aegis::GitHubUpdate::State::kCurrent:
                case aegis::GitHubUpdate::State::kEmpty:
 diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-index 943855471cfebd7b6270efefa4beff2897b15270..3bdb13d21a4ba5e50398d0c1b70067e69cb6cc23 100644
+index bfe54bb50460a658e62e262bc0cc827240d2b4b6..8d50533cd8b599eae2eead9fcb77de31b648afa5 100644
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 @@ -343,8 +343,7 @@ void AddAboutStrings(content::WebUIDataSource* html_source, Profile* profile) {
@@ -5451,10 +5451,10 @@ index 943855471cfebd7b6270efefa4beff2897b15270..3bdb13d21a4ba5e50398d0c1b70067e6
    html_source->AddString("cookiesSettingsHelpCenterURL",
                           chrome::kCookiesSettingsHelpCenterURL);
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index deb3c755f72d6dc83cd2448b06eafbbbefea7c91..8e5c893df217897e56e2b4eb18e6768ce3e85ff1 100644
+index 9b935dfe87170eeceba6bb94d69893a0b415657b..6d3c221f6235afff459fc30c7a7a8664fc73512c 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
-@@ -266,6 +266,9 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+@@ -262,6 +262,9 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
        content::WebUIDataSource::CreateAndAdd(
            web_ui->GetWebContents()->GetBrowserContext(),
            chrome::kChromeUISettingsHost);
@@ -5464,7 +5464,7 @@ index deb3c755f72d6dc83cd2448b06eafbbbefea7c91..8e5c893df217897e56e2b4eb18e6768c
    html_source->OverrideContentSecurityPolicy(
        network::mojom::CSPDirectiveName::WorkerSrc,
        "worker-src blob: chrome://resources 'self';");
-@@ -347,12 +350,12 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+@@ -350,12 +353,12 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
    html_source->AddBoolean("signinAllowed", !profile->IsGuestSession() &&
                                                 profile->GetPrefs()->GetBoolean(
                                                     prefs::kSigninAllowed));
@@ -5483,17 +5483,18 @@ index deb3c755f72d6dc83cd2448b06eafbbbefea7c91..8e5c893df217897e56e2b4eb18e6768c
  
    html_source->AddBoolean("shouldUseMetricsConsentRestructure",
                            metrics::MetricsReportingChoiceService::
-@@ -600,8 +603,7 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
-   bool show_glic_section = false;
+@@ -603,8 +606,8 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+   // AI
+   std::string_view ai_settings_section;
    bool glic_disallowed_by_admin = false;
- 
 -#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || \
 -    BUILDFLAG(CHROME_FOR_TESTING)
++
 +#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
    auto glic_enablement = glic::GlicEnabling::EnablementForProfile(profile);
-   // No service means an ineligible profile shown via
-   // kAiSettingsPageForceAvailable; keep showing the Gemini page there.
-@@ -708,11 +710,9 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+   ai_settings_section = GetAiSettingsSection(profile, glic_enablement);
+   glic_disallowed_by_admin = glic_enablement.DisallowedByAdmin();
+@@ -710,11 +713,9 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
    html_source->AddBoolean("showAiPageAiFeatureSection",
                            show_ai_features_section);
  
@@ -5508,16 +5509,16 @@ index deb3c755f72d6dc83cd2448b06eafbbbefea7c91..8e5c893df217897e56e2b4eb18e6768c
  #else
    html_source->AddBoolean("replaceSyncPromosWithSignInPromos", false);
  #endif
-@@ -1000,8 +1000,7 @@ void SettingsUI::UpdateShowGlicState() {
-   // FRE. Propagate this state to the WebUI value used to display the settings
-   // page.
+@@ -1004,8 +1005,7 @@ void SettingsUI::UpdateAiSettingsSection() {
+   // accepting the FRE. Propagate this state to the WebUI value used to display
+   // the settings page.
    base::DictValue update;
 -#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || \
 -    BUILDFLAG(CHROME_FOR_TESTING)
 +#if BUILDFLAG(GOOGLE_CHROME_BRANDING) || BUILDFLAG(CHROME_FOR_TESTING)
    Profile* profile = Profile::FromWebUI(web_ui());
    auto enablement = glic::GlicEnabling::EnablementForProfile(profile);
-   auto* glic_service = glic::GlicKeyedService::Get(profile);
+ 
 diff --git a/components/new_or_sad_tab_strings.grdp b/components/new_or_sad_tab_strings.grdp
 index 21a8aae55523cadf9520c5a097d226552c3abb23..b79a1322aed8ae056d519d4f1a770951f272129d 100644
 --- a/components/new_or_sad_tab_strings.grdp
@@ -5545,7 +5546,7 @@ index 690bb1b9a5e2db36e7b96e6eb8991bff980d7d0b..89e1b560bf152ee1efc51798646b8c46
  
    <!-- Harmful download interstitial -->
 diff --git a/components/strings/components_strings_zh-CN.xtb b/components/strings/components_strings_zh-CN.xtb
-index 8d95805ecc773af1a24f1f8a7b2c47c868faa471..cbcfdc2b2faaa9c9ff49bace5639e72493edc96a 100644
+index 8f7b94ed5dd72b756a3a3af9a9b250f0a5c6031a..98692644c3f1da2806f62c670c0c4892cde29023 100644
 --- a/components/strings/components_strings_zh-CN.xtb
 +++ b/components/strings/components_strings_zh-CN.xtb
 @@ -4973,4 +4973,11 @@
@@ -5562,7 +5563,7 @@ index 8d95805ecc773af1a24f1f8a7b2c47c868faa471..cbcfdc2b2faaa9c9ff49bace5639e724
  </translationbundle>
 \ No newline at end of file
 diff --git a/components/strings/components_strings_zh-HK.xtb b/components/strings/components_strings_zh-HK.xtb
-index 0d21a0476886f2fd2b866ee5eecb8ac4422e2874..314df478fff9148e60554bb2299375fddbe4b72a 100644
+index cdce9ceb24d55b85eb222b132ccc668ecba6aacd..71c1d02893c036dd2f5c107d09324128b4d9ba8a 100644
 --- a/components/strings/components_strings_zh-HK.xtb
 +++ b/components/strings/components_strings_zh-HK.xtb
 @@ -4976,4 +4976,11 @@
@@ -5579,7 +5580,7 @@ index 0d21a0476886f2fd2b866ee5eecb8ac4422e2874..314df478fff9148e60554bb2299375fd
  </translationbundle>
 \ No newline at end of file
 diff --git a/components/strings/components_strings_zh-TW.xtb b/components/strings/components_strings_zh-TW.xtb
-index 2d30abd6f75b7df4052929ce79c402cde23cae1b..b298dd4de3faf15f57f06aab4b6906708ead0f7b 100644
+index 563237a72941744710617d99a79426255bf18e33..f4abb4735571682d8460594d48ff9b1883777efd 100644
 --- a/components/strings/components_strings_zh-TW.xtb
 +++ b/components/strings/components_strings_zh-TW.xtb
 @@ -4975,4 +4975,11 @@

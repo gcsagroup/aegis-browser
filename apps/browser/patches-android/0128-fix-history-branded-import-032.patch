@@ -28,16 +28,16 @@ index 5041b16867fad1d40d9bac5228b06441eb2d9141..60c94969861156afab9f7357520658a3
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/test/data/webui/history/history_routing_test.ts b/chrome/test/data/webui/history/history_routing_test.ts
-index 634c25b44a99acac757acec87276b1606bacdf68..d7749d9accd089cd57c5a099c78f830789a97bc3 100644
+index e20af3bd8899c119fa42ec127bb4601ade22dbe5..4dcb4be613463feb22dc8ac5c372efa39e87278d 100644
 --- a/chrome/test/data/webui/history/history_routing_test.ts
 +++ b/chrome/test/data/webui/history/history_routing_test.ts
 @@ -8,7 +8,9 @@ import type {HistoryAppElement, HistorySideBarElement} from 'chrome://history/hi
- import {BrowserProxyImpl, CrRouter, historyClustersBrowserProxyFactory, historyEmbeddingsBrowserProxyFactory, HistoryEmbeddingsPageHandlerRemote, MetricsProxyImpl, PageHandlerRemote as HistoryClustersPageHandlerRemote} from 'chrome://history/history.js';
+ import {BrowserProxyImpl, CrRouter, historyClustersBrowserProxyFactory, MetricsProxyImpl, PageHandlerRemote as HistoryClustersPageHandlerRemote} from 'chrome://history/history.js';
  import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
  import {assertEquals, assertTrue} from 'chrome://webui-test/chai_assert.js';
 +// <if expr="_google_chrome or _is_chrome_for_testing">
  import {keyDownOn} from 'chrome://webui-test/keyboard_mock_interactions.js';
 +// </if>
  import {TestMock} from 'chrome://webui-test/test_mock.js';
- import {eventToPromise, isVisible, microtasksFinished} from 'chrome://webui-test/test_util.js';
+ import {eventToPromise, microtasksFinished} from 'chrome://webui-test/test_util.js';
  

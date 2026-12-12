@@ -82,6 +82,3 @@ index a5a885ae31d7e75cf2163b155fe5e43425da02e5..d591b2f05c3cb354d8f0409a4a9c084a
        AddLabel(parent,
                 Copy(u"此页面没有适用脚本。", u"No scripts apply to this page.",
                      u"此頁面沒有適用腳本。"));
--- 
-2.52.0
-

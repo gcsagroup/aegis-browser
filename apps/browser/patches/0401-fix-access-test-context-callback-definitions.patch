@@ -49,7 +49,7 @@ index 0000000000000000000000000000000000000000..92d7d59007c27baff7985404c0c59256
 +  }
 +}  // namespace network
 diff --git a/services/network/test/test_network_context.h b/services/network/test/test_network_context.h
-index 425e2598ba6140b446c66288b769ca35128e5e97..d5dc134b5f55483dcdc41b9c1567becaab402c31 100644
+index edc8bc0548129fa218856005c802ab23e62ebf42..4b0b6476b769d057f35e288d808a2ceb406bfff4 100644
 --- a/services/network/test/test_network_context.h
 +++ b/services/network/test/test_network_context.h
 @@ -340,25 +340,13 @@ class TestNetworkContext : public mojom::NetworkContext {

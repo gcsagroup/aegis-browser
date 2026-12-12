@@ -6,18 +6,18 @@ Subject: [PATCH] feat(aegis): add browser agent side panel and entry points
 ---
 
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index fd15e34d7d82df6b0bce6046c4572159abc4731c..ba6554fa87034efb2aa1b27760310385714a5107 100644
+index 26199643945ec31cc8b1020d374baa6350b597ce..6d11784cef3ab656cb005f2c5c61cc2a756e36b6 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
-@@ -285,6 +285,7 @@
- #define IDC_CHROME_ENTERPRISE_RELEASE_NOTES 40305
+@@ -286,6 +286,7 @@
  #define IDC_SHOW_TTC_MENU 40306
+ #define IDC_OPEN_OTHER_DEVICE_TAB 40307
  #define IDC_SHOW_AEGIS                  40310
 +#define IDC_SHOW_AEGIS_AGENT            40311
  
  // Spell-check
  #define IDC_SPELLCHECK_SUGGESTION_0     41000
-@@ -394,6 +395,7 @@
+@@ -396,6 +397,7 @@
  #define IDC_CONTENT_CONTEXT_USE_PASSKEY_FROM_ANOTHER_DEVICE 50194
  // Listen to this page context menu.
  #define IDC_CONTENT_CONTEXT_LISTEN_TO_THIS_PAGE 50195
@@ -26,7 +26,7 @@ index fd15e34d7d82df6b0bce6046c4572159abc4731c..ba6554fa87034efb2aa1b27760310385
  #define IDC_CONTENT_CONTEXT_OPEN_WITH1 50200
  // Context menu items that provide fast access to input methods.
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 3ffcbff9c7362f770d54e6cb79aeddacde94df4d..d4cd0578a43a68b3f45b5da420f9aa50d8c62bca 100644
+index 15fc262763f7f2b73d93b4c05cfe23a80e308b72..bae4256ec171599b03e1d044bea1ca7b74d06f09 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -514,6 +514,8 @@ if (!is_android) {
@@ -55,7 +55,7 @@ index 3ffcbff9c7362f770d54e6cb79aeddacde94df4d..d4cd0578a43a68b3f45b5da420f9aa50
        "//chrome/browser/ui/webui/autofill_ml_internals",
        "//chrome/browser/ui/webui/bookmarks",
 diff --git a/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc b/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
-index 95fa3ac36e7c05089c0011d75e9dc2c4680ba2ea..bdd08faef9f0e2d0730a28f7458d54f86b2a5852 100644
+index 9f35623994a974d5fe998bcd81ef880cc2638f5b..4156dddf7ff26bcb3922bff177c394371601ca56 100644
 --- a/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
 +++ b/chrome/browser/chrome_browser_interface_binders_webui_parts_desktop.cc
 @@ -28,6 +28,8 @@
@@ -77,7 +77,7 @@ index 95fa3ac36e7c05089c0011d75e9dc2c4680ba2ea..bdd08faef9f0e2d0730a28f7458d54f8
      registry.ForWebUI<lens::LensSidePanelUntrustedUI>()
          .Add<lens::mojom::LensSidePanelPageHandlerFactory>()
 diff --git a/chrome/browser/renderer_context_menu/BUILD.gn b/chrome/browser/renderer_context_menu/BUILD.gn
-index fe5a6b11df6f45e6f3044cdce3da805c1412c1ac..932ff554affcf6f476613aa8a96d8f229017f1d3 100644
+index 691b776eb8a5a4c31a20844d5f62d1818dd752dd..66ccac1cfb2f9b4e195ef6c58bf62306e23a6cfe 100644
 --- a/chrome/browser/renderer_context_menu/BUILD.gn
 +++ b/chrome/browser/renderer_context_menu/BUILD.gn
 @@ -113,6 +113,7 @@ source_set("impl") {
@@ -89,7 +89,7 @@ index fe5a6b11df6f45e6f3044cdce3da805c1412c1ac..932ff554affcf6f476613aa8a96d8f22
        "//chrome/app:generated_resources",
        "//chrome/browser:browser_features",
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
-index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d601d79524 100644
+index 70d13eabe64efbe5bf4d22e54c4f7c2b838feec7..6ef34c1b2fd2ca27500280678cb51a29f626f890 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -10,6 +10,7 @@
@@ -109,7 +109,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
  #include "chrome/browser/app_mode/app_mode_utils.h"
  #include "chrome/browser/apps/app_service/app_service_proxy.h"
  #include "chrome/browser/apps/app_service/app_service_proxy_factory.h"
-@@ -140,6 +143,8 @@
+@@ -141,6 +144,8 @@
  #include "chrome/browser/ui/read_anything/read_anything_entry_point_controller.h"
  #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_bubble.h"
  #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_sub_menu_model.h"
@@ -118,7 +118,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
  #include "chrome/browser/ui/tab_contents/core_tab_helper.h"
  #include "chrome/browser/ui/tabs/features.h"
  #include "chrome/browser/ui/tabs/page_context_eligibility_helper.h"
-@@ -162,6 +167,8 @@
+@@ -163,6 +168,8 @@
  #include "chrome/browser/web_applications/web_app_provider.h"
  #include "chrome/browser/web_applications/web_app_registrar.h"
  #include "chrome/common/channel_info.h"
@@ -127,7 +127,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
  #include "chrome/common/chrome_constants.h"
  #include "chrome/common/chrome_features.h"
  #include "chrome/common/chrome_render_frame.mojom.h"
-@@ -226,6 +233,7 @@
+@@ -228,6 +235,7 @@
  #include "components/strings/grit/components_strings.h"
  #include "components/supervised_user/core/browser/supervised_user_preferences.h"
  #include "components/supervised_user/core/browser/supervised_user_url_filtering_service.h"
@@ -135,7 +135,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
  #include "components/translate/core/browser/translate_download_manager.h"
  #include "components/translate/core/browser/translate_manager.h"
  #include "components/translate/core/browser/translate_prefs.h"
-@@ -445,6 +453,37 @@ constexpr int IDC_SPELLCHECK_LANGUAGES_LAST =
+@@ -448,6 +456,37 @@ constexpr int IDC_SPELLCHECK_LANGUAGES_LAST =
  
  constexpr int kTabMenuIconSize = 16;
  
@@ -173,7 +173,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
  base::OnceCallback<void(RenderViewContextMenu*)>* GetMenuShownCallback() {
    static base::NoDestructor<base::OnceCallback<void(RenderViewContextMenu*)>>
        callback;
-@@ -682,17 +721,18 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
+@@ -702,18 +741,19 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
         {IDC_SPELLCHECK_REMOVE_FROM_DICTIONARY, 167},
         {IDC_CONTENT_CONTEXT_SAVE_TO_MEMORY_BANKS, 168},
         {IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED, 169},
@@ -182,21 +182,23 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
         {IDC_CONTENT_CONTEXT_CONTEXTUAL_TASKS_SUBMENU, 171},
 -       {IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION, 172},
 -       {IDC_CONTENT_CONTEXT_INDIGO, 173},
+-       {IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS, 174},
 +       {IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE, 172},
 +       {IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION, 173},
 +       {IDC_CONTENT_CONTEXT_INDIGO, 174},
++       {IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS, 175},
         // To add new items:
         //   - Add one more line above this comment block, using the UMA value
         //     from the line below this comment block.
         //   - Increment the UMA value in that latter line.
         //   - Add the new item to the RenderViewContextMenuItem enum in
         //     tools/metrics/histograms/metadata/ui/enums.xml.
--       {kUmaMaxValueKey, 174}});
-+       {kUmaMaxValueKey, 175}});
+-       {kUmaMaxValueKey, 175}});
++       {kUmaMaxValueKey, 176}});
    // LINT.ThenChange(//tools/metrics/histograms/metadata/ui/enums.xml:RenderViewContextMenuItem)
  
    // LINT.IfChange(ContextMenuOptionDesktop)
-@@ -733,15 +773,16 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
+@@ -754,15 +794,16 @@ int UmaEnumForCommand(int key, UmaEnumIdLookupType type) {
         {IDC_CONTENT_CONTEXT_GLICSHAREIMAGE, 32},
         {IDC_SPELLCHECK_REMOVE_FROM_DICTIONARY, 33},
         {IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED, 34},
@@ -216,7 +218,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
    // LINT.ThenChange(//tools/metrics/histograms/metadata/ui/enums.xml:ContextMenuOptionDesktop)
  
    switch (type) {
-@@ -1550,6 +1591,8 @@ void RenderViewContextMenu::InitMenu() {
+@@ -1589,6 +1630,8 @@ void RenderViewContextMenu::InitMenu() {
      AppendCurrentExtensionItems();
    }
  
@@ -225,7 +227,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
    // Accessibility label items are appended to all menus (with the exception of
    // within the dev tools and PDF Viewer) when a screen reader is enabled. It
    // can be difficult to open a specific context menu with a screen reader, so
-@@ -2980,6 +3023,101 @@ bool RenderViewContextMenu::CanSaveImageToMemoryBanks() const {
+@@ -3062,6 +3105,101 @@ bool RenderViewContextMenu::CanSaveImageToMemoryBanks() const {
           params_.has_image_contents && params_.src_url.SchemeIsHTTPOrHTTPS();
  }
  
@@ -327,7 +329,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
  void RenderViewContextMenu::AppendGlicItems() {
    if (IsAnyGlicWebContents(this)) {
      menu_model_.AddItemWithStringId(IDC_CONTENT_CONTEXT_RELOAD_GLIC,
-@@ -3570,6 +3708,13 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+@@ -3656,6 +3794,13 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
        enterprise_isolated_mode::IsolatedModeReplacesIncognito(GetProfile());
  
    switch (id) {
@@ -341,7 +343,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
      case IDC_BACK:
        return embedder_web_contents_->GetController().CanGoBack();
  
-@@ -3885,6 +4030,9 @@ ui::ImageModel RenderViewContextMenu::GetIconForCommandId(
+@@ -3973,6 +4118,9 @@ ui::ImageModel RenderViewContextMenu::GetIconForCommandId(
  }
  
  bool RenderViewContextMenu::IsCommandIdVisible(int id) const {
@@ -351,7 +353,7 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
    if (ContextMenuMatcher::IsExtensionsCustomCommandId(id)) {
      return extension_items_.IsCommandIdVisible(id);
    }
-@@ -3937,6 +4085,10 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+@@ -4025,6 +4173,10 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
    }
  
    switch (id) {
@@ -360,22 +362,22 @@ index 28b124adca563e16b9074df207276f699c0f14f4..06e2cb2e076396518166b6d2839141d6
 +      break;
 +
      case IDC_CONTENT_CONTEXT_OPENLINKNEWTAB: {
-       WindowOpenDisposition new_tab_disposition =
-           WindowOpenDisposition::kNewBackgroundTab;
+       ui::mojom::WindowOpenDisposition new_tab_disposition =
+           ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
 diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.h b/chrome/browser/renderer_context_menu/render_view_context_menu.h
-index 545bcad55239a0ac34f22958d1a3209306c944f3..bdff213d4b9f79592b5a7066f44aa30b2ed4d207 100644
+index c306d7d723e800e320eb4ba6f44ebaab8150fef0..6aa434dca646ed59722470bb44ed88c33ee40350 100644
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
-@@ -351,6 +351,7 @@ class RenderViewContextMenu
-   void AppendMediaItems();
+@@ -352,6 +352,7 @@ class RenderViewContextMenu
    void AppendPluginItems();
+   bool IsFullPagePlugin() const;
    void AppendPageItems();
 +  void AppendAegisAgentItem();
    void AppendExitFullscreenItem();
    void AppendCopyItem();
    void AppendLinkToTextItems();
-@@ -363,6 +364,7 @@ class RenderViewContextMenu
-   void AppendSaveToMemoryBanksItem();
+@@ -365,6 +366,7 @@ class RenderViewContextMenu
+   void AppendBrowseMemoryBanksItem();
    bool CanSaveImageToMemoryBanks() const;
    void AppendGlicItems();
 +  void ExecuteAegisAgentContext();
@@ -383,7 +385,7 @@ index 545bcad55239a0ac34f22958d1a3209306c944f3..bdff213d4b9f79592b5a7066f44aa30b
    void AppendSpellingAndSearchSuggestionItems();
    void AppendOtherEditableItems();
 diff --git a/chrome/browser/resources/BUILD.gn b/chrome/browser/resources/BUILD.gn
-index d9a1cc850ec367eb734bf2ca1a5a78c21339ab34..73b20f7642480d5c02cbbe840885e71346c49046 100644
+index 7aae22a03b52ac130f5256c3f475f239a18c1e34..1ba1ad6b421cbc650d26ec1fd90aada330ae7a5c 100644
 --- a/chrome/browser/resources/BUILD.gn
 +++ b/chrome/browser/resources/BUILD.gn
 @@ -64,6 +64,7 @@ group("resources") {
@@ -1746,7 +1748,7 @@ index 0000000000000000000000000000000000000000..5a7838098e3e7a67ab882e5e7e94e768
 +
 +let instance: BrowserProxy|null = null;
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..59c227d51c453d9f0fb4333964b74ed062d440ad 100644
+index 8efc130eb69255aa36fa0ba4aa317ab60b539d81..c9ab03ee68bdd42fd056e9369454c1cb9d177d4c 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -296,6 +296,7 @@ if (!is_android) {
@@ -1766,7 +1768,7 @@ index 88668a0b3e98099a62afc4cd0e9858ed7f4676e4..59c227d51c453d9f0fb4333964b74ed0
        ":browser_actions",
        ":browser_commands",
 diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
-index 4bcf8e9afd61ef1d7badcbb77d80347fe2cec649..bc8418cde0e3f0898cf896721bc378cb669de5b5 100644
+index 04e31117fcf973ac2507a6c18823f376b8ef0154..5b5d8e65e9f556c1d9b0ca6151778194c3638c19 100644
 --- a/chrome/browser/ui/actions/chrome_action_id.h
 +++ b/chrome/browser/ui/actions/chrome_action_id.h
 @@ -330,6 +330,7 @@
@@ -1778,7 +1780,7 @@ index 4bcf8e9afd61ef1d7badcbb77d80347fe2cec649..bc8418cde0e3f0898cf896721bc378cb
    E(kActionSidePanelShowComments, IDC_SHOW_COMMENTS_SIDE_PANEL) \
    E(kActionSidePanelShowCustomizeChrome, IDC_SHOW_CUSTOMIZE_CHROME_SIDE_PANEL) \
 diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
-index d716fe0590cf29c376bbdc3b75e2751e88239ee4..c8d8c9dd5aac5f5f13077bc0adedb6c998efb866 100644
+index 66af63af2653863a989b72062e4689033bf5deeb..25d1b1539d938ed2dbfed2fbeb1ad93631f0c69f 100644
 --- a/chrome/browser/ui/browser_actions.cc
 +++ b/chrome/browser/ui/browser_actions.cc
 @@ -58,6 +58,7 @@
@@ -1814,7 +1816,7 @@ index d716fe0590cf29c376bbdc3b75e2751e88239ee4..c8d8c9dd5aac5f5f13077bc0adedb6c9
        SidePanelAction(SidePanelEntryId::kBookmarks, IDS_BOOKMARK_MANAGER_TITLE,
                        IDS_BOOKMARK_MANAGER_TITLE,
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index 63d639331d5e1dcdeeeb61ff45638db3874fb700..8bb563631b54c1e0f363b7f6673c71a8b5a240a7 100644
+index 006ec8b8ba21b9c9f77d4f80518e9f18be730b04..e093f576f79e585b06bff7c95246850e551beac4 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -109,6 +109,7 @@
@@ -1860,7 +1862,7 @@ index 63d639331d5e1dcdeeeb61ff45638db3874fb700..8bb563631b54c1e0f363b7f6673c71a8
    command_updater_->UpdateCommandEnabled(IDC_CHROME_TIPS, show_main_ui);
    command_updater_->UpdateCommandEnabled(IDC_CHROME_WHATS_NEW, show_main_ui);
 diff --git a/chrome/browser/ui/browser_window/internal/browser_window_features.cc b/chrome/browser/ui/browser_window/internal/browser_window_features.cc
-index 728f2fc3520ece6d2d19c6b9c28b6f4c528ba904..4b8d8cc1b7a70dbe4e7e25ed0691d918641b554e 100644
+index e17f060cb05d724e9d282f1839b19e31a53930e1..cf35db13220e2cdbbc968453abde1c16e3626aa6 100644
 --- a/chrome/browser/ui/browser_window/internal/browser_window_features.cc
 +++ b/chrome/browser/ui/browser_window/internal/browser_window_features.cc
 @@ -148,6 +148,7 @@
@@ -1934,7 +1936,7 @@ index 21c2eee1734e6fe6c67ba439b2d9a53de7167f79..28d1395eb68be5de559c352db6f813ec
    NOTREACHED();
  }
 diff --git a/chrome/browser/ui/toolbar/BUILD.gn b/chrome/browser/ui/toolbar/BUILD.gn
-index 875dde19521876fcf09954b6dce705052d05e9d4..bd80e1199b481c278ffe480b6b88644e85754e73 100644
+index 99435e49b81b4303fd703712758a9db132788d70..a8f113de4cf4195e88ed160911d8722a0b341ffd 100644
 --- a/chrome/browser/ui/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/toolbar/BUILD.gn
 @@ -76,6 +76,7 @@ source_set("toolbar") {
@@ -1946,23 +1948,22 @@ index 875dde19521876fcf09954b6dce705052d05e9d4..bd80e1199b481c278ffe480b6b88644e
        "//chrome/browser/ui:ui_features",
        "//chrome/browser/ui/actions:actions_headers",
 diff --git a/chrome/browser/ui/toolbar/toolbar_pref_names.cc b/chrome/browser/ui/toolbar/toolbar_pref_names.cc
-index f94f1a9c0c779605ae97dd69a3333bb8346b08c6..bcde493493e3bfc73957a9bbd43b37bac18dae11 100644
+index 69ea47000530cbe570c307580157b25a0b093b0c..6bdff8aafc93cb92573e043de13f89a20d28fcf8 100644
 --- a/chrome/browser/ui/toolbar/toolbar_pref_names.cc
 +++ b/chrome/browser/ui/toolbar/toolbar_pref_names.cc
-@@ -4,9 +4,11 @@
+@@ -4,8 +4,10 @@
  
  #include "chrome/browser/ui/toolbar/toolbar_pref_names.h"
  
 +#include "base/feature_list.h"
  #include "chrome/browser/ttc/core/features.h"
  #include "chrome/browser/ui/actions/chrome_action_id.h"
- #include "chrome/browser/ui/ui_features.h"
 +#include "chrome/common/aegis/features.h"
  #include "components/pref_registry/pref_registry_syncable.h"
  #include "components/prefs/pref_registry_simple.h"
  #include "ui/actions/actions.h"
-@@ -34,6 +36,14 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
-     }
+@@ -23,6 +25,14 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+     default_pinned_actions.Append(chrome_labs_action.value());
    }
  
 +  if (base::FeatureList::IsEnabled(aegis::features::kAegisAgent)) {
@@ -1977,7 +1978,7 @@ index f94f1a9c0c779605ae97dd69a3333bb8346b08c6..bcde493493e3bfc73957a9bbd43b37ba
      const std::optional<std::string>& ttc_action =
          actions::ActionIdMap::ActionIdToString(kActionTtcToolbar);
 diff --git a/chrome/browser/ui/views/side_panel/BUILD.gn b/chrome/browser/ui/views/side_panel/BUILD.gn
-index 3b9d6f58cc2006c38da5cbe61594d9ef8d0b7ad3..ffaec44d479dec540174cd46a39f8d4d56bc9c96 100644
+index e7a6b733cc843bf1b17d76ea55d58c272d269955..39894c58db3c4950e3c3cd339799eb8a62eb0854 100644
 --- a/chrome/browser/ui/views/side_panel/BUILD.gn
 +++ b/chrome/browser/ui/views/side_panel/BUILD.gn
 @@ -9,6 +9,8 @@ import("//extensions/buildflags/buildflags.gni")
@@ -2108,7 +2109,7 @@ index 0000000000000000000000000000000000000000..8e898b670991ba9bfcb6b3b9c80299fb
 +
 +#endif  // CHROME_BROWSER_UI_VIEWS_SIDE_PANEL_AEGIS_AGENT_AEGIS_AGENT_SIDE_PANEL_H_
 diff --git a/chrome/browser/ui/webui/BUILD.gn b/chrome/browser/ui/webui/BUILD.gn
-index 0328c992d6da1c48c0083df5eee0a68f2eb47305..ace3253a16c57aa26e4b446c9db4f5e807a2b457 100644
+index bb51e37a8be88ac86e1eb853099822f9e877fe36..bc1fa7ab7bd371a3080ab6df2ff737ba0365c1cf 100644
 --- a/chrome/browser/ui/webui/BUILD.gn
 +++ b/chrome/browser/ui/webui/BUILD.gn
 @@ -52,8 +52,8 @@ source_set("configs") {
@@ -3687,7 +3688,7 @@ index 861c5c41cf767ef97d6706e16c7232efab6a3233..42455c44b0b1eac8300d55b1176c93a7
        std::make_unique<lens::LensOverlayUntrustedUIConfig>());
    map.AddUntrustedWebUIConfig(
 diff --git a/chrome/common/webui_url_constants.h b/chrome/common/webui_url_constants.h
-index 7b75cb4bfbfbbe26251847b01ffe2ba4a79cf057..de44a34803b1a681e4015f3b14ca464fac966ae5 100644
+index 46e6f6067e7ea90c27d578b1303b652e38c9319c..769ab5284b6bfa550f7cd976b27db9c969bdc9f7 100644
 --- a/chrome/common/webui_url_constants.h
 +++ b/chrome/common/webui_url_constants.h
 @@ -344,6 +344,9 @@ inline constexpr char kChromeUITranslateInternalsHost[] = "translate-internals";
@@ -3701,27 +3702,27 @@ index 7b75cb4bfbfbbe26251847b01ffe2ba4a79cf057..de44a34803b1a681e4015f3b14ca464f
  inline constexpr char kChromeUIUntrustedDataSharingURL[] =
      "chrome-untrusted://data-sharing/";
 diff --git a/chrome/test/BUILD.gn b/chrome/test/BUILD.gn
-index b0ef6f56ecd6a27bbdb508455b79b783c389853e..ceb95fd49b27d823e012a2fcc6e53ce2dca7f979 100644
+index 307358f3adda69e6f853f41835618addaf9742c0..8e1ea38b81334a13b0b68ae4051cff5ef7629798 100644
 --- a/chrome/test/BUILD.gn
 +++ b/chrome/test/BUILD.gn
-@@ -1211,6 +1211,7 @@ if (!is_android) {
+@@ -1219,6 +1219,7 @@ if (!is_android) {
      defines = [ "HAS_OUT_OF_PROC_TEST_RUNNER" ]
  
      deps = [
 +      "//chrome/browser/aegis:browser_tests",
        ":platform_browser_tests",
-       ":test_interfaces",
-       ":test_support",
-@@ -3917,6 +3918,7 @@ if (!is_android && !is_chromeos_device) {
+       "//chrome:packed_resources",
+       "//chrome/app:browser_tests",
+@@ -3777,6 +3778,7 @@ if (!is_android && !is_chromeos_device) {
      ldflags = []
  
      deps = [
 +      "//chrome/browser/aegis:interactive_ui_tests",
-       ":test_support",
-       ":test_support_ui",
        "//chrome/browser/actor/ui:interactive_ui_tests",
+       "//chrome/browser/ai:interactive_ui_tests",
+       "//chrome/browser/autofill:interactive_ui_tests",
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index 84d63297980ae0bd7f8fb4c9c68de4f6fe43b59e..6e7f28bc0e99f03e8c6ecd99603364fe03b28884 100644
+index 2dbf8dc9cc9da21a68f75786048b42a2ccaa73d9..a2d42bc59d6b68470b2181a0e182ee813eb14442 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
 @@ -891,6 +891,10 @@
@@ -3736,7 +3737,7 @@ index 84d63297980ae0bd7f8fb4c9c68de4f6fe43b59e..6e7f28bc0e99f03e8c6ecd99603364fe
      "META": {"sizes": {"includes": [10]}},
      "includes": [5200],
 diff --git a/tools/metrics/histograms/enums.xml b/tools/metrics/histograms/enums.xml
-index cf586ad49722dc7ce8df41dd3b4d23f1fee7746e..d35c03236263d5cb26fe920bc58908a633f9c956 100644
+index b527c8e0346afd28a4e5af9238ff908fe2a7a320..d1aca1c3d1cadfeacc9bc04ff4453d86462804e2 100644
 --- a/tools/metrics/histograms/enums.xml
 +++ b/tools/metrics/histograms/enums.xml
 @@ -26915,7 +26915,8 @@ Called by update_net_error_codes.py.-->
@@ -3750,7 +3751,7 @@ index cf586ad49722dc7ce8df41dd3b4d23f1fee7746e..d35c03236263d5cb26fe920bc58908a6
  
  <!-- LINT.ThenChange(//chrome/browser/ui/side_panel/side_panel_enums.h:SidePanelOpenTrigger) -->
 diff --git a/tools/metrics/histograms/metadata/page/histograms.xml b/tools/metrics/histograms/metadata/page/histograms.xml
-index 12d987aaf932d6c64ce04675601a2015a59c82b0..4040bc6ab0272ee81f63e93e5a8b1def2ff1bf7b 100644
+index 249b5835ce8cf082a8d2070ba300868f55d05b12..fb2d05686db95e2ba867a7be0d538588a659b207 100644
 --- a/tools/metrics/histograms/metadata/page/histograms.xml
 +++ b/tools/metrics/histograms/metadata/page/histograms.xml
 @@ -1077,6 +1077,7 @@ chromium-metrics-reviews@google.com.
@@ -3762,7 +3763,7 @@ index 12d987aaf932d6c64ce04675601a2015a59c82b0..4040bc6ab0272ee81f63e93e5a8b1def
    <variant name=".CommentsSidePanel"/>
    <variant name=".Compose"/>
 diff --git a/tools/metrics/histograms/metadata/sql/histograms.xml b/tools/metrics/histograms/metadata/sql/histograms.xml
-index f6d7473a753334fed648b94b1e1fbcf2d1a0dad6..23c843f420208c8c50ce545eb45e2e01846719fd 100644
+index c4efa6fc36eccdb66a7f7509f6110879d9d67d07..25d56000004711c638c9da4b98e8e22dc87ace1b 100644
 --- a/tools/metrics/histograms/metadata/sql/histograms.xml
 +++ b/tools/metrics/histograms/metadata/sql/histograms.xml
 @@ -33,6 +33,7 @@ chromium-metrics-reviews@google.com.
@@ -3774,7 +3775,7 @@ index f6d7473a753334fed648b94b1e1fbcf2d1a0dad6..23c843f420208c8c50ce545eb45e2e01
    <variant name="AnnotationStorage" summary="AnnotationStorage"/>
    <variant name="ArcContentUrlDatabase" summary="ArcContentUrlDatabase"/>
 diff --git a/tools/metrics/histograms/metadata/ui/enums.xml b/tools/metrics/histograms/metadata/ui/enums.xml
-index e209f2628145431aafde45e43a345dd73758a80e..2995971450a8619659c38e000d8a58d6b41898bf 100644
+index 67a6674e69c3b1c2edcb19a15cddcae3a6d2a82e..989113b4f9124c466db24582e74b3170d739f82f 100644
 --- a/tools/metrics/histograms/metadata/ui/enums.xml
 +++ b/tools/metrics/histograms/metadata/ui/enums.xml
 @@ -80,8 +80,9 @@ chromium-metrics-reviews@google.com.
@@ -3789,7 +3790,7 @@ index e209f2628145431aafde45e43a345dd73758a80e..2995971450a8619659c38e000d8a58d6
  </enum>
  
  <!-- LINT.ThenChange(//chrome/browser/renderer_context_menu/render_view_context_menu.cc:ContextMenuOptionDesktop) -->
-@@ -448,10 +449,11 @@ chromium-metrics-reviews@google.com.
+@@ -448,11 +449,12 @@ chromium-metrics-reviews@google.com.
    <int value="167" label="IDC_SPELLCHECK_REMOVE_FROM_DICTIONARY"/>
    <int value="168" label="IDC_CONTENT_CONTEXT_SAVE_TO_MEMORY_BANKS"/>
    <int value="169" label="IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED"/>
@@ -3798,14 +3799,16 @@ index e209f2628145431aafde45e43a345dd73758a80e..2995971450a8619659c38e000d8a58d6
    <int value="171" label="IDC_CONTENT_CONTEXT_CONTEXTUAL_TASKS_SUBMENU"/>
 -  <int value="172" label="IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION"/>
 -  <int value="173" label="IDC_CONTENT_CONTEXT_INDIGO"/>
+-  <int value="174" label="IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS"/>
 +  <int value="172" label="IDC_CONTENT_CONTEXT_ASK_GOOGLE_ABOUT_THIS_PAGE"/>
 +  <int value="173" label="IDC_CONTENT_CONTEXT_GLIC_SMART_SUGGESTION"/>
 +  <int value="174" label="IDC_CONTENT_CONTEXT_INDIGO"/>
++  <int value="175" label="IDC_CONTENT_CONTEXT_BROWSE_MEMORY_BANKS"/>
  </enum>
  
  <!-- LINT.ThenChange(//chrome/browser/renderer_context_menu/render_view_context_menu.cc:RenderViewContextMenuItem) -->
 diff --git a/tools/metrics/histograms/metadata/ui/histograms.xml b/tools/metrics/histograms/metadata/ui/histograms.xml
-index 15771e725583061aae968c8b7264d7faf2c71483..b90736b4c15a647906692d8a8703dd7a9ef4934a 100644
+index 31e7e4d7853f90cb77114d984a3137f3d39e6e0c..26f3d2a64764f7b8363c74dda0b4fe614a561b89 100644
 --- a/tools/metrics/histograms/metadata/ui/histograms.xml
 +++ b/tools/metrics/histograms/metadata/ui/histograms.xml
 @@ -163,6 +163,7 @@ chromium-metrics-reviews@google.com.

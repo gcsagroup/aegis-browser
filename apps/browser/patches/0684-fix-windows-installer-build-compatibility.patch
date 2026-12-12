@@ -18,7 +18,7 @@ Content-Transfer-Encoding: 8bit
  7 files changed, 33 insertions(+), 9 deletions(-)
 
 diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
-index dbc79cd4855198351a645f84fe324e0f31a77eee..6c2aa9b7472ad7e431a4c6aaa1a064dd2dec3c6c 100644
+index 8cb8e347cc69db3832d2c65ca051c2473bf0c73d..a645cb255432ec9fffd0f6ec65389418f9341f2d 100644
 --- a/chrome/browser/profiles/BUILD.gn
 +++ b/chrome/browser/profiles/BUILD.gn
 @@ -386,6 +386,7 @@ source_set("renderer_updater") {
@@ -56,7 +56,7 @@ index 8d15f27aa6fa03c7451c21597c731b6596ca16d5..68e4e56eb98f27d10ddbcad332594348
    request_header_integrity::PlatformRuntimeHeaders::GetInstance().Set(
        params->request_integrity_headers);
 diff --git a/components/optimization_guide/content/browser/page_content_proto_util.cc b/components/optimization_guide/content/browser/page_content_proto_util.cc
-index 11fef5e26d6c603f089535f771a4e6262dc60dab..cee4a7a34bba43b338938e879b01ebb387b285d6 100644
+index 64f203cfa9d153bf3fcccae7d648917bead43c1f..7c0afb24645968934f17fd9897b3863e8092fd91 100644
 --- a/components/optimization_guide/content/browser/page_content_proto_util.cc
 +++ b/components/optimization_guide/content/browser/page_content_proto_util.cc
 @@ -876,7 +876,9 @@ base::expected<void, AIPageContentError> ConvertAttributes(
@@ -126,7 +126,7 @@ index eed893864a344767a9d9df6fab71866065d19a9a..3abe032283eb77055d461accb41078fb
  BLINK_EXPORT void OnProcessForegrounded();
  BLINK_EXPORT void OnProcessBackgrounded();
 diff --git a/third_party/blink/renderer/controller/blink_initializer.cc b/third_party/blink/renderer/controller/blink_initializer.cc
-index cfced2ae753c8f78b0c3ae1bf9b1b8a65999f894..deebfdf2441bb08862d664dc37d026db9b3ce979 100644
+index d5a5eb38be3a39b0dbe59731dbc8e522cd4732ca..fe46b3573dff2274c74340789b8ab64b97d1d0f9 100644
 --- a/third_party/blink/renderer/controller/blink_initializer.cc
 +++ b/third_party/blink/renderer/controller/blink_initializer.cc
 @@ -60,6 +60,7 @@
@@ -184,7 +184,7 @@ index 200a4750168dad28f73e922270272f9c21ddd042..0c8ebb7ad25a50073d13d653669e899c
    if (const SecurityOrigin* origin = DomWindow()->GetSecurityOrigin()) {
      const std::string language =
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-index fc722ea2b6fee36a5818c45f448c1a8c4188b86e..1bea43cbcdd5e3e2ac7f1ac35b6e54c617429557 100644
+index d0655aaea4aaf2304677d973e21b98028ce9615e..61277949e56ebc343f23d1dbd0f44921aefa68ce 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 @@ -2158,7 +2158,7 @@ bool ProcessAriaStateButtonNode(

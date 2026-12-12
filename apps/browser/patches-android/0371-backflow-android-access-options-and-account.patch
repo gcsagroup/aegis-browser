@@ -127,7 +127,7 @@ and platform fixes and integrate the account and tiered node changes.
  116 files changed, 19962 insertions(+), 120 deletions(-)
 
 diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
-index ad19373cdb9d4b47522a10e6b39bbacf32b02c9b..ff3def859d5f49c6b6365ca29fdb0bca9ecc5baf 100644
+index 5ddffd4cea38bbde49af59343c48ee5b9d1221f1..e1d532bdd2eda23314bca0a3b73202e63fcabd7c 100644
 --- a/chrome/android/BUILD.gn
 +++ b/chrome/android/BUILD.gn
 @@ -8,7 +8,9 @@ import("//build/toolchain/gcc_toolchain.gni")
@@ -140,7 +140,7 @@ index ad19373cdb9d4b47522a10e6b39bbacf32b02c9b..ff3def859d5f49c6b6365ca29fdb0bca
  
  assert(!is_cronet_build)
  assert(enable_supervised_users)
-@@ -2474,6 +2476,30 @@ if (_is_default_toolchain) {
+@@ -2471,6 +2473,30 @@ if (_is_default_toolchain) {
      ]
    }
  
@@ -171,16 +171,16 @@ index ad19373cdb9d4b47522a10e6b39bbacf32b02c9b..ff3def859d5f49c6b6365ca29fdb0bca
    if (enable_vr) {
      # //chrome/android/javatests/src/org/chromium/chrome/browser/vr/README.md
      chrome_public_test_apk_tmpl("chrome_public_test_vr_apk") {
-@@ -2914,6 +2940,7 @@ if (_is_default_toolchain) {
+@@ -2927,6 +2953,7 @@ if (_is_default_toolchain) {
        "java/src/org/chromium/chrome/browser/safe_browsing/SafeBrowsingSettingsNavigation.java",
        "java/src/org/chromium/chrome/browser/safe_browsing/SafeBrowsingSuspiciousSiteDialogBridge.java",
        "java/src/org/chromium/chrome/browser/segmentation_platform/ContextualPageActionController.java",
 +      "java/src/org/chromium/chrome/browser/settings/AegisAccessOptionsFragment.java",
        "java/src/org/chromium/chrome/browser/sharing/sms_fetcher/SmsFetcherMessageHandler.java",
-       "java/src/org/chromium/chrome/browser/signin/SigninBridge.java",
-       "java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java",
+       "java/src/org/chromium/chrome/browser/shortcuts/BrowserCommandDelegate.java",
+       "java/src/org/chromium/chrome/browser/shortcuts/BrowserShortcutManager.java",
 diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
-index b416d70493f41b491c6e8869ec94ae59b5574263..57b01d9e7171f1d84a3ad61753f2ae6a8a4dab7a 100644
+index e093cf9628b44dbe69f0f230db3cdc10c7811f00..d426447fd674a68da026f61f3a0145820ccb65ff 100644
 --- a/chrome/android/chrome_java_sources.gni
 +++ b/chrome/android/chrome_java_sources.gni
 @@ -1086,6 +1086,7 @@ chrome_java_sources = [
@@ -192,7 +192,7 @@ index b416d70493f41b491c6e8869ec94ae59b5574263..57b01d9e7171f1d84a3ad61753f2ae6a
    "java/src/org/chromium/chrome/browser/settings/DetailedPaneSearchController.java",
    "java/src/org/chromium/chrome/browser/settings/FragmentDependencyProvider.java",
 diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
-index 7817cd680fe2c3827bbadc85f8684f64d94fc82e..2df9c6c20a465adb3c9c21da9bde7b347d9ca655 100644
+index 1f3bd38b356c7e252c46aceebb8874e8e79c15b2..8409d20b534e47b629894ac820a6bb1aaeda70f3 100644
 --- a/chrome/android/chrome_public_apk_tmpl.gni
 +++ b/chrome/android/chrome_public_apk_tmpl.gni
 @@ -676,6 +676,7 @@ template("chrome_common_apk_or_module_tmpl") {
@@ -204,19 +204,19 @@ index 7817cd680fe2c3827bbadc85f8684f64d94fc82e..2df9c6c20a465adb3c9c21da9bde7b34
                                   "manifest_package",
                                   "proguard_configs",
 diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
-index c1db52b24f4ed268c25853c782f69cb2170bd71a..4d27e915fc31d8dbb7095424de4f10d071cef504 100644
+index 25d6c84d08c1cab527aa87ae75444446c81b61a3..93966065d564057f9a1f3507e3ff461e44e1c23a 100644
 --- a/chrome/android/java/res/values/ids.xml
 +++ b/chrome/android/java/res/values/ids.xml
-@@ -312,6 +312,7 @@ found in the LICENSE file.
-     <item type="id" name="tab_groups_header_menu_id" />
+@@ -320,6 +320,7 @@ found in the LICENSE file.
      <item type="id" name="tab_groups_parent_menu_id" />
+     <item type="id" name="tabs_in_group_header_menu_id" />
      <item type="id" name="toggle_bookmarks_bar_menu_id" />
 +    <item type="id" name="aegis_access_options_menu_id" />
      <item type="id" name="aegis_agent_menu_id" />
      <item type="id" name="aegis_capture_page_menu_id" />
      <item type="id" name="aegis_recognize_image_context_id" />
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-index 94d12ae5b34b2d446dc371da3c6adfdcf5ccebdd..b3f03dbe7a0533040265cc749788cc2ef90789f2 100644
+index 9af7413c9fe438f44716c947910af6f6cdf6fea0..1a8a1bed763a7e56f8eca8bc940daa2431983137 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 @@ -258,6 +258,7 @@ import org.chromium.chrome.browser.safety_hub.SafetyHubMagicStackBuilder;
@@ -607,7 +607,7 @@ index 0000000000000000000000000000000000000000..c817425894d616461507098b84ad4b2e
 +    }
 +}
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-index ed807975d1ca1764d76bec166eaa7a0013be1f6e..71ce63281541233296a461ab4f4f9fb12404540c 100644
+index 157adbd47e89940024a60edc6e2d32ad2fd03875..d767975eceeee3800ab12cafdaed819e613b0fcf 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 @@ -63,6 +63,7 @@ import org.chromium.chrome.browser.recent_tabs.ForeignSessionHelper;
@@ -658,7 +658,7 @@ index ed807975d1ca1764d76bec166eaa7a0013be1f6e..71ce63281541233296a461ab4f4f9fb1
          return new ListItem(
                  AppMenuHandler.AppMenuItemType.STANDARD,
 diff --git a/chrome/android/javatests/BUILD.gn b/chrome/android/javatests/BUILD.gn
-index 41bc9f0279988191c79f1402c90b92c9b6c1331a..e459f46a3a8988e15610c22393c44e5c8965e4aa 100644
+index b8029d8a2916f3ed02bde022944d1c264cb5e893..ac38b0e2afe204b53d8c0587225ca6380cc0079e 100644
 --- a/chrome/android/javatests/BUILD.gn
 +++ b/chrome/android/javatests/BUILD.gn
 @@ -1316,6 +1316,43 @@ android_library("chrome_test_java_org.chromium.chrome.browser.search_engines") {
@@ -8586,7 +8586,7 @@ index 930a49399fe210cb823d9f5466b7ac8d60454ab2..45902731bc1cd91d23350b20b1efde00
    // Public rule caches are maintained once by the original Profile. Incognito
    // services consume the in-memory matcher/index without writing to the
 diff --git a/chrome/browser/android/BUILD.gn b/chrome/browser/android/BUILD.gn
-index f6469ff50925052355ae8098d15151ccf6da9f48..56c1fcb18718ac1182d09d8a5a2494eea9154214 100644
+index 562dd3099149c1ee210faec62ce60ebb17a9607b..6bfae3926f617ea09ac70636a67b07876fdfa5c2 100644
 --- a/chrome/browser/android/BUILD.gn
 +++ b/chrome/browser/android/BUILD.gn
 @@ -2,12 +2,16 @@
@@ -10384,7 +10384,7 @@ index 0000000000000000000000000000000000000000..bb456f4841ac070536194e22233c0ac3
 +  location.replace("chrome://settings/aegisProxy");
 +}
 diff --git a/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuHandlerImpl.java b/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuHandlerImpl.java
-index cc8ac963bc098f9f976a8d53f499622ce3f2d451..2718989b6dbd25cb9677718c1ce868487d2ff45f 100644
+index 84fb46098c3d1ad5aebad69c60f1135cfedcb0dc..2c89ee68690a5078bf3eaef67c0e61e1543e67f5 100644
 --- a/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuHandlerImpl.java
 +++ b/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuHandlerImpl.java
 @@ -51,6 +51,7 @@ import org.chromium.ui.hierarchicalmenu.FlyoutController.FlyoutHandler;
@@ -10428,7 +10428,7 @@ index cc8ac963bc098f9f976a8d53f499622ce3f2d451..2718989b6dbd25cb9677718c1ce86848
      public AppMenuPropertiesDelegate getMenuPropertiesDelegate() {
          return mDelegate;
 diff --git a/chrome/browser/ui/android/appmenu/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuHandler.java b/chrome/browser/ui/android/appmenu/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuHandler.java
-index 49327f8c018c4521486027694a4b63481e81814d..b57d4fa42d6c161cb2747fe21ab987f11962e172 100644
+index 3cf1db20aaeef6ebdf542eae2eaa820ef2fe6575..64e5d2f85a4568ff0b833edebfcc5f3678fd682e 100644
 --- a/chrome/browser/ui/android/appmenu/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuHandler.java
 +++ b/chrome/browser/ui/android/appmenu/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuHandler.java
 @@ -177,6 +177,15 @@ public interface AppMenuHandler {
@@ -10448,7 +10448,7 @@ index 49327f8c018c4521486027694a4b63481e81814d..b57d4fa42d6c161cb2747fe21ab987f1
       * @return A new {@link AppMenuButtonHelper} to hook up to a view containing a menu button.
       */
 diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
-index 7a603f53cd724c8d076a994860851b11e9d7c18d..986bee9c5d0b1a35739a21d54be4fa589778bf94 100644
+index 63ba27ac1496cd2a3eefa371e345e349b8f3ab93..99a4857c6bbcd971c7a177c1eb9e710dc4b13e28 100644
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 @@ -4566,6 +4566,15 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
@@ -10468,7 +10468,7 @@ index 7a603f53cd724c8d076a994860851b11e9d7c18d..986bee9c5d0b1a35739a21d54be4fa58
          Open Agent workspace and automations
        </message>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
-index 40637f8ab837bb9d42e8e0bd35ced4ce3e4388de..6dd3591e96b54915129e8a883fef7a51baf0fb27 100644
+index cb8aa6dd30f7576ba585c8886c99af090c279f61..44580cc6846150427de43830168b2d860811120c 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 @@ -2206,4 +2206,7 @@
@@ -10480,7 +10480,7 @@ index 40637f8ab837bb9d42e8e0bd35ced4ce3e4388de..6dd3591e96b54915129e8a883fef7a51
 +<translation id="4118798532122096267">访问选项不可用。请从浏览器菜单重新打开。</translation>
  </translationbundle>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
-index dd528e95aa7a833b8733259e755e5360387cffaa..93747eb5894c452f6059f14e0fd813b17ad0bfdf 100644
+index 4bfb34d3ac88388df8f7cc25bf1b5fbf3644d94a..81dce0773a8cabe109e24c6e69565e64b4db18b3 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 @@ -2208,4 +2208,7 @@
@@ -20774,7 +20774,7 @@ index e7bf2e828f84fafab5d67a33ed92622cdc418d24..d0fe360580448b7c73f118e7df1d182c
    friend bool operator==(const SiteProxyRuleGroup&,
                           const SiteProxyRuleGroup&) = default;
 diff --git a/content/browser/renderer_host/render_frame_host_delegate.h b/content/browser/renderer_host/render_frame_host_delegate.h
-index d30f1f5e08c5f66a0c1d585c526f946eb06fa979..2840160e5316dce12363687417155ede355f951c 100644
+index 41fc9ab516043229bb4da148a60880353679700d..982cfdb3f7ee2550a25dc94fcd539e389d34060a 100644
 --- a/content/browser/renderer_host/render_frame_host_delegate.h
 +++ b/content/browser/renderer_host/render_frame_host_delegate.h
 @@ -229,6 +229,9 @@ class CONTENT_EXPORT RenderFrameHostDelegate {
@@ -20788,18 +20788,18 @@ index d30f1f5e08c5f66a0c1d585c526f946eb06fa979..2840160e5316dce12363687417155ede
    virtual void DidChangeName(RenderFrameHostImpl* render_frame_host,
                               const std::string& name) {}
 diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
-index 9b7e58b17ac002c4cdd6665fda8456e37546be1e..7d057d956ed5c0c7c652329fe4599600beb1035b 100644
+index 98f8f0e1b8af4f1cdf4785b338480e558bff4e7e..479c42b120affb55fedd32f5fc43f0cd94a0d04a 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -6942,6 +6942,7 @@ void RenderFrameHostImpl::DidCommitDocumentReplacement() {
-   if (ModelContextUserData::GetForCurrentDocument(this)) {
-     ModelContextUserData::DeleteForCurrentDocument(this);
-   }
+@@ -7023,6 +7023,7 @@ void RenderFrameHostImpl::DidOpenDocumentInputStream(const GURL& url) {
+ 
+ void RenderFrameHostImpl::DidCommitDocumentReplacement() {
+   ResetStateForReplacedRendererDocument();
 +  delegate_->DidReplaceDocument(this);
  }
  
  RenderWidgetHostImpl* RenderFrameHostImpl::GetRenderWidgetHost() {
-@@ -9961,6 +9962,15 @@ bool RenderFrameHostImpl::GetSuddenTerminationDisablerState(
+@@ -10069,6 +10070,15 @@ bool RenderFrameHostImpl::GetSuddenTerminationDisablerState(
    }
  }
  
@@ -20813,10 +20813,10 @@ index 9b7e58b17ac002c4cdd6665fda8456e37546be1e..7d057d956ed5c0c7c652329fe4599600
 +}
 +
  void RenderFrameHostImpl::DidDispatchDOMContentLoadedEvent() {
+   const auto previous_script_tools_ready_state = GetScriptToolsReadyState();
    document_associated_data_->MarkDomContentLoaded();
- 
 diff --git a/content/browser/renderer_host/render_frame_host_impl.h b/content/browser/renderer_host/render_frame_host_impl.h
-index 10c67f9595fd4bc7e28ec568b7ffc44ca54b1969..d3325a6679c926736d8b76c43db39ec8fca241cf 100644
+index dd8fd0624289591b841680bcd03e0638ea8ef66f..f30d89ab790547154d6b35c9f6edf93872c5bbe0 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.h
 +++ b/content/browser/renderer_host/render_frame_host_impl.h
 @@ -2421,6 +2421,7 @@ class CONTENT_EXPORT RenderFrameHostImpl
@@ -20828,7 +20828,7 @@ index 10c67f9595fd4bc7e28ec568b7ffc44ca54b1969..d3325a6679c926736d8b76c43db39ec8
                             bool disable_third_party_subframe_suppresion,
                             RunModalAlertDialogCallback callback) override;
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
-index a2638c29d409ebe008a9c3487aa6dfb093c36500..2def4d196ec40e8949df6751203fc8e3b48f82d1 100644
+index 861b89ba9b5a3f991bf72064fdc244551550998b..3364c7ebc333edc1d1507630fa073c128148abeb 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
 @@ -10863,6 +10863,14 @@ void WebContentsImpl::SetSupportsForwardTransitionAnimation(bool supports) {
@@ -20847,7 +20847,7 @@ index a2638c29d409ebe008a9c3487aa6dfb093c36500..2def4d196ec40e8949df6751203fc8e3
                                      const std::string& name) {
    OPTIONAL_TRACE_EVENT2("content", "WebContentsImpl::DidChangeName",
 diff --git a/content/browser/web_contents/web_contents_impl.h b/content/browser/web_contents/web_contents_impl.h
-index 928d746f122ef71ab26f31881aabb55c5fa72307..6dd8087516d4cafcf77bd20993c78e0b9d60af95 100644
+index 31c5a06b2260892af90c4f65b2f03f0617394a5a..8d5d24a9a44cde2e15f123a005aa4aa2f65dac41 100644
 --- a/content/browser/web_contents/web_contents_impl.h
 +++ b/content/browser/web_contents/web_contents_impl.h
 @@ -743,6 +743,7 @@ class CONTENT_EXPORT WebContentsImpl
@@ -20859,7 +20859,7 @@ index 928d746f122ef71ab26f31881aabb55c5fa72307..6dd8087516d4cafcf77bd20993c78e0b
                       const std::string& name) override;
    void DidReceiveUserActivation(
 diff --git a/content/browser/web_contents/web_contents_impl_browsertest.cc b/content/browser/web_contents/web_contents_impl_browsertest.cc
-index 23ae692aa98f39882d5e3186dc4b148c8cca5537..6817345780afeacb3f14e2e457dede6ae5a59ba1 100644
+index 3923b4377cd7bbf87d1f02deec50f07dfd7a0956..342ea87d87330b1e812168f6820dba7b3120e741 100644
 --- a/content/browser/web_contents/web_contents_impl_browsertest.cc
 +++ b/content/browser/web_contents/web_contents_impl_browsertest.cc
 @@ -39,6 +39,7 @@
@@ -20985,7 +20985,7 @@ index 23ae692aa98f39882d5e3186dc4b148c8cca5537..6817345780afeacb3f14e2e457dede6a
  // wait for it to complete.  This allows us to observe DidStopLoading while
  // a pending entry is present.
 diff --git a/content/public/browser/web_contents_observer.h b/content/public/browser/web_contents_observer.h
-index 4a7e6555fd1e9af16c35b365f33df8185b84b81e..af273dc05fb95974de1c932bff2de412bb76b570 100644
+index 232007fea13c464a8d6b4b9978d0439c6c681436..95deb19e3870fe7c7f4c74de9b15ad1da27ad401 100644
 --- a/content/public/browser/web_contents_observer.h
 +++ b/content/public/browser/web_contents_observer.h
 @@ -186,6 +186,11 @@ class CONTENT_EXPORT WebContentsObserver : public base::CheckedObserver {
@@ -21001,7 +21001,7 @@ index 4a7e6555fd1e9af16c35b365f33df8185b84b81e..af273dc05fb95974de1c932bff2de412
    // be deactivated. This happens when the primary page is being replaced by
    // another page (due to a commit of a navigation). Note that this will not be
 diff --git a/content/test/BUILD.gn b/content/test/BUILD.gn
-index 89badd335428f09bf4045bc34a50ad68e2926f86..bb49378a8d248c0b7e3c04369642b4b9f4ff9149 100644
+index c26af3af07d07b75a98a7495d24678b565156d84..7903d9fb710b98ef80d0cdee7b5fa7d147ec457c 100644
 --- a/content/test/BUILD.gn
 +++ b/content/test/BUILD.gn
 @@ -2029,6 +2029,7 @@ test("content_browsertests") {
@@ -21013,10 +21013,10 @@ index 89badd335428f09bf4045bc34a50ad68e2926f86..bb49378a8d248c0b7e3c04369642b4b9
      "//third_party/inspector_protocol:crdtp",
      "//third_party/leveldatabase",
 diff --git a/net/base/proxy_chain.h b/net/base/proxy_chain.h
-index 3f3d20a68fb7bdf4f071a5f8889a16f5a756fda7..b02bc3a77dcb694958b103eb23e6a3194fcdfbb0 100644
+index 90036055215350b912075224ad7f42f6d1ce9d6a..6bb72fe99bd251a1685fed3f663316fb592ddedc 100644
 --- a/net/base/proxy_chain.h
 +++ b/net/base/proxy_chain.h
-@@ -173,6 +173,9 @@ class NET_EXPORT ProxyChain {
+@@ -160,12 +160,18 @@ class NET_EXPORT ProxyChain {
    // for QUIC proxy chains and is not currently supported for multi-proxy
    // chains.
    bool is_get_to_proxy_allowed() const {
@@ -21026,9 +21026,8 @@ index 3f3d20a68fb7bdf4f071a5f8889a16f5a756fda7..b02bc3a77dcb694958b103eb23e6a319
      return is_single_proxy() && (First().is_http() || First().is_https());
    }
  
-@@ -198,6 +201,9 @@ class NET_EXPORT ProxyChain {
-   }
-   int ip_protection_chain_id() const { return ip_protection_chain_id_; }
+   // Returns true if a proxy server list is available.
+   bool IsValid() const { return proxy_server_list_.has_value(); }
  
 +  // A negative opaque id is reserved for a credentialed account-node route.
 +  bool is_aegis_account_node() const { return opaque_data_.value_or(0) < 0; }
@@ -21037,7 +21036,7 @@ index 3f3d20a68fb7bdf4f071a5f8889a16f5a756fda7..b02bc3a77dcb694958b103eb23e6a319
  
    friend bool operator==(const ProxyChain&, const ProxyChain&) = default;
 diff --git a/net/http/http_stream_factory_job_controller.cc b/net/http/http_stream_factory_job_controller.cc
-index 90159800b2d90681197d351f857a1b4a6f09ea4c..e5868b6fa57e7b3c44a68ba8f0c2b07bea053a0b 100644
+index 2783d4d0b573e5767911e0b9314edee9565c3e16..a03cc536fdf3dbaa32b18c9e3e997141a1e8b85e 100644
 --- a/net/http/http_stream_factory_job_controller.cc
 +++ b/net/http/http_stream_factory_job_controller.cc
 @@ -840,6 +840,19 @@ int HttpStreamFactory::JobController::DoResolveProxy() {
@@ -21061,16 +21060,17 @@ index 90159800b2d90681197d351f857a1b4a6f09ea4c..e5868b6fa57e7b3c44a68ba8f0c2b07b
      proxy_info_.UseDirect();
      return OK;
 diff --git a/net/proxy_resolution/proxy_host_matching_rules.cc b/net/proxy_resolution/proxy_host_matching_rules.cc
-index 569a1f231eeaede9ad4fc3bc0895b520c09a5ea5..17cf050d4dabdc17a28df392a976012e93f50b77 100644
+index ef1c9de169e812069ba5ba8e810b9134d068c8e0..e9dd24a63cedae0e7b970f353b88478edadffdb6 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules.cc
 +++ b/net/proxy_resolution/proxy_host_matching_rules.cc
-@@ -4,9 +4,13 @@
+@@ -4,10 +4,14 @@
  
  #include "net/proxy_resolution/proxy_host_matching_rules.h"
  
 +#include <algorithm>
 +#include <vector>
 +
+ #include "base/feature_list.h"
  #include "base/strings/string_tokenizer.h"
  #include "base/strings/string_util.h"
  #include "build/build_config.h"
@@ -21078,8 +21078,8 @@ index 569a1f231eeaede9ad4fc3bc0895b520c09a5ea5..17cf050d4dabdc17a28df392a976012e
  #include "net/base/url_util.h"
  #include "url/gurl.h"
  
-@@ -70,6 +74,137 @@ bool IsIPv4MappedLoopback(const GURL& url) {
-   return ip_address.bytes()[12] == 127;
+@@ -97,6 +101,137 @@ bool IsUnspecifiedIP(const GURL& url) {
+          ConvertIPv4MappedIPv6ToIPv4(ip_address).IsZero();
  }
  
 +// Proxy rules are copied across Mojo by serializing each rule to a string.
@@ -21216,7 +21216,7 @@ index 569a1f231eeaede9ad4fc3bc0895b520c09a5ea5..17cf050d4dabdc17a28df392a976012e
  class BypassSimpleHostnamesRule : public SchemeHostPortMatcherRule {
   public:
    BypassSimpleHostnamesRule() = default;
-@@ -119,6 +254,15 @@ std::unique_ptr<SchemeHostPortMatcherRule> ParseRule(
+@@ -146,6 +281,15 @@ std::unique_ptr<SchemeHostPortMatcherRule> ParseRule(
      return std::make_unique<SubtractImplicitBypassesRule>();
    }
  
@@ -21232,7 +21232,7 @@ index 569a1f231eeaede9ad4fc3bc0895b520c09a5ea5..17cf050d4dabdc17a28df392a976012e
    return SchemeHostPortMatcherRule::FromUntrimmedRawString(raw_untrimmed);
  }
  
-@@ -215,6 +359,10 @@ bool ProxyHostMatchingRules::AddRuleFromString(std::string_view raw_untrimmed) {
+@@ -242,6 +386,10 @@ bool ProxyHostMatchingRules::AddRuleFromString(std::string_view raw_untrimmed) {
    return false;
  }
  
@@ -21244,7 +21244,7 @@ index 569a1f231eeaede9ad4fc3bc0895b520c09a5ea5..17cf050d4dabdc17a28df392a976012e
    matcher_.AddAsLastRule(std::make_unique<SubtractImplicitBypassesRule>());
  }
 diff --git a/net/proxy_resolution/proxy_host_matching_rules.h b/net/proxy_resolution/proxy_host_matching_rules.h
-index 50ae59619c21bafa5ef120d972b05ecfc60fd311..3b3f114f42ee83033dbd0d47991daa3125a60ba3 100644
+index 8d23982a6b56d7ad3695f515ef75ff30cf970f2a..0dc720d740d297f799b4bbada36c6b1c11ab85a6 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules.h
 +++ b/net/proxy_resolution/proxy_host_matching_rules.h
 @@ -88,6 +88,10 @@ class NET_EXPORT ProxyHostMatchingRules {
@@ -21259,7 +21259,7 @@ index 50ae59619c21bafa5ef120d972b05ecfc60fd311..3b3f114f42ee83033dbd0d47991daa31
    // GetRulesToSubtractImplicit() for details.
    void AddRulesToSubtractImplicit();
 diff --git a/net/proxy_resolution/proxy_host_matching_rules_unittest.cc b/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
-index 1a4e1c46499c905db7dc56a438d3443c2614e37d..f13158cec063497639447570bc342182e83cbc1e 100644
+index 81e1a646d4eda434e49ccf7e6a89a402c1405b2d..a793bfbe86f02ecdb91d70b1b0463c2fb255d977 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
 +++ b/net/proxy_resolution/proxy_host_matching_rules_unittest.cc
 @@ -20,6 +20,40 @@
@@ -21340,20 +21340,20 @@ index 84c03f84e7bd267379cebe3e1c4d1b1befbecd1b..b483b5b931bb4689da718e87b38060eb
  }
  
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 7fec06b3586e09f11aaa0f55a9c8b2f370831dbd..79228066252aa0c2ce52ab8471af37ce95a0e2d1 100644
+index b8e4c44459884661aed637befeaa7ce481ab94bf..240bbeedba81c748ef01a5466b0154c1c19d5a78 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
-@@ -116,6 +116,7 @@
- #include "net/traffic_annotation/network_traffic_annotation.h"
+@@ -124,6 +124,7 @@
+ #include "net/url_request/isolated_http_network_session.h"
  #include "net/url_request/static_http_user_agent_settings.h"
  #include "net/url_request/url_request.h"
 +#include "net/proxy_resolution/proxy_info.h"
  #include "net/url_request/url_request_context.h"
  #include "net/url_request/url_request_context_builder.h"
- #include "services/network/brokered_client_socket_factory.h"
-@@ -2250,6 +2251,18 @@ void NetworkContext::CreateWebTransport(
-         net::WebTransportError(net::ERR_NETWORK_ACCESS_REVOKED));
-     return;
+ #include "net/url_request/url_request_http_transaction_factory_override.h"
+@@ -2656,6 +2657,18 @@ void NetworkContext::CreateWebTransport(
+       return;
+     }
    }
 +  // HTTP/3 WebTransport cannot use the account's CONNECT node. Check the
 +  // live exact-site configuration at admission as well as on config changes.
@@ -21370,7 +21370,7 @@ index 7fec06b3586e09f11aaa0f55a9c8b2f370831dbd..79228066252aa0c2ce52ab8471af37ce
    web_transports_.insert(std::make_unique<WebTransport>(
        url, origin, key, fingerprints, application_protocols, congestion_control,
        anticipated_concurrent_incoming_unidirectional_streams,
-@@ -2978,7 +2991,34 @@ URLRequestContextOwner NetworkContext::MakeURLRequestContext(
+@@ -3400,7 +3413,34 @@ URLRequestContextOwner NetworkContext::MakeURLRequestContext(
      builder.set_proxy_delegate(std::make_unique<NetworkServiceProxyDelegate>(
          std::move(params_->initial_custom_proxy_config),
          std::move(params_->custom_proxy_config_client_receiver),
@@ -21607,7 +21607,7 @@ index 39b4f143180050ef9fb749e4577325e2acc06de3..5350ce1d83465a8f46bc599defe83888
    mojo::Receiver<mojom::CustomProxyConfigClient> receiver_;
    mojo::Remote<mojom::CustomProxyConnectionObserver> observer_;
 diff --git a/services/network/network_service_proxy_delegate_unittest.cc b/services/network/network_service_proxy_delegate_unittest.cc
-index b9567323881c927e652c1c1fa88112321f595465..bc1301aa71e7a75be786eacb089ab2cc16753aa7 100644
+index 70ca924c59353bcf1b99120647ce9deb558e2a4d..902bcba66f2cae7e12c839d356f8a4e6d5c45cd9 100644
 --- a/services/network/network_service_proxy_delegate_unittest.cc
 +++ b/services/network/network_service_proxy_delegate_unittest.cc
 @@ -257,6 +257,82 @@ void DoNotCallCallback(
@@ -21694,7 +21694,7 @@ index b9567323881c927e652c1c1fa88112321f595465..bc1301aa71e7a75be786eacb089ab2cc
    auto config = mojom::CustomProxyConfig::New();
    config->rules.ParseFromString("https://proxy");
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index 8cff0e93d7b9cd615e67cdf5c428075ae8f30051..395fb61bf946a2b038bca7f1eba1337b1401f417 100644
+index a03063d07532d770e39bcf4b57b319d7f9b6f57d..79b2b25479b3425877c247e9a5d89b016bfdfd9f 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -1958,6 +1958,11 @@ void URLLoader::ContinueWithoutCertificate() {
@@ -21710,7 +21710,7 @@ index 8cff0e93d7b9cd615e67cdf5c428075ae8f30051..395fb61bf946a2b038bca7f1eba1337b
    client_cert_responder_receiver_.reset();
    url_request_->CancelWithError(net::ERR_SSL_CLIENT_AUTH_CERT_NEEDED);
 diff --git a/services/network/url_loader.h b/services/network/url_loader.h
-index bf23e0501ab27d51e00c6f30b917088d86e7f6af..e2dfed872d35b21055b47263d90ee40edadd43c5 100644
+index dfe089d273f274e8091328f10ca7dec12bc33f96..e6842965da33c27d35e10364a34a89b7c199ba6a 100644
 --- a/services/network/url_loader.h
 +++ b/services/network/url_loader.h
 @@ -296,6 +296,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) URLLoader
@@ -21724,7 +21724,7 @@ index bf23e0501ab27d51e00c6f30b917088d86e7f6af..e2dfed872d35b21055b47263d90ee40e
  
    static const void* const kUserDataKey;
 diff --git a/services/network/web_transport.h b/services/network/web_transport.h
-index 13b5d0a7dab158403ad0ea6ada1d911c823ae6c8..c4dc34f10e6b10f77bed954dfcf61c3e4dd69f82 100644
+index d634afa4e99ccbd08b6bdb0d8ad61fa871e44eda..ce45f620549395c4ae9f2051f03d6023ae7fe5f8 100644
 --- a/services/network/web_transport.h
 +++ b/services/network/web_transport.h
 @@ -79,6 +79,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) WebTransport final
@@ -21736,7 +21736,7 @@ index 13b5d0a7dab158403ad0ea6ada1d911c823ae6c8..c4dc34f10e6b10f77bed954dfcf61c3e
    // mojom::WebTransport implementation:
    void SendDatagram(base::span<const uint8_t> data,
 diff --git a/services/network/web_transport_unittest.cc b/services/network/web_transport_unittest.cc
-index d772fc73dc6fe86416c38712e3eebd6ac908beb7..b8c5ab64a8f0e8f69e8913c0a065a32fe79d6bf7 100644
+index c5ac2216f6fb434c1eda1ca69316e1453a795077..968012e62b24cd7c4937a1dd36dda9411b939c65 100644
 --- a/services/network/web_transport_unittest.cc
 +++ b/services/network/web_transport_unittest.cc
 @@ -520,7 +520,8 @@ class WebTransportTest : public testing::TestWithParam<std::string_view> {
@@ -21868,7 +21868,7 @@ index d772fc73dc6fe86416c38712e3eebd6ac908beb7..b8c5ab64a8f0e8f69e8913c0a065a32f
    base::test::ScopedFeatureList scoped_features(
        features::kLocalNetworkAccessChecksWebTransport);
 diff --git a/services/network/websocket.h b/services/network/websocket.h
-index 9f43433df0dde8b84ab9a24e1acf591210cf722d..707d8837d3ff3138cc4170053546c16b8eb8578c 100644
+index dc15bf76e49efbe29b96a14a8cbc78a0f1c4d023..57bd6512af9d5977654bfd69ee62a02a32493026 100644
 --- a/services/network/websocket.h
 +++ b/services/network/websocket.h
 @@ -99,6 +99,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) WebSocket : public mojom::WebSocket {
@@ -21898,7 +21898,7 @@ index 87bfb101e8339f4812c7e6a69e9cd0dddc5cfdc3..ef4e8320bcc6f9aeb33c0752a86165ea
    auto it = connections_.find(impl);
    if (it == connections_.end()) {
 diff --git a/services/network/websocket_factory.h b/services/network/websocket_factory.h
-index 406cef12a1716586a0117d5bf70cd5fc99ce9c44..87b3135c525165d04f183cf7a16f521704fc3567 100644
+index e5ba0dde7ea14688631b50b01916d99edc60e467..896fabc4c3ce66ba3083722ee3dceea38d7c31d2 100644
 --- a/services/network/websocket_factory.h
 +++ b/services/network/websocket_factory.h
 @@ -8,6 +8,7 @@
@@ -21918,7 +21918,7 @@ index 406cef12a1716586a0117d5bf70cd5fc99ce9c44..87b3135c525165d04f183cf7a16f5217
    // Creates synthetic WEBSOCKET_ALIVE NetLog entries for pre-existing
    // WebSocket connections. Called when NetLog capture starts to provide
 diff --git a/third_party/blink/public/common/BUILD.gn b/third_party/blink/public/common/BUILD.gn
-index 7baef4adc0b2438797a550b0dbaaad63ba33edef..b5a00717cba49cd291823b26a4dbe9a34a12835d 100644
+index b104ce5c79f462d07aad2fe63f6c677be4b59b91..0f02ba57c3d04a6bc70c8f2cf3f5bd2fbf161d64 100644
 --- a/third_party/blink/public/common/BUILD.gn
 +++ b/third_party/blink/public/common/BUILD.gn
 @@ -9,6 +9,7 @@ import("//build/config/rust.gni")
@@ -21960,7 +21960,7 @@ index 0000000000000000000000000000000000000000..d429d685f996bf73735e17a7ab9a2c53
 +  aegis_android_internal_access_options = false
 +}
 diff --git a/third_party/blink/public/mojom/frame/frame.mojom b/third_party/blink/public/mojom/frame/frame.mojom
-index 3c4d724903f522ac5bb1478f9528cbb774d2f808..2f51dc6dd78563b6346f105d22d2050d867694e2 100644
+index 5a4e16326fd790e01ee79c9ae8fd1389e5792365..b3c343c0cd353fef6c972571072ffff525b5437f 100644
 --- a/third_party/blink/public/mojom/frame/frame.mojom
 +++ b/third_party/blink/public/mojom/frame/frame.mojom
 @@ -493,6 +493,12 @@ interface LocalFrameHost {
@@ -21977,7 +21977,7 @@ index 3c4d724903f522ac5bb1478f9528cbb774d2f808..2f51dc6dd78563b6346f105d22d2050d
    [Sync]
    RunModalAlertDialog(mojo_base.mojom.String16 alert_message,
 diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
-index 5408d5fdec9ffda1c2d555cdc92782b07d86eea3..f168281f5ff2e30f8985546f9cf115839c347768 100644
+index ffbe1a411258f420ad422ad89f094b5f89b20254..d0c3acd5bce023abd744922df9a265539e4b720b 100644
 --- a/third_party/blink/renderer/core/BUILD.gn
 +++ b/third_party/blink/renderer/core/BUILD.gn
 @@ -437,6 +437,7 @@ component("core") {
@@ -21989,18 +21989,19 @@ index 5408d5fdec9ffda1c2d555cdc92782b07d86eea3..f168281f5ff2e30f8985546f9cf11583
      "//third_party/blink/public/strings",
      "//third_party/blink/public/strings:generate_permission_element_strings_mono_grd",
 diff --git a/third_party/blink/renderer/core/loader/frame_loader.cc b/third_party/blink/renderer/core/loader/frame_loader.cc
-index e9c4d9c68fc837d5bd63e166a2328518c40ae49c..b0ce747260513fbd3173a20ecbcf6977303732d1 100644
+index e9fcd70bb64cfe7d59444773bf9c52d47b967f25..93f89e6634530203b20c975b5b57f1daf647384b 100644
 --- a/third_party/blink/renderer/core/loader/frame_loader.cc
 +++ b/third_party/blink/renderer/core/loader/frame_loader.cc
-@@ -52,6 +52,7 @@
+@@ -52,6 +52,8 @@
  #include "services/network/public/cpp/features.h"
  #include "services/network/public/cpp/web_sandbox_flags.h"
  #include "services/network/public/mojom/web_sandbox_flags.mojom-blink.h"
 +#include "third_party/blink/public/common/aegis_android_access_buildflags.h"
- #include "third_party/blink/public/common/features.h"
++#include "third_party/blink/public/common/features.h"
  #include "third_party/blink/public/common/storage_key/storage_key.h"
  #include "third_party/blink/public/common/user_agent/user_agent_metadata.h"
-@@ -449,6 +450,17 @@ void FrameLoader::DispatchUnloadEventAndFillOldDocumentInfoIfNeeded(
+ #include "third_party/blink/public/mojom/fetch/fetch_api_request.mojom-blink.h"
+@@ -446,6 +448,17 @@ void FrameLoader::DispatchUnloadEventAndFillOldDocumentInfoIfNeeded(
  }
  
  void FrameLoader::DidExplicitOpen() {
@@ -22019,7 +22020,7 @@ index e9c4d9c68fc837d5bd63e166a2328518c40ae49c..b0ce747260513fbd3173a20ecbcf6977
    if (initial_empty_document_status_ ==
        InitialEmptyDocumentStatus::kInitialOrSynchronousAboutBlank) {
 diff --git a/third_party/blink/renderer/core/testing/fake_local_frame_host.cc b/third_party/blink/renderer/core/testing/fake_local_frame_host.cc
-index a34c5f3ba49afd247d5dd427a190b7c64d48fd41..73a07c80bfe7afe4ae60ed42fdb177cdaf7533d4 100644
+index cb50a982b2fa9bf2c2215eea5848b9ec3f46fdf4..cb5a73d02f31b81eaf4f1948fdd1395e43613694 100644
 --- a/third_party/blink/renderer/core/testing/fake_local_frame_host.cc
 +++ b/third_party/blink/renderer/core/testing/fake_local_frame_host.cc
 @@ -123,6 +123,8 @@ void FakeLocalFrameHost::ForwardResourceTimingToParent(
@@ -22032,7 +22033,7 @@ index a34c5f3ba49afd247d5dd427a190b7c64d48fd41..73a07c80bfe7afe4ae60ed42fdb177cd
      const String& alert_message,
      bool disable_third_party_subframe_suppresion,
 diff --git a/third_party/blink/renderer/core/testing/fake_local_frame_host.h b/third_party/blink/renderer/core/testing/fake_local_frame_host.h
-index 8ad2e8846becb3b992d77e83997c3ef1ac0a8180..edf918c738a0e2d3ca8ef8f559d3ae8012b9d0af 100644
+index d7b8bf69b146e384a60e49d8c5912755f1729ed1..64923e8c76ce5c06b58c55298cebd2ba71dcae5e 100644
 --- a/third_party/blink/renderer/core/testing/fake_local_frame_host.h
 +++ b/third_party/blink/renderer/core/testing/fake_local_frame_host.h
 @@ -98,6 +98,7 @@ class FakeLocalFrameHost : public mojom::blink::LocalFrameHost {

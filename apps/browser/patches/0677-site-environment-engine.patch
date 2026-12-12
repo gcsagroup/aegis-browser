@@ -32,7 +32,7 @@ Content-Transfer-Encoding: 8bit
  21 files changed, 425 insertions(+), 13 deletions(-)
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
-index 0fdcdea91ebf257c366647ac33e706678a62273c..7c6a3c8226cef4ad3eb6e83289892e39600ac7cd 100644
+index 7ade6fc56523dac8512f00b00aab51ae638dbf95..1383900677820b2ed54f53a99c2adc85b2b82caf 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
 @@ -390,5 +390,24 @@ public class ChromeSiteSettingsDelegate implements SiteSettingsDelegate {
@@ -61,7 +61,7 @@ index 0fdcdea91ebf257c366647ac33e706678a62273c..7c6a3c8226cef4ad3eb6e83289892e39
      }
  }
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index b1fa1810272e541905f9ac1536eeb39d28ded7fa..335587ee38d673ea0fad17d8dfc8a727d34cd6e4 100644
+index 0cd6a56b1510e9eb014269e5cd10000c22c278ad..a67637764dc42014161eeb8db4f23deed67060a8 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -6275,10 +6275,14 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
@@ -199,7 +199,7 @@ index 6f0fc2b211e85dac59c84fdeedeafded0301d086..49e807bbddfa97d26f9362d59c7fc293
      private void setupContentSettingsPreferences() {
          Preference permissionsHeaderPref = findPreference(PREF_PERMISSIONS_HEADER);
 diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
-index c97b6e5363ae6cb30a390d9c722006b713c3c88b..d0e2a9a85c7adf99845c6cf9a78fdc06d78276fd 100644
+index 7348e24ca93fde81f048f28869eb84c944379fd4..54294c8bafa2be5460d488b7a9af9263577ef18d 100644
 --- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
 +++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
 @@ -217,4 +217,14 @@ public interface SiteSettingsDelegate {
@@ -218,7 +218,7 @@ index c97b6e5363ae6cb30a390d9c722006b713c3c88b..d0e2a9a85c7adf99845c6cf9a78fdc06
 +    }
  }
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index d53a27e60659e98282b857d8968951f70f9f68d6..0855be0e8008686f832dea508e4cd48c582fa3a1 100644
+index 8c70e6b6bbedd53cba289e51643e6fe3ce1c3f1e..bfddc67f1fc938fb3fe26ecb714ab73c91292f28 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
 @@ -363,7 +363,7 @@ bool UsesSiteContentLanguage(const FrameTreeNode& frame_tree_node) {
@@ -292,7 +292,7 @@ index d53a27e60659e98282b857d8968951f70f9f68d6..0855be0e8008686f832dea508e4cd48c
    // |request_headers_| comes from |begin_params_|. Clear |request_headers_| now
    // so that if |request_headers_| are needed, they will be updated.
 diff --git a/content/browser/service_worker/service_worker_loader_helpers.cc b/content/browser/service_worker/service_worker_loader_helpers.cc
-index c3ed0598e7d1557c0974c9f7d404e4c0d54ab4c2..0dc5eaf217f3e7e6cbb0b5c84eaaba56ae38ebbd 100644
+index 554875d6354b313d413cd40cd1a23a19cc9accff..2e71f06734fa8925e771d796b71347b1ad867f21 100644
 --- a/content/browser/service_worker/service_worker_loader_helpers.cc
 +++ b/content/browser/service_worker/service_worker_loader_helpers.cc
 @@ -26,6 +26,7 @@
@@ -306,7 +306,7 @@ index c3ed0598e7d1557c0974c9f7d404e4c0d54ab4c2..0dc5eaf217f3e7e6cbb0b5c84eaaba56
 @@ -300,6 +301,18 @@ network::ResourceRequest CreateRequestForServiceWorkerScript(
        &request.headers, &browser_context,
        /*should_update_existing_headers=*/false, renderer_preferences,
-       /*is_for_worker_script=*/true);
+       BrowserInitiatedRequestSource::kWorkerScript);
 +  // 服务工作线程脚本按自己的地址取语言，不继承注册页面。
 +  if (request.url.SchemeIsHTTPOrHTTPS()) {
 +    if (auto* delegate =
@@ -323,21 +323,21 @@ index c3ed0598e7d1557c0974c9f7d404e4c0d54ab4c2..0dc5eaf217f3e7e6cbb0b5c84eaaba56
    // Set the accept header to '*/*'.
    // https://fetch.spec.whatwg.org/#concept-fetch
 diff --git a/content/browser/worker_host/worker_script_fetcher.cc b/content/browser/worker_host/worker_script_fetcher.cc
-index 08b9f7418f22bcec2081729f49b7924a6ded27eb..aa768d599421942a06ef7f87064b1e02e2960b55 100644
+index 6df3a0fcea214d0859172e3e6cc702d37fdc6a67..a8fb99a546de699d4f77cc273e019164570702bb 100644
 --- a/content/browser/worker_host/worker_script_fetcher.cc
 +++ b/content/browser/worker_host/worker_script_fetcher.cc
-@@ -33,6 +33,7 @@
+@@ -31,6 +31,7 @@
+ #include "content/browser/worker_host/worker_script_loader.h"
  #include "content/browser/worker_host/worker_script_loader_factory.h"
- #include "content/common/features.h"
  #include "content/public/browser/browser_context.h"
 +#include "content/public/browser/reduce_accept_language_controller_delegate.h"
  #include "content/public/browser/browser_thread.h"
  #include "content/public/browser/child_process_host.h"
  #include "content/public/browser/content_browser_client.h"
-@@ -126,6 +127,18 @@ void AddAdditionalRequestHeaders(network::ResourceRequest* resource_request,
+@@ -124,6 +125,18 @@ void AddAdditionalRequestHeaders(network::ResourceRequest* resource_request,
        &resource_request->headers, browser_context,
        /*should_update_existing_headers=*/false, renderer_preferences,
-       /*is_for_worker_script=*/true);
+       BrowserInitiatedRequestSource::kWorkerScript);
 +  // 按脚本最终发给的站点写语言，不用创建页面的语言覆盖别的站点。
 +  if (resource_request->url.SchemeIsHTTPOrHTTPS()) {
 +    if (auto* delegate =
@@ -354,35 +354,19 @@ index 08b9f7418f22bcec2081729f49b7924a6ded27eb..aa768d599421942a06ef7f87064b1e02
  
  // Build `PolicyContainerPolicies` from the worker script response headers or
 diff --git a/content/public/browser/reduce_accept_language_controller_delegate.h b/content/public/browser/reduce_accept_language_controller_delegate.h
-index 711fced58494d94f3c8b266e9d9abbf5c542bb9d..72e645a3ed1d9e34fbfafdf7956b6c04d7097a4d 100644
+index a131ddea492809e7d77809b66c406d994d31d34f..8dd2274b31fe3c69d749ee318cf3729e18a1e2f4 100644
 --- a/content/public/browser/reduce_accept_language_controller_delegate.h
 +++ b/content/public/browser/reduce_accept_language_controller_delegate.h
 @@ -20,6 +20,9 @@ class CONTENT_EXPORT ReduceAcceptLanguageControllerDelegate {
    // 用户为顶层网页明确选择的内容语言；空值保留默认协商行为。
-   virtual std::string GetSiteContentLanguage(const url::Origin& origin);
+   virtual std::string GetSiteContentLanguage(const url::Origin& origin) { return {}; }
  
 +  // 用户为本站选择的 User-Agent；空值沿用浏览器原来的标识。
-+  virtual std::string GetSiteUserAgent(const url::Origin& origin);
++  virtual std::string GetSiteUserAgent(const url::Origin& origin) { return {}; }
 +
    // Get which language was persisted for the given origin, if any.
    virtual std::optional<std::string> GetReducedLanguage(
        const url::Origin& origin) = 0;
-diff --git a/content/public/browser/reduce_accept_language_utils.cc b/content/public/browser/reduce_accept_language_utils.cc
-index 06768880662e1d197fc41909c362530a8f0adbad..cda52ddd292b34fb76d6cb52885fc3b9d399ef14 100644
---- a/content/public/browser/reduce_accept_language_utils.cc
-+++ b/content/public/browser/reduce_accept_language_utils.cc
-@@ -47,6 +47,11 @@ std::string ReduceAcceptLanguageControllerDelegate::GetSiteContentLanguage(
-   return {};
- }
- 
-+std::string ReduceAcceptLanguageControllerDelegate::GetSiteUserAgent(
-+    const url::Origin& origin) {
-+  return {};
-+}
-+
- ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult() =
-     default;
- ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult(
 diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
 index 83f427c5ec9b75cbf41935af9935f9fa293ea11c..48c6fbf05e0314d4904bdc206fa001a19bcc814f 100644
 --- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
@@ -414,7 +398,7 @@ index 83f427c5ec9b75cbf41935af9935f9fa293ea11c..48c6fbf05e0314d4904bdc206fa001a1
    // We need to check the ReduceUserAgentMinorVersion feature flag for
    // Android WebView, which does not currently ship a reduced User-Agent.
 diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
-index 3c8005efb96d163df749c15765bcec4d0e3be691..a9626ee30bb7d7e73fbb0dd66b0bef9b958ab79c 100644
+index 02f36e53043d74dc05f694dd1959898c69be766f..189ff9cd5d6ad2a09816c827651ffd45c27b5d54 100644
 --- a/third_party/blink/renderer/core/frame/local_dom_window.cc
 +++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
 @@ -26,6 +26,8 @@
@@ -723,7 +707,7 @@ index d62adcc1724e2d6ae6e39d265fd7c31be5d915fd..42d49e7224103ff06d05e486ee143a29
    HeapMojoRemote<device::mojom::blink::Geolocation> geolocation_;
    HeapMojoRemote<mojom::blink::GeolocationService> geolocation_service_;
 diff --git a/third_party/blink/renderer/core/loader/frame_loader.cc b/third_party/blink/renderer/core/loader/frame_loader.cc
-index e9c4d9c68fc837d5bd63e166a2328518c40ae49c..4b106db669893b963e878f6f90579cfeaa5a2fc2 100644
+index e9fcd70bb64cfe7d59444773bf9c52d47b967f25..c202ce49b50d4d177e1a6302cd712b74513455ea 100644
 --- a/third_party/blink/renderer/core/loader/frame_loader.cc
 +++ b/third_party/blink/renderer/core/loader/frame_loader.cc
 @@ -36,6 +36,8 @@
@@ -759,19 +743,19 @@ index e9c4d9c68fc837d5bd63e166a2328518c40ae49c..4b106db669893b963e878f6f90579cfe
  
  std::optional<blink::UserAgentMetadata> FrameLoader::UserAgentMetadata() const {
 diff --git a/third_party/blink/renderer/core/workers/worker_global_scope.cc b/third_party/blink/renderer/core/workers/worker_global_scope.cc
-index c34c1f7f0ae060946720feafbc84229286fe5355..54aa181aaa371655b38b4801bf6467fa030b9002 100644
+index 22c02e5d2672db7928e490946187e01d4234a29f..ff4bbbdedb98d6853ecbd804a51423f5d240d7ba 100644
 --- a/third_party/blink/renderer/core/workers/worker_global_scope.cc
 +++ b/third_party/blink/renderer/core/workers/worker_global_scope.cc
-@@ -27,6 +27,8 @@
- 
+@@ -28,6 +28,8 @@
  #include "third_party/blink/renderer/core/workers/worker_global_scope.h"
  
+ #include "base/feature_list.h"
 +#include "third_party/blink/public/common/aegis/fingerprint_guard.h"
 +
  #include "base/memory/scoped_refptr.h"
  #include "base/metrics/histogram_functions.h"
  #include "base/trace_event/typed_macros.h"
-@@ -204,12 +206,32 @@ const KURL& WorkerGlobalScope::BaseURL() const {
+@@ -206,12 +208,32 @@ const KURL& WorkerGlobalScope::BaseURL() const {
    return Url();
  }
  
@@ -819,7 +803,7 @@ index 96a02a306e6ae2451e66be46cf8a17f41c32b133..75720de5a29c55c40d7ca5488dd79b4d
    HttpsState GetHttpsState() const override { return https_state_; }
    scheduler::WorkerScheduler* GetScheduler() final;
 diff --git a/third_party/blink/renderer/core/workers/worklet_global_scope.cc b/third_party/blink/renderer/core/workers/worklet_global_scope.cc
-index 951c6db4b56ec5e101fe9b8e576a64076c394489..e27b76f57d5b7286d997bb19394fd5838407f47f 100644
+index 15d771e0e6c77488d9c77e1973c4bb6bbe8711e6..0714932be17da5886bae69884e91676127ac7ae8 100644
 --- a/third_party/blink/renderer/core/workers/worklet_global_scope.cc
 +++ b/third_party/blink/renderer/core/workers/worklet_global_scope.cc
 @@ -4,6 +4,8 @@

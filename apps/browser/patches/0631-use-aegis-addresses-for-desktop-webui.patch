@@ -5,7 +5,7 @@ Subject: [PATCH] Use Aegis addresses for desktop WebUI navigation and sharing
 
 
 diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
-index 41b9617aecdd43ae7cd476027ae02489df868e74..2e13a5b1a48197a0685ab206c25764018b18dffc 100644
+index 75b278c8009c2e0eb34503abc915ab5b1f31e357..6812f484ccc7423316fee8feb61f80dfd0440ac5 100644
 --- a/chrome/browser/ui/browser_commands.cc
 +++ b/chrome/browser/ui/browser_commands.cc
 @@ -194,6 +194,7 @@
@@ -27,7 +27,7 @@ index 41b9617aecdd43ae7cd476027ae02489df868e74..2e13a5b1a48197a0685ab206c2576401
  #if !BUILDFLAG(IS_ANDROID)
    if (toast_features::IsEnabled(toast_features::kLinkCopiedToast)) {
 diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
-index 335b892348183e78450ddfb32974bf26480f8037..c4324e388d7f7442b23f7a7b5ced12ea37567a7a 100644
+index 29e1385322f7f62545fdc9a5fa6805c6925cba90..0eec9d16c9c74a934eb5b9cbbe5e2165f6b2134d 100644
 --- a/chrome/browser/ui/navigator/BUILD.gn
 +++ b/chrome/browser/ui/navigator/BUILD.gn
 @@ -62,6 +62,7 @@ source_set("impl") {
@@ -39,7 +39,7 @@ index 335b892348183e78450ddfb32974bf26480f8037..c4324e388d7f7442b23f7a7b5ced12ea
      "//ui/base",
      "//url",
 diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
-index d5d5691f0b7dfdb1a8cc5671537826262c96addd..daccc4333b10fd385e8cea4fc86eeeff1ecc9f6e 100644
+index 3dd21b8a25d8f5153d21d6cfe3bfbb9968b258f5..1bc0c4d911e1300d86e6380f1b254f4e78241e2b 100644
 --- a/chrome/browser/ui/navigator/browser_navigator.cc
 +++ b/chrome/browser/ui/navigator/browser_navigator.cc
 @@ -65,6 +65,7 @@
@@ -69,7 +69,7 @@ index d5d5691f0b7dfdb1a8cc5671537826262c96addd..daccc4333b10fd385e8cea4fc86eeeff
    if (source_browser) {
      params->initiating_profile = source_browser->GetProfile();
 diff --git a/chrome/browser/ui/navigator/browser_navigator_browsertest.cc b/chrome/browser/ui/navigator/browser_navigator_browsertest.cc
-index ce1ecbab7020155d2f1d8f48e0832e15f71ecec9..9bb235d1e8cde460cfd2d1c30762708799d5292d 100644
+index fb49fc00a17ccf97fc6869cc3bd253f6aa291b01..6b65c615cd8c9a15d87a29d973f31c68c4a59a5b 100644
 --- a/chrome/browser/ui/navigator/browser_navigator_browsertest.cc
 +++ b/chrome/browser/ui/navigator/browser_navigator_browsertest.cc
 @@ -356,6 +356,25 @@ BrowserWindowInterface* BrowserNavigatorTest::NavigateHelper(
@@ -181,7 +181,7 @@ index 19ac152130bcf406d7c5263b54d66297f6bfb3e7..9816ee03c0801262bd3269fc7c793f94
    const std::u16string kAbout = url::kAboutScheme16;
    const std::u16string kEmbedder = kEmbedderAboutScheme16;
 diff --git a/components/omnibox/browser/location_bar_model_impl.cc b/components/omnibox/browser/location_bar_model_impl.cc
-index 5445f8e5356969c240ef7c39e72cf064341b2c5b..bb8ac6dfbca8cd8c6eabcc7688c0636f515b4825 100644
+index 2222edd64594af45c5b21048018d30b9ac54e767..2f06d3b1b3a174257a62cc65c662a65ef617481f 100644
 --- a/components/omnibox/browser/location_bar_model_impl.cc
 +++ b/components/omnibox/browser/location_bar_model_impl.cc
 @@ -5,6 +5,7 @@
@@ -192,14 +192,14 @@ index 5445f8e5356969c240ef7c39e72cf064341b2c5b..bb8ac6dfbca8cd8c6eabcc7688c0636f
  
  #include "base/check.h"
  #include "base/feature_list.h"
-@@ -23,6 +24,7 @@
+@@ -20,6 +21,7 @@
  #include "components/search_engines/template_url_service.h"
  #include "components/security_state/core/security_state.h"
  #include "components/strings/grit/components_strings.h"
 +#include "components/url_formatter/url_fixer.h"
+ #include "components/web_distiller/core/url_constants.h"
+ #include "components/web_distiller/core/url_utils.h"
  #include "net/cert/cert_status_flags.h"
- #include "net/cert/x509_certificate.h"
- #include "net/ssl/ssl_connection_status_flags.h"
 @@ -147,12 +149,19 @@ std::u16string LocationBarModelImpl::GetFormattedURL(
    // Note that we can't unescape spaces here, because if the user copies this
    // and pastes it into another program, that program may think the URL ends at
@@ -233,17 +233,17 @@ index 5445f8e5356969c240ef7c39e72cf064341b2c5b..bb8ac6dfbca8cd8c6eabcc7688c0636f
  
  bool LocationBarModelImpl::ShouldDisplayURL() const {
 diff --git a/components/omnibox/browser/location_bar_model_impl_unittest.cc b/components/omnibox/browser/location_bar_model_impl_unittest.cc
-index c86568c2fef0d779b77021d89d36d3ce59e61338..7204058573f5a0d1cf601e5bb25d8fdf101c4516 100644
+index ee9794782e1f39e57d550a40269e80e9b2a1ae23..e3253038316fc98d0a9a5c97c885abf6bc2fa1aa 100644
 --- a/components/omnibox/browser/location_bar_model_impl_unittest.cc
 +++ b/components/omnibox/browser/location_bar_model_impl_unittest.cc
-@@ -16,6 +16,7 @@
+@@ -14,6 +14,7 @@
  #include "components/omnibox/common/omnibox_features.h"
  #include "components/omnibox/common/omnibox_focus_state.h"
  #include "components/search_engines/template_url_service.h"
 +#include "components/url_formatter/url_fixer.h"
+ #include "components/web_distiller/core/url_constants.h"
+ #include "components/web_distiller/core/url_utils.h"
  #include "testing/gmock/include/gmock/gmock.h"
- #include "testing/gtest/include/gtest/gtest.h"
- #include "ui/base/ui_base_features.h"
 @@ -141,6 +142,18 @@ class LocationBarModelImplTest : public testing::Test {
    LocationBarModelImpl model_;
  };
@@ -294,21 +294,21 @@ index c86568c2fef0d779b77021d89d36d3ce59e61338..7204058573f5a0d1cf601e5bb25d8fdf
  }
  
 diff --git a/components/omnibox/browser/omnibox_text_util.cc b/components/omnibox/browser/omnibox_text_util.cc
-index 58610fbc031d79a04512b8f148d1e48253cacd62..649f3fa743fc148a215efc4600082a1c3dd6ac1c 100644
+index 8203a5a643ecfb0afc41ba04a6322ace6821b7af..75b1067cebc49fe8eec9d78b267636254dfb71c8 100644
 --- a/components/omnibox/browser/omnibox_text_util.cc
 +++ b/components/omnibox/browser/omnibox_text_util.cc
 @@ -15,6 +15,7 @@
- #include "components/omnibox/browser/autocomplete_match.h"
  #include "components/omnibox/browser/location_bar_model_util.h"
  #include "components/omnibox/browser/omnibox_client.h"
+ #include "components/strings/grit/components_strings.h"
 +#include "components/url_formatter/url_fixer.h"
+ #include "components/web_distiller/core/url_constants.h"
+ #include "components/web_distiller/core/url_utils.h"
  #include "content/public/common/url_constants.h"
- #include "third_party/metrics_proto/omnibox_event.pb.h"
- #include "url/gurl.h"
-@@ -179,7 +180,12 @@ void AdjustTextForCopy(
-       *url_from_text = contextual_tasks_inner_frame_url;
-     }
- 
+@@ -198,7 +199,12 @@ void AdjustTextForCopy(
+     *url_from_text = GetUrlForCopyOfUnmodifiedText(
+         navigation_entry_url, contextual_tasks_inner_frame_url);
+     *write_url = true;
 -    *text = base::UTF8ToUTF16(url_from_text->spec());
 +    *text = url_formatter::AegisWebUIDisplayText(
 +        base::UTF8ToUTF16(url_from_text->spec()));
@@ -320,7 +320,7 @@ index 58610fbc031d79a04512b8f148d1e48253cacd62..649f3fa743fc148a215efc4600082a1c
    }
  
 diff --git a/components/omnibox/browser/omnibox_text_util_unittest.cc b/components/omnibox/browser/omnibox_text_util_unittest.cc
-index 1efb5ec436c9b45c382c63d395f15fc8877e946e..0c452b24f10efab954475e80063e2acc56bf67b1 100644
+index d28e5c0bd0f82346c7a96fc8ee58b5af2a8335c2..733f2565cc09675d5caa6b3085972ffbdba13612 100644
 --- a/components/omnibox/browser/omnibox_text_util_unittest.cc
 +++ b/components/omnibox/browser/omnibox_text_util_unittest.cc
 @@ -2,6 +2,7 @@
@@ -512,7 +512,7 @@ index 1ea42f51009fb6f76242a3a3257d5f8018a6c0cd..8552a34d1a2ce118357d46d0dfc2d0bb
    </ul>` : ''}`;
  }
 diff --git a/components/webui/chrome_urls/resources/chrome_urls.html b/components/webui/chrome_urls/resources/chrome_urls.html
-index b36a3ef9be1a807bcf00f9234bc2b3228f9d64fc..a84ae0cf16e8b04b50b69e67ef8f854e28266cb6 100644
+index 09beee59cb13768d64c15f3917da8b95b8ad9fe1..1ab9ed4a504ba1b51b17408cd128924f78e7fc50 100644
 --- a/components/webui/chrome_urls/resources/chrome_urls.html
 +++ b/components/webui/chrome_urls/resources/chrome_urls.html
 @@ -11,7 +11,7 @@
@@ -522,5 +522,5 @@ index b36a3ef9be1a807bcf00f9234bc2b3228f9d64fc..a84ae0cf16e8b04b50b69e67ef8f854e
 -    <title>Chrome URLs</title>
 +    <title>Aegis URLs</title>
  <if expr="is_ios">
-     <script src="chrome://resources/js/ios/mojo_api.js"></script>
+     <script type="module" src="chrome://resources/js/ios/mojo_api.js"></script>
  </if>

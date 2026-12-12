@@ -28,7 +28,7 @@ index bfd46b7d8e2f9f4a1ac743590f9fbebab2889d8c..1544d09ef0a37644491db7bfe0e92fe2
  #include "base/files/file_util.h"
  #include "base/threading/thread_restrictions.h"
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index e8644aa2bdadb93606630f9443dc7c83cc299177..046402ee0960e3d645c174fbd9e80c851c968c03 100644
+index 4583f7047b2e7cb57d443b883b01ab8c766034d2..754d8ac4d5b9190857a9060d0529ec62a1823602 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -688,6 +688,7 @@ if (!is_android) {

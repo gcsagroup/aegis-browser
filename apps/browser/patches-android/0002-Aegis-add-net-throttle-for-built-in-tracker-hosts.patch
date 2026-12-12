@@ -9,17 +9,17 @@ via URLLoaderThrottle in both browser and renderer paths.
 ---
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 9b173a2ea4c6b11e5079cabf7a31ec8a24bb08da..3ffcbff9c7362f770d54e6cb79aeddacde94df4d 100644
+index 70e476d9b1e45264381e2a789e9c712252760269..15fc262763f7f2b73d93b4c05cfe23a80e308b72 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1092,6 +1092,7 @@ source_set("core") {
+@@ -1087,6 +1087,7 @@ source_set("core") {
      ":universal_web_contents_observers",
      "//base/allocator:buildflags",
      "//build/config/linux/dbus:buildflags",
 +    "//chrome/browser/aegis",
      "//chrome/browser/accessibility",
+     "//chrome/browser/accessibility/accessibility_prefs",
      "//chrome/browser/actor",
-     "//chrome/browser/actor:impl",
 diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
 index cdc61302baab5e79eff1a8934869a7994c080a9f..7af9ba36640c49a22bc39f73f53cfac7f0860c72 100644
 --- a/chrome/browser/aegis/BUILD.gn
@@ -107,7 +107,7 @@ index fb76c457df3ea6db3ee3447c1ebe149fc9d83ef4..1cb917885cbc483fae2d7c8b3c8b54bc
   private:
    friend struct base::DefaultSingletonTraits<AegisService>;
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 565bd580ba6172469d31079a4e455eb05020488c..263ae8524b8840043f5fd6105c0fe04457f28661 100644
+index 2437a87460c0861438e737e62f55cfea984c5958..de2027041307cadc9551c2adab9e3d0363332269 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -3,6 +3,7 @@
@@ -389,7 +389,7 @@ index 0000000000000000000000000000000000000000..4a2c3cca836d03bf236db0b3ab3a0108
 +
 +#endif  // CHROME_COMMON_AEGIS_BUILTIN_TRACKER_HOSTS_H_
 diff --git a/chrome/renderer/BUILD.gn b/chrome/renderer/BUILD.gn
-index dab2e49bb9720a5392e35750489ae55d923e162d..70c9ca2176774ab38b4438a6936ed19fdef61fc0 100644
+index 00fb18e0d1bf9ee3c1d24075472727bd3adefe01..7fd1a9db7d62ba25eac8facef56ff162d36a1661 100644
 --- a/chrome/renderer/BUILD.gn
 +++ b/chrome/renderer/BUILD.gn
 @@ -133,6 +133,7 @@ static_library("renderer") {
@@ -401,7 +401,7 @@ index dab2e49bb9720a5392e35750489ae55d923e162d..70c9ca2176774ab38b4438a6936ed19f
      "//chrome/common/net",
      "//chrome/common/request_header_integrity:buildflags",
 diff --git a/chrome/renderer/url_loader_throttle_provider_impl.cc b/chrome/renderer/url_loader_throttle_provider_impl.cc
-index c6735f92411c738e2f4eea3fdac3b23af0b51f21..b481c04cdac161c3f13ef5ff26dd9672ff715e44 100644
+index 3b9484cb59282820b923e6742297b151cb279832..c9fd77741aa073566b3a936dfa44d6c37c36aecd 100644
 --- a/chrome/renderer/url_loader_throttle_provider_impl.cc
 +++ b/chrome/renderer/url_loader_throttle_provider_impl.cc
 @@ -15,6 +15,7 @@

@@ -38,7 +38,7 @@ Content-Transfer-Encoding: 8bit
  create mode 100644 components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
 
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
-index 0fdcdea91ebf257c366647ac33e706678a62273c..f5f10120310e2c560c92fa6e08553525bf51ee92 100644
+index 7ade6fc56523dac8512f00b00aab51ae638dbf95..ad8bdd5a0158b05bc8645fed23f00cd3e5aacc87 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java
 @@ -378,8 +378,34 @@ public class ChromeSiteSettingsDelegate implements SiteSettingsDelegate {
@@ -77,7 +77,7 @@ index 0fdcdea91ebf257c366647ac33e706678a62273c..f5f10120310e2c560c92fa6e08553525
          List<String> getOriginsWithFileSystemAccessGrants(Profile profile);
  
 diff --git a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
-index 428efadc7949fb3dcfc4e4de4ab52e6699ffdfae..73de3d613e688e39f14f525e121e2b0183cd6b19 100644
+index 22f1f63a3253f5bc247305a741dcfbb1098b7831..d7fc9defa077e2724ff02ecdd30246fa615bbc2c 100644
 --- a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
 +++ b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
 @@ -1073,15 +1073,38 @@ public class PageInfoViewTest {
@@ -339,7 +339,7 @@ index fff576b8469e8a412402a1369b61e2c2ce50e9c3..3218940ab89a4ad1017fc013a46790fb
 +
  DEFINE_JNI(ChromeSiteSettingsDelegate)
 diff --git a/chrome/browser/reduce_accept_language/BUILD.gn b/chrome/browser/reduce_accept_language/BUILD.gn
-index fe9467c10f423d0a0e5eb879a378efb7bbddbc8a..2ae5e8681dfa1abe456f34d4c01dad219c068a40 100644
+index 27aca4382a3e8de56aaf544a5923e7dc3eefb934..077ee28a68e3facbb2bfb59d2f2c71ff22a6ed31 100644
 --- a/chrome/browser/reduce_accept_language/BUILD.gn
 +++ b/chrome/browser/reduce_accept_language/BUILD.gn
 @@ -24,6 +24,7 @@ source_set("impl") {
@@ -575,7 +575,7 @@ index 6f0fc2b211e85dac59c84fdeedeafded0301d086..d1ff8fe8800799da961d32dd2ea05f48
  
          RecordHistogram.recordEnumeratedHistogram(
 diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
-index c97b6e5363ae6cb30a390d9c722006b713c3c88b..2e100527e3ff8dc4d94a9e8240de31a859cc3216 100644
+index 7348e24ca93fde81f048f28869eb84c944379fd4..6acb710e6f035b121bcf16764aea49dfe8564a9f 100644
 --- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
 +++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteSettingsDelegate.java
 @@ -33,6 +33,19 @@ public interface SiteSettingsDelegate {
@@ -618,11 +618,19 @@ index 4afa9e1a404c8e066c6472d21cd4c961baf07a13..3d84cca011bf98a998bd12ce6d3e04e4
              rowParams.rowTint = mHighlightColor;
          }
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index afff0f6f29cbcc724b1fc5911126170505d1aec1..1a62109ebeb815c9e99ff00f38b63ee64a42c2c0 100644
+index cdb638513d4735e27c96f5d5f91fddafe2f9fc0b..fdaacb4d2a19f4c4b30332113bbf24c130a6dd33 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
-@@ -344,6 +344,16 @@ void UpdateLoadFlagsWithCacheFlags(int* load_flags,
-   }
+@@ -142,6 +142,7 @@
+ #include "content/public/browser/network_service_util.h"
+ #include "content/public/browser/origin_trials_controller_delegate.h"
+ #include "content/public/browser/peak_gpu_memory_tracker_factory.h"
++#include "content/public/browser/reduce_accept_language_controller_delegate.h"
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/runtime_feature_state/runtime_feature_state_document_data.h"
+ #include "content/public/browser/security_principal.h"
+@@ -347,6 +348,16 @@ int CalculateCacheLoadFlags(blink::mojom::NavigationType navigation_type,
+   NOTREACHED();
  }
  
 +std::string SelectedSiteContentLanguage(BrowserContext* browser_context,
@@ -638,7 +646,7 @@ index afff0f6f29cbcc724b1fc5911126170505d1aec1..1a62109ebeb815c9e99ff00f38b63ee6
  // This should match blink::ResourceRequest::needsHTTPOrigin.
  bool NeedsHTTPOrigin(const std::string& method) {
    // Blink version of this function checks if the Origin header might have
-@@ -2154,6 +2164,15 @@ NavigationRequest::NavigationRequest(
+@@ -2200,6 +2211,15 @@ NavigationRequest::NavigationRequest(
      }
  
      headers.AddHeadersFromString(begin_params_->headers);
@@ -654,8 +662,8 @@ index afff0f6f29cbcc724b1fc5911126170505d1aec1..1a62109ebeb815c9e99ff00f38b63ee6
      AddAdditionalRequestHeaders(
          &headers, common_params_->url, common_params_->navigation_type,
          ui::PageTransitionFromInt(common_params_->transition),
-@@ -6843,6 +6862,22 @@ void NavigationRequest::OnRedirectChecksComplete(
-     headers_update_params.modified_headers.MergeFrom(accept_language_headers);
+@@ -6925,6 +6945,22 @@ void NavigationRequest::OnRedirectChecksComplete(
+     }
    }
  
 +  if (frame_tree_node_->IsOutermostMainFrame() &&
@@ -678,7 +686,7 @@ index afff0f6f29cbcc724b1fc5911126170505d1aec1..1a62109ebeb815c9e99ff00f38b63ee6
  }
  
 diff --git a/content/browser/renderer_host/navigation_request.h b/content/browser/renderer_host/navigation_request.h
-index 30f56a1bacbaa91167de38b54f57a14bc944b748..812e403c8572d0429cefae7a09f0641778a0cd42 100644
+index 88f033b3b1c4cb84df2d095c7d646203e6c401b1..03dbf10a0b6a0840b787f3d2325576e3f0fb8e6f 100644
 --- a/content/browser/renderer_host/navigation_request.h
 +++ b/content/browser/renderer_host/navigation_request.h
 @@ -3008,6 +3008,9 @@ class CONTENT_EXPORT NavigationRequest
@@ -692,7 +700,7 @@ index 30f56a1bacbaa91167de38b54f57a14bc944b748..812e403c8572d0429cefae7a09f06417
    // them on redirects to URLs the overriding session may not attach to.
    std::string headers_before_devtools_overrides_;
 diff --git a/content/public/browser/reduce_accept_language_controller_delegate.h b/content/public/browser/reduce_accept_language_controller_delegate.h
-index 2c1195fcc328a1422fc531a4804ad412e9874a1e..711fced58494d94f3c8b266e9d9abbf5c542bb9d 100644
+index 2c1195fcc328a1422fc531a4804ad412e9874a1e..a131ddea492809e7d77809b66c406d994d31d34f 100644
 --- a/content/public/browser/reduce_accept_language_controller_delegate.h
 +++ b/content/public/browser/reduce_accept_language_controller_delegate.h
 @@ -17,6 +17,9 @@ class CONTENT_EXPORT ReduceAcceptLanguageControllerDelegate {
@@ -700,24 +708,8 @@ index 2c1195fcc328a1422fc531a4804ad412e9874a1e..711fced58494d94f3c8b266e9d9abbf5
    virtual ~ReduceAcceptLanguageControllerDelegate() = default;
  
 +  // 用户为顶层网页明确选择的内容语言；空值保留默认协商行为。
-+  virtual std::string GetSiteContentLanguage(const url::Origin& origin);
++  virtual std::string GetSiteContentLanguage(const url::Origin& origin) { return {}; }
 +
    // Get which language was persisted for the given origin, if any.
    virtual std::optional<std::string> GetReducedLanguage(
        const url::Origin& origin) = 0;
-diff --git a/content/public/browser/reduce_accept_language_utils.cc b/content/public/browser/reduce_accept_language_utils.cc
-index 8f2a39d69199b0c4ec1a24af1db1eca23b71f773..06768880662e1d197fc41909c362530a8f0adbad 100644
---- a/content/public/browser/reduce_accept_language_utils.cc
-+++ b/content/public/browser/reduce_accept_language_utils.cc
-@@ -42,6 +42,11 @@ bool ReduceAcceptLanguageFeatureEnabled() {
- 
- }  // namespace
- 
-+std::string ReduceAcceptLanguageControllerDelegate::GetSiteContentLanguage(
-+    const url::Origin& origin) {
-+  return {};
-+}
-+
- ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult() =
-     default;
- ReduceAcceptLanguageUtils::PersistLanguageResult::PersistLanguageResult(

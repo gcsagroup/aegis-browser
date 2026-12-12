@@ -6,7 +6,7 @@ Subject: [PATCH] feat(access): align Windows with macOS Access
 ---
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index cc999c47b7a9e0443061f3c4a2297839a99b40c5..514fdfb11e32cd26755b511bbade2859eb0eb634 100644
+index a5a59358c5ab39cd922f2b1d38b243b2a20407b8..c53e418e30c3e179fda53b6589ed591181d118ae 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -2192,6 +2192,9 @@ source_set("core") {
@@ -4231,10 +4231,10 @@ index 9be4a12bd76a3f788905a85a763c64708e43018c..e51d7e7c16019e928044e5d2bb646cab
    for (auto action : {"switch", "switch_back", "sign_out"}) {
      SCOPED_TRACE(action);
 diff --git a/chrome/browser/browser_process_impl.cc b/chrome/browser/browser_process_impl.cc
-index cd642b34471bbfed5b9af3c272bad83b67410749..edcba27addb09edfca2c5bbcb89522b708fe26a6 100644
+index aa3716757910102264bff6f508a08efca18f7e70..7e08334c6102198ffd234b55ac2d1d1ae917f36f 100644
 --- a/chrome/browser/browser_process_impl.cc
 +++ b/chrome/browser/browser_process_impl.cc
-@@ -41,6 +41,10 @@
+@@ -43,6 +43,10 @@
  #include "base/time/time.h"
  #include "base/trace_event/trace_event.h"
  #include "build/build_config.h"
@@ -4244,8 +4244,8 @@ index cd642b34471bbfed5b9af3c272bad83b67410749..edcba27addb09edfca2c5bbcb89522b7
 +#endif
  #include "build/chromeos_buildflags.h"
  #include "build/config/linux/dbus/buildflags.h"
- #include "chrome/browser/accessibility/soda_installer_impl.h"
-@@ -171,7 +175,6 @@
+ #include "chrome/browser/accessibility/accessibility_prefs/accessibility_prefs_controller.h"
+@@ -175,7 +179,6 @@
  #include "chrome/installer/util/install_util.h"
  #include "components/os_crypt/async/browser/dpapi_key_provider.h"
  #elif BUILDFLAG(IS_MAC)
@@ -4253,7 +4253,7 @@ index cd642b34471bbfed5b9af3c272bad83b67410749..edcba27addb09edfca2c5bbcb89522b7
  #include "chrome/browser/chrome_browser_main_mac.h"
  #include "chrome/browser/shutdown_watchdog_mac.h"
  #endif
-@@ -909,7 +912,7 @@ void BrowserProcessImpl::EndSession() {
+@@ -903,7 +906,7 @@ void BrowserProcessImpl::EndSession() {
    ProfileManager* pm = profile_manager();
    scoped_refptr<RundownTaskCounter> rundown_counter =
        base::MakeRefCounted<RundownTaskCounter>();
@@ -4641,7 +4641,7 @@ index af3c5bc5917691abd2cc6a471793d0cef7beebcf..40ddbe0bcc1bc02db19c57e9a4b91283
      args += [ "--enable_hidpi=1" ]
    }
 diff --git a/content/browser/browser_context.cc b/content/browser/browser_context.cc
-index de9d47d6f84b3d91fc8ef7e90cd4d7ed21bbf20a..a439b8b423034bf7875d27ce3b43b0c775e33993 100644
+index e940c8741716ab589e85550a30ce8912127f7bed..9e765ce65c8bb5042374708c7db8f8f12f25efe9 100644
 --- a/content/browser/browser_context.cc
 +++ b/content/browser/browser_context.cc
 @@ -191,7 +191,7 @@ void BrowserContext::GarbageCollectStoragePartitions(
@@ -4667,7 +4667,7 @@ index 4dcd831d382ac5f14405607cf4f92f0034ec07bb..1aea1830549881cac420c57248f57df4
    // URL to the NetworkContext. Worker sockets may have no RenderFrameHost.
    if (storage_partition->GetConfig().is_default() &&
 diff --git a/content/browser/webtransport/web_transport_connector_impl.cc b/content/browser/webtransport/web_transport_connector_impl.cc
-index 0370e84e9e0334e6d21d74104c0b74c908d6db72..baf9a77efdf4bc74852488b0c5071e5aef23ff85 100644
+index 11e87447924c3a6cfc52befe339165435364b990..846a13c92b443d7be6f810cba18b43a98c3857d3 100644
 --- a/content/browser/webtransport/web_transport_connector_impl.cc
 +++ b/content/browser/webtransport/web_transport_connector_impl.cc
 @@ -346,7 +346,7 @@ void WebTransportConnectorImpl::OnWillCreateWebTransportCompleted(

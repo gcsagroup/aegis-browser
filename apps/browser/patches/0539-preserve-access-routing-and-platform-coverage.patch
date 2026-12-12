@@ -328,29 +328,29 @@ index e515b971513d09ddd0b317bbbd00e7808d084948..5d9ee3c39aa3a5f95b8d821e20044bd3
      factory = std::move(factory_builder).Finish(factory);
    }
 diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-index 9b1e2e529e6e9c03175ad5d3f3159533eb24c40c..c4d60fb5d1b1b16dc899c323d6970602bb80f790 100644
+index 33f8a8117628f7c390476a7401eecb4a3bdaa490..0f5a0ae4f4e3fd95b44132228583095035cf9041 100644
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-@@ -1270,19 +1270,21 @@ bool LocationBarView::is_full_webui_omnibox() const {
+@@ -1339,19 +1339,21 @@ bool LocationBarView::is_full_webui_omnibox() const {
  // ensures the omnibox knows as soon as possible and ignores focus-loss events
  // during the whole time that the embedded permission prompt is showing.
  void LocationBarView::SetPermissionPromptShowing(bool showing) {
--  OmniboxPopupPresenterBase* presenter = nullptr;
--  // Get Omnibox popup presenter for AIM or normal omnibox, depending
--  // on which is showing.
+-  OmniboxPopupHost* popup_host = nullptr;
+-  // Get Omnibox popup host for AIM or normal omnibox, depending on which is
+-  // showing.
 -  if (auto* aim_presenter = GetOmniboxPopupAimPresenter();
 -      aim_presenter && aim_presenter->IsShown()) {
--    presenter = aim_presenter;
+-    popup_host = aim_presenter;
 -  } else if (auto* popup_view = GetOmniboxPopupView();
--             popup_view && popup_view->presenter() &&
--             popup_view->presenter()->IsShown()) {
--    presenter = popup_view->presenter();
+-             popup_view && popup_view->popup_host() &&
+-             popup_view->popup_host()->IsShown()) {
+-    popup_host = popup_view->popup_host();
 -  }
--  if (presenter) {
--    presenter->SetPermissionPromptShowing(showing);
+-  if (popup_host) {
+-    popup_host->SetPermissionPromptShowing(showing);
 +  auto* aim = GetOmniboxPopupAimPresenter();
 +  auto* popup = GetOmniboxPopupView();
-+  auto* regular = popup ? popup->presenter() : nullptr;
++  auto* regular = popup ? popup->popup_host() : nullptr;
 +  if (!showing) {
 +    // AppKit may have ordered the owning widget out during the prompt.
 +    if (aim) {
@@ -422,7 +422,7 @@ index 25eeeac43b48081f34557e335972c3a7384811ca..55ce913662c24acead44b8722b20733f
    EXPECT_FALSE(controller->IsPopupOpen());
    EXPECT_FALSE(aim->HasOpenWidget());
 diff --git a/content/browser/storage_partition_impl.cc b/content/browser/storage_partition_impl.cc
-index 969d2800a10cf718071265899bfd85b5f5cac362..ca4f4425f2e38ff44e36cfdeace3765edb470b11 100644
+index 5866d697034d2a2ac2c4d50ca3fd06ea9a6ac92a..2b188df0d80bbc8ba1f1e5f8ba9d8fb37cd669b1 100644
 --- a/content/browser/storage_partition_impl.cc
 +++ b/content/browser/storage_partition_impl.cc
 @@ -103,6 +103,7 @@
@@ -468,7 +468,7 @@ index 969d2800a10cf718071265899bfd85b5f5cac362..ca4f4425f2e38ff44e36cfdeace3765e
  
  void StoragePartition::SetDefaultQuotaSettingsForTesting(
 diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
-index 71911ca209bad418bdb3b1eb42c8d907cd5e9277..5488b1c3efd8e7c34f2aafd710981ef196719d7a 100644
+index b9af039c2646f10fdcf451290f02ce40669b855c..45c0bf04241894fb185d13bf83a34066256cd6d1 100644
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
 @@ -81,6 +81,7 @@ source_set("browser_sources") {

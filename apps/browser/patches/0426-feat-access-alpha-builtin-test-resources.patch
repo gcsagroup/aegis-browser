@@ -7,7 +7,7 @@ Subject: [PATCH] feat(access): load pinned private test resources in explicit
 ---
 
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index d3e4003be353f7c7bac626aef95080f3c0548fe3..b95636b8bc3ecb08dd90ee64f1a577359931e674 100644
+index 72fc67ce9f5afe60c4ad149482e84079c6d0ea79..ad7ea8fe3e1d35826b824c4f79ca810721800ce1 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
 @@ -15,6 +15,7 @@ import("//build/config/win/console_app.gni")
@@ -18,9 +18,9 @@ index d3e4003be353f7c7bac626aef95080f3c0548fe3..b95636b8bc3ecb08dd90ee64f1a57735
  import("//chrome/browser/buildflags.gni")
  import("//chrome/chrome_paks.gni")
  import("//chrome/common/features.gni")
-@@ -1438,6 +1439,10 @@ if (is_win) {
+@@ -1440,6 +1441,10 @@ if (is_win) {
+       "//chrome/browser/resources/media/mei_preload:component_bundle",
        "//chrome/browser/web_applications/isolated_web_apps/key_distribution/preload:component_bundle",
-       "//components/privacy_sandbox/privacy_sandbox_attestations/preload:component_bundle",
      ]
 +    if (aegis_alpha_test_node_enabled) {
 +      bundle_deps +=

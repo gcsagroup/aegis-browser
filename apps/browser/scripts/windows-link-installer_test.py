@@ -9,7 +9,8 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-ACCESS = Path(__file__).resolve().parents[1] / "overlay/chrome/browser/aegis/access"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+ACCESS = REPO_ROOT / "apps/browser/overlay/chrome/browser/aegis/access"
 spec = importlib.util.spec_from_file_location("link_installer", ACCESS / "prepare_link_installer.py")
 installer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(installer)
@@ -44,6 +45,36 @@ class InstallerTest(unittest.TestCase):
         runtime = (ACCESS / "access_local_core_manager.cc").read_text(encoding="utf-8")
         self.assertIn('"' + installer.PINS["xray.exe"] + '"', runtime)
 
+    def test_license_pin_matches_product_notice(self):
+        """发行包须附带产品已登记的 MPL 许可证原文。"""
+        notice = REPO_ROOT / "scripts/licenses/access-core/xray-core-LICENSE.txt"
+        self.assertEqual(installer.PINS["LICENSE"], hashlib.sha256(notice.read_bytes()).hexdigest())
+
+    def test_rejects_changed_archive_before_publishing(self):
+        """相同成员所在的归档变化时保留已有安装清单。"""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            template, manifest, assets = root / "chrome.release", root / "package.release", root / "assets"
+            template.write_text("[GENERAL]\n")
+            manifest.write_text("previous")
+            archive = BytesIO()
+            with ZipFile(archive, "w") as upstream:
+                upstream.writestr("xray.exe", b"test")
+                upstream.writestr("LICENSE", b"test")
+            approved = hashlib.sha256(archive.getvalue()).hexdigest()
+            with ZipFile(archive, "a") as changed:
+                changed.writestr("unexpected", b"changed")
+            pins = dict.fromkeys(("xray.exe", "LICENSE"), hashlib.sha256(b"test").hexdigest())
+            archive.seek(0)
+            with (patch.object(installer, "PINS", pins),
+                  patch.object(installer, "ARCHIVE_SHA256", approved),
+                  patch.object(installer.urllib.request, "build_opener") as opener):
+                opener.return_value.open.return_value = archive
+                with self.assertRaisesRegex(ValueError, "归档"):
+                    installer.prepare(template, manifest, assets)
+            self.assertEqual(manifest.read_text(), "previous")
+            self.assertEqual(list(assets.iterdir()), [])
+
     def test_official_archive_and_offline_input(self):
         # 官方压缩包和离线目录共用相同的验证及布局，只发布白名单内的两个文件。
         files = {"xray.exe": b"test xray", "LICENSE": b"test license"}
@@ -57,8 +88,10 @@ class InstallerTest(unittest.TestCase):
                 for name, value in files.items():
                     upstream.writestr(name, value)
                 upstream.writestr("config.json", b"excluded")
+            archive_digest = hashlib.sha256(archive.getvalue()).hexdigest()
             archive.seek(0)
-            with patch.object(installer.urllib.request, "build_opener") as opener:
+            with (patch.object(installer, "ARCHIVE_SHA256", archive_digest),
+                  patch.object(installer.urllib.request, "build_opener") as opener):
                 download = opener.return_value.open
                 download.return_value = archive
                 installer.prepare(template, manifest, assets)

@@ -284,7 +284,7 @@ index 6c7eab0bc1a9a0c7b8a2bf05639b5f631e929aa6..cf5d0b3ffc1e6a3d39f924558fdaf7cf
  }  // namespace
  }  // namespace aegis
 diff --git a/chrome/browser/android/BUILD.gn b/chrome/browser/android/BUILD.gn
-index 76b1a906cd35375c85fb3b3473a00fcfcee9ca81..058b8e23f8a087f2784c0c552f1f8f728cbd1e17 100644
+index 67572de752734ba87ceaa736ecb0bb1b1af52f76..71eb8e69cf4110704159b409ad56f3f018469334 100644
 --- a/chrome/browser/android/BUILD.gn
 +++ b/chrome/browser/android/BUILD.gn
 @@ -841,6 +841,7 @@ if (is_android) {
@@ -414,7 +414,7 @@ index 76450967ad9c4aa5f24b64740161868c84403abb..03875b1e3608c943767c19de75546745
    void HandleCommand(content::DevToolsAgentHostClientChannel* channel,
                       base::span<const uint8_t> message,
 diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
-index 856a668430a3dfc34797ada380234a61be4e882f..1463ee7dd8ae621edc11a012fd1fbbd77ffa9d58 100644
+index 3b1f62af565729fbd8c4bfa17e514d291c20dc47..2122ec9c5b6ef0a449652381e7f0cc56e708b768 100644
 --- a/chrome/browser/devtools/BUILD.gn
 +++ b/chrome/browser/devtools/BUILD.gn
 @@ -291,6 +291,7 @@ static_library("devtools") {
@@ -426,7 +426,7 @@ index 856a668430a3dfc34797ada380234a61be4e882f..1463ee7dd8ae621edc11a012fd1fbbd7
        "//ui/base",
      ]
 diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
-index 5e34140cc64fe956874bae7af04146fe42d253a4..0a41cef141d3dc540196902d9bea7786bde2c4b0 100644
+index 072f64bb6995bba852c9a9551a640addd55c92f2..aa508855949b6fa46b59c89521a27f3f4511d980 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
 @@ -10,6 +10,7 @@
@@ -510,7 +510,7 @@ index 5e34140cc64fe956874bae7af04146fe42d253a4..0a41cef141d3dc540196902d9bea7786
  
  void ChromeDevToolsManagerDelegate::ClientAttached(
 diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.h b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
-index 61de40316ca1b9930e41c9ff138935feb1a14f30..ddbf51d9eaa5b1c044f1f0a9a31092505cbd03f3 100644
+index 8e33a3a6d8d8dd10df9a1917bb9d627b9928ffdb..623986c1aa760b5afc3da12b769cd95acf603124 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.h
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
 @@ -41,6 +41,10 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
@@ -538,7 +538,7 @@ index 61de40316ca1b9930e41c9ff138935feb1a14f30..ddbf51d9eaa5b1c044f1f0a9a3109250
        content::DevToolsAgentHostClientChannel* channel) override;
    void ClientDetached(
 diff --git a/chrome/browser/devtools/chrome_devtools_session.cc b/chrome/browser/devtools/chrome_devtools_session.cc
-index a93a5d26c146eaa90f89294a804bf74ace3439de..41be668daa232d370fbddb4111f59afc728ccbbc 100644
+index eabf1e5e3b44f82cd1e54e00200d236a0157387a..6dfa60f1842bac669a68dcaa8e10de894b0298bc 100644
 --- a/chrome/browser/devtools/chrome_devtools_session.cc
 +++ b/chrome/browser/devtools/chrome_devtools_session.cc
 @@ -113,7 +113,8 @@ ChromeDevToolsSession::ChromeDevToolsSession(
@@ -567,7 +567,7 @@ index 65ff2cf1f2bce4a77e809e78f0f92343c8b9e0eb..33dbe103897b08a45f142b6cd4b0199e
  }
  
 diff --git a/chrome/browser/devtools/devtools_browsertest.cc b/chrome/browser/devtools/devtools_browsertest.cc
-index a7da29dbd5cbb23858df9fa5e7e66c0a94d101a1..dbf7ae8d640394a36bdce864705b1f7bf7033401 100644
+index debc07f40bf39c6cd3324fcebee9b721fcc48a78..4dd3934311af19e8eb0519e4763ca6f1b9d2753e 100644
 --- a/chrome/browser/devtools/devtools_browsertest.cc
 +++ b/chrome/browser/devtools/devtools_browsertest.cc
 @@ -4043,6 +4043,28 @@ IN_PROC_BROWSER_TEST_F(DevToolsTest, ExistsForWebContentsAfterClosing) {
@@ -600,18 +600,18 @@ index a7da29dbd5cbb23858df9fa5e7e66c0a94d101a1..dbf7ae8d640394a36bdce864705b1f7b
  
  IN_PROC_BROWSER_TEST_F(InProcessBrowserTest, BrowserCloseWithBeforeUnload) {
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index 02cc27db686a6e8e03bda48b424ec75bd5463bf4..a45d5e2be6f8f518af793b2e9252c258acc538ee 100644
+index 77aacab46b134fdc081e849e4d23a002c02c3481..a0918a1519ce61054776549ae5e63f3d7f6360f8 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-@@ -2,6 +2,7 @@
- // Use of this source code is governed by a BSD-style license that can be
+@@ -3,6 +3,7 @@
  // found in the LICENSE file.
  
+ #include <optional>
 +#include <set>
  #include <string>
  #include <string_view>
- 
-@@ -364,6 +365,195 @@ IN_PROC_BROWSER_TEST_F(DevToolsProtocolTest, CreateInDefaultContextById) {
+ #include <vector>
+@@ -371,6 +372,195 @@ IN_PROC_BROWSER_TEST_F(DevToolsProtocolTest, CreateInDefaultContextById) {
    ASSERT_TRUE(result);
  }
  
@@ -808,7 +808,7 @@ index 02cc27db686a6e8e03bda48b424ec75bd5463bf4..a45d5e2be6f8f518af793b2e9252c258
                         InputDispatchEventsToCorrectTarget) {
    Attach();
 diff --git a/chrome/browser/devtools/protocol/target_handler.cc b/chrome/browser/devtools/protocol/target_handler.cc
-index a70077eb4f9d1f652fcd77475c4247254d1b8277..6a435425529d63b5c0f6382762ecb87bd5d643b7 100644
+index 179b933833c770fd174d97a1a5f132eb4f8749f6..895639fb0409917431e1ed685cd9f1660d400f60 100644
 --- a/chrome/browser/devtools/protocol/target_handler.cc
 +++ b/chrome/browser/devtools/protocol/target_handler.cc
 @@ -7,6 +7,8 @@
@@ -1174,7 +1174,7 @@ index 44ffa91fcac7c787cc84cc54446e44de127b8271..2b42eeb94bb0393350b673eb9e5ae198
    session->SetAgentHost(this);
    if (!AttachSession(session)) {
 diff --git a/content/browser/devtools/devtools_http_handler.cc b/content/browser/devtools/devtools_http_handler.cc
-index 0ec6ec958da738793ba422531c1edbd0d17dff71..3de65fecde0dde143e1c9c7cf4d4dbb0b564e52f 100644
+index 26964528dc7067c20a4192b241d8e7d5f52f8112..1e2bda5fce7525bbb3c105ffe92a6f189eb69eb9 100644
 --- a/content/browser/devtools/devtools_http_handler.cc
 +++ b/content/browser/devtools/devtools_http_handler.cc
 @@ -347,8 +347,9 @@ class DevToolsAgentHostClientImpl : public DevToolsAgentHostClient {
@@ -1736,7 +1736,7 @@ index 9f9c8b56b9582b70ae080eb5b608e0354cfdc4f6..619a5a7d36507c2fdae2af63c10aa815
         TestRejectsWebSocketConnectionsWithOrigin) {
    int port = StartServer();
 diff --git a/content/browser/devtools/devtools_pipe_handler.cc b/content/browser/devtools/devtools_pipe_handler.cc
-index f246a8f217244249c7de52dd5c6167600fa84e48..2203e8ac0847cc8a13bf49c07755f09bb6ba915e 100644
+index 55570d132b2202a82f5346cd1d51c9e880907976..bd7efd304dbaab61407fec0b928ae8d600ba3b43 100644
 --- a/content/browser/devtools/devtools_pipe_handler.cc
 +++ b/content/browser/devtools/devtools_pipe_handler.cc
 @@ -464,6 +464,32 @@ void DevToolsPipeHandler::DispatchProtocolMessage(
@@ -1911,7 +1911,7 @@ index bb27382a5a8c383468382bd47505c3eabcce605c..0422052b959ceacb0c0d0a51292af5ce
    std::vector<uint8_t> message = ToVector("{invalid cbor/json");
    EXPECT_FALSE(DevToolsSession::ValidateMessage("", false, message,
 diff --git a/content/browser/devtools/protocol/devtools_protocol_browsertest.cc b/content/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index c2712d29a2f54e1a5bc33954088733ea15a1871f..eee265c39ebf7c10c527603894518435dc62b5ac 100644
+index 7f8f784499e9e5bdc01d29841574eaa9dc53e9c6..b32904078cb809142831de4c5742924af33d8642 100644
 --- a/content/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/content/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -1947,6 +1947,40 @@ class FlattenedDevToolsProtocolTest
@@ -1956,7 +1956,7 @@ index c2712d29a2f54e1a5bc33954088733ea15a1871f..eee265c39ebf7c10c527603894518435
                         SessionIdValidationSucceeds) {
    ASSERT_TRUE(embedded_test_server()->Start());
 diff --git a/content/browser/devtools/protocol/target_handler.cc b/content/browser/devtools/protocol/target_handler.cc
-index 3c5724c74af500c2d97f6733f9543a3497d8c130..3de879af74c54faf89dcc763726ecda4c732fd70 100644
+index ab929ab0fc46fabe12904a4c62d0377f5d98385c..2e687b925eae3854ec684d9304e64ed8547c95b5 100644
 --- a/content/browser/devtools/protocol/target_handler.cc
 +++ b/content/browser/devtools/protocol/target_handler.cc
 @@ -93,8 +93,63 @@ static const char kInitializerScript[] = R"(
@@ -2386,7 +2386,7 @@ index b0ab17ba1035fe997c2206fa65bccc4823064b3d..6c64cfa8990cb95d9fefaa7d66ab9c7d
    base::flat_map<std::string, net::ProxyConfig> contexts_with_overridden_proxy_;
    base::flat_set<raw_ptr<Throttle, CtnExperimental>> throttles_;
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
-index 48c14d1d4ae379280d285c635b5d68f34c4d8193..7cda5e1997bfe6c0aee5bd98102e139eebbf9ea4 100644
+index 90f05282de9032f8ee20343f119b1af374f189e0..5322e0f2d428ec4eee77a8c1ff0b40c4835955f3 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.cc
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
 @@ -84,6 +84,7 @@
@@ -2461,7 +2461,7 @@ index 48c14d1d4ae379280d285c635b5d68f34c4d8193..7cda5e1997bfe6c0aee5bd98102e139e
  
  void RenderFrameDevToolsAgentHost::UpdateResourceLoaderFactories() {
 diff --git a/content/browser/devtools/render_frame_devtools_agent_host.h b/content/browser/devtools/render_frame_devtools_agent_host.h
-index 872986b954511cae56ce841caa630795e438807e..d95a49626360448118bdf53c1a56d6182f7c1d09 100644
+index 8b07b6c46abd837395d25fcbcd628e603ce9a506..241f8cffaeb7f4690d7a19d62c25d523a8cf1c1f 100644
 --- a/content/browser/devtools/render_frame_devtools_agent_host.h
 +++ b/content/browser/devtools/render_frame_devtools_agent_host.h
 @@ -86,6 +86,9 @@ class CONTENT_EXPORT RenderFrameDevToolsAgentHost
@@ -2475,7 +2475,7 @@ index 872986b954511cae56ce841caa630795e438807e..d95a49626360448118bdf53c1a56d618
    FrameTreeNode* frame_tree_node() { return frame_tree_node_; }
  
 diff --git a/content/browser/devtools/web_contents_devtools_agent_host.cc b/content/browser/devtools/web_contents_devtools_agent_host.cc
-index e704626d89b6c32c6754a8f3c8f592bc18d2a74e..c49f985bba985afc86caa21266e474bb38ea26bd 100644
+index 1bbcd3ed0fe29907d0a121c652d05ce130a80da3..4f5c80cea69962103a9286acb3904501fa192e53 100644
 --- a/content/browser/devtools/web_contents_devtools_agent_host.cc
 +++ b/content/browser/devtools/web_contents_devtools_agent_host.cc
 @@ -376,7 +376,23 @@ void WebContentsDevToolsAgentHost::RenderFrameHostChanged(
@@ -2593,7 +2593,7 @@ index 558a7316e97feae578429d4acf0fb5399e49b648..5823aaa2e191c0ed2ae05b6df329e685
  };
  
 diff --git a/content/public/browser/devtools_manager_delegate.cc b/content/public/browser/devtools_manager_delegate.cc
-index db9be7653aa0f0d7fac4679601a093cd7138cbda..5047566720c9ff712a35a7d338142cc961627047 100644
+index d25e534bb725f75b901b8013188f26fb987ac427..382d80e16e6f34a4187f63d10327aa434415e1b5 100644
 --- a/content/public/browser/devtools_manager_delegate.cc
 +++ b/content/public/browser/devtools_manager_delegate.cc
 @@ -69,6 +69,13 @@ DevToolsAgentHost::List DevToolsManagerDelegate::RemoteDebuggingTargets(
@@ -2611,7 +2611,7 @@ index db9be7653aa0f0d7fac4679601a093cd7138cbda..5047566720c9ff712a35a7d338142cc9
      const GURL& url,
      DevToolsManagerDelegate::TargetType target_type,
 diff --git a/content/public/browser/devtools_manager_delegate.h b/content/public/browser/devtools_manager_delegate.h
-index 069a7b48a71ed650b2088721e61fc7d6d7947c08..859b5f55633ba2a6b4db8f47cf26a39ee078a422 100644
+index 9f66813915d19e7bb187caccba94c921ee5a0183..ff88d0da0b84b5d77bb2f5a50b94a26ada82cd2b 100644
 --- a/content/public/browser/devtools_manager_delegate.h
 +++ b/content/public/browser/devtools_manager_delegate.h
 @@ -8,6 +8,7 @@
@@ -2621,8 +2621,8 @@ index 069a7b48a71ed650b2088721e61fc7d6d7947c08..859b5f55633ba2a6b4db8f47cf26a39e
 +#include <string_view>
  
  #include "base/containers/span.h"
- #include "base/memory/scoped_refptr.h"
-@@ -112,10 +113,34 @@ class CONTENT_EXPORT DevToolsManagerDelegate {
+ #include "base/functional/callback.h"
+@@ -116,10 +117,34 @@ class CONTENT_EXPORT DevToolsManagerDelegate {
    // https://docs.google.com/document/d/14aeiC_zga2SS0OXJd6eIFj8N0o5LGwUpuqa4L8NKoR4/
    enum TargetType { kFrame, kTab };
  

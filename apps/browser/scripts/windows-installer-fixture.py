@@ -41,6 +41,8 @@ UTIL_CONSTANTS_SHA256 = {
         "a0afe0f69ad9165af8d2f21680568df9eac95294ef8d493e1a6c4b07f121a859",
     "5ff9b21a37fbc784561076fb23670ae4694bb605":
         "a0afe0f69ad9165af8d2f21680568df9eac95294ef8d493e1a6c4b07f121a859",
+    "feb46ee808abee961e9321277b70b55697d3f8ad":
+        "a0afe0f69ad9165af8d2f21680568df9eac95294ef8d493e1a6c4b07f121a859",
 }
 SOURCES = [
     "chrome/installer/aegis_install_progress.h",

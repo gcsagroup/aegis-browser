@@ -11,10 +11,10 @@ Subject: [PATCH] fix(mac): preserve AIM prompt ownership when window focus is
  3 files changed, 46 insertions(+), 6 deletions(-)
 
 diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-index c4d60fb5d1b1b16dc899c323d6970602bb80f790..04d8c714c04fbef298e22b4fd8dd2f475f5b49d1 100644
+index 0f5a0ae4f4e3fd95b44132228583095035cf9041..53938502cf388f3e461c57ff7f673ad140e45aca 100644
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-@@ -1747,6 +1747,20 @@ void LocationBarView::RestoreOmniboxStateIfDrawn() {
+@@ -1862,6 +1862,20 @@ void LocationBarView::RestoreOmniboxStateIfDrawn() {
  
  void LocationBarView::OnFocus() {
    if (is_full_webui_omnibox_) {
@@ -34,7 +34,7 @@ index c4d60fb5d1b1b16dc899c323d6970602bb80f790..04d8c714c04fbef298e22b4fd8dd2f47
 +#endif
      // In Full WebUI mode, `LocationBarView` is the focusable Views proxy for
      // the WebUI omnibox. When `FocusManager` moves focus here on its own (tab
-     // traversal, focus restoration), forward to WebUI without triggering an
+     // traversal, focus restoration), open and focus the popup as
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_visibility_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_visibility_browsertest.cc
 index 55ce913662c24acead44b8722b20733f7298f9ac..2f71a189a53bb55956ccf991439506eb8a8a72b9 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_visibility_browsertest.cc
@@ -82,7 +82,7 @@ index 55ce913662c24acead44b8722b20733f7298f9ac..2f71a189a53bb55956ccf991439506eb
    EXPECT_FALSE(controller->IsPopupOpen());
    EXPECT_FALSE(aim->HasOpenWidget());
 diff --git a/chrome/browser/ui/webui/searchbox/full_webui_omnibox_interactive_uitest.cc b/chrome/browser/ui/webui/searchbox/full_webui_omnibox_interactive_uitest.cc
-index 571c53dd3376375aee4024c3c88f2c3cb528ba8b..0ab772f384ca94c94c130b5908d6267e235dce67 100644
+index a6f98cfacc661dd1f761337b3602093a07ff84d4..67cbbbd161bfe20805f0da4ed3f0df9f008453b9 100644
 --- a/chrome/browser/ui/webui/searchbox/full_webui_omnibox_interactive_uitest.cc
 +++ b/chrome/browser/ui/webui/searchbox/full_webui_omnibox_interactive_uitest.cc
 @@ -7138,12 +7138,22 @@ class FullWebUIOmniboxAimInteractiveTest

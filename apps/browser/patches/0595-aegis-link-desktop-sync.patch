@@ -71,7 +71,7 @@ index 7f65745a7abcfecc06f51b672bb6d68eb00a3dc6..990d5bdc0da6541df6cf0a48cd0f347c
    registry->RegisterStringPref(kAccessCoreLogLevel, core_log_level);
    registry->RegisterStringPref(kAccessPrivateCoreLogLevel, core_log_level);
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index 5982c5f9064fc87d5847edd889d4744185abc810..f50a83c450ad64ff02f56c38739a667aaf6ccd6c 100644
+index 97b8c13769d29eb0fb7d0134266273014403a38e..31905f5b20e358c3629cf595b80dbc4a585d8232 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
 @@ -86,6 +86,7 @@
@@ -707,7 +707,7 @@ index c1908d791e7ddf870514f68011f9615527209bd4..d64dbb6e202ee794765891ec52ac07c0
    <a href="/aegisReading"><cr-icon icon="settings:translate"></cr-icon><span><strong>$i18n{aegisReadingTitle}</strong><small>$i18n{aegisReadingDescription}</small></span></a>
    <a href="/aegisGestures"><cr-icon icon="settings:touchpad-mouse"></cr-icon><span><strong>$i18n{aegisGesturesTitle}</strong><small>$i18n{aegisGesturesDescription}</small></span></a>
 diff --git a/chrome/browser/ui/startup/BUILD.gn b/chrome/browser/ui/startup/BUILD.gn
-index d554afbea2e9361d7d1214de373204adff0f6f5f..363ee3277564325153f9b634be698b3d34d4913c 100644
+index 8318ebe4beafe71d27db917e70eb2029a162fa61..f5ef5a17c233073252b98840cb6b52c4a5ac6338 100644
 --- a/chrome/browser/ui/startup/BUILD.gn
 +++ b/chrome/browser/ui/startup/BUILD.gn
 @@ -342,12 +342,16 @@ source_set("impl") {
@@ -852,7 +852,7 @@ index 0000000000000000000000000000000000000000..15968ddd499861d9ce62d30eaa58454f
 +}
 +#endif
 diff --git a/chrome/browser/ui/startup/startup_browser_creator.cc b/chrome/browser/ui/startup/startup_browser_creator.cc
-index 0c7f2212463d912766fd362a74f36b84dbfb5c8a..39cacd09f272a0094e0e266bff2ee80406611a75 100644
+index 3d036df0cafa4939bdaa8031154ffe78e7137376..1d237fb777101d122640231f893891300788830e 100644
 --- a/chrome/browser/ui/startup/startup_browser_creator.cc
 +++ b/chrome/browser/ui/startup/startup_browser_creator.cc
 @@ -85,6 +85,7 @@
@@ -908,7 +908,7 @@ index 0c7f2212463d912766fd362a74f36b84dbfb5c8a..39cacd09f272a0094e0e266bff2ee804
      if (fre_service && fre_service->ShouldOpenFirstRun()) {
        // Show the FRE and let `OpenNewWindowForFirstRun()` handle the browser
 diff --git a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
-index a7100cfeb8aae2234da1a7b23edc110b22cfcd14..6e034847c8c5f2767a1c3131ba53e34499ee8522 100644
+index eb7aad3954cae02558f05083266b44109fbfbed1..a9414c9e3009764cbb860fee092c3085884fc378 100644
 --- a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
 +++ b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
 @@ -64,6 +64,8 @@
@@ -973,7 +973,7 @@ index a7100cfeb8aae2234da1a7b23edc110b22cfcd14..6e034847c8c5f2767a1c3131ba53e344
  
  }  // namespace
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index 83fb2a9ec3ee7a02976d3430c51316c60f140562..7ea297be3a273593fd608d3e4d1476f5a28ad2ba 100644
+index 7c0c707bcded4f8d769b7e040e6bb846cd346351..4ceddf7f5651aea409ddd8fb97c57df27197bd0d 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -75,6 +75,8 @@

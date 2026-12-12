@@ -122,7 +122,7 @@ index ee35483ba8af675baaff7a8f2095aaa08398a840..f591208c3656bf347c86ac8dd5b9a3f5
      el("status").textContent = tr("none");
      return;
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index 70af5ac4ad7777e639fdccc316335a38920fd3ba..86226c2e602dd7b1bc4643a663036a4145b543cb 100644
+index 41d6e4e7619b986771b9c018230b507407faa239..16e1ac86f67545a16830988ce20352883673c9c3 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -1258,8 +1258,6 @@ void ProfileMenuView::BuildFeatureButtons() {

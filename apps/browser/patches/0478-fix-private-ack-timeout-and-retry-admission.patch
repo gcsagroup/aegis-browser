@@ -245,7 +245,7 @@ index 1035dfab77476e19475001583f4c0e32d579d109..ea643929765a40a7aa4ef0c7dcc315d2
    AccessServiceCoordinatorTestPeer::SetFailure(coordinator_,
        AccessRuleStore::FailurePointForTesting::kBuildPreparedCandidateBeforeRead);
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 9312712f132469e40faabba9e7169b60fa5153fd..567f629ad3a15a9d4c33c4af24ab2a862378cc84 100644
+index 8d5c33f962bd3d828dfd19e889927f75c17c0faa..8e0e2c755f69c0f80e67e6eadcf0f242a6780eb2 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -9177,8 +9177,10 @@ ChromeContentBrowserClient::GetAlternativeErrorPageOverrideInfo(

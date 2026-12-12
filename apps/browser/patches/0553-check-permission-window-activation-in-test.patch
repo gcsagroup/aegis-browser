@@ -9,7 +9,7 @@ Subject: [PATCH] Verify activation by the competing browser window and its
  1 file changed, 124 insertions(+), 30 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index 6a30ed1bc423ad8204d78b951726d784c471ecf7..933957c0d5f73ead0af82f405c7ea20f87b6e565 100644
+index f8e2bf26acdf953171a7a620833ae5780ad4d3d3..5c8b74a5c8c0d64ec333cc911a826a4515a0254a 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -76,6 +76,7 @@

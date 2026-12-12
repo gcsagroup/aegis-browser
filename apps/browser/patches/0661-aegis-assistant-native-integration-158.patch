@@ -196,7 +196,7 @@ Subject: [PATCH] fix: integrate final assistant native implementation with
  create mode 100644 third_party/blink/public/web/web_owned_drag.h
 
 diff --git a/chrome/browser/actor/actor_keyed_service.cc b/chrome/browser/actor/actor_keyed_service.cc
-index 32cbba0c27c433a9c3823e3ec5dbc26e6ad1a760..0fdbd42aa540831dabf55f13ac0f96214362e4f3 100644
+index 273a557ef5128cf2a522c96c80fc064ab542829a..3a3a708038b8176d0c24b38aef8721984bb38094 100644
 --- a/chrome/browser/actor/actor_keyed_service.cc
 +++ b/chrome/browser/actor/actor_keyed_service.cc
 @@ -741,7 +741,11 @@ void ActorKeyedService::RequestActorSurfaceObservation(
@@ -213,7 +213,7 @@ index 32cbba0c27c433a9c3823e3ec5dbc26e6ad1a760..0fdbd42aa540831dabf55f13ac0f9621
          kFullPageScreenshot.Get()
              // It's safe to dereference the optional here because
 diff --git a/chrome/browser/actor/actor_task.cc b/chrome/browser/actor/actor_task.cc
-index 728bb4592e128a16556cdd59b390fb79fecf46cc..10da9478f9fde771e2b4629d084dbb9dafee8c6d 100644
+index 2342c1e545d752a9000fc75ada50d45f21503e4b..0acfdf657c28e3f038f28450fba9366d7ac06de6 100644
 --- a/chrome/browser/actor/actor_task.cc
 +++ b/chrome/browser/actor/actor_task.cc
 @@ -979,11 +979,9 @@ void ActorTask::DidContentsEnterActorControl(
@@ -232,7 +232,7 @@ index 728bb4592e128a16556cdd59b390fb79fecf46cc..10da9478f9fde771e2b4629d084dbb9d
    // prioritization of the renderer process. This will prevent the priority of
    // the tab from dropping to BestEffort when it's not visible. When it is
 diff --git a/chrome/browser/actor/execution_engine_unittest.cc b/chrome/browser/actor/execution_engine_unittest.cc
-index 6c065f28dd19ccda7ddaac06aa5bcf606eed98df..60765aa289ab8eedcee131b4925fc7e4cdc22a5e 100644
+index d5d7744f83fcb8add21ffc06e048fe93599174dc..f823952461556c60ce9d4bc766c33488f7763fb9 100644
 --- a/chrome/browser/actor/execution_engine_unittest.cc
 +++ b/chrome/browser/actor/execution_engine_unittest.cc
 @@ -196,7 +196,8 @@ class FakeChromeRenderFrame : public chrome::mojom::ChromeRenderFrame {
@@ -246,7 +246,7 @@ index 6c065f28dd19ccda7ddaac06aa5bcf606eed98df..60765aa289ab8eedcee131b4925fc7e4
    void GetCrossDocumentScriptToolResult(
        const blink::ToolInvocationToken& execution_id,
 diff --git a/chrome/browser/actor/tools/click_tool_request.cc b/chrome/browser/actor/tools/click_tool_request.cc
-index 2612a5fc0f2e1449d20f93110bdb44890639e5cb..71b742084b0f0213094ea7ef0877456bfe93bb96 100644
+index 065a24e7e664a50e22987f54a893aa942197cbc8..cc66d3bd53dcda7bd6e8f1a8af0fd2d29ea10c95 100644
 --- a/chrome/browser/actor/tools/click_tool_request.cc
 +++ b/chrome/browser/actor/tools/click_tool_request.cc
 @@ -11,7 +11,10 @@
@@ -393,7 +393,7 @@ index b0c30a7783d961203bc8f720de0d32d1a1d41e04..ec02f16879c0a8dd3d525c92bc74c4d7
  
  }  // namespace actor
 diff --git a/chrome/browser/actor/tools/drag_and_release_tool_request.cc b/chrome/browser/actor/tools/drag_and_release_tool_request.cc
-index 49898294be82d004bc3bdbaf9878dccfc0bbe9db..3269fc6e0a96d9fee5fe3f12cc48b525835582df 100644
+index 590540936d6b6ef97f3b409ed194599a12fb4fc8..94d7b63873af55ba72165e105dde01a7bdc6a003 100644
 --- a/chrome/browser/actor/tools/drag_and_release_tool_request.cc
 +++ b/chrome/browser/actor/tools/drag_and_release_tool_request.cc
 @@ -12,6 +12,7 @@
@@ -468,22 +468,19 @@ index e0aec3fd5b39842cec6a707d01a9351165d62d17..d6388eac276c74e8946484677c56bae0
    PageTarget to_target_;
  };
 diff --git a/chrome/browser/actor/tools/navigate_tool.cc b/chrome/browser/actor/tools/navigate_tool.cc
-index f6629aecb853cba2d4c3a0c6dc54d3f65e4e986d..a1e4eeefc8d9ec4ff22a7e193cb7ce7b189d0cb1 100644
+index d7ac2517692014598a85437bdae9a9ca56fed649..6dde92166425a6b0d7f890edc42acfb145ba37e9 100644
 --- a/chrome/browser/actor/tools/navigate_tool.cc
 +++ b/chrome/browser/actor/tools/navigate_tool.cc
-@@ -4,7 +4,11 @@
+@@ -8,6 +8,8 @@
+ #include <utility>
  
- #include "chrome/browser/actor/tools/navigate_tool.h"
- 
-+#include <utility>
-+
  #include "base/feature_list.h"
 +#include "base/functional/bind.h"
 +#include "base/task/sequenced_task_runner.h"
  #include "chrome/browser/actor/actor_surface.h"
  #include "chrome/browser/actor/actor_task.h"
  #include "chrome/browser/actor/site_policy.h"
-@@ -19,7 +23,10 @@
+@@ -25,7 +27,10 @@
  #include "components/actor/public/mojom/actor_types.mojom.h"
  #include "content/public/browser/browser_thread.h"
  #include "content/public/browser/navigation_controller.h"
@@ -493,8 +490,8 @@ index f6629aecb853cba2d4c3a0c6dc54d3f65e4e986d..a1e4eeefc8d9ec4ff22a7e193cb7ce7b
 +#include "content/public/browser/render_frame_host.h"
  #include "content/public/browser/web_contents.h"
  #include "third_party/abseil-cpp/absl/strings/str_format.h"
- #include "ui/base/page_transition_types.h"
-@@ -31,17 +38,61 @@ using content::NavigationHandle;
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+@@ -37,14 +42,54 @@ using content::NavigationHandle;
  using content::WebContents;
  
  namespace actor {
@@ -549,6 +546,11 @@ index f6629aecb853cba2d4c3a0c6dc54d3f65e4e986d..a1e4eeefc8d9ec4ff22a7e193cb7ce7b
 +      history_(std::move(history)),
        actor_surface_handle_(actor_surface.GetHandle()) {}
  
+ NavigateTool::NavigateTool(TaskId task_id,
+@@ -53,7 +98,11 @@ NavigateTool::NavigateTool(TaskId task_id,
+                            const GURL& url)
+     : Tool(task_id, tool_delegate), url_(url), window_id_(window_id) {}
+ 
 -NavigateTool::~NavigateTool() = default;
 +NavigateTool::~NavigateTool() {
 +  if (invoke_callback_) {
@@ -558,7 +560,7 @@ index f6629aecb853cba2d4c3a0c6dc54d3f65e4e986d..a1e4eeefc8d9ec4ff22a7e193cb7ce7b
  
  void NavigateTool::Validate(ToolCallback callback) {
    ValidateUrlIsAcceptableNavigationDestination(url_, tool_delegate(),
-@@ -52,6 +103,10 @@ void NavigateTool::Invoke(ToolCallback callback) {
+@@ -82,6 +131,10 @@ void NavigateTool::Invoke(ToolCallback callback) {
    CHECK(web_contents());
    invoke_callback_ = std::move(callback);
  
@@ -569,7 +571,7 @@ index f6629aecb853cba2d4c3a0c6dc54d3f65e4e986d..a1e4eeefc8d9ec4ff22a7e193cb7ce7b
    if (base::FeatureList::IsEnabled(kGlicNavigateUsingLoadURL)) {
      content::NavigationController::LoadURLParams params(url_);
  
-@@ -62,9 +117,21 @@ void NavigateTool::Invoke(ToolCallback callback) {
+@@ -92,9 +145,21 @@ void NavigateTool::Invoke(ToolCallback callback) {
      params.transition_type = ::ui::PAGE_TRANSITION_AUTO_TOPLEVEL;
      params.is_renderer_initiated = false;
      params.has_user_gesture = true;
@@ -591,8 +593,8 @@ index f6629aecb853cba2d4c3a0c6dc54d3f65e4e986d..a1e4eeefc8d9ec4ff22a7e193cb7ce7b
        NavigationHandleCallback(*handle);
      } else {
        PostResponseTask(
-@@ -97,6 +164,58 @@ void NavigateTool::Invoke(ToolCallback callback) {
-                              weak_ptr_factory_.GetWeakPtr()));
+@@ -155,6 +220,58 @@ void NavigateTool::OnTabCreated(ToolCallback callback,
+   std::move(callback).Run(MakeOkResult(/*requires_page_stabilization=*/false));
  }
  
 +void NavigateTool::InvokeHistoryNavigation() {
@@ -650,7 +652,7 @@ index f6629aecb853cba2d4c3a0c6dc54d3f65e4e986d..a1e4eeefc8d9ec4ff22a7e193cb7ce7b
  std::string NavigateTool::DebugString() const {
    return absl::StrFormat("NavigateTool[%s]", url_.spec());
  }
-@@ -139,7 +258,14 @@ void NavigateTool::NavigationHandleCallback(NavigationHandle& handle) {
+@@ -201,7 +318,14 @@ void NavigateTool::NavigationHandleCallback(NavigationHandle& handle) {
    journal().Log(
        url_, task_id(), "NavigateTool::NavigationHandleCallback",
        JournalDetailsBuilder().Add("id", handle.GetNavigationId()).Build());
@@ -667,15 +669,17 @@ index f6629aecb853cba2d4c3a0c6dc54d3f65e4e986d..a1e4eeefc8d9ec4ff22a7e193cb7ce7b
  
  }  // namespace actor
 diff --git a/chrome/browser/actor/tools/navigate_tool.h b/chrome/browser/actor/tools/navigate_tool.h
-index dbb6337080f6e3674ffd35bab02c1b2a923177b3..f46a7d935203da558f88791ebb368376666715a6 100644
+index e638095daaf72104231453273654a0920a8e0f49..640171077e83b0396cff49be67aedb1ab6d957c1 100644
 --- a/chrome/browser/actor/tools/navigate_tool.h
 +++ b/chrome/browser/actor/tools/navigate_tool.h
-@@ -5,10 +5,13 @@
+@@ -5,12 +5,15 @@
  #ifndef CHROME_BROWSER_ACTOR_TOOLS_NAVIGATE_TOOL_H_
  #define CHROME_BROWSER_ACTOR_TOOLS_NAVIGATE_TOOL_H_
  
 +#include <cstdint>
+ #include <memory>
  #include <optional>
+ #include <string>
  
 +#include "base/functional/callback.h"
  #include "base/memory/weak_ptr.h"
@@ -683,8 +687,8 @@ index dbb6337080f6e3674ffd35bab02c1b2a923177b3..f46a7d935203da558f88791ebb368376
 +#include "chrome/browser/actor/tools/navigate_tool_request.h"
  #include "chrome/browser/actor/tools/tool.h"
  #include "chrome/browser/actor/tools/tool_callbacks.h"
- #include "content/public/browser/web_contents_observer.h"
-@@ -28,7 +31,9 @@ class NavigateTool : public Tool, content::WebContentsObserver {
+ #include "components/sessions/core/session_id.h"
+@@ -37,7 +40,9 @@ class NavigateTool : public Tool, content::WebContentsObserver {
    NavigateTool(TaskId task_id,
                 ToolDelegate& tool_delegate,
                 ActorSurface& actor_surface,
@@ -692,13 +696,13 @@ index dbb6337080f6e3674ffd35bab02c1b2a923177b3..f46a7d935203da558f88791ebb368376
 +               const GURL& url,
 +               base::RepeatingCallback<void(int64_t)> on_started = {},
 +               std::optional<BrowserHistoryNavigation> history = std::nullopt);
-   ~NavigateTool() override;
- 
-   // actor::Tool
-@@ -46,9 +51,12 @@ class NavigateTool : public Tool, content::WebContentsObserver {
-       content::NavigationHandle* navigation_handle) override;
- 
-  private:
+   // Opens a new foreground tab in `window_id` and navigates it to `url`.
+   NavigateTool(TaskId task_id,
+                ToolDelegate& tool_delegate,
+@@ -70,9 +75,12 @@ class NavigateTool : public Tool, content::WebContentsObserver {
+   // tab's navigation to `url_`. The tab is added to the task in
+   // `UpdateTaskAfterInvoke()`, before the navigation starts.
+   void OnTabCreated(ToolCallback callback, mojom::ActionResultPtr result);
 +  void InvokeHistoryNavigation();
    void NavigationHandleCallback(content::NavigationHandle& handle);
  
@@ -706,11 +710,11 @@ index dbb6337080f6e3674ffd35bab02c1b2a923177b3..f46a7d935203da558f88791ebb368376
 +  base::RepeatingCallback<void(int64_t)> on_started_;
 +  std::optional<BrowserHistoryNavigation> history_;
  
-   // Holds the callback to the Invoke method. Null before invoke is called.
-   ToolCallback invoke_callback_;
-@@ -59,6 +67,8 @@ class NavigateTool : public Tool, content::WebContentsObserver {
-   std::optional<int64_t> pending_navigation_handle_id_;
- 
+   // The window to open a new foreground tab in. Only set when opening a new
+   // tab, in which case `create_tab_tool_` creates it.
+@@ -92,6 +100,8 @@ class NavigateTool : public Tool, content::WebContentsObserver {
+   // The navigated surface. When opening a new tab, this is null until the tab
+   // has been created.
    ActorSurfaceHandle actor_surface_handle_;
 +  // Aegis can retire its task independently of the navigation controller.
 +  base::WeakPtr<content::NavigationHandle> cancelable_navigation_;
@@ -718,7 +722,7 @@ index dbb6337080f6e3674ffd35bab02c1b2a923177b3..f46a7d935203da558f88791ebb368376
    base::WeakPtrFactory<NavigateTool> weak_ptr_factory_{this};
  };
 diff --git a/chrome/browser/actor/tools/navigate_tool_request.cc b/chrome/browser/actor/tools/navigate_tool_request.cc
-index 0fd3a3f4880adc60a6cdfc8e28f62e0e5e97428e..fb1787cbab126f10d3b905535a041fa10c363d18 100644
+index 8bf0862b78a2e5c94391b571db3546f8f84e5023..7e7016a03e8a3ca13e50defb496fcafb9ae96fc7 100644
 --- a/chrome/browser/actor/tools/navigate_tool_request.cc
 +++ b/chrome/browser/actor/tools/navigate_tool_request.cc
 @@ -6,6 +6,7 @@
@@ -729,27 +733,37 @@ index 0fd3a3f4880adc60a6cdfc8e28f62e0e5e97428e..fb1787cbab126f10d3b905535a041fa1
  
  #include "chrome/browser/actor/actor_surface.h"
  #include "chrome/browser/actor/actor_surface_handle.h"
-@@ -36,10 +37,17 @@ using ::tabs::TabHandle;
+@@ -55,7 +56,7 @@ NavigateToolRequest::NavigateToolRequest(
+     GURL url,
+     bool open_in_new_tab)
+     : actor_surface_handle_(actor_surface_handle),
+-      url_(url),
++      url_(std::move(url)),
+       open_in_new_tab_(open_in_new_tab) {
+   // The given handle need not be valid - the handle is validated at time of
+   // dereferencing when instantiating a tool. It must be null exactly when
+@@ -63,7 +64,20 @@ NavigateToolRequest::NavigateToolRequest(
+   CHECK_EQ(open_in_new_tab_, actor_surface_handle_.is_null());
+ }
  
- NavigateToolRequest::NavigateToolRequest(
-     ActorSurfaceHandle actor_surface_handle,
--    GURL url)
--    : TabToolRequest(actor_surface_handle), url_(url) {}
++NavigateToolRequest::NavigateToolRequest(
++    ActorSurfaceHandle actor_surface_handle,
 +    GURL url,
 +    base::RepeatingCallback<void(int64_t)> on_started,
 +    std::optional<BrowserHistoryNavigation> history)
-+    : TabToolRequest(actor_surface_handle),
-+      url_(std::move(url)),
-+      on_started_(std::move(on_started)),
-+      history_(std::move(history)) {}
- 
++    : NavigateToolRequest(actor_surface_handle, std::move(url),
++                          /*open_in_new_tab=*/false) {
++  on_started_ = std::move(on_started);
++  history_ = std::move(history);
++}
++
  NavigateToolRequest::~NavigateToolRequest() = default;
 +NavigateToolRequest::NavigateToolRequest(const NavigateToolRequest&) = default;
 +NavigateToolRequest& NavigateToolRequest::operator=(const NavigateToolRequest&) = default;
  
  std::optional<ToolDefinition> NavigateToolRequest::GetToolDefinition() {
    return ToolDefinitionBuilder(ToolId::kNavigate, kModelFacingName,
-@@ -60,7 +68,7 @@ ToolRequest::CreateToolResult NavigateToolRequest::CreateTool(
+@@ -91,7 +105,7 @@ ToolRequest::CreateToolResult NavigateToolRequest::CreateTool(
    }
  
    return {std::make_unique<NavigateTool>(task_id, tool_delegate, *actor_surface,
@@ -759,10 +773,10 @@ index 0fd3a3f4880adc60a6cdfc8e28f62e0e5e97428e..fb1787cbab126f10d3b905535a041fa1
  }
  
 diff --git a/chrome/browser/actor/tools/navigate_tool_request.h b/chrome/browser/actor/tools/navigate_tool_request.h
-index 23b0c12341de0a3297aefda565af568e198451e0..a27324540d959157910341628265bec4cf0535c3 100644
+index 5cc80a4f3decba2d88b0c6c32ad9339c488545f5..86286365316a20c90ea707e09245080dff5e4cbc 100644
 --- a/chrome/browser/actor/tools/navigate_tool_request.h
 +++ b/chrome/browser/actor/tools/navigate_tool_request.h
-@@ -5,18 +5,34 @@
+@@ -5,18 +5,38 @@
  #ifndef CHROME_BROWSER_ACTOR_TOOLS_NAVIGATE_TOOL_REQUEST_H_
  #define CHROME_BROWSER_ACTOR_TOOLS_NAVIGATE_TOOL_REQUEST_H_
  
@@ -778,6 +792,10 @@ index 23b0c12341de0a3297aefda565af568e198451e0..a27324540d959157910341628265bec4
 +#include "content/public/browser/weak_document_ptr.h"
  #include "url/gurl.h"
  
++namespace tabs {
++class TabInterface;
++}  // namespace tabs
++
  namespace actor {
  class ToolRequestVisitorFunctor;
  
@@ -794,17 +812,16 @@ index 23b0c12341de0a3297aefda565af568e198451e0..a27324540d959157910341628265bec4
 +// A hidden page's beforeunload dialog would activate a browser widget.
 +bool HistoryNavigationRequiresForeground(tabs::TabInterface& tab);
 +
- // Navigates a specified tab to a specified URL.
- class NavigateToolRequest : public TabToolRequest {
-  public:
-@@ -27,8 +43,13 @@ class NavigateToolRequest : public TabToolRequest {
-   // JSON argument key for the destination URL parameter.
-   static constexpr std::string_view kUrlParam = "url";
- 
--  NavigateToolRequest(ActorSurfaceHandle actor_surface_handle, GURL url);
+ // Navigates a specified tab to a specified URL. If `open_in_new_tab` is true,
+ // instead opens a new foreground tab in the profile's most recently active
+ // normal window, adds it to the task, and navigates it to the URL. In that case
+@@ -33,7 +53,13 @@ class NavigateToolRequest : public ToolRequest {
+   NavigateToolRequest(ActorSurfaceHandle actor_surface_handle,
+                       GURL url,
+                       bool open_in_new_tab = false);
 +  NavigateToolRequest(ActorSurfaceHandle actor_surface_handle,
 +                      GURL url,
-+                      base::RepeatingCallback<void(int64_t)> on_started = {},
++                      base::RepeatingCallback<void(int64_t)> on_started,
 +                      std::optional<BrowserHistoryNavigation> history = std::nullopt);
    ~NavigateToolRequest() override;
 +  NavigateToolRequest(const NavigateToolRequest&);
@@ -812,17 +829,17 @@ index 23b0c12341de0a3297aefda565af568e198451e0..a27324540d959157910341628265bec4
  
    // Returns the `ToolId::kNavigate` tool schema definition.
    static std::optional<ToolDefinition> GetToolDefinition();
-@@ -45,6 +66,8 @@ class NavigateToolRequest : public TabToolRequest {
- 
-  private:
+@@ -59,6 +85,8 @@ class NavigateToolRequest : public ToolRequest {
+   ActorSurfaceHandle actor_surface_handle_;
    GURL url_;
+   bool open_in_new_tab_;
 +  base::RepeatingCallback<void(int64_t)> on_started_;
 +  std::optional<BrowserHistoryNavigation> history_;
  };
  
  }  // namespace actor
 diff --git a/chrome/browser/actor/tools/observation_delay_controller.cc b/chrome/browser/actor/tools/observation_delay_controller.cc
-index 60eed0012e18684c3903da8170aff4d8582f6dc5..2ae0b299afe4bc28c2853379ec41e48dfd3fadb9 100644
+index 28ba7f2af0157b6184b7d90ec9112570aa96bd14..865d9e8c38b69c0d65a7d2b2cd8df95a1eae8e17 100644
 --- a/chrome/browser/actor/tools/observation_delay_controller.cc
 +++ b/chrome/browser/actor/tools/observation_delay_controller.cc
 @@ -108,6 +108,8 @@ class PageSettledMonitorDelegate
@@ -946,7 +963,7 @@ index ac9c42f38a70bb1ca1d30389da22708d44e235a2..1e93912f93c9d73b83bbbc1eb728e486
      ActorSurfaceHandle actor_surface_handle,
      PageTarget target);
 diff --git a/chrome/browser/actor/tools/page_tool.cc b/chrome/browser/actor/tools/page_tool.cc
-index 1e82ea787a5746504b0e8a67f4e589d10a2d5094..68a22295c7b7c16753e5ee021c5b229c0c7cf79a 100644
+index 8865307e08107cdcb258e369c782f07cee33b830..57a5d5ca7c0030de2061dd904c0b8af5ab6038a0 100644
 --- a/chrome/browser/actor/tools/page_tool.cc
 +++ b/chrome/browser/actor/tools/page_tool.cc
 @@ -151,47 +151,12 @@ mojom::ActionResultPtr ValidateTargetInLastApc(
@@ -1037,7 +1054,7 @@ index 1e82ea787a5746504b0e8a67f4e589d10a2d5094..68a22295c7b7c16753e5ee021c5b229c
    if (base::FeatureList::IsEnabled(
            features::kGlicActorSplitValidateAndExecute) &&
 diff --git a/chrome/browser/actor/tools/page_tool_request.cc b/chrome/browser/actor/tools/page_tool_request.cc
-index fdf7b57f901343648758041da81a150d3240d77a..9b3608c56693a4349fd574f408a8b75744557e7d 100644
+index 3963cc296bf4b3dd633002950882027a4e78bbed..9c387f473744520d25c3a51fc1f0474451a17be3 100644
 --- a/chrome/browser/actor/tools/page_tool_request.cc
 +++ b/chrome/browser/actor/tools/page_tool_request.cc
 @@ -81,6 +81,10 @@ bool PageToolRequest::IsSubframeTargetingAllowed() const {
@@ -1066,7 +1083,7 @@ index 552f412d2d3a742432fdeade4448e88d136f2a63..c4b8f7eb71f7a0822173d7f57ba5cc55
    // TODO(https://crbug.com/470325962): Implement this in all child classes and
    // make this pure virtual.
 diff --git a/chrome/browser/actor/tools/select_tool_request.cc b/chrome/browser/actor/tools/select_tool_request.cc
-index 233e62bd993a88a4f89c93d9e6f7ef728e5b3790..3151acfddedaca350f8c8cf8cd2039b305680720 100644
+index eb02011e3d8029f3418b7dc8cc2099b5fa2f16f6..08a29e317985fbcf282af898894756aa006cb556 100644
 --- a/chrome/browser/actor/tools/select_tool_request.cc
 +++ b/chrome/browser/actor/tools/select_tool_request.cc
 @@ -6,6 +6,7 @@
@@ -1077,63 +1094,76 @@ index 233e62bd993a88a4f89c93d9e6f7ef728e5b3790..3151acfddedaca350f8c8cf8cd2039b3
  
  #include "chrome/browser/actor/tools/registry/tool_definition.h"
  #include "chrome/browser/actor/tools/registry/tool_definition_builder.h"
-@@ -36,8 +37,17 @@ using ::tabs::TabHandle;
+@@ -41,6 +42,22 @@ SelectToolRequest::SelectToolRequest(
+       match_text_(match_text),
+       match_mode_(match_mode) {}
  
- SelectToolRequest::SelectToolRequest(ActorSurfaceHandle actor_surface_handle,
-                                      const PageTarget& target,
--                                     std::string_view value)
--    : PageToolRequest(actor_surface_handle, target), value_(value) {}
-+                                     std::string_view value,
-+                                     bool require_unique_visible_option,
-+                                     std::optional<std::string> expected_background_value)
-+    : PageToolRequest(actor_surface_handle, target),
-+      value_(value),
-+      require_unique_visible_option_(require_unique_visible_option),
-+      expected_background_value_(std::move(expected_background_value)) {}
++SelectToolRequest::SelectToolRequest(
++    ActorSurfaceHandle actor_surface_handle,
++    const PageTarget& target,
++    std::string_view value,
++    bool require_unique_visible_option,
++    std::optional<std::string> expected_background_value)
++    : SelectToolRequest(actor_surface_handle, target, value,
++                        mojom::SelectAction::OptionMatchMode::kValue) {
++  require_unique_visible_option_ = require_unique_visible_option;
++  expected_background_value_ = std::move(expected_background_value);
++}
 +
 +SelectToolRequest::SelectToolRequest(const SelectToolRequest& other) = default;
 +SelectToolRequest& SelectToolRequest::operator=(const SelectToolRequest& other) =
 +    default;
- 
++
  SelectToolRequest::~SelectToolRequest() = default;
  
-@@ -65,6 +75,8 @@ mojom::ToolActionPtr SelectToolRequest::ToMojoToolAction(
-   auto select = mojom::SelectAction::New();
+ // static
+@@ -68,6 +85,8 @@ mojom::ToolActionPtr SelectToolRequest::ToMojoToolAction(
  
-   select->value = value_;
+   select->match_text = match_text_;
+   select->match_mode = match_mode_;
 +  select->require_unique_visible_option = require_unique_visible_option_;
 +  select->expected_background_value = expected_background_value_;
  
    return mojom::ToolAction::NewSelect(std::move(select));
  }
 diff --git a/chrome/browser/actor/tools/select_tool_request.h b/chrome/browser/actor/tools/select_tool_request.h
-index f93f8b22c22a2fdcf2700f33afb7ecb1e1ed09ef..d03864579c154f3f90ae3b8d073b678fbfbbc0d0 100644
+index 4febd3cf3879662cad62e7b0f49a2c4e4d4d77a9..2d73c088baeef6a70a661777b16adc74f0283936 100644
 --- a/chrome/browser/actor/tools/select_tool_request.h
 +++ b/chrome/browser/actor/tools/select_tool_request.h
-@@ -32,7 +32,11 @@ class SelectToolRequest : public PageToolRequest {
+@@ -12,7 +12,7 @@
  
-   SelectToolRequest(ActorSurfaceHandle actor_surface_handle,
-                     const PageTarget& target,
--                    std::string_view value);
+ #include "chrome/browser/actor/actor_surface_handle.h"
+ #include "chrome/browser/actor/tools/page_tool_request.h"
+-#include "chrome/common/actor.mojom-forward.h"
++#include "chrome/common/actor.mojom.h"
+ 
+ namespace actor {
+ class ToolRequestVisitorFunctor;
+@@ -35,6 +35,13 @@ class SelectToolRequest : public PageToolRequest {
+                     std::string_view match_text,
+                     mojom::SelectAction::OptionMatchMode match_mode =
+                         mojom::SelectAction::OptionMatchMode::kValue);
++  SelectToolRequest(ActorSurfaceHandle actor_surface_handle,
++                    const PageTarget& target,
 +                    std::string_view value,
-+                    bool require_unique_visible_option = false,
++                    bool require_unique_visible_option,
 +                    std::optional<std::string> expected_background_value = std::nullopt);
 +  SelectToolRequest(const SelectToolRequest& other);
 +  SelectToolRequest& operator=(const SelectToolRequest& other);
    ~SelectToolRequest() override;
  
    // Returns the `ToolId::kSelectOption` tool schema definition.
-@@ -51,6 +55,8 @@ class SelectToolRequest : public PageToolRequest {
+@@ -53,6 +60,8 @@ class SelectToolRequest : public PageToolRequest {
   private:
-   // The <option> whose value attribute matches this parameter will be selected.
-   std::string value_;
-+  bool require_unique_visible_option_;
+   std::string match_text_;
+   mojom::SelectAction::OptionMatchMode match_mode_;
++  bool require_unique_visible_option_ = false;
 +  std::optional<std::string> expected_background_value_;
  };
  
  }  // namespace actor
 diff --git a/chrome/browser/actor/tools/type_tool_request.cc b/chrome/browser/actor/tools/type_tool_request.cc
-index 417e79a1b9e9b3d427c6324fd85f9cf8aabc5aa6..da659cf62ee337e72309562de59d0b08573e5504 100644
+index 27ef0353fb57998441ee44eb4c8aea303b9cd6f5..e17bccf408c5b771ae80c9f274f326ee914c1e41 100644
 --- a/chrome/browser/actor/tools/type_tool_request.cc
 +++ b/chrome/browser/actor/tools/type_tool_request.cc
 @@ -6,6 +6,7 @@
@@ -1673,7 +1703,7 @@ index 0c65dcf280c78ffb7de61aad60e0e438ba24ec86..b24e1778d41482b7e6ce9c06ce675fbf
                              base::OnceClosure callback);
    virtual void TriggerClickAnimation(base::OnceClosure callback);
 diff --git a/chrome/browser/actor/ui/actor_overlay_web_view.cc b/chrome/browser/actor/ui/actor_overlay_web_view.cc
-index 9e11588ad18bb699165c2356d0c0143a84bcb0e3..70b74b7e0f23253d9f6e8a1f240cc8abab41995f 100644
+index ccdb119d711029b5ed1fa4fdbc518996138d9e2d..5e15efbc01b2d2c1020e8d1360eba68d6c70f9f1 100644
 --- a/chrome/browser/actor/ui/actor_overlay_web_view.cc
 +++ b/chrome/browser/actor/ui/actor_overlay_web_view.cc
 @@ -93,6 +93,9 @@ void ActorOverlayWebView::SetBorderGlowVisibility(bool is_visible) {
@@ -1699,7 +1729,7 @@ index 998960cf376bc7288b51edb2c7a4a8ab52e8a8cd..da7b7a4cb81ee15ddf1211736ec81289
    // Forwards the cursor coordinates to WebUI.
    void MoveCursorTo(const gfx::Point& point, base::OnceClosure callback);
 diff --git a/chrome/browser/actor/ui/actor_ui_state_manager.cc b/chrome/browser/actor/ui/actor_ui_state_manager.cc
-index 17ad5f03143ca22c3e142354730afbe6f58dc80e..179725692ff185b6e015aa6361ea7243c5433de5 100644
+index cd805a428a70bae3f8ecaffbd798de7e61292827..e6570f2932e663e7791d07a4787c9b6a70b0bc21 100644
 --- a/chrome/browser/actor/ui/actor_ui_state_manager.cc
 +++ b/chrome/browser/actor/ui/actor_ui_state_manager.cc
 @@ -4,6 +4,7 @@
@@ -1783,7 +1813,7 @@ index 17ad5f03143ca22c3e142354730afbe6f58dc80e..179725692ff185b6e015aa6361ea7243
            FROM_HERE,
            base::BindOnce(
 diff --git a/chrome/browser/actor/ui/actor_ui_tab_controller.cc b/chrome/browser/actor/ui/actor_ui_tab_controller.cc
-index 84afb48978ddfcc89136d9379ff63b28fc321e6b..7b0d5d8f995dc3b297966251d5ae9ee912b0988a 100644
+index 455eb734bcc3ec0950dd8a0caf34f642d251a497..86cfe83bfe1d9882c1a8593a661283f0c9a25106 100644
 --- a/chrome/browser/actor/ui/actor_ui_tab_controller.cc
 +++ b/chrome/browser/actor/ui/actor_ui_tab_controller.cc
 @@ -81,7 +81,9 @@ void ActorUiTabController::RegisterTabSubscriptions() {
@@ -1876,7 +1906,7 @@ index 84afb48978ddfcc89136d9379ff63b28fc321e6b..7b0d5d8f995dc3b297966251d5ae9ee9
      task->Resume();
    } else {
 diff --git a/chrome/browser/actor/ui/actor_ui_tab_controller.h b/chrome/browser/actor/ui/actor_ui_tab_controller.h
-index b63bf4d148615901625ff93f96cd1fb0db4e20d4..7b18dc58c3b153557fd717acf84e8ae94f32c461 100644
+index 8406fd2c81a469536bc882c7926e4d78cb4cd8fa..d86bad8313964d431859ab4ca92f4510b1699bb6 100644
 --- a/chrome/browser/actor/ui/actor_ui_tab_controller.h
 +++ b/chrome/browser/actor/ui/actor_ui_tab_controller.h
 @@ -41,6 +41,10 @@ class ActorUiTabController : public ActorUiTabControllerInterface {
@@ -1901,7 +1931,7 @@ index b63bf4d148615901625ff93f96cd1fb0db4e20d4..7b18dc58c3b153557fd717acf84e8ae9
    // Copy of the current tab's overlay hover status.
    bool is_overlay_hovered_ = false;
 diff --git a/chrome/browser/actor/ui/actor_ui_tab_controller_interface.cc b/chrome/browser/actor/ui/actor_ui_tab_controller_interface.cc
-index 568878299af1df98603d156e38cd531d35c7174c..59831c06870cd16d3327a1fb6acdcd117473a2b2 100644
+index 85f111c4401b4dcc6a79ab48443414c56dcfdb15..001db90c0773271f7d866c3e3938dccc84b8d78f 100644
 --- a/chrome/browser/actor/ui/actor_ui_tab_controller_interface.cc
 +++ b/chrome/browser/actor/ui/actor_ui_tab_controller_interface.cc
 @@ -12,6 +12,13 @@
@@ -1919,7 +1949,7 @@ index 568878299af1df98603d156e38cd531d35c7174c..59831c06870cd16d3327a1fb6acdcd11
  DEFINE_USER_DATA(ActorUiTabControllerInterface);
  
 diff --git a/chrome/browser/actor/ui/actor_ui_tab_controller_interface.h b/chrome/browser/actor/ui/actor_ui_tab_controller_interface.h
-index 1ad847d65a9a9bd73acbd42406b8929d95f618c6..722950753bf168eb591ae28bae169cedd9d4e67f 100644
+index f007d81808de4b5145c0740c5b2b7aad448ff59c..81a5ef30101a1833a4a32d44fcef68c37790888d 100644
 --- a/chrome/browser/actor/ui/actor_ui_tab_controller_interface.h
 +++ b/chrome/browser/actor/ui/actor_ui_tab_controller_interface.h
 @@ -8,6 +8,8 @@
@@ -4814,7 +4844,7 @@ index 85ea8d297c172a95c66f2f0fa7f006916d2197a3..f2268a2184f0c94be0af2ff54f91d553
        proxy.callbackRouter.setScrimBackground.addListener(
            this.onSetScrimBackground_.bind(this)),
 diff --git a/chrome/browser/resources/settings/BUILD.gn b/chrome/browser/resources/settings/BUILD.gn
-index 365c8225ca7bbf6a75d85154b1558ca2cf375c9f..e411587a4cfa1e94790ea0ad5dc0762095aa36f9 100644
+index 4d740a196fb4f3ad6ba917642b653250450d9fe7..d26ce321206e63dbf52227e953cccef893867830 100644
 --- a/chrome/browser/resources/settings/BUILD.gn
 +++ b/chrome/browser/resources/settings/BUILD.gn
 @@ -157,6 +157,8 @@ build_webui("build") {
@@ -5489,7 +5519,7 @@ index 0000000000000000000000000000000000000000..bf6e6b2b27c5024f213d6a6a19a5d522
 +  };
 +}
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index ef9b5cc96c291dc0cd98d12387e11ae398914e30..50c3309501051639888c736bb5b3e234070a3b98 100644
+index 4406c149873f85fb8b7353e3b40f7baaffea81b2..dceb8dcd1663893bd0073d51ed095a0350852e6a 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -843,6 +843,7 @@ if (!is_android) {
@@ -5501,13 +5531,13 @@ index ef9b5cc96c291dc0cd98d12387e11ae398914e30..50c3309501051639888c736bb5b3e234
        "//google_apis",
        ":accelerator_utils_headers",
 diff --git a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
-index 153b46cbba21427afd46bf97ec6741421a3d180f..d8cc99017c8353ab7ce6c6d1ed834beb5b29bc45 100644
+index c2e0b42e4daffc5b855a36f6d9516b52ab5cad35..60b459557ce0797b426c73c4a082114c7ff37d9b 100644
 --- a/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
 +++ b/chrome/browser/ui/bookmarks/bookmark_utils_desktop.cc
-@@ -152,13 +152,13 @@ OpenedWebContentsSet OpenAllHelper(
-                           ui::PAGE_TRANSITION_AUTO_BOOKMARK);
-     params.disposition = disposition;
-     params.browser = browser_to_use;
+@@ -182,13 +182,13 @@ OpenedWebContentsSet OpenAllHelper(
+     if (on_bookmarks_opened) {
+       std::move(on_bookmarks_opened).Run();
+     }
 -    aegis::assistant::AssistantTabData::CreationScope creation_scope;
 +    aegis::assistant::AssistantTabData::CreationScope creation_scope(browser_to_use);
      base::WeakPtr<content::NavigationHandle> handle =
@@ -5522,7 +5552,7 @@ index 153b46cbba21427afd46bf97ec6741421a3d180f..d8cc99017c8353ab7ce6c6d1ed834beb
        // The weak navigation handle proves the returned contents is still live.
        // A null handle is conservatively unknown; never dereference a raw
        // navigated_or_inserted_contents pointer after observer callbacks.
-@@ -169,7 +169,7 @@ OpenedWebContentsSet OpenAllHelper(
+@@ -199,7 +199,7 @@ OpenedWebContentsSet OpenAllHelper(
            tab->GetProfile() == window->GetProfile() && window->GetTabStripModel() &&
            window->GetTabStripModel()->GetIndexOfWebContents(opened) >= 0) {
          aegis::assistant::AssistantTabData::GetOrCreateForWebContents(
@@ -5532,7 +5562,7 @@ index 153b46cbba21427afd46bf97ec6741421a3d180f..d8cc99017c8353ab7ce6c6d1ed834beb
      }
      if (handle && navigation_initiator.has_value()) {
 diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
-index 58ff0c12205c75de6eb7d9e4cc12de4364db8254..5973492922363d1fc98accccc5dc29af0985a91f 100644
+index 509c009cb4a036559e77a7901f8e510fa419bdbe..b882fae1330bcd172db6fab833162ba94147d80a 100644
 --- a/chrome/browser/ui/browser_commands.cc
 +++ b/chrome/browser/ui/browser_commands.cc
 @@ -294,7 +294,8 @@ namespace {
@@ -5600,10 +5630,10 @@ index 58ff0c12205c75de6eb7d9e4cc12de4364db8254..5973492922363d1fc98accccc5dc29af
    // The call to AddBlankTabAt above did not set the focus to the tab as its
    // window was not active, so we have to do it explicitly.
 diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-index 0ac6390ed773b0d8a9cb053d993cf8966667e865..b004bb1618381101437b6e4e48d442dcab157e4b 100644
+index faf032671107699edce7116f57f21d2309e69cf7..ec54632e33c8fd22d88a67e837346d2c7d1aeb75 100644
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
-@@ -612,10 +612,10 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+@@ -633,10 +633,10 @@ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
      assistant_creation.kind = "unknown";
    }
    const bool assistant_new_tab =
@@ -5615,10 +5645,10 @@ index 0ac6390ed773b0d8a9cb053d993cf8966667e865..b004bb1618381101437b6e4e48d442dc
 +      params.disposition == WindowOpenDisposition::kNewBackgroundTab ||
 +      params.disposition == WindowOpenDisposition::kNewWindow ||
 +      params.disposition == WindowOpenDisposition::kNewPopup;
-   NavigateParams nav_params(&*browser_, params.url, params.transition);
-   nav_params.FillNavigateParamsFromOpenURLParams(params);
-   nav_params.source_contents = source;
-@@ -748,10 +748,15 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
+   auto popup_delegate =
+       MaybeBlockPopupOrGetDelegate(&browser_.get(), source, params);
+   if (!popup_delegate) {
+@@ -767,10 +767,15 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
      }
    }
  
@@ -5637,7 +5667,7 @@ index 0ac6390ed773b0d8a9cb053d993cf8966667e865..b004bb1618381101437b6e4e48d442dc
    }
    FullscreenController* fullscreen_controller =
        exclusive_access_manager_->fullscreen_controller();
-@@ -781,6 +786,28 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
+@@ -805,6 +810,28 @@ content::WebContents* BrowserWebContentsDelegate::AddNewContents(
      blocked_content::PopupTracker::CreateForWebContents(new_contents.get(),
                                                          source, disposition);
    }
@@ -5666,7 +5696,7 @@ index 0ac6390ed773b0d8a9cb053d993cf8966667e865..b004bb1618381101437b6e4e48d442dc
  
    // Postpone activating popups opened by content-fullscreen tabs. This permits
    // popups on other screens and retains fullscreen focus for exit accelerators.
-@@ -1103,6 +1130,27 @@ bool BrowserWebContentsDelegate::IsWebContentsCreationOverridden(
+@@ -1125,6 +1152,27 @@ bool BrowserWebContentsDelegate::IsWebContentsCreationOverridden(
                                           frame_name));
  }
  
@@ -5695,7 +5725,7 @@ index 0ac6390ed773b0d8a9cb053d993cf8966667e865..b004bb1618381101437b6e4e48d442dc
      content::RenderFrameHost* opener,
      content::SiteInstance* source_site_instance,
 diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
-index cb68c459f3c6c610bb55c64b282a4d25900970a1..a3e5b468fb4072674eb31785dd3d5190808aff47 100644
+index e472bcf2168a976bc3a45836dfead1ebce637612..101060c784074daa56392caa3e6902d92ad2113c 100644
 --- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
 +++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.h
 @@ -166,6 +166,10 @@ class BrowserWebContentsDelegate : public content::WebContentsDelegate {
@@ -5710,7 +5740,7 @@ index cb68c459f3c6c610bb55c64b282a4d25900970a1..a3e5b468fb4072674eb31785dd3d5190
        content::RenderFrameHost* opener,
        content::SiteInstance* source_site_instance,
 diff --git a/chrome/browser/ui/views/frame/contents_container_view.cc b/chrome/browser/ui/views/frame/contents_container_view.cc
-index 413b2f626db33f5c834d0e184786626bdea0e8b2..37e7bfe5559087e814dc52419ef28dbb0792d514 100644
+index a4780823228f9b629cb9afa092650a7258550660..7f5655e0d7ff1f95ebfd7684b6c70beb1b30d7cc 100644
 --- a/chrome/browser/ui/views/frame/contents_container_view.cc
 +++ b/chrome/browser/ui/views/frame/contents_container_view.cc
 @@ -34,12 +34,17 @@
@@ -5879,7 +5909,7 @@ index e3ae9d104db2d7e03712a6f0dbc3c4c2f34af0d8..0f3788f9aa3bd43f3c15b5bbda525740
    // of the WebContents and is drawn on top of the WebContents.
    raw_ptr<views::View> glic_selection_overlay_view_ = nullptr;
 diff --git a/chrome/browser/ui/views/side_panel/BUILD.gn b/chrome/browser/ui/views/side_panel/BUILD.gn
-index 65e9dabba6d6f2c46f59678b25ee1d48f5cf7d88..21dbd424fbe6eadaf0f766b1b9fb39f3a892b3c3 100644
+index 1aa72e7cb8095686467584e48d06b66f2d9cfe3f..30b8d4b11dbecea0b5bd0f73f852251e7bd99c53 100644
 --- a/chrome/browser/ui/views/side_panel/BUILD.gn
 +++ b/chrome/browser/ui/views/side_panel/BUILD.gn
 @@ -59,6 +59,7 @@ source_set("side_panel") {
@@ -51993,7 +52023,7 @@ index 0000000000000000000000000000000000000000..4e05fe176bfed3236484074f89089523
 +}  // namespace aegis::assistant
 +#endif
 diff --git a/chrome/common/actor.mojom b/chrome/common/actor.mojom
-index 53c94fc2af4f37b08f7d0826e22fc5d640471242..46194811ebfd93de97b19257566a5e885af1944c 100644
+index 181e51ec81f8fe38a564f3f49fc8f51dc42ff680..9d7aa207211f2db5d68c5ace0e25eebb918da6de 100644
 --- a/chrome/common/actor.mojom
 +++ b/chrome/common/actor.mojom
 @@ -59,10 +59,46 @@ enum ClickCount {
@@ -52060,10 +52090,10 @@ index 53c94fc2af4f37b08f7d0826e22fc5d640471242..46194811ebfd93de97b19257566a5e88
  };
  
  // How far a ScrollAction scrolls.
-@@ -120,12 +166,25 @@ struct SelectAction {
-   // fails if the given value doesn't match the value of one of the element's
-   // <option> children. Case-sensitive.
-   string value;
+@@ -131,12 +177,25 @@ struct SelectAction {
+   // match one of the element's <option> children. Case-sensitive.
+   string match_text;
+   OptionMatchMode match_mode = kValue;
 +  // Opt-in conservative live selection guard. Existing Actor clients retain
 +  // their original selection semantics unless they explicitly request it.
 +  bool require_unique_visible_option = false;
@@ -52125,7 +52155,7 @@ index 8f13ba9da50c8f4d172ce264bb3c17ead0f2d6c6..99186ee887756e6c65c8ab6fca619228
 +      => (actor.mojom.AegisSubmissionPreview? preview);
  };
 diff --git a/chrome/renderer/BUILD.gn b/chrome/renderer/BUILD.gn
-index 70c9ca2176774ab38b4438a6936ed19fdef61fc0..4de1a8e9e4d29227ec55d8c38bbe44948071de71 100644
+index 7fd1a9db7d62ba25eac8facef56ff162d36a1661..93866ffa51b9725fdd87bba9ee60073614752a34 100644
 --- a/chrome/renderer/BUILD.gn
 +++ b/chrome/renderer/BUILD.gn
 @@ -215,6 +215,7 @@ static_library("renderer") {
@@ -52137,7 +52167,7 @@ index 70c9ca2176774ab38b4438a6936ed19fdef61fc0..4de1a8e9e4d29227ec55d8c38bbe4494
      "//gin",
      "//media",
 diff --git a/chrome/renderer/actor/BUILD.gn b/chrome/renderer/actor/BUILD.gn
-index 69ec1e29d7e7c518910bcb71a4b77057a255a19e..d3934aff1cebb75648b9655bcf089af5f11ab65a 100644
+index 15015febbc6f5f287a09769363035558c1305827..c2a959487e986a08c21a8d3665c774bfe757b069 100644
 --- a/chrome/renderer/actor/BUILD.gn
 +++ b/chrome/renderer/actor/BUILD.gn
 @@ -12,6 +12,7 @@ source_set("actor") {
@@ -52147,8 +52177,8 @@ index 69ec1e29d7e7c518910bcb71a4b77057a255a19e..d3934aff1cebb75648b9655bcf089af5
 +    "aegis_submission_preview.h",
      "drag_and_release_tool.cc",
      "drag_and_release_tool.h",
-     "journal.cc",
-@@ -46,6 +47,7 @@ source_set("actor") {
+     "execute_js_console_capture.cc",
+@@ -53,6 +54,7 @@ source_set("actor") {
  
    deps = [
      "//chrome/common",
@@ -53424,7 +53454,7 @@ index 9b1b591df959b591b5393011e531b60338e8377f..24719075d975d72153db29f0c1402475
    scoped_refptr<base::SequencedTaskRunner> task_runner_;
    std::optional<DragParams> validated_drag_params_;
 diff --git a/chrome/renderer/actor/select_tool.cc b/chrome/renderer/actor/select_tool.cc
-index 8fa3a683ae77f67531e77333f98d1b377c73e2ac..3ffbddedb68df33903177f420e8f1006e622a6a0 100644
+index c616be9dad52d021a879de07b4a085479bb1e3fb..2209120357ee1c613156640b5060457ccadb732a 100644
 --- a/chrome/renderer/actor/select_tool.cc
 +++ b/chrome/renderer/actor/select_tool.cc
 @@ -19,6 +19,7 @@
@@ -53471,24 +53501,46 @@ index 8fa3a683ae77f67531e77333f98d1b377c73e2ac..3ffbddedb68df33903177f420e8f1006
 +}
 +
  void SelectTool::Execute(ToolFinishedCallback callback) {
-   CHECK(validated_target_and_value_.has_value())
+   CHECK(validated_target_and_option_.has_value())
        << "Execute tool was called before validation";
-@@ -58,6 +83,41 @@ void SelectTool::Execute(ToolFinishedCallback callback) {
+@@ -58,6 +83,63 @@ void SelectTool::Execute(ToolFinishedCallback callback) {
    // returns, as it synchronously dispatches DOM events that might destroy the
    // owning frame and this tool.
    base::WeakPtr<SelectTool> weak_this = weak_ptr_factory_.GetWeakPtr();
++  const WebString value = WebString::FromUtf8(action_->match_text);
 +  const bool verify_selection = action_->require_unique_visible_option ||
 +                                action_->expected_background_value.has_value();
 +  if (verify_selection) {
 +    const bool same_frame = frame_->GetWebFrame() &&
 +        select.GetDocument().GetFrame() == frame_->GetWebFrame();
-+    const bool eligible = same_frame && select.CanSelectUniqueVisibleOption(value);
++    const bool eligible =
++        same_frame &&
++        action_->match_mode == mojom::SelectAction::OptionMatchMode::kValue &&
++        option.IsConnected() && option.Value() == value &&
++        select.CanSelectUniqueVisibleOption(value);
 +    // Style resolution in the shared Blink predicate must not let a detached
 +    // frame/tool execute input. Preserve the existing weak owner contract.
 +    if (!weak_this)
 +      return;
-+    if (!eligible || !frame_->GetWebFrame() ||
++    if (!eligible || !option.IsConnected() || option.Value() != value ||
++        !frame_->GetWebFrame() ||
 +        select.GetDocument().GetFrame() != frame_->GetWebFrame()) {
++      std::move(callback).Run(MakeResult(
++          mojom::ActionResultCode::kSelectNoSuchOption,
++          /*requires_page_stabilization=*/false,
++          "Live single-select guard rejected before SetValue"));
++      return;
++    }
++  }
++  if (verify_selection) {
++    bool target_present = false;
++    for (const auto& item : select.GetListItems()) {
++      if (item == option) {
++        target_present = true;
++        break;
++      }
++    }
++    if (!target_present || !option.IsEnabled()) {
 +      std::move(callback).Run(MakeResult(
 +          mojom::ActionResultCode::kSelectNoSuchOption,
 +          /*requires_page_stabilization=*/false,
@@ -53512,10 +53564,10 @@ index 8fa3a683ae77f67531e77333f98d1b377c73e2ac..3ffbddedb68df33903177f420e8f1006
 +  }
 +  const auto original_document = select.GetDocument();
 +  const auto original_type = select.FormControlType();
-   select.SetValue(value, /*send_events=*/true);
+   select.SelectOption(&option, /*send_events=*/true);
  
    if (!weak_this) {
-@@ -67,7 +127,32 @@ void SelectTool::Execute(ToolFinishedCallback callback) {
+@@ -67,7 +149,33 @@ void SelectTool::Execute(ToolFinishedCallback callback) {
      return;
    }
  
@@ -53531,7 +53583,8 @@ index 8fa3a683ae77f67531e77333f98d1b377c73e2ac..3ffbddedb68df33903177f420e8f1006
 +    bool matches = select.IsConnected() && frame_->GetWebFrame() &&
 +        select.GetDocument() == original_document &&
 +        select.GetDocument().GetFrame() == frame_->GetWebFrame() &&
-+        select.FormControlType() == original_type && select.Value() == value;
++        select.FormControlType() == original_type && select.Value() == value &&
++        option.IsConnected() && option.IsSelected();
 +    if (matches && value.IsEmpty()) {
 +      // HTMLSelectElement.value is also empty when no option is selected.
 +      matches = HasUniqueSelectedValue(select, value);
@@ -53550,7 +53603,7 @@ index 8fa3a683ae77f67531e77333f98d1b377c73e2ac..3ffbddedb68df33903177f420e8f1006
    std::move(callback).Run(MakeOkResult());
  }
 diff --git a/chrome/renderer/actor/select_tool.h b/chrome/renderer/actor/select_tool.h
-index 395c6c727f203c03b19abe8320425cd1b3762deb..e7756d56d8ccd3f2015c34e85b1104f54d1f319a 100644
+index 17dcdc7996b93d1f592e8648af7e80d9472e313e..d078d7fbb281b1b4c9a17f8ac7a71c4fdd382ac8 100644
 --- a/chrome/renderer/actor/select_tool.h
 +++ b/chrome/renderer/actor/select_tool.h
 @@ -32,6 +32,7 @@ class SelectTool : public ToolBase {
@@ -53903,7 +53956,7 @@ index 24faa02dd27d51256907a9a8817985c3e4c678f2..c57bc3be4f3d20963ed9e652e31593ac
    // This stays separate from Blink's general disallowed-state helper so actor
    // does not depend on disabled being reported before other reasons.
 diff --git a/chrome/renderer/actor/type_tool.cc b/chrome/renderer/actor/type_tool.cc
-index e4e84fcc315f8f2ea43a924c73662c77c7087e28..d0a892aa5ca5aa771521b0ebe7ac066202b53619 100644
+index 0775d1ad72628b8139c96b74b4929c9e0ec806aa..8b3a53ed9766b9f0d2d7fc0187cfcabf5982e406 100644
 --- a/chrome/renderer/actor/type_tool.cc
 +++ b/chrome/renderer/actor/type_tool.cc
 @@ -6,6 +6,7 @@
@@ -54379,7 +54432,7 @@ index 2d43ea9647c8547b173fa9847dc736315ab0c2a0..57318f82c6e19d6356671bf8998f5fc7
    // support SourceDefinedId callers probably expect the ids to match indicating
    // a task-level equality but for clients without id equality is used only to
 diff --git a/components/actor/public/mojom/actor_types.mojom b/components/actor/public/mojom/actor_types.mojom
-index d6f576fd91a6527bf257f0f090191f8dd215f961..3c6b0555269c8ff6ef309b7c0fa1ca9d3039c1d4 100644
+index 72572fe691d0f10666d35e7945cb945893becd5a..ae427dd5d5c5720153f25bfe653dd3b2b82ca265 100644
 --- a/components/actor/public/mojom/actor_types.mojom
 +++ b/components/actor/public/mojom/actor_types.mojom
 @@ -294,6 +294,10 @@ enum ActionResultCode {
@@ -54394,7 +54447,7 @@ index d6f576fd91a6527bf257f0f090191f8dd215f961..3c6b0555269c8ff6ef309b7c0fa1ca9d
  
    ///////////////////////////////////////////////////////////////////////
 diff --git a/components/optimization_guide/content/browser/page_content_proto_util.cc b/components/optimization_guide/content/browser/page_content_proto_util.cc
-index 671512f9e6b607c6e7b883fed60aadce32f07877..11fef5e26d6c603f089535f771a4e6262dc60dab 100644
+index 7b5e0f8e00de94fdaf4c47bbe83388fc2b519d7d..64f203cfa9d153bf3fcccae7d648917bead43c1f 100644
 --- a/components/optimization_guide/content/browser/page_content_proto_util.cc
 +++ b/components/optimization_guide/content/browser/page_content_proto_util.cc
 @@ -7,6 +7,7 @@
@@ -54522,7 +54575,7 @@ index 671512f9e6b607c6e7b883fed60aadce32f07877..11fef5e26d6c603f089535f771a4e626
          blink::mojom::AIPageContentAttributeType::kText) {
        return base::unexpected(AIPageContentError{
 diff --git a/components/optimization_guide/content/browser/page_content_proto_util_unittest.cc b/components/optimization_guide/content/browser/page_content_proto_util_unittest.cc
-index fb032aad2810f9fe70780cd1b4553e95f5815180..0f9e32100a20b952410ca6829531bd2b74f55a76 100644
+index df94910ee3c6139e3c09f7a18b2ab49403250d01..4361e3cc3dfbee593eddaedfdf544fcba689eb4b 100644
 --- a/components/optimization_guide/content/browser/page_content_proto_util_unittest.cc
 +++ b/components/optimization_guide/content/browser/page_content_proto_util_unittest.cc
 @@ -347,6 +347,86 @@ TEST_F(PageContentProtoUtilTest, Basic) {
@@ -54702,7 +54755,7 @@ index fb032aad2810f9fe70780cd1b4553e95f5815180..0f9e32100a20b952410ca6829531bd2b
    auto root_content = CreatePageContent();
    auto container_node =
 diff --git a/components/optimization_guide/proto/features/common_quality_data.proto b/components/optimization_guide/proto/features/common_quality_data.proto
-index 1368a15517d1758828726eac7c84331c9d21980d..b6e7e8e0e41bbe9dd6698770260d97e38f0cf427 100644
+index c63ca0a871c1e7a8f61c0a307964fd0483c8ffc5..318683fb29d0c3424b0855a6bd86ec438195754a 100644
 --- a/components/optimization_guide/proto/features/common_quality_data.proto
 +++ b/components/optimization_guide/proto/features/common_quality_data.proto
 @@ -279,7 +279,14 @@ message ContentNode {
@@ -54776,7 +54829,7 @@ index 1368a15517d1758828726eac7c84331c9d21980d..b6e7e8e0e41bbe9dd6698770260d97e3
  
  // Represents an option in a select field. See below for example.
 diff --git a/components/page_content_annotations/content/browser/page_settled_monitor.h b/components/page_content_annotations/content/browser/page_settled_monitor.h
-index 5e1c9f16dc320597214faf9af18158e8b3d6721e..60942d32ff6d87e177f4dc644fc357e75193430c 100644
+index eeeb82bb42d7e4b83ad05a1b416c262d6f777193..ca07612bc025279f1cea4fe76e11e92c004b4f74 100644
 --- a/components/page_content_annotations/content/browser/page_settled_monitor.h
 +++ b/components/page_content_annotations/content/browser/page_settled_monitor.h
 @@ -88,6 +88,10 @@ class PageSettledMonitor : public content::WebContentsObserver {
@@ -54791,7 +54844,7 @@ index 5e1c9f16dc320597214faf9af18158e8b3d6721e..60942d32ff6d87e177f4dc644fc357e7
  
    // Delegate interface for feature-specific hooks.
 diff --git a/content/browser/renderer_host/navigation_controller_impl.cc b/content/browser/renderer_host/navigation_controller_impl.cc
-index cf5e166fd1c0aa03f99945cb30fe16a7c8ebe1cf..1abe5e4f1fa0ca17b33bb8f158dc08144213f481 100644
+index 6a32810289d3e68d8332c06ac5d64fd39847f71a..df8c9339b68750cc387eb587c6960cf2ea31b40c 100644
 --- a/content/browser/renderer_host/navigation_controller_impl.cc
 +++ b/content/browser/renderer_host/navigation_controller_impl.cc
 @@ -133,6 +133,13 @@
@@ -55005,18 +55058,18 @@ index cf5e166fd1c0aa03f99945cb30fe16a7c8ebe1cf..1abe5e4f1fa0ca17b33bb8f158dc0814
    // navigation affects any frame outside the frame's subtree.
    if (initiator_rfh && initiator_rfh->IsSandboxed(
 diff --git a/content/browser/renderer_host/navigation_controller_impl.h b/content/browser/renderer_host/navigation_controller_impl.h
-index 246a275359f4c3f8785be42f94c196858c959792..f905d55d90022352a67d89ad782e04b1238c1555 100644
+index 6d11f52f3dc4d33e5dce7c87ee6a85fb2b7edea3..feb0e2b58b7fb2cd59c5bd45dc28a5a623f06d16 100644
 --- a/content/browser/renderer_host/navigation_controller_impl.h
 +++ b/content/browser/renderer_host/navigation_controller_impl.h
-@@ -29,6 +29,7 @@
- #include "content/common/content_export.h"
+@@ -30,6 +30,7 @@
  #include "content/common/navigation_client.mojom-forward.h"
+ #include "content/public/browser/invalidate_type.h"
  #include "content/public/browser/navigation_controller.h"
 +#include "content/public/browser/navigation_controller_with_handles.h"
  #include "content/public/browser/reload_type.h"
  #include "mojo/public/cpp/bindings/pending_associated_remote.h"
  #include "net/storage_access_api/status.h"
-@@ -531,6 +532,19 @@ class CONTENT_EXPORT NavigationControllerImpl : public NavigationController {
+@@ -533,6 +534,19 @@ class CONTENT_EXPORT NavigationControllerImpl : public NavigationController {
  
   private:
    friend class RestoreHelper;
@@ -55036,7 +55089,7 @@ index 246a275359f4c3f8785be42f94c196858c959792..f905d55d90022352a67d89ad782e04b1
  
    FRIEND_TEST_ALL_PREFIXES(TimeSmoother, Basic);
    FRIEND_TEST_ALL_PREFIXES(TimeSmoother, SingleDuplicate);
-@@ -688,7 +702,8 @@ class CONTENT_EXPORT NavigationControllerImpl : public NavigationController {
+@@ -699,7 +713,8 @@ class CONTENT_EXPORT NavigationControllerImpl : public NavigationController {
        std::optional<blink::scheduler::TaskAttributionId>
            soft_navigation_heuristics_task_id,
        const std::string* navigation_api_key,
@@ -55046,7 +55099,7 @@ index 246a275359f4c3f8785be42f94c196858c959792..f905d55d90022352a67d89ad782e04b1
  
    // Starts a navigation to an already existing pending NavigationEntry. Returns
    // all the created `NavigationRequest`s. If no request was created, the
-@@ -706,7 +721,8 @@ class CONTENT_EXPORT NavigationControllerImpl : public NavigationController {
+@@ -717,7 +732,8 @@ class CONTENT_EXPORT NavigationControllerImpl : public NavigationController {
        std::optional<blink::scheduler::TaskAttributionId>
            soft_navigation_heuristics_task_id,
        const std::string* navigation_api_key,
@@ -55057,7 +55110,7 @@ index 246a275359f4c3f8785be42f94c196858c959792..f905d55d90022352a67d89ad782e04b1
    // Helper function used by FindFramesToNavigate to determine the appropriate
    // action to take for a particular frame while navigating to
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index 9dcb44488d26de80f3f19badb9b366ef3076fdee..d53a27e60659e98282b857d8968951f70f9f68d6 100644
+index 589942878e50712a094199f25a1b0a7bab3078c5..8c70e6b6bbedd53cba289e51643e6fe3ce1c3f1e 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
 @@ -136,6 +136,7 @@
@@ -55148,10 +55201,10 @@ index 9dcb44488d26de80f3f19badb9b366ef3076fdee..d53a27e60659e98282b857d8968951f7
  ReloadType NavigationRequest::NavigationTypeToReloadType(
      blink::mojom::NavigationType type) {
 diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
-index a2638c29d409ebe008a9c3487aa6dfb093c36500..d7146dbf956635a8cf9c6994fa676000092d26a5 100644
+index 861b89ba9b5a3f991bf72064fdc244551550998b..9545ab701f504d85c9bef10cf6a00cf11f476583 100644
 --- a/content/browser/web_contents/web_contents_impl.cc
 +++ b/content/browser/web_contents/web_contents_impl.cc
-@@ -5765,8 +5765,24 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+@@ -5787,8 +5787,24 @@ FrameTree* WebContentsImpl::CreateNewWindow(
      CHECK(session_storage_namespace_impl->IsFromContext(dom_storage_context));
    }
  
@@ -55177,16 +55230,16 @@ index a2638c29d409ebe008a9c3487aa6dfb093c36500..d7146dbf956635a8cf9c6994fa676000
        delegate_->IsWebContentsCreationOverridden(
            opener, source_site_instance, params.window_container_type,
            opener->GetLastCommittedURL(), params.frame_name,
-@@ -5786,7 +5802,7 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+@@ -5808,7 +5824,7 @@ FrameTree* WebContentsImpl::CreateNewWindow(
    }
  
    bool renderer_started_hidden =
--      params.disposition == WindowOpenDisposition::kNewBackgroundTab;
-+      attributed || params.disposition == WindowOpenDisposition::kNewBackgroundTab;
+-      params.disposition == ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
++      attributed || params.disposition == ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
  
    bool is_guest =
        base::FeatureList::IsEnabled(features::kGuestViewMPArch)
-@@ -5887,6 +5903,8 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+@@ -5909,6 +5925,8 @@ FrameTree* WebContentsImpl::CreateNewWindow(
  
    // Sets the newly created WebContents WindowOpenDisposition.
    new_contents_impl->original_window_open_disposition_ = params.disposition;
@@ -55195,7 +55248,7 @@ index a2638c29d409ebe008a9c3487aa6dfb093c36500..d7146dbf956635a8cf9c6994fa676000
  
    // If the new frame has a name, make sure any SiteInstances that can find
    // this named frame have proxies for it.  Must be called after
-@@ -6024,7 +6042,10 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+@@ -6059,7 +6077,10 @@ FrameTree* WebContentsImpl::CreateNewWindow(
        contents_to_load->delayed_load_url_params_ = std::move(load_params);
      } else {
        contents_to_load->GetController().LoadURLWithParams(*load_params.get());
@@ -55207,7 +55260,7 @@ index a2638c29d409ebe008a9c3487aa6dfb093c36500..d7146dbf956635a8cf9c6994fa676000
          contents_to_load->Focus();
        }
      }
-@@ -11686,7 +11707,11 @@ bool WebContentsImpl::CreateRenderViewForRenderManager(
+@@ -11768,7 +11789,11 @@ bool WebContentsImpl::CreateRenderViewForRenderManager(
    }
    // `CreateRenderView` initializes visibility from `IsHidden`, which cannot
    // represent `kHiddenButPainting`. Set the full visibility state explicitly.
@@ -55221,7 +55274,7 @@ index a2638c29d409ebe008a9c3487aa6dfb093c36500..d7146dbf956635a8cf9c6994fa676000
    }
  
 diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
-index 5488b1c3efd8e7c34f2aafd710981ef196719d7a..e5ee331d062284e2d1eeb5d310bec124a72bb8c8 100644
+index 45c0bf04241894fb185d13bf83a34066256cd6d1..5666a216ced846334deba4706bb0cfbced23bbb8 100644
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
 @@ -268,6 +268,7 @@ source_set("browser_sources") {
@@ -55361,7 +55414,7 @@ index 5869e0e50a226676a548144495286986c9ff1554..b50a76ff93c628773e7a297bb024a18c
  
  // See note at top of file about why adding LoadFlags is often a bad idea.
 diff --git a/net/http/http_network_transaction.cc b/net/http/http_network_transaction.cc
-index 1ece886131141df8967a3758a257cbe42c21a5f8..43ddaa25e8eda92eb4ef9ef009e152ad7d347d21 100644
+index 1d723cee2c4a609ee2b53ea4143ccf503d406ac5..5475c422213b0160d53824bd1aca21da73c2dc4e 100644
 --- a/net/http/http_network_transaction.cc
 +++ b/net/http/http_network_transaction.cc
 @@ -2202,7 +2202,11 @@ int HttpNetworkTransaction::HandleIOError(int error) {
@@ -55378,7 +55431,7 @@ index 1ece886131141df8967a3758a257cbe42c21a5f8..43ddaa25e8eda92eb4ef9ef009e152ad
    }
    switch (*retry_reason) {
 diff --git a/third_party/blink/public/BUILD.gn b/third_party/blink/public/BUILD.gn
-index b40fe89390bde7c40b0edad4cc0d0fbc95c6c331..02b1ca3e84bdd98a2b44cbea848d5460e56668fa 100644
+index f0870ad97cc82c8efa949632698d7976024d88b2..7eaeeda292bd76cad672ba170d59792abfe585ae 100644
 --- a/third_party/blink/public/BUILD.gn
 +++ b/third_party/blink/public/BUILD.gn
 @@ -305,6 +305,7 @@ source_set("blink_headers") {
@@ -55398,7 +55451,7 @@ index b40fe89390bde7c40b0edad4cc0d0fbc95c6c331..02b1ca3e84bdd98a2b44cbea848d5460
      "web/web_history_commit_type.h",
      "web/web_history_item.h",
 diff --git a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
-index 7ca11af78ce05826a012bacc2fc318a5aa4416c0..d3d5c4e40e35768026eddc0fbd9c0238d11c4ca8 100644
+index 955ce773495603960673d3c84b92922ff62498a1..0b7a620370163843169b6c8da30c2a39bb003142 100644
 --- a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 +++ b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 @@ -382,8 +382,11 @@ struct AIPageContentAnchorData {
@@ -55544,7 +55597,7 @@ index 0000000000000000000000000000000000000000..132bd8192195803cf022a2e878501e3a
 +}  // namespace blink
 +#endif  // THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_EDITABLE_TEXT_H_
 diff --git a/third_party/blink/public/web/web_element.h b/third_party/blink/public/web/web_element.h
-index 759f8fe551a580b9886f17726cd9375177889378..3eaa3c46b3a9703a9b75a561c9eacd65c299d370 100644
+index bbf12893daadc41477c73d49286ede113a43a1f3..1c48b0cc35c11ace8f50e07789629c1dc283b575 100644
 --- a/third_party/blink/public/web/web_element.h
 +++ b/third_party/blink/public/web/web_element.h
 @@ -85,6 +85,8 @@ class BLINK_EXPORT WebElement : public WebNode {
@@ -55567,7 +55620,7 @@ index 759f8fe551a580b9886f17726cd9375177889378..3eaa3c46b3a9703a9b75a561c9eacd65
    // Returns true if this is an autonomous custom element.
    bool IsAutonomousCustomElement() const;
 diff --git a/third_party/blink/public/web/web_frame_widget.h b/third_party/blink/public/web/web_frame_widget.h
-index 87277fb611832b8ef1964b7dd18014e86aca69ef..bf5870499fc165c11ccf6a9039d20f9a5c20ec97 100644
+index 5d40b999819833a69b245dfc32a7794309e4e1ba..23eb1666ab92eae407254e28069e3e8ab458adf6 100644
 --- a/third_party/blink/public/web/web_frame_widget.h
 +++ b/third_party/blink/public/web/web_frame_widget.h
 @@ -39,9 +39,12 @@
@@ -55710,11 +55763,11 @@ index 0000000000000000000000000000000000000000..848502c6c3ac903b06e63d49e4dacca3
 +}  // namespace blink
 +#endif
 diff --git a/third_party/blink/public/web/web_select_element.h b/third_party/blink/public/web/web_select_element.h
-index 493dd4b4bbaf0067311477c6e92646c4eb3b1551..a0a28a4b35f94f27e5ef8322ba6b7c81c3cd1172 100644
+index 87904a47f7a0819f75d4a975937ed87348ca896a..23bd8f2317552ee8119226a0f3808756f4024d72 100644
 --- a/third_party/blink/public/web/web_select_element.h
 +++ b/third_party/blink/public/web/web_select_element.h
-@@ -73,6 +73,9 @@ class BLINK_EXPORT WebSelectElement final : public WebFormControlElement {
-   void SetSuggestedOption(WebOptionElement* option);
+@@ -75,6 +75,9 @@ class BLINK_EXPORT WebSelectElement final : public WebFormControlElement {
+   void SelectOption(WebOptionElement* option, bool send_events);
  
    std::vector<WebElement> GetListItems() const;
 +  // Live, conservative validation for callers explicitly requiring one enabled
@@ -55745,7 +55798,7 @@ index 37cfc495b51a4e9a18ff6bdf9c6305562d02a298..a371fdaf48fa67d471d5df75ae22b68f
    // Split tab hints. See window_features.mojom for details.
    bool is_split = false;
 diff --git a/third_party/blink/renderer/core/exported/web_element.cc b/third_party/blink/renderer/core/exported/web_element.cc
-index 29297da7fbfb3f35f22dbf5475c70049b3f5ab05..1a2ccc9255200cb3877c6b4aa260bf318d1433c6 100644
+index 2951454e47aa10b5476825e746f5428d9a9a4192..e8b9e4a038ecca86c1f033e13baebb20827f8a5e 100644
 --- a/third_party/blink/renderer/core/exported/web_element.cc
 +++ b/third_party/blink/renderer/core/exported/web_element.cc
 @@ -29,6 +29,7 @@
@@ -56074,7 +56127,7 @@ index 29297da7fbfb3f35f22dbf5475c70049b3f5ab05..1a2ccc9255200cb3877c6b4aa260bf31
    auto* element = ConstUnwrap<Element>();
    if (element->GetCustomElementState() == CustomElementState::kCustom)
 diff --git a/third_party/blink/renderer/core/exported/web_select_element.cc b/third_party/blink/renderer/core/exported/web_select_element.cc
-index 3fc12cf5fea133ccfb985da3d027083dfacefa22..c39fa952034fe0053a8fc412648d6fb50ba3b23c 100644
+index c17271d4e4d63553ee9bc479706f377a6ca46a57..63af7adf8c6a0bcd55e8edb62608e0f3511b4ca6 100644
 --- a/third_party/blink/renderer/core/exported/web_select_element.cc
 +++ b/third_party/blink/renderer/core/exported/web_select_element.cc
 @@ -30,8 +30,11 @@
@@ -56127,7 +56180,7 @@ index 3fc12cf5fea133ccfb985da3d027083dfacefa22..c39fa952034fe0053a8fc412648d6fb5
                                           WebAutofillState autofill_state) {
    if (!Focused()) {
 diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
-index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12fd808ee8 100644
+index 61e0a27104cc4f07f128332159b4af05206606ac..524c4b6119f3d57760cba903357d45efe9d989ae 100644
 --- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
 +++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
 @@ -31,6 +31,7 @@
@@ -56146,7 +56199,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
  #include "third_party/blink/renderer/core/clipboard/data_transfer_access_policy.h"
  #include "third_party/blink/renderer/core/content_capture/content_capture_manager.h"
  #include "third_party/blink/renderer/core/core_initializer.h"
-@@ -128,6 +130,8 @@
+@@ -131,6 +133,8 @@
  #include "third_party/blink/renderer/core/html/html_plugin_element.h"
  #include "third_party/blink/renderer/core/html/plugin_document.h"
  #include "third_party/blink/renderer/core/input/context_menu_allowed_scope.h"
@@ -56155,7 +56208,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
  #include "third_party/blink/renderer/core/input/event_handler.h"
  #include "third_party/blink/renderer/core/input/event_handling_util.h"
  #include "third_party/blink/renderer/core/input/touch_action_util.h"
-@@ -144,6 +148,7 @@
+@@ -147,6 +151,7 @@
  #include "third_party/blink/renderer/core/page/context_menu_controller.h"
  #include "third_party/blink/renderer/core/page/drag_actions.h"
  #include "third_party/blink/renderer/core/page/drag_data.h"
@@ -56163,7 +56216,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
  #include "third_party/blink/renderer/core/page/focus_controller.h"
  #include "third_party/blink/renderer/core/page/link_highlight.h"
  #include "third_party/blink/renderer/core/page/page.h"
-@@ -523,7 +528,326 @@ bool WebFrameWidgetImpl::ForTopMostMainFrame() const {
+@@ -554,7 +559,326 @@ bool WebFrameWidgetImpl::ForTopMostMainFrame() const {
    return ForMainFrame() && !main_data().is_for_nested_main_frame;
  }
  
@@ -56490,7 +56543,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    TRACE_EVENT0("navigation", "WebFrameWidgetImpl::Close");
    base::ScopedUmaHistogramTimer histogram_timer(
        "Navigation.WebFrameWidgetImpl.Close");
-@@ -642,6 +966,8 @@ void WebFrameWidgetImpl::DragTargetDragEnter(
+@@ -675,6 +999,8 @@ void WebFrameWidgetImpl::DragTargetDragEnter(
      DragOperationsMask operations_allowed,
      uint32_t key_modifiers,
      DragTargetDragEnterCallback callback) {
@@ -56499,7 +56552,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    auto* target = local_root_->GetFrame()->DocumentAtPoint(
        PhysicalOffset::FromPointFRound(ViewportToRootFrame(point_in_viewport)));
  
-@@ -664,6 +990,8 @@ void WebFrameWidgetImpl::DragTargetDragOver(
+@@ -697,6 +1023,8 @@ void WebFrameWidgetImpl::DragTargetDragOver(
      DragOperationsMask operations_allowed,
      uint32_t key_modifiers,
      DragTargetDragOverCallback callback) {
@@ -56508,7 +56561,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    operations_allowed_ = operations_allowed;
  
    DragTargetDragEnterOrOver(point_in_viewport, screen_point, kDragOver,
-@@ -676,6 +1004,8 @@ void WebFrameWidgetImpl::DragTargetDragOver(
+@@ -709,6 +1037,8 @@ void WebFrameWidgetImpl::DragTargetDragOver(
  void WebFrameWidgetImpl::DragTargetDragLeave(
      const gfx::PointF& point_in_viewport,
      const gfx::PointF& screen_point) {
@@ -56517,7 +56570,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    base::ScopedClosureRunner runner(
        BindOnce(&WebFrameWidgetImpl::CancelDrag, WrapWeakPersistent(this)));
    if (ShouldIgnoreInputEvents() || !current_drag_data_) {
-@@ -698,6 +1028,8 @@ void WebFrameWidgetImpl::DragTargetDrop(const WebDragData& web_drag_data,
+@@ -731,6 +1061,8 @@ void WebFrameWidgetImpl::DragTargetDrop(const WebDragData& web_drag_data,
                                          const gfx::PointF& screen_point,
                                          uint32_t key_modifiers,
                                          base::OnceClosure callback) {
@@ -56526,7 +56579,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    base::ScopedClosureRunner callback_runner(std::move(callback));
    base::ScopedClosureRunner runner(
        BindOnce(&WebFrameWidgetImpl::CancelDrag, WrapWeakPersistent(this)));
-@@ -1141,6 +1473,10 @@ WebInputEventResult WebFrameWidgetImpl::HandleKeyEvent(
+@@ -1178,6 +1510,10 @@ WebInputEventResult WebFrameWidgetImpl::HandleKeyEvent(
  
  void WebFrameWidgetImpl::HandleMouseDown(LocalFrame& local_root,
                                           const WebMouseEvent& event) {
@@ -56537,7 +56590,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    WebViewImpl* view_impl = View();
    // If there is a popup open, close it as the user is clicking on the page
    // (outside of the popup). We also save it so we can prevent a click on an
-@@ -1151,6 +1487,8 @@ void WebFrameWidgetImpl::HandleMouseDown(LocalFrame& local_root,
+@@ -1188,6 +1524,8 @@ void WebFrameWidgetImpl::HandleMouseDown(LocalFrame& local_root,
      view_impl->CancelPagePopup();
    }
  
@@ -56546,7 +56599,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    // Take capture on a mouse down on a plugin so we can send it mouse events.
    // If the hit node is a plugin but a scrollbar is over it don't start mouse
    // capture because it will interfere with the scrollbar receiving events.
-@@ -1176,9 +1514,11 @@ void WebFrameWidgetImpl::HandleMouseDown(LocalFrame& local_root,
+@@ -1213,9 +1551,11 @@ void WebFrameWidgetImpl::HandleMouseDown(LocalFrame& local_root,
      }
    }
  
@@ -56554,12 +56607,12 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
 +    return;
    WidgetEventHandler::HandleMouseDown(local_root, event);
    // WidgetEventHandler may have detached the frame.
--  if (!LocalRootImpl())
-+  if (!LocalRootImpl() || (owned_input && !owned_input->CanContinue()))
+-  if (!LocalRootImpl()) {
++  if (!LocalRootImpl() || (owned_input && !owned_input->CanContinue())) {
      return;
+   }
  
-   if (view_impl->GetPagePopup() && page_popup &&
-@@ -1470,7 +1810,80 @@ void WebFrameWidgetImpl::StartDragging(LocalFrame* source_frame,
+@@ -1522,7 +1862,80 @@ void WebFrameWidgetImpl::StartDragging(LocalFrame* source_frame,
                                         const SkBitmap& drag_image,
                                         const gfx::Vector2d& cursor_offset,
                                         const gfx::Rect& drag_obj_rect) {
@@ -56640,7 +56693,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    if (drag_and_drop_disabled_) {
      DragSourceSystemDragEnded();
      return;
-@@ -1689,6 +2102,7 @@ void WebFrameWidgetImpl::RequestDecode(const cc::DrawImage& image,
+@@ -1741,6 +2154,7 @@ void WebFrameWidgetImpl::RequestDecode(const cc::DrawImage& image,
  }
  
  void WebFrameWidgetImpl::Trace(Visitor* visitor) const {
@@ -56648,7 +56701,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    visitor->Trace(local_root_);
    visitor->Trace(current_drag_data_);
    visitor->Trace(frame_widget_host_);
-@@ -3529,6 +3943,153 @@ WebInputEventResult WebFrameWidgetImpl::DispatchBufferedTouchEvents() {
+@@ -3619,6 +4033,153 @@ WebInputEventResult WebFrameWidgetImpl::DispatchBufferedTouchEvents() {
  
  WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
      const WebCoalescedInputEvent& coalesced_event) {
@@ -56802,8 +56855,8 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    const WebInputEvent& input_event = coalesced_event.Event();
    TRACE_EVENT1("input,rail", "WebFrameWidgetImpl::HandleInputEvent", "type",
                 WebInputEvent::GetName(input_event.GetType()));
-@@ -3563,11 +4124,15 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
-       return result;
+@@ -3655,11 +4216,15 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
+     }
    }
  
 +  if (owned_input && !owned_input->CanContinue())
@@ -56818,7 +56871,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    // Report the event to be NOT processed by WebKit, so that the browser can
    // handle it appropriately.
    if (ShouldIgnoreInputEvents()) {
-@@ -3606,6 +4171,9 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
+@@ -3697,6 +4262,9 @@ WebInputEventResult WebFrameWidgetImpl::HandleInputEvent(
    }
  
    NotifyInputObservers(coalesced_event);
@@ -56829,7 +56882,7 @@ index eb087d36427c20d75fabb7ed68a5cc22db53a475..9a810452156bd98c7920b9f709354d12
    // Notify the focus frame of the input. Note that the other frames are not
    // notified as input is only handled by the focused frame.
 diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
-index c6985622cebbec55c5d69977663b307f1a485dae..25fff1d6e1ac19ac2b18950da87f664905a650b8 100644
+index 8f1134f4c4c052db8c102d67f03c581a0ceb1cb0..13fff5322b592b8b3d0e193a38531d789ec9455e 100644
 --- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
 +++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
 @@ -66,6 +66,7 @@
@@ -56911,7 +56964,7 @@ index c6985622cebbec55c5d69977663b307f1a485dae..25fff1d6e1ac19ac2b18950da87f6649
    // any drag operation that is started will be canceled immediately.
    bool drag_and_drop_disabled_ = false;
 diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_test.cc b/third_party/blink/renderer/core/frame/web_frame_widget_test.cc
-index cf7c7c5cea63199c0c2342ddcb3f5e4c00f0973f..9c1ded5e9bb0cc51078f4c035a26d9532a21b1eb 100644
+index 330bc3f2875968aea17eba91790cb5c23c2c5356..9c282d1edef488c47d8b9aeead6b6c966cad3b5b 100644
 --- a/third_party/blink/renderer/core/frame/web_frame_widget_test.cc
 +++ b/third_party/blink/renderer/core/frame/web_frame_widget_test.cc
 @@ -2,6 +2,11 @@
@@ -56926,9 +56979,9 @@ index cf7c7c5cea63199c0c2342ddcb3f5e4c00f0973f..9c1ded5e9bb0cc51078f4c035a26d953
  #include "base/functional/callback_helpers.h"
  #include "base/memory/raw_ptr.h"
  #include "base/run_loop.h"
-@@ -22,13 +27,19 @@
- #include "third_party/blink/public/common/features.h"
+@@ -23,13 +28,19 @@
  #include "third_party/blink/public/common/input/synthetic_web_input_event_builders.h"
+ #include "third_party/blink/public/mojom/frame/fullscreen.mojom-blink.h"
  #include "third_party/blink/public/mojom/page/widget.mojom-shared.h"
 +#include "third_party/blink/public/platform/web_url.h"
 +#include "third_party/blink/public/platform/web_url_request.h"
@@ -56946,7 +56999,7 @@ index cf7c7c5cea63199c0c2342ddcb3f5e4c00f0973f..9c1ded5e9bb0cc51078f4c035a26d953
  #include "third_party/blink/renderer/core/editing/editing_utilities.h"
  #include "third_party/blink/renderer/core/events/web_input_event_conversion.h"
  #include "third_party/blink/renderer/core/events/wheel_event.h"
-@@ -40,6 +51,8 @@
+@@ -41,6 +52,8 @@
  #include "third_party/blink/renderer/core/fullscreen/fullscreen.h"
  #include "third_party/blink/renderer/core/geometry/dom_rect.h"
  #include "third_party/blink/renderer/core/html/forms/html_input_element.h"
@@ -56955,7 +57008,7 @@ index cf7c7c5cea63199c0c2342ddcb3f5e4c00f0973f..9c1ded5e9bb0cc51078f4c035a26d953
  #include "third_party/blink/renderer/core/html/forms/html_text_area_element.h"
  #include "third_party/blink/renderer/core/html/html_div_element.h"
  #include "third_party/blink/renderer/core/html/html_image_element.h"
-@@ -58,6 +71,14 @@
+@@ -60,6 +73,14 @@
  #include "third_party/blink/renderer/platform/widget/input/widget_input_handler_manager.h"
  #include "third_party/blink/renderer/platform/widget/widget_base.h"
  #include "third_party/blink/renderer/platform/wtf/functional.h"
@@ -56970,7 +57023,7 @@ index cf7c7c5cea63199c0c2342ddcb3f5e4c00f0973f..9c1ded5e9bb0cc51078f4c035a26d953
  #include "ui/base/mojom/window_show_state.mojom-blink.h"
  #include "ui/display/screen_info.h"
  
-@@ -81,6 +102,142 @@ bool operator==(const InputHandlerProxy::DidOverscrollParams& lhs,
+@@ -83,6 +104,142 @@ bool operator==(const InputHandlerProxy::DidOverscrollParams& lhs,
  
  namespace {
  
@@ -57113,7 +57166,7 @@ index cf7c7c5cea63199c0c2342ddcb3f5e4c00f0973f..9c1ded5e9bb0cc51078f4c035a26d953
  class TouchMoveEventListener final : public NativeEventListener {
   public:
    void Invoke(ExecutionContext*, Event*) override { invoked_ = true; }
-@@ -97,6 +254,816 @@ class TouchMoveEventListener final : public NativeEventListener {
+@@ -131,6 +288,816 @@ class DeferredFullscreenLocalFrameHost : public FakeLocalFrameHost {
  
  }  // namespace
  
@@ -57930,7 +57983,7 @@ index cf7c7c5cea63199c0c2342ddcb3f5e4c00f0973f..9c1ded5e9bb0cc51078f4c035a26d953
  class WebFrameWidgetSimTest : public SimTest {
   protected:
    bool IsFullscreenGranted() {
-@@ -107,6 +1074,548 @@ class WebFrameWidgetSimTest : public SimTest {
+@@ -141,6 +1108,548 @@ class WebFrameWidgetSimTest : public SimTest {
  // Tests that if a WebView is auto-resized, the associated
  // WebFrameWidgetImpl requests a new viz::LocalSurfaceId to be allocated on the
  // impl thread.
@@ -58479,7 +58532,7 @@ index cf7c7c5cea63199c0c2342ddcb3f5e4c00f0973f..9c1ded5e9bb0cc51078f4c035a26d953
  TEST_F(WebFrameWidgetSimTest, AutoResizeAllocatedLocalSurfaceId) {
    LoadURL("about:blank");
    // Resets CommitState::new_local_surface_id_request.
-@@ -1968,6 +3477,185 @@ TEST_F(WebFrameWidgetSimTest, ActivePinchGestureUpdatesLayerTreeHost) {
+@@ -2188,6 +3697,185 @@ TEST_F(WebFrameWidgetSimTest, ActivePinchGestureUpdatesLayerTreeHost) {
    EXPECT_FALSE(layer_tree_host->is_external_pinch_gesture_active_for_testing());
  }
  
@@ -58665,7 +58718,7 @@ index cf7c7c5cea63199c0c2342ddcb3f5e4c00f0973f..9c1ded5e9bb0cc51078f4c035a26d953
  class WebFrameWidgetInputEventsSimTest
      : public WebFrameWidgetSimTest,
        public testing::WithParamInterface<bool> {
-@@ -3487,4 +5175,103 @@ TEST_F(WebFrameWidgetAdditionalWindowingControlsTest, SetResizableTimeout) {
+@@ -3707,4 +5395,103 @@ TEST_F(WebFrameWidgetAdditionalWindowingControlsTest, SetResizableTimeout) {
  
  #endif  // !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_IOS)
  
@@ -58836,7 +58889,7 @@ index a33bc00654a7e672fc38da93057e342652eb00e5..ba4d2595fda77f06b8ab8e9ebbf1fb68
    int ListIndex() const;
  
 diff --git a/third_party/blink/renderer/core/input/event_handler.cc b/third_party/blink/renderer/core/input/event_handler.cc
-index b87c4ea1247db89680fa9b9e51006e035149f160..1c5cd9629cfa6a249f4126d38a1f60d5993ac188 100644
+index 168d248b477a9e43a2f2a9b80c0af24630499e6d..c7b34da448ee56e7bc95573758c0521c65d07ded 100644
 --- a/third_party/blink/renderer/core/input/event_handler.cc
 +++ b/third_party/blink/renderer/core/input/event_handler.cc
 @@ -90,6 +90,7 @@
@@ -59438,7 +59491,7 @@ index 9b5387df9890f470da46d4524708d0e49643aa02..55840aaec78d56165eea8a22b6d474bf
     public:
      MouseEventBoundaryEventDispatcher(MouseEventManager*, const WebMouseEvent*);
 diff --git a/third_party/blink/renderer/core/input/pointer_event_manager.cc b/third_party/blink/renderer/core/input/pointer_event_manager.cc
-index 201bc21e352988ed49f6fee855d250cfae7da1f0..49f01a5920e628f2677d145f032edd74dd126ccf 100644
+index 175df62a4f96841832755ef8ff37826436acaf94..c4c59e815cd2d8ac44ab8b203abbc8cf81acfe02 100644
 --- a/third_party/blink/renderer/core/input/pointer_event_manager.cc
 +++ b/third_party/blink/renderer/core/input/pointer_event_manager.cc
 @@ -157,6 +157,14 @@ WebInputEventResult PointerEventManager::DispatchPointerEvent(
@@ -59668,7 +59721,7 @@ index cc1e08d4d9de833a8b009f28f517a400801b5c33..3e98f11700350733a16421a992c9ca91
  
    // See Element::hasPointerCapture(PointerId).
 diff --git a/third_party/blink/renderer/core/page/create_window.cc b/third_party/blink/renderer/core/page/create_window.cc
-index 0c0a2e5ee2b69d14a0589478d43946184eb39be9..7f459f79191bd8a74fcf29caa68131081280c0a5 100644
+index 3c665e1c699abc81d3f319140b85410aa6f041be..859175c2181b0c2b49e1e74685eea4dce6db6df7 100644
 --- a/third_party/blink/renderer/core/page/create_window.cc
 +++ b/third_party/blink/renderer/core/page/create_window.cc
 @@ -51,6 +51,7 @@
@@ -60184,7 +60237,7 @@ index eb18fbafe0284eed0e15c0623ba4dde4bbbb3e24..c3703d0220d6a0b2ee0f6b89b93447bd
  
    // The document the mouse was last dragged over.
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-index 145b386ae9c057cebd7446c377c7cbbb916b6059..fc722ea2b6fee36a5818c45f448c1a8c4188b86e 100644
+index 6a224685eb8c57db7c135179c952afca67d7cbb8..d0655aaea4aaf2304677d973e21b98028ce9615e 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 @@ -5,6 +5,7 @@
@@ -60485,7 +60538,7 @@ index 145b386ae9c057cebd7446c377c7cbbb916b6059..fc722ea2b6fee36a5818c45f448c1a8c
      attributes.attribute_type =
          mojom::blink::AIPageContentAttributeType::kParagraph;
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
-index 266c0ae7c37d33a34d1807894dfe11efc44c17be..1d19ac0bebe96c08b481c605623d588071579041 100644
+index a0cf21f1bbc4f2ce81332101d2a35b10a1144c1b..cd7f9ff7d8f4944cefebbe95c367a9c4183b1664 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.h
 @@ -243,6 +243,11 @@ class MODULES_EXPORT AIPageContentAgent final
@@ -60501,7 +60554,7 @@ index 266c0ae7c37d33a34d1807894dfe11efc44c17be..1d19ac0bebe96c08b481c605623d5880
      HeapHashMap<Member<const Node>, int32_t> dom_node_to_z_order_;
  
 diff --git a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
-index 9b07dd8391ddc893a5324c44fa42af4b83dfe2df..7fa8ec1f83d85392d59ec57790f5976820f91587 100644
+index d613bf96a3d9e29333ab7a258eb64045193ac5df..5298ed48ba84cfee217f11406042f9d79915d078 100644
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent_unittest.cc
 @@ -3,6 +3,8 @@
@@ -60882,7 +60935,7 @@ index 9b07dd8391ddc893a5324c44fa42af4b83dfe2df..7fa8ec1f83d85392d59ec57790f59768
    frame_test_helpers::LoadHTMLString(
        helper_.LocalMainFrame(),
 diff --git a/tools/metrics/histograms/metadata/actor/enums.xml b/tools/metrics/histograms/metadata/actor/enums.xml
-index fd5704071b49abec7afeb7e3a73bba5dad463703..948f9de8029fcd86b957adbaf677655bfb6dcf8a 100644
+index 9a9f3c816f37062522e685196015fd4652667bb8..2db1bb5d84cd01a0604b472db8600e179a52d92b 100644
 --- a/tools/metrics/histograms/metadata/actor/enums.xml
 +++ b/tools/metrics/histograms/metadata/actor/enums.xml
 @@ -100,6 +100,7 @@ chromium-metrics-reviews@google.com.

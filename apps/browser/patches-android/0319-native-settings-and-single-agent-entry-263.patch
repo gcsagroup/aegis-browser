@@ -6,7 +6,7 @@ Subject: [PATCH] 将 Android Aegis 设置接入原生页面栈并合并智能体
 ---
 
 diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
-index 9d7906264eb15386b71b998d26163e8b2ac20740..b416d70493f41b491c6e8869ec94ae59b5574263 100644
+index 3ad0c672e6643d7f042f608e5a8977648e493e9b..e093cf9628b44dbe69f0f230db3cdc10c7811f00 100644
 --- a/chrome/android/chrome_java_sources.gni
 +++ b/chrome/android/chrome_java_sources.gni
 @@ -1086,6 +1086,7 @@ chrome_java_sources = [
@@ -37,11 +37,11 @@ index e3bf574d1bb935bac3e2c75689c2d348b484f67c..04e9c7f1da0c82adb37042291d6d64f4
                  android:layout_width="match_parent"
                  android:layout_height="wrap_content"
 diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
-index e598fbdaf6772fd854d692a25c0dac62018112ea..5d3ff35acfed094cf623d871c3ea6964d03ce7d9 100644
+index 65b62e6964255c03b642f4dcfa234b228b256934..7135198da9e3dba4826f21183bcc86398c1d7f38 100644
 --- a/chrome/android/java/res/values/ids.xml
 +++ b/chrome/android/java/res/values/ids.xml
-@@ -313,7 +313,6 @@ found in the LICENSE file.
-     <item type="id" name="tab_groups_parent_menu_id" />
+@@ -321,7 +321,6 @@ found in the LICENSE file.
+     <item type="id" name="tabs_in_group_header_menu_id" />
      <item type="id" name="toggle_bookmarks_bar_menu_id" />
      <item type="id" name="aegis_agent_menu_id" />
 -    <item type="id" name="aegis_agent_current_page_menu_id" />
@@ -49,7 +49,7 @@ index e598fbdaf6772fd854d692a25c0dac62018112ea..5d3ff35acfed094cf623d871c3ea6964
      <item type="id" name="translate_id" />
      <item type="id" name="ttc_menu_id" />
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-index 010bc181d7ee194e40235451fee92fed74efb1d4..883df08514966af3a330bf3328807e1719d09f4d 100644
+index b9e910c346598b48006c2511eba77a2a56320f50..1ea68a55a0b05cc73c956bce7ef1593917826ca8 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 @@ -4489,11 +4489,14 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
@@ -121,7 +121,7 @@ index 18ee2a0eebdc59722033161674d95879317ed1a6..a571072288f5c1eb2d8467abd8cf9502
          bindPreset(view, goal, R.id.aegis_agent_quick_summary, R.string.aegis_agent_goal_summary);
          bindPreset(
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
-index 2a573e3ba21898d68c66443ec81c2b0dea7d2d4e..d3dd3ae416f556a78a7e4cfaf0416950f0e0e74e 100644
+index 7241e8e929315878011155331dbc8315097bc4bc..af064031bf7a382d1132335fff454a4abbd0d8a5 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
 @@ -66,6 +66,7 @@ import org.chromium.chrome.browser.pdf.PdfUtils;
@@ -143,7 +143,7 @@ index 2a573e3ba21898d68c66443ec81c2b0dea7d2d4e..d3dd3ae416f556a78a7e4cfaf0416950
              ChromeAsyncTabLauncher delegate =
                      new ChromeAsyncTabLauncher(
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
-index cf8f794963b21c966e91a4bf49761bbfd3d1761e..4d74e61145b5ec4879551dbd3a56a05dd6953f62 100644
+index 7218d8de45ea53ff2babe70b06a37a1d0bcdd5ae..f8fd0f76e95e4cbd7ab5ff52a948536b61b1a4d3 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 @@ -540,7 +540,7 @@ public class NewTabPage
@@ -352,18 +352,18 @@ index 0000000000000000000000000000000000000000..83a05a406acef5aa7d1643eb72f9e7c4
 +    }
 +}
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
-index 45f8b4c4d87c02a6ed24c7b0135113e80d5f5471..a4e1907fe2714a7a97bc151cc83ac47a1e0915bb 100644
+index f3326b933c6a55545492dafb2733eba6baf7237d..dbd35daf215732c36a58ed186f2c18d9e0521745 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
-@@ -12,7 +12,6 @@ import android.content.Intent;
- import android.content.SharedPreferences;
- import android.content.pm.PackageManager;
+@@ -14,7 +14,6 @@ import android.content.pm.PackageManager;
  import android.content.res.Configuration;
+ import android.content.res.Resources;
+ import android.graphics.drawable.Drawable;
 -import android.net.Uri;
  import android.os.Bundle;
  import android.os.Handler;
  import android.os.Parcelable;
-@@ -38,7 +37,6 @@ import org.chromium.build.annotations.Initializer;
+@@ -41,7 +40,6 @@ import org.chromium.build.annotations.Initializer;
  import org.chromium.build.annotations.NullMarked;
  import org.chromium.build.annotations.Nullable;
  import org.chromium.chrome.R;
@@ -371,7 +371,7 @@ index 45f8b4c4d87c02a6ed24c7b0135113e80d5f5471..a4e1907fe2714a7a97bc151cc83ac47a
  import org.chromium.chrome.browser.appearance.settings.AppearanceSettingsFragment;
  import org.chromium.chrome.browser.autofill.settings.SettingsNavigationHelper;
  import org.chromium.chrome.browser.device_lock.DeviceLockActivityLauncherImpl;
-@@ -382,21 +380,25 @@ public class MainSettings extends ChromeBaseSettingsFragment
+@@ -396,21 +394,25 @@ public class MainSettings extends ChromeBaseSettingsFragment
          if (aegisSettings != null) {
              java.util.Locale locale = getResources().getConfiguration().getLocales().get(0);
              boolean chinese = locale.getLanguage().equals("zh");
@@ -407,11 +407,11 @@ index 45f8b4c4d87c02a6ed24c7b0135113e80d5f5471..a4e1907fe2714a7a97bc151cc83ac47a
          }
  
 -
+         Profile profile = getProfile();
          IdentityManager identityManager =
-                 IdentityServicesProvider.get().getIdentityManager(getProfile());
-         assert identityManager != null;
+                 IdentityServicesProvider.get().getIdentityManager(profile);
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-index fb02ee7a188b4d84b604b682b60e3f1f2a4af738..108fc3aa8acbed99b0e8b1d131bf7a3f493556a9 100644
+index bce8e13a7280f908fedc861ab387d3edc963c718..4f29324a0693bf489a15ae6d10de315a98a7a905 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 @@ -549,9 +549,6 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm

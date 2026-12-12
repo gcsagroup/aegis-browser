@@ -10,7 +10,7 @@ combined score crosses the block threshold.
 ---
 
 diff --git a/chrome/browser/actor/execution_engine_unittest.cc b/chrome/browser/actor/execution_engine_unittest.cc
-index 682efbe15f6b6ca795a1976905385fd1648d27eb..0f40a78180576f234001f540183f6d76e53052ee 100644
+index ef080830d9818427fdd6410d8446dd24d3f7af41..c07ad350709b8ee100ab9ad915cea9e176fbe9bc 100644
 --- a/chrome/browser/actor/execution_engine_unittest.cc
 +++ b/chrome/browser/actor/execution_engine_unittest.cc
 @@ -168,6 +168,10 @@ class FakeChromeRenderFrame : public chrome::mojom::ChromeRenderFrame {
@@ -306,7 +306,7 @@ index 0000000000000000000000000000000000000000..1e65f7a86fcaacb8ac7f162795e9a75b
 +
 +#endif  // CHROME_BROWSER_AEGIS_AEGIS_PHISH_TAB_HELPER_H_
 diff --git a/chrome/browser/android/tab_features.cc b/chrome/browser/android/tab_features.cc
-index 71fa9cf849a13872d6fbd43aac9cb8a43431d5ae..328288c20cb6705e83f62189eba8dd1b1e4e365a 100644
+index 8b9764575c4df359fe9525842141d4fd58612027..4da4ac3fb846ea134e681d9ae2b20f880e85ee37 100644
 --- a/chrome/browser/android/tab_features.cc
 +++ b/chrome/browser/android/tab_features.cc
 @@ -10,6 +10,7 @@
@@ -326,7 +326,7 @@ index 71fa9cf849a13872d6fbd43aac9cb8a43431d5ae..328288c20cb6705e83f62189eba8dd1b
    CreateSessionServiceTabHelper(web_contents);
    zoom::ZoomController::CreateForWebContents(web_contents);
 diff --git a/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc b/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc
-index b9c4f5626209bd854ab1c5da7a7cc5e7b379e80c..7e2d071d781ad2ca6778596b697adb5a05e65d38 100644
+index e8a3f22fea2d978f3c781a19fa8b0a13fff7d515..e14e772fc1def6043bc1d9304fb4da78ab4e58d5 100644
 --- a/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc
 +++ b/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc
 @@ -111,6 +111,10 @@ class MockChromeRenderFrame : public chrome::mojom::ChromeRenderFrame {
@@ -341,7 +341,7 @@ index b9c4f5626209bd854ab1c5da7a7cc5e7b379e80c..7e2d071d781ad2ca6778596b697adb5a
    MOCK_METHOD(void, SetShouldDeferMediaLoad, (bool), (override));
    MOCK_METHOD(void,
 diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
-index 5b0269fbf610314036f884b08407fc65c182ce60..b3eb4a4680c4aa554eba6bb855bf0526606e2cc4 100644
+index aaef65951a4b1dda3c098c4fd34d8b43e99d731f..dfdcdbbf4e8669c3759f8562e4b5c2d0c2443b8e 100644
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
 @@ -13,6 +13,7 @@

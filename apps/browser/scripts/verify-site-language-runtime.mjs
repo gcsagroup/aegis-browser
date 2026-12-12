@@ -26,6 +26,10 @@ const contentHost = 'shop.alpha.test';
 const frameHost = 'frame.default.test';
 const configuredFrameHost = 'beta.test';
 
+function timezoneSample(query) {
+  return ['zone', 'winter', 'summer', 'utc'].map(key => query.get(key));
+}
+
 async function startFixture() {
   const fixtureDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'testdata', 'site-language', 'pages');
   const [baselinePage, scopePage, configuredPage] = await Promise.all([
@@ -59,6 +63,7 @@ async function startFixture() {
     }
     if (host === contentHost && target.pathname === '/pixel') {
       embedded.imageRequest = language;
+      embedded.documentTimezone = timezoneSample(target.searchParams);
       embedded.navigatorLanguage = target.searchParams.get('ui');
       try { embedded.navigatorLanguages = JSON.parse(target.searchParams.get('list')); }
       catch { embedded.navigatorLanguages = null; }
@@ -76,6 +81,7 @@ async function startFixture() {
       return;
     }
     if (host === configuredFrameHost && target.pathname === '/configured-read') {
+      embedded.frameTimezone = timezoneSample(target.searchParams);
       embedded.configuredFrameLanguage = target.searchParams.get('ui');
       try { embedded.configuredFrameLanguages = JSON.parse(target.searchParams.get('list')); }
       catch { embedded.configuredFrameLanguages = null; }
@@ -108,6 +114,10 @@ async function startFixture() {
 }
 
 function verifyContentScope(values, baseline) {
+  assert.deepEqual(values.documentTimezone, ['Europe/Berlin', '-60', '-120', 'UTC'],
+    '父页面必须使用柏林的冬夏时差，并保留调用方明确指定的 UTC');
+  assert.deepEqual(values.frameTimezone, ['Asia/Tokyo', '-540', '-540', 'UTC'],
+    '跨站子文档必须使用东京时区，显式 UTC 与父页设置均独立');
   assert.equal(values.document, 'fr', '本站主文档必须采用手选的法语');
   assert.equal(values.navigatorLanguage, 'fr', '本页脚本必须读到手选的首选内容语言');
   assert.deepEqual(values.navigatorLanguages, ['fr'], '本页脚本必须读到对应的完整内容语言列表');
@@ -190,6 +200,8 @@ async function selfTest(fixture) {
   // 手工输入只校验断言。浏览器模式另外记录父页、两个独立子文档和图片的请求。
   const scope = {
     document: 'fr', imageRequest: english, frameRequest: english,
+    documentTimezone: ['Europe/Berlin', '-60', '-120', 'UTC'],
+    frameTimezone: ['Asia/Tokyo', '-540', '-540', 'UTC'],
     navigatorLanguage: 'fr', navigatorLanguages: ['fr'],
     configuredFrameRequest: 'de', configuredFrameLanguage: 'de', configuredFrameLanguages: ['de'],
   };
@@ -197,6 +209,9 @@ async function selfTest(fixture) {
   const wrongDefault = 'en-US,fr;q=0.9';
   for (const wrong of [
     {document: 'de'}, {imageRequest: wrongDefault}, {frameRequest: wrongDefault},
+    {documentTimezone: ['Europe/Berlin', '-60', '-60', 'UTC']},
+    {frameTimezone: scope.documentTimezone},
+    {frameTimezone: ['Asia/Tokyo', '-540', '-540', 'Asia/Tokyo']},
     {navigatorLanguage: 'de'}, {navigatorLanguages: ['fr', 'en-US']},
     {configuredFrameRequest: 'fr'}, {configuredFrameLanguage: 'fr'},
     {configuredFrameLanguages: ['de', 'en-US']},

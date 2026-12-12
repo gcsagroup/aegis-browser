@@ -12,11 +12,11 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
-index 5d3ff35acfed094cf623d871c3ea6964d03ce7d9..c1db52b24f4ed268c25853c782f69cb2170bd71a 100644
+index 7135198da9e3dba4826f21183bcc86398c1d7f38..25d6c84d08c1cab527aa87ae75444446c81b61a3 100644
 --- a/chrome/android/java/res/values/ids.xml
 +++ b/chrome/android/java/res/values/ids.xml
-@@ -313,6 +313,8 @@ found in the LICENSE file.
-     <item type="id" name="tab_groups_parent_menu_id" />
+@@ -321,6 +321,8 @@ found in the LICENSE file.
+     <item type="id" name="tabs_in_group_header_menu_id" />
      <item type="id" name="toggle_bookmarks_bar_menu_id" />
      <item type="id" name="aegis_agent_menu_id" />
 +    <item type="id" name="aegis_capture_page_menu_id" />
@@ -25,7 +25,7 @@ index 5d3ff35acfed094cf623d871c3ea6964d03ce7d9..c1db52b24f4ed268c25853c782f69cb2
      <item type="id" name="translate_id" />
      <item type="id" name="ttc_menu_id" />
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
-index 883df08514966af3a330bf3328807e1719d09f4d..94d12ae5b34b2d446dc371da3c6adfdcf5ccebdd 100644
+index 1ea68a55a0b05cc73c956bce7ef1593917826ca8..9af7413c9fe438f44716c947910af6f6cdf6fea0 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
 @@ -95,6 +95,8 @@ import org.chromium.chrome.browser.actor.background_tabs.ActorTabStateHelper;
@@ -71,47 +71,47 @@ index 883df08514966af3a330bf3328807e1719d09f4d..94d12ae5b34b2d446dc371da3c6adfdc
              showAegisAgentComposer();
              RecordUserAction.record("MobileMenuAegisAgent");
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuItem.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuItem.java
-index f10a5acd6b31511b415695a6437cefe7cc7ed790..f261f14e303443f89b8744c04c36e8d0a10ad8b6 100644
+index 4ddda709f5355a9f1ab4a29ecdfe841a5c0a49a9..9d0964fc7fb2df1f76aaa1b3e032d305268150fe 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuItem.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuItem.java
-@@ -88,7 +88,8 @@ class ChromeContextMenuItem {
-         Item.TRANSLATE,
-         Item.CREATE_QR_CODE,
+@@ -90,7 +90,8 @@ class ChromeContextMenuItem {
          Item.ASK_GEMINI,
--        Item.ASK_GEMINI_IMAGE
-+        Item.ASK_GEMINI_IMAGE,
+         Item.ASK_GEMINI_IMAGE,
+         Item.ASK_GOOGLE_ABOUT_PAGE,
+-        Item.ASK_GOOGLE_ABOUT_IMAGE
++        Item.ASK_GOOGLE_ABOUT_IMAGE,
 +        Item.AEGIS_RECOGNIZE_IMAGE
      })
      @Retention(RetentionPolicy.SOURCE)
      public @interface Item {
-@@ -159,7 +160,8 @@ class ChromeContextMenuItem {
-         int ASK_GEMINI = 53;
-         int ASK_GEMINI_IMAGE = 54;
+@@ -163,7 +164,8 @@ class ChromeContextMenuItem {
+         int ASK_GOOGLE_ABOUT_PAGE = 55;
+         int ASK_GOOGLE_ABOUT_IMAGE = 56;
          // ALWAYS UPDATE!
--        int NUM_ENTRIES = 55;
-+        int AEGIS_RECOGNIZE_IMAGE = 55;
-+        int NUM_ENTRIES = 56;
+-        int NUM_ENTRIES = 57;
++        int AEGIS_RECOGNIZE_IMAGE = 57;
++        int NUM_ENTRIES = 58;
      }
  
      /** Mapping from {@link Item} to the ID found in the ids.xml. */
-@@ -219,6 +221,7 @@ class ChromeContextMenuItem {
-         R.id.contextmenu_create_qr_code, // Item.CREATE_QR_CODE
-         R.id.contextmenu_ask_gemini, // Item.ASK_GEMINI
+@@ -225,6 +227,7 @@ class ChromeContextMenuItem {
          R.id.contextmenu_ask_gemini_image, // Item.ASK_GEMINI_IMAGE
+         R.id.contextmenu_ask_google_about_page, // Item.ASK_GOOGLE_ABOUT_PAGE
+         R.id.contextmenu_ask_google_about_image, // Item.ASK_GOOGLE_ABOUT_IMAGE
 +        R.id.aegis_recognize_image_context_id, // Item.AEGIS_RECOGNIZE_IMAGE
      };
  
      /** Mapping from {@link Item} to the ID of the string that describes the action of the item. */
-@@ -278,6 +281,7 @@ class ChromeContextMenuItem {
-         R.string.contextmenu_create_qr_code, // Item.CREATE_QR_CODE
-         R.string.glic_button_entrypoint_ask_gemini_label, // Item.ASK_GEMINI
+@@ -286,6 +289,7 @@ class ChromeContextMenuItem {
          R.string.glic_button_entrypoint_ask_gemini_label, // Item.ASK_GEMINI_IMAGE
+         R.string.contextual_search_open_lens_action_label, // Item.ASK_GOOGLE_ABOUT_PAGE
+         R.string.contextmenu_ask_google_about_image, // Item.ASK_GOOGLE_ABOUT_IMAGE
 +        R.string.menu_aegis_recognize_image, // Item.AEGIS_RECOGNIZE_IMAGE
      };
  
      /**
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
-index 0a9639c6bc1359b5d9708197dcfd21f6ef391961..436e0beb9c2f49fb9e5da6fb44580214b069b8dd 100644
+index e71d4a3e8f234fee75ff00c64174f6996c04dbbc..9ae80a6b4072f201a3fa5da293d95b7a7fc04a85 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
 @@ -818,6 +818,7 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
@@ -135,7 +135,7 @@ index 0a9639c6bc1359b5d9708197dcfd21f6ef391961..436e0beb9c2f49fb9e5da6fb44580214
              recordContextMenuSelection(ContextMenuUma.Action.COPY_IMAGE);
              copyImageToClipboard();
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
-index 108fc3aa8acbed99b0e8b1d131bf7a3f493556a9..ed807975d1ca1764d76bec166eaa7a0013be1f6e 100644
+index 4f29324a0693bf489a15ae6d10de315a98a7a905..157adbd47e89940024a60edc6e2d32ad2fd03875 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
 @@ -549,6 +549,13 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
@@ -523,7 +523,7 @@ index 0000000000000000000000000000000000000000..47ec02145c689ddfc9c695c1bc9887e2
 +
 +#endif  // CHROME_BROWSER_AEGIS_WEBPAGE_CAPTURE_H_
 diff --git a/chrome/browser/android/BUILD.gn b/chrome/browser/android/BUILD.gn
-index 2680ccf698a652d54ced948f27b9ed383dfaa6b6..f6469ff50925052355ae8098d15151ccf6da9f48 100644
+index ffdb7e1c98306576038d6d1e37f41a02bdb8ef25..562dd3099149c1ee210faec62ce60ebb17a9607b 100644
 --- a/chrome/browser/android/BUILD.gn
 +++ b/chrome/browser/android/BUILD.gn
 @@ -682,6 +682,7 @@ if (is_android) {
@@ -535,7 +535,7 @@ index 2680ccf698a652d54ced948f27b9ed383dfaa6b6..f6469ff50925052355ae8098d15151cc
        ":language_data_proto",
        ":media_state_observer",
 diff --git a/chrome/browser/android/context_menu/context_menu_native_delegate_impl.cc b/chrome/browser/android/context_menu/context_menu_native_delegate_impl.cc
-index b60e452e652c726cb4f2393584f3a6487a2d9bc0..8ac0269bf70568a75078e815ad85057c9860abf2 100644
+index b2d65f66ba9d85fd5c2a3ab031c0c92e5aeb8929..1b6551d921bf4b70cfcf436112c487f0c0e078bc 100644
 --- a/chrome/browser/android/context_menu/context_menu_native_delegate_impl.cc
 +++ b/chrome/browser/android/context_menu/context_menu_native_delegate_impl.cc
 @@ -3,6 +3,8 @@
@@ -547,7 +547,7 @@ index b60e452e652c726cb4f2393584f3a6487a2d9bc0..8ac0269bf70568a75078e815ad85057c
  
  #include <utility>
  
-@@ -256,6 +258,22 @@ void ContextMenuNativeDelegateImpl::DownloadVideoFrame(
+@@ -259,6 +261,22 @@ void ContextMenuNativeDelegateImpl::DownloadVideoFrame(
            blink::mojom::MediaPlayerActionType::kSaveVideoFrameAs, true));
  }
  
@@ -567,14 +567,14 @@ index b60e452e652c726cb4f2393584f3a6487a2d9bc0..8ac0269bf70568a75078e815ad85057c
 +  aegis::CaptureContextImage(frame);
 +}
 +
- static int64_t JNI_ContextMenuNativeDelegateImpl_Init(
-     JNIEnv* env,
-     content::WebContents* web_contents,
+ void ContextMenuNativeDelegateImpl::ShowInterestInElement(JNIEnv* env) {
+   web_contents_->ShowInterestInElement(
+       context_menu_params_->interest_for_dom_node_id);
 diff --git a/chrome/browser/contextmenu/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuNativeDelegateImpl.java b/chrome/browser/contextmenu/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuNativeDelegateImpl.java
-index a0abda4ddf3d9acf48544c5a498d462e3723f181..dd95b8de57202e93fdbc3bcafdbdb996aa574f66 100644
+index d17a6276e884339a97ba2d924e44bb24caca0a31..46fb7bd243e5c0d95b0e810490dd58b88326c088 100644
 --- a/chrome/browser/contextmenu/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuNativeDelegateImpl.java
 +++ b/chrome/browser/contextmenu/java/src/org/chromium/chrome/browser/contextmenu/ContextMenuNativeDelegateImpl.java
-@@ -27,7 +27,19 @@ import org.chromium.content_public.browser.WebContents;
+@@ -30,7 +30,19 @@ import org.chromium.content_public.browser.WebContents;
  import org.chromium.url.GURL;
  
  @NullMarked
@@ -592,10 +592,10 @@ index a0abda4ddf3d9acf48544c5a498d462e3723f181..dd95b8de57202e93fdbc3bcafdbdb996
 +        ContextMenuNativeDelegateImplJni.get().captureImage(frame);
 +    }
 +
-     private static final int MAX_SHARE_DIMEN_PX = 2048;
+     @JniType("::ContextMenuNativeDelegateImpl")
+     interface NativeContextMenuNativeDelegateImpl extends JniTypeToken {}
  
-     private final RenderFrameHost mRenderFrameHost;
-@@ -174,6 +186,12 @@ class ContextMenuNativeDelegateImpl implements ContextMenuNativeDelegate {
+@@ -189,6 +201,12 @@ class ContextMenuNativeDelegateImpl implements ContextMenuNativeDelegate {
  
      @NativeMethods
      interface Natives {
@@ -605,7 +605,7 @@ index a0abda4ddf3d9acf48544c5a498d462e3723f181..dd95b8de57202e93fdbc3bcafdbdb996
 +
 +        void captureImage(@JniType("content::RenderFrameHost*") RenderFrameHost frame);
 +
-         long init(
+         JniUniquePtr<NativeContextMenuNativeDelegateImpl> init(
                  @JniType("content::WebContents*") WebContents webContents,
                  ContextMenuParams contextMenuParams);
 diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
@@ -1155,7 +1155,7 @@ index 0cf9c6474f557b42527c4d780b4a3aed838e2c95..abd375ddd836f96b22c24ea1cae6fe68
  
      /** Sets the composited rect. */
 diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
-index 24fdad3c7df6bcd118543cb8d03443651b61d7f8..7a603f53cd724c8d076a994860851b11e9d7c18d 100644
+index 855887dad42c229c66a322e96033bed70ad1f76c..63ba27ac1496cd2a3eefa371e345e349b8f3ab93 100644
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 @@ -4509,6 +4509,12 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
@@ -1670,7 +1670,7 @@ index 82a2510a7e520106768d9353ce54d5f0ffa69565..ea8280af9666154b6fe4d54826c3c76d
  
  #if defined(TOOLKIT_VIEWS)
 diff --git a/chrome/browser/ui/webui/chrome_web_ui_configs.cc b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-index ac0ce178f2471faeda3569f6dfdad5aa61206d8d..4e78e3a4e8f4d843c15a1529605157ddb8cff74c 100644
+index 60ce32100b40c505f0345bca91ed5300a70abbed..f014673edb98e487a4fa6028c1ff3bad9db4ae80 100644
 --- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 @@ -273,6 +273,7 @@ void RegisterChromeWebUIConfigs() {
@@ -1682,7 +1682,7 @@ index ac0ce178f2471faeda3569f6dfdad5aa61206d8d..4e78e3a4e8f4d843c15a1529605157dd
    map.AddWebUIConfig(std::make_unique<BluetoothInternalsUIConfig>());
    map.AddWebUIConfig(
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index acc8d4900ad8c9716a2b7a2119db586f5208bbf7..ecf0b28d9897817ca7e62ba5c3a416a899e1801b 100644
+index b1507f8948d31451d3d13a5725629bf625c7ee45..8f34e18a0e32fbfd89ef2647204e0fbd4ef367f1 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
 @@ -888,7 +888,7 @@

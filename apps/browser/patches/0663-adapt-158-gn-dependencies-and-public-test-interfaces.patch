@@ -29,7 +29,7 @@ Subject: [PATCH] fix(build): adapt Chromium158 leaf dependencies and test
  21 files changed, 60 insertions(+), 25 deletions(-)
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index bafdbd07e84df7c6c2eaab7b74ea92765165d30d..ab686799afe33a5a73ac4ecaff9511b49f6feb3a 100644
+index e4b3f66fb4904da7223715f2e831424bcc777445..b3b5b09f24c9b70ac28b2b5397ac372d5c747345 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -2215,6 +2215,12 @@ source_set("core") {
@@ -46,7 +46,7 @@ index bafdbd07e84df7c6c2eaab7b74ea92765165d30d..ab686799afe33a5a73ac4ecaff9511b4
  
  # This target no longer has any sources of its own; it only aggregates
 diff --git a/chrome/browser/actor/ui/BUILD.gn b/chrome/browser/actor/ui/BUILD.gn
-index d709201689b39fa3455994ee03b3d040736e53de..58917d86bf98f4a6e28345cf127b22c1f64b7df6 100644
+index 6dc285db25b18c1c5d6ee3c8afd51277294cc556..4bda053dada052e23a077fc4790fb6d50a087f76 100644
 --- a/chrome/browser/actor/ui/BUILD.gn
 +++ b/chrome/browser/actor/ui/BUILD.gn
 @@ -135,6 +135,7 @@ if (!skip_android_unmigrated_actor_files) {
@@ -193,7 +193,7 @@ index bd376c046d4c3de7b482ba97f2ed181f9207164a..7e2b84639189165cdad35917e7d419dd
  
  namespace aegis::access {
 diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index f0f036d3995b0ee1200b98c5af50d06b32251cc6..76ffe9b6388063031c917ed03409568d3dd30bbc 100644
+index 2ecfa07378c0a73c3b2e14f65d215e8e54012e57..3cd08d4fb8ea63b0f57174f341e37aec5a484da5 100644
 --- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 @@ -25,7 +25,7 @@
@@ -234,7 +234,7 @@ index b636c771abee3b45d12e30277e267981fd5b2ba2..47ec8d0bc36fce57dee18b2fc41f1112
  namespace {
  
 diff --git a/chrome/browser/renderer_context_menu/BUILD.gn b/chrome/browser/renderer_context_menu/BUILD.gn
-index 1a11769c9262eb99f11b6e73b03d776e86e294f4..9aed40386300b33be1665ee1a1b25f26739dbdc9 100644
+index 09f2cf6b9eb827a2fe6c22830d80a28fe39834cb..560d1539761726726b6b3b23f36d6822085aadd2 100644
 --- a/chrome/browser/renderer_context_menu/BUILD.gn
 +++ b/chrome/browser/renderer_context_menu/BUILD.gn
 @@ -84,7 +84,6 @@ source_set("impl") {
@@ -246,10 +246,10 @@ index 1a11769c9262eb99f11b6e73b03d776e86e294f4..9aed40386300b33be1665ee1a1b25f26
      "//chrome/common",
      "//components/renderer_context_menu",
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index 50c3309501051639888c736bb5b3e234070a3b98..5aa7875f4716b9da35b1d99397f80b50242b8207 100644
+index dceb8dcd1663893bd0073d51ed095a0350852e6a..7d1507d7034e582c1c237808e2998b8e8e6a0db7 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
-@@ -561,6 +561,7 @@ if (!is_android) {
+@@ -551,6 +551,7 @@ if (!is_android) {
      sources = [ "browser_live_tab_context.cc" ]
      public_deps = [ ":browser_live_tab_context" ]
      deps = [
@@ -257,9 +257,9 @@ index 50c3309501051639888c736bb5b3e234070a3b98..5aa7875f4716b9da35b1d99397f80b50
        ":browser_commands",
        ":browser_init_state",
        ":browser_tab_strip",
-@@ -2189,6 +2190,12 @@ source_set("unit_tests") {
-       "//ui/events:events_base",
-     ]
+@@ -2221,6 +2222,12 @@ source_set("unit_tests") {
+       ]
+     }
    }
 +
 +  if (!is_android) {
@@ -271,7 +271,7 @@ index 50c3309501051639888c736bb5b3e234070a3b98..5aa7875f4716b9da35b1d99397f80b50
  
  if (!is_android && !is_chromeos_device) {
 diff --git a/chrome/browser/ui/startup/BUILD.gn b/chrome/browser/ui/startup/BUILD.gn
-index 9dc37e07a122584a0a417a96482a7d4d41f7f183..a53b38f5c21bb682c94e934a84b3fa603450d092 100644
+index 281efbabab1c8c097a81a229a0ddba79eac0da62..4efff46c144b707428d0713093b066147dc29e9f 100644
 --- a/chrome/browser/ui/startup/BUILD.gn
 +++ b/chrome/browser/ui/startup/BUILD.gn
 @@ -376,6 +376,12 @@ source_set("impl") {
@@ -288,7 +288,7 @@ index 9dc37e07a122584a0a417a96482a7d4d41f7f183..a53b38f5c21bb682c94e934a84b3fa60
  
  if (is_win) {
 diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
-index 8802eb35e03763e099ef4415989e2b5b657c4c7a..635d54fa110be219b50af045aecfcfe04f621735 100644
+index 9d8b68800bce0a41201be82f23ef7b0351dab28e..11346da0caa2f52c7c7f6a0c1adb5eb55935797e 100644
 --- a/chrome/browser/ui/views/profiles/BUILD.gn
 +++ b/chrome/browser/ui/views/profiles/BUILD.gn
 @@ -271,6 +271,7 @@ if (toolkit_views) {

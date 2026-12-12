@@ -231,7 +231,7 @@ test('功能设置使用一张原生列表卡片，并保留各入口的图标�
 });
 
 test('设置侧栏的 Aegis 入口涵盖 Link 和其他功能分类', () => {
-  const menu = new JSDOM(read('settings/settings_menu/settings_menu.html'));
+  const menu = new JSDOM(read('settings/settings_menu/settings_menu.html.ts'));
   assert.deepEqual([...menu.window.document.querySelectorAll('a[href^="/aegis"]')].map(el => el.getAttribute('href')), ['/aegis']);
   const html = read('settings/aegis_page/aegis_page.html');
   const route = read('settings/route.ts');
@@ -239,7 +239,7 @@ test('设置侧栏的 Aegis 入口涵盖 Link 和其他功能分类', () => {
     assert(html.includes(`href="/aegis${page}"`));
     assert(route.includes(`r.AEGIS.createSection('/aegis${page}'`));
   }
-  assert(!read('settings/privacy_page/privacy_page.html').includes('aegisLinkRow'));
+  assert(!read('settings/privacy_page/privacy_page.html.ts').includes('aegisLinkRow'));
   assert(!read('settings/privacy_page/privacy_page.ts').includes('onAegisSettingsClick_'));
   assert(!html.includes('settings:code'));
   assert(!html.includes('settings:appearance'));
@@ -248,7 +248,7 @@ test('设置侧栏的 Aegis 入口涵盖 Link 和其他功能分类', () => {
 
 // 两个旧书签均替换为原生设置路由。脚本标识只作为片段，不能改变跳转来源。
 test('代理与脚本使用设置侧栏，旧脚本深链接保留目标标签与草稿', () => {
-  const main = read('settings/settings_main/settings_main.html');
+  const main = read('settings/settings_main/settings_main.html.ts');
   const path = read('settings/route.ts');
   const page = read('settings/aegis_page/aegis_page.html');
   for (const [file, route, mode] of [['enhancements', 'aegisScripts', 'scripts'], ['proxy', 'aegisProxy', 'proxy']]) {

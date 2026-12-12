@@ -6,7 +6,7 @@ Subject: [PATCH] Align settings icons and keep Aegis navigation in the current
 
 
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index ea0823db6f563b7868a507ef728c7d32c99f1f17..d5b9c2168b80899d0611a01535bce5e1134fb8bb 100644
+index b673b5851331dff1d79c3a50f1b4513c9f01fde9..528b49cb31bd273209171722039efd34669851df 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -22,8 +22,7 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -67,7 +67,7 @@ index d88b32c3ab84d6ff7f124cb9c00105c6198c9fcf..2c6f7518d955fff4308d001acf881d72
      super.connectedCallback();
      window.addEventListener('message', this.onFrameMessage_);
 diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
-index 575c85e9fc7bd3c061c7703484fdcb0aeb33265a..cb6d0751f547a5e7f822abeac24d1cc0a036179f 100644
+index 8336538fea1d3a6ad1bf0f1e6e357602fc27c9a8..b978d29c45c2a50d8cd9228c54cc40bfc27a9bff 100644
 --- a/chrome/browser/resources/settings/router.ts
 +++ b/chrome/browser/resources/settings/router.ts
 @@ -405,10 +405,11 @@ export class Router {
@@ -92,30 +92,30 @@ index 575c85e9fc7bd3c061c7703484fdcb0aeb33265a..cb6d0751f547a5e7f822abeac24d1cc0
      this.setCurrentRoute(route, params, false);
    }
  
-diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-index 2a1d8f9b26f5b228b65427e5f1eb96720a59d703..78932c2ac6c87019f362978d1e209cab4afc0466 100644
---- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
-+++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-@@ -3,7 +3,7 @@
-           attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
-           @click="${this.onLinkClick_}" selected-attribute="selected">
-         <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
--          <img src="chrome://theme/current-channel-logo@1x" srcset="chrome://theme/current-channel-logo@2x 2x" width="20" height="20" alt="">
-+          <cr-icon icon="cr:settings-filled" aria-hidden="true"></cr-icon>
-           <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
-         </a>
-         <a role="menuitem"
-@@ -128,7 +128,7 @@
-         <a role="menuitem" id="about-menu" href="/help"
-             class="cr-nav-menu-item">
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+index afb19de640a7a89aad84b9c752e9b9d3f4558e00..10d9fb43444ecc80328ba734c3e4edced8570923 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -13,7 +13,7 @@ export function getHtml(this: SettingsMenuElement) {
+       attr-for-selected="href" @iron-activate="${this.onIronActivate_}"
+       @click="${this.onLinkClick_}" selected-attribute="selected">
+     <a role="menuitem" id="aegisSettingsLink" class="cr-nav-menu-item" href="/aegis">
+-      <img src="chrome://theme/current-channel-logo@1x" srcset="chrome://theme/current-channel-logo@2x 2x" width="20" height="20" alt="">
++      <cr-icon icon="cr:settings-filled" aria-hidden="true"></cr-icon>
+       <span class="menu-label">$i18n{aegisSettingsTitle}</span><cr-ripple></cr-ripple>
+     </a>
+     ${this.settingsRefresh2026Enabled_ ? html`
+@@ -162,7 +162,7 @@ export function getHtml(this: SettingsMenuElement) {
+     </a>
+     <a role="menuitem" id="about-menu" href="/help" class="cr-nav-menu-item">
  <if expr="not _google_chrome and not _is_chrome_for_testing">
--          <cr-icon icon="cr:chrome-product"></cr-icon>
-+          <cr-icon icon="cr:info" aria-hidden="true"></cr-icon>
+-      <cr-icon icon="cr:chrome-product"></cr-icon>
++      <cr-icon icon="cr:info" aria-hidden="true"></cr-icon>
  </if>
  <if expr="_google_chrome or _is_chrome_for_testing">
-           <cr-icon icon="cr:chrome-product"></cr-icon>
+       <cr-icon icon="cr:chrome-product"></cr-icon>
 diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.css b/chrome/browser/resources/settings/settings_ui/settings_ui.css
-index b2a8a4d89b43c47d5c3c2022273342a2c797e42c..0c8671254d01c9efee58a56417ed11e0e48f84fd 100644
+index a6b438370fde90fd1dab2947a25d8452819c4eec..328f2a385553b020fb9932897c97f92aac678b41 100644
 --- a/chrome/browser/resources/settings/settings_ui/settings_ui.css
 +++ b/chrome/browser/resources/settings/settings_ui/settings_ui.css
 @@ -59,6 +59,17 @@ cr-toolbar:not([narrow]) {
@@ -136,18 +136,18 @@ index b2a8a4d89b43c47d5c3c2022273342a2c797e42c..0c8671254d01c9efee58a56417ed11e0
  @media (prefers-color-scheme: light) {
    cr-toolbar {
      --iron-icon-fill-color: white;
-diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.html b/chrome/browser/resources/settings/settings_ui/settings_ui.html
-index 9fa15fadefdcce196a194d1a70bef3a9ca5cc84a..8e6aa423c3a4a3320d9a27d57bc4f1c1baa0dce3 100644
---- a/chrome/browser/resources/settings/settings_ui/settings_ui.html
-+++ b/chrome/browser/resources/settings/settings_ui/settings_ui.html
-@@ -12,6 +12,10 @@
-         @narrow-changed="${this.onToolbarNarrowChanged_}"
-         narrow-threshold="980"
-         ?show-menu="${this.getLeftMenuHidden_()}">
+diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts b/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts
+index ea431500e65d875f7ecdcbf92ed36359a5518682..cceebb223ccf19d04c5e436e638380921f8a6545 100644
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.html.ts
+@@ -17,6 +17,10 @@ export function getHtml(this: SettingsUiElement) {
+     @search-changed="${this.onSearchChanged_}" role="banner"
+     ?narrow="${this.narrow_}" @narrow-changed="${this.onToolbarNarrowChanged_}"
+     narrow-threshold="980" ?show-menu="${this.getLeftMenuHidden_()}">
 +<if expr="not _google_chrome and not _is_chrome_for_testing">
-+      <img id="settingsAppIcon" slot="product-logo" src="/aegis/account_icon.png"
-+          width="24" height="24" alt="">
++  <img id="settingsAppIcon" slot="product-logo" src="/aegis/account_icon.png"
++      width="24" height="24" alt="">
 +</if>
-     </cr-toolbar>
-     <cr-drawer id="drawer" @close="${this.onMenuClose_}" heading="$i18n{settings}"
-         align="$i18n{textdirection}">
+ </cr-toolbar>
+ ${this.isSettingsSearch2026Enabled_ ? html`
+   <settings-search-dropdown .query="${this.lastSearchQuery_}">

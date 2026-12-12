@@ -14,7 +14,7 @@ Content-Transfer-Encoding: 8bit
  3 files changed, 8 insertions(+), 18 deletions(-)
 
 diff --git a/chrome/browser/reduce_accept_language/BUILD.gn b/chrome/browser/reduce_accept_language/BUILD.gn
-index 691a05d0adf9150a5bc5d285739848ae7bd06c18..2ae5e8681dfa1abe456f34d4c01dad219c068a40 100644
+index 994b570ee2274a78420cacc6cbbc5ff47f910c0d..077ee28a68e3facbb2bfb59d2f2c71ff22a6ed31 100644
 --- a/chrome/browser/reduce_accept_language/BUILD.gn
 +++ b/chrome/browser/reduce_accept_language/BUILD.gn
 @@ -24,15 +24,13 @@ source_set("impl") {

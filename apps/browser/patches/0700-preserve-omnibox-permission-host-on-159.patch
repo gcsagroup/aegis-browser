@@ -1,0 +1,187 @@
+From 72799391721318702c8ac1bb574a6f1b23e40014 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 09:20:03 +0800
+Subject: [PATCH] =?UTF-8?q?=E9=80=82=E9=85=8D=20Chromium=20159=20=E5=9C=B0?=
+ =?UTF-8?q?=E5=9D=80=E6=A0=8F=E5=BC=B9=E5=87=BA=E5=AE=BF=E4=B8=BB=E5=B9=B6?=
+ =?UTF-8?q?=E4=BF=9D=E7=95=99=E6=9D=83=E9=99=90=E7=84=A6=E7=82=B9=E5=9B=9E?=
+ =?UTF-8?q?=E6=BB=9A=E5=92=8C=E4=BA=A4=E4=BA=92=E6=B5=8B=E8=AF=95?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../omnibox/omnibox_aim_popup_browsertest.cc  | 23 ++++++++++++-------
+ .../ui/views/omnibox/omnibox_popup_host.h     |  4 ++++
+ .../omnibox/omnibox_popup_presenter_base.cc   | 11 ++++++---
+ .../omnibox/omnibox_popup_presenter_base.h    |  3 +++
+ .../omnibox_popup_visibility_browsertest.cc   |  2 +-
+ 5 files changed, 31 insertions(+), 12 deletions(-)
+
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
+index 650967b094b6a8f0a0c2b48a033eb3d1bbf3984c..0e25c3a05e4726ce3731d0ddcd753a7a2621b952 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
+@@ -969,7 +969,7 @@ class OmniboxAimPopupFullWebUIBrowserTest : public OmniboxAimPopupBrowserTest {
+       return false;
+     }
+     auto* popup = bar->GetOmniboxPopupView();
+-    auto* presenter = popup ? popup->presenter() : nullptr;
++    auto* presenter = OmniboxPopupPresenterBase::FromPopupView(popup);
+     const auto* popup_widget = presenter ? presenter->GetWidget() : nullptr;
+     return popup_widget && popup_widget->IsActive();
+   }
+@@ -982,7 +982,8 @@ class OmniboxAimPopupFullWebUIBrowserTest : public OmniboxAimPopupBrowserTest {
+ 
+     auto* controller = location_bar()->GetOmniboxController();
+     auto* state = controller->popup_state_manager();
+-    auto* presenter = location_bar()->GetOmniboxPopupView()->presenter();
++    auto* presenter = OmniboxPopupPresenterBase::FromPopupView(
++      location_bar()->GetOmniboxPopupView());
+     ASSERT_TRUE(presenter);
+ 
+     location_bar()->FocusLocation(/*is_user_initiated=*/true,
+@@ -1033,7 +1034,8 @@ class OmniboxAimPopupFullWebUIBrowserTest : public OmniboxAimPopupBrowserTest {
+ 
+     auto* controller = location_bar()->GetOmniboxController();
+     auto* state = controller->popup_state_manager();
+-    auto* presenter = location_bar()->GetOmniboxPopupView()->presenter();
++    auto* presenter = OmniboxPopupPresenterBase::FromPopupView(
++      location_bar()->GetOmniboxPopupView());
+     ASSERT_TRUE(presenter);
+     ASSERT_FALSE(controller->edit_model()->has_focus());
+     // Restoring an unfocused draft also shows an inactive Full WebUI popup.
+@@ -1141,7 +1143,8 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
+   ASSERT_NO_FATAL_FAILURE(ShowFocusedFullPopupWithTabMicrophonePrompt());
+   auto* controller = location_bar()->GetOmniboxController();
+   auto* state = controller->popup_state_manager();
+-  auto* presenter = location_bar()->GetOmniboxPopupView()->presenter();
++  auto* presenter = OmniboxPopupPresenterBase::FromPopupView(
++      location_bar()->GetOmniboxPopupView());
+   test::PermissionRequestManagerTestApi api(browser());
+   auto* manager = api.manager();
+ 
+@@ -1161,7 +1164,8 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
+                        TabMicrophonePromptLosingActivationBlursFullPopup) {
+   ASSERT_NO_FATAL_FAILURE(ShowFocusedFullPopupWithTabMicrophonePrompt());
+   auto* controller = location_bar()->GetOmniboxController();
+-  auto* presenter = location_bar()->GetOmniboxPopupView()->presenter();
++  auto* presenter = OmniboxPopupPresenterBase::FromPopupView(
++      location_bar()->GetOmniboxPopupView());
+   test::PermissionRequestManagerTestApi api(browser());
+   auto* prompt_widget = api.GetPromptWindow();
+   ASSERT_TRUE(prompt_widget && prompt_widget->IsActive());
+@@ -1206,7 +1210,8 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
+ 
+   ASSERT_NO_FATAL_FAILURE(ShowFocusedFullPopupWithTabMicrophonePrompt());
+   auto* controller = location_bar()->GetOmniboxController();
+-  auto* presenter = location_bar()->GetOmniboxPopupView()->presenter();
++  auto* presenter = OmniboxPopupPresenterBase::FromPopupView(
++      location_bar()->GetOmniboxPopupView());
+   test::PermissionRequestManagerTestApi api(browser());
+   auto* prompt_widget = api.GetPromptWindow();
+   ASSERT_TRUE(prompt_widget && prompt_widget->IsActive());
+@@ -1644,7 +1649,8 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
+ 
+   auto* controller = location_bar()->GetOmniboxController();
+   auto* state = controller->popup_state_manager();
+-  auto* presenter = location_bar()->GetOmniboxPopupView()->presenter();
++  auto* presenter = OmniboxPopupPresenterBase::FromPopupView(
++      location_bar()->GetOmniboxPopupView());
+   auto* contents = browser()->GetTabStripModel()->GetActiveWebContents();
+   auto* manager =
+       permissions::PermissionRequestManager::FromWebContents(contents);
+@@ -1665,7 +1671,8 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
+ 
+   auto* controller = location_bar()->GetOmniboxController();
+   auto* state = controller->popup_state_manager();
+-  auto* presenter = location_bar()->GetOmniboxPopupView()->presenter();
++  auto* presenter = OmniboxPopupPresenterBase::FromPopupView(
++      location_bar()->GetOmniboxPopupView());
+   auto* contents = browser()->GetTabStripModel()->GetActiveWebContents();
+   auto* manager =
+       permissions::PermissionRequestManager::FromWebContents(contents);
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_host.h b/chrome/browser/ui/views/omnibox/omnibox_popup_host.h
+index 964035a1303b7bf15ea5959c35c768177d2143b9..186d83c38a675274af2c46686b8cf58331eed493 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_host.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_host.h
+@@ -12,6 +12,7 @@
+ #include "ui/gfx/range/range.h"
+ 
+ class OmniboxPopupDeactivationBlocker;
++class OmniboxPopupPresenterBase;
+ class OmniboxPopupWebUIBaseContent;
+ 
+ // Where an omnibox popup hosts its WebUI. Implemented by the popup presenters,
+@@ -23,6 +24,9 @@ class OmniboxPopupHost {
+  public:
+   virtual ~OmniboxPopupHost() = default;
+ 
++  // 非窗口宿主没有权限提示的焦点和回滚状态。
++  virtual OmniboxPopupPresenterBase* AsPopupPresenter() { return nullptr; }
++
+   // Shows the WebUI.
+   virtual void Show() = 0;
+   // Hides the WebUI.
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
+index 57d38a27c36c6e29948f0ec982f844d4a6865fe2..470faeb47840e08a1dc2181f282fa90cdb1d4896 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
+@@ -1063,6 +1063,13 @@ bool OmniboxPopupPresenterBase::IsBrowserOrPopupActive() {
+   return browser_widget->IsActive() || (GetWidget() && GetWidget()->IsActive());
+ }
+ 
++// static
++OmniboxPopupPresenterBase* OmniboxPopupPresenterBase::FromPopupView(
++    OmniboxPopupView* popup) {
++  auto* host = popup ? popup->popup_host() : nullptr;
++  return host ? host->AsPopupPresenter() : nullptr;
++}
++
+ base::ScopedClosureRunner OmniboxPopupPresenterBase::LockForPermissionPrompt(
+     LocationBar& bar,
+     permissions::PermissionRequestManager* requesting_manager) {
+@@ -1074,9 +1081,7 @@ base::ScopedClosureRunner OmniboxPopupPresenterBase::LockForPermissionPrompt(
+     }
+   }
+   if (!presenter) {
+-    if (auto* popup = bar.GetOmniboxPopupView()) {
+-      presenter = popup->presenter();
+-    }
++    presenter = FromPopupView(bar.GetOmniboxPopupView());
+   }
+   if (!presenter || !presenter->IsShown()) {
+     return {};
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
+index 6e727c794eef5ff09aae3fa579cec245fd83d67e..0853110e6479f22f154a7702ab14f47e4c85b33d 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
+@@ -31,6 +31,7 @@
+ 
+ class LocationBar;
+ class OmniboxPopupUI;
++class OmniboxPopupView;
+ class OmniboxPopupWebUIBaseContent;
+ class OmniboxPopupPresenterDelegate;
+ class OmniboxPopupWebUIPoolClient;
+@@ -122,6 +123,8 @@ class OmniboxPopupPresenterBase
+ 
+   // Tells whether the popup widget exists.
+   bool IsShown() const override;
++  OmniboxPopupPresenterBase* AsPopupPresenter() override { return this; }
++  static OmniboxPopupPresenterBase* FromPopupView(OmniboxPopupView* popup);
+ 
+   bool IsBrowserOrPopupActive() override;
+ 
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_visibility_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_visibility_browsertest.cc
+index 3b70223151003d759a5ef39b4d65489bd7329733..e3f9430aae3460af8bad55d7b2d45f0f239f1846 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_visibility_browsertest.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_visibility_browsertest.cc
+@@ -93,7 +93,7 @@ IN_PROC_BROWSER_TEST_P(OmniboxPopupVisibilityBrowserTest,
+   auto* popup_view = static_cast<OmniboxPopupViewWebUI*>(
+       location_bar->GetOmniboxPopupView());
+   ASSERT_TRUE(popup_view);
+-  auto* regular = popup_view->presenter();
++  auto* regular = popup_view->popup_host();
+   auto* aim = GetAimPresenter(*location_bar);
+   ASSERT_TRUE(regular);
+   ASSERT_TRUE(aim);

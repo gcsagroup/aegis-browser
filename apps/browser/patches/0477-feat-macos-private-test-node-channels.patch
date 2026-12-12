@@ -6,10 +6,10 @@ Subject: [PATCH] feat(access): admit private macOS Alpha and Beta test nodes
 ---
 
 diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
-index 16d8da4e55ec0b18526a15ded37e8c9d5ad5b1eb..1b9e7d6b3e2586e305472f6be2096d8c17030429 100644
+index 57ac7e29c0512fbe9fca7a6eb249aea0d3785cdf..e0ec3834f36319d070aa1a592bd938c6738bb417 100644
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -1427,7 +1427,7 @@ if (is_win) {
+@@ -1430,7 +1430,7 @@ if (is_win) {
      ]
  
      public_deps = [ ":chrome_dll" ]
@@ -18,9 +18,9 @@ index 16d8da4e55ec0b18526a15ded37e8c9d5ad5b1eb..1b9e7d6b3e2586e305472f6be2096d8c
        public_deps +=
            [ "//chrome/browser/aegis/access:alpha_test_resource_guard" ]
      }
-@@ -1443,7 +1443,7 @@ if (is_win) {
+@@ -1445,7 +1445,7 @@ if (is_win) {
+       "//chrome/browser/resources/media/mei_preload:component_bundle",
        "//chrome/browser/web_applications/isolated_web_apps/key_distribution/preload:component_bundle",
-       "//components/privacy_sandbox/privacy_sandbox_attestations/preload:component_bundle",
      ]
 -    if (aegis_alpha_test_node_enabled) {
 +    if (aegis_private_test_node_enabled) {

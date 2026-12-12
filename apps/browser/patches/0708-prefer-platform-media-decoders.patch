@@ -23,7 +23,7 @@ Content-Transfer-Encoding: 8bit
  10 files changed, 125 insertions(+), 17 deletions(-)
 
 diff --git a/media/BUILD.gn b/media/BUILD.gn
-index e28543530b9d51579ed2be79953caca68fcf363e..48a1325b9df1044e4d60e3b132c540f46886f067 100644
+index 9cc1dabfb634b4a5cf34f44a194763caf8678416..642ace39d8f63d0c2229bf7e231ee11f96f9dff0 100644
 --- a/media/BUILD.gn
 +++ b/media/BUILD.gn
 @@ -27,6 +27,7 @@ buildflag_header("media_buildflags") {
@@ -47,7 +47,7 @@ index e28543530b9d51579ed2be79953caca68fcf363e..48a1325b9df1044e4d60e3b132c540f4
        ffmpeg_branding != "Chromium",
        "proprietary codecs and ffmpeg_branding set to Chromium are incompatible")
 diff --git a/media/base/supported_types.cc b/media/base/supported_types.cc
-index efc7246c8cd3eb05e245c2ee97f616bb1b630c55..49b31f2e500feb1f54061f2e33d90fbf796d7de3 100644
+index c68f663fb60d03b9f85f2ff1b92d49f273a2e3e1..47d8cbe98e4ca583c22c27a6b5584d72bebe8443 100644
 --- a/media/base/supported_types.cc
 +++ b/media/base/supported_types.cc
 @@ -294,9 +294,11 @@ bool IsDecoderAV1Supported(const VideoType& type) {
@@ -87,7 +87,7 @@ index efc7246c8cd3eb05e245c2ee97f616bb1b630c55..49b31f2e500feb1f54061f2e33d90fbf
      return true;
    }
 diff --git a/media/base/supported_types_unittest.cc b/media/base/supported_types_unittest.cc
-index 689324b907585871878b8c106eb0fef3c4aa6707..4d7ecbb061846cef5b724e335c6c3e5d0837e713 100644
+index e2fc4bd0851d9571c2fb9922f6992bd059843f9e..e21b0829cd833d54fbd5925e2911886d78507371 100644
 --- a/media/base/supported_types_unittest.cc
 +++ b/media/base/supported_types_unittest.cc
 @@ -24,7 +24,32 @@ const bool kPropCodecsEnabled = true;
@@ -298,7 +298,7 @@ index b52ab6dda9692eb202ae1cecf5ba7b3a5b45e03c..d85231a83137cfb8f50096c91b578d2e
    EXPECT_CALL(*this, NoDecoderSelected(DecoderStatus::Codes::kFailed));
    this->SelectNextDecoder();
 diff --git a/media/media_options.gni b/media/media_options.gni
-index dd17545146963fe1b7878190e4235f0bbe4b5720..96656d4cc4302ecd2f933d65b80d71d2f0caf34b 100644
+index 7f05ffcb3234acab5a2b27fdaf01f5218eb5f38d..701a837ef82113689a6cb13fb7efb0dcb67af62d 100644
 --- a/media/media_options.gni
 +++ b/media/media_options.gni
 @@ -22,6 +22,9 @@ is_cast_media_device = is_castos || is_cast_android
@@ -312,7 +312,7 @@ index dd17545146963fe1b7878190e4235f0bbe4b5720..96656d4cc4302ecd2f933d65b80d71d2
    # using dlopen. This helps with automated detection of ABI mismatches and
    # prevents silent errors.
 diff --git a/media/renderers/default_decoder_factory.cc b/media/renderers/default_decoder_factory.cc
-index 3a21525799770a22c86d9811962bee5dcb1ed280..bd6f62ca598105688a533d376452bfd1213febb1 100644
+index 0fdadbd675109626fa474728bc52f43a21b17cdb..9f833e909bfdd45d5e97e5bb297cdb4ab388ae0e 100644
 --- a/media/renderers/default_decoder_factory.cc
 +++ b/media/renderers/default_decoder_factory.cc
 @@ -82,6 +82,16 @@ void DefaultDecoderFactory::CreateAudioDecoders(
@@ -347,7 +347,7 @@ index 3a21525799770a22c86d9811962bee5dcb1ed280..bd6f62ca598105688a533d376452bfd1
  
  void DefaultDecoderFactory::CreateVideoDecoders(
 diff --git a/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc b/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc
-index d96940b08ffca8fe0922f68871d4b69f6790e64a..d0be43651d5ea7e89907decdeb111b0034c2d9e1 100644
+index 84263bcc0385ff71f19c92c34a0dd05471720898..c127680b2cece6961e7d7d855ecbc575463bb36e 100644
 --- a/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc
 +++ b/third_party/blink/renderer/platform/peerconnection/webrtc_util.cc
 @@ -135,7 +135,7 @@ IsH264ConstrainedBaselineProfileAvailableForAcceleratedEncoder() {

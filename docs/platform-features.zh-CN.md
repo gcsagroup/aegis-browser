@@ -77,6 +77,11 @@
 | 桌面内置页地址、图标和产品标识 | 源码接入 | 源码接入 | 未移植 | 未移植 |
 | 本站城市、语言与时区 | 源码接入 | 源码接入 | 源码接入 | 部分 |
 | 本站共享位置与定位权限 | 源码接入 | 部分 | 源码接入 | 部分 |
+| Windows 安装、修复与卸载进度 | 未移植 | 源码接入 | 未移植 | 未移植 |
+| Windows H.264/AAC 分段 MP4 播放 | 未移植 | 源码接入 | 未移植 | 未移植 |
+| 系统 H.264 与 AAC 解码 | 源码接入 | 源码接入 | 源码接入 | 系统 |
+| macOS 通行密钥钥匙串 | 源码接入 | 系统 | 系统 | 系统 |
+| Android 网页通行密钥与凭据选择器 | 系统 | 系统 | 源码接入 | 系统 |
 
 ## iOS 范围与依据
 
@@ -631,5 +636,45 @@ iOS 模拟器证据：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../do
 源码：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/BrowserKit/BrowserSession.swift](../apps/ios/BrowserKit/BrowserSession.swift)
 
 iOS 模拟器证据：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
+
+### Windows 安装、修复与卸载进度
+
+`windows-installer-progress` — 此项合同限定于 Windows，本端没有登记同一实现。
+
+源码：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本项未完成本轮运行验收。
+
+### Windows H.264/AAC 分段 MP4 播放
+
+`windows-mp4-playback` — 此项合同限定于 Windows，本端没有登记同一实现。
+
+源码：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+本项未完成本轮运行验收。
+
+### 系统 H.264 与 AAC 解码
+
+`platform-media-decoders` — 播放由 WebKit 和系统媒体框架提供。
+
+源码：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
+
+本项未完成本轮运行验收。
+
+### macOS 通行密钥钥匙串
+
+`macos-passkey-keychain` — iOS 通过 WebKit 请求系统认证。
+
+源码：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
+
+本项未完成本轮运行验收。
+
+### Android 网页通行密钥与凭据选择器
+
+`android-credential-manager` — WebKit 请求 iOS 系统认证。
+
+源码：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
+
+本项未完成本轮运行验收。
 
 维护方式：修改 JSON 后运行 `node scripts/check-platform-features.mjs --write` 生成三语页面，再运行 `node scripts/check-platform-features.mjs` 检查。现有发布合同新增功能时，缺少任意一端的说明会使仓库检查失败。

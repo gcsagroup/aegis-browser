@@ -114,31 +114,31 @@ index 8a64464ded3606fbdd968ebedef9c8c767d3c1e7..03b752f4937e9be578915a9e0202e4e8
    void InstallReporterCallbacks();
    void OnHeuristicSummary(PageSnapshot snapshot,
 diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
-index 519b00f39562542405e5e83ea45020bb1d6bb4f8..856a668430a3dfc34797ada380234a61be4e882f 100644
+index 6cab394b73be101177e9b31d523fb3d722741456..3b1f62af565729fbd8c4bfa17e514d291c20dc47 100644
 --- a/chrome/browser/devtools/BUILD.gn
 +++ b/chrome/browser/devtools/BUILD.gn
-@@ -326,6 +326,7 @@ static_library("devtools") {
+@@ -332,6 +332,7 @@ static_library("devtools") {
        "//chrome/browser/user_education",
        "//chrome/browser/web_applications",
        "//chrome/common",
 +      "//chrome/common/aegis",
+       "//components/enterprise/buildflags",
        "//components/guest_view/browser",
        "//components/input",
-       "//components/keep_alive_registry",
 diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
-index 8dabdfbd314e04b2808c4a763efae677e152ce3d..5e34140cc64fe956874bae7af04146fe42d253a4 100644
+index a1bbacbb6a3070782506f27c1d4feb1de8c37f8e..072f64bb6995bba852c9a9551a640addd55c92f2 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.cc
-@@ -46,6 +46,8 @@
+@@ -51,6 +51,8 @@
  #include "chrome/browser/web_applications/web_app_registrar.h"
  #include "chrome/browser/web_applications/web_app_tab_helper.h"
  #include "chrome/browser/web_applications/web_app_utils.h"
 +#include "chrome/common/aegis/cdp_target_filter.h"
 +#include "chrome/common/aegis/cdp_ws_hook.h"
  #include "chrome/common/chrome_switches.h"
+ #include "chrome/grit/branded_strings.h"
  #include "chrome/grit/browser_resources.h"
- #include "components/guest_view/browser/guest_view_base.h"
-@@ -428,6 +430,22 @@ bool ChromeDevToolsManagerDelegate::AllowInspectingTarget(
+@@ -454,6 +456,22 @@ bool ChromeDevToolsManagerDelegate::AllowInspectingTarget(
    return IsInspectionAllowed(profile, agent_host);
  }
  
@@ -161,7 +161,7 @@ index 8dabdfbd314e04b2808c4a763efae677e152ce3d..5e34140cc64fe956874bae7af04146fe
  void ChromeDevToolsManagerDelegate::ClientAttached(
      content::DevToolsAgentHostClientChannel* channel) {
    CHECK(sessions_.find(channel) == sessions_.end(), base::NotFatalUntil::M161);
-@@ -561,6 +579,7 @@ void ChromeDevToolsManagerDelegate::AcceptDebugging(AcceptCallback callback) {
+@@ -683,6 +701,7 @@ void ChromeDevToolsManagerDelegate::AcceptDebugging(AcceptCallback callback) {
  
  void ChromeDevToolsManagerDelegate::SetActiveWebSocketConnections(
      size_t count) {
@@ -170,7 +170,7 @@ index 8dabdfbd314e04b2808c4a763efae677e152ce3d..5e34140cc64fe956874bae7af04146fe
            infobars::InfoBarDelegate::
                DEV_TOOLS_REMOTE_DEBUGGING_INFOBAR_DELEGATE)) {
 diff --git a/chrome/browser/devtools/chrome_devtools_manager_delegate.h b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
-index 5a1fb503d2ce171289b6ac406fdaff303f76a28c..61de40316ca1b9930e41c9ff138935feb1a14f30 100644
+index 757f30349992e6c85e77db55a26c5a0d0bc447bb..8e33a3a6d8d8dd10df9a1917bb9d627b9928ffdb 100644
 --- a/chrome/browser/devtools/chrome_devtools_manager_delegate.h
 +++ b/chrome/browser/devtools/chrome_devtools_manager_delegate.h
 @@ -90,6 +90,8 @@ class ChromeDevToolsManagerDelegate : public content::DevToolsManagerDelegate,
@@ -535,7 +535,7 @@ index 0000000000000000000000000000000000000000..8407761169ac4dc0fe4a53142ccc710b
 +
 +#endif  // CHROME_COMMON_AEGIS_CDP_WS_HOOK_H_
 diff --git a/content/browser/devtools/devtools_http_handler.cc b/content/browser/devtools/devtools_http_handler.cc
-index b1a097466d126e5c9cb5aed3c96dd6c5ad80728d..0ec6ec958da738793ba422531c1edbd0d17dff71 100644
+index 4cb4ec6ea27ac909b2196cf3704b4116768764a1..26964528dc7067c20a4192b241d8e7d5f52f8112 100644
 --- a/content/browser/devtools/devtools_http_handler.cc
 +++ b/content/browser/devtools/devtools_http_handler.cc
 @@ -420,9 +420,7 @@ net::IPEndPoint DevToolsHttpHandler::GetServerIpAddress() const {

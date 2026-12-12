@@ -4,11 +4,11 @@ Date: Mon, 7 Dec 2026 18:54:16 +0800
 Subject: [PATCH] Keep settings tools scoped to their active route
 
 
-diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html b/chrome/browser/resources/settings/settings_main/settings_main.html
-index df6e982e8bdaaef4559823c48772c182b3f13405..55ecaa320303c39dfa5611d570b40ea6f5d3ffd1 100644
---- a/chrome/browser/resources/settings/settings_main/settings_main.html
-+++ b/chrome/browser/resources/settings/settings_main/settings_main.html
-@@ -43,18 +43,18 @@ ${this.showResetProfileBanner_ ? html`
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+index b0ba356b6a2cb5189a19e7814f6d47be95f56b1b..af4360dd83439ed4c753e44816b30f02cdf8b232 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -53,18 +53,18 @@ ${this.showResetProfileBanner_ ? html`
      ` : ''}
    </div>
    <div slot="view" id="aegisEnhancements">
@@ -31,7 +31,7 @@ index df6e982e8bdaaef4559823c48772c182b3f13405..55ecaa320303c39dfa5611d570b40ea6
      ` : ''}
    </div>
 diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
-index 41eb2ca4c5336949b5f35c4a63325879ef966107..ab252bffbc04d95f3515c62fb47cba095ebcd1f2 100644
+index e5f17d0afe1eb78b74e65b1c6a1898aae1c0f3db..3199ef5e943fe29c6193649e4af31c90b3345580 100644
 --- a/chrome/browser/resources/settings/settings_main/settings_main.ts
 +++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
 @@ -292,11 +292,20 @@ export class SettingsMainElement extends SettingsMainElementBase {

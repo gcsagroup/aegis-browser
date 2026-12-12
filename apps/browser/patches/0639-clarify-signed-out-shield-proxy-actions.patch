@@ -6,7 +6,7 @@ Subject: [PATCH] Show direct connection and explicit sign-in in the shield
 
 
 diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
-index e845db10ecaa8abe88e591bb095ce443e3e677d3..8802eb35e03763e099ef4415989e2b5b657c4c7a 100644
+index 5e5d0bdf082ba03987b64e7fcf8b9cb01d2fb662..9d8b68800bce0a41201be82f23ef7b0351dab28e 100644
 --- a/chrome/browser/ui/views/profiles/BUILD.gn
 +++ b/chrome/browser/ui/views/profiles/BUILD.gn
 @@ -429,12 +429,11 @@ if (is_win || is_mac || is_linux) {
@@ -32,7 +32,7 @@ index e845db10ecaa8abe88e591bb095ce443e3e677d3..8802eb35e03763e099ef4415989e2b5b
        "//ui/color:color_headers",
        "//ui/gfx",
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index 5a834dfefc35424196e65f70d3fc09deb1db6298..c4c264c7d373d96ea8bc0bb05d6f32552cae7426 100644
+index a971f310aabb0076a2a66355e44894e32837de27..a01e81517d2981a77e798aff455d6c5e856dda46 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -77,10 +77,8 @@
@@ -80,7 +80,7 @@ index 5a834dfefc35424196e65f70d3fc09deb1db6298..c4c264c7d373d96ea8bc0bb05d6f3255
      return params;
    }
 diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
-index a1ef003ff0bea1e78cc3cb6298454e52a742b9da..ea38e8d87cf729505c04651ff8e96fb1114897b2 100644
+index d0741b97292ccfe0dee69a76c28253cf089ea51e..0c9072c035620b6c145155b4c18add48fe37bbf5 100644
 --- a/chrome/browser/ui/views/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/views/toolbar/BUILD.gn
 @@ -404,6 +404,7 @@ source_set("impl") {

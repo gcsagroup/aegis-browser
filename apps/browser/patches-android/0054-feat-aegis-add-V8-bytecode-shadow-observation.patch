@@ -6,7 +6,7 @@ Subject: [PATCH] feat(aegis): add V8 bytecode shadow observation
 ---
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 7f6299fcd88b61aea7d23072db806fe1d97bcc92..b0d34e524d386403ef7ed16f4be9835e2604cc1c 100644
+index cf46e6516abdac54ac837094e4a67dca6f14eecb..ad562d0b7c2064d1fc397c31ae887c2c5ec5499e 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -3168,6 +3168,17 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
@@ -94,7 +94,7 @@ index f9fa295f440500af44fbd48b343c0a45de95cddd..aca728b64d53d743e2f93c44248e097d
  }  // namespace
  }  // namespace aegis::features
 diff --git a/content/browser/renderer_host/render_process_host_impl.cc b/content/browser/renderer_host/render_process_host_impl.cc
-index 232d1c239df5c63ab02e7cf1f40c7ce02b710d23..d68e19ee973a53d2f2a2ddda651cc3d651a0a01b 100644
+index 03bdfa57e214d96f132a9cc8e75a05f5b6d48135..85815d2d6875db31c674208b72aa281d7afbb6bb 100644
 --- a/content/browser/renderer_host/render_process_host_impl.cc
 +++ b/content/browser/renderer_host/render_process_host_impl.cc
 @@ -4088,7 +4088,23 @@ void RenderProcessHostImpl::PropagateBrowserCommandLineToRenderer(

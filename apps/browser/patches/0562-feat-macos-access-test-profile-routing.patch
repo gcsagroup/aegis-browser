@@ -12329,7 +12329,7 @@ index 0000000000000000000000000000000000000000..c93a6deffc48e4dcc6edf9891c573bb1
 +  status.textContent = 'Access Options is unavailable.';
 +});
 diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
-index 795925adf97085afbb7adb6ab86cec5b672c3206..e3fd2759cbfe2e8ee775c2211b9c9f6b8d5551da 100644
+index 0efd8356b625a2383c8733dcdf4397e1eb0ce031..c9ad641ee8da9f16c8c535852501d27bdece2d2e 100644
 --- a/chrome/browser/ui/views/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/views/toolbar/BUILD.gn
 @@ -386,6 +386,9 @@ source_set("impl") {
@@ -15268,7 +15268,7 @@ index 5d74338241195feb3b00bfde138e546da6b1465d..dd82000782f099a7d9840c41fb40f7fb
  
  #endif  // NET_HTTP_ACCESS_PROXY_ROUTE_H_
 diff --git a/net/http/http_network_transaction.cc b/net/http/http_network_transaction.cc
-index 8c998ada1f9abd5ae2cbc10b8412260acd783c9e..17ad851297ba5322265494a8440fc0911faff279 100644
+index 2cb64e1fdd451fefc6480edeb0a3609c204a16ca..ef40d1a50e3697bacf80aeeb1c8c13cb54f9971e 100644
 --- a/net/http/http_network_transaction.cc
 +++ b/net/http/http_network_transaction.cc
 @@ -1409,6 +1409,12 @@ int HttpNetworkTransaction::DoGenerateProxyAuthToken() {
@@ -15388,7 +15388,7 @@ index d7a7094eb880df39c97067290b6ba75d593a0f16..0291c93e7b61bf1360268a7a1dc71fec
    std::string request_line_;
    HttpRequestHeaders request_headers_;
 diff --git a/net/http/http_proxy_connect_job.cc b/net/http/http_proxy_connect_job.cc
-index 9faaa278764a95d2fc22d72a5b92969046f6e15a..14688a5d78fcad3c1df3ce781567590d05988fbe 100644
+index 4224aa69b5d7eddc8b19cd17ef00826068485590..755ec71f25e1f2f7d21aabdeeb56aa5997fd0b82 100644
 --- a/net/http/http_proxy_connect_job.cc
 +++ b/net/http/http_proxy_connect_job.cc
 @@ -298,7 +298,12 @@ HttpProxyConnectJob::HttpProxyConnectJob(
@@ -15418,7 +15418,7 @@ index 9faaa278764a95d2fc22d72a5b92969046f6e15a..14688a5d78fcad3c1df3ce781567590d
    return transport_socket_->Connect(base::BindOnce(
        &HttpProxyConnectJob::OnIOComplete, base::Unretained(this)));
 diff --git a/net/http/http_stream_factory_job_controller.cc b/net/http/http_stream_factory_job_controller.cc
-index 83ad98c07d2d54fd7c8fa084c057f6163b0d601e..998eca70fec9a9a15b5c24d5e3dd224f7b48d988 100644
+index da5d76a491c9662397df8e9dfa35247a8aebfa17..19ce236b81798a10b2429420d8ed1901d925b3ea 100644
 --- a/net/http/http_stream_factory_job_controller.cc
 +++ b/net/http/http_stream_factory_job_controller.cc
 @@ -858,11 +858,7 @@ int HttpStreamFactory::JobController::DoResolveProxy() {
@@ -15435,7 +15435,7 @@ index 83ad98c07d2d54fd7c8fa084c057f6163b0d601e..998eca70fec9a9a15b5c24d5e3dd224f
      return OK;
    }
 diff --git a/net/socket/client_socket_pool.cc b/net/socket/client_socket_pool.cc
-index 7e6cfdac1131051532f075d5417cf9072cbffbe8..50125c38273b067e5cd6beafd8bc8dd0e6e27158 100644
+index 80370e2a814575d3b859aa13ea1b89ee5cb73d4c..2bca49a298ec9b5999ad32b8ba9297073f6da0c8 100644
 --- a/net/socket/client_socket_pool.cc
 +++ b/net/socket/client_socket_pool.cc
 @@ -88,8 +88,7 @@ bool ClientSocketPool::SocketParams::MatchesAccessRoute(
@@ -15967,7 +15967,7 @@ index a50a1bd3618c64d712d2cd13d42ce499f38a107b..76de7d8751dd6a2d31b46a5223502a87
      if (!route) return std::nullopt;
      if (endpoint->credentials) {
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 3383090391b578713e410a583453c16122187ffb..13e6b1e4f1b327dde7a34ea927eb9c39656bf357 100644
+index 0152534da7c8b405d60d6982241719d67086da4c..8412fdfb70eebe781c171d799f2b03cef35ea38b 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -1191,12 +1191,16 @@ void NetworkContext::InstallAegisAccessSnapshot(
@@ -16062,7 +16062,7 @@ index 6188b3a5bd37e3becad0b8c71085e3216b16ac04..2246fccf97563f65775ccdfda9809ac0
  struct AegisAccessSnapshotAck {
    bool accepted;
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index 559e33258319d4a8b0a1d7f780b255f0d30ccb31..1aba51881ce1857b8555fcbeeb2458e667023a0c 100644
+index dc67cbe38e3aba02d44531aab9a2a0f58bb1f76f..c6f27bdcd221db83c7d6e3c984263be2f91f35a0 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -568,6 +568,19 @@ URLLoader::URLLoader(
@@ -16115,7 +16115,7 @@ index 559e33258319d4a8b0a1d7f780b255f0d30ccb31..1aba51881ce1857b8555fcbeeb2458e6
  
    if (keepalive_) {
 diff --git a/services/network/url_loader.h b/services/network/url_loader.h
-index b4af937f5b487d70072b436233a234555c0b3db4..860397c7f6abb68372bcb0a4f6408e453c746f64 100644
+index 9e61880420b09a147ce0e802ada83a8cbc362f30..dd9c078bb35903113d505de78e62d0514f489a65 100644
 --- a/services/network/url_loader.h
 +++ b/services/network/url_loader.h
 @@ -732,6 +732,8 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) URLLoader

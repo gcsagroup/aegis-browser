@@ -36,7 +36,7 @@ index 415ba8b4c62f01e533349044dfc826fcf55e79ec..9d40bbc7cf13d45f979a2c3f74363af6
    EXPECT_TRUE(base::test::RunUntil(
        [&] { return PendingFetchState() == "blocked"; }));
 diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
-index 5a4f8681856d82278a33dc77e344be2ec0b74771..9b1e2e529e6e9c03175ad5d3f3159533eb24c40c 100644
+index a6921243f52866a61e1a2a66009f26ecb7bb8a95..33f8a8117628f7c390476a7401eecb4a3bdaa490 100644
 --- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
 +++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
 @@ -2070,11 +2070,19 @@ void LocationBarView::ValidatePopupState(OmniboxPopupState state) {
@@ -62,7 +62,7 @@ index 5a4f8681856d82278a33dc77e344be2ec0b74771..9b1e2e529e6e9c03175ad5d3f3159533
  }
  
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index a850c1ad437be3e09b4b6d71de30169611c9f02e..bd40004bc93d6208c7a603122e458cf872ad8895 100644
+index 85adde06baa2d0f8332b2c7dae921f5cb41b3e3b..aef18621b73adecfa887385d12d2602d762697ba 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -13,6 +13,7 @@
@@ -73,7 +73,7 @@ index a850c1ad437be3e09b4b6d71de30169611c9f02e..bd40004bc93d6208c7a603122e458cf8
  #include "chrome/browser/autocomplete/aim_eligibility_service_factory.h"
  #include "chrome/browser/browser_process.h"
  #include "chrome/browser/ui/actions/chrome_action_id.h"
-@@ -49,6 +50,7 @@
+@@ -55,6 +56,7 @@
  #include "components/permissions/test/mock_permission_prompt_factory.h"
  #include "components/permissions/test/mock_permission_request.h"
  #include "components/permissions/test/permission_request_observer.h"
@@ -81,7 +81,7 @@ index a850c1ad437be3e09b4b6d71de30169611c9f02e..bd40004bc93d6208c7a603122e458cf8
  #include "components/variations/service/variations_service.h"
  #include "content/public/browser/file_select_listener.h"
  #include "content/public/browser/render_widget_host.h"
-@@ -57,6 +59,8 @@
+@@ -65,6 +67,8 @@
  #include "content/public/test/browser_test_utils.h"
  #include "content/public/test/test_utils.h"
  #include "testing/gmock/include/gmock/gmock.h"
@@ -89,8 +89,8 @@ index a850c1ad437be3e09b4b6d71de30169611c9f02e..bd40004bc93d6208c7a603122e458cf8
 +#include "third_party/blink/public/common/features.h"
  #include "third_party/blink/public/common/input/web_input_event.h"
  #include "third_party/blink/public/mojom/choosers/file_chooser.mojom.h"
- #include "ui/actions/actions.h"
-@@ -69,6 +73,10 @@
+ #include "third_party/omnibox_proto/model_mode.pb.h"
+@@ -80,6 +84,10 @@
  #include "url/gurl.h"
  #include "url/url_constants.h"
  
@@ -101,7 +101,7 @@ index a850c1ad437be3e09b4b6d71de30169611c9f02e..bd40004bc93d6208c7a603122e458cf8
  namespace {
  
  std::unique_ptr<KeyedService> BuildMockAimEligibilityService(
-@@ -112,7 +120,8 @@ class OmniboxAimPopupBrowserTest : public InProcessBrowserTest {
+@@ -123,7 +131,8 @@ class OmniboxAimPopupBrowserTest : public InProcessBrowserTest {
   public:
    OmniboxAimPopupBrowserTest() {
      feature_list_.InitWithFeatures({omnibox::internal::kWebUIOmniboxAimPopup,
@@ -111,7 +111,7 @@ index a850c1ad437be3e09b4b6d71de30169611c9f02e..bd40004bc93d6208c7a603122e458cf8
                                     {features::kWebUILocationBar});
    }
  
-@@ -855,12 +864,14 @@ namespace {
+@@ -866,12 +875,14 @@ namespace {
  class TestPermissionPromptDelegate
      : public permissions::PermissionPrompt::Delegate {
   public:
@@ -131,7 +131,7 @@ index a850c1ad437be3e09b4b6d71de30169611c9f02e..bd40004bc93d6208c7a603122e458cf8
    }
  
    const std::vector<std::unique_ptr<permissions::PermissionRequest>>& Requests()
-@@ -994,12 +1005,49 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupBrowserTest,
+@@ -1005,12 +1016,49 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupBrowserTest,
    EXPECT_FALSE(presenter->IsPermissionPromptPreventingClose());
  }
  
@@ -183,7 +183,7 @@ index a850c1ad437be3e09b4b6d71de30169611c9f02e..bd40004bc93d6208c7a603122e458cf8
    ASSERT_TRUE(ui_test_utils::NavigateToURL(
        browser(), embedded_test_server()->GetURL("/empty.html")));
  
-@@ -1015,6 +1063,9 @@ IN_PROC_BROWSER_TEST_F(
+@@ -1026,6 +1074,9 @@ IN_PROC_BROWSER_TEST_F(
  
    // Set full screen so prompt will fail to render once. Because the prompt
    // is allowed to drop, the prompt will not show at all.
@@ -194,19 +194,19 @@ index a850c1ad437be3e09b4b6d71de30169611c9f02e..bd40004bc93d6208c7a603122e458cf8
  
    // Directly call `PermissionPromptFactory::CreatePermissionPrompt`
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-index cd2395036d94b3c3a9a612598f0b1ecf48537277..ad7b70401945ae7583cf49d15cde14bfaf559457 100644
+index 876a4df81ee1a962d9b45c7359d37b2d38ccf99b..9d0535a5832e42388aa9cd96d21543133d7d0c27 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-@@ -318,7 +318,7 @@ void OmniboxPopupPresenterBase::Hide() {
+@@ -339,7 +339,7 @@ void OmniboxPopupPresenterBase::Hide() {
      // If external code already hid the widget (e.g. ash on a user switch), then
      // we need to destroy the widget to prevent the external code from
      // re-showing the widget.
--    const bool hidden_externally = is_open_ && !widget_->IsVisible();
-+    const bool hidden_externally = HasOpenWidget() && !widget_->IsVisible();
+-    const bool was_open = is_open_;
++    const bool was_open = HasOpenWidget();
+     const bool hidden_externally = was_open && !widget_->IsVisible();
      is_open_ = false;
      widget_->Hide();
-     if (auto* content = GetWebUIContent()) {
-@@ -350,6 +350,10 @@ bool OmniboxPopupPresenterBase::IsShown() const {
+@@ -370,6 +370,10 @@ bool OmniboxPopupPresenterBase::IsShown() const {
    return is_deferred_ || (widget_ && widget_->IsVisible());
  }
  
@@ -215,22 +215,22 @@ index cd2395036d94b3c3a9a612598f0b1ecf48537277..ad7b70401945ae7583cf49d15cde14bf
 +}
 +
  void OmniboxPopupPresenterBase::OnContentHeightChanged(int content_height) {
-   if (ShouldDrawShadowInWebUI()) {
+   if (config_.draw_shadow_in_webui) {
      // The WebUI reserves the shadow margin inside its own document, so the
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
-index 6d893cc5f1b3400603dfdf303ddab43bcbd2c31b..9cb5e96eb1829f3b87be9c75f467e037c0dfd948 100644
+index b8179274d32dc6acf9fdf970c95db575cb603b89..4a021e9dc91c7fca27135732062e1f50fc3faede 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
-@@ -115,6 +115,10 @@ class OmniboxPopupPresenterBase
-   // Tells whether the popup widget exists.
-   bool IsShown() const;
+@@ -124,6 +124,10 @@ class OmniboxPopupPresenterBase
+ 
+   bool IsBrowserOrPopupActive() override;
  
 +  // A native widget for which the presenter has issued a show and has not
 +  // since received a close or issued a hide. Window visibility is asynchronous.
 +  bool HasOpenWidget() const;
 +
    // Request focus on the popup widget and its web contents.
-   virtual void RequestFocus();
+   void RequestFocus() override;
  
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_visibility_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_visibility_browsertest.cc
 index ffb7c159571e8997fbd4ba81c7a667b99e7acab2..25eeeac43b48081f34557e335972c3a7384811ca 100644

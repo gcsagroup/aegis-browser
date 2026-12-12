@@ -265,7 +265,7 @@ index 0000000000000000000000000000000000000000..c33796d00d724c76364e295e4b344059
 +}  // namespace
 +}  // namespace aegis
 diff --git a/chrome/browser/download/chrome_download_manager_delegate.cc b/chrome/browser/download/chrome_download_manager_delegate.cc
-index ef34eed137be91832621cb607e4e0925ba7bbba6..fd705cfc3b1fad8272f415d7a00e4f02a22f4baf 100644
+index c3785cf658042f9d4d08dc26e449553b853545e0..a5b9018ac73508e75f0d77886c42be7da7f6367a 100644
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
 @@ -32,6 +32,7 @@
@@ -287,7 +287,7 @@ index ef34eed137be91832621cb607e4e0925ba7bbba6..fd705cfc3b1fad8272f415d7a00e4f02
  
  ChromeDownloadManagerDelegate::~ChromeDownloadManagerDelegate() {
 diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
-index fa7e9be8c37beac634608ec40e42e8d202749167..9125b895d1e0f0ab968abe3afa4ee33642730c46 100644
+index 3dcd667019d235b49a4b1c03dfd191adf7049b76..8ebd18aef7be47bac6c9c38de202076879e1a2f4 100644
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
 @@ -19,6 +19,7 @@
@@ -464,7 +464,7 @@ index 8ff42c099b742a01aa678567d5938053b16c33c3..e43d63ce4f5a83d60dc9be545461946a
 +  padding: 12px 20px;
 +}
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
-index ffe4c26ddc8de7a492028eb490a7af6f158143c9..54e9c619ef1bcf22990907cfc58b8177066eda5a 100644
+index db592aff4db49951a5823f1f323ad85b326a7aa1..550f3683893173f10e3cd1f2950932966f4fe7f1 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.html.ts
 @@ -56,5 +56,76 @@ export function getHtml(this: SettingsDownloadsPageElement) {
@@ -545,7 +545,7 @@ index ffe4c26ddc8de7a492028eb490a7af6f158143c9..54e9c619ef1bcf22990907cfc58b8177
  <!--_html_template_end_-->`;
  }
 diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
-index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21522e52f7 100644
+index 9b3632016dac01933b1df2126cb63043f66242ce..fc4b8a53a199b15e7d7a98d126fafe329e86dc8f 100644
 --- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 +++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
 @@ -8,10 +8,14 @@
@@ -572,9 +572,9 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
  import {DownloadsBrowserProxyImpl} from './downloads_browser_proxy.js';
  import {getCss} from './downloads_page.css.js';
  import {getHtml} from './downloads_page.html.js';
-@@ -48,6 +52,40 @@ export class SettingsDownloadsPageElement extends
- 
+@@ -50,6 +54,40 @@ export class SettingsDownloadsPageElement extends
        downloadDefaultDirectoryPref_: {type: Object},
+       // </if>
  
 +      aegisSettingsReady_: {
 +        type: Boolean,
@@ -613,10 +613,10 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
        // <if expr="is_chromeos">
        /**
         * The download location string that is suitable to display in the UI.
-@@ -66,6 +104,14 @@ export class SettingsDownloadsPageElement extends
-   protected accessor autoOpenDownloads_: boolean = false;
+@@ -70,6 +108,14 @@ export class SettingsDownloadsPageElement extends
    protected accessor downloadDefaultDirectoryPref_:
        chrome.settingsPrivate.PrefObject<string>|undefined = undefined;
+   // </if>
 +  protected accessor aegisSettingsReady_: boolean = false;
 +  protected accessor aegisParallelMode_: number = 0;
 +  protected accessor aegisReduceOnMetered_: boolean = true;
@@ -628,7 +628,7 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
  
    // <if expr="is_chromeos">
    protected accessor downloadLocation_: string = '';
-@@ -74,8 +120,54 @@ export class SettingsDownloadsPageElement extends
+@@ -78,8 +124,54 @@ export class SettingsDownloadsPageElement extends
    protected accessor downloadBubblePartialViewControlledByPref_: boolean =
        loadTimeData.getBoolean('downloadBubblePartialViewControlledByPref');
  
@@ -683,7 +683,7 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
  
    override connectedCallback() {
      super.connectedCallback();
-@@ -99,6 +191,92 @@ export class SettingsDownloadsPageElement extends
+@@ -105,6 +197,92 @@ export class SettingsDownloadsPageElement extends
          });
  
      this.browserProxy_.initializeDownloads();
@@ -777,7 +777,7 @@ index 827395e3c36964d8eade628926089916b2ab22c7..609b5efbca307f4dc9e63ff7af001f21
  
    protected onChangeDownloadsPathClick_() {
 diff --git a/chrome/browser/ui/webui/downloads/downloads_ui.cc b/chrome/browser/ui/webui/downloads/downloads_ui.cc
-index 98a992699f2d880b6795c9086802753cda6c71f6..694c64a4d48c937cb39cb159aa6ee604b7301ca1 100644
+index 328eed2d20eba2ee6a2ef31dd5b3481b3f3d832c..4854c18b252fbfd16536a929d4875b03e369d2e1 100644
 --- a/chrome/browser/ui/webui/downloads/downloads_ui.cc
 +++ b/chrome/browser/ui/webui/downloads/downloads_ui.cc
 @@ -13,6 +13,7 @@
@@ -1179,16 +1179,15 @@ index 94128626ef1ef88dc817039e8d05b6e34d9d749b..852a869588a00f85c1d07c2d7d854144
  // feature.
  TEST_F(ParallelDownloadUtilsTest, FinchConfigDisabled) {
 diff --git a/components/download/public/common/download_features.cc b/components/download/public/common/download_features.cc
-index fcb75d9f4b6cbb0b7a0bea7106d73384d17f9656..3efe51661ad18149daeb1724ab67e465ef8b1679 100644
+index 640fcaa4d1983e93064d1a2811f2e6cb85a1c78c..7f6f1e32672df00b5280d478fe25181448983f89 100644
 --- a/components/download/public/common/download_features.cc
 +++ b/components/download/public/common/download_features.cc
-@@ -4,14 +4,50 @@
+@@ -4,13 +4,49 @@
  
  #include "components/download/public/common/download_features.h"
  
 +#include <atomic>
 +
- #include "build/android_buildflags.h"
  #include "build/build_config.h"
  
  namespace download {
@@ -1234,7 +1233,7 @@ index fcb75d9f4b6cbb0b7a0bea7106d73384d17f9656..3efe51661ad18149daeb1724ab67e465
  BASE_FEATURE(kBackoffInDownloading, base::FEATURE_DISABLED_BY_DEFAULT);
  #endif
 diff --git a/components/download/public/common/download_features.h b/components/download/public/common/download_features.h
-index 1523fb89e5fec509c5b4b062b9749831a3df45b2..01ee84be65fc124d5860dc0ccf2d548c9c74245a 100644
+index ea125a513c736cce21119d2ac657574bc1636b21..ae75ee22c14299f21be792d07325e8ef02955a79 100644
 --- a/components/download/public/common/download_features.h
 +++ b/components/download/public/common/download_features.h
 @@ -14,6 +14,16 @@ namespace features {

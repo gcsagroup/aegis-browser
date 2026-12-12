@@ -5,7 +5,7 @@ Subject: [PATCH] Define the default frame storage key policy out of line
 
 
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index 53fa92736af79848915057f06299c126c246b6c4..7759ad6d363c7d4f884fee257782fde01e5b245d 100644
+index 6ab4c8c223cf0bd10e92b17873069621d520b1b0..55edcd08d5fcd73f0af812c31fdc7f0d1cd6d664 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
 @@ -1827,6 +1827,12 @@ bool ContentBrowserClient::ShouldUseFirstPartyStorageKey(
@@ -22,7 +22,7 @@ index 53fa92736af79848915057f06299c126c246b6c4..7759ad6d363c7d4f884fee257782fde0
      RenderFrameHost* render_frame_host) {
    return nullptr;
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index 71c75ba0fb1f4e4944037cde89be989abbaf1f5c..4c4a9adae8afd851b449d60265e97e2ae54e8bf1 100644
+index 9dd678eb52c4c7216bd1aad61a2fae1c8f0032d1..8856e04c1faccb9550cde351d0dff65efe13f69a 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
 @@ -3070,9 +3070,7 @@ class CONTENT_EXPORT ContentBrowserClient {

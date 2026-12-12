@@ -216,7 +216,7 @@ index 9d407183aa0db015ee873188622d54b9cd01c4b0..6205b15d4ff4fd119658ab3b8fcd1c3a
        network_anonymization_key(http_request_info.network_anonymization_key),
        traffic_annotation(http_request_info.traffic_annotation),
 diff --git a/net/http/http_stream_factory.h b/net/http/http_stream_factory.h
-index 3f70b0242367a5795bfe031364354e2e9ced6d2b..7ba9a3738af131050d12322690ac2167057c0a8d 100644
+index 72221489754a1e288979e879c6c90876c3b517fb..818c7b4e2e3fa52d9107ea11871a12e6860a7945 100644
 --- a/net/http/http_stream_factory.h
 +++ b/net/http/http_stream_factory.h
 @@ -94,6 +94,7 @@ class NET_EXPORT HttpStreamFactory {

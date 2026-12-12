@@ -11,11 +11,11 @@ Content-Transfer-Encoding: 8bit
 
 ---
  .../settings/aegis_page/aegis_page.html       | 10 ++-
- .../settings/privacy_page/privacy_page.html   | 76 +++++++++++--------
- .../settings/privacy_page/privacy_page.ts     | 21 ++++-
+ .../privacy_page/privacy_page.html.ts         | 72 +++++++++++--------
+ .../settings/privacy_page/privacy_page.ts     | 21 +++++-
  .../ui/webui/help/aegis_github_update.h       |  4 +-
- .../browser/ui/webui/settings/settings_ui.cc  |  4 +
- 5 files changed, 80 insertions(+), 35 deletions(-)
+ .../browser/ui/webui/settings/settings_ui.cc  |  4 ++
+ 5 files changed, 78 insertions(+), 33 deletions(-)
 
 diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
 index 0bba403cd0e9f69b502bfbf7243c76fd58379b3b..b59f7b5eb84ddc16aa6a2c1ed0c8d65c7e93b9c5 100644
@@ -38,97 +38,93 @@ index 0bba403cd0e9f69b502bfbf7243c76fd58379b3b..b59f7b5eb84ddc16aa6a2c1ed0c8d65c
   /* 标题和返回入口立即可用。正文保持可测量，等样式、首份配置和子页高度齐备后一次显示。 */
   #feature-stage { position: relative; }
   #load-notice { display: none; position: absolute; inset-block-start: 0; margin: 0; }
-diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html b/chrome/browser/resources/settings/privacy_page/privacy_page.html
-index cf64c38c78a89007e9096c14f995503f33a7ecce..97f2c347b882e0dec860b9a674e589a45e33cd41 100644
---- a/chrome/browser/resources/settings/privacy_page/privacy_page.html
-+++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html
-@@ -10,39 +10,53 @@
-           @close="${this.onPrivacyGuideDialogClose_}">
-       </settings-privacy-guide-dialog>
-     ` : ''}
--    <cr-link-row id="clearBrowsingData"
--        class="hr"
--        start-icon="cr:delete"
--        label="$i18n{clearBrowsingData}"
--        sub-label="$i18n{clearBrowsingDataDescription}"
--        @click="${this.onClearBrowsingDataClick_}"></cr-link-row>
--    ${this.isPrivacyGuideAvailable ? html`
--      <cr-link-row id="privacyGuideLinkRow" class="hr"
--          start-icon="privacy20:signpost"
--          label="$i18n{privacyGuideLabel}"
--          sub-label="$i18n{privacyGuideSublabel}"
--          @click="${this.onPrivacyGuideClick_}"
-+    <div id="privacyLinks">
-+      <cr-link-row id="aegisPrivacyLinkRow" class="hr"
-+          start-icon="settings:security"
+diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+index ed368667690b627e8646429a1a60c88f86c8392f..ed95ff807aaa9dc5fe602a252e3620531c3b26f2 100644
+--- a/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
++++ b/chrome/browser/resources/settings/privacy_page/privacy_page.html.ts
+@@ -19,37 +19,51 @@ export function getHtml(this: SettingsPrivacyPageElement) {
+         @close="${this.onPrivacyGuideDialogClose_.bind(this)}">
+     </settings-privacy-guide-dialog>
+   ` : ''}
+-  <cr-link-row id="clearBrowsingData" class="hr" start-icon="cr:delete"
+-      label="$i18n{clearBrowsingData}"
+-      sub-label="$i18n{clearBrowsingDataDescription}"
+-      @click="${this.onClearBrowsingDataClick_.bind(this)}">
+-  </cr-link-row>
+-  ${this.isPrivacyGuideAvailable ? html`
+-    <cr-link-row id="privacyGuideLinkRow" class="hr"
+-        start-icon="privacy20:signpost" label="$i18n{privacyGuideLabel}"
+-        sub-label="$i18n{privacyGuideSublabel}"
+-        @click="${this.onPrivacyGuideClick_.bind(this)}"
++  <div id="privacyLinks">
++    <cr-link-row id="aegisPrivacyLinkRow" class="hr"
++        start-icon="settings:security"
 +<if expr="is_win">
-+          label="$i18n{aegisTrackingProtectionTitle}"
-+          sub-label="$i18n{aegisTrackingProtectionDescription}"
++        label="$i18n{aegisTrackingProtectionTitle}"
++        sub-label="$i18n{aegisTrackingProtectionDescription}"
 +</if>
 +<if expr="not is_win">
-+          label="$i18n{aegisPrivacyTitle}"
-+          sub-label="$i18n{aegisPrivacyDescription}"
++        label="$i18n{aegisPrivacyTitle}"
++        sub-label="$i18n{aegisPrivacyDescription}"
 +</if>
-+          @click="${this.onAegisPrivacyClick_}"
-+          role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
-+      <cr-link-row id="clearBrowsingData"
-+          class="hr"
-+          start-icon="cr:delete"
-+          label="$i18n{clearBrowsingData}"
-+          sub-label="$i18n{clearBrowsingDataDescription}"
-+          @click="${this.onClearBrowsingDataClick_}"></cr-link-row>
-+      ${this.isPrivacyGuideAvailable ? html`
-+        <cr-link-row id="privacyGuideLinkRow" class="hr"
-+            start-icon="privacy20:signpost"
-+            label="$i18n{privacyGuideLabel}"
-+            sub-label="$i18n{privacyGuideSublabel}"
-+            @click="${this.onPrivacyGuideClick_}"
-+            role-description="$i18n{subpageArrowRoleDescription}">
-+        </cr-link-row>
-+      ` : ''}
-+      <cr-link-row id="thirdPartyCookiesLinkRow"
-+          start-icon="privacy:cookie"
-+          class="hr"
-+          label="${this.getThirdPartyCookiesLabel_()}"
-+          sub-label="${this.getThirdPartyCookiesSublabel_()}"
-+          @click="${this.onCookiesClick_}"
-           role-description="$i18n{subpageArrowRoleDescription}">
-       </cr-link-row>
--    ` : ''}
--    <cr-link-row id="thirdPartyCookiesLinkRow"
--        start-icon="privacy:cookie"
--        class="hr"
--        label="${this.getThirdPartyCookiesLabel_()}"
--        sub-label="${this.getThirdPartyCookiesSublabel_()}"
--        @click="${this.onCookiesClick_}"
--        role-description="$i18n{subpageArrowRoleDescription}">
--    </cr-link-row>
--    <cr-link-row id="securityLinkRow" start-icon="privacy:lock"
--        class="hr" label="$i18n{securityPageTitle}"
--        sub-label="$i18n{securityPageDescription}"
--        @click="${this.onSecurityPageClick_}"
--        role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
--    <cr-link-row id="siteSettingsLinkRow" start-icon="privacy:page-info"
--        class="hr" label="$i18n{siteSettings}"
--        sub-label="$i18n{siteSettingsSublabel}"
--        @click="${this.onSiteSettingsLinkRowClick_}"
--        role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
-+      <cr-link-row id="securityLinkRow" start-icon="privacy:lock"
-+          class="hr" label="$i18n{securityPageTitle}"
-+          sub-label="$i18n{securityPageDescription}"
-+          @click="${this.onSecurityPageClick_}"
-+          role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
-+      <cr-link-row id="siteSettingsLinkRow" start-icon="privacy:page-info"
-+          class="hr" label="$i18n{siteSettings}"
-+          sub-label="$i18n{siteSettingsSublabel}"
-+          @click="${this.onSiteSettingsLinkRowClick_}"
-+          role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
-+    </div>
-     <cr-toast id="deleteBrowsingDataToast" duration="5000">
-       <div>${this.dbdDeletionConfirmationToastLabel_}</div>
-     </cr-toast>
++        @click="${this.onAegisPrivacyClick_.bind(this)}"
++        role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
++    <cr-link-row id="clearBrowsingData" class="hr" start-icon="cr:delete"
++        label="$i18n{clearBrowsingData}"
++        sub-label="$i18n{clearBrowsingDataDescription}"
++        @click="${this.onClearBrowsingDataClick_.bind(this)}">
++    </cr-link-row>
++    ${this.isPrivacyGuideAvailable ? html`
++      <cr-link-row id="privacyGuideLinkRow" class="hr"
++          start-icon="privacy20:signpost" label="$i18n{privacyGuideLabel}"
++          sub-label="$i18n{privacyGuideSublabel}"
++          @click="${this.onPrivacyGuideClick_.bind(this)}"
++          role-description="$i18n{subpageArrowRoleDescription}">
++      </cr-link-row>
++    ` : ''}
++    <cr-link-row id="thirdPartyCookiesLinkRow" start-icon="privacy:cookie"
++        class="hr" label="${this.getThirdPartyCookiesLabel_()}"
++        sub-label="${this.getThirdPartyCookiesSublabel_()}"
++        @click="${this.onCookiesClick_.bind(this)}"
+         role-description="$i18n{subpageArrowRoleDescription}">
+     </cr-link-row>
+-  ` : ''}
+-  <cr-link-row id="thirdPartyCookiesLinkRow" start-icon="privacy:cookie"
+-      class="hr" label="${this.getThirdPartyCookiesLabel_()}"
+-      sub-label="${this.getThirdPartyCookiesSublabel_()}"
+-      @click="${this.onCookiesClick_.bind(this)}"
+-      role-description="$i18n{subpageArrowRoleDescription}">
+-  </cr-link-row>
+-  <cr-link-row id="securityLinkRow" start-icon="privacy:lock" class="hr"
+-      label="$i18n{securityPageTitle}"
+-      sub-label="$i18n{securityPageDescription}"
+-      @click="${this.onSecurityPageClick_.bind(this)}"
+-      role-description="$i18n{subpageArrowRoleDescription}">
+-  </cr-link-row>
+-  <cr-link-row id="siteSettingsLinkRow" start-icon="privacy:page-info"
+-      class="hr" label="$i18n{siteSettings}"
+-      sub-label="$i18n{siteSettingsSublabel}"
+-      @click="${this.onSiteSettingsLinkRowClick_.bind(this)}"
+-      role-description="$i18n{subpageArrowRoleDescription}">
+-  </cr-link-row>
++    <cr-link-row id="securityLinkRow" start-icon="privacy:lock" class="hr"
++        label="$i18n{securityPageTitle}"
++        sub-label="$i18n{securityPageDescription}"
++        @click="${this.onSecurityPageClick_.bind(this)}"
++        role-description="$i18n{subpageArrowRoleDescription}">
++    </cr-link-row>
++    <cr-link-row id="siteSettingsLinkRow" start-icon="privacy:page-info"
++        class="hr" label="$i18n{siteSettings}"
++        sub-label="$i18n{siteSettingsSublabel}"
++        @click="${this.onSiteSettingsLinkRowClick_.bind(this)}"
++        role-description="$i18n{subpageArrowRoleDescription}">
++    </cr-link-row>
++  </div>
+   <cr-toast id="deleteBrowsingDataToast" duration="5000">
+     <div>${this.dbdDeletionConfirmationToastLabel_}</div>
+   </cr-toast>
 diff --git a/chrome/browser/resources/settings/privacy_page/privacy_page.ts b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
-index e423b15d32e6b3564a19cd51e6c98fc4e382ed89..eb09aec28bee2df59141bbcccf144c09bbfd7e31 100644
+index 901af83f001c103e1f1e07b34c5c2860871ea1d7..8551731d06ef6ff1c609b17542fd4f6257b437a2 100644
 --- a/chrome/browser/resources/settings/privacy_page/privacy_page.ts
 +++ b/chrome/browser/resources/settings/privacy_page/privacy_page.ts
 @@ -24,7 +24,7 @@ import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
@@ -140,7 +136,7 @@ index e423b15d32e6b3564a19cd51e6c98fc4e382ed89..eb09aec28bee2df59141bbcccf144c09
  
  import {loadTimeData} from '../i18n_setup.js';
  import type {MetricsBrowserProxy} from '../metrics_browser_proxy.js';
-@@ -65,6 +65,20 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
+@@ -63,6 +63,20 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
        getCrSharedStyleCss(),
        getCrHiddenStyleCss(),
        getSettingsSharedCss(),
@@ -161,7 +157,7 @@ index e423b15d32e6b3564a19cd51e6c98fc4e382ed89..eb09aec28bee2df59141bbcccf144c09
      ];
    }
  
-@@ -115,6 +129,11 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
+@@ -113,6 +127,11 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
          this.isPrivacyGuideAvailable;
    }
  
@@ -189,10 +185,10 @@ index 1cf2b5cffb7a6e03fcd71dcd12bb18fbcb0b7bcb..b03c0848e16ea52db351f0ea31011bd3
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
-index 38ff9d1d0ab625d250fe77195e5c70c6a9a45a49..ae21218a19dbf20b6cbcded2d0765aee3048dd07 100644
+index 5be88a8f64521b9ce2df213371ed53a581a4f0b9..3ef1b5d9ffbe503047e19998b4f8b8b321aaf913 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui.cc
-@@ -331,6 +331,10 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
+@@ -327,6 +327,10 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
    html_source->AddString("aegisEnhancementsTitle", chinese ? (traditional ? "網站增強與腳本" : "网站增强与脚本") : "Website enhancements and scripts");
    html_source->AddString("aegisReadingTitle", chinese ? (traditional ? "閱讀與 Markdown" : "阅读与 Markdown") : "Reading and Markdown");
    html_source->AddString("aegisGesturesTitle", chinese ? (traditional ? "滑鼠手勢" : "鼠标手势") : "Mouse gestures");
@@ -203,6 +199,3 @@ index 38ff9d1d0ab625d250fe77195e5c70c6a9a45a49..ae21218a19dbf20b6cbcded2d0765aee
    html_source->AddString("aegisPrivacyTitle", chinese ? (traditional ? "隱私與防護" : "隐私与防护") : "Privacy and protection");
    html_source->AddString("aegisPrivacyDescription", chinese ? (traditional ? "網頁防護、追蹤清理與過濾規則" : "网页防护、跟踪清理与过滤规则") : "Page protection, tracking cleanup and filter lists");
    // 默认 language 仅保留基础语言；动态文案需要地区信息区分简繁体。
--- 
-2.52.0
-

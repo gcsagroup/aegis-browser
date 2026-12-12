@@ -12,11 +12,11 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
-index ba6554fa87034efb2aa1b27760310385714a5107..cd452e0dae9278e9e4407b3be82b409415596ba6 100644
+index 6d11784cef3ab656cb005f2c5c61cc2a756e36b6..6840f83977519a247f37525241bf33fa0987ca1e 100644
 --- a/chrome/app/chrome_command_ids.h
 +++ b/chrome/app/chrome_command_ids.h
-@@ -286,6 +286,8 @@
- #define IDC_SHOW_TTC_MENU 40306
+@@ -287,6 +287,8 @@
+ #define IDC_OPEN_OTHER_DEVICE_TAB 40307
  #define IDC_SHOW_AEGIS                  40310
  #define IDC_SHOW_AEGIS_AGENT            40311
 +#define IDC_AEGIS_ENHANCEMENTS          40312
@@ -11001,7 +11001,7 @@ index 184ca43b9b10889f1e287c4b1f96f3b6e93bbf31..8071fe8d00074c701a69ca511718bd1d
    text('title', 'title');
    text('subtitle', 'subtitle');
 diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
-index 6dc895e9978ce76b1fed04d73f3d04b1aa818363..48d09b0ace9fb8757297c08ef3c7953baed9f531 100644
+index 6e98c50d58b1a56532837bf4b2b758ea8b20940f..c90f66c20d7a72d891c2982f8b49aa1542972c66 100644
 --- a/chrome/browser/ui/browser_command_controller.cc
 +++ b/chrome/browser/ui/browser_command_controller.cc
 @@ -1366,6 +1366,11 @@ void BrowserCommandController::HandleCommandWithDisposition(
@@ -11035,7 +11035,7 @@ index 6dc895e9978ce76b1fed04d73f3d04b1aa818363..48d09b0ace9fb8757297c08ef3c7953b
        IDC_SHOW_AEGIS_AGENT,
        show_main_ui &&
 diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
-index 7fa30cb7ebb1265a2675eae89ccacc4cd321a846..6563c262ea5077c7dd858ebddd6498232b1d5151 100644
+index c79065e0e2933dea354245d6e2634d819ac1eac1..99aecc0898e8df6575f456754d4be4908fc1c973 100644
 --- a/chrome/browser/ui/tabs/tab_features.cc
 +++ b/chrome/browser/ui/tabs/tab_features.cc
 @@ -15,6 +15,7 @@
@@ -11063,7 +11063,7 @@ index 7fa30cb7ebb1265a2675eae89ccacc4cd321a846..6563c262ea5077c7dd858ebddd649823
    Profile* profile = tab->GetBrowserWindowInterface()->GetProfile();
  
 diff --git a/chrome/browser/ui/toolbar/app_menu_model.cc b/chrome/browser/ui/toolbar/app_menu_model.cc
-index 826b1b2147ca6b7bad42324fa082bc3fde9a48be..cebfeee27fbcaeadf96fbc67188cef57c3b020a3 100644
+index d55be54fee554683fcfec18aad58ac277ffa2593..1bcb452f9931ad73ff39b41e0fa623bae410b5dc 100644
 --- a/chrome/browser/ui/toolbar/app_menu_model.cc
 +++ b/chrome/browser/ui/toolbar/app_menu_model.cc
 @@ -2513,6 +2513,9 @@ void AppMenuModel::Build() {
@@ -11596,7 +11596,7 @@ index 5ec7e6d8c5a8bf00edfebf2bc8ed3bc82aad7011..c232dd0c7ab94325ce933d5ab096dedd
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index acc8d4900ad8c9716a2b7a2119db586f5208bbf7..87a8b17b8fb9f341bbf6c9ad0809284fa4e19b41 100644
+index b1507f8948d31451d3d13a5725629bf625c7ee45..9a734636aa22a19dfd9a0d0fb5059100e4f8b63e 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
 @@ -888,7 +888,7 @@

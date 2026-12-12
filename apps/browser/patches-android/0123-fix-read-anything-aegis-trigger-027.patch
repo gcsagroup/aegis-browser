@@ -6,7 +6,7 @@ Subject: [PATCH] fix(reading): classify Aegis side-panel trigger on M153
 ---
 
 diff --git a/chrome/browser/ui/read_anything/read_anything_enums.h b/chrome/browser/ui/read_anything/read_anything_enums.h
-index 7232f8fb7f437fab1b721ffd83c637e1a2d257a9..44c644ee5da191e39e12aa2b32ba997a317658df 100644
+index b8ae73163e3a4a199d5f02ba88dbe43031df0ef3..9af3da0fbd1faf580311a9ffb9decb7ea7f905b1 100644
 --- a/chrome/browser/ui/read_anything/read_anything_enums.h
 +++ b/chrome/browser/ui/read_anything/read_anything_enums.h
 @@ -116,6 +116,7 @@ inline ReadAnythingOpenTrigger SidePanelToReadAnythingOpenTrigger(

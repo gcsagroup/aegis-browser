@@ -12,6 +12,8 @@ import zipfile
 
 
 RELEASE = "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip"
+# 发布者 .dgst 和 GitHub 发行资产记录共同确认的 ZIP 摘要。
+ARCHIVE_SHA256 = "1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d"
 
 def read_pins(path):
     """只接受两个发行文件的 SHA-256 清单；清单不能增加安装路径。"""
@@ -58,8 +60,13 @@ def prepare(template, manifest, assets, offline=None):
             archive = stage / "upstream.zip"
             # 固定官方发布 URL，只读取两个指定成员；不按压缩包内的路径解压。
             opener = urllib.request.build_opener(ReleaseRedirect())
+            digest = hashlib.sha256()
             with opener.open(RELEASE, timeout=90) as source, archive.open("wb") as dest:
-                shutil.copyfileobj(source, dest)
+                while chunk := source.read(1024 * 1024):
+                    digest.update(chunk)
+                    dest.write(chunk)
+            if digest.hexdigest() != ARCHIVE_SHA256:
+                raise ValueError("官方发行归档摘要不匹配")
             with zipfile.ZipFile(archive) as source:
                 for name in PINS:
                     with source.open(name) as entry, (stage / name).open("wb") as dest:

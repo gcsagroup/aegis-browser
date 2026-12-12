@@ -5,7 +5,7 @@ Subject: [PATCH] Show the automatic site route in the proxy mode heading
 
 
 diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
-index 95823b55cf2469fd402dfdcb81a2e434ef5250ed..a1ef003ff0bea1e78cc3cb6298454e52a742b9da 100644
+index ac047b9366b55138850e728b123cc73a48bf46c9..d0741b97292ccfe0dee69a76c28253cf089ea51e 100644
 --- a/chrome/browser/ui/views/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/views/toolbar/BUILD.gn
 @@ -795,6 +795,12 @@ if (toolkit_views) {

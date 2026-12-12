@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {test} from 'node:test';
 import {PACKAGE, committedProfileReader, packageApkPath, inspectProfileDescriptors, parseKeyguard,
-  verifyTarget, inspectDevice, verifyBuildRecords, verifyCandidateFiles} from './verify-android-agent-target.mjs';
+  verifyTarget, inspectDevice, inspectEmulatorRuntime, verifyBuildRecords, verifyCandidateFiles} from './verify-android-agent-target.mjs';
 
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const hash = digest('合成 APK');
@@ -183,6 +183,61 @@ test('未完成、失败、被中断、源码变化或错配构建不能验收�
   }
   assert.throws(() => verifyBuildRecords(started, {}, manifest, hash));
   assert.throws(() => verifyBuildRecords({manifest_sha256: hash}, status, manifest, hash));
+});
+
+const emulatorPin = {versionName: 'Ver 10.1 (398)', versionCode: 2007000398, chromiumVersion: '159.0.8154.58'};
+const emulatorOptions = {adb: '/test/adb', serial: 'emulator-5588'};
+
+function emulatorStub({installedHash = hash, changedProcess = false} = {}) {
+  const calls = [];
+  const apk = '/data/app/~~a/' + PACKAGE + '-b/base.apk';
+  let pidReads = 0;
+  const run = (_, args) => {
+    const command = args.slice(2).join(' ');
+    calls.push(command);
+    switch (command) {
+      case 'shell getprop ro.kernel.qemu': return '1';
+      case 'shell am get-current-user': return '0';
+      case 'shell pidof ' + PACKAGE: return changedProcess && pidReads++ > 0 ? '21' : '20';
+      case 'shell pm path ' + PACKAGE: return 'package:' + apk;
+      case 'shell sha256sum ' + apk: return installedHash + '  ' + apk;
+      case 'shell dumpsys package ' + PACKAGE: return 'versionCode=2007000398 minSdk=29\n    versionName=Ver 10.1 (398)\r\n';
+      case 'forward tcp:0 localabstract:chrome_devtools_remote': return '41001';
+      case 'forward --remove tcp:41001': return '';
+      default: throw Error('意外的 ADB 调用：' + command);
+    }
+  };
+  return {calls, run};
+}
+
+test('运行身份要求同一安装包、进程、版本名、版本代码和完整 Chromium 版本', async () => {
+  for (const [runtime, app, inputs, mismatch] of [
+    ['159.0.8154.58', PACKAGE, {}, null],
+    ['158.0.8127.107', PACKAGE, {}, 'engine'],
+    ['159.0.8154.59', PACKAGE, {}, 'engine'],
+    ['159.0.8154.58', 'com.android.chrome', {}, 'package'],
+    ['159.0.8154.58', PACKAGE, {installedHash: digest('其他 APK')}, 'apk'],
+    ['159.0.8154.58', PACKAGE, {changedProcess: true}, 'sameProcess'],
+  ]) {
+    const stub = emulatorStub(inputs);
+    const result = await inspectEmulatorRuntime(emulatorOptions, emulatorPin, hash, stub.run,
+      async () => ({Browser: 'Chrome/' + runtime, 'Android-Package': app}));
+    assert.equal(result.versionName, emulatorPin.versionName);
+    assert.equal(result.versionCode, String(emulatorPin.versionCode));
+    assert.equal(result.runtimeIdentityVerified, mismatch === null);
+    if (mismatch) assert.equal(result.checks[mismatch], false);
+    assert.equal(result.releaseEligible, false);
+    assert.equal(stub.calls.filter(v => v === 'forward --remove tcp:41001').length, 1);
+  }
+});
+
+test('模拟器版本端点失败时回收自身转发，物理设备不会收到命令', async () => {
+  const stub = emulatorStub();
+  await assert.rejects(inspectEmulatorRuntime(emulatorOptions, emulatorPin, hash, stub.run,
+    async () => { throw Error('端点超时'); }), /端点超时/u);
+  assert.equal(stub.calls.at(-1), 'forward --remove tcp:41001');
+  await assert.rejects(inspectEmulatorRuntime({...emulatorOptions, serial: 'physical'}, emulatorPin, hash,
+    () => assert.fail('不应访问真机')), /明确的模拟器/u);
 });
 
 function deviceStub({switchUser = false, fdReadFails = false, driverHead = 'HEAD'} = {}) {

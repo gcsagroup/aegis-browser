@@ -26,7 +26,7 @@ index 713f8f925b408f579b1a323c060dc86dba002dbf..97feebf5d76d82bf75f4a5570e77e6d0
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/browser/ui/webui/settings/settings_ui_browsertest.cc b/chrome/browser/ui/webui/settings/settings_ui_browsertest.cc
-index f0ec8bb0f8d0f545a61e22dc0b310fd2b20456a1..1bc1b1f0029e7f3d827f5bf8c8abf8f1624f5c20 100644
+index 17e24e4140df8eb86e6b9d3b75dfc224b789d7b8..9038446d6bbb5bf72713df2256fd116f65698655 100644
 --- a/chrome/browser/ui/webui/settings/settings_ui_browsertest.cc
 +++ b/chrome/browser/ui/webui/settings/settings_ui_browsertest.cc
 @@ -73,16 +73,17 @@ IN_PROC_BROWSER_TEST_F(SettingsUITest, AegisHidesUpstreamAiAndGoogleSettings) {

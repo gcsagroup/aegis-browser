@@ -23,7 +23,7 @@ Content-Transfer-Encoding: 8bit
  create mode 100644 include/v8-site-formatting.h
 
 diff --git a/BUILD.gn b/BUILD.gn
-index a82bbba55ad0bf0d95552b6072ad5d224f01030f..fcf00c8d3042fff7bdd069ca4b71ce34c57f3b95 100644
+index b657f1d294cda82459d3e20cb51177dedbb5130e..cffde378613fe7cf941b488eb29b58ef301f6b62 100644
 --- a/BUILD.gn
 +++ b/BUILD.gn
 @@ -4042,6 +4042,7 @@ v8_header_set("v8_headers") {
@@ -54,7 +54,7 @@ index 0000000000000000000000000000000000000000..a7d478fae2d1b35dafa9fc0194a38c4d
 +
 +#endif  // INCLUDE_V8_SITE_FORMATTING_H_
 diff --git a/src/api/api.cc b/src/api/api.cc
-index 5dacb03acbfe1d184e750b1404d8874f11faee9d..6d4f594def426f7b65ec5923e7f3be0c7f9b75c4 100644
+index 63f61bcbc2f4d028bd71d62f6ba097ed4235b884..d9842548dd8fdd3eb90c9e85253f8577a95425c6 100644
 --- a/src/api/api.cc
 +++ b/src/api/api.cc
 @@ -4,6 +4,8 @@
@@ -182,7 +182,7 @@ index de710c8fad334d5fc29ee0d4627b4eb370e58550..747a2f110fa2da790af9b0ea89600c95
    return default_microtask_queue_;
  }
 diff --git a/src/execution/isolate.cc b/src/execution/isolate.cc
-index 24685d3983ce767be9a132c020053ed8cc0fac60..a73cf7472e626873e622e9f33525cf447244e0fc 100644
+index cecce29db95b0367f366d3e0f6d8314efc5aaa9b..c4e563ec418995a1fcd53f981a835199963ba0c6 100644
 --- a/src/execution/isolate.cc
 +++ b/src/execution/isolate.cc
 @@ -7208,6 +7208,18 @@ DirectHandle<Symbol> Isolate::SymbolFor(RootIndex dictionary_index,
@@ -266,12 +266,12 @@ index 24685d3983ce767be9a132c020053ed8cc0fac60..a73cf7472e626873e622e9f33525cf44
    if (default_locale_.empty()) {
      icu::Locale default_locale;
      // Translate ICU's fallback locale to a well-known locale.
-@@ -8204,7 +8250,7 @@ icu::UMemory* Isolate::get_cached_icu_object(ICUObjectCacheType cache_type,
-                                              DirectHandle<Object> locales) {
+@@ -8231,7 +8277,7 @@ std::shared_ptr<icu::UMemory> Isolate::get_cached_icu_object(
+     ICUObjectCacheType cache_type, DirectHandle<Object> locales) {
    const ICUObjectCacheEntry& entry =
        icu_object_cache_[static_cast<int>(cache_type)];
--  return StringEqualsLocales(this, entry.locales, locales) ? entry.obj.get()
-+  return entry.locales == IcuLocalesCacheKey(this, locales) ? entry.obj.get()
+-  return StringEqualsLocales(this, entry.locales, locales) ? entry.obj
++  return entry.locales == IcuLocalesCacheKey(this, locales) ? entry.obj
                                                             : nullptr;
  }
  
@@ -285,7 +285,7 @@ index 24685d3983ce767be9a132c020053ed8cc0fac60..a73cf7472e626873e622e9f33525cf44
  
  void Isolate::clear_cached_icu_object(ICUObjectCacheType cache_type) {
 diff --git a/src/execution/isolate.h b/src/execution/isolate.h
-index 2c961c48c2f5c671d5b4757d92df4cdea23385c0..28020db956f3c22af94b90a448c2abed4782426c 100644
+index 04dcf739fe02ea67cecd355b88c5cd4e3ba06f70..b1f1a57abb54e873955a40b92b0f28f29e8d41e0 100644
 --- a/src/execution/isolate.h
 +++ b/src/execution/isolate.h
 @@ -1670,6 +1670,9 @@ class V8_EXPORT_PRIVATE Isolate final : private HiddenFactory {
@@ -316,7 +316,7 @@ index 2c961c48c2f5c671d5b4757d92df4cdea23385c0..28020db956f3c22af94b90a448c2abed
    // The cache stores the most recently accessed {locales,obj} pair for each
    // cache type.
 diff --git a/src/objects/intl-objects.cc b/src/objects/intl-objects.cc
-index ebbaa56eb8b26b8a18964a8b04278589b1ec3ed8..c1c3cdf2312c1521fda4f1684f15db8511360810 100644
+index 04d694eea4f2b7ad21ac1d884987596f35900dc7..5ba3da90f86f251882ff7ec203553ffd0cd910bc 100644
 --- a/src/objects/intl-objects.cc
 +++ b/src/objects/intl-objects.cc
 @@ -2775,6 +2775,8 @@ class ICUTimezoneCache : public base::TimezoneCache {
@@ -390,7 +390,7 @@ index ebbaa56eb8b26b8a18964a8b04278589b1ec3ed8..c1c3cdf2312c1521fda4f1684f15db85
      std::unique_ptr<icu::TimeZone> tz(icu::TimeZone::createDefault());
      tz->getID(id);
 diff --git a/src/objects/js-date-time-format.cc b/src/objects/js-date-time-format.cc
-index 28e4da9b0cd6aca31f88538d79aae759b856970f..e6a6358d756772667b832eb8ee11a00bc7aeb510 100644
+index d0d6f02575057063270f7151dcf0bc8cd6d5306b..344615370817e8af6671bf3a4e6e5b3de9972c43 100644
 --- a/src/objects/js-date-time-format.cc
 +++ b/src/objects/js-date-time-format.cc
 @@ -40,6 +40,7 @@

@@ -203,7 +203,7 @@ index a66e8f96cd6b5ca32c6d83dc9a85072fda825996..1d92d45069c3f2881855a28dcda712ca
    void ApplyList(CompiledFilterList list);
    void Persist(const CompiledFilterList& list);
 diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
-index dcecdbeb1443bc9b6ed6330c749be0bd65a5a0aa..59068f345027fa7667fb248f8c737b93e087ef8f 100644
+index cfd28e18db8c906358dc7f6c76537ed0ae25421b..850a1a5b4044f47bda2776d3e7ffc6daf9eb7261 100644
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
 @@ -1006,6 +1006,15 @@ void ChromeBrowserMainParts::RecordBrowserStartupTime() {

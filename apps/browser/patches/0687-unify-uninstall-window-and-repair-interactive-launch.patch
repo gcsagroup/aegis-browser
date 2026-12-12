@@ -32,7 +32,7 @@ Content-Transfer-Encoding: 8bit
  mode change 100755 => 100644 chrome/installer/util/prebuild/create_installer_string_rc.py
 
 diff --git a/chrome/browser/chrome_browser_main_win.cc b/chrome/browser/chrome_browser_main_win.cc
-index 77844751fad6de3fec9e1103176e29a994d1b24c..b50a519c4b619da5336fbe1bf9ed16cbdbe00586 100644
+index 04619a6fdccc7ec6a000db740adf86405ff0ab2f..de7854249b25c78ac9a838d52f41343bbd535f0c 100644
 --- a/chrome/browser/chrome_browser_main_win.cc
 +++ b/chrome/browser/chrome_browser_main_win.cc
 @@ -135,6 +135,7 @@
@@ -795,7 +795,7 @@ index ce560a967a1625505db6a878f71b5993486613f3..3a803b368f3da06717edd8c250e3c592
  // exit.
  bool LaunchChromeBrowser(const base::FilePath& application_path);
 diff --git a/chrome/installer/setup/setup_main.cc b/chrome/installer/setup/setup_main.cc
-index 3c93af810ac30d7e577f307a35b71e21239be5b6..f91cf20f3c303f83da7865c06f9750ab8bc26916 100644
+index 83e4871a6a5ac8c3e69e45556b49758530d36589..5599794b688963906eccb0bbe03150b7c7395ec8 100644
 --- a/chrome/installer/setup/setup_main.cc
 +++ b/chrome/installer/setup/setup_main.cc
 @@ -756,25 +756,29 @@ installer::InstallStatus UninstallProducts(InstallationState& original_state,

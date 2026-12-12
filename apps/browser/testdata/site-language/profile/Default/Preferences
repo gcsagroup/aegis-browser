@@ -9,6 +9,10 @@
       "beta.test": "de",
       "shop.alpha.test": "fr",
       "follow.alpha.test": ""
+    },
+    "site_time_zones": {
+      "shop.alpha.test": "Europe/Berlin",
+      "beta.test": "Asia/Tokyo"
     }
   }
 }

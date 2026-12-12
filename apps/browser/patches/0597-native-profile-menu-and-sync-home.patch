@@ -235,7 +235,7 @@ index b628a4863633bfc51c9e58a993bae5bc1bdde3c8..ee35483ba8af675baaff7a8f2095aaa0
    if (!document.hidden && !background) void refresh();
  });
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index 7ea297be3a273593fd608d3e4d1476f5a28ad2ba..70af5ac4ad7777e639fdccc316335a38920fd3ba 100644
+index 4ceddf7f5651aea409ddd8fb97c57df27197bd0d..41d6e4e7619b986771b9c018230b507407faa239 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -117,6 +117,25 @@

@@ -365,10 +365,13 @@
 0364-bump-android-build-364.patch
 0365-bump-android-build-371.patch
 0366-bump-android-build-372.patch
+0397-bump-android-build-376.patch
+0398-bump-android-build-378.patch
 0367-fix-agent-card-forward-drawable.patch
 0368-restore-aegis-command-ids.patch
 0369-reject-missing-android-package-version.patch
 0370-use-chromium-engine-version-on-android.patch
+0399-bump-android-build-384.patch
 0371-backflow-android-access-options-and-account.patch
 0372-backflow-webui-capacity-and-build-fixes.patch
 0373-fix-access-live-portal-directional-quota.patch
@@ -395,6 +398,7 @@
 0394-bump-android-access-build-392.patch
 0395-integrate-validated-site-settings.patch
 0396-bump-android-build-394.patch
-0397-adaptive-horizontal-settings-395.patch
-0398-fix-android-site-summary-measurement-396.patch
-0399-bump-android-build-397.patch
+0400-adaptive-horizontal-settings-395.patch
+0401-fix-android-site-summary-measurement-396.patch
+0402-bump-android-build-397.patch
+0403-bump-android-build-398.patch

@@ -1,9 +1,10 @@
 # Windows 安装流程
 
 Windows x64 安装包将 Aegis Link 使用的 Xray 核心和许可证装入浏览器版本目录的
-`AegisLink` 子目录。打包时从 XTLS 官方 v26.11.9 发布包提取 `xray.exe` 和
-`LICENSE`，分别校验 SHA-256。离线构建可把 GN 参数 `aegis_link_windows_core_dir`
-指向包含这两个原始文件的目录。用户登录后从门户获取当前订阅节点。
+`AegisLink` 子目录。在线打包先核验 XTLS v26.11.9 官方 Windows x64 ZIP 的 SHA-256，再提取并分别校验
+`xray.exe` 和 `LICENSE`。浏览器启动订阅核心时再次校验可执行文件。离线构建可把 GN 参数 `aegis_link_windows_core_dir`
+指向包含这两个原始文件的目录。用户登录后从门户获取当前订阅节点。归档摘要可对照发布者的校验文件和 GitHub 资产记录。
+[XTLS v26.11.9 发行页](https://github.com/XTLS/Xray-core/releases/tag/v26.11.9) · [Windows x64 校验文件](https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip.dgst)
 
 双击 Aegis Browser 安装包后，窗口仅展示品牌、进度条和一行当前状态。
 界面使用无系统边框的居中白色窗口，不显示标题栏、关闭或最小化图标，顶部留白可拖动。

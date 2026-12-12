@@ -28,7 +28,7 @@ Subject: [PATCH] Sync signed-in desktop profiles with account-managed
  create mode 100644 chrome/browser/ui/webui/aegis/link_browser_login.h
 
 diff --git a/chrome/browser/password_manager/BUILD.gn b/chrome/browser/password_manager/BUILD.gn
-index 6fc67c5e55d4ce6bc33c9e67d7092e93423a30b4..a484b8cefc67b86fad68d8bf7261fd55f0e5e7a0 100644
+index 6b6b36f1933acc4896223c7b183d90a0ec8bf73f..729ed6025299819d0943b926a0b8c729e58fb299 100644
 --- a/chrome/browser/password_manager/BUILD.gn
 +++ b/chrome/browser/password_manager/BUILD.gn
 @@ -258,6 +258,7 @@ source_set("impl") {
@@ -40,7 +40,7 @@ index 6fc67c5e55d4ce6bc33c9e67d7092e93423a30b4..a484b8cefc67b86fad68d8bf7261fd55
        "//chrome/browser/ui/web_applications",
        "//chrome/browser/web_applications",
 diff --git a/chrome/browser/password_manager/chrome_password_manager_client.cc b/chrome/browser/password_manager/chrome_password_manager_client.cc
-index 6f0f0854c6008b49e4bcffcba2395e6b0457faeb..a8ee46293203e9ccebf809549c3aad84811d6659 100644
+index 22ae6c2dab29041f7f7ab5adbaa45b33d3dfecb2..4040f5f1ca771f725488d5d8f6097b3866529403 100644
 --- a/chrome/browser/password_manager/chrome_password_manager_client.cc
 +++ b/chrome/browser/password_manager/chrome_password_manager_client.cc
 @@ -4,6 +4,10 @@
@@ -522,7 +522,7 @@ index 243ebfa0b00034c893b943e319decfcd1e41938f..5cb3ae4431288a23532bfa55d3228f5c
      return action;
    });
 diff --git a/chrome/browser/ui/startup/BUILD.gn b/chrome/browser/ui/startup/BUILD.gn
-index 363ee3277564325153f9b634be698b3d34d4913c..9dc37e07a122584a0a417a96482a7d4d41f7f183 100644
+index f5ef5a17c233073252b98840cb6b52c4a5ac6338..281efbabab1c8c097a81a229a0ddba79eac0da62 100644
 --- a/chrome/browser/ui/startup/BUILD.gn
 +++ b/chrome/browser/ui/startup/BUILD.gn
 @@ -350,6 +350,7 @@ source_set("impl") {
@@ -534,7 +534,7 @@ index 363ee3277564325153f9b634be698b3d34d4913c..9dc37e07a122584a0a417a96482a7d4d
        "//ui/views/controls/webview",
        "//chrome/browser/ui/web_applications",
 diff --git a/chrome/browser/ui/startup/startup_browser_creator.cc b/chrome/browser/ui/startup/startup_browser_creator.cc
-index 39cacd09f272a0094e0e266bff2ee80406611a75..e62358d7858436d42d071567287d69a90e3acabc 100644
+index 1d237fb777101d122640231f893891300788830e..3c56b1e2ee62700dd761e385d42a1336a5f5eb66 100644
 --- a/chrome/browser/ui/startup/startup_browser_creator.cc
 +++ b/chrome/browser/ui/startup/startup_browser_creator.cc
 @@ -143,6 +143,7 @@

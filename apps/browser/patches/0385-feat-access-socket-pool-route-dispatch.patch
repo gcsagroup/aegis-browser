@@ -133,7 +133,7 @@ index dd3e977f9778686ae1226cfedd39f5372671a2dd..5fa5c65bb96eb7643b37ad901bd308c9
  }  // namespace
  }  // namespace aegis_access
 diff --git a/net/http/http_stream_factory_job.cc b/net/http/http_stream_factory_job.cc
-index f6c684a2476cbee59a44b0507a3e4641784c34db..273f77976652ec34ee2018d170d4fef261b79223 100644
+index 7d560076976c4f64355f2664287956b72bc9e148..bb27e5bc397dfbfa587f25e33170d7901606c941 100644
 --- a/net/http/http_stream_factory_job.cc
 +++ b/net/http/http_stream_factory_job.cc
 @@ -834,7 +834,8 @@ int HttpStreamFactory::Job::DoInitConnectionImpl() {
@@ -167,7 +167,7 @@ index f6c684a2476cbee59a44b0507a3e4641784c34db..273f77976652ec34ee2018d170d4fef2
  
  int HttpStreamFactory::Job::DoInitConnectionImplQuic() {
 diff --git a/net/socket/client_socket_pool.cc b/net/socket/client_socket_pool.cc
-index 341c7ee7e588df36d001b3f52dcaac191254552a..7e6cfdac1131051532f075d5417cf9072cbffbe8 100644
+index 4263a9e9e39ee00cfdc379c77a3f2422e849a92f..80370e2a814575d3b859aa13ea1b89ee5cb73d4c 100644
 --- a/net/socket/client_socket_pool.cc
 +++ b/net/socket/client_socket_pool.cc
 @@ -77,11 +77,21 @@ OnHostResolutionCallbackResult OnHostResolution(
@@ -445,7 +445,7 @@ index 9ce5cf88813fe0cbb75e06f3c000bc7f0c272d79..2f14b6b38d8e3e5f5253b81d99cca9c0
  }  // namespace net
  
 diff --git a/net/socket/transport_client_socket_pool.cc b/net/socket/transport_client_socket_pool.cc
-index ade1f6b305ea3cc0d06656bbcaa81611b70bc40e..73233dbf314860c956104d387710f63727df884a 100644
+index 8ff92215ca088b9ce951cc70ef925942db46dd0e..023353b31aacc87589089551ff1045f69e836a2b 100644
 --- a/net/socket/transport_client_socket_pool.cc
 +++ b/net/socket/transport_client_socket_pool.cc
 @@ -250,6 +250,10 @@ int TransportClientSocketPool::RequestSocket(

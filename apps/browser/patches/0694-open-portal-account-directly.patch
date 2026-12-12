@@ -10,7 +10,7 @@ Subject: [PATCH] Open the portal account overview directly from the profile
  2 files changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/chrome/browser/ui/views/profiles/BUILD.gn b/chrome/browser/ui/views/profiles/BUILD.gn
-index a7678a5193d18da9b906a8ea300655249071878c..1c17b9c606c1922d3c12ccec2ae1ecf966443a0a 100644
+index 7eeec7ac314cf5ec456d97c504ade958c5c9a75b..ef348d70f1d937fdea20f28a5a4dd07d9397b8f4 100644
 --- a/chrome/browser/ui/views/profiles/BUILD.gn
 +++ b/chrome/browser/ui/views/profiles/BUILD.gn
 @@ -438,6 +438,7 @@ if (is_win || is_mac || is_linux) {
@@ -22,7 +22,7 @@ index a7678a5193d18da9b906a8ea300655249071878c..1c17b9c606c1922d3c12ccec2ae1ecf9
        "//chrome/browser/ui/webui/aegis:link_signout_dialog",
        "//chrome/browser/ui/webui/signin",
 diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
-index c4c264c7d373d96ea8bc0bb05d6f32552cae7426..b18c7379d908c109cba4d5f05811c421272d9f8c 100644
+index a01e81517d2981a77e798aff455d6c5e856dda46..4d88daa8a024c4fa3aac667cae82a9be882533b2 100644
 --- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
 +++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
 @@ -78,6 +78,7 @@

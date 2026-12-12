@@ -11,7 +11,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/devtools/protocol/target_handler.cc b/chrome/browser/devtools/protocol/target_handler.cc
-index b0875a415123fd1e617c42813620d0fc43e70898..508797fa96e57d6ace0eba491b489d5d59be08f7 100644
+index 25665611e4b13c6650aa2fac84b4691856482bb7..409915bdff4d820cc562fe0d63cdfcc7ed048b15 100644
 --- a/chrome/browser/devtools/protocol/target_handler.cc
 +++ b/chrome/browser/devtools/protocol/target_handler.cc
 @@ -262,6 +262,14 @@ protocol::Response TargetHandler::CreateTarget(
@@ -30,7 +30,7 @@ index b0875a415123fd1e617c42813620d0fc43e70898..508797fa96e57d6ace0eba491b489d5d
    if (!params.navigated_or_inserted_contents) {
      return protocol::Response::ServerError("Failed to open a new tab");
 diff --git a/content/browser/devtools/protocol/target_handler.cc b/content/browser/devtools/protocol/target_handler.cc
-index 0a677b1b14cf87c5ae06eb5683206723fcef40c5..d7b5f7d4f699e5a8c6146844edd2d68eb2b80cb6 100644
+index 3931532c0f47df8a8c068eea97edab82cfbf8e0e..a9cca5e303b1c843262d259e9cbc93b3f0d37218 100644
 --- a/content/browser/devtools/protocol/target_handler.cc
 +++ b/content/browser/devtools/protocol/target_handler.cc
 @@ -146,11 +146,19 @@ std::unique_ptr<Target::TargetInfo> BuildTargetInfo(
@@ -72,10 +72,10 @@ index 0a677b1b14cf87c5ae06eb5683206723fcef40c5..d7b5f7d4f699e5a8c6146844edd2d68e
    }
  
 diff --git a/third_party/blink/renderer/core/inspector/inspector_page_agent.cc b/third_party/blink/renderer/core/inspector/inspector_page_agent.cc
-index d65c89aa6193142e24036a5225eca8cf4ba646a8..54b7e416a2df63d16b6158d75beff330bbcba72b 100644
+index 970eb0cdf93bf78a1fd12d19cb1d20970b1a434d..f1c9e23cfe58ed3e20067f4525d19052ee821536 100644
 --- a/third_party/blink/renderer/core/inspector/inspector_page_agent.cc
 +++ b/third_party/blink/renderer/core/inspector/inspector_page_agent.cc
-@@ -1499,13 +1499,21 @@ std::unique_ptr<protocol::Page::Frame> InspectorPageAgent::BuildObjectForFrame(
+@@ -1499,6 +1499,14 @@ std::unique_ptr<protocol::Page::Frame> InspectorPageAgent::BuildObjectForFrame(
    // There are some rare cases where no DocumentLoader is set. We use an empty
    // Url and MimeType in those cases. See e.g. https://crbug.com/1270184.
    const KURL url = loader ? loader->Url() : KURL();
@@ -88,8 +88,9 @@ index d65c89aa6193142e24036a5225eca8cf4ba646a8..54b7e416a2df63d16b6158d75beff330
 +      is_initial_blank_main_frame ? BlankUrl().GetString()
 +                                  : UrlWithoutFragment(url).GetString();
    const String mime_type = loader ? loader->MimeType() : String();
-   auto security_origin = SecurityOrigin::Create(url);
-   std::unique_ptr<protocol::Page::Frame> frame_object =
+   const SecurityOrigin* security_origin =
+       frame->DomWindow()->GetSecurityOrigin();
+@@ -1506,7 +1514,7 @@ std::unique_ptr<protocol::Page::Frame> InspectorPageAgent::BuildObjectForFrame(
        protocol::Page::Frame::create()
            .setId(IdentifiersFactory::FrameId(frame))
            .setLoaderId(IdentifiersFactory::LoaderId(loader))

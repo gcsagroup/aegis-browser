@@ -8,6 +8,10 @@
   const sample = new URL('/pixel', location.href);
   sample.searchParams.set('ui', navigator.language);
   sample.searchParams.set('list', JSON.stringify(navigator.languages));
+  sample.searchParams.set('zone', Intl.DateTimeFormat().resolvedOptions().timeZone);
+  sample.searchParams.set('winter', String(new Date('2026-01-15T12:00:00Z').getTimezoneOffset()));
+  sample.searchParams.set('summer', String(new Date('2026-07-15T12:00:00Z').getTimezoneOffset()));
+  sample.searchParams.set('utc', Intl.DateTimeFormat('en', {timeZone: 'UTC'}).resolvedOptions().timeZone);
   document.getElementById('sample').src = sample.href;
 
   const defaultFrame = new URL('/embed', location.href);

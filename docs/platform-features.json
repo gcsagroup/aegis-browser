@@ -4500,7 +4500,7 @@
             "zh-TW": "381 支援手選位置，瀏覽器依目前文件的定位許可提供座標。"
           },
           "source": [
-            "apps/browser/patches/0707-macos-site-geolocation-pin-permissions.patch"
+            "apps/browser/patches/0712-macos-site-geolocation-pin-permissions.patch"
           ],
           "validation": "not-run",
           "evidence": []
@@ -4514,7 +4514,7 @@
           },
           "source": [
             "apps/browser/patches/0677-site-environment-engine.patch",
-            "apps/browser/patches/0707-macos-site-geolocation-pin-permissions.patch",
+            "apps/browser/patches/0712-macos-site-geolocation-pin-permissions.patch",
             "docs/audit/site-settings-ports-2026-12-10.zh-CN.md"
           ],
           "validation": "not-run",
@@ -4550,6 +4550,330 @@
           "evidence": [
             "docs/audit/site-settings-ports-2026-12-10.zh-CN.md"
           ]
+        }
+      }
+    },
+    {
+      "id": "windows-installer-progress",
+      "name": {
+        "zh-CN": "Windows 安装、修复与卸载进度",
+        "en": "Windows installation, repair and uninstall progress",
+        "zh-TW": "Windows 安裝、修復與解除安裝進度"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "安装器提供进度反馈和同版本修复，安装包按摘要核验订阅核心及许可证。",
+            "en": "The installer reports progress, supports same-version repair and verifies the bundled subscription core and license by digest.",
+            "zh-TW": "安裝程式提供進度回饋和同版本修復，安裝包按摘要核驗訂閱核心及授權文件。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json",
+            "apps/browser/overlay/chrome/installer/aegis_install_progress.h",
+            "apps/browser/overlay/chrome/installer/setup/aegis_launch_policy.h",
+            "apps/browser/scripts/windows-link-installer_test.py",
+            "docs/windows-installer.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "windows-mp4-playback",
+      "name": {
+        "zh-CN": "Windows H.264/AAC 分段 MP4 播放",
+        "en": "Fragmented MP4 playback with H.264 and AAC on Windows",
+        "zh-TW": "Windows H.264/AAC 分段 MP4 播放"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "Windows 构建启用 H.264/AAC，回归入口检查 MediaSource 播放至结尾和音视频解码。",
+            "en": "The Windows build enables H.264 and AAC. The regression checks MediaSource playback to the end and verifies audio and video decoding.",
+            "zh-TW": "Windows 組建啟用 H.264/AAC，回歸入口檢查 MediaSource 播放至結尾及音視訊解碼。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json",
+            "apps/browser/args/aegis-windows.gn",
+            "apps/browser/tests/media/windows-mp4.mjs"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "not-ported",
+          "reason": {
+            "zh-CN": "此项合同限定于 Windows，本端没有登记同一实现。",
+            "en": "This contract is scoped to Windows and does not register the same implementation here.",
+            "zh-TW": "此項合約限定於 Windows，本端未登記同一實作。"
+          },
+          "source": [
+            "apps/browser/release-feature-contract.json"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "platform-media-decoders",
+      "name": {
+        "zh-CN": "系统 H.264 与 AAC 解码",
+        "en": "System H.264 and AAC decoding",
+        "zh-TW": "系統 H.264 與 AAC 解碼"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "使用 VideoToolbox 和 AudioToolbox。",
+            "en": "Uses VideoToolbox and AudioToolbox.",
+            "zh-TW": "使用 VideoToolbox 和 AudioToolbox。"
+          },
+          "source": [
+            "apps/browser/args/aegis-release.gn",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "使用系统媒体组件。",
+            "en": "Uses Windows media components.",
+            "zh-TW": "使用系統媒體元件。"
+          },
+          "source": [
+            "apps/browser/args/aegis-windows.gn",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "使用设备 MediaCodec，支持范围取决于设备。",
+            "en": "Uses MediaCodec within the capabilities of the device.",
+            "zh-TW": "使用裝置 MediaCodec，支援範圍取決於裝置。"
+          },
+          "source": [
+            "apps/browser/args/aegis-android.gn",
+            "apps/browser/patches-android/0395-integrate-validated-site-settings.patch"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "播放由 WebKit 和系统媒体框架提供。",
+            "en": "Playback uses WebKit and the system media frameworks.",
+            "zh-TW": "播放由 WebKit 和系統媒體框架提供。"
+          },
+          "source": [
+            "apps/ios/BrowserKit/BrowserWebView.swift",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "macos-passkey-keychain",
+      "name": {
+        "zh-CN": "macOS 通行密钥钥匙串",
+        "en": "macOS passkey keychain access",
+        "zh-TW": "macOS 通行密鑰鑰匙圈"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "按签名团队配置应用标识和钥匙串访问组。",
+            "en": "Configures the application identifier and keychain group for the signing team.",
+            "zh-TW": "按簽署團隊設定應用程式識別碼和鑰匙圈存取群組。"
+          },
+          "source": [
+            "apps/browser/patches/0707-configure-macos-webauthn-team.patch",
+            "scripts/release/macos-dmg.py"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "Windows 使用自己的系统认证器。",
+            "en": "Windows uses its system authenticator.",
+            "zh-TW": "Windows 使用自己的系統驗證器。"
+          },
+          "source": [
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "Android 使用系统凭据提供方。",
+            "en": "Android uses its system credential provider.",
+            "zh-TW": "Android 使用系統憑據提供方。"
+          },
+          "source": [
+            "docs/audit/android-site-fingerprint-passkeys-2026-12-10.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "iOS 通过 WebKit 请求系统认证。",
+            "en": "iOS requests system authentication through WebKit.",
+            "zh-TW": "iOS 透過 WebKit 要求系統驗證。"
+          },
+          "source": [
+            "apps/ios/BrowserKit/BrowserWebView.swift",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        }
+      }
+    },
+    {
+      "id": "android-credential-manager",
+      "name": {
+        "zh-CN": "Android 网页通行密钥与凭据选择器",
+        "en": "Android web passkeys and credential selection",
+        "zh-TW": "Android 網頁通行密鑰與憑據選擇器"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "macOS 使用系统认证与钥匙串。",
+            "en": "macOS uses system authentication and Keychain.",
+            "zh-TW": "macOS 使用系統驗證與鑰匙圈。"
+          },
+          "source": [
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "Windows 使用系统 WebAuthn。",
+            "en": "Windows uses system WebAuthn.",
+            "zh-TW": "Windows 使用系統 WebAuthn。"
+          },
+          "source": [
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "浏览器请求使用系统凭据提供方，正式分发依赖包签名及提供方登记。",
+            "en": "Browser requests use the system credential provider. Distribution depends on package signing and provider registration.",
+            "zh-TW": "瀏覽器要求使用系統憑據提供方，正式分發依賴套件簽署及提供方登記。"
+          },
+          "source": [
+            "apps/browser/patches-android/0395-integrate-validated-site-settings.patch",
+            "docs/audit/android-site-fingerprint-passkeys-2026-12-10.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "system",
+          "reason": {
+            "zh-CN": "WebKit 请求 iOS 系统认证。",
+            "en": "WebKit requests iOS system authentication.",
+            "zh-TW": "WebKit 要求 iOS 系統驗證。"
+          },
+          "source": [
+            "apps/ios/BrowserKit/BrowserWebView.swift",
+            "docs/development/macos-media-cross-platform-approvals.zh-CN.md"
+          ],
+          "validation": "not-run",
+          "evidence": []
         }
       }
     }

@@ -12,7 +12,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/android_webview/browser/aw_content_browser_client.cc b/android_webview/browser/aw_content_browser_client.cc
-index 119570762e99431805f07d33981b8031a834821e..edf53989ddc7e15002f7409ac6b42adaec1b5868 100644
+index f0127080e02daad54ced509f37af605e76e6aab4..fffab67625a7ccb413aa720678bf760edb0458e5 100644
 --- a/android_webview/browser/aw_content_browser_client.cc
 +++ b/android_webview/browser/aw_content_browser_client.cc
 @@ -1201,7 +1201,8 @@ void AwContentBrowserClient::WillCreateURLLoaderFactory(
@@ -26,7 +26,7 @@ index 119570762e99431805f07d33981b8031a834821e..edf53989ddc7e15002f7409ac6b42ada
                 "AwContentBrowserClient::WillCreateURLLoaderFactory");
    DCHECK_CURRENTLY_ON(BrowserThread::UI);
 diff --git a/android_webview/browser/aw_content_browser_client.h b/android_webview/browser/aw_content_browser_client.h
-index 6a4f35b5ba259907bed7ba43e7e5ced0d33b26c5..07ef35431bb7436f3b39b42cbef3858797ef5f96 100644
+index 02e14927f34054123537e54b164bc3eed749c010..0ef796529347b195dca92f4d55c101e2ee009eab 100644
 --- a/android_webview/browser/aw_content_browser_client.h
 +++ b/android_webview/browser/aw_content_browser_client.h
 @@ -252,7 +252,9 @@ class AwContentBrowserClient : public content::ContentBrowserClient {
@@ -41,7 +41,7 @@ index 6a4f35b5ba259907bed7ba43e7e5ced0d33b26c5..07ef35431bb7436f3b39b42cbef38587
        content::RenderFrameHost* frame) override;
    bool WillCreateRestrictedCookieManager(
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 96c8fef78b6b4c8307ead888f0bdc7a4d769bd22..567355e1c70903f6dac2e1d30e857c9bea96bd59 100644
+index 1200b36c8527279a52ef851ef4f270f928b7d4a7..2bee608c95e6d84db87bd70b14da6618bc4601bd 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -412,6 +412,7 @@ source_set("chrome_browser_main") {
@@ -61,7 +61,7 @@ index 96c8fef78b6b4c8307ead888f0bdc7a4d769bd22..567355e1c70903f6dac2e1d30e857c9b
    if (enable_webui_tabstrip_ntb) {
      deps += [ "//chrome/browser/ui/webui/tabstrip_ntb" ]
 diff --git a/chrome/browser/actor/BUILD.gn b/chrome/browser/actor/BUILD.gn
-index c4df7e019f02f99ac23439a1afddfe92773fdb3d..42d95c9e8ed8ef35eb92e0d28dac56764d308de7 100644
+index 5fdb1f2459ad70b60f20cc91cbaf6318588bf496..1962a69825dfe66f2504eade64082833f74c4dd8 100644
 --- a/chrome/browser/actor/BUILD.gn
 +++ b/chrome/browser/actor/BUILD.gn
 @@ -565,6 +565,8 @@ source_set("unit_tests") {
@@ -21216,7 +21216,7 @@ index 0000000000000000000000000000000000000000..87be75be0f33e04a4846fe71827b3799
 +}  // namespace
 +}  // namespace aegis::agent
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 0e90b974e9e244f7bf9b441a7fd1d6d89f17e5f2..b50bd5319afbd68a5187d23f08cae369bab8cfb0 100644
+index 0b9e7e0b15b7249529eb7b8bfdc08425454d5424..472747334559a1f4ffcc731975108031d29f00ac 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -186,6 +186,7 @@
@@ -21323,7 +21323,7 @@ index 0e90b974e9e244f7bf9b441a7fd1d6d89f17e5f2..b50bd5319afbd68a5187d23f08cae369
  ChromeContentBrowserClient::WillCreateURLLoaderRequestInterceptors(
      content::NavigationUIData* navigation_ui_data,
 diff --git a/chrome/browser/chrome_content_browser_client.h b/chrome/browser/chrome_content_browser_client.h
-index 5236439f695cffd2a4d332e87ae81463f1363582..735d9e5c34654c27acfd89a93d49b32e04116723 100644
+index 5b13d05bd1d914b7ae64518fae7f4b7c6bedd193..4ba47ed2a0abbcab6fc110850ec7d62b6673a263 100644
 --- a/chrome/browser/chrome_content_browser_client.h
 +++ b/chrome/browser/chrome_content_browser_client.h
 @@ -726,7 +726,14 @@ class ChromeContentBrowserClient : public content::ContentBrowserClient {
@@ -21343,7 +21343,7 @@ index 5236439f695cffd2a4d332e87ae81463f1363582..735d9e5c34654c27acfd89a93d49b32e
    WillCreateURLLoaderRequestInterceptors(
        content::NavigationUIData* navigation_ui_data,
 diff --git a/chrome/browser/devtools/BUILD.gn b/chrome/browser/devtools/BUILD.gn
-index 18c3fb105b9af09cd1ad4e877c609db01159b388..853de70e439ae4525704b894d7e8d3da672b9a68 100644
+index 5b49b3818cc859c0ba37b71768a2f84eff3ab2c0..a5a4ef78bb57db12d3dc49d0f1ae1dcda91c7633 100644
 --- a/chrome/browser/devtools/BUILD.gn
 +++ b/chrome/browser/devtools/BUILD.gn
 @@ -752,6 +752,10 @@ if (enable_devtools_frontend) {
@@ -21358,7 +21358,7 @@ index 18c3fb105b9af09cd1ad4e877c609db01159b388..853de70e439ae4525704b894d7e8d3da
  }
  
 diff --git a/chrome/browser/download/BUILD.gn b/chrome/browser/download/BUILD.gn
-index 8d381ee06d3ddc6423d20144e214483aba477fe8..4a8e94734237171d2ef7ddd4318825fd786a102f 100644
+index 47c60f87c876cda0fa99e0ec68b2789a9e315fca..d07c2a95ae709e43f410a09a0ddb95c7c44c0f9a 100644
 --- a/chrome/browser/download/BUILD.gn
 +++ b/chrome/browser/download/BUILD.gn
 @@ -408,6 +408,8 @@ source_set("impl") {
@@ -21371,7 +21371,7 @@ index 8d381ee06d3ddc6423d20144e214483aba477fe8..4a8e94734237171d2ef7ddd4318825fd
  
  source_set("status_text_builder_utils") {
 diff --git a/chrome/browser/download/download_ui_model.cc b/chrome/browser/download/download_ui_model.cc
-index be4d6fe5f31772872425b884a7fcc18a6dceb111..dd6541dd826842fe5c601a7ce6664df20437eea2 100644
+index 237f1b7b03b0a111c46febc918d7b76a26683f35..200c30014657310d58306a842bb2b3b58b3a2b6a 100644
 --- a/chrome/browser/download/download_ui_model.cc
 +++ b/chrome/browser/download/download_ui_model.cc
 @@ -31,6 +31,7 @@
@@ -21383,7 +21383,7 @@ index be4d6fe5f31772872425b884a7fcc18a6dceb111..dd6541dd826842fe5c601a7ce6664df2
  #include "components/download/public/common/download_danger_type.h"
  #include "components/enterprise/common/proto/connectors.pb.h"
 diff --git a/chrome/browser/net/BUILD.gn b/chrome/browser/net/BUILD.gn
-index d46845bbd810c2825a57a622aedd8fbedf9627f6..98d725e2ee57998513273d88bf9ea22632dd8043 100644
+index d6361372df16f76e0073f3cc2561551647a9c616..d2753cce844b90658345adcce9c3ff567988656d 100644
 --- a/chrome/browser/net/BUILD.gn
 +++ b/chrome/browser/net/BUILD.gn
 @@ -134,6 +134,9 @@ source_set("net") {
@@ -21405,7 +21405,7 @@ index d46845bbd810c2825a57a622aedd8fbedf9627f6..98d725e2ee57998513273d88bf9ea226
      "//chrome/browser/component_updater",
      "//chrome/browser/content_settings:content_settings_factory",
 diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
-index ec1e9b7c189bccf9c31e89fc66fe80e9d66b5a22..8b273d5ae6ad6d9fd9013cf715feebb5d10a657c 100644
+index 31b1f2b2b066498293da5e3e2d59acfa7710a580..300dd29d0048fb3aa24f9e0854c4f941e6789886 100644
 --- a/chrome/browser/net/profile_network_context_service.cc
 +++ b/chrome/browser/net/profile_network_context_service.cc
 @@ -37,6 +37,7 @@
@@ -21529,7 +21529,7 @@ index 16c8ddcad9915df5ab8b5d31334b4eec19f5005f..cfc9642b1642ea4dc52daf4125bcb4dd
    // Monitors global and Profile prefs related to proxy configuration.
    std::unique_ptr<PrefProxyConfigTracker> pref_proxy_config_tracker_;
 diff --git a/chrome/browser/predictors/BUILD.gn b/chrome/browser/predictors/BUILD.gn
-index f16db3d8a46e1079346e89bfec9e34f7026e5734..381c0f76dbbae75ee07f04e43d399ca095fb6fd8 100644
+index 3683b6293b2ee1859b6e56966da773a78df4dc95..ec1b2b30bfd92de85c2f6adeee96cdfd0ab6318c 100644
 --- a/chrome/browser/predictors/BUILD.gn
 +++ b/chrome/browser/predictors/BUILD.gn
 @@ -90,6 +90,8 @@ source_set("impl") {
@@ -21643,7 +21643,7 @@ index 7182f5fc2e0d2dc836eb57c64686371587aa3d3a..403ff4a0e34997e8538a6d88b976c2c9
        std::unique_ptr<PrefetchJob> job,
        std::unique_ptr<blink::ThrottlingURLLoader> loader,
 diff --git a/chrome/browser/predictors/prefetch_manager_unittest.cc b/chrome/browser/predictors/prefetch_manager_unittest.cc
-index ae2caa68e941067da4715709e3ff830f46f93b9d..eb6ee49fa3c9afcead88c8c72e65e6a52e43f60e 100644
+index f30581da36216256fadee85d71a576c7d29aeb00..1d9241fa72f342e3238c9a906e3689f3170042bf 100644
 --- a/chrome/browser/predictors/prefetch_manager_unittest.cc
 +++ b/chrome/browser/predictors/prefetch_manager_unittest.cc
 @@ -10,6 +10,7 @@
@@ -21688,7 +21688,7 @@ index ae2caa68e941067da4715709e3ff830f46f93b9d..eb6ee49fa3c9afcead88c8c72e65e6a5
  TEST_P(PrefetchManagerTest, OneMainFrameUrlOnePrefetch) {
    GURL main_frame_url("https://abc.invalid");
 diff --git a/chrome/browser/prefs/BUILD.gn b/chrome/browser/prefs/BUILD.gn
-index 33bb61b484f1d268052202934302c6fdcfb2a6b7..8526fa44f0fbd7b7770c5625440adfeb8584ed20 100644
+index 44d0bf61c61c321094e490deac443c1f094ac3be..4533f5a11d2abfddc7a64062c33f8d37c5a586ab 100644
 --- a/chrome/browser/prefs/BUILD.gn
 +++ b/chrome/browser/prefs/BUILD.gn
 @@ -507,6 +507,11 @@ source_set("impl") {
@@ -21704,7 +21704,7 @@ index 33bb61b484f1d268052202934302c6fdcfb2a6b7..8526fa44f0fbd7b7770c5625440adfeb
  
  # There are users of this util such as //c/b/ash/app_restore. If it's part of
 diff --git a/chrome/browser/profiles/BUILD.gn b/chrome/browser/profiles/BUILD.gn
-index bc04439340d2a32ce6b472e771d7e909da39f37f..dbc79cd4855198351a645f84fe324e0f31a77eee 100644
+index 2d0ebe61985a77194dbb87304348a9a396101ae5..8cb8e347cc69db3832d2c65ca051c2473bf0c73d 100644
 --- a/chrome/browser/profiles/BUILD.gn
 +++ b/chrome/browser/profiles/BUILD.gn
 @@ -1127,6 +1127,8 @@ source_set("profiles_extra_parts_impl") {
@@ -22241,7 +22241,7 @@ index 653b95fb709cbf2f86105f54bd7f100ce673b33b..4c4970a564768b717cebce39b8352f31
      proxy.handler.pause(snapshot?.taskId || '')));
    element('resume-button').addEventListener('click', () => withBusy(() =>
 diff --git a/chrome/browser/ui/toolbar/BUILD.gn b/chrome/browser/ui/toolbar/BUILD.gn
-index e2800acb61d9dafdb0bd581dc0dae9d5b491fa8c..8bea7e2766932ae657c8f7fd87e0eeb28795d150 100644
+index 07a8de7abc4fef44eef291061bfe4cd30680f8e7..caacc5984c8f59c0c3b10e4a4577aab69454dc25 100644
 --- a/chrome/browser/ui/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/toolbar/BUILD.gn
 @@ -103,6 +103,10 @@ source_set("toolbar") {
@@ -22256,7 +22256,7 @@ index e2800acb61d9dafdb0bd581dc0dae9d5b491fa8c..8bea7e2766932ae657c8f7fd87e0eeb2
  
  source_set("impl") {
 diff --git a/chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn b/chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn
-index 7711eeb5856a38dc57e5eefaa55899de5f9db89d..1f7f09745e57e1fb114b6b162606d4c0a0ea7fd3 100644
+index 0fccdd169ce0846a8f94400ca3990e6a2d50668c..a65da2e3b00610d305ef3e678b435ddc2b24f8cd 100644
 --- a/chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn
 +++ b/chrome/browser/ui/toolbar/pinned_toolbar/BUILD.gn
 @@ -53,6 +53,10 @@ source_set("impl") {
@@ -23268,7 +23268,7 @@ index a3e7fba5b34257449b5b39ffd4b692da9db1a06e..b99bae409f3c5d425b4c627f59475c80
  inline constexpr char kOllamaBaseUrl[] = "aegis.ollama_base_url";
  inline constexpr char kOllamaModel[] = "aegis.ollama_model";
 diff --git a/chrome/test/BUILD.gn b/chrome/test/BUILD.gn
-index 6c52cdb404dc928de61b6d2e834c10d57c6e93f8..39cba8efee3f455136bb41f9c2530c11ef8fb0d6 100644
+index cbb62694434b61ff8b522e732fdfba2d1725e6ab..07ec58c6e9fc6d18549920e6008523c989c94780 100644
 --- a/chrome/test/BUILD.gn
 +++ b/chrome/test/BUILD.gn
 @@ -3680,6 +3680,11 @@ test("unit_tests") {
@@ -23284,7 +23284,7 @@ index 6c52cdb404dc928de61b6d2e834c10d57c6e93f8..39cba8efee3f455136bb41f9c2530c11
    # test dependencies. Do NOT add sources here -- new tests belong in a
    # dedicated, properly-scoped target. Kept last so an accidental
 diff --git a/chrome/test/data/webui/history/history_routing_test.ts b/chrome/test/data/webui/history/history_routing_test.ts
-index d7749d9accd089cd57c5a099c78f830789a97bc3..c2dd021126dcd86f1beca71fabef1344df2c1415 100644
+index 4dcb4be613463feb22dc8ac5c372efa39e87278d..92c7d89925b3087a205d69242f19961557f25533 100644
 --- a/chrome/test/data/webui/history/history_routing_test.ts
 +++ b/chrome/test/data/webui/history/history_routing_test.ts
 @@ -12,7 +12,12 @@ import {assertEquals, assertTrue} from 'chrome://webui-test/chai_assert.js';
@@ -23292,15 +23292,15 @@ index d7749d9accd089cd57c5a099c78f830789a97bc3..c2dd021126dcd86f1beca71fabef1344
  // </if>
  import {TestMock} from 'chrome://webui-test/test_mock.js';
 +// <if expr="_google_chrome or _is_chrome_for_testing">
- import {eventToPromise, isVisible, microtasksFinished} from 'chrome://webui-test/test_util.js';
+ import {eventToPromise, microtasksFinished} from 'chrome://webui-test/test_util.js';
 +// </if>
 +// <if expr="not _google_chrome and not _is_chrome_for_testing">
-+import {isVisible, microtasksFinished} from 'chrome://webui-test/test_util.js';
++import {microtasksFinished} from 'chrome://webui-test/test_util.js';
 +// </if>
  
  import {TestMetricsProxy} from './history_clusters/utils.js';
  import {TestHistoryBrowserProxy} from './test_browser_proxy.js';
-@@ -64,7 +69,13 @@ import {navigateTo} from './test_util.js';
+@@ -61,7 +66,13 @@ import {navigateTo} from './test_util.js';
        assertEquals(app.$.history, app.$.tabsContent.selectedItem);
  
        navigateTo('/syncedTabs', app);
@@ -23314,7 +23314,7 @@ index d7749d9accd089cd57c5a099c78f830789a97bc3..c2dd021126dcd86f1beca71fabef1344
  
        assertEquals('chrome://history/syncedTabs', window.location.href);
        await microtasksFinished();
-@@ -159,6 +170,34 @@ import {navigateTo} from './test_util.js';
+@@ -156,6 +167,34 @@ import {navigateTo} from './test_util.js';
          assertEquals('chrome://history/', window.location.href);
        }
      });
@@ -23349,7 +23349,7 @@ index d7749d9accd089cd57c5a099c78f830789a97bc3..c2dd021126dcd86f1beca71fabef1344
  
      // </if>
  
-@@ -216,6 +255,7 @@ import {navigateTo} from './test_util.js';
+@@ -213,6 +252,7 @@ import {navigateTo} from './test_util.js';
                  window.location.href);
            }
          });
@@ -34718,7 +34718,7 @@ index f84cd493059c10f0c0b7d44f45bbed8af4affa1a..1025854fc6bed105f1a0e6054a539769
    PrefetchURLLoaderServiceContext&
    prefetch_url_loader_service_context_for_testing() {
 diff --git a/content/browser/loader/url_loader_factory_utils.cc b/content/browser/loader/url_loader_factory_utils.cc
-index 11d6b8487b76bded94c4b901324accc05826facc..1d7bcd00122d1fafca22fa070295aa4dad2e934c 100644
+index c5788713120c3352639007ce823da4ccb51607d6..4581a6b3bbe84804fb9bc994bb3511a6edcce78f 100644
 --- a/content/browser/loader/url_loader_factory_utils.cc
 +++ b/content/browser/loader/url_loader_factory_utils.cc
 @@ -158,7 +158,10 @@ ContentClientParams::ContentClientParams(
@@ -34759,7 +34759,7 @@ index 11d6b8487b76bded94c4b901324accc05826facc..1d7bcd00122d1fafca22fa070295aa4d
  
  namespace {
 diff --git a/content/browser/loader/url_loader_factory_utils.h b/content/browser/loader/url_loader_factory_utils.h
-index 41e0227b3cb62a38638c36b14dcf84601f509ed4..98c2e5f09e1dce4558a57892e0080f3700665414 100644
+index aff2efb0cc7ff43558320ec1f967380fe7aa94ba..34ff59d441a3bf06519b4672d062587c7af9e5c2 100644
 --- a/content/browser/loader/url_loader_factory_utils.h
 +++ b/content/browser/loader/url_loader_factory_utils.h
 @@ -58,7 +58,13 @@ class CONTENT_EXPORT ContentClientParams final {
@@ -34877,7 +34877,7 @@ index 6516fbad4c5decb2b7ec7d0f66db78bf9b2c4d4b..7b2eb3707f6929c1adc6ce8ee488074b
  
   private:
 diff --git a/content/browser/preloading/prefetch/prefetch_url_loader_interceptor_unittest.cc b/content/browser/preloading/prefetch/prefetch_url_loader_interceptor_unittest.cc
-index 24de643a006c5bca6b77c0b41d58cf81ad5e9689..0869545e07f96d3eaed00828f4b15dca377712e4 100644
+index 8e38223944a5efc16230627a607d26f1124debfe..1dcf51e620e714542e6cdf9dce4d7b6e5f0e5246 100644
 --- a/content/browser/preloading/prefetch/prefetch_url_loader_interceptor_unittest.cc
 +++ b/content/browser/preloading/prefetch/prefetch_url_loader_interceptor_unittest.cc
 @@ -386,7 +386,7 @@ class PrefetchURLLoaderInterceptorTestBase : public PrefetchingMetricsTestBase {
@@ -34953,7 +34953,7 @@ index 24de643a006c5bca6b77c0b41d58cf81ad5e9689..0869545e07f96d3eaed00828f4b15dca
  
    auto prefetch_container = CreateSpeculationRulesPrefetchContainer(
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index ecdd16654af1ec8efd623ccb77d6424ed48824f5..afff0f6f29cbcc724b1fc5911126170505d1aec1 100644
+index d19a504aa6a1f8b5742d5c70a13c4af973ea5985..cdb638513d4735e27c96f5d5f91fddafe2f9fc0b 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
 @@ -2329,6 +2329,11 @@ NavigationRequest::~NavigationRequest() {
@@ -34969,10 +34969,10 @@ index ecdd16654af1ec8efd623ccb77d6424ed48824f5..afff0f6f29cbcc724b1fc59111261705
    // If |is_safe_to_delete_| is false, it means |this| is being deleted at an
    // unexpected time, more specifically a time that is likely to lead to
 diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
-index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b608672d8c4 100644
+index e1e301c646e8ca728396801d76475d8e876557c5..98f8f0e1b8af4f1cdf4785b338480e558bff4e7e 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
-@@ -2093,6 +2093,7 @@ class RenderFrameHostImpl::SubresourceLoaderFactoriesConfig {
+@@ -2054,6 +2054,7 @@ class RenderFrameHostImpl::SubresourceLoaderFactoriesConfig {
    static SubresourceLoaderFactoriesConfig ForLastCommittedNavigation(
        RenderFrameHostImpl& frame) {
      SubresourceLoaderFactoriesConfig result;
@@ -34980,17 +34980,17 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
      result.origin_ = frame.GetLastCommittedOrigin();
      result.isolation_info_ = frame.GetIsolationInfoForSubresources();
      result.client_security_state_ = frame.BuildClientSecurityState();
-@@ -2148,6 +2149,9 @@ class RenderFrameHostImpl::SubresourceLoaderFactoriesConfig {
-   static SubresourceLoaderFactoriesConfig ForPendingNavigation(
+@@ -2110,6 +2111,9 @@ class RenderFrameHostImpl::SubresourceLoaderFactoriesConfig {
        NavigationRequest& navigation_request) {
      SubresourceLoaderFactoriesConfig result;
+     result.committing_navigation_request_ = &navigation_request;
 +    result.document_context_.document_url = navigation_request.GetURL();
 +    result.document_context_.committing_navigation_id =
 +        navigation_request.GetNavigationId();
      result.origin_ = navigation_request.GetOriginToCommit().value();
      result.client_security_state_ =
          navigation_request.BuildClientSecurityStateForCommittedDocument();
-@@ -2255,6 +2259,10 @@ class RenderFrameHostImpl::SubresourceLoaderFactoriesConfig {
+@@ -2235,6 +2239,10 @@ class RenderFrameHostImpl::SubresourceLoaderFactoriesConfig {
        const SubresourceLoaderFactoriesConfig&) = delete;
  
    const url::Origin& origin() const { return origin_; }
@@ -35001,7 +35001,7 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
    const net::IsolationInfo& isolation_info() const { return isolation_info_; }
  
    network::mojom::ClientSecurityStatePtr GetClientSecurityState() const {
-@@ -2308,6 +2316,7 @@ class RenderFrameHostImpl::SubresourceLoaderFactoriesConfig {
+@@ -2292,6 +2300,7 @@ class RenderFrameHostImpl::SubresourceLoaderFactoriesConfig {
    SubresourceLoaderFactoriesConfig() = default;
  
    url::Origin origin_;
@@ -35009,47 +35009,39 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
    net::IsolationInfo isolation_info_;
    network::mojom::ClientSecurityStatePtr client_security_state_;
    mojo::Remote<network::mojom::CrossOriginEmbedderPolicyReporter>
-@@ -3841,7 +3850,8 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactory(
-           subresource_loader_factories_config,
+@@ -3832,6 +3841,7 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactory(
            "RFHI::CreateNetworkServiceDefaultFactory"),
        subresource_loader_factories_config.ukm_source_id(),
--      std::move(default_factory_receiver));
-+      std::move(default_factory_receiver),
-+      subresource_loader_factories_config.document_context());
+       std::move(default_factory_receiver),
++      subresource_loader_factories_config.document_context(),
+       subresource_loader_factories_config.committing_navigation_request());
  }
  
- std::unique_ptr<blink::PendingURLLoaderFactoryBundle>
-@@ -3956,7 +3966,8 @@ RenderFrameHostImpl::CreateURLLoaderFactoriesForIsolatedWorlds(
-     CreateNetworkServiceDefaultFactoryAndObserve(
+@@ -3948,6 +3958,7 @@ RenderFrameHostImpl::CreateURLLoaderFactoriesForIsolatedWorlds(
          std::move(factory_params),
          ukm::kInvalidSourceIdObj, /* isolated from page */
--        factory_remote.InitWithNewPipeAndPassReceiver());
-+        factory_remote.InitWithNewPipeAndPassReceiver(),
-+        config.document_context());
+         factory_remote.InitWithNewPipeAndPassReceiver(),
++        config.document_context(),
+         config.committing_navigation_request());
      result[isolated_world_origin] = std::move(factory_remote);
    }
-   return result;
-@@ -8707,7 +8718,8 @@ void RenderFrameHostImpl::UpdateSubresourceLoaderFactories() {
-             subresource_loader_factories_config,
+@@ -8800,6 +8811,7 @@ void RenderFrameHostImpl::UpdateSubresourceLoaderFactories() {
              "RFHI::UpdateSubresourceLoaderFactories"),
          subresource_loader_factories_config.ukm_source_id(),
--        default_factory_remote.InitWithNewPipeAndPassReceiver());
-+        default_factory_remote.InitWithNewPipeAndPassReceiver(),
-+        subresource_loader_factories_config.document_context());
+         default_factory_remote.InitWithNewPipeAndPassReceiver(),
++        subresource_loader_factories_config.document_context(),
+         subresource_loader_factories_config.committing_navigation_request());
    }
  
-   std::unique_ptr<blink::PendingURLLoaderFactoryBundle>
-@@ -10800,7 +10812,8 @@ RenderFrameHostImpl::CreateCrossOriginPrefetchLoaderFactoryBundle() {
-   bypass_redirect_checks = CreateNetworkServiceDefaultFactoryAndObserve(
+@@ -10916,6 +10928,7 @@ RenderFrameHostImpl::CreateCrossOriginPrefetchLoaderFactoryBundle() {
        std::move(factory_params),
        subresource_loader_factories_config.ukm_source_id(),
--      pending_default_factory.InitWithNewPipeAndPassReceiver());
-+      pending_default_factory.InitWithNewPipeAndPassReceiver(),
-+      subresource_loader_factories_config.document_context());
+       pending_default_factory.InitWithNewPipeAndPassReceiver(),
++      subresource_loader_factories_config.document_context(),
+       subresource_loader_factories_config.committing_navigation_request());
  
    return std::make_unique<blink::PendingURLLoaderFactoryBundle>(
-       std::move(pending_default_factory),
-@@ -13185,6 +13198,9 @@ void RenderFrameHostImpl::CommitNavigation(
+@@ -13331,6 +13344,9 @@ void RenderFrameHostImpl::CommitNavigation(
  
    std::unique_ptr<blink::PendingURLLoaderFactoryBundle>
        subresource_loader_factories;
@@ -35059,7 +35051,7 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
    if (!is_same_document || is_first_navigation) {
      recreate_default_url_loader_factory_after_network_service_crash_ = false;
      subresource_loader_factories =
-@@ -13226,7 +13242,11 @@ void RenderFrameHostImpl::CommitNavigation(
+@@ -13372,7 +13388,11 @@ void RenderFrameHostImpl::CommitNavigation(
                    browser_context, this, GetProcess()->GetDeprecatedID(),
                    subresource_loader_factories_config.origin(),
                    net::IsolationInfo(),
@@ -35072,7 +35064,7 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
  
        // If the renderer has webui bindings, then don't give it access to
        // network loader for security reasons.
-@@ -13264,6 +13284,9 @@ void RenderFrameHostImpl::CommitNavigation(
+@@ -13410,6 +13430,9 @@ void RenderFrameHostImpl::CommitNavigation(
        // Otherwise default to a Network Service-backed loader from the
        // appropriate NetworkContext.
        recreate_default_url_loader_factory_after_network_service_crash_ = true;
@@ -35082,17 +35074,15 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
  
        // Otherwise default to a Network Service-backed loader from the
        // appropriate NetworkContext.
-@@ -13273,7 +13296,8 @@ void RenderFrameHostImpl::CommitNavigation(
-                   subresource_loader_factories_config,
+@@ -13420,6 +13443,7 @@ void RenderFrameHostImpl::CommitNavigation(
                    "RFHI::CommitNavigation"),
                subresource_loader_factories_config.ukm_source_id(),
--              pending_default_factory.InitWithNewPipeAndPassReceiver());
-+              pending_default_factory.InitWithNewPipeAndPassReceiver(),
-+              subresource_loader_factories_config.document_context());
+               pending_default_factory.InitWithNewPipeAndPassReceiver(),
++              subresource_loader_factories_config.document_context(),
+               subresource_loader_factories_config
+                   .committing_navigation_request());
        subresource_loader_factories->set_bypass_redirect_checks(
-           bypass_redirect_checks);
-     }
-@@ -13352,7 +13376,11 @@ void RenderFrameHostImpl::CommitNavigation(
+@@ -13500,7 +13524,11 @@ void RenderFrameHostImpl::CommitNavigation(
                GetBrowserContext(), this, GetProcess()->GetDeprecatedID(),
                subresource_loader_factories_config.origin(),
                net::IsolationInfo(),
@@ -35105,7 +35095,7 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
            devtools_instrumentation::WillCreateURLLoaderFactoryParams::ForFrame(
                this));
        subresource_loader_factories->pending_scheme_specific_factories().emplace(
-@@ -13405,6 +13433,8 @@ void RenderFrameHostImpl::CommitNavigation(
+@@ -13553,6 +13581,8 @@ void RenderFrameHostImpl::CommitNavigation(
      // memory, this is intentionally shared for prefetch and keep-alive.
      scoped_refptr<network::SharedURLLoaderFactory>
          subresource_proxying_factory_bundle;
@@ -35113,8 +35103,8 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
 +        document_prefetch_pending_bundle;
      if (subresource_loader_factories) {
        base::ElapsedTimer subresource_proxying_timer;
-       // Clone the factory bundle for prefetch.
-@@ -13433,6 +13463,7 @@ void RenderFrameHostImpl::CommitNavigation(
+       // `PendingURLLoaderFactoryBundle::CreateFactory()` ignores
+@@ -13598,6 +13628,7 @@ void RenderFrameHostImpl::CommitNavigation(
        base::UmaHistogramMicrosecondsTimes(
            "Navigation.CreateSubresourceProxyingURLLoaderFactoryBundle.Duration",
            subresource_proxying_timer.Elapsed());
@@ -35122,7 +35112,7 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
      }
  
      // Set up the subresource loader factory to be passed to the renderer. It is
-@@ -13462,7 +13493,9 @@ void RenderFrameHostImpl::CommitNavigation(
+@@ -13627,7 +13658,9 @@ void RenderFrameHostImpl::CommitNavigation(
                                     ->frame_tree_node_id(),
                                 subresource_proxying_factory_bundle,
                                 weak_ptr_factory_.GetWeakPtr(),
@@ -35133,91 +35123,71 @@ index ae294eab673e6e39b3e536f0ce00ae447beec5d2..c0d35e8d4bb8a6b67b74be3ce4735b60
  
        navigation_request
            ->set_subresource_proxying_url_loader_service_bind_context(
-@@ -13605,13 +13638,16 @@ void RenderFrameHostImpl::FailedNavigation(
-   std::unique_ptr<blink::PendingURLLoaderFactoryBundle>
-       subresource_loader_factories;
-   mojo::PendingRemote<network::mojom::URLLoaderFactory> default_factory_remote;
-+  auto failed_navigation_config =
-+      SubresourceLoaderFactoriesConfig::ForPendingNavigation(
-+          *navigation_request);
-   bool bypass_redirect_checks = CreateNetworkServiceDefaultFactoryAndObserve(
-       CreateURLLoaderFactoryParamsForMainWorld(
--          SubresourceLoaderFactoriesConfig::ForPendingNavigation(
--              *navigation_request),
-+          failed_navigation_config,
-           "RFHI::FailedNavigation"),
+@@ -13778,6 +13811,7 @@ void RenderFrameHostImpl::FailedNavigation(
+           subresource_loader_factories_config, "RFHI::FailedNavigation"),
        ukm::kInvalidSourceIdObj,
--      default_factory_remote.InitWithNewPipeAndPassReceiver());
-+      default_factory_remote.InitWithNewPipeAndPassReceiver(),
-+      failed_navigation_config.document_context());
+       default_factory_remote.InitWithNewPipeAndPassReceiver(),
++      subresource_loader_factories_config.document_context(),
+       subresource_loader_factories_config.committing_navigation_request());
    subresource_loader_factories =
        std::make_unique<blink::PendingURLLoaderFactoryBundle>(
-           std::move(default_factory_remote),
-@@ -14554,9 +14590,12 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactoryAndObserve(
-     network::mojom::URLLoaderFactoryParamsPtr params,
+@@ -14847,9 +14881,12 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactoryAndObserve(
      ukm::SourceIdObj ukm_source_id,
      mojo::PendingReceiver<network::mojom::URLLoaderFactory>
--        default_factory_receiver) {
-+        default_factory_receiver,
+         default_factory_receiver,
 +    const ContentBrowserClient::DocumentURLLoaderFactoryContext&
-+        document_context) {
++        document_context,
+     NavigationRequest* committing_navigation_request) {
    bool bypass_redirect_checks = CreateNetworkServiceDefaultFactoryInternal(
--      std::move(params), ukm_source_id, std::move(default_factory_receiver));
-+      std::move(params), ukm_source_id, std::move(default_factory_receiver),
-+      document_context);
+       std::move(params), ukm_source_id, std::move(default_factory_receiver),
++      document_context,
+       committing_navigation_request);
  
    // Add a disconnect handler when Network Service is running
-   // out-of-process.
-@@ -14594,7 +14633,9 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactoryInternal(
-     network::mojom::URLLoaderFactoryParamsPtr params,
+@@ -14889,6 +14926,8 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactoryInternal(
      ukm::SourceIdObj ukm_source_id,
      mojo::PendingReceiver<network::mojom::URLLoaderFactory>
--        default_factory_receiver) {
-+        default_factory_receiver,
+         default_factory_receiver,
 +    const ContentBrowserClient::DocumentURLLoaderFactoryContext&
-+        document_context) {
++        document_context,
+     NavigationRequest* committing_navigation_request) {
    CHECK(params->request_initiator_origin_lock.has_value());
    const url::Origin request_initiator =
-       params->request_initiator_origin_lock.value();
-@@ -14612,7 +14653,9 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactoryInternal(
+@@ -14952,8 +14991,8 @@ bool RenderFrameHostImpl::CreateNetworkServiceDefaultFactoryInternal(
        url_loader_factory::ContentClientParams(
            GetBrowserContext(), this, GetProcess()->GetDeprecatedID(),
            request_initiator, isolation_info, ukm_source_id,
--          &bypass_redirect_checks),
-+          &bypass_redirect_checks,
-+          document_context.committing_navigation_id,
-+          /*navigation_response_task_runner=*/nullptr, document_context),
+-          &bypass_redirect_checks, /*navigation_id=*/std::nullopt,
+-          std::move(proxy_task_runner)),
++          &bypass_redirect_checks, document_context.committing_navigation_id,
++          std::move(proxy_task_runner), document_context),
        devtools_instrumentation::WillCreateURLLoaderFactoryParams::ForFrame(
            this));
    return bypass_redirect_checks;
 diff --git a/content/browser/renderer_host/render_frame_host_impl.h b/content/browser/renderer_host/render_frame_host_impl.h
-index eb00c10c38deab3cfc01726426394eef26df7b8c..4ad7d383bd00b957ebafbd782f4fb0ccbf6c6a2b 100644
+index 64e9582d847bef08c0a03ce4471cc1ef520cf804..dd8fd0624289591b841680bcd03e0638ea8ef66f 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.h
 +++ b/content/browser/renderer_host/render_frame_host_impl.h
-@@ -3672,7 +3672,9 @@ class CONTENT_EXPORT RenderFrameHostImpl
-       network::mojom::URLLoaderFactoryParamsPtr params,
+@@ -3670,6 +3670,8 @@ class CONTENT_EXPORT RenderFrameHostImpl
        ukm::SourceIdObj ukm_source_id,
        mojo::PendingReceiver<network::mojom::URLLoaderFactory>
--          default_factory_receiver);
-+          default_factory_receiver,
+           default_factory_receiver,
 +      const ContentBrowserClient::DocumentURLLoaderFactoryContext&
-+          document_context);
++          document_context,
+       NavigationRequest* committing_navigation_request = nullptr);
  
    // Asks an appropriate `NetworkService` to create a new URLLoaderFactory with
-   // the given `params` and binds the factory to the `default_factory_receiver`.
-@@ -3689,7 +3691,9 @@ class CONTENT_EXPORT RenderFrameHostImpl
-       network::mojom::URLLoaderFactoryParamsPtr params,
+@@ -3689,6 +3691,8 @@ class CONTENT_EXPORT RenderFrameHostImpl
        ukm::SourceIdObj ukm_source_id,
        mojo::PendingReceiver<network::mojom::URLLoaderFactory>
--          default_factory_receiver);
-+          default_factory_receiver,
+           default_factory_receiver,
 +      const ContentBrowserClient::DocumentURLLoaderFactoryContext&
-+          document_context);
++          document_context,
+       NavigationRequest* committing_navigation_request = nullptr);
  
    // Returns true if the ExecuteJavaScript() API can be used on this host.
-   // The checks do not apply to ExecuteJavaScriptInIsolatedWorld, nor to
 diff --git a/content/public/browser/content_browser_client.cc b/content/public/browser/content_browser_client.cc
-index b6dce94f52ac176d7667a15402ad09b224c4a098..53fa92736af79848915057f06299c126c246b6c4 100644
+index ae66a1de9aeb3bb35e6da28bf668c3ee93fcdcf5..6ab4c8c223cf0bd10e92b17873069621d520b1b0 100644
 --- a/content/public/browser/content_browser_client.cc
 +++ b/content/public/browser/content_browser_client.cc
 @@ -1130,10 +1130,17 @@ void ContentBrowserClient::WillCreateURLLoaderFactory(
@@ -35240,18 +35210,18 @@ index b6dce94f52ac176d7667a15402ad09b224c4a098..53fa92736af79848915057f06299c126
    return false;
  }
 diff --git a/content/public/browser/content_browser_client.h b/content/public/browser/content_browser_client.h
-index 2aac1c8d59704281ce8b02146a5813969cd602f8..8c39e6df713acf0099255e4db986f6e710c7016b 100644
+index 50dbe195eee9a8d7913c5461915d1f8801154ac6..d3888e568f8a3442e0cb6eac289789b9974c5771 100644
 --- a/content/public/browser/content_browser_client.h
 +++ b/content/public/browser/content_browser_client.h
-@@ -95,6 +95,7 @@
+@@ -93,6 +93,7 @@
  #include "third_party/blink/public/mojom/on_device_translation/translation_manager.mojom-forward.h"
  #include "third_party/blink/public/mojom/origin_trials/origin_trials_settings.mojom-forward.h"
  #include "third_party/blink/public/mojom/payments/secure_payment_confirmation_service.mojom-forward.h"
 +#include "url/gurl.h"
  #include "third_party/blink/public/mojom/worker/shared_worker_info.mojom.h"
+ #include "third_party/blink/public/public_buildflags.h"
  #include "ui/base/clipboard/clipboard_metadata.h"
- #include "ui/base/page_transition_types.h"
-@@ -1921,6 +1922,22 @@ class CONTENT_EXPORT ContentBrowserClient {
+@@ -1945,6 +1946,22 @@ class CONTENT_EXPORT ContentBrowserClient {
      kEarlyHints,
    };
  
@@ -35274,7 +35244,7 @@ index 2aac1c8d59704281ce8b02146a5813969cd602f8..8c39e6df713acf0099255e4db986f6e7
    // Allows the embedder to intercept URLLoaderFactory interfaces used by the
    // content layer to request resources from (usually) the network service.
    //
-@@ -2035,7 +2052,17 @@ class CONTENT_EXPORT ContentBrowserClient {
+@@ -2063,7 +2080,17 @@ class CONTENT_EXPORT ContentBrowserClient {
        bool* disable_secure_dns,
        network::mojom::URLLoaderFactoryOverridePtr* factory_override,
        scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
@@ -35294,7 +35264,7 @@ index 2aac1c8d59704281ce8b02146a5813969cd602f8..8c39e6df713acf0099255e4db986f6e7
    // Returns true when the embedder wants to intercept a websocket connection.
    virtual bool WillInterceptWebSocket(RenderFrameHost* frame);
 diff --git a/content/test/url_loader_interceptor_browsertest.cc b/content/test/url_loader_interceptor_browsertest.cc
-index a3e3d3f4767813a3b18c3aff90322d842c39d20e..3ec70fe110b57c2662bfa61d64e8828558eac7b0 100644
+index cfb1273f220f2f8fed7a494a779991fc6c2ec4ba..9c903bc373dc800568d9077cd8959a00b9707516 100644
 --- a/content/test/url_loader_interceptor_browsertest.cc
 +++ b/content/test/url_loader_interceptor_browsertest.cc
 @@ -176,7 +176,9 @@ class TestBrowserClientWithHeaderClient
@@ -35408,7 +35378,7 @@ index 3e0dcc4e99474a2aca9ea43330fb8c23052fcee0..39b4f143180050ef9fb749e4577325e2
    mojo::Receiver<mojom::CustomProxyConfigClient> receiver_;
    mojo::Remote<mojom::CustomProxyConnectionObserver> observer_;
 diff --git a/services/network/network_service_proxy_delegate_unittest.cc b/services/network/network_service_proxy_delegate_unittest.cc
-index 105c49784d907fe4c3a8f961a8082044680b1fdd..b9567323881c927e652c1c1fa88112321f595465 100644
+index 936e2132c424110eb66b9e55cf81e3dc7b3c3a4b..70ca924c59353bcf1b99120647ce9deb558e2a4d 100644
 --- a/services/network/network_service_proxy_delegate_unittest.cc
 +++ b/services/network/network_service_proxy_delegate_unittest.cc
 @@ -122,6 +122,20 @@ class NetworkServiceProxyDelegateTest : public testing::Test {
@@ -35531,7 +35501,7 @@ index 105c49784d907fe4c3a8f961a8082044680b1fdd..b9567323881c927e652c1c1fa8811232
    mojo::Remote<mojom::CustomProxyConfigClient> client;
    auto delegate = std::make_unique<NetworkServiceProxyDelegate>(
 diff --git a/services/network/public/mojom/network_context.mojom b/services/network/public/mojom/network_context.mojom
-index 858f61f3879b8b5a00b1e950f7b0bf883ab74bd1..b8be21cebc570e3e5b66e0c9a3694b971dec066f 100644
+index 13555304ffcdc1decf9b5da8e86c09e75fa796e1..188524376941aca9ee58b55ced7207497f38c45c 100644
 --- a/services/network/public/mojom/network_context.mojom
 +++ b/services/network/public/mojom/network_context.mojom
 @@ -181,9 +181,27 @@ interface CookieStoreReadyCallback {
@@ -35564,7 +35534,7 @@ index 858f61f3879b8b5a00b1e950f7b0bf883ab74bd1..b8be21cebc570e3e5b66e0c9a3694b97
  
  // Sent by TrustedURLLoaderHeaderClient to perform modifications for a request.
 diff --git a/tools/metrics/histograms/metadata/sql/histograms.xml b/tools/metrics/histograms/metadata/sql/histograms.xml
-index 23c843f420208c8c50ce545eb45e2e01846719fd..5acb5c2c34e790df26affe25f7aa34c30f257259 100644
+index 25d56000004711c638c9da4b98e8e22dc87ace1b..405d9b0fb6cc009a462ecb64239f01cea2e95400 100644
 --- a/tools/metrics/histograms/metadata/sql/histograms.xml
 +++ b/tools/metrics/histograms/metadata/sql/histograms.xml
 @@ -33,6 +33,7 @@ chromium-metrics-reviews@google.com.

@@ -77,6 +77,11 @@ Source: supported by source or the product contract. Partial: defined difference
 | Desktop internal addresses, icons and branding | Source | Source | Not ported | Not ported |
 | Per-site city, language and time zone | Source | Source | Source | Partial |
 | Per-site shared location and permissions | Source | Partial | Source | Partial |
+| Windows installation, repair and uninstall progress | Not ported | Source | Not ported | Not ported |
+| Fragmented MP4 playback with H.264 and AAC on Windows | Not ported | Source | Not ported | Not ported |
+| System H.264 and AAC decoding | Source | Source | Source | System |
+| macOS passkey keychain access | Source | System | System | System |
+| Android web passkeys and credential selection | System | System | Source | System |
 
 ## iOS scope and evidence
 
@@ -631,5 +636,45 @@ iOS Simulator evidence：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](..
 Source：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/BrowserKit/BrowserSession.swift](../apps/ios/BrowserKit/BrowserSession.swift)
 
 iOS Simulator evidence：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
+
+### Windows installation, repair and uninstall progress
+
+`windows-installer-progress` — This contract is scoped to Windows and does not register the same implementation here.
+
+Source：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+Runtime acceptance not completed for this item in this work。
+
+### Fragmented MP4 playback with H.264 and AAC on Windows
+
+`windows-mp4-playback` — This contract is scoped to Windows and does not register the same implementation here.
+
+Source：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+Runtime acceptance not completed for this item in this work。
+
+### System H.264 and AAC decoding
+
+`platform-media-decoders` — Playback uses WebKit and the system media frameworks.
+
+Source：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
+
+Runtime acceptance not completed for this item in this work。
+
+### macOS passkey keychain access
+
+`macos-passkey-keychain` — iOS requests system authentication through WebKit.
+
+Source：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
+
+Runtime acceptance not completed for this item in this work。
+
+### Android web passkeys and credential selection
+
+`android-credential-manager` — WebKit requests iOS system authentication.
+
+Source：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
+
+Runtime acceptance not completed for this item in this work。
 
 Maintenance: edit the JSON, run `node scripts/check-platform-features.mjs --write` to generate all three pages, then run `node scripts/check-platform-features.mjs`. A new release-contract feature fails repository checks until every platform has a recorded status and explanation.

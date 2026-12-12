@@ -334,7 +334,7 @@ index 27bcd0d11331cc53c2d675469b7b74dfc03f2d82..292f6729657e49a4fc2817851ec50e14
  
      @Test
 diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
-index cee794d4ba744337bee9607930d8b123e0d40198..0e904971bf560ff8704c35f88790d8fef6cff905 100644
+index 712024df71ec05a584b45854fd37addd035d5156..1694492e2de1d10831c021ac0db69d423aeb6626 100644
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 @@ -4617,6 +4617,12 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
@@ -351,7 +351,7 @@ index cee794d4ba744337bee9607930d8b123e0d40198..0e904971bf560ff8704c35f88790d8fe
          Using connection service
        </message>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
-index ca259efd27e0d5be2a8c5eec5925497d65538199..3834aa0b7524309e962feb863cf1a3080e528a04 100644
+index 17284d9e8f56d958389932ee37c8f68596701c84..75c76a2ace53f03f671cd6f76b12d5b64393a314 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
 @@ -2230,4 +2230,6 @@
@@ -362,7 +362,7 @@ index ca259efd27e0d5be2a8c5eec5925497d65538199..3834aa0b7524309e962feb863cf1a308
 +<translation id="4069399556878117993">当前没有可用节点（未回退至直连）</translation>
  </translationbundle>
 diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
-index 017ff82aeb69b4104b20afdadae3dd2550802db0..bc29751ccd277b12aba8cffdfa637034c7369f14 100644
+index 3e21635557b9479b90696437fc62778b3052d164..5cdadc7a871b87f0a2d18d21472ac051fb6e11d5 100644
 --- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 +++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
 @@ -2232,4 +2232,6 @@

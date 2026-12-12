@@ -29,7 +29,7 @@ Subject: [PATCH] Enable process-owned signed macOS updates and About checks
  create mode 100644 chrome/browser/ui/webui/help/version_updater_aegis_mac.mm
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index be8972340554d207e9c6a0c99d1dbe20823a3936..bafdbd07e84df7c6c2eaab7b74ea92765165d30d 100644
+index 3b7c76cb30c116f03de220409be31bf429bd38fe..e4b3f66fb4904da7223715f2e831424bcc777445 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -1806,6 +1806,7 @@ source_set("core") {
@@ -41,7 +41,7 @@ index be8972340554d207e9c6a0c99d1dbe20823a3936..bafdbd07e84df7c6c2eaab7b74ea9276
        "app_controller_mac.mm",
        "browser_process_platform_part_mac.mm",
 diff --git a/chrome/browser/chrome_browser_main_mac.mm b/chrome/browser/chrome_browser_main_mac.mm
-index b269f1610a55d31aa58beab694fa7cbb214b58d1..d65027bcf75ea2bd81a2e274e3402ce1a3a0f6a1 100644
+index 091cd3a0f3af2d856b9f94262378f689326f6c04..5ff1d3ce8a468d2888180d4f5defd0f21ae543b5 100644
 --- a/chrome/browser/chrome_browser_main_mac.mm
 +++ b/chrome/browser/chrome_browser_main_mac.mm
 @@ -28,6 +28,7 @@
@@ -362,7 +362,7 @@ index 0000000000000000000000000000000000000000..dae5b3e1ab298f78ec9cad52825ab390
 +}
 +}  // namespace aegis
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index 69f1ec35ea61e97cb8a1114c33de34f072e548ea..ea0823db6f563b7868a507ef728c7d32c99f1f17 100644
+index a668ecbe890da8e40b0881dba9280d3bb3d888b0..b673b5851331dff1d79c3a50f1b4513c9f01fde9 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -78,10 +78,12 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -379,7 +379,7 @@ index 69f1ec35ea61e97cb8a1114c33de34f072e548ea..ea0823db6f563b7868a507ef728c7d32
        <cr-button id="aegisCheckUpdate" @click="${this.onAegisCheckUpdateClick_}"
            ?disabled="${this.shouldShowThrobber_() || this.shouldShowAegisUpdate_()}">$i18n{aegisCheckUpdate}</cr-button>
 diff --git a/chrome/browser/resources/settings/about_page/about_page.ts b/chrome/browser/resources/settings/about_page/about_page.ts
-index a2ebc2f3bd8fcba3c481d2f6989b81f28ef2244f..dcf5b798fc23e7faba467e019b2349734e2d034e 100644
+index 7555e5e6dfbf5b675a53b46afde1626da3d1a83c..c86d8f4b34462b7df6cf69f2c6df192eb3cda656 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.ts
 @@ -234,7 +234,7 @@ export class SettingsAboutPageElement extends SettingsAboutPageElementBase
@@ -416,7 +416,7 @@ index 1f9ef2349186371017067cf9730e7669ff3cf641..68ca0afcb6b96391fa90e51eab358322
  
    // <if expr="_google_chrome and is_macosx">
 diff --git a/chrome/browser/ui/safety_hub/BUILD.gn b/chrome/browser/ui/safety_hub/BUILD.gn
-index a4ef797202ca1ef2671660ef5161f80d73ed78a3..02dc22c94c2c4980ff9cfe48fa8449b8c13c0428 100644
+index 09f06cbdc25d59fd04a42049092742e9f2225434..5b0fde203a8ae084b2a2948118e6753edafe649d 100644
 --- a/chrome/browser/ui/safety_hub/BUILD.gn
 +++ b/chrome/browser/ui/safety_hub/BUILD.gn
 @@ -119,6 +119,10 @@ source_set("impl") {

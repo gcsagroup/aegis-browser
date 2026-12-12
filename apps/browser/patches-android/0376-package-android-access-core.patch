@@ -35,7 +35,7 @@ index 0000000000000000000000000000000000000000..64133ac3f21008f790cc86342d25d7b3
 +  sources = [ "$_input_dir/AegisAccessNotices.txt" ]
 +}
 diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
-index 2df9c6c20a465adb3c9c21da9bde7b347d9ca655..48bef3b25eb6ee633a48f8901419dac2cc8320b1 100644
+index 8409d20b534e47b629894ac820a6bb1aaeda70f3..351ded50ada49fec8864ba45b37215c20e8b9edf 100644
 --- a/chrome/android/chrome_public_apk_tmpl.gni
 +++ b/chrome/android/chrome_public_apk_tmpl.gni
 @@ -510,6 +510,16 @@ template("chrome_common_apk_or_module_tmpl") {

@@ -27,7 +27,7 @@ index 0e504ed62f2f5f97e23c25d8efbda8bac729c80a..bcec3390f53e8bdbb2520b337fedc014
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/chrome/test/data/webui/settings/people_page_test.ts b/chrome/test/data/webui/settings/people_page_test.ts
-index fb042dbaeac34010faa7ac3ce366ae2b73815541..2778c5beeb1e34bee9b6774f03e560a6655dd2c2 100644
+index f88fc2762bc9d407a3ff271c3129a5a108aa52a3..ad24467d286e77221015dd402a308495d2178c24 100644
 --- a/chrome/test/data/webui/settings/people_page_test.ts
 +++ b/chrome/test/data/webui/settings/people_page_test.ts
 @@ -530,7 +530,7 @@ suite('AegisLocalProfileOnly', function() {

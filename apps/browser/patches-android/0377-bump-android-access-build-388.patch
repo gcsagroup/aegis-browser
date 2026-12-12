@@ -13,15 +13,15 @@ Content-Transfer-Encoding: 8bit
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
-index 809547866ec6836e7f614204a48e5bb80e458e21..5f05c01d798a847c66a9dd2d9e9912289a2dc830 100644
+index 411de7288465f41587a72cb8c7d7cd96f925b8e8..5f05c01d798a847c66a9dd2d9e9912289a2dc830 100644
 --- a/chrome/browser/ui/webui/help/aegis_github_update.h
 +++ b/chrome/browser/ui/webui/help/aegis_github_update.h
 @@ -21,8 +21,8 @@ class SimpleURLLoader;
  
  namespace aegis {
  // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
--inline constexpr char kProductVersion[] = "9.2.0.381";
--inline constexpr char kProductVersionLabel[] = "Ver 9.2 (381)";
+-inline constexpr char kProductVersion[] = "9.2.0.384";
+-inline constexpr char kProductVersionLabel[] = "Ver 9.2 (384)";
 +inline constexpr char kProductVersion[] = "10.0.0.388";
 +inline constexpr char kProductVersionLabel[] = "Ver 10.0 (388)";
  inline constexpr char kReleaseAPI[] =

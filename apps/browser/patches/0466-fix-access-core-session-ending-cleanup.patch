@@ -6,7 +6,7 @@ Subject: [PATCH] fix(access): reap owned cores during macOS session ending
 ---
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 567355e1c70903f6dac2e1d30e857c9bea96bd59..2de5a53c2a67e0942de40fb75037f0803fdbe04c 100644
+index 2bee608c95e6d84db87bd70b14da6618bc4601bd..031bfff9b1997984ee4fb9f203851591743705f3 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -1826,6 +1826,7 @@ source_set("core") {
@@ -400,7 +400,7 @@ index a861e3408f04f5ec681db9ffe867008840949333..9271bee64864ebaea15f40ee8f3a2839
    AccessLocalCoreManager manager(Input("hold-tunnel"));
    base::test::TestFuture<AccessLocalCoreReady> prepared;
 diff --git a/chrome/browser/browser_process_impl.cc b/chrome/browser/browser_process_impl.cc
-index 3c239c749d67e210eaf75a8255f1f3380b8f1b01..cd642b34471bbfed5b9af3c272bad83b67410749 100644
+index f0c512664f53a8aeda397756dad0d7d5101f654d..aa3716757910102264bff6f508a08efca18f7e70 100644
 --- a/chrome/browser/browser_process_impl.cc
 +++ b/chrome/browser/browser_process_impl.cc
 @@ -171,6 +171,7 @@

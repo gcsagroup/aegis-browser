@@ -360,7 +360,7 @@ index 039be40b0d729ea18fa43ea80ff59edff3f8e65d..420dc3fb904850ed05469672550cdd06
    if (!validator.Install(wire.sequence, snapshot)) return std::nullopt;
    return DecodedAccessRouteSnapshot{std::move(owner), wire.incarnation,
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 0f41aba7e11f215961ec88f7d035aa373fe5ff61..05b44fe4fd5106c1e021d8305f7aaef106541e98 100644
+index c95b1c02dfa6c1732744434edfcd5cb56d4a90e8..aef2322b386e0a68b68d040f1c01a85ecec91908 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -1192,6 +1192,9 @@ void NetworkContext::InstallAegisAccessSnapshot(

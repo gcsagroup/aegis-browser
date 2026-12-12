@@ -1327,7 +1327,7 @@ index 84f92128d5109d28868b4208a3cc359c1a760943..a0b8f35099c7917c61968866f5d78f20
    uint64_t access_revision_ = 0;
    std::optional<aegis::access::AccessSiteProxyBubbleSnapshot> access_snapshot_;
 diff --git a/content/browser/browser_context.cc b/content/browser/browser_context.cc
-index 13e83a92e2a228ebc649e6c3d3a35934ce613436..de9d47d6f84b3d91fc8ef7e90cd4d7ed21bbf20a 100644
+index ef1e76c8b91238f7025ab925e7f34146e149bfa3..e940c8741716ab589e85550a30ce8912127f7bed 100644
 --- a/content/browser/browser_context.cc
 +++ b/content/browser/browser_context.cc
 @@ -191,6 +191,27 @@ void BrowserContext::GarbageCollectStoragePartitions(
@@ -1391,7 +1391,7 @@ index e45956bcea4a60f501c6b330b941b158bd9832ce..4dcd831d382ac5f14405607cf4f92f00
    mojo::PendingRemote<network::mojom::URLLoaderNetworkServiceObserver>
        url_loader_network_service_observer =
 diff --git a/content/browser/webtransport/web_transport_connector_impl.cc b/content/browser/webtransport/web_transport_connector_impl.cc
-index 91b2cc9864b48b63a04eed3f1159dfefe1f08b24..0370e84e9e0334e6d21d74104c0b74c908d6db72 100644
+index da4a6b10e70dc46d17fdebb2f7a04008e8fc69d3..11e87447924c3a6cfc52befe339165435364b990 100644
 --- a/content/browser/webtransport/web_transport_connector_impl.cc
 +++ b/content/browser/webtransport/web_transport_connector_impl.cc
 @@ -4,6 +4,9 @@
@@ -1442,12 +1442,12 @@ index fa36ef7444db2805503767dbd9e50ec9352cd285..2e30b491e93b9c5600a32d1302b0fc2a
    virtual scoped_refptr<network::SharedURLLoaderFactory> GetURLLoaderFactory();
  
 diff --git a/net/base/proxy_chain.h b/net/base/proxy_chain.h
-index 3f3d20a68fb7bdf4f071a5f8889a16f5a756fda7..6c65779998a6f106fbc03fa404033b8a3fc7a54f 100644
+index 90036055215350b912075224ad7f42f6d1ce9d6a..5f129d96aaf5c0af9c8eb8f98078d58e256e233c 100644
 --- a/net/base/proxy_chain.h
 +++ b/net/base/proxy_chain.h
-@@ -198,6 +198,9 @@ class NET_EXPORT ProxyChain {
-   }
-   int ip_protection_chain_id() const { return ip_protection_chain_id_; }
+@@ -166,6 +166,9 @@ class NET_EXPORT ProxyChain {
+   // Returns true if a proxy server list is available.
+   bool IsValid() const { return proxy_server_list_.has_value(); }
  
 +  // A negative opaque id is reserved for a credentialed account-node route.
 +  bool is_aegis_account_node() const { return opaque_data_.value_or(0) < 0; }
@@ -1456,7 +1456,7 @@ index 3f3d20a68fb7bdf4f071a5f8889a16f5a756fda7..6c65779998a6f106fbc03fa404033b8a
  
    friend bool operator==(const ProxyChain&, const ProxyChain&) = default;
 diff --git a/net/http/http_stream_factory_job_controller.cc b/net/http/http_stream_factory_job_controller.cc
-index f74e25cffe6c2d100d34cabd5328f9a751ec21c3..83ad98c07d2d54fd7c8fa084c057f6163b0d601e 100644
+index 1371c122de4cc3972fbd94c7d06d1f46cc4d3feb..da5d76a491c9662397df8e9dfa35247a8aebfa17 100644
 --- a/net/http/http_stream_factory_job_controller.cc
 +++ b/net/http/http_stream_factory_job_controller.cc
 @@ -843,6 +843,20 @@ int HttpStreamFactory::JobController::DoResolveProxy() {
@@ -1481,11 +1481,11 @@ index f74e25cffe6c2d100d34cabd5328f9a751ec21c3..83ad98c07d2d54fd7c8fa084c057f616
      const auto& chain = request_info_.access_proxy_route->proxy_chain();
      if (!chain.GetProxyServer(0).is_http()) {
 diff --git a/net/proxy_resolution/proxy_host_matching_rules.cc b/net/proxy_resolution/proxy_host_matching_rules.cc
-index 569a1f231eeaede9ad4fc3bc0895b520c09a5ea5..edb360f489812b47adf837145d354a81fd7c96b9 100644
+index ef1c9de169e812069ba5ba8e810b9134d068c8e0..fe294b966d378592beb9f79681fdfd72e5812d5e 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules.cc
 +++ b/net/proxy_resolution/proxy_host_matching_rules.cc
-@@ -70,6 +70,29 @@ bool IsIPv4MappedLoopback(const GURL& url) {
-   return ip_address.bytes()[12] == 127;
+@@ -97,6 +97,29 @@ bool IsUnspecifiedIP(const GURL& url) {
+          ConvertIPv4MappedIPv6ToIPv4(ip_address).IsZero();
  }
  
 +// Proxy rules are copied across Mojo by serializing each rule to a string.
@@ -1514,7 +1514,7 @@ index 569a1f231eeaede9ad4fc3bc0895b520c09a5ea5..edb360f489812b47adf837145d354a81
  class BypassSimpleHostnamesRule : public SchemeHostPortMatcherRule {
   public:
    BypassSimpleHostnamesRule() = default;
-@@ -119,6 +142,12 @@ std::unique_ptr<SchemeHostPortMatcherRule> ParseRule(
+@@ -146,6 +169,12 @@ std::unique_ptr<SchemeHostPortMatcherRule> ParseRule(
      return std::make_unique<SubtractImplicitBypassesRule>();
    }
  
@@ -1527,7 +1527,7 @@ index 569a1f231eeaede9ad4fc3bc0895b520c09a5ea5..edb360f489812b47adf837145d354a81
    return SchemeHostPortMatcherRule::FromUntrimmedRawString(raw_untrimmed);
  }
  
-@@ -215,6 +244,10 @@ bool ProxyHostMatchingRules::AddRuleFromString(std::string_view raw_untrimmed) {
+@@ -242,6 +271,10 @@ bool ProxyHostMatchingRules::AddRuleFromString(std::string_view raw_untrimmed) {
    return false;
  }
  
@@ -1539,7 +1539,7 @@ index 569a1f231eeaede9ad4fc3bc0895b520c09a5ea5..edb360f489812b47adf837145d354a81
    matcher_.AddAsLastRule(std::make_unique<SubtractImplicitBypassesRule>());
  }
 diff --git a/net/proxy_resolution/proxy_host_matching_rules.h b/net/proxy_resolution/proxy_host_matching_rules.h
-index 50ae59619c21bafa5ef120d972b05ecfc60fd311..3b3f114f42ee83033dbd0d47991daa3125a60ba3 100644
+index 8d23982a6b56d7ad3695f515ef75ff30cf970f2a..0dc720d740d297f799b4bbada36c6b1c11ab85a6 100644
 --- a/net/proxy_resolution/proxy_host_matching_rules.h
 +++ b/net/proxy_resolution/proxy_host_matching_rules.h
 @@ -88,6 +88,10 @@ class NET_EXPORT ProxyHostMatchingRules {
@@ -1590,20 +1590,20 @@ index 84c03f84e7bd267379cebe3e1c4d1b1befbecd1b..b483b5b931bb4689da718e87b38060eb
  }
  
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index 05b44fe4fd5106c1e021d8305f7aaef106541e98..3383090391b578713e410a583453c16122187ffb 100644
+index aef2322b386e0a68b68d040f1c01a85ecec91908..0152534da7c8b405d60d6982241719d67086da4c 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
-@@ -118,6 +118,7 @@
- #include "net/traffic_annotation/network_traffic_annotation.h"
+@@ -126,6 +126,7 @@
+ #include "net/url_request/isolated_http_network_session.h"
  #include "net/url_request/static_http_user_agent_settings.h"
  #include "net/url_request/url_request.h"
 +#include "net/proxy_resolution/proxy_info.h"
  #include "net/url_request/url_request_context.h"
  #include "net/url_request/url_request_context_builder.h"
- #include "services/network/brokered_client_socket_factory.h"
-@@ -2335,6 +2336,18 @@ void NetworkContext::CreateWebTransport(
-         net::WebTransportError(net::ERR_NETWORK_ACCESS_REVOKED));
-     return;
+ #include "net/url_request/url_request_http_transaction_factory_override.h"
+@@ -2741,6 +2742,18 @@ void NetworkContext::CreateWebTransport(
+       return;
+     }
    }
 +  // HTTP/3 WebTransport cannot use the account's CONNECT node. Check the
 +  // live exact-site configuration at admission as well as on config changes.
@@ -1620,7 +1620,7 @@ index 05b44fe4fd5106c1e021d8305f7aaef106541e98..3383090391b578713e410a583453c161
    web_transports_.insert(std::make_unique<WebTransport>(
        url, origin, key, fingerprints, application_protocols, congestion_control,
        anticipated_concurrent_incoming_unidirectional_streams,
-@@ -3063,7 +3076,34 @@ URLRequestContextOwner NetworkContext::MakeURLRequestContext(
+@@ -3485,7 +3498,34 @@ URLRequestContextOwner NetworkContext::MakeURLRequestContext(
      builder.set_proxy_delegate(std::make_unique<NetworkServiceProxyDelegate>(
          std::move(params_->initial_custom_proxy_config),
          std::move(params_->custom_proxy_config_client_receiver),
@@ -1828,7 +1828,7 @@ index 39b4f143180050ef9fb749e4577325e2acc06de3..5350ce1d83465a8f46bc599defe83888
    mojo::Receiver<mojom::CustomProxyConfigClient> receiver_;
    mojo::Remote<mojom::CustomProxyConnectionObserver> observer_;
 diff --git a/services/network/network_service_proxy_delegate_unittest.cc b/services/network/network_service_proxy_delegate_unittest.cc
-index b9567323881c927e652c1c1fa88112321f595465..bc1301aa71e7a75be786eacb089ab2cc16753aa7 100644
+index 70ca924c59353bcf1b99120647ce9deb558e2a4d..902bcba66f2cae7e12c839d356f8a4e6d5c45cd9 100644
 --- a/services/network/network_service_proxy_delegate_unittest.cc
 +++ b/services/network/network_service_proxy_delegate_unittest.cc
 @@ -257,6 +257,82 @@ void DoNotCallCallback(
@@ -1915,7 +1915,7 @@ index b9567323881c927e652c1c1fa88112321f595465..bc1301aa71e7a75be786eacb089ab2cc
    auto config = mojom::CustomProxyConfig::New();
    config->rules.ParseFromString("https://proxy");
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index d9b84f4627b3c590c7f601cb0feecf1360f77df7..559e33258319d4a8b0a1d7f780b255f0d30ccb31 100644
+index ddbf38112d297c74f5e3d76995108a3e2757aeb0..dc67cbe38e3aba02d44531aab9a2a0f58bb1f76f 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -2003,6 +2003,11 @@ void URLLoader::ContinueWithoutCertificate() {
@@ -1931,7 +1931,7 @@ index d9b84f4627b3c590c7f601cb0feecf1360f77df7..559e33258319d4a8b0a1d7f780b255f0
    client_cert_responder_receiver_.reset();
    url_request_->CancelWithError(net::ERR_SSL_CLIENT_AUTH_CERT_NEEDED);
 diff --git a/services/network/url_loader.h b/services/network/url_loader.h
-index a3a1e7eb85c72b7086f503439fca7597953fda16..b4af937f5b487d70072b436233a234555c0b3db4 100644
+index 91bf8130b9da073ef4afcec542647303a6192aea..9e61880420b09a147ce0e802ada83a8cbc362f30 100644
 --- a/services/network/url_loader.h
 +++ b/services/network/url_loader.h
 @@ -300,6 +300,9 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) URLLoader
@@ -1945,7 +1945,7 @@ index a3a1e7eb85c72b7086f503439fca7597953fda16..b4af937f5b487d70072b436233a23455
  
    static const void* const kUserDataKey;
 diff --git a/services/network/web_transport.h b/services/network/web_transport.h
-index 13b5d0a7dab158403ad0ea6ada1d911c823ae6c8..c4dc34f10e6b10f77bed954dfcf61c3e4dd69f82 100644
+index d634afa4e99ccbd08b6bdb0d8ad61fa871e44eda..ce45f620549395c4ae9f2051f03d6023ae7fe5f8 100644
 --- a/services/network/web_transport.h
 +++ b/services/network/web_transport.h
 @@ -79,6 +79,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) WebTransport final
@@ -1957,7 +1957,7 @@ index 13b5d0a7dab158403ad0ea6ada1d911c823ae6c8..c4dc34f10e6b10f77bed954dfcf61c3e
    // mojom::WebTransport implementation:
    void SendDatagram(base::span<const uint8_t> data,
 diff --git a/services/network/web_transport_unittest.cc b/services/network/web_transport_unittest.cc
-index d772fc73dc6fe86416c38712e3eebd6ac908beb7..b8c5ab64a8f0e8f69e8913c0a065a32fe79d6bf7 100644
+index c5ac2216f6fb434c1eda1ca69316e1453a795077..968012e62b24cd7c4937a1dd36dda9411b939c65 100644
 --- a/services/network/web_transport_unittest.cc
 +++ b/services/network/web_transport_unittest.cc
 @@ -520,7 +520,8 @@ class WebTransportTest : public testing::TestWithParam<std::string_view> {
@@ -2089,7 +2089,7 @@ index d772fc73dc6fe86416c38712e3eebd6ac908beb7..b8c5ab64a8f0e8f69e8913c0a065a32f
    base::test::ScopedFeatureList scoped_features(
        features::kLocalNetworkAccessChecksWebTransport);
 diff --git a/services/network/websocket.h b/services/network/websocket.h
-index 9f43433df0dde8b84ab9a24e1acf591210cf722d..707d8837d3ff3138cc4170053546c16b8eb8578c 100644
+index dc15bf76e49efbe29b96a14a8cbc78a0f1c4d023..57bd6512af9d5977654bfd69ee62a02a32493026 100644
 --- a/services/network/websocket.h
 +++ b/services/network/websocket.h
 @@ -99,6 +99,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) WebSocket : public mojom::WebSocket {
@@ -2119,7 +2119,7 @@ index 87bfb101e8339f4812c7e6a69e9cd0dddc5cfdc3..ef4e8320bcc6f9aeb33c0752a86165ea
    auto it = connections_.find(impl);
    if (it == connections_.end()) {
 diff --git a/services/network/websocket_factory.h b/services/network/websocket_factory.h
-index 406cef12a1716586a0117d5bf70cd5fc99ce9c44..87b3135c525165d04f183cf7a16f521704fc3567 100644
+index e5ba0dde7ea14688631b50b01916d99edc60e467..896fabc4c3ce66ba3083722ee3dceea38d7c31d2 100644
 --- a/services/network/websocket_factory.h
 +++ b/services/network/websocket_factory.h
 @@ -8,6 +8,7 @@

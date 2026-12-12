@@ -966,7 +966,7 @@ index 0000000000000000000000000000000000000000..dd900b5e2a72e2820de9b7a6a784425c
 +}  // namespace
 +}  // namespace aegis
 diff --git a/chrome/browser/download/download_ui_model.cc b/chrome/browser/download/download_ui_model.cc
-index 66ba8b1890c4b6aaaa2a5bd99babb9858f60c147..c751e061e68d2da00870bb3c96542a6056a8c9dc 100644
+index e76b10b83e3b30b8f14e8b9da3588b9e3c879c76..238c5b46253d6249894e31f00f10b1710e83df6a 100644
 --- a/chrome/browser/download/download_ui_model.cc
 +++ b/chrome/browser/download/download_ui_model.cc
 @@ -10,6 +10,9 @@
@@ -3502,12 +3502,12 @@ index 8ddd0ed3b2105d9211c3ab101ce871c50dc5347d..08fdc73b45ace7446e346c007388a9c1
    MockDownloadItem* item = CreateNextItem();
    ON_CALL(*item, GetRequestInitiator())
 diff --git a/chrome/browser/ui/webui/downloads/downloads_ui.cc b/chrome/browser/ui/webui/downloads/downloads_ui.cc
-index 64384e09b78e71c0c4aa091ffb33ded90b7e795b..98a992699f2d880b6795c9086802753cda6c71f6 100644
+index 3a8177373f660f024c99db5547c7f8f80b18a7c3..328eed2d20eba2ee6a2ef31dd5b3481b3f3d832c 100644
 --- a/chrome/browser/ui/webui/downloads/downloads_ui.cc
 +++ b/chrome/browser/ui/webui/downloads/downloads_ui.cc
 @@ -22,6 +22,7 @@
- #include "chrome/browser/safe_browsing/advanced_protection_status_manager.h"
- #include "chrome/browser/safe_browsing/advanced_protection_status_manager_factory.h"
+ #include "chrome/browser/safe_browsing/advanced_protection/advanced_protection_status_manager.h"
+ #include "chrome/browser/safe_browsing/advanced_protection/advanced_protection_status_manager_factory.h"
  #include "chrome/browser/ui/ui_features.h"
 +#include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
  #include "chrome/browser/ui/webui/downloads/downloads.mojom.h"
@@ -4611,7 +4611,7 @@ index e5b851a44d644dfd5144ea8e661b546d8c8149a0..54fe4c30829bd01e05d34d6c24f4b63e
        "//services/proxy_resolver_mac",
      ]
 diff --git a/chrome/utility/services.cc b/chrome/utility/services.cc
-index 2dfe79c92ddd4cf368c00e92cfc6002376da1b4c..9e92293b78a1be8fe2b86620944edfd7244a9370 100644
+index 648d54cb843e8b20c1e7489bece5179d04657bcc..9165fe1fa38cd971234e090bde2bef1a0b8e1dd4 100644
 --- a/chrome/utility/services.cc
 +++ b/chrome/utility/services.cc
 @@ -54,6 +54,7 @@
@@ -4752,7 +4752,7 @@ index 48872046255b45b1321f0d547fbc887dfe2fb2ae..94128626ef1ef88dc817039e8d05b6e3
  // feature.
  TEST_F(ParallelDownloadUtilsTest, FinchConfigDisabled) {
 diff --git a/components/download/public/common/download_features.cc b/components/download/public/common/download_features.cc
-index c3d158eab25d52be1ebb21d3533e9d9779b470f5..fcb75d9f4b6cbb0b7a0bea7106d73384d17f9656 100644
+index 953568d8bf4e7767de97ee93c92a722470c9cfc2..640fcaa4d1983e93064d1a2811f2e6cb85a1c78c 100644
 --- a/components/download/public/common/download_features.cc
 +++ b/components/download/public/common/download_features.cc
 @@ -10,13 +10,7 @@
@@ -4771,7 +4771,7 @@ index c3d158eab25d52be1ebb21d3533e9d9779b470f5..fcb75d9f4b6cbb0b7a0bea7106d73384
  #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
  BASE_FEATURE(kBackoffInDownloading, base::FEATURE_DISABLED_BY_DEFAULT);
 diff --git a/sandbox/policy/mac/network.sb b/sandbox/policy/mac/network.sb
-index 08904e5047a8994ec3bd44d71e8d3adb6edd01ce..3c00ec7218219b540918eff7b191bcdfb04a9a43 100644
+index d92719b249c807aa420b0f9db7951629589b5a7e..82ec3ad105ecd979dc021ae913d23fa1f3856059 100644
 --- a/sandbox/policy/mac/network.sb
 +++ b/sandbox/policy/mac/network.sb
 @@ -51,6 +51,13 @@

@@ -284,7 +284,7 @@ index fb765d4193016de40977adb76c243ab84d899375..341e35f81efd00f4df4a498f4f7b52ec
    std::atomic<int> origin_hits{0};
    net::EmbeddedTestServer origin;
 diff --git a/net/http/http_network_transaction.cc b/net/http/http_network_transaction.cc
-index a5c29dc0518f15bd4323863df99981cf02b1c961..8c998ada1f9abd5ae2cbc10b8412260acd783c9e 100644
+index 1b2064beb97c3d5c7f6eda14daf7208affe55a82..2cb64e1fdd451fefc6480edeb0a3609c204a16ca 100644
 --- a/net/http/http_network_transaction.cc
 +++ b/net/http/http_network_transaction.cc
 @@ -2702,14 +2702,11 @@ void HttpNetworkTransaction::RecordStreamRequestResult(int result) {

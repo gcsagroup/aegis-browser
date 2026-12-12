@@ -13,7 +13,7 @@ Subject: [PATCH] Unify shield section spacing
  create mode 100644 chrome/browser/ui/views/toolbar/aegis_shield_layout.h
 
 diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
-index ea38e8d87cf729505c04651ff8e96fb1114897b2..c3525092673d32316c4d184ee97e0e9b3b7c3cd7 100644
+index 0c9072c035620b6c145155b4c18add48fe37bbf5..32898c21e814218fe3f122775cc2567fe17445d3 100644
 --- a/chrome/browser/ui/views/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/views/toolbar/BUILD.gn
 @@ -10,6 +10,7 @@ import("//ui/webui/webui_features.gni")

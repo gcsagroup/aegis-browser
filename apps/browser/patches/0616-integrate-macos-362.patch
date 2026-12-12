@@ -2520,10 +2520,10 @@ index fdbefc15a9dd019df37ea19d5dd88665881be749..2ed853033f5f977312af5a34dec004af
    const GURL site("https://example.com/");
    const GURL shop("https://shop.example.com/");
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 567f629ad3a15a9d4c33c4af24ab2a862378cc84..05f4e2e5724192297b09e111ff07fd3fea28ed62 100644
+index 8e0e2c755f69c0f80e67e6eadcf0f242a6780eb2..bd7500c23f778a7c5d985497be2bb548b3ac48c0 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -187,6 +187,7 @@
+@@ -191,6 +191,7 @@
  #include "chrome/browser/service_worker/service_worker_synthetic_response.h"
  #include "chrome/browser/sharing/sms/sms_remote_fetcher.h"
  #include "chrome/browser/aegis/access/access_proxying_url_loader_factory.h"
@@ -2531,7 +2531,7 @@ index 567f629ad3a15a9d4c33c4af24ab2a862378cc84..05f4e2e5724192297b09e111ff07fd3f
  #include "chrome/browser/signin/chrome_signin_proxying_url_loader_factory.h"
  #include "chrome/browser/signin/chrome_signin_url_loader_throttle.h"
  #include "chrome/browser/signin/header_modification_delegate_impl.h"
-@@ -1588,6 +1589,15 @@ ChromeContentBrowserClient::GetPopupNavigationDelegateFactoryForTesting() {
+@@ -1591,6 +1592,15 @@ ChromeContentBrowserClient::GetPopupNavigationDelegateFactoryForTesting() {
  }
  
  ChromeContentBrowserClient::ChromeContentBrowserClient() {
@@ -2547,9 +2547,9 @@ index 567f629ad3a15a9d4c33c4af24ab2a862378cc84..05f4e2e5724192297b09e111ff07fd3f
  #if BUILDFLAG(ENABLE_PLUGINS)
    extra_parts_.push_back(
        std::make_unique<ChromeContentBrowserClientPluginsPart>());
-@@ -3455,6 +3465,12 @@ ChromeContentBrowserClient::AllowServiceWorker(
-   DCHECK(context);
-   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+@@ -3471,6 +3481,12 @@ ChromeContentBrowserClient::AllowServiceWorker(
+   CHECK(context, base::NotFatalUntil::M163);
+   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M163);
    GURL first_party_url = top_frame_origin ? top_frame_origin->GetURL() : GURL();
 +#if BUILDFLAG(IS_MAC)
 +  if (content::MustBlockUnproxiedTransport(
@@ -2560,9 +2560,9 @@ index 567f629ad3a15a9d4c33c4af24ab2a862378cc84..05f4e2e5724192297b09e111ff07fd3f
  
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
    // Check if this is an extension-related service worker, and, if so, if it's
-@@ -3522,6 +3538,15 @@ bool ChromeContentBrowserClient::AllowSharedWorker(
+@@ -3538,6 +3554,15 @@ bool ChromeContentBrowserClient::AllowSharedWorker(
      int render_frame_id) {
-   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M163);
  
 +#if BUILDFLAG(IS_MAC)
 +  if (content::MustBlockUnproxiedTransport(
@@ -2576,7 +2576,7 @@ index 567f629ad3a15a9d4c33c4af24ab2a862378cc84..05f4e2e5724192297b09e111ff07fd3f
    // Check if cookies are allowed.
    scoped_refptr<content_settings::CookieSettings> cookie_settings =
        CookieSettingsFactory::GetForProfile(
-@@ -6249,6 +6274,10 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
+@@ -6296,6 +6321,10 @@ std::unique_ptr<blink::URLLoaderThrottle> CreateGoogleURLLoaderThrottle(
            profile->GetPrefs()->GetBoolean(aegis::prefs::kCnameUncloakEnabled),
            profile->GetPrefs()->GetBoolean(aegis::prefs::kLinkSanitizeEnabled),
            profile->GetPrefs()->GetString(aegis::prefs::kPausedSites),
@@ -2587,7 +2587,7 @@ index 567f629ad3a15a9d4c33c4af24ab2a862378cc84..05f4e2e5724192297b09e111ff07fd3f
            std::vector<uint8_t>()
  #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY) && !BUILDFLAG(IS_ANDROID)
                ,
-@@ -7048,6 +7077,24 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
+@@ -7102,6 +7131,24 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
        frame, type == URLLoaderFactoryType::kNavigation, request_initiator,
        isolation_info, factory_builder);
  
@@ -2613,7 +2613,7 @@ index 567f629ad3a15a9d4c33c4af24ab2a862378cc84..05f4e2e5724192297b09e111ff07fd3f
    // WebUI and other non-network terminals retain their restricted factories.
    if (is_for_network_service) {
 diff --git a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
-index 96b634dcf670f46b7cf86099f780ee9744c29259..c3e513a9b1449ab83b9672a7a6778e700703ce0c 100644
+index 83db1557a97d5d48f789aa1e79961bcb998ea045..1efc42708b2effac96299384bd31a9e5368ec427 100644
 --- a/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 +++ b/chrome/browser/chrome_content_browser_client_navigation_throttles.cc
 @@ -24,6 +24,9 @@
@@ -2626,10 +2626,10 @@ index 96b634dcf670f46b7cf86099f780ee9744c29259..c3e513a9b1449ab83b9672a7a6778e70
  #include "chrome/browser/aegis/aegis_link_sanitize_navigation_throttle.h"
  #include "chrome/browser/omnibox/geolocation_navigation_throttle.h"
  #include "chrome/browser/plugins/pdf_iframe_navigation_throttle.h"
-@@ -291,6 +294,9 @@ void MaybeCreateAndAddVisitedLinkNavigationThrottle(
- void CreateAndAddChromeThrottlesForNavigation(
-     content::NavigationThrottleRegistry& registry) {
-   content::NavigationHandle& handle = registry.GetNavigationHandle();
+@@ -300,6 +303,9 @@ void CreateAndAddChromeThrottlesForNavigation(
+     return;
+   }
+ 
 +#if BUILDFLAG(IS_MAC)
 +  aegis::access::AccessNavigationRetryTabHelper::TrackRequiredProxyNavigation(handle);
 +#endif
@@ -2637,7 +2637,7 @@ index 96b634dcf670f46b7cf86099f780ee9744c29259..c3e513a9b1449ab83b9672a7a6778e70
      // MetricsNavigationThrottle requires that it runs before
      // NavigationThrottles that may delay or cancel navigations, so only
 diff --git a/chrome/browser/download/chrome_download_manager_delegate.cc b/chrome/browser/download/chrome_download_manager_delegate.cc
-index fd705cfc3b1fad8272f415d7a00e4f02a22f4baf..4c55dd96ad57becd2f786a01ff04680b0bd32203 100644
+index a5b9018ac73508e75f0d77886c42be7da7f6367a..3fc2bfc65fcf15942527c3ce2908e577b5da6231 100644
 --- a/chrome/browser/download/chrome_download_manager_delegate.cc
 +++ b/chrome/browser/download/chrome_download_manager_delegate.cc
 @@ -4,6 +4,8 @@
@@ -2665,7 +2665,7 @@ index fd705cfc3b1fad8272f415d7a00e4f02a22f4baf..4c55dd96ad57becd2f786a01ff04680b
      OnCheckDownloadAllowedFailed(std::move(check_download_allowed_cb));
      return;
 diff --git a/chrome/browser/navigation_predictor/BUILD.gn b/chrome/browser/navigation_predictor/BUILD.gn
-index d09fe9e14906b96d4464b3f14fcfc0cc6f8f33c3..ed77c0c33cf5f5d5aeac97f83082985c641b8352 100644
+index 087e5f440a1ae8566820e0873f66895b2f73019b..f8fabb315e909377903cb1f317fef39a74cb645e 100644
 --- a/chrome/browser/navigation_predictor/BUILD.gn
 +++ b/chrome/browser/navigation_predictor/BUILD.gn
 @@ -63,6 +63,9 @@ source_set("impl") {
@@ -2820,7 +2820,7 @@ index 9ff252549fa641292a5fb16bbd6a3d90e9817fc1..23e2896e676f7aa883546c7f5d651c42
    base::OneShotTimer timer_;
  
 diff --git a/chrome/browser/navigation_predictor/search_engine_preconnector.h b/chrome/browser/navigation_predictor/search_engine_preconnector.h
-index fc4395a8a45602b9627896c3b03f34920dea906b..1b550afcb3229597a03f460d1facfcc029d1a28c 100644
+index 519c39159f07b43ecb9c3a7ccc7065bace4d8e0c..edf0f2bb1bd2bb44e648170c1587a67881199bc7 100644
 --- a/chrome/browser/navigation_predictor/search_engine_preconnector.h
 +++ b/chrome/browser/navigation_predictor/search_engine_preconnector.h
 @@ -76,6 +76,11 @@ class WebContentVisibilityManager {
@@ -2836,7 +2836,7 @@ index fc4395a8a45602b9627896c3b03f34920dea906b..1b550afcb3229597a03f460d1facfcc0
    // interacted by the user. This is heuristically computed by observing loading
    // and visibility of web contents.
 diff --git a/chrome/browser/net/network_context_configuration_browsertest.cc b/chrome/browser/net/network_context_configuration_browsertest.cc
-index ef347650ddab4050c12e9bcf5be024e3cab9841f..8898c410a3c7943a59a075ee0c3d30fa5e9e98cc 100644
+index 93142642865ca95b16ec50e47ad123083a395a39..dead6e0d53cc2b8bffdd6f5108b509be9857cd23 100644
 --- a/chrome/browser/net/network_context_configuration_browsertest.cc
 +++ b/chrome/browser/net/network_context_configuration_browsertest.cc
 @@ -91,6 +91,7 @@
@@ -2952,18 +2952,18 @@ index fd78d2de8dc0c6fa4d3fad35d005db7006938dcb..419322a0611af9a0a9ddf31777e9676d
    base::UnguessableToken network_restrictions_id =
        render_frame_host->GetNetworkRestrictionsID();
 diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
-index 9125b895d1e0f0ab968abe3afa4ee33642730c46..782dfa4ec826ed5a56020368e371a03bb6093237 100644
+index 8ebd18aef7be47bac6c9c38de202076879e1a2f4..415b7d785a69e04cf851af1f0ef9f4a27077f551 100644
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -14,6 +14,7 @@
- #include "base/files/file_util.h"
+@@ -16,6 +16,7 @@
  #include "base/json/values_util.h"
+ #include "base/task/thread_pool.h"
  #include "base/time/time.h"
 +#include "base/values.h"
  #include "base/trace_event/trace_event.h"
  #include "build/android_buildflags.h"
  #include "build/branding_buildflags.h"
-@@ -118,6 +119,7 @@
+@@ -121,6 +122,7 @@
  #include "components/certificate_transparency/pref_names.h"
  #include "components/collaboration/public/pref_names.h"
  #include "components/commerce/core/prefs.h"
@@ -2971,7 +2971,7 @@ index 9125b895d1e0f0ab968abe3afa4ee33642730c46..782dfa4ec826ed5a56020368e371a03b
  #include "components/content_settings/core/browser/host_content_settings_map.h"
  #include "components/content_settings/core/common/pref_names.h"
  #include "components/contextual_search/contextual_search_service.h"
-@@ -2070,6 +2072,13 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+@@ -2132,6 +2134,13 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
    chrome_labs_prefs::RegisterProfilePrefs(registry);
    ChromeLocationBarModelDelegate::RegisterProfilePrefs(registry);
    content_settings::CookieSettings::RegisterProfilePrefs(registry);
@@ -3201,7 +3201,7 @@ index d64dbb6e202ee794765891ec52ac07c0a5f0b27d..6c6208ccc947d8d4b7e076c1a4d01edd
  <template is="dom-if" if="[[isMode_(mode, 'tools')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=tools" title="$i18n{aegisToolsTitle}"></iframe></template>
  <template is="dom-if" if="[[isMode_(mode, 'ocr')]]"><iframe class="legacy-frame" src="chrome://aegis/?settings=ocr" title="$i18n{aegisOcrTitle}"></iframe></template>
 diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
-index e3fd2759cbfe2e8ee775c2211b9c9f6b8d5551da..9ca31c30e6375c519f933427401e130914ceeeb8 100644
+index c9ad641ee8da9f16c8c535852501d27bdece2d2e..bd7cf9681ca6975ccecac8f773e7a8ad9a131b23 100644
 --- a/chrome/browser/ui/views/toolbar/BUILD.gn
 +++ b/chrome/browser/ui/views/toolbar/BUILD.gn
 @@ -349,6 +349,8 @@ source_set("impl") {
@@ -4681,7 +4681,7 @@ index 81eb2b7c64fa00101006aef95c5af1dc2fda65c9..71000918cf53706e31da54b940f279e7
    }
  
 diff --git a/content/browser/loader/navigation_early_hints_manager.cc b/content/browser/loader/navigation_early_hints_manager.cc
-index ce0876b1e2709866a67a9ababb0cb9f902b59542..cf7611f0649b20e9583c9c762daec2d4ddd770c2 100644
+index 19090727833886cb3f585a9bf8640f99965aca30..fe28fa9a3880488da11ee8d8e2bbeaa7fb2c68fa 100644
 --- a/content/browser/loader/navigation_early_hints_manager.cc
 +++ b/content/browser/loader/navigation_early_hints_manager.cc
 @@ -9,6 +9,7 @@
@@ -4730,7 +4730,7 @@ index f0ff2981d4026e570635af8bc6341b190bdc36e8..2f7c534d883f01514441380f20a52b2e
        std::make_unique<ReportingServiceProxyImpl>(
            render_frame_host->GetProcess()->GetID(),
 diff --git a/content/browser/renderer_host/navigation_request.cc b/content/browser/renderer_host/navigation_request.cc
-index 115a2ab1362a4b78c1fe230fc20a760b86bbb15f..2a83267009f52b86c215e5e2393abdc348c63cf3 100644
+index 9f13bca8f95798fcad3d41f615060a3de93849db..589942878e50712a094199f25a1b0a7bab3078c5 100644
 --- a/content/browser/renderer_host/navigation_request.cc
 +++ b/content/browser/renderer_host/navigation_request.cc
 @@ -56,6 +56,7 @@
@@ -4754,7 +4754,7 @@ index 115a2ab1362a4b78c1fe230fc20a760b86bbb15f..2a83267009f52b86c215e5e2393abdc3
            frame_tree_node_->current_frame_host()->GetStoragePartition();
  
 diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
-index c0d35e8d4bb8a6b67b74be3ce4735b608672d8c4..776cfed3d20c73d19de431ec1675500918968e65 100644
+index 98f8f0e1b8af4f1cdf4785b338480e558bff4e7e..adee257fe17b20e8743ac54aae3f22b824b2411a 100644
 --- a/content/browser/renderer_host/render_frame_host_impl.cc
 +++ b/content/browser/renderer_host/render_frame_host_impl.cc
 @@ -2,6 +2,7 @@
@@ -4843,7 +4843,7 @@ index 48b50722a23dc638909f37c791540d37c426f560..4ef132b6475c29e2bbe63ce2cf78b93a
    }
  }
 diff --git a/content/browser/service_worker/service_worker_container_host.cc b/content/browser/service_worker/service_worker_container_host.cc
-index a042f4b03594cad36e975f6c489d961f3a74c27e..90a72c5f1af5d09d0a662055e68ea9629d9f6575 100644
+index b6ad1bde13fa59441ade6acb9775e10731b4ebd2..fdc5ef764ff90053a697c0c40559214b8d6759fe 100644
 --- a/content/browser/service_worker/service_worker_container_host.cc
 +++ b/content/browser/service_worker/service_worker_container_host.cc
 @@ -3,6 +3,7 @@
@@ -4865,7 +4865,7 @@ index a042f4b03594cad36e975f6c489d961f3a74c27e..90a72c5f1af5d09d0a662055e68ea962
          static_cast<WebContentsImpl*>(WebContents::FromRenderFrameHost(rfh));
      if (web_contents) {
 diff --git a/content/browser/storage_partition_impl.cc b/content/browser/storage_partition_impl.cc
-index ca4f4425f2e38ff44e36cfdeace3765edb470b11..7a2876884331bb1b7b18b1ad79ac7bc8d657ccc7 100644
+index 2b188df0d80bbc8ba1f1e5f8ba9d8fb37cd669b1..bcd8225fc51f30a613f950eb97bfe0cbf13041e4 100644
 --- a/content/browser/storage_partition_impl.cc
 +++ b/content/browser/storage_partition_impl.cc
 @@ -1643,6 +1643,16 @@ const std::string& StoragePartitionImpl::GetPartitionDomain() const {
@@ -5063,7 +5063,7 @@ index 96bd51aaa9d8e731f4e72a822fe32c502cd2eed4..7f0f5b96568a46dd119ebaf0cbb4a4aa
        const url::Origin& origin,
        network::mojom::ClientSecurityStatePtr client_security_state,
 diff --git a/content/browser/webtransport/web_transport_connector_impl.cc b/content/browser/webtransport/web_transport_connector_impl.cc
-index baf9a77efdf4bc74852488b0c5071e5aef23ff85..cc0900106ba61c4dd6e09ca1e152e46eb716c3ce 100644
+index 846a13c92b443d7be6f810cba18b43a98c3857d3..00ba956ad26ad49bb2539901779dc9adf3422a9a 100644
 --- a/content/browser/webtransport/web_transport_connector_impl.cc
 +++ b/content/browser/webtransport/web_transport_connector_impl.cc
 @@ -4,6 +4,8 @@
@@ -5095,7 +5095,7 @@ index baf9a77efdf4bc74852488b0c5071e5aef23ff85..cc0900106ba61c4dd6e09ca1e152e46e
    if (partition->GetConfig().is_default() &&
        process->GetBrowserContext()->IsAccountProxyDispatchBlocked(url)) {
 diff --git a/content/browser/worker_host/dedicated_worker_host.cc b/content/browser/worker_host/dedicated_worker_host.cc
-index b206e6eb313d68dca8cda62d874bceed13438eeb..2939afe59eedde022d2c926e544c055b5793a87c 100644
+index f6645cc7aee468f0be0f107134bd815297589093..8aca43fde29163b87d2928ba79e316d449b1ff53 100644
 --- a/content/browser/worker_host/dedicated_worker_host.cc
 +++ b/content/browser/worker_host/dedicated_worker_host.cc
 @@ -2,6 +2,7 @@
@@ -5287,7 +5287,7 @@ index dd40b759ef23f90094f409f5761a1fd65b6fc153..9ef8611fcd06ffeb8ee6b0ef8e2326f3
  
   private:
 diff --git a/device/fido/enclave/enclave_websocket_client.cc b/device/fido/enclave/enclave_websocket_client.cc
-index b1c02511fe59207584361d9012ed930816207dba..e6425d364da0f1fb7c82fbb1abf2e847d8e7f5ab 100644
+index 6e8be6389f6c38e326686cd2af563d2f9d18c213..a77769e833dfe06d20f19222078bca3578f9e754 100644
 --- a/device/fido/enclave/enclave_websocket_client.cc
 +++ b/device/fido/enclave/enclave_websocket_client.cc
 @@ -16,6 +16,7 @@
@@ -5425,7 +5425,7 @@ index dd82000782f099a7d9840c41fb40f7fb4b890953..21b8307af144e34bef9a332f29d3ce05
  // Network Service registry must authorize owner, incarnation, policy and
  // endpoint before attaching this object to a request. This value constructor
 diff --git a/net/http/http_network_transaction.cc b/net/http/http_network_transaction.cc
-index 17ad851297ba5322265494a8440fc0911faff279..1ece886131141df8967a3758a257cbe42c21a5f8 100644
+index ef40d1a50e3697bacf80aeeb1c8c13cb54f9971e..1d723cee2c4a609ee2b53ea4143ccf503d406ac5 100644
 --- a/net/http/http_network_transaction.cc
 +++ b/net/http/http_network_transaction.cc
 @@ -425,6 +425,7 @@ int HttpNetworkTransaction::Start(const HttpRequestInfo* request_info,
@@ -5519,7 +5519,7 @@ index 17ad851297ba5322265494a8440fc0911faff279..1ece886131141df8967a3758a257cbe4
    bool connection_is_proven = stream_->IsConnectionReused();
  
 diff --git a/net/http/http_network_transaction.h b/net/http/http_network_transaction.h
-index e607a4f8513b2ff1526142ffb2a732664cd7f7ea..ac8c283d07a8c53e1d74c74bf98953d948b980c8 100644
+index 829af39e2ad8f5471fb7c38747603ba2e265945e..780ef46be16ad655269c1f23f992fae94eef9f10 100644
 --- a/net/http/http_network_transaction.h
 +++ b/net/http/http_network_transaction.h
 @@ -312,6 +312,7 @@ class NET_EXPORT_PRIVATE HttpNetworkTransaction
@@ -5539,7 +5539,7 @@ index e607a4f8513b2ff1526142ffb2a732664cd7f7ea..ac8c283d07a8c53e1d74c74bf98953d9
  #endif
  
 diff --git a/net/http/http_proxy_connect_job.cc b/net/http/http_proxy_connect_job.cc
-index 14688a5d78fcad3c1df3ce781567590d05988fbe..9562212ff48addf52a628ed881e4c0176ac6139d 100644
+index 755ec71f25e1f2f7d21aabdeeb56aa5997fd0b82..964087510350b3cdda09fe45a2760490a67cf756 100644
 --- a/net/http/http_proxy_connect_job.cc
 +++ b/net/http/http_proxy_connect_job.cc
 @@ -223,11 +223,20 @@ HttpProxySocketParams::HttpProxySocketParams(
@@ -6000,7 +6000,7 @@ index 76de7d8751dd6a2d31b46a5223502a87c718bdbc..8db70240240392c5f91ffc64e474ca59
      if (!route) return std::nullopt;
      if (endpoint->credentials) {
 diff --git a/services/network/network_context.cc b/services/network/network_context.cc
-index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c268f63a9 100644
+index cdcf1f0cf4ee5da20457ec6311e5b04af9266744..3b7c754cef0b8012ecaf9d74e660b6774d905292 100644
 --- a/services/network/network_context.cc
 +++ b/services/network/network_context.cc
 @@ -3,6 +3,7 @@
@@ -6011,7 +6011,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
  #include "services/network/public/mojom/aegis_access_route_types.mojom.h"
  #include "services/network/network_context.h"
  
-@@ -1204,7 +1205,7 @@ void NetworkContext::InstallAegisAccessSnapshot(
+@@ -1297,7 +1298,7 @@ void NetworkContext::InstallAegisAccessSnapshot(
      ack->registrations.push_back(mojom::AegisAccessRegistrationAck::New(
          endpoint->proxy_group_id, endpoint->registration_id,
          endpoint->selection_generation, endpoint->transport,
@@ -6020,7 +6020,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
    }
    for (const auto& group : snapshot->unavailable_groups) {
      ack->unavailable_groups.push_back(group.Clone());
-@@ -1813,6 +1814,14 @@ void NetworkContext::ClearNetworkErrorLogging(
+@@ -1951,6 +1952,14 @@ void NetworkContext::ClearNetworkErrorLogging(
    std::move(callback).Run();
  }
  
@@ -6035,7 +6035,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
  void NetworkContext::SetDocumentReportingEndpoints(
      const base::UnguessableToken& reporting_source,
      const url::Origin& origin,
-@@ -1820,6 +1829,7 @@ void NetworkContext::SetDocumentReportingEndpoints(
+@@ -1958,6 +1967,7 @@ void NetworkContext::SetDocumentReportingEndpoints(
      const base::flat_map<std::string, std::string>& endpoints) {
  #if BUILDFLAG(ENABLE_REPORTING)
    DCHECK(!reporting_source.is_empty());
@@ -6043,7 +6043,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
    DCHECK_EQ(net::IsolationInfo::RequestType::kOther,
              isolation_info.request_type());
    net::ReportingService* reporting_service =
-@@ -1834,6 +1844,7 @@ void NetworkContext::SetDocumentReportingEndpoints(
+@@ -1972,6 +1982,7 @@ void NetworkContext::SetDocumentReportingEndpoints(
  void NetworkContext::SendReportsAndRemoveSource(
      const base::UnguessableToken& reporting_source) {
  #if BUILDFLAG(ENABLE_REPORTING)
@@ -6051,7 +6051,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
    DCHECK(!reporting_source.is_empty());
    net::ReportingService* reporting_service =
        url_request_context()->reporting_service();
-@@ -1846,6 +1857,7 @@ void NetworkContext::SendReportsAndRemoveSource(
+@@ -1984,6 +1995,7 @@ void NetworkContext::SendReportsAndRemoveSource(
  void NetworkContext::SendReportsForSource(
      const base::UnguessableToken& reporting_source) {
  #if BUILDFLAG(ENABLE_REPORTING)
@@ -6059,7 +6059,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
    CHECK(!reporting_source.is_empty());
    net::ReportingService* reporting_service =
        url_request_context()->reporting_service();
-@@ -1888,6 +1900,7 @@ void NetworkContext::QueueReportInternal(
+@@ -2026,6 +2038,7 @@ void NetworkContext::QueueReportInternal(
      base::DictValue body,
      net::ReportingTargetType target_type) {
  #if BUILDFLAG(ENABLE_REPORTING)
@@ -6067,7 +6067,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
    // If |reporting_source| is provided, it must not be empty.
    DCHECK(!(reporting_source.has_value() && reporting_source->is_empty()));
    // Enterprise reports have an empty |network_anonymization_key|.
-@@ -2307,12 +2320,23 @@ void NetworkContext::CreateWebSocket(
+@@ -2701,12 +2714,23 @@ void NetworkContext::CreateWebSocket(
      const std::optional<base::UnguessableToken>& throttling_profile_id,
      const base::UnguessableToken& network_restrictions_id,
      mojom::IPAddressSpace target_address_space,
@@ -6092,7 +6092,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
    DCHECK(process_id);
  
    websocket_factory_->CreateWebSocket(
-@@ -2323,7 +2347,7 @@ void NetworkContext::CreateWebSocket(
+@@ -2717,7 +2741,7 @@ void NetworkContext::CreateWebSocket(
        std::move(handshake_client), std::move(url_loader_network_observer),
        std::move(auth_handler), std::move(header_client), throttling_profile_id,
        network_restrictions_id, target_address_space,
@@ -6101,7 +6101,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
  #endif  // BUILDFLAG(ENABLE_WEBSOCKETS)
  }
  
-@@ -2718,6 +2742,22 @@ void NetworkContext::PreconnectSockets(
+@@ -3125,6 +3149,22 @@ void NetworkContext::PreconnectSockets(
      const std::optional<net::ConnectionKeepAliveConfig>& keepalive_config,
      mojo::PendingRemote<mojom::ConnectionChangeObserverClient>
          connection_change_observer_client) {
@@ -6124,7 +6124,7 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
    DCHECK(!require_network_anonymization_key_ ||
           !network_anonymization_key.IsEmpty());
  
-@@ -2730,6 +2770,10 @@ void NetworkContext::PreconnectSockets(
+@@ -3137,6 +3177,10 @@ void NetworkContext::PreconnectSockets(
    }
  
    GURL url = GetHSTSRedirectForPreconnect(original_url);
@@ -6135,27 +6135,27 @@ index e13838fddd8760beed0183e2345eccee2176515e..998a9e881ceb9ca31e804b0bd82d241c
  
    // |PreconnectSockets| may receive arguments from the renderer, which is not
    // guaranteed to validate them.
-@@ -2752,6 +2796,7 @@ void NetworkContext::PreconnectSockets(
+@@ -3159,6 +3203,7 @@ void NetworkContext::PreconnectSockets(
    net::HttpRequestInfo request_info;
-   request_info.url = url;
+   request_info.url = std::move(url);
    request_info.method = net::HttpRequestHeaders::kGetMethod;
 +  request_info.access_proxy_route = std::move(route);
    request_info.extra_headers.SetHeader(net::HttpRequestHeaders::kUserAgent,
-                                        user_agent);
+                                        std::move(user_agent));
    request_info.traffic_annotation = traffic_annotation;
 diff --git a/services/network/network_context.h b/services/network/network_context.h
-index 454035b1a7b600515b7fad11fae0a5b54f2eb786..d87d3969a2293c8bb955f68a6376f45d4f90ec94 100644
+index c949d748008b7c928030de9c38e597255e9fc46c..02520b2987d8447702bc74ed2e876d2c5b331aeb 100644
 --- a/services/network/network_context.h
 +++ b/services/network/network_context.h
-@@ -101,6 +101,7 @@ class UnguessableToken;
+@@ -104,6 +104,7 @@ class UnguessableToken;
  }  // namespace base
  
  namespace net {
 +class AccessProxyRoute;
  class CertVerifier;
- class HostPortPair;
- class IsolationInfo;
-@@ -468,7 +469,8 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
+ class DelayedClientSocketFactory;
+ class HttpCache;
+@@ -488,7 +489,8 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
        const std::optional<base::UnguessableToken>& throttling_profile_id,
        const base::UnguessableToken& network_restrictions_id,
        mojom::IPAddressSpace target_address_space,
@@ -6165,7 +6165,7 @@ index 454035b1a7b600515b7fad11fae0a5b54f2eb786..d87d3969a2293c8bb955f68a6376f45d
    void CreateWebTransport(
        const GURL& url,
        const url::Origin& origin,
-@@ -561,6 +563,8 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
+@@ -582,6 +584,8 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
  #endif  // BUILDFLAG(IS_P2P_ENABLED)
    void CreateMdnsResponder(
        mojo::PendingReceiver<mojom::MdnsResponder> responder_receiver) override;
@@ -6174,7 +6174,7 @@ index 454035b1a7b600515b7fad11fae0a5b54f2eb786..d87d3969a2293c8bb955f68a6376f45d
    void SetDocumentReportingEndpoints(
        const base::UnguessableToken& reporting_source,
        const url::Origin& origin,
-@@ -939,6 +943,16 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
+@@ -1004,6 +1008,16 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
    // On disconnect of owned RCMs references need to be cleaned up.
    void OnRCMDisconnect(const network::RestrictedCookieManager* rcm);
  
@@ -6191,7 +6191,7 @@ index 454035b1a7b600515b7fad11fae0a5b54f2eb786..d87d3969a2293c8bb955f68a6376f45d
    GURL GetHSTSRedirectForPreconnect(const GURL& original_url);
  
  #if BUILDFLAG(IS_P2P_ENABLED)
-@@ -1034,6 +1048,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
+@@ -1119,6 +1133,7 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) NetworkContext
    raw_ptr<net::URLRequestContext> url_request_context_;
  
  #if BUILDFLAG(ENABLE_REPORTING)
@@ -6279,7 +6279,7 @@ index 5593c284e08f7e4433420711279fa78e2dd55644..17fda39fdc01285853619ec11560ccda
    AegisAccessPreparedListenerBinding? listener_binding;
  };
 diff --git a/services/network/public/mojom/network_context.mojom b/services/network/public/mojom/network_context.mojom
-index 898000ad06dbc0d5c8a502bbc921a816a3f54c43..e5fb5b6c322395a1ed13062dddab0f283e2eddea 100644
+index 64e3f60b00941e353ee5fc21745a866ca02cb39c..ac89db997a5a01cde321ed0f1b1556ee8296cc2f 100644
 --- a/services/network/public/mojom/network_context.mojom
 +++ b/services/network/public/mojom/network_context.mojom
 @@ -1402,6 +1402,9 @@ interface NetworkContext {
@@ -6303,7 +6303,7 @@ index 898000ad06dbc0d5c8a502bbc921a816a3f54c43..e5fb5b6c322395a1ed13062dddab0f28
    // Creates a WebTransport connection to |url|. |origin| is used for the
    // client indication - see
 diff --git a/services/network/test/test_network_context.h b/services/network/test/test_network_context.h
-index 250ad040246ea04b7399e03cc6903e12e70efe56..9fc972ac949bfa0c0e997dc7674567bc4447de1c 100644
+index 1f32f0a81fe56f66370d58037363f027da540b6a..264675215be62fe436a5e1cd789f294e6dbfe90f 100644
 --- a/services/network/test/test_network_context.h
 +++ b/services/network/test/test_network_context.h
 @@ -145,6 +145,8 @@ class TestNetworkContext : public mojom::NetworkContext {
@@ -6326,7 +6326,7 @@ index 250ad040246ea04b7399e03cc6903e12e70efe56..9fc972ac949bfa0c0e997dc7674567bc
        const GURL& url,
        const url::Origin& origin,
 diff --git a/services/network/url_loader.cc b/services/network/url_loader.cc
-index 1aba51881ce1857b8555fcbeeb2458e667023a0c..554a68d04774bade603ed6da39bd69425e791479 100644
+index c6f27bdcd221db83c7d6e3c984263be2f91f35a0..4a52e0c9ffc14f666bbafe1178588f6d4b706ffa 100644
 --- a/services/network/url_loader.cc
 +++ b/services/network/url_loader.cc
 @@ -792,6 +792,8 @@ bool URLLoader::PrepareAccessRouteForSend(const GURL& target,
@@ -6339,7 +6339,7 @@ index 1aba51881ce1857b8555fcbeeb2458e667023a0c..554a68d04774bade603ed6da39bd6942
    return true;
  }
 diff --git a/services/network/websocket.cc b/services/network/websocket.cc
-index 09a816c3759a53bdcf3d989df86d836ee8c0f503..71c5fde6a9a9875a5b8176f5237c73e1c904f603 100644
+index 016192d3ec088b6003add5dc03071ba68163ba8b..8235ce1a464f0441cf41a7e20c1a36a4f050af97 100644
 --- a/services/network/websocket.cc
 +++ b/services/network/websocket.cc
 @@ -29,6 +29,7 @@
@@ -6430,7 +6430,7 @@ index 09a816c3759a53bdcf3d989df86d836ee8c0f503..71c5fde6a9a9875a5b8176f5237c73e1
        outgoing_frames_interrupted_ != InterruptionReason::kNone)
      return;
 diff --git a/services/network/websocket.h b/services/network/websocket.h
-index 707d8837d3ff3138cc4170053546c16b8eb8578c..c0bbd4f04789f6b2669ebe688dc163680606ec15 100644
+index 57bd6512af9d5977654bfd69ee62a02a32493026..d6107060966b2b273de47d378275154a2be6c886 100644
 --- a/services/network/websocket.h
 +++ b/services/network/websocket.h
 @@ -34,6 +34,7 @@
@@ -6486,7 +6486,7 @@ index ef4e8320bcc6f9aeb33c0752a86165eab8d90a05..8e5d904aa20e850d5477f652ae5e4326
  
  net::URLRequestContext* WebSocketFactory::GetURLRequestContext() {
 diff --git a/services/network/websocket_factory.h b/services/network/websocket_factory.h
-index 87b3135c525165d04f183cf7a16f521704fc3567..02a749ab12dd28dd172e4fb8d9ff07e9c8e3c6d5 100644
+index 896fabc4c3ce66ba3083722ee3dceea38d7c31d2..2688cac8c2a68d028ed042d47205248c514e1072 100644
 --- a/services/network/websocket_factory.h
 +++ b/services/network/websocket_factory.h
 @@ -68,7 +68,8 @@ class COMPONENT_EXPORT(NETWORK_SERVICE) WebSocketFactory final {

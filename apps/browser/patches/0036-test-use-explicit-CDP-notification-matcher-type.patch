@@ -6,7 +6,7 @@ Subject: [PATCH] test: use explicit CDP notification matcher type
 ---
 
 diff --git a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
-index b57ceafc34ac524b0ab2fb49053e675fd4a50fbb..b903c363f7ae7c479614e5cc26a20b8b28b7a733 100644
+index e0c254b5d5bd7ad2fabc983bb2d3eff306e57fe2..bcd1dedc657a919a677f8a7b4d0b9658bdbe3992 100644
 --- a/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 +++ b/chrome/browser/devtools/protocol/devtools_protocol_browsertest.cc
 @@ -819,7 +819,8 @@ IN_PROC_BROWSER_TEST_F(AegisRemoteDevToolsProtocolTest,

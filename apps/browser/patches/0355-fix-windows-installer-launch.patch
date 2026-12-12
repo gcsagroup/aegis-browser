@@ -216,7 +216,7 @@ index 56485db6187abe8de8e456aa1c3555b7f8a65dcd..e838e80e07673dcf6512e29bdb3036cd
 +}
  }  // namespace installer
 diff --git a/chrome/installer/setup/setup_main.cc b/chrome/installer/setup/setup_main.cc
-index 34af694e21b13b24481cfe6efb5ab16661dc0d68..53d311071150b29f595811b3ec42ad5f7888d2ab 100644
+index 5b617a2a50d25267f7df4c783da5524b68099498..84600544ec9756b9b66aafeaf613d605d0c2310a 100644
 --- a/chrome/installer/setup/setup_main.cc
 +++ b/chrome/installer/setup/setup_main.cc
 @@ -1439,12 +1439,21 @@ InstallStatus InstallProductsHelper(InstallationState& original_state,

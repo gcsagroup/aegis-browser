@@ -6,7 +6,7 @@ Subject: [PATCH] fix(aegis): route goals through model before browsing
 ---
 
 diff --git a/chrome/browser/actor/ui/actor_ui_tab_controller.cc b/chrome/browser/actor/ui/actor_ui_tab_controller.cc
-index 9173e3a7e680d9300f83e958aa2dae8189c00048..5abb2b99cd5e58b8b626d6c14c09fff6c65e64d3 100644
+index 3868d1b37db65ef3dca8346b5b879192e93ef23b..ada2c94541657bac243a4b76bf91efae19a95302 100644
 --- a/chrome/browser/actor/ui/actor_ui_tab_controller.cc
 +++ b/chrome/browser/actor/ui/actor_ui_tab_controller.cc
 @@ -16,12 +16,15 @@
@@ -53,7 +53,7 @@ index 9173e3a7e680d9300f83e958aa2dae8189c00048..5abb2b99cd5e58b8b626d6c14c09fff6
  // and onto contents container, investigate removing debouncing on the tab
  // controller side and handle it on the ui component side.
 diff --git a/chrome/browser/actor/ui/actor_ui_tab_controller.h b/chrome/browser/actor/ui/actor_ui_tab_controller.h
-index 56919ba32edf511ce18c589bee43bc2c795c9eb9..b63bf4d148615901625ff93f96cd1fb0db4e20d4 100644
+index 6223cd72deb28a2403e4a75708d1c809d42fdf2d..8406fd2c81a469536bc882c7926e4d78cb4cd8fa 100644
 --- a/chrome/browser/actor/ui/actor_ui_tab_controller.h
 +++ b/chrome/browser/actor/ui/actor_ui_tab_controller.h
 @@ -50,6 +50,8 @@ class ActorUiTabController : public ActorUiTabControllerInterface {
@@ -66,13 +66,13 @@ index 56919ba32edf511ce18c589bee43bc2c795c9eb9..b63bf4d148615901625ff93f96cd1fb0
    void CancelNavigationConfirmation(tabs::TabInterface* tab) override;
  
 diff --git a/chrome/browser/actor/ui/actor_ui_tab_controller_interface.h b/chrome/browser/actor/ui/actor_ui_tab_controller_interface.h
-index 987db4690f705b0ca1b24b3f651ddef92cf36cef..1ad847d65a9a9bd73acbd42406b8929d95f618c6 100644
+index d0e869134965bf6d8c845f825c7dc6b2dda64617..f007d81808de4b5145c0740c5b2b7aad448ff59c 100644
 --- a/chrome/browser/actor/ui/actor_ui_tab_controller_interface.h
 +++ b/chrome/browser/actor/ui/actor_ui_tab_controller_interface.h
-@@ -82,6 +82,10 @@ class ActorUiTabControllerInterface : public ActorNavigationThrottle::Delegate {
-       ActorTabIndicatorStateChangedCallback callback);
+@@ -91,6 +91,10 @@ class ActorUiTabControllerInterface : public ActorNavigationThrottle::Delegate {
+   virtual views::Widget* GetActiveNavigationConfirmDialogWidgetForTesting()
+       const;
  
- #if !BUILDFLAG(IS_ANDROID)
 +  // Opens the UI owned by the active task source. Aegis tasks must never be
 +  // routed into Glic/Gemini UI.
 +  virtual void OpenTaskUi() = 0;

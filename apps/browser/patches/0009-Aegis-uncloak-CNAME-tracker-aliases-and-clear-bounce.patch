@@ -301,7 +301,7 @@ index bcc72edff8768622556baaa0b4ac179789b60f4f..ebecb7d954fd582c742ac69ba85e2b6c
  
    // Host-rule match against builtin seed + compiled EasyList. Callers should
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index f95cc75318123191c8d73e043ab922a228172f4f..11d843df581b756a3c1bd430815b517b91cddcde 100644
+index de0bde52bad3acc8e9a372001fe96df134655f65..ec86e617f634e30cb5a84e9b7cd7f7c4e4efa7fe 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -4,6 +4,7 @@
@@ -933,7 +933,7 @@ index de3e9a7427033a614285020724cf578aded5b31e..c6d4aec212133536155cdd650ca8ed75
    // Request headers produced by the Platform Runtime library. Empty until the
    // browser has a value.
 diff --git a/chrome/renderer/url_loader_throttle_provider_impl.cc b/chrome/renderer/url_loader_throttle_provider_impl.cc
-index 19b6b64fb8ac0a453b8ba5b65ef222b290c1863c..30a068fb5fd3e786f4e2061d2fb9719f653a7071 100644
+index 6e9346c8d680030f1a38d0800a27f66636373bd3..71eced145d19c879aca856839c2e0a3be3ec9795 100644
 --- a/chrome/renderer/url_loader_throttle_provider_impl.cc
 +++ b/chrome/renderer/url_loader_throttle_provider_impl.cc
 @@ -265,13 +265,15 @@ URLLoaderThrottleProviderImpl::CreateThrottles(

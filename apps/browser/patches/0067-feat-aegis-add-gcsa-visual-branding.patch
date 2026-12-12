@@ -227032,7 +227032,7 @@ literal 0
 HcmV?d00001
 
 diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
-index 41c3308183b4805bf7fb6f0a3a65b23316d6d1e6..41d9a627b014317aedf17b02b82fd2e49075971c 100644
+index 9770f4967238f5c395383b9fbbe357b5b6e1fa8e..7c33df5fb54ab6f1f947180cbd4e9b34f34409ea 100644
 --- a/chrome/browser/resources/settings/about_page/about_page.html.ts
 +++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
 @@ -21,9 +21,11 @@ export function getHtml(this: SettingsAboutPageElement) {
@@ -227050,19 +227050,19 @@ index 41c3308183b4805bf7fb6f0a3a65b23316d6d1e6..41d9a627b014317aedf17b02b82fd2e4
  </if>
      <div class="product-heading">
        <div class="product-title">$i18n{aboutProductTitle}</div>
-diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-index 9bb2ad7b1f32b2d41581b979043e24bec5e185f1..998c0b7e5836e249ddda8108adeca8420192b2fa 100644
---- a/chrome/browser/resources/settings/settings_menu/settings_menu.html
-+++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html
-@@ -124,7 +124,7 @@
-         <a role="menuitem" id="about-menu" href="/help"
-             class="cr-nav-menu-item">
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+index 74cf56f12656088ea865b086b00f185b3ec1fddc..1aebfacd1e201fb0a1f8c36f4a725ef20a268d45 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -158,7 +158,7 @@ export function getHtml(this: SettingsMenuElement) {
+     </a>
+     <a role="menuitem" id="about-menu" href="/help" class="cr-nav-menu-item">
  <if expr="not _google_chrome and not _is_chrome_for_testing">
--          <cr-icon icon="settings:security"></cr-icon>
-+          <cr-icon icon="cr:chrome-product"></cr-icon>
+-      <cr-icon icon="settings:security"></cr-icon>
++      <cr-icon icon="cr:chrome-product"></cr-icon>
  </if>
  <if expr="_google_chrome or _is_chrome_for_testing">
-           <cr-icon icon="cr:chrome-product"></cr-icon>
+       <cr-icon icon="cr:chrome-product"></cr-icon>
 diff --git a/chrome/updater/branding.gni b/chrome/updater/branding.gni
 index 2b6f9e23b21e320440b34e9d7d31f14b625cccb6..d9cca886eb578a983f2115e6744611dc58a936ed 100644
 --- a/chrome/updater/branding.gni

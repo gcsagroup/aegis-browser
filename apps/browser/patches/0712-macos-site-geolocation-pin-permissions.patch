@@ -108,7 +108,7 @@ index 0efe301e93fb5239fd57bdea39f31e45589cee5a..dcbaeb87dc425c6b63f1ecc72cf4d0c5
        SerializeSiteRules(profile_->GetPrefs()->GetDict(
            aegis::prefs::kSiteUserAgents)),
 diff --git a/chrome/browser/ui/content_settings/content_setting_bubble_model.cc b/chrome/browser/ui/content_settings/content_setting_bubble_model.cc
-index b33c9a18c13de269f0c277922d7efc1ff5798ba3..dada5ed572c42d8eabc1e116f6a5533bcecc244d 100644
+index dcfe5f85f2b6586b4be8e3a14a3b99fdd9933937..b29c2923dc0926e29b8581527d19adecaff6161b 100644
 --- a/chrome/browser/ui/content_settings/content_setting_bubble_model.cc
 +++ b/chrome/browser/ui/content_settings/content_setting_bubble_model.cc
 @@ -1431,7 +1431,9 @@ ContentSettingGeolocationBubbleModel::ContentSettingGeolocationBubbleModel(
@@ -122,7 +122,7 @@ index b33c9a18c13de269f0c277922d7efc1ff5798ba3..dada5ed572c42d8eabc1e116f6a5533b
            ContentSettingsType::GEOLOCATION)) {
      // If the permission is turned off in system preferences, overwrite the
 diff --git a/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc b/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc
-index 11c9eb0d14d48bee15a34f0f6b3b931d76735725..8f70ce5f3672369d08598b67177d48c5b0e83865 100644
+index 46ff2b081f7ca693b53dc1c5d9665a4959b9f26c..1217845c601955f41b4fd0fa79745bfe23c95363 100644
 --- a/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc
 +++ b/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc
 @@ -617,6 +617,36 @@ TEST_F(ContentSettingBubbleModelTest, AccumulateMediastreamMicAndCamera) {
@@ -163,7 +163,7 @@ index 11c9eb0d14d48bee15a34f0f6b3b931d76735725..8f70ce5f3672369d08598b67177d48c5
    system_permission_settings::MockPlatformHandle mock_platform_handle;
    system_permission_settings::SetInstanceForTesting(&mock_platform_handle);
 diff --git a/chrome/browser/ui/content_settings/content_setting_image_model.cc b/chrome/browser/ui/content_settings/content_setting_image_model.cc
-index f0c2205da3ba310b248f7fde13a28a8fb8d2591a..9e0b50f80827554b62c43b5b45fc0fa0e82932cd 100644
+index 2dd48797c714d7d740931692fde53c783e9d6993..5da06b58c37414da8a3f8aa06f0f9c80c6399ed3 100644
 --- a/chrome/browser/ui/content_settings/content_setting_image_model.cc
 +++ b/chrome/browser/ui/content_settings/content_setting_image_model.cc
 @@ -896,7 +896,7 @@ bool ContentSettingGeolocationImageModel::UpdateAndGetVisibility(
@@ -176,7 +176,7 @@ index f0c2205da3ba310b248f7fde13a28a8fb8d2591a..9e0b50f80827554b62c43b5b45fc0fa0
              ContentSettingsType::GEOLOCATION)) {
        SetIcon(ContentSettingsType::GEOLOCATION, /*blocked=*/true);
 diff --git a/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc b/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc
-index 9069f7271d3c1bebcff11b1c0520cfbaa8f57716..044ee32aa7d087a1c475f4f9bf6bb2be84610ffb 100644
+index bd6daa26ce3855c3dde65eb64d24079cbd2b6a02..045ea66e21a9e8200202bcd3e27e7cc042cf4d85 100644
 --- a/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc
 +++ b/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc
 @@ -49,6 +49,7 @@
@@ -253,7 +253,7 @@ index d58bad24c9a71e0ac1c945a607105c09d616b5f9..f844bd853ebea9fc941733f16156b2f4
      "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
  inline constexpr char kReleasePage[] =
 diff --git a/components/content_settings/browser/page_specific_content_settings.cc b/components/content_settings/browser/page_specific_content_settings.cc
-index 53a0a66baf1c3746d410ab61fd6cf9bedf086670..06af2fb13c5d5056973104a51d8316f534cdb359 100644
+index f78d045586f562b0e30954ed19bdae785a9600de..f2238b365ce5cf4a8de07bce81476d0477a9d514 100644
 --- a/components/content_settings/browser/page_specific_content_settings.cc
 +++ b/components/content_settings/browser/page_specific_content_settings.cc
 @@ -973,6 +973,13 @@ void PageSpecificContentSettings::
@@ -368,7 +368,7 @@ index 53a0a66baf1c3746d410ab61fd6cf9bedf086670..06af2fb13c5d5056973104a51d8316f5
        break;
      }
 diff --git a/components/content_settings/browser/page_specific_content_settings.h b/components/content_settings/browser/page_specific_content_settings.h
-index 982db0efc8a4c390b537be17f3c5cca928e4c1e1..a065e889b5bb26dcf4b112bdcb20e71ef4ca4877 100644
+index e5f8392d56612d0bc9cde0c66a089eee5ae2a806..1e375cbcc5849e3e005aba0e20109856405bee78 100644
 --- a/components/content_settings/browser/page_specific_content_settings.h
 +++ b/components/content_settings/browser/page_specific_content_settings.h
 @@ -398,6 +398,11 @@ class PageSpecificContentSettings
@@ -487,7 +487,7 @@ index 870024d865db4b3acb323ea178e3196bd9a4f2a9..78b98d788e098880b371c4b0944940bd
    // setting is a PermissionSetting, otherwise it's a content setting.
    bool is_permission_content_setting = !base::FeatureList::IsEnabled(
 diff --git a/components/permissions/contexts/geolocation_permission_context_unittest.cc b/components/permissions/contexts/geolocation_permission_context_unittest.cc
-index 9c840aafa8a940e05a3b98ac1844e33598d8c118..a6027c9afeef8618e7ab3c4ab13dfa2f53b33117 100644
+index fb22a3b42120687b5dcdfa0779bc5dbfccdd9eea..c95db8c24537120831eebb3ff21e9cce139aebc6 100644
 --- a/components/permissions/contexts/geolocation_permission_context_unittest.cc
 +++ b/components/permissions/contexts/geolocation_permission_context_unittest.cc
 @@ -91,6 +91,10 @@
@@ -562,7 +562,7 @@ index 9c840aafa8a940e05a3b98ac1844e33598d8c118..a6027c9afeef8618e7ab3c4ab13dfa2f
    GURL requesting_frame("https://www.example.com/geolocation");
    ContentSettingsPattern primary_pattern =
 diff --git a/components/permissions/embedded_permission_prompt_flow_model.cc b/components/permissions/embedded_permission_prompt_flow_model.cc
-index e29198e23ed334d6a5377a6d595f22152fc09f44..f47fdc31423e64fffc2f557229011b663e785fb0 100644
+index 78100c0dda23bcaeb5327b6b68849ef817b82e76..d212f75adf64da68c8aee8cec2a444d43962d20b 100644
 --- a/components/permissions/embedded_permission_prompt_flow_model.cc
 +++ b/components/permissions/embedded_permission_prompt_flow_model.cc
 @@ -7,9 +7,11 @@
@@ -650,7 +650,7 @@ index e29198e23ed334d6a5377a6d595f22152fc09f44..f47fdc31423e64fffc2f557229011b66
          os_system_settings_variant_ = Variant::kOsSystemSettings;
          break;
 diff --git a/components/permissions/permission_manager.cc b/components/permissions/permission_manager.cc
-index a5833a2a0e509c757a83bb23b63b80e983f9ebb1..72d740bac0685a6cf4f5a1217ddc4527d7be01d0 100644
+index 341975cadeddbcdf7d73e691553a1a8370f236fb..2dd752f6e0ab0ea254888a96e90d342148054701 100644
 --- a/components/permissions/permission_manager.cc
 +++ b/components/permissions/permission_manager.cc
 @@ -17,6 +17,7 @@
@@ -690,7 +690,7 @@ index a5833a2a0e509c757a83bb23b63b80e983f9ebb1..72d740bac0685a6cf4f5a1217ddc4527
            render_frame_host, requesting_origin, content_settings_type)) {
      content::PermissionResult result = *override_result;
 diff --git a/content/browser/geolocation/geolocation_service_impl.cc b/content/browser/geolocation/geolocation_service_impl.cc
-index 0901f2dd45cfe87331dcd8cab60fb0a7fa924ff1..8edfc8831293a5fa2ceaca699c54b7bbcfa661db 100644
+index efe415ed1c587393e623cba393e639ef3c74957f..976db1600755162e7279c8c170ba32423683f48c 100644
 --- a/content/browser/geolocation/geolocation_service_impl.cc
 +++ b/content/browser/geolocation/geolocation_service_impl.cc
 @@ -4,21 +4,26 @@
@@ -945,7 +945,7 @@ index 7a7b44dc7d50e0b21812277c4505064e271bca31..01cfc1aa2002bbfb0bc3bc15525f6034
    CreateEmbeddedFrameAndGeolocationService(
        /*allow_via_permissions_policy=*/true);
 diff --git a/content/public/browser/BUILD.gn b/content/public/browser/BUILD.gn
-index e5ee331d062284e2d1eeb5d310bec124a72bb8c8..9e033471a7e6d5868fa29e6b07c7a4a4fbbef068 100644
+index 5666a216ced846334deba4706bb0cfbced23bbb8..aa613a2648e07bf3d24edb3942b282a7d049148a 100644
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
 @@ -428,6 +428,8 @@ source_set("browser_sources") {

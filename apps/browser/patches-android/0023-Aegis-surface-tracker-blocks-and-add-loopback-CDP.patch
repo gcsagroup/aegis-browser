@@ -632,7 +632,7 @@ index 0afc1143a10cbd9d6feb98785c4621ebbe1c2489..8a64464ded3606fbdd968ebedef9c8c7
                            std::string locale,
                            base::OnceCallback<void(SummarizeResult)> done,
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
-index 11d843df581b756a3c1bd430815b517b91cddcde..0dad48aae7af44ea9ad5b39b31ee33ec506680f4 100644
+index ec86e617f634e30cb5a84e9b7cd7f7c4e4efa7fe..a126f13fd982aab8ac8aec3cde227d9913e53cf0 100644
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
 @@ -5,6 +5,7 @@
@@ -2082,7 +2082,7 @@ index 4f7b5104f6400b4a471ba256eb1eb25dfd5ce169..20e2b55ff5c172f15aa022e79043ef8e
    chrome::mojom::DynamicParamsPtr dynamic_params_
        GUARDED_BY(dynamic_params_lock_);
 diff --git a/chrome/renderer/url_loader_throttle_provider_impl.cc b/chrome/renderer/url_loader_throttle_provider_impl.cc
-index 30a068fb5fd3e786f4e2061d2fb9719f653a7071..fbe6538e099ab24c31c759e00745d57ebed31416 100644
+index 71eced145d19c879aca856839c2e0a3be3ec9795..2cc9bc0f8c4760a2004676082e68daffd9f70c70 100644
 --- a/chrome/renderer/url_loader_throttle_provider_impl.cc
 +++ b/chrome/renderer/url_loader_throttle_provider_impl.cc
 @@ -266,14 +266,16 @@ URLLoaderThrottleProviderImpl::CreateThrottles(

@@ -11,7 +11,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/actor/actor_keyed_service.cc b/chrome/browser/actor/actor_keyed_service.cc
-index 1472c85014dc17bd9e29739463b989798bc0c053..8782fd1c90606419b63e3a180664f74c006b0b39 100644
+index a22cadd489665156d806e9f829ca6ae494d606e7..04e89d90e9fb41828a80c794c7cb0ca6e045660f 100644
 --- a/chrome/browser/actor/actor_keyed_service.cc
 +++ b/chrome/browser/actor/actor_keyed_service.cc
 @@ -552,7 +552,8 @@ TaskId ActorKeyedService::CreateTaskWithOptions(
@@ -35,7 +35,7 @@ index 1472c85014dc17bd9e29739463b989798bc0c053..8782fd1c90606419b63e3a180664f74c
                          std::move(policy_checker), std::move(options),
                          std::move(delegate), ui_state_manager, std::nullopt,
 diff --git a/chrome/browser/actor/actor_task.cc b/chrome/browser/actor/actor_task.cc
-index 84ba6c74c7229dd3a0bbe46d7a5783e779fc7b53..3ce44b57925045985faee4bda1ef025d6a6e4ab3 100644
+index aea35c0469850a3fd0509339aa1883ef810c78ab..2342c1e545d752a9000fc75ada50d45f21503e4b 100644
 --- a/chrome/browser/actor/actor_task.cc
 +++ b/chrome/browser/actor/actor_task.cc
 @@ -175,6 +175,9 @@ ActorTask::ActorTask(
@@ -59,7 +59,7 @@ index 84ba6c74c7229dd3a0bbe46d7a5783e779fc7b53..3ce44b57925045985faee4bda1ef025d
        ui_weak_ptr_factory_(ui_event_dispatcher_.get()) {
    CHECK(policy_checker);
 diff --git a/chrome/browser/actor/actor_task.h b/chrome/browser/actor/actor_task.h
-index f4094c303140bd65baddde64bbb67e169cb7c131..ef7439a4682032915095da17740f2ccae3475277 100644
+index b6d148f0fcc8c4a55b127a76f2170cd4ec40d18f..3f1410cffda10453aac82983159fe2b8c9cbdcbe 100644
 --- a/chrome/browser/actor/actor_task.h
 +++ b/chrome/browser/actor/actor_task.h
 @@ -447,6 +447,12 @@ class ActorTask : public base::SupportsUserData {
@@ -89,7 +89,7 @@ index f4094c303140bd65baddde64bbb67e169cb7c131..ef7439a4682032915095da17740f2cca
    base::WeakPtr<ActorTaskDelegate> delegate_;
  
 diff --git a/chrome/browser/actor/execution_engine.cc b/chrome/browser/actor/execution_engine.cc
-index 92bf81d65a33dde3c40d620612c75b2a1abfdbd2..c5b535ba65dd5e598951eb90eae3dcd7afe4f0e5 100644
+index 0c2c5e3cd689ed64067d79a4bb02e2430cbb2eb5..b6278895733142af5e5d08ebf341779fb9952c2b 100644
 --- a/chrome/browser/actor/execution_engine.cc
 +++ b/chrome/browser/actor/execution_engine.cc
 @@ -922,7 +922,8 @@ std::vector<origin_gating::PredicateConfiguration> CreateOriginGatingPredicates(
@@ -103,7 +103,7 @@ index 92bf81d65a33dde3c40d620612c75b2a1abfdbd2..c5b535ba65dd5e598951eb90eae3dcd7
             ActorCustomPredicate::kSensitiveUrl),
         {GateableEvent::kNavigationRequest}},
 diff --git a/chrome/browser/actor/execution_engine_unittest.cc b/chrome/browser/actor/execution_engine_unittest.cc
-index fdedd60ae1317dab7b68e719d00d0e2eeffe0530..c236a039d21645622f69aa1dbd39a735ad7ea5e4 100644
+index 54ad931ebe154464a1211534b2fedb110e8e71e0..96b0fd3782e2910cf980d1467894f1d2776e49d1 100644
 --- a/chrome/browser/actor/execution_engine_unittest.cc
 +++ b/chrome/browser/actor/execution_engine_unittest.cc
 @@ -18,7 +18,6 @@

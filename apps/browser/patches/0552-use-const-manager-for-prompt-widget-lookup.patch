@@ -9,7 +9,7 @@ Subject: [PATCH] Use the read-only permission manager accessor for widget
  1 file changed, 4 insertions(+), 5 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-index dcbe74776896b85099d36dbb0a10c8b35de6b9f0..60e86c7e7bbf59e24ebc2a0c8e506492aa5cf352 100644
+index db612af0e58be941cdd5b1b67627c255c148963c..8b4c8b120865d443eacbadd417a802c7f9a20c62 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 @@ -52,10 +52,9 @@ const void* kOmniboxWebUIPopupWidgetId = &kOmniboxWebUIPopupWidgetId;

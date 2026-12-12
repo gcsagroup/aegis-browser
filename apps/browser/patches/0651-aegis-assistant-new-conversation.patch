@@ -15,7 +15,7 @@ Subject: [PATCH] aegis assistant new conversation
  create mode 100644 chrome/browser/ui/webui/aegis_agent/assistant_browser_broker_unittest.cc
 
 diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
-index aec4858632d833628f11a8ddeceb470370f8a1eb..2dd3cdae0893f34abe550fb3283d4b7a6d7b1d14 100644
+index 92e50751dbac18ad0ecdeb5b153b966bf930673f..d1106eca635fb1a5ab3bb0ee3bb50eb210a2df78 100644
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
 @@ -2143,6 +2143,7 @@ source_set("unit_tests") {

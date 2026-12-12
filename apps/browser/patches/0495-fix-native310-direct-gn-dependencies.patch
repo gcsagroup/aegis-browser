@@ -11,7 +11,7 @@ Content-Transfer-Encoding: 8bit
 ---
 
 diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
-index 2de5a53c2a67e0942de40fb75037f0803fdbe04c..cc999c47b7a9e0443061f3c4a2297839a99b40c5 100644
+index 031bfff9b1997984ee4fb9f203851591743705f3..a5a59358c5ab39cd922f2b1d38b243b2a20407b8 100644
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
 @@ -515,6 +515,7 @@ if (!is_android) {

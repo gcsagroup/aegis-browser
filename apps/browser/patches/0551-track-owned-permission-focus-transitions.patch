@@ -16,36 +16,39 @@ Subject: [PATCH] Track owned permission popup focus transitions
  9 files changed, 386 insertions(+), 82 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/BUILD.gn b/chrome/browser/ui/views/omnibox/BUILD.gn
-index fbc92b7325574016e4033046a125c61f1fd5ce10..7a3a7e67e1462d1e2a69e0809b092906c47d288b 100644
+index 1cc7f4fb42455dbe5f82c57b508c7d19ce2a3569..a0ca6d2f2f7028c42945177f4b1a73dc0190a775 100644
 --- a/chrome/browser/ui/views/omnibox/BUILD.gn
 +++ b/chrome/browser/ui/views/omnibox/BUILD.gn
-@@ -330,6 +330,7 @@ source_set("browser_tests") {
+@@ -373,6 +373,7 @@ source_set("browser_tests") {
      "//chrome/browser/ui/views/frame",
      "//chrome/browser/ui/views/frame:browser_view_header",
      "//chrome/browser/ui/views/location_bar",
 +    "//chrome/browser/ui/views/permissions",
      "//chrome/browser/ui/views/toolbar",
-     "//chrome/common",
-     "//chrome/common:chrome_features",
+     "//chrome/browser/ui/webui:webui_util",
+     "//chrome/browser/ui/webui/omnibox_popup",
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index 0e88841deea27b3baa26066ee0d4fabb90d07ee7..6a30ed1bc423ad8204d78b951726d784c471ecf7 100644
+index 1aeedc9cae199adfd89bdba99d6986ab95b2163b..f8e2bf26acdf953171a7a620833ae5780ad4d3d3 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-@@ -38,17 +38,21 @@
- #include "chrome/browser/ui/views/omnibox/omnibox_popup_closer.h"
+@@ -39,6 +39,7 @@
+ #include "chrome/browser/ui/views/omnibox/omnibox_popup_host.h"
  #include "chrome/browser/ui/views/omnibox/omnibox_popup_presenter_delegate.h"
  #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
 +#include "chrome/browser/ui/views/permissions/embedded_permission_prompt_base_view.h"
  #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
- #include "chrome/common/chrome_features.h"
- #include "chrome/common/webui_url_constants.h"
- #include "chrome/test/base/in_process_browser_test.h"
+ #include "chrome/browser/ui/webui/cr_components/searchbox/contextual_searchbox_handler.h"
+ #include "chrome/browser/ui/webui/omnibox_popup/omnibox_popup_ui.h"
+@@ -48,13 +49,16 @@
  #include "chrome/test/base/ui_test_utils.h"
  #include "chrome/test/permissions/permission_request_manager_test_api.h"
+ #include "components/contextual_search/input_state_model.h"
 +#include "components/content_settings/core/common/content_settings_types.h"
  #include "components/keyed_service/content/browser_context_dependency_manager.h"
  #include "components/omnibox/browser/aim_eligibility_service.h"
  #include "components/omnibox/browser/mock_aim_eligibility_service.h"
+ #include "components/omnibox/common/composebox_features.h"
+ #include "components/omnibox/common/input_state.h"
 +#include "components/omnibox/common/omnibox_feature_configs.h"
  #include "components/omnibox/common/omnibox_features.h"
  #include "components/permissions/permission_request_manager.h"
@@ -53,9 +56,9 @@ index 0e88841deea27b3baa26066ee0d4fabb90d07ee7..6a30ed1bc423ad8204d78b951726d784
  #include "components/permissions/test/mock_permission_prompt_factory.h"
  #include "components/permissions/test/mock_permission_request.h"
  #include "components/permissions/test/permission_request_observer.h"
-@@ -69,8 +73,10 @@
- #include "ui/base/page_transition_types.h"
+@@ -80,8 +84,10 @@
  #include "ui/compositor/compositor.h"
+ #include "ui/compositor/test/test_utils.h"
  #include "ui/gfx/geometry/point.h"
 +#include "ui/gfx/geometry/rect.h"
  #include "ui/shell_dialogs/fake_select_file_dialog.h"
@@ -64,7 +67,7 @@ index 0e88841deea27b3baa26066ee0d4fabb90d07ee7..6a30ed1bc423ad8204d78b951726d784
  #include "ui/views/widget/widget.h"
  #include "ui/views/widget/widget_delegate.h"
  #include "url/gurl.h"
-@@ -925,6 +931,57 @@ class OmniboxAimPopupFullWebUIBrowserTest : public OmniboxAimPopupBrowserTest {
+@@ -936,6 +942,57 @@ class OmniboxAimPopupFullWebUIBrowserTest : public OmniboxAimPopupBrowserTest {
    }
  
   protected:
@@ -122,7 +125,7 @@ index 0e88841deea27b3baa26066ee0d4fabb90d07ee7..6a30ed1bc423ad8204d78b951726d784
    void ShowUnfocusedFullPopupWithMicrophonePrompt() {
      ASSERT_TRUE(embedded_test_server()->Start());
      ASSERT_TRUE(ui_test_utils::NavigateToURL(
-@@ -1039,65 +1096,190 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
+@@ -1050,65 +1107,190 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
  #if BUILDFLAG(IS_MAC)
  IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
                         TabMicrophonePromptKeepsFocusedFullPopupOpen) {
@@ -348,25 +351,25 @@ index 0e88841deea27b3baa26066ee0d4fabb90d07ee7..6a30ed1bc423ad8204d78b951726d784
  IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
                         PermissionDismissalReleasesUnfocusedFullPopup) {
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
-index 806a7370b998d2559bc43413bc0f936d0beea215..f833157b3689b89e8f9075637f81e366f0e056f5 100644
+index a8e64c71a6d563aac06f88f0f74ca31d0d0797e4..103583306d0522ee88b57b55684cfe6710573e60 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.cc
-@@ -8,6 +8,7 @@
- #include <string_view>
+@@ -9,6 +9,7 @@
+ #include <utility>
  
  #include "base/feature_list.h"
 +#include "base/functional/bind.h"
  #include "base/task/single_thread_task_runner.h"
  #include "chrome/browser/ui/location_bar/location_bar.h"
  #include "chrome/browser/ui/omnibox/omnibox_controller.h"
-@@ -15,6 +16,7 @@
+@@ -16,6 +17,7 @@
  #include "chrome/browser/ui/omnibox/omnibox_popup_state_manager.h"
  #include "chrome/browser/ui/views/location_bar/location_bar_view.h"
  #include "chrome/browser/ui/views/omnibox/omnibox_aim_popup_webui_content.h"
 +#include "chrome/browser/ui/views/omnibox/omnibox_popup_presenter_delegate.h"
  #include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
+ #include "chrome/browser/ui/webui/omnibox_popup/omnibox_popup_ui.h"
  #include "chrome/browser/ui/webui/top_chrome/webui_contents_preload_manager.h"
- #include "components/omnibox/common/omnibox_features.h"
 @@ -54,6 +56,7 @@ void OmniboxPopupAimPresenter::Show() {
  }
  
@@ -375,8 +378,8 @@ index 806a7370b998d2559bc43413bc0f936d0beea215..f833157b3689b89e8f9075637f81e366
    widget_observation_.Reset();
    ResetFocusRestorationState();
    OmniboxPopupPresenterBase::Hide();
-@@ -119,6 +122,52 @@ bool OmniboxPopupAimPresenter::ShouldDrawShadowInWebUI() const {
-   return omnibox::ShouldDrawAimShadowInWebUI();
+@@ -97,6 +100,52 @@ bool OmniboxPopupAimPresenter::ShouldDestroyWidgetOnHide() const {
+          OmniboxPopupPresenterBase::ShouldDestroyWidgetOnHide();
  }
  
 +bool OmniboxPopupAimPresenter::
@@ -428,7 +431,7 @@ index 806a7370b998d2559bc43413bc0f936d0beea215..f833157b3689b89e8f9075637f81e366
  void OmniboxPopupAimPresenter::OnWidgetActivationChanged(views::Widget* widget,
                                                           bool active) {
    if (active) {
-@@ -173,6 +222,7 @@ void OmniboxPopupAimPresenter::OnWidgetActivationChanged(views::Widget* widget,
+@@ -151,6 +200,7 @@ void OmniboxPopupAimPresenter::OnWidgetActivationChanged(views::Widget* widget,
  }
  
  void OmniboxPopupAimPresenter::WidgetDestroyed() {
@@ -437,27 +440,27 @@ index 806a7370b998d2559bc43413bc0f936d0beea215..f833157b3689b89e8f9075637f81e366
    // it against the new widget.
    widget_observation_.Reset();
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h
-index 75cf1fb979faa94f1abcd3f0ab3af9fb80e99294..5f1ba899fb563fdac761a0e91ea5f68698d6b7d1 100644
+index 05186df6e2a0844a5500d22a0d3db0bea9c22fe3..73f7fdfd280d6b7b9ace575ced972a28ec861506 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_aim_presenter.h
-@@ -5,6 +5,7 @@
- #ifndef CHROME_BROWSER_UI_VIEWS_OMNIBOX_OMNIBOX_POPUP_AIM_PRESENTER_H_
- #define CHROME_BROWSER_UI_VIEWS_OMNIBOX_OMNIBOX_POPUP_AIM_PRESENTER_H_
+@@ -7,6 +7,7 @@
+ 
+ #include <memory>
  
 +#include "base/cancelable_callback.h"
  #include "base/memory/weak_ptr.h"
  #include "base/scoped_observation.h"
  #include "chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h"
-@@ -58,6 +59,8 @@ class OmniboxPopupAimPresenter
+@@ -57,6 +58,8 @@ class OmniboxPopupAimPresenter
    void LogResultToContentReadyMetric(base::TimeTicks result_ready_time,
                                       bool is_first_show) override;
    void WidgetDestroyed() override;
 +  bool ShouldRestoreFocusAfterPermissionPromptDismissed() const override;
 +  void RequestFocusAfterPermissionPromptDismissed() override;
-   std::unique_ptr<OmniboxPopupWebUIBaseContent> CreateWebUIContent() override;
- 
-  private:
-@@ -72,6 +75,9 @@ class OmniboxPopupAimPresenter
+   std::unique_ptr<OmniboxPopupWebUIBaseContent> CreateWebUIContent(
+       std::unique_ptr<WebUIContentsWrapperT<OmniboxPopupUI>> contents) override;
+   WebUIContentCreationStrategy GetDeferredWebUIContentCreationStrategy()
+@@ -74,6 +77,9 @@ class OmniboxPopupAimPresenter
    void OnDidChangeFocus(views::View* focused_before,
                          views::View* focused_now) override;
  
@@ -467,7 +470,7 @@ index 75cf1fb979faa94f1abcd3f0ab3af9fb80e99294..5f1ba899fb563fdac761a0e91ea5f686
    // Finishing step for focus restoration after file picker selection. Restores
    // focus to the popup WebUI and resets the focus restoration state.
    void FinishFocusRestoration();
-@@ -94,6 +100,7 @@ class OmniboxPopupAimPresenter
+@@ -96,6 +102,7 @@ class OmniboxPopupAimPresenter
    // enabled).
    bool is_restoring_focus_after_file_selection_ = false;
  
@@ -476,10 +479,10 @@ index 75cf1fb979faa94f1abcd3f0ab3af9fb80e99294..5f1ba899fb563fdac761a0e91ea5f686
  };
  
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
-index 8ac617dc2e438b8bc7930077047b4ab6e0c95856..62116483610cf01e5678034a84030466a690237b 100644
+index b123a2bf9da4fadde20de35568e906469d00df27..a7cdc25e42a6656d5b8907faa1952cdde9dca1b2 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.cc
-@@ -170,6 +170,7 @@ void OmniboxPopupFullPresenter::Show() {
+@@ -201,6 +201,7 @@ void OmniboxPopupFullPresenter::Show() {
  }
  
  void OmniboxPopupFullPresenter::Hide() {
@@ -487,7 +490,7 @@ index 8ac617dc2e438b8bc7930077047b4ab6e0c95856..62116483610cf01e5678034a84030466
    pending_focus_task_.Cancel();
    refocus_on_activation_ = false;
    // The popup stops being observed before it's hidden.
-@@ -442,6 +443,17 @@ void OmniboxPopupFullPresenter::NotifyEscapeKeyPressed() {
+@@ -473,6 +474,17 @@ void OmniboxPopupFullPresenter::NotifyEscapeKeyPressed() {
  
  void OmniboxPopupFullPresenter::OnWidgetActivationChanged(views::Widget* widget,
                                                            bool active) {
@@ -505,7 +508,7 @@ index 8ac617dc2e438b8bc7930077047b4ab6e0c95856..62116483610cf01e5678034a84030466
    if (active && refocus_on_activation_) {
      // A focus request couldn't take activation (see `RequestFocus()`), and the
      // browser window or the popup is now active, e.g. after the window-modal
-@@ -581,6 +593,12 @@ void OmniboxPopupFullPresenter::OnWidgetActivationChanged(views::Widget* widget,
+@@ -626,6 +638,12 @@ void OmniboxPopupFullPresenter::OnWidgetActivationChanged(views::Widget* widget,
    }
  }
  
@@ -518,15 +521,13 @@ index 8ac617dc2e438b8bc7930077047b4ab6e0c95856..62116483610cf01e5678034a84030466
  void OmniboxPopupFullPresenter::OnWidgetBoundsChanged(
      views::Widget* widget,
      const gfx::Rect& new_bounds) {
-@@ -606,11 +624,29 @@ void OmniboxPopupFullPresenter::RefocusAfterActivation() {
+@@ -712,9 +730,16 @@ void OmniboxPopupFullPresenter::OnWidgetWindowModalVisibilityChanged(
  }
  
  void OmniboxPopupFullPresenter::BlurIfBrowserOrPopupInactive() {
 -  // The permission manager has installed the prompt by the time this task
 -  // runs, so its browser-owned widget can hold activation.
--  if (!IsBrowserOrPopupActive() &&
--      !HasActivePermissionPromptWidget(GetBrowserWidget())) {
--    BlurForWindowDeactivation();
+-  if (IsBrowserOrPopupActive() || HasActivePermissionPromptWidget(GetBrowserWidget())) {
 +  if (IsBrowserOrPopupActive()) {
 +    return;
 +  }
@@ -537,11 +538,13 @@ index 8ac617dc2e438b8bc7930077047b4ab6e0c95856..62116483610cf01e5678034a84030466
 +      permission_prompt_widget_observation_.Reset();
 +      permission_prompt_widget_observation_.Observe(prompt);
 +    }
-+    return;
-+  }
-+  BlurForWindowDeactivation();
-+}
-+
+     return;
+   }
+ #if BUILDFLAG(IS_CHROMEOS)
+@@ -745,6 +770,17 @@ void OmniboxPopupFullPresenter::BlurIfBrowserOrPopupInactive() {
+   BlurForWindowDeactivation();
+ }
+ 
 +void OmniboxPopupFullPresenter::OnPermissionPromptDeactivated(
 +    base::WeakPtr<views::Widget> widget) {
 +  // Closing a prompt also deactivates it. Let the manager restore focus on
@@ -550,10 +553,13 @@ index 8ac617dc2e438b8bc7930077047b4ab6e0c95856..62116483610cf01e5678034a84030466
 +      permission_prompt_widget_observation_.IsObservingSource(widget.get()) &&
 +      IsOwnedPermissionPromptWidget(*widget)) {
 +    BlurIfBrowserOrPopupInactive();
-   }
- }
- 
-@@ -834,6 +870,7 @@ void OmniboxPopupFullPresenter::OnWidgetPresentedChanged(bool presented) {
++  }
++}
++
+ #if BUILDFLAG(IS_CHROMEOS)
+ // static
+ bool OmniboxPopupFullPresenter::IsEmojiPickerShown() {
+@@ -1245,6 +1281,7 @@ void OmniboxPopupFullPresenter::OnWebUIContentsReleased() {
  }
  
  void OmniboxPopupFullPresenter::WidgetDestroyed() {
@@ -562,26 +568,26 @@ index 8ac617dc2e438b8bc7930077047b4ab6e0c95856..62116483610cf01e5678034a84030466
    forward_events_timer_.Stop();
    popup_widget_observation_.Reset();
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h
-index 2aa7ba57296f0ff03bc47345636fdd8ad015f043..26c55952374aaacaac9c0b7b8d7c58b90a9e4099 100644
+index f9c4d4c53c2dd28813d2f81ecc6bd310d0e99f06..e3bb0f6e6fd27d08dd6e29253d22928f7206a290 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_full_presenter.h
-@@ -112,6 +112,7 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
+@@ -162,6 +162,7 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
    // Either activating while `refocus_on_activation_` is set schedules
-   // `RefocusAfterActivation()`.
+   // `RequestFocusIfOmniboxFocused()`.
    void OnWidgetActivationChanged(views::Widget* widget, bool active) override;
 +  void OnWidgetDestroying(views::Widget* widget) override;
    // Keeps the popup over the location bar when the browser widget moves or
    // resizes. The popup is its own top-level window, which doesn't always move
    // with the browser window, e.g. a macOS child window stays put when its
-@@ -154,6 +155,7 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
-   // active. Any other window taking activation, including a bubble anchored to
-   // the browser window, blurs it, as with the Views omnibox.
+@@ -244,6 +245,7 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
+   // the browser window, blurs it, as with the Views omnibox. On ChromeOS, the
+   // system emoji picker is the exception, until it closes.
    void BlurIfBrowserOrPopupInactive();
 +  void OnPermissionPromptDeactivated(base::WeakPtr<views::Widget> widget);
    // If the omnibox is focused with the full popup open, blurs it after another
    // window, such as a bubble, took activation, and sets what the browser window
-   // restores focus to when it's reactivated.
-@@ -202,6 +204,8 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
+   // restores focus to when it's reactivated. If a modal dialog took
+@@ -324,6 +326,8 @@ class OmniboxPopupFullPresenter : public OmniboxPopupPresenterBase,
  
    base::ScopedObservation<views::Widget, views::WidgetObserver>
        popup_widget_observation_{this};
@@ -591,10 +597,10 @@ index 2aa7ba57296f0ff03bc47345636fdd8ad015f043..26c55952374aaacaac9c0b7b8d7c58b9
        browser_widget_observation_{this};
    // Observes the browser window's focus while the popup is shown. See
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-index 4046ae9ce08740cbb83579924283c16d2cc47b55..dcbe74776896b85099d36dbb0a10c8b35de6b9f0 100644
+index fc3bebf2497c9af2454e9e4ec3f81df4ad919d22..db612af0e58be941cdd5b1b67627c255c148963c 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
-@@ -97,7 +97,7 @@ class OmniboxPopupPresenterBase::RequestingPromptObservation
+@@ -123,7 +123,7 @@ class OmniboxPopupPresenterBase::RequestingPromptObservation
  
    bool IsLocked() const { return observation_.IsObserving(); }
  
@@ -603,7 +609,7 @@ index 4046ae9ce08740cbb83579924283c16d2cc47b55..dcbe74776896b85099d36dbb0a10c8b3
      return observation_.GetSource();
    }
  
-@@ -762,14 +762,12 @@ void OmniboxPopupPresenterBase::PrimaryPageChanged(content::Page& page) {
+@@ -964,14 +964,12 @@ void OmniboxPopupPresenterBase::PrimaryPageChanged(content::Page& page) {
  void OmniboxPopupPresenterBase::OnEmbeddedPermissionDialogChanged(
      bool is_showing,
      const gfx::Size& prompt_size) {
@@ -624,7 +630,7 @@ index 4046ae9ce08740cbb83579924283c16d2cc47b55..dcbe74776896b85099d36dbb0a10c8b3
      is_handling_prompt_dismissal_ = true;
    }
  
-@@ -898,8 +896,7 @@ void OmniboxPopupPresenterBase::HandlePermissionPromptDismissal() {
+@@ -1122,8 +1120,7 @@ void OmniboxPopupPresenterBase::HandlePermissionPromptDismissal() {
  }
  
  void OmniboxPopupPresenterBase::RestoreFocusAfterPermissionPromptDismissed() {
@@ -634,7 +640,7 @@ index 4046ae9ce08740cbb83579924283c16d2cc47b55..dcbe74776896b85099d36dbb0a10c8b3
      return;
    }
    // Passive suggestions and an unfocused Full WebUI popup do not take focus
-@@ -912,6 +909,10 @@ void OmniboxPopupPresenterBase::RestoreFocusAfterPermissionPromptDismissed() {
+@@ -1136,6 +1133,10 @@ void OmniboxPopupPresenterBase::RestoreFocusAfterPermissionPromptDismissed() {
    is_handling_prompt_dismissal_ = !widget_->IsActive();
    // Focus this popup directly. Focusing the location bar can open Full WebUI
    // over an AIM popup that owned the permission lock.
@@ -645,7 +651,7 @@ index 4046ae9ce08740cbb83579924283c16d2cc47b55..dcbe74776896b85099d36dbb0a10c8b3
    RequestFocus();
  }
  
-@@ -950,18 +951,48 @@ bool OmniboxPopupPresenterBase::
+@@ -1174,10 +1175,13 @@ bool OmniboxPopupPresenterBase::
    return ShouldReceiveFocus();
  }
  
@@ -659,6 +665,11 @@ index 4046ae9ce08740cbb83579924283c16d2cc47b55..dcbe74776896b85099d36dbb0a10c8b3
 -         (requesting_prompt_observation_ &&
 -          requesting_prompt_observation_->IsLocked());
 +  return IsPermissionPromptShowing() || is_handling_prompt_dismissal_;
+ }
+ 
+ bool OmniboxPopupPresenterBase::IsClosePrevented() const {
+@@ -1199,12 +1203,39 @@ bool OmniboxPopupPresenterBase::DeferReshowPopup() {
+   return false;
  }
  
 -bool OmniboxPopupPresenterBase::HasActivePermissionPromptWidget(
@@ -701,7 +712,7 @@ index 4046ae9ce08740cbb83579924283c16d2cc47b55..dcbe74776896b85099d36dbb0a10c8b3
    const auto* popup_contents =
        is_prompt_showing_
            ? GetWebContentsWithCurrentPrompt(
-@@ -972,25 +1003,6 @@ bool OmniboxPopupPresenterBase::HasActivePermissionPromptWidget(
+@@ -1215,25 +1246,6 @@ bool OmniboxPopupPresenterBase::HasActivePermissionPromptWidget(
            ? GetWebContentsWithCurrentPrompt(
                  requesting_prompt_observation_->GetLockedManager())
            : nullptr;
@@ -730,7 +741,7 @@ index 4046ae9ce08740cbb83579924283c16d2cc47b55..dcbe74776896b85099d36dbb0a10c8b3
 +         prompt_contents == requesting_contents;
  }
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
-index b33f05bf156fba8a1e30651cffec5e63acdcba7f..f200a0e51dbb7134547cddb21081904efaaf559c 100644
+index 82e3b121fda07c28d356e33444e6880a1f932375..56dab8147063bf200318a212fe7c6c8e831b1bab 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.h
 @@ -328,12 +328,16 @@ class OmniboxPopupPresenterBase
@@ -762,7 +773,7 @@ index b33f05bf156fba8a1e30651cffec5e63acdcba7f..f200a0e51dbb7134547cddb21081904e
  
    // Set to true when a permission prompt is added/showing.
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base_unittest.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base_unittest.cc
-index 4f14a5b062e76c451bf361488474ff1551aca1a4..5727ee9c6fb36b9f2d5aaaf8e936454574b7a71c 100644
+index 50be90f7a02580d2c1ee4b81047b616653daeb00..04dc0bdc83837124bae82f8a916979519273890b 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base_unittest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base_unittest.cc
 @@ -310,7 +310,13 @@ TEST_F(OmniboxPopupPresenterBaseTest, PermissionPromptShowingStateAndReset) {

@@ -487,7 +487,7 @@ index ffeb32f977e3ba2e10fe915b0ebf7cd856be105c..66f378a9c5281f47826b123844b5f16a
        "//chrome/windows_services/elevated_tracing_service:integration",
        "//components/crash/core/app",
 diff --git a/chrome/installer/setup/setup_main.cc b/chrome/installer/setup/setup_main.cc
-index 53d311071150b29f595811b3ec42ad5f7888d2ab..3c93af810ac30d7e577f307a35b71e21239be5b6 100644
+index 84600544ec9756b9b66aafeaf613d605d0c2310a..83e4871a6a5ac8c3e69e45556b49758530d36589 100644
 --- a/chrome/installer/setup/setup_main.cc
 +++ b/chrome/installer/setup/setup_main.cc
 @@ -72,6 +72,7 @@

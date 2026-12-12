@@ -51,7 +51,7 @@ index 33111533f459856e7f9f2d7cf2d35a420bb87b40..feda252b804cb376fb2e7e24cb3c87ac
    secret.clear();
  }
 diff --git a/tools/gritsettings/resource_ids.spec b/tools/gritsettings/resource_ids.spec
-index ecf0b28d9897817ca7e62ba5c3a416a899e1801b..b9eebd9ec230a6a7576659e7c817f4d5ab26995d 100644
+index 8f34e18a0e32fbfd89ef2647204e0fbd4ef367f1..60739b6bc615695129ee0090091b3d1d1dd360e8 100644
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
 @@ -888,7 +888,7 @@

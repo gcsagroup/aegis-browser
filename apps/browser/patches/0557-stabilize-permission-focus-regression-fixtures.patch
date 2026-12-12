@@ -11,7 +11,7 @@ Subject: [PATCH] Verify focus transitions in native windows and the WebUI
  3 files changed, 110 insertions(+), 121 deletions(-)
 
 diff --git a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
-index 14f69b246c0223345c939257cc0a1b2a57a4acb6..1ec5a49375f370fd54a6eede1a1812debcd160ba 100644
+index 8927ef47c6ffedb9ada2e3e8a7111f7a1fc3d7e9..650967b094b6a8f0a0c2b48a033eb3d1bbf3984c 100644
 --- a/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 +++ b/chrome/browser/ui/views/omnibox/omnibox_aim_popup_browsertest.cc
 @@ -1185,6 +1185,7 @@ IN_PROC_BROWSER_TEST_F(OmniboxAimPopupFullWebUIBrowserTest,
@@ -184,7 +184,7 @@ index 14f69b246c0223345c939257cc0a1b2a57a4acb6..1ec5a49375f370fd54a6eede1a1812de
                         AimActivationBeforeDeferredRestoreStillFocusesInput) {
    ASSERT_NO_FATAL_FAILURE(ShowFocusedAimPopup());
 diff --git a/chrome/test/data/webui/omnibox_popup/aim_app_test.ts b/chrome/test/data/webui/omnibox_popup/aim_app_test.ts
-index 4dc01a554d58876ecf21f957de40a53ccd13f695..0cbee1cb7e5e850382aaeb2512ae7f91293b0874 100644
+index 060855d2e74321d57d194749deccbea56cf6346b..6fc3a793592ed29de7f1a992d9193dac0ff19ff6 100644
 --- a/chrome/test/data/webui/omnibox_popup/aim_app_test.ts
 +++ b/chrome/test/data/webui/omnibox_popup/aim_app_test.ts
 @@ -5,9 +5,12 @@
@@ -302,7 +302,7 @@ index 4dc01a554d58876ecf21f957de40a53ccd13f695..0cbee1cb7e5e850382aaeb2512ae7f91
      loadTimeData.overrideValues({
        composeboxSmartComposeEnabled: true,
 diff --git a/chrome/test/data/webui/omnibox_popup/omnibox_popup_browsertest.cc b/chrome/test/data/webui/omnibox_popup/omnibox_popup_browsertest.cc
-index 9a73dfcac77ea6d54cd38d01e5649f3a1e382fd4..0afe0fb50b59d377eb3266445841acc6e2793030 100644
+index b0dacc139711327b8d4f557b049f2e15f8e2da75..3ff2d5d7397f6efd79231433631c0fb906eecf17 100644
 --- a/chrome/test/data/webui/omnibox_popup/omnibox_popup_browsertest.cc
 +++ b/chrome/test/data/webui/omnibox_popup/omnibox_popup_browsertest.cc
 @@ -14,6 +14,7 @@
