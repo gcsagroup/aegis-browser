@@ -36,7 +36,11 @@
         "mac-arm64",
         "win-x64",
         "android-arm64"
-      ]
+      ],
+      "regressionScripts": [
+        "scripts/verify-fingerprint-runtime.mjs"
+      ],
+      "additionalChecks": "Android 在相同包的真机验收资料中切换单个来源的防护档位，分别读取网页和 Worker，验证相邻主机不受影响、撤销后恢复默认。"
     },
     {
       "id": "kAegisMinerGuard",
@@ -221,7 +225,11 @@
           "SiteTokenChainingBrowserTest.*"
         ]
       },
-      "additionalChecks": "预渲染身份隔离须创建真实非主页面；网站增强的既有 DevTools 会话会阻止默认预渲染，须单独验证这一限制，不能把未创建的页面计为身份隔离通过。"
+      "additionalChecks": "预渲染身份隔离须创建真实非主页面；网站增强的既有 DevTools 会话会阻止默认预渲染，须单独验证这一限制，不能把未创建的页面计为身份隔离通过。Android 在隔离账户验证直连、按站手选节点、自动规则、门户离线恢复和注销撤销，回读每个测试站点的实际出口。使用项目固定的 Go 源码运行账户核心测试。",
+      "regressionScripts": [
+        "scripts/android-website-acceleration_test.py",
+        "scripts/test-aegis-access-native.sh"
+      ]
     },
     {
       "id": "profile-compatibility",
@@ -914,6 +922,107 @@
         "tests/media/windows-mp4.mjs"
       ],
       "additionalChecks": "使用本次产物和同一源码的 H.264/AAC 样片，验证格式探测、MediaSource 播放至结尾，以及视频帧数和音频解码字节数均大于零。保存浏览器版本、安装包摘要和播放记录。"
+    },
+    {
+      "id": "site-regional-formats",
+      "name": "本站城市、语言与时区",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageFollowsSiteAndPrivateProfile"
+        ],
+        "win-x64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageFollowsSiteAndPrivateProfile"
+        ],
+        "android-arm64": [
+          "AegisServiceModelSettingsTest.SiteContentLanguageIsolatesExactHostAndPrivateProfile",
+          "org.chromium.chrome.browser.page_info.PageInfoViewTest.testSiteContentLanguageFromPageInfo"
+        ]
+      },
+      "regressionScripts": [
+        "scripts/verify-site-language-runtime.mjs"
+      ],
+      "additionalChecks": "桌面用本次可执行文件运行语言与时区回归。Android 从网页信息设置两站的语言和时区，比较主文档、跨站子框架、重定向、不同类型的 Worker、冬夏偏移、显式 UTC，重启后回读并恢复默认。"
+    },
+    {
+      "id": "site-location-sharing",
+      "name": "本站共享位置及定位授权",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "nativeTargets": [
+        "content_unittests"
+      ],
+      "testFilters": [
+        "*GeolocationServiceTest.AllowedSitePinUsesOnlyTheRequestingFrame*",
+        "*GeolocationServiceTest.RemovingPinDuringPromptDoesNotStartDevice*",
+        "*GeolocationServiceTest.PermissionDeniedSync*"
+      ],
+      "additionalChecks": "在本次产物分别拒绝和单次允许定位。只向获准的站点返回所选坐标，清除设置后旧订阅结束，其他来源和隔离资料保持原值。"
+    },
+    {
+      "id": "platform-media-decoders",
+      "name": "系统 H.264 与 AAC 解码",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "nativeTargets": [
+        "media_unittests"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "SupportedTypesTest.PlatformDecoderTracksAacAndH264Availability"
+        ],
+        "win-x64": [
+          "SupportedTypesTest.PlatformDecoderTracksAacAndH264Availability"
+        ],
+        "android-arm64": [
+          "SupportedTypesTest.PlatformDecoderTracksAacAndH264Availability",
+          "AndroidPlatformAudioDecoderTest.ClearAacMatchesSystemDecoder"
+        ]
+      },
+      "regressionScripts": [
+        "tests/media/codec-profiles.test.mjs"
+      ],
+      "additionalChecks": "用本次产物和同一份 H.264/AAC 样片实际播放至结尾，读取视频帧和音频解码数，并按平台核对解码器。记录设备、系统版本和文件摘要。"
+    },
+    {
+      "id": "macos-passkey-keychain",
+      "name": "macOS 通行密钥的钥匙串权限",
+      "platforms": [
+        "mac-arm64"
+      ],
+      "nativeTargets": [
+        "device_unittests"
+      ],
+      "testFilters": [
+        "TouchIdAuthenticatorTest.GetAssertionEmpty",
+        "CredentialStoreTest.CreateCredential"
+      ],
+      "additionalChecks": "运行仓库的 Mac 签名回归。用既有正式身份签名后核对应用标识和钥匙串访问组，在隔离账户用系统认证器实际完成注册、登录及取消。"
+    },
+    {
+      "id": "android-credential-manager",
+      "name": "Android 网页通行密钥与系统凭据选择器",
+      "platforms": [
+        "android-arm64"
+      ],
+      "nativeTargets": [
+        "components_junit_tests"
+      ],
+      "testFilters": [
+        "org.chromium.components.webauthn.WebauthnModeProviderRobolectricTest.testGetCredManRequestDecorator_whenGlobalModeChrome_thenBrowserDecorator",
+        "org.chromium.components.webauthn.WebauthnModeProviderRobolectricTest.testGetFido2ApiCallParams_whenGlobalModeChrome_thenBrowserApi"
+      ],
+      "additionalChecks": "在支持的 Android 真机使用原包名、正式签名及已登记来源，验证网页注册、普通登录、条件自动填充和用户取消，记录系统提供方实际返回的结果。"
     }
   ]
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
@@ -90,11 +91,27 @@ test('the observational check is separate from quality and always summarizes its
     assert.ok(macos.run.includes('scripts/release/' + fixture), fixture);
   }
   assert.match(macos.run, /bash scripts\/release\/macos-access-tests\.sh/u);
-  for (const [name, job] of [['linux', workflow.jobs.linux], ['windows', workflow.jobs.windows]]) {
-    assert.equal(job.uses, './.github/workflows/other-platform-coverage.yml');
-    assert.deepEqual(job.with, {lane: name});
-  }
-  const nativeCoverage = YAML.parse(readFileSync('.github/workflows/other-platform-coverage.yml', 'utf8'));
+  const coveragePath = '.github/workflows/other-platform-coverage.yml';
+  assert.equal(workflow.jobs.linux.uses, './' + coveragePath);
+  assert.deepEqual(workflow.jobs.linux.with, {lane: 'linux'});
+  assert.deepEqual(workflow.jobs.windows.with, {lane: 'windows'});
+  assert.ok(!('secrets' in workflow.jobs.windows));
+  const reviewedRevision = 'e6904be50d04d8514fef7432a7cd9f80a645dc59';
+  assert.equal(workflow.jobs.windows.uses, `gcsagroup/aegis-browser/${coveragePath}@${reviewedRevision}`);
+  const nativeCoverage = YAML.parse(readFileSync(coveragePath, 'utf8'));
+  const {concurrency, defaults, env, jobs, on, permissions} = nativeCoverage;
+  assert.deepEqual(permissions, {contents: 'read'});
+  const windowsContract = {
+    concurrency, defaults, env, permissions,
+    workflowCall: on.workflow_call,
+    shellCondition: jobs['shell-coverage'].if,
+    powershellCoverage: jobs['powershell-coverage'],
+    laneResult: jobs['lane-result'],
+  };
+  // SHA-256 of this contract from the reviewed workflow revision.
+  const reviewedDigest = '339608c6d41b49f6537a717956992edd32434c21d13dbeb4e326f0b3ea14517c';
+  assert.equal(createHash('sha256').update(JSON.stringify(windowsContract)).digest('hex'),
+    reviewedDigest, 'Update the reviewed Windows workflow revision and contract digest together');
   const windowsCandidate = nativeCoverage.jobs['powershell-coverage'].steps.find(step =>
     step.name === 'Test candidate orchestration on Windows');
   assert.equal(windowsCandidate.env.PYTHONUTF8, '1');

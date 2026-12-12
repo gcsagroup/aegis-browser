@@ -1,0 +1,51 @@
+From 8182b713009973cbf58fe5dbcfe9e24c7310d3b4 Mon Sep 17 00:00:00 2001
+From: Aegis Browser <dev@localhost>
+Date: Thu, 10 Dec 2026 22:41:20 +0800
+Subject: [PATCH] Align extensions sidebar navigation with Settings
+
+---
+ .../browser/resources/extensions/sidebar.css  | 27 ++++++++++++++++++-
+ 1 file changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/resources/extensions/sidebar.css b/chrome/browser/resources/extensions/sidebar.css
+index d530c66738742da906c5ede509332659ad29134b..4edcb6cfe2d4fd2f2b8fa859eef00a27a01e2d9c 100644
+--- a/chrome/browser/resources/extensions/sidebar.css
++++ b/chrome/browser/resources/extensions/sidebar.css
+@@ -34,6 +34,32 @@
+   padding-top: 8px;
+ }
+ 
++/* 固定侧栏和窄窗抽屉共用此菜单。两侧留白与设置页一致，图标保持原有缩进。 */
++#sectionMenu .cr-nav-menu-item {
++  border-radius: 12px;
++  margin-inline: 8px;
++  padding-inline-start: 16px;
++}
++
++#sectionMenu .cr-nav-menu-item[selected] {
++  font-weight: 600;
++}
++
++#sectionMenu .cr-nav-menu-item:focus {
++  outline: none;
++}
++
++/* 方向键只移动焦点，当前路由保留选中底色；高对比度下用下划线标出焦点。 */
++#sectionMenu .cr-nav-menu-item:focus-visible:not([selected]) {
++  background-color: var(--cr-nav-menu-item-background-color-hover);
++}
++
++@media (forced-colors: active) {
++  #sectionMenu .cr-nav-menu-item:focus-visible {
++    text-decoration: underline;
++  }
++}
++
+ .separator {
+   border-top: var(--cr-separator-line);
+   margin: 8px 0;
+@@ -74,4 +100,3 @@
+   overflow-wrap: anywhere;
+   hyphens: auto;
+ }
+-

@@ -6,8 +6,34 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace aegis_access {
+
+// First-wave site binding contract identity. Every persisted site binding
+// records its contract version and core id ("xray"). Unknown versions or core
+// ids stay fail-closed ("requires rebind") rather than falling back to Xray
+// or direct connections.
+inline constexpr uint32_t kCurrentSiteBindingContractVersion = 1;
+inline constexpr std::string_view kDefaultSiteBindingCoreId = "xray";
+
+enum class SiteBindingCompatibility {
+  kCompatible,
+  kRequiresRebindUnsupportedVersion,
+  kRequiresRebindUnsupportedCore,
+};
+
+inline SiteBindingCompatibility EvaluateSiteBindingCompatibility(
+    uint32_t contract_version,
+    std::string_view core_id) {
+  if (contract_version != kCurrentSiteBindingContractVersion) {
+    return SiteBindingCompatibility::kRequiresRebindUnsupportedVersion;
+  }
+  if (core_id != kDefaultSiteBindingCoreId) {
+    return SiteBindingCompatibility::kRequiresRebindUnsupportedCore;
+  }
+  return SiteBindingCompatibility::kCompatible;
+}
 
 enum class ChannelNamespace {
   kDev,
@@ -37,6 +63,14 @@ inline bool IsKnownChannel(ChannelNamespace channel) {
       return false;
   }
   return false;
+}
+
+// Fixed remote HTTPS CONNECT proxies (`fixed-https:`) bypass the local Xray
+// core and managed account/entitlement path. Only internal DEV/Alpha channels
+// may admit them; Beta, Release, and invalid channels must stay closed.
+inline bool ChannelAllowsFixedHttpsProxy(ChannelNamespace channel) {
+  return channel == ChannelNamespace::kDev ||
+         channel == ChannelNamespace::kAlpha;
 }
 
 inline bool IsCompleteOwner(const OwnershipKey& owner) {

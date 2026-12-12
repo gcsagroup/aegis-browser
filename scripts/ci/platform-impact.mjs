@@ -139,6 +139,7 @@ const iosReleaseInputs = new Set([
   'scripts/release/verify-ios-archive.py',
   'scripts/release/verify-ios-dsyms.py',
   'scripts/release/verify-ipa.py',
+  'scripts/release/apple_provisioning.py',
   'scripts/release/verify-signed-ios.py',
 ]);
 const sharedIosTestInput = 'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json';
@@ -194,6 +195,7 @@ const iosArchiveInputs = new Set([
   'scripts/release/test_ios_profile_trust.py',
   'scripts/release/test_verify_ios_archive.py',
   'scripts/release/verify-ios-archive.py',
+  'scripts/release/apple_provisioning.py',
   'scripts/release/verify-signed-ios.py',
 ]);
 const iosReleaseContracts = new Set([
@@ -279,6 +281,7 @@ const selectsMacos = path => path.startsWith('.github/workflows/macos-')
   || nodeWorkspaceInputs.has(path)
   || /^scripts\/ci\/(?:run-|tests\/)?macos-/u.test(path)
   || path === 'scripts/ci/ios-delivery-bot.mjs'
+  || path === 'scripts/release/apple_provisioning.py'
   || (path.startsWith('scripts/release/') && path.toLowerCase().includes('macos'));
 const desktopTestSource = path => path.startsWith('apps/browser/overlay/') && path.endsWith('test.cc');
 const selectsWindows = path => path.endsWith('.ps1')

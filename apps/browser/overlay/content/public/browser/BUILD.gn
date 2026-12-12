@@ -425,6 +425,8 @@ source_set("browser_sources") {
     "shared_worker_instance.cc",
     "shared_worker_instance.h",
     "shared_worker_service.h",
+    "site_geolocation_pin.cc",
+    "site_geolocation_pin.h",
     "site_instance.h",
     "site_instance_process_assignment.h",
     "site_instance_process_creation_client.cc",

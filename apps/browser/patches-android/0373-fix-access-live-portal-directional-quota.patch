@@ -1,0 +1,235 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Aegis Authors <noreply@gcsa.com>
+Date: Thu, 10 Dec 2026 21:23:35 +0800
+Subject: [PATCH] fix(access): support live portal directional quota counters (total/up/down_bytes)
+
+---
+diff --git a/chrome/browser/ui/webui/aegis/link_account_core.cc b/chrome/browser/ui/webui/aegis/link_account_core.cc
+index 8fa9909a7b1dc33b58e4a1f550a5a8815364cdf2..3bc39a4fa964308ae979495a60df645080866ebc 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_core.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_core.cc
+@@ -2,6 +2,8 @@
+ #include "chrome/browser/ui/webui/aegis/link_account_core.h"
+ 
+ #include <algorithm>
++#include <cmath>
++#include <cstdint>
+ #include <memory>
+ #include <optional>
+ #include <utility>
+@@ -72,6 +74,34 @@ std::optional<std::string_view> OptionalField(const base::DictValue& row,
+   return std::string_view(*value);
+ }
+ 
++std::optional<std::string> OptionalByteCounterField(const base::DictValue& row,
++                                                    std::string_view key) {
++  const base::Value* value = row.Find(key);
++  if (!value) {
++    return std::nullopt;
++  }
++  if (const auto* text = value->GetIfString()) {
++    return *text;
++  }
++  if (const auto int_val = value->GetIfInt()) {
++    if (*int_val < 0) {
++      return std::nullopt;
++    }
++    return base::NumberToString(static_cast<uint64_t>(*int_val));
++  }
++  if (const auto dbl_val = value->GetIfDouble()) {
++    // JSON integers > INT32_MAX decode as double in base::Value; admit exact
++    // non-negative integers within the IEEE-754 53-bit safe range (<= 8 PiB).
++    constexpr double kMaxExactJsonInteger = 9007199254740992.0;  // 2^53
++    if (!std::isfinite(*dbl_val) || *dbl_val < 0.0 ||
++        *dbl_val > kMaxExactJsonInteger || std::trunc(*dbl_val) != *dbl_val) {
++      return std::nullopt;
++    }
++    return base::NumberToString(static_cast<uint64_t>(*dbl_val));
++  }
++  return std::nullopt;
++}
++
+ aegis_access::PortalProxyNodeInput ToNodeInput(const base::DictValue& row) {
+   const auto* short_id = row.FindString("short_id");
+   const std::string auth = row.FindString("auth") ? Field(row, "auth")
+@@ -708,11 +738,33 @@ base::DictValue BuildPortalSubscriptionSummary(const base::DictValue& data) {
+   if (const auto* period = data.FindDict("current_period")) {
+     summary.Set("plan", Field(*period, "plan_name"));
+     summary.Set("end", Field(*period, "end_at"));
+-    if (const auto usage = aegis_access::ValidatePortalSubscriptionUsage(
+-            OptionalField(*period, "quota_bytes"),
+-            OptionalField(*period, "used_bytes"),
+-            OptionalField(*period, "remaining_bytes"),
+-            OptionalField(*period, "usage_measured_at"))) {
++    const bool has_explicit_usage = period->contains("quota_bytes") ||
++                                    period->contains("used_bytes") ||
++                                    period->contains("remaining_bytes");
++    std::optional<aegis_access::PortalSubscriptionUsage> usage;
++    if (has_explicit_usage) {
++      const auto quota = OptionalByteCounterField(*period, "quota_bytes");
++      const auto used = OptionalByteCounterField(*period, "used_bytes");
++      const auto remaining =
++          OptionalByteCounterField(*period, "remaining_bytes");
++      usage = aegis_access::ValidatePortalSubscriptionUsage(
++          quota ? std::optional<std::string_view>(*quota) : std::nullopt,
++          used ? std::optional<std::string_view>(*used) : std::nullopt,
++          remaining ? std::optional<std::string_view>(*remaining)
++                    : std::nullopt,
++          OptionalField(*period, "usage_measured_at"));
++    } else {
++      const auto total = OptionalByteCounterField(*period, "total_bytes");
++      const auto up = OptionalByteCounterField(*period, "up_bytes");
++      const auto down = OptionalByteCounterField(*period, "down_bytes");
++      usage =
++          aegis_access::ValidatePortalSubscriptionUsageFromDirectionalCounters(
++              total ? std::optional<std::string_view>(*total) : std::nullopt,
++              up ? std::optional<std::string_view>(*up) : std::nullopt,
++              down ? std::optional<std::string_view>(*down) : std::nullopt,
++              OptionalField(*period, "usage_measured_at"));
++    }
++    if (usage) {
+       summary.Set("quotaBytes", usage->quota_bytes);
+       summary.Set("usedBytes", usage->used_bytes);
+       summary.Set("remainingBytes", usage->remaining_bytes);
+diff --git a/components/aegis_access/access_link_portal_contract.cc b/components/aegis_access/access_link_portal_contract.cc
+index 55935256e025a228a7b5ff5f1a3e73893a2cd2e8..6b4351857f0269d685cbd6d9a6186eb564cd1a33 100644
+--- a/components/aegis_access/access_link_portal_contract.cc
++++ b/components/aegis_access/access_link_portal_contract.cc
+@@ -9,6 +9,8 @@ namespace aegis_access {
+ namespace {
+ 
+ constexpr size_t kMaxDecimalDigits = 39;  // Full 128-bit unsigned range.
++constexpr std::string_view kMaxUint128Decimal =
++    "340282366920938463463374607431768211455";
+ constexpr size_t kMaxNodeIdLength = 64;
+ constexpr size_t kMaxNodeNameLength = 512;
+ constexpr size_t kMaxHostLength = 253;
+@@ -126,6 +128,35 @@ std::string SubtractCanonicalDecimals(std::string_view lhs,
+   return reversed;
+ }
+ 
++std::optional<std::string> AddCanonicalDecimalsUint128(std::string_view lhs,
++                                                       std::string_view rhs) {
++  if (!IsCanonicalUnsignedDecimal(lhs) || !IsCanonicalUnsignedDecimal(rhs)) {
++    return std::nullopt;
++  }
++  const size_t max_len = std::max(lhs.size(), rhs.size());
++  std::string reversed;
++  reversed.reserve(max_len + 1);
++  int carry = 0;
++  for (size_t idx = 0; idx < max_len; ++idx) {
++    const int lhs_digit =
++        idx < lhs.size() ? (lhs[lhs.size() - 1 - idx] - '0') : 0;
++    const int rhs_digit =
++        idx < rhs.size() ? (rhs[rhs.size() - 1 - idx] - '0') : 0;
++    const int sum = lhs_digit + rhs_digit + carry;
++    reversed.push_back(static_cast<char>('0' + (sum % 10)));
++    carry = sum / 10;
++  }
++  if (carry > 0) {
++    reversed.push_back(static_cast<char>('0' + carry));
++  }
++  std::ranges::reverse(reversed);
++  if (!IsCanonicalUnsignedDecimal(reversed) ||
++      CompareCanonicalDecimals(reversed, kMaxUint128Decimal) > 0) {
++    return std::nullopt;
++  }
++  return reversed;
++}
++
+ bool IsValidSafeDisplayName(std::string_view name) {
+   if (name.empty() || name.size() > kMaxNodeNameLength) {
+     return false;
+@@ -275,6 +306,31 @@ std::optional<PortalSubscriptionUsage> ValidatePortalSubscriptionUsage(
+   };
+ }
+ 
++std::optional<PortalSubscriptionUsage>
++ValidatePortalSubscriptionUsageFromDirectionalCounters(
++    std::optional<std::string_view> total_bytes,
++    std::optional<std::string_view> up_bytes,
++    std::optional<std::string_view> down_bytes,
++    std::optional<std::string_view> usage_measured_at) {
++  if (!total_bytes || !up_bytes || !down_bytes ||
++      !IsCanonicalUnsignedDecimal(*total_bytes) ||
++      CompareCanonicalDecimals(*total_bytes, kMaxUint128Decimal) > 0 ||
++      !IsCanonicalUnsignedDecimal(*up_bytes) ||
++      !IsCanonicalUnsignedDecimal(*down_bytes)) {
++    return std::nullopt;
++  }
++  const auto used = AddCanonicalDecimalsUint128(*up_bytes, *down_bytes);
++  if (!used) {
++    return std::nullopt;
++  }
++  const std::string remaining =
++      CompareCanonicalDecimals(*total_bytes, *used) > 0
++          ? SubtractCanonicalDecimals(*total_bytes, *used)
++          : std::string("0");
++  return ValidatePortalSubscriptionUsage(*total_bytes, *used, remaining,
++                                         usage_measured_at);
++}
++
+ PortalProxyNodeValidationResult ValidatePortalProxyNodeDetailed(
+     const PortalProxyNodeInput& input) {
+   if (input.allow_insecure) {
+diff --git a/components/aegis_access/access_link_portal_contract.h b/components/aegis_access/access_link_portal_contract.h
+index db0bed2c5679622cc2935fe6c64f80836e515d04..706ce597a6991947f4f92d438290d24d56488dd2 100644
+--- a/components/aegis_access/access_link_portal_contract.h
++++ b/components/aegis_access/access_link_portal_contract.h
+@@ -99,6 +99,17 @@ std::optional<PortalSubscriptionUsage> ValidatePortalSubscriptionUsage(
+     std::optional<std::string_view> remaining_bytes,
+     std::optional<std::string_view> usage_measured_at = std::nullopt);
+ 
++// Validates live portal directional counters (total_bytes, up_bytes,
++// down_bytes) when explicit quota_bytes/used_bytes/remaining_bytes are absent.
++// Computes used = up_bytes + down_bytes and remaining = max(0, total - used)
++// using exact 128-bit unsigned decimal arithmetic.
++std::optional<PortalSubscriptionUsage>
++ValidatePortalSubscriptionUsageFromDirectionalCounters(
++    std::optional<std::string_view> total_bytes,
++    std::optional<std::string_view> up_bytes,
++    std::optional<std::string_view> down_bytes,
++    std::optional<std::string_view> usage_measured_at = std::nullopt);
++
+ // Classifies and validates a single node row from /api/v1/me/browser-proxies
+ // against the strict allowlist. Returns kUnsupportedProtocolSkipped for clean
+ // rows advertising non-Xray protocols (e.g. anytls, tuic), kInvalid for any
+diff --git a/components/aegis_access/access_link_portal_contract_test.cc b/components/aegis_access/access_link_portal_contract_test.cc
+index feef80179654be40620b66c079095d95785c89ec..d7921bc85eadf130f6d5391dd4d9d7a5ce41b345 100644
+--- a/components/aegis_access/access_link_portal_contract_test.cc
++++ b/components/aegis_access/access_link_portal_contract_test.cc
+@@ -69,6 +69,34 @@ void TestSubscriptionUsageValidation() {
+               "100", "20", "80", "2026-12-08\nmalicious")
+               .has_value(),
+          "control char in measured timestamp rejected");
++
++  // Live portal directional counters (total_bytes, up_bytes, down_bytes).
++  const auto directional =
++      aegis_access::ValidatePortalSubscriptionUsageFromDirectionalCounters(
++          "1073741824000", "0", "0");
++  Expect(directional.has_value(), "live portal directional counters succeed");
++  if (directional) {
++    Expect(directional->quota_bytes == "1073741824000", "total -> quota");
++    Expect(directional->used_bytes == "0", "0+0 -> used 0");
++    Expect(directional->remaining_bytes == "1073741824000",
++           "remaining equals total when unused");
++  }
++  const auto dir_used =
++      aegis_access::ValidatePortalSubscriptionUsageFromDirectionalCounters(
++          "1073741824000", "104857600", "209715200");
++  Expect(dir_used.has_value() && dir_used->used_bytes == "314572800" &&
++             dir_used->remaining_bytes == "1073427251200",
++         "up+down summed and subtracted accurately");
++  const auto dir_overage =
++      aegis_access::ValidatePortalSubscriptionUsageFromDirectionalCounters(
++          "1000", "600", "700");
++  Expect(dir_overage.has_value() && dir_overage->used_bytes == "1300" &&
++             dir_overage->remaining_bytes == "0",
++         "directional overage clamps remaining to 0");
++  Expect(!aegis_access::ValidatePortalSubscriptionUsageFromDirectionalCounters(
++              "1000", "340282366920938463463374607431768211455", "1")
++              .has_value(),
++         "uint128 overflow in up+down rejected");
+ }
+ 
+ void TestNodeAndCatalogValidation() {

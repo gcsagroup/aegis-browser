@@ -212,8 +212,10 @@ def stage_package(inputs, output, distribution, public_key, version):
         identity_name = os.environ['AEGIS_MACOS_DEVELOPER_ID']
         keychain = os.environ['AEGIS_MACOS_SIGNING_KEYCHAIN']
         entitlements = {role: str(inputs / f'{role}.plist') for role in ('app', 'renderer', 'gpu')}
-        for command in packager.sign_plan(staged, identity_name, keychain, True, entitlements):
-            run(*command)
+        fingerprint = os.environ.get('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT')
+        with packager.touch_id_entitlements(staged, entitlements, os.environ, scratch) as signed_entitlements:
+            for command in packager.sign_plan(staged, identity_name, keychain, True, signed_entitlements, fingerprint):
+                run(*command)
         team = os.environ['AEGIS_APPLE_TEAM_ID']
         requirement = f'=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "{team}"'
         run('codesign', '--verify', '--deep', '--strict', '--test-requirement', requirement, staged)

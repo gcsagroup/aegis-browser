@@ -21,12 +21,24 @@ branding_path_component = "gcsa_aegis"
 branding_path_product = "chromium"
 branding_file_path = "//chrome/app/theme/gcsa_aegis/BRANDING"
 
-proprietary_codecs = false
+# Android 播放器通过系统 MediaCodec 解码 H.264 和 AAC。
+aegis_prefer_platform_decoders = true
+proprietary_codecs = true
+media_use_openh264 = false
+enable_ffmpeg_video_decoders = false
 ffmpeg_branding = "Chromium"
 
 # Play / 侧载 applicationId。不要用 org.chromium.chrome。
 chrome_public_manifest_package = "com.gcsa.aegis"
-android_channel = "default"
+# 侧载开发包可测试账户代理；Play 构建按所选轨道设置自己的渠道。
+android_channel = "dev"
+aegis_android_access_product_channel = "debug"
+
+# 部署正式门户时沿用桌面构建配置；本地开发使用可通过 adb reverse 接入的门户。
+if (getenv("AEGIS_LINK_PRODUCTION_PORTAL") != "") {
+  aegis_link_environment = "production"
+  aegis_link_portal = getenv("AEGIS_LINK_PRODUCTION_PORTAL")
+}
 
 # Android 与桌面保持一致，不加载 Chromium 的测试 Field Trial 配置。
 disable_fieldtrial_testing_config = true
@@ -42,5 +54,5 @@ if (getenv("AEGIS_DELIVERY_CCACHE") == "linux") {
 v8_enable_memory_corruption_api = false
 
 # 产品版本独立于 Chromium 内核版本；版本码高于既有 151 内测包并逐次递增。
-android_override_version_name = "Ver 9.2 (384)"
-android_override_version_code = "2007000384"
+android_override_version_name = "Ver 10.1 (398)"
+android_override_version_code = "2007000398"

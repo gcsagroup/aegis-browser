@@ -108,6 +108,7 @@ jobs:
     outputs:
       handoff: ${{ steps.build.outputs.handoff }}
     env:
+      AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
       GH_TOKEN: ''
       ANDROID_DELIVERY_PLAN: ${{ needs.admission.outputs.plan }}
       AEGIS_ANDROID_PACKAGE_ADMISSION: ${{ needs.admission.outputs.candidate }}
@@ -122,6 +123,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: 准备安卓代理核心工具链
+        if: fromJSON(needs.admission.outputs.plan).profile != 'release'
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: apps/browser/access-android-core/go.mod
+          cache-dependency-path: apps/browser/access-android-core/go.sum
       - id: build
         name: Compile unsigned AAB / 编译未签名 AAB
         env:

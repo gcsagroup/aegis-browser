@@ -65,9 +65,9 @@ Source: supported by source or the product contract. Partial: defined difference
 | Windows account, local core and diagnostic sharing | Not ported | Source | Not ported | Not ported |
 | Mac internal Access Options | Source | Not ported | Not ported | Not ported |
 | Desktop omnibox permission and focus restoration | Source | Source | Not ported | Not ported |
-| macOS per-site language and redirects | Source | Not ported | Partial | Partial |
-| Android Page Info site language | Partial | Not ported | Source | Partial |
-| macOS exact-host fingerprint protection exceptions | Source | Not ported | Not ported | Not ported |
+| macOS per-site language and redirects | Source | Source | Source | Partial |
+| Android Page Info site language | Partial | Partial | Source | Partial |
+| macOS exact-host fingerprint protection exceptions | Source | Source | Source | Partial |
 | macOS cross-site storage isolation | Source | Not ported | Not ported | Not ported |
 | macOS web battery privacy | Source | Not ported | Not ported | Not ported |
 | macOS strict site proxy and preconnect isolation | Source | Not ported | Not ported | Not ported |
@@ -75,8 +75,13 @@ Source: supported by source or the product contract. Partial: defined difference
 | Windows subscription nodes, site routing and sign-in | Not ported | Source | Not ported | Not ported |
 | Desktop settings navigation and downloads entry | Source | Source | Not ported | Not ported |
 | Desktop internal addresses, icons and branding | Source | Source | Not ported | Not ported |
+| Per-site city, language and time zone | Source | Source | Source | Partial |
+| Per-site shared location and permissions | Source | Partial | Source | Partial |
 | Windows installation, repair and uninstall progress | Not ported | Source | Not ported | Not ported |
 | Fragmented MP4 playback with H.264 and AAC on Windows | Not ported | Source | Not ported | Not ported |
+| System H.264 and AAC decoding | Source | Source | Source | System |
+| macOS passkey keychain access | Source | System | System | System |
+| Android web passkeys and credential selection | System | System | Source | System |
 
 ## iOS scope and evidence
 
@@ -538,25 +543,25 @@ Runtime acceptance not completed for this item in this work。
 
 ### macOS per-site language and redirects
 
-`mac-site-content-language` — This platform has a separate site settings path with its own scope and acceptance criteria.
+`mac-site-content-language` — On Simulator 26.5, city presets changed the page language. The document request header and dedicated worker retained the system language.
 
-Source：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift)
+Source：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
 
-Runtime acceptance not completed for this item in this work。
+iOS Simulator evidence：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
 
 ### Android Page Info site language
 
-`android-site-content-language` — This platform has a separate site settings path with its own scope and acceptance criteria.
+`android-site-content-language` — On Simulator 26.5, city presets changed the page language. The document request header and dedicated worker retained the system language.
 
-Source：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json) · [apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift)
+Source：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
 
-Runtime acceptance not completed for this item in this work。
+iOS Simulator evidence：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
 
 ### macOS exact-host fingerprint protection exceptions
 
-`mac-site-fingerprint-exceptions` — This contract is scoped to macOS and does not register the same implementation here.
+`mac-site-fingerprint-exceptions` — Strict fingerprint protection is present. The regular-tab city picker describes unmodified canvas and audio. Private tabs hide the picker. The four desktop modes are outstanding.
 
-Source：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+Source：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
 
 Runtime acceptance not completed for this item in this work。
 
@@ -616,6 +621,22 @@ Source：[apps/browser/release-feature-contract.json](../apps/browser/release-fe
 
 Runtime acceptance not completed for this item in this work。
 
+### Per-site city, language and time zone
+
+`site-regional-formats` — Regular windows offer 14 cities. On Simulator 26.5, Paris changed the page language and time zone. The document header and dedicated worker kept their defaults.
+
+Source：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/AegisApp/WebsiteEnhancementsView.swift](../apps/ios/AegisApp/WebsiteEnhancementsView.swift)
+
+iOS Simulator evidence：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
+
+### Per-site shared location and permissions
+
+`site-location-sharing` — On Simulator 26.5, system denial returned error 1 despite a city preset. View invalidation was verified. Per-site native WebKit denial needs iOS 27.
+
+Source：[apps/ios/BrowserKit/BrowserPreferences.swift](../apps/ios/BrowserKit/BrowserPreferences.swift) · [apps/ios/BrowserKit/BrowserSession.swift](../apps/ios/BrowserKit/BrowserSession.swift)
+
+iOS Simulator evidence：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../docs/audit/site-settings-ports-2026-12-10.zh-CN.md)
+
 ### Windows installation, repair and uninstall progress
 
 `windows-installer-progress` — This contract is scoped to Windows and does not register the same implementation here.
@@ -629,6 +650,30 @@ Runtime acceptance not completed for this item in this work。
 `windows-mp4-playback` — This contract is scoped to Windows and does not register the same implementation here.
 
 Source：[apps/browser/release-feature-contract.json](../apps/browser/release-feature-contract.json)
+
+Runtime acceptance not completed for this item in this work。
+
+### System H.264 and AAC decoding
+
+`platform-media-decoders` — Playback uses WebKit and the system media frameworks.
+
+Source：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
+
+Runtime acceptance not completed for this item in this work。
+
+### macOS passkey keychain access
+
+`macos-passkey-keychain` — iOS requests system authentication through WebKit.
+
+Source：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
+
+Runtime acceptance not completed for this item in this work。
+
+### Android web passkeys and credential selection
+
+`android-credential-manager` — WebKit requests iOS system authentication.
+
+Source：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
 
 Runtime acceptance not completed for this item in this work。
 

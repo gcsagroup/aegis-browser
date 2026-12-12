@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {createHash} from 'node:crypto';
 import {existsSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
+import {createRequire} from 'node:module';
 import {join, relative, resolve, sep} from 'node:path';
 import {fail, git, isInside, parseArgs, repoRoot, resolveCommit} from './common.mjs';
 import {
@@ -9,6 +10,9 @@ import {
   parseLcov,
   validateCoverage as validateTypeScriptCoverage,
 } from './validate-coverage.mjs';
+
+const require = createRequire(import.meta.url);
+const accessManifest = require('../../apps/browser/overlay/components/aegis_access/access_sources.json');
 
 function repoPath(path) {
   return relative(repoRoot, path).split(sep).join('/');
@@ -128,19 +132,10 @@ try {
     ) fail(`JavaScript ${metric} totals disagree between JSON and LCOV`);
   }
 
-  const cppFiles = [
-    'apps/browser/overlay/components/aegis_access/access_base_proxy_config_generation_state.cc',
-    'apps/browser/overlay/components/aegis_access/access_identity_generation_state.cc',
-    'apps/browser/overlay/components/aegis_access/access_proxy_selection_generation_state.cc',
-    'apps/browser/overlay/components/aegis_access/access_route_planner.cc',
-    'apps/browser/overlay/components/aegis_access/browser_request_metadata_seed.cc',
-    'apps/browser/overlay/components/aegis_access/published_request_runtime.cc',
-    'apps/browser/overlay/components/aegis_access/request_dispatch_gate.cc',
-    'apps/browser/overlay/components/aegis_access/request_generation_tuple_builder.cc',
-    'apps/browser/overlay/components/aegis_access/policy_publication_ack_tracker.cc',
-    'apps/browser/overlay/components/aegis_access/request_ownership_registry.cc',
-    'apps/browser/overlay/components/aegis_access/site_proxy_rule_group.cc',
-  ];
+  const cppFiles = Object.values(accessManifest.core)
+    .flat()
+    .filter((file) => file.endsWith('.cc'))
+    .map((file) => `apps/browser/overlay/components/aegis_access/${file}`);
   const cppLcovPath = join(coverageRoot, 'cpp-access-standalone/lcov.info');
   const cppLcov = freshFile(cppLcovPath, notBefore);
   const cpp = parseLcov(cppLcov, repoRoot, {
