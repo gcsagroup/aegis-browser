@@ -48,3 +48,6 @@ apps/browser/overlay/chrome/browser/resources/aegis/ocr_assets/tesseract-core-LI
 
 # Unified diff context includes blank lines and tab-indented plist entries.
 apps/ios/scripts/paired-probe/device-trace.patch whitespace=-blank-at-eol,-space-before-tab
+
+# 文件查看器的上游脚本与许可在所有平台保留原始字节。
+apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/vendor/* -text whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab

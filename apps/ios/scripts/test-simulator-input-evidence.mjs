@@ -9,6 +9,7 @@ import {writeInputManifest} from './simulator-input-manifest.mjs';
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const vectorPath = 'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json';
+const viewerPath = 'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/viewer.js';
 const resourcePath = 'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared/fixture.js';
 
 test('真实本机就绪探测绕过失效代理，并拒绝错误服务身份', () => {
@@ -67,6 +68,7 @@ function createFixture(t) {
   write(root, 'apps/ios/AegisApp/Main.swift', 'struct Main {}\n');
   write(root, vectorPath, '{"vector_version":1}\n');
   write(root, resourcePath, '// Shared browser resource.\n');
+  write(root, viewerPath, '// 本地文件阅读器资源。\n');
   write(root, 'packages/core/src/tracker/builtin-rules.ts', 'export const hosts = [];\n');
   for (const name of ['run-simulator-tests.sh', 'simulator-input-manifest.mjs', 'summarize-xccov.mjs']) {
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- Paths belong to this test’s temporary fixtures and fixed repository resources.
@@ -232,6 +234,7 @@ test('manifest includes shared and new inputs, deduplicates staged additions and
   assert.ok(text.includes(digest(path.join(root, vectorPath))));
   assert.match(text, /packages\/core\/src\/tracker\/builtin-rules.ts/);
   assert.ok(text.includes(resourcePath));
+  assert.ok(text.includes(viewerPath));
   assert.equal(text.match(/packages\/core\/new.txt/g).length, 1);
   assert.ok(text.includes('apps/ios/new\\nfile.swift'));
   assert.ok(!text.includes('cache.ignored') && !text.includes('unrelated.txt'));

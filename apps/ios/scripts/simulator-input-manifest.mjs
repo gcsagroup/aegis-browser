@@ -10,6 +10,7 @@ export function writeInputManifest(repoRoot, destination, embeddedProducts) {
     'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--',
     'apps/ios', 'packages/core',
     'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
+    'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer',
     'scripts/release/prepare-ios-package-core.sh', 'scripts/release/prepare-ios-access-core.sh',
     'scripts/release/build-ios-access-core.sh', 'scripts/release/record-ios-access-core-digests.sh',
     'scripts/release/ios_embedded_core.py', 'scripts/release/ios_core_build.py',

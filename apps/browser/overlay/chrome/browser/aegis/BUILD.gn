@@ -95,6 +95,18 @@ source_set("agent_model_transport") {
   ]
 }
 
+source_set("file_preview") {
+  sources = [
+    "file_preview.cc",
+    "file_preview.h",
+  ]
+  public_deps = [
+    "//base",
+    "//content/public/browser",
+    "//url",
+  ]
+}
+
 source_set("profile_support") {
   public = [ "aegis_profile_support.h" ]
   sources = [ "aegis_profile_support.cc" ]
@@ -219,7 +231,14 @@ source_set("aegis") {
       "aegis_city_presets.h",
     ]
   }
+  if (is_mac || is_win) {
+    sources += [
+      "file_preview_navigation_throttle.cc",
+      "file_preview_navigation_throttle.h",
+    ]
+  }
   public_deps = [
+    ":file_preview",
     ":download_prefs",
     ":prefs",
     ":profile_support",

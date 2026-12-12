@@ -756,6 +756,8 @@ class ReleaseTest < ReleaseFixture
 
   def test_ios_snapshot_includes_committed_shared_resources_and_excludes_local_files
     shared = 'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared'
+    viewer = 'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/viewer.js'
+    write(viewer, '// 本地文件阅读器')
     write('scripts/release/ios_embedded_core.py', '# tracked Xcode verifier')
     write("#{shared}/viewer.html", '<html>committed viewer</html>')
     write("#{shared}/vendor/purify.min.js", 'committed sanitizer')
@@ -771,6 +773,7 @@ class ReleaseTest < ReleaseFixture
     builder.define_singleton_method(:build_app) do |**options|
       snapshot = File.expand_path('../..', File.dirname(options.fetch(:project)))
       checks.assert File.file?(File.join(snapshot, 'scripts/release/ios_embedded_core.py'))
+      checks.assert_equal '// 本地文件阅读器', File.read(File.join(snapshot, viewer))
       checks.assert_equal '<html>committed viewer</html>', File.read(File.join(snapshot, shared, 'viewer.html'))
       checks.assert_equal 'committed sanitizer', File.read(File.join(snapshot, shared, 'vendor/purify.min.js'))
       checks.assert_equal '{"vectors":[]}', File.read(File.join(snapshot, vectors))

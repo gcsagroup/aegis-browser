@@ -27,6 +27,9 @@
 #if BUILDFLAG(IS_MAC)
 #include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"  // nogncheck: matches is_mac dependency in BUILD.gn.
 #endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+#include "chrome/browser/aegis/file_preview_navigation_throttle.h"
+#endif
 #include "chrome/browser/aegis/aegis_link_sanitize_navigation_throttle.h"
 #include "chrome/browser/omnibox/geolocation_navigation_throttle.h"
 #include "chrome/browser/plugins/pdf_iframe_navigation_throttle.h"
@@ -424,6 +427,9 @@ void CreateAndAddChromeThrottlesForNavigation(
   aegis::AegisPhishNavigationThrottle::MaybeCreateAndAdd(registry);
   aegis::AegisLinkSanitizeNavigationThrottle::MaybeCreateAndAdd(registry);
 
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  aegis::MaybeAddFilePreviewThrottle(registry);
+#endif
   PDFIFrameNavigationThrottle::MaybeCreateAndAdd(registry);
 
 #if BUILDFLAG(ENABLE_PDF)

@@ -83,6 +83,21 @@ struct MarkdownShareInbox: Sendable {
 
 actor ShareInboxIO {
   static let shared = ShareInboxIO()
+  private var cleanedFilePreviews = false
+  func file() throws -> FilePreviewItem? {
+    try Task.checkCancellation()
+    if !cleanedFilePreviews {
+      // 进程崩溃时析构不会执行；首次接收前清理上次进程独占的暂存副本。
+      let fm = FileManager.default
+      let files = try fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)
+      for file in files where file.lastPathComponent.hasPrefix("AegisFile-") &&
+        UUID(uuidString: String(file.lastPathComponent.dropFirst("AegisFile-".count))) != nil {
+        try? fm.removeItem(at: file)
+      }
+      cleanedFilePreviews = true
+    }
+    return try FilePreviewInbox().consume()
+  }
   func markdown(root: URL? = nil) throws -> MarkdownShareEnvelope? {
     try Task.checkCancellation()
     if let root { return try MarkdownShareInbox(root: root).consume() }

@@ -44,6 +44,10 @@ ENHANCEMENT_CASES = frozenset('EnhancementBrowserTest.' + name for name in [
     'MarkdownFirstLocalLinkRendersWithoutReload',
     'MarkdownFirstFileDropRendersWithoutReload',
     'MarkdownUntrustedFrameRendersAndBlocksExecutableHTML',
+    'LocalFilePreviewUsesUntrustedFrame',
+    'LocalOfficeFileOpensViewerInsteadOfDownloading',
+    'FilePreviewGrantRequiresOwningTabAndDocument',
+    'FileDropFromWebsiteAndPreviewKeepsSystemOriginal',
 ])
 ROUTING_CASES = {
     'access_service_coordinator_unittests':

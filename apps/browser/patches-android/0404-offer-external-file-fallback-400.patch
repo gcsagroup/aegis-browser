@@ -1,0 +1,285 @@
+From abe592b846305f6b3b28d11f1003e4f2f1400bca Mon Sep 17 00:00:00 2001
+From: Aegis <build@localhost>
+Date: Sat, 12 Dec 2026 13:53:04 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=B8=BA=E7=94=A8=E6=88=B7=E5=B7=B2=E9=80=89?=
+ =?UTF-8?q?=E6=96=87=E4=BB=B6=E5=92=8C=E6=97=A0=E6=B3=95=E9=A2=84=E8=A7=88?=
+ =?UTF-8?q?=E7=9A=84=20PDF=20=E6=8F=90=E4=BE=9B=E7=B3=BB=E7=BB=9F=E6=89=93?=
+ =?UTF-8?q?=E5=BC=80?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/chrome_java_sources.gni        |  1 +
+ .../aegis/AegisExternalFileOpener.java        | 41 +++++++++++++++++
+ .../browser/aegis/AegisFilePreview.java       | 46 ++++++-------------
+ .../chrome/browser/aegis/AegisPdfPreview.java | 11 +++++
+ .../strings/android_chrome_strings.grd        |  3 ++
+ .../android_chrome_strings_zh-CN.xtb          |  1 +
+ .../android_chrome_strings_zh-TW.xtb          |  1 +
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ 8 files changed, 74 insertions(+), 34 deletions(-)
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisExternalFileOpener.java
+
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index e4185d98f990fc59d8415992918ee2f58fccd85f..812505a0d5d961fbb910544515cac4124bd88e66 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -80,6 +80,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/actor/LiveBackgroundTab.java",
+   "java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java",
+   "java/src/org/chromium/chrome/browser/aegis/AegisAgentNotificationBridge.java",
++  "java/src/org/chromium/chrome/browser/aegis/AegisExternalFileOpener.java",
+   "java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java",
+   "java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java",
+   "java/src/org/chromium/chrome/browser/announcement/AnnouncementNotificationManager.java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisExternalFileOpener.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisExternalFileOpener.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5961646d5fea20d6a04c75b4920eed473f69f26
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisExternalFileOpener.java
+@@ -0,0 +1,41 @@
++// Copyright 2026 GCSA
++
++package org.chromium.chrome.browser.aegis;
++
++import android.app.Activity;
++import android.content.ActivityNotFoundException;
++import android.content.ComponentName;
++import android.content.ContentResolver;
++import android.content.Intent;
++import android.net.Uri;
++import android.widget.Toast;
++
++import org.chromium.chrome.R;
++
++/** 仅向用户在系统选择器中选中的其他应用传递此文件的临时读权限。 */
++final class AegisExternalFileOpener {
++    private AegisExternalFileOpener() {}
++
++    static boolean open(Activity activity, Uri uri,
++            String expectedMime) {
++        if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return false;
++        try {
++            String mime = expectedMime != null ? expectedMime : activity.getContentResolver().getType(uri);
++            Intent view = new Intent(Intent.ACTION_VIEW)
++                    .setDataAndType(uri, mime == null ? "application/octet-stream" : mime)
++                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
++            Intent chooser = Intent.createChooser(view, null);
++            chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
++                    activity.getPackageManager().queryIntentActivities(view, 0).stream()
++                            .filter(item -> activity.getPackageName().equals(item.activityInfo.packageName))
++                            .map(item -> new ComponentName(item.activityInfo.packageName, item.activityInfo.name))
++                            .toArray(ComponentName[]::new));
++            activity.startActivity(chooser);
++            return true;
++        } catch (ActivityNotFoundException | SecurityException e) {
++            Toast.makeText(activity, R.string.download_cant_open_file, Toast.LENGTH_SHORT).show();
++            return false;
++        }
++    }
++
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+index ddcd01d46c097ce03f98fb7a6a8cd2f5a85c795c..1a12dade37725f63f3f5bf1bf1e049a7fdfc0215 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+@@ -3,8 +3,6 @@
+ package org.chromium.chrome.browser.aegis;
+ 
+ import android.app.Activity;
+-import android.content.ActivityNotFoundException;
+-import android.content.ComponentName;
+ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -45,6 +43,8 @@ public final class AegisFilePreview {
+     private static final String INCOGNITO = "org.chromium.chrome.aegis.PREVIEW_INCOGNITO";
+     private static final String[] MIME_TYPES = {
+         "text/plain", "text/markdown", "text/csv", "application/json", "application/pdf", "application/msword",
++        "application/vnd.ms-powerpoint",
++        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+         "application/vnd.ms-excel", "image/jpeg", "image/png", "image/webp"
+@@ -61,7 +61,7 @@ public final class AegisFilePreview {
+                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+         if (!window.showIntent(request, (result, data) -> {
+                     if (result == Activity.RESULT_OK && data != null && data.getData() != null) {
+-                        open(activity, data.getData(), null, incognito);
++                        open(activity, data.getData(), null, incognito, true);
+                     }
+                 }, R.string.download_cant_open_file)) {
+             showError(activity);
+@@ -83,7 +83,7 @@ public final class AegisFilePreview {
+             return true;
+         }
+         open(activity, uri, internal ? IntentUtils.safeGetStringExtra(intent, DOWNLOAD_NAME) : null,
+-                internal && IntentUtils.safeGetBooleanExtra(intent, INCOGNITO, false));
++                internal && IntentUtils.safeGetBooleanExtra(intent, INCOGNITO, false), false);
+         return true;
+     }
+ 
+@@ -124,7 +124,7 @@ public final class AegisFilePreview {
+     }
+ 
+     private static void open(ChromeTabbedActivity activity, Uri uri, @Nullable String nameHint,
+-            boolean incognito) {
++            boolean incognito, boolean userPicked) {
+         if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+             showError(activity);
+             return;
+@@ -142,19 +142,23 @@ public final class AegisFilePreview {
+             PostTask.postTask(TaskTraits.UI_DEFAULT, () -> {
+                 if (activity.isDestroyed() || activity.isFinishing()) return;
+                 if (!supportsName(name)) {
+-                    showError(activity);
++                    if (userPicked) {
++                        AegisExternalFileOpener.open(activity, uri, providerMime);
++                    } else {
++                        showError(activity);
++                    }
+                     return;
+                 }
+                 String url;
+                 switch (extension(name)) {
+                     case "doc":
+-                        chooseApplication(activity, uri, "application/msword");
++                        AegisExternalFileOpener.open(activity, uri, "application/msword");
+                         return;
+                     case "ppt":
+-                        chooseApplication(activity, uri, "application/vnd.ms-powerpoint");
++                        AegisExternalFileOpener.open(activity, uri, "application/vnd.ms-powerpoint");
+                         return;
+                     case "pptx":
+-                        chooseApplication(activity, uri,
++                        AegisExternalFileOpener.open(activity, uri,
+                                 "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+                         return;
+                     case "pdf":
+@@ -224,29 +228,7 @@ public final class AegisFilePreview {
+             @JniType("std::string") String location) {
+         ChromeTabbedActivity activity = foreground(contents);
+         Uri uri = Uri.parse(location);
+-        return activity != null && chooseApplication(activity, uri, null);
+-    }
+-
+-    private static boolean chooseApplication(ChromeTabbedActivity activity, Uri uri,
+-            @Nullable String expectedMime) {
+-        if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return false;
+-        try {
+-            String mime = expectedMime != null ? expectedMime : activity.getContentResolver().getType(uri);
+-            Intent view = new Intent(Intent.ACTION_VIEW)
+-                    .setDataAndType(uri, mime == null ? "application/octet-stream" : mime)
+-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+-            Intent chooser = Intent.createChooser(view, null);
+-            chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+-                    activity.getPackageManager().queryIntentActivities(view, 0).stream()
+-                            .filter(item -> activity.getPackageName().equals(item.activityInfo.packageName))
+-                            .map(item -> new ComponentName(item.activityInfo.packageName, item.activityInfo.name))
+-                            .toArray(ComponentName[]::new));
+-            activity.startActivity(chooser);
+-            return true;
+-        } catch (ActivityNotFoundException | SecurityException e) {
+-            showError(activity);
+-            return false;
+-        }
++        return activity != null && AegisExternalFileOpener.open(activity, uri, null);
+     }
+ 
+     private static void showError(Context context) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+index 2d44559f3ac128f94836b00c2f6ce235370703ac..ecaa414be9774b882f7c084e6809fb913689ab64 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+@@ -17,6 +17,7 @@ import android.os.Messenger;
+ import android.os.ParcelFileDescriptor;
+ import android.os.RemoteException;
+ import android.view.Gravity;
++import android.view.View;
+ import android.view.WindowManager;
+ import android.widget.Button;
+ import android.widget.ImageView;
+@@ -41,6 +42,7 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+     private ImageView mImage;
+     private Button mPrevious;
+     private Button mNext;
++    private Button mOpenExternally;
+     private TextView mStatus;
+     private boolean mBound;
+     private int mPage;
+@@ -77,6 +79,14 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+         controls.addView(mStatus, new LinearLayout.LayoutParams(0, -2, 1));
+         controls.addView(mNext);
+         layout.addView(controls);
++        mOpenExternally = new Button(this);
++        mOpenExternally.setText(R.string.aegis_file_open_externally);
++        mOpenExternally.setOnClickListener(view -> {
++            Uri uri = getIntent().getData();
++            if (uri != null) AegisExternalFileOpener.open(this, uri, "application/pdf");
++        });
++        mOpenExternally.setVisibility(View.GONE);
++        layout.addView(mOpenExternally);
+         setContentView(layout);
+         mPrevious.setEnabled(false);
+         mNext.setEnabled(false);
+@@ -165,6 +175,7 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+     private void showError() {
+         if (isDestroyed() || isFinishing()) return;
+         mStatus.setText(R.string.download_cant_open_file);
++        mOpenExternally.setVisibility(View.VISIBLE);
+         mPrevious.setEnabled(false);
+         mNext.setEnabled(false);
+     }
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 4ca6339f6e827fbba8b7ee63451562df90bb668a..68eeb217749ac1e3d7eb716ba1f23cbe3c828499 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -4509,6 +4509,9 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_MENU_SETTINGS" desc="Menu item for opening browser settings. [CHAR_LIMIT=27]">
+         Settings
+       </message>
++      <message name="IDS_AEGIS_FILE_OPEN_EXTERNALLY" desc="Opens the selected document using another application.">
++        Open in another app
++      </message>
+       <message name="IDS_MENU_AEGIS_OPEN_FILE" desc="Aegis local file viewer control.">
+         Open a file
+       </message>
+diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
+index afa9eaec83dbf49c853f3ddf90e3fcb62fb2ca20..c0d79d78e391eff9a293e74094763c24df3bf966 100644
+--- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
++++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
+@@ -2235,4 +2235,5 @@
+ <translation id="1538824489088489943">打开文件</translation>
+ <translation id="1647986356840967552">上一页</translation>
+ <translation id="3984536049089846927">下一页</translation>
++<translation id="5126939464950004583">用其他应用打开</translation>
+ </translationbundle>
+diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
+index 7a865313ae106b991f594fb66bb3bdf3a82ea837..0f1d0f8286d99128bdcfddd9aeff87f9c1b88148 100644
+--- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
++++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
+@@ -2237,4 +2237,5 @@
+ <translation id="1538824489088489943">開啟檔案</translation>
+ <translation id="1647986356840967552">上一頁</translation>
+ <translation id="3984536049089846927">下一頁</translation>
++<translation id="5126939464950004583">使用其他 App 開啟</translation>
+ </translationbundle>
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 4665fd5bb50bf6b7c81b86bf09c967a08024dc9e..b20fb5e6ae272534216136f9583d1b1ae73fa2f1 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.2.0.399";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.2 (399)";
++inline constexpr char kProductVersion[] = "10.2.0.400";
++inline constexpr char kProductVersionLabel[] = "Ver 10.2 (400)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+

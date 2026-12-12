@@ -3,6 +3,7 @@ import BrowserKit
 import Combine
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 private struct RegionChangeNoticeKey: EnvironmentKey {
     static var defaultValue: AccessHostStoreCoordinator.RegionChangeNotice? { nil }
@@ -50,6 +51,7 @@ struct AegisRootView: View {
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @EnvironmentObject private var accountSession: AccessAccountSession
     @Environment(\.scenePhase) private var scenePhase
+    @State private var choosingFile = false
     @State private var address = ""
     @State private var regionNotice: AccessHostStoreCoordinator.RegionChangeNotice?
     @State private var regionNoticeConfirmationPresented = false
@@ -66,7 +68,8 @@ struct AegisRootView: View {
                 BrowserPane(
                     tab: tab,
                     address: $address,
-                    presentation: presentation
+                    presentation: presentation,
+                    chooseFile: { choosingFile = true }
                 )
             } else {
                 ContentUnavailableView {
@@ -117,6 +120,7 @@ struct AegisRootView: View {
             if let presented {
                 if case let .downloads(_, access) = presented.route { browser.releasePresentedAccessDownload(access) }
                 presentation.didDismiss(presented.id)
+                if case .filePreview = presented.route { consumeSharedURLIfPresent() }
             }
         }) { request in
             presentationContent(request.route)
@@ -151,7 +155,13 @@ struct AegisRootView: View {
         }
         .onChange(of: browser.profile) { _, _ in
             updateAddress()
+            choosingFile = false
             if browser.profile.isPrivate { regionNotice = nil }
+        }
+        .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { result in
+            do { inputs.accept(try result.get(), browser: browser, presentation: presentation) }
+            catch let error as CocoaError where error.code == .userCancelled { }
+            catch { presentation.request(.inputError(.error(error))) }
         }
         .onOpenURL { input in
             inputs.accept(input, browser: browser, presentation: presentation)
@@ -249,6 +259,7 @@ struct AegisRootView: View {
         case let .find(id, instance):
             if let tab = browser.activeTab, tab.id == id, tab.instanceID == instance { FindInPageView(tab: tab).id(tab.instanceID) }
         case .reading: ReadingLibraryView()
+        case let .filePreview(item): FilePreviewView(item: item)
         case let .markdown(document): MarkdownReaderView(initial: document)
         case .windows: BrowserWindowsView()
         case let .pageShare(share): BrowserPageShareSheet(share: share)
@@ -309,6 +320,9 @@ final class BrowserInputOwner: ObservableObject {
                 defer { withExtendedLifetime(scope) {} }
                 return .markdown(try await read(url))
             }
+        } else if url.isFileURL {
+            let id = presentation.reserve(scope: generation)
+            presentation.resolve(id, to: .filePreview(FilePreviewItem(url)))
         } else if let destination = ExternalPageLink.destination(url) {
             let id = presentation.reserve(scope: generation)
             presentation.resolve(id, to: .external(destination))
@@ -329,6 +343,10 @@ final class BrowserInputOwner: ObservableObject {
                 guard let value = try await link() else { return nil }
                 return .external(value)
             } catch ShareInboxError.unavailableContainer { return nil }
+        }
+        enqueue {
+            do { return try await ShareInboxIO.shared.file().map { .filePreview($0) } }
+            catch ShareInboxError.unavailableContainer { return nil }
         }
     }
 
@@ -375,6 +393,7 @@ private struct BrowserPane: View {
     @State private var toolbarCollapsed = false
     @Binding var address: String
     @ObservedObject var presentation: BrowserPresentationCoordinator
+    let chooseFile: () -> Void
     @State private var addressFocused = false
     @State private var addressSelectionRequest = 0
     @State private var captureTask: Task<Void, Never>?
@@ -604,6 +623,8 @@ private struct BrowserPane: View {
                     .disabled(!browser.agentIsAvailable)
                     .accessibilityIdentifier("agent-button")
                 Button("下载", systemImage: "arrow.down.circle") { presentation.request(.downloads(nil, nil)) }.accessibilityIdentifier("downloads-button")
+                Button("打开文件", systemImage: "folder", action: chooseFile)
+                    .accessibilityIdentifier("open-local-file")
                 Button("阅读库", systemImage: "text.book.closed") { presentation.request(.reading) }
                     .accessibilityIdentifier("reading-library-button")
             }

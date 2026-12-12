@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; trusted-types dompurify aegis-file-scripts">
+  <title>文件预览</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script src="vendor/purify.min.js" defer></script>
+  <script src="viewer.js" defer></script>
+</head>
+<body>
+  <header>
+    <strong id="filename" dir="auto">文件预览</strong>
+    <div class="controls">
+      <form id="find" hidden role="search">
+        <input id="query" type="search" aria-label="查找内容" placeholder="查找内容"><button>查找下一个</button>
+      </form>
+      <label id="encoding-label" hidden>编码 <select id="encoding"><option value="auto">自动</option><option value="utf-8">UTF-8</option><option value="utf-16le">UTF-16 LE</option><option value="utf-16be">UTF-16 BE</option><option value="gb18030">GB18030</option></select></label>
+      <button id="copy" hidden>复制文本</button><button id="source" hidden>查看原文</button><button id="cancel" hidden>取消读取</button>
+    </div>
+  </header>
+  <p id="status" role="status" aria-live="polite">请选择要查看的文件。</p>
+  <nav id="sheet-tools" aria-label="工作表" hidden><label>工作表 <select id="sheet"></select></label></nav>
+  <main id="page" tabindex="-1"></main>
+  <nav id="pages" aria-label="预览分页" hidden>
+    <button id="previous">上一页</button><output id="position"></output><button id="next">下一页</button>
+    <button id="left" hidden>上一组列</button><button id="right" hidden>下一组列</button>
+  </nav>
+</body>
+</html>

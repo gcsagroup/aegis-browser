@@ -35,6 +35,7 @@ IDS = {"Aegis": "", "SafariWebExtension": ".safari", "ShareExtension": ".share",
        "BrowserKit": ".browserkit", "AegisPolicyKit": ".policykit", "AccessKit": ".accesskit",
        "AgentKit": ".agentkit", "AegisTests": ".tests", "AegisUITests": ".uitests"}
 SNAPSHOT_PATHS = ("apps/ios", "apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared",
+                  "apps/browser/overlay/chrome/browser/resources/aegis/file_viewer",
                   "packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json",
                   "scripts/release/ios_embedded_core.py")
 

@@ -60,6 +60,7 @@ def validate_catalog(contract, catalog, probes):
     additions.update(contract["websiteAccelerationAddedKeys"])
     additions.update(contract["deviceEnrollmentAddedKeys"])
     additions.update(contract["siteEnvironmentAddedKeys"])
+    additions.update(contract["filePreviewAddedKeys"])
     require(additions <= set(strings), 'Guard failed: additions <= set(strings)')
     require(len(strings) == contract["catalogKeyCount"] + len(additions), 'Guard failed: len(strings) == contract["catalogKeyCount"] + len(additions)')
     require(digest(sorted(set(strings) - additions)) == contract["catalogInventorySHA256"], "Catalog key inventory changed")

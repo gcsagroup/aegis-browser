@@ -478,6 +478,7 @@ test('paths select platforms and commit types select stage depth', () => {
       'apps/ios/scripts/firebase_config.py', 'apps/ios/scripts/private_test_node.py',
       'apps/ios/scripts/private_test_subscription.py',
       'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared/core.js',
+      'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/viewer.js',
     ]) assert.equal(pr(() => save(file, 'updated'), 'chore: change archive consumer').deep, true, file);
     for (const file of ['scripts/release/ios-action.py', 'scripts/release/test_ios_action.py',
       'scripts/release/cli.rb', 'scripts/release/verify-ios-dsyms.py',

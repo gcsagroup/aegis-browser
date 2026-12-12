@@ -143,6 +143,8 @@ source_set("aegis") {
   sources = [
     "aegis_capture_handler.cc",
     "aegis_capture_handler.h",
+    "aegis_file_handler.cc",
+    "aegis_file_handler.h",
     "aegis_ui.cc",
     "aegis_ui.h",
     "aegis_ui_handler.cc",
@@ -152,6 +154,8 @@ source_set("aegis") {
     "//base",
     "//chrome/browser/aegis",
     "//chrome/browser/aegis:agent_core",
+    "//chrome/browser/aegis:file_preview",
+    "//chrome/browser:primitives",
     "//chrome/browser/download",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/resources/aegis:resources",
@@ -171,6 +175,13 @@ source_set("aegis") {
     "//ui/base",
     "//ui/webui",
   ]
+  if (is_mac || is_win) {
+    deps += [
+      "//chrome/app:command_ids",
+      "//chrome/browser/ui:browser_commands",
+      "//components/tabs:public",
+    ]
+  }
   if (is_mac) {
     deps += [
       "//chrome/browser/aegis/access:access_build_channel",

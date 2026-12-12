@@ -19,6 +19,7 @@ from apple_provisioning import verified_profile
 APP_ID = "com.gcsa.aegis"
 TARGETS = {APP_ID: "", APP_ID + ".safari": "PlugIns/SafariWebExtension.appex", APP_ID + ".share": "PlugIns/ShareExtension.appex"}
 SHARED = Path("apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared")
+FILE_VIEWER = SHARED.parent / "file_viewer"
 
 
 def command(*args):
@@ -137,11 +138,14 @@ def verify(ipa, version, build, profile, team, certificate_sha1, profiles, sourc
                 raise ValueError("Native TestFlight audience marker differs from the requested build")
             source_root = Path(source_root).resolve()
             declaration = verify_encryption_declaration(plistlib.loads((source_root/'apps/ios/AegisApp/Info.plist').read_bytes()), info)
-            tracked = command("git", "-C", str(source_root), "ls-files", "-z", str(SHARED)).decode().split("\0")
+            tracked = command("git", "-C", str(source_root), "ls-files", "-z", str(SHARED), str(FILE_VIEWER)).decode().split("\0")
             shared_count = 0
             for relative in filter(None, tracked):
                 source = source_root / relative
-                exported = app / "Frameworks/BrowserKit.framework/enhancements_shared" / Path(relative).relative_to(SHARED)
+                if Path(relative).is_relative_to(FILE_VIEWER):
+                    exported = app / "file_viewer" / Path(relative).relative_to(FILE_VIEWER)
+                else:
+                    exported = app / "Frameworks/BrowserKit.framework/enhancements_shared" / Path(relative).relative_to(SHARED)
                 if not exported.is_file() or hashlib.sha256(source.read_bytes()).digest() != hashlib.sha256(exported.read_bytes()).digest():
                     raise ValueError("Shared resource missing or differs: " + relative)
                 shared_count += 1

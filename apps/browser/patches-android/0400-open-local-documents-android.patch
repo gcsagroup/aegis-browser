@@ -1,0 +1,902 @@
+From 38ee6771307ab72eec9b82f89aa337f6d562d74d Mon Sep 17 00:00:00 2001
+From: Aegis <build@localhost>
+Date: Sat, 12 Dec 2026 13:40:30 +0800
+Subject: [PATCH] =?UTF-8?q?Android=20=E6=8E=A5=E5=85=A5=E6=9C=AC=E5=9C=B0?=
+ =?UTF-8?q?=E6=96=87=E4=BB=B6=E6=9F=A5=E7=9C=8B=E3=80=81=E6=8E=88=E6=9D=83?=
+ =?UTF-8?q?=E4=BA=A4=E6=8E=A5=E4=B8=8E=E9=9A=94=E7=A6=BB=20PDF=20=E6=B8=B2?=
+ =?UTF-8?q?=E6=9F=93?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/BUILD.gn                       |   2 +
+ chrome/android/chrome_java_sources.gni        |   2 +
+ chrome/android/java/AndroidManifest.xml       |  26 ++
+ chrome/android/java/res/values/ids.xml        |   1 +
+ .../chrome/browser/ChromeTabbedActivity.java  |   5 +
+ .../browser/aegis/AegisFilePreview.java       | 232 ++++++++++++++++++
+ .../chrome/browser/aegis/AegisPdfPreview.java | 184 ++++++++++++++
+ .../browser/aegis/AegisPdfRenderService.java  |  86 +++++++
+ .../browser/download/DownloadUtils.java       |   7 +
+ .../TabbedAppMenuPropertiesDelegate.java      |  11 +
+ .../strings/android_chrome_strings.grd        |   9 +
+ .../android_chrome_strings_zh-CN.xtb          |   3 +
+ .../android_chrome_strings_zh-TW.xtb          |   3 +
+ chrome/browser/ui/webui/aegis/BUILD.gn        |   6 +
+ .../webui/aegis/aegis_android_file_preview.cc |  43 ++++
+ .../webui/aegis/aegis_android_file_preview.h  |  17 ++
+ .../ui/webui/help/aegis_github_update.h       |   4 +-
+ 17 files changed, 639 insertions(+), 2 deletions(-)
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfRenderService.java
+ create mode 100644 chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc
+ create mode 100644 chrome/browser/ui/webui/aegis/aegis_android_file_preview.h
+
+diff --git a/chrome/android/BUILD.gn b/chrome/android/BUILD.gn
+index 488d9844bd9e8da487fa1ada3bc7c30338280306..1a65ca1e5cd77f1f3033fb42fc27cf68a62dee8f 100644
+--- a/chrome/android/BUILD.gn
++++ b/chrome/android/BUILD.gn
+@@ -2224,6 +2224,7 @@ if (_is_default_toolchain) {
+       "java/src/org/chromium/chrome/browser/notifications/NotificationIntentInterceptorService.java",
+       "java/src/org/chromium/chrome/browser/notifications/NotificationJobService.java",
+       "java/src/org/chromium/chrome/browser/notifications/NotificationService.java",
++      "java/src/org/chromium/chrome/browser/aegis/AegisPdfRenderService.java",
+       "java/src/org/chromium/chrome/browser/photo_picker/DecoderService.java",
+       "java/src/org/chromium/chrome/browser/picker/MaterialDatePickerProviderImpl.java",
+       "java/src/org/chromium/chrome/browser/provider/ChromeBrowserProvider.java",
+@@ -2786,6 +2787,7 @@ if (_is_default_toolchain) {
+       "java/src/org/chromium/chrome/browser/about_settings/AboutSettingsBridge.java",
+       "java/src/org/chromium/chrome/browser/accessibility/settings/AccessibilitySettingsBridge.java",
+       "java/src/org/chromium/chrome/browser/aegis/AegisAgentNotificationBridge.java",
++      "java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java",
+       "java/src/org/chromium/chrome/browser/announcement/AnnouncementNotificationManager.java",
+       "java/src/org/chromium/chrome/browser/app/feed/NavigationRecorder.java",
+       "java/src/org/chromium/chrome/browser/app/flags/ChromeCachedFlags.java",
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index 43b7e240a264d498cef7b2edf8ba24049e11b6d8..e4185d98f990fc59d8415992918ee2f58fccd85f 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -80,6 +80,8 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/actor/LiveBackgroundTab.java",
+   "java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java",
+   "java/src/org/chromium/chrome/browser/aegis/AegisAgentNotificationBridge.java",
++  "java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java",
++  "java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java",
+   "java/src/org/chromium/chrome/browser/announcement/AnnouncementNotificationManager.java",
+   "java/src/org/chromium/chrome/browser/app/ChromeActivity.java",
+   "java/src/org/chromium/chrome/browser/app/MainLayoutSwitcher.java",
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index 7d31a5fac815e681b613ae7b8f61c6bcae01d26c..c672214e95db5500b70df00c992bad6f58164373 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -309,6 +309,22 @@ by a child template that "extends" this file.
+                 <data android:mimeType="text/plain"/>
+                 <data android:mimeType="application/xhtml+xml"/>
+             </intent-filter>
++            <!-- 系统文件管理器仅通过带只读授权的 content URI 打开文档。 -->
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <data android:scheme="content" />
++                <data android:mimeType="application/pdf" />
++                <data android:mimeType="text/markdown" />
++                <data android:mimeType="text/csv" />
++                <data android:mimeType="application/json" />
++                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
++                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
++                <data android:mimeType="application/vnd.ms-excel" />
++                <data android:mimeType="image/jpeg" />
++                <data android:mimeType="image/png" />
++                <data android:mimeType="image/webp" />
++            </intent-filter>
+             <!-- MHTML support, used for snapshots -->
+             <intent-filter>
+                 <action android:name="android.intent.action.VIEW" />
+@@ -960,6 +976,16 @@ by a child template that "extends" this file.
+             android:name="org.chromium.chrome.browser.webapps.WebApkInstallBroadcastReceiver"
+             android:exported="false" />
+ 
++        <activity
++            android:name="org.chromium.chrome.browser.aegis.AegisPdfPreview"
++            android:theme="@android:style/Theme.Material.Light"
++            android:exported="false" />
++        <service
++            android:name="org.chromium.chrome.browser.aegis.AegisPdfRenderService"
++            android:isolatedProcess="true"
++            android:process=":aegis_pdf_renderer"
++            android:exported="false" />
++
+         <!-- Service for decoding images in a sandboxed process. -->
+         <service
+             android:description="@string/decoder_description"
+diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
+index 4d27e915fc31d8dbb7095424de4f10d071cef504..0c4f4f5a5367ef60125e01068d7f4b4e915c59e8 100644
+--- a/chrome/android/java/res/values/ids.xml
++++ b/chrome/android/java/res/values/ids.xml
+@@ -314,6 +314,7 @@ found in the LICENSE file.
+     <item type="id" name="toggle_bookmarks_bar_menu_id" />
+     <item type="id" name="aegis_access_options_menu_id" />
+     <item type="id" name="aegis_agent_menu_id" />
++    <item type="id" name="aegis_file_menu_id" />
+     <item type="id" name="aegis_capture_page_menu_id" />
+     <item type="id" name="aegis_recognize_image_context_id" />
+     <item type="id" name="toggle_tab_layout_menu_id" />
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index b3f03dbe7a0533040265cc749788cc2ef90789f2..fc83bb88a6aaf7ce879232cf7d3e5b9c9ba26279 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -95,6 +95,7 @@ import org.chromium.chrome.browser.actor.background_tabs.ActorTabStateHelper;
+ import org.chromium.chrome.browser.actor.foreground_service.ActorForegroundServiceController;
+ import org.chromium.chrome.browser.actor.notifications.ActorNotificationService;
+ import org.chromium.chrome.browser.aegis.AegisAgentBottomSheetCoordinator;
++import org.chromium.chrome.browser.aegis.AegisFilePreview;
+ import org.chromium.chrome.browser.contextmenu.ContextMenuNativeDelegateImpl;
+ import org.chromium.chrome.browser.share.long_screenshots.bitmap_generation.BitmapGenerator;
+ import org.chromium.chrome.browser.app.ChromeActivity;
+@@ -2142,6 +2143,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+      * @return Whether the Intent was successfully handled.
+      */
+     private boolean maybeHandleSingleUrlIntent(Intent intent) {
++        if (AegisFilePreview.handleViewIntent(this, intent)) return true;
+         String url = IntentHandler.getUrlFromIntent(intent);
+         @TabOpenType int tabOpenType = IntentHandler.getTabOpenType(intent);
+         int tabIdToBringToFront = IntentHandler.getBringTabToFrontId(intent);
+@@ -4584,6 +4586,9 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             TabCreatorUtil.launchNtp(getTabCreator(/* incognito= */ false));
+ 
+             mLocaleManager.showSearchEnginePromoIfNeeded(this, null);
++        } else if (id == R.id.aegis_file_menu_id) {
++            AegisFilePreview.pick(this);
++            return true;
+         } else if (id == R.id.aegis_capture_page_menu_id) {
+             var contents = currentTab == null ? null : currentTab.getWebContents();
+             if (contents != null && currentTab != null) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2024fa182a4b7b73f0383e05a54c305be10351c0
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+@@ -0,0 +1,232 @@
++// Copyright 2026 GCSA
++
++package org.chromium.chrome.browser.aegis;
++
++import android.app.Activity;
++import android.content.ActivityNotFoundException;
++import android.content.ComponentName;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.net.Uri;
++import android.os.Process;
++import android.provider.OpenableColumns;
++
++import org.jni_zero.CalledByNative;
++import org.jni_zero.JNINamespace;
++import org.jni_zero.JniType;
++import org.jni_zero.NativeMethods;
++
++import org.chromium.base.ContentUriUtils;
++import org.chromium.base.IntentUtils;
++import org.chromium.base.task.PostTask;
++import org.chromium.base.task.TaskTraits;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.R;
++import org.chromium.chrome.browser.ChromeTabbedActivity;
++import org.chromium.chrome.browser.IntentHandler;
++import org.chromium.chrome.browser.pdf.PdfUtils;
++import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.tab.TabLaunchType;
++import org.chromium.content_public.browser.LoadUrlParams;
++import org.chromium.content_public.browser.WebContents;
++import org.chromium.ui.base.WindowAndroid;
++import org.chromium.ui.widget.Toast;
++
++import java.util.Locale;
++
++/** 只把用户选择的文件或已完成的下载交给当前预览标签。 */
++@NullMarked
++@JNINamespace("aegis")
++public final class AegisFilePreview {
++    private static final String DOWNLOAD_NAME = "org.chromium.chrome.aegis.PREVIEW_NAME";
++    private static final String INCOGNITO = "org.chromium.chrome.aegis.PREVIEW_INCOGNITO";
++    private static final String[] MIME_TYPES = {
++        "text/plain", "text/markdown", "text/csv", "application/json", "application/pdf", "application/msword",
++        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
++        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
++        "application/vnd.ms-excel", "image/jpeg", "image/png", "image/webp"
++    };
++
++    private AegisFilePreview() {}
++
++    public static void pick(ChromeTabbedActivity activity) {
++        WindowAndroid window = activity.getWindowAndroid();
++        if (window == null) return;
++        boolean incognito = activity.getCurrentTabModel().isIncognito();
++        // 部分文件提供者把 .log 和 .md 标成二进制，选择后再按文件名校验。
++        Intent request = new Intent(Intent.ACTION_OPEN_DOCUMENT)
++                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
++        if (!window.showIntent(request, (result, data) -> {
++                    if (result == Activity.RESULT_OK && data != null && data.getData() != null) {
++                        open(activity, data.getData(), null, incognito);
++                    }
++                }, R.string.download_cant_open_file)) {
++            showError(activity);
++        }
++    }
++
++    public static boolean handleViewIntent(ChromeTabbedActivity activity, Intent intent) {
++        Uri uri = intent.getData();
++        if (!Intent.ACTION_VIEW.equals(intent.getAction()) || uri == null
++                || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return false;
++        boolean internal = IntentUtils.isTrustedIntentFromSelf(intent)
++                && intent.hasExtra(DOWNLOAD_NAME);
++        if (!internal && !supportsMime(intent.getType())) return false;
++        if (!internal && (ContentUriUtils.isUriFromThisApp(uri, activity)
++                || (intent.getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0
++                || activity.checkUriPermission(uri, Process.myPid(), Process.myUid(),
++                           Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED)) {
++            showError(activity);
++            return true;
++        }
++        open(activity, uri, internal ? IntentUtils.safeGetStringExtra(intent, DOWNLOAD_NAME) : null,
++                internal && IntentUtils.safeGetBooleanExtra(intent, INCOGNITO, false));
++        return true;
++    }
++
++    public static boolean canHandleDownload(@Nullable String name, @Nullable String mime) {
++        return name != null && !name.isEmpty() ? supportsName(name) : supportsMime(mime);
++    }
++
++    public static boolean openDownload(Context context, Uri uri, @Nullable String fileName,
++            @Nullable String mime, boolean incognito) {
++        if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return false;
++        Intent intent = new Intent(Intent.ACTION_VIEW, uri, context, ChromeTabbedActivity.class)
++                .setDataAndType(uri, mime)
++                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION)
++                .putExtra(DOWNLOAD_NAME, fileName).putExtra(INCOGNITO, incognito);
++        IntentHandler.startActivityForTrustedIntent(context, intent);
++        return true;
++    }
++
++    private static boolean supportsMime(@Nullable String mime) {
++        for (String type : MIME_TYPES) {
++            if (type.equalsIgnoreCase(mime)) return true;
++        }
++        return false;
++    }
++
++    private static String extension(@Nullable String name) {
++        if (name == null || name.contains("/") || name.contains("\\") || name.length() > 255) return "";
++        int dot = name.lastIndexOf('.');
++        return dot > 0 ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
++    }
++
++    private static boolean supportsName(@Nullable String name) {
++        return switch (extension(name)) {
++            case "txt", "log", "md", "json", "csv", "doc", "docx", "xlsx", "xls",
++                    "pdf", "jpg", "jpeg", "png", "webp" -> true;
++            default -> false;
++        };
++    }
++
++    private static void open(ChromeTabbedActivity activity, Uri uri, @Nullable String nameHint,
++            boolean incognito) {
++        if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
++            showError(activity);
++            return;
++        }
++        PostTask.postTask(TaskTraits.USER_VISIBLE_MAY_BLOCK, () -> {
++            String name = nameHint != null && !nameHint.isEmpty() ? nameHint
++                    : ContentUriUtils.getDisplayName(uri, activity, OpenableColumns.DISPLAY_NAME);
++            PostTask.postTask(TaskTraits.UI_DEFAULT, () -> {
++                if (activity.isDestroyed() || activity.isFinishing()) return;
++                if (!supportsName(name)) {
++                    showError(activity);
++                    return;
++                }
++                String url;
++                switch (extension(name)) {
++                    case "pdf":
++                        if (!PdfUtils.shouldOpenPdfInline(incognito)) {
++                            AegisPdfPreview.show(activity, uri, name, incognito);
++                            return;
++                        }
++                        url = PdfUtils.encodePdfPageUrl(uri.toString());
++                        break;
++                    case "jpg":
++                    case "jpeg":
++                    case "png":
++                    case "webp":
++                        url = uri.toString();
++                        break;
++                    default:
++                        Tab tab = activity.getTabCreator(incognito).createNewTab(
++                                new LoadUrlParams("about:blank"), TabLaunchType.FROM_CHROME_UI, null);
++                        WebContents contents = tab == null ? null : tab.getWebContents();
++                        if (contents == null || tab == null) {
++                            showError(activity);
++                            return;
++                        }
++                        String target = AegisFilePreviewJni.get().prepare(contents, uri.toString(), name);
++                        if (target.isEmpty()) {
++                            showError(activity);
++                            return;
++                        }
++                        tab.loadUrl(new LoadUrlParams(target));
++                        return;
++                }
++                if (url == null || url.isEmpty()) {
++                    showError(activity);
++                    return;
++                }
++                activity.getTabCreator(incognito).createNewTab(
++                        new LoadUrlParams(url), TabLaunchType.FROM_CHROME_UI, null);
++            });
++        });
++    }
++
++    private static @Nullable ChromeTabbedActivity foreground(WebContents contents) {
++        WindowAndroid window = contents.getTopLevelNativeWindow();
++        Activity owner = window == null ? null : window.getActivity().get();
++        if (!(owner instanceof ChromeTabbedActivity activity)) return null;
++        Tab tab = activity.getActivityTab();
++        return tab != null && tab.getWebContents() == contents ? activity : null;
++    }
++
++    @CalledByNative
++    private static boolean pickFromWebContents(@JniType("content::WebContents*") WebContents contents) {
++        ChromeTabbedActivity activity = foreground(contents);
++        if (activity == null) return false;
++        pick(activity);
++        return true;
++    }
++
++    @CalledByNative
++    private static boolean openExternally(@JniType("content::WebContents*") WebContents contents,
++            @JniType("std::string") String location) {
++        ChromeTabbedActivity activity = foreground(contents);
++        Uri uri = Uri.parse(location);
++        if (activity == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return false;
++        try {
++            String mime = activity.getContentResolver().getType(uri);
++            Intent view = new Intent(Intent.ACTION_VIEW)
++                    .setDataAndType(uri, mime == null ? "application/octet-stream" : mime)
++                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
++            Intent chooser = Intent.createChooser(view, null);
++            chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
++                    activity.getPackageManager().queryIntentActivities(view, 0).stream()
++                            .filter(item -> activity.getPackageName().equals(item.activityInfo.packageName))
++                            .map(item -> new ComponentName(item.activityInfo.packageName, item.activityInfo.name))
++                            .toArray(ComponentName[]::new));
++            activity.startActivity(chooser);
++            return true;
++        } catch (ActivityNotFoundException | SecurityException e) {
++            return false;
++        }
++    }
++
++    private static void showError(Context context) {
++        Toast.makeText(context, R.string.download_cant_open_file, Toast.LENGTH_SHORT).show();
++    }
++
++    @NativeMethods
++    interface Natives {
++        @JniType("std::string") String prepare(
++                @JniType("content::WebContents*") WebContents contents,
++                @JniType("std::string") String uri, @JniType("std::string") String displayName);
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2d44559f3ac128f94836b00c2f6ce235370703ac
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+@@ -0,0 +1,184 @@
++// Copyright 2026 GCSA
++
++package org.chromium.chrome.browser.aegis;
++
++import android.app.Activity;
++import android.content.ComponentName;
++import android.content.Context;
++import android.content.Intent;
++import android.content.ServiceConnection;
++import android.graphics.Bitmap;
++import android.graphics.BitmapFactory;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.IBinder;
++import android.os.Message;
++import android.os.Messenger;
++import android.os.ParcelFileDescriptor;
++import android.os.RemoteException;
++import android.view.Gravity;
++import android.view.WindowManager;
++import android.widget.Button;
++import android.widget.ImageView;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import org.chromium.chrome.R;
++
++import java.io.DataInputStream;
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/** 缺少系统内嵌 PDF 查看器时在应用内预览。退出后释放位图、临时文件和进程连接。 */
++public final class AegisPdfPreview extends Activity implements ServiceConnection {
++    private static final int MAX_BYTES = 20 * 1024 * 1024;
++    private final ExecutorService mWorker = Executors.newSingleThreadExecutor();
++    private Messenger mRenderer;
++    private ImageView mImage;
++    private Button mPrevious;
++    private Button mNext;
++    private TextView mStatus;
++    private boolean mBound;
++    private int mPage;
++
++    static void show(Activity activity, Uri uri, String name, boolean incognito) {
++        activity.startActivity(new Intent(activity, AegisPdfPreview.class)
++                .setData(uri).putExtra("name", name).putExtra("incognito", incognito));
++    }
++
++    @Override
++    public void onCreate(Bundle savedState) {
++        super.onCreate(savedState);
++        if (getIntent().getBooleanExtra("incognito", false)) {
++            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
++        }
++        setTitle(getIntent().getStringExtra("name"));
++        mPage = savedState == null ? 0 : savedState.getInt("page");
++        LinearLayout layout = new LinearLayout(this);
++        layout.setOrientation(LinearLayout.VERTICAL);
++        mImage = new ImageView(this);
++        mImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
++        layout.addView(mImage, new LinearLayout.LayoutParams(-1, 0, 1));
++        LinearLayout controls = new LinearLayout(this);
++        controls.setGravity(Gravity.CENTER);
++        mPrevious = new Button(this);
++        mPrevious.setText(R.string.aegis_file_previous_page);
++        mPrevious.setOnClickListener(view -> requestPage(mPage - 1));
++        mStatus = new TextView(this);
++        mStatus.setGravity(Gravity.CENTER);
++        mNext = new Button(this);
++        mNext.setText(R.string.aegis_file_next_page);
++        mNext.setOnClickListener(view -> requestPage(mPage + 1));
++        controls.addView(mPrevious);
++        controls.addView(mStatus, new LinearLayout.LayoutParams(0, -2, 1));
++        controls.addView(mNext);
++        layout.addView(controls);
++        setContentView(layout);
++        mPrevious.setEnabled(false);
++        mNext.setEnabled(false);
++        mBound = bindService(new Intent(this, AegisPdfRenderService.class), this,
++                Context.BIND_AUTO_CREATE);
++        if (!mBound) showError();
++    }
++
++    @Override
++    public void onServiceConnected(ComponentName name, IBinder binder) {
++        mRenderer = new Messenger(binder);
++        requestPage(mPage);
++    }
++
++    @Override
++    public void onServiceDisconnected(ComponentName name) {
++        mRenderer = null;
++        showError();
++    }
++
++    private void requestPage(int index) {
++        Messenger renderer = mRenderer;
++        if (renderer == null || index < 0 || isFinishing()) return;
++        mPrevious.setEnabled(false);
++        mNext.setEnabled(false);
++        int width = getResources().getDisplayMetrics().widthPixels;
++        mWorker.execute(() -> {
++            try (ParcelFileDescriptor file = openDocument()) {
++                ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
++                try (DataInputStream input = new DataInputStream(
++                                new ParcelFileDescriptor.AutoCloseInputStream(pipe[0]))) {
++                    try (ParcelFileDescriptor output = pipe[1]) {
++                        Message message = Message.obtain(null, 1, index, width);
++                        message.getData().putParcelable("file", file);
++                        message.getData().putParcelable("output", output);
++                        renderer.send(message);
++                    }
++                    int count = input.readInt();
++                    Bitmap bitmap = BitmapFactory.decodeStream(input);
++                    if (bitmap == null || count <= index) throw new IOException();
++                    runOnUiThread(() -> {
++                        if (isFinishing() || isDestroyed()) return;
++                        mPage = index;
++                        mImage.setImageBitmap(bitmap);
++                        mStatus.setText((index + 1) + " / " + count);
++                        mPrevious.setEnabled(index > 0);
++                        mNext.setEnabled(index + 1 < count);
++                    });
++                }
++            } catch (IOException | RemoteException | RuntimeException e) {
++                runOnUiThread(this::showError);
++            }
++        });
++    }
++
++    private ParcelFileDescriptor openDocument() throws IOException {
++        Uri uri = getIntent().getData();
++        if (uri == null) throw new IOException();
++        ParcelFileDescriptor input = getContentResolver().openFileDescriptor(uri, "r");
++        if (input == null) throw new IOException();
++        long size = input.getStatSize();
++        if (size > 0 && size <= MAX_BYTES) return input;
++        // 云盘提供者可能返回管道；PdfRenderer 需要可定位文件。
++        try (InputStream stream = new ParcelFileDescriptor.AutoCloseInputStream(input)) {
++            if (size > MAX_BYTES) throw new IOException();
++            File temp = File.createTempFile("aegis-pdf-", ".tmp", getCacheDir());
++            try (FileOutputStream output = new FileOutputStream(temp)) {
++                try (ParcelFileDescriptor local = ParcelFileDescriptor.open(
++                                temp, ParcelFileDescriptor.MODE_READ_ONLY)) {
++                    if (!temp.delete()) throw new IOException();
++                    byte[] chunk = new byte[16384];
++                    int total = 0;
++                    for (int n; (n = stream.read(chunk)) != -1; ) {
++                        total += n;
++                        if (total > MAX_BYTES) throw new IOException();
++                        output.write(chunk, 0, n);
++                    }
++                    return ParcelFileDescriptor.dup(local.getFileDescriptor());
++                }
++            } finally {
++                if (temp.exists()) temp.delete();
++            }
++        }
++    }
++
++    private void showError() {
++        if (isDestroyed() || isFinishing()) return;
++        mStatus.setText(R.string.download_cant_open_file);
++        mPrevious.setEnabled(false);
++        mNext.setEnabled(false);
++    }
++
++    @Override
++    public void onSaveInstanceState(Bundle state) {
++        super.onSaveInstanceState(state);
++        state.putInt("page", mPage);
++    }
++
++    @Override
++    public void onDestroy() {
++        if (mBound) unbindService(this);
++        mWorker.shutdownNow();
++        super.onDestroy();
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfRenderService.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfRenderService.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..0c791b5ef24cc8154432827cc45d79b3d65ed16e
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfRenderService.java
+@@ -0,0 +1,86 @@
++// Copyright 2026 GCSA
++
++package org.chromium.chrome.browser.aegis;
++
++import android.app.Service;
++import android.content.Intent;
++import android.graphics.Bitmap;
++import android.graphics.Color;
++import android.graphics.pdf.PdfRenderer;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.IBinder;
++import android.os.Message;
++import android.os.Messenger;
++import android.os.ParcelFileDescriptor;
++
++import java.io.DataOutputStream;
++import java.io.IOException;
++
++/** 在无文件和网络权限的隔离进程逐页渲染 PDF。管道只返回页数和像素。 */
++public final class AegisPdfRenderService extends Service {
++    private final HandlerThread mThread = new HandlerThread("AegisPdfRenderer");
++    private Messenger mMessenger;
++
++    @Override
++    public void onCreate() {
++        super.onCreate();
++        mThread.start();
++        mMessenger = new Messenger(new Handler(mThread.getLooper(), this::render));
++    }
++
++    @Override
++    public IBinder onBind(Intent intent) {
++        return mMessenger.getBinder();
++    }
++
++    @SuppressWarnings("deprecation")
++    private boolean render(Message message) {
++        Bundle args = message.getData();
++        ParcelFileDescriptor file = args.getParcelable("file");
++        ParcelFileDescriptor output = args.getParcelable("output");
++        if (output == null || file == null) {
++            closeQuietly(output);
++            closeQuietly(file);
++            return true;
++        }
++        try (DataOutputStream stream = new DataOutputStream(
++                        new ParcelFileDescriptor.AutoCloseOutputStream(output));
++                PdfRenderer renderer = new PdfRenderer(file);
++                PdfRenderer.Page page = renderer.openPage(message.arg1)) {
++            int width = Math.max(1, Math.min(message.arg2, 1600));
++            float scale = Math.min((float) width / Math.max(1, page.getWidth()),
++                    2048f / Math.max(1, page.getHeight()));
++            Bitmap bitmap = Bitmap.createBitmap(Math.max(1, Math.round(page.getWidth() * scale)),
++                    Math.max(1, Math.round(page.getHeight() * scale)), Bitmap.Config.ARGB_8888);
++            try {
++                bitmap.eraseColor(Color.WHITE);
++                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
++                stream.writeInt(renderer.getPageCount());
++                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream);
++            } finally {
++                bitmap.recycle();
++            }
++        } catch (IOException | RuntimeException e) {
++            // 加密、损坏、取消或非可定位文件均通过管道关闭反馈给界面。
++        } finally {
++            closeQuietly(file);
++        }
++        return true;
++    }
++
++    private static void closeQuietly(ParcelFileDescriptor descriptor) {
++        if (descriptor == null) return;
++        try {
++            descriptor.close();
++        } catch (IOException ignored) {
++        }
++    }
++
++    @Override
++    public void onDestroy() {
++        mThread.quitSafely();
++        super.onDestroy();
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+index d3dd3ae416f556a78a7e4cfaf0416950f0e0e74e..f687b04a74a08b383754a3fe01d097ccb7f621da 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/DownloadUtils.java
+@@ -49,6 +49,7 @@ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.ChromeTabbedActivity;
++import org.chromium.chrome.browser.aegis.AegisFilePreview;
+ import org.chromium.chrome.browser.IntentHandler;
+ import org.chromium.chrome.browser.app.download.home.DownloadActivityLauncher;
+ import org.chromium.chrome.browser.download.DownloadMetrics.DownloadOpenTarget;
+@@ -444,6 +445,12 @@ public class DownloadUtils {
+ 
+         DownloadMetrics.recordDownloadOpen(req.mSource, req.mMimeType);
+ 
++        if (req.mSource != DownloadOpenSource.AUTO_OPEN
++                && AegisFilePreview.canHandleDownload(req.mFileName, req.mMimeType)
++                && AegisFilePreview.openDownload(req.mContext, getUriForItem(req.mFilePath),
++                        req.mFileName, req.mMimeType, OtrProfileId.isOffTheRecord(req.mOtrProfileId))) {
++            return true;
++        }
+         boolean canOpen = doOpenFile(req);
+         if (!canOpen) {
+             String inferred =
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index 71ce63281541233296a461ab4f4f9fb12404540c..78cd6a4f0770ef487c8cf80efb138eb5841550c4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -557,6 +557,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                             R.string.menu_aegis_capture_page, Resources.ID_NULL,
+                             isMenuIconAtStart())));
+         }
++        modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         if (currentTab != null && AegisAccessOptionsFragment.canOffer(currentTab.getWebContents())) {
+             modelList.add(buildAegisAccessOptionsItem());
+@@ -758,6 +759,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         // Divider Line
+         AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.divider_line_id);
+ 
++        modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         if (currentTab != null && AegisAccessOptionsFragment.canOffer(currentTab.getWebContents())) {
+             modelList.add(buildAegisAccessOptionsItem());
+@@ -825,6 +827,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         modelList.add(buildCloseAllTabsItem());
+         if (shouldShowSelectTabsItem()) modelList.add(buildSelectTabsItem());
+         if (shouldShowQuickDeleteItem()) modelList.add(buildQuickDeleteItem());
++        modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         modelList.add(buildSettingsItem());
+     }
+@@ -841,6 +844,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         } else {
+             modelList.add(buildNewIncognitoTabItem());
+         }
++        modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         modelList.add(buildSettingsItem());
+         if (shouldShowQuickDeleteItem()) modelList.add(buildQuickDeleteItem());
+@@ -1408,6 +1412,13 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                         isMenuIconAtStart()));
+     }
+ 
++    private ListItem buildAegisFileItem() {
++        return new ListItem(AppMenuHandler.AppMenuItemType.STANDARD,
++                AppMenuItemUtils.buildModelForStandardMenuItem(
++                        mContext, getAppMenuItemTheme(), R.id.aegis_file_menu_id,
++                        R.string.menu_aegis_open_file, Resources.ID_NULL, isMenuIconAtStart()));
++    }
++
+     private ListItem buildAegisAgentItem() {
+         return new ListItem(
+                 AppMenuHandler.AppMenuItemType.STANDARD,
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 0e904971bf560ff8704c35f88790d8fef6cff905..4ca6339f6e827fbba8b7ee63451562df90bb668a 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -4509,6 +4509,15 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_MENU_SETTINGS" desc="Menu item for opening browser settings. [CHAR_LIMIT=27]">
+         Settings
+       </message>
++      <message name="IDS_MENU_AEGIS_OPEN_FILE" desc="Aegis local file viewer control.">
++        Open a file
++      </message>
++      <message name="IDS_AEGIS_FILE_PREVIOUS_PAGE" desc="Aegis local file viewer control.">
++        Previous page
++      </message>
++      <message name="IDS_AEGIS_FILE_NEXT_PAGE" desc="Aegis local file viewer control.">
++        Next page
++      </message>
+       <message name="IDS_MENU_AEGIS_CAPTURE_PAGE" desc="Captures the whole current webpage.">
+         Full page screenshot
+       </message>
+diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
+index 3834aa0b7524309e962feb863cf1a3080e528a04..afa9eaec83dbf49c853f3ddf90e3fcb62fb2ca20 100644
+--- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
++++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-CN.xtb
+@@ -2232,4 +2232,7 @@
+ <translation id="1446730504313358169">自动模式</translation>
+ <translation id="1612582840605281089">当前没有可用节点</translation>
+ <translation id="4069399556878117993">当前没有可用节点（未回退至直连）</translation>
++<translation id="1538824489088489943">打开文件</translation>
++<translation id="1647986356840967552">上一页</translation>
++<translation id="3984536049089846927">下一页</translation>
+ </translationbundle>
+diff --git a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
+index bc29751ccd277b12aba8cffdfa637034c7369f14..7a865313ae106b991f594fb66bb3bdf3a82ea837 100644
+--- a/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
++++ b/chrome/browser/ui/android/strings/translations/android_chrome_strings_zh-TW.xtb
+@@ -2234,4 +2234,7 @@
+ <translation id="1446730504313358169">自動模式</translation>
+ <translation id="1612582840605281089">目前沒有可用節點</translation>
+ <translation id="4069399556878117993">目前沒有可用節點（未回退至直接連線）</translation>
++<translation id="1538824489088489943">開啟檔案</translation>
++<translation id="1647986356840967552">上一頁</translation>
++<translation id="3984536049089846927">下一頁</translation>
+ </translationbundle>
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index 3e9bc018a3699ea28e2e24a9ab1f3e030c1b1e28..4eebb83c0a7dd1cef08abe19a68fbcdffd9fb1b7 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -108,7 +108,13 @@ source_set("aegis") {
+     "//ui/webui",
+   ]
+   if (is_android) {
++    sources += [
++      "aegis_android_file_preview.cc",
++      "aegis_android_file_preview.h",
++    ]
+     deps += [
++      "//chrome/android:chrome_jni_headers",
++      "//chrome/browser/aegis:file_preview",
+       "//chrome/browser:file_select_helper",
+       "//chrome/browser/aegis/access:access_website_acceleration_controller",
+       "//chrome/browser/ui/webui:webui_util",
+diff --git a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..06212cf2dd03ecb52372c5f9090df5381608c163
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc
+@@ -0,0 +1,43 @@
++// Copyright 2026 GCSA
++
++#include "chrome/browser/ui/webui/aegis/aegis_android_file_preview.h"
++
++#include <string>
++
++#include "base/android/jni_android.h"
++
++#include "base/android/jni_string.h"
++#include "base/files/file_path.h"
++#include "chrome/browser/aegis/file_preview.h"
++#include "content/public/browser/web_contents.h"
++#include "url/gurl.h"
++
++// JNI 必须在参数转换类型定义之后引入。
++#include "chrome/android/chrome_jni_headers/AegisFilePreview_jni.h"
++
++namespace aegis {
++
++static std::string JNI_AegisFilePreview_Prepare(
++    JNIEnv*, content::WebContents* contents, const std::string& uri,
++    const std::string& display_name) {
++  const base::FilePath path(uri);
++  if (!contents || !path.IsContentUri()) {
++    return {};
++  }
++  return PrepareFilePreview(*contents, path, display_name).spec();
++}
++
++bool PickAndroidFile(content::WebContents* contents) {
++  return Java_AegisFilePreview_pickFromWebContents(
++      base::android::AttachCurrentThread(), contents);
++}
++
++bool OpenAndroidFileExternally(content::WebContents* contents,
++                               const base::FilePath& original) {
++  return original.IsContentUri() && Java_AegisFilePreview_openExternally(
++      base::android::AttachCurrentThread(), contents, original.value());
++}
++
++}  // namespace aegis
++
++DEFINE_JNI(AegisFilePreview)
+diff --git a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..f8c675a5c8600f08ec68a05168e045cf8b1e7a62
+--- /dev/null
++++ b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h
+@@ -0,0 +1,17 @@
++// Copyright 2026 GCSA
++#ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_ANDROID_FILE_PREVIEW_H_
++#define CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_ANDROID_FILE_PREVIEW_H_
++
++#include "base/files/file_path.h"
++
++namespace content {
++class WebContents;
++}
++
++namespace aegis {
++bool PickAndroidFile(content::WebContents* contents);
++bool OpenAndroidFileExternally(content::WebContents* contents,
++                               const base::FilePath& original);
++}  // namespace aegis
++
++#endif  // CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_ANDROID_FILE_PREVIEW_H_
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 26660b1ffd2236569a0cb872fe95ff5a72ad5201..f1f2c7d76efcb336d919c91091f85d8b81200106 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.1.0.397";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.1 (397)";
++inline constexpr char kProductVersion[] = "10.2.0.398";
++inline constexpr char kProductVersionLabel[] = "Ver 10.2 (398)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+
