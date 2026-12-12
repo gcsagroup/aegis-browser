@@ -398,4 +398,7 @@
 0394-bump-android-access-build-392.patch
 0395-integrate-validated-site-settings.patch
 0396-bump-android-build-394.patch
-0400-bump-android-build-398.patch
+0400-adaptive-horizontal-settings-395.patch
+0401-fix-android-site-summary-measurement-396.patch
+0402-bump-android-build-397.patch
+0403-bump-android-build-398.patch

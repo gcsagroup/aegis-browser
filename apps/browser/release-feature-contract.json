@@ -505,7 +505,7 @@
         "apps/browser/tests/enhancements/settings.test.mjs",
         "apps/browser/tests/enhancements/settings-editing.test.mjs"
       ],
-      "additionalChecks": "真实候选须覆盖八类设置入口、旧链接和参数保留、未保存表单、跨页来源校验、保存后重启回填、本地语言包保留与非可信来源隔离；DOM及脚本测试不能代替本次产物验收。",
+      "additionalChecks": "真实候选须覆盖八类设置入口、旧链接和参数保留、未保存表单、跨页来源校验、保存后重启回填、本地语言包保留与非可信来源隔离；DOM及脚本测试不能代替本次产物验收。 切换宽窄窗口，检查自适应设置与隐私入口、Android 单站设置的城市摘要测量和逐站代理。",
       "androidAcceptance": "按已合入main的移动设置布局验收手机、折叠内屏和横屏，覆盖菜单与底部导航、支持的设置分类、旧入口返回、下载展开表单、OCR和阅读入口及资料保留。iOS使用独立WebKit验收，不由本合同的Chromium平台收据替代。"
     },
     {
@@ -816,10 +816,13 @@
         "AegisPrivacyProtectionBrowserTest.ShieldSeparatesActivityFromCurrentRisk",
         "AegisServiceModelSettingsTest.SiteProtectionStaysOffUntilTurnedOn",
         "OverlayScrollBarTest.RevealOnScrollIgnoresLayout",
-        "OverlayScrollBarTest.DefaultRevealsOnLayout"
+        "OverlayScrollBarTest.DefaultRevealsOnLayout",
+        "DesktopCityPresetNativeTest.RegularCrudAndHostSelection",
+        "DesktopCityPresetNativeTest.PrivateLibraryIsSeparateAndEphemeral",
+        "DesktopCityPresetNativeTest.InvalidInputDoesNotPartiallyChangeSite"
       ],
       "regressionScripts": [],
-      "additionalChecks": "在隔离资料中核对当前页面风险、历史活动及站点保护开关。切换站点、重载和重启后分别确认设置范围与恢复。 展开盾牌各节，实测滚动和布局变化时滚动条的显隐、外层滚动条和各节间距。"
+      "additionalChecks": "在隔离资料中核对当前页面风险、历史活动及站点保护开关。切换站点、重载和重启后分别确认设置范围与恢复。 展开盾牌各节，实测滚动和布局变化时滚动条的显隐、外层滚动条和各节间距。 验证盾牌的城市预设增删改、无痕资料隔离。在 Windows 上逐一打开阅读、脚本编辑和本站设置入口。"
     },
     {
       "id": "windows-subscription-route",

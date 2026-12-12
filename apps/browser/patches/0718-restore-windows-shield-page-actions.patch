@@ -1,0 +1,84 @@
+From 8d2f3791e0b5218bda7a313b5a17a1a3d08530e2 Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Fri, 11 Dec 2026 20:32:01 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20x64=20=E7=9B=BE=E7=89=8C=E4=BF=9D?=
+ =?UTF-8?q?=E7=95=99=E9=98=85=E8=AF=BB=E3=80=81=E8=84=9A=E6=9C=AC=E7=BC=96?=
+ =?UTF-8?q?=E8=BE=91=E5=92=8C=E6=9C=AC=E7=AB=99=E8=AE=BE=E7=BD=AE=E5=85=A5?=
+ =?UTF-8?q?=E5=8F=A3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 35 ++++++++++++++-----
+ 1 file changed, 27 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index a5a885ae31d7e75cf2163b155fe5e43425da02e5..d591b2f05c3cb354d8f0409a4a9c084a93895d32 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -2885,6 +2885,17 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+ #endif
+     AppendProtection();
+     AppendTools(panel_, store);
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++    auto* actions = CityRow(panel_);
++    StretchCityItem(actions, CityButton(actions,
++        Copy(u"将本页原文作为 Markdown 阅读", u"Read this page as Markdown",
++             u"將本頁原文作為 Markdown 閱讀"),
++        base::BindRepeating(&AegisPageBubble::OpenReading, weak_.GetWeakPtr())));
++    StretchCityItem(actions, CityButton(actions,
++        Copy(u"此网站的全部设置", u"All settings for this site", u"此網站的全部設定"),
++        base::BindRepeating(&AegisPageBubble::OpenManager, weak_.GetWeakPtr(),
++                            std::string())));
++#endif
+ #endif
+     AppendNotice();
+     if (refocus_tools && tools_toggle_.view())
+@@ -3100,11 +3111,23 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     AppendScripts(parent, store);
+   }
+ 
+-  // 脚本有自己的启用状态。仅在本站确有脚本时为紧凑菜单添加单独的分组。
++  // 脚本有自己的启用状态，未安装脚本时仍可从分组标题创建脚本。
+   void AppendScripts(views::View* parent, aegis::EnhancementStore* store) {
+     const auto title = Copy(u"本页脚本", u"Scripts on this page", u"本頁腳本");
+-    if (!kUnifiedShield)
+-      AddLabel(parent, title, views::style::CONTEXT_DIALOG_TITLE);
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++    parent = AddShieldSection(parent, title);
++    auto* heading = CityRow(parent);
++    auto* label = AddLabel(heading, title);
++    label->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
++    StretchCityItem(heading, label);
++    CityButton(heading,
++        Copy(u"新建或用 AI 编写脚本", u"Create a script or write with AI",
++             u"新增或用 AI 編寫腳本"),
++        base::BindRepeating(&AegisPageBubble::OpenManager, weak_.GetWeakPtr(),
++                            std::string("new")));
++#else
++    AddLabel(parent, title, views::style::CONTEXT_DIALOG_TITLE);
++#endif
+     const auto* statuses = snapshot_.FindDict("statuses");
+     const auto* menus = snapshot_.FindList("menus");
+     size_t visible = 0;
+@@ -3114,10 +3137,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+       const auto* status = statuses ? statuses->FindDict(id) : nullptr;
+       if (!status && !aegis::EnhancementStore::Applies(script, address_, true)) continue;
+       if (++visible > 4 && !expanded_.contains("all")) continue;
+-      if (kUnifiedShield && visible == 1) {
+-        parent = AddShieldSection(parent, title);
+-        AddLabel(parent, title)->SetTextStyle(views::style::STYLE_BODY_2_BOLD);
+-      }
+       const bool enabled = script.FindBool("enabled").value_or(false);
+       const bool paused = aegis::EnhancementStore::PausedAt(script, address_);
+       std::u16string state;
+@@ -3152,7 +3171,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         }
+       }
+     }
+-    if (!visible && !kUnifiedShield)
++    if (!visible)
+       AddLabel(parent,
+                Copy(u"此页面没有适用脚本。", u"No scripts apply to this page.",
+                     u"此頁面沒有適用腳本。"));

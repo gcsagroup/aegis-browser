@@ -17,7 +17,15 @@
  #feature-section[detail]::part(header) { justify-content: flex-start; align-items: baseline; gap: 8px; }
  #feature-section[detail]::part(card) { display: none; }
  #feature-section:not([detail]) { margin-block-end: 16px; }
- #feature-section nav { display: contents; }
+ #feature-section { container-type: inline-size; }
+ #feature-section nav {
+   display: grid;
+   grid-template-columns: minmax(0, 1fr);
+ }
+ #feature-section nav cr-link-row { min-inline-size: 0; overflow-wrap: anywhere; }
+ @container (min-width: 36rem) {
+   #feature-section nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+ }
  /* 标题和返回入口立即可用。正文保持可测量，等样式、首份配置和子页高度齐备后一次显示。 */
  #feature-stage { position: relative; }
  #load-notice { display: none; position: absolute; inset-block-start: 0; margin: 0; }

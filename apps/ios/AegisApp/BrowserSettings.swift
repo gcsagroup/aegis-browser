@@ -54,6 +54,17 @@ struct BrowserSettingsView: View {
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @Environment(\.dismiss) private var dismiss
+    @State private var pairedPage: PairedPage?
+
+    private enum PairedPage: Hashable {
+        case usage, diagnostics, websiteSettings
+    }
+
+    // Form 会将同一行中的多个 NavigationLink 当成一个入口；另一列通过自己的按钮导航。
+    private func pairedLink(_ title: LocalizedStringKey, page: PairedPage, identifier: String) -> some View {
+        Button { pairedPage = page } label: { SettingsTileLabel(title, symbol: "chevron.forward") }
+            .accessibilityIdentifier(identifier)
+    }
 
     @Environment(\.locale) private var localizationLocale
     var body: some View {
@@ -61,37 +72,45 @@ struct BrowserSettingsView: View {
         NavigationStack {
             Form {
                 Section("浏览") {
-                    NavigationLink("搜索、主页与浏览方式") { BrowserGeneralSettingsView(preferences: browser.preferences) }
+                    SettingsColumns {
+                        NavigationLink {
+                            BrowserGeneralSettingsView(preferences: browser.preferences)
+                        } label: { SettingsTileLabel("浏览设置", detail: AegisLocalization.string("搜索、主页与浏览方式")) }
                         .accessibilityIdentifier("general-browser-settings")
-                    Button("打开系统 App 设置") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
-                    }
+                        Button {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        } label: { SettingsTileLabel("打开系统 App 设置", symbol: "arrow.up.forward") }
+                        .accessibilityIdentifier("system-app-settings")
+                    }.buttonStyle(.plain)
                 }
                 Section("网络加速") {
                     if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
-                        AccessNetworkCountryLink(tab: tab) {
-                            AccessRegionSettingsView(tab: tab)
-                        }
-                        .accessibilityIdentifier("access-region-link")
-                        NavigationLink("网站加速") { WebsiteAccelerationSettingsView(tab: tab) }
-                            .accessibilityIdentifier("domestic-acceleration-link")
+                        AccessNetworkCountryLink(tab: tab) { AccessRegionSettingsView(tab: tab) }
+                            .accessibilityIdentifier("access-region-link")
                     }
-                    NavigationLink {
-                        AccessUsagePage(isPrivate: browser.profile.isPrivate)
-                    } label: { Label("流量管理", systemImage: "chart.bar") }
-                        .accessibilityIdentifier("access-usage-link")
-                    AccessTestNodeOptionsLink(isPrivate: browser.profile.isPrivate)
-                    AccessReadyBetaNodesLink(isPrivate: browser.profile.isPrivate)
-                    NavigationLink("日志诊断") { AccessDiagnosticsView() }
-                        .accessibilityIdentifier("access-diagnostics-settings")
+                    SettingsColumns {
+                        if let tab = browser.activeTab, hostStores.offersWebsiteAcceleration(for: tab) {
+                            NavigationLink {
+                                WebsiteAccelerationSettingsView(tab: tab)
+                            } label: { SettingsTileLabel("网站加速") }
+                            .accessibilityIdentifier("domestic-acceleration-link")
+                        }
+                        pairedLink("流量管理", page: .usage, identifier: "access-usage-link")
+                    }.buttonStyle(.plain)
+                    SettingsColumns {
+                        AccessTestNodeOptionsLink(isPrivate: browser.profile.isPrivate)
+                        AccessReadyBetaNodesLink(isPrivate: browser.profile.isPrivate)
+                        pairedLink("日志诊断", page: .diagnostics, identifier: "access-diagnostics-settings")
+                    }.buttonStyle(.plain)
                 }
                 Section("隐私保护") {
-                    NavigationLink {
-                        if let tab = browser.activeTab { SiteLocationPrivacySettingsView(tab: tab) }
-                    } label: { Label("隐藏地理位置", systemImage: "location.slash") }
+                    SettingsColumns {
+                        NavigationLink {
+                            if let tab = browser.activeTab { SiteLocationPrivacySettingsView(tab: tab) }
+                        } label: { SettingsTileLabel("隐藏地理位置") }
                         .accessibilityIdentifier("site-location-privacy-link")
-                    NavigationLink("网站设置与权限") { WebsiteSettingsView(preferences: browser.preferences) }
-                        .accessibilityIdentifier("website-settings")
+                        pairedLink("网站设置与权限", page: .websiteSettings, identifier: "website-settings")
+                    }.buttonStyle(.plain)
                     NavigationLink("网站数据管理") { WebsiteDataSettingsView() }
                         .accessibilityIdentifier("website-data-settings")
                 }
@@ -106,32 +125,37 @@ struct BrowserSettingsView: View {
                     }.accessibilityIdentifier("aegis-feature-settings")
                 }
                 Section("外观") {
-                    SettingsPicker("主题", selection: $settings.appearance,
-                                   value: settings.appearance == "dark" ? "深色" : settings.appearance == "light" ? "浅色" : "跟随系统") {
-                        Text("跟随系统").tag("system")
-                        Text("浅色").tag("light")
-                        Text("深色").tag("dark")
-                    }
-                    NavigationLink("语言") { LanguageSettingsView() }
-                        .accessibilityIdentifier("language-settings-link")
+                    SettingsColumns {
+                        SettingsPicker("主题", selection: $settings.appearance,
+                                       value: settings.appearance == "dark" ? "深色" : settings.appearance == "light" ? "浅色" : "跟随系统") {
+                            Text("跟随系统").tag("system")
+                            Text("浅色").tag("light")
+                            Text("深色").tag("dark")
+                        }
+                        NavigationLink { LanguageSettingsView() } label: { SettingsTileLabel("语言") }
+                            .accessibilityIdentifier("language-settings-link")
+                    }.buttonStyle(.plain)
                 }
                 Section("关于") {
-                    LabeledContent(
-                        "应用",
-                        value: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Aegis Browser"
-                    )
-                    LabeledContent("版本", value: version)
+                    SettingsColumns {
+                        SettingsField("应用") {
+                            Text(verbatim: Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Aegis Browser")
+                        }.accessibilityElement(children: .combine)
+                        SettingsField("版本") { Text(verbatim: version) }.accessibilityElement(children: .combine)
+                    }
                     LabeledContent("网页引擎") { Text("系统 WebKit") }
                     NavigationLink("开源许可与鸣谢") { ThirdPartyNoticesView() }
                         .accessibilityIdentifier("third-party-notices-link")
-                    if let website = URL(string: "https://www.gcsa.com/") {
-                        Link("官方网站", destination: website)
-                            .accessibilityIdentifier("aegis-website-link")
-                    }
-                    if let support = URL(string: "https://www.gcsa.com/about#contact") {
-                        Link("技术支持", destination: support)
-                            .accessibilityIdentifier("aegis-support-link")
-                    }
+                    SettingsColumns {
+                        if let website = URL(string: "https://www.gcsa.com/") {
+                            Link(destination: website) { SettingsTileLabel("官方网站", symbol: "arrow.up.forward") }
+                                .accessibilityIdentifier("aegis-website-link")
+                        }
+                        if let support = URL(string: "https://www.gcsa.com/about#contact") {
+                            Link(destination: support) { SettingsTileLabel("技术支持", symbol: "arrow.up.forward") }
+                                .accessibilityIdentifier("aegis-support-link")
+                        }
+                    }.buttonStyle(.plain)
                     if let privacyPolicy = URL(string: "https://gist.github.com/GCSA-ToolsTeam/7d8772461740216defce94e5be654cc5") {
                         Link("隐私政策", destination: privacyPolicy)
                             .accessibilityIdentifier("aegis-privacy-policy-link")
@@ -141,6 +165,13 @@ struct BrowserSettingsView: View {
 #endif
                     Text("私密浏览不自动保存历史和会话。主动保存的收藏、工作区、下载和分析结果会继续保留。")
                         .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .navigationDestination(item: $pairedPage) { page in
+                switch page {
+                case .usage: AccessUsagePage(isPrivate: browser.profile.isPrivate)
+                case .diagnostics: AccessDiagnosticsView()
+                case .websiteSettings: WebsiteSettingsView(preferences: browser.preferences)
                 }
             }
             .localizedNavigationTitle("设置")

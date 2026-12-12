@@ -213,6 +213,12 @@ source_set("aegis") {
     "threat_feed_updater.cc",
     "threat_feed_updater.h",
   ]
+  if (is_mac || is_win) {
+    sources += [
+      "aegis_city_presets.cc",
+      "aegis_city_presets.h",
+    ]
+  }
   public_deps = [
     ":download_prefs",
     ":prefs",
@@ -635,7 +641,10 @@ test("aegis_browser_unittests") {
     deps += [ "//chrome/installer/util:strings" ]
   }
   if (is_mac || is_win) {
-    sources += [ "access/access_account_refresh_unittest.cc" ]
+    sources += [
+      "access/access_account_refresh_unittest.cc",
+      "aegis_city_presets_unittest.cc",
+    ]
   }
   if (is_win) {
     sources += [ "access/access_account_win_unittest.cc" ]

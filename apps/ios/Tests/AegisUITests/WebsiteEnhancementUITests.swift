@@ -68,6 +68,56 @@ final class WebsiteEnhancementUITests: XCTestCase {
     add(a)
   }
 
+  func testSettingsColumnsAdaptToTextSize() {
+    for large in [false, true] {
+      let app = XCUIApplication()
+      app.launchArguments = ["--ui-testing", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+                             "-UIPreferredContentSizeCategoryName", large ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryL"]
+      app.launch()
+      open("设置", app)
+      let general = app.buttons["general-browser-settings"]
+      let system = app.buttons["system-app-settings"]
+      XCTAssertTrue(general.waitForExistence(timeout: 5))
+      XCTAssertTrue(system.exists)
+      if large {
+        XCTAssertLessThanOrEqual(general.frame.maxY, system.frame.minY + 1)
+      } else {
+        XCTAssertEqual(general.frame.midY, system.frame.midY, accuracy: 3)
+        XCTAssertLessThanOrEqual(general.frame.maxX, system.frame.minX + 1)
+        let access = app.buttons["access-test-node-options"]
+        let diagnostics = app.buttons["access-diagnostics-settings"]
+        if access.isHittable && diagnostics.isHittable {
+          XCTAssertEqual(access.frame.midY, diagnostics.frame.midY, accuracy: 3)
+        }
+      }
+      capture(large ? "全局设置-辅助字号" : "全局设置-横排")
+      general.tap()
+      XCTAssertTrue(app.descendants(matching: .any)["search-engine-picker"].waitForExistence(timeout: 5))
+      app.terminate()
+    }
+  }
+
+  func testPairedSettingsLinksOpenTheirOwnDestinations() {
+    let app = launch()
+    open("设置", app)
+    let links = [
+      ("domestic-acceleration-link", "网站加速"), ("access-usage-link", "流量管理"),
+      ("access-test-node-options", "Access 连接设置"), ("access-diagnostics-settings", "日志诊断"),
+      ("site-location-privacy-link", "隐藏地理位置"), ("website-settings", "网站设置与权限"),
+    ]
+    for (identifier, title) in links {
+      let link = app.buttons[identifier]
+      if identifier == "access-test-node-options", !link.exists { continue }
+      tapVisible(link, app)
+      let destination = app.navigationBars[title]
+      guard destination.waitForExistence(timeout: 5) else {
+        XCTFail("点按 " + identifier + " 应进入" + title + "，实际导航栏为" + app.navigationBars.firstMatch.identifier)
+        return
+      }
+      destination.buttons.firstMatch.tap()
+    }
+  }
+
   func testCityPickerInNormalAndPrivateTabs() {
     let app = launch()
     let url = "http://127.0.0.1:8768/article"
@@ -80,6 +130,11 @@ final class WebsiteEnhancementUITests: XCTestCase {
     let city = app.buttons["site-environment"]
     XCTAssertTrue(city.waitForExistence(timeout: 5))
     XCTAssertFalse(app.textFields["env-city"].exists)
+    let presets = app.buttons["site-environment-presets"]
+    let advanced = app.buttons["site-environment-advanced"]
+    XCTAssertTrue(presets.isHittable && advanced.isHittable)
+    XCTAssertEqual(presets.frame.midY, advanced.frame.midY, accuracy: 3)
+    XCTAssertLessThanOrEqual(presets.frame.maxX, advanced.frame.minX + 1)
     capture("盾牌单行城市选择框")
     city.tap()
     let paris = app.buttons["巴黎"]

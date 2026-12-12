@@ -16,6 +16,10 @@ inline constexpr char kAccessCoreLogLevel[] = "aegis.access_core_log_level";
 
 inline constexpr char kAccessPrivateCoreLogLevel[] = "aegis.access_private_core_log_level";
 
+// 本地资料与私密会话分别取值，避免私密窗口列出普通资料的城市。
+inline constexpr char kCityLibrary[] = "aegis.local_city_library";
+inline constexpr char kPrivateCityLibrary[] = "aegis.private_city_library";
+
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
 
 }  // namespace aegis

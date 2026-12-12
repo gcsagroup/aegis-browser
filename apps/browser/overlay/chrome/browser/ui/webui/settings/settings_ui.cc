@@ -327,6 +327,10 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   html_source->AddString("aegisEnhancementsTitle", chinese ? (traditional ? "網站增強與腳本" : "网站增强与脚本") : "Website enhancements and scripts");
   html_source->AddString("aegisReadingTitle", chinese ? (traditional ? "閱讀與 Markdown" : "阅读与 Markdown") : "Reading and Markdown");
   html_source->AddString("aegisGesturesTitle", chinese ? (traditional ? "滑鼠手勢" : "鼠标手势") : "Mouse gestures");
+#if BUILDFLAG(IS_WIN)
+  html_source->AddString("aegisTrackingProtectionTitle", chinese ? (traditional ? "追蹤與指紋防護" : "跟踪与指纹防护") : "Tracking and fingerprint protection");
+  html_source->AddString("aegisTrackingProtectionDescription", chinese ? (traditional ? "網站例外與防護記錄" : "网站例外与防护记录") : "Site exceptions and protection history");
+#endif
   html_source->AddString("aegisPrivacyTitle", chinese ? (traditional ? "隱私與防護" : "隐私与防护") : "Privacy and protection");
   html_source->AddString("aegisPrivacyDescription", chinese ? (traditional ? "網頁防護、追蹤清理與過濾規則" : "网页防护、跟踪清理与过滤规则") : "Page protection, tracking cleanup and filter lists");
   // 默认 language 仅保留基础语言；动态文案需要地区信息区分简繁体。
