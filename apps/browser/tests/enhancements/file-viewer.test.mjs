@@ -14,13 +14,37 @@ function reader() {
   for (const script of ['vendor/xlsx.full.min.js', 'vendor/mammoth.min.js', 'vendor/markdown-it.min.js', 'parser.js']) {
     vm.runInContext(readFileSync(new URL(script, root), 'utf8'), context, {filename: script});
   }
-  return {xlsx: context.XLSX, parse: (name, bytes, encoding) => context.AegisFileParser.parse(name, Uint8Array.from(bytes).buffer, encoding)};
+  return {context, xlsx: context.XLSX, parse: (name, bytes, encoding) => context.AegisFileParser.parse(name, Uint8Array.from(bytes).buffer, encoding)};
 }
 const {xlsx, parse} = reader();
+function readMarkup(result) {
+  assert.ok(result.markupBytes instanceof Uint8Array);
+  return new TextDecoder('utf-8', {fatal: true}).decode(result.markupBytes);
+}
+test('Worker 转移 Word 和 Markdown 排版缓冲，纯文本保留原文', async () => {
+  const {context} = reader();
+  let delivered, senderBytes;
+  context.postMessage = (message, transfer) => {
+    senderBytes = message.result?.markupBytes;
+    delivered = structuredClone(message, {transfer});
+  };
+  vm.runInContext(readFileSync(new URL('worker.js', root), 'utf8'), context);
+  for (const [name, input, expected] of [
+    ['会议.docx', readFileSync(new URL('meeting.docx', fixtures)), /会议表格内容/],
+    ['排版.md', Buffer.from('# 章节'), /<h1>章节/],
+  ]) {
+    await context.onmessage({data: {name, bytes: Uint8Array.from(input).buffer}});
+    assert.match(readMarkup(delivered.result), expected);
+    assert.equal(senderBytes.byteLength, 0);
+  }
+  await context.onmessage({data: {name: '原文.txt', bytes: new TextEncoder().encode('段落').buffer}});
+  assert.equal(delivered.result.text, '段落');
+});
 test('Word 正文和表格来自原文，Excel 保留两个工作表', async () => {
   const word = await parse('会议.docx', readFileSync(new URL('meeting.docx', fixtures)));
-  assert.match(word.html, /项目会议纪要/);
-  assert.match(word.html, /<table>[\s\S]*会议表格内容/);
+  const markup = readMarkup(word);
+  assert.match(markup, /项目会议纪要/);
+  assert.match(markup, /<table>[\s\S]*会议表格内容/);
   const {sheets} = await parse('账本.xlsx', readFileSync(new URL('ledger.xlsx', fixtures)));
   assert.deepEqual(Array.from(sheets, s => s.name), ['本期', '上期']);
   assert.equal(sheets[1].cells[0][2], '上期明细');
@@ -48,7 +72,8 @@ for (const format of ['xlsx', 'xls']) {
 }
 test('Markdown 保留原文，排版禁用原始 HTML', async () => {
   const data = await parse('说明.md', Buffer.from('# 标题\n\n<aside>正文</aside>'));
-  assert.match(data.html, /<h1>标题/); assert.match(data.html, /&lt;aside&gt;/);
+  const markup = readMarkup(data);
+  assert.match(markup, /<h1>标题/); assert.match(markup, /&lt;aside&gt;/);
   assert.ok(data.text.startsWith('# 标题'));
 });
 test('拒绝不受支持、截断、超限文件和加密 Office 容器', async () => {
@@ -75,6 +100,7 @@ test('CSV 首列含标签样式文字时按原文显示，并保留空行列', a
 test('带图片的 Word 提供本地图片数据和正文', async () => {
   const bytes = readFileSync(new URL('../../testdata/file-viewer/illustrated.docx', import.meta.url));
   const result = await parse('带图片.docx', bytes);
-  assert.match(result.html, /data:image\/png;base64,/);
-  assert.match(result.html, /引用文献/);
+  const markup = readMarkup(result);
+  assert.match(markup, /data:image\/png;base64,/);
+  assert.match(markup, /引用文献/);
 });

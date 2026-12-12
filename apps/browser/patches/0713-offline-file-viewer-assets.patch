@@ -1,4 +1,4 @@
-From 49c7e84e2cdd4e65d1f1f12286d65dd2102dbe91 Mon Sep 17 00:00:00 2001
+From 8a8c31cbf0a30ea0df6303a19f01fd1f6e7ea49b Mon Sep 17 00:00:00 2001
 From: GCSA <dev@gcsa.local>
 Date: Sat, 12 Dec 2026 13:54:15 +0800
 Subject: [PATCH] =?UTF-8?q?=E5=8A=A0=E5=85=A5=E5=9B=9B=E7=AB=AF=E5=85=B1?=
@@ -9,7 +9,7 @@ Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
 ---
- .../resources/aegis/file_viewer/parser.js     |  196 +++
+ .../resources/aegis/file_viewer/parser.js     |  208 ++++
  .../file_viewer/vendor/DOMPurify-LICENSE      |  202 ++++
  .../file_viewer/vendor/Mammoth-LICENSE.txt    |   22 +
  .../aegis/file_viewer/vendor/NOTICE.txt       | 1055 +++++++++++++++++
@@ -21,12 +21,12 @@ Content-Transfer-Encoding: 8bit
  .../aegis/file_viewer/vendor/xlsx.full.min.js |   24 +
  .../resources/aegis/file_viewer/viewer.css    |   26 +
  .../resources/aegis/file_viewer/viewer.html   |   32 +
- .../resources/aegis/file_viewer/viewer.js     |  223 ++++
- .../resources/aegis/file_viewer/worker.js     |   26 +
+ .../resources/aegis/file_viewer/viewer.js     |  232 ++++
+ .../resources/aegis/file_viewer/worker.js     |   27 +
  chrome/browser/resources/aegis/files.css      |   11 +
  chrome/browser/resources/aegis/files.html     |   22 +
- chrome/browser/resources/aegis/files.js       |  104 ++
- 17 files changed, 2200 insertions(+)
+ chrome/browser/resources/aegis/files.js       |  107 ++
+ 17 files changed, 2225 insertions(+)
  create mode 100644 chrome/browser/resources/aegis/file_viewer/parser.js
  create mode 100644 chrome/browser/resources/aegis/file_viewer/vendor/DOMPurify-LICENSE
  create mode 100644 chrome/browser/resources/aegis/file_viewer/vendor/Mammoth-LICENSE.txt
@@ -47,10 +47,10 @@ Content-Transfer-Encoding: 8bit
 
 diff --git a/chrome/browser/resources/aegis/file_viewer/parser.js b/chrome/browser/resources/aegis/file_viewer/parser.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..a44cd7b4916d0c128282526a9f231c863c0f6d7f
+index 0000000000000000000000000000000000000000..563dc83f1b60a9f4f4f75e6fdf146c073d437625
 --- /dev/null
 +++ b/chrome/browser/resources/aegis/file_viewer/parser.js
-@@ -0,0 +1,196 @@
+@@ -0,0 +1,208 @@
 +// Copyright 2026 GCSA
 +// 解析仅在可终止的 Worker 中进行，返回普通文本、表格数据或待清理的排版内容。
 +(() => {
@@ -61,10 +61,10 @@ index 0000000000000000000000000000000000000000..a44cd7b4916d0c128282526a9f231c86
 +  const invalidFile = '文件结构损坏或与扩展名不符。';
 +  const encrypted = '此文件已加密，请使用其他应用打开。';
 +  const fail = message => { throw new Error(message); };
-+  const same = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
++  const same = (a, b) => a.length === b.length && a.every((value, index) => value === b.at(index));
 +
 +  // 同时核对目录、本地文件头和实际展开量，避免仅依赖压缩包自报的大小。
-+  async function checkOfficeZip(bytes, requiredPart) {
++  async function readOfficeParts(bytes) {
 +    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 +    const u16 = index => view.getUint16(index, true);
 +    const u32 = index => view.getUint32(index, true);
@@ -105,17 +105,27 @@ index 0000000000000000000000000000000000000000..a44cd7b4916d0c128282526a9f231c86
 +        }})
 +          .pipeThrough(new DecompressionStream('deflate-raw')).getReader();
 +        let actual = 0;
-+        for (;;) {
-+          const chunk = await stream.read();
-+          if (chunk.done) break;
-+          actual += chunk.value.byteLength;
-+          if (actual > size) { await stream.cancel(); fail(invalidFile); }
++        try {
++          for (;;) {
++            const chunk = await stream.read();
++            if (chunk.done) break;
++            actual += chunk.value.byteLength;
++            if (actual > size) {
++              await stream.cancel();
++              break;
++            }
++          }
++        } catch (error) {
++          throw new Error(invalidFile, {cause: error});
++        } finally {
++          stream.releaseLock();
 +        }
 +        if (actual !== size) fail(invalidFile);
 +      } else fail('此文件使用了不支持的压缩方式。');
 +      pos = next;
 +    }
-+    if (pos !== end || !parts.has('[Content_Types].xml') || !parts.has(requiredPart)) fail(invalidFile);
++    if (pos !== end) fail(invalidFile);
++    return parts;
 +  }
 +
 +  function decodeText(bytes, requested) {
@@ -143,7 +153,7 @@ index 0000000000000000000000000000000000000000..a44cd7b4916d0c128282526a9f231c86
 +    const delimiter = /[,\r\n]/g;
 +    while (pos < text.length) {
 +      let value;
-+      if (text[pos] === '"') {
++      if (text.charAt(pos) === '"') {
 +        const parts = [];
 +        pos++;
 +        for (;;) {
@@ -151,7 +161,7 @@ index 0000000000000000000000000000000000000000..a44cd7b4916d0c128282526a9f231c86
 +          if (quote < 0) fail('CSV 的引号未闭合。');
 +          parts.push(text.slice(pos, quote));
 +          pos = quote + 1;
-+          if (text[pos] !== '"') break;
++          if (text.charAt(pos) !== '"') break;
 +          parts.push('"'); pos++;
 +        }
 +        value = parts.join('');
@@ -166,11 +176,11 @@ index 0000000000000000000000000000000000000000..a44cd7b4916d0c128282526a9f231c86
 +      }
 +      rows = row + 1; columns = Math.max(columns, col + 1);
 +      if (pos === text.length) break;
-+      const next = text[pos++];
++      const next = text.charAt(pos++);
 +      if (next === ',') {
 +        col++; columns = Math.max(columns, col + 1);
 +      } else if (next === '\r' || next === '\n') {
-+        if (next === '\r' && text[pos] === '\n') pos++;
++        if (next === '\r' && text.charAt(pos) === '\n') pos++;
 +        row++; col = 0;
 +      } else fail('CSV 引号后的分隔符无效。');
 +    }
@@ -183,15 +193,14 @@ index 0000000000000000000000000000000000000000..a44cd7b4916d0c128282526a9f231c86
 +    const sheets = [];
 +    let total = 0, characters = 0;
 +    workbook.SheetNames.forEach((name, index) => {
-+      const info = workbook.Workbook?.Sheets?.[index];
++      const info = workbook.Workbook?.Sheets?.at(index);
 +      if (info?.Hidden || info?.type === 'macro') return;
-+      const sheet = workbook.Sheets[name];
++      const sheet = Object.getOwnPropertyDescriptor(workbook.Sheets, name)?.value;
 +      if (!sheet || (sheet['!type'] && sheet['!type'] !== 'sheet')) return;
 +      const cells = [];
 +      let rows = 0, columns = 0;
-+      for (const key of Object.keys(sheet)) {
++      for (const [key, cell] of Object.entries(sheet)) {
 +        if (!/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(key)) continue;
-+        const cell = sheet[key];
 +        if (cell.v == null && !cell.f) continue;
 +        if (++total > maxCells) fail('工作簿超过 15 万个有内容的单元格，请使用其他应用打开。');
 +        const addr = XLSX.utils.decode_cell(key);
@@ -220,14 +229,17 @@ index 0000000000000000000000000000000000000000..a44cd7b4916d0c128282526a9f231c86
 +      if (ext === 'md' || ext === 'markdown') {
 +        if (bytes.length > 2 * MiB) fail('Markdown 文件超过 2 MiB。');
 +        const renderer = self.markdownit({html: false, linkify: false, maxNesting: 32});
-+        return {kind: 'markdown', html: renderer.render(decoded.text), ...decoded};
++        // 排版内容以 UTF-8 缓冲区交给界面线程，显示前仍需清理。
++        return {kind: 'markdown', markupBytes: new TextEncoder().encode(renderer.render(decoded.text)), ...decoded};
 +      }
 +      return {kind: 'text', ...decoded};
 +    }
 +    const ole = same(bytes.subarray(0, 8), [208, 207, 17, 224, 161, 177, 26, 225]);
 +    if (ext === 'docx' || ext === 'xlsx') {
 +      if (ole) fail(encrypted);
-+      await checkOfficeZip(bytes, ext === 'docx' ? 'word/document.xml' : 'xl/workbook.xml');
++      const parts = await readOfficeParts(bytes);
++      if (!parts.has('[Content_Types].xml') ||
++          !parts.has(ext === 'docx' ? 'word/document.xml' : 'xl/workbook.xml')) fail(invalidFile);
 +    } else if (ext === 'xls') {
 +      if (!ole) fail(invalidFile);
 +    } else fail('此格式请使用其他应用打开。');
@@ -241,7 +253,7 @@ index 0000000000000000000000000000000000000000..a44cd7b4916d0c128282526a9f231c86
 +        }),
 +      });
 +      if (result.value.length > 16 * MiB) fail('文档内容过大，请使用其他应用打开。');
-+      return {kind: 'word', html: result.value};
++      return {kind: 'word', markupBytes: new TextEncoder().encode(result.value)};
 +    }
 +    return {kind: 'sheet', sheets: readWorkbook(bytes)};
 +  }
@@ -1935,10 +1947,10 @@ index 0000000000000000000000000000000000000000..e14de12c54683ad755f30542ae414f50
 +</html>
 diff --git a/chrome/browser/resources/aegis/file_viewer/viewer.js b/chrome/browser/resources/aegis/file_viewer/viewer.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..47b7b71d99361ce679e58f83b69fc022c3fa710f
+index 0000000000000000000000000000000000000000..cd3dd6a8538dd20158b1799319bb09a0574a9775
 --- /dev/null
 +++ b/chrome/browser/resources/aegis/file_viewer/viewer.js
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,232 @@
 +// Copyright 2026 GCSA
 +(() => {
 +  'use strict';
@@ -2032,7 +2044,7 @@ index 0000000000000000000000000000000000000000..47b7b71d99361ce679e58f83b69fc022
 +  const allowedTags = ['p', 'div', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li',
 +    'table', 'tbody', 'thead', 'tr', 'td', 'th', 'strong', 'em', 'b', 'i', 'u', 's', 'del', 'sup', 'sub',
 +    'blockquote', 'br', 'hr', 'pre', 'code', 'img'];
-+  DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
++  globalThis.DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
 +    if (attr.attrName === 'src' && (node.nodeName !== 'IMG' ||
 +        !/^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(attr.attrValue))) attr.keepAttr = false;
 +    if (['colspan', 'rowspan'].includes(attr.attrName) && !/^[1-9]\d{0,2}$/.test(attr.attrValue)) attr.keepAttr = false;
@@ -2041,13 +2053,22 @@ index 0000000000000000000000000000000000000000..47b7b71d99361ce679e58f83b69fc022
 +    if (!result) return;
 +    if (result.kind === 'sheet') return showGrid();
 +    if (plain()) return showText();
-+    const fragment = DOMPurify.sanitize(result.html, {ALLOWED_TAGS: allowedTags, ALLOWED_ATTR: ['src', 'alt', 'colspan', 'rowspan'],
-+      ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM_FRAGMENT: true});
-+    const article = element('article'); article.append(fragment); $('page').replaceChildren(article);
++    const article = element('article'); article.append(result.fragment.cloneNode(true)); $('page').replaceChildren(article);
 +    setHidden('pages', true);
 +  }
 +  function receive(value) {
-+    stop(); result = value;
++    stop();
++    if (value.kind === 'markdown' || value.kind === 'word') {
++      const {markupBytes, ...metadata} = value;
++      // 文档排版只在接收时清理一次。查找和切换原文只使用已清理的节点。
++      const fragment = globalThis.DOMPurify.sanitize(new TextDecoder().decode(markupBytes), {
++        ALLOWED_TAGS: allowedTags, ALLOWED_ATTR: ['src', 'alt', 'colspan', 'rowspan'],
++        ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM_FRAGMENT: true,
++      });
++      result = {...metadata, fragment};
++    } else {
++      result = value;
++    }
 +    notify('');
 +    setHidden('find', false);
 +    setHidden('copy', !['text', 'markdown'].includes(result.kind));
@@ -2164,10 +2185,10 @@ index 0000000000000000000000000000000000000000..47b7b71d99361ce679e58f83b69fc022
 +})();
 diff --git a/chrome/browser/resources/aegis/file_viewer/worker.js b/chrome/browser/resources/aegis/file_viewer/worker.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..6e831f5e23887a21adacab534c7fa1b953205e93
+index 0000000000000000000000000000000000000000..829fb76e2a5ef21ab1ef53cc671ef65a3b5b864a
 --- /dev/null
 +++ b/chrome/browser/resources/aegis/file_viewer/worker.js
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,27 @@
 +// Copyright 2026 GCSA
 +// iOS 的文件源可由宿主从应用包预装相同的静态脚本。
 +const scriptPaths = ['parser.js', 'vendor/mammoth.min.js', 'vendor/xlsx.full.min.js', 'vendor/markdown-it.min.js'];
@@ -2186,7 +2207,8 @@ index 0000000000000000000000000000000000000000..6e831f5e23887a21adacab534c7fa1b9
 +    if (['xlsx', 'xls'].includes(ext) && !self.XLSX) loadScript('vendor/xlsx.full.min.js');
 +    if (['md', 'markdown'].includes(ext) && !self.markdownit) loadScript('vendor/markdown-it.min.js');
 +    const result = await self.AegisFileParser.parse(data.name, data.bytes, data.encoding);
-+    self.postMessage({result});
++    const transfer = result.markupBytes ? [result.markupBytes.buffer] : [];
++    self.postMessage({result}, transfer);
 +  } catch (error) {
 +    const detail = String(error?.message || '');
 +    const message = /password|encrypt/i.test(detail) ? '此文件已加密，请使用其他应用打开。'
@@ -2241,10 +2263,10 @@ index 0000000000000000000000000000000000000000..767b31d3ca7f1aa31c97e1f8fd6918be
 +</html>
 diff --git a/chrome/browser/resources/aegis/files.js b/chrome/browser/resources/aegis/files.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..41cedd3f58694421b8aa148e21da745182599269
+index 0000000000000000000000000000000000000000..088c1f2a3ddac3e5a2dab149245a3ebbfd1193b5
 --- /dev/null
 +++ b/chrome/browser/resources/aegis/files.js
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,107 @@
 +// Copyright 2026 GCSA
 +import {sendWithPromise} from 'chrome://resources/js/cr.js';
 +
@@ -2252,7 +2274,10 @@ index 0000000000000000000000000000000000000000..41cedd3f58694421b8aa148e21da7451
 +const frame = $('reader');
 +const viewerOrigin = 'chrome-untrusted://aegis-files';
 +const maxBytes = 20 * 1024 * 1024;
-+const nativeTypes = {pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif'};
++const nativeTypes = new Map([
++  ['pdf', 'application/pdf'], ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'],
++  ['gif', 'image/gif'], ['webp', 'image/webp'], ['bmp', 'image/bmp'], ['avif', 'image/avif'],
++]);
 +let generation = 0, ready = false, pending = null, blobUrl = '', localFile = null, hasNativeFile = false;
 +const say = text => { $('notice').textContent = text; };
 +function reset() {
@@ -2287,7 +2312,7 @@ index 0000000000000000000000000000000000000000..41cedd3f58694421b8aa148e21da7451
 +  if (location.hash) history.replaceState(null, '', location.pathname);
 +  localFile = file;
 +  const ext = file.name.toLowerCase().split('.').pop();
-+  const mime = Object.hasOwn(nativeTypes, ext) ? nativeTypes[ext] : 'application/octet-stream';
++  const mime = nativeTypes.get(ext) ?? 'application/octet-stream';
 +  blobUrl = URL.createObjectURL(file.slice(0, file.size, mime));
 +  const original = $('original');
 +  original.href = blobUrl; original.download = file.name; original.hidden = false;

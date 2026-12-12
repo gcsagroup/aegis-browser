@@ -5,7 +5,10 @@ const $ = id => document.getElementById(id);
 const frame = $('reader');
 const viewerOrigin = 'chrome-untrusted://aegis-files';
 const maxBytes = 20 * 1024 * 1024;
-const nativeTypes = {pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif'};
+const nativeTypes = new Map([
+  ['pdf', 'application/pdf'], ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'], ['webp', 'image/webp'], ['bmp', 'image/bmp'], ['avif', 'image/avif'],
+]);
 let generation = 0, ready = false, pending = null, blobUrl = '', localFile = null, hasNativeFile = false;
 const say = text => { $('notice').textContent = text; };
 function reset() {
@@ -40,7 +43,7 @@ async function choose(file) {
   if (location.hash) history.replaceState(null, '', location.pathname);
   localFile = file;
   const ext = file.name.toLowerCase().split('.').pop();
-  const mime = Object.hasOwn(nativeTypes, ext) ? nativeTypes[ext] : 'application/octet-stream';
+  const mime = nativeTypes.get(ext) ?? 'application/octet-stream';
   blobUrl = URL.createObjectURL(file.slice(0, file.size, mime));
   const original = $('original');
   original.href = blobUrl; original.download = file.name; original.hidden = false;

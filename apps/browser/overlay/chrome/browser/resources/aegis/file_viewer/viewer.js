@@ -91,7 +91,7 @@
   const allowedTags = ['p', 'div', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li',
     'table', 'tbody', 'thead', 'tr', 'td', 'th', 'strong', 'em', 'b', 'i', 'u', 's', 'del', 'sup', 'sub',
     'blockquote', 'br', 'hr', 'pre', 'code', 'img'];
-  DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
+  globalThis.DOMPurify.addHook('uponSanitizeAttribute', (node, attr) => {
     if (attr.attrName === 'src' && (node.nodeName !== 'IMG' ||
         !/^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(attr.attrValue))) attr.keepAttr = false;
     if (['colspan', 'rowspan'].includes(attr.attrName) && !/^[1-9]\d{0,2}$/.test(attr.attrValue)) attr.keepAttr = false;
@@ -100,13 +100,22 @@
     if (!result) return;
     if (result.kind === 'sheet') return showGrid();
     if (plain()) return showText();
-    const fragment = DOMPurify.sanitize(result.html, {ALLOWED_TAGS: allowedTags, ALLOWED_ATTR: ['src', 'alt', 'colspan', 'rowspan'],
-      ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM_FRAGMENT: true});
-    const article = element('article'); article.append(fragment); $('page').replaceChildren(article);
+    const article = element('article'); article.append(result.fragment.cloneNode(true)); $('page').replaceChildren(article);
     setHidden('pages', true);
   }
   function receive(value) {
-    stop(); result = value;
+    stop();
+    if (value.kind === 'markdown' || value.kind === 'word') {
+      const {markupBytes, ...metadata} = value;
+      // 文档排版只在接收时清理一次。查找和切换原文只使用已清理的节点。
+      const fragment = globalThis.DOMPurify.sanitize(new TextDecoder().decode(markupBytes), {
+        ALLOWED_TAGS: allowedTags, ALLOWED_ATTR: ['src', 'alt', 'colspan', 'rowspan'],
+        ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM_FRAGMENT: true,
+      });
+      result = {...metadata, fragment};
+    } else {
+      result = value;
+    }
     notify('');
     setHidden('find', false);
     setHidden('copy', !['text', 'markdown'].includes(result.kind));

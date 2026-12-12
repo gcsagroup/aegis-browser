@@ -8,10 +8,10 @@
   const invalidFile = '文件结构损坏或与扩展名不符。';
   const encrypted = '此文件已加密，请使用其他应用打开。';
   const fail = message => { throw new Error(message); };
-  const same = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
+  const same = (a, b) => a.length === b.length && a.every((value, index) => value === b.at(index));
 
   // 同时核对目录、本地文件头和实际展开量，避免仅依赖压缩包自报的大小。
-  async function checkOfficeZip(bytes, requiredPart) {
+  async function readOfficeParts(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const u16 = index => view.getUint16(index, true);
     const u32 = index => view.getUint32(index, true);
@@ -52,17 +52,27 @@
         }})
           .pipeThrough(new DecompressionStream('deflate-raw')).getReader();
         let actual = 0;
-        for (;;) {
-          const chunk = await stream.read();
-          if (chunk.done) break;
-          actual += chunk.value.byteLength;
-          if (actual > size) { await stream.cancel(); fail(invalidFile); }
+        try {
+          for (;;) {
+            const chunk = await stream.read();
+            if (chunk.done) break;
+            actual += chunk.value.byteLength;
+            if (actual > size) {
+              await stream.cancel();
+              break;
+            }
+          }
+        } catch (error) {
+          throw new Error(invalidFile, {cause: error});
+        } finally {
+          stream.releaseLock();
         }
         if (actual !== size) fail(invalidFile);
       } else fail('此文件使用了不支持的压缩方式。');
       pos = next;
     }
-    if (pos !== end || !parts.has('[Content_Types].xml') || !parts.has(requiredPart)) fail(invalidFile);
+    if (pos !== end) fail(invalidFile);
+    return parts;
   }
 
   function decodeText(bytes, requested) {
@@ -90,7 +100,7 @@
     const delimiter = /[,\r\n]/g;
     while (pos < text.length) {
       let value;
-      if (text[pos] === '"') {
+      if (text.charAt(pos) === '"') {
         const parts = [];
         pos++;
         for (;;) {
@@ -98,7 +108,7 @@
           if (quote < 0) fail('CSV 的引号未闭合。');
           parts.push(text.slice(pos, quote));
           pos = quote + 1;
-          if (text[pos] !== '"') break;
+          if (text.charAt(pos) !== '"') break;
           parts.push('"'); pos++;
         }
         value = parts.join('');
@@ -113,11 +123,11 @@
       }
       rows = row + 1; columns = Math.max(columns, col + 1);
       if (pos === text.length) break;
-      const next = text[pos++];
+      const next = text.charAt(pos++);
       if (next === ',') {
         col++; columns = Math.max(columns, col + 1);
       } else if (next === '\r' || next === '\n') {
-        if (next === '\r' && text[pos] === '\n') pos++;
+        if (next === '\r' && text.charAt(pos) === '\n') pos++;
         row++; col = 0;
       } else fail('CSV 引号后的分隔符无效。');
     }
@@ -130,15 +140,14 @@
     const sheets = [];
     let total = 0, characters = 0;
     workbook.SheetNames.forEach((name, index) => {
-      const info = workbook.Workbook?.Sheets?.[index];
+      const info = workbook.Workbook?.Sheets?.at(index);
       if (info?.Hidden || info?.type === 'macro') return;
-      const sheet = workbook.Sheets[name];
+      const sheet = Object.getOwnPropertyDescriptor(workbook.Sheets, name)?.value;
       if (!sheet || (sheet['!type'] && sheet['!type'] !== 'sheet')) return;
       const cells = [];
       let rows = 0, columns = 0;
-      for (const key of Object.keys(sheet)) {
+      for (const [key, cell] of Object.entries(sheet)) {
         if (!/^[A-Z]{1,3}[1-9]\d{0,6}$/.test(key)) continue;
-        const cell = sheet[key];
         if (cell.v == null && !cell.f) continue;
         if (++total > maxCells) fail('工作簿超过 15 万个有内容的单元格，请使用其他应用打开。');
         const addr = XLSX.utils.decode_cell(key);
@@ -167,14 +176,17 @@
       if (ext === 'md' || ext === 'markdown') {
         if (bytes.length > 2 * MiB) fail('Markdown 文件超过 2 MiB。');
         const renderer = self.markdownit({html: false, linkify: false, maxNesting: 32});
-        return {kind: 'markdown', html: renderer.render(decoded.text), ...decoded};
+        // 排版内容以 UTF-8 缓冲区交给界面线程，显示前仍需清理。
+        return {kind: 'markdown', markupBytes: new TextEncoder().encode(renderer.render(decoded.text)), ...decoded};
       }
       return {kind: 'text', ...decoded};
     }
     const ole = same(bytes.subarray(0, 8), [208, 207, 17, 224, 161, 177, 26, 225]);
     if (ext === 'docx' || ext === 'xlsx') {
       if (ole) fail(encrypted);
-      await checkOfficeZip(bytes, ext === 'docx' ? 'word/document.xml' : 'xl/workbook.xml');
+      const parts = await readOfficeParts(bytes);
+      if (!parts.has('[Content_Types].xml') ||
+          !parts.has(ext === 'docx' ? 'word/document.xml' : 'xl/workbook.xml')) fail(invalidFile);
     } else if (ext === 'xls') {
       if (!ole) fail(invalidFile);
     } else fail('此格式请使用其他应用打开。');
@@ -188,7 +200,7 @@
         }),
       });
       if (result.value.length > 16 * MiB) fail('文档内容过大，请使用其他应用打开。');
-      return {kind: 'word', html: result.value};
+      return {kind: 'word', markupBytes: new TextEncoder().encode(result.value)};
     }
     return {kind: 'sheet', sheets: readWorkbook(bytes)};
   }

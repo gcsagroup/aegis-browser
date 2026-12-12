@@ -16,7 +16,8 @@ self.onmessage = async ({data}) => {
     if (['xlsx', 'xls'].includes(ext) && !self.XLSX) loadScript('vendor/xlsx.full.min.js');
     if (['md', 'markdown'].includes(ext) && !self.markdownit) loadScript('vendor/markdown-it.min.js');
     const result = await self.AegisFileParser.parse(data.name, data.bytes, data.encoding);
-    self.postMessage({result});
+    const transfer = result.markupBytes ? [result.markupBytes.buffer] : [];
+    self.postMessage({result}, transfer);
   } catch (error) {
     const detail = String(error?.message || '');
     const message = /password|encrypt/i.test(detail) ? '此文件已加密，请使用其他应用打开。'
