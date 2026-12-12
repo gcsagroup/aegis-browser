@@ -1,0 +1,121 @@
+From 97b89e53f226b0977743b6c168773f4e18aa6bef Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 15:43:56 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E6=8C=89=E6=96=87=E5=AD=97?=
+ =?UTF-8?q?=E5=AE=9E=E6=B5=8B=E5=AE=BD=E5=BA=A6=E6=8E=92=E5=88=97=E6=9C=AC?=
+ =?UTF-8?q?=E7=AB=99=E6=91=98=E8=A6=81=EF=BC=8C=E7=89=88=E6=9C=AC=E5=8D=87?=
+ =?UTF-8?q?=E8=87=B3=20396?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ .../site_settings/SiteCityPreference.java     | 59 +++++++++++++++----
+ 2 files changed, 48 insertions(+), 15 deletions(-)
+
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index b03c0848e16ea52db351f0ea31011bd32f3fab09..01bcd50d87ee118719927e1624458d5ce9ac6209 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.1.0.395";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.1 (395)";
++inline constexpr char kProductVersion[] = "10.1.0.396";
++inline constexpr char kProductVersionLabel[] = "Ver 10.1 (396)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteCityPreference.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteCityPreference.java
+index 5ffd2f76963fd67117504015f3290881383148b8..c0037801040c9a806adcfc2ad515485eb8d9fa7c 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteCityPreference.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteCityPreference.java
+@@ -3,6 +3,7 @@ package org.chromium.components.browser_ui.site_settings;
+ 
+ import android.content.Context;
+ import android.graphics.drawable.GradientDrawable;
++import android.text.Layout;
+ import android.util.AttributeSet;
+ import android.util.TypedValue;
+ import android.view.Gravity;
+@@ -91,12 +92,48 @@ public class SiteCityPreference extends ChromeBasePreference {
+         return view;
+     }
+ 
++    /** 先按当前字体测量原文，在单元格内放得下才并排显示标题和值。 */
++    private static LinearLayout summaryCell(Context ctx, int title, String value) {
++        TextView name = text(ctx, ctx.getString(title), true);
++        TextView current = text(ctx, value, false);
++        int gap = dp(ctx, 6);
++        LinearLayout box = new LinearLayout(ctx) {
++            @Override
++            protected void onMeasure(int widthSpec, int heightSpec) {
++                int available = MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight();
++                double labelWidth = Math.ceil(Layout.getDesiredWidth(name.getText(), name.getPaint()));
++                double valueWidth = Math.ceil(Layout.getDesiredWidth(current.getText(), current.getPaint()));
++                boolean inline = MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED
++                        || labelWidth + gap + valueWidth <= available;
++                int direction = inline ? HORIZONTAL : VERTICAL;
++                if (getOrientation() != direction) {
++                    setOrientation(direction);
++                    current.setPaddingRelative(inline ? gap : 0, 0, 0, 0);
++                    current.setGravity(inline ? Gravity.END : Gravity.START);
++                }
++                super.onMeasure(widthSpec, heightSpec);
++            }
++        };
++        box.setOrientation(LinearLayout.VERTICAL);
++        box.setBaselineAligned(false);
++        box.setGravity(Gravity.CENTER_VERTICAL);
++        box.setPadding(dp(ctx, 4), dp(ctx, 3), dp(ctx, 4), dp(ctx, 3));
++        box.setMinimumHeight(dp(ctx, 36));
++        box.addView(name, new LinearLayout.LayoutParams(
++                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
++        // 横排时 LinearLayout 会把先前标题已测得的宽度从第二项的可用空间扣除。
++        box.addView(current, new LinearLayout.LayoutParams(
++                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
++        return box;
++    }
++
+     static LinearLayout cell(Context ctx, int title, String value, @Nullable Runnable click) {
++        if (click == null) return summaryCell(ctx, title, value);
+         LinearLayout box = new LinearLayout(ctx);
+         box.setGravity(Gravity.CENTER_VERTICAL);
+         box.setPadding(dp(ctx, 4), dp(ctx, 3), dp(ctx, 4), dp(ctx, 3));
+         box.setOrientation(LinearLayout.HORIZONTAL);
+-        TextView name = text(ctx, ctx.getString(title), click == null);
++        TextView name = text(ctx, ctx.getString(title), false);
+         box.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+         if (!value.isEmpty()) {
+             TextView current = text(ctx, value, false);
+@@ -108,19 +145,15 @@ public class SiteCityPreference extends ChromeBasePreference {
+                     new LinearLayout.LayoutParams(
+                             shortValue ? -2 : 0, -2, shortValue ? 0f : 1.45f));
+         }
+-        if (click == null) {
+-            box.setMinimumHeight(dp(ctx, 36));
+-        } else {
+-            box.setMinimumHeight(dp(ctx, 48));
+-            TypedValue style = new TypedValue();
+-            if (ctx.getTheme()
+-                    .resolveAttribute(android.R.attr.selectableItemBackground, style, true)) {
+-                box.setBackgroundResource(style.resourceId);
+-            }
+-            box.setFocusable(true);
+-            box.setContentDescription(ctx.getString(title) + (value.isEmpty() ? "" : " " + value));
+-            box.setOnClickListener(v -> click.run());
++        box.setMinimumHeight(dp(ctx, 48));
++        TypedValue style = new TypedValue();
++        if (ctx.getTheme()
++                .resolveAttribute(android.R.attr.selectableItemBackground, style, true)) {
++            box.setBackgroundResource(style.resourceId);
+         }
++        box.setFocusable(true);
++        box.setContentDescription(ctx.getString(title) + (value.isEmpty() ? "" : " " + value));
++        box.setOnClickListener(v -> click.run());
+         return box;
+     }
+ 

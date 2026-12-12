@@ -17,15 +17,21 @@ private struct EnvironmentSummary: View {
     let lang = environment.language
     let language = lang.isEmpty ? environmentText("设备语言") : locale.localizedString(forIdentifier: lang) ?? lang
     let zone = environment.timeZone.isEmpty ? environmentText("设备时区") : environment.timeZone
-    VStack(alignment: .leading, spacing: 4) {
-      Text(verbatim: language + " · " + zone)
-      if let lat = environment.latitude, let lon = environment.longitude {
-        Text(verbatim: environmentText("位置") + " · " + String(lat) + "，" + String(lon))
-      } else {
-        Text(verbatim: environmentText("位置") + " · " + environmentText("跟随设备"))
+    VStack(alignment: .leading, spacing: 6) {
+      SettingsColumns {
+        SettingsField("语言") { Text(verbatim: language) }
+        SettingsField("时区") { Text(verbatim: zone) }
+      }
+      Divider()
+      LabeledContent("位置") {
+        if let lat = environment.latitude, let lon = environment.longitude {
+          Text(verbatim: String(lat) + ", " + String(lon))
+        } else {
+          Text("跟随设备")
+        }
       }
     }
-    .font(.footnote).foregroundStyle(.secondary)
+    .font(.subheadline)
     .accessibilityElement(children: .combine)
   }
 }
@@ -61,25 +67,32 @@ private struct EnvironmentFields: View {
 
   private func field(_ title: LocalizedStringKey, _ value: Binding<String>, _ identifier: String,
                      keyboard: UIKeyboardType = .default, placeholder: LocalizedStringKey? = nil) -> some View {
-    HStack {
-      Text(title)
-      TextField(title, text: value, prompt: placeholder.map { Text($0) }).labelsHidden().multilineTextAlignment(.trailing)
+    SettingsField(title) {
+      TextField(title, text: value, prompt: placeholder.map { Text($0) }).labelsHidden()
         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(keyboard)
-        .accessibilityIdentifier(identifier)
+        .textFieldStyle(.roundedBorder).accessibilityIdentifier(identifier)
     }
   }
 
   var body: some View {
-    field("城市", $draft.city, "env-city", placeholder: "跟随设备")
-    field("语言", $draft.language, "env-language", keyboard: .asciiCapable, placeholder: "设备语言")
-    field("时区", $draft.zone, "env-zone", keyboard: .asciiCapable, placeholder: "设备时区")
-    Picker("位置来源", selection: $draft.coordinates) {
-      Text("跟随设备").tag(false)
-      Text("指定坐标").tag(true)
-    }.accessibilityIdentifier("env-location")
+    SettingsColumns {
+      field("城市", $draft.city, "env-city", placeholder: "跟随设备")
+      field("语言", $draft.language, "env-language", keyboard: .asciiCapable, placeholder: "设备语言")
+    }
+    SettingsColumns {
+      field("时区", $draft.zone, "env-zone", keyboard: .asciiCapable, placeholder: "设备时区")
+      SettingsField("位置来源") {
+        Picker("位置来源", selection: $draft.coordinates) {
+          Text("跟随设备").tag(false)
+          Text("指定坐标").tag(true)
+        }.labelsHidden().pickerStyle(.menu).accessibilityIdentifier("env-location")
+      }
+    }
     if draft.coordinates {
-      field("纬度", $draft.latitude, "env-latitude", keyboard: .numbersAndPunctuation)
-      field("经度", $draft.longitude, "env-longitude", keyboard: .numbersAndPunctuation)
+      SettingsColumns {
+        field("纬度", $draft.latitude, "env-latitude", keyboard: .numbersAndPunctuation)
+        field("经度", $draft.longitude, "env-longitude", keyboard: .numbersAndPunctuation)
+      }
     }
   }
 }
@@ -169,7 +182,8 @@ private struct EnvironmentLibrary: View {
             Text(verbatim: environmentText(preset.region) + " · " + displayCity(preset.environment.city))
               .font(.footnote).foregroundStyle(.secondary)
             EnvironmentSummary(environment: preset.environment)
-            HStack {
+            Divider()
+            SettingsColumns(minimumWidth: 87) {
               Button("应用到本站") {
                 do {
                   try preferences.applyEnvironment(preset.environment, presetID: preset.id, to: url)
@@ -181,7 +195,7 @@ private struct EnvironmentLibrary: View {
                 .accessibilityIdentifier("preset-edit-" + preset.id.uuidString)
               Button("删除", role: .destructive) { deleting = preset }
                 .accessibilityIdentifier("preset-delete-" + preset.id.uuidString)
-            }.buttonStyle(.borderless).controlSize(.regular)
+            }.buttonStyle(SettingsRowActionStyle())
           }.padding(.vertical, 3)
         }
       }
@@ -246,37 +260,34 @@ struct SiteEnvironmentControls: View {
     } header: { Text(verbatim: BrowserPreferences.origin(url) ?? "") }
 
     Section {
-      NavigationLink {
-        EnvironmentLibrary(preferences: preferences, url: url, applied: applied)
-      } label: {
-        HStack { Text("我的预设"); Spacer(); Text(verbatim: String(preferences.environmentPresets.count)).foregroundStyle(.secondary) }
-      }.accessibilityIdentifier("site-environment-presets")
-      Button {
-        if !advanced { draft = EnvironmentDraft(environment) }
-        advanced.toggle()
-      } label: {
-        HStack {
-          Text("高级设置")
-          Spacer()
-          Text("逐项调整").foregroundStyle(.secondary)
-          Image(systemName: advanced ? "chevron.up" : "chevron.down")
-            .font(.caption.weight(.semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
-        }.contentShape(Rectangle())
-      }.buttonStyle(.plain).accessibilityIdentifier("site-environment-advanced")
+      SettingsColumns {
+        NavigationLink {
+          EnvironmentLibrary(preferences: preferences, url: url, applied: applied)
+        } label: { SettingsTileLabel("我的预设", detail: String(preferences.environmentPresets.count)) }
+          .accessibilityIdentifier("site-environment-presets")
+        Button {
+          if !advanced { draft = EnvironmentDraft(environment) }
+          advanced.toggle()
+        } label: { SettingsTileLabel("高级设置", symbol: advanced ? "chevron.up" : "chevron.down") }
+          .accessibilityIdentifier("site-environment-advanced")
+      }.buttonStyle(.plain)
     }
+
     if advanced {
       Section {
         EnvironmentFields(draft: $draft)
       } footer: { Text("网页获取位置仍需本站定位权限。") }
       Section {
-        Button("应用到本站") {
-          do { try preferences.applyEnvironment(draft.snapshot(), to: url); advanced = false; applied() }
-          catch { message = error.localizedDescription }
-        }.accessibilityIdentifier("site-environment-apply")
-        Button("存为我的预设") {
-          do { editor = .init(stored: nil, initial: try draft.snapshot()) }
-          catch { message = error.localizedDescription }
-        }.accessibilityIdentifier("site-environment-copy")
+        SettingsColumns {
+          Button("应用到本站") {
+            do { try preferences.applyEnvironment(draft.snapshot(), to: url); advanced = false; applied() }
+            catch { message = error.localizedDescription }
+          }.accessibilityIdentifier("site-environment-apply")
+          Button("存为我的预设") {
+            do { editor = .init(stored: nil, initial: try draft.snapshot()) }
+            catch { message = error.localizedDescription }
+          }.accessibilityIdentifier("site-environment-copy")
+        }.buttonStyle(SettingsRowActionStyle())
       }.sheet(item: $editor) { EnvironmentPresetEditor(preferences: preferences, item: $0) }
     }
     if !message.isEmpty { Text(verbatim: message).font(.footnote).foregroundStyle(.secondary) }

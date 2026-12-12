@@ -88,6 +88,10 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterDictionaryPref(prefs::kSiteGeolocationPins);
   registry->RegisterDictionaryPref(prefs::kSiteUserAgents);
   registry->RegisterDictionaryPref(prefs::kSitePrivacyPresets);
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  registry->RegisterDictionaryPref(kCityLibrary);
+  registry->RegisterDictionaryPref(kPrivateCityLibrary);
+#endif
   registry->RegisterDictionaryPref(prefs::kFingerprintSampleModes);
   registry->RegisterStringPref(prefs::kPausedSites, std::string());
   registry->RegisterBooleanPref(prefs::kAwarenessIntroShown, false);
