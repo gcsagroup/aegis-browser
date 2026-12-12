@@ -1030,7 +1030,7 @@ body[data-workspace='protection'] {
   }
 }
 
-/* 与桌面保持同一分组，手机使用整行触控目标和独立子页。 */
+/* 卡片随可用空间成行，大字号和窄屏回到单列。 */
 .mobile-settings { gap: 20px; }
 
 .mobile-settings [hidden] { display: none !important; }
@@ -1049,14 +1049,16 @@ body[data-workspace='protection'] {
  color: var(--accent); }
 
 .mobile-settings-nav { display: grid;
+ grid-template-columns: repeat(auto-fit, minmax(min(100%, max(10rem, 30%)), 1fr));
  gap: 12px; }
 
 .mobile-settings-nav a { display: grid;
  grid-template-columns: minmax(0, 1fr) auto;
- gap: 4px 16px;
+ gap: 4px 8px;
  align-items: center;
- padding: 18px;
- min-height: 76px;
+ padding: 14px;
+ min-height: 86px;
+ overflow-wrap: anywhere;
  border: 1px solid var(--line);
  border-radius: 12px;
  color: inherit;
@@ -1094,7 +1096,6 @@ body[data-workspace='protection'] {
  color: var(--accent);
  white-space: normal; }
 @media (max-width: 600px) { .mobile-settings { padding: 16px; } }
-@media (min-width: 800px) { .mobile-settings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 body.mobile-settings-shell {
   --bg: #f8f9fa;

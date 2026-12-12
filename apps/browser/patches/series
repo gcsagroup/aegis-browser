@@ -706,3 +706,7 @@
 0706-bump-desktop-build-380.patch
 0707-macos-site-geolocation-pin-permissions.patch
 0708-align-integrated-desktop-version-394.patch
+0709-layout-desktop-settings-horizontally.patch
+0710-layout-desktop-site-shield.patch
+0711-keep-mobile-settings-grid-in-shared-webui.patch
+0712-restore-windows-shield-page-actions.patch

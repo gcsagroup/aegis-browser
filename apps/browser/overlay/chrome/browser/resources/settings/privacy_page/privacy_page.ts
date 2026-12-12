@@ -24,7 +24,7 @@ import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
 import {assert, assertNotReached} from 'chrome://resources/js/assert.js';
 import {focusWithoutInk} from 'chrome://resources/js/focus_without_ink.js';
 import {OpenWindowProxyImpl} from 'chrome://resources/js/open_window_proxy.js';
-import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+import {CrLitElement, css} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 
 import {loadTimeData} from '../i18n_setup.js';
 import type {MetricsBrowserProxy} from '../metrics_browser_proxy.js';
@@ -65,6 +65,20 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
       getCrSharedStyleCss(),
       getCrHiddenStyleCss(),
       getSettingsSharedCss(),
+      css`
+        settings-section { container-type: inline-size; }
+        #privacyLinks {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr);
+        }
+        #privacyLinks cr-link-row {
+          min-inline-size: 0;
+          overflow-wrap: anywhere;
+        }
+        @container (min-width: 36rem) {
+          #privacyLinks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+      `,
     ];
   }
 
@@ -113,6 +127,11 @@ export class SettingsPrivacyPageElement extends SettingsPrivacyPageElementBase {
     this.showPrivacyGuideDialog_ =
         Router.getInstance().getCurrentRoute() === routes.PRIVACY_GUIDE &&
         this.isPrivacyGuideAvailable;
+  }
+
+  protected onAegisPrivacyClick_() {
+    this.interactedWithPage_();
+    Router.getInstance().navigateTo(routes.AEGIS_PRIVACY);
   }
 
   protected onClearBrowsingDataClick_() {
