@@ -306,6 +306,7 @@ def reusable_archive(run_id, version, build, team, profile='beta'):
         raise ValueError('Invalid archive source SHA')
     if run('git', 'diff', old_sha, 'HEAD', '--', 'apps/ios', 'scripts/release/*ios*core*',
            'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
+           'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer',
            'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json').strip():
         raise ValueError('Native inputs changed; a fresh archive is required')
     return directory, receipt['source']
@@ -315,6 +316,7 @@ def stage(directory, environment, profile='beta', *, build_core=True, diagnostic
     work = directory / 'work'
     files = run('git', 'ls-files', '-z', 'apps/ios', 'scripts/release/ios_embedded_core.py',
                 'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
+                'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer',
                 'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json').decode().split('\0')
     for relative in filter(None, files):
         original = ROOT / relative

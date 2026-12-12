@@ -22,6 +22,7 @@ struct ThirdPartyNoticesDocument {
             guard let sourceLine = lines.last, sourceLine.hasPrefix("Source file: ") else { return nil }
             let source = String(sourceLine.dropFirst("Source file: ".count))
             let prefixes = [ThirdPartyNoticesDocument.webVendor,
+                            "apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/vendor/",
                             "apps/ios/BrowserKit/Resources/",
                             "apps/browser/overlay/chrome/browser/resources/aegis_agent/local_ai/",
                             "scripts/licenses/sdk-licenses/",

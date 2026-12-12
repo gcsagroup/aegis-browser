@@ -26,10 +26,10 @@ settings:
   base:
     CLANG_ENABLE_MODULES: YES
     AEGIS_EMBEDDED_CORE_PRODUCTS: $(PROJECT_DIR)/../../.artifacts/ios-embedded-core
-    CURRENT_PROJECT_VERSION: 186
+    CURRENT_PROJECT_VERSION: 194
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     IPHONEOS_DEPLOYMENT_TARGET: "18.4"
-    MARKETING_VERSION: "1.4"
+    MARKETING_VERSION: "1.5"
     SWIFT_STRICT_CONCURRENCY: complete
     SWIFT_VERSION: "6.0"
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -53,11 +53,15 @@ targets:
     platform: iOS
     sources:
       - path: Shared/AppLocalization.swift
+      - path: ../browser/overlay/chrome/browser/resources/aegis/file_viewer
+        type: folder
+        buildPhase: resources
       - path: AegisApp
         excludes:
           - Aegis.entitlements
           - Info.plist
       - path: Shared/ShareInbox.swift
+      - path: Shared/FilePreviewItem.swift
       - path: Shared/MarkdownShareInbox.swift
       - path: Shared/MarkdownDocumentLimits.swift
       - path: Shared/ExternalPageLink.swift
@@ -323,6 +327,7 @@ targets:
           - Info.plist
           - ShareExtension.entitlements
       - path: Shared/ShareInbox.swift
+      - path: Shared/FilePreviewItem.swift
       - path: Shared/MarkdownShareInbox.swift
       - path: Shared/MarkdownDocumentLimits.swift
     settings:

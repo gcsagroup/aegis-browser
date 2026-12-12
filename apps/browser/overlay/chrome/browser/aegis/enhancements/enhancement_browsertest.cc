@@ -10,6 +10,8 @@
 #include "base/test/bind.h"
 #include "base/test/run_until.h"
 #include "base/test/test_future.h"
+#include "build/build_config.h"
+#include "chrome/browser/aegis/file_preview.h"
 #include "chrome/browser/aegis/enhancements/enhancement_store.h"
 #include "chrome/browser/aegis/enhancements/enhancement_tab_helper.h"
 #include "chrome/browser/profiles/profile.h"
@@ -110,6 +112,34 @@ class EnhancementBrowserTest : public InProcessBrowserTest {
               "");
     return EnhancementField(
         store_->state().FindList("scripts")->back().GetDict(), "id");
+  }
+  enum class DropTarget { kPage, kToolbar, kViewer };
+
+  void DropLocalFile(const base::FilePath& path,
+                     DropTarget target = DropTarget::kPage) {
+    auto* frame = contents()->GetPrimaryMainFrame();
+    if (target == DropTarget::kViewer) {
+      frame = content::ChildFrameAt(frame, 0);
+      ASSERT_TRUE(frame);
+    }
+    auto* widget = frame->GetRenderWidgetHost();
+    const auto bounds = widget->GetView()->GetViewBounds();
+    const gfx::PointF client(bounds.width() / 2,
+                             target == DropTarget::kToolbar ? 18 : bounds.height() / 2);
+    const gfx::PointF screen(bounds.x() + client.x(), bounds.y() + client.y());
+    content::DropData data;
+    data.operation = ui::mojom::DragOperation::kCopy;
+    data.filenames.emplace_back(path, path.BaseName());
+    widget->FilterDropData(&data);
+    base::test::TestFuture<ui::mojom::DragOperation, bool> entered;
+    widget->DragTargetDragEnter(data, client, screen,
+        blink::DragOperationsMask::kDragOperationEvery, 0, entered.GetCallback());
+    ASSERT_TRUE(entered.Wait());
+    base::test::TestFuture<ui::mojom::DragOperation, bool> moved;
+    widget->DragTargetDragOver(client, screen,
+        blink::DragOperationsMask::kDragOperationEvery, 0, moved.GetCallback());
+    ASSERT_TRUE(moved.Wait());
+    widget->DragTargetDrop(data, client, screen, 0, base::DoNothing());
   }
   void ExpectMarkdownPreview() {
     ASSERT_TRUE(base::test::RunUntil([&] {
@@ -342,23 +372,7 @@ IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
   }
   ASSERT_TRUE(ui_test_utils::NavigateToURL(
       browser(), embedded_test_server()->GetURL("/page")));
-  auto* widget = contents()->GetPrimaryMainFrame()->GetRenderWidgetHost();
-  const auto bounds = widget->GetView()->GetViewBounds();
-  const gfx::PointF client(bounds.width() / 2, bounds.height() / 2);
-  const gfx::PointF screen(bounds.CenterPoint());
-  content::DropData data;
-  data.operation = ui::mojom::DragOperation::kCopy;
-  data.filenames.emplace_back(path, path.BaseName());
-  widget->FilterDropData(&data);
-  base::test::TestFuture<ui::mojom::DragOperation, bool> entered;
-  widget->DragTargetDragEnter(data, client, screen,
-      blink::DragOperationsMask::kDragOperationEvery, 0, entered.GetCallback());
-  ASSERT_TRUE(entered.Wait());
-  base::test::TestFuture<ui::mojom::DragOperation, bool> moved;
-  widget->DragTargetDragOver(client, screen,
-      blink::DragOperationsMask::kDragOperationEvery, 0, moved.GetCallback());
-  ASSERT_TRUE(moved.Wait());
-  widget->DragTargetDrop(data, client, screen, 0, base::DoNothing());
+  DropLocalFile(path);
   ExpectMarkdownPreview();
 }
 IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest,
@@ -657,6 +671,86 @@ IN_PROC_BROWSER_TEST_P(EnhancementTrialConsentBrowserTest,
             store_->state().FindList("scripts")->size());
   CaptureEvidence(page, change);
 }
+
+
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, LocalFilePreviewUsesUntrustedFrame) {
+  base::ScopedTempDir directory;
+  const base::ScopedAllowBlockingForTesting allow_blocking;
+  ASSERT_TRUE(directory.CreateUniqueTempDir());
+  const auto path = directory.GetPath().AppendASCII("first.TXT");
+  ASSERT_TRUE(base::WriteFile(path, "文件查看器的离线样本"));
+  auto* tab = contents();
+  content::NavigationController::LoadURLParams params(net::FilePathToFileURL(path));
+  tab->GetController().LoadURLWithParams(params);
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    auto* frame = content::ChildFrameAt(tab->GetPrimaryMainFrame(), 0);
+    return tab->GetLastCommittedURL().GetWithoutRef() == GURL(kFilePreviewPage) &&
+           frame && frame->GetLastCommittedURL() == GURL("chrome-untrusted://aegis-files/viewer.html");
+  }));
+  auto* frame = content::ChildFrameAt(tab->GetPrimaryMainFrame(), 0);
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return content::EvalJs(frame, "document.body.innerText.includes('文件查看器的离线样本')") == true;
+  }));
+  EXPECT_EQ("undefined", content::EvalJs(frame, "typeof window.chrome?.send"));
+  EXPECT_FALSE(TakeFilePreview(*tab));
+}
+
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, FileDropFromWebsiteAndPreviewKeepsSystemOriginal) {
+  base::ScopedTempDir directory;
+  const base::ScopedAllowBlockingForTesting allow_blocking;
+  ASSERT_TRUE(directory.CreateUniqueTempDir());
+  const auto path = directory.GetPath().AppendASCII("dropped.pptx");
+  ASSERT_TRUE(base::WriteFile(path, "presentation fallback"));
+  for (DropTarget target :
+       {DropTarget::kPage, DropTarget::kToolbar, DropTarget::kViewer}) {
+    SCOPED_TRACE(static_cast<int>(target));
+    const GURL source = target == DropTarget::kPage
+                            ? embedded_test_server()->GetURL("/page")
+                            : GURL(kFilePreviewPage);
+    ASSERT_TRUE(ui_test_utils::NavigateToURL(browser(), source));
+    DropLocalFile(path, target);
+    ASSERT_TRUE(base::test::RunUntil([&] {
+      return contents()->GetLastCommittedURL().GetWithoutRef() == GURL(kFilePreviewPage) &&
+             contents()->GetLastCommittedURL().has_ref() && !contents()->IsLoading();
+    }));
+    ASSERT_TRUE(base::test::RunUntil([&] {
+      return content::EvalJs(contents(), "document.querySelector('#external')?.hidden === false") == true;
+    }));
+  }
+}
+
+// 即使 Chromium 将 Office MIME 分类为下载，也要在生成副本前打开查看页。
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, LocalOfficeFileOpensViewerInsteadOfDownloading) {
+  base::ScopedTempDir directory;
+  const base::ScopedAllowBlockingForTesting allow_blocking;
+  ASSERT_TRUE(directory.CreateUniqueTempDir());
+  const auto path = directory.GetPath().AppendASCII("damaged.xlsx");
+  ASSERT_TRUE(base::WriteFile(path, "invalid-office-payload"));
+  auto* tab = contents();
+  tab->GetController().LoadURLWithParams(content::NavigationController::LoadURLParams(
+      net::FilePathToFileURL(path)));
+  ASSERT_TRUE(base::test::RunUntil([&] {
+    return tab->GetLastCommittedURL().GetWithoutRef() == GURL(kFilePreviewPage);
+  }));
+}
+
+IN_PROC_BROWSER_TEST_F(EnhancementBrowserTest, FilePreviewGrantRequiresOwningTabAndDocument) {
+  auto* tab = contents();
+  base::ScopedTempDir directory;
+  const base::ScopedAllowBlockingForTesting allow_blocking;
+  ASSERT_TRUE(directory.CreateUniqueTempDir());
+  const auto path = directory.GetPath().AppendASCII("sample.xlsx");
+  EXPECT_FALSE(PrepareFilePreview(*tab, path, "../sample.xlsx").is_valid());
+  const GURL viewer = PrepareFilePreview(*tab, path, "sample.xlsx");
+  ASSERT_TRUE(viewer.is_valid());
+  EXPECT_FALSE(TakeFilePreview(*tab));
+  std::unique_ptr<content::WebContents> other = content::WebContents::Create(
+      content::WebContents::CreateParams(tab->GetBrowserContext()));
+  EXPECT_FALSE(TakeFilePreview(*other));
+  EXPECT_EQ(std::string::npos, viewer.spec().find("sample.xlsx"));
+}
+#endif
 
 INSTANTIATE_TEST_SUITE_P(NativeTargets,
                          EnhancementTrialConsentBrowserTest,

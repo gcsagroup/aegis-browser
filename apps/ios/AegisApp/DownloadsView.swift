@@ -1,6 +1,5 @@
 import BrowserKit
 import Combine
-import QuickLook
 import SwiftUI
 
 struct DownloadsView: View {
@@ -25,7 +24,7 @@ struct DownloadsView: View {
     @State private var pendingRemoval: Set<UUID> = []
     @State private var confirmsRemoval = false
     @State private var confirmsEmpty = false
-    @State private var previewURL: URL?
+    @State private var previewFile: FilePreviewItem?
     @StateObject private var markdownPreview = MarkdownFilePreview()
     @State private var recoveringFiles = false
     @State private var privateDownloadPlan: DownloadPlan?
@@ -157,7 +156,7 @@ struct DownloadsView: View {
         }
         .onAppear { markdownPreview.bind(browser); address = initialURL?.absoluteString ?? ""; downloads.refreshStorageUsage() }
         .onDisappear { markdownPreview.close() }
-        .quickLookPreview($previewURL)
+        .sheet(item: $previewFile) { item in FilePreviewView(item: item, fromDownloads: true) }
         .sheet(item: $markdownPreview.document) { document in MarkdownReaderView(initial: document) }
         .sheet(item: $exportFile) { file in
             FileExportPicker(url: file.url) { saved in
@@ -337,7 +336,7 @@ struct DownloadsView: View {
         if preview, MarkdownDocument.accepts(url) {
             markdownPreview.load(url)
         } else if preview {
-            previewURL = url
+            previewFile = FilePreviewItem(url)
         } else {
             do {
                 exportFile = try ExportedFile(url: url)

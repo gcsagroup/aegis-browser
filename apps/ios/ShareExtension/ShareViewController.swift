@@ -59,7 +59,12 @@ final class ShareViewController: UIViewController {
                 let result: Result<(String, Data), Error>
                 do {
                     if let failure { throw failure }
-                    guard let url = item as? URL, url.isFileURL, ["md", "markdown"].contains(url.pathExtension.lowercased()) else { throw ShareInboxError.invalidEnvelope }
+                    guard let url = item as? URL, url.isFileURL else { throw ShareInboxError.invalidEnvelope }
+                    guard ["md", "markdown"].contains(url.pathExtension.lowercased()) else {
+                        guard let self else { return }
+                        self.stageFile(url, name: url.lastPathComponent)
+                        return
+                    }
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
                     let metadata = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
@@ -94,6 +99,25 @@ final class ShareViewController: UIViewController {
             }
             return
         }
+        // Files 等提供方还可以直接提供文档 UTI，而不提供 public.file-url。
+        if let provider = providers.first, let type = FilePreviewItem.shareTypes.first(where: {
+            provider.hasItemConformingToTypeIdentifier($0.identifier) &&
+                (!$0.conforms(to: .plainText) || provider.suggestedName != nil || $0 != .plainText)
+        }) {
+            let suggested = provider.suggestedName
+            provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { [weak self] url, error in
+                guard let self else { return }
+                guard let url else {
+                    let message = error?.localizedDescription ?? FilePreviewItem.Failure.failed.localizedDescription
+                    Task { @MainActor in self.finish(error: NSError(domain: "AegisShare", code: 1, userInfo: [NSLocalizedDescriptionKey: message])) }
+                    return
+                }
+                var name = (suggested?.isEmpty == false ? suggested : nil) ?? url.lastPathComponent
+                if (name as NSString).pathExtension.isEmpty, let suffix = type.preferredFilenameExtension { name += "." + suffix }
+                self.stageFile(url, name: name)
+            }
+            return
+        }
         guard let provider = providers.first(where: {
             $0.hasItemConformingToTypeIdentifier(UTType.url.identifier)
                 || $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
@@ -119,6 +143,22 @@ final class ShareViewController: UIViewController {
             Task { @MainActor [weak self, value, errorMessage] in
                 await self?.handleLoadedValue(value, errorMessage: errorMessage)
             }
+        }
+    }
+
+    nonisolated private func stageFile(_ url: URL, name: String) {
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        do {
+            try FilePreviewInbox().store(url, name: name)
+            Task { @MainActor in
+                status = .resource("文档已交给 Aegis，请在 60 秒内打开 App。")
+                refreshLanguage()
+                activity.stopAnimating()
+                extensionContext?.completeRequest(returningItems: nil)
+            }
+        } catch {
+            Task { @MainActor in finish(error: error) }
         }
     }
 

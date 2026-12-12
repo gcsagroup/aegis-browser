@@ -2695,6 +2695,11 @@
     "设置本机识别与服务器兜底",
     "请输入以 /v1/ocr 结尾的 HTTPS 接口地址。"
   ],
+  "filePreviewAddedKeys": [
+    "此格式暂不支持预览。",
+    "文件超过 20 MiB，可用其他应用打开。",
+    "用其他应用打开"
+  ],
   "siteEnvironmentAddedKeys": [
     "上海",
     "东京",

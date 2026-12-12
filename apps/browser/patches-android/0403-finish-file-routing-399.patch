@@ -1,0 +1,163 @@
+From f42425523c048dc4fcf9bdb4a87b0a3044e8ba26 Mon Sep 17 00:00:00 2001
+From: Aegis <build@localhost>
+Date: Sat, 12 Dec 2026 13:50:48 +0800
+Subject: [PATCH] =?UTF-8?q?=E8=A1=A5=E9=BD=90=E6=97=A7=E7=89=88=20Office?=
+ =?UTF-8?q?=20=E5=A4=96=E9=83=A8=E6=9F=A5=E7=9C=8B=E5=B9=B6=E6=A0=A1?=
+ =?UTF-8?q?=E6=AD=A3=20Android=20=E6=8E=88=E6=9D=83=E6=8E=A5=E5=8F=A3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/java/AndroidManifest.xml       |  7 +---
+ .../browser/aegis/AegisFilePreview.java       | 36 +++++++++++++++++--
+ .../ui/webui/aegis/aegis_file_handler.cc      |  2 +-
+ .../ui/webui/aegis/aegis_file_handler.h       |  2 +-
+ .../ui/webui/help/aegis_github_update.h       |  4 +--
+ 5 files changed, 38 insertions(+), 13 deletions(-)
+
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+index c672214e95db5500b70df00c992bad6f58164373..9a38e371bcabb24221e967b6ec0c97c70f73d63a 100644
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@ -419,12 +419,7 @@ by a child template that "extends" this file.
+             android:targetActivity="org.chromium.chrome.browser.document.ChromeLauncherActivity"
+             android:exported="true"
+             android:enabled="false"><!-- This will be selectively enabled at runtime. -->
+-            <intent-filter>
+-                <action android:name="android.intent.action.VIEW" />
+-                <category android:name="android.intent.category.DEFAULT" />
+-                <data android:mimeType="application/pdf" />
+-                <data android:scheme="content" />
+-            </intent-filter>
++            <!-- 文件查看器已在主入口注册 PDF，保留别名供已有显式启动使用。 -->
+         </activity-alias>
+ 
+         <activity android:name="org.chromium.chrome.browser.media.MediaLauncherActivity"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+index 2024fa182a4b7b73f0383e05a54c305be10351c0..ddcd01d46c097ce03f98fb7a6a8cd2f5a85c795c 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+@@ -117,7 +117,7 @@ public final class AegisFilePreview {
+ 
+     private static boolean supportsName(@Nullable String name) {
+         return switch (extension(name)) {
+-            case "txt", "log", "md", "json", "csv", "doc", "docx", "xlsx", "xls",
++            case "txt", "log", "md", "markdown", "json", "csv", "doc", "ppt", "pptx", "docx", "xlsx", "xls",
+                     "pdf", "jpg", "jpeg", "png", "webp" -> true;
+             default -> false;
+         };
+@@ -130,6 +130,13 @@ public final class AegisFilePreview {
+             return;
+         }
+         PostTask.postTask(TaskTraits.USER_VISIBLE_MAY_BLOCK, () -> {
++            String mime;
++            try {
++                mime = activity.getContentResolver().getType(uri);
++            } catch (RuntimeException unavailable) {
++                mime = null;
++            }
++            String providerMime = mime;
+             String name = nameHint != null && !nameHint.isEmpty() ? nameHint
+                     : ContentUriUtils.getDisplayName(uri, activity, OpenableColumns.DISPLAY_NAME);
+             PostTask.postTask(TaskTraits.UI_DEFAULT, () -> {
+@@ -140,6 +147,16 @@ public final class AegisFilePreview {
+                 }
+                 String url;
+                 switch (extension(name)) {
++                    case "doc":
++                        chooseApplication(activity, uri, "application/msword");
++                        return;
++                    case "ppt":
++                        chooseApplication(activity, uri, "application/vnd.ms-powerpoint");
++                        return;
++                    case "pptx":
++                        chooseApplication(activity, uri,
++                                "application/vnd.openxmlformats-officedocument.presentationml.presentation");
++                        return;
+                     case "pdf":
+                         if (!PdfUtils.shouldOpenPdfInline(incognito)) {
+                             AegisPdfPreview.show(activity, uri, name, incognito);
+@@ -151,6 +168,13 @@ public final class AegisFilePreview {
+                     case "jpeg":
+                     case "png":
+                     case "webp":
++                        // 只将明确由提供者作为常规图片交付的内容导航到浏览器。
++                        if (!"image/jpeg".equalsIgnoreCase(providerMime)
++                                && !"image/png".equalsIgnoreCase(providerMime)
++                                && !"image/webp".equalsIgnoreCase(providerMime)) {
++                            showError(activity);
++                            return;
++                        }
+                         url = uri.toString();
+                         break;
+                     default:
+@@ -200,9 +224,14 @@ public final class AegisFilePreview {
+             @JniType("std::string") String location) {
+         ChromeTabbedActivity activity = foreground(contents);
+         Uri uri = Uri.parse(location);
+-        if (activity == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return false;
++        return activity != null && chooseApplication(activity, uri, null);
++    }
++
++    private static boolean chooseApplication(ChromeTabbedActivity activity, Uri uri,
++            @Nullable String expectedMime) {
++        if (!ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) return false;
+         try {
+-            String mime = activity.getContentResolver().getType(uri);
++            String mime = expectedMime != null ? expectedMime : activity.getContentResolver().getType(uri);
+             Intent view = new Intent(Intent.ACTION_VIEW)
+                     .setDataAndType(uri, mime == null ? "application/octet-stream" : mime)
+                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+@@ -215,6 +244,7 @@ public final class AegisFilePreview {
+             activity.startActivity(chooser);
+             return true;
+         } catch (ActivityNotFoundException | SecurityException e) {
++            showError(activity);
+             return false;
+         }
+     }
+diff --git a/chrome/browser/ui/webui/aegis/aegis_file_handler.cc b/chrome/browser/ui/webui/aegis/aegis_file_handler.cc
+index 0dc703eb8ad343085394f4c74a83dd998681820c..b4c659fcd1724303bcb90b82d481c165f6996c98 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_file_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_file_handler.cc
+@@ -60,7 +60,7 @@ void AegisFileHandler::RegisterMessages() {
+                           base::Unretained(this)));
+ }
+ 
+-bool AegisFileHandler::IsViewer() const {
++bool AegisFileHandler::IsViewer() {
+   auto* contents = web_ui()->GetWebContents();
+   return web_ui()->GetRenderFrameHost() == contents->GetPrimaryMainFrame() &&
+          contents->GetLastCommittedURL().GetWithoutRef() ==
+diff --git a/chrome/browser/ui/webui/aegis/aegis_file_handler.h b/chrome/browser/ui/webui/aegis/aegis_file_handler.h
+index a94d3b829e46bf435b3479d7461df4b9c3cd0da5..b45c76bb7402735a37b0e8cb0c1c33e6899034dc 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_file_handler.h
++++ b/chrome/browser/ui/webui/aegis/aegis_file_handler.h
+@@ -16,7 +16,7 @@ class AegisFileHandler final : public content::WebUIMessageHandler {
+   void OnJavascriptDisallowed() override;
+ 
+  private:
+-  bool IsViewer() const;
++  bool IsViewer();
+   void Pick(const base::ListValue& args);
+   void Take(const base::ListValue& args);
+   void OpenExternally(const base::ListValue& args);
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index f1f2c7d76efcb336d919c91091f85d8b81200106..4665fd5bb50bf6b7c81b86bf09c967a08024dc9e 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.2.0.398";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.2 (398)";
++inline constexpr char kProductVersion[] = "10.2.0.399";
++inline constexpr char kProductVersionLabel[] = "Ver 10.2 (399)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+
