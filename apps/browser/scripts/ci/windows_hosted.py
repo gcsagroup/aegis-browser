@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """一次性 Windows 托管构建：固定基线、完整编译及原生测试，保留失败证据。"""
 import argparse
+import base64
+import hashlib
+import http.client
 import importlib.util
 import json
 import os
@@ -10,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 import candidate
@@ -19,6 +23,8 @@ BROWSER = candidate.BROWSER
 DEPOT_COMMIT = '2fd34a8813b6f34336aad40976cc4223768177f8'
 SDK_VERSION = json.loads(Path(__file__).with_name('windows_sdk.json').read_text())['version']
 CHROMIUM_URL = 'https://chromium.googlesource.com/chromium/src.git'
+PREFLIGHT_PATHS = ('DEPS', 'build/toolchain/win/setup_toolchain.py', 'build/action_helpers.py',
+                   'build/gn_helpers.py', 'chrome/installer/mini_installer/chrome.release')
 ACCESS_CORE_TESTS = 'access_local_core_manager_unittests'
 ACCESS_CORE_CASES = frozenset([
     'AccessCoreLogWindowsTest.KeepsPrivateAndRegularHistorySeparate',
@@ -286,6 +292,42 @@ def check_chromium_toolchain(runner, source, work, env):
         'scriptSha256': candidate.sha256(script)})
 
 
+def preload_preflight_blobs(source, base, env, evidence):
+    """Gitiles 与 Git 使用同一官方源码，先按提交的对象 ID 校验，再交给 Git 正常检出。"""
+    if not re.fullmatch('[0-9a-f]{40}', base) or candidate.git(
+            source, 'rev-parse', 'FETCH_HEAD^{commit}', env=env) != base:
+        raise ValueError('预检获取的源码标签与固定提交不一致')
+    inputs = {}
+    with tempfile.TemporaryDirectory(dir=source.parent) as tmp:
+        blob = Path(tmp) / 'blob'
+        for path in PREFLIGHT_PATHS:
+            expected = candidate.git(source, 'rev-parse', f'{base}:{path}', env=env)
+            conn = http.client.HTTPSConnection('chromium.googlesource.com', timeout=15)
+            try:
+                conn.request('GET', f'/chromium/src/+/{base}/{path}?format=TEXT')
+                response = conn.getresponse()
+                if response.status != 200:
+                    inputs[path] = {'gitFallback': True, 'httpStatus': response.status}
+                    continue
+                encoded = response.read(4 * 1024**2 + 1)
+            except (OSError, http.client.HTTPException) as error:
+                inputs[path] = {'gitFallback': True, 'networkError': type(error).__name__}
+                continue
+            finally:
+                conn.close()
+            if len(encoded) > 4 * 1024**2:
+                raise ValueError('官方预检文件超出读取上限：' + path)
+            data = base64.b64decode(b''.join(encoded.split()), validate=True)
+            blob.write_bytes(data)
+            if candidate.git(source, 'hash-object', '--no-filters', blob, env=env) != expected:
+                raise ValueError('官方预检文件与固定 Git 对象不匹配：' + path)
+            stored = candidate.git(source, 'hash-object', '-w', '--no-filters', blob, env=env)
+            if stored != expected:
+                raise ValueError('Git 预检对象写入校验失败：' + path)
+            inputs[path] = {'blob': stored, 'sha256': hashlib.sha256(data).hexdigest()}
+    candidate.write_json(evidence / 'source-prefetch.json', {'commit': base, 'inputs': inputs})
+
+
 def checkout_source(runner, work, env, url, revision, base, sparse=False):
     """保留固定版本和 origin，让随后 gclient 接管已有源码仓库。"""
     source = work / 'src'
@@ -297,9 +339,9 @@ def checkout_source(runner, work, env, url, revision, base, sparse=False):
     if sparse:
         # 免费机器检出真实 DEPS 和工具链入口；完整依赖由付费机器验证。
         runner.run('source-sparse', ['git', '-C', source, 'sparse-checkout', 'set',
-                   '--no-cone', '/DEPS', '/build/toolchain/win/setup_toolchain.py',
-                   '/build/action_helpers.py', '/build/gn_helpers.py',
-                   '/chrome/installer/mini_installer/chrome.release'], work, env)
+                   '--no-cone', *('/' + path for path in PREFLIGHT_PATHS)], work, env)
+        if url == CHROMIUM_URL:
+            preload_preflight_blobs(source, base, env, runner.evidence)
     runner.run('source-checkout', ['git', '-C', source, 'checkout', '--detach', base], work, env)
     verify_source_identity(source, url, base)
     return source

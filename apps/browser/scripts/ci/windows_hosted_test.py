@@ -1,4 +1,6 @@
 """付费编排的失败边界；用真实子进程和临时 Git 仓库验证。"""
+import base64
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -48,6 +50,63 @@ class HostedTrialTest(unittest.TestCase):
         git(source, 'remote', 'set-url', 'origin', 'https://example.invalid/wrong.git')
         with self.assertRaisesRegex(ValueError, 'origin'):
             hosted.verify_source_identity(source, upstream.as_uri(), base)
+
+    def preflight_repository(self):
+        source = self.root / 'chromium'
+        source.mkdir()
+        git = hosted.candidate.git
+        git(source, 'init', '-q')
+        data = b'fixed sparse input'
+        for path in hosted.PREFLIGHT_PATHS:
+            entry = source / path
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            entry.write_bytes(data)
+        git(source, 'add', '.')
+        git(source, '-c', 'user.name=CI', '-c', 'user.email=test@example.invalid',
+            '-c', 'commit.gpgSign=false', 'commit', '-qm', '固定预检清单')
+        base = git(source, 'rev-parse', 'HEAD')
+        git(source, 'fetch', '-q', '.', base)
+        return source, base, data
+
+    def test_preload_restores_verified_blobs_for_git_checkout(self):
+        source, base, data = self.preflight_repository()
+        blob = hosted.candidate.git(source, 'rev-parse', base + ':DEPS')
+        # 五个文件共享一个对象，从临时仓库删除它，以检验真实的对象恢复。
+        loose = source / '.git/objects' / blob[:2] / blob[2:]
+        loose.chmod(0o600)
+        loose.unlink()
+        with patch.object(hosted.http.client, 'HTTPSConnection') as connection:
+            response = connection.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = base64.b64encode(data)
+            hosted.preload_preflight_blobs(source, base, None, self.logs)
+        receipt = json.loads((self.logs / 'source-prefetch.json').read_bytes())
+        self.assertEqual(receipt, {'commit': base, 'inputs': {
+            path: {'blob': blob, 'sha256': hashlib.sha256(data).hexdigest()}
+            for path in hosted.PREFLIGHT_PATHS}})
+        self.assertEqual(hosted.candidate.git(source, 'cat-file', 'blob', blob), data.decode())
+
+    def test_preload_rejects_wrong_commit_and_corrupt_blob(self):
+        source, base, _ = self.preflight_repository()
+        with patch.object(hosted.http.client, 'HTTPSConnection') as connection:
+            with self.assertRaisesRegex(ValueError, '固定提交'):
+                hosted.preload_preflight_blobs(source, '0' * 40, None, self.logs)
+            connection.assert_not_called()
+            response = connection.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = base64.b64encode(b'wrong content')
+            with self.assertRaisesRegex(ValueError, 'Git 对象不匹配'):
+                hosted.preload_preflight_blobs(source, base, None, self.logs)
+        self.assertFalse((self.logs / 'source-prefetch.json').exists())
+
+    def test_preload_records_fallback_on_upstream_http_failure(self):
+        source, base, _ = self.preflight_repository()
+        with patch.object(hosted.http.client, 'HTTPSConnection') as connection:
+            connection.return_value.getresponse.return_value.status = 502
+            hosted.preload_preflight_blobs(source, base, None, self.logs)
+        receipt = json.loads((self.logs / 'source-prefetch.json').read_bytes())
+        self.assertEqual(receipt['inputs'], {
+            path: {'gitFallback': True, 'httpStatus': 502} for path in hosted.PREFLIGHT_PATHS})
 
     def test_nonzero_exit_preserves_log_and_fails(self):
         with self.assertRaisesRegex(RuntimeError, '退出码 3'):
