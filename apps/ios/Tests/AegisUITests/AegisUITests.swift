@@ -1016,6 +1016,23 @@ final class AegisUITests: XCTestCase {
         attachScreenshot("恢复界面辅助功能检查", app)
     }
 
+    func testDownloadedWordDocumentOpensInsideAegis() {
+        let app = launchApp()
+        tapBrowserButton("downloads-button", in: app)
+        let address = app.textFields["download-url"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        address.tap()
+        address.clearAndType("http://127.0.0.1:8768/file-viewer/meeting.docx")
+        app.buttons["start-download"].tap()
+        let preview = app.buttons["preview-download-file"].firstMatch
+        XCTAssertTrue(scrollUntilVisible(preview, in: app))
+        preview.tap()
+        let cell = app.webViews.staticTexts["会议表格内容"].firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(app.buttons["用其他应用打开"].exists)
+        attachScreenshot("浏览器内查看下载的 Word 表格", app)
+    }
+
     func testLibrarySearchAndDownloadPreview() throws {
         let app = launchApp()
         tapBrowserButton("data-button", in: app)
@@ -1035,7 +1052,7 @@ final class AegisUITests: XCTestCase {
         XCTAssertTrue(scrollUntilVisible(preview, in: app))
         preview.tap()
         XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5))
-        // Quick Look 正文由系统视图绘制，使用截图识别核对实际展示的合成文件内容。
+        // 使用截图识别核对实际展示的合成文件内容。
         var visibleText = ""
         let rendered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             guard let image = XCUIScreen.main.screenshot().image.cgImage else { return false }
@@ -1045,9 +1062,9 @@ final class AegisUITests: XCTestCase {
             visibleText = recognition.results?.compactMap { $0.topCandidates(1).first?.string }.joined() ?? ""
             return visibleText.contains("文件预览验收资料")
         }, object: app)
-        // 导航栏可能先于 Quick Look 正文出现，必须等待真实内容绘制完成。
+        // 导航栏可能先于正文出现，需要等待页面绘制完成。
         XCTAssertEqual(XCTWaiter.wait(for: [rendered], timeout: 10), .completed, visibleText)
-        attachScreenshot("系统文件预览", app)
+        attachScreenshot("文本文件预览", app)
     }
 
     func testStreamingDraftCannotBeSavedAfterCancellation() {

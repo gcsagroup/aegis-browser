@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-11",
+  "updated": "2026-12-13",
   "platforms": [
     "macOS",
     "Windows",
@@ -4874,6 +4874,75 @@
           ],
           "validation": "not-run",
           "evidence": []
+        }
+      }
+    },
+    {
+      "id": "offline-file-preview",
+      "name": {
+        "zh-CN": "离线文件预览和安全打开",
+        "en": "Offline file preview and safe opening",
+        "zh-TW": "離線檔案預覽與安全開啟"
+      },
+      "platforms": {
+        "macOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "本地文档在隔离页面打开，读取权限限定到发起预览的标签页和文档。",
+            "en": "Local documents open in an isolated viewer. Read access is limited to the requesting tab and document.",
+            "zh-TW": "本機文件在隔離頁面開啟，讀取權限限於發起預覽的分頁和文件。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis/aegis_file_handler.cc",
+            "apps/browser/overlay/chrome/browser/aegis/enhancements/enhancement_browsertest.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Windows": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "本地文档在隔离页面打开，读取权限限定到发起预览的标签页和文档。",
+            "en": "Local documents open in an isolated viewer. Read access is limited to the requesting tab and document.",
+            "zh-TW": "本機文件在隔離頁面開啟，讀取權限限於發起預覽的分頁和文件。"
+          },
+          "source": [
+            "apps/browser/overlay/chrome/browser/ui/webui/aegis/aegis_file_handler.cc",
+            "apps/browser/overlay/chrome/browser/aegis/enhancements/enhancement_browsertest.cc"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "Android": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "从文件选择器和下载列表打开本地文档，PDF 由隔离服务渲染。",
+            "en": "The file picker and downloads list open local documents. An isolated service renders PDFs.",
+            "zh-TW": "從檔案選擇器和下載清單開啟本機文件，PDF 由隔離服務繪製。"
+          },
+          "source": [
+            "apps/browser/patches-android/0404-open-local-documents-android.patch",
+            "apps/browser/patches-android/0408-offer-external-file-fallback-400.patch",
+            "apps/browser/patches-android/0410-localize-pdf-pagination-402.patch"
+          ],
+          "validation": "not-run",
+          "evidence": []
+        },
+        "iOS": {
+          "status": "source",
+          "reason": {
+            "zh-CN": "本地阅读器使用 WebKit，RTF 等文件由系统预览。已在 iPhone 模拟器验证文档显示、外部文件、选择器和共享文件处理。",
+            "en": "The local reader uses WebKit and opens RTF with system preview. iPhone Simulator tests covered rendering, external files, the picker and shared files.",
+            "zh-TW": "本機閱讀器使用 WebKit，RTF 等檔案由系統預覽。已在 iPhone 模擬器驗證文件顯示、外部檔案、選擇器與共享檔案處理。"
+          },
+          "source": [
+            "apps/ios/AegisApp/FilePreviewView.swift",
+            "apps/ios/Shared/FilePreviewItem.swift"
+          ],
+          "validation": "simulator",
+          "evidence": [
+            "docs/audit/offline-file-preview-2026-12-13.zh-CN.md"
+          ]
         }
       }
     }

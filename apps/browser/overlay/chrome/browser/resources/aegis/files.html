@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>打开文件</title>
+  <link rel="stylesheet" href="files.css">
+  <script type="module" src="files.js"></script>
+</head>
+<body>
+  <nav aria-label="文件">
+    <button id="system-picker" hidden>打开文件</button>
+    <label class="pick" id="local-picker">打开文件<input id="picker" type="file"></label>
+    <button id="external" hidden>用其他应用打开</button>
+    <a id="original" hidden>保存原文件</a>
+    <a id="native" target="_blank" rel="noopener" hidden>查看原文件</a>
+  </nav>
+  <p id="notice" role="status"></p>
+  <iframe id="reader" title="文件预览" src="chrome-untrusted://aegis-files/viewer.html"></iframe>
+</body>
+</html>

@@ -892,7 +892,7 @@
    "includes": [5160],
   },
   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/aegis/resources.grd": {
-    "META": {"sizes": {"includes": [80]}},
+    "META": {"sizes": {"includes": [100]}},
     "includes": [5170],
   },
   "<(SHARED_INTERMEDIATE_DIR)/chrome/browser/resources/aegis_agent/resources.grd": {

@@ -13,6 +13,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 ENHANCEMENTS = "apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared/vendor"
+FILE_VIEWER = "apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/vendor"
+FILE_VIEWER_NOTICES = ["NOTICE.txt", "Mammoth-LICENSE.txt", "SheetJS-LICENSE.txt"]
 LOCAL_AI = "apps/browser/overlay/chrome/browser/resources/aegis_agent/local_ai"
 RULES = "apps/ios/BrowserKit/Resources"
 SDK = "scripts/licenses/sdk-licenses"
@@ -186,6 +188,8 @@ def render(platform, root=ROOT, *, bundled_xray=False):
     include("Web enhancements — component versions and sources", f"{ENHANCEMENTS}/NOTICE.txt")
     for name in JS_LICENSES:
         include(name, f"{ENHANCEMENTS}/{name}")
+    for name in FILE_VIEWER_NOTICES:
+        include(f"离线文件查看器 — {name}", f"{FILE_VIEWER}/{name}")
     if platform == "macos":
         sections.append("\nChromium and its bundled dependencies: open chrome://credits in Aegis.\n"
                         "The following notices supplement, and do not replace, Chromium's generated credits.\n")
@@ -282,6 +286,8 @@ def ipa_members(root=ROOT):
         members[framework + name] = read(root, f"{RULES}/{name}")
     for name in [*JS_LICENSES, "NOTICE.txt"]:
         members[framework + "enhancements_shared/vendor/" + name] = read(root, f"{ENHANCEMENTS}/{name}")
+    for name in [*FILE_VIEWER_NOTICES, "markdown-it-LICENSE", "DOMPurify-LICENSE"]:
+        members["Payload/Aegis.app/file_viewer/vendor/" + name] = read(root, f"{FILE_VIEWER}/{name}")
     members["Payload/Aegis.app/Frameworks/AegisPolicyKit.framework/public_suffix_list.dat"] = read(root, "apps/ios/AegisPolicyKit/Resources/public_suffix_list.dat")
     return members
 

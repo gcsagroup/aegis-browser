@@ -571,6 +571,7 @@ def _verify_packaged_ipa(ipa, version, build, profile, producer_sha, producer_tr
         'scripts/licenses', 'scripts/release/verify-ipa.py', 'scripts/release/safari_manifest.py',
     ]
     optional_paths = [
+        'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/vendor',
         'apps/ios/EmbeddedCore/embedded-core-lock.json',
         'apps/ios/EmbeddedCore/bridge/go.mod', 'apps/ios/EmbeddedCore/bridge/go.sum',
         'apps/ios/scripts/external_beta_nodes.py',

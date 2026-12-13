@@ -1026,6 +1026,34 @@
         "org.chromium.components.webauthn.WebauthnModeProviderRobolectricTest.testGetFido2ApiCallParams_whenGlobalModeChrome_thenBrowserApi"
       ],
       "additionalChecks": "在支持的 Android 真机使用原包名、正式签名及已登记来源，验证网页注册、普通登录、条件自动填充和用户取消，记录系统提供方实际返回的结果。"
+    },
+    {
+      "id": "offline-file-preview",
+      "name": "离线文件预览和安全打开",
+      "platforms": [
+        "mac-arm64",
+        "win-x64",
+        "android-arm64"
+      ],
+      "testFiltersByPlatform": {
+        "mac-arm64": [
+          "EnhancementBrowserTest.LocalFilePreviewUsesUntrustedFrame",
+          "EnhancementBrowserTest.FileDropFromWebsiteAndPreviewKeepsSystemOriginal",
+          "EnhancementBrowserTest.LocalOfficeFileOpensViewerInsteadOfDownloading",
+          "EnhancementBrowserTest.FilePreviewGrantRequiresOwningTabAndDocument"
+        ],
+        "win-x64": [
+          "EnhancementBrowserTest.LocalFilePreviewUsesUntrustedFrame",
+          "EnhancementBrowserTest.FileDropFromWebsiteAndPreviewKeepsSystemOriginal",
+          "EnhancementBrowserTest.LocalOfficeFileOpensViewerInsteadOfDownloading",
+          "EnhancementBrowserTest.FilePreviewGrantRequiresOwningTabAndDocument"
+        ]
+      },
+      "regressionScripts": [
+        "tests/enhancements/file-viewer.test.mjs"
+      ],
+      "additionalChecks": "断网打开本地和下载的 Word、Excel、Markdown、纯文本及 PDF，核对格式、分页和原文件不变。检查外部资源被阻止、不可执行文档脚本、超限及损坏文件安全回退，关闭或切换文档后旧授权失效。",
+      "androidAcceptance": "在 ARM64 真机分别从文件选择器、系统打开方式及下载列表打开文件。核对只读授权、PDF 分页和隔离渲染，外部应用打开需用户确认，取消后原文件保持不变。"
     }
   ]
 }

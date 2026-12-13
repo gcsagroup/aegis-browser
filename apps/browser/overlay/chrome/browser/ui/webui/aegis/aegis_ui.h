@@ -32,6 +32,17 @@ class AegisCaptureUI : public content::WebUIController {
   WEB_UI_CONTROLLER_TYPE_DECL();
 };
 
+class AegisFilesUI : public ui::UntrustedWebUIController {
+ public:
+  explicit AegisFilesUI(content::WebUI* web_ui);
+};
+
+class AegisFilesUIConfig : public content::DefaultWebUIConfig<AegisFilesUI> {
+ public:
+  AegisFilesUIConfig()
+      : DefaultWebUIConfig(content::kChromeUIUntrustedScheme, "aegis-files") {}
+};
+
 class AegisOfflineOCRUI : public ui::UntrustedWebUIController {
  public:
   explicit AegisOfflineOCRUI(content::WebUI* web_ui);

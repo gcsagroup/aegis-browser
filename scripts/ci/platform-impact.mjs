@@ -144,7 +144,8 @@ const iosReleaseInputs = new Set([
 ]);
 const sharedIosTestInput = 'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json';
 const sharedIosProductInput = path => path === 'packages/core/src/tracker/builtin-rules.ts'
-  || path.startsWith('apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared/');
+  || path.startsWith('apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared/')
+  || path.startsWith('apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/');
 const chromiumVersion = 'apps/browser/CHROMIUM_VERSION';
 const productVersionHeader = 'apps/browser/overlay/chrome/browser/ui/webui/help/aegis_github_update.h';
 const desktopPins = new Set(['apps/browser/CHROMIUM_COMMIT', chromiumVersion]);

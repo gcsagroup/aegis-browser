@@ -82,6 +82,7 @@
 | 系统 H.264 与 AAC 解码 | 源码接入 | 源码接入 | 源码接入 | 系统 |
 | macOS 通行密钥钥匙串 | 源码接入 | 系统 | 系统 | 系统 |
 | Android 网页通行密钥与凭据选择器 | 系统 | 系统 | 源码接入 | 系统 |
+| 离线文件预览和安全打开 | 源码接入 | 源码接入 | 源码接入 | 源码接入 |
 
 ## iOS 范围与依据
 
@@ -676,5 +677,13 @@ iOS 模拟器证据：[docs/audit/site-settings-ports-2026-12-10.zh-CN.md](../do
 源码：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
 
 本项未完成本轮运行验收。
+
+### 离线文件预览和安全打开
+
+`offline-file-preview` — 本地阅读器使用 WebKit，RTF 等文件由系统预览。已在 iPhone 模拟器验证文档显示、外部文件、选择器和共享文件处理。
+
+源码：[apps/ios/AegisApp/FilePreviewView.swift](../apps/ios/AegisApp/FilePreviewView.swift) · [apps/ios/Shared/FilePreviewItem.swift](../apps/ios/Shared/FilePreviewItem.swift)
+
+iOS 模拟器证据：[docs/audit/offline-file-preview-2026-12-13.zh-CN.md](../docs/audit/offline-file-preview-2026-12-13.zh-CN.md)
 
 维护方式：修改 JSON 后运行 `node scripts/check-platform-features.mjs --write` 生成三语页面，再运行 `node scripts/check-platform-features.mjs` 检查。现有发布合同新增功能时，缺少任意一端的说明会使仓库检查失败。

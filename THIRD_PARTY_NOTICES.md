@@ -7,6 +7,8 @@ Third-party components retain their own licenses and notices.
 
 ## Browser components
 
+- **离线文件查看器** 使用 Mammoth 1.13.1、SheetJS CE 0.20.3，以及既有的 Markdown-it 和 DOMPurify。随包保存来源、校验值与许可文本。[文件查看器第三方声明](apps/browser/overlay/chrome/browser/resources/aegis/file_viewer/vendor/NOTICE.txt)
+
 - **Chromium 159.0.8154.59** ([license](https://chromium.googlesource.com/chromium/src/+/feb46ee808abee961e9321277b70b55697d3f8ad/LICENSE)): preserve source notices and generated `chrome://credits` in distributions. See the pinned [credits generator](https://chromium.googlesource.com/chromium/src/+/feb46ee808abee961e9321277b70b55697d3f8ad/tools/licenses/licenses.py). Current source pins are [CHROMIUM_VERSION](apps/browser/CHROMIUM_VERSION) and [CHROMIUM_COMMIT](apps/browser/CHROMIUM_COMMIT); historical packages retain their own versions.
 - **Sparkle 2.10.1** 随 macOS 更新包分发。完整版权声明随框架保存在 `Resources/Aegis-Sparkle-LICENSE.txt`。[上游许可和第三方声明](https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE)
 - **libtorrent-rasterbar 2.1.1** (optional, [BSD-3-Clause](apps/browser/overlay/third_party/aegis_libtorrent/LICENSE)): [pin and provenance](apps/browser/overlay/third_party/aegis_libtorrent/README.aegis); mirror provenance remains release-pending.

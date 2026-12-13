@@ -1,0 +1,45 @@
+From 49d2daecffabf075a03bba5bfc1c1a5a67881bab Mon Sep 17 00:00:00 2001
+From: MacBook Pro <lazy@MacBook-Pro-5.local>
+Date: Sat, 12 Dec 2026 14:20:40 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BD=BF=E7=94=A8=20Chromium=20=E8=87=AA?=
+ =?UTF-8?q?=E5=B8=A6=20PDF=20=E9=A1=B5=E7=A0=81=E7=BF=BB=E8=AF=91?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../org/chromium/chrome/browser/aegis/AegisPdfPreview.java    | 2 +-
+ chrome/browser/ui/webui/help/aegis_github_update.h            | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+index 28ae65381ec395f6fbbe01735038f6b37be0cf66..86b56038ab7d9153cad2c0887bd1fd66d2089108 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+@@ -150,7 +150,7 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+                         if (isFinishing() || isDestroyed()) return;
+                         mPage = index;
+                         mImage.setImageBitmap(bitmap);
+-                        mStatus.setText((index + 1) + " / " + count);
++                        mStatus.setText(getString(R.string.pdf_page_number, index + 1, count));
+                         mPrevious.setEnabled(index > 0);
+                         mNext.setEnabled(index + 1 < count);
+                     });
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 4598ffdea1d5d39e28c427c7987f92a097703be0..361d8a0b646fbf796b972caf4e4a1a7444e49d07 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.2.0.401";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.2 (401)";
++inline constexpr char kProductVersion[] = "10.2.0.402";
++inline constexpr char kProductVersionLabel[] = "Ver 10.2 (402)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+

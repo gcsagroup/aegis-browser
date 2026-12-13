@@ -9,6 +9,7 @@ final class BrowserPresentationCoordinator: ObservableObject {
         case tabs, assistant, library, settings, website, reading, windows
         case find(UUID, UUID)
         case downloads(URL?, BrowserAccessDownload?)
+        case filePreview(FilePreviewItem)
         case markdown(MarkdownDocument)
         case external(URL)
         case privateBookmark(UUID, URL, UInt64)
@@ -29,7 +30,7 @@ final class BrowserPresentationCoordinator: ObservableObject {
             switch self { case .assistant, .find: true; default: isPageCaptureOrShare }
         }
         var isProfileBound: Bool {
-            switch self { case .assistant, .library, .downloads, .find, .website, .markdown, .reading, .privateBookmark: true; default: isPageCaptureOrShare }
+            switch self { case .assistant, .library, .downloads, .find, .website, .filePreview, .markdown, .reading, .privateBookmark: true; default: isPageCaptureOrShare }
         }
     }
     struct Request: Identifiable {

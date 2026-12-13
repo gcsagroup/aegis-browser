@@ -1,0 +1,134 @@
+From 3c382ad86da947470b4fb9d1eab8e1bc8a0841a4 Mon Sep 17 00:00:00 2001
+From: Aegis <build@localhost>
+Date: Sat, 12 Dec 2026 13:59:44 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E6=AD=A3=E6=9F=A5=E7=9C=8B=E5=99=A8?=
+ =?UTF-8?q?=E9=9D=99=E6=80=81=E6=A3=80=E6=9F=A5=E5=B9=B6=E7=BB=99=20Androi?=
+ =?UTF-8?q?d=20=E6=89=8B=E5=8A=BF=E5=AF=BC=E8=88=AA=E7=95=99=E5=87=BA?=
+ =?UTF-8?q?=E7=A9=BA=E9=97=B4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/AegisExternalFileOpener.java        | 17 ++++++++++++-----
+ .../browser/aegis/AegisFilePreview.java       |  2 +-
+ .../chrome/browser/aegis/AegisPdfPreview.java | 19 +++++++++++++++++++
+ .../ui/webui/help/aegis_github_update.h       |  4 ++--
+ 4 files changed, 34 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisExternalFileOpener.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisExternalFileOpener.java
+index c5961646d5fea20d6a04c75b4920eed473f69f26..9c577b9768a8c1109b34b9aaa1bb705d87d17785 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisExternalFileOpener.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisExternalFileOpener.java
+@@ -7,11 +7,15 @@ import android.content.ActivityNotFoundException;
+ import android.content.ComponentName;
+ import android.content.ContentResolver;
+ import android.content.Intent;
++import android.content.pm.ResolveInfo;
+ import android.net.Uri;
+ import android.widget.Toast;
+ 
+ import org.chromium.chrome.R;
+ 
++import java.util.ArrayList;
++import java.util.List;
++
+ /** 仅向用户在系统选择器中选中的其他应用传递此文件的临时读权限。 */
+ final class AegisExternalFileOpener {
+     private AegisExternalFileOpener() {}
+@@ -25,11 +29,14 @@ final class AegisExternalFileOpener {
+                     .setDataAndType(uri, mime == null ? "application/octet-stream" : mime)
+                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+             Intent chooser = Intent.createChooser(view, null);
+-            chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS,
+-                    activity.getPackageManager().queryIntentActivities(view, 0).stream()
+-                            .filter(item -> activity.getPackageName().equals(item.activityInfo.packageName))
+-                            .map(item -> new ComponentName(item.activityInfo.packageName, item.activityInfo.name))
+-                            .toArray(ComponentName[]::new));
++            List<ComponentName> excluded = new ArrayList<>();
++            for (ResolveInfo item : activity.getPackageManager().queryIntentActivities(view, 0)) {
++                if (item.activityInfo != null
++                        && activity.getPackageName().equals(item.activityInfo.packageName)) {
++                    excluded.add(new ComponentName(item.activityInfo.packageName, item.activityInfo.name));
++                }
++            }
++            chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excluded.toArray(new ComponentName[0]));
+             activity.startActivity(chooser);
+             return true;
+         } catch (ActivityNotFoundException | SecurityException e) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+index 1a12dade37725f63f3f5bf1bf1e049a7fdfc0215..6dbb8f77ebb11d46cb3bb93acbab7aa825811263 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+@@ -88,7 +88,7 @@ public final class AegisFilePreview {
+     }
+ 
+     public static boolean canHandleDownload(@Nullable String name, @Nullable String mime) {
+-        return name != null && !name.isEmpty() ? supportsName(name) : supportsMime(mime);
++        return (name != null && !name.isEmpty()) ? supportsName(name) : supportsMime(mime);
+     }
+ 
+     public static boolean openDownload(Context context, Uri uri, @Nullable String fileName,
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+index ecaa414be9774b882f7c084e6809fb913689ab64..28ae65381ec395f6fbbe01735038f6b37be0cf66 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+@@ -10,6 +10,7 @@ import android.content.ServiceConnection;
+ import android.graphics.Bitmap;
+ import android.graphics.BitmapFactory;
+ import android.net.Uri;
++import android.os.Build;
+ import android.os.Bundle;
+ import android.os.IBinder;
+ import android.os.Message;
+@@ -18,6 +19,8 @@ import android.os.ParcelFileDescriptor;
+ import android.os.RemoteException;
+ import android.view.Gravity;
+ import android.view.View;
++import android.view.WindowInsets;
++import android.view.WindowInsetsController;
+ import android.view.WindowManager;
+ import android.widget.Button;
+ import android.widget.ImageView;
+@@ -87,7 +90,23 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+         });
+         mOpenExternally.setVisibility(View.GONE);
+         layout.addView(mOpenExternally);
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++            layout.setOnApplyWindowInsetsListener((view, insets) -> {
++                var bars = insets.getInsets(
++                        WindowInsets.Type.navigationBars() | WindowInsets.Type.displayCutout());
++                view.setPadding(bars.left, 0, bars.right, bars.bottom);
++                return insets;
++            });
++        }
+         setContentView(layout);
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++            var controller = getWindow().getInsetsController();
++            if (controller != null) {
++                int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
++                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
++                controller.setSystemBarsAppearance(lightBars, lightBars);
++            }
++        }
+         mPrevious.setEnabled(false);
+         mNext.setEnabled(false);
+         mBound = bindService(new Intent(this, AegisPdfRenderService.class), this,
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index b20fb5e6ae272534216136f9583d1b1ae73fa2f1..4598ffdea1d5d39e28c427c7987f92a097703be0 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.2.0.400";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.2 (400)";
++inline constexpr char kProductVersion[] = "10.2.0.401";
++inline constexpr char kProductVersionLabel[] = "Ver 10.2 (401)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+-- 
+2.52.0
+

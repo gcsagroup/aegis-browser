@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; background: Canvas; color: CanvasText; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; }
+nav { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; padding: .6rem 1rem; border-bottom: 1px solid color-mix(in srgb, CanvasText 20%, transparent); }
+.pick, nav button, nav a { position: relative; display: inline-block; padding: .4rem .75rem; border-radius: .45rem; background: Canvas; color: CanvasText; font: inherit; border: 1px solid color-mix(in srgb, CanvasText 35%, transparent); text-decoration: none; cursor: pointer; }
+.pick:focus-within { outline: 2px solid Highlight; }
+.pick input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
+p { margin: .5rem 1rem; }
+p:empty { display: none; }
+iframe { width: 100%; border: 0; flex: 1; min-height: 80vh; }

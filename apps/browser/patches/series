@@ -717,3 +717,7 @@
 0717-keep-mobile-settings-grid-in-shared-webui.patch
 0718-restore-windows-shield-page-actions.patch
 0719-bump-desktop-build-398.patch
+0720-offline-file-viewer-assets.patch
+0721-desktop-file-preview.patch
+0722-bump-file-preview-desktop-version.patch
+0723-bump-desktop-build-403.patch

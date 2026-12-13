@@ -5,6 +5,7 @@ module AegisRelease
   def self.native_inputs_digest(root = ROOT)
     names = command('git', 'ls-files', '--', 'apps/ios',
                     'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
+                    'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer',
                     'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json', cwd: root).lines.map(&:strip).sort
     require!(!names.empty?, 'Missing native source inputs')
     value = Digest::SHA256.new

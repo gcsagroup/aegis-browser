@@ -9,6 +9,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.client import HTTPConnection
+from pathlib import Path
 from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -67,6 +68,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         query = parse_qs(urlsplit(self.path).query)
+        if path == "/file-viewer/meeting.docx":
+            sample = Path(__file__).resolve().parents[1] / "Tests/Fixtures/file-viewer/meeting.docx"
+            return self.respond(200, sample.read_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                                {"Content-Disposition": 'attachment; filename="meeting.docx"'})
         if path in ("/enhancements/page", "/enhancements/frame"):
             html = """<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>网站增强验收</title>
 <script>window.aegisOrder=!!document.documentElement.dataset.early;

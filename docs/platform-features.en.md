@@ -82,6 +82,7 @@ Source: supported by source or the product contract. Partial: defined difference
 | System H.264 and AAC decoding | Source | Source | Source | System |
 | macOS passkey keychain access | Source | System | System | System |
 | Android web passkeys and credential selection | System | System | Source | System |
+| Offline file preview and safe opening | Source | Source | Source | Source |
 
 ## iOS scope and evidence
 
@@ -676,5 +677,13 @@ Runtime acceptance not completed for this item in this work。
 Source：[apps/ios/BrowserKit/BrowserWebView.swift](../apps/ios/BrowserKit/BrowserWebView.swift) · [docs/development/macos-media-cross-platform-approvals.zh-CN.md](../docs/development/macos-media-cross-platform-approvals.zh-CN.md)
 
 Runtime acceptance not completed for this item in this work。
+
+### Offline file preview and safe opening
+
+`offline-file-preview` — The local reader uses WebKit and opens RTF with system preview. iPhone Simulator tests covered rendering, external files, the picker and shared files.
+
+Source：[apps/ios/AegisApp/FilePreviewView.swift](../apps/ios/AegisApp/FilePreviewView.swift) · [apps/ios/Shared/FilePreviewItem.swift](../apps/ios/Shared/FilePreviewItem.swift)
+
+iOS Simulator evidence：[docs/audit/offline-file-preview-2026-12-13.zh-CN.md](../docs/audit/offline-file-preview-2026-12-13.zh-CN.md)
 
 Maintenance: edit the JSON, run `node scripts/check-platform-features.mjs --write` to generate all three pages, then run `node scripts/check-platform-features.mjs`. A new release-contract feature fails repository checks until every platform has a recorded status and explanation.

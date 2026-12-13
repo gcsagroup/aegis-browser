@@ -448,6 +448,7 @@ module AegisRelease
       # Copy only committed inputs; ignored local files must not enter the archive.
       tracked = AegisRelease.command('git', 'ls-files', '-z', 'apps/ios', 'scripts/release/ios_embedded_core.py',
                                      'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
+                                     'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer',
                                      'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json', cwd: request.root).split("\0")
       tracked.each do |relative|
         original = File.join(request.root, relative)
