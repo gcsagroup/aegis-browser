@@ -168,6 +168,33 @@ test('编辑器返回列表后选择器归位，恢复操作可定位到未选�
   assert.equal(requests.find(r => r.op === 'recover').document, 'old');
 });
 
+// 导入和两个编写入口共用原生按钮，隐藏的文件选择器不能多占一个键盘焦点。
+test('导入按钮同步打开文件选择器，取消后可再次打开并保留当前列表', async t => {
+  const {dom, requests} = await manager('zh-CN', false, '');
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+  const picker = doc.getElementById('import');
+  const trigger = doc.getElementById('import-script');
+  const actions = doc.querySelectorAll('#manager .settings-actions > button');
+  assert.deepEqual([...actions].map(button => button.id), ['new', 'new-ai', 'import-script']);
+  assert.equal(picker.hidden, true);
+  assert.equal(picker.type, 'file');
+  let opened = 0;
+  picker.addEventListener('click', event => {
+    event.preventDefault();
+    opened++;
+  });
+  trigger.focus();
+  trigger.click();
+  assert.equal(opened, 1);
+  picker.dispatchEvent(new dom.window.Event('cancel'));
+  trigger.click();
+  assert.equal(opened, 2);
+  assert.equal(doc.activeElement, trigger);
+  assert.equal(doc.getElementById('manager').hidden, false);
+  assert.deepEqual(requests.map(request => request.op), ['state']);
+});
+
 // 次要命令由原生浮层承载，回退以存储实际返回的历史为准，不能仅依赖修订号。
 test('更多操作仅在有历史时允许回退，点击命令收起浮层并提交当前版本', async t => {
   const {dom, state, requests} = await manager();

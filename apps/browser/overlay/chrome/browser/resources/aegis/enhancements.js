@@ -407,6 +407,8 @@ action("export", () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+// 三个入口共用原生按钮的焦点样式。文件选择须在点击事件内同步触发，保留用户激活。
+$("import-script").onclick = () => $("import").click();
 $("import").onchange = async () => {
   try {
     const f = $("import").files[0];

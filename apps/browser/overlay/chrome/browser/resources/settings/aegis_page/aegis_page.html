@@ -237,7 +237,12 @@
     <div id="manager">
       <section class="settings-card">
         <div class="settings-section-head"><div><h2>已安装脚本</h2></div>
-          <div class="settings-actions"><button id="new" class="primary">手动编写</button><button id="new-ai">AI 编写</button><label class="file">导入 .user.js<input type="file" id="import" aria-label="导入 .user.js" accept=".js,.user.js,text/javascript" /></label></div>
+          <div class="settings-actions">
+            <button id="new" class="primary">手动编写</button>
+            <button id="new-ai">AI 编写</button>
+            <button id="import-script" type="button">导入 .user.js</button>
+            <input type="file" id="import" accept=".js,.user.js,text/javascript" hidden />
+          </div>
         </div>
         <div class="settings-filters" id="script-filters" hidden><label>搜索脚本<input id="script-search" type="search" /></label><label>状态<select class="aegis-select" id="script-filter"><option value="all">全部</option><option value="enabled">已启用</option><option value="disabled">未启用</option></select></label></div>
         <div id="scripts"></div>
