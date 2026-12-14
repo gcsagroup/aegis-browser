@@ -1,0 +1,749 @@
+From ad2cde777faf44420d9c64c97b39821798e1068c Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Mon, 14 Dec 2026 14:02:48 +0800
+Subject: [PATCH] Hide the desktop forward button by default
+
+---
+ chrome/browser/resources/webui_toolbar/app.ts |  4 ++-
+ .../resources/webui_toolbar/browser_proxy.ts  |  2 ++
+ ...tp_dialog_controller_interactive_uitest.cc |  3 ++
+ .../single_client_preferences_sync_test.cc    | 10 +++---
+ .../ui/browser_focus_interactive_uitest.cc    |  5 +++
+ chrome/browser/ui/browser_ui_prefs.cc         |  3 +-
+ ...strip_collection_controller_browsertest.cc |  3 +-
+ ...button_accessibility_interactive_uitest.cc |  3 ++
+ .../toolbar_controller_interactive_uitest.cc  |  3 ++
+ .../views/toolbar/toolbar_view_browsertest.cc | 18 +++++++----
+ .../toolbar_view_interactive_uitest.cc        |  8 +++++
+ .../webui_toolbar_interactive_uitest.cc       | 11 ++++++-
+ .../webui_toolbar_web_view_browsertest.cc     | 19 +++++++++--
+ ...ure_promo_controller_interactive_uitest.cc |  5 +++
+ ..._promo_preconditions_interactive_uitest.cc |  4 +++
+ .../appearance_handler_browsertest.cc         |  7 ++--
+ .../customize_toolbar_handler_unittest.cc     | 32 +++++++++----------
+ .../browser/ui/webui/webui_toolbar/BUILD.gn   |  2 ++
+ .../webui/webui_toolbar/webui_toolbar_ui.cc   | 29 +++++++++--------
+ .../webui_toolbar_ui_browsertest.cc           | 20 ++++++++++++
+ .../webui/settings/appearance_page_test.ts    |  3 +-
+ .../webui/webui_toolbar/toolbar_app_test.ts   | 15 +++++++++
+ 22 files changed, 158 insertions(+), 51 deletions(-)
+
+diff --git a/chrome/browser/resources/webui_toolbar/app.ts b/chrome/browser/resources/webui_toolbar/app.ts
+index 50194f2698dd0a0d5bbc3768166523453511cb59..83355645abe08cbb8395e2e8e67f6199c31d93c0 100644
+--- a/chrome/browser/resources/webui_toolbar/app.ts
++++ b/chrome/browser/resources/webui_toolbar/app.ts
+@@ -189,7 +189,9 @@ export class ToolbarAppElement extends AppElementBase {
+       },
+       forwardButtonState: {
+         enabled: this.initialState_.getBoolean(ToolbarStateKey.FORWARD_BUTTON_ENABLED),
+-        shouldBeShown: true,
++        // 首帧即按工具栏布局显示，导航历史只决定按钮能否点击。
++        shouldBeShown: this.initialState_.getBoolean(
++            ToolbarStateKey.FORWARD_BUTTON_SHOULD_BE_SHOWN),
+         isContextMenuVisible: false,
+       },
+       windowIsMaximizedOrFullscreen: false,
+diff --git a/chrome/browser/resources/webui_toolbar/browser_proxy.ts b/chrome/browser/resources/webui_toolbar/browser_proxy.ts
+index d5e7a540732893ddc2c312bb411a300b9ce77a8b..6e75a88e86270a92dbbcf574f6f211dd2b162eeb 100644
+--- a/chrome/browser/resources/webui_toolbar/browser_proxy.ts
++++ b/chrome/browser/resources/webui_toolbar/browser_proxy.ts
+@@ -55,6 +55,7 @@ export enum ToolbarStateKey {
+   RELOAD_CAN_SHOW_MENU = 'reloadCanShowMenu',
+   BACK_BUTTON_ENABLED = 'backButtonEnabled',
+   FORWARD_BUTTON_ENABLED = 'forwardButtonEnabled',
++  FORWARD_BUTTON_SHOULD_BE_SHOWN = 'forwardButtonShouldBeShown',
+   HOME_BUTTON_SHOULD_BE_SHOWN = 'homeButtonShouldBeShown',
+   BATTERY_SAVER_BUTTON_VISIBLE = 'batterySaverButtonVisible',
+   LAYOUT_CONSTANTS_VERSION = 'layoutConstantsVersion',
+@@ -74,6 +75,7 @@ export interface ToolbarFlatStateSchema {
+   [ToolbarStateKey.RELOAD_CAN_SHOW_MENU]: boolean;
+   [ToolbarStateKey.BACK_BUTTON_ENABLED]: boolean;
+   [ToolbarStateKey.FORWARD_BUTTON_ENABLED]: boolean;
++  [ToolbarStateKey.FORWARD_BUTTON_SHOULD_BE_SHOWN]: boolean;
+   [ToolbarStateKey.HOME_BUTTON_SHOULD_BE_SHOWN]: boolean;
+   [ToolbarStateKey.BATTERY_SAVER_BUTTON_VISIBLE]: boolean;
+   [ToolbarStateKey.LAYOUT_CONSTANTS_VERSION]: number;
+diff --git a/chrome/browser/ssl/ask_before_http_dialog_controller_interactive_uitest.cc b/chrome/browser/ssl/ask_before_http_dialog_controller_interactive_uitest.cc
+index 77c38e878d85b52f74561ad172b57fd4fc0a8c14..58340d9eddce00e94d1864bfdd734de33882f78f 100644
+--- a/chrome/browser/ssl/ask_before_http_dialog_controller_interactive_uitest.cc
++++ b/chrome/browser/ssl/ask_before_http_dialog_controller_interactive_uitest.cc
+@@ -602,6 +602,9 @@ IN_PROC_BROWSER_TEST_P(AskBeforeHttpDialogControllerUiTest,
+ // the warning dialog should be showing.
+ IN_PROC_BROWSER_TEST_P(AskBeforeHttpDialogControllerUiTest,
+                        FailedUpgrade_WarningShown_BackForwardNavigations) {
++  // 在本次测试使用的窗口中固定前进按钮，验证再次访问 HTTP 时的提示。
++  GetBrowser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                     true);
+   DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kTestTab);
+ 
+   GURL http_url = http_server()->GetURL("bad-https.com", "/simple.html");
+diff --git a/chrome/browser/sync/test/integration/single_client_preferences_sync_test.cc b/chrome/browser/sync/test/integration/single_client_preferences_sync_test.cc
+index 6df7cadb3d403c7ffa27952ee34cb142cacc022b..ab63cea11cf0503bf99cd34d20dfb81e4f9f3c3a 100644
+--- a/chrome/browser/sync/test/integration/single_client_preferences_sync_test.cc
++++ b/chrome/browser/sync/test/integration/single_client_preferences_sync_test.cc
+@@ -1576,19 +1576,19 @@ IN_PROC_BROWSER_TEST_P(SingleClientTrackedPreferencesSyncTest,
+   ASSERT_FALSE(
+       GetSyncService(0)->GetActiveDataTypes().Has(syncer::PREFERENCES));
+ 
+-  // Default value.
+-  ASSERT_TRUE(GetPrefs(0)->GetBoolean(kUnprotectedPrefName));
++  // 前进按钮默认收起；本地固定后，账号的显式隐藏选择仍可同步覆盖。
++  ASSERT_FALSE(GetPrefs(0)->GetBoolean(kUnprotectedPrefName));
+ 
+-  GetPrefs(0)->SetBoolean(kUnprotectedPrefName, false);
++  GetPrefs(0)->SetBoolean(kUnprotectedPrefName, true);
+   InjectPreferenceToFakeServer(syncer::PREFERENCES, kUnprotectedPrefName,
+-                               base::Value(true));
++                               base::Value(false));
+ 
+   // Enable Sync.
+   ASSERT_TRUE(SetupSync());
+   ASSERT_TRUE(GetSyncService(0)->GetActiveDataTypes().Has(syncer::PREFERENCES));
+ 
+   // Fake server value is synced to the account store and overrides local value.
+-  ASSERT_TRUE(GetPrefs(0)->GetBoolean(kUnprotectedPrefName));
++  ASSERT_FALSE(GetPrefs(0)->GetBoolean(kUnprotectedPrefName));
+ 
+   CommitToDiskAndWait();
+ 
+diff --git a/chrome/browser/ui/browser_focus_interactive_uitest.cc b/chrome/browser/ui/browser_focus_interactive_uitest.cc
+index adcba09e1ed64c1feb25940550b78ca799778cb3..ff7f63da2e1135f6b752beeef62feff79fe4178f 100644
+--- a/chrome/browser/ui/browser_focus_interactive_uitest.cc
++++ b/chrome/browser/ui/browser_focus_interactive_uitest.cc
+@@ -49,6 +49,7 @@
+ #include "chrome/browser/ui/views/toolbar/webui_toolbar_web_view.h"
+ #include "chrome/browser/ui/waap/initial_web_ui_manager.h"
+ #include "chrome/common/chrome_paths.h"
++#include "chrome/common/pref_names.h"
+ #include "chrome/common/url_constants.h"
+ #include "chrome/test/base/chrome_test_utils.h"
+ #include "chrome/test/base/in_process_browser_test.h"
+@@ -59,6 +60,7 @@
+ #include "components/omnibox/browser/autocomplete_match_type.h"
+ #include "components/omnibox/browser/omnibox_client.h"
+ #include "components/omnibox/common/omnibox_features.h"
++#include "components/prefs/pref_service.h"
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_view_host.h"
+@@ -984,6 +986,9 @@ IN_PROC_BROWSER_TEST_F(BrowserFocusTest, OmniboxFocusesOnNewTab) {
+ // causes the omnibox to *not* get focus when going back to a new tab page via
+ // the history. Update this test when the bug is fixed.
+ IN_PROC_BROWSER_TEST_F(BrowserFocusTest, OmniboxFocusStateAcrossHistory) {
++  // 验证点击已固定的前进按钮时，地址栏与页面之间的焦点转移。
++  browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                  true);
+   const GURL title1_url = embedded_test_server()->GetURL("/title1.html");
+   const GURL ntp_url = chrome::ChromeUINewTabURLAsGURL();
+   RunTestSequence(
+diff --git a/chrome/browser/ui/browser_ui_prefs.cc b/chrome/browser/ui/browser_ui_prefs.cc
+index d2264ce903105d12d76e111befbc55e8ce4428c9..91b9d4658a12731e700e9fa6533b1ce5f979bab9 100644
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -129,7 +129,8 @@ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(prefs::kSplitViewDragAndDropEnabled, true,
+                                 pref_registration_flags);
+ 
+-  registry->RegisterBooleanPref(prefs::kShowForwardButton, true,
++  // 默认收起前进按钮；用户显式固定后，继续沿用其已保存的工具栏布局。
++  registry->RegisterBooleanPref(prefs::kShowForwardButton, false,
+                                 pref_registration_flags);
+   registry->RegisterInt64Pref(prefs::kBookmarkBarHoverCount, 0);
+   registry->RegisterInt64Pref(prefs::kBookmarkBarNavigationCount, 0);
+diff --git a/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller_browsertest.cc b/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller_browsertest.cc
+index fae444245bbc7943312598dc153d696d1e337168..3c4ec82bb3000cf6dfe0301cd17856e238429fd6 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller_browsertest.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_strip_collection_controller_browsertest.cc
+@@ -287,7 +287,8 @@ IN_PROC_BROWSER_TEST_P(TabStripCollectionControllerBrowserTest,
+       browser_view->toolbar_button_provider();
+   EXPECT_TRUE(toolbar->IsDrawn());
+   EXPECT_TRUE(button_provider->GetBackButton()->IsDrawn());
+-  EXPECT_TRUE(toolbar->forward_button()->IsDrawn());
++  // 全屏下展示默认工具栏时，前进按钮仍应保持隐藏。
++  EXPECT_FALSE(toolbar->forward_button()->IsDrawn());
+   if (toolbar->reload_button()) {
+     EXPECT_TRUE(toolbar->reload_button()->IsDrawn());
+   } else {
+diff --git a/chrome/browser/ui/views/toolbar/forward_button_accessibility_interactive_uitest.cc b/chrome/browser/ui/views/toolbar/forward_button_accessibility_interactive_uitest.cc
+index 7af70b51512b96fac5400fdee9c3957196c7cf8e..8d42d2c3b4d3c86c8928a0731194e59ec3fd70cf 100644
+--- a/chrome/browser/ui/views/toolbar/forward_button_accessibility_interactive_uitest.cc
++++ b/chrome/browser/ui/views/toolbar/forward_button_accessibility_interactive_uitest.cc
+@@ -49,6 +49,9 @@ class ForwardButtonAccessibilityTest : public ToolbarAccessibilityTest {
+ 
+   void SetUpOnMainThread() override {
+     ToolbarAccessibilityTest::SetUpOnMainThread();
++    // 此组用例通过可见的前进按钮验证鼠标、菜单和无障碍树。
++    browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                    true);
+     WaitForInitialWebUI();
+     ConfigureAccessibilityForWebUITest(GetParam());
+   }
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_controller_interactive_uitest.cc b/chrome/browser/ui/views/toolbar/toolbar_controller_interactive_uitest.cc
+index ce518387809ad9122ffad5e99ffff916b79c3826..b24da398feaca351f7293058cf39ba0f7e25ab98 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_controller_interactive_uitest.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_controller_interactive_uitest.cc
+@@ -95,6 +95,9 @@ class ToolbarControllerUiTest : public InteractiveFeaturePromoTest,
+     ASSERT_TRUE(embedded_test_server()->InitializeAndListen());
+     embedded_test_server()->StartAcceptingConnections();
+     InteractiveFeaturePromoTest::SetUpOnMainThread();
++    // 固定前进按钮作为响应式布局的溢出对象，确保窗口缩小时产生菜单项。
++    browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                    true);
+     browser_view_ = BrowserView::GetBrowserViewForBrowser(browser());
+     PinnedToolbarActionsModel* const actions_model =
+         PinnedToolbarActionsModel::Get(browser()->GetProfile());
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view_browsertest.cc b/chrome/browser/ui/views/toolbar/toolbar_view_browsertest.cc
+index 46a98f1f6ba654c1f5ccda08a0c3e98d7df79066..18924450eaa98cbbf6ebc5dd6c0b11832b63f64a 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view_browsertest.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view_browsertest.cc
+@@ -79,15 +79,17 @@ void WaitForTrackedElementNotVisible(BrowserWindowInterface* browser,
+ }  // namespace
+ 
+ IN_PROC_BROWSER_TEST_F(ToolbarViewUnitTest, ForwardButtonVisibility) {
+-  // Forward button should be visible by default.
++  // 默认工具栏省略前进按钮，显式固定后显示，清除自定义后恢复默认。
++  PrefService* prefs = browser()->GetProfile()->GetPrefs();
++  EXPECT_FALSE(prefs->GetBoolean(prefs::kShowForwardButton));
++  WITH_SCOPE(WaitForTrackedElementNotVisible(browser(),
++                                             kToolbarForwardButtonElementId));
++
++  prefs->SetBoolean(prefs::kShowForwardButton, true);
+   WITH_SCOPE(
+       WaitForTrackedElementVisible(browser(), kToolbarForwardButtonElementId));
+ 
+-  BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser());
+-
+-  browser_view->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
+-                                                     false);
+-  // Now it should disappear
++  prefs->ClearPref(prefs::kShowForwardButton);
+   WITH_SCOPE(WaitForTrackedElementNotVisible(browser(),
+                                              kToolbarForwardButtonElementId));
+ }
+@@ -169,6 +171,8 @@ IN_PROC_BROWSER_TEST_F(ToolbarViewUnitTest,
+ 
+ IN_PROC_BROWSER_TEST_F(ToolbarViewUnitTest,
+                        IsPositionInWindowCaption_OnButton) {
++  browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                  true);
+   WITH_SCOPE(
+       WaitForTrackedElementVisible(browser(), kToolbarForwardButtonElementId));
+ 
+@@ -188,6 +192,8 @@ IN_PROC_BROWSER_TEST_F(ToolbarViewUnitTest,
+ 
+ IN_PROC_BROWSER_TEST_F(ToolbarViewUnitTest,
+                        IsPositionInWindowCaption_BelowButton) {
++  browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                  true);
+   WITH_SCOPE(
+       WaitForTrackedElementVisible(browser(), kToolbarForwardButtonElementId));
+ 
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view_interactive_uitest.cc b/chrome/browser/ui/views/toolbar/toolbar_view_interactive_uitest.cc
+index bca89fa7bc01a406aeebd81db8516f36c0c3cd28..aa6c08c422b56201992601914d358bd8843b60c3 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view_interactive_uitest.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view_interactive_uitest.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/bookmarks/bookmark_model_factory.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/ui/browser_command_controller.h"
+@@ -38,6 +39,7 @@
+ #include "chrome/browser/ui/views/toolbar/webui_toolbar_web_view.h"
+ #include "chrome/browser/ui/waap/initial_web_ui_manager.h"
+ #include "chrome/common/chrome_features.h"
++#include "chrome/common/pref_names.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "chrome/test/base/chrome_test_utils.h"
+ #include "chrome/test/base/in_process_browser_test.h"
+@@ -47,6 +49,7 @@
+ #include "chrome/test/interaction/interactive_browser_test.h"
+ #include "components/bookmarks/browser/bookmark_model.h"
+ #include "components/bookmarks/browser/bookmark_utils.h"
++#include "components/prefs/pref_service.h"
+ #include "components/strings/grit/components_strings.h"
+ #include "content/public/browser/focused_node_details.h"
+ #include "content/public/browser/navigation_controller.h"
+@@ -203,6 +206,9 @@ class ToolbarViewTest : public ToolbarAccessibilityTest {
+ 
+ void ToolbarViewTest::RunToolbarCycleFocusTest(
+     BrowserWindowInterface* browser) {
++  // 焦点遍历覆盖手动固定的前进按钮。
++  browser->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                true);
+   // Navigate to a few URLs so that the back and forward buttons are enabled
+   // and focusable.
+   ASSERT_TRUE(embedded_test_server()->Start());
+@@ -341,6 +347,8 @@ IN_PROC_BROWSER_TEST_P(ToolbarViewTest, ToolbarCycleFocusWithBookmarkBar) {
+ }
+ 
+ IN_PROC_BROWSER_TEST_P(ToolbarViewTest, BackForwardButtonUpdate) {
++  browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                  true);
+   DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kWebContentsId);
+   ASSERT_TRUE(embedded_test_server()->Start());
+   const GURL url = embedded_test_server()->GetURL("/title1.html");
+diff --git a/chrome/browser/ui/views/toolbar/webui_toolbar_interactive_uitest.cc b/chrome/browser/ui/views/toolbar/webui_toolbar_interactive_uitest.cc
+index beb2399a15bce9f18072fae71db2ce0f149b2a66..20752705d8df50d5f0012cdb3152850a811a3efa 100644
+--- a/chrome/browser/ui/views/toolbar/webui_toolbar_interactive_uitest.cc
++++ b/chrome/browser/ui/views/toolbar/webui_toolbar_interactive_uitest.cc
+@@ -2407,7 +2407,9 @@ class WebUIToolbarFocusInteractiveUiTestBase
+     // Ignore window activation/deactivation changes to make Chrome-internal
+     // focus unaffected by OS events during test execution.
+     views::DisableActivationChangeHandlingForTests();
+-    // Enable/pin home and split-tabs buttons so they can be focused.
++    // 焦点遍历覆盖手动固定的前进、主页和分屏按钮。
++    browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                    true);
+     browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowHomeButton,
+                                                     true);
+     browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kPinSplitTabButton,
+@@ -3053,6 +3055,13 @@ class WebUIToolbarFullyEnabledInteractiveUiTest
+   }
+   ~WebUIToolbarFullyEnabledInteractiveUiTest() override = default;
+ 
++  void SetUpOnMainThread() override {
++    WebUIToolbarWebViewTestBase::SetUpOnMainThread();
++    // 溢出菜单用例将前进作为固定项，验证窄窗口中的顺序和可用状态。
++    browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                    true);
++  }
++
+   // Disables animations in the WebUI toolbar of browser(). Returns true on
+   // success.
+   //
+diff --git a/chrome/browser/ui/views/toolbar/webui_toolbar_web_view_browsertest.cc b/chrome/browser/ui/views/toolbar/webui_toolbar_web_view_browsertest.cc
+index e4f1dad0667937b47c256010a5633a85cf872d9e..57e15a84c8256f35367e33ccf41f0c14b8ffaccf 100644
+--- a/chrome/browser/ui/views/toolbar/webui_toolbar_web_view_browsertest.cc
++++ b/chrome/browser/ui/views/toolbar/webui_toolbar_web_view_browsertest.cc
+@@ -434,6 +434,8 @@ class WebUIToolbarWebViewPixelBrowserTest : public WebUIToolbarWebViewTestBase {
+ };
+ 
+ IN_PROC_BROWSER_TEST_F(WebUIToolbarWebViewPixelBrowserTest, Accessibility) {
++  browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                  true);
+   content::ScopedAccessibilityModeOverride mode_override(ui::kAXModeComplete);
+   ui::TrackedElement* element = nullptr;
+   WebUIToolbarWebView* webui_toolbar_view = nullptr;
+@@ -692,6 +694,8 @@ IN_PROC_BROWSER_TEST_F(WebUIToolbarWebViewPixelBrowserTest,
+ // TODO(crbug.com/539404715): Deflake and re-enable.
+ IN_PROC_BROWSER_TEST_F(WebUIToolbarWebViewPixelBrowserTest,
+                        DISABLED_CheckForwardButtonColor) {
++  browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                  true);
+   ui::TrackedElement* element = nullptr;
+   WebUIToolbarWebView* webui_toolbar_view = nullptr;
+   views::WebView* web_view = nullptr;
+@@ -887,7 +891,10 @@ IN_PROC_BROWSER_TEST_F(WebUIToolbarWebViewPixelBrowserTest,
+                                      &webui_toolbar_view, &web_view,
+                                      browser()));
+ 
+-  // Check initial state: Buttons should be visible but disabled.
++  // 默认前进按钮不占位；显式固定后才能测试其可见性和导航状态。
++  ASSERT_TRUE(WaitForTrackedElements({kToolbarBackButtonElementId},
++                                     {kToolbarForwardButtonElementId}));
++  PinButton(browser(), web_view, prefs::kShowForwardButton);
+   EXPECT_TRUE(WaitForButtonVisible(web_view->GetWebContents(), kBackSelector));
+   EXPECT_EQ("true",
+             content::EvalJs(web_view->GetWebContents(),
+@@ -6115,6 +6122,13 @@ class WebUIToolbarFullyEnabledBrowserTest
+             {}) {
+   }
+ 
++  void SetUpOnMainThread() override {
++    WebUIToolbarWebViewBrowserTest::SetUpOnMainThread();
++    // 响应式测试使用固定的前进按钮测量各控件的宽度和溢出顺序。
++    browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                    true);
++  }
++
+   // Waits until all the controls identified by `selectors` are visible. Also
+   // verifies that the location-bar is visible and doesn't have the flex-grow
+   // property. Returns false on failure.
+@@ -6643,8 +6657,7 @@ IN_PROC_BROWSER_TEST_F(WebUIToolbarFullyEnabledBrowserTest,
+ // preferred size while home is hidden.
+ IN_PROC_BROWSER_TEST_F(WebUIToolbarFullyEnabledBrowserTest,
+                        ResponsiveNavigationControlsPinUnpinControl) {
+-  // Pin home button. Forward button is pinned by default. Avatar is always
+-  // visible.
++  // 测试夹具已固定前进按钮。固定主页按钮以测试两者的溢出顺序。
+   browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowHomeButton, true);
+ 
+   // Wait for expected buttons to be visible.
+diff --git a/chrome/browser/ui/views/user_education/impl/browser_feature_promo_controller_interactive_uitest.cc b/chrome/browser/ui/views/user_education/impl/browser_feature_promo_controller_interactive_uitest.cc
+index 6939530fb9878b5f6451fd8890905c0447e66bab..16d833dfa909051b50f25af2eb81c08761cc9ab0 100644
+--- a/chrome/browser/ui/views/user_education/impl/browser_feature_promo_controller_interactive_uitest.cc
++++ b/chrome/browser/ui/views/user_education/impl/browser_feature_promo_controller_interactive_uitest.cc
+@@ -17,6 +17,7 @@
+ #include "base/time/time.h"
+ #include "chrome/browser/autocomplete/chrome_autocomplete_scheme_classifier.h"
+ #include "chrome/browser/browser_process.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -45,6 +46,7 @@
+ #include "chrome/test/user_education/interactive_feature_promo_test.h"
+ #include "components/feature_engagement/public/feature_constants.h"
+ #include "components/omnibox/browser/autocomplete_input.h"
++#include "components/prefs/pref_service.h"
+ #include "components/user_education/common/feature_promo/feature_promo_controller.h"
+ #include "components/user_education/common/feature_promo/feature_promo_handle.h"
+ #include "components/user_education/common/feature_promo/feature_promo_result.h"
+@@ -737,6 +739,9 @@ class BrowserFeaturePromoControllerOverflowUiTest
+ 
+ IN_PROC_BROWSER_TEST_F(BrowserFeaturePromoControllerOverflowUiTest,
+                        PromoExemptFromToolbarNotCollapsed) {
++  // 前进按钮作为溢出判据，必须先固定才会参与工具栏布局。
++  browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                  true);
+   RunTestSequence(
+       WaitForShow(kBrowserViewElementId),
+       WithView(
+diff --git a/chrome/browser/ui/views/user_education/impl/browser_feature_promo_preconditions_interactive_uitest.cc b/chrome/browser/ui/views/user_education/impl/browser_feature_promo_preconditions_interactive_uitest.cc
+index 78dff6114ef1e09fbffe6d372691b9f5d0c46103..84de61e891fc0d9944068d38831fe49424342dd2 100644
+--- a/chrome/browser/ui/views/user_education/impl/browser_feature_promo_preconditions_interactive_uitest.cc
++++ b/chrome/browser/ui/views/user_education/impl/browser_feature_promo_preconditions_interactive_uitest.cc
+@@ -32,6 +32,7 @@
+ #include "chrome/browser/ui/views/frame/contents_web_view.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_controller.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
++#include "chrome/common/pref_names.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "chrome/test/base/interactive_test_utils.h"
+ #include "chrome/test/interaction/interactive_browser_test.h"
+@@ -323,6 +324,9 @@ class ToolbarNotCollapsedPreconditionUiTest
+ 
+ IN_PROC_BROWSER_TEST_F(ToolbarNotCollapsedPreconditionUiTest,
+                        ToolbarExpandedAndCollapsed) {
++  // 前进按钮作为溢出判据，必须先固定才会参与工具栏布局。
++  browser()->GetProfile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton,
++                                                  true);
+   RunTestSequence(
+       CheckView(
+           kBrowserViewElementId,
+diff --git a/chrome/browser/ui/webui/settings/appearance_handler_browsertest.cc b/chrome/browser/ui/webui/settings/appearance_handler_browsertest.cc
+index ca3e09095dbc0cc658703486d055d039c0c830c7..4a477f61fc759df8bd0cde2580b9cf1c74ba474e 100644
+--- a/chrome/browser/ui/webui/settings/appearance_handler_browsertest.cc
++++ b/chrome/browser/ui/webui/settings/appearance_handler_browsertest.cc
+@@ -55,15 +55,16 @@ IN_PROC_BROWSER_TEST_F(AppearanceHandlerTest,
+ 
+ IN_PROC_BROWSER_TEST_F(AppearanceHandlerTest, ResetPinnedToolbarActions) {
+   PrefService* prefs = browser()->GetProfile()->GetPrefs();
++  // 从外观设置恢复默认时，应收起用户手动固定的前进按钮。
+   prefs->SetBoolean(prefs::kShowHomeButton, true);
+-  prefs->SetBoolean(prefs::kShowForwardButton, false);
++  prefs->SetBoolean(prefs::kShowForwardButton, true);
+ 
+   PinnedToolbarActionsModel* const actions_model =
+       PinnedToolbarActionsModel::Get(browser()->GetProfile());
+   actions_model->UpdatePinnedState(kActionSidePanelShowBookmarks, true);
+ 
+   EXPECT_TRUE(prefs->GetBoolean(prefs::kShowHomeButton));
+-  EXPECT_FALSE(prefs->GetBoolean(prefs::kShowForwardButton));
++  EXPECT_TRUE(prefs->GetBoolean(prefs::kShowForwardButton));
+   EXPECT_EQ(2u, actions_model->PinnedActionIds().size());
+ 
+   base::ListValue args;
+@@ -75,7 +76,7 @@ IN_PROC_BROWSER_TEST_F(AppearanceHandlerTest, ResetPinnedToolbarActions) {
+                             std::move(args));
+ 
+   EXPECT_FALSE(prefs->GetBoolean(prefs::kShowHomeButton));
+-  EXPECT_TRUE(prefs->GetBoolean(prefs::kShowForwardButton));
++  EXPECT_FALSE(prefs->GetBoolean(prefs::kShowForwardButton));
+   ASSERT_EQ(1u, actions_model->PinnedActionIds().size());
+   EXPECT_EQ(kActionShowChromeLabs, actions_model->PinnedActionIds()[0]);
+ }
+diff --git a/chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler_unittest.cc b/chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler_unittest.cc
+index 83f03e16b5a4d4068c63621e9fe363998b973256..5c6ea4b82c0bd996f8a6e9f836843c666862f70b 100644
+--- a/chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler_unittest.cc
++++ b/chrome/browser/ui/webui/side_panel/customize_chrome/customize_toolbar/customize_toolbar_handler_unittest.cc
+@@ -214,16 +214,16 @@ TEST_F(CustomizeToolbarHandlerTest, PinHome) {
+ }
+ 
+ TEST_F(CustomizeToolbarHandlerTest, PinForward) {
+-  ASSERT_EQ(true, profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
++  // 前进按钮默认收起，用户可从工具栏自定义面板固定或取消固定。
++  ASSERT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
+ 
+   handler().PinAction(side_panel::customize_chrome::mojom::ActionId::kForward,
+-                      false);
+-  EXPECT_EQ(false,
+-            profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
++                      true);
++  EXPECT_TRUE(profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
+ 
+   handler().PinAction(side_panel::customize_chrome::mojom::ActionId::kForward,
+-                      true);
+-  EXPECT_EQ(true, profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
++                      false);
++  EXPECT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
+ }
+ 
+ TEST_F(CustomizeToolbarHandlerTest, PinSplitTab) {
+@@ -270,15 +270,16 @@ TEST_F(CustomizeToolbarHandlerTest, ForwardPrefUpdated) {
+       .Times(2)
+       .WillRepeatedly(DoAll(SaveArg<0>(&id), SaveArg<1>(&pin)));
+ 
+-  profile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton, false);
++  // 偏好在面板外改变时，两次真实状态切换都应通知面板。
++  profile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton, true);
+   mock_page_.FlushForTesting();
+   EXPECT_EQ(id, side_panel::customize_chrome::mojom::ActionId::kForward);
+-  EXPECT_EQ(pin, false);
++  EXPECT_TRUE(pin);
+ 
+-  profile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton, true);
++  profile()->GetPrefs()->SetBoolean(prefs::kShowForwardButton, false);
+   mock_page_.FlushForTesting();
+   EXPECT_EQ(id, side_panel::customize_chrome::mojom::ActionId::kForward);
+-  EXPECT_EQ(pin, true);
++  EXPECT_FALSE(pin);
+ }
+ 
+ TEST_F(CustomizeToolbarHandlerTest, SplitTabPrefUpdated) {
+@@ -311,10 +312,9 @@ TEST_F(CustomizeToolbarHandlerTest, GetIsCustomizedForNonPinnedActions) {
+             .PinnedToolbarActionsModel::ResetToDefault();
+       });
+ 
+-  // Initially, everything is default.
+-  // Home: False, Forward: True, SplitTab: False
++  // 这三项默认均未固定；显式固定后，重置应恢复相同的默认状态。
+   ASSERT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kShowHomeButton));
+-  ASSERT_TRUE(profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
++  ASSERT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
+   ASSERT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kPinSplitTabButton));
+ 
+   {
+@@ -328,13 +328,13 @@ TEST_F(CustomizeToolbarHandlerTest, GetIsCustomizedForNonPinnedActions) {
+   handler().PinAction(side_panel::customize_chrome::mojom::ActionId::kHome,
+                       true);
+   handler().PinAction(side_panel::customize_chrome::mojom::ActionId::kForward,
+-                      false);
++                      true);
+   handler().PinAction(side_panel::customize_chrome::mojom::ActionId::kSplitTab,
+                       true);
+ 
+   // Verify all prefs changed.
+   EXPECT_TRUE(profile()->GetPrefs()->GetBoolean(prefs::kShowHomeButton));
+-  EXPECT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
++  EXPECT_TRUE(profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
+   EXPECT_TRUE(profile()->GetPrefs()->GetBoolean(prefs::kPinSplitTabButton));
+ 
+   // Verify GetIsCustomized returns true.
+@@ -350,7 +350,7 @@ TEST_F(CustomizeToolbarHandlerTest, GetIsCustomizedForNonPinnedActions) {
+ 
+   // Verify all reset to default.
+   EXPECT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kShowHomeButton));
+-  EXPECT_TRUE(profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
++  EXPECT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kShowForwardButton));
+   EXPECT_FALSE(profile()->GetPrefs()->GetBoolean(prefs::kPinSplitTabButton));
+ 
+   // Verify GetIsCustomized returns false.
+diff --git a/chrome/browser/ui/webui/webui_toolbar/BUILD.gn b/chrome/browser/ui/webui/webui_toolbar/BUILD.gn
+index 702d7d43e22b6652260da9a0a00a060f82221194..d804c1030c0d3fdcb68a513beb5bdd96077fb69e 100644
+--- a/chrome/browser/ui/webui/webui_toolbar/BUILD.gn
++++ b/chrome/browser/ui/webui/webui_toolbar/BUILD.gn
+@@ -107,6 +107,7 @@ source_set("impl") {
+     "//chrome/browser/ui/webui/searchbox",
+     "//chrome/browser/ui/webui/util",
+     "//components/omnibox/browser:vector_icons",
++    "//components/prefs",
+     "//components/user_education/webui",
+     "//ui/base",
+   ]
+@@ -183,6 +184,7 @@ source_set("browser_tests") {
+     "//chrome/browser/ui/webui:theme_colors_source_manager",
+     "//chrome/browser/ui/webui:webui_util",
+     "//chrome/test:test_support",
++    "//components/prefs",
+     "//testing/gtest",
+     "//url",
+   ]
+diff --git a/chrome/browser/ui/webui/webui_toolbar/webui_toolbar_ui.cc b/chrome/browser/ui/webui/webui_toolbar/webui_toolbar_ui.cc
+index e6ae2177f39e2056897bb85561f6e163b46c4140..9c0f8a0a2c994ff67b860f79dd4b7e30df8c4a1b 100644
+--- a/chrome/browser/ui/webui/webui_toolbar/webui_toolbar_ui.cc
++++ b/chrome/browser/ui/webui/webui_toolbar/webui_toolbar_ui.cc
+@@ -48,6 +48,7 @@
+ #include "chrome/browser/ui/webui/webui_toolbar/webui_toolbar_extensions_container.h"
+ #include "chrome/browser/ui/webui/webui_toolbar/webui_toolbar_layout_css_helper.h"
+ #include "chrome/common/chrome_features.h"
++#include "chrome/common/pref_names.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "chrome/grit/branded_strings.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -61,6 +62,7 @@
+ #include "components/contextual_search/contextual_search_service.h"
+ #include "components/contextual_search/contextual_search_session_handle.h"
+ #include "components/favicon_base/favicon_url_parser.h"
++#include "components/prefs/pref_service.h"
+ #include "components/strings/grit/components_strings.h"
+ #include "components/user_education/webui/help_bubble_handler.h"
+ #include "content/public/browser/navigation_handle.h"
+@@ -95,6 +97,7 @@ constexpr char kIsNavigationLoading[] = "isNavigationLoading";
+ constexpr char kReloadCanShowMenu[] = "reloadCanShowMenu";
+ constexpr char kBackButtonEnabled[] = "backButtonEnabled";
+ constexpr char kForwardButtonEnabled[] = "forwardButtonEnabled";
++constexpr char kForwardButtonShouldBeShown[] = "forwardButtonShouldBeShown";
+ constexpr char kHomeButtonShouldBeShown[] = "homeButtonShouldBeShown";
+ constexpr char kBatterySaverButtonVisible[] = "batterySaverButtonVisible";
+ constexpr char kLayoutConstantsVersion[] = "layoutConstantsVersion";
+@@ -126,7 +129,8 @@ constexpr char kCanShowAvatarForProfile[] = "canShowAvatarForProfile";
+ // dictionary values.
+ // TODO(crbug.com/530370659): Replaced with mojom struct for type safety.
+ void PopulateInitialState(base::DictValue& dict,
+-                          WebUIToolbarUI::DependencyProvider* provider) {
++                          WebUIToolbarUI::DependencyProvider* provider,
++                          const PrefService& profile_prefs) {
+   dict.Set(
+       kInitialWebUISurfaceSyncEnabled,
+       base::FeatureList::IsEnabled(blink::features::kInitialWebUISurfaceSync));
+@@ -139,6 +143,9 @@ void PopulateInitialState(base::DictValue& dict,
+     dict.Set(kReloadCanShowMenu, false);
+     dict.Set(kBackButtonEnabled, false);
+     dict.Set(kForwardButtonEnabled, false);
++    // 窗口尚在预热时，从所属用户配置恢复固定状态，避免首帧按钮跳动。
++    dict.Set(kForwardButtonShouldBeShown,
++             profile_prefs.GetBoolean(prefs::kShowForwardButton));
+     dict.Set(kHomeButtonShouldBeShown, false);
+     dict.Set(kBatterySaverButtonVisible, false);
+     dict.Set(kLayoutConstantsVersion, 0);
+@@ -158,13 +165,14 @@ void PopulateInitialState(base::DictValue& dict,
+     dict.Set(kBackButtonEnabled,
+              state->back_forward_control_state->back_button_state &&
+                  state->back_forward_control_state->back_button_state->enabled);
+-    dict.Set(
+-        kForwardButtonEnabled,
+-        state->back_forward_control_state->forward_button_state &&
+-            state->back_forward_control_state->forward_button_state->enabled);
++    const auto& forward =
++        state->back_forward_control_state->forward_button_state;
++    dict.Set(kForwardButtonEnabled, forward && forward->enabled);
++    dict.Set(kForwardButtonShouldBeShown, forward && forward->should_be_shown);
+   } else {
+     dict.Set(kBackButtonEnabled, false);
+     dict.Set(kForwardButtonEnabled, false);
++    dict.Set(kForwardButtonShouldBeShown, false);
+   }
+   if (state->home_control_state) {
+     dict.Set(kHomeButtonShouldBeShown,
+@@ -509,19 +517,14 @@ void WebUIToolbarUI::WebUIRenderFrameCreated(content::RenderFrameHost* rfh) {
+   auto* user_data = WebUIToolbarUIDependencyProviderUserData::FromWebContents(
+       web_ui()->GetWebContents());
+   base::DictValue values;
+-  if (user_data) {
+-    auto* provider_user_data = user_data->provider();
+-    PopulateInitialState(values, provider_user_data);
+-    values.Set(kIsFallbackPrewarming, false);
+-  } else {
+-    PopulateInitialState(values, nullptr);
+-    values.Set(kIsFallbackPrewarming, true);
+-  }
+   // These depend on the profile of the window, so they are set for each frame
+   // instead of in the WebUIDataSource, which is shared by the toolbars in the
+   // same BrowserContext. With features::kTopChromeWebUISharedRenderer, those
+   // toolbars can be for windows of different profiles.
+   Profile* user_profile = GetUserProfile();
++  PopulateInitialState(values, user_data ? user_data->provider() : nullptr,
++                       *user_profile->GetPrefs());
++  values.Set(kIsFallbackPrewarming, !user_data);
+   values.Set(kIsProfileEligibleForGlic,
+              glic::GlicEnabling::IsProfileEligible(user_profile));
+   values.Set(kCanShowAvatarForProfile,
+diff --git a/chrome/browser/ui/webui/webui_toolbar/webui_toolbar_ui_browsertest.cc b/chrome/browser/ui/webui/webui_toolbar/webui_toolbar_ui_browsertest.cc
+index eaf30fee4bcef27f65f0e6325de322767ebc4679..1b95eb091b4e2b8ba54aedf9f5b4f3fb916cd4fd 100644
+--- a/chrome/browser/ui/webui/webui_toolbar/webui_toolbar_ui_browsertest.cc
++++ b/chrome/browser/ui/webui/webui_toolbar/webui_toolbar_ui_browsertest.cc
+@@ -23,11 +23,13 @@
+ #include "chrome/browser/ui/webui/webui_toolbar/adapters/toolbar_state_fetcher_impl.h"
+ #include "chrome/browser/ui/webui/webui_toolbar/webui_toolbar_test_utils.h"
+ #include "chrome/common/chrome_features.h"
++#include "chrome/common/pref_names.h"
+ #include "chrome/test/base/chrome_test_utils.h"
+ #include "chrome/test/base/in_process_browser_test.h"
+ #include "chrome/test/base/testing_profile.h"
+ #include "components/browser_apis/browser_controls/browser_controls_api.mojom.h"
+ #include "components/browser_apis/ui_controllers/toolbar/toolbar_ui_api_data_model.mojom.h"
++#include "components/prefs/pref_service.h"
+ #include "content/public/common/content_features.h"
+ #include "content/public/test/browser_test.h"
+ #include "content/public/test/browser_test_utils.h"
+@@ -560,6 +562,7 @@ IN_PROC_BROWSER_TEST_F(WebUIToolbarUIBrowserTest,
+   EXPECT_TRUE(dict->contains("reloadCanShowMenu"));
+   EXPECT_TRUE(dict->contains("backButtonEnabled"));
+   EXPECT_TRUE(dict->contains("forwardButtonEnabled"));
++  EXPECT_EQ(dict->FindBool("forwardButtonShouldBeShown"), false);
+   EXPECT_TRUE(dict->contains("homeButtonShouldBeShown"));
+   EXPECT_TRUE(dict->contains("batterySaverButtonVisible"));
+   EXPECT_TRUE(dict->contains("layoutConstantsVersion"));
+@@ -571,6 +574,23 @@ IN_PROC_BROWSER_TEST_F(WebUIToolbarUIBrowserTest,
+   EXPECT_TRUE(dict->contains("initialWebUISurfaceSyncEnabled"));
+ }
+ 
++// 窗口控件尚未就绪时，预热首帧仍应使用当前用户已保存的固定选择。
++IN_PROC_BROWSER_TEST_F(WebUIToolbarUIBrowserTest,
++                       PrewarmingRespectsPinnedForwardButton) {
++  auto* contents = web_ui()->GetWebContents();
++  contents->RemoveUserData(
++      WebUIToolbarUIDependencyProviderUserData::UserDataKey());
++  auto* prefs = chrome_test_utils::GetProfile(this)->GetPrefs();
++  auto* frame = contents->GetPrimaryMainFrame();
++  for (bool pinned : {false, true}) {
++    prefs->SetBoolean(prefs::kShowForwardButton, pinned);
++    ui()->WebUIRenderFrameCreated(frame);
++    EXPECT_EQ(pinned, content::EvalJs(frame, R"(
++      JSON.parse(chrome.getVariableValue('initialState')).forwardButtonShouldBeShown
++    )").ExtractBool());
++  }
++}
++
+ // Verifies that when `features::kWebUILocationBar` is disabled,
+ // `WebUIToolbarUI` does not populate Searchbox-specific `loadTimeData` keys
+ // while keeping `omniboxResizingPrioritizationEnabled` populated.
+diff --git a/chrome/test/data/webui/settings/appearance_page_test.ts b/chrome/test/data/webui/settings/appearance_page_test.ts
+index 3ba3b4ca677ef28edfc4fbb08ecf57fa8b1a0d8a..d8af005bd5219395b571b219c85026426461e466 100644
+--- a/chrome/test/data/webui/settings/appearance_page_test.ts
++++ b/chrome/test/data/webui/settings/appearance_page_test.ts
+@@ -43,9 +43,10 @@ async function createAppearancePage() {
+       value: 0,
+     },
+     {
++      // 外观页夹具使用产品默认值，用户手动固定由工具栏面板用例覆盖。
+       key: 'browser.show_forward_button',
+       type: chrome.settingsPrivate.PrefType.BOOLEAN,
+-      value: true,
++      value: false,
+     },
+     {
+       key: 'browser.show_home_button',
+diff --git a/chrome/test/data/webui/webui_toolbar/toolbar_app_test.ts b/chrome/test/data/webui/webui_toolbar/toolbar_app_test.ts
+index ccd2408f5e827e6f32087324c32848f3c40c8768..f35f74611ed1092f4e2a1158c79cb4694f5bf5e8 100644
+--- a/chrome/test/data/webui/webui_toolbar/toolbar_app_test.ts
++++ b/chrome/test/data/webui/webui_toolbar/toolbar_app_test.ts
+@@ -274,6 +274,21 @@ suite('ToolbarAppTest', () => {
+     assertFalse(snapshot.forwardButtonEnabled);
+   });
+ 
++  // 首帧按固定偏好显示，即使当前有前进历史也不自动展开。
++  for (const pinned of [false, true]) {
++    test(`ForwardButtonInitialVisibilityPinned${pinned}`, async () => {
++      browserProxy.setInitialState({
++        forwardButtonEnabled: true,
++        forwardButtonShouldBeShown: pinned,
++      });
++      app = document.createElement('toolbar-app');
++      document.body.appendChild(app);
++      await microtasksFinished();
++      const forward = app.shadowRoot.querySelector<HTMLElement>('#forward')!;
++      assertEquals(!pinned, forward.hidden);
++    });
++  }
++
+   test('Sync Enabled - Synchronous Mojo Update', async () => {
+     browserProxy.setInitialState({
+       initialWebUISurfaceSyncEnabled: true,
+-- 
+2.56.0.windows.4
+

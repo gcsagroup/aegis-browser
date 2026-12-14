@@ -716,3 +716,4 @@
 0716-restore-compact-windows-shield-width.patch
 0717-expand-userscript-page-details-in-place.patch
 0718-align-userscript-import-button-focus.patch
+0719-hide-forward-button-by-default.patch
