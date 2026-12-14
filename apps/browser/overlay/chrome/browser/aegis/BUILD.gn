@@ -494,6 +494,13 @@ if (!is_android) {
     if (is_mac) {
       deps += [ "//chrome/browser/aegis/access:access_options_service" ]
     }
+    if (is_win && current_cpu == "x64") {
+      # 盾牌宽度回归从真实工具栏按钮打开原生弹窗。
+      deps += [
+        "//chrome/browser/ui/views/frame:browser_view_header",
+        "//ui/views:test_support",
+      ]
+    }
   }
 
   source_set("interactive_ui_tests") {

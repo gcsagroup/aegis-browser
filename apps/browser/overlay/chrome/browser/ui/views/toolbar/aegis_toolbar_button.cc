@@ -127,7 +127,8 @@ constexpr bool kUnifiedShield = true;
 constexpr bool kUnifiedShield = false;
 #endif
 #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
-constexpr int kBubbleWidth = kUnifiedShield ? 646 : 560;
+// Windows x64 的盾牌是紧凑菜单，较长的操作行按可用宽度纵向排列。
+constexpr int kBubbleWidth = kUnifiedShield ? 360 : 560;
 #else
 constexpr int kBubbleWidth = 440;
 #endif

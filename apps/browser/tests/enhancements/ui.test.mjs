@@ -1,3 +1,4 @@
+// 用实际的设置模板和本地状态快照检查脚本管理器与阅读器的交互。
 import {settingsToolHtml} from './settings-tools-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -70,8 +71,8 @@ test('阅读器拒绝非受信来源命令，并按需展开查找和目录', ()
   assert.equal(w.AegisMarkdown.text(), '# 原文');
   dom.window.close();
 });
-async function manager(locale = 'zh-CN', enabled = false) {
-  const dom = new JSDOM(settingsToolHtml('enhancement-root'), {url: 'https://settings.invalid/#tab=second&script=script-1', runScripts: 'outside-only'});
+async function manager(locale = 'zh-CN', enabled = false, hash = '#tab=second&script=script-1') {
+  const dom = new JSDOM(settingsToolHtml('enhancement-root'), {url: 'https://settings.invalid/' + hash, runScripts: 'outside-only'});
   const w = dom.window;
   w.TextEncoder = TextEncoder;
   w.confirm = () => true;
@@ -91,6 +92,116 @@ async function manager(locale = 'zh-CN', enabled = false) {
   await w.initializeEnhancements(w.document.getElementById('enhancement-root'), lifecycle.signal);
   return {dom, requests, state, lifecycle};
 }
+
+// 展开只影响标题下方，空选择和已选中但无匹配脚本是两种不同状态。
+test('运行详情就地选页，收起保留选择，目标关闭后清空回执和网页操作', async t => {
+  const {dom, state} = await manager('zh-CN', false, '');
+  t.after(() => dom.window.close());
+  const el = id => dom.window.document.getElementById(id);
+  const panel = el('runtime-panel');
+  const summary = panel.querySelector('summary');
+  const tabs = el('tabs');
+  const select = value => {
+    tabs.value = value;
+    tabs.dispatchEvent(new dom.window.Event('change'));
+  };
+  assert.equal(panel.open, false);
+  summary.click();
+  assert.equal(panel.open, true);
+  assert.ok(panel.contains(tabs));
+  assert.equal(el('target-panel').hidden, false);
+  assert.equal(el('runtime').textContent, '');
+  assert.equal(el('scope').textContent, '');
+  assert.equal(el('runtime-results').hidden, true);
+  assert.equal(el('recovery-actions').hidden, true);
+  select('first');
+  assert.match(el('runtime').textContent, /没有适用脚本/);
+  assert.equal(el('runtime-results').hidden, false);
+  select('second');
+  summary.click();
+  assert.equal(panel.open, false);
+  summary.click();
+  assert.equal(tabs.value, 'second');
+  assert.match(el('runtime').textContent, /试运行 · 已执行/);
+  assert.equal(el('recovery-scope').textContent, 'https://second.test/');
+  state.tabs = [];
+  await el('refresh').onclick();
+  assert.equal(tabs.value, '');
+  assert.match(el('scope').textContent, /另一个标签/);
+  assert.equal(el('runtime').textContent, '');
+  assert.equal(el('runtime-results').hidden, true);
+  assert.equal(el('recovery-actions').hidden, true);
+  assert.equal(el('notice').textContent, '');
+  dom.window.sendWithPromise = async () => { throw Error('刷新失败'); };
+  await el('refresh').onclick();
+  assert.equal(el('target-status').textContent, '刷新失败');
+  assert.equal(el('notice').textContent, '');
+});
+
+// 试运行和恢复操作共用同一目标。清空后刷新不能再次自动选中深链接里的网页。
+test('编辑器返回列表后选择器归位，恢复操作可定位到未选择的网页控件', async t => {
+  const {dom, requests} = await manager();
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+  const el = id => doc.getElementById(id);
+  const tabs = el('tabs');
+  assert.ok(el('editor').contains(tabs));
+  tabs.value = '';
+  tabs.dispatchEvent(new dom.window.Event('change'));
+  await el('refresh').onclick();
+  await el('trial').onclick();
+  assert.equal(doc.activeElement, tabs);
+  assert.equal(tabs.value, '');
+  assert.ok(!requests.some(r => r.op === 'trial'));
+  await el('back-list').onclick();
+  assert.ok(el('runtime-panel').contains(tabs));
+  assert.equal(el('runtime-panel').open, false);
+  el('recover').closest('details').open = true;
+  await el('choose-recovery-target').onclick();
+  assert.equal(el('runtime-panel').open, true);
+  assert.equal(doc.activeElement, tabs);
+  assert.ok(!requests.some(r => r.op === 'recover'));
+  tabs.value = 'first';
+  tabs.dispatchEvent(new dom.window.Event('change'));
+  assert.equal(el('recovery-actions').hidden, false);
+  await el('recover').onclick();
+  assert.equal(requests.find(r => r.op === 'recover').document, 'old');
+});
+
+// 次要命令由原生浮层承载，回退以存储实际返回的历史为准，不能仅依赖修订号。
+test('更多操作仅在有历史时允许回退，点击命令收起浮层并提交当前版本', async t => {
+  const {dom, state, requests} = await manager();
+  t.after(() => dom.window.close());
+  const doc = dom.window.document;
+  const el = id => doc.getElementById(id);
+  const menu = el('script-actions');
+  assert.equal(el('script-more').getAttribute('popovertarget'), menu.id);
+  assert.equal(menu.getAttribute('popover'), 'auto');
+  assert.ok(menu.contains(el('export')));
+  assert.ok(menu.contains(el('rollback')));
+  assert.equal(el('rollback').disabled, true);
+  let closed = false;
+  menu.hidePopover = () => { closed = true; };
+  el('rollback').click();
+  assert.equal(closed, false);
+  assert.ok(!requests.some(r => r.op === 'script-rollback'));
+
+  await el('back-list').onclick();
+  state.scripts[0].history = [{source: state.scripts[0].source}];
+  state.scripts[0].revision = 2;
+  doc.querySelector('#scripts button').click();
+  assert.equal(el('rollback').disabled, false);
+  el('rollback').click();
+  assert.equal(closed, true);
+  await new Promise(resolve => setImmediate(resolve));
+  const rollback = requests.find(r => r.op === 'script-rollback');
+  assert.equal(rollback.id, 'script-1');
+  assert.equal(rollback.revision, 2);
+  await el('back-list').onclick();
+  await el('new').onclick();
+  assert.equal(el('rollback').disabled, true);
+  assert.equal(el('export').disabled, false);
+});
 
 test('脚本开关只在用户确认权限后提交，保存失败恢复上一次状态', async t => {
   const {dom, requests} = await manager();

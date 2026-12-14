@@ -713,3 +713,5 @@
 0713-offline-file-viewer-assets.patch
 0714-desktop-file-preview.patch
 0715-bump-file-preview-desktop-version.patch
+0716-restore-compact-windows-shield-width.patch
+0717-expand-userscript-page-details-in-place.patch

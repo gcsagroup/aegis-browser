@@ -39,14 +39,14 @@ const pageRequest = (op) => {
   if (!t) throw Error(uiText("请先选择普通 HTTP/HTTPS 网页。"));
   return { op, tab: t.id, url: t.url, document: t.document };
 };
-function action(id, fn) {
+function action(id, fn, errorTarget = "notice") {
   $(id).onclick = async () => {
     if ($(id).disabled) return;
     $(id).disabled = true;
     try {
       await fn();
     } catch (e) {
-      notify(e.message);
+      $(errorTarget).textContent = e.message;
     } finally { $(id).disabled = false; }
   };
 }
@@ -93,11 +93,15 @@ function scriptSwitch(script) {
 function edit(script) {
   generation++;
   record = script;
+  // 列表和编辑器共用选择器，保留盾牌深链接以及用户随后选中的标签。
+  $("editor-target").append($("target-panel"));
   $("manager").hidden = true;
   $("editor").hidden = false;
   $("source").value = script?.source || core.template(target()?.url);
   $("world").value = script?.world || "isolated";
   $("frames").checked = script?.allFrames || false;
+  // 新建或首次保存的脚本没有历史版本，只有原生存储返回历史后才允许回退。
+  $("rollback").disabled = !script?.history?.length;
   $("editor-title").textContent = script
     ? script.metadata.name + uiText(" · 第 ") + script.revision + uiText(" 版")
     : uiText("新脚本草稿");
@@ -129,7 +133,9 @@ function check() {
 }
 function render(next) {
   state = next;
-  const selected = $("tabs").value || new URLSearchParams(location.hash.slice(1)).get("tab");
+  // 仅在首次加载时读取深链接。用户清空选择后，刷新不能重新绑定原标签。
+  const selected = $("tabs").options.length ? $("tabs").value :
+    new URLSearchParams(location.hash.slice(1)).get("tab");
   $("tabs").replaceChildren();
   const choose = document.createElement("option"); choose.value = ""; choose.textContent = uiText("选择目标网页"); $("tabs").append(choose);
   for (const t of state.tabs || []) {
@@ -221,21 +227,33 @@ function renderEditorRuntime() {
 }
 function selectTarget() {
   const t = target();
-  $("scope").textContent = t?.url || uiText("请在另一个标签打开目标网页，然后刷新列表。");
+  $("scope").textContent = t?.url ||
+    (state.tabs?.length ? "" : uiText("请在另一个标签打开目标网页，然后刷新列表。"));
+  $("target-status").textContent = t?.error || "";
+  $("choose-recovery-target").hidden = !!t;
+  $("recovery-actions").hidden = !t;
+  $("recovery-scope").textContent = t?.url || "";
   if (t)
     showRule(
       core.siteRule(state.sites || [], t.url) || { origin: new URL(t.url).origin },
     );
   context = "";
   $("context-preview").textContent = "";
+  renderEditorRuntime();
+  renderRuntime(t);
+}
+// 没选网页时只展示选择器。目标关闭后清除旧文档的运行回执和脚本命令。
+function renderRuntime(t) {
   $("runtime").replaceChildren();
+  $("runtime-results").hidden = !t;
+  if (!t) return;
   for (const script of state.scripts || []) {
-    const status = t?.statuses?.[script.id];
-    if (!status && (!t || !core.applies(script.metadata, t.url, true, script.allFrames))) continue;
+    const status = t.statuses?.[script.id];
+    if (!status && !core.applies(script.metadata, t.url, true, script.allFrames)) continue;
     const row = document.createElement("div");
     row.className = "item";
     const label = document.createElement("strong");
-    const paused = t && script.disabledOrigins?.includes(new URL(t.url).origin);
+    const paused = script.disabledOrigins?.includes(new URL(t.url).origin);
     label.textContent = script.metadata.name + " · " +
       (status?.trial ? uiText("试运行 · ") : "") +
       ({completed: uiText("已执行"), running: uiText("执行中"), failed: uiText("执行失败")}[status?.status] ||
@@ -243,7 +261,7 @@ function selectTarget() {
       (status?.mainFrame === false ? uiText("（子框架）") : "");
     row.append(label);
     if (status?.error) { const error = document.createElement("p"); error.textContent = status.error; row.append(error); }
-    for (const menu of (t?.menus || []).filter(menu => menu.script === script.id))
+    for (const menu of (t.menus || []).filter(menu => menu.script === script.id))
       row.append(button(menu.label, async () => {
         await request({ ...pageRequest("menu"), id: menu.id });
         notify(uiText("已调用脚本命令，请检查页面。"));
@@ -251,8 +269,6 @@ function selectTarget() {
     $("runtime").append(row);
   }
   if (!$("runtime").childElementCount) $("runtime").textContent = uiText("此页面没有适用脚本。");
-  renderEditorRuntime();
-  if (t?.error) notify(t.error);
 }
 async function save() {
   if (editBusy) throw Error(uiText("正在保存，请稍候。"));
@@ -280,8 +296,9 @@ async function save() {
 $("tabs").onchange = selectTarget;
 action("refresh", async () => {
   render(await request({ op: "state" }));
-  notify(uiText("已刷新配置和运行状态。"));
-});
+  if (!target()?.error)
+    $("target-status").textContent = uiText("已刷新配置和运行状态。");
+}, "target-status");
 action("refresh-trial", async () => {
   render(await request({ op: "state" }));
 });
@@ -299,13 +316,17 @@ action("new", () => { edit(null); $("ai-editor").open = false; });
 if ($("new-ai")) action("new-ai", () => { edit(null); $("ai-editor").open = true; });
 if ($("script-search")) $("script-search").oninput = () => render(state);
 if ($("script-filter")) $("script-filter").onchange = () => render(state);
-if ($("runtime-panel")) $("runtime-panel").ontoggle = () => { $("target-panel").hidden = !$("runtime-panel").open; };
+action("choose-recovery-target", () => {
+  $("runtime-panel").open = true;
+  $("tabs").focus();
+});
 
 action("back-list", () => {
   if (hasDraft()) {
     if (!confirm(uiText("返回列表将关闭未保存的编辑内容，继续？"))) return;
   }
   generation++;
+  $("runtime-content").prepend($("target-panel"));
   $("editor").hidden = true;
   $("manager").hidden = false;
   $("new").focus();
@@ -333,9 +354,11 @@ action("check", () => {
 action("save", save);
 action("trial", async () => {
   check();
-  $("target-panel").hidden = false;
   const t = target();
-  if (!t) { if ($("target-panel")) $("target-panel").hidden = false; $("tabs").focus(); throw Error(uiText("请选择目标网页；没有网页时仍可保存草稿。")); }
+  if (!t) {
+    $("tabs").focus();
+    throw Error(uiText("请选择目标网页；没有网页时仍可保存草稿。"));
+  }
   if (!core.applies(core.parse($("source").value), t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
   if (
     !confirm(
@@ -359,6 +382,10 @@ action("trial", async () => {
     uiText("已安排试运行：") + (r.result?.result?.value || uiText("请检查网页效果，并刷新运行状态。")),
   );
 });
+// 命令点击后立即收起浮层，耗时操作的结果仍由编辑器显示。
+$("script-actions").onclick = event => {
+  if (event.target.closest("button")) $("script-actions").hidePopover();
+};
 action("rollback", async () => {
   if (!record) throw Error(uiText("先选择已有脚本。"));
   const next = await request({
