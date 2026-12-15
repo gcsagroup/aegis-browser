@@ -61,7 +61,8 @@ class Tracker(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def log_message(self, _format, *args):
+    # 与 BaseHTTPRequestHandler 的关键字参数名保持一致，只记录去掉查询串的路径。
+    def log_message(self, format, *args):  # pylint: disable=redefined-builtin
         print(self.log_date_time_string(), self.path.partition('?')[0], flush=True)
 
 

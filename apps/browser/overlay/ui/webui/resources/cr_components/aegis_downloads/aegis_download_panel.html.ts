@@ -129,8 +129,7 @@ export function getHtml(this: AegisDownloadPanelElement) {
         </details>` : nothing}
       <div class="actions">
         ${this.taskStatus_?.finished && this.inDownloads_() ? html`
-          <button class="primary"
-              @click="${() => this.dispatchEvent(new CustomEvent('transfer-folder'))}">
+          <button class="primary" @click="${this.onOpenDownloadsFolderClick_}">
             ${this.isZh_() ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ?
                 '開啟下載資料夾' : '打开下载文件夹') : 'Open downloads folder'}
           </button>` : nothing}
