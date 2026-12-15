@@ -1,3 +1,4 @@
+import {retryRefusals} from '../bridge-notices.ts';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import { createUserMessage, type ContentBlock, type UserMessage } from '@deepseek-ai/dsh-llm';
@@ -28,7 +29,7 @@ function repeated(events: readonly SessionEvent[], agent: Agent, intent: Regener
     for (const message of messages) {
       const source = regenerationSource(message.source);
       if (source?.actionId !== intent.actionId) continue;
-      if (source.parentTurn !== intent.endedTurn || source.parentEndSeq !== intent.endSeq) return failure('重新回答请求的目标已变化，请重新操作。');
+      if (source.parentTurn !== intent.endedTurn || source.parentEndSeq !== intent.endSeq) return failure(retryRefusals['retry.targetChanged']);
       if (event.type === 'user/message') return accepted();
       queued = message;
     }
@@ -37,7 +38,7 @@ function repeated(events: readonly SessionEvent[], agent: Agent, intent: Regener
   const pending = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].some(message => message.id === queued!.id);
   if (inputs.claimed.has(queued.id)) return accepted();
   if (pending) return agent.status === 'running' ? accepted() : undefined;
-  return failure('上次重新回答已取消，请重新操作。');
+  return failure(retryRefusals['retry.cancelled']);
 }
 function material(events: readonly SessionEvent[], intent: RegenerationIntent) {
   const end = events.findLast(event => event.type === 'turn/end');
@@ -77,7 +78,7 @@ export function installRegeneration(host: Context) {
       async handler({ agent, rawInput, signal, commandId }) {
         let intent: RegenerationIntent | undefined;
         try { intent = regenerationIntent(JSON.parse(rawInput.trim())); } catch { /* Fixed public failure below. */ }
-        if (!intent) return failure('重新回答请求无效。');
+        if (!intent) return failure(retryRefusals['retry.invalid']);
         const requested = intent;
         const inspect = async (signal: AbortSignal) => {
           using observed = await child.sessionQuery.observeSession(agent.id, { signal, projectionMode: 'none' });
@@ -92,29 +93,29 @@ export function installRegeneration(host: Context) {
             const pending = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].find(message => regenerationSource(message.source)?.actionId === requested.actionId);
             if (pending) {
               const pendingSource=regenerationSource(pending.source);
-              if(!pendingSource)return failure('待处理的重新回答来源无效，请重试。');
+              if(!pendingSource)return failure(retryRefusals['retry.invalidSource']);
               material(observed.events, requested);
-              const model=agent.model.current();if(!model)return failure('请先选择可用模型。');
+              const model=agent.model.current();if(!model)return failure(retryRefusals['retry.chooseModel']);
               const prepared=await prepareImageAdmission(host,{agent,model,content:pending.content,signal:active,requestId:requested.actionId});
               active.throwIfAborted();
-              if (agent.inbox.nextTurn.length + agent.inbox.nextStep.length !== 1) return failure('还有其他待处理的问题，请稍后重试。');
+              if (agent.inbox.nextTurn.length + agent.inbox.nextStep.length !== 1) return failure(retryRefusals['retry.otherPending']);
               prepared.validate?.();
-              if (!agent.inbox.remove(pending.id)) return failure('待处理的重新回答已变化，请重试。');
+              if (!agent.inbox.remove(pending.id)) return failure(retryRefusals['retry.pendingChanged']);
               const source=prepared.sourceMetadata?{...pendingSource,imageAdmission:prepared.sourceMetadata}:pendingSource;
               agent.followup({...pending,source});
               return accepted();
             }
             const input = material(observed.events, requested);
             for (const block of input.content) if (block.type === 'image') await child.attachments.readImage(block.attachment, active);
-            const model=agent.model.current();if(!model)return failure('请先选择可用模型。');
+            const model=agent.model.current();if(!model)return failure(retryRefusals['retry.chooseModel']);
             const prepared=await prepareImageAdmission(host,{agent,model,content:input.content,signal:active,requestId:requested.actionId});
             active.throwIfAborted();
-            if (child.agents.get(agent.id) !== agent || agent.inbox.nextTurn.length || agent.inbox.nextStep.length) return failure('还有待处理的问题，请等待或停止后再重新回答。');
+            if (child.agents.get(agent.id) !== agent || agent.inbox.nextTurn.length || agent.inbox.nextStep.length) return failure(retryRefusals['retry.waitForPending']);
             // Reading images yielded: recheck the formal tail before the single synchronous enqueue.
             using fresh = await child.sessionQuery.observeSession(agent.id, { signal: active, projectionMode: 'none' });
             material(fresh.events, requested);
             active.throwIfAborted();
-            if (agent.inbox.nextTurn.length || agent.inbox.nextStep.length) return failure('还有待处理的问题，请等待或停止后再重新回答。');
+            if (agent.inbox.nextTurn.length || agent.inbox.nextStep.length) return failure(retryRefusals['retry.waitForPending']);
             prepared.validate?.();
             agent.followup(createUserMessage({ content: input.content, source: { kind: 'aegis-regeneration', actionId: requested.actionId,
               ...prepared.sourceMetadata?{imageAdmission:prepared.sourceMetadata}:{},
@@ -124,7 +125,7 @@ export function installRegeneration(host: Context) {
         } catch(error) {
           if(error instanceof RemoteError)return failure(error.message);
           if (!signal.aborted) { const prior = await inspect(signal).catch(() => undefined); if (prior) return prior; }
-          return failure('暂时无法重新回答，请确认上一轮已结束后重试。');
+          return failure(retryRefusals['retry.notReady']);
         }
       },
     });
@@ -132,7 +133,7 @@ export function installRegeneration(host: Context) {
 }
 export async function executeRegeneration(host: Context, sessionId: SessionId, intent: RegenerationIntent, signal: AbortSignal) {
   const resolved = await host.sessionController.resolveAgent(sessionId);
-  if (!('agent' in resolved)) return failure('对话尚未打开，请重试。');
+  if (!('agent' in resolved)) return failure(retryRefusals['retry.chatClosed']);
   const execution = await host.commands.execute(resolved.agent, `/aegis-regenerate ${JSON.stringify(intent)}`, [], signal);
-  return execution?.result ?? failure('重新回答服务尚未就绪。');
+  return execution?.result ?? failure(retryRefusals['retry.serviceUnavailable']);
 }

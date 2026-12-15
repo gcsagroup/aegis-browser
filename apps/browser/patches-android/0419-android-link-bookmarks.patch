@@ -1,0 +1,642 @@
+From e3221b97e10167448aefd3fa2d76fd3b2c7f6de8 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:25:00 +0800
+Subject: [PATCH] Android 账号页增加按需加密同步网页收藏
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+
+diff --git a/chrome/browser/resources/aegis/BUILD.gn b/chrome/browser/resources/aegis/BUILD.gn
+index bd0d962dfde346b551fcc73774718bf5a907e375..5b0e051ca3d5605f63bdf86e72ea23468e02126a 100644
+--- a/chrome/browser/resources/aegis/BUILD.gn
++++ b/chrome/browser/resources/aegis/BUILD.gn
+@@ -66,6 +66,8 @@
+   out_grd = "$target_gen_dir/account_quota_resources.grdp"
+   input_files_base_dir = rebase_path(".", "//")
+   input_files = [
++    "account_bookmark_sync.js",
++    "account_version.js",
+     "account_proxy.js",
+     "proxy.js",
+   ]
+diff --git a/chrome/browser/resources/aegis/account_bookmark_sync.js b/chrome/browser/resources/aegis/account_bookmark_sync.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d44a4655ea8a772ab5319aa9a2982cc04be0913
+--- /dev/null
++++ b/chrome/browser/resources/aegis/account_bookmark_sync.js
+@@ -0,0 +1,252 @@
++// 移动端只追加用户勾选的普通网页，保留云端目录、顺序及未选择的本机内容。
++import { collectionCall } from "./account_version.js";
++
++const collection = "bookmark_tree";
++const limit = 2 * 1024 * 1024;
++const utf8 = new TextEncoder();
++const reserved = new Set([
++  "2509a7dc-215d-52f7-a429-8d80431c6c75", "0bc5d13f-2cba-5d74-951f-3f233fe6c908",
++  "82b081ec-3dd3-529c-8475-ab6c344590dd", "4cf2e351-0e85-532b-bb37-df045d8f8d0f",
++  "323123f4-9381-5aee-80e6-ea5fca2f7672", "da39a3ee-5e6b-fb0d-b255-bfef95601890",
++]);
++
++function requireValid(ok, reason = "invalid") {
++  if (!ok) throw new Error(reason);
++}
++
++function encode(bytes) {
++  let data = "";
++  for (let i = 0; i < bytes.length; i += 8192)
++    data += String.fromCharCode(...bytes.subarray(i, i + 8192));
++  return btoa(data);
++}
++
++function webURL(row) {
++  const url = URL.parse(row.url);
++  return url && ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
++    ? url.href : null;
++}
++
++export function mobilePlan(local, tree) {
++  requireValid(tree && Object.keys(tree).length === 3 && Array.isArray(local));
++  const cloud = new Map();
++  const cloudURLs = new Set();
++  const localURLs = new Set(local.map(webURL));
++  const upload = [], download = [];
++  function validate(row) {
++    requireValid(row && typeof row.id === "string" && !reserved.has(row.id) &&
++      /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(row.id) &&
++      typeof row.title === "string" && utf8.encode(row.title).length <= 65536 &&
++      Object.keys(row).length === 3);
++  }
++  function visit(rows, depth) {
++    requireValid(depth <= 128 && Array.isArray(rows));
++    for (const row of rows) {
++      validate(row);
++      requireValid(!cloud.has(row.id) && cloud.size < 50000);
++      cloud.set(row.id, row);
++      if (Array.isArray(row.children)) {
++        visit(row.children, depth + 1);
++      } else {
++        requireValid(typeof row.url === "string");
++        const url = webURL(row);
++        if (!url) continue;
++        cloudURLs.add(url);
++        if (!localURLs.has(url)) {
++          localURLs.add(url);
++          download.push(row);
++        }
++      }
++    }
++  }
++  for (const rows of [tree.bar, tree.other, tree.mobile]) visit(rows, 0);
++  const localIDs = new Set();
++  for (const row of local) {
++    validate(row);
++    requireValid(!localIDs.has(row.id) && typeof row.url === "string");
++    localIDs.add(row.id);
++    const url = webURL(row);
++    if (cloud.has(row.id)) {
++      requireValid(url && webURL(cloud.get(row.id)) === url, "conflict");
++    } else if (url && !cloudURLs.has(url)) {
++      cloudURLs.add(url);
++      upload.push(row);
++    }
++  }
++  requireValid(cloud.size + upload.length <= 50000);
++  return { upload, download };
++}
++
++// 与桌面 account_crypto.js 的 v2 加密信封一致，主密钥不进入设置页。
++async function crypt(call, user, envelope, tree) {
++  const writing = tree !== undefined;
++  const input = writing ? utf8.encode(JSON.stringify(tree)) : null;
++  if (!writing) requireValid(typeof envelope === "string" && envelope.length <= 4 * Math.ceil(limit / 3));
++  const bytes = writing ? new Uint8Array(45 + input.length)
++    : Uint8Array.from(atob(envelope), c => c.charCodeAt(0));
++  requireValid(bytes.length >= 46 && bytes.length <= limit);
++  if (writing) {
++    bytes[0] = 2;
++    crypto.getRandomValues(bytes.subarray(1, 29));
++  }
++  requireValid(bytes[0] !== 1, "legacy");
++  requireValid(bytes[0] === 2);
++  const keyText = await call("bookmarkKey", {
++    account: user.id, collection, salt: encode(bytes.subarray(1, 17)),
++  });
++  const raw = Uint8Array.from(atob(keyText), c => c.charCodeAt(0));
++  requireValid(raw.length === 32);
++  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"])
++    .finally(() => raw.fill(0));
++  const additionalData = utf8.encode(JSON.stringify(["aegis-link-v1", user.origin, user.id, collection]));
++  const algorithm = { name: "AES-GCM", iv: bytes.subarray(17, 29), additionalData };
++  if (writing) {
++    bytes.set(new Uint8Array(await crypto.subtle.encrypt(algorithm, key, input)), 29);
++    return encode(bytes);
++  }
++  const plain = await crypto.subtle.decrypt(algorithm, key, bytes.subarray(29));
++  return JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(plain));
++}
++
++export async function compareBookmarks(call, user) {
++  const input = { account: user.id, collection };
++  const identity = await call("session");
++  requireValid(identity.id === user.id && identity.origin === user.origin, "signin");
++  const local = await call("bookmarkProfile", input);
++  const remote = await collectionCall(call, "read", input);
++  let tree;
++  if (remote.version === 0) {
++    requireValid(!remote.envelope);
++    const legacy = await collectionCall(call, "read", {...input, collection: "bookmarks"});
++    requireValid(legacy.version === 0 && !legacy.envelope, "legacy");
++    tree = { bar: [], other: [], mobile: [] };
++  } else {
++    tree = await crypt(call, user, remote.envelope);
++  }
++  return { local, remote, tree, ...mobilePlan(local, tree) };
++}
++
++export async function commitBookmarks(call, user, preview, selected) {
++  const input = { account: user.id, collection };
++  const current = await compareBookmarks(call, user);
++  requireValid(current.remote.version === preview.remote.version &&
++    current.remote.envelope === preview.remote.envelope &&
++    JSON.stringify(current.local) === JSON.stringify(preview.local), "conflict");
++  const upload = current.upload.filter(row => selected.has(row.id));
++  const download = current.download.filter(row => selected.has(row.id));
++  requireValid(upload.length + download.length > 0);
++  if (upload.length) {
++    current.tree.mobile.push(...upload);
++    const envelope = await crypt(call, user, undefined, current.tree);
++    const change = { expected_version: current.remote.version, envelope };
++    await collectionCall(call, "write", { ...input, change });
++  }
++  if (download.length) {
++    await call("bookmarkProfile", { ...input, expected: current.local, append: download });
++  }
++}
++
++export function bookmarkPanel(root, signal, call, lang) {
++  const t = (zh, en, tw) => !lang.startsWith("zh") ? en : /^zh-(TW|HK|Hant)/i.test(lang) ? tw : zh;
++  const panel = document.createElement("section");
++  const add = (parent, tag, text = "") => {
++    const item = document.createElement(tag);
++    item.textContent = text;
++    parent.append(item);
++    return item;
++  };
++  panel.hidden = true;
++  panel.className = "accel-panel";
++  root.querySelector("#summary").after(panel);
++  add(panel, "h2", t("收藏同步", "Bookmark sync", "收藏同步"));
++  const hint = add(panel, "p", t("只添加选中的网页收藏，不删除或覆盖已有内容。",
++    "Only selected web bookmarks are added. Nothing is deleted or overwritten.",
++    "僅加入選取的網頁收藏，不刪除或覆蓋既有內容。"));
++  hint.className = "meta";
++  const compare = add(panel, "button", t("比较收藏", "Compare bookmarks", "比較收藏"));
++  const status = add(panel, "p");
++  status.setAttribute("role", "status");
++  const options = add(panel, "div");
++  const save = add(panel, "button", t("同步所选收藏", "Sync selected bookmarks", "同步所選收藏"));
++  compare.type = save.type = "button";
++  save.hidden = true;
++  let user, plan, epoch = 0;
++  const selected = new Set();
++  function clear() {
++    ++epoch;
++    selected.clear();
++    options.replaceChildren();
++    save.hidden = true;
++    compare.disabled = false;
++    plan = null;
++    status.textContent = "";
++  }
++  function rows(title, items) {
++    if (!items.length) return;
++    add(options, "h3", title);
++    for (const item of items) {
++      const label = add(add(options, "p"), "label");
++      const input = add(label, "input");
++      input.type = "checkbox";
++      input.onchange = () => {
++        if (input.checked) selected.add(item.id);
++        else selected.delete(item.id);
++        save.disabled = !selected.size;
++      };
++      add(label, "bdi", item.title);
++      add(label, "br");
++      add(label, "bdi", item.url);
++    }
++  }
++  async function run(commit) {
++    const current = user;
++    const before = plan;
++    const wanted = new Set(selected);
++    clear();
++    compare.disabled = true;
++    const token = epoch;
++    const valid = () => token === epoch && !signal.aborted && !document.hidden && current?.id === user?.id;
++    const request = async (...args) => {
++      requireValid(valid(), "signin");
++      const value = await call(...args);
++      requireValid(valid(), "signin");
++      return value;
++    };
++    status.textContent = t("请稍候…", "Please wait…", "請稍候…");
++    try {
++      if (commit) {
++        await commitBookmarks(request, current, before, wanted);
++        if (valid()) status.textContent = t("已同步所选收藏。", "Selected bookmarks synced.", "已同步所選收藏。");
++        return;
++      }
++      const next = await compareBookmarks(request, current);
++      if (!valid()) return;
++      plan = next;
++      const empty = !plan.upload.length && !plan.download.length;
++      status.textContent = empty ? t("没有可以添加的网页收藏。", "No new bookmarks.", "沒有可加入的網頁收藏。")
++        : current.email + " · " + current.origin;
++      rows(t("加密上传到移动收藏夹", "Encrypt and upload to Mobile bookmarks", "加密上傳至行動收藏夾"), plan.upload);
++      rows(t("添加到本机收藏", "Add to this device", "加入本機收藏"), plan.download);
++      save.disabled = true;
++      save.hidden = empty;
++    } catch (error) {
++      if (valid()) status.textContent = error?.message === "legacy"
++        ? t("请先在桌面版迁移旧收藏。", "Migrate old bookmarks on desktop first.", "請先在桌面版移轉舊收藏。")
++        : t("操作未完成，请重新比较。", "Incomplete. Compare again.", "操作未完成，請重新比較。");
++    } finally {
++      if (valid()) compare.disabled = false;
++    }
++  }
++  compare.onclick = () => run(false);
++  save.onclick = () => {
++    if (plan && selected.size && window.confirm(t("确认同步到此账号？", "Sync with this account?", "確認同步到此帳號？") +
++        "\n" + user.email + "\n" + user.origin)) void run(true);
++  };
++  signal.addEventListener("abort", () => { clear(); panel.remove(); }, {once: true});
++  document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); }, {signal});
++  return next => {
++    if (user?.id !== next?.id || user?.origin !== next?.origin) clear();
++    user = next;
++    panel.hidden = !user?.id;
++  };
++}
+diff --git a/chrome/browser/resources/aegis/account_version.js b/chrome/browser/resources/aegis/account_version.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7e763967a8eab8b0f9d4eb2b51cea0d332c4c7f
+--- /dev/null
++++ b/chrome/browser/resources/aegis/account_version.js
+@@ -0,0 +1,51 @@
++// 集合同步的 JSON 边界。WebUI 原生桥的数值经过 double，因此两侧传递完整 JSON 正文，在此读取整数原文。
++const maxCollectionVersion = (1n << 63n) - 1n;
++
++/** 生成数字 token。安全整数直接传输，较大的 int64 用原始整数写入 JSON。 */
++export function versionToken(value) {
++  if (typeof value === "bigint" && value >= 0n && value <= maxCollectionVersion)
++    return JSON.rawJSON(value.toString());
++  if (Number.isSafeInteger(value) && value >= 0) return value;
++  throw new Error("invalid");
++}
++
++// 只处理快照自身的版本。用户资料内部也可含 version 字段，不能将其作为同步元数据解释。
++function parseRecord(text, response) {
++  const tokens = new WeakMap();
++  const parsed = JSON.parse(text, function (key, value, context) {
++    if (key === "version" && typeof value === "number") tokens.set(this, context.source);
++    return value;
++  });
++  const record = response ? parsed?.data : parsed;
++  if (!record || typeof record !== "object" || Array.isArray(record)) throw new Error("invalid");
++  const digits = tokens.get(record);
++  if (digits === undefined) {
++    if (response) throw new Error("invalid");
++    // 本机尚未写过的基线可只有隔离信息。历史基线的内容仍用于合并，文本版本不能作为写入条件。
++    delete record.version;
++  } else {
++    if (!/^(0|[1-9][0-9]{0,18})$/.test(digits)) throw new Error("invalid");
++    if (!Number.isSafeInteger(record.version)) {
++      const exact = BigInt(digits);
++      if (exact > maxCollectionVersion) throw new Error("invalid");
++      record.version = exact;
++    }
++  }
++  return record;
++}
++
++/** 解密本机基线后恢复完整版本；记录的其他内容及未同步的私有条目仍由合并层管理。 */
++export function parseStoredBase(text) {
++  return parseRecord(text, false);
++}
++
++/** 沿用原生会话和账号校验，将读取和条件写入绑定到相同的完整版本。 */
++export async function collectionCall(call, action, input) {
++  if (action !== "read" && action !== "write") return call(action, input);
++  if (action === "read") return parseRecord(await call(action, input), true);
++  const { expected_version, envelope } = input.change;
++  const change = JSON.stringify({ expected_version: versionToken(expected_version), envelope });
++  const saved = parseRecord(await call(action, { ...input, change }), true);
++  if (BigInt(saved.version) !== BigInt(expected_version) + 1n) throw new Error("invalid");
++  return saved;
++}
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index a1bd566f32aa2cd1dbff7ab9ac5fdbe63be1ad38..739f8e9a73edf0f55efabcb1eb95b9c61903306b 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -21,7 +21,7 @@
+     ...(accountAvailable ? [{
+       id: 'account',
+       title: text('账号与网站加速', 'Account and acceleration', '帳號與網站加速'),
+-      hint: text('Aegis Link 套餐额度与网站加速模式', 'Aegis Link plan quota and website acceleration mode', 'Aegis Link 方案額度與網站加速模式'),
++      hint: text('收藏同步、套餐额度与网站加速模式', 'Bookmark sync, plan quota and website acceleration', '收藏同步、方案額度與網站加速模式'),
+       selectors: '#account-quota-settings',
+     }] : []),
+     {id: 'privacy', title: text('隐私与防护', 'Privacy and protection', '隱私與防護'),
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index bb456f4841ac070536194e22233c0ac3751979b1..6a77ec290b70b9ef134cf41c01aef1758f86266a 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -1,15 +1,23 @@
+-// 代理与额度设置只查询当前会话与套餐（Windows x64 另管理节点）；生命周期随原生设置分区结束。
++// 账号页复用原生会话，同步仅由当前用户手动发起。
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { initializeAccountQuotaCard } from "./account_proxy.js";
++import { bookmarkPanel } from "./account_bookmark_sync.js";
+ 
+ export function initializeProxy(root, signal) {
+   const lang = document.documentElement.lang || navigator.language || "zh-CN";
+-  initializeAccountQuotaCard(
+-    root,
+-    signal,
+-    (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input),
+-    lang,
+-  );
++  const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
++  const showAccount = bookmarkPanel(root, signal, call, lang);
++  initializeAccountQuotaCard(root, signal, async (action, input = {}) => {
++    try {
++      const data = await call(action, input);
++      if (!signal.aborted && action === "session") showAccount(data);
++      if (!signal.aborted && action === "logout") showAccount(null);
++      return data;
++    } catch (error) {
++      if (!signal.aborted && (error === "signin" || action === "session")) showAccount(null);
++      throw error;
++    }
++  }, lang);
+ }
+ 
+ if (location.origin === "chrome://aegis" && location.pathname === "/proxy.html") {
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index f5bd897f1e1a0067f632f4d561875ca9ef7c3965..d3e4c2efd092d1850b272c9e9bc3de5c95466f8d 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -117,6 +117,9 @@
+       "aegis_android_file_preview.h",
+     ]
+     deps += [
++      "//chrome/browser/bookmarks",
++      "//components/bookmarks/browser",
++      "//crypto",
+       "//chrome/android:chrome_jni_headers",
+       "//chrome/browser/aegis:file_preview",
+       "//chrome/browser:file_select_helper",
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 0f0e9c00aafea26099c78198e86b662252b243db..64f5e56664c81a89ae648b7419b60aa82a76d301 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -46,6 +46,18 @@
+ #include "chrome/browser/ui/webui/aegis/link_subscription.h"  // nogncheck
+ #endif
+ 
++#if BUILDFLAG(IS_ANDROID)
++#include <set>
++#include "base/base64.h"
++#include "base/containers/span.h"
++#include "base/uuid.h"
++#include "chrome/browser/bookmarks/bookmark_model_factory.h"
++#include "components/bookmarks/browser/bookmark_model.h"
++#include "components/bookmarks/browser/bookmark_uuids.h"
++#include "crypto/hash.h"
++#include "crypto/kdf.h"
++#endif
++
+ namespace {
+ GURL Portal() {
+   return GURL(AEGIS_LINK_PORTAL_ORIGIN);
+@@ -56,6 +68,101 @@
+   return value ? *value : std::string();
+ }
+ 
++#if BUILDFLAG(IS_ANDROID)
++bool BookmarkRows(const bookmarks::BookmarkNode* folder,
++                  base::ListValue& rows,
++                  unsigned depth) {
++  if (!folder || depth > 128)
++    return false;
++  for (const auto& item : folder->children()) {
++    if (item->is_folder()) {
++      if (!BookmarkRows(item.get(), rows, depth + 1))
++        return false;
++      continue;
++    }
++    if (!item->url().SchemeIsHTTPOrHTTPS() || item->url().has_username() ||
++        item->url().has_password()) {
++      continue;
++    }
++    if (rows.size() >= 50000)
++      return false;
++    base::DictValue row;
++    row.Set("id", item->uuid().AsLowercaseString());
++    row.Set("url", item->url().spec());
++    row.Set("title", base::UTF16ToUTF8(item->GetTitle()));
++    rows.Append(std::move(row));
++  }
++  return true;
++}
++
++// 只允许追加选中的普通网页，所有条目先校验，原有目录和账号专属根均不可改写。
++std::optional<base::ListValue> MobileBookmarks(Profile* profile,
++                                               const base::DictValue& input) {
++  auto* model = BookmarkModelFactory::GetForBrowserContext(profile);
++  base::ListValue local;
++  if (!model || !model->loaded() ||
++      !BookmarkRows(model->bookmark_bar_node(), local, 0) ||
++      !BookmarkRows(model->other_node(), local, 0) ||
++      !BookmarkRows(model->mobile_node(), local, 0)) {
++    return std::nullopt;
++  }
++  if (!input.contains("append"))
++    return local;
++  const auto* rows = input.FindList("append");
++  const auto* before = input.FindList("expected");
++  if (!rows || !before || *before != local || rows->size() + local.size() > 50000)
++    return std::nullopt;
++  std::set<std::string> ids;
++  std::set<std::string> urls;
++  for (const auto& row : local)
++    urls.insert(Field(row.GetDict(), "url"));
++  for (const auto& row : *rows) {
++    const auto* item = row.GetIfDict();
++    if (!item)
++      return std::nullopt;
++    const auto id = Field(*item, "id");
++    const auto uuid = base::Uuid::ParseLowercase(id);
++    const auto* title = item->FindString("title");
++    const GURL url(Field(*item, "url"));
++    if (!uuid.is_valid() || !ids.insert(id).second || !title ||
++        title->size() > 65536 || id == bookmarks::kManagedNodeUuid ||
++        id == bookmarks::kBannedUuidDueToPastSyncBug ||
++        model->GetNodeByUuid(uuid, bookmarks::BookmarkModel::NodeTypeForUuidLookup::kLocalOrSyncableNodes) ||
++        !url.is_valid() || !url.SchemeIsHTTPOrHTTPS() || url.has_username() ||
++        url.has_password() || !urls.insert(url.spec()).second) {
++      return std::nullopt;
++    }
++  }
++  const auto* mobile = model->mobile_node();
++  for (const auto& row : *rows) {
++    const auto& item = row.GetDict();
++    model->AddURL(mobile, mobile->children().size(),
++                  base::UTF8ToUTF16(Field(item, "title")), GURL(Field(item, "url")),
++                  nullptr, std::nullopt, base::Uuid::ParseLowercase(Field(item, "id")));
++  }
++  return base::ListValue();
++}
++
++// 账号主密钥仅留在浏览器进程，页面只能得到当前账号、当前盐和书签树绑定的派生密钥。
++std::optional<std::string> BookmarkKey(const std::string& account,
++                                       const std::string& salt,
++                                       const base::DictValue& data) {
++  const auto secret = base::Base64Decode(Field(data, "key"));
++  const auto bytes = base::Base64Decode(salt);
++  if (!secret || secret->size() != 32 || !bytes || bytes->size() != 16)
++    return std::nullopt;
++  base::ListValue fields;
++  fields.Append("aegis-link-v1");
++  fields.Append(url::Origin::Create(Portal()).Serialize());
++  fields.Append(account);
++  fields.Append("bookmark_tree");
++  const auto binding = base::WriteJson(fields);
++  if (!binding)
++    return std::nullopt;
++  return base::Base64Encode(crypto::kdf::Hkdf<32>(
++      crypto::hash::kSha256, *secret, *bytes, base::as_byte_span(*binding)));
++}
++#endif
+ }  // namespace
+ 
+ // static
+@@ -128,6 +235,40 @@
+   }
+   if (action == "session") {
+     Fetch(callback.GetString(), action, "/api/v1/auth/session", input);
++    return;
++  }
++  if (action == "bookmarkProfile" || action == "bookmarkKey" ||
++      action == "read" || action == "write") {
++    if (user_id_.empty() || csrf_.empty() ||
++        Field(input, "account") != user_id_ ||
++        aegis::link::GetAccountCoreAccount(profile) != user_id_) {
++      RejectJavascriptCallback(callback, base::Value("signin"));
++      return;
++    }
++    if (action == "bookmarkProfile") {
++      auto rows = MobileBookmarks(profile, input);
++      if (!rows) {
++        RejectJavascriptCallback(callback, base::Value("conflict"));
++        return;
++      }
++      ResolveJavascriptCallback(callback, base::Value(std::move(*rows)));
++      return;
++    }
++    const auto kind = Field(input, "collection");
++    if (kind != "bookmark_tree" && !(kind == "bookmarks" && action == "read")) {
++      RejectJavascriptCallback(callback, base::Value("invalid"));
++      return;
++    }
++    if (action == "bookmarkKey") {
++      bookmark_salt_ = Field(input, "salt");
++      if (bookmark_salt_.size() != 24) {
++        RejectJavascriptCallback(callback, base::Value("invalid"));
++        return;
++      }
++      Fetch(callback.GetString(), "key", "/api/v1/me/browser-sync/key", input);
++      return;
++    }
++    Fetch(callback.GetString(), action, "/api/v1/me/browser-sync/" + kind, input);
+     return;
+   }
+   if (action == "subscription" && !user_id_.empty() &&
+@@ -382,6 +523,15 @@
+     request->headers.SetHeader("X-Aegis-Browser-Account", user_id_);
+   }
+   if (action == "write") {
++#if BUILDFLAG(IS_ANDROID)
++    const auto* change = input.FindString("change");
++    if (!change || change->empty() || change->size() > 3 * 1024 * 1024 ||
++        csrf_.empty() || !base::JSONReader::ReadDict(*change, base::JSON_PARSE_RFC)) {
++      RejectJavascriptCallback(base::Value(callback), base::Value("invalid"));
++      return;
++    }
++    payload = *change;
++#else
+     auto* change = input.FindDict("change");
+     if (!change || csrf_.empty() ||
+         !base::JSONWriter::Write(*change, &payload) ||
+@@ -389,6 +539,7 @@
+       RejectJavascriptCallback(base::Value(callback), base::Value("invalid"));
+       return;
+     }
++#endif
+     request->method = "PUT";
+     request->headers.SetHeader("Origin", origin.Serialize());
+     request->headers.SetHeader("X-CSRF-Token", csrf_);
+@@ -477,6 +628,18 @@
+     RejectJavascriptCallback(id, base::Value("conflict"));
+     return;
+   }
++#if BUILDFLAG(IS_ANDROID)
++  if (action == "read" || action == "write" || action == "key") {
++    if (user_id_.empty() || user_id_ != aegis::link::GetAccountCoreAccount(profile)) {
++      RejectJavascriptCallback(id, base::Value("signin"));
++      return;
++    }
++    if (action != "key" && status == 200 && body) {
++      ResolveJavascriptCallback(id, base::Value(std::move(*body)));
++      return;
++    }
++  }
++#endif
+   auto json = body && status == 200
+                   ? base::JSONReader::ReadDict(*body, base::JSON_PARSE_RFC)
+                   : std::nullopt;
+@@ -487,6 +650,18 @@
+   }
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_ANDROID) || \
+     (BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64))
++#if BUILDFLAG(IS_ANDROID)
++  if (action == "key") {
++    auto key = BookmarkKey(user_id_, bookmark_salt_, *data);
++    bookmark_salt_.clear();
++    if (!key) {
++      RejectJavascriptCallback(id, base::Value("invalid"));
++      return;
++    }
++    ResolveJavascriptCallback(id, base::Value(std::move(*key)));
++    return;
++  }
++#endif
+   if (action == "subscription") {
+     // 换号或删除 Cookie 后不再显示旧套餐。前端只接收套餐状态、到期时间与经校验的流量计数。
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_ANDROID)
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.h b/chrome/browser/ui/webui/aegis/link_account_handler.h
+index 19217856913b3c2bc0ea900fffe533a49793f7b6..6e8923e5224ef3fc031119f7fd41b5863b86dcf7 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.h
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.h
+@@ -44,6 +44,9 @@
+   std::unique_ptr<network::SimpleURLLoader> request_;
+   std::string user_id_;
+   std::string csrf_;
++#if BUILDFLAG(IS_ANDROID)
++  std::string bookmark_salt_;
++#endif
+   base::WeakPtrFactory<LinkAccountHandler> weak_{this};
+ };
+ #endif

@@ -206,3 +206,12 @@ main{--transcript-top-inset:16px;flex:1;min-height:0;overflow:auto;overscroll-be
 .workspace-preview-open-label { display: block; padding: 7px 10px; margin-top: 8px; border-radius: 20px; background: #fff; font-size: 13px; }
 .workspace-preview-open:hover .workspace-preview-open-label { background: #e5e9ef; }
 .workspace-preview-open:focus-visible { outline: 2px solid #397de3; outline-offset: 3px; }
+
+.draft-prompts { margin: 4px 12px 10px; max-height: min(23dvh, 160px); overflow: auto; }
+.draft-prompts p { color: var(--secondary); font-size: .9rem; line-height: 1.5; margin: 2px 0 8px; }
+.draft-prompts div:not([hidden]) { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 5px; }
+.draft-prompts button { font-size: .92rem; padding: 6px 12px; min-height: 34px; border-radius: 9px; background: var(--question); }
+.draft-prompts button:focus-visible { outline-offset: -2px; }
+#model-toggle.configure-model { color: light-dark(#124d9d, #b6d4ff); background: var(--question); }
+#model-toggle.configure-model svg { display: none; }
+@media (max-height: 480px) { .draft-prompts { max-height: 74px; } }

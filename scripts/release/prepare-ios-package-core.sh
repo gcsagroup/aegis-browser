@@ -16,3 +16,7 @@ export GOROOT GOTOOLCHAIN=local
 # verifier, lock and bridge, and its sandbox input list must name those copies.
 AEGIS_EMBEDDED_CORE_DIGEST_MODE="${AEGIS_EMBEDDED_CORE_DIGEST_MODE:-ci-rebuild}" \
   bash "$root/scripts/release/prepare-ios-access-core.sh" "$lock" "$products" "$work"
+
+# 真机和模拟器采用相同的固定依赖，产物与已有 Go 核心分开放置。
+python3 -B "$root/apps/browser/mobile-torrent/build.py" "${AEGIS_TORRENT_APPLE_TARGET:-ios}" \
+  "$(dirname "$products")/AegisTorrent"

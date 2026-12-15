@@ -1155,3 +1155,54 @@ body[data-workspace] .workspace-links a {
   color: var(--settings-accent);
   text-decoration: none;
 }
+
+body[data-settings='ai'] .browser-agent {
+  order: -1;
+}
+
+body[data-settings] :is(label, .copy, .name, .hint) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+body[data-settings] :is(input, button, select):focus-visible {
+  outline: 2px solid var(--settings-accent);
+  outline-offset: 3px;
+}
+
+body[data-settings] .field {
+  scroll-margin-block: 56px;
+}
+
+body[data-settings] .actions {
+  flex-wrap: wrap;
+}
+
+#activity-filter:not([hidden]) {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 12px;
+}
+
+#activity-query {
+  background: var(--settings-paper, transparent);
+  border: 1px solid var(--settings-separator, currentColor);
+  border-radius: 8px;
+  color: inherit;
+  flex: 1 1 12rem;
+  font: inherit;
+  min-height: 36px;
+  min-width: 0;
+  padding-inline: 10px;
+}
+
+.event-target :is(time, small) {
+  color: var(--muted);
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  margin-block-start: 3px;
+  overflow-wrap: anywhere;
+}

@@ -21,7 +21,8 @@
     "default_title": "__MSG_extensionAction__"
   },
   "background": {
-    "service_worker": "background.js"
+    "scripts": ["background.js"],
+    "persistent": false
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'"

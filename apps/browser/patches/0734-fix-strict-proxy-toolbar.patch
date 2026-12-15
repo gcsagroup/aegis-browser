@@ -1,0 +1,299 @@
+From b67eb9f25a68e54908b0d3744d8ea7d377901ce3 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:56:43 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E6=AD=A3=20Windows=20x64=20=E4=BB=A3?=
+ =?UTF-8?q?=E7=90=86=E7=8A=B6=E6=80=81=E4=B8=8E=E5=BC=B9=E7=AA=97=E5=90=8C?=
+ =?UTF-8?q?=E6=AD=A5?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 161 ++++++++++--------
+ 1 file changed, 93 insertions(+), 68 deletions(-)
+
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 21758e980f49888dbcadc125ba49e5d71fe924ee..d7efbaa99cdac7193cef1b05b798f232d66e3660 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -921,8 +921,19 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         return;
+       }
+     }
++    auto* access = aegis::access::AccessSiteProxyBubbleController::Get(
++        browser_->GetProfile());
++    const uint64_t access_revision = access ? access->state_revision() : 0;
++    const auto access_snapshot = access
++        ? std::make_optional(access->SnapshotForCommittedUrl(address_)) : std::nullopt;
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++    if (InheritedProxy(access) != inherited_proxy_) {
++      Build();
++      return;
++    }
++#endif
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-    if (HasBrowserProxy(browser_)) {
++    if (HasBrowserProxy(browser_) && !RequiresSiteProxy()) {
+       auto state = ProxyState();
+       if (proxy_state_ != state) {
+         if (!proxy_panel_ || !proxy_panel_->GetVisible()) {
+@@ -940,15 +951,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+         }
+       }
+     }
+-    if (revision != revision_ || snapshot != snapshot_)
+-      Build();
+-#else
+-    auto* access = aegis::access::AccessSiteProxyBubbleController::Get(
+-        browser_->GetProfile());
+-    const uint64_t access_revision = access ? access->state_revision() : 0;
+-    const auto access_snapshot = access
+-        ? std::make_optional(access->SnapshotForCommittedUrl(address_)) : std::nullopt;
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++#elif BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     const auto paid_state = access_snapshot && access_snapshot->has_trusted_site
+         ? aegis::access::AccountNodeForSite(browser_->GetProfile(), access_snapshot->host.value)
+         : aegis::access::AccountNodeStatus::kOff;
+@@ -964,7 +967,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+ #endif
+     if (revision != revision_ || snapshot != snapshot_ ||
+         access_revision != access_revision_ || access_snapshot != access_snapshot_) Build();
+-#endif
+   }
+   void RefreshSoon() {
+     base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
+@@ -1150,12 +1152,46 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     resume.Run();
+   }
+ 
+-  void AppendStrictSiteProxy(views::View* parent,
+-      const aegis::access::AccessSiteProxyBubbleSnapshot& snap) {
+-    if (!browser_->GetProfile()->IsRegularProfile()) return;
++  // 当前页可能由绑定了指定代理的其他站点打开，沿用发起页的绑定。
++  std::optional<aegis::access::AccessSiteProxyBubbleSnapshot> InheritedProxy(
++      aegis::access::AccessSiteProxyBubbleController* controller) const {
++    if (!controller || !browser_->GetProfile()->IsRegularProfile() ||
++        !address_.SchemeIsHTTPOrHTTPS())
++      return std::nullopt;
++    const auto inherited = aegis::access::AccessNavigationRetryTabHelper::
++        RequiredProxySourceForFrame(source_->GetPrimaryMainFrame());
++    if (!inherited.is_valid() || inherited.host() == address_.host())
++      return std::nullopt;
++    auto owner = controller->SnapshotForCommittedUrl(inherited);
++    if (!owner.strict_group) return std::nullopt;
++    return owner;
++  }
++
++  bool RequiresSiteProxy() const {
++    return inherited_proxy_ || (access_snapshot_ && access_snapshot_->strict_group);
++  }
++
++  void AppendStrictSiteProxy(views::View* parent) {
++    if (inherited_proxy_) {
++      const auto& owner = *inherited_proxy_;
++      AddLabel(parent, Copy(u"此页面沿用发起网站的指定代理", u"This page uses its originating site's proxy",
++                            u"此頁面沿用發起網站的指定代理") + u" · " +
++                       base::UTF8ToUTF16(owner.host.value));
++      if (owner.strict_last_proxy_error || !owner.strict_binding_ready)
++        AddLabel(parent, Copy(u"指定代理连接未就绪，受保护请求将被阻止。",
++                              u"The bound proxy is unavailable. Protected requests are blocked.",
++                              u"指定代理連線尚未就緒，受保護請求將被阻止。"));
++      return;
++    }
++    if (!browser_->GetProfile()->IsRegularProfile() ||
++        !access_snapshot_ || !access_snapshot_->has_trusted_site) return;
++    const auto& snap = *access_snapshot_;
+     const bool enabled = snap.strict_group.has_value();
+ #if BUILDFLAG(IS_WIN)
+-    if (!enabled && !aegis::access::CanUseFixedHttpsProxyForCurrentBuild()) return;
++    const bool can_edit = aegis::access::CanUseFixedHttpsProxyForCurrentBuild();
++    if (!enabled && !can_edit) return;
++#else
++    const bool can_edit = true;
+ #endif
+     auto* row = CityRow(parent, 375);
+     auto* mode = row->AddChildView(CreatePanel(0));
+@@ -1166,12 +1202,13 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                                      base::Unretained(this), snap.selectable_strict_group)
+                : base::BindRepeating(&AegisPageBubble::Expand, base::Unretained(this),
+                                      "strict-endpoint"));
+-    CityButton(row, Copy(u"指定 HTTPS 代理", u"HTTPS proxy", u"指定 HTTPS 代理"),
+-               base::BindRepeating(&AegisPageBubble::Expand, weak_.GetWeakPtr(), "strict-endpoint"));
++    if (can_edit)
++      CityButton(row, Copy(u"指定 HTTPS 代理", u"HTTPS proxy", u"指定 HTTPS 代理"),
++                 base::BindRepeating(&AegisPageBubble::Expand, weak_.GetWeakPtr(), "strict-endpoint"));
+     if (!strict_notice_.empty()) AddLabel(parent, strict_notice_);
+     const auto& group = enabled ? snap.strict_group : snap.selectable_strict_group;
+     const auto fixed = group ? AccessBubble()->SavedFixedHttpsProxy(*group) : std::nullopt;
+-    if (expanded_.contains("strict-endpoint")) {
++    if (can_edit && expanded_.contains("strict-endpoint")) {
+       auto field = std::make_unique<views::Textfield>();
+       const auto title = Copy(u"HTTPS 代理地址", u"HTTPS proxy address", u"HTTPS 代理位址");
+       field->GetViewAccessibility().SetName(title);
+@@ -1684,12 +1721,20 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   // 首页只展示可核实的开关或线路状态，不把已选择节点当成连接成功。
+   std::u16string ProxySummary() const {
+     const auto unavailable = Copy(u"不可用", u"Unavailable", u"無法使用");
++    if (RequiresSiteProxy()) {
++      const auto& bound = inherited_proxy_ ? *inherited_proxy_ : *access_snapshot_;
++      if (!bound.strict_binding_ready || bound.strict_last_proxy_error)
++        return unavailable;
++      return inherited_proxy_ ? Copy(u"沿用发起站点", u"Inherited", u"沿用發起網站")
++                              : Copy(u"指定节点", u"Bound", u"指定節點");
++    }
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+     if (!HasBrowserProxy(browser_))
+       return unavailable;
+     const auto* mode = proxy_state_.FindString("mode");
+     const auto* state = proxy_state_.FindString("status");
+-    if (!mode || *mode == "direct")
++    if (!mode) return unavailable;
++    if (*mode == "direct")
+       return Copy(u"直连", u"Direct", u"直連");
+     if (state && *state == "error") return unavailable;
+     if (state && *state == "connecting")
+@@ -1705,16 +1750,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (!access_snapshot_ || !access_snapshot_->has_trusted_site)
+       return {};
+     const auto& snap = *access_snapshot_;
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+-    const auto inherited = aegis::access::AccessNavigationRetryTabHelper::
+-        RequiredProxySourceForFrame(source_->GetPrimaryMainFrame());
+-    if (inherited.is_valid() && inherited.host() != address_.host() &&
+-        AccessBubble() && AccessBubble()->SnapshotForCommittedUrl(inherited).strict_group)
+-      return Copy(u"沿用发起站点", u"Inherited", u"沿用發起網站");
+-    if (snap.strict_group)
+-      return snap.strict_binding_ready && !snap.strict_last_proxy_error
+-                 ? Copy(u"指定节点", u"Bound", u"指定節點") : unavailable;
+-#endif
+     using Paid = aegis::access::AccountNodeStatus;
+     if (paid_status_ == Paid::kUnavailable) return unavailable;
+     if (paid_status_ == Paid::kAcquiring)
+@@ -3077,31 +3112,16 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+                             u"目前使用者資料不可用"));
+       return;
+     }
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++    AppendStrictSiteProxy(parent);
++    if (RequiresSiteProxy()) return;
++#endif
+     const auto snap = controller->SnapshotForCommittedUrl(address_);
+     if (!snap.has_trusted_site) {
+       AddLabel(parent, IntentStatusCopy(snap.intent_status));
+       AddLabel(parent, ConnectionStatusCopy(snap.connection_status));
+       return;
+     }
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+-    const GURL inherited = aegis::access::AccessNavigationRetryTabHelper::
+-        RequiredProxySourceForFrame(source_->GetPrimaryMainFrame());
+-    if (inherited.is_valid() && inherited.host() != address_.host()) {
+-      const auto owner = controller->SnapshotForCommittedUrl(inherited);
+-      if (owner.strict_group) {
+-        AddLabel(parent, Copy(u"此页面沿用发起网站的指定代理", u"This page uses its originating site's proxy",
+-                              u"此頁面沿用發起網站的指定代理") + u" · " +
+-                         base::UTF8ToUTF16(owner.host.value));
+-        if (!owner.strict_binding_ready)
+-          AddLabel(parent, Copy(u"指定代理连接未就绪，受保护请求将被阻止。",
+-                                u"The bound proxy is unavailable. Protected requests are blocked.",
+-                                u"指定代理連線尚未就緒，受保護請求將被阻止。"));
+-        return;
+-      }
+-    }
+-    AppendStrictSiteProxy(parent, snap);
+-    if (snap.strict_group) return;
+-#endif
+ #if BUILDFLAG(IS_MAC)
+     if (controller->CanSelectTestProfileForSite(snap.host) && snap.toggle_enabled) {
+       Button(parent, Copy(u"用测试配置保护本站", u"Protect site with Test Profile",
+@@ -3313,14 +3333,29 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     store_ready_ = store->ready();
+     store_error_ = store->error();
+     revision_ = store->state().FindInt("revision").value_or(0);
++    auto* access = kTabbedShield && address_.SchemeIsHTTPOrHTTPS() &&
++                           browser_->GetProfile()->IsRegularProfile()
++                       ? AccessBubble()
++                       : aegis::access::AccessSiteProxyBubbleController::Get(browser_->GetProfile());
++    access_revision_ = access ? access->state_revision() : 0;
++    access_snapshot_ = access
++        ? std::make_optional(access->SnapshotForCommittedUrl(address_)) : std::nullopt;
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++    inherited_proxy_ = InheritedProxy(access);
++    if (strict_endpoint_field_) {
++      strict_endpoint_draft_ = std::u16string(strict_endpoint_field_->GetText());
++      strict_endpoint_field_ = nullptr;
++    }
++#endif
+     // 本站统计或脚本变化只重绘网站区，避免打断代理区的键盘操作。
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+     if (HasBrowserProxy(browser_)) {
+-      if (!address_.SchemeIsHTTPOrHTTPS() || lower_section_ == "proxy") {
++      if (!address_.SchemeIsHTTPOrHTTPS() ||
++          (lower_section_ == "proxy" && !RequiresSiteProxy())) {
+         UpdateProxyPanel();
+       } else {
+         if (proxy_panel_) proxy_panel_->SetVisible(false);
+-        proxy_state_ = ProxyState();
++        if (!RequiresSiteProxy()) proxy_state_ = ProxyState();
+       }
+       if (!address_.SchemeIsHTTPOrHTTPS()) {
+         if (GetWidget())
+@@ -3341,11 +3376,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+ #else
+     panel_ = body_;
+-    auto* access = aegis::access::AccessSiteProxyBubbleController::Get(
+-        browser_->GetProfile());
+-    access_revision_ = access ? access->state_revision() : 0;
+-    access_snapshot_ = access
+-        ? std::make_optional(access->SnapshotForCommittedUrl(address_)) : std::nullopt;
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     paid_status_ = access_snapshot_ && access_snapshot_->has_trusted_site
+         ? aegis::access::AccountNodeForSite(browser_->GetProfile(), access_snapshot_->host.value)
+@@ -3353,12 +3383,6 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     quota_status_ = nullptr;
+     quota_values_ = nullptr;
+     quota_freshness_ = nullptr;
+-#endif
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+-    if (strict_endpoint_field_) {
+-      strict_endpoint_draft_ = std::u16string(strict_endpoint_field_->GetText());
+-      strict_endpoint_field_ = nullptr;
+-    }
+ #endif
+     panel_->RemoveAllChildViews();
+ #endif
+@@ -3404,11 +3428,13 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     } else if (lower_section_ == "proxy") {
+       AppendProxyRoute(panel_);
+ #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+-      AddLabel(panel_, HasBrowserProxy(browser_)
+-          ? Copy(u"浏览器代理 · 适用于所有普通标签页", u"Browser proxy · all regular tabs",
+-                 u"瀏覽器代理 · 適用於所有一般分頁")
+-          : Copy(u"此资料不支持浏览器代理", u"Proxy unavailable in this profile",
+-                 u"此設定檔不支援瀏覽器代理"));
++      AppendStrictSiteProxy(panel_);
++      if (!RequiresSiteProxy())
++        AddLabel(panel_, HasBrowserProxy(browser_)
++            ? Copy(u"浏览器代理 · 适用于所有普通标签页", u"Browser proxy · all regular tabs",
++                   u"瀏覽器代理 · 適用於所有一般分頁")
++            : Copy(u"此资料不支持浏览器代理", u"Proxy unavailable in this profile",
++                   u"此設定檔不支援瀏覽器代理"));
+ #else
+       AppendSiteProxySection(panel_);
+       auto* controller = AccessBubble();
+@@ -3735,14 +3761,13 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+   bool store_ready_ = false;
+   std::string store_error_;
+   int revision_ = -1;
+-#if !BUILDFLAG(IS_WIN) || !defined(ARCH_CPU_X86_64)
+   uint64_t access_revision_ = 0;
+   std::optional<aegis::access::AccessSiteProxyBubbleSnapshot> access_snapshot_;
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++  std::optional<aegis::access::AccessSiteProxyBubbleSnapshot> inherited_proxy_;
+   raw_ptr<views::Textfield> strict_endpoint_field_ = nullptr;
+   std::optional<std::u16string> strict_endpoint_draft_;
+   std::u16string strict_notice_;
+-#endif
+ #endif
+   std::set<std::string> expanded_;
+   bool starting_tools_reload_ = false;

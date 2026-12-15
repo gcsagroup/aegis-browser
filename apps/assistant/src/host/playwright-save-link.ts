@@ -14,6 +14,17 @@ import { playwrightReadBackend, readPlaywrightResult } from './playwright-checke
 export const saveLinkTool = 'browser_save_link';
 const downloadTimeoutMs = 180_000;
 
+// 只接受由浏览器 Download 返回的路径。macOS 的系统临时目录可能使用
+// /var 或 /tmp 入口，只允许这一层系统别名，文件和其余目录不能重定向。
+export async function checkedDownloadLocation(path: string) {
+  const original = await lstat(path, { bigint: true });
+  const canonical = await realpath(path);
+  const systemAlias = process.platform === 'darwin' && (path.startsWith('/var/') || path.startsWith('/tmp/'))
+    && canonical === '/private' + path;
+  if (!original.isFile() || (canonical !== path && !systemAlias)) throw new Error('下载文件位置已变化。');
+  return { canonical, original };
+}
+
 /** Keep the upstream click executor's AbortSignal handling. Only the passive
  * download listener/read runs in fixed Host code; never put a click in run_code.
  * https://playwright.dev/docs/downloads
@@ -94,20 +105,21 @@ export function installPlaywrightLinkSaver(ctx: Context, agent: Agent): void {
         // This path comes only from the real Download captured above in trusted
         // Node code. No model/page path or Markdown event is accepted as authority.
         // The official local browser owns the temporary file and its cleanup.
-        const path = saved.path as string;
-        if ((await lstat(path)).isSymbolicLink() || await realpath(path) !== path) throw new Error('下载文件位置已变化。');
-        const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+        const { canonical, original } = await checkedDownloadLocation(saved.path);
+        const file = await open(canonical, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
         try {
-          const info = await file.stat();
-          if (!info.isFile() || info.size > FILE_LIMITS.bytes) throw new Error('原文件超过20 MiB或不是普通文件，未交付。');
+          const opened = await file.stat({ bigint: true });
+          if (opened.dev !== original.dev || opened.ino !== original.ino) throw new Error('下载文件位置已变化。');
+          const size = Number(opened.size);
+          if (!opened.isFile() || size > FILE_LIMITS.bytes) throw new Error('原文件超过20 MiB或不是普通文件，未交付。');
           const data = async function* () {
             let bytes = 0;
             for await (const chunk of file.createReadStream({ autoClose: false })) {
               run.signal.throwIfAborted(); bytes += chunk.length;
-              if (bytes > info.size || bytes > FILE_LIMITS.bytes) throw new Error('原文件大小发生变化。');
+              if (bytes > size || bytes > FILE_LIMITS.bytes) throw new Error('原文件大小发生变化。');
               yield chunk;
             }
-            if (bytes !== info.size) throw new Error('原文件未完整读取。');
+            if (bytes !== size) throw new Error('原文件未完整读取。');
           };
           const attachment = await ctx.attachments.saveFileStream({ name: safeFileName(saved.name), data: data(), signal: run.signal });
           run.signal.throwIfAborted();

@@ -21,3 +21,7 @@ p { margin: 6px 0; }
 dialog { max-width: min(90vw, 600px); padding: 16px; }
 dialog img { display: block; max-width: 100%; max-height: 55vh; margin: auto; }
 dialog form { display: flex; justify-content: flex-end; gap: 8px; }
+
+#masks > div { position: absolute; background-color: #000; pointer-events: none; forced-color-adjust: none; }
+#actions button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: 1px; }
+#actions button:focus-visible { outline: 3px solid Highlight; outline-offset: 3px; }

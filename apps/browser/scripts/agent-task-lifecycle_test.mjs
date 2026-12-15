@@ -20,20 +20,22 @@ const compiled = ts.transpileModule(selected.map(n => n.getText(tree)).join('\n'
 const elements = new Map();
 const element = id => {
   if (!elements.has(id)) elements.set(id, {value: '总结新页面', dataset: {}, textContent: '',
-    events: {}, addEventListener(name, callback) {this.events[name] = callback;}});
+    events: {}, querySelectorAll() {return [];}, querySelector() {return null;}, scrollIntoView() {}, after() {}, addEventListener(name, callback) {this.events[name] = callback;}});
   return elements.get(id);
 };
 let resolveCreate, rejectCreate, resolvePlan;
-const context = vm.createContext({queueMicrotask: globalThis.queueMicrotask, reportSettingsDraft: () => {}, element, document: {querySelector: element},
-  loadTimeData: {getString: key => key}, busy: false, snapshot: null, selectedWorkflow: null,
-  goalUserEdited: true, autoRunTaskId: '', creatingTask: false, creatingTaskPreviousId: '', selectedTaskId: null, taskCreationError: '', AgentMode: {kAct: 1}, Workflow: {kResearch: 1},
+const context = vm.createContext({queueMicrotask: globalThis.queueMicrotask, reportSettingsDraft: () => {}, element, document: {querySelector: element, addEventListener() {}},
+  packText: zh => zh, reviewing: false, settingsMode: false, activeView: 'task',
+  updateResearchSelection() {}, requestAnimationFrame: callback => callback(),
+  loadTimeData: {getString: key => key, getBoolean: () => false}, busy: false, snapshot: null, selectedWorkflow: null,
+  goalUserEdited: true, creatingTask: false, creatingTaskPreviousId: '', selectedTaskId: null, taskCreationError: '', AgentMode: {kAct: 1}, Workflow: {kResearch: 1},
   proxy: {handler: {
     createTask: () => new Promise((resolve, reject) => {resolveCreate = resolve; rejectCreate = reject;}),
     requestPlan: () => new Promise(resolve => {resolvePlan = resolve;}),
   }},
 });
 for (const name of ['renderView','renderModel','renderTypeSafe','renderRoutingObservations','renderPlan','renderResult','renderTimeline','renderDownloadEvidence',
-  'renderMonitors','renderCheckoutSummary','maybeAutoRun','detectModels','selectDetectedModel',
+  'renderMonitors','renderCheckoutSummary','detectModels','selectDetectedModel',
   'syncDetectedModel','resetDetectedModels','saveModel','saveModelRouting','saveTypeSafe','addCurrentModelToPool']) context[name] = () => {};
 vm.runInContext(compiled, context);
 context.bindActions();
@@ -184,3 +186,37 @@ context.window.history.replaceState = () => {throw new Error('history unavailabl
 assert.equal(context.consumeLaunchRequest().autoStart, false, '消费失败必须手动启动');
 assert.equal(context.consumeLaunchRequest().goal, 'manual');
 console.log('PASS: 原生启动一次性消费、刷新返回恢复、新请求和消费失败');
+
+// 收到计划只能更新界面。反复推送、禁用、旧按钮或连击不得代替一次有效授权。
+{
+  const plan = {...b, taskId: '用户复核', state: 'awaiting_task_consent',
+    plan: {steps: [{title: '读取标题'}, {title: '整理摘要'}]}};
+  const calls = [];
+  context.proxy.handler.consentAndRun = async taskId => {
+    calls.push(taskId);
+    return {snapshot: {...plan, state: 'running'}};
+  };
+  context.creatingTask = false;
+  context.selectedTaskId = null;
+  context.busy = false;
+  const start = element('start-button');
+  context.render({...plan, agentEnabled: false});
+  start.events.click();
+  context.render(plan);
+  context.render(plan);
+  assert.equal(element('status').textContent, 'statusApproval');
+  assert.equal(start.textContent, '确认执行 2 个步骤');
+  assert.equal(start.hidden, false);
+  assert.equal(start.disabled, false);
+  start.dataset.task = '上一任务';
+  start.events.click();
+  assert.deepEqual(calls, []);
+  context.render(plan);
+  start.events.click();
+  start.events.click();
+  await flushEvents();
+  assert.deepEqual(calls, [plan.taskId]);
+  assert.equal(start.hidden, true);
+  assert.equal(start.disabled, true);
+  console.log('PASS: 展示计划后等待确认，旧任务、禁用与重复点击不授权');
+}

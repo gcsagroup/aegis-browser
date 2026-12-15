@@ -2,6 +2,7 @@ import AccessKit
 import AgentKit
 import BrowserKit
 import SwiftUI
+import UserNotifications
 
 #if DEBUG && targetEnvironment(simulator)
 private actor UITestNetworkRegionSequence {
@@ -29,10 +30,20 @@ private actor UITestNetworkRegionSequence {
 }
 #endif
 
-final class AegisAppDelegate: UIResponder, UIApplicationDelegate {
+final class AegisAppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        notification.request.identifier.hasPrefix("page-watch-") ? [.banner, .list] : []
+    }
+
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         _ = AccessDiagnosticArchive.hasPendingCleanup
+        // 即使本次启动不打开代理，也异步清理旧版本日志中的目标地址。
+        _ = AccessDiagnosticLog.shared
         AegisFirebase.shared.start()
+        if UNUserNotificationCenter.current().delegate == nil {
+            UNUserNotificationCenter.current().delegate = self
+        }
         return true
     }
 
@@ -62,6 +73,7 @@ struct AegisApp: App {
     @StateObject private var language: AppLanguageSettings
     @StateObject private var settings: BrowserSettings
     @StateObject private var downloads: DownloadManager
+    @StateObject private var torrents: TorrentDownloads
     @StateObject private var assistantTasks: AssistantTaskStore
     // The account-backend adapter is retained for future integration, not enabled in this product.
     @StateObject private var accountSession = AccessAccountSession(client: nil)
@@ -102,6 +114,8 @@ struct AegisApp: App {
             try? Data("合成损坏记录".utf8).write(to: downloadDirectory.appendingPathComponent("downloads.json"))
         }
 #endif
+        _torrents = StateObject(wrappedValue: TorrentDownloads(
+            directory: downloadDirectory?.appendingPathExtension("bt"), defaults: defaults))
         _downloads = StateObject(wrappedValue: DownloadManager(directory: downloadDirectory,
             background: !isTest || ProcessInfo.processInfo.arguments.contains("--ui-testing-background-download"), defaults: defaults))
         let historyURL = isTest ? FileManager.default.temporaryDirectory.appendingPathComponent("ui-assistant-tasks.aes") : AssistantTaskStore.defaultURL
@@ -113,6 +127,7 @@ struct AegisApp: App {
         let readingURL = isTest ? FileManager.default.temporaryDirectory.appendingPathComponent("ui-reading-library-v1.aes") : ReadingLibrary.defaultURL
         if isTest && !ProcessInfo.processInfo.arguments.contains("--ui-testing-reading-keep") {
             try? FileManager.default.removeItem(at: readingURL)
+            try? FileManager.default.removeItem(at: readingURL.appendingPathExtension("links"))
         }
         _readingLibrary = StateObject(wrappedValue: ReadingLibrary(url: readingURL,
             keyAccount: isTest ? "reading-library-ui-v1" : "reading-library-v1"))
@@ -241,6 +256,8 @@ struct AegisApp: App {
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             subscriptionUsage.setActive(phase == .active)
+            // 应用级场景状态，避免一个 iPad 窗口退到后台就中断其他前台窗口。
+            if phase != .inactive { torrents.setForeground(phase == .active) }
             if phase == .active { hostStores.checkpointGeoSiteClock() }
         }
     }
@@ -256,6 +273,7 @@ struct AegisApp: App {
             .environmentObject(windows)
             .environmentObject(settings)
             .environmentObject(downloads)
+            .environmentObject(torrents)
             .environmentObject(assistantTasks)
             .environmentObject(readingLibrary)
             .environmentObject(accountSession)
@@ -266,7 +284,7 @@ struct AegisApp: App {
                 hostStores.releaseIdleResources()
             }
             .preferredColorScheme(settings.colorScheme)
-            .tint(Color(red: 0.09, green: 0.47, blue: 0.37))
+            .tint(Color.browserAccent)
     }
 
 #if DEBUG

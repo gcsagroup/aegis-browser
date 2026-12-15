@@ -126,56 +126,56 @@ function describe(name: string, args: ObjectValue): Descriptor {
   const host = toolProgressDetails(JSON.stringify({url: args.url})).hostname;
   const category = toolProgressCategory(name);
   const subject = category === 'search' && typeof args.query === 'string' ? shortLabel(args.query, 80) || undefined : category === 'read' ? host : undefined;
-  const page = host ? uiText(' {0} 网页', {'0': host}) : uiText('网页');
-  let action = uiText('执行操作'), done: string | undefined, readOnly = false;
+  const page = host ? uiText('action.targetPage', {'0': host}) : uiText('sources.page');
+  let action = uiText('action.run'), done: string | undefined, readOnly = false;
   switch (tool) {
     case 'browser_workspace':
       readOnly = args.operation === 'list' || args.operation === 'read';
-      action = args.operation === 'list' ? uiText('查看标签页') : args.operation === 'read' ? uiText('读取网页')
-        : args.operation === 'adopt_current' ? uiText('接入当前网页') : args.operation === 'show' ? uiText('切换标签页') : uiText('打开{0}', {'0': page}); break;
+      action = args.operation === 'list' ? uiText('action.viewTabs') : args.operation === 'read' ? uiText('action.readPage')
+        : args.operation === 'adopt_current' ? uiText('workspace.attachPage') : args.operation === 'show' ? uiText('action.switchTab') : uiText('action.openNamed', {'0': page}); break;
     case 'web_search': case 'firecrawl_search': case 'find_images': {
       const query = typeof args.query === 'string' ? shortLabel(args.query, 80) : undefined;
-      action = tool === 'find_images' ? query ? uiText('查找「{0}」的图片', {'0': query}) : uiText('查找图片') : query ? uiText('搜索「{0}」', {'0': query}) : uiText('搜索信息'); readOnly = true; break;
+      action = tool === 'find_images' ? query ? uiText('action.findImagesFor', {'0': query}) : uiText('action.findImages') : query ? uiText('action.searchFor', {'0': query}) : uiText('action.search'); readOnly = true; break;
     }
-    case 'read_page': case 'browser_read_pdf': case 'read_document': action = tool === 'browser_read_pdf' ? uiText('读取 PDF') : tool === 'read_document' ? uiText('读取文档') : uiText('读取网页'); readOnly = true; break;
-    case 'read_image': action = uiText('查看图片'); readOnly = true; break;
-    case 'list_page_sources': action = uiText('查看来源目录'); done = uiText('来源目录已返回'); readOnly = true; break;
-    case 'find_in_page': case 'browser_find': action = uiText('查找网页内容'); readOnly = true; break;
-    case 'browser_observe': case 'browser_snapshot': case 'browser_read_elements': action = uiText('查看网页'); readOnly = true; break;
-    case 'browser_screenshot': case 'browser_workspace_screenshot': action = uiText('查看网页画面'); readOnly = true; break;
-    case 'browser_open_tab': action = uiText('打开{0}', {'0': page}); done = uiText('新标签页已创建'); break;
-    case 'browser_navigate': action = uiText('打开{0}', {'0': page}); break;
-    case 'browser_close_tab': action = uiText('关闭标签页'); break;
-    case 'browser_close_tabs': action=uiText('关闭标签页');break;
-    case 'browser_download': action=uiText('下载文件');done=uiText('下载已开始');break;
-    case 'browser_download_status': action=uiText('查看下载进度');done=uiText('下载进度已返回');readOnly=true;break;
+    case 'read_page': case 'browser_read_pdf': case 'read_document': action = tool === 'browser_read_pdf' ? uiText('action.readPdf') : tool === 'read_document' ? uiText('action.readDocument') : uiText('action.readPage'); readOnly = true; break;
+    case 'read_image': action = uiText('action.viewImage'); readOnly = true; break;
+    case 'list_page_sources': action = uiText('sources.openDirectory'); done = uiText('sources.directoryReady'); readOnly = true; break;
+    case 'find_in_page': case 'browser_find': action = uiText('action.findOnPage'); readOnly = true; break;
+    case 'browser_observe': case 'browser_snapshot': case 'browser_read_elements': action = uiText('action.viewPage'); readOnly = true; break;
+    case 'browser_screenshot': case 'browser_workspace_screenshot': action = uiText('action.viewScreen'); readOnly = true; break;
+    case 'browser_open_tab': action = uiText('action.openNamed', {'0': page}); done = uiText('action.tabCreated'); break;
+    case 'browser_navigate': action = uiText('action.openNamed', {'0': page}); break;
+    case 'browser_close_tab': action = uiText('action.closeTab'); break;
+    case 'browser_close_tabs': action=uiText('action.closeTab');break;
+    case 'browser_download': action=uiText('download.file');done=uiText('action.downloadStarted');break;
+    case 'browser_download_status': action=uiText('action.checkDownload');done=uiText('action.downloadStatus');readOnly=true;break;
     case 'browser_workspace_download':
-      readOnly=args.operation==='download_status';action=uiText(readOnly?'查看下载进度':'下载文件');break;
-    case 'browser_drag_and_drop': action = uiText('拖动网页控件'); done = uiText('网页拖动已执行'); break;
-    case 'browser_press_enter': action = uiText('在网页按回车'); done = uiText('网页回车已执行'); break;
-    case 'browser_reload_tab': action = uiText('刷新网页'); break;
-    case 'browser_navigate_back': case 'browser_traverse_history': action = uiText('切换网页历史'); break;
-    case 'browser_activate_tab': case 'browser_switch_tab': action = uiText('切换标签页'); break;
+      readOnly=args.operation==='download_status';action=uiText(readOnly?'action.checkDownload':'download.file');break;
+    case 'browser_drag_and_drop': action = uiText('action.drag'); done = uiText('action.dragged'); break;
+    case 'browser_press_enter': action = uiText('action.enter'); done = uiText('action.entered'); break;
+    case 'browser_reload_tab': action = uiText('action.reload'); break;
+    case 'browser_navigate_back': case 'browser_traverse_history': action = uiText('action.history'); break;
+    case 'browser_activate_tab': case 'browser_switch_tab': action = uiText('action.switchTab'); break;
     case 'browser_tabs':
       // Native exposes a parameterless catalog; workspace tabs also mutate.
-      action = workspace && args.action === 'new' ? uiText('新建标签页') : workspace && args.action === 'close' ? uiText('关闭标签页') : uiText('查看标签页');
+      action = workspace && args.action === 'new' ? uiText('action.newTab') : workspace && args.action === 'close' ? uiText('action.closeTab') : uiText('action.viewTabs');
       readOnly = !workspace || args.action === 'list'; break;
-    case 'browser_click': action = uiText('点击网页控件'); break;
-    case 'browser_type': action = uiText('填写网页'); break;
-    case 'browser_select_option': action = uiText('选择网页选项'); break;
-    case 'browser_set_checked': action = uiText('更改勾选状态'); break;
-    case 'browser_workspace_hover': action = uiText('移到网页控件'); break;
+    case 'browser_click': action = uiText('action.click'); break;
+    case 'browser_type': action = uiText('action.fill'); break;
+    case 'browser_select_option': action = uiText('action.select'); break;
+    case 'browser_set_checked': action = uiText('action.toggle'); break;
+    case 'browser_workspace_hover': action = uiText('action.hover'); break;
     case 'browser_action': case 'browser_workspace_action':
       readOnly = tool === 'browser_workspace_action' && args.operation === 'observe';
-      action = args.operation === 'observe' ? uiText('查看网页') : args.operation === 'fill' ? uiText('填写网页') : args.operation === 'scroll' ? uiText('滚动网页') : args.operation === 'click' ? uiText('点击网页控件') : uiText('操作网页'); break;
-    case 'browser_save_link': action = uiText('保存原文件'); done = uiText('原文件已准备好'); break;
-    case 'create_file': action = uiText('生成文件'); done = uiText('文件已准备好'); break;
-    case 'research_documents': action = uiText('查阅文档资料'); readOnly = true; break;
+      action = args.operation === 'observe' ? uiText('action.viewPage') : args.operation === 'fill' ? uiText('action.fill') : args.operation === 'scroll' ? uiText('action.scroll') : args.operation === 'click' ? uiText('action.click') : uiText('browser.control'); break;
+    case 'browser_save_link': action = uiText('file.saveOriginal'); done = uiText('action.originalReady'); break;
+    case 'create_file': action = uiText('action.generateFile'); done = uiText('action.fileReady'); break;
+    case 'research_documents': action = uiText('action.researchDocument'); readOnly = true; break;
   }
-  if (name === 'mcp__firecrawl-public__firecrawl_scrape') {action = uiText('读取{0}资料', {'0': page}); done = uiText('网页资料已返回'); readOnly = true;}
-  else if (name === 'mcp__firecrawl-public__firecrawl_map') {action = host ? uiText('查找 {0} 的页面', {'0': host}) : uiText('查找网站页面'); readOnly = true;}
-  else if (name === 'mcp__firecrawl-public__firecrawl_search') {action = uiText('搜索公开网页'); readOnly = true;}
-  return {icon: toolIcon(tool, args), category, subject, label: action, pending: uiText('正在{0}', {'0': action}), done: done ?? uiText('{0}成功', {'0': action}), readOnly, native: !workspace && (BROWSER_ACTION_TOOLS.has(name)||['browser_workspace_action','browser_workspace_hover','browser_download','browser_download_status','browser_workspace_download','browser_close_tabs'].includes(name))};
+  if (name === 'mcp__firecrawl-public__firecrawl_scrape') {action = uiText('action.readNamed', {'0': page}); done = uiText('action.sourcesReady'); readOnly = true;}
+  else if (name === 'mcp__firecrawl-public__firecrawl_map') {action = host ? uiText('action.findPagesFor', {'0': host}) : uiText('action.findPages'); readOnly = true;}
+  else if (name === 'mcp__firecrawl-public__firecrawl_search') {action = uiText('action.searchWeb'); readOnly = true;}
+  return {icon: toolIcon(tool, args), category, subject, label: action, pending: uiText('action.busy', {'0': action}), done: done ?? uiText('action.success', {'0': action}), readOnly, native: !workspace && (BROWSER_ACTION_TOOLS.has(name)||['browser_workspace_action','browser_workspace_hover','browser_download','browser_download_status','browser_workspace_download','browser_close_tabs'].includes(name))};
 }
 const cancellationCodes = new Set(['ABORTED', 'ABORTED_BEFORE_DISPATCH', 'AEGIS_SEARCH_CANCELED']);
 export const isToolCancellation = (code?: string): boolean => code !== undefined && cancellationCodes.has(code);
@@ -207,7 +207,7 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
     if (!receipt || args.operation !== 'open' && (receipt.targetId !== args.target_id
       || receipt.targetStamp !== args.target_stamp && args.operation === 'show')) return {state:'unknown'};
     if (receipt.dispatch === 'not-dispatched') return {state:'not-dispatched'};
-    if (receipt.navigation.status === 'download') return {state:'succeeded',text:uiText('已交浏览器处理下载')};
+    if (receipt.navigation.status === 'download') return {state:'succeeded',text:uiText('action.downloadHandoff')};
     if (receipt.navigation.status === 'error' || receipt.presentation.status === 'not-shown') return {state:'failed'};
     return {state: args.operation === 'show' ? receipt.presentation.status === 'shown' ? 'succeeded' : 'unknown'
       : receipt.navigation.status === 'committed' && ['background','shown'].includes(receipt.presentation.status) ? 'succeeded' : 'unknown'};
@@ -234,13 +234,13 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
       && typeof value.actorGeneration === 'string' && value.actorGeneration)
       return {state:'succeeded', confirmed:true};
     if (action.status === 'document-changed' && args.operation === 'click'
-      && ['same-document','new-document'].includes(String(action.changeKind))) return {state:'succeeded',text:uiText('页面已变化')};
+      && ['same-document','new-document'].includes(String(action.changeKind))) return {state:'succeeded',text:uiText('action.pageChanged')};
     if (action.status === 'applied' && ['click','fill','scroll','hover'].includes(String(operation)))
       return operation === 'fill' || operation === 'hover'
         ? typeof value.actorGeneration === 'string' && value.actorGeneration ? {state:'succeeded',confirmed:true} : {state:'unknown'}
         : {state:'succeeded'};
     if (action.status === 'not-applied') return {state:'failed'};
-    if (action.status === 'requires-user') return {state:'not-approved',text:uiText('网页操作需由你完成')};
+    if (action.status === 'requires-user') return {state:'not-approved',text:uiText('action.userRequired')};
     return {state:'unknown'};
   }
   if (name === 'browser_tabs') {
@@ -268,13 +268,13 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
   }
   if (name === 'mcp__firecrawl-public__firecrawl_scrape') {
     const state = publicReadOutcome(message);
-    return {state: state === 'returned' ? 'succeeded' : state === 'empty' ? 'empty' : state === 'failed' ? 'failed' : 'unknown', text: state === 'returned' ? uiText('网页资料已返回') : undefined};
+    return {state: state === 'returned' ? 'succeeded' : state === 'empty' ? 'empty' : state === 'failed' ? 'failed' : 'unknown', text: state === 'returned' ? uiText('action.sourcesReady') : undefined};
   }
   if (name === 'create_file' || name === `${PLAYWRIGHT_WORKSPACE_TOOL_PREFIX}browser_save_link`) return {state: toolResultFiles(event.data, name).length ? 'succeeded' : 'unknown'};
   if (descriptor.native) {
     const value = resultObject(event);
     if (name === 'browser_open_tab' && readTaskTabReuseReceipt(value, args.source_id, args.url))
-      return {state: 'succeeded', text: uiText('已复用本轮标签页')};
+      return {state: 'succeeded', text: uiText('action.tabReused')};
     if (value?.kind === 'aegis-browser-navigation' && (name === 'browser_navigate' || name === 'browser_activate_tab')) {
       const receipt = readBrowserNavigationReceipt(value);
       if (!receipt || receipt.operation !== (name === 'browser_navigate' ? 'navigate' : 'activate')) return {state: 'unknown'};
@@ -288,7 +288,7 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
       if (name === 'browser_navigate' && (args.target === 'new'
         ? receipt.createdTabId !== receipt.targetId || !receipt.createdTabId
         : receipt.targetId !== receipt.sourceId || receipt.createdTabId !== undefined)) return {state: 'unknown'};
-      if (receipt.navigation.status === 'download') return {state:'succeeded',text:uiText('已交浏览器处理下载')};
+      if (receipt.navigation.status === 'download') return {state:'succeeded',text:uiText('action.downloadHandoff')};
       if (receipt.navigation.status === 'error' || receipt.presentation.status === 'not-shown') return {state: 'failed'};
       return receipt.presentation.status === 'shown' && receipt.navigation.status === (name === 'browser_navigate' ? 'committed' : 'not-requested')
         ? {state: 'succeeded', confirmed: true} : {state: 'unknown'};
@@ -299,28 +299,28 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
         if(scoped&&(!value||Object.keys(value).length!==2||value.operation!==args.operation||!['download','download_status'].includes(String(args.operation))))return {state:'unknown'};
         const download=parseBrowserDownloadReceipt(scoped?value!.download:value,status?undefined:scoped?args.target_id as string:args.source_id as string);
         if(status&&('guid' in download?download.guid!==args.guid:true))return {state:'unknown'};
-        return download.status==='complete'?{state:'succeeded',text:uiText('文件下载完成'),confirmed:true}
-          :download.status==='in-progress'?{state:'succeeded',text:uiText('下载已开始')}
-          :download.status==='requires-user'?{state:'not-approved',text:uiText('请处理浏览器下载提示')}:{state:'failed',text:uiText('下载未完成')};
+        return download.status==='complete'?{state:'succeeded',text:uiText('action.downloadComplete'),confirmed:true}
+          :download.status==='in-progress'?{state:'succeeded',text:uiText('action.downloadStarted')}
+          :download.status==='requires-user'?{state:'not-approved',text:uiText('action.downloadPrompt')}:{state:'failed',text:uiText('action.downloadIncomplete')};
       }catch{return {state:'unknown'};}
     }
     if(name==='browser_close_tabs'){
       if(value?.status==='not-dispatched'&&['rejected','cancelled','unavailable'].includes(String(value.approvalOutcome)))
-        return {state:value.approvalOutcome==='rejected'?'not-approved':'not-dispatched',text:uiText('标签页已保留')};
+        return {state:value.approvalOutcome==='rejected'?'not-approved':'not-dispatched',text:uiText('action.tabKept')};
       if(!Array.isArray(args.source_ids)||!args.source_ids.every(id=>typeof id==='string'))return {state:'unknown'};
       try{const receipt=parseBrowserTabsCloseReceipt(value,args.source_ids as string[]);
-        return receipt.results.every(row=>row.status==='closed')?{state:'succeeded',text:uiText('标签页已关闭'),confirmed:true}
+        return receipt.results.every(row=>row.status==='closed')?{state:'succeeded',text:uiText('action.tabClosed'),confirmed:true}
           :receipt.results.some(row=>row.status==='unknown')?{state:'unknown'}
-          :receipt.results.every(row=>row.status==='closed'||row.status==='close-requested')?{state:'succeeded',text:uiText('已请求关闭标签页')}
-          :receipt.results.some(row=>row.status==='close-requested')?{state:'unknown',text:uiText('部分标签已请求关闭，其他未关闭')}
-          :{state:'failed',text:uiText('部分标签页未关闭')};
+          :receipt.results.every(row=>row.status==='closed'||row.status==='close-requested')?{state:'succeeded',text:uiText('action.closeRequested')}
+          :receipt.results.some(row=>row.status==='close-requested')?{state:'unknown',text:uiText('action.closePartialRequest')}
+          :{state:'failed',text:uiText('action.closePartial')};
       }catch{return {state:'unknown'};}
     }
     if (!value || value.operationOutcome === 'unknown') return {state: 'unknown'};
     if (value.sourceId !== undefined && value.sourceId !== args.source_id) return {state: 'unknown'};
     if (value.status === 'enter-not-sent' && value.operationDispatched === false && value.approvalOutcome === 'rejected') return {state: 'not-approved'};
     if (['observation-required', 'invalid-target', 'foreground-required'].includes(String(value.status)) && value.operationDispatched === false)
-      return {state:'not-dispatched',...value.status==='foreground-required'?{text:uiText('请切回目标网页后继续')}:{}};
+      return {state:'not-dispatched',...value.status==='foreground-required'?{text:uiText('action.returnToTarget')}:{}};
     if (name === 'browser_set_checked' && ['verified', 'state-mismatch', 'verification-unavailable'].includes(String(value.status))) {
       // This is the Host's state-oriented read-back receipt, not a raw Native action receipt.
       if (value.sourceId !== args.source_id || value.node_id !== args.node_id || value.desired_checked !== args.checked
@@ -328,23 +328,23 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
         || typeof value.documentId !== 'string' || !value.documentId || typeof value.before_checked !== 'boolean'
         || !['none', 'clicked-once'].includes(String(value.action))
         || (value.action === 'none' ? value.before_checked !== args.checked : value.before_checked === args.checked)) return {state: 'unknown'};
-      if (value.status === 'verified' && value.after_checked === args.checked) return {state: 'succeeded', text: uiText('勾选状态已核对'), confirmed: true};
+      if (value.status === 'verified' && value.after_checked === args.checked) return {state: 'succeeded', text: uiText('action.toggleVerified'), confirmed: true};
       if (value.status === 'state-mismatch' && value.action === 'clicked-once' && typeof value.after_checked === 'boolean'
-        && value.after_checked !== args.checked) return {state: 'failed', text: uiText('勾选状态与要求不符')};
+        && value.after_checked !== args.checked) return {state: 'failed', text: uiText('action.toggleMismatch')};
       return {state: 'unknown'};
     }
     if (value.sourceId !== args.source_id || value.inputStopped !== true) return {state: 'unknown'};
     // The paired click and document change settled; this does not verify the
     // user's destination/submission or resolve another call's precondition.
-    if (name === 'browser_action' && readClickDocumentChange(value, args)) return {state: 'succeeded', text: uiText('页面已变化')};
-    if (name === 'browser_reload_tab' && readHistoryDocumentChange(value, args, 'reload')) return {state:'succeeded',text:uiText('网页已刷新')};
-    if (name === 'browser_traverse_history' && readHistoryDocumentChange(value, args, 'traverse-history')) return {state:'succeeded',text:uiText('页面已变化')};
+    if (name === 'browser_action' && readClickDocumentChange(value, args)) return {state: 'succeeded', text: uiText('action.pageChanged')};
+    if (name === 'browser_reload_tab' && readHistoryDocumentChange(value, args, 'reload')) return {state:'succeeded',text:uiText('action.reloaded')};
+    if (name === 'browser_traverse_history' && readHistoryDocumentChange(value, args, 'traverse-history')) return {state:'succeeded',text:uiText('action.pageChanged')};
     if (value.status === 'submission-rejected' && value.submissionDispatch === 'not-sent' && value.approvalOutcome === 'rejected') return {state: 'not-approved'};
     if (value.status === 'not-applied') return {state: 'failed'};
-    if (value.status === 'requires-user') return {state: 'not-approved', text: uiText('网页操作需由你完成')};
+    if (value.status === 'requires-user') return {state: 'not-approved', text: uiText('action.userRequired')};
     if (name === 'browser_open_tab') return value.status === 'applied' && typeof value.createdTabId === 'string'
       && value.createdTabId.length > 0 && value.createdTabId !== args.source_id
-      ? {state: 'succeeded', text: uiText('新标签页已创建'), confirmed: true} : {state: 'unknown'};
+      ? {state: 'succeeded', text: uiText('action.tabCreated'), confirmed: true} : {state: 'unknown'};
     // Navigation/click dispatch is distinct from verifying the user's destination or submission.
     if (['browser_navigate', 'browser_reload_tab', 'browser_traverse_history'].includes(name)) {
       // Native receipt.url is the original source identity, never proof of the destination document.
@@ -357,13 +357,13 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
     if (value.status === 'applied') {
       if (name === 'browser_action' && args.operation === 'fill') {
         const verified = readFillVerification(value, args);
-        return verified === 'matched' ? {state: 'succeeded', text: uiText('填写结果已核对'), confirmed: true}
-          : verified === 'mismatched' ? {state: 'failed', text: uiText('填写结果与要求不符')} : {state: 'unknown'};
+        return verified === 'matched' ? {state: 'succeeded', text: uiText('action.fillVerified'), confirmed: true}
+          : verified === 'mismatched' ? {state: 'failed', text: uiText('action.fillMismatch')} : {state: 'unknown'};
       }
-      if (value.submissionDispatch === 'attempted') return {state: 'unknown', text: uiText('提交已尝试，结果未确认')};
-      if (typeof value.createdTabId === 'string' && value.createdTabId.length > 0) return {state: 'succeeded', text: uiText('新标签页已创建'), confirmed: true};
+      if (value.submissionDispatch === 'attempted') return {state: 'unknown', text: uiText('action.submitUnknown')};
+      if (typeof value.createdTabId === 'string' && value.createdTabId.length > 0) return {state: 'succeeded', text: uiText('action.tabCreated'), confirmed: true};
       const clicked = name === 'browser_click' || name === 'browser_action' && args.operation === 'click';
-      return {state: 'succeeded', text: clicked ? uiText('网页点击已执行') : undefined, confirmed: true};
+      return {state: 'succeeded', text: clicked ? uiText('action.clicked') : undefined, confirmed: true};
     }
   }
   return {state: 'unknown'};
@@ -371,14 +371,14 @@ function outcome(name: string, args: ObjectValue, descriptor: Descriptor, event:
 function stateText(descriptor: Descriptor, state: ExecutionState): string {
   switch (state) {
     case 'running': return descriptor.pending;
-    case 'approval': return uiText('{0}，等待你确认', {'0': descriptor.label});
+    case 'approval': return uiText('action.waiting', {'0': descriptor.label});
     case 'succeeded': return descriptor.done;
-    case 'not-dispatched': return uiText('{0}未执行', {'0': descriptor.label});
-    case 'failed': return uiText('{0}未成功', {'0': descriptor.label});
-    case 'stopped': return uiText('{0}已停止', {'0': descriptor.label});
-    case 'not-approved': return uiText('{0}未获批准', {'0': descriptor.label});
-    case 'empty': return uiText('{0}未返回匹配内容', {'0': descriptor.label});
-    case 'unknown': return uiText('{0}结果未确认', {'0': descriptor.label});
+    case 'not-dispatched': return uiText('action.notExecuted', {'0': descriptor.label});
+    case 'failed': return uiText('action.failed', {'0': descriptor.label});
+    case 'stopped': return uiText('action.stopped', {'0': descriptor.label});
+    case 'not-approved': return uiText('action.denied', {'0': descriptor.label});
+    case 'empty': return uiText('action.noMatch', {'0': descriptor.label});
+    case 'unknown': return uiText('action.unconfirmed', {'0': descriptor.label});
   }
 }
 /** Rebuilt from the loaded formal window. Never starts, retries, replays or infers thoughts. */
@@ -497,18 +497,18 @@ export function compactExecutionGroups(records: readonly ExecutionRecord[]): Exe
   }
   for (const group of groups) if (group.records.length > 1) {
     const subjects = [...new Set(group.records.map(record => record.subject!))];
-    group.label = uiText(group.records[0]!.category === 'search' ? '搜索{0}{1}' : '读取{0}{1}',
-      {'0': subjects.slice(0, 3).join(uiLocale() === 'en' ? ', ' : '、'), '1': subjects.length > 3 ? uiText('等') : ''});
+    group.label = uiText(group.records[0]!.category === 'search' ? 'action.searchGroup' : 'action.readGroup',
+      {'0': subjects.slice(0, 3).join(uiLocale() === 'en' ? ', ' : '、'), '1': subjects.length > 3 ? uiText('action.others') : ''});
   }
   return groups;
 }
 /** “Completed” describes a received tool receipt, never achievement of the user's goal. */
 export function executionGroupText(group: ExecutionGroup): string {
   const record = group.records[0]!;
-  if (record.state === 'not-dispatched') return uiText('{0}未执行', {'0': group.label});
-  if (record.state === 'approval') return uiText('{0}，等待你确认', {'0': group.label});
-  if (record.state === 'unknown' && !record.readOnly) return uiText('{0}，结果未确认', {'0': group.label});
-  if (group.records.some(record => record.state === 'running')) return uiText('正在{0}', {'0': group.label});
-  if (group.records.every(record => record.settled)) return uiText('{0}已完成', {'0': group.label});
+  if (record.state === 'not-dispatched') return uiText('action.notExecuted', {'0': group.label});
+  if (record.state === 'approval') return uiText('action.waiting', {'0': group.label});
+  if (record.state === 'unknown' && !record.readOnly) return uiText('action.groupUnconfirmed', {'0': group.label});
+  if (group.records.some(record => record.state === 'running')) return uiText('action.busy', {'0': group.label});
+  if (group.records.every(record => record.settled)) return uiText('action.complete', {'0': group.label});
   return group.label;
 }

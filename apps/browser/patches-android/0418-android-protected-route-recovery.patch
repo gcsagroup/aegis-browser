@@ -1,0 +1,318 @@
+From a6176a0bf8b2412544f03bbecca666416a804700 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:33:31 +0800
+Subject: [PATCH] Android 受保护网站禁用预取和预连接，拒绝迟到的路由确认与过期重载
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+
+diff --git a/chrome/browser/aegis/access/access_account_node_source.cc b/chrome/browser/aegis/access/access_account_node_source.cc
+index 35260605b6853265c956850c97804241f076b510..a81f5b42d7fb60141ca7cc9206cc908c38f453c3 100644
+--- a/chrome/browser/aegis/access/access_account_node_source.cc
++++ b/chrome/browser/aegis/access/access_account_node_source.cc
+@@ -456,7 +456,8 @@ void AccessAccountNodeSource::ReconcileAndroidSiteAndModeConfig(
+   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+   if (destroying_ || in_transition_) {
+     if (completion) {
+-      std::move(completion).Run(true);
++      // 账号正在撤销，尚未发布新路由，不能向站点回复已就绪。
++      std::move(completion).Run(false);
+     }
+     return;
+   }
+diff --git a/chrome/browser/aegis/access/access_network_context_transport.cc b/chrome/browser/aegis/access/access_network_context_transport.cc
+index eb06b6b4be117f2b3123fc87d34daab63f434056..909e1ce16a5088c4a54dd62b56bb76edf0eea49a 100644
+--- a/chrome/browser/aegis/access/access_network_context_transport.cc
++++ b/chrome/browser/aegis/access/access_network_context_transport.cc
+@@ -789,7 +789,27 @@ void AccessNetworkContextTransport::PublishAccountLoopbackRegistrationWithAck(
+   }
+   state.account_config = std::move(next_config);
+   ++state.account_publication;
+-  UpdateClientConfigs(state, BuildConfig(state), std::move(completion));
++  // 只确认这次账号路由。旧网络、已替换的客户端或已撤销的配置，
++  // 即使稍后全部回执到达，也不能激活旧节点或重载原标签。
++  UpdateClientConfigs(
++      state, BuildConfig(state),
++      base::BindOnce(
++          [](base::WeakPtr<AccessNetworkContextTransport> self,
++             uint64_t epoch, uint64_t publication, uint64_t generation,
++             size_t clients, base::OnceCallback<void(bool)> done, bool acked) {
++            if (!acked || !self || !epoch || self->network_epoch_ != epoch) {
++              std::move(done).Run(false);
++              return;
++            }
++            const auto it = self->partitions_.find("<default>");
++            std::move(done).Run(
++                it != self->partitions_.end() && it->second.account_config &&
++                it->second.account_publication == publication &&
++                it->second.clients_generation == generation &&
++                it->second.clients->size() == clients);
++          },
++          weak_factory_.GetWeakPtr(), network_epoch_, state.account_publication,
++          state.clients_generation, state.clients->size(), std::move(completion)));
+ }
+ 
+ void AccessNetworkContextTransport::ClearOrFenceAccountLoopbackWithAck(
+diff --git a/chrome/browser/aegis/access/access_network_context_transport_unittest.cc b/chrome/browser/aegis/access/access_network_context_transport_unittest.cc
+index e9fb0e71230624243a6cde38bd4d868c1f29f64d..7c85529d98f8148d52e22e387b6552600712c6db 100644
+--- a/chrome/browser/aegis/access/access_network_context_transport_unittest.cc
++++ b/chrome/browser/aegis/access/access_network_context_transport_unittest.cc
+@@ -236,6 +236,43 @@ TEST_F(AccessNetworkContextTransportTest,
+                    .has_value());
+ }
+ 
++#if BUILDFLAG(IS_ANDROID)
++TEST_F(AccessNetworkContextTransportTest, SupersededAccountRouteCannotActivate) {
++  const base::FilePath partition;
++  auto delegate = CreateDelegate(partition);
++  const auto endpoint = EndpointFor(partition);
++  std::optional<bool> before;
++  std::optional<bool> after;
++  const auto record = [](std::optional<bool>* ack, bool ok) { *ack = ok; };
++  transport_->PublishAccountLoopbackRegistrationWithAck(
++      endpoint.owner, 18080, "Basic first", base::BindOnce(record, &before));
++  transport_->PublishAccountLoopbackRegistrationWithAck(
++      endpoint.owner, 18081, "Basic next", base::BindOnce(record, &after));
++  EXPECT_FALSE(before.has_value());
++  EXPECT_FALSE(after.has_value());
++  transport_->FlushClientsForTesting(partition);
++  task_environment_.RunUntilIdle();
++  EXPECT_EQ(before, false);
++  EXPECT_EQ(after, true);
++}
++
++TEST_F(AccessNetworkContextTransportTest, AccountRouteRejectsAckFromOldNetwork) {
++  const base::FilePath partition;
++  auto delegate = CreateDelegate(partition);
++  const auto endpoint = EndpointFor(partition);
++  std::optional<bool> ack;
++  transport_->PublishAccountLoopbackRegistrationWithAck(
++      endpoint.owner, 18080, "Basic first",
++      base::BindOnce([](std::optional<bool>* out, bool ok) { *out = ok; },
++                     &ack));
++  AccessNetworkContextTransportTestPeer::SetNetworkEpoch(
++      transport_, transport_->network_epoch() + 1);
++  transport_->FlushClientsForTesting(partition);
++  task_environment_.RunUntilIdle();
++  EXPECT_EQ(ack, false);
++}
++#endif
++
+ TEST_F(AccessNetworkContextTransportTest,
+        RealCustomProxyConfigCallbackAcknowledgesPublication) {
+   const base::FilePath partition;
+diff --git a/chrome/browser/aegis/access/access_website_acceleration_controller.cc b/chrome/browser/aegis/access/access_website_acceleration_controller.cc
+index 3f5c3a68d3b536ed8496574f9e4aebae82ae60dd..5ddfb74c5a4ef9d61bad4fec2b772d8068d914f1 100644
+--- a/chrome/browser/aegis/access/access_website_acceleration_controller.cc
++++ b/chrome/browser/aegis/access/access_website_acceleration_controller.cc
+@@ -1961,6 +1961,30 @@ bool AccessWebsiteAccelerationController::SetSiteChoice(
+            requested_host.value, PortalCanonicalHost(), original_sites,
+            CompileAutomaticRules()) ==
+            aegis_access::AutomaticHostRouteDecision::kProxyRule);
++  // 代理准备期间用户可能切换站点策略或退出账号。只允许最初选定
++  // 的普通站点在当前路由有效时重载，原导航身份由标签助手再核对。
++  if (on_settled) {
++    on_settled = base::BindOnce(
++        [](base::WeakPtr<AccessWebsiteAccelerationController> self,
++           AccessSiteHost host, aegis_access::WebsiteSiteRouteChoice requested,
++           bool needs_live_route, base::OnceClosure reload) {
++          if (!self || self->profile_->IsOffTheRecord() ||
++              self->IsEnterpriseProxyManaged() ||
++              self->GetSiteChoice(host) != requested) {
++            return;
++          }
++          if (needs_live_route) {
++            auto* source = AccessAccountNodeSource::Get(self->profile_);
++            if (!source || !source->is_ready() ||
++                !source->CurrentReadyEndpoint().has_value()) {
++              return;
++            }
++          }
++          std::move(reload).Run();
++        },
++        weak_factory_.GetWeakPtr(), host, choice, needs_live_route,
++        std::move(on_settled));
++  }
+   auto* source = AccessAccountNodeSource::GetOrCreate(profile_);
+   if (needs_live_route && source &&
+       (!source->is_ready() || !source->CurrentReadyEndpoint().has_value())) {
+@@ -2199,6 +2223,14 @@ void AccessWebsiteAccelerationController::OnPartitionConfigPublished(
+     base::OnceCallback<void(bool)> completion,
+     bool accepted) {
+   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++#if BUILDFLAG(IS_ANDROID)
++  if (publication_id != partition_publication_id_) {
++    if (completion) {
++      std::move(completion).Run(false);
++    }
++    return;
++  }
++#endif
+   if (publication_id == partition_publication_id_) {
+ #if BUILDFLAG(IS_ANDROID)
+     partition_reconcile_in_flight_ = false;
+diff --git a/chrome/browser/aegis/access/access_website_acceleration_controller_unittest.cc b/chrome/browser/aegis/access/access_website_acceleration_controller_unittest.cc
+index 57f8dd078ac87056bf37fc642915e44f63cf4e03..0cb0267313235623568954b060ca94adc6ed101d 100644
+--- a/chrome/browser/aegis/access/access_website_acceleration_controller_unittest.cc
++++ b/chrome/browser/aegis/access/access_website_acceleration_controller_unittest.cc
+@@ -671,6 +671,38 @@ TEST_F(AccessWebsiteAccelerationControllerTest,
+   EXPECT_EQ(webui_json.find("nodes"), std::string::npos);
+ }
+ 
++TEST_F(AccessWebsiteAccelerationControllerTest,
++       AndroidReplacedSiteChoiceNeverReloadsWithOldRoute) {
++  using Choice = aegis_access::WebsiteSiteRouteChoice;
++  aegis::link::SetAccountCoreSession(profile_.get(), "acct-switch");
++  source_->ApplyCatalogSnapshotForTesting(
++      {.account_id = "acct-switch",
++       .generation = 1,
++       .loading = false,
++       .failed = false,
++       .nodes = {MakeNode("hk01", "hk1.example.com")}});
++  environment_.RunUntilIdle();
++  // 先让另一个站点保持服务就绪，区分切换站点策略与关闭整个核心。
++  base::test::TestFuture<void> first;
++  ASSERT_TRUE(controller_->SetSiteChoice(
++      AccessSiteHost{"first.example"}, Choice::kUseService,
++      first.GetCallback()));
++  ASSERT_TRUE(first.Wait());
++  base::test::TestFuture<void> superseded;
++  base::test::TestFuture<void> current;
++  const AccessSiteHost target{"second.example"};
++  ASSERT_TRUE(controller_->SetSiteChoice(
++      target, Choice::kUseService, superseded.GetCallback()));
++  ASSERT_TRUE(controller_->SetSiteChoice(
++      target, Choice::kUseOriginal, current.GetCallback()));
++  environment_.RunUntilIdle();
++  EXPECT_FALSE(superseded.IsReady());
++  EXPECT_TRUE(current.IsReady());
++  EXPECT_EQ(controller_->GetSiteChoice(target), Choice::kUseOriginal);
++  EXPECT_EQ(controller_->GetSiteChoice(AccessSiteHost{"first.example"}),
++            Choice::kUseService);
++}
++
+ TEST_F(AccessWebsiteAccelerationControllerTest,
+        AndroidAutomaticWebUiSeparatesCatalogFailureFromEmptyCatalog) {
+   ASSERT_TRUE(controller_->SetRegionPreference(
+diff --git a/net/http/http_stream_factory_job_controller.cc b/net/http/http_stream_factory_job_controller.cc
+index 99e2cd933fdd13555cd5f8e45f26bf22188502aa..af4bb1a81f82394c24385cb259a913de8a845eb9 100644
+--- a/net/http/http_stream_factory_job_controller.cc
++++ b/net/http/http_stream_factory_job_controller.cc
+@@ -804,6 +804,13 @@ void HttpStreamFactory::JobController::RunLoop(int result) {
+     DCHECK(!main_job_);
+     DCHECK(!alternative_job_);
+     DCHECK(!dns_alpn_h3_job_);
++    // 预连接没有 request_，仍要异步结束控制器并通知原调用者。
++    if (is_preconnect_ && rv == ERR_BLOCKED_BY_CLIENT) {
++      TaskRunner(priority_)->PostTask(
++          FROM_HERE, base::BindOnce(&JobController::OnPreconnectsComplete,
++                                    ptr_factory_.GetWeakPtr(), nullptr, rv));
++      return;
++    }
+     TaskRunner(priority_)->PostTask(
+         FROM_HERE,
+         base::BindOnce(&HttpStreamFactory::JobController::NotifyRequestFailed,
+@@ -840,7 +847,10 @@ int HttpStreamFactory::JobController::DoResolveProxy() {
+ 
+   next_state_ = STATE_RESOLVE_PROXY_COMPLETE;
+ 
+-  if (!request_info_.exclude_aegis_account_proxy &&
++  // 排除账号代理的下载与自定义标签页仍遵守原隔离规则。预取若命中
++  // 受保护站点则必须取消，不能借绕过标志把后台请求改为直连。
++  if ((!request_info_.exclude_aegis_account_proxy ||
++       (request_info_.load_flags & LOAD_PREFETCH) || is_preconnect_) &&
+       (request_info_.load_flags & LOAD_BYPASS_PROXY) &&
+       session_->context().proxy_delegate) {
+     // A bypass request skips normal proxy resolution, which must never
+@@ -881,9 +891,16 @@ int HttpStreamFactory::JobController::DoResolveProxyComplete(int rv) {
+   if (rv != OK) {
+     return rv;
+   }
+-  if (request_info_.exclude_aegis_account_proxy && !proxy_info_.is_empty() &&
+-      proxy_info_.proxy_chain().is_aegis_account_node()) {
+-    // Isolated Android surfaces (Custom Tabs, Downloads, Prefetch) must not
++  const bool account_route = !proxy_info_.is_empty() &&
++                             proxy_info_.proxy_chain().is_aegis_account_node();
++  // 预连接没有用户确认的导航，预取也没有必要占用账号节点。命中
++  // 实际节点或故障阻断规则时，均不创建连接，不得回落到直连。
++  if (account_route &&
++      (is_preconnect_ || (request_info_.load_flags & LOAD_PREFETCH))) {
++    return ERR_BLOCKED_BY_CLIENT;
++  }
++  if (account_route && request_info_.exclude_aegis_account_proxy) {
++    // Isolated Android surfaces (Custom Tabs, Downloads) must not
+     // route through the regular profile's Aegis account loopback proxy, while
+     // retaining any non-Aegis enterprise or system proxy unchanged.
+     proxy_info_.UseDirect();
+diff --git a/net/http/http_stream_factory_job_controller_unittest.cc b/net/http/http_stream_factory_job_controller_unittest.cc
+index a71278f49e5e389382c2028b1fa11fb6e944844f..586f863666e45792cbf5b75fd760de543c09fe30 100644
+--- a/net/http/http_stream_factory_job_controller_unittest.cc
++++ b/net/http/http_stream_factory_job_controller_unittest.cc
+@@ -2533,6 +2533,65 @@ class TestProxyDelegateForAegisAccountNode : public TestProxyDelegate {
+   }
+ };
+ 
++TEST_F(JobControllerReconsiderProxyAfterErrorTest,
++       AegisPrefetchNeverFallsBackToDirect) {
++  CreateSessionDeps();
++  Initialize(ConfiguredProxyResolutionService::CreateDirect(),
++             std::make_unique<TestProxyDelegateForAegisAccountNode>());
++  HttpRequestInfo info;
++  info.method = "GET";
++  info.url = GURL("https://protected.example/data");
++  info.load_flags = LOAD_PREFETCH;
++  info.exclude_aegis_account_proxy = true;
++  auto request = CreateJobController(info);
++  EXPECT_EQ(ERR_BLOCKED_BY_CLIENT, request_delegate_->WaitForError());
++}
++
++TEST_F(JobControllerReconsiderProxyAfterErrorTest,
++       AegisPrefetchBypassNeverFallsBackToDirect) {
++  CreateSessionDeps();
++  Initialize(ConfiguredProxyResolutionService::CreateDirect(),
++             std::make_unique<TestProxyDelegateForAegisAccountNode>());
++  HttpRequestInfo info;
++  info.method = "GET";
++  info.url = GURL("https://protected.example/data");
++  info.load_flags = LOAD_PREFETCH | LOAD_BYPASS_PROXY;
++  info.exclude_aegis_account_proxy = true;
++  auto request = CreateJobController(info);
++  EXPECT_EQ(ERR_BLOCKED_BY_CLIENT, request_delegate_->WaitForError());
++}
++
++TEST_F(JobControllerReconsiderProxyAfterErrorTest,
++       AegisPrefetchDoesNotOpenAccountTunnel) {
++  CreateSessionDeps();
++  Initialize(ConfiguredProxyResolutionService::CreateDirect(),
++             std::make_unique<TestProxyDelegateForAegisAccountNode>());
++  HttpRequestInfo info;
++  info.method = "GET";
++  info.url = GURL("https://protected.example/data");
++  info.load_flags = LOAD_PREFETCH;
++  info.exclude_aegis_account_proxy = false;
++  auto request = CreateJobController(info);
++  EXPECT_EQ(ERR_BLOCKED_BY_CLIENT, request_delegate_->WaitForError());
++}
++
++TEST_F(JobControllerReconsiderProxyAfterErrorTest,
++       AegisPreconnectCompletesWithoutCreatingAnySocket) {
++  CreateSessionDeps();
++  Initialize(ConfiguredProxyResolutionService::CreateDirect(),
++             std::make_unique<TestProxyDelegateForAegisAccountNode>());
++  HttpRequestInfo info;
++  info.method = "GET";
++  info.url = GURL("https://protected.example/");
++  int completed = 0;
++  factory_->PreconnectStreams(
++      1, info, base::BindOnce([](int* count) { ++*count; }, &completed));
++  EXPECT_EQ(0, completed);
++  base::RunLoop().RunUntilIdle();
++  EXPECT_EQ(1, completed);
++  EXPECT_TRUE(HttpStreamFactoryPeer::IsJobControllerDeleted(factory_));
++}
++
+ TEST_F(JobControllerReconsiderProxyAfterErrorTest,
+        ExcludeAegisAccountProxyStripsAccountNodeChainToDirect) {
+   CreateSessionDeps();

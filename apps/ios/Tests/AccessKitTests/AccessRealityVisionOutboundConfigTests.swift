@@ -4,6 +4,38 @@ import XCTest
 @testable import AccessKit
 
 final class AccessRealityVisionOutboundConfigTests: XCTestCase {
+    func testSharedRuntimeOmitsAllTargetsFromLiveAndRestoredRecords() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let history = directory.appendingPathComponent("history.json")
+        let legacy = ["2026/11/11 00:00:00 [Access] accepted prior.example:443",
+                      "2026/11/11 00:00:01 [Info] tunneling request to tcp:past.example:443 via relay.example:443"]
+        try JSONSerialization.data(withJSONObject: ["version": 1, "lines": legacy] as [String: Any]).write(to: history)
+        let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info, pollInterval: .seconds(60))
+        try await log.flush()
+        let lease = log.acquireShared(level: .info, secrets: [])
+        let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: XCTUnwrap(lease.path)))
+        try writer.write(contentsOf: Data(("""
+            2026/11/11 00:00:02 from local rejected https://private.example/file
+            2026/11/11 00:00:03 [Info] proxy/vless/outbound: tunneling request to tcp:site.example:443 via relay.example:8080
+            2026/11/11 00:00:04 [Warning] app/dispatcher: failed to pick route
+            """ + "\n").utf8))
+        try writer.close()
+        XCTAssertTrue(log.stop(lease: lease))
+        try await log.flush()
+        let snapshot = log.snapshot()
+        XCTAssertTrue(snapshot.contains("accepted [redacted]"))
+        XCTAssertTrue(snapshot.contains("rejected [redacted]"))
+        XCTAssertEqual(snapshot.components(separatedBy: "tunneling request to [redacted] via [redacted]").count, 3)
+        XCTAssertTrue(snapshot.contains("failed to pick route"))
+        XCTAssertFalse(snapshot.contains(".example"))
+        XCTAssertFalse(try String(contentsOf: history, encoding: .utf8).contains(".example"))
+        let restored = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info)
+        try await restored.flush()
+        XCTAssertEqual(restored.snapshot(), snapshot)
+    }
+
     func testDiagnosticDefaultsFollowTheProductChannel() {
         let expected: [AccessReleaseChannel: AccessLogLevel] = [
             .dev: .debug, .alpha: .info, .beta: .warning, .release: .warning, .unknown: .warning]
@@ -39,7 +71,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         for channel in AccessReleaseChannel.allCases {
-            let diagnostics = AccessDiagnosticLog()
+            let diagnostics = AccessDiagnosticLog(allowSyntheticTargets: true)
             defer { diagnostics.stop() }
             let core = PersistenceRecordingCore()
             let level = AccessDiagnosticLog.selectedLevel(defaults: defaults, channel: channel)
@@ -75,7 +107,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     }
 
     func testDiagnosticPipeCapturesRedactsAndDisables() throws {
-        let diagnostics = AccessDiagnosticLog()
+        let diagnostics = AccessDiagnosticLog(allowSyntheticTargets: true)
         let capture = try XCTUnwrap(diagnostics.start(level: .info, secrets: ["test-secret-123"]))
         defer { diagnostics.stop() }
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
@@ -144,7 +176,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     func testStopDrainsFinalCompleteRecordsBeforeTheFirstPollAndPersistsThem() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("access-final-record-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info, pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info, pollInterval: .seconds(60))
         let capture = try XCTUnwrap(log.start(level: .info, secrets: ["synthetic-secret"]))
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
         try writer.write(contentsOf: Data("2026/11/11 00:00:00 from 127.0.0.1:1234 accepted //final.example:443/path?token=synthetic-secret\nunfinished".utf8))
@@ -154,7 +186,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         XCTAssertFalse(log.snapshot().contains("synthetic-secret"))
         XCTAssertFalse(log.snapshot().contains("unfinished"))
         try await log.flush()
-        let restored = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info)
+        let restored = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info)
         try await restored.flush()
         XCTAssertEqual(restored.snapshot(), log.snapshot())
         restored.markUnavailable()
@@ -163,7 +195,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     }
 
     func testSharedDiagnosticsKeepTheSurvivingCoreReaderAndAllSecretFilters() throws {
-        let log = AccessDiagnosticLog(pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .seconds(60))
         defer { log.stop() }
         let first = log.acquireShared(level: .info, secrets: ["first-secret.example"])
         let second = log.acquireShared(level: .debug, secrets: ["second-secret.example"])
@@ -191,7 +223,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     func testLateNativeRecordsStayRedactedInSharedCaptureAndRestoredHistory() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let log = AccessDiagnosticLog(storageDirectory: directory, pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, pollInterval: .seconds(60))
         let survivor = log.acquireShared(level: .info, secrets: [])
         let retired = log.acquireShared(level: .info, secrets: ["c0decafe"])
         addTeardownBlock { log.stop(lease: retired); log.stop(lease: survivor) }
@@ -209,7 +241,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
             "2026/11/11 00:00:01 from local accepted //survivor.example:443\n").utf8))
         XCTAssertTrue(log.stop(lease: survivor))
         try await log.flush()
-        let restored = AccessDiagnosticLog(storageDirectory: directory)
+        let restored = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory)
         try await restored.flush()
         for snapshot in [log.snapshot(), restored.snapshot()] {
             XCTAssertTrue(snapshot.contains("accepted [redacted]"))
@@ -219,7 +251,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     }
 
     func testWebSocketQueryDoesNotAlterSharedDiagnosticHistory() async throws {
-        let log = AccessDiagnosticLog(pollInterval: .milliseconds(15))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .milliseconds(15))
         defer { log.stop() }
         let subscription = log.acquireShared(level: .info, secrets: [])
         let subscriptionPath = try XCTUnwrap(subscription.path)
@@ -254,7 +286,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
 
     func testStopDrainPreservesClearAndNoneDiscardBoundaries() throws {
         for disable in [false, true] {
-            let log = AccessDiagnosticLog(pollInterval: .seconds(60))
+            let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .seconds(60))
             let capture = try XCTUnwrap(log.start(level: .info, secrets: []))
             let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
             try writer.write(contentsOf: Data("2026/11/11 00:00:00 from 127.0.0.1:1234 accepted //before-clear.example:443\npartial".utf8))
@@ -270,7 +302,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     }
 
     func testActiveAndRetiredSecretLimitDisablesSharedCaptureUntilAllOwnersEnd() throws {
-        let log = AccessDiagnosticLog(pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .seconds(60))
         let subscription = log.acquireShared(level: .info, secrets: ["subscription.invalid"])
         defer { log.stop(lease: subscription) }
         let originalPath = try XCTUnwrap(subscription.path)
@@ -315,7 +347,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: ["version": 1, "lines": [line]]).write(to: history)
         let storageQueue = DispatchQueue(label: "access.restore.filter.limit.test")
         storageQueue.suspend()
-        let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info, storageQueue: storageQueue)
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info, storageQueue: storageQueue)
         for index in 0...256 {
             let page = log.acquireShared(level: .none, secrets: ["retired-\(index).invalid"], disableCaptureWhenQuiet: false)
             XCTAssertTrue(log.stop(lease: page))
@@ -329,7 +361,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     func testDisabledSharedCaptureKeepsLiveLeasesWhenLoggingResumes() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info, pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info, pollInterval: .seconds(60))
         let subscription = log.acquireShared(level: .info, secrets: ["subscription-secret.example"])
         defer { log.stop(lease: subscription) }
         let path = try XCTUnwrap(subscription.path)
@@ -365,7 +397,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: newPath))
         try await log.flush()
-        let restored = AccessDiagnosticLog(storageDirectory: directory)
+        let restored = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory)
         try await restored.flush()
         for snapshot in [log.snapshot(), restored.snapshot()] {
             XCTAssertTrue(snapshot.contains("resumed.example:443"))
@@ -378,7 +410,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
 
     @MainActor
     func testQuietCoreRedactsAfterAnotherCoreEnablesCaptureAndReusesSelectedSeverity() async throws {
-        let log = AccessDiagnosticLog(pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .seconds(60))
         let quiet = PersistenceRecordingCore()
         let debug = PersistenceRecordingCore()
         let strict = PersistenceRecordingCore()
@@ -421,7 +453,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
 
     @MainActor
     func testQuietFixtureRegistersAgainstAnActiveCaptureWithoutClearingIt() async throws {
-        let log = AccessDiagnosticLog(pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .seconds(60))
         let active = log.acquireShared(level: .info, secrets: [])
         defer { log.stop(lease: active) }
         let core = PersistenceRecordingCore()
@@ -469,7 +501,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     }
 
     func testOldCaptureCannotStopNewCaptureAndWarningOmitsAccess() throws {
-        let diagnostics = AccessDiagnosticLog(capacity: 512)
+        let diagnostics = AccessDiagnosticLog(allowSyntheticTargets: true, capacity: 512)
         let old = try XCTUnwrap(diagnostics.start(level: .info, secrets: []))
         let current = try XCTUnwrap(diagnostics.start(level: .warning, secrets: []))
         defer { diagnostics.stop() }
@@ -488,7 +520,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     }
 
     func testWholeEventParsingDoesNotRetainAuthFromDialerInput() throws {
-        let diagnostics = AccessDiagnosticLog()
+        let diagnostics = AccessDiagnosticLog(allowSyntheticTargets: true)
         let capture = try XCTUnwrap(diagnostics.start(level: .debug, secrets: []))
         defer { diagnostics.stop() }
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
@@ -513,7 +545,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         }
         XCTAssertThrowsError(try makeParameters(serverName: "example.com\rspoof"))
         XCTAssertThrowsError(try makeParameters(publicKey: "public\u{7f}key"))
-        let diagnostics = AccessDiagnosticLog()
+        let diagnostics = AccessDiagnosticLog(allowSyntheticTargets: true)
         let capture = try XCTUnwrap(diagnostics.start(level: .debug, secrets: ["12345678"]))
         defer { diagnostics.stop() }
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
@@ -530,7 +562,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     }
 
     func testRetirementRemovesConfiguredParentBeforeDeletion() throws {
-        let diagnostics = AccessDiagnosticLog()
+        let diagnostics = AccessDiagnosticLog(allowSyntheticTargets: true)
         let capture = try XCTUnwrap(diagnostics.start(level: .warning, secrets: []))
         defer { diagnostics.stop() }
         let parent = URL(fileURLWithPath: capture.path).deletingLastPathComponent()
@@ -545,7 +577,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     @MainActor
     func testCoreRetriesLoggerFailureWithSameOutboundAndNoLogs() async throws {
         let outbound = try AccessRealityVisionOutboundConfigBuilder.build(parameters: makeParameters())
-        let diagnostics = AccessDiagnosticLog()
+        let diagnostics = AccessDiagnosticLog(allowSyntheticTargets: true)
         defer { diagnostics.stop() }
         let core = LogInitializationFailingCore(message: "failed to initialize error logger")
         let lease = try await AccessEmbeddedProxyEntrySession.startCoreWithDiagnostics(
@@ -567,7 +599,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     }
 
     func testDisableIsResponsiveDuringSustainedOutput() throws {
-        let diagnostics = AccessDiagnosticLog()
+        let diagnostics = AccessDiagnosticLog(allowSyntheticTargets: true)
         let capture = try XCTUnwrap(diagnostics.start(level: .warning, secrets: []))
         defer { diagnostics.stop() }
         let fd = open(capture.path, O_WRONLY | O_NONBLOCK)
@@ -595,7 +627,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     func testDiskHistoryRestoresAndClearDeletesBothCopies() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("access-persist-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let log = AccessDiagnosticLog(capacity: 1024, storageDirectory: directory, initialLevel: .info)
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, capacity: 1024, storageDirectory: directory, initialLevel: .info)
         let capture = try XCTUnwrap(log.start(level: .info, secrets: ["private-token"]))
         defer { log.stop() }
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
@@ -613,13 +645,13 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
         XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber)?.intValue, 0o700)
         XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-        let restarted = AccessDiagnosticLog(capacity: 1024, storageDirectory: directory, initialLevel: .info)
+        let restarted = AccessDiagnosticLog(allowSyntheticTargets: true, capacity: 1024, storageDirectory: directory, initialLevel: .info)
         try await restarted.flush()
         XCTAssertEqual(restarted.snapshot(), log.snapshot())
         try await restarted.clearStoredLogs()
         XCTAssertEqual(restarted.snapshot(), "")
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
-        let afterClear = AccessDiagnosticLog(storageDirectory: directory)
+        let afterClear = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory)
         try await afterClear.flush()
         XCTAssertEqual(afterClear.snapshot(), "")
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
@@ -628,7 +660,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     func testClearAndNoneCannotBeUndoneByCoalescedWrites() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("access-clear-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let log = AccessDiagnosticLog(storageDirectory: directory)
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory)
         let capture = try XCTUnwrap(log.start(level: .warning, secrets: []))
         defer { log.stop() }
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
@@ -647,7 +679,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
         log.disableAndClear()
         try await log.flush()
-        let disabledRestart = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .none)
+        let disabledRestart = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .none)
         try await disabledRestart.flush()
         XCTAssertTrue(disabledRestart.snapshot().isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
@@ -657,7 +689,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         for secret in ["ac", "2026", "26.11", "pre-connect", "private"] {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("access-redacted-" + UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: directory) }
-            let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info)
+            let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info)
             let capture = try XCTUnwrap(log.start(level: .info, secrets: [secret]))
             defer { log.stop() }
             let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
@@ -676,7 +708,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
             XCTAssertFalse(beforeRestart.replacingOccurrences(of: "[redacted]", with: "").localizedCaseInsensitiveContains(secret))
             try await log.flush()
             log.stop()
-            let restarted = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info)
+            let restarted = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info)
             try await restarted.flush()
             XCTAssertEqual(restarted.snapshot(), beforeRestart, "secret collision: \(secret)")
             XCTAssertFalse(restarted.persistenceUnavailable)
@@ -687,7 +719,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("access-buffered-clear-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         // Keep the first poll in the future so Clear encounters unread bytes.
-        let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info, pollInterval: .seconds(1))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info, pollInterval: .seconds(1))
         let capture = try XCTUnwrap(log.start(level: .info, secrets: []))
         defer { log.stop() }
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
@@ -709,13 +741,13 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         XCTAssertFalse(log.snapshot().contains("partial-before"))
         try await log.flush()
         log.stop()
-        let restarted = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info)
+        let restarted = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info)
         try await restarted.flush()
         XCTAssertEqual(restarted.snapshot(), log.snapshot())
     }
 
     func testClearAtTheReadLimitKeepsTheFirstCompleteNewEvent() throws {
-        let log = AccessDiagnosticLog(pollInterval: .seconds(60), readsPerPoll: 1)
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .seconds(60), readsPerPoll: 1)
         let capture = try XCTUnwrap(log.start(level: .info, secrets: []))
         defer { log.stop() }
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
@@ -737,7 +769,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let new = Data("2026/11/11 00:00:00 from local accepted //during-clear.invalid:443\n".utf8)
         let writer = Mutex<FileHandle?>(nil)
-        let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info,
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info,
                                       pollInterval: .seconds(60), afterClearPipeSnapshot: {
             writer.withLock { try? $0?.write(contentsOf: new) }
         })
@@ -763,7 +795,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     func testShortRedactedRecordsRespectTheDiskRecordLimit() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("access-record-limit-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let log = AccessDiagnosticLog(storageDirectory: directory)
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory)
         let capture = try XCTUnwrap(log.start(level: .warning, secrets: ["2026"]))
         defer { log.stop() }
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: capture.path))
@@ -776,7 +808,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         XCTAssertEqual(log.snapshot().split(separator: "\n").count, 8192)
         try await log.flush()
         log.stop()
-        let restarted = AccessDiagnosticLog(storageDirectory: directory)
+        let restarted = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory)
         try await restarted.flush()
         XCTAssertEqual(restarted.snapshot(), log.snapshot())
         XCTAssertFalse(restarted.persistenceUnavailable)
@@ -799,7 +831,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
                 .write(to: directory.appendingPathComponent("history.json"))
             let storageQueue = DispatchQueue(label: "access.delayed.restore.test")
             storageQueue.suspend()
-            let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info, storageQueue: storageQueue)
+            let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info, storageQueue: storageQueue)
             do { _ = try log.start(level: .info, secrets: [secret]) }
             catch { storageQueue.resume(); throw error }
             defer { log.stop() }
@@ -809,7 +841,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
             XCTAssertEqual(redacted.split(separator: "\n").count, 2)
             XCTAssertFalse(redacted.replacingOccurrences(of: "[redacted]", with: "").localizedCaseInsensitiveContains(secret))
             log.stop()
-            let restarted = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info)
+            let restarted = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info)
             try await restarted.flush()
             XCTAssertEqual(restarted.snapshot(), redacted)
             XCTAssertFalse(restarted.persistenceUnavailable)
@@ -830,7 +862,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
             .write(to: directory.appendingPathComponent("history.json"))
         let storageQueue = DispatchQueue(label: "access.stop.before.restore.test")
         storageQueue.suspend()
-        let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info, storageQueue: storageQueue)
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info, storageQueue: storageQueue)
         do {
             if shared {
                 let lease = log.acquireShared(level: .info, secrets: ["private"])
@@ -848,7 +880,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         try await log.flush()
         let sanitized = "2026/11/11 00:00:00 [Access] accepted [redacted]"
         XCTAssertEqual(log.snapshot(), sanitized)
-        let reopened = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info)
+        let reopened = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info)
         try await reopened.flush()
         XCTAssertEqual(reopened.snapshot(), sanitized)
     }
@@ -863,7 +895,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
                 "2026/11/11 00:00:00 [Warning] core: Xray 26.11.9 started"]
             try JSONSerialization.data(withJSONObject: ["version": 1, "lines": history])
                 .write(to: directory.appendingPathComponent("history.json"))
-            let log = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info)
+            let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info)
             try await log.flush()
             XCTAssertEqual(log.snapshot(), history.joined(separator: "\n"))
             _ = try log.start(level: .info, secrets: [secret])
@@ -873,7 +905,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
             XCTAssertFalse(sanitized.replacingOccurrences(of: "[redacted]", with: "").localizedCaseInsensitiveContains(secret))
             try await log.flush()
             log.stop()
-            let restarted = AccessDiagnosticLog(storageDirectory: directory, initialLevel: .info)
+            let restarted = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory, initialLevel: .info)
             try await restarted.flush()
             XCTAssertEqual(restarted.snapshot(), sanitized)
             XCTAssertFalse(restarted.persistenceUnavailable)
@@ -921,7 +953,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: parent) }
         let invalidDirectory = parent.appendingPathComponent("not-a-directory")
         try Data("fixture".utf8).write(to: invalidDirectory)
-        let log = AccessDiagnosticLog(storageDirectory: invalidDirectory)
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: invalidDirectory)
         let core = PersistenceRecordingCore()
         let outbound = try AccessRealityVisionOutboundConfigBuilder.build(parameters: makeParameters())
         let lease = try await AccessEmbeddedProxyEntrySession.startCoreWithDiagnostics(core: core, outbound: outbound, diagnostics: log, level: .warning)
@@ -943,7 +975,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
             "2026/11/11 00:00:00 [Warning] arbitrary password=leak-me",
             "2026/11/11 00:00:00 [Warning] core: Xray 26.11.9 started"]])
         try data.write(to: directory.appendingPathComponent("history.json"))
-        let restored = AccessDiagnosticLog(storageDirectory: directory)
+        let restored = AccessDiagnosticLog(allowSyntheticTargets: true, storageDirectory: directory)
         try await restored.flush()
         XCTAssertTrue(restored.snapshot().contains("Xray 26.11.9"))
         XCTAssertFalse(restored.snapshot().contains("leak-me"))
@@ -1117,7 +1149,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
             let line = "2026/11/11 00:00:00 [Info] proxy/vless/outbound: tunneling request to tcp:target.example:443 via \(relay):443\n"
             // The unredacted control proves the fixture line reaches the shared history.
             for redacts in [false, true] {
-                let log = AccessDiagnosticLog(pollInterval: .milliseconds(15))
+                let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .milliseconds(15))
                 defer { log.stop() }
                 let lease = log.acquireShared(level: .info, secrets: redacts ? node.diagnosticSecrets : [])
                 let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: try XCTUnwrap(lease.path)))
@@ -1136,7 +1168,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
     }
 
     func testDiagnosticIPRedactionPreservesUnrelatedDestinationWithSamePrefix() throws {
-        let log = AccessDiagnosticLog(pollInterval: .milliseconds(15))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .milliseconds(15))
         defer { log.stop() }
         let lease = log.acquireShared(level: .info, secrets: [AccessDiagnosticLog.relayFilter("192.0.2.1")])
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: try XCTUnwrap(lease.path)))
@@ -1161,7 +1193,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
 
         // Live record: the service name is textual, so the IP-shaped destination
         // containing it is withheld rather than compared by identity.
-        let live = AccessDiagnosticLog(pollInterval: .milliseconds(15))
+        let live = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .milliseconds(15))
         defer { live.stop() }
         let lease = live.acquireShared(level: .info, secrets: grpc.diagnosticSecrets)
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: try XCTUnwrap(lease.path)))
@@ -1173,7 +1205,7 @@ final class AccessRealityVisionOutboundConfigTests: XCTestCase {
         XCTAssertFalse(live.snapshot().contains("198.51.100.7"))
 
         // Recorded before the gRPC owner registers, then redacted again when it does.
-        let restored = AccessDiagnosticLog(pollInterval: .milliseconds(15))
+        let restored = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .milliseconds(15))
         defer { restored.stop() }
         let first = restored.acquireShared(level: .info, secrets: [])
         let earlier = try FileHandle(forWritingTo: URL(fileURLWithPath: try XCTUnwrap(first.path)))

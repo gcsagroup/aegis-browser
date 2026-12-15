@@ -1,0 +1,2333 @@
+From 513e622894a06b6056cfd24f93eaa5b38ba9b034 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 03:57:27 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/actor/ui/BUILD.gn              |   1 +
+ .../actor/ui/handoff_button_controller.cc     |  49 +++++-
+ .../enhancements/enhancement_tab_helper.cc    |   2 +-
+ .../aegis/gestures/gesture_settings.cc        |  38 +++--
+ .../browser/aegis/gestures/gesture_settings.h |   4 +
+ chrome/browser/download/download_ui_model.cc  |  14 +-
+ chrome/browser/image_editor/BUILD.gn          |   1 +
+ .../browser/image_editor/screenshot_flow.cc   |  47 ++++--
+ chrome/browser/resources/aegis/account.html   |   2 +-
+ chrome/browser/resources/aegis/account.js     |  83 +++++-----
+ .../resources/aegis/account_catalog.js        |  16 +-
+ .../browser/resources/aegis/account_proxy.js  |  52 +++----
+ .../resources/aegis/account_signout.js        |  30 ++--
+ .../browser/resources/aegis/enhancements.js   |  33 +++-
+ .../aegis/enhancements_shared/core.js         |  14 +-
+ .../aegis/enhancements_shared/i18n.js         |  87 ++++++++++-
+ chrome/browser/resources/aegis/markdown.js    |  15 +-
+ chrome/browser/resources/aegis/proxy.html     |   4 +-
+ chrome/browser/resources/aegis/proxy.js       |  15 +-
+ chrome/browser/resources/aegis_agent/agent.ts |  71 ++++++++-
+ .../resources/aegis_agent/language_packs.ts   |   2 +-
+ .../settings/aegis_page/aegis_page.ts         |   3 +-
+ .../ui/aegis_mouse_gesture_tab_helper.cc      |  13 +-
+ .../avatar_toolbar_button_state_manager.cc    |   9 +-
+ .../ui/views/profiles/profile_menu_view.cc    |  36 +++--
+ .../aegis_agent/assistant_side_panel_view.cc  | 125 ++++++++++-----
+ .../ui/views/toolbar/aegis_toolbar_button.cc  |  19 ++-
+ .../ui/webui/aegis/aegis_gesture_handler.cc   |  11 +-
+ chrome/browser/ui/webui/aegis/aegis_ui.cc     |   3 +-
+ .../ui/webui/aegis/link_signout_dialog.cc     |   9 +-
+ .../ui/webui/aegis_agent/aegis_agent_ui.cc    |   1 +
+ .../ui/webui/aegis_agent/assistant_runtime.cc | 117 ++++++++++++--
+ .../webui/downloads/downloads_list_tracker.cc |  47 ++++--
+ .../mini_installer/aegis_install_ui.cc        | 147 +++++++++++++-----
+ chrome/renderer/net/net_error_helper.cc       |  24 ++-
+ 35 files changed, 855 insertions(+), 289 deletions(-)
+
+diff --git a/chrome/browser/actor/ui/BUILD.gn b/chrome/browser/actor/ui/BUILD.gn
+index 58917d86bf98f4a6e28345cf127b22c1f64b7df6..df30fd63810b7042738b87ea904fd9a3e1d79f0b 100644
+--- a/chrome/browser/actor/ui/BUILD.gn
++++ b/chrome/browser/actor/ui/BUILD.gn
+@@ -301,6 +301,7 @@ source_set("ui") {
+     ":ui_event_types",
+     ":ui_event_utils",
+     "//base",
++    "//base:i18n",
+     "//chrome/browser/ui/tabs:tabs_public",
+     "//chrome/common",
+   ]
+diff --git a/chrome/browser/actor/ui/handoff_button_controller.cc b/chrome/browser/actor/ui/handoff_button_controller.cc
+index f6f73f568aa4273d98ae65d296d33ee477f9765c..e198dc37ef0a76283cf4fe6d9f54457f4a0406be 100644
+--- a/chrome/browser/actor/ui/handoff_button_controller.cc
++++ b/chrome/browser/actor/ui/handoff_button_controller.cc
+@@ -5,16 +5,17 @@
+ #include "chrome/browser/actor/ui/handoff_button_controller.h"
+ 
+ #include "base/feature_list.h"
++#include "base/i18n/rtl.h"
+ #include "cc/paint/paint_filter.h"
+ #include "cc/paint/paint_flags.h"
+ #include "cc/paint/paint_shader.h"
+ #include "chrome/app/vector_icons/vector_icons.h"
+ #include "chrome/browser/actor/actor_keyed_service.h"
+ #include "chrome/browser/actor/actor_task.h"
+-#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/actor/ui/actor_ui_metrics.h"
+ #include "chrome/browser/actor/ui/actor_ui_tab_controller.h"
+ #include "chrome/browser/actor/ui/actor_ui_window_controller.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/common/chrome_features.h"
+@@ -47,9 +48,21 @@
+ #include "ui/views/view_class_properties.h"
+ #include "ui/views/widget/widget_delegate.h"
+ 
+-
+ namespace {
+ 
++const char16_t* HandoffText(const char16_t* simplified,
++                            const char16_t* english,
++                            const char16_t* traditional) {
++  const auto locale = base::i18n::GetConfiguredLocale();
++  if (!locale.starts_with("zh")) {
++    return english;
++  }
++  return locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
++             ? traditional
++             : simplified;
++}
++
+ bool IsAegisTask(tabs::TabInterface* tab) {
+   auto* window = tab ? tab->GetBrowserWindowInterface() : nullptr;
+   auto* service = window ? actor::ActorKeyedService::Get(window->GetProfile()) : nullptr;
+@@ -267,12 +280,25 @@ void HandoffButtonController::UpdateState(HandoffButtonState state,
+   // for kClient state is finalized.
+   switch (state.controller) {
+     case kActor:
+-      text = IsAegisTask(tab_interface_) ? u"按 Esc 取消网页操作"
+-                                       : l10n_util::GetStringUTF16(IDS_HANDOFF_TAKE_OVER_TASK_LABEL);
++      text = IsAegisTask(tab_interface_)
++                 ? HandoffText(u"按 Esc 取消网页操作", u"Press Esc to cancel",
++                               u"按 Esc 取消網頁操作")
++                 : l10n_util::GetStringUTF16(IDS_HANDOFF_TAKE_OVER_TASK_LABEL);
+       a11y_text =
+-          IsAegisTask(tab_interface_) ? u"取消助手的网页操作，也可按 Escape"
+-                                     : l10n_util::GetStringUTF16(IDS_HANDOFF_TAKE_OVER_TASK_A11Y_LABEL);
+-      if (workspace) {text = u"左键点击接管"; a11y_text = u"左键点击接管工作标签页";}
++          IsAegisTask(tab_interface_)
++              ? HandoffText(
++                    u"取消助手的网页操作，也可按 Escape",
++                    u"Cancel the assistant’s web action or press Escape",
++                    u"取消助手的網頁操作，也可按 Escape")
++              : l10n_util::GetStringUTF16(
++                    IDS_HANDOFF_TAKE_OVER_TASK_A11Y_LABEL);
++      if (workspace) {
++        text =
++            HandoffText(u"左键点击接管", u"Click to take over", u"按一下接管");
++        a11y_text = HandoffText(u"左键点击接管工作标签页",
++                                u"Click to take over the task tab",
++                                u"按一下接管工作分頁");
++      }
+       icon = ImageModel::FromVectorIcon(
+           features::IsRoundedIconsEnabled() ? vector_icons::kPauseFilledIcon
+                                             : vector_icons::kPauseOldIcon,
+@@ -282,7 +308,14 @@ void HandoffButtonController::UpdateState(HandoffButtonState state,
+       text = l10n_util::GetStringUTF16(IDS_HANDOFF_GIVE_TASK_BACK_LABEL);
+       a11y_text =
+           l10n_util::GetStringUTF16(IDS_HANDOFF_GIVE_TASK_BACK_A11Y_LABEL);
+-      if (workspace) {text = u"完成，交还助手"; a11y_text = u"结束手动操作，交还控制并继续原任务";}
++      if (workspace) {
++        text = HandoffText(u"完成，交还助手", u"Done, return to assistant",
++                           u"完成，交還助手");
++        a11y_text = HandoffText(
++            u"结束手动操作，交还控制并继续原任务",
++            u"Finish manual control and let the assistant resume this task",
++            u"結束手動操作，交還控制並繼續原任務");
++      }
+       icon = ImageModel::FromVectorIcon(
+           features::IsRoundedIconsEnabled()
+               ? vector_icons::kPlayArrowFilledFlippableIcon
+diff --git a/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc b/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc
+index 67658460d7d323c946a7adc2a14b2af1c6c46d9b..9d050b8db40fffb1b8f585b9046e353e6f4f4c2f 100644
+--- a/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc
++++ b/chrome/browser/aegis/enhancements/enhancement_tab_helper.cc
+@@ -638,7 +638,7 @@ void EnhancementTabHelper::ReadPage(bool markdown, Reply reply) {
+                 return {tooLarge: true};
+               return {text, title: document.title || location.pathname, baseURL: location.href};
+             })(%d))JS", kMarkdownMaximumBytes)
+-          : R"JS((()=>({url:location.href,title:document.title,structure:[...document.querySelectorAll('main,article,aside,nav,h1,h2,h3,button')].slice(0,120).map(e=>({tag:e.tagName,id:e.id,classes:String(e.className).slice(0,100),text:/^(H[123]|BUTTON)$/.test(e.tagName)?e.textContent.slice(0,150):''}))}))())JS";
++          : R"JS((()=>({url:location.origin,title:document.title,structure:[...document.querySelectorAll('main,article,aside,nav,h1,h2,h3,button')].slice(0,120).map(e=>({tag:e.tagName,id:e.id,classes:String(e.className).slice(0,100),text:/^(H[123]|BUTTON)$/.test(e.tagName)?e.textContent.slice(0,150):''}))}))())JS";
+   Send("Runtime.evaluate",
+        base::DictValue()
+            .Set("expression", expression)
+diff --git a/chrome/browser/aegis/gestures/gesture_settings.cc b/chrome/browser/aegis/gestures/gesture_settings.cc
+index 4ce7cfc94dcebf4711d079e7ce544b47b3a4f7d9..31eec1de7cf116a9695e333eb3c13d48760a297d 100644
+--- a/chrome/browser/aegis/gestures/gesture_settings.cc
++++ b/chrome/browser/aegis/gestures/gesture_settings.cc
+@@ -16,21 +16,33 @@ bool IsGestureSettingsPage(const GURL& url) {
+            (url.path() == "/" && url.query().starts_with("search="))));
+ }
+ 
++// 设置预览与原生轨迹使用同一份动作文案，偏好中仍然只保存动作 ID。
++const char* GestureAction::DisplayLabel(std::string_view locale) const {
++  if (!locale.starts_with("zh")) {
++    return english;
++  }
++  return locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
++             ? traditional
++             : label;
++}
++
+ const std::vector<GestureAction>& GestureActions() {
+   static const base::NoDestructor<std::vector<GestureAction>> actions({
+-      {"back", "后退", false},
+-      {"forward", "前进", false},
+-      {"scroll_up", "向上滚动", false},
+-      {"scroll_down", "向下滚动", false},
+-      {"reload", "刷新", false},
+-      {"close_tab", "关闭当前标签", false},
+-      {"restore_tab", "恢复关闭的标签", false},
+-      {"previous_tab", "左侧标签", false},
+-      {"next_tab", "右侧标签", false},
+-      {"pdf_previous", "PDF 上一页", true},
+-      {"pdf_next", "PDF 下一页", true},
+-      {"pdf_width", "PDF 适合宽度", true},
+-      {"pdf_page", "PDF 适合整页", true},
++      {"back", "后退", "Back", "返回", false},
++      {"forward", "前进", "Forward", "前進", false},
++      {"scroll_up", "向上滚动", "Scroll up", "向上捲動", false},
++      {"scroll_down", "向下滚动", "Scroll down", "向下捲動", false},
++      {"reload", "刷新", "Reload", "重新載入", false},
++      {"close_tab", "关闭当前标签", "Close current tab", "關閉目前分頁", false},
++      {"restore_tab", "恢复关闭的标签", "Reopen closed tab",
++       "重新開啟已關閉的分頁", false},
++      {"previous_tab", "左侧标签", "Tab to the left", "左側分頁", false},
++      {"next_tab", "右侧标签", "Tab to the right", "右側分頁", false},
++      {"pdf_previous", "PDF 上一页", "Previous PDF page", "PDF 上一頁", true},
++      {"pdf_next", "PDF 下一页", "Next PDF page", "PDF 下一頁", true},
++      {"pdf_width", "PDF 适合宽度", "Fit PDF to width", "PDF 符合寬度", true},
++      {"pdf_page", "PDF 适合整页", "Fit PDF to page", "PDF 顯示整頁", true},
+   });
+   return *actions;
+ }
+diff --git a/chrome/browser/aegis/gestures/gesture_settings.h b/chrome/browser/aegis/gestures/gesture_settings.h
+index 0452d8033a54862c414c7bccdba530aa3af0da9c..7f88c6557c261d8186086793a784afd5f3c74d01 100644
+--- a/chrome/browser/aegis/gestures/gesture_settings.h
++++ b/chrome/browser/aegis/gestures/gesture_settings.h
+@@ -20,7 +20,11 @@ inline constexpr char kGesturePracticeKey[] = "aegis.gesture_practice";
+ struct GestureAction {
+   const char* id;
+   const char* label;
++  const char* english;
++  const char* traditional;
+   bool pdf_only;
++
++  const char* DisplayLabel(std::string_view locale) const;
+ };
+ const std::vector<GestureAction>& GestureActions();
+ const GestureAction* FindGestureAction(std::string_view id);
+diff --git a/chrome/browser/download/download_ui_model.cc b/chrome/browser/download/download_ui_model.cc
+index dd6541dd826842fe5c601a7ce6664df20437eea2..1047770d3acc9b714dd4f78347ba9d6d9dce77b0 100644
+--- a/chrome/browser/download/download_ui_model.cc
++++ b/chrome/browser/download/download_ui_model.cc
+@@ -253,14 +253,18 @@ std::u16string DownloadUIModel::GetStatusTextForLabel(
+     if (!show_aegis_parallel) {
+       return status;
+     }
++    const auto& locale = g_browser_process->GetApplicationLocale();
++    const bool traditional =
++        locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++        locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
+     const bool is_zh =
+-        base::StartsWith(g_browser_process->GetApplicationLocale(), "zh",
+-                         base::CompareCase::INSENSITIVE_ASCII);
++        base::StartsWith(locale, "zh", base::CompareCase::INSENSITIVE_ASCII);
+     const std::u16string request_limit =
+         base::NumberToString16(download::GetParallelRequestCountConfig());
+-    return base::StrCat(
+-        {is_zh ? u"Aegis 智能并行（最多 " : u"Aegis smart parallel (up to ",
+-         request_limit, is_zh ? u" 路） · " : u") · ", status});
++    return base::StrCat({traditional ? u"Aegis 智慧平行下載（最多 "
++                         : is_zh     ? u"Aegis 智能并行（最多 "
++                                     : u"Aegis smart parallel (up to ",
++                         request_limit, is_zh ? u" 路） · " : u") · ", status});
+   };
+   if (!ShouldPromoteOrigin()) {
+     return with_aegis_status(GetStatusText());
+diff --git a/chrome/browser/image_editor/BUILD.gn b/chrome/browser/image_editor/BUILD.gn
+index eb9ecb29c178079bfa5e4d3284c475fc8b671117..839da85010ebfa4fc0d576150e03d4c636207a7b 100644
+--- a/chrome/browser/image_editor/BUILD.gn
++++ b/chrome/browser/image_editor/BUILD.gn
+@@ -24,6 +24,7 @@ static_library("image_editor") {
+ 
+   deps = [
+     "//base",
++    "//base:i18n",
+     "//components/lens",
+     "//content/public/browser",
+     "//ui/base/cursor",
+diff --git a/chrome/browser/image_editor/screenshot_flow.cc b/chrome/browser/image_editor/screenshot_flow.cc
+index 1a82e66a7c23db473e5cf60495c60e2fbf9c8312..3079c3f79eeb4f8fad46f858a6f4b8771134ede1 100644
+--- a/chrome/browser/image_editor/screenshot_flow.cc
++++ b/chrome/browser/image_editor/screenshot_flow.cc
+@@ -10,18 +10,21 @@
+ 
+ #include "base/files/file_path.h"
+ #include "base/functional/callback.h"
++#include "base/i18n/rtl.h"
+ #include "base/logging.h"
+ #include "base/memory/raw_ptr.h"
+-#include "base/task/sequenced_task_runner.h"
+ #include "base/supports_user_data.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "build/build_config.h"
+ #include "cc/paint/paint_flags.h"
+ #include "content/public/browser/render_widget_host.h"
++#include "content/public/browser/visibility.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
+-#include "content/public/browser/visibility.h"
+ #include "third_party/skia/include/core/SkColor.h"
+ #include "ui/base/cursor/cursor.h"
++#include "ui/base/models/image_model.h"
++#include "ui/base/mojom/dialog_button.mojom.h"
+ #include "ui/compositor/layer_textured.h"
+ #include "ui/compositor/paint_recorder.h"
+ #include "ui/events/event_target.h"
+@@ -33,8 +36,8 @@
+ #include "ui/gfx/native_ui_types.h"
+ #include "ui/gfx/render_text.h"
+ #include "ui/snapshot/snapshot.h"
+-#include "ui/views/background.h"
+ #include "ui/views/accessibility/view_accessibility.h"
++#include "ui/views/background.h"
+ #include "ui/views/border.h"
+ #include "ui/views/bubble/bubble_dialog_delegate_view.h"
+ #include "ui/views/controls/button/label_button.h"
+@@ -43,8 +46,6 @@
+ #include "ui/views/layout/box_layout.h"
+ #include "ui/views/vector_icons.h"
+ #include "ui/views/widget/widget.h"
+-#include "ui/base/models/image_model.h"
+-#include "ui/base/mojom/dialog_button.mojom.h"
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/image_editor/event_capture_mac.h"
+@@ -58,6 +59,20 @@
+ #endif
+ 
+ namespace image_editor {
++namespace {
++const char16_t* SelectionText(const char16_t* simplified,
++                              const char16_t* english,
++                              const char16_t* traditional) {
++  const auto locale = base::i18n::GetConfiguredLocale();
++  if (!locale.starts_with("zh")) {
++    return english;
++  }
++  return locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
++             ? traditional
++             : simplified;
++}
++}  // namespace
+ 
+ // Colors for semitransparent overlay.
+ static constexpr SkColor kColorSemitransparentOverlayMask =
+@@ -282,7 +297,8 @@ void ScreenshotFlow::ShowAssistantGuide() {
+   guide->set_close_on_deactivate(false); guide->set_corner_radius(20);
+   guide->SetButtons(static_cast<int>(ui::mojom::DialogButton::kNone));
+   guide->SetShowTitle(false); guide->SetShowCloseButton(false);
+-  guide->SetAccessibleTitle(u"框选网页内容");
++  guide->SetAccessibleTitle(
++      SelectionText(u"框选网页内容", u"Select web content", u"框選網頁內容"));
+   guide->SetBackgroundColor(SkColorSetRGB(0xEA, 0xF2, 0xFF));
+   guide->set_margins(gfx::Insets::VH(6, 12));
+   guide->SetCancelCallback(base::BindOnce(&ScreenshotFlow::RequestAssistantFinish, weak_this_));
+@@ -292,14 +308,25 @@ void ScreenshotFlow::ShowAssistantGuide() {
+   layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kCenter);
+   content->AddChildView(std::make_unique<views::ImageView>(ui::ImageModel::FromVectorIcon(
+       views::kDragGeneralSelectionCustomIcon, SkColorSetRGB(0x17, 0x3B, 0x63), 18)));
+-  auto* label = content->AddChildView(std::make_unique<views::Label>(u"点击或拖动，选取网页内容"));
++  auto* label =
++      content->AddChildView(std::make_unique<views::Label>(SelectionText(
++          u"点击或拖动，选取网页内容", u"Click or drag to select web content",
++          u"按一下或拖曳，選取網頁內容")));
+   label->SetMultiLine(false); label->SetElideBehavior(gfx::ELIDE_TAIL);
+-  label->SetTooltipText(u"点击或拖动，选取网页内容；点击完成或按 Esc 结束");
++  label->SetTooltipText(
++      SelectionText(u"点击或拖动，选取网页内容；点击完成或按 Esc 结束",
++                    u"Click or drag to select web content. Choose Done or "
++                    u"press Esc to finish.",
++                    u"按一下或拖曳，選取網頁內容。按「完成」或 Esc 結束。"));
+   label->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+   label->SetEnabledColor(SkColorSetRGB(0x17, 0x3B, 0x63)); layout->SetFlexForView(label, 1);
+   auto* done = content->AddChildView(std::make_unique<views::LabelButton>(
+-      base::BindRepeating(&ScreenshotFlow::RequestAssistantFinish, weak_this_), u"完成"));
+-  done->GetViewAccessibility().SetName(u"结束框选并保留已选择的图片");
++      base::BindRepeating(&ScreenshotFlow::RequestAssistantFinish, weak_this_),
++      SelectionText(u"完成", u"Done", u"完成")));
++  done->GetViewAccessibility().SetName(
++      SelectionText(u"结束框选并保留已选择的图片",
++                    u"Finish selecting and keep the selected images",
++                    u"結束框選並保留所選圖片"));
+   done->SetEnabledTextColors(SkColorSetRGB(0x17, 0x3B, 0x63));
+   done->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+   done->SetBorder(views::CreateRoundedRectBorder(1, 12, SkColorSetRGB(0xA8, 0xC7, 0xFA)));
+diff --git a/chrome/browser/resources/aegis/account.html b/chrome/browser/resources/aegis/account.html
+index 8c9ddb40a26e17a4455b0a7b92124e50eb3b1bfd..582cab87b7e1da60dd9f89dfbf1967f791535037 100644
+--- a/chrome/browser/resources/aegis/account.html
++++ b/chrome/browser/resources/aegis/account.html
+@@ -1,6 +1,6 @@
+ <!doctype html>
+ <!-- 浏览器内置登录页。访客先选择登录或继续浏览，同步操作只在门户确认会话后出现。 -->
+-<html lang="en">
++<html lang="$i18n{aegisLocale}">
+   <head>
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1" />
+diff --git a/chrome/browser/resources/aegis/account.js b/chrome/browser/resources/aegis/account.js
+index 45498a8ec04d852108f43ab2a43852c4ef988076..0c44f6bb42385159054a188639e3ef2e8b834dfd 100644
+--- a/chrome/browser/resources/aegis/account.js
++++ b/chrome/browser/resources/aegis/account.js
+@@ -11,84 +11,97 @@ import {
+   syncKinds,
+   toggleKind,
+ } from "./account_catalog.js";
+-const zh = navigator.language.startsWith("zh");
++const locale = /^[a-z]{2,3}(?:[-_]|$)/i.test(document.documentElement.lang)
++  ? document.documentElement.lang : navigator.language;
++const zh = /^zh/i.test(locale);
++const traditional = /^zh[-_](?:TW|HK|MO|Hant)/i.test(locale);
+ const words = new Map(
+   Object.entries({
+-    back: ["Back to settings", "返回设置"],
+-    heading: ["Sign in to Aegis", "登录 Aegis"],
+-    signed: ["Aegis", "Aegis"],
+-    welcomeTitle: ["Welcome to Aegis", "欢迎使用 Aegis"],
++    back: ["Back to settings", "返回设置", "返回設定"],
++    heading: ["Sign in to Aegis", "登录 Aegis", "登入 Aegis"],
++    signed: ["Aegis", "Aegis", "Aegis"],
++    welcomeTitle: ["Welcome to Aegis", "欢迎使用 Aegis", "歡迎使用 Aegis"],
+     intro: [
+       "Sign in to Aegis Link to sync bookmarks, browsing history and settings across devices.",
+       "登录 Aegis Link，在不同设备上同步书签、浏览记录和设置。",
++      "登入 Aegis Link，在不同裝置上同步書籤、瀏覽記錄和設定。",
+     ],
+-    automatic: ["Automatic encrypted sync", "自动加密同步"],
++    automatic: ["Automatic encrypted sync", "自动加密同步", "自動加密同步"],
+     automaticHint: [
+       "Bookmarks, reading list and settings sync by default.",
+       "书签、阅读清单和设置等默认开启同步。",
++      "預設自動同步書籤、閱讀清單與設定等項目。",
+     ],
+     historyChoice: [
+       "Browsing history syncs by default. Turn this off in your browser account.",
+       "默认同步浏览记录，可在浏览器账号页关闭。",
++      "預設同步瀏覽記錄，可在瀏覽器帳號頁關閉。",
+     ],
+-    existing: ["First sign-in", "首次登录"],
++    existing: ["First sign-in", "首次登录", "首次登入"],
+     existingHint: [
+       "Enabled categories sync automatically with this account. You can change them in account settings.",
+       "已开启的类别会自动同步到此账号，可在账号设置中调整。",
++      "已開啟的類別會自動同步到此帳號，可在帳號設定中調整。",
+     ],
+-    welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link"],
+-    reconnect: ["Retry connection", "重试连接"],
++    welcomeLogin: ["Sign in to Aegis Link", "登录 Aegis Link", "登入 Aegis Link"],
++    reconnect: ["Retry connection", "重试连接", "重試連線"],
+     offline: [
+       "Aegis Link is unavailable. Try again or continue without signing in.",
+       "暂时无法连接 Aegis Link。你可以重试或暂不登录。",
++      "暫時無法連線至 Aegis Link。你可以重試或暫不登入。",
+     ],
+-    signIn: ["Sign in", "登录"],
+-    skip: ["Not now", "暂不登录"],
+-    choose: ["Sync on this device", "在此设备同步"],
++    signIn: ["Sign in", "登录", "登入"],
++    skip: ["Not now", "暂不登录", "暫不登入"],
++    choose: ["Sync on this device", "在此设备同步", "在此裝置同步"],
+     activeHint: [
+       "Enabled items sync automatically with your account and are encrypted.",
+       "已开启的项目会自动加密同步到你的账号。",
++      "已開啟的項目會自動加密同步到你的帳號。",
+     ],
+-    localConflict: ["Merge existing device data with this account?", "将此设备的已有资料合并到当前账号？"],
+-    mergeLocal: ["Merge this category", "合并此类别"],
+-    storage: ["Could not save your selection.", "无法保存本机选择，请重试。"],
+-    legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步"],
++    localConflict: ["Merge existing device data with this account?", "将此设备的已有资料合并到当前账号？", "要將此裝置的現有資料合併到目前帳號嗎？"],
++    mergeLocal: ["Merge this category", "合并此类别", "合併此類別"],
++    storage: ["Could not save your selection.", "无法保存本机选择，请重试。", "無法儲存本機選擇，請重試。"],
++    legacyTitle: ["Move your existing data to account sync", "将旧资料迁移到账号同步", "將舊資料移轉到帳號同步"],
+     legacyHint: [
+       "Enter the passphrase used to encrypt this copy. After migration, signing in is enough.",
+       "输入当时加密这份资料的口令。迁移后，在其他设备登录同一账号即可同步。",
++      "輸入當時加密這份資料的密碼。移轉後，在其他裝置登入同一帳號即可同步。",
+     ],
+-    oldPass: ["Previous passphrase", "旧同步口令"],
+-    migrate: ["Migrate", "迁移"],
+-    checking: ["Checking account…", "正在确认账号…"],
+-    resolve: ["Resolve sync issues", "处理同步问题"],
+-    retry: ["Retry", "重试"],
+-    conflictTitle: ["Both copies have changes", "两台设备的资料都发生了变化"],
+-    local: ["Use this device", "使用本机副本"],
+-    cloud: ["Use cloud copy", "使用云端副本"],
+-    cancel: ["Cancel", "取消"],
++    oldPass: ["Previous passphrase", "旧同步口令", "舊同步密碼"],
++    migrate: ["Migrate", "迁移", "移轉"],
++    checking: ["Checking account…", "正在确认账号…", "正在確認帳號…"],
++    resolve: ["Resolve sync issues", "处理同步问题", "處理同步問題"],
++    retry: ["Retry", "重试", "重試"],
++    conflictTitle: ["Both copies have changes", "两台设备的资料都发生了变化", "兩台裝置上的資料都有變更"],
++    local: ["Use this device", "使用本机副本", "使用本機副本"],
++    cloud: ["Use cloud copy", "使用云端副本", "使用雲端副本"],
++    cancel: ["Cancel", "取消", "取消"],
+     network: [
+       "Cannot reach the account service. Try again.",
+       "无法连接账号服务，请重试。",
++      "無法連線至帳號服務，請重試。",
+     ],
+-    unlock: ["Incorrect sync passphrase.", "同步口令无法解开云端副本。"],
+-    conflict: ["Data changed. Sync again to compare.", "资料已变更，请重新同步。"],
+-    account: ["Your account changed. Sign in again.", "账号已变更，请重新登录。"],
+-    invalid: ["Unsupported data in this collection.", "资料格式不受支持。"],
+-    limit: ["This collection is too large.", "同步资料超出上限。"],
+-    folder: ["Bookmarks are unavailable. Try again.", "书签暂不可用，请重试。"],
+-    managed: ["Your administrator manages this setting.", "这项设置由管理员管理。"],
++    unlock: ["Incorrect sync passphrase.", "同步口令无法解开云端副本。", "同步密碼無法解開雲端副本。"],
++    conflict: ["Data changed. Sync again to compare.", "资料已变更，请重新同步。", "資料已變更，請重新同步。"],
++    account: ["Your account changed. Sign in again.", "账号已变更，请重新登录。", "帳號已變更，請重新登入。"],
++    invalid: ["Unsupported data in this collection.", "资料格式不受支持。", "不支援此資料格式。"],
++    limit: ["This collection is too large.", "同步资料超出上限。", "同步資料超出上限。"],
++    folder: ["Bookmarks are unavailable. Try again.", "书签暂不可用，请重试。", "暫時無法使用書籤，請重試。"],
++    managed: ["Your administrator manages this setting.", "这项设置由管理员管理。", "此設定由管理員管理。"],
+     unavailable: [
+       "Browser data is not ready. Try again.",
+       "浏览器资料尚未就绪，请重试。",
++      "瀏覽器資料尚未就緒，請重試。",
+     ],
+     approval: [
+       "Review the item in your browser’s extensions manager.",
+       "请在浏览器的扩展管理页确认安装或启用。",
++      "請在瀏覽器的擴充功能管理頁確認安裝或啟用。",
+     ],
+     ...catalog,
+   }),
+ );
+-const tr = (key) => (words.get(key) ?? words.get("network"))[zh ? 1 : 0];
++const tr = (key) => (words.get(key) ?? words.get("network"))[traditional ? 2 : zh ? 1 : 0];
+ const el = (id) => document.getElementById(id);
+ // 只有原生设置页挂载的固定视图使用父页桥接；欢迎窗、退出窗和后台文档仍直接调用原生接口。
+ const embedded = window.parent !== window && location.hash === "#settings";
+@@ -155,7 +168,7 @@ const redirectToSettings = !embedded && !welcomeWindow && !background && !locati
+   location.hash !== "#login-recovery";
+ let user,
+   busy = false;
+-document.documentElement.lang = zh ? "zh-CN" : "en";
++document.documentElement.lang = traditional ? "zh-TW" : zh ? "zh-CN" : "en";
+ document
+   .querySelectorAll("[data-copy]")
+   .forEach((node) => (node.textContent = tr(node.dataset.copy)));
+@@ -376,7 +389,7 @@ if (redirectToSettings) {
+   else location.replace("chrome://settings/aegisLink");
+ } else if (dedicatedSignout) {
+   document.body.classList.add("signout-window");
+-  void openSignoutDialog({ call, zh });
++  void openSignoutDialog({ call, zh, traditional });
+ } else {
+   if (welcomeWindow && location.hash === "#welcome") show(null);
+   else el("heading").textContent = tr("checking");
+diff --git a/chrome/browser/resources/aegis/account_catalog.js b/chrome/browser/resources/aegis/account_catalog.js
+index 2c6865afb5f38fdcf50cb49968e5302e958fa8e3..43d07292d35db1f372b6a54b94a11291f05eb4cc 100644
+--- a/chrome/browser/resources/aegis/account_catalog.js
++++ b/chrome/browser/resources/aegis/account_catalog.js
+@@ -1,14 +1,14 @@
+ // 账号页和后台共享当前个人资料的账号关联与同步选择，旧版字号归入「设置」。
+ export const catalog = {
+   // 沿用原集合名及加密绑定，升级后可直接读取旧访问记录。
+-  history_tabs: ["History", "历史记录"],
+-  bookmark_tree: ["Bookmarks", "书签"],
+-  reading_list: ["Reading list", "阅读清单"],
+-  addresses: ["Addresses and other info", "地址和其他信息"],
+-  settings: ["Settings", "设置"],
+-  apps: ["Apps", "应用"],
+-  extensions: ["Extensions", "扩展程序"],
+-  themes: ["Themes", "主题"],
++  history_tabs: ["History", "历史记录", "瀏覽記錄"],
++  bookmark_tree: ["Bookmarks", "书签", "書籤"],
++  reading_list: ["Reading list", "阅读清单", "閱讀清單"],
++  addresses: ["Addresses and other info", "地址和其他信息", "地址和其他資訊"],
++  settings: ["Settings", "设置", "設定"],
++  apps: ["Apps", "应用", "應用程式"],
++  extensions: ["Extensions", "扩展程序", "擴充功能"],
++  themes: ["Themes", "主题", "主題"],
+ };
+ 
+ // 新账号默认同步全部类别。旧版未选历史可能是主动关闭，不能推断同意或重置已存选择。
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index 6f542a54d280524038b34182446be2d514ca0e19..a37f070c254c4bd622f3ad382e0ad708d21c8f2a 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -1,19 +1,19 @@
+ // 独立代理页只交换模式、节点 ID 和公开状态，凭证与分流由普通 Profile 独占。
+-export function proxyPanel(root, signal, call, zh, invalidated) {
++export function proxyPanel(root, signal, call, zh, invalidated, traditional = false) {
+   const el = (id) => root.querySelector("#" + id);
+   const panel = el("proxies");
+   const modes = el("proxyMode");
+   const choices = el("proxyNodes");
+   const status = el("proxyState");
+   const hint = el("proxyHint");
+-  const t = (cn, en) => zh ? cn : en;
+-  const direct = t("直连", "Direct");
+-  const auto = new Option(t("自动", "Auto"), "auto");
+-  const global = new Option(t("全局代理", "Global proxy"), "global");
++  const t = (cn, en, tw) => traditional ? tw : zh ? cn : en;
++  const direct = t("直连", "Direct", "直連");
++  const auto = new Option(t("自动", "Auto", "自動"), "auto");
++  const global = new Option(t("全局代理", "Global proxy", "全域代理"), "global");
+   modes.replaceChildren(new Option(direct, "direct"), auto, global);
+-  el("proxyModeLabel").textContent = t("代理模式", "Proxy mode");
+-  el("proxyNodeLabel").textContent = t("代理节点", "Proxy node");
+-  hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly");
++  el("proxyModeLabel").textContent = t("代理模式", "Proxy mode", "代理模式");
++  el("proxyNodeLabel").textContent = t("代理节点", "Proxy node", "代理節點");
++  hint.textContent = t("账号服务和本地地址直连", "Account services and local addresses connect directly", "帳號服務和本機位址直連");
+   let account, timer, signature;
+   let sequence = 0;
+ 
+@@ -30,31 +30,31 @@ export function proxyPanel(root, signal, call, zh, invalidated) {
+       // 只更新选项，保留原生选择框用于截断长名称的 selectedcontent。
+       choices.options.length = 0;
+       for (const item of nodes) choices.add(new Option(item.name, item.id));
+-      if (!nodes.length) choices.add(new Option(t("暂无可用节点", "No active nodes"), ""));
++      if (!nodes.length) choices.add(new Option(t("暂无可用节点", "No active nodes", "暫無可用節點"), ""));
+     }
+     if (choices.value !== node) choices.value = node;
+     choices.disabled = !nodes.length;
+     // 颜色和状态文字依据原生连接结果。只有全局模式需要提示直连例外。
+     hint.hidden = mode !== "global";
+     status.dataset.state = state.failed ? "error" : state.status;
+-    if (state.failed) return t("订阅核验失败，稍后会自动重试。", "Subscription verification failed. It will retry automatically.");
+-    if (state.status === "error") return t("节点连接失败，可切换节点。", "Connection failed. Try another node.");
+-    if (state.status === "connecting") return t("正在切换连接…", "Switching connection…");
+-    if (state.loading && !nodes.length) return t("正在读取订阅…", "Loading subscription…");
++    if (state.failed) return t("订阅核验失败，稍后会自动重试。", "Subscription verification failed. It will retry automatically.", "訂閱驗證失敗，稍後會自動重試。");
++    if (state.status === "error") return t("节点连接失败，可切换节点。", "Connection failed. Try another node.", "節點連線失敗，可切換節點。");
++    if (state.status === "connecting") return t("正在切换连接…", "Switching connection…", "正在切換連線…");
++    if (state.loading && !nodes.length) return t("正在读取订阅…", "Loading subscription…", "正在讀取訂閱…");
+     if (!nodes.length) {
+       if (mode === "direct" && state.status === "direct")
+-        return t("暂无可用节点，当前直连。", "No active nodes. Using direct connection.");
+-      return t("暂无可用节点，尚未确认当前线路。", "No active nodes. Route unconfirmed.");
++        return t("暂无可用节点，当前直连。", "No active nodes. Using direct connection.", "暫無可用節點，目前直連。");
++      return t("暂无可用节点，尚未确认当前线路。", "No active nodes. Route unconfirmed.", "暫無可用節點，尚未確認目前的線路。");
+     }
+-    if (mode === "direct") return t("直连 · 预选节点暂不使用", "Direct · Selected node is inactive");
++    if (mode === "direct") return t("直连 · 预选节点暂不使用", "Direct · Selected node is inactive", "直連 · 暫不使用預選節點");
+     const selected = nodes.find(item => item.id === node);
+     if (!selected || state.status !== "ready") {
+       status.dataset.state = "unknown";
+-      return t("线路尚未确认，请检查所选节点。", "Route unconfirmed. Check the selected node.");
++      return t("线路尚未确认，请检查所选节点。", "Route unconfirmed. Check the selected node.", "尚未確認線路，請檢查所選節點。");
+     }
+     const label = mode === "auto"
+-      ? t("已连接 · ", "Connected · ")
+-      : t("全局代理 · ", "Global proxy · ");
++      ? t("已连接 · ", "Connected · ", "已連線 · ")
++      : t("全局代理 · ", "Global proxy · ", "全域代理 · ");
+     return label + selected.name;
+   }
+ 
+@@ -78,7 +78,7 @@ export function proxyPanel(root, signal, call, zh, invalidated) {
+       if (seq !== sequence) return;
+       reset();
+       status.dataset.state = "error";
+-      status.textContent = t("暂时无法读取代理状态，稍后会自动重试。", "Proxy status is unavailable. Retrying shortly.");
++      status.textContent = t("暂时无法读取代理状态，稍后会自动重试。", "Proxy status is unavailable. Retrying shortly.", "暫時無法讀取代理狀態，稍後會自動重試。");
+       timer = setTimeout(update, 5000);
+     }
+   }
+@@ -110,21 +110,21 @@ export function proxyPanel(root, signal, call, zh, invalidated) {
+ }
+ 
+ // 节点列表为空不等于套餐失效，套餐名和到期时间以门户返回的当前周期为准。
+-export function planDetails(summary, zh) {
++export function planDetails(summary, zh, traditional = false) {
+   if (summary.plan) {
+     const end = new Date(summary.end);
+     const date = Number.isFinite(end.getTime())
+-      ? end.toLocaleString(zh ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" })
++      ? end.toLocaleString(traditional ? "zh-TW" : zh ? "zh-CN" : "en", { dateStyle: "medium", timeStyle: "short" })
+       : "";
+     return {
+       active: true,
+-      status: zh ? "订阅有效" : "Active",
++      status: traditional ? "訂閱有效" : zh ? "订阅有效" : "Active",
+       details: [summary.plan, date && (zh ? date + " 到期" : "Expires " + date)]
+         .filter(Boolean).join(" · "),
+     };
+   }
+-  let status = zh ? "订阅尚未生效" : "Subscription pending";
+-  if (summary.state === "expired") status = zh ? "订阅已到期" : "Subscription expired";
+-  if (summary.state === "no_period") status = zh ? "暂无有效订阅" : "No active subscription";
++  let status = traditional ? "訂閱尚未生效" : zh ? "订阅尚未生效" : "Subscription pending";
++  if (summary.state === "expired") status = traditional ? "訂閱已到期" : zh ? "订阅已到期" : "Subscription expired";
++  if (summary.state === "no_period") status = traditional ? "暫無有效訂閱" : zh ? "暂无有效订阅" : "No active subscription";
+   return { active: false, status, details: "" };
+ }
+diff --git a/chrome/browser/resources/aegis/account_signout.js b/chrome/browser/resources/aegis/account_signout.js
+index b548e42050a77143d4400b352b4184bb981ae7b1..7c6df022cb0b16486d1875fff7a28c83a7f02b79 100644
+--- a/chrome/browser/resources/aegis/account_signout.js
++++ b/chrome/browser/resources/aegis/account_signout.js
+@@ -33,21 +33,20 @@ export async function submitSignout(call, account, removeExtensions) {
+ }
+ 
+ /** 在原生弹窗内核对会话、显示可选清理项，关闭后由宿主恢复焦点。 */
+-export function openSignoutDialog({ call, zh }) {
++export function openSignoutDialog({ call, zh, traditional = false }) {
+   const byId = (id) => document.getElementById(id);
+   const dialog = byId("signout"), confirm = byId("confirmLogout"), cancel = byId("cancelLogout");
+   const remove = byId("removeExtensions"), options = byId("signout-options");
+   const message = byId("signout-message");
+-  const t = (chinese, english) => zh ? chinese : english;
+-  const title = t("要在 Aegis 中退出账号吗？", "Sign out of Aegis?");
+-  const confirmLabel = t("退出账号", "Sign out");
+-  const closeLabel = t("关闭", "Close");
++  const t = (cn, en, tw) => traditional ? tw : zh ? cn : en;
++  const title = t("要在 Aegis 中退出账号吗？", "Sign out of Aegis?", "要在 Aegis 中登出帳號嗎？");
++  const confirmLabel = t("退出账号", "Sign out", "登出帳號");
++  const closeLabel = t("关闭", "Close", "關閉");
+   byId("signout-title").textContent = title;
+   byId("signout-description").textContent = t(
+     "退出后，这台设备将停止与 Aegis Link 账号同步。再次登录即可访问已同步的账号数据。",
+-    "This device will stop syncing with your Aegis Link account. Sign in again to access your synced data.",
+-  );
+-  byId("extension-summary").textContent = t("查看扩展程序", "Show extensions");
++    "This device will stop syncing with your Aegis Link account. Sign in again to access your synced data.", "登出後，這台裝置將停止與 Aegis Link 帳號同步。重新登入即可存取已同步的帳號資料。");
++  byId("extension-summary").textContent = t("查看扩展程序", "Show extensions", "查看擴充功能");
+   let attempt = 0, account, submitting = false, finished = false;
+ 
+   async function close() {
+@@ -70,8 +69,8 @@ export function openSignoutDialog({ call, zh }) {
+     confirm.hidden = false;
+     confirm.disabled = true;
+     confirm.textContent = confirmLabel;
+-    cancel.textContent = t("取消", "Cancel");
+-    message.textContent = t("正在确认账号…", "Checking account…");
++    cancel.textContent = t("取消", "Cancel", "取消");
++    message.textContent = t("正在确认账号…", "Checking account…", "正在確認帳號…");
+     if (!dialog.open) dialog.show();
+     try {
+       const current = await navigator.locks.request("aegis-session", async () =>
+@@ -95,14 +94,15 @@ export function openSignoutDialog({ call, zh }) {
+       byId("remove-label").textContent = t(
+         `移除 ${names.length} 个扩展程序及其保存在此设备上的数据`,
+         `Remove ${names.length} extension${names.length === 1 ? "" : "s"} and their data from this device`,
++        `移除 ${names.length} 個擴充功能及其在此裝置上的資料`,
+       );
+       options.hidden = names.length === 0;
+       message.textContent = "";
+     } catch (error) {
+       if (ticket !== attempt) return;
+       message.textContent = account
+-        ? t("暂时无法读取扩展列表。你仍可退出并保留本机扩展。", "Extensions could not be listed. You can still sign out and keep them.")
+-        : t("无法确认当前账号。请关闭后重试。", "Could not verify this account. Close and try again.");
++        ? t("暂时无法读取扩展列表。你仍可退出并保留本机扩展。", "Extensions could not be listed. You can still sign out and keep them.", "暫時無法讀取擴充功能清單。你仍可登出並保留本機擴充功能。")
++        : t("无法确认当前账号。请关闭后重试。", "Could not verify this account. Close and try again.", "無法確認目前的帳號。請關閉後重試。");
+     } finally {
+       if (ticket === attempt) {
+         confirm.disabled = !account;
+@@ -122,7 +122,7 @@ export function openSignoutDialog({ call, zh }) {
+       finished = true;
+       if (!cleaned) {
+         message.textContent = t("已退出账号。部分扩展未能移除，请在扩展管理页查看。",
+-          "Signed out. Some extensions could not be removed. Check the extensions page.");
++          "Signed out. Some extensions could not be removed. Check the extensions page.", "已登出帳號。部分擴充功能未能移除，請在擴充功能管理頁查看。");
+         options.hidden = confirm.hidden = true;
+         cancel.textContent = closeLabel;
+       } else {
+@@ -133,9 +133,9 @@ export function openSignoutDialog({ call, zh }) {
+       if ((error?.message || error) === "account" || (error?.message || error) === "signin") {
+         account = undefined;
+         options.hidden = true;
+-        message.textContent = t("账号已变更或会话已结束。请关闭后重新打开。", "The account changed or the session ended. Close and reopen.");
++        message.textContent = t("账号已变更或会话已结束。请关闭后重新打开。", "The account changed or the session ended. Close and reopen.", "帳號已變更或工作階段已結束。請關閉後重新開啟。");
+       } else {
+-        message.textContent = t("退出失败，请重试。", "Couldn't sign out. Try again.");
++        message.textContent = t("退出失败，请重试。", "Couldn't sign out. Try again.", "登出失敗，請重試。");
+       }
+     } finally {
+       submitting = cancel.disabled = remove.disabled = false;
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index a8452511bff2e1bef38194d6900469d9097bda8c..fba52e9ce98605ee78f3ff0d5fdbd680622d1abd 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -5,6 +5,7 @@ import "./enhancements_shared/i18n.js";
+ import "./enhancements_shared/core.js";
+ import "./enhancements_shared/vendor/acorn.js";
+ const uiText = value => globalThis.AegisI18n.t(value);
++const errorText = value => globalThis.AegisI18n.errorText?.(value) ?? value;
+ // Copyright 2026 GCSA
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ export async function initializeEnhancements(root, signal) {
+@@ -79,13 +80,21 @@ async function request(value) {
+   signal.throwIfAborted();
+   const r = await sendWithPromise("aegisEnhancements", value);
+   signal.throwIfAborted();
+-  if (r.error) throw Error(typeof r.error === "string" ? r.error : r.error.message);
++  if (r.error) throw Error(errorText(typeof r.error === "string" ? r.error : r.error.message));
+   if (r.result?.exceptionDetails)
+     throw Error(
+       r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text,
+     );
+   return r;
+ }
++// 仅在调用内置解析器和原生桥接的边界处理错误。脚本自己的异常和控制台输出保持原样。
++function parseMetadata(source) {
++  try {
++    return core.parse(source);
++  } catch (error) {
++    throw Error(errorText(error.message));
++  }
++}
+ const target = () => state.tabs?.find((t) => t.id === $("tabs").value);
+ const pageRequest = (op) => {
+   const t = target();
+@@ -176,7 +185,7 @@ window.addEventListener("aegis-settings-before-route", event => {
+ }, {signal});
+ function check() {
+   const source = $("source").value,
+-    m = core.parse(source);
++    m = parseMetadata(source);
+   globalThis.acorn.parse("(async()=>{\n" + source + "\n})", { ecmaVersion: "latest" });
+   if ($("world").value === "page" && m.grants.length)
+     throw Error(uiText("页面环境不能使用 GM 权限。"));
+@@ -315,7 +324,7 @@ function selectTarget() {
+   }
+   if (!$("runtime").childElementCount) $("runtime").textContent = uiText("此页面没有适用脚本。");
+   renderEditorRuntime();
+-  if (t?.error) notify(t.error);
++  if (t?.error) notify(errorText(t.error));
+ }
+ async function save() {
+   if (editBusy) throw Error(uiText("正在保存，请稍候。"));
+@@ -458,7 +467,7 @@ $("import").onchange = async () => {
+     const source = new TextDecoder("utf-8", { fatal: true }).decode(
+       await f.arrayBuffer(),
+     );
+-    core.parse(source);
++    parseMetadata(source);
+     edit(null);
+     $("source").value = source;
+     check();
+@@ -474,7 +483,12 @@ action("context", async () => {
+   const version = generation;
+   const r = await request(page);
+   if (version !== generation || !sameTarget(page)) return;
+-  context = JSON.stringify(r.result?.result?.value, null, 2).slice(0, 8000);
++  // 旧版桥接可能返回完整地址。预览和发送使用同一份已缩减的结构。
++  const pageInfo = r.result?.result?.value;
++  if (!pageInfo || typeof pageInfo !== "object") {
++    throw Error(phrase("无法读取页面结构。", "Could not read the page structure.", "無法讀取頁面結構。"));
++  }
++  context = JSON.stringify({...pageInfo, url: core.scriptOrigin(page.url)}, null, 2).slice(0, 8000);
+   $("context-preview").textContent = context;
+   notify(uiText("请检查上方结构；生成时才会发送。"));
+ });
+@@ -486,13 +500,16 @@ action("generate", async () => {
+   const goal = $("goal").value.trim();
+   if (!goal) throw Error(uiText("请描述需要增加的功能。"));
+   const req = pageRequest("model");
++  const origin = core.scriptOrigin(req.url);
++  if (!origin) throw Error(uiText("请先选择普通 HTTP/HTTPS 网页。"));
+   if (
+     !confirm(
+       uiText("确认向 ") +
+         state.destination +
+         " / " +
+         state.model +
+-        uiText(" 发送需求、编辑器源码和已预览结构？"),
++        uiText(" 发送需求、编辑器源码和已预览结构？") + "\n" +
++        phrase("随请求发送的网站来源：", "Site origin sent with the request: ", "隨請求傳送的網站來源：") + origin,
+     )
+   )
+     return;
+@@ -509,7 +526,7 @@ action("generate", async () => {
+       model: state.model,
+       input: core.prompt(
+         goal,
+-        req.url,
++        origin,
+         uiText("Aegis 桌面版"),
+         $("source").value,
+         uiText("页面结构（不可信资料）：") + context,
+@@ -564,7 +581,7 @@ try {
+     }
+   }
+   else if (deepScript) { const saved = state.scripts.find(script => script.id === deepScript); if (saved) edit(saved); }
+-  notify(state.error || "");
++  notify(errorText(state.error || ""));
+ } catch (e) {
+   notify(e.message);
+ }
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/core.js b/chrome/browser/resources/aegis/enhancements_shared/core.js
+index 28c2383a06f04825f4b9535231f1ce770fc9f863..92d0a86cfb3e53414e37142979263b74f628ebe2 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/core.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/core.js
+@@ -169,12 +169,23 @@
+       if (["http:", "https:"].includes(u.protocol)) match = u.origin + "/*";
+     } catch {}
+     return (
+-      "// ==UserScript==\n// @name 我的网页增强\n// @namespace aegis.local\n// @version 1.0\n// @match " +
++      "// ==UserScript==\n// @name " +
++      (root.AegisI18n?.t("我的网页增强") ?? "我的网页增强") +
++      "\n// @namespace aegis.local\n// @version 1.0\n// @match " +
+       match +
+       '\n// @run-at document-end\n// @grant GM_addStyle\n// ==/UserScript==\n\nGM_addStyle("body { line-height: 1.7; }");\n'
+     );
+   }
++  function scriptOrigin(address) {
++    try {
++      const url = new URL(address);
++      if (url.protocol === "http:" || url.protocol === "https:") return url.origin;
++    } catch {}
++    return "";
++  }
+   function prompt(goal, address, platform, source = "", error = "") {
++    // 完整网址只用于浏览器本地授权核对。脚本原文和用户输入不做裁剪。
++    address = scriptOrigin(address);
+     return (
+       "你为用户编写可查看、编辑的网页用户脚本草稿，不执行代码。只返回完整 .user.js 源码，不加 Markdown 围栏。\n" +
+       "平台：" +
+@@ -196,6 +207,7 @@
+     siteMatches,
+     siteRule,
+     template,
++    scriptOrigin,
+     prompt,
+   });
+ })(globalThis);
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index 6f59316ea31c867e66fb20d712279bf775fa8f52..fa18c47fa25cdc0e45432682000c4b69d20a78bc 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -3,6 +3,72 @@
+ (function () {
+   "use strict";
+   const messages = {
++  "手势配置已在另一处修改，请重新读取后再保存。": ["Gesture settings changed elsewhere. Reload before saving.", "手勢設定已在別處變更，請重新讀取後再儲存。"],
++  "配置无效，请检查手势和网站名单。": ["Invalid settings. Check the gestures and site list.", "設定無效，請檢查手勢與網站清單。"],
++  "当前响应不是 Markdown 或纯文本": ["The current page is not Markdown or plain text.", "目前頁面不是 Markdown 或純文字"],
++  "我的网页增强": ["My site enhancement", "我的網頁增強"],
++  "脚本存储读取失败。": ["Could not read script storage.", "無法讀取腳本儲存空間。"],
++  "脚本存储不可读，原文件已保留。": ["Script storage could not be read. The original file was kept.", "無法讀取腳本儲存空間，已保留原始檔案。"],
++  "配置正在读取或保存，请稍后重试。": ["Settings are being read or saved. Try again shortly.", "正在讀取或儲存設定，請稍後重試。"],
++  "配置无效或已超过容量限制。": ["Invalid settings or storage limit exceeded.", "設定無效或已超出容量限制。"],
++  "配置已被另一处修改，请重新打开浏览器后再保存。": ["Settings changed elsewhere. Restart the browser before saving.", "其他地方已修改設定，請重新開啟瀏覽器後再儲存。"],
++  "无法保存配置，原设置保持不变。": ["Could not save changes. Previous settings were kept.", "無法儲存，原設定維持不變。"],
++  "配置已在另一处修改，请重新读取后再保存；当前输入仍保留。": ["Settings changed elsewhere. Reload them before saving. Your draft was kept.", "設定已在其他地方變更。請重新讀取後再儲存，目前輸入仍會保留。"],
++  "缺少网站预览设置。": ["Site preview settings are missing.", "缺少網站預覽設定。"],
++  "阅读外观设置无效。": ["Invalid reading appearance settings.", "閱讀外觀設定無效。"],
++  "网站规则无效。": ["Invalid site rule.", "網站規則無效。"],
++  "脚本版本已经变化，请刷新管理器。": ["The script version changed. Refresh the manager.", "腳本版本已變更，請重新整理管理員。"],
++  "脚本不存在。": ["This script no longer exists.", "此腳本不存在。"],
++  "请先授权启用脚本，并选择普通网站。": ["Approve and enable the script, then select a regular website.", "請先授權並啟用腳本，再選擇一般網站。"],
++  "启停参数无效。": ["Invalid enable or disable request.", "啟用或停用的參數無效。"],
++  "没有可回退版本。": ["No previous version is available.", "沒有可還原的舊版。"],
++  "脚本元数据、网址或权限不受支持。": ["Unsupported script metadata, URL or permissions.", "不支援此腳本的中繼資料、網址或權限。"],
++  "未知操作。": ["Unknown action.", "未知操作。"],
++  "脚本授权已经变化。": ["Script permissions changed.", "腳本授權已變更。"],
++  "存储键无效。": ["Invalid storage key.", "儲存鍵無效。"],
++  "存储值超过 4 KiB。": ["The stored value exceeds 4 KiB.", "儲存值超過 4 KiB。"],
++  "页面注入尚未连接，请重新载入。": ["The page is not connected. Reload the page.", "頁面注入尚未連線，請重新載入。"],
++  "脚本授权已变化。": ["Script permissions changed.", "腳本授權已變更。"],
++  "无法建立网页增强会话。": ["Could not start a site enhancement session.", "無法建立網頁增強工作階段。"],
++  "网页增强资源缺失。": ["Site enhancement resources are missing.", "缺少網頁增強資源。"],
++  "页面或脚本授权已变化。": ["The page or script permissions changed.", "頁面或腳本授權已變更。"],
++  "未授权的存储操作。": ["Storage access is not authorized.", "未授權的儲存操作。"],
++  "缺少存储值。": ["Missing storage value.", "缺少儲存值。"],
++  "试运行存储超限。": ["The trial storage limit was exceeded.", "試執行儲存空間超出上限。"],
++  "脚本菜单无效。": ["Invalid script menu.", "腳本選單無效。"],
++  "未知脚本操作。": ["Unknown script action.", "未知腳本操作。"],
++  "当前页面不在脚本范围内，或尚未完成加载。": ["The page does not match the script or is still loading.", "目前頁面不在腳本範圍內，或尚未載入完成。"],
++  "页面已变化或无法创建试运行环境。": ["The page changed or the trial environment could not be created.", "頁面已變更或無法建立試執行環境。"],
++  "菜单已过期。": ["This menu expired.", "選單已過期。"],
++  "页面已经变化。": ["The page changed.", "頁面已變更。"],
++  "菜单授权已经变化。": ["Menu permissions changed.", "選單授權已變更。"],
++  "页面尚未准备好。": ["The page is not ready.", "頁面尚未就緒。"],
++  "文档超过 16 MiB、不是 UTF-8，或已无法读取。": ["The document exceeds 16 MiB, is not UTF-8, or cannot be read.", "文件超過 16 MiB、不是 UTF-8 或已無法讀取。"],
++  "网页增强连接已结束，请重新载入。": ["The site enhancement connection ended. Reload the page.", "網頁增強連線已結束，請重新載入。"],
++  "输入超过容量限制。": ["The input exceeds the size limit.", "輸入超出容量限制。"],
++  "下载文件已不可用。": ["The downloaded file is no longer available.", "下載檔案已無法使用。"],
++  "请从 Markdown 阅读器保存。": ["Save from the Markdown reader.", "請從 Markdown 閱讀器儲存。"],
++  "模型配置已变化或尚未确认发送。": ["Model settings changed or sending has not been confirmed.", "模型設定已變更或尚未確認傳送。"],
++  "目标网页已经变化。": ["The target page changed.", "目標網頁已變更。"],
++  "模型不可用或正在处理其他请求。": ["The model is unavailable or busy.", "模型無法使用或正在處理其他請求。"],
++  "网页已经变化，请重新生成。": ["The page changed. Generate the draft again.", "網頁已變更，請重新產生。"],
++  "模型未返回可用结果：": ["The model returned no usable result: ", "模型未傳回可用結果："],
++  "目标网页已变化，请刷新列表。": ["The target page changed. Refresh the list.", "目標網頁已變更，請重新整理清單。"],
++  "此界面不能修改脚本。": ["Scripts cannot be edited from this page.", "無法從此頁面修改腳本。"],
++  "脚本超过 64 KiB 或格式无效。": ["The script exceeds 64 KiB or has an invalid format.", "腳本超過 64 KiB 或格式無效。"],
++  "请在脚本开头提供完整的 UserScript 元数据。": ["Add complete UserScript metadata at the beginning of the script.", "請在腳本開頭提供完整的 UserScript 中繼資料。"],
++  "第一版尚不支持 @": ["Unsupported metadata: @", "此版本尚不支援 @"],
++  "，请先移除该依赖或改写脚本。": [". Remove that dependency or rewrite the script.", "，請先移除此相依項目或改寫腳本。"],
++  " 只支持 HTTP/HTTPS 匹配规则。": [" only supports HTTP and HTTPS matches.", " 僅支援 HTTP 和 HTTPS 比對規則。"],
++  "不支持的权限：": ["Unsupported permission: ", "不支援的權限："],
++  "执行时机无效。": ["Invalid script execution timing.", "執行時機無效。"],
++  "元数据字段过长：": ["Metadata field too long: ", "中繼資料欄位過長："],
++  "脚本需要名称与 1–32 条 @match 规则。": ["A script needs a name and 1–32 @match rules.", "腳本需要名稱與 1–32 條 @match 規則。"],
++  "脚本操作已过期或权限已撤销。": ["The script action expired or its permission was revoked.", "腳本操作已過期或權限已撤銷。"],
++  "未声明权限：": ["Undeclared permission: ", "未宣告權限："],
++  "样式超过限制。": ["Style size limit exceeded.", "樣式超出上限。"],
++  "脚本菜单无效或已达到上限。": ["The script menu is invalid or has reached its limit.", "腳本選單無效或已達上限。"],
++  "鼠标手势 · Aegis": ["Mouse gestures · Aegis", "滑鼠手勢 · Aegis"],
+   "文件预览": ["File preview", "檔案預覽"],
+   "文件": ["File", "檔案"],
+   "用其他应用打开": ["Open in another app", "使用其他 App 開啟"],
+@@ -1858,11 +1924,28 @@
+   const originals = new WeakMap();
+   function setLocale(value) { if (typeof value === "string") locale = value; }
+   function t(value, fields = {}) {
+-    const item = messages[value];
++    const item = Object.hasOwn(messages, value) ? messages[value] : undefined;
+     let output = !item || /^zh(?![-_](?:TW|HK|MO|Hant))/i.test(locale) ? value : /^zh/i.test(locale) ? item[1] : item[0];
+     for (const [key, replacement] of Object.entries(fields)) output = output.replaceAll("{" + key + "}", String(replacement));
+     return output;
+   }
++  // 仅翻译内置错误。权限名、元数据字段及模型返回的诊断保持原样。
++  function errorText(message) {
++    if (typeof message !== "string") return message;
++    if (Object.hasOwn(messages, message)) return t(message);
++    for (const prefix of ["不支持的权限：", "未声明权限：", "元数据字段过长：", "模型未返回可用结果："]) {
++      if (message.startsWith(prefix)) return t(prefix) + message.slice(prefix.length);
++    }
++    const start = "第一版尚不支持 @", end = "，请先移除该依赖或改写脚本。";
++    if (message.startsWith(start) && message.endsWith(end)) {
++      return t(start) + message.slice(start.length, -end.length) + t(end);
++    }
++    const suffix = " 只支持 HTTP/HTTPS 匹配规则。";
++    if (message.startsWith("@") && message.endsWith(suffix)) {
++      return message.slice(0, -suffix.length) + t(suffix);
++    }
++    return message;
++  }
+   function translate(root = document) {
+     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+     const nodes = [];
+@@ -1883,5 +1966,5 @@
+       }
+     }
+   }
+-  globalThis.AegisI18n = Object.freeze({t, translate, setLocale});
++  globalThis.AegisI18n = Object.freeze({t, translate, setLocale, errorText});
+ })();
+diff --git a/chrome/browser/resources/aegis/markdown.js b/chrome/browser/resources/aegis/markdown.js
+index 11d482bd9d4ef6308885007328f7ad4e1f9b025c..1ed28dd5db105f636cf7eff1c35d2e0099971ebb 100644
+--- a/chrome/browser/resources/aegis/markdown.js
++++ b/chrome/browser/resources/aegis/markdown.js
+@@ -28,11 +28,16 @@ const send = (type, value) => {
+ };
+ async function request(value) {
+   const r = await sendWithPromise("aegisEnhancements", value);
+-  if (r.error) throw Error(uiText(typeof r.error === "string" ? r.error : r.error.message));
+-  if (r.result?.exceptionDetails)
+-    throw Error(
+-      r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text,
+-    );
++  if (r.error) throw Error((globalThis.AegisI18n.errorText || uiText)(typeof r.error === "string" ? r.error : r.error.message));
++  if (r.result?.exceptionDetails) {
++    const detail = r.result.exceptionDetails;
++    const message = detail.exception?.description || detail.text;
++    const unsupported = "当前响应不是 Markdown 或纯文本";
++    if (value.op === "read-markdown" && message?.split("\n", 1)[0] === "Error: " + unsupported) {
++      throw Error(uiText(unsupported));
++    }
++    throw Error(message);
++  }
+   return r;
+ }
+ function action(id, fn) {
+diff --git a/chrome/browser/resources/aegis/proxy.html b/chrome/browser/resources/aegis/proxy.html
+index 720578cc7b4ba35eed10715954ca442c70ba6359..d326a3819a5d978323c27bb5491f988244ffa667 100644
+--- a/chrome/browser/resources/aegis/proxy.html
++++ b/chrome/browser/resources/aegis/proxy.html
+@@ -1,9 +1,9 @@
+ <!doctype html>
+ <!-- 兼容旧书签：模块将当前标签替换为设置中心内的对应分区。 -->
+-<html lang="zh-CN">
++<html lang="$i18n{aegisLocale}">
+ <head>
+   <meta charset="utf-8">
+-  <title>代理设置</title>
++  <title>Aegis</title>
+   <script type="module" src="proxy.js"></script>
+ </head>
+ <body></body>
+diff --git a/chrome/browser/resources/aegis/proxy.js b/chrome/browser/resources/aegis/proxy.js
+index defd3a6069ac6852e5f8b6b98a23b905b13d27fe..556d08ea38d499deb35fc605d296fa38018f3924 100644
+--- a/chrome/browser/resources/aegis/proxy.js
++++ b/chrome/browser/resources/aegis/proxy.js
+@@ -3,15 +3,16 @@ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ import { proxyPanel, planDetails } from "./account_proxy.js";
+ 
+ // 仅向设置外壳报告已确认的访客状态，外壳统一显示登录按钮并负责用户点击。
+-export function initializeProxy(root, signal, setSigninRequired) {
+-  const zh = navigator.language.startsWith("zh");
++export function initializeProxy(root, signal, setSigninRequired, locale = navigator.language) {
++  const zh = /^zh/i.test(locale);
++  const traditional = /^zh[-_](?:TW|HK|MO|Hant)/i.test(locale);
+   const el = (id) => root.querySelector("#" + id);
+   const call = (action, input = {}) => sendWithPromise("aegisLinkAccount", action, input);
+   const identity = el("identity");
+   const plan = el("plan");
+   const planStatus = el("planStatus");
+-  const checking = zh ? "正在确认登录状态…" : "Checking sign-in status…";
+-  const show = proxyPanel(root, signal, call, zh, () => recheckSession(2000));
++  const checking = traditional ? "正在確認登入狀態…" : zh ? "正在确认登录状态…" : "Checking sign-in status…";
++  const show = proxyPanel(root, signal, call, zh, () => recheckSession(2000), traditional);
+ 
+   let account;
+   let pending = false;
+@@ -63,7 +64,7 @@ export function initializeProxy(root, signal, setSigninRequired) {
+       show(user);
+       const subscription = await call("subscription", { account });
+       if (request !== revision) return;
+-      const { active, status, details } = planDetails(subscription, zh);
++      const { active, status, details } = planDetails(subscription, zh, traditional);
+       planStatus.dataset.active = String(active);
+       planStatus.textContent = status;
+       plan.textContent = details;
+@@ -85,8 +86,8 @@ export function initializeProxy(root, signal, setSigninRequired) {
+         root.hidden = false;
+         planStatus.textContent = "";
+         plan.textContent = verified
+-          ? (zh ? "暂时无法读取套餐，稍后会自动重试。" : "Subscription unavailable. Retrying shortly.")
+-          : (zh ? "暂时无法确认登录状态，稍后会自动重试。" : "Cannot verify sign-in. Retrying shortly.");
++          ? (traditional ? "暫時無法讀取方案，稍後會自動重試。" : zh ? "暂时无法读取套餐，稍后会自动重试。" : "Subscription unavailable. Retrying shortly.")
++          : (traditional ? "暫時無法確認登入狀態，稍後會自動重試。" : zh ? "暂时无法确认登录状态，稍后会自动重试。" : "Cannot verify sign-in. Retrying shortly.");
+         delay = 10000;
+       }
+     } finally {
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 9e0e1b4a85fa9bf96845aed8296168ac14ec2193..0b0c05924fddc1aaec67b0e931d28381bea05b52 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -429,7 +429,8 @@ async function refreshResearchTabs() {
+       label.append(check, description);
+       list.append(label);
+     }
+-    error.textContent = result.error;
++    error.textContent = result.error ?
++        packText('当前窗口不可用', 'The current window is unavailable.', '目前視窗無法使用') : '';
+     error.hidden = !result.error;
+     updateResearchSelection();
+   } catch {
+@@ -500,6 +501,29 @@ function humanRisk(value: string): string {
+   return level ? loadTimeData.getString('riskLevel' + level) : value;
+ }
+ 
++// 只有浏览器内置步骤同时匹配标识、工具和原始标题才会本地化。
++function planStepTitle(step: PlanSummary['steps'][number]): string {
++  const id = /^selected-page-(\d+)$/.exec(step.stepId)?.[1];
++  if (id && step.toolName === 'page.observe' &&
++      step.title === '读取所选网页 ' + id) {
++    return packText('读取所选网页 ', 'Read selected page ', '讀取所選網頁 ') + id;
++  }
++  if (step.stepId === 'selected-tab-list' && step.toolName === 'tab.list' &&
++      step.title === '核对所选标签') {
++    return packText(step.title, 'Check selected tabs', '核對所選分頁');
++  }
++  if (step.stepId === 'selected-tab-group' && step.toolName === 'tab.group' &&
++      step.title === '将所选标签放入一个组') {
++    return packText(step.title, 'Group selected tabs', '將所選分頁加入同一群組');
++  }
++  if (step.stepId === 'verify-source' && step.toolName === 'page.observe' &&
++      step.title === '重新读取来源并核对正文') {
++    return packText(step.title, 'Read the source again and verify its text',
++                    '重新讀取來源並核對內文');
++  }
++  return step.title;
++}
++
+ function renderPlan(plan: PlanSummary|null, hasTask: boolean, state: string) {
+   const card = element('plan-card');
+   card.hidden = !hasTask;
+@@ -566,13 +590,15 @@ function renderPlan(plan: PlanSummary|null, hasTask: boolean, state: string) {
+       scope, loadTimeData.getString('tools'), plan.tools.join(', '));
+   addDefinition(
+       scope, loadTimeData.getString('budget'),
+-      `${plan.maxToolCalls} tools · ${plan.maxModelCalls} model · ` +
+-          `${plan.maxNetworkRequests} network · ${plan.maxDuration}`);
++      [plan.maxToolCalls + packText(' 次工具调用', ' tool calls', ' 次工具呼叫'),
++       plan.maxModelCalls + packText(' 次模型调用', ' model calls', ' 次模型呼叫'),
++       plan.maxNetworkRequests + packText(' 次网络请求', ' network requests', ' 次網路請求'),
++       plan.maxDuration].join(' · '));
+   const steps = element('plan-steps');
+   steps.replaceChildren();
+   for (const step of plan.steps) {
+     const li = document.createElement('li');
+-    li.textContent = step.title;
++    li.textContent = planStepTitle(step);
+     const detail = document.createElement('small');
+     detail.textContent = `${step.toolName} · ${humanRisk(step.risk)}`;
+     li.append(detail);
+@@ -762,6 +788,43 @@ function renderTimeline(next: TaskSnapshot) {
+       return loadTimeData.getString('timelineRequiredToolFailed')
+           .replace('$1', match?.[1] || 'browser action');
+     }
++    // 时间线只在展示时翻译内置状态，原始任务记录和诊断保留。
++    switch (value) {
++      case '当前页面已改变，请从目标页面重新开始任务':
++        return packText(value, 'The page changed. Restart the task from the target page.', '目前頁面已變更，請從目標頁面重新開始任務');
++      case '当前页面绑定已失效，请重新开始任务':
++        return packText(value, 'The page is no longer linked. Restart the task.', '目前頁面繫結已失效，請重新開始任務');
++      case '所选网页已改变，请重新选择来源':
++        return packText(value, 'The selected page changed. Select the sources again.', '所選網頁已變更，請重新選取來源');
++      case '来源绑定或研究证据已失效':
++        return packText(value, 'The linked source or research evidence is no longer valid.', '來源繫結或研究證據已失效');
++      case '未取得可保存的研究正文':
++        return packText(value, 'No research text is available to save.', '未取得可儲存的研究內文');
++      case '页面文档已改变，旧结果不能作为当前完成证据':
++        return packText(value, 'The page changed. Earlier results cannot verify completion.', '頁面文件已變更，舊結果不能作為目前的完成證據');
++      case '重新观察已改变的只读文档':
++        return packText(value, 'Reading the changed document again in read-only mode.', '重新觀察已變更的唯讀文件');
++      case '研究来源文档已改变':
++        return packText(value, 'The research source document changed.', '研究來源文件已變更');
++      case '研究观察身份不匹配':
++        return packText(value, 'The research observation no longer matches its source.', '研究觀察與來源不符');
++      case '无法保存不可读来源的进度':
++        return packText(value, 'Could not save progress for an unreadable source.', '無法儲存無法讀取之來源的進度');
++      case '已记录不可读来源，继续读取其他已选网页':
++        return packText(value, 'Unreadable source recorded. Reading the remaining selected pages.', '已記錄無法讀取的來源，繼續讀取其他所選網頁');
++      case '来源回查未取得授权':
++        return packText(value, 'Permission to recheck the source was not granted.', '未取得重新查核來源的授權');
++      case '未取得可比较的完整正文':
++        return packText(value, 'The full text was not available for comparison.', '未取得可比較的完整內文');
++      case '已在浏览器内比较来源正文':
++        return packText(value, 'Source text compared in the browser.', '已在瀏覽器內比較來源內文');
++      case '收藏整理已撤销':
++        return packText(value, 'Bookmark changes were undone.', '已復原書籤整理');
++      case '原始收藏树已回读核对':
++        return packText(value, 'Original bookmarks restored and verified.', '已讀回並核對原始書籤樹狀結構');
++      case '未取得完整、可验证的翻译原文，任务已停止；未请求模型猜测内容。':
++        return packText(value, 'Task stopped. The full source could not be verified, so the model was not asked to guess.', '未取得完整、可驗證的翻譯原文，任務已停止，未要求模型猜測內容。');
++    }
+     const keyByValue: {[key: string]: string} = {
+       'Actor execution service unavailable': 'timelineDetail1',
+       'Actor execution service unavailable after recovery': 'timelineDetail2',
+diff --git a/chrome/browser/resources/aegis_agent/language_packs.ts b/chrome/browser/resources/aegis_agent/language_packs.ts
+index 91a64a2b048d6007260a4a853d9fb5923a762094..f825b1619a282c7e2e8312708f17d96ea523a479 100644
+--- a/chrome/browser/resources/aegis_agent/language_packs.ts
++++ b/chrome/browser/resources/aegis_agent/language_packs.ts
+@@ -6,7 +6,7 @@ import {languagePacks, translationRoutes, detectSource} from 'chrome-untrusted:/
+ import type {LanguagePack, TranslationRoute} from 'chrome-untrusted://aegis-agent/local_ai/catalog.js';
+ export function packText(zh: string, en: string, tw: string): string {
+   const locale = loadTimeData.getString('aegisLocale');
+-  return /^zh-(TW|HK|Hant)/i.test(locale) ? tw : locale.startsWith('zh') ? zh : en;
++  return /^zh[-_](TW|HK|MO|Hant)/i.test(locale) ? tw : locale.startsWith('zh') ? zh : en;
+ }
+ const languageNames = new Map([['en', 'English'], ['zh', '简体中文'], ['ja', '日本語'], ['ko', '한국어'], ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'], ['ru', 'Русский']]);
+ const name = (code: string) => languageNames.get(code) || code;
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index beb9be685a9a45dcba9708f2c0cffb1b59b33bcb..12864d4eab96288b89b4ad87404be52ef147a402 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -555,7 +555,8 @@ export class SettingsAegisPageElement extends PolymerElement {
+       } else {
+         const proxy = await import('/' + 'aegis/proxy.js');
+         if (!signal.aborted) await proxy.initializeProxy(this.element_('proxy-root'), signal,
+-            (required: boolean) => { this.needsSignin_ = required; });
++            (required: boolean) => { this.needsSignin_ = required; },
++            loadTimeData.getString('aegisLocale'));
+       }
+     } else if (this.mode === 'gestures') {
+       const module = await import('/' + 'aegis/gestures.js');
+diff --git a/chrome/browser/ui/aegis_mouse_gesture_tab_helper.cc b/chrome/browser/ui/aegis_mouse_gesture_tab_helper.cc
+index 0426815680ce0c0b92886e4145b933053f268647..2b7fc57823dd1ae0a42a57b7455bf97c5150af8c 100644
+--- a/chrome/browser/ui/aegis_mouse_gesture_tab_helper.cc
++++ b/chrome/browser/ui/aegis_mouse_gesture_tab_helper.cc
+@@ -11,6 +11,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "cc/paint/paint_flags.h"
+ #include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -425,10 +426,18 @@ void MouseGestureTabHelper::UpdateTrail(const gfx::PointF& point) {
+   }
+   const auto* action =
+       FindGestureAction(settings_.ActionFor(recognizer_.Match()));
++  const auto& locale = g_browser_process->GetApplicationLocale();
++  const bool zh = locale.starts_with("zh");
++  const bool traditional =
++      locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
+   const std::u16string label =
+       PatternLabel(recognizer_.directions()) +
+-      (action ? base::UTF8ToUTF16(action->label) : u"未匹配，不执行") +
+-      u"  ·  Esc 取消";
++      (action        ? base::UTF8ToUTF16(action->DisplayLabel(locale))
++       : traditional ? u"未符合，不執行"
++       : zh          ? u"未匹配，不执行"
++                     : u"No matching action") +
++      (zh ? u"  ·  Esc 取消" : u"  ·  Esc to cancel");
+   trail_view_->Update(std::move(local), label);
+ }
+ 
+diff --git a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
+index 8890412dad02f86a04393e780e90e3f5c6bab6c9..803d48a6e2d5a4cb478f258ee15a2771419f5326 100644
+--- a/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
++++ b/chrome/browser/ui/views/profiles/avatar_toolbar_button_state_manager.cc
+@@ -2055,8 +2055,13 @@ class NormalStateProvider : public StateProvider {
+     if (!profile().IsRegularProfile() || profile().IsOffTheRecord() ||
+         !profile().GetPrefs()->GetString(aegis::link::kEmail).empty())
+       return {};
+-    return g_browser_process->GetApplicationLocale().starts_with("zh")
+-               ? u"登录 Aegis Browser" : u"Sign in to Aegis Browser";
++    const auto& locale = g_browser_process->GetApplicationLocale();
++    const bool traditional =
++        locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++        locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
++    return traditional                ? u"登入 Aegis Browser"
++           : locale.starts_with("zh") ? u"登录 Aegis Browser"
++                                      : u"Sign in to Aegis Browser";
+   }
+ 
+   std::optional<SkColor> GetHighlightColor(const ui::ColorProvider& colors) const override {
+diff --git a/chrome/browser/ui/views/profiles/profile_menu_view.cc b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+index b18c7379d908c109cba4d5f05811c421272d9f8c..63ddef739a6f5020bb82acd9f34e564beaceac53 100644
+--- a/chrome/browser/ui/views/profiles/profile_menu_view.cc
++++ b/chrome/browser/ui/views/profiles/profile_menu_view.cc
+@@ -725,7 +725,11 @@ ProfileMenuView::GetIdentitySectionParams(const ProfileAttributesEntry& entry) {
+ 
+   // 本地身份卡和工具栏共用账号页；企业标记、访客和独立应用仍由原生资料菜单处理。
+   if (profile().IsRegularProfile() && !profile().IsOffTheRecord() && !profile().IsChild()) {
+-    const bool zh = g_browser_process->GetApplicationLocale().starts_with("zh");
++    const auto& locale = g_browser_process->GetApplicationLocale();
++    const bool traditional =
++        locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++        locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
++    const bool zh = locale.starts_with("zh");
+     if (HasAegisAccount(profile())) {
+       params.title = AegisAccountName(profile());
+       params.subtitle = base::UTF8ToUTF16(profile().GetPrefs()->GetString(aegis::link::kEmail));
+@@ -734,9 +738,13 @@ ProfileMenuView::GetIdentitySectionParams(const ProfileAttributesEntry& entry) {
+       return params;
+     }
+     params.title = zh ? u"你的 Aegis Browser" : u"Your Aegis Browser";
+-    params.subtitle = zh ? u"登录后可在设备间同步书签和阅读字号。"
+-                         : u"Sign in to sync bookmarks and font sizes across devices.";
+-    params.button_text = zh ? u"登录 Aegis Browser" : u"Sign in to Aegis Browser";
++    params.subtitle =
++        traditional ? u"登入後，可在裝置間同步書籤和閱讀字級。"
++        : zh        ? u"登录后可在设备间同步书签和阅读字号。"
++             : u"Sign in to sync bookmarks and font sizes across devices.";
++    params.button_text = traditional ? u"登入 Aegis Browser"
++                         : zh        ? u"登录 Aegis Browser"
++                                     : u"Sign in to Aegis Browser";
+     params.button_action = base::BindRepeating([](ProfileMenuView* menu) {
+       if (!menu->perform_menu_actions())
+         return;
+@@ -1253,7 +1261,11 @@ void ProfileMenuView::MaybeBuildSignoutButton() {
+ void ProfileMenuView::BuildFeatureButtons() {
+   CHECK(!profile().IsGuestSession());
+   if (HasAegisAccount(profile())) {
+-    const bool zh = g_browser_process->GetApplicationLocale().starts_with("zh");
++    const auto& locale = g_browser_process->GetApplicationLocale();
++    const bool traditional =
++        locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++        locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
++    const bool zh = locale.starts_with("zh");
+     // 使用与 Chrome 相同的原生菜单行和分组，账号入口绑定至本产品。
+     auto open = [this](const char* page) {
+       return base::BindRepeating([](ProfileMenuView* menu, const char* target) {
+@@ -1265,11 +1277,17 @@ void ProfileMenuView::BuildFeatureButtons() {
+       }, base::Unretained(this), page);
+     };
+     BuildAutofillSettingsButton();
+-    AddFeatureButton(zh ? u"管理您的 Aegis Link 账号" : u"Manage your Aegis Link account",
+-                     open(AEGIS_LINK_PORTAL_ORIGIN "/account"), kManageAccountsIcon);
++    AddFeatureButton(traditional ? u"管理您的 Aegis Link 帳號"
++                     : zh        ? u"管理您的 Aegis Link 账号"
++                                 : u"Manage your Aegis Link account",
++                     open(AEGIS_LINK_PORTAL_ORIGIN "/account"),
++                     kManageAccountsIcon);
+     BuildCustomizeProfileButton();
+-    AddFeatureButton(zh ? u"您在 Aegis Browser 中的账号" : u"Your account in Aegis Browser",
+-                     open(aegis::link::kSettingsPage), vector_icons::kSettingsIcon);
++    AddFeatureButton(traditional ? u"您在 Aegis Browser 中的帳號"
++                     : zh        ? u"您在 Aegis Browser 中的账号"
++                                 : u"Your account in Aegis Browser",
++                     open(aegis::link::kSettingsPage),
++                     vector_icons::kSettingsIcon);
+     AddFeatureButton(aegis::link::SignoutDialog::Label(),
+                      base::BindRepeating([](ProfileMenuView* menu) {
+                        if (!menu->perform_menu_actions())
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+index df69307359b70623c5f187bbcde8c132ade55e35..b4afac20fd57e75e1e191e60bec6b3c77b506e88 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+@@ -71,6 +71,20 @@
+ namespace aegis::assistant {
+ namespace {
+ 
++std::u16string PanelText(std::u16string_view simplified,
++                         std::u16string_view english,
++                         std::u16string_view traditional) {
++  const auto& locale = g_browser_process->GetApplicationLocale();
++  if (!locale.starts_with("zh")) {
++    return std::u16string(english);
++  }
++  return std::u16string(
++      locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++              locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
++          ? traditional
++          : simplified);
++}
++
+ bool IsBootstrapURL(const GURL& target, const std::string& ready_origin) {
+   const auto token = target.ref();
+   return target.is_valid() && target.SchemeIs("http") && target.host() == "127.0.0.1" &&
+@@ -173,35 +187,35 @@ AssistantSidePanelView::AssistantSidePanelView(
+       ui::ImageModel::FromImageSkia(*ui::ResourceBundle::GetSharedInstance()
+                                        .GetImageSkiaNamed(IDR_PRODUCT_LOGO_32))));
+   logo->SetImageSize(gfx::Size(24, 24));
+-  const auto& locale = g_browser_process->GetApplicationLocale();
+-  const bool zh = locale.starts_with("zh");
+-  const bool traditional = locale == "zh-TW" || locale == "zh-HK" ||
+-                           locale.starts_with("zh-Hant");
+   auto* title = header->AddChildView(std::make_unique<views::Label>(
+-      zh ? u"AI 助手" : u"AI Assistant"));
++      PanelText(u"AI 助手", u"AI Assistant", u"AI 助手")));
+   title->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+   header_layout->SetFlexForView(title, 1);
+   // 即使服务未连通也能从原生栏进入配置。只打开固定的模型设置地址。
+   header->AddChildView(std::make_unique<views::MdTextButton>(
+-      base::BindRepeating([](base::WeakPtr<BrowserWindowInterface> window) {
+-        if (!window || !IsAssistantProfileSupported(window->GetProfile())) {
+-          return;
+-        }
+-        auto params = content::OpenURLParams::CreateBrowserInitiated(
+-            GURL("chrome://settings/aegisAi#api-key"),
+-            WindowOpenDisposition::kNewForegroundTab, ui::PAGE_TRANSITION_LINK,
+-            content::Referrer(), /*started_from_context_menu=*/false);
+-        params.user_gesture = true;
+-        window->OpenURL(params, {});
+-      }, browser_),
+-      !zh ? u"Model settings" : traditional ? u"模型設定" : u"模型设置"));
++      base::BindRepeating(
++          [](base::WeakPtr<BrowserWindowInterface> window) {
++            if (!window || !IsAssistantProfileSupported(window->GetProfile())) {
++              return;
++            }
++            auto params = content::OpenURLParams::CreateBrowserInitiated(
++                GURL("chrome://settings/aegisAi#api-key"),
++                WindowOpenDisposition::kNewForegroundTab,
++                ui::PAGE_TRANSITION_LINK, content::Referrer(),
++                /*started_from_context_menu=*/false);
++            params.user_gesture = true;
++            window->OpenURL(params, {});
++          },
++          browser_),
++      PanelText(u"模型设置", u"Model settings", u"模型設定")));
+   auto close = views::CreateVectorImageButtonWithNativeTheme(
+       base::BindRepeating([](base::WeakPtr<BrowserWindowInterface> browser) {
+         if (browser) {
+           if (auto* panel = SidePanelUI::From(browser.get())) panel->Close();
+         }
+       }, browser_), views::kCloseIcon, 18);
+-  close->SetTooltipText(!zh ? u"Close assistant" : traditional ? u"關閉助手" : u"关闭助手");
++  close->SetTooltipText(
++      PanelText(u"关闭助手", u"Close assistant", u"關閉助手"));
+   close->SetPreferredSize(gfx::Size(32, 32));
+   header->AddChildView(std::move(close));
+   auto* content = card->AddChildView(std::make_unique<views::View>());
+@@ -219,11 +233,14 @@ AssistantSidePanelView::AssistantSidePanelView(
+   layout->set_main_axis_alignment(views::BoxLayout::MainAxisAlignment::kStart);
+   layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStart);
+   loading_mark_ = loading_content->AddChildView(std::make_unique<views::Throbber>(24));
+-  status_ = loading_content->AddChildView(std::make_unique<views::Label>(u"正在启动助手服务…"));
++  status_ = loading_content->AddChildView(std::make_unique<views::Label>(
++      PanelText(u"正在启动助手服务…", u"Starting the assistant…",
++                u"正在啟動助手服務…")));
+   status_->SetMultiLine(true);
+   retry_ = loading_content->AddChildView(std::make_unique<views::MdTextButton>(
+       base::BindRepeating(&AssistantSidePanelView::Start,
+-                          weak_factory_.GetWeakPtr()), u"重试"));
++                          weak_factory_.GetWeakPtr()),
++      PanelText(u"重试", u"Retry", u"重試")));
+   retry_->SetVisible(false);
+   web_view_ = content->AddChildView(std::make_unique<views::WebView>());
+   web_contents_attached_callback_ = web_view_->AddWebContentsAttachedCallback(
+@@ -238,7 +255,10 @@ AssistantSidePanelView::AssistantSidePanelView(
+   SidePanelUtil::GetSidePanelContentProxy(this)->SetAvailable(true);
+   if (!IsAssistantMode() || !IsAssistantProfileSupported(profile_)) {
+     profile_ = nullptr;
+-    ShowError(u"当前浏览器环境不支持助手。");
++    ShowError(
++        PanelText(u"当前浏览器环境不支持助手。",
++                  u"The assistant is unavailable in this browser profile.",
++                  u"目前的瀏覽器環境不支援助手。"));
+     return;
+   }
+   profile_observation_.Observe(profile_);
+@@ -264,12 +284,16 @@ void AssistantSidePanelView::Start() {
+   loading_view_->SetVisible(true);
+   loading_mark_->SetVisible(true);
+   loading_mark_->Start();
+-  status_->SetText(u"正在启动助手服务…");
++  status_->SetText(PanelText(u"正在启动助手服务…", u"Starting the assistant…",
++                             u"正在啟動助手服務…"));
+   status_->SetVisible(true);
+   retry_->SetVisible(false);
+   auto* runtime = AssistantRuntime::Get(profile_);
+   if (!runtime) {
+-    ShowError(u"当前浏览器环境不支持助手。");
++    ShowError(
++        PanelText(u"当前浏览器环境不支持助手。",
++                  u"The assistant is unavailable in this browser profile.",
++                  u"目前的瀏覽器環境不支援助手。"));
+     return;
+   }
+   runtime_ = runtime->GetWeakPtr();
+@@ -300,13 +324,18 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
+     return;
+   }
+   if (!runtime || !IsBootstrapURL(bootstrap, runtime->ready_origin())) {
+-    ShowError(u"助手连接身份无效，请重试。");
++    ShowError(
++        PanelText(u"助手连接身份无效，请重试。",
++                  u"The assistant connection could not be verified. Try again.",
++                  u"無法驗證助手連線，請重試。"));
+     return;
+   }
+   service_current_ = runtime->GetCurrentServiceGuard();
+   const std::string instance = runtime->service_instance_id();
+   if (!service_current_ || !service_current_.Run() || instance.empty()) {
+-    ShowError(u"助手服务已失效，请重试。");
++    ShowError(PanelText(u"助手服务已失效，请重试。",
++                        u"The assistant connection expired. Try again.",
++                        u"助手服務已失效，請重試。"));
+     return;
+   }
+   page_url_ = bootstrap.GetWithoutRef();
+@@ -320,7 +349,10 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
+   const auto sandbox = network::ParseWebSandboxPolicy(
+       "allow-scripts allow-same-origin allow-downloads", network::mojom::WebSandboxFlags::kNone);
+   if (!sandbox.error_message.empty()) {
+-    ShowError(u"助手页面限制未能初始化，请重试。");
++    ShowError(
++        PanelText(u"助手页面限制未能初始化，请重试。",
++                  u"Could not apply assistant page restrictions. Try again.",
++                  u"無法初始化助手頁面限制，請重試。"));
+     return;
+   }
+   params.starting_sandbox_flags = sandbox.flags;
+@@ -328,7 +360,10 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
+   contents_ = content::WebContents::Create(params);
+   if (!contents_ || !AttachAssistantPagePolicy(
+           contents_.get(), bootstrap, service_current_)) {
+-    ShowError(u"助手页面策略未能初始化，请重试。");
++    ShowError(
++        PanelText(u"助手页面策略未能初始化，请重试。",
++                  u"Could not apply the assistant page policy. Try again.",
++                  u"無法初始化助手頁面原則，請重試。"));
+     return;
+   }
+   Observe(contents_.get());
+@@ -337,7 +372,8 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
+   // Ordinary WebContents may not have a live main frame yet. Do not require a
+   // live renderer merely to boost loading priority; show the page on commit.
+   SyncPageVisibility();
+-  status_->SetText(u"正在打开聊天页面…");
++  status_->SetText(
++      PanelText(u"正在打开聊天页面…", u"Opening chat…", u"正在開啟聊天頁面…"));
+   startup_timer_.Start(FROM_HERE, base::Seconds(15),
+       base::BindOnce(&AssistantSidePanelView::OnStartupTimeout,
+                      weak_factory_.GetWeakPtr(), generation_));
+@@ -353,7 +389,9 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
+ 
+ void AssistantSidePanelView::OnStartupTimeout(uint64_t generation) {
+   if (generation == generation_ && loading_)
+-    ShowError(u"助手页面启动超时，请重试。");
++    ShowError(PanelText(u"助手页面启动超时，请重试。",
++                        u"The assistant page took too long to open. Try again.",
++                        u"助手頁面啟動逾時，請重試。"));
+ }
+ 
+ void AssistantSidePanelView::ShowError(const std::u16string& message) {
+@@ -400,7 +438,9 @@ void AssistantSidePanelView::CheckService() {
+   // This bounded liveness check is not per-request authentication of HTTP.
+   if (!service_current_ || !service_current_.Run()) {
+     Record(StartupStage::kNativeServiceLost);
+-    ShowError(u"助手服务已退出，请重试。");
++    ShowError(PanelText(u"助手服务已退出，请重试。",
++                        u"The assistant service stopped. Try again.",
++                        u"助手服務已結束，請重試。"));
+   }
+ }
+ 
+@@ -498,7 +538,9 @@ void AssistantSidePanelView::OnProfileWillBeDestroyed(Profile* profile) {
+   profile_observation_.Reset();
+   DestroyPage();
+   web_view_->SetBrowserContext(nullptr);
+-  status_->SetText(u"浏览器个人资料已关闭。");
++  status_->SetText(PanelText(u"浏览器个人资料已关闭。",
++                             u"The browser profile has closed.",
++                             u"瀏覽器個人資料已關閉。"));
+   loading_view_->SetVisible(true);
+   loading_mark_->Stop();
+   loading_mark_->SetVisible(false);
+@@ -528,7 +570,10 @@ void AssistantSidePanelView::DidStartNavigation(
+   loading_view_->SetVisible(true);
+   loading_mark_->SetVisible(true);
+   loading_mark_->Start();
+-  status_->SetText(u"正在恢复助手连接，聊天记录会保留…");
++  status_->SetText(PanelText(
++      u"正在恢复助手连接，聊天记录会保留…",
++      u"Reconnecting to the assistant. Your chat history will be kept…",
++      u"正在恢復助手連線，聊天記錄會保留…"));
+   status_->SetVisible(true);
+   retry_->SetVisible(false);
+   startup_timer_.Start(FROM_HERE, base::Seconds(15),
+@@ -539,7 +584,9 @@ void AssistantSidePanelView::DidStartNavigation(
+ void AssistantSidePanelView::RestartAfterReload(uint64_t generation) {
+   if (generation != generation_ || !profile_ || !reload_navigation_) return;
+   if (!service_current_ || !service_current_.Run()) {
+-    ShowError(u"助手服务已退出，请重试。");
++    ShowError(PanelText(u"助手服务已退出，请重试。",
++                        u"The assistant service stopped. Try again.",
++                        u"助手服務已結束，請重試。"));
+     return;
+   }
+   loading_ = false;
+@@ -560,7 +607,9 @@ void AssistantSidePanelView::DidFinishNavigation(
+     Record(navigation->HasCommitted() ? StartupStage::kNativeNavigationError
+                                      : StartupStage::kNativeNavigationFailed,
+             error, status);
+-    ShowError(u"聊天页面未能打开，请重试。");
++    ShowError(PanelText(u"聊天页面未能打开，请重试。",
++                        u"Could not open chat. Try again.",
++                        u"無法開啟聊天頁面，請重試。"));
+     return;
+   }
+   auto* frame = navigation->GetRenderFrameHost();
+@@ -569,7 +618,9 @@ void AssistantSidePanelView::DidFinishNavigation(
+       frame->GetLastCommittedURL().GetWithoutRef() != page_url_ ||
+       frame->GetLastCommittedOrigin() != url::Origin::Create(page_url_)) {
+     Record(StartupStage::kNativeNavigationFailed, error, status);
+-    ShowError(u"助手页面身份已变化，请重试。");
++    ShowError(PanelText(u"助手页面身份已变化，请重试。",
++                        u"The assistant page identity changed. Try again.",
++                        u"助手頁面身分已變更，請重試。"));
+     return;
+   }
+   Record(StartupStage::kNativeNavigationCommitted, error, status);
+@@ -609,7 +660,9 @@ void AssistantSidePanelView::DidFinishLoad(content::RenderFrameHost* frame,
+ 
+ void AssistantSidePanelView::PrimaryMainFrameRenderProcessGone(
+     base::TerminationStatus) {
+-  ShowError(u"聊天页面已退出，请重试。");
++  ShowError(PanelText(u"聊天页面已退出，请重试。",
++                      u"The chat page closed. Try again.",
++                      u"聊天頁面已關閉，請重試。"));
+ }
+ 
+ void AssistantSidePanelView::OnDidAddMessageToConsole(
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 9df1b7d16e594b52c340299fb075b161de671caf..f8a9934b4733fc8c14576708188b9f1b5a0a597d 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -353,12 +353,20 @@ std::u16string Copy(std::u16string_view chinese,
+                     std::u16string_view english,
+                     std::u16string_view traditional) {
+   const auto& locale = g_browser_process->GetApplicationLocale();
+-  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
++  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
+     return std::u16string(traditional);
+   }
+   return std::u16string(UseChinese() ? chinese : english);
+ }
+ 
++std::u16string MapCoordinates(double latitude, double longitude) {
++  return Copy(u"纬度 ", u"Latitude ", u"緯度 ") +
++         base::UTF8ToUTF16(base::StringPrintf("%.4f", latitude)) +
++         Copy(u"，经度 ", u", longitude ", u"，經度 ") +
++         base::UTF8ToUTF16(base::StringPrintf("%.4f", longitude));
++}
++
+ std::u16string DevAllowBlockStatusCopy(
+     aegis::access::AccessDevAllowBlockStatusId id) {
+   using Id = aegis::access::AccessDevAllowBlockStatusId;
+@@ -674,7 +682,7 @@ class MapPinCanvas : public views::View {
+         has_pin_(has_pin),
+         on_pick_(std::move(on_pick)) {
+     SetPreferredSize(gfx::Size(340, 190));
+-    GetViewAccessibility().SetName(u"地图");
++    GetViewAccessibility().SetName(Copy(u"地图", u"Map", u"地圖"));
+   }
+ 
+   double latitude() const { return latitude_; }
+@@ -748,8 +756,7 @@ class MapPinCanvas : public views::View {
+     has_pin_ = true;
+     SchedulePaint();
+     if (readout_) {
+-      readout_->SetText(base::UTF8ToUTF16(
+-          base::StringPrintf("纬度 %.4f，经度 %.4f", latitude_, longitude_)));
++      readout_->SetText(MapCoordinates(latitude_, longitude_));
+     }
+     if (on_pick_) {
+       on_pick_.Run(latitude_, longitude_);
+@@ -2693,8 +2700,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     AddLabel(parent, Copy(u"在地图上点一下，再使用这个点。允许定位后，本站调用定位接口会读到它。",
+                           u"Click the map, then use this point. After location is allowed, this site reads that point.",
+                           u"在地圖上點一下，再使用這個點。允許定位後，本站呼叫定位介面會讀到它。"));
+-    auto* readout = AddLabel(parent, base::UTF8ToUTF16(base::StringPrintf(
+-        "纬度 %.4f，经度 %.4f", pending_pin_latitude_, pending_pin_longitude_)));
++    auto* readout = AddLabel(
++        parent, MapCoordinates(pending_pin_latitude_, pending_pin_longitude_));
+     auto* canvas = parent->AddChildView(std::make_unique<MapPinCanvas>(
+         pending_pin_latitude_, pending_pin_longitude_, true,
+         base::BindRepeating(&AegisPageBubble::OnMapPicked, base::Unretained(this))));
+diff --git a/chrome/browser/ui/webui/aegis/aegis_gesture_handler.cc b/chrome/browser/ui/webui/aegis/aegis_gesture_handler.cc
+index 426438b37ad2824958e18e3e6d1954b0d617ba86..7d432b168b5182d8ea12ea04291b972eb8afd4cf 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_gesture_handler.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_gesture_handler.cc
+@@ -8,6 +8,7 @@
+ 
+ #include "base/functional/bind.h"
+ #include "chrome/browser/aegis/gestures/gesture_settings.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "components/prefs/pref_service.h"
+ #include "content/public/browser/web_contents.h"
+@@ -49,10 +50,12 @@ base::DictValue AegisGestureHandler::Snapshot() {
+       aegis::GestureSettings::Defaults());
+   base::ListValue actions;
+   for (const auto& action : aegis::GestureActions()) {
+-    actions.Append(base::DictValue()
+-                       .Set("id", action.id)
+-                       .Set("label", action.label)
+-                       .Set("pdfOnly", action.pdf_only));
++    actions.Append(
++        base::DictValue()
++            .Set("id", action.id)
++            .Set("label",
++                 action.DisplayLabel(g_browser_process->GetApplicationLocale()))
++            .Set("pdfOnly", action.pdf_only));
+   }
+   return base::DictValue()
+       .Set("settings", settings.ToValue())
+diff --git a/chrome/browser/ui/webui/aegis/aegis_ui.cc b/chrome/browser/ui/webui/aegis/aegis_ui.cc
+index 0c397c0fc3abea10186164436f742053371e7391..c610f481530c8415a0092f6d24e818bb06e64ab0 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_ui.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_ui.cc
+@@ -140,7 +140,8 @@ struct AegisStrings {
+ };
+ 
+ AegisStrings StringsForLocale(const std::string& locale) {
+-  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
++  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
+     return {
+         .title = "Aegis",
+         .subtitle = "防護中心",
+diff --git a/chrome/browser/ui/webui/aegis/link_signout_dialog.cc b/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
+index 7d235678f1a2b18a5aa749894ccf87a67e621000..d6c64d051e06062581bc56fd91d180afbdd1a103 100644
+--- a/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
++++ b/chrome/browser/ui/webui/aegis/link_signout_dialog.cc
+@@ -12,8 +12,13 @@
+ 
+ namespace aegis::link {
+ std::u16string SignoutDialog::Label() {
+-  return g_browser_process->GetApplicationLocale().starts_with("zh")
+-             ? u"在 Aegis 中退出账号" : u"Sign out of Aegis";
++  const auto& locale = g_browser_process->GetApplicationLocale();
++  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
++    return u"在 Aegis 中登出帳號";
++  }
++  return locale.starts_with("zh") ? u"在 Aegis 中退出账号"
++                                  : u"Sign out of Aegis";
+ }
+ 
+ void SignoutDialog::Show(content::WebContents* parent, std::string expected_epoch) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+index 154bad774de07a754dc4958b532bf804c3edb2e4..f0b667758855a0c39b11a5fb9cf9de484cf0e885 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.cc
+@@ -188,6 +188,7 @@ UiLanguage CurrentLanguage() {
+   const std::string locale =
+       g_browser_process ? g_browser_process->GetApplicationLocale() : "en";
+   if (base::StartsWith(locale, "zh-TW") || base::StartsWith(locale, "zh-HK") ||
++      base::StartsWith(locale, "zh-MO") ||
+       base::StartsWith(locale, "zh-Hant")) {
+     return UiLanguage::kTraditionalChinese;
+   }
+diff --git a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+index 6ed5af8a77d95d2a46a4e28ac75a26f2de7c881a..42061a775032d83cf01baa7c29351d4a4e432b0b 100644
+--- a/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
++++ b/chrome/browser/ui/webui/aegis_agent/assistant_runtime.cc
+@@ -2,9 +2,10 @@
+ 
+ #include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
+ 
+-#include <utility>
+-#include <optional>
+ #include <algorithm>
++#include <optional>
++#include <string_view>
++#include <utility>
+ 
+ #include "base/command_line.h"
+ #include "base/files/file_util.h"
+@@ -38,6 +39,24 @@
+ namespace aegis::assistant {
+ namespace {
+ 
++std::string AssistantUiLocale() {
++  return g_browser_process ? g_browser_process->GetApplicationLocale() : "en";
++}
++
++// 启动任务在后台线程使用提交时捕获的语言，不访问浏览器全局对象。
++const char* RuntimeText(std::string_view locale,
++                        const char* simplified,
++                        const char* english,
++                        const char* traditional) {
++  if (!locale.starts_with("zh")) {
++    return english;
++  }
++  return locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
++             ? traditional
++             : simplified;
++}
++
+ constexpr char kRuntimeSwitch[] = "aegis-assistant-runtime";
+ constexpr char kNodeSwitch[] = "aegis-assistant-node";
+ constexpr char kModelSwitch[] = "aegis-assistant-model-config";
+@@ -320,13 +339,19 @@ void AssistantRuntime::RecordCapture(CaptureStage stage, int width, int height,
+ 
+ void AssistantRuntime::GetBootstrap(BootstrapCallback callback) {
+   if (!native_channel_valid_) {
+-    std::move(callback).Run({}, "助手原生通道参数无效。"); return;
++    std::move(callback).Run(
++        {}, RuntimeText(AssistantUiLocale(), "助手原生通道参数无效。",
++                        "The assistant channel settings are invalid.",
++                        "助手原生通道參數無效。"));
++    return;
+   }
+   if (state_ == State::kReady) {
+     int exit_code = 0;
+     if (base::GetTerminationStatus(child_->process.Handle(), &exit_code) !=
+         base::TERMINATION_STATUS_STILL_RUNNING) {
+-      Fail("助手进程已退出，请重试。");
++      Fail(RuntimeText(AssistantUiLocale(), "助手进程已退出，请重试。",
++                       "The assistant process stopped. Try again.",
++                       "助手程序已結束，請重試。"));
+       std::move(callback).Run({}, error_);
+       return;
+     }
+@@ -360,7 +385,12 @@ void AssistantRuntime::OnSurfaceServiceReady(
+   base::DictValue registration;
+   if (!native_channel_ || state_ != State::kReady ||
+       !browser_broker_->OpenSurface(surface_id, window, registration)) {
+-    std::move(callback).Run({}, "助手窗口范围未能登记，请重试。"); return;
++    std::move(callback).Run(
++        {},
++        RuntimeText(AssistantUiLocale(), "助手窗口范围未能登记，请重试。",
++                    "Could not register the assistant window scope. Try again.",
++                    "無法登記助手視窗範圍，請重試。"));
++    return;
+   }
+   const std::string capability = *registration.FindString("capability");
+   native_channel_->Request("surface/open", std::move(registration), base::BindOnce(
+@@ -379,7 +409,13 @@ void AssistantRuntime::OnSurfaceOpened(
+       result.FindBool("accepted") != true ||
+       !browser_broker_->ConfirmSurface(surface_id)) {
+     CloseSurface(surface_id);
+-    std::move(callback).Run({}, "助手窗口连接登记失败，请重试。"); return;
++    std::move(callback).Run(
++        {},
++        RuntimeText(
++            AssistantUiLocale(), "助手窗口连接登记失败，请重试。",
++            "Could not register the assistant window connection. Try again.",
++            "助手視窗連線登記失敗，請重試。"));
++    return;
+   }
+   std::move(callback).Run(ready_origin_ + "/#" + capability, {});
+ }
+@@ -439,8 +475,22 @@ void AssistantRuntime::OnNativeFailed(size_t generation) {
+   if (generation == generation_ &&
+       (state_ == State::kReady || state_ == State::kStarting))
+     Fail(state_ == State::kStarting
+-        ? "助手启动连接已中断。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_CHANNEL_CLOSED）。"
+-        : "助手连接已中断。请重新打开侧栏，并先检查原任务状态，避免重复操作（HOST_CONNECTION_CLOSED）。");
++             ? RuntimeText(AssistantUiLocale(),
++                           "助手启动连接已中断。请重新打开侧栏；如仍失败，请联"
++                           "系管理员（HOST_START_CHANNEL_CLOSED）。",
++                           "The assistant disconnected during startup. Reopen "
++                           "the sidebar. If this continues, contact your "
++                           "administrator (HOST_START_CHANNEL_CLOSED).",
++                           "助手啟動時連線中斷。請重新開啟側欄，若仍失敗，請聯"
++                           "絡管理員（HOST_START_CHANNEL_CLOSED）。")
++             : RuntimeText(AssistantUiLocale(),
++                           "助手连接已中断。请重新打开侧栏，并先检查原任务状态"
++                           "，避免重复操作（HOST_CONNECTION_CLOSED）。",
++                           "The assistant disconnected. Reopen the sidebar and "
++                           "check the task status before trying again "
++                           "(HOST_CONNECTION_CLOSED).",
++                           "助手連線中斷。請重新開啟側欄，並先檢查原任務狀態，"
++                           "避免重複操作（HOST_CONNECTION_CLOSED）。"));
+ }
+ 
+ void AssistantRuntime::LaunchChild(const base::FilePath& ready_path,
+@@ -472,7 +522,11 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+   auto child = std::make_unique<Child>(std::move(io_runner), can_launch);
+   child->ready_path = ready_path;
+   if (!*can_launch) {
+-    child->error = "助手上一个进程未能退出，请重启开发浏览器。";
++    child->error =
++        RuntimeText(ui_locale, "助手上一个进程未能退出，请重启开发浏览器。",
++                    "The previous assistant process is still running. Restart "
++                    "the development browser.",
++                    "上一個助手程序未能結束，請重新啟動開發版瀏覽器。");
+     return child;
+   }
+   const auto* command = base::CommandLine::ForCurrentProcess();
+@@ -487,7 +541,11 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+       (!config.empty() && (!config.IsAbsolute() || !base::PathExists(config))) ||
+       !base::PathExists(entry) || !base::PathExists(node) ||
+       !base::CreateDirectory(ready_path.DirName())) {
+-    child->error = "助手启动路径未配置完整，请检查开发配置。";
++    child->error =
++        RuntimeText(ui_locale, "助手启动路径未配置完整，请检查开发配置。",
++                    "The assistant startup paths are incomplete. Check your "
++                    "development settings.",
++                    "助手啟動路徑設定不完整，請檢查開發設定。");
+     return child;
+   }
+   base::CommandLine launch(node);
+@@ -512,7 +570,10 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+   if (!child->job.is_valid() ||
+       !::SetInformationJobObject(child->job.get(), JobObjectExtendedLimitInformation,
+                                 &limits, sizeof(limits))) {
+-    child->error = "助手进程托管未能建立，请重新打开侧栏。";
++    child->error = RuntimeText(
++        ui_locale, "助手进程托管未能建立，请重新打开侧栏。",
++        "Could not manage the assistant process. Reopen the sidebar.",
++        "無法建立助手程序管理，請重新開啟側欄。");
+     return child;
+   }
+   // LaunchProcess fails closed if assignment fails. Child descendants remain
+@@ -568,7 +629,12 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+   if (native_channel) {
+     child->pipes = CreateAssistantStdioPipes(options);
+     if (!child->pipes) {
+-      child->error = "助手原生通道未能创建，请检查开发环境。"; return child;
++      child->error =
++          RuntimeText(ui_locale, "助手原生通道未能创建，请检查开发环境。",
++                      "Could not create the assistant channel. Check your "
++                      "development environment.",
++                      "無法建立助手原生通道，請檢查開發環境。");
++      return child;
+     }
+   }
+   child->process = base::LaunchProcess(launch, options);
+@@ -579,7 +645,10 @@ std::unique_ptr<AssistantRuntime::Child> AssistantRuntime::Launch(
+     child->pipes->child_stderr.Close();
+   }
+   if (!child->process.IsValid()) {
+-    child->error = "无法启动助手进程，请重试。";
++    child->error =
++        RuntimeText(ui_locale, "无法启动助手进程，请重试。",
++                    "Could not start the assistant process. Try again.",
++                    "無法啟動助手程序，請重試。");
+   } else {
+     // Reserve the Profile on this IO sequence before posting the result to UI.
+     // A timed-out launch can otherwise be followed by a retry before its stale
+@@ -681,7 +750,14 @@ void AssistantRuntime::Poll() {
+     return;
+   }
+   if (base::TimeTicks::Now() >= deadline_) {
+-    Fail("助手服务启动超时。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_TIMEOUT）。");
++    Fail(RuntimeText(
++        AssistantUiLocale(),
++        "助手服务启动超时。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_"
++        "TIMEOUT）。",
++        "Assistant startup timed out. Reopen the sidebar. If this continues, "
++        "contact your administrator (HOST_START_TIMEOUT).",
++        "助手服務啟動逾時。請重新開啟側欄，若仍失敗，請聯絡管理員（HOST_START_"
++        "TIMEOUT）。"));
+     return;
+   }
+   if (poll_pending_) {
+@@ -707,7 +783,14 @@ void AssistantRuntime::Poll() {
+   int exit_code = 0;
+   if (base::GetTerminationStatus(child_->process.Handle(), &exit_code) !=
+       base::TERMINATION_STATUS_STILL_RUNNING) {
+-    Fail("助手服务在启动时退出。请重新打开侧栏；如仍失败，请联系管理员（HOST_START_EXITED）。");
++    Fail(RuntimeText(
++        AssistantUiLocale(),
++        "助手服务在启动时退出。请重新打开侧栏；如仍失败，请联系管理员（HOST_"
++        "START_EXITED）。",
++        "The assistant stopped during startup. Reopen the sidebar. If this "
++        "continues, contact your administrator (HOST_START_EXITED).",
++        "助手服務在啟動時結束。請重新開啟側欄，若仍失敗，請聯絡管理員（HOST_"
++        "START_EXITED）。"));
+     return;
+   }
+   poll_pending_ = true;
+@@ -725,7 +808,9 @@ void AssistantRuntime::OnReady(size_t generation, Ready ready) {
+   }
+   poll_pending_ = false;
+   if (ready.kind == Ready::Kind::kInvalid) {
+-    Fail("助手启动身份校验失败，请重试。");
++    Fail(RuntimeText(AssistantUiLocale(), "助手启动身份校验失败，请重试。",
++                     "Could not verify the assistant at startup. Try again.",
++                     "助手啟動身分驗證失敗，請重試。"));
+     return;
+   }
+   if (ready.kind == Ready::Kind::kReady) {
+diff --git a/chrome/browser/ui/webui/downloads/downloads_list_tracker.cc b/chrome/browser/ui/webui/downloads/downloads_list_tracker.cc
+index 69ba8e250d8b6b9ddc008cd70b3f69852e2a9a36..25098e4607c6908b4f7b005787533fcbc0e74634 100644
+--- a/chrome/browser/ui/webui/downloads/downloads_list_tracker.cc
++++ b/chrome/browser/ui/webui/downloads/downloads_list_tracker.cc
+@@ -78,39 +78,52 @@ std::string GetAegisAccelerationStatusText(const DownloadItem& item,
+                                            int request_limit,
+                                            size_t completed_slices,
+                                            bool integrity_hash_available) {
++  const auto& locale = g_browser_process->GetApplicationLocale();
++  const bool traditional =
++      locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
+   const bool is_zh =
+-      base::StartsWith(g_browser_process->GetApplicationLocale(), "zh",
+-                       base::CompareCase::INSENSITIVE_ASCII);
++      base::StartsWith(locale, "zh", base::CompareCase::INSENSITIVE_ASCII);
+   std::vector<std::string> parts;
+   if (item.IsParallelDownload()) {
+-    parts.push_back(base::StrCat(
+-        {is_zh ? "Aegis 智能并行（最多 " : "Aegis smart parallel (up to ",
+-         base::NumberToString(request_limit), is_zh ? " 路）" : ")"}));
+-    parts.push_back(
+-        base::StrCat({base::NumberToString(completed_slices),
+-                      is_zh ? " 个分片已完成" : " slices completed"}));
++    parts.push_back(base::StrCat({traditional ? "Aegis 智慧平行下載（最多 "
++                                  : is_zh     ? "Aegis 智能并行（最多 "
++                                              : "Aegis smart parallel (up to ",
++                                  base::NumberToString(request_limit),
++                                  is_zh ? " 路）" : ")"}));
++    parts.push_back(base::StrCat({base::NumberToString(completed_slices),
++                                  traditional ? " 個分段已完成"
++                                  : is_zh     ? " 个分片已完成"
++                                              : " slices completed"}));
+     if (integrity_hash_available) {
+-      parts.push_back(is_zh ? "SHA-256 散列已生成" : "SHA-256 hash ready");
++      parts.push_back(traditional ? "已產生 SHA-256 雜湊值"
++                      : is_zh     ? "SHA-256 散列已生成"
++                                  : "SHA-256 hash ready");
+     }
+   }
+   switch (aegis::GetMetalinkVerificationStatus(item)) {
+     case aegis::MetalinkVerificationStatus::kNone:
+       break;
+     case aegis::MetalinkVerificationStatus::kPending:
+-      parts.push_back(is_zh ? "Metalink · 下载完成后校验强散列"
+-                            : "Metalink · strong hash checked after download");
++      parts.push_back(traditional ? "Metalink · 下載完成後驗證雜湊值"
++                      : is_zh
++                          ? "Metalink · 下载完成后校验强散列"
++                          : "Metalink · strong hash checked after download");
+       break;
+     case aegis::MetalinkVerificationStatus::kVerifying:
+-      parts.push_back(is_zh ? "Metalink · 正在校验强散列"
+-                            : "Metalink · verifying strong hash");
++      parts.push_back(traditional ? "Metalink · 正在驗證雜湊值"
++                      : is_zh     ? "Metalink · 正在校验强散列"
++                                  : "Metalink · verifying strong hash");
+       break;
+     case aegis::MetalinkVerificationStatus::kVerified:
+-      parts.push_back(is_zh ? "Metalink · 强散列已验证"
+-                            : "Metalink · strong hash verified");
++      parts.push_back(traditional ? "Metalink · 雜湊值已驗證"
++                      : is_zh     ? "Metalink · 强散列已验证"
++                                  : "Metalink · strong hash verified");
+       break;
+     case aegis::MetalinkVerificationStatus::kFailed:
+-      parts.push_back(is_zh ? "Metalink · 散列不符，文件已移除"
+-                            : "Metalink · hash mismatch; file removed");
++      parts.push_back(traditional ? "Metalink · 雜湊值不符，已移除檔案"
++                      : is_zh     ? "Metalink · 散列不符，文件已移除"
++                                  : "Metalink · hash mismatch; file removed");
+       break;
+   }
+   return base::JoinString(parts, " · ");
+diff --git a/chrome/installer/mini_installer/aegis_install_ui.cc b/chrome/installer/mini_installer/aegis_install_ui.cc
+index 66e19f0a7e3375c259a2aa857506b44888305ae3..be39b24ab0b43d7035a506aebea292ea1baab0c4 100644
+--- a/chrome/installer/mini_installer/aegis_install_ui.cc
++++ b/chrome/installer/mini_installer/aegis_install_ui.cc
+@@ -31,7 +31,26 @@ constexpr COLORREF kAccent = RGB(0, 128, 160);
+ constexpr COLORREF kTrack = RGB(231, 238, 244);
+ constexpr COLORREF kError = RGB(176, 55, 49);
+ constexpr wchar_t kWindowClass[] = L"GCSAAegisInstallProgress";
+-constexpr wchar_t kTitle[] = L"Aegis Browser 安装程序";
++// 安装程序未加载浏览器资源包，跟随 Windows 界面语言。仅使用系统 API
++// 和静态字面量。
++const wchar_t* InstallerText(const wchar_t* simplified,
++                             const wchar_t* english,
++                             const wchar_t* traditional) {
++  const LANGID language = ::GetUserDefaultUILanguage();
++  if (PRIMARYLANGID(language) != LANG_CHINESE)
++    return english;
++  const WORD region = SUBLANGID(language);
++  return region == SUBLANG_CHINESE_TRADITIONAL ||
++                 region == SUBLANG_CHINESE_HONGKONG ||
++                 region == SUBLANG_CHINESE_MACAU
++             ? traditional
++             : simplified;
++}
++
++const wchar_t* InstallTitle() {
++  return InstallerText(L"Aegis Browser 安装程序", L"Aegis Browser Setup",
++                       L"Aegis Browser 安裝程式");
++}
+ 
+ // 使用系统 GDI+ 抗锯齿；资源不足时退回 GDI，不影响安装或文字可读性。
+ // 图形对象在本次绘制内释放，文字仍使用 ClearType，不缩放整块位图。
+@@ -165,16 +184,27 @@ void AegisInstallUi::Finish(DWORD exit_code, bool restart_required) {
+                   restart_required || manual_launch_);
+   } else if (interactive_ && operation_ == Operation::kUninstall) {
+     if (exit_code || restart_required) {
+-      ::MessageBox(nullptr,
+-                   exit_code ? L"卸载未完成。" : L"请重启 Windows 以完成卸载。",
+-                   L"Aegis Browser 卸载程序",
+-                   MB_OK | (exit_code ? MB_ICONERROR : MB_ICONINFORMATION));
++      ::MessageBox(
++          nullptr,
++          exit_code
++              ? InstallerText(L"卸载未完成。", L"Uninstall did not finish.",
++                              L"解除安裝未完成。")
++              : InstallerText(L"请重启 Windows 以完成卸载。",
++                              L"Restart Windows to finish uninstalling.",
++                              L"請重新啟動 Windows 以完成解除安裝。"),
++          InstallerText(L"Aegis Browser 卸载程序", L"Uninstall Aegis Browser",
++                        L"解除安裝 Aegis Browser"),
++          MB_OK | (exit_code ? MB_ICONERROR : MB_ICONINFORMATION));
+     }
+   } else if (interactive_ && exit_code != 0 &&
+              exit_code != kExistingVersionLaunched) {
+     // 窗口创建失败也不能把安装失败变成无声退出；不改变安装器原有退出码。
+-    ::MessageBox(nullptr, L"安装未完成，请重新运行安装程序。", kTitle,
+-                 MB_OK | MB_ICONERROR);
++    ::MessageBox(
++        nullptr,
++        InstallerText(L"安装未完成，请重新运行安装程序。",
++                      L"Installation did not finish. Run the installer again.",
++                      L"安裝未完成，請重新執行安裝程式。"),
++        InstallTitle(), MB_OK | MB_ICONERROR);
+   }
+ }
+ 
+@@ -192,16 +222,20 @@ void AegisInstallUi::CreateControls() {
+   logo_ = ::CreateWindow(L"STATIC", nullptr, WS_CHILD | WS_VISIBLE | SS_ICON, 0,
+                          0, 0, 0, window_, nullptr, nullptr, nullptr);
+   title_ = label(L"Aegis Browser");
+-  status_ = label(operation_ == Operation::kUninstall ? L"正在准备卸载"
+-                                                      : L"正在安装  0%");
++  status_ = label(
++      operation_ == Operation::kUninstall
++          ? InstallerText(L"正在准备卸载", L"Preparing to uninstall",
++                          L"正在準備解除安裝")
++          : InstallerText(L"正在安装  0%", L"Installing  0%", L"正在安裝  0%"));
+   progress_ = ::CreateWindow(PROGRESS_CLASS, nullptr, WS_CHILD | WS_VISIBLE, 0,
+                              0, 0, 0, window_, nullptr, nullptr, nullptr);
+   ::SetWindowSubclass(progress_, ProgressProc, 1,
+                       reinterpret_cast<DWORD_PTR>(this));
+   // 正常安装和成功态没有窗口按钮；失败时才出现可键盘操作的关闭入口。
+-  close_ = ::CreateWindow(
+-      L"BUTTON", L"关闭", WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0,
+-      window_, reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
++  close_ =
++      ::CreateWindow(L"BUTTON", InstallerText(L"关闭", L"Close", L"關閉"),
++                     WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 0, 0, window_,
++                     reinterpret_cast<HMENU>(IDOK), nullptr, nullptr);
+   ::SetWindowSubclass(close_, CloseButtonProc, 1,
+                       reinterpret_cast<DWORD_PTR>(this));
+   if (prompt_) {
+@@ -318,12 +352,23 @@ void AegisInstallUi::ShowUninstallStage(aegis_installer::UninstallStage stage) {
+     int percent;
+     const wchar_t* text;
+   };
+-  static constexpr Step steps[] = {
+-      {Stage::kPreparing, 0, L"正在准备卸载"},
+-      {Stage::kRegistration, 20, L"正在移除快捷方式和注册信息"},
+-      {Stage::kFiles, 50, L"正在删除程序文件"},
+-      {Stage::kProfile, 75, L"正在清理浏览数据"},
+-      {Stage::kFinishing, 90, L"正在完成卸载"}};
++  const Step steps[] = {
++      {Stage::kPreparing, 0,
++       InstallerText(L"正在准备卸载", L"Preparing to uninstall",
++                     L"正在準備解除安裝")},
++      {Stage::kRegistration, 20,
++       InstallerText(L"正在移除快捷方式和注册信息",
++                     L"Removing shortcuts and registration",
++                     L"正在移除捷徑與登錄資訊")},
++      {Stage::kFiles, 50,
++       InstallerText(L"正在删除程序文件", L"Removing application files",
++                     L"正在刪除程式檔案")},
++      {Stage::kProfile, 75,
++       InstallerText(L"正在清理浏览数据", L"Clearing browsing data",
++                     L"正在清除瀏覽資料")},
++      {Stage::kFinishing, 90,
++       InstallerText(L"正在完成卸载", L"Finishing uninstall",
++                     L"正在完成解除安裝")}};
+   if (complete_ || operation_ != Operation::kUninstall)
+     return;
+   for (const auto& step : steps) {
+@@ -351,7 +396,10 @@ void AegisInstallUi::RefreshProgress() {
+   displayed_rollback_ = rolling_back;
+   wchar_t value[80] = {};
+   DWORD_PTR arguments[] = {
+-      reinterpret_cast<DWORD_PTR>(rolling_back ? L"正在回滚" : L"正在安装"),
++      reinterpret_cast<DWORD_PTR>(
++          rolling_back
++              ? InstallerText(L"正在回滚", L"Rolling back", L"正在復原")
++              : InstallerText(L"正在安装", L"Installing", L"正在安裝")),
+       static_cast<DWORD_PTR>(percent)};
+   ::FormatMessage(FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY,
+                   L"%1!s!  %2!u!%%", 0, 0, value, _countof(value),
+@@ -519,8 +567,10 @@ DWORD WINAPI AegisInstallUi::ThreadMain(void* context) {
+   ::SystemParametersInfo(SPI_GETWORKAREA, 0, &work, 0);
+   self->window_ = ::CreateWindowEx(
+       WS_EX_APPWINDOW, kWindowClass,
+-      self->operation_ == Operation::kUninstall ? L"Aegis Browser 卸载程序"
+-                                                : kTitle,
++      self->operation_ == Operation::kUninstall
++          ? InstallerText(L"Aegis Browser 卸载程序", L"Uninstall Aegis Browser",
++                          L"解除安裝 Aegis Browser")
++          : InstallTitle(),
+       style,
+       work.left + (work.right - work.left - (bounds.right - bounds.left)) / 2,
+       work.top + (work.bottom - work.top - (bounds.bottom - bounds.top)) / 2,
+@@ -691,17 +741,31 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
+         ::InvalidateRect(self->progress_, nullptr, FALSE);
+       }
+       if (!self->failed_) {
+-        const wchar_t* status = existing_version
+-                                    ? L"已打开现有版本（本次未执行安装）"
+-                                    : L"安装完成";
++        const wchar_t* status =
++            existing_version
++                ? InstallerText(
++                      L"已打开现有版本（本次未执行安装）",
++                      L"Opened existing version. No installation performed.",
++                      L"已開啟現有版本（本次未執行安裝）")
++                : InstallerText(L"安装完成", L"Installation complete",
++                                L"安裝完成");
+         if (uninstall) {
+-          status = lparam ? L"请重启 Windows 以完成卸载" : L"卸载完成";
++          status =
++              lparam ? InstallerText(L"请重启 Windows 以完成卸载",
++                                     L"Restart Windows to finish uninstalling",
++                                     L"請重新啟動 Windows 以完成解除安裝")
++                     : InstallerText(L"卸载完成", L"Uninstall complete",
++                                     L"解除安裝完成");
+         }
+         ::SetWindowText(self->status_, status);
+         if (lparam && !existing_version) {
+           if (!uninstall)
+-            ::SetWindowText(self->status_,
+-                            L"安装完成，请从桌面或开始菜单打开 Aegis Browser");
++            ::SetWindowText(
++                self->status_,
++                InstallerText(
++                    L"安装完成，请从桌面或开始菜单打开 Aegis Browser",
++                    L"Installed. Open Aegis Browser from the desktop or Start.",
++                    L"安裝完成，請從桌面或開始功能表開啟 Aegis Browser"));
+           ::ShowWindow(self->close_, SW_SHOW);
+           return 0;
+         }
+@@ -714,16 +778,29 @@ LRESULT CALLBACK AegisInstallUi::WindowProc(HWND window,
+         DWORD_PTR code = wparam;
+         ::FormatMessage(
+             FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY,
+-            uninstall ? L"卸载未完成（错误代码：%1!u!）"
+-                      : L"安装未完成（错误代码：%1!u!）",
++            uninstall ? InstallerText(L"卸载未完成（错误代码：%1!u!）",
++                                      L"Uninstall failed (error %1!u!)",
++                                      L"解除安裝未完成（錯誤碼 %1!u!）")
++                      : InstallerText(L"安装未完成（错误代码：%1!u!）",
++                                      L"Installation failed (error %1!u!)",
++                                      L"安裝未完成（錯誤碼 %1!u!）"),
+             0, 0, detail, sizeof(detail) / sizeof(detail[0]),
+             reinterpret_cast<va_list*>(&code));
+-        ::SetWindowText(self->status_,
+-                        uninstall && wparam == ERROR_BUSY
+-                            ? L"请关闭 Aegis Browser 后重新卸载"
+-                        : detail[0]
+-                            ? detail
+-                            : (uninstall ? L"卸载未完成" : L"安装未完成"));
++        ::SetWindowText(
++            self->status_,
++            uninstall && wparam == ERROR_BUSY
++                ? InstallerText(
++                      L"请关闭 Aegis Browser 后重新卸载",
++                      L"Close Aegis Browser and try uninstalling again",
++                      L"請關閉 Aegis Browser 後重新解除安裝")
++            : detail[0]
++                ? detail
++                : (uninstall ? InstallerText(L"卸载未完成",
++                                             L"Uninstall did not finish",
++                                             L"解除安裝未完成")
++                             : InstallerText(L"安装未完成",
++                                             L"Installation did not finish",
++                                             L"安裝未完成")));
+         ::ShowWindow(self->close_, SW_SHOW);
+         ::SetFocus(self->close_);
+       }
+diff --git a/chrome/renderer/net/net_error_helper.cc b/chrome/renderer/net/net_error_helper.cc
+index ca3af7659c36a5dcad5f6acdcd3c7a3fb5a86bed..b421bc1669bc294d28d014975b1e5d2272484c7a 100644
+--- a/chrome/renderer/net/net_error_helper.cc
++++ b/chrome/renderer/net/net_error_helper.cc
+@@ -97,12 +97,24 @@ void AddAegisProxyRetryStrings(const error_page::Error& error, bool post,
+     }
+   }
+   if (!eligible) return;
+-  const bool chinese = RenderThread::Get()->GetLocale().starts_with("zh");
+-  strings.Set("aegisProxyRetry", base::DictValue()
+-      .Set("button", chinese ? "通过代理重试" : "Retry through proxy")
+-      .Set("connecting", chinese ? "正在连接代理…" : "Connecting to proxy…")
+-      .Set("failure", chinese ? "暂时无法连接代理，请重试。" :
+-                                "Unable to connect to the proxy. Try again."));
++  const auto& locale = RenderThread::Get()->GetLocale();
++  const bool traditional =
++      locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
++  const bool chinese = locale.starts_with("zh");
++  strings.Set(
++      "aegisProxyRetry",
++      base::DictValue()
++          .Set("button", traditional ? "透過代理重試"
++                         : chinese   ? "通过代理重试"
++                                     : "Retry through proxy")
++          .Set("connecting", traditional ? "正在連線至代理…"
++                             : chinese   ? "正在连接代理…"
++                                         : "Connecting to proxy…")
++          .Set("failure", traditional ? "暫時無法連線至代理，請重試。"
++                          : chinese
++                              ? "暂时无法连接代理，请重试。"
++                              : "Unable to connect to the proxy. Try again."));
+ #endif
+ }
+ 

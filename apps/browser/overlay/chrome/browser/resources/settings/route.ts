@@ -4,6 +4,7 @@
 
 import {assert} from 'chrome://resources/js/assert.js';
 
+import {settingsCatalog} from './aegis_page/settings_catalog.js';
 import {loadTimeData} from './i18n_setup.js';
 import {pageVisibility} from './page_visibility.js';
 import type {SettingsRoutes} from './router.js';
@@ -150,6 +151,8 @@ function createRoutes(): SettingsRoutes {
   r.AEGIS_SCRIPTS = r.AEGIS_ENHANCEMENTS.createSection('/aegisScripts', 'aegisScripts', loadTimeData.getString('aegisScriptsTitle'));
   if (loadTimeData.getBoolean('aegisProxyAvailable')) {
     r.AEGIS_PROXY = r.AEGIS.createSection('/aegisProxy', 'aegisProxy', loadTimeData.getString('aegisProxyTitle'));
+  } else if (r.AEGIS_LINK) {
+    r.AEGIS_NETWORK = r.AEGIS.createSection('/aegisNetwork', 'aegisNetwork', loadTimeData.getString('aegisNetworkTitle'));
   }
   r.AEGIS_READING = r.AEGIS.createSection('/aegisReading', 'aegisReading', loadTimeData.getString('aegisReadingTitle'));
   r.AEGIS_GESTURES = r.AEGIS.createSection('/aegisGestures', 'aegisGestures', loadTimeData.getString('aegisGesturesTitle'));
@@ -363,19 +366,23 @@ window.addEventListener('popstate', function() {
 
 export let routes: SettingsRoutes = Router.getInstance().getRoutes();
 
-// Returns the "effective" route when at chrome://settings/.
+// 搜索与菜单只列出实际注册、且允许当前资料使用的页面。
+export function getSettingsCatalog() {
+  const router = Router.getInstance();
+  return settingsCatalog(loadTimeData.getString('aegisLocale'), path => {
+    if (path === '/aegisExperiments' && !loadTimeData.getBoolean('aegisAgentAvailable')) return false;
+    if (path === '/people' && !loadTimeData.getBoolean('showPeopleSettings')) return false;
+    if (path === '/aegisAi#enable' && loadTimeData.getBoolean('aegisAssistantRuntime')) return false;
+    if (path === '/aegisAi#api-key' && !loadTimeData.getBoolean('aegisAssistantRuntime') &&
+        !loadTimeData.getBoolean('aegisAgentAvailable')) return false;
+    if (path === '/aegisAi#vision' && !loadTimeData.getBoolean('aegisAssistantRuntime')) return false;
+    if (path === 'chrome://extensions') return pageVisibility?.extensions !== false;
+    return path.startsWith('chrome://') || !!router.getRouteForPath(path.split('#')[0]);
+  });
+}
+
+// 左栏和窄屏抽屉是唯一目录。首页直接展示可离线编辑的隐私设置。
 export function getTopLevelRoute(): Route {
-  if (!loadTimeData.getBoolean('isGuest') &&
-      loadTimeData.getBoolean('showPeopleSettings')) {
-    return routes.PEOPLE;
-  }
-
-  let guestTopLevelRoute = loadTimeData.getBoolean('isGuest') ?
-      routes.SEARCH :
-      routes.PRIVACY;
-  // <if expr="is_chromeos">
-  guestTopLevelRoute = routes.PRIVACY;
-  // </if>
-
-  return guestTopLevelRoute;
+  return Router.getInstance().getQueryParameters().get('search') ?
+      routes.AEGIS : routes.AEGIS_PRIVACY;
 }

@@ -105,6 +105,33 @@ TEST(AegisAgentExecutionTest,
   }
 }
 
+TEST(AegisAgentExecutionTest, NativeResultsRespectUiLanguageAndKeepEvidence) {
+  const auto scope = ExecutionScope();
+  for (const auto goal : {"Is this official? Café", "Is this official? 🍏",
+                          "Is this official? 日本語の資料"}) {
+    AgentCompletionSummary answer;
+    NormalizeAgentDownloadCompletion(&answer, goal, scope, {});
+    EXPECT_TRUE(answer.summary.contains("insufficient")) << goal;
+    NormalizeAgentDownloadCompletion(&answer, goal, scope, {}, {},
+                                     "zh-Hant-HK");
+    EXPECT_TRUE(answer.summary.contains("官方身分"));
+    NormalizeAgentDownloadCompletion(&answer, goal, scope, {}, {}, "en-US");
+    EXPECT_TRUE(answer.summary.contains("official identity"));
+  }
+  AgentCompletionSummary answer;
+  std::vector<AgentExecutionEvidence> evidence;
+  evidence.push_back({.tool_name = "bookmark.check_urls", .result = {}});
+  NormalizeAgentBookmarkCheckCompletion(&answer, evidence, false, "en-US");
+  EXPECT_EQ(answer.outcome, "partial");
+  EXPECT_TRUE(answer.summary.contains("bookmark"));
+  ASSERT_FALSE(answer.unfinished_items.empty());
+  EXPECT_FALSE(answer.summary.contains("收藏"));
+  AgentCompletionSummary traditional;
+  NormalizeAgentBookmarkCheckCompletion(&traditional, evidence, false, "zh-MO");
+  EXPECT_EQ(traditional.outcome, "partial");
+  EXPECT_TRUE(traditional.summary.contains("書籤"));
+}
+
 TEST(AegisAgentExecutionTest, OfficialLinkSearchIsNotAnIdentityQuestion) {
   auto scope = ExecutionScope();
   for (const char *goal :
@@ -416,6 +443,52 @@ TEST(AegisAgentExecutionTest, ResearchSaveRequiresNativeReceipt) {
   EXPECT_EQ(completion.outcome, "completed");
 }
 
+TEST(AegisAgentExecutionTest, ResearchReceiptSurvivesUiLanguageChange) {
+  auto scope = ExecutionScope();
+  scope.selected_pages_research = true;
+  scope.allowed_tab_ids = {7, 8, 9};
+  scope.budgets.max_tabs = 3;
+  ASSERT_TRUE(scope.IsValid());
+  AgentTask task("research", "比较来源并保存研究", AgentMode::kAct, scope);
+  auto check = [&](std::string_view before, std::string_view after) {
+    AgentCompletionSummary result{.outcome = "completed"};
+    UpdateAgentResearchSaveCompletion(&result, task, false, before);
+    ASSERT_EQ(result.unfinished_items.size(), 1u);
+    const auto pending = result.unfinished_items.front();
+    // 尚无成功回执时不能改写旧提示，也不能因语言变更叠加另一条。
+    UpdateAgentResearchSaveCompletion(&result, task, false, after);
+    EXPECT_EQ(result.outcome, "partial");
+    ASSERT_EQ(result.unfinished_items.size(), 1u);
+    EXPECT_EQ(result.unfinished_items.front(), pending);
+    auto other = result;
+    other.unfinished_items.push_back("Source 3 is unavailable.");
+    UpdateAgentResearchSaveCompletion(&other, task, true, after);
+    EXPECT_EQ(other.outcome, "partial");
+    ASSERT_EQ(other.unfinished_items.size(), 1u);
+    EXPECT_EQ(other.unfinished_items.front(), "Source 3 is unavailable.");
+    auto duplicate = result;
+    duplicate.unfinished_items.push_back(pending);
+    UpdateAgentResearchSaveCompletion(&duplicate, task, true, after);
+    UpdateAgentResearchSaveCompletion(&duplicate, task, true, before);
+    EXPECT_EQ(duplicate.outcome, "partial");
+    ASSERT_EQ(duplicate.unfinished_items.size(), 1u);
+    EXPECT_EQ(duplicate.unfinished_items.front(), pending);
+    UpdateAgentResearchSaveCompletion(&result, task, true, after);
+    EXPECT_EQ(result.outcome, "completed");
+    EXPECT_TRUE(result.unfinished_items.empty());
+    // 同名外部待办没有原生标记，重复成功回执也不应删除它。
+    result.outcome = "partial";
+    result.unfinished_items.push_back(pending);
+    UpdateAgentResearchSaveCompletion(&result, task, true, before);
+    EXPECT_EQ(result.outcome, "partial");
+    ASSERT_EQ(result.unfinished_items.size(), 1u);
+    EXPECT_EQ(result.unfinished_items.front(), pending);
+  };
+  check("zh-CN", "en-US");
+  check("en-US", "zh-MO");
+  check("zh-Hant", "zh-CN");
+}
+
 TEST(AegisAgentExecutionTest,
      ResearchStorageTodoWaitsForReceiptWithoutStaleSummary) {
   auto scope = ExecutionScope();
@@ -579,7 +652,7 @@ TEST(AegisAgentExecutionTest, BlockedBookmarkChecksGiveActionableLimit) {
       {.tool_name = "bookmark.check_urls", .result = std::move(checked)});
   AgentCompletionSummary completion{.outcome = "completed",
                                     .summary = "全部失效"};
-  NormalizeAgentBookmarkCheckCompletion(&completion, history);
+  NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
   EXPECT_EQ(completion.outcome, "partial");
   EXPECT_NE(completion.summary.find("实际发起检查 0 条"), std::string::npos);
   EXPECT_NE(completion.summary.find("没有被判为失效"), std::string::npos);
@@ -744,6 +817,17 @@ TEST(AegisAgentExecutionTest,
   review.arguments.Set("approved", false);
   EXPECT_FALSE(ApplyAgentSummaryTextReview(&completion, &review));
   EXPECT_FALSE(ApplyAgentSummaryTextReview(&completion, nullptr));
+  auto check = [&](std::string_view locale, std::string_view message) {
+    completion = {.outcome = "completed", .summary = draft};
+    EXPECT_FALSE(ApplyAgentSummaryTextReview(&completion, nullptr, locale));
+    EXPECT_EQ(completion.summary, draft);
+    EXPECT_EQ(completion.outcome, "partial");
+    ASSERT_EQ(completion.unfinished_items.size(), 1u);
+    EXPECT_TRUE(completion.unfinished_items.front().contains(message));
+  };
+  check("en-US", "Automatic proofreading failed");
+  check("zh-Hant", "重複文字");
+  check("zh-CN", "重复文字");
 }
 
 TEST(AegisAgentExecutionTest, DownloadIntentSurvivesReducedPlanScope) {
@@ -2566,8 +2650,14 @@ TEST(AegisAgentExecutionTest,
       EXPECT_EQ(completion.summary.find("三个标签全部完成"), std::string::npos);
       EXPECT_EQ(completion.unfinished_items.empty(), count == 3);
       if (count != 0) {
-        EXPECT_NE(completion.summary.find(base::NumberToString(count) + " 个"),
-                  std::string::npos);
+        if (std::string_view(goal).starts_with("Group")) {
+          EXPECT_TRUE(completion.summary.contains("Authorized tabs added: " +
+                                                  base::NumberToString(count)));
+        } else {
+          EXPECT_NE(
+              completion.summary.find(base::NumberToString(count) + " 个"),
+              std::string::npos);
+        }
       }
     }
   }
@@ -2642,7 +2732,7 @@ TEST(AegisAgentExecutionTest,
         {.tool_name = "bookmark.check_urls", .result = std::move(checked)});
     AgentCompletionSummary completion{.outcome = "completed",
                                       .summary = "全部失效"};
-    NormalizeAgentBookmarkCheckCompletion(&completion, history);
+    NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
     EXPECT_EQ(completion.outcome, scenario == 0 ? "completed" : "partial");
     EXPECT_NE(completion.summary.find("本次选择 500"), std::string::npos);
     EXPECT_EQ(completion.summary.find("全部失效"), std::string::npos);
@@ -2715,7 +2805,7 @@ TEST(AegisAgentExecutionTest, BookmarkPreviewReplacesInventedModelCompletion) {
        {"开发496研究4设计0，研究报告001", "所有计划步骤已成功"}) {
     AgentCompletionSummary completion{.outcome = "completed",
                                       .summary = summary};
-    NormalizeAgentBookmarkCheckCompletion(&completion, history);
+    NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
     EXPECT_EQ(completion.outcome, "completed");
     EXPECT_NE(completion.summary.find("500 条"), std::string::npos);
     EXPECT_NE(completion.summary.find("开发：200 条"), std::string::npos);
@@ -2808,7 +2898,7 @@ TEST(AegisAgentExecutionTest, BookmarkPreviewRejectsInvalidEvidence) {
         {.tool_name = "bookmark.plan", .result = std::move(preview)});
     AgentCompletionSummary completion{.outcome = "completed",
                                       .summary = "开发496研究4，研究报告001"};
-    NormalizeAgentBookmarkCheckCompletion(&completion, history);
+    NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
     EXPECT_EQ(completion.outcome, "partial");
     EXPECT_FALSE(completion.unfinished_items.empty());
     EXPECT_EQ(completion.summary.find("496"), std::string::npos);
@@ -2822,7 +2912,7 @@ TEST(AegisAgentExecutionTest,
   history.push_back(
       {.tool_name = "bookmark.plan", .result = BookmarkPreview(0)});
   AgentCompletionSummary completion{.outcome = "completed", .summary = "研究4"};
-  NormalizeAgentBookmarkCheckCompletion(&completion, history);
+  NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
   EXPECT_EQ(completion.outcome, "completed");
   EXPECT_NE(completion.summary.find("0 条"), std::string::npos);
   EXPECT_EQ(completion.summary.find("研究4"), std::string::npos);
@@ -2833,7 +2923,7 @@ TEST(AegisAgentExecutionTest,
     move.GetDict().Set("category", "实际域名" + std::to_string(index++));
     move.GetDict().Set("title", std::string(4000, 'x'));
   }
-  NormalizeAgentBookmarkCheckCompletion(&completion, history);
+  NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
   EXPECT_LT(completion.summary.size(), 8u * 1024u);
   EXPECT_NE(completion.summary.find("省略"), std::string::npos);
   EXPECT_NE(completion.summary.find("类别"), std::string::npos);
@@ -2865,7 +2955,7 @@ TEST(AegisAgentExecutionTest,
                                     .summary = "开发496研究4，研究报告001",
                                     .source_urls = {"https://fixture.example/"},
                                     .unfinished_items = {"第二页尚未读取"}};
-  NormalizeAgentBookmarkCheckCompletion(&completion, history);
+  NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
   EXPECT_EQ(completion.outcome, "partial");
   EXPECT_EQ(completion.unfinished_items.front(), "第二页尚未读取");
   EXPECT_EQ(completion.source_urls.size(), 1u);
@@ -2895,7 +2985,7 @@ TEST(AegisAgentExecutionTest,
     AgentCompletionSummary completion{.outcome = "partial",
                                       .summary = "真实应用、撤销或网页结果",
                                       .unfinished_items = {"保留未完成工作"}};
-    NormalizeAgentBookmarkCheckCompletion(&completion, history);
+    NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
     EXPECT_EQ(completion.summary, "真实应用、撤销或网页结果");
     EXPECT_EQ(completion.outcome, "partial");
     EXPECT_EQ(completion.unfinished_items.size(), 1u);
@@ -3165,6 +3255,10 @@ TEST(AegisAgentExecutionTest, CloseSummaryCannotRepeatPreActionOpenState) {
   history.push_back(std::move(evidence));
   NormalizeAgentTabCloseCompletion(&completion, task, history);
   EXPECT_EQ(completion.summary, "浏览器已回读确认关闭标签页：1");
+  NormalizeAgentTabCloseCompletion(&completion, task, history, "en-US");
+  EXPECT_EQ(completion.summary, "Tabs confirmed closed by the browser: 1");
+  NormalizeAgentTabCloseCompletion(&completion, task, history, "zh-Hant");
+  EXPECT_TRUE(completion.summary.contains("分頁"));
   EXPECT_EQ(completion.outcome, "completed");
   history[0].result.value.Set("remaining_tab_ids", base::ListValue().Append(7));
   NormalizeAgentTabCloseCompletion(&completion, task, history);

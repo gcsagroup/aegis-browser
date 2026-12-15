@@ -27,7 +27,8 @@ async function settled(assets:LocalVisionAssets){for(let i=0;i<800;i++){const st
 const signal=()=>AbortSignal.timeout(30000);
 const error=(code:string)=>(value:unknown)=>value instanceof LocalVisionError&&value.code===code;
 
-test('fixed package download verifies actual bytes, ZIP contents and installed runtime scope',{timeout:30000,skip:process.platform!=='win32'},async t=>{
+// 安装后要多次启动 Windows 原生 ZIP 校验。总时限覆盖整组操作，每次校验仍单独限时。
+test('fixed package download verifies actual bytes, ZIP contents and installed runtime scope',{timeout:180000,skip:process.platform!=='win32'},async t=>{
  const root=await home(t),assets=new LocalVisionAssets(root,{package:pack,fetch:fetchAssets});t.after(()=>assets.dispose());
  assert.equal(assets.snapshot().installed,false);const first=assets.start();assert.equal(first.phase,'downloading');assert.ok(first.jobId);
  assert.throws(()=>assets.start(),error('BUSY'));
@@ -281,14 +282,15 @@ test('the official local one-shot encoder keeps its output budget and normalizes
     server=createServer(async(request,response)=>{
      assert.equal(request.headers.authorization,'Bearer '+key);
      if(request.url==='/v1/models'){response.setHeader('content-type','application/json');response.end(JSON.stringify({data:[{id:'aegis-local-vision-qwen3vl-2b'}]}));return;}
-     assert.equal(request.url,'/v1/chat/completions');requests++;let body='';for await(const bytes of request)body+=String(bytes);
+     assert.equal(request.url,'/v1/chat/completions');requests++;let body='';for await(const text of request.setEncoding('utf8'))body+=text;
      const payload=JSON.parse(body);outputCap=payload.max_tokens;
+     assert.match(JSON.stringify(payload.messages[0]), /使用English/);
      assert.ok(!payload.tools||payload.tools.length===0);response.setHeader('content-type','text/event-stream');
      response.end('data: '+JSON.stringify({id:'controlled',object:'chat.completion.chunk',model:payload.model,choices:[{index:0,delta:{role:'assistant',content:'CONTROLLED OBSERVATION'},finish_reason:'stop'}]})+'\n\ndata: [DONE]\n\n');
     });server.listen(Number(args[args.indexOf('--port')+1]),'127.0.0.1',()=>child.stderr.write('listening on http://127.0.0.1:'+args[args.indexOf('--port')+1]));
    })().catch(error=>child.emit('error',error));return child as unknown as ChildProcess;
   }) as typeof spawn,
- });
+ },undefined,'en');
  t.after(async()=>{child.kill=()=>{server?.close();child.emit('exit',0);return true;};await runtime.dispose();});
  assert.equal(await runtime.observe(attachment,'Describe the visible controls. '.repeat(50),signal()),'CONTROLLED OBSERVATION');
  assert.equal(requests,1);assert.equal(outputCap,256,'SDK safety reserve must not silently clamp the configured output to one token');assert.equal(contextSize,16384);

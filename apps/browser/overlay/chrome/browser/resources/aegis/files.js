@@ -1,6 +1,14 @@
 // Copyright 2026 GCSA
 import {sendWithPromise} from 'chrome://resources/js/cr.js';
 
+import '/strings.m.js';
+import {loadTimeData} from 'chrome://resources/js/load_time_data.js';
+import './enhancements_shared/i18n.js';
+
+const locale = loadTimeData.getString('aegisLocale');
+globalThis.AegisI18n.setLocale(locale);
+globalThis.AegisI18n.translate(document);
+document.documentElement.lang = locale;
 const $ = id => document.getElementById(id);
 const frame = $('reader');
 const viewerOrigin = 'chrome-untrusted://aegis-files';
@@ -10,7 +18,7 @@ const nativeTypes = new Map([
   ['gif', 'image/gif'], ['webp', 'image/webp'], ['bmp', 'image/bmp'], ['avif', 'image/avif'],
 ]);
 let generation = 0, ready = false, pending = null, blobUrl = '', localFile = null, hasNativeFile = false;
-const say = text => { $('notice').textContent = text; };
+const say = text => { $('notice').textContent = globalThis.AegisI18n.t(text); };
 function reset() {
   ++generation; pending = null; localFile = null; hasNativeFile = false;
   if (blobUrl) URL.revokeObjectURL(blobUrl);
@@ -25,12 +33,16 @@ function deliver() {
   if (!ready || !pending) return;
   const {name, bytes} = pending;
   pending = null; frame.hidden = false;
-  frame.contentWindow.postMessage({type: 'aegis-file-open', name, bytes}, viewerOrigin, [bytes]);
+  frame.contentWindow.postMessage({type: 'aegis-file-open', name, bytes, locale}, viewerOrigin, [bytes]);
 }
 function setFile(name, bytes) { pending = {name, bytes}; say(''); deliver(); }
 addEventListener('message', event => {
   if (event.origin !== viewerOrigin || event.source !== frame.contentWindow) return;
-  if (event.data?.type === 'aegis-file-ready') { ready = true; deliver(); }
+  if (event.data?.type === 'aegis-file-ready') {
+    ready = true;
+    frame.contentWindow.postMessage({type: 'aegis-file-locale', locale}, viewerOrigin);
+    deliver();
+  }
 });
 function requestReady() { frame.contentWindow.postMessage({type: 'aegis-file-ready-request'}, viewerOrigin); }
 frame.addEventListener('load', requestReady);

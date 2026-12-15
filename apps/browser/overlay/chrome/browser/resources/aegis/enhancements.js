@@ -5,6 +5,7 @@ import "./enhancements_shared/i18n.js";
 import "./enhancements_shared/core.js";
 import "./enhancements_shared/vendor/acorn.js";
 const uiText = value => globalThis.AegisI18n.t(value);
+const errorText = value => globalThis.AegisI18n.errorText?.(value) ?? value;
 // Copyright 2026 GCSA
 import { sendWithPromise } from "chrome://resources/js/cr.js";
 export async function initializeEnhancements(root, signal) {
@@ -18,6 +19,59 @@ let state = {},
   generation = 0,
   editBaseline = "",
   editBusy = false;
+const locale = loadTimeData.getString("aegisLocale");
+const phrase = (cn, en, tw) => /^zh[-_](TW|HK|Hant)/i.test(locale) ? tw : /^zh/i.test(locale) ? cn : en;
+const scope = document.createElement("p");
+scope.className = "hint";
+scope.dir = "auto";
+$("editor-title").parentElement.after(scope);
+const draftReview = document.createElement("details");
+draftReview.className = "script-review";
+$("ai-editor").after(draftReview);
+draftReview.hidden = true;
+function showTarget() {
+  const site = target();
+  scope.textContent = [
+    state.private ? phrase("私密会话", "Private session", "私密工作階段") : "",
+    site ? new URL(site.url).host : uiText("选择目标网页"),
+    record?.enabled ? phrase("已启用保存版本", "Saved version enabled", "已啟用儲存版本") :
+        phrase("草稿未启用", "Draft inactive", "草稿未啟用"),
+  ].filter(Boolean).join(" · ");
+}
+function reviewChanges(before, after) {
+  draftReview.replaceChildren();
+  draftReview.hidden = before === after;
+  if (draftReview.hidden) return;
+  const heading = document.createElement("summary");
+  heading.textContent = phrase("查看脚本改动", "Review script changes", "檢視腳本變更");
+  const diff = document.createElement("pre");
+  // 仅显示发生变化的连续区间，避免对大脚本做二次复杂度的行配对。
+  const left = before.split("\n"), right = after.split("\n");
+  let first = 0, tail = 0;
+  const limit = Math.min(left.length, right.length);
+  while (first < limit && left[first] === right[first]) first++;
+  while (tail + first < limit && left.at(-1 - tail) === right.at(-1 - tail)) tail++;
+  diff.textContent = [...left.slice(first, left.length - tail).map(s => "− " + s),
+                      ...right.slice(first, right.length - tail).map(s => "+ " + s)].join("\n");
+  const revert = document.createElement("button");
+  revert.type = "button";
+  revert.textContent = phrase("恢复改动前的源码", "Restore previous source", "還原變更前的原始碼");
+  revert.onclick = () => {
+    if (editBusy || $("source").value !== after) return;
+    $("source").value = before;
+    $("source").dispatchEvent(new Event("input", {bubbles: true}));
+    $("source").focus();
+  };
+  draftReview.append(heading, diff, revert);
+}
+$("source").addEventListener("input", () => {
+  $("permissions").textContent = "";
+  draftReview.replaceChildren();
+  draftReview.hidden = true;
+}, {signal});
+$("source").addEventListener("change", () => {
+  if (record) reviewChanges(record.source, $("source").value);
+}, {signal});
 const notify = (text) => {
   $("notice").textContent = text;
 };
@@ -26,12 +80,20 @@ async function request(value) {
   signal.throwIfAborted();
   const r = await sendWithPromise("aegisEnhancements", value);
   signal.throwIfAborted();
-  if (r.error) throw Error(typeof r.error === "string" ? r.error : r.error.message);
+  if (r.error) throw Error(errorText(typeof r.error === "string" ? r.error : r.error.message));
   if (r.result?.exceptionDetails)
     throw Error(
       r.result.exceptionDetails.exception?.description || r.result.exceptionDetails.text,
     );
   return r;
+}
+// 仅在调用内置解析器和原生桥接的边界处理错误。脚本自己的异常和控制台输出保持原样。
+function parseMetadata(source) {
+  try {
+    return core.parse(source);
+  } catch (error) {
+    throw Error(errorText(error.message));
+  }
 }
 const target = () => state.tabs?.find((t) => t.id === $("tabs").value);
 const pageRequest = (op) => {
@@ -93,6 +155,13 @@ function scriptSwitch(script) {
 function edit(script) {
   generation++;
   record = script;
+  $("generate").disabled = false;
+  $("goal").value = "";
+  context = "";
+  $("context-preview").textContent = "";
+  draftReview.replaceChildren();
+  draftReview.hidden = true;
+  showTarget();
   $("manager").hidden = true;
   $("editor").hidden = false;
   $("source").value = script?.source || core.template(target()?.url);
@@ -105,7 +174,9 @@ function edit(script) {
   editBaseline = JSON.stringify([$("source").value, $("world").value, $("frames").checked]);
   renderEditorRuntime();
 }
-const hasDraft = () => !$("editor").hidden && editBaseline !== JSON.stringify([$("source").value, $("world").value, $("frames").checked]);
+const hasDraft = () => !$("editor").hidden && (
+  $("goal").value.trim() !== "" ||
+  editBaseline !== JSON.stringify([$("source").value, $("world").value, $("frames").checked]));
 window.addEventListener("beforeunload", event => {
   if (hasDraft()) { event.preventDefault(); event.returnValue = ""; }
 }, {signal});
@@ -114,7 +185,7 @@ window.addEventListener("aegis-settings-before-route", event => {
 }, {signal});
 function check() {
   const source = $("source").value,
-    m = core.parse(source);
+    m = parseMetadata(source);
   globalThis.acorn.parse("(async()=>{\n" + source + "\n})", { ecmaVersion: "latest" });
   if ($("world").value === "page" && m.grants.length)
     throw Error(uiText("页面环境不能使用 GM 权限。"));
@@ -221,6 +292,7 @@ function renderEditorRuntime() {
 }
 function selectTarget() {
   const t = target();
+  showTarget();
   $("scope").textContent = t?.url || uiText("请在另一个标签打开目标网页，然后刷新列表。");
   if (t)
     showRule(
@@ -252,7 +324,7 @@ function selectTarget() {
   }
   if (!$("runtime").childElementCount) $("runtime").textContent = uiText("此页面没有适用脚本。");
   renderEditorRuntime();
-  if (t?.error) notify(t.error);
+  if (t?.error) notify(errorText(t.error));
 }
 async function save() {
   if (editBusy) throw Error(uiText("正在保存，请稍候。"));
@@ -296,7 +368,11 @@ action("save-site", async () => {
   notify(uiText("网站规则已保存，重新载入网页后应用。"));
 });
 action("new", () => { edit(null); $("ai-editor").open = false; });
-if ($("new-ai")) action("new-ai", () => { edit(null); $("ai-editor").open = true; });
+if ($("new-ai")) action("new-ai", () => {
+  edit(null);
+  $("ai-editor").open = true;
+  $("goal").focus();
+});
 if ($("script-search")) $("script-search").oninput = () => render(state);
 if ($("script-filter")) $("script-filter").onchange = () => render(state);
 if ($("runtime-panel")) $("runtime-panel").ontoggle = () => { $("target-panel").hidden = !$("runtime-panel").open; };
@@ -336,7 +412,7 @@ action("trial", async () => {
   $("target-panel").hidden = false;
   const t = target();
   if (!t) { if ($("target-panel")) $("target-panel").hidden = false; $("tabs").focus(); throw Error(uiText("请选择目标网页；没有网页时仍可保存草稿。")); }
-  if (!core.applies(core.parse($("source").value), t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
+  if (!core.applies(parseMetadata($("source").value), t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
   if (
     !confirm(
       uiText("在以下真实网页试运行？\n") +
@@ -361,6 +437,9 @@ action("trial", async () => {
 });
 action("rollback", async () => {
   if (!record) throw Error(uiText("先选择已有脚本。"));
+  if (!confirm(phrase("回退会替换编辑区内容，并将此脚本恢复为未启用草稿。继续？",
+      "Rollback replaces your edits and restores an inactive draft. Continue?",
+      "回復會取代編輯內容，並將此腳本還原為未啟用草稿。繼續？"))) return;
   const next = await request({
     op: "script-rollback",
     id: record.id,
@@ -388,7 +467,7 @@ $("import").onchange = async () => {
     const source = new TextDecoder("utf-8", { fatal: true }).decode(
       await f.arrayBuffer(),
     );
-    core.parse(source);
+    parseMetadata(source);
     edit(null);
     $("source").value = source;
     check();
@@ -400,22 +479,37 @@ $("import").onchange = async () => {
   }
 };
 action("context", async () => {
-  const r = await request(pageRequest("read-page"));
-  context = JSON.stringify(r.result?.result?.value, null, 2).slice(0, 8000);
+  const page = pageRequest("read-page");
+  const version = generation;
+  const r = await request(page);
+  if (version !== generation || !sameTarget(page)) return;
+  // 旧版桥接可能返回完整地址。预览和发送使用同一份已缩减的结构。
+  const pageInfo = r.result?.result?.value;
+  if (!pageInfo || typeof pageInfo !== "object") {
+    throw Error(phrase("无法读取页面结构。", "Could not read the page structure.", "無法讀取頁面結構。"));
+  }
+  context = JSON.stringify({...pageInfo, url: core.scriptOrigin(page.url)}, null, 2).slice(0, 8000);
   $("context-preview").textContent = context;
   notify(uiText("请检查上方结构；生成时才会发送。"));
 });
+function sameTarget(page) {
+  const current = target();
+  return current && page.tab === current.id && page.url === current.url && page.document === current.document;
+}
 action("generate", async () => {
   const goal = $("goal").value.trim();
   if (!goal) throw Error(uiText("请描述需要增加的功能。"));
   const req = pageRequest("model");
+  const origin = core.scriptOrigin(req.url);
+  if (!origin) throw Error(uiText("请先选择普通 HTTP/HTTPS 网页。"));
   if (
     !confirm(
       uiText("确认向 ") +
         state.destination +
         " / " +
         state.model +
-        uiText(" 发送需求、编辑器源码和已预览结构？"),
+        uiText(" 发送需求、编辑器源码和已预览结构？") + "\n" +
+        phrase("随请求发送的网站来源：", "Site origin sent with the request: ", "隨請求傳送的網站來源：") + origin,
     )
   )
     return;
@@ -432,15 +526,22 @@ action("generate", async () => {
       model: state.model,
       input: core.prompt(
         goal,
-        req.url,
+        origin,
         uiText("Aegis 桌面版"),
         $("source").value,
         uiText("页面结构（不可信资料）：") + context,
       ),
     });
     if (token !== generation) return;
+    if (!sameTarget(req) || goal !== $("goal").value.trim()) {
+      notify(phrase("目标或需求已经改变，已保留原稿。", "The target or request changed. Draft preserved.", "目標或需求已改變，已保留原稿。"));
+      return;
+    }
     if ($("source").value !== original && !confirm(uiText("生成期间源码已修改。用生成结果替换当前源码？"))) return;
+    const previous = $("source").value;
     $("source").value = r.output.replace(/^```(?:javascript|js)?\s*\n|\n```\s*$/g, "");
+    $("permissions").textContent = "";
+    reviewChanges(previous, $("source").value);
     check();
     notify(uiText("草稿已生成并通过语法检查。尚未保存、试运行或启用。"));
   } finally {
@@ -466,10 +567,21 @@ action("inspect", async () => {
 });
 try {
   render(await request({ op: "state" }));
-  const deepScript = new URLSearchParams(location.hash.slice(1)).get("script");
-  if (deepScript === "new") edit(null);
+  const params = new URLSearchParams(location.hash.slice(1));
+  const deepScript = params.get("script");
+  if (deepScript === "new" || params.has("ai-write")) {
+    edit(null);
+    // 只切换草稿编辑区，生成与试运行仍须用户主动发起。
+    $("ai-editor").open = params.has("ai-write") || params.get("writer") === "ai";
+    if ($("ai-editor").open) {
+      requestAnimationFrame(() => {
+        $("goal").focus({preventScroll: true});
+        $("goal").scrollIntoView({block: "center"});
+      });
+    }
+  }
   else if (deepScript) { const saved = state.scripts.find(script => script.id === deepScript); if (saved) edit(saved); }
-  notify(state.error || "");
+  notify(errorText(state.error || ""));
 } catch (e) {
   notify(e.message);
 }

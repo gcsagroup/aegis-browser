@@ -21,10 +21,10 @@ on:
         type: string
         required: true
       signing_mode:
-        description: "Ignored for Access tests. Package DMG stays unnotarized."
+        description: "仅 Package DMG 使用，产物未公证。Internal DMG、Rebuild DMG 只做临时签名演练。"
         type: choice
         options: [ad-hoc, developer-id]
-        default: ad-hoc
+        default: developer-id
       arch:
         description: "DMG architecture. Must match the self-hosted Mac."
         type: choice
@@ -204,7 +204,7 @@ jobs:
         env:
           MACOS_OPERATION: ${{ inputs.operation == 'Package DMG' && 'package' || 'access' }}
           MACOS_VERSION: ${{ inputs.version }}
-          MACOS_SIGNING_MODE: ${{ inputs.signing_mode }}
+          MACOS_SIGNING_MODE: ${{ inputs.operation == 'Package DMG' && inputs.signing_mode || 'ad-hoc' }}
           MACOS_ARCH: ${{ inputs.arch }}
           MACOS_APP_PATH: ${{ inputs.operation == 'Package DMG' && inputs.app_path || '' }}
           MACOS_NOTARIZE: "false"
@@ -272,7 +272,7 @@ jobs:
           export MACOS_OUTPUT_DIR="${RUNNER_TEMP}/aegis-macos-dmg-${GITHUB_RUN_ID}"
           python3 scripts/release/macos-dmg.py package
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: ${{ always() && inputs.signing_mode != '' }}
+        if: ${{ success() && inputs.signing_mode != '' }}
         with:
           name: macos-dmg-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

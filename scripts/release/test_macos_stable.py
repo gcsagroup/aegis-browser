@@ -111,8 +111,11 @@ class StableChannelTests(unittest.TestCase):
                 'CFBundleShortVersionString': pkg.sparkle.short_version(VERSION),
                 'AegisChromiumVersion': '158.0.8127.89',
                 'SUPublicEDKey': public_key, 'SURequireSignedFeed': True, 'SUVerifyUpdateBeforeExtraction': True}
-        env = {'GITHUB_SHA': SOURCE, 'AEGIS_APPLE_TEAM_ID': 'A' * 10,
-               'AEGIS_MACOS_DEVELOPER_ID': 'fixture identity', 'AEGIS_MACOS_SIGNING_KEYCHAIN': 'fixture keychain'}
+        team = pkg.packager.SIGNING['DEVELOPER_ID_TEAM']
+        fingerprint = pkg.packager.SIGNING['DEVELOPER_ID_SHA1']
+        env = {'GITHUB_SHA': SOURCE, 'AEGIS_APPLE_TEAM_ID': team,
+               'AEGIS_MACOS_DEVELOPER_ID': f'Developer ID Application: GCSA ({team})',
+               'AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT': fingerprint, 'AEGIS_MACOS_SIGNING_KEYCHAIN': 'fixture keychain'}
         checkout_head = SOURCE
         checkout_status = ''
 
@@ -142,11 +145,24 @@ class StableChannelTests(unittest.TestCase):
             root = Path(temporary)
             archive = root / 'unsigned.zip'
             with (patch.dict(os.environ, env), patch.object(pkg, 'check_inputs', return_value=archive),
-                  patch.object(pkg, 'run', side_effect=command), patch.object(pkg.sparkle, 'embed'),
+                  patch.object(pkg, 'run', side_effect=command) as run, patch.object(pkg.sparkle, 'embed'),
                   patch.object(pkg, 'notarize'), patch.object(pkg.packager, 'sign_plan', side_effect=sign_plan) as sign):
                 dmg, _ = pkg.stage_package(root, root / 'output', root, public_key, VERSION)
                 self.assertEqual(dmg.read_bytes(), b'dmg')
                 sign.assert_called_once()
+                self.assertEqual(sign.call_args.args[-1], fingerprint)
+                run.assert_any_call('codesign', '--force', '--timestamp', '--sign', fingerprint,
+                                    '--keychain', env['AEGIS_MACOS_SIGNING_KEYCHAIN'], dmg)
+                checks = [call.args for call in run.call_args_list if '--test-requirement' in call.args]
+                self.assertEqual([args[-1].suffix for args in checks], ['.app', '.dmg'])
+                for args in checks:
+                    self.assertIn(f'certificate leaf = H"{fingerprint}"', args[args.index('--test-requirement') + 1])
+                for key, value in (('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT', ''),
+                                   ('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT', 'B' * 40),
+                                   ('AEGIS_APPLE_TEAM_ID', 'A' * 10)):
+                    with self.subTest(key=key, value=value), patch.dict(os.environ, {key: value}), self.assertRaises(ValueError):
+                        pkg.stage_package(root, root / 'untrusted', root, public_key, VERSION)
+                    self.assertFalse((root / 'untrusted').exists())
                 for label, checkout_head, checkout_status in (
                     ('wrong-source', 'b' * 40, ''),
                     ('dirty-source', SOURCE, ' M apps/browser/MACOS_THIRD_PARTY_NOTICES.txt'),

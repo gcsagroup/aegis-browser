@@ -10,7 +10,8 @@ import { PersistentDrafts, type EditorDraftContents } from './persistent-drafts.
 import { TEXT_DRAFT_LIMITS, textDraftUuid } from '../text-drafts.ts';
 import { createCompactTextInput } from './compact-text.ts';
 import { createInputDelivery, continuationInbox } from './input-delivery.ts';
-import {INTERJECTION_CANCELLED, INTERJECTION_STALE, INTERJECTION_UNCONFIRMED, type InterruptionTarget} from '../interruption.ts';
+import type {InterruptionTarget} from '../interruption.ts';
+import {refusalId, sendRefusals} from '../bridge-notices.ts';
 import { renderMarkdown } from './markdown.ts';
 import { createCopyControl } from './clipboard.ts';
 import { answerVersions, continuableTurnBoundary, latestTurnBoundary, presentTurnProgress, projectTranscript, type StopPresentation, type TranscriptRow } from './transcript.ts';
@@ -53,29 +54,18 @@ import { IMAGE_INPUT_LIMITS } from '../images/policy.ts';
 import { regenerationInputs, regenerationSource } from '../regeneration.ts';
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const unconfirmedSendNotice = '发送结果暂时无法确认。请先查看聊天记录；若未出现这条消息，请恢复连接后再发送。输入内容已保留。';
-const unconfirmedStopNotice = '停止结果暂时无法确认。请检查当前任务状态并恢复连接后重试，避免重复发起原操作。聊天记录会保留。';
-const sessionSyncNotice = '会话同步已中断，请关闭后重新打开侧栏。';
 const sessionReady = (owner: SessionBinding) => owner.session.getSnapshot().openState === 'open';
-// Only these product-owned, fixed refusals may pass through. Provider/network
-// diagnostics can contain credentials, URLs or local paths and stay private.
-const safeSendRefusals = new Set([
-  sessionSyncNotice,
-  INTERJECTION_CANCELLED, INTERJECTION_STALE, INTERJECTION_UNCONFIRMED,
-  '标签页已切换，请在当前页面重新发送。',
-  '标签页连接暂时不可用，请重试。',
-  '选中的跨窗口网页已变化，请重新选择后发送。',
-  '当前回答尚未结束，请等待或停止后再发送。',
-  '该模型当前不可用，请重新选择。',
-  '该模型暂不支持此思考设置，请重新选择。',
-  '当前还有待处理消息，请先处理或停止当前任务后再切换模型发送；草稿已保留。',
-]);
+// 以本地错误对象识别状态，避免用译文判断不同的拒绝原因。
+const syncInterrupted = new Error('chat.syncInterrupted');
+const sessionArchived = new Error('chat.archived');
 function sendFailureNotice(error: unknown): string {
-  if (error instanceof AssistantUiError && error.code === 'REASONING_NOT_APPLIED') return uiText(new AssistantUiError(error.code).message);
+  if (error instanceof AssistantUiError && error.code === 'REASONING_NOT_APPLIED') return uiText('model.reasoningNotApplied');
   if (error instanceof AssistantUiError && error.phase === 'model-select') return formatUiError(error);
   const known = knownSubmissionRefusal(error); if (known) return known;
   const message = error && typeof error === 'object' && 'message' in error ? error.message : undefined;
-  return typeof message === 'string' && safeSendRefusals.has(message) ? uiText(message) : uiText(unconfirmedSendNotice);
+  if (error === syncInterrupted) return uiText('chat.syncInterrupted');
+  if (error === sessionArchived) return uiText('chat.archived');
+  return uiText(refusalId(sendRefusals, message) ?? 'send.unconfirmed');
 }
 let pageClosed = false;
 window.addEventListener('pagehide', () => { pageClosed = true; }, { once: true });
@@ -155,7 +145,7 @@ function showLoading(text: string, error = false, retry?: () => void) {
   loadingLabel.textContent = text;
   // Retry availability is a fact; never infer UI behavior from translated prose.
   loadingHint.hidden = !error || !retry;
-  loadingHint.textContent = retry ? uiText('聊天记录和草稿会保留。') : uiText('请关闭并重新打开助手侧栏。');
+  loadingHint.textContent = retry ? uiText('startup.preserveDrafts') : uiText('startup.reopenSidebar');
   retryLoading = retry; loadingRetry.hidden = !retry;
   messages.setAttribute('aria-busy', String(!error));
 }
@@ -184,13 +174,14 @@ let initialInputEdited = false;
 input.addEventListener('input', () => { initialInputEdited = true; }, { once: true });
 const statusLabel = document.createElement('span');
 const visionSettings = document.createElement('a');
-visionSettings.href = '#'; visionSettings.className = 'status-settings'; visionSettings.textContent = uiText('前往设置'); visionSettings.hidden = true;
+visionSettings.href = '#'; visionSettings.className = 'status-settings'; visionSettings.textContent = uiText('settings.go'); visionSettings.hidden = true;
 status.replaceChildren(statusLabel, visionSettings);
 const report = (text: string, error = false, settingsAction = false) => {
   if (statusLabel.textContent !== text) statusLabel.textContent = text;
   status.hidden = !text;
   visionSettings.hidden = !settingsAction;
-  if (visionSettings.textContent !== (settingsAction ? '前往设置' : '')) visionSettings.textContent = settingsAction ? uiText('前往设置') : '';
+  const label = settingsAction ? uiText('settings.go') : '';
+  if (visionSettings.textContent !== label) visionSettings.textContent = label;
   status.classList.toggle('error', error);
 };
 const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -223,7 +214,7 @@ async function main(signal: AbortSignal) {
   const token = location.hash.slice(1);
   globalThis.history.replaceState(null, '', '/');
   if (!/^[a-f0-9]{64}$/.test(token)) throw new AssistantUiError('STARTUP_CAPABILITY_REQUIRED');
-  showLoading(uiText('正在准备助手…'));
+  showLoading(uiText('assistant.preparing'));
   const payload = await startupStep('STARTUP_BOOT_REQUEST_FAILED', () => fetch('/boot', { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal }));
   signal.throwIfAborted();
   if (!payload.ok) throw new AssistantUiError([401, 403, 410].includes(payload.status) ? 'STARTUP_CONNECTION_EXPIRED' : 'STARTUP_HTTP_FAILED', { httpStatus: payload.status });
@@ -245,7 +236,7 @@ async function main(signal: AbortSignal) {
     });
     signal.throwIfAborted();
   };
-  showLoading(uiText('正在准备助手…'));
+  showLoading(uiText('assistant.preparing'));
   await startupStep('STARTUP_RESOURCE_FAILED', () => applyIndexInjections(boot.injections, loadScript));
   signal.throwIfAborted();
   let initializing = true;
@@ -307,13 +298,79 @@ async function main(signal: AbortSignal) {
   let retryPlaceholder: HTMLElement | undefined;
   const chosenVersions = new Map<number, number>();
   const stops = new Map<SessionId, StopPresentation>();
-  let operationError: string | undefined;
+  const archiveRefreshFailed = Symbol('archiveRefreshFailed');
+  let operationError: string | typeof archiveRefreshFailed | undefined;
   let approvalWatchError: string | undefined;
   const hasNativeBrowser = boot.browser?.connected === true;
+  const suggestions = document.createElement('section');
+  suggestions.className = 'draft-prompts';
+  suggestions.setAttribute('aria-label', uiText('prompt.group'));
+  suggestions.hidden = true;
+  const promptGroup = document.createElement('div');
+  const extraPrompts = document.createElement('div');
+  const editGroup = document.createElement('div');
+  editGroup.hidden = extraPrompts.hidden = true;
+  const scopeNote = document.createElement('p');
+  scopeNote.textContent = hasNativeBrowser ?
+    uiText('prompt.sourceHint') :
+    uiText('prompt.materialOnly');
+  suggestions.append(scopeNote, promptGroup, extraPrompts, editGroup);
+  // 本地填写草稿不依赖网页授权，普通会话也能使用。
+  form.before(suggestions);
+  // 模板只编辑当前会话的文字，不隐式读取网页、替换附件或提交。
+  let promptSession: SessionId | undefined;
+  function promptButton(group: HTMLElement, label: string, action: () => void) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.addEventListener('click', action);
+    group.append(button);
+    return button;
+  }
+  function fillPrompt(prompt: string) {
+    const id = editorSessionId;
+    if (!id || input.disabled || suggestions.hidden) return;
+    const original = compactInput.value;
+    let expected = original;
+    const update = (value: string) => {
+      if (id !== editorSessionId || expected !== compactInput.value || input.disabled) return;
+      compactInput.value = expected = value;
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+      input.focus({preventScroll: true});
+    };
+    const combined = original ? original + '\n' + prompt : prompt;
+    if (combined.length > TEXT_DRAFT_LIMITS.characters) {
+      operationError = uiText('prompt.tooLong');
+      renderControls();
+      return;
+    }
+    promptSession = id;
+    update(combined);
+    editGroup.replaceChildren();
+    promptButton(editGroup, uiText('common.undo'), () => update(original));
+    if (original) {
+      const replace = promptButton(editGroup, uiText('prompt.replaceDraft'), () => {
+        update(prompt);
+        replace.remove();
+        editGroup.hidden = false;
+      });
+    }
+    editGroup.hidden = false;
+  }
+  promptButton(promptGroup, uiText('prompt.summarize'), () => fillPrompt(uiText('prompt.summaryText')));
+  promptButton(promptGroup, uiText('prompt.translate'), () => fillPrompt(uiText('prompt.translationText')));
+  const morePrompts = promptButton(promptGroup, uiText('prompt.more'), () => {
+    promptSession = editorSessionId;
+    extraPrompts.hidden = !extraPrompts.hidden;
+    morePrompts.setAttribute('aria-expanded', String(!extraPrompts.hidden));
+  });
+  morePrompts.setAttribute('aria-expanded', 'false');
+  promptButton(extraPrompts, uiText('prompt.compare'), () => fillPrompt(uiText('prompt.comparisonText')));
+  promptButton(extraPrompts, uiText('prompt.research'), () => fillPrompt(uiText('prompt.researchText')));
   const playwrightWorkspace = boot.browser?.workspace === 'playwright';
   if (playwrightWorkspace) {
-    browserMode.title = uiText('优先使用浏览器控制（可选，默认由助手判断）');
-    browserMode.lastElementChild!.textContent = uiText('浏览器控制');
+    browserMode.title = uiText('browser.controlHint');
+    browserMode.lastElementChild!.textContent = uiText('browser.controlMode');
   }
   let liveBrowser: BrowserSurfaceState | undefined;
   // Native-confirmed projection for the explicit background research mode.
@@ -343,8 +400,16 @@ async function main(signal: AbortSignal) {
         if (workspaceView !== previous || workspaceChanging || browserDisposed) break;
         if (confirmed.stamp !== previous.stamp) {
           workspaceView = confirmed;
-          if (confirmed.sessionId && confirmed.sessionId !== editorSessionId) await select(confirmed.sessionId as SessionId);
-          applyBrowserState(await http.browserState());
+          // 原生会话切换可能先于共享目录通知。先撤掉旧授权，再用同一轮快照
+          // 恢复容量提示与草稿，避免返回会话时短暂显示上一会话的共享状态。
+          if (liveBrowser?.materialView?.stamp !== confirmed.stamp || liveBrowser?.materialView?.sessionId !== confirmed.sessionId) {
+            renderSharedPage(); renderControls();
+            const state = await http.browserState().catch(() => undefined);
+            if (workspaceView !== confirmed || workspaceChanging || browserDisposed) break;
+            if (state) applyBrowserState(state);
+          }
+          if (workspaceView === confirmed && confirmed.sessionId && confirmed.sessionId !== editorSessionId)
+            await select(confirmed.sessionId as SessionId);
           renderSharedPage(); renderControls();
         }
       }
@@ -366,7 +431,7 @@ async function main(signal: AbortSignal) {
   async function openWorkspace(target?: SessionId, fresh = false) {
     if (workspaceBusy() || !liveBrowser?.canUseWorkspace) return;
     if (!liveBrowser.canUseCurrentSource && (linkedSources.count() || editorSessionId && readDraft(draftStorage, editorSessionId).selections.length)) {
-      operationError = uiText('请先发送或移除网页引用，再进入后台查资料；草稿已保留。'); renderControls(); return;
+      operationError = uiText('workspace.clearQuotes'); renderControls(); return;
     }
     // Freeze the user's visible view/source before any network await. A later
     // history choice must win rather than being overwritten by a fresh chat.
@@ -387,12 +452,12 @@ async function main(signal: AbortSignal) {
       if (lifecycle) {applyBrowserState(await http.browserState()); return;}
       await select(id);
       if (!binding || binding.sessionId !== id || !sessionReady(binding) || browserDisposed)
-        throw Error('后台对话尚未就绪，请重试。');
+        throw Error(uiText('workspace.notReady'));
       workspaceView = confirmed;
       applyBrowserState(await http.browserState());
       input.placeholder = '';
     } catch {
-      operationError = uiText('后台对话暂未能确认，请重试；原对话和草稿已保留。');
+      operationError = uiText('workspace.unconfirmed');
       if (!workspaceView && liveBrowser) applyBrowserState(liveBrowser);
     } finally {
       workspaceChanging = false; renderSharedPage(); renderControls();
@@ -411,9 +476,9 @@ async function main(signal: AbortSignal) {
       // the mode and then discarding an older command reply in applyBrowserState.
       const latest = liveBrowser && liveBrowser.version > state.version ? liveBrowser : state;
       workspaceView = undefined;
-      input.placeholder = uiText('输入 @ 添加标签页，/ 选择技能');
+      input.placeholder = uiText('chat.tabOrSkillHint');
       workspaceChanging = false; applyBrowserState(latest);
-    } catch {operationError = uiText('当前标签页尚未确认，请重试。');}
+    } catch {operationError = uiText('tab.unconfirmed');}
     finally {workspaceChanging = false; renderSharedPage(); renderControls();}
   }
   const faviconCache = new Map<string, string>();
@@ -446,7 +511,6 @@ async function main(signal: AbortSignal) {
   let archivedSessions = new Set<string>();
   let archiveRefresh = 0;
   let archiveReady = false;
-  const archivedSessionNotice = uiText('此会话已归档，仍可查看和导出。请新建对话后继续。');
   const canWriteSession = (owner: SessionBinding) => !initializing && !workspaceChanging && archiveReady && !archivedSessions.has(owner.sessionId) && sessionReady(owner);
   async function refreshArchived() {
     const generation = ++archiveRefresh;
@@ -455,11 +519,11 @@ async function main(signal: AbortSignal) {
       const ids = await http.archivedSessions();
       if (generation !== archiveRefresh || browserDisposed) return;
       archivedSessions = new Set(ids); archiveReady = true;
-      if (operationError === uiText('归档状态暂未能更新，请重新打开历史列表。')) operationError = undefined;
+      if (operationError === archiveRefreshFailed) operationError = undefined;
       renderHistory(); renderControls();
     } catch (error) {
       if (generation === archiveRefresh && !browserDisposed) {
-        operationError = uiText('归档状态暂未能更新，请重新打开历史列表。'); renderControls();
+        operationError = archiveRefreshFailed; renderControls();
       }
       throw error;
     }
@@ -512,7 +576,7 @@ async function main(signal: AbortSignal) {
   const browserSignal = AbortSignal.any([signal, browserLifetime.signal]);
   const historyLabels = createHistoryLabels(sessions);
   let connected = connection.generation.getSnapshot() !== undefined;
-  const exportConversation = createCopyControl(document, { label: uiText('复制'), withIcon: true, success: uiText('会话已复制为 Markdown。'), currentKey: () => historyTarget?.key,
+  const exportConversation = createCopyControl(document, { label: uiText('common.copy'), withIcon: true, success: uiText('export.copiedMarkdown'), currentKey: () => historyTarget?.key,
     text: () => { const target = historyTarget; if (!target) return ''; return http.sessionMarkdown(target.id, target.versions, browserSignal); } });
   exportConversation.button.className = 'menu-row'; exportConversation.button.id = 'copy-conversation';
   historyContext.append(exportConversation.button, exportConversation.notice);
@@ -554,7 +618,7 @@ async function main(signal: AbortSignal) {
   let draftComposing = false;
   const recoveryNotice = document.createElement('div'); recoveryNotice.id = 'draft-recovery-notice'; recoveryNotice.hidden = true; recoveryNotice.setAttribute('role', 'status');
   const recoveryText = document.createElement('span');
-  const keepText = document.createElement('button'); keepText.type = 'button'; keepText.id = 'draft-keep-text'; keepText.textContent = uiText('仅保留文字');
+  const keepText = document.createElement('button'); keepText.type = 'button'; keepText.id = 'draft-keep-text'; keepText.textContent = uiText('text.keepOnly');
   recoveryNotice.append(recoveryText, keepText); element('composer-attachments').append(recoveryNotice);
   function missingDraftAttachments(id: string) {
     if (editorSessionId !== id || persistentLoading.has(id) || imagesLoading || documentsLoading) return false;
@@ -640,7 +704,7 @@ async function main(signal: AbortSignal) {
       backgroundDrafts.set(id, contents); persistentDrafts.update(id, contents, userEdit);
     } catch {
       persistentDrafts.unavailable(id, !userEdit);
-      throw new Error('附件草稿信息未能保存，请核对后重新添加；当前文字仍保留。');
+      throw new Error(uiText('draft.attachmentSaveFailed'));
     }
   }
   async function restoreEditorDraft(id: string, alreadyEdited: boolean) {
@@ -669,7 +733,7 @@ async function main(signal: AbortSignal) {
   });
   let filePickerSession: SessionId | undefined;
   const documentPreview = document.createElement('div'); documentPreview.id = 'document-preview'; element('composer-attachments').append(documentPreview);
-  const uploadDocuments = conversationMenuButton(document, 'upload-documents', uiText('上传文件'), 'download');
+  const uploadDocuments = conversationMenuButton(document, 'upload-documents', uiText('file.upload'), 'download');
   element('picker-actions').prepend(uploadDocuments);
   const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.multiple = true; fileInput.accept = FILE_ACCEPT + ',.png,.jpg,.jpeg,.webp'; fileInput.hidden = true; fileInput.id = 'document-input'; document.body.append(fileInput);
   const generatedCards = new Map<string, ReturnType<typeof createFileCard>>();
@@ -677,7 +741,7 @@ async function main(signal: AbortSignal) {
     documentPreview.replaceChildren(...documents.map(file => {
       const row = document.createElement('div'); row.className = 'document-draft';
       const name = document.createElement('span'); name.textContent = file.name;
-      const remove = document.createElement('button'); remove.type = 'button'; setCloseIcon(remove); remove.title = uiText('移除 {0}', {'0': file.name}); remove.setAttribute('aria-label', remove.title);
+      const remove = document.createElement('button'); remove.type = 'button'; setCloseIcon(remove); remove.title = uiText('common.removeNamed', {'0': file.name}); remove.setAttribute('aria-label', remove.title);
       remove.disabled = !!editorSessionId && submissions.has(editorSessionId);
       remove.addEventListener('click', () => { const id = editorSessionId; if (!id || submissions.has(id)) return;
         acceptedEmptyDrafts.delete(id);
@@ -691,7 +755,7 @@ async function main(signal: AbortSignal) {
     const generation = ++documentRead;
     if (editorSessionId === id) { documentsLoading = true; renderControls(); }
     try { const next = await documentStore.list(id); if (editorSessionId === id && generation === documentRead) { documents = next; renderDocuments(); } }
-    catch { if (editorSessionId === id && generation === documentRead) operationError = uiText('文件草稿暂时无法读取，请重新打开对话。'); }
+    catch { if (editorSessionId === id && generation === documentRead) operationError = uiText('file.draftUnavailable'); }
     finally { if (editorSessionId === id && generation === documentRead) { documentsLoading = false; syncEditorDraft(id as SessionId, userEdit); renderControls(); } }
   }
   function attachmentSession(): SessionId | undefined {
@@ -703,7 +767,7 @@ async function main(signal: AbortSignal) {
   }
   function addSelectedFiles(id: SessionId, selected: readonly File[]) {
     if (!selected.length) return;
-    if (id !== editorSessionId) { operationError = uiText('会话已切换，未添加文件，请重新选择。'); renderControls(); return; }
+    if (id !== editorSessionId) { operationError = uiText('file.chatChanged'); renderControls(); return; }
     if (attachmentSession() !== id) return;
     closePicker(); closeHistoryPanel(); closeSharedDetails(); operationError = undefined;
     const pictures = selected.filter(file => /\.(png|jpe?g|webp)$/i.test(file.name)), docs = selected.filter(file => !pictures.includes(file));
@@ -711,7 +775,7 @@ async function main(signal: AbortSignal) {
     if (!docs.length) return;
     if (editorSessionId === id) documentsLoading = true; renderControls();
     void documentStore.add(id, docs).then(async () => { await persistAttachmentEdit(id); acceptedEmptyDrafts.delete(id); return refreshDocuments(id, true); }).catch(error => {
-      if (editorSessionId === id) { operationError = error instanceof Error ? error.message : uiText('文件未能添加。'); documentsLoading = false; renderControls(); }
+      if (editorSessionId === id) { operationError = error instanceof Error ? error.message : uiText('file.addFailed'); documentsLoading = false; renderControls(); }
     });
   }
   uploadDocuments.addEventListener('click', () => {
@@ -740,8 +804,8 @@ async function main(signal: AbortSignal) {
     watchChanged: message => { if (approvalWatchError === message) return; approvalWatchError = message; renderControls(); },
   }) : undefined;
   if (actionApproval) { http.onBeforeClose(() => actionApproval.dispose()); subscriptions.push(() => { void actionApproval.dispose(); }); }
-  const downloadConversation = conversationMenuButton(document, 'download-conversation', uiText('导出会话文件'), 'download');
-  const archiveConversation = conversationMenuButton(document, 'archive-conversation', uiText('归档'), 'archive');
+  const downloadConversation = conversationMenuButton(document, 'download-conversation', uiText('export.chatFile'), 'download');
+  const archiveConversation = conversationMenuButton(document, 'archive-conversation', uiText('chat.archive'), 'archive');
   const archiveDialog = createArchiveConfirmation(document, async id => {
     await persistentDrafts.flush();
     const ids = await http.archiveSession(id); ++archiveRefresh;
@@ -827,9 +891,9 @@ async function main(signal: AbortSignal) {
     for (const image of images) {
       if (draftImageViews.has(image.id)) continue;
       const row = document.createElement('div'); row.className = 'draft-image'; row.dataset.imageId = image.id;
-      const view = createImageView(document, image.name || uiText('图片'), async () => image.blob, { signal });
+      const view = createImageView(document, image.name || uiText('image.name'), async () => image.blob, { signal });
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'remove-image'; setCloseIcon(remove);
-      remove.setAttribute('aria-label', uiText('移除图片：{0}', {'0': image.name || uiText('图片')})); remove.dataset.removeImage = image.id;
+      remove.setAttribute('aria-label', uiText('image.remove', {'0': image.name || uiText('image.name')})); remove.dataset.removeImage = image.id;
       row.append(view.element, remove); imageItems.append(row); draftImageViews.set(image.id, { row, view }); added = true;
     }
     if (added) imageItems.scrollLeft = imageItems.scrollWidth;
@@ -863,7 +927,7 @@ async function main(signal: AbortSignal) {
       if (signal.aborted || generation !== imageLoadGeneration || editorSessionId !== id) return;
       if (error instanceof ImageDraftError && error.code === 'stale') { void refreshImages(id); return; }
       images = []; renderImages();
-      imageErrors.set(id, { kind: 'draft', message: error instanceof Error ? error.message : uiText('图片草稿未能加载，请重新添加。') });
+      imageErrors.set(id, { kind: 'draft', message: error instanceof Error ? error.message : uiText('image.loadDraftFailed') });
     } finally {
       if (generation === imageLoadGeneration) { imagesLoading = false; syncEditorDraft(id, userEdit); renderControls(); }
     }
@@ -881,9 +945,9 @@ async function main(signal: AbortSignal) {
     try {
       let materials = blobs.slice(0, IMAGE_INPUT_LIMITS.maxImagesPerBatch);
       if (capture) {
-        if (!key || !liveBrowser?.canCaptureRegion) throw new Error('当前页面暂不支持框选截图。');
+        if (!key || !liveBrowser?.canCaptureRegion) throw new Error(uiText('capture.unsupported'));
         const result = await http.captureBrowserRegion(id, key, active, gesture);
-        materials = [{ blob: result.blob, name: '网页截图.png', source: { kind: 'browser-region', title: result.title, capturedAt: result.capturedAt } }];
+        materials = [{ blob: result.blob, name: uiText('capture.fileName'), source: { kind: 'browser-region', title: result.title, capturedAt: result.capturedAt } }];
       }
       for (const material of materials) {
         const prepared = await prepareDraftImage(material.blob, material.name, active, material.source);
@@ -894,14 +958,14 @@ async function main(signal: AbortSignal) {
       }
       if (editorSessionId === id && !active.aborted) await refreshImages(id, true);
       if (blobs.length > materials.length && editorSessionId === id && !active.aborted) {
-        attachmentNoticeText.textContent = uiText('一次最多添加 {0} 张图片，已保留前 {1} 张。', {'0': IMAGE_INPUT_LIMITS.maxImagesPerBatch, '1': IMAGE_INPUT_LIMITS.maxImagesPerBatch});
+        attachmentNoticeText.textContent = uiText('image.keptFirst', {'0': IMAGE_INPUT_LIMITS.maxImagesPerBatch, '1': IMAGE_INPUT_LIMITS.maxImagesPerBatch});
         attachmentNotice.hidden = false;
       }
     } catch (error) {
       if (!active.aborted && editorSessionId === id && !(error instanceof BrowserCaptureError && error.code === 'canceled')) {
         if (error instanceof ImageDraftError && error.code === 'limit') {
           attachmentNoticeText.textContent = error.message; attachmentNotice.hidden = false;
-        } else operationError = error instanceof Error ? error.message : uiText('图片未能添加，请重新操作。');
+        } else operationError = error instanceof Error ? error.message : uiText('image.addFailed');
         await refreshImages(id);
       }
     } finally {
@@ -915,7 +979,7 @@ async function main(signal: AbortSignal) {
     const gesture = browserViewGesture();
     if (!id || !key || regionMode || imageOperation || !liveBrowser?.canCaptureMultipleRegions) return;
     const capacity = IMAGE_INPUT_LIMITS.maxImagesPerMessage - images.length;
-    if (capacity < 1) { closePicker(); captureNotice = uiText('已添加 {0} 张图片，可先移除一张再继续。', {'0': IMAGE_INPUT_LIMITS.maxImagesPerMessage}); renderControls(); return; }
+    if (capacity < 1) { closePicker(); captureNotice = uiText('image.removeToAdd', {'0': IMAGE_INPUT_LIMITS.maxImagesPerMessage}); renderControls(); return; }
     const mode: RegionMode = { sessionId: id, lifetime: new AbortController(), picker: undefined as BrowserRegionPicker | undefined,
       drafts: new Map<string, string>(), removed: new Set<string>(), done: Promise.withResolvers<void>() }; regionMode = mode;
     const active = AbortSignal.any([signal, selectionLifetime.signal, mode.lifetime.signal]);
@@ -938,7 +1002,7 @@ async function main(signal: AbortSignal) {
         const state = await mode.picker.status();
         await reconcileRemoved(state.removedRegionIds);
         if (state.state === 'canceled') {
-          if (state.reason && !['canceled', 'stale-document', 'timeout'].includes(state.reason)) throw new BrowserCaptureError('页面大小或截图状态已变化，请重新框选。');
+          if (state.reason && !['canceled', 'stale-document', 'timeout'].includes(state.reason)) throw new BrowserCaptureError(uiText('capture.pageChanged'));
           break;
         }
         const current = new Set(state.regions.map(row => row.id));
@@ -950,7 +1014,7 @@ async function main(signal: AbortSignal) {
         for (const region of state.regions) {
           if (region.state === 'canceled' && !mode.removed.has(region.id)) {
             mode.removed.add(region.id); await mode.picker.remove(region.id);
-            operationError = region.reason === 'capture-too-large' ? uiText('该选区过大，请缩小范围；其他图片已保留。') : uiText('该选区未能截图，请重新选择；其他图片已保留。');
+            operationError = region.reason === 'capture-too-large' ? uiText('capture.tooLarge') : uiText('capture.failed');
             mode.failure = operationError;
             renderControls(); continue;
           }
@@ -958,7 +1022,7 @@ async function main(signal: AbortSignal) {
           regionAdding = true; renderControls();
           try {
             const result = await mode.picker.read(region.id);
-            const prepared = await prepareDraftImage(result.blob, '网页截图.png', active, { kind: 'browser-region', title: result.title, capturedAt: result.capturedAt, regionId: region.id });
+            const prepared = await prepareDraftImage(result.blob, uiText('capture.fileName'), active, { kind: 'browser-region', title: result.title, capturedAt: result.capturedAt, regionId: region.id });
             if (!await present(region.id)) continue;
             active.throwIfAborted();
             const added = await imageStore.add(id, prepared, active);
@@ -970,7 +1034,7 @@ async function main(signal: AbortSignal) {
             if (active.aborted) throw error;
             if (await present(region.id)) {
               mode.removed.add(region.id); await mode.picker.remove(region.id);
-              operationError = error instanceof Error ? error.message : uiText('该选区未能添加，请重新选择。');
+              operationError = error instanceof Error ? error.message : uiText('capture.addFailed');
               mode.failure = operationError;
             }
           } finally { regionAdding = false; renderControls(); }
@@ -983,11 +1047,11 @@ async function main(signal: AbortSignal) {
         });
       }
     } catch (error) {
-      mode.failure = error instanceof Error ? error.message : uiText('截图选择已结束。');
+      mode.failure = error instanceof Error ? error.message : uiText('capture.ended');
       if (!active.aborted && editorSessionId === id) { operationError = mode.failure; renderControls(); }
     } finally {
       try { const removed = await mode.picker?.dispose(); if (removed) await reconcileRemoved(removed); }
-      catch { mode.failure = uiText('截图结束状态未能同步，请核对待发送的图片。'); if (!browserDisposed && editorSessionId === id) operationError = mode.failure; }
+      catch { mode.failure = uiText('capture.endUnconfirmed'); if (!browserDisposed && editorSessionId === id) operationError = mode.failure; }
       if (regionMode === mode) { regionMode = undefined; regionAdding = false; renderControls(); }
       mode.done.resolve();
     }
@@ -1000,8 +1064,8 @@ async function main(signal: AbortSignal) {
     if (!hasNativeBrowser || exclusiveWorkspace()) {sharedCapacity.hidden = true; return;}
     if (workspaceView && !browserViewGesture()) {sharedPage.hidden = true; sharedCapacity.hidden = true; return;}
     const changing = creatingConversation || editorSessionId !== undefined && sharingMutations.has(editorSessionId);
-    sharedSummary.title = !liveBrowser ? uiText('正在获取当前页…') : !current ? uiText('当前没有标签页')
-      : `${liveBrowser.enabled ? uiText('共享') : uiText('未共享')}：${current.title || current.url || uiText('新标签页')}`;
+    sharedSummary.title = !liveBrowser ? uiText('tab.loadingCurrent') : !current ? uiText('tab.none')
+      : `${liveBrowser.enabled ? uiText('sharing.shared') : uiText('sharing.unshared')}：${current.title || current.url || uiText('tab.new')}`;
     sharedPage.setAttribute('aria-busy', String(changing));
     addPages.disabled = pagePicker.hidden && (!liveBrowser?.selectionKey || changing);
     sharedSummary.disabled = !liveBrowser?.selectionKey;
@@ -1011,13 +1075,13 @@ async function main(signal: AbortSignal) {
     const previousSingle = !sharedSingle.hidden; const previousSummary = !sharedSummary.hidden;
     sharedPage.hidden = count === 0;
     sharedSingle.hidden = count !== 1; sharedSummary.hidden = count <= 1;
-    sharedCount.textContent = !liveBrowser ? uiText('正在获取标签页…') : count ? uiText('正在分享 {0} 个标签页', {'0': count}) : uiText('未共享标签页');
+    sharedCount.textContent = !liveBrowser ? uiText('tab.loading') : count ? uiText('sharing.tabs', {'0': count}) : uiText('sharing.unsharedTabs');
     sharedEmpty.hidden = count !== 0;
     if (count <= 1) closeSharedDetails(true);
     if (count === 1) {
-      const tab = liveBrowser!.sharedTabs[0]!; const title = tab.title || tab.url || uiText('新标签页');
-      sharedSingleTitle.textContent = uiText('正在分享 1 个标签页'); sharedSingle.title = title;
-      removeSingle.setAttribute('aria-label', uiText('取消共享：{0}', {'0': title})); removeSingle.disabled = changing || !liveBrowser?.selectionKey;
+      const tab = liveBrowser!.sharedTabs[0]!; const title = tab.title || tab.url || uiText('tab.new');
+      sharedSingleTitle.textContent = uiText('sharing.oneTab'); sharedSingle.title = title;
+      removeSingle.setAttribute('aria-label', uiText('sharing.stopNamed', {'0': title})); removeSingle.disabled = changing || !liveBrowser?.selectionKey;
     }
     const icons = liveBrowser?.sharedTabs.slice(0, 3) ?? [];
     const iconKey = JSON.stringify(icons.map(tab => [tab.tabId, tab.url, tab.faviconDataUrl]));
@@ -1046,16 +1110,16 @@ async function main(signal: AbortSignal) {
       if (!item) {
         item = document.createElement('div'); item.className = 'quote-item'; item.dataset.quoteId = quote.selectionId;
         const card = document.createElement('button'); card.type = 'button'; card.className = 'quote-card';
-        card.setAttribute('aria-label', uiText('查看引用：{0}', {'0': quote.document.title || uiText('选中文字')})); card.setAttribute('aria-haspopup', 'dialog');
-        card.title = `${quote.document.url}\n选中文字快照 · ${new Date(quote.capturedAt).toLocaleString()}`;
+        card.setAttribute('aria-label', uiText('quote.view', {'0': quote.document.title || uiText('quote.selection')})); card.setAttribute('aria-haspopup', 'dialog');
+        card.title = `${quote.document.url}\n${uiText('quote.snapshot', {0: new Date(quote.capturedAt).toLocaleString(uiLocale())})}`;
         const source = document.createElement('span'); source.className = 'quote-source'; source.textContent = quote.document.title || new URL(quote.document.url).hostname;
         const excerpt = document.createElement('span'); excerpt.className = 'quote-excerpt'; excerpt.textContent = quote.text.replace(/\s+/g, ' ').trim();
         const full = document.createElement('span'); full.className = 'quote-fulltext'; full.hidden = true; full.textContent = quote.text;
         card.append(source, excerpt, full); card.addEventListener('click', () => showQuotePreview(quote, card));
         const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'icon-button';
         remove.classList.add('quote-remove');
-        remove.dataset.removeQuote = quote.selectionId; setCloseIcon(remove); remove.title = uiText('移除引用');
-        remove.setAttribute('aria-label', uiText('移除引用：{0}', {'0': quote.document.title || uiText('选中文字')}));
+        remove.dataset.removeQuote = quote.selectionId; setCloseIcon(remove); remove.title = uiText('quote.remove');
+        remove.setAttribute('aria-label', uiText('quote.removeNamed', {'0': quote.document.title || uiText('quote.selection')}));
         item.append(card, remove); quoteItems.append(item); added = true;
       }
       item.querySelector('.quote-card')!.id = index ? `quote-title-${index}` : 'quote-title';
@@ -1067,10 +1131,10 @@ async function main(signal: AbortSignal) {
   function closeQuotePreview() { if (quoteDialog?.open) quoteDialog.close(); quoteDialog?.remove(); quoteDialog = undefined; }
   function showQuotePreview(quote: BrowserSelection, source: HTMLElement) {
     closeQuotePreview(); const owner = editorSessionId;
-    const dialog = document.createElement('dialog'); dialog.className = 'image-lightbox quote-lightbox'; dialog.setAttribute('aria-label', uiText('引用全文'));
+    const dialog = document.createElement('dialog'); dialog.className = 'image-lightbox quote-lightbox'; dialog.setAttribute('aria-label', uiText('quote.full'));
     const header = document.createElement('div'); header.className = 'image-lightbox-header';
     const title = document.createElement('span'); title.textContent = quote.document.title || quote.document.url;
-    const close = document.createElement('button'); close.type = 'button'; close.className = 'icon-button'; setCloseIcon(close); close.setAttribute('aria-label', uiText('关闭引用预览'));
+    const close = document.createElement('button'); close.type = 'button'; close.className = 'icon-button'; setCloseIcon(close); close.setAttribute('aria-label', uiText('quote.close'));
     close.addEventListener('click', () => dialog.close()); header.append(title, close);
     const text = document.createElement('p'); text.className = 'quote-full-preview'; text.textContent = quote.text;
     dialog.append(header, text); quoteDialog = dialog; document.body.append(dialog);
@@ -1082,10 +1146,10 @@ async function main(signal: AbortSignal) {
   function userQuote(quote: BrowserSelection) {
     const card = document.createElement('details'); card.className = 'quoted-selection sent-quote';
     const heading = document.createElement('summary');
-    const source = document.createElement('span'); source.className = 'quote-source'; source.textContent = uiText('引用：{0}', {'0': quote.document.title || new URL(quote.document.url).hostname});
+    const source = document.createElement('span'); source.className = 'quote-source'; source.textContent = uiText('quote.named', {'0': quote.document.title || new URL(quote.document.url).hostname});
     const excerpt = document.createElement('span'); excerpt.className = 'quote-excerpt'; excerpt.textContent = quote.text.replace(/\s+/g, ' ').trim().slice(0, 100);
     heading.append(source, excerpt);
-    heading.title = `${quote.document.url}\n选中文字快照 · ${new Date(quote.capturedAt).toLocaleString()}`;
+    heading.title = `${quote.document.url}\n${uiText('quote.snapshot', {0: new Date(quote.capturedAt).toLocaleString(uiLocale())})}`;
     const text = document.createElement('p'); text.textContent = quote.text;
     card.append(heading, text); return card;
   }
@@ -1116,11 +1180,11 @@ async function main(signal: AbortSignal) {
         remove.addEventListener('click', () => { if (row.isConnected && !sharedDetails.hidden && liveBrowser?.sharedTabs.some(t => t.tabId === tab.tabId)) void changeSharing(tab.tabId, false); });
         row.append(pageIcon(document, tab.faviconDataUrl), name, remove); item = { row, name, remove }; sharedRows.set(tab.tabId, item);
       }
-      const title = tab.title || tab.url || uiText('新标签页');
+      const title = tab.title || tab.url || uiText('tab.new');
       updatePageIcon(item.row.querySelector<HTMLElement>('.page-icon')!, tab.faviconDataUrl);
-      const text = `${title}${tab.tabId === liveBrowser?.activeTabId ? uiText(' · 当前标签页') : ''}`;
+      const text = `${title}${tab.tabId === liveBrowser?.activeTabId ? uiText('tab.currentSuffix') : ''}`;
       if (item.name.textContent !== text) item.name.textContent = text;
-      item.row.title = tab.url; item.remove.setAttribute('aria-label', uiText('取消共享：{0}', {'0': title}));
+      item.row.title = tab.url; item.remove.setAttribute('aria-label', uiText('sharing.stopNamed', {'0': title}));
       if (changing && document.activeElement === item.remove && document.hasFocus()) sharedFocusTarget().focus({ preventScroll: true });
       item.remove.disabled = changing || !liveBrowser?.selectionKey;
       if (item.row !== cursor) sharedOptions.insertBefore(item.row, cursor);
@@ -1232,10 +1296,10 @@ async function main(signal: AbortSignal) {
       updatePageIcon(row.label.querySelector<HTMLElement>('.page-icon')!, tab.faviconDataUrl);
       if (disabled && document.activeElement === row.checkbox && document.hasFocus()) pickerFocusTarget().focus({ preventScroll: true });
       row.checkbox.checked = tab.shared; row.checkbox.disabled = disabled; row.checkbox.dataset.current = String(tab === current);
-      const hint = !tab.document ? uiText('暂不支持读取正文') : '';
+      const hint = !tab.document ? uiText('tab.bodyUnsupported') : '';
       row.label.title = `${tab.url}${hint ? `\n${hint}` : ''}`;
       if (hint) row.checkbox.setAttribute('aria-description', hint); else row.checkbox.removeAttribute('aria-description');
-      const title = `${tab.title || tab.url || uiText('新标签页')}${tab === current ? uiText(' · 当前标签页') : ''}${hint ? uiText(' · 正文暂不支持') : ''}`;
+      const title = `${tab.title || tab.url || uiText('tab.new')}${tab === current ? uiText('tab.currentSuffix') : ''}${hint ? uiText('tab.bodyUnavailableSuffix') : ''}`;
       if (row.name.textContent !== title) row.name.textContent = title;
       if (row.label !== cursor) pageOptions.insertBefore(row.label, cursor); cursor = row.label.nextElementSibling;
     }
@@ -1243,8 +1307,8 @@ async function main(signal: AbortSignal) {
     const directoryFull = linkedSources.directoryFull();
     const remoteFull = pickerPage === 'linked' && linkedSources.count() >= 10;
     pickerLimit.textContent = directoryFull
-      ? uiText('本轮最多使用 {0} 个网页', {'0': liveBrowser?.sharedDirectoryLimit ?? 10})
-      : remoteFull ? uiText('本轮最多引用 10 个其他窗口网页') : '';
+      ? uiText('tab.dynamicLimit', {'0': liveBrowser?.sharedDirectoryLimit ?? 10})
+      : remoteFull ? uiText('tab.otherWindowLimit') : '';
     pickerLimit.hidden = !directoryFull && !remoteFull;
     if (originalFocus && document.activeElement !== originalFocus && document.hasFocus() && (document.activeElement === document.body || !document.activeElement?.isConnected)) {
       (originalFocus.isConnected && !('disabled' in originalFocus && originalFocus.disabled) ? originalFocus : pickerFocusTarget()).focus({ preventScroll: true });
@@ -1255,7 +1319,7 @@ async function main(signal: AbortSignal) {
     const previous = pickerPage;
     if (previous === 'linked') linkedSources.close();
     pickerPage = next;
-    pagePicker.setAttribute('aria-label', next === 'linked' ? uiText('其他窗口的已共享网页') : next === 'all' ? uiText('所有标签页') : uiText('添加标签页'));
+    pagePicker.setAttribute('aria-label', next === 'linked' ? uiText('sharing.otherWindows') : next === 'all' ? uiText('tab.all') : uiText('tab.add'));
     ++pickerGeneration; renderPicker();
     if (next === 'linked') void linkedSources.open();
     if (document.hasFocus()) (next === 'quick' && previous === 'linked' ? pickerLinked : pickerFocusTarget()).focus({ preventScroll: true });
@@ -1264,7 +1328,7 @@ async function main(signal: AbortSignal) {
     const ownedFocus = document.hasFocus() && pagePicker.contains(document.activeElement);
     hideComposerPopover(pagePicker); pickerPage = 'quick'; ++pickerGeneration; addPages.setAttribute('aria-expanded', 'false');
     linkedSources.close();
-    addPages.setAttribute('aria-label', uiText('添加共享标签页')); addPages.title = uiText('添加共享标签页');
+    addPages.setAttribute('aria-label', uiText('sharing.addTab')); addPages.title = uiText('sharing.addTab');
     addPages.disabled = creatingConversation || (hasNativeBrowser ? !liveBrowser?.selectionKey || !!editorSessionId && sharingMutations.has(editorSessionId) : initializing || !connected);
     syncSharedDisclosure();
     if (restoreFocus && ownedFocus) {
@@ -1276,8 +1340,8 @@ async function main(signal: AbortSignal) {
   function openPicker(opener: HTMLElement) {
     if (addPages.disabled || browserDisposed) return;
     closeHistoryPanel(); closeSharedDetails();
-    pickerOpener = opener; pickerPage = 'quick'; pagePicker.setAttribute('aria-label', uiText('添加标签页')); ++pickerGeneration; showComposerPopover(pagePicker, addPages);
-    addPages.disabled = false; addPages.setAttribute('aria-label', uiText('关闭添加菜单')); addPages.title = uiText('关闭添加菜单');
+    pickerOpener = opener; pickerPage = 'quick'; pagePicker.setAttribute('aria-label', uiText('tab.add')); ++pickerGeneration; showComposerPopover(pagePicker, addPages);
+    addPages.disabled = false; addPages.setAttribute('aria-label', uiText('tab.closeMenu')); addPages.title = uiText('tab.closeMenu');
     addPages.setAttribute('aria-expanded', 'true');
     syncSharedDisclosure();
     renderPicker();
@@ -1330,9 +1394,9 @@ async function main(signal: AbortSignal) {
         if (editorSessionId) { writeDraft(draftStorage, editorSessionId, compactInput.value); compactInput.value = ''; }
         ++selecting; selectionLifetime.abort(); editorSessionId = undefined;
         releaseBinding();
-        clearTranscript(); input.disabled = true; conversationTitle.textContent = uiText('Aegis 助手');
+        clearTranscript(); input.disabled = true; conversationTitle.textContent = uiText('chat.new');
         send.disabled = true; send.hidden = false; stop.hidden = true;
-        delete messages.dataset.sessionId; showLoading(uiText('正在识别标签页来源…'));
+        delete messages.dataset.sessionId; showLoading(uiText('tab.identifying'));
       }
     }
     input.disabled = workspaceChanging || (workspaceView ? workspaceView.sessionId === null : state.sessionId === null);
@@ -1364,9 +1428,9 @@ async function main(signal: AbortSignal) {
     try { applyBrowserState(await http.setBrowserSharing(id, tabId, enabled, key, sourceSelectionId, gesture)); acknowledged = true; }
     catch { if (editorSessionId === id) operationError = sourceSelectionId
       ? liveBrowser?.sharedTabs.length === (liveBrowser.sharedDirectoryLimit ?? 10) && !liveBrowser.sharedTabs.some(tab => tab.tabId === tabId)
-        ? `引用已添加。最多共享 ${liveBrowser.sharedDirectoryLimit ?? 10} 个标签页，请先移除一个再共享来源页。`
-        : '引用已添加，但来源标签页共享未能确认。请在当前页面通过＋检查并重试。'
-      : uiText('共享设置未能确认，请重试。'); }
+        ? uiText('quote.sharingLimit', {0: liveBrowser.sharedDirectoryLimit ?? 10})
+        : uiText('quote.shareOnPage')
+      : uiText('sharing.settingsUnconfirmed'); }
     finally {
       sharingMutations.delete(id);
       mutation.resolve();
@@ -1402,7 +1466,7 @@ async function main(signal: AbortSignal) {
     if (!historyPanel.hidden) { closeHistoryPanel(true); return; }
     closePicker(); closeSharedDetails(); historyPanel.hidden = false; more.setAttribute('aria-expanded', 'true');
     renderHistory(); settings.refresh();
-    void refreshArchived().catch(() => { historySearchStatus.textContent = '归档状态暂未能更新，请重新打开历史列表。'; });
+    void refreshArchived().catch(() => { historySearchStatus.textContent = uiText('chat.archiveFailed'); });
     if (document.hasFocus()) (historySearchResults.querySelector<HTMLButtonElement>('button') ?? historyPanel.querySelector<HTMLButtonElement>('button:not([hidden])') ?? more).focus({ preventScroll: true });
   });
   document.addEventListener('click', event => {
@@ -1426,7 +1490,7 @@ async function main(signal: AbortSignal) {
   newChat.hidden = false;
   addPages.hidden = false;
   input.disabled = hasNativeBrowser;
-  input.placeholder = hasNativeBrowser ? uiText('输入 @ 添加标签页，/ 选择技能') : uiText('输入问题，/ 选择技能');
+  input.placeholder = hasNativeBrowser ? uiText('chat.tabOrSkillHint') : uiText('chat.skillHint');
   renderSharedPage();
 
   async function followBrowser() {
@@ -1451,7 +1515,7 @@ async function main(signal: AbortSignal) {
         // selection arrives. The server fences the switch-before-watch race too.
         liveBrowser = undefined; version = undefined; input.disabled = true;
         renderSharedPage(); renderControls();
-        sharedCount.textContent = uiText('标签页连接中…'); sharedSummary.title = uiText('标签页连接暂时不可用，正在重连…');
+        sharedCount.textContent = uiText('tab.connecting'); sharedSummary.title = uiText('tab.reconnecting');
         await new Promise<void>(resolve => {
           const done = () => { clearTimeout(timer); browserSignal.removeEventListener('abort', done); resolve(); };
           const timer = setTimeout(done, 500); browserSignal.addEventListener('abort', done, { once: true });
@@ -1521,7 +1585,7 @@ async function main(signal: AbortSignal) {
     writingInProgress = projected.writingInProgress; loadedSkills = projected.loadedSkills;
     const versioned = answerVersions(projected.rows, chosenVersions);
     const rows: (TranscriptRow | { kind: 'welcome'; key: string; text: string })[] = projected.rows.length ? versioned.rows
-      : [{ kind: 'welcome', key: 'welcome', text: uiText('有什么可以帮你？') }];
+      : [{ kind: 'welcome', key: 'welcome', text: uiText('chat.welcome') }];
     const currentWorkspaceRow = rows.findLast(row => row.kind === 'turn' && row.workspaceTargets?.length);
     firstQuestion = projected.rows.find(row => row.kind === 'user')?.text ?? '';
     if (firstQuestion) historyLabels.remember(transcriptSession, firstQuestion);
@@ -1554,10 +1618,10 @@ async function main(signal: AbortSignal) {
           const process = createExecutionProcess(document);
           const body = document.createElement('div'); body.className = 'turn-answers'; body.tabIndex = -1;
           const owner = paragraph;
-          const { button, notice, reset } = createCopyControl(document, { label: uiText('复制回答'), text: () => turnViews.get(owner)?.text ?? '',
-            success: uiText('回答已复制。'),
+          const { button, notice, reset } = createCopyControl(document, { label: uiText('answer.copy'), text: () => turnViews.get(owner)?.text ?? '',
+            success: uiText('answer.copied'),
             selectTarget: () => body.querySelector('.workspace-preview:not([hidden])') ? undefined : body, iconOnly: true });
-          button.className = 'copy-answer action-icon'; button.title = uiText('复制回答（Markdown）');
+          button.className = 'copy-answer action-icon'; button.title = uiText('answer.copyMarkdown');
           const evidence = createTurnEvidence(document, url => openLink(url, transcriptSession), url => cachedPageFavicon(faviconCache, url));
           const imageOwner = binding.session;
           const pictures = createTurnImages(document, async image => {
@@ -1568,12 +1632,12 @@ async function main(signal: AbortSignal) {
             http.workspacePreview(scope.sessionId, scope.stamp, query, signal)});
           const terminalNotice = document.createElement('p'); terminalNotice.className = 'turn-notice'; terminalNotice.hidden = true;
           const actions = document.createElement('div'); actions.className = 'answer-actions'; actions.append(button, evidence.element, notice);
-          const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-answer action-icon'; retry.title = uiText('重新生成文字回答，沿用原问题资料，不继续网页操作'); retry.setAttribute('aria-label', uiText('重新回答')); retry.append(icon(document, 'retry'));
+          const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'retry-answer action-icon'; retry.title = uiText('answer.retryHint'); retry.setAttribute('aria-label', uiText('answer.retry')); retry.append(icon(document, 'retry'));
           retry.addEventListener('click', () => { void regenerate(transcriptSession, row.turn); });
           actions.prepend(retry);
           const versions = document.createElement('span'); versions.className = 'answer-versions';
           const previous = document.createElement('button'), next = document.createElement('button'), versionLabel = document.createElement('span');
-          for (const [control, text, label] of [[previous,'‹',uiText('上一版回答')],[next,'›',uiText('下一版回答')]] as const) { control.type = 'button'; control.textContent = text; control.setAttribute('aria-label', label); }
+          for (const [control, text, label] of [[previous,'‹',uiText('answer.previous')],[next,'›',uiText('answer.next')]] as const) { control.type = 'button'; control.textContent = text; control.setAttribute('aria-label', label); }
           const move = (direction: number) => {
             if (binding?.sessionId !== transcriptSession) return;
             const facts = answerVersions(projectTranscript(binding.eventSource.getSnapshot().entries.map(entry => entry.event)).rows, chosenVersions);
@@ -1661,7 +1725,7 @@ async function main(signal: AbortSignal) {
               && (node as HTMLElement).dataset.part !== undefined && Number((node as HTMLElement).dataset.part) > row.workspacePreviewPart)) ?? null;
         if (view.workspace.element.nextElementSibling !== after) view.body.insertBefore(view.workspace.element, after);
         const rawNotices = [row.actionNotice, row.imageNotice, row.budgetNotice, row.notice].filter(Boolean).join(' ');
-        const notices = rawNotices && row.processScope ? `本轮过程：${rawNotices}` : rawNotices;
+        const notices = rawNotices && row.processScope ? uiText('progress.turn', {0: rawNotices}) : rawNotices;
         if (view.notice.textContent !== notices) view.notice.textContent = notices;
         view.notice.hidden = waiting || !notices;
         view.evidence.update(row.ended ? row.evidence : { searches: [] }, !!row.processScope); view.copy.hidden = !row.ended || !view.text;
@@ -1693,9 +1757,15 @@ async function main(signal: AbortSignal) {
       turnViews.get(node)?.evidence.dispose(); turnViews.get(node)?.images.dispose(); turnViews.get(node)?.workspace.dispose(); userViews.get(node)?.dispose(); userViews.delete(node);
       node.remove(); messageNodes.delete(key);
     }
-    if (announce && [...projected.finals].some(key => !finalKeys.has(key))) announcement.textContent = uiText('新回答已完成。');
+    if (announce && [...projected.finals].some(key => !finalKeys.has(key))) announcement.textContent = uiText('answer.retryComplete');
     finalKeys = projected.finals;
-    assistantSettlements.clear();
+    // 超时回调与最终结果之间可能跨过好几帧。只保留仍在等待的那一步，
+    // 避免重新创建已显示的回答，同时不能用其它重试的文本猜测身份。
+    if (assistantSettlements.size) {
+      const pending = rows.find(row => row.kind === 'turn' && row.settlingStep !== undefined);
+      const key = pending?.kind === 'turn' ? `${transcriptSession}:${pending.turn}:${pending.settlingStep}` : undefined;
+      for (const id of assistantSettlements.keys()) if (id !== key) assistantSettlements.delete(id);
+    }
     for (const row of userRows) row.hasOutput = outputQuestions.has(row.key);
     renderControls();
     viewport.render(transcriptSession, userRows, previousScroll);
@@ -1706,7 +1776,7 @@ async function main(signal: AbortSignal) {
     const conversation = liveBrowser?.canUseCurrentSource ? workspaceView : undefined;
     if (!current || current.sessionId !== sessionId || !canWriteSession(current) || current.session.getSnapshot().running || !connected || editingQuestions.has(sessionId)
       || submissions.has(sessionId) || retrying.has(sessionId) || models.pending(sessionId) || !models.selectionReady(current) || creatingConversation
-      || hasNativeBrowser && (liveBrowser?.sessionId !== sessionId || !key)) throw new Error('请等待当前操作结束后再编辑。');
+      || hasNativeBrowser && (liveBrowser?.sessionId !== sessionId || !key)) throw new Error(uiText('question.waitForEdit'));
     const intentKey = `${sessionId}:${row.key}`;
     const previous = editIntents.get(intentKey);
     const intent = previous?.text === text ? previous : { actionId: crypto.randomUUID(), text };
@@ -1718,17 +1788,17 @@ async function main(signal: AbortSignal) {
     try {
       await waitForAbort(models.applySelection(current), preparation.signal);
       preparation.signal.throwIfAborted();
-      if (!canWriteSession(current)) throw new Error('请等待当前操作结束后再编辑。');
+      if (!canWriteSession(current)) throw new Error(uiText('question.waitForEdit'));
       const branch = await http.editQuestion(sessionId, { actionId: intent.actionId, messageId: row.key.slice(5), text }, key ?? undefined, preparation.signal, conversation?.stamp);
       if (branch.opened) editIntents.delete(intentKey);
       await sessions.refresh();
       if (!ownsSelection()) return;
       if (hasNativeBrowser) {
-        if (!branch.opened) throw new Error('新分支已保存在历史中。页面已变化，请从历史打开该分支。');
+        if (!branch.opened) throw new Error(uiText('question.branchPageChanged'));
         if (conversation) {
           const confirmed = await http.conversationView(preparation.signal);
           if (!ownsSelection()) return;
-          if (confirmed.sessionId !== branch.sessionId) throw Error('新分支已保存在历史中，请从历史打开。');
+          if (confirmed.sessionId !== branch.sessionId) throw Error(uiText('question.branchSaved'));
           workspaceView = confirmed;
           await select(branch.sessionId as SessionId);
           applyBrowserState(await http.browserState());
@@ -1771,7 +1841,7 @@ async function main(signal: AbortSignal) {
     try {
       await waitForAbort(models.applySelection(current), preparation.signal);
       preparation.signal.throwIfAborted();
-      if (!canWriteSession(current)) throw new Error('重新回答未能开始，请重试。');
+      if (!canWriteSession(current)) throw new Error(uiText('answer.retryUnavailable'));
       await http.retryAnswer(sessionId, { actionId: intent.actionId, endedTurn: intent.endedTurn, endSeq: intent.endSeq }, preparation.signal);
     }
     catch (error) {
@@ -1788,7 +1858,7 @@ async function main(signal: AbortSignal) {
       presentation.presenting = false;
       if (error && typeof error === 'object' && 'retryRejected' in error) retryIntents.delete(sessionId);
       if (binding?.sessionId === sessionId && !browserDisposed) {
-        operationError = error instanceof Error ? error.message : uiText('重新回答未能开始。');
+        operationError = error instanceof Error ? error.message : uiText('answer.retryNotStarted');
       }
     } finally {
       if (retrying.get(sessionId) === attempt) retrying.delete(sessionId);
@@ -1848,7 +1918,7 @@ async function main(signal: AbortSignal) {
       if (!browserDisposed && binding?.sessionId === sessionId) {
         operationError = error instanceof AssistantUiError && (error.code === 'PENDING_CONTINUATION_CANCELLED'
           || error.code === 'PENDING_CONTINUATION_STOPPED' || error.code === 'PENDING_CONTINUATION_REJECTED')
-          ? new AssistantUiError(error.code).message : sendFailureNotice(error);
+          ? new AssistantUiError(error.code).localizedMessage : sendFailureNotice(error);
       }
     } finally {
       submissions.delete(sessionId); if (!browserDisposed) renderControls();
@@ -1883,8 +1953,8 @@ async function main(signal: AbortSignal) {
     prepared?: ReturnType<typeof beginDelivery>) {
     // The gesture already passed the write gate and captured this owner.
     // A background metadata refresh is not a revocation of that send intent.
-    if (!sessionReady(owner)) throw new Error(sessionSyncNotice);
-    if (archivedSessions.has(owner.sessionId)) throw new Error(archivedSessionNotice);
+    if (!sessionReady(owner)) throw syncInterrupted;
+    if (archivedSessions.has(owner.sessionId)) throw sessionArchived;
     const delivery = prepared ?? beginDelivery(owner, input);
     const submission = delivery.submission;
     try {
@@ -1892,7 +1962,7 @@ async function main(signal: AbortSignal) {
       if (hasNativeBrowser) {
         if (conversationScope) {
           if (conversationScope.sessionId !== owner.sessionId)
-            throw Error('后台对话范围已变化；草稿已保留。');
+            throw Error(uiText('workspace.scopeChanged'));
           http.rememberSubmissionConversation(submission.requestId, conversationScope.stamp,selectedSources);
         } else http.rememberSubmissionSelection(submission.requestId, selectionKey!, false, selectedSources);
       }
@@ -1918,21 +1988,30 @@ async function main(signal: AbortSignal) {
       const selected = workspaceView;
       operationError = undefined; renderControls();
       void http.showWorkspaceLink(id, selected.stamp, url).catch(() => {
-        if (workspaceView === selected) {operationError = uiText('打开结果未能确认，请先检查浏览器标签页。'); renderControls();}
+        if (workspaceView === selected) {operationError = uiText('link.openUnconfirmed'); renderControls();}
       });
       return;
     }
-    if (!hasNativeBrowser) { operationError = uiText('请在浏览器助手中打开链接，或复制链接地址。'); renderControls(); return; }
+    if (!hasNativeBrowser) { operationError = uiText('link.openInBrowser'); renderControls(); return; }
     if (!id || !key || liveBrowser?.sessionId !== id || browserDisposed) return;
     operationError = undefined; renderControls();
     void http.openBrowserLink(id, url, key).catch(() => {
       if (!browserDisposed && binding?.sessionId === id && liveBrowser?.selectionKey === key) {
-        operationError = uiText('打开结果未能确认，请先检查浏览器标签页。'); renderControls();
+        operationError = uiText('link.openUnconfirmed'); renderControls();
       }
     });
   }
 
   function renderControls() {
+    suggestions.hidden = !binding || initializing || creatingConversation ||
+      editorSessionId !== binding.sessionId || archivedSessions.has(binding.sessionId) ||
+      binding.session.getSnapshot().running || submissions.has(binding.sessionId) ||
+      (messageNodes.size > 0 && !messageNodes.has('welcome'));
+    if (suggestions.hidden || promptSession !== editorSessionId) {
+      editGroup.hidden = extraPrompts.hidden = true;
+      morePrompts.setAttribute('aria-expanded', 'false');
+      promptSession = undefined;
+    }
     if (!workspaceView || workspaceChanging) for (const node of messageNodes.values())
       turnViews.get(node)?.workspace.update(undefined, false, false);
     const draftState = editorSessionId && !persistentLoading.has(editorSessionId) ? persistentDrafts.status(editorSessionId) : 'loading';
@@ -1941,7 +2020,7 @@ async function main(signal: AbortSignal) {
     newChat.disabled = initializing || !connected || creatingConversation || workspaceChanging || !!workspaceView && workspaceBusy() || hasNativeBrowser && !workspaceView && (!liveBrowser?.selectionKey || !!editorSessionId && sharingMutations.has(editorSessionId));
     for (const row of historyRows.values()) row.button.disabled = initializing || !!workspaceView && workspaceBusy();
     workspaceMode.hidden = !hasNativeBrowser || liveBrowser?.canUseCurrentSource === true || !workspaceView && !liveBrowser?.canUseWorkspace;
-    workspaceMode.textContent = uiText(workspaceView ? '返回当前页聊天' : '后台查资料');
+    workspaceMode.textContent = uiText(workspaceView ? 'workspace.backToPage' : 'workspace.research');
     workspaceMode.disabled = workspaceBusy();
     const offered = liveBrowser?.sharedConversationOffer as SessionId | undefined;
     const metadata = offered ? sessions.list.getSnapshot().byId[offered] : undefined;
@@ -1968,7 +2047,7 @@ async function main(signal: AbortSignal) {
       renderedSharedOfferKey = offerIdentity;
     }
     continueSharedConversation.hidden = !offerIdentity;
-    if (offerIdentity && metadata) continueSharedConversation.textContent = uiText('继续「{0}」', {'0': metadata.title || uiText('共享对话')});
+    if (offerIdentity && metadata) continueSharedConversation.textContent = uiText('chat.continueNamed', {'0': metadata.title || uiText('sharing.chat')});
     exportConversation.button.disabled = !historyTarget || !connected || historyTarget.id === binding?.sessionId && binding.session.getSnapshot().running;
     downloadConversation.disabled = exportConversation.button.disabled;
     archiveConversation.disabled = exportConversation.button.disabled;
@@ -1980,7 +2059,7 @@ async function main(signal: AbortSignal) {
     uploadDocuments.disabled = attachmentSession() === undefined;
     fileDrop.refresh();
     for (const remove of documentPreview.querySelectorAll<HTMLButtonElement>('button')) remove.disabled = !!binding && submissions.has(binding.sessionId);
-    if (binding === undefined) { renderSendAction(); send.title = send.ariaLabel = uiText('发送'); return; }
+    if (binding === undefined) { renderSendAction(); send.title = send.ariaLabel = uiText('chat.send'); return; }
     const state = binding.session.getSnapshot();
     const synchronized = canWriteSession(binding);
     const refusal = imageErrors.get(binding.sessionId)?.modelRefusal;
@@ -2000,8 +2079,12 @@ async function main(signal: AbortSignal) {
     const intent = stops.get(binding.sessionId);
     const progressOwner = retryPlaceholder ?? (progressRowKey ? messageNodes.get(progressRowKey) : undefined) ?? messages;
     const ownerProcess = turnViews.get(progressOwner)?.process;
+    const boundary = latestTurnBoundary(events);
+    const settlingTurn = connected && !state.running && boundary?.type === 'turn/start';
+    // 会话的运行状态可能先于最后一段回答到达，已有工具进度应保留至本轮正式结束。
+    const keepProgress = settlingTurn && ownerProcess === progressProcess && !!ownerProcess?.hasOperations;
     const activity = presentTurnProgress(events, { activeTurn: progressTurn, progressText: currentProgress, progressPhase: currentProgressPhase,
-      searchInProgress, pageReadingInProgress, activeHasText, thinkingInProgress, writingInProgress, loadedSkills }, { running: state.running, connected, showElapsed: false,
+      searchInProgress, pageReadingInProgress, activeHasText, thinkingInProgress, writingInProgress, loadedSkills }, { running: state.running || keepProgress, connected, showElapsed: false,
       keepWhileWriting: ownerProcess?.hasOperations === true, ...intent ? { stop: intent } : {} }, Date.now());
     if (intent && !activity.stopping) stops.delete(binding.sessionId);
     const admitting = submissions.has(binding.sessionId) || editingQuestions.has(binding.sessionId);
@@ -2013,10 +2096,10 @@ async function main(signal: AbortSignal) {
       view.retry.disabled = !synchronized || archivedSessions.has(binding.sessionId) || !connected || state.running || retryPending || retrying.has(binding.sessionId) || submissions.has(binding.sessionId) || models.pending(binding.sessionId) || !models.selectionReady(binding);
     } }
     captureRegion.hidden = !hasNativeBrowser || exclusiveWorkspace();
-    captureRegion.disabled = !connected || !liveBrowser?.canCaptureRegion || addingImage || !!regionMode || creatingConversation;
-    captureRegion.title = !connected || !liveBrowser ? uiText('正在连接网页，请稍后重试。')
-      : !liveBrowser.canCaptureRegion ? uiText('当前页面暂不可框选，请等待页面就绪或切换到普通网页。')
-      : images.length >= IMAGE_INPUT_LIMITS.maxImagesPerMessage ? uiText('最多 {0} 张图片，可移除后继续。', {'0': IMAGE_INPUT_LIMITS.maxImagesPerMessage}) : uiText('框选网页中的文字或图片');
+    captureRegion.disabled = initializing || !connected || !liveBrowser?.canCaptureRegion || addingImage || !!regionMode || creatingConversation;
+    captureRegion.title = !connected || !liveBrowser ? uiText('capture.connecting')
+      : !liveBrowser.canCaptureRegion ? uiText('capture.notReady')
+      : images.length >= IMAGE_INPUT_LIMITS.maxImagesPerMessage ? uiText('image.limitNotice', {'0': IMAGE_INPUT_LIMITS.maxImagesPerMessage}) : uiText('capture.pageHint');
     for (const [id, item] of draftImageViews) {
       const remove = item.row.querySelector<HTMLButtonElement>('button[data-remove-image]');
       if (remove) remove.disabled = admitting && !uploading && submittedImages.get(binding.sessionId)?.has(id) === true;
@@ -2029,11 +2112,11 @@ async function main(signal: AbortSignal) {
     recoveryNotice.hidden = !missingAttachments;
     if (missingAttachments) {
       const hasCurrentAttachments = images.length > 0 || documents.length > 0 || readDraft(draftStorage, binding.sessionId).selections.length > 0;
-      keepText.textContent = hasCurrentAttachments ? uiText('使用当前附件') : uiText('仅保留文字');
-      recoveryText.textContent = hasCurrentAttachments ? uiText('此前草稿的部分附件或网页选区未恢复。请核对当前附件，再选择使用当前附件后发送。')
-        : uiText('文字已恢复；此前的图片、文件或网页选区未恢复。请重新添加并确认使用当前附件，或选择仅保留文字后发送。');
+      keepText.textContent = hasCurrentAttachments ? uiText('file.useCurrent') : uiText('text.keepOnly');
+      recoveryText.textContent = hasCurrentAttachments ? uiText('draft.partialRestore')
+        : uiText('draft.textOnlyRestore');
     }
-    const hasDraft = hasComposerInput(binding.sessionId), boundary = latestTurnBoundary(events);
+    const hasDraft = hasComposerInput(binding.sessionId);
     const continuation = state.running ? undefined : continuableTurnBoundary(events);
     const continueTurn = !state.running && !hasDraft && !imagesLoading && !documentsLoading && !persistentLoading.has(binding.sessionId)
       && !missingAttachments && !addingImage && regionMode?.sessionId !== binding.sessionId && continuation
@@ -2046,13 +2129,13 @@ async function main(signal: AbortSignal) {
     inputDelivery.update({ running: state.running, hasDraft, enabled: !send.disabled, queueOnly: linkedSources.count() > 0,
       queueEnabled: synchronized&&!archivedSessions.has(binding.sessionId)&&connected&&selected&&!creatingConversation&&!stopping&&!admitting&&!retryPending,
       paused: !state.running && continuation !== undefined });
-    input.placeholder=workspaceView?'':state.running&&!hasDraft&&inputDelivery.hasQueued()?uiText('Ctrl+Enter 立即引导待处理消息'):hasNativeBrowser?uiText('输入 @ 添加标签页，/ 选择技能'):uiText('输入问题，/ 选择技能');
-    const settlingTurn = connected && !state.running && boundary?.type === 'turn/start';
+    input.placeholder = workspaceView ? '' : !suggestions.hidden && !hasDraft ? uiText('prompt.question') :
+      state.running&&!hasDraft&&inputDelivery.hasQueued()?uiText('queue.steerHint'):hasNativeBrowser?uiText('chat.tabOrSkillHint'):uiText('chat.skillHint');
     const preparingInput = uploading || editingQuestions.has(binding.sessionId) || retrying.has(binding.sessionId);
     send.hidden = preparingInput || (state.running || settlingTurn) && !hasDraft;
-    send.ariaLabel=continueTurn!==undefined?resumePending?uiText('继续处理待处理消息'):uiText('继续任务'):!state.running?uiText('发送'):linkedSources.count()>0?uiText('排队发送'):uiText('立即引导');
+    send.ariaLabel=continueTurn!==undefined?resumePending?uiText('continuation.pending'):uiText('continuation.task'):!state.running?uiText('chat.send'):linkedSources.count()>0?uiText('queue.send'):uiText('queue.guideNow');
     send.title=send.ariaLabel;
-    if (resumePending) send.title = uiText('只处理待处理消息，不自动续做旧任务；沿用各消息发送时的网页范围，不重新授权当前页面。');
+    if (resumePending) send.title = uiText('continuation.pendingHint');
     stop.hidden = !preparingInput && (!(state.running || settlingTurn) || hasDraft);
     stop.disabled = stopping || !connected || settlingTurn;
     const menuStop = element<HTMLButtonElement>('stop-current-task');
@@ -2061,26 +2144,26 @@ async function main(signal: AbortSignal) {
       (!stop.hidden && !stop.disabled ? stop : !input.disabled ? input : messages).focus({ preventScroll: true });
     }
     progress.hidden = retryPending ? !connected : activity.hidden;
-    progressText.textContent = retryPending ? uiText('正在准备重新回答…') : activity.text;
+    progressText.textContent = retryPending ? uiText('answer.preparingRetry') : activity.text;
     progressSearch.toggleAttribute('hidden', activity.stopping || retryPending || currentProgressPhase !== 'search');
     progress.dataset.active = String(!progress.hidden && !activity.stopping);
     const activeProcess = !progress.hidden ? ownerProcess : undefined;
     if (progressProcess !== activeProcess) {progressProcess?.activity(); progressProcess = activeProcess;}
     if (activeProcess) activeProcess.activity(progress);
     else if (!progress.hidden && progress.parentElement !== progressOwner) progressOwner.append(progress);
-    if (operationError) report(operationError, true);
+    if (operationError) report(operationError === archiveRefreshFailed ? uiText('chat.archiveFailed') : operationError, true);
     else if (state.promptError && !handledPromptErrors.has(state.promptError.error)) report(
-      state.promptError.op === 'send' ? sendFailureNotice(state.promptError.error) : uiText(unconfirmedStopNotice), true,
+      state.promptError.op === 'send' ? sendFailureNotice(state.promptError.error) : uiText('answer.stopUnconfirmed'), true,
       hasNativeBrowser && state.promptError.op === 'send' && imageInputRefusal(state.promptError.error)?.settings === true);
-    else if (state.openState === 'error') report(uiText(sessionSyncNotice), true);
-    else if (!connected) report(uiText('连接已断开，正在尝试恢复；输入内容会保留。'), true);
-    else if (hasNativeBrowser && !liveBrowser) report(uiText('标签页连接暂时不可用，正在重连；输入内容会保留。'), true);
+    else if (state.openState === 'error') report(uiText('chat.syncInterrupted'), true);
+    else if (!connected) report(uiText('chat.reconnecting'), true);
+    else if (hasNativeBrowser && !liveBrowser) report(uiText('tab.reconnectingDraft'), true);
     // This live string has neither a machine code nor a turn position. Precise
     // reasons belong to the durable turn notice, not a guessed latest terminal.
-    else if (state.lastAgentError) report(uiText('这轮回答未能完成。'), true);
+    else if (state.lastAgentError) report(uiText('answer.incomplete'), true);
     else if (approvalWatchError) report(approvalWatchError, true);
     else if (models.pendingNotice(binding.sessionId)) report(models.pendingNotice(binding.sessionId)!);
-    else if (archivedSessions.has(binding.sessionId)) report(archivedSessionNotice);
+    else if (archivedSessions.has(binding.sessionId)) report(uiText('chat.archived'));
     else if (imageErrors.has(binding.sessionId)) {
       const failure = imageErrors.get(binding.sessionId)!;
       report(failure.message, true, hasNativeBrowser && imageInputRefusal(failure.modelRefusal?.error)?.settings === true);
@@ -2091,15 +2174,15 @@ async function main(signal: AbortSignal) {
     else if (addingImage) report('');
     else if (regionMode?.sessionId === binding.sessionId) report('');
     else if (captureNotice) report(captureNotice);
-    else if (capturingSelections.has(binding.sessionId)) report(uiText('正在获取选中文字…'));
+    else if (capturingSelections.has(binding.sessionId)) report(uiText('quote.reading'));
     else if (retrying.has(binding.sessionId) || retryPending) report('');
     else report('');
   }
   function renderTitle() {
     const metadata = editorSessionId ? sessions.list.getSnapshot().byId[editorSessionId] : undefined;
     const title = metadata?.projectionValues?.aegisTitle;
-    const text = title ? title.text || uiText('新对话')
-      : metadata?.title || firstQuestion.trim().split('\n')[0]?.slice(0, 100) || uiText('Aegis 助手');
+    const text = title ? title.text || uiText('chat.new')
+      : metadata?.title || firstQuestion.trim().split('\n')[0]?.slice(0, 100) || uiText('chat.new');
     if (conversationTitle.textContent !== text) conversationTitle.textContent = text;
     conversationTitle.title = text;
   }
@@ -2151,10 +2234,12 @@ async function main(signal: AbortSignal) {
       if (!warm) { recentReferences.delete(id); held.release(); }
     }
     report('');
-    if (!warm) showLoading(uiText(startup ? '正在准备助手…' : '正在加载对话…'));
+    if (!warm) showLoading(uiText(startup ? 'assistant.preparing' : 'chat.loading'));
     // Status validation still fences writes, but must not hide ready history.
     if (!startup) void refreshArchived().catch(() => {});
     messages.dataset.sessionId = id;
+    // 先同步资料提示和草稿归属，再等待会话历史；仅已确认的会话可显示其共享来源。
+    if (workspaceView?.sessionId === id) renderSharedPage();
     const currentSelection = () => generation === selecting && !browserDisposed
       && !browserSignal.aborted && !selectedLifetime.signal.aborted;
     const openingSignal = AbortSignal.any([browserSignal, selectedLifetime.signal, AbortSignal.timeout(30_000)]);
@@ -2198,7 +2283,7 @@ async function main(signal: AbortSignal) {
       if (next && recentReferences.get(id) === next) recentReferences.delete(id);
       next?.release(); if (reference === next) reference = undefined;
       if (!currentSelection()) return;
-      showLoading(uiText('对话暂时未能打开'), true, initializing ? undefined : () => { void select(id); });
+      showLoading(uiText('chat.openFailed'), true, initializing ? undefined : () => { void select(id); });
       if (initializing) firstBinding.reject(error);
       if (startup) throw error;
     }
@@ -2221,7 +2306,7 @@ async function main(signal: AbortSignal) {
     const conversationScope = liveBrowser?.conversationLifecycleVersion === 1 ? workspaceView
       : liveBrowser?.canUseCurrentSource && draft.selections.length ? null : workspaceView;
     if (exclusiveWorkspace() && (draft.selections.length || selectedSources.length)) {
-      operationError = uiText('后台查资料不读取当前页引用，请返回当前页聊天发送；草稿已保留。'); renderControls(); return;
+      operationError = uiText('workspace.quotesUnavailable'); renderControls(); return;
     }
     // Capture at the user gesture, before draft persistence, upload or any RPC.
     const requestedModel = models.captureSelection(current);
@@ -2230,7 +2315,7 @@ async function main(signal: AbortSignal) {
     const handoff = running && requestedModel && boundary?.type === 'turn/start'
       ? {target: {turn: boundary.data.turn, startSeq: Number(boundary.seq)}, model: requestedModel} : undefined;
     if (requestedModel && (running && !handoff || continuationInbox(current) === 'pending')) {
-      operationError = uiText('当前还有待处理消息，请先处理或停止当前任务后再切换模型发送；草稿已保留。'); renderControls(); return;
+      operationError = uiText('send.pendingBeforeSwitch'); renderControls(); return;
     }
     const promptMode = handoff || selectedSources.length ? 'queue' : inputDelivery.mode();
     const independent = !current.session.getSnapshot().running && continuationInbox(current) === 'empty';
@@ -2242,8 +2327,8 @@ async function main(signal: AbortSignal) {
     const selectionKey = liveBrowser?.selectionKey;
     const currentSourceKey = liveBrowser?.currentSourceKey ?? null;
     let text: string;
-    try { text = selectionPrompt(question || (sentDocuments.length ? '请读取所附文件，概括其内容与关键点，并说明读取范围及限制。' : sentImages.length ? draft.selections.length ? '请结合图片和引用内容解释关键点。' : '请解释图片中的内容和关键信息。' : selectedSources.length ? '请概括选中的网页资料，并注明来源。' : ''), draft.selections); }
-    catch (error) { operationError = error instanceof Error ? error.message : '问题和引用过长。'; renderControls(); return; }
+    try { text = selectionPrompt(question || (sentDocuments.length ? uiText('prompt.readFile') : sentImages.length ? draft.selections.length ? uiText('prompt.explainImageQuote') : uiText('prompt.explainImage') : selectedSources.length ? uiText('prompt.summarizePages') : ''), draft.selections); }
+    catch (error) { operationError = error instanceof Error ? error.message : uiText('quote.tooLong'); renderControls(); return; }
     submittedImages.set(current.sessionId, new Set(sentImages.map(image => image.id)));
     const upload = new AbortController();
     if (sentImages.length || sentDocuments.length || handoff || conversationScope && liveBrowser?.canUseCurrentSource) imageUploads.set(current.sessionId, upload);
@@ -2280,16 +2365,16 @@ async function main(signal: AbortSignal) {
       const capturedPersistentDraft = await persistentDraft.settled;
       uploadSignal.throwIfAborted();
       if (mode) {
-        if (!mode.picker) throw new Error('截图选择器正在打开，请稍后发送。');
+        if (!mode.picker) throw new Error(uiText('capture.opening'));
         await mode.picker.seal();
         await mode.done.promise;
-        if (mode.failure) throw new Error('部分截图未能确认，请核对待发送的图片后再发送。');
+        if (mode.failure) throw new Error(uiText('capture.unconfirmed'));
         uploadSignal.throwIfAborted();
       }
       if (sentImages.length || mode) {
         const wanted = new Set([...sentImages.map(image => image.id), ...mode?.drafts.values() ?? []]);
         sentImages = (await imageStore.list(current.sessionId)).filter(image => wanted.has(image.id));
-        if (!question && !draft.selections.length && !sentImages.length) throw new Error('选中的图片已移除，请重新选择。');
+        if (!question && !draft.selections.length && !sentImages.length) throw new Error(uiText('image.removed'));
         submittedImages.set(current.sessionId, new Set(sentImages.map(image => image.id)));
       }
       const selectedRegions = sentImages.flatMap(image => image.source?.regionId ? [image.source.regionId] : []);
@@ -2297,7 +2382,7 @@ async function main(signal: AbortSignal) {
         const removed = new Set(await http.removedImageDraftRegions(current.sessionId, selectedRegions));
         for (const image of sentImages) if (image.source?.regionId && removed.has(image.source.regionId)) await imageStore.remove(current.sessionId, image.id);
         sentImages = sentImages.filter(image => !image.source?.regionId || !removed.has(image.source.regionId));
-        if (!question && !draft.selections.length && !sentImages.length) throw new Error('选中的截图已移除，请重新选择。');
+        if (!question && !draft.selections.length && !sentImages.length) throw new Error(uiText('capture.removed'));
         submittedImages.set(current.sessionId, new Set(sentImages.map(image => image.id)));
       }
       const owner = sentImages.length || sentDocuments.length ? await (lease = sessions.retain(current.sessionId, { source: 'assistantView', signal })).ready : current;
@@ -2348,7 +2433,7 @@ async function main(signal: AbortSignal) {
           .then(() => { if (!signal.aborted && editorSessionId === current.sessionId) return refreshImages(current.sessionId); }));
         cleanup = Promise.allSettled(jobs).then(async outcomes => {
           if (!signal.aborted && outcomes.some(outcome => outcome.status === 'rejected')) {
-            const message = '消息已接收，但部分附件草稿未能清理。请查看聊天记录并移除已发送的附件，避免重复发送。';
+            const message = uiText('draft.cleanupIncomplete');
             imageErrors.set(current.sessionId, { kind: 'submission', message });
             renderControls();
           }
@@ -2384,12 +2469,12 @@ async function main(signal: AbortSignal) {
       // Present this exact official error with the user's Stop intent. Aborting
       // the local RPC does not establish whether the Host accepted the message.
       if (stoppedWaiting && error && typeof error === 'object') handledPromptErrors.add(error);
-      const message = accepted ? '消息已经发送，但图片草稿未能清理。请查看聊天记录并移除已发送的缩略图，避免重复发送。'
+      const message = accepted ? uiText('image.cleanupIncomplete')
         : upload.signal.aborted ? uiText(stoppedWaiting
-          ? '已停止等待，草稿已保留。请先查看聊天记录，确认消息是否已接收后再发送。'
-          : '附件发送已取消，草稿已保留。') : error instanceof AssistantUiError ? sendFailureNotice(error)
-          : error instanceof Error && [sessionSyncNotice, archivedSessionNotice].includes(error.message) ? error.message : echoOwnsPreviews ? sendFailureNotice(error)
-          : uiText('消息尚未提交，附件或引用未能准备完成。请检查材料和连接后重试；草稿已保留。');
+          ? 'send.stoppedWaiting'
+          : 'send.attachmentCancelled')
+        : error instanceof AssistantUiError || error === syncInterrupted || error === sessionArchived || echoOwnsPreviews
+          ? sendFailureNotice(error) : uiText('send.attachmentNotReady');
       if (sentImages.length) imageErrors.set(current.sessionId, { kind: 'submission', message,
         ...!accepted && !upload.signal.aborted && echoOwnsPreviews && refusalRoute && !refusalRouteChanged
           && error && typeof error === 'object' && knownSubmissionRefusal(error)
@@ -2434,11 +2519,12 @@ async function main(signal: AbortSignal) {
       .catch(error => {
         if (stops.get(current.sessionId) === intent) {
           stops.delete(current.sessionId);
-          if (binding === current) operationError = unconfirmedStopNotice;
+          if (binding === current) operationError = uiText('answer.stopUnconfirmed');
         }
       }).finally(renderControls);
   });
   input.addEventListener('input', () => {
+    editGroup.hidden = true;
     // Typing into a temporary focus anchor is a newer user choice too.
     ++focusSerial;
     if (editorSessionId) writeDraft(draftStorage, editorSessionId, compactInput.value);
@@ -2448,7 +2534,7 @@ async function main(signal: AbortSignal) {
   browserMode.addEventListener('click', () => {
     if (browserMode.disabled) return;
     const next = browserActionGesture(compactInput.value) ? compactInput.value.replace(/^\s*\/browser-use\s*/, '') : `/browser-use ${compactInput.value}`;
-    if (next.length > TEXT_DRAFT_LIMITS.characters) { operationError = '问题过长，未添加网页操作指令。'; renderControls(); return; }
+    if (next.length > TEXT_DRAFT_LIMITS.characters) { operationError = uiText('question.actionTooLong'); renderControls(); return; }
     compactInput.value = next;
     closePicker();
     input.dispatchEvent(new Event('input', { bubbles: true })); input.focus({ preventScroll: true });
@@ -2465,7 +2551,7 @@ async function main(signal: AbortSignal) {
       .map(item => item.getAsFile()).filter((file): file is File => file !== null);
     if (!files.length) return;
     event.preventDefault();
-    void addImages(files.map(file => ({ blob: file, name: file.name || '粘贴的图片.png', source: { kind: 'clipboard', capturedAt: new Date().toISOString() } })));
+    void addImages(files.map(file => ({ blob: file, name: file.name || uiText('image.pastedName'), source: { kind: 'clipboard', capturedAt: new Date().toISOString() } })));
   });
   captureRegion.addEventListener('click', () => { if (liveBrowser?.canCaptureMultipleRegions) void selectRegions(); else void addImages([], true); });
   for (const strip of [imageItems, quoteItems]) strip.addEventListener('wheel', event => {
@@ -2486,7 +2572,7 @@ async function main(signal: AbortSignal) {
     if (region && mode) { mode.removed.add(region); mode.drafts.delete(region); void mode.picker?.remove(region).catch(() => { mode.lifetime.abort(); }); }
     imageUploads.get(id)?.abort();
     void imageStore.remove(id, imageId).then(async () => { await persistAttachmentEdit(id); imageErrors.delete(id); if (editorSessionId === id) return refreshImages(id, true); })
-      .catch(error => { if (editorSessionId === id && !signal.aborted) { operationError = error instanceof Error ? error.message : uiText('图片未能移除。'); renderControls(); } });
+      .catch(error => { if (editorSessionId === id && !signal.aborted) { operationError = error instanceof Error ? error.message : uiText('image.removeFailed'); renderControls(); } });
   });
   function deliverMenuQuotes() {
     if (exclusiveWorkspace() || workspaceChanging) return;
@@ -2511,11 +2597,11 @@ async function main(signal: AbortSignal) {
         const quote = parseBrowserSelection(raw, id);
         let added = false;
         try { appendDraftSelection(draftStorage, id, compactInput.value, quote); operationError = undefined; added = true; }
-        catch (error) { retire(); operationError = error instanceof Error ? error.message : uiText('引用未能加入。'); }
+        catch (error) { retire(); operationError = error instanceof Error ? error.message : uiText('quote.addFailed'); }
         renderQuoteDraft(); input.focus({ preventScroll: true });
         if (added) {
           const shared = await changeSharing(quote.document.tabId, true, quote.selectionId);
-          if (!shared && !browserDisposed && editorSessionId === id && !operationError) operationError = '引用已添加，但来源标签页共享未能确认，请通过＋检查。';
+          if (!shared && !browserDisposed && editorSessionId === id && !operationError) operationError = uiText('quote.shareUnconfirmed');
         }
       }
       if (captureOperation === operation) {
@@ -2540,7 +2626,7 @@ async function main(signal: AbortSignal) {
         }
       }
       if (captureOperation === operation && !browserDisposed && !lifetime.aborted && editorSessionId === id && liveBrowser?.selectionKey === key && !handled()) {
-        operationError = error instanceof Error ? error.message : uiText('未取得选中文字，请在网页正文中重新选择。');
+        operationError = error instanceof Error ? error.message : uiText('quote.empty');
         if (error instanceof BrowserSelectionError && error.code) {
           retire(); quoteAttempts.delete(`${id}:${intentId}`);
         }
@@ -2573,7 +2659,7 @@ async function main(signal: AbortSignal) {
       creatingConversation = true; operationError = undefined; newChat.disabled = true; addPages.disabled = true; renderSharedPage(); renderControls();
       void http.newBrowserConversation(id, key).then(state => { if (!browserDisposed) applyBrowserState(state); })
         .catch(() => {
-          if (!browserDisposed && liveBrowser?.selectionKey === key) operationError = uiText('新对话未能确认，请检查当前聊天后重试。');
+          if (!browserDisposed && liveBrowser?.selectionKey === key) operationError = uiText('chat.newUnconfirmed');
         }).finally(() => {
           creatingConversation = false;
           if (!browserDisposed) { closePicker(); renderSharedPage(); renderControls(); deliverMenuQuotes(); }
@@ -2592,7 +2678,7 @@ async function main(signal: AbortSignal) {
     renderHistory();
     if (!key) return;
     void http.openBrowserHistory(id, key, fromSharedOffer).catch(() => {
-      if (!browserDisposed && liveBrowser?.selectionKey === key) report(uiText('旧对话未能打开，请重试。'), true);
+      if (!browserDisposed && liveBrowser?.selectionKey === key) report(uiText('chat.reopenFailed'), true);
     });
   }
   workspaceMode.addEventListener('click', () => {
@@ -2613,7 +2699,7 @@ async function main(signal: AbortSignal) {
     disposeViewListeners();
     void http.dispose(); void page.dispose();
   }, { once: true });
-  showLoading(uiText('正在准备助手…'));
+  showLoading(uiText('assistant.preparing'));
   await startupStep('STARTUP_SESSION_UNAVAILABLE', () => sessions.refresh());
   archivedSessions = new Set(await startupStep('STARTUP_SESSION_UNAVAILABLE', () => http.archivedSessions()));
   archiveReady = true;
@@ -2626,7 +2712,7 @@ async function main(signal: AbortSignal) {
       const id = binding!.sessionId;
       const previous = await http.conversationView(signal);
       const confirmed = await confirmWorkspaceView(http, id, previous.stamp);
-      if (binding?.sessionId !== id || !sessionReady(binding)) throw Error('当前对话已变化，请重新打开助手。');
+      if (binding?.sessionId !== id || !sessionReady(binding)) throw Error(uiText('chat.changed'));
       workspaceView = confirmed;
       applyBrowserState(await http.browserState());
     });

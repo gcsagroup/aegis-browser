@@ -2083,7 +2083,11 @@ TEST_F(AegisAgentServiceTest,
   ASSERT_TRUE(run_result.Get<2>());
   EXPECT_EQ(run_result.Get<2>()->outcome, "completed");
   EXPECT_THAT(run_result.Get<2>()->summary,
-              HasSubstr("浏览器操作均已完成并通过核对"));
+              HasSubstr(AgentUiText(
+                  TestingBrowserProcess::GetGlobal()->GetApplicationLocale())(
+                  "浏览器操作均已完成并通过核对",
+                  "completed and verified all planned actions",
+                  "瀏覽器已完成並核對計畫中的所有操作")));
   EXPECT_TRUE(run_result.Get<2>()->source_urls.empty());
   EXPECT_EQ(task->state(), AgentTaskState::kCompleted);
   EXPECT_EQ(task->model_calls_used(), 3);
@@ -2448,7 +2452,12 @@ TEST_F(AegisAgentServiceTest,
     const auto* summary = service->GetCompletionSummary(task->id());
     ASSERT_TRUE(summary);
     if (scenario == 0) {
-      EXPECT_THAT(summary->summary, HasSubstr("已撤销本次收藏整理"));
+      EXPECT_THAT(
+          summary->summary,
+          HasSubstr(AgentUiText(
+              TestingBrowserProcess::GetGlobal()->GetApplicationLocale())(
+              "已撤销本次收藏整理", "Bookmark changes undone",
+              "已復原本次書籤整理")));
     } else {
       EXPECT_EQ(summary->summary, "原整理已完成");
     }
@@ -3438,17 +3447,21 @@ TEST_F(AegisAgentServiceTest,
     ASSERT_EQ(original.ClaimDueMonitors(now).size(), 1u);
     ASSERT_TRUE(original.MarkMonitorFinished(task_id, monitor.monitor_id,
                                              /*success=*/true, now));
-    FlushTaskStore(&original);
+    ASSERT_NO_FATAL_FAILURE(FlushTaskStore(&original));
     original.Shutdown();
-    FlushTaskStore(&original);
+    ASSERT_NO_FATAL_FAILURE(FlushTaskStore(&original));
   }
 
+  // Flush 只排在已提交的写入之后。旧服务析构才会排队关闭 SQLite，
+  // 必须等它真正释放文件，才能检查磁盘内容并用同一资料模拟重启。
+  DrainTaskRunners();
   std::string database_bytes;
   ASSERT_TRUE(base::ReadFileToString(database, &database_bytes));
+  ASSERT_FALSE(database_bytes.empty());
   EXPECT_EQ(database_bytes.find("/private-session-path"), std::string::npos);
 
   AegisAgentService recovered(profile_);
-  FlushTaskStore(&recovered);
+  ASSERT_NO_FATAL_FAILURE(FlushTaskStore(&recovered));
   EXPECT_TRUE(recovered.GetMonitors(task_id).empty());
   recovered.Shutdown();
 }

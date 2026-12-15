@@ -8,7 +8,7 @@ public enum SearchEngine: String, CaseIterable, Codable, Sendable {
         case .duckDuckGo: "DuckDuckGo"
         case .google: "Google"
         case .bing: "Bing"
-        case .baidu: "百度"
+        case .baidu: AegisLocalization.additional("百度")
         case .custom: AegisLocalization.string("自定义搜索")
         }
     }
@@ -30,13 +30,45 @@ public enum SitePermission: String, CaseIterable, Codable, Sendable {
     public var title: String { self == .ask ? AegisLocalization.string("每次询问") : AegisLocalization.string("阻止") }
 }
 
+public enum SiteFingerprintMode: String, CaseIterable, Codable, Sendable {
+    case follow, fixed, launch, off
+
+    public var title: String {
+        switch self {
+        case .follow: AegisLocalization.string("跟随全局")
+        case .fixed: AegisLocalization.string("本站固定")
+        case .launch: AegisLocalization.string("每次启动随机")
+        case .off: AegisLocalization.string("本站关闭")
+        }
+    }
+}
+
 public struct SitePreferences: Codable, Equatable, Sendable {
     public var zoom: Double? = nil
     public var desktop: Bool? = nil
+    public var userAgent: String? = nil
+
+    public static func acceptsUserAgent(_ value: String) -> Bool {
+        value.utf8.count <= 256 && value.utf8.allSatisfy { (32...126).contains($0) }
+    }
     public var javaScript: Bool? = nil
     public var markdownPreview: Bool? = nil
     public var hardenedSecurity: Bool? = nil
     public var strictFingerprinting: Bool? = nil
+    // 旧版的严格拦截单独保留。只有选择固定样本时才写入随机值。
+    private var fingerprintSampling: SiteFingerprintMode?
+    fileprivate(set) var fixedFingerprintID: UUID?
+    public var fingerprintMode: SiteFingerprintMode {
+        get { fingerprintSampling ?? (strictFingerprinting == false ? .off : .follow) }
+        set {
+            if newValue == .fixed {
+                if fixedFingerprintID == nil { fixedFingerprintID = UUID() }
+            } else { fixedFingerprintID = nil }
+            fingerprintSampling = newValue == .follow || newValue == .off ? nil : newValue
+            strictFingerprinting = newValue == .follow ? nil : false
+        }
+    }
+
     public var blocksGeolocation: Bool? = nil
     /// 兼容旧版本保存的内置城市标识，与桌面版使用同一组。
     public var privacyCity: String? = nil
@@ -68,6 +100,7 @@ public struct BrowserPreferenceValues: Codable, Equatable, Sendable {
     public var hardenedSecurity: Bool? = nil
     public var strictFingerprinting: Bool? = nil
     public var automaticFilterUpdates = false
+    public var cleanTrackingCookies: Bool? = nil
     public var sites: [String: SitePreferences] = [:]
     public var environmentPresets: [SiteEnvironmentPreset]? = nil
     public init() { }
@@ -90,14 +123,59 @@ public struct BrowserPreferenceValues: Codable, Equatable, Sendable {
 }
 
 public enum BrowserPreferenceError: LocalizedError {
-    case invalidSearch, invalidHomepage, invalidSite, tooManySites
+    case invalidSearch, invalidHomepage, invalidSite, invalidUserAgent, tooManySites
     public var errorDescription: String? {
         switch self {
         case .invalidSearch: AegisLocalization.string("搜索模板必须是 HTTPS 地址，并在查询参数中包含一次 {searchTerms}。")
         case .invalidHomepage: AegisLocalization.string("主页必须是有效的 HTTP 或 HTTPS 地址，不能包含账号或密码。")
+        case .invalidUserAgent: "User Agent · ASCII 32–126 · ≤ 256"
         case .invalidSite: AegisLocalization.string("只能为 HTTP 或 HTTPS 网站保存设置。")
         case .tooManySites: AegisLocalization.string("网站设置已达到 200 项，请先移除不用的设置。")
         }
+    }
+}
+
+/// 普通浏览中由用户确认保存的页面入口，和系统主屏幕安装相互独立。
+public struct SavedWebApplication: Codable, Identifiable, Equatable, Sendable {
+    public let id: URL
+    public let name: String
+    public let startURL: URL
+    public let scope: URL
+
+    public static func isSecure(_ url: URL) -> Bool {
+        guard BrowserPreferences.origin(url) != nil, url.absoluteString.utf8.count <= 4096 else { return false }
+        #if DEBUG && targetEnvironment(simulator)
+        if url.scheme == "http" && url.host == "127.0.0.1" { return true }
+        #endif
+        return url.scheme == "https"
+    }
+
+    @MainActor public init(id: URL, name: String, startURL: URL, scope: URL) throws {
+        guard let safeID = WorkspaceStore.persistableURLs([id]).first,
+              let safeStart = WorkspaceStore.persistableURLs([startURL]).first else {
+            throw BrowserPreferenceError.invalidSite
+        }
+        self.id = safeID
+        self.name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+        self.startURL = safeStart
+        self.scope = scope
+        guard isValid else { throw BrowserPreferenceError.invalidSite }
+    }
+
+    @MainActor var isValid: Bool {
+        guard !name.isEmpty, name.count <= 80, Self.isSecure(startURL),
+              !name.unicodeScalars.contains(where: { $0.properties.isBidiControl || CharacterSet.controlCharacters.contains($0) }),
+              WorkspaceStore.persistableURLs([id, startURL]) == [id, startURL],
+              let origin = BrowserPreferences.origin(startURL), BrowserPreferences.origin(id) == origin,
+              [id, startURL, scope].allSatisfy({ $0.absoluteString.utf8.count <= 4096 }),
+              id.fragment == nil, scope.query == nil, scope.fragment == nil else { return false }
+        return contains(startURL)
+    }
+
+    public func contains(_ url: URL) -> Bool {
+        guard let origin = BrowserPreferences.origin(scope), BrowserPreferences.origin(url) == origin else { return false }
+        let root = scope.standardized.path(percentEncoded: true)
+        return url.standardized.path(percentEncoded: true).hasPrefix(root)
     }
 }
 
@@ -114,6 +192,42 @@ public final class BrowserPreferences: ObservableObject {
     }
     private let defaults: UserDefaults
     private let key = "browser.preferences.v1"
+    private static let webAppsKey = "browser.saved-web-applications.v1"
+    @Published public private(set) var webApplications: [SavedWebApplication] = []
+
+    public private(set) var webApplicationsUnreadable = false
+
+    public func saveWebApplication(_ item: SavedWebApplication, from tab: BrowserTab) throws {
+        guard item.isValid, tab.preferences === self, !tab.profile.isPrivate, tab.protectionIncident == nil, !tab.isDisposed, !tab.isLoading,
+              let current = tab.liveCommittedDocumentURL, tab.webView.url == current,
+              Self.origin(item.startURL) == Self.origin(current) else { throw BrowserPreferenceError.invalidSite }
+        let others = webApplications.filter { $0.id != item.id }
+        guard others.count < 64 else { throw BrowserPreferenceError.tooManySites }
+        try setWebApplications([item] + others)
+    }
+
+    public func forgetWebApplication(_ app: SavedWebApplication) throws {
+        try setWebApplications(webApplications.filter { $0 != app })
+    }
+
+    private func setWebApplications(_ items: [SavedWebApplication]) throws {
+        guard !webApplicationsUnreadable else { throw BrowserPreferenceError.invalidSite }
+        let data = try JSONEncoder().encode(items)
+        guard data.count <= 512_000 else { throw BrowserPreferenceError.tooManySites }
+        if items.isEmpty { defaults.removeObject(forKey: Self.webAppsKey) }
+        else { defaults.set(data, forKey: Self.webAppsKey) }
+        webApplications = items
+    }
+
+    let cookieCleaner = TrackingCookieCleaner()
+
+    public func forgetPageWatches(window: UUID) {
+        defaults.removeObject(forKey: SavedPageWatches.storageKey(window))
+    }
+
+    func makePageWatches(window: UUID) -> SavedPageWatches {
+        SavedPageWatches(window: window, defaults: defaults)
+    }
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -126,11 +240,23 @@ public final class BrowserPreferences: ObservableObject {
                 self.errorPresentation = .resource("浏览设置无法读取，暂用默认值。原设置已保留，保存新设置前请先检查。")
             }
         } else { values = BrowserPreferenceValues() }
+        cookieCleaner.enabled = values.cleanTrackingCookies == true
+        if let raw = defaults.object(forKey: Self.webAppsKey) {
+            guard let data = raw as? Data, data.count <= 512_000,
+                  let apps = try? JSONDecoder().decode([SavedWebApplication].self, from: data),
+                  apps.count <= 64, Set(apps.map(\.id)).count == apps.count,
+                  apps.allSatisfy({ $0.isValid }) else {
+                webApplicationsUnreadable = true
+                return
+            }
+            webApplications = apps
+        }
     }
 
     public func save(_ proposed: BrowserPreferenceValues) throws {
         let next = try Self.validated(proposed)
         defaults.set(try JSONEncoder().encode(next), forKey: key)
+        cookieCleaner.enabled = next.cleanTrackingCookies == true
         values = next; error = nil
     }
 
@@ -146,7 +272,7 @@ public final class BrowserPreferences: ObservableObject {
         apply(\.zoom); apply(\.desktop); apply(\.javaScript); apply(\.allowPopups)
         apply(\.requireMediaGesture); apply(\.saveHistory); apply(\.linkSanitization)
         apply(\.phishingProtection); apply(\.miningProtection); apply(\.fingerprintProtection)
-        apply(\.hardenedSecurity); apply(\.strictFingerprinting); apply(\.automaticFilterUpdates)
+        apply(\.hardenedSecurity); apply(\.strictFingerprinting); apply(\.automaticFilterUpdates); apply(\.cleanTrackingCookies)
         for origin in Set(baseline.sites.keys).union(draft.sites.keys) where draft.sites[origin] != baseline.sites[origin] {
             if let site = draft.sites[origin] {
                 next.sites[origin] = Self.merging(site, since: baseline.sites[origin] ?? SitePreferences(),
@@ -168,8 +294,13 @@ public final class BrowserPreferences: ObservableObject {
         func apply<Value: Equatable>(_ key: WritableKeyPath<SitePreferences, Value>) {
             if draft[keyPath: key] != baseline[keyPath: key] { next[keyPath: key] = draft[keyPath: key] }
         }
-        apply(\.zoom); apply(\.desktop); apply(\.javaScript); apply(\.markdownPreview)
-        apply(\.hardenedSecurity); apply(\.strictFingerprinting); apply(\.camera); apply(\.microphone)
+        apply(\.zoom); apply(\.desktop); apply(\.userAgent); apply(\.javaScript); apply(\.markdownPreview)
+        apply(\.hardenedSecurity); apply(\.camera); apply(\.microphone)
+        if draft.fingerprintMode != baseline.fingerprintMode || draft.strictFingerprinting != baseline.strictFingerprinting {
+            next.fingerprintMode = draft.fingerprintMode
+            next.fixedFingerprintID = draft.fixedFingerprintID
+            next.strictFingerprinting = draft.strictFingerprinting
+        }
         apply(\.blocksGeolocation)
         if draft.privacyCity != baseline.privacyCity || draft.environment != baseline.environment || draft.environmentPresetID != baseline.environmentPresetID {
             next.privacyCity = draft.privacyCity
@@ -193,6 +324,7 @@ public final class BrowserPreferences: ObservableObject {
 
     public func setPrivacyCity(_ cityId: String?, for url: URL) throws {
         var site = self.site(for: url)
+        if SiteEnvironmentCity.find(cityId) != nil { site.fingerprintMode = .off }
         site.privacyCity = cityId
         site.environment = nil
         site.environmentPresetID = nil
@@ -283,6 +415,11 @@ public final class BrowserPreferences: ObservableObject {
         next.zoom = next.zoom.isFinite ? min(2, max(0.5, next.zoom)) : 1
         for (originKey, var site) in next.sites {
             guard let url = URL(string: originKey), origin(url) == originKey else { throw BrowserPreferenceError.invalidSite }
+            if let agent = site.userAgent {
+                guard SitePreferences.acceptsUserAgent(agent) else { throw BrowserPreferenceError.invalidUserAgent }
+                let normalized = agent.trimmingCharacters(in: .whitespaces)
+                site.userAgent = normalized.isEmpty ? nil : normalized
+            }
             if let zoom = site.zoom { site.zoom = zoom.isFinite ? min(2, max(0.5, zoom)) : 1 }
             next.sites[originKey] = site
         }
@@ -294,28 +431,27 @@ public struct SiteEnvironmentCity: Identifiable, Sendable {
     public let id: String
     public let regionName: String
     public let cityName: String
-    private let languageLabel: String
-    public var label: String { [regionName, cityName, languageLabel].joined(separator: " · ") }
+    public var label: String { [regionName, cityName, language].joined(separator: " · ") }
     public let timeZone: String
     public let language: String
     public let latitude: Double
     public let longitude: Double
 
     public static let all: [SiteEnvironmentCity] = [
-        .init(id: "shanghai", regionName: "亚洲", cityName: "上海", languageLabel: "简体中文", timeZone: "Asia/Shanghai", language: "zh-CN", latitude: 31.230, longitude: 121.474),
-        .init(id: "taipei", regionName: "亚洲", cityName: "台北", languageLabel: "繁體中文", timeZone: "Asia/Taipei", language: "zh-TW", latitude: 25.033, longitude: 121.565),
-        .init(id: "tokyo", regionName: "亚洲", cityName: "东京", languageLabel: "日本語", timeZone: "Asia/Tokyo", language: "ja", latitude: 35.681, longitude: 139.767),
-        .init(id: "seoul", regionName: "亚洲", cityName: "首尔", languageLabel: "한국어", timeZone: "Asia/Seoul", language: "ko", latitude: 37.566, longitude: 126.978),
-        .init(id: "singapore", regionName: "亚洲", cityName: "新加坡", languageLabel: "English", timeZone: "Asia/Singapore", language: "en", latitude: 1.352, longitude: 103.820),
-        .init(id: "london", regionName: "欧洲", cityName: "伦敦", languageLabel: "English", timeZone: "Europe/London", language: "en", latitude: 51.507, longitude: -0.128),
-        .init(id: "paris", regionName: "欧洲", cityName: "巴黎", languageLabel: "Français", timeZone: "Europe/Paris", language: "fr", latitude: 48.857, longitude: 2.352),
-        .init(id: "berlin", regionName: "欧洲", cityName: "柏林", languageLabel: "Deutsch", timeZone: "Europe/Berlin", language: "de", latitude: 52.520, longitude: 13.405),
-        .init(id: "cairo", regionName: "非洲", cityName: "开罗", languageLabel: "English", timeZone: "Africa/Cairo", language: "en", latitude: 30.044, longitude: 31.236),
-        .init(id: "johannesburg", regionName: "非洲", cityName: "约翰内斯堡", languageLabel: "English", timeZone: "Africa/Johannesburg", language: "en", latitude: -26.205, longitude: 28.050),
-        .init(id: "new_york", regionName: "北美洲", cityName: "纽约", languageLabel: "English", timeZone: "America/New_York", language: "en", latitude: 40.713, longitude: -74.006),
-        .init(id: "los_angeles", regionName: "北美洲", cityName: "洛杉矶", languageLabel: "English", timeZone: "America/Los_Angeles", language: "en", latitude: 34.052, longitude: -118.244),
-        .init(id: "mexico_city", regionName: "北美洲", cityName: "墨西哥城", languageLabel: "Español", timeZone: "America/Mexico_City", language: "es", latitude: 19.433, longitude: -99.133),
-        .init(id: "sydney", regionName: "大洋洲", cityName: "悉尼", languageLabel: "English", timeZone: "Australia/Sydney", language: "en", latitude: -33.869, longitude: 151.209),
+        .init(id: "shanghai", regionName: "亚洲", cityName: "上海", timeZone: "Asia/Shanghai", language: "zh-CN", latitude: 31.230, longitude: 121.474),
+        .init(id: "taipei", regionName: "亚洲", cityName: "台北", timeZone: "Asia/Taipei", language: "zh-TW", latitude: 25.033, longitude: 121.565),
+        .init(id: "tokyo", regionName: "亚洲", cityName: "东京", timeZone: "Asia/Tokyo", language: "ja-JP", latitude: 35.681, longitude: 139.767),
+        .init(id: "seoul", regionName: "亚洲", cityName: "首尔", timeZone: "Asia/Seoul", language: "ko-KR", latitude: 37.566, longitude: 126.978),
+        .init(id: "singapore", regionName: "亚洲", cityName: "新加坡", timeZone: "Asia/Singapore", language: "en-SG", latitude: 1.352, longitude: 103.820),
+        .init(id: "london", regionName: "欧洲", cityName: "伦敦", timeZone: "Europe/London", language: "en-GB", latitude: 51.507, longitude: -0.128),
+        .init(id: "paris", regionName: "欧洲", cityName: "巴黎", timeZone: "Europe/Paris", language: "fr-FR", latitude: 48.857, longitude: 2.352),
+        .init(id: "berlin", regionName: "欧洲", cityName: "柏林", timeZone: "Europe/Berlin", language: "de-DE", latitude: 52.520, longitude: 13.405),
+        .init(id: "cairo", regionName: "非洲", cityName: "开罗", timeZone: "Africa/Cairo", language: "en-EG", latitude: 30.044, longitude: 31.236),
+        .init(id: "johannesburg", regionName: "非洲", cityName: "约翰内斯堡", timeZone: "Africa/Johannesburg", language: "en-ZA", latitude: -26.205, longitude: 28.050),
+        .init(id: "new_york", regionName: "北美洲", cityName: "纽约", timeZone: "America/New_York", language: "en-US", latitude: 40.713, longitude: -74.006),
+        .init(id: "los_angeles", regionName: "北美洲", cityName: "洛杉矶", timeZone: "America/Los_Angeles", language: "en-US", latitude: 34.052, longitude: -118.244),
+        .init(id: "mexico_city", regionName: "北美洲", cityName: "墨西哥城", timeZone: "America/Mexico_City", language: "es-MX", latitude: 19.433, longitude: -99.133),
+        .init(id: "sydney", regionName: "大洋洲", cityName: "悉尼", timeZone: "Australia/Sydney", language: "en-AU", latitude: -33.869, longitude: 151.209),
     ]
 
     public static func find(_ id: String?) -> SiteEnvironmentCity? {

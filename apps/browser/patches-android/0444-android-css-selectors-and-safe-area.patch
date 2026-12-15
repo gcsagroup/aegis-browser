@@ -1,0 +1,51 @@
+From c0732a60f62a2ca276cc9987a7d0142c2f151aaa Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:16:47 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E4=BD=BF=E7=94=A8=E7=BB=9F?=
+ =?UTF-8?q?=E4=B8=80=E7=9A=84=E5=B1=9E=E6=80=A7=E9=80=89=E6=8B=A9=E5=99=A8?=
+ =?UTF-8?q?=E5=BC=95=E5=8F=B7=E5=92=8C=E7=B3=BB=E7=BB=9F=E5=AE=89=E5=85=A8?=
+ =?UTF-8?q?=E5=8C=BA=E5=9F=9F?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/aegis.css       | 6 +++---
+ chrome/browser/resources/aegis_agent/agent.css | 2 +-
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index 408722c64cd2a6ae34a092376fd77fe1c4069514..b1dd4fea41bb62336796e792f05b8b2439864225 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -978,14 +978,14 @@ body.mobile-settings-shell {
+   .mobile-settings .model-footer button { flex-basis: 100%; }
+ }
+ 
+-.mobile-settings.native-detail[data-detail="network"] #account-quota-settings:not([hidden]) {
++.mobile-settings.native-detail[data-detail='network'] #account-quota-settings:not([hidden]) {
+   display: flex;
+   flex-direction: column;
+ }
+ 
+-.mobile-settings.native-detail[data-detail="network"] #websiteAcceleration { order: -1; }
++.mobile-settings.native-detail[data-detail='network'] #websiteAcceleration { order: -1; }
+ 
+-.mobile-settings.native-detail[data-detail="account"] #websiteAcceleration { display: none; }
++.mobile-settings.native-detail[data-detail='account'] #websiteAcceleration { display: none; }
+ 
+ .mobile-settings #browser-agent-status:empty { display: none; }
+ 
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index 630685150183b345dd7c3e06e11af86b0210b531..858c65ba7cf6124081ca873ef459b747bb1c10ad 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -1075,7 +1075,7 @@ body.mobile-agent-shell #disabled-banner button { background: var(--surface);
+ 
+ body.mobile-agent-shell :is(#mobile-latest, #stop-button) {
+   position: sticky;
+-  top: env(safe-area-inset-top, 0px);
++  top: env(safe-area-inset-top);
+   background: var(--surface);
+   z-index: 5;
+ }

@@ -15,7 +15,7 @@ struct AccessReadyBetaNodesLink: View {
             NavigationLink {
                 AccessReadyBetaNodesView(catalogue: catalogue)
             } label: {
-                Text("测试节点", tableName: "AccessTestNode")
+                Text(browserKey: "测试节点", table: "AccessTestNode")
             }
             .accessibilityIdentifier("access-ready-beta-nodes")
         }
@@ -59,23 +59,23 @@ private struct AccessReadyBetaNodesView: View {
                 Button {
                     showImport = true
                 } label: {
-                    Text("导入节点", tableName: "AccessTestNode")
+                    Text(browserKey: "导入节点", table: "AccessTestNode")
                 }
                 .accessibilityIdentifier("access-ready-beta-import")
                 if catalogue.canRestoreReadyPresets {
                     Button {
                         catalogue.restoreReadyPresets()
                     } label: {
-                        Text("恢复内置节点", tableName: "AccessTestNode")
+                        Text(browserKey: "恢复内置节点", table: "AccessTestNode")
                     }
                     .accessibilityIdentifier("access-ready-beta-restore")
                 }
                 if catalogue.readyNodeSaveFailed {
-                    Text("暂时无法访问节点安全存储。", tableName: "AccessTestNode").foregroundStyle(.secondary)
+                    Text(browserKey: "暂时无法访问节点安全存储。", table: "AccessTestNode").foregroundStyle(.secondary)
                 }
             }
         }
-        .navigationTitle(Text("测试节点", tableName: "AccessTestNode"))
+        .navigationTitle(Text(browserKey: "测试节点", table: "AccessTestNode"))
         .toolbar {
             if !catalogue.entries.isEmpty {
                 EditButton()
@@ -98,7 +98,7 @@ private struct AccessReadyBetaImportView: View {
     var body: some View {
         Form {
             Section {
-                SecureField(text: $input) { Text("单条节点分享链接", tableName: "AccessTestNode") }
+                SecureField(text: $input) { Text(browserKey: "单条节点分享链接", table: "AccessTestNode") }
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .privacySensitive()
@@ -116,7 +116,7 @@ private struct AccessReadyBetaImportView: View {
                         error = LocalizedStringResource("请输入一条支持的 VLESS、VMess、Trojan 或 Hysteria2 分享链接。", table: "AccessTestNode")
                     }
                 } label: {
-                    Text("预览", tableName: "AccessTestNode")
+                    Text(browserKey: "预览", table: "AccessTestNode")
                 }
                 .disabled(input.isEmpty)
             }
@@ -135,13 +135,13 @@ private struct AccessReadyBetaImportView: View {
                             self.error = LocalizedStringResource("暂时无法访问节点安全存储。", table: "AccessTestNode")
                         }
                     } label: {
-                        Text("应用", tableName: "AccessTestNode")
+                        Text(browserKey: "应用", table: "AccessTestNode")
                     }
                 }
             }
-            if let error { Text(error).foregroundStyle(.secondary) }
+            if let error { Text(verbatim: AegisLocalization.string(error)).foregroundStyle(.secondary) }
         }
-        .navigationTitle(Text("导入节点", tableName: "AccessTestNode"))
+        .navigationTitle(Text(browserKey: "导入节点", table: "AccessTestNode"))
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
         }
@@ -162,7 +162,7 @@ struct AccessTestNodeOptionsLink: View {
             NavigationLink {
                 AccessTestNodeProfilesView(isPrivate: isPrivate)
             } label: {
-                Text("Access 连接设置", tableName: "AccessTestNode")
+                Text(browserKey: "Access 连接设置", table: "AccessTestNode")
             }
             .accessibilityIdentifier("access-test-node-options")
         }
@@ -178,7 +178,7 @@ private struct AccessTestNodeProfilesView: View {
                 NavigationLink {
                     AccessTestNodeDetailView(isPrivate: isPrivate)
                 } label: {
-                    Text("3X-UI 测试 Profile", tableName: "AccessTestNode")
+                    Text(browserKey: "3X-UI 测试 Profile", table: "AccessTestNode")
                 }
                 .accessibilityIdentifier("access-test-profile")
             }
@@ -188,7 +188,7 @@ private struct AccessTestNodeProfilesView: View {
                 Text("流量管理")
             }
         }
-        .navigationTitle(Text("Access 连接设置", tableName: "AccessTestNode"))
+        .navigationTitle(Text(browserKey: "Access 连接设置", table: "AccessTestNode"))
     }
 }
 
@@ -213,7 +213,7 @@ private struct AccessTestNodeDetailView: View {
     var body: some View {
         Form {
             Section {
-                SecureField(text: $input) { Text("单条节点分享链接", tableName: "AccessTestNode") }
+                SecureField(text: $input) { Text(browserKey: "单条节点分享链接", table: "AccessTestNode") }
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .privacySensitive()
@@ -224,13 +224,13 @@ private struct AccessTestNodeDetailView: View {
                     editor.preview(input)
                     input = ""
                 } label: {
-                    Text("预览", tableName: "AccessTestNode")
+                    Text(browserKey: "预览", table: "AccessTestNode")
                 }
                 .disabled(input.isEmpty)
                 .accessibilityIdentifier("access-test-node-preview")
                 Button(action: startScan) {
                     Label {
-                        Text("扫描节点二维码", tableName: "AccessTestNode")
+                        Text(browserKey: "扫描节点二维码", table: "AccessTestNode")
                     } icon: {
                         Image(systemName: "qrcode.viewfinder")
                     }
@@ -240,26 +240,26 @@ private struct AccessTestNodeDetailView: View {
             }
             if let protocolName = editor.draftProtocolName {
                 Section {
-                    Text("3X-UI 测试节点", tableName: "AccessTestNode")
+                    Text(browserKey: "3X-UI 测试节点", table: "AccessTestNode")
                         .accessibilityIdentifier("access-test-node-redacted-preview")
                     Text(verbatim: protocolName)
                 } header: {
-                    Text("预览", tableName: "AccessTestNode")
+                    Text(browserKey: "预览", table: "AccessTestNode")
                 }
             }
             if editor.hasSavedNode {
-                Text("节点已保存。", tableName: "AccessTestNode")
+                Text(browserKey: "节点已保存。", table: "AccessTestNode")
                     .accessibilityIdentifier("access-test-node-saved")
                 Picker(selection: $transport) {
-                    Text("自动", tableName: "AccessTestNode").tag(AccessTestNodeTransport.automatic)
+                    Text(browserKey: "自动", table: "AccessTestNode").tag(AccessTestNodeTransport.automatic)
                     Text(verbatim: "HTTP CONNECT").tag(AccessTestNodeTransport.http)
                     Text(verbatim: "SOCKS5").tag(AccessTestNodeTransport.socks5)
                         .disabled(!AccessInternalSOCKSAdmission.current)
                 } label: {
-                    Text("本地入站", tableName: "AccessTestNode")
+                    Text(browserKey: "本地入站", table: "AccessTestNode")
                 }
                 .accessibilityIdentifier("access-test-node-transport")
-                TextField(text: $targetURL) { Text("测试网页 HTTPS URL", tableName: "AccessTestNode") }
+                TextField(text: $targetURL) { Text(browserKey: "测试网页 HTTPS URL", table: "AccessTestNode") }
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("access-test-page-url")
@@ -269,21 +269,21 @@ private struct AccessTestNodeDetailView: View {
                     page = session
                     Task { await session.open(url) }
                 } label: {
-                    Text("打开测试网页", tableName: "AccessTestNode")
+                    Text(browserKey: "打开测试网页", table: "AccessTestNode")
                 }
                 .disabled(URL(string: targetURL)?.scheme != "https")
                 .accessibilityIdentifier("access-test-page-open")
                 Button(role: .destructive) {
                     confirmsRemoval = true
                 } label: {
-                    Text("移除已保存的节点", tableName: "AccessTestNode")
+                    Text(browserKey: "移除已保存的节点", table: "AccessTestNode")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(.interaction, Rectangle())
                 }
                 .disabled(editor.scan != nil)
                 .accessibilityIdentifier("access-test-node-remove")
                 .confirmationDialog(
-                    Text("移除已保存的节点？", tableName: "AccessTestNode"),
+                    Text(browserKey: "移除已保存的节点？", table: "AccessTestNode"),
                     isPresented: $confirmsRemoval,
                     titleVisibility: .visible
                 ) {
@@ -291,25 +291,25 @@ private struct AccessTestNodeDetailView: View {
                         input = ""
                         editor.removeSavedNode()
                     } label: {
-                        Text("移除已保存的节点", tableName: "AccessTestNode")
+                        Text(browserKey: "移除已保存的节点", table: "AccessTestNode")
                     }
                     .accessibilityIdentifier("access-test-node-confirm-remove")
                     Button("取消", role: .cancel) {}
                 }
             }
             if editor.showsEmptyProfile {
-                Text("尚未保存节点。", tableName: "AccessTestNode")
+                Text(browserKey: "尚未保存节点。", table: "AccessTestNode")
                     .accessibilityIdentifier("access-test-node-empty")
             }
             if let error = editor.error {
-                Text(message(for: error)).foregroundStyle(.secondary)
+                Text(verbatim: AegisLocalization.string(message(for: error))).foregroundStyle(.secondary)
                     .accessibilityIdentifier("access-test-node-error")
             }
             Section {
                 Button {
                     editor.apply()
                 } label: {
-                    Text("应用", tableName: "AccessTestNode")
+                    Text(browserKey: "应用", table: "AccessTestNode")
                 }
                 .disabled(!editor.canApply || !input.isEmpty)
                 .accessibilityIdentifier("access-test-node-apply")
@@ -318,12 +318,12 @@ private struct AccessTestNodeDetailView: View {
                     input = ""
                     editor.discard()
                 } label: {
-                    Text("放弃更改", tableName: "AccessTestNode")
+                    Text(browserKey: "放弃更改", table: "AccessTestNode")
                 }
                 .accessibilityIdentifier("access-test-node-discard")
             }
         }
-        .navigationTitle(Text("3X-UI 测试 Profile", tableName: "AccessTestNode"))
+        .navigationTitle(Text(browserKey: "3X-UI 测试 Profile", table: "AccessTestNode"))
         .onAppear { editor.openProfile() }
         .onDisappear {
             cancelScan()
@@ -353,7 +353,7 @@ private struct AccessTestNodeDetailView: View {
                     presentedScan = nil
                 }
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle(Text("扫描节点二维码", tableName: "AccessTestNode"))
+                .navigationTitle(Text(browserKey: "扫描节点二维码", table: "AccessTestNode"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
@@ -480,7 +480,7 @@ private struct AccessTestNodePageView: View {
     let session: AccessTestNodePage
     var body: some View {
         VStack {
-            Text(LocalizedStringKey(session.status), tableName: "AccessTestNode")
+            Text(browserKey: session.status, table: "AccessTestNode")
                 .accessibilityIdentifier("access-test-page-status")
             if let endpoint = session.endpoint {
                 Text(verbatim: "\(endpoint.transport == .socks5 ? "SOCKS5" : "HTTP") · \(endpoint.port)").font(.caption)

@@ -1,0 +1,930 @@
+From c41aac84cdeff8c76f8bd2f4daa84b2c4bf26cba Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:24:15 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/aegis.css      |  29 ++++
+ chrome/browser/resources/aegis/aegis.html     |   4 +
+ chrome/browser/resources/aegis/aegis.ts       |  62 +++++++--
+ .../browser/resources/aegis_agent/agent.css   |  18 ++-
+ .../browser/resources/aegis_agent/agent.html  |   3 +-
+ chrome/browser/resources/aegis_agent/agent.ts |  70 ++++++++--
+ .../settings/aegis_page/aegis_page.html       |   6 +-
+ .../settings/aegis_page/aegis_page.ts         | 130 ++++++++++++++----
+ .../settings/aegis_page/assistant_models.ts   |  18 ++-
+ .../settings/aegis_page/settings_catalog.ts   |  10 +-
+ chrome/browser/resources/settings/route.ts    |  17 +--
+ chrome/browser/resources/settings/router.ts   |  13 +-
+ .../settings/settings_main/settings_main.ts   |   3 +-
+ .../settings/settings_menu/settings_menu.ts   |   8 +-
+ .../settings/settings_ui/settings_ui.ts       |  24 ++++
+ .../aegis_agent/assistant_side_panel_view.cc  |  24 +++-
+ 16 files changed, 353 insertions(+), 86 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/aegis.css b/chrome/browser/resources/aegis/aegis.css
+index b39a858b5ca573bbd3892c9c3bc8bc3ce81f0d04..5e85a33a680fc008a8e7fcabf84565d153ee14f3 100644
+--- a/chrome/browser/resources/aegis/aegis.css
++++ b/chrome/browser/resources/aegis/aegis.css
+@@ -1177,3 +1177,32 @@ body[data-settings] .field {
+ body[data-settings] .actions {
+   flex-wrap: wrap;
+ }
++
++#activity-filter:not([hidden]) {
++  align-items: center;
++  display: flex;
++  flex-wrap: wrap;
++  gap: 8px;
++  margin-block-end: 12px;
++}
++
++#activity-query {
++  background: var(--settings-paper, transparent);
++  border: 1px solid var(--settings-separator, currentColor);
++  border-radius: 8px;
++  color: inherit;
++  flex: 1 1 12rem;
++  font: inherit;
++  min-height: 36px;
++  min-width: 0;
++  padding-inline: 10px;
++}
++
++.event-target :is(time, small) {
++  color: var(--muted);
++  display: block;
++  font-size: 12px;
++  font-weight: 400;
++  margin-block-start: 3px;
++  overflow-wrap: anywhere;
++}
+diff --git a/chrome/browser/resources/aegis/aegis.html b/chrome/browser/resources/aegis/aegis.html
+index 315f7734b8d890c4b8dbad2196369af1df7e3ab7..2944794b678e6aac218b065ecd1ec4aebadc1dd6 100644
+--- a/chrome/browser/resources/aegis/aegis.html
++++ b/chrome/browser/resources/aegis/aegis.html
+@@ -54,6 +54,10 @@
+       <section class="activity" aria-label="$i18n{activityTitle}">
+         <h2>$i18n{activityTitle}</h2>
+         <p class="meta">$i18n{activityHint}</p>
++        <div id="activity-filter" hidden>
++          <input id="activity-query" type="search" autocomplete="off" spellcheck="false">
++          <span id="activity-match" class="meta" role="status"></span>
++        </div>
+         <ul id="activity-log" class="log"></ul>
+         <p class="meta" id="activity-empty">$i18n{activityEmpty}</p>
+       </section>
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index 7975ba522e68847df21dbefe14c4859e9258f55a..eb255ece099efb9d20adb9f1138d6fa5e13756d0 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -1121,12 +1121,26 @@ function fillActivityLog(events: PrivacyEvent[]) {
+   const empty = getRequiredElement('activity-empty');
+   const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+   list.replaceChildren();
++  const filter = getRequiredElement('activity-filter');
++  const search = getRequiredElement<HTMLInputElement>('activity-query');
++  const match = getRequiredElement('activity-match');
++  filter.hidden = events.length === 0;
++  empty.hidden = events.length !== 0;
+   if (!events.length) {
+-    empty.hidden = false;
++    search.value = '';
++    search.oninput = null;
++    match.textContent = '';
+     return;
+   }
+-  empty.hidden = true;
+-  for (const event of groupPrivacyEvents(events)) {
++  search.placeholder = settingsText('搜索网站、域名或原因', 'Search sites, domains or reasons', '搜尋網站、網域或原因');
++  search.setAttribute('aria-label', search.placeholder);
++  // 搜索仅作用于当前资料返回的记录，不写网址、搜索历史或其他资料。
++  const grouped = groupPrivacyEvents(events);
++  search.oninput = () => fillActivityLog(events);
++  const query = search.value.trim().toLowerCase();
++  for (const event of grouped) {
++    if (query && ![event.domain, event.site, event.reason, kindLabel(event.kind, zh),
++        ...(event.details ?? [])].some(value => value?.toLowerCase().includes(query))) continue;
+     const li = document.createElement('li');
+     const kind = document.createElement('span');
+     kind.className = 'kind';
+@@ -1138,6 +1152,21 @@ function fillActivityLog(events: PrivacyEvent[]) {
+     target.className = 'event-target';
+     target.textContent = event.domain || event.site ||
+         settingsText('当前页面', 'this page', '當前頁面');
++    if (event.site && event.domain && event.site !== event.domain) {
++      const site = document.createElement('small');
++      site.textContent = event.site;
++      target.append(site);
++    }
++    if (event.lastTime > 0) {
++      const when = document.createElement('time');
++      const last = new Date(event.lastTime * 1000);
++      when.dateTime = last.toISOString();
++      when.textContent = last.toLocaleString();
++      if (event.firstTime > 0 && event.firstTime < event.lastTime) {
++        when.title = new Date(event.firstTime * 1000).toLocaleString() + ' – ' + when.textContent;
++      }
++      target.append(when);
++    }
+     li.append(kind, ' ', target);
+ 
+     const description = [event.reason, event.details?.join(', ')].filter(Boolean).join(' · ');
+@@ -1155,6 +1184,9 @@ function fillActivityLog(events: PrivacyEvent[]) {
+     }
+     list.appendChild(li);
+   }
++  match.textContent = list.childElementCount ?
++      list.childElementCount + ' / ' + grouped.length :
++      settingsText('没有匹配的记录', 'No matching activity', '沒有符合的記錄');
+ }
+ 
+ function hashText(text: string): string {
+@@ -1747,9 +1779,24 @@ let settingsRequestId = 0;
+ const settingsRequests = new Map<string, {resolve: (value: unknown) => void, reject: (reason: Error) => void, timer: number}>();
+ let settingsStatusListener: ((status: AegisStatus) => void)|undefined;
+ if (embeddedSettings) {
++  function focusSettingsControl(target: unknown) {
++    const id = settingsSection === 'privacy' && target === 'fingerprint' ?
++        'fingerprint' : settingsSection === 'ai' && target === 'enable' ?
++        'browser-agent' : '';
++    if (id) requestAnimationFrame(() => {
++      const control = getRequiredElement(id);
++      if (!control.checkVisibility()) return;
++      control.focus({preventScroll: true});
++      control.scrollIntoView({block: 'center'});
++    });
++  }
+   document.body.dataset['settings'] = settingsSection;
+   window.addEventListener('message', event => {
+     if (event.source !== parent || event.origin !== 'chrome://settings') return;
++    if (event.data?.type === 'aegis-settings-focus') {
++      focusSettingsControl(event.data.target);
++      return;
++    }
+     if (event.data?.type === 'aegis-settings-status') {
+       settingsStatusListener?.(event.data.status);
+       return;
+@@ -1818,14 +1865,7 @@ document.addEventListener('DOMContentLoaded', () => {
+   void init().then(() => {
+     main.inert = false;
+     loading.remove();
+-    const id = settingsSection === 'privacy' && location.hash === '#fingerprint' ?
+-        'fingerprint' : settingsSection === 'ai' && location.hash === '#enable' ?
+-        'browser-agent' : '';
+-    if (id) requestAnimationFrame(() => {
+-      const control = getRequiredElement(id);
+-      control.focus({preventScroll: true});
+-      control.scrollIntoView({block: 'center'});
+-    });
++    focusSettingsControl(location.hash.slice(1));
+   }).catch(() => {
+     loading.textContent = settingsText('配置读取失败。请重试后再修改。', 'Settings could not be loaded. Retry before editing.', '設定讀取失敗。請重試後再修改。');
+     const retry = document.createElement('button'); retry.type = 'button';
+diff --git a/chrome/browser/resources/aegis_agent/agent.css b/chrome/browser/resources/aegis_agent/agent.css
+index 1a4fc0c1a236b836189f72cc15d43c7bb1374d64..203edea598148637eda60ea3a7e7857e6b993b0a 100644
+--- a/chrome/browser/resources/aegis_agent/agent.css
++++ b/chrome/browser/resources/aegis_agent/agent.css
+@@ -1147,7 +1147,7 @@ body.central-settings {
+ 
+ .central-settings .mark,
+ .central-settings #subtitle {
+-   display: none;
++  display: none;
+ }
+ 
+ .central-settings .hero {
+@@ -1201,7 +1201,7 @@ body.central-settings {
+ }
+ 
+ .central-settings #goal {
+-  min-height: 84px;
++  min-height: 108px;
+   font: inherit;
+ }
+ 
+@@ -1328,3 +1328,17 @@ body.central-settings {
+     padding-inline-start: 10px;
+   }
+ }
++
++.central-settings .scenario-grid button {
++  min-height: 40px;
++  padding-block: 8px;
++  text-align: center;
++}
++
++.central-settings #target-value {
++  overflow-wrap: anywhere;
++}
++
++.central-settings #plan-card:not([hidden]) {
++  scroll-margin-top: 12px;
++}
+diff --git a/chrome/browser/resources/aegis_agent/agent.html b/chrome/browser/resources/aegis_agent/agent.html
+index b921660953b35172be69565264b746bafdb19c86..d903e9321115d8b68b3f74b121a4583096cc814f 100644
+--- a/chrome/browser/resources/aegis_agent/agent.html
++++ b/chrome/browser/resources/aegis_agent/agent.html
+@@ -33,6 +33,7 @@
+       </nav>
+       <div class="workspace-tools">
+         <a id="aegis-settings-link" href="chrome://settings/aegisAi" target="_blank" rel="noopener" hidden></a>
++        <a id="script-draft-link" hidden href="chrome://settings/aegisScripts#ai-write" target="_blank" rel="noopener"></a>
+         <a id="enhancement-link" hidden href="chrome://settings/aegisEnhancements" target="_blank" rel="noopener">网站增强与脚本</a>
+         <a id="markdown-link" hidden href="chrome://aegis/markdown.html" target="_blank" rel="noopener">Markdown 阅读</a>
+         <button id="automation-view-button" type="button" aria-selected="false"></button>
+@@ -92,7 +93,7 @@
+       <section id="task-view">
+         <section class="composer" aria-labelledby="goal-label">
+           <label id="goal-label" for="goal"></label>
+-          <textarea id="goal" rows="3" maxlength="4096" autofocus></textarea>
++          <textarea id="goal" rows="3" maxlength="4096"></textarea>
+           <p id="simple-help" class="help"></p>
+           <a id="setup-action" href="chrome://settings/aegisAi" target="_blank" rel="noopener" hidden></a>
+           <button id="plan-button" class="primary primary-large" type="button"></button>
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 98b1b12412d191b34b28138f4698d13fbfb05e46..8fcf76efa8bd8feeb572606cedee5b23c9d00cdc 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -240,7 +240,8 @@ function renderView() {
+       'aria-selected', String(activeView === 'automation'));
+   taskButton.disabled = busy;
+   automationButton.disabled = busy;
+-  element('target-card').hidden = !taskSelected;
++  element('target-card').hidden = !taskSelected ||
++      !(snapshot?.activeOrigin && refersToCurrentPage(element<HTMLTextAreaElement>('goal').value));
+ }
+ 
+ function researchMessage(error: string): string {
+@@ -1315,6 +1316,9 @@ function render(next: TaskSnapshot) {
+       !next.taskId && !next.modelConfigured ?
+       packText('未配置模型', 'No model configured', '未設定模型') :
+       !next.taskId && next.modelName ? next.modelName : humanStatus(next);
++  element('title').textContent = next.taskId ?
++      packText('当前任务', 'Current task', '目前任務') :
++      packText('新任务', 'New task', '新任務');
+   element('status').title = statusText;
+   // 相同状态不重复修改 live region，也不抢正在编辑的焦点。
+   if (element('status').textContent !== statusText) {
+@@ -1613,12 +1617,14 @@ function promptEditor(field: HTMLTextAreaElement) {
+ function initializeLabels() {
+   const language = document.documentElement.lang;
+   const traditional = /^zh-(?:TW|HK|Hant)/i.test(language);
++  element('script-draft-link').hidden = loadTimeData.getBoolean('isAndroid');
++  element('script-draft-link').textContent = packText('AI 编写脚本', 'Write a script with AI', 'AI 編寫腳本');
+   element('enhancement-link').hidden = loadTimeData.getBoolean('isAndroid');
+   element('markdown-link').hidden = loadTimeData.getBoolean('isAndroid');
+   element('enhancement-link').textContent = language.startsWith('zh') ? (traditional ? '網站增強與腳本' : '网站增强与脚本') : 'Website enhancements and scripts';
+   element('markdown-link').textContent = language.startsWith('zh') ? (traditional ? 'Markdown 閱讀' : 'Markdown 阅读') : 'Markdown reader';
+   element('platform-note').hidden = !loadTimeData.getBoolean('isAndroid');
+-  text('title', 'title');
++  element('title').textContent = packText('新任务', 'New task', '新任務');
+   text('subtitle', 'subtitle');
+   text('task-view-button', 'taskCenter');
+   text('protection-view-button', 'protectionWorkspace');
+@@ -1668,7 +1674,7 @@ function initializeLabels() {
+   element('research-goal').addEventListener('input', updateResearchSelection);
+   updateResearchSelection();
+   text('automation-view-button', 'automationWorkspace');
+-  text('target-label', 'target');
++  element('target-label').textContent = packText('当前页', 'Current page', '目前頁面');
+   text('goal-label', 'goal');
+   element<HTMLTextAreaElement>('goal').placeholder =
+       packText('希望我做什么？', 'What can I help with?', '希望我做什麼？');
+@@ -1760,8 +1766,6 @@ function initializeLabels() {
+   text('undo-button', 'undo');
+   text('stop-button', 'stop');
+   text('timeline-title', 'timeline');
+-  element<HTMLTextAreaElement>('goal').placeholder =
+-      loadTimeData.getString('goalPlaceholder');
+   element<HTMLTextAreaElement>('automation-goal').placeholder =
+       loadTimeData.getString('automationGoalPlaceholder');
+ 
+@@ -1783,8 +1787,28 @@ function initializeLabels() {
+ 
+   const quick = element('quick-actions');
+   const applyGoal = promptEditor(goal);
++  const summary = document.createElement('button');
++  summary.type = 'button';
++  summary.textContent = packText('摘要', 'Summarize', '摘要');
++  summary.addEventListener('click', () => applyGoal(
++      loadTimeData.getString('quickSummaryGoal'), Workflow.kResearch));
++  const translate = document.createElement('button');
++  translate.type = 'button';
++  translate.textContent = packText('翻译', 'Translate', '翻譯');
++  translate.addEventListener('click', () => applyGoal(
++      packText('请把当前页的主要内容翻译成中文，保留原文结构。',
++          'Translate the main content of the current page into English, keeping its structure.',
++          '請把目前頁面的主要內容翻譯成繁體中文，保留原文結構。'), Workflow.kResearch));
++  quick.append(summary, translate);
++  const research = document.createElement('button');
++  research.type = 'button';
++  research.textContent = packText('研究', 'Research', '研究');
++  research.addEventListener('click', () => applyGoal(
++      packText('请研究以下问题，注明依据与仍需核实的部分：',
++          'Research this question. Cite sources and flag uncertainties.',
++          '請研究以下問題，註明依據與仍需核實的部分：'), Workflow.kResearch));
++  element('other-actions').append(research);
+   const presets: Array<[Workflow, string, string]> = [
+-    [Workflow.kResearch, 'quickSummary', 'quickSummaryGoal'],
+     [Workflow.kResearch, 'quickResearch', 'quickResearchGoal'],
+     [Workflow.kBrowserSteward, 'quickSteward', 'quickStewardGoal'],
+     [Workflow.kBrowserSteward, 'quickUrlCheck', 'quickUrlCheckGoal'],
+@@ -1798,7 +1822,7 @@ function initializeLabels() {
+     button.addEventListener('click', () => {
+       applyGoal(loadTimeData.getString(goalKey), workflow);
+     });
+-    (quick.childElementCount < 2 ? quick : element('other-actions')).append(button);
++    element('other-actions').append(button);
+   }
+ 
+   const automationGoal = element<HTMLTextAreaElement>('automation-goal');
+@@ -2349,12 +2373,16 @@ try {
+     main.inert = false; element('startup-state').hidden = true;
+     render(initial);
+     if (settingsSection === 'ai' && location.hash === '#api-key') {
+-      requestAnimationFrame(() => {
+-        element('model-api-key').focus({preventScroll: true});
+-        element('model-api-key').scrollIntoView({block: 'center'});
+-      });
++      focusDefaultKey();
++    }
++    if (!settingsMode) {
++      proxy.handler.showUI();
++      // 设置子页不申请自动焦点，避免与搜索和凭据输入竞争。
++      if (window === window.top && activeView === 'task' &&
++          document.hasFocus() && document.activeElement === document.body) {
++        element('goal').focus({preventScroll: true});
++      }
+     }
+-    if (!settingsMode) proxy.handler.showUI();
+     // 只有已消费的一次性原生启动请求才创建新任务。
+     if (launchAutoStart && initial.modelConfigured && initial.agentEnabled) {
+       element<HTMLButtonElement>('plan-button').click();
+@@ -2365,10 +2393,26 @@ try {
+   observeSettingsHeight();
+ }
+ 
+-// 只接受统一设置父页面的查找请求，不接受网页发送的消息。
++function focusDefaultKey() {
++  element<HTMLDetailsElement>('model-details').open = true;
++  requestAnimationFrame(() => {
++    const key = element('model-api-key');
++    if (!key.checkVisibility()) return;
++    key.focus({preventScroll: true});
++    key.scrollIntoView({block: 'center'});
++  });
++}
++
++// 只接受统一设置父页面的定位请求，不接受网页发送的消息。
+ function handleSettingsSearchMessage(event: MessageEvent) {
+   if (event.source !== parent) { return; }
+   if (event.origin !== 'chrome://settings') { return; }
++  if (event.data?.type === 'aegis-settings-focus') {
++    if (settingsSection === 'ai' && event.data.target === 'api-key') {
++      focusDefaultKey();
++    }
++    return;
++  }
+   if (event.data?.type !== 'aegis-settings-search' || typeof event.data.query !== 'string') { return; }
+   document.querySelectorAll('[data-search-match]').forEach(node => { node.removeAttribute('data-search-match'); });
+   const query = event.data.query.trim().toLocaleLowerCase();
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.html b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+index 924841faf9284b28d25c62f2dacf81574128d5de..0b50b18974e947dabdb7b2ed6073edb624d3e466 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.html
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.html
+@@ -46,7 +46,7 @@
+  .frame-state { min-height:48px; }
+  @keyframes show-load-notice { from { visibility: hidden; } to { visibility: visible; } }
+  /* 行内图标随文字基线居中，返回按钮仍保留完整的点击区域。 */
+- #feature-section .settings-back { display: block; text-align: center; align-content: center; }
++ #feature-section .settings-back:not([hidden]) { display: block; text-align: center; align-content: center; }
+  #feature-section .settings-back::before { display: inline-block; vertical-align: middle; }
+  :host section { margin:0 0 24px; padding:20px; }
+  .settings-row select { max-width:55%; }
+@@ -163,7 +163,7 @@
+ <settings-section id="feature-section" page-title="[[pageTitle_(mode)]]"
+     detail$="[[!isMode_(mode, 'home')]]">
+   <template is="dom-if" if="[[!isMode_(mode, 'home')]]">
+-    <a slot="title-prefix" class="settings-back" href$="[[backPath_(mode)]]"
++    <a slot="title-prefix" class="settings-back" hidden$="[[!backPath_(mode)]]" href$="[[backPath_(mode)]]"
+         aria-label$="[[backTitle_(mode)]]" title$="[[backTitle_(mode)]]"></a>
+   </template>
+   <template is="dom-if" if="[[isMode_(mode, 'home')]]">
+@@ -171,7 +171,7 @@
+       <template is="dom-repeat" items="[[entries_]]">
+         <a class="directory-entry" href$="[[item.path]]">
+           <cr-icon icon="[[item.icon]]" aria-hidden="true"></cr-icon>
+-          <span>[[item.title]]<small hidden$="[[!searching_]]">[[item.group]]</small></span>
++          <span>[[item.title]]<small hidden$="[[!item.group]]">[[item.group]]</small></span>
+         </a>
+       </template>
+     </nav>
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 947cfe894993f6644ba2c112536480e40a17dcb6..b7bbe8eebf2fe5053c72b23157f6524c936de9bc 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -35,7 +35,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+   static get properties() {
+     return {
+       mode: {type: String},
+-      entries_: {type: Array, value: () => matchingSettings(getSettingsCatalog(), '')},
++      entries_: {type: Array, value: () => []},
+       searching_: {type: Boolean, value: false},
+       assistantRuntime_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisAssistantRuntime')},
+       agentAvailable_: {type: Boolean, value: () => loadTimeData.getBoolean('aegisAgentAvailable')},
+@@ -92,6 +92,8 @@ export class SettingsAegisPageElement extends PolymerElement {
+   private translate_: (value: string) => string = value => value;
+   private cleanup_: (() => void)|undefined;
+   private pageLoad_: AbortController|null = null;
++  private focusServiceKey_: (() => void)|undefined;
++  private anchorFrame_: number|undefined;
+   // <if expr="is_macosx or is_win">
+   private usageCleanup_: (() => void)|undefined;
+   // </if>
+@@ -116,15 +118,21 @@ export class SettingsAegisPageElement extends PolymerElement {
+   protected isAccountMode_(mode: string): boolean { return mode === 'link' || mode === 'proxy'; }
+   protected showUsage_(mode: string, searching: boolean) {
+     return !searching && loadTimeData.getBoolean('aegisLinkAvailable') &&
+-        (mode === 'network' || mode === 'proxy' || mode === 'home');
++        (mode === 'network' || mode === 'proxy');
+   }
+   protected backPath_(mode: string): string {
+     // 路由历史记录的是进入详情的设置页，刷新后也保留原入口。
+     const previous = history.state;
+-    if (typeof previous === 'string' && previous !== location.pathname && hasRoute(previous)) return previous;
++    if (typeof previous === 'string' && previous !== location.pathname && hasRoute(previous)) {
++      if (mode !== 'privacy' || !['/', '/aegis'].includes(location.pathname) ||
++          !['/', '/aegis', '/aegisPrivacy'].includes(previous)) return previous;
++    }
+     if (mode === 'ocr') return '/aegisReading';
+     if (mode === 'tools' || mode === 'experiments') return '/aegisAi';
+-    return mode === 'scripts' ? '/aegisEnhancements' : '/aegis';
++    if (mode === 'enhancements') return '/aegisScripts';
++    if (mode === 'downloads') return '/downloads';
++    if (mode === 'gestures') return '/appearance';
++    return '';
+   }
+   protected backTitle_(mode: string): string {
+     const destination = this.backPath_(mode);
+@@ -132,6 +140,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+         Router.getInstance().getRouteForPath(destination)?.title || loadTimeData.getString('settings');
+   }
+   protected pageTitle_(mode: string): string {
++    if (mode === 'home') return text('搜索结果', '搜尋結果', 'Search results');
+     const paths: Record<string, string> = {
+       link: '/aegisLink', network: '/aegisNetwork', proxy: '/aegisProxy',
+       scripts: '/aegisScripts', enhancements: '/aegisEnhancements',
+@@ -140,7 +149,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+     const current = getSettingsCatalog().find(item => item.path === paths[mode]);
+     if (current) return current.title;
+     const titles = new Map([
+-      ['home', 'aegisSettingsTitle'], ['ai', 'aegisAiTitle'], ['experiments', 'aegisExperimentsTitle'],
++      ['ai', 'aegisAiTitle'], ['experiments', 'aegisExperimentsTitle'],
+       ['downloads', 'aegisDownloadsTitle'], ['tools', 'aegisToolsTitle'], ['enhancements', 'aegisEnhancementsTitle'],
+       ['ocr', 'aegisOcrTitle'], ['scripts', 'aegisScriptsTitle'], ['proxy', 'aegisProxyTitle'],
+       ['reading', 'aegisReadingTitle'], ['gestures', 'aegisGesturesTitle'], ['privacy', 'aegisPrivacyTitle'],
+@@ -175,6 +184,10 @@ export class SettingsAegisPageElement extends PolymerElement {
+     super.connectedCallback();
+     const load = new AbortController();
+     this.pageLoad_ = load;
++    // 地址栏直接更改片段与路由内部 pushState 都不会重新挂载正在编辑的分区。
++    for (const event of ['hashchange', 'aegis-settings-anchor']) {
++      window.addEventListener(event, () => this.revealAnchor_(), {signal: load.signal});
++    }
+     window.addEventListener('message', this.onFrameMessage_);
+     window.addEventListener('beforeunload', this.beforeUnload_);
+     window.addEventListener('aegis-settings-before-route', this.routeGuard_);
+@@ -204,6 +217,9 @@ export class SettingsAegisPageElement extends PolymerElement {
+   }
+   override disconnectedCallback() {
+     this.pageLoad_?.abort();
++    if (this.anchorFrame_ !== undefined) window.cancelAnimationFrame(this.anchorFrame_);
++    this.anchorFrame_ = undefined;
++    this.focusServiceKey_ = undefined;
+     // <if expr="is_macosx or is_win">
+     this.usageCleanup_?.();
+     // </if>
+@@ -281,7 +297,8 @@ export class SettingsAegisPageElement extends PolymerElement {
+         // 来源和窗口均已核对，首个有效尺寸与正文显示在同一次布局生效。
+         const first = !frame.hasAttribute('data-first-layout');
+         frame.setAttribute('data-first-layout', '');
+-        if (first && frame.src.endsWith('#api-key')) frame.scrollIntoView({block: 'start'});
++        // 模型框架可能先于它上方的开关框架返回。第二个框架就绪时按真实位置再定位。
++        if (first && this.isConnected && location.hash) this.focusFrame_();
+       }
+     }
+   };
+@@ -368,7 +385,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+     const needle = query.trim();
+     if (this.mode === 'home') {
+       this.searching_ = !!needle;
+-      this.entries_ = matchingSettings(getSettingsCatalog(), needle);
++      this.entries_ = needle ? matchingSettings(getSettingsCatalog(), needle) : [];
+       flush();
+     }
+     return Promise.resolve({canceled: false,
+@@ -418,29 +435,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+       if (this.mode === 'enhancements' && location.pathname === '/aegisEnhancements') {
+         this.openRuleTab_();
+       }
+-      if (this.mode === 'downloads') {
+-        this.checkedRoot_().querySelector('settings-downloads-page')?.focusPreference();
+-      }
+-      if (this.mode === 'ai' && this.assistantRuntime_ && location.hash === '#api-key' &&
+-          !this.element_('assistant-editor').hidden) this.input_('assistant-key').focus();
+-      if (this.mode === 'reading') {
+-        const fragment = new URLSearchParams(location.hash.slice(1));
+-        const params = new URLSearchParams(location.search);
+-        const site = fragment.get('site') || fragment.get('origin') || fragment.get('markdown') ||
+-            params.get('site') || params.get('origin');
+-        if (site || location.hash === '#markdown' || location.hash === '#markdown-sites') {
+-          const filter = this.input_('markdown-search');
+-          filter.value = site?.slice(0, 512) || '';
+-          this.renderMarkdownSites_();
+-          filter.focus();
+-          filter.scrollIntoView({block: 'center'});
+-        }
+-      }
+-      if (this.mode === 'scripts' && (location.hash === '#ai-write' ||
+-          new URLSearchParams(location.hash.slice(1)).get('writer') === 'ai')) {
+-        const goal = this.element_('goal');
+-        if (goal.checkVisibility()) goal.focus();
+-      }
++      if (this.isConnected) this.revealAnchor_();
+     } catch {
+       if (signal.aborted) return;
+       this.element_('load-message').textContent = this.translate_('配置读取失败。请重试后再修改。');
+@@ -449,6 +444,80 @@ export class SettingsAegisPageElement extends PolymerElement {
+       window.clearTimeout(timeout);
+     }
+   }
++  // 子页先回报真实高度，外层再滚到该分区。每次只向正确来源发送固定的聚焦目标。
++  private focusFrame_() {
++    if (this.element_('feature-content').inert) return;
++    const target = location.hash.slice(1);
++    const agent = this.mode === 'ai' && !this.assistantRuntime_ && target === 'api-key';
++    const legacy = this.mode === 'privacy' && target === 'fingerprint' ||
++        this.mode === 'ai' && !this.assistantRuntime_ && target === 'enable';
++    if (!agent && !legacy) return;
++    const frame = this.checkedRoot_().querySelector<HTMLIFrameElement>(
++        agent ? 'iframe.agent-frame' : 'iframe.legacy-frame');
++    if (!frame?.hasAttribute('data-first-layout')) return;
++    if (this.anchorFrame_ !== undefined) window.cancelAnimationFrame(this.anchorFrame_);
++    this.anchorFrame_ = window.requestAnimationFrame(() => {
++      this.anchorFrame_ = undefined;
++      if (!frame.isConnected || location.hash !== '#' + target) return;
++      if (agent) frame.scrollIntoView({block: 'start'});
++      else this.scrollIntoView({block: 'start'});
++      frame.contentWindow?.postMessage({type: 'aegis-settings-focus', target},
++          agent ? 'chrome-untrusted://aegis-agent' : 'chrome://aegis');
++    });
++  }
++
++  private revealAnchor_() {
++    if (!this.isConnected || this.element_('feature-content').inert) return;
++    if (this.mode === 'privacy') {
++      this.showFingerprintHint_ = location.hash === '#fingerprint';
++      this.focusFrame_();
++    } else if (this.mode === 'ai' && !this.assistantRuntime_) {
++      this.focusFrame_();
++    } else if (this.mode === 'ai' && location.hash === '#api-key') {
++      this.focusServiceKey_?.();
++    } else if (this.mode === 'ai' && location.hash === '#vision') {
++      const panel = this.element_<HTMLDetailsElement>('vision-panel');
++      if (!panel.hidden) {
++        panel.open = true;
++        panel.scrollIntoView({block: 'nearest'});
++      }
++    } else if (this.mode === 'downloads') {
++      this.checkedRoot_().querySelector('settings-downloads-page')?.focusPreference();
++    } else if (this.mode === 'reading') {
++      const fragment = new URLSearchParams(location.hash.slice(1));
++      const params = new URLSearchParams(location.search);
++      const site = fragment.get('site') || fragment.get('origin') || fragment.get('markdown') ||
++          params.get('site') || params.get('origin');
++      if (site || location.hash === '#markdown' || location.hash === '#markdown-sites') {
++        const filter = this.input_('markdown-search');
++        filter.value = site?.slice(0, 512) || '';
++        this.renderMarkdownSites_();
++        filter.focus();
++        filter.scrollIntoView({block: 'center'});
++      }
++    } else if (this.mode === 'scripts') {
++      const options = new URLSearchParams(location.hash.slice(1));
++      if (!options.has('ai-write') && options.get('writer') !== 'ai') return;
++      const editor = this.element_('editor');
++      // 已在编辑的脚本不重新初始化。仅在从列表新建时采用明确指定的目标标签。
++      if (editor.hidden) {
++        if (options.has('tab')) {
++          const tabs = this.element_<HTMLSelectElement>('tabs');
++          const id = options.get('tab');
++          tabs.value = id && [...tabs.options].some(option => option.value === id) ? id : '';
++          tabs.dispatchEvent(new Event('change'));
++        }
++        this.element_('new-ai').click();
++      }
++      if (!editor.hidden) {
++        this.element_<HTMLDetailsElement>('ai-editor').open = true;
++        const goal = this.element_('goal');
++        goal.focus({preventScroll: true});
++        goal.scrollIntoView({block: 'center'});
++      }
++    }
++  }
++
+   private async initialize_(signal: AbortSignal) {
+     const i18nModule = await import('/' + 'aegis/enhancements_shared/i18n.js');
+     void i18nModule;
+@@ -476,6 +545,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+               panel.scrollIntoView({block: 'nearest'});
+             }
+           }, text);
++      this.focusServiceKey_ = stopModels.focusKey;
+       this.cleanup_ = () => { stopModels(); stopVision?.(); };
+     } else if (this.mode === 'scripts' || this.mode === 'proxy') {
+       // 路由卸载会撤销事件订阅、轮询和过期回包，返回时重新读取本次会话。
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+index bf1b341cd002d61ea58fd374325c90a6b1b3ef61..a0f0e23726910a20bfd6abe5c1e32af1c702d950 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+@@ -422,6 +422,18 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+   on(element('discovery-apply'), 'click', applyCandidates);
+   on(dialog, 'cancel', event => {event.preventDefault(); closeChooser(true);});
+   on(dialog, 'close', () => {if (!dialog.open) chooser = undefined;});
++  function focusKey() {
++    if (disposed) return;
++    if (!state) { deepLink = true; return; }
++    if (!state.writable) return;
++    if (form.hidden) {
++      if (pending && pending.op !== 'state') return;
++      populateEditor(state.providers.find(item => item.id === state?.default.provider) ?? state.providers[0]);
++    }
++    // 同一设置页内跳转不能重置已经输入的草稿或临时密钥。
++    field('key').focus({preventScroll: true});
++    field('key').scrollIntoView?.({block: 'center'});
++  }
+   const reload = () => {
+     if (disposed || pending) return;
+     const editing = !form.hidden, sourceId = source?.id;
+@@ -435,13 +447,13 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+         populateEditor(latest);
+       } else if (deepLink && state.writable) {
+         deepLink = false;
+-        populateEditor(state.providers.find(item => item.id === state?.default.provider) ?? state.providers[0]);
+-        field('key').focus();
++        focusKey();
+       } else renderList();
+       recovery = undefined; say('');
+       if (ready) queueMicrotask(() => { if (!disposed) ready(); });
+     });
+   };
+   on(retryState, 'click', reload); on(reloadState, 'click', reload); reload();
+-  return () => {disposed = true; invalidate(); draftModels.length = 0; field('key').value = ''; setDirty(false); for (const off of listeners) off(); editorHome.append(form); list.replaceChildren();};
++  const dispose = () => {disposed = true; invalidate(); draftModels.length = 0; field('key').value = ''; setDirty(false); for (const off of listeners) off(); editorHome.append(form); list.replaceChildren();};
++  return Object.assign(dispose, {focusKey});
+ }
+diff --git a/chrome/browser/resources/settings/aegis_page/settings_catalog.ts b/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
+index f9a88c628795405ff3530f586ab89e1a58f28c62..10772ac8b69b66b34284d97849081940e2bc44c9 100644
+--- a/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
++++ b/chrome/browser/resources/settings/aegis_page/settings_catalog.ts
+@@ -4,6 +4,7 @@ export interface SettingsEntry {
+   id: string;
+   path: string;
+   title: string;
++  searchTitle: string;
+   group: string;
+   icon: string;
+   aliases: string;
+@@ -26,10 +27,11 @@ export function settingsCatalog(locale: string, available: (path: string) => boo
+   }
+   function add(id: string, path: string, cn: string, tw: string, en: string, aliases = '', searchOnly = false) {
+     if (!available(path)) return;
+-    const title = primary && !searchOnly ? group : localized(locale, cn, tw, en);
++    const searchTitle = localized(locale, cn, tw, en);
++    const title = primary && !searchOnly ? group : searchTitle;
+     const area = path.startsWith('chrome://downloads/') ?
+         localized(locale, '下载中心', '下載中心', 'Download center') : group;
+-    rows.push({id, path, title, group: area, icon, primary: primary && !searchOnly, searchOnly,
++    rows.push({id, path, title, searchTitle, group: area, icon, primary: primary && !searchOnly, searchOnly,
+       aliases: [title, cn, tw, en, aliases].join(' ')});
+     if (!searchOnly) primary = false;
+   }
+@@ -105,5 +107,7 @@ export function matchingSettings(entries: SettingsEntry[], query: string): Setti
+   if (['密钥', '金鑰', '密鑰', 'apikey'].includes(needle)) {
+     matches.sort((a, b) => Number(b.id === 'key') - Number(a.id === 'key'));
+   }
+-  return matches;
++  return matches.map(row => ({
++    ...row, title: row.searchTitle, group: row.group === row.searchTitle ? '' : row.group,
++  }));
+ }
+diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
+index 26d3880946758e9751bcde93ca6186a7321a59fa..edc060aa7d1fc01f9daac8ce5ccd7b3f9d16bea4 100644
+--- a/chrome/browser/resources/settings/route.ts
++++ b/chrome/browser/resources/settings/route.ts
+@@ -381,19 +381,8 @@ export function getSettingsCatalog() {
+   });
+ }
+ 
+-// Returns the "effective" route when at chrome://settings/.
++// 左栏和窄屏抽屉是唯一目录。首页直接展示可离线编辑的隐私设置。
+ export function getTopLevelRoute(): Route {
+-  if (!loadTimeData.getBoolean('isGuest') &&
+-      loadTimeData.getBoolean('showPeopleSettings')) {
+-    return routes.PEOPLE;
+-  }
+-
+-  let guestTopLevelRoute = loadTimeData.getBoolean('isGuest') ?
+-      routes.SEARCH :
+-      routes.PRIVACY;
+-  // <if expr="is_chromeos">
+-  guestTopLevelRoute = routes.PRIVACY;
+-  // </if>
+-
+-  return guestTopLevelRoute;
++  return Router.getInstance().getQueryParameters().get('search') ?
++      routes.AEGIS : routes.AEGIS_PRIVACY;
+ }
+diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
+index dea9e3cea91506849af1ddcf7b6d7e138f1c561c..3cf0e6ed1ed24572b43fdac0199345380feee3d8 100644
+--- a/chrome/browser/resources/settings/router.ts
++++ b/chrome/browser/resources/settings/router.ts
+@@ -320,6 +320,10 @@ export class Router {
+     });
+ 
+     this.updateTitle_();
++    // pushState 不产生 hashchange。同一分区复用原表单，单独通知锚点变化。
++    if (oldRoute === route && !isPopstate && window.location.hash) {
++      window.dispatchEvent(new Event('aegis-settings-anchor'));
++    }
+   }
+ 
+   /**
+@@ -464,7 +468,14 @@ export class Router {
+     assert(!this.initializeRouteFromUrlCalled_);
+     this.initializeRouteFromUrlCalled_ = true;
+ 
+-    const route = this.getRouteForPath(window.location.pathname);
++    const path = window.location.pathname;
++    let route = this.getRouteForPath(path);
++    // 跨平台打开旧书签时，只转到当前资料实际注册的网络页，不新增菜单项。
++    if (!route && /^\/aegis(Proxy|Network)\/?$/.test(path)) {
++      route = this.routes_.AEGIS_PROXY || this.routes_.AEGIS_NETWORK || null;
++      if (route) window.history.replaceState(window.history.state, '',
++          route.path + window.location.search + window.location.hash);
++    }
+ 
+     // Record all correct paths entered on the settings page, and
+     // as all incorrect paths are routed to the main settings page,
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.ts b/chrome/browser/resources/settings/settings_main/settings_main.ts
+index cd2781a3435bfe3264de50144b618fa001ee3f14..9ba2ac64dbc842a7756d7fc876dfe1cd0f26fc02 100644
+--- a/chrome/browser/resources/settings/settings_main/settings_main.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.ts
+@@ -111,7 +111,6 @@ export class SettingsMainElement extends SettingsMainElementBase {
+ 
+   private eventTracker_: EventTracker = new EventTracker();
+   private pendingViewSwitching_: PromiseResolver<void> = new PromiseResolver();
+-  private topLevelEquivalentRoute_: Route = getTopLevelRoute();
+   private currentQuery_: string = '';
+   private hasSearched_: boolean = false;
+   private renderedRoutes_: Set<Route> = new Set();
+@@ -165,7 +164,7 @@ export class SettingsMainElement extends SettingsMainElementBase {
+     }
+ 
+     const effectiveRoute =
+-        route === routes.BASIC ? this.topLevelEquivalentRoute_ : route;
++        route === routes.BASIC || route === routes.AEGIS ? getTopLevelRoute() : route;
+ 
+     if (this.lastRoute_ === effectiveRoute) {
+       // Nothing to do.
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
+index 45c99dab7c288a169f7685ab7837bb7f9e072949..87473a29b67bac7c98ad6c57118a194f86997a16 100644
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.ts
+@@ -94,7 +94,13 @@ export class SettingsMenuElement extends SettingsMenuElementBase {
+ 
+   override currentRouteChanged(newRoute: Route) {
+     const router = Router.getInstance();
+-    const current = newRoute.path === '/' ? getTopLevelRoute() : newRoute;
++    if (router.getQueryParameters().get('search')) {
++      this.activeGroup_ = '';
++      this.setSelectedPath_('');
++      return;
++    }
++    const current = newRoute.path === '/' || newRoute.path === '/aegis' ?
++        getTopLevelRoute() : newRoute;
+     // 先找精确地址，避免网站规则吞掉其旧的脚本子路由。
+     const selected = this.entries_.find(item => item.path === current.path) ??
+         this.entries_.find(item => router.getRouteForPath(item.path)?.contains(current));
+diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.ts b/chrome/browser/resources/settings/settings_ui/settings_ui.ts
+index afec475b9678c31d784cd038fad04c307ffbf1f5..bf5d5e688895caa308a6c9dd955fd2e3073703ea 100644
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.ts
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.ts
+@@ -88,6 +88,18 @@ export class SettingsUiElement extends SettingsUiElementBase {
+   private activeTimer_: ActiveTimer|null = null;
+   private searchOrigin_: {url: string, top: number}|null = null;
+   private scrollRestore_: AbortController|null = null;
++  private searchResult_: {query: string, top: number, href: string}|null = null;
++  // 捕获阶段保存点击位置。链接处理函数随后会切走视图，无法再从新页面查询选中行。
++  private captureResult_ = (event: MouseEvent) => {
++    if (!this.lastSearchQuery_ || event.button !== 0 || event.ctrlKey || event.metaKey ||
++        event.shiftKey || event.altKey) return;
++    const result = event.composedPath().find(node =>
++        node instanceof HTMLAnchorElement && node.classList.contains('directory-entry'));
++    if (result instanceof HTMLAnchorElement) {
++      this.searchResult_ = {query: this.lastSearchQuery_,
++        top: this.$.container.scrollTop, href: result.href};
++    }
++  };
+ 
+   private searchMetricsRecorder_: SearchMetricsRecorder =
+       new SearchMetricsRecorder();
+@@ -120,6 +132,7 @@ export class SettingsUiElement extends SettingsUiElementBase {
+     });
+     this.activeTimer_.start();
+ 
++    this.addEventListener('click', this.captureResult_, true);
+     this.searchMetricsRecorder_.start();
+   }
+ 
+@@ -135,6 +148,7 @@ export class SettingsUiElement extends SettingsUiElementBase {
+     }
+ 
+     this.scrollRestore_?.abort();
++    this.removeEventListener('click', this.captureResult_, true);
+     this.searchMetricsRecorder_.stop();
+   }
+ 
+@@ -288,6 +302,16 @@ export class SettingsUiElement extends SettingsUiElementBase {
+   protected onSearchFinished_(e: CustomEvent<SearchFinishedDetail>) {
+     this.searchMetricsRecorder_.onSearchFinished(
+         e.detail.query, e.detail.matchCount);
++    const result = this.searchResult_;
++    if (!result || result.query !== e.detail.query ||
++        !Router.getInstance().lastRouteChangeWasPopstate()) return;
++    const page = this.$.main.$.switcher.querySelector('settings-aegis-page[mode="home"]');
++    const link = [...page?.shadowRoot?.querySelectorAll<HTMLAnchorElement>('a.directory-entry') || []]
++        .find(item => item.href === result.href);
++    if (!link) return;
++    this.searchResult_ = null;
++    link.focus({preventScroll: true});
++    this.restorePosition_(result.top);
+   }
+ 
+   /**
+diff --git a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+index 3f3f6782243b10ffe167d264c3587010e9766f4d..df69307359b70623c5f187bbcde8c132ade55e35 100644
+--- a/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
++++ b/chrome/browser/ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc
+@@ -14,6 +14,7 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
+ #include "base/uuid.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/file_select_helper.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+@@ -172,16 +173,35 @@ AssistantSidePanelView::AssistantSidePanelView(
+       ui::ImageModel::FromImageSkia(*ui::ResourceBundle::GetSharedInstance()
+                                        .GetImageSkiaNamed(IDR_PRODUCT_LOGO_32))));
+   logo->SetImageSize(gfx::Size(24, 24));
+-  auto* title = header->AddChildView(std::make_unique<views::Label>(u"Aegis 助手"));
++  const auto& locale = g_browser_process->GetApplicationLocale();
++  const bool zh = locale.starts_with("zh");
++  const bool traditional = locale == "zh-TW" || locale == "zh-HK" ||
++                           locale.starts_with("zh-Hant");
++  auto* title = header->AddChildView(std::make_unique<views::Label>(
++      zh ? u"AI 助手" : u"AI Assistant"));
+   title->SetHorizontalAlignment(gfx::ALIGN_LEFT);
+   header_layout->SetFlexForView(title, 1);
++  // 即使服务未连通也能从原生栏进入配置。只打开固定的模型设置地址。
++  header->AddChildView(std::make_unique<views::MdTextButton>(
++      base::BindRepeating([](base::WeakPtr<BrowserWindowInterface> window) {
++        if (!window || !IsAssistantProfileSupported(window->GetProfile())) {
++          return;
++        }
++        auto params = content::OpenURLParams::CreateBrowserInitiated(
++            GURL("chrome://settings/aegisAi#api-key"),
++            WindowOpenDisposition::kNewForegroundTab, ui::PAGE_TRANSITION_LINK,
++            content::Referrer(), /*started_from_context_menu=*/false);
++        params.user_gesture = true;
++        window->OpenURL(params, {});
++      }, browser_),
++      !zh ? u"Model settings" : traditional ? u"模型設定" : u"模型设置"));
+   auto close = views::CreateVectorImageButtonWithNativeTheme(
+       base::BindRepeating([](base::WeakPtr<BrowserWindowInterface> browser) {
+         if (browser) {
+           if (auto* panel = SidePanelUI::From(browser.get())) panel->Close();
+         }
+       }, browser_), views::kCloseIcon, 18);
+-  close->SetTooltipText(u"关闭助手");
++  close->SetTooltipText(!zh ? u"Close assistant" : traditional ? u"關閉助手" : u"关闭助手");
+   close->SetPreferredSize(gfx::Size(32, 32));
+   header->AddChildView(std::move(close));
+   auto* content = card->AddChildView(std::make_unique<views::View>());

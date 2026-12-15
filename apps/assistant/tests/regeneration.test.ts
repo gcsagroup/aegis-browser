@@ -93,7 +93,8 @@ test('rejected retry restores the original answer and controls without losing it
   page.edit('original'); await page.wait(() => !page.button('send').disabled, 'original input ready'); page.button('send').click();
   await page.wait(() => page!.rows('assistant').includes('fixture-answer-1') && page!.button('stop').hidden, 'answer');
   page.element('messages').querySelector<HTMLButtonElement>('.retry-answer')!.click();
-  await page.wait(() => page!.element('status').textContent === '受控拒绝', 'rejection', true);
+  await page.wait(() => page!.element('status').textContent === '重新回答未能开始，请重试。', 'rejection', true);
+  assert.ok(!page.dom.window.document.body.textContent?.includes('受控拒绝'), '不直接展示未登记的服务端错误');
   assert.equal(page.element('messages').querySelector<HTMLElement>('.turn-answers')!.hidden, false);
   assert.equal(page.element('messages').querySelector<HTMLButtonElement>('.retry-answer')!.disabled, false);
   assert.deepEqual(page.rows('assistant'), ['fixture-answer-1']); assert.equal(model.calls.length, 1);

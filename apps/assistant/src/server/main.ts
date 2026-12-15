@@ -6,6 +6,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { SessionId } from '@deepseek-ai/dsh-session/types';
 import type { NativeBrowserClient } from '../browser/native-client.ts';
 import type { AssistantHostOptions } from '../host/host.ts';
+import { normalizeUiLocale } from '../ui-locale.ts';
 import { startupDiagnostic, type StartupPhase } from '../host/startup-diagnostic.ts';
 
 const values = new Map<string, string>();
@@ -23,8 +24,8 @@ const readyFile = values.get('--ready-file') ?? '';
 const parentPid = Number(values.get('--parent-pid'));
 const token = process.env.AEGIS_ASSISTANT_BOOTSTRAP_TOKEN ?? '';
 delete process.env.AEGIS_ASSISTANT_BOOTSTRAP_TOKEN;
-// Presentation only: consume before constructing the Host or any model request.
-const uiLocale = process.env.AEGIS_ASSISTANT_UI_LOCALE;
+// 界面和回答共用规范化后的语言。清除原始环境值，避免传递给子进程。
+const uiLocale = normalizeUiLocale(process.env.AEGIS_ASSISTANT_UI_LOCALE);
 delete process.env.AEGIS_ASSISTANT_UI_LOCALE;
 if (![dataRoot, readyFile].every(isAbsolute) || configPath && !isAbsolute(configPath) || !/^[a-f0-9]{64}$/.test(token)
   || !Number.isSafeInteger(parentPid) || parentPid < 1 || parentPid === process.pid
@@ -119,7 +120,7 @@ try {
   if (!stopRequested) {
     hostOptions = {...config ? deploymentHostOptions(dataRoot, config) : {dataRoot},
       ...playwrightEndpoint === undefined ? {} : {playwrightEndpoint}};
-    host = await startAssistantHost({ ...hostOptions, browserContext: native,
+    host = await startAssistantHost({ ...hostOptions, uiLocale, browserContext: native,
       onBudgetFact: createBudgetDiagnosticSink(dataRoot, budgetDiagnosticRoot),
       onModelRequestFact: modelRequestSink,
       onStartupPhase: phase => mark(`host/${phase}`) });

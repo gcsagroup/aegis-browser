@@ -14,6 +14,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/file_select_helper.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
@@ -57,7 +58,10 @@
 #include "ui/views/controls/webview/webview.h"
 #include "ui/views/layout/box_layout.h"
 #include "ui/views/layout/fill_layout.h"
+#include "build/build_config.h"
+#if !BUILDFLAG(IS_MAC)
 #include "ui/aura/window.h"
+#endif
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/views/widget/widget.h"
@@ -66,6 +70,20 @@
 
 namespace aegis::assistant {
 namespace {
+
+std::u16string PanelText(std::u16string_view simplified,
+                         std::u16string_view english,
+                         std::u16string_view traditional) {
+  const auto& locale = g_browser_process->GetApplicationLocale();
+  if (!locale.starts_with("zh")) {
+    return std::u16string(english);
+  }
+  return std::u16string(
+      locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+              locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")
+          ? traditional
+          : simplified);
+}
 
 bool IsBootstrapURL(const GURL& target, const std::string& ready_origin) {
   const auto token = target.ref();
@@ -117,6 +135,7 @@ StartupScript ConsoleScript(const GURL& source, const GURL& page) {
 
 }  // namespace
 
+#if !BUILDFLAG(IS_MAC)
 class AssistantSidePanelView::KeyHandler final : public ui::EventHandler {
  public:
   explicit KeyHandler(base::WeakPtr<AssistantSidePanelView> owner) : owner_(owner) {}
@@ -126,6 +145,12 @@ class AssistantSidePanelView::KeyHandler final : public ui::EventHandler {
  private:
   base::WeakPtr<AssistantSidePanelView> owner_;
 };
+
+void AssistantSidePanelView::StartWatchingKeys() {
+  key_handler_ = std::make_unique<KeyHandler>(weak_factory_.GetWeakPtr());
+  GetWidget()->GetNativeWindow()->AddPreTargetHandler(key_handler_.get());
+}
+#endif
 
 AssistantSidePanelView::AssistantSidePanelView(
     base::WeakPtr<BrowserWindowInterface> browser)
@@ -162,16 +187,35 @@ AssistantSidePanelView::AssistantSidePanelView(
       ui::ImageModel::FromImageSkia(*ui::ResourceBundle::GetSharedInstance()
                                        .GetImageSkiaNamed(IDR_PRODUCT_LOGO_32))));
   logo->SetImageSize(gfx::Size(24, 24));
-  auto* title = header->AddChildView(std::make_unique<views::Label>(u"Aegis 助手"));
+  auto* title = header->AddChildView(std::make_unique<views::Label>(
+      PanelText(u"AI 助手", u"AI Assistant", u"AI 助手")));
   title->SetHorizontalAlignment(gfx::ALIGN_LEFT);
   header_layout->SetFlexForView(title, 1);
+  // 即使服务未连通也能从原生栏进入配置。只打开固定的模型设置地址。
+  header->AddChildView(std::make_unique<views::MdTextButton>(
+      base::BindRepeating(
+          [](base::WeakPtr<BrowserWindowInterface> window) {
+            if (!window || !IsAssistantProfileSupported(window->GetProfile())) {
+              return;
+            }
+            auto params = content::OpenURLParams::CreateBrowserInitiated(
+                GURL("chrome://settings/aegisAi#api-key"),
+                WindowOpenDisposition::kNewForegroundTab,
+                ui::PAGE_TRANSITION_LINK, content::Referrer(),
+                /*started_from_context_menu=*/false);
+            params.user_gesture = true;
+            window->OpenURL(params, {});
+          },
+          browser_),
+      PanelText(u"模型设置", u"Model settings", u"模型設定")));
   auto close = views::CreateVectorImageButtonWithNativeTheme(
       base::BindRepeating([](base::WeakPtr<BrowserWindowInterface> browser) {
         if (browser) {
           if (auto* panel = SidePanelUI::From(browser.get())) panel->Close();
         }
       }, browser_), views::kCloseIcon, 18);
-  close->SetTooltipText(u"关闭助手");
+  close->SetTooltipText(
+      PanelText(u"关闭助手", u"Close assistant", u"關閉助手"));
   close->SetPreferredSize(gfx::Size(32, 32));
   header->AddChildView(std::move(close));
   auto* content = card->AddChildView(std::make_unique<views::View>());
@@ -189,11 +233,14 @@ AssistantSidePanelView::AssistantSidePanelView(
   layout->set_main_axis_alignment(views::BoxLayout::MainAxisAlignment::kStart);
   layout->set_cross_axis_alignment(views::BoxLayout::CrossAxisAlignment::kStart);
   loading_mark_ = loading_content->AddChildView(std::make_unique<views::Throbber>(24));
-  status_ = loading_content->AddChildView(std::make_unique<views::Label>(u"正在启动助手服务…"));
+  status_ = loading_content->AddChildView(std::make_unique<views::Label>(
+      PanelText(u"正在启动助手服务…", u"Starting the assistant…",
+                u"正在啟動助手服務…")));
   status_->SetMultiLine(true);
   retry_ = loading_content->AddChildView(std::make_unique<views::MdTextButton>(
       base::BindRepeating(&AssistantSidePanelView::Start,
-                          weak_factory_.GetWeakPtr()), u"重试"));
+                          weak_factory_.GetWeakPtr()),
+      PanelText(u"重试", u"Retry", u"重試")));
   retry_->SetVisible(false);
   web_view_ = content->AddChildView(std::make_unique<views::WebView>());
   web_contents_attached_callback_ = web_view_->AddWebContentsAttachedCallback(
@@ -208,7 +255,10 @@ AssistantSidePanelView::AssistantSidePanelView(
   SidePanelUtil::GetSidePanelContentProxy(this)->SetAvailable(true);
   if (!IsAssistantMode() || !IsAssistantProfileSupported(profile_)) {
     profile_ = nullptr;
-    ShowError(u"当前浏览器环境不支持助手。");
+    ShowError(
+        PanelText(u"当前浏览器环境不支持助手。",
+                  u"The assistant is unavailable in this browser profile.",
+                  u"目前的瀏覽器環境不支援助手。"));
     return;
   }
   profile_observation_.Observe(profile_);
@@ -234,12 +284,16 @@ void AssistantSidePanelView::Start() {
   loading_view_->SetVisible(true);
   loading_mark_->SetVisible(true);
   loading_mark_->Start();
-  status_->SetText(u"正在启动助手服务…");
+  status_->SetText(PanelText(u"正在启动助手服务…", u"Starting the assistant…",
+                             u"正在啟動助手服務…"));
   status_->SetVisible(true);
   retry_->SetVisible(false);
   auto* runtime = AssistantRuntime::Get(profile_);
   if (!runtime) {
-    ShowError(u"当前浏览器环境不支持助手。");
+    ShowError(
+        PanelText(u"当前浏览器环境不支持助手。",
+                  u"The assistant is unavailable in this browser profile.",
+                  u"目前的瀏覽器環境不支援助手。"));
     return;
   }
   runtime_ = runtime->GetWeakPtr();
@@ -270,13 +324,18 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
     return;
   }
   if (!runtime || !IsBootstrapURL(bootstrap, runtime->ready_origin())) {
-    ShowError(u"助手连接身份无效，请重试。");
+    ShowError(
+        PanelText(u"助手连接身份无效，请重试。",
+                  u"The assistant connection could not be verified. Try again.",
+                  u"無法驗證助手連線，請重試。"));
     return;
   }
   service_current_ = runtime->GetCurrentServiceGuard();
   const std::string instance = runtime->service_instance_id();
   if (!service_current_ || !service_current_.Run() || instance.empty()) {
-    ShowError(u"助手服务已失效，请重试。");
+    ShowError(PanelText(u"助手服务已失效，请重试。",
+                        u"The assistant connection expired. Try again.",
+                        u"助手服務已失效，請重試。"));
     return;
   }
   page_url_ = bootstrap.GetWithoutRef();
@@ -290,7 +349,10 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
   const auto sandbox = network::ParseWebSandboxPolicy(
       "allow-scripts allow-same-origin allow-downloads", network::mojom::WebSandboxFlags::kNone);
   if (!sandbox.error_message.empty()) {
-    ShowError(u"助手页面限制未能初始化，请重试。");
+    ShowError(
+        PanelText(u"助手页面限制未能初始化，请重试。",
+                  u"Could not apply assistant page restrictions. Try again.",
+                  u"無法初始化助手頁面限制，請重試。"));
     return;
   }
   params.starting_sandbox_flags = sandbox.flags;
@@ -298,7 +360,10 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
   contents_ = content::WebContents::Create(params);
   if (!contents_ || !AttachAssistantPagePolicy(
           contents_.get(), bootstrap, service_current_)) {
-    ShowError(u"助手页面策略未能初始化，请重试。");
+    ShowError(
+        PanelText(u"助手页面策略未能初始化，请重试。",
+                  u"Could not apply the assistant page policy. Try again.",
+                  u"無法初始化助手頁面原則，請重試。"));
     return;
   }
   Observe(contents_.get());
@@ -307,7 +372,8 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
   // Ordinary WebContents may not have a live main frame yet. Do not require a
   // live renderer merely to boost loading priority; show the page on commit.
   SyncPageVisibility();
-  status_->SetText(u"正在打开聊天页面…");
+  status_->SetText(
+      PanelText(u"正在打开聊天页面…", u"Opening chat…", u"正在開啟聊天頁面…"));
   startup_timer_.Start(FROM_HERE, base::Seconds(15),
       base::BindOnce(&AssistantSidePanelView::OnStartupTimeout,
                      weak_factory_.GetWeakPtr(), generation_));
@@ -323,7 +389,9 @@ void AssistantSidePanelView::OnBootstrap(uint64_t generation,
 
 void AssistantSidePanelView::OnStartupTimeout(uint64_t generation) {
   if (generation == generation_ && loading_)
-    ShowError(u"助手页面启动超时，请重试。");
+    ShowError(PanelText(u"助手页面启动超时，请重试。",
+                        u"The assistant page took too long to open. Try again.",
+                        u"助手頁面啟動逾時，請重試。"));
 }
 
 void AssistantSidePanelView::ShowError(const std::u16string& message) {
@@ -370,7 +438,9 @@ void AssistantSidePanelView::CheckService() {
   // This bounded liveness check is not per-request authentication of HTTP.
   if (!service_current_ || !service_current_.Run()) {
     Record(StartupStage::kNativeServiceLost);
-    ShowError(u"助手服务已退出，请重试。");
+    ShowError(PanelText(u"助手服务已退出，请重试。",
+                        u"The assistant service stopped. Try again.",
+                        u"助手服務已結束，請重試。"));
   }
 }
 
@@ -396,9 +466,8 @@ void AssistantSidePanelView::AddedToWidget() {
   views::View::AddedToWidget();
   card_shadow_->SetShadowVisible(true);
   if (GetWidget() && !key_widget_.IsObserving()) {
-    key_handler_ = std::make_unique<KeyHandler>(weak_factory_.GetWeakPtr());
     key_widget_.Observe(GetWidget());
-    GetWidget()->GetNativeWindow()->AddPreTargetHandler(key_handler_.get());
+    StartWatchingKeys();
   }
   SyncPageVisibility();
 }
@@ -409,7 +478,10 @@ void AssistantSidePanelView::RemovedFromWidget() {
 }
 void AssistantSidePanelView::StopWatchingKeys() {
   if (key_widget_.IsObserving()) {
-    if (auto* window = key_widget_.GetSource()->GetNativeWindow()) window->RemovePreTargetHandler(key_handler_.get());
+#if !BUILDFLAG(IS_MAC)
+    if (auto* window = key_widget_.GetSource()->GetNativeWindow())
+      window->RemovePreTargetHandler(key_handler_.get());
+#endif
     key_widget_.Reset();
   }
   key_handler_.reset();
@@ -466,7 +538,9 @@ void AssistantSidePanelView::OnProfileWillBeDestroyed(Profile* profile) {
   profile_observation_.Reset();
   DestroyPage();
   web_view_->SetBrowserContext(nullptr);
-  status_->SetText(u"浏览器个人资料已关闭。");
+  status_->SetText(PanelText(u"浏览器个人资料已关闭。",
+                             u"The browser profile has closed.",
+                             u"瀏覽器個人資料已關閉。"));
   loading_view_->SetVisible(true);
   loading_mark_->Stop();
   loading_mark_->SetVisible(false);
@@ -496,7 +570,10 @@ void AssistantSidePanelView::DidStartNavigation(
   loading_view_->SetVisible(true);
   loading_mark_->SetVisible(true);
   loading_mark_->Start();
-  status_->SetText(u"正在恢复助手连接，聊天记录会保留…");
+  status_->SetText(PanelText(
+      u"正在恢复助手连接，聊天记录会保留…",
+      u"Reconnecting to the assistant. Your chat history will be kept…",
+      u"正在恢復助手連線，聊天記錄會保留…"));
   status_->SetVisible(true);
   retry_->SetVisible(false);
   startup_timer_.Start(FROM_HERE, base::Seconds(15),
@@ -507,7 +584,9 @@ void AssistantSidePanelView::DidStartNavigation(
 void AssistantSidePanelView::RestartAfterReload(uint64_t generation) {
   if (generation != generation_ || !profile_ || !reload_navigation_) return;
   if (!service_current_ || !service_current_.Run()) {
-    ShowError(u"助手服务已退出，请重试。");
+    ShowError(PanelText(u"助手服务已退出，请重试。",
+                        u"The assistant service stopped. Try again.",
+                        u"助手服務已結束，請重試。"));
     return;
   }
   loading_ = false;
@@ -528,7 +607,9 @@ void AssistantSidePanelView::DidFinishNavigation(
     Record(navigation->HasCommitted() ? StartupStage::kNativeNavigationError
                                      : StartupStage::kNativeNavigationFailed,
             error, status);
-    ShowError(u"聊天页面未能打开，请重试。");
+    ShowError(PanelText(u"聊天页面未能打开，请重试。",
+                        u"Could not open chat. Try again.",
+                        u"無法開啟聊天頁面，請重試。"));
     return;
   }
   auto* frame = navigation->GetRenderFrameHost();
@@ -537,7 +618,9 @@ void AssistantSidePanelView::DidFinishNavigation(
       frame->GetLastCommittedURL().GetWithoutRef() != page_url_ ||
       frame->GetLastCommittedOrigin() != url::Origin::Create(page_url_)) {
     Record(StartupStage::kNativeNavigationFailed, error, status);
-    ShowError(u"助手页面身份已变化，请重试。");
+    ShowError(PanelText(u"助手页面身份已变化，请重试。",
+                        u"The assistant page identity changed. Try again.",
+                        u"助手頁面身分已變更，請重試。"));
     return;
   }
   Record(StartupStage::kNativeNavigationCommitted, error, status);
@@ -577,7 +660,9 @@ void AssistantSidePanelView::DidFinishLoad(content::RenderFrameHost* frame,
 
 void AssistantSidePanelView::PrimaryMainFrameRenderProcessGone(
     base::TerminationStatus) {
-  ShowError(u"聊天页面已退出，请重试。");
+  ShowError(PanelText(u"聊天页面已退出，请重试。",
+                      u"The chat page closed. Try again.",
+                      u"聊天頁面已關閉，請重試。"));
 }
 
 void AssistantSidePanelView::OnDidAddMessageToConsole(

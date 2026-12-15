@@ -118,6 +118,23 @@ final class WebsiteEnhancementTests: XCTestCase {
     XCTAssertThrowsError(try unreadable.saveScript(source: source()))
     XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "corrupt")
   }
+  func testInspectionBelongsToOnePageAndEndsOnNavigation() async throws {
+    let store = WebsiteEnhancementStore()
+    let tab = try makeTab(store)
+    XCTAssertThrowsError(try tab.setInspectionEnabled(true))
+    try await load(tab)
+    let adjacent = try makeTab(store)
+    try await load(adjacent)
+    XCTAssertFalse(tab.webView.isInspectable)
+    try tab.setInspectionEnabled(true)
+    XCTAssertTrue(tab.inspectionEnabled)
+    XCTAssertTrue(tab.webView.isInspectable)
+    XCTAssertFalse(adjacent.webView.isInspectable)
+    try await load(tab, "/article")
+    XCTAssertFalse(tab.inspectionEnabled)
+    XCTAssertFalse(tab.webView.isInspectable)
+  }
+
   func testRealWebKitEarlyRulesStorageMenuAndDisable() async throws {
     let store = WebsiteEnhancementStore()
     var rule = WebsiteEnhancementRule(origin: "http://127.0.0.1:8768")
@@ -222,6 +239,97 @@ final class WebsiteEnhancementTests: XCTestCase {
       XCTFail("不能将 HTML 页面当作原始 Markdown")
     } catch {}
   }
+  func testSharedMarkdownOutlineOpensAtReadingPositionAndNavigates() async throws {
+    let root = try XCTUnwrap(EnhancementAssets.directory)
+    let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previous = scene.windows.first { $0.isKeyWindow }
+    let window = UIWindow(windowScene: scene)
+    let host = UIViewController()
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+
+    // 使用实际打包的阅读器和固定的网页视口，同时覆盖分界线两侧。
+    let text = (1...20).map { "# 第 \($0) 节\n\n" + String(repeating: "段落内容用于核对目录跳转。", count: 32) }
+      .joined(separator: "\n\n")
+    for width in [390, 760, 761, 820] {
+      let configuration = WKWebViewConfiguration()
+      configuration.websiteDataStore = .nonPersistent()
+      let web = WKWebView(frame: CGRect(x: 0, y: 0, width: CGFloat(width), height: 620),
+                          configuration: configuration)
+      web.scrollView.contentInsetAdjustmentBehavior = .never
+      host.view.addSubview(web)
+      defer { web.removeFromSuperview() }
+      web.loadFileURL(root.appendingPathComponent("viewer.html"), allowingReadAccessTo: root)
+      try await wait { !web.isLoading && web.url != nil }
+      // WKWebView 首次排版时会短暂回到页首。每次操作只发出一次，在连续三帧稳定后读取结果。
+      let settle = """
+        const settle = async read => {
+          let previous, stable = 0;
+          for (let frame = 0; frame < 90; frame++) {
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            const value = read();
+            stable = value !== null && value === previous ? stable + 1 : 0;
+            if (stable === 2) return true;
+            previous = value;
+          }
+          return false;
+        };
+        """
+      let opened = try await web.callAsyncJavaScript(settle + """
+        AegisMarkdown.load({text, title:"长文阅读"});
+        AegisMarkdown.configure({embedded:true,locale:'zh-Hans'});
+        const outline = document.getElementById('outline');
+        const initial = outline.hidden;
+        const source = width === 760 || width === 761;
+        if (source) AegisMarkdown.command('source-toggle');
+        const scroll = document.scrollingElement;
+        await document.fonts.ready;
+        const ready = await settle(() => innerWidth === width && scroll.scrollHeight > 2 * innerHeight
+          ? scroll.scrollHeight : null);
+        const middle = scroll.scrollHeight * 0.6;
+        scroll.scrollTop = middle;
+        const scrolled = await settle(() => Math.abs(scroll.scrollTop - middle) <= 1 ? scroll.scrollTop : null);
+        if (narrow) AegisMarkdown.command('outline-toggle');
+        const link = outline.querySelectorAll('a')[2];
+        const visible = await settle(() => scroll.scrollTop > innerHeight ? link.getBoundingClientRect().top : null);
+        const rect = link.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + 12, rect.top + rect.height / 2);
+        return {ready, scrolled, visible, width:innerWidth === width, initial:initial === narrow,
+          middle:scroll.scrollTop > innerHeight, mode:document.getElementById('source').hidden !== source,
+          expanded:document.getElementById('outline-toggle').getAttribute('aria-expanded') === 'true',
+          inView:rect.top >= 0 && rect.bottom <= innerHeight, hit:hit?.closest('a') === link};
+        """, arguments: ["text": text, "width": width, "narrow": width <= 760], in: nil, contentWorld: .page)
+      let checks = try XCTUnwrap(opened as? [String: Bool])
+      XCTAssertEqual(checks.count, 10)
+      for (name, passed) in checks {
+        XCTAssertTrue(passed, "\(width) 点视口滚到中段后目录应在屏内且能点击，检查项 \(name)")
+      }
+      if width == 390 || width == 820 {
+        let image = try await web.takeSnapshot(configuration: nil)
+        let attachment = XCTAttachment(image: image)
+        attachment.name = "长文中段可见目录 \(width) 点"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+      }
+      let jumped = try await web.callAsyncJavaScript(settle + """
+        const outline = document.getElementById('outline');
+        outline.querySelectorAll('a')[2].click();
+        const heading = document.querySelectorAll('#document h1')[2];
+        const located = await settle(() => {
+          const rect = heading.getBoundingClientRect();
+          return rect.top >= -1 && rect.bottom < innerHeight / 2 ? rect.top : null;
+        });
+        const target = heading.getBoundingClientRect();
+        return located && outline.hidden === narrow && document.getElementById('source').hidden &&
+          !document.getElementById('document').hidden &&
+          document.getElementById('outline-toggle').getAttribute('aria-expanded') === String(!narrow) &&
+          target.top >= -1 && target.bottom < innerHeight / 2;
+        """, arguments: ["narrow": width <= 760], in: nil, contentWorld: .page)
+      XCTAssertEqual(jumped as? Bool, true, "\(width) 点视口跳转后应显示目标章节，只有窄屏自动收起目录")
+    }
+  }
+
   func testSharedMarkdownRendererUsesPackagedAssetsAndEscapesExecutableContent() async throws {
     let web = WKWebView(
       frame: CGRect(x: 0, y: 0, width: 800, height: 1000), configuration: WKWebViewConfiguration())
@@ -269,6 +377,23 @@ final class WebsiteEnhancementTests: XCTestCase {
         "return document.getElementById('notice').textContent;", arguments: [:], in: nil,
         contentWorld: .page) as? String
     XCTAssertEqual(found, "第 2 / 2 处匹配")
+    // iOS 使用嵌入布局。只读标记随界面语言变化，文档、标题和远程来源保持原值。
+    for (language, expected) in [("en-GB", "Local import · read only"), ("zh-Hant-HK", "本地導入 · 唯讀"),
+                                 ("zh-Hans", "本地导入 · 只读")] {
+      let result = try await web.callAsyncJavaScript("""
+        AegisMarkdown.configure({embedded:true,locale:language});
+        return [document.getElementById('origin').textContent, document.getElementById('title').textContent,
+                AegisMarkdown.text()];
+        """, arguments: ["language": language], in: nil, contentWorld: .page) as? [String]
+      XCTAssertEqual(result, [expected, "验收", text])
+    }
+    let address = "https://example.org/guide.md"
+    let origin = try await web.callAsyncJavaScript("""
+      AegisMarkdown.load({text:"正文",title:"标题",baseURL:address});
+      AegisMarkdown.configure({embedded:true,locale:"en-GB"});
+      return document.getElementById("origin").textContent;
+      """, arguments: ["address": address], in: nil, contentWorld: .page) as? String
+    XCTAssertEqual(origin, address)
     web.stopLoading()
   }
 

@@ -17,12 +17,16 @@ case "${1:-}" in
       printf 'The ad-hoc build output must be packaged by the ad-hoc DMG path.\n' >&2
       exit 2
     fi
+    export MACOS_SIGNING_MODE=ad-hoc
     ;;
   *) printf 'Unknown release build option.\n' >&2; exit 2 ;;
 esac
 
 # 在占用构建目录前核对正式身份，后续验签使用同一张证书的指纹。
 distribution_fingerprint=""
+if [[ "${AEGIS_MACOS_PACKAGE_AFTER_BUILD:-0}" == 1 ]]; then
+  export MACOS_SIGNING_MODE="${MACOS_SIGNING_MODE:-developer-id}"
+fi
 if [[ "${AEGIS_MACOS_PACKAGE_AFTER_BUILD:-0}" == 1 && "${MACOS_SIGNING_MODE:-}" == developer-id ]]; then
   if [[ "${AEGIS_MACOS_LOCAL_ACCEPTANCE:-0}" != 0 ]]; then
     echo "Developer ID 发行不能同时选择本地验收身份" >&2
@@ -115,6 +119,9 @@ release_build_lock() {
 }
 trap release_build_lock EXIT
 
+# 在归档旧应用之前核对编译输入，校验失败时保留上次可用的应用和清单。
+python3 -B "$ROOT_DIR/scripts/verify-build-source.py" --source "$SRC"
+
 # 一旦开始新构建，旧清单与旧 App 都不再代表“当前构建尝试”。在锁内
 # 移到唯一 history 目录，确保 begin 阶段亲自观察到目标 App 不存在。
 if [[ -f "$BUILD_INPUT" || -f "$BUILD_MANIFEST" || \
@@ -187,6 +194,7 @@ node "$ROOT_DIR/scripts/write-build-identity.mjs" "${identity_begin[@]}"
 
 echo "Building chrome at $OUT (this can take a long time)…"
 "$ninja_command" -C "$OUT" chrome
+python3 -B "$ROOT_DIR/scripts/verify-file-viewer-resources.py" --product --src "$SRC" --out "$OUT" "$APP"
 
 # 固定证书签名会修改 App 内的 Mach-O 字节，必须发生在身份清单
 # finalize 之前。启动流程不得再对已绑定产物做任何签名或修补。

@@ -1,0 +1,81 @@
+From 52f2db58629f24930c167e11c9be02ca17495205 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android)=EF=BC=9A=E6=8C=89=E5=BA=94?=
+ =?UTF-8?q?=E7=94=A8=E8=AF=AD=E8=A8=80=E6=A0=BC=E5=BC=8F=E5=8C=96=20BT=20?=
+ =?UTF-8?q?=E7=8A=B6=E6=80=81=EF=BC=8C=E9=87=8D=E9=80=89=E6=96=87=E4=BB=B6?=
+ =?UTF-8?q?=E6=97=B6=E6=B8=85=E9=99=A4=E6=97=A7=E9=99=90=E9=A2=9D=E6=8F=90?=
+ =?UTF-8?q?=E7=A4=BA?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../download/AegisTorrentActivity.java        | 28 +++++++++++++------
+ 1 file changed, 20 insertions(+), 8 deletions(-)
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
+index da603681b9142a275dd0f9746f5d84c4575fafc7..e3a2732ec3dad9f114cb7c84501a81c32bf9ca3d 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentActivity.java
+@@ -400,6 +400,11 @@ public final class AegisTorrentActivity extends Activity {
+         });
+     }
+ 
++    private String message(String zh, String en, String tw, Object... values) {
++        Locale locale = getResources().getConfiguration().getLocales().get(0);
++        return String.format(locale, t(zh, en, tw), values);
++    }
++
+     private String bytes(long value) {
+         return Formatter.formatFileSize(this, Math.max(0L, value));
+     }
+@@ -412,14 +417,18 @@ public final class AegisTorrentActivity extends Activity {
+ 
+     private void showSelection() {
+         mSummary.setVisibility(View.VISIBLE);
+-        mSummary.setText(name(mPreview) + " · " + (mSelected.length == 0
++        String extent = mSelected.length == 0
+                 ? t("确认后获取元数据并下载全部文件", "Fetch metadata and all files after confirmation",
+                         "確認後取得中繼資料並下載全部檔案")
+-                : bytes(mPreview.optLong("totalBytes"))) + "\nTracker · " + mPreview.optInt("trackerCount"));
++                : bytes(mPreview.optLong("totalBytes"));
++        mSummary.setText(message(
++                "%1$s · %2$s%nTracker · %3$d", "%1$s · %2$s%nTrackers · %3$d",
++                "%1$s · %2$s%nTracker · %3$d", name(mPreview), extent, mPreview.optInt("trackerCount")));
+         if (mSelected.length > 0) {
+             int count = 0;
+             for (boolean selected : mSelected) if (selected) count++;
+-            mChoose.setText(t("选择文件", "Select files", "選擇檔案") + " · " + count + " / " + mSelected.length);
++            mChoose.setText(message("选择文件 · %1$d / %2$d", "Select files · %1$d / %2$d",
++                    "選擇檔案 · %1$d / %2$d", count, mSelected.length));
+             mChoose.setVisibility(View.VISIBLE);
+             mStart.setEnabled(count > 0);
+         }
+@@ -441,6 +450,7 @@ public final class AegisTorrentActivity extends Activity {
+                 .setMultiChoiceItems(names(mPreview.optJSONArray("files")), selection,
+                         (dialog, i, checked) -> selection[i] = checked)
+                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
++                    if (!java.util.Arrays.equals(mSelected, selection)) notice("");
+                     mSelected = selection;
+                     showSelection();
+                 })
+@@ -683,11 +693,13 @@ public final class AegisTorrentActivity extends Activity {
+                 : "metadata".equals(state) ? t("获取元数据", "Fetching metadata", "取得中繼資料")
+                 : "checking".equals(state) ? t("校验中", "Checking", "校驗中")
+                 : t("下载中", "Downloading", "下載中");
+-        mTask.setText(name(status) + "\n" + caption + " · " + bytes(received) + " / "
+-                + (total > 0 ? bytes(total) : "—") + "\n↓ " + bytes(status.optLong("downloadRate"))
+-                + "/s　↑ " + bytes(status.optLong("uploadRate")) + "/s\n"
+-                + t("节点", "Peers", "節點") + " " + status.optInt("peers") + "　"
+-                + t("种子", "Seeds", "種子") + " " + status.optInt("seeds"));
++        mTask.setText(message(
++                "%1$s%n%2$s · %3$s / %4$s%n↓ %5$s/s　↑ %6$s/s%n节点 %7$d　种子 %8$d",
++                "%1$s%n%2$s · %3$s / %4$s%n↓ %5$s/s　↑ %6$s/s%nPeers %7$d　Seeds %8$d",
++                "%1$s%n%2$s · %3$s / %4$s%n↓ %5$s/s　↑ %6$s/s%n節點 %7$d　種子 %8$d",
++                name(status), caption, bytes(received), total > 0 ? bytes(total) : "—",
++                bytes(status.optLong("downloadRate")), bytes(status.optLong("uploadRate")),
++                status.optInt("peers"), status.optInt("seeds")));
+         mToggle.setText(paused ? t("继续下载", "Resume", "繼續下載") : t("暂停", "Pause", "暫停"));
+         mToggle.setVisibility(error ? View.GONE : View.VISIBLE);
+         mToggle.setOnClickListener(v -> control(id, paused ? "resume" : "pause"));

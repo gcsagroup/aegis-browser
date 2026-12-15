@@ -9,10 +9,10 @@ export function createHistoryLabels(sessions: ISessions) {
   const label = (id: SessionId) => {
     const row = sessions.list.getSnapshot().byId[id];
     const title = row?.projectionValues?.aegisTitle;
-    if (title) return title.text || (row?.blank ? uiText('新对话')
-      : uiText('{0} 的聊天', {'0': new Date(row!.updatedAt).toLocaleString(uiLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}));
-    return row?.title || cache.get(id) || (row?.blank ? uiText('新对话') : row
-      ? uiText('{0} 的聊天', {'0': new Date(row.updatedAt).toLocaleString(uiLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}) : uiText('无法读取的聊天'));
+    if (title) return title.text || (row?.blank ? uiText('chat.new')
+      : uiText('chat.named', {'0': new Date(row!.updatedAt).toLocaleString(uiLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}));
+    return row?.title || cache.get(id) || (row?.blank ? uiText('chat.new') : row
+      ? uiText('chat.named', {'0': new Date(row.updatedAt).toLocaleString(uiLocale(), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}) : uiText('chat.unreadable'));
   };
   function remember(id: SessionId, text: string) {
     const title = excerpt(text); if (!title) return;

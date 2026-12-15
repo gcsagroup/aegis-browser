@@ -73,6 +73,8 @@ bool PrivacyEventStore::SameGroup(const PrivacyEvent& left,
   return left.document_id == right.document_id &&
          left.site_key == right.site_key && left.kind == right.kind &&
          left.reason == right.reason &&
+         // 跳转详情是有顺序的两个站点，不能把经过同一个中转站的不同页面拼在一起。
+         (left.kind != "bounce" || left.details == right.details) &&
          left.display_domain == right.display_domain;
 }
 

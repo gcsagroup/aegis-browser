@@ -20,7 +20,11 @@ inline constexpr char kGesturePracticeKey[] = "aegis.gesture_practice";
 struct GestureAction {
   const char* id;
   const char* label;
+  const char* english;
+  const char* traditional;
   bool pdf_only;
+
+  const char* DisplayLabel(std::string_view locale) const;
 };
 const std::vector<GestureAction>& GestureActions();
 const GestureAction* FindGestureAction(std::string_view id);

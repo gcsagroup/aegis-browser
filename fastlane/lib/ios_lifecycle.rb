@@ -4,6 +4,8 @@ require_relative 'asc_api'
 module AegisRelease
   def self.native_inputs_digest(root = ROOT)
     names = command('git', 'ls-files', '--', 'apps/ios',
+                    'apps/browser/mobile-torrent', 'apps/browser/scripts/bootstrap-torrent-deps.py',
+                    'apps/browser/overlay/third_party/aegis_libtorrent', 'assets/site-panel', 'fixtures/access/share-links',
                     'apps/browser/overlay/chrome/browser/resources/aegis/enhancements_shared',
                     'apps/browser/overlay/chrome/browser/resources/aegis/file_viewer',
                     'packages/core/src/agent/contracts/v1/agent-contract-v1.vectors.json', cwd: root).lines.map(&:strip).sort

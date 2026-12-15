@@ -205,9 +205,16 @@ class AegisService : public KeyedService,
   };
   // 站点面板与顶层文档请求共用这组有效语言。
   static constexpr SiteLanguage kSiteLanguages[] = {
-      {"zh-CN", u"简体中文"}, {"zh-TW", u"繁體中文（台灣）"}, {"en", u"English"},
-      {"ja", u"日本語"},      {"ko", u"한국어"},      {"de", u"Deutsch"},
-      {"fr", u"Français"},    {"es", u"Español"}};
+      {"zh-CN", u"简体中文 · zh-CN"}, {"zh-TW", u"繁體中文 · zh-TW"},
+      {"en-US", u"English · en-US"}, {"en-GB", u"English · en-GB"},
+      {"en-AU", u"English · en-AU"}, {"en-SG", u"English · en-SG"},
+      {"en-ZA", u"English · en-ZA"}, {"en-EG", u"English · en-EG"},
+      {"ja-JP", u"日本語 · ja-JP"},  {"ko-KR", u"한국어 · ko-KR"},
+      {"de-DE", u"Deutsch · de-DE"}, {"fr-FR", u"Français · fr-FR"},
+      {"es-MX", u"Español · es-MX"},
+      // 兼容未指定地区的手动选择和已保存的自定义预设。
+      {"en", u"English · en"}, {"ja", u"日本語 · ja"}, {"ko", u"한국어 · ko"},
+      {"de", u"Deutsch · de"}, {"fr", u"Français · fr"}, {"es", u"Español · es"}};
   std::string SiteContentLanguage(const GURL& url) const;
   bool SetSiteContentLanguage(const GURL& url, const std::string& language);
   // 子域可继承主域规则，显式空值表示跟随浏览器。Mac 盾牌的手选仅作用于当前主机。
@@ -339,7 +346,9 @@ class AegisService : public KeyedService,
   void RecordDeletedCookie(const std::string& name,
                            const std::string& domain,
                            const std::string& category);
-  void RecordBounceClear(const std::string& site);
+  void RecordBounceClear(const std::string& site,
+                         const std::string& initial_site,
+                         const std::string& final_site);
   void RecordBlockedRequest(const GURL& url,
                             const std::string& reason,
                             const std::string& cname_alias,

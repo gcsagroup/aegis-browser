@@ -102,7 +102,12 @@ export class ActorOverlayAppElement extends CrLitElement {
       proxy.callbackRouter.setWorkspaceControlEpoch.addListener((epoch: string) => {
         this.workspaceControlEpoch_ = epoch;
         this.toggleAttribute('aegis-workspace-control', !!epoch);
-        this.title = epoch ? '左键点击接管' : '';
+        // WebUI 的 language 只含主语言，需额外区分中文书写系统。
+        const chinese = loadTimeData.getString('language') === 'zh';
+        const traditional = /^zh[-_](TW|HK|MO|Hant)/i.test(navigator.language);
+        const takeOver = !chinese ? 'Click to take over' :
+            traditional ? '按一下接管' : '左键点击接管';
+        this.title = epoch ? takeOver : '';
       }),
       // Background scrim
       proxy.callbackRouter.setScrimBackground.addListener(

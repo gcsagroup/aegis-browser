@@ -1,3 +1,4 @@
+import {uiText} from '../ui-locale.ts';
 /** Only trusted UI code creates these files; model prose never supplies a URL. */
 export function createFileDownloads(document: Document) {
   const window = document.defaultView!;
@@ -6,7 +7,7 @@ export function createFileDownloads(document: Document) {
   const release = (url: string) => { window.URL.revokeObjectURL(url); clearTimeout(pending.get(url)); pending.delete(url); };
   return {
     save(blob: Blob, filename: string) {
-      if (disposed) throw new Error('下载页面已关闭。');
+      if (disposed) throw new Error(uiText('download.pageClosed'));
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement('a'); link.href = url; link.download = filename;
       link.hidden = true; document.body.append(link);

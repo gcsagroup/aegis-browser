@@ -11,17 +11,17 @@ export function createWorkspacePreview(document: Document, port: {
 }) {
   const element = document.createElement('section'); element.className = 'workspace-preview'; element.hidden = true;
   const header = document.createElement('div'); header.className = 'workspace-preview-header';
-  const title = document.createElement('strong'); title.textContent = uiText('浏览器');
+  const title = document.createElement('strong'); title.textContent = uiText('browser.name');
   const detail = document.createElement('span'); detail.className = 'workspace-preview-title';
   const heading = document.createElement('div'); heading.append(title, detail); header.append(icon(document, 'page'), heading);
   const refresh = document.createElement('button'); refresh.type = 'button'; refresh.className = 'workspace-preview-refresh action-icon';
-  refresh.setAttribute('aria-label', uiText('刷新当前网页预览')); refresh.title = uiText('刷新预览'); refresh.append(icon(document, 'retry'));
+  refresh.setAttribute('aria-label', uiText('workspace.refreshPage')); refresh.title = uiText('workspace.refresh'); refresh.append(icon(document, 'retry'));
   header.append(refresh);
   const open = document.createElement('button'); open.type = 'button'; open.className = 'workspace-preview-open'; open.disabled = true;
-  open.setAttribute('aria-label', uiText('打开工作标签页'));
-  const image = document.createElement('img'); image.alt = uiText('当前工作网页预览'); image.hidden = true;
-  const placeholder = document.createElement('span'); placeholder.className = 'workspace-preview-placeholder'; placeholder.textContent = uiText('正在读取预览…');
-  const label = document.createElement('span'); label.className = 'workspace-preview-open-label'; label.textContent = uiText('打开标签页');
+  open.setAttribute('aria-label', uiText('workspace.openTab'));
+  const image = document.createElement('img'); image.alt = uiText('workspace.preview'); image.hidden = true;
+  const placeholder = document.createElement('span'); placeholder.className = 'workspace-preview-placeholder'; placeholder.textContent = uiText('workspace.loadingPreview');
+  const label = document.createElement('span'); label.className = 'workspace-preview-open-label'; label.textContent = uiText('tab.open');
   open.append(image, placeholder, label); element.append(header, open);
   let scope: Scope | undefined, scopeKey = '', active = false, running = false, disposed = false;
   let controller: AbortController | undefined, timer: ReturnType<typeof setTimeout> | undefined;
@@ -30,12 +30,12 @@ export function createWorkspacePreview(document: Document, port: {
   const visible = () => document.visibilityState !== 'hidden';
   function clearImage() {
     image.removeAttribute('src'); image.hidden = true;
-    placeholder.hidden = false; placeholder.textContent = uiText('正在读取预览…');
+    placeholder.hidden = false; placeholder.textContent = uiText('workspace.loadingPreview');
     if (url) URL.revokeObjectURL(url); url = undefined;
   }
   function stop() {++generation; controller?.abort(); controller = undefined; if (timer !== undefined) clearTimeout(timer); timer = undefined;}
   function unavailable() {
-    clearImage(); placeholder.hidden = false; placeholder.textContent = uiText('暂时无法预览');
+    clearImage(); placeholder.hidden = false; placeholder.textContent = uiText('workspace.previewUnavailable');
     element.hidden = !scope; open.disabled = !page;
   }
   async function load(show?: WorkspacePage) {
@@ -54,7 +54,7 @@ export function createWorkspacePreview(document: Document, port: {
         if (target?.targetId !== page?.targetId || target?.targetStamp !== page?.targetStamp) clearImage();
         page = target; element.hidden = !target; open.disabled = !target;
         if (!target) {detail.textContent = ''; unavailable(); return;}
-        detail.textContent = target.title || uiText('工作标签页');
+        detail.textContent = target.title || uiText('workspace.tab');
       }
       const query = {operation: show ? 'show' : 'capture', targetId: target.targetId, targetStamp: target.targetStamp} as const;
       const result = parseWorkspacePreview(await port.request(owner, query, request.signal), query);

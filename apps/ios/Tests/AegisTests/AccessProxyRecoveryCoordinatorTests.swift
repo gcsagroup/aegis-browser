@@ -158,7 +158,7 @@ final class AccessProxyRecoveryCoordinatorTests: XCTestCase {
 
     func testRemovingRecoveryGroupPreservesDefaultAdoptionOfAnExistingEndpoint() throws {
         let coordinator = AccessHostStoreCoordinator(defaultLocationPrivacy: true)
-        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
         defer { browser.closeWindow() }
         let tab = try XCTUnwrap(browser.activeTab)
         let url = URL(string: "https://already-ready.example/path")!
@@ -1214,6 +1214,51 @@ final class AccessProxyRecoveryCoordinatorTests: XCTestCase {
         tab.hostCoordinator = coordinator
         tab.load(URLRequest(url: URL(string: "https://shop.example/draft")!))
         XCTAssertEqual(coordinator.setAutoRecoveryEnabled(true, for: tab), .rejected(.noTrustedHost))
+    }
+
+    func testLocationProtectedCandidateCannotBeProbedDirectlyEvenBeforeEndpointIsReady() async throws {
+        let suite = "test.locationProbe." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["private.example": "privacy"], forKey: "browser.websiteAcceleration.siteChoices.v1")
+        let fixture = AccessSiteProbeRunner(sessionFactory: {
+            XCTFail("启用了位置保护的地址不能被直连探测")
+            return URLSession(configuration: .ephemeral)
+        })
+        let coordinator = AccessHostStoreCoordinator(channel: .dev, probeRunner: fixture, locationPreferences: defaults)
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil), hostCoordinator: coordinator)
+        retainedSessions.append(browser)
+        let tab = try XCTUnwrap(browser.activeTab)
+        tab.load(try XCTUnwrap(URL(string: "https://shop.example/home")))
+        tab.commitPendingMainFrameForTests()
+        let host = try AccessSiteHost("private.example")
+        XCTAssertTrue(coordinator.requiresLocationPrivacy(tab: tab, host: host.rawValue))
+        XCTAssertTrue(coordinator.runProbe(for: tab, candidates: [host]))
+        await settle { !coordinator.snapshot(for: tab).probeBusy }
+        XCTAssertTrue(coordinator.snapshot(for: tab).probeSuggestionLines.contains { $0.contains("已要求代理") })
+        let other = AccessHostStoreCoordinator(channel: .dev, probeRunner: fixture)
+        XCTAssertFalse(other.canManageRecovery(for: tab, displayedHost: try AccessSiteHost("shop.example")))
+        XCTAssertFalse(other.runProbe(for: tab, candidates: [host]))
+        XCTAssertEqual(other.setAutoRecoveryEnabled(true, for: tab), .rejected(.noTrustedHost))
+        XCTAssertEqual(other.appendAutoRecoveryMember(host, for: tab), .rejected(.noTrustedHost))
+        XCTAssertTrue(other.autoRecoveryGroups(for: tab).isEmpty)
+    }
+
+    func testProbeLosesAuthorityWhenTheTabChangesCoordinator() async throws {
+        let fixture = AccessSiteProbeRunner(sessionFactory: {
+            XCTFail("失去标签归属后不能发起直连探测")
+            return URLSession(configuration: .ephemeral)
+        })
+        let first = AccessHostStoreCoordinator(channel: .dev, probeRunner: fixture)
+        let next = AccessHostStoreCoordinator(channel: .dev, probeRunner: fixture)
+        let tab = try committedTab(coordinator: first, url: "https://shop.example/")
+        let target = try AccessSiteHost("probe.example")
+        XCTAssertTrue(first.runProbe(for: tab, candidates: [target]))
+        tab.hostCoordinator = next
+        await settle { !first.snapshot(for: tab).probeBusy }
+        XCTAssertTrue(first.snapshot(for: tab).probeSuggestionLines.isEmpty)
+        XCTAssertTrue(next.snapshot(for: tab).probeSuggestionLines.isEmpty)
+        XCTAssertFalse(first.runProbe(for: tab, candidates: [target]))
     }
 
     func testDevChannelExposesReadOnlyMembersAndProbeEntry() async throws {

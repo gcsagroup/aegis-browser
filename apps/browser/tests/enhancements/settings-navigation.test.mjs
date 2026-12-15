@@ -54,14 +54,22 @@ test('标题使用原生工具栏尺寸，功能设置和关于入口各有独�
   const icon = document.querySelector('#settingsAppIcon');
   assert.deepEqual([icon.width, icon.height], [24, 24]);
   assert.equal(dom.window.getComputedStyle(icon).marginInlineEnd, '16px');
+  const home = icon.closest('#aegisSettingsLink');
+  assert.equal(home.getAttribute('href'), '/aegis');
+  assert.equal(home.getAttribute('aria-label'), '$i18n{aegisSettingsTitle}');
+  assert.equal(icon.src, '/aegis/account_icon.png');
+  assert.notEqual(dom.window.getComputedStyle(home).display, 'none');
   icon.closest('cr-toolbar').setAttribute('narrow', '');
-  assert.equal(dom.window.getComputedStyle(icon).display, 'none');
-  for (const [id, name] of [['aegisSettingsLink', 'cr:settings-filled'], ['about-menu', 'cr:info']]) {
-    const entry = document.getElementById(id);
-    const glyph = entry.querySelector('cr-icon[aria-hidden="true"]');
-    assert.equal(glyph?.getAttribute('icon'), name);
-    assert.equal(entry.querySelector('img'), null);
-  }
+  assert.equal(dom.window.getComputedStyle(home).display, 'none');
+  const catalog = {};
+  new Function('exports', ts.transpileModule(read('aegis_page/settings_catalog.ts'), {
+    compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
+  }).outputText)(catalog);
+  const about = catalog.settingsCatalog('zh-CN', () => true).find(item => item.id === 'about-menu');
+  assert.equal(about.path, '/help');
+  assert.equal(about.icon, 'cr:info');
+  assert.equal(about.primary, true);
+  assert.ok(document.querySelector('cr-menu-selector cr-icon[icon="${item.icon}"][aria-hidden="true"]'));
 });
 
 function classSource(path, name, methods) {
@@ -75,7 +83,7 @@ test('样式与数据均就绪才显示正文，加载失败可重试，已离�
   t.after(() => dom.window.close());
   const w = dom.window;
   const methods = classSource('aegis_page/aegis_page.ts', 'SettingsAegisPageElement',
-      ['prepareContent_', 'checkedRoot_', 'element_']);
+      ['prepareContent_', 'revealAnchor_', 'checkedRoot_', 'element_']);
   w.eval(ts.transpileModule(`customElements.define('test-load', class extends HTMLElement { ${methods} });`,
       {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText);
   for (const outcome of ['success', 'css-error', 'read-error', 'leave']) {
@@ -166,4 +174,52 @@ test('详情与返回使用当前设置路由，未保存时拦截进入账号�
   assert.equal(click(root.querySelector('a[href="/aegisLink"]')), false);
   assert.equal(w.history.length, before);
   assert.equal(w.location.pathname, '/aegisEnhancements');
+});
+
+test('旧网络地址只跳到该资料已注册的代理或额度页，原查询和位置不变', t => {
+  const method = classSource('router.ts', 'Router', ['initializeRouteFromUrl']);
+  const compiled = ts.transpileModule('class Router {' + method + '}; return Router;', {
+    compilerOptions: {target: ts.ScriptTarget.ES2022},
+  }).outputText;
+  for (const windows of [false, true]) {
+    const oldPath = windows ? '/aegisNetwork' : '/aegisProxy';
+    const path = windows ? '/aegisProxy' : '/aegisNetwork';
+    const dom = new JSDOM('', {url: 'https://settings.test' + oldPath + '?test=1#quota'});
+    t.after(() => dom.window.close());
+    const Router = new Function('assert', 'window', compiled)(assert, dom.window);
+    const router = new Router();
+    router.routes_ = {BASIC: {path: '/'}, [windows ? 'AEGIS_PROXY' : 'AEGIS_NETWORK']: {path}};
+    router.getRouteForPath = () => null;
+    router.recordMetrics = actual => assert.equal(actual, path);
+    router.updateTitle_ = () => {};
+    router.initializeRouteFromUrl();
+    assert.equal(router.currentRoute.path, path);
+    assert.equal(dom.window.location.href, 'https://settings.test' + path + '?test=1#quota');
+    assert.equal(dom.window.history.length, 1);
+  }
+});
+
+test('首页与旧目录直接打开隐私控件，只有搜索时挂载结果页和清除侧栏选中态', () => {
+  const tree = ts.createSourceFile('route.ts', read('route.ts'), ts.ScriptTarget.Latest, true);
+  const method = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'getTopLevelRoute');
+  const routes = {BASIC: {path: '/'}, AEGIS: {path: '/aegis'}, AEGIS_PRIVACY: {path: '/aegisPrivacy'}};
+  const params = new URLSearchParams();
+  const Router = {getInstance: () => ({getQueryParameters: () => params})};
+  const getTopLevelRoute = new Function('Router', 'routes', 'return function() ' + method.body.getText(tree))(Router, routes);
+  const methods = classSource('settings_menu/settings_menu.ts', 'SettingsMenuElement', ['currentRouteChanged']);
+  const menu = new Function('Router', 'getTopLevelRoute', ts.transpileModule(
+    'class Menu {' + methods + '}; return new Menu();', {compilerOptions: {target: ts.ScriptTarget.ES2022}}).outputText)(Router, getTopLevelRoute);
+  menu.entries_ = [{path: '/aegisPrivacy', group: '隐私与网站权限'}];
+  menu.setSelectedPath_ = path => {menu.selected = path;};
+  for (const root of [routes.BASIC, routes.AEGIS]) {
+    params.delete('search');
+    assert.equal(getTopLevelRoute(), routes.AEGIS_PRIVACY);
+    menu.currentRouteChanged(root);
+    assert.equal(menu.selected, '/aegisPrivacy');
+    params.set('search', '磁力');
+    assert.equal(getTopLevelRoute(), routes.AEGIS);
+    menu.currentRouteChanged(root);
+    assert.equal(menu.selected, '');
+    assert.equal(menu.activeGroup_, '');
+  }
 });

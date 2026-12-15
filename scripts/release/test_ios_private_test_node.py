@@ -59,6 +59,10 @@ from pathlib import Path
 args = sys.argv[1:]
 assert 'AEGIS_ACCESS_TEST_NODE_URI' not in os.environ
 assert all('vless://' not in arg for arg in args)
+bt = Path(next(arg.split('=', 1)[1] for arg in args if arg.startswith('AEGIS_TORRENT_PRODUCTS=')))
+assert (bt / 'iphoneos/libAegisTorrent.a').is_file()
+assert (bt / 'aegis_torrent.h').is_file()
+assert (bt / 'AegisTorrentNotices.txt').is_file()
 channel = next(arg.split('=', 1)[1] for arg in args if arg.startswith('AEGIS_ACCESS_RELEASE_CHANNEL='))
 path = Path(next(arg.split('=', 1)[1] for arg in args if arg.startswith('AEGIS_PRIVATE_TEST_NODE_FILE=')))
 assert path.read_bytes() == Path(os.environ['EXPECTED_INPUT']).read_bytes()
@@ -84,7 +88,12 @@ sys.exit(int(os.environ['SIMULATED_EXIT']))
 """)
         xcodebuild.chmod(0o700)
         marker = root / 'called'
-        wrapper = SCRIPT.parents[3] / 'scripts/release/ios-private-test-node-archive.sh'
+        wrapper = root / 'scripts/release/ios-private-test-node-archive.sh'
+        wrapper.parent.mkdir(parents=True)
+        wrapper.write_bytes((SCRIPT.parents[3] / 'scripts/release/ios-private-test-node-archive.sh').read_bytes())
+        torrent = root / 'apps/browser/mobile-torrent/build.py'
+        torrent.parent.mkdir(parents=True)
+        torrent.write_bytes((SCRIPT.parents[3] / 'scripts/ci/tests/ios-torrent-fixture.py').read_bytes())
         cases = [
                 ('release', 'release', 0, 2), ('beta', 'beta', 0, 2), ('dev', 'dev', 0, 0),
                 ('alpha', 'release', 0, 1), ('alpha', 'alpha', 7, 7), ('alpha', 'alpha', 0, 0)]

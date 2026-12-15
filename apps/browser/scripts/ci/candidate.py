@@ -132,8 +132,10 @@ def verify_tree(src, base, patches):
         env = dict(offline_env, GIT_INDEX_FILE=str(temporary / 'index'),
                    GIT_OBJECT_DIRECTORY=str(objects))
         git(src, 'read-tree', base, env=env)
-        for name in series(patches):
-            git(src, 'apply', '--cached', '--whitespace=nowarn', str(patches / name), env=env)
+        # 按顺序分批重放，避免为每个补丁重写整个 Chromium 索引，也限制 Windows 命令行长度。
+        files = [str(patches / name) for name in series(patches)]
+        for start in range(0, len(files), 32):
+            git(src, 'apply', '--cached', '--whitespace=nowarn', *files[start:start + 32], env=env)
         expected = git(src, 'write-tree', env=env)
         actual = git(src, 'rev-parse', 'HEAD^{tree}', env=offline_env)
         if expected != actual:
@@ -227,7 +229,7 @@ def build_targets(name, features):
     targets = (['chrome_public_apk', 'aegis_agent_core_unittests'] if name == 'android' else
                ['chrome', 'aegis_agent_core_unittests', 'aegis_github_update_unittests'])
     if name == 'windows':
-        targets.append('mini_installer')
+        targets.extend(['mini_installer', 'aegis_torrent_unittests'])
     for feature in features:
         if RELEASE_PLATFORM[name] in feature['platforms']:
             targets.extend(feature.get('nativeTargets', []))
@@ -427,14 +429,28 @@ def build(name, evidence, *, mac_upstream=False):
                 gn = src / 'buildtools' / {'mac': 'mac', 'windows': 'win', 'android': 'linux64'}[name] / ('gn.exe' if name == 'windows' else 'gn')
                 ninja = src / 'third_party/ninja' / ('ninja.exe' if name == 'windows' else 'ninja')
                 targets = baseline['nativeTargets']
+                if name == 'windows':
+                    run([sys.executable, '-B', BROWSER / 'scripts/bootstrap-torrent-deps.py',
+                         '--root', src / 'third_party/aegis_libtorrent'],
+                        src, evidence / 'torrent-dependencies.log', src, minimum)
                 if name == 'android':
+                    run(['/bin/bash', BROWSER / 'scripts/build-android-torrent.sh', out],
+                        src, evidence / 'android-torrent.log', src, minimum)
                     run(['/bin/bash', BROWSER / 'scripts/build-android-access-core.sh', src, out],
                         src, evidence / 'android-access-core.log', src, minimum)
                 run([gn, 'gen', out, '--check'], src, evidence / 'gn.log', src, minimum)
                 run([ninja, '-C', out, '-j', str(max(1, int(config.get('jobs', 6)))), *targets], src, evidence / 'build.log', src, minimum)
                 result['build'] = 'passed'
+                product = out / {'windows': 'resources.pak', 'mac': 'Aegis Browser.app',
+                                 'android': 'apks/ChromePublic.apk'}[name]
+                run([sys.executable, '-B', BROWSER / 'scripts/verify-file-viewer-resources.py',
+                     '--product', '--src', src, '--out', out, product],
+                    src, evidence / 'product-resources.log', src, minimum)
                 if name != 'android':
-                    for target in targets[1:3]:
+                    native_tests = targets[1:3]
+                    if name == 'windows':
+                        native_tests.append('aegis_torrent_unittests')
+                    for target in native_tests:
                         binary = out / (target + ('.exe' if name == 'windows' else ''))
                         run([binary, '--test-launcher-jobs=2', '--test-launcher-print-test-stdio=always'], src, evidence / (target + '.log'), src, minimum)
                     gesture = next(f for f in baseline['features'] if f['id'] == 'MouseGestures')

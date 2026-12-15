@@ -155,6 +155,7 @@ try {
     'apps/browser/overlay/components/aegis_access/generate_policy_matcher_vectors.py',
     'apps/browser/overlay/components/aegis_access/generate_route_planner_vectors.py',
     'apps/browser/scripts/audit-reading-research.py',
+    'apps/browser/scripts/bootstrap-torrent-deps.py',
     'apps/browser/scripts/build_capacity.py',
     'apps/browser/scripts/build_processes.py',
     'apps/browser/scripts/bump-mac-product.py',
@@ -174,9 +175,12 @@ try {
     'apps/browser/scripts/release-assets.py',
     'apps/browser/scripts/release-contract.py',
     'apps/browser/scripts/release-github.py',
+    'apps/browser/scripts/sign_chromium_app.py',
     'apps/browser/scripts/translation-quality-opus.py',
     'apps/browser/scripts/translation-quality-report.py',
     'apps/browser/scripts/verify-build-source.py',
+    'apps/browser/scripts/verify-file-viewer-resources.py',
+    'apps/browser/scripts/verify-worker-site-headers.py',
     'apps/browser/scripts/windows-installer-fixture.py',
   ];
   if (JSON.stringify(Object.keys(pythonJson.files ?? {}).sort()) !== JSON.stringify(pythonFiles)) fail('Python coverage scope does not match the declared production tools');

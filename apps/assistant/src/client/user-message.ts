@@ -29,15 +29,15 @@ export function createUserMessage(document: Document, initial: UserRow, options:
   let files: { element: HTMLElement; dispose(): void }[] = [];
   let questionText: string | undefined, questionBlock: ReturnType<typeof createTextBlock> | undefined;
   const lifetime = new AbortController();
-  const copy = createCopyControl(document, { label: uiText('复制问题'), text: () => userMessageText(row), success: uiText('问题已复制。'), selectTarget: bubble, iconOnly: true });
+  const copy = createCopyControl(document, { label: uiText('question.copy'), text: () => userMessageText(row), success: uiText('question.copied'), selectTarget: bubble, iconOnly: true });
   copy.button.className = 'copy-question action-icon';
   const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'edit-question action-icon';
-  edit.title = uiText('编辑问题'); edit.setAttribute('aria-label', uiText('编辑问题')); edit.append(icon(document, 'edit'));
-  const editor = document.createElement('textarea'); editor.className = 'message-editor';  editor.setAttribute('aria-label', uiText('编辑已发送的问题'));
+  edit.title = uiText('question.edit'); edit.setAttribute('aria-label', uiText('question.edit')); edit.append(icon(document, 'edit'));
+  const editor = document.createElement('textarea'); editor.className = 'message-editor';  editor.setAttribute('aria-label', uiText('question.editSent'));
   const compactEditor = createCompactTextInput(editor);
   const controls = document.createElement('div'); controls.className = 'message-editor-actions'; controls.hidden = true;
   const cancel = document.createElement('button'), update = document.createElement('button');
-  cancel.type = update.type = 'button'; cancel.textContent = uiText('取消'); update.textContent = uiText('更新'); update.className = 'update-question';
+  cancel.type = update.type = 'button'; cancel.textContent = uiText('common.cancel'); update.textContent = uiText('common.update'); update.className = 'update-question';
   const notice = document.createElement('p'); notice.className = 'message-editor-notice'; notice.setAttribute('role', 'status'); notice.hidden = true;
   controls.append(cancel, update); actions.append(copy.button, edit, copy.notice); bubble.append(materials, question); element.append(bubble, controls, notice, actions);
   const renderControls = () => {
@@ -61,7 +61,7 @@ export function createUserMessage(document: Document, initial: UserRow, options:
     if (!editing || update.disabled || pending) return;
     pending = true; notice.hidden = true; renderControls();
     try { await options.update(row, compactEditor.value); }
-    catch (error) { if (element.isConnected) { notice.textContent = error instanceof Error ? error.message : uiText('编辑未能更新，请重试。'); notice.hidden = false; } }
+    catch (error) { if (element.isConnected) { notice.textContent = error instanceof Error ? error.message : uiText('question.updateFailed'); notice.hidden = false; } }
     finally { pending = false; renderControls(); }
   };
   update.addEventListener('click', () => { void submit(); });
@@ -84,7 +84,7 @@ export function createUserMessage(document: Document, initial: UserRow, options:
       const index = reusable.findIndex(item => sameImageReference(item.reference, image));
       let item = index < 0 ? undefined : reusable.splice(index, 1)[0];
       if (!item) {
-        const view = createImageView(document, image.name || uiText('图片'), () => options.readImage(image), {signal: lifetime.signal, eager: false});
+        const view = createImageView(document, image.name || uiText('image.name'), () => options.readImage(image), {signal: lifetime.signal, eager: false});
         view.element.disabled = true; item = {reference: image, view};
       }
       // A hint starts a read, not a permission lease. Losing an older window's

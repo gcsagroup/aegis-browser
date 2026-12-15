@@ -63,7 +63,7 @@ public struct BrowserWebView: UIViewRepresentable {
                             completion([])
                             return
                         }
-                        completion([UIAction(title: AegisLocalization.string("识别图片文字"),
+                        completion([UIAction(title: AegisLocalization.additional("识别图片文字"),
                                              image: UIImage(systemName: "text.viewfinder")) { [weak self] _ in
                             self?.onImage?(image)
                         }])

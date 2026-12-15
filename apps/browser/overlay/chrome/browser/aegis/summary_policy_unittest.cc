@@ -165,6 +165,15 @@ TEST(SummaryPolicyTest, AcceptsStructuredRedactedSnapshotAndFixedPrompt) {
       BuildValidatedModelPrompt(original, prepared, "zh-TW", &error);
   ASSERT_TRUE(traditional_prompt.has_value()) << error;
   EXPECT_NE(std::string::npos, traditional_prompt->system.find("隱私助手"));
+  for (const auto locale : {"zh-HK", "zh-Hant", "zh-Hant-HK", "zh-MO"}) {
+    const auto localized =
+        BuildValidatedModelPrompt(original, prepared, locale, &error);
+    ASSERT_TRUE(localized) << error;
+    EXPECT_EQ(localized->system, traditional_prompt->system);
+    EXPECT_EQ(localized->user, traditional_prompt->user);
+    EXPECT_TRUE(
+        ValidateOutboundPrompt(original, prepared, locale, *localized, &error));
+  }
   EXPECT_EQ(std::string::npos, traditional_prompt->system.find("本地隱私助手"));
 
   const std::optional<ModelPrompt> english_prompt =

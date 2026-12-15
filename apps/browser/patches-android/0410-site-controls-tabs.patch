@@ -1,0 +1,1781 @@
+From f190a75511749cb9615051ff35011d27002bc87d Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 22:11:57 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20=E7=BD=91=E7=AB=99=E5=BF=AB=E6=8D=B7?=
+ =?UTF-8?q?=E9=A1=B5=E3=80=81=E5=BA=95=E9=83=A8=E5=B7=A5=E5=85=B7=E6=A0=8F?=
+ =?UTF-8?q?=E4=B8=8E=E6=9C=AB=E9=A1=B5=E5=85=B3=E9=97=AD=EF=BC=88410?=
+ =?UTF-8?q?=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../ChromePageInfoControllerDelegate.java     |  82 ++++-
+ .../PageInfoAegisAccelerationController.java  |  19 +
+ .../CrossDeviceSettingImporter.java           |  13 +-
+ .../browser/toolbar/ToolbarManager.java       |  31 ++
+ .../browser/page_info/PageInfoViewTest.java   |  24 +-
+ .../toolbar/java/res/layout/toolbar_phone.xml |  18 +-
+ .../back_button/BackButtonCoordinator.java    |  21 ++
+ .../back_button/BackButtonMediator.java       |  20 +-
+ .../back_button/BackButtonMediatorTest.java   |  57 +++
+ .../settings/AddressBarPreference.java        |  29 +-
+ .../AddressBarSettingsFragmentUnitTest.java   |  15 +
+ .../browser/toolbar/top/ToolbarPhone.java     |  26 +-
+ .../ui/webui/help/aegis_github_update.h       |   4 +-
+ .../browser_ui/site_settings/android/BUILD.gn |  11 +-
+ .../res/drawable/aegis_panel_bookmark.xml     |   6 -
+ .../java/res/drawable/aegis_panel_copy.xml    |   6 +
+ .../java/res/drawable/aegis_panel_dark.xml    |   6 +
+ .../java/res/drawable/aegis_panel_desktop.xml |   6 +
+ .../java/res/drawable/aegis_panel_gear.xml    |   6 -
+ .../java/res/drawable/aegis_panel_pin.xml     |   6 -
+ .../java/res/drawable/aegis_panel_privacy.xml |   6 -
+ .../java/res/drawable/aegis_panel_proxy.xml   |   6 -
+ .../java/res/drawable/aegis_panel_reader.xml  |   6 +
+ .../java/res/drawable/aegis_panel_scripts.xml |   6 +
+ .../java/res/drawable/aegis_panel_tools.xml   |   6 -
+ .../aegis_site_content_language.xml           |  20 +-
+ .../aegis_site_content_language.xml           |  20 +-
+ .../values/aegis_site_content_language.xml    |  26 +-
+ .../site_settings/SingleWebsiteSettings.java  |   2 +-
+ .../site_settings/SitePanelView.java          | 328 ++++++++++--------
+ .../site_settings/SiteRegionSettings.java     | 170 +++++++--
+ .../page_info/PageInfoContainer.java          |   4 +
+ .../components/page_info/PageInfoDialog.java  |  20 ++
+ 33 files changed, 738 insertions(+), 288 deletions(-)
+ delete mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_bookmark.xml
+ create mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_copy.xml
+ create mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_dark.xml
+ create mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_desktop.xml
+ delete mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_gear.xml
+ delete mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_pin.xml
+ delete mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_privacy.xml
+ delete mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_proxy.xml
+ create mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_reader.xml
+ create mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_scripts.xml
+ delete mode 100644 components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_tools.xml
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java
+index 6432214cbc31e34eaf12b739aa4b39db9086f4ca..ec460cf5c1dad20e1613f5c9eb2754804223770f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfoControllerDelegate.java
+@@ -29,6 +29,8 @@ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.ChromeTabbedActivity;
++import org.chromium.chrome.browser.common.ChromeIsolatedWorldIds;
++import org.chromium.chrome.browser.dom_distiller.ReaderModeManager;
+ import org.chromium.chrome.browser.ephemeraltab.EphemeralTabCoordinator;
+ import org.chromium.chrome.browser.feature_engagement.TrackerFactory;
+ import org.chromium.chrome.browser.feedback.FeedbackPolicyManager;
+@@ -396,6 +398,17 @@ public class ChromePageInfoControllerDelegate extends PageInfoControllerDelegate
+                         return acceleration == null ? "" : acceleration.panelStatus();
+                     }
+ 
++                    @Override
++                    public int proxyChoice() {
++                        return acceleration == null ? -1 : acceleration.panelChoice();
++                    }
++
++                    @Override
++                    public boolean setProxyChoice(int choice) {
++                        return acceleration != null && isCurrent()
++                                && acceleration.changePanelChoice(choice);
++                    }
++
+                     @Override
+                     public void proxy() {
+                         if (acceleration != null) main.launchSubpage(acceleration);
+@@ -435,6 +448,62 @@ public class ChromePageInfoControllerDelegate extends PageInfoControllerDelegate
+                         mWebContents.notifyRendererPreferenceUpdate();
+                     }
+ 
++                    private boolean isCurrent() {
++                        return activity.getActivityTab() == tab && !mWebContents.isDestroyed()
++                                && tab.getWebContents() == mWebContents
++                                && url.equals(mWebContents.getLastCommittedUrl());
++                    }
++
++                    @Override
++                    public boolean canRead() {
++                        return isCurrent()
++                                && tab.getUserDataHost().getUserData(ReaderModeManager.class) != null;
++                    }
++
++                    @Override
++                    public void read() {
++                        ((PageInfoController) main).runAfterDismiss(() -> {
++                            if (canRead()) {
++                                activity.onMenuOrKeyboardAction(
++                                        R.id.reader_mode_menu_id, false, null, null);
++                            }
++                        });
++                    }
++
++                    @Override
++                    public void copyMode(boolean toggle, java.util.function.Consumer<Boolean> changed) {
++                        if (!isCurrent() || !UrlUtilities.isHttpOrHttps(url)) return;
++                        var frame = mWebContents.getMainFrame();
++                        // 只在当前文档的浏览器隔离环境中启用选取。关闭或离开文档即失效，不读取剪贴板。
++                        String script = toggle ? """
++                                (() => {
++                                  if (globalThis.aegisCopy) {
++                                    globalThis.aegisCopy();
++                                    delete globalThis.aegisCopy;
++                                    return false;
++                                  }
++                                  const style = new CSSStyleSheet();
++                                  style.replaceSync('* { user-select: text !important; -webkit-touch-callout: default !important; }');
++                                  document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
++                                  const allow = event => event.stopImmediatePropagation();
++                                  const events = ['copy', 'selectstart', 'contextmenu'];
++                                  for (const name of events) window.addEventListener(name, allow, true);
++                                  globalThis.aegisCopy = () => {
++                                    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== style);
++                                    for (const name of events) window.removeEventListener(name, allow, true);
++                                  };
++                                  return true;
++                                })()
++                                """ : "!!globalThis.aegisCopy";
++                        frame.executeJavaScriptInIsolatedWorld(script,
++                                ChromeIsolatedWorldIds.ISOLATED_WORLD_ID_CHROME_INTERNAL,
++                                value -> {
++                                    if (isCurrent() && frame == mWebContents.getMainFrame()) {
++                                        changed.accept("true".equals(value));
++                                    }
++                                });
++                    }
++
+                     @Override
+                     public void assistant() {
+                         // 只打开现有助手输入框，等待用户填写并确认任务。
+@@ -450,7 +519,18 @@ public class ChromePageInfoControllerDelegate extends PageInfoControllerDelegate
+ 
+                     @Override
+                     public void allSettings() {
+-                        permissions.run();
++                        // 无痕页必须继续使用当前会话的委托，防止写入普通配置。
++                        if (mProfile.isOffTheRecord()) {
++                            permissions.run();
++                            return;
++                        }
++                        ((PageInfoController) main).runAfterDismiss(() -> {
++                            if (!isCurrent()) return;
++                            Bundle args = SingleWebsiteSettings.createFragmentArgsForSite(url.getSpec());
++                            args.putBoolean(SingleWebsiteSettings.EXTRA_EXPAND_SITE_SETTINGS, true);
++                            SettingsNavigationFactory.createSettingsNavigation()
++                                    .startSettings(activity, SingleWebsiteSettings.class, args);
++                        });
+                     }
+ 
+                     @Override
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationController.java b/chrome/android/java/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationController.java
+index 663dc659eeb466d1bb3a5dda39e9a6e335595575..14bfa0bb0bec8637a1086c4910b88005cee5a080 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/page_info/PageInfoAegisAccelerationController.java
+@@ -227,6 +227,25 @@ public class PageInfoAegisAccelerationController implements PageInfoSubpageContr
+         return buildRowSubtitle(mRowView.getContext(), snapshot);
+     }
+ 
++    // 快捷选择只复用代理页允许的三种本站路由。账户及受管站点的约束始终以最新快照为准。
++    int panelChoice() {
++        Snapshot snapshot = mSnapshot;
++        if (snapshot == null || snapshot.isOffTheRecord || !snapshot.hasTrustedSite
++                || snapshot.enterpriseProxyManaged || snapshot.mandatoryBypass) return -1;
++        return snapshot.siteChoice;
++    }
++
++    boolean changePanelChoice(int choice) {
++        refreshSnapshot();
++        Snapshot snapshot = mSnapshot;
++        if (snapshot == null || panelChoice() < 0
++                || choice < SiteChoice.FOLLOW_MODE || choice > SiteChoice.USE_ORIGINAL
++                || (choice == SiteChoice.USE_SERVICE
++                        && "signed_out".equals(snapshot.accountServiceStatus))) return false;
++        return PageInfoAegisAccelerationControllerJni.get()
++                .setSiteChoice(mWebContents, snapshot.navigationEntryId, choice);
++    }
++
+     private void setupRow() {
+         PageInfoRowView.ViewParams rowParams = new PageInfoRowView.ViewParams();
+         Snapshot snapshot = mSnapshot;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/sync/synced_set_up/CrossDeviceSettingImporter.java b/chrome/android/java/src/org/chromium/chrome/browser/sync/synced_set_up/CrossDeviceSettingImporter.java
+index 8f9471e444410c47e43034d7112a92e808da6af8..b0ca75ebee10d316736465e432e41e1904c10b22 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/sync/synced_set_up/CrossDeviceSettingImporter.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/sync/synced_set_up/CrossDeviceSettingImporter.java
+@@ -9,7 +9,6 @@ import static org.chromium.chrome.browser.ntp_customization.ntp_cards.NtpCardsMe
+ import static org.chromium.chrome.browser.ntp_customization.theme_sync.ServiceStatus.ACTIVE;
+ import static org.chromium.chrome.browser.ntp_customization.theme_sync.ServiceStatus.INITIALIZING;
+ import static org.chromium.chrome.browser.sync.synced_set_up.SyncedSetUpUtilsBridge.getCrossDevicePrefsFromRemoteDevice;
+-import static org.chromium.chrome.browser.toolbar.settings.AddressBarPreference.computeToolbarPositionAndSource;
+ import static org.chromium.chrome.browser.toolbar.settings.AddressBarPreference.setToolbarPositionAndSource;
+ import static org.chromium.chrome.browser.ui.messages.snackbar.Snackbar.TYPE_ACTION;
+ import static org.chromium.chrome.browser.ui.messages.snackbar.Snackbar.UMA_CROSS_DEVICE_SETTING_IMPORT;
+@@ -62,6 +61,7 @@ import org.chromium.chrome.browser.sync.prefs.CrossDevicePrefTrackerFactory;
+ import org.chromium.chrome.browser.sync.synced_set_up.SyncedSetUpUtilsBridge.DeviceOsAndFormFactor;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab.TabObserver;
++import org.chromium.chrome.browser.toolbar.ToolbarPositionController.ToolbarPositionAndSource;
+ import org.chromium.chrome.browser.ui.messages.snackbar.Snackbar;
+ import org.chromium.chrome.browser.ui.messages.snackbar.SnackbarManager;
+ import org.chromium.components.embedder_support.util.UrlUtilities;
+@@ -1702,12 +1702,13 @@ public class CrossDeviceSettingImporter implements TopResumedActivityChangedObse
+         String omniboxKey = Pref.IS_OMNIBOX_IN_BOTTOM_POSITION;
+         if (!preferencesToApply.containsKey(omniboxKey)) return;
+ 
+-        if (preferencesToApply.get(omniboxKey) instanceof Boolean booleanValue) {
+-            localStatePrefs.setBoolean(omniboxKey, booleanValue);
++        if (preferencesToApply.get(omniboxKey) instanceof Boolean bottom) {
++            // 同步及撤销均为明确选择。一次写入位置与来源，避免被当作旧版默认值迁移。
++            setToolbarPositionAndSource(
++                    bottom
++                            ? ToolbarPositionAndSource.BOTTOM_SETTINGS
++                            : ToolbarPositionAndSource.TOP_SETTINGS);
+         }
+-
+-        // Force an update from LocalStatePrefs to AddressBarPreference.
+-        setToolbarPositionAndSource(computeToolbarPositionAndSource());
+     }
+ 
+     /**
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+index a906eb5ce7ed50121f8414951e72fc12c0f12a8d..79818295e5165b0e23a1af007ee77b61b43a6e0f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java
+@@ -179,6 +179,7 @@ import org.chromium.chrome.browser.tab_ui.TabModelDotInfo;
+ import org.chromium.chrome.browser.tab_ui.TabSwitcherUtils;
+ import org.chromium.chrome.browser.tabmodel.IncognitoStateProvider;
+ import org.chromium.chrome.browser.tabmodel.OverridableTabCount;
++import org.chromium.chrome.browser.tabmodel.TabClosureParams;
+ import org.chromium.chrome.browser.tabmodel.TabCreatorManager;
+ import org.chromium.chrome.browser.tabmodel.TabCreatorUtil;
+ import org.chromium.chrome.browser.tabmodel.TabModel;
+@@ -338,6 +339,7 @@ public class ToolbarManager
+     private final TopToolbarCoordinator mToolbar;
+     private final ToolbarLayout mToolbarLayout;
+     private final @Nullable ImageButton mSiteSettingsShield;
++    private @Nullable Tab mCloseTarget;
+     private final ToolbarControlContainer mControlContainer;
+     private final View mToolbarHairline;
+     private final BrowserControlsStateProvider.Observer mBrowserControlsObserver;
+@@ -1198,6 +1200,17 @@ public class ToolbarManager
+                             /* onNavigationPopupShown= */ CallbackUtils.emptyRunnable(),
+                             historyDelegate,
+                             /* isWebApp= */ false);
++            if (mToolbarLayout instanceof ToolbarPhone && !mIsCustomTab) {
++                mBackButtonCoordinator.setCloseTargetObserver(tab -> {
++                    if (mCloseTarget == tab) return;
++                    mCloseTarget = tab;
++                    backButton.setImageResource(tab == null ? R.drawable.btn_back : R.drawable.btn_close);
++                    String label = mActivity.getString(tab == null
++                            ? R.string.accessibility_toolbar_btn_back : R.string.close_tab);
++                    backButton.setContentDescription(label);
++                    backButton.setTooltipText(label);
++                });
++            }
+         }
+ 
+         ChromeImageButton forwardButton = mControlContainer.findViewById(R.id.forward_button);
+@@ -2089,12 +2102,30 @@ public class ToolbarManager
+         } else if (hasShift) {
+             final boolean isSuccess = mToolbarTabController.backInNewWindow();
+             if (isSuccess) RecordUserAction.record("MobileToolbarBackInNewForegroundWindow");
++        } else if (mCloseTarget != null) {
++            closeAtHistoryStart(mCloseTarget);
+         } else {
+             final boolean isSuccess = mToolbarTabController.back();
+             if (isSuccess) RecordUserAction.record("MobileToolbarBack");
+         }
+     }
+ 
++    private void closeAtHistoryStart(Tab tab) {
++        // 检查按键所指的标签页，避免切换、加载和返回动画期间误关另一页。
++        if (mTabModelSelector == null || tab != mActivityTabProvider.get()
++                || tab != mTabModelSelector.getCurrentTab() || !mToolbarNavControlsEnabledSupplier.get()
++                || tab.isDestroyed() || tab.isClosing()
++                || (tab.canGoBack() && !BackButtonCoordinator.onlyInitialNtpBefore(tab))
++                || UrlUtilities.isNtpUrl(tab.getUrl()) || isUrlBarFocused()) return;
++        TabModel model = mTabModelSelector.getCurrentModel();
++        if (model.getCount() == 1) {
++            TabCreatorUtil.launchNtp(mTabCreatorManager.getTabCreator(tab.isIncognito()));
++            if (model.getCount() < 2) return;
++        }
++        model.getTabRemover().closeTabs(
++                TabClosureParams.closeTab(tab).allowUndo(true).build(), /* allowDialog= */ true);
++    }
++
+     private void runOrDeferAfterHubExit(Runnable action) {
+         Tab currentTab = mLocationBarModel.getTab();
+         HubManager hubManager = mHubManagerSupplier != null ? mHubManagerSupplier.get() : null;
+diff --git a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
+index fea0d6b1c8b68801007f7e65bdd3b158b3c54a40..ecbb9d9fd1eec5ffdc526fe2c5588e13bdd2a71a 100644
+--- a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
++++ b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
+@@ -1074,7 +1074,7 @@ public class PageInfoViewTest {
+         mRenderTestRule.render(getPageInfoView(), "PageInfo_HistorySubpage");
+     }
+ 
+-    /** 盾牌专用首页不重复显示原生网址栏；进入权限页后恢复返回栏。 */
++    /** 盾牌只有三组快捷操作。完整设置在独立页面，助手不会自动提交内容。 */
+     @Test
+     @MediumTest
+     public void testSiteShieldHomeAndPermissions() {
+@@ -1083,16 +1083,18 @@ public class PageInfoViewTest {
+         onViewWaiting(allOf(withId(R.id.aegis_site_settings_button), isDisplayed())).perform(click());
+         onViewWaiting(allOf(withText(host), isDisplayed()));
+         onView(withId(R.id.page_info_url_wrapper)).check(matches(withEffectiveVisibility(GONE)));
+-        onView(withText(R.string.aegis_panel_city)).check(matches(isDisplayed()));
+-        onView(withText(R.string.aegis_panel_advanced)).perform(click());
+-        onViewWaiting(allOf(withText(R.string.aegis_region_lang), isDisplayed()));
+-        onView(withText(R.string.aegis_panel_advanced)).perform(click());
+-        onViewWaiting(allOf(withText(R.string.aegis_panel_all), isDisplayed())).perform(click());
+-        waitForPageChangeFinished();
+-        onViewWaiting(allOf(withId(R.id.page_info_url_wrapper), isDisplayed()));
+-        onView(withId(R.id.subpage_back_button)).perform(click());
+-        waitForPageChangeFinished();
+-        onViewWaiting(allOf(withText(R.string.aegis_panel_privacy), isDisplayed()));
++        onView(withText(R.string.aegis_region_city)).check(matches(isDisplayed()));
++        onView(withText(R.string.aegis_panel_fingerprint)).perform(click());
++        onViewWaiting(allOf(withText(R.string.aegis_site_fingerprint), isDisplayed()));
++        androidx.test.espresso.Espresso.pressBack();
++        onView(withText(R.string.aegis_panel_proxy)).perform(click());
++        onView(withText(R.string.aegis_panel_tools)).perform(click());
++        onView(withText(R.string.aegis_panel_copy)).check(matches(isDisplayed()));
++        onView(withText(R.string.aegis_panel_privacy)).perform(click());
++        onViewWaiting(allOf(withText(R.string.aegis_panel_settings), isDisplayed())).perform(click());
++        onViewWaiting(allOf(withText(R.string.aegis_region_advanced), isDisplayed()));
++        androidx.test.espresso.Espresso.pressBack();
++        onViewWaiting(allOf(withId(R.id.aegis_site_settings_button), isDisplayed())).perform(click());
+         onViewWaiting(allOf(withText(R.string.aegis_panel_assistant), isDisplayed())).perform(click());
+         onViewWaiting(allOf(withId(R.id.aegis_agent_sheet_goal), isDisplayed()))
+                 .check(matches(withText("")));
+diff --git a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
+index 01f3f8c4f29f26aff11c011cbd6c4f2441408b49..2789e3ad926937c7819e6463c3e75944258901c9 100644
+--- a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
++++ b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
+@@ -35,6 +35,15 @@ found in the LICENSE file.
+         app:tint="@color/default_icon_color_tint_list"
+         android:visibility="gone" />
+ 
++    <org.chromium.ui.widget.ChromeImageButton
++        android:id="@+id/aegis_site_settings_button"
++        android:layout_width="44dp"
++        style="@style/ToolbarHoverableButton"
++        android:layout_marginStart="@dimen/toolbar_button_width"
++        android:src="@drawable/ic_shield_24dp"
++        android:visibility="gone"
++        app:tint="@color/default_icon_color_tint_list" />
++
+     <View
+         android:id="@+id/location_bar_background_view"
+         android:visibility="gone"
+@@ -60,10 +69,12 @@ found in the LICENSE file.
+         android:focusableInTouchMode="false">
+ 
+         <org.chromium.ui.widget.ChromeImageButton
+-            android:id="@+id/aegis_site_settings_button"
++            android:id="@+id/refresh_button"
++            android:layout_width="44dp"
+             style="@style/ToolbarHoverableButton"
+-            android:src="@drawable/ic_shield_24dp"
+-            android:visibility="gone"
++            android:src="@drawable/btn_reload_stop"
++            android:contentDescription="@string/accessibility_btn_refresh"
++            android:tooltipText="@string/accessibility_btn_refresh"
+             app:tint="@color/default_icon_color_tint_list" />
+ 
+         <ViewStub
+@@ -83,6 +94,7 @@ found in the LICENSE file.
+ 
+         <org.chromium.chrome.browser.toolbar.top.ToggleTabStackButton
+             android:id="@+id/tab_switcher_button"
++            android:layout_width="44dp"
+             style="@style/ToolbarHoverableButton"
+             android:layout_gravity="top"
+             android:clickable="false"
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonCoordinator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonCoordinator.java
+index 1a93a7eab93f6ec2778927ef1c2e4e3f8c7432e0..4276a9e1f79ffc382b96ee2c96dbd582f1ff32ed 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonCoordinator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonCoordinator.java
+@@ -11,6 +11,7 @@ import android.view.View;
+ 
+ import androidx.core.graphics.Insets;
+ 
++import org.chromium.base.Callback;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.base.supplier.NullableObservableSupplier;
+ import org.chromium.build.annotations.NullMarked;
+@@ -21,6 +22,8 @@ import org.chromium.chrome.browser.theme.ThemeColorProvider;
+ import org.chromium.chrome.browser.toolbar.top.NavigationPopup;
+ import org.chromium.chrome.browser.toolbar.top.ToolbarChildButton;
+ import org.chromium.chrome.browser.toolbar.top.ToolbarUtils;
++import org.chromium.components.embedder_support.util.UrlUtilities;
++import org.chromium.ui.base.PageTransition;
+ import org.chromium.ui.modelutil.PropertyModel;
+ import org.chromium.ui.modelutil.PropertyModelChangeProcessor;
+ import org.chromium.ui.util.ClickWithMetaStateCallback;
+@@ -95,6 +98,24 @@ public class BackButtonCoordinator extends ToolbarChildButton {
+         PropertyModelChangeProcessor.create(model, view, BackButtonViewBinder::bind);
+     }
+ 
++    /** 起始页是新标签的内部占位页。真实首页、手动打开的空白页以及更早的历史仍可返回。 */
++    public static boolean onlyInitialNtpBefore(Tab tab) {
++        var contents = tab.getWebContents();
++        if (contents == null || contents.isDestroyed()) return false;
++        var navigation = contents.getNavigationController();
++        if (navigation.getLastCommittedEntryIndex() != 1) return false;
++        var first = navigation.getEntryAtIndex(0);
++        if (first == null || !UrlUtilities.isNtpUrl(first.getUrl())) return false;
++        int transition = first.getTransition();
++        return (transition & (PageTransition.FROM_ADDRESS_BAR | PageTransition.HOME_PAGE)) == 0
++                && (transition & PageTransition.CORE_MASK) != PageTransition.TYPED;
++    }
++
++    /** 只有普通手机工具栏明确启用后，历史起点才可切换成关闭键。 */
++    public void setCloseTargetObserver(Callback<@Nullable Tab> observer) {
++        mMediator.setCloseTargetObserver(observer);
++    }
++
+     @Override
+     public void onTintChanged(
+             @Nullable ColorStateList tint,
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonMediator.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonMediator.java
+index c60690b474402fc7cde0113e5ab98270bc6cc452..c8c99637fbc4f524cb09396d3ec2858e8e90c07a 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonMediator.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonMediator.java
+@@ -44,6 +44,7 @@ class BackButtonMediator implements ThemeColorProvider.TintObserver {
+     private final ThemeColorProvider mThemeColorProvider;
+     private final TabSupplierObserver mTabObserver;
+     private @Nullable Tab mCurrentTab;
++    private @Nullable Callback<@Nullable Tab> mCloseTargetObserver;
+     private final NonNullObservableSupplier<Boolean> mEnabledSupplier;
+     private final Callback<Boolean> mEnabledObserver;
+     private Insets mInsets;
+@@ -140,12 +141,21 @@ class BackButtonMediator implements ThemeColorProvider.TintObserver {
+                 };
+     }
+ 
+-    private void updateButtonEnabledState() {
+-        final boolean canGoBack =
+-                mCurrentTab != null && mCurrentTab.canGoBack() && mEnabledSupplier.get();
++    void setCloseTargetObserver(Callback<@Nullable Tab> observer) {
++        mCloseTargetObserver = observer;
++        updateButtonEnabledState();
++    }
+ 
+-        mModel.set(BackButtonProperties.IS_ENABLED, canGoBack);
+-        mModel.set(BackButtonProperties.IS_FOCUSABLE, canGoBack);
++    private void updateButtonEnabledState() {
++        Tab tab = mCurrentTab;
++        boolean enabled = tab != null && mEnabledSupplier.get();
++        boolean back = enabled && tab != null && tab.canGoBack()
++                && (mCloseTargetObserver == null || !BackButtonCoordinator.onlyInitialNtpBefore(tab));
++        boolean close = enabled && !back && mCloseTargetObserver != null && tab != null
++                && !tab.isClosing() && !tab.isDestroyed() && !tab.isNativePage();
++        if (mCloseTargetObserver != null) mCloseTargetObserver.onResult(close ? tab : null);
++        mModel.set(BackButtonProperties.IS_ENABLED, back || close);
++        mModel.set(BackButtonProperties.IS_FOCUSABLE, back || close);
+     }
+ 
+     @Override
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonMediatorTest.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonMediatorTest.java
+index ea9e24a12976461cc98e2b67cd64dea21570eb1d..49cc4e50dbcb5d279e62602e1baeda06bbb21c49 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonMediatorTest.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/back_button/BackButtonMediatorTest.java
+@@ -10,6 +10,7 @@ import static org.junit.Assert.assertTrue;
+ import static org.mockito.Mockito.mock;
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.verifyNoInteractions;
++import static org.mockito.Mockito.when;
+ import static org.robolectric.Shadows.shadowOf;
+ 
+ import android.content.Context;
+@@ -39,8 +40,13 @@ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.theme.ThemeColorProvider;
+ import org.chromium.chrome.browser.toolbar.R;
+ import org.chromium.chrome.browser.ui.theme.BrandedColorScheme;
++import org.chromium.content_public.browser.NavigationController;
++import org.chromium.content_public.browser.NavigationEntry;
++import org.chromium.content_public.browser.WebContents;
++import org.chromium.ui.base.PageTransition;
+ import org.chromium.ui.modelutil.PropertyModel;
+ import org.chromium.ui.util.ClickWithMetaStateCallback;
++import org.chromium.url.GURL;
+ 
+ @RunWith(BaseRobolectricTestRunner.class)
+ public class BackButtonMediatorTest {
+@@ -186,6 +192,57 @@ public class BackButtonMediatorTest {
+         verify(mShowNavigationPopup).onResult(mTab);
+     }
+ 
++    @Test
++    public void testOnlyFirstInternalNewTabIsSkipped() {
++        WebContents contents = mock(WebContents.class);
++        NavigationController navigation = mock(NavigationController.class);
++        NavigationEntry entry = mock(NavigationEntry.class);
++        GURL url = mock(GURL.class);
++        mTab.setWebContentsOverrideForTesting(contents);
++        when(contents.getNavigationController()).thenReturn(navigation);
++        when(navigation.getEntryAtIndex(0)).thenReturn(entry);
++        when(entry.getUrl()).thenReturn(url);
++        when(url.isValid()).thenReturn(true);
++        when(url.getScheme()).thenReturn("chrome-native");
++        when(url.getHost()).thenReturn("newtab");
++        when(navigation.getLastCommittedEntryIndex()).thenReturn(1);
++        assertTrue(BackButtonCoordinator.onlyInitialNtpBefore(mTab));
++
++        when(navigation.getLastCommittedEntryIndex()).thenReturn(2);
++        assertFalse(BackButtonCoordinator.onlyInitialNtpBefore(mTab));
++
++        when(navigation.getLastCommittedEntryIndex()).thenReturn(1);
++        when(entry.getTransition()).thenReturn(PageTransition.TYPED | PageTransition.FROM_ADDRESS_BAR);
++        assertFalse(BackButtonCoordinator.onlyInitialNtpBefore(mTab));
++
++        when(entry.getTransition()).thenReturn(PageTransition.AUTO_TOPLEVEL);
++        when(url.getScheme()).thenReturn("https");
++        assertFalse(BackButtonCoordinator.onlyInitialNtpBefore(mTab));
++    }
++
++    @Test
++    public void testPhoneCloseAtStartAndReturnToHistory() {
++        java.util.concurrent.atomic.AtomicReference<Tab> target =
++                new java.util.concurrent.atomic.AtomicReference<>();
++        mMediator.setCloseTargetObserver(target::set);
++        mTab.setCanGoBack(false);
++        mTabSupplier.set(mTab);
++        verifyEnabled(mModel);
++        assertEquals(mTab, target.get());
++
++        mTab.setCanGoBack(true);
++        mMediator.getTabObserver().onUrlUpdated(mTab);
++        verifyEnabled(mModel);
++        org.junit.Assert.assertNull(target.get());
++
++        mTab.setCanGoBack(false);
++        mMediator.getTabObserver().onNavigationEntriesDeleted(mTab);
++        assertEquals(mTab, target.get());
++        mEnabledSupplier.set(false);
++        verifyDisabled(mModel);
++        org.junit.Assert.assertNull(target.get());
++    }
++
+     @Test
+     public void testNewTabWithNoHistory_shouldKeepButtonDisabled() {
+         mTab.setCanGoBack(false);
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java
+index 1f79e585dd76ba4577e1ac1ac1a5f97fe567f137..0dc4545a146ea08644c9222392f078a51857e7d4 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarPreference.java
+@@ -48,10 +48,9 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+     private RadioButtonWithDescription mBottomButton;
+     private @HighlightedOption int mHighlightedOption;
+ 
+-    // We choose this as a "default return value" because top omnibox is the default today. Choose
+-    // TOP_SETTINGS because TOP_LONG_PRESS causes an animation (see ToolbarPositionController).
++    // 手机未选择位置时默认单行底栏。用户的长按、设置和同步偏好仍然优先。
+     private static final @ToolbarPositionAndSource int DEFAULT_POSITION_AND_SOURCE =
+-            ToolbarPositionAndSource.TOP_SETTINGS;
++            ToolbarPositionAndSource.BOTTOM_SETTINGS;
+ 
+     public AddressBarPreference(Context context, AttributeSet attrs) {
+         super(context, attrs);
+@@ -93,11 +92,7 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+         sharedPreferencesManager.writeInt(ChromePreferenceKeys.TOOLBAR_TOP_ANCHORED, sharedPref);
+     }
+ 
+-    /**
+-     * Returns whether the toolbar is user-configured to show on top. If no value has been set
+-     * explicitly by the user a default param is used. The value of the default param is
+-     * configurable for experimental purposes but defaults to top.
+-     */
++    /** 手机默认显示在底部，手动选择和跨设备导入的偏好优先。 */
+     public static boolean isToolbarConfiguredToShowOnTop() {
+         // enumToBoolean is true if position is bottom, but this method wants whether it's on top.
+         var t = computeToolbarPositionAndSource();
+@@ -113,7 +108,9 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+         boolean existingPositionAsBool = isToolbarAtBottom(existingPositionAndSource);
+ 
+         @Nullable PrefService localPrefService = LocalStatePrefs.get();
+-        if (localPrefService == null) return existingPositionAndSource;
++        if (localPrefService == null) {
++            return isChromeSharedPrefSet ? existingPositionAndSource : DEFAULT_POSITION_AND_SOURCE;
++        }
+         boolean isLocalStateSet = localPrefService.hasPrefPath(Pref.IS_OMNIBOX_IN_BOTTOM_POSITION);
+         boolean existingLocalState =
+                 localPrefService.getBoolean(Pref.IS_OMNIBOX_IN_BOTTOM_POSITION);
+@@ -123,12 +120,11 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+             localPrefService.setBoolean(Pref.IS_OMNIBOX_IN_BOTTOM_POSITION, existingPositionAsBool);
+             return existingPositionAndSource;
+         }
+-        // Chrome pref is not set and local state is set.
++        // 旧版在用户未选择时也把默认的顶部位置写入 Local State。手动选择和
++        // 已接受的同步设置同时记录来源。只有旧的默认值缺少来源，需迁移到底部。
+         if (!isChromeSharedPrefSet && isLocalStateSet) {
+-            int positionAndSource = fromLocalState(existingLocalState);
+-            sharedPreferencesManager.writeInt(
+-                    ChromePreferenceKeys.TOOLBAR_TOP_ANCHORED, positionAndSource);
+-            return positionAndSource;
++            setToolbarPositionAndSource(DEFAULT_POSITION_AND_SOURCE);
++            return DEFAULT_POSITION_AND_SOURCE;
+         }
+         // Chrome shared pref and local state are both set, and ...
+         if (isChromeSharedPrefSet && isLocalStateSet) {
+@@ -178,9 +174,6 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+                         .readInt(
+                                 ChromePreferenceKeys.TOOLBAR_TOP_ANCHORED,
+                                 ToolbarPositionAndSource.UNDEFINED);
+-        if (posAndSource == ToolbarPositionAndSource.UNDEFINED) {
+-            return DEFAULT_POSITION_AND_SOURCE;
+-        }
+         return posAndSource;
+     }
+ 
+@@ -256,6 +249,6 @@ public class AddressBarPreference extends ContainedRadioButtonGroupPreference
+ 
+     private static @ToolbarPositionAndSource int fromLocalState(boolean isInBottomPosition) {
+         if (isInBottomPosition) return ToolbarPositionAndSource.BOTTOM_SETTINGS;
+-        return DEFAULT_POSITION_AND_SOURCE;
++        return ToolbarPositionAndSource.TOP_SETTINGS;
+     }
+ }
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarSettingsFragmentUnitTest.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarSettingsFragmentUnitTest.java
+index 16e1499a523a6d5c09e4ce021ec186c6f13f9238..59a9077c406fc51742da3a289456336d8d9390f9 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarSettingsFragmentUnitTest.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/settings/AddressBarSettingsFragmentUnitTest.java
+@@ -158,6 +158,21 @@ public class AddressBarSettingsFragmentUnitTest {
+         mToolbarPositionImage = addressBarHeaderPreference.getToolbarPositionImage();
+     }
+ 
++    @Test
++    public void testDefaultBottomPreservesExplicitTopPreference() {
++        assertFalse(AddressBarPreference.isToolbarConfiguredToShowOnTop());
++        mLocalPrefService.setBoolean(Pref.IS_OMNIBOX_IN_BOTTOM_POSITION, false);
++        assertFalse(AddressBarPreference.isToolbarConfiguredToShowOnTop());
++        assertTrue(mLocalPrefService.getBoolean(Pref.IS_OMNIBOX_IN_BOTTOM_POSITION));
++        assertEquals(
++                ToolbarPositionAndSource.BOTTOM_SETTINGS,
++                mSharedPreferencesManager.readInt(ChromePreferenceKeys.TOOLBAR_TOP_ANCHORED));
++
++        AddressBarPreference.setToolbarPositionAndSource(ToolbarPositionAndSource.TOP_SETTINGS);
++        assertTrue(AddressBarPreference.isToolbarConfiguredToShowOnTop());
++        assertFalse(mLocalPrefService.getBoolean(Pref.IS_OMNIBOX_IN_BOTTOM_POSITION));
++    }
++
+     @Test
+     public void testTopAndThenSelectBottom() {
+         mSharedPreferencesManager.writeInt(
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index fd98066d266e83f031cc9051a1f72ffe4f9d23a9..45fd607701e93bc5048925e5ee1f0b8b0b41890f 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -86,6 +86,7 @@ import org.chromium.chrome.browser.toolbar.ToolbarDataProvider;
+ import org.chromium.chrome.browser.toolbar.ToolbarProgressBar;
+ import org.chromium.chrome.browser.toolbar.ToolbarTabController;
+ import org.chromium.chrome.browser.toolbar.ToolbarVariationUtils;
++import org.chromium.chrome.browser.toolbar.adaptive.AdaptiveToolbarButtonVariant;
+ import org.chromium.chrome.browser.toolbar.back_button.BackButtonCoordinator;
+ import org.chromium.chrome.browser.toolbar.download_button.DownloadButtonCoordinator;
+ import org.chromium.chrome.browser.toolbar.forward_button.ForwardButtonCoordinator;
+@@ -167,6 +168,7 @@ public class ToolbarPhone extends ToolbarLayout
+     // Non-null after inflation occurs.
+     private ImageView mHomeButton;
+     private View mToolbarBackButton;
++    private View mSiteShield;
+     private @Nullable BackButtonCoordinator mBackButtonCoordinator;
+ 
+     @ViewDebug.ExportedProperty(category = "chrome")
+@@ -384,6 +386,7 @@ public class ToolbarPhone extends ToolbarLayout
+             mToolbarButtonsContainer = findViewById(R.id.toolbar_buttons);
+             mHomeButton = findViewById(R.id.home_button);
+             mToolbarBackButton = findViewById(R.id.back_button);
++            mSiteShield = findViewById(R.id.aegis_site_settings_button);
+ 
+             mToolbarBackground =
+                     new ColorDrawable(getToolbarColorForVisualState(VisualState.NORMAL));
+@@ -887,6 +890,10 @@ public class ToolbarPhone extends ToolbarLayout
+             int buttonWidth = mToolbarBackButton.getMeasuredWidth();
+             padding = Math.max(padding, buttonWidth);
+         }
++        if (mSiteShield.getVisibility() != GONE) {
++            padding = getResources().getDimensionPixelSize(R.dimen.toolbar_button_width)
++                    + mSiteShield.getMeasuredWidth();
++        }
+ 
+         return padding;
+     }
+@@ -1671,6 +1678,10 @@ public class ToolbarPhone extends ToolbarLayout
+             drawChild(canvas, mToolbarBackButton, SystemClock.uptimeMillis());
+         }
+ 
++        if (mSiteShield.getVisibility() == VISIBLE) {
++            drawChild(canvas, mSiteShield, SystemClock.uptimeMillis());
++        }
++
+         // TODO(crbug.com/469492424): With the toolbar animation refactor, both the background and
+         //  the location bar itself just defer to the default draw methods. Ideally, we can skip
+         //  this custom logic altogether with the feature enabled. That said, it's unclear what
+@@ -1788,7 +1799,8 @@ public class ToolbarPhone extends ToolbarLayout
+     }
+ 
+     private boolean isChildLeft(View child) {
+-        return (child == mHomeButton) ^ LocalizationUtils.isLayoutRtl();
++        return (child == mHomeButton || child == mToolbarBackButton || child == mSiteShield)
++                ^ LocalizationUtils.isLayoutRtl();
+     }
+ 
+     /**
+@@ -2121,7 +2133,8 @@ public class ToolbarPhone extends ToolbarLayout
+         boolean showBackButtonOutside = shouldShowBackButtonOutside();
+         // Under the toolbar UI refactor, the home button moves to the bottom bar and
+         // is never shown in the top toolbar.
+-        boolean hideHomeButton = !mIsHomeButtonEnabled || mIsToolbarUiRefactorEnabled;
++        boolean hideHomeButton = !mIsHomeButtonEnabled || mIsToolbarUiRefactorEnabled
++                || showBackButtonOutside;
+         if (hideHomeButton) {
+             mHomeButton.setVisibility(View.GONE);
+         } else {
+@@ -2141,8 +2154,7 @@ public class ToolbarPhone extends ToolbarLayout
+     }
+ 
+     private boolean shouldShowBackButtonOutside() {
+-        return mIsToolbarUiRefactorEnabled
+-                && !ToolbarVariationUtils.shouldBackButtonBeInOmnibox()
++        return (!mIsToolbarUiRefactorEnabled || !ToolbarVariationUtils.shouldBackButtonBeInOmnibox())
+                 && !isLocationBarShownInNtp()
+                 && !urlHasFocus();
+     }
+@@ -3820,6 +3832,12 @@ public class ToolbarPhone extends ToolbarLayout
+     private boolean shouldShowOptionalButtonInToolbar(@Nullable ButtonData buttonData) {
+         boolean isNtp = isNtpVisualState(mVisualState);
+         boolean isSignInLevelUp = SigninFeatureMap.sSigninLevelUpButton.isEnabled();
++        // 窄屏把重复的新建标签按钮让给网址。菜单、标签页长按及用户选择的其他动作仍可使用。
++        if (!isNtp && getResources().getConfiguration().screenWidthDp < 450
++                && buttonData != null && buttonData.getButtonSpec() != null
++                && buttonData.getButtonSpec().getButtonVariant() == AdaptiveToolbarButtonVariant.NEW_TAB) {
++            return false;
++        }
+         if (mIsToolbarUiRefactorEnabled) {
+             // New IA: Only show the button on the NTP for the identity disk if needed.
+             return isNtp && !isSignInLevelUp && buttonData != null && buttonData.isIdentityDisc();
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index a9f0e013e1cc86ad8187a0f41d1447ba86cd0593..c9e7f62242dbaaa622106adac3957c341ee8ba7b 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.2.0.405";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.2 (405)";
++inline constexpr char kProductVersion[] = "10.2.0.410";
++inline constexpr char kProductVersionLabel[] = "Ver 10.2 (410)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/components/browser_ui/site_settings/android/BUILD.gn b/components/browser_ui/site_settings/android/BUILD.gn
+index c728a923f84884266ec62874cad0cbb181c967e3..4d8c412b6418bf89a77f1e21faec1ae4c928e172 100644
+--- a/components/browser_ui/site_settings/android/BUILD.gn
++++ b/components/browser_ui/site_settings/android/BUILD.gn
+@@ -252,18 +252,17 @@ android_resources("java_resources") {
+     "java/res/drawable-nodpi/aegis_panel_taipei.png",
+     "java/res/drawable-nodpi/aegis_panel_tokyo.png",
+     "java/res/drawable/aegis_panel_assistant.xml",
+-    "java/res/drawable/aegis_panel_bookmark.xml",
+     "java/res/drawable/aegis_panel_close.xml",
++    "java/res/drawable/aegis_panel_copy.xml",
++    "java/res/drawable/aegis_panel_dark.xml",
++    "java/res/drawable/aegis_panel_desktop.xml",
+     "java/res/drawable/aegis_panel_down.xml",
+-    "java/res/drawable/aegis_panel_gear.xml",
+     "java/res/drawable/aegis_panel_link.xml",
+     "java/res/drawable/aegis_panel_next.xml",
+-    "java/res/drawable/aegis_panel_pin.xml",
+-    "java/res/drawable/aegis_panel_privacy.xml",
+-    "java/res/drawable/aegis_panel_proxy.xml",
++    "java/res/drawable/aegis_panel_reader.xml",
++    "java/res/drawable/aegis_panel_scripts.xml",
+     "java/res/drawable/aegis_panel_shield.xml",
+     "java/res/drawable/aegis_panel_sliders.xml",
+-    "java/res/drawable/aegis_panel_tools.xml",
+     "java/res/drawable-hdpi/permission_popups.png",
+     "java/res/drawable-hdpi/settings_sensors.png",
+     "java/res/drawable-hdpi/web_asset.png",
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_bookmark.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_bookmark.xml
+deleted file mode 100644
+index 564dbe4e7b5d4e17fcb33eb619009c8c11699500..0000000000000000000000000000000000000000
+--- a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_bookmark.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
+-    android:autoMirrored="false">
+-    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5 21 V5 Q5 3 7 3 H17 Q19 3 19 5 V21 L12 17 Z" />
+-</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_copy.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_copy.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5d2de28dbc148b3e8e70a53cd17d492b5b1301a
+--- /dev/null
++++ b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_copy.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:autoMirrored="false">
++    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M15 5 Q15 2 13 2 H4 Q2 2 2 4 V13 Q2 15 5 15 M10 9 H19 Q21 9 21 11 V19 Q21 21 19 21 H10 Q8 21 8 19 V11 Q8 9 10 9 Z" />
++</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_dark.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_dark.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..bb29ba8bc76b65ce4927c20b38441352deba94f6
+--- /dev/null
++++ b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_dark.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:autoMirrored="false">
++    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M20 14 A8 8 0 0 1 10 4 A9 9 0 1 0 20 14 Z" />
++</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_desktop.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_desktop.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..21fd1f3ac5e005b6f82ec48984ab58b2612685fd
+--- /dev/null
++++ b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_desktop.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:autoMirrored="false">
++    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M4 3 H20 Q22 3 22 5 V15 Q22 17 20 17 H4 Q2 17 2 15 V5 Q2 3 4 3 Z M12 17 V21 M8 21 H16" />
++</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_gear.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_gear.xml
+deleted file mode 100644
+index a13e1891fd8ae8ce802dd3db856e5d2edc524019..0000000000000000000000000000000000000000
+--- a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_gear.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
+-    android:autoMirrored="false">
+-    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M10 2 H14 L15 4.7 L17 5.8 L20 5.3 L22 9 L20 11 V13 L22 15 L20 18.7 L17 18.2 L15 19.3 L14 22 H10 L9 19.3 L7 18.2 L4 18.7 L2 15 L4 13 V11 L2 9 L4 5.3 L7 5.8 L9 4.7 Z M15.4 12 A3.4 3.4 0 1 1 8.6 12 A3.4 3.4 0 1 1 15.4 12 Z" />
+-</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_pin.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_pin.xml
+deleted file mode 100644
+index a34128020bd5174561679af0669a8e1c2b280ee2..0000000000000000000000000000000000000000
+--- a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_pin.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
+-    android:autoMirrored="false">
+-    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M20 10 C20 14.5 12 22 12 22 C12 22 4 14.5 4 10 A8 8 0 1 1 20 10 Z M15 10 A3 3 0 1 1 9 10 A3 3 0 1 1 15 10 Z" />
+-</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_privacy.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_privacy.xml
+deleted file mode 100644
+index a2e1958b1935e7e8791df7c051c5f54e796f0854..0000000000000000000000000000000000000000
+--- a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_privacy.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
+-    android:autoMirrored="false">
+-    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M6 10 H18 Q21 10 21 13 V19 Q21 21 18 21 H6 Q3 21 3 19 V13 Q3 10 6 10 M7 10 V7 A5 5 0 0 1 17 7 V10 M12 15 V16" />
+-</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_proxy.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_proxy.xml
+deleted file mode 100644
+index a6a1c9c5d6a788f49325f9aeb8ae791fae6e18f8..0000000000000000000000000000000000000000
+--- a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_proxy.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
+-    android:autoMirrored="false">
+-    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M22 12 A10 10 0 1 1 2 12 A10 10 0 1 1 22 12 Z M2 12 H22 M12 2 C6.3 7 6.3 17 12 22 C17.7 17 17.7 7 12 2 Z" />
+-</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_reader.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_reader.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..04659a59fc38bb6015e8fac89bdf4f270f84a4a0
+--- /dev/null
++++ b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_reader.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:autoMirrored="false">
++    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M12 6 Q8 3 2 4 V19 Q8 18 12 21 Q16 18 22 19 V4 Q16 3 12 6 V21" />
++</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_scripts.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_scripts.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..f34571a3634a67e13f8859bc7aa9e10dd3511452
+--- /dev/null
++++ b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_scripts.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
++    android:autoMirrored="false">
++    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M5 3 H19 Q21 3 21 5 V19 Q21 21 19 21 H5 Q3 21 3 19 V5 Q3 3 5 3 Z M10 9 L7 12 L10 15 M14 9 L17 12 L14 15" />
++</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_tools.xml b/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_tools.xml
+deleted file mode 100644
+index 430dafb083015b466da30abcd911303b67d97c5d..0000000000000000000000000000000000000000
+--- a/components/browser_ui/site_settings/android/java/res/drawable/aegis_panel_tools.xml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"
+-    android:autoMirrored="false">
+-    <path android:strokeColor="#FF000000" android:strokeWidth="1.8" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M3 5 Q3 4 4 4 H9 Q10 4 10 5 V20 H4 Q3 20 3 19 Z M3 12 H17 Q18 12 18 13 V19 Q18 20 17 20 H10 M14 3 H21 V9 H14 Z" />
+-</vector>
+diff --git a/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
+index 998238d89d5bfb045b8636fb8c6899818bb74711..c375540f7465fe555bac4ec56640fdea6e34b554 100644
+--- a/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values-zh-rCN/aegis_site_content_language.xml
+@@ -72,16 +72,12 @@
+     <string name="aegis_region_action_delete">删除</string>
+     <string name="aegis_panel_processed">已处理 %1$d 项</string>
+     <string name="aegis_panel_details">保护明细</string>
+-    <string name="aegis_panel_city">城市设置</string>
+     <string name="aegis_panel_device">跟随本机</string>
+-    <string name="aegis_panel_defaults">使用设备语言和时区</string>
+     <string name="aegis_panel_advanced">高级选项</string>
+-    <string name="aegis_panel_presets">我的预设 (%1$d)</string>
+     <string name="aegis_panel_privacy">隐私保护</string>
+     <string name="aegis_panel_proxy">本站代理</string>
+     <string name="aegis_panel_tools">网站增强</string>
+     <string name="aegis_panel_assistant">AI 助手</string>
+-    <string name="aegis_panel_all">本站全部设置</string>
+     <string name="aegis_panel_on">已开启</string>
+     <string name="aegis_panel_off">已关闭</string>
+     <string name="aegis_panel_paused">已暂停</string>
+@@ -95,4 +91,20 @@
+     <string name="aegis_panel_unsaved">页面上未提交的内容可能丢失。</string>
+     <string name="aegis_panel_close">关闭</string>
+     <string name="aegis_panel_privacy_hint">钓鱼防护仍按浏览器设置生效。</string>
++    <string name="aegis_panel_settings">本站设置</string>
++    <string name="aegis_panel_scripts">UserJS</string>
++    <string name="aegis_panel_scripts_unavailable">Android 暂未支持 UserJS</string>
++    <string name="aegis_panel_city_effect">选择内置城市会同步语言、时区和位置，并关闭本站指纹防护。代理保持不变。</string>
++    <string name="aegis_panel_fingerprint_failed">已应用城市，请检查本站指纹防护。</string>
++    <string name="aegis_panel_fingerprint">指纹防护</string>
++    <string name="aegis_panel_mode">连接方式</string>
++    <string name="aegis_panel_connection">连接状态</string>
++    <string name="aegis_panel_direct">直接连接</string>
++    <string name="aegis_panel_follow">跟随模式</string>
++    <string name="aegis_panel_service">使用代理</string>
++    <string name="aegis_panel_more">更多</string>
++    <string name="aegis_panel_desktop_short">桌面版</string>
++    <string name="aegis_panel_dark_short">网页深色</string>
++    <string name="aegis_panel_reader">原文阅读</string>
++    <string name="aegis_panel_copy">允许复制</string>
+ </resources>
+diff --git a/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
+index f1e8806cd10b53def580ab4fc04eb0b79b7deaa5..b86245b4b87b37550537a3305a2f3dad6867c1de 100644
+--- a/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values-zh-rTW/aegis_site_content_language.xml
+@@ -72,16 +72,12 @@
+     <string name="aegis_region_action_delete">刪除</string>
+     <string name="aegis_panel_processed">已處理 %1$d 項</string>
+     <string name="aegis_panel_details">保護明細</string>
+-    <string name="aegis_panel_city">城市設定</string>
+     <string name="aegis_panel_device">跟隨本機</string>
+-    <string name="aegis_panel_defaults">使用裝置語言和時區</string>
+     <string name="aegis_panel_advanced">進階選項</string>
+-    <string name="aegis_panel_presets">我的預設 (%1$d)</string>
+     <string name="aegis_panel_privacy">隱私保護</string>
+     <string name="aegis_panel_proxy">本站代理</string>
+     <string name="aegis_panel_tools">網站增強</string>
+     <string name="aegis_panel_assistant">AI 助手</string>
+-    <string name="aegis_panel_all">本站全部設定</string>
+     <string name="aegis_panel_on">已開啟</string>
+     <string name="aegis_panel_off">已關閉</string>
+     <string name="aegis_panel_paused">已暫停</string>
+@@ -95,4 +91,20 @@
+     <string name="aegis_panel_unsaved">頁面上未送出的內容可能遺失。</string>
+     <string name="aegis_panel_close">關閉</string>
+     <string name="aegis_panel_privacy_hint">釣魚防護仍依瀏覽器設定生效。</string>
++    <string name="aegis_panel_settings">本站設定</string>
++    <string name="aegis_panel_scripts">UserJS</string>
++    <string name="aegis_panel_scripts_unavailable">Android 暫未支援 UserJS</string>
++    <string name="aegis_panel_city_effect">選擇內建城市會同步語言、時區和位置，並關閉本站指紋防護。代理保持不變。</string>
++    <string name="aegis_panel_fingerprint_failed">已套用城市，請檢查本站指紋防護。</string>
++    <string name="aegis_panel_fingerprint">指紋防護</string>
++    <string name="aegis_panel_mode">連線方式</string>
++    <string name="aegis_panel_connection">連線狀態</string>
++    <string name="aegis_panel_direct">直接連線</string>
++    <string name="aegis_panel_follow">跟隨模式</string>
++    <string name="aegis_panel_service">使用代理</string>
++    <string name="aegis_panel_more">更多</string>
++    <string name="aegis_panel_desktop_short">桌面版</string>
++    <string name="aegis_panel_dark_short">網頁深色</string>
++    <string name="aegis_panel_reader">原文閱讀</string>
++    <string name="aegis_panel_copy">允許複製</string>
+ </resources>
+diff --git a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+index a24c265ed4998f23d436e5bc95d18ee48952e9e7..e509ce220e10bf1b2cab7fe5d8d2ba45a826b502 100644
+--- a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+@@ -125,16 +125,12 @@
+     <string name="aegis_region_action_delete">Delete</string>
+     <string name="aegis_panel_processed">Processed %1$d</string>
+     <string name="aegis_panel_details">Protection details</string>
+-    <string name="aegis_panel_city">City settings</string>
+-    <string name="aegis_panel_device">Use device settings</string>
+-    <string name="aegis_panel_defaults">Device language and time zone</string>
++    <string name="aegis_panel_device">Device</string>
+     <string name="aegis_panel_advanced">Advanced options</string>
+-    <string name="aegis_panel_presets">My presets (%1$d)</string>
+-    <string name="aegis_panel_privacy">Privacy protection</string>
++    <string name="aegis_panel_privacy">Privacy</string>
+     <string name="aegis_panel_proxy">Site proxy</string>
+-    <string name="aegis_panel_tools">Site enhancements</string>
++    <string name="aegis_panel_tools">Site tools</string>
+     <string name="aegis_panel_assistant">AI assistant</string>
+-    <string name="aegis_panel_all">All settings for this site</string>
+     <string name="aegis_panel_on">On</string>
+     <string name="aegis_panel_off">Off</string>
+     <string name="aegis_panel_paused">Paused</string>
+@@ -165,4 +161,20 @@
+         <item>@drawable/aegis_panel_mexico_city</item>
+         <item>@drawable/aegis_panel_sydney</item>
+     </array>
++    <string name="aegis_panel_settings">Site settings</string>
++    <string name="aegis_panel_scripts">UserJS</string>
++    <string name="aegis_panel_scripts_unavailable">UserJS is not yet available on Android.</string>
++    <string name="aegis_panel_city_effect">Built-in cities set language, time zone and location and turn off fingerprint protection for this site. Proxy settings stay unchanged.</string>
++    <string name="aegis_panel_fingerprint_failed">City applied. Check fingerprint protection.</string>
++    <string name="aegis_panel_fingerprint">Fingerprint</string>
++    <string name="aegis_panel_mode">Route</string>
++    <string name="aegis_panel_connection">Status</string>
++    <string name="aegis_panel_direct">Direct</string>
++    <string name="aegis_panel_follow">Default</string>
++    <string name="aegis_panel_service">Use service</string>
++    <string name="aegis_panel_more">More</string>
++    <string name="aegis_panel_desktop_short">Desktop</string>
++    <string name="aegis_panel_dark_short">Dark mode</string>
++    <string name="aegis_panel_reader">Reader</string>
++    <string name="aegis_panel_copy">Allow copy</string>
+ </resources>
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+index 51c247b0aa21eaa1d3012f0173a24c6c4e17c979..f443062fc7375b8b1a085607540109d6a5175915 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SingleWebsiteSettings.java
+@@ -702,7 +702,7 @@ public class SingleWebsiteSettings extends BaseSiteSettingsFragment
+             return;
+         }
+         Preference row = findPreference("aegis_site_fingerprint");
+-        List<String> modes = java.util.Arrays.asList("follow", "fixed", "launch", "off");
++        List<String> modes = SiteRegionSettings.FINGERPRINT_MODES;
+         String[] labels = getResources().getStringArray(R.array.aegis_site_fingerprint_choices);
+         row.setSummary(labels[Math.max(0, modes.indexOf(selected))]);
+         row.setOnPreferenceClickListener(
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java
+index 13009df09230fb6bde4661388d395955291596d2..fa8276b59a1a7cb429a1bb7a421a71d12d84fb87 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SitePanelView.java
+@@ -3,11 +3,10 @@ package org.chromium.components.browser_ui.site_settings;
+ 
+ import android.content.Context;
+ import android.content.res.Configuration;
+-import android.content.res.TypedArray;
+ import android.graphics.Color;
+ import android.graphics.Typeface;
+ import android.graphics.drawable.GradientDrawable;
+-import android.graphics.drawable.LayerDrawable;
++import android.text.TextUtils;
+ import android.util.TypedValue;
+ import android.view.Gravity;
+ import android.view.View;
+@@ -15,19 +14,24 @@ import android.widget.ImageView;
+ import android.widget.LinearLayout;
+ import android.widget.TextView;
+ 
+-/** 工具栏盾牌首页。使用 PageInfo 自己的滚动容器，避免双层滚动。 */
++/** 工具栏盾牌的三个快捷页。页面高度由内容决定，大字号和横屏沿用 PageInfo 的滚动容器。 */
+ public final class SitePanelView extends LinearLayout {
+-    /** 浏览器持有当前标签页和代理控制器，组件层不自行选择账户或节点。 */
++    /** 标签页、代理与菜单操作始终由浏览器校验和执行。 */
+     public interface Actions {
+         int[] summary();
+         boolean setPaused(boolean paused);
+         String proxyStatus();
++        int proxyChoice();
++        boolean setProxyChoice(int choice);
+         void proxy();
+         boolean desktop();
+         void toggleDesktop();
+         boolean canDarken();
+         boolean darkened();
+         void toggleDark();
++        void copyMode(boolean toggle, java.util.function.Consumer<Boolean> changed);
++        boolean canRead();
++        void read();
+         void assistant();
+         void allSettings();
+         void reload();
+@@ -40,9 +44,10 @@ public final class SitePanelView extends LinearLayout {
+     private final int accent;
+     private final int green;
+     private final int edge;
+-    private final int paper;
++    private final int surface;
+     private final Runnable redraw;
+     private final Runnable dismissEditors;
++    private int selected = R.string.aegis_panel_privacy;
+ 
+     SitePanelView(Context context, Runnable redraw, Runnable dismissEditors) {
+         super(context);
+@@ -50,14 +55,15 @@ public final class SitePanelView extends LinearLayout {
+         this.dismissEditors = dismissEditors;
+         dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                 == Configuration.UI_MODE_NIGHT_YES;
+-        ink = dark ? 0xfff3f5f8 : 0xff18202c;
+-        muted = dark ? 0xffb1bac7 : 0xff606b7a;
+-        accent = dark ? 0xff93befd : 0xff2162cc;
+-        green = dark ? 0xff67dfbc : 0xff087d5d;
+-        edge = dark ? 0xff3b4049 : 0xffe5e9ef;
+-        paper = dark ? 0xff202328 : Color.WHITE;
++        ink = dark ? 0xfff3f5f8 : 0xff182234;
++        muted = dark ? 0xffb6c2d4 : 0xff50607a;
++        accent = dark ? 0xff98bfff : 0xff165be4;
++        green = dark ? 0xff54debd : 0xff008268;
++        edge = dark ? 0xff363f4b : 0xffe1e7ef;
++        surface = dark ? 0xff2b323e : 0xfff1f5f9;
+         setOrientation(VERTICAL);
+-        setBackgroundColor(paper);
++        setBackgroundColor(dark ? 0xff20252d : Color.WHITE);
++        setPadding(dp(10), dp(5), dp(10), dp(3));
+     }
+ 
+     @Override
+@@ -119,161 +125,187 @@ public final class SitePanelView extends LinearLayout {
+         }
+     }
+ 
+-    void header(String host, int[] summary, Runnable details, Runnable close) {
++    private GradientDrawable rounded(int color, int radius) {
++        GradientDrawable background = new GradientDrawable();
++        background.setCornerRadius(dp(radius));
++        background.setColor(color);
++        return background;
++    }
++
++    private View line(int color) {
++        View v = new View(getContext());
++        v.setBackgroundColor(color);
++        return v;
++    }
++
++    private void divider() {
++        addView(line(edge), new LayoutParams(-1, Math.max(1, dp(1))));
++    }
++
++    View cityTitle(int scene, Runnable presets, Runnable advanced) {
++        LinearLayout title = box(VERTICAL);
++        if (getResources().getConfiguration().screenHeightDp >= 480) {
++            ImageView art = new ImageView(getContext());
++            android.content.res.TypedArray scenes =
++                    getResources().obtainTypedArray(R.array.aegis_panel_cities);
++            art.setImageResource(scenes.getResourceId(scene, R.drawable.aegis_panel_device));
++            scenes.recycle();
++            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
++            art.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
++            title.addView(art, new LayoutParams(-1, dp(76)));
++        }
++        TextView note = label(s(R.string.aegis_panel_city_effect), 13, muted, false);
++        note.setPadding(dp(18), dp(8), dp(18), dp(4));
++        title.addView(note);
++        // 原生对话框的三颗底部按钮在窄屏会折行并被列表裁切，让两个入口始终在列表上方。
++        LinearLayout shortcuts = box(HORIZONTAL);
++        shortcut(shortcuts, R.drawable.aegis_panel_reader, R.string.aegis_region_presets,
++                accent, presets);
++        shortcut(shortcuts, R.drawable.aegis_panel_sliders, R.string.aegis_panel_advanced,
++                accent, advanced);
++        title.addView(shortcuts);
++        return title;
++    }
++
++    void header(String host, int[] summary, Runnable protection, Runnable close) {
++        View handle = line(edge);
++        handle.setBackground(rounded(edge, 2));
++        LayoutParams grip = new LayoutParams(dp(32), dp(4));
++        grip.gravity = Gravity.CENTER_HORIZONTAL;
++        addView(handle, grip);
+         LinearLayout bar = box(HORIZONTAL);
+-        bar.setPadding(dp(16), dp(12), dp(6), dp(8));
+         boolean active = summary.length > 0 && summary[0] == 0;
+-        bar.addView(icon(R.drawable.aegis_panel_shield, 38, active ? green : muted));
+-        LinearLayout identity = box(VERTICAL);
+-        identity.setPaddingRelative(dp(10), 0, 0, 0);
+-        TextView title = label(host, 18, ink, true);
++        LinearLayout identity = box(HORIZONTAL);
++        identity.addView(icon(R.drawable.aegis_panel_shield, 22, active ? green : muted));
++        TextView title = label(host, 15, ink, true);
++        title.setPaddingRelative(dp(6), 0, dp(6), 0);
+         title.setTextDirection(TEXT_DIRECTION_LTR);
+-        title.setAccessibilityHeading(true);
+-        identity.addView(title);
+-        LinearLayout count = box(getResources().getConfiguration().fontScale > 1.25f
+-                ? VERTICAL : HORIZONTAL);
+-        String processed = summary.length == 0 ? s(R.string.aegis_panel_unavailable)
+-                : getResources().getString(R.string.aegis_panel_processed, summary[1]);
+-        TextView total = label(processed, 13, muted, false);
+-        total.setPaddingRelative(0, 0, dp(8), 0);
+-        count.addView(total);
+-        if (summary.length != 0) {
+-            LinearLayout link = box(HORIZONTAL);
+-            link.addView(label(s(R.string.aegis_panel_details), 13, accent, false));
+-            link.addView(icon(R.drawable.aegis_panel_link, 14, accent));
+-            count.addView(link);
+-            button(identity, host + " " + processed + " " + s(R.string.aegis_panel_details), details);
+-        }
++        title.setSingleLine();
++        title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
++        identity.addView(title, new LayoutParams(0, -2, 1));
++        String processed = summary.length < 2 ? s(R.string.aegis_panel_unavailable)
++                : active ? getResources().getString(R.string.aegis_panel_processed, summary[1])
++                         : s(R.string.aegis_panel_paused);
++        TextView count = label(processed, 12, muted, false);
++        count.setMaxWidth(dp(112));
+         identity.addView(count);
++        identity.addView(icon(R.drawable.aegis_panel_next, 14, muted));
++        button(identity, host + " " + processed + " " + s(R.string.aegis_panel_details), protection);
+         bar.addView(identity, new LayoutParams(0, -2, 1));
+         ImageView exit = icon(R.drawable.aegis_panel_close, 48, muted);
+-        exit.setPadding(dp(14), dp(14), dp(14), dp(14));
++        exit.setPadding(dp(15), dp(15), dp(15), dp(15));
+         button(exit, s(R.string.aegis_panel_close), close);
+         exit.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+         bar.addView(exit);
+         addView(bar);
+     }
+ 
+-    private LinearLayout shortcut(int graphic, String title, Runnable click) {
+-        LinearLayout cell = box(HORIZONTAL);
+-        cell.setGravity(Gravity.CENTER);
+-        cell.addView(icon(graphic, 17, muted));
+-        TextView text = label(title, 13, ink, false);
+-        text.setPaddingRelative(dp(6), dp(5), 0, dp(5));
+-        cell.addView(text);
+-        button(cell, title, click);
+-        return cell;
++    int tabs() {
++        LinearLayout tabs = box(HORIZONTAL);
++        for (int id : new int[]{R.string.aegis_panel_privacy, R.string.aegis_panel_proxy,
++                               R.string.aegis_panel_tools}) {
++            boolean current = selected == id;
++            LinearLayout tab = box(VERTICAL);
++            tab.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
++            TextView title = label(s(id), 14, current ? accent : muted, current);
++            title.setGravity(Gravity.CENTER);
++            tab.addView(title, new LayoutParams(-1, -2, 1));
++            View indicator = new View(getContext());
++            if (current) indicator.setBackground(rounded(accent, 2));
++            tab.addView(indicator, new LayoutParams(dp(56), dp(3)));
++            button(tab, s(id), () -> {
++                if (selected == id) return;
++                selected = id;
++                redraw.run();
++            });
++            tab.setSelected(current);
++            tabs.addView(tab, new LayoutParams(0, -1, 1));
++        }
++        addView(tabs);
++        divider();
++        return selected;
+     }
+ 
+-    void cityCard(String title, String description, int scene, int count,
+-            Runnable choose, Runnable library, Runnable advanced, boolean expanded) {
+-        LinearLayout card = box(VERTICAL);
+-        GradientDrawable background = new GradientDrawable();
+-        background.setCornerRadius(dp(14));
+-        background.setColor(paper);
+-        background.setStroke(dp(1), edge);
+-        card.setBackground(background);
+-        card.setPadding(dp(1), dp(1), dp(1), dp(1));
+-        card.setClipToOutline(true);
+-        LinearLayout landscape = box(VERTICAL);
+-        TypedArray scenes = getResources().obtainTypedArray(R.array.aegis_panel_cities);
+-        landscape.setBackgroundResource(scenes.getResourceId(scene, R.drawable.aegis_panel_device));
+-        scenes.recycle();
+-        // 长时区名、大字体和窄屏使用渐变衬底，保证文字与天际线之间的对比度。
+-        boolean large = getResources().getConfiguration().fontScale > 1.15f
+-                || description.length() > 19 || title.length() > 11;
+-        if (large || getLayoutDirection() == LAYOUT_DIRECTION_RTL) {
+-            int sky = dark ? 0xff1c3250 : 0xffedf5ff;
+-            GradientDrawable scrim = new GradientDrawable(
+-                    getLayoutDirection() == LAYOUT_DIRECTION_RTL
+-                            ? GradientDrawable.Orientation.RIGHT_LEFT : GradientDrawable.Orientation.LEFT_RIGHT,
+-                    new int[] {sky, sky, (sky & 0xffffff) | 0xd0000000, sky & 0xffffff});
+-            landscape.setBackground(new LayerDrawable(
+-                    new android.graphics.drawable.Drawable[] {landscape.getBackground(), scrim}));
+-        }
+-        int sub = dark ? 0xffc2d6ef : 0xff405c7d;
+-        int main = dark ? 0xfff5f9ff : 0xff132f55;
+-        landscape.setPadding(dp(15), dp(12), dp(10), dp(12));
+-        LinearLayout caption = box(HORIZONTAL);
+-        caption.addView(icon(R.drawable.aegis_panel_pin, 15, sub));
+-        TextView hint = label(s(R.string.aegis_panel_city), 12, sub, false);
+-        hint.setPaddingRelative(dp(4), 0, 0, 0);
+-        caption.addView(hint);
+-        landscape.addView(caption);
+-        LinearLayout name = box(HORIZONTAL);
+-        name.setPadding(0, dp(5), 0, dp(5));
+-        TextView place = label(title, 23, main, true);
+-        android.graphics.drawable.Drawable arrow =
+-                getContext().getDrawable(R.drawable.aegis_panel_down).mutate();
+-        arrow.setTint(main);
+-        arrow.setBounds(0, 0, dp(21), dp(21));
+-        place.setCompoundDrawablesRelative(null, null, arrow, null);
+-        name.addView(place);
+-        landscape.addView(name);
+-        landscape.addView(label(description, 13, sub, false));
+-        button(landscape, s(R.string.aegis_panel_city) + " " + title + " " + description, choose);
+-        landscape.setMinimumHeight(dp(114));
+-        card.addView(landscape);
+-        String saved = count == 0 ? s(R.string.aegis_region_presets)
+-                : getResources().getString(R.string.aegis_panel_presets, count);
+-        LinearLayout actions = box(HORIZONTAL);
+-        actions.addView(shortcut(R.drawable.aegis_panel_bookmark, saved, library),
+-                new LayoutParams(0, -2, 1));
+-        View divider = new View(getContext());
+-        divider.setBackgroundColor(edge);
+-        actions.addView(divider, new LayoutParams(dp(1), dp(16)));
+-        LinearLayout more = shortcut(R.drawable.aegis_panel_sliders,
+-                s(R.string.aegis_panel_advanced), advanced);
+-        more.setSelected(expanded);
+-        if (expanded) more.setBackgroundColor(dark ? 0xff1c3250 : 0xffedf5ff);
+-        actions.addView(more, new LayoutParams(0, -2, 1));
+-        card.addView(actions);
+-        LayoutParams frame = new LayoutParams(-1, -2);
+-        frame.setMargins(dp(16), dp(6), dp(16), dp(8));
+-        addView(card, frame);
++    LinearLayout controls() {
++        // 大字号下仅将表单改成纵排，避免截断语言标签及指纹档位。
++        boolean stack = selected != R.string.aegis_panel_tools
++                && getResources().getConfiguration().fontScale > 1.20f;
++        LinearLayout cells = box(stack ? VERTICAL : HORIZONTAL);
++        cells.setPadding(0, dp(10), 0, dp(10));
++        addView(cells);
++        return cells;
+     }
+ 
+-    private void row(int graphic, int title, String value, boolean active, Runnable click) {
+-        boolean footer = title == R.string.aegis_panel_all;
+-        LinearLayout row = box(HORIZONTAL);
+-        row.setPadding(dp(20), dp(8), dp(16), dp(8));
+-        row.addView(icon(graphic, 19, muted));
+-        TextView name = label(s(title), 15, footer ? muted : ink, false);
+-        name.setPaddingRelative(dp(12), 0, dp(8), 0);
+-        row.addView(name, new LayoutParams(0, -2, 1));
+-        if (!value.isEmpty()) {
+-            TextView status = label(active ? "●  " + value : value, 13, active ? green : muted, false);
+-            status.setMaxWidth(dp(126));
+-            status.setGravity(Gravity.END);
+-            status.setPaddingRelative(0, 0, dp(6), 0);
+-            row.addView(status);
+-        }
+-        row.addView(icon(footer ? R.drawable.aegis_panel_link : R.drawable.aegis_panel_next, 17, muted));
+-        if (footer) {
+-            View divider = new View(getContext());
+-            divider.setBackgroundColor(edge);
+-            LayoutParams p = new LayoutParams(-1, dp(1));
+-            p.topMargin = dp(8);
+-            addView(divider, p);
+-            row.setBackgroundColor(dark ? 0xff272c33 : 0xfff7f9fc);
++    private void cell(LinearLayout parent, LinearLayout cell, float weight, boolean active) {
++        cell.setBackground(rounded(active ? (dark ? 0xff273b54 : 0xffdeebff) : surface, 12));
++        cell.setMinimumHeight(dp(60));
++        boolean stacked = parent.getOrientation() == VERTICAL;
++        LayoutParams size = stacked ? new LayoutParams(-1, -2) : new LayoutParams(0, -1, weight);
++        if (parent.getChildCount() != 0) {
++            if (stacked) size.topMargin = dp(6);
++            else size.setMarginStart(dp(6));
+         }
+-        button(row, s(title) + " " + value, click);
+-        addView(row);
++        parent.addView(cell, size);
+     }
+ 
+-    void menu(int[] summary, Actions actions, Runnable privacy, Runnable tools) {
+-        boolean active = summary.length > 0 && summary[0] == 0;
+-        row(R.drawable.aegis_panel_privacy, R.string.aegis_panel_privacy,
+-                s(summary.length == 0 ? R.string.aegis_panel_unavailable
+-                        : active ? R.string.aegis_panel_on : R.string.aegis_panel_paused),
+-                active, privacy);
+-        String proxy = actions.proxyStatus();
+-        if (!proxy.isEmpty()) {
+-            row(R.drawable.aegis_panel_proxy, R.string.aegis_panel_proxy, proxy, false, actions::proxy);
++    void field(LinearLayout parent, int title, String value, float weight, Runnable click) {
++        LinearLayout field = box(HORIZONTAL);
++        field.setPadding(dp(8), dp(6), dp(5), dp(6));
++        LinearLayout text = box(VERTICAL);
++        text.addView(label(s(title), 12, muted, false));
++        TextView detail = label(value, 13, ink, true);
++        detail.setPadding(0, dp(3), 0, 0);
++        detail.setMaxLines(2);
++        detail.setEllipsize(TextUtils.TruncateAt.END);
++        text.addView(detail);
++        field.addView(text, new LayoutParams(0, -2, 1));
++        field.addView(icon(R.drawable.aegis_panel_down, 14, muted));
++        button(field, s(title) + " " + value, click);
++        cell(parent, field, weight, false);
++    }
++
++    void tool(LinearLayout parent, int graphic, int title, boolean active, Runnable click) {
++        LinearLayout tool = box(VERTICAL);
++        tool.setGravity(Gravity.CENTER);
++        tool.addView(icon(graphic, 19, active ? accent : muted));
++        TextView name = label(s(title), 12, active ? accent : muted, false);
++        name.setPadding(0, dp(4), 0, 0);
++        name.setGravity(Gravity.CENTER);
++        tool.addView(name);
++        button(tool, s(title), click);
++        tool.setSelected(active);
++        cell(parent, tool, 1, active);
++    }
++
++    void footer(Actions actions, Runnable scripts) {
++        divider();
++        LinearLayout footer = box(HORIZONTAL);
++        int ai = dark ? 0xffc3adff : 0xff644bd6;
++        shortcut(footer, R.drawable.aegis_panel_assistant, R.string.aegis_panel_assistant,
++                ai, actions::assistant);
++        shortcut(footer, R.drawable.aegis_panel_scripts, R.string.aegis_panel_scripts,
++                dark ? 0xff9ba7ba : 0xff67758b, scripts);
++        shortcut(footer, R.drawable.aegis_panel_link, R.string.aegis_panel_settings, muted,
++                actions::allSettings);
++        addView(footer);
++    }
++
++    private void shortcut(LinearLayout parent, int graphic, int title, int color, Runnable click) {
++        if (parent.getChildCount() > 0) parent.addView(line(edge), new LayoutParams(dp(1), dp(14)));
++        LinearLayout cell = box(HORIZONTAL);
++        cell.setGravity(Gravity.CENTER);
++        boolean trailing = title == R.string.aegis_panel_settings;
++        if (!trailing) cell.addView(icon(graphic, 16, color));
++        TextView text = label(s(title), 12, color, false);
++        if (getResources().getConfiguration().fontScale > 1.2f) {
++            cell.setOrientation(VERTICAL);
+         }
+-        row(R.drawable.aegis_panel_tools, R.string.aegis_panel_tools, "", false, tools);
+-        row(R.drawable.aegis_panel_assistant, R.string.aegis_panel_assistant, "", false,
+-                actions::assistant);
+-        row(R.drawable.aegis_panel_gear, R.string.aegis_panel_all, "", false, actions::allSettings);
++        text.setPadding(dp(4), 0, dp(4), 0);
++        text.setGravity(Gravity.CENTER);
++        cell.addView(text);
++        if (trailing) cell.addView(icon(graphic, 14, color));
++        button(cell, title == R.string.aegis_panel_scripts
++                ? s(R.string.aegis_panel_scripts_unavailable) : s(title), click);
++        parent.addView(cell, new LayoutParams(0, -2, 1));
+     }
+ }
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+index b4c0caa1cefb8a5392938fe365a097f82eccb48e..082521d77534f264be380ddde6610cd690b716b8 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+@@ -41,6 +41,7 @@ public final class SiteRegionSettings {
+     private SitePanelView.Actions actions;
+     private Dialog panelDialog;
+     private boolean reloadPending;
++    private boolean copyEnabled;
+     private String host;
+ 
+     /** 盾牌入口复用详情页所用的预设、草稿和写入校验逻辑。 */
+@@ -70,6 +71,7 @@ public final class SiteRegionSettings {
+         trackDialog = dialog -> panelDialog = dialog;
+     }
+ 
++    static final List<String> FINGERPRINT_MODES = List.of("follow", "fixed", "launch", "off");
+     private static final String DEVICE = "device";
+     private static final String CUSTOM = "custom";
+     static final String[] ROWS = {"aegis_site_region"};
+@@ -348,38 +350,112 @@ public final class SiteRegionSettings {
+     private void drawPanel(String title) {
+         panel.removeAllViews();
+         int[] stats = actions.summary();
+-        panel.header(host, stats, this::details, actions::close);
+-        int scene = 0;
+-        for (int i = 0; i < builtins.size(); i++) {
+-            Region item = builtins.get(i);
+-            if (item.sameWebSettings(applied)) {
+-                scene = i + 1;
+-                break;
++        panel.header(host, stats, this::privacy, actions::close);
++        int tab = panel.tabs();
++        LinearLayout row = panel.controls();
++        if (tab == R.string.aegis_panel_privacy) {
++            panel.field(row, R.string.aegis_region_city,
++                    applied.followsDevice() ? s(R.string.aegis_panel_device) : title, 1, this::pick);
++            panel.field(row, R.string.aegis_region_lang, fallback(applied.lang), 1, this::language);
++            String mode = delegate.getSiteFingerprintMode(site);
++            if (mode != null) {
++                String[] labels = array(R.array.aegis_site_fingerprint_choices);
++                int index = Math.max(0, FINGERPRINT_MODES.indexOf(mode));
++                panel.field(row, R.string.aegis_panel_fingerprint, labels[index], 1.42f,
++                        () -> fingerprint(labels, index));
+             }
+-        }
+-        String language = fallback(applied.lang);
+-        String zone = applied.zone.isEmpty() ? fallback("")
+-                : android.icu.text.TimeZoneNames.getInstance(Locale.getDefault()).getDisplayName(
+-                        applied.zone, android.icu.text.TimeZoneNames.NameType.LONG_GENERIC,
+-                        System.currentTimeMillis());
+-        if (zone == null) zone = fallback(applied.zone);
+-        panel.cityCard(applied.followsDevice() ? s(R.string.aegis_panel_device) : title,
+-                applied.followsDevice() ? s(R.string.aegis_panel_defaults) : language + " · " + zone,
+-                scene, templates().size(), this::pick, this::library, () -> {
+-                    expanded = !expanded;
+-                    if (expanded) draft = readApplied();
+-                    refresh();
+-                }, expanded);
+-        if (expanded) {
+-            LinearLayout advanced = form();
+-            drawAdvanced(advanced);
+-            panel.addView(advanced);
++        } else if (tab == R.string.aegis_panel_proxy) {
++            String status = actions.proxyStatus();
++            int choice = actions.proxyChoice();
++            if (status.isEmpty()) {
++                row.addView(SiteCityPreference.text(context, s(R.string.aegis_panel_unavailable), true));
++            } else {
++                if (choice >= 0) {
++                    String[] labels = {s(R.string.aegis_panel_follow), s(R.string.aegis_panel_service),
++                                       s(R.string.aegis_panel_direct)};
++                    panel.field(row, R.string.aegis_panel_mode, labels[choice], 2,
++                            () -> proxyMode(labels, choice));
++                }
++                panel.field(row, R.string.aegis_panel_connection, status, 2, actions::proxy);
++                panel.tool(row, R.drawable.aegis_panel_sliders, R.string.aegis_panel_more,
++                        false, actions::proxy);
++            }
++        } else {
++            panel.tool(row, R.drawable.aegis_panel_copy, R.string.aegis_panel_copy,
++                    copyEnabled, () -> actions.copyMode(true, this::updateCopy));
++            actions.copyMode(false, this::updateCopy);
++            panel.tool(row, R.drawable.aegis_panel_desktop, R.string.aegis_panel_desktop_short,
++                    actions.desktop(), () -> confirmReload(R.string.aegis_panel_desktop,
++                            actions::toggleDesktop));
++            if (actions.canRead()) {
++                panel.tool(row, R.drawable.aegis_panel_reader, R.string.aegis_panel_reader,
++                        false, actions::read);
++            }
++            if (!actions.canRead() && actions.canDarken()) {
++                panel.tool(row, R.drawable.aegis_panel_dark, R.string.aegis_panel_dark_short,
++                        actions.darkened(), () -> { actions.toggleDark(); refresh(); });
++            }
++            panel.tool(row, R.drawable.aegis_panel_sliders, R.string.aegis_panel_more,
++                    false, this::tools);
+         }
+         if (reloadPending) {
+             panel.addView(SiteCityPreference.button(context, R.string.aegis_panel_reload,
+                     () -> confirmReload(R.string.aegis_panel_reload, actions::reload)));
+         }
+-        panel.menu(stats, actions, this::privacy, this::tools);
++        panel.footer(actions, () -> message(R.string.aegis_panel_scripts_unavailable));
++    }
++
++    private void updateCopy(boolean enabled) {
++        if (!panel.isAttachedToWindow() || copyEnabled == enabled) return;
++        copyEnabled = enabled;
++        refresh();
++    }
++
++    private void language() {
++        List<String> tags = languageChoices();
++        tags.add(0, "");
++        int index = tags.indexOf(applied.lang);
++        String[] names = new String[tags.size()];
++        for (int i = 0; i < names.length; i++) names[i] = languageLabel(tags.get(i));
++        show(dialog(R.string.aegis_region_lang)
++                .setSingleChoiceItems(names, index, (d, i) -> {
++                    d.dismiss();
++                    if (i == index) return;
++                    if (!delegate.setSiteContentLanguage(site, tags.get(i))) {
++                        message(R.string.aegis_region_failed);
++                        return;
++                    }
++                    applied = readApplied();
++                    draft = applied.copy();
++                    reloadPending = true;
++                    refresh();
++                })
++                .setNegativeButton(R.string.cancel, null));
++    }
++
++    private void fingerprint(String[] labels, int index) {
++        show(dialog(R.string.aegis_site_fingerprint)
++                .setSingleChoiceItems(labels, index, (d, i) -> {
++                    d.dismiss();
++                    if (i == index) return;
++                    if (!delegate.setSiteFingerprintMode(site, FINGERPRINT_MODES.get(i))) {
++                        message(R.string.aegis_region_failed);
++                        return;
++                    }
++                    reloadPending = true;
++                    refresh();
++                })
++                .setNegativeButton(R.string.cancel, null));
++    }
++
++    private void proxyMode(String[] labels, int index) {
++        show(dialog(R.string.aegis_panel_mode)
++                .setSingleChoiceItems(labels, index, (d, i) -> {
++                    d.dismiss();
++                    if (i != index && !actions.setProxyChoice(i)) actions.proxy();
++                    else refresh();
++                })
++                .setNegativeButton(R.string.cancel, null));
+     }
+ 
+     private void details() {
+@@ -428,10 +504,16 @@ public final class SiteRegionSettings {
+             options.add(s(R.string.aegis_panel_dark) + " · "
+                     + s(actions.darkened() ? R.string.aegis_panel_on : R.string.aegis_panel_off));
+         }
++        options.add(s(R.string.aegis_panel_reload));
+         show(dialog(R.string.aegis_panel_tools)
+                 .setItems(options.toArray(new String[0]), (d, i) -> {
+                     if (i == 0) confirmReload(R.string.aegis_panel_desktop, actions::toggleDesktop);
+-                    else actions.toggleDark();
++                    else if (i == options.size() - 1) {
++                        confirmReload(R.string.aegis_panel_reload, actions::reload);
++                    } else {
++                        actions.toggleDark();
++                        refresh();
++                    }
+                 })
+                 .setNegativeButton(R.string.cancel, null));
+     }
+@@ -614,6 +696,10 @@ public final class SiteRegionSettings {
+     }
+ 
+     private void apply(Region r) {
++        apply(r, false);
++    }
++
++    private void apply(Region r, boolean quickCity) {
+         String meta =
+                 DEVICE.equals(r.id) || (CUSTOM.equals(r.id) && r.followsDevice())
+                         ? ""
+@@ -624,12 +710,15 @@ public final class SiteRegionSettings {
+         }
+         applied = readApplied();
+         draft = applied.copy();
++        // 只有快捷入口明确选择城市才联动本站指纹。恢复本机、编辑语言和手动应用不改指纹。
++        boolean changed = !quickCity || !builtins.contains(r)
++                || (r.sameWebSettings(applied) && delegate.setSiteFingerprintMode(site, "off"));
+         if (panel != null) {
+             expanded = false;
+             reloadPending = true;
+         }
+         refresh();
+-        message(R.string.aegis_region_updated);
++        message(changed ? R.string.aegis_region_updated : R.string.aegis_panel_fingerprint_failed);
+     }
+ 
+     private void pick() {
+@@ -648,18 +737,35 @@ public final class SiteRegionSettings {
+                                     + r.name
+                                     + (r.lang.isEmpty() ? "" : " · " + r.lang);
+         }
+-        show(
+-                dialog(R.string.aegis_region_city_quick)
+-                        .setSingleChoiceItems(
++        AlertDialog.Builder builder = dialog(R.string.aegis_region_city_quick);
++        if (panel != null) {
++            int scene = 0;
++            for (int i = 0; i < builtins.size(); i++) {
++                if (builtins.get(i).sameWebSettings(applied)) {
++                    scene = i + 1;
++                    break;
++                }
++            }
++            builder.setCustomTitle(panel.cityTitle(
++                    scene, () -> leaveCityPicker(this::library),
++                    () -> leaveCityPicker(actions::allSettings)));
++        }
++        show(builder.setSingleChoiceItems(
+                                 labels,
+                                 selected(list),
+                                 (d, i) -> {
+                                     d.dismiss();
+-                                    apply(list.get(i));
++                                    apply(list.get(i), panel != null);
+                                 })
+                         .setNegativeButton(R.string.cancel, null));
+     }
+ 
++    private void leaveCityPicker(Runnable open) {
++        if (panelDialog == null || !panelDialog.isShowing()) return;
++        panelDialog.dismiss();
++        open.run();
++    }
++
+     private void library() {
+         List<Region> list = templates();
+         LinearLayout form = form();
+diff --git a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoContainer.java b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoContainer.java
+index 698b3dad3aa4c2ab2ee3a07bc8c6f5312ed09c19..40f3cc9e3d027fed5bed132dfd1ba44e582c6075 100644
+--- a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoContainer.java
++++ b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoContainer.java
+@@ -205,6 +205,10 @@ public class PageInfoContainer extends FrameLayout {
+                                 .getString(R.string.accessibility_toolbar_btn_site_info_dialog));
+     }
+ 
++    boolean isSitePanel() {
++        return mCurrentView instanceof SitePanelView;
++    }
++
+     /** Returns true if replacing the content view is still in progress. */
+     public boolean isPageChangeInProgress() {
+         return mPageChangeInProgress;
+diff --git a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoDialog.java b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoDialog.java
+index c27bc4abc51ae6413fbfbbdb380c83d265db0a50..e336e3b5e7f84d438a98d3250804d96ee6b31e9d 100644
+--- a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoDialog.java
++++ b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoDialog.java
+@@ -84,6 +84,15 @@ public class PageInfoDialog {
+         if (isSheet) {
+             // On smaller screens, make the dialog fill the width of the screen.
+             mScrollView = createSheetContainer(context, containerView);
++            if (pageInfoContainer.isSitePanel()) {
++                int margin = Math.round(10 * context.getResources().getDisplayMetrics().density);
++                GradientDrawable rounded = new GradientDrawable();
++                rounded.setColor(SemanticColorUtils.getColorSurface(context));
++                rounded.setCornerRadius(2 * margin);
++                mScrollView.setPadding(0, 0, 0, 0);
++                mScrollView.setBackground(rounded);
++                mScrollView.setClipToOutline(true);
++            }
+         } else {
+             // On larger screens, modal dialog already has an maximum width set.
+             mScrollView = new FadingEdgeScrollView(context, null);
+@@ -203,6 +212,17 @@ public class PageInfoDialog {
+         // This must be called after addContentView, or it won't fully fill to the edge.
+         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+ 
++        if (mPageInfoContainer.isSitePanel()) {
++            // 保留地址栏所在的一行。点栏外或按系统返回都只收起弹层。
++            float density = context.getResources().getDisplayMetrics().density;
++            int inset = Math.round(10 * density);
++            var params = window.getAttributes();
++            params.y = Math.round(64 * density);
++            params.dimAmount = 0.19f;
++            params.width = Math.round(context.getResources().getConfiguration().screenWidthDp
++                    * density) - 2 * inset;
++            window.setAttributes(params);
++        }
+         return sheetDialog;
+     }
+ 
+-- 
+2.43.0
+

@@ -27,22 +27,13 @@ struct MobileDevToolsView: View {
         let url: URL?
     }
 
-    private struct ManifestInfo: Codable {
-        let manifestURL: URL?
-        let id: URL?
-        let startURL: URL?
-        let scope: URL?
-        let name: String?
-        let display: String?
-    }
-
     private struct Result: Encodable {
         var url: URL? = nil
         var title: String? = nil
         var text: String? = nil
         var truncated: Bool? = nil
         var png: Data? = nil
-        var manifest: ManifestInfo? = nil
+        var manifest: WebApplicationManifest? = nil
         var error: String? = nil
     }
 
@@ -68,7 +59,7 @@ struct MobileDevToolsView: View {
 
         var body: some View {
             VStack(spacing: 0) {
-                Text("Aegis 移动网页诊断").font(.headline).padding(8)
+                Text(AegisLocalization.additional("Aegis 移动网页诊断")).font(.headline).padding(8)
                 BrowserWebView(webView: page.webView).allowsHitTesting(false)
             }
             .task {
@@ -138,54 +129,11 @@ struct MobileDevToolsView: View {
                 url.user == nil && url.password == nil
         }
 
-        private func inspectManifest(at url: URL) async throws -> ManifestInfo {
+        private func inspectManifest(at url: URL) async throws -> WebApplicationManifest {
             let version = documentVersion
-            let script = """
-            if (location.href !== expectedURL) return null;
-            const link = document.querySelector('link[rel~="manifest" i][href]');
-            if (!link) return JSON.stringify({});
-            const sameOrigin = (value, base) => {
-                if (typeof value !== 'string' || !value) return null;
-                try {
-                    const parsed = new URL(value, base);
-                    return parsed.origin === location.origin && !parsed.username && !parsed.password ? parsed : null;
-                } catch { return null; }
-            };
-            const manifestURL = sameOrigin(link.href, location.href);
-            if (!manifestURL) throw Error('Manifest 需要与当前网页同源。');
-            const response = await fetch(manifestURL, {credentials: 'omit', redirect: 'error'});
-            if (!response.ok || !response.body) throw Error('无法读取 Manifest。');
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            let bytes = 0;
-            let contents = '';
-            for (;;) {
-                const {done, value} = await reader.read();
-                if (done) break;
-                bytes += value.byteLength;
-                if (bytes > 65536) {
-                    await reader.cancel();
-                    throw Error('Manifest 超过 64 KB。');
-                }
-                contents += decoder.decode(value, {stream: true});
-            }
-            const manifest = JSON.parse(contents + decoder.decode());
-            if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw Error('Manifest 不是 JSON 对象。');
-            const start = sameOrigin(manifest.start_url, manifestURL) ?? new URL(location.href);
-            const id = sameOrigin(manifest.id, start.origin + '/') ?? new URL(start);
-            id.hash = '';
-            const scope = sameOrigin(manifest.scope, manifestURL) ?? new URL('.', start);
-            scope.search = '';
-            scope.hash = '';
-            const bounded = value => typeof value === 'string' ? value.slice(0, 512) : null;
-            return JSON.stringify({manifestURL: manifestURL.href, id: id.href, startURL: start.href,
-                scope: scope.href, name: bounded(manifest.name || manifest.short_name), display: bounded(manifest.display)});
-            """
-            let value = try await webView.callAsyncJavaScript(script, arguments: ["expectedURL": url.absoluteString],
-                in: nil, contentWorld: .defaultClient)
-            guard version == documentVersion, webView.url == url, !webView.isLoading,
-                  let json = value as? String else { throw Failure.unavailable }
-            return try JSONDecoder().decode(ManifestInfo.self, from: Data(json.utf8))
+            let manifest = try await WebApplicationManifest.inspect(webView, at: url)
+            guard version == documentVersion else { throw Failure.unavailable }
+            return manifest
         }
 
         func perform(_ request: Request) async throws -> Result {
@@ -249,8 +197,8 @@ struct MobileDevToolsView: View {
 
         var errorDescription: String? {
             switch self {
-            case .invalid: "仅支持当前诊断会话中的本机测试页面。"
-            case .unavailable: "页面尚未完成加载、被拦截或已切换。"
+            case .invalid: AegisLocalization.additional("仅支持当前诊断会话中的本机测试页面。")
+            case .unavailable: AegisLocalization.additional("页面尚未完成加载、被拦截或已切换。")
             }
         }
     }

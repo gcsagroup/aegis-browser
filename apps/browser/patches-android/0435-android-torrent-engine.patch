@@ -1,0 +1,148 @@
+From ed4c43eaa7edf9cf5b1015ddc96dfaeb38720402 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 22:48:02 +0800
+Subject: [PATCH] =?UTF-8?q?=E6=8E=A5=E5=85=A5=20Android=20=E9=9A=94?=
+ =?UTF-8?q?=E7=A6=BB=E7=9B=AE=E5=BD=95=E7=9A=84=20BT=20=E4=B8=8B=E8=BD=BD?=
+ =?UTF-8?q?=E5=BA=93=E4=B8=8E=E7=BB=84=E4=BB=B6=E8=AE=B8=E5=8F=AF?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/android/aegis_torrent/BUILD.gn         | 14 +++
+ chrome/android/chrome_public_apk_tmpl.gni     |  7 ++
+ .../browser/download/AegisTorrentEngine.java  | 86 +++++++++++++++++++
+ 3 files changed, 107 insertions(+)
+ create mode 100644 chrome/android/aegis_torrent/BUILD.gn
+ create mode 100644 chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentEngine.java
+
+diff --git a/chrome/android/aegis_torrent/BUILD.gn b/chrome/android/aegis_torrent/BUILD.gn
+new file mode 100644
+index 0000000000000000000000000000000000000000..d1be51e0780754516211cedf3abf1767777085ff
+--- /dev/null
++++ b/chrome/android/aegis_torrent/BUILD.gn
+@@ -0,0 +1,14 @@
++# Copyright 2026 GCSA Aegis
++import("//build/config/android/rules.gni")
++
++_build_name = get_path_info(root_build_dir, "file")
++_input_dir = "//out/.aegis-torrent-input/$_build_name"
++
++copy("runtime") {
++  sources = [ "$_input_dir/libaegis_torrent.so" ]
++  outputs = [ "$root_out_dir/{{source_file_part}}" ]
++}
++
++android_assets("license_assets") {
++  sources = [ "$_input_dir/AegisTorrentNotices.txt" ]
++}
+diff --git a/chrome/android/chrome_public_apk_tmpl.gni b/chrome/android/chrome_public_apk_tmpl.gni
+index 48bef3b25eb6ee633a48f8901419dac2cc8320b1..bbb564c590333f55b43e430eaa72463705e12a1a 100644
+--- a/chrome/android/chrome_public_apk_tmpl.gni
++++ b/chrome/android/chrome_public_apk_tmpl.gni
+@@ -510,6 +510,13 @@ template("chrome_common_apk_or_module_tmpl") {
+     if (android_64bit_target_cpu) {
+       secondary_abi_shared_libraries = []
+     }
++    # BT 与账户代理相互独立。仅在用户预览种子或磁力时才加载。
++    if (_manifest_package == "com.gcsa.aegis" && _is_64_bit_browser &&
++        target_cpu == "arm64") {
++      deps += [ "//chrome/android/aegis_torrent:runtime" ]
++      asset_deps += [ "//chrome/android/aegis_torrent:license_assets" ]
++      loadable_modules += [ "$root_out_dir/libaegis_torrent.so" ]
++    }
+     # 浏览器使用 dlopen 加载进程内的代理核心。正式稳定版关闭此能力。
+     if (_manifest_package == "com.gcsa.aegis" && _is_64_bit_browser &&
+         target_cpu == "arm64" &&
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentEngine.java b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentEngine.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..02a002ec25e367c82c3122b0bcf4e1e0292b2e68
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/download/AegisTorrentEngine.java
+@@ -0,0 +1,86 @@
++// Copyright 2026 GCSA Aegis
++package org.chromium.chrome.browser.download;
++
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.build.annotations.UsedByReflection;
++
++import java.nio.charset.StandardCharsets;
++
++/** BT 独立原生库，由下载工作队列按需加载。预览不会创建网络会话。 */
++@NullMarked
++@UsedByReflection("aegis_torrent JNI")
++public final class AegisTorrentEngine {
++    private static boolean sLoaded;
++
++    private AegisTorrentEngine() {}
++
++    public static String preview(byte[] bytes, String magnet) {
++        return request(0, bytes, magnet, "", "", false, false, 0, 0, 0);
++    }
++
++    public static String start(
++            byte[] bytes,
++            String magnet,
++            String root,
++            String selected,
++            boolean dht,
++            boolean pex,
++            int downKiB,
++            int upKiB,
++            long maxBytes) {
++        return request(1, bytes, magnet, root, selected, dht, pex, downKiB, upKiB, maxBytes);
++    }
++
++    public static String task(String id, String action) {
++        return request(2, new byte[0], "", id, action, false, false, 0, 0, 0);
++    }
++
++    private static synchronized String request(
++            int operation,
++            byte[] bytes,
++            String magnet,
++            String root,
++            String selected,
++            boolean dht,
++            boolean pex,
++            int downKiB,
++            int upKiB,
++            long maxBytes) {
++        try {
++            if (!sLoaded) {
++                System.loadLibrary("aegis_torrent");
++                sLoaded = true;
++            }
++            byte[] result =
++                    runNative(
++                            operation,
++                            bytes,
++                            magnet.getBytes(StandardCharsets.UTF_8),
++                            root.getBytes(StandardCharsets.UTF_8),
++                            selected.getBytes(StandardCharsets.UTF_8),
++                            dht,
++                            pex,
++                            downKiB,
++                            upKiB,
++                            maxBytes);
++            if (result != null) return new String(result, StandardCharsets.UTF_8);
++        } catch (UnsatisfiedLinkError | SecurityException e) {
++            // 普通下载保持可用，绝不将磁力链接改交外部应用。
++        }
++        return "{\"ok\":false,\"error\":\"engine_unavailable\"}";
++    }
++
++    @UsedByReflection("aegis_torrent JNI")
++    private static native byte @Nullable [] runNative(
++            int operation,
++            byte[] bytes,
++            byte[] magnet,
++            byte[] root,
++            byte[] selected,
++            boolean dht,
++            boolean pex,
++            int downKiB,
++            int upKiB,
++            long maxBytes);
++}

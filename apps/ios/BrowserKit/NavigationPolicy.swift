@@ -36,7 +36,7 @@ public struct BrowserNavigationPolicyDecision: Equatable, Sendable {
 public enum ExternalAppURL {
     /// 会在页面里执行、读取本地文件，或者属于本浏览器自己的地址。
     private static let reserved: Set<String> = [
-        "http", "https", "aegis", "about", "javascript", "data", "file", "blob", "vbscript", "gcsa-aegis"
+        "http", "https", "aegis", "about", "javascript", "data", "file", "blob", "vbscript", "gcsa-aegis", "magnet"
     ]
 
     public static func isHandOff(_ url: URL) -> Bool {

@@ -119,10 +119,12 @@ public struct ModelClient: Sendable {
         let url = try configuration.validatedURL().appendingPathComponent("models")
         let data = try await perform(request(url: url))
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ModelClientError.invalidResponse }
-        let entries = (object["data"] ?? object["models"]) as? [[String: Any]] ?? []
+        guard let entries = (object["data"] ?? object["models"]) as? [[String: Any]] else {
+            throw ModelClientError.invalidResponse
+        }
         let names = entries.compactMap { ($0["id"] ?? $0["name"]) as? String }
             .map { $0.hasPrefix("models/") ? String($0.dropFirst(7)) : $0 }
-        guard !names.isEmpty else { throw ModelClientError.invalidResponse }
+        guard entries.isEmpty || !names.isEmpty else { throw ModelClientError.invalidResponse }
         return Array(Set(names)).sorted()
     }
 
@@ -202,13 +204,17 @@ public struct ModelClient: Sendable {
         只依据提供的来源回答，引用使用 [1]、[2] 等已有来源编号；资料不足时明确说明，不编造来源或声称执行了网页操作。
         你没有操作工具，不能更改收藏、下载、下单、登录或发送消息。比较商品时列出页面可见的价格和差异；无法确认的库存、运费和时效必须说明。
         """
+        let instruction = !structured && sources.isEmpty ? """
+        你是 Aegis Browser 的问答助手。使用 \(language) 回答用户的问题。
+        本次没有提供网页或工具。不得声称已访问网页、操作浏览器或编造来源编号。不确定时请说明。
+        """ : system
         var url: URL
         var payload: [String: Any]
         switch configuration.provider {
         case .compatible:
             url = base.appendingPathComponent("chat/completions")
             payload = ["model": configuration.model, "stream": streaming,
-                       "messages": [["role": "system", "content": system], ["role": "user", "content": scan.redacted]]]
+                       "messages": [["role": "system", "content": instruction], ["role": "user", "content": scan.redacted]]]
             // 只对脚本入口明确要求的数字回环 Qwen 请求关闭思考。
             if disableLocalQwenThinking, ["127.0.0.1", "::1", "[::1]"].contains(base.host ?? ""),
                configuration.model.range(of: #"(?:^|[/_-])qwen(?:[0-9_-]|$)"#, options: [.regularExpression, .caseInsensitive]) != nil {
@@ -216,13 +222,13 @@ public struct ModelClient: Sendable {
             }
         case .anthropic:
             url = base.appendingPathComponent("messages")
-            payload = ["model": configuration.model, "max_tokens": 4096, "system": system, "stream": streaming,
+            payload = ["model": configuration.model, "max_tokens": 4096, "system": instruction, "stream": streaming,
                        "messages": [["role": "user", "content": scan.redacted]]]
         case .gemini:
             guard configuration.model.range(of: #"^[A-Za-z0-9._-]+$"#, options: .regularExpression) != nil else { throw ModelClientError.missingModel }
             url = base.appendingPathComponent("models/\(configuration.model):\(streaming ? "streamGenerateContent" : "generateContent")")
             if streaming { url.append(queryItems: [URLQueryItem(name: "alt", value: "sse")]) }
-            payload = ["systemInstruction": ["parts": [["text": system]]],
+            payload = ["systemInstruction": ["parts": [["text": instruction]]],
                        "contents": [["role": "user", "parts": [["text": scan.redacted]]]]]
         }
         var request = request(url: url)

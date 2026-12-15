@@ -32,6 +32,7 @@ ShieldStatus GetShieldStatus(AegisService* service,
 ui::ImageModel ShieldImage(ShieldStatus status,
                            int count,
                            int size,
-                           const ui::ColorProvider& colors);
+                           const ui::ColorProvider& colors,
+                           bool panel = false);
 }  // namespace aegis
 #endif

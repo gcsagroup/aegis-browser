@@ -49,8 +49,15 @@ test('防护详情按原顺序显示记录，支持缺省字段、聚合次数�
     {kind: 'param', count: 1},
   ]);
   const rows = doc.querySelectorAll('#activity-log li');
-  assert.deepEqual([...rows].map(row => row.querySelector('.event-target').textContent),
+  assert.deepEqual([...rows].map(row => row.querySelector('.event-target').firstChild.textContent),
                    ['asset.test', 'page.test', '当前页面']);
+  assert.equal(rows[0].querySelector('.event-target small').textContent, 'page.test');
+  const search = doc.getElementById('activity-query');
+  for (const [term, count] of [['PAGE.test', 2], ['asset', 1], ['规则', 1], ['unknown', 0], ['', 3]]) {
+    search.value = term;
+    search.dispatchEvent(new w.Event('input'));
+    assert.equal(doc.querySelectorAll('#activity-log li').length, count);
+  }
   assert.equal(rows[0].querySelector('.event-reason').textContent, unsafe + ' · a, b');
   assert.equal(rows[0].querySelector('example'), null);
   assert.equal(rows[0].querySelector('.event-repeat').textContent, '×4');
@@ -60,6 +67,51 @@ test('防护详情按原顺序显示记录，支持缺省字段、聚合次数�
   assert.equal(doc.querySelector('#activity-log li'), null);
   assert.equal(doc.getElementById('activity-empty').hidden, false);
   dom.window.close();
+});
+
+test('完整跳转只显示一组站点级来源和去向，旧记录和残缺输入不推测详情', () => {
+  for (const [lang, from, via, end] of [
+    ['zh-CN', '来源', '跳转', '最终站点'],
+    ['zh-TW', '來源', '跳轉', '最終網站'],
+    ['en-US', 'From', 'Redirect', 'Destination'],
+  ]) {
+    const {dom, w} = legacy({lang});
+    const bounce = {kind: 'bounce', domain: 'middle.example', reason: 'storage-clear', count: 1};
+    w.fillActivityLog([
+      {...bounce, details: ['a.example', 'b.example']},
+      {...bounce, details: ['b.example', 'a.example']},
+      {...bounce, details: ['a.example/?token=secret', 'b.example']},
+      bounce,
+    ]);
+    const rows = [...w.document.querySelectorAll('#activity-log .event-reason')].map(el => el.textContent);
+    assert.equal(rows.length, 4);
+    assert.ok(rows[0].includes(from + ' a.example → ' + via + ' middle.example → ' + end + ' b.example'));
+    assert.ok(rows[1].includes(from + ' b.example → ' + via + ' middle.example → ' + end + ' a.example'));
+    assert.equal(rows[2], rows[3]);
+    assert.doesNotMatch(rows.join(' '), /secret|storage-clear/);
+    assert.equal(w.location.search, '');
+    dom.window.close();
+  }
+});
+
+test('桌面电池读取沿用指纹防护，简繁英说明撤销本站例外且不写设置', async () => {
+  for (const [lang, battery, undo] of [
+    ['zh-CN', '电池信息', '跟随全局'], ['zh-TW', '電池資訊', '跟隨全域'],
+    ['en-US', 'Battery access', 'Use global setting'],
+  ]) {
+    for (const isMac of [true, false]) {
+      const {dom, w, calls} = legacy({lang, isMac});
+      w.embeddedSettings = true;
+      w.settingsSection = 'privacy';
+      w.settingsStatusListener = undefined;
+      w.requestSettings = w.sendWithPromise;
+      await w.init();
+      const hint = w.document.getElementById('fingerprint-hint').textContent;
+      assert.ok(hint.includes(battery) && hint.includes(undo), hint);
+      assert.deepEqual(calls, [['getStatus']]);
+      dom.window.close();
+    }
+  }
 });
 
 test('完整迁移防护、摘要、工具和下载控件，没有重复 ID 或丢失旧设置', () => {
@@ -190,12 +242,20 @@ test('隐私分类在三种语言下都指向原生第三方 Cookie 例外和网
     w.document.head.append(script);
     await loaded;
     const links = [...section.querySelectorAll('a')];
-    assert.deepEqual(links.map(link => link.href), ['chrome://settings/cookies', 'chrome://settings/content/all']);
-    for (const [locale, label] of [['zh-CN', '第三方 Cookie 与网站例外'],
-      ['zh-TW', '第三方 Cookie 與網站例外'], ['en-US', 'Third-party cookies and site exceptions']]) {
+    assert.deepEqual(links.map(link => link.href), [
+      'chrome://settings/privacy', 'chrome://settings/cookies',
+      'chrome://settings/content/all', 'chrome://aegis/?workspace=protection',
+    ]);
+    assert.deepEqual(links.map(link => link.getAttribute('hidden$')),
+      ['[[!hasPrivacy_]]', '[[!hasCookies_]]', '[[!hasSites_]]', null]);
+    for (const [locale, ...labels] of [
+      ['zh-CN', '第三方 Cookie 与网站例外', '网站权限与数据', '查看防护详情与诊断'],
+      ['zh-TW', '第三方 Cookie 與網站例外', '網站權限與數據', '查看防護詳情與診斷'],
+      ['en-US', 'Third-party cookies and site exceptions', 'Site permissions and data', 'View protection details and diagnostics'],
+    ]) {
       w.AegisI18n.setLocale(locale);
       w.AegisI18n.translate(section);
-      assert.equal(links[0].textContent, label);
+      assert.deepEqual(links.slice(1).map(link => link.textContent), labels);
     }
     assert(read('settings/route.ts').includes("r.COOKIES = r.PRIVACY.createChild('/cookies')"));
   } finally {
@@ -204,8 +264,29 @@ test('隐私分类在三种语言下都指向原生第三方 Cookie 例外和网
   }
 });
 
-// 首页直接使用隐私页的分组和双行控件；有条件的入口仍由各自的可用状态控制。
-test('功能设置使用一张原生列表卡片，并保留各入口的图标和副标题', t => {
+// 运行产品目录及路由筛选，仅替换运行平台提供的资料状态与原生路由。
+function catalogEntries({locale = 'zh-CN', proxy = true, link = true, service = false,
+                         agent = !service, extensions = true} = {}) {
+  const catalog = {};
+  vm.compileFunction(ts.transpileModule(read('settings/aegis_page/settings_catalog.ts'), {
+    compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
+  }).outputText, ['exports'])(catalog);
+  const tree = ts.createSourceFile('route.ts', read('settings/route.ts'), ts.ScriptTarget.Latest, true);
+  const method = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'getSettingsCatalog');
+  const routeTable = {getRouteForPath(path) {
+    if (path === '/aegisLink') return link;
+    if (path === '/aegisProxy') return proxy;
+    if (path === '/aegisNetwork') return !proxy;
+    return true;
+  }};
+  const flags = {showPeopleSettings: true, aegisAgentAvailable: agent, aegisAssistantRuntime: service};
+  const entries = vm.compileFunction(compile(method.body.getText(tree)),
+    ['settingsCatalog', 'Router', 'loadTimeData', 'pageVisibility'])(catalog.settingsCatalog,
+      {getInstance: () => routeTable}, {getBoolean: key => flags[key], getString: () => locale}, {extensions});
+  return {entries, matchingSettings: catalog.matchingSettings};
+}
+
+test('设置目录采用九个一级分类，搜索结果保留所属分类与可聚焦链接', t => {
   const dom = new JSDOM(read('settings/aegis_page/aegis_page.html'));
   t.after(() => dom.window.close());
   const section = dom.window.document.querySelector('settings-section#feature-section');
@@ -214,48 +295,141 @@ test('功能设置使用一张原生列表卡片，并保留各入口的图标�
     template => template.getAttribute('if') === "[[isMode_(mode, 'home')]]");
   assert.deepEqual([...home.content.children].map(el => el.localName), ['nav']);
   const nav = home.content.querySelector('nav');
-  for (const [gate, route] of [['linkAvailable_', 'Link'], ['proxyAvailable_', 'Proxy']]) {
-    const conditional = nav.querySelector(`template[if="[[${gate}]]"]`);
-    const row = conditional.content.querySelector('cr-link-row');
-    assert.equal(row.querySelector('a').getAttribute('href'), '/aegis' + route);
-    assert.equal(row.querySelector('[slot="sub-label"]').textContent, `$i18n{aegis${route}Description}`);
-    conditional.replaceWith(conditional.content);
+  const repeat = nav.querySelector('template[is="dom-repeat"]');
+  assert.equal(repeat.getAttribute('items'), '[[entries_]]');
+  const row = repeat.content.querySelector('a.directory-entry');
+  assert.equal(row.getAttribute('href$'), '[[item.path]]');
+  assert.equal(row.hasAttribute('tabindex'), false);
+  assert.equal(row.querySelector('cr-icon').getAttribute('icon'), '[[item.icon]]');
+  assert.equal(row.querySelector('span').firstChild.textContent, '[[item.title]]');
+  assert.equal(row.querySelector('small').getAttribute('hidden$'), '[[!item.group]]');
+  assert.equal(row.querySelector('small').textContent, '[[item.group]]');
+  for (const locale of ['zh-CN', 'zh-TW', 'en-US']) {
+    for (const proxy of [true, false]) {
+      const {entries, matchingSettings} = catalogEntries({locale, proxy});
+      const homeRows = matchingSettings(entries, '');
+      assert.deepEqual(homeRows.map(item => item.path), ['/aegisLink', '/appearance', '/aegisPrivacy',
+        proxy ? '/aegisProxy' : '/aegisNetwork', '/aegisAi', '/aegisScripts', '/downloads', '/aegisReading', '/help']);
+      assert.ok(homeRows.every(item => item.icon && item.title && item.group && !item.searchOnly));
+      assert.equal(new Set(homeRows.map(item => item.title)).size, 9);
+      assert.ok(!entries.some(item => item.path === (proxy ? '/aegisNetwork' : '/aegisProxy')));
+    }
   }
-  assert.equal(nav.children.length, 11);
-  for (const row of nav.children) {
-    assert.equal(row.localName, 'cr-link-row');
-    assert.ok(row.getAttribute('start-icon'));
-    assert.ok(row.querySelector('[slot="sub-label"]').textContent);
-    assert.equal(row.querySelector('a[slot="label"]').tabIndex, -1);
+  const limited = catalogEntries({link: false, extensions: false, service: true}).entries;
+  assert.equal(limited.find(item => item.primary).path, '/people');
+  for (const path of ['/aegisLink', 'chrome://extensions', '/aegisExperiments', '/aegisAi#enable']) {
+    assert.ok(!limited.some(item => item.path === path), path);
   }
+  assert.ok(limited.some(item => item.path === '/aegisAi#vision'));
 });
 
-test('设置侧栏的 Aegis 入口涵盖 Link 和其他功能分类', () => {
-  const menu = new JSDOM(read('settings/settings_menu/settings_menu.html'));
-  assert.deepEqual([...menu.window.document.querySelectorAll('a[href^="/aegis"]')].map(el => el.getAttribute('href')), ['/aegis']);
-  const html = read('settings/aegis_page/aegis_page.html');
+test('原生侧栏按目录显示设置入口，保留 Link、脚本和全部功能子页', t => {
+  const {entries} = catalogEntries();
+  const menu = read('settings/settings_menu/settings_menu.html');
+  const visible = entries.filter(item => !item.searchOnly);
+  const html = (strings, ...values) => strings.reduce((value, part, i) =>
+    value + part + (Array.isArray(values[i]) ? values[i].join('') : values[i] ?? ''), '');
+  const render = new Function('html', 'return html`' + menu + '`');
+  const dom = new JSDOM(render.call({
+    categories_: visible.filter(item => !['link', 'people', 'autofill'].includes(item.id)),
+    account_: visible.find(item => item.id === 'link'), profile_: visible.find(item => item.id === 'people'),
+    autofill_: visible.find(item => item.id === 'autofill'), activeGroup_: visible[0].group,
+  }, html));
+  t.after(() => dom.window.close());
   const route = read('settings/route.ts');
-  for (const page of ['Link','Proxy','Privacy','Enhancements','Reading','Gestures','Ai','Downloads','Tools','Experiments']) {
-    assert(html.includes(`href="/aegis${page}"`));
-    assert(route.includes(`r.AEGIS.createSection('/aegis${page}'`));
+  for (const page of ['Link','Proxy','Privacy','Enhancements','Scripts','Reading','Ocr','Gestures','Ai','Downloads','Tools','Experiments']) {
+    const path = '/aegis' + page;
+    const node = dom.window.document.querySelector('a[href="' + path + '"]');
+    assert.equal(node.querySelector('.menu-label').textContent, entries.find(item => item.path === path).title);
+    assert(route.includes("createSection('" + path + "'"));
   }
+  assert.equal(dom.window.document.querySelector('#about-menu cr-icon').getAttribute('icon'), 'cr:info');
+  assert.equal(dom.window.document.querySelector('#extensionsLink').getAttribute('target'), '_blank');
   assert(!read('settings/privacy_page/privacy_page.html').includes('aegisLinkRow'));
   assert(!read('settings/privacy_page/privacy_page.ts').includes('onAegisSettingsClick_'));
-  assert(!html.includes('settings:code'));
-  assert(!html.includes('settings:appearance'));
-  menu.window.close();
+  assert.ok(entries.every(item => !['settings:code', 'settings:appearance'].includes(item.icon)));
+});
+
+test('盾牌的本站设置仅按当前资料的标签预填，区分精确规则、继承和失效入口', async t => {
+  const tree = ts.createSourceFile('page.ts', read('settings/aegis_page/aegis_page.ts'), ts.ScriptTarget.Latest, true);
+  const names = ['prepareContent_', 'revealAnchor_', 'initialize_', 'checkedRoot_', 'element_', 'message_', 'status_', 'input_',
+    'button_', 'source_', 'initializeRules_', 'openRuleTab_', 'ruleScope_', 'editRule_', 'renderRules_',
+    'savedSwitch_', 'saveRule_', 'request_'];
+  const body = tree.statements.find(ts.isClassDeclaration).members.filter(node => names.includes(node.name?.getText(tree)))
+    .map(node => node.getText(tree)).join('\n').replace("await import('/' + 'aegis/enhancements_shared/i18n.js')", '{}');
+  const code = compile(`customElements.define('test-rules', class extends HTMLElement { ${body} });`);
+  const template = read('settings/aegis_page/aegis_page.html').split("isMode_(mode, 'enhancements')]]\">")[1].split('</template>')[0];
+  const parent = {origin: 'https://example.com', menu: true, copy: false, debug: false, subdomains: true, disabled: false};
+  const exact = {...parent, origin: 'https://a.example.com', copy: true, subdomains: false, disabled: true};
+  const tabs = [{id: 'one', url: exact.origin + '/article?test=1#part'}, {id: 'two', url: 'https://b.example.com/path'},
+    {id: 'port', url: 'https://a.example.com:8443/path'},
+    {id: 'bad', url: 'not-a-url'}, {id: 'secret', url: 'https://user:pass@b.example.com/'}, {id: 'internal', url: 'chrome://settings/'}];
+  async function open(path) {
+    const dom = new JSDOM('<test-rules></test-rules>', {url: 'chrome://settings/' + path, runScripts: 'outside-only'});
+    t.after(() => dom.window.close());
+    const w = dom.window;
+    const calls = [];
+    w.AegisI18n = {setLocale() {}, translate() {}, t: value => value};
+    w.loadTimeData = {getString: () => 'zh-CN'};
+    w.sendWithPromise = async (_, req) => {
+      calls.push(structuredClone(req));
+      return {tabs, sites: [parent, exact]};
+    };
+    w.eval(code);
+    const page = w.document.querySelector('test-rules');
+    const root = page.attachShadow({mode: 'open'});
+    root.innerHTML = '<p id="load-message"></p><button id="load-retry"></button><main id="feature-content">' + template + '</main>';
+    const el = id => root.getElementById(id);
+    Object.assign(page, {mode: 'enhancements', formDirty_: false, savesPending_: 0, translate_: value => value});
+    await page.prepareContent_(new w.AbortController().signal);
+    assert.equal(el('load-retry').hidden, true);
+    assert.deepEqual(calls, [{op: 'state'}]);
+    assert.equal(page.formDirty_, false);
+    return {page, el, calls};
+  }
+  const current = await open('aegisEnhancements#tab=one&script=');
+  assert.equal(current.el('rule-editor').hidden, false);
+  assert.equal(current.el('rule-origin').value, exact.origin);
+  assert.equal(current.el('rule-origin').readOnly, true);
+  assert.equal(current.el('rule-tab').value, tabs[0].url);
+  assert.equal(current.el('rule-tab').disabled, true);
+  assert.equal(current.el('rule-copy').checked, true);
+  assert.equal(current.el('rule-disabled').checked, true);
+  current.el('rule-copy').click();
+  assert.equal(current.page.formDirty_, true);
+  await current.page.saveRule_();
+  assert.deepEqual(current.calls[1], {op: 'site-save', rule: {...exact, copy: false}, expected: exact});
+  const inherited = await open('aegisEnhancements#tab=two');
+  assert.equal(inherited.el('rule-origin').value, 'https://b.example.com');
+  assert.equal(inherited.el('rule-origin').readOnly, false);
+  assert.equal(inherited.el('rule-tab').disabled, false);
+  assert.match(inherited.el('rule-scope').textContent, /继承自：https:\/\/example\.com/);
+  inherited.el('rule-inherited').click();
+  assert.equal(inherited.el('rule-origin').value, parent.origin);
+  assert.equal(inherited.calls.length, 1);
+  const fresh = await open('aegisEnhancements#tab=port');
+  assert.equal(fresh.el('rule-origin').value, 'https://a.example.com:8443');
+  assert.equal(fresh.el('rule-inherited').hidden, true);
+  fresh.el('rule-copy').click();
+  await fresh.page.saveRule_();
+  assert.equal(fresh.calls[1].expected, null);
+  assert.equal(fresh.calls[1].rule.origin, 'https://a.example.com:8443');
+  for (const suffix of ['', '#tab=', '#tab=gone', '#tab=bad', '#tab=secret', '#tab=internal', '#tab=one&tab=two']) {
+    assert.equal((await open('aegisEnhancements' + suffix)).el('rule-editor').hidden, true, suffix);
+  }
+  assert.equal((await open('?search=copy#tab=one')).el('rule-editor').hidden, true);
 });
 
 // 两个旧书签均替换为原生设置路由。脚本标识只作为片段，不能改变跳转来源。
 test('代理与脚本使用设置侧栏，旧脚本深链接保留目标标签与草稿', () => {
   const main = read('settings/settings_main/settings_main.html');
   const path = read('settings/route.ts');
-  const page = read('settings/aegis_page/aegis_page.html');
+  const {entries} = catalogEntries();
   for (const [file, route, mode] of [['enhancements', 'aegisScripts', 'scripts'], ['proxy', 'aegisProxy', 'proxy']]) {
     assert.ok(path.includes("createSection('/" + route + "'"));
     assert.ok(main.includes('id="' + route + '"'));
     assert.ok(main.includes('<settings-aegis-page mode="' + mode + '"'));
-    assert.ok(page.includes('href="/' + route + '"'));
+    assert.ok(entries.some(item => item.path === '/' + route && !item.searchOnly));
     const module = read('aegis/' + file + '.js');
     const redirect = module.slice(module.lastIndexOf('if (location.origin'));
     let target;
@@ -369,7 +543,9 @@ test('布局通知只接受当前内部子页，拒绝伪造来源和越界尺�
   const cls = tree.statements.find(node => ts.isClassDeclaration(node));
   const handler = cls.members.find(node => node.name?.getText(tree) === 'onFrameMessage_');
   const attrs = new Map();
-  const frame = {contentWindow: {}, classList: {contains: () => false}, style: {height: '320px'}, setAttribute: (k, v) => attrs.set(k, v)};
+  const frame = {contentWindow: {}, classList: {contains: () => false}, style: {height: '320px'},
+    src: 'chrome://aegis/?settings=privacy', hasAttribute: key => attrs.has(key),
+    setAttribute: (k, v) => attrs.set(k, v)};
   const owner = {shadowRoot: {querySelectorAll: () => [frame]}};
   const code = compile(`const callback = ${handler.initializer.getText(tree)}; return callback;`);
   const onMessage = new Function(code).call(owner);
@@ -381,7 +557,11 @@ test('布局通知只接受当前内部子页，拒绝伪造来源和越界尺�
   send({}); assert.equal(frame.style.height, '800px');
   assert.ok(attrs.has('data-first-layout'));
   send({data: {type: 'aegis-settings-height', height: Infinity}}); assert.equal(frame.style.height, '800px');
-  send({data: {type: 'aegis-settings-height', height: -100}}); assert.equal(frame.style.height, '320px');
+  for (const height of [-100, 0, NaN]) {
+    send({data: {type: 'aegis-settings-height', height}});
+    assert.equal(frame.style.height, '800px');
+  }
+  send({data: {type: 'aegis-settings-height', height: 1}}); assert.equal(frame.style.height, '320px');
   send({data: {type: 'aegis-settings-height', height: 1e8}}); assert.equal(frame.style.height, '24000px');
   frame.contentWindow = null;
   send({source: null}); assert.equal(frame.style.height, '24000px');
@@ -391,25 +571,43 @@ test('设置搜索能找到嵌入分类里的过滤列表、模型密钥、语�
   const tree = ts.createSourceFile('settings.ts', read('settings/aegis_page/aegis_page.ts'), ts.ScriptTarget.Latest, true);
   const cls = tree.statements.find(node => ts.isClassDeclaration(node));
   const method = cls.members.find(node => node.name?.getText(tree) === 'searchContents');
-  const rootMethod = cls.members.find(node => node.name?.getText(tree) === 'checkedRoot_');
-  const checkedRoot = new Function(compile(`return function() ${rootMethod.body.getText(tree)};`))();
-  const search = new Function('flush', compile(`return function(query: string) ${method.body.getText(tree)};`))(() => {});
+  const {entries, matchingSettings} = catalogEntries();
+  const search = new Function('flush', 'getSettingsCatalog', 'matchingSettings',
+    compile(`return function(query: string) ${method.body.getText(tree)};`))(() => {}, () => entries, matchingSettings);
+  const owner = {mode: 'home'};
   for (const [mode, terms] of Object.entries({
-    privacy: ['过滤列表', '挖矿', 'fingerprint', '過濾規則'],
-    ai: ['网页摘要', 'API 密钥', '模型池', 'TypeSafe'],
-    reading: ['语言包', 'translation', 'Markdown'],
-    experiments: ['实验功能', 'MINIM', 'PhishLang', '段落评分', '實驗模型'],
-    downloads: ['限速', '磁力链接', 'DHT'],
-    tools: ['工具连接', '权限', 'CDP'],
+    Privacy: ['过滤列表', '挖矿', 'fingerprint', '過濾規則'],
+    Ai: ['网页摘要', 'API 密钥', '模型池', 'TypeSafe'],
+    Reading: ['语言包', 'translation', 'Markdown'],
+    Experiments: ['实验功能', 'MINIM', 'PhishLang', '段落评分', '實驗模型'],
+    Downloads: ['限速', '磁力链接', 'DHT'],
+    Tools: ['工具连接', '权限', 'CDP'],
   })) {
-    // 原生分组的标题位于另一棵影子树，即使本页没有文本也应可搜到。
-    const owner = {mode, pageTitle_: () => '当前分组标题', checkedRoot_: checkedRoot,
-      shadowRoot: {textContent: '', querySelectorAll: () => []}};
-    assert.equal((await search.call(owner, '当前分组标题')).matchCount, 1);
-    for (const query of terms) assert.equal((await search.call(owner, query)).matchCount, 1, `${mode}: ${query}`);
-    assert.equal((await search.call(owner, '不存在的功能')).matchCount, 0);
-    if (mode === 'ai') assert.equal((await search.call(owner, 'MINIM')).matchCount, 0);
+    for (const query of terms) {
+      const {matchCount} = await search.call(owner, query);
+      assert.equal(matchCount, owner.entries_.length);
+      assert.ok(owner.entries_.some(item => item.path.startsWith('/aegis' + mode)), query);
+      if (query === 'MINIM') assert.ok(!owner.entries_.some(item => item.path === '/aegisAi'));
+    }
   }
+  for (const item of entries.filter(item => item.primary)) {
+    await search.call(owner, item.title);
+    assert.ok(owner.entries_.some(row => row.path === item.path), item.title);
+  }
+  assert.equal((await search.call(owner, '不存在的功能')).matchCount, 0);
+  assert.equal((await search.call(owner, '')).wasClearSearch, true);
+  assert.deepEqual(owner.entries_, [], '清空后恢复正文，主区不再重复左侧分类');
+  await search.call(owner, 'userjs');
+  assert.equal(owner.entries_[0].title, '用户脚本管理器');
+  assert.equal(owner.entries_[0].group, '脚本与网站增强');
+  await search.call(owner, '关于与支持');
+  assert.equal(owner.entries_[0].group, '', '相同分类与标题只读一次');
+  const privateDraft = {mode: 'ai', shadowRoot: {textContent: 'Model key', querySelectorAll: () => []}};
+  assert.equal((await search.call(privateDraft, 'Model key')).matchCount, 0);
+  assert.equal((await search.call(privateDraft, '模型池')).matchCount, 0);
+  const service = catalogEntries({service: true});
+  assert.equal(matchingSettings(service.entries, 'TypeSafe').length, 0);
+  assert.equal(matchingSettings(service.entries, 'API Key')[0].path, '/aegisAi#api-key');
 });
 
 test('嵌入设置请求校验来源、接口和参数，读写返回后台结果，离页不回写', async () => {
@@ -595,6 +793,31 @@ test('普通账号地址进入设置侧栏，登录意图、欢迎页、退出�
   assert.equal(offline.retryHidden, false);
 });
 
+test('首次载入和站内跳转共用定位函数，独立页、跨分类目标和隐藏控件不抢焦点', () => {
+  const tree = ts.createSourceFile('aegis.ts', read('aegis/aegis.ts'), ts.ScriptTarget.Latest, true);
+  const fn = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'focusSettingsControl');
+  assert.ok(fn, '初始化完成后也必须能访问定位函数');
+  const focus = new Function('embeddedSettings', 'settingsSection', 'requestAnimationFrame', 'getRequiredElement',
+      compile(`${fn.getText(tree)} return focusSettingsControl;`));
+  const calls = [];
+  function jump(embedded, section, target, visible = true) {
+    focus(embedded, section, run => run(), id => ({
+      checkVisibility: () => visible,
+      focus: options => calls.push([id, options.preventScroll]),
+      scrollIntoView: options => calls.push([id, options.block]),
+    }))(target);
+  }
+  jump(false, 'ai', 'enable');
+  jump(true, 'privacy', 'enable');
+  jump(true, 'ai', 'fingerprint');
+  jump(true, 'privacy', 'fingerprint', false);
+  assert.deepEqual(calls, []);
+  jump(true, 'ai', 'enable');
+  jump(true, 'privacy', 'fingerprint');
+  assert.deepEqual(calls, [['browser-agent', true], ['browser-agent', 'center'],
+    ['fingerprint', true], ['fingerprint', 'center']]);
+});
+
 test('子页通过父框架获取并保存设置，不直接调用无效的 chrome.send', async () => {
   const tree = ts.createSourceFile('aegis.ts', read('aegis/aegis.ts'), ts.ScriptTarget.Latest, true);
   const request = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'requestSettings');
@@ -610,10 +833,10 @@ test('子页通过父框架获取并保存设置，不直接调用无效的 chro
 function downloadsSettings() {
   const tree = ts.createSourceFile('downloads.ts', read('settings/downloads_page/downloads_page.ts'), ts.ScriptTarget.Latest, true);
   const cls = tree.statements.find(node => ts.isClassDeclaration(node));
-  const owner = {aegisSettingsReady_: true, aegisSaveChain_: Promise.resolve(), aegisSaveGeneration_: 0, aegisStrings_: {saving: '保存中', saved: '已保存', failed: '失败'}};
-  for (const name of ['applyAegisDownloadSettings_', 'currentAegisDownloadSettings_', 'saveAegisDownloadSettings_', 'loadAegisDownloadSettings_', 'onAegisLimitChange_']) {
+  const owner = {isConnected: true, aegisOnly: false, aegisSettingsReady_: true, aegisSaveChain_: Promise.resolve(), aegisSaveGeneration_: 0, aegisStrings_: {saving: '保存中', saved: '已保存', failed: '失败'}};
+  for (const name of ['focusPreference', 'applyAegisDownloadSettings_', 'currentAegisDownloadSettings_', 'saveAegisDownloadSettings_', 'loadAegisDownloadSettings_', 'onAegisLimitChange_']) {
     const method = cls.members.find(node => node.name?.getText(tree) === name);
-    owner[name] = new Function(compile(`return ${method.modifiers?.some(n => n.kind === ts.SyntaxKind.AsyncKeyword) ? 'async ' : ''}function(${method.parameters.map(n => n.getText(tree)).join(',')}) ${method.body.getText(tree)};`))();
+    owner[name] = new Function('window', compile(`return ${method.modifiers?.some(n => n.kind === ts.SyntaxKind.AsyncKeyword) ? 'async ' : ''}function(${method.parameters.map(n => n.getText(tree)).join(',')}) ${method.body.getText(tree)};`))({setTimeout, clearTimeout});
   }
   return owner;
 }
@@ -913,4 +1136,153 @@ test('Aegis 设置页的原生选择器共用同一份样式', () => {
   assert.match(css, /select\.aegis-select:focus-visible/);
   assert.match(read('aegis/BUILD.gn'), /"settings_shared\.css"/);
   assert.match(read('aegis_agent/BUILD.gn'), /input_files_base_dir = rebase_path\("\.\.\/aegis", "\/\/"\)\s*input_files = \[ "settings_shared\.css" \]/);
+});
+
+test('分组与打开链接按需提供单一参数，只填写草稿，切换动作时不挪用上一个参数', t => {
+  const dom = new JSDOM('<div id="actions"></div>');
+  t.after(() => dom.window.close());
+  const {document} = dom.window;
+  const tree = ts.createSourceFile('agent.ts', read('aegis_agent/agent.ts'), ts.ScriptTarget.Latest, true);
+  const fn = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'addBrowserDraftActions');
+  const add = new Function('document', 'packText', 'Workflow', compile(`${fn.getText(tree)} return addBrowserDraftActions;`))(
+      document, text => text, {kBrowserSteward: 3});
+  const calls = [];
+  add(document.getElementById('actions'), (...args) => calls.push(args));
+  const [group, open, insert] = document.querySelectorAll('button');
+  const value = document.querySelector('input');
+  assert.ok(value.parentElement.hidden);
+  group.click();
+  assert.equal(value.type, 'text');
+  assert.equal(value.labels[0].textContent, '组名');
+  value.value = '上次分组';
+  open.click();
+  assert.equal(value.type, 'url');
+  assert.equal(value.value, '');
+  for (const url of ['file:///tmp/test', 'https://user@example.org/', '']) {
+    value.value = url;
+    value.dispatchEvent(new dom.window.Event('input'));
+    insert.click();
+    assert.equal(calls.length, 0);
+  }
+  value.value = 'https://example.org/';
+  value.dispatchEvent(new dom.window.Event('input'));
+  insert.click();
+  assert.ok(value.parentElement.hidden);
+  group.click();
+  assert.equal(value.value, '');
+  value.value = '待读';
+  insert.click();
+  assert.deepEqual(calls, [['预览在新标签页打开链接 https://example.org/', 3], ['预览标签分组，组名为 待读', 3]]);
+});
+
+test('账号和同步类别使用浏览器界面语言，覆盖网站自定义语言', () => {
+  const html = read('aegis/account.html');
+  assert.match(html, /<html lang="\$i18n\{aegisLocale\}">/);
+  const catalog = read('aegis/account_catalog.js');
+  const account = read('aegis/account.js');
+  const setup = catalog.slice(catalog.indexOf('const catalog ='), catalog.indexOf('export function')) +
+      account.slice(account.indexOf('const locale ='), account.indexOf('const el ='));
+  for (const [lang, heading, history] of [
+    ['zh-CN', '登录 Aegis', '历史记录'],
+    ['zh-TW', '登入 Aegis', '瀏覽記錄'],
+    ['zh-Hant', '登入 Aegis', '瀏覽記錄'],
+    ['en-US', 'Sign in to Aegis', 'History'],
+    ['fr-FR', 'Sign in to Aegis', 'History'],
+  ]) {
+    const {lookup, words} = vm.runInNewContext(setup + '\n({lookup: tr, words})', {
+      document: {documentElement: {lang}}, navigator: {language: 'zh-CN'},
+    });
+    assert.equal(lookup('heading'), heading);
+    assert.equal(lookup('history_tabs'), history);
+    for (const [key, values] of words) {
+      assert.equal(values.length, 3, key);
+      assert.ok(values.every(value => typeof value === 'string' && value.length > 0), key);
+    }
+  }
+});
+
+test('本机任务只翻译已知的内置步骤，保留相同标题的外部任务', () => {
+  const tree = ts.createSourceFile('agent.ts', read('aegis_agent/agent.ts'), ts.ScriptTarget.Latest, true);
+  const fn = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'planStepTitle');
+  const step = {stepId: 'selected-page-42', toolName: 'page.observe', title: '读取所选网页 42'};
+  for (const [index, title] of ['读取所选网页 42', 'Read selected page 42', '讀取所選網頁 42'].entries()) {
+    const show = new Function('packText', compile(fn.getText(tree) + '\nreturn planStepTitle;'))((...args) => args[index]);
+    assert.equal(show(step), title);
+    assert.equal(show({...step, stepId: 'selected-page-99'}), step.title);
+    assert.equal(show({...step, toolName: 'page.click'}), step.title);
+    assert.equal(show({...step, title: '合成的用户输入'}), '合成的用户输入');
+  }
+});
+
+test('桌面原生侧栏、地图与安装器选择界面语言并保留诊断编码', () => {
+  const panel = read('../ui/views/side_panel/aegis_agent/assistant_side_panel_view.cc');
+  const runtime = read('../ui/webui/aegis_agent/assistant_runtime.cc');
+  const toolbar = read('../ui/views/toolbar/aegis_toolbar_button.cc');
+  const setup = read('../../installer/mini_installer/aegis_install_ui.cc');
+  for (const text of ['正在启动助手服务…', 'Starting the assistant…', '正在啟動助手服務…']) {
+    assert.ok(panel.includes(text));
+  }
+  assert.doesNotMatch(panel, /(?:ShowError|SetText|SetTooltipText)\(\s*u"\p{Script=Han}/u);
+  assert.match(runtime, /child->error\s*=\s*RuntimeText\(\s*ui_locale,/);
+  for (const code of ['HOST_START_CHANNEL_CLOSED', 'HOST_CONNECTION_CLOSED', 'HOST_START_TIMEOUT', 'HOST_START_EXITED']) {
+    assert.equal(runtime.replace(/"\s*"/g, '').split(code).length - 1, 3, code);
+  }
+  assert.match(toolbar, /SetName\(\s*Copy\(u"地图",\s*u"Map",\s*u"地圖"\)/);
+  assert.match(setup, /GetUserDefaultUILanguage\(\)/);
+  assert.match(setup, /SUBLANG_CHINESE_TRADITIONAL/);
+  assert.match(setup, /Aegis Browser Setup/);
+});
+
+test('共享界面的每条消息均能切换三语，且保留相同的参数', () => {
+  const code = read('aegis/enhancements_shared/i18n.js');
+  const context = {navigator: {language: 'en-US'}};
+  vm.runInNewContext(code, context);
+  const tree = ts.createSourceFile('i18n.js', code, ts.ScriptTarget.Latest);
+  const keys = new Set();
+  function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(tree) === 'messages') {
+      for (const property of node.initializer.properties) {
+        const key = property.name.text;
+        assert(key && !keys.has(key), '翻译标识缺失或重复 ' + key);
+        keys.add(key);
+        const values = property.initializer.elements.map(value => value.text);
+        assert.equal(values.length, 2, key);
+        const fields = text => (text.match(/\{\w+\}/g) || []).sort();
+        for (const [lang, value] of [['zh-CN', key], ['en-US', values[0]], ['zh-HK', values[1]]]) {
+          // 英文把 version 放在数字之前，中文的“版”在数字之后。
+          if (lang === 'en-US' && key === ' 版') assert.equal(value, '');
+          else assert(value.trim(), lang + ' ' + key);
+          assert.deepEqual(fields(value), fields(key), lang + ' ' + key);
+          context.AegisI18n.setLocale(lang);
+          assert.equal(context.AegisI18n.t(key), value, lang + ' ' + key);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  assert(keys.size > 0);
+  context.AegisI18n.setLocale('en-US');
+  const {t} = context.AegisI18n;
+  assert.equal(t(' · 第 ') + '17' + t(' 版'), ' · version 17');
+});
+
+test('手势设置和轨迹共用动作翻译，内置保存冲突和文档格式警告也支持三语', () => {
+  const gestures = read('../aegis/gestures/gesture_settings.cc');
+  assert.match(gestures, /"back",\s*"后退",\s*"Back",\s*"返回"/);
+  assert.match(read('../ui/webui/aegis/aegis_gesture_handler.cc'), /action\.DisplayLabel\(/);
+  assert.match(read('../ui/aegis_mouse_gesture_tab_helper.cc'), /action->DisplayLabel\(/);
+  const context = {navigator: {language: 'en-US'}};
+  vm.runInNewContext(read('aegis/enhancements_shared/i18n.js'), context);
+  const words = context.AegisI18n;
+  const conflict = '手势配置已在另一处修改，请重新读取后再保存。';
+  const documentError = '当前响应不是 Markdown 或纯文本';
+  assert.match(words.t(conflict), /^Gesture settings changed elsewhere/);
+  assert.match(words.t(documentError), /plain text/);
+  words.setLocale('zh-Hant');
+  assert.match(words.t(conflict), /手勢設定已在別處變更/);
+  assert.match(words.t(documentError), /純文字/);
+  words.setLocale('zh-CN');
+  assert.equal(words.t(conflict), conflict);
+  assert.equal(words.t(documentError), documentError);
 });

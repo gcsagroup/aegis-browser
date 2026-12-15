@@ -246,7 +246,8 @@ def source_metadata(environment):
     # outside this source claim and are not swept or removed.
     ignored_inputs = subprocess.check_output(  # nosec B603 - fixed Git inventory and literal source paths.
         ["/usr/bin/git", "--no-replace-objects", "-c", "core.fsmonitor=false",
-         "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "apps/ios", "apps/browser/overlay"],
+         "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", "apps/ios", "apps/browser/overlay",
+         "apps/browser/mobile-torrent", "assets/site-panel", "fixtures/access/share-links"],
         cwd=workspace, env=git_env, shell=False, timeout=10)
     require(not ignored_inputs, "actual checkout source has ignored build inputs")
     return dict(source_sha=head, source_tree=tree, run_id=environment["GITHUB_RUN_ID"],

@@ -1,8 +1,12 @@
 # Copyright 2026 GCSA
 
-assert(is_mac, "Aegis libtorrent local integration is currently macOS-only")
+assert(is_mac || is_win)
 
-_boost_include_dir = "/opt/homebrew/opt/boost/include"
+if (is_win) {
+  _boost_include_dir = rebase_path("boost_1_89_0", root_build_dir)
+} else {
+  _boost_include_dir = "/opt/homebrew/opt/boost/include"
+}
 _libtorrent_sources = [
   "source/deps/try_signal/signal_error_code.cpp",
   "source/deps/try_signal/try_signal.cpp",
@@ -186,10 +190,13 @@ _libtorrent_sources = [
 ]
 
 config("public_config") {
+  _include_flag = "-isystem"
+  if (is_win) {
+    _include_flag = "/imsvc"
+  }
   cflags_cc = [
-    "-isystem" + rebase_path("//third_party/aegis_libtorrent/source/include",
-                             root_build_dir),
-    "-isystem$_boost_include_dir",
+    _include_flag + rebase_path("source/include", root_build_dir),
+    _include_flag + _boost_include_dir,
   ]
   defines = [
     "BOOST_ASIO_ENABLE_CANCELIO",
@@ -203,10 +210,26 @@ config("public_config") {
     "TORRENT_USE_I2P=0",
     "TORRENT_USE_RTC=0",
   ]
-  frameworks = [
-    "CoreFoundation.framework",
-    "SystemConfiguration.framework",
-  ]
+  if (is_mac) {
+    frameworks = [
+      "CoreFoundation.framework",
+      "SystemConfiguration.framework",
+    ]
+  } else {
+    defines += [
+      "BOOST_ALL_NO_LIB",
+      "_CRT_SECURE_NO_DEPRECATE",
+      "_SCL_SECURE_NO_DEPRECATE",
+    ]
+    libs = [
+      "bcrypt.lib",
+      "crypt32.lib",
+      "dbghelp.lib",
+      "iphlpapi.lib",
+      "mswsock.lib",
+      "ws2_32.lib",
+    ]
+  }
 }
 
 static_library("libtorrent") {

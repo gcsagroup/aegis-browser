@@ -77,7 +77,7 @@ struct AccessSiteProxyToggleView: View {
                 isOn: Binding(
                     get: { snap.autoRecoveryEnabled },
                     set: { enabled in
-                        guard let tab else { return }
+                        guard let tab, store.hostRouting?.canManageRecovery(for: tab, displayedHost: snap.host) == true else { return }
                         _ = store.setAutoRecoveryEnabled(enabled, for: tab)
                     }
                 )
@@ -151,7 +151,7 @@ struct AccessSiteProxyToggleView: View {
             }
             if snap.showsDebugSiteGroupDetails {
                 Button(snap.probeBusy ? "正在探测…" : "探测候选（建议）") {
-                    guard let tab else { return }
+                    guard let tab, store.hostRouting?.canManageRecovery(for: tab, displayedHost: snap.host) == true else { return }
                     _ = store.runAutoRecoveryProbe(for: tab)
                 }
                 .disabled(tab == nil || snap.probeBusy || !snap.autoRecoveryEnabled)

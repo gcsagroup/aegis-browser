@@ -2,12 +2,22 @@
 """选择发布机的 Developer ID，或将既有 P12 导入作业专用钥匙串。"""
 import base64
 from datetime import datetime, timedelta, timezone
+import hashlib
 import os
 from pathlib import Path
 import re
 import secrets
+import ssl
 import subprocess
 import sys
+
+
+# SHA-1 是 security 和 codesign 使用的证书选择器。轮换证书时须同时核对团队。
+DEVELOPER_ID_SHA1 = '78FD90DBAFC406C4DDB41A9BBD9F7DC86D542A2A'
+DEVELOPER_ID_TEAM = 'R3JK7R29AC'
+DEVELOPER_ID_REQUIREMENT = (f'=anchor apple generic and certificate leaf = H"{DEVELOPER_ID_SHA1}" '
+                            f'and certificate leaf[subject.OU] = "{DEVELOPER_ID_TEAM}" '
+                            'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists')
 
 
 class SigningError(ValueError):
@@ -43,13 +53,11 @@ def decode_p12(value):
 def developer_id(text, team):
     # security 的有效身份列表有时仍列出吊销项，错误标记出现在引号后面。
     rows = re.findall(r'^\s*\d+\) ([0-9a-fA-F]{40}) "(Developer ID Application: [^"\r\n]+)"[ \t]*$', text, re.M)
-    require(len(rows) == 1, 'Expected exactly one valid Developer ID Application identity')
-    fingerprint, identity = rows[0]
-    subject_team = re.search(r' \(([A-Z0-9]{10})\)$', identity)
-    require(subject_team is not None, 'Invalid Developer ID team')
-    if team:
-        require(subject_team[1] == team, 'Developer ID identity is not for the configured team')
-    return fingerprint, identity
+    matches = [identity for fingerprint, identity in rows if fingerprint.upper() == DEVELOPER_ID_SHA1]
+    require(len(matches) == 1, '未找到唯一有效的 Aegis Developer ID Application 签名指纹')
+    require(matches[0].endswith(f' ({DEVELOPER_ID_TEAM})') and (not team or team == DEVELOPER_ID_TEAM),
+            'Developer ID 团队与 Aegis 签名配置不符')
+    return DEVELOPER_ID_SHA1, matches[0]
 
 
 def _run(args):
@@ -64,10 +72,7 @@ def keychain_identity(keychain, environment, runner):
             and not any(c in str(keychain) for c in '\r\n'),
             '需要本次 Developer ID 签名作业的钥匙串')
     found = runner(['security', 'find-identity', '-v', '-p', 'codesigning', str(keychain)]).decode()
-    fingerprint, identity = developer_id(found, environment.get('AEGIS_APPLE_TEAM_ID', ''))
-    if environment.get('GITHUB_REPOSITORY') == 'gcsagroup/aegis-browser':
-        require(identity.endswith(' (R3JK7R29AC)'), '上游正式包需要 GCSA 团队的 Developer ID')
-    return fingerprint, identity
+    return developer_id(found, environment.get('AEGIS_APPLE_TEAM_ID', ''))
 
 
 def build_fingerprint(environment, runner=_run):
@@ -102,15 +107,18 @@ def certificate_status(not_after, now):
 
 
 def check_certificate_lifetime(keychain, identity, runner, environment, now=None):
-    pem = runner(['security', 'find-certificate', '-c', identity, '-p', str(keychain)])
-    require(pem.count(b'-----BEGIN CERTIFICATE-----') == 1 and pem.strip().startswith(b'-----BEGIN CERTIFICATE-----'),
-            '钥匙串中的 Developer ID 证书不是唯一一张')
+    # 续期前后可能有多张同名证书，只检查实际参与签名的那一张。
+    listing = runner(['security', 'find-certificate', '-a', '-c', identity, '-p', str(keychain)])
+    certificates = re.findall(rb'-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----', listing, re.S)
+    matches = [pem for pem in certificates if
+               hashlib.sha1(ssl.PEM_cert_to_DER_cert(pem.decode('ascii'))).hexdigest().upper() == DEVELOPER_ID_SHA1]
+    require(len(matches) == 1, '钥匙串中的 Developer ID 证书与签名指纹不匹配或不唯一')
     import tempfile
     fd, name = tempfile.mkstemp(prefix='aegis-developer-id-', suffix='.pem')
     os.close(fd)
     certificate = Path(name)
     try:
-        certificate.write_bytes(pem)
+        certificate.write_bytes(matches[0] + b'\n')
         os.chmod(certificate, 0o600)
         text = runner(['openssl', 'x509', '-noout', '-enddate', '-in', str(certificate)]).decode()
     finally:
@@ -131,6 +139,7 @@ def check_certificate_lifetime(keychain, identity, runner, environment, now=None
 
 def select_identity(keychain, environment, runner):
     fingerprint, identity = keychain_identity(keychain, environment, runner)
+    check_certificate_lifetime(keychain, identity, runner, environment)
     output = environment.get('GITHUB_OUTPUT')
     if output:
         with Path(output).open('a') as handle:
@@ -145,9 +154,7 @@ def setup(environment=None, runner=_run):
     if installed:
         require(environment.get('RUNNER_ENVIRONMENT') == 'self-hosted',
                 '既有发行钥匙串仅允许在自托管 macOS 签名机上使用')
-        selected = select_identity(Path(installed), environment, runner)
-        check_certificate_lifetime(Path(installed), selected['identity'], runner, environment)
-        return selected
+        return select_identity(Path(installed), environment, runner)
     material = decode_p12(environment.get('AEGIS_MACOS_DEVELOPER_ID_P12_BASE64', ''))
     password = environment.get('AEGIS_MACOS_DEVELOPER_ID_P12_PASSWORD', '')
     require(password and '\n' not in password and '\x00' not in password, 'Missing Developer ID P12 password')
@@ -169,9 +176,7 @@ def setup(environment=None, runner=_run):
         runner(['security', 'import', str(p12), '-k', str(keychain), '-P', password, '-T', '/usr/bin/codesign'])
         p12.unlink()
         runner(['security', 'set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', keychain_password, str(keychain)])
-        selected = select_identity(keychain, environment, runner)
-        check_certificate_lifetime(keychain, selected['identity'], runner, environment)
-        return selected
+        return select_identity(keychain, environment, runner)
     except BaseException:
         cleanup(environment, runner)
         raise

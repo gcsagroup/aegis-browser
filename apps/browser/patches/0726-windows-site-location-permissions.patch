@@ -1,0 +1,263 @@
+From e8c7c69855a20df2ccd4fb92183584f72e230cce Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 14:50:11 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20=E9=87=87=E7=94=A8=E6=A1=8C=E9=9D=A2?=
+ =?UTF-8?q?=E7=9A=84=E6=8C=89=E7=AB=99=E5=AE=9A=E4=BD=8D=E6=8E=88=E6=9D=83?=
+ =?UTF-8?q?=EF=BC=8C=E5=9D=90=E6=A0=87=E4=BF=9D=E7=95=99=E5=9C=A8=E6=B5=8F?=
+ =?UTF-8?q?=E8=A7=88=E5=99=A8=E8=BF=9B=E7=A8=8B=EF=BC=88415=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/aegis_service.cc                       | 4 ++--
+ chrome/browser/profiles/renderer_updater.cc                 | 2 +-
+ .../content_setting_bubble_model_unittest.cc                | 4 ++--
+ .../content_setting_image_model_unittest.cc                 | 4 ++--
+ chrome/browser/ui/webui/help/aegis_github_update.h          | 4 ++--
+ .../permissions/contexts/geolocation_permission_context.cc  | 4 ++--
+ .../contexts/geolocation_permission_context_system.cc       | 4 ++--
+ .../contexts/geolocation_permission_context_unittest.cc     | 4 ++--
+ .../permissions/embedded_permission_prompt_flow_model.cc    | 4 ++--
+ components/permissions/permission_manager.cc                | 4 ++--
+ third_party/blink/renderer/core/geolocation/geolocation.cc  | 6 +++---
+ 11 files changed, 22 insertions(+), 22 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index cc1f8f965e1d8b87ca726a9028b001159f1d3c4a..3e7cb0653ddd2a90bff4d49d10314600df87fb4d 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -33,6 +33,7 @@
+ #include "chrome/browser/aegis/aegis_bounce_observer.h"
+ #if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "chrome/browser/aegis/aegis_city_presets.h"
++#include "content/public/browser/site_geolocation_pin.h"
+ #endif
+ #include "chrome/browser/aegis/aegis_cookie_janitor.h"
+ #include "chrome/browser/aegis/aegis_service_factory.h"
+@@ -40,7 +41,6 @@
+ #include "chrome/browser/aegis/agent/aegis_agent_service_factory.h"
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/aegis/aegis_torrent_client.h"
+-#include "content/public/browser/site_geolocation_pin.h"
+ #endif
+ #include "chrome/browser/aegis/filter_list_updater.h"
+ #include "chrome/browser/aegis/model_provider_client.h"
+@@ -449,7 +449,7 @@ AegisService::AegisService(Profile* profile)
+   }
+   prefs_ = profile->GetPrefs();
+   initialized_ = true;
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   content::SetSiteGeolocationPinLookup(
+       profile,
+       base::BindRepeating(
+diff --git a/chrome/browser/profiles/renderer_updater.cc b/chrome/browser/profiles/renderer_updater.cc
+index dcbaeb87dc425c6b63f1ecc72cf4d0c59e46d670..615e358bc28101ced54e88888cad5515806ab69c 100644
+--- a/chrome/browser/profiles/renderer_updater.cc
++++ b/chrome/browser/profiles/renderer_updater.cc
+@@ -107,7 +107,7 @@ std::string SerializeSiteRules(const base::DictValue& rules) {
+ }
+ 
+ std::string SerializeSiteGeolocationPins(const base::DictValue& rules) {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // 渲染进程只需要知道该站是否设置了地图点，以避免复用设备坐标缓存。
+   // 实际经纬度留在浏览器进程，等网站获准后才发送给发起请求的文档。
+   base::DictValue presence;
+diff --git a/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc b/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc
+index 8f70ce5f3672369d08598b67177d48c5b0e83865..49d05e54d9cb17c026e504bf52c7774d547747b1 100644
+--- a/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc
++++ b/chrome/browser/ui/content_settings/content_setting_bubble_model_unittest.cc
+@@ -617,7 +617,7 @@ TEST_F(ContentSettingBubbleModelTest, AccumulateMediastreamMicAndCamera) {
+   EXPECT_EQ(0, new_bubble_content.radio_group.default_item);
+ }
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ TEST_F(ContentSettingBubbleModelTest, MapPinAndDeviceGeolocation) {
+   constexpr auto type = ContentSettingsType::GEOLOCATION;
+   system_permission_settings::MockPlatformHandle platform;
+@@ -645,7 +645,7 @@ TEST_F(ContentSettingBubbleModelTest, MapPinAndDeviceGeolocation) {
+   EXPECT_TRUE(bubble.bubble_content().radio_group.radio_items.empty());
+   system_permission_settings::SetInstanceForTesting(nullptr);
+ }
+-#endif  // BUILDFLAG(IS_MAC)
++#endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ 
+ TEST_F(ContentSettingBubbleModelTest, Geolocation) {
+   system_permission_settings::MockPlatformHandle mock_platform_handle;
+diff --git a/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc b/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc
+index 044ee32aa7d087a1c475f4f9bf6bb2be84610ffb..46f5f637a4622e1ff3871bd3123880da52eff354 100644
+--- a/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc
++++ b/chrome/browser/ui/content_settings/content_setting_image_model_unittest.cc
+@@ -401,7 +401,7 @@ TEST_F(ContentSettingImageModelTest, SensorUnavailable) {
+                              /*tooltip_empty=*/true);
+ }
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ TEST_F(ContentSettingImageModelTest, MapPinAndDeviceGeolocation) {
+   constexpr auto type = ContentSettingsType::GEOLOCATION;
+   system_permission_settings::MockPlatformHandle platform;
+@@ -442,7 +442,7 @@ TEST_F(ContentSettingImageModelTest, MapPinAndDeviceGeolocation) {
+                              IDS_BLOCKED_GEOLOCATION_MESSAGE, 0);
+   system_permission_settings::SetInstanceForTesting(nullptr);
+ }
+-#endif  // BUILDFLAG(IS_MAC)
++#endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ 
+ #if BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+ // Test the correct ContentSettingImageModel for various permutations of site
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index 99639e4ace4ff6fb875025568c65b48e35002a3d..b98641ffce54ac7e7ebfdcdaf2a8a123f012a34b 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.2.0.409";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.2 (409)";
++inline constexpr char kProductVersion[] = "10.4.0.415";
++inline constexpr char kProductVersionLabel[] = "Ver 10.4 (415)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/components/permissions/contexts/geolocation_permission_context.cc b/components/permissions/contexts/geolocation_permission_context.cc
+index 77fef2c3e48769c32eed6913c26b5f6a451c6009..5280a6c807f431f0d4746bbf401d87437b561efe 100644
+--- a/components/permissions/contexts/geolocation_permission_context.cc
++++ b/components/permissions/contexts/geolocation_permission_context.cc
+@@ -30,7 +30,7 @@
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom.h"
+ #include "url/origin.h"
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "content/public/browser/site_geolocation_pin.h"
+ #endif
+ 
+@@ -84,7 +84,7 @@ void GeolocationPermissionContext::UpdateTabContext(
+       content_settings::PageSpecificContentSettings::GetForFrame(
+           request_data.id.global_render_frame_host_id());
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   auto* frame = content::RenderFrameHost::FromID(
+       request_data.id.global_render_frame_host_id());
+   if (content::GetSiteGeolocationPin(frame)) {
+diff --git a/components/permissions/contexts/geolocation_permission_context_system.cc b/components/permissions/contexts/geolocation_permission_context_system.cc
+index 78b98d788e098880b371c4b0944940bdc160752d..5cf95101adbdebd91c2ef1f41ffcc08bfeb05a5e 100644
+--- a/components/permissions/contexts/geolocation_permission_context_system.cc
++++ b/components/permissions/contexts/geolocation_permission_context_system.cc
+@@ -12,7 +12,7 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "services/device/public/cpp/geolocation/location_system_permission_status.h"
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "content/public/browser/site_geolocation_pin.h"
+ #endif
+ 
+@@ -47,7 +47,7 @@ GeolocationPermissionContextSystem::GetPermissionStatusInternal(
+   auto site_permission =
+       GeolocationPermissionContext::GetPermissionStatusInternal(
+           render_frame_host, requesting_origin, embedding_origin);
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // 手选点沿用网站自身的权限及精度，无需访问设备定位。
+   if (content::GetSiteGeolocationPin(render_frame_host)) {
+     return site_permission;
+diff --git a/components/permissions/contexts/geolocation_permission_context_unittest.cc b/components/permissions/contexts/geolocation_permission_context_unittest.cc
+index a6027c9afeef8618e7ab3c4ab13dfa2f53b33117..d89717298e30d1c13cdfc8ea03aa8f8e8dade6df 100644
+--- a/components/permissions/contexts/geolocation_permission_context_unittest.cc
++++ b/components/permissions/contexts/geolocation_permission_context_unittest.cc
+@@ -91,7 +91,7 @@
+ #include "services/device/public/cpp/test/fake_geolocation_system_permission_manager.h"
+ #endif  // BUILDFLAG(OS_LEVEL_GEOLOCATION_PERMISSION_SUPPORTED)
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "content/public/browser/site_geolocation_pin.h"
+ #endif
+ 
+@@ -1545,7 +1545,7 @@ TEST_P(GeolocationPermissionContextTests,
+   }
+ }
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ TEST_P(GeolocationPermissionContextTests, MapPinUsesSitePermission) {
+   const GURL pinned("https://pinned.test/");
+   const GURL unpinned("https://device.test/");
+diff --git a/components/permissions/embedded_permission_prompt_flow_model.cc b/components/permissions/embedded_permission_prompt_flow_model.cc
+index f47fdc31423e64fffc2f557229011b663e785fb0..c595e6299072f6397ae115bc72b9fd4783991b4c 100644
+--- a/components/permissions/embedded_permission_prompt_flow_model.cc
++++ b/components/permissions/embedded_permission_prompt_flow_model.cc
+@@ -19,7 +19,7 @@
+ #include "content/public/browser/web_contents.h"
+ #if BUILDFLAG(IS_ANDROID)
+ #include "components/permissions/android/android_permission_util.h"
+-#elif BUILDFLAG(IS_MAC)
++#elif BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/site_geolocation_pin.h"
+ #endif
+@@ -38,7 +38,7 @@ constexpr int kScreenCounterMaximum = 10;
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+ bool UsesSystemPermission(const permissions::PermissionRequest& request) {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (request.GetContentSettingsType() ==
+       content_settings::GeolocationContentSettingsType()) {
+     auto* frame =
+diff --git a/components/permissions/permission_manager.cc b/components/permissions/permission_manager.cc
+index 72d740bac0685a6cf4f5a1217ddc4527d7be01d0..4574224d8a3254dc3d6a756f7ac43c2bf83431c1 100644
+--- a/components/permissions/permission_manager.cc
++++ b/components/permissions/permission_manager.cc
+@@ -39,7 +39,7 @@
+ #include "third_party/blink/public/mojom/permissions/permission_status.mojom.h"
+ #include "url/origin.h"
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "content/public/browser/site_geolocation_pin.h"
+ #endif
+ 
+@@ -829,7 +829,7 @@ content::PermissionResult PermissionManager::GetPermissionStatusInternal(
+       PermissionUtil::PermissionTypeToContentSettingsType(
+           blink::PermissionDescriptorToPermissionType(permission_descriptor));
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // 网页内的定位控件会额外查询设备权限，手选点只取决于网站权限。
+   if (should_include_device_status &&
+       content_settings_type ==
+diff --git a/third_party/blink/renderer/core/geolocation/geolocation.cc b/third_party/blink/renderer/core/geolocation/geolocation.cc
+index 2b8682b3b1273f7c6c8e839ca812861786bcba45..124c6b6fd303159dd2affaea4a312b169e1a26c2 100644
+--- a/third_party/blink/renderer/core/geolocation/geolocation.cc
++++ b/third_party/blink/renderer/core/geolocation/geolocation.cc
+@@ -751,8 +751,8 @@ bool Geolocation::HasSiteMapPin() const {
+ }
+ 
+ bool Geolocation::DeliverSiteMapPin() {
+-// Mac 由浏览器在网站授权后提供地图点。所有回调都使用同一个授权结果。
+-#if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_ANDROID)
++// 桌面端由浏览器在网站授权后提供地图点。所有回调都使用同一个授权结果。
++#if !BUILDFLAG(IS_ANDROID)
+   return false;
+ #else
+   if (!GetExecutionContext() || !GetExecutionContext()->GetSecurityOrigin()) {
+@@ -804,7 +804,7 @@ void Geolocation::OnPositionUpdated(
+       return;
+     }
+     last_position_is_precise_ = result->get_position()->is_precise;
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     last_position_from_map_pin_ = HasSiteMapPin();
+ #else
+     last_position_from_map_pin_ = false;
+-- 
+2.52.0
+

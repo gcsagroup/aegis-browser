@@ -19,7 +19,7 @@ else
 fi
 
 VERSION="$(read_pinned_value "$VERSION_FILE" 2>/dev/null || echo "0.0.0")"
-APP_VERSION="${AEGIS_PACKAGE_VERSION:-10.2.0.401}"
+APP_VERSION="${AEGIS_PACKAGE_VERSION:-12.0.0.448}"
 CPU="$(uname -m)"
 [[ "$CPU" == x86_64 ]] && CPU=x64
 STAMP="$(date -u +%Y%m%d)"
@@ -306,31 +306,19 @@ English
 -------
 Run: open $PRODUCT_APP_NAME
 
-If macOS says the app is damaged:
-  xattr -cr "$PRODUCT_APP_NAME"
-  then right-click → Open
-
-Ad-hoc signed only (not notarized).
+Signed with Developer ID for local testing. Not notarized.
 
 简体中文
 --------
 运行：open $PRODUCT_APP_NAME
 
-如果 macOS 提示应用已损坏：
-  xattr -cr "$PRODUCT_APP_NAME"
-  然后右键点击 → 打开
-
-仅使用临时签名（未公证）。
+已使用 Developer ID 签名，仅供本机测试，未经公证。
 
 繁體中文
 --------
 執行：open $PRODUCT_APP_NAME
 
-如果 macOS 顯示應用程式已損毀：
-  xattr -cr "$PRODUCT_APP_NAME"
-  然後按右鍵 → 打開
-
-僅使用臨時簽署（未公證）。
+已使用 Developer ID 簽署，僅供本機測試，未經公證。
 EOF
 
 if [[ "$component" -eq 0 ]]; then
@@ -338,7 +326,6 @@ if [[ "$component" -eq 0 ]]; then
 #!/usr/bin/env bash
 set -euo pipefail
 cd "\$(dirname "\$0")"
-xattr -cr "./$PRODUCT_APP_NAME" 2>/dev/null || true
 open "./$PRODUCT_APP_NAME"
 EOF
 else
@@ -346,7 +333,6 @@ else
 #!/usr/bin/env bash
 set -euo pipefail
 cd "\$(dirname "\$0")"
-xattr -cr . 2>/dev/null || true
 open "./$AEGIS_MAC_APP_BUNDLE_NAME"
 EOF
 fi
@@ -412,6 +398,7 @@ for fmt in "${formats[@]}"; do
           -ov -format UDZO \
           "$DMG"
       fi
+      bash "$ROOT_DIR/scripts/sign-chromium-app.sh" --dmg "$DMG"
       IDENTITY_ARTIFACTS+=("$DMG")
       ls -lh "$DMG"
       ;;

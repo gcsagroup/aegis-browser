@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import plistlib
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,7 @@ from third_party_notices import install_macos
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from apple_provisioning import verified_profile
 
+SIGNING = runpy.run_path(str(Path(__file__).with_name('macos-developer-id.py')))
 VERSION = re.compile(r'(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){1,3}')
 SIGNING_MODES = frozenset({'ad-hoc', 'developer-id'})
 ALLOWED_REPOSITORIES = frozenset({'quinn521/aegis-browser', 'gcsagroup/aegis-browser'})
@@ -53,20 +55,20 @@ def normalize(environment):
     event = environment.get('GITHUB_EVENT_NAME', '')
     operation = environment.get('MACOS_OPERATION', '') or 'access'
     version = environment.get('MACOS_VERSION', '')
-    signing_mode = environment.get('MACOS_SIGNING_MODE', '') or environment.get('AEGIS_MACOS_REHEARSAL_SIGNING_MODE', '') or 'ad-hoc'
+    signing_mode = (environment.get('MACOS_SIGNING_MODE') or environment.get('AEGIS_MACOS_REHEARSAL_SIGNING_MODE')
+                    or ('developer-id' if operation == 'package' else 'ad-hoc'))
     if signing_mode == 'temporary-ad-hoc':
         signing_mode = 'ad-hoc'
     notarize = environment.get('MACOS_NOTARIZE', '')
-    notarization_signing = environment.get('MACOS_NOTARIZATION_SIGNING', '0')
+    notarization_signing = '1' if signing_mode == 'developer-id' else '0'
     require(repository in ALLOWED_REPOSITORIES, 'macOS delivery is limited to the fork and upstream repository')
     require(event == 'workflow_dispatch', 'macOS delivery only runs from a manual dispatch')
     require(operation in {'access', 'package'}, 'Operation must be access or package')
     require(notarize in {'', 'false', '0'}, 'Notarization is not part of this early delivery')
     require(VERSION.fullmatch(version) is not None, 'Version must be two to four numeric components, for example 6.1.0.266')
     require(signing_mode in SIGNING_MODES, 'Signing mode must be ad-hoc or developer-id')
-    require(notarization_signing in {'0', '1'} and
-            (notarization_signing == '0' or signing_mode == 'developer-id'),
-            'Notarization signing requires Developer ID')
+    require(environment.get('MACOS_NOTARIZATION_SIGNING', notarization_signing) == notarization_signing,
+            'Developer ID 必须启用强化运行时签名，临时签名不能启用该选项')
     runner_label = resolve_runner_label(environment)
     arch = machine_arch(environment.get('MACOS_ARCH', '') or 'arm64')
     require(arch == 'arm64', 'This delivery runner/build supports arm64 only')
@@ -149,13 +151,13 @@ def is_macho(path):
 
 
 @contextmanager
-def signing_entitlements(app, identity, output, enabled):
+def signing_entitlements(app, identity, output, enabled, source=None):
     if not enabled:
         yield {}
         return
     sha = identity.get('source', {}).get('chromium', {}).get('sha', '')
     require(re.fullmatch(r'[0-9a-f]{40}', sha) is not None, 'Verified Chromium SHA required for signing entitlements')
-    source = app.parent.parent.parent
+    source = source or app.parent.parent.parent
     # Read immutable blobs from the exact Chromium source used by the app,
     # never the packager checkout or mutable working-tree plist files.
     with tempfile.TemporaryDirectory(prefix='.signing-', dir=output) as directory:
@@ -240,19 +242,34 @@ def touch_id_entitlements(app, entitlements, environment, directory):
         require(all(actual.get(key) == value for key, value in claims.items()), '签名后本机 Touch ID 权限不符')
 
 
+def helper_role(path):
+    if path.name.endswith(('Helper (Renderer).app', 'Helper (Aperitif Renderer).app')):
+        return 'renderer'
+    if path.name.endswith(('Helper (GPU).app', 'Helper (Aperitif GPU).app')):
+        return 'gpu'
+    return None
+
+
+def developer_id_requirement(identity, fingerprint):
+    team = SIGNING['DEVELOPER_ID_TEAM']
+    require(identity.startswith('Developer ID Application: ') and identity.endswith(f' ({team})'),
+            'Developer ID 不属于 Aegis 签名团队')
+    require(fingerprint == SIGNING['DEVELOPER_ID_SHA1'], '需要已核验的 Aegis Developer ID 证书指纹')
+    return SIGNING['DEVELOPER_ID_REQUIREMENT'] + ' and certificate leaf[subject.CN] = ' + json.dumps(identity, ensure_ascii=False)
+
+
 def sign_plan(app, identity, keychain='', notarization_signing=False, entitlements=None, fingerprint=None):
-    require(identity == '-' or identity.startswith('Developer ID Application:'), 'Refusing an unexpected signing identity')
-    if fingerprint:
-        require(identity != '-' and re.fullmatch(r'[0-9a-fA-F]{40}', fingerprint),
-                '需要已核验的 Developer ID 证书指纹')
     if identity != '-':
+        requirement = developer_id_requirement(identity, fingerprint)
         require(keychain and Path(keychain).is_absolute() and Path(keychain).is_file(),
                 'Verified job-local signing keychain is required for Developer ID')
+        require(notarization_signing and entitlements and set(entitlements) == {'app', 'renderer', 'gpu'},
+                'Developer ID 签名需要时间戳、强化运行时和指定版本的权限文件')
+    else:
+        require(not fingerprint and not notarization_signing and not entitlements,
+                '临时签名无法使用 Developer ID 或正式签名权限')
     bundles = []
     binaries = []
-    if notarization_signing:
-        require(identity != '-' and entitlements and set(entitlements) == {'app', 'renderer', 'gpu'},
-                'Notarization signing requires Developer ID and pinned entitlements')
     for dirpath, dirnames, filenames in os.walk(app, followlinks=False):
         current = Path(dirpath)
         kept = []
@@ -270,27 +287,18 @@ def sign_plan(app, identity, keychain='', notarization_signing=False, entitlemen
     ordered.append(Path(app))
     commands = []
     for path in ordered:
-        command = ['/usr/bin/codesign', '--force', '--sign', fingerprint or identity]
+        command = ['/usr/bin/codesign', '--force', '--sign', fingerprint or '-']
         if identity != '-':
-            command.extend(['--keychain', keychain])
-        if notarization_signing:
-            command.extend(['--timestamp', '--options', 'runtime'])
-            role = ('app' if path == Path(app) else
-                    'renderer' if path.name.endswith('Helper (Renderer).app') else
-                    'gpu' if path.name.endswith('Helper (GPU).app') else None)
+            command.extend(['--keychain', keychain, '--timestamp', '--options', 'runtime'])
+            role = 'app' if path == Path(app) else helper_role(path)
             if role:
                 command.extend(['--entitlements', entitlements[role]])
         else:
             command.append('--timestamp=none')
-            if path == Path(app) and entitlements:
-                require(identity != '-', '临时签名无法授权本机 Touch ID 钥匙串组')
-                command.extend(['--entitlements', entitlements['app']])
         commands.append(command + [str(path)])
     verify = ['/usr/bin/codesign', '--verify', '--strict']
-    if fingerprint:
-        verify.extend(['--test-requirement', f'=anchor apple generic and certificate leaf = H"{fingerprint}" '
-                       f'and certificate leaf[subject.CN] = {json.dumps(identity, ensure_ascii=False)} '
-                       'and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'])
+    if identity != '-':
+        verify.extend(['--test-requirement', requirement])
     commands.append(verify + [str(app)])
     for command in commands:
         require(NOTARIZE_TOOLS.isdisjoint(Path(part).name for part in command), 'Notarization commands are refused')
@@ -414,6 +422,8 @@ def package(environment, runner=_run):
         require(plan['keychain'] and Path(plan['keychain']).is_absolute() and
                 Path(plan['keychain']).is_file(),
                 'Verified job-local signing keychain is required for Developer ID')
+        plan['fingerprint'] = environment.get('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT')
+        plan['requirement'] = developer_id_requirement(plan['identity'], plan['fingerprint'])
     app = admit_app(environment.get('MACOS_APP_PATH', ''), environment.get('AEGIS_MACOS_APP_ROOT', ''))
     with app_build_lock(app, environment):
         return package_locked(environment, runner, plan)
@@ -450,7 +460,7 @@ def package_locked(environment, runner, plan):
         f'Version: {plan["version"]}\n'
         f'Signing: {plan["signing_mode"]}\n'
         'Notarization: not performed. Gatekeeper may refuse this disk image.\n')
-    fingerprint = environment.get('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT') if plan['signing_mode'] == 'developer-id' else None
+    fingerprint = plan.get('fingerprint')
     with signing_entitlements(app, identity, output, plan['notarization_signing']) as base_entitlements:
         with touch_id_entitlements(staged_app, base_entitlements, environment, output) as entitlements:
             for command in sign_plan(staged_app, plan['identity'], plan['keychain'],
@@ -459,6 +469,9 @@ def package_locked(environment, runner, plan):
     dmg = output / plan['dmg_name']
     runner(dmg_plan(stage, dmg))
     require(dmg.is_file() and not dmg.is_symlink(), 'DMG was not created')
+    if fingerprint:
+        runner(['/usr/bin/codesign', '--force', '--timestamp', '--sign', fingerprint, '--keychain', plan['keychain'], str(dmg)])
+        runner(['/usr/bin/codesign', '--verify', '--strict', '--test-requirement', plan['requirement'], str(dmg)])
     digest = hashlib.sha256(dmg.read_bytes()).hexdigest()
     receipt = {
         'schemaVersion': 1,

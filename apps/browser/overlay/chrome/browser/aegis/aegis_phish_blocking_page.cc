@@ -293,7 +293,8 @@ void AegisPhishBlockingPage::PopulateInterstitialStrings(
 
   const std::string locale = g_browser_process->GetApplicationLocale();
   const bool zh = IsChineseLocale(locale);
-  const bool tw = locale.starts_with("zh-TW") || locale.starts_with("zh-HK");
+  const bool tw = locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+                  locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
   const std::u16string score_text =
       base::UTF8ToUTF16(base::NumberToString(assessment_.score));
 

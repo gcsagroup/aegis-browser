@@ -265,6 +265,11 @@ enum AegisLocalization {
         return String(localized: copy)
     }
 
+    /// 补充表沿用地区、基础语言、英语的查找顺序，不依赖设备的默认显示语言。
+    static func additional(_ key: String.LocalizationValue, snapshot: AegisLocalizationSnapshot = current) -> String {
+        string(LocalizedStringResource(key, table: "UIExtras"), snapshot: snapshot)
+    }
+
     static func owner(of resource: LocalizedStringResource) -> Bundle? {
         switch resource.bundle {
         case .main: .main

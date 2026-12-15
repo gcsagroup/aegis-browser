@@ -215,6 +215,9 @@ test('archive gets only non-secret settings from the existing environment', () =
   assert.equal(archive.outputs.manifest_sha256, '${{ steps.archive.outputs.manifest_sha256 }}');
   const build = archive.steps.find(step => step.id === 'archive');
   assert(build.run.includes('--github-output "$GITHUB_OUTPUT"'));
+  for (const step of [build, ...['ios-package', 'private-alpha'].map(id => jobs[id].steps.find(s => s.id === 'package'))]) {
+    assert.equal(step.env.AEGIS_LINK_PRODUCTION_PORTAL, '${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}');
+  }
   assert.equal(jobs['ios-package'].steps.find(step => step.id === 'package').env.AEGIS_CLOUD_ARCHIVE_MANIFEST_SHA256,
     '${{ needs.ios-archive.outputs.manifest_sha256 }}');
   const settings = jobs['archive-settings'];
@@ -285,6 +288,8 @@ test('iOS workflow credentials and permissions stay in their protected stage', (
   for (const id of ['impact', 'contracts', 'ios-archive']) assert(!JSON.stringify(validation.jobs[id]).includes('secrets.'));
   const poc = validation.jobs['cloud-poc'];
   assert.equal(poc.environment, 'aegis-ios-cloud-poc');
+  const exportStep = poc.steps.find(step => step.run?.includes('cloud-signing-poc.py'));
+  assert.equal(exportStep.env.AEGIS_LINK_PRODUCTION_PORTAL, '${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}');
   assert(poc.if.includes("github.event_name == 'workflow_dispatch'"));
   assert(poc.steps.find(s => s.run === 'node scripts/ci/ios-cloud-poc-admission.mjs'));
   assert(!JSON.stringify(poc).includes('DISTRIBUTION_P12'));
@@ -364,6 +369,8 @@ test('archive EmbeddedCore preparation uses the private script, bridge root and 
       }).trim();
       mkdirSync(join(checkout, 'scripts/release'), {recursive: true});
       mkdirSync(join(checkout, 'apps/ios/EmbeddedCore/bridge'), {recursive: true});
+      mkdirSync(join(checkout, 'apps/browser/mobile-torrent'), {recursive: true});
+      copyFileSync('scripts/ci/tests/ios-torrent-fixture.py', join(checkout, 'apps/browser/mobile-torrent/build.py'));
       writeFileSync(join(checkout, lock), '{}\n');
       writeFileSync(join(checkout, 'apps/ios/EmbeddedCore/bridge/origin'), marker);
       writeFileSync(join(checkout, 'scripts/release/prepare-ios-access-core.sh'), `#!/bin/bash

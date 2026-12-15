@@ -1,0 +1,64 @@
+From be0093e6b34ee876f5a07b27352c90baccb54bd2 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 20:36:27 +0800
+Subject: [PATCH] =?UTF-8?q?=E8=AE=A9=E7=AA=84=E5=B1=8F=E7=BD=91=E5=9D=80?=
+ =?UTF-8?q?=E4=BC=98=E5=85=88=E6=98=BE=E7=A4=BA=EF=BC=8C=E4=BF=9D=E7=95=99?=
+ =?UTF-8?q?=E6=89=8B=E9=80=89=E5=BF=AB=E6=8D=B7=E6=93=8D=E4=BD=9C=E5=92=8C?=
+ =?UTF-8?q?=E7=9B=BE=E7=89=8C=E5=8A=A9=E6=89=8B?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/toolbar/top/ToolbarPhone.java     | 24 ++++++++++++++-----
+ 1 file changed, 18 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index 45fd607701e93bc5048925e5ee1f0b8b0b41890f..a32d6ccad7d1e3e834f372557095e243b7485cb8 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -87,6 +87,7 @@ import org.chromium.chrome.browser.toolbar.ToolbarProgressBar;
+ import org.chromium.chrome.browser.toolbar.ToolbarTabController;
+ import org.chromium.chrome.browser.toolbar.ToolbarVariationUtils;
+ import org.chromium.chrome.browser.toolbar.adaptive.AdaptiveToolbarButtonVariant;
++import org.chromium.chrome.browser.toolbar.adaptive.AdaptiveToolbarPrefs;
+ import org.chromium.chrome.browser.toolbar.back_button.BackButtonCoordinator;
+ import org.chromium.chrome.browser.toolbar.download_button.DownloadButtonCoordinator;
+ import org.chromium.chrome.browser.toolbar.forward_button.ForwardButtonCoordinator;
+@@ -3572,6 +3573,23 @@ public class ToolbarPhone extends ToolbarLayout
+     protected void updateOptionalButton(@Nullable ButtonData buttonData) {
+         mButtonData = buttonData;
+ 
++        // 网址和主要按钮共用一行。窄屏普通页隐藏自动推荐的助手及重复的新建标签，
++        // 保留用户手选的助手、网页操作和新标签页入口。两种工具栏布局用同一规则。
++        if (!isNtpVisualState(mVisualState)
++                && getResources().getConfiguration().screenWidthDp < 450
++                && buttonData != null
++                && buttonData.getButtonSpec() != null) {
++            int action = buttonData.getButtonSpec().getButtonVariant();
++            if (action == AdaptiveToolbarButtonVariant.NEW_TAB
++                    || (action == AdaptiveToolbarButtonVariant.GLIC
++                            && AdaptiveToolbarPrefs.getCustomizationSetting()
++                                    != AdaptiveToolbarButtonVariant.GLIC)) {
++                if (mLocationBar != null) mLocationBar.hideOptionalButton();
++                hideToolbarOptionalButton();
++                return;
++            }
++        }
++
+         // Update location bar.
+         if (mLocationBar != null) {
+             if (shouldShowOptionalButtonInLocationBar()) {
+@@ -3832,12 +3850,6 @@ public class ToolbarPhone extends ToolbarLayout
+     private boolean shouldShowOptionalButtonInToolbar(@Nullable ButtonData buttonData) {
+         boolean isNtp = isNtpVisualState(mVisualState);
+         boolean isSignInLevelUp = SigninFeatureMap.sSigninLevelUpButton.isEnabled();
+-        // 窄屏把重复的新建标签按钮让给网址。菜单、标签页长按及用户选择的其他动作仍可使用。
+-        if (!isNtp && getResources().getConfiguration().screenWidthDp < 450
+-                && buttonData != null && buttonData.getButtonSpec() != null
+-                && buttonData.getButtonSpec().getButtonVariant() == AdaptiveToolbarButtonVariant.NEW_TAB) {
+-            return false;
+-        }
+         if (mIsToolbarUiRefactorEnabled) {
+             // New IA: Only show the button on the NTP for the identity disk if needed.
+             return isNtp && !isSignInLevelUp && buttonData != null && buttonData.isIdentityDisc();
