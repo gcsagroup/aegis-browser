@@ -25,6 +25,12 @@ def build_tool(name, configured=None):
     # 构建机提供 PATH，允许 NINJA 指定同名工具的绝对路径。Windows 不执行批处理入口。
     filename = name + '.exe' if os.name == 'nt' else name
     found = shutil.which(filename) if configured in (None, '', name, filename) else configured
+    if not found and name == 'cmake' and sys.platform == 'darwin' and not configured:
+        # 归档任务可能只带系统 PATH，不改动其它构建工具的搜索顺序。
+        for path in ('/opt/homebrew/bin/cmake', '/usr/local/bin/cmake', '/Applications/CMake.app/Contents/bin/cmake'):
+            if os.access(path, os.X_OK):
+                found = path
+                break
     if not found and name == 'ninja' and not configured:
         return None
     if not found or not Path(found).is_absolute() or Path(found).name.lower() != filename:

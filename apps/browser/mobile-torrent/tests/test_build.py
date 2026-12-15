@@ -1,4 +1,5 @@
 """验证移动端打包入口，只模拟编译器和依赖下载。"""
+import hashlib
 import os
 from pathlib import Path
 import runpy
@@ -12,6 +13,15 @@ BUILD = runpy.run_path(str(SOURCE / 'build.py'))
 
 
 class MobileBuildTests(unittest.TestCase):
+    def test_archive_digest_with_system_python(self):
+        digest = runpy.run_path(str(SOURCE.parent / 'scripts/bootstrap-torrent-deps.py'))['digest']
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'source.tar'
+            with patch.object(hashlib, 'file_digest', side_effect=AssertionError, create=True):
+                for data in (b'', b'x' * (1024 * 1024) + b'last'):
+                    path.write_bytes(data)
+                    self.assertEqual(digest(path), hashlib.sha256(data).hexdigest())
+
     def test_installed_files_and_offline_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve() / 'tool chain'

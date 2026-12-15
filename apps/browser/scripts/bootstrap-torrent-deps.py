@@ -32,8 +32,12 @@ class HttpsOnly(urllib.request.HTTPRedirectHandler):
 
 
 def digest(file):
+    # Xcode 自带的 Python 3.9 尚未提供 hashlib.file_digest。
+    checksum = hashlib.sha256()
     with file.open('rb') as data:
-        return hashlib.file_digest(data, 'sha256').hexdigest()
+        while chunk := data.read(1024 * 1024):
+            checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 def archive(path, url, sha256, offline):
