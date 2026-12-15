@@ -361,6 +361,40 @@ class JobScratch:
         return True
 
 
+def preparation_phase(environment):
+    # 只检查本次作业专用目录中的固定产物。工具输出、路径、下载地址和环境变量不进入日志。
+    root = Path(environment["IOS_CI_ROOT"])
+    scratch = Path(environment["IOS_CI_SCRATCH"])
+    bt = scratch / "mobile-torrent"
+    deps = bt / "deps"
+    build = bt / "build/iphoneos"
+    for marker, phase in (
+        (root / "AegisTorrent", "BT 产物复制与检查"),
+        (build / "build.ninja", "BT Ninja 编译"),
+        (build / "Makefile", "BT Make 编译"),
+        (build, "BT CMake 配置"),
+        (deps / "boost_1_89_0/boost", "BT 工具链检查与配置"),
+        (deps / "dist/boost_1_89_0.tar.bz2", "Boost 解包"),
+        (deps / "source", "Boost 下载与校验"),
+        (deps / "dist/libtorrent-rasterbar-2.1.1.tar.gz", "libtorrent 解包"),
+        (bt, "libtorrent 下载与校验"),
+        (root / "EmbeddedCore/build-manifest.json", "EmbeddedCore 校验与 BT 启动"),
+        (scratch / "ios-stage-timeout", "Go 绑定工具超时"),
+        (scratch / "ios-stage-record", "EmbeddedCore 构建回执"),
+        (scratch / "ios-stage-slices", "EmbeddedCore 切片校验"),
+        (scratch / "ios-stage-bind", "gomobile bind"),
+        (scratch / "ios-stage-tools", "Go 绑定工具安装与验证"),
+        (scratch / "ios-stage-notices", "Go 模块声明校验"),
+        (scratch / "ios-stage-modules", "Go 模块准备"),
+    ):
+        if os.path.lexists(marker):
+            for signal in ("http-403", "http-404", "http-429", "http", "tls", "dns", "timeout", "validation", "io"):
+                if os.path.lexists(bt / ("failure-" + signal)):
+                    return f"{phase} ({signal})"
+            return phase
+    return "EmbeddedCore 初始化与工具链检查"
+
+
 def prepare_embedded_core(shell, worker, environment, cancelled, signal_worker):
     source = Path(environment["IOS_CI_SOURCE"])
     report("EmbeddedCore preparation starting (tool diagnostics withheld)")
@@ -371,6 +405,8 @@ def prepare_embedded_core(shell, worker, environment, cancelled, signal_worker):
         report(f"locked Go setup exited with status {code}")
     if code == 0 and not cancelled():
         code = run_stage([shell, worker], environment, cancelled, signal_worker)
+        if code and not cancelled():
+            report(f"iOS 归档准备失败阶段为 {preparation_phase(environment)}")
     if code is not None:
         report(f"EmbeddedCore preparation exited with status {code}")
     return code

@@ -3,9 +3,12 @@ import hashlib
 import os
 from pathlib import Path
 import runpy
+import socket
+import ssl
 import sys
 import tempfile
 import unittest
+import urllib.error
 from unittest.mock import Mock, patch
 
 SOURCE = Path(__file__).resolve().parents[1]
@@ -13,6 +16,26 @@ BUILD = runpy.run_path(str(SOURCE / 'build.py'))
 
 
 class MobileBuildTests(unittest.TestCase):
+    def test_private_dependency_errors(self):
+        for error, code in [
+                (urllib.error.HTTPError('private', 403, 'private', {}, None), 'http-403'),
+                (urllib.error.HTTPError('private', 503, 'private', {}, None), 'http'),
+                (urllib.error.URLError(ssl.SSLError('private')), 'tls'),
+                (urllib.error.URLError(socket.gaierror('private')), 'dns'),
+                (socket.timeout('private'), 'timeout'),
+                (ValueError('private'), 'validation'),
+                (OSError('private'), 'io')]:
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
+                cache = Path(directory).resolve() / 'mobile-torrent'
+                cache.mkdir()
+                argv = ['build.py', 'iphoneos', str(cache / 'out'), '--cache', str(cache)]
+                with patch.dict(os.environ, {'IOS_CI_SCRATCH': str(cache.parent)}), patch.object(sys, 'argv', argv), \
+                        patch.object(runpy, 'run_path', return_value={'prepare': Mock(side_effect=error)}), \
+                        self.assertRaises(type(error)) as raised:
+                    BUILD['main']()
+                self.assertIs(raised.exception, error)
+                self.assertEqual(list(cache.iterdir()), [cache / ('failure-' + code)])
+
     def test_archive_digest_with_system_python(self):
         digest = runpy.run_path(str(SOURCE.parent / 'scripts/bootstrap-torrent-deps.py'))['digest']
         with tempfile.TemporaryDirectory() as directory:

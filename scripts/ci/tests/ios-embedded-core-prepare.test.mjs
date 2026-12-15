@@ -405,6 +405,20 @@ function assertPrivate({job, trace, foreignTemp, globalPair, globalToolBytes}, s
 const starting = 'EmbeddedCore preparation starting (tool diagnostics withheld)\n';
 const setupExited = code => `locked Go setup exited with status ${code}\n`;
 const exited = code => `EmbeddedCore preparation exited with status ${code}\n`;
+const failedAt = phase => `iOS 归档准备失败阶段为 ${phase}\n`;
+
+function failurePhase(scenario) {
+  if (scenario.startsWith('version-')) return '';
+  if (scenario === 'tidy') return failedAt('Go 模块准备');
+  if (['missing-module', 'wrong-module-notice'].includes(scenario)) return failedAt('Go 模块声明校验');
+  if (['bind', 'redirected-framework', 'unexpected-version'].includes(scenario)) return failedAt('gomobile bind');
+  if (scenario.startsWith('changed-')) return failedAt('EmbeddedCore 切片校验');
+  if (['record', 'metadata-go', 'metadata-commit'].includes(scenario)) return failedAt('EmbeddedCore 构建回执');
+  if (['metadata-xcode', 'metadata-iphoneos', 'metadata-iphonesimulator'].includes(scenario)) {
+    return failedAt('EmbeddedCore 初始化与工具链检查');
+  }
+  return failedAt('Go 绑定工具安装与验证');
+}
 
 for (const [scenario, phase, status] of [
   ['version-failure', 'go version', 42],
@@ -438,7 +452,8 @@ for (const [scenario, phase, status] of [
     assert.ifError(result.error);
     assertPrivate(setup, result.stdout, result.stderr);
     assert.equal(result.status, status, result.stderr);
-    assert.equal(result.stderr, starting + setupExited(scenario.startsWith('version-') ? status : 0) + exited(status));
+    assert.equal(result.stderr, starting + setupExited(scenario.startsWith('version-') ? status : 0) +
+      failurePhase(scenario) + exited(status));
     assert(readFileSync(setup.calls, 'utf8').includes(phase), `fixture must reach ${phase}`);
     assert(!existsSync(join(setup.products, 'build-manifest.json')));
     assert(!existsSync(join(setup.products, 'embedded-core-lock.json')));
@@ -464,12 +479,22 @@ for (const [scenario, status, reachesArchive] of [
   });
 }
 
+test('真机归档准备仅公开下载阶段和白名单错误类别', t => {
+  const setup = fixture(t, 'bt-download');
+  const result = spawnSync('bash', bash, {...setup.options, timeout: fullPreparationTimeoutMs});
+  assert.ifError(result.error);
+  assertPrivate(setup, result.stdout, result.stderr);
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, starting + setupExited(0) + failedAt('Boost 下载与校验 (http-403)') + exited(1));
+});
+
 test('真机归档准备拒绝缺少 BT 依赖声明的产物', t => {
   const setup = fixture(t, 'missing-bt-notices');
   const result = spawnSync('bash', bash, {...setup.options, timeout: fullPreparationTimeoutMs});
   assert.ifError(result.error);
   assertPrivate(setup, result.stdout, result.stderr);
   assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stderr, starting + setupExited(0) + failedAt('BT 产物复制与检查') + exited(1));
   assert(existsSync(join(setup.job, 'AegisTorrent/iphoneos/libAegisTorrent.a')));
   assert(!existsSync(join(setup.job, 'AegisTorrent/AegisTorrentNotices.txt')));
 });

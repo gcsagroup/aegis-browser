@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """以固定源文件清单生成移动端独立下载组件。"""
 import argparse
+from contextlib import suppress
 import os
 from pathlib import Path
 import runpy
 import shutil
+import socket
+import ssl
 import subprocess  # nosec B404 - 只运行已解析的 CMake，参数数组不经过 shell。
 import sys
 import tempfile
+import urllib.error
 
 SOURCE = Path(__file__).resolve().parent
 BROWSER = SOURCE.parent
@@ -82,6 +86,23 @@ def build(target, deps, build_dir, destination, jobs):
     publish(build_dir / name, destination / name)
 
 
+def dependency_failure(error):
+    # 不传递 URL、代理认证、路径或异常内容。只区分能指导归档排查的固定类别。
+    if isinstance(error, urllib.error.HTTPError):
+        return 'http-' + str(error.code) if error.code in (403, 404, 429) else 'http'
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+    if isinstance(error, ssl.SSLError):
+        return 'tls'
+    if isinstance(error, (socket.timeout, TimeoutError)):
+        return 'timeout'
+    if isinstance(error, socket.gaierror):
+        return 'dns'
+    if isinstance(error, ValueError):
+        return 'validation'
+    return 'io'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('platform', choices=['android', 'ios', 'iphoneos', 'iphonesimulator', 'host'])
@@ -96,7 +117,15 @@ def main():
     if args.jobs < 1:
         parser.error('并发数至少为 1')
     bootstrap = runpy.run_path(str(BROWSER / 'scripts/bootstrap-torrent-deps.py'))
-    bootstrap['prepare'](deps, offline=args.offline)
+    try:
+        bootstrap['prepare'](deps, offline=args.offline)
+    except (OSError, ValueError) as error:
+        scratch = os.environ.get('IOS_CI_SCRATCH')
+        if args.platform == 'iphoneos' and scratch and cache == Path(scratch) / 'mobile-torrent':
+            # 磁盘已满等故障可能阻止标记写入，仍应保留最初的错误。
+            with suppress(OSError):
+                (cache / ('failure-' + dependency_failure(error))).mkdir(mode=0o700, exist_ok=True)
+        raise
     targets = ['iphoneos', 'iphonesimulator'] if args.platform == 'ios' else [args.platform]
     for target in targets:
         build(target, deps, cache / 'build', args.output, args.jobs)
