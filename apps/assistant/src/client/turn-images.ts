@@ -1,3 +1,4 @@
+import {uiText} from '../ui-locale.ts';
 import type {ImageAttachmentRef} from '@deepseek-ai/dsh-attachment/types';
 import type {TurnImage} from '../images/public-images.ts';
 import {createImageView} from './image-view.ts';
@@ -20,7 +21,7 @@ export function createTurnImages(document: Document, read: (image: ImageAttachme
         if (!item) {
           const figure = document.createElement('figure'), caption = document.createElement('figcaption'), source = document.createElement('a');
           const view = createImageView(document, image.title, () => read(image.attachment));
-          source.textContent = image.title || '来源网页'; source.href = image.sourceUrl; source.title = image.sourceUrl;
+          source.textContent = image.title || uiText('evidence.sourcePage'); source.href = image.sourceUrl; source.title = image.sourceUrl;
           source.addEventListener('click', event => {event.preventDefault(); openSource(image.sourceUrl);});
           caption.append(source); figure.append(view.element, caption); item = {figure, view}; views.set(id, item);
         }

@@ -169,12 +169,23 @@
       if (["http:", "https:"].includes(u.protocol)) match = u.origin + "/*";
     } catch {}
     return (
-      "// ==UserScript==\n// @name 我的网页增强\n// @namespace aegis.local\n// @version 1.0\n// @match " +
+      "// ==UserScript==\n// @name " +
+      (root.AegisI18n?.t("我的网页增强") ?? "我的网页增强") +
+      "\n// @namespace aegis.local\n// @version 1.0\n// @match " +
       match +
       '\n// @run-at document-end\n// @grant GM_addStyle\n// ==/UserScript==\n\nGM_addStyle("body { line-height: 1.7; }");\n'
     );
   }
+  function scriptOrigin(address) {
+    try {
+      const url = new URL(address);
+      if (url.protocol === "http:" || url.protocol === "https:") return url.origin;
+    } catch {}
+    return "";
+  }
   function prompt(goal, address, platform, source = "", error = "") {
+    // 完整网址只用于浏览器本地授权核对。脚本原文和用户输入不做裁剪。
+    address = scriptOrigin(address);
     return (
       "你为用户编写可查看、编辑的网页用户脚本草稿，不执行代码。只返回完整 .user.js 源码，不加 Markdown 围栏。\n" +
       "平台：" +
@@ -196,6 +207,7 @@
     siteMatches,
     siteRule,
     template,
+    scriptOrigin,
     prompt,
   });
 })(globalThis);

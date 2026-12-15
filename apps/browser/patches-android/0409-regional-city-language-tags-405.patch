@@ -1,0 +1,272 @@
+From e43534658da20d64214977b6e895d69080f8fef9 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 09:53:16 +0000
+Subject: [PATCH] =?UTF-8?q?Android=20=E5=9F=8E=E5=B8=82=E8=AF=AD=E8=A8=80?=
+ =?UTF-8?q?=E4=BD=BF=E7=94=A8=E5=AE=8C=E6=95=B4=E5=9C=B0=E5=8C=BA=E6=A0=87?=
+ =?UTF-8?q?=E7=AD=BE=E5=B9=B6=E5=85=BC=E5=AE=B9=E6=97=A7=E5=86=85=E7=BD=AE?=
+ =?UTF-8?q?=E5=9F=8E=E5=B8=82=EF=BC=88405=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/page_info/PageInfoViewTest.java   |  6 +--
+ chrome/browser/aegis/aegis_service.cc         | 52 ++++++++++++++++++-
+ .../browser/aegis/aegis_service_unittest.cc   | 18 +++++++
+ .../ui/webui/help/aegis_github_update.h       |  4 +-
+ .../values/aegis_site_content_language.xml    | 24 ++++-----
+ .../site_settings/SiteRegionSettings.java     | 23 +++++---
+ 6 files changed, 102 insertions(+), 25 deletions(-)
+
+diff --git a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
+index d9de0ecd705b48948650670e15b257d80acd9434..fea0d6b1c8b68801007f7e65bdd3b158b3c54a40 100644
+--- a/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
++++ b/chrome/android/javatests/src/org/chromium/chrome/browser/page_info/PageInfoViewTest.java
+@@ -1119,7 +1119,7 @@ public class PageInfoViewTest {
+         onViewWaiting(allOf(withText(R.string.aegis_region_advanced), isDisplayed()))
+                 .perform(click());
+         onViewWaiting(allOf(withText(R.string.aegis_region_lang), isDisplayed())).perform(click());
+-        String chosen = before.equals("de") ? "ja" : "de";
++        String chosen = before.equals("en-GB") ? "en-US" : "en-GB";
+         onView(
+                         androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(
+                                 android.widget.AutoCompleteTextView.class))
+@@ -1138,7 +1138,7 @@ public class PageInfoViewTest {
+                 """
+                 (async () => {
+                     const workerUrl = URL.createObjectURL(new Blob([
+-                        "onmessage=()=>postMessage([navigator.language,new Intl.NumberFormat().resolvedOptions().locale])"
++                        "onmessage=()=>postMessage([navigator.language,navigator.languages[0],new Intl.NumberFormat().resolvedOptions().locale])"
+                     ], {type:"text/javascript"}));
+                     const worker = new Worker(workerUrl);
+                     try {
+@@ -1147,7 +1147,7 @@ public class PageInfoViewTest {
+                             worker.postMessage(1);
+                         });
+                         domAutomationController.send(
+-                            [navigator.language,new Intl.NumberFormat().resolvedOptions().locale,...result]
++                            [navigator.language,navigator.languages[0],new Intl.NumberFormat().resolvedOptions().locale,...result]
+                                 .every(language => language === '%s'));
+                     } finally { worker.terminate(); URL.revokeObjectURL(workerUrl); }
+                 })();
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index 9ce1fec1318f12de4e7a34e7f86fcf3639a74ccf..fb1e2d6515a3535a3008d6f5c0050f78639f4573 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -1153,7 +1153,57 @@ std::string AegisService::SiteContentLanguage(const GURL& url) const {
+     return {};
+   }
+   const auto* value = rules.FindString(url.host());
+-  return value && IsSupportedSiteLanguage(*value) ? *value : std::string();
++  if (!value || !IsSupportedSiteLanguage(*value)) {
++    return {};
++  }
++  if (value->size() != 2) {
++    return *value;
++  }
++
++  // 仅兼容旧版内置城市的完整快照。自定义预设、手动语言及改过的坐标不推断地区。
++  // 在读取时解析，让升级后首次导航、网页脚本和面板取到相同的标签。
++  const std::string metadata = SiteRegionMetadata(url);
++  if (metadata.empty()) {
++    return *value;
++  }
++  auto city = base::JSONReader::ReadDict(metadata, base::JSON_PARSE_RFC);
++  if (!city) {
++    return *value;
++  }
++  const auto* id = city->FindString("id");
++  const auto* lang = city->FindString("lang");
++  const auto* zone = city->FindString("zone");
++  const auto* location = city->FindString("location");
++  if (!id || !lang || !zone || !location || *lang != *value) {
++    return *value;
++  }
++  static constexpr struct {
++    std::string_view id;
++    std::string_view zone;
++    std::string_view location;
++    std::string_view tag;
++  } kLegacyCities[] = {
++      {"city-3", "Asia/Tokyo", "35.681,139.767", "ja-JP"},
++      {"city-4", "Asia/Seoul", "37.566,126.978", "ko-KR"},
++      {"city-5", "Asia/Singapore", "1.352,103.82", "en-SG"},
++      {"city-6", "Europe/London", "51.507,-0.128", "en-GB"},
++      {"city-7", "Europe/Paris", "48.857,2.352", "fr-FR"},
++      {"city-8", "Europe/Berlin", "52.52,13.405", "de-DE"},
++      {"city-9", "Africa/Cairo", "30.044,31.236", "en-EG"},
++      {"city-10", "Africa/Johannesburg", "-26.205,28.05", "en-ZA"},
++      {"city-11", "America/New_York", "40.713,-74.006", "en-US"},
++      {"city-12", "America/Los_Angeles", "34.052,-118.244", "en-US"},
++      {"city-13", "America/Mexico_City", "19.433,-99.133", "es-MX"},
++      {"city-14", "Australia/Sydney", "-33.869,151.209", "en-AU"},
++  };
++  for (const auto& old : kLegacyCities) {
++    if (*id == old.id && *lang == old.tag.substr(0, 2) &&
++        *zone == old.zone && *location == old.location &&
++        SiteTimeZone(url) == old.zone && SiteLocation(url) == old.location) {
++      return std::string(old.tag);
++    }
++  }
++  return *value;
+ }
+ 
+ bool AegisService::SetSiteContentLanguage(const GURL& url,
+diff --git a/chrome/browser/aegis/aegis_service_unittest.cc b/chrome/browser/aegis/aegis_service_unittest.cc
+index 372c8774a3d9686d5d8ea3aa4e071bdca86e44ef..fb6ce8036d23fa73d184cce2bedbbf78fb223943 100644
+--- a/chrome/browser/aegis/aegis_service_unittest.cc
++++ b/chrome/browser/aegis/aegis_service_unittest.cc
+@@ -119,6 +119,24 @@ TEST_F(AegisServiceModelSettingsTest,
+   EXPECT_TRUE(service()->SiteContentLanguage(shop).empty());
+ }
+ 
++TEST_F(AegisServiceModelSettingsTest, SiteLanguageOnlyUpgradesLegacyCity) {
++  const GURL url("https://region.example.test/");
++  constexpr char kLondon[] =
++      R"({"id":"city-6","lang":"en","zone":"Europe/London","location":"51.507,-0.128"})";
++  constexpr char kManual[] =
++      R"({"id":"custom","lang":"en","zone":"Europe/London","location":"51.507,-0.128"})";
++  ASSERT_TRUE(service()->ApplySiteRegion(url, kLondon, "en", "Europe/London",
++                                         "51.507,-0.128"));
++  EXPECT_EQ("en-GB", service()->SiteContentLanguage(url));
++  ASSERT_TRUE(service()->SetSiteLocation(url, "51,-1"));
++  EXPECT_EQ("en", service()->SiteContentLanguage(url));
++  ASSERT_TRUE(service()->ApplySiteRegion(url, kManual, "en", "Europe/London",
++                                         "51.507,-0.128"));
++  EXPECT_EQ("en", service()->SiteContentLanguage(url));
++  ASSERT_TRUE(service()->SetSiteContentLanguage(url, "en-AU"));
++  EXPECT_EQ("en-AU", service()->SiteContentLanguage(url));
++}
++
+ class CountingAegisServiceObserver : public AegisServiceObserver {
+  public:
+   void OnAegisStateChanged() override { ++change_count_; }
+diff --git a/chrome/browser/ui/webui/help/aegis_github_update.h b/chrome/browser/ui/webui/help/aegis_github_update.h
+index fd54ab1eb3a1bc7e1230d9944acf63f023ab01c5..a9f0e013e1cc86ad8187a0f41d1447ba86cd0593 100644
+--- a/chrome/browser/ui/webui/help/aegis_github_update.h
++++ b/chrome/browser/ui/webui/help/aegis_github_update.h
+@@ -21,8 +21,8 @@ class SimpleURLLoader;
+ 
+ namespace aegis {
+ // 产品版本独立于 Chromium 内核版本；发布 tag 使用对应产品版本。
+-inline constexpr char kProductVersion[] = "10.2.0.404";
+-inline constexpr char kProductVersionLabel[] = "Ver 10.2 (404)";
++inline constexpr char kProductVersion[] = "10.2.0.405";
++inline constexpr char kProductVersionLabel[] = "Ver 10.2 (405)";
+ inline constexpr char kReleaseAPI[] =
+     "https://api.github.com/repos/gcsagroup/aegis-browser/releases/latest";
+ inline constexpr char kReleasePage[] =
+diff --git a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+index f12818beb44cd8daea2586b871e998214a1c96b9..a24c265ed4998f23d436e5bc95d18ee48952e9e7 100644
+--- a/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
++++ b/components/browser_ui/site_settings/android/java/res/values/aegis_site_content_language.xml
+@@ -46,18 +46,18 @@
+         <item></item>
+         <item>zh-CN</item>
+         <item>zh-TW</item>
+-        <item>ja</item>
+-        <item>ko</item>
+-        <item>en</item>
+-        <item>en</item>
+-        <item>fr</item>
+-        <item>de</item>
+-        <item>en</item>
+-        <item>en</item>
+-        <item>en</item>
+-        <item>en</item>
+-        <item>es</item>
+-        <item>en</item>
++        <item>ja-JP</item>
++        <item>ko-KR</item>
++        <item>en-SG</item>
++        <item>en-GB</item>
++        <item>fr-FR</item>
++        <item>de-DE</item>
++        <item>en-EG</item>
++        <item>en-ZA</item>
++        <item>en-US</item>
++        <item>en-US</item>
++        <item>es-MX</item>
++        <item>en-AU</item>
+     </string-array>
+     <string name="aegis_site_fingerprint">Site fingerprint protection</string>
+     <string-array name="aegis_site_fingerprint_choices">
+diff --git a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+index 02e087490845050991d125eb89d2426be3793af3..b4c0caa1cefb8a5392938fe365a097f82eccb48e 100644
+--- a/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
++++ b/components/browser_ui/site_settings/android/java/src/org/chromium/components/browser_ui/site_settings/SiteRegionSettings.java
+@@ -26,6 +26,7 @@ import java.util.ArrayList;
+ import java.util.Arrays;
+ import java.util.HashSet;
+ import java.util.LinkedHashMap;
++import java.util.LinkedHashSet;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+@@ -239,7 +240,15 @@ public final class SiteRegionSettings {
+     private String languageLabel(String value) {
+         if (value.isEmpty()) return fallback("");
+         String label = Locale.forLanguageTag(value).getDisplayName();
+-        return label.isEmpty() ? value : label + " · " + value;
++        return label.isEmpty() ? value : value + " · " + label;
++    }
++
++    // 优先列出内置城市实际使用的地区标签，继续允许直接输入其他标签或旧短码。
++    private List<String> languageChoices() {
++        Set<String> options = new LinkedHashSet<>();
++        for (Region city : builtins) options.add(city.lang);
++        options.addAll(delegate.getSiteContentLanguageTags());
++        return new ArrayList<>(options);
+     }
+ 
+     private String indicator(boolean open) {
+@@ -348,8 +357,7 @@ public final class SiteRegionSettings {
+                 break;
+             }
+         }
+-        String language = applied.lang.isEmpty() ? fallback("")
+-                : Locale.forLanguageTag(applied.lang).getDisplayName();
++        String language = fallback(applied.lang);
+         String zone = applied.zone.isEmpty() ? fallback("")
+                 : android.icu.text.TimeZoneNames.getInstance(Locale.getDefault()).getDisplayName(
+                         applied.zone, android.icu.text.TimeZoneNames.NameType.LONG_GENERIC,
+@@ -438,7 +446,7 @@ public final class SiteRegionSettings {
+             addSummary(
+                     panel,
+                     R.string.aegis_region_lang,
+-                    languageLabel(applied.lang),
++                    fallback(applied.lang),
+                     R.string.aegis_region_zone,
+                     fallback(applied.zone));
+             String[] coordinates = applied.location.split(",", -1);
+@@ -519,7 +527,7 @@ public final class SiteRegionSettings {
+                                 textField(
+                                         R.string.aegis_region_lang,
+                                         draft.lang,
+-                                        delegate.getSiteContentLanguageTags(),
++                                        languageChoices(),
+                                         value -> {
+                                             String tag = canonicalTag(value);
+                                             if (tag == null) return false;
+@@ -637,7 +645,8 @@ public final class SiteRegionSettings {
+                                             ? s(R.string.aegis_region_presets)
+                                             : array(R.array.aegis_region_continents)[r.group])
+                                     + " · "
+-                                    + r.name;
++                                    + r.name
++                                    + (r.lang.isEmpty() ? "" : " · " + r.lang);
+         }
+         show(
+                 dialog(R.string.aegis_region_city_quick)
+@@ -877,7 +886,7 @@ public final class SiteRegionSettings {
+                         form,
+                         R.string.aegis_region_lang,
+                         original.lang,
+-                        delegate.getSiteContentLanguageTags());
++                        languageChoices());
+         EditText zone = input(form, R.string.aegis_region_zone, original.zone, sortedZones());
+         pairLastFields(form);
+         LinearLayout coordinates = new LinearLayout(context);
+-- 
+2.43.0
+

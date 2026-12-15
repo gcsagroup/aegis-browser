@@ -7,6 +7,7 @@ import re
 import socket
 import threading
 import time
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from http.client import HTTPConnection
 from pathlib import Path
@@ -37,6 +38,7 @@ class Handler(BaseHTTPRequestHandler):
     drop_lock = threading.Lock()
     request_counts = {}
     watch_count = 0
+    status_counts = {}
     request_lock = threading.Lock()
 
     @classmethod
@@ -68,6 +70,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?", 1)[0]
         query = parse_qs(urlsplit(self.path).query)
+        if path == "/web-application/setup":
+            return self.respond(200, '<!doctype html><link rel="manifest" href="/web-application/app.webmanifest">'
+                                '<meta name="viewport" content="width=device-width"><h1>网页应用示例</h1>',
+                                "text/html; charset=utf-8")
+        if path == "/web-application/app.webmanifest":
+            return self.respond(200, {"name": "资料速查", "id": "/web-application/",
+                                      "start_url": "start?token=do-not-save&mode=reader", "scope": "./",
+                                      "display": "standalone"}, "application/manifest+json")
+        if path == "/web-application/start":
+            if query != {"mode": ["reader"]}:
+                return self.respond(400, "非预期的启动参数")
+            return self.respond(200, '<!doctype html><meta name="viewport" content="width=device-width">'
+                                '<h1>资料速查已启动</h1>', "text/html; charset=utf-8")
         if path == "/file-viewer/meeting.docx":
             sample = Path(__file__).resolve().parents[1] / "Tests/Fixtures/file-viewer/meeting.docx"
             return self.respond(200, sample.read_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -129,6 +144,25 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
             </script>''', "text/html; charset=utf-8", {"Cache-Control": "no-store"})
         if path == "/security/worker":
             return self.respond(200, "onmessage=()=>{let result={offscreen:typeof OffscreenCanvas!=='undefined'};try{const c=new OffscreenCanvas(4,4);c.getContext('2d').getImageData(0,0,1,1);result.readable=true;}catch{result.readable=false;}postMessage(result)};", "application/javascript")
+        if path == "/ocr-parity":
+            return self.respond(200, '<!doctype html><meta name="viewport" content="width=device-width">'
+                                '<p style="font: bold 44px Arial">ORDER 6519</p>', "text/html; charset=utf-8")
+        if path == "/site-agent-redirect":
+            return self.respond(302, "", "text/plain", {"Location": f"http://localhost:{self.server.server_port}/site-agent"})
+        if path == "/site-agent":
+            agent = escape(self.headers.get("User-Agent", ""))
+            return self.respond(200, f'<!doctype html><meta charset="utf-8"><p id="agent">{agent}</p>',
+                                "text/html; charset=utf-8", {"Cache-Control": "no-store"})
+        if path == "/site-language-check":
+            received = escape(self.headers.get("Accept-Language", ""))
+            return self.respond(200, """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>本站语言读数</title><style>body{font:18px system-ui;margin:24px}</style><h1>本站语言读数</h1>
+<p id="language"></p><p id="languages"></p><p>Accept-Language """ + received + """</p><p id="zone"></p>
+<script>
+document.querySelector("#language").textContent = "navigator.language " + navigator.language;
+document.querySelector("#languages").textContent = "navigator.languages " + navigator.languages.join(",");
+document.querySelector("#zone").textContent = "时区 " + new Intl.DateTimeFormat().resolvedOptions().timeZone;
+</script>""", "text/html; charset=utf-8", {"Cache-Control": "no-store"})
         if path == "/site-location-check":
             return self.respond(200, """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>本站定位读数</title><style>body{font:20px system-ui;margin:24px}button{font:inherit;padding:10px}</style>
@@ -152,6 +186,8 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
             return self.respond(200, "这是文件预览验收资料。", "text/plain; charset=utf-8")
         if path == "/article-two":
             return self.respond(200, SECOND, "text/html; charset=utf-8")
+        if path == "/watch-product":
+            return self.respond(200, "<main>USD 19.99 · In stock</main>", "text/html; charset=utf-8")
         if path == "/sensitive":
             return self.respond(200, "<main>测试登录页</main><input type=password value='private'>", "text/html; charset=utf-8")
         if path == "/download.bin":
@@ -201,6 +237,16 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
             return
         if path == "/preferences":
             return self.respond(200, '<!doctype html><title>JavaScript disabled</title><main id="status">JavaScript disabled</main><script>document.title="JavaScript enabled";document.getElementById("status").textContent="JavaScript enabled";</script>', mime="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
+        if re.fullmatch(r"/watch-status/[A-F0-9-]{36}", path):
+            with self.request_lock:
+                if len(Handler.status_counts) >= 1024 and path not in Handler.status_counts:
+                    Handler.status_counts.clear()
+                count = Handler.status_counts.get(path, 0)
+                Handler.status_counts[path] = count + 1
+            sequence = (200, 404, 404, 503, 200)
+            code = sequence[min(count, len(sequence) - 1)]
+            return self.respond(code, f'<!doctype html><title>HTTP {code}</title><main>HTTP {code}</main>',
+                                mime="text/html; charset=utf-8", headers={"Cache-Control": "no-store"})
         if path == "/watch":
             with self.request_lock:
                 Handler.watch_count += 1
@@ -234,6 +280,17 @@ window.addEventListener('copy',e=>{window.copyBlocked=true;e.preventDefault();})
                 content = value["contents"][-1]["parts"][0]["text"]
             else:
                 content = value["messages"][-1]["content"]
+            if model == "aegis-simulator-fixture" and "AEGIS_SCRIPT_TRIAL" in content:
+                # 验证真实请求只附带网站来源，不能携带私密页面的查询参数。
+                if ("网站来源：http://127.0.0.1:8768" not in content
+                        or "DO_NOT_FORWARD" in content or "@match http://127.0.0.1:8768/*" not in content):
+                    return self.respond(400, {"error": "脚本请求的页面范围不符"})
+                source = ("// ==UserScript==\n// @name AI UI acceptance\n"
+                          "// @match http://127.0.0.1:8768/enhancements/*\n"
+                          "// @grant none\n// ==/UserScript==\n"
+                          "document.querySelector('h1').textContent='AI_SCRIPT_APPLIED';")
+                result = json.dumps({"source": source, "summary": "AI_SCRIPT_DRAFT"})
+                return self.respond(200, {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": result}}]})
             if model == "aegis-simulator-fixture" and "AEGIS_READING_TRANSLATION" in content and "城市绿地观察" in content:
                 result = json.dumps({"translation": "Urban green space survey. Qinglin Park covers 12 hectares, opens daily from 06:00 to 21:00, and has 3 kilometres of trails. Plans include 40 trees and two drinking fountains. No budget is provided."})
                 return self.respond(200, {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": result}}]})
@@ -292,13 +349,13 @@ def self_test():
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     # 仅连接刚启动的本机服务，不接受 URL，也不自动跟随重定向。
-    def request(method, path, body=None):
+    def request(method, path, body=None, headers=None, expected=200):
         connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
         try:
-            connection.request(method, path, body=body, headers={"Content-Type": "application/json"})
+            connection.request(method, path, body=body, headers=headers or {"Content-Type": "application/json"})
             response = connection.getresponse()
             data = response.read()
-            if response.status != 200:
+            if response.status != expected:
                 raise RuntimeError(f"验收请求失败：{path} HTTP {response.status}")
             return data
         finally:
@@ -307,6 +364,8 @@ def self_test():
     try:
         if "城市绿地观察" not in request("GET", "/article").decode():
             raise RuntimeError("文章内容不匹配")
+        if "Accept-Language en-GB" not in request("GET", "/site-language-check", headers={"Accept-Language": "en-GB"}).decode():
+            raise RuntimeError("语言请求头不匹配")
         if request("GET", "/download.bin") != PAYLOAD:
             raise RuntimeError("下载内容不匹配")
         if json.loads(request("GET", "/v1/models"))["data"][0]["id"] != "aegis-simulator-fixture":
@@ -344,6 +403,8 @@ def self_test():
                 raise AssertionError("结构化模型响应无效")
         if "JavaScript enabled" not in request("GET", "/preferences").decode():
             raise AssertionError("脚本设置网页缺失")
+        for code in (200, 404, 404, 503, 200, 200):
+            request("GET", "/watch-status/" + "A" * 36, expected=code)
         if request("GET", "/watch") == request("GET", "/watch"):
             raise AssertionError("网页更新样例未变化")
         if "fixtureReady" not in request("GET", "/security/resources?case=SECURITY_SELF_TEST").decode():
@@ -354,7 +415,7 @@ def self_test():
         for route in ("login", "safe", "dynamic", "canvas"):
             if "<title>" not in request("GET", "/security/" + route).decode():
                 raise AssertionError("安全页面样例缺失")
-        print("SIMULATOR_FIXTURE_SELF_TEST=PASS cases=20")
+        print("SIMULATOR_FIXTURE_SELF_TEST=PASS cases=21")
     finally:
         server.shutdown()
         server.server_close()

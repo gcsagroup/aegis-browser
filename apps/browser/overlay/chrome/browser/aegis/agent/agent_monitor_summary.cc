@@ -260,7 +260,8 @@ std::optional<std::string> BuildAgentMonitorNumericSummary(
   }
   // 不把两个片段强行解释为同一字段，更不推断价格、页码或指标名称。
   std::string text;
-  if (locale == "zh-TW" || locale == "zh-HK" || locale == "zh-Hant") {
+  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
     text = "數字片段變化：移除「" + *removed + "」，新增「" + *added +
            "」；具體含義尚未判定。";
   } else if (base::StartsWith(locale, "zh")) {

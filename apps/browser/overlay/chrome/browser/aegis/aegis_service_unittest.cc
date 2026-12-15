@@ -399,6 +399,36 @@ TEST_F(AegisServiceModelSettingsTest,
 }
 
 TEST_F(AegisServiceModelSettingsTest,
+       BounceDetailsOnlyExposeRegistrableSitesInRegularSession) {
+  auto* regular = service();
+  regular->RecordBounceClear("cdn.redirect.example", "news.start.example",
+                             "shop.end.example");
+  auto events = regular->RecentPrivacyEvents();
+  ASSERT_EQ(1u, events.size());
+  EXPECT_EQ("redirect.example", events.front().display_domain);
+  EXPECT_EQ((std::vector<std::string>{"start.example", "end.example"}),
+            events.front().details);
+  regular->RecordBounceClear("other.example", "start.example/path?token=test",
+                             "end.example");
+  regular->RecordBounceClear("ip.example", "start.example", "192.0.2.1");
+  regular->RecordBounceClear("missing.example", "", "end.example");
+  events = regular->RecentPrivacyEvents();
+  ASSERT_EQ(4u, events.size());
+  for (const auto& event : events) {
+    if (event.display_domain != "redirect.example")
+      EXPECT_TRUE(event.details.empty());
+  }
+  auto* priv = AegisServiceFactory::GetForProfile(
+      profile()->GetPrimaryOTRProfile(/*create_if_needed=*/true));
+  ASSERT_TRUE(priv);
+  priv->RecordBounceClear("redirect.example", "a.example", "b.example");
+  const auto private_events = priv->RecentPrivacyEvents();
+  ASSERT_EQ(1u, private_events.size());
+  EXPECT_TRUE(private_events.front().details.empty());
+  EXPECT_EQ(4u, regular->RecentPrivacyEvents().size());
+}
+
+TEST_F(AegisServiceModelSettingsTest,
        IncognitoDisablesAiControlWithoutAutomaticReenable) {
   AegisService* regular = service();
   ASSERT_TRUE(regular->IsAiControlAvailable());

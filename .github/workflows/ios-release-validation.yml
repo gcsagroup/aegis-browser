@@ -323,6 +323,7 @@ jobs:
           cache: false
       - name: Fresh archive and cloud export without Distribution P12
         env:
+          AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
           AEGIS_ASC_KEY_ID: ${{ secrets.AEGIS_ASC_KEY_ID }}
           AEGIS_ASC_ISSUER_ID: ${{ secrets.AEGIS_ASC_ISSUER_ID }}
           AEGIS_ASC_KEY_BASE64: ${{ secrets.AEGIS_ASC_KEY_BASE64 }}

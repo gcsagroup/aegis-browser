@@ -5,13 +5,16 @@ public struct ContentFilterCompilation: Codable, Sendable {
     public let networkCount: Int
     public let cosmeticCount: Int
     public let skippedCount: Int
+    // 旧缓存没有这些字段，沿用原有网页规则直到下一次成功更新。
+    var popupHosts: Set<String>?
+    var allowedPopupHosts: Set<String>?
     public var ruleCount: Int { networkCount + cosmeticCount }
 }
 
 /// 将可准确表达的订阅规则转换成 WebKit 数据规则；不下载或执行脚本。
 public enum ContentFilterCompiler {
     private static let resourceTypes = ["script", "image", "style-sheet", "font", "raw", "media", "svg-document", "ping"]
-    private static let typeMap = ["script": "script", "image": "image", "stylesheet": "style-sheet", "font": "font", "xmlhttprequest": "raw", "media": "media", "ping": "ping", "other": "raw"]
+    private static let typeMap = ["script": "script", "image": "image", "stylesheet": "style-sheet", "font": "font", "xmlhttprequest": "raw", "xhr": "raw", "css": "style-sheet", "media": "media", "ping": "ping", "other": "raw"]
 
     public static func compile(_ sources: [String]) throws -> ContentFilterCompilation {
         guard sources.reduce(0, { $0 + $1.utf8.count }) <= 12_000_000 else { throw ContentFilterError.tooLarge }
@@ -22,12 +25,16 @@ public enum ContentFilterCompiler {
             return String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
         })
         var blocks: [[String: Any]] = [], exceptions: [[String: Any]] = [], cosmetics: [[String: Any]] = []
+        var popupHosts = Set<String>(), allowedPopupHosts = Set<String>()
         var seen = Set<String>(), skipped = 0
         for raw in lines {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("!") || line.hasPrefix("[") { continue }
             guard line.utf8.count <= 4096 else { skipped += 1; continue }
-            if let rule = cosmetic(line, exceptions: cosmeticExceptions) {
+            if let host = popupHost(line) {
+                if line.hasPrefix("@@") { allowedPopupHosts.insert(host) } else { popupHosts.insert(host) }
+                guard popupHosts.count + allowedPopupHosts.count <= 150_000 else { throw ContentFilterError.tooLarge }
+            } else if let rule = cosmetic(line, exceptions: cosmeticExceptions) {
                 let key = String(data: try JSONSerialization.data(withJSONObject: rule, options: [.sortedKeys]), encoding: .utf8)!
                 if seen.insert(key).inserted { cosmetics.append(rule) }
             } else if let rule = network(line) {
@@ -41,7 +48,8 @@ public enum ContentFilterCompiler {
         let rules = cosmetics + blocks + exceptions
         guard !rules.isEmpty else { throw ContentFilterError.empty }
         let json = String(data: try JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys]), encoding: .utf8)!
-        return ContentFilterCompilation(json: json, networkCount: blocks.count + exceptions.count, cosmeticCount: cosmetics.count, skippedCount: skipped)
+        return ContentFilterCompilation(json: json, networkCount: blocks.count + exceptions.count + popupHosts.count + allowedPopupHosts.count,
+            cosmeticCount: cosmetics.count, skippedCount: skipped, popupHosts: popupHosts, allowedPopupHosts: allowedPopupHosts)
     }
 
     private static func cosmetic(_ line: String, exceptions: Set<String>) -> [String: Any]? {
@@ -58,6 +66,15 @@ public enum ContentFilterCompiler {
         return ["trigger": trigger, "action": ["type": "css-display-none", "selector": selector]]
     }
 
+    // 只匹配完整主机规则。含来源或第三方条件的弹窗规则不能扩大到普通导航。
+    private static func popupHost(_ line: String) -> String? {
+        guard line.hasSuffix("^$popup") else { return nil }
+        let prefix = line.hasPrefix("@@") ? "@@||" : "||"
+        guard line.hasPrefix(prefix) else { return nil }
+        let host = String(line.dropFirst(prefix.count).dropLast("^$popup".count))
+        return validHost(host) ? host.lowercased() : nil
+    }
+
     private static func network(_ input: String) -> [String: Any]? {
         var line = input
         let exception = line.hasPrefix("@@")
@@ -70,11 +87,12 @@ public enum ContentFilterCompiler {
         if segments.count == 2 {
             for option in segments[1].split(separator: ",") {
                 let value = String(option)
-                if value == "third-party" { trigger["load-type"] = ["third-party"] }
-                else if value == "~third-party" { trigger["load-type"] = ["first-party"] }
+                if value == "third-party" || value == "3p" || value == "~1p" { trigger["load-type"] = ["third-party"] }
+                else if value == "~third-party" || value == "1p" || value == "~3p" { trigger["load-type"] = ["first-party"] }
                 else if value == "match-case" { trigger["url-filter-is-case-sensitive"] = true }
-                else if value.hasPrefix("domain=") {
-                    guard let domains = domainConstraints(value.dropFirst(7).split(separator: "|").map(String.init)) else { return nil }
+                else if value.hasPrefix("domain=") || value.hasPrefix("from=") {
+                    guard trigger["if-domain"] == nil, trigger["unless-domain"] == nil,
+                          let domains = domainConstraints(value.dropFirst(value.hasPrefix("from=") ? 5 : 7).split(separator: "|").map(String.init)) else { return nil }
                     trigger.merge(domains) { _, new in new }
                 } else if let type = typeMap[value] { included.append(type) }
                 else if value.hasPrefix("~"), let type = typeMap[String(value.dropFirst())] { excluded.insert(type) }

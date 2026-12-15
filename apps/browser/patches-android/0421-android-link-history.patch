@@ -1,0 +1,585 @@
+From a748134350ca074fafa265e3cf275ef677d9d313 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:32:00 +0800
+Subject: [PATCH] Android 资料同步增加按需加密同步历史与阅读清单
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+
+diff --git a/chrome/browser/resources/aegis/account_bookmark_sync.js b/chrome/browser/resources/aegis/account_bookmark_sync.js
+index 7d44a4655ea8a772ab5319aa9a2982cc04be0913..575f665a57849f6984fccbd926b0c6634b552e9f 100644
+--- a/chrome/browser/resources/aegis/account_bookmark_sync.js
++++ b/chrome/browser/resources/aegis/account_bookmark_sync.js
+@@ -1,7 +1,6 @@
+ // 移动端只追加用户勾选的普通网页，保留云端目录、顺序及未选择的本机内容。
+ import { collectionCall } from "./account_version.js";
+ 
+-const collection = "bookmark_tree";
+ const limit = 2 * 1024 * 1024;
+ const utf8 = new TextEncoder();
+ const reserved = new Set([
+@@ -78,7 +77,7 @@
+ }
+ 
+ // 与桌面 account_crypto.js 的 v2 加密信封一致，主密钥不进入设置页。
+-async function crypt(call, user, envelope, tree) {
++async function crypt(call, user, collection, envelope, tree) {
+   const writing = tree !== undefined;
+   const input = writing ? utf8.encode(JSON.stringify(tree)) : null;
+   if (!writing) requireValid(typeof envelope === "string" && envelope.length <= 4 * Math.ceil(limit / 3));
+@@ -108,41 +107,98 @@
+   return JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(plain));
+ }
+ 
+-export async function compareBookmarks(call, user) {
+-  const input = { account: user.id, collection };
++// 与桌面共用从 1601 年开始的微秒键。完整的时间戳不能经过 JavaScript Number。
++function collectionPlan(kind, local, tree) {
++  const history = kind === "history_tabs";
++  const object = item => item !== null && typeof item === "object" && !Array.isArray(item);
++  requireValid(object(local) && object(tree));
++  if (history) requireValid(Object.keys(tree).length === 1 && object(tree.visits), "legacy");
++  const source = history ? tree.visits : tree;
++  function parse(rows) {
++    const items = new Map();
++    for (const [key, value] of Object.entries(rows)) {
++      let id = key, url = key, title, detail;
++      if (history) {
++        const match = /^([0-9]{1,19}) (.+)$/.exec(key);
++        requireValid(match && typeof value === "string");
++        const micros = BigInt(match[1]) - 11644473600000000n;
++        if (micros < 0n || micros > BigInt(Date.now() + 300000) * 1000n) continue;
++        const address = URL.parse(match[2]);
++        if (!address || !webURL({url: match[2]})) continue;
++        address.search = "";
++        address.hash = "";
++        url = address.href;
++        id = match[1] + " " + url;
++        title = value;
++        detail = new Date(Number(micros / 1000n)).toLocaleString();
++      } else {
++        requireValid(object(value) && typeof value.title === "string" && typeof value.read === "boolean" &&
++          Object.keys(value).length === 2);
++        if (webURL({url}) !== url || url.includes("?") || url.includes("#")) continue;
++        title = value.title;
++        detail = value.read;
++      }
++      requireValid(utf8.encode(title).length <= 65536);
++      if (!items.has(id)) items.set(id, {id, title, url, detail, value});
++    }
++    return items;
++  }
++  const left = parse(local), right = parse(source);
++  const additions = (a, b) => [...a.values()].filter(item => !b.has(item.id));
++  return {upload: additions(left, right), download: additions(right, left)};
++}
++
++async function verifyAccount(call, user) {
+   const identity = await call("session");
+   requireValid(identity.id === user.id && identity.origin === user.origin, "signin");
+-  const local = await call("bookmarkProfile", input);
++}
++
++export async function compareBookmarks(call, user, collection = "bookmark_tree") {
++  requireValid(["bookmark_tree", "reading_list", "history_tabs"].includes(collection));
++  const bookmarks = collection === "bookmark_tree";
++  const input = { account: user.id, collection };
++  await verifyAccount(call, user);
++  const local = await call(bookmarks ? "bookmarkProfile" : "collectionProfile", input);
+   const remote = await collectionCall(call, "read", input);
+   let tree;
+   if (remote.version === 0) {
+     requireValid(!remote.envelope);
+-    const legacy = await collectionCall(call, "read", {...input, collection: "bookmarks"});
+-    requireValid(legacy.version === 0 && !legacy.envelope, "legacy");
+-    tree = { bar: [], other: [], mobile: [] };
++    if (bookmarks) {
++      const legacy = await collectionCall(call, "read", {...input, collection: "bookmarks"});
++      requireValid(legacy.version === 0 && !legacy.envelope, "legacy");
++      tree = { bar: [], other: [], mobile: [] };
++    } else tree = collection === "history_tabs" ? {visits: {}} : {};
+   } else {
+-    tree = await crypt(call, user, remote.envelope);
+-  }
+-  return { local, remote, tree, ...mobilePlan(local, tree) };
++    tree = await crypt(call, user, collection, remote.envelope);
++  }
++  const diff = bookmarks ? mobilePlan(local, tree) : collectionPlan(collection, local, tree);
++  return { local, remote, tree, account: user.id, origin: user.origin, collection, ...diff };
+ }
+ 
+ export async function commitBookmarks(call, user, preview, selected) {
++  requireValid(preview.account === user.id && preview.origin === user.origin, "signin");
++  const { collection } = preview;
++  const bookmarks = collection === "bookmark_tree";
+   const input = { account: user.id, collection };
+-  const current = await compareBookmarks(call, user);
++  const current = await compareBookmarks(call, user, collection);
+   requireValid(current.remote.version === preview.remote.version &&
+     current.remote.envelope === preview.remote.envelope &&
+     JSON.stringify(current.local) === JSON.stringify(preview.local), "conflict");
+   const upload = current.upload.filter(row => selected.has(row.id));
+   const download = current.download.filter(row => selected.has(row.id));
+-  requireValid(upload.length + download.length > 0);
++  requireValid(upload.length + download.length === selected.size && selected.size > 0);
++  const entries = rows => Object.fromEntries(rows.map(row => [row.id, row.value]));
+   if (upload.length) {
+-    current.tree.mobile.push(...upload);
+-    const envelope = await crypt(call, user, undefined, current.tree);
++    if (bookmarks) current.tree.mobile.push(...upload);
++    else Object.assign(collection === "history_tabs" ? current.tree.visits : current.tree, entries(upload));
++    const envelope = await crypt(call, user, collection, undefined, current.tree);
+     const change = { expected_version: current.remote.version, envelope };
+     await collectionCall(call, "write", { ...input, change });
+   }
+   if (download.length) {
+-    await call("bookmarkProfile", { ...input, expected: current.local, append: download });
++    await verifyAccount(call, user);
++    const append = bookmarks ? download : entries(download);
++    await call(bookmarks ? "bookmarkProfile" : "collectionProfile", { ...input, expected: current.local, append });
+   }
+ }
+ 
+@@ -158,16 +214,23 @@
+   panel.hidden = true;
+   panel.className = "accel-panel";
+   root.querySelector("#summary").after(panel);
+-  add(panel, "h2", t("收藏同步", "Bookmark sync", "收藏同步"));
+-  const hint = add(panel, "p", t("只添加选中的网页收藏，不删除或覆盖已有内容。",
+-    "Only selected web bookmarks are added. Nothing is deleted or overwritten.",
+-    "僅加入選取的網頁收藏，不刪除或覆蓋既有內容。"));
++  add(panel, "h2", t("资料同步", "Sync data", "資料同步"));
++  const picker = add(panel, "select");
++  picker.setAttribute("aria-label", t("同步内容", "Data to sync", "同步內容"));
++  for (const [kind, name] of [
++    ["bookmark_tree", t("收藏", "Bookmarks", "收藏")],
++    ["history_tabs", t("历史记录", "History", "歷史記錄")],
++    ["reading_list", t("阅读清单", "Reading list", "閱讀清單")],
++  ]) add(picker, "option", name).value = kind;
++  const hint = add(panel, "p", t("只添加勾选的项目，不删除或覆盖已有内容。历史记录不含查询参数和片段，阅读清单只同步网页、标题和已读状态。",
++    "Only selected items are added. History omits queries and fragments. Reading list sync includes URLs, titles and read status only.",
++    "只加入勾選的項目，不刪除或覆寫現有內容。歷史記錄不含查詢參數及片段，閱讀清單只同步網頁、標題與已讀狀態。"));
+   hint.className = "meta";
+-  const compare = add(panel, "button", t("比较收藏", "Compare bookmarks", "比較收藏"));
++  const compare = add(panel, "button", t("比较所选资料", "Compare", "比較所選資料"));
+   const status = add(panel, "p");
+   status.setAttribute("role", "status");
+   const options = add(panel, "div");
+-  const save = add(panel, "button", t("同步所选收藏", "Sync selected bookmarks", "同步所選收藏"));
++  const save = add(panel, "button", t("同步所选内容", "Sync selected items", "同步所選內容"));
+   compare.type = save.type = "button";
+   save.hidden = true;
+   let user, plan, epoch = 0;
+@@ -177,7 +240,7 @@
+     selected.clear();
+     options.replaceChildren();
+     save.hidden = true;
+-    compare.disabled = false;
++    compare.disabled = picker.disabled = false;
+     plan = null;
+     status.textContent = "";
+   }
+@@ -194,6 +257,11 @@
+         save.disabled = !selected.size;
+       };
+       add(label, "bdi", item.title);
++      if (item.detail !== undefined) {
++        const detail = typeof item.detail === "string" ? item.detail
++          : item.detail ? t("已读", "Read", "已讀") : t("未读", "Unread", "未讀");
++        add(label, "small", " · " + detail);
++      }
+       add(label, "br");
+       add(label, "bdi", item.url);
+     }
+@@ -203,7 +271,7 @@
+     const before = plan;
+     const wanted = new Set(selected);
+     clear();
+-    compare.disabled = true;
++    compare.disabled = picker.disabled = true;
+     const token = epoch;
+     const valid = () => token === epoch && !signal.aborted && !document.hidden && current?.id === user?.id;
+     const request = async (...args) => {
+@@ -216,27 +284,28 @@
+     try {
+       if (commit) {
+         await commitBookmarks(request, current, before, wanted);
+-        if (valid()) status.textContent = t("已同步所选收藏。", "Selected bookmarks synced.", "已同步所選收藏。");
++        if (valid()) status.textContent = t("已同步所选内容。", "Selected items synced.", "已同步所選內容。");
+         return;
+       }
+-      const next = await compareBookmarks(request, current);
++      const next = await compareBookmarks(request, current, picker.value);
+       if (!valid()) return;
+       plan = next;
+       const empty = !plan.upload.length && !plan.download.length;
+-      status.textContent = empty ? t("没有可以添加的网页收藏。", "No new bookmarks.", "沒有可加入的網頁收藏。")
++      status.textContent = empty ? t("没有可以添加的项目。", "No items to add.", "沒有可加入的項目。")
+         : current.email + " · " + current.origin;
+-      rows(t("加密上传到移动收藏夹", "Encrypt and upload to Mobile bookmarks", "加密上傳至行動收藏夾"), plan.upload);
+-      rows(t("添加到本机收藏", "Add to this device", "加入本機收藏"), plan.download);
++      rows(t("加密上传", "Encrypt and upload", "加密上傳"), plan.upload);
++      rows(t("添加到本机", "Add to this device", "加入本機"), plan.download);
+       save.disabled = true;
+       save.hidden = empty;
+     } catch (error) {
+       if (valid()) status.textContent = error?.message === "legacy"
+-        ? t("请先在桌面版迁移旧收藏。", "Migrate old bookmarks on desktop first.", "請先在桌面版移轉舊收藏。")
++        ? t("请先在桌面版迁移旧资料。", "Migrate older data on desktop first.", "請先在桌面版移轉舊資料。")
+         : t("操作未完成，请重新比较。", "Incomplete. Compare again.", "操作未完成，請重新比較。");
+     } finally {
+-      if (valid()) compare.disabled = false;
+-    }
+-  }
++      if (valid()) compare.disabled = picker.disabled = false;
++    }
++  }
++  picker.onchange = clear;
+   compare.onclick = () => run(false);
+   save.onclick = () => {
+     if (plan && selected.size && window.confirm(t("确认同步到此账号？", "Sync with this account?", "確認同步到此帳號？") +
+@@ -245,7 +314,10 @@
+   signal.addEventListener("abort", () => { clear(); panel.remove(); }, {once: true});
+   document.addEventListener("visibilitychange", () => { if (document.hidden) clear(); }, {signal});
+   return next => {
+-    if (user?.id !== next?.id || user?.origin !== next?.origin) clear();
++    if (user?.id !== next?.id || user?.origin !== next?.origin) {
++      clear();
++      picker.value = "bookmark_tree";
++    }
+     user = next;
+     panel.hidden = !user?.id;
+   };
+diff --git a/chrome/browser/resources/aegis/mobile_settings.ts b/chrome/browser/resources/aegis/mobile_settings.ts
+index 739f8e9a73edf0f55efabcb1eb95b9c61903306b..aff7c189de7e33b3b8a85833b117446ba34537f1 100644
+--- a/chrome/browser/resources/aegis/mobile_settings.ts
++++ b/chrome/browser/resources/aegis/mobile_settings.ts
+@@ -21,7 +21,7 @@
+     ...(accountAvailable ? [{
+       id: 'account',
+       title: text('账号与网站加速', 'Account and acceleration', '帳號與網站加速'),
+-      hint: text('收藏同步、套餐额度与网站加速模式', 'Bookmark sync, plan quota and website acceleration', '收藏同步、方案額度與網站加速模式'),
++      hint: text('资料同步、套餐额度与网站加速模式', 'Data sync, plan quota and website acceleration', '資料同步、方案額度與網站加速模式'),
+       selectors: '#account-quota-settings',
+     }] : []),
+     {id: 'privacy', title: text('隐私与防护', 'Privacy and protection', '隱私與防護'),
+diff --git a/chrome/browser/ui/webui/aegis/BUILD.gn b/chrome/browser/ui/webui/aegis/BUILD.gn
+index d3e4c2efd092d1850b272c9e9bc3de5c95466f8d..5507768543d31399c9c1d145e04689eca6517a3b 100644
+--- a/chrome/browser/ui/webui/aegis/BUILD.gn
++++ b/chrome/browser/ui/webui/aegis/BUILD.gn
+@@ -118,6 +118,11 @@
+     ]
+     deps += [
+       "//chrome/browser/bookmarks",
++      "//chrome/browser/history",
++      "//chrome/browser/reading_list",
++      "//components/history/core/browser",
++      "//components/history/core/common",
++      "//components/reading_list/core",
+       "//components/bookmarks/browser",
+       "//crypto",
+       "//chrome/android:chrome_jni_headers",
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 64f5e56664c81a89ae648b7419b60aa82a76d301..9f1981817e72e7158556b60438b2aa332c5f4f5c 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -48,6 +48,14 @@
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include <set>
++#include <vector>
++#include "base/strings/string_number_conversions.h"
++#include "base/time/time.h"
++#include "chrome/browser/history/history_service_factory.h"
++#include "chrome/browser/reading_list/reading_list_model_factory.h"
++#include "components/history/core/browser/history_service.h"
++#include "components/history/core/common/pref_names.h"
++#include "components/reading_list/core/reading_list_model.h"
+ #include "base/base64.h"
+ #include "base/containers/span.h"
+ #include "base/uuid.h"
+@@ -143,8 +151,111 @@
+   return base::ListValue();
+ }
+ 
+-// 账号主密钥仅留在浏览器进程，页面只能得到当前账号、当前盐和书签树绑定的派生密钥。
+-std::optional<std::string> BookmarkKey(const std::string& account,
++// 历史和阅读清单只允许追加。应用前重新读取本机快照，不提供删除、批量替换入口。
++bool SyncPage(const GURL& url) {
++  return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && !url.has_username() &&
++         !url.has_password();
++}
++
++std::optional<base::DictValue> ReadingLinks(Profile* profile,
++                                             const base::DictValue& input) {
++  auto* model = ReadingListModelFactory::GetForBrowserContext(profile);
++  if (!model || !model->loaded())
++    return std::nullopt;
++  base::DictValue current;
++  for (const auto& url : model->GetKeys()) {
++    if (!SyncPage(url) || url.has_query() || url.has_ref())
++      continue;
++    const auto entry = model->GetEntryByURL(url);
++    if (!entry)
++      return std::nullopt;
++    base::DictValue row;
++    row.Set("title", entry->Title());
++    row.Set("read", entry->IsRead());
++    current.Set(url.spec(), std::move(row));
++  }
++  if (!input.contains("append"))
++    return current;
++  const auto* expected = input.FindDict("expected");
++  const auto* append = input.FindDict("append");
++  if (!append || !expected || current != *expected)
++    return std::nullopt;
++  for (const auto [key, value] : *append) {
++    const GURL url(key);
++    const auto* item = value.GetIfDict();
++    if (!SyncPage(url) || url.has_query() || url.has_ref() || url.spec() != key ||
++        !model->IsUrlSupported(url) || model->GetEntryByURL(url) ||
++        !item || item->size() != 2 || !item->FindString("title") ||
++        item->FindString("title")->size() > 65536 || !item->FindBool("read").has_value())
++      return std::nullopt;
++  }
++  auto batch = model->BeginBatchUpdates();
++  for (const auto [key, value] : *append) {
++    const GURL url(key);
++    const auto& item = value.GetDict();
++    model->AddOrReplaceEntry(url, *item.FindString("title"), reading_list::ADDED_VIA_SYNC,
++                             std::nullopt, std::nullopt);
++    model->SetReadStatusIfExists(url, *item.FindBool("read"));
++  }
++  return base::DictValue();
++}
++
++std::optional<base::DictValue> HistoryVisits(
++    Profile* profile, const base::DictValue& input, history::QueryResults& rows) {
++  auto* service = HistoryServiceFactory::GetForProfile(profile, ServiceAccessType::IMPLICIT_ACCESS);
++  if (!service || !rows.reached_beginning() ||
++      profile->GetPrefs()->GetBoolean(prefs::kSavingBrowserHistoryDisabled))
++    return std::nullopt;
++  base::DictValue current;
++  for (const auto& row : rows) {
++    if (!SyncPage(row.url()))
++      continue;
++    GURL::Replacements clean;
++    clean.ClearQuery();
++    clean.ClearRef();
++    const auto ticks = row.visit_time().ToDeltaSinceWindowsEpoch().InMicroseconds();
++    current.Set(base::NumberToString(ticks) + " " + row.url().ReplaceComponents(clean).spec(),
++                base::UTF16ToUTF8(row.title()));
++  }
++  if (!input.contains("append"))
++    return current;
++  const auto* expected = input.FindDict("expected");
++  const auto* append = input.FindDict("append");
++  if (!append || !expected || current != *expected)
++    return std::nullopt;
++  struct Visit {
++    GURL url;
++    base::Time when;
++    std::u16string title;
++  };
++  std::vector<Visit> selected;
++  for (const auto [key, value] : *append) {
++    std::string_view text(key);
++    const auto split = text.find(' ');
++    int64_t ticks;
++    if (split == std::string_view::npos || current.contains(key) ||
++        !value.is_string() || value.GetString().size() > 65536 ||
++        !base::StringToInt64(text.substr(0, split), &ticks) || ticks <= 0 ||
++        base::NumberToString(ticks) != text.substr(0, split))
++      return std::nullopt;
++    GURL url(text.substr(split + 1));
++    auto when = base::Time::FromDeltaSinceWindowsEpoch(base::Microseconds(ticks));
++    if (!SyncPage(url) || url.spec() != text.substr(split + 1) || url.has_query() ||
++        url.has_ref() || when < base::Time::UnixEpoch() ||
++        when > base::Time::Now() + base::Minutes(5))
++      return std::nullopt;
++    selected.push_back({std::move(url), when, base::UTF8ToUTF16(value.GetString())});
++  }
++  for (const auto& visit : selected) {
++    service->AddPage(visit.url, visit.when, history::SOURCE_SYNCED);
++    service->SetPageTitle(visit.url, visit.title);
++  }
++  return base::DictValue();
++}
++
++// 主密钥仅留在浏览器进程。每个账号和集合独立派生密钥。
++std::optional<std::string> CollectionKey(const std::string& account,
++                                         const std::string& collection,
+                                        const std::string& salt,
+                                        const base::DictValue& data) {
+   const auto secret = base::Base64Decode(Field(data, "key"));
+@@ -155,7 +266,7 @@
+   fields.Append("aegis-link-v1");
+   fields.Append(url::Origin::Create(Portal()).Serialize());
+   fields.Append(account);
+-  fields.Append("bookmark_tree");
++  fields.Append(collection);
+   const auto binding = base::WriteJson(fields);
+   if (!binding)
+     return std::nullopt;
+@@ -185,9 +296,7 @@
+ }
+ void LinkAccountHandler::OnJavascriptDisallowed() {
+   weak_.InvalidateWeakPtrs();
+-#if !BUILDFLAG(IS_ANDROID)
+   history_tasks_.TryCancelAll();
+-#endif
+   request_.reset();
+   csrf_.clear();
+   user_id_.clear();
+@@ -237,15 +346,40 @@
+     Fetch(callback.GetString(), action, "/api/v1/auth/session", input);
+     return;
+   }
+-  if (action == "bookmarkProfile" || action == "bookmarkKey" ||
++  if (action == "bookmarkProfile" || action == "collectionProfile" || action == "bookmarkKey" ||
+       action == "read" || action == "write") {
+-    if (user_id_.empty() || csrf_.empty() ||
++    if (contents->GetLastCommittedURL().ref() != "account" ||
++        contents->GetVisibility() != content::Visibility::VISIBLE ||
++        user_id_.empty() || csrf_.empty() ||
+         Field(input, "account") != user_id_ ||
+         aegis::link::GetAccountCoreAccount(profile) != user_id_) {
+       RejectJavascriptCallback(callback, base::Value("signin"));
+       return;
+     }
+-    if (action == "bookmarkProfile") {
++    const auto kind = Field(input, "collection");
++    if (action == "collectionProfile") {
++      if (kind == "history_tabs") {
++        auto* service = HistoryServiceFactory::GetForProfile(profile, ServiceAccessType::IMPLICIT_ACCESS);
++        if (!service || profile->GetPrefs()->GetBoolean(prefs::kSavingBrowserHistoryDisabled)) {
++          RejectJavascriptCallback(callback, base::Value("managed"));
++          return;
++        }
++        history::QueryOptions options;
++        options.duplicate_policy = history::QueryOptions::KEEP_ALL_DUPLICATES;
++        service->QueryHistory(
++            u"", options, base::BindOnce(&LinkAccountHandler::HistoryReady,
++                weak_.GetWeakPtr(), callback.GetString(), user_id_, input.Clone()), &history_tasks_);
++        return;
++      }
++      auto rows = kind == "reading_list" ? ReadingLinks(profile, input) : std::nullopt;
++      if (!rows) {
++        RejectJavascriptCallback(callback, base::Value("conflict"));
++        return;
++      }
++      ResolveJavascriptCallback(callback, base::Value(std::move(*rows)));
++      return;
++    }
++    if (action == "bookmarkProfile" && kind == "bookmark_tree") {
+       auto rows = MobileBookmarks(profile, input);
+       if (!rows) {
+         RejectJavascriptCallback(callback, base::Value("conflict"));
+@@ -254,12 +388,14 @@
+       ResolveJavascriptCallback(callback, base::Value(std::move(*rows)));
+       return;
+     }
+-    const auto kind = Field(input, "collection");
+-    if (kind != "bookmark_tree" && !(kind == "bookmarks" && action == "read")) {
++    if (action == "bookmarkProfile" ||
++        (kind != "bookmark_tree" && kind != "history_tabs" && kind != "reading_list" &&
++         !(kind == "bookmarks" && action == "read"))) {
+       RejectJavascriptCallback(callback, base::Value("invalid"));
+       return;
+     }
+     if (action == "bookmarkKey") {
++      collection_ = kind;
+       bookmark_salt_ = Field(input, "salt");
+       if (bookmark_salt_.size() != 24) {
+         RejectJavascriptCallback(callback, base::Value("invalid"));
+@@ -491,7 +627,27 @@
+ #endif
+ }
+ 
+-#if !BUILDFLAG(IS_ANDROID)
++#if BUILDFLAG(IS_ANDROID)
++void LinkAccountHandler::HistoryReady(std::string callback, std::string account,
++                                      base::DictValue input, history::QueryResults rows) {
++  auto* profile = Profile::FromWebUI(web_ui());
++  auto* contents = web_ui()->GetWebContents();
++  const base::Value id(callback);
++  if (!profile->IsRegularProfile() || profile->IsOffTheRecord() || !IsQuotaPageAvailable(profile) ||
++      contents->GetLastCommittedURL().GetWithoutRef() != GURL(aegis::link::kAndroidSettingsPage) ||
++      contents->GetLastCommittedURL().ref() != "account" ||
++      contents->GetVisibility() != content::Visibility::VISIBLE || request_ || account.empty() ||
++      account != user_id_ || account != aegis::link::GetAccountCoreAccount(profile)) {
++    RejectJavascriptCallback(id, base::Value("signin"));
++    return;
++  }
++  auto visits = HistoryVisits(profile, input, rows);
++  if (visits)
++    ResolveJavascriptCallback(id, base::Value(std::move(*visits)));
++  else
++    RejectJavascriptCallback(id, base::Value("conflict"));
++}
++#else
+ void LinkAccountHandler::HistoryReady(std::string callback,
+                                       std::string account,
+                                       base::DictValue input,
+@@ -630,7 +786,10 @@
+   }
+ #if BUILDFLAG(IS_ANDROID)
+   if (action == "read" || action == "write" || action == "key") {
+-    if (user_id_.empty() || user_id_ != aegis::link::GetAccountCoreAccount(profile)) {
++    auto* contents = web_ui()->GetWebContents();
++    if (contents->GetLastCommittedURL().ref() != "account" ||
++        contents->GetVisibility() != content::Visibility::VISIBLE ||
++        user_id_.empty() || user_id_ != aegis::link::GetAccountCoreAccount(profile)) {
+       RejectJavascriptCallback(id, base::Value("signin"));
+       return;
+     }
+@@ -652,7 +811,7 @@
+     (BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64))
+ #if BUILDFLAG(IS_ANDROID)
+   if (action == "key") {
+-    auto key = BookmarkKey(user_id_, bookmark_salt_, *data);
++    auto key = CollectionKey(user_id_, collection_, bookmark_salt_, *data);
+     bookmark_salt_.clear();
+     if (!key) {
+       RejectJavascriptCallback(id, base::Value("invalid"));
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.h b/chrome/browser/ui/webui/aegis/link_account_handler.h
+index 6e8923e5224ef3fc031119f7fd41b5863b86dcf7..21f2bdc7d75fa4ed57c8774d1f6a6e749e72c1c5 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.h
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.h
+@@ -7,10 +7,8 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/values.h"
+ #include "build/build_config.h"
+-#if !BUILDFLAG(IS_ANDROID)
+ #include "base/task/cancelable_task_tracker.h"
+-#include "components/history/core/browser/history_types.h"  // nogncheck
+-#endif
++#include "components/history/core/browser/history_types.h"
+ #include "content/public/browser/web_ui_message_handler.h"
+ namespace network {
+ class SimpleURLLoader;
+@@ -26,14 +24,12 @@
+  private:
+   void OnJavascriptDisallowed() override;
+   void Dispatch(const base::ListValue& args);
+-#if !BUILDFLAG(IS_ANDROID)
+   // 查询返回时再次检查当前账号；离开可信页面后撤销未完成的历史读取。
+   void HistoryReady(std::string callback,
+                     std::string account,
+                     base::DictValue input,
+                     history::QueryResults rows);
+   base::CancelableTaskTracker history_tasks_;
+-#endif
+   void Fetch(std::string callback,
+              std::string action,
+              std::string path,
+@@ -46,6 +42,7 @@
+   std::string csrf_;
+ #if BUILDFLAG(IS_ANDROID)
+   std::string bookmark_salt_;
++  std::string collection_;
+ #endif
+   base::WeakPtrFactory<LinkAccountHandler> weak_{this};
+ };

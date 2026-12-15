@@ -26,3 +26,38 @@ test('disposing after ready is resolved but before its continuation prevents sub
     assert.equal(submissions, 0); assert.equal(released, 1); assert.equal(listeners.size, 0);
   } finally { picker.dispose(); dom.window.close(); }
 });
+
+test('空模型名显示明确配置入口，不朗读空的推理档位', async () => {
+  const dom = new JSDOM('<button id="model-toggle"><span></span></button><div id="model-picker" hidden></div><input id="input">');
+  const button = dom.window.document.getElementById('model-toggle') as HTMLButtonElement;
+  const panel = dom.window.document.getElementById('model-picker')!;
+  const empty = {provider: '', model: ''};
+  let opened = 0;
+  const face = {getSnapshot: () => ({next: empty}), subscribe: () => () => {}};
+  const binding = {
+    sessionId: 'empty',
+    session: {getSnapshot: () => ({running: false, pendingSubmissions: []}),
+      projections: {faceOf: (key: string) => key === 'inbox' ?
+        {getSnapshot: () => ({'next-step': [], 'next-turn': []})} : face}},
+    ctx: {remote: {session: {modelCatalog: async () => ({
+      ok: true, value: {default: empty, routableProviders: [], failures: [], groups: []},
+    })}}},
+  } as unknown as SessionBinding;
+  const picker = createModelPicker({
+    button, panel, sessions: {} as ISessions, busy: () => false, available: () => true,
+    changed() {}, opened() {}, openSettings: async () => { opened++; },
+  });
+  try {
+    picker.bind(binding);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(button.getAttribute('aria-label') ?? '', /配置模型|Configure model|設定模型/);
+    assert.equal(picker.ready(), false);
+    assert.equal(opened, 0);
+    button.click();
+    assert.equal(opened, 1);
+    assert.equal(panel.hidden, true);
+  } finally {
+    picker.dispose();
+    dom.window.close();
+  }
+});

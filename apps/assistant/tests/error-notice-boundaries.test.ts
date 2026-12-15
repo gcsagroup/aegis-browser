@@ -38,6 +38,18 @@ test('explicit startup boundaries retain safe status facts and recreate their fi
   assert.doesNotMatch(JSON.stringify(unknown), privatePattern);
 });
 
+test('继承的属性名或外部错误码不能覆盖固定提示', () => {
+  const fallback = new AssistantUiError('STARTUP_FAILED');
+  for (const code of ['__proto__', 'constructor', 'toString', privateText]) {
+    // @ts-expect-error 模拟未经过类型检查的外部错误码。
+    const error = new AssistantUiError(code);
+    assert.equal(error.code, fallback.code);
+    assert.equal(error.phase, fallback.phase);
+    assert.equal(error.localizedMessage, fallback.localizedMessage);
+    assert.equal(formatUiError(error), formatUiError(fallback));
+  }
+});
+
 test('visible error formatting keeps stable codes and observed HTTP status without exposing raw fields', () => {
   const error = new AssistantUiError('STARTUP_CONNECTION_EXPIRED', { httpStatus: 403, remoteCode: 'gateway/forbidden' });
   const original = error.message; error.message = privateText;

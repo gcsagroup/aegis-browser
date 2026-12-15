@@ -638,7 +638,7 @@ void EnhancementTabHelper::ReadPage(bool markdown, Reply reply) {
                 return {tooLarge: true};
               return {text, title: document.title || location.pathname, baseURL: location.href};
             })(%d))JS", kMarkdownMaximumBytes)
-          : R"JS((()=>({url:location.href,title:document.title,structure:[...document.querySelectorAll('main,article,aside,nav,h1,h2,h3,button')].slice(0,120).map(e=>({tag:e.tagName,id:e.id,classes:String(e.className).slice(0,100),text:/^(H[123]|BUTTON)$/.test(e.tagName)?e.textContent.slice(0,150):''}))}))())JS";
+          : R"JS((()=>({url:location.origin,title:document.title,structure:[...document.querySelectorAll('main,article,aside,nav,h1,h2,h3,button')].slice(0,120).map(e=>({tag:e.tagName,id:e.id,classes:String(e.className).slice(0,100),text:/^(H[123]|BUTTON)$/.test(e.tagName)?e.textContent.slice(0,150):''}))}))())JS";
   Send("Runtime.evaluate",
        base::DictValue()
            .Set("expression", expression)

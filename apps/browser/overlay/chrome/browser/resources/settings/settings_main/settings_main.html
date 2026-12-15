@@ -59,6 +59,11 @@ ${this.showResetProfileBanner_ ? html`
       <settings-aegis-page mode="scripts" class="cr-centered-card-container"></settings-aegis-page>
     ` : ''}
   </div>
+  <div slot="view" id="aegisNetwork">
+    ${this.renderAegisPlugin_(this.routes_.AEGIS_NETWORK) ? html`
+      <settings-aegis-page mode="network" class="cr-centered-card-container"></settings-aegis-page>
+    ` : ''}
+  </div>
   <div slot="view" id="aegisProxy">
     ${this.renderAegisPlugin_(this.routes_.AEGIS_PROXY) ? html`
       <settings-aegis-page mode="proxy" class="cr-centered-card-container"></settings-aegis-page>

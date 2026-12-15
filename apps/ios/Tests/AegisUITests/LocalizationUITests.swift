@@ -24,20 +24,20 @@ final class LocalizationUITests: XCTestCase {
         ]
         // This destination title was previously an English fallback in the added languages.
         let browsingTitles = [
-            "de": "Browsereinstellungen",
-            "en": "Browsing settings",
-            "es": "Ajustes de navegación",
-            "fr": "Réglages de navigation",
-            "id": "Pengaturan penjelajahan",
-            "it": "Impostazioni di navigazione",
-            "ja": "閲覧設定",
-            "ko": "탐색 설정",
-            "ms": "Tetapan pelayaran",
-            "pt": "Definições de navegação",
-            "th": "การตั้งค่าการท่องเว็บ",
-            "vi": "Cài đặt duyệt web",
-            "zh-Hans": "浏览设置",
-            "zh-Hant": "瀏覽設置",
+            "zh-Hans": "浏览与外观",
+            "zh-Hant": "瀏覽與外觀",
+            "en": "Browsing and appearance",
+            "de": "Browsen und Darstellung",
+            "es": "Navegación y aspecto",
+            "fr": "Navigation et apparence",
+            "id": "Penjelajahan dan tampilan",
+            "it": "Navigazione e aspetto",
+            "ja": "ブラウズと外観",
+            "ko": "탐색 및 화면 모양",
+            "ms": "Pelayaran dan penampilan",
+            "pt": "Navegação e aparência",
+            "th": "การท่องเว็บและรูปลักษณ์",
+            "vi": "Duyệt web và giao diện",
         ]
         let fallbacks = ["en-GB": "en", "en-HK": "en", "zh-Hant-HK": "zh-Hant"]
         for locale in labels.keys.sorted() {

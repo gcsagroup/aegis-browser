@@ -321,6 +321,8 @@ function fixture(t, scenario) {
     mkdirSync(join(source, file, '..'), {recursive: true});
     copyFileSync(file, join(source, file));
   }
+  mkdirSync(join(source, 'apps/browser/mobile-torrent'), {recursive: true});
+  copyFileSync('scripts/ci/tests/ios-torrent-fixture.py', join(source, 'apps/browser/mobile-torrent/build.py'));
   const fixtureRuntime = {...runtime, goNotices: [goLicense], modules: [{...noticeRecord, notices: [moduleLicense]}]};
   writeFileSync(join(source, noticeRoot, 'go-runtime.json'), JSON.stringify(fixtureRuntime));
   mkdirSync(noticeModuleDir);
@@ -462,6 +464,16 @@ for (const [scenario, status, reachesArchive] of [
   });
 }
 
+test('真机归档准备拒绝缺少 BT 依赖声明的产物', t => {
+  const setup = fixture(t, 'missing-bt-notices');
+  const result = spawnSync('bash', bash, {...setup.options, timeout: fullPreparationTimeoutMs});
+  assert.ifError(result.error);
+  assertPrivate(setup, result.stdout, result.stderr);
+  assert.equal(result.status, 1, result.stderr);
+  assert(existsSync(join(setup.job, 'AegisTorrent/iphoneos/libAegisTorrent.a')));
+  assert(!existsSync(join(setup.job, 'AegisTorrent/AegisTorrentNotices.txt')));
+});
+
 for (const scenario of ['cold-install', 'installed-gomobile', 'wrong-gobind']) {
   test(`EmbeddedCore preparation retains the archive inputs on ${scenario}`, t => {
     const setup = fixture(t, scenario);
@@ -470,6 +482,9 @@ for (const scenario of ['cold-install', 'installed-gomobile', 'wrong-gobind']) {
     assertPrivate(setup, result.stdout, result.stderr);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stderr, starting + setupExited(0) + exited(0));
+    assert.equal(readFileSync(join(setup.job, 'AegisTorrent/iphoneos/libAegisTorrent.a'), 'utf8'), 'archive');
+    assert.equal(readFileSync(join(setup.job, 'AegisTorrent/aegis_torrent.h'), 'utf8'), 'bridge');
+    assert.equal(readFileSync(join(setup.job, 'AegisTorrent/AegisTorrentNotices.txt'), 'utf8'), 'notices');
     const calls = readFileSync(setup.calls, 'utf8');
     assert.match(calls, /catalog\n/u);
     assert.match(calls, /archive\n/u);

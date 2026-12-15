@@ -225,31 +225,42 @@ base::DictValue BookmarkPreviewEvidence(const AgentToolResult &result) {
   return preview;
 }
 
-std::string BookmarkPreviewSummary(const base::DictValue &preview) {
-  std::string summary = "按浏览器现有分类规则生成 " +
-                        base::NumberToString(*preview.FindInt("move_count")) +
-                        " 条本地收藏的整理预览，尚未应用修改。";
+std::string BookmarkPreviewSummary(const base::DictValue& preview,
+                                   const AgentUiText& ui) {
+  std::string summary =
+      ui("按浏览器现有分类规则生成 ",
+         "Local bookmarks in this preview: ", "依瀏覽器現有分類規則建立 ") +
+      base::NumberToString(*preview.FindInt("move_count")) +
+      ui(" 条本地收藏的整理预览，尚未应用修改。",
+         ". The preview uses the current browser rules. No changes have been applied.",
+         " 筆本機書籤的整理預覽，尚未套用變更。");
   for (const auto &value : *preview.FindList("bookmark_preview_categories")) {
     const auto &category = value.GetDict();
-    summary += "\n" + *category.FindString("category") + "：" +
+    summary += "\n" + *category.FindString("category") + ui("：", ": ", "：") +
                base::NumberToString(*category.FindInt("count")) +
-               " 条。代表标题：";
+               ui(" 条。代表标题：", ". Sample titles: ", " 筆。代表標題：");
     for (const auto &title : *category.FindList("sample_titles")) {
       // JSON 引号保留真实标题边界，标题内的换行不能伪装成新的统计行。
       summary += BoundedJson(title, std::numeric_limits<size_t>::max()) + " ";
     }
     if (category.FindBool("samples_omitted") == true) {
-      summary += "（其余样本已省略）";
+      summary += ui("（其余样本已省略）", "(Other samples omitted)",
+                    "（已省略其他範例）");
     }
     if (category.FindBool("sample_titles_truncated") == true) {
-      summary += "（长标题仅显示开头，其余文字已省略）";
+      summary += ui("（长标题仅显示开头，其余文字已省略）",
+                    "(Long titles are shortened)",
+                    "（長標題僅顯示開頭，已省略其餘文字）");
     }
   }
   if (preview.FindBool("bookmark_preview_categories_omitted") == true) {
-    summary += "\n共有 " +
-               base::NumberToString(
-                   *preview.FindInt("bookmark_preview_category_count")) +
-               " 个类别；部分类别及其样本已省略，以上不是完整明细。";
+    summary +=
+        ui("\n共有 ", "\nTotal categories: ", "\n共有 ") +
+        base::NumberToString(
+            *preview.FindInt("bookmark_preview_category_count")) +
+        ui(" 个类别；部分类别及其样本已省略，以上不是完整明细。",
+           ". Some categories and samples are omitted. This is a partial list.",
+           " 個類別。已省略部分類別及其範例，以上為部分明細。");
   }
   return summary;
 }
@@ -1749,7 +1760,8 @@ AgentModelToolDefinition BuildReviewSummaryToolDefinition() {
 }
 
 bool ApplyAgentSummaryTextReview(AgentCompletionSummary *completion,
-                                 const AgentModelEvent *event) {
+                                 const AgentModelEvent *event,
+                                 std::string_view ui_locale) {
   const auto *corrected =
       event ? event->arguments.FindString("summary") : nullptr;
   bool accepted = completion && event &&
@@ -1779,9 +1791,14 @@ bool ApplyAgentSummaryTextReview(AgentCompletionSummary *completion,
   }
   if (completion) {
     completion->outcome = "partial";
-    completion->unfinished_items.push_back(
+    const AgentUiText ui(ui_locale, completion->summary);
+    completion->unfinished_items.push_back(ui(
         "摘要含疑似重复文字，自动文字校对未通过；请结合引用原文核对。浏览器操作"
-        "回执仍保留。");
+        "回执仍保留。",
+        "The summary may contain repeated characters. Automatic proofreading "
+        "failed. Check the cited sources. Browser action records are retained.",
+        "摘要疑似含有重複文字，自動校對未通過。請核對引用原文。瀏覽器操作"
+        "回執仍保留。"));
   }
   return false;
 }
@@ -1859,14 +1876,19 @@ void NormalizeAgentResearchSaveContent(AgentCompletionSummary *completion,
   }
 }
 
-void UpdateAgentResearchSaveCompletion(AgentCompletionSummary *completion,
-                                       const AgentTask &task, bool saved) {
+void UpdateAgentResearchSaveCompletion(AgentCompletionSummary* completion,
+                                       const AgentTask& task,
+                                       bool saved,
+                                       std::string_view ui_locale) {
   if (!completion || !task.scope().selected_pages_research) {
     return;
   }
-  constexpr std::string_view pending =
-      "研究结果尚未保存；请点击“加密保存研究”，等待浏览器确认。";
   if (saved) {
+    // 写入期间界面语言可能改变，只消费本机添加过的提示一次。
+    const auto pending = std::exchange(completion->pending_research_save, {});
+    if (pending.empty()) {
+      return;
+    }
     const auto item = std::ranges::find(completion->unfinished_items, pending);
     if (item != completion->unfinished_items.end()) {
       completion->unfinished_items.erase(item);
@@ -1879,17 +1901,26 @@ void UpdateAgentResearchSaveCompletion(AgentCompletionSummary *completion,
   }
   if (completion->outcome == "completed" && RequestsResearchSave(task)) {
     completion->outcome = "partial";
+    const AgentUiText ui(ui_locale, task.goal());
+    const std::string_view pending = ui(
+        "研究结果尚未保存；请点击“加密保存研究”，等待浏览器确认。",
+        "The research is not saved yet. Select Save encrypted research and wait for confirmation.",
+        "研究結果尚未儲存。請按「加密儲存研究」，並等候瀏覽器確認。");
     if (!std::ranges::contains(completion->unfinished_items, pending)) {
+      completion->pending_research_save = pending;
       completion->unfinished_items.emplace_back(pending);
     }
   }
 }
 
 void NormalizeAgentDownloadCompletion(
-    AgentCompletionSummary *completion, std::string_view user_goal,
-    const AgentTaskScope &scope,
+    AgentCompletionSummary* completion,
+    std::string_view user_goal,
+    const AgentTaskScope& scope,
     base::span<const AgentExecutionEvidence> history,
-    base::span<const AgentExecutionEvidence> page_history) {
+    base::span<const AgentExecutionEvidence> page_history,
+    std::string_view ui_locale) {
+  const AgentUiText ui(ui_locale, user_goal);
   if (!completion) {
     return;
   }
@@ -1904,22 +1935,10 @@ void NormalizeAgentDownloadCompletion(
        lower_goal.contains("證明") || lower_goal.contains("is this") ||
        lower_goal.contains("is it") || lower_goal.contains("verify"));
   if (identity_question) {
-    completion->summary =
-        base::IsStringASCII(user_goal)
-            ? "The available page and link evidence does not independently "
-              "verify "
-              "the publisher's official identity. Page claims, a matching "
-              "domain "
-              "or file name are insufficient. This evidence does not establish "
-              "that a file was downloaded or installed."
-        : (user_goal.contains("證據") || user_goal.contains("屬於"))
-            ? "現有頁面和連結證據不足以獨立確認發佈者的官方身分。頁面聲明、相同"
-              "網域"
-              "或檔名不能單獨證明官方身分。這些證據也不表示檔案已下載或安裝。"
-            : "现有页面和链接证据不足以独立确认发布者的官方身份。页面声明、相同"
-              "域名"
-              "或文件名不能单独证明官方身份。这些证据也不表示文件已下载或安装"
-              "。";
+    completion->summary = ui(
+        "现有页面和链接证据不足以独立确认发布者的官方身份。页面声明、相同域名或文件名不能单独证明官方身份。这些证据也不表示文件已下载或安装。",
+        "The available page and link evidence does not independently verify the publisher's official identity. Page claims, a matching domain or file name are insufficient. This evidence does not establish that a file was downloaded or installed.",
+        "現有頁面和連結證據不足以獨立確認發佈者的官方身分。頁面聲明、相同網域或檔名不能單獨證明官方身分。這些證據也不表示檔案已下載或安裝。");
     // 是否官方与筛选安装包是不同目标，不把广告页自身当成待下载候选。
     return;
   }
@@ -1954,16 +1973,24 @@ void NormalizeAgentDownloadCompletion(
     }
     completion->outcome = "partial";
     completion->summary =
-        links.empty() ? "已读取页面，但尚未找到可保留的候选链接。未发起下载。"
-                      : "已保留页面中实际读取到的候选链接，尚未完成目标文件的筛"
-                        "选；未发起下载。";
+        links.empty()
+            ? ui("已读取页面，但尚未找到可保留的候选链接。未发起下载。",
+                 "The page was read, but no suitable links were found. No download started.",
+                 "已讀取網頁，尚未找到可保留的候選連結。未開始下載。")
+            : ui("已保留页面中实际读取到的候选链接，尚未完成目标文件的筛选；未发起下载。",
+                 "The browser kept the links it found on the page. The target file has yet to be selected. No download started.",
+                 "已保留網頁上實際讀取的候選連結，尚未完成目標檔案的篩選。未開始下載。");
     for (const auto &link : links) {
       completion->summary += "\n" + link;
     }
-    completion->summary +=
-        "\n发布者、版本和签名未独立核验；页面自称官方不足以证明官方身份。";
-    completion->unfinished_items.push_back(
-        "尚需核对候选链接是否符合所需产品、平台和架构；无需下载文件。");
+    completion->summary += ui(
+        "\n发布者、版本和签名未独立核验；页面自称官方不足以证明官方身份。",
+        "\nThe publisher, version and signature have not been independently verified. A claim on the page alone cannot establish the publisher’s identity.",
+        "\n發佈者、版本和簽章尚未經獨立驗證。網頁自稱官方並不足以證明其官方身分。");
+    completion->unfinished_items.push_back(ui(
+        "尚需核对候选链接是否符合所需产品、平台和架构；无需下载文件。",
+        "Check whether the links match the requested product, platform and architecture. No download is needed.",
+        "請核對候選連結是否符合所需產品、平台和架構。無須下載檔案。"));
     return;
   }
   const auto *state = fields.FindString("state");
@@ -1971,50 +1998,78 @@ void NormalizeAgentDownloadCompletion(
   const auto *safe = fields.FindString("safe_and_complete");
   bool achieved = false;
   if (state && *state == "cancelled") {
-    completion->summary = "浏览器下载记录确认：文件下载已取消。";
+    completion->summary =
+        ui("浏览器下载记录确认：文件下载已取消。",
+           "The browser confirms that the download was canceled.",
+           "瀏覽器下載紀錄已確認檔案下載已取消。");
     achieved = true;
   } else if (state && *state == "complete" && verified && *verified == "yes" &&
              safe && *safe == "yes") {
-    completion->summary =
-        "浏览器已确认文件下载完成，完整文件仍在且无浏览器危险标记。";
+    completion->summary = ui(
+        "浏览器已确认文件下载完成，完整文件仍在且无浏览器危险标记。",
+        "The browser confirmed that the download finished. The complete file is still present and the browser has not flagged it as dangerous.",
+        "瀏覽器已確認下載完成，完整檔案仍在，且瀏覽器未將其標示為危險。");
     achieved = true;
     if (const auto *integrity = fields.FindString("integrity");
         integrity && *integrity == "match") {
-      completion->summary += "实际 SHA-256 与提供的预期摘要一致。";
+      completion->summary += ui("实际 SHA-256 与提供的预期摘要一致。",
+                                " The SHA-256 hash matches the expected value.",
+                                "實際 SHA-256 與提供的預期摘要相符。");
     } else {
-      completion->summary +=
-          "未提供预期摘要，不能据此确认文件来源或预期完整性。";
+      completion->summary += ui(
+          "未提供预期摘要，不能据此确认文件来源或预期完整性。",
+          " No expected hash was provided, so the file’s origin and integrity cannot be confirmed from this result.",
+          "未提供預期摘要，無法據此確認檔案來源或預期完整性。");
     }
     if (const auto *hash = fields.FindString("sha256")) {
-      completion->summary += "\nSHA-256：" + *hash;
+      completion->summary +=
+          ui("\nSHA-256：", "\nSHA-256: ", "\nSHA-256：") + *hash;
     }
   } else if (state && *state == "in_progress") {
-    completion->summary =
-        "浏览器已确认下载开始，但尚未取得完成或取消的原生回执。";
+    completion->summary = ui(
+        "浏览器已确认下载开始，但尚未取得完成或取消的原生回执。",
+        "The browser confirmed that the download started. It has yet to confirm completion or cancellation.",
+        "瀏覽器已確認下載開始，尚未取得完成或取消的紀錄。");
   } else if (state) {
-    completion->summary =
-        "浏览器下载记录未通过完整性核验，不能认定下载任务完成。";
+    completion->summary = ui(
+        "浏览器下载记录未通过完整性核验，不能认定下载任务完成。",
+        "The browser’s download record failed the integrity check. Completion could not be confirmed.",
+        "瀏覽器下載紀錄未通過完整性驗證，無法確認下載已完成。");
   } else {
-    completion->summary = requests_transfer
-                              ? "已读取页面；尚无原生回执证明下载已经开始。"
-                              : "已找到待核对的候选链接，未发起下载。";
+    completion->summary =
+        requests_transfer
+            ? ui("已读取页面；尚无原生回执证明下载已经开始。",
+                 "The page was read. The browser has yet to confirm that the download started.",
+                 "已讀取網頁，瀏覽器尚未確認下載已開始。")
+            : ui("已找到待核对的候选链接，未发起下载。",
+                 "A link was found for review. No download started.",
+                 "已找到待核對的候選連結，未開始下載。");
     if (const auto *candidate = fields.FindString("candidate_url")) {
-      completion->summary += "\n待核对的候选链接：" + *candidate;
+      completion->summary += ui("\n待核对的候选链接：",
+                                "\nLink to review: ", "\n待核對的候選連結：") +
+                             *candidate;
     }
     if (const auto *source = fields.FindString("source_url")) {
-      completion->summary += "\n来源页面：" + *source;
+      completion->summary +=
+          ui("\n来源页面：", "\nSource page: ", "\n來源網頁：") + *source;
     }
-    completion->summary += "\n页面声明或相同域名不足以证明官方身份。";
+    completion->summary += ui(
+        "\n页面声明或相同域名不足以证明官方身份。",
+        "\nA claim on the page or a matching domain alone cannot establish an official identity.",
+        "\n網頁聲明或相同網域不足以證明官方身分。");
     achieved = fields.contains("candidate_url") && !requests_transfer;
   }
-  completion->summary +=
-      "\n发布者、仓库、版本和签名未独立核验；没有安装或运行文件的证据。";
+  completion->summary += ui(
+      "\n发布者、仓库、版本和签名未独立核验；没有安装或运行文件的证据。",
+      "\nThe publisher, repository, version and signature have not been independently verified. There is no evidence that the file was installed or run.",
+      "\n發佈者、存放庫、版本和簽章尚未經獨立驗證。沒有證據顯示檔案已安裝或執行。");
   // 保留模型报告的未完成项；原生回执不会替它完成其他用户目标。
   if (!achieved) {
     completion->outcome = "partial";
-    completion->unfinished_items.push_back(
-        "下载目标尚未完成：请重试实际下载，批准具体文件后等待浏览器确认；"
-        "仅找到链接或读到页面不能算下载完成。");
+    completion->unfinished_items.push_back(ui(
+        "下载目标尚未完成：请重试实际下载，批准具体文件后等待浏览器确认；仅找到链接或读到页面不能算下载完成。",
+        "The download is incomplete. Retry the download, approve the specific file and wait for the browser to confirm completion. Finding a link or reading a page alone does not confirm a download.",
+        "下載尚未完成。請重新下載，核准指定檔案後等候瀏覽器確認。僅找到連結或讀取網頁無法確認下載完成。"));
   }
 }
 
@@ -2149,8 +2204,11 @@ void NormalizeAgentSummarySourceLabels(
 }
 
 void NormalizeAgentTabGroupCompletion(
-    AgentCompletionSummary *completion, const AgentTask &task,
-    base::span<const AgentExecutionEvidence> history) {
+    AgentCompletionSummary* completion,
+    const AgentTask& task,
+    base::span<const AgentExecutionEvidence> history,
+    std::string_view ui_locale) {
+  const AgentUiText ui(ui_locale, task.goal());
   const auto &scope = task.scope();
   if (!completion || !scope.AllowsTool("tab.group")) {
     return;
@@ -2173,21 +2231,31 @@ void NormalizeAgentTabGroupCompletion(
       }
     }
   }
-  completion->summary = valid ? "浏览器已回读确认：将 " +
-                                    base::NumberToString(ids.size()) +
-                                    " 个已授权标签放入了一个组。"
-                              : "浏览器尚未取得完整的标签分组回执。";
+  completion->summary =
+      valid ? ui("浏览器已回读确认：将 ",
+                 "The browser verified the new group. Authorized tabs added: ",
+                 "瀏覽器已確認將 ") +
+                  base::NumberToString(ids.size()) +
+                  ui(" 个已授权标签放入了一个组。", ".",
+                     " 個已授權的分頁加入同一群組。")
+            : ui("浏览器尚未取得完整的标签分组回执。",
+                 "The browser could not fully verify the tab group.",
+                 "瀏覽器尚未取得完整的分頁群組紀錄。");
   if (!valid || !scope.selected_tab_group || ids != scope.allowed_tab_ids) {
     completion->outcome = "partial";
-    completion->unfinished_items.push_back(
-        "尚未确认覆盖目标中的全部标签。请在研究工作台勾选要分组的网页，再点击分"
-        "组。");
+    completion->unfinished_items.push_back(ui(
+        "尚未确认覆盖目标中的全部标签。请在研究工作台勾选要分组的网页，再点击分组。",
+        "The browser could not confirm that every requested tab was included. Select the pages in the research workspace, then choose Group.",
+        "尚無法確認是否涵蓋所有目標分頁。請在研究工作區勾選要加入群組的網頁，再按下分組。"));
   }
 }
 
 void NormalizeAgentTabCloseCompletion(
-    AgentCompletionSummary* completion, const AgentTask& task,
-    base::span<const AgentExecutionEvidence> history) {
+    AgentCompletionSummary* completion,
+    const AgentTask& task,
+    base::span<const AgentExecutionEvidence> history,
+    std::string_view ui_locale) {
+  const AgentUiText ui(ui_locale, task.goal());
   if (!completion || !AgentGoalRequestsTabClose(task.goal())) {
     return;
   }
@@ -2216,11 +2284,14 @@ void NormalizeAgentTabCloseCompletion(
       break;
     }
   }
-  const bool english = base::IsStringASCII(task.goal());
-  completion->summary = valid
-      ? (english ? "Browser verified closed tabs: " : "浏览器已回读确认关闭标签页：") +
-            base::NumberToString(closed.size())
-      : (english ? "Tab closure is not fully verified." : "标签关闭尚未完成原生回读核验。");
+  completion->summary =
+      valid ? ui("浏览器已回读确认关闭标签页：",
+                 "Tabs confirmed closed by the browser: ",
+                 "瀏覽器已確認關閉的分頁數：") +
+                  base::NumberToString(closed.size())
+            : ui("标签关闭尚未完成原生回读核验。",
+                 "The browser has not fully verified tab closure.",
+                 "瀏覽器尚未完整確認分頁已關閉。");
   // 混合任务不再保留可能包含旧标签状态的模型正文，也不擅自宣称全部完成。
   const bool mixed = std::ranges::any_of(history, [](const auto& item) {
     return item.tool_name != "tab.list" && item.tool_name != "tab.close";
@@ -2228,14 +2299,18 @@ void NormalizeAgentTabCloseCompletion(
   if (!valid || mixed) {
     completion->outcome = "partial";
     completion->unfinished_items.push_back(
-        english ? "Verify remaining task requirements and any still-open tabs."
-                : "请核对其余任务要求及仍未关闭的标签页。");
+        ui("请核对其余任务要求及仍未关闭的标签页。",
+           "Check the remaining task requirements and any tabs still open.",
+           "請核對其餘任務要求及仍開啟的分頁。"));
   }
 }
 
 void NormalizeAgentBookmarkApplyCompletion(
-    AgentCompletionSummary *completion, const AgentTask &task,
-    base::span<const AgentExecutionEvidence> history) {
+    AgentCompletionSummary* completion,
+    const AgentTask& task,
+    base::span<const AgentExecutionEvidence> history,
+    std::string_view ui_locale) {
+  const AgentUiText ui(ui_locale, task.goal());
   if (!completion || !AgentGoalRequiresBookmarkApply(task.goal())) {
     return;
   }
@@ -2256,23 +2331,33 @@ void NormalizeAgentBookmarkApplyCompletion(
       applied->action_id.starts_with(task.id() + ":") && hash &&
       !hash->empty() && moved && *moved >= 0 &&
       (*moved == 0 || (undo && !undo->empty()))) {
-    completion->summary = "收藏整理已应用；浏览器已回读核对，实际移动 " +
-                          base::NumberToString(*moved) + " 条收藏。";
+    completion->summary =
+        ui("收藏整理已应用；浏览器已回读核对，实际移动 ",
+           "The changes were applied. Bookmarks verified as moved: ",
+           "已套用書籤整理，瀏覽器已核對實際移動 ") +
+        base::NumberToString(*moved) + ui(" 条收藏。", ".", " 筆書籤。");
     return;
   }
   completion->outcome = "partial";
-  completion->summary = "收藏整理尚未应用，缺少本次操作成功的浏览器写入回执。";
-  const std::string pending =
-      "请确认整理预览并批准应用；写入和回读成功后才能完成整理。";
+  completion->summary = ui(
+      "收藏整理尚未应用，缺少本次操作成功的浏览器写入回执。",
+      "Bookmark changes have not been applied. The browser did not confirm a successful write.",
+      "尚未套用書籤整理。瀏覽器未確認此次變更已成功寫入。");
+  const std::string pending = ui(
+      "请确认整理预览并批准应用；写入和回读成功后才能完成整理。",
+      "Review the preview and approve the changes. The browser must save and verify them to finish.",
+      "請確認整理預覽並核准套用。瀏覽器寫入並確認成功後才能完成整理。");
   if (!std::ranges::contains(completion->unfinished_items, pending)) {
     completion->unfinished_items.push_back(pending);
   }
 }
 
 void NormalizeAgentBookmarkCheckCompletion(
-    AgentCompletionSummary *completion,
+    AgentCompletionSummary* completion,
     base::span<const AgentExecutionEvidence> evidence_history,
-    bool preserve_verified_content) {
+    bool preserve_verified_content,
+    std::string_view ui_locale) {
+  const AgentUiText ui(ui_locale);
   if (!completion) {
     return;
   }
@@ -2300,36 +2385,54 @@ void NormalizeAgentBookmarkCheckCompletion(
   const auto *counts =
       checked ? checked->FindDict("classification_counts") : nullptr;
   if ((checked && !counts) || check_failed) {
-    completion->summary = "收藏链接检查缺少有效的浏览器回执。";
+    completion->summary = ui(
+        "收藏链接检查缺少有效的浏览器回执。",
+        "The browser did not return a valid result for the bookmark link check.",
+        "瀏覽器未傳回有效的書籤連結檢查結果。");
     completion->outcome = "partial";
     completion->unfinished_items.push_back(
-        "收藏链接检查尚未得到可验证的结果。");
+        ui("收藏链接检查尚未得到可验证的结果。",
+           "The bookmark link check has no verifiable result yet.",
+           "書籤連結檢查尚未取得可驗證的結果。"));
   }
   if (counts) {
     const int selected = checked->FindInt("selected_count").value_or(0);
     const int attempted = checked->FindInt("attempted_count").value_or(0);
-    completion->summary = "本次选择 " + base::NumberToString(selected) +
-                          " 条收藏链接，实际发起检查 " +
-                          base::NumberToString(attempted) + " 条。";
+    completion->summary =
+        ui("本次选择 ", "Bookmark links selected: ", "本次選取 ") +
+        base::NumberToString(selected) +
+        ui(" 条收藏链接，实际发起检查 ",
+           ". Checks started: ", " 筆書籤連結，實際開始檢查 ") +
+        base::NumberToString(attempted) + ui(" 条。", ".", " 筆。");
     const std::pair<std::string_view, std::string_view> labels[] = {
-        {"live", "可访问"},
-        {"redirect", "发生跳转"},
-        {"permanent_http_error", "疑似永久失效（404/410）"},
-        {"auth_required", "需要登录或权限"},
-        {"rate_limited", "网站限流"},
-        {"timeout", "超时"},
-        {"dns_error", "域名解析失败"},
-        {"tls_error", "证书错误"},
-        {"temporary_http_error", "网站暂时出错"},
-        {"scope_blocked", "超出允许访问范围"},
-        {"not_checked", "预算不足，未检查"},
-        {"indeterminate", "结果不确定"}};
+        {"live", ui("可访问", "Accessible", "可存取")},
+        {"redirect", ui("发生跳转", "Redirected", "已重新導向")},
+        {"permanent_http_error",
+         ui("疑似永久失效（404/410）", "Possibly gone (404/410)",
+            "疑似永久失效（404/410）")},
+        {"auth_required", ui("需要登录或权限", "Sign-in or permission required",
+                             "需要登入或授權")},
+        {"rate_limited",
+         ui("网站限流", "Rate limited by the site", "網站限制存取頻率")},
+        {"timeout", ui("超时", "Timed out", "逾時")},
+        {"dns_error",
+         ui("域名解析失败", "DNS lookup failed", "網域名稱解析失敗")},
+        {"tls_error", ui("证书错误", "Certificate error", "憑證錯誤")},
+        {"temporary_http_error",
+         ui("网站暂时出错", "Temporary website error", "網站暫時發生錯誤")},
+        {"scope_blocked", ui("超出允许访问范围", "Outside the allowed scope",
+                             "超出允許存取範圍")},
+        {"not_checked",
+         ui("预算不足，未检查", "Not checked due to the task limit",
+            "額度不足，未檢查")},
+        {"indeterminate", ui("结果不确定", "Inconclusive", "結果不確定")}};
     int definite = 0;
     for (const auto &[key, label] : labels) {
       const int count = counts->FindInt(key).value_or(0);
       if (count > 0) {
-        completion->summary += "\n" + std::string(label) + "：" +
-                               base::NumberToString(count) + " 条。";
+        completion->summary +=
+            "\n" + std::string(label) + ui("：", ": ", "：") +
+            base::NumberToString(count) + ui(" 条。", ".", " 筆。");
       }
       if (key == "live" || key == "redirect" || key == "permanent_http_error") {
         definite += count;
@@ -2337,22 +2440,28 @@ void NormalizeAgentBookmarkCheckCompletion(
     }
     if (checked->FindBool("list_truncated").value_or(true)) {
       completion->outcome = "partial";
-      completion->unfinished_items.push_back(
-          "收藏清单达到读取上限，还有未列出的链接；本次不代表检查了全部收藏。");
+      completion->unfinished_items.push_back(ui(
+          "收藏清单达到读取上限，还有未列出的链接；本次不代表检查了全部收藏。",
+          "The bookmark list reached its limit. Some links were omitted, so this check did not cover all bookmarks.",
+          "書籤清單已達讀取上限，仍有未列出的連結。此次檢查未涵蓋所有書籤。"));
     }
     if (definite < selected) {
       completion->outcome = "partial";
       completion->unfinished_items.push_back(
           base::NumberToString(selected - definite) +
-          " 条链接仍不能确定是否失效，不能据此删除收藏。");
+          ui(" 条链接仍不能确定是否失效，不能据此删除收藏。",
+             " could not be classified as working or broken. Do not delete bookmarks based on this result.",
+             " 筆連結仍無法確認是否失效，請勿據此刪除書籤。"));
     }
     if (counts->FindInt("scope_blocked").value_or(0) > 0) {
-      completion->summary +=
-          "\n访问范围限制会拒绝本机、私有网络或未获准的目标；这些链接"
-          "没有被判为失效。";
-      completion->unfinished_items.push_back(
-          "请在收藏管理中按需手动打开受限链接，或选择允许访问的公网链接"
-          "重新检查；仅重试不会解除本机或私有地址限制。");
+      completion->summary += ui(
+          "\n访问范围限制会拒绝本机、私有网络或未获准的目标；这些链接没有被判为失效。",
+          "\nAccess rules block local, private network and unauthorized destinations. These links were not marked as broken.",
+          "\n存取範圍限制會拒絕本機、私人網路或未授權的目標。這些連結未被判定為失效。");
+      completion->unfinished_items.push_back(ui(
+          "请在收藏管理中按需手动打开受限链接，或选择允许访问的公网链接重新检查；仅重试不会解除本机或私有地址限制。",
+          "Open restricted links manually in the bookmark manager if needed, or select permitted public links to check again. Retrying alone does not remove restrictions on local or private addresses.",
+          "如有需要，請在書籤管理員中手動開啟受限連結，或選擇允許存取的公開連結重新檢查。僅重試無法解除本機或私人位址限制。"));
     }
   }
   if (preview_result) {
@@ -2361,13 +2470,17 @@ void NormalizeAgentBookmarkCheckCompletion(
       completion->summary += "\n";
     }
     if (preview.FindBool("bookmark_preview_valid") == true) {
-      completion->summary += BookmarkPreviewSummary(preview);
+      completion->summary += BookmarkPreviewSummary(preview, ui);
     } else {
-      completion->summary += "收藏整理预览缺少完整且一致的浏览器回执，"
-                             "无法确认分类数量或代表标题。";
+      completion->summary += ui(
+          "收藏整理预览缺少完整且一致的浏览器回执，无法确认分类数量或代表标题。",
+          "The browser returned incomplete or inconsistent preview data. Category counts and sample titles could not be verified.",
+          "瀏覽器傳回的書籤整理預覽資料不完整或不一致，無法確認分類數量或代表標題。");
       completion->outcome = "partial";
-      completion->unfinished_items.push_back(
-          "需要重新生成包含完整分类、标题、唯一书签编号与快照信息的整理预览。");
+      completion->unfinished_items.push_back(ui(
+          "需要重新生成包含完整分类、标题、唯一书签编号与快照信息的整理预览。",
+          "Generate a new preview with all categories, titles, unique bookmark IDs and snapshot details.",
+          "請重新產生包含完整分類、標題、唯一書籤編號和快照資訊的整理預覽。"));
     }
   }
   // 混合模型文本没有可靠分段边界，保留来源及未完成项，不把原始回执当摘要。
@@ -2375,8 +2488,10 @@ void NormalizeAgentBookmarkCheckCompletion(
       std::ranges::any_of(evidence_history, [](const auto &evidence) {
         return !base::StartsWith(evidence.tool_name, "bookmark.");
       })) {
-    const std::string unfinished =
-        "组合任务中的其他内容结果尚未完成整理（浏览器操作记录已保留）。";
+    const std::string unfinished = ui(
+        "组合任务中的其他内容结果尚未完成整理（浏览器操作记录已保留）。",
+        "Other results from the combined task are still pending. The browser kept its action history.",
+        "組合任務中的其他內容尚未整理完成。瀏覽器已保留操作紀錄。");
     completion->summary += "\n" + unfinished;
     completion->outcome = "partial";
     completion->unfinished_items.push_back(unfinished);

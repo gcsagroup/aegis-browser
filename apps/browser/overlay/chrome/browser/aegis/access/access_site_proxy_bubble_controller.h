@@ -99,6 +99,8 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
   // prepared listener awaits its first publication, or the active acknowledged
   // listener can be reused for this site without re-registration.
   bool CanSelectTestProfileForSite(const AccessSiteHost& host) const;
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   std::optional<std::string> SelectableStrictProxyGroup() const;
   bool IsStrictBindingReady(const AccessSiteHost& host,
                             const std::string& group) const;
@@ -109,6 +111,8 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
                                  const GURL& endpoint, base::OnceClosure on_bound);
   std::optional<GURL> SavedFixedHttpsProxy(const std::string& group) const;
   void ObserveFixedHttpsProxyResult(const std::string& group, int net_error);
+#endif
+#if BUILDFLAG(IS_MAC)
   bool RequestTestProfileForSite(const AccessSiteHost& host);
   void OnTestProfileListenerAuthFault(
       const OwnershipKey& owner, const aegis_access::GenerationTuple& observed,
@@ -159,6 +163,8 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
                               AccessLocalCoreReady selected,
                               std::optional<uint64_t> revision,
                               base::OnceClosure reload, bool restored);
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   void PublishFixedHttpsSite(AccessSiteHost host, OwnershipKey owner,
                              std::string group, base::OnceClosure on_bound, bool restored);
   void FlushStrictPinAndInitialize(const OwnershipKey& owner,
@@ -170,6 +176,8 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
       const aegis_access::GenerationTuple& common);
   std::set<std::string> unavailable_fixed_groups_;
   std::map<std::string, std::vector<base::OnceCallback<void(bool)>>> fixed_proxy_waiters_;
+#endif
+#if BUILDFLAG(IS_MAC)
   // |host| null: any committed site rule selects a Test Profile group.
   bool HasCommittedTestProfileSite(const AccessSiteHost* host) const;
 #endif
@@ -211,8 +219,12 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
       scoped_refptr<TestProfilePublicationAttempt> attempt = nullptr);
   void RetireTestProfileConsumer(AccessLocalCoreReady ready,
                                   base::OnceCallback<void(bool)> completion);
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   std::optional<aegis_access::GenerationTuple> CaptureTestProfilePolicy(
       const OwnershipKey& owner, const std::string& group) const;
+#endif
+#if BUILDFLAG(IS_MAC)
   bool IsActiveTestProfileGroup(const OwnershipKey& owner,
       const std::string& group, const aegis_access::GenerationTuple& common) const;
   void RestoreTestProfileForRequest(const OwnershipKey& owner,

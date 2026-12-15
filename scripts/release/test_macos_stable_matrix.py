@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """四段 stable 的公证、证书和调度矩阵。"""
 from datetime import datetime, timedelta, timezone
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -140,6 +141,7 @@ class StableMatrixTests(unittest.TestCase):
             self.assertFalse((root / 'aegis-notary-api-key.p8').exists())
             self.assertIn(SUBMISSION, summary.read_text())
 
+    @patch.object(signing, 'DEVELOPER_ID_SHA1', hashlib.sha1(b'\x30\x82\x01').hexdigest().upper())
     def test_certificate_lifetime_matrix(self):
         now = datetime(2026, 12, 1, tzinfo=timezone.utc)
         self.assertEqual(signing.certificate_status(now + timedelta(days=30), now), 'ok')
@@ -152,7 +154,7 @@ class StableMatrixTests(unittest.TestCase):
             warned = now + timedelta(days=10)
 
             def runner(args):
-                if args[1:3] == ['find-certificate', '-c']:
+                if args[1:4] == ['find-certificate', '-a', '-c']:
                     return b'-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'
                 if args[0] == 'openssl':
                     return f'notAfter={warned:%b} {warned.day} {warned:%H:%M:%S} {warned.year} GMT\n'.encode()
@@ -164,7 +166,7 @@ class StableMatrixTests(unittest.TestCase):
             self.assertIn('不足 30 天', summary.read_text())
 
             def expired(args):
-                if args[1:3] == ['find-certificate', '-c']:
+                if args[1:4] == ['find-certificate', '-a', '-c']:
                     return b'-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'
                 return b'notAfter=Jan  1 00:00:00 2020 GMT\n'
 

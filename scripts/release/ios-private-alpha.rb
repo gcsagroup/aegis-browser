@@ -32,6 +32,7 @@ module AegisPrivateAlpha
       AegisRelease.require!(/\A[A-Z0-9]{10}\z/.match?(team) && /\A[0-9a-fA-F]{40}\z/.match?(certificate),
                             'Expected the protected Apple team and distribution certificate')
       profiles = ios_profiles
+      verify_link_portal
       run('python3', File.join(request.root, 'scripts/release/safari_manifest.py'),
           File.join(request.root, 'apps/ios/SharedWebExtension'))
       inputs = File.join(@private_root, 'inputs')
@@ -71,7 +72,7 @@ module AegisPrivateAlpha
         "MARKETING_VERSION=#{request.version}", "CURRENT_PROJECT_VERSION=#{request.build}",
         'AEGIS_FIREBASE_CHANNEL=alpha', 'AEGIS_ACCESS_RELEASE_CHANNEL=alpha'
       ].concat(input_settings.map { |setting, name| "#{setting}=#{File.join(inputs, name)}" },
-               geosite_policy_xcode_arguments).shelljoin
+               archive_xcode_arguments).shelljoin
       check_manual_archive! if recoverable
       @fastlane.build_app(project: project, scheme: 'Aegis-Release', configuration: 'Release', clean: true,
                           destination: 'generic/platform=iOS', output_directory: recoverable ? request.directory : work, output_name: name,
@@ -81,7 +82,7 @@ module AegisPrivateAlpha
                           export_options: { method: 'app-store-connect', teamID: team, signingStyle: 'manual',
                                             provisioningProfiles: profiles, manageAppVersionAndBuildNumber: false,
                                             testFlightInternalTestingOnly: true })
-      verify_bundled_geosite(work)
+      verify_archive_settings(work)
       ipa = File.join(request.directory, name)
       File.rename(AegisRelease.file!(File.join(work, name)), ipa) unless recoverable
       run('python3', firebase, 'verify-ipa', *firebase_args, '--artifact', ipa)

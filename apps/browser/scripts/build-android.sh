@@ -114,9 +114,11 @@ if [[ -n "$bundle_profile" ]]; then
   if [[ "$bundle_profile" != release ]]; then
     bash "$ROOT_DIR/scripts/build-android-access-core.sh" "$SRC" "$OUT"
   fi
+  bash "$ROOT_DIR/scripts/build-android-torrent.sh" "$OUT"
   configure_delivery_ccache
   gn gen "$OUT" --args="$args"
   autoninja -C "$OUT" chrome_public_bundle
+  python3 -B "$ROOT_DIR/scripts/verify-file-viewer-resources.py" --product --src "$SRC" --out "$OUT" "$OUT/apks/ChromePublic.aab"
   python3 "$ROOT_DIR/scripts/verify-build-source.py" --source "$SRC" --platform android
   exit 0
 fi
@@ -131,6 +133,7 @@ fi
 ensure_depot_tools_on_path
 
 cd "$SRC"
+bash "$ROOT_DIR/scripts/build-android-torrent.sh" "$OUT"
 bash "$ROOT_DIR/scripts/build-android-access-core.sh" "$SRC" "$OUT"
 if [[ ! -f "$OUT/build.ninja" ]]; then
   echo "Generating $OUT with aegis-android.gn…"
@@ -139,5 +142,6 @@ fi
 
 echo "Building chrome_public_apk at $OUT…"
 autoninja -C "$OUT" chrome_public_apk
+python3 "$ROOT_DIR/scripts/verify-file-viewer-resources.py" --product --src "$SRC" --out "$OUT" "$OUT/apks/ChromePublic.apk"
 echo "APK: $OUT/apks/ChromePublic.apk"
 ls -lh "$OUT/apks/ChromePublic.apk"

@@ -33,21 +33,20 @@ export async function submitSignout(call, account, removeExtensions) {
 }
 
 /** 在原生弹窗内核对会话、显示可选清理项，关闭后由宿主恢复焦点。 */
-export function openSignoutDialog({ call, zh }) {
+export function openSignoutDialog({ call, zh, traditional = false }) {
   const byId = (id) => document.getElementById(id);
   const dialog = byId("signout"), confirm = byId("confirmLogout"), cancel = byId("cancelLogout");
   const remove = byId("removeExtensions"), options = byId("signout-options");
   const message = byId("signout-message");
-  const t = (chinese, english) => zh ? chinese : english;
-  const title = t("要在 Aegis 中退出账号吗？", "Sign out of Aegis?");
-  const confirmLabel = t("退出账号", "Sign out");
-  const closeLabel = t("关闭", "Close");
+  const t = (cn, en, tw) => traditional ? tw : zh ? cn : en;
+  const title = t("要在 Aegis 中退出账号吗？", "Sign out of Aegis?", "要在 Aegis 中登出帳號嗎？");
+  const confirmLabel = t("退出账号", "Sign out", "登出帳號");
+  const closeLabel = t("关闭", "Close", "關閉");
   byId("signout-title").textContent = title;
   byId("signout-description").textContent = t(
     "退出后，这台设备将停止与 Aegis Link 账号同步。再次登录即可访问已同步的账号数据。",
-    "This device will stop syncing with your Aegis Link account. Sign in again to access your synced data.",
-  );
-  byId("extension-summary").textContent = t("查看扩展程序", "Show extensions");
+    "This device will stop syncing with your Aegis Link account. Sign in again to access your synced data.", "登出後，這台裝置將停止與 Aegis Link 帳號同步。重新登入即可存取已同步的帳號資料。");
+  byId("extension-summary").textContent = t("查看扩展程序", "Show extensions", "查看擴充功能");
   let attempt = 0, account, submitting = false, finished = false;
 
   async function close() {
@@ -70,8 +69,8 @@ export function openSignoutDialog({ call, zh }) {
     confirm.hidden = false;
     confirm.disabled = true;
     confirm.textContent = confirmLabel;
-    cancel.textContent = t("取消", "Cancel");
-    message.textContent = t("正在确认账号…", "Checking account…");
+    cancel.textContent = t("取消", "Cancel", "取消");
+    message.textContent = t("正在确认账号…", "Checking account…", "正在確認帳號…");
     if (!dialog.open) dialog.show();
     try {
       const current = await navigator.locks.request("aegis-session", async () =>
@@ -95,14 +94,15 @@ export function openSignoutDialog({ call, zh }) {
       byId("remove-label").textContent = t(
         `移除 ${names.length} 个扩展程序及其保存在此设备上的数据`,
         `Remove ${names.length} extension${names.length === 1 ? "" : "s"} and their data from this device`,
+        `移除 ${names.length} 個擴充功能及其在此裝置上的資料`,
       );
       options.hidden = names.length === 0;
       message.textContent = "";
     } catch (error) {
       if (ticket !== attempt) return;
       message.textContent = account
-        ? t("暂时无法读取扩展列表。你仍可退出并保留本机扩展。", "Extensions could not be listed. You can still sign out and keep them.")
-        : t("无法确认当前账号。请关闭后重试。", "Could not verify this account. Close and try again.");
+        ? t("暂时无法读取扩展列表。你仍可退出并保留本机扩展。", "Extensions could not be listed. You can still sign out and keep them.", "暫時無法讀取擴充功能清單。你仍可登出並保留本機擴充功能。")
+        : t("无法确认当前账号。请关闭后重试。", "Could not verify this account. Close and try again.", "無法確認目前的帳號。請關閉後重試。");
     } finally {
       if (ticket === attempt) {
         confirm.disabled = !account;
@@ -122,7 +122,7 @@ export function openSignoutDialog({ call, zh }) {
       finished = true;
       if (!cleaned) {
         message.textContent = t("已退出账号。部分扩展未能移除，请在扩展管理页查看。",
-          "Signed out. Some extensions could not be removed. Check the extensions page.");
+          "Signed out. Some extensions could not be removed. Check the extensions page.", "已登出帳號。部分擴充功能未能移除，請在擴充功能管理頁查看。");
         options.hidden = confirm.hidden = true;
         cancel.textContent = closeLabel;
       } else {
@@ -133,9 +133,9 @@ export function openSignoutDialog({ call, zh }) {
       if ((error?.message || error) === "account" || (error?.message || error) === "signin") {
         account = undefined;
         options.hidden = true;
-        message.textContent = t("账号已变更或会话已结束。请关闭后重新打开。", "The account changed or the session ended. Close and reopen.");
+        message.textContent = t("账号已变更或会话已结束。请关闭后重新打开。", "The account changed or the session ended. Close and reopen.", "帳號已變更或工作階段已結束。請關閉後重新開啟。");
       } else {
-        message.textContent = t("退出失败，请重试。", "Couldn't sign out. Try again.");
+        message.textContent = t("退出失败，请重试。", "Couldn't sign out. Try again.", "登出失敗，請重試。");
       }
     } finally {
       submitting = cancel.disabled = remove.disabled = false;

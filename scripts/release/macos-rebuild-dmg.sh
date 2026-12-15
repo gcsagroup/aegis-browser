@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuild GCSA Aegis.app from a Chromium checkout on this Mac, then ad-hoc sign a DMG.
+# 重新构建 Mac 应用，只有显式指定的隔离演练才会临时签名。
 # Does not fetch Chromium and does not invent an app when the checkout is absent.
 set -euo pipefail
 
@@ -14,7 +14,11 @@ if [[ "$ARCH" != arm64 ]]; then
 fi
 build_args=()
 case "${3:-}" in
-  "") ;;
+  "")
+    if [[ "${MACOS_SIGNING_MODE:-developer-id}" == ad-hoc ]]; then
+      build_args=(--ad-hoc-dmg)
+    fi
+    ;;
   --ad-hoc-cd)
     if [[ "${MACOS_SIGNING_MODE:-ad-hoc}" != ad-hoc || -z "${CHROMIUM_ROOT:-}" || -z "${DEPOT_TOOLS_DIR:-}" ]]; then
       printf 'Ad-hoc CD requires ad-hoc signing and explicit source and depot_tools roots.\n' >&2

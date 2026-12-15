@@ -17,8 +17,10 @@
 #include "build/build_config.h"
 #include "chrome/browser/aegis/aegis_service.h"
 #include "chrome/browser/aegis/metalink_parser.h"
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 #include "chrome/services/aegis_torrent/public/mojom/aegis_torrent_service.mojom.h"
+#endif
+#if BUILDFLAG(IS_MAC)
 namespace aegis::access {
 struct AccessOptionsSnapshot;
 struct AccessLocalCoreReady;
@@ -100,6 +102,8 @@ class AegisUIHandler : public content::WebUIMessageHandler,
 #if BUILDFLAG(IS_MAC)
   void DidFinishNavigation(content::NavigationHandle* navigation) override;
   bool IsAccessOptionsDocument() const;
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   void HandleParseTorrent(const base::ListValue& args);
   void HandleParseMagnet(const base::ListValue& args);
   void HandleStartTorrent(const base::ListValue& args);
@@ -163,7 +167,7 @@ class AegisUIHandler : public content::WebUIMessageHandler,
   void HandleSetAccessAccountUsageVisible(const base::ListValue& args);
   void OnAccessAccountStatus(std::string callback_id, base::DictValue account);
 #endif
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   void OnTorrentValidated(std::string callback_id,
                           std::vector<uint8_t> torrent_data,
                           std::string magnet_uri,
@@ -197,7 +201,7 @@ class AegisUIHandler : public content::WebUIMessageHandler,
     base::TimeTicks created;
   };
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   struct PendingTorrent {
     std::string request_id;
     std::vector<uint8_t> torrent_data;
@@ -209,8 +213,10 @@ class AegisUIHandler : public content::WebUIMessageHandler,
   std::optional<PendingSummary> pending_summary_;
   std::optional<std::string> active_model_request_id_;
   std::optional<PendingMetalink> pending_metalink_;
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   std::optional<PendingTorrent> pending_torrent_;
+#endif
+#if BUILDFLAG(IS_MAC)
   content::WeakDocumentPtr access_options_document_;
   base::WeakPtr<aegis::access::AccessOptionsService> access_test_node_service_;
   std::string access_test_node_editor_;

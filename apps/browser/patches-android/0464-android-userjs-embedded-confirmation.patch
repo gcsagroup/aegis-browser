@@ -1,0 +1,229 @@
+From f332b55600d311e43e1b090a344ec0eaca6060fc Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?fix(android)=EF=BC=9A=E5=9C=A8=E8=AE=BE?=
+ =?UTF-8?q?=E7=BD=AE=E9=A1=B5=E6=98=BE=E7=A4=BA=E8=84=9A=E6=9C=AC=E6=8E=88?=
+ =?UTF-8?q?=E6=9D=83=E5=92=8C=E5=88=A0=E9=99=A4=E7=A1=AE=E8=AE=A4=EF=BC=8C?=
+ =?UTF-8?q?=E7=8A=B6=E6=80=81=E5=8F=98=E5=8C=96=E6=97=B6=E6=92=A4=E9=94=80?=
+ =?UTF-8?q?=E7=A1=AE=E8=AE=A4?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/resources/aegis/enhancements.css  | 16 ++++
+ .../browser/resources/aegis/enhancements.js   | 77 +++++++++++++++----
+ 2 files changed, 79 insertions(+), 14 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/enhancements.css b/chrome/browser/resources/aegis/enhancements.css
+index bd27d117c7d0852e92ee6baed7873d0b783048d3..375d854fb07e30e93fde09e2166a96d2f8a50486 100644
+--- a/chrome/browser/resources/aegis/enhancements.css
++++ b/chrome/browser/resources/aegis/enhancements.css
+@@ -95,3 +95,19 @@ input[type=checkbox] { flex: 0 0 24px; margin: 0; accent-color: var(--blue); }
+   #manager .settings-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+   #editor .row > :is(#enable-reviewed, details) { flex: 1 1 auto; }
+ }
++
++#script-confirm {
++  width: min(30rem, 92vw);
++  max-height: 92dvh;
++  padding: 16px;
++  border: 1px solid var(--edge);
++  border-radius: 18px;
++  background: var(--paper);
++  color: var(--ink);
++}
++#script-confirm::backdrop { background: rgb(0 0 0 / 40%); }
++#script-confirm-detail {
++  white-space: pre-wrap;
++  overflow: auto;
++  max-height: max(3em, 92dvh - 152px);
++}
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index 8411e96d9aad3898b69994373607a08d05b5d7b9..e8f445ff38bf12b6d21cb4e2af5e222afa6d1581 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -54,6 +54,50 @@ const pageRequest = (op) => {
+   if (!t) throw Error(uiText("请先选择普通 HTTP/HTTPS 网页。"));
+   return { op, tab: t.id, url: t.url, document: t.document };
+ };
++// 设置页使用 ThinWebView，不依赖浏览器标签页提供的原生确认框。
++async function ask(message, label = mobileText("确认", "Confirm", "確認")) {
++  if (signal.aborted || $("script-confirm")) return false;
++  // 等待期间可能收到配置刷新、模型响应或文档切换。旧授权不能用于变更后的操作。
++  const snapshot = () => [state, record, generation, context, target(),
++    $("source").value, $("goal").value, $("world").value, $("frames").checked];
++  const before = snapshot();
++  const dialog = document.createElement("dialog");
++  dialog.id = "script-confirm";
++  dialog.setAttribute("aria-labelledby", "script-confirm-title");
++  dialog.setAttribute("aria-describedby", "script-confirm-detail");
++  const title = document.createElement("h2");
++  title.id = "script-confirm-title";
++  title.textContent = label;
++  const detail = document.createElement("p");
++  detail.id = "script-confirm-detail";
++  detail.textContent = message;
++  const actions = document.createElement("div");
++  actions.className = "settings-actions";
++  const cancel = document.createElement("button");
++  cancel.textContent = uiText("取消");
++  cancel.autofocus = true;
++  const accept = document.createElement("button");
++  accept.textContent = label;
++  accept.className = "primary";
++  cancel.type = accept.type = "button";
++  const dismiss = () => dialog.close();
++  cancel.onclick = dismiss;
++  accept.onclick = () => dialog.close("accepted");
++  actions.append(cancel, accept);
++  dialog.append(title, detail, actions);
++  root.append(dialog);
++  signal.addEventListener("abort", dismiss, {once: true});
++  try {
++    const closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
++    dialog.showModal();
++    await closed;
++    return !signal.aborted && dialog.returnValue === "accepted" &&
++        snapshot().every((value, index) => value === before[index]);
++  } finally {
++    signal.removeEventListener("abort", dismiss);
++    dialog.remove();
++  }
++}
+ function action(id, fn) {
+   $(id).onclick = async () => {
+     if ($(id).disabled) return;
+@@ -69,11 +113,13 @@ function button(text, fn) {
+   const b = document.createElement("button");
+   b.textContent = text;
+   b.onclick = async () => {
++    if (b.disabled) return;
++    b.disabled = true;
+     try {
+       await fn();
+     } catch (e) {
+       notify(e.message);
+-    }
++    } finally { b.disabled = false; }
+   };
+   return b;
+ }
+@@ -86,10 +132,11 @@ function scriptSwitch(script) {
+   toggle.checked = script.enabled;
+   toggle.onchange = async () => {
+     const enabled = toggle.checked;
++    if (enabled) toggle.checked = script.enabled;
+     toggle.disabled = true;
+     try {
+-      if (enabled && !confirm(uiText("为以下网址启用脚本？\n") + script.metadata.matches.join("\n") +
+-          uiText("\n权限：") + script.metadata.grants.join("、") + uiText("\n脚本能读取和修改网页内容。"))) {
++      if (enabled && !await ask(uiText("为以下网址启用脚本？\n") + script.metadata.matches.join("\n") +
++          uiText("\n权限：") + script.metadata.grants.join("、") + uiText("\n脚本能读取和修改网页内容。"), uiText("确认启用"))) {
+         toggle.checked = script.enabled;
+         return;
+       }
+@@ -263,7 +310,7 @@ function render(next, prepare = true) {
+       setting,
+       button(uiText("编辑"), () => edit(script)),
+       button(uiText("删除"), async () => {
+-        if (confirm(uiText("删除该脚本及其存储值？")))
++        if (await ask(uiText("删除该脚本及其存储值？") + "\n" + script.metadata.name, uiText("删除")))
+           render(
+             await request({
+               op: "script-remove",
+@@ -308,7 +355,7 @@ function showRule(url) {
+     label.textContent = rule.origin + (rule.disabled ? " · " + uiText("关闭本站增强") : "");
+     row.append(label, button(uiText("编辑"), () => showRule(rule.origin)),
+       button(uiText("删除"), async () => {
+-        if (!confirm(uiText("删除") + " · " + rule.origin + "?")) return;
++        if (!await ask(uiText("删除") + " · " + rule.origin + "?", uiText("删除"))) return;
+         render(await request({op: "site-remove", origin: rule.origin, expected: rule}), false);
+         notify(uiText("设置已保存，下一次页面加载应用。"));
+       }));
+@@ -409,9 +456,9 @@ if ($("script-search")) $("script-search").oninput = () => render(state);
+ if ($("script-filter")) $("script-filter").onchange = () => render(state);
+ 
+ 
+-action("back-list", () => {
++action("back-list", async () => {
+   if (hasDraft()) {
+-    if (!confirm(uiText("返回列表将关闭未保存的编辑内容，继续？"))) return;
++    if (!await ask(uiText("返回列表将关闭未保存的编辑内容，继续？"))) return;
+   }
+   generation++;
+   $("editor").hidden = true;
+@@ -423,7 +470,7 @@ action("enable-reviewed", async () => {
+   const metadata = check();
+   if (!record || record.source !== $("source").value || record.world !== $("world").value || record.allFrames !== $("frames").checked)
+     await save();
+-  if (!confirm(uiText("确认持久启用脚本？\n") + metadata.matches.join("\n") + uiText("\n权限：") + (metadata.grants.join("、") || uiText("普通网页 DOM")) + uiText("\n将按上述网址运行；下一次页面加载生效。"))) return;
++  if (!await ask(uiText("确认持久启用脚本？\n") + metadata.matches.join("\n") + uiText("\n权限：") + (metadata.grants.join("、") || uiText("普通网页 DOM")) + uiText("\n将按上述网址运行；下一次页面加载生效。"), uiText("确认启用"))) return;
+   const next = await request({op: "script-enable", id: record.id, revision: record.revision, enabled: true});
+   const id = record.id;
+   render(next);
+@@ -431,7 +478,7 @@ action("enable-reviewed", async () => {
+   notify(uiText("已启用。重新加载目标页后，请检查实际执行状态。"));
+ });
+ action("reload", async () => {
+-  if (!confirm(uiText("重新加载当前目标页？未提交的输入可能丢失。"))) return;
++  if (!await ask(uiText("重新加载当前目标页？未提交的输入可能丢失。"))) return;
+   await request(pageRequest("reload"));
+   notify(uiText("已请求重新加载。请刷新状态查看结果。"));
+ });
+@@ -447,10 +494,11 @@ action("trial", async () => {
+   if (!t) { if ($("target-panel")) $("target-panel").hidden = false; $("tabs").focus(); throw Error(uiText("请选择目标网页；没有网页时仍可保存草稿。")); }
+   if (!core.applies(core.parse($("source").value), t.url, true, $("frames").checked)) throw Error(uiText("脚本不匹配所选网页，请修改适用网址或更换目标。"));
+   if (
+-    !confirm(
++    !await ask(
+       uiText("在以下真实网页试运行？\n") +
+         t.url +
+         uiText("\n脚本会修改网页，可能产生外部请求。试运行的 GM 存储为临时值。"),
++      uiText("试运行"),
+     )
+   )
+     return;
+@@ -469,7 +517,7 @@ action("trial", async () => {
+ });
+ action("rollback", async () => {
+   if (!record) throw Error(uiText("先选择已有脚本。"));
+-  if (hasDraft() && !confirm(mobileText("回退会放弃未保存的编辑。继续吗？",
++  if (hasDraft() && !await ask(mobileText("回退会放弃未保存的编辑。继续吗？",
+       "Roll back and discard unsaved changes?", "回退會放棄尚未儲存的編輯。繼續嗎？"))) return;
+   const next = await request({
+     op: "script-rollback",
+@@ -530,13 +578,14 @@ action("generate", async () => {
+   if (!origin) throw Error(uiText("请先选择普通 HTTP/HTTPS 网页。"));
+   if (!state.aiEnabled || !state.model || !state.destination) throw Error(uiText("请先开启隐私 AI 并配置模型，然后刷新状态。"));
+   if (
+-    !confirm(
++    !await ask(
+       uiText("确认向 ") +
+         state.destination +
+         " / " +
+         state.model +
+         uiText(" 发送需求、编辑器源码和已预览结构？") + "\n" +
+         mobileText("随请求发送的网站来源：", "Site origin sent with the request: ", "隨請求傳送的網站來源：") + origin,
++      uiText("确认发送"),
+     )
+   )
+     return;
+@@ -560,7 +609,7 @@ action("generate", async () => {
+       ),
+     });
+     if (token !== generation || target()?.id !== req.tab || target()?.document !== req.document) return;
+-    if ($("source").value !== original && !confirm(uiText("生成期间源码已修改。用生成结果替换当前源码？"))) return;
++    if ($("source").value !== original && !await ask(uiText("生成期间源码已修改。用生成结果替换当前源码？"))) return;
+     $("source").value = r.output.replace(/^```(?:javascript|js)?\s*\n|\n```\s*$/g, "");
+     check();
+     notify(uiText("草稿已生成并通过语法检查。尚未保存、试运行或启用。"));
+@@ -575,7 +624,7 @@ action("cancel", async () => {
+   notify(uiText("已取消生成。"));
+ });
+ action("recover", async () => {
+-  if (confirm(uiText("停用此配置中的全部用户脚本，并重新载入目标页？未提交输入可能丢失。"))) {
++  if (await ask(uiText("停用此配置中的全部用户脚本，并重新载入目标页？未提交输入可能丢失。"), uiText("停用"))) {
+     await request(pageRequest("recover"));
+     // 恢复动作正在导航。此时重新连接旧文档会把成功提示覆盖成“目标网页已变化”。
+     render(await request({ op: "state" }), false);

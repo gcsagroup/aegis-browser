@@ -1,0 +1,535 @@
+From 46f5c6b1015c8e9626143bc5d0483b812167df1e Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:32:55 +0800
+Subject: [PATCH] Android 核心事件归档、压缩保存、确认分享及清理，不记录目标地址
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+index dbd52bcd962d4e7b5a0980c8d7222667ee0356a5..9811815ed7d23d60ce0aec412ba0a3d2c3bc40f6 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+@@ -3,6 +3,7 @@
+ package org.chromium.chrome.browser.aegis;
+ 
+ import android.app.Activity;
++import android.app.AlertDialog;
+ import android.content.ContentResolver;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -34,8 +35,12 @@ import org.chromium.content_public.browser.WebContents;
+ import org.chromium.ui.base.WindowAndroid;
+ import org.chromium.ui.widget.Toast;
+ 
++import java.io.IOException;
++import java.io.OutputStream;
++import java.nio.charset.StandardCharsets;
+ import java.util.Locale;
+ import java.util.WeakHashMap;
++import java.util.zip.GZIPOutputStream;
+ 
+ /** 只把用户选择的文件或已完成的下载交给当前预览标签。 */
+ @NullMarked
+@@ -273,6 +278,63 @@ public final class AegisFilePreview {
+         return tab != null && tab.getWebContents() == contents ? activity : null;
+     }
+ 
++    @CalledByNative
++    private static boolean exportCoreDiagnostics(@JniType("content::WebContents*") WebContents contents,
++            @JniType("std::string") String archive, boolean share) {
++        ChromeTabbedActivity activity = foreground(contents);
++        if (activity == null || activity.getCurrentTabModel().isIncognito()
++                || activity.isDestroyed() || activity.isFinishing() || archive.isEmpty()) return false;
++        Locale locale = Locale.getDefault();
++        boolean zh = "zh".equals(locale.getLanguage());
++        boolean tw = isTraditional(locale);
++        String title = share
++                ? (!zh ? "Share core diagnostics?" : tw ? "分享核心診斷？" : "分享核心诊断？")
++                : (!zh ? "Save core diagnostics?" : tw ? "儲存核心診斷？" : "保存核心诊断？");
++        // 系统选择器只接收用户核对过的固定格式诊断。取消后不生成文件。
++        new AlertDialog.Builder(activity).setTitle(title).setMessage(archive)
++                .setNegativeButton(android.R.string.cancel, null)
++                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
++                    if (activity.isDestroyed() || activity.isFinishing()
++                            || activity.getCurrentTabModel().isIncognito()
++                            || contents.isDestroyed() || foreground(contents) != activity) return;
++                    if (share) {
++                        try {
++                            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
++                                    .putExtra(Intent.EXTRA_TEXT, archive);
++                            activity.startActivity(Intent.createChooser(send, title));
++                        } catch (RuntimeException unavailable) {
++                            showError(activity);
++                        }
++                        return;
++                    }
++                    Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT)
++                            .addCategory(Intent.CATEGORY_OPENABLE).setType("application/gzip")
++                            .putExtra(Intent.EXTRA_TITLE, "aegis-core.csv.gz");
++                    WindowAndroid window = activity.getWindowAndroid();
++                    if (window == null || !window.showIntent(save, (result, data) -> {
++                        if (result != Activity.RESULT_OK || data == null || data.getData() == null
++                                || activity.isDestroyed() || activity.isFinishing()
++                                || activity.getCurrentTabModel().isIncognito()
++                                || contents.isDestroyed() || foreground(contents) != activity) return;
++                        Uri target = data.getData();
++                        if (target == null || !ContentResolver.SCHEME_CONTENT.equals(
++                                target.getScheme())) return;
++                        PostTask.postTask(TaskTraits.USER_VISIBLE_MAY_BLOCK, () -> {
++                            try (OutputStream out = activity.getContentResolver()
++                                         .openOutputStream(target, "wt")) {
++                                if (out == null) throw new IOException();
++                                try (GZIPOutputStream gzip = new GZIPOutputStream(out)) {
++                                    gzip.write(archive.getBytes(StandardCharsets.UTF_8));
++                                }
++                            } catch (IOException | RuntimeException e) {
++                                PostTask.postTask(TaskTraits.UI_DEFAULT, () -> showError(activity));
++                            }
++                        });
++                    }, R.string.download_cant_open_file)) showError(activity);
++                }).show();
++        return true;
++    }
++
+     @CalledByNative
+     private static boolean pickFromWebContents(@JniType("content::WebContents*") WebContents contents) {
+         ChromeTabbedActivity activity = foreground(contents);
+diff --git a/chrome/browser/aegis/access/access_account_node_source.cc b/chrome/browser/aegis/access/access_account_node_source.cc
+index d252f1bb68dae6667263a22204a410b0cc430d08..35260605b6853265c956850c97804241f076b510 100644
+--- a/chrome/browser/aegis/access/access_account_node_source.cc
++++ b/chrome/browser/aegis/access/access_account_node_source.cc
+@@ -2,6 +2,7 @@
+ #include "chrome/browser/aegis/access/access_account_node_source.h"
+ 
+ #include <algorithm>
++#include <array>
+ #include <limits>
+ #include <utility>
+ 
+@@ -367,6 +368,42 @@ bool AccessAccountNodeSource::ReconcileLeaseAfterSuspendOrClockAdvance() {
+   return false;
+ }
+ 
++#if BUILDFLAG(IS_ANDROID)
++void AccessAccountNodeSource::RecordCoreEvent(CoreEvent event) {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  if (destroying_ || !profile_->IsRegularProfile() ||
++      profile_->IsOffTheRecord() || profile_->HasAnyOffTheRecordProfile()) {
++    return;
++  }
++  static constexpr std::array<const char*, 7> kNames = {
++      "start", "prepare_failed", "activation_failed", "ready",
++      "verified", "probe_failed", "revoked"};
++  // 时间只保留到分钟，最多 64 条；归档是显式操作，不随新事件滚动。
++  if (diagnostic_events_.size() >= 64) {
++    diagnostic_events_.erase(diagnostic_events_.begin());
++  }
++  diagnostic_events_.push_back(
++      base::NumberToString(base::Time::Now().InMillisecondsSinceUnixEpoch() / 60000) +
++      "," + kNames[static_cast<size_t>(event)] + "\n");
++}
++
++std::string AccessAccountNodeSource::ArchiveCoreDiagnostics() {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  archived_diagnostics_.clear();
++  if (!diagnostic_events_.empty()) {
++    archived_diagnostics_ = "utc_epoch_minute,android_core_event\n";
++    for (const auto& event : diagnostic_events_) archived_diagnostics_ += event;
++  }
++  return archived_diagnostics_;
++}
++
++void AccessAccountNodeSource::ClearCoreDiagnostics() {
++  DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++  diagnostic_events_.clear();
++  archived_diagnostics_.clear();
++}
++#endif
++
+ void AccessAccountNodeSource::SetCoreLogStore(
+     scoped_refptr<AccessCoreLogStore> log_store) {
+   log_store_ = std::move(log_store);
+@@ -676,6 +713,9 @@ void AccessAccountNodeSource::ApplyTransition(
+   const bool android_managed =
+       transport && transport->IsAndroidAccountConfigManaged();
+   if (purge_account_state) {
++#if BUILDFLAG(IS_ANDROID)
++    ClearCoreDiagnostics();
++#endif
+     rebind_demand_pending_ = false;
+     last_published_gcsa_rules_version_.clear();
+     if (android_managed) {
+@@ -836,6 +876,9 @@ void AccessAccountNodeSource::FenceAndRetireCurrentCore(
+     bool clear_loopback_subscription,
+     base::OnceCallback<void(bool)> on_ack) {
+   ++core_attempt_id_;
++#if BUILDFLAG(IS_ANDROID)
++  if (core_ && !in_transition_) RecordCoreEvent(CoreEvent::kRevoked);
++#endif
+   CancelPendingSeamlessRenewal();
+   lease_renewal_timer_.Stop();
+   health_timer_.Stop();
+@@ -1383,8 +1426,14 @@ void AccessAccountNodeSource::LaunchSelectedNodeCore(uint64_t epoch,
+     return;
+   }
+   const std::string outbound_json = scheduler_.active_node()->outbound_json;
++#if BUILDFLAG(IS_ANDROID)
++  RecordCoreEvent(CoreEvent::kStart);
++#endif
+   core_ = core_factory_.Run(log_store_, outbound_json);
+   if (!core_) {
++#if BUILDFLAG(IS_ANDROID)
++    RecordCoreEvent(CoreEvent::kPrepareFailed);
++#endif
+     preparing_ = false;
+     const auto next = scheduler_.RecordCoreExitOrPrepareFailure(epoch);
+     ApplyTransition(next, /*had_active_demand=*/true);
+@@ -1420,6 +1469,9 @@ void AccessAccountNodeSource::OnCorePrepared(uint64_t epoch,
+       result.port == 0 || result.registration_id.empty() || !bound_owner_ ||
+       !transport || transport->network_epoch() != prep_network_epoch ||
+       !RegisterPreparedEndpoint(*bound_owner_, prep_network_epoch, result)) {
++#if BUILDFLAG(IS_ANDROID)
++    RecordCoreEvent(CoreEvent::kPrepareFailed);
++#endif
+     result.local_credentials.reset();
+     FenceAndRetireCurrentCore(/*publish_unavailable=*/true);
+     const auto next = scheduler_.RecordCoreExitOrPrepareFailure(epoch);
+@@ -1546,6 +1598,9 @@ void AccessAccountNodeSource::OnCoreActivated(uint64_t epoch,
+   if (!activated || !transport ||
+       transport->network_epoch() != prep_network_epoch ||
+       !lease_controller_->CompleteActivation(clamped_ms)) {
++#if BUILDFLAG(IS_ANDROID)
++    RecordCoreEvent(CoreEvent::kActivationFailed);
++#endif
+     result.local_credentials.reset();
+     FenceAndRetireCurrentCore(/*publish_unavailable=*/true);
+     const auto next = scheduler_.RecordCoreExitOrPrepareFailure(epoch);
+@@ -1578,6 +1633,9 @@ void AccessAccountNodeSource::CompleteCoreReady(uint64_t epoch,
+     active_password_ = result.local_credentials->password();
+   }
+   core_ready_ = scheduler_.RecordProbeSuccess(epoch);
++#if BUILDFLAG(IS_ANDROID)
++  if (core_ready_) RecordCoreEvent(CoreEvent::kReady);
++#endif
+   ScheduleHealthProbe(steady_health_interval_);
+   state_observers_.Notify(/*purge_account_state=*/false);
+   if (!weak_self || destroying_ || epoch != scheduler_.schedule_epoch() ||
+@@ -2049,6 +2107,9 @@ void AccessAccountNodeSource::OnHealthProbeCompleted(
+   const auto weak_self = weak_factory_.GetWeakPtr();
+   auto waiters = std::move(verify_waiters_);
+   verify_waiters_.clear();
++#if BUILDFLAG(IS_ANDROID)
++  RecordCoreEvent(result.ready ? CoreEvent::kVerified : CoreEvent::kProbeFailed);
++#endif
+ 
+   if (result.ready) {
+     uint32_t latency_ms = 0;
+diff --git a/chrome/browser/aegis/access/access_account_node_source.h b/chrome/browser/aegis/access/access_account_node_source.h
+index 709a8c5b52e4fb1aa9290c10415d3f019518517a..aa2550b82f2893342e2b322ce077f25b079d5bc2 100644
+--- a/chrome/browser/aegis/access/access_account_node_source.h
++++ b/chrome/browser/aegis/access/access_account_node_source.h
+@@ -86,6 +86,12 @@ class AccessAccountNodeSource
+   AccessAccountNodeSource& operator=(const AccessAccountNodeSource&) = delete;
+   ~AccessAccountNodeSource() override;
+ 
++#if BUILDFLAG(IS_ANDROID)
++  // 仅接受固定状态，不接受地址、凭证、节点、请求正文或底层错误文本。
++  std::string ArchiveCoreDiagnostics();
++  const std::string& archived_diagnostics() const { return archived_diagnostics_; }
++  void ClearCoreDiagnostics();
++#endif
+   void SetCoreLogStore(scoped_refptr<AccessCoreLogStore> log_store);
+ 
+   // Observer argument |purge_account_state| is true when an authenticated
+@@ -298,6 +304,13 @@ class AccessAccountNodeSource
+                                uint64_t attempt_id,
+                                std::string registration_id);
+ 
++#if BUILDFLAG(IS_ANDROID)
++  enum class CoreEvent { kStart, kPrepareFailed, kActivationFailed, kReady,
++                         kVerified, kProbeFailed, kRevoked };
++  void RecordCoreEvent(CoreEvent event);
++  std::vector<std::string> diagnostic_events_;
++  std::string archived_diagnostics_;
++#endif
+   const raw_ptr<Profile> profile_;
+   scoped_refptr<AccessCoreLogStore> log_store_;
+   CoreFactory core_factory_;
+diff --git a/chrome/browser/aegis/access/access_account_node_source_unittest.cc b/chrome/browser/aegis/access/access_account_node_source_unittest.cc
+index c976cc9c143e4d69d2ff5c02f182551f51cb5cbb..c89b97d2dc2e90e0f85ad4086e9981df100512c0 100644
+--- a/chrome/browser/aegis/access/access_account_node_source_unittest.cc
++++ b/chrome/browser/aegis/access/access_account_node_source_unittest.cc
+@@ -386,6 +386,14 @@ TEST_F(AccessAccountNodeSourceTest,
+   ASSERT_TRUE(first_ready.Get().ready);
+   ASSERT_EQ(launched_.size(), 1u);
+   EXPECT_EQ(launched_[0]->outbound_json, n1.outbound_json);
++#if BUILDFLAG(IS_ANDROID)
++  const auto archive = source_->ArchiveCoreDiagnostics();
++  EXPECT_NE(archive.find(",start\n"), std::string::npos);
++  EXPECT_NE(archive.find(",ready\n"), std::string::npos);
++  EXPECT_EQ(archive.find("acct-alpha"), std::string::npos);
++  EXPECT_EQ(archive.find("hk01"), std::string::npos);
++  EXPECT_EQ(archive.find("hk1.example.com"), std::string::npos);
++#endif
+   const auto ep1 = transport_->PreparedProxyForGroup(
+       owner_, std::string(aegis_access::kAccountManagedProxyGroupId));
+   ASSERT_TRUE(ep1.has_value());
+@@ -405,6 +413,14 @@ TEST_F(AccessAccountNodeSourceTest,
+   ASSERT_EQ(launched_.size(), 2u);
+   EXPECT_TRUE(launched_[0]->stopped);
+   EXPECT_EQ(launched_[1]->outbound_json, n2.outbound_json);
++#if BUILDFLAG(IS_ANDROID)
++  EXPECT_EQ(source_->archived_diagnostics(), archive);
++  EXPECT_NE(source_->ArchiveCoreDiagnostics().find(",probe_failed\n"),
++            std::string::npos);
++  source_->ClearCoreDiagnostics();
++  EXPECT_TRUE(source_->archived_diagnostics().empty());
++  EXPECT_TRUE(source_->ArchiveCoreDiagnostics().empty());
++#endif
+   const auto ep2 = transport_->PreparedProxyForGroup(
+       owner_, std::string(aegis_access::kAccountManagedProxyGroupId));
+   ASSERT_TRUE(ep2.has_value());
+@@ -448,6 +464,9 @@ TEST_F(AccessAccountNodeSourceTest,
+       AccessIdentityGenerationSource::Get(profile_.get())->identity_generation(),
+       identity_before);
+   EXPECT_EQ(purge_notifications, 1);
++#if BUILDFLAG(IS_ANDROID)
++  EXPECT_TRUE(source_->ArchiveCoreDiagnostics().empty());
++#endif
+ }
+ 
+ TEST_F(AccessAccountNodeSourceTest,
+diff --git a/chrome/browser/resources/aegis/account_proxy.js b/chrome/browser/resources/aegis/account_proxy.js
+index cc300663461e68f360afcdf81c4432f74347d6d2..4cb2b74735141ad4fc3206198b3cc2d3506fc59e 100644
+--- a/chrome/browser/resources/aegis/account_proxy.js
++++ b/chrome/browser/resources/aegis/account_proxy.js
+@@ -117,6 +117,96 @@ const MAINLAND_CATEGORIES = [
+ ];
+ const MAX_CUSTOM_RULE_FILE_BYTES = 256 * 1024;
+ 
++// 只在原生报告可用时提供。预览关闭、页面隐藏或账号变更时丢弃页面上的副本。
++export function androidCoreDiagnostics(panel, signal, call, zh) {
++  const tw = /^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang);
++  const t = (cn, en, trad) => !zh ? en : tw ? trad : cn;
++  const box = document.createElement("details");
++  const summary = document.createElement("summary");
++  summary.textContent = t("核心诊断", "Core diagnostics", "核心診斷");
++  const note = document.createElement("p");
++  note.className = "meta";
++  note.textContent = t(
++    "本次会话最多保留 64 条连接状态。打开无痕窗口期间暂停记录，不含网址、节点或账号。退出账号后清除，已另存的文件需自行管理。",
++    "Keeps up to 64 connection events for this session. Paused in private browsing. No sites, nodes or accounts. Signing out clears this history, not saved copies.",
++    "本次工作階段最多保留 64 筆連線狀態。開啟無痕視窗期間暫停記錄，不含網址、節點或帳號。登出後清除，已另存的檔案需自行管理。");
++  const preview = document.createElement("pre");
++  preview.style.cssText = "max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere";
++  preview.setAttribute("role", "status");
++  const controls = document.createElement("div");
++  controls.style.cssText = "display:flex;flex-wrap:wrap;gap:8px";
++  const clearLabel = t("清理", "Clear", "清除");
++  const buttons = {};
++  for (const [op, label] of [
++    ["archive", t("归档预览", "Preview snapshot", "封存預覽")],
++    ["save", t("保存压缩文件 (.csv.gz)", "Save compressed CSV (.csv.gz)", "儲存壓縮檔 (.csv.gz)")],
++    ["share", t("分享", "Share", "分享")],
++    ["clear", clearLabel],
++  ]) {
++    const button = document.createElement("button");
++    button.type = "button";
++    button.textContent = label;
++    button.dataset.coreAction = op;
++    button.addEventListener("click", () => void request(op), {signal});
++    controls.append(button);
++    buttons[op] = button;
++  }
++  box.append(summary, note, controls, preview);
++  panel.append(box);
++  let archive = "", generation = 0, confirmClear = false;
++  function render(text, busy = false) {
++    preview.textContent = text;
++    buttons.save.disabled = buttons.share.disabled = busy || !archive;
++    buttons.clear.disabled = buttons.archive.disabled = busy;
++    buttons.clear.textContent = confirmClear
++      ? t("确定清理", "Confirm clear", "確定清除") : clearLabel;
++  }
++  function reset() {
++    generation++;
++    archive = "";
++    confirmClear = false;
++    render("");
++  }
++  async function request(op) {
++    if (document.hidden || !box.open || signal.aborted) return;
++    if (op === "clear" && !confirmClear) {
++      confirmClear = true;
++      render(archive);
++      return;
++    }
++    const seq = ++generation;
++    confirmClear = false;
++    render(archive, true);
++    try {
++      const result = await call("coreDiagnostics",
++          op === "share" || op === "save" ? {op, preview: archive} : {op});
++      if (seq !== generation) return;
++      if (op === "clear") {
++        archive = "";
++        render(t("已清理", "Cleared", "已清除"));
++      } else if (op === "archive") {
++        archive = typeof result === "string" ? result : "";
++        render(archive || t("暂无记录", "No events", "暫無記錄"));
++      } else {
++        render(archive);
++      }
++    } catch {
++      if (seq !== generation) return;
++      archive = "";
++      render(t("诊断不可用，请重新归档。", "Diagnostics unavailable. Refresh the snapshot.",
++               "診斷無法使用，請重新封存。"));
++    }
++  }
++  box.addEventListener("toggle", () => { if (!box.open) reset(); }, {signal});
++  document.addEventListener("visibilitychange", () => { if (document.hidden) reset(); }, {signal});
++  signal.addEventListener("abort", () => { reset(); box.remove(); }, {once: true});
++  reset();
++  return enabled => {
++    box.hidden = !enabled;
++    if (!enabled) { box.open = false; reset(); }
++  };
++}
++
+ export function websiteAccelerationPanel(root, signal, call, zh) {
+   const el = (id) => root.querySelector("#" + id);
+   const panel = el("websiteAcceleration");
+@@ -155,6 +245,7 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+     return () => {};
+   }
+   const t = (cn, en) => (zh ? cn : en);
++  let showDiagnostics;
+   const manualOption = new Option(t("手动（默认）", "Manual (default)"), "manual");
+   const autoOption = new Option(t("自动", "Auto"), "auto");
+   const globalOption = new Option(t("全局", "Global"), "global");
+@@ -491,6 +582,11 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+       if (seq !== sequence) return;
+       if (!state || typeof state.mode !== "string") throw Error();
+       panel.hidden = false;
++      const allowed = state.androidCoreDiagnostics === true && state.status !== "signed_out";
++      if (allowed && !showDiagnostics) {
++        showDiagnostics = androidCoreDiagnostics(panel, signal, call, zh);
++      }
++      showDiagnostics?.(allowed);
+       const text = paint(state);
+       if (status.textContent !== text) status.textContent = text;
+       const fast = state.status === "connecting" || state.status === "region_checking" ||
+@@ -498,6 +594,7 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+       timer = setTimeout(update, fast ? 350 : 2500);
+     } catch {
+       if (seq !== sequence) return;
++      showDiagnostics?.(false);
+       status.dataset.state = "error";
+       status.textContent = t(
+         "暂时无法读取网站加速状态，稍后会自动重试。",
+@@ -571,6 +668,7 @@ export function websiteAccelerationPanel(root, signal, call, zh) {
+   return (enabled) => {
+     panelEnabled = Boolean(enabled);
+     if (!panelEnabled) {
++      showDiagnostics?.(false);
+       clearTimeout(timer);
+       panel.hidden = true;
+       return;
+diff --git a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc
+index 4d238963d3a135bb2634dfe19eccc879df227720..2d1114a12274fc406daf08c54e1285d8b7ba32f7 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc
+@@ -74,6 +74,14 @@ static std::string JNI_AegisFilePreview_Prepare(
+   return PrepareFilePreview(*contents, path, display_name).spec();
+ }
+ 
++bool ExportAndroidCoreDiagnostics(content::WebContents* contents,
++                                  const std::string& archive, bool share) {
++  return contents && !contents->GetBrowserContext()->IsOffTheRecord() &&
++         !archive.empty() && archive.size() <= 4096 &&
++         Java_AegisFilePreview_exportCoreDiagnostics(
++             base::android::AttachCurrentThread(), contents, archive, share);
++}
++
+ bool PickAndroidFile(content::WebContents* contents) {
+   return Java_AegisFilePreview_pickFromWebContents(
+       base::android::AttachCurrentThread(), contents);
+diff --git a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h
+index 6534ceafdee439d4c70b77aadaddae410e103475..7b113816aa5256b3bae548295c36bb9cd546d6d9 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h
++++ b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h
+@@ -20,6 +20,8 @@ struct AndroidPdfPage {
+ 
+ std::optional<AndroidPdfPage> TakeAndroidPdfPage(content::WebContents& contents);
+ 
++bool ExportAndroidCoreDiagnostics(content::WebContents* contents,
++                                  const std::string& archive, bool share);
+ bool PickAndroidFile(content::WebContents* contents);
+ bool OpenAndroidFileExternally(content::WebContents* contents,
+                                const base::FilePath& original);
+diff --git a/chrome/browser/ui/webui/aegis/link_account_handler.cc b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+index 0f0e9c00aafea26099c78198e86b662252b243db..d004e36926f29b44b8711e6fd136150e7561bd64 100644
+--- a/chrome/browser/ui/webui/aegis/link_account_handler.cc
++++ b/chrome/browser/ui/webui/aegis/link_account_handler.cc
+@@ -9,6 +9,11 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/webui/aegis/link_browser_login.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/aegis/access/access_account_node_source.h"  // nogncheck
++#include "chrome/browser/ui/webui/aegis/aegis_android_file_preview.h"
++#include "content/public/browser/render_frame_host.h"
++#endif
+ #include "chrome/browser/ui/webui/aegis/link_portal_origin.h"
+ #include "chrome/browser/ui/webui/aegis/link_session.h"
+ #if !BUILDFLAG(IS_ANDROID)
+@@ -111,6 +116,33 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+     aegis::link::BeginBrowserLogin(contents);
+     return;
+   }
++  if (action == "coreDiagnostics") {
++    auto* source = aegis::access::AccessAccountNodeSource::Get(profile);
++    const std::string op = Field(input, "op");
++    if (!source || !contents->GetPrimaryMainFrame()->ConsumeTransientUserActivation()) {
++      RejectJavascriptCallback(callback, base::Value("unavailable"));
++      return;
++    }
++    if (op == "archive") {
++      ResolveJavascriptCallback(callback, base::Value(source->ArchiveCoreDiagnostics()));
++      return;
++    }
++    if (op == "clear") {
++      source->ClearCoreDiagnostics();
++      ResolveJavascriptCallback(callback, base::Value(true));
++      return;
++    }
++    // 分享、保存只能提交当前原生归档。页面传来的副本仅用于核对预览是否仍有效。
++    const auto& archive = source->archived_diagnostics();
++    if ((op == "share" || op == "save") &&
++        Field(input, "preview") == archive &&
++        aegis::ExportAndroidCoreDiagnostics(contents, archive, op == "share")) {
++      ResolveJavascriptCallback(callback, base::Value(true));
++      return;
++    }
++    RejectJavascriptCallback(callback, base::Value("unavailable"));
++    return;
++  }
+   if (action == "websiteAcceleration") {
+     auto* accel =
+         aegis::access::AccessWebsiteAccelerationController::GetOrCreate(
+@@ -119,7 +151,10 @@ void LinkAccountHandler::Dispatch(const base::ListValue& args) {
+       RejectJavascriptCallback(callback, base::Value("unavailable"));
+       return;
+     }
+-    ResolveJavascriptCallback(callback, accel->HandleWebUiAction(input));
++    auto state = accel->HandleWebUiAction(input);
++    state.Set("androidCoreDiagnostics",
++              aegis::access::AccessAccountNodeSource::Get(profile) != nullptr);
++    ResolveJavascriptCallback(callback, state);
+     return;
+   }
+   if (request_) {

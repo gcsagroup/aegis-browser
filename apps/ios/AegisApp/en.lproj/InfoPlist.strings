@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "Aegis asks for permission before a website uses your microphone.";
 "Markdown 文档" = "Markdown document";
 "NSLocationWhenInUseUsageDescription" = "With your permission, a website can use your location while you use Aegis.";
+"文件预览" = "File preview";

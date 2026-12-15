@@ -19,7 +19,7 @@ export function initializeMobileSettings(
       hint: text('模型服务、网页摘要与助手', 'Model services, page summaries and assistant', '模型服務、網頁摘要與助手'),
       selectors: '.privacy, #browser-agent-section'},
     {id: 'downloads', title: text('下载增强', 'Download enhancements', '下載增強'),
-      hint: text('Metalink 下载任务与下载记录', 'Metalink tasks and download history', 'Metalink 下載工作與下載記錄'), selectors: '.downloads'},
+      hint: text('BT、磁力链接与 Metalink', 'Torrents, magnets and Metalink', 'BT、磁力連結與 Metalink'), selectors: '.downloads'},
     {id: 'ocr', title: text('图片文字识别', 'Image text recognition', '圖片文字辨識'),
       hint: text('设置本机识别与服务器兜底', 'Choose a server for OCR fallback', '設定本機辨識與伺服器備援'), selectors: '#image-ocr-settings'},
     {id: 'experiments', title: text('实验功能', 'Experiments', '實驗功能'),
@@ -33,9 +33,9 @@ export function initializeMobileSettings(
   main.querySelector<HTMLElement>('.ai-control')?.setAttribute('hidden', '');
   const downloadDescription = main.querySelector('.downloads > .meta');
   if (downloadDescription) downloadDescription.textContent = text(
-      '管理普通下载、Metalink 镜像下载与下载记录。Android 版暂不支持种子或磁力链接。',
-      'Manage downloads, Metalink mirrors and download history. Torrents and magnet links are not supported on Android.',
-      '管理一般下載、Metalink 鏡像下載與下載記錄。Android 版暫不支援種子或磁力連結。');
+      '管理普通下载、Metalink 镜像和下载记录。种子和磁力链接仅在普通模式下使用，需单独确认。',
+      'Manage downloads and Metalink mirrors. Torrents and magnet links require confirmation in regular mode.',
+      '管理一般下載、Metalink 鏡像和下載記錄。種子和磁力連結僅在一般模式下使用，需另行確認。');
   const back = document.createElement('a');
   back.className = 'mobile-settings-back settings-back';
   back.href = '#home';

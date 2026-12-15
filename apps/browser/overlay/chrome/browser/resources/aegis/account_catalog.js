@@ -1,14 +1,14 @@
 // 账号页和后台共享当前个人资料的账号关联与同步选择，旧版字号归入「设置」。
 export const catalog = {
   // 沿用原集合名及加密绑定，升级后可直接读取旧访问记录。
-  history_tabs: ["History", "历史记录"],
-  bookmark_tree: ["Bookmarks", "书签"],
-  reading_list: ["Reading list", "阅读清单"],
-  addresses: ["Addresses and other info", "地址和其他信息"],
-  settings: ["Settings", "设置"],
-  apps: ["Apps", "应用"],
-  extensions: ["Extensions", "扩展程序"],
-  themes: ["Themes", "主题"],
+  history_tabs: ["History", "历史记录", "瀏覽記錄"],
+  bookmark_tree: ["Bookmarks", "书签", "書籤"],
+  reading_list: ["Reading list", "阅读清单", "閱讀清單"],
+  addresses: ["Addresses and other info", "地址和其他信息", "地址和其他資訊"],
+  settings: ["Settings", "设置", "設定"],
+  apps: ["Apps", "应用", "應用程式"],
+  extensions: ["Extensions", "扩展程序", "擴充功能"],
+  themes: ["Themes", "主题", "主題"],
 };
 
 // 新账号默认同步全部类别。旧版未选历史可能是主动关闭，不能推断同意或重置已存选择。

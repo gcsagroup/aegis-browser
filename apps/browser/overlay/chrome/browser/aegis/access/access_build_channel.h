@@ -9,6 +9,7 @@
 namespace aegis::access {
 // Explicit product identity controls Access ownership and internal capabilities.
 // Unspecified identities retain the existing Chromium/resource fallback.
+bool CanUseFixedHttpsProxyForCurrentBuild();
 aegis_access::AccessBuildIdentity AccessBuildIdentityForCurrentBuild();
 bool CanUseAccessOptionsForCurrentBuild(aegis_access::AccessOptionsOperation operation);
 aegis_access::ChannelNamespace AccessChannelForCurrentBuild();

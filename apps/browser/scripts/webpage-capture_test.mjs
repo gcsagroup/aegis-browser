@@ -17,8 +17,8 @@ function capture() {
   Object.defineProperties(source, {naturalWidth: {value: 100, configurable: true},
     naturalHeight: {value: 80, configurable: true}});
   source.getBoundingClientRect = () => ({left: 10, top: 20, width: 50, height: 40});
-  const draws = [], requests = [];
-  dom.window.HTMLCanvasElement.prototype.getContext = () => ({drawImage: (...args) => draws.push(args.slice(1))});
+  const draws = [], requests = [], redactions = [];
+  dom.window.HTMLCanvasElement.prototype.getContext = () => ({drawImage: (...args) => draws.push(args.slice(1)), fillRect: (...args) => redactions.push(args)});
   dom.window.HTMLCanvasElement.prototype.toBlob = function(callback) {
     callback(new Blob(['pixels'], {type: 'image/png'}));
   };
@@ -29,7 +29,7 @@ function capture() {
     Blob, URL, ResizeObserver: class { observe() {} },
     sendWithPromise: async (...args) => { requests.push(args); return {ok: true, text: '确认后的结果'}; }});
   vm.runInContext(captureSource, context);
-  return {context, document, source, draws, requests};
+  return {context, document, source, draws, requests, redactions};
 }
 
 test('裁剪使用原图坐标，缩放和反向拖动不改变像素范围', async () => {
@@ -126,4 +126,51 @@ test('离线识别失败返回明确空结果并释放 worker', async () => {
     data: {image: new Blob(['pixels'], {type: 'image/png'})}});
   assert.equal(page.messages.at(-1)[0].text, null);
   assert.equal(page.terminated(), 1);
+});
+
+{
+  const page = capture();
+  vm.runInContext(`addEvents();
+    selection = {left: .25, top: .25, right: .75, bottom: .75};
+    masks.push({left: .306, top: .302, right: .495, bottom: .517});
+    setText('旧识别结果'); renderMasks();`, page.context);
+  await page.context.capturePNG(true);
+  await page.context.capturePNG(false);
+  assert.deepEqual(page.redactions, [[5, 4, 20, 18], [5, 4, 20, 18]]);
+  page.document.getElementById('undo-mask').click();
+  assert.equal(page.document.getElementById('text').value, '');
+  assert.equal(page.document.getElementById('masks').childElementCount, 0);
+  assert.deepEqual(page.requests, []);
+}
+
+test('第一次遮盖和裁剪前预留撤销位置，拖动期间工具栏不换行', async () => {
+  const page = capture();
+  const item = id => page.document.getElementById(id);
+  vm.runInContext('addEvents()', page.context);
+  const source = page.source;
+  source.setPointerCapture = () => {};
+  source.hasPointerCapture = () => true;
+  for (const [action, undo] of [['mask', 'undo-mask'], ['crop', 'reset']]) {
+    item(action).click();
+    assert.equal(item(undo).hidden, false);
+    assert.equal(item(undo).disabled, true);
+    const visible = () => [...page.document.querySelectorAll('#actions button:not([hidden])')].map(node => node.id);
+    const before = visible();
+    source.onpointerdown({pointerId: 1, clientX: 20, clientY: 30});
+    source.onpointermove({pointerId: 1, clientX: 40, clientY: 40});
+    assert.deepEqual(visible(), before);
+    source.onpointerup({pointerId: 1, clientX: 40, clientY: 40});
+    source.onlostpointercapture();
+    assert.deepEqual(visible(), before);
+    assert.equal(item(undo).disabled, false);
+    if (action === 'mask') {
+      await page.context.capturePNG();
+      assert.deepEqual(page.redactions, [[20, 20, 40, 20]]);
+    }
+    item(undo).click();
+    assert.equal(item(undo).disabled, true);
+    assert.deepEqual(visible(), before);
+    item(action).click();
+    assert.equal(item(undo).hidden, true);
+  }
 });

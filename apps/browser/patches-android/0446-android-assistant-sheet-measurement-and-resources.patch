@@ -1,0 +1,116 @@
+From 47e557dbc3e7a62160ebfe0b2968d359de12b889 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 02:44:12 +0800
+Subject: [PATCH] =?UTF-8?q?fix(android):=20=E5=A4=8D=E7=94=A8=E5=8A=A9?=
+ =?UTF-8?q?=E6=89=8B=E6=9D=A5=E6=BA=90=E6=8E=A7=E4=BB=B6=E5=B9=B6=E6=B8=85?=
+ =?UTF-8?q?=E7=90=86=E6=97=A7=E7=89=88=E6=96=87=E6=A1=88?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../res/layout/aegis_agent_bottom_sheet.xml   |  2 +-
+ .../AegisAgentBottomSheetCoordinator.java     |  8 ++---
+ .../strings/android_chrome_strings.grd        | 30 -------------------
+ 3 files changed, 4 insertions(+), 36 deletions(-)
+
+diff --git a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml b/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
+index dc91ec89559475594d3b15fc9c60facad19199c1..ab3006a5a8d9199888d21f8a0cf99ba9d497673d 100644
+--- a/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
++++ b/chrome/android/java/res/layout/aegis_agent_bottom_sheet.xml
+@@ -18,7 +18,7 @@
+     <ScrollView
+         android:id="@+id/aegis_agent_sheet_scroll_view"
+         android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
++        android:layout_height="0dp"
+         android:layout_weight="1">
+ 
+         <LinearLayout
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+index 8fa3a18e185e74d58f40004fe36a50176a0b8146..25f8f18f6b392fdf6e2194e7f1a6614d53cddc01 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisAgentBottomSheetCoordinator.java
+@@ -124,10 +124,9 @@ public final class AegisAgentBottomSheetCoordinator {
+         history.setVisibility(draft.undo ? View.VISIBLE : View.GONE);
+         String prefix = context.getString(R.string.aegis_agent_current_page_default_goal) + "\n";
+         String page = t(context, "当前页", "Page", "目前頁面") + " · " + tab.getUrl().getHost();
+-        Runnable updateSource = () -> {
+-            android.widget.TextView label = view.findViewById(R.id.aegis_agent_sheet_current_page);
+-            label.setText(draft.value.startsWith(prefix) ? page.concat(" ×") : page);
+-        };
++        android.widget.TextView source = view.findViewById(R.id.aegis_agent_sheet_current_page);
++        Runnable updateSource = () -> source.setText(
++                draft.value.startsWith(prefix) ? page.concat(" ×") : page);
+         goal.addTextChangedListener(new android.text.TextWatcher() {
+             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+@@ -169,7 +168,6 @@ public final class AegisAgentBottomSheetCoordinator {
+         String sourceUrl = tab.getUrl().getSpec();
+         String scheme = tab.getUrl().getScheme();
+         boolean webpage = "http".equals(scheme) || "https".equals(scheme);
+-        android.widget.TextView source = view.findViewById(R.id.aegis_agent_sheet_current_page);
+         source.setVisibility(webpage ? View.VISIBLE : View.GONE);
+         view.findViewById(R.id.aegis_agent_quick_summary).setVisibility(webpage ? View.VISIBLE : View.GONE);
+         updateSource.run();
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 68eeb217749ac1e3d7eb716ba1f23cbe3c828499..a3b55b9b1a7ff972c8dc462f0497322418177f7a 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -4530,21 +4530,6 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_MENU_AEGIS_AGENT" desc="Menu item for opening Aegis Browser Agent. [CHAR_LIMIT=27]">
+         Aegis Agent
+       </message>
+-      <message name="IDS_MENU_AEGIS_AGENT_CURRENT_PAGE" desc="Menu item for asking Aegis Browser Agent to work with the current page. [CHAR_LIMIT=32]">
+-        Use Aegis on this page
+-      </message>
+-      <message name="IDS_AEGIS_AGENT_SHEET_TITLE" desc="Title of the Aegis Browser Agent task composer.">
+-        What should Aegis do?
+-      </message>
+-      <message name="IDS_AEGIS_AGENT_SHEET_SUBTITLE" desc="Subtitle explaining how the Aegis Browser Agent handles a task.">
+-        Describe the result you want. Aegis will understand, plan, act, and check its work.
+-      </message>
+-      <message name="IDS_AEGIS_AGENT_SHEET_GOAL_HINT" desc="Hint in the Aegis Browser Agent goal input field.">
+-        For example: Find three suitable laptops on JD and compare them
+-      </message>
+-      <message name="IDS_AEGIS_AGENT_COMMON_TASKS" desc="Heading above common Aegis Browser Agent task presets.">
+-        Common tasks
+-      </message>
+       <message name="IDS_AEGIS_AGENT_QUICK_SUMMARY" desc="Aegis Browser Agent preset for summarizing the current page. [CHAR_LIMIT=20]">
+         Summarize page
+       </message>
+@@ -4575,9 +4560,6 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_AEGIS_AGENT_GOAL_REQUIRED" desc="Validation error when the Aegis Browser Agent goal is empty.">
+         Tell Aegis what result you want first.
+       </message>
+-      <message name="IDS_AEGIS_AGENT_START_TASK" desc="Button that starts planning an Aegis Browser Agent task.">
+-        Let Aegis make a plan
+-      </message>
+       <message name="IDS_AEGIS_ACCESS_OPTIONS_TITLE" desc="Menu and screen title for Aegis Access Options.">
+         Access Options
+       </message>
+@@ -4587,24 +4569,12 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_AEGIS_ACCESS_OPTIONS_UNAVAILABLE" desc="Status when the originating browser tab can no longer authorize this settings screen.">
+         Access Options is unavailable. Reopen it from the browser menu.
+       </message>
+-      <message name="IDS_AEGIS_AGENT_OPEN_CENTER" desc="Button that opens the full Aegis Browser Agent workspace.">
+-        Open Agent workspace and automations
+-      </message>
+-      <message name="IDS_AEGIS_AGENT_SHEET_CONTENT_DESCRIPTION" desc="Accessibility description for the Aegis Browser Agent task composer.">
+-        Aegis Browser Agent task composer
+-      </message>
+       <message name="IDS_AEGIS_AGENT_SHEET_CLOSED" desc="Accessibility announcement when the Aegis Browser Agent task composer closes.">
+         Aegis task composer closed
+       </message>
+       <message name="IDS_AEGIS_AGENT_SHEET_OPENED" desc="Accessibility announcement when the Aegis Browser Agent task composer opens.">
+         Aegis task composer opened
+       </message>
+-      <message name="IDS_AEGIS_AGENT_NTP_TITLE" desc="Title of the Aegis Browser Agent card on the new tab page.">
+-        Aegis Browser Agent
+-      </message>
+-      <message name="IDS_AEGIS_AGENT_NTP_SUBTITLE" desc="Subtitle of the Aegis Browser Agent card on the new tab page.">
+-        Say what you want. Aegis will understand, plan, and do it.
+-      </message>
+       <message name="IDS_AEGIS_AGENT_MONITOR_CHANGED" desc="Title of an Android notification for a verified Aegis automation change.">
+         Aegis found a change
+       </message>

@@ -20,12 +20,16 @@ final class BrowserPresentationCoordinatorTests: XCTestCase {
                 let tab = try XCTUnwrap(browser.activeTab)
                 let coordinator = AccessHostStoreCoordinator()
                 if protected {
-                    tab.hostCoordinator = coordinator
+                    browser.hostCoordinator = coordinator
                     let host = try AccessSiteHost("manual-refresh.invalid")
                     coordinator.registry.setEndpoint(AccessManagedProxyEndpoint(identity: "reload-fixture", generation: 1,
                         loopbackHost: "127.0.0.1", port: 18081, state: .ready),
                         scopeID: tab.browsingScopeID, host: host, isPrivate: profile.isPrivate)
                     coordinator.setProxyEnabled(true, host: host, scopeID: tab.browsingScopeID, isPrivate: profile.isPrivate)
+                    // 先在可安全切换存储的同源导航上建立绑定，不能让 POST 自行切换代理。
+                    tab.load(URL(string: "https://manual-refresh.invalid/form")!)
+                    XCTAssertEqual(tab.boundHostName, host.rawValue)
+                    XCTAssertFalse(tab.websiteDataStore.proxyConfigurations.isEmpty)
                 }
                 var request = URLRequest(url: URL(string: "https://manual-refresh.invalid/submit")!)
                 request.httpMethod = "POST"; request.httpBody = Data("original=one".utf8)
@@ -226,6 +230,128 @@ final class BrowserWindowCloseCommandTests: XCTestCase {
         try XCTUnwrap(BrowserWindowCloseCommand.closeMenu(replacing: nil).children.first as? UIKeyCommand)
     }
 
+    private func pressNavigationKey(_ input: String, on receiver: UIViewController) throws {
+        let menu = BrowserWindowCloseCommand.navigationMenu()
+        let commands = menu.children.compactMap { $0 as? UIKeyCommand }
+        XCTAssertEqual(commands.compactMap(\.input), ["t", "l"])
+        let key = try XCTUnwrap(commands.first { $0.input == input }?.copy() as? UIKeyCommand)
+        XCTAssertEqual(key.modifierFlags, .command)
+        XCTAssertEqual(key.propertyList as? String, "com.gcsa.aegis.browser.command." + input)
+        XCTAssertTrue(key.wantsPriorityOverSystemBehavior)
+        let action = try XCTUnwrap(key.action)
+        XCTAssertTrue(receiver.canPerformAction(action, withSender: key))
+        _ = receiver.perform(action, with: key)
+    }
+
+    func testFirstWindowRegistersShortcutsOnceAndRemovesOnDetach() throws {
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        let route = BrowserPresentationCoordinator(), owner = BrowserWindowCloseCommand()
+        let previous = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
+        let (window, controller) = try nativeWindow()
+        defer { owner.invalidate(); window.isHidden = true; previous?.makeKeyAndVisible(); browser.closeWindow() }
+        let id = UUID()
+        for _ in 0..<2 { owner.attach(window: window, bridgeID: id, browser: browser, presentation: route) }
+        func keys() -> [String] {
+            (controller.keyCommands ?? []).filter {
+                ($0.propertyList as? String)?.hasPrefix("com.gcsa.aegis.browser.command.") == true
+            }.compactMap(\.input).sorted()
+        }
+        XCTAssertEqual(keys(), window.traitCollection.userInterfaceIdiom == .pad ? ["l", "t", "w"] : [])
+        owner.detach(bridgeID: id)
+        XCTAssertTrue(keys().isEmpty)
+    }
+
+    func testWebViewDispatchesSingleCommandThroughApplicationResponderChain() throws {
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        let route = BrowserPresentationCoordinator(), owner = BrowserWindowCloseCommand()
+        let previous = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
+        let (window, controller) = try nativeWindow()
+        defer { owner.invalidate(); window.isHidden = true; previous?.makeKeyAndVisible(); browser.closeWindow() }
+        owner.attach(window: window, bridgeID: UUID(), browser: browser, presentation: route)
+        let view = try XCTUnwrap(browser.activeTab?.webView as? BrowserContentWebView)
+        view.frame = controller.view.bounds
+        controller.view.addSubview(view)
+        view.becomeFirstResponder()
+        let key = try XCTUnwrap(BrowserWindowCloseCommand.pageCommands().first {
+            $0.input == "t" && $0.propertyList as? String == "com.gcsa.aegis.browser.command.t"
+        })
+        let action = try XCTUnwrap(key.action)
+        let initialCount = browser.visibleTabs.count
+        XCTAssertTrue(view.canPerformAction(action, withSender: key))
+        XCTAssertTrue(UIApplication.shared.sendAction(action, to: nil, from: key, for: nil))
+        XCTAssertEqual(browser.visibleTabs.count, initialCount + 1)
+        // 缓存的旧网页已经不属于当前标签，不能再触发第二次新建。
+        _ = view.perform(action, with: key)
+        XCTAssertEqual(browser.visibleTabs.count, initialCount + 1)
+    }
+
+    func testStartPageReceiverRespectsInputAndRoutesOneKeyToItsWindow() throws {
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        let route = BrowserPresentationCoordinator(), owner = BrowserWindowCloseCommand()
+        let previous = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
+        let (window, controller) = try nativeWindow()
+        defer { owner.invalidate(); window.isHidden = true; previous?.makeKeyAndVisible(); browser.closeWindow() }
+        let receiver = BrowserWindowCloseAttachment.AttachmentView(owner: owner, browser: browser, presentation: route)
+        receiver.frame = controller.view.bounds
+        controller.view.addSubview(receiver)
+        XCTAssertFalse(receiver.point(inside: CGPoint(x: 10, y: 10), with: nil))
+        XCTAssertFalse(receiver.isAccessibilityElement)
+        guard window.traitCollection.userInterfaceIdiom == .pad else {
+            XCTAssertFalse(receiver.canBecomeFirstResponder)
+            return
+        }
+        XCTAssertTrue(receiver.becomeFirstResponder())
+        let commands = try XCTUnwrap(receiver.keyCommands)
+        XCTAssertEqual(commands.compactMap(\.input).sorted(), ["f", "l", "t", "w"])
+        let command = try XCTUnwrap(commands.first { $0.input == "t" })
+        let action = try XCTUnwrap(command.action)
+        let count = browser.visibleTabs.count
+        XCTAssertTrue(UIApplication.shared.sendAction(action, to: nil, from: command, for: nil))
+        XCTAssertEqual(browser.visibleTabs.count, count + 1)
+        let address = UITextField(frame: CGRect(x: 0, y: 0, width: 300, height: 44))
+        controller.view.addSubview(address)
+        XCTAssertTrue(address.becomeFirstResponder())
+        owner.focusPageIfNeeded()
+        XCTAssertTrue(address.isFirstResponder)
+        XCTAssertFalse(receiver.isFirstResponder)
+        _ = receiver.perform(action, with: command)
+        XCTAssertEqual(browser.visibleTabs.count, count + 1)
+    }
+
+    func testNewCloseAndEditAddressRunOnceAfterProtectedPresentation() throws {
+        let browser = BrowserSession(dataStore: BrowserDataStore(persistenceURL: nil))
+        let route = BrowserPresentationCoordinator(), owner = BrowserWindowCloseCommand()
+        let previous = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
+        let (window, controller) = try nativeWindow()
+        defer { owner.invalidate(); window.isHidden = true; previous?.makeKeyAndVisible(); browser.closeWindow() }
+        owner.attach(window: window, bridgeID: UUID(), browser: browser, presentation: route)
+        let close = try command(), action = try XCTUnwrap(close.action)
+        let original = try XCTUnwrap(browser.activeTab), count = browser.visibleTabs.count
+        var selections = 0
+        let observation = owner.editAddressRequests.sink { selections += 1 }
+        defer { observation.cancel() }
+
+        route.request(.reading)
+        let reading = try XCTUnwrap(route.current)
+        route.didPresent(reading.id)
+        _ = controller.perform(action, with: close)
+        try pressNavigationKey("t", on: controller)
+        route.dismiss(reading.id)
+        try pressNavigationKey("l", on: controller)
+        XCTAssertEqual(selections, 0)
+        XCTAssertTrue(browser.activeTab === original)
+        route.didDismiss(reading.id)
+
+        try pressNavigationKey("t", on: controller)
+        XCTAssertEqual(browser.visibleTabs.count, count + 1)
+        XCTAssertFalse(browser.activeTab === original)
+        _ = controller.perform(action, with: close)
+        XCTAssertEqual(browser.visibleTabs.count, count)
+        XCTAssertTrue(browser.activeTab === original)
+        try pressNavigationKey("l", on: controller)
+        XCTAssertEqual(selections, 1)
+    }
+
     func testCloseMenuReplacesSystemCloseWithOneEnabledPriorityCommand() throws {
         let systemAction = NSSelectorFromString("performClose:")
         let systemClose = UIKeyCommand(input: "w", modifierFlags: .command, action: systemAction)
@@ -235,6 +361,7 @@ final class BrowserWindowCloseCommandTests: XCTestCase {
         XCTAssertEqual(replacement.options, menu.options); XCTAssertEqual(replacement.children.count, 1)
         let close = try XCTUnwrap(replacement.children.first as? UIKeyCommand)
         XCTAssertEqual(close.input, "w"); XCTAssertEqual(close.modifierFlags, .command)
+        XCTAssertEqual(close.propertyList as? String, "com.gcsa.aegis.browser.command.w")
         XCTAssertNotEqual(close.action, systemAction)
         XCTAssertTrue(close.wantsPriorityOverSystemBehavior)
         XCTAssertFalse(close.attributes.contains(.disabled))
@@ -277,13 +404,19 @@ final class BrowserWindowCloseCommandTests: XCTestCase {
         owner.attach(window: window, bridgeID: UUID(), browser: browser, presentation: route)
         let close = try command(), action = try XCTUnwrap(close.action)
         let original = try XCTUnwrap(browser.activeTab), count = browser.visibleTabs.count
+        route.sitePanelOpen = true
+        _ = controller.perform(action, with: close)
+        XCTAssertTrue(browser.activeTab === original)
+        XCTAssertTrue(route.blocksBrowserCommands)
         let routes: [BrowserPresentationCoordinator.Route] = [.reading, .markdown(MarkdownDocument(title: "Root", text: "Text")),
-            .website, .settings, .tabs, .assistant, .library, .downloads(nil, nil), .windows,
+            .website(.settings), .website(.scripts), .website(.protection), .website(.proxy), .website(.enhancements),
+            .settings, .tabs, .assistant, .library, .downloads(nil, nil), .windows,
             .find(original.id, original.instanceID), .external(URL(string: "https://example.test")!),
             .privateBookmark(original.id, URL(string: "https://example.test")!, original.navigationEpoch),
             .windowError(.verbatim("Fixture"))]
         for request in routes {
             route.request(request)
+            XCTAssertFalse(route.sitePanelOpen)
             let current = try XCTUnwrap(route.current)
             route.didPresent(current.id)
             XCTAssertTrue(controller.canPerformAction(action, withSender: close), "Protection must consume the key, not disable it")
@@ -319,6 +452,10 @@ final class BrowserWindowCloseCommandTests: XCTestCase {
         XCTAssertTrue(nested.canPerformAction(action, withSender: close))
         XCTAssertTrue(nested.target(forAction: action, withSender: close) as AnyObject? === nested)
         _ = nested.perform(action, with: close)
+        let observation = owner.editAddressRequests.sink { XCTFail("子弹窗不能聚焦下层地址栏") }
+        defer { observation.cancel() }
+        try pressNavigationKey("t", on: nested)
+        try pressNavigationKey("l", on: nested)
         XCTAssertTrue(browser.activeTab === original); XCTAssertEqual(browser.visibleTabs.count, count)
         XCTAssertTrue(window.isKeyWindow); XCTAssertFalse(browser.isWindowClosed)
         await withCheckedContinuation { completion in controller.dismiss(animated: false) { completion.resume() } }
@@ -342,6 +479,10 @@ final class BrowserWindowCloseCommandTests: XCTestCase {
         secondOwner.attach(window: secondWindow, bridgeID: UUID(), browser: second, presentation: secondRoute)
         let close = try command(), action = try XCTUnwrap(close.action)
         let firstTab = try XCTUnwrap(first.activeTab), secondTab = try XCTUnwrap(second.activeTab)
+        let observation = firstOwner.editAddressRequests.sink { XCTFail("后台窗口不能响应地址快捷键") }
+        defer { observation.cancel() }
+        try pressNavigationKey("t", on: firstController)
+        try pressNavigationKey("l", on: firstController)
         _ = firstController.perform(action, with: close) // A non-key receiver cannot close its background tab.
         XCTAssertTrue(first.activeTab === firstTab); XCTAssertTrue(second.activeTab === secondTab)
         let created = second.newTab()
@@ -453,6 +594,20 @@ final class PageAssistantModelTests: XCTestCase {
         let task = try XCTUnwrap(model.lifetime.operation)
         await task.value
         XCTAssertEqual(model.snapshots.count, 1)
+    }
+
+    func testChangingGoalAfterConsentRequiresFreshApproval() async throws {
+        let fixture = try Fixture(); defer { fixture.close() }
+        var sends = 0
+        let model = model { _, _, _, _, _, _ in sends += 1; return "Unexpected" }
+        fixture.attach(model); try await read(model)
+        model.requestConsent(); XCTAssertNotNil(model.consent)
+        model.goal = "另一个任务"
+        model.send()
+        XCTAssertNil(model.consent)
+        XCTAssertFalse(model.busy)
+        XCTAssertEqual(sends, 0)
+        XCTAssertTrue(fixture.tasks.records.isEmpty)
     }
 
     func testConsentAndImmediateCancellationSendZeroRequestsAndCreateNoRecords() async throws {

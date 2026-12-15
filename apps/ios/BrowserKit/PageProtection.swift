@@ -1,4 +1,5 @@
 import AegisPolicyKit
+import CryptoKit
 import Foundation
 import WebKit
 
@@ -56,19 +57,73 @@ enum PageProtection {
     }
 
     /// 页面世界附加限制：不伪造输出；Worker、OffscreenCanvas 及页面恢复原函数仍可能绕过。
-    static let fingerprintScript = """
+    private static let launch = UUID()
+
+    // 每个来源独立派生。隐私标签不使用普通窗口持久化的固定值。
+    static func fingerprintScript(site: SitePreferences, origin: String, privateMode: Bool,
+                                  globalStrict: Bool, launchID: UUID? = nil) -> String {
+        let strict = site.strictFingerprinting ?? globalStrict
+        let id = (site.fingerprintMode == .fixed && !privateMode ? site.fixedFingerprintID : nil) ?? launchID ?? launch
+        let digest = SHA256.hash(data: Data((id.uuidString + origin).utf8))
+        let sample = digest.prefix(4).reduce(UInt32.zero) { ($0 << 8) | UInt32($1) }
+        let sampling = site.fingerprintMode == .fixed || site.fingerprintMode == .launch
+        let encodedOrigin = (try? JSONEncoder().encode(origin)).map { String(decoding: $0, as: UTF8.self) } ?? "null"
+        return """
     (() => {
       if (globalThis.__aegisFingerprintInstalled) return;
       Object.defineProperty(globalThis, '__aegisFingerprintInstalled', {value:true});
       const counts = {canvas:0, webgl:0, audio:0, worker:0, wasm:0};
-      const strict = __STRICT__;
+      const matches = location.origin === \(encodedOrigin);
+      const strict = matches ? \(strict) : \(globalStrict);
+      const seed = matches ? \(sampling ? max(sample, 1) : 0) : 0;
+      // 只改读出的副本，网页实际绘制内容、音频缓冲和透明度保持原样。
+      function sampleCopy(data, stride, audio = false) {
+        if (!seed || !data?.length) return;
+        let state = seed;
+        const count = Math.min(32, Math.floor(data.length / stride));
+        for (let i = 0; i < count; ++i) {
+          state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+          const at = Math.floor(i * Math.floor(data.length / stride) / count) * stride;
+          if (audio) {
+            if (Number.isFinite(data[at]) && data[at] !== 0)
+              data[at] += (state & 1 ? 1 : -1) * 0.0000001;
+          } else if (stride !== 4 || data[at+3]) {
+            data[at + (stride === 4 ? state % 3 : 0)] ^= (state >>> 20) & 1;
+          }
+        }
+      }
+      const read = globalThis.CanvasRenderingContext2D?.prototype.getImageData;
+      function canvasCopy(source) {
+        const w = source.width, h = source.height;
+        if (!w || !h || w * h > 4194304 || !read) return source;
+        const copy = document.createElement('canvas');
+        copy.width = w; copy.height = h;
+        const context = copy.getContext('2d');
+        if (!context) return source;
+        context.drawImage(source, 0, 0);
+        const pixels = read.call(context, 0, 0, w, h);
+        sampleCopy(pixels.data, 4);
+        context.putImageData(pixels, 0, 0);
+        return copy;
+      }
       const wrap = (proto, name, category, blocked, special) => {
         if (!proto || typeof proto[name] !== 'function') return;
         const original = proto[name];
         try { Object.defineProperty(proto, name, {configurable:true, writable:true, value:function(...args) {
           counts[category] = Math.min(1000, counts[category] + 1);
           if (strict && blocked && (!special || special(args))) throw new DOMException('Aegis strict protection', 'SecurityError');
-          return Reflect.apply(original, this, args);
+          const exporting = seed && (name === 'toDataURL' || name === 'toBlob');
+          const result = Reflect.apply(original, exporting ? canvasCopy(this) : this, args);
+          if (seed) {
+            if (name === 'getImageData' && result.data instanceof Uint8ClampedArray) sampleCopy(result.data, 4);
+            if (name === 'readPixels' && args[4] === 6408 && args[5] === 5121 && args[6] instanceof Uint8Array &&
+                args[2] > 0 && args[3] > 0 && !args[7] && args[6].length === args[2]*args[3]*4) sampleCopy(args[6], 4);
+            if (category === 'audio' && name !== 'getChannelData') {
+              if (args[0] instanceof Float32Array) sampleCopy(args[0], 1, true);
+              if (args[0] instanceof Uint8Array) sampleCopy(args[0], 1);
+            }
+          }
+          return result;
         }}); } catch {}
       };
       wrap(globalThis.HTMLCanvasElement?.prototype, 'toDataURL', 'canvas', true);
@@ -90,6 +145,7 @@ enum PageProtection {
       Object.defineProperty(globalThis, '__aegisProtectionCounts', {get:() => ({...counts})});
     })();
     """
+    }
 
     @MainActor static func applySystem(_ configuration: WKWebViewConfiguration, hardened: Bool) {
         configuration.preferences.isFraudulentWebsiteWarningEnabled = true

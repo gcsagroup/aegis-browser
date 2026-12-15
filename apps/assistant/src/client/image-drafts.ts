@@ -33,7 +33,7 @@ function abortable<T>(pending: Promise<T>, signal?: AbortSignal, late?: (value: 
   if (!signal) return pending;
   return new Promise((resolve, reject) => {
     let settled = false;
-    const abort = () => { if (settled) return; settled = true; signal.removeEventListener('abort', abort); reject(signal.reason ?? new DOMException(uiText('操作已取消。'), 'AbortError')); };
+    const abort = () => { if (settled) return; settled = true; signal.removeEventListener('abort', abort); reject(signal.reason ?? new DOMException(uiText('common.cancelled'), 'AbortError')); };
     signal.addEventListener('abort', abort, { once: true });
     pending.then(value => {
       if (settled) { late?.(value); return; }
@@ -43,20 +43,20 @@ function abortable<T>(pending: Promise<T>, signal?: AbortSignal, late?: (value: 
   });
 }
 function dimensions(width: number, height: number): void {
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) throw new ImageDraftError('invalid-image', uiText('图片尺寸无效。'));
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) throw new ImageDraftError('invalid-image', uiText('image.invalidSize'));
   if (width > IMAGE_INPUT_LIMITS.maxImageDimension || height > IMAGE_INPUT_LIMITS.maxImageDimension || width * height > IMAGE_INPUT_LIMITS.maxImagePixels) {
-    throw new ImageDraftError('limit', uiText('图片尺寸过大，请缩小图片或截取较小区域。'));
+    throw new ImageDraftError('limit', uiText('image.dimensionsTooLarge'));
   }
 }
 function bytes(blob: Blob): void {
   if (!blob || typeof blob.arrayBuffer !== 'function' || typeof blob.slice !== 'function' || !Number.isSafeInteger(blob.size) || blob.size < 1) {
-    throw new ImageDraftError('invalid-image', uiText('没有取得有效图片。'));
+    throw new ImageDraftError('invalid-image', uiText('image.noData'));
   }
-  if (blob.size > IMAGE_INPUT_LIMITS.maxImageBytes) throw new ImageDraftError('limit', uiText('单张图片不能超过 5 MiB。'));
+  if (blob.size > IMAGE_INPUT_LIMITS.maxImageBytes) throw new ImageDraftError('limit', uiText('image.byteLimit'));
 }
 function displayName(name?: string): string | undefined {
   if (name === undefined) return undefined;
-  if (typeof name !== 'string') throw new ImageDraftError('invalid-image', uiText('图片名称无效。'));
+  if (typeof name !== 'string') throw new ImageDraftError('invalid-image', uiText('image.invalidName'));
   const result = name.split(/[\\/]/).at(-1)?.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 160);
   return result || undefined;
 }
@@ -66,7 +66,7 @@ function displaySource(source?: ImageDraftSource): ImageDraftSource | undefined 
     || source.title !== undefined && typeof source.title !== 'string'
     || source.capturedAt !== undefined && (typeof source.capturedAt !== 'string' || source.capturedAt.length > 64 || !Number.isFinite(Date.parse(source.capturedAt)))
     || source.regionId !== undefined && (source.kind !== 'browser-region' || typeof source.regionId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(source.regionId))) {
-    throw new ImageDraftError('invalid-image', uiText('图片来源说明无效。'));
+    throw new ImageDraftError('invalid-image', uiText('image.invalidSource'));
   }
   return Object.freeze({ kind: source.kind,
     ...source.title === undefined ? {} : { title: source.title.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 512) },
@@ -76,7 +76,7 @@ function displaySource(source?: ImageDraftSource): ImageDraftSource | undefined 
 
 /** Read intrinsic dimensions before allocating a decoded bitmap. The decoder still verifies the complete image. */
 function imageHeader(data: Uint8Array): { mediaType: AssistantImageMediaType; width: number; height: number } {
-  const fail = () => new ImageDraftError('invalid-image', uiText('图片格式损坏或暂不支持，请使用 PNG、JPEG 或 WebP。'));
+  const fail = () => new ImageDraftError('invalid-image', uiText('image.unsupportedFormat'));
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const ascii = (offset: number, text: string) => offset + text.length <= data.length && [...text].every((char, index) => data[offset + index] === char.charCodeAt(0));
   if (data.length >= 33 && data[0] === 137 && ascii(1, 'PNG\r\n\x1a\n') && view.getUint32(8) === 13 && ascii(12, 'IHDR')) {
@@ -104,7 +104,7 @@ function imageHeader(data: Uint8Array): { mediaType: AssistantImageMediaType; wi
   if (data.length >= 30 && ascii(0, 'RIFF') && ascii(8, 'WEBP')) {
     if (view.getUint32(4, true) + 8 > data.length) throw fail();
     if (ascii(12, 'VP8X')) {
-      if (view.getUint32(16, true) < 10 || (data[20]! & 2) !== 0) throw new ImageDraftError('unsupported-image', uiText('暂不支持动画图片，请先截取静态画面。'));
+      if (view.getUint32(16, true) < 10 || (data[20]! & 2) !== 0) throw new ImageDraftError('unsupported-image', uiText('image.animated'));
       const u24 = (offset: number) => data[offset]! | data[offset + 1]! << 8 | data[offset + 2]! << 16;
       return { mediaType: 'image/webp', width: u24(24) + 1, height: u24(27) + 1 };
     }
@@ -120,7 +120,7 @@ function imageHeader(data: Uint8Array): { mediaType: AssistantImageMediaType; wi
 }
 const browserDecoder: DraftImageDecoder = async (blob, signal) => {
   checkSignal(signal);
-  if (typeof globalThis.createImageBitmap !== 'function') throw new ImageDraftError('unsupported-image', uiText('当前页面无法解码图片。'));
+  if (typeof globalThis.createImageBitmap !== 'function') throw new ImageDraftError('unsupported-image', uiText('image.decoderUnavailable'));
   return abortable(globalThis.createImageBitmap(blob), signal, bitmap => bitmap.close());
 };
 
@@ -130,7 +130,7 @@ export async function prepareDraftImage(blob: Blob, name?: string, signal?: Abor
   checkSignal(signal); bytes(blob);
   const header = imageHeader(new Uint8Array(await abortable(blob.arrayBuffer(), signal)));
   dimensions(header.width, header.height);
-  if (blob.type && blob.type.toLowerCase() !== header.mediaType) throw new ImageDraftError('invalid-image', uiText('图片声明格式与实际内容不一致。'));
+  if (blob.type && blob.type.toLowerCase() !== header.mediaType) throw new ImageDraftError('invalid-image', uiText('image.typeMismatch'));
   const normalized = blob.type === header.mediaType ? blob : blob.slice(0, blob.size, header.mediaType);
   let decoded: DecodedDraftImage | undefined;
   try {
@@ -140,7 +140,7 @@ export async function prepareDraftImage(blob: Blob, name?: string, signal?: Abor
       ...displayName(name) ? { name: displayName(name) } : {}, ...source ? { source: displaySource(source) } : {} });
   } catch (error) {
     if (signal?.aborted || error instanceof ImageDraftError) throw error;
-    throw new ImageDraftError('invalid-image', uiText('图片无法解码，请重新截图或选择其他图片。'));
+    throw new ImageDraftError('invalid-image', uiText('image.decodeFailed'));
   } finally { decoded?.close?.(); }
 }
 
@@ -153,27 +153,27 @@ export interface ImageDraftBackend {
 function identity(value: unknown): value is string { return typeof value === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value); }
 function checkedPrepared(value: PreparedDraftImage): PreparedDraftImage {
   bytes(value.blob); dimensions(value.width, value.height);
-  if (!assistantImageMediaType(value.mediaType) || value.blob.type !== value.mediaType) throw new ImageDraftError('invalid-image', uiText('图片格式无效。'));
+  if (!assistantImageMediaType(value.mediaType) || value.blob.type !== value.mediaType) throw new ImageDraftError('invalid-image', uiText('image.invalidFormat'));
   const name = displayName(value.name); const source = displaySource(value.source);
   return Object.freeze({ blob: value.blob, mediaType: value.mediaType, width: value.width, height: value.height,
     ...name ? { name } : {}, ...source ? { source } : {} });
 }
 function checkedRows(rows: readonly ImageDraft[], sessionId: string): readonly ImageDraft[] {
-  if (!Array.isArray(rows)) throw new ImageDraftError('storage-failed', uiText('图片草稿数据损坏。'));
+  if (!Array.isArray(rows)) throw new ImageDraftError('storage-failed', uiText('image.draftCorrupt'));
   const ids = new Set<string>();
   const result = rows.map(row => {
     if (!row || row.sessionId !== sessionId || !identity(row.id) || ids.has(row.id) || typeof row.createdAt !== 'string' || !Number.isFinite(Date.parse(row.createdAt))) {
-      throw new ImageDraftError('storage-failed', uiText('图片草稿数据损坏。'));
+      throw new ImageDraftError('storage-failed', uiText('image.draftCorrupt'));
     }
     ids.add(row.id);
     return Object.freeze({ ...checkedPrepared(row), sessionId, id: row.id, createdAt: row.createdAt });
   });
-  if (result.length > IMAGE_INPUT_LIMITS.maxImagesPerMessage) throw new ImageDraftError('limit', uiText('最多添加 {0} 张图片。', {'0': IMAGE_INPUT_LIMITS.maxImagesPerMessage}));
-  if (result.reduce((sum, row) => sum + row.blob.size, 0) > IMAGE_INPUT_LIMITS.maxMessageImageBytes) throw new ImageDraftError('limit', uiText('图片合计不能超过 12 MiB。'));
+  if (result.length > IMAGE_INPUT_LIMITS.maxImagesPerMessage) throw new ImageDraftError('limit', uiText('image.countLimit', {'0': IMAGE_INPUT_LIMITS.maxImagesPerMessage}));
+  if (result.reduce((sum, row) => sum + row.blob.size, 0) > IMAGE_INPUT_LIMITS.maxMessageImageBytes) throw new ImageDraftError('limit', uiText('image.totalBytes'));
   return Object.freeze(result.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)));
 }
 const storageFailure = (error: unknown) => error instanceof ImageDraftError || error instanceof DOMException && error.name === 'AbortError'
-  ? error : new ImageDraftError('storage-failed', uiText('图片草稿未能保存，请重试。'));
+  ? error : new ImageDraftError('storage-failed', uiText('image.saveDraftFailed'));
 
 class IndexedImageDraftBackend implements ImageDraftBackend {
   private opening?: Promise<IDBDatabase>;
@@ -181,11 +181,11 @@ class IndexedImageDraftBackend implements ImageDraftBackend {
   private disposed = false;
   constructor(private readonly suppliedFactory?: IDBFactory) {}
   private open(): Promise<IDBDatabase> {
-    if (this.disposed) return Promise.reject(new ImageDraftError('disposed', uiText('图片草稿已关闭。')));
+    if (this.disposed) return Promise.reject(new ImageDraftError('disposed', uiText('image.draftClosed')));
     if (this.opening) return this.opening;
     const opening = this.opening = new Promise((resolve, reject) => {
       let failed = false;
-      const fail = () => { failed = true; reject(new ImageDraftError('storage-unavailable', uiText('无法打开图片草稿存储，请检查浏览器存储权限。'))); };
+      const fail = () => { failed = true; reject(new ImageDraftError('storage-unavailable', uiText('image.storageUnavailable'))); };
       try {
         const factory = this.suppliedFactory ?? globalThis.indexedDB;
         if (!factory) { fail(); return; }
@@ -209,13 +209,13 @@ class IndexedImageDraftBackend implements ImageDraftBackend {
   }
   private async run(sessionId: string, signal: AbortSignal, change?: (rows: readonly ImageDraft[]) => readonly ImageDraft[]): Promise<readonly ImageDraft[]> {
     const db = await abortable(this.open(), signal); checkSignal(signal);
-    if (this.disposed) throw new ImageDraftError('disposed', uiText('图片草稿已关闭。'));
+    if (this.disposed) throw new ImageDraftError('disposed', uiText('image.draftClosed'));
     return new Promise((resolve, reject) => {
       let tx: IDBTransaction;
       try { tx = db.transaction('images', change ? 'readwrite' : 'readonly'); }
       catch (error) { reject(storageFailure(error)); return; }
       let result: readonly ImageDraft[] = []; let failure: unknown;
-      const abort = () => { failure = signal.reason ?? new DOMException(uiText('操作已取消。'), 'AbortError'); try { tx.abort(); } catch { /* Already committed. */ } };
+      const abort = () => { failure = signal.reason ?? new DOMException(uiText('common.cancelled'), 'AbortError'); try { tx.abort(); } catch { /* Already committed. */ } };
       const cleanup = () => signal.removeEventListener('abort', abort);
       tx.oncomplete = () => { cleanup(); resolve(result); };
       tx.onabort = () => { cleanup(); reject(failure ?? storageFailure(tx.error)); };
@@ -255,10 +255,10 @@ export class ImageDraftStore {
   constructor(options: { backend?: ImageDraftBackend; indexedDB?: IDBFactory } = {}) {
     this.backend = options.backend ?? new IndexedImageDraftBackend(options.indexedDB);
   }
-  private session(id: string) { if (!identity(id)) throw new ImageDraftError('storage-failed', uiText('图片草稿会话无效。')); }
+  private session(id: string) { if (!identity(id)) throw new ImageDraftError('storage-failed', uiText('image.invalidSession')); }
   private changed(id: string) { this.revisions.set(id, (this.revisions.get(id) ?? 0) + 1); }
   private schedule<T>(work: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (this.disposed) return Promise.reject(new ImageDraftError('disposed', uiText('图片草稿已关闭。')));
+    if (this.disposed) return Promise.reject(new ImageDraftError('disposed', uiText('image.draftClosed')));
     const active = signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal;
     const result = this.tail.then(async () => {
       checkSignal(active);
@@ -270,7 +270,7 @@ export class ImageDraftStore {
     this.session(sessionId); const revision = this.revisions.get(sessionId) ?? 0;
     return this.schedule(async signal => {
       const rows = checkedRows(await this.backend.list(sessionId, signal), sessionId); checkSignal(signal);
-      if ((this.revisions.get(sessionId) ?? 0) !== revision) throw new ImageDraftError('stale', uiText('图片草稿已变化，请重新加载。'));
+      if ((this.revisions.get(sessionId) ?? 0) !== revision) throw new ImageDraftError('stale', uiText('image.draftChanged'));
       return rows;
     });
   }
@@ -281,19 +281,19 @@ export class ImageDraftStore {
       const rows = await this.backend.mutate(sessionId, current => {
         const next = checkedRows([...checkedRows(current, sessionId), row], sessionId);
         if (next.reduce((sum, image) => sum + image.width * image.height, 0) > IMAGE_INPUT_LIMITS.maxDraftPixels) {
-          throw new ImageDraftError('limit', uiText('图片总尺寸过大，请减少或缩小图片；已添加的图片会保留。'));
+          throw new ImageDraftError('limit', uiText('image.totalDimensions'));
         }
         return next;
       }, active);
       const saved = checkedRows(rows, sessionId).find(image => image.id === row.id);
-      if (!saved) throw new ImageDraftError('storage-failed', uiText('图片草稿未能保存，请重试。'));
+      if (!saved) throw new ImageDraftError('storage-failed', uiText('image.saveDraftFailed'));
       return saved;
     }, signal);
   }
   remove(sessionId: string, id: string): Promise<void> { return this.accept(sessionId, [id]); }
   async accept(sessionId: string, ids: readonly string[]): Promise<void> {
     this.session(sessionId);
-    if (!Array.isArray(ids) || !ids.every(identity)) return Promise.reject(new ImageDraftError('storage-failed', uiText('图片草稿标识无效。')));
+    if (!Array.isArray(ids) || !ids.every(identity)) return Promise.reject(new ImageDraftError('storage-failed', uiText('image.invalidDraft')));
     const removed = new Set(ids); this.changed(sessionId);
     return this.schedule(async signal => {
       await this.backend.mutate(sessionId, current => checkedRows(current, sessionId).filter(image => !removed.has(image.id)), signal);
@@ -301,6 +301,6 @@ export class ImageDraftStore {
   }
   dispose(): void {
     if (this.disposed) return; this.disposed = true;
-    this.lifetime.abort(new ImageDraftError('disposed', uiText('图片草稿已关闭。'))); this.backend.dispose(); this.revisions.clear();
+    this.lifetime.abort(new ImageDraftError('disposed', uiText('image.draftClosed'))); this.backend.dispose(); this.revisions.clear();
   }
 }

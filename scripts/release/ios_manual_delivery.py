@@ -10,6 +10,7 @@ import re
 import secrets
 import stat
 
+from ios_link_portal import production_portal
 from product_delivery import allocation, canonical
 from private_alpha_inputs import acl_entries
 
@@ -82,11 +83,13 @@ def archive_settings_digest(profile, environment):
     tier = 'PROD' if profile == 'release' else 'DEV'
     raw = base64.b64decode(environment.get(f'AEGIS_IOS_FIREBASE_{tier}_PLIST_BASE64', ''), validate=True)
     return bundle_settings_digest(environment.get('AEGIS_GEOSITE_POLICY_URL', ''),
-                                  environment.get('AEGIS_GEOSITE_POLICY_PUBLIC_KEY', ''), raw)
+                                  environment.get('AEGIS_GEOSITE_POLICY_PUBLIC_KEY', ''), raw,
+                                  production_portal(environment))
 
 
-def bundle_settings_digest(url, key, firebase_registration):
-    return hashlib.sha256(canonical([url, key, hashlib.sha256(firebase_registration).hexdigest()]).encode()).hexdigest()
+def bundle_settings_digest(url, key, firebase_registration, portal):
+    settings = [url, key, hashlib.sha256(firebase_registration).hexdigest(), portal]
+    return hashlib.sha256(canonical(settings).encode()).hexdigest()
 
 
 def unassigned_job(job):

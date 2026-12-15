@@ -307,6 +307,7 @@ jobs:
       - name: Build Development archive without cloud or upload credentials
         id: archive
         env:
+          AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
           AEGIS_IOS_FIREBASE_DEV_PLIST_BASE64: ${{ needs.archive-settings.outputs.firebase_dev }}
           AEGIS_IOS_FIREBASE_PROD_PLIST_BASE64: ${{ needs.archive-settings.outputs.firebase_prod }}
         run: >-
@@ -507,6 +508,7 @@ jobs:
       - id: package
         name: Package iOS delivery
         env:
+          AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
           AEGIS_CLOUD_ARCHIVE_INPUT: ${{ needs.admission.outputs.signing_mode == 'cloud' && format('{0}/aegis-development-input', runner.temp) || '' }}
           AEGIS_CLOUD_ARCHIVE_MANIFEST_SHA256: ${{ needs.ios-archive.outputs.manifest_sha256 }}
           AEGIS_ASC_KEY_ID: ${{ needs.admission.outputs.signing_mode == 'cloud' && secrets.AEGIS_ASC_KEY_ID || '' }}
@@ -632,6 +634,7 @@ jobs:
       - id: package
         name: Build and verify the exact signed internal-only Alpha IPA
         env:
+          AEGIS_LINK_PRODUCTION_PORTAL: ${{ vars.AEGIS_LINK_PRODUCTION_PORTAL }}
           AEGIS_PRIVATE_ALPHA_DIRECTORY: ${{ steps.inputs.outputs.directory }}
           AEGIS_APPLE_TEAM_ID: ${{ vars.AEGIS_APPLE_TEAM_ID }}
           AEGIS_IOS_CERT_SHA1: ${{ vars.AEGIS_IOS_CERT_SHA1 }}

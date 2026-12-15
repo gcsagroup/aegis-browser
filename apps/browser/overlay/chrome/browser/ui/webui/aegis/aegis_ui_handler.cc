@@ -30,6 +30,8 @@
 #include "chrome/browser/aegis/access/access_build_channel.h"  // nogncheck
 #include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck
 #include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
+#endif
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 #include "chrome/browser/aegis/aegis_torrent_client.h"
 #endif
 #include "chrome/browser/aegis/agent/aegis_agent_service.h"
@@ -80,12 +82,14 @@ namespace {
 
 constexpr base::TimeDelta kSummaryRequestTtl = base::Minutes(1);
 constexpr base::TimeDelta kMetalinkRequestTtl = base::Minutes(1);
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 constexpr base::TimeDelta kTorrentRequestTtl = base::Minutes(1);
 constexpr size_t kMaxTorrentBytes = 4 * 1024 * 1024;
 constexpr size_t kMaxMagnetBytes = 16 * 1024;
 constexpr size_t kMaxTorrentFiles = 2048;
 
+#endif
+#if BUILDFLAG(IS_MAC)
 const char* AccessTestNodePreviewState(
     aegis::access::TestNodePreviewStatus status) {
   using Status = aegis::access::TestNodePreviewStatus;
@@ -500,7 +504,7 @@ base::DictValue MetalinkToPreview(const aegis::MetalinkParseResult& result) {
   return dict;
 }
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 base::DictValue TorrentToPreview(const aegis::mojom::TorrentPreview& preview) {
   base::DictValue dict;
   dict.Set("ok", preview.ok);
@@ -661,7 +665,7 @@ void AegisUIHandler::RegisterMessages() {
       "startMetalinkDownload",
       base::BindRepeating(&AegisUIHandler::HandleStartMetalinkDownload,
                           base::Unretained(this)));
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   web_ui()->RegisterMessageCallback(
       "parseTorrent", base::BindRepeating(&AegisUIHandler::HandleParseTorrent,
                                           base::Unretained(this)));
@@ -698,7 +702,7 @@ bool AegisUIHandler::RequireSupportedProfile(const base::Value& callback_id) {
   }
 
   pending_metalink_.reset();
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   pending_torrent_.reset();
 #endif
   base::DictValue response;
@@ -754,8 +758,9 @@ base::DictValue AegisUIHandler::BuildStatus() {
   status.Set("browserAgentEnabled",
              browser_agent_available &&
                  profile->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled));
-#if BUILDFLAG(IS_MAC)
-  status.Set("torrentSupported", service != nullptr);
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+  status.Set("torrentSupported",
+             service && aegis::AegisTorrentClient::IsSupported());
   status.Set("torrentTaskId",
              service ? aegis::AegisTorrentClient::GetInstance()->CurrentTaskId(
                            service->torrent_owner_id())
@@ -2019,7 +2024,7 @@ void AegisUIHandler::OnMetalinkStarted(std::string callback_id,
   ResolveJavascriptCallback(base::Value(callback_id), response);
 }
 
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 void AegisUIHandler::HandleParseTorrent(const base::ListValue& args) {
   AllowJavascript();
   if (args.size() != 2 || !args[0].is_string() || !args[1].is_string()) {
@@ -2160,7 +2165,9 @@ void AegisUIHandler::HandleStartTorrent(const base::ListValue& args) {
       ReadInteger(source_options, "downloadLimitKib");
   const std::optional<int> upload_limit =
       ReadInteger(source_options, "uploadLimitKib");
-  if (!enable_dht || !enable_pex || !download_limit || !upload_limit) {
+  if (!enable_dht || !enable_pex || !download_limit || !upload_limit ||
+      !aegis::IsValidTorrentRateLimit(*download_limit) ||
+      !aegis::IsValidTorrentRateLimit(*upload_limit)) {
     fail("torrent options are invalid");
     return;
   }

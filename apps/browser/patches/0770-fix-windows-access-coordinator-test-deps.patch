@@ -1,0 +1,35 @@
+From 47ae1187be945b49bddfda2e53135cb0692bcff7 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: [PATCH] =?UTF-8?q?=E8=A1=A5=E9=BD=90=20Windows=20=E7=AB=99?=
+ =?UTF-8?q?=E7=82=B9=E4=BB=A3=E7=90=86=E6=B5=8B=E8=AF=95=E7=9A=84=E7=9B=B4?=
+ =?UTF-8?q?=E6=8E=A5=E4=BE=9D=E8=B5=96?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/access/BUILD.gn | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/BUILD.gn b/chrome/browser/aegis/access/BUILD.gn
+index d9a0c80b849331c0236a0eccbe8727336f6718c0..c99a4d41a8bf1f7b2d3e71a93a49979f4b6de484 100644
+--- a/chrome/browser/aegis/access/BUILD.gn
++++ b/chrome/browser/aegis/access/BUILD.gn
+@@ -739,12 +739,12 @@ test("access_service_coordinator_unittests") {
+     "//services/network/public/mojom",
+     "//testing/gtest",
+   ]
++  if (is_mac || is_win) {
++    deps += [ ":access_strict_site_proxy_mac" ]
++  }
+   if (is_mac) {
+     sources += [ "//components/aegis_access/access_test_node_test_fixture.h" ]
+-    deps += [
+-      ":access_options_service",
+-      ":access_strict_site_proxy_mac",
+-    ]
++    deps += [ ":access_options_service" ]
+   }
+   data_deps = [ "//content/shell:pak" ]
+ }

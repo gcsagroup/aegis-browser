@@ -8,7 +8,17 @@
 #include "base/functional/bind.h"
 #include "content/public/browser/service_process_host.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
+#if BUILDFLAG(IS_WIN)
+#include "base/command_line.h"
+#include "base/task/thread_pool.h"
+#include "base/unguessable_token.h"
+#include "chrome/browser/aegis/aegis_torrent_destination_win.h"
+#include "content/public/common/content_switches.h"
+#include "sandbox/policy/features.h"
+#include "sandbox/policy/switches.h"
+#else
 #include "sandbox/mac/seatbelt_extension.h"
+#endif
 
 namespace aegis {
 
@@ -25,6 +35,12 @@ bool TorrentTaskRegistry::BeginStart(const std::string& owner_id) {
   }
   ++owner.pending_starts;
   return true;
+}
+
+bool TorrentTaskRegistry::CanDeliverStart(const std::string& owner_id) const {
+  auto owner = owners_.find(owner_id);
+  return owner != owners_.end() && owner->second.accepting &&
+         owner->second.pending_starts == 1;
 }
 
 TorrentTaskRegistry::StartDisposition TorrentTaskRegistry::CompleteStart(
@@ -96,23 +112,78 @@ AegisTorrentClient* AegisTorrentClient::GetInstance() {
   return instance.get();
 }
 
+#if BUILDFLAG(IS_WIN)
+struct AegisTorrentClient::Transfer {
+  std::unique_ptr<TorrentDestinationWin> directory;
+  mojo::Remote<mojom::AegisTorrentService> remote;
+};
+
+namespace {
+
+mojo::Remote<mojom::AegisTorrentService> LaunchWindowsTorrentService(
+    const std::string& id) {
+  return content::ServiceProcessHost::Launch<mojom::AegisTorrentService>(
+      content::ServiceProcessHost::Options()
+          .WithDisplayName("Aegis Torrent Service")
+          .WithExtraCommandLineSwitchKeyValues(
+              {{"aegis-torrent-directory-id", id}})
+          .Pass());
+}
+
+}  // namespace
+#endif
+
+bool AegisTorrentClient::IsSupported() {
+#if BUILDFLAG(IS_WIN)
+  const auto* command = base::CommandLine::ForCurrentProcess();
+  return !command->HasSwitch(sandbox::policy::switches::kNoSandbox) &&
+         !command->HasSwitch(switches::kSingleProcess) &&
+         sandbox::policy::features::IsNetworkSandboxSupported();
+#else
+  return true;
+#endif
+}
+
 AegisTorrentClient::AegisTorrentClient() = default;
 AegisTorrentClient::~AegisTorrentClient() = default;
 
 mojom::AegisTorrentService* AegisTorrentClient::GetRemote() {
   if (!remote_.is_bound()) {
+#if BUILDFLAG(IS_WIN)
+    // 预览服务使用独立能力，不分配任何磁盘目录。
+    remote_ = LaunchWindowsTorrentService(
+        base::UnguessableToken::Create().ToString());
+#else
     remote_ = content::ServiceProcessHost::Launch<mojom::AegisTorrentService>(
         content::ServiceProcessHost::Options()
             .WithDisplayName("Aegis Torrent Service")
             .Pass());
+#endif
     remote_.reset_on_disconnect();
   }
   return remote_.get();
 }
 
+mojom::AegisTorrentService* AegisTorrentClient::TaskRemote(
+    const std::string& owner_id) {
+#if BUILDFLAG(IS_WIN)
+  auto it = transfers_.find(owner_id);
+  CHECK(it != transfers_.end());
+  return it->second->remote.get();
+#else
+  return GetRemote();
+#endif
+}
+
 void AegisTorrentClient::ValidateTorrent(
     std::vector<uint8_t> torrent_data,
     mojom::AegisTorrentService::ValidateTorrentCallback callback) {
+  if (!IsSupported()) {
+    auto preview = mojom::TorrentPreview::New();
+    preview->error = "torrent sandbox unavailable";
+    std::move(callback).Run(std::move(preview));
+    return;
+  }
   GetRemote()->ValidateTorrent(
       std::move(torrent_data),
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
@@ -122,6 +193,12 @@ void AegisTorrentClient::ValidateTorrent(
 void AegisTorrentClient::ValidateMagnet(
     std::string magnet_uri,
     mojom::AegisTorrentService::ValidateMagnetCallback callback) {
+  if (!IsSupported()) {
+    auto preview = mojom::TorrentPreview::New();
+    preview->error = "torrent sandbox unavailable";
+    std::move(callback).Run(std::move(preview));
+    return;
+  }
   GetRemote()->ValidateMagnet(
       std::move(magnet_uri),
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
@@ -140,6 +217,42 @@ void AegisTorrentClient::StartTorrent(
     std::move(callback).Run(false, "torrent profile is no longer active", "");
     return;
   }
+#if BUILDFLAG(IS_WIN)
+  if (!IsSupported()) {
+    task_registry_.CompleteStart(owner_id, false, {});
+    std::move(callback).Run(false, "torrent sandbox unavailable", "");
+    return;
+  }
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&TorrentDestinationWin::Create, destination),
+      base::BindOnce(&AegisTorrentClient::OnDestinationReady,
+                     base::Unretained(this), owner_id, std::move(torrent_data),
+                     std::move(magnet_uri), std::move(selected_files),
+                     std::move(options), std::move(callback)));
+}
+
+void AegisTorrentClient::OnDestinationReady(
+    std::string owner_id,
+    std::vector<uint8_t> torrent_data,
+    std::string magnet_uri,
+    std::vector<uint32_t> selected_files,
+    mojom::TorrentOptionsPtr options,
+    mojom::AegisTorrentService::StartTorrentCallback callback,
+    std::unique_ptr<TorrentDestinationWin> directory) {
+  // 磁盘操作期间可能已关闭原资料或撤销权限，不能继续启动网络请求。
+  if (!directory || !task_registry_.CanDeliverStart(owner_id) ||
+      !IsSupported()) {
+    task_registry_.CompleteStart(owner_id, false, {});
+    std::move(callback).Run(false, "download directory permission denied", "");
+    return;
+  }
+  auto transfer = std::make_unique<Transfer>();
+  transfer->remote = LaunchWindowsTorrentService(directory->id());
+  const base::FilePath destination = directory->path();
+  transfer->directory = std::move(directory);
+  transfers_.emplace(owner_id, std::move(transfer));
+#else
   std::unique_ptr<sandbox::SeatbeltExtensionToken> token =
       sandbox::SeatbeltExtension::Issue(
           sandbox::SeatbeltExtension::FILE_READ_WRITE, destination.value());
@@ -148,15 +261,19 @@ void AegisTorrentClient::StartTorrent(
     std::move(callback).Run(false, "download directory permission denied", "");
     return;
   }
+#endif
   auto tracked_callback =
       base::BindOnce(&AegisTorrentClient::OnTorrentStarted,
                      base::Unretained(this), owner_id, std::move(callback));
-  GetRemote()->StartTorrent(std::move(torrent_data), std::move(magnet_uri),
-                            destination, std::move(selected_files),
-                            std::move(options), std::move(*token),
-                            mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-                                std::move(tracked_callback), false,
-                                "torrent service disconnected", ""));
+  TaskRemote(owner_id)->StartTorrent(
+      std::move(torrent_data), std::move(magnet_uri), destination,
+      std::move(selected_files), std::move(options),
+#if BUILDFLAG(IS_MAC)
+      std::move(*token),
+#endif
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          std::move(tracked_callback), false, "torrent service disconnected",
+          ""));
 }
 
 void AegisTorrentClient::OnTorrentStarted(
@@ -167,10 +284,18 @@ void AegisTorrentClient::OnTorrentStarted(
     const std::string& task_id) {
   const TorrentTaskRegistry::StartDisposition disposition =
       task_registry_.CompleteStart(owner_id, ok, task_id);
+#if BUILDFLAG(IS_WIN)
+  if (disposition == TorrentTaskRegistry::StartDisposition::kCancel || !ok ||
+      task_id.empty()) {
+    transfers_.erase(owner_id);
+  }
+#endif
   if (disposition == TorrentTaskRegistry::StartDisposition::kCancel) {
+#if BUILDFLAG(IS_MAC)
     if (ok && !task_id.empty() && remote_.is_bound()) {
       remote_->Cancel(task_id, false, base::BindOnce([](bool) {}));
     }
+#endif
     std::move(callback).Run(false, "torrent profile closed before start", "");
     return;
   }
@@ -190,7 +315,7 @@ void AegisTorrentClient::GetStatus(
   auto tracked_callback = base::BindOnce(&AegisTorrentClient::OnTorrentStatus,
                                          base::Unretained(this), owner_id,
                                          task_id, std::move(callback));
-  GetRemote()->GetStatus(
+  TaskRemote(owner_id)->GetStatus(
       std::move(task_id),
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(tracked_callback),
                                                   mojom::TorrentStatus::New()));
@@ -204,12 +329,17 @@ void AegisTorrentClient::OnTorrentStatus(
   if (status && task_registry_.OwnsTask(owner_id, task_id) &&
       (!status->found || status->finished)) {
     task_registry_.ForgetTask(owner_id, task_id);
+#if BUILDFLAG(IS_WIN)
+    // 单独的任务进程随管道关闭，不复用签发给旧任务的目录权限。
+    transfers_.erase(owner_id);
+#else
     if (status->found && status->finished && remote_.is_bound()) {
       // Completion is terminal: stop the paused seed and release the utility
       // task without deleting the user's completed files. Mojo ordering keeps
       // this cleanup ahead of a subsequent StartTorrent on the same Remote.
       remote_->Cancel(task_id, false, base::BindOnce([](bool) {}));
     }
+#endif
   }
   std::move(callback).Run(std::move(status));
 }
@@ -222,7 +352,7 @@ void AegisTorrentClient::Pause(
     std::move(callback).Run(false);
     return;
   }
-  GetRemote()->Pause(
+  TaskRemote(owner_id)->Pause(
       std::move(task_id),
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), false));
 }
@@ -235,7 +365,7 @@ void AegisTorrentClient::Resume(
     std::move(callback).Run(false);
     return;
   }
-  GetRemote()->Resume(
+  TaskRemote(owner_id)->Resume(
       std::move(task_id),
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), false));
 }
@@ -252,7 +382,7 @@ void AegisTorrentClient::Cancel(
   auto tracked_callback = base::BindOnce(
       &AegisTorrentClient::OnTorrentCancelled, base::Unretained(this), owner_id,
       task_id, std::move(callback));
-  GetRemote()->Cancel(std::move(task_id), delete_files,
+  TaskRemote(owner_id)->Cancel(std::move(task_id), delete_files,
                       mojo::WrapCallbackWithDefaultInvokeIfNotRun(
                           std::move(tracked_callback), false));
 }
@@ -262,20 +392,29 @@ void AegisTorrentClient::OnTorrentCancelled(
     std::string task_id,
     mojom::AegisTorrentService::CancelCallback callback,
     bool ok) {
-  if (ok) {
+  if (ok && task_registry_.OwnsTask(owner_id, task_id)) {
     task_registry_.ForgetTask(owner_id, task_id);
+#if BUILDFLAG(IS_WIN)
+    transfers_.erase(owner_id);
+#endif
   }
   std::move(callback).Run(ok);
 }
 
 void AegisTorrentClient::RevokeOwnerTasks(const std::string& owner_id) {
   const std::vector<std::string> tasks = task_registry_.RevokeOwner(owner_id);
+#if BUILDFLAG(IS_WIN)
+  if (!tasks.empty()) {
+    transfers_.erase(owner_id);
+  }
+#else
   if (!remote_.is_bound()) {
     return;
   }
   for (const std::string& task_id : tasks) {
     remote_->Cancel(task_id, false, base::BindOnce([](bool) {}));
   }
+#endif
 }
 
 std::string AegisTorrentClient::CurrentTaskId(

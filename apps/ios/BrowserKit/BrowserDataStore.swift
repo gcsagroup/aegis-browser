@@ -90,29 +90,29 @@ public enum BookmarkTransactionError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case let .duplicateBookmarkID(id):
-            "收藏中存在重复 ID：\(id.uuidString.lowercased())"
+            AegisLocalization.additional("收藏中存在重复 ID：\(id.uuidString.lowercased())")
         case .invalidPlan:
-            "收藏整理计划校验失败"
+            AegisLocalization.additional("收藏整理计划校验失败")
         case let .transactionAlreadyExists(id):
-            "收藏事务已存在：\(id.uuidString.lowercased())"
+            AegisLocalization.additional("收藏事务已存在：\(id.uuidString.lowercased())")
         case let .transactionNotFound(id):
-            "找不到收藏事务：\(id.uuidString.lowercased())"
+            AegisLocalization.additional("找不到收藏事务：\(id.uuidString.lowercased())")
         case let .transactionAlreadyUndone(id):
-            "收藏事务已经撤销：\(id.uuidString.lowercased())"
+            AegisLocalization.additional("收藏事务已经撤销：\(id.uuidString.lowercased())")
         case .stateDiverged:
-            "收藏状态已变化，已拒绝覆盖当前内容"
+            AegisLocalization.additional("收藏状态已变化，已拒绝覆盖当前内容")
         case .persistenceFailed:
-            "收藏数据持久化失败"
+            AegisLocalization.additional("收藏数据持久化失败")
         case .journalCorrupted:
-            "收藏撤销日志损坏或被篡改"
+            AegisLocalization.additional("收藏撤销日志损坏或被篡改")
         case .unsupportedJournalVersion:
-            "收藏撤销日志版本不受支持"
+            AegisLocalization.additional("收藏撤销日志版本不受支持")
         case .recoveryRequired:
-            "收藏事务持久化未完成，需要重启恢复"
+            AegisLocalization.additional("收藏事务持久化未完成，需要重启恢复")
         case .storageCorrupted:
-            "收藏数据损坏或被篡改"
+            AegisLocalization.additional("收藏数据损坏或被篡改")
         case .unsupportedStorageVersion:
-            "收藏数据版本不受支持"
+            AegisLocalization.additional("收藏数据版本不受支持")
         }
     }
 }
@@ -510,6 +510,28 @@ public final class BrowserDataStore: ObservableObject {
         let candidateHistory = Array(
             ([BrowserHistoryEntry(title: title, url: redactedURL)] + history).prefix(500)
         )
+        try? commitHistory(candidateHistory)
+    }
+
+    /// 同步不得绕过浏览器原有的隐私清理或挤掉现有的记录。
+    public func appendSyncedHistory(_ additions: [BrowserHistoryEntry], expected: [BrowserHistoryEntry]) throws {
+        try ensureStorageHealthy()
+        guard expected == history, additions.count + history.count <= 500 else {
+            throw BookmarkTransactionError.invalidPlan
+        }
+        guard !additions.isEmpty else { return }
+        var ids = Set(history.map(\.id))
+        guard additions.allSatisfy({ item in
+            guard let url = URL(string: item.url, encodingInvalidCharacters: false),
+                  ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host?.isEmpty == false,
+                  url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+                  item.visitedAt <= Date().addingTimeInterval(300) else { return false }
+            return ids.insert(item.id).inserted
+        }) else { throw BookmarkTransactionError.invalidPlan }
+        try commitHistory((history + additions).sorted { $0.visitedAt > $1.visitedAt })
+    }
+
+    private func commitHistory(_ candidateHistory: [BrowserHistoryEntry]) throws {
         do {
             let rollback = try beginRollbackTransitionIfPersistent(
                 targetHistory: candidateHistory,
@@ -530,6 +552,7 @@ public final class BrowserDataStore: ObservableObject {
         } catch {
             // head pending 可能已写入；冻结至重启按真实磁盘状态收敛。
             if persistenceURL != nil { journalFailure = .recoveryRequired }
+            throw error
         }
     }
 
@@ -548,6 +571,32 @@ public final class BrowserDataStore: ObservableObject {
             candidateBookmarks.append(BrowserBookmark(title: title, url: url.absoluteString))
             wasBookmarked = true
         }
+        do {
+            try commitExternalBookmarks(candidateBookmarks)
+            return wasBookmarked
+        } catch {
+            // 返回实际保留的内存状态；重启将用 head 判定磁盘落在 previous 或 target。
+            return bookmarks.contains { $0.url == url.absoluteString }
+        }
+    }
+
+    /// 仅允许在确认过的原列表后追加新收藏，沿用用户收藏的加密及回滚保护。
+    public func appendSyncedBookmarks(_ additions: [BrowserBookmark], expected: [BrowserBookmark]) throws {
+        try ensureStorageHealthy()
+        guard expected == bookmarks else { throw BookmarkTransactionError.invalidPlan }
+        guard !additions.isEmpty else { return }
+        let merged = bookmarks + additions
+        try Self.validateUniqueIDs(merged)
+        var urls = Set(bookmarks.map(\.url))
+        guard additions.allSatisfy({ item in
+            guard let url = URL(string: item.url), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                  url.host?.isEmpty == false, url.user == nil, url.password == nil else { return false }
+            return urls.insert(item.url).inserted
+        }) else { throw BookmarkTransactionError.invalidPlan }
+        try commitExternalBookmarks(merged)
+    }
+
+    private func commitExternalBookmarks(_ candidateBookmarks: [BrowserBookmark]) throws {
         do {
             let nextRevision = try incrementedRevision()
             let mutation = BookmarkMutation(
@@ -579,11 +628,9 @@ public final class BrowserDataStore: ObservableObject {
             bookmarkRevision = nextRevision
             bookmarkMutation = mutation
             rollbackEpoch = rollback?.epoch ?? rollbackEpoch
-            return wasBookmarked
         } catch {
             if persistenceURL != nil { journalFailure = .recoveryRequired }
-            // 返回实际保留的内存状态；重启将用 head 判定磁盘落在 previous 或 target。
-            return bookmarks.contains { $0.url == url.absoluteString }
+            throw error
         }
     }
 

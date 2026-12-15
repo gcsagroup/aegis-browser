@@ -4,6 +4,8 @@ One package has one immutable profile. Alpha is exported with native TestFlight 
 
 ## Cloud default and explicit manual fallback
 
+Set `AEGIS_LINK_PRODUCTION_PORTAL` as an Actions repository variable or in the local packaging environment before building a new Alpha, Beta or Release package. Use a production HTTPS origin with a lowercase domain and an optional port. Omit the trailing slash, path, credentials, query and fragment. Packaging stops if the origin is missing or invalid, or if the archived app's `AegisLinkPortal` differs. Recovery builds must keep the original origin.
+
 New iOS packages default to `cloud` in the CLI, Fastlane, Simple/Full Actions
 and candidate-tag deliveries. Cloud packaging uses the admitted self-hosted
 macOS runner with Xcode 27.2 (build 27B52) at `/Applications/Xcode.app` and an ASC key allowed to use cloud-managed

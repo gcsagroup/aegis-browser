@@ -177,3 +177,64 @@ test('Markdown menu opens the captured document and rejects a stale source', asy
     } finally { h.close(); }
   }
 });
+
+test('文档摘要默认使用界面语言，也能显式切换中文摘要或翻译，原文保持不变', async t => {
+  for (const [locale, expected] of [
+    ['en-US', 'Summarize in English'], ['fr-FR', 'Summarize in English'],
+    ['zh-MO', '用繁體中文摘要'], ['zh-Hant-HK', '用繁體中文摘要'],
+    ['zh-CN', '用中文总结'],
+  ]) {
+    const h = harness();
+    t.after(() => h.close());
+    h.p.loadTimeData = {getString: () => locale};
+    h.p.confirm = () => true;
+    const original = h.p.sendWithPromise;
+    let sent;
+    h.p.sendWithPromise = async (channel, request) => {
+      if (request.op !== 'model') return original(channel, request);
+      sent = JSON.parse(request.input);
+      return {output: '合成结果'};
+    };
+    await h.startParent();
+    const el = id => h.p.document.getElementById(id);
+    const task = el('ai-goal');
+    assert.equal(task.value, expected);
+    const document = '标题 Café · 中文保留。';
+    el('ai-input').value = document;
+    await el('generate').onclick();
+    assert.deepEqual(sent, {task: expected, document});
+    for (const value of ['完整翻译为简体中文', '完整翻译为英语']) {
+      task.value = value;
+      await el('generate').onclick();
+      assert.deepEqual(sent, {task: value, document});
+    }
+    if (locale !== 'zh-CN') {
+      task.value = '用简体中文总结';
+      await el('generate').onclick();
+      assert.deepEqual(sent, {task: '用简体中文总结', document});
+    }
+  }
+});
+
+for (const narrow of [true, false]) test('阅读目录从源码定位章节，窄屏自动收起，宽屏保留侧栏 ' + narrow, () => {
+  const h = harness();
+  try {
+    h.c.matchMedia = query => ({matches: narrow && query === '(max-width: 760px)'});
+    let target;
+    h.c.HTMLElement.prototype.scrollIntoView = function() { target = this; };
+    h.startChild();
+    const text = '# 第一节\n\n正文\n\n## 第二节\n\n原文不变';
+    h.c.AegisMarkdown.load({title: '目录.md', baseURL: '', text});
+    const get = id => h.c.document.getElementById(id);
+    assert.equal(get('outline').hidden, narrow);
+    get('source-toggle').click();
+    assert.equal(get('source').hidden, false);
+    if (narrow) get('outline-toggle').click();
+    get('outline').querySelectorAll('a')[1].click();
+    assert.equal(target, get('document').querySelector('h2'));
+    assert.equal(get('source').hidden, true);
+    assert.equal(get('outline').hidden, narrow);
+    assert.equal(get('outline-toggle').getAttribute('aria-expanded'), String(!narrow));
+    assert.equal(h.c.AegisMarkdown.text(), text);
+  } finally { h.close(); }
+});

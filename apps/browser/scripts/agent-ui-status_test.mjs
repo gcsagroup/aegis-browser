@@ -216,7 +216,7 @@ function modelHarness(initial = savedModel) {
   const calls = [];
   let response = {snapshot: {...savedModel, modelName: requestedModel}};
   const sandbox = vm.createContext({
-    element: field, URL, ModelSelectionMode: {kFixed: 0, kLocalOnly: 3}, packText: zh => zh, settingsMode: false, poolDraftDirty: false, editingPoolId: '', editingPoolRevision: '', modelConnectionBaseline: '', modelBusy: false, modelRoutingBusy: false, resetDetectedModels() {},
+    element: field, URL, ModelSelectionMode: {kFixed: 0, kLocalOnly: 3}, packText: zh => zh, settingsMode: false, poolDraftDirty: false, editingPoolId: '', editingPoolRevision: '', modelConnectionBaseline: '', modelBusy: false, scanning: false, modelRoutingBusy: false, resetDetectedModels() {},
     modelFormInitialized: false, lastRenderedModelForm: '', lastRenderedModelPoolDraft: '', snapshot: initial,
     document: {createElement: tag => new TestElement(tag)},
     loadTimeData: {getString: key => key},
@@ -455,8 +455,8 @@ const actionField = id => {
 };
 const actionCalls = [];
 const actionContext = vm.createContext({
-  loadTimeData: {getString: key => key}, busy: false,
-  element: actionField, withBusy: callback => callback(), snapshot: null, activeView: 'task',
+  loadTimeData: {getString: key => key}, busy: false, reviewing: false,
+  document: {addEventListener() {}}, element: actionField, withBusy: callback => callback(), snapshot: null, activeView: 'task',
   creatingTask: false, creatingTaskPreviousId: '', selectedTaskId: null, render: () => {},
   Workflow: {kResearch: 0, kBrowserSteward: 1, kSafeDownload: 2, kShopping: 3},
   AgentMode: {kAct: 1, kAutomate: 2}, selectedWorkflow: null,
@@ -713,3 +713,58 @@ console.log('PASS: 风险文字、稳定时间线与单一任务状态播报');
 assert.equal(context.friendlyError('browser goal needs an explicit target', false),
     'browserGoalClarification');
 console.log('PASS: 含糊浏览器目标显示可操作的澄清提示');
+
+// 从真实 DOM 插入模板，确认追加、替换、撤销和输入上限互不覆盖。
+{
+  const {JSDOM} = await import('jsdom');
+  const fixture = new JSDOM('<textarea id="goal" maxlength="20">保留我的问题</textarea>');
+  const {document, Event} = fixture.window;
+  const fn = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'promptEditor');
+  const apply = vm.runInNewContext(ts.transpileModule(fn.getText(tree), {
+    compilerOptions: {target: ts.ScriptTarget.ES2022},
+  }).outputText + '\npromptEditor', {document, Event, selectedWorkflow: null, packText: cn => cn});
+  const field = document.querySelector('textarea');
+  const insert = apply(field);
+  const [undo, replace] = document.querySelectorAll('button');
+  insert('做摘要');
+  assert.equal(field.value, '保留我的问题\n做摘要');
+  replace.click();
+  assert.equal(field.value, '做摘要');
+  undo.click();
+  assert.equal(field.value, '保留我的问题');
+  insert('过长'.repeat(20));
+  assert.equal(field.value, '保留我的问题');
+  assert.equal(undo.hidden, true);
+  insert('翻译');
+  field.value = '继续输入';
+  field.dispatchEvent(new Event('input'));
+  assert.equal(undo.parentElement.hidden, true);
+  undo.click();
+  assert.equal(field.value, '继续输入');
+  fixture.window.close();
+}
+element('monitor-filter').value = 'paused';
+rendererContext.renderMonitors([{...monitorInput, paused: true}, monitorInput]);
+assert.equal(element('monitors').children.length, 1);
+assert.equal(element('monitor-match').textContent, '1 / 2');
+console.log('PASS: 模板编辑与监控筛选');
+
+// 原有监控与当前一次性任务共用筛选器，渲染不读取任何其他会话。
+{
+  rendererContext.humanStatus = task => task.state;
+  rendererContext.packText = zh => zh;
+  const filter = element('monitor-filter');
+  for (const [state, value] of [['awaiting_action_approval', 'pending'],
+       ['running', 'active'], ['paused_by_user', 'paused'], ['completed', 'done']]) {
+    const task = {taskId: 'one', state, goal: '本页任务'};
+    filter.value = value;
+    rendererContext.renderMonitors([], task);
+    assert.equal(element('monitors').children.length, 1);
+    assert.equal(element('monitor-match').textContent, '1 / 1');
+    filter.value = value === 'done' ? 'active' : 'done';
+    rendererContext.renderMonitors([], task);
+    assert.equal(element('monitors').children.length, 0);
+  }
+  filter.value = '';
+  console.log('PASS: 单次任务按待确认、进行中、暂停和结束筛选');
+}

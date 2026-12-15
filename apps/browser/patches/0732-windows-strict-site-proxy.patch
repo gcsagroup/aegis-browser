@@ -1,0 +1,840 @@
+From 5d475fb41c75df7a9c16c12a5ef7bc9f13e87d9c Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:31:26 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20=E4=B8=BA=E6=8C=87=E5=AE=9A=E7=BD=91?=
+ =?UTF-8?q?=E7=AB=99=E5=BC=BA=E5=88=B6=E4=BB=A3=E7=90=86=E3=80=81=E9=9A=94?=
+ =?UTF-8?q?=E7=A6=BB=E9=A2=84=E8=BF=9E=E6=8E=A5=E5=8F=8A=E6=A0=A1=E9=AA=8C?=
+ =?UTF-8?q?=E6=81=A2=E5=A4=8D=E7=8A=B6=E6=80=81?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/aegis/access/BUILD.gn          |  9 +++--
+ .../aegis/access/access_build_channel.cc      |  5 +++
+ .../aegis/access/access_build_channel.h       |  1 +
+ .../access_navigation_retry_tab_helper.cc     |  6 +--
+ .../access_navigation_retry_tab_helper.h      |  4 +-
+ .../access_network_context_transport.cc       | 12 ++++--
+ .../access/access_network_context_transport.h |  4 ++
+ .../access_proxying_url_loader_factory.cc     | 12 +++---
+ .../access_proxying_url_loader_factory.h      |  2 +-
+ .../access_proxying_url_tracked_request.cc    |  8 ++--
+ .../access_site_proxy_bubble_controller.cc    | 39 +++++++++++++++++--
+ .../access_site_proxy_bubble_controller.h     | 12 ++++++
+ .../browser/chrome_content_browser_client.cc  | 10 ++---
+ .../chrome_download_manager_delegate.cc       |  2 +-
+ chrome/browser/navigation_predictor/BUILD.gn  |  2 +-
+ .../navigation_predictor_preconnect_client.cc | 10 ++---
+ .../navigation_predictor_preconnect_client.h  |  2 +-
+ chrome/browser/ui/views/toolbar/BUILD.gn      |  2 +-
+ .../ui/views/toolbar/aegis_toolbar_button.cc  | 21 +++++++---
+ .../service_worker_container_host.cc          |  2 +-
+ .../websockets/websocket_connector_impl.cc    |  4 +-
+ .../web_transport_connector_impl.cc           |  2 +-
+ 22 files changed, 123 insertions(+), 48 deletions(-)
+
+diff --git a/chrome/browser/aegis/access/BUILD.gn b/chrome/browser/aegis/access/BUILD.gn
+index 97605f7c19b1b49dc2001f64edd5881eb9bb66c1..d9a0c80b849331c0236a0eccbe8727336f6718c0 100644
+--- a/chrome/browser/aegis/access/BUILD.gn
++++ b/chrome/browser/aegis/access/BUILD.gn
+@@ -292,8 +292,8 @@ if (is_mac) {
+   }
+ }
+ 
+-# macOS 的导航和请求工厂直接读持久化绑定，不能依赖会反向使用导航代码的弹窗控制器。
+-if (is_mac) {
++# 桌面端 的导航和请求工厂直接读持久化绑定，不能依赖会反向使用导航代码的弹窗控制器。
++if (is_mac || is_win) {
+   source_set("access_strict_site_proxy_mac") {
+     sources = [
+       "access_strict_site_proxy_mac.cc",
+@@ -325,7 +325,7 @@ source_set("access_navigation_retry_tab_helper") {
+     "//components/error_page/content/browser",
+     "//ui/base",
+   ]
+-  if (is_mac) {
++  if (is_mac || is_win) {
+     deps += [ ":access_strict_site_proxy_mac" ]
+   }
+ }
+@@ -480,7 +480,7 @@ source_set("access_proxying_url_loader_factory") {
+     "//services/network/public/mojom",
+     "//url",
+   ]
+-  if (is_mac) {
++  if (is_mac || is_win) {
+     deps += [ ":access_strict_site_proxy_mac" ]
+   }
+ }
+@@ -661,6 +661,7 @@ source_set("access_site_proxy_bubble") {
+       "access_log_export_win.h",
+     ]
+     deps += [
++      ":access_strict_site_proxy_mac",
+       ":access_log_export_dialog_win",
+       "//ui/views",
+     ]
+diff --git a/chrome/browser/aegis/access/access_build_channel.cc b/chrome/browser/aegis/access/access_build_channel.cc
+index d361d01fc5d101c26554897c7a284c4aa6efb9ac..6f052173106282cdf0f77854212c30c067c59bfb 100644
+--- a/chrome/browser/aegis/access/access_build_channel.cc
++++ b/chrome/browser/aegis/access/access_build_channel.cc
+@@ -43,6 +43,11 @@ aegis_access::AccessBuildIdentity AccessBuildIdentityForCurrentBuild() {
+       BUILDFLAG(AEGIS_ACCESS_INTERNAL_OPTIONS));
+ }
+ 
++bool CanUseFixedHttpsProxyForCurrentBuild() {
++  return aegis_access::CanUseFixedHttpsProxy(AccessBuildIdentityForCurrentBuild(),
++                                            BUILDFLAG(AEGIS_DEV_LOCAL_NODE_ALLOWED));
++}
++
+ bool CanUseAccessOptionsForCurrentBuild(aegis_access::AccessOptionsOperation operation) {
+   return aegis_access::CanUseAccessOptions(AccessBuildIdentityForCurrentBuild(), operation);
+ }
+diff --git a/chrome/browser/aegis/access/access_build_channel.h b/chrome/browser/aegis/access/access_build_channel.h
+index 6e4922f3b4a5414a275f9e131895aab1550ff067..8df72a8ae7ed5253e247500f5e131f55c6ab5f20 100644
+--- a/chrome/browser/aegis/access/access_build_channel.h
++++ b/chrome/browser/aegis/access/access_build_channel.h
+@@ -9,6 +9,7 @@
+ namespace aegis::access {
+ // Explicit product identity controls Access ownership and internal capabilities.
+ // Unspecified identities retain the existing Chromium/resource fallback.
++bool CanUseFixedHttpsProxyForCurrentBuild();
+ aegis_access::AccessBuildIdentity AccessBuildIdentityForCurrentBuild();
+ bool CanUseAccessOptionsForCurrentBuild(aegis_access::AccessOptionsOperation operation);
+ aegis_access::ChannelNamespace AccessChannelForCurrentBuild();
+diff --git a/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc b/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc
+index 8475be88466e6d88ca4280de23d5e74ed2ae46bb..bb1ee4de8b47bbfcc1ecfd981f4f095b24fed865 100644
+--- a/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc
++++ b/chrome/browser/aegis/access/access_navigation_retry_tab_helper.cc
+@@ -19,7 +19,7 @@
+ #include "content/public/common/page_type.h"
+ #include "ui/base/page_transition_types.h"
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
+ #include "content/public/browser/page.h"
+ #include "content/public/browser/render_frame_host.h"
+@@ -30,7 +30,7 @@
+ namespace aegis::access {
+ 
+ WEB_CONTENTS_USER_DATA_KEY_IMPL(AccessNavigationRetryTabHelper);
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ namespace {
+ const char kRequiredProxyPageKey = 0;
+ 
+@@ -324,7 +324,7 @@ void AccessNavigationRetryTabHelper::DidFinishNavigation(
+   if (!navigation->IsInPrimaryMainFrame()) {
+     return;
+   }
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   const auto binding = required_proxy_navigations_.extract(navigation->GetNavigationId());
+   if (!binding.empty() && !binding.mapped().is_empty()) {
+     navigation->SetUserData(
+diff --git a/chrome/browser/aegis/access/access_navigation_retry_tab_helper.h b/chrome/browser/aegis/access/access_navigation_retry_tab_helper.h
+index abc5f05e038b75d7ce897f65ea0f9e677bb8af8e..debac306a0a12138a349a4c57b4ab2b52a43380c 100644
+--- a/chrome/browser/aegis/access/access_navigation_retry_tab_helper.h
++++ b/chrome/browser/aegis/access/access_navigation_retry_tab_helper.h
+@@ -30,7 +30,7 @@ class AccessNavigationRetryTabHelper
+   // a newly attached observer with that browser-owned navigation identity.
+   static void ObservePendingNavigation(content::WebContents* contents,
+                                        int64_t navigation_id);
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   static void TrackRequiredProxyNavigation(content::NavigationHandle& navigation);
+   static GURL RequiredProxySourceForFrame(content::RenderFrameHost* frame);
+   GURL RequiredProxySourceForNavigation(int64_t id, const GURL& target);
+@@ -72,7 +72,7 @@ class AccessNavigationRetryTabHelper
+   void CancelPendingPreparation();
+   void UpdateStopControl();
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   std::map<int64_t, GURL> required_proxy_navigations_;
+ #endif
+   AccessNavigationRetryState state_;
+diff --git a/chrome/browser/aegis/access/access_network_context_transport.cc b/chrome/browser/aegis/access/access_network_context_transport.cc
+index 578347a1378b088ae6ca3290f6800e5c5afaac1e..5f2933b59251516dbe264f100397b2240ffc5023 100644
+--- a/chrome/browser/aegis/access/access_network_context_transport.cc
++++ b/chrome/browser/aegis/access/access_network_context_transport.cc
+@@ -633,6 +633,8 @@ bool AccessNetworkContextTransport::HasAcknowledgedTestListener(
+                                      /*test_listener=*/true);
+ }
+ 
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ bool AccessNetworkContextTransport::HasAcknowledgedFixedHttpsProxy(
+     const aegis_access::RegisteredProxyEndpoint& endpoint) const {
+   if (endpoint.transport != aegis_access::RegisteredProxyTransport::kHttps ||
+@@ -648,6 +650,8 @@ bool AccessNetworkContextTransport::HasAcknowledgedFixedHttpsProxy(
+       [&](const auto& published) { return published.registration == endpoint; });
+ }
+ 
++#endif
++#if BUILDFLAG(IS_MAC)
+ bool AccessNetworkContextTransport::HasAcknowledgedLegacyProxy(
+     const aegis_access::OwnershipKey& owner,
+     const aegis_access::GenerationTuple& common, const std::string& group,
+@@ -978,9 +982,9 @@ AccessNetworkConfigAckResult AccessNetworkContextTransport::PublishPrivatePolicy
+     SettlePrivatePublication(state, false);
+     return {AccessNetworkConfigAckStatus::kNoClients, 0};
+   }
+-  // 只有 macOS 设定安装期限，其他平台直接加入发布等待队列。
++  // 桌面端设定安装期限，其他平台直接加入发布等待队列。
+   bool has_expired_install = false;
+-  if constexpr (BUILDFLAG(IS_MAC)) {
++  if constexpr (BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)) {
+     has_expired_install = std::ranges::any_of(state.private_contexts,
+         [now = base::TimeTicks::Now()](const auto& item) {
+           return item.second.InstallExpired(now);
+@@ -1014,7 +1018,7 @@ void AccessNetworkContextTransport::PublishPrivateContext(
+       entry.possible_listeners.insert(endpoint.registration.registration_id);
+   }
+   entry.install_attempt = ++private_install_attempt_;
+-  if constexpr (BUILDFLAG(IS_MAC)) {
++  if constexpr (BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)) {
+     entry.install_deadline = base::TimeTicks::Now() + kPrivateInstallTimeout;
+     entry.install_timer.Start(FROM_HERE, kPrivateInstallTimeout, base::BindOnce(
+         &AccessNetworkContextTransport::OnPrivateContextInstallTimeout,
+@@ -1048,7 +1052,7 @@ void AccessNetworkContextTransport::OnPrivateContextPublished(
+     return;
+   auto& install = entry->second;
+   bool expired = false;
+-  if constexpr (BUILDFLAG(IS_MAC))
++  if constexpr (BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN))
+     expired = install.InstallExpired(base::TimeTicks::Now());
+   install.install_timer.Stop();
+   install.install_attempt = 0;
+diff --git a/chrome/browser/aegis/access/access_network_context_transport.h b/chrome/browser/aegis/access/access_network_context_transport.h
+index 0c39f3dd8c136bd9f4a391e0d6b1a0c801b4c3df..c98263c168ef8db18c45c523db22a545fb5fe744 100644
+--- a/chrome/browser/aegis/access/access_network_context_transport.h
++++ b/chrome/browser/aegis/access/access_network_context_transport.h
+@@ -149,8 +149,12 @@ class AccessNetworkContextTransport
+       const aegis_access::OwnershipKey& owner,
+       const aegis_access::GenerationTuple& common, const std::string& group,
+       const std::string& registration_id) const;
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   bool HasAcknowledgedFixedHttpsProxy(
+       const aegis_access::RegisteredProxyEndpoint& endpoint) const;
++#endif
++#if BUILDFLAG(IS_MAC)
+   bool HasAcknowledgedLegacyProxy(
+       const aegis_access::OwnershipKey& owner,
+       const aegis_access::GenerationTuple& common, const std::string& group,
+diff --git a/chrome/browser/aegis/access/access_proxying_url_loader_factory.cc b/chrome/browser/aegis/access/access_proxying_url_loader_factory.cc
+index 3fb44436f07144433f74f0aa07acd13cc8b0147a..117929e115d4ea3640d1ca30f9e30adca16f41b7 100644
+--- a/chrome/browser/aegis/access/access_proxying_url_loader_factory.cc
++++ b/chrome/browser/aegis/access/access_proxying_url_loader_factory.cc
+@@ -18,7 +18,7 @@
+ #include "chrome/browser/aegis/access/access_browser_request_adapter.h"
+ #include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
+ #include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
+ #endif
+ #include "chrome/browser/aegis/access/access_service_coordinator.h"
+@@ -96,7 +96,7 @@ aegis_access::PolicyMatchResult MatchPagePolicy(
+     const aegis_access::PublishedAccessPolicySnapshot& snapshot,
+     const GURL& required_source) {
+   auto result = aegis_access::EvaluateRequiredSiteProxy(context, snapshot, required_source);
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (!required_source.is_empty() && result.effective_mode == aegis_access::AccessMode::kProxy &&
+       StrictSiteProxyGroupForUrl(profile, required_source) != result.effective_proxy_group_id) {
+     return {};
+@@ -594,7 +594,7 @@ class BrowserContextData : public base::SupportsUserData::Data {
+ 
+ void CloseUnattributedFactoryForProtectedPage(
+     content::RenderFrameHost* frame, network::URLLoaderFactoryBuilder& builder) {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (!frame) return;
+   auto* tab = content::WebContents::FromRenderFrameHost(frame);
+   auto* helper = tab ? AccessNavigationRetryTabHelper::FromWebContents(tab) : nullptr;
+@@ -938,7 +938,7 @@ bool AccessProxyingURLLoaderFactory::CanOfferProxyRetry(
+ }
+ 
+ // static
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ network::mojom::AegisAccessWebSocketGrantPtr
+ AccessProxyingURLLoaderFactory::GrantRequiredDocumentConnection(
+     content::RenderFrameHost* frame, const GURL& target) {
+@@ -1329,7 +1329,7 @@ void AccessProxyingURLLoaderFactory::CreateLoaderAndStart(
+ }
+ 
+ GURL AccessProxyingURLLoaderFactory::RequiredSourceForRequest(const GURL& target) {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (!frame_tree_node_id_) {
+     return StrictSiteProxyGroupForUrl(profile_, background_source_) ? background_source_ : GURL();
+   }
+@@ -1371,6 +1371,8 @@ std::optional<std::string> AccessProxyingURLLoaderFactory::SelectedLocalCoreGrou
+       group.starts_with("fixed-https:")) {
+     return group;
+   }
++#elif BUILDFLAG(IS_WIN)
++  if (group.starts_with("fixed-https:")) return group;
+ #endif
+   return std::nullopt;
+ }
+diff --git a/chrome/browser/aegis/access/access_proxying_url_loader_factory.h b/chrome/browser/aegis/access/access_proxying_url_loader_factory.h
+index d32d25bd22bf625347ebc01a668db325bb2f27d8..8ef79a1bc2a50953b78c8114b3180b2c5f22b2e9 100644
+--- a/chrome/browser/aegis/access/access_proxying_url_loader_factory.h
++++ b/chrome/browser/aegis/access/access_proxying_url_loader_factory.h
+@@ -65,7 +65,7 @@ class AccessProxyingURLTrackedRequest;
+ // previously committed document identity.
+ class AccessProxyingURLLoaderFactory : public network::mojom::URLLoaderFactory {
+  public:
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   static bool HandleNavigationPreconnect(
+       content::RenderFrameHost* frame, content::RenderFrameHost* parent,
+       const GURL& target, const net::NetworkAnonymizationKey& key);
+diff --git a/chrome/browser/aegis/access/access_proxying_url_tracked_request.cc b/chrome/browser/aegis/access/access_proxying_url_tracked_request.cc
+index e8e87ba4742ec312212da1b8022959d1722a0c97..19d3b10ccdd3592a30ff13a8238ae59b99f8eaa9 100644
+--- a/chrome/browser/aegis/access/access_proxying_url_tracked_request.cc
++++ b/chrome/browser/aegis/access/access_proxying_url_tracked_request.cc
+@@ -11,7 +11,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/aegis/access/access_proxying_url_loader_factory.h"
+ #include "chrome/browser/aegis/access/access_request_dispatch_state.h"
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
+ #endif
+ #include "content/public/browser/browser_thread.h"
+@@ -105,7 +105,7 @@ void AccessProxyingURLTrackedRequest::Start(
+         &AccessProxyingURLTrackedRequest::OnTargetLoaderDisconnected,
+         weak_factory_.GetWeakPtr()));
+   }
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (private_route_) {
+     const auto group = factory_->SelectedLocalCoreGroup(request.url);
+     if (group && group->starts_with("fixed-https:")) fixed_proxy_group_ = *group;
+@@ -265,7 +265,7 @@ void AccessProxyingURLTrackedRequest::OnTransferSizeUpdated(
+ void AccessProxyingURLTrackedRequest::OnComplete(
+     const network::URLLoaderCompletionStatus& status) {
+   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (!fixed_proxy_group_.empty() && !dispatched_registration_id_.empty()) {
+     if (auto* controller = AccessSiteProxyBubbleController::Get(factory_->profile_)) {
+       const auto alive = GetWeakPtr();
+@@ -273,6 +273,8 @@ void AccessProxyingURLTrackedRequest::OnComplete(
+       if (!alive) return;
+     }
+   }
++#endif
++#if BUILDFLAG(IS_MAC)
+   if (private_route_ && status.error_code == net::ERR_PROXY_AUTH_UNSUPPORTED &&
+       !dispatched_registration_id_.empty()) {
+     auto alive = GetWeakPtr();
+diff --git a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
+index 773714a838c9bafea511f39334c7cc04c562144f..947817e4b90f76e774b77b339d91648751978106 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
++++ b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.cc
+@@ -32,11 +32,13 @@
+ #if BUILDFLAG(IS_MAC)
+ // 手动节点配置仅在 macOS 编译，弹窗目标按相同条件依赖该服务。
+ #include "chrome/browser/aegis/access/access_options_service.h"  // nogncheck
+-#include "chrome/common/aegis/pref_names.h"  // nogncheck: 仅 macOS 的依赖。
++#endif
++#include "chrome/common/aegis/pref_names.h"  // nogncheck
+ #include "components/prefs/scoped_user_pref_update.h"
+ #include "net/base/net_errors.h"
+ #include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
+ #include "net/http/access_proxy_route.h"
++#if BUILDFLAG(IS_MAC)
+ #include "third_party/blink/public/mojom/webshare/webshare.mojom.h"
+ #else
+ #include "chrome/browser/aegis/access/access_log_export_win.h"
+@@ -55,6 +57,8 @@ const void* const kAccessSiteProxyBubbleControllerKey =
+ constexpr std::string_view kTestProfileGroupPrefix = "internal-test-profile:";
+ constexpr base::TimeDelta kTestProfilePublicationTimeout = base::Seconds(30);
+ 
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ std::optional<std::string> FixedGroupForEndpoint(const GURL& endpoint) {
+   if (!endpoint.is_valid() || !endpoint.SchemeIs("https") || !endpoint.has_host() ||
+       endpoint.has_username() || endpoint.has_password() || endpoint.has_query() ||
+@@ -63,6 +67,8 @@ std::optional<std::string> FixedGroupForEndpoint(const GURL& endpoint) {
+   return net::FixedHttpsProxyGroup(endpoint.HostNoBrackets(), endpoint.EffectiveIntPort());
+ }
+ 
++#endif
++#if BUILDFLAG(IS_MAC)
+ const char* TestProfileSwitchCompletionMessage(
+     AccessMutationTransactionStatus status) {
+   switch (status) {
+@@ -355,14 +361,16 @@ AccessSiteProxyBubbleController::SnapshotForCommittedUrl(
+       committed_url, presentation, state.connection,
+       state.failure_reason.empty() ? state.operation_failure_reason
+                                    : state.failure_reason);
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (host.host && profile_->IsRegularProfile()) {
+     snapshot.strict_group = StrictSiteProxyGroupForUrl(profile_, committed_url);
+     if (snapshot.strict_group) {
+       snapshot.strict_binding_ready = IsStrictBindingReady(*host.host, *snapshot.strict_group);
+       snapshot.strict_last_proxy_error = unavailable_fixed_groups_.contains(*snapshot.strict_group);
+     } else {
++#if BUILDFLAG(IS_MAC)
+       snapshot.selectable_strict_group = SelectableStrictProxyGroup();
++#endif
+     }
+   }
+ #endif
+@@ -687,6 +695,8 @@ AccessSiteProxyBubbleController::SelectableStrictProxyGroup() const {
+   return active ? std::make_optional(TestProfileGroup(*active)) : std::nullopt;
+ }
+ 
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ bool AccessSiteProxyBubbleController::IsStrictBindingReady(
+     const AccessSiteHost& host, const std::string& group) const {
+   auto* transport = AccessNetworkContextTransport::Get(profile_);
+@@ -702,7 +712,11 @@ bool AccessSiteProxyBubbleController::IsStrictBindingReady(
+     const auto endpoint = transport->PreparedProxyForGroup(*owner, group);
+     if (!endpoint || !transport->HasAcknowledgedFixedHttpsProxy(*endpoint) ||
+         unavailable_fixed_groups_.contains(group)) return false;
++#if BUILDFLAG(IS_MAC)
+   } else if (!IsActiveTestProfileGroup(*owner, group, *common)) {
++#else
++  } else {
++#endif
+     return false;
+   }
+   const std::string prefix = "strict-site:" + host.value + ":";
+@@ -730,6 +744,10 @@ bool AccessSiteProxyBubbleController::SetStrictSiteProxy(
+     profile_->GetPrefs()->CommitPendingWrite(std::move(reload));
+     return true;
+   }
++#if BUILDFLAG(IS_WIN)
++  // Windows 只允许通过校验后的固定 HTTPS 入口创建绑定。
++  return false;
++#else
+   if (SelectableStrictProxyGroup() != group) return false;
+   auto* options = AccessOptionsService::GetOrCreate(profile_);
+   auto* transport = AccessNetworkContextTransport::Get(profile_);
+@@ -754,6 +772,7 @@ bool AccessSiteProxyBubbleController::SetStrictSiteProxy(
+       weak_factory_.GetWeakPtr(), host, *owner, *selected,
+       prepared ? std::make_optional(prepared->first) : std::nullopt, std::move(reload)));
+   return true;
++#endif
+ }
+ 
+ void AccessSiteProxyBubbleController::FlushStrictPinAndInitialize(
+@@ -771,6 +790,9 @@ void AccessSiteProxyBubbleController::FlushStrictPinAndInitialize(
+ 
+ std::optional<GURL> AccessSiteProxyBubbleController::SavedFixedHttpsProxy(
+     const std::string& group) const {
++#if BUILDFLAG(IS_WIN)
++  if (!CanUseFixedHttpsProxyForCurrentBuild()) return std::nullopt;
++#endif
+   const auto* saved = profile_->GetPrefs()->GetDict(aegis::prefs::kStrictHttpsProxyEndpoints)
+                           .FindString(group);
+   if (!saved) return std::nullopt;
+@@ -782,6 +804,9 @@ std::optional<GURL> AccessSiteProxyBubbleController::SavedFixedHttpsProxy(
+ bool AccessSiteProxyBubbleController::SetFixedHttpsProxyForSite(
+     const AccessSiteHost& host, const GURL& endpoint, base::OnceClosure on_bound) {
+   DCHECK_CURRENTLY_ON(content::BrowserThread::UI);
++#if BUILDFLAG(IS_WIN)
++  if (!CanUseFixedHttpsProxyForCurrentBuild()) return false;
++#endif
+   const auto group = FixedGroupForEndpoint(endpoint);
+   if (!group || !profile_->IsRegularProfile() || publication_in_flight_ ||
+       !MakeAccessSiteHost(host.value).host) return false;
+@@ -917,6 +942,8 @@ void AccessSiteProxyBubbleController::ObserveFixedHttpsProxyResult(
+   }
+ }
+ 
++#endif
++#if BUILDFLAG(IS_MAC)
+ void AccessSiteProxyBubbleController::PublishStrictSiteProxy(
+     AccessSiteHost host, OwnershipKey owner, AccessLocalCoreReady selected,
+     std::optional<uint64_t> revision, base::OnceClosure reload, bool restored) {
+@@ -1384,6 +1411,8 @@ void AccessSiteProxyBubbleController::RetireTestProfileConsumer(
+       std::move(completion));
+ }
+ 
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ std::optional<aegis_access::GenerationTuple>
+ AccessSiteProxyBubbleController::CaptureTestProfilePolicy(
+     const OwnershipKey& owner, const std::string& group) const {
+@@ -1408,6 +1437,8 @@ AccessSiteProxyBubbleController::CaptureTestProfilePolicy(
+   return runtime->CaptureCommonGenerationTupleOnUiThread(owner);
+ }
+ 
++#endif
++#if BUILDFLAG(IS_MAC)
+ bool AccessSiteProxyBubbleController::IsActiveTestProfileGroup(
+     const OwnershipKey& owner, const std::string& group,
+     const aegis_access::GenerationTuple& common) const {
+@@ -1751,11 +1782,13 @@ bool AccessSiteProxyBubbleController::IsCurrentPreparedCore(
+ void AccessSiteProxyBubbleController::EnsureLocalCoreForRequest(
+     const OwnershipKey& owner, const std::string& group,
+     base::OnceCallback<void(bool)> completion) {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (group.starts_with("fixed-https:")) {
+     RestoreFixedHttpsProxy(owner, group, std::move(completion));
+     return;
+   }
++#endif
++#if BUILDFLAG(IS_MAC)
+   if (IsTestProfileProxyGroup(group)) {
+     RestoreTestProfileForRequest(owner, group, std::move(completion));
+     return;
+diff --git a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h
+index 1409649cec218bbbff7bc73e4880a1b8bf1007c1..98b871a8c563bcaa3fde33cb9d17fe2fa7196fdf 100644
+--- a/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h
++++ b/chrome/browser/aegis/access/access_site_proxy_bubble_controller.h
+@@ -99,6 +99,8 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
+   // prepared listener awaits its first publication, or the active acknowledged
+   // listener can be reused for this site without re-registration.
+   bool CanSelectTestProfileForSite(const AccessSiteHost& host) const;
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   std::optional<std::string> SelectableStrictProxyGroup() const;
+   bool IsStrictBindingReady(const AccessSiteHost& host,
+                             const std::string& group) const;
+@@ -109,6 +111,8 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
+                                  const GURL& endpoint, base::OnceClosure on_bound);
+   std::optional<GURL> SavedFixedHttpsProxy(const std::string& group) const;
+   void ObserveFixedHttpsProxyResult(const std::string& group, int net_error);
++#endif
++#if BUILDFLAG(IS_MAC)
+   bool RequestTestProfileForSite(const AccessSiteHost& host);
+   void OnTestProfileListenerAuthFault(
+       const OwnershipKey& owner, const aegis_access::GenerationTuple& observed,
+@@ -159,6 +163,8 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
+                               AccessLocalCoreReady selected,
+                               std::optional<uint64_t> revision,
+                               base::OnceClosure reload, bool restored);
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   void PublishFixedHttpsSite(AccessSiteHost host, OwnershipKey owner,
+                              std::string group, base::OnceClosure on_bound, bool restored);
+   void FlushStrictPinAndInitialize(const OwnershipKey& owner,
+@@ -170,6 +176,8 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
+       const aegis_access::GenerationTuple& common);
+   std::set<std::string> unavailable_fixed_groups_;
+   std::map<std::string, std::vector<base::OnceCallback<void(bool)>>> fixed_proxy_waiters_;
++#endif
++#if BUILDFLAG(IS_MAC)
+   // |host| null: any committed site rule selects a Test Profile group.
+   bool HasCommittedTestProfileSite(const AccessSiteHost* host) const;
+ #endif
+@@ -211,8 +219,12 @@ class AccessSiteProxyBubbleController : public base::SupportsUserData::Data {
+       scoped_refptr<TestProfilePublicationAttempt> attempt = nullptr);
+   void RetireTestProfileConsumer(AccessLocalCoreReady ready,
+                                   base::OnceCallback<void(bool)> completion);
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   std::optional<aegis_access::GenerationTuple> CaptureTestProfilePolicy(
+       const OwnershipKey& owner, const std::string& group) const;
++#endif
++#if BUILDFLAG(IS_MAC)
+   bool IsActiveTestProfileGroup(const OwnershipKey& owner,
+       const std::string& group, const aegis_access::GenerationTuple& common) const;
+   void RestoreTestProfileForRequest(const OwnershipKey& owner,
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 335587ee38d673ea0fad17d8dfc8a727d34cd6e4..0be6f960b47dd6b5e32c91dd56237a86a8b94f29 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -1590,7 +1590,7 @@ ChromeContentBrowserClient::GetPopupNavigationDelegateFactoryForTesting() {
+ }
+ 
+ ChromeContentBrowserClient::ChromeContentBrowserClient() {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   content::SetAegisProxyRequirement(
+       &aegis::access::AccessProxyingURLLoaderFactory::MustBlockUnproxiedTransport);
+   content::SetAegisNavigationPreconnect(
+@@ -3466,7 +3466,7 @@ ChromeContentBrowserClient::AllowServiceWorker(
+   DCHECK(context);
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+   GURL first_party_url = top_frame_origin ? top_frame_origin->GetURL() : GURL();
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (content::MustBlockUnproxiedTransport(
+           context, nullptr, first_party_url, top_frame_origin ? nullptr : &storage_key.top_level_site())) {
+     return content::AllowServiceWorkerResult::No();
+@@ -3539,7 +3539,7 @@ bool ChromeContentBrowserClient::AllowSharedWorker(
+     int render_frame_id) {
+   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (content::MustBlockUnproxiedTransport(
+           context, content::RenderFrameHost::FromID(render_process_id, render_frame_id),
+           top_frame_origin ? top_frame_origin->GetURL() : GURL(),
+@@ -7082,7 +7082,7 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
+       frame, type == URLLoaderFactoryType::kNavigation, request_initiator,
+       isolation_info, factory_builder);
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // 校验工具、提前提示、下载和缺少页面归属的后台通道没有逐请求节点绑定。
+   const bool unbound = (!is_for_network_service &&
+                         navigation_factory_source != NavigationFactorySource::kBuiltInData) ||
+@@ -9226,7 +9226,7 @@ ChromeContentBrowserClient::GetAlternativeErrorPageOverrideInfo(
+   }
+ #endif
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // The renderer builds the error document from the final request method.
+   // The browser retry ticket is bound to the original navigation method.
+   if (navigation_handle.IsInPrimaryMainFrame() &&
+diff --git a/chrome/browser/download/chrome_download_manager_delegate.cc b/chrome/browser/download/chrome_download_manager_delegate.cc
+index a1c47fcf02227a319a9b336bd6a634689038d817..af33863e2e6ee3d27c64e0e8943d6cad8c0b5296 100644
+--- a/chrome/browser/download/chrome_download_manager_delegate.cc
++++ b/chrome/browser/download/chrome_download_manager_delegate.cc
+@@ -2566,7 +2566,7 @@ void ChromeDownloadManagerDelegate::CheckDownloadAllowed(
+   }
+ #endif
+   content::WebContents* web_contents = web_contents_getter.Run();
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // 下载管理器能在重启后独自恢复传输。没有可持久化的逐下载节点绑定时阻止移交。
+   if (web_contents && content::MustBlockUnproxiedTransport(
+           web_contents->GetBrowserContext(), web_contents->GetPrimaryMainFrame(), GURL())) {
+diff --git a/chrome/browser/navigation_predictor/BUILD.gn b/chrome/browser/navigation_predictor/BUILD.gn
+index ed77c0c33cf5f5d5aeac97f83082985c641b8352..6ec040934f36dd501aee2f5518155f70f20c8a78 100644
+--- a/chrome/browser/navigation_predictor/BUILD.gn
++++ b/chrome/browser/navigation_predictor/BUILD.gn
+@@ -63,7 +63,7 @@ source_set("impl") {
+     "//third_party/blink/public/common:headers",
+     "//ui/base",
+   ]
+-  if (is_mac) {
++  if (is_mac || is_win) {
+     deps += [ "//chrome/browser/aegis/access:access_navigation_retry_tab_helper" ]
+   }
+ }
+diff --git a/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc b/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc
+index 88ca33ebf23db4300b4e7df19cdbb14fffce7367..5c7bfe480e96cbc13e74622d4e52f903e38c84cd 100644
+--- a/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc
++++ b/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.cc
+@@ -30,9 +30,9 @@
+ #include "net/base/ip_address.h"
+ #include "services/network/public/cpp/constants.h"
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "base/trace_event/trace_event.h"
+-// 仅 macOS 禁止为受保护的导航预连接，:impl 在同一平台条件下依赖重试助手。
++// 桌面端 禁止为受保护的导航预连接，:impl 在同一平台条件下依赖重试助手。
+ #include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"  // nogncheck
+ #endif
+ 
+@@ -43,7 +43,7 @@ NavigationPredictorPreconnectClient::NavigationPredictorPreconnectClient(
+       current_visibility_(web_contents->GetVisibility()) {}
+ 
+ NavigationPredictorPreconnectClient::~NavigationPredictorPreconnectClient() {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   if (!reported_search_activity_) {
+     return;
+   }
+@@ -81,7 +81,7 @@ NavigationPredictorPreconnectClient::GetSearchEnginePreconnector() {
+ void NavigationPredictorPreconnectClient::NotifySearchPreconnector(
+     content::Visibility visibility,
+     content::NavigationHandle* navigation) {
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   using aegis::access::AccessNavigationRetryTabHelper;
+   auto* tab = web_contents();
+   const bool protected_page =
+@@ -121,7 +121,7 @@ void NavigationPredictorPreconnectClient::NotifySearchPreconnector(
+   if (auto* service = GetSearchEnginePreconnector()) {
+     service->OnWebContentsVisibilityChanged(
+         web_contents(), visibility == content::Visibility::VISIBLE);
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     reported_search_activity_ = true;
+ #endif
+   }
+diff --git a/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.h b/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.h
+index 23e2896e676f7aa883546c7f5d651c42b9f5d382..6c63f6c90602836203076545879940d229c30617 100644
+--- a/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.h
++++ b/chrome/browser/navigation_predictor/navigation_predictor_preconnect_client.h
+@@ -88,7 +88,7 @@ class NavigationPredictorPreconnectClient
+   // Current visibility state of the web contents.
+   content::Visibility current_visibility_;
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // 只有已向搜索服务报告过活动的标签才需要撤销登记。
+   bool reported_search_activity_ = false;
+ #endif
+diff --git a/chrome/browser/ui/views/toolbar/BUILD.gn b/chrome/browser/ui/views/toolbar/BUILD.gn
+index 3f6c6350cb1a65a88d9d7b6becf54f416ab35813..b9437b51c3a522a9374125a719a322ce179c0ac4 100644
+--- a/chrome/browser/ui/views/toolbar/BUILD.gn
++++ b/chrome/browser/ui/views/toolbar/BUILD.gn
+@@ -395,7 +395,7 @@ source_set("impl") {
+     "//ui/native_theme",
+     "//ui/views/controls/webview",
+   ]
+-  if (is_mac) {
++  if (is_mac || is_win) {
+     deps += [ "//chrome/browser/aegis/access:access_build_channel" ]
+   }
+ 
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index aaab16c17f21b60e7185936291a903ad1eb0069b..21758e980f49888dbcadc125ba49e5d71fe924ee 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -43,6 +43,8 @@
+ #include <CoreFoundation/CFTimeZone.h>
+ 
+ #include "base/apple/scoped_cftyperef.h"
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ #include "base/barrier_closure.h"
+ #include "base/memory/ref_counted.h"
+ #include "base/strings/sys_string_conversions.h"
+@@ -149,7 +151,7 @@ constexpr int kSectionSpacing =
+     kUnifiedShield ? aegis::shield::kSectionSpacing : 10;
+ constexpr base::TimeDelta kIntroDuration = base::Seconds(4);
+ 
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+ std::u16string Copy(std::u16string_view chinese, std::u16string_view english,
+                     std::u16string_view traditional);
+ 
+@@ -1105,6 +1107,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     RefreshSoon();
+   }
+ 
++#endif
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   void ToggleStrictSiteProxy(std::optional<std::string> group) {
+     if (!Valid()) return;
+     auto* controller = AccessBubble();
+@@ -1150,6 +1154,9 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+       const aegis::access::AccessSiteProxyBubbleSnapshot& snap) {
+     if (!browser_->GetProfile()->IsRegularProfile()) return;
+     const bool enabled = snap.strict_group.has_value();
++#if BUILDFLAG(IS_WIN)
++    if (!enabled && !aegis::access::CanUseFixedHttpsProxyForCurrentBuild()) return;
++#endif
+     auto* row = CityRow(parent, 375);
+     auto* mode = row->AddChildView(CreatePanel(0));
+     StretchCityItem(row, mode);
+@@ -1184,11 +1191,13 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (!group) {
+       return;
+     }
++#if BUILDFLAG(IS_MAC)
+     if (aegis::access::AccessSiteProxyBubbleController::IsTestProfileProxyGroup(*group)) {
+       const auto id = group->substr(group->find(':') + 1);
+       AddLabel(parent, Copy(u"指定节点", u"Selected node", u"指定節點") + u" · " +
+                            base::UTF8ToUTF16(id));
+     }
++#endif
+     if (enabled) {
+       if (snap.strict_last_proxy_error) {
+         AddLabel(parent, Copy(u"上次经指定节点连接失败，请求已阻止。",
+@@ -1696,7 +1705,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     if (!access_snapshot_ || !access_snapshot_->has_trusted_site)
+       return {};
+     const auto& snap = *access_snapshot_;
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     const auto inherited = aegis::access::AccessNavigationRetryTabHelper::
+         RequiredProxySourceForFrame(source_->GetPrimaryMainFrame());
+     if (inherited.is_valid() && inherited.host() != address_.host() &&
+@@ -3074,7 +3083,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+       AddLabel(parent, ConnectionStatusCopy(snap.connection_status));
+       return;
+     }
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     const GURL inherited = aegis::access::AccessNavigationRetryTabHelper::
+         RequiredProxySourceForFrame(source_->GetPrimaryMainFrame());
+     if (inherited.is_valid() && inherited.host() != address_.host()) {
+@@ -3092,6 +3101,8 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     }
+     AppendStrictSiteProxy(parent, snap);
+     if (snap.strict_group) return;
++#endif
++#if BUILDFLAG(IS_MAC)
+     if (controller->CanSelectTestProfileForSite(snap.host) && snap.toggle_enabled) {
+       Button(parent, Copy(u"用测试配置保护本站", u"Protect site with Test Profile",
+                           u"用測試設定保護本站"),
+@@ -3343,7 +3354,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+     quota_values_ = nullptr;
+     quota_freshness_ = nullptr;
+ #endif
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     if (strict_endpoint_field_) {
+       strict_endpoint_draft_ = std::u16string(strict_endpoint_field_->GetText());
+       strict_endpoint_field_ = nullptr;
+@@ -3727,7 +3738,7 @@ class AegisPageBubble : public LocationBarBubbleDelegateView {
+ #if !BUILDFLAG(IS_WIN) || !defined(ARCH_CPU_X86_64)
+   uint64_t access_revision_ = 0;
+   std::optional<aegis::access::AccessSiteProxyBubbleSnapshot> access_snapshot_;
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   raw_ptr<views::Textfield> strict_endpoint_field_ = nullptr;
+   std::optional<std::u16string> strict_endpoint_draft_;
+   std::u16string strict_notice_;
+diff --git a/content/browser/service_worker/service_worker_container_host.cc b/content/browser/service_worker/service_worker_container_host.cc
+index 90a72c5f1af5d09d0a662055e68ea9629d9f6575..f8ad6ad35d7eeeab060233ce828474e5dd7459a6 100644
+--- a/content/browser/service_worker/service_worker_container_host.cc
++++ b/content/browser/service_worker/service_worker_container_host.cc
+@@ -826,7 +826,7 @@ bool ServiceWorkerContainerHostForClient::AllowServiceWorker(
+   if (service_worker_client().IsContainerForWindowClient()) {
+     auto* rfh = RenderFrameHostImpl::FromID(
+         service_worker_client().GetRenderFrameHostId());
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+     if (content::MustBlockUnproxiedTransport(browser_context, rfh, GURL())) return false;
+ #endif
+     auto* web_contents =
+diff --git a/content/browser/websockets/websocket_connector_impl.cc b/content/browser/websockets/websocket_connector_impl.cc
+index 4d497ecfbe3a6a267228221de32c663b059018a8..1a2d64617ff3bf8b6793d88110140bd7d4bb711d 100644
+--- a/content/browser/websockets/websocket_connector_impl.cc
++++ b/content/browser/websockets/websocket_connector_impl.cc
+@@ -144,7 +144,7 @@ void WebSocketConnectorImpl::Connect(
+       GetContentClient()->browser()->GetWebSocketOptions(frame);
+ 
+   bool required_proxy_at_start = false;
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   const auto& top = isolation_info_.top_frame_origin();
+   const auto& site = isolation_info_.network_isolation_key().GetTopFrameSite();
+   required_proxy_at_start = content::MustBlockUnproxiedTransport(
+@@ -225,7 +225,7 @@ void WebSocketConnectorImpl::ConnectCalledByContentBrowserClient(
+   }
+ 
+   network::mojom::AegisAccessWebSocketGrantPtr required_proxy;
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // 扩展可以异步返回。原文档离开后不能借新页面的身份重开旧握手。
+   auto* frame = initiating_document.AsRenderFrameHostIfValid();
+   if (frame_id.frame_routing_id != IPC::mojom::kRoutingIdNone && !frame)
+diff --git a/content/browser/webtransport/web_transport_connector_impl.cc b/content/browser/webtransport/web_transport_connector_impl.cc
+index cc0900106ba61c4dd6e09ca1e152e46eb716c3ce..ae852136eff98ce72737d2f61ebb7480bb2ec9d5 100644
+--- a/content/browser/webtransport/web_transport_connector_impl.cc
++++ b/content/browser/webtransport/web_transport_connector_impl.cc
+@@ -348,7 +348,7 @@ void WebTransportConnectorImpl::OnWillCreateWebTransportCompleted(
+   }
+ 
+   auto* partition = process->GetStoragePartition();
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   const auto& top_site = network_anonymization_key_.GetTopFrameSite();
+   if ((has_document_ && !weak_document_.AsRenderFrameHostIfValid()) ||
+       MustBlockUnproxiedTransport(process->GetBrowserContext(), frame_.get(),

@@ -98,6 +98,10 @@ def create(output, version, build, team, profile, environment, archive_signing='
     if verifying and (archive_signing != 'development' or scratch is None
                       or re.fullmatch(r'[0-9a-f]{64}', verification_configuration) is None):
         raise ValueError('Verification requires Development signing and an exact configuration digest')
+    # 隔离的开发签名验收不连接正式门户，也不生成分发包。
+    if not verifying:
+        import ios_link_portal
+        portal = ios_link_portal.production_portal(environment)
     native = native or engine()
     native.validate_identity(version, build, team)
     identity = native.source()
@@ -110,9 +114,11 @@ def create(output, version, build, team, profile, environment, archive_signing='
         raise ValueError('Archive job must not load ASC or distribution credentials')
     output.mkdir(parents=True, mode=0o700)
     build_env = build_environment(environment)
-    geosite_policy_settings = [key + '=' + build_env[key]
-                               for key in ('AEGIS_GEOSITE_POLICY_URL', 'AEGIS_GEOSITE_POLICY_PUBLIC_KEY')
-                               if build_env.get(key)]
+    archive_settings = [key + '=' + build_env[key]
+                        for key in ('AEGIS_GEOSITE_POLICY_URL', 'AEGIS_GEOSITE_POLICY_PUBLIC_KEY')
+                        if build_env.get(key)]
+    if not verifying:
+        archive_settings.append('AEGIS_LINK_PRODUCTION_PORTAL=' + portal)
     work = (native.stage(scratch, build_env, profile, diagnostics=output)
             if verifying else native.stage(output, build_env, profile))
     archive = work / 'Aegis.xcarchive'
@@ -151,7 +157,7 @@ def create(output, version, build, team, profile, environment, archive_signing='
                            '-disableAutomaticPackageResolution', *package_paths, 'archive', *signing_args,
                            'DEVELOPMENT_TEAM=' + team, 'MARKETING_VERSION=' + version,
                            'CURRENT_PROJECT_VERSION=' + build, 'AEGIS_FIREBASE_CHANNEL=' + profile,
-                           'AEGIS_ACCESS_RELEASE_CHANNEL=' + profile, *geosite_policy_settings,
+                           'AEGIS_ACCESS_RELEASE_CHANNEL=' + profile, *archive_settings,
                            env=build_env, log=output / 'archive.log', timeout=2400)
                 verify_development(archive, team, native.run)
                 signing.verify_archive(archive, signing_evidence, native.run, team=team if verifying else None)
@@ -169,10 +175,12 @@ def create(output, version, build, team, profile, environment, archive_signing='
                        '-disableAutomaticPackageResolution', 'archive', *signing_arguments(archive_signing),
                        'DEVELOPMENT_TEAM=' + team, 'MARKETING_VERSION=' + version,
                        'CURRENT_PROJECT_VERSION=' + build, 'AEGIS_FIREBASE_CHANNEL=' + profile,
-                       'AEGIS_ACCESS_RELEASE_CHANNEL=' + profile, *geosite_policy_settings,
+                       'AEGIS_ACCESS_RELEASE_CHANNEL=' + profile, *archive_settings,
                        env=build_env, log=output / 'archive.log', timeout=2400)
             verify_recorded_archive(archive, team, {'archiveSigning': archive_signing}, native.run)
     native.module('archive_structure', 'verify-ios-archive.py').verify(archive, version, build)
+    if not verifying:
+        ios_link_portal.verify_archive(archive, portal)
     native.run(sys.executable, '-B', str(Path(__file__).with_name('verify-geosite-release.py')),
                '--app', str(archive_bundles(archive)[0]), env=build_env,
                log=output / 'geosite-verification.log', timeout=240)

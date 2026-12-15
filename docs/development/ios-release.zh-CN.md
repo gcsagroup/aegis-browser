@@ -6,6 +6,8 @@ Alpha 固定仅内测，原生导出开启 `testFlightInternalTestingOnly`，上
 
 ## cloud 默认与显式 manual 回退
 
+签发新的 Alpha、Beta 和 Release 包前，在 Actions 仓库变量或本地打包环境中设置 `AEGIS_LINK_PRODUCTION_PORTAL`。填写正式 HTTPS 来源，使用小写域名，可指定端口，不带末尾斜杠、路径、凭据、查询参数或片段。缺少有效配置或主应用归档中的 `AegisLinkPortal` 与配置不一致时，打包会停止。恢复交付时须保留原门户地址。
+
 CLI、Fastlane、Simple/Full Actions 和 candidate tag 创建的新 iOS 包默认使用 `cloud`。云签名在获准的自托管 macOS runner 上使用 Xcode 27.2（build 27B52，`/Applications/Xcode.app`）和有 cloud-managed Distribution 权限的 ASC key，执行新的 archive→export，不导入分发 P12。
 
 需要回退时显式选择：CLI 使用 `--signing-mode manual`，Fastlane 使用 `signing_mode:manual`，Actions 将 **Signing mode** 选为 **manual**。本机打包使用此显式回退。cloud 失败会停止当前尝试；核对回执和远端状态后，使用未占用 build 与新 run ID 发起 manual 打包，不自动重试上传。

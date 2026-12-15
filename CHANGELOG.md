@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 The workspace package, historical iOS development candidates and source previews use version numbers independent of the App Store version.
 
+## Aegis 12.0 (desktop build 451) · 2026-12-15
+
+- Grouped site controls into privacy, proxy and enhancements. Privacy now brings together city, regional language tags such as `en-US`, location, time zone, fingerprint settings and User Agent. Mobile keeps the address bar and actions at the bottom.
+- Reorganized settings and search. The AI assistant separates prompts, sources, models and tasks. Applying a prompt template can be undone. Fixed keyboard overlap on small screens and untranslated Chinese strings in other locales.
+- Added UserJS management, site permissions, automatic execution and AI script drafts on Android. Improved document previews and reading controls. Added BitTorrent and magnet download support to the Windows, Android and iOS source trees.
+- Unified Developer ID checks for macOS builds and packages, including nested component entitlements, hardened runtime and secure timestamps.
+- This entry covers source changes across four platforms. See the [feature matrix](docs/platform-features.en.md) and [UI verification notes](docs/audit/v12-ui-followup-2026-12-15.zh-CN.md) for coverage. The only binary is a macOS preview for Apple silicon. It is not notarized by Apple and will not be distributed via automatic updates.
+
 ## iOS / iPadOS 1.0.2 · Maintenance update
 
 - Prepared from the released 1.0.1 (build 20) line `releases/ios/1.0`. Later work on main is not included.

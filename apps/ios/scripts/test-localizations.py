@@ -61,6 +61,9 @@ def validate_catalog(contract, catalog, probes):
     additions.update(contract["deviceEnrollmentAddedKeys"])
     additions.update(contract["siteEnvironmentAddedKeys"])
     additions.update(contract["filePreviewAddedKeys"])
+    additions.update(contract["pageWatchAddedKeys"])
+    additions.update(contract["sitePrivacyAddedKeys"])
+    additions.update(contract["webApplicationAddedKeys"])
     require(additions <= set(strings), 'Guard failed: additions <= set(strings)')
     require(len(strings) == contract["catalogKeyCount"] + len(additions), 'Guard failed: len(strings) == contract["catalogKeyCount"] + len(additions)')
     require(digest(sorted(set(strings) - additions)) == contract["catalogInventorySHA256"], "Catalog key inventory changed")
@@ -101,8 +104,29 @@ def validate_catalog(contract, catalog, probes):
             require(strings[key]["localizations"][locale]["stringUnit"]["value"] == literal, (locale, key, "Literal regression"))
 
 
+def validate_feature_catalog(catalog, locales):
+    """界面、下载和同步等独立字符串表与主应用使用相同的基础语言。"""
+    require(catalog["sourceLanguage"] == "zh-Hans" and catalog["strings"], "缺少简中源表")
+    for key, entry in catalog["strings"].items():
+        translations = entry["localizations"]
+        missing = locales - translations.keys()
+        require(not missing, (key, "缺少语言", sorted(missing)))
+        fields = FORMAT.findall(translations["zh-Hans"]["stringUnit"]["value"])
+        for locale, translation in translations.items():
+            unit = translation["stringUnit"]
+            require(unit["state"] == "translated" and unit["value"].strip(), (key, locale, "译文为空或未确认"))
+            require(FORMAT.findall(unit["value"]) == fields, (key, locale, "格式参数不匹配"))
+
+
+def validate_feature_catalogs(contract):
+    for name in ("AccessTestNode", "BTDownloads", "Interface", "LinkBookmarkSync", "UIExtras"):
+        path = ROOT / "AegisApp" / f"{name}.xcstrings"
+        validate_feature_catalog(json.loads(path.read_text()), set(contract["resourceLocales"]))
+
+
 def validate_sources(contract, catalog, probes):
     validate_catalog(contract, catalog, probes)
+    validate_feature_catalogs(contract)
     locales = set(contract["resourceLocales"])
     for locale, expected in contract["preservedInfoPlistPrefixes"].items():
         content = (ROOT / f"AegisApp/{locale}.lproj/InfoPlist.strings").read_bytes()
@@ -112,7 +136,17 @@ def validate_sources(contract, catalog, probes):
         require(plist(ROOT / target / "Info.plist")["CFBundleDevelopmentRegion"] == "zh-Hans", 'Guard failed: plist(ROOT / target / "Info.plist")["CFBundleDevelopmentRegion"] == "zh-Hans"')
         for locale in locales:
             values = plist(ROOT / target / f"{locale}.lproj/InfoPlist.strings")
-            expected = {"NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSLocationWhenInUseUsageDescription", "Markdown 文档"} if target == "AegisApp" else {"CFBundleDisplayName"}
+            expected = {"CFBundleDisplayName"}
+            if target == "AegisApp":
+                expected = {"NSCameraUsageDescription", "NSMicrophoneUsageDescription", "NSLocationWhenInUseUsageDescription",
+                            "Markdown 文档", "文件预览"}
+                # 新增系统文件类型时，所有含中文的名称都必须有相应的本地化条目。
+                info = plist(ROOT / target / "Info.plist")
+                for group, field in [("CFBundleDocumentTypes", "CFBundleTypeName"),
+                                     ("UTImportedTypeDeclarations", "UTTypeDescription")]:
+                    expected.update(item[field] for item in info.get(group, []) if re.search("[一-龥]", item.get(field, "")))
+                if locale not in {"zh-Hans", "zh-Hant", "ja"}:
+                    require(not re.search("[一-龥]", values.get("文件预览", "")), (target, locale, "文件预览"))
             require(set(values) == expected and all(values.values()), (target, locale))
 
 
@@ -326,16 +360,23 @@ def exercise_bundles(work, contract, catalog):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work-dir", type=pathlib.Path, help="new directory for retained test artifacts")
+    parser.add_argument("--catalogs-only", action="store_true", help="仅检查七张词表，支持非 Apple 构建机")
     args = parser.parse_args()
+    contract = json.loads((FIXTURES / "coverage.json").read_text())
+    catalog = json.loads((ROOT / "AegisApp/Localizable.xcstrings").read_text())
+    probes = json.loads((FIXTURES / "literal-probes.json").read_text())
+    if args.catalogs_only:
+        validate_catalog(contract, catalog, probes)
+        validate_feature_catalogs(contract)
+        validate_agent_errors(contract)
+        print("七张 iOS 词表的源文件检查通过")
+        return
     if args.work_dir:
         args.work_dir.mkdir(parents=True, exist_ok=False)
         work = args.work_dir.resolve()
     else:
         work = pathlib.Path(tempfile.mkdtemp(prefix="aegis-ios-localization-", dir="/tmp"))
     print(f"Artifacts: {work}", flush=True)
-    contract = json.loads((FIXTURES / "coverage.json").read_text())
-    catalog = json.loads((ROOT / "AegisApp/Localizable.xcstrings").read_text())
-    probes = json.loads((FIXTURES / "literal-probes.json").read_text())
     validate_sources(contract, catalog, probes)
     verify_regression_detection(contract, catalog, probes)
     validate_project(contract["resourceLocales"])

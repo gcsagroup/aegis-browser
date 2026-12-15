@@ -81,17 +81,20 @@ const html = await readFile(new URL('src/client/index.html', app), 'utf8');
 for (const locale of UI_LOCALES) {
   const dom = new JSDOM(html), document = dom.window.document;
   document.documentElement.lang = locale;
+  // 模板只写稳定标识。缺词或直接写入文案时立即中止构建。
   const translate = value => {
-    if (/\p{Script=Han}/u.test(value) && !Object.hasOwn(uiMessages, value)) throw new Error('Untranslated static UI label: ' + value);
-    return uiText(value, {}, locale);
+    if (!/\p{L}/u.test(value) && !value.includes('{{')) return value;
+    const key = /^\{\{([a-z][a-zA-Z0-9.]+)\}\}$/.exec(value)?.[1];
+    if (!key || !Object.hasOwn(uiMessages, key)) throw new Error('静态界面缺少有效的翻译标识 ' + value);
+    return uiText(key, {}, locale);
   };
   const walker = document.createTreeWalker(document, dom.window.NodeFilter.SHOW_TEXT);
   while (walker.nextNode()) {
     const node = walker.currentNode, original = node.textContent, trimmed = original.trim();
     if (trimmed && !node.parentElement?.closest('script,style')) node.textContent = original.replace(trimmed, () => translate(trimmed));
   }
-  for (const element of document.querySelectorAll('[aria-label],[title],[placeholder]')) {
-    for (const attr of ['aria-label', 'title', 'placeholder']) {
+  for (const element of document.querySelectorAll('[aria-label],[title],[placeholder],[alt],[aria-description],[aria-valuetext]')) {
+    for (const attr of ['aria-label', 'title', 'placeholder', 'alt', 'aria-description', 'aria-valuetext']) {
       const value = element.getAttribute(attr); if (value) element.setAttribute(attr, translate(value));
     }
   }

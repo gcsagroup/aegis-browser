@@ -1,0 +1,194 @@
+From 5babb5000b27bdc72882f15125731d55b2691907 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 04:26:38 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/agent/aegis_agent_service.cc        |  2 +-
+ chrome/browser/aegis/agent/agent_execution.cc | 28 ++++++---
+ chrome/browser/aegis/agent/agent_execution.h  |  5 +-
+ .../aegis/agent/agent_execution_unittest.cc   | 57 +++++++++++++++++++
+ 4 files changed, 82 insertions(+), 10 deletions(-)
+
+diff --git a/chrome/browser/aegis/agent/aegis_agent_service.cc b/chrome/browser/aegis/agent/aegis_agent_service.cc
+index 233a27ff66edd885a26d0b74b22b5db2a46f50ac..aaa381aace0ce319bf0c20d2236372ea0db35e78 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_service.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_service.cc
+@@ -3702,7 +3702,7 @@ void AegisAgentService::FinishSummaryTextReview(const std::string &task_id,
+   }
+   auto completion = std::move(*runtime->second->pending_summary_completion);
+   runtime->second->pending_summary_completion.reset();
+-  ApplyAgentSummaryTextReview(&completion, event);
++  ApplyAgentSummaryTextReview(&completion, event, AgentBrowserLocale());
+   FinishValidatedRuntimeCompletion(task_id, std::move(completion));
+ }
+ 
+diff --git a/chrome/browser/aegis/agent/agent_execution.cc b/chrome/browser/aegis/agent/agent_execution.cc
+index 1e743ece4fac290c9639836150de99667a18d272..a2783faf1d00a47964fe9cb0fa9ce83f52ae64c3 100644
+--- a/chrome/browser/aegis/agent/agent_execution.cc
++++ b/chrome/browser/aegis/agent/agent_execution.cc
+@@ -1760,7 +1760,8 @@ AgentModelToolDefinition BuildReviewSummaryToolDefinition() {
+ }
+ 
+ bool ApplyAgentSummaryTextReview(AgentCompletionSummary *completion,
+-                                 const AgentModelEvent *event) {
++                                 const AgentModelEvent *event,
++                                 std::string_view ui_locale) {
+   const auto *corrected =
+       event ? event->arguments.FindString("summary") : nullptr;
+   bool accepted = completion && event &&
+@@ -1790,9 +1791,14 @@ bool ApplyAgentSummaryTextReview(AgentCompletionSummary *completion,
+   }
+   if (completion) {
+     completion->outcome = "partial";
+-    completion->unfinished_items.push_back(
++    const AgentUiText ui(ui_locale, completion->summary);
++    completion->unfinished_items.push_back(ui(
+         "摘要含疑似重复文字，自动文字校对未通过；请结合引用原文核对。浏览器操作"
+-        "回执仍保留。");
++        "回执仍保留。",
++        "The summary may contain repeated characters. Automatic proofreading "
++        "failed. Check the cited sources. Browser action records are retained.",
++        "摘要疑似含有重複文字，自動校對未通過。請核對引用原文。瀏覽器操作"
++        "回執仍保留。"));
+   }
+   return false;
+ }
+@@ -1874,15 +1880,15 @@ void UpdateAgentResearchSaveCompletion(AgentCompletionSummary* completion,
+                                        const AgentTask& task,
+                                        bool saved,
+                                        std::string_view ui_locale) {
+-  const AgentUiText ui(ui_locale, task.goal());
+   if (!completion || !task.scope().selected_pages_research) {
+     return;
+   }
+-  const std::string_view pending = ui(
+-      "研究结果尚未保存；请点击“加密保存研究”，等待浏览器确认。",
+-      "The research is not saved yet. Select Save encrypted research and wait for confirmation.",
+-      "研究結果尚未儲存。請按「加密儲存研究」，並等候瀏覽器確認。");
+   if (saved) {
++    // 写入期间界面语言可能改变，只消费本机添加过的提示一次。
++    const auto pending = std::exchange(completion->pending_research_save, {});
++    if (pending.empty()) {
++      return;
++    }
+     const auto item = std::ranges::find(completion->unfinished_items, pending);
+     if (item != completion->unfinished_items.end()) {
+       completion->unfinished_items.erase(item);
+@@ -1895,7 +1901,13 @@ void UpdateAgentResearchSaveCompletion(AgentCompletionSummary* completion,
+   }
+   if (completion->outcome == "completed" && RequestsResearchSave(task)) {
+     completion->outcome = "partial";
++    const AgentUiText ui(ui_locale, task.goal());
++    const std::string_view pending = ui(
++        "研究结果尚未保存；请点击“加密保存研究”，等待浏览器确认。",
++        "The research is not saved yet. Select Save encrypted research and wait for confirmation.",
++        "研究結果尚未儲存。請按「加密儲存研究」，並等候瀏覽器確認。");
+     if (!std::ranges::contains(completion->unfinished_items, pending)) {
++      completion->pending_research_save = pending;
+       completion->unfinished_items.emplace_back(pending);
+     }
+   }
+diff --git a/chrome/browser/aegis/agent/agent_execution.h b/chrome/browser/aegis/agent/agent_execution.h
+index 736e6f55e7202e4513d250feaf1e57e7373cbed5..00780454568554a654d7041ba69bc9d8a8b2a398 100644
+--- a/chrome/browser/aegis/agent/agent_execution.h
++++ b/chrome/browser/aegis/agent/agent_execution.h
+@@ -40,6 +40,8 @@ struct AgentCompletionSummary {
+   std::vector<std::string> unfinished_items;
+   std::vector<AgentTranslationSegment> translation_segments;
+   std::vector<AgentResearchComparison> research_comparisons;
++  // 只记录本机插入的待保存提示。模型和持久化记录都不能设置此字段。
++  std::string pending_research_save;
+ };
+ 
+ struct AgentExecutionEvidence {
+@@ -60,7 +62,8 @@ void RetainLatestAgentResearchObservation(
+ bool AgentSummaryNeedsTextReview(std::string_view summary);
+ AgentModelToolDefinition BuildReviewSummaryToolDefinition();
+ bool ApplyAgentSummaryTextReview(AgentCompletionSummary *completion,
+-                                 const AgentModelEvent *event);
++                                 const AgentModelEvent *event,
++                                 std::string_view ui_locale = {});
+ 
+ // 研究模型没有保存权限；保存状态只能由用户操作后的原生存储回执确认。
+ bool AgentResearchCompletionClaimsSave(const AgentCompletionSummary& completion);
+diff --git a/chrome/browser/aegis/agent/agent_execution_unittest.cc b/chrome/browser/aegis/agent/agent_execution_unittest.cc
+index eb85fb73d8c9f9efbe7f95c4fb0006581da55560..69ef6b06dc0a6f742831fb1c34db4e9af25b38bf 100644
+--- a/chrome/browser/aegis/agent/agent_execution_unittest.cc
++++ b/chrome/browser/aegis/agent/agent_execution_unittest.cc
+@@ -443,6 +443,52 @@ TEST(AegisAgentExecutionTest, ResearchSaveRequiresNativeReceipt) {
+   EXPECT_EQ(completion.outcome, "completed");
+ }
+ 
++TEST(AegisAgentExecutionTest, ResearchReceiptSurvivesUiLanguageChange) {
++  auto scope = ExecutionScope();
++  scope.selected_pages_research = true;
++  scope.allowed_tab_ids = {7, 8, 9};
++  scope.budgets.max_tabs = 3;
++  ASSERT_TRUE(scope.IsValid());
++  AgentTask task("research", "比较来源并保存研究", AgentMode::kAct, scope);
++  auto check = [&](std::string_view before, std::string_view after) {
++    AgentCompletionSummary result{.outcome = "completed"};
++    UpdateAgentResearchSaveCompletion(&result, task, false, before);
++    ASSERT_EQ(result.unfinished_items.size(), 1u);
++    const auto pending = result.unfinished_items.front();
++    // 尚无成功回执时不能改写旧提示，也不能因语言变更叠加另一条。
++    UpdateAgentResearchSaveCompletion(&result, task, false, after);
++    EXPECT_EQ(result.outcome, "partial");
++    ASSERT_EQ(result.unfinished_items.size(), 1u);
++    EXPECT_EQ(result.unfinished_items.front(), pending);
++    auto other = result;
++    other.unfinished_items.push_back("Source 3 is unavailable.");
++    UpdateAgentResearchSaveCompletion(&other, task, true, after);
++    EXPECT_EQ(other.outcome, "partial");
++    ASSERT_EQ(other.unfinished_items.size(), 1u);
++    EXPECT_EQ(other.unfinished_items.front(), "Source 3 is unavailable.");
++    auto duplicate = result;
++    duplicate.unfinished_items.push_back(pending);
++    UpdateAgentResearchSaveCompletion(&duplicate, task, true, after);
++    UpdateAgentResearchSaveCompletion(&duplicate, task, true, before);
++    EXPECT_EQ(duplicate.outcome, "partial");
++    ASSERT_EQ(duplicate.unfinished_items.size(), 1u);
++    EXPECT_EQ(duplicate.unfinished_items.front(), pending);
++    UpdateAgentResearchSaveCompletion(&result, task, true, after);
++    EXPECT_EQ(result.outcome, "completed");
++    EXPECT_TRUE(result.unfinished_items.empty());
++    // 同名外部待办没有原生标记，重复成功回执也不应删除它。
++    result.outcome = "partial";
++    result.unfinished_items.push_back(pending);
++    UpdateAgentResearchSaveCompletion(&result, task, true, before);
++    EXPECT_EQ(result.outcome, "partial");
++    ASSERT_EQ(result.unfinished_items.size(), 1u);
++    EXPECT_EQ(result.unfinished_items.front(), pending);
++  };
++  check("zh-CN", "en-US");
++  check("en-US", "zh-MO");
++  check("zh-Hant", "zh-CN");
++}
++
+ TEST(AegisAgentExecutionTest,
+      ResearchStorageTodoWaitsForReceiptWithoutStaleSummary) {
+   auto scope = ExecutionScope();
+@@ -771,6 +817,17 @@ TEST(AegisAgentExecutionTest,
+   review.arguments.Set("approved", false);
+   EXPECT_FALSE(ApplyAgentSummaryTextReview(&completion, &review));
+   EXPECT_FALSE(ApplyAgentSummaryTextReview(&completion, nullptr));
++  auto check = [&](std::string_view locale, std::string_view message) {
++    completion = {.outcome = "completed", .summary = draft};
++    EXPECT_FALSE(ApplyAgentSummaryTextReview(&completion, nullptr, locale));
++    EXPECT_EQ(completion.summary, draft);
++    EXPECT_EQ(completion.outcome, "partial");
++    ASSERT_EQ(completion.unfinished_items.size(), 1u);
++    EXPECT_TRUE(completion.unfinished_items.front().contains(message));
++  };
++  check("en-US", "Automatic proofreading failed");
++  check("zh-Hant", "重複文字");
++  check("zh-CN", "重复文字");
+ }
+ 
+ TEST(AegisAgentExecutionTest, DownloadIntentSurvivesReducedPlanScope) {

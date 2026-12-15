@@ -73,7 +73,7 @@
 
 窗口快捷键在执行时从其所属 `BrowserSession` 取得当前可见标签，不缓存标签对象；快速连续新建/关闭不依赖 SwiftUI 或 FocusedValues 完成刷新。执行前仍检查窗口未关闭及没有受保护展示，不能操作另一窗口。`testCachedWindowCommandsHandleRapidNewCloseWithoutAnyViewRefresh` 重用同一命令值连续新建/关闭十次，并验证另一窗口与后来打开的阅读展示保持不变。
 
-`AegisAppDelegate.buildMenu(with:)` 只替换主菜单 `.close` 的子项，保留其位置和菜单配置，提供唯一且始终启用的原生 ⌘W `UIKeyCommand`。命令带本地化标题、优先级和进程内身份；SwiftUI 不再重复注册 W，Markdown 使用普通 `WKWebView`。其他快捷键继续使用原有 SwiftUI 路径，不强制改变焦点。
+`AegisAppDelegate.buildMenu(with:)` 在主菜单中保留关闭命令的位置，另在文件菜单加入新建标签和编辑网址。⌘T、⌘L、⌘W 使用独立标识的原生 `UIKeyCommand`，由接收按键的窗口处理。SwiftUI 不重复注册这三个按键。只有所属窗口在前台且无弹窗时才能执行，⌘L 仅通知该窗口选中网址。⌘F 在网页内交给 BrowserWebView 处理，文本编辑器使用系统查找。菜单保留网页查找按钮，避免重复注册。前后退和刷新沿用原有命令。
 
 每个根窗口通过 `BrowserWindowCloseAttachment` 关联一个 `BrowserWindowCloseCommand`。原生 selector 的接收控制器提供实际 `UIWindow`，弱注册表只查该窗口，不回退到任意 key window。执行时复核注册、root controller、key window、前台 scene 和会话；在根路由、排队/消失交接或实际 UIKit 模态控制器存在时明确返回，消费关闭命令。空组同样消费；普通页面关闭所属窗口执行时的当前标签。桥接 UUID 和注册 UUID 保证旧拆卸不能清掉新所有者；UIKit 复制命令不会破坏分派。
 

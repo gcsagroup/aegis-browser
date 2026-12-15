@@ -13,6 +13,9 @@ public struct AssistantTaskRecord: Codable, Identifiable, Equatable, Sendable {
     public var state: State
     public var updatedAt: Date
     public var savedReport: String?
+    // 旧版条目没有来源标记，继续在原来的普通资料中显示。
+    public var privateSave: Bool?
+    public func visible(inPrivateMode: Bool) -> Bool { (privateSave == true) == inPrivateMode }
 }
 
 /// 正文不自动保存。记录与用户主动保存的报告均使用本机钥匙串密钥加密。
@@ -67,7 +70,7 @@ public final class AssistantTaskStore: ObservableObject {
         guard report.utf8.count <= 200_000 else { throw CocoaError(.fileWriteOutOfSpace) }
         let value = AssistantTaskRecord(id: UUID(), goal: String(scan.redacted.prefix(4000)),
             sources: WorkspaceStore.persistableURLs(sources), state: .completed,
-            updatedAt: Date(), savedReport: report)
+            updatedAt: Date(), savedReport: report, privateSave: true)
         try commit(Array(([value] + records).prefix(100)))
         return value.id
     }

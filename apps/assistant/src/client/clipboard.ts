@@ -44,13 +44,13 @@ export function createCopyControl(document: Document, options: {
       if (button.isConnected) {
         let unchanged = false; try { unchanged = options.currentKey ? options.currentKey() === key : options.text() === content; } catch { /* The captured write succeeded even if the current view is gone. */ }
         if (options.currentKey && !unchanged) return;
-        show(unchanged ? uiText('已复制') : options.label, unchanged ? 'check' : 'copy'); notice.className = 'sr-only'; notice.textContent = options.success;
+        show(unchanged ? uiText('common.copied') : options.label, unchanged ? 'check' : 'copy'); notice.className = 'sr-only'; notice.textContent = options.success;
         if (unchanged) feedbackTimer = document.defaultView?.setTimeout(reset, 1500);
       }
     }).catch(() => {
       if (!button.isConnected) return;
       if (options.currentKey && options.currentKey() !== key) return;
-      show(uiText('复制失败'), 'error'); notice.className = 'copy-notice'; notice.textContent = uiText('复制失败，请选中文字后按 Ctrl+C。');
+      show(uiText('common.copyFailed'), 'error'); notice.className = 'copy-notice'; notice.textContent = uiText('common.copyManually');
       const target = typeof options.selectTarget === 'function' ? options.selectTarget() : options.selectTarget;
       if (target?.isConnected && document.hasFocus() && document.activeElement === button) {
         target.focus({ preventScroll: true }); const range = document.createRange(); range.selectNodeContents(target);

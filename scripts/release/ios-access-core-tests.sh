@@ -153,6 +153,13 @@ if ! command -v xcodebuild >/dev/null 2>&1; then
 fi
 
 cp "$OUTPUT/build-inputs.json" "$OUTPUT/build-inputs-before.json"
+TORRENT_PRODUCTS="$(cd "$OUTPUT" && pwd -P)/AegisTorrent"
+case "$PLATFORM_KIND" in
+  simulator) torrent_target=iphonesimulator ;;
+  device) torrent_target=iphoneos ;;
+  *) torrent_target=ios ;;
+esac
+python3 -B apps/browser/mobile-torrent/build.py "$torrent_target" "$TORRENT_PRODUCTS"
 export AEGIS_ACCESS_LOCAL_V2RAY_CONFIG="$NODE_FILE"
 export AEGIS_ACCESS_LOCAL_V2RAY_LIVE=1
 export TEST_RUNNER_AEGIS_ACCESS_LOCAL_V2RAY_CONFIG="$NODE_FILE"
@@ -172,6 +179,7 @@ xcodebuild test -onlyUsePackageVersionsFromResolvedFile \
   -resultBundlePath "$RESULT" \
   -derivedDataPath "$OUTPUT/DerivedData" \
   AEGIS_EMBEDDED_CORE_PRODUCTS="$PRODUCTS" \
+  AEGIS_TORRENT_PRODUCTS="$TORRENT_PRODUCTS" \
   CODE_SIGNING_ALLOWED=YES | tee "$LOG"
 STATUS=${PIPESTATUS[0]}
 set -e

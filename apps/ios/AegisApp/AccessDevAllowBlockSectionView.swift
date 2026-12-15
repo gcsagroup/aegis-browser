@@ -56,13 +56,13 @@ struct AccessDevAllowBlockSectionView: View {
                         .disabled(!snap.hasExplicitHost)
                         .accessibilityIdentifier("access-dev-allow-block-block")
 
-                        Button("清除") {
+                        Button(AegisLocalization.additional("清除")) {
                             store.applyDevAllowBlock(.off, for: url)
                         }
                         .disabled(!snap.hasExplicitHost)
                         .accessibilityIdentifier("access-dev-allow-block-off")
                     }
-                    Text("仅 DEV/Alpha 调试入口。对明确 host 提交意图；BLOCK 为本地拒绝，不是直连成功。非通用规则编辑器。")
+                    Text(AegisLocalization.additional("仅 DEV/Alpha 调试入口。对明确 host 提交意图；BLOCK 为本地拒绝，不是直连成功。非通用规则编辑器。"))
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }

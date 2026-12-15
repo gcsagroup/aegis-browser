@@ -1,0 +1,107 @@
+From ed7a0de88e54ba1a92c0f50f7d2ce3115af8f598 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 21:09:39 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=8C=BA=E5=88=86=E5=B7=A5=E5=85=B7=E6=A0=8F?=
+ =?UTF-8?q?=E8=AE=BE=E7=BD=AE=E9=A1=B5=E7=9A=84=E6=89=8B=E9=80=89=E5=BF=AB?=
+ =?UTF-8?q?=E6=8D=B7=E6=93=8D=E4=BD=9C=E4=B8=8E=E8=87=AA=E5=8A=A8=E6=8E=A8?=
+ =?UTF-8?q?=E8=8D=90=EF=BC=8C=E9=81=BF=E5=85=8D=E8=A6=86=E7=9B=96=E6=97=A7?=
+ =?UTF-8?q?=E5=81=8F=E5=A5=BD?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../browser/preferences/ChromePreferenceKeys.java  |  5 +++++
+ .../toolbar/adaptive/AdaptiveToolbarPrefs.java     | 14 ++++++++++++++
+ .../settings/AdaptiveToolbarSettingsFragment.java  |  2 +-
+ .../chrome/browser/toolbar/top/ToolbarPhone.java   |  9 ++++-----
+ 4 files changed, 24 insertions(+), 6 deletions(-)
+
+diff --git a/chrome/browser/preferences/android/java/src/org/chromium/chrome/browser/preferences/ChromePreferenceKeys.java b/chrome/browser/preferences/android/java/src/org/chromium/chrome/browser/preferences/ChromePreferenceKeys.java
+index 5e8888d3d25589b5d6eeab7a6c250f05586bc6a3..2cc3a6a7667cbd32681dbaa1b33bf9a5b0571678 100644
+--- a/chrome/browser/preferences/android/java/src/org/chromium/chrome/browser/preferences/ChromePreferenceKeys.java
++++ b/chrome/browser/preferences/android/java/src/org/chromium/chrome/browser/preferences/ChromePreferenceKeys.java
+@@ -48,6 +48,10 @@ public final class ChromePreferenceKeys {
+     public static final String ADAPTIVE_TOOLBAR_CUSTOMIZATION_ENABLED =
+             "Chrome.AdaptiveToolbarCustomization.Enabled";
+ 
++    // 只记录设置页的主动选择。推荐流程会自行改写通用偏好。
++    public static final String ADAPTIVE_TOOLBAR_EXPLICIT_CHOICE =
++            "Chrome.AdaptiveToolbarCustomization.ExplicitChoice";
++
+     /** The current adaptive toolbar customization setting in the preferences. */
+     public static final String ADAPTIVE_TOOLBAR_CUSTOMIZATION_SETTINGS =
+             "Chrome.AdaptiveToolbarCustomization.Settings";
+@@ -1174,6 +1178,7 @@ public final class ChromePreferenceKeys {
+         return Arrays.asList(
+                 ADAPTIVE_TOOLBAR_CUSTOMIZATION_ENABLED,
+                 ADAPTIVE_TOOLBAR_CUSTOMIZATION_SETTINGS,
++                ADAPTIVE_TOOLBAR_EXPLICIT_CHOICE,
+                 AI_ASSISTANT_ANALYZE_ATTACHMENT_AVAILABILITY,
+                 AI_ASSISTANT_AVAILABILITY_CHECK_TIMESTAMP_MS,
+                 AI_ASSISTANT_WEB_SUMMARIZATION_AVAILABILITY,
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarPrefs.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarPrefs.java
+index f87f803111d0ceadd82be52bf4defa779ad71085..5ca1bc9db894884318ed69debc60a1d1842fd35e 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarPrefs.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/AdaptiveToolbarPrefs.java
+@@ -6,6 +6,7 @@ package org.chromium.chrome.browser.toolbar.adaptive;
+ 
+ import static org.chromium.chrome.browser.preferences.ChromePreferenceKeys.ADAPTIVE_TOOLBAR_CUSTOMIZATION_ENABLED;
+ import static org.chromium.chrome.browser.preferences.ChromePreferenceKeys.ADAPTIVE_TOOLBAR_CUSTOMIZATION_SETTINGS;
++import static org.chromium.chrome.browser.preferences.ChromePreferenceKeys.ADAPTIVE_TOOLBAR_EXPLICIT_CHOICE;
+ 
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.chrome.browser.preferences.ChromeSharedPreferences;
+@@ -46,6 +47,19 @@ public class AdaptiveToolbarPrefs {
+                         ADAPTIVE_TOOLBAR_CUSTOMIZATION_SETTINGS, AdaptiveToolbarButtonVariant.AUTO);
+     }
+ 
++    // 推荐与手选共用原偏好。窄屏只为明确选择的快捷操作预留宽度。
++    public static void saveExplicitChoice(@AdaptiveToolbarButtonVariant int action) {
++        ChromeSharedPreferences.getInstance().writeInt(ADAPTIVE_TOOLBAR_EXPLICIT_CHOICE, action);
++        saveToolbarButtonManualOverride(action);
++    }
++
++    public static boolean isExplicitChoice(@AdaptiveToolbarButtonVariant int action) {
++        return getCustomizationSetting() == action
++                && ChromeSharedPreferences.getInstance()
++                                .readInt(ADAPTIVE_TOOLBAR_EXPLICIT_CHOICE, AdaptiveToolbarButtonVariant.AUTO)
++                        == action;
++    }
++
+     /**
+      * Set customization setting.
+      * @param settings The {@link AdaptiveToolbarButtonVariant} for this Preference.
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/settings/AdaptiveToolbarSettingsFragment.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/settings/AdaptiveToolbarSettingsFragment.java
+index 93d07054a1924cb149400b7530ef0002af95bdab..c302334750e9978035fb9c9f481f50f0fff0b596 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/settings/AdaptiveToolbarSettingsFragment.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/adaptive/settings/AdaptiveToolbarSettingsFragment.java
+@@ -104,7 +104,7 @@ public class AdaptiveToolbarSettingsFragment extends ChromeBaseSettingsFragment
+                             /* behavior= */ null));
+             mRadioButtonGroup.setOnPreferenceChangeListener(
+                     (preference, newValue) -> {
+-                        AdaptiveToolbarPrefs.saveToolbarButtonManualOverride((int) newValue);
++                        AdaptiveToolbarPrefs.saveExplicitChoice((int) newValue);
+                         return true;
+                     });
+             mRadioButtonGroup.setEnabled(AdaptiveToolbarPrefs.isCustomizationPreferenceEnabled());
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index a32d6ccad7d1e3e834f372557095e243b7485cb8..44d896a131141f30d97a31bbe50340830b3edff3 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -3579,11 +3579,10 @@ public class ToolbarPhone extends ToolbarLayout
+                 && getResources().getConfiguration().screenWidthDp < 450
+                 && buttonData != null
+                 && buttonData.getButtonSpec() != null) {
+-            int action = buttonData.getButtonSpec().getButtonVariant();
+-            if (action == AdaptiveToolbarButtonVariant.NEW_TAB
+-                    || (action == AdaptiveToolbarButtonVariant.GLIC
+-                            && AdaptiveToolbarPrefs.getCustomizationSetting()
+-                                    != AdaptiveToolbarButtonVariant.GLIC)) {
++            @AdaptiveToolbarButtonVariant int action = buttonData.getButtonSpec().getButtonVariant();
++            if ((action == AdaptiveToolbarButtonVariant.NEW_TAB
++                            || action == AdaptiveToolbarButtonVariant.GLIC)
++                    && !AdaptiveToolbarPrefs.isExplicitChoice(action)) {
+                 if (mLocationBar != null) mLocationBar.hideOptionalButton();
+                 hideToolbarOptionalButton();
+                 return;

@@ -48,3 +48,19 @@ for (const [endpoint, isMac] of ['http://127.0.0.1:57212/v1', 'https://model.exa
   dom.window.close();
 }
 console.log('PASS: Mac 与普通设置页上的本机和远程配置均通过 3 项请求边界验证（真实初始化与按钮绑定）');
+
+// 同一域名的记录仍按风险与原因分开，且视图合并不写回原始日志。
+{
+  const fn = tree.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'groupPrivacyEvents');
+  const group = vm.runInNewContext(ts.transpileModule(fn.getText(tree), {
+    compilerOptions: {target: ts.ScriptTarget.ES2022},
+  }).outputText + '\ngroupPrivacyEvents');
+  const record = {kind: 'block', count: 1, domain: 'static.example.test', site: 'example.test',
+    firstTime: 4, lastTime: 6, reason: 'fixture'};
+  const rows = group([record, {...record, count: 3, firstTime: 1}, {...record, kind: 'miner'}]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].count, 4);
+  assert.equal(rows[0].firstTime, 1);
+  assert.equal(rows[1].count, 1);
+  assert.equal(record.count, 1);
+}

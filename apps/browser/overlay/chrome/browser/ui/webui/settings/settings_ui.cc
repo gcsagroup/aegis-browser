@@ -3,9 +3,12 @@
 // found in the LICENSE file.
 
 #include "chrome/browser/ui/webui/aegis/aegis_ui_handler.h"
+#include "chrome/browser/ui/webui/aegis_agent/assistant_runtime.h"
 #include "chrome/browser/ui/webui/aegis/aegis_enhancement_handler.h"
 #include "chrome/browser/ui/webui/aegis/aegis_gesture_handler.h"
 #include "chrome/grit/aegis_resources_map.h"
+#include "content/public/browser/webui_config_map.h"
+#include "url/gurl.h"
 #include "chrome/browser/ui/webui/settings/settings_ui.h"
 
 #include <stddef.h>
@@ -316,6 +319,17 @@ SettingsUI::SettingsUI(content::WebUI* web_ui)
   constexpr bool account_available = false;
 #endif
   html_source->AddBoolean("aegisLinkAvailable", account_available);
+  // 与侧栏使用同一资料及运行模式判断。实际可用性由模型服务的状态回包决定。
+  html_source->AddBoolean("aegisAssistantRuntime",
+                          aegis::assistant::IsAssistantMode() &&
+                              aegis::assistant::IsAssistantProfileSupported(profile));
+  html_source->AddBoolean(
+      "aegisAgentAvailable",
+      content::WebUIConfigMap::GetInstance().GetConfig(
+          profile, GURL("chrome-untrusted://aegis-agent/")) != nullptr);
+  html_source->AddString("aegisNetworkTitle",
+                         chinese ? (traditional ? "網路與代理" : "网络与代理")
+                                 : "Network and proxy");
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
   html_source->AddBoolean("aegisProxyAvailable", account_available);
 #else

@@ -18,7 +18,7 @@
 #include "chrome/browser/aegis/access/access_browser_request_adapter.h"
 #include "chrome/browser/aegis/access/access_navigation_retry_tab_helper.h"
 #include "chrome/browser/aegis/access/access_site_proxy_bubble_controller.h"
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 #include "chrome/browser/aegis/access/access_strict_site_proxy_mac.h"
 #endif
 #include "chrome/browser/aegis/access/access_service_coordinator.h"
@@ -96,7 +96,7 @@ aegis_access::PolicyMatchResult MatchPagePolicy(
     const aegis_access::PublishedAccessPolicySnapshot& snapshot,
     const GURL& required_source) {
   auto result = aegis_access::EvaluateRequiredSiteProxy(context, snapshot, required_source);
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   if (!required_source.is_empty() && result.effective_mode == aegis_access::AccessMode::kProxy &&
       StrictSiteProxyGroupForUrl(profile, required_source) != result.effective_proxy_group_id) {
     return {};
@@ -594,7 +594,7 @@ class BrowserContextData : public base::SupportsUserData::Data {
 
 void CloseUnattributedFactoryForProtectedPage(
     content::RenderFrameHost* frame, network::URLLoaderFactoryBuilder& builder) {
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   if (!frame) return;
   auto* tab = content::WebContents::FromRenderFrameHost(frame);
   auto* helper = tab ? AccessNavigationRetryTabHelper::FromWebContents(tab) : nullptr;
@@ -938,7 +938,7 @@ bool AccessProxyingURLLoaderFactory::CanOfferProxyRetry(
 }
 
 // static
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
 network::mojom::AegisAccessWebSocketGrantPtr
 AccessProxyingURLLoaderFactory::GrantRequiredDocumentConnection(
     content::RenderFrameHost* frame, const GURL& target) {
@@ -1329,7 +1329,7 @@ void AccessProxyingURLLoaderFactory::CreateLoaderAndStart(
 }
 
 GURL AccessProxyingURLLoaderFactory::RequiredSourceForRequest(const GURL& target) {
-#if BUILDFLAG(IS_MAC)
+#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
   if (!frame_tree_node_id_) {
     return StrictSiteProxyGroupForUrl(profile_, background_source_) ? background_source_ : GURL();
   }
@@ -1371,6 +1371,8 @@ std::optional<std::string> AccessProxyingURLLoaderFactory::SelectedLocalCoreGrou
       group.starts_with("fixed-https:")) {
     return group;
   }
+#elif BUILDFLAG(IS_WIN)
+  if (group.starts_with("fixed-https:")) return group;
 #endif
   return std::nullopt;
 }

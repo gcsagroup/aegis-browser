@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { randomBytes, createHash } from 'node:crypto';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { checkedDownloadLocation } from '../src/host/playwright-save-link.ts';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IDBFactory } from 'fake-indexeddb';
 import { ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
@@ -44,6 +46,32 @@ class DownloadFixture extends FixtureModel {
     yield { type: 'finish', reason: { kind: 'stop' } };
   }
 }
+
+test('浏览器下载可使用系统临时目录，拒绝文件及中间目录改向', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'aegis-download-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const folder = join(root, 'files');
+  await mkdir(folder);
+  const path = join(folder, 'original.pdf');
+  await writeFile(path, '本地样本');
+  const canonical = await realpath(path);
+  assert.equal((await checkedDownloadLocation(canonical)).canonical, canonical);
+  for (const invalid of [undefined, 42, 'original.pdf', canonical + '\0', canonical + 'a'.repeat(2001),
+    [dirname(canonical), '..', 'files', 'original.pdf'].join(sep)]) {
+    await assert.rejects(checkedDownloadLocation(invalid), /未确认原文件下载完成/);
+  }
+  await assert.rejects(checkedDownloadLocation(dirname(canonical)), /下载文件位置已变化/);
+  if (process.platform === 'darwin') {
+    assert.equal((await checkedDownloadLocation(canonical.replace(/^\/private\/(var|tmp)\//, '/$1/'))).canonical, canonical);
+  }
+  await symlink(folder, join(root, 'alias'), 'junction');
+  await assert.rejects(checkedDownloadLocation(join(root, 'alias', 'original.pdf')), /下载文件位置已变化/);
+  if (process.platform !== 'win32') {
+    const alias = join(folder, 'alias.pdf');
+    await symlink(path, alias);
+    await assert.rejects(checkedDownloadLocation(alias), /下载文件位置已变化/);
+  }
+});
 
 for (const kind of ['attachment', 'inline', 'button', 'stopping-click', 'stopping-download', 'storing'] as const) test(
   `official original-file delivery: ${kind}`, { skip: !process.env.AEGIS_TEST_PLAYWRIGHT_EXECUTABLE, timeout: 45_000 }, async t => {

@@ -1,0 +1,2119 @@
+From 4ebdff44ac03c1f9fa1b6169ad5a461f229d4b56 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 04:15:53 +0800
+Subject: [PATCH] =?UTF-8?q?=E4=BF=AE=E5=A4=8D=E7=BB=9F=E4=B8=80=E9=AA=8C?=
+ =?UTF-8?q?=E6=94=B6=E5=8F=91=E7=8E=B0=E7=9A=84=E7=95=8C=E9=9D=A2=E9=97=AE?=
+ =?UTF-8?q?=E9=A2=98?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../aegis/aegis_phish_blocking_page.cc        |   3 +-
+ chrome/browser/aegis/aegis_service.cc         |   3 +-
+ .../aegis/agent/aegis_agent_service.cc        | 122 ++++--
+ .../agent/aegis_agent_service_unittest.cc     |  13 +-
+ chrome/browser/aegis/agent/agent_execution.cc | 355 +++++++++++-------
+ chrome/browser/aegis/agent/agent_execution.h  |  20 +-
+ .../aegis/agent/agent_execution_unittest.cc   |  57 ++-
+ .../aegis/agent/agent_monitor_summary.cc      |   3 +-
+ .../agent/agent_monitor_summary_unittest.cc   |   2 +-
+ chrome/browser/aegis/agent/agent_planner.cc   | 111 ++++--
+ chrome/browser/aegis/agent/agent_planner.h    |  21 +-
+ .../aegis/agent/agent_planner_unittest.cc     |  25 ++
+ chrome/browser/aegis/agent/agent_research.cc  |  85 +++--
+ chrome/browser/aegis/agent/agent_research.h   |   6 +-
+ .../aegis/agent/agent_research_unittest.cc    |  18 +-
+ chrome/browser/aegis/summary_policy.cc        |   3 +-
+ .../browser/aegis/summary_policy_unittest.cc  |   9 +
+ chrome/browser/resources/aegis/aegis.ts       | 144 +++----
+ chrome/browser/resources/aegis/markdown.js    |  11 +
+ 19 files changed, 677 insertions(+), 334 deletions(-)
+
+diff --git a/chrome/browser/aegis/aegis_phish_blocking_page.cc b/chrome/browser/aegis/aegis_phish_blocking_page.cc
+index 8495e74684453bcb4df37ba698efe69a76f48478..92acd61fbb623dd8c2d17c8623558614b696355e 100644
+--- a/chrome/browser/aegis/aegis_phish_blocking_page.cc
++++ b/chrome/browser/aegis/aegis_phish_blocking_page.cc
+@@ -293,7 +293,8 @@ void AegisPhishBlockingPage::PopulateInterstitialStrings(
+ 
+   const std::string locale = g_browser_process->GetApplicationLocale();
+   const bool zh = IsChineseLocale(locale);
+-  const bool tw = locale.starts_with("zh-TW") || locale.starts_with("zh-HK");
++  const bool tw = locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++                  locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
+   const std::u16string score_text =
+       base::UTF8ToUTF16(base::NumberToString(assessment_.score));
+ 
+diff --git a/chrome/browser/aegis/aegis_service.cc b/chrome/browser/aegis/aegis_service.cc
+index 7762d3bbed1f1b754bc4932dd819e90623eac9c9..ed76f9c9889f7b360f38c3dc7ca85f84a1c1c0d8 100644
+--- a/chrome/browser/aegis/aegis_service.cc
++++ b/chrome/browser/aegis/aegis_service.cc
+@@ -1810,7 +1810,8 @@ void AegisService::OnMinerSignals(std::string document_id,
+ namespace {
+ 
+ std::string NormalizeLocale(const std::string& locale) {
+-  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
++  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
+     return "zh-TW";
+   }
+   if (locale.starts_with("zh")) {
+diff --git a/chrome/browser/aegis/agent/aegis_agent_service.cc b/chrome/browser/aegis/agent/aegis_agent_service.cc
+index ea8dd1f1d62d5db4802d42602197192e7c9eaea8..233a27ff66edd885a26d0b74b22b5db2a46f50ac 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_service.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_service.cc
+@@ -93,6 +93,19 @@ bool AreAgentSystemNotificationsAllowed(const Profile* profile) {
+ 
+ namespace {
+ 
++std::string_view AgentBrowserLocale() {
++  if (!g_browser_process) {
++    return "en";
++  }
++  return g_browser_process->GetApplicationLocale();
++}
++
++const char* AgentBrowserText(const char* simplified,
++                             const char* english,
++                             const char* traditional) {
++  return AgentUiText(AgentBrowserLocale())(simplified, english, traditional);
++}
++
+ constexpr base::TimeDelta kInvocationContextTtl = base::Minutes(5);
+ constexpr base::TimeDelta kUnfinishedTaskRetention = base::Days(7);
+ constexpr base::TimeDelta kCompletedTaskRetention = base::Days(30);
+@@ -1792,7 +1805,7 @@ void AegisAgentService::RequestPlanAttempt(const std::string& task_id,
+ 
+   if (repair_attempt == 0) {
+     auto native_plan = BuildBrowserDownloadCancellationPlan(
+-        task->goal(), task->scope(), tool_registry_);
++        task->goal(), task->scope(), tool_registry_, AgentBrowserLocale());
+     if (native_plan) {
+       std::string plan_error;
+       if (!AcceptModelPlan(task_id, *native_plan, &plan_error)) {
+@@ -2329,7 +2342,10 @@ bool AegisAgentService::CompleteFinalUserTakeover(
+   browser_tools_.ForgetTask(task_id, /*preserve_bookmark_undo=*/true);
+   AgentCompletionSummary completion{
+       .outcome = "completed",
+-      .summary = "自动化步骤已完成；最终操作由用户接管并确认。"};
++      .summary = AgentBrowserText(
++          "自动化步骤已完成；最终操作由用户接管并确认。",
++          "Automated steps completed. You took control and confirmed the final action.",
++          "自動化步驟已完成。使用者已接管並確認最後的操作。")};
+   FinishRuntime(task_id, true, std::string(), std::move(completion));
+   return true;
+ }
+@@ -2396,8 +2412,12 @@ void AegisAgentService::RequestNextModelTurn(const std::string& task_id) {
+     // 原生读取失败不交给模型猜测。仍使用已冻结的来源和实际成功的观察。
+     AgentCompletionSummary draft;
+     draft.outcome = "partial";
+-    draft.summary = "部分来源不可读取";
+-    draft.unfinished_items = {"来源读取未全部完成"};
++    draft.summary =
++        AgentBrowserText("部分来源不可读取", "Some sources could not be read",
++                         "部分來源無法讀取");
++    draft.unfinished_items = {AgentBrowserText("来源读取未全部完成",
++                                               "Not all sources were read",
++                                               "來源讀取尚未全部完成")};
+     const auto selected = research_selections_.find(task_id);
+     const auto record =
+         selected == research_selections_.end()
+@@ -2405,7 +2425,8 @@ void AegisAgentService::RequestNextModelTurn(const std::string& task_id) {
+             : BuildAgentResearchRecord(*task, draft, runtime.evidence_history,
+                                        selected->second);
+     auto partial =
+-        record ? BuildPartialResearchCompletion(*record) : std::nullopt;
++        record ? BuildPartialResearchCompletion(*record, AgentBrowserLocale())
++               : std::nullopt;
+     if (!partial) {
+       Transition(task_id, AgentTaskState::kFailed, "未取得可保存的研究正文");
+       FinishRuntime(task_id, false, "所选来源没有可核对的正文", std::nullopt);
+@@ -3704,8 +3725,10 @@ void AegisAgentService::FinishValidatedRuntimeCompletion(
+   if (monitoring && completion.outcome == "completed") {
+     completion.outcome = "monitoring";
+     if (!AgentGoalRequestsTranslation(task->goal())) {
+-      completion.summary =
+-          "计划步骤已完成；浏览器会在运行期间按已同意的计划继续监控。";
++      completion.summary = AgentBrowserText(
++          "计划步骤已完成；浏览器会在运行期间按已同意的计划继续监控。",
++          "Planned steps completed. Monitoring will continue as approved while the browser is running.",
++          "計畫步驟已完成。瀏覽器執行期間會依已同意的計畫繼續監控。");
+     }
+   }
+   if (!Transition(task_id, AgentTaskState::kVerifying,
+@@ -3745,11 +3768,16 @@ bool AegisAgentService::FinishWithBrowserVerifiedFallback(
+       task->network_requests_used() >= task->scope().budgets.max_network_requests;
+   AgentCompletionSummary completion{
+       .outcome = "completed",
+-      .summary = model_budget_exhausted
+-                     ? "计划中的浏览器操作均已完成并通过核对。最终模型请求预算"
+-                       "已耗尽，已保留浏览器核对结果。"
+-                     : "计划中的浏览器操作均已完成并通过核对。AI 最终整理格式"
+-                       "不正确，已保留浏览器核对结果。"};
++      .summary =
++          model_budget_exhausted
++              ? AgentBrowserText(
++                    "计划中的浏览器操作均已完成并通过核对。最终模型请求预算已耗尽，已保留浏览器核对结果。",
++                    "The browser completed and verified all planned actions. The final model request budget was exhausted. The browser kept the verified results.",
++                    "瀏覽器已完成並核對計畫中的所有操作。最終模型請求額度已用完，已保留瀏覽器核對結果。")
++              : AgentBrowserText(
++                    "计划中的浏览器操作均已完成并通过核对。AI 最终整理格式不正确，已保留浏览器核对结果。",
++                    "The browser completed and verified all planned actions. The final AI response had an invalid format. The browser kept the verified results.",
++                    "瀏覽器已完成並核對計畫中的所有操作。AI 最終回覆格式不正確，已保留瀏覽器核對結果。")};
+   base::flat_set<std::string> verified_urls;
+   for (const AgentExecutionEvidence& evidence :
+        runtime_it->second->evidence_history) {
+@@ -3773,24 +3801,38 @@ bool AegisAgentService::FinishWithBrowserVerifiedFallback(
+                           [](const auto& monitor) { return monitor.enabled; });
+   if (AgentGoalRequestsTranslation(task->goal())) {
+     completion.outcome = "partial";
+-    completion.summary = "已保留浏览器读取来源，但尚未确认译文的目标语言、"
+-                         "忠实性及完整性，不能认定翻译完成。";
+-    completion.unfinished_items.push_back("尚未交付经过复核的完整忠实译文。");
++    completion.summary = AgentBrowserText(
++        "已保留浏览器读取来源，但尚未确认译文的目标语言、忠实性及完整性，不能认定翻译完成。",
++        "The browser kept the sources. The target language, accuracy and coverage of the translation are unverified. Translation is incomplete.",
++        "已保留瀏覽器讀取的來源，但尚未確認譯文的目標語言、忠實性及完整性，不能認定翻譯完成。");
++    completion.unfinished_items.push_back(
++        AgentBrowserText("尚未交付经过复核的完整忠实译文。",
++                         "A complete, verified translation is still needed.",
++                         "尚未提供經過複核的完整忠實譯文。"));
+   } else if (monitoring) {
+     completion.outcome = "monitoring";
+-    completion.summary =
+-        "计划步骤已完成；浏览器会在运行期间按已同意的计划继续监控。";
++    completion.summary = AgentBrowserText(
++        "计划步骤已完成；浏览器会在运行期间按已同意的计划继续监控。",
++        "Planned steps completed. Monitoring will continue as approved while the browser is running.",
++        "計畫步驟已完成。瀏覽器執行期間會依已同意的計畫繼續監控。");
+   } else if (task->scope().selected_pages_research ||
+              AgentTaskRequiresPageEvidence(task->goal(), task->scope())) {
+     // 读到正文只证明浏览器操作成功，不证明模型已交付用户要求的内容结果。
+     completion.outcome = "partial";
+-    completion.summary = model_budget_exhausted
+-                             ? "已读取并核对网页内容，但最终模型请求预算已耗尽，"
+-                               "尚未完成内容整理。已保留读取来源。"
+-                             : "已读取并核对网页内容，但 AI 最终结果格式连续两次"
+-                               "不正确，尚未完成内容整理。已保留读取来源。";
+-    completion.unfinished_items.push_back(
+-        "AI 最终说明未完成；请先查看已核对的浏览器回执及来源。");
++    completion.summary =
++        model_budget_exhausted
++            ? AgentBrowserText(
++                  "已读取并核对网页内容，但最终模型请求预算已耗尽，尚未完成内容整理。已保留读取来源。",
++                  "The browser read and verified the page. The final model request budget was exhausted. The summary is incomplete and the sources were kept.",
++                  "已讀取並核對網頁內容，但最終模型請求額度已用完，尚未完成內容整理。已保留讀取來源。")
++            : AgentBrowserText(
++                  "已读取并核对网页内容，但 AI 最终结果格式连续两次不正确，尚未完成内容整理。已保留读取来源。",
++                  "The browser read and verified the page. The AI response format was invalid twice. The summary is incomplete and the sources were kept.",
++                  "已讀取並核對網頁內容，但 AI 最終結果格式連續兩次不正確，尚未完成內容整理。已保留讀取來源。");
++    completion.unfinished_items.push_back(AgentBrowserText(
++        "AI 最终说明未完成；请先查看已核对的浏览器回执及来源。",
++        "The final AI summary is incomplete. See the verified browser results and sources.",
++        "AI 最終說明尚未完成。請先查看已核對的瀏覽器紀錄及來源。"));
+   }
+   if (!Transition(
+           task_id, AgentTaskState::kVerifying,
+@@ -3818,27 +3860,28 @@ void AegisAgentService::FinishRuntime(
+     return;
+   }
+   if (ok && completion) {
+-    NormalizeAgentBookmarkCheckCompletion(&*completion,
+-                                          it->second->evidence_history,
+-                                          it->second->translation_review_passed);
++    const auto ui_locale = AgentBrowserLocale();
++    NormalizeAgentBookmarkCheckCompletion(
++        &*completion, it->second->evidence_history,
++        it->second->translation_review_passed, ui_locale);
+     if (const auto* task = GetTask(task_id)) {
+       NormalizeAgentResearchSaveContent(&*completion, *task);
+       if (const auto selected = research_selections_.find(task_id);
+           selected != research_selections_.end()) {
+         NormalizeAgentResearchComparison(&*completion, *task,
+                                          it->second->evidence_history,
+-                                         selected->second);
++                                         selected->second, ui_locale);
+       }
+-      NormalizeAgentBookmarkApplyCompletion(&*completion, *task,
+-                                            it->second->evidence_history);
++      NormalizeAgentBookmarkApplyCompletion(
++          &*completion, *task, it->second->evidence_history, ui_locale);
+       NormalizeAgentTabGroupCompletion(&*completion, *task,
+-                                       it->second->evidence_history);
++                                       it->second->evidence_history, ui_locale);
+       NormalizeAgentTabCloseCompletion(&*completion, *task,
+-                                       it->second->evidence_history);
++                                       it->second->evidence_history, ui_locale);
+       NormalizeAgentDownloadCompletion(&*completion, task->goal(),
+                                        task->scope(),
+                                        it->second->download_history,
+-                                       it->second->evidence_history);
++                                       it->second->evidence_history, ui_locale);
+     }
+   }
+   auto download_evidence =
+@@ -3897,7 +3940,8 @@ void AegisAgentService::FinishRuntime(
+   }
+   if (ok && completion) {
+     if (const auto* task = GetTask(task_id)) {
+-      UpdateAgentResearchSaveCompletion(&*completion, *task, false);
++      UpdateAgentResearchSaveCompletion(&*completion, *task, false,
++                                        AgentBrowserLocale());
+     }
+     completion_summaries_[task_id] = *completion;
+   } else {
+@@ -4069,7 +4113,8 @@ void AegisAgentService::SaveResearch(const std::string& task_id,
+           auto completion = service->completion_summaries_.find(id);
+           const auto* task = service->GetTask(id);
+           if (task && completion != service->completion_summaries_.end()) {
+-            UpdateAgentResearchSaveCompletion(&completion->second, *task, true);
++            UpdateAgentResearchSaveCompletion(&completion->second, *task, true,
++                                              AgentBrowserLocale());
+           }
+         }
+         std::move(done).Run(std::move(error));
+@@ -6005,7 +6050,10 @@ void AegisAgentService::OnToolExecuted(const std::string& task_id,
+     // 撤销已经通过快照回读，不能继续把旧的整理结果当作当前状态。
+     AgentCompletionSummary restored;
+     restored.outcome = "completed";
+-    restored.summary = "已撤销本次收藏整理，浏览器已核对恢复后的原始收藏树。";
++    restored.summary = AgentBrowserText(
++        "已撤销本次收藏整理，浏览器已核对恢复后的原始收藏树。",
++        "Bookmark changes undone. The browser verified the restored bookmarks.",
++        "已復原本次書籤整理，瀏覽器已核對復原後的書籤樹狀結構。");
+     completion_summaries_[task_id] = std::move(restored);
+     task->RecordEvent("收藏整理已撤销", "原始收藏树已回读核对");
+   }
+@@ -6096,7 +6144,7 @@ bool AegisAgentService::TryReadOnlyPlanningRecovery(const std::string& task_id,
+     return false;
+   }
+   std::optional<AgentModelEvent> recovery = BuildBrowserReadOnlyRecoveryPlan(
+-      task->goal(), task->scope(), tool_registry_);
++      task->goal(), task->scope(), tool_registry_, AgentBrowserLocale());
+   if (!recovery) {
+     *error = "no safe read-only planning recovery is available";
+     return false;
+diff --git a/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc b/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
+index 7f24d2e8e9531c504c59fdc51f79158ff3f56f12..cac743cf58f11a28fd5471b68971ec17de2f1bb5 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_service_unittest.cc
+@@ -2083,7 +2083,11 @@ TEST_F(AegisAgentServiceTest,
+   ASSERT_TRUE(run_result.Get<2>());
+   EXPECT_EQ(run_result.Get<2>()->outcome, "completed");
+   EXPECT_THAT(run_result.Get<2>()->summary,
+-              HasSubstr("浏览器操作均已完成并通过核对"));
++              HasSubstr(AgentUiText(
++                  TestingBrowserProcess::GetGlobal()->GetApplicationLocale())(
++                  "浏览器操作均已完成并通过核对",
++                  "completed and verified all planned actions",
++                  "瀏覽器已完成並核對計畫中的所有操作")));
+   EXPECT_TRUE(run_result.Get<2>()->source_urls.empty());
+   EXPECT_EQ(task->state(), AgentTaskState::kCompleted);
+   EXPECT_EQ(task->model_calls_used(), 3);
+@@ -2448,7 +2452,12 @@ TEST_F(AegisAgentServiceTest,
+     const auto* summary = service->GetCompletionSummary(task->id());
+     ASSERT_TRUE(summary);
+     if (scenario == 0) {
+-      EXPECT_THAT(summary->summary, HasSubstr("已撤销本次收藏整理"));
++      EXPECT_THAT(
++          summary->summary,
++          HasSubstr(AgentUiText(
++              TestingBrowserProcess::GetGlobal()->GetApplicationLocale())(
++              "已撤销本次收藏整理", "Bookmark changes undone",
++              "已復原本次書籤整理")));
+     } else {
+       EXPECT_EQ(summary->summary, "原整理已完成");
+     }
+diff --git a/chrome/browser/aegis/agent/agent_execution.cc b/chrome/browser/aegis/agent/agent_execution.cc
+index afd7141686af33a7ad47599dfb6703419c319fa4..1e743ece4fac290c9639836150de99667a18d272 100644
+--- a/chrome/browser/aegis/agent/agent_execution.cc
++++ b/chrome/browser/aegis/agent/agent_execution.cc
+@@ -225,31 +225,42 @@ base::DictValue BookmarkPreviewEvidence(const AgentToolResult &result) {
+   return preview;
+ }
+ 
+-std::string BookmarkPreviewSummary(const base::DictValue &preview) {
+-  std::string summary = "按浏览器现有分类规则生成 " +
+-                        base::NumberToString(*preview.FindInt("move_count")) +
+-                        " 条本地收藏的整理预览，尚未应用修改。";
++std::string BookmarkPreviewSummary(const base::DictValue& preview,
++                                   const AgentUiText& ui) {
++  std::string summary =
++      ui("按浏览器现有分类规则生成 ",
++         "Local bookmarks in this preview: ", "依瀏覽器現有分類規則建立 ") +
++      base::NumberToString(*preview.FindInt("move_count")) +
++      ui(" 条本地收藏的整理预览，尚未应用修改。",
++         ". The preview uses the current browser rules. No changes have been applied.",
++         " 筆本機書籤的整理預覽，尚未套用變更。");
+   for (const auto &value : *preview.FindList("bookmark_preview_categories")) {
+     const auto &category = value.GetDict();
+-    summary += "\n" + *category.FindString("category") + "：" +
++    summary += "\n" + *category.FindString("category") + ui("：", ": ", "：") +
+                base::NumberToString(*category.FindInt("count")) +
+-               " 条。代表标题：";
++               ui(" 条。代表标题：", ". Sample titles: ", " 筆。代表標題：");
+     for (const auto &title : *category.FindList("sample_titles")) {
+       // JSON 引号保留真实标题边界，标题内的换行不能伪装成新的统计行。
+       summary += BoundedJson(title, std::numeric_limits<size_t>::max()) + " ";
+     }
+     if (category.FindBool("samples_omitted") == true) {
+-      summary += "（其余样本已省略）";
++      summary += ui("（其余样本已省略）", "(Other samples omitted)",
++                    "（已省略其他範例）");
+     }
+     if (category.FindBool("sample_titles_truncated") == true) {
+-      summary += "（长标题仅显示开头，其余文字已省略）";
++      summary += ui("（长标题仅显示开头，其余文字已省略）",
++                    "(Long titles are shortened)",
++                    "（長標題僅顯示開頭，已省略其餘文字）");
+     }
+   }
+   if (preview.FindBool("bookmark_preview_categories_omitted") == true) {
+-    summary += "\n共有 " +
+-               base::NumberToString(
+-                   *preview.FindInt("bookmark_preview_category_count")) +
+-               " 个类别；部分类别及其样本已省略，以上不是完整明细。";
++    summary +=
++        ui("\n共有 ", "\nTotal categories: ", "\n共有 ") +
++        base::NumberToString(
++            *preview.FindInt("bookmark_preview_category_count")) +
++        ui(" 个类别；部分类别及其样本已省略，以上不是完整明细。",
++           ". Some categories and samples are omitted. This is a partial list.",
++           " 個類別。已省略部分類別及其範例，以上為部分明細。");
+   }
+   return summary;
+ }
+@@ -1859,13 +1870,18 @@ void NormalizeAgentResearchSaveContent(AgentCompletionSummary *completion,
+   }
+ }
+ 
+-void UpdateAgentResearchSaveCompletion(AgentCompletionSummary *completion,
+-                                       const AgentTask &task, bool saved) {
++void UpdateAgentResearchSaveCompletion(AgentCompletionSummary* completion,
++                                       const AgentTask& task,
++                                       bool saved,
++                                       std::string_view ui_locale) {
++  const AgentUiText ui(ui_locale, task.goal());
+   if (!completion || !task.scope().selected_pages_research) {
+     return;
+   }
+-  constexpr std::string_view pending =
+-      "研究结果尚未保存；请点击“加密保存研究”，等待浏览器确认。";
++  const std::string_view pending = ui(
++      "研究结果尚未保存；请点击“加密保存研究”，等待浏览器确认。",
++      "The research is not saved yet. Select Save encrypted research and wait for confirmation.",
++      "研究結果尚未儲存。請按「加密儲存研究」，並等候瀏覽器確認。");
+   if (saved) {
+     const auto item = std::ranges::find(completion->unfinished_items, pending);
+     if (item != completion->unfinished_items.end()) {
+@@ -1886,10 +1902,13 @@ void UpdateAgentResearchSaveCompletion(AgentCompletionSummary *completion,
+ }
+ 
+ void NormalizeAgentDownloadCompletion(
+-    AgentCompletionSummary *completion, std::string_view user_goal,
+-    const AgentTaskScope &scope,
++    AgentCompletionSummary* completion,
++    std::string_view user_goal,
++    const AgentTaskScope& scope,
+     base::span<const AgentExecutionEvidence> history,
+-    base::span<const AgentExecutionEvidence> page_history) {
++    base::span<const AgentExecutionEvidence> page_history,
++    std::string_view ui_locale) {
++  const AgentUiText ui(ui_locale, user_goal);
+   if (!completion) {
+     return;
+   }
+@@ -1904,22 +1923,10 @@ void NormalizeAgentDownloadCompletion(
+        lower_goal.contains("證明") || lower_goal.contains("is this") ||
+        lower_goal.contains("is it") || lower_goal.contains("verify"));
+   if (identity_question) {
+-    completion->summary =
+-        base::IsStringASCII(user_goal)
+-            ? "The available page and link evidence does not independently "
+-              "verify "
+-              "the publisher's official identity. Page claims, a matching "
+-              "domain "
+-              "or file name are insufficient. This evidence does not establish "
+-              "that a file was downloaded or installed."
+-        : (user_goal.contains("證據") || user_goal.contains("屬於"))
+-            ? "現有頁面和連結證據不足以獨立確認發佈者的官方身分。頁面聲明、相同"
+-              "網域"
+-              "或檔名不能單獨證明官方身分。這些證據也不表示檔案已下載或安裝。"
+-            : "现有页面和链接证据不足以独立确认发布者的官方身份。页面声明、相同"
+-              "域名"
+-              "或文件名不能单独证明官方身份。这些证据也不表示文件已下载或安装"
+-              "。";
++    completion->summary = ui(
++        "现有页面和链接证据不足以独立确认发布者的官方身份。页面声明、相同域名或文件名不能单独证明官方身份。这些证据也不表示文件已下载或安装。",
++        "The available page and link evidence does not independently verify the publisher's official identity. Page claims, a matching domain or file name are insufficient. This evidence does not establish that a file was downloaded or installed.",
++        "現有頁面和連結證據不足以獨立確認發佈者的官方身分。頁面聲明、相同網域或檔名不能單獨證明官方身分。這些證據也不表示檔案已下載或安裝。");
+     // 是否官方与筛选安装包是不同目标，不把广告页自身当成待下载候选。
+     return;
+   }
+@@ -1954,16 +1961,24 @@ void NormalizeAgentDownloadCompletion(
+     }
+     completion->outcome = "partial";
+     completion->summary =
+-        links.empty() ? "已读取页面，但尚未找到可保留的候选链接。未发起下载。"
+-                      : "已保留页面中实际读取到的候选链接，尚未完成目标文件的筛"
+-                        "选；未发起下载。";
++        links.empty()
++            ? ui("已读取页面，但尚未找到可保留的候选链接。未发起下载。",
++                 "The page was read, but no suitable links were found. No download started.",
++                 "已讀取網頁，尚未找到可保留的候選連結。未開始下載。")
++            : ui("已保留页面中实际读取到的候选链接，尚未完成目标文件的筛选；未发起下载。",
++                 "The browser kept the links it found on the page. The target file has yet to be selected. No download started.",
++                 "已保留網頁上實際讀取的候選連結，尚未完成目標檔案的篩選。未開始下載。");
+     for (const auto &link : links) {
+       completion->summary += "\n" + link;
+     }
+-    completion->summary +=
+-        "\n发布者、版本和签名未独立核验；页面自称官方不足以证明官方身份。";
+-    completion->unfinished_items.push_back(
+-        "尚需核对候选链接是否符合所需产品、平台和架构；无需下载文件。");
++    completion->summary += ui(
++        "\n发布者、版本和签名未独立核验；页面自称官方不足以证明官方身份。",
++        "\nThe publisher, version and signature have not been independently verified. A claim on the page alone cannot establish the publisher’s identity.",
++        "\n發佈者、版本和簽章尚未經獨立驗證。網頁自稱官方並不足以證明其官方身分。");
++    completion->unfinished_items.push_back(ui(
++        "尚需核对候选链接是否符合所需产品、平台和架构；无需下载文件。",
++        "Check whether the links match the requested product, platform and architecture. No download is needed.",
++        "請核對候選連結是否符合所需產品、平台和架構。無須下載檔案。"));
+     return;
+   }
+   const auto *state = fields.FindString("state");
+@@ -1971,50 +1986,78 @@ void NormalizeAgentDownloadCompletion(
+   const auto *safe = fields.FindString("safe_and_complete");
+   bool achieved = false;
+   if (state && *state == "cancelled") {
+-    completion->summary = "浏览器下载记录确认：文件下载已取消。";
++    completion->summary =
++        ui("浏览器下载记录确认：文件下载已取消。",
++           "The browser confirms that the download was canceled.",
++           "瀏覽器下載紀錄已確認檔案下載已取消。");
+     achieved = true;
+   } else if (state && *state == "complete" && verified && *verified == "yes" &&
+              safe && *safe == "yes") {
+-    completion->summary =
+-        "浏览器已确认文件下载完成，完整文件仍在且无浏览器危险标记。";
++    completion->summary = ui(
++        "浏览器已确认文件下载完成，完整文件仍在且无浏览器危险标记。",
++        "The browser confirmed that the download finished. The complete file is still present and the browser has not flagged it as dangerous.",
++        "瀏覽器已確認下載完成，完整檔案仍在，且瀏覽器未將其標示為危險。");
+     achieved = true;
+     if (const auto *integrity = fields.FindString("integrity");
+         integrity && *integrity == "match") {
+-      completion->summary += "实际 SHA-256 与提供的预期摘要一致。";
++      completion->summary += ui("实际 SHA-256 与提供的预期摘要一致。",
++                                " The SHA-256 hash matches the expected value.",
++                                "實際 SHA-256 與提供的預期摘要相符。");
+     } else {
+-      completion->summary +=
+-          "未提供预期摘要，不能据此确认文件来源或预期完整性。";
++      completion->summary += ui(
++          "未提供预期摘要，不能据此确认文件来源或预期完整性。",
++          " No expected hash was provided, so the file’s origin and integrity cannot be confirmed from this result.",
++          "未提供預期摘要，無法據此確認檔案來源或預期完整性。");
+     }
+     if (const auto *hash = fields.FindString("sha256")) {
+-      completion->summary += "\nSHA-256：" + *hash;
++      completion->summary +=
++          ui("\nSHA-256：", "\nSHA-256: ", "\nSHA-256：") + *hash;
+     }
+   } else if (state && *state == "in_progress") {
+-    completion->summary =
+-        "浏览器已确认下载开始，但尚未取得完成或取消的原生回执。";
++    completion->summary = ui(
++        "浏览器已确认下载开始，但尚未取得完成或取消的原生回执。",
++        "The browser confirmed that the download started. It has yet to confirm completion or cancellation.",
++        "瀏覽器已確認下載開始，尚未取得完成或取消的紀錄。");
+   } else if (state) {
+-    completion->summary =
+-        "浏览器下载记录未通过完整性核验，不能认定下载任务完成。";
++    completion->summary = ui(
++        "浏览器下载记录未通过完整性核验，不能认定下载任务完成。",
++        "The browser’s download record failed the integrity check. Completion could not be confirmed.",
++        "瀏覽器下載紀錄未通過完整性驗證，無法確認下載已完成。");
+   } else {
+-    completion->summary = requests_transfer
+-                              ? "已读取页面；尚无原生回执证明下载已经开始。"
+-                              : "已找到待核对的候选链接，未发起下载。";
++    completion->summary =
++        requests_transfer
++            ? ui("已读取页面；尚无原生回执证明下载已经开始。",
++                 "The page was read. The browser has yet to confirm that the download started.",
++                 "已讀取網頁，瀏覽器尚未確認下載已開始。")
++            : ui("已找到待核对的候选链接，未发起下载。",
++                 "A link was found for review. No download started.",
++                 "已找到待核對的候選連結，未開始下載。");
+     if (const auto *candidate = fields.FindString("candidate_url")) {
+-      completion->summary += "\n待核对的候选链接：" + *candidate;
++      completion->summary += ui("\n待核对的候选链接：",
++                                "\nLink to review: ", "\n待核對的候選連結：") +
++                             *candidate;
+     }
+     if (const auto *source = fields.FindString("source_url")) {
+-      completion->summary += "\n来源页面：" + *source;
++      completion->summary +=
++          ui("\n来源页面：", "\nSource page: ", "\n來源網頁：") + *source;
+     }
+-    completion->summary += "\n页面声明或相同域名不足以证明官方身份。";
++    completion->summary += ui(
++        "\n页面声明或相同域名不足以证明官方身份。",
++        "\nA claim on the page or a matching domain alone cannot establish an official identity.",
++        "\n網頁聲明或相同網域不足以證明官方身分。");
+     achieved = fields.contains("candidate_url") && !requests_transfer;
+   }
+-  completion->summary +=
+-      "\n发布者、仓库、版本和签名未独立核验；没有安装或运行文件的证据。";
++  completion->summary += ui(
++      "\n发布者、仓库、版本和签名未独立核验；没有安装或运行文件的证据。",
++      "\nThe publisher, repository, version and signature have not been independently verified. There is no evidence that the file was installed or run.",
++      "\n發佈者、存放庫、版本和簽章尚未經獨立驗證。沒有證據顯示檔案已安裝或執行。");
+   // 保留模型报告的未完成项；原生回执不会替它完成其他用户目标。
+   if (!achieved) {
+     completion->outcome = "partial";
+-    completion->unfinished_items.push_back(
+-        "下载目标尚未完成：请重试实际下载，批准具体文件后等待浏览器确认；"
+-        "仅找到链接或读到页面不能算下载完成。");
++    completion->unfinished_items.push_back(ui(
++        "下载目标尚未完成：请重试实际下载，批准具体文件后等待浏览器确认；仅找到链接或读到页面不能算下载完成。",
++        "The download is incomplete. Retry the download, approve the specific file and wait for the browser to confirm completion. Finding a link or reading a page alone does not confirm a download.",
++        "下載尚未完成。請重新下載，核准指定檔案後等候瀏覽器確認。僅找到連結或讀取網頁無法確認下載完成。"));
+   }
+ }
+ 
+@@ -2149,8 +2192,11 @@ void NormalizeAgentSummarySourceLabels(
+ }
+ 
+ void NormalizeAgentTabGroupCompletion(
+-    AgentCompletionSummary *completion, const AgentTask &task,
+-    base::span<const AgentExecutionEvidence> history) {
++    AgentCompletionSummary* completion,
++    const AgentTask& task,
++    base::span<const AgentExecutionEvidence> history,
++    std::string_view ui_locale) {
++  const AgentUiText ui(ui_locale, task.goal());
+   const auto &scope = task.scope();
+   if (!completion || !scope.AllowsTool("tab.group")) {
+     return;
+@@ -2173,21 +2219,31 @@ void NormalizeAgentTabGroupCompletion(
+       }
+     }
+   }
+-  completion->summary = valid ? "浏览器已回读确认：将 " +
+-                                    base::NumberToString(ids.size()) +
+-                                    " 个已授权标签放入了一个组。"
+-                              : "浏览器尚未取得完整的标签分组回执。";
++  completion->summary =
++      valid ? ui("浏览器已回读确认：将 ",
++                 "The browser verified the new group. Authorized tabs added: ",
++                 "瀏覽器已確認將 ") +
++                  base::NumberToString(ids.size()) +
++                  ui(" 个已授权标签放入了一个组。", ".",
++                     " 個已授權的分頁加入同一群組。")
++            : ui("浏览器尚未取得完整的标签分组回执。",
++                 "The browser could not fully verify the tab group.",
++                 "瀏覽器尚未取得完整的分頁群組紀錄。");
+   if (!valid || !scope.selected_tab_group || ids != scope.allowed_tab_ids) {
+     completion->outcome = "partial";
+-    completion->unfinished_items.push_back(
+-        "尚未确认覆盖目标中的全部标签。请在研究工作台勾选要分组的网页，再点击分"
+-        "组。");
++    completion->unfinished_items.push_back(ui(
++        "尚未确认覆盖目标中的全部标签。请在研究工作台勾选要分组的网页，再点击分组。",
++        "The browser could not confirm that every requested tab was included. Select the pages in the research workspace, then choose Group.",
++        "尚無法確認是否涵蓋所有目標分頁。請在研究工作區勾選要加入群組的網頁，再按下分組。"));
+   }
+ }
+ 
+ void NormalizeAgentTabCloseCompletion(
+-    AgentCompletionSummary* completion, const AgentTask& task,
+-    base::span<const AgentExecutionEvidence> history) {
++    AgentCompletionSummary* completion,
++    const AgentTask& task,
++    base::span<const AgentExecutionEvidence> history,
++    std::string_view ui_locale) {
++  const AgentUiText ui(ui_locale, task.goal());
+   if (!completion || !AgentGoalRequestsTabClose(task.goal())) {
+     return;
+   }
+@@ -2216,11 +2272,14 @@ void NormalizeAgentTabCloseCompletion(
+       break;
+     }
+   }
+-  const bool english = base::IsStringASCII(task.goal());
+-  completion->summary = valid
+-      ? (english ? "Browser verified closed tabs: " : "浏览器已回读确认关闭标签页：") +
+-            base::NumberToString(closed.size())
+-      : (english ? "Tab closure is not fully verified." : "标签关闭尚未完成原生回读核验。");
++  completion->summary =
++      valid ? ui("浏览器已回读确认关闭标签页：",
++                 "Tabs confirmed closed by the browser: ",
++                 "瀏覽器已確認關閉的分頁數：") +
++                  base::NumberToString(closed.size())
++            : ui("标签关闭尚未完成原生回读核验。",
++                 "The browser has not fully verified tab closure.",
++                 "瀏覽器尚未完整確認分頁已關閉。");
+   // 混合任务不再保留可能包含旧标签状态的模型正文，也不擅自宣称全部完成。
+   const bool mixed = std::ranges::any_of(history, [](const auto& item) {
+     return item.tool_name != "tab.list" && item.tool_name != "tab.close";
+@@ -2228,14 +2287,18 @@ void NormalizeAgentTabCloseCompletion(
+   if (!valid || mixed) {
+     completion->outcome = "partial";
+     completion->unfinished_items.push_back(
+-        english ? "Verify remaining task requirements and any still-open tabs."
+-                : "请核对其余任务要求及仍未关闭的标签页。");
++        ui("请核对其余任务要求及仍未关闭的标签页。",
++           "Check the remaining task requirements and any tabs still open.",
++           "請核對其餘任務要求及仍開啟的分頁。"));
+   }
+ }
+ 
+ void NormalizeAgentBookmarkApplyCompletion(
+-    AgentCompletionSummary *completion, const AgentTask &task,
+-    base::span<const AgentExecutionEvidence> history) {
++    AgentCompletionSummary* completion,
++    const AgentTask& task,
++    base::span<const AgentExecutionEvidence> history,
++    std::string_view ui_locale) {
++  const AgentUiText ui(ui_locale, task.goal());
+   if (!completion || !AgentGoalRequiresBookmarkApply(task.goal())) {
+     return;
+   }
+@@ -2256,23 +2319,33 @@ void NormalizeAgentBookmarkApplyCompletion(
+       applied->action_id.starts_with(task.id() + ":") && hash &&
+       !hash->empty() && moved && *moved >= 0 &&
+       (*moved == 0 || (undo && !undo->empty()))) {
+-    completion->summary = "收藏整理已应用；浏览器已回读核对，实际移动 " +
+-                          base::NumberToString(*moved) + " 条收藏。";
++    completion->summary =
++        ui("收藏整理已应用；浏览器已回读核对，实际移动 ",
++           "The changes were applied. Bookmarks verified as moved: ",
++           "已套用書籤整理，瀏覽器已核對實際移動 ") +
++        base::NumberToString(*moved) + ui(" 条收藏。", ".", " 筆書籤。");
+     return;
+   }
+   completion->outcome = "partial";
+-  completion->summary = "收藏整理尚未应用，缺少本次操作成功的浏览器写入回执。";
+-  const std::string pending =
+-      "请确认整理预览并批准应用；写入和回读成功后才能完成整理。";
++  completion->summary = ui(
++      "收藏整理尚未应用，缺少本次操作成功的浏览器写入回执。",
++      "Bookmark changes have not been applied. The browser did not confirm a successful write.",
++      "尚未套用書籤整理。瀏覽器未確認此次變更已成功寫入。");
++  const std::string pending = ui(
++      "请确认整理预览并批准应用；写入和回读成功后才能完成整理。",
++      "Review the preview and approve the changes. The browser must save and verify them to finish.",
++      "請確認整理預覽並核准套用。瀏覽器寫入並確認成功後才能完成整理。");
+   if (!std::ranges::contains(completion->unfinished_items, pending)) {
+     completion->unfinished_items.push_back(pending);
+   }
+ }
+ 
+ void NormalizeAgentBookmarkCheckCompletion(
+-    AgentCompletionSummary *completion,
++    AgentCompletionSummary* completion,
+     base::span<const AgentExecutionEvidence> evidence_history,
+-    bool preserve_verified_content) {
++    bool preserve_verified_content,
++    std::string_view ui_locale) {
++  const AgentUiText ui(ui_locale);
+   if (!completion) {
+     return;
+   }
+@@ -2300,36 +2373,54 @@ void NormalizeAgentBookmarkCheckCompletion(
+   const auto *counts =
+       checked ? checked->FindDict("classification_counts") : nullptr;
+   if ((checked && !counts) || check_failed) {
+-    completion->summary = "收藏链接检查缺少有效的浏览器回执。";
++    completion->summary = ui(
++        "收藏链接检查缺少有效的浏览器回执。",
++        "The browser did not return a valid result for the bookmark link check.",
++        "瀏覽器未傳回有效的書籤連結檢查結果。");
+     completion->outcome = "partial";
+     completion->unfinished_items.push_back(
+-        "收藏链接检查尚未得到可验证的结果。");
++        ui("收藏链接检查尚未得到可验证的结果。",
++           "The bookmark link check has no verifiable result yet.",
++           "書籤連結檢查尚未取得可驗證的結果。"));
+   }
+   if (counts) {
+     const int selected = checked->FindInt("selected_count").value_or(0);
+     const int attempted = checked->FindInt("attempted_count").value_or(0);
+-    completion->summary = "本次选择 " + base::NumberToString(selected) +
+-                          " 条收藏链接，实际发起检查 " +
+-                          base::NumberToString(attempted) + " 条。";
++    completion->summary =
++        ui("本次选择 ", "Bookmark links selected: ", "本次選取 ") +
++        base::NumberToString(selected) +
++        ui(" 条收藏链接，实际发起检查 ",
++           ". Checks started: ", " 筆書籤連結，實際開始檢查 ") +
++        base::NumberToString(attempted) + ui(" 条。", ".", " 筆。");
+     const std::pair<std::string_view, std::string_view> labels[] = {
+-        {"live", "可访问"},
+-        {"redirect", "发生跳转"},
+-        {"permanent_http_error", "疑似永久失效（404/410）"},
+-        {"auth_required", "需要登录或权限"},
+-        {"rate_limited", "网站限流"},
+-        {"timeout", "超时"},
+-        {"dns_error", "域名解析失败"},
+-        {"tls_error", "证书错误"},
+-        {"temporary_http_error", "网站暂时出错"},
+-        {"scope_blocked", "超出允许访问范围"},
+-        {"not_checked", "预算不足，未检查"},
+-        {"indeterminate", "结果不确定"}};
++        {"live", ui("可访问", "Accessible", "可存取")},
++        {"redirect", ui("发生跳转", "Redirected", "已重新導向")},
++        {"permanent_http_error",
++         ui("疑似永久失效（404/410）", "Possibly gone (404/410)",
++            "疑似永久失效（404/410）")},
++        {"auth_required", ui("需要登录或权限", "Sign-in or permission required",
++                             "需要登入或授權")},
++        {"rate_limited",
++         ui("网站限流", "Rate limited by the site", "網站限制存取頻率")},
++        {"timeout", ui("超时", "Timed out", "逾時")},
++        {"dns_error",
++         ui("域名解析失败", "DNS lookup failed", "網域名稱解析失敗")},
++        {"tls_error", ui("证书错误", "Certificate error", "憑證錯誤")},
++        {"temporary_http_error",
++         ui("网站暂时出错", "Temporary website error", "網站暫時發生錯誤")},
++        {"scope_blocked", ui("超出允许访问范围", "Outside the allowed scope",
++                             "超出允許存取範圍")},
++        {"not_checked",
++         ui("预算不足，未检查", "Not checked due to the task limit",
++            "額度不足，未檢查")},
++        {"indeterminate", ui("结果不确定", "Inconclusive", "結果不確定")}};
+     int definite = 0;
+     for (const auto &[key, label] : labels) {
+       const int count = counts->FindInt(key).value_or(0);
+       if (count > 0) {
+-        completion->summary += "\n" + std::string(label) + "：" +
+-                               base::NumberToString(count) + " 条。";
++        completion->summary +=
++            "\n" + std::string(label) + ui("：", ": ", "：") +
++            base::NumberToString(count) + ui(" 条。", ".", " 筆。");
+       }
+       if (key == "live" || key == "redirect" || key == "permanent_http_error") {
+         definite += count;
+@@ -2337,22 +2428,28 @@ void NormalizeAgentBookmarkCheckCompletion(
+     }
+     if (checked->FindBool("list_truncated").value_or(true)) {
+       completion->outcome = "partial";
+-      completion->unfinished_items.push_back(
+-          "收藏清单达到读取上限，还有未列出的链接；本次不代表检查了全部收藏。");
++      completion->unfinished_items.push_back(ui(
++          "收藏清单达到读取上限，还有未列出的链接；本次不代表检查了全部收藏。",
++          "The bookmark list reached its limit. Some links were omitted, so this check did not cover all bookmarks.",
++          "書籤清單已達讀取上限，仍有未列出的連結。此次檢查未涵蓋所有書籤。"));
+     }
+     if (definite < selected) {
+       completion->outcome = "partial";
+       completion->unfinished_items.push_back(
+           base::NumberToString(selected - definite) +
+-          " 条链接仍不能确定是否失效，不能据此删除收藏。");
++          ui(" 条链接仍不能确定是否失效，不能据此删除收藏。",
++             " could not be classified as working or broken. Do not delete bookmarks based on this result.",
++             " 筆連結仍無法確認是否失效，請勿據此刪除書籤。"));
+     }
+     if (counts->FindInt("scope_blocked").value_or(0) > 0) {
+-      completion->summary +=
+-          "\n访问范围限制会拒绝本机、私有网络或未获准的目标；这些链接"
+-          "没有被判为失效。";
+-      completion->unfinished_items.push_back(
+-          "请在收藏管理中按需手动打开受限链接，或选择允许访问的公网链接"
+-          "重新检查；仅重试不会解除本机或私有地址限制。");
++      completion->summary += ui(
++          "\n访问范围限制会拒绝本机、私有网络或未获准的目标；这些链接没有被判为失效。",
++          "\nAccess rules block local, private network and unauthorized destinations. These links were not marked as broken.",
++          "\n存取範圍限制會拒絕本機、私人網路或未授權的目標。這些連結未被判定為失效。");
++      completion->unfinished_items.push_back(ui(
++          "请在收藏管理中按需手动打开受限链接，或选择允许访问的公网链接重新检查；仅重试不会解除本机或私有地址限制。",
++          "Open restricted links manually in the bookmark manager if needed, or select permitted public links to check again. Retrying alone does not remove restrictions on local or private addresses.",
++          "如有需要，請在書籤管理員中手動開啟受限連結，或選擇允許存取的公開連結重新檢查。僅重試無法解除本機或私人位址限制。"));
+     }
+   }
+   if (preview_result) {
+@@ -2361,13 +2458,17 @@ void NormalizeAgentBookmarkCheckCompletion(
+       completion->summary += "\n";
+     }
+     if (preview.FindBool("bookmark_preview_valid") == true) {
+-      completion->summary += BookmarkPreviewSummary(preview);
++      completion->summary += BookmarkPreviewSummary(preview, ui);
+     } else {
+-      completion->summary += "收藏整理预览缺少完整且一致的浏览器回执，"
+-                             "无法确认分类数量或代表标题。";
++      completion->summary += ui(
++          "收藏整理预览缺少完整且一致的浏览器回执，无法确认分类数量或代表标题。",
++          "The browser returned incomplete or inconsistent preview data. Category counts and sample titles could not be verified.",
++          "瀏覽器傳回的書籤整理預覽資料不完整或不一致，無法確認分類數量或代表標題。");
+       completion->outcome = "partial";
+-      completion->unfinished_items.push_back(
+-          "需要重新生成包含完整分类、标题、唯一书签编号与快照信息的整理预览。");
++      completion->unfinished_items.push_back(ui(
++          "需要重新生成包含完整分类、标题、唯一书签编号与快照信息的整理预览。",
++          "Generate a new preview with all categories, titles, unique bookmark IDs and snapshot details.",
++          "請重新產生包含完整分類、標題、唯一書籤編號和快照資訊的整理預覽。"));
+     }
+   }
+   // 混合模型文本没有可靠分段边界，保留来源及未完成项，不把原始回执当摘要。
+@@ -2375,8 +2476,10 @@ void NormalizeAgentBookmarkCheckCompletion(
+       std::ranges::any_of(evidence_history, [](const auto &evidence) {
+         return !base::StartsWith(evidence.tool_name, "bookmark.");
+       })) {
+-    const std::string unfinished =
+-        "组合任务中的其他内容结果尚未完成整理（浏览器操作记录已保留）。";
++    const std::string unfinished = ui(
++        "组合任务中的其他内容结果尚未完成整理（浏览器操作记录已保留）。",
++        "Other results from the combined task are still pending. The browser kept its action history.",
++        "組合任務中的其他內容尚未整理完成。瀏覽器已保留操作紀錄。");
+     completion->summary += "\n" + unfinished;
+     completion->outcome = "partial";
+     completion->unfinished_items.push_back(unfinished);
+diff --git a/chrome/browser/aegis/agent/agent_execution.h b/chrome/browser/aegis/agent/agent_execution.h
+index 5cf0f81ac487d9883a142a6a64be3aba46807602..736e6f55e7202e4513d250feaf1e57e7373cbed5 100644
+--- a/chrome/browser/aegis/agent/agent_execution.h
++++ b/chrome/browser/aegis/agent/agent_execution.h
+@@ -68,8 +68,9 @@ bool AgentResearchCompletionClaimsSave(const AgentCompletionSummary& completion)
+ void NormalizeAgentResearchSaveContent(AgentCompletionSummary* completion,
+                                       const AgentTask& task);
+ void UpdateAgentResearchSaveCompletion(AgentCompletionSummary* completion,
+-                                      const AgentTask& task,
+-                                      bool saved);
++                                       const AgentTask& task,
++                                       bool saved,
++                                       std::string_view ui_locale = {});
+ 
+ // 原生下载回执投影给界面的有限字段，不包含路径、凭据或模型身份判断。
+ base::DictValue BuildAgentDownloadEvidence(
+@@ -90,25 +91,29 @@ void NormalizeAgentDownloadCompletion(
+     std::string_view user_goal,
+     const AgentTaskScope& scope,
+     base::span<const AgentExecutionEvidence> history,
+-    base::span<const AgentExecutionEvidence> page_history = {});
++    base::span<const AgentExecutionEvidence> page_history = {},
++    std::string_view ui_locale = {});
+ 
+ // 分组的数量来自原生回读；模型声称“三个”不能替代实际只分组一个的结果。
+ void NormalizeAgentTabGroupCompletion(
+     AgentCompletionSummary* completion,
+     const AgentTask& task,
+-    base::span<const AgentExecutionEvidence> history);
++    base::span<const AgentExecutionEvidence> history,
++    std::string_view ui_locale = {});
+ 
+ // 关闭结果取本任务原生回读；模型不能复述关闭前的列表作为当前状态。
+ void NormalizeAgentTabCloseCompletion(
+     AgentCompletionSummary* completion,
+     const AgentTask& task,
+-    base::span<const AgentExecutionEvidence> history);
++    base::span<const AgentExecutionEvidence> history,
++    std::string_view ui_locale = {});
+ 
+ // history 仅接收本任务通过权限、批准与写入后回读核验的工具回执。
+ void NormalizeAgentBookmarkApplyCompletion(
+     AgentCompletionSummary* completion,
+     const AgentTask& task,
+-    base::span<const AgentExecutionEvidence> history);
++    base::span<const AgentExecutionEvidence> history,
++    std::string_view ui_locale = {});
+ 
+ // 原文范围在生成译文前独立确定，并绑定完整的目标、文档身份和原文。
+ struct AgentTranslationSelection {
+@@ -241,7 +246,8 @@ bool NormalizeAgentCompletionSourcesForEvidence(
+ void NormalizeAgentBookmarkCheckCompletion(
+     AgentCompletionSummary* completion,
+     base::span<const AgentExecutionEvidence> evidence_history,
+-    bool preserve_verified_content = false);
++    bool preserve_verified_content = false,
++    std::string_view ui_locale = {});
+ 
+ // A checkout summary is accepted only when its arithmetic and source node
+ // references match the browser's latest bounded observation. The observation
+diff --git a/chrome/browser/aegis/agent/agent_execution_unittest.cc b/chrome/browser/aegis/agent/agent_execution_unittest.cc
+index 8a31ea1c5bda789582d88b0f6db8be4d24fac278..eb85fb73d8c9f9efbe7f95c4fb0006581da55560 100644
+--- a/chrome/browser/aegis/agent/agent_execution_unittest.cc
++++ b/chrome/browser/aegis/agent/agent_execution_unittest.cc
+@@ -105,6 +105,33 @@ TEST(AegisAgentExecutionTest,
+   }
+ }
+ 
++TEST(AegisAgentExecutionTest, NativeResultsRespectUiLanguageAndKeepEvidence) {
++  const auto scope = ExecutionScope();
++  for (const auto goal : {"Is this official? Café", "Is this official? 🍏",
++                          "Is this official? 日本語の資料"}) {
++    AgentCompletionSummary answer;
++    NormalizeAgentDownloadCompletion(&answer, goal, scope, {});
++    EXPECT_TRUE(answer.summary.contains("insufficient")) << goal;
++    NormalizeAgentDownloadCompletion(&answer, goal, scope, {}, {},
++                                     "zh-Hant-HK");
++    EXPECT_TRUE(answer.summary.contains("官方身分"));
++    NormalizeAgentDownloadCompletion(&answer, goal, scope, {}, {}, "en-US");
++    EXPECT_TRUE(answer.summary.contains("official identity"));
++  }
++  AgentCompletionSummary answer;
++  std::vector<AgentExecutionEvidence> evidence;
++  evidence.push_back({.tool_name = "bookmark.check_urls", .result = {}});
++  NormalizeAgentBookmarkCheckCompletion(&answer, evidence, false, "en-US");
++  EXPECT_EQ(answer.outcome, "partial");
++  EXPECT_TRUE(answer.summary.contains("bookmark"));
++  ASSERT_FALSE(answer.unfinished_items.empty());
++  EXPECT_FALSE(answer.summary.contains("收藏"));
++  AgentCompletionSummary traditional;
++  NormalizeAgentBookmarkCheckCompletion(&traditional, evidence, false, "zh-MO");
++  EXPECT_EQ(traditional.outcome, "partial");
++  EXPECT_TRUE(traditional.summary.contains("書籤"));
++}
++
+ TEST(AegisAgentExecutionTest, OfficialLinkSearchIsNotAnIdentityQuestion) {
+   auto scope = ExecutionScope();
+   for (const char *goal :
+@@ -579,7 +606,7 @@ TEST(AegisAgentExecutionTest, BlockedBookmarkChecksGiveActionableLimit) {
+       {.tool_name = "bookmark.check_urls", .result = std::move(checked)});
+   AgentCompletionSummary completion{.outcome = "completed",
+                                     .summary = "全部失效"};
+-  NormalizeAgentBookmarkCheckCompletion(&completion, history);
++  NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
+   EXPECT_EQ(completion.outcome, "partial");
+   EXPECT_NE(completion.summary.find("实际发起检查 0 条"), std::string::npos);
+   EXPECT_NE(completion.summary.find("没有被判为失效"), std::string::npos);
+@@ -2566,8 +2593,14 @@ TEST(AegisAgentExecutionTest,
+       EXPECT_EQ(completion.summary.find("三个标签全部完成"), std::string::npos);
+       EXPECT_EQ(completion.unfinished_items.empty(), count == 3);
+       if (count != 0) {
+-        EXPECT_NE(completion.summary.find(base::NumberToString(count) + " 个"),
+-                  std::string::npos);
++        if (std::string_view(goal).starts_with("Group")) {
++          EXPECT_TRUE(completion.summary.contains("Authorized tabs added: " +
++                                                  base::NumberToString(count)));
++        } else {
++          EXPECT_NE(
++              completion.summary.find(base::NumberToString(count) + " 个"),
++              std::string::npos);
++        }
+       }
+     }
+   }
+@@ -2642,7 +2675,7 @@ TEST(AegisAgentExecutionTest,
+         {.tool_name = "bookmark.check_urls", .result = std::move(checked)});
+     AgentCompletionSummary completion{.outcome = "completed",
+                                       .summary = "全部失效"};
+-    NormalizeAgentBookmarkCheckCompletion(&completion, history);
++    NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
+     EXPECT_EQ(completion.outcome, scenario == 0 ? "completed" : "partial");
+     EXPECT_NE(completion.summary.find("本次选择 500"), std::string::npos);
+     EXPECT_EQ(completion.summary.find("全部失效"), std::string::npos);
+@@ -2715,7 +2748,7 @@ TEST(AegisAgentExecutionTest, BookmarkPreviewReplacesInventedModelCompletion) {
+        {"开发496研究4设计0，研究报告001", "所有计划步骤已成功"}) {
+     AgentCompletionSummary completion{.outcome = "completed",
+                                       .summary = summary};
+-    NormalizeAgentBookmarkCheckCompletion(&completion, history);
++    NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
+     EXPECT_EQ(completion.outcome, "completed");
+     EXPECT_NE(completion.summary.find("500 条"), std::string::npos);
+     EXPECT_NE(completion.summary.find("开发：200 条"), std::string::npos);
+@@ -2808,7 +2841,7 @@ TEST(AegisAgentExecutionTest, BookmarkPreviewRejectsInvalidEvidence) {
+         {.tool_name = "bookmark.plan", .result = std::move(preview)});
+     AgentCompletionSummary completion{.outcome = "completed",
+                                       .summary = "开发496研究4，研究报告001"};
+-    NormalizeAgentBookmarkCheckCompletion(&completion, history);
++    NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
+     EXPECT_EQ(completion.outcome, "partial");
+     EXPECT_FALSE(completion.unfinished_items.empty());
+     EXPECT_EQ(completion.summary.find("496"), std::string::npos);
+@@ -2822,7 +2855,7 @@ TEST(AegisAgentExecutionTest,
+   history.push_back(
+       {.tool_name = "bookmark.plan", .result = BookmarkPreview(0)});
+   AgentCompletionSummary completion{.outcome = "completed", .summary = "研究4"};
+-  NormalizeAgentBookmarkCheckCompletion(&completion, history);
++  NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
+   EXPECT_EQ(completion.outcome, "completed");
+   EXPECT_NE(completion.summary.find("0 条"), std::string::npos);
+   EXPECT_EQ(completion.summary.find("研究4"), std::string::npos);
+@@ -2833,7 +2866,7 @@ TEST(AegisAgentExecutionTest,
+     move.GetDict().Set("category", "实际域名" + std::to_string(index++));
+     move.GetDict().Set("title", std::string(4000, 'x'));
+   }
+-  NormalizeAgentBookmarkCheckCompletion(&completion, history);
++  NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
+   EXPECT_LT(completion.summary.size(), 8u * 1024u);
+   EXPECT_NE(completion.summary.find("省略"), std::string::npos);
+   EXPECT_NE(completion.summary.find("类别"), std::string::npos);
+@@ -2865,7 +2898,7 @@ TEST(AegisAgentExecutionTest,
+                                     .summary = "开发496研究4，研究报告001",
+                                     .source_urls = {"https://fixture.example/"},
+                                     .unfinished_items = {"第二页尚未读取"}};
+-  NormalizeAgentBookmarkCheckCompletion(&completion, history);
++  NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
+   EXPECT_EQ(completion.outcome, "partial");
+   EXPECT_EQ(completion.unfinished_items.front(), "第二页尚未读取");
+   EXPECT_EQ(completion.source_urls.size(), 1u);
+@@ -2895,7 +2928,7 @@ TEST(AegisAgentExecutionTest,
+     AgentCompletionSummary completion{.outcome = "partial",
+                                       .summary = "真实应用、撤销或网页结果",
+                                       .unfinished_items = {"保留未完成工作"}};
+-    NormalizeAgentBookmarkCheckCompletion(&completion, history);
++    NormalizeAgentBookmarkCheckCompletion(&completion, history, false, "zh-CN");
+     EXPECT_EQ(completion.summary, "真实应用、撤销或网页结果");
+     EXPECT_EQ(completion.outcome, "partial");
+     EXPECT_EQ(completion.unfinished_items.size(), 1u);
+@@ -3165,6 +3198,10 @@ TEST(AegisAgentExecutionTest, CloseSummaryCannotRepeatPreActionOpenState) {
+   history.push_back(std::move(evidence));
+   NormalizeAgentTabCloseCompletion(&completion, task, history);
+   EXPECT_EQ(completion.summary, "浏览器已回读确认关闭标签页：1");
++  NormalizeAgentTabCloseCompletion(&completion, task, history, "en-US");
++  EXPECT_EQ(completion.summary, "Tabs confirmed closed by the browser: 1");
++  NormalizeAgentTabCloseCompletion(&completion, task, history, "zh-Hant");
++  EXPECT_TRUE(completion.summary.contains("分頁"));
+   EXPECT_EQ(completion.outcome, "completed");
+   history[0].result.value.Set("remaining_tab_ids", base::ListValue().Append(7));
+   NormalizeAgentTabCloseCompletion(&completion, task, history);
+diff --git a/chrome/browser/aegis/agent/agent_monitor_summary.cc b/chrome/browser/aegis/agent/agent_monitor_summary.cc
+index cca1883ccb5c9823c12dc75d2bcade1e795f339e..781c2486f6481c189998cb50cea5b1f9679c0afd 100644
+--- a/chrome/browser/aegis/agent/agent_monitor_summary.cc
++++ b/chrome/browser/aegis/agent/agent_monitor_summary.cc
+@@ -260,7 +260,8 @@ std::optional<std::string> BuildAgentMonitorNumericSummary(
+   }
+   // 不把两个片段强行解释为同一字段，更不推断价格、页码或指标名称。
+   std::string text;
+-  if (locale == "zh-TW" || locale == "zh-HK" || locale == "zh-Hant") {
++  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
+     text = "數字片段變化：移除「" + *removed + "」，新增「" + *added +
+            "」；具體含義尚未判定。";
+   } else if (base::StartsWith(locale, "zh")) {
+diff --git a/chrome/browser/aegis/agent/agent_monitor_summary_unittest.cc b/chrome/browser/aegis/agent/agent_monitor_summary_unittest.cc
+index 8450312aee4a60c6b3b53d2a7da44ce3734c81cf..05c85a8470b6ec994e7d8cd7db95fe0c749e3c84 100644
+--- a/chrome/browser/aegis/agent/agent_monitor_summary_unittest.cc
++++ b/chrome/browser/aegis/agent/agent_monitor_summary_unittest.cc
+@@ -123,7 +123,7 @@ TEST(AegisAgentMonitorSummaryTest, NumericFragmentsKeepOnlyObservedMeaning) {
+       Observation({"稳定指标", "42"}), current);
+   ASSERT_TRUE(input);
+   const auto now = base::Time::Now();
+-  for (const auto locale : {"zh-CN", "zh-TW", "en"}) {
++  for (const auto locale : {"zh-CN", "zh-TW", "zh-Hant-HK", "zh-MO", "en"}) {
+     auto summary = BuildAgentMonitorNumericSummary(current, *input, locale, now);
+     ASSERT_TRUE(summary) << locale;
+     EXPECT_TRUE(HasMeaningfulAgentMonitorSummary(*summary));
+diff --git a/chrome/browser/aegis/agent/agent_planner.cc b/chrome/browser/aegis/agent/agent_planner.cc
+index 67b8b8ba7865f1818f2ae02aed6a2143f376c405..a1be071f359ec326029de867c1c2f5715d12f870 100644
+--- a/chrome/browser/aegis/agent/agent_planner.cc
++++ b/chrome/browser/aegis/agent/agent_planner.cc
+@@ -21,6 +21,25 @@
+ #include "url/origin.h"
+ 
+ namespace aegis::agent {
++
++AgentUiText::AgentUiText(std::string_view locale, std::string_view goal) {
++  chinese_ = locale.starts_with("zh");
++  traditional_ = locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++                 locale.starts_with("zh-MO") || locale.starts_with("zh-Hant");
++  if (!locale.empty() || goal.empty()) {
++    return;
++  }
++  // 无浏览器语言的独立调用仍可按中文目标回退，重音、表情与假名不算中文。
++  const std::u16string text = base::UTF8ToUTF16(goal);
++  chinese_ =
++      std::ranges::any_of(
++          text, [](char16_t c) { return c >= 0x3400 && c <= 0x9fff; }) &&
++      std::ranges::none_of(text, [](char16_t c) {
++        return (c >= 0x3040 && c <= 0x30ff) || (c >= 0xac00 && c <= 0xd7af);
++      });
++  traditional_ = chinese_ && (goal.contains("證據") || goal.contains("屬於"));
++}
++
+ namespace {
+ 
+ constexpr size_t kMaxPlanSteps = 50;
+@@ -1302,10 +1321,12 @@ BuildAgentPlanningPrompt(std::string_view user_goal,
+   return json;
+ }
+ 
+-std::optional<AgentModelEvent>
+-BuildBrowserDownloadCancellationPlan(std::string_view user_goal,
+-                                     const AgentTaskScope &maximum_scope,
+-                                     const AgentToolRegistry &registry) {
++std::optional<AgentModelEvent> BuildBrowserDownloadCancellationPlan(
++    std::string_view user_goal,
++    const AgentTaskScope& maximum_scope,
++    const AgentToolRegistry& registry,
++    std::string_view ui_locale) {
++  const AgentUiText ui(ui_locale, user_goal);
+   const std::string requested =
+       base::ToLowerASCII(RequestedGoalText(user_goal));
+   const bool cancel_after = std::ranges::any_of(
+@@ -1328,11 +1349,20 @@ BuildBrowserDownloadCancellationPlan(std::string_view user_goal,
+   event.arguments.Set("schema_version", kAgentSchemaVersion);
+   event.arguments.Set("summary", std::string(user_goal));
+   base::ListValue steps;
+-  for (const auto &[tool, title] :
+-       {std::pair{"page.observe", "读取当前下载页面"},
+-        std::pair{"download.find_official", "核对下载来源"},
+-        std::pair{"download.start", "逐次批准后开始下载"},
+-        std::pair{"download.cancel", "取消本任务刚开始的下载"}}) {
++  for (const auto& [tool, title] :
++       {std::pair{"page.observe",
++                  ui("读取当前下载页面", "Read the current download page",
++                     "讀取目前下載頁面")},
++        std::pair{
++            "download.find_official",
++            ui("核对下载来源", "Check the download source", "核對下載來源")},
++        std::pair{"download.start",
++                  ui("逐次批准后开始下载", "Start each download after approval",
++                     "逐次核准後開始下載")},
++        std::pair{"download.cancel",
++                  ui("取消本任务刚开始的下载",
++                     "Cancel the download just started by this task",
++                     "取消此任務剛開始的下載")}}) {
+     base::DictValue step;
+     step.Set("id",
+              "browser-download-" + base::NumberToString(steps.size() + 1));
+@@ -1348,10 +1378,14 @@ BuildBrowserDownloadCancellationPlan(std::string_view user_goal,
+   return event;
+ }
+ 
+-std::optional<AgentModelEvent>
+-BuildBrowserReadOnlyRecoveryPlan(std::string_view user_goal,
+-                                 const AgentTaskScope &maximum_scope,
+-                                 const AgentToolRegistry &registry) {
++std::optional<AgentModelEvent> BuildBrowserReadOnlyRecoveryPlan(
++    std::string_view user_goal,
++    const AgentTaskScope& maximum_scope,
++    const AgentToolRegistry& registry,
++    std::string_view ui_locale) {
++  // 默认英语目标仍遵循下游的任务语言校验，非 ASCII 字符不能自行决定中文。
++  const AgentUiText ui(base::IsStringASCII(user_goal) ? "en" : ui_locale,
++                       user_goal);
+   if (user_goal.empty() || !base::IsStringUTF8(user_goal) ||
+       !maximum_scope.IsValid() ||
+       maximum_scope.AllowsTool("shopping.prepare_checkout") ||
+@@ -1360,23 +1394,20 @@ BuildBrowserReadOnlyRecoveryPlan(std::string_view user_goal,
+     return std::nullopt;
+   }
+ 
+-  const bool chinese = !base::IsStringASCII(user_goal);
+   AgentModelEvent event;
+   event.type = AgentModelEventType::kToolCall;
+   event.tool_call_id = "browser-read-only-recovery";
+   event.tool_name = "agent.submit_plan";
+   event.arguments.Set("schema_version", kAgentSchemaVersion);
+   event.arguments.Set(
+-      "summary", chinese
+-                     ? "模型计划格式异常，Aegis 将使用已批准的只读步骤继续。"
+-                     : "The model plan format failed; Aegis will continue with "
+-                       "approved read-only steps.");
++      "summary",
++      ui("模型计划格式异常，Aegis 将使用已批准的只读步骤继续。",
++         "The model plan format failed; Aegis will continue with approved read-only steps.",
++         "模型計畫格式異常，Aegis 將使用已核准的唯讀步驟繼續。"));
+ 
+   base::ListValue steps;
+   int next_step = 1;
+-  auto add_step = [&](std::string_view tool_name,
+-                      std::string_view chinese_title,
+-                      std::string_view english_title) {
++  auto add_step = [&](std::string_view tool_name, std::string_view title) {
+     const AgentToolDescriptor *descriptor = registry.Find(tool_name);
+     if (!descriptor || !maximum_scope.AllowsTool(std::string(tool_name)) ||
+         descriptor->risk != AgentRiskLevel::kR0ReadOnly ||
+@@ -1388,34 +1419,42 @@ BuildBrowserReadOnlyRecoveryPlan(std::string_view user_goal,
+     }
+     base::DictValue step;
+     step.Set("id", "browser-safe-" + base::NumberToString(next_step++));
+-    step.Set("title", chinese ? chinese_title : english_title);
++    step.Set("title", title);
+     step.Set("tool", tool_name);
+     steps.Append(std::move(step));
+   };
+ 
+   if (IsBookmarkGoal(user_goal) && maximum_scope.AllowsTool("bookmark.list")) {
+-    add_step("bookmark.list", "读取收藏夹", "Read bookmarks");
++    add_step("bookmark.list", ui("读取收藏夹", "Read bookmarks", "讀取書籤"));
+     if (BookmarkGoalChecksUrls(user_goal)) {
+-      add_step("bookmark.check_urls", "检查收藏链接是否有效",
+-               "Check bookmark links");
++      add_step("bookmark.check_urls",
++               ui("检查收藏链接是否有效", "Check bookmark links",
++                  "檢查書籤連結是否有效"));
+     }
+     if (BookmarkGoalOrganizes(user_goal)) {
+-      add_step("bookmark.plan", "生成可预览的收藏夹整理方案",
+-               "Create a bookmark organization preview");
++      add_step("bookmark.plan", ui("生成可预览的收藏夹整理方案",
++                                   "Create a bookmark organization preview",
++                                   "建立書籤整理預覽"));
+     }
+   } else if (maximum_scope.AllowsTool("download.find_official")) {
+-    add_step("page.observe", "读取已批准的下载来源页面",
+-             "Read the approved download source page");
+-    add_step("download.find_official", "核对官方下载来源",
+-             "Verify the official download source");
++    add_step("page.observe", ui("读取已批准的下载来源页面",
++                                "Read the approved download source page",
++                                "讀取已核准的下載來源頁面"));
++    add_step("download.find_official",
++             ui("核对官方下载来源", "Verify the official download source",
++                "核對官方下載來源"));
+   } else if (maximum_scope.AllowsTool("page.observe")) {
+-    add_step("page.observe", "读取当前页面", "Read the current page");
+-    add_step("page.extract", "提取与目标相关的页面内容",
+-             "Extract page content relevant to the goal");
++    add_step("page.observe",
++             ui("读取当前页面", "Read the current page", "讀取目前頁面"));
++    add_step("page.extract", ui("提取与目标相关的页面内容",
++                                "Extract page content relevant to the goal",
++                                "擷取與目標相關的頁面內容"));
+   } else {
+-    add_step("tab.list", "读取当前标签页", "Read current tabs");
++    add_step("tab.list",
++             ui("读取当前标签页", "Read current tabs", "讀取目前分頁"));
+     if (steps.empty()) {
+-      add_step("window.list", "读取当前窗口", "Read current windows");
++      add_step("window.list",
++               ui("读取当前窗口", "Read current windows", "讀取目前視窗"));
+     }
+   }
+ 
+diff --git a/chrome/browser/aegis/agent/agent_planner.h b/chrome/browser/aegis/agent/agent_planner.h
+index f462de02c7ad1b2e2a042b2120e0e7cd6a35402c..2ace5f3c1cd6dba62316e0a7e750af5ddd7576aa 100644
+--- a/chrome/browser/aegis/agent/agent_planner.h
++++ b/chrome/browser/aegis/agent/agent_planner.h
+@@ -16,6 +16,21 @@ namespace aegis::agent {
+ 
+ class AgentToolRegistry;
+ 
++// 浏览器自行生成的计划和操作结果。只选择内置文案，不改写模型或用户文本。
++class AgentUiText {
++ public:
++  explicit AgentUiText(std::string_view locale, std::string_view goal = {});
++  const char* operator()(const char* simplified,
++                         const char* english,
++                         const char* traditional) const {
++    return traditional_ ? traditional : chinese_ ? simplified : english;
++  }
++
++ private:
++  bool chinese_ = false;
++  bool traditional_ = false;
++};
++
+ struct AgentPlanStep {
+   std::string step_id;
+   std::string title;
+@@ -117,7 +132,8 @@ std::optional<std::string> BuildAgentPlanningPrompt(
+ std::optional<AgentModelEvent> BuildBrowserDownloadCancellationPlan(
+     std::string_view user_goal,
+     const AgentTaskScope& maximum_scope,
+-    const AgentToolRegistry& registry);
++    const AgentToolRegistry& registry,
++    std::string_view ui_locale = {});
+ 
+ // Builds a browser-authored, read-only recovery plan after the configured
+ // model has failed its single bounded format repair. This never adds a tool,
+@@ -125,7 +141,8 @@ std::optional<AgentModelEvent> BuildBrowserDownloadCancellationPlan(
+ std::optional<AgentModelEvent> BuildBrowserReadOnlyRecoveryPlan(
+     std::string_view user_goal,
+     const AgentTaskScope& maximum_scope,
+-    const AgentToolRegistry& registry);
++    const AgentToolRegistry& registry,
++    std::string_view ui_locale = {});
+ 
+ std::optional<AgentTaskPlan> ParseAndValidateTaskPlan(
+     const AgentModelEvent& event,
+diff --git a/chrome/browser/aegis/agent/agent_planner_unittest.cc b/chrome/browser/aegis/agent/agent_planner_unittest.cc
+index a9da72ddc88d9623f2b53f3a976056d2e4c982c1..d26123e9bfe4d7ed6fd07da6903bc9c31472ccee 100644
+--- a/chrome/browser/aegis/agent/agent_planner_unittest.cc
++++ b/chrome/browser/aegis/agent/agent_planner_unittest.cc
+@@ -1202,6 +1202,31 @@ TEST(AegisAgentPlannerTest,
+             scope.allowed_tools.size());
+ }
+ 
++TEST(AegisAgentPlannerTest, RecoveryLanguageDoesNotTreatUnicodeAsChinese) {
++  AgentToolRegistry registry;
++  AgentTaskScope scope = MaximumScope();
++  scope.allowed_tools.insert("page.extract");
++  for (const auto request : {"Summarize the café page", "Read the page ✅",
++                             "このページを要約", "Résumé du site"}) {
++    const auto event =
++        BuildBrowserReadOnlyRecoveryPlan(request, scope, registry);
++    ASSERT_TRUE(event);
++    std::string error;
++    const auto plan = ParseAndValidateTaskPlan(*event, scope, registry, &error);
++    ASSERT_TRUE(plan) << error;
++    ASSERT_FALSE(plan->steps.empty());
++    EXPECT_EQ(plan->steps.front().title, "Read the current page");
++    EXPECT_TRUE(plan->scope.IsNoBroaderThan(scope));
++  }
++  const auto tw = BuildBrowserReadOnlyRecoveryPlan("讀取目前頁面", scope,
++                                                   registry, "zh-Hant-HK");
++  ASSERT_TRUE(tw);
++  std::string error;
++  const auto plan = ParseAndValidateTaskPlan(*tw, scope, registry, &error);
++  ASSERT_TRUE(plan) << error;
++  EXPECT_EQ(plan->steps.front().title, "讀取目前頁面");
++}
++
+ TEST(AegisAgentPlannerTest,
+      BrowserReadOnlyRecoveryKeepsResearchInsideApprovedScope) {
+   AgentToolRegistry registry;
+diff --git a/chrome/browser/aegis/agent/agent_research.cc b/chrome/browser/aegis/agent/agent_research.cc
+index 25ab6ac8652c6a4185d1641b1e556ae2a5f09693..00512058d373ee71baa66a613ebfc31e301fad0d 100644
+--- a/chrome/browser/aegis/agent/agent_research.cc
++++ b/chrome/browser/aegis/agent/agent_research.cc
+@@ -76,7 +76,9 @@ void NormalizeAgentResearchComparison(
+     AgentCompletionSummary* completion,
+     const AgentTask& task,
+     base::span<const AgentExecutionEvidence> evidence,
+-    const std::map<int32_t, GURL>& selected_urls) {
++    const std::map<int32_t, GURL>& selected_urls,
++    std::string_view ui_locale) {
++  const AgentUiText ui(ui_locale, task.goal());
+   if (!completion || !task.scope().selected_pages_research) {
+     return;
+   }
+@@ -126,10 +128,10 @@ void NormalizeAgentResearchComparison(
+            base::IsAsciiAlphaNumeric(left.back()) &&
+            base::IsAsciiAlphaNumeric(right.front());
+   };
+-  std::string rendered =
+-      "按所列原文字段比较；相同值由浏览器合并计数，差异仅相"
+-      "对于多数来源的原文值，"
+-      "不代表多数值更真实，也不代表不同表述在语义上相同。";
++  std::string rendered = ui(
++      "按所列原文字段比较；相同值由浏览器合并计数，差异仅相对于多数来源的原文值，不代表多数值更真实，也不代表不同表述在语义上相同。",
++      "The browser groups identical source values. Differences are relative to the majority. They do not establish accuracy or equivalent meanings.",
++      "按所列原文字段比較。瀏覽器合併計算相同值，差異僅相對於多數來源的原文值，不代表多數值更真實，也不代表不同用語的意思相同。");
+   size_t verified_dimensions = 0;
+   bool complete = selected_urls.size() >= 3u && selected_urls.size() <= 10u &&
+                   selected_urls.size() == task.scope().allowed_tab_ids.size();
+@@ -199,13 +201,15 @@ void NormalizeAgentResearchComparison(
+       continue;
+     }
+     ++verified_dimensions;
+-    rendered +=
+-        "\n\n" + label + "（原文上下文：" + prefix + "〔值〕" + suffix + "）";
+-    auto numbers = [](const std::vector<int>& ids) {
++    rendered += "\n\n" + label +
++                ui("（原文上下文：", " (source context: ", "（原文脈絡：") +
++                prefix + ui("〔值〕", "[value]", "〔值〕") + suffix +
++                ui("）", ")", "）");
++    auto numbers = [&ui](const std::vector<int>& ids) {
+       std::string result;
+       for (int id : ids) {
+         if (!result.empty())
+-          result += "、";
++          result += ui("、", ", ", "、");
+         result += "[" + base::NumberToString(id) + "]";
+       }
+       return result;
+@@ -214,32 +218,43 @@ void NormalizeAgentResearchComparison(
+         groups, {}, [](const auto& group) { return group.second.size(); });
+     const bool majority = largest->second.size() * 2u > selected_urls.size();
+     for (const auto& [value, ids] : groups) {
+-      rendered += "\n- “" + value + "”：" + base::NumberToString(ids.size()) +
+-                  " 个来源 " + numbers(ids);
++      rendered += "\n- “" + value + ui("”：", "”: ", "”：") +
++                  base::NumberToString(ids.size()) +
++                  ui(" 个来源 ", " sources ", " 個來源 ") + numbers(ids);
+       if (majority && groups.size() > 1u && value != largest->first) {
+-        rendered += "（与多数来源不同）";
++        rendered += ui("（与多数来源不同）", " (differs from the majority)",
++                       "（與多數來源不同）");
+       }
+     }
+     if (!majority && groups.size() > 1u) {
+-      rendered += "\n没有超过半数的相同值，不指定多数值或例外组。";
++      rendered += ui("\n没有超过半数的相同值，不指定多数值或例外组。",
++                     "\nNo value has a majority. No exceptions were assigned.",
++                     "\n沒有超過半數的相同值，不指定多數值或例外群組。");
+     }
+     if (!missing.empty()) {
+       complete = false;
+-      rendered += "\n待核实：" + numbers(missing) +
+-                  " 未取得该字段的可比值；不计为例外。";
++      rendered +=
++          ui("\n待核实：", "\nNeeds verification: ", "\n待核實：") +
++          numbers(missing) +
++          ui(" 未取得该字段的可比值；不计为例外。",
++             " No comparable value was available. Not counted as an exception.",
++             " 未取得此欄位的可比值，不列為例外。");
+     }
+   }
+   if (verified_dimensions == 0u) {
+     complete = false;
+-    rendered =
+-        "尚未得到可按原文核对的比较字段。以下仅保留已读取的原文摘录，分"
+-        "类和数量尚未核实。";
++    rendered = ui(
++        "尚未得到可按原文核对的比较字段。以下仅保留已读取的原文摘录，分类和数量尚未核实。",
++        "No comparison fields could be verified. The following excerpts are from the sources that were read. Categories and counts are unverified.",
++        "尚未取得可按原文核對的比較欄位。以下僅保留已讀取的原文摘錄，分類和數量尚未核實。");
+     for (const auto& [url, text] : texts) {
+       rendered += "\n[" + base::NumberToString(url) + "] " +
+-                  (text.empty() ? "来源未完整读取" : Clip(text, 256));
++                  (text.empty() ? ui("来源未完整读取", "Source not fully read",
++                                     "來源未完整讀取")
++                                : Clip(text, 256));
+     }
+   }
+-  rendered += "\n\n来源：" + sources;
++  rendered += ui("\n\n来源：", "\n\nSources: ", "\n\n來源：") + sources;
+   if (rendered.size() > 30000u) {
+     rendered = Clip(rendered, 30000);
+     complete = false;
+@@ -247,8 +262,10 @@ void NormalizeAgentResearchComparison(
+   completion->summary = std::move(rendered);
+   if (!complete || !completion->unfinished_items.empty()) {
+     completion->outcome = "partial";
+-    const std::string pending =
+-        "部分比较字段或来源无法按共同原文上下文核对，需补齐后再完成比较。";
++    const std::string pending = ui(
++        "部分比较字段或来源无法按共同原文上下文核对，需补齐后再完成比较。",
++        "Some fields or sources could not be verified against shared source context. Supply the missing details to finish the comparison.",
++        "部分比較欄位或來源無法按共同原文脈絡核對，需補齊後再完成比較。");
+     if (!complete &&
+         !std::ranges::contains(completion->unfinished_items, pending)) {
+       completion->unfinished_items.push_back(pending);
+@@ -273,15 +290,18 @@ bool CanSkipUnreadableResearchSource(const AgentTask& task,
+ }
+ 
+ std::optional<AgentCompletionSummary> BuildPartialResearchCompletion(
+-    const base::DictValue& record) {
++    const base::DictValue& record,
++    std::string_view ui_locale) {
++  const AgentUiText ui(ui_locale);
+   if (!IsValidAgentResearchRecord(record)) {
+     return std::nullopt;
+   }
+   AgentCompletionSummary result;
+   result.outcome = "partial";
+-  result.summary =
+-      "部分来源不可读取。以下仅保留已读网页的原文摘录，未完成完整比较，也不代表"
+-      "事实核验。";
++  result.summary = ui(
++      "部分来源不可读取。以下仅保留已读网页的原文摘录，未完成完整比较，也不代表事实核验。",
++      "Some sources could not be read. These excerpts are from the pages that were read. The comparison is incomplete and does not verify the facts.",
++      "部分來源無法讀取。以下僅保留已讀網頁的原文摘錄，尚未完成完整比較，也不代表事實查核。");
+   bool missing = false;
+   for (const auto& item : *record.FindList("sources")) {
+     const auto& source = item.GetDict();
+@@ -290,17 +310,22 @@ std::optional<AgentCompletionSummary> BuildPartialResearchCompletion(
+         base::CollapseWhitespaceASCII(*source.FindString("excerpt"), false)
+             .empty()) {
+       missing = true;
+-      result.unfinished_items.push_back("未读取来源：" + url);
++      result.unfinished_items.push_back(
++          ui("未读取来源：", "Unread source: ", "未讀取來源：") + url);
+       continue;
+     }
+     result.source_urls.push_back(url);
+-    result.summary +=
+-        "\n\n来源：" + url + "\n原文摘录：" + *source.FindString("excerpt");
++    result.summary += ui("\n\n来源：", "\n\nSources: ", "\n\n來源：") + url +
++                      ui("\n原文摘录：", "\nExcerpt: ", "\n原文摘錄：") +
++                      *source.FindString("excerpt");
+   }
+   if (!missing || result.source_urls.empty()) {
+     return std::nullopt;
+   }
+-  result.unfinished_items.push_back("需要补齐不可读来源后重新完成比较。");
++  result.unfinished_items.push_back(
++      ui("需要补齐不可读来源后重新完成比较。",
++         "Provide the missing sources and repeat the comparison.",
++         "請補齊無法讀取的來源後重新比較。"));
+   return result;
+ }
+ 
+diff --git a/chrome/browser/aegis/agent/agent_research.h b/chrome/browser/aegis/agent/agent_research.h
+index b710eaa22e048151b4f53721c2fd6de3238ee23c..418630a9b3b52f1cd36ad46cc08c81c49dc09485 100644
+--- a/chrome/browser/aegis/agent/agent_research.h
++++ b/chrome/browser/aegis/agent/agent_research.h
+@@ -21,7 +21,8 @@ void NormalizeAgentResearchComparison(
+     AgentCompletionSummary* completion,
+     const AgentTask& task,
+     base::span<const AgentExecutionEvidence> evidence,
+-    const std::map<int32_t, GURL>& selected_urls);
++    const std::map<int32_t, GURL>& selected_urls,
++    std::string_view ui_locale = {});
+ std::optional<base::DictValue> BuildAgentResearchRecord(
+     const AgentTask& task,
+     const AgentCompletionSummary& completion,
+@@ -36,6 +37,7 @@ bool CanSkipUnreadableResearchSource(const AgentTask& task,
+ bool IsValidAgentResearchRecord(const base::DictValue& record);
+ // 只返回浏览器实际取得的摘录，缺失来源不能被模型或旧记忆补齐。
+ std::optional<AgentCompletionSummary> BuildPartialResearchCompletion(
+-    const base::DictValue& record);
++    const base::DictValue& record,
++    std::string_view ui_locale = {});
+ }  // namespace aegis::agent
+ #endif
+diff --git a/chrome/browser/aegis/agent/agent_research_unittest.cc b/chrome/browser/aegis/agent/agent_research_unittest.cc
+index 925060594dd3c10df4161804404a145dba7f0ec9..39e7c19f7ea32046a4a023e70cb955ca339266b1 100644
+--- a/chrome/browser/aegis/agent/agent_research_unittest.cc
++++ b/chrome/browser/aegis/agent/agent_research_unittest.cc
+@@ -151,23 +151,31 @@ TEST(AegisAgentResearchTest,
+     source.Set("available", false);
+     source.Set("content_hash", "");
+     source.Set("captured_ms", "");
+-    auto partial = BuildPartialResearchCompletion(*record);
++    auto partial = BuildPartialResearchCompletion(*record, "zh-CN");
+     ASSERT_TRUE(partial);
+     EXPECT_EQ(partial->source_urls.size(), 2u);
+     EXPECT_EQ(partial->unfinished_items.front(), "未读取来源：" + url);
++    const auto english = BuildPartialResearchCompletion(*record, "en-US");
++    ASSERT_TRUE(english);
++    EXPECT_EQ(english->unfinished_items.front(), "Unread source: " + url);
++    EXPECT_EQ(english->source_urls, partial->source_urls);
++    EXPECT_TRUE(english->summary.contains("could not be read"));
++    const auto tw = BuildPartialResearchCompletion(*record, "zh-Hant");
++    ASSERT_TRUE(tw);
++    EXPECT_EQ(tw->unfinished_items.front(), "未讀取來源：" + url);
+   }
+   auto record = Record();
+   ASSERT_TRUE(record);
+   for (auto& item : *record->FindList("sources")) {
+     item.GetDict().Set("excerpt", " ");
+   }
+-  EXPECT_FALSE(BuildPartialResearchCompletion(*record));
++  EXPECT_FALSE(BuildPartialResearchCompletion(*record, "zh-CN"));
+ }
+ 
+ TEST(AegisAgentResearchTest, PartialReadKeepsActualExcerptsAndMissingSources) {
+   auto record = Record(true);
+   ASSERT_TRUE(record);
+-  auto partial = BuildPartialResearchCompletion(*record);
++  auto partial = BuildPartialResearchCompletion(*record, "zh-CN");
+   ASSERT_TRUE(partial);
+   EXPECT_EQ(partial->outcome, "partial");
+   EXPECT_EQ(partial->source_urls.size(), 2u);
+@@ -183,7 +191,7 @@ TEST(AegisAgentResearchTest, PartialReadKeepsActualExcerptsAndMissingSources) {
+     item.GetDict().Set("content_hash", "");
+     item.GetDict().Set("captured_ms", "");
+   }
+-  EXPECT_FALSE(BuildPartialResearchCompletion(*record));
++  EXPECT_FALSE(BuildPartialResearchCompletion(*record, "zh-CN"));
+ }
+ 
+ TEST(AegisAgentResearchTest, PartialExcerptRetainsSplitInlineValuesAndBounds) {
+@@ -211,7 +219,7 @@ TEST(AegisAgentResearchTest, PartialExcerptRetainsSplitInlineValuesAndBounds) {
+   evidence.push_back(BoundObservation(2, Observation(2)));
+   auto record = BuildAgentResearchRecord(task, completion, evidence, urls);
+   ASSERT_TRUE(record);
+-  auto partial = BuildPartialResearchCompletion(*record);
++  auto partial = BuildPartialResearchCompletion(*record, "zh-CN");
+   ASSERT_TRUE(partial);
+   EXPECT_NE(partial->summary.find("稳定指标为 43。方法"), std::string::npos);
+   EXPECT_EQ(partial->summary.find("不应混入正文的标题"), std::string::npos);
+diff --git a/chrome/browser/aegis/summary_policy.cc b/chrome/browser/aegis/summary_policy.cc
+index 512458488d3990180479e4a133287741a9b06d03..b66e0ecacf617fe9ca5aa6ab4297b43b0fe0365a 100644
+--- a/chrome/browser/aegis/summary_policy.cc
++++ b/chrome/browser/aegis/summary_policy.cc
+@@ -503,7 +503,8 @@ bool ValidateSanitizedUrl(const PageSnapshot& original,
+ }
+ 
+ std::string NormalizedLocale(std::string_view locale) {
+-  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK")) {
++  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
++      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
+     return "zh-TW";
+   }
+   if (locale.starts_with("zh")) {
+diff --git a/chrome/browser/aegis/summary_policy_unittest.cc b/chrome/browser/aegis/summary_policy_unittest.cc
+index c343d15ef57070c6b8a4dfb139ad0bcea83cb701..24e06aefce9333e4a7d53664a2b1c1991ed18781 100644
+--- a/chrome/browser/aegis/summary_policy_unittest.cc
++++ b/chrome/browser/aegis/summary_policy_unittest.cc
+@@ -165,6 +165,15 @@ TEST(SummaryPolicyTest, AcceptsStructuredRedactedSnapshotAndFixedPrompt) {
+       BuildValidatedModelPrompt(original, prepared, "zh-TW", &error);
+   ASSERT_TRUE(traditional_prompt.has_value()) << error;
+   EXPECT_NE(std::string::npos, traditional_prompt->system.find("隱私助手"));
++  for (const auto locale : {"zh-HK", "zh-Hant", "zh-Hant-HK", "zh-MO"}) {
++    const auto localized =
++        BuildValidatedModelPrompt(original, prepared, locale, &error);
++    ASSERT_TRUE(localized) << error;
++    EXPECT_EQ(localized->system, traditional_prompt->system);
++    EXPECT_EQ(localized->user, traditional_prompt->user);
++    EXPECT_TRUE(
++        ValidateOutboundPrompt(original, prepared, locale, *localized, &error));
++  }
+   EXPECT_EQ(std::string::npos, traditional_prompt->system.find("本地隱私助手"));
+ 
+   const std::optional<ModelPrompt> english_prompt =
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index 59033be7eabb9847e38729d634775f988067370e..88d92bed66019092bb8e44869b087bbaadb6371c 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -275,7 +275,7 @@ function parsePreparedSummary(value: Record<string, unknown>|null):
+ 
+ function localeCode(): 'zh-CN'|'zh-TW'|'en' {
+   const lang = document.documentElement.lang || 'zh-CN';
+-  if (/^zh-(?:TW|HK|Hant)/i.test(lang)) {
++  if (/^zh[-_](?:TW|HK|MO|Hant)/i.test(lang)) {
+     return 'zh-TW';
+   }
+   return lang.startsWith('zh') ? 'zh-CN' : 'en';
+@@ -289,11 +289,11 @@ function formatMeta(status: AegisStatus): string {
+     if (count) {
+       return settingsText('内置过滤规则可用，尚无在线更新记录。', 'Built-in rules are available; no online update recorded yet.', '內建過濾規則可用，尚無線上更新記錄。');
+     }
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '尚未下載過濾列表。' : '尚未下载过滤列表。') : 'No compiled filter list yet.';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '尚未下載過濾列表。' : '尚未下载过滤列表。') : 'No compiled filter list yet.';
+   }
+   const when = new Date(status.filterListLastUpdated * 1000).toLocaleString();
+   const err = status.filterListLastError ?
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? ` 上次錯誤：${status.filterListLastError}` : ` 上次错误：${status.filterListLastError}`) :
++      (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? ` 上次錯誤：${status.filterListLastError}` : ` 上次错误：${status.filterListLastError}`) :
+             ` Last error: ${status.filterListLastError}`) :
+       '';
+   return settingsText('最后成功更新：', 'Last successful update: ', '最後成功更新：') + when + err;
+@@ -303,7 +303,7 @@ function formatPrivacyMeta(status: AegisStatus): string {
+   const lang = document.documentElement.lang || 'zh-CN';
+   const zh = lang.startsWith('zh');
+   if (!status.privacyAi) {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '隱私摘要已關閉。' : '隐私摘要已关闭。') : 'Privacy summary is off.';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '隱私摘要已關閉。' : '隐私摘要已关闭。') : 'Privacy summary is off.';
+   }
+   if (status.policyWorkerReady) {
+     const format = normalizeModelApiFormat(status.modelProvider);
+@@ -311,14 +311,14 @@ function formatPrivacyMeta(status: AegisStatus): string {
+     const model = status.modelName ? ` · ${status.modelName}` : '';
+     const name = modelApiFormatLabel(format);
+     if (isLocalModelEndpoint(endpoint)) {
+-      return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `本機服務：${name}${model}` : `本机服务：${name}${model}`) :
++      return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `本機服務：${name}${model}` : `本机服务：${name}${model}`) :
+                   `Local service: ${name}${model}`;
+     }
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `遠端 API 格式：${name}${model}` : `远程 API 格式：${name}${model}`) :
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `遠端 API 格式：${name}${model}` : `远程 API 格式：${name}${model}`) :
+                 `Remote API format: ${name}${model}`;
+   }
+   const err = status.policyWorkerError ? ` (${status.policyWorkerError})` : '';
+-  return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `本地隱私處理暫不可用，無法生成摘要。${err}` : `本地隐私处理暂不可用，无法生成摘要。${err}`) :
++  return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `本地隱私處理暫不可用，無法生成摘要。${err}` : `本地隐私处理暂不可用，无法生成摘要。${err}`) :
+               `Local privacy processing is unavailable; summaries cannot be generated.${err}`;
+ }
+ 
+@@ -346,7 +346,7 @@ function fillOverview(status: AegisStatus) {
+   const state = getRequiredElement('health-state');
+   if (!status.enabled) {
+     dot.dataset['state'] = 'off';
+-    state.textContent = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'Aegis 總體防護已關閉' : 'Aegis 总体防护已关闭') : 'Aegis protection is off';
++    state.textContent = zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'Aegis 總體防護已關閉' : 'Aegis 总体防护已关闭') : 'Aegis protection is off';
+     return;
+   }
+   const policyUnavailable = status.policyWorker && !status.policyWorkerReady;
+@@ -354,19 +354,19 @@ function fillOverview(status: AegisStatus) {
+   if (status.minerGuard && minerObserved) {
+     dot.dataset['state'] = 'warning';
+     state.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本次會話曾有頁面符合挖礦風險組合規則（歷史提醒，未阻斷）' : '本次会话曾有页面符合挖矿风险组合规则（历史提醒，未阻断）') :
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本次會話曾有頁面符合挖礦風險組合規則（歷史提醒，未阻斷）' : '本次会话曾有页面符合挖矿风险组合规则（历史提醒，未阻断）') :
+         'A page in this session matched the mining-risk rule (prior observe-only alert)';
+     return;
+   }
+   if (status.filterListLastError || policyUnavailable) {
+     dot.dataset['state'] = 'warning';
+     state.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '核心防護執行中，部分能力需注意' : '核心防护运行中，部分能力需注意') :
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '核心防護執行中，部分能力需注意' : '核心防护运行中，部分能力需注意') :
+         'Core protection active; some features need attention';
+     return;
+   }
+   dot.dataset['state'] = 'ok';
+-  state.textContent = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'Aegis 防護正在執行' : 'Aegis 防护正在运行') : 'Aegis protection is active';
++  state.textContent = zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'Aegis 防護正在執行' : 'Aegis 防护正在运行') : 'Aegis protection is active';
+ }
+ 
+ function normalizeModelApiFormat(value?: string): ModelApiFormat {
+@@ -378,7 +378,7 @@ function normalizeModelApiFormat(value?: string): ModelApiFormat {
+ 
+ function modelApiFormatLabel(format: ModelApiFormat): string {
+   const lang = document.documentElement.lang || 'zh-CN';
+-  const suffix = /^zh-(?:TW|HK|Hant)/i.test(lang) ? '相容' :
++  const suffix = /^zh[-_](?:TW|HK|MO|Hant)/i.test(lang) ? '相容' :
+       lang.startsWith('zh')                                           ? '兼容' :
+                               'compatible';
+   if (format === 'openai') {
+@@ -430,18 +430,18 @@ function modelListPlaceholder(state: ModelListState): string {
+   const lang = document.documentElement.lang || 'zh-CN';
+   const zh = lang.startsWith('zh');
+   if (state === 'loading') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '正在載入模型…' : '正在加载模型…') : 'Loading models…';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '正在載入模型…' : '正在加载模型…') : 'Loading models…';
+   }
+   if (state === 'loaded') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '請選擇模型' : '请选择模型') : 'Select a model';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '請選擇模型' : '请选择模型') : 'Select a model';
+   }
+   if (state === 'empty') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '未返回可用模型' : '未返回可用模型') : 'No models returned';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '未返回可用模型' : '未返回可用模型') : 'No models returned';
+   }
+   if (state === 'error') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '模型載入失敗' : '模型加载失败') : 'Model loading failed';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '模型載入失敗' : '模型加载失败') : 'Model loading failed';
+   }
+-  return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '尚未載入模型' : '尚未加载模型') : 'Models not loaded';
++  return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '尚未載入模型' : '尚未加载模型') : 'Models not loaded';
+ }
+ 
+ function updateCustomModelVisibility() {
+@@ -530,13 +530,13 @@ function renderCredentialState() {
+   const detail = credentialStates.get(contextKey)?.trim();
+   if (typed) {
+     state.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '將使用新輸入的 API 金鑰；儲存成功後不會回顯。' : '将使用新输入的 API 密钥；保存成功后不会回显。') :
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '將使用新輸入的 API 金鑰；儲存成功後不會回顯。' : '将使用新输入的 API 密钥；保存成功后不会回显。') :
+         'The new API key will be used and will not be shown after saving.';
+     return;
+   }
+   if (configured) {
+     state.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `當前 API 格式與地址已配置金鑰且不會回顯${
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `當前 API 格式與地址已配置金鑰且不會回顯${
+             detail ? ` · ${detail}` : ''}` : `当前 API 格式与地址已配置密钥且不会回显${
+             detail ? ` · ${detail}` : ''}`) :
+         `A key is configured for this API format and endpoint and is hidden${
+@@ -544,7 +544,7 @@ function renderCredentialState() {
+     return;
+   }
+   state.textContent = zh ?
+-      (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '尚未配置 API 金鑰；是否需要金鑰取決於所選服務。' : '尚未配置 API 密钥；是否需要密钥取决于所选服务。') :
++      (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '尚未配置 API 金鑰；是否需要金鑰取決於所選服務。' : '尚未配置 API 密钥；是否需要密钥取决于所选服务。') :
+       'No API key is configured. Key requirements depend on the selected service.';
+ }
+ 
+@@ -559,12 +559,12 @@ function updateModelFormatPresentation() {
+   const note = getRequiredElement('model-data-note');
+   const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+   note.textContent = local ?
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `在本機處理，使用 ${formatName}；` +
++      (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `在本機處理，使用 ${formatName}；` +
+                '是否需要 API 金鑰取決於服務，儲存後不回顯。' : `在本机处理，使用 ${formatName}；` +
+                '是否需要 API 密钥取决于服务，保存后不回显。') :
+             `Processing on this device using ${formatName}; ` +
+                'key requirements depend on the service. Saved keys are hidden.') :
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `脫敏後的頁面文字會發往當前地址，使用 ${formatName}；` +
++      (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `脫敏後的頁面文字會發往當前地址，使用 ${formatName}；` +
+                '是否需要 API 金鑰取決於服務，儲存後不回顯。' : `脱敏后的页面文本会发往当前地址，使用 ${formatName}；` +
+                '是否需要 API 密钥取决于服务，保存后不回显。') :
+             `Redacted page text is sent to the current endpoint using ${
+@@ -630,16 +630,16 @@ function formatModelStatus(result: ModelListResult): string {
+   const name = modelApiFormatLabel(format);
+   if (!result.ok) {
+     const error = result.error ? ` (${result.error})` : '';
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `${name} 模型載入失敗${error}` : `${name} 模型加载失败${error}`) :
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `${name} 模型載入失敗${error}` : `${name} 模型加载失败${error}`) :
+                 `Failed to load ${name} models${error}`;
+   }
+   const count = result.models?.length || 0;
+   if (count === 0) {
+     return zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `當前地址已按 ${name} 連線，但未返回可用模型。` : `当前地址已按 ${name} 连接，但未返回可用模型。`) :
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `當前地址已按 ${name} 連線，但未返回可用模型。` : `当前地址已按 ${name} 连接，但未返回可用模型。`) :
+         `The current endpoint connected as ${name}, but returned no models.`;
+   }
+-  return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `已從當前地址按 ${name} 載入 ${count} 個模型。` : `已从当前地址按 ${name} 加载 ${count} 个模型。`) :
++  return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `已從當前地址按 ${name} 載入 ${count} 個模型。` : `已从当前地址按 ${name} 加载 ${count} 个模型。`) :
+               `Loaded ${count} models from the current endpoint as ${name}.`;
+ }
+ 
+@@ -848,10 +848,10 @@ function summaryBackendLabel(value: string|undefined, zh: boolean): string {
+     return modelApiFormatLabel(format);
+   }
+   if (value === 'heuristic') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本地文字摘要' : '本地文字摘要') : 'Local text summary';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本地文字摘要' : '本地文字摘要') : 'Local text summary';
+   }
+-  return value ? (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '相容 API' : '兼容 API') : 'Compatible API') :
+-                 (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '未知' : '未知') : 'Unknown');
++  return value ? (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '相容 API' : '兼容 API') : 'Compatible API') :
++                 (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '未知' : '未知') : 'Unknown');
+ }
+ 
+ function summaryErrorLabel(value: string, zh: boolean): string {
+@@ -890,42 +890,42 @@ function formatSummary(result: SummarizeResult, status: AegisStatus): string {
+   const usedFormat =
+       backendFormat || (modelAttempted ? configuredFormat : null);
+   const location = result.stayedOnDevice === true ?
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本機處理 · 未出網' : '本机处理 · 未出网') : 'On-device · did not leave this computer') :
++      (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本機處理 · 未出網' : '本机处理 · 未出网') : 'On-device · did not leave this computer') :
+       result.stayedOnDevice === false ?
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '遠端處理 · 脫敏文字已出網' : '远程处理 · 脱敏文本已出网') :
++      (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '遠端處理 · 脫敏文字已出網' : '远程处理 · 脱敏文本已出网') :
+             'Remote processing · redacted text left this device') :
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '處理位置未知' : '处理位置未知') : 'Processing location unknown');
++      (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '處理位置未知' : '处理位置未知') : 'Processing location unknown');
+   const format = usedFormat ? modelApiFormatLabel(usedFormat) :
+-                              (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本地文書處理' : '本地文字处理') : 'On-device heuristic');
++                              (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本地文書處理' : '本地文字处理') : 'On-device heuristic');
+   const lines = [
+     location,
+-    (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'API 格式：' : 'API 格式：') : 'API format: ') + format,
+-    (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '後端：' : '后端：') : 'Backend: ') +
++    (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'API 格式：' : 'API 格式：') : 'API format: ') + format,
++    (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '後端：' : '后端：') : 'Backend: ') +
+         (result.backend === 'heuristic' && modelAttempted ?
+-             (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本地文字摘要（模型呼叫失敗後降級）' : '本地文字摘要（模型调用失败后降级）') :
++             (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本地文字摘要（模型呼叫失敗後降級）' : '本地文字摘要（模型调用失败后降级）') :
+                    'Heuristic summary (fallback after model failure)') :
+              summaryBackendLabel(result.backend, zh)),
+   ];
+   if (usedFormat && status.modelName) {
+-    lines.push((zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '模型：' : '模型：') : 'Model: ') + status.modelName);
++    lines.push((zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '模型：' : '模型：') : 'Model: ') + status.modelName);
+   }
+   const destination =
+       result.destination || (remoteAttempted ? status.modelBaseUrl : 'local');
+   lines.push(
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '目標：' : '目标：') : 'Destination: ') +
+-      (destination === 'local' ? (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本機' : '本机') : 'On-device') :
++      (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '目標：' : '目标：') : 'Destination: ') +
++      (destination === 'local' ? (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本機' : '本机') : 'On-device') :
+                                  (destination || '—')));
+   if (result.charsIn) {
+     lines.push(
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '處理字數：' : '处理字数：') : 'Characters read: ') + String(result.charsIn));
++        (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '處理字數：' : '处理字数：') : 'Characters read: ') + String(result.charsIn));
+   }
+   if (result.charsSent) {
+     lines.push(
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '發給模型：' : '发给模型：') : 'Sent to model: ') + String(result.charsSent));
++        (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '發給模型：' : '发给模型：') : 'Sent to model: ') + String(result.charsSent));
+   }
+   lines.push('');
+   if (result.url) {
+-    lines.push((zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '來源站點：' : '来源站点：') : 'Source site: ') + siteFromUrl(result.url));
++    lines.push((zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '來源站點：' : '来源站点：') : 'Source site: ') + siteFromUrl(result.url));
+   }
+   if (result.summary) {
+     lines.push(result.summary);
+@@ -938,7 +938,7 @@ function formatSummary(result: SummarizeResult, status: AegisStatus): string {
+   }
+   if (result.error) {
+     lines.push(
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '降級原因：' : '降级原因：') : 'Fallback reason: ') +
++        (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '降級原因：' : '降级原因：') : 'Fallback reason: ') +
+         summaryErrorLabel(result.error, zh));
+   }
+   return lines.filter((line, i, arr) => line !== '' || arr[i - 1] !== '')
+@@ -976,13 +976,13 @@ async function confirmSummaryPreview(
+   const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+   const format = normalizeModelApiFormat(status.modelProvider);
+   const endpoint = status.modelBaseUrl || MODEL_ENDPOINTS[format];
+-  const model = status.modelName || (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '未選擇模型' : '未选择模型') : 'No model selected');
++  const model = status.modelName || (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '未選擇模型' : '未选择模型') : 'No model selected');
+   const local = isLocalModelEndpoint(endpoint);
+   const formatName = modelApiFormatLabel(format);
+   let destination: string;
+   if (isSensitiveSummarySource(captured.snapshot)) {
+     destination = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `敏感頁面：強制本機處理 · API 格式：本地文書處理 · 模型：不呼叫` +
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `敏感頁面：強制本機處理 · API 格式：本地文書處理 · 模型：不呼叫` +
+             `（已配置 ${formatName} · ${model}）· 目標：本機；不傳送到外網。` : `敏感页面：强制本机处理 · API 格式：本地文字处理 · 模型：不调用` +
+             `（已配置 ${formatName} · ${model}）· 目标：本机；不发送到外网。`) :
+         `Sensitive page: forced on-device · API format: on-device heuristic · ` +
+@@ -990,21 +990,21 @@ async function confirmSummaryPreview(
+             'Destination: on-device; nothing is sent remotely.';
+   } else if (local) {
+     destination = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `本機處理 · API 格式：${formatName} · 模型：${model} · ` +
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `本機處理 · API 格式：${formatName} · 模型：${model} · ` +
+             `目標：${endpoint}` : `本机处理 · API 格式：${formatName} · 模型：${model} · ` +
+             `目标：${endpoint}`) :
+         `On-device · API format: ${formatName} · Model: ${model} · ` +
+             `Destination: ${endpoint}`;
+   } else {
+     destination = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `遠端處理 · API 格式：${formatName} · 模型：${model} · ` +
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `遠端處理 · API 格式：${formatName} · 模型：${model} · ` +
+             `目標：${endpoint}；僅傳送脫敏文字。` : `远程处理 · API 格式：${formatName} · 模型：${model} · ` +
+             `目标：${endpoint}；仅发送脱敏文本。`) :
+         `Remote · API format: ${formatName} · Model: ${model} · ` +
+             `Destination: ${endpoint}; only redacted text is sent.`;
+   }
+   getRequiredElement('summary-preview-site').textContent =
+-      (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '來源站點：' : '来源站点：') : 'Source site: ') +
++      (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '來源站點：' : '来源站点：') : 'Source site: ') +
+       siteFromUrl(captured.snapshot.url);
+   getRequiredElement('summary-preview-read').textContent =
+       String(captured.snapshot.textSample.length);
+@@ -1026,21 +1026,21 @@ function kindLabel(kind: string, zh: boolean): string {
+     return 'Cookie';
+   }
+   if (kind === 'bounce') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '跳轉' : '跳转') : 'Bounce';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '跳轉' : '跳转') : 'Bounce';
+   }
+   if (kind === 'block') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '攔截' : '拦截') : 'Block';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '攔截' : '拦截') : 'Block';
+   }
+   if (kind === 'phish') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '釣魚' : '钓鱼') : 'Phish';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '釣魚' : '钓鱼') : 'Phish';
+   }
+   if (kind === 'miner') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '挖礦風險' : '挖矿风险') : 'Mining risk';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '挖礦風險' : '挖矿风险') : 'Mining risk';
+   }
+   if (kind === 'cdp') {
+-    return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '控制' : '控制') : 'CDP';
++    return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '控制' : '控制') : 'CDP';
+   }
+-  return zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '引數' : '参数') : 'Param';
++  return zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '引數' : '参数') : 'Param';
+ }
+ 
+ function fillAiControl(status: AegisStatus) {
+@@ -1085,15 +1085,15 @@ function fillBrowserAgent(status: AegisStatus) {
+   open.disabled = !status.browserAgentAvailable || !status.browserAgentEnabled;
+   if (!status.browserAgentAvailable) {
+     statusEl.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '此版本暫無法使用 AI 助手。' : '此版本暂不可使用 AI 助手。') :
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '此版本暫無法使用 AI 助手。' : '此版本暂不可使用 AI 助手。') :
+         'The AI assistant is unavailable in this build.';
+   } else if (status.browserAgentEnabled) {
+     statusEl.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '已啟用。高風險操作仍需逐項批准，付款必須手動接管。' : '已启用。高风险操作仍需逐项批准，付款必须手动接管。') :
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '已啟用。高風險操作仍需逐項批准，付款必須手動接管。' : '已启用。高风险操作仍需逐项批准，付款必须手动接管。') :
+         'Enabled. High-risk actions still require approval and payment requires takeover.';
+   } else {
+     statusEl.textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '預設關閉；啟用後可從瀏覽器選單、工具欄或此處開啟。' : '默认关闭；启用后可从浏览器菜单、工具栏或此处打开。') :
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '預設關閉；啟用後可從瀏覽器選單、工具欄或此處開啟。' : '默认关闭；启用后可从浏览器菜单、工具栏或此处打开。') :
+         'Off by default. Enable it to open from the browser menu, toolbar, or here.';
+   }
+ }
+@@ -1333,7 +1333,7 @@ async function probeFingerprint() {
+   const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+   const on = toggleValue(getRequiredElement<ToggleControl>('fingerprint'));
+   actionButton('fp-probe').disabled = true;
+-  result.textContent = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '正在讀取本頁指紋…' : '正在读取本页指纹…') : 'Reading this page…';
++  result.textContent = zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '正在讀取本頁指紋…' : '正在读取本页指纹…') : 'Reading this page…';
+   try {
+     const canvas = probeCanvas();
+     const webgl = probeWebGL();
+@@ -1343,16 +1343,16 @@ async function probeFingerprint() {
+     if (on) {
+       lines.push(
+           zh ?
+-              (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '指紋防護設定已開啟。以下是目前頁面的 API 讀數，不能單獨證明跨站隔離。' : '指纹防护配置已开启。以下是当前页面的 API 读数，不能单独证明跨站隔离。') :
++              (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '指紋防護設定已開啟。以下是目前頁面的 API 讀數，不能單獨證明跨站隔離。' : '指纹防护配置已开启。以下是当前页面的 API 读数，不能单独证明跨站隔离。') :
+               'Fingerprint protection is configured on. These page API readings alone do not prove cross-site isolation.');
+     } else {
+       lines.push(
+           zh ?
+-              (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'Fingerprint Guard 關著：這是瀏覽器原始讀數。關開後請重新整理本頁再測。' : 'Fingerprint Guard 关着：这是浏览器原始读数。关开后请刷新本页再测。') :
++              (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'Fingerprint Guard 關著：這是瀏覽器原始讀數。關開後請重新整理本頁再測。' : 'Fingerprint Guard 关着：这是浏览器原始读数。关开后请刷新本页再测。') :
+               'Fingerprint Guard is off: this is the raw browser reading. Toggle, reload, then probe again.');
+     }
+     if (canvas) {
+-      lines.push(zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `Canvas 讀數 ${canvas}` : `Canvas 读数 ${canvas}`) : `Canvas ${canvas}`);
++      lines.push(zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `Canvas 讀數 ${canvas}` : `Canvas 读数 ${canvas}`) : `Canvas ${canvas}`);
+     }
+     if (webgl.line) {
+       lines.push(webgl.line);
+@@ -1360,22 +1360,22 @@ async function probeFingerprint() {
+     if (audio.hash) {
+       let note = '';
+       if (!audio.sameRead) {
+-        note = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '（同一緩衝讀兩次不一致）' : '（同一缓冲读两次不一致）') :
++        note = zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '（同一緩衝讀兩次不一致）' : '（同一缓冲读两次不一致）') :
+                     ' (same buffer changed on second read)';
+       } else if (lastAudioHash && lastAudioHash === audio.hash) {
+-        note = zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '（與本頁上次測量相同）' : '（与本页上次测量相同）') :
++        note = zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '（與本頁上次測量相同）' : '（与本页上次测量相同）') :
+                     ' (same as the previous probe on this page)';
+       }
+       lastAudioHash = audio.hash;
+       lines.push(
+-          (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `Audio 讀數 ${audio.hash}` : `Audio 读数 ${audio.hash}`) : `Audio ${audio.hash}`) + note);
++          (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `Audio 讀數 ${audio.hash}` : `Audio 读数 ${audio.hash}`) : `Audio ${audio.hash}`) + note);
+     }
+     if (webgpu.line) {
+       lines.push(webgpu.line);
+     }
+     if (on && (webgl.line || webgpu.line)) {
+       lines.push(zh ?
+-          (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ?
++          (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ?
+               '硬體識別欄位可能為空；是否含有品牌字串不能用來判斷防護效果。' :
+               '硬件识别字段可能为空；是否包含品牌字符串不能用来判断防护效果。') :
+           'Hardware identity fields may be empty. Brand strings do not establish protection effectiveness.');
+@@ -1383,7 +1383,7 @@ async function probeFingerprint() {
+     result.textContent = lines.filter(Boolean).join('\n');
+   } catch (err) {
+     result.textContent =
+-        zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `讀取失敗：${String(err)}` : `读取失败：${String(err)}`) : `Probe failed: ${String(err)}`;
++        zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `讀取失敗：${String(err)}` : `读取失败：${String(err)}`) : `Probe failed: ${String(err)}`;
+   } finally {
+     actionButton('fp-probe').disabled = false;
+   }
+@@ -1422,13 +1422,13 @@ async function summarizeActiveTab() {
+   showResult(
+       isSensitiveSummarySource(captured.snapshot) ?
+           (zh ?
+-               (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '正在生成本機本地文字摘要，不呼叫模型…' : '正在生成本机本地文字摘要，不调用模型…') :
++               (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '正在生成本機本地文字摘要，不呼叫模型…' : '正在生成本机本地文字摘要，不调用模型…') :
+                'Generating an on-device heuristic summary without calling a model…') :
+           isLocalModelEndpoint(status.modelBaseUrl || '') ?
+-          (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '本機模型正在生成，最長等待 3 分鐘…' : '本机模型正在生成，最长等待 3 分钟…') :
++          (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '本機模型正在生成，最長等待 3 分鐘…' : '本机模型正在生成，最长等待 3 分钟…') :
+                 'The local model is generating; allow up to 3 minutes…') :
+           (zh ?
+-               (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '相容模型服務正在生成，最長等待 45 秒…' : '兼容模型服务正在生成，最长等待 45 秒…') :
++               (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '相容模型服務正在生成，最長等待 45 秒…' : '兼容模型服务正在生成，最长等待 45 秒…') :
+                'The compatible model service is generating; allow up to 45 seconds…'));
+   const result: SummarizeResult = await requestSettings(
+       'completePreparedSummary', captured.requestId, prepared);
+@@ -1465,7 +1465,7 @@ function bindModelControls() {
+     updateModelControlAvailability();
+     const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+     getRequiredElement('model-status').textContent = zh ?
+-        (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? `已切換到 ${modelApiFormatLabel(activeModelFormat)}，請載入模型。` : `已切换到 ${modelApiFormatLabel(activeModelFormat)}，请加载模型。`) :
++        (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? `已切換到 ${modelApiFormatLabel(activeModelFormat)}，請載入模型。` : `已切换到 ${modelApiFormatLabel(activeModelFormat)}，请加载模型。`) :
+         `Switched to ${
+             modelApiFormatLabel(activeModelFormat)}. Load models to continue.`;
+   });
+@@ -1484,7 +1484,7 @@ function bindModelControls() {
+       fillModelList([], draft?.modelName || '', 'idle');
+       const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+       getRequiredElement('model-status').textContent = zh ?
+-          (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '服務地址已更改，請從當前地址重新載入模型。' : '服务地址已更改，请从当前地址重新加载模型。') :
++          (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '服務地址已更改，請從當前地址重新載入模型。' : '服务地址已更改，请从当前地址重新加载模型。') :
+           'The endpoint changed. Reload models from the current endpoint.';
+     }
+     markModelFormChanged();
+@@ -1599,8 +1599,8 @@ async function saveModelSettings(clearKey: boolean) {
+         loadedModels.length > 0 ? 'loaded' : 'idle');
+     const zh = (document.documentElement.lang || 'zh-CN').startsWith('zh');
+     getRequiredElement('model-status').textContent = clearKey ?
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? 'API 金鑰已清除。' : 'API 密钥已清除。') : 'API key cleared.') :
+-        (zh ? (/^zh-(?:TW|HK|Hant)/i.test(document.documentElement.lang) ? '模型設定已儲存。' : '模型设置已保存。') : 'Model settings saved.');
++        (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? 'API 金鑰已清除。' : 'API 密钥已清除。') : 'API key cleared.') :
++        (zh ? (/^zh[-_](?:TW|HK|MO|Hant)/i.test(document.documentElement.lang) ? '模型設定已儲存。' : '模型设置已保存。') : 'Model settings saved.');
+   } catch (error) {
+     if (serial === modelSettingsRequestSerial &&
+         isCurrentModelSnapshot(snapshot)) {
+diff --git a/chrome/browser/resources/aegis/markdown.js b/chrome/browser/resources/aegis/markdown.js
+index 1ed28dd5db105f636cf7eff1c35d2e0099971ebb..09ba2f1f42004166a23115a601252b45f58a9016 100644
+--- a/chrome/browser/resources/aegis/markdown.js
++++ b/chrome/browser/resources/aegis/markdown.js
+@@ -10,6 +10,17 @@ globalThis.AegisI18n.translate(document);
+ import { sendWithPromise } from "chrome://resources/js/cr.js";
+ const $ = (id) => document.getElementById(id),
+   reader = $("reader");
++// 保留可明确选择的中文摘要与翻译目标。自动选择的摘要语言跟随浏览器界面。
++const locale = loadTimeData.getString("aegisLocale");
++const traditional = /^zh[-_](TW|HK|MO|Hant)/i.test(locale);
++if (traditional || !/^zh/i.test(locale)) {
++  const task = $("ai-goal");
++  const action = traditional ? "用繁體中文摘要" : "Summarize in English";
++  task.options[0].text = traditional ? "用簡體中文摘要" : "Summarize in Simplified Chinese";
++  task.options[0].value = "用简体中文总结";
++  task.prepend(new Option(action, action));
++  task.selectedIndex = 0;
++}
+ let current = null,
+   state = {},
+   ready = false,

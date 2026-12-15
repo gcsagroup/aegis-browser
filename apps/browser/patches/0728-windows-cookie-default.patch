@@ -1,0 +1,30 @@
+From befa03ce7359ca34f03d549a9d07ba63fb708f42 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 15:12:17 +0800
+Subject: [PATCH] =?UTF-8?q?Windows=20=E9=BB=98=E8=AE=A4=E9=98=BB=E6=AD=A2?=
+ =?UTF-8?q?=E7=AC=AC=E4=B8=89=E6=96=B9=20Cookie=EF=BC=8C=E4=BF=9D=E7=95=99?=
+ =?UTF-8?q?=E5=B7=B2=E8=AE=BE=E4=BE=8B=E5=A4=96?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/prefs/browser_prefs.cc | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
+index 782dfa4ec826ed5a56020368e371a03bb6093237..0dd8a6fd8dd96e7bf8a34bd3b677d5198abc3c17 100644
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -2072,7 +2072,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry,
+   chrome_labs_prefs::RegisterProfilePrefs(registry);
+   ChromeLocationBarModelDelegate::RegisterProfilePrefs(registry);
+   content_settings::CookieSettings::RegisterProfilePrefs(registry);
+-#if BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
+   // 仅覆盖默认值，保留已有用户选择、企业策略和网站兼容例外。
+   registry->SetDefaultPrefValue(
+       prefs::kCookieControlsMode,
+-- 
+2.52.0
+

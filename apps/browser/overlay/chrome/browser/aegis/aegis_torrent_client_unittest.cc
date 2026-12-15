@@ -6,6 +6,18 @@
 
 namespace aegis {
 
+TEST(TorrentTaskRegistryTest, RevocationDuringDirectoryCreationPreventsLaunch) {
+  TorrentTaskRegistry registry;
+  ASSERT_TRUE(registry.BeginStart("first"));
+  EXPECT_TRUE(registry.CanDeliverStart("first"));
+  EXPECT_FALSE(registry.CanDeliverStart("other"));
+  EXPECT_TRUE(registry.RevokeOwner("first").empty());
+  EXPECT_FALSE(registry.CanDeliverStart("first"));
+  EXPECT_EQ(registry.CompleteStart("first", false, {}),
+            TorrentTaskRegistry::StartDisposition::kCancel);
+  EXPECT_TRUE(registry.CurrentTaskId("first").empty());
+}
+
 TEST(TorrentTaskRegistryTest, KeepsTasksWithinTheirProfileOwner) {
   TorrentTaskRegistry registry;
 

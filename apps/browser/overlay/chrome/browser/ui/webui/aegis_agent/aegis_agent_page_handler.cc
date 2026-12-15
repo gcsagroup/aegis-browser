@@ -720,8 +720,12 @@ void AegisAgentPageHandler::CreateSelectedTask(
         break;
       }
     }
+    if (last_error_.empty() &&
+        (!profile_ || !profile_->GetPrefs() ||
+         !profile_->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled))) {
+      last_error_ = "Browser Agent is disabled";
+    }
     if (last_error_.empty()) {
-      profile_->GetPrefs()->SetBoolean(aegis::prefs::kAgentEnabled, true);
       service_ =
           aegis::agent::AegisAgentServiceFactory::GetForProfile(profile_);
       ObserveService(service_);
@@ -1028,12 +1032,12 @@ void AegisAgentPageHandler::CreateTask(
     int32_t schedule_interval_minutes,
     CreateTaskCallback callback) {
   last_error_.clear();
-  if (profile_ && profile_->GetPrefs() &&
-      base::FeatureList::IsEnabled(aegis::features::kAegisAgent) &&
+  // 运行任务不能代替用户在设置中对助手的明确授权。
+  if (!profile_ || !profile_->GetPrefs() ||
       !profile_->GetPrefs()->GetBoolean(aegis::prefs::kAgentEnabled)) {
-    // Pressing the primary start button is an explicit per-Profile opt-in.
-    // Merely opening the panel still leaves the Agent disabled.
-    profile_->GetPrefs()->SetBoolean(aegis::prefs::kAgentEnabled, true);
+    last_error_ = "Browser Agent is disabled";
+    std::move(callback).Run(BuildSnapshot());
+    return;
   }
   service_ =
       profile_ ? aegis::agent::AegisAgentServiceFactory::GetForProfile(profile_)

@@ -8,6 +8,7 @@
 
 #include "base/functional/bind.h"
 #include "chrome/browser/aegis/gestures/gesture_settings.h"
+#include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_service.h"
 #include "content/public/browser/web_contents.h"
@@ -49,10 +50,12 @@ base::DictValue AegisGestureHandler::Snapshot() {
       aegis::GestureSettings::Defaults());
   base::ListValue actions;
   for (const auto& action : aegis::GestureActions()) {
-    actions.Append(base::DictValue()
-                       .Set("id", action.id)
-                       .Set("label", action.label)
-                       .Set("pdfOnly", action.pdf_only));
+    actions.Append(
+        base::DictValue()
+            .Set("id", action.id)
+            .Set("label",
+                 action.DisplayLabel(g_browser_process->GetApplicationLocale()))
+            .Set("pdfOnly", action.pdf_only));
   }
   return base::DictValue()
       .Set("settings", settings.ToValue())

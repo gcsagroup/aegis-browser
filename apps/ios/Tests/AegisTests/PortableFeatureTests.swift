@@ -26,6 +26,39 @@ final class PortableFeatureTests: XCTestCase {
         defaults.removePersistentDomain(forName: suite)
         try? FileManager.default.removeItem(at: folder)
     }
+    func testAllSitePanelScenesAreBundled() throws {
+        for id in ["device"] + SiteEnvironmentCity.all.map(\.id) {
+            for style in ["light", "dark"] {
+                let path = "site-panel/\(id)-\(style)"
+                XCTAssertNotNil(UIImage(named: path), path)
+            }
+        }
+    }
+
+    func testRegionalLanguagesFollowBuiltInCitiesAndPreserveCustomValues() throws {
+        let expected = ["shanghai": "zh-CN", "taipei": "zh-TW", "tokyo": "ja-JP", "seoul": "ko-KR",
+                        "singapore": "en-SG", "london": "en-GB", "paris": "fr-FR", "berlin": "de-DE",
+                        "cairo": "en-EG", "johannesburg": "en-ZA", "new_york": "en-US",
+                        "los_angeles": "en-US", "mexico_city": "es-MX", "sydney": "en-AU"]
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: SiteEnvironmentCity.all.map { ($0.id, $0.language) }), expected)
+        let prefs = BrowserPreferences(defaults: defaults)
+        let site = try XCTUnwrap(URL(string: "https://example.org/a"))
+        let other = try XCTUnwrap(URL(string: "https://example.org:8443/b"))
+        // 旧版内置城市只保存标识。用户手动保存的短码，即使地点相同也不应被改写。
+        try prefs.setPrivacyCity("los_angeles", for: site)
+        var manual = try XCTUnwrap(SiteEnvironmentCity.find("los_angeles")).environment
+        manual.language = "en"
+        try prefs.applyEnvironment(manual, to: other)
+        let preset = SiteEnvironmentPreset(name: "旧预设", region: "北美洲", environment: manual)
+        try prefs.storePreset(preset, replacing: false)
+        let restored = BrowserPreferences(defaults: defaults)
+        XCTAssertEqual(restored.site(for: site).resolvedEnvironment?.language, "en-US")
+        XCTAssertEqual(restored.site(for: other).resolvedEnvironment, manual)
+        XCTAssertEqual(restored.environmentPresets, [preset])
+        try restored.setPrivacyCity("london", for: site)
+        XCTAssertEqual(restored.site(for: site).resolvedEnvironment?.language, "en-GB")
+    }
+
     func testSiteEnvironmentPresetSnapshotsSurviveEditingDeletionAndRestart() throws {
         let prefs = BrowserPreferences(defaults: defaults)
         let site = try XCTUnwrap(URL(string: "https://example.org/a"))
@@ -69,6 +102,51 @@ final class PortableFeatureTests: XCTestCase {
         try deleted.applyEnvironment(device.environment, presetID: device.id, to: site)
         XCTAssertEqual(deleted.site(for: site).environmentPresetID, device.id)
         XCTAssertEqual(deleted.site(for: site).resolvedEnvironment, SiteEnvironment())
+    }
+
+    func testSiteAgentAndQuickCityPersistIndependently() throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let url = try XCTUnwrap(URL(string: "https://example.org"))
+        var site = SitePreferences()
+        site.strictFingerprinting = true
+        site.userAgent = "  AegisQA/1  "
+        try prefs.setSite(site, for: url)
+        try prefs.setPrivacyCity("los_angeles", for: url)
+        let saved = BrowserPreferences(defaults: defaults).site(for: url)
+        XCTAssertEqual(saved.userAgent, "AegisQA/1")
+        XCTAssertEqual(saved.strictFingerprinting, false)
+        XCTAssertEqual(saved.resolvedEnvironment?.language, "en-US")
+        for bad in ["Bad\r\nAgent", "无效", String(repeating: "X", count: 257)] {
+            site.userAgent = bad
+            XCTAssertThrowsError(try prefs.setSite(site, for: url))
+        }
+        XCTAssertEqual(prefs.site(for: url), saved)
+        var edit = saved
+        edit.userAgent = nil
+        try prefs.setPrivacyCity("london", for: url)
+        try prefs.saveSiteChanges(edit, since: saved, for: url)
+        XCTAssertNil(prefs.site(for: url).userAgent)
+        XCTAssertEqual(prefs.site(for: url).resolvedEnvironment?.language, "en-GB")
+    }
+
+    func testSiteAgentRequestAndWebKitResetAfterRedirect() async throws {
+        let prefs = BrowserPreferences(defaults: defaults)
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:8768/site-agent"))
+        var site = SitePreferences()
+        site.userAgent = "AegisQA/1"
+        try prefs.setSite(site, for: url)
+        let tab = try await loaded(session(prefs), path: url.path)
+        func observed() async throws -> [String] {
+            let value = try await tab.webView.evaluateJavaScript("[navigator.userAgent, document.querySelector('#agent').textContent]")
+            return try XCTUnwrap(value as? [String])
+        }
+        let actual = try await observed()
+        XCTAssertEqual(actual, ["AegisQA/1", "AegisQA/1"])
+        tab.load(url.deletingLastPathComponent().appendingPathComponent("site-agent-redirect"))
+        try await waitUntil { tab.url?.host == "localhost" && !tab.isLoading }
+        let other = try await observed()
+        XCTAssertFalse(other.contains("AegisQA/1"))
+        XCTAssertEqual(other.first, other.last)
     }
 
     func testCustomRegionalValuesRespectStrictProtectionInWebKit() async throws {
@@ -496,6 +574,141 @@ final class PortableFeatureTests: XCTestCase {
         XCTAssertThrowsError(try BrowserOperationPlan(browser: browser, selected: [UUID()], urls: [], steps: [BrowserOperationStep(kind: .closeTabs)]))
         XCTAssertThrowsError(try BrowserOperationPlan(browser: browser, selected: [id], urls: [], steps: [.init(kind: .reloadTabs), .init(kind: .closeTabs)]))
         XCTAssertThrowsError(try BrowserOperationPlan(browser: browser, selected: [], urls: [URL(string: "javascript:alert(1)")!], steps: [.init(kind: .openURLs)]))
+    }
+
+    func testWatchSignalsRequireUnambiguousValues() {
+        XCTAssertEqual(WatchObservation.price("现价 1,299.50 元"), .price("CNY", 129950))
+        XCTAssertEqual(WatchObservation.price("EUR 1.299,50"), .price("EUR", 129950))
+        XCTAssertEqual(WatchObservation.price("US$20.00 USD 20.00"), .price("USD", 2000))
+        XCTAssertNil(WatchObservation.price("USD 50 EUR 50"))
+        XCTAssertNil(WatchObservation.price("原价 ¥200 现价 ¥160"))
+        XCTAssertNil(WatchObservation.price("USD 2.1.10"))
+        XCTAssertNil(WatchObservation.price("USD 0"))
+        XCTAssertNil(WatchObservation.stock("缺货 / 有货"))
+        XCTAssertNil(WatchObservation.stock("预计明天有货"))
+        XCTAssertEqual(WatchObservation.stock("Not in stock"), .inventory(false))
+        XCTAssertTrue(WatchObservation.inventory(true).shouldNotify(after: .inventory(false)))
+        XCTAssertFalse(WatchObservation.inventory(false).shouldNotify(after: .inventory(true)))
+        XCTAssertFalse(WatchObservation.price("USD", 100).shouldNotify(after: .price("EUR", 200)))
+        XCTAssertFalse(WatchObservation.price("USD", 300).shouldNotify(after: .price("USD", 200)))
+        XCTAssertTrue(WatchObservation.status(404).shouldNotify(after: .status(200)))
+        XCTAssertTrue(WatchObservation.status(503).shouldNotify(after: .status(404)))
+        XCTAssertTrue(WatchObservation.status(200).shouldNotify(after: .status(503)))
+        XCTAssertTrue(WatchObservation.status(404).shouldNotify(after: nil))
+        XCTAssertFalse(WatchObservation.status(503).shouldNotify(after: .status(503)))
+    }
+
+    func testStatusWatchNotifiesOnFailureAndRecoveryOnlyOnce() async throws {
+        let browser = session(), watch = ForegroundPageWatch()
+        let tab = try await loaded(browser, path: "/watch-status/" + UUID().uuidString)
+        defer { watch.stop() }
+        watch.start(tab: tab, interval: 300, kind: .status)
+        for (index, code) in [200, 404, 404, 503, 200, 200].enumerated() {
+            if index > 0 { watch.checkNow() }
+            try await waitUntil { watch.checks == index + 1 || watch.error != nil }
+            XCTAssertNil(watch.error)
+            if watch.error != nil { return }
+            XCTAssertEqual(watch.changed, [1, 3, 4].contains(index))
+            XCTAssertEqual(watch.linkUnavailable, code >= 400)
+            XCTAssertEqual(watch.summary, "HTTP \(code)")
+        }
+    }
+
+    func testSavedWatchKeepsAlertThroughRepeatedSampleUntilAcknowledged() async throws {
+        let browser = session()
+        browser.setWindowForeground(true)
+        let tab = try await loaded(browser, path: "/watch-status/" + UUID().uuidString)
+        let tasks = browser.pageWatches
+        tasks.add(tab, interval: 300, kind: .status)
+        try await waitUntil { tasks.items.first?.checks == 1 }
+        XCTAssertEqual(tasks.items.first?.summary, "HTTP 200")
+        for count in 2...3 {
+            tasks.checkNow(tab.id)
+            try await waitUntil { tasks.items.first?.checks == count }
+            XCTAssertEqual(tasks.items.first?.summary, "HTTP 404")
+            XCTAssertEqual(tasks.items.first?.changed, true)
+        }
+        tasks.acknowledge(tab.id)
+        XCTAssertEqual(tasks.items.first?.changed, false)
+        let reloaded = SavedPageWatches(window: browser.windowID, defaults: defaults)
+        XCTAssertEqual(reloaded.items.first?.changed, false)
+        XCTAssertEqual(reloaded.items.first?.summary, "HTTP 404")
+    }
+
+    func testSavedWatchesPauseRecoverAndKeepPrivatePagesOut() async throws {
+        let browser = session()
+        browser.setWindowForeground(true)
+        let first = try await loaded(browser, path: "/watch-product")
+        let tasks = browser.pageWatches
+        tasks.add(first, interval: 300, kind: .price)
+        try await waitUntil { tasks.items.first?.checks == 1 }
+        XCTAssertFalse(tasks.canAdd(first))
+        _ = browser.newTab()
+        let second = try await loaded(browser)
+        tasks.add(second, interval: 60, kind: .page)
+        try await waitUntil { tasks.items.last?.checks == 1 && tasks.items.count == 2 }
+        tasks.setPaused(true, id: first.id, tabs: browser.standardTabs)
+        let recovered = SavedPageWatches(window: browser.windowID, defaults: defaults)
+        XCTAssertEqual(recovered.items.count, 2)
+        XCTAssertTrue(recovered.items.allSatisfy(\.paused))
+        let data = try XCTUnwrap(defaults.data(forKey: "browser.page-watches.v1." + browser.windowID.uuidString))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("watch-product"))
+        browser.setWindowForeground(false)
+        tasks.checkNow(second.id)
+        try await Task.sleep(for: .milliseconds(120))
+        XCTAssertEqual(tasks.items.last?.checks, 1)
+        browser.setWindowForeground(true)
+        try await waitUntil { tasks.items.last?.checks == 2 }
+        XCTAssertEqual(tasks.items.first?.checks, 1)
+        tasks.setPaused(false, id: first.id, tabs: browser.standardTabs)
+        try await waitUntil { tasks.items.first?.checks == 2 }
+        browser.switchProfile(to: .privateMode)
+        let privateTab = try await loaded(browser)
+        tasks.add(privateTab, interval: 300, kind: .status)
+        XCTAssertEqual(tasks.items.count, 2)
+        browser.switchProfile(to: .standard)
+        browser.close(first.id)
+        XCTAssertEqual(tasks.items.map(\.id), [second.id])
+        tasks.remove(second.id)
+        XCTAssertTrue(tasks.items.isEmpty)
+        XCTAssertTrue(SavedPageWatches(window: browser.windowID, defaults: defaults).items.isEmpty)
+    }
+
+    func testWatchRefusesToOverwriteEdits() async throws {
+        let browser = session(), watch = ForegroundPageWatch()
+        let tab = try await loaded(browser)
+        watch.start(tab: tab, interval: 300)
+        defer { watch.stop() }
+        try await waitUntil { watch.waiting }
+        _ = try await tab.webView.evaluateJavaScript("document.body.dispatchEvent(new Event('input',{bubbles:true}));true")
+        watch.checkNow()
+        try await waitUntil { !watch.running }
+        XCTAssertNotNil(watch.error)
+        XCTAssertEqual(watch.checks, 1)
+    }
+
+    func testWatchImmediatePriceInventoryAndStatus() async throws {
+        let browser = session(), watch = ForegroundPageWatch()
+        let tab = try await loaded(browser, path: "/watch-product")
+        defer { watch.stop(); tab.stop() }
+        for kind in [ForegroundPageWatch.Kind.price, .inventory, .status] {
+            _ = try await tab.webView.evaluateJavaScript("document.querySelector('main').innerText='USD 25.50 · Not in stock'")
+            watch.start(tab: tab, interval: 3600, kind: kind)
+            try await waitUntil { watch.waiting || watch.error != nil }
+            XCTAssertNil(watch.error)
+            XCTAssertFalse(watch.changed)
+            if kind == .price { XCTAssertEqual(watch.summary, "USD 25.50") }
+            if kind == .status { XCTAssertEqual(watch.summary, "HTTP 200") }
+            watch.checkNow()
+            try await waitUntil { watch.checks == 2 || watch.error != nil }
+            XCTAssertNil(watch.error)
+            XCTAssertEqual(watch.changed, kind != .status)
+            if kind == .price { XCTAssertEqual(watch.summary, "USD 19.99") }
+            watch.stop()
+        }
+        watch.reset()
+        XCTAssertNil(watch.summary)
+        XCTAssertEqual(watch.checks, 0)
     }
 
     func testForegroundWatchReadsStopsAndRejectsSensitivePage() async throws {

@@ -407,7 +407,8 @@
       "name": "用户脚本、AI草稿、试用与隐私隔离",
       "platforms": [
         "mac-arm64",
-        "win-x64"
+        "win-x64",
+        "android-arm64"
       ],
       "testFiltersByPlatform": {
         "mac-arm64": [
@@ -417,8 +418,15 @@
         "win-x64": [
           "EnhancementStoreTest.*",
           "EnhancementBrowserTest.TrialDoesNotPersistAndPrivateProfileStartsEmpty"
+        ],
+        "android-arm64": [
+          "EnhancementStoreTest.*"
         ]
-      }
+      },
+      "regressionScripts": [
+        "tests/enhancements/android-userjs.test.mjs"
+      ],
+      "additionalChecks": "Android 从盾牌进入脚本管理，检查 AI 草稿、导入导出、临时试运行、授权与撤销、站点暂停、版本回退和无痕隔离。"
     },
     {
       "id": "kAegisMarkdownReader",

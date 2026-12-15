@@ -47,6 +47,7 @@ struct RegionChangeNoticeOverlay: ViewModifier {
 }
 
 struct AegisRootView: View {
+    @EnvironmentObject private var torrents: TorrentDownloads
     @EnvironmentObject private var browser: BrowserSession
     @EnvironmentObject private var hostStores: AccessHostStoreCoordinator
     @EnvironmentObject private var accountSession: AccessAccountSession
@@ -69,6 +70,7 @@ struct AegisRootView: View {
                     tab: tab,
                     address: $address,
                     presentation: presentation,
+                    windowCommands: closeCommand,
                     chooseFile: { choosingFile = true }
                 )
             } else {
@@ -110,8 +112,7 @@ struct AegisRootView: View {
             guard !Task.isCancelled else { return }
             regionNotice = nil
         }
-        .background(BrowserWindowCloseAttachment(browser: browser, presentation: presentation, owner: closeCommand)
-            .frame(width: 0, height: 0))
+        .background(BrowserWindowCloseAttachment(browser: browser, presentation: presentation, owner: closeCommand))
         .sheet(item: Binding(
             get: { presentation.isDismissing || presented?.route.isAlert == true ? nil : presented },
             set: { if $0 == nil, let presented { presentation.dismiss(presented.id) } }
@@ -156,7 +157,10 @@ struct AegisRootView: View {
         .onChange(of: browser.profile) { _, _ in
             updateAddress()
             choosingFile = false
-            if browser.profile.isPrivate { regionNotice = nil }
+            if browser.profile.isPrivate {
+                regionNotice = nil
+                torrents.suspendAll()
+            }
         }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.item]) { result in
             do { inputs.accept(try result.get(), browser: browser, presentation: presentation) }
@@ -214,7 +218,7 @@ struct AegisRootView: View {
         case let .inputError(error):
             title = AegisLocalization.string("无法打开内容"); message = error.text
         case let .captureError(error):
-            title = AegisLocalization.string("无法截取整页"); message = error
+            title = AegisLocalization.additional("无法截取整页"); message = error
         default: return UIAlertController()
         }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
@@ -251,10 +255,12 @@ struct AegisRootView: View {
     @ViewBuilder private func presentationContent(_ route: BrowserPresentationCoordinator.Route) -> some View {
         switch route {
         case .tabs: TabSwitcher()
-        case .assistant: PageAssistantView().presentationDetents([.large]).presentationDragIndicator(.visible)
+        case .assistant: PageAssistantView().presentationDragIndicator(.visible)
         case .library: BrowserLibraryView(dataStore: browser.dataStore, workspaces: browser.workspaceStore)
         case .settings: BrowserSettingsView()
-        case .website: CurrentWebsiteView().environmentObject(accountSession)
+        case .website(.scripts): WebsiteEnhancementsView()
+        case let .website(destination):
+            CurrentWebsiteDetails(destination: destination).environmentObject(accountSession)
         case let .downloads(url, access): DownloadsView(initialURL: url, protectedContext: access)
         case let .find(id, instance):
             if let tab = browser.activeTab, tab.id == id, tab.instanceID == instance { FindInPageView(tab: tab).id(tab.instanceID) }
@@ -262,6 +268,7 @@ struct AegisRootView: View {
         case let .filePreview(item): FilePreviewView(item: item)
         case let .markdown(document): MarkdownReaderView(initial: document)
         case .windows: BrowserWindowsView()
+        case .webApplications: WebApplicationsView(preferences: browser.preferences)
         case let .pageShare(share): BrowserPageShareSheet(share: share)
         case let .webpageCapture(item): WebpageCaptureView(item: item)
         case .external, .privateBookmark, .windowError, .captureError, .inputError: EmptyView()
@@ -313,7 +320,11 @@ final class BrowserInputOwner: ObservableObject {
     func accept(_ url: URL, browser: BrowserSession, presentation: BrowserPresentationCoordinator) {
         bind(browser: browser, presentation: presentation)
         guard !closed, !browser.isWindowClosed else { return }
-        if url.isFileURL, MarkdownDocument.accepts(url) {
+        if url.isFileURL, url.pathExtension.lowercased() == "torrent" {
+            guard TorrentDownloads.canStart(browser) else { return }
+            let id = presentation.reserve(scope: generation)
+            presentation.resolve(id, to: .downloads(url, nil))
+        } else if url.isFileURL, MarkdownDocument.accepts(url) {
             let scope = MarkdownSecurityScope(url)
             let read = read
             enqueue {
@@ -393,16 +404,23 @@ private struct BrowserPane: View {
     @State private var toolbarCollapsed = false
     @Binding var address: String
     @ObservedObject var presentation: BrowserPresentationCoordinator
+    let windowCommands: BrowserWindowCloseCommand
     let chooseFile: () -> Void
     @State private var addressFocused = false
     @State private var addressSelectionRequest = 0
     @State private var captureTask: Task<Void, Never>?
+    private var sitePanelOpen: Bool {
+        get { presentation.sitePanelOpen }
+        nonmutating set { presentation.sitePanelOpen = newValue }
+    }
+    @State private var recentlyClosed: BrowserSession.ClosedTab?
+    @Environment(\.scenePhase) private var scenePhase
 
     private var toolbarAtTop: Bool {
         UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
     }
     private var canCollapse: Bool {
-        !toolbarAtTop && !addressFocused && !dynamicTypeSize.isAccessibilitySize && !voiceOverEnabled
+        !toolbarAtTop && !addressFocused && !sitePanelOpen && !dynamicTypeSize.isAccessibilitySize && !voiceOverEnabled
     }
     private var isCollapsed: Bool { toolbarCollapsed && canCollapse }
 
@@ -420,14 +438,34 @@ private struct BrowserPane: View {
                               presentation.request(.webpageCapture(WebpageCaptureItem(image: image, recognizesText: true)))
                           })
                 .id(tab.id)
+                .accessibilityHidden(sitePanelOpen)
+                .overlay { browserOverlay }
         }
         .safeAreaInset(edge: toolbarAtTop ? .top : .bottom, spacing: 0) { toolbar }
         .background(Color(uiColor: .systemBackground))
         .focusedSceneValue(\.browserKeyboardActions, keyboardActions)
+        .onReceive(windowCommands.editAddressRequests) { _ in editAddress() }
+        .onChange(of: tab.isLoading, initial: true) { _, loading in
+            if !loading && !addressFocused { windowCommands.focusPageIfNeeded() }
+        }
         .onChange(of: tab.id) { _, _ in
             toolbarCollapsed = false
             addressFocused = false
+            sitePanelOpen = false
+            if recentlyClosed?.next != tab.id { recentlyClosed = nil }
             clearWebpageCapture()
+        }
+        .onChange(of: presentation.current?.id) { _, id in
+            if id != nil { recentlyClosed = nil }
+        }
+        .onChange(of: tab.url.flatMap(BrowserPreferences.origin)) { _, _ in sitePanelOpen = false }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { recentlyClosed = nil; sitePanelOpen = false }
+        }
+        .task(id: recentlyClosed?.id) {
+            guard recentlyClosed != nil else { return }
+            try? await Task.sleep(for: .seconds(6))
+            if !Task.isCancelled { recentlyClosed = nil }
         }
         .onChange(of: tab.navigationEpoch) { _, _ in
             toolbarCollapsed = false
@@ -441,25 +479,61 @@ private struct BrowserPane: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { toolbarCollapsed = collapsed }
     }
 
+    @ViewBuilder private var browserOverlay: some View {
+        if sitePanelOpen {
+            ZStack(alignment: toolbarAtTop ? .topLeading : .bottomLeading) {
+                Color.black.opacity(0.13)
+                    .onTapGesture { sitePanelOpen = false }
+                    .accessibilityHidden(true)
+                CurrentWebsiteView(tab: tab, store: browser.enhancements, toolbarAtTop: toolbarAtTop,
+                                   onDone: { sitePanelOpen = false },
+                                   open: { presentation.request(.website($0)) }) {
+                    guard browser.agentIsAvailable else { return }
+                    presentation.request(.assistant)
+                }
+                .padding(.horizontal, 12)
+                .padding(toolbarAtTop ? .top : .bottom, 10)
+            }
+            .frame(maxWidth: toolbarAtTop ? 1100 : .infinity, maxHeight: .infinity)
+        } else if let closed = recentlyClosed, tab.id == closed.next {
+            HStack(spacing: 20) {
+                Text("已关闭标签页")
+                Button("撤销") {
+                    recentlyClosed = nil
+                    browser.undoClose(closed)
+                }
+                .fontWeight(.semibold)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityIdentifier("undo-closed-tab")
+            }
+            .padding(.horizontal, 18)
+            .background(.regularMaterial, in: Capsule())
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+
     private func clearWebpageCapture() {
         captureTask?.cancel()
         captureTask = nil
         presentation.invalidate(where: \.isPageCaptureOrShare)
     }
 
-    private func captureFullPage() {
+    private func capturePage(visibleOnly: Bool) {
         guard captureTask == nil else { return }
         captureTask = Task {
             defer { if !Task.isCancelled { captureTask = nil } }
             do {
-                let image = try await tab.captureFullPage()
+                let image: UIImage
+                if visibleOnly { image = try await tab.captureVisiblePage() }
+                else { image = try await tab.captureFullPage() }
                 guard !Task.isCancelled else { return }
-                presentation.request(.webpageCapture(WebpageCaptureItem(image: image, recognizesText: false)))
+                presentation.request(.webpageCapture(WebpageCaptureItem(image: image, recognizesText: false, visibleOnly: visibleOnly)))
             } catch {
                 guard !Task.isCancelled else { return }
                 let message = (error as? WebpageCaptureError) == .tooLarge
-                    ? AegisLocalization.string("网页超出整页截图的大小上限")
-                    : AegisLocalization.string("请在网页加载完成后重试")
+                    ? AegisLocalization.additional("网页超出整页截图的大小上限")
+                    : AegisLocalization.additional("请在网页加载完成后重试")
                 presentation.request(.captureError(message))
             }
         }
@@ -467,6 +541,8 @@ private struct BrowserPane: View {
 
     private func editAddress() {
         guard let current = browser.activeTab, !current.isDisposed else { return }
+        sitePanelOpen = false
+        recentlyClosed = nil
         toolbarCollapsed = false
         address = current.addressBarURL?.absoluteString ?? address
         addressFocused = true
@@ -515,19 +591,33 @@ private struct BrowserPane: View {
     }
 
     private var toolbar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             if !isCollapsed && !addressFocused {
-                Button { tab.goBack() } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }
-                    .disabled(!tab.canGoBack)
-                    .accessibilityLabel("后退")
-                    .background(.regularMaterial, in: Circle())
+                let canClose = !sitePanelOpen && !tab.hasPreviousPage &&
+                    (browser.displayedTabs.count > 1 || (tab.addressBarURL != nil && tab.addressBarURL?.absoluteString != "aegis://start"))
+                Button {
+                    if sitePanelOpen { sitePanelOpen = false }
+                    else if tab.hasPreviousPage { tab.goBack() }
+                    else if canClose { recentlyClosed = browser.closeFromToolbar(tab) }
+                } label: {
+                    Image(systemName: canClose ? "xmark" : "chevron.left").frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .disabled(!sitePanelOpen && !tab.hasPreviousPage && !canClose)
+                .accessibilityLabel(canClose ? "关闭当前标签" : "后退")
+                .accessibilityIdentifier("back-or-close")
             }
             HStack(spacing: 0) {
                 if !isCollapsed && !addressFocused {
-                    Button { presentation.request(.website) } label: {
-                        Image(systemName: browser.profile.isPrivate ? "eye.slash.fill" : "shield.lefthalf.filled")
-                            .foregroundStyle(browser.profile.isPrivate ? Color.purple : Color.secondary)
+                    Button { sitePanelOpen.toggle(); recentlyClosed = nil } label: {
+                        let enabled = TrackingProtection.enabled && !(tab.url.map { TrackingProtection.isExcepted($0) } ?? false)
+                        let tint: Color = browser.profile.isPrivate ? .purple : enabled ? .siteProtection : .secondary
+                        Image(systemName: browser.profile.isPrivate ? "eye.slash.fill" : enabled ? "checkmark.shield.fill" : "shield.slash.fill")
+                            .foregroundStyle(tint)
+                            .frame(width: 34, height: 34)
+                            .background(tint.opacity(sitePanelOpen ? 0.18 : 0), in: Circle())
                             .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("当前网站")
                     .accessibilityValue(browser.profile.isPrivate ? AegisLocalization.string("私密浏览：不记录历史，保存和发送资料前需确认") : filterStatus)
@@ -542,11 +632,11 @@ private struct BrowserPane: View {
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 44)
                 .padding(.horizontal, addressFocused || isCollapsed ? 14 : 0)
                 .onChange(of: addressFocused) { _, focused in
-                    if focused { toolbarCollapsed = false }
+                    if focused { toolbarCollapsed = false; sitePanelOpen = false; recentlyClosed = nil }
                 }
-                if !addressFocused { locationPrivacyButton }
+                if !addressFocused && !sitePanelOpen { locationPrivacyButton }
                 if !isCollapsed && !addressFocused {
-                    Button(action: tab.stopOrReload) {
+                    Button { sitePanelOpen = false; tab.stopOrReload() } label: {
                         Image(systemName: tab.showsStopControl ? "xmark" : "arrow.clockwise").frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(tab.showsStopControl ? "停止加载" : "刷新")
@@ -568,12 +658,11 @@ private struct BrowserPane: View {
                     tabsButton
                     moreMenu
                 }
-                .background(.regularMaterial, in: Capsule())
             }
         }
         .font(.system(size: 18, weight: .regular))
-        .tint(browser.profile.isPrivate ? .purple : .primary)
-        .padding(.horizontal, 12)
+        .tint(browser.profile.isPrivate ? .purple : .blue)
+        .padding(.horizontal, 6)
         .padding(.vertical, 6)
         .frame(maxWidth: toolbarAtTop ? 1100 : .infinity)
         .frame(maxWidth: .infinity)
@@ -584,12 +673,10 @@ private struct BrowserPane: View {
 
     private var tabsButton: some View {
         Button { presentation.request(.tabs) } label: {
-            ZStack {
-                Image(systemName: "square.on.square")
-                Text(browser.displayedTabs.count.formatted())
-                    .font(.caption2.bold()).padding(2)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 3))
-            }
+            Text(browser.displayedTabs.count.formatted())
+                .font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.65)
+                .frame(width: 22, height: 22)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(lineWidth: 1.4))
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
@@ -653,7 +740,10 @@ private struct BrowserPane: View {
                         }
                     }
                     .accessibilityIdentifier("share-webpage")
-                    Button("整页截图", systemImage: "document.viewfinder", action: captureFullPage)
+                    Button(interfaceText("截取可见区域"), systemImage: "viewfinder") { capturePage(visibleOnly: true) }
+                        .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
+                        .accessibilityIdentifier("capture-visible-webpage")
+                    Button(AegisLocalization.additional("整页截图"), systemImage: "document.viewfinder") { capturePage(visibleOnly: false) }
                         .disabled(tab.isLoading || captureTask != nil || tab.protectionIncident != nil)
                         .accessibilityIdentifier("capture-full-webpage")
                 }
@@ -666,6 +756,10 @@ private struct BrowserPane: View {
             } label: { Label("页面操作", systemImage: "doc.text") }
                 .accessibilityIdentifier("page-actions")
             Section {
+                if !browser.profile.isPrivate {
+                    Button("网页应用", systemImage: "app.badge") { presentation.request(.webApplications) }
+                        .accessibilityIdentifier("web-applications")
+                }
                 BrowserWindowActions(managesWindows: Binding(get: { false }, set: { if $0 { presentation.request(.windows) } }), error: Binding(get: { nil }, set: { if let error = $0 { presentation.request(.windowError(error)) } }))
                 if !dynamicTypeSize.isAccessibilitySize {
                     settingsMenuButton
@@ -676,6 +770,7 @@ private struct BrowserPane: View {
                 .contentShape(Rectangle())
         }
         .accessibilityLabel("更多")
+        .simultaneousGesture(TapGesture().onEnded { sitePanelOpen = false })
         .accessibilityIdentifier("browser-more")
     }
 
@@ -996,13 +1091,19 @@ struct ActiveTabView: View {
                     Text(incident.url.host ?? "").font(.headline).textSelection(.enabled)
                     Text(incident.fromPage ? AegisLocalization.string("页面结构检查发现高风险，已卸载该页面。检查发生在页面开始加载之后。") : AegisLocalization.string("本地网址检查已阻止此次导航。"))
                     Text(incident.reasons.contains("known_phishing_host") ? AegisLocalization.string("命中本地已知钓鱼主机规则。") : AegisLocalization.string("网址或登录表单包含多项风险信号。"))
-                    ForEach(incident.explanations, id: \.self) { Text($0).font(.callout) }
-                    Text("评分：\(incident.score)").font(.caption)
                     Button("返回起始页") { tab.load(URL(string: "aegis://start")!) }.buttonStyle(.borderedProminent)
-                    Button("仍然访问此网址（10 分钟）") { tab.continueProtectedPageOnce() }
-                        .accessibilityIdentifier("protection-continue-once")
-                    Text("临时允许仅限当前标签和此完整网址，切换网址即失效；不会关闭挖矿与指纹资源规则。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    DisclosureGroup {
+                      VStack(alignment: .leading, spacing: 12) {
+                        ForEach(incident.explanations, id: \.self) { Text($0).font(.callout) }
+                        Text("评分：\(incident.score)").font(.caption)
+                        Text("临时允许仅限当前标签和此完整网址，切换网址即失效；不会关闭挖矿与指纹资源规则。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                        Button("仍然访问此网址（10 分钟）") { tab.continueProtectedPageOnce() }
+                            .accessibilityIdentifier("protection-continue-once")
+                      }
+                    } label: {
+                        Text("保护明细").accessibilityIdentifier("protection-risk-details")
+                    }
                   }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
                 }
             } else {

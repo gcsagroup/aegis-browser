@@ -27,23 +27,24 @@ function readState(value: unknown): VisionState|undefined {
   if (error !== undefined && (!object(error) || !short(error['code'], 80) || typeof error['message'] !== 'string')) return;
   return value as unknown as VisionState;
 }
-function errorText(code?: string): string {
+type Translate = (cn: string, tw: string, en: string) => string;
+function errorText(t: Translate, code?: string): string {
   // Do not render unknown exceptions, file paths, endpoints, or credentials.
   const messages: Record<string, string> = {
-    INVALID_REQUEST: '请求无效，请重新读取设置后再试。',
-    CONFLICT: '设置已在其他页面更改，请重新读取后再试。',
-    NOT_INSTALLED: '请先下载并校验本地模型。',
-    BUSY: '本地视觉辅助正在处理其他请求，请稍后再试。',
-    CANCELLED: '下载已取消。',
-    DOWNLOAD_FAILED: '下载未完成，请检查网络后重试。',
-    INTEGRITY: '本地文件校验未通过，请重新下载。',
-    UNSUPPORTED: '此设备暂不支持本地视觉辅助。',
-    RUNTIME_FAILED: '本地视觉辅助上次未能启动，可再次尝试。',
-    TIMEOUT: '本地视觉辅助上次响应超时，可再次尝试。',
-    STORAGE: '无法保存本地模型，请检查磁盘空间和权限。',
-    EMPTY_RESPONSE: '本地视觉辅助上次未返回内容，可再次尝试。',
+    INVALID_REQUEST: t('请求无效，请重新读取设置后再试。', '請求無效，請重新載入設定後再試。', 'Invalid request. Reload your settings and try again.'),
+    CONFLICT: t('设置已在其他页面更改，请重新读取后再试。', '設定已在其他頁面變更，請重新載入後再試。', 'Settings changed on another page. Reload and try again.'),
+    NOT_INSTALLED: t('请先下载并校验本地模型。', '請先下載並驗證本機模型。', 'Download and verify the local model first.'),
+    BUSY: t('本地视觉辅助正在处理其他请求，请稍后再试。', '本機視覺輔助正在處理其他請求，請稍後再試。', 'Local vision is busy. Try again later.'),
+    CANCELLED: t('下载已取消。', '下載已取消。', 'Download cancelled.'),
+    DOWNLOAD_FAILED: t('下载未完成，请检查网络后重试。', '下載未完成，請檢查網路後重試。', 'Download incomplete. Check your connection and try again.'),
+    INTEGRITY: t('本地文件校验未通过，请重新下载。', '本機檔案驗證失敗，請重新下載。', 'Local files failed verification. Download again.'),
+    UNSUPPORTED: t('此设备暂不支持本地视觉辅助。', '此裝置暫不支援本機視覺輔助。', 'Local vision is unavailable on this device.'),
+    RUNTIME_FAILED: t('本地视觉辅助上次未能启动，可再次尝试。', '上次無法啟動本機視覺輔助，請重試。', 'Local vision failed to start. Try again.'),
+    TIMEOUT: t('本地视觉辅助上次响应超时，可再次尝试。', '上次本機視覺輔助回應逾時，請重試。', 'Local vision timed out. Try again.'),
+    STORAGE: t('无法保存本地模型，请检查磁盘空间和权限。', '無法儲存本機模型，請檢查磁碟空間與權限。', 'Cannot save the local model. Check disk space and permissions.'),
+    EMPTY_RESPONSE: t('本地视觉辅助上次未返回内容，可再次尝试。', '上次本機視覺輔助未傳回內容，請重試。', 'Local vision returned no results. Try again.'),
   };
-  return messages[code || ''] || '本地视觉辅助暂不可用，请重新读取设置后再试。';
+  return messages[code || ''] || t('本地视觉辅助暂不可用，请重新读取设置后再试。', '本機視覺輔助暫時無法使用，請重新載入設定後再試。', 'Local vision unavailable. Reload settings and try again.');
 }
 function bytes(value: number): string {
   if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)} GB`;
@@ -52,7 +53,7 @@ function bytes(value: number): string {
   return `${value} B`;
 }
 
-export function initializeAssistantVision(root: ShadowRoot, request: (value: VisionEnvelope) => Promise<VisionResponse>): () => void {
+export function initializeAssistantVision(root: ShadowRoot, request: (value: VisionEnvelope) => Promise<VisionResponse>, unsupported?: () => void, t: Translate = cn => cn): () => void {
   const doc = root.ownerDocument, win = doc.defaultView!;
   const element = <T extends HTMLElement>(id: string): T => {
     const node = root.querySelector<T>('#assistant-vision-' + id);
@@ -63,6 +64,24 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
   const cancelDownload = element<HTMLButtonElement>('cancel-download'), retry = element<HTMLButtonElement>('retry');
   const progress = element<HTMLProgressElement>('progress'), received = element('received');
   const dialog = element<HTMLDialogElement>('dialog'), confirm = element<HTMLButtonElement>('confirm'), dismiss = element<HTMLButtonElement>('dismiss');
+  const title = element('title').querySelector('label');
+  if (title) title.textContent = t('本地视觉辅助', '本機視覺輔助', 'Local vision');
+  toggle.setAttribute('aria-label', t('启用本地视觉辅助', '啟用本機視覺輔助', 'Enable local vision'));
+  element('description').textContent = t(
+      '当前模型不支持图片时，使用本机模型辅助查看网页截图。',
+      '目前的模型不支援圖片時，使用本機模型協助查看網頁截圖。',
+      'Use a local model to analyze screenshots when the current model cannot process images.');
+  cancelDownload.textContent = t('取消下载', '取消下載', 'Cancel download');
+  progress.setAttribute('aria-label', t('本地视觉模型下载进度', '本機視覺模型下載進度', 'Local vision download progress'));
+  element('dialog-title').textContent = t('下载本地视觉辅助？', '下載本機視覺輔助？', 'Download local vision?');
+  element('prefix').textContent = t('下载 ', '下載 ', 'Download ');
+  element('component').textContent = t(' 及运行组件，', ' 與執行元件，', ' and its runtime. ');
+  element('disclosure').textContent = t(
+      '模型在本机运行，分析结果可能发送给当前主模型服务。',
+      '模型在本機執行，分析結果可能傳送至目前的主要模型服務。',
+      'The model runs locally. Analysis results may be sent to your primary model service.');
+  dismiss.textContent = t('取消', '取消', 'Cancel');
+  confirm.textContent = t('下载并开启', '下載並啟用', 'Download and enable');
   const listeners = new win.AbortController();
   let state: VisionState|undefined, disposed = false, generation = 0, timer: number|undefined, failure = '';
   let pending: {id: string; generation: number; op: VisionRequest['op']; write: boolean; enabled?: boolean}|undefined;
@@ -85,32 +104,32 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
     toggle.disabled = writing || !state || !state.enabled && (installing() || !!failure);
     toggle.setAttribute('aria-checked', String(toggle.checked));
     const messages: Record<VisionPhase, string> = {
-      'not-installed': state?.enabled ? '下载未完成。' : '尚未下载，开启时下载。', checking: '正在检查本地文件…', downloading: '正在下载…',
-      verifying: '正在校验本地文件…', cancelling: '正在取消下载…', installed: state?.enabled ? '已开启，使用时在本机加载模型。' : '已下载，尚未开启。',
-      loading: '正在加载本地模型…', ready: state?.enabled ? '已开启。' : '已关闭。', busy: '正在分析网页截图…',
-      error: !state?.installed ? '下载未完成。' : state.enabled ? '已开启。' : '已下载，尚未开启。',
+      'not-installed': state?.enabled ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : t('尚未下载，开启时下载。', '尚未下載，啟用時下載。', 'The model will download when enabled.'), checking: t('正在检查本地文件…', '正在檢查本機檔案…', 'Checking local files…'), downloading: t('正在下载…', '正在下載…', 'Downloading…'),
+      verifying: t('正在校验本地文件…', '正在驗證本機檔案…', 'Verifying local files…'), cancelling: t('正在取消下载…', '正在取消下載…', 'Cancelling download…'), installed: state?.enabled ? t('已开启，使用时在本机加载模型。', '已啟用，使用時在本機載入模型。', 'Enabled. The model loads locally when needed.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
+      loading: t('正在加载本地模型…', '正在載入本機模型…', 'Loading local model…'), ready: state?.enabled ? t('已开启。', '已啟用。', 'Enabled.') : t('已关闭。', '已關閉。', 'Disabled.'), busy: t('正在分析网页截图…', '正在分析網頁截圖…', 'Analyzing screenshot…'),
+      error: !state?.installed ? t('下载未完成。', '下載未完成。', 'Download incomplete.') : state.enabled ? t('已开启。', '已啟用。', 'Enabled.') : t('已下载，尚未开启。', '已下載，尚未啟用。', 'Downloaded and disabled.'),
     };
-    text(status, pending?.op === 'vision-enable' ? pending.enabled ? '正在开启…' : '正在关闭…'
-        : pending?.op === 'vision-cancel' ? '正在取消下载…' : state ? messages[state.phase] : failure ? '无法读取当前状态。' : '正在读取设置…');
-    const detail = failure || (state?.error ? errorText(state.error.code) : '');
+    text(status, pending?.op === 'vision-enable' ? pending.enabled ? t('正在开启…', '正在啟用…', 'Enabling…') : t('正在关闭…', '正在關閉…', 'Disabling…')
+        : pending?.op === 'vision-cancel' ? t('正在取消下载…', '正在取消下載…', 'Cancelling download…') : state ? messages[state.phase] : failure ? t('无法读取当前状态。', '無法讀取目前狀態。', 'Cannot read the current status.') : t('正在读取设置…', '正在讀取設定…', 'Loading settings…'));
+    const detail = failure || (state?.error ? errorText(t, state.error.code) : '');
     text(error, detail); error.hidden = !detail;
     const canCancel = !!state?.jobId && installing();
     cancelDownload.hidden = !canCancel; cancelDownload.disabled = writing || state?.phase === 'cancelling';
     const retryDownload = retryDownloadAvailable();
     retry.hidden = !failure && !retryDownload; retry.disabled = writing;
-    text(retry, !failure && retryDownload ? '重试下载' : '重试');
+    text(retry, !failure && retryDownload ? t('重试下载', '重試下載', 'Retry download') : t('重试', '重試', 'Retry'));
     confirm.disabled = writing || !state || !!failure;
     const amount = state?.progress;
     progress.hidden = state?.phase !== 'downloading' || !amount;
     received.hidden = !amount || !installing();
     if (amount) {
-      text(received, amount.totalBytes ? `${bytes(amount.receivedBytes)} / ${bytes(amount.totalBytes)}` : `已下载 ${bytes(amount.receivedBytes)}`);
+      text(received, amount.totalBytes ? `${bytes(amount.receivedBytes)} / ${bytes(amount.totalBytes)}` : t('已下载 ', '已下載 ', 'Downloaded ') + bytes(amount.receivedBytes));
       if (amount.totalBytes) {progress.max = amount.totalBytes; progress.value = amount.receivedBytes;}
       else {progress.removeAttribute('value'); progress.removeAttribute('max');}
     }
     if (state) {
       text(element('package'), state.package.name);
-      text(element('size'), `约 ${(state.package.downloadBytes / 1_000_000_000).toFixed(1)} GB`);
+      text(element('size'), t('约 ', '約 ', 'About ') + `${(state.package.downloadBytes / 1_000_000_000).toFixed(1)} GB`);
     }
   }
   function retirePending() {
@@ -126,19 +145,26 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
     }
     clearPoll();
     const owner = ++generation;
+    const ownsRequest = () => !disposed && pending?.generation === owner;
     pending = {id: 'vision-' + crypto.randomUUID(), generation: owner, op: body.op, write,
       ...body.op === 'vision-enable' ? {enabled: body.enabled} : {}};
     failure = ''; render();
     try {
       const result = await request({id: pending.id, request: body});
-      if (disposed || pending?.generation !== owner) return;
+      if (!ownsRequest()) return;
+      if (body.op === 'vision-state' && !state && !result.ok && result.code === 'UNSUPPORTED' && unsupported) {
+        listeners.abort();
+        disposed = true;
+        unsupported();
+        return;
+      }
       const next = result.ok ? readState(result.vision) : undefined;
-      if (!next) { failure = errorText(result.code); return; }
+      if (!next) { failure = errorText(t, result.code); return; }
       state = next;
     } catch {
-      if (!disposed && pending?.generation === owner) failure = errorText();
+      if (ownsRequest()) failure = errorText(t);
     } finally {
-      if (!disposed && pending?.generation === owner) {pending = undefined; render(); schedule();}
+      if (ownsRequest()) {pending = undefined; render(); schedule();}
     }
   }
   function openDownload() {

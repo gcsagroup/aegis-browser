@@ -12,8 +12,13 @@
 
 namespace aegis::link {
 std::u16string SignoutDialog::Label() {
-  return g_browser_process->GetApplicationLocale().starts_with("zh")
-             ? u"在 Aegis 中退出账号" : u"Sign out of Aegis";
+  const auto& locale = g_browser_process->GetApplicationLocale();
+  if (locale.starts_with("zh-TW") || locale.starts_with("zh-HK") ||
+      locale.starts_with("zh-MO") || locale.starts_with("zh-Hant")) {
+    return u"在 Aegis 中登出帳號";
+  }
+  return locale.starts_with("zh") ? u"在 Aegis 中退出账号"
+                                  : u"Sign out of Aegis";
 }
 
 void SignoutDialog::Show(content::WebContents* parent, std::string expected_epoch) {

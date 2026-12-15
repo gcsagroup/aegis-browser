@@ -55,6 +55,7 @@ struct FindInPageView: View {
                 Text(model.message?.text ?? "").accessibilityIdentifier("find-result")
             }
             .localizedNavigationTitle("在页面中查找")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完成") { model.invalidate(); dismiss() }.keyboardShortcut(.escape, modifiers: []) }
         }
         .presentationDetents([.medium])

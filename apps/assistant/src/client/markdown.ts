@@ -56,12 +56,12 @@ export function renderMarkdown(target: HTMLElement, source: string, actions: Mar
     const header = element('div'); header.className = 'code-heading';
     const language = element('span'); language.className = 'code-language';
     // Language info is a plain label; never a class name or an interpreter.
-    language.textContent = token.lang?.trim().split(/\s/)[0]?.slice(0, 40) || uiText('代码');
+    language.textContent = token.lang?.trim().split(/\s/)[0]?.slice(0, 40) || uiText('code.name');
     language.title = language.textContent;
-    const pre = element('pre'); pre.tabIndex = 0; pre.setAttribute('aria-label', `${language.textContent}代码`);
+    const pre = element('pre'); pre.tabIndex = 0; pre.setAttribute('aria-label', token.lang?.trim() ? uiText('code.language', {0: language.textContent}) : language.textContent);
     const code = element('code'); code.textContent = token.text; pre.append(code);
     spend(); spend();
-    const { button: copy, notice } = createCopyControl(document, { label: uiText('复制代码'), text: () => token.text, success: uiText('代码已复制。'), selectTarget: pre });
+    const { button: copy, notice } = createCopyControl(document, { label: uiText('code.copy'), text: () => token.text, success: uiText('code.copied'), selectTarget: pre });
     header.append(language, copy); card.append(header, pre, notice); return card;
   };
   const render = (tokens: readonly Token[], depth = 0): Node[] => {
@@ -98,12 +98,12 @@ export function renderMarkdown(target: HTMLElement, source: string, actions: Mar
         case 'image': {
           // No remote-image fetch, beacon or arbitrary src. Explicit activation
           // may open its HTTP(S) source just like any other visible link.
-          nodes.push(link(decodeHTMLStrict(token.href), [text(`图片：${decodeHTMLStrict(token.text) || '查看图片'}`)], token.title));
+          nodes.push(link(decodeHTMLStrict(token.href), [text(uiText('image.named', {0: decodeHTMLStrict(token.text) || uiText('action.viewImage')}))], token.title));
           break;
         }
         case 'checkbox': {
           const checkbox = element('input'); checkbox.type = 'checkbox'; checkbox.checked = token.checked; checkbox.disabled = true;
-          checkbox.setAttribute('aria-label', token.checked ? '已完成' : '未完成'); nodes.push(checkbox, text(' ')); break;
+          checkbox.setAttribute('aria-label', token.checked ? uiText('common.done') : uiText('common.incomplete')); nodes.push(checkbox, text(' ')); break;
         }
         case 'list': {
           const list = element(token.ordered ? 'ol' : 'ul');
@@ -125,7 +125,7 @@ export function renderMarkdown(target: HTMLElement, source: string, actions: Mar
         }
         case 'table': {
           const wrapper = element('div'); wrapper.className = 'table-scroll'; wrapper.tabIndex = 0;
-          wrapper.setAttribute('role', 'region'); wrapper.setAttribute('aria-label', '表格，可横向滚动');
+          wrapper.setAttribute('role', 'region'); wrapper.setAttribute('aria-label', uiText('table.scrollable'));
           const table = element('table'); const head = element('thead'); const body = element('tbody');
           const row = (cells: Tokens.TableCell[], header: boolean) => {
             const tr = element('tr');

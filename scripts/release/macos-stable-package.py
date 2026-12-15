@@ -184,7 +184,11 @@ def check_inputs(directory, version):
 
 def stage_package(inputs, output, distribution, public_key, version):
     require(not output.exists(), '正式输出目录已被占用')
-    require(re.fullmatch('[A-Z0-9]{10}', os.environ['AEGIS_APPLE_TEAM_ID']), '缺少有效的 Apple Team ID')
+    require(os.environ.get('AEGIS_APPLE_TEAM_ID') == packager.SIGNING['DEVELOPER_ID_TEAM'],
+            'Apple Team ID 与 Aegis 签名团队不符')
+    identity_name = os.environ['AEGIS_MACOS_DEVELOPER_ID']
+    fingerprint = os.environ.get('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT')
+    requirement = packager.developer_id_requirement(identity_name, fingerprint)
     require(len(base64.b64decode(public_key, validate=True)) == 32, '无效的 Sparkle 公钥')
     bundle = sparkle.bundle_version(version)
     archive = check_inputs(inputs, version)
@@ -209,15 +213,11 @@ def stage_package(inputs, output, distribution, public_key, version):
                 info.get('SUPublicEDKey') == public_key and
                 info.get('SURequireSignedFeed') is True and info.get('SUVerifyUpdateBeforeExtraction') is True,
                 '正式更新公钥、短版本、构建序号或验签设置不一致')
-        identity_name = os.environ['AEGIS_MACOS_DEVELOPER_ID']
         keychain = os.environ['AEGIS_MACOS_SIGNING_KEYCHAIN']
         entitlements = {role: str(inputs / f'{role}.plist') for role in ('app', 'renderer', 'gpu')}
-        fingerprint = os.environ.get('AEGIS_MACOS_DEVELOPER_ID_FINGERPRINT')
         with packager.touch_id_entitlements(staged, entitlements, os.environ, scratch) as signed_entitlements:
             for command in packager.sign_plan(staged, identity_name, keychain, True, signed_entitlements, fingerprint):
                 run(*command)
-        team = os.environ['AEGIS_APPLE_TEAM_ID']
-        requirement = f'=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "{team}"'
         run('codesign', '--verify', '--deep', '--strict', '--test-requirement', requirement, staged)
         archive = scratch / 'app.zip'
         run('ditto', '-c', '-k', '--keepParent', staged, archive)
@@ -226,7 +226,7 @@ def stage_package(inputs, output, distribution, public_key, version):
         (stage / 'Applications').symlink_to('/Applications')
         dmg = output / f'GCSA-aegis-{version}-mac-arm64.dmg'
         run(*packager.dmg_plan(stage, dmg))
-        run('codesign', '--force', '--timestamp', '--sign', identity_name, '--keychain', keychain, dmg)
+        run('codesign', '--force', '--timestamp', '--sign', fingerprint, '--keychain', keychain, dmg)
         notarize(dmg, dmg)
         run('codesign', '--verify', '--strict', '--test-requirement', requirement, dmg)
         run('spctl', '--assess', '--type', 'open', '--context', 'context:primary-signature', dmg)

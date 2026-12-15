@@ -88,6 +88,11 @@ test("节点与模式独立写入，失去订阅和换号会移除旧节点", as
   assert.match(fields.get("proxyState").textContent, /全局代理 · 入口 B/);
   assert.equal(fields.get("proxyHint").hidden, false);
 
+  // 连接就绪也必须匹配当前节点，不能把其他节点当作已连接。
+  modes.onchange();
+  await answer({...switched, node: '@node:stale'});
+  assert.match(fields.get('proxyState').textContent, /尚未确认/);
+  assert.equal(fields.get('proxyState').dataset.state, 'unknown');
   // 暂时失去核验时不可冒称直连，但用户仍可主动选择直连。
   panel({ id: "first" });
   await answer({ ...empty, mode: "global", failed: true, status: "error" });
@@ -123,4 +128,17 @@ test("独立显示当前套餐和节点可用性", () => {
     active: false, status: "订阅已到期", details: "",
   });
   assert.equal(planDetails({ state: "no_period" }, true).status, "暂无有效订阅");
+});
+
+test("代理套餐状态按界面语言显示，用户的套餐名不翻译", () => {
+  for (const [zh, traditional, title, expired] of [
+    [true, true, "訂閱有效", "訂閱已到期"],
+    [true, false, "订阅有效", "订阅已到期"],
+    [false, false, "Active", "Subscription expired"],
+  ]) {
+    const result = planDetails({ plan: "开发套餐", end: "2026-12-15T05:54:31Z" }, zh, traditional);
+    assert.equal(result.status, title);
+    assert.ok(result.details.startsWith("开发套餐 · "));
+    assert.equal(planDetails({state: "expired"}, zh, traditional).status, expired);
+  }
 });

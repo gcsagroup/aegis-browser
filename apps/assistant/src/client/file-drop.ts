@@ -16,7 +16,7 @@ export function createFileDrop(document: Document, options: {
   };
   const refresh = () => {
     if (hint.hidden) return;
-    const available = options.available(), text = available ? uiText('松开以添加文件') : uiText('当前暂时无法添加文件');
+    const available = options.available(), text = available ? uiText('drop.release') : uiText('drop.unavailable');
     hint.dataset.available = String(available);
     if (hint.textContent !== text) hint.textContent = text;
   };
@@ -36,18 +36,18 @@ export function createFileDrop(document: Document, options: {
   const drop = (event: DragEvent) => {
     if (!hasFiles(event)) return;
     event.preventDefault(); reset();
-    if (!options.available()) { options.error(uiText('当前暂时无法添加文件，请稍后重试。')); return; }
+    if (!options.available()) { options.error(uiText('drop.retryLater')); return; }
     let files: File[];
     try {
       // The protected drag data store is readable only during this handler.
       // https://developer.mozilla.org/en-US/docs/Web/API/DataTransfer/files
       const transfer = event.dataTransfer!, items = Array.from(transfer.items ?? []).filter(item => item.kind === 'file');
       if (items.some(item => item.webkitGetAsEntry?.()?.isDirectory)) {
-        options.error(uiText('暂不支持拖入文件夹，请选择其中的文件。')); return;
+        options.error(uiText('drop.folderUnsupported')); return;
       }
       files = Array.from(transfer.files);
-      if (!files.length || items.length > files.length) { options.error(uiText('未能读取拖入的文件，请重新选择文件。')); return; }
-    } catch { options.error(uiText('未能读取拖入的文件，请重新选择文件。')); return; }
+      if (!files.length || items.length > files.length) { options.error(uiText('drop.unreadable')); return; }
+    } catch { options.error(uiText('drop.unreadable')); return; }
     options.files(files);
   };
   const key = (event: KeyboardEvent) => { if (event.key === 'Escape') reset(); };

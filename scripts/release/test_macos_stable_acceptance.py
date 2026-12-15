@@ -1,15 +1,48 @@
 import json
+import os
 from pathlib import Path
+import plistlib
 import runpy
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ACCEPT = runpy.run_path(str(Path(__file__).with_name("macos-stable-acceptance.py")))
 RUNNER = runpy.run_path(str(Path(__file__).with_name("macos-stable-runner.py")))
 
 
 class StableAcceptanceTests(unittest.TestCase):
+    def test_smoke_verifies_pinned_dmg_before_mount_and_pinned_app_before_launch(self):
+        version = ACCEPT["product_version"]()
+        requirement = runpy.run_path(str(Path(__file__).with_name("macos-developer-id.py")))["DEVELOPER_ID_REQUIREMENT"]
+        checks = []
+
+        def system(tool, *args, **kwargs):
+            if tool == "codesign":
+                self.assertIn("--verify", args)
+                self.assertIn("--strict", args)
+                self.assertEqual(args[args.index("--test-requirement") + 1], requirement)
+                checks.append(args[-1].suffix)
+            if tool == "hdiutil" and args[0] == "attach":
+                self.assertEqual(checks, [".dmg"])
+                contents = args[args.index("-mountpoint") + 1] / ACCEPT["APP"] / "Contents"
+                contents.mkdir(parents=True)
+                (contents / "Info.plist").write_bytes(plistlib.dumps(
+                    {"AegisProductVersion": version, "CFBundleExecutable": "Aegis Browser"}))
+
+        def launch(*args):
+            self.assertEqual(checks, [".dmg", ".app"])
+            return "Aegis"
+
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, GITHUB_SHA="a" * 40), \
+                patch.dict(ACCEPT["smoke"].__globals__, system=system, app_code=lambda _: {}, launch_with_profile=launch):
+            root = Path(folder)
+            dmg = root / f"GCSA-aegis-{version}-mac-arm64.dmg"
+            dmg.write_bytes(b"unit-test-dmg")
+            ACCEPT["smoke"](dmg, root / "smoke.json")
+            self.assertEqual(checks, [".dmg", ".app"])
+
     def test_receipts_must_bind_exact_source_native_code_and_final_dmg(self):
         source = "a" * 40
         version = "7.6.0.349"

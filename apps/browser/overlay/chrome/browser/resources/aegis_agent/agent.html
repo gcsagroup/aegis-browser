@@ -23,6 +23,8 @@
       <p id="platform-note" class="help" hidden>$i18n{androidPlatformNote}</p>
       <section id="disabled-banner" class="notice" hidden></section>
 
+      <details id="tool-drawer">
+        <summary id="tool-label"></summary>
       <nav class="workspace-tabs" aria-label="$i18n{workspaceLabel}">
         <button id="protection-view-button" type="button"></button>
         <button id="reading-view-button" type="button" aria-selected="false">$i18n{readingLibrary}</button>
@@ -31,10 +33,12 @@
       </nav>
       <div class="workspace-tools">
         <a id="aegis-settings-link" href="chrome://settings/aegisAi" target="_blank" rel="noopener" hidden></a>
+        <a id="script-draft-link" hidden href="chrome://settings/aegisScripts#ai-write" target="_blank" rel="noopener"></a>
         <a id="enhancement-link" hidden href="chrome://settings/aegisEnhancements" target="_blank" rel="noopener">网站增强与脚本</a>
         <a id="markdown-link" hidden href="chrome://aegis/markdown.html" target="_blank" rel="noopener">Markdown 阅读</a>
         <button id="automation-view-button" type="button" aria-selected="false"></button>
       </div>
+      </details>
 
       <section id="reading-view" class="card" hidden aria-labelledby="reading-title">
         <h2 id="reading-title">$i18n{readingLibrary}</h2>
@@ -56,6 +60,8 @@
         <div id="reading-draft"></div>
         <label for="reading-search">$i18n{readingSearch}</label>
         <input id="reading-search" type="search">
+        <label class="settings-row"><input id="reading-notes" type="checkbox" role="switch"><span id="reading-notes-label"></span></label>
+        <small id="reading-found" role="status"></small>
         <label class="settings-row"><input id="reading-archived" type="checkbox" role="switch">$i18n{readingArchived}</label>
         <div id="reading-records"></div>
       </section>
@@ -78,13 +84,25 @@
         <div id="saved-research-list"></div>
       </section>
 
+      <section id="target-card" class="target-card">
+        <span id="target-label" class="eyebrow"></span>
+        <strong id="target-value"></strong>
+        <small id="invocation-context" hidden></small>
+      </section>
+
       <section id="task-view">
         <section class="composer" aria-labelledby="goal-label">
           <label id="goal-label" for="goal"></label>
-          <textarea id="goal" rows="5" maxlength="4096" autofocus></textarea>
+          <textarea id="goal" rows="3" maxlength="4096"></textarea>
           <p id="simple-help" class="help"></p>
-          <div id="quick-actions" class="scenario-grid" aria-label="$i18n{quickActionsLabel}"></div>
+          <a id="setup-action" href="chrome://settings/aegisAi" target="_blank" rel="noopener" hidden></a>
           <button id="plan-button" class="primary primary-large" type="button"></button>
+          <button id="view-answer" type="button" hidden></button>
+          <div id="quick-actions" class="scenario-grid" aria-label="$i18n{quickActionsLabel}"></div>
+          <details id="more-presets">
+            <summary id="more-label"></summary>
+            <div id="other-actions" class="scenario-grid"></div>
+          </details>
         </section>
       </section>
 
@@ -111,6 +129,8 @@
             <h2 id="automations-title"></h2>
             <span id="automation-count" class="count-badge"></span>
           </div>
+          <select class="aegis-select" id="monitor-filter" aria-labelledby="automations-title" hidden></select>
+          <p id="monitor-match" class="help" role="status" hidden></p>
           <p id="empty-automations" class="empty"></p>
           <ul id="monitors" class="monitors"></ul>
         </section>
@@ -145,31 +165,38 @@
           <strong id="model-state"></strong>
         </summary>
         <div class="model-body">
-          <p id="model-hint" class="help"></p>
-          <div class="field-grid">
-            <label for="model-provider" id="provider-label"></label>
-            <select class="aegis-select" id="model-provider">
-              <option value="openai">$i18n{openaiCompatible}</option>
-              <option value="anthropic">Anthropic</option>
-              <option value="gemini">Gemini</option>
-            </select>
-            <label for="model-base-url" id="base-url-label"></label>
-            <input id="model-base-url" type="url" maxlength="2048" spellcheck="false">
-            <label for="model-name" id="model-name-label"></label>
-            <input id="model-name" type="text" maxlength="256" spellcheck="false">
-            <label for="model-options" id="model-options-label" hidden></label>
-            <select class="aegis-select" id="model-options" hidden></select>
-            <label for="model-api-key" id="api-key-label"></label>
-            <input id="model-api-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false">
-          </div>
-          <p id="model-key-state" class="help" role="status"></p>
-          <div class="model-actions">
-            <button id="detect-models-button" type="button"></button>
-            <button id="save-model-button" class="primary" type="button"></button>
-            <button id="cancel-model-button" type="button"></button>
+          <div id="default-connection">
+            <p id="model-hint" class="help"></p>
+            <div class="field-grid">
+              <label for="model-provider" id="provider-label"></label>
+              <select class="aegis-select" id="model-provider">
+                <option value="openai">$i18n{openaiCompatible}</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Gemini</option>
+              </select>
+              <label for="model-base-url" id="base-url-label"></label>
+              <input id="model-base-url" type="url" maxlength="2048" spellcheck="false">
+              <label for="model-api-key" id="api-key-label"></label>
+              <input id="model-api-key" type="password" maxlength="4096" autocomplete="off" spellcheck="false">
+            </div>
+            <p id="model-key-state" class="help" role="status"></p>
+            <div class="model-actions">
+              <button id="detect-models-button" type="button"></button>
+              <button id="cancel-scan" type="button" hidden></button>
+            </div>
+            <p id="model-feedback" class="help" role="status"></p>
+            <div class="field-grid">
+              <label for="model-options" id="model-options-label" hidden></label>
+              <select class="aegis-select" id="model-options" hidden></select>
+              <label for="model-name" id="model-name-label"></label>
+              <input id="model-name" type="text" maxlength="256" spellcheck="false">
+            </div>
+            <div class="model-actions connection-actions">
+              <button id="cancel-model-button" type="button"></button>
+              <button id="save-model-button" class="primary" type="button"></button>
+            </div>
             <button id="clear-model-key-button" type="button"></button>
           </div>
-          <p id="model-feedback" class="help" role="status"></p>
           <h3 id="model-pool-title"></h3>
           <p id="model-pool-help" class="help"></p>
           <div class="field-grid">            <label for="model-routing-mode" id="model-routing-mode-label"></label>
@@ -264,12 +291,6 @@
         </div>
       </details>
 
-      <section id="target-card" class="target-card">
-        <span id="target-label" class="eyebrow"></span>
-        <strong id="target-value"></strong>
-        <small id="invocation-context" hidden></small>
-      </section>
-
       <p id="error" class="error" role="alert" hidden></p>
       <details id="download-evidence-card" class="card" hidden>
         <summary id="download-evidence-title"></summary>
@@ -294,7 +315,7 @@
             <code id="technical-error"></code>
           </div>
         </details>
-        <button id="start-button" type="button" hidden disabled></button>
+        <button id="start-button" class="primary" type="button" hidden disabled></button>
       </section>
 
       <details id="routing-observations-details" class="card" hidden>
@@ -309,7 +330,7 @@
       </details>
 
       <section id="result-card" class="card result-card" hidden>
-        <h2 id="result-title"></h2>
+        <h2 id="result-title" tabindex="-1"></h2>
         <p id="result-partial-note" class="help" hidden></p>
         <p id="result-summary"></p>
         <p id="result-source-help" class="help" hidden></p>

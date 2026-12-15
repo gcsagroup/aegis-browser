@@ -1,0 +1,667 @@
+From 82202fab2480913ae19bf3686dcfdd9c090a5ca1 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 18:22:58 +0800
+Subject: [PATCH] Android 本地 PDF 指定页提取并送入加密阅读批注库
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+
+diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
+index 0c4f4f5a5367ef60125e01068d7f4b4e915c59e8..1cb8bbc95e7d455af087855e9ce9b556998cce75 100644
+--- a/chrome/android/java/res/values/ids.xml
++++ b/chrome/android/java/res/values/ids.xml
+@@ -315,6 +315,7 @@ found in the LICENSE file.
+     <item type="id" name="aegis_access_options_menu_id" />
+     <item type="id" name="aegis_agent_menu_id" />
+     <item type="id" name="aegis_file_menu_id" />
++    <item type="id" name="aegis_pdf_notes_menu_id" />
+     <item type="id" name="aegis_capture_page_menu_id" />
+     <item type="id" name="aegis_recognize_image_context_id" />
+     <item type="id" name="toggle_tab_layout_menu_id" />
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index fc83bb88a6aaf7ce879232cf7d3e5b9c9ba26279..8201a5566bc19dd44fc20afc0a04be35e32bda1a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -4586,6 +4586,9 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             TabCreatorUtil.launchNtp(getTabCreator(/* incognito= */ false));
+ 
+             mLocaleManager.showSearchEnginePromoIfNeeded(this, null);
++        } else if (id == R.id.aegis_pdf_notes_menu_id) {
++            if (currentTab != null) AegisFilePreview.annotate(this, currentTab);
++            return true;
+         } else if (id == R.id.aegis_file_menu_id) {
+             AegisFilePreview.pick(this);
+             return true;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+index 6dbb8f77ebb11d46cb3bb93acbab7aa825811263..dbd52bcd962d4e7b5a0980c8d7222667ee0356a5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisFilePreview.java
+@@ -8,6 +8,7 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.content.pm.PackageManager;
+ import android.net.Uri;
++import android.os.Build;
+ import android.os.Process;
+ import android.provider.OpenableColumns;
+ 
+@@ -34,6 +35,7 @@ import org.chromium.ui.base.WindowAndroid;
+ import org.chromium.ui.widget.Toast;
+ 
+ import java.util.Locale;
++import java.util.WeakHashMap;
+ 
+ /** 只把用户选择的文件或已完成的下载交给当前预览标签。 */
+ @NullMarked
+@@ -50,8 +52,60 @@ public final class AegisFilePreview {
+         "application/vnd.ms-excel", "image/jpeg", "image/png", "image/webp"
+     };
+ 
++    // 只认文件选择、系统授权和下载完成时登记的标签，不从网页传入的地址推导文件授权。
++    private static final WeakHashMap<Tab, Uri> sLocalPdfs = new WeakHashMap<>();
++
+     private AegisFilePreview() {}
+ 
++    public static String notesTitle() {
++        Locale locale = Locale.getDefault();
++        if (!"zh".equals(locale.getLanguage())) return "Read and annotate PDF";
++        return isTraditional(locale) ? "PDF 閱讀與批註" : "PDF 阅读与批注";
++    }
++
++    static String noTextTitle() {
++        Locale locale = Locale.getDefault();
++        if (!"zh".equals(locale.getLanguage())) return "No extractable text on this page";
++        return isTraditional(locale) ? "此頁無可提取的文字" : "此页无可提取的文字";
++    }
++
++    private static boolean isTraditional(Locale locale) {
++        return "Hant".equals(locale.getScript()) || "TW".equals(locale.getCountry())
++                || "HK".equals(locale.getCountry()) || "MO".equals(locale.getCountry());
++    }
++
++    public static boolean canAnnotate(Tab tab) {
++        if (Build.VERSION.SDK_INT < 35 || tab.isIncognito() || tab.isDestroyed()) return false;
++        Uri source = sLocalPdfs.get(tab);
++        return source != null && source.toString().equals(
++                PdfUtils.decodePdfPageUrl(tab.getUrl().getSpec()));
++    }
++
++    public static void annotate(ChromeTabbedActivity activity, Tab tab) {
++        Uri source = sLocalPdfs.get(tab);
++        if (source == null || !canAnnotate(tab) || activity.getActivityTab() != tab) return;
++        String name = tab.getTitle();
++        AegisPdfPreview.show(activity, source,
++                name != null && supportsName(name) ? name : "PDF", false);
++    }
++
++    static void readPage(ChromeTabbedActivity activity, String name, int page, String text) {
++        if (page < 1 || page > 10000 || activity.getCurrentTabModel().isIncognito()) return;
++        Tab tab = activity.getTabCreator(false).createNewTab(
++                new LoadUrlParams("about:blank"), TabLaunchType.FROM_CHROME_UI, null);
++        WebContents contents = tab == null ? null : tab.getWebContents();
++        if (tab == null || contents == null || tab.isIncognito()) {
++            showError(activity);
++            return;
++        }
++        String target = AegisFilePreviewJni.get().stagePdf(contents, name, page, text);
++        if (target.isEmpty()) {
++            showError(activity);
++            return;
++        }
++        tab.loadUrl(new LoadUrlParams(target));
++    }
++
+     public static void pick(ChromeTabbedActivity activity) {
+         WindowAndroid window = activity.getWindowAndroid();
+         if (window == null) return;
+@@ -201,8 +255,12 @@ public final class AegisFilePreview {
+                     showError(activity);
+                     return;
+                 }
+-                activity.getTabCreator(incognito).createNewTab(
++                Tab opened = activity.getTabCreator(incognito).createNewTab(
+                         new LoadUrlParams(url), TabLaunchType.FROM_CHROME_UI, null);
++                if (opened != null && !incognito && !opened.isIncognito()
++                        && "pdf".equals(extension(name)) && Build.VERSION.SDK_INT >= 35) {
++                    sLocalPdfs.put(opened, uri);
++                }
+             });
+         });
+     }
+@@ -237,6 +295,8 @@ public final class AegisFilePreview {
+ 
+     @NativeMethods
+     interface Natives {
++        @JniType("std::string") String stagePdf(@JniType("content::WebContents*") WebContents contents,
++                @JniType("std::string") String name, int page, @JniType("std::string") String text);
+         @JniType("std::string") String prepare(
+                 @JniType("content::WebContents*") WebContents contents,
+                 @JniType("std::string") String uri, @JniType("std::string") String displayName);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+index 86b56038ab7d9153cad2c0887bd1fd66d2089108..f5f4a83ca15bd738384772a93d64985bb42f318b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfPreview.java
+@@ -3,6 +3,7 @@
+ package org.chromium.chrome.browser.aegis;
+ 
+ import android.app.Activity;
++import android.app.AlertDialog;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
+@@ -17,12 +18,14 @@ import android.os.Message;
+ import android.os.Messenger;
+ import android.os.ParcelFileDescriptor;
+ import android.os.RemoteException;
++import android.text.InputType;
+ import android.view.Gravity;
+ import android.view.View;
+ import android.view.WindowInsets;
+ import android.view.WindowInsetsController;
+ import android.view.WindowManager;
+ import android.widget.Button;
++import android.widget.EditText;
+ import android.widget.ImageView;
+ import android.widget.LinearLayout;
+ import android.widget.TextView;
+@@ -34,6 +37,7 @@ import java.io.File;
+ import java.io.FileOutputStream;
+ import java.io.IOException;
+ import java.io.InputStream;
++import java.nio.charset.StandardCharsets;
+ import java.util.concurrent.ExecutorService;
+ import java.util.concurrent.Executors;
+ 
+@@ -49,8 +53,28 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+     private TextView mStatus;
+     private boolean mBound;
+     private int mPage;
++    private int mPageCount;
++    private Button mNotes;
++    private String mPageText = "";
++    private boolean mAllowNotes;
+ 
+-    static void show(Activity activity, Uri uri, String name, boolean incognito) {
++    static void show(org.chromium.chrome.browser.ChromeTabbedActivity activity,
++            Uri uri, String name, boolean incognito) {
++        if (!incognito && Build.VERSION.SDK_INT >= 35
++                && !activity.getCurrentTabModel().isIncognito()) {
++            var window = activity.getWindowAndroid();
++            Intent preview = new Intent(activity, AegisPdfPreview.class)
++                    .setData(uri).putExtra("name", name).putExtra("notes", true);
++            if (window != null && window.showIntent(preview, (result, data) -> {
++                if (result == RESULT_OK && data != null && !activity.isDestroyed()
++                        && !activity.isFinishing() && !activity.getCurrentTabModel().isIncognito()) {
++                    String text = data.getStringExtra("text");
++                    if (text != null && !text.isEmpty()) {
++                        AegisFilePreview.readPage(activity, name, data.getIntExtra("page", 0), text);
++                    }
++                }
++            }, R.string.download_cant_open_file)) return;
++        }
+         activity.startActivity(new Intent(activity, AegisPdfPreview.class)
+                 .setData(uri).putExtra("name", name).putExtra("incognito", incognito));
+     }
+@@ -82,6 +106,34 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+         controls.addView(mStatus, new LinearLayout.LayoutParams(0, -2, 1));
+         controls.addView(mNext);
+         layout.addView(controls);
++        mAllowNotes = Build.VERSION.SDK_INT >= 35 && getIntent().getBooleanExtra("notes", false)
++                && !getIntent().getBooleanExtra("incognito", false);
++        mNotes = new Button(this);
++        mNotes.setVisibility(mAllowNotes ? View.VISIBLE : View.GONE);
++        mNotes.setEnabled(false);
++        mNotes.setText(AegisFilePreview.notesTitle());
++        mNotes.setOnClickListener(view -> {
++            if (!mAllowNotes || mPageText.isEmpty()) return;
++            setResult(RESULT_OK, new Intent().putExtra("page", mPage + 1).putExtra("text", mPageText));
++            finish();
++        });
++        layout.addView(mNotes);
++        mStatus.setOnClickListener(view -> {
++            if (mPageCount <= 1) return;
++            EditText number = new EditText(this);
++            number.setInputType(InputType.TYPE_CLASS_NUMBER);
++            number.setHint("1 – " + Math.min(mPageCount, 10000));
++            new AlertDialog.Builder(this).setTitle(mStatus.getText()).setView(number)
++                    .setNegativeButton(android.R.string.cancel, null)
++                    .setPositiveButton(android.R.string.ok, (dialog, which) -> {
++                        try {
++                            int page = Integer.parseInt(number.getText().toString());
++                            if (page > 0 && page <= Math.min(mPageCount, 10000)) requestPage(page - 1);
++                        } catch (NumberFormatException ignored) {
++                            // 无效输入保留当前页。
++                        }
++                    }).show();
++        });
+         mOpenExternally = new Button(this);
+         mOpenExternally.setText(R.string.aegis_file_open_externally);
+         mOpenExternally.setOnClickListener(view -> {
+@@ -131,6 +183,10 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+         if (renderer == null || index < 0 || isFinishing()) return;
+         mPrevious.setEnabled(false);
+         mNext.setEnabled(false);
++        mNotes.setEnabled(false);
++        mPageText = "";
++        mStatus.setEnabled(false);
++        boolean extract = mAllowNotes && index < 10000;
+         int width = getResources().getDisplayMetrics().widthPixels;
+         mWorker.execute(() -> {
+             try (ParcelFileDescriptor file = openDocument()) {
+@@ -139,16 +195,27 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+                                 new ParcelFileDescriptor.AutoCloseInputStream(pipe[0]))) {
+                     try (ParcelFileDescriptor output = pipe[1]) {
+                         Message message = Message.obtain(null, 1, index, width);
++                        message.getData().putBoolean("notes", extract);
+                         message.getData().putParcelable("file", file);
+                         message.getData().putParcelable("output", output);
+                         renderer.send(message);
+                     }
+                     int count = input.readInt();
++                    int size = extract ? input.readInt() : 0;
++                    if (size < 0 || size > 131072) throw new IOException();
++                    byte[] text = new byte[size];
++                    input.readFully(text);
+                     Bitmap bitmap = BitmapFactory.decodeStream(input);
+                     if (bitmap == null || count <= index) throw new IOException();
+                     runOnUiThread(() -> {
+                         if (isFinishing() || isDestroyed()) return;
+                         mPage = index;
++                        mPageCount = count;
++                        mPageText = new String(text, StandardCharsets.UTF_8);
++                        mNotes.setText(mPageText.isEmpty()
++                                ? AegisFilePreview.noTextTitle() : AegisFilePreview.notesTitle());
++                        mNotes.setEnabled(extract && !mPageText.isEmpty());
++                        mStatus.setEnabled(true);
+                         mImage.setImageBitmap(bitmap);
+                         mStatus.setText(getString(R.string.pdf_page_number, index + 1, count));
+                         mPrevious.setEnabled(index > 0);
+@@ -193,6 +260,8 @@ public final class AegisPdfPreview extends Activity implements ServiceConnection
+ 
+     private void showError() {
+         if (isDestroyed() || isFinishing()) return;
++        mNotes.setEnabled(false);
++        mPageText = "";
+         mStatus.setText(R.string.download_cant_open_file);
+         mOpenExternally.setVisibility(View.VISIBLE);
+         mPrevious.setEnabled(false);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfRenderService.java b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfRenderService.java
+index 0c791b5ef24cc8154432827cc45d79b3d65ed16e..35bab5de0ee9c999c2bea4813b53bdf67096d55e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfRenderService.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/aegis/AegisPdfRenderService.java
+@@ -7,6 +7,7 @@ import android.content.Intent;
+ import android.graphics.Bitmap;
+ import android.graphics.Color;
+ import android.graphics.pdf.PdfRenderer;
++import android.os.Build;
+ import android.os.Bundle;
+ import android.os.Handler;
+ import android.os.HandlerThread;
+@@ -17,8 +18,9 @@ import android.os.ParcelFileDescriptor;
+ 
+ import java.io.DataOutputStream;
+ import java.io.IOException;
++import java.nio.charset.StandardCharsets;
+ 
+-/** 在无文件和网络权限的隔离进程逐页渲染 PDF。管道只返回页数和像素。 */
++/** 在无文件和网络权限的隔离进程逐页渲染 PDF。仅在指定页显式请求时返回文字，兼容原有位图管道。 */
+ public final class AegisPdfRenderService extends Service {
+     private final HandlerThread mThread = new HandlerThread("AegisPdfRenderer");
+     private Messenger mMessenger;
+@@ -58,6 +60,12 @@ public final class AegisPdfRenderService extends Service {
+                 bitmap.eraseColor(Color.WHITE);
+                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                 stream.writeInt(renderer.getPageCount());
++                if (args.getBoolean("notes")) {
++                    // 同一次打开、同一页，防止文件提供者在显示和批注间调换正文。
++                    byte[] text = pageText(page);
++                    stream.writeInt(text.length);
++                    stream.write(text);
++                }
+                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream);
+             } finally {
+                 bitmap.recycle();
+@@ -70,6 +78,24 @@ public final class AegisPdfRenderService extends Service {
+         return true;
+     }
+ 
++    private static byte[] pageText(PdfRenderer.Page page) {
++        if (Build.VERSION.SDK_INT < 35) return new byte[0];
++        try {
++            StringBuilder text = new StringBuilder();
++            for (var part : page.getTextContents()) {
++                String value = part.getText();
++                if (value.isEmpty()) continue;
++                if (text.length() > 0) text.append('\n');
++                text.append(value, 0, Math.min(value.length(), 32768 - text.length()));
++                if (text.length() >= 32768) break;
++            }
++            return text.toString().trim().getBytes(StandardCharsets.UTF_8);
++        } catch (RuntimeException e) {
++            // 没有可用文字层时仍可阅读页面。
++            return new byte[0];
++        }
++    }
++
+     private static void closeQuietly(ParcelFileDescriptor descriptor) {
+         if (descriptor == null) return;
+         try {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index 78cd6a4f0770ef487c8cf80efb138eb5841550c4..5c64f01e00cc855cab7278c54f3fb9ac8dc38403 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -31,6 +31,7 @@ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.ActivityTabProvider;
++import org.chromium.chrome.browser.aegis.AegisFilePreview;
+ import org.chromium.chrome.browser.app.appmenu.AppMenuItemUtils;
+ import org.chromium.chrome.browser.app.appmenu.AppMenuPropertiesDelegateImpl;
+ import org.chromium.chrome.browser.bookmarks.BookmarkImageFetcher;
+@@ -557,6 +558,13 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                             R.string.menu_aegis_capture_page, Resources.ID_NULL,
+                             isMenuIconAtStart())));
+         }
++        if (currentTab != null && AegisFilePreview.canAnnotate(currentTab)) {
++            PropertyModel notes = AppMenuItemUtils.buildModelForStandardMenuItem(
++                    mContext, getAppMenuItemTheme(), R.id.aegis_pdf_notes_menu_id,
++                    R.string.menu_aegis_open_file, Resources.ID_NULL, isMenuIconAtStart());
++            notes.set(AppMenuItemProperties.TITLE, AegisFilePreview.notesTitle());
++            modelList.add(new ListItem(AppMenuHandler.AppMenuItemType.STANDARD, notes));
++        }
+         modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         if (currentTab != null && AegisAccessOptionsFragment.canOffer(currentTab.getWebContents())) {
+@@ -759,6 +767,13 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         // Divider Line
+         AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.divider_line_id);
+ 
++        if (currentTab != null && AegisFilePreview.canAnnotate(currentTab)) {
++            PropertyModel notes = AppMenuItemUtils.buildModelForStandardMenuItem(
++                    mContext, getAppMenuItemTheme(), R.id.aegis_pdf_notes_menu_id,
++                    R.string.menu_aegis_open_file, Resources.ID_NULL, isMenuIconAtStart());
++            notes.set(AppMenuItemProperties.TITLE, AegisFilePreview.notesTitle());
++            modelList.add(new ListItem(AppMenuHandler.AppMenuItemType.STANDARD, notes));
++        }
+         modelList.add(buildAegisFileItem());
+         modelList.add(buildAegisAgentItem());
+         if (currentTab != null && AegisAccessOptionsFragment.canOffer(currentTab.getWebContents())) {
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index a54b78c5f75284b31760d90e7dccb83e19181c12..a0173b0daaca45fbc6ab7fa4315bc577f3332235 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -197,6 +197,9 @@ export class ReadingWorkspace {
+           state.draft.group = (document.getElementById('reading-draft-group') as HTMLTextAreaElement|null)?.value || '';
+         }
+         element('draft').replaceChildren(this.editor(state.draft, true));
++        if (state.draft.kind === 'pdf' && !state.draft.url) {
++          element('draft').scrollIntoView({block: 'start'});
++        }
+       }
+       element('status').textContent = label('Done');
+       return true;
+@@ -233,7 +236,7 @@ export class ReadingWorkspace {
+     const section = node('section');
+     section.className = 'reading-editor';
+     section.append(node('h3', record.title), node('p', record.url +
+-        (record.kind === 'pdf' ? ' · PDF ' + record.page : '')));
++        (record.kind === 'pdf' ? (record.url ? ' · ' : '') + 'PDF ' + record.page : '')));
+     const original = node('div');
+     original.className = 'reading-original';
+     const originalText = node('pre');
+@@ -272,7 +275,7 @@ export class ReadingWorkspace {
+     const quote = field('Quote', record.quote, 2048);
+     const note = field('Note', record.note, 4096);
+     const group = field('Group', record.group || element<HTMLInputElement>('group').value, 128);
+-    if (record.text && record.paragraphs.length) {
++    if (record.url && record.text && record.paragraphs.length) {
+       const controls = node('div'); controls.className = 'reading-local-controls';
+       controls.append(node('strong', label('LocalTranslate')), node('p', label('LocalHelp')));
+       const direction = node('select');
+@@ -363,8 +366,8 @@ export class ReadingWorkspace {
+     button('Save', () => void save());
+     if (!draft) {
+       button(record.archived ? 'Unarchive' : 'Archive', () => void save(!record.archived));
+-      if (!record.archived) button('Open', () => void this.run({op: 'open', id: record.id}));
+-    } else {
++      if (record.url && !record.archived) button('Open', () => void this.run({op: 'open', id: record.id}));
++    } else if (record.url) {
+       const targetLabel = node('label', label('Language'));
+       const target = node('select');
+       for (const [value, title] of [['zh-CN', '简体中文'], ['zh-TW', '繁體中文'], ['en', 'English']]) {
+diff --git a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc
+index 06212cf2dd03ecb52372c5f9090df5381608c163..4d238963d3a135bb2634dfe19eccc879df227720 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc
++++ b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.cc
+@@ -2,13 +2,20 @@
+ 
+ #include "chrome/browser/ui/webui/aegis/aegis_android_file_preview.h"
+ 
++#include <memory>
+ #include <string>
++#include <utility>
+ 
+ #include "base/android/jni_android.h"
+ 
+ #include "base/android/jni_string.h"
+ #include "base/files/file_path.h"
++#include "base/strings/string_util.h"
++#include "base/supports_user_data.h"
++#include "base/time/time.h"
++#include "base/unguessable_token.h"
+ #include "chrome/browser/aegis/file_preview.h"
++#include "content/public/browser/browser_context.h"
+ #include "content/public/browser/web_contents.h"
+ #include "url/gurl.h"
+ 
+@@ -16,6 +23,46 @@
+ #include "chrome/android/chrome_jni_headers/AegisFilePreview_jni.h"
+ 
+ namespace aegis {
++namespace {
++const char kPendingPdfKey = 0;
++struct PendingPdfPage final : base::SupportsUserData::Data {
++  AndroidPdfPage source;
++  GURL target;
++  base::TimeTicks expires;
++};
++}  // namespace
++
++// 只允许新建的普通阅读标签领取一次。地址和历史记录中没有文件路径和正文。
++static std::string JNI_AegisFilePreview_StagePdf(
++    JNIEnv*, content::WebContents* contents, const std::string& name,
++    int32_t page, const std::string& text) {
++  if (!contents || contents->GetBrowserContext()->IsOffTheRecord() ||
++      page < 1 || page > 10000 || text.empty() || text.size() > 131072 ||
++      name.size() > 1024 || !base::IsStringUTF8(text) || !base::IsStringUTF8(name)) {
++    return {};
++  }
++  auto pending = std::make_unique<PendingPdfPage>();
++  pending->source = {name, text, page};
++  const GURL url("chrome-untrusted://aegis-agent/?view=reading&ticket=" +
++                 base::UnguessableToken::Create().ToString());
++  pending->target = url;
++  pending->expires = base::TimeTicks::Now() + base::Minutes(1);
++  contents->SetUserData(&kPendingPdfKey, std::move(pending));
++  return url.spec();
++}
++
++std::optional<AndroidPdfPage> TakeAndroidPdfPage(content::WebContents& contents) {
++  auto* pending = static_cast<PendingPdfPage*>(contents.GetUserData(&kPendingPdfKey));
++  if (!pending) return std::nullopt;
++  std::optional<AndroidPdfPage> result;
++  if (!contents.GetBrowserContext()->IsOffTheRecord() &&
++      contents.GetLastCommittedURL() == pending->target &&
++      base::TimeTicks::Now() < pending->expires) {
++    result = std::move(pending->source);
++  }
++  contents.RemoveUserData(&kPendingPdfKey);
++  return result;
++}
+ 
+ static std::string JNI_AegisFilePreview_Prepare(
+     JNIEnv*, content::WebContents* contents, const std::string& uri,
+diff --git a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h
+index f8c675a5c8600f08ec68a05168e045cf8b1e7a62..6534ceafdee439d4c70b77aadaddae410e103475 100644
+--- a/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h
++++ b/chrome/browser/ui/webui/aegis/aegis_android_file_preview.h
+@@ -2,6 +2,9 @@
+ #ifndef CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_ANDROID_FILE_PREVIEW_H_
+ #define CHROME_BROWSER_UI_WEBUI_AEGIS_AEGIS_ANDROID_FILE_PREVIEW_H_
+ 
++#include <optional>
++#include <string>
++
+ #include "base/files/file_path.h"
+ 
+ namespace content {
+@@ -9,6 +12,14 @@ class WebContents;
+ }
+ 
+ namespace aegis {
++struct AndroidPdfPage {
++  std::string name;
++  std::string text;
++  int page = 0;
++};
++
++std::optional<AndroidPdfPage> TakeAndroidPdfPage(content::WebContents& contents);
++
+ bool PickAndroidFile(content::WebContents* contents);
+ bool OpenAndroidFileExternally(content::WebContents* contents,
+                                const base::FilePath& original);
+diff --git a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+index 6ace613eb422ff1b4e4402c1512dd69a5a1a4298..adda8e4da834afae6aac676fd99ff9c99b2fa893 100644
+--- a/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
++++ b/chrome/browser/ui/webui/aegis_agent/aegis_agent_page_handler.cc
+@@ -35,6 +35,9 @@
+ #include "chrome/browser/tab_list/tab_list_interface.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/webui/aegis_agent/aegis_agent_ui.h"
++#if BUILDFLAG(IS_ANDROID)
++#include "chrome/browser/ui/webui/aegis/aegis_android_file_preview.h"
++#endif
+ #include "chrome/common/aegis/features.h"
+ #include "chrome/common/aegis/pref_names.h"
+ #include "components/prefs/pref_service.h"
+@@ -617,6 +620,15 @@ void AegisAgentPageHandler::ReadingCommand(
+     const std::string& request, ReadingCommandCallback callback) {
+   if (!reading_workspace_) {
+     reading_workspace_ = std::make_unique<AegisReadingWorkspace>(profile_, browser_.get());
++#if BUILDFLAG(IS_ANDROID)
++    auto* contents = ui_ ? ui_->web_ui()->GetWebContents() : nullptr;
++    if (contents && profile_ && contents->GetBrowserContext() == profile_.get() &&
++        !profile_->IsOffTheRecord()) {
++      if (auto page = aegis::TakeAndroidPdfPage(*contents)) {
++        reading_workspace_->ImportLocalPdf(page->name, page->page, page->text);
++      }
++    }
++#endif
+   }
+   reading_workspace_->Run(request, base::BindOnce(
+       [](ReadingCommandCallback done, std::string result, std::string error) {
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+index 24b985dde1e2846fb55f240a3c75ebaf3a6b0043..203b29918c8e4e6ea45a1b373b67310539c004ea 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.cc
+@@ -85,6 +85,23 @@ AegisReadingWorkspace::AegisReadingWorkspace(
+                        : base::WeakPtr<BrowserWindowInterface>()) {}
+ AegisReadingWorkspace::~AegisReadingWorkspace() = default;
+ 
++void AegisReadingWorkspace::ImportLocalPdf(
++    const std::string& name, int page, const std::string& text) {
++  if (!profile_ || profile_->IsOffTheRecord() || page < 1 || page > 10000 ||
++      text.empty() || text.size() > 131072 || !base::IsStringUTF8(text)) {
++    return;
++  }
++  // 每条阅读资料最多保留 32 KiB。原件只获临时授权，不持久保存 content URI。
++  draft_ = NewEntry(GURL(), name, "pdf", page);
++  std::string excerpt(base::TruncateUTF8ToByteSize(text, kMaxText));
++  draft_.Set("text", excerpt);
++  base::ListValue paragraphs;
++  paragraphs.Append(std::move(excerpt));
++  draft_.Set("paragraphs", std::move(paragraphs));
++  model_allowed_ = false;
++  pending_local_pdf_ = true;
++}
++
+ bool AegisReadingWorkspace::ValidateRecords(const base::ListValue& records) {
+   if (records.size() > 128) return false;
+   std::set<std::string> ids;
+@@ -93,7 +110,7 @@ bool AegisReadingWorkspace::ValidateRecords(const base::ListValue& records) {
+     if (!r || r->size() != 14 || !Text(*r, "id", 36) ||
+         !base::Uuid::ParseLowercase(Field(*r, "id")).is_valid() ||
+         !ids.insert(Field(*r, "id")).second ||
+-        !Text(*r, "url", 8192) || !AllowedUrl(GURL(Field(*r, "url"))) ||
++        !Text(*r, "url", 8192) ||
+         !Text(*r, "title", 512) || !Text(*r, "kind", 8) ||
+         !Text(*r, "text", kMaxText) || !Text(*r, "note", 4096) ||
+         !Text(*r, "quote", 2048) || !Text(*r, "group", 128) ||
+@@ -102,6 +119,8 @@ bool AegisReadingWorkspace::ValidateRecords(const base::ListValue& records) {
+       return false;
+     const std::string kind = Field(*r, "kind");
+     if (kind != "web" && kind != "pdf" && kind != "shelf") return false;
++    const auto url = Field(*r, "url");
++    if (!(kind == "pdf" && url.empty()) && !AllowedUrl(GURL(url))) return false;
+     const int page = *r->FindInt("page");
+     if (page < 0 || page > 10000 || (kind == "pdf" && page < 1)) return false;
+     const auto* paragraphs = r->FindList("paragraphs");
+@@ -267,7 +286,8 @@ void AegisReadingWorkspace::Dispatch(
+         if (Field(item.GetDict(), "id") == id) { record = &item.GetDict(); break; }
+       }
+     }
+-    if (!record || Field(*record, "text").empty()) {
++    if (!record || Field(*record, "text").empty() ||
++        (Field(*record, "kind") == "pdf" && Field(*record, "url").empty())) {
+       Reply(std::move(callback), {}, "invalid_request"); return;
+     }
+     if (op == "research_input") {
+@@ -336,6 +356,11 @@ void AegisReadingWorkspace::Dispatch(
+     }
+     auto state = State();
+     state.Set("tabs", std::move(values));
++    if (pending_local_pdf_) {
++      pending_local_pdf_ = false;
++      state.Set("draft", draft_.Clone());
++      state.Set("canTranslate", false);
++    }
+     Reply(std::move(callback), std::move(state));
+     return;
+   }
+@@ -442,6 +467,7 @@ void AegisReadingWorkspace::Dispatch(
+       if ((op == "open" && Field(r, "id") == Field(request, "id")) ||
+           (op == "restore" && !Field(request, "group").empty() &&
+            Field(r, "group") == Field(request, "group"))) {
++        if (Field(r, "url").empty()) continue;
+         GURL url(Field(r, "url"));
+         std::string fragment;
+         if (op == "open" && Field(r, "kind") == "pdf")
+@@ -493,6 +519,7 @@ void AegisReadingWorkspace::Capture(int tab_id, int page, Callback callback) {
+         tab->GetProfile() == profile_ && listed->second == tab->GetURL()) source = tab;
+   }
+   draft_.clear();
++  pending_local_pdf_ = false;
+   model_allowed_ = false;
+   if (!source || page < 1 || page > 10000 || !AllowedUrl(source->GetURL())) {
+     Reply(std::move(callback), {}, "tabs_changed"); return;
+diff --git a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+index 14f65a29ce2728b9d3ff1529b9f86ae5bff7c414..b2e483b3f71f6c022f89285b0c20b3d8dfd28f80 100644
+--- a/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
++++ b/chrome/browser/ui/webui/aegis_agent/reading_workspace.h
+@@ -31,6 +31,7 @@ class AegisReadingWorkspace {
+   AegisReadingWorkspace(Profile* profile, BrowserWindowInterface* browser);
+   ~AegisReadingWorkspace();
+   void Run(const std::string& request, Callback callback);
++  void ImportLocalPdf(const std::string& name, int page, const std::string& text);
+   static bool ValidateRecords(const base::ListValue& records);
+ 
+  private:
+@@ -60,6 +61,7 @@ class AegisReadingWorkspace {
+   GURL source_url_;
+   base::TimeTicks captured_at_;
+   bool model_allowed_ = false;
++  bool pending_local_pdf_ = false;
+   mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> capture_client_;
+   aegis::ModelProviderClient model_client_;
+   base::OneShotTimer capture_timer_;

@@ -47,15 +47,15 @@ enum AccessDevAllowBlockSectionModel {
     static func statusLine(for status: AccessDevAllowBlockStatusId) -> String {
         switch status {
         case .panelNotRegistered:
-            return "DEV ALLOW/BLOCK 未注册"
+            return AegisLocalization.additional("DEV ALLOW/BLOCK 未注册")
         case .noTrustedHost:
-            return "当前页不是可调试的明确 host"
+            return AegisLocalization.additional("当前页不是可调试的明确 host")
         case .off:
-            return "意图：关闭"
+            return AegisLocalization.additional("意图：关闭")
         case .allowProxyIntent:
-            return "意图：ALLOW（代理）"
+            return AegisLocalization.additional("意图：ALLOW（代理）")
         case .blockLocalRefuse:
-            return "意图：BLOCK（本地拒绝）"
+            return AegisLocalization.additional("意图：BLOCK（本地拒绝）")
         }
     }
 }

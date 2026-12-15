@@ -1,0 +1,32 @@
+From ea29f353683e28828c1846eb8d0a8c531e6e0242 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 23:14:04 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=90=8C=E6=AD=A5=E7=A7=BB=E5=8A=A8=E7=AB=AF?=
+ =?UTF-8?q?=E6=96=87=E4=BB=B6=E6=9F=A5=E7=9C=8B=E5=99=A8=E7=9A=84=E5=A4=9A?=
+ =?UTF-8?q?=E8=AF=AD=E8=A8=80=E8=AF=8D=E6=9D=A1=E6=9F=A5=E8=AF=A2?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/file_viewer/viewer.js | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/file_viewer/viewer.js b/chrome/browser/resources/aegis/file_viewer/viewer.js
+index 04cad5181096e12bef191ccd9d7d3051609fb81d..5707a4b890db2f3ffc632c14d99a3400ad47b5c2 100644
+--- a/chrome/browser/resources/aegis/file_viewer/viewer.js
++++ b/chrome/browser/resources/aegis/file_viewer/viewer.js
+@@ -61,9 +61,11 @@
+     '表格超过 15 万个有内容的单元格，请使用其他应用打开。': ['Table exceeds 150,000 populated cells. Open it in another app.', '表格超過 15 萬個非空白儲存格，請使用其他 App 開啟。'],
+   };
+   let language = 'zh-CN';
++  const translations = new Map(Object.entries(labels));
+   function text(key) {
+-    if (language === 'zh-CN' || !Object.hasOwn(labels, key)) return key;
+-    return labels[key][language === 'en' ? 0 : 1];
++    const entry = translations.get(key);
++    if (language === 'zh-CN' || !entry) return key;
++    return language === 'en' ? entry[0] : entry[1];
+   }
+   function setLocale(locale) {
+     if (typeof locale !== 'string') return;

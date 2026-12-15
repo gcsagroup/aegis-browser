@@ -10,6 +10,7 @@
 #include "chrome/browser/aegis/aegis_service.h"
 #include "chrome/browser/aegis/aegis_prefs.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/common/aegis/pref_names.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "url/gurl.h"
@@ -41,6 +42,45 @@ std::optional<CityPreset> Decode(std::string_view id, const base::Value& value) 
   return ValidateCity(item) ? std::make_optional(std::move(item)) : std::nullopt;
 }
 }  // namespace
+
+const PrivacyCity* FindPrivacyCity(std::string_view id) {
+  for (const auto& city : kPrivacyCities) {
+    if (id == city.id)
+      return &city;
+  }
+  return nullptr;
+}
+
+bool MatchesCityLocation(const AegisService& service, const GURL& url,
+                         const PrivacyCity& city) {
+  const auto pin = service.SiteGeolocationPin(url);
+  return pin && std::abs(pin->latitude - city.latitude) < 0.0005 &&
+         std::abs(pin->longitude - city.longitude) < 0.0005 &&
+         service.SiteTimeZone(url) == city.time_zone &&
+         service.SiteUserAgent(url).empty();
+}
+
+void MigrateCityLanguages(Profile* profile, AegisService& service) {
+  // 渲染进程也直接读取偏好字典，须在首次导航前更新旧内置城市的精确主机规则。
+  // 自定义预设、手动语言、继承的主域规则和已经带地区的值都保持原样。
+  if (profile->IsOffTheRecord())
+    return;
+  for (const auto [host, value] :
+       profile->GetPrefs()->GetDict(prefs::kSitePrivacyPresets)) {
+    const auto* city = value.is_string() ? FindPrivacyCity(value.GetString()) : nullptr;
+    if (!city)
+      continue;
+    const GURL url("https://" + std::string(host) + "/");
+    if (!url.is_valid() || url.host() != host)
+      continue;
+    const auto language = service.HostContentLanguage(url);
+    if (language && language->size() == 2 &&
+        std::string_view(city->language).starts_with(*language) &&
+        MatchesCityLocation(service, url, *city)) {
+      service.SetHostContentLanguage(url, std::string(city->language));
+    }
+  }
+}
 
 bool ValidateCity(CityPreset& item) {
   if (!ValidText(item.city) || !ValidText(item.name) ||

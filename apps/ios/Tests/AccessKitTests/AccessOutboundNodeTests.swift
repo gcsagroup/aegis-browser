@@ -236,7 +236,7 @@ final class AccessOutboundNodeTests: XCTestCase {
             requestHost: "ws.example.com", path: "/ws?" + query, fingerprint: "", alpn: "")
         let overflow = try AccessOutboundConfigRegistry.diagnosticSecrets(for: .vlessWebSocketTLS(params))
         XCTAssertEqual(overflow.count, 257)
-        let log = AccessDiagnosticLog(pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .seconds(60))
         let first = log.acquireShared(level: .info, secrets: [])
         let path = try XCTUnwrap(first.path)
         let writer = try FileHandle(forWritingTo: URL(fileURLWithPath: path))
@@ -266,7 +266,7 @@ final class AccessOutboundNodeTests: XCTestCase {
         XCTAssertEqual(secrets.credentials, [userID])
         XCTAssertEqual(secrets.queryValues, ["1", "%31", "a+b", "a b", "abc", "2026", "fixture-query-value"])
 
-        let log = AccessDiagnosticLog(pollInterval: .seconds(60))
+        let log = AccessDiagnosticLog(allowSyntheticTargets: true, pollInterval: .seconds(60))
         defer { log.stop() }
         let lease = log.acquireShared(level: .info, secrets: secrets)
         let path = try XCTUnwrap(lease.path)

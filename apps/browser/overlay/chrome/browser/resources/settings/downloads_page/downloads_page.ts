@@ -224,10 +224,11 @@ export class SettingsDownloadsPageElement extends
         });
 
     this.browserProxy_.initializeDownloads();
-    this.onAegisRetryClick_();
+    if (this.aegisOnly) this.onAegisRetryClick_();
   }
 
   protected onAegisRetryClick_() {
+    this.aegisSaveStatus_ = '';
     void this.loadAegisDownloadSettings_().catch(() => {
       this.aegisSaveStatus_ = this.aegisStrings_.failed;
     }).finally(() => {
@@ -237,11 +238,27 @@ export class SettingsDownloadsPageElement extends
   }
 
   private async loadAegisDownloadSettings_() {
-    const settings = await this.browserProxy_.getAegisDownloadSettings();
+    let timer: number|undefined;
+    const settings = await Promise.race([
+      this.browserProxy_.getAegisDownloadSettings(),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => { reject(Error('下载设置读取超时')); }, 10000);
+      }),
+    ]).finally(() => { window.clearTimeout(timer); });
+    if (!this.isConnected) return;
     this.applyAegisDownloadSettings_(settings);
     this.aegisSaved_ = settings;
     this.aegisRequested_ = {...settings};
     this.aegisSettingsReady_ = true;
+    await this.updateComplete;
+    this.focusPreference();
+  }
+
+  focusPreference() {
+    if (!this.aegisOnly || !this.aegisSettingsReady_ || location.hash !== '#bt') return;
+    const target = this.shadowRoot.querySelector<HTMLElement>('#aegisTorrentDhtEnabled');
+    target?.focus();
+    target?.scrollIntoView({block: 'center'});
   }
 
   private applyAegisDownloadSettings_(settings: AegisDownloadSettings) {
