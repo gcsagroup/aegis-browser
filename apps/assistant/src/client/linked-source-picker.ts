@@ -51,10 +51,11 @@ export function createLinkedSourcePicker(options: {
   function renderPreview() {
     const items = [...selected.values()].map(({ choice }) => {
       const chip = document.createElement('div'); chip.className = 'linked-source-chip';
-      const title = document.createElement('span'); title.textContent = choice.title || new URL(choice.url).hostname;
+      const label = choice.title || new URL(choice.url).hostname;
+      const title = document.createElement('span'); title.textContent = label;
       chip.title = choice.url;
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'close-button icon-button';
-      remove.setAttribute('aria-label', uiText('sharing.removeSource', {0: title.textContent ?? ''})); setCloseIcon(remove);
+      remove.setAttribute('aria-label', uiText('sharing.removeSource', {0: label})); setCloseIcon(remove);
       remove.addEventListener('click', () => { if (chip.isConnected) { selected.delete(choice.tabId); options.focusEditor(); changed(); } });
       chip.append(pageIcon(document), title, remove);
       return chip;
@@ -90,9 +91,10 @@ export function createLinkedSourcePicker(options: {
         const windows = new Map<string, number>();
         for (const choice of choices) {
           const { tabId, windowId, documentId, url, targetStamp, targetRevision } = choice;
-          if (!windows.has(windowId)) windows.set(windowId, windows.size + 1);
+          const windowNumber = windows.get(windowId) ?? windows.size + 1;
+          windows.set(windowId, windowNumber);
           const label = document.createElement('label'); label.className = 'tab-choice'; label.title = url;
-          const name = document.createElement('span'); name.textContent = uiText('sharing.otherWindow', {0: choice.title || new URL(url).hostname, 1: windows.get(windowId)!});
+          const name = document.createElement('span'); name.textContent = uiText('sharing.otherWindow', {0: choice.title || new URL(url).hostname, 1: windowNumber});
           const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.dataset.tabId = tabId;
           checkbox.addEventListener('change', () => {
             if (rows.get(tabId)?.checkbox !== checkbox || checkbox.disabled) return;

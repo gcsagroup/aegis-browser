@@ -39,10 +39,13 @@ export function createModelPicker(options: {
   });
   const detail = document.createElement('div'); detail.id = 'model-details'; detail.hidden = true;
   const modelLink = document.createElement('button'); modelLink.id = 'model-select'; modelLink.type = 'button'; modelLink.className = 'model-select';
-  modelLink.setAttribute('aria-label', uiText('model.choose')); modelLink.append(document.createElement('span'), icon(document, 'chevron'));
+  const modelLinkName = document.createElement('span');
+  modelLink.setAttribute('aria-label', uiText('model.choose')); modelLink.append(modelLinkName, icon(document, 'chevron'));
   const back = document.createElement('button'); back.id = 'model-back'; back.type = 'button'; back.className = 'menu-row model-back'; back.textContent = uiText('common.back'); back.hidden = true;
   const effortLabel = document.createElement('span'); effortLabel.id = 'model-effort'; effortLabel.className = 'model-effort'; effortLabel.hidden = true;
-  button.querySelector('span')!.classList.add('model-name'); button.insertBefore(effortLabel, button.querySelector('svg'));
+  const buttonName = button.querySelector('span') ?? document.createElement('span');
+  if (!buttonName.parentNode) button.prepend(buttonName);
+  buttonName.classList.add('model-name'); button.insertBefore(effortLabel, button.querySelector('svg'));
   let mode: 'details'|'models' = 'models';
   panel.setAttribute('aria-label', uiText('model.andReasoning')); panel.append(detail, back, search, list, extras, configure);
   let menuFocusKey: string | undefined;
@@ -110,7 +113,7 @@ export function createModelPicker(options: {
     const fallback = failure || catalog?.failures.length ? uiText('model.listUnavailable') :
       !catalog ? uiText('model.reading') : configureNow ? uiText('model.configure') :
       catalog.groups.some(group => group.models.length) ? uiText('model.choose') : uiText('model.notConfigured');
-    button.querySelector('span')!.textContent = configureNow ? fallback : name || fallback;
+    buttonName.textContent = configureNow ? fallback : name || fallback;
     button.classList.toggle('configure-model', configureNow);
     if (configureNow) button.removeAttribute('aria-haspopup');
     else button.setAttribute('aria-haspopup', 'dialog');
@@ -125,7 +128,7 @@ export function createModelPicker(options: {
       uiText('model.reasoningDescription', {'0': name, '1': !same(official, selection) ? uiText('model.nextSend') : uiText('common.current'), '2': effortLabel.textContent});
     button.setAttribute('aria-label', label);
     button.title = label;
-    modelLink.querySelector('span')!.textContent = model?.name ?? selection?.model ?? '';
+    modelLinkName.textContent = model?.name ?? selection?.model ?? '';
     modelLink.title = model?.name ?? selection?.model ?? uiText('model.choose');
     reasoning.update(nextSelection, model, button.disabled);
     if (button.disabled && !panel.hidden) close();

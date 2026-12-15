@@ -6,7 +6,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { checkedDownloadLocation } from '../src/host/playwright-save-link.ts';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IDBFactory } from 'fake-indexeddb';
 import { ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm';
@@ -56,6 +56,11 @@ test('浏览器下载可使用系统临时目录，拒绝文件及中间目录�
   await writeFile(path, '本地样本');
   const canonical = await realpath(path);
   assert.equal((await checkedDownloadLocation(canonical)).canonical, canonical);
+  for (const invalid of [undefined, 42, 'original.pdf', canonical + '\0', canonical + 'a'.repeat(2001),
+    [dirname(canonical), '..', 'files', 'original.pdf'].join(sep)]) {
+    await assert.rejects(checkedDownloadLocation(invalid), /未确认原文件下载完成/);
+  }
+  await assert.rejects(checkedDownloadLocation(dirname(canonical)), /下载文件位置已变化/);
   if (process.platform === 'darwin') {
     assert.equal((await checkedDownloadLocation(canonical.replace(/^\/private\/(var|tmp)\//, '/$1/'))).canonical, canonical);
   }

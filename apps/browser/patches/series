@@ -769,3 +769,6 @@
 0769-bump-desktop-build-447.patch
 0770-fix-windows-access-coordinator-test-deps.patch
 0771-bump-desktop-build-448.patch
+0772-windows-installer-language-and-torrent-callback.patch
+0773-settings-and-assistant-validation.patch
+0774-bump-desktop-build-449.patch

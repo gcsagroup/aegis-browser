@@ -93,7 +93,7 @@ TorrentDestinationWin::~TorrentDestinationWin() {
   base::ThreadPool::PostTask(
       FROM_HERE, {base::MayBlock(), base::TaskShutdownBehavior::CONTINUE_ON_SHUTDOWN},
       base::BindOnce(
-          [](base::win::ScopedHandle handle, std::string id) {
+          [](base::win::ScopedHandle handle, const std::string& id) {
             UpdatePermission(handle.get(), id, false);
           },
           std::move(directory_), id_));

@@ -19,12 +19,18 @@ def encode(value):
     return b'd' + b''.join(encode(k) + encode(v) for k, v in sorted(value.items())) + b'e'
 
 
+def v1_digest(data):
+    # BT v1 分片和 info 字典按协议使用 SHA-1。仅标识本机固定样本，不用于身份认证。
+    # nosemgrep: python.lang.security.insecure-hash-algorithms.insecure-hash-algorithm-sha1
+    return sha1(data, usedforsecurity=False).digest()
+
+
 BODY = b'Aegis BT loopback test.\n' * 4096
 NAME = b'aegis-test.txt'
 BLOCK = 16384
 INFO = {b'name': NAME, b'piece length': BLOCK, b'length': len(BODY),
-        b'pieces': b''.join(sha1(BODY[n:n + BLOCK]).digest() for n in range(0, len(BODY), BLOCK))}
-HASH = sha1(encode(INFO)).digest()
+        b'pieces': b''.join(v1_digest(BODY[n:n + BLOCK]) for n in range(0, len(BODY), BLOCK))}
+HASH = v1_digest(encode(INFO))
 TRACKER = b'http://127.0.0.1:18765/announce'
 SEED = encode({b'announce': TRACKER, b'info': INFO})
 MAGNET = 'magnet:?xt=urn:btih:' + HASH.hex() + '&dn=' + NAME.decode() + '&tr=' + quote(TRACKER, safe='')
@@ -55,7 +61,7 @@ class Tracker(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def log_message(self, fmt, *args):
+    def log_message(self, format, *args):
         print(self.log_date_time_string(), self.path.partition('?')[0], flush=True)
 
 

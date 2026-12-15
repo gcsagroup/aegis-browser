@@ -22,6 +22,83 @@ class AegisInstallUiTestPeer {
   }
 };
 namespace {
+// 独立按 Windows 界面语言选取唯一预期，避免错用其他语言的文案也能通过。
+struct ExpectedText {
+  const wchar_t* simplified;
+  const wchar_t* english;
+  const wchar_t* traditional;
+
+  const wchar_t* ForUser() const {
+    const LANGID language = ::GetUserDefaultUILanguage();
+    if (PRIMARYLANGID(language) != LANG_CHINESE)
+      return english;
+    switch (SUBLANGID(language)) {
+      case SUBLANG_CHINESE_TRADITIONAL:
+      case SUBLANG_CHINESE_HONGKONG:
+      case SUBLANG_CHINESE_MACAU:
+        return traditional;
+      default:
+        return simplified;
+    }
+  }
+};
+
+constexpr ExpectedText kSetupTitle{L"Aegis Browser 安装程序",
+                                   L"Aegis Browser Setup",
+                                   L"Aegis Browser 安裝程式"};
+constexpr ExpectedText kInstalling{L"正在安装", L"Installing", L"正在安裝"};
+constexpr ExpectedText kInstalled{L"安装完成", L"Installation complete",
+                                  L"安裝完成"};
+constexpr ExpectedText kManualLaunch{
+    L"安装完成，请从桌面或开始菜单打开 Aegis Browser",
+    L"Installed. Open Aegis Browser from the desktop or Start.",
+    L"安裝完成，請從桌面或開始功能表開啟 Aegis Browser"};
+constexpr ExpectedText kExistingVersion{L"已打开现有版本",
+                                        L"Opened existing version.",
+                                        L"已開啟現有版本"};
+constexpr ExpectedText kNoInstall{L"本次未执行安装",
+                                  L"No installation performed.",
+                                  L"本次未執行安裝"};
+constexpr ExpectedText kInstallError{L"安装未完成（错误代码：31）",
+                                     L"Installation failed (error 31)",
+                                     L"安裝未完成（錯誤碼 31）"};
+constexpr ExpectedText kMaxInstallError{L"安装未完成（错误代码：4294967295）",
+                                        L"Installation failed (error 4294967295)",
+                                        L"安裝未完成（錯誤碼 4294967295）"};
+constexpr ExpectedText kPreparingUninstall{
+    L"正在准备卸载", L"Preparing to uninstall", L"正在準備解除安裝"};
+constexpr ExpectedText kRemovingRegistration{
+    L"正在移除快捷方式和注册信息", L"Removing shortcuts and registration",
+    L"正在移除捷徑與登錄資訊"};
+constexpr ExpectedText kRemovingFiles{L"正在删除程序文件",
+                                      L"Removing application files",
+                                      L"正在刪除程式檔案"};
+constexpr ExpectedText kClearingData{L"正在清理浏览数据",
+                                     L"Clearing browsing data",
+                                     L"正在清除瀏覽資料"};
+constexpr ExpectedText kFinishingUninstall{
+    L"正在完成卸载", L"Finishing uninstall", L"正在完成解除安裝"};
+constexpr ExpectedText kUninstalled{L"卸载完成", L"Uninstall complete",
+                                    L"解除安裝完成"};
+constexpr ExpectedText kRestartRequired{L"请重启 Windows 以完成卸载",
+                                        L"Restart Windows to finish uninstalling",
+                                        L"請重新啟動 Windows 以完成解除安裝"};
+constexpr ExpectedText kUninstallError{L"卸载未完成（错误代码：3）",
+                                       L"Uninstall failed (error 3)",
+                                       L"解除安裝未完成（錯誤碼 3）"};
+
+// 确认页的四段文字由调用方提供，后续阶段由安装器自行选择。
+AegisInstallUi::UninstallPrompt TestUninstallPrompt() {
+  constexpr ExpectedText question{L"确认卸载？", L"Uninstall Aegis Browser?",
+                                  L"確認解除安裝？"};
+  constexpr ExpectedText data{L"删除浏览数据", L"Delete browsing data",
+                              L"刪除瀏覽資料"};
+  constexpr ExpectedText accept{L"卸载", L"Uninstall", L"解除安裝"};
+  constexpr ExpectedText cancel{L"取消", L"Cancel", L"取消"};
+  return {question.ForUser(), data.ForUser(), accept.ForUser(),
+          cancel.ForUser()};
+}
+
 HWND OwnWindow() {
   // 允许桌面存在其他安装预览；只读取当前测试进程的窗口，避免干扰用户。
   HWND window = nullptr;
@@ -109,17 +186,17 @@ TEST(AegisInstallUiTest, SuccessShowsStagesAndClosesAutomatically) {
     AegisInstallUi ui(true);
     HWND window = OwnWindow();
     EXPECT_TRUE(window);
-    EXPECT_TRUE(WaitForText(window, L"正在安装"));
+    EXPECT_TRUE(WaitForText(window, kInstalling.ForUser()));
     ::SendMessage(window, WM_CLOSE, 0, 0);
     EXPECT_TRUE(::IsWindow(window));  // 安装提交期间关闭窗口不能中断文件写入。
     ui.Installing();
-    EXPECT_TRUE(WaitForText(window, L"正在安装"));
+    EXPECT_TRUE(WaitForText(window, kInstalling.ForUser()));
     HWND progress = ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr);
     EXPECT_TRUE(::IsWindowVisible(progress));
     EXPECT_EQ(0, ::GetWindowLongPtr(progress, GWL_STYLE) & PBS_MARQUEE);
     EXPECT_FALSE(::IsWindowVisible(::GetDlgItem(window, IDOK)));
     ui.Finish(0);
-    EXPECT_TRUE(WaitForText(window, L"安装完成"));
+    EXPECT_TRUE(WaitForText(window, kInstalled.ForUser()));
     EXPECT_EQ(100, ::SendMessage(progress, PBM_GETPOS, 0, 0));
   }
   EXPECT_EQ(nullptr, OwnWindow());
@@ -127,8 +204,7 @@ TEST(AegisInstallUiTest, SuccessShowsStagesAndClosesAutomatically) {
 
 // 同一 HWND 贯穿确认、清理与结果；默认保留资料，只有主动勾选才删除。
 TEST(AegisInstallUiTest, OneWindowFromConsentThroughResult) {
-  const AegisInstallUi::UninstallPrompt prompt{L"确认卸载？", L"删除浏览数据",
-                                               L"卸载", L"取消"};
+  const auto prompt = TestUninstallPrompt();
   for (bool erase : {false, true}) {
     AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101,
                       &prompt);
@@ -152,21 +228,20 @@ TEST(AegisInstallUiTest, OneWindowFromConsentThroughResult) {
     EXPECT_EQ(erase ? AegisInstallUi::Choice::kDeleteData
                     : AegisInstallUi::Choice::kKeepData,
               ui.WaitForUninstallChoice());
-    EXPECT_TRUE(WaitForText(window, L"正在准备卸载"));
+    EXPECT_TRUE(WaitForText(window, kPreparingUninstall.ForUser()));
     EXPECT_FALSE(::IsWindowVisible(checkbox));
     EXPECT_TRUE(::IsWindowVisible(progress));
     ui.UpdateUninstallStage(aegis_installer::UninstallStage::kFiles);
-    EXPECT_TRUE(WaitForText(window, L"正在删除程序文件"));
+    EXPECT_TRUE(WaitForText(window, kRemovingFiles.ForUser()));
     ui.Finish(0);
-    EXPECT_TRUE(WaitForText(window, L"卸载完成"));
+    EXPECT_TRUE(WaitForText(window, kUninstalled.ForUser()));
     EXPECT_EQ(window, OwnWindow());
     EXPECT_EQ(100, ::SendMessage(progress, PBM_GETPOS, 0, 0));
   }
 }
 
 TEST(AegisInstallUiTest, DismissalNeverAuthorizesRemoval) {
-  const AegisInstallUi::UninstallPrompt prompt{L"确认？", L"资料", L"卸载",
-                                               L"取消"};
+  const auto prompt = TestUninstallPrompt();
   for (bool cancel_button : {true, false}) {
     AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101,
                       &prompt);
@@ -184,7 +259,7 @@ TEST(AegisInstallUiTest, ManualLaunchKeepsSuccessVisibleAtFullProgress) {
   HWND window = OwnWindow();
   ui.RequireManualLaunch();
   ui.Finish(0);
-  EXPECT_TRUE(WaitForText(window, L"安装完成，请从桌面"));
+  EXPECT_TRUE(WaitForText(window, kManualLaunch.ForUser()));
   EXPECT_EQ(100, ::SendMessage(
                      ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr),
                      PBM_GETPOS, 0, 0));
@@ -196,21 +271,21 @@ TEST(AegisInstallUiTest, UninstallAdvancesWithWorkAndCompletes) {
   using Stage = aegis_installer::UninstallStage;
   AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101);
   HWND window = OwnWindow();
-  EXPECT_TRUE(WaitForText(window, L"正在准备卸载"));
+  EXPECT_TRUE(WaitForText(window, kPreparingUninstall.ForUser()));
   HWND bar = ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr);
   // 保留资料时可跳过资料阶段；迟到的阶段不能覆盖收尾或成功结果。
   ui.UpdateUninstallStage(Stage::kRegistration);
-  EXPECT_TRUE(WaitForText(window, L"正在移除快捷方式"));
+  EXPECT_TRUE(WaitForText(window, kRemovingRegistration.ForUser()));
   ui.UpdateUninstallStage(Stage::kFiles);
-  EXPECT_TRUE(WaitForText(window, L"正在删除程序文件"));
+  EXPECT_TRUE(WaitForText(window, kRemovingFiles.ForUser()));
   ui.UpdateUninstallStage(Stage::kFinishing);
-  EXPECT_TRUE(WaitForText(window, L"正在完成卸载"));
+  EXPECT_TRUE(WaitForText(window, kFinishingUninstall.ForUser()));
   ui.UpdateUninstallStage(Stage::kProfile);
   ::SendMessage(window, WM_CLOSE, 0, 0);
   EXPECT_TRUE(::IsWindow(window));
   EXPECT_LT(::SendMessage(bar, PBM_GETPOS, 0, 0), 100);
   ui.Finish(0);
-  EXPECT_TRUE(WaitForText(window, L"卸载完成"));
+  EXPECT_TRUE(WaitForText(window, kUninstalled.ForUser()));
   EXPECT_EQ(100, ::SendMessage(bar, PBM_GETPOS, 0, 0));
 }
 
@@ -220,10 +295,10 @@ TEST(AegisInstallUiTest, UninstallKeepsRebootAndErrorResultsReadable) {
     AegisInstallUi ui(true, AegisInstallUi::Operation::kUninstall, 101);
     HWND window = OwnWindow();
     ui.UpdateUninstallStage(aegis_installer::UninstallStage::kProfile);
-    EXPECT_TRUE(WaitForText(window, L"正在清理浏览数据"));
+    EXPECT_TRUE(WaitForText(window, kClearingData.ForUser()));
     ui.Finish(reboot ? 0 : 3, reboot);
-    EXPECT_TRUE(WaitForText(window, reboot ? L"请重启 Windows 以完成卸载"
-                                           : L"卸载未完成（错误代码：3）"));
+    EXPECT_TRUE(WaitForText(
+        window, (reboot ? kRestartRequired : kUninstallError).ForUser()));
     EXPECT_TRUE(::IsWindowVisible(::GetDlgItem(window, IDOK)));
     ::SendMessage(window, WM_CLOSE, 0, 0);
   }
@@ -235,15 +310,15 @@ TEST(AegisInstallUiTest, ExistingVersionShowsInformationAndClosesAutomatically) 
     HWND window = OwnWindow();
     EXPECT_TRUE(window);
     ui.Finish(3);
-    EXPECT_TRUE(WaitForText(window, L"已打开现有版本"));
-    EXPECT_TRUE(WaitForText(window, L"本次未执行安装"));
+    EXPECT_TRUE(WaitForText(window, kExistingVersion.ForUser()));
+    EXPECT_TRUE(WaitForText(window, kNoInstall.ForUser()));
     HWND progress = ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr);
     EXPECT_FALSE(::IsWindowVisible(progress));
     EXPECT_LT(::SendMessage(progress, PBM_GETPOS, 0, 0), 100);
     ExpectReadableLayout(window);
     ui.UpdateProgress({aegis_installer::Phase::kFinishing, 99});
     ::SendMessage(window, WM_NULL, 0, 0);
-    EXPECT_TRUE(WaitForText(window, L"本次未执行安装"));
+    EXPECT_TRUE(WaitForText(window, kNoInstall.ForUser()));
     EXPECT_FALSE(::IsWindowVisible(progress));
     EXPECT_FALSE(::IsWindowVisible(::GetDlgItem(window, IDOK)));
     for (int attempt = 0; attempt < 120 && ::IsWindow(window); ++attempt)
@@ -265,7 +340,7 @@ TEST(AegisInstallUiTest, ExistingVersionWithoutWindowDoesNotShowError) {
   dismissed_error = false;
   const UINT_PTR timer = ::SetTimer(nullptr, 0, 100,
       [](HWND, UINT, UINT_PTR, DWORD) {
-        HWND dialog = ::FindWindow(L"#32770", L"Aegis Browser 安装程序");
+        HWND dialog = ::FindWindow(L"#32770", kSetupTitle.ForUser());
         DWORD pid = 0;
         const DWORD thread = ::GetWindowThreadProcessId(dialog, &pid);
         if (pid == ::GetCurrentProcessId() &&
@@ -285,7 +360,7 @@ TEST(AegisInstallUiTest, FailureRemainsUntilAcknowledged) {
     AegisInstallUi ui(true);
     HWND window = OwnWindow();
     ui.Finish(31);
-    EXPECT_TRUE(WaitForText(window, L"错误代码：31"));
+    EXPECT_TRUE(WaitForText(window, kInstallError.ForUser()));
     EXPECT_FALSE(::IsWindowVisible(
         ::FindWindowEx(window, nullptr, PROGRESS_CLASS, nullptr)));
     EXPECT_TRUE(::IsWindowVisible(::GetDlgItem(window, IDOK)));
@@ -300,7 +375,7 @@ TEST(AegisInstallUiTest, FailureRemainsReadableAcrossDpiChanges) {
   AegisInstallUi ui(true);
   HWND window = OwnWindow();
   ui.Finish(MAXDWORD);
-  EXPECT_TRUE(WaitForText(window, L"错误代码：4294967295"));
+  EXPECT_TRUE(WaitForText(window, kMaxInstallError.ForUser()));
   // 只给本测试窗口发送跨屏 DPI 消息，不修改用户显示设置。
   auto previous_context = ::SetThreadDpiAwarenessContext(
       DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -318,11 +393,11 @@ TEST(AegisInstallUiTest, TerminalStateIgnoresLateInstallingMessage) {
   AegisInstallUi ui(true);
   HWND window = OwnWindow();
   ui.Finish(31);
-  EXPECT_TRUE(WaitForText(window, L"错误代码：31"));
+  EXPECT_TRUE(WaitForText(window, kInstallError.ForUser()));
   // 安装线程迟到的阶段消息不能覆盖失败结果或重新启动动画。
   ui.Installing();
-  EXPECT_FALSE(WaitForText(window, L"正在安装"));
-  EXPECT_TRUE(WaitForText(window, L"错误代码：31"));
+  EXPECT_FALSE(WaitForText(window, kInstalling.ForUser()));
+  EXPECT_TRUE(WaitForText(window, kInstallError.ForUser()));
   ::SendMessage(window, WM_COMMAND, IDOK, 0);
 }
 TEST(AegisInstallUiTest, OverallProgressDoesNotRestartWhenStageChanges) {
@@ -341,7 +416,7 @@ TEST(AegisInstallUiTest, OverallProgressDoesNotRestartWhenStageChanges) {
   };
   EXPECT_TRUE(reaches(30));
   EXPECT_LT(::SendMessage(progress, PBM_GETPOS, 0, 0), 60);
-  EXPECT_TRUE(WaitForText(window, L"正在安装"));
+  EXPECT_TRUE(WaitForText(window, kInstalling.ForUser()));
   EXPECT_EQ(0, ::GetWindowLongPtr(progress, GWL_STYLE) & PBS_MARQUEE);
   // 阶段内 0% 进入整体下一段，不得将用户看到的进度清零。
   ui.UpdateProgress({aegis_installer::Phase::kUnpacking, 0});
@@ -354,7 +429,7 @@ TEST(AegisInstallUiTest, OverallProgressDoesNotRestartWhenStageChanges) {
   EXPECT_GE(::SendMessage(progress, PBM_GETPOS, 0, 0), 77);
   EXPECT_LT(::SendMessage(progress, PBM_GETPOS, 0, 0), 100);
   ui.Finish(0);
-  EXPECT_TRUE(WaitForText(window, L"安装完成"));
+  EXPECT_TRUE(WaitForText(window, kInstalled.ForUser()));
   ::SendMessage(window, WM_CLOSE, 0, 0);
 }
 
@@ -363,7 +438,7 @@ TEST(AegisInstallUiTest, FramelessWindowKeepsDraggingWithoutWindowButtons) {
   HWND window = OwnWindow();
   wchar_t title[256] = {};
   ::GetWindowText(window, title, 256);
-  EXPECT_STREQ(L"Aegis Browser 安装程序", title);
+  EXPECT_STREQ(kSetupTitle.ForUser(), title);
   EXPECT_NE(nullptr,
             ::FindWindowEx(window, nullptr, L"Static", L"Aegis Browser"));
   EXPECT_EQ(0, ::GetWindowLongPtr(window, GWL_STYLE) & WS_CAPTION);
@@ -390,7 +465,7 @@ TEST(AegisInstallUiTest, FramelessWindowKeepsDraggingWithoutWindowButtons) {
   EXPECT_FALSE(::IsZoomed(window));
   ui.Finish(0);
   // 本测试专注框架与命中；同步关闭避免跨线程窗口激活与析构等待互锁。
-  EXPECT_TRUE(WaitForText(window, L"安装完成"));
+  EXPECT_TRUE(WaitForText(window, kInstalled.ForUser()));
   ::SendMessage(window, WM_CLOSE, 0, 0);
 }
 // 进度变化不得擦除整窗或重画无关品牌区域，防止只修进度条而留下整页闪烁。
@@ -423,7 +498,7 @@ TEST(AegisInstallUiTest, ProgressUpdatesDoNotRepaintUnrelatedContent) {
   }
   EXPECT_NE(0, ::GetWindowLongPtr(window, GWL_STYLE) & WS_CLIPCHILDREN);
   ui.Finish(0);
-  EXPECT_TRUE(WaitForText(window, L"安装完成"));
+  EXPECT_TRUE(WaitForText(window, kInstalled.ForUser()));
   ::SendMessage(window, WM_CLOSE, 0, 0);
 }
 

@@ -123,7 +123,7 @@ export class SettingsUiElement extends SettingsUiElementBase {
     document.documentElement.classList.remove('loading');
 
     // Preload bold Roboto so it doesn't load and flicker the first time used.
-    document.fonts.load('bold 12px Roboto');
+    void document.fonts.load('bold 12px Roboto');
     setGlobalScrollTarget(this.$.container);
 
     this.activeTimer_ = new ActiveTimer((duration) => {
@@ -239,13 +239,13 @@ export class SettingsUiElement extends SettingsUiElementBase {
       scroll.scrollTop = top;
       if (Math.abs(scroll.scrollTop - top) < 1) restore.abort();
     });
-    const timer = window.setTimeout(() => restore.abort(), 9000);
+    const timer = window.setTimeout(() => { restore.abort(); }, 9000);
     restore.signal.addEventListener('abort', () => {
       observer.disconnect();
       window.clearTimeout(timer);
     }, {once: true});
     for (const event of ['pointerdown', 'wheel', 'keydown']) {
-      scroll.addEventListener(event, () => restore.abort(), {passive: true, signal: restore.signal});
+      scroll.addEventListener(event, () => { restore.abort(); }, {passive: true, signal: restore.signal});
     }
     void this.$.main.updateComplete.then(() => {
       if (!restore.signal.aborted) observer.observe(this.$.main.$.switcher);

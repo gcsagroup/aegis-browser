@@ -1540,11 +1540,12 @@ function render(next: TaskSnapshot) {
   element<HTMLButtonElement>('stop-button').disabled =
       busy || !next.taskId ||
       ['completed', 'failed', 'cancelled', 'expired'].includes(state);
-  document.querySelector<HTMLElement>('.controls')!.hidden =
-      !next.taskId || Boolean(scheduledTaskStatus(next));
-  document.querySelector<HTMLElement>('.activity-card')!.hidden = !next.taskId;
+  const controls = document.querySelector<HTMLElement>('.controls');
+  const activity = document.querySelector<HTMLElement>('.activity-card');
+  if (!controls || !activity) throw new Error('Missing task controls');
+  controls.hidden = !next.taskId || Boolean(scheduledTaskStatus(next));
+  activity.hidden = !next.taskId;
   if (desktop && !settingsMode) {
-    const controls = document.querySelector<HTMLElement>('.controls')!;
     for (const button of controls.querySelectorAll('button')) {
       button.hidden = button.disabled;
     }
@@ -1639,9 +1640,9 @@ function observeSettingsHeight() {
 function addBrowserDraftActions(container: HTMLElement,
     apply: (text: string, workflow: Workflow) => void) {
   const label = document.createElement('label');
-  label.htmlFor = 'browser-action-value';
   const value = document.createElement('input');
-  value.id = label.htmlFor;
+  value.id = 'browser-action-value';
+  label.htmlFor = value.id;
   value.autocomplete = 'off';
   const insert = document.createElement('button');
   insert.type = 'button';
@@ -1664,9 +1665,9 @@ function addBrowserDraftActions(container: HTMLElement,
     editor.hidden = false;
     value.focus();
   }
-  group.onclick = () => choose(true);
-  open.onclick = () => choose(false);
-  value.oninput = () => value.setCustomValidity('');
+  group.onclick = () => { choose(true); };
+  open.onclick = () => { choose(false); };
+  value.oninput = () => { value.setCustomValidity(''); };
   insert.onclick = () => {
     const text = value.value.trim();
     const isGroup = value.type === 'text';
@@ -1726,7 +1727,7 @@ function promptEditor(field: HTMLTextAreaElement) {
     if (fits) update(combined, original ? null : workflow);
     undo.hidden = !fits;
     replace.hidden = !original;
-    undo.onclick = () => update(original, previous);
+    undo.onclick = () => { update(original, previous); };
     replace.onclick = () => {
       update(prompt, workflow);
       actions.hidden = undo.hidden = false;
@@ -1912,23 +1913,29 @@ function initializeLabels() {
   const summary = document.createElement('button');
   summary.type = 'button';
   summary.textContent = packText('摘要', 'Summarize', '摘要');
-  summary.addEventListener('click', () => applyGoal(
-      loadTimeData.getString('quickSummaryGoal'), Workflow.kResearch));
+  summary.addEventListener('click', () => {
+    applyGoal(
+      loadTimeData.getString('quickSummaryGoal'), Workflow.kResearch);
+  });
   const translate = document.createElement('button');
   translate.type = 'button';
   translate.textContent = packText('翻译', 'Translate', '翻譯');
-  translate.addEventListener('click', () => applyGoal(
+  translate.addEventListener('click', () => {
+    applyGoal(
       packText('请把当前页的主要内容翻译成中文，保留原文结构。',
           'Translate the main content of the current page into English, keeping its structure.',
-          '請把目前頁面的主要內容翻譯成繁體中文，保留原文結構。'), Workflow.kResearch));
+          '請把目前頁面的主要內容翻譯成繁體中文，保留原文結構。'), Workflow.kResearch);
+  });
   quick.append(summary, translate);
   const research = document.createElement('button');
   research.type = 'button';
   research.textContent = packText('研究', 'Research', '研究');
-  research.addEventListener('click', () => applyGoal(
+  research.addEventListener('click', () => {
+    applyGoal(
       packText('请研究以下问题，注明依据与仍需核实的部分：',
           'Research this question. Cite sources and flag uncertainties.',
-          '請研究以下問題，註明依據與仍需核實的部分：'), Workflow.kResearch));
+          '請研究以下問題，註明依據與仍需核實的部分：'), Workflow.kResearch);
+  });
   element('other-actions').append(research);
   const presets: Array<[Workflow, string, string]> = [
     [Workflow.kResearch, 'quickResearch', 'quickResearchGoal'],

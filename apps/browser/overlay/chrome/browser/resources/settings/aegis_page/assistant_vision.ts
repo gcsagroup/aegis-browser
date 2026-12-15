@@ -145,12 +145,13 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
     }
     clearPoll();
     const owner = ++generation;
+    const ownsRequest = () => !disposed && pending?.generation === owner;
     pending = {id: 'vision-' + crypto.randomUUID(), generation: owner, op: body.op, write,
       ...body.op === 'vision-enable' ? {enabled: body.enabled} : {}};
     failure = ''; render();
     try {
       const result = await request({id: pending.id, request: body});
-      if (disposed || pending?.generation !== owner) return;
+      if (!ownsRequest()) return;
       if (body.op === 'vision-state' && !state && !result.ok && result.code === 'UNSUPPORTED' && unsupported) {
         listeners.abort();
         disposed = true;
@@ -161,9 +162,9 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
       if (!next) { failure = errorText(t, result.code); return; }
       state = next;
     } catch {
-      if (!disposed && pending?.generation === owner) failure = errorText(t);
+      if (ownsRequest()) failure = errorText(t);
     } finally {
-      if (!disposed && pending?.generation === owner) {pending = undefined; render(); schedule();}
+      if (ownsRequest()) {pending = undefined; render(); schedule();}
     }
   }
   function openDownload() {

@@ -242,9 +242,9 @@ export class SettingsDownloadsPageElement extends
     const settings = await Promise.race([
       this.browserProxy_.getAegisDownloadSettings(),
       new Promise<never>((_, reject) => {
-        timer = window.setTimeout(() => reject(Error('下载设置读取超时')), 10000);
+        timer = window.setTimeout(() => { reject(Error('下载设置读取超时')); }, 10000);
       }),
-    ]).finally(() => window.clearTimeout(timer));
+    ]).finally(() => { window.clearTimeout(timer); });
     if (!this.isConnected) return;
     this.applyAegisDownloadSettings_(settings);
     this.aegisSaved_ = settings;

@@ -15,9 +15,9 @@ import {getRequiredElement} from 'chrome://resources/js/util.js';
 
 interface PrivacyEvent {
   kind: string;
-  reason: string;
-  site: string;
-  domain: string;
+  reason?: string;
+  site?: string;
+  domain?: string;
   count: number;
   firstTime: number;
   lastTime: number;
@@ -1136,7 +1136,7 @@ function fillActivityLog(events: PrivacyEvent[]) {
   search.setAttribute('aria-label', search.placeholder);
   // 搜索仅作用于当前资料返回的记录，不写网址、搜索历史或其他资料。
   const grouped = groupPrivacyEvents(events);
-  search.oninput = () => fillActivityLog(events);
+  search.oninput = () => { fillActivityLog(events); };
   const query = search.value.trim().toLowerCase();
   for (const event of grouped) {
     if (query && ![event.domain, event.site, event.reason, kindLabel(event.kind, zh),

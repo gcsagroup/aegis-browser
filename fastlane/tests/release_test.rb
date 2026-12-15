@@ -15,6 +15,8 @@ class ReleaseFixture < Minitest::Test
           sys.exit(2)
     PY
     git('init', '-q')
+    # 测试结束后立即删除临时仓库，避免后台维护同时移除锁文件。
+    git('config', '--local', 'maintenance.auto', 'false')
     git('config', 'user.name', 'Fixture')
     git('config', 'user.email', 'fixture@example.invalid')
     git('add', '.')

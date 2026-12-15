@@ -141,12 +141,12 @@ export class SettingsAegisPageElement extends PolymerElement {
   }
   protected pageTitle_(mode: string): string {
     if (mode === 'home') return text('搜索结果', '搜尋結果', 'Search results');
-    const paths: Record<string, string> = {
-      link: '/aegisLink', network: '/aegisNetwork', proxy: '/aegisProxy',
-      scripts: '/aegisScripts', enhancements: '/aegisEnhancements',
-      privacy: '/aegisPrivacy', reading: '/aegisReading',
-    };
-    const current = getSettingsCatalog().find(item => item.path === paths[mode]);
+    const path = new Map([
+      ['link', '/aegisLink'], ['network', '/aegisNetwork'], ['proxy', '/aegisProxy'],
+      ['scripts', '/aegisScripts'], ['enhancements', '/aegisEnhancements'],
+      ['privacy', '/aegisPrivacy'], ['reading', '/aegisReading'],
+    ]).get(mode);
+    const current = getSettingsCatalog().find(item => item.path === path);
     if (current) return current.title;
     const titles = new Map([
       ['ai', 'aegisAiTitle'], ['experiments', 'aegisExperimentsTitle'],
@@ -186,7 +186,7 @@ export class SettingsAegisPageElement extends PolymerElement {
     this.pageLoad_ = load;
     // 地址栏直接更改片段与路由内部 pushState 都不会重新挂载正在编辑的分区。
     for (const event of ['hashchange', 'aegis-settings-anchor']) {
-      window.addEventListener(event, () => this.revealAnchor_(), {signal: load.signal});
+      window.addEventListener(event, () => { this.revealAnchor_(); }, {signal: load.signal});
     }
     window.addEventListener('message', this.onFrameMessage_);
     window.addEventListener('beforeunload', this.beforeUnload_);
@@ -204,7 +204,7 @@ export class SettingsAegisPageElement extends PolymerElement {
       }
       await this.prepareContent_(load.signal);
       // <if expr="is_macosx or is_win">
-      if (load.signal.aborted || !this.showUsage_(this.mode, this.searching_) || this.element_('feature-content').inert) return;
+      if (this.pageLoad_ !== load || !this.showUsage_(this.mode, this.searching_) || this.element_('feature-content').inert) return;
       const usage = this.shadowRoot?.querySelector<HTMLElement>('#access-account-usage');
       if (usage) this.usageCleanup_ = startAccessUsage(usage,
           () => sendWithPromise('getAccessAccountSnapshot'),
@@ -217,6 +217,7 @@ export class SettingsAegisPageElement extends PolymerElement {
   }
   override disconnectedCallback() {
     this.pageLoad_?.abort();
+    this.pageLoad_ = null;
     if (this.anchorFrame_ !== undefined) window.cancelAnimationFrame(this.anchorFrame_);
     this.anchorFrame_ = undefined;
     this.focusServiceKey_ = undefined;
@@ -233,9 +234,10 @@ export class SettingsAegisPageElement extends PolymerElement {
     super.disconnectedCallback();
   }
   private watchFrame_(frame: HTMLIFrameElement, signal: AbortSignal) {
-    const notice = frame.parentElement!.querySelector<HTMLElement>('.frame-state')!;
-    const message = notice.querySelector('span')!;
-    const retry = notice.querySelector('button')!;
+    const notice = frame.parentElement?.querySelector<HTMLElement>('.frame-state');
+    const message = notice?.querySelector('span');
+    const retry = notice?.querySelector('button');
+    if (!notice || !message || !retry) throw Error('Missing frame status controls');
     let timer: number|undefined;
     const wait = () => {
       window.clearTimeout(timer);
@@ -426,7 +428,7 @@ export class SettingsAegisPageElement extends PolymerElement {
       await Promise.race([
         Promise.all([...styleLoads, this.initialize_(signal)]),
         new Promise<never>((_, reject) => {
-          timeout = window.setTimeout(() => reject(Error('设置读取超时')), 15000);
+          timeout = window.setTimeout(() => { reject(Error('设置读取超时')); }, 15000);
         }),
       ]);
       if (signal.aborted) return;

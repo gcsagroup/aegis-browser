@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, normalize } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Context } from '@deepseek-ai/cordis';
@@ -16,8 +16,12 @@ const downloadTimeoutMs = 180_000;
 
 // 只接受由浏览器 Download 返回的路径。macOS 的系统临时目录可能使用
 // /var 或 /tmp 入口，只允许这一层系统别名，文件和其余目录不能重定向。
-export async function checkedDownloadLocation(path: string) {
+export async function checkedDownloadLocation(path: unknown) {
+  if (typeof path !== 'string' || path.length > 2000 || path.includes('\0') || !isAbsolute(path) || normalize(path) !== path)
+    throw new Error('未确认原文件下载完成。');
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- 对 Download 返回的规范绝对路径做不跟随链接的检查，保留设备和文件编号。
   const original = await lstat(path, { bigint: true });
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- 必须解析同一下载路径，才能逐字比对并拒绝任何非系统目录跳转。
   const canonical = await realpath(path);
   const systemAlias = process.platform === 'darwin' && (path.startsWith('/var/') || path.startsWith('/tmp/'))
     && canonical === '/private' + path;
@@ -100,16 +104,22 @@ export function installPlaywrightLinkSaver(ctx: Context, agent: Agent): void {
           if (saved?.pending === true) await delay(500, undefined, { signal: run.signal });
         } while (saved?.pending === true);
         if (typeof saved?.error === 'string') throw new Error('原文件下载未完成：' + saved.error.slice(0, 240));
-        if (typeof saved?.name !== 'string' || saved.name.length > 2000 || typeof saved.path !== 'string' || saved.path.length > 2000 || !isAbsolute(saved.path))
+        if (typeof saved?.name !== 'string' || saved.name.length > 2000)
           throw new Error('未确认原文件下载完成。');
         // This path comes only from the real Download captured above in trusted
         // Node code. No model/page path or Markdown event is accepted as authority.
         // The official local browser owns the temporary file and its cleanup.
         const { canonical, original } = await checkedDownloadLocation(saved.path);
-        const file = await open(canonical, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+        // Windows 的 Node 不提供 O_NOFOLLOW，所有平台均在打开后复核路径和文件身份。
+        const noFollow = Object.hasOwn(constants, 'O_NOFOLLOW') ? constants.O_NOFOLLOW : 0;
+        if (!noFollow && process.platform !== 'win32') throw new Error('无法安全打开下载文件。');
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- 只读打开前面检查过的真实路径；读取前比对句柄和路径的设备号、文件号。
+        const file = await open(canonical, constants.O_RDONLY | noFollow);
         try {
           const opened = await file.stat({ bigint: true });
-          if (opened.dev !== original.dev || opened.ino !== original.ino) throw new Error('下载文件位置已变化。');
+          const current = await checkedDownloadLocation(saved.path);
+          if (opened.dev !== original.dev || opened.ino !== original.ino || current.canonical !== canonical
+              || current.original.dev !== opened.dev || current.original.ino !== opened.ino) throw new Error('下载文件位置已变化。');
           const size = Number(opened.size);
           if (!opened.isFile() || size > FILE_LIMITS.bytes) throw new Error('原文件超过20 MiB或不是普通文件，未交付。');
           const data = async function* () {

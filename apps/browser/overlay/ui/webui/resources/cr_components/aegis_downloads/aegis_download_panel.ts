@@ -227,9 +227,9 @@ export class AegisDownloadPanelElement extends CrLitElement {
     }
   }
 
-  protected onShowFolderClick_() {
+  protected readonly onShowFolderClick_ = () => {
     this.dispatchEvent(new CustomEvent('transfer-folder'));
-  }
+  };
 
   protected inDownloads_(): boolean {
     return location.hostname === 'downloads';

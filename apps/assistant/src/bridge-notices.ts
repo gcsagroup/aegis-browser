@@ -32,5 +32,7 @@ export const retryRefusals = {
 
 export function refusalId<Key extends UiMessageId>(messages: Record<Key, string>, value: unknown): Key | undefined {
   if (typeof value !== 'string') return;
-  return (Object.keys(messages) as Key[]).find(key => messages[key] === value);
+  for (const [key, wireValue] of Object.entries(messages)) {
+    if (wireValue === value) return key as Key;
+  }
 }

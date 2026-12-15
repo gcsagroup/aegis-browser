@@ -93,7 +93,7 @@ export class ReadingWorkspace {
     element('search').addEventListener('input', () => this.renderRecords());
     element('archived').addEventListener('change', () => this.renderRecords());
     element('notes-label').textContent = packText('仅看有批注的资料', 'Annotated items only', '只看有註記的資料');
-    element('notes').addEventListener('change', () => this.renderRecords());
+    element('notes').addEventListener('change', () => { this.renderRecords(); });
     element('group').addEventListener('input', () => this.updateButtons());
     for (const op of ['stash', 'split', 'capture', 'restore']) {
       element(op).addEventListener('click', () => {

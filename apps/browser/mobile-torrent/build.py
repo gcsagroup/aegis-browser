@@ -3,14 +3,36 @@
 import argparse
 import os
 from pathlib import Path
+import runpy
 import shutil
-import subprocess
+import subprocess  # nosec B404 - 只运行已解析的 CMake，参数数组不经过 shell。
 import sys
 import tempfile
 
 SOURCE = Path(__file__).resolve().parent
 BROWSER = SOURCE.parent
 DEFAULT = BROWSER.parents[1] / '.artifacts/mobile-torrent'
+
+
+def cmake_path(path):
+    # CMake 将分号解析为列表分隔符，不能让目录名变成多个参数。
+    if not path.is_absolute() or any(c in str(path) for c in ';\r\n'):
+        raise SystemExit(f'CMake 需要不含分号和换行的绝对路径：{path}')
+    return str(path)
+
+
+def build_tool(name, configured=None):
+    # 构建机提供 PATH，允许 NINJA 指定同名工具的绝对路径。Windows 不执行批处理入口。
+    filename = name + '.exe' if os.name == 'nt' else name
+    found = shutil.which(filename) if configured in (None, '', name, filename) else configured
+    if not found and name == 'ninja' and not configured:
+        return None
+    if not found or not Path(found).is_absolute() or Path(found).name.lower() != filename:
+        raise SystemExit(f'找不到有效的构建工具 {filename}')
+    tool = Path(found).resolve(strict=True)
+    if not tool.is_file() or not os.access(tool, os.X_OK) or (os.name == 'nt' and tool.suffix.lower() != '.exe'):
+        raise SystemExit(f'无效的构建工具：{tool}')
+    return cmake_path(tool)
 
 
 def publish(source, destination):
@@ -23,16 +45,20 @@ def publish(source, destination):
 
 def build(target, deps, build_dir, destination, jobs):
     build_dir = build_dir / target
-    args = ['-DCMAKE_BUILD_TYPE=MinSizeRel', '-DDEPS=' + str(deps)]
-    ninja = os.environ.get('NINJA') or shutil.which('ninja')
+    args = ['-DCMAKE_BUILD_TYPE=MinSizeRel', '-DDEPS=' + cmake_path(deps)]
+    cmake = build_tool('cmake')
+    ninja = build_tool('ninja', os.environ.get('NINJA'))
     if ninja:
         args.extend(['-G', 'Ninja', '-DCMAKE_MAKE_PROGRAM=' + ninja])
     if target == 'android':
         ndk = os.environ.get('ANDROID_NDK_HOME') or os.environ.get('ANDROID_NDK_ROOT')
-        if not ndk:
+        if not ndk or not Path(ndk).is_absolute():
             raise SystemExit('请设置 ANDROID_NDK_HOME 为完整 Android NDK 的绝对路径')
-        toolchain = Path(ndk).resolve(strict=True) / 'build/cmake/android.toolchain.cmake'
-        args.extend(['-DCMAKE_TOOLCHAIN_FILE=' + str(toolchain.resolve(strict=True)),
+        root = Path(ndk).resolve(strict=True)
+        toolchain = (root / 'build/cmake/android.toolchain.cmake').resolve(strict=True)
+        if not toolchain.is_file() or not toolchain.is_relative_to(root):
+            raise SystemExit('需要 NDK 自带的 Android 工具链文件')
+        args.extend(['-DCMAKE_TOOLCHAIN_FILE=' + cmake_path(toolchain),
                      '-DANDROID_ABI=arm64-v8a', '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-29'])
         name = 'libaegis_torrent.so'
     elif target.startswith('iphone'):
@@ -42,8 +68,11 @@ def build(target, deps, build_dir, destination, jobs):
         destination = destination / target
     else:
         name = 'libAegisTorrent.dylib' if sys.platform == 'darwin' else 'libAegisTorrent.so'
-    subprocess.run(['cmake', '-S', SOURCE, '-B', build_dir, *args], check=True)
-    subprocess.run(['cmake', '--build', build_dir, '--parallel', str(jobs), *(['--', '-k', '0'] if ninja else [])], check=True)
+    for arguments in (['-S', SOURCE, '-B', build_dir, *args],
+                      ['--build', build_dir, '--parallel', str(jobs), *(['--', '-k', '0'] if ninja else [])]):
+        # CMake 已按工具名解析为绝对路径。平台来自固定选项，并发数为正整数，每个路径单独传入。
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit, python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+        subprocess.run([cmake, *arguments], check=True, shell=False)  # nosec B603
     publish(build_dir / name, destination / name)
 
 
@@ -55,14 +84,16 @@ def main():
     parser.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 2))
     parser.add_argument('--offline', action='store_true')
     args = parser.parse_args()
-    deps = args.cache.absolute() / 'deps'
+    cache = args.cache.resolve()
+    cmake_path(cache)
+    deps = cache / 'deps'
     if args.jobs < 1:
         parser.error('并发数至少为 1')
-    subprocess.run([sys.executable, '-B', BROWSER / 'scripts/bootstrap-torrent-deps.py',
-                    '--root', deps, *(['--offline'] if args.offline else [])], check=True)
+    bootstrap = runpy.run_path(str(BROWSER / 'scripts/bootstrap-torrent-deps.py'))
+    bootstrap['prepare'](deps, offline=args.offline)
     targets = ['iphoneos', 'iphonesimulator'] if args.platform == 'ios' else [args.platform]
     for target in targets:
-        build(target, deps, args.cache.absolute() / 'build', args.output, args.jobs)
+        build(target, deps, cache / 'build', args.output, args.jobs)
     publish_support(args.output)
 
 

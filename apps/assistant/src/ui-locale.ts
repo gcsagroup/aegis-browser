@@ -23,12 +23,13 @@ export function renderExportText(locale: UiLocale, render: () => string): string
   finally { exportLocale = previous; }
 }
 export function uiLocale(): UiLocale {
-  return exportLocale ?? normalizeUiLocale(globalThis.document?.documentElement.lang);
+  return exportLocale ?? normalizeUiLocale(typeof document === 'undefined' ? undefined : document.documentElement.lang);
 }
 export type UiFields = Readonly<Record<string, string | number>>;
+const messages = new Map(Object.entries(uiMessages));
 // 仅用于产品词条。单次替换参数，原文中的占位符不再展开。
 export function uiText(message: UiMessageId, fields: UiFields = {}, locale = uiLocale()): string {
-  const row = Object.hasOwn(uiMessages, message) ? uiMessages[message] : undefined;
+  const row = messages.get(message);
   const text = row ? row[locale === 'en' ? 0 : locale === 'zh-TW' ? 1 : 2] : message;
   return text.replace(/\{(\w+)\}/g, (placeholder, key: string) => Object.hasOwn(fields, key) ? String(fields[key]) : placeholder);
 }

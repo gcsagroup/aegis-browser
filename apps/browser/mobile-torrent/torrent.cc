@@ -5,7 +5,6 @@
 #include <charconv>
 #include <chrono>
 #include <condition_variable>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -63,14 +62,15 @@ void Require(bool condition, const char* message) {
 template<class F>
 char* Reply(F operation) noexcept {
   try {
-    Object result = operation();
-    result["ok"] = true;
+    Object result;
+    try {
+      result = operation();
+      result["ok"] = true;
+    } catch (const Failure& e) {
+      // 只将固定错误码交给上层，避免泄露源 URI、绝对路径或 tracker 令牌。
+      result = {{"ok", false}, {"error", e.message}};
+    }
     return strdup(json::serialize(result).c_str());
-  } catch (Failure e) {
-    // 只将固定错误码交给上层，避免泄露源 URI、绝对路径或 tracker 令牌。
-    char text[128];
-    std::snprintf(text, sizeof(text), R"({"ok":false,"error":"%s"})", e.message);
-    return strdup(text);
   } catch (...) {
     return strdup(R"({"ok":false,"error":"engine_failure"})");
   }
@@ -350,7 +350,7 @@ struct Registry {
       for (auto& [id, task] : tasks) {
         try {
           task.Update();
-        } catch (Failure e) {
+        } catch (const Failure& e) {
           task.error = e.message;
           task.Stop();
         } catch (...) {

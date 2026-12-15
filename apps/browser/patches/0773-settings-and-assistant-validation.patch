@@ -1,0 +1,561 @@
+From 80ea0b3e1882754f4ad9da1001860c82c587cb06 Mon Sep 17 00:00:00 2001
+From: GCSA Aegis <builds@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 23:16:24 +0800
+Subject: [PATCH] =?UTF-8?q?=E5=AE=8C=E5=96=84=E9=A1=B5=E9=9D=A2=E9=94=80?=
+ =?UTF-8?q?=E6=AF=81=E3=80=81=E5=BC=82=E6=AD=A5=E8=B6=85=E6=97=B6=E4=B8=8E?=
+ =?UTF-8?q?=E7=95=8C=E9=9D=A2=E8=AF=8D=E6=9D=A1=E6=A3=80=E6=9F=A5?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ chrome/browser/resources/aegis/aegis.ts       |  8 +--
+ .../browser/resources/aegis/enhancements.js   |  2 +-
+ .../aegis/enhancements_shared/i18n.js         |  7 +-
+ .../resources/aegis/file_viewer/viewer.js     |  6 +-
+ chrome/browser/resources/aegis_agent/agent.ts | 39 ++++++-----
+ .../aegis_agent/reading_workspace.ts          |  2 +-
+ .../settings/aegis_page/aegis_page.ts         | 26 +++----
+ .../settings/aegis_page/assistant_models.ts   | 67 +++++++++++++------
+ .../settings/aegis_page/assistant_vision.ts   |  7 +-
+ .../settings/downloads_page/downloads_page.ts |  4 +-
+ .../settings/settings_ui/settings_ui.ts       |  6 +-
+ .../aegis_downloads/aegis_download_panel.ts   |  4 +-
+ 12 files changed, 108 insertions(+), 70 deletions(-)
+
+diff --git a/chrome/browser/resources/aegis/aegis.ts b/chrome/browser/resources/aegis/aegis.ts
+index 88d92bed66019092bb8e44869b087bbaadb6371c..fc436d8ca163d2f912a6ade7ab8bd44a867e4e21 100644
+--- a/chrome/browser/resources/aegis/aegis.ts
++++ b/chrome/browser/resources/aegis/aegis.ts
+@@ -15,9 +15,9 @@ import {getRequiredElement} from 'chrome://resources/js/util.js';
+ 
+ interface PrivacyEvent {
+   kind: string;
+-  reason: string;
+-  site: string;
+-  domain: string;
++  reason?: string;
++  site?: string;
++  domain?: string;
+   count: number;
+   firstTime: number;
+   lastTime: number;
+@@ -1136,7 +1136,7 @@ function fillActivityLog(events: PrivacyEvent[]) {
+   search.setAttribute('aria-label', search.placeholder);
+   // 搜索仅作用于当前资料返回的记录，不写网址、搜索历史或其他资料。
+   const grouped = groupPrivacyEvents(events);
+-  search.oninput = () => fillActivityLog(events);
++  search.oninput = () => { fillActivityLog(events); };
+   const query = search.value.trim().toLowerCase();
+   for (const event of grouped) {
+     if (query && ![event.domain, event.site, event.reason, kindLabel(event.kind, zh),
+diff --git a/chrome/browser/resources/aegis/enhancements.js b/chrome/browser/resources/aegis/enhancements.js
+index 1823f818c199906bd8b3d9252726807dcd019d38..2f2cd420af9df545a79364d8393132cdcaf2cb5f 100644
+--- a/chrome/browser/resources/aegis/enhancements.js
++++ b/chrome/browser/resources/aegis/enhancements.js
+@@ -49,7 +49,7 @@ function reviewChanges(before, after) {
+   const left = before.split("\n"), right = after.split("\n");
+   let first = 0, tail = 0;
+   const limit = Math.min(left.length, right.length);
+-  while (first < limit && left[first] === right[first]) first++;
++  while (first < limit && left.at(first) === right.at(first)) first++;
+   while (tail + first < limit && left.at(-1 - tail) === right.at(-1 - tail)) tail++;
+   diff.textContent = [...left.slice(first, left.length - tail).map(s => "− " + s),
+                       ...right.slice(first, right.length - tail).map(s => "+ " + s)].join("\n");
+diff --git a/chrome/browser/resources/aegis/enhancements_shared/i18n.js b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+index fa18c47fa25cdc0e45432682000c4b69d20a78bc..8d8f0adbca8fe7c25279633c5675bebec643be25 100644
+--- a/chrome/browser/resources/aegis/enhancements_shared/i18n.js
++++ b/chrome/browser/resources/aegis/enhancements_shared/i18n.js
+@@ -1921,10 +1921,11 @@
+   ]
+ };
+   let locale = navigator.language || "zh-CN";
++  const translations = new Map(Object.entries(messages));
+   const originals = new WeakMap();
+   function setLocale(value) { if (typeof value === "string") locale = value; }
+   function t(value, fields = {}) {
+-    const item = Object.hasOwn(messages, value) ? messages[value] : undefined;
++    const item = translations.get(value);
+     let output = !item || /^zh(?![-_](?:TW|HK|MO|Hant))/i.test(locale) ? value : /^zh/i.test(locale) ? item[1] : item[0];
+     for (const [key, replacement] of Object.entries(fields)) output = output.replaceAll("{" + key + "}", String(replacement));
+     return output;
+@@ -1932,7 +1933,7 @@
+   // 仅翻译内置错误。权限名、元数据字段及模型返回的诊断保持原样。
+   function errorText(message) {
+     if (typeof message !== "string") return message;
+-    if (Object.hasOwn(messages, message)) return t(message);
++    if (translations.has(message)) return t(message);
+     for (const prefix of ["不支持的权限：", "未声明权限：", "元数据字段过长：", "模型未返回可用结果："]) {
+       if (message.startsWith(prefix)) return t(prefix) + message.slice(prefix.length);
+     }
+@@ -1955,7 +1956,7 @@
+       const original = originals.get(node) || node.textContent;
+       originals.set(node, original);
+       const trimmed = original.trim();
+-      if (messages[trimmed]) node.textContent = original.replace(trimmed, t(trimmed));
++      if (translations.has(trimmed)) node.textContent = original.replace(trimmed, t(trimmed));
+     }
+     for (const node of root.querySelectorAll("[aria-label],[placeholder],[title],[aria-description]")) {
+       for (const attr of ["aria-label", "placeholder", "title", "aria-description"]) {
+diff --git a/chrome/browser/resources/aegis/file_viewer/viewer.js b/chrome/browser/resources/aegis/file_viewer/viewer.js
+index 04cad5181096e12bef191ccd9d7d3051609fb81d..5707a4b890db2f3ffc632c14d99a3400ad47b5c2 100644
+--- a/chrome/browser/resources/aegis/file_viewer/viewer.js
++++ b/chrome/browser/resources/aegis/file_viewer/viewer.js
+@@ -61,9 +61,11 @@
+     '表格超过 15 万个有内容的单元格，请使用其他应用打开。': ['Table exceeds 150,000 populated cells. Open it in another app.', '表格超過 15 萬個非空白儲存格，請使用其他 App 開啟。'],
+   };
+   let language = 'zh-CN';
++  const translations = new Map(Object.entries(labels));
+   function text(key) {
+-    if (language === 'zh-CN' || !Object.hasOwn(labels, key)) return key;
+-    return labels[key][language === 'en' ? 0 : 1];
++    const entry = translations.get(key);
++    if (language === 'zh-CN' || !entry) return key;
++    return language === 'en' ? entry[0] : entry[1];
+   }
+   function setLocale(locale) {
+     if (typeof locale !== 'string') return;
+diff --git a/chrome/browser/resources/aegis_agent/agent.ts b/chrome/browser/resources/aegis_agent/agent.ts
+index 0b0c05924fddc1aaec67b0e931d28381bea05b52..7028fae20863d290ceb2dd420ec6ef074385cb9b 100644
+--- a/chrome/browser/resources/aegis_agent/agent.ts
++++ b/chrome/browser/resources/aegis_agent/agent.ts
+@@ -1540,11 +1540,12 @@ function render(next: TaskSnapshot) {
+   element<HTMLButtonElement>('stop-button').disabled =
+       busy || !next.taskId ||
+       ['completed', 'failed', 'cancelled', 'expired'].includes(state);
+-  document.querySelector<HTMLElement>('.controls')!.hidden =
+-      !next.taskId || Boolean(scheduledTaskStatus(next));
+-  document.querySelector<HTMLElement>('.activity-card')!.hidden = !next.taskId;
++  const controls = document.querySelector<HTMLElement>('.controls');
++  const activity = document.querySelector<HTMLElement>('.activity-card');
++  if (!controls || !activity) throw new Error('Missing task controls');
++  controls.hidden = !next.taskId || Boolean(scheduledTaskStatus(next));
++  activity.hidden = !next.taskId;
+   if (desktop && !settingsMode) {
+-    const controls = document.querySelector<HTMLElement>('.controls')!;
+     for (const button of controls.querySelectorAll('button')) {
+       button.hidden = button.disabled;
+     }
+@@ -1639,9 +1640,9 @@ function observeSettingsHeight() {
+ function addBrowserDraftActions(container: HTMLElement,
+     apply: (text: string, workflow: Workflow) => void) {
+   const label = document.createElement('label');
+-  label.htmlFor = 'browser-action-value';
+   const value = document.createElement('input');
+-  value.id = label.htmlFor;
++  value.id = 'browser-action-value';
++  label.htmlFor = value.id;
+   value.autocomplete = 'off';
+   const insert = document.createElement('button');
+   insert.type = 'button';
+@@ -1664,9 +1665,9 @@ function addBrowserDraftActions(container: HTMLElement,
+     editor.hidden = false;
+     value.focus();
+   }
+-  group.onclick = () => choose(true);
+-  open.onclick = () => choose(false);
+-  value.oninput = () => value.setCustomValidity('');
++  group.onclick = () => { choose(true); };
++  open.onclick = () => { choose(false); };
++  value.oninput = () => { value.setCustomValidity(''); };
+   insert.onclick = () => {
+     const text = value.value.trim();
+     const isGroup = value.type === 'text';
+@@ -1726,7 +1727,7 @@ function promptEditor(field: HTMLTextAreaElement) {
+     if (fits) update(combined, original ? null : workflow);
+     undo.hidden = !fits;
+     replace.hidden = !original;
+-    undo.onclick = () => update(original, previous);
++    undo.onclick = () => { update(original, previous); };
+     replace.onclick = () => {
+       update(prompt, workflow);
+       actions.hidden = undo.hidden = false;
+@@ -1912,23 +1913,29 @@ function initializeLabels() {
+   const summary = document.createElement('button');
+   summary.type = 'button';
+   summary.textContent = packText('摘要', 'Summarize', '摘要');
+-  summary.addEventListener('click', () => applyGoal(
+-      loadTimeData.getString('quickSummaryGoal'), Workflow.kResearch));
++  summary.addEventListener('click', () => {
++    applyGoal(
++      loadTimeData.getString('quickSummaryGoal'), Workflow.kResearch);
++  });
+   const translate = document.createElement('button');
+   translate.type = 'button';
+   translate.textContent = packText('翻译', 'Translate', '翻譯');
+-  translate.addEventListener('click', () => applyGoal(
++  translate.addEventListener('click', () => {
++    applyGoal(
+       packText('请把当前页的主要内容翻译成中文，保留原文结构。',
+           'Translate the main content of the current page into English, keeping its structure.',
+-          '請把目前頁面的主要內容翻譯成繁體中文，保留原文結構。'), Workflow.kResearch));
++          '請把目前頁面的主要內容翻譯成繁體中文，保留原文結構。'), Workflow.kResearch);
++  });
+   quick.append(summary, translate);
+   const research = document.createElement('button');
+   research.type = 'button';
+   research.textContent = packText('研究', 'Research', '研究');
+-  research.addEventListener('click', () => applyGoal(
++  research.addEventListener('click', () => {
++    applyGoal(
+       packText('请研究以下问题，注明依据与仍需核实的部分：',
+           'Research this question. Cite sources and flag uncertainties.',
+-          '請研究以下問題，註明依據與仍需核實的部分：'), Workflow.kResearch));
++          '請研究以下問題，註明依據與仍需核實的部分：'), Workflow.kResearch);
++  });
+   element('other-actions').append(research);
+   const presets: Array<[Workflow, string, string]> = [
+     [Workflow.kResearch, 'quickResearch', 'quickResearchGoal'],
+diff --git a/chrome/browser/resources/aegis_agent/reading_workspace.ts b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+index 3b4d4a293739ca8db40e496ae5e5292e1dd48b87..ec4735b80a576f987ab00a66b6923d304f45a452 100644
+--- a/chrome/browser/resources/aegis_agent/reading_workspace.ts
++++ b/chrome/browser/resources/aegis_agent/reading_workspace.ts
+@@ -93,7 +93,7 @@ export class ReadingWorkspace {
+     element('search').addEventListener('input', () => this.renderRecords());
+     element('archived').addEventListener('change', () => this.renderRecords());
+     element('notes-label').textContent = packText('仅看有批注的资料', 'Annotated items only', '只看有註記的資料');
+-    element('notes').addEventListener('change', () => this.renderRecords());
++    element('notes').addEventListener('change', () => { this.renderRecords(); });
+     element('group').addEventListener('input', () => this.updateButtons());
+     for (const op of ['stash', 'split', 'capture', 'restore']) {
+       element(op).addEventListener('click', () => {
+diff --git a/chrome/browser/resources/settings/aegis_page/aegis_page.ts b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+index 12864d4eab96288b89b4ad87404be52ef147a402..0fa422313b8ca8598d197487f9d14dccd1f79382 100644
+--- a/chrome/browser/resources/settings/aegis_page/aegis_page.ts
++++ b/chrome/browser/resources/settings/aegis_page/aegis_page.ts
+@@ -141,12 +141,12 @@ export class SettingsAegisPageElement extends PolymerElement {
+   }
+   protected pageTitle_(mode: string): string {
+     if (mode === 'home') return text('搜索结果', '搜尋結果', 'Search results');
+-    const paths: Record<string, string> = {
+-      link: '/aegisLink', network: '/aegisNetwork', proxy: '/aegisProxy',
+-      scripts: '/aegisScripts', enhancements: '/aegisEnhancements',
+-      privacy: '/aegisPrivacy', reading: '/aegisReading',
+-    };
+-    const current = getSettingsCatalog().find(item => item.path === paths[mode]);
++    const path = new Map([
++      ['link', '/aegisLink'], ['network', '/aegisNetwork'], ['proxy', '/aegisProxy'],
++      ['scripts', '/aegisScripts'], ['enhancements', '/aegisEnhancements'],
++      ['privacy', '/aegisPrivacy'], ['reading', '/aegisReading'],
++    ]).get(mode);
++    const current = getSettingsCatalog().find(item => item.path === path);
+     if (current) return current.title;
+     const titles = new Map([
+       ['ai', 'aegisAiTitle'], ['experiments', 'aegisExperimentsTitle'],
+@@ -186,7 +186,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+     this.pageLoad_ = load;
+     // 地址栏直接更改片段与路由内部 pushState 都不会重新挂载正在编辑的分区。
+     for (const event of ['hashchange', 'aegis-settings-anchor']) {
+-      window.addEventListener(event, () => this.revealAnchor_(), {signal: load.signal});
++      window.addEventListener(event, () => { this.revealAnchor_(); }, {signal: load.signal});
+     }
+     window.addEventListener('message', this.onFrameMessage_);
+     window.addEventListener('beforeunload', this.beforeUnload_);
+@@ -204,7 +204,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+       }
+       await this.prepareContent_(load.signal);
+       // <if expr="is_macosx or is_win">
+-      if (load.signal.aborted || !this.showUsage_(this.mode, this.searching_) || this.element_('feature-content').inert) return;
++      if (this.pageLoad_ !== load || !this.showUsage_(this.mode, this.searching_) || this.element_('feature-content').inert) return;
+       const usage = this.shadowRoot?.querySelector<HTMLElement>('#access-account-usage');
+       if (usage) this.usageCleanup_ = startAccessUsage(usage,
+           () => sendWithPromise('getAccessAccountSnapshot'),
+@@ -217,6 +217,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+   }
+   override disconnectedCallback() {
+     this.pageLoad_?.abort();
++    this.pageLoad_ = null;
+     if (this.anchorFrame_ !== undefined) window.cancelAnimationFrame(this.anchorFrame_);
+     this.anchorFrame_ = undefined;
+     this.focusServiceKey_ = undefined;
+@@ -233,9 +234,10 @@ export class SettingsAegisPageElement extends PolymerElement {
+     super.disconnectedCallback();
+   }
+   private watchFrame_(frame: HTMLIFrameElement, signal: AbortSignal) {
+-    const notice = frame.parentElement!.querySelector<HTMLElement>('.frame-state')!;
+-    const message = notice.querySelector('span')!;
+-    const retry = notice.querySelector('button')!;
++    const notice = frame.parentElement?.querySelector<HTMLElement>('.frame-state');
++    const message = notice?.querySelector('span');
++    const retry = notice?.querySelector('button');
++    if (!notice || !message || !retry) throw Error('Missing frame status controls');
+     let timer: number|undefined;
+     const wait = () => {
+       window.clearTimeout(timer);
+@@ -426,7 +428,7 @@ export class SettingsAegisPageElement extends PolymerElement {
+       await Promise.race([
+         Promise.all([...styleLoads, this.initialize_(signal)]),
+         new Promise<never>((_, reject) => {
+-          timeout = window.setTimeout(() => reject(Error('设置读取超时')), 15000);
++          timeout = window.setTimeout(() => { reject(Error('设置读取超时')); }, 15000);
+         }),
+       ]);
+       if (signal.aborted) return;
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_models.ts b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+index a0f0e23726910a20bfd6abe5c1e32af1c702d950..a290a1f69f64c210d40218770e2c7d241abf16f5 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_models.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_models.ts
+@@ -5,7 +5,7 @@ interface DiscoveredModel {id: string; name?: string; contextWindow?: number; ma
+ interface Draft {id?: string; name: string; api: string; baseURL: string; auth: 'key'; apiKey?: string; models: Model[];}
+ interface Provider extends Omit<Draft, 'auth'> {auth: 'key'|'none'; id: string; keyConfigured: boolean;}
+ interface State {revision: number; writable: boolean; protocols: string[]; providers: Provider[];
+-  default: {provider: string; model: string}; deployment: Array<{id: string; name: string}>;}
++  default: {provider: string; model: string}; deployment?: Array<{id: string; name: string}>;}
+ interface Response {ok: boolean; state?: State; error?: string; code?: string; notice?: string; elapsedMs?: number; models?: DiscoveredModel[];}
+ type Envelope = {id: string; request: object}|{id: string; cancel: true};
+ // Product limits fit the existing Native settings carrier; neither is a provider guarantee.
+@@ -15,6 +15,8 @@ const fitsRequest = (value: object) => new TextEncoder().encode(JSON.stringify(v
+ export function initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<Response>, dirty: (value: boolean) => void, ready?: () => void,
+     text: (cn: string, tw: string, en: string) => string = cn => cn) {
+   const doc = root.ownerDocument;
++  if (!doc.defaultView) throw Error('Missing settings window');
++  const view = doc.defaultView;
+   function element<T extends HTMLElement>(id: string): T {
+     const node = root.querySelector<T>('#assistant-' + id); if (!node) throw Error('模型设置控件缺失'); return node;
+   }
+@@ -135,16 +137,17 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     const value = {op, ...body};
+     if (!fitsRequest(value)) {const message = text('模型配置过大，请减少模型数量或缩短名称；草稿仍保留。', '設定過大，請減少模型數量或縮短名稱。草稿仍保留。', 'Reduce the model count or shorten names. Your draft is kept.'); if (op === 'discover') sayDiscovery(message); else say(message, true); return undefined;}
+     closeChooser();
+-    const current = ++generation, id = doc.defaultView!.crypto.randomUUID(); pending = {id, op};
++    const current = ++generation, id = view.crypto.randomUUID(); pending = {id, op};
+     const testPrefix = testedModel ? text(`验证模型“${testedModel}”：`,
+         `驗證模型「${testedModel}」 · `, `Check model “${testedModel}” · `) : '';
+     if (op === 'state' && !state) summary.textContent = '';
+     if (op === 'discover') sayDiscovery(''); else {recovery = undefined; say(op === 'state' ? text('正在连接本机助手服务…', '正在連線至本機助手服務…', 'Connecting to the local assistant…') : op === 'test' ? testPrefix + text('正在验证连接…', '正在驗證連線…', 'Checking connection…') : text('正在保存…', '正在儲存…', 'Saving…'));}
+     controls();
+-    let timer: ReturnType<typeof setTimeout>|undefined, timedOut = false;
++    let timer: ReturnType<typeof setTimeout>|undefined;
++    const timeout = Error('local timeout');
+     try {
+       const result = await Promise.race([request({id, request: value}), new Promise<Response>((_, reject) => {
+-        timer = setTimeout(() => {timedOut = true; reject(Error('local timeout'));}, 32_000);
++        timer = setTimeout(() => {reject(timeout);}, 32_000);
+       })]);
+       if (disposed || current !== generation) return undefined;
+       if (!result.ok) {
+@@ -156,7 +159,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+         return undefined;
+       }
+       accept(result); return current;
+-    } catch {
++    } catch (error) {
++      const timedOut = error === timeout;
+       if (!disposed && current === generation) {
+         closeChooser();
+         void request({id, cancel: true}).catch(() => {});
+@@ -175,8 +179,10 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     return chooser?.candidates.filter(model => !query || [model.id, model.name ?? ''].some(value => value.toLocaleLowerCase().includes(query))) ?? [];
+   }
+   function updateCandidateToggle() {
+-    const addable = visibleCandidates().filter(model => !chooser!.known.has(model.id));
+-    candidateToggle.disabled = !addable.length; candidateToggle.textContent = addable.length && addable.every(model => chooser!.picked.has(model.id)) ? text('取消全选', '取消全選', 'Deselect all') : text('全选', '全選', 'Select all');
++    const current = chooser;
++    if (!current) return;
++    const addable = visibleCandidates().filter(model => !current.known.has(model.id));
++    candidateToggle.disabled = !addable.length; candidateToggle.textContent = addable.length && addable.every(model => current.picked.has(model.id)) ? text('取消全选', '取消全選', 'Deselect all') : text('全选', '全選', 'Select all');
+   }
+   function renderCandidates() {
+     if (!chooser) return;
+@@ -266,7 +272,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       models: models.map(model => {const {name, ...rest} = model; return {...rest, id: model.id.trim(), ...name?.trim() ? {name: name.trim()} : {}};}) };
+   }
+   function populateEditor(provider?: Provider) {
+-    source = provider; revision = state!.revision; draftModels.splice(0, draftModels.length, ...provider?.models.map(model => ({...model})) ?? []);
++    if (!state) return;
++    source = provider; revision = state.revision; draftModels.splice(0, draftModels.length, ...provider?.models.map(model => ({...model})) ?? []);
+     field('name').value = provider?.name ?? ''; field('url').value = provider?.baseURL ?? ''; protocol.value = provider?.api ?? 'openai-completions'; field('key').value = '';
+     lastDestination = destination();
+     explainCredentials();
+@@ -274,7 +281,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+     element('editor-title').textContent = provider ? text('编辑连接', '編輯連線', 'Edit connection') : text('添加连接', '新增連線', 'New connection'); form.hidden = false; setDirty(false); renderModels(); renderList(); sayDiscovery(''); say(''); field('name').focus();
+   }
+   function loadEditor(provider?: Provider) {
+-    if (edited && !doc.defaultView!.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return;
++    if (edited && !view.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return;
+     invalidate();
+     if (provider && !form.hidden && source?.id === provider.id) {clearEditor(); say(''); return;}
+     populateEditor(provider);
+@@ -307,7 +314,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       const isDefault = state?.default.provider === provider.id && provider.models.some(model => model.id === state?.default.model);
+       subtitle.textContent = host + ' · ' + provider.models.length + text(' 个模型', ' 個模型', ' models') +
+           (isDefault ? text(' · 默认连接', ' · 預設連線', ' · Default service') : ''); detail.append(title, subtitle);
+-      const edit = doc.createElement('button'); edit.type = 'button'; edit.textContent = expanded ? text('收起', '收合', 'Collapse') : text('编辑', '編輯', 'Edit'); edit.dataset['assistantOp'] = 'edit'; edit.setAttribute('aria-controls', slot.id); edit.setAttribute('aria-expanded', String(expanded)); edit.onclick = () => loadEditor(provider);
++      const edit = doc.createElement('button'); edit.type = 'button'; edit.textContent = expanded ? text('收起', '收合', 'Collapse') : text('编辑', '編輯', 'Edit'); edit.dataset['assistantOp'] = 'edit'; edit.setAttribute('aria-controls', slot.id); edit.setAttribute('aria-expanded', String(expanded)); edit.onclick = () => { loadEditor(provider); };
+       const route = doc.createElement('div');
+       route.className = 'assistant-default';
+       const models = doc.createElement('select');
+@@ -351,11 +358,11 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       route.append(models, choose);
+       const remove = doc.createElement('button'); remove.type = 'button'; remove.textContent = text('移除', '移除', 'Remove'); remove.dataset['assistantOp'] = 'remove';
+       remove.onclick = () => {
+-        if (!doc.defaultView!.confirm(text(
++        if (!state || !view.confirm(text(
+             `移除“${provider.name}”？已保存的对话仍保留，使用此连接的对话需切换模型。此操作不会擦除本机保存的密钥。`,
+             `移除「${provider.name}」？已儲存的對話和本機金鑰會保留，相關對話須改用其他模型。`,
+             `Remove “${provider.name}”? Saved chats and local keys are kept. Choose another model for affected chats.`))) return;
+-        void run('remove', {id: provider.id, revision: state!.revision}, result => {if (result.state) {state = result.state; if (source?.id === provider.id) clearEditor(); else renderList();} say(text(result.notice || '连接已移除。', '連線已移除。', 'Connection removed.'));});
++        void run('remove', {id: provider.id, revision: state.revision}, result => {if (result.state) {state = result.state; if (source?.id === provider.id) clearEditor(); else renderList();} say(text(result.notice || '连接已移除。', '連線已移除。', 'Connection removed.'));});
+       };
+       actions.append(edit, remove); header.append(detail, actions); row.append(header, route, slot); list.append(row);
+     }
+@@ -372,7 +379,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       say(text('操作已停止，草稿仍保留。', '操作已停止，草稿仍保留。', 'Stopped. Your draft is kept.'));
+     }
+   });
+-  on(close, 'click', () => {if (edited && !doc.defaultView!.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return; invalidate(); clearEditor(); say('');});
++  on(close, 'click', () => {if (edited && !view.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return; invalidate(); clearEditor(); say('');});
+   on(addModel, 'click', () => {if (draftModels.length >= MAX_MODELS) return; draftModels.push(fallbackModel('')); search.value = ''; invalidate(); setDirty(true); renderModels(); const input = element('model-list').querySelector<HTMLInputElement>('.assistant-model-row:last-child .assistant-model-id'); input?.focus({preventScroll: true}); input?.scrollIntoView?.({block: 'nearest'});});
+   const changed = (event: Event) => {
+     if (event.target === search || (event.target as HTMLElement).closest('.assistant-model-row')) return;
+@@ -407,15 +414,21 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       say(result.notice?.includes('默认模型尚未更新') ?
+           text(result.notice, '連線已儲存，請重新選擇預設模型。', 'Connection saved. Choose a default model again.') :
+           text(result.notice || '连接已保存。', '連線已儲存。', 'Connection saved.'));
+-      status.scrollIntoView?.({block: 'nearest'});
++      if (typeof status.scrollIntoView === 'function') status.scrollIntoView({block: 'nearest'});
+     });
+   });
+   on(discover, 'click', () => void run('discover', {draft: draft([])}, result => openChooser(result.models ?? [], result.notice)));
+   on(candidateSearch, 'input', renderCandidates);
+   on(candidateToggle, 'click', () => {
+-    if (!chooser || chooser.owner !== generation || disposed) return;
+-    const addable = visibleCandidates().filter(model => !chooser!.known.has(model.id)), remove = addable.length > 0 && addable.every(model => chooser!.picked.has(model.id));
+-    for (const model of addable) {if (remove) chooser.picked.delete(model.id); else chooser.picked.add(model.id);} renderCandidates();
++    const current = chooser;
++    if (!current || current.owner !== generation || disposed) return;
++    const addable = visibleCandidates().filter(model => !current.known.has(model.id));
++    const remove = addable.length > 0 && addable.every(model => current.picked.has(model.id));
++    for (const model of addable) {
++      if (remove) current.picked.delete(model.id);
++      else current.picked.add(model.id);
++    }
++    renderCandidates();
+   });
+   on(element('discovery-cancel'), 'click', () => closeChooser(true));
+   on(element('discovery-close'), 'click', () => closeChooser(true));
+@@ -431,16 +444,28 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
+       populateEditor(state.providers.find(item => item.id === state?.default.provider) ?? state.providers[0]);
+     }
+     // 同一设置页内跳转不能重置已经输入的草稿或临时密钥。
+-    field('key').focus({preventScroll: true});
+-    field('key').scrollIntoView?.({block: 'center'});
++    const key = field('key');
++    key.focus({preventScroll: true});
++    if (typeof key.scrollIntoView === 'function') key.scrollIntoView({block: 'center'});
+   }
+   const reload = () => {
+     if (disposed || pending) return;
+     const editing = !form.hidden, sourceId = source?.id;
+-    if (editing && edited && !doc.defaultView!.confirm(text('放弃尚未保存的修改并重新读取？', '捨棄尚未儲存的變更並重新讀取？', 'Discard unsaved changes and reload?'))) return;
++    if (editing && edited && !view.confirm(text('放弃尚未保存的修改并重新读取？', '捨棄尚未儲存的變更並重新讀取？', 'Discard unsaved changes and reload?'))) return;
+     void run('state', {}, result => {
+       if (!result.state) throw Error('未取得模型设置。'); state = result.state;
+-      protocol.replaceChildren(...state.protocols.map(api => {const option = doc.createElement('option'); option.value = api; option.textContent = ({'openai-completions': text('OpenAI 兼容 Chat Completions', 'OpenAI 相容 Chat Completions', 'OpenAI-compatible Chat Completions'), 'openai-responses': 'OpenAI Responses', 'anthropic-messages': 'Anthropic Messages', 'google-generative-ai': 'Google Gemini'} as Record<string, string>)[api] || api; return option;}));
++      const names = new Map([
++        ['openai-completions', text('OpenAI 兼容 Chat Completions', 'OpenAI 相容 Chat Completions', 'OpenAI-compatible Chat Completions')],
++        ['openai-responses', 'OpenAI Responses'],
++        ['anthropic-messages', 'Anthropic Messages'],
++        ['google-generative-ai', 'Google Gemini'],
++      ]);
++      protocol.replaceChildren(...state.protocols.map(api => {
++        const option = doc.createElement('option');
++        option.value = api;
++        option.textContent = names.get(api) ?? api;
++        return option;
++      }));
+       if (editing) {
+         const latest = sourceId === undefined ? undefined : state.providers.find(provider => provider.id === sourceId);
+         if (sourceId !== undefined && !latest) {clearEditor(); say(text('连接已被移除。', '連線已移除。', 'Connection removed.')); return;}
+diff --git a/chrome/browser/resources/settings/aegis_page/assistant_vision.ts b/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
+index 03aa9459c61c9b66d69140ec4936d9366a45cb40..6f0478976a82752834e65187cb759a69bdd2a188 100644
+--- a/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
++++ b/chrome/browser/resources/settings/aegis_page/assistant_vision.ts
+@@ -145,12 +145,13 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
+     }
+     clearPoll();
+     const owner = ++generation;
++    const ownsRequest = () => !disposed && pending?.generation === owner;
+     pending = {id: 'vision-' + crypto.randomUUID(), generation: owner, op: body.op, write,
+       ...body.op === 'vision-enable' ? {enabled: body.enabled} : {}};
+     failure = ''; render();
+     try {
+       const result = await request({id: pending.id, request: body});
+-      if (disposed || pending?.generation !== owner) return;
++      if (!ownsRequest()) return;
+       if (body.op === 'vision-state' && !state && !result.ok && result.code === 'UNSUPPORTED' && unsupported) {
+         listeners.abort();
+         disposed = true;
+@@ -161,9 +162,9 @@ export function initializeAssistantVision(root: ShadowRoot, request: (value: Vis
+       if (!next) { failure = errorText(t, result.code); return; }
+       state = next;
+     } catch {
+-      if (!disposed && pending?.generation === owner) failure = errorText(t);
++      if (ownsRequest()) failure = errorText(t);
+     } finally {
+-      if (!disposed && pending?.generation === owner) {pending = undefined; render(); schedule();}
++      if (ownsRequest()) {pending = undefined; render(); schedule();}
+     }
+   }
+   function openDownload() {
+diff --git a/chrome/browser/resources/settings/downloads_page/downloads_page.ts b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
+index e3343d7e21d54bdc768af5e9cddd70779cf321fd..dfebf032386d42c90985e34368254a6a4b4742f4 100644
+--- a/chrome/browser/resources/settings/downloads_page/downloads_page.ts
++++ b/chrome/browser/resources/settings/downloads_page/downloads_page.ts
+@@ -242,9 +242,9 @@ export class SettingsDownloadsPageElement extends
+     const settings = await Promise.race([
+       this.browserProxy_.getAegisDownloadSettings(),
+       new Promise<never>((_, reject) => {
+-        timer = window.setTimeout(() => reject(Error('下载设置读取超时')), 10000);
++        timer = window.setTimeout(() => { reject(Error('下载设置读取超时')); }, 10000);
+       }),
+-    ]).finally(() => window.clearTimeout(timer));
++    ]).finally(() => { window.clearTimeout(timer); });
+     if (!this.isConnected) return;
+     this.applyAegisDownloadSettings_(settings);
+     this.aegisSaved_ = settings;
+diff --git a/chrome/browser/resources/settings/settings_ui/settings_ui.ts b/chrome/browser/resources/settings/settings_ui/settings_ui.ts
+index bf5d5e688895caa308a6c9dd955fd2e3073703ea..dc144f7a0e8c12d9ff973ebd85d82cce43729c15 100644
+--- a/chrome/browser/resources/settings/settings_ui/settings_ui.ts
++++ b/chrome/browser/resources/settings/settings_ui/settings_ui.ts
+@@ -123,7 +123,7 @@ export class SettingsUiElement extends SettingsUiElementBase {
+     document.documentElement.classList.remove('loading');
+ 
+     // Preload bold Roboto so it doesn't load and flicker the first time used.
+-    document.fonts.load('bold 12px Roboto');
++    void document.fonts.load('bold 12px Roboto');
+     setGlobalScrollTarget(this.$.container);
+ 
+     this.activeTimer_ = new ActiveTimer((duration) => {
+@@ -239,13 +239,13 @@ export class SettingsUiElement extends SettingsUiElementBase {
+       scroll.scrollTop = top;
+       if (Math.abs(scroll.scrollTop - top) < 1) restore.abort();
+     });
+-    const timer = window.setTimeout(() => restore.abort(), 9000);
++    const timer = window.setTimeout(() => { restore.abort(); }, 9000);
+     restore.signal.addEventListener('abort', () => {
+       observer.disconnect();
+       window.clearTimeout(timer);
+     }, {once: true});
+     for (const event of ['pointerdown', 'wheel', 'keydown']) {
+-      scroll.addEventListener(event, () => restore.abort(), {passive: true, signal: restore.signal});
++      scroll.addEventListener(event, () => { restore.abort(); }, {passive: true, signal: restore.signal});
+     }
+     void this.$.main.updateComplete.then(() => {
+       if (!restore.signal.aborted) observer.observe(this.$.main.$.switcher);
+diff --git a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+index c15da06f90c56bb39c1e309aae6143a5febcf3dc..9041ec5c626200e828863c2a7951d8a92cc2414c 100644
+--- a/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
++++ b/ui/webui/resources/cr_components/aegis_downloads/aegis_download_panel.ts
+@@ -227,9 +227,9 @@ export class AegisDownloadPanelElement extends CrLitElement {
+     }
+   }
+ 
+-  protected onShowFolderClick_() {
++  protected readonly onShowFolderClick_ = () => {
+     this.dispatchEvent(new CustomEvent('transfer-folder'));
+-  }
++  };
+ 
+   protected inDownloads_(): boolean {
+     return location.hostname === 'downloads';

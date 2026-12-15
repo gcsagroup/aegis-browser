@@ -49,7 +49,7 @@ function reviewChanges(before, after) {
   const left = before.split("\n"), right = after.split("\n");
   let first = 0, tail = 0;
   const limit = Math.min(left.length, right.length);
-  while (first < limit && left[first] === right[first]) first++;
+  while (first < limit && left.at(first) === right.at(first)) first++;
   while (tail + first < limit && left.at(-1 - tail) === right.at(-1 - tail)) tail++;
   diff.textContent = [...left.slice(first, left.length - tail).map(s => "− " + s),
                       ...right.slice(first, right.length - tail).map(s => "+ " + s)].join("\n");

@@ -1,4 +1,5 @@
 import {uiText} from '../ui-locale.ts';
+import type {UiMessageId} from '../ui-messages.ts';
 import {refusalId, retryRefusals} from '../bridge-notices.ts';
 import type { ClientTransportHooks } from '@deepseek-ai/dsh-client-connection/client';
 import { normalizeBrowserLink } from '../browser/links.ts';
@@ -61,6 +62,12 @@ export interface BrowserRegionPicker {
 export class BrowserSelectionError extends Error {
   constructor(message: string, readonly code?: 'no-selection' | 'selection-too-large') { super(message); }
 }
+const captureMessages = new Map<string, UiMessageId>([
+  ['canceled', 'capture.cancelled'], ['viewport-changed', 'capture.viewportChanged'],
+  ['stale-document', 'capture.pageSwitched'], ['scope-mismatch', 'capture.tabSwitched'],
+  ['capture-too-large', 'capture.oversizedSelection'], ['timeout', 'capture.timeout'],
+  ['unsupported-page', 'capture.unsupported'],
+]);
 export class BrowserCaptureError extends Error {
   constructor(message: string, readonly code?: string) { super(message); }
 }
@@ -755,13 +762,7 @@ export async function createAssistantHttpTransport(options: Options): Promise<As
       if (!response.ok) {
         let code: string | undefined;
         try { const failure = await response.json(); if (typeof failure?.code === 'string') code = failure.code; } catch { /* Safe fallback. */ }
-        const messages: Record<string, string> = {
-          canceled: uiText('capture.cancelled'), 'viewport-changed': uiText('capture.viewportChanged'),
-          'stale-document': uiText('capture.pageSwitched'), 'scope-mismatch': uiText('capture.tabSwitched'),
-          'capture-too-large': uiText('capture.oversizedSelection'), timeout: uiText('capture.timeout'),
-          'unsupported-page': uiText('capture.unsupported'),
-        };
-        throw new BrowserCaptureError(code && Object.hasOwn(messages, code) ? messages[code]! : uiText('capture.empty'), code);
+        throw new BrowserCaptureError(uiText(captureMessages.get(code ?? '') ?? 'capture.empty'), code);
       }
       if (response.headers.get('content-type')?.split(';')[0] !== 'image/png') throw new BrowserCaptureError(uiText('capture.invalidFormat'));
       const data = await response.arrayBuffer();

@@ -5,7 +5,7 @@ interface DiscoveredModel {id: string; name?: string; contextWindow?: number; ma
 interface Draft {id?: string; name: string; api: string; baseURL: string; auth: 'key'; apiKey?: string; models: Model[];}
 interface Provider extends Omit<Draft, 'auth'> {auth: 'key'|'none'; id: string; keyConfigured: boolean;}
 interface State {revision: number; writable: boolean; protocols: string[]; providers: Provider[];
-  default: {provider: string; model: string}; deployment: Array<{id: string; name: string}>;}
+  default: {provider: string; model: string}; deployment?: Array<{id: string; name: string}>;}
 interface Response {ok: boolean; state?: State; error?: string; code?: string; notice?: string; elapsedMs?: number; models?: DiscoveredModel[];}
 type Envelope = {id: string; request: object}|{id: string; cancel: true};
 // Product limits fit the existing Native settings carrier; neither is a provider guarantee.
@@ -15,6 +15,8 @@ const fitsRequest = (value: object) => new TextEncoder().encode(JSON.stringify(v
 export function initializeAssistantModels(root: ShadowRoot, request: (value: Envelope) => Promise<Response>, dirty: (value: boolean) => void, ready?: () => void,
     text: (cn: string, tw: string, en: string) => string = cn => cn) {
   const doc = root.ownerDocument;
+  if (!doc.defaultView) throw Error('Missing settings window');
+  const view = doc.defaultView;
   function element<T extends HTMLElement>(id: string): T {
     const node = root.querySelector<T>('#assistant-' + id); if (!node) throw Error('模型设置控件缺失'); return node;
   }
@@ -135,16 +137,17 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     const value = {op, ...body};
     if (!fitsRequest(value)) {const message = text('模型配置过大，请减少模型数量或缩短名称；草稿仍保留。', '設定過大，請減少模型數量或縮短名稱。草稿仍保留。', 'Reduce the model count or shorten names. Your draft is kept.'); if (op === 'discover') sayDiscovery(message); else say(message, true); return undefined;}
     closeChooser();
-    const current = ++generation, id = doc.defaultView!.crypto.randomUUID(); pending = {id, op};
+    const current = ++generation, id = view.crypto.randomUUID(); pending = {id, op};
     const testPrefix = testedModel ? text(`验证模型“${testedModel}”：`,
         `驗證模型「${testedModel}」 · `, `Check model “${testedModel}” · `) : '';
     if (op === 'state' && !state) summary.textContent = '';
     if (op === 'discover') sayDiscovery(''); else {recovery = undefined; say(op === 'state' ? text('正在连接本机助手服务…', '正在連線至本機助手服務…', 'Connecting to the local assistant…') : op === 'test' ? testPrefix + text('正在验证连接…', '正在驗證連線…', 'Checking connection…') : text('正在保存…', '正在儲存…', 'Saving…'));}
     controls();
-    let timer: ReturnType<typeof setTimeout>|undefined, timedOut = false;
+    let timer: ReturnType<typeof setTimeout>|undefined;
+    const timeout = Error('local timeout');
     try {
       const result = await Promise.race([request({id, request: value}), new Promise<Response>((_, reject) => {
-        timer = setTimeout(() => {timedOut = true; reject(Error('local timeout'));}, 32_000);
+        timer = setTimeout(() => {reject(timeout);}, 32_000);
       })]);
       if (disposed || current !== generation) return undefined;
       if (!result.ok) {
@@ -156,7 +159,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
         return undefined;
       }
       accept(result); return current;
-    } catch {
+    } catch (error) {
+      const timedOut = error === timeout;
       if (!disposed && current === generation) {
         closeChooser();
         void request({id, cancel: true}).catch(() => {});
@@ -175,8 +179,10 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     return chooser?.candidates.filter(model => !query || [model.id, model.name ?? ''].some(value => value.toLocaleLowerCase().includes(query))) ?? [];
   }
   function updateCandidateToggle() {
-    const addable = visibleCandidates().filter(model => !chooser!.known.has(model.id));
-    candidateToggle.disabled = !addable.length; candidateToggle.textContent = addable.length && addable.every(model => chooser!.picked.has(model.id)) ? text('取消全选', '取消全選', 'Deselect all') : text('全选', '全選', 'Select all');
+    const current = chooser;
+    if (!current) return;
+    const addable = visibleCandidates().filter(model => !current.known.has(model.id));
+    candidateToggle.disabled = !addable.length; candidateToggle.textContent = addable.length && addable.every(model => current.picked.has(model.id)) ? text('取消全选', '取消全選', 'Deselect all') : text('全选', '全選', 'Select all');
   }
   function renderCandidates() {
     if (!chooser) return;
@@ -266,7 +272,8 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
       models: models.map(model => {const {name, ...rest} = model; return {...rest, id: model.id.trim(), ...name?.trim() ? {name: name.trim()} : {}};}) };
   }
   function populateEditor(provider?: Provider) {
-    source = provider; revision = state!.revision; draftModels.splice(0, draftModels.length, ...provider?.models.map(model => ({...model})) ?? []);
+    if (!state) return;
+    source = provider; revision = state.revision; draftModels.splice(0, draftModels.length, ...provider?.models.map(model => ({...model})) ?? []);
     field('name').value = provider?.name ?? ''; field('url').value = provider?.baseURL ?? ''; protocol.value = provider?.api ?? 'openai-completions'; field('key').value = '';
     lastDestination = destination();
     explainCredentials();
@@ -274,7 +281,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
     element('editor-title').textContent = provider ? text('编辑连接', '編輯連線', 'Edit connection') : text('添加连接', '新增連線', 'New connection'); form.hidden = false; setDirty(false); renderModels(); renderList(); sayDiscovery(''); say(''); field('name').focus();
   }
   function loadEditor(provider?: Provider) {
-    if (edited && !doc.defaultView!.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return;
+    if (edited && !view.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return;
     invalidate();
     if (provider && !form.hidden && source?.id === provider.id) {clearEditor(); say(''); return;}
     populateEditor(provider);
@@ -307,7 +314,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
       const isDefault = state?.default.provider === provider.id && provider.models.some(model => model.id === state?.default.model);
       subtitle.textContent = host + ' · ' + provider.models.length + text(' 个模型', ' 個模型', ' models') +
           (isDefault ? text(' · 默认连接', ' · 預設連線', ' · Default service') : ''); detail.append(title, subtitle);
-      const edit = doc.createElement('button'); edit.type = 'button'; edit.textContent = expanded ? text('收起', '收合', 'Collapse') : text('编辑', '編輯', 'Edit'); edit.dataset['assistantOp'] = 'edit'; edit.setAttribute('aria-controls', slot.id); edit.setAttribute('aria-expanded', String(expanded)); edit.onclick = () => loadEditor(provider);
+      const edit = doc.createElement('button'); edit.type = 'button'; edit.textContent = expanded ? text('收起', '收合', 'Collapse') : text('编辑', '編輯', 'Edit'); edit.dataset['assistantOp'] = 'edit'; edit.setAttribute('aria-controls', slot.id); edit.setAttribute('aria-expanded', String(expanded)); edit.onclick = () => { loadEditor(provider); };
       const route = doc.createElement('div');
       route.className = 'assistant-default';
       const models = doc.createElement('select');
@@ -351,11 +358,11 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
       route.append(models, choose);
       const remove = doc.createElement('button'); remove.type = 'button'; remove.textContent = text('移除', '移除', 'Remove'); remove.dataset['assistantOp'] = 'remove';
       remove.onclick = () => {
-        if (!doc.defaultView!.confirm(text(
+        if (!state || !view.confirm(text(
             `移除“${provider.name}”？已保存的对话仍保留，使用此连接的对话需切换模型。此操作不会擦除本机保存的密钥。`,
             `移除「${provider.name}」？已儲存的對話和本機金鑰會保留，相關對話須改用其他模型。`,
             `Remove “${provider.name}”? Saved chats and local keys are kept. Choose another model for affected chats.`))) return;
-        void run('remove', {id: provider.id, revision: state!.revision}, result => {if (result.state) {state = result.state; if (source?.id === provider.id) clearEditor(); else renderList();} say(text(result.notice || '连接已移除。', '連線已移除。', 'Connection removed.'));});
+        void run('remove', {id: provider.id, revision: state.revision}, result => {if (result.state) {state = result.state; if (source?.id === provider.id) clearEditor(); else renderList();} say(text(result.notice || '连接已移除。', '連線已移除。', 'Connection removed.'));});
       };
       actions.append(edit, remove); header.append(detail, actions); row.append(header, route, slot); list.append(row);
     }
@@ -372,7 +379,7 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
       say(text('操作已停止，草稿仍保留。', '操作已停止，草稿仍保留。', 'Stopped. Your draft is kept.'));
     }
   });
-  on(close, 'click', () => {if (edited && !doc.defaultView!.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return; invalidate(); clearEditor(); say('');});
+  on(close, 'click', () => {if (edited && !view.confirm(text('放弃尚未保存的修改？', '捨棄尚未儲存的變更？', 'Discard unsaved changes?'))) return; invalidate(); clearEditor(); say('');});
   on(addModel, 'click', () => {if (draftModels.length >= MAX_MODELS) return; draftModels.push(fallbackModel('')); search.value = ''; invalidate(); setDirty(true); renderModels(); const input = element('model-list').querySelector<HTMLInputElement>('.assistant-model-row:last-child .assistant-model-id'); input?.focus({preventScroll: true}); input?.scrollIntoView?.({block: 'nearest'});});
   const changed = (event: Event) => {
     if (event.target === search || (event.target as HTMLElement).closest('.assistant-model-row')) return;
@@ -407,15 +414,21 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
       say(result.notice?.includes('默认模型尚未更新') ?
           text(result.notice, '連線已儲存，請重新選擇預設模型。', 'Connection saved. Choose a default model again.') :
           text(result.notice || '连接已保存。', '連線已儲存。', 'Connection saved.'));
-      status.scrollIntoView?.({block: 'nearest'});
+      if (typeof status.scrollIntoView === 'function') status.scrollIntoView({block: 'nearest'});
     });
   });
   on(discover, 'click', () => void run('discover', {draft: draft([])}, result => openChooser(result.models ?? [], result.notice)));
   on(candidateSearch, 'input', renderCandidates);
   on(candidateToggle, 'click', () => {
-    if (!chooser || chooser.owner !== generation || disposed) return;
-    const addable = visibleCandidates().filter(model => !chooser!.known.has(model.id)), remove = addable.length > 0 && addable.every(model => chooser!.picked.has(model.id));
-    for (const model of addable) {if (remove) chooser.picked.delete(model.id); else chooser.picked.add(model.id);} renderCandidates();
+    const current = chooser;
+    if (!current || current.owner !== generation || disposed) return;
+    const addable = visibleCandidates().filter(model => !current.known.has(model.id));
+    const remove = addable.length > 0 && addable.every(model => current.picked.has(model.id));
+    for (const model of addable) {
+      if (remove) current.picked.delete(model.id);
+      else current.picked.add(model.id);
+    }
+    renderCandidates();
   });
   on(element('discovery-cancel'), 'click', () => closeChooser(true));
   on(element('discovery-close'), 'click', () => closeChooser(true));
@@ -431,16 +444,28 @@ export function initializeAssistantModels(root: ShadowRoot, request: (value: Env
       populateEditor(state.providers.find(item => item.id === state?.default.provider) ?? state.providers[0]);
     }
     // 同一设置页内跳转不能重置已经输入的草稿或临时密钥。
-    field('key').focus({preventScroll: true});
-    field('key').scrollIntoView?.({block: 'center'});
+    const key = field('key');
+    key.focus({preventScroll: true});
+    if (typeof key.scrollIntoView === 'function') key.scrollIntoView({block: 'center'});
   }
   const reload = () => {
     if (disposed || pending) return;
     const editing = !form.hidden, sourceId = source?.id;
-    if (editing && edited && !doc.defaultView!.confirm(text('放弃尚未保存的修改并重新读取？', '捨棄尚未儲存的變更並重新讀取？', 'Discard unsaved changes and reload?'))) return;
+    if (editing && edited && !view.confirm(text('放弃尚未保存的修改并重新读取？', '捨棄尚未儲存的變更並重新讀取？', 'Discard unsaved changes and reload?'))) return;
     void run('state', {}, result => {
       if (!result.state) throw Error('未取得模型设置。'); state = result.state;
-      protocol.replaceChildren(...state.protocols.map(api => {const option = doc.createElement('option'); option.value = api; option.textContent = ({'openai-completions': text('OpenAI 兼容 Chat Completions', 'OpenAI 相容 Chat Completions', 'OpenAI-compatible Chat Completions'), 'openai-responses': 'OpenAI Responses', 'anthropic-messages': 'Anthropic Messages', 'google-generative-ai': 'Google Gemini'} as Record<string, string>)[api] || api; return option;}));
+      const names = new Map([
+        ['openai-completions', text('OpenAI 兼容 Chat Completions', 'OpenAI 相容 Chat Completions', 'OpenAI-compatible Chat Completions')],
+        ['openai-responses', 'OpenAI Responses'],
+        ['anthropic-messages', 'Anthropic Messages'],
+        ['google-generative-ai', 'Google Gemini'],
+      ]);
+      protocol.replaceChildren(...state.protocols.map(api => {
+        const option = doc.createElement('option');
+        option.value = api;
+        option.textContent = names.get(api) ?? api;
+        return option;
+      }));
       if (editing) {
         const latest = sourceId === undefined ? undefined : state.providers.find(provider => provider.id === sourceId);
         if (sourceId !== undefined && !latest) {clearEditor(); say(text('连接已被移除。', '連線已移除。', 'Connection removed.')); return;}

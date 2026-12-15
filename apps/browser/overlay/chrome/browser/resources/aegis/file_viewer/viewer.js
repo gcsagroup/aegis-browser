@@ -61,9 +61,11 @@
     '表格超过 15 万个有内容的单元格，请使用其他应用打开。': ['Table exceeds 150,000 populated cells. Open it in another app.', '表格超過 15 萬個非空白儲存格，請使用其他 App 開啟。'],
   };
   let language = 'zh-CN';
+  const translations = new Map(Object.entries(labels));
   function text(key) {
-    if (language === 'zh-CN' || !Object.hasOwn(labels, key)) return key;
-    return labels[key][language === 'en' ? 0 : 1];
+    const entry = translations.get(key);
+    if (language === 'zh-CN' || !entry) return key;
+    return language === 'en' ? entry[0] : entry[1];
   }
   function setLocale(locale) {
     if (typeof locale !== 'string') return;

@@ -1921,10 +1921,11 @@
   ]
 };
   let locale = navigator.language || "zh-CN";
+  const translations = new Map(Object.entries(messages));
   const originals = new WeakMap();
   function setLocale(value) { if (typeof value === "string") locale = value; }
   function t(value, fields = {}) {
-    const item = Object.hasOwn(messages, value) ? messages[value] : undefined;
+    const item = translations.get(value);
     let output = !item || /^zh(?![-_](?:TW|HK|MO|Hant))/i.test(locale) ? value : /^zh/i.test(locale) ? item[1] : item[0];
     for (const [key, replacement] of Object.entries(fields)) output = output.replaceAll("{" + key + "}", String(replacement));
     return output;
@@ -1932,7 +1933,7 @@
   // 仅翻译内置错误。权限名、元数据字段及模型返回的诊断保持原样。
   function errorText(message) {
     if (typeof message !== "string") return message;
-    if (Object.hasOwn(messages, message)) return t(message);
+    if (translations.has(message)) return t(message);
     for (const prefix of ["不支持的权限：", "未声明权限：", "元数据字段过长：", "模型未返回可用结果："]) {
       if (message.startsWith(prefix)) return t(prefix) + message.slice(prefix.length);
     }
@@ -1955,7 +1956,7 @@
       const original = originals.get(node) || node.textContent;
       originals.set(node, original);
       const trimmed = original.trim();
-      if (messages[trimmed]) node.textContent = original.replace(trimmed, t(trimmed));
+      if (translations.has(trimmed)) node.textContent = original.replace(trimmed, t(trimmed));
     }
     for (const node of root.querySelectorAll("[aria-label],[placeholder],[title],[aria-description]")) {
       for (const attr of ["aria-label", "placeholder", "title", "aria-description"]) {

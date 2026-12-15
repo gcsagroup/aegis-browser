@@ -27,6 +27,7 @@ const notices = {
 export type UiErrorCode = keyof typeof notices;
 export type StartupErrorCode = Extract<UiErrorCode, `STARTUP_${string}`>;
 export type UiErrorPhase = typeof notices[UiErrorCode][0];
+const noticesByCode = new Map(Object.entries(notices));
 const remoteCodes = new Set(['gateway/internal', 'gateway/bad-request', 'gateway/forbidden', 'gateway/cancelled',
   'session/agent-busy', 'session/model-unavailable', 'session/not-found']);
 const modelRefusals = new Set(['session/model-unavailable', 'gateway/bad-request', 'gateway/forbidden']);
@@ -41,15 +42,18 @@ function remoteCode(error: unknown): string | undefined {
 export class AssistantUiError extends Error {
   readonly code: UiErrorCode;
   readonly phase: UiErrorPhase;
-  get localizedMessage(): string { return uiText(notices[this.code][1]); }
+  get localizedMessage(): string { return uiText((noticesByCode.get(this.code) ?? notices.STARTUP_FAILED)[1]); }
   readonly remoteCode?: string;
   readonly httpStatus?: number;
   constructor(code: UiErrorCode, facts: { remoteCode?: string; httpStatus?: number } = {}) {
-    const known = Object.hasOwn(notices, code) ? code : 'STARTUP_FAILED';
+    const notice = noticesByCode.get(code);
+    const [phase, message] = notice ?? notices.STARTUP_FAILED;
     // 保留原错误的消息契约，显示时只按错误码取对应语言。
-    super(uiText(notices[known][1], {}, 'zh-CN')); this.name = 'AssistantUiError'; this.code = known; this.phase = notices[known][0];
+    super(uiText(message, {}, 'zh-CN')); this.name = 'AssistantUiError';
+    this.code = notice ? code : 'STARTUP_FAILED'; this.phase = phase;
     if (facts.remoteCode && remoteCodes.has(facts.remoteCode)) this.remoteCode = facts.remoteCode;
-    if (Number.isInteger(facts.httpStatus) && facts.httpStatus! >= 100 && facts.httpStatus! <= 599) this.httpStatus = facts.httpStatus;
+    const status = facts.httpStatus;
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) this.httpStatus = status;
   }
 }
 
@@ -63,7 +67,7 @@ export function formatUiError(error: AssistantUiError): string {
 export function startupFailure(error: unknown, fallback: StartupErrorCode = 'STARTUP_FAILED'): AssistantUiError {
   // Recreate the fixed message even if somebody changed an existing Error.message.
   try {
-    if (error instanceof AssistantUiError && Object.hasOwn(notices, error.code) && error.code.startsWith('STARTUP_')) return new AssistantUiError(error.code, error);
+    if (error instanceof AssistantUiError && noticesByCode.has(error.code) && error.code.startsWith('STARTUP_')) return new AssistantUiError(error.code, error);
   } catch { /* Untrusted error accessors must not break the safe fallback. */ }
   return new AssistantUiError(fallback, { remoteCode: remoteCode(error) });
 }
