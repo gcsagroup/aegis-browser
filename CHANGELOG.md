@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 The workspace package, historical iOS development candidates and source previews use version numbers independent of the App Store version.
 
-## Aegis 12.0 (desktop build 449) · 2026-12-15
+## Aegis 12.0 (desktop build 450) · 2026-12-15
 
 - Grouped site controls into privacy, proxy and enhancements. Privacy now brings together city, regional language tags such as `en-US`, location, time zone, fingerprint settings and User Agent. Mobile keeps the address bar and actions at the bottom.
 - Reorganized settings and search. The AI assistant separates prompts, sources, models and tasks. Applying a prompt template can be undone. Fixed keyboard overlap on small screens and untranslated Chinese strings in other locales.

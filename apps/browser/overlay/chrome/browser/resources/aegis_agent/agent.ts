@@ -1642,7 +1642,7 @@ function addBrowserDraftActions(container: HTMLElement,
   const label = document.createElement('label');
   const value = document.createElement('input');
   value.id = 'browser-action-value';
-  label.htmlFor = value.id;
+  label.setAttribute('for', value.id);
   value.autocomplete = 'off';
   const insert = document.createElement('button');
   insert.type = 'button';

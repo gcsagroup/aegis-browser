@@ -61,7 +61,7 @@ class Tracker(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def log_message(self, format, *args):
+    def log_message(self, _format, *args):
         print(self.log_date_time_string(), self.path.partition('?')[0], flush=True)
 
 
