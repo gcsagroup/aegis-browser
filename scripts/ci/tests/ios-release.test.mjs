@@ -338,6 +338,8 @@ test('unsigned archive isolates fork PRs and tolerates missing runner labels', (
   const configured = route.indexOf("vars.AEGIS_IOS_RUNNER_LABEL != ''");
   const trusted = route.indexOf("github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository");
   const selfHosted = route.indexOf('fromJSON(');
+  assert(route.startsWith("${{ github.run_attempt == '1' && "), '无签名归档重试应使用新托管 Mac');
+  assert(!workflow.jobs['cloud-poc']['runs-on'].includes('run_attempt'), '签名任务不能更改重试路由');
   assert(configured >= 0 && configured < selfHosted, 'empty labels must select the hosted fallback');
   assert(trusted >= 0 && trusted < selfHosted, 'fork PRs must select the hosted fallback');
   assert(route.endsWith("|| 'macos-26' }}"), 'unsigned validation uses the standard hosted Mac fallback');

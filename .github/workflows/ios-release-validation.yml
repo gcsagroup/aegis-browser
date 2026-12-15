@@ -212,8 +212,9 @@ jobs:
       - impact
       - contracts
     if: ${{ inputs.exercise != 'cloud-poc' && (github.event_name != 'pull_request' || toJSON(github.event.pull_request.draft) == 'false') && needs.impact.result == 'success' && needs.contracts.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.impact.outputs.deep == 'true') }}
+    # 自托管机可能在检出前中断。仅无签名归档的重跑使用全新的托管 Mac，沿用相同校验。
     runs-on: >-
-      ${{ vars.AEGIS_IOS_RUNNER_LABEL != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(format('["self-hosted","macOS","ARM64","{0}"]', vars.AEGIS_IOS_RUNNER_LABEL)) || 'macos-26' }}
+      ${{ github.run_attempt == '1' && vars.AEGIS_IOS_RUNNER_LABEL != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(format('["self-hosted","macOS","ARM64","{0}"]', vars.AEGIS_IOS_RUNNER_LABEL)) || 'macos-26' }}
     # Archive compile often finishes near 20m; artifact upload on the self-hosted
     # link can need another 10–15m. Keep headroom so green archives are not
     # cancelled mid-upload.
