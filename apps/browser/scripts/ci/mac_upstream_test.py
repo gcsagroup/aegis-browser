@@ -203,6 +203,24 @@ class PullRequestTest(unittest.TestCase):
             original = Path.cwd()
             os.chdir(repo)
             try:
+                # 无授权只能生成本地补丁。真实重放产生的 Git 树必须与后续授权提交一致。
+                with patch.object(pr, "gh", side_effect=AssertionError("预览不得调用 GitHub 写接口")), \
+                        patch.dict(os.environ):
+                    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_READ_TOKEN"):
+                        os.environ.pop(name, None)
+                    before = git(remote, "show-ref")
+                    pr.preview(report("1.0.0.2", new))
+                    self.assertEqual(git(remote, "show-ref"), before)
+                    self.assertFalse(candidate.product_status(repo))
+                    folder = repo / "ci-evidence/mac-preview"
+                    info = json.loads((folder / "preview.json").read_text())
+                    self.assertEqual(info["status"], "preview_only")
+                    self.assertEqual(info["base"], git(repo, "rev-parse", "HEAD"))
+                    self.assertEqual(info["sha256"], candidate.sha256(folder / "candidate.patch"))
+                    with patch.dict(os.environ, {"GIT_INDEX_FILE": str(root / "preview.index")}):
+                        git(repo, "read-tree", "HEAD")
+                        git(repo, "apply", "--cached", str(folder / "candidate.patch"))
+                        self.assertEqual(git(repo, "write-tree"), info["tree"])
                 with patch.object(pr, "gh", side_effect=api), patch.object(pr, "receipt", return_value=False), \
                         patch.object(pr, "output", side_effect=lambda **kw: results.append(kw)), \
                         patch.dict(os.environ, {"GH_TOKEN": os.urandom(16).hex(), "GITHUB_EVENT_NAME": "schedule"}):
@@ -212,6 +230,7 @@ class PullRequestTest(unittest.TestCase):
                     pr.ensure_pr(report("1.0.0.2", new))
                     head = results[-1]["head"]
                     self.assertEqual(git(remote, "rev-parse", branch), head)
+                    self.assertEqual(git(remote, "rev-parse", head + "^{tree}"), info["tree"])
                     git(repo, "checkout", "--detach", "main")
                     pr.ensure_pr(report("1.0.0.2", new))
                     self.assertEqual(results[-1]["head"], head)
