@@ -322,7 +322,7 @@ try {
   if (quality.name !== 'quality') fail('Quality job check name must be quality');
   const testRunner = "${{ vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY != '' && github.repository == vars.AEGIS_SELF_HOSTED_TEST_REPOSITORY && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('[\"self-hosted\", \"macOS\", \"ARM64\", \"aegis-test\"]') || 'macos-15' }}";
   const qualityRunner = testRunner.replace(" && fromJSON", " && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && fromJSON");
-  const routedRunner = qualityRunner.replace('${{ ', "${{ needs.impact.outputs.docs == 'true' && 'ubuntu-24.04' || (").replace("|| 'macos-15' }}", "|| 'macos-15') }}");
+  const routedRunner = qualityRunner.replace('${{ ', "${{ needs.impact.outputs.docs == 'true' && 'ubuntu-24.04' || (github.run_attempt == '1' && ").replace("|| 'macos-15' }}", "|| 'macos-15') }}");
   if (quality['runs-on'] !== routedRunner) fail('Quality job must use the trusted macOS test route with hosted maintenance branches');
   const pnpmSetup = array(quality.steps).find((step) => String(step.uses ?? '').startsWith('pnpm/action-setup@'));
   if (pnpmSetup?.with?.dest !== '${{ runner.temp }}/setup-pnpm') {

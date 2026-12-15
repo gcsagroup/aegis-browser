@@ -342,7 +342,11 @@ test('unsigned archive isolates fork PRs and tolerates missing runner labels', (
   assert(!workflow.jobs['cloud-poc']['runs-on'].includes('run_attempt'), '签名任务不能更改重试路由');
   assert(configured >= 0 && configured < selfHosted, 'empty labels must select the hosted fallback');
   assert(trusted >= 0 && trusted < selfHosted, 'fork PRs must select the hosted fallback');
-  assert(route.endsWith("|| 'macos-26' }}"), 'unsigned validation uses the standard hosted Mac fallback');
+  assert(route.endsWith("|| 'xcode-27' }}"), '托管机须提供支持当前 SDK 的 Xcode');
+  const selection = workflow.jobs['ios-archive'].steps.find(s => s.name === 'Select hosted Xcode for unsigned archive');
+  const sdk = JSON.parse(readFileSync('apps/ios/EmbeddedCore/embedded-core-lock.json', 'utf8')).toolchain.sdkVersions.iphoneos;
+  assert.equal(selection?.if, "runner.environment == 'github-hosted'");
+  assert(selection.run.includes(`export DEVELOPER_DIR=/Applications/Xcode_${sdk}.app/Contents/Developer`));
   assert(!workflow.jobs['ios-archive'].environment, 'unsigned validation must not require a protected signing environment');
   assert(!workflow.jobs['ios-archive'].steps.some(s => String(s.uses ?? '').startsWith('actions/setup-go@')),
     'unsigned archive must keep Go setup inside the supervisor');
