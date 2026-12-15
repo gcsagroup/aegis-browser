@@ -8,6 +8,7 @@ Android 和 iOS 使用桌面版选定的 libtorrent、Boost 和编译单元。C+
 
 - Android 使用完整的 NDK，设置 `ANDROID_NDK_HOME`。项目的 `build-android.sh` 会调用 `scripts/build-android-torrent.sh`，按 GN 输出目录放入 arm64 库和第三方声明。单独生成可运行 `python3 -B apps/browser/mobile-torrent/build.py android .artifacts/mobile-torrent/android`。
 - iOS 使用 Xcode 的 arm64 工具链。项目的 `scripts/release/prepare-ios-package-core.sh` 会在嵌入式核心产物旁生成 `AegisTorrent` 目录。单独生成可运行 `python3 -B apps/browser/mobile-torrent/build.py ios .artifacts/mobile-torrent/AegisTorrent`。只编一种架构时用 `iphoneos` 或 `iphonesimulator` 作为目标。
+- iOS 无签名归档在作业临时目录中下载并核对 Kitware CMake 4.1.2 的 SHA-256，只解出命令行程序和模块，使用系统 Make。任务结束后随临时目录清理，不向构建机安装工具。
 - `host` 仅生成供本机测试的动态库，不用于桌面产品打包。
 
 ## 受控传输测试

@@ -205,7 +205,9 @@ class PullRequestTest(unittest.TestCase):
             try:
                 # 无授权只能生成本地补丁。真实重放产生的 Git 树必须与后续授权提交一致。
                 with patch.object(pr, "gh", side_effect=AssertionError("预览不得调用 GitHub 写接口")), \
-                        patch.dict(os.environ, {"GH_TOKEN": ""}):
+                        patch.dict(os.environ):
+                    for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_READ_TOKEN"):
+                        os.environ.pop(name, None)
                     before = git(remote, "show-ref")
                     pr.preview(report("1.0.0.2", new))
                     self.assertEqual(git(remote, "show-ref"), before)

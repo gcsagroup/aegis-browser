@@ -63,7 +63,7 @@ def archive(path, url, sha256, offline):
         raise ValueError(f'{path.name} 校验失败，已保留旧文件')
 
 
-def install(package, prefix, destination):
+def install(package, prefix, destination, *, include=()):
     if destination.is_symlink():
         raise ValueError(f'拒绝使用链接目录 {destination}')
     destination.parent.mkdir(exist_ok=True, parents=True)
@@ -76,6 +76,8 @@ def install(package, prefix, destination):
                 if not path.is_relative_to(prefix) or member.isdir():
                     continue
                 subpath = path.relative_to(prefix)
+                if include and not any(subpath.is_relative_to(item) for item in include):
+                    continue
                 if (not member.isfile() or not subpath.parts or '..' in subpath.parts
                         or '\\' in member.name or ':' in member.name):
                     raise ValueError(f'非法归档条目 {member.name}')

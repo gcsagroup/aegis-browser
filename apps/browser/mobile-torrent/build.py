@@ -53,11 +53,29 @@ def publish(source, destination):
         staged.replace(destination)
 
 
-def build(target, deps, build_dir, destination, jobs):
+def archive_cmake(bootstrap, cache, offline):
+    # 无签名归档机不要求预装 Homebrew。只取与本机验收相同版本的命令行工具和模块。
+    # https://github.com/Kitware/CMake/releases/download/v4.1.2/cmake-4.1.2-SHA-256.txt
+    name = 'cmake-4.1.2-macos-universal'
+    tools = cache / 'cmake'
+    tools.mkdir(mode=0o700, exist_ok=True)
+    package = tools / (name + '.tar.gz')
+    bootstrap['archive'](package, 'https://github.com/Kitware/CMake/releases/download/v4.1.2/' + package.name,
+                         '3be85f5b999e327b1ac7d804cbc9acd767059e9f603c42ec2765f6ab68fbd367', offline)
+    bootstrap['install'](package, name + '/CMake.app/Contents', tools / 'cli',
+                         include=('bin/cmake', 'share/cmake-4.1'))
+    executable = tools / 'cli/bin/cmake'
+    executable.chmod(0o700)
+    return executable
+
+
+def build(target, deps, build_dir, destination, jobs, *, archive_tool=None):
     build_dir = build_dir / target
     args = ['-DCMAKE_BUILD_TYPE=MinSizeRel', '-DDEPS=' + cmake_path(deps)]
-    cmake = build_tool('cmake')
-    ninja = build_tool('ninja', os.environ.get('NINJA'))
+    cmake = build_tool('cmake', archive_tool)
+    ninja = None if archive_tool else build_tool('ninja', os.environ.get('NINJA'))
+    if archive_tool:
+        args.extend(['-G', 'Unix Makefiles', '-DCMAKE_MAKE_PROGRAM=/usr/bin/make'])
     if ninja:
         args.extend(['-G', 'Ninja', '-DCMAKE_MAKE_PROGRAM=' + ninja])
     if target == 'android':
@@ -117,18 +135,22 @@ def main():
     if args.jobs < 1:
         parser.error('并发数至少为 1')
     bootstrap = runpy.run_path(str(BROWSER / 'scripts/bootstrap-torrent-deps.py'))
+    scratch = os.environ.get('IOS_CI_SCRATCH')
+    archive = args.platform == 'iphoneos' and scratch and cache == Path(scratch).resolve() / 'mobile-torrent'
+    tool = None
     try:
         bootstrap['prepare'](deps, offline=args.offline)
+        if archive:
+            tool = archive_cmake(bootstrap, cache, args.offline)
     except (OSError, ValueError) as error:
-        scratch = os.environ.get('IOS_CI_SCRATCH')
-        if args.platform == 'iphoneos' and scratch and cache == Path(scratch) / 'mobile-torrent':
+        if archive:
             # 磁盘已满等故障可能阻止标记写入，仍应保留最初的错误。
             with suppress(OSError):
                 (cache / ('failure-' + dependency_failure(error))).mkdir(mode=0o700, exist_ok=True)
         raise
     targets = ['iphoneos', 'iphonesimulator'] if args.platform == 'ios' else [args.platform]
     for target in targets:
-        build(target, deps, cache / 'build', args.output, args.jobs)
+        build(target, deps, cache / 'build', args.output, args.jobs, archive_tool=tool)
     publish_support(args.output)
 
 

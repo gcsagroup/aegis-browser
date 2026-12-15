@@ -1,11 +1,13 @@
 """验证移动端打包入口，只模拟编译器和依赖下载。"""
 import hashlib
+import io
 import os
 from pathlib import Path
 import runpy
 import socket
 import ssl
 import sys
+import tarfile
 import tempfile
 import unittest
 import urllib.error
@@ -16,6 +18,58 @@ BUILD = runpy.run_path(str(SOURCE / 'build.py'))
 
 
 class MobileBuildTests(unittest.TestCase):
+    def test_archive_rejects_unverified_cmake_before_install(self):
+        bootstrap = runpy.run_path(str(SOURCE.parent / 'scripts/bootstrap-torrent-deps.py'))
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory)
+            tools = cache / 'cmake'
+            tools.mkdir()
+            with self.assertRaises(FileNotFoundError):
+                BUILD['archive_cmake'](bootstrap, cache, True)
+            (tools / 'cmake-4.1.2-macos-universal.tar.gz').write_bytes(b'wrong package')
+            with self.assertRaisesRegex(ValueError, '校验失败'):
+                BUILD['archive_cmake'](bootstrap, cache, True)
+            self.assertFalse((tools / 'cli').exists())
+
+    @unittest.skipUnless(os.name == 'posix', 'iOS 归档使用 POSIX 构建机')
+    def test_archive_uses_private_cli_and_system_make(self):
+        bootstrap = runpy.run_path(str(SOURCE.parent / 'scripts/bootstrap-torrent-deps.py'))
+        def package(path, url, sha256, offline):
+            self.assertTrue(offline)
+            self.assertTrue(url.endswith('/v4.1.2/' + path.name))
+            self.assertRegex(sha256, r'^[a-f0-9]{64}$')
+            prefix = 'cmake-4.1.2-macos-universal/CMake.app/Contents/'
+            with tarfile.open(path, 'w:gz') as output:
+                for item in ('bin/cmake', 'share/cmake-4.1/Modules/CMake.cmake', 'bin/unused'):
+                    entry = tarfile.TarInfo(prefix + item)
+                    entry.size = 1
+                    output.addfile(entry, io.BytesIO(b'x'))
+                gui = tarfile.TarInfo(prefix + 'bin/cmake-gui')
+                gui.type = tarfile.SYMTYPE
+                gui.linkname = '../MacOS/CMake'
+                output.addfile(gui)
+
+        bootstrap.update(prepare=Mock(), archive=package)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            cache = root / 'mobile-torrent'
+            cache.mkdir()
+            executable = cache / 'cmake/cli/bin/cmake'
+            argv = ['build.py', 'iphoneos', str(root / 'out'), '--cache', str(cache), '--offline']
+            env = {'PATH': '', 'NINJA': 'invalid', 'IOS_CI_SCRATCH': str(root)}
+            with patch.dict(os.environ, env), patch.object(sys, 'argv', argv), \
+                    patch.object(runpy, 'run_path', return_value=bootstrap), \
+                    patch.object(BUILD['subprocess'], 'run', side_effect=InterruptedError) as configure, \
+                    self.assertRaises(InterruptedError):
+                BUILD['main']()
+            self.assertTrue(os.access(executable, os.X_OK))
+            self.assertEqual(list(executable.parent.iterdir()), [executable])
+            self.assertTrue((cache / 'cmake/cli/share/cmake-4.1/Modules/CMake.cmake').is_file())
+            args = configure.call_args.args[0]
+            self.assertEqual(args[0], str(executable))
+            self.assertIn('Unix Makefiles', args)
+            self.assertIn('-DCMAKE_MAKE_PROGRAM=/usr/bin/make', args)
+
     def test_private_dependency_errors(self):
         for error, code in [
                 (urllib.error.HTTPError('private', 403, 'private', {}, None), 'http-403'),

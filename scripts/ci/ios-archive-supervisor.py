@@ -373,6 +373,8 @@ def preparation_phase(environment):
         (build / "build.ninja", "BT Ninja 编译"),
         (build / "Makefile", "BT Make 编译"),
         (build, "BT CMake 配置"),
+        (bt / "cmake/cli/bin/cmake", "BT 归档工具启动"),
+        (bt / "cmake", "BT 归档工具下载、校验与解包"),
         (deps / "boost_1_89_0/boost", "BT 工具链检查与配置"),
         (deps / "dist/boost_1_89_0.tar.bz2", "Boost 解包"),
         (deps / "source", "Boost 下载与校验"),
@@ -388,9 +390,9 @@ def preparation_phase(environment):
         (scratch / "ios-stage-modules", "Go 模块准备"),
     ):
         if os.path.lexists(marker):
-            for signal in ("http-403", "http-404", "http-429", "http", "tls", "dns", "timeout", "validation", "io"):
-                if os.path.lexists(bt / ("failure-" + signal)):
-                    return f"{phase} ({signal})"
+            for reason in ("http-403", "http-404", "http-429", "http", "tls", "dns", "timeout", "validation", "io"):
+                if os.path.lexists(bt / ("failure-" + reason)):
+                    return f"{phase} ({reason})"
             return phase
     return "EmbeddedCore 初始化与工具链检查"
 
