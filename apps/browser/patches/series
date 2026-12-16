@@ -788,3 +788,7 @@
 0788-bump-desktop-build-452.patch
 0789-bind-settings-event-handlers.patch
 0790-use-bound-settings-events-in-templates.patch
+0791-restore-compact-windows-shield-width.patch
+0792-expand-userscript-page-details-in-place.patch
+0793-align-userscript-import-button-focus.patch
+0794-hide-forward-button-by-default.patch

@@ -143,7 +143,9 @@ constexpr bool kTabbedShield = true;
 using aegis::FindPrivacyCity;
 using aegis::kPrivacyCities;
 using aegis::PrivacyCity;
-constexpr int kBubbleWidth = BUILDFLAG(IS_WIN) ? 462 : 448;
+// Windows x64 盾牌宽度上限为 360 DIP，窄窗口仍按可用空间收缩。
+constexpr int kBubbleWidth =
+    kUnifiedShield ? 360 : (BUILDFLAG(IS_WIN) ? 462 : 448);
 #else
 constexpr bool kTabbedShield = false;
 constexpr int kBubbleWidth = 440;

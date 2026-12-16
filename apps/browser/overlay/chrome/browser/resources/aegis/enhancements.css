@@ -39,8 +39,45 @@ button.danger { color: light-dark(#b3261e, #f2b8b5); }
 .file:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
 #notice { white-space: pre-wrap; padding: 10px 0; margin: 0; min-height: 34px; color: var(--muted); }
 #notice:empty { display: none; }
-#scope { overflow-wrap: anywhere; margin: 6px 0; }
-#private { margin-bottom: 0; }
+/* 网页选择器在详情和编辑器内共用，状态提示只占用本区域的高度。 */
+.target-summary label { margin: 0; }
+.target-summary p { margin: 8px 0 0; overflow-wrap: anywhere; }
+.target-summary p:empty { display: none; }
+#runtime-results { margin-top: 16px; border-top: 1px solid var(--settings-border); padding-top: 16px; }
+#runtime { margin-bottom: 12px; }
+/* 更多操作使用触发按钮作为隐式锚点，靠近窗口边缘时翻转到可见一侧。 */
+#script-more { display: inline-flex; align-items: center; gap: 10px; }
+#script-more::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+#editor-actions:has(:popover-open) #script-more::after { transform: translateY(2px) rotate(225deg); }
+#script-actions {
+  position: fixed;
+  inset: auto;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  margin: 6px 0;
+  padding: 4px;
+  min-width: min(160px, 90vw);
+  max-width: calc(100vw - 24px);
+  border: 1px solid var(--settings-border);
+  border-radius: 10px;
+  box-shadow: var(--settings-card-shadow);
+  background: var(--settings-paper);
+}
+#script-actions > button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  border: 0;
+  color: var(--settings-text);
+  font-weight: 400;
+}
 .item { border-bottom: 1px solid var(--line); padding: 14px 0; }
 .item:first-child { padding-top: 0; }
 .item:last-child { border: 0; padding-bottom: 0; }

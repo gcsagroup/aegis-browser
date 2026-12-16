@@ -1,0 +1,91 @@
+From b8c75ad5bbc732cb65e087a35aebd6106e90ae6c Mon Sep 17 00:00:00 2001
+From: Aegis <dev@localhost>
+Date: Wed, 16 Dec 2026 12:39:01 +0800
+Subject: [PATCH] Restore compact Windows x64 shield width
+
+---
+ chrome/browser/aegis/BUILD.gn                 |  7 +++++
+ .../aegis/agent/aegis_agent_browsertest.cc    | 26 +++++++++++++++++++
+ .../ui/views/toolbar/aegis_toolbar_button.cc  |  4 ++-
+ 3 files changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/aegis/BUILD.gn b/chrome/browser/aegis/BUILD.gn
+index e51b94dd440d07fd996b3e08b73f75b407f8d347..3c6f110c1276485407a434c4f69ff6b3985509d5 100644
+--- a/chrome/browser/aegis/BUILD.gn
++++ b/chrome/browser/aegis/BUILD.gn
+@@ -501,6 +501,13 @@ if (!is_android) {
+     if (is_mac) {
+       deps += [ "//chrome/browser/aegis/access:access_options_service" ]
+     }
++    if (is_win && current_cpu == "x64") {
++      # 盾牌宽度回归从真实工具栏按钮打开原生弹窗。
++      deps += [
++        "//chrome/browser/ui/views/frame:browser_view_header",
++        "//ui/views:test_support",
++      ]
++    }
+   }
+ 
+   source_set("interactive_ui_tests") {
+diff --git a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+index 30929498d67301abcd23b4a1d1f974bd0e38f3f9..42c76dae861a1cbb505d74da7f9181b4669f6c34 100644
+--- a/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
++++ b/chrome/browser/aegis/agent/aegis_agent_browsertest.cc
+@@ -142,6 +142,13 @@
+ #include "url/gurl.h"
+ #include "url/origin.h"
+ 
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/toolbar/toolbar_view.h"
++#include "ui/views/bubble/bubble_dialog_delegate_view.h"
++#include "ui/views/test/button_test_api.h"
++#endif
++
+ namespace aegis::agent {
+ namespace {
+ 
+@@ -5948,6 +5955,25 @@ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+   EXPECT_EQ(ShieldStatus::kNeutral, GetShieldStatus(service, nullptr, summary));
+ }
+ 
++#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
++// 从工具栏打开盾牌，即使窗口足够宽，快捷菜单也应维持 360 DIP。
++IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
++                       ShieldKeepsCompactWidthInWideWindow) {
++  ASSERT_TRUE(embedded_test_server()->Start());
++  ASSERT_TRUE(ui_test_utils::NavigateToURL(
++      browser(), embedded_test_server()->GetURL("/title1.html")));
++  auto* view = BrowserView::GetBrowserViewForBrowser(browser());
++  view->GetWidget()->SetSize(gfx::Size(900, 640));
++  auto* button = view->toolbar()->aegis_button();
++  ASSERT_TRUE(button);
++  views::test::ButtonTestApi(button).NotifyDefaultMouseClick();
++  auto* bubble = views::BubbleDialogDelegate::GetAnchoredDialog(
++      views::BubbleAnchor(button));
++  ASSERT_TRUE(bubble);
++  EXPECT_EQ(360, bubble->fixed_width());
++}
++#endif
++
+ IN_PROC_BROWSER_TEST_F(AegisPrivacyProtectionBrowserTest,
+                        ToolbarSurvivesObservedPageDestroyedBeforeButton) {
+   BrowserWindowInterface* browser_window = browser();
+diff --git a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+index 29b4f83f4596b5733a77b19073fa47f7698a7fab..97af7cd08b1458b11af21f1a1f9744ebda96f991 100644
+--- a/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
++++ b/chrome/browser/ui/views/toolbar/aegis_toolbar_button.cc
+@@ -143,7 +143,9 @@ constexpr bool kTabbedShield = true;
+ using aegis::FindPrivacyCity;
+ using aegis::kPrivacyCities;
+ using aegis::PrivacyCity;
+-constexpr int kBubbleWidth = BUILDFLAG(IS_WIN) ? 462 : 448;
++// Windows x64 盾牌宽度上限为 360 DIP，窄窗口仍按可用空间收缩。
++constexpr int kBubbleWidth =
++    kUnifiedShield ? 360 : (BUILDFLAG(IS_WIN) ? 462 : 448);
+ #else
+ constexpr bool kTabbedShield = false;
+ constexpr int kBubbleWidth = 440;
+-- 
+2.56.0.windows.4
+
