@@ -72,7 +72,7 @@ func (f *Flow) countUser(direction string, n int64) {
 	}
 }
 
-func Open(ctx context.Context, client string, inbound net.Conn) (context.Context, *Flow, error) {
+func Open(ctx context.Context, client string, inbound net.Conn, current func() bool) (context.Context, *Flow, error) {
 	socket := os.Getenv(socketEnv)
 	dir, err := recoveryDirectory(socket)
 	if err != nil {
@@ -101,7 +101,7 @@ func Open(ctx context.Context, client string, inbound net.Conn) (context.Context
 		return ctx, nil, err
 	}
 	if quotaRequested() {
-		f.quota, err = startGuard(ctx, os.Getenv(socketEnv), f.id, inbound, ack.ExpiresAt)
+		f.quota, err = startGuard(ctx, os.Getenv(socketEnv), f.id, inbound, ack.ExpiresAt, current)
 		if err != nil {
 			return ctx, nil, errors.Join(err, f.Finish())
 		}

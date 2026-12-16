@@ -279,7 +279,7 @@ index 5692874..ff7b903 100644
  
  	if h.decryption != nil {
  		var err error
-@@ -600,6 +610,24 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
+@@ -600,6 +610,26 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
  		ctx = session.ContextWithAllowedNetwork(ctx, net.Network_UDP)
  	}
  
@@ -288,7 +288,9 @@ index 5692874..ff7b903 100644
 +			return errors.New("meter requires authenticated Vision TCP")
 +		}
 +		var meter *aegismeter.Flow
-+		ctx, meter, err = aegismeter.Open(ctx, request.User.Email, iConn.(*reality.Conn).NetConn())
++		user := request.User
++		current := func() bool { return h.validator.GetByEmail(user.Email) == user }
++		ctx, meter, err = aegismeter.Open(ctx, user.Email, iConn.(*reality.Conn).NetConn(), current)
 +		if err != nil {
 +			return errors.New("meter unavailable").Base(err)
 +		}
@@ -304,7 +306,7 @@ index 5692874..ff7b903 100644
  	trafficState := proxy.NewTrafficState(userSentID)
  	clientReader := encoding.DecodeBodyAddons(reader, request, requestAddons)
  	if requestAddons.Flow == vless.XRV {
-@@ -611,7 +639,14 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
+@@ -611,7 +641,14 @@ func (h *Handler) Process(ctx context.Context, network net.Network, connection s
  		return errors.New("failed to encode response header").Base(err)
  	}
  	clientWriter := encoding.EncodeBodyAddons(bufferWriter, request, requestAddons, trafficState, false, ctx, connection, nil)
