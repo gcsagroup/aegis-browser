@@ -10,9 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func admitted() bool { return true }
 
 type scriptedQuota struct {
 	reply func(map[string]any) map[string]any
@@ -31,7 +34,7 @@ func quotaFixture(t *testing.T, reply func(map[string]any) map[string]any) *Flow
 	socket, server := net.Pipe()
 	inbound, remote := net.Pipe()
 	_, cancel := context.WithCancel(context.Background())
-	q := &quotaGuard{inbound: inbound, expires: time.Now().Add(time.Minute), closed: make(chan struct{}), cancel: cancel}
+	q := &quotaGuard{current: admitted, inbound: inbound, expires: time.Now().Add(time.Minute), closed: make(chan struct{}), cancel: cancel}
 	f := &Flow{id: "0123456789abcdef0123456789abcdef", conn: socket, reader: bufio.NewReader(socket), quota: q}
 	t.Cleanup(func() { q.stop(); socket.Close(); server.Close(); remote.Close() })
 	go scriptedQuota{reply: reply}.accept(t, server)
@@ -236,7 +239,7 @@ func TestQuotaTailFrameAndTicketCommit(t *testing.T) {
 	defer receiver.Close()
 	_, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	f := &Flow{id: "0123456789abcdef0123456789abcdef", conn: socket, reader: bufio.NewReader(socket), quota: &quotaGuard{inbound: device, target: sink, expires: time.Now().Add(time.Minute), cancel: cancel, closed: make(chan struct{})}}
+	f := &Flow{id: "0123456789abcdef0123456789abcdef", conn: socket, reader: bufio.NewReader(socket), quota: &quotaGuard{current: admitted, inbound: device, target: sink, expires: time.Now().Add(time.Minute), cancel: cancel, closed: make(chan struct{})}}
 	observed := make(chan map[string]any, 4)
 	go scriptedQuota{reply: func(m map[string]any) map[string]any {
 		observed <- m
@@ -274,6 +277,15 @@ func TestQuotaTailFrameAndTicketCommit(t *testing.T) {
 }
 
 func TestIdleExpiryClosesBothSockets(t *testing.T) {
+	testIdleCutoff(t, false)
+}
+
+func TestIdleRemovalClosesBothSockets(t *testing.T) {
+	testIdleCutoff(t, true)
+}
+
+func testIdleCutoff(t *testing.T, revoke bool) {
+	t.Helper()
 	// Use a short pathname even on hosts with deeply nested TMPDIR.
 	dir, err := os.MkdirTemp("", "q")
 	if err != nil {
@@ -287,6 +299,12 @@ func TestIdleExpiryClosesBothSockets(t *testing.T) {
 	}
 	defer listener.Close()
 	expiry := time.Now().Add(150 * time.Millisecond)
+	timeout := expiry.Add(200 * time.Millisecond)
+	if revoke {
+		expiry = time.Now().Add(time.Minute)
+		timeout = time.Now().Add(2 * time.Second)
+	}
+	var removed atomic.Bool
 	go func() {
 		c, err := listener.Accept()
 		if err == nil {
@@ -302,7 +320,7 @@ func TestIdleExpiryClosesBothSockets(t *testing.T) {
 	target, origin := net.Pipe()
 	defer peer.Close()
 	defer origin.Close()
-	q, err := startGuard(context.Background(), path, "flow", client, expiry.UnixMilli())
+	q, err := startGuard(context.Background(), path, "flow", client, expiry.UnixMilli(), func() bool { return !removed.Load() })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,13 +328,14 @@ func TestIdleExpiryClosesBothSockets(t *testing.T) {
 	if err := f.BindTarget(target); err != nil {
 		t.Fatal(err)
 	}
+	removed.Store(revoke)
 	for _, conn := range []net.Conn{peer, origin} {
-		conn.SetReadDeadline(expiry.Add(200 * time.Millisecond))
+		conn.SetReadDeadline(timeout)
 		if _, err := conn.Read(make([]byte, 1)); err != io.EOF {
 			t.Fatal(err)
 		}
 	}
-	if time.Now().Before(time.UnixMilli(expiry.UnixMilli())) {
+	if !revoke && time.Now().Before(time.UnixMilli(expiry.UnixMilli())) {
 		t.Fatal("cut off before expiry")
 	}
 }
@@ -327,7 +346,7 @@ func TestShortenedExpiryHasIndependentDeadline(t *testing.T) {
 	defer peer.Close()
 	defer origin.Close()
 	ctx, cancel := context.WithCancel(context.Background())
-	q := &quotaGuard{inbound: client, target: target, expires: time.Now().Add(time.Minute), closed: make(chan struct{}), expiryChanged: make(chan struct{}, 1), cancel: cancel}
+	q := &quotaGuard{current: admitted, inbound: client, target: target, expires: time.Now().Add(time.Minute), closed: make(chan struct{}), expiryChanged: make(chan struct{}, 1), cancel: cancel}
 	defer q.stop()
 	go q.expire(ctx)
 	expiry := time.Now().Add(30 * time.Millisecond)
@@ -356,7 +375,7 @@ func TestQuotaInvalidSpanNeverWrites(t *testing.T) {
 	} {
 		client, peer := net.Pipe()
 		_, cancel := context.WithCancel(context.Background())
-		q := &quotaGuard{inbound: client, expires: time.Now().Add(time.Minute), closed: make(chan struct{}), cancel: cancel}
+		q := &quotaGuard{current: admitted, inbound: client, expires: time.Now().Add(time.Minute), closed: make(chan struct{}), cancel: cancel}
 		f := &Flow{quota: q}
 		w := writeFunc(func([]byte) (int, error) {
 			t.Fatal("invalid target span reached writer")
@@ -443,7 +462,7 @@ func TestExpiredQuotaOpenFinishesZeroByteFlow(t *testing.T) {
 	inbound, peer := net.Pipe()
 	defer peer.Close()
 	defer inbound.Close()
-	if _, f, err := Open(context.Background(), "bound-client", inbound); f != nil || !errors.Is(err, errCutoff) {
+	if _, f, err := Open(context.Background(), "bound-client", inbound, admitted); f != nil || !errors.Is(err, errCutoff) {
 		t.Fatal(f, err)
 	}
 	select {
@@ -575,5 +594,39 @@ func TestReservationClearFailureRequeuesCancellation(t *testing.T) {
 	if err != nil || len(frames) != 1 || frames[0]["op"] != "cancel" ||
 		frames[0]["bytes"] != json.Number("3") || frames[0]["ticket"] != json.Number("1") {
 		t.Fatal("lost no-write cancellation after unlink", frames, err)
+	}
+}
+
+func TestRemovalDuringGrant(t *testing.T) {
+	var removed atomic.Bool
+	committed := make(chan map[string]any, 1)
+	f := quotaFixture(t, func(m map[string]any) map[string]any {
+		switch m["op"] {
+		case "reserve":
+			removed.Store(true)
+			return map[string]any{"ok": true, "granted": 4, "expiresAt": time.Now().Add(time.Minute).UnixMilli()}
+		case "commit":
+			committed <- m
+		}
+		return map[string]any{"ok": true}
+	})
+	f.quota.current = func() bool { return !removed.Load() }
+	w := quotaWriter{write: func([]byte) (int, error) {
+		t.Fatal("已撤销的授权仍在写入")
+		return 0, nil
+	}}
+	if n, err := f.Write(w, make([]byte, 4), 0, 4, "vision_raw"); n != 0 || !errors.Is(err, errCutoff) {
+		t.Fatal(n, err)
+	}
+	if err := f.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case m := <-committed:
+		if m["bytes"] != float64(0) || m["complete"] != true {
+			t.Fatal(m)
+		}
+	default:
+		t.Fatal("未结清撤销前取得的预留")
 	}
 }

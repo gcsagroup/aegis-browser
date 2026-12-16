@@ -31,12 +31,14 @@ type quotaGuard struct {
 	closed          chan struct{}
 	expiryChanged   chan struct{}
 	cancel          context.CancelFunc
+	// 用户被移除或同名重建后，旧连接不能沿用新授权。
+	current func() bool
 }
 
-func startGuard(parent context.Context, path, id string, inbound net.Conn, expiry int64) (*quotaGuard, error) {
+func startGuard(parent context.Context, path, id string, inbound net.Conn, expiry int64, current func() bool) (*quotaGuard, error) {
 	ctx, cancel := context.WithCancel(parent)
-	q := &quotaGuard{inbound: inbound, expires: time.UnixMilli(expiry), closed: make(chan struct{}), expiryChanged: make(chan struct{}, 1), cancel: cancel}
-	if !time.Now().Before(q.expires) {
+	q := &quotaGuard{current: current, inbound: inbound, expires: time.UnixMilli(expiry), closed: make(chan struct{}), expiryChanged: make(chan struct{}, 1), cancel: cancel}
+	if current == nil || !current() || !time.Now().Before(q.expires) {
 		q.stop()
 		return nil, errCutoff
 	}
@@ -70,7 +72,7 @@ func (f *Flow) BindTarget(c net.Conn) error {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.stopped || !time.Now().Before(q.expires) {
+	if q.stopped || !q.current() || !time.Now().Before(q.expires) {
 		return errCutoff
 	}
 	q.target = c
@@ -130,7 +132,7 @@ func (q *quotaGuard) watch(ctx context.Context, path, id string) {
 	defer c.Close()
 	r := bufio.NewReaderSize(c, 4096)
 	for {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !q.current() {
 			return
 		}
 		expiry := q.deadline()
@@ -246,7 +248,7 @@ func (f *Flow) quotaWrite(w io.Writer, p []byte, start, end int, path string) (i
 		q.stop()
 		return 0, errCutoff
 	}
-	if !time.Now().Before(q.deadline()) {
+	if !q.current() || !time.Now().Before(q.deadline()) {
 		q.stop()
 		return 0, errCutoff
 	}
@@ -275,7 +277,7 @@ func (f *Flow) quotaWrite(w io.Writer, p []byte, start, end int, path string) (i
 	dw, ok := w.(interface{ SetWriteDeadline(time.Time) error })
 	n := 0
 	attempted := false
-	if !ok || !time.Now().Before(deadline) {
+	if !ok || !q.current() || !time.Now().Before(deadline) {
 		err = errCutoff
 	} else if err = dw.SetWriteDeadline(deadline); err == nil {
 		attempted = true
